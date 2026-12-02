@@ -126,6 +126,30 @@ describe.skipIf(!runDb)('music-video description limit on catalog edits', () => 
   });
 });
 
+describe.skipIf(!runDb)('catalog ingredient links', () => {
+  it('only links live ingredients', async () => {
+    const deleted = await catalogDB.createIngredient({ type: 'object', name: 'Deleted example prop' });
+    const live = await catalogDB.createIngredient({ type: 'object', name: 'Live example prop' });
+    createdIngredientIds.add(deleted.id);
+    createdIngredientIds.add(live.id);
+    await catalogDB.deleteIngredient(deleted.id);
+
+    const app = makeApp();
+    const body = { refKind: 'music-video', refId: randomUUID(), role: 'prop' };
+    for (const id of [randomUUID(), deleted.id]) {
+      const response = await request(app).post(`/api/catalog/ingredients/${id}/link`).send(body);
+      expect(response.status).toBe(404);
+      expect(response.body.code).toBe('NOT_FOUND');
+    }
+    const links = () => query('SELECT ingredient_id FROM catalog_ingredient_refs WHERE ref_id = $1', [body.refId]);
+    expect((await links()).rows).toEqual([]);
+
+    const saved = await request(app).post(`/api/catalog/ingredients/${live.id}/link`).send(body);
+    expect(saved.status).toBe(201);
+    expect((await links()).rows).toEqual([{ ingredient_id: live.id }]);
+  });
+});
+
 describe.skipIf(!runDb)('GET /api/catalog/ingredients/:id/related-images', () => {
   it('reports old and new CLI driver inputs as unverified while preserving direct-provider provenance', async () => {
     const prefix = `related-codex-${NONCE}-`;
@@ -602,7 +626,7 @@ async function withRevisionFailure(statement, operation, matchesParams = () => t
   const spy = vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (sql, ...args) {
     if (typeof sql === 'string' && statement.test(sql.trim()) && matchesParams(args[0])) {
       const callback = typeof args.at(-1) === 'function' ? args.at(-1) : undefined;
-      return original.call(this, 'SELECT 1 / 0', [], callback);
+      return original.call(this, "DO $$ BEGIN RAISE EXCEPTION 'Injected database write failure'; END $$", [], callback);
     }
     return original.call(this, sql, ...args);
   });
@@ -620,7 +644,7 @@ describe.skipIf(!runDb)('ingredient content and history commit together', () => 
     createdIngredientIds.add(id);
     await expect(withRevisionFailure(/^INSERT INTO catalog_ingredient_revisions/i, () =>
       catalogDB.createIngredient({ id, type: 'idea', name: 'Example rollback', tags: [tag] }),
-    )).rejects.toThrow('division by zero');
+    )).rejects.toThrow('Injected database write failure');
     expect(await catalogDB.getIngredient(id)).toBeNull();
     expect((await catalogDB.listIngredientRevisions(id)).items).toEqual([]);
     expect((await query('SELECT id FROM catalog_tags WHERE label = $1', [tag])).rows).toEqual([]);
@@ -723,7 +747,7 @@ describe.skipIf(!runDb)('ingredient content and history commit together', () => 
         scrapId: scrap.id, universeRef: refId,
         accepted: [{ type: 'idea', name: firstName }, { type: 'idea', name: secondName }],
       }), (params) => params?.[2] === secondName,
-    ).finally(() => query('DELETE FROM universes WHERE id = $1', [refId]))).rejects.toThrow('division by zero');
+    ).finally(() => query('DELETE FROM universes WHERE id = $1', [refId]))).rejects.toThrow('Injected database write failure');
     expect((await query('SELECT ingredient_id FROM catalog_ingredient_refs WHERE ref_id = $1', [refId])).rows).toEqual([]);
     expect((await query('SELECT id FROM catalog_ingredients WHERE name = ANY($1)', [[firstName, secondName]])).rows).toEqual([]);
     expect((await query('SELECT ingredient_id FROM catalog_ingredient_sources WHERE scrap_id = $1', [scrap.id])).rows).toEqual([]);

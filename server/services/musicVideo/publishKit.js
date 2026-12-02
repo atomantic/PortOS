@@ -437,7 +437,12 @@ export async function updatePublishKitCopy(projectId, patch, deps = {}) {
       }
     }
     // Only a post's own text counts as hand-edited copy a redraft must not silently replace.
-    const next = { ...kit, copy, ...(postEdited ? { copyEditedAt: new Date().toISOString() } : {}) };
+    const next = { ...kit, copy };
+    if (postEdited) {
+      // The timestamps also detect overlapping edits, including writes in the same millisecond.
+      const lastCopyChange = Math.max(Date.parse(kit.copyEditedAt) || 0, Date.parse(kit.copyDraftedAt) || 0);
+      next.copyEditedAt = new Date(Math.max(Date.now(), lastCopyChange + 1)).toISOString();
+    }
     if (typeof patch?.notes === 'string') next.notes = patch.notes;
     if (patch?.links && typeof patch.links === 'object') {
       const links = { ...(kit.links || {}) };
@@ -498,13 +503,13 @@ function spentUsd(project) {
  */
 export async function draftPublishKitCopy(projectId, { providerId = null, model = null, notes = '', links = {}, include, length, replaceEdited = false } = {}, deps = {}) {
   const project = await requireProject(projectId);
-  if (!replaceEdited && copyEditedSinceDraft(projectPublishKit(project))) {
-    throw kitError(409, 'PUBLISH_COPY_EDITED', 'The posts were edited by hand since the last draft; confirm replacing them to draft again');
-  }
+  const basis = projectPublishKit(project);
+  const editedCopy = () => kitError(409, 'PUBLISH_COPY_EDITED', 'The posts were edited by hand since the last draft; confirm replacing them to draft again');
+  if (!replaceEdited && copyEditedSinceDraft(basis)) throw editedCopy();
   const { getPublishPlatforms, publishHistory } = await import('./publish/platforms.js');
   const enabled = deps.platforms || await getPublishPlatforms();
   // Only where the director posts (#9287), minus any skipped for this release; Suno's caption reuses the YouTube description.
-  const skipped = new Set(projectPublishKit(project).skippedTargets || []);
+  const skipped = new Set(basis.skippedTargets || []);
   const platforms = PUBLISH_PLATFORMS.filter((p) => !skipped.has(p) && (enabled[p]?.enabled || (p === 'youtube' && enabled.suno?.enabled && !skipped.has('suno'))));
   if (!platforms.length) throw kitError(409, 'PUBLISH_NO_PLATFORMS', 'Turn on at least one platform under "Where you post" before drafting copy');
   const history = deps.history || await publishHistory().catch(() => ({}));
@@ -519,6 +524,7 @@ export async function draftPublishKitCopy(projectId, { providerId = null, model 
   if (!copy) throw kitError(502, 'PUBLISH_COPY_UNPARSEABLE', 'The copy draft came back without usable JSON — try again or another model');
   return mutateProjectRecord(projectId, (current) => {
     const kit = projectPublishKit(current);
+    if (!replaceEdited && kit.copyEditedAt !== basis.copyEditedAt) throw editedCopy();
     const merged = { ...(kit.copy || {}) };
     for (const [platform, fields] of Object.entries(copy)) merged[platform] = { ...(merged[platform] || {}), ...fields };
     // With hashtags off the draft returns no tags: typed tags stay, but tags an
@@ -529,6 +535,15 @@ export async function draftPublishKitCopy(projectId, { providerId = null, model 
     }
     // A draft without YouTube keeps the record of what the last YouTube draft wrote.
     const draftedTags = copy.youtube ? (Array.isArray(copy.youtube.tags) ? copy.youtube.tags : []) : (kit.draftedTags || []);
-    return { project: { ...current, publishKit: { ...kit, copy: merged, draftedTags, notes, draftOptions: options, links: { ...(kit.links || {}), ...links }, copyDraftedAt: new Date().toISOString() } } };
+    const mergedLinks = { ...kit.links };
+    for (const [key, value] of Object.entries(links)) {
+      if (kit.links?.[key] === basis.links?.[key]) mergedLinks[key] = value;
+    }
+    const publishKit = {
+      ...kit, copy: merged, draftedTags, draftOptions: options, links: mergedLinks,
+      ...(kit.notes === basis.notes ? { notes } : {}),
+      copyDraftedAt: new Date(Math.max(Date.now(), Date.parse(kit.copyEditedAt) || 0)).toISOString(),
+    };
+    return { project: { ...current, publishKit } };
   });
 }

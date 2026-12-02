@@ -1,3 +1,4 @@
+import { getAgentLaunchPreparer } from '../../lib/windowsAgentProcess.js';
 import { resolveSplashHarnessContext } from '../../lib/splashHarnessLaunch.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
@@ -126,6 +127,7 @@ export async function createAgentTuiSession({
   onData,
   onExit,
   onInitialCommandSent,
+  onOperatorEnter,
 }) {
   const restricted = isPublicReviewRestrictedProfile(safetyProfile);
   // A public-content stage's PTY starts from the SAME environment its headless
@@ -158,6 +160,7 @@ export async function createAgentTuiSession({
     agentId,
     label: `${provider.name} ${agentId}`,
     command: tuiConfig.commandLine,
+    onOperatorEnter,
   };
   let sessionId;
   if (launchShape === 'runner') {
@@ -208,6 +211,7 @@ export async function createAgentTuiSession({
     return session;
   }
 
+  const prepareLaunch = await getAgentLaunchPreparer();
   if (launchShape === 'direct') {
     // Launch the vendor recipe AS the PTY — no hosting shell, so no rc file runs
     // between the allowlist above and the provider (#6159). `env` is already the
@@ -228,7 +232,7 @@ export async function createAgentTuiSession({
       env,
       onData,
       onExit,
-    });
+    }, prepareLaunch);
   } else {
     // This shell exists only to host the CoS TUI. `exitWithCommand` makes it
     // follow the TUI's lifetime and preserve the TUI exit status; otherwise the
@@ -264,7 +268,7 @@ export async function createAgentTuiSession({
       env,
       onData,
       onExit,
-    });
+    }, prepareLaunch);
   }
 
   if (!sessionId) {
@@ -280,6 +284,7 @@ export async function spawnTuiAgent({
   agentId,
   task,
   prompt,
+  exactStoredPrompt = false,
   workspacePath,
   model,
   provider,
@@ -383,6 +388,8 @@ export async function spawnTuiAgent({
     provider,
     securityScanGrant,
     prompt,
+    // Only point to the server-written file for ordinary, unchanged briefs.
+    briefPath: exactStoredPrompt && !safetyProfile && !securityScanGrant ? join(agentDir, 'prompt.txt') : null,
     tuiConfig,
     cwd,
     rawFile,
@@ -397,7 +404,11 @@ export async function spawnTuiAgent({
       paste: (sessionId, text, options) => shellService.pasteToSession(sessionId, text, options),
       isAlive: (sessionId) => !!shellService.getSession(sessionId),
       kill: (sessionId) => shellService.killSession(sessionId),
-      hasLiveChild: (pid) => shellHasLiveChild(pid),
+      hasLiveChild: (pid) => {
+        // A supervised login shell is inside the Job/subreaper/coalition.
+        const child = activeAgents.get(agentId)?.process;
+        return shellHasLiveChild(child?.agentRootPid ? child.agentRootPid() : pid);
+      },
     },
     persistence: {
       markUnsettled: () => maintenance.markResourceUnsettled('agent', agentId),
@@ -515,6 +526,7 @@ export async function spawnTuiAgent({
         return result;
       },
       onInitialCommandSent: controller.markCommandInjected,
+      onOperatorEnter: controller.operatorEnter,
     });
     // killSession removes the UI record and reports a synthetic exit. Readiness
     // additionally waits for node-pty/the runner to confirm physical exit.

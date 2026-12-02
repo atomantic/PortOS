@@ -61,3 +61,15 @@ Recipes cannot extend those grants. Each child rechecks live settings,
 and agent recipes run at most five child calls. Persistent Mind separately
 limits its semantic calls and task creation to five each per turn.
 The live catalog and adapter schemas are authoritative.
+
+## Video continuity
+
+`continuity.list_ledger` reads the active bindings and their entities for a
+Creative Director or Music Video shot. Arguments are `kind`, project `id`,
+`shotId`, and optional `limit`.
+
+`continuity.audit_shot` reads the latest saved report for the same shot identity.
+Its response contains the exact audited asset ID, sample times, findings and
+optional bounding regions. Access uses the existing `readPortos` grant in the
+UI, agent and Persistent Mind scopes. Neither lookup runs a model or changes a
+render. The shot's saved audit settings authorize post-render inference.

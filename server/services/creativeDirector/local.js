@@ -24,6 +24,7 @@
  * that imported it from here historically.
  */
 
+import { summarizeCreativeDirectorProject } from '../../lib/creativeDirectorProjectSummary.js';
 import { createRecordStoreBackendSelector } from '../../lib/pgFileFacade.js';
 import { emitRecordUpdated, emitRecordDeleted, emitRecordInvalidated, autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';
 import { resolveIngredientsByIds, linkIngredientsToCreativeDirector } from '../catalog/catalogDB.js';
@@ -70,6 +71,11 @@ function announceNewProject(id) {
 
 export async function listProjects(options = {}) {
   return (await selectBackend()).listProjects(options);
+}
+
+export async function listProjectSummaries(ids) {
+  const projects = ids ? await getProjectsByIds(ids) : await listProjects();
+  return projects.map(summarizeCreativeDirectorProject);
 }
 
 export async function getProject(id, options = {}) {

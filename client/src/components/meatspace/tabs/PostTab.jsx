@@ -99,10 +99,10 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
     let sessionsFailure = null;
     let configFailure = null;
     const [cfg, sessions, st, stWeek] = await Promise.all([
-      getPostConfig().catch(err => { configFailure = err; return null; }),
+      getPostConfig({ silent: true }).catch(err => { configFailure = err; return null; }),
       getPostSessions(undefined, undefined, { silent: true }).catch(err => { sessionsFailure = err; return null; }),
-      getPostStats(30).catch(() => null),
-      getPostStats(7).catch(() => null)
+      getPostStats(30, { silent: true }).catch(() => null),
+      getPostStats(7, { silent: true }).catch(() => null)
     ]);
     // Keep a previously loaded config on a failed retry-read; only a first load
     // with no config falls to the error state.
@@ -140,7 +140,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
 
   // Find and route to the next unpracticed item in the daily routine.
   async function continueDailyRoutine() {
-    const result = await getPostRecommendations(1).catch(() => null);
+    const result = await getPostRecommendations(1, { silent: true }).catch(() => null);
     const recommendation = result?.recommendations?.[0];
     // The server sinks anything already practiced today to the bottom, so a top
     // rec still flagged means nothing NEW is left in the rotation — end at the
@@ -313,6 +313,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
           <div className="text-gray-500">Loading practice plan...</div>
         );
       case 'wordplay':
+        if (!config && configError) return configLoadError;
         // Selected game mode is the `:mode` sub-route (URL is source of truth),
         // mirroring the Morse trainer's `:mode` routing.
         return (
@@ -328,6 +329,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
           />
         );
       case 'rhetoric':
+        if (!config && configError) return configLoadError;
         return (
           <RhetoricTrainer
             config={config}

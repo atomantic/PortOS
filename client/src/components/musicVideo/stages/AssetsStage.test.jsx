@@ -16,7 +16,7 @@ vi.mock('../../../services/apiMusicVideo.js', () => ({
   selectMusicVideoSceneTake: vi.fn(async () => ({ sceneId: 's1' })),
   deleteMusicVideoPoolAssets: vi.fn(async () => ({ deleted: 1 })),
   searchMusicVideoMediaPool: vi.fn(async () => ({ items: [] })),
-  listMusicVideoProjectSummaries: vi.fn(async () => ({ items: [{ id: 'mv-1', name: 'This video' }, { id: 'mv-draft', name: 'Early draft' }] })),
+  listMusicVideoProjectPicker: vi.fn(async () => ({ items: [{ id: 'mv-1', name: 'This video' }, { id: 'mv-draft', name: 'Early draft' }] })),
   searchMusicVideoLibrary: vi.fn(async () => ({ items: [{ kind: 'image', assetId: 'sheet.png', prompt: 'Director sheet' }, { kind: 'video', assetId: 'old-clip', prompt: 'Director turns' }], more: false })),
   addMusicVideoLibraryMedia: vi.fn(async () => ({ added: 1, items: [...pool, { kind: 'image', assetId: 'sheet.png', sceneId: null, clipIds: [] }] })),
   importMusicVideoPool: vi.fn(async () => ({ added: 2, total: 3, items: [...pool, { kind: 'image', assetId: 'draft.png', sceneId: null, clipIds: [] }] })),
@@ -34,6 +34,18 @@ const renderPage = (board = {}) => render(
 const tiles = () => within(screen.getByRole('list', { name: 'Stills' })).getAllByRole('button').map((b) => b.getAttribute('aria-label').split(':')[0]);
 
 describe('Music video Assets page', () => {
+  it('loads the tile derivative first, falls back to its original, and opens the original directly', async () => {
+    const { container } = renderPage();
+    const button = await screen.findByRole('button', { name: /still from shot 1: Splicer close-up/ });
+    const tile = button.querySelector('img');
+    expect(tile).toHaveAttribute('src', '/data/image-thumbnails/early.webp');
+    fireEvent.error(tile);
+    expect(tile).toHaveAttribute('src', '/data/images/early.png');
+
+    fireEvent.click(button);
+    expect(container.querySelector('img:not(ul img)')).toHaveAttribute('src', '/data/images/early.png');
+  });
+
   // Uniquely catches the page losing shot order, the floor's place, or the Unsorted queue counting used or marked files.
   it('lists stills in shot order with the floor last, and Unsorted holds only unused, unmarked ones', async () => {
     renderPage();

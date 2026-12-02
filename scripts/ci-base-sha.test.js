@@ -147,7 +147,7 @@ describe('ci.yml checkout depth', () => {
     // planner's explicit suite list (#10312): neither diffs anything, so
     // neither needs the base nor a depth-2 clone.
     const consumers = Object.entries(jobs)
-      .filter(([id, body]) => id !== 'database' && id !== 'browser' && /run-ci-tests\.js|ci-test-plan\.js/.test(body));
+      .filter(([id, body]) => id !== 'database' && id !== 'browser' && /(?:run|watch)-ci-tests\.js|ci-test-plan\.js/.test(body));
 
     expect(consumers.map(([id]) => id).sort())
       .toEqual(['client', 'impact', 'server', 'windows-server']);
@@ -179,12 +179,12 @@ describe('ci.yml required checks', () => {
 
   it('requires full primary coverage and the supported Windows native contract set for the full gate', () => {
     // Release reuse needs both full primary suites and the native Windows
-    // job; primary-only full plans leave windows_mode at skip.
+    // job; primary-only full plans skip the Windows job.
     // The impact result comes first: fromJSON of a failed or skipped impact
     // job's empty output is an expression error, not a skip.
     expect(jobs['full-gate']).toMatch(/if: always\(\) && needs\.impact\.result == 'success' && /);
     expect(jobs['full-gate']).toMatch(/fromJSON\(needs\.impact\.outputs\.plan\)\.full && /);
-    expect(jobs['full-gate']).toMatch(/fromJSON\(needs\.impact\.outputs\.plan\)\.windows_mode == 'files'/);
+    expect(jobs['full-gate']).toMatch(/fromJSON\(needs\.impact\.outputs\.plan\)\.windows && /);
     // A push whose native jobs were gated on its diff ran a partial native set,
     // and verify-ci-status.js would reuse its marker for an identical tree.
     expect(jobs['full-gate']).toMatch(/!fromJSON\(needs\.impact\.outputs\.plan\)\.native_gated && /);

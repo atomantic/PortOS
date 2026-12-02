@@ -10,7 +10,8 @@
  * `PRIVACY_BROKER_CASE_STATES` vocabulary.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
+import { calendarDateSchema } from './sharedSchemas.js';
 import { isSafeHref } from './isSafeHref.js';
 import {
   PRIVACY_SELF_SUBJECT_ID,
@@ -107,7 +108,7 @@ export const privacySubjectConsentRevokeSchema = z.object({
 
 
 // ISO calendar date (DATE column) — nullable to clear.
-const isoDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'expected YYYY-MM-DD').nullable().optional();
+const isoDateSchema = calendarDateSchema.nullable().optional();
 
 // Opt-in pagination query params (?limit=&offset=) spread into the .strict()
 // list-query schemas below so the paginateArray envelope can be requested
@@ -288,6 +289,9 @@ export const privacyChangeDeclareSchema = z.object({
 }).strict().refine(
   (v) => !(v.replacement && v.replacementRecordId),
   { message: 'provide either replacement or replacementRecordId, not both', path: ['replacement'] },
+).refine(
+  (v) => v.replacementRecordId?.toLowerCase() !== v.vaultRecordId.toLowerCase(),
+  { message: 'a record cannot replace itself', path: ['replacementRecordId'] },
 );
 
 // GET /api/privacy/changes?subjectId= — a change event inherits its subject from

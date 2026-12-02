@@ -4,7 +4,7 @@
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { NOTIFICATION_TYPES } from './notificationTypes.js';
 
 // Read-route query contracts: a malformed limit is a 400, never a silent

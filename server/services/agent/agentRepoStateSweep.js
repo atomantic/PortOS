@@ -1,5 +1,7 @@
 /** Sweep and replay pending repository verification after agent completion. */
 
+import { isDeepStrictEqual } from 'node:util';
+import { completionAuditDormant, shouldVerifyHeldWorktreeFirst } from '../../lib/agent/agentCompletionStages.js';
 import { claimCheckoutOwner } from '../../lib/claimContinuation.js';
 import { COMPLETION_RECOVERY_BATCH_SIZE } from './agentDeliveryActivity.js';
 import { shortBranch } from '../completedCheckoutEvidence.js';
@@ -10,6 +12,7 @@ import { listWorktrees } from '../worktreeManager.js';
 import { readAllTasksFlat } from '../investigationTaskProducer.js';
 import { readClaimOwnershipAgents } from '../cos/cosClaimOwnership.js';
 import { CLAIM_OWNER_HOLDS, agentIdOf, createCompletionRetirement } from './agentCompletionRetirement.js';
+import { abandonDeletedTaskAudit, withAbsentCompletionCheckouts } from './agentAbsentCheckoutSettlement.js';
 
 const awaitsSwarmContinuation = row => row.status === 'completed' && row.result?.success === true
   && row.metadata?.swarmCleanupDelivery?.version === 1
@@ -17,13 +20,15 @@ const awaitsSwarmContinuation = row => row.status === 'completed' && row.result?
 
 const ownsUnverifiedDeliveryRecovery = agent => agent.status === 'completed'
   && agent.result?.deliveryRecoveryOwned === true && agent.result.executionSuccess === true
+  && !completionAuditDormant(agent.metadata)
   && agent.metadata?.repoStateVerification?.deliveryVerified !== true;
 
 const lastCompletionAuditAttempt = agent => [agent.metadata.repoStateVerification?.checkedAt, agent.metadata.completionCleanup?.updatedAt,
   agent.metadata.completionCleanup?.lastAttemptAt].filter(value => typeof value === 'string').sort().at(-1) || '';
 
-const awaitsCompletionAudit = agent => agent.status === 'completed' && (agent.metadata?.repoStateVerification?.status === 'pending'
-  || agent.metadata?.completionCleanup?.status === 'pending');
+const awaitsCompletionAudit = agent => agent.status === 'completed' && !completionAuditDormant(agent.metadata)
+  && agent.metadata?.repoStateVerification?.status !== 'abandoned'
+  && (agent.metadata?.repoStateVerification?.status === 'pending' || agent.metadata?.completionCleanup?.status === 'pending');
 
 const heldByClaimOwner = agent => agent.metadata.repoStateVerification?.status === 'pending'
   && Array.isArray(agent.metadata.repoStateVerification.reasons)
@@ -42,11 +47,10 @@ function selectPendingCompletionAudits(agents, { onlyAgentIds, recheckClaimHolds
 }
 
 // Back off exponentially from one minute to 30 minutes, then double the wait for
-// each further day of failed attempts, up to one day. Some audits can never settle
-// (their task was deleted), and each attempt costs git and forge reads; retirement,
-// ownership and follow-up events still wake a record whatever its backoff.
+// each further day of failed attempts, up to one day.
 const REPLAY_ATTEMPTS_PER_DAY = 48;
 const MAX_REPLAY_DELAY_MS = 24 * 60 * 60_000;
+const MAX_UNCHANGED_DAILY_ATTEMPTS = 14;
 function completionReplayDelayMs(attempt) {
   const base = Math.min(30 * 60_000, 60_000 * 2 ** Math.min(attempt - 1, 5));
   return Math.min(MAX_REPLAY_DELAY_MS, base * 2 ** Math.min(Math.floor((attempt - 1) / REPLAY_ATTEMPTS_PER_DAY), 6));
@@ -57,6 +61,41 @@ async function recordCompletionReplayAttempt(original) {
   const attempt = (original.metadata.completionCleanup?.replayAttempts || 0) + 1;
   await recordCompletionCleanup(agentIdOf(original), original.startedAt, { lastAttemptAt: new Date().toISOString(),
     replayAttempts: attempt, retryAt: new Date(Date.now() + completionReplayDelayMs(attempt)).toISOString() });
+}
+
+function completionHoldReasons({ repoStateVerification, completionCleanup, cleanupOutcome }) {
+  const reasons = [
+    ...(repoStateVerification?.reasons || []),
+    completionCleanup?.reason,
+    cleanupOutcome?.reason,
+  ];
+  for (const [key, stage] of Object.entries(completionCleanup?.stages || {})) {
+    if (stage.status === 'held' || (stage.status === 'failed' && stage.retryable)) {
+      reasons.push(stage.reason || key, ...(Array.isArray(stage.value) ? stage.value : []));
+    }
+  }
+  return [...new Set(reasons.filter(Boolean))].sort();
+}
+
+async function settleReplayProgress(previous, current, readable) {
+  if (!current || !awaitsCompletionAudit(current)) return;
+  const prior = previous.metadata.completionCleanup;
+  const unchanged = readable && isDeepStrictEqual(completionHoldReasons(previous.metadata), completionHoldReasons(current.metadata));
+  const unchangedDailyAttempts = unchanged ? Math.min((prior?.unchangedDailyAttempts || 0) + 1, MAX_UNCHANGED_DAILY_ATTEMPTS) : 0;
+  const { recordCompletionAuditState } = await import('../cos/cosAgentLifecycle.js');
+  if (unchangedDailyAttempts === MAX_UNCHANGED_DAILY_ATTEMPTS && await withAbsentCompletionCheckouts(current, () =>
+    recordCompletionAuditState(current, {
+      cleanup: { unchangedDailyAttempts,
+        ...(current.metadata.completionCleanup?.status === 'pending' && { status: 'unresolved' }) },
+      ...(current.metadata.repoStateVerification?.status === 'pending' && { verification: { status: 'unresolved' } }),
+    }))) {
+    emitLog('info', `Completion audit unresolved for ${agentIdOf(current)} after ${MAX_UNCHANGED_DAILY_ATTEMPTS} unchanged daily retries`,
+      { agentId: agentIdOf(current) });
+    return;
+  }
+  if (unchangedDailyAttempts !== prior?.unchangedDailyAttempts) {
+    await recordCompletionAuditState(current, { cleanup: { unchangedDailyAttempts } });
+  }
 }
 
 // Older receipts already proved delivery and cleanup, but left the deferred
@@ -264,26 +303,36 @@ export function createRepoStateSweep({
   // Definite absence may use the existing immutable-snapshot receipt proof. An
   // unreadable task is not absent, and neither case replays external stages.
   async function settleTasklessCompletionAudit(agent, { readable }) {
+    const readFailed = Symbol('completion-resume-unreadable');
     const resumed = readable && (agent.result?.cleanupPending === true || agent.result?.success === true)
-      ? await resumeAgentCompletionRetirement(agentIdOf(agent)).catch(() => null) : null;
-    if (resumed?.verified) return;
-    const { recordRepoStateVerification } = await import('../cos/cosAgentLifecycle.js');
-    await recordRepoStateVerification(agentIdOf(agent), { status: 'pending',
+      ? await resumeAgentCompletionRetirement(agentIdOf(agent)).catch(() => readFailed) : null;
+    if (resumed?.verified || resumed?.physicalRetirementVerified || resumed?.skipReason === 'task-deleted') return true;
+    const readableAbsence = readable && resumed !== readFailed;
+    const { getAgentRecord, recordRepoStateVerification } = await import('../cos/cosAgentLifecycle.js');
+    const current = resumed ? await getAgentRecord(agentIdOf(agent)).catch(() => null) || agent : agent;
+    // The cleanup-task-unavailable path already checked physical absence.
+    if (readableAbsence && resumed?.skipReason !== 'cleanup-task-unavailable' && await abandonDeletedTaskAudit(current)) return true;
+    await recordRepoStateVerification(agentIdOf(current), { status: 'pending',
       checkedAt: new Date().toISOString(), reasons: [resumed?.skipReason || 'task-unavailable'] });
+    return readableAbsence;
   }
 
   async function verifyAndReplayCompletion(agent, task) {
     const { getAgentRecord } = await import('../cos/cosAgentLifecycle.js');
     const { replayAgentCompletionCleanup } = await import('./agentCompletionCleanup.js');
     const deferCleanup = error => emitLog('warn', `Completion cleanup deferred for ${agent.id}: ${error.message}`, { agentId: agent.id });
-    await replayAgentCompletionCleanup(agent).catch(deferCleanup);
-    const refreshed = await getAgentRecord(agentIdOf(agent)).catch(() => null) || agent;
-    await verifyAgentRepoState({ agentId: agentIdOf(refreshed), agentState: refreshed, task,
+    // Let a verified absent checkout settle its held stage before cleanup
+    // tries to run Git from the removed directory again.
+    const verifyFirst = shouldVerifyHeldWorktreeFirst(agent);
+    if (!verifyFirst) await replayAgentCompletionCleanup(agent).catch(deferCleanup);
+    const refreshed = verifyFirst ? agent : await getAgentRecord(agentIdOf(agent)).catch(() => null) || agent;
+    const result = await verifyAgentRepoState({ agentId: agentIdOf(refreshed), agentState: refreshed, task,
       success: refreshed.result?.success === true, prProbeFallback: 'sweep-review-target' })
       .catch(error => emitLog('warn', `Completion recovery deferred for ${refreshed.id}: ${error.message}`, { agentId: refreshed.id }));
     const updated = await getAgentRecord(agentIdOf(refreshed)).catch(() => null);
     if (updated) await replayAgentCompletionCleanup(updated)
       .catch(error => emitLog('warn', `Completion cleanup deferred for ${refreshed.id}: ${error.message}`, { agentId: refreshed.id }));
+    return Boolean(result);
   }
 
   // Returns false only when the record turned out to be already settled, so the
@@ -296,14 +345,17 @@ export function createRepoStateSweep({
       await recordRepoStateVerification(agentIdOf(agent), agent.metadata.repoStateVerification);
       agent = await getAgentRecord(agentIdOf(agent)).catch(() => null) || agent;
     }
-    if (agent.metadata.completionCleanup?.status === 'completed' && agent.metadata.repoStateVerification?.status === 'completed') return false;
+    if (!awaitsCompletionAudit(agent)) return false;
     if (!pendingCheckoutScope(agent) && await settleAbsentCheckoutRetirement(agent)) return true;
-    await recordCompletionReplayAttempt(original);
+    const previous = agent;
+    await recordCompletionReplayAttempt(previous);
     agent = await getAgentRecord(agentIdOf(original)).catch(() => null) || original;
     const lookup = await loadTaskById(agent.taskId).then(task => ({ task, readable: true }), () => ({ task: null, readable: false }));
     const { task } = lookup;
-    if (!task) await settleTasklessCompletionAudit(agent, lookup);
-    else await verifyAndReplayCompletion(agent, task);
+    const readable = task ? await verifyAndReplayCompletion(agent, task) : await settleTasklessCompletionAudit(agent, lookup);
+    if (completionReplayDelayMs(previous.metadata.completionCleanup?.replayAttempts || 1) === MAX_REPLAY_DELAY_MS) {
+      await settleReplayProgress(previous, await getAgentRecord(agentIdOf(agent)).catch(() => null), readable);
+    }
     return true;
   }
 

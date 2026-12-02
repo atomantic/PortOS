@@ -25,7 +25,7 @@ import { getDomainMode } from '../../lib/domainAutonomy.js';
 import { canonicalStringify } from '../../lib/objects.js';
 import { normalizePersistentMindState } from '../../lib/persistent/persistentMind.js';
 import { normalizePersistentMindCapabilities } from '../../lib/persistent/persistentMindCapabilities.js';
-import { buildPersistentMindCallDenial, buildPersistentMindCallReceipt } from '../../lib/persistent/persistentMindTrajectory.js';
+import { buildPersistentMindCallDenial, buildPersistentMindCallReceipt, PERSISTENT_MIND_CALL_PURPOSES } from '../../lib/persistent/persistentMindTrajectory.js';
 import { loadState } from '../cos/cosState.js';
 import { appendMindEvent } from '../agent/agentRunEventLog.js';
 import { getDomainBudgetStatus, recordDomainUsage } from '../domainUsage.js';
@@ -117,7 +117,8 @@ export async function evaluatePersistentMindCallAdmission({
   }
   if ((resolved.provider?.id || null) !== (route?.providerId || null)
       || (resolved.model || null) !== (route?.model || null)
-      || (resolved.effort || null) !== (route?.effort || null)) {
+      || (resolved.effort || null) !== (route?.effort || null)
+      || Boolean(resolved.allowSandboxedProviderTools) !== Boolean(route?.allowSandboxedProviderTools)) {
     return denial('Persistent mind route changed during the turn', DENIAL_STATUS.authorization);
   }
 
@@ -171,6 +172,7 @@ export function createPersistentMindCallBoundary({
 } = {}) {
   let receiptIndex = 0;
   let accountedCalls = 0;
+  let callIndex = 0;
   let runtimeHold = null;
 
   const writeReceipt = async (fields) => {
@@ -215,16 +217,38 @@ export function createPersistentMindCallBoundary({
     }
     let runId = null;
     const reportRunId = (id) => { if (typeof id === 'string' && id) runId = id; };
+    const index = callIndex++;
+    const progress = (stage) => appendEvent({
+      kind: 'mind.model.progress',
+      mindId,
+      turnId,
+      eventId: `mind-model-progress:${turnId}:${index}:${stage}`,
+      data: {
+        purpose: PERSISTENT_MIND_CALL_PURPOSES.includes(purpose) ? purpose : null,
+        round: Number.isSafeInteger(round) && round >= 0 ? round : null,
+        stage,
+      },
+    }).catch(() => {}); // Display telemetry must not determine whether inference runs.
+    const observed = new Map([['starting', progress('starting')]]);
     const startedAt = now();
+    let settled = false;
+    const report = (stage) => {
+      if (settled || signal?.aborted || observed.has(stage) || observed.has('output')) return;
+      observed.set(stage, progress(stage));
+    };
     try {
-      const result = await run({ reportRunId, timeoutMs: 0 });
+      const result = await run({ reportRunId, reportOutput: () => report('output'), reportReasoning: () => report('reasoning'), timeoutMs: 0 });
+      settled = true;
       const elapsedMs = Math.max(0, now() - startedAt);
       reportRunId(result?.runId);
+      await Promise.all(observed.values());
       await account(elapsedMs);
       await writeReceipt({ purpose, round, runId, elapsedMs, outcome: 'completed', usage: result?.usage });
       return result;
     } catch (error) {
+      settled = true;
       const elapsedMs = Math.max(0, now() - startedAt);
+      await Promise.all(observed.values());
       // The attempt reached the provider, so it is accounted even though it
       // produced nothing — an uncertain spend is still a spend, and never a
       // reason to silently retry.

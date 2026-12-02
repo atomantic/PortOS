@@ -7,7 +7,7 @@
  * model; a pinned provider fails closed).
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { MODEL_ABUSE_GUARD_MAX_INPUT_CHARS } from './modelAbuseGuard.js';
 import { PRIVATE_UNTRUSTED_CONTENT_SOURCES, UNTRUSTED_CONTENT_SOURCES } from './untrustedContentSources.js';
 

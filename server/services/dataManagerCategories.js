@@ -49,6 +49,7 @@ export const ARCHIVE_FILENAME = /^[a-z0-9_-]+-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2
 const CACHE_ENTRIES = {
   'accelerando.html': { label: 'Accelerando reading cache', type: 'file', description: 'Rebuilt by fetching the author-hosted book again.' },
   'huggingface-repos.json': { label: 'Hugging Face catalog cache', type: 'file', description: 'Rebuilt by fetching repository metadata again.' },
+  'lane-health': { label: 'Audit lane health', type: 'directory', description: 'Rebuilt from issue tracker history on the next lane health read.' },
   'codex-usage-inventory': { label: 'Codex usage scan cache', type: 'directory', description: 'Rebuilt from Codex session logs. Clearing it does not delete those logs or saved PortOS usage records, but the next scan takes longer.' },
   runtimes: { label: 'Local model runtimes and weights', description: 'Runtime installations and downloaded models, not temporary files. Open this entry to manage the runtime installations.', sourceHref: '/models/llms-runtimes' },
   avatarforcing: { label: 'Voice Call avatar runtime and weights', description: 'Manage AvatarForcing in Voice Call settings.', sourceHref: '/voice/call' },
@@ -100,6 +101,7 @@ export const CATEGORIES = {
   'private': { label: 'Private Keys', description: 'Machine-local integration credentials — managed in Settings > Credentials', archivable: false, deletable: false },
   'certs': { label: 'TLS Certificates', description: 'HTTPS certificate and private key — purging drops the install back to HTTP', archivable: false, deletable: false },
   'launch-videos': { label: 'Launch Videos', description: 'App launch-video compositions, plans, captions and rendered deliverables', archivable: true, deletable: false },
+  'continuity-audits': { label: 'Continuity Audit Frames', description: 'Keyframes referenced by saved continuity reports and used for verified shot conditioning', archivable: true, deletable: false },
   'composition-proofs': { label: 'Composition Proofs', description: 'Contact-sheet review stills from HTML-composition proof renders — re-rendered from source, safe to purge', archivable: false, deletable: true, purgeScope: 'category' },
   'photoreal-blends': { label: 'Photoreal Blender Scenes', description: 'The latest Blender scene built from each Environment greybox for download — rebuilt by the next Photoreal render, safe to purge', archivable: false, deletable: true, purgeScope: 'category' },
   'photoreal-textures': { label: 'Photoreal Textures', description: 'CC0 photo textures downloaded from Poly Haven for Photoreal looks — re-downloaded on the next pick; until then those materials render procedurally', archivable: false, deletable: true, purgeScope: 'category' },

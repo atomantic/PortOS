@@ -4,6 +4,8 @@ import { writeFile } from 'fs/promises'
 import { parseCronToNextRun } from './eventScheduler.js'
 import { isInstanceFeatureEnabled } from './instanceFeatures.js'
 
+vi.mock('./reviewEvents.js', () => ({ reviewEvents: { emit: vi.fn() } }));
+
 vi.mock('./cos/cosEvents.js', () => ({
   cosEvents: { emit: vi.fn() },
   emitLog: vi.fn()

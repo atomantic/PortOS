@@ -153,14 +153,55 @@ docker_running() {
   docker ps --filter name=portos-db --format '{{.Status}}' 2>/dev/null | grep -qi "up"
 }
 
+# Bash 3.2 and macOS do not provide a portable timeout command. Give Docker
+# its own process group so a timed-out CLI cannot leave a helper running.
+docker_daemon_ready() (
+  local version_file pid attempt
+  version_file=$(mktemp "${TMPDIR:-/tmp}/portos-docker-version.XXXXXXXX") || {
+    err "Could not prepare Docker version probe" >&2
+    return 1
+  }
+  trap 'rm -f -- "$version_file"' EXIT
+  {
+    set -m
+    docker version --format '{{.Server.Version}}' >"$version_file" 2>/dev/null &
+    pid=$!
+    set +m
+  } 2>/dev/null
+  stop_probe() {
+    kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  }
+  trap 'stop_probe; exit 1' HUP INT TERM
+
+  # Bound the probe by wall-clock seconds so external sleep spawn overhead cannot double the wait.
+  local deadline=$((SECONDS + 5))
+  while kill -0 "$pid" 2>/dev/null && [ "$SECONDS" -lt "$deadline" ]; do
+    sleep 0.2
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    stop_probe
+    echo "Docker daemon is not responding"
+    return 1
+  fi
+  if wait "$pid" 2>/dev/null && grep -q '^[[:alnum:]]' "$version_file"; then
+    return 0
+  fi
+  echo "Docker daemon is not running"
+  return 1
+)
+
 # Verify Docker and Compose plugin are available
 require_docker_compose() {
+  local daemon_error
   if ! command -v docker >/dev/null 2>&1; then
     err "Docker not installed"
     exit 1
   fi
-  if ! docker info >/dev/null 2>&1; then
-    err "Docker daemon is not running. Start Docker Desktop or the Docker service."
+  if ! daemon_error=$(docker_daemon_ready); then
+    if [ -n "$daemon_error" ]; then
+      err "$daemon_error. Start Docker Desktop or the Docker service."
+    fi
     exit 1
   fi
   if ! docker compose version >/dev/null 2>&1; then
@@ -221,7 +262,7 @@ detect_system_pg() {
 
 # Status command
 cmd_status() {
-  local mode
+  local mode daemon_error container_running=false
   mode=$(get_mode)
   info "Current mode: $mode"
   info "Port: $PGPORT"
@@ -230,9 +271,11 @@ cmd_status() {
   echo "Docker:"
   if ! command -v docker >/dev/null 2>&1; then
     warn "  Docker not installed"
-  elif ! docker info >/dev/null 2>&1; then
-    warn "  Docker daemon is not running"
-  elif docker ps --filter name=portos-db --format '{{.Status}}' 2>/dev/null | grep -qi "up"; then
+  elif ! daemon_error=$(docker_daemon_ready); then
+    [ -n "$daemon_error" ] || return 1
+    warn "  $daemon_error"
+  elif docker_running; then
+    container_running=true
     log "  Container portos-db is running"
   else
     warn "  Container portos-db is not running"
@@ -259,7 +302,10 @@ cmd_status() {
 
   echo ""
   echo "Connectivity:"
-  if run_psql -c "SELECT 1" >/dev/null 2>&1; then
+  # Without host psql, run_psql falls back to another Docker request. Only do
+  # that after the engine and container have answered the probes above.
+  if { has_native_pg || [ "$container_running" = true ]; } &&
+      (run_psql -c "SELECT 1") >/dev/null 2>&1; then
     log "  Database is accepting connections on port $PGPORT"
     local count
     count=$(run_psql -tAc "SELECT count(*) FROM memories" 2>/dev/null || echo "N/A")

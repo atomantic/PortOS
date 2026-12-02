@@ -96,11 +96,10 @@ describe('detectIdleLeftoverBranches', () => {
     }))).resolves.toEqual([]);
   });
 
-  it('skips an app whose gather fails rather than throwing', async () => {
-    const findings = await detectIdleLeftoverBranches(deps({
+  it('rejects a partial computation when an injected gather fails', async () => {
+    await expect(detectIdleLeftoverBranches(deps({
       gatherBranchState: async () => { throw new Error('git lock'); },
-    }));
-    expect(findings).toEqual([]);
+    }))).rejects.toThrow('git lock');
   });
 });
 

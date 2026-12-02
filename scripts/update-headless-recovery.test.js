@@ -1,13 +1,15 @@
 // test-memo: git-fixture — git only runs in temporary repositories created for this suite.
+import { safeFailureReason } from './lib/fidelityDiagnostic.js';
 import { writeDependencyHashes } from './lib/dependencyReceipts.js';
 import { installUpdateTestSupervisor } from './lib/updateTestSupervisor.js';
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { spawn, execFileSync } from 'child_process';
 import { createHash } from 'crypto';
 import { mkdirSync, writeFileSync, copyFileSync, readFileSync, existsSync, chmodSync, rmSync, symlinkSync, renameSync } from 'fs';
 import { join, dirname, delimiter } from 'path';
 import { createMaintenanceAdmission } from '../server/lib/maintenanceAdmission.js';
 import { fileURLToPath, pathToFileURL } from 'url';
+import * as gitProcess from '../server/lib/execGit.js';
 import { makeGitSandbox, destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../server/lib/gitTestRepo.js';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -28,6 +30,26 @@ const STUB_SCRIPTS = [
   'ensure-ffmpeg.js', 'install-slashdo.js'
 ];
 
+function fixtureEvidence(message, scratch) {
+  const redacted = message.replaceAll(scratch, '<sandbox>').replaceAll(scratch.replaceAll('\\', '/'), '<sandbox>');
+  return safeFailureReason(redacted) || '<empty>';
+}
+
+async function setupGit(stage, args, { scratch, repo }) {
+  const failure = `Updater fixture setup (${stage}, git ${args.join(' ')})`;
+  let result;
+  try {
+    result = await gitProcess.execGit(args, repo, { ignoreExitCode: true, maxBuffer: 64 * 1024 });
+  } catch (error) {
+    throw new Error(`${failure}: ${fixtureEvidence(error.message, scratch)}`);
+  }
+  const { exitCode, signal, stdout, stderr } = result;
+  if (exitCode !== 0) {
+    throw new Error(`${failure}: exitCode=${exitCode}; signal=${signal ?? 'none'}; stdout=${fixtureEvidence(stdout, scratch)}; stderr=${fixtureEvidence(stderr, scratch)}`);
+  }
+  return stdout.trim();
+}
+
 /**
  * A throwaway checkout of update.sh with `npm`, `npx` and `pm2` shimmed, so the
  * assertions below are what the script actually does to PM2 rather than a grep
@@ -35,27 +57,45 @@ const STUB_SCRIPTS = [
  * in update.sh.
  *
  * @param {{origin?: boolean, failAfterDelete?: boolean, npmShim?: string,
- *   forceClean?: boolean, pm2OnPath?: boolean, healthy?: boolean}} options
+ *   forceClean?: boolean, pm2OnPath?: boolean, withoutPathPm2?: boolean, healthy?: boolean}} options
  *   origin:false leaves the checkout with no upstream, so the git-pull step
  *   fails before anything is deleted. failAfterDelete fails the first step AFTER
- *   the pm2 delete that does not also wipe node_modules. npmShim picks whether
- *   `npm`/`npx` succeed ('ok'), fail ('fail' — which makes safe_install wipe
- *   node_modules first) or stall ('slow', so a signal can arrive mid-window).
- *   forceClean makes safe_install wipe server node_modules regardless of the diff,
- *   pm2OnPath supplies a fallback pm2 for when that wipe removes the local one,
- *   and healthy:false makes the health probe report the server never came back.
+ *   the pm2 delete that does not also wipe node_modules. npmShim selects whether
+ *   `npm` succeeds ('ok') or fails ('fail', triggering cleanup and a retry).
+ *   forceClean wipes server node_modules regardless of the diff. pm2OnPath
+ *   supplies a fixture PM2 for recovery after that wipe. withoutPathPm2 hides
+ *   host PM2 installations. healthy:false makes the health probe fail.
  */
-async function makeSandbox({
-  origin = true, failAfterDelete = true, npmShim = 'ok',
-  forceClean = false, pm2OnPath = false, healthy = true, stallDelete = false, nodeVersion = null, originAhead = false, peerTarget = false, aheadRefusesInCheckout = false, unknownPrevious = false, withoutDeps = false, pm2StartFailure = false,
-  lockfileOnly = false, pendingLockfiles = null, verified = false, configOnly = false
-} = {}) {
-  const { scratch, repo } = await makeGitSandbox({ origin, prefix: 'portos-update-guard-' });
+async function makeSandbox({ origin = true, ...options } = {}) {
+  const sandbox = await makeGitSandbox({ origin, prefix: 'portos-update-guard-' });
+  try {
+    return await populateSandbox(sandbox, options);
+  } catch (error) {
+    // The caller never receives a failed allocation. The sandbox teardown checks
+    // that Git has settled before removing it.
+    try {
+      await destroyGitSandbox(sandbox.scratch);
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Updater fixture setup and cleanup failed');
+    }
+    throw error;
+  }
+}
+
+async function populateSandbox(sandbox, {
+  failAfterDelete = true, npmShim = 'ok',
+  forceClean = false, pm2OnPath = false, withoutPathPm2 = false, healthy = true, stallDelete = false, nodeVersion = null, originAhead = false, peerTarget = false, aheadRefusesInCheckout = false, unknownPrevious = false, withoutDeps = false, pm2StartFailure = false,
+  lockfileOnly = false, pendingLockfiles = null, verified = false, configOnly = false,
+  privacyDrift = false, omitAfterRestart = false,
+}) {
+  const { scratch, repo } = sandbox;
   const bin = join(scratch, 'bin');
   const calls = join(scratch, 'pm2-calls.log');
+  const npxCalls = join(scratch, 'npx-calls.log');
   const releaseFile = join(scratch, 'pm2-delete-stalled');
   const optionalCalls = join(scratch, 'optional-calls.log');
   const dependencyCalls = join(scratch, 'dependency-calls.log');
+  const daemonEnv = join(scratch, 'pm2-privacy.json');
 
   mkdirSync(bin, { recursive: true });
   mkdirSync(join(repo, 'scripts'), { recursive: true });
@@ -63,7 +103,7 @@ async function makeSandbox({
 
   installUpdateTestSupervisor(repo, { traceDir: lockfileOnly ? scratch : null });
   for (const file of ['update.sh', 'update.ps1', 'scripts/update.mjs', 'scripts/lib/dependencyReceipts.js', 'scripts/lib/dependencyReconcile.js',
-    'scripts/lib/workspaceDependencies.js', 'scripts/lib/pm2Resolve.js', 'server/lib/aiToolkit/internal/windowsSafeSpawn.js']) {
+    'scripts/lib/workspaceDependencies.js', 'scripts/lib/pm2Resolve.js', 'server/lib/pm2Privacy.js', 'server/lib/aiToolkit/internal/windowsSafeSpawn.js']) {
     mkdirSync(dirname(join(repo, file)), { recursive: true });
     copyFileSync(join(REPO_ROOT, file), join(repo, file));
   }
@@ -87,6 +127,13 @@ async function makeSandbox({
       `const fs = require('fs');
 const args = process.argv.slice(2).join(' ');
 fs.appendFileSync(${JSON.stringify(calls)}, args + '\\n');
+if (${privacyDrift} && args === 'update') {
+  const { PM2_DISABLE_VERSION_CHECK, PM2_DISCRETE_MODE } = process.env;
+  fs.writeFileSync(${JSON.stringify(daemonEnv)}, JSON.stringify({
+    PM2_DISABLE_VERSION_CHECK: ${omitAfterRestart} ? undefined : PM2_DISABLE_VERSION_CHECK,
+    PM2_DISCRETE_MODE,
+  }));
+}
 if (${stallDelete} && args.startsWith('delete ecosystem.config.cjs')) {
   const release = ${JSON.stringify(releaseFile)};
   fs.writeFileSync(release, 'stalled');
@@ -135,6 +182,31 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
   // Non-zero means "the daemon is already ours", which skips the co-located
   // `pm2 update` restart — the branch a healthy install takes.
   writeFileSync(join(repo, 'scripts', 'pm2-daemon-refresh.js'), 'process.exit(1);\n');
+  if (privacyDrift) {
+    const pm2Dir = join(repo, 'server', 'node_modules', 'pm2');
+    const entry = join(pm2Dir, 'lib', 'Daemon.js');
+    mkdirSync(dirname(entry), { recursive: true });
+    writeFileSync(entry, '');
+    writeFileSync(daemonEnv, JSON.stringify({ PM2_DISCRETE_MODE: 'operator-override' }));
+    copyFileSync(join(REPO_ROOT, 'scripts', 'pm2-daemon-refresh.js'), join(repo, 'scripts', 'pm2-daemon-refresh.js'));
+    writeFileSync(join(pm2Dir, 'index.js'), `
+      const { readFileSync } = require('node:fs');
+      const { join } = require('node:path');
+      const report = () => ({
+        argv: [join(__dirname, 'lib', 'Daemon.js')],
+        pm2_version: '0.0.0',
+        node_version: process.versions.node,
+        env: JSON.parse(readFileSync(${JSON.stringify(daemonEnv)}, 'utf8')),
+      });
+      module.exports = { report, connect: (done) => done(null), disconnect() {},
+        Client: { executeRemote: (method, arg, done) => done(null, report()) } };
+    `);
+    mkdirSync(join(repo, 'server', 'services'), { recursive: true });
+    writeFileSync(join(repo, 'server', 'services', 'pm2.js'), `
+      import pm2 from '../node_modules/pm2/index.js';
+      export const getDaemonPrivacyEnv = async () => pm2.report().env;
+    `);
+  }
 
   // The workspaces safe_install cd's into, and the dependency it sanity-checks.
   for (const ws of ['client', 'server']) {
@@ -177,7 +249,7 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
     const name = basename(dir);
     const label = ['client', 'server'].includes(name) ? name : 'root';
     appendFileSync(${JSON.stringify(dependencyCalls)}, label + ' ' + args.join(' ') + ${JSON.stringify('\n')});
-    if (${verified} && args[0] === 'install') {
+    if (${verified && npmCode === 0} && args[0] === 'install') {
       const { packages } = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));
       const write = (rel, value) => {
         const path = join(dir, rel);
@@ -199,7 +271,13 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
   };
   shim('npm', `exec ${JSON.stringify(process.execPath)} ${JSON.stringify(npmScript)} "$@"`,
     `"${process.execPath}" "${npmScript}" %*\r\nexit /b %errorlevel%`);
-  shim('npx', `exit ${npmCode}`, `exit /b ${npmCode}`);
+  writeFileSync(npxCalls, '');
+  shim('npx', `printf '%s\\n' "$*" >> ${JSON.stringify(npxCalls)}\nexit 1`,
+    `echo %*>>"${npxCalls}"\r\nexit /b 1`);
+  if (withoutPathPm2) {
+    // Keep Node reachable when the host put its PM2 shim beside Node.
+    shim('node', `exec ${JSON.stringify(process.execPath)} "$@"`, `"${process.execPath}" %*\r\nexit /b %errorlevel%`);
+  }
   // The success case is the only one that runs past trusted-rebuilds, so it
   // reaches update.sh's ffmpeg step — which on a machine without ffmpeg would
   // run a real `brew install`, or on Linux CI a passwordless `sudo apt-get
@@ -214,8 +292,8 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
   // The updater now refuses dirty checkouts instead of stashing them. Commit
   // the synthetic fixture so this test still exercises the headless recovery
   // window rather than the dirty-checkout guard.
-  execFileSync('git', ['add', '.'], { cwd: repo });
-  execFileSync('git', ['commit', '-m', 'fixture'], { cwd: repo, stdio: 'ignore' });
+  await setupGit('stage fixture', ['add', '.'], sandbox);
+  await setupGit('commit fixture', ['commit', '-m', 'fixture'], sandbox);
 
   // Leave the upstream one commit ahead of the checkout, so the update has a real
   // pull to perform and a refusal can be shown to have left HEAD where it was.
@@ -238,13 +316,13 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
       writeFileSync(join(repo, 'scripts', 'checkNodeVersion.js'),
         "import { existsSync } from 'fs';\nif (existsSync('ahead.txt')) { console.error('Node.js ^99.0.0 required'); process.exit(1); }\n");
     }
-    execFileSync('git', ['add', '-A'], { cwd: repo });
-    execFileSync('git', ['commit', '-m', 'ahead'], { cwd: repo, stdio: 'ignore' });
-    aheadSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
-    execFileSync('git', ['push', 'origin', 'main'], { cwd: repo, stdio: 'ignore' });
-    execFileSync('git', ['reset', '--hard', 'HEAD~1'], { cwd: repo, stdio: 'ignore' });
+    await setupGit('stage upstream changes', ['add', '-A'], sandbox);
+    await setupGit('commit upstream changes', ['commit', '-m', 'ahead'], sandbox);
+    aheadSha = await setupGit('read upstream revision', ['rev-parse', 'HEAD'], sandbox);
+    await setupGit('push upstream changes', ['push', 'origin', 'main'], sandbox);
+    await setupGit('restore fixture revision', ['reset', '--hard', 'HEAD~1'], sandbox);
   }
-  const headSha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
+  const headSha = await setupGit('read fixture revision', ['rev-parse', 'HEAD'], sandbox);
   const flags = [];
   if (!WINDOWS) {
     // A host may have ffmpeg under /usr/bin: avoid invoking the system
@@ -311,13 +389,24 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
   }
 
 
-  return { scratch, repo, bin, calls, optionalCalls, dependencyCalls, forceClean, releaseFile, nodeOptions: flags.join(' '), headSha, aheadSha, peerTarget };
+  return { scratch, repo, bin, calls, npxCalls, withoutPathPm2, optionalCalls, dependencyCalls, daemonEnv, forceClean, releaseFile, nodeOptions: flags.join(' '), headSha, aheadSha, peerTarget };
 }
 
-function runUpdate(sandbox, { onStart, automatic = false, operationId } = {}) {
+function runUpdate(sandbox, { onStart, automatic = false, operationId, applyPm2Privacy = false } = {}) {
   return new Promise((resolve, reject) => {
+    let hostPath = (process.env.PATH || process.env.Path || '').split(delimiter);
+    if (sandbox.withoutPathPm2) {
+      const names = WINDOWS ? ['pm2.exe', 'pm2.cmd', 'pm2.bat', 'pm2.com'] : ['pm2'];
+      hostPath = hostPath.filter(dir => dir && !names.some(name => existsSync(join(dir, name))));
+    }
     const env = { ...process.env, PORTOS_DATA_ROOT: sandbox.repo, HOME: sandbox.scratch,
-      PATH: [sandbox.bin, process.env.PATH || process.env.Path].join(delimiter) };
+      PATH: [sandbox.bin, ...hostPath].join(delimiter) };
+    delete env.PORTOS_UPDATE_APPLY_PM2_PRIVACY;
+    if (applyPm2Privacy) {
+      env.PORTOS_UPDATE_APPLY_PM2_PRIVACY = '1';
+      env.PM2_DISABLE_VERSION_CHECK = 'true';
+      env.PM2_DISCRETE_MODE = 'true';
+    }
     if (WINDOWS) delete env.Path;
     if (operationId) env.PORTOS_DEFERRED_UPDATE_ID = operationId;
     if (sandbox.forceClean) env.PORTOS_FORCE_CLEAN_WORKSPACES = 'server';
@@ -355,6 +444,27 @@ function waitForFile(path, timeoutMs = 30000) {
 const pm2Calls = (sandbox) =>
   (existsSync(sandbox.calls) ? readFileSync(sandbox.calls, 'utf8') : '').split(/\r?\n/).filter(Boolean);
 
+it.skipIf(SKIP_HEAVY_INTEGRATION)('reports a silent fixture-stage exit and removes the failed sandbox', async () => {
+  let scratch;
+  const { execGit } = gitProcess;
+  const git = vi.spyOn(gitProcess, 'execGit').mockImplementation((args, cwd, options) => {
+    if (args[0] !== 'add' || args[1] !== '.') return execGit(args, cwd, options);
+    scratch = dirname(cwd);
+    // A quiet diff of different files produces a real, silent exit 1 on both platforms.
+    return execGit(['diff', '--no-index', '--quiet', '--', 'initial.txt', 'package.json'], cwd, options);
+  });
+  try {
+    await expect(makeSandbox()).rejects.toThrow(
+      'Updater fixture setup (stage fixture, git add .): exitCode=1; signal=none; stdout=<empty>; stderr=<empty>',
+    );
+    expect(scratch).toBeDefined();
+    expect(existsSync(scratch)).toBe(false);
+  } finally {
+    git.mockRestore();
+    await destroyGitSandbox(scratch);
+  }
+}, 30000);
+
 describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard', () => {
   const sandboxes = {};
   const results = {};
@@ -362,7 +472,9 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
   beforeAll(async () => {
     const cases = {
       failed: {},
-      clean: { failAfterDelete: false },
+      clean: { failAfterDelete: false, privacyDrift: true },
+      privacyRepair: { failAfterDelete: false, privacyDrift: true },
+      privacyUnverified: { failAfterDelete: false, privacyDrift: true, omitAfterRestart: true },
       preDelete: { origin: false },
       unhealthy: { healthy: false },
       failedRestart: { failAfterDelete: false, healthy: false },
@@ -379,9 +491,8 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
       unknownPrevious: { originAhead: true, aheadRefusesInCheckout: true, unknownPrevious: true },
       startFails: { failAfterDelete: false, pm2StartFailure: true },
       cleanAhead: { failAfterDelete: false, originAhead: true, verified: true },
-      // The failure the guard's own comment names: both npm installs fail, and
-      // safe_install wiped server node_modules — pm2 included — on the way.
-      pm2Wiped: { npmShim: 'fail', forceClean: true, pm2OnPath: true }
+      // Both server install attempts fail and leave the local PM2 wiped.
+      pm2Wiped: { npmShim: 'fail', forceClean: true, pm2OnPath: true, verified: true }
     };
     const entries = Object.entries(cases);
     // Vitest's worker cap does not limit the Git brokers and updater children
@@ -392,7 +503,7 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
       const outcomes = await Promise.allSettled(entries.slice(start, start + batchSize).map(async ([name, options]) => {
         sandboxes[name] = await makeSandbox(options);
         const automatic = ['preDelete', 'oldNode', 'oldNodeAhead', 'oldNodePeer', 'postPullRefusal', 'unknownPrevious'].includes(name);
-        results[name] = await runUpdate(sandboxes[name], { automatic });
+        results[name] = await runUpdate(sandboxes[name], { automatic, applyPm2Privacy: name.startsWith('privacy') });
       }));
       const failed = outcomes.find(outcome => outcome.status === 'rejected');
       if (failed) throw failed.reason;
@@ -427,6 +538,30 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
     expect(results.clean.stdout).not.toContain('STEP:restart:warning:');
   });
 
+  it('does not restart a current daemon just because PM2 privacy settings are missing', () => {
+    expect(results.clean.status).toBe(0);
+    expect(readFileSync(join(sandboxes.clean.repo, 'data', 'update.log'), 'utf8')).toContain('PM2 daemon refresh skipped');
+    expect(pm2Calls(sandboxes.clean)).not.toContain('update');
+    expect(JSON.parse(readFileSync(sandboxes.clean.daemonEnv, 'utf8'))).toEqual({ PM2_DISCRETE_MODE: 'operator-override' });
+  });
+
+  it('restarts the daemon for an explicit repair and verifies both settings including the existing override', () => {
+    expect(results.privacyRepair.status, results.privacyRepair.stdout).toBe(0);
+    expect(pm2Calls(sandboxes.privacyRepair).filter(call => call === 'update')).toHaveLength(1);
+    expect(results.privacyRepair.stdout).toContain('STEP:pm2-privacy:done:');
+    expect(JSON.parse(readFileSync(sandboxes.privacyRepair.daemonEnv, 'utf8'))).toEqual({
+      PM2_DISABLE_VERSION_CHECK: 'true', PM2_DISCRETE_MODE: 'operator-override',
+    });
+  });
+
+  it('brings PortOS back but reports a failed repair when either setting is missing after restart', () => {
+    expect(results.privacyUnverified.status).not.toBe(0);
+    expect(results.privacyUnverified.stdout).toContain('STEP:verify:done:');
+    expect(results.privacyUnverified.stdout).toContain('STEP:pm2-privacy:error:');
+    expect(results.privacyUnverified.stdout).not.toContain('STEP:pm2-privacy:done:');
+    expect(existsSync(join(sandboxes.privacyUnverified.repo, 'data', 'update-complete.json'))).toBe(false);
+  });
+
   it('does not claim a recovery the health probe never confirmed', () => {
     expect(results.unhealthy.status).not.toBe(0);
     expect(results.unhealthy.stdout).toContain('STEP:restart:error:');
@@ -437,13 +572,32 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
     // A failed server reinstall can remove the local PM2 before recovery. A
     // restart hardcoded to that local binary would be a
     // no-op on the most likely failure of all.
-    const calls = pm2Calls(sandboxes.pm2Wiped);
+    const box = sandboxes.pm2Wiped;
+    expect(existsSync(join(box.repo, 'server', 'node_modules'))).toBe(false);
+    const calls = pm2Calls(box);
     const deleteAt = calls.findIndex(c => c.startsWith('delete ecosystem.config.cjs'));
     const startAt = calls.findIndex(c => c.startsWith('start ecosystem.config.cjs'));
     expect(deleteAt, `pm2 calls were: ${JSON.stringify(calls)}`).toBeGreaterThan(-1);
     expect(startAt, `pm2 calls were: ${JSON.stringify(calls)}`).toBeGreaterThan(deleteAt);
     expect(results.pm2Wiped.status).not.toBe(0);
   });
+
+  it('reports the failed restart without fetching PM2 when no installed PM2 remains', async () => {
+    const box = await makeSandbox({ npmShim: 'fail', forceClean: true, withoutPathPm2: true, verified: true });
+    try {
+      const { status, stdout } = await runUpdate(box);
+      expect(status, stdout).toBe(1);
+      expect(stdout).toContain('npm install failed for server after retry');
+      expect(existsSync(join(box.repo, 'server', 'node_modules'))).toBe(false);
+      expect(pm2Calls(box)).toContain('delete ecosystem.config.cjs --silent');
+      expect(pm2Calls(box).some(call => call.startsWith('start '))).toBe(false);
+      expect(readFileSync(box.npxCalls, 'utf8')).toBe('');
+      expect(stdout).toContain('STEP:restart:error:Update failed and PortOS is DOWN');
+      expect(stdout).toContain('Recover with: npm start');
+    } finally {
+      await destroyGitSandbox(box.scratch);
+    }
+  }, 120000);
 
   const interruptCases = WINDOWS ? [['SIGINT', 130], ['SIGHUP', 129]] : [['SIGTERM', 143]];
   it.each(interruptCases)('restarts the apps when the updater receives %s during the delete itself', async (signal, status) => {

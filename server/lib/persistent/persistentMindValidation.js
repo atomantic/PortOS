@@ -1,6 +1,6 @@
 /** Validates HTTP request bodies, query parameters, and path parameters for Persistent Mind routes. */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { memoryIdSchema } from '../memoryValidation.js';
 import { MAX_SCREENSHOT_BYTES } from '../uploadLimits.js';
 import { PERSISTENT_MIND_LIMITS } from './persistentMind.js';

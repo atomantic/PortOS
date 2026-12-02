@@ -23,6 +23,15 @@ import {
   localBackendForProvider,
 } from '../utils/providers.js';
 
+import { supportsStrictToolFreeOneShot, supportsToolFreeOneShot } from '../utils/providerSelection.js';
+
+export const mindProviderSelectionPolicy = (allowSandboxedProviderTools = false) => ({
+  modes: ['api'],
+  provider: (provider) => provider?.type === 'moa'
+    || supportsStrictToolFreeOneShot(provider)
+    || (allowSandboxedProviderTools && supportsToolFreeOneShot(provider)),
+});
+
 /**
  * How a route is paid for, as far as the client can prove from the provider
  * record alone.

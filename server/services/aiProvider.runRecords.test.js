@@ -614,6 +614,15 @@ describe('cancellation', () => {
 });
 
 describe('runPromptThroughProvider completion requests', () => {
+  it.each([undefined, false, true])('respects bounded completion failure reporting (%s)', async (reportFailure) => {
+    respondWith(mockTextResponse('request failed', { ok: false, status: 400 }));
+    await expect(runPromptThroughProvider({
+      provider, prompt: 'a prompt', source: 'probe', completion: {}, reportFailure,
+    })).rejects.toThrow('Provider returned 400: request failed');
+    expect((await record()).metadata).toMatchObject({ success: false, error: 'Provider returned 400: request failed' });
+    expect(spies.onRunFailed).toHaveBeenCalledTimes(reportFailure ? 1 : 0);
+  });
+
   it('refuses a non-API provider before any run is created', async () => {
     await expect(runPromptThroughProvider({
       provider: { id: 'example-cli', type: 'cli' }, prompt: 'a prompt', source: 'goal-check-in', completion: {},

@@ -81,7 +81,7 @@ export default function ChiefOfStaff() {
   const primaryView = primaryTabs.find(({ id }) => id === primaryTab);
   const cos = useCosPageData({ activeTab, selectedTask });
   const {
-    status, statusReadFailed, loading, agentState, insights, tasks, agents, agentsLoaded, agentsError, liveOutputs,
+    status, statusReadFailed, loading, agentState, insights, tasks, tasksError, agents, agentsLoaded, agentsError, liveOutputs,
     providers, providersLoaded, activeProviderId, apps, appsStatus, readApps, health, healthLoaded, healthError,
     completedRevision, taskHistoryRevision, configAvatarStyle, avatarStyle, fetchData, fetchQueue,
     setAvatarStyle, handleForceEvaluate, handleHealthCheck, handleTaskUnblocked, handleTaskDeleted, handleUserTaskAdded,
@@ -225,7 +225,7 @@ export default function ChiefOfStaff() {
             <>
               <ActionableInsightsBanner insights={insights} onTaskUnblocked={handleTaskUnblocked} onRefresh={fetchData} />
               <Suspense fallback={<TabLoadFallback label="tasks" />}>
-                <TasksTab completedRevision={taskHistoryRevision} tasks={tasks} agents={agents} agentsLoaded={agentsLoaded} agentsError={agentsError} liveOutputs={liveOutputs} onRefresh={fetchData} onTaskAdded={handleUserTaskAdded} onTaskUnblocked={handleTaskUnblocked} onTaskDeleted={handleTaskDeleted} providers={providers} providersLoaded={providersLoaded} apps={apps} />
+                <TasksTab completedRevision={taskHistoryRevision} tasks={tasks} tasksError={tasksError} onRetryTasks={fetchQueue} agents={agents} agentsLoaded={agentsLoaded} agentsError={agentsError} liveOutputs={liveOutputs} onRefresh={fetchData} onTaskAdded={handleUserTaskAdded} onTaskUnblocked={handleTaskUnblocked} onTaskDeleted={handleTaskDeleted} providers={providers} providersLoaded={providersLoaded} apps={apps} />
               </Suspense>
             </>
           )}

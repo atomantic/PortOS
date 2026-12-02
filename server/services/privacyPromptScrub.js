@@ -75,7 +75,7 @@ export async function scrubRevokedPrivacyFacts(encryptedValues) {
       for await (const directory of agentDirectories(PATHS.cosAgents)) {
         await scrubDirectory(directory, scrubValue, privateAgentIds, values);
       }
-    });
+    }, 'scrubRevokedPrivacyFacts');
     for await (const directory of childDirectories(PATHS.runs, COS_AGENT_ID_RE)) {
       await withRuntimeFileTurn(join(directory, 'output.txt'), () => scrubDirectory(directory, scrubValue, privateAgentIds));
     }

@@ -132,6 +132,7 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
     ...(/^https?:\/\//.test(youtubeUrl.trim()) ? { youtube: youtubeUrl.trim() } : {}),
     ...(/^https?:\/\//.test(songUrl.trim()) ? { song: songUrl.trim() } : {}),
   };
+  const showReplaceConfirmation = () => setConfirmReplace(true);
   const draft = (replaceEdited = false) => publishKit.draftCopy({
     ...(selectedProviderId ? { providerId: selectedProviderId } : {}),
     ...(selectedModel ? { model: selectedModel } : {}),
@@ -139,8 +140,8 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
     include: Object.fromEntries(includeRows.map(({ key, available }) => [key, available && fields.value(key)])),
     length,
     ...(replaceEdited ? { replaceEdited: true } : {}),
-  });
-  const onDraft = () => (editedSinceDraft ? setConfirmReplace(true) : draft());
+  }, showReplaceConfirmation);
+  const onDraft = () => (editedSinceDraft ? showReplaceConfirmation() : draft());
 
   return (
     <PublishCard projectId={project?.id} cardId="copy" label="Release copy" icon={Sparkles}
@@ -209,7 +210,7 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
       {confirmReplace && (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded border border-port-warning/50 bg-port-warning/10 p-2">
           <span className="flex-1 min-w-[12rem]">Drafting replaces the posts you wrote or edited below.</span>
-          <button type="button" onClick={() => { setConfirmReplace(false); draft(true); }}
+          <button type="button" disabled={publishKit.saving} onClick={() => { setConfirmReplace(false); draft(true); }}
             className="bg-port-warning/20 text-port-warning rounded px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">Replace them</button>
           <button type="button" onClick={() => setConfirmReplace(false)}
             className="text-port-text-muted px-2 py-1.5 min-h-[44px] pointer-fine:sm:min-h-0">Keep mine</button>
@@ -217,7 +218,7 @@ export default function PublishCopyCard({ project, publishKit, enabledTargets })
       )}
       {noPlatforms && <p className="text-port-text-muted">Turn on a platform under Where you post to draft its copy.</p>}
       {!noPlatforms && !platformsUnknown && (
-        <div className="space-y-3" key={kit.copyDraftedAt || 'copy'}>
+        <div className="space-y-3">
           {copyFields.map(({ platform, label, fields }) => (
             <fieldset key={platform} className="space-y-1.5 rounded border border-port-border p-2">
               <legend className="px-1 text-[11px] font-medium">{label}</legend>

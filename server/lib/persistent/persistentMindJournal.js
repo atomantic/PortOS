@@ -27,7 +27,7 @@ import { selectPersistentMindContextEvents, renderPersistentMindContextEvent } f
  *      section, and the prompt states the boundary in words too.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { createHash } from 'crypto';
 import { isNonBlankStr } from '../textUtils.js';
 

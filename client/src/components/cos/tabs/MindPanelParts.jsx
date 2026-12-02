@@ -21,6 +21,9 @@ const EVENT_LABELS = {
   'mind.model.result': 'Mind summary',
   'mind.turn.completed': 'Mind summary',
   'mind.thought': 'Working note',
+  'mind.working-note': 'Working note',
+  'mind.model.progress': 'Model progress',
+  'mind.model.call': 'Model call',
   'mind.reply': 'Chief of Staff',
   'mind.memory.candidate': 'Memory proposal',
   'mind.memory.created': 'Memory created',
@@ -120,11 +123,11 @@ export function MindStateButton({ icon: Icon, label, value, detail, onClick }) {
   );
 }
 
-export function ConversationItem({ event, thoughts, thoughtOnly, selectedEventId, onSelect }) {
+export function ConversationItem({ event, selectedEventId, onSelect }) {
   const outgoing = event.kind === 'mind.message.accepted';
-  const incoming = thoughtOnly || ['mind.reply', 'mind.summary'].includes(event.kind);
+  const incoming = ['mind.reply', 'mind.summary'].includes(event.kind);
   const selected = event.eventId === selectedEventId;
-  const content = thoughtOnly ? 'Thoughts from this turn' : eventText(event) || event.kind;
+  const content = eventText(event) || event.kind;
 
   if (!outgoing && !incoming) {
     return (
@@ -157,27 +160,7 @@ export function ConversationItem({ event, thoughts, thoughtOnly, selectedEventId
           {content}
         </button>
         <MessageImages images={safeMessageImages(event)} compact />
-        {thoughts.length > 0 && (
-          <details className={`border-t ${outgoing ? 'border-white/20' : 'border-port-text/10'}`}>
-            <summary className={`cursor-pointer px-3.5 py-2 text-xs font-medium ${outgoing ? '' : 'text-port-text-muted'}`}>
-              {thoughts.length} {thoughts.length === 1 ? 'thought' : 'thoughts'}
-            </summary>
-            <div className={`space-y-1.5 border-t px-2 py-2 ${outgoing ? 'border-white/20' : 'border-port-text/10'}`}>
-              {thoughts.map((thought) => (
-                <button
-                  key={thought.eventId}
-                  type="button"
-                  onClick={() => onSelect(thought.eventId)}
-                  aria-current={thought.eventId === selectedEventId ? 'true' : undefined}
-                  aria-label={`${eventLabel(thought.kind)} · ${formatDateTime(thought.at)}`}
-                  className={`block w-full rounded-xl px-2 py-1.5 text-left text-xs leading-5 ${outgoing ? 'hover:bg-black/10' : 'text-port-text-muted hover:bg-port-border/20'} ${thought.eventId === selectedEventId ? 'ring-1 ring-current' : ''}`}
-                >
-                  {eventText(thought) || thought.kind}
-                </button>
-              ))}
-            </div>
-          </details>
-        )}
+
       </div>
       <time className={`mt-1 px-2 text-[10px] text-port-text-muted ${outgoing ? 'text-right' : 'text-left'}`} dateTime={event.at}>{formatDateTime(event.at)}</time>
     </li>

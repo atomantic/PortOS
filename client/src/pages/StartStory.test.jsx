@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import StartStory from './StartStory';
 import { findEnabledByLabelText } from '../test/enabledBarrier.js';
 
@@ -105,9 +105,14 @@ describe('StartStory onramp', () => {
     expect(options[1].value).toBe('u1');
   });
 
-  it('surfaces a toast when the universe list fails to load', async () => {
+  it('offers an inline retry when the universe list fails to load', async () => {
     listUniverseNames.mockRejectedValueOnce(new Error('boom'));
     render(<StartStory />);
-    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load universes — boom');
+    expect(listUniverseNames).toHaveBeenCalledWith({ silent: true });
+    expect(toastError).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await openExistingUniversePicker()).toHaveTextContent('Alpha');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

@@ -1,13 +1,8 @@
 /** Plan pregate stages, probe selected prerequisites, and run stages in dependency order. */
-import { mkdtempSync, rmSync } from 'node:fs';
-import { constants, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { constants } from 'node:os';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
-import { getAlwaysRunTests, PROMPT_STAGE_GUARD } from './ciPlanRules.js';
-import { isGuardTest } from './guardScanners.js';
 import { needsBrowserFidelity } from './browserFidelity.js';
 import { ACTIONLINT_VERSION, probeActionlint, selectWorkflowFiles } from './actionlint.js';
-import { CI_GUARD_BUDGET_MS, GUARD_BUDGET_MS, describeGuardDurations, overBudgetGuards, readGuardDurations } from './guardBudget.js';
 import { RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './pregateFocusedPlan.js';
 import { runStage } from './pregateProcessGroup.js';
 
@@ -113,7 +108,7 @@ export function describeBrowserSelection(files) {
   return lines;
 }
 
-/** Human spelling of a stage's command for plan output and the receipt. */
+/** Human spelling of a stage's command for plan output. */
 export function describeStageCommand(stage) {
   return stage.npm ? `npm ${stage.npm.join(' ')}` : `node scripts/${stage.script}${stage.args.length ? ` ${stage.args.join(' ')}` : ''}`;
 }
@@ -296,72 +291,38 @@ async function probeResourceSuites(plan, { options, downgraded }, repoRoot) {
 }
 
 /**
- * Map a runStage outcome onto the stage record: marks `result` failed (with its
- * signal or exit code) and returns the failure line and process exit code, or
- * null when the stage passed. Exit codes are 128 + signal for cancellation and
+ * Return the failure line and process exit code, or null when the stage
+ * passed. Exit codes are 128 + signal for cancellation and
  * child signals, otherwise the stage status (1 when unavailable).
  */
-function stageOutcomeVerdict(result, outcome) {
+function stageOutcomeVerdict(name, outcome, duration) {
   if (outcome.interrupted) {
-    result.status = 'failed';
-    result.signal = outcome.interrupted;
     return {
       failure: outcome.settled
-        ? `❌ Pregate incomplete: stage="${result.name}" cancelled by ${outcome.interrupted}; its process group has exited.`
-        : `❌ Pregate incomplete: stage="${result.name}" cancelled by ${outcome.interrupted}; owned process group settlement unverified (${outcome.reason}).`,
+        ? `❌ Pregate incomplete: stage="${name}" cancelled by ${outcome.interrupted}; its process group has exited.`
+        : `❌ Pregate incomplete: stage="${name}" cancelled by ${outcome.interrupted}; owned process group settlement unverified (${outcome.reason}).`,
       exitCode: 128 + constants.signals[outcome.interrupted],
     };
   }
   if (outcome.unsettled) {
-    result.status = 'failed';
-    return { failure: `❌ ${result.name} left processes in its group that could not be stopped (${outcome.unsettled}).`, exitCode: 1 };
+    return { failure: `❌ ${name} left processes in its group that could not be stopped (${outcome.unsettled}).`, exitCode: 1 };
   }
   if (outcome.error) {
-    result.status = 'failed';
-    return { failure: `❌ ${result.name} could not start: ${outcome.error.message}`, exitCode: 1 };
+    return { failure: `❌ ${name} could not start: ${outcome.error.message}`, exitCode: 1 };
   }
   if (outcome.signal) {
-    result.status = 'failed';
-    result.signal = outcome.signal;
     return {
-      failure: `❌ Pregate incomplete: stage="${result.name}" owner_pid=${process.pid} child_pid=${outcome.pid} child_signal=${outcome.signal}.`,
+      failure: `❌ Pregate incomplete: stage="${name}" owner_pid=${process.pid} child_pid=${outcome.pid} child_signal=${outcome.signal}.`,
       exitCode: constants.signals[outcome.signal] ? 128 + constants.signals[outcome.signal] : 1,
     };
   }
   if (outcome.status !== 0) {
-    result.status = 'failed';
-    result.exitCode = outcome.status;
     return {
-      failure: `❌ ${result.name} failed after ${formatDuration(result.durationMs)} — fix it before pushing (CI would fail the same way).`,
+      failure: `❌ ${name} failed after ${duration} — fix it before pushing (CI would fail the same way).`,
       exitCode: outcome.status ?? 1,
     };
   }
   return null;
-}
-
-/**
- * Name the guards of a passed stage over the per-guard target: each structural
- * guard runner's checks, and every other guard file whole (scripts/lib/guardBudget.js).
- * Report only: local wall time measures this host's contention as much as the
- * guard, so the scheduled hosted run enforces the budget on its uniform runner (#16551, #16810).
- */
-function reportSlowGuards(result) {
-  const over = overBudgetGuards(result.guardDurations);
-  if (over.length > 0) {
-    const scheduledBudgetGuards = new Set([
-      ...getAlwaysRunTests(),
-      PROMPT_STAGE_GUARD,
-    ]);
-    const isScheduled = ({ file }) => scheduledBudgetGuards.has(file.split(' > ', 1)[0]);
-    const scheduled = over.filter(isScheduled);
-    const localOnly = over.filter(row => !isScheduled(row));
-    if (scheduled.length > 0) {
-      console.log(`🐢 ${result.name} scheduled-budget guards over the ${formatDuration(GUARD_BUDGET_MS)} local per-guard target: ${describeGuardDurations(scheduled)} (the scheduled hosted run enforces a ${formatDuration(CI_GUARD_BUDGET_MS)} budget for these guards).`);
-    }
-    if (localOnly.length > 0) {
-      console.log(`🐢 ${result.name} other guards over the ${formatDuration(GUARD_BUDGET_MS)} local per-guard target: ${describeGuardDurations(localOnly)} (these timings are local diagnostics; the scheduled hosted guard budget does not apply).`);
-    }
-  }
 }
 
 /** Stages for the suites that stay here, with actions for covered prerequisites. */
@@ -378,32 +339,19 @@ export function planPregateStages(plan, { options, downgraded, baseSha, baseRef,
     : stages };
 }
 
-const stageResult = (stage) => ({ ...stage, command: describeStageCommand(stage), status: 'not-run', durationMs: 0 });
+const stageResult = (stage) => ({ ...stage, status: 'not-run' });
 
-async function runStageBatch(results, { owner, structuralFiles, initialHashError, repoRoot }) {
+async function runStageBatch(results, { owner, initialHashError, repoRoot }) {
   for (const result of results) {
     if (owner.signal || (initialHashError && result.suite !== 'scan')) break;
     console.log(`▶️ ${result.name}`);
-    const timedGuards = new Set(result.files?.filter(file => structuralFiles.has(file) || isGuardTest(file)));
-    const durationsDir = timedGuards.size ? mkdtempSync(join(tmpdir(), 'portos-pregate-durations-')) : null;
-    const durationsPath = durationsDir && join(durationsDir, 'durations.json');
-    if (durationsPath) result.env = { ...result.env, PORTOS_PREGATE_DURATIONS_PATH: durationsPath };
     const started = Date.now();
     const outcome = await runStage(result, owner, repoRoot);
-    result.durationMs = Date.now() - started;
-    if (durationsDir) {
-      // The runner reports all test durations in mixed stages. Only charge
-      // structural files and their individual runner checks to the guard budget.
-      result.guardDurations = Object.fromEntries(Object.entries(readGuardDurations(durationsPath))
-        .filter(([name]) => timedGuards.has(name.split(' > ', 1)[0])));
-      rmSync(durationsDir, { recursive: true, force: true });
-    }
-    const verdict = stageOutcomeVerdict(result, outcome);
+    const duration = formatDuration(Date.now() - started);
+    const verdict = stageOutcomeVerdict(result.name, outcome, duration);
     if (verdict) return verdict;
-    if (durationsDir) reportSlowGuards(result);
     result.status = 'passed';
-    result.exitCode = 0;
-    console.log(`✔️ ${result.name} passed in ${formatDuration(result.durationMs)}.`);
+    console.log(`✔️ ${result.name} passed in ${duration}.`);
   }
   return null;
 }

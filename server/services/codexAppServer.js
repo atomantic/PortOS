@@ -1,3 +1,4 @@
+import { CODEX_SPEED_SETTINGS, codexAdvertisesSpeed } from '../lib/codex.js';
 import { resolveExecutionOptions, executionOptionsError } from '../lib/executionOptions.js';
 import { invalidateModelObservation } from './modelObservation.js';
 /**
@@ -920,6 +921,7 @@ export async function runCodexTextTurn({
 
   const optionAttribution = resolveExecutionOptions({ source: 'run', options: executionOptions });
   const requestedTier = optionAttribution.requested.serviceTier;
+  const speed = CODEX_SPEED_SETTINGS[requestedTier];
   const cwd = await ensureTextTurnCwd();
   const { effort: resolvedEffort, clamped, reason } = resolveCodexEffort(effort, cachedModelEntry(model));
   if (clamped) console.log(`⚠️ Codex effort clamped: ${reason}`);
@@ -954,8 +956,8 @@ export async function runCodexTextTurn({
         || !Object.hasOwn(requirements || {}, 'requirements') || catalog.error || !Array.isArray(catalog.models)) {
       throw executionOptionsError('This app-server route could not verify subscription speed capabilities.');
     }
-    if (requestedTier === 'fast' && requirements.requirements?.featureRequirements?.fast_mode === false) {
-      throw executionOptionsError('Fast mode is disabled by managed requirements.');
+    if (speed.feature && requirements.requirements?.featureRequirements?.[speed.feature] === false) {
+      throw executionOptionsError(`The requested speed (${requestedTier}) is disabled by managed requirements.`);
     }
     speedCatalog = catalog.models;
   }
@@ -971,7 +973,7 @@ export async function runCodexTextTurn({
   // ephemeral and no turn exists yet, so nothing is left running to interrupt.
   const started = await raceCodexAbort(sendRequest(owner, CODEX_TURN_RPC.threadStart, {
     ...CODEX_TEXT_THREAD_CONFIG,
-    ...(requestedTier === 'fast' ? { config: { ...CODEX_TEXT_THREAD_CONFIG.config, features: { fast_mode: true } } } : {}),
+    ...(speed?.feature ? { config: { ...CODEX_TEXT_THREAD_CONFIG.config, features: { [speed.feature]: true } } } : {}),
     cwd,
     ...(model ? { model } : {}),
   }, REQUEST_TIMEOUT_MS), signal);
@@ -1028,8 +1030,7 @@ export async function runCodexTextTurn({
     if (requestedTier) {
       const effectiveModel = typeof started.model === 'string' ? started.model : model;
       const entry = speedCatalog.find((candidate) => candidate.id === effectiveModel);
-      if (!Array.isArray(entry?.serviceTiers)
-          || (requestedTier === 'fast' && !entry.serviceTiers.some((tier) => tier.id === 'fast' || tier.id === 'priority'))) {
+      if (!codexAdvertisesSpeed(entry?.serviceTiers, speed)) {
         throw executionOptionsError('The selected app-server model does not advertise the requested speed.');
       }
       optionAttribution.model = effectiveModel;
@@ -1041,7 +1042,7 @@ export async function runCodexTextTurn({
       approvalPolicy: CODEX_TEXT_THREAD_CONFIG.approvalPolicy,
       ...(model ? { model } : {}),
       ...(resolvedEffort ? { effort: resolvedEffort } : {}),
-      ...(requestedTier ? { serviceTierForTurn: requestedTier === 'standard' ? 'default' : 'fast' } : {}),
+      ...(speed ? { serviceTierForTurn: speed.request } : {}),
       ...(responseSchema ? { outputSchema: responseSchema } : {}),
     }, timeoutMs), signal, (late) => {
       if (activeTurns.has(threadId)) return;

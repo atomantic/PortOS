@@ -1,4 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ymdShift } from '../../lib/postStreak.js';
+import { getSettings } from '../settings.js';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Mock the per-domain getters so we can drive getLoggingStats with fixed data.
 const mockAlcohol = vi.fn();
@@ -7,6 +9,7 @@ const mockWorkouts = vi.fn();
 const mockBody = vi.fn();
 const mockBloodPressure = vi.fn();
 
+vi.mock('../settings.js', () => ({ getSettings: vi.fn() }));
 vi.mock('./meatspaceAlcohol.js', () => ({ getDailyAlcohol: () => mockAlcohol() }));
 vi.mock('./meatspaceNicotine.js', () => ({ getDailyNicotine: () => mockNicotine() }));
 vi.mock('./meatspaceHealth.js', () => ({
@@ -17,17 +20,12 @@ vi.mock('./meatspaceHealth.js', () => ({
 
 const { getLoggingStats } = await import('./meatspaceLoggingStats.js');
 
-// Local YYYY-MM-DD for `offset` days ago (mirrors getDateString's local basis).
-function daysAgo(offset) {
-  const d = new Date();
-  d.setDate(d.getDate() - offset);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
+const daysAgo = (offset) => ymdShift('2026-12-02', -offset);
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-02T01:00:00Z'));
+  getSettings.mockResolvedValue({ timezone: 'UTC' });
   mockAlcohol.mockResolvedValue([]);
   mockNicotine.mockResolvedValue([]);
   mockWorkouts.mockResolvedValue([]);
@@ -35,7 +33,44 @@ beforeEach(() => {
   mockBloodPressure.mockResolvedValue([]);
 });
 
+afterEach(() => vi.useRealTimers());
+
 describe('getLoggingStats', () => {
+  it('uses yesterday grace west of UTC before local midnight', async () => {
+    getSettings.mockResolvedValue({ timezone: 'America/Los_Angeles' });
+    mockWorkouts.mockResolvedValue(['2026-11-28', '2026-11-29', '2026-11-30'].map(date => ({ date })));
+
+    const stats = await getLoggingStats();
+    expect(stats.currentStreak).toBe(3);
+    expect(stats.last7Days.at(-1)).toEqual({ date: '2026-12-01', label: 'Tue', domains: 0, logged: false });
+  });
+
+  it('counts the new local day east of UTC before UTC midnight', async () => {
+    vi.setSystemTime(new Date('2026-12-01T22:00:00Z'));
+    getSettings.mockResolvedValue({ timezone: 'Asia/Tokyo' });
+    mockBody.mockResolvedValue(['2026-11-30', '2026-12-01', '2026-12-02'].map(date => ({ date })));
+
+    const stats = await getLoggingStats();
+    expect(stats.currentStreak).toBe(3);
+    expect(stats.weekTotal).toBe(3);
+  });
+
+  it.each([
+    ['2026-03-09T07:30:00Z', '2026-03-02', '2026-03-09'],
+    ['2026-11-03T08:30:00Z', '2026-10-27', '2026-11-03'],
+  ])('keeps seven consecutive calendar days across the DST transition at %s', async (instant, outsideWindow, today) => {
+    vi.setSystemTime(new Date(instant));
+    getSettings.mockResolvedValue({ timezone: 'America/Los_Angeles' });
+    const window = Array.from({ length: 7 }, (_, i) => ymdShift(today, i - 6));
+    mockWorkouts.mockResolvedValue([outsideWindow, ...window].map(date => ({ date })));
+
+    const stats = await getLoggingStats();
+    expect(stats.currentStreak).toBe(8);
+    expect(stats.weekTotal).toBe(7);
+    expect(stats.last7Days.map(cell => cell.date)).toEqual(window);
+    expect(stats.last7Days.every(cell => cell.logged && cell.domains === 1)).toBe(true);
+  });
+
   it('returns a zeroed summary when nothing has been logged', async () => {
     const stats = await getLoggingStats();
     expect(stats.currentStreak).toBe(0);

@@ -38,7 +38,6 @@ import WaveformPanel from './WaveformPanel';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
 import ProviderModelSelector from '../ProviderModelSelector';
 import ListLoadError from '../ui/ListLoadError';
-import LoadFailedState from '../ui/LoadFailedState';
 import TabPills from '../ui/TabPills';
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';
@@ -114,6 +113,7 @@ export default function MusicDesigner() {
   const sessionRef = useRef(0);
   const canonicalTrackRef = useRef(null);
   const setSearchParamsRef = useRef(setSearchParams);
+  const draftRef = useRef(null);
   const draftSaveTailRef = useRef(Promise.resolve());
 
   // Meta-prompt overrides. Blank = "use the shipped default" (resolved
@@ -136,6 +136,15 @@ export default function MusicDesigner() {
     setSearchParamsRef.current = setSearchParams;
   }, [setSearchParams]);
 
+  const replaceDraftId = (id) => {
+    canonicalTrackRef.current = { id, reloadKey };
+    setSearchParamsRef.current((params) => {
+      const next = new URLSearchParams(params);
+      next.set('trackId', id);
+      return next;
+    }, { replace: true });
+  };
+
   // Reset the editing session before the new URL can show the previous track's
   // fields. Step and engine changes within a track keep the same session.
   useLayoutEffect(() => {
@@ -144,6 +153,8 @@ export default function MusicDesigner() {
     if (canonicalTrack?.id === requestedTrackId && canonicalTrack.reloadKey === reloadKey) return;
 
     sessionRef.current += 1;
+    const draft = { id: '', creation: null };
+    draftRef.current = draft;
     let cancelled = false;
     setDraftLoading(true);
     setLoadError(null);
@@ -160,6 +171,7 @@ export default function MusicDesigner() {
     setWriting(false);
 
     const hydrateDraft = (track) => {
+      draft.id = track.id;
       setTrackId(track.id);
       if (track.title === DRAFT_TITLE) safeWriteStorage(ACTIVE_DRAFT_KEY, track.id);
       else if (safeReadStorage(ACTIVE_DRAFT_KEY) === track.id) safeRemoveStorage(ACTIVE_DRAFT_KEY);
@@ -168,14 +180,7 @@ export default function MusicDesigner() {
       setLyrics(track.lyrics || '');
       setTitle(track.title === DRAFT_TITLE ? '' : (track.title || ''));
       setDraftLoading(false);
-      if (!requestedTrackId) {
-        canonicalTrackRef.current = { id: track.id, reloadKey };
-        setSearchParamsRef.current((params) => {
-          const next = new URLSearchParams(params);
-          next.set('trackId', track.id);
-          return next;
-        }, { replace: true });
-      }
+      if (!requestedTrackId) replaceDraftId(track.id);
     };
 
     const storedDraftId = requestedTrackId || safeReadStorage(ACTIVE_DRAFT_KEY);
@@ -201,18 +206,9 @@ export default function MusicDesigner() {
         safeRemoveStorage(ACTIVE_DRAFT_KEY);
       }
 
-      try {
-        const created = await createTrack({ title: DRAFT_TITLE }, { silent: true });
-        if (cancelled) return;
-        if (!created?.id) throw new Error('The server did not return a track ID');
-        hydrateDraft(created);
-      } catch (error) {
-        if (cancelled) return;
-        setLoadError({ creating: true, error });
-        setDraftLoading(false);
-      }
+      setDraftLoading(false);
     };
-    // Let a discarded effect setup cancel before it can create a record.
+    // Let discarded Strict Mode setups cancel before reading a stored track.
     queueMicrotask(loadDraft);
     return () => { cancelled = true; };
   }, [requestedTrackId, reloadKey]);
@@ -261,22 +257,62 @@ export default function MusicDesigner() {
     patchSettingsSlice('music.designer', patch, { silent: true }).catch((err) => toast.error(err?.message || 'Could not save Music Designer preferences'));
   };
 
+  const ensureDraft = () => {
+    const draft = draftRef.current;
+    if (draft.id) return Promise.resolve(draft.id);
+    draft.creation ??= createTrack({ title: DRAFT_TITLE }, { silent: true }).then((created) => {
+      if (!created?.id) throw new Error('The server did not return a track ID');
+      draft.id = created.id;
+      if (mountedRef.current && draftRef.current === draft) {
+        setTrackId(draft.id);
+        safeWriteStorage(ACTIVE_DRAFT_KEY, draft.id);
+        replaceDraftId(draft.id);
+      }
+      return draft.id;
+    }).catch((error) => {
+      if (mountedRef.current && draftRef.current === draft) {
+        toast.error(error?.message || 'Could not create a music draft');
+      }
+      return null;
+    }).finally(() => { draft.creation = null; });
+    return draft.creation;
+  };
+
   const saveDraft = (patch) => {
-    if (!trackId || !patch || Object.keys(patch).length === 0) return Promise.resolve(null);
-    draftSaveTailRef.current = draftSaveTailRef.current
-      .catch(() => null)
-      .then(() => updateTrack(trackId, patch, { silent: true }))
-      .catch((err) => {
-        if (mountedRef.current) toast.error(err?.message || 'Could not save the music draft');
-        return null;
-      });
+    const draft = draftRef.current;
+    if (!draft.id && !draft.creation && Object.values(patch).every((value) => !value.trim())) {
+      return Promise.resolve(null);
+    }
+    const pendingTrack = ensureDraft();
+    const titleChanged = Object.hasOwn(patch, 'title');
+    draftSaveTailRef.current = draftSaveTailRef.current.then(async () => {
+      const id = await pendingTrack;
+      if (!id) return null;
+      const changes = titleChanged ? { ...patch, title: patch.title || DRAFT_TITLE } : patch;
+      const saved = await updateTrack(id, changes, { silent: true });
+      if (saved && titleChanged && mountedRef.current && draftRef.current === draft) {
+        if (changes.title === DRAFT_TITLE) safeWriteStorage(ACTIVE_DRAFT_KEY, id);
+        else if (safeReadStorage(ACTIVE_DRAFT_KEY) === id) safeRemoveStorage(ACTIVE_DRAFT_KEY);
+      }
+      return saved;
+    }).catch((err) => {
+      if (mountedRef.current && draftRef.current === draft) toast.error(err?.message || 'Could not save the music draft');
+      return null;
+    });
     return draftSaveTailRef.current;
+  };
+
+  // Save the first authored input right away. Once the draft exists, normal
+  // text edits still save on blur.
+  const editDraft = (setValue, field, value) => {
+    setValue(value);
+    if (!draftRef.current.id) saveDraft({ [field]: field === 'title' ? value.trim() : value });
   };
 
   // Step changes keep the query (the draft's trackId and the render engine).
   const goTo = (stepId) => {
     const params = new URLSearchParams(searchParams);
-    if (trackId) params.set('trackId', trackId);
+    if (draftRef.current.id) params.set('trackId', draftRef.current.id);
     const query = params.toString();
     navigate(`/music/generate/${stepId}${query ? `?${query}` : ''}`);
   };
@@ -294,8 +330,14 @@ export default function MusicDesigner() {
     if (!concept.trim()) { toast.error('Describe the vibe (or name a reference) first'); return; }
     const session = sessionRef.current;
     const isCurrent = () => mountedRef.current && sessionRef.current === session;
-    saveDraft({ concept });
     setDescribing(true);
+    saveDraft({ concept });
+    const id = draftRef.current.id || await ensureDraft();
+    if (!isCurrent()) return;
+    if (!id) {
+      setDescribing(false);
+      return;
+    }
     const res = await describeMusic({
       concept,
       guidance: conceptGuidance || undefined,
@@ -321,8 +363,14 @@ export default function MusicDesigner() {
     if (!description.trim()) { toast.error('Write the musical description first'); return; }
     const session = sessionRef.current;
     const isCurrent = () => mountedRef.current && sessionRef.current === session;
-    saveDraft({ prompt: description });
     setWriting(true);
+    saveDraft({ prompt: description });
+    const id = draftRef.current.id || await ensureDraft();
+    if (!isCurrent()) return;
+    if (!id) {
+      setWriting(false);
+      return;
+    }
     const res = await generateLyrics({
       description,
       guidance: lyricsGuidance || undefined,
@@ -346,7 +394,7 @@ export default function MusicDesigner() {
   const openTrack = (track) => navigate(`/music/tracks/${encodeURIComponent(track.id)}`);
 
   const busy = describing || writing;
-  const draftReady = !!trackId && !draftLoading;
+  const draftReady = !draftLoading && !loadError;
 
   const providerPicker = (
     <ProviderModelSelector
@@ -380,8 +428,6 @@ export default function MusicDesigner() {
         <span>Track not found.</span>
         <button type="button" onClick={startNewTrack} className={GHOST_BTN}>Start a new track</button>
       </div>
-    ) : loadError.creating ? (
-      <LoadFailedState title="Could not create a music draft" hint={loadError.error?.message} onRetry={retryDraft} />
     ) : (
       <ListLoadError what="this track" error={loadError.error} onRetry={retryDraft} />
     )
@@ -412,7 +458,7 @@ export default function MusicDesigner() {
             <textarea
               id="music-designer-concept"
               value={concept}
-              onChange={(event) => setConcept(event.target.value)}
+              onChange={(event) => editDraft(setConcept, 'concept', event.target.value)}
               onBlur={() => saveDraft({ concept })}
               disabled={draftLoading}
               rows={3}
@@ -527,7 +573,7 @@ export default function MusicDesigner() {
             <textarea
               id="music-designer-description"
               value={description}
-              onChange={(event) => setDescription(event.target.value)}
+              onChange={(event) => editDraft(setDescription, 'prompt', event.target.value)}
               onBlur={() => saveDraft({ prompt: description })}
               disabled={draftLoading}
               rows={8}
@@ -603,7 +649,7 @@ export default function MusicDesigner() {
               <span>{writing ? 'Writing lyrics…' : (lyrics.trim() ? 'Rewrite lyrics' : 'Generate lyrics')}</span>
             </button>
             {lyrics.trim() && (
-              <button type="button" onClick={() => setLyrics('')} disabled={busy} className={GHOST_BTN}>
+              <button type="button" onClick={() => { setLyrics(''); saveDraft({ lyrics: '' }); }} disabled={busy} className={GHOST_BTN}>
                 Clear lyrics
               </button>
             )}
@@ -613,7 +659,7 @@ export default function MusicDesigner() {
             <textarea
               id="music-designer-lyrics"
               value={lyrics}
-              onChange={(event) => setLyrics(event.target.value)}
+              onChange={(event) => editDraft(setLyrics, 'lyrics', event.target.value)}
               onBlur={() => saveDraft({ lyrics })}
               disabled={draftLoading}
               rows={10}
@@ -667,7 +713,7 @@ export default function MusicDesigner() {
             <textarea
               id="music-designer-render-prompt"
               value={description}
-              onChange={(event) => setDescription(event.target.value)}
+              onChange={(event) => editDraft(setDescription, 'prompt', event.target.value)}
               onBlur={() => saveDraft({ prompt: description })}
               disabled={draftLoading}
               rows={6}
@@ -684,13 +730,8 @@ export default function MusicDesigner() {
             <input
               id="music-designer-title"
               value={title}
-              onChange={(event) => setTitle(event.target.value)}
-              onBlur={() => {
-                const nextTitle = title.trim() || DRAFT_TITLE;
-                if (title.trim()) safeRemoveStorage(ACTIVE_DRAFT_KEY);
-                else safeWriteStorage(ACTIVE_DRAFT_KEY, trackId);
-                saveDraft({ title: nextTitle });
-              }}
+              onChange={(event) => editDraft(setTitle, 'title', event.target.value)}
+              onBlur={() => saveDraft({ title: title.trim() })}
               disabled={!draftReady}
               maxLength={200}
               placeholder="Derived from the prompt if left blank"
@@ -699,8 +740,9 @@ export default function MusicDesigner() {
           </label>
           {draftReady && (LlmEnginePanel ? (
             <LlmEnginePanel
-              key={trackId}
+              key={sessionRef.current}
               trackId={trackId}
+              resolveTrackId={ensureDraft}
               disabled={busy}
               description={description}
               lyrics={lyrics}
@@ -713,8 +755,9 @@ export default function MusicDesigner() {
             />
           ) : (
             <MusicGenPanel
-              key={trackId}
+              key={sessionRef.current}
               track={{ id: trackId }}
+              resolveTrackId={ensureDraft}
               title={title}
               prompt={description}
               lyrics={lyrics}

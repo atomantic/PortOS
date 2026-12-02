@@ -25,6 +25,7 @@ export function createRunFinalizer({
   safeJsonParse,
   consumeActiveStop,
   onPersistenceFailure,
+  reportFailure = true,
   withAssetPublication = work => work(),
   recording,
 }) {
@@ -35,6 +36,13 @@ export function createRunFinalizer({
   // publish their own assets or wait for other admitted work.
   const terminalCallbacks = [];
   const settleTerminal = (fn, label) => terminalCallbacks.push({ fn, label });
+  const settleRunFailure = (metadata, output) => {
+    if (reportFailure) {
+      settleTerminal(() => hooks.onRunFailed?.(metadata, metadata.error, output ?? getOutput()), `Run ${runId} onRunFailed hook`);
+    } else {
+      settleTerminal(() => hooks.onRunUnreported?.({ runId }), `Run ${runId} onRunUnreported hook`);
+    }
+  };
   const runTerminal = (fn, label) => {
     try {
       const result = fn();
@@ -106,7 +114,7 @@ export function createRunFinalizer({
       failMetadata.errorCategory = ERROR_CATEGORIES.UNKNOWN;
       failMetadata.outputSize = (await readFile(outputPath).catch(() => '')).length;
       await atomicWrite(metadataPath, failMetadata).catch(failed);
-      settleTerminal(() => hooks.onRunFailed?.(failMetadata, failMetadata.error, getOutput()), `Run ${runId} onRunFailed hook`);
+      settleRunFailure(failMetadata);
       settleTerminal(() => onComplete?.(failMetadata), `Run ${runId} onComplete`);
     }
   };
@@ -132,7 +140,7 @@ export function createRunFinalizer({
       const { metadata, partialOutput } = await openTerminalMetadata();
       Object.assign(metadata, terminal);
       await atomicWrite(metadataPath, metadata);
-      settleTerminal(() => hooks.onRunFailed?.(metadata, error, partialOutput), `Run ${runId} onRunFailed hook`);
+      settleRunFailure(metadata, partialOutput);
       settleTerminal(() => onComplete?.(metadata), `Run ${runId} onComplete`);
     } catch (finalErr) {
       failed();
@@ -179,7 +187,7 @@ export function createRunFinalizer({
     }
 
     await atomicWrite(metadataPath, metadata);
-    settleTerminal(() => hooks.onRunFailed?.(metadata, metadata.error, ''), `Run ${runId} onRunFailed hook`);
+    settleRunFailure(metadata, '');
     settleTerminal(() => onComplete?.(metadata), `Run ${runId} onComplete`);
   };
 
@@ -198,7 +206,7 @@ export function createRunFinalizer({
     }
 
     await atomicWrite(metadataPath, metadata);
-    settleTerminal(() => hooks.onRunFailed?.(metadata, metadata.error, partialOutput), `Run ${runId} onRunFailed hook`);
+    settleRunFailure(metadata, partialOutput);
     settleTerminal(() => onComplete?.(metadata), `Run ${runId} onComplete`);
   };
 
@@ -212,7 +220,7 @@ export function createRunFinalizer({
       outputSize: (await readFile(outputPath).catch(() => '')).length,
     };
     await atomicWrite(metadataPath, failMetadata).catch(failed);
-    settleTerminal(() => hooks.onRunFailed?.(failMetadata, failMetadata.error, getOutput()), `Run ${runId} onRunFailed hook`);
+    settleRunFailure(failMetadata);
     settleTerminal(() => onComplete?.(failMetadata), `Run ${runId} onComplete`);
   };
 
@@ -253,7 +261,7 @@ export function createRunFinalizer({
         success: false,
         error: `Run finalization deferred: ${admissionErr.message}`,
       };
-      settleTerminal(() => hooks.onRunFailed?.(failMetadata, failMetadata.error, getOutput()), `Run ${runId} onRunFailed hook`);
+      settleRunFailure(failMetadata);
       settleTerminal(() => onComplete?.(failMetadata), `Run ${runId} onComplete`);
       return true;
     } finally {

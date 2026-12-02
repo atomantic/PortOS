@@ -2,7 +2,7 @@
  * Private assessment task identity, immutable delivery posture, and report schema.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const PRIVATE_SECURITY_TASK_TYPE = 'private-security-assessment';
 export const PRIVATE_SECURITY_EXECUTION_PROFILE = 'private-security-assessment';

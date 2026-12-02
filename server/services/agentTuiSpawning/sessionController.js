@@ -32,6 +32,7 @@ export function createTuiSessionController({
   provider,
   securityScanGrant,
   prompt,
+  briefPath = null,
   tuiConfig,
   cwd,
   rawFile,
@@ -82,7 +83,7 @@ export function createTuiSessionController({
     },
   });
   const delivery = createPromptDelivery({
-    agentId, prompt, tuiConfig, model, launchShape, session, run, isCodexSession, appendLine,
+    agentId, prompt, briefPath, tuiConfig, model, launchShape, session, run, isCodexSession, appendLine,
     isTerminal: teardown.isTerminal, finishStartupFailure: teardown.finishStartupFailure,
     recordSubmission: () => { submissionOutputBytes = rawOutputBytes; },
   });
@@ -104,6 +105,7 @@ export function createTuiSessionController({
       return teardown.finish({ success: false, exitCode: 1, error: run.terminalRefusal.message, reason: 'content-refusal' });
     },
     markCommandInjected: delivery.markCommandInjected,
+    operatorEnter: delivery.operatorEnter,
     isTerminal: teardown.isTerminal,
     finish: teardown.finish,
     attachSession({ sessionId, pid }) {

@@ -1,5 +1,5 @@
 import { beforeAll, afterAll, expect, it, vi } from 'vitest';
-import { mkdir, rm, readFile } from 'node:fs/promises';
+import { mkdir, rm, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -12,18 +12,22 @@ vi.mock('../../lib/fileUtils.js', async original => {
   state.root = await mkdtemp(join(tmpdir(), 'poster-test-'));
   return { ...actual, PATHS: { ...actual.PATHS, videos: state.root, videoThumbnails: join(state.root, 'thumbs') } };
 });
-vi.mock('./history.js', () => ({
-  getHistoryItem: async id => state.history.find(item => item.id === id),
-  mutateVideoHistory: async mutate => { state.history = await mutate(structuredClone(state.history)); },
-}));
+vi.mock('./history.js', async () => {
+  const { createFileWriteQueue } = await import('../../lib/fileWriteQueue.js');
+  const queue = createFileWriteQueue();
+  return { getHistoryItem: async id => state.history.find(item => item.id === id),
+    mutateVideoHistory: mutate => queue(async () => { state.history = await mutate(structuredClone(state.history)); }) };
+});
 import { updateVideoPoster, createSharingCopy } from './poster.js';
+import { mutateVideoHistory } from './history.js';
+import * as ffmpegModule from '../../lib/ffmpeg.js';
 import { findFfmpeg, findFfprobe, probeFrameCount, probeVideoDuration } from '../../lib/ffmpeg.js';
 const exec = promisify(execFile);
 let ffmpeg;
 beforeAll(async () => {
+  await mkdir(join(state.root, 'thumbs'));
   ffmpeg = await findFfmpeg();
   if (!ffmpeg || !await findFfprobe()) { ffmpeg = null; return; }
-  await mkdir(join(state.root, 'thumbs'));
   await exec(ffmpeg, ['-f', 'lavfi', '-i', 'testsrc2=s=64x64:r=10:d=15', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=15', '-c:v', 'libx264', '-c:a', 'aac', '-y', join(state.root, 'example.mp4')]);
   state.history = [{ id: 'example', filename: 'example.mp4', prompt: 'Example clip' }];
 }, 30000);
@@ -62,4 +66,34 @@ it('rejects missing and unsafe history entries without creating a download', asy
   await expect(updateVideoPoster('missing', 1)).rejects.toMatchObject({ status: 404 });
   state.history.push({ id: 'unsafe', filename: '../private.mp4', thumbnail: '../private.jpg' });
   await expect(createSharingCopy('unsafe')).rejects.toMatchObject({ status: 404 });
+});
+
+it('allows history writes during poster generation and removes a poster for a deleted row', async () => {
+  const id = 'deleted-during-poster';
+  await mutateVideoHistory(history => [...history, { id, filename: 'example.mp4' }]);
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let file;
+  const generate = vi.spyOn(ffmpegModule, 'generateThumbnail').mockImplementationOnce(async (_source, posterId) => {
+    file = join(state.root, 'thumbs', `${posterId}.jpg`);
+    await writeFile(file, 'synthetic poster');
+    entered.resolve();
+    await release.promise;
+    return file;
+  });
+  const poster = expect(updateVideoPoster(id, null)).rejects.toMatchObject({ status: 404 });
+  let writer;
+  try {
+    await entered.promise;
+    let written = false;
+    writer = mutateVideoHistory(history => [...history.filter(row => row.id !== id), { id: 'other', filename: 'other.mp4' }])
+      .then(() => { written = true; });
+    await vi.waitFor(() => expect(written).toBe(true));
+    expect(await readFile(file, 'utf8')).toBe('synthetic poster');
+  } finally {
+    release.resolve();
+    try { await Promise.all([poster, writer]); } finally { generate.mockRestore(); }
+  }
+  await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(state.history).toContainEqual({ id: 'other', filename: 'other.mp4' });
 });

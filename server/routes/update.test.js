@@ -55,6 +55,7 @@ vi.mock('../services/cos/cosState.js', () => ({
 
 vi.mock('../services/nodeRuntime.js', () => ({
   getNodeRuntimeStatus: vi.fn(),
+  repairPm2BootPrivacy: vi.fn(),
   repairStartup: vi.fn(),
   startNodeUpdate: vi.fn(),
   startPm2Update: vi.fn(),
@@ -76,7 +77,7 @@ import { filterLiveAgentIds } from '../services/cos/cosAgentLifecycle.js';
 import { getSystemActivity } from '../services/activeProcessing.js';
 import { getSettings } from '../services/settings.js';
 import { checkUpdateRepoReadiness } from '../services/updateRepoReadiness.js';
-import { repairStartup, startNodeUpdate, startPm2Update } from '../services/nodeRuntime.js';
+import { repairPm2BootPrivacy, repairStartup, startNodeUpdate, startPm2Update } from '../services/nodeRuntime.js';
 import { runtimeUpdateEvents } from '../services/runtimeUpdateEvents.js';
 import { getBrowserUpdateSnapshot } from '../services/runtimeUpdateReview.js';
 import { startBlenderInstall } from '../services/blenderInstaller.js';
@@ -690,6 +691,15 @@ describe('POST /api/update/node-runtime/startup', () => {
   });
 });
 
+it('repairs PM2 boot privacy and publishes a fresh status event', async () => {
+  repairPm2BootPrivacy.mockReturnValue({ fixed: true });
+  const res = await request(makeApp()).post('/api/update/pm2/boot-privacy');
+  expect(res.status).toBe(200);
+  expect(res.body).toEqual({ fixed: true });
+  expect(repairPm2BootPrivacy).toHaveBeenCalledOnce();
+  expect(mockIo.emit).toHaveBeenCalledWith('portos:node-runtime:changed', { reason: 'pm2-boot-privacy' });
+});
+
 describe.each([
   {
     path: '/node-runtime', operation: startNodeUpdate, status: 202,
@@ -699,9 +709,9 @@ describe.each([
   },
   {
     path: '/pm2', operation: startPm2Update, status: 202,
-    input: { acknowledgeBusy: false },
-    invalid: { acknowledgeBusy: 'false' },
-    expected: { acknowledgeBusy: false },
+    input: { acknowledgeBusy: false, applyPrivacy: true },
+    invalid: { applyPrivacy: 'true' },
+    expected: { acknowledgeBusy: false, applyPrivacy: true },
   },
   {
     path: '/software/blender', operation: startBlenderInstall, status: 202,

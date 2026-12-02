@@ -94,6 +94,13 @@ describe('renderUpdateEmailBody', () => {
 });
 
 describe('declareChange', () => {
+  it.each(['old1', 'OLD1'])('rejects self-replacement with %s before any database work', async (replacementRecordId) => {
+    await expect(declareChange({ vaultRecordId: 'old1', replacementRecordId }))
+      .rejects.toMatchObject({ status: 400, code: 'REPLACEMENT_IS_SAME_RECORD' });
+    expect(withTransactionMock).not.toHaveBeenCalled();
+    expect(queryMock).not.toHaveBeenCalled();
+  });
+
   it('retires the old record, creates the inline replacement, flips holdings, mirrors forward holdings, and writes the event', async () => {
     const client = mockTransaction(async (sql) => {
       if (/FROM privacy_vault_records WHERE id = \$1 FOR UPDATE/.test(sql)) return { rows: [{ id: 'old1', type: 'address' }] };

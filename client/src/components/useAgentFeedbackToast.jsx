@@ -62,7 +62,7 @@ function AgentFeedbackToast({ t, agentData, onFeedback }) {
     const req = ++outputRequestRef.current;
     const current = () => req === outputRequestRef.current;
     setLoadingOutput(true);
-    getCosAgent(agentId)
+    getCosAgent(agentId, { silent: true })
       .then(data => { if (current()) setOutput(data?.output || []); })
       .catch(err => console.warn('fetch agent output:', err?.message ?? String(err)))
       .finally(() => { if (current()) setLoadingOutput(false); });

@@ -11,7 +11,13 @@ const socket = vi.hoisted(() => {
     count: (event) => (handlers.get(event) || []).length,
   };
 });
-vi.mock('../services/socket', () => ({ default: socket }));
+vi.mock('../services/socket', () => ({
+  default: socket,
+  onSocketReconnect: (handler) => {
+    socket.on('reconnect', handler);
+    return () => socket.off('reconnect', handler);
+  },
+}));
 
 const RECORD_EVENTS = ['example:record:changed'];
 
@@ -127,7 +133,7 @@ describe('useFocusRefreshedList', () => {
       .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
       .mockResolvedValue([{ id: '2', name: 'B' }]);
     const { result } = renderHook(() => useFocusRefreshedList(fetchFn, 'records', RECORD_EVENTS));
-    act(() => { socket.emit('connect'); });
+    act(() => { socket.emit('reconnect'); });
     await waitFor(() => expect(result.current.map((i) => i.id)).toEqual(['2']));
     await act(async () => { resolveFirst([{ id: '1', name: 'A deleted since' }]); });
     expect(result.current.map((i) => i.id)).toEqual(['2']);
@@ -140,7 +146,7 @@ describe('useFocusRefreshedList', () => {
       .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
       .mockRejectedValueOnce(new Error('offline'));
     const { result } = renderHook(() => useFocusRefreshedList(fetchFn, 'records', RECORD_EVENTS));
-    act(() => { socket.emit('connect'); });
+    act(() => { socket.emit('reconnect'); });
     await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(2));
     await act(async () => { resolveFirst([{ id: '1', name: 'A' }]); });
     expect(result.current.map((i) => i.id)).toEqual(['1']);
@@ -153,6 +159,6 @@ describe('useFocusRefreshedList', () => {
     expect(socket.count('example:record:changed')).toBe(1);
     unmount();
     expect(socket.count('example:record:changed')).toBe(0);
-    expect(socket.count('connect')).toBe(0);
+    expect(socket.count('reconnect')).toBe(0);
   });
 });

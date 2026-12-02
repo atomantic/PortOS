@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import os from 'os';
 import { checkHealth } from '../lib/db.js';
 import { getMemoryStats } from '../lib/memoryStats.js';
@@ -13,8 +13,9 @@ import { getSelf } from '../services/instanceIdentity.js';
 import { isAuthEnabled } from '../services/auth.js';
 import { checkGhHealth } from '../services/github.js';
 import { getSettingsWithStatus, updateSettingsWith } from '../services/settings.js';
-import { stat, statfs } from 'fs/promises';
+import { opendir, stat, statfs } from 'fs/promises';
 import { PATHS } from '../lib/paths.js';
+import { getVaults } from '../services/obsidian.js';
 import { getAppStatusSummary } from '../services/appProcessStatus.js';
 
 vi.mock('../services/pm2.js', () => ({
@@ -27,8 +28,13 @@ vi.mock('../services/pm2.js', () => ({
 // otherwise-unrelated route case critical, masking the behavior under test.
 vi.mock('fs/promises', async (importOriginal) => ({
   ...(await importOriginal()),
+  opendir: vi.fn(),
   stat: vi.fn(async path => ({ dev: path === '/' ? 1 : 2 })),
   statfs: vi.fn().mockResolvedValue({ blocks: 100, bavail: 50, bsize: 1 })
+}));
+
+vi.mock('../services/obsidian.js', () => ({
+  getVaults: vi.fn().mockResolvedValue([]),
 }));
 
 vi.mock('../lib/memoryStats.js', () => ({
@@ -125,6 +131,101 @@ describe('System Health Routes', () => {
   const app = express();
   app.use(express.json());
   app.use('/api/system', systemHealthRoutes);
+
+  describe('configured folder access', () => {
+    const details = '/api/system/health/details';
+    const recheck = '/api/system/health/folder-access/recheck';
+    const vault = '/example/notes-vault';
+    const destination = '/example/backup-destination';
+    const warningFor = response => response.body.warnings.find(warning => warning.type === 'folder-access');
+    const fsError = code => Object.assign(new Error(`Cannot open ${vault}`), { code, path: vault });
+
+    beforeEach(() => {
+      getVaults.mockResolvedValue([{ path: vault }]);
+      opendir.mockReset();
+      checkHealth.mockResolvedValue({ connected: true, hasSchema: true, hasCatalogSchema: true });
+      vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    });
+
+    afterEach(async () => {
+      vi.restoreAllMocks();
+      getVaults.mockResolvedValue([]);
+      checkHealth.mockResolvedValue({ connected: false, hasSchema: false, hasCatalogSchema: false });
+      getSettingsWithStatus.mockResolvedValue({ corrupt: false, settings: {} });
+      await request(app).post(recheck);
+    });
+
+    it('reports a path-free warning, caches it and clears it after recheck', async () => {
+      opendir.mockRejectedValue(fsError('EPERM'));
+      expect((await request(app).post(recheck)).status).toBe(204);
+      const [first, second] = await Promise.all([request(app).get(details), request(app).get(details)]);
+      for (const response of [first, second]) {
+        expect(response.status).toBe(200);
+        expect(response.body.overallHealth).toBe('warning');
+        expect(warningFor(response)).toEqual({
+          type: 'folder-access',
+          severity: 'warning',
+          message: 'macOS is blocking PortOS from 1 notes vault. Grant Full Disk Access to restore it.',
+          action: { label: 'Show steps', to: '/brain/notes' },
+        });
+        expect(JSON.stringify(response.body)).not.toContain(vault);
+      }
+
+      expect(opendir).toHaveBeenCalledExactlyOnceWith(vault);
+
+      updateSettingsWith.mockImplementationOnce(async mutate => {
+        const settings = mutate({});
+        getSettingsWithStatus.mockResolvedValue({ corrupt: false, settings });
+        return settings;
+      });
+      const dismissal = await request(app).post('/api/system/health/warnings/folder-access/dismiss')
+        .send({ message: warningFor(first).message });
+      expect(dismissal.status).toBe(200);
+      expect(warningFor(await request(app).get(details))).toBeUndefined();
+
+      getVaults.mockResolvedValue([{ path: vault }, { path: '/example/second-vault' }]);
+      await request(app).post(recheck);
+      expect(warningFor(await request(app).get(details)).message).toContain('2 notes vaults');
+
+      const close = vi.fn().mockResolvedValue(undefined);
+      opendir.mockResolvedValue({ close });
+      await request(app).post(recheck);
+      const recovered = await request(app).get(details);
+      expect(warningFor(recovered)).toBeUndefined();
+      expect(close).toHaveBeenCalledTimes(2);
+    });
+
+    it('refreshes an expired cache and handles a backup denial with generic permissions guidance', async () => {
+      vi.mocked(Object.getOwnPropertyDescriptor(process, 'platform').get).mockReturnValue('win32');
+      getSettingsWithStatus.mockResolvedValue({ corrupt: false, settings: { backup: { destPath: destination } } });
+      opendir.mockRejectedValue(fsError('ENOENT'));
+      await request(app).post(recheck);
+      expect(warningFor(await request(app).get(details))).toBeUndefined();
+
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5 * 60_000);
+      opendir.mockImplementation(async path => { throw fsError(path === vault ? 'EIO' : 'EACCES'); });
+      const response = await request(app).get(details);
+      expect(opendir).toHaveBeenCalledWith(`${destination}/snapshots`);
+      expect(warningFor(response)).toMatchObject({
+        message: 'PortOS does not have permission to read the backup destination. Check the folder permissions.',
+        action: { label: 'Open Backup', to: '/settings/backup?snapshots=1' },
+      });
+      expect(JSON.stringify(response.body)).not.toContain(destination);
+    });
+
+    it('returns a snapshot after a folder probe times out and closes a late handle', async () => {
+      let finish;
+      opendir.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5 * 60_000);
+      const response = await request(app).get(details);
+      expect(response.status).toBe(200);
+      expect(warningFor(response)).toBeUndefined();
+
+      const close = vi.fn().mockResolvedValue(undefined);
+      finish({ close });
+      await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+    });
+  });
 
   it('should return health status', async () => {
     const response = await request(app).get('/api/system/health');

@@ -6,7 +6,7 @@
  * back to the default in `parsePagination`) stays with the handler so clients that send today's
  * values see no change; unknown keys are stripped, never rejected, for older clients and peers.
  */
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { ServerError } from './errorHandler.js';
 
 const scalar = z.string().optional();

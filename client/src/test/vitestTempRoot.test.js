@@ -5,10 +5,11 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createVitestTempFixture, runWatchConfigRestart } from '../../../scripts/lib/vitestTempRootFixture.js';
-import { STALE_ROOT_AGE_MS, sweepStaleRunRoots } from '../../../scripts/lib/vitestStaleRunRoots.js';
+import { ORPHAN_SCAN_STAMP, STALE_ROOT_AGE_MS, sweepStaleRunRoots } from '../../../scripts/lib/vitestStaleRunRoots.js';
 
 describe('real client runner temp lifecycle', () => {
   const workspace = 'client';
+  const hostStamps = process.platform === 'win32' ? [] : [ORPHAN_SCAN_STAMP];
   for (const outcome of ['success', 'failure', 'leak']) {
     it(`${workspace} removes framework scratch on ${outcome}, preserving host artifacts`, () => {
       const host = mkdtempSync(join(tmpdir(), 'vrt-'));
@@ -26,7 +27,7 @@ describe('real client runner temp lifecycle', () => {
         expect(result.error).toBeUndefined();
         expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(outcome === 'success' ? 0 : 1);
         if (outcome === 'leak') expect(result.stderr).toContain('test temp leak: fixture-leak');
-        expect(readdirSync(host).sort()).toEqual([untouched, 'fixture'].sort());
+        expect(readdirSync(host).sort()).toEqual([untouched, 'fixture', ...hostStamps].sort());
       } finally {
         rmSync(host, { recursive: true, force: true });
       }
@@ -47,7 +48,7 @@ describe('real client runner temp lifecycle', () => {
          cleanupRunTempRoot();`], { env, encoding: 'utf8', timeout: 20000 });
       expect(result.error).toBeUndefined();
       expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-      expect(readdirSync(host)).toEqual([]);
+      expect(readdirSync(host)).toEqual(hostStamps);
     } finally {
       rmSync(host, { recursive: true, force: true });
     }

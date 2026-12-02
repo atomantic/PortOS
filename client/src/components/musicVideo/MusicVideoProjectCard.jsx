@@ -318,6 +318,9 @@ function MusicVideoCardDetails({ project, trackLabel }) {
           </span>
         ) : null}
       </div>
+      {project.songAudioChange && (
+        <p className="text-port-warning">The song audio was replaced. Check the timing in Setup.</p>
+      )}
 
       {/* Configuration Badges */}
       <div className="flex flex-wrap items-center gap-1.5 text-[10px]">

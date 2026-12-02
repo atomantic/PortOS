@@ -144,7 +144,7 @@ export default function ArcHeader({ series, onSeriesUpdate, onIssuesUpdate, onFl
     if (onIssuesUpdate) {
       // Server may reassign child issues' seasonId when resolve replaces
       // season records — refresh so the tree reflects the moves.
-      const refreshed = await listPipelineIssues(series.id).catch(() => null);
+      const refreshed = await listPipelineIssues(series.id, { silent: true }).catch(() => null);
       if (refreshed) onIssuesUpdate(refreshed);
     }
     if (result.applied) {
@@ -202,7 +202,7 @@ export default function ArcHeader({ series, onSeriesUpdate, onIssuesUpdate, onFl
     if (!result) return;
     if (result.series) onSeriesUpdate(result.series);
     if (onIssuesUpdate) {
-      const refreshed = await listPipelineIssues(series.id).catch(() => null);
+      const refreshed = await listPipelineIssues(series.id, { silent: true }).catch(() => null);
       if (refreshed) onIssuesUpdate(refreshed);
     }
     setDerivePreview(null);

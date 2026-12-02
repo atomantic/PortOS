@@ -29,7 +29,7 @@ export function useImageGenProgress() {
   const reconcile = useCallback(() => {
     const waiter = waiterRef.current;
     if (!waiter) return;
-    getActiveImageJob().then(({ activeJobs }) => {
+    getActiveImageJob({ silent: true }).then(({ activeJobs }) => {
       if (waiterRef.current !== waiter) return;
       if (activeJobs.some((job) => job.generationId === waiter.jobId)) return;
       waiterRef.current = null;

@@ -113,7 +113,7 @@ describe('PipelineStageConfig — pr-reviewer', () => {
     expect(providerSelects[1].querySelector('option[value="codex-cli"]')).toBeDisabled();
 
     const modelSelects = screen.getAllByLabelText('Model');
-    expect([...modelSelects[0].options].map((option) => option.value)).toEqual(['', 'safe-model']);
+    expect([...modelSelects[0].options].map((option) => option.value)).toEqual(['', 'safe-model', 'tool-model']);
     expect([...modelSelects[1].options].map((option) => option.value)).toEqual(['', 'gpt-5.6']);
     expect(screen.getByText(/^Tool-free review\./)).toBeInTheDocument();
     expect(screen.queryByText(/applies only the screened patch/)).not.toBeInTheDocument();
@@ -241,17 +241,10 @@ describe('PipelineStageConfig — posture-driven eligibility', () => {
     expect(screen.queryByText(/^Sandboxed stage\./)).not.toBeInTheDocument();
   });
 
-  // A saved model that now advertises tools must remain visible as unavailable,
-  // while newly installed models without tools are offered immediately.
-  it('requires installed no-tool local models for the final PR review', () => {
+  it('offers installed local models with or without tool support for the final PR review', () => {
     const localProvider = {
-      id: 'opencode-ollama-tui',
-      name: 'OpenCode Ollama TUI',
-      type: 'tui',
-      command: 'opencode',
+      ...providers[0],
       models: ['stale-cached-model'],
-      publicReviewPostures: ['no-tool', 'sandboxed-actions'],
-      publicReviewEnforcedPostures: ['no-tool'],
     };
     render(
       <MemoryRouter>
@@ -260,7 +253,7 @@ describe('PipelineStageConfig — posture-driven eligibility', () => {
           config={{ taskMetadata: { pipeline: { stages: [
             profiledStages[0],
             profiledStages[1],
-            { ...profiledStages[2], providerId: 'opencode-ollama-tui', model: 'tool-model' },
+            { ...profiledStages[2], providerId: 'claude-ollama', model: 'tool-model' },
           ] } } }}
           providers={[localProvider]}
           onUpdate={vi.fn().mockResolvedValue(undefined)}
@@ -273,24 +266,16 @@ describe('PipelineStageConfig — posture-driven eligibility', () => {
     const modelSelects = screen.getAllByLabelText('Model');
     // The daemon's installed models, NOT the record's `stale-cached-model`.
     expect([...modelSelects[1].options].map((o) => o.value)).toEqual(['', 'safe-model', 'tool-model']);
-    expect(modelSelects[1].querySelector('option[value="tool-model"]')).toBeDisabled();
+    expect(modelSelects[1].querySelector('option[value="tool-model"]')).not.toBeDisabled();
     expect(modelSelects[1].querySelector('option[value="safe-model"]')).not.toBeDisabled();
   });
 });
 
 // `useLocalModels` reports "not fetched yet" and "the daemon listed nothing"
 // identically, as `[]` — so an empty list is not evidence the daemon serves no
-// models. Neither PR stage may offer cached models without capability reports.
+// models. Neither PR stage offers cached models without a live listing.
 describe('PipelineStageConfig — local daemon unreachable', () => {
-  const LOCAL = {
-    id: 'opencode-ollama-tui',
-    name: 'OpenCode Ollama TUI',
-    type: 'tui',
-    command: 'opencode',
-    models: ['cached-a', 'cached-b'],
-    publicReviewPostures: ['no-tool', 'sandboxed-actions'],
-    publicReviewEnforcedPostures: ['no-tool'],
-  };
+  const LOCAL = { ...providers[0], models: ['cached-a', 'cached-b'] };
 
   it('rejects unverified cached models in both PR stages while keeping saved pins visibly unavailable', () => {
     localModels = { ollama: [], lmstudio: [], capabilitiesByBackend: {}, loading: false };
@@ -300,8 +285,8 @@ describe('PipelineStageConfig — local daemon unreachable', () => {
           taskType="pr-reviewer"
           config={{ taskMetadata: { pipeline: { stages: [
             STAGES[0],
-            { ...STAGES[1], executionProfile: 'public-review-gate', providerId: 'opencode-ollama-tui', model: 'cached-a' },
-            { ...STAGES[2], executionProfile: 'public-review-actions', providerId: 'opencode-ollama-tui', model: 'cached-a' },
+            { ...STAGES[1], executionProfile: 'public-review-gate', providerId: 'claude-ollama', model: 'cached-a' },
+            { ...STAGES[2], executionProfile: 'public-review-actions', providerId: 'claude-ollama', model: 'cached-a' },
           ] } } }}
           providers={[LOCAL]}
           onUpdate={vi.fn().mockResolvedValue(undefined)}

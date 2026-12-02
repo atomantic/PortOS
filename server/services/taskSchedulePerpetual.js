@@ -83,15 +83,9 @@ export function parkedUntilMs(record) {
  * per-app-park consumer projects from (getUpcomingTasks eligibility and the
  * getScheduleStatus UI block).
  *
- * GLOBAL-RECORD INCLUSION RULE (documented once, here, so the callers can't
- * diverge): every `perApp` record is a tracked scope; the top-level execution
- * record is a tracked scope ONLY when it carries its OWN `parkedUntil`.
- * Rationale — perpetual parks are recorded PER-APP (parkPerpetual is always
- * called with an appId for the shipped app-scoped drains: claim-issue,
- * claim-work, branch-/issue-reconcile), so for those the top-level record is
- * just a container and must not be mistaken for a scope that is "due now".
- * A future global-park perpetual (none ship today) stamps its own `parkedUntil`
- * and is then folded in like any other scope.
+ * Only stored records for currently enabled apps count. The top-level
+ * record counts only when the task can run globally and has its own park.
+ * Disabled scopes retain their history for use if enabled again.
  *
  * Returns:
  *   trackedAppCount  per-app records (the UI's "N app(s)" denominator)
@@ -104,9 +98,9 @@ export function parkedUntilMs(record) {
  *   parkCounts       first parked app's counts, else the parked global's
  *   parkSkipCauses   first parked app's skip breakdown, else the parked global's
  */
-export function aggregatePerpetualParks(execution, now) {
-  const appRecords = Object.values(execution?.perApp || {});
-  const globalUntil = parkedUntilMs(execution);
+export function aggregatePerpetualParks(execution, now, { enabledAppIds, includeGlobal }) {
+  const appRecords = enabledAppRecords(execution, enabledAppIds);
+  const globalUntil = includeGlobal ? parkedUntilMs(execution) : 0;
   const globalTracked = globalUntil > 0;
   const globalParked = globalUntil > now;
 
@@ -324,17 +318,19 @@ export async function recordPerpetualStall(taskType, appId = null, stall = null)
   });
 }
 
+function enabledAppRecords(execution, enabledAppIds) {
+  return Object.entries(execution?.perApp || {})
+    .filter(([appId]) => enabledAppIds.has(appId))
+    .map(([, record]) => record);
+}
+
 /**
- * First still-relevant stall diagnostic across a perpetual task's per-app (and
- * global) execution records. Unlike a park, a stall can coexist with a
- * currently-draining task (the gate skips without parking), so the UI needs its
- * own signal independent of aggregatePerpetualParks — mirrors that function's
- * per-app-then-global scan order.
+ * First stall diagnostic from an enabled app, then from the global scope if
+ * applicable. A stall can coexist with a draining task and needs no park.
  */
-export function aggregatePerpetualStall(execution) {
-  const appRecords = Object.values(execution?.perApp || {});
-  const stalledApp = appRecords.find((rec) => rec?.stall);
-  return stalledApp?.stall || execution?.stall || null;
+export function aggregatePerpetualStall(execution, { enabledAppIds, includeGlobal }) {
+  const stalledApp = enabledAppRecords(execution, enabledAppIds).find((rec) => rec?.stall);
+  return stalledApp?.stall || (includeGlobal ? execution?.stall : null) || null;
 }
 
 /**

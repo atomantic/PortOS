@@ -32,6 +32,25 @@ function fixture({ node = runtime(), harnesses = [harness()], cached = [], brows
 afterEach(() => vi.useRealTimers());
 
 describe('runtime update review monitor', () => {
+  it('offers a verified Node updater target and the managed Grok release in Review', async () => {
+    const current = runtime({ canUpdate: true });
+    current.releases.offers = [{ version: 'v26.13.0' }];
+    const { monitor, deps } = fixture({ node: current, harnesses: [harness({
+      id: 'grok', label: 'Grok Build CLI', version: '2.0.5', latestVersion: '2.0.6',
+      latestVersionSource: 'grok-unified', package: '@xai-official/grok', updatable: true,
+    })] });
+    await monitor.refresh();
+    expect(monitor.items()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'node', nodeUpdateVersion: 'v26.13.0' }),
+      expect.objectContaining({ id: 'harness:grok', harnessUpdate: expect.objectContaining({
+        managedGrok: true, candidateVersion: '2.0.6', updatable: true,
+      }) }),
+    ]));
+    deps.readRuntime.mockResolvedValue({ ...current, canUpdate: false });
+    await monitor.refresh();
+    expect(monitor.items().find(({ id }) => id === 'node')).not.toHaveProperty('nodeUpdateVersion');
+  });
+
   it('surfaces installed software offers and the cached PortOS release, then clears confirmed current versions', async () => {
     const ollama = { id: 'ollama', name: 'Ollama', installed: true, state: 'update',
       version: '1.0.0', latest: '1.1.0', home: { path: '/models/llms-runtimes', label: 'Model runtimes' } };

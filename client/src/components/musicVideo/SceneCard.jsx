@@ -1,3 +1,5 @@
+import ContinuityReportBadge from '../continuity/ContinuityReportBadge.jsx';
+import ShotContinuityLedger from '../continuity/ShotContinuityLedger.jsx';
 import SceneGreyboxMotion from './SceneGreyboxMotion.jsx';
 import { Suspense, useCallback, useRef, useState } from 'react';
 import { AlertTriangle } from '../icons';
@@ -12,6 +14,7 @@ import useSceneClipPlayback from './useSceneClipPlayback.js';
 import { useVideoFileSrc } from '../../hooks/useVideoFileSrc.js';
 import TabPills from '../ui/TabPills.jsx';
 import SceneFrames from './SceneFrames.jsx';
+import ShotReferenceReview from './ShotReferenceReview.jsx';
 import SceneClipCoverageNotice from './SceneClipCoverageNotice.jsx';
 import SceneRejectUnused from './SceneRejectUnused.jsx';
 import SceneTakePicker from './SceneTakePicker.jsx';
@@ -104,6 +107,7 @@ export default function SceneCard({
   takes: takesProp,
   actions: actionsProp,
   locked = false,
+  catalog = null,
   ...legacy
 }) {
   const { position, composition, media, takes, actions } = normalizeSceneCardProps({
@@ -116,6 +120,9 @@ export default function SceneCard({
   const [speakerDirty, setSpeakerDirty] = useState(false);
   const [speakerSaving, setSpeakerSaving] = useState(false);
   const [clipReferenceSaveState, setClipReferenceSaveState] = useState('saved');
+  const [subjectSaving, setSubjectSaving] = useState(false);
+  const [referenceLane, setReferenceLane] = useState(null);
+  const [referenceTarget, setReferenceTarget] = useState(null);
   const [shotSaves, setShotSaves] = useState(0);
   const [shotMoves, setShotMoves] = useState(0);
   const [failedDownloadFields, setFailedDownloadFields] = useState(() => new Set());
@@ -200,13 +207,14 @@ export default function SceneCard({
   const fieldId = (name) => `mv-scene-${scene.sceneId}-${name}`;
   // #10297: a code shot is drawn by the composition, so it has no frame or clip to make.
   const codeShot = composition.layered && layer === 'code';
+  const shownReferenceLane = codeShot || (referenceLane === 'clip' && layer !== 'footage') ? null : referenceLane;
   // The shot sheet's plan for this shot, edited here or on the sheet: one record, so both stay in sync.
   const fromSheet = shotSheetDrivesPrompt(scene);
 
   const renderPlan = buildSceneRenderPlan({
     scene, project, layer, position, composition, media, actions,
     renderPick, renderOptions, renderInputs, sourceNotice,
-    greyboxSaving, speakerDirty, speakerSaving, clipReferenceSaveState,
+    greyboxSaving, subjectSaving, speakerDirty, speakerSaving, clipReferenceSaveState,
   });
 
   const generateVideo = (tier = null) => {
@@ -249,6 +257,7 @@ export default function SceneCard({
   // The editor shows one picture at a time: the frames, or the clip (the still stands in until it has one).
   const [motionGuideOpen, setMotionGuideOpen] = useState(false);
   const hasMotionGuidePlace = project?.concept?.subjects?.some((subject) => subject.kind === 'place' && subject.ingredientId);
+  const [continuityRevision, setContinuityRevision] = useState(0);
   const [view, setView] = useState(() => (scene.videoHistoryId || scene.referenceImageId || stillPicture || renderPlan.storyboardDefault ? 'clip' : 'frames'));
   const views = [['frames', endFrames ? 'Frames' : 'Still'], ['clip', stillPicture ? 'Picture' : 'Clip']];
   const moveStart = moveCut(actions.onMoveStart);
@@ -269,13 +278,22 @@ export default function SceneCard({
           generatingVideo={media.generatingVideo} frameProgress={media.frameProgress} clipJobs={renderPlan.clipJobs} upscaleJobs={media.upscaleJobs}
         />
         <div className="space-y-3">
+          {/* Reuse each lane's picker here so both entry points edit the same configuration. */}
+          {catalog && <ShotReferenceReview catalog={catalog} sceneId={scene.sceneId} scene={scene} project={project}
+            disabled={locked || greyboxSaving || clipReferenceSaveState === 'saving'} onSave={actions.onSave}
+            saving={subjectSaving} onSaving={setSubjectSaving} referenceLane={shownReferenceLane} onReferenceTarget={setReferenceTarget}
+            onEditFrameReferences={!codeShot ? () => setReferenceLane(lane => lane === 'frames' ? null : 'frames') : null}
+            onEditClipReferences={!codeShot && layer === 'footage' ? () => setReferenceLane(lane => lane === 'clip' ? null : 'clip') : null} />}
+          {scene.videoHistoryId && <ContinuityReportBadge assetId={scene.videoHistoryId} />}
+          {project?.id && <ShotContinuityLedger handoff key={scene.sceneId} kind="music-video" projectId={project.id} shotId={scene.sceneId}
+            onChange={() => setContinuityRevision(revision => revision + 1)} />}
           <SceneAboveBodyNotices
             scene={scene} project={project} layer={layer} locked={locked}
             songChange={songChange} storyboardId={composition.storyboardId} storyboardShot={composition.storyboardShot}
             clipPlayback={clipPlayback} showSongRevision={showSongRevision} showSpanWarning={showSpanWarning}
             onEditLocal={actions.onEditLocal} applyPatch={applyPatch} onStoryboardBoard={actions.onStoryboardBoard}
           />
-          <fieldset disabled={locked} className="min-w-0">
+          <fieldset disabled={locked || subjectSaving} className="min-w-0">
             {/* Two columns in a wide drawer: the picture, its takes and Render on the left, the settings groups on the right. */}
             <div className="@container">
               <div className="grid gap-3 @3xl:grid-cols-[minmax(0,5fr)_minmax(0,4fr)] @3xl:items-start">
@@ -302,6 +320,7 @@ export default function SceneCard({
                           className="mb-2 min-h-11 rounded border border-port-border px-3 text-xs hover:bg-port-border"
                           onClick={() => setMotionGuideOpen(!motionGuideOpen)}>Motion guide</button>}
                         <SceneFrames
+                          referenceTarget={shownReferenceLane === 'frames' ? referenceTarget : null}
                           project={project} castMedia={media.castMedia} onReloadCastMedia={actions.onReloadCastMedia}
                           greyboxPlaces={media.greyboxPlaces} greyboxSaving={greyboxSaving} onGreyboxSaving={setGreyboxSaving}
                           motionGuide={motionGuideOpen && project?.id && <SceneGreyboxMotion key={JSON.stringify([project.id, scene.sceneId])}
@@ -326,9 +345,10 @@ export default function SceneCard({
                       {/* Clip: the picture and its takes, where it renders and its references, the clip prompt, then Render and other ways to get a clip. */}
                       <div hidden={view !== 'clip'}>
                         <SceneVideoTakesSection
+                          referenceTarget={shownReferenceLane === 'clip' ? referenceTarget : null}
                           scene={scene} project={project} layer={layer} stillPicture={stillPicture} photoFps={photoFps}
                           view={view} fromSheet={fromSheet} locked={locked} sourceWindow={sourceWindow}
-                          clipPlayback={clipPlayback} renderPlan={renderPlan}
+                          clipPlayback={clipPlayback} renderPlan={renderPlan} continuityRevision={continuityRevision}
                           position={position} composition={composition} media={media} takes={takes} actions={actions} fieldId={fieldId}
                           renderPick={renderPick} setRenderPick={setRenderPick}
                           renderOptions={renderOptions} setRenderOptions={setRenderOptions} setRenderInputs={setRenderInputs}

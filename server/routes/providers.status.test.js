@@ -49,7 +49,7 @@ describe('PortOS provider status routes', () => {
     const markAvailable = vi.fn(async () => ({ available: true, reason: 'ok' }));
     const toolkit = {
       services: {
-        providers: {},
+        providers: { getProviderById: async id => id === 'example-provider' ? { id } : null },
         providerStatus: { markAvailable }
       },
       routes: { providers: Router() }
@@ -58,6 +58,13 @@ describe('PortOS provider status routes', () => {
     app.use(express.json());
     app.use('/api/providers', createPortOSProviderRoutes(toolkit));
     app.use(errorMiddleware);
+
+    for (const id of ['missing-provider', 'a'.repeat(300), 'has space', '00000000-0000-4000-8000-000000000000']) {
+      const missing = await request(app).post(`/api/providers/${encodeURIComponent(id)}/status/recover`);
+      expect(missing.status).toBe(404);
+      expect(missing.body.code).toBe('NOT_FOUND');
+    }
+    expect(markAvailable).not.toHaveBeenCalled();
 
     const response = await request(app).post('/api/providers/example-provider/status/recover');
 

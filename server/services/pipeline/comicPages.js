@@ -7,7 +7,7 @@
  * `visualStages.js`; shares plumbing via `./visualStageHelpers.js`.
  */
 
-import { updateStage, updateStageWithLatest, assertStageUnlocked, VISUAL_STAGE_IDS } from './issues.js';
+import { updateStageWithLatest, assertStageUnlocked, VISUAL_STAGE_IDS } from './issues.js';
 import { resolveGalleryImage } from '../../lib/fileUtils.js';
 import { buildComicPagesOwner, slotKeyForVariant } from './owners.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -16,6 +16,7 @@ import {
   matchPlacesInText, matchObjectsInText,
 } from '../../lib/scenePrompt.js';
 import { flattenCanonDescriptorFragments, richCanonDescriptorFragments } from '../../lib/canonPrompt.js';
+import { resolveStoryboardTarget } from '../../lib/storyboardScenes.js';
 import { sameComicScene } from '../../lib/comicScriptParser.js';
 import { runPromptRefine, runImagePromptCandidates } from './refineHelpers.js';
 import {
@@ -578,14 +579,14 @@ async function loadComicPanelPromptContext(issueId, pageIndex, panelIndex) {
   }
   const { issue, series } = await loadRefineContext(issueId);
   assertStageUnlocked(issue, 'comicPages');
-  const pages = Array.isArray(issue.stages?.comicPages?.pages) ? [...issue.stages.comicPages.pages] : [];
+  const pages = Array.isArray(issue.stages?.comicPages?.pages) ? issue.stages.comicPages.pages : [];
   const page = pages[pi];
   if (!page) {
     throw new ServerError(`pageIndex ${pi} out of range (have ${pages.length})`, {
       status: 404, code: 'PIPELINE_COMIC_PAGE_NOT_FOUND',
     });
   }
-  const panels = Array.isArray(page.panels) ? [...page.panels] : [];
+  const panels = Array.isArray(page.panels) ? page.panels : [];
   const panel = panels[ni];
   if (!panel) {
     throw new ServerError(`panelIndex ${ni} out of range (have ${panels.length})`, {
@@ -631,7 +632,7 @@ async function loadComicPanelPromptContext(issueId, pageIndex, panelIndex) {
     previousPanel: neighborText(prev),
     nextPanel: neighborText(next),
   };
-  return { issue, pi, ni, pages, page, panels, panel, variables };
+  return { pi, ni, page, panel, variables };
 }
 
 /**
@@ -640,7 +641,7 @@ async function loadComicPanelPromptContext(issueId, pageIndex, panelIndex) {
  * panel. Returns { panel, page, issue, stage, runId, changes, providerId }.
  */
 export async function refineComicPanelPrompt(issueId, pageIndex, panelIndex, options = {}) {
-  const { pi, ni, pages, page, panels, panel, variables } =
+  const { pi, ni, page, panel, variables } =
     await loadComicPanelPromptContext(issueId, pageIndex, panelIndex);
 
   const { refined, changes, runId, providerId } = await runPromptRefine({
@@ -651,13 +652,38 @@ export async function refineComicPanelPrompt(issueId, pageIndex, panelIndex, opt
     logTag: `Pipeline comic panel refine — issue=${issueId.slice(0, 8)} p=${pi + 1} panel=${ni + 1}`,
   });
 
-  panels[ni] = { ...panel, description: refined };
-  pages[pi] = { ...page, panels };
-  const { issue: updatedIssue, stage } = await updateStage(issueId, 'comicPages', {
-    status: 'edited',
-    pages,
+  let landedPageIndex;
+  let landedPanelIndex;
+  const { issue: updatedIssue, stage } = await updateStageWithLatest(issueId, 'comicPages', (currentStage) => {
+    const pages = currentStage?.pages || [];
+    const pageTarget = resolveStoryboardTarget(pages, { id: page.id, index: pi });
+    if (!pageTarget.record) {
+      throw new ServerError('The page was removed while refining its panel.', {
+        status: 404, code: 'PIPELINE_COMIC_PAGE_NOT_FOUND',
+      });
+    }
+    const panels = pageTarget.record.panels || [];
+    const panelTarget = resolveStoryboardTarget(panels, { id: panel.id, index: ni });
+    if (!panelTarget.record) {
+      throw new ServerError('The panel was removed while refining its description.', {
+        status: 404, code: 'PIPELINE_COMIC_PANEL_NOT_FOUND',
+      });
+    }
+    if (panelTarget.record.description !== panel.description) {
+      throw new ServerError('Panel description changed while refining. Refine again.', {
+        status: 409, code: 'PIPELINE_COMIC_PANEL_CHANGED',
+      });
+    }
+    landedPageIndex = pageTarget.index;
+    landedPanelIndex = panelTarget.index;
+    const nextPanels = [...panels];
+    nextPanels[landedPanelIndex] = { ...panelTarget.record, description: refined };
+    const nextPages = [...pages];
+    nextPages[landedPageIndex] = { ...pageTarget.record, panels: nextPanels };
+    return { status: 'edited', pages: nextPages };
   });
-  return { panel: panels[ni], page: pages[pi], issue: updatedIssue, stage, runId, changes, providerId };
+  const updatedPage = stage.pages[landedPageIndex];
+  return { panel: updatedPage.panels[landedPanelIndex], page: updatedPage, issue: updatedIssue, stage, runId, changes, providerId };
 }
 
 /**

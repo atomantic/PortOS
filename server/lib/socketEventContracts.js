@@ -5,6 +5,7 @@
  * documenting public outbound snapshots.
  */
 
+import { continuityReportSchema } from './continuityValidation.js';
 import { voiceSourceCardsSchema } from './voice/sourceCards.js';
 import { zodToOpenApiSchema } from './apiContractSchemas.js';
 import { generatedPreviewPlaybackSchema } from './generatedPreviewPlaybackSchema.js';
@@ -54,6 +55,34 @@ const loomRunSnapshot = (production) => Object.freeze({
 });
 
 export const SOCKET_EVENT_CONTRACTS = Object.freeze({
+  'continuity:report': {
+    direction: 'server-to-client',
+    summary: 'Continuity findings for a completed clip.',
+    payloadSchema: zodToOpenApiSchema(continuityReportSchema),
+  },
+  'sharing:watcher:changed': {
+    direction: 'server-to-client',
+    summary: 'Watch health for a registered share bucket, including the next retry when scheduled.',
+    payloadSchema: {
+      type: 'object',
+      required: ['bucketId', 'watch'],
+      additionalProperties: false,
+      properties: {
+        bucketId: { type: 'string' },
+        watch: {
+          type: 'object',
+          required: ['status', 'code', 'failedAt', 'nextRetryAt'],
+          additionalProperties: false,
+          properties: {
+            status: { type: 'string', enum: ['attached', 'failed', 'detached'] },
+            code: { type: ['string', 'null'] },
+            failedAt: { type: ['string', 'null'], format: 'date-time' },
+            nextRetryAt: { type: ['string', 'null'], format: 'date-time' },
+          },
+        },
+      },
+    },
+  },
   'voice:avatar:changed': { direction: 'server-to-client', summary: 'Invalidate the machine-local Voice Call avatar runtime status; no payload.' },
   'voice:avatar:library:changed': { direction: 'server-to-client', summary: 'Invalidate the Voice Call avatar library (Avatars collection and channel assignments); no payload.' },
   'voice:llm:residency:changed': { direction: 'server-to-client', summary: 'Invalidate the Voice LLM residency badge when a warm-up starts or finishes loading the model; no payload.' },
@@ -107,6 +136,7 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
       },
     },
   },
+  'voice:qwen3:install-changed': { direction: 'server-to-client', summary: 'Invalidate the operator’s local Qwen3-TTS install status; no payload.' },
   'voice:realtime:install-changed': { direction: 'server-to-client', summary: 'Invalidate the operator’s local Sophon install status; no payload.' },
   'voice:realtime:state': {
     direction: 'server-to-client',
@@ -436,6 +466,11 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
   'cos:decisions:changed': {
     direction: 'server-to-client',
     summary: 'Invalidate the decision summary after an appended or collapsed decision.',
+    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  'cos:insights:changed': {
+    direction: 'server-to-client',
+    summary: 'Invalidate actionable insights after leftover-branch findings change.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   'cos:jobs:incidents-changed': {
@@ -830,6 +865,11 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
   'fableloom:editorial:run': loomRunSnapshot(false),
   'fableloom:production:run': loomRunSnapshot(true),
   'fableloom:shots:run': loomRunSnapshot(false),
+  'app:lane-health': {
+    direction: 'server-to-client',
+    summary: 'Updated lane health report or tracker failure for a managed app.',
+    payloadSchema: { type: 'object', required: ['appId', 'data'], properties: { appId: { type: 'string' }, data: { type: 'object' } } },
+  },
   'app:deploy': input(appDeploySchema, 'Deploy a managed app with allowlisted flags.'),
   'app:deploy:cancel': input(appDeployCancelSchema, 'Request cancellation of an active deploy. The acknowledgement reports acceptance or an error code.'),
   'app:deploy:complete': {

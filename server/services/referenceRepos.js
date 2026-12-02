@@ -34,6 +34,7 @@ import { ServerError } from '../lib/errorHandler.js';
 import { applyAppPlaceholders } from '../lib/appPromptPlaceholders.js';
 import { execGit } from '../lib/execGit.js';
 import { isSafeGitRef } from '../lib/gitArgs.js';
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import {
   getAppById,
   updateApp,
@@ -44,6 +45,7 @@ import { resolveAppWorkTracker, isFileTracker, formatTrackerInstructions } from 
 import { FILE_ISSUES_DELIVERY_SETTINGS } from '../lib/auditCatalog.js';
 
 const REFERENCE_REPOS_ROOT = join(PATHS.data, 'cos', 'reference-repos');
+const queueReferenceWrite = createFileWriteQueue();
 
 // 40-char hex SHA the same way git outputs it. Used by every callsite that
 // reads a SHA back from `git rev-parse` — git is supposed to give us 40 hex
@@ -346,13 +348,26 @@ export async function listReferenceRepos(appId) {
   return Array.isArray(app.referenceRepos) ? app.referenceRepos : [];
 }
 
+function findReferenceRepo(refs, refId) {
+  const ref = refs.find((r) => r.id === refId);
+  if (!ref) throw new ServerError(`Reference repo not found: ${refId}`, { status: 404, code: 'REFERENCE_REPO_NOT_FOUND' });
+  return ref;
+}
+
+function mutateReferenceRepos(appId, mutate) {
+  return queueReferenceWrite(async () => {
+    const next = await mutate(await listReferenceRepos(appId));
+    if (!await updateApp(appId, { referenceRepos: next })) {
+      throw new ServerError(`App not found: ${appId}`, { status: 404, code: 'APP_NOT_FOUND' });
+    }
+    return next;
+  });
+}
+
 export async function addReferenceRepo(appId, { name, repoUrl, branch, notes }) {
-  const app = await getAppById(appId);
-  if (!app) throw new ServerError(`App not found: ${appId}`, { status: 404, code: 'APP_NOT_FOUND' });
   const trimmedUrl = repoUrl.trim();
   rejectCredentialedUrl(trimmedUrl);
   assertGitArgsSafe({ repoUrl: trimmedUrl, branch });
-  const existing = Array.isArray(app.referenceRepos) ? app.referenceRepos : [];
   const ref = {
     id: uuidv4(),
     name: name.trim(),
@@ -366,16 +381,19 @@ export async function addReferenceRepo(appId, { name, repoUrl, branch, notes }) 
     lastKnownGoodSnapshot: null,
     createdAt: new Date().toISOString(),
   };
-  await updateApp(appId, { referenceRepos: [...existing, ref] });
+  await mutateReferenceRepos(appId, (refs) => [...refs, ref]);
   return ref;
 }
 
 export async function updateReferenceRepo(appId, refId, patch) {
-  const app = await getAppById(appId);
-  if (!app) throw new ServerError(`App not found: ${appId}`, { status: 404, code: 'APP_NOT_FOUND' });
-  const refs = Array.isArray(app.referenceRepos) ? app.referenceRepos : [];
-  const idx = refs.findIndex((r) => r.id === refId);
-  if (idx < 0) throw new ServerError(`Reference repo not found: ${refId}`, { status: 404, code: 'REFERENCE_REPO_NOT_FOUND' });
+  const next = await mutateReferenceRepos(appId, async (refs) => {
+    const updated = await buildReferenceRepoUpdate(findReferenceRepo(refs, refId), patch);
+    return refs.map((ref) => ref.id === refId ? updated : ref);
+  });
+  return findReferenceRepo(next, refId);
+}
+
+async function buildReferenceRepoUpdate(ref, patch) {
   // Allow only known fields through — guards against a bad client payload
   // resetting status/lastError/etc. Trim the same string fields that
   // addReferenceRepo() trims so we don't end up with mismatched shapes
@@ -409,13 +427,12 @@ export async function updateReferenceRepo(appId, refId, patch) {
   //     misleading results (false positives where the SHA happens to
   //     exist in the old repo, or false negatives where it doesn't).
   //     Let the next checkReferenceRepo surface any real mismatch.
-  const repoUrlChanging = typeof patch.repoUrl === 'string' && patch.repoUrl.trim() !== refs[idx].repoUrl;
+  const repoUrlChanging = typeof patch.repoUrl === 'string' && patch.repoUrl.trim() !== ref.repoUrl;
   if (
     typeof patch.lastReviewedSha === 'string'
     && SHA_RE.test(patch.lastReviewedSha)
     && !repoUrlChanging
   ) {
-    const ref = refs[idx];
     const dest = isLocalPath(ref.repoUrl) ? expandHome(ref.repoUrl) : cloneDir(ref.id);
     // Same .git-existence check applies to both URL-based managed clones
     // and user-supplied local paths (ensureClone validates `.git` for local
@@ -453,9 +470,8 @@ export async function updateReferenceRepo(appId, refId, patch) {
   // subsequent fetches keep pulling from the old URL and the ref appears
   // stuck. Skipped when: same URL, ref is local-path (no managed clone),
   // or no clone exists yet (next check will clone fresh).
-  const oldRef = refs[idx];
-  if (typeof patch.repoUrl === 'string' && patch.repoUrl.trim() !== oldRef.repoUrl && !isLocalPath(patch.repoUrl)) {
-    const dest = cloneDir(oldRef.id);
+  if (repoUrlChanging && !isLocalPath(patch.repoUrl)) {
+    const dest = cloneDir(ref.id);
     if (existsSync(join(dest, '.git'))) {
       const result = await execGit(['remote', 'set-url', 'origin', '--', patch.repoUrl.trim()], dest, { timeout: 10_000 })
         .catch((err) => ({ error: err }));
@@ -463,12 +479,12 @@ export async function updateReferenceRepo(appId, refId, patch) {
         // Don't fail the patch outright — the user can manually delete
         // and re-add the ref to recover. But surface a warning so the
         // next check doesn't silently fetch from the old URL.
-        console.warn(`⚠️ Failed to update origin remote for ref "${oldRef.name}": ${redactUrlCreds(result.error.message || '')}. Next check may use the previous URL — delete and re-add the ref to recover.`);
+        console.warn(`⚠️ Failed to update origin remote for ref "${ref.name}": ${redactUrlCreds(result.error.message || '')}. Next check may use the previous URL — delete and re-add the ref to recover.`);
       }
     }
   }
   const TRIMMED_KEYS = new Set(['name', 'repoUrl', 'branch', 'notes']);
-  const updated = { ...refs[idx] };
+  const updated = { ...ref };
   for (const key of ['name', 'repoUrl', 'branch', 'notes', 'lastReviewedSha']) {
     if (patch[key] !== undefined) {
       updated[key] = (TRIMMED_KEYS.has(key) && typeof patch[key] === 'string')
@@ -483,21 +499,14 @@ export async function updateReferenceRepo(appId, refId, patch) {
   if (typeof patch.lastReviewedSha === 'string' && SHA_RE.test(patch.lastReviewedSha)) {
     updated.lastCheckedAt = new Date().toISOString();
   }
-  const next = [...refs];
-  next[idx] = updated;
-  await updateApp(appId, { referenceRepos: next });
   return updated;
 }
 
 export async function deleteReferenceRepo(appId, refId) {
-  const app = await getAppById(appId);
-  if (!app) throw new ServerError(`App not found: ${appId}`, { status: 404, code: 'APP_NOT_FOUND' });
-  const refs = Array.isArray(app.referenceRepos) ? app.referenceRepos : [];
-  const next = refs.filter((r) => r.id !== refId);
-  if (next.length === refs.length) {
-    throw new ServerError(`Reference repo not found: ${refId}`, { status: 404, code: 'REFERENCE_REPO_NOT_FOUND' });
-  }
-  await updateApp(appId, { referenceRepos: next });
+  await mutateReferenceRepos(appId, (refs) => {
+    findReferenceRepo(refs, refId);
+    return refs.filter((r) => r.id !== refId);
+  });
   // Clone is best-effort to leave on disk — user might re-add the ref by
   // URL and we'd save them the re-clone. UI offers a "purge clones" action
   // separately if disk pressure becomes a thing.
@@ -510,11 +519,7 @@ export async function deleteReferenceRepo(appId, refId) {
  * after the user / scheduled task has reviewed the proposal.
  */
 export async function checkReferenceRepo(appId, refId) {
-  const app = await getAppById(appId);
-  if (!app) throw new ServerError(`App not found: ${appId}`, { status: 404, code: 'APP_NOT_FOUND' });
-  const refs = Array.isArray(app.referenceRepos) ? app.referenceRepos : [];
-  const ref = refs.find((r) => r.id === refId);
-  if (!ref) throw new ServerError(`Reference repo not found: ${refId}`, { status: 404, code: 'REFERENCE_REPO_NOT_FOUND' });
+  const ref = findReferenceRepo(await listReferenceRepos(appId), refId);
 
   const checkedAt = new Date().toISOString();
   let snapshot;
@@ -549,24 +554,28 @@ export async function checkReferenceRepo(appId, refId) {
     originalError = err;
   }
   const storedSnapshot = snapshot ? persistableSnapshot(snapshot, checkedAt) : null;
-  const fallbackSnapshot = lastKnownGoodSnapshot(ref);
   const errorCode = originalError instanceof ServerError
     ? originalError.code || 'REFERENCE_REPO_CHECK_FAILED'
     : 'REFERENCE_REPO_CHECK_FAILED';
   // Persist status + lastCheckedAt regardless of success — UI surfaces the
   // error inline so the user can fix bad URL / branch. A failed refresh keeps
   // the last successful snapshot untouched so it remains a trustworthy fallback.
-  const next = refs.map((r) => (r.id === refId
-    ? {
-      ...r,
-      status: nextStatus === 'error' && fallbackSnapshot ? 'stale' : nextStatus,
-      lastError: nextError,
-      lastCheckedAt: checkedAt,
-      ...(storedSnapshot ? { lastKnownGoodSnapshot: storedSnapshot } : {}),
+  const next = await mutateReferenceRepos(appId, (refs) => {
+    const current = findReferenceRepo(refs, refId);
+    if (current.repoUrl !== ref.repoUrl || current.branch !== ref.branch) {
+      throw new ServerError('Reference repo changed during the check. Check it again.', { status: 409, code: 'REFERENCE_REPO_CHANGED' });
     }
-    : r));
-  await updateApp(appId, { referenceRepos: next });
+    const updated = {
+      ...current,
+      status: nextStatus === 'error' && lastKnownGoodSnapshot(current) ? 'stale' : nextStatus,
+      lastError: nextError,
+      lastCheckedAt: current.lastCheckedAt > checkedAt ? current.lastCheckedAt : checkedAt,
+      ...(storedSnapshot ? { lastKnownGoodSnapshot: storedSnapshot } : {}),
+    };
+    return refs.map((r) => r.id === refId ? updated : r);
+  });
   if (nextStatus === 'error') {
+    const fallbackSnapshot = lastKnownGoodSnapshot(findReferenceRepo(next, refId));
     if (fallbackSnapshot) {
       return {
         ...fallbackSnapshot,
@@ -602,11 +611,7 @@ export async function markReferenceRepoReviewed(appId, refId, sha) {
   if (!SHA_RE.test(sha || '')) {
     throw new ServerError(`Invalid SHA: ${sha}`, { status: 400, code: 'REFERENCE_REPO_BAD_SHA' });
   }
-  const app = await getAppById(appId);
-  if (!app) throw new ServerError(`App not found: ${appId}`, { status: 404, code: 'APP_NOT_FOUND' });
-  const refs = Array.isArray(app.referenceRepos) ? app.referenceRepos : [];
-  const ref = refs.find((r) => r.id === refId);
-  if (!ref) throw new ServerError(`Reference repo not found: ${refId}`, { status: 404, code: 'REFERENCE_REPO_NOT_FOUND' });
+  const ref = findReferenceRepo(await listReferenceRepos(appId), refId);
   // Make sure the clone exists, then verify the SHA resolves to a real
   // commit object. `cat-file -e <sha>^{commit}` exits non-zero (and our
   // execGit wrapper rejects) if the object is missing or not a commit.

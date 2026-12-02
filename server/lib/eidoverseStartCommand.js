@@ -26,7 +26,7 @@ export const eidoverseStartCommand = (bun) => bunCommand(bun, ['--env-file=.env.
  * Returns null when the command does not run Bun directly, so the preload cannot
  * be placed and the caller must fall back to `eidoverseStartCommand`.
  */
-export function withLoopbackPreload(command) {
+export function withLoopbackPreload(command, bunOverride) {
   const [bun, ...args] = parseCommandArgs(String(command ?? '').trim());
   if (!isBun(bun)) return null;
   const kept = [];
@@ -34,7 +34,7 @@ export function withLoopbackPreload(command) {
     if (args[i] === '--preload' && isPortosPreload(args[i + 1])) i += 1;
     else if (!(args[i].startsWith('--preload=') && isPortosPreload(args[i]))) kept.push(args[i]);
   }
-  return bunCommand(bun, kept);
+  return bunCommand(bunOverride ?? bun, kept);
 }
 
 /** Whether PM2's recorded args (array, or a string from older entries) load the current preload. */

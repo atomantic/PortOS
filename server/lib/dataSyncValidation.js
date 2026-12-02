@@ -2,7 +2,7 @@
  * Zod schemas for snapshot-based data sync and tombstone sweeps.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { TOMBSTONE_GRACE_MS } from './tombstones.js';
 
 // MUST stay in sync with dataSync.getSupportedCategories() — a category

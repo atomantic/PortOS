@@ -74,6 +74,24 @@ describe('runtime rows', () => {
     const [, , pm2] = nodeRows(runtime({ pm2: { ...runtime().pm2, daemon: { pm2Version: '7.0.0' }, daemonStale: true } }));
     expect(pm2).toMatchObject({ state: 'attention', version: '7.0.0', latest: '7.1.0', action: { kind: 'pm2-sync', restarts: true } });
   });
+
+  it('offers explicit privacy repair with a current daemon and reports the boot service independently', () => {
+    const pm2 = runtime().pm2;
+    const [, , daemon, boot] = nodeRows(runtime({ pm2: {
+      ...pm2,
+      daemon: { ...pm2.daemon, privacy: { missing: ['PM2_DISCRETE_MODE'], overrides: [] } },
+      bootPrivacy: { state: 'attention', repairable: false, instructions: 'Exact edit for the protected service' },
+    } }));
+    expect(daemon).toMatchObject({
+      state: 'attention',
+      detail: expect.stringContaining('including apps outside PortOS'),
+      action: { kind: 'pm2-sync', applyPrivacy: true, restarts: true },
+    });
+    expect(boot).toMatchObject({ id: 'pm2-boot-privacy', state: 'attention', detail: 'Exact edit for the protected service', action: null });
+    expect(nodeRows(runtime())[2]).toMatchObject({
+      state: 'unknown', detail: 'Daemon privacy status is unavailable.', action: null,
+    });
+  });
 });
 
 describe('PostgreSQL row', () => {

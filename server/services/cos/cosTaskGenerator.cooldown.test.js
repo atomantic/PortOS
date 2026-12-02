@@ -16,7 +16,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-const updateTaskMock = vi.fn(async () => ({}));
+const updateTaskMock = vi.fn(async () => ({ status: 'pending' }));
 vi.mock('./cosTaskStore.js', async (importActual) => ({
   ...(await importActual()),
   updateTask: (...args) => updateTaskMock(...args),
@@ -93,18 +93,15 @@ describe('unblockExpiredCooldowns', () => {
       store([cooldownTask('c1', EXPIRED, { taskType: 'user' })])
     );
 
-    expect(updateTaskMock).toHaveBeenCalledWith('c1', expect.anything(), 'user');
+    expect(updateTaskMock).toHaveBeenCalledWith('c1', expect.anything(), 'user', expect.anything());
   });
 
-  it('clears the block fields and flips status to pending', async () => {
+  it('clears the timer and lets the blocked-to-pending transition retire the block fields', async () => {
     await unblockExpiredCooldowns(store([cooldownTask('u1', EXPIRED)]), store([]));
 
     const [, update] = updateTaskMock.mock.calls[0];
     expect(update.status).toBe('pending');
-    expect(update.metadata.blockedCategory).toBeUndefined();
-    expect(update.metadata.blockedReason).toBeUndefined();
-    expect(update.metadata.blockedAt).toBeUndefined();
-    expect(update.metadata.cooldownUntil).toBeUndefined();
+    expect(update.metadata).toStrictEqual({ cooldownUntil: undefined });
   });
 
   it('leaves unexpired cooldowns, other block categories, and missing groups alone', async () => {
@@ -144,11 +141,30 @@ describe('unblockExpiredCooldowns', () => {
     const [id, update] = updateTaskMock.mock.calls[0];
     expect(id).toBe('sys-rl-1');
     expect(update.status).toBe('pending');
-    expect(update.metadata.blockedCategory).toBeUndefined();
-    // The branch the follow-up exists to land survives the revival...
-    expect(update.metadata.existingBranch).toBe('cos/task-1/agent-1');
-    // ...and so does the attempt count, or the wait would never give up.
-    expect(update.metadata.worktreeBusyAttempts).toBe(1);
+    // The update must not overwrite the branch or attempts from a newer edit.
+    expect(update.metadata).toStrictEqual({ cooldownUntil: undefined });
+  });
+
+  it('revives the agent-reported wait only at expiry and only if the exact block still exists', async () => {
+    const blockedCategory = 'task-blocked-wait';
+    const now = Date.parse('2026-12-01T00:00:00.000Z');
+    const blockedAt = new Date(now).toISOString();
+    const cooldownUntil = new Date(now + 15 * 60_000).toISOString();
+    const block = { blockedCategory, blockedAt, cooldownUntil };
+    const queue = store([cooldownTask('u1', cooldownUntil, { metadata: block })]);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(cooldownUntil) - 1);
+    try {
+      await expect(unblockExpiredCooldowns(queue, store([]))).resolves.toBe(0);
+      expect(updateTaskMock).not.toHaveBeenCalled();
+      clock.mockReturnValue(Date.parse(cooldownUntil));
+      updateTaskMock.mockResolvedValueOnce({ statusChanged: true });
+      await expect(unblockExpiredCooldowns(queue, store([]))).resolves.toBe(0);
+      await expect(unblockExpiredCooldowns(queue, store([]))).resolves.toBe(1);
+      expect(updateTaskMock).toHaveBeenLastCalledWith('u1', { status: 'pending', metadata: { cooldownUntil: undefined } },
+        'user', expect.objectContaining({ expectedStatus: 'blocked', expectedMetadata: block, recoveryOwner: { requireInactive: true } }));
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('leaves a task with an unparseable cooldownUntil blocked rather than reviving it', async () => {

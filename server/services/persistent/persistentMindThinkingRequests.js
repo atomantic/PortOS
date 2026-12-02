@@ -109,7 +109,7 @@ export async function requestPersistentMindThinkingPreset(args, { turnId, reques
     await appendMindEvent({ kind: 'mind.capability.request', mindId: mind.mindId, turnId,
       eventId: `thinking-request:${requestId}`, data: { ...publicRequest(request), displayText: `Requested local preset ${selection.label}: ${parsed.reason}` } });
     return { ok: true, request: publicRequest(request) };
-  });
+  }, 'requestPersistentMindThinkingPreset');
 }
 
 export async function cancelPersistentMindThinkingRequest({ ifRevoked = false } = {}) {
@@ -128,5 +128,5 @@ export async function cancelPersistentMindThinkingRequest({ ifRevoked = false } 
     if (request) await appendMindEvent({ kind: 'mind.capability.result', mindId: mind.mindId, turnId: request.turnId,
       eventId: `thinking-cancelled:${request.requestId}`, data: { ...publicRequest(request), displayText: 'Pending local thinking request cancelled; allowance retained', outcome: 'cancelled' } });
     return { ok: true };
-  });
+  }, 'cancelPersistentMindThinkingRequest');
 }

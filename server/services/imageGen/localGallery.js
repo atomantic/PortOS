@@ -13,6 +13,7 @@ import { registerGallerySha256Writer, sidecarPathForImage } from '../../lib/asse
 import { beginMediaTombstone, commitLocalDeleteTombstone, clearMediaTombstone } from '../mediaTombstones.js';
 import { withLocalImageOrigin } from './imageRecords.js';
 import { readImageSidecar, refreshImageIndex, sidecarEditQueue, editImageSidecar } from './sidecarStore.js';
+import { invalidateProjectCards } from '../musicVideo/projectCardCache.js';
 
 // Validate a gallery filename: PNG-only, basename only, no path separators.
 // Delegates to the shared `assertSafeFilename` helper in fileUtils.js.
@@ -151,6 +152,8 @@ export async function deleteImage(filename, { fromRemoteTombstone = false } = {}
       if (tombstone) await clearMediaTombstone('image', filename, { deletedAt: tombstone.deletedAt });
       throw err;
     }
+    // A catalog ingredient can still name the removed image. Check-in reads its file availability.
+    invalidateProjectCards();
     if (tombstone) await commitLocalDeleteTombstone('image', tombstone);
     // trashFiles verifies removal before derived records can be retired.
     await import('../mediaAssetIndex/index.js')

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { io as connect } from '../lib/realtime/nodeClient.js';
 import { createCosRunner, shouldStartUnderPm2 } from './index.js';
 import { ChildProcess } from '../lib/childProcess.js';
@@ -97,7 +98,7 @@ async function bootTestRunner(overrides = {}) {
     prepareCliSpawn: vi.fn((command, args) => ({ command, args })),
     prepareWindowsAgentLaunch: vi.fn((_agentId, command, args) => ({ command, args })),
     watchWindowsAgentProcess: vi.fn(child => child),
-    buildCliChildEnv: vi.fn(({ before = {}, cwd }) => ({ ...before, PWD: cwd, PATH: '/example/bin' })),
+    buildCliChildEnv: vi.fn(({ before = {}, cwd, extra }) => ({ ...before, PWD: cwd, PATH: '/example/bin', ...extra })),
     findCommandOnPath: vi.fn(cmd => `/example/bin/${cmd}`),
     commandExists: vi.fn(async () => true),
     createAgentSentinelAccess: vi.fn(() => ({
@@ -181,8 +182,8 @@ describe('cos-runner factory and direct-invocation gate', () => {
 
   it('recognizes PM2 fork-mode execution via pm_exec_path and ignores other scripts', () => {
     const runnerUrl = new URL('./index.js', import.meta.url).href;
-    const runnerPath = new URL('./index.js', import.meta.url).pathname;
-    expect(shouldStartUnderPm2(runnerUrl, { pm_exec_path: decodeURIComponent(runnerPath) })).toBe(true);
+    const runnerPath = fileURLToPath(runnerUrl);
+    expect(shouldStartUnderPm2(runnerUrl, { pm_exec_path: runnerPath })).toBe(true);
     expect(shouldStartUnderPm2(runnerUrl, { pm_exec_path: '/example/other.js' })).toBe(false);
     expect(shouldStartUnderPm2(runnerUrl, {})).toBe(false);
   });
@@ -810,12 +811,13 @@ describe('cos-runner /spawn-tui — 400/409/422 preflight matrix and durable TUI
       command: 'claude',
       args: ['--resume'],
       workspacePath: '/example/workspace',
+      envVars: { TERM: 'dumb', COLORTERM: 'false' },
     });
     expect(spawned.status).toBe(200);
     expect(deps.pty.spawn).toHaveBeenCalledWith(
       'job:wrapped:/example/bin/claude',
       ['--resume'],
-      expect.objectContaining({ cwd: '/example/workspace', name: 'xterm-256color' }),
+      expect.objectContaining({ cwd: '/example/workspace', name: 'xterm-256color', env: expect.objectContaining({ TERM: 'xterm-256color', COLORTERM: 'truecolor' }) }),
     );
 
     ptyChildren[0].emit('data', 'hello from pty');
@@ -849,6 +851,22 @@ describe('cos-runner /spawn-tui — 400/409/422 preflight matrix and durable TUI
 });
 
 describe('cos-runner termination, pause, and tui:kill delegation', () => {
+  it.each(['terminate', 'kill'])('waits for native descendant cleanup before acknowledging /%s', async route => {
+    const closed = Promise.withResolvers();
+    const { post, deps } = await bootTestRunner({
+      watchWindowsAgentProcess: child => Object.assign(child, { containmentExit: closed.promise }),
+    });
+    const started = await post('/spawn-tui', { agentId: 'contained', taskId: 'task', command: 'claude' });
+    expect(started.body.contained).toBe(true);
+    let acknowledged = false;
+    const response = post(`/${route}/contained`, {}).then(result => { acknowledged = true; return result; });
+    try {
+      await vi.waitFor(() => expect(deps.killProcessTree).toHaveBeenCalled());
+      expect(acknowledged).toBe(false);
+    } finally { closed.resolve(); }
+    expect((await response).status).toBe(200);
+  });
+
   it('delegates /terminate, /terminate-all, /kill, /pause, and tui:kill through killProcessTree and armForceKill', async () => {
     const { post, runner, deps, children, ptyChildren, connectClient } = await bootTestRunner();
     await post('/spawn', { agentId: 'a1', taskId: 't1', prompt: 'p1', cliCommand: 'claude' });
@@ -858,7 +876,7 @@ describe('cos-runner termination, pause, and tui:kill delegation', () => {
     const term = await post('/terminate/a1', {});
     expect(term.status).toBe(200);
     expect(deps.killProcessTree).toHaveBeenCalledWith(children[0], 'SIGTERM');
-    expect(deps.armForceKill).toHaveBeenCalledWith(runner.activeAgents, 'a1', expect.any(Object), expect.objectContaining({ graceMs: 5000 }));
+    expect(deps.armForceKill).toHaveBeenCalledWith(runner.activeAgents, 'a1', expect.any(Object), expect.objectContaining({ graceMs: 15000 }));
 
     const termAll = await post('/terminate-all', {});
     expect(termAll.status).toBe(200);

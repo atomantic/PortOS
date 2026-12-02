@@ -40,6 +40,7 @@ import {
   musicVideoProjectCloneSchema,
   musicVideoProjectCreateSchema,
   musicVideoProjectListQuerySchema,
+  musicVideoProjectPickerQuerySchema,
   musicVideoProjectPatchQuerySchema,
   musicVideoProjectUpdateSchema,
   musicVideoRenderCleanupSchema,
@@ -73,7 +74,7 @@ import researchSeedRoutes from './musicVideoResearchSeed.js';
 import blenderRoutes from './musicVideoBlender.js';
 import spendRoutes from './musicVideoSpend.js';
 import { finishedOutsideBlocker } from '../lib/musicVideo/musicVideoFinishedOutside.js';
-import { musicVideoCompletionBlocker, musicVideoCompletionOverride } from '../lib/musicVideo/musicVideoCompletion.js';
+import { musicVideoCompletionBlocker } from '../lib/musicVideo/musicVideoCompletion.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { recordRenderPinFields } from '../lib/sharedSchemas.js';
@@ -81,7 +82,7 @@ import { uploadSingle } from '../lib/multipart.js';
 import { isSupportedMusicUpload, MUSIC_UPLOAD_MAX_BYTES } from '../services/pipeline/musicLibrary.js';
 import { attachVocalStem, detachVocalStem } from '../services/musicVideo/vocalStem.js';
 import { addAudioLayer } from '../services/musicVideo/audioLayerUpload.js';
-import { listProjectSummaries, listProjectNames, listMidiSourceRows, listProjectPage, listProjectVersionPage, getProject, createProject, updateProject, deleteProject, setProjectAnalysis, setProjectSections, appendTakesAcrossScenes, mutateProjectRecord } from '../services/musicVideo/projects.js';
+import { listProjectPickerPage, listProjectNames, listMidiSourceRows, listProjectPage, listProjectVersionPage, getProject, createProject, updateProject, deleteProject, setProjectAnalysis, setProjectSections, appendTakesAcrossScenes, mutateProjectRecord } from '../services/musicVideo/projects.js';
 import { updateProject as updateProjectEdit, previewProjectPacingRecut, recutProjectToPacing, markMediaPoolAssets } from '../services/musicVideo/projectBoardEdits.js';
 import { listProjectCompletion, cloneProject, refreshSongStyleFromSuno } from '../services/musicVideo/projectFilmActions.js';
 import { requireProject } from '../services/musicVideo/requireProject.js';
@@ -109,7 +110,7 @@ import { offsetLyricMarkers } from '../lib/lyricMarkers.js';
 import { updateTreatment, compileTreatment, previewTreatmentApply, applyTreatment, syncTreatmentFromShotSheet } from '../services/musicVideo/treatmentService.js';
 import { writeOriginScope } from '../lib/writeOrigin.js';
 import { presentProjectForRead } from '../services/musicVideo/projectPresentation.js';
-import { summarizeMusicVideoProject, compareMusicVideoProjectsNewestFirst } from '../lib/musicVideo/musicVideoSummary.js';
+import { listProjectCards, listProjectCardPage } from '../services/musicVideo/projectCards.js';
 import { takeAssetExists } from '../services/musicVideo/takeAsset.js';
 import sceneRoutes from './musicVideoScenes.js';
 import castAndSetsRoutes from './musicVideoCastAndSets.js';
@@ -140,51 +141,36 @@ router.use(writeOriginScope);
 const projectCreateSchema = musicVideoProjectCreateSchema.extend(recordRenderPinFields);
 const projectUpdateSchema = musicVideoProjectUpdateSchema.extend(recordRenderPinFields);
 
-async function readProjectSummary(project) {
-  const presented = await presentProjectForRead(project);
-  return summarizeMusicVideoProject(presented, presented.productionReadiness);
-}
+const withProjectCursor = page => ({
+  ...page, nextCursor: page.offset + page.limit < page.total ? String(page.offset + page.limit) : null,
+});
+const projectPaging = (query, useCursor) => {
+  const cursor = parseInt(query.cursor, 10);
+  return parsePagination(useCursor && Number.isInteger(cursor) && cursor >= 0 ? { ...query, offset: String(cursor) } : query,
+    { defaultLimit: 50, maxLimit: 500 });
+};
 
-// Unpaged, the list is every project's summary projection (#16210): full records of every
-// project ran past 100 MB, and nothing reads them; a full record is GET /:id. When a client
-// passes `limit`/`offset`, the response becomes the bounded
-// `{ items, total, limit, offset }` envelope every paginated PortOS list shares, of full records.
-// `summary=1` (#10169) swaps each record for its bounded summary projection —
-// newest first, with a `nextCursor` — for the project index and header picker, so
-// they never load every project's scenes, runs and reviews.
+// Unpaged requests return cards in store order. Explicit pagination without
+// summary=1 retains the full-record response for existing callers.
 router.get('/', asyncHandler(async (req, res) => {
   const query = validateRequest(musicVideoProjectListQuerySchema, req.query);
-  const summary = query.summary === '1' || query.summary === 'true';
-  if (summary || isPaginationRequested(query)) {
-    // The cursor is the next page's offset; `cursor` wins over `offset`.
-    const cursor = parseInt(query.cursor, 10);
-    const paging = parsePagination(summary && Number.isInteger(cursor) && cursor >= 0 ? { ...query, offset: String(cursor) } : query,
-      { defaultLimit: 50, maxLimit: 500 });
-    // Family navigation is intentionally independent of the index's name and status filters.
-    if (summary && query.versionRoot) {
-      const page = await listProjectVersionPage(query.versionRoot, paging);
-      const next = page.offset + page.limit;
-      return res.json({ ...page, nextCursor: next < page.total ? String(next) : null });
-    }
-    const needle = (query.q || '').trim().toLowerCase();
-    const matchesName = needle ? (project) => String(project.name || '').toLowerCase().includes(needle) : null;
-    const stale = summary && query.statusFilter
-      ? new Set((await listProjectCompletion({ matchesName })).filter(({ isCompleted }) => !isCompleted).map(({ id }) => id))
-      : null;
-    const matchesStatus = query.statusFilter
-      ? (project) => (musicVideoCompletionOverride(project) ?? (project.status === 'complete' && !stale?.has(project.id))) === (query.statusFilter === 'completed')
-      : null;
-    const filter = matchesStatus || matchesName ? (project) => (!matchesStatus || matchesStatus(project)) && (!matchesName || matchesName(project)) : undefined;
-    const page = await listProjectPage({
-      ...paging,
-      ...(summary ? { summary, compare: compareMusicVideoProjectsNewestFirst, filter, filterNeedsExtraHeaders: Boolean(matchesStatus) } : {}),
-    });
-    const items = await Promise.all(page.items.map(project => summary ? readProjectSummary(project) : presentProjectForRead(project)));
+  if (query.summary === '1' || query.summary === 'true') {
+    const paging = projectPaging(query, true);
+    // Version families are independent of the index's name and status filters.
+    if (query.versionRoot) return res.json(withProjectCursor(await listProjectVersionPage(query.versionRoot, paging)));
     // A deletion between header selection and hydration still consumes its slot.
-    const next = Math.min(page.offset + page.limit, page.total);
-    return res.json({ ...page, items, ...(summary ? { nextCursor: next < page.total ? String(next) : null } : {}) });
+    return res.json(withProjectCursor(await listProjectCardPage({ ...paging, q: query.q, statusFilter: query.statusFilter })));
   }
-  res.json(await Promise.all((await listProjectSummaries()).map(readProjectSummary)));
+  if (isPaginationRequested(query)) {
+    const page = await listProjectPage(projectPaging(query, false));
+    return res.json({ ...page, items: await Promise.all(page.items.map(project => presentProjectForRead(project))) });
+  }
+  res.json(await listProjectCards());
+}));
+
+router.get('/picker', asyncHandler(async (req, res) => {
+  const query = validateRequest(musicVideoProjectPickerQuerySchema, req.query);
+  res.json(withProjectCursor(await listProjectPickerPage(projectPaging(query, true))));
 }));
 
 router.get('/catalog-completion', asyncHandler(async (req, res) => {

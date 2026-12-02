@@ -4,7 +4,7 @@
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 // DELETE /api/data/:category — purge a category, or one entry inside it.
 // `subPath` names a single top-level entry of the category directory; omitting

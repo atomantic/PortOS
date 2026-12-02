@@ -39,12 +39,13 @@ router.post('/series/:id/arc/generate', asyncHandler(async (req, res) => {
       .catch((err) => { throw mapServiceError(err); });
     const committed = await arcPlanner.commitSeasonsWithRemap(cur, {
       arc: result.arc,
+      arcFields: result.arcFields,
       seasons: result.seasons,
     }).catch((err) => { throw mapServiceError(err); });
     series = committed.series;
   }
   res.json({
-    arc: result.arc,
+    arc: series ? series.arc : result.arc,
     seasons: result.seasons,
     runId: result.runId,
     providerId: result.providerId,

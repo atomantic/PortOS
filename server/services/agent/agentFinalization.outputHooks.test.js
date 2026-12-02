@@ -129,6 +129,18 @@ describe('recovery output-hook dispatch (#3182)', () => {
     getTaskOutputHook.mockResolvedValue(hook);
   });
 
+  it.each([false, true])('passes the PR reviewer the summary from the parsed envelope (fenced=%s)', async (fenced) => {
+    const summary = 'The change addresses the reported error.';
+    const payload = { eligible: true, decisions: [] };
+    const envelope = JSON.stringify({ summary, payload });
+    tryReadFile.mockResolvedValueOnce(fenced ? `\`\`\`json\n${envelope}\n\`\`\`` : envelope);
+    const task = { ...TASK, metadata: { ...TASK.metadata, analysisType: 'pr-reviewer' } };
+
+    await expect(dispatchTaskOutputHookOnce({ agentId: persistedAgent.id, task, success: true, workspacePath: '/example/worktree' }))
+      .resolves.toMatchObject({ ran: true });
+    expect(hook).toHaveBeenCalledWith(expect.objectContaining({ summary, payload }));
+  });
+
   it('awaits the scheduled outcome ledger and finishes even when that write fails', async () => {
     const { recordTaskTypeSuccess, recordTaskTypeFailure } = await import('../taskSchedule.js');
     const ledgerEntered = Promise.withResolvers();
@@ -177,6 +189,41 @@ describe('recovery output-hook dispatch (#3182)', () => {
     await finalizeAgent({ agentId: 'terminated', task: TASK, success: false, terminatedByUser: true, outputBuffer: '' });
     expect(recordTaskTypeFailure).not.toHaveBeenCalled();
     expect(recordTaskTypeSuccess).not.toHaveBeenCalled();
+  });
+
+  it('only records and notifies a failure park for the scheduled type', async () => {
+    const { recordTaskTypeFailure } = await import('../taskSchedule.js');
+    const backoff = await import('../taskScheduleBackoff.js');
+    const { loadSchedule, saveSchedule } = await import('../taskScheduleStore.js');
+    const { exists, NOTIFICATION_TYPES } = await import('../notifications.js');
+    const scheduled = 'feature-ideas';
+    const unowned = 'app-checkout-recovery';
+    const { app } = TASK.metadata;
+    const prior = () => ({ perApp: { [app]: { consecutiveFailures: backoff.FAILURE_PARK_THRESHOLD - 1 } } });
+    const schedule = await loadSchedule();
+    await saveSchedule({ ...schedule, executions: { [`task:${scheduled}`]: prior(), [`task:${unowned}`]: prior() } });
+
+    for (const analysisType of [scheduled, unowned]) {
+      hook.mockResolvedValueOnce({ recorded: false, reason: 'unparseable-response' });
+      recordTaskTypeFailure.mockImplementationOnce(backoff.recordTaskTypeFailure);
+      await finalizeAgent({
+        agentId: `agent-${analysisType}`,
+        task: { ...TASK, id: `sys-${analysisType}`, metadata: { ...TASK.metadata, analysisType } },
+        success: true,
+        exitCode: 0,
+        outputBuffer: '',
+      });
+    }
+
+    const { executions } = await loadSchedule();
+    expect(executions[`task:${unowned}`]).toEqual(prior());
+    expect(executions[`task:${scheduled}`].perApp[app]).toMatchObject({
+      consecutiveFailures: backoff.FAILURE_PARK_THRESHOLD,
+      failureParkedAt: expect.any(String),
+      failureParkReason: 'unparseable-response',
+    });
+    expect(await exists(NOTIFICATION_TYPES.AGENT_WARNING, 'failureParkKey', `${unowned}:${app}`)).toBe(false);
+    expect(await exists(NOTIFICATION_TYPES.AGENT_WARNING, 'failureParkKey', `${scheduled}:${app}`)).toBe(true);
   });
 
   it('persists scanner limits independently of successful assessment delivery and completion replay', async () => {
@@ -412,7 +459,13 @@ describe('recovery output-hook dispatch (#3182)', () => {
       expect(result).toMatchObject({ success: !held, taskOutcome });
       expect(completeAgent).toHaveBeenCalledWith('agent-example', expect.objectContaining({ executionSuccess: true, success: !held, taskOutcome }));
       expect(completeAgentRun).toHaveBeenCalledWith('run-example', '', 0, 1000, held ? expect.objectContaining({ category: `task-${status}` }) : undefined, held ? false : null, { executionSuccess: true, taskOutcome });
-      expect(updateTask).toHaveBeenCalledWith(task.id, expect.objectContaining({ status: held ? 'in_progress' : 'completed', metadata: expect.objectContaining({ taskOutcome }) }), task.taskType);
+      const expectedUpdate = {
+        blocked: { status: 'blocked', metadata: { taskOutcome, blockedCategory: 'task-blocked-wait', cooldownUntil: expect.any(String) } },
+        incomplete: { status: 'in_progress', metadata: { taskOutcome, retryPendingCleanup: 'agent-example' } },
+      }[status] || { status: 'completed', metadata: { taskOutcome } };
+      expect(updateTask).toHaveBeenCalledWith(task.id, expect.objectContaining({
+        ...expectedUpdate, metadata: expect.objectContaining(expectedUpdate.metadata),
+      }), task.taskType);
       expect(persistedAgent.metadata.taskOutcome).toEqual(taskOutcome);
       expect(processAgentCompletion).toHaveBeenCalledWith('agent-example', task, !held, '');
     } finally {
@@ -938,6 +991,45 @@ describe('recovery output-hook dispatch (#3182)', () => {
     } finally { isProgrammaticIoTaskType.mockReturnValue(true); }
   });
 
+  it.each(['normal', 'restart'])('settles a scheduled picker without a delivery retry during %s completion', async mode => {
+    isProgrammaticIoTaskType.mockReturnValue(false);
+    const task = { id: 'claim-example', taskType: 'internal', metadata: { app: 'app-example', analysisType: 'claim-issue', failureCount: 0 } };
+    const reported = { status: 'no-action-needed', reason: 'Another run claimed the remaining issue.' };
+    const claimDisposition = { status: 'verified', disposition: 'queue-exhausted', taskId: task.id, candidateCount: 1 };
+    persistedAgent.taskId = task.id;
+    persistedAgent.metadata.taskOutcome = reported;
+    persistedAgent.metadata.taskOutcomeSource = 'terminal-result';
+    claimVerifier.verifyClaimDisposition.mockResolvedValue(claimDisposition);
+    if (mode === 'normal') await finalizeAgent({ agentId: persistedAgent.id, task, success: true, exitCode: 0,
+      finalSummary: JSON.stringify({ summary: 'Picker stood down.', taskOutcome: reported }) });
+    else await retireDeadAgent({ agent: persistedAgent, task, success: true, exitCode: 0, duration: 100 });
+
+    const taskOutcome = { status: 'no-action-needed', reason: expect.stringContaining('independently checked') };
+    expect(persistedAgent.metadata).toMatchObject({ taskOutcome, taskOutcomeSource: 'forge-verification', reportedTaskOutcome: reported });
+    expect(completeAgent).toHaveBeenLastCalledWith(persistedAgent.id, expect.objectContaining({ success: true,
+      validationPassed: true, taskOutcome, claimDisposition }));
+    expect(resolveFailedTaskUpdate).not.toHaveBeenCalled();
+    if (mode === 'normal') expect(updateTask).toHaveBeenLastCalledWith(task.id,
+      expect.objectContaining({ status: 'completed', metadata: expect.objectContaining({ taskOutcome }) }), task.taskType);
+    else expect(updateTask).not.toHaveBeenCalled();
+  });
+
+  it('rechecks the original picker report if settlement was interrupted before the terminal write', async () => {
+    isProgrammaticIoTaskType.mockReturnValue(false);
+    const task = { id: 'claim-example', taskType: 'internal', metadata: { analysisType: 'claim-issue' } };
+    const reported = { status: 'no-action-needed', reason: 'The queue appeared exhausted.' };
+    persistedAgent.taskId = task.id;
+    persistedAgent.metadata.taskOutcome = { status: 'no-action-needed', reason: 'The queue was verified earlier.' };
+    persistedAgent.metadata.reportedTaskOutcome = reported;
+    persistedAgent.metadata.taskOutcomeSource = 'forge-verification';
+    const claimDisposition = { status: 'unverified', reason: 'claim-queue-actionable' };
+    claimVerifier.verifyClaimDisposition.mockResolvedValue(claimDisposition);
+    await retireDeadAgent({ agent: persistedAgent, task, success: true, exitCode: 0, duration: 100 });
+    expect(claimVerifier.verifyClaimDisposition).toHaveBeenLastCalledWith(expect.objectContaining({ reportedOutcome: reported }));
+    expect(completeAgent).toHaveBeenLastCalledWith(persistedAgent.id, expect.objectContaining({ success: false,
+      taskOutcome: expect.objectContaining({ status: 'incomplete' }), claimDisposition }));
+  });
+
   it.each(['normal', 'restart'])('settles an operator-parked claim during %s completion without retrying the blocked report', async mode => {
     isProgrammaticIoTaskType.mockReturnValue(false);
     const task = { id: 'claim-example', taskType: 'user', metadata: { claimFlow: true, claimTarget: '42', failureCount: 0 } };
@@ -1145,7 +1237,9 @@ describe('recovery output-hook dispatch (#3182)', () => {
       await rm(sentinelPath);
       await finish(finalSummary);
       expect(completeAgent).toHaveBeenLastCalledWith('agent-example', expect.objectContaining({ success: false, executionSuccess: true, taskOutcome }));
-      expect(updateTask).toHaveBeenLastCalledWith(TASK.id, expect.objectContaining({ status: 'in_progress', metadata: expect.objectContaining({ taskOutcome }) }), TASK.taskType);
+      expect(updateTask).toHaveBeenLastCalledWith(TASK.id, expect.objectContaining({ status: 'blocked',
+        metadata: expect.objectContaining({ taskOutcome, blockedCategory: 'task-blocked-wait', failureCount: 1, cooldownUntil: expect.any(String) }),
+      }), TASK.taskType);
       expect(persistedAgent.metadata.taskSummary).toBe(finalSummary);
     } finally { await rm(workspacePath, { recursive: true, force: true }); }
   });

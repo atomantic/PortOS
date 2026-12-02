@@ -377,6 +377,47 @@ describe('VoiceWidgetGate — a start requested before the chunk resolves', () =
     expect(await screen.findByRole('button', { name: 'Stop hands-free listening' })).toBeInTheDocument();
   });
 
+  it('resumes the voice playback context inside the pre-mount hotkey press, then starts one capture', async () => {
+    const resume = vi.fn(() => Promise.resolve());
+    const instances = [];
+    vi.stubGlobal('AudioContext', function FakeAudioContext() {
+      this.state = 'suspended';
+      this.resume = resume;
+      instances.push(this);
+    });
+    try {
+      mocks.getVoiceConfig.mockResolvedValue({ ...ENABLED_CONFIG, hotkey: 'KeyV' });
+      const chunk = await renderWhileLoading();
+
+      fireEvent.keyDown(window, { code: 'KeyV' });
+      // Synchronous, before the chunk is released.
+      expect(resume).toHaveBeenCalledOnce();
+      expect((await import('../../services/voiceAudioContext')).getVoiceAudioContext()).toBe(instances[0]);
+
+      await chunk.release();
+      await waitFor(() => expect(mocks.startContinuous).toHaveBeenCalledOnce());
+      expect(instances).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('does not touch audio for a second press that withdraws the start or a non-hotkey key', async () => {
+    const resume = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('AudioContext', function FakeAudioContext() { this.state = 'suspended'; this.resume = resume; });
+    try {
+      await renderWhileLoading();
+      fireEvent.keyDown(window, { code: 'KeyQ' });
+      expect(resume).not.toHaveBeenCalled();
+      fireEvent.keyDown(window, { code: 'Space' });
+      resume.mockClear();
+      fireEvent.keyDown(window, { code: 'Space' });
+      expect(resume).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('treats a second hotkey press as the stop it would be on a live capture', async () => {
     const chunk = await renderWhileLoading();
 
@@ -600,7 +641,7 @@ describe('VoiceWidgetGate — once the widget is listening', () => {
       llm: { fastPath: null, personality: { name: 'Example' } },
       tts: { engine: 'piper', piper: { voice: 'old-voice' }, rate: 1 },
     }));
-    await screen.findByRole('button', { name: WIDGET_MIC });
+    await screen.findByRole('button', { name: 'Start listening' });
 
     fireEvent.keyDown(window, { code: 'Space' });
     expect(mocks.startWebSpeechCapture).not.toHaveBeenCalled();
@@ -678,7 +719,7 @@ describe('VoiceWidgetGate — once the widget is listening', () => {
       enabled: true, hotkey: 'KeyB', stt: { engine: 'web-speech', language: 'en' },
       llm: { fastPath: { enabled: true } },
     }));
-    await screen.findByRole('button', { name: WIDGET_MIC });
+    await screen.findByRole('button', { name: 'Start listening' });
 
     fireEvent.keyDown(window, { code: 'KeyB' });
     const capture = mocks.startWebSpeechCapture.mock.calls[0][0];

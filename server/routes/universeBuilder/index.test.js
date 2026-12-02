@@ -18,6 +18,7 @@ sleep: vi.fn().mockResolvedValue(undefined),
 tryReadFile: vi.fn().mockResolvedValue(null),
   PATHS: { data: '/mock/data', screenshots: '/mock/data/screenshots', images: '/mock/data/images' },
   ensureDir: vi.fn().mockResolvedValue(undefined),
+  shortId: (id) => id?.slice(0, 8),
   atomicWrite: vi.fn(async (path, data) => { fileStore.set(path, data); }),
   readJSONFile: vi.fn(async (path, fallback) => (fileStore.has(path) ? fileStore.get(path) : fallback)),
   // collectionStore reads the type index strictly (#7261) — the in-memory
@@ -76,6 +77,11 @@ vi.mock('../../services/universeVisionExpand.js', async () => {
   const actual = await vi.importActual('../../services/universeVisionExpand.js');
   return { ...actual, expandEntityFromImages: (...args) => expandEntityFromImagesMock(...args) };
 });
+const runPromptRefineMock = vi.fn();
+vi.mock('../../services/pipeline/refineHelpers.js', async (importActual) => ({
+  ...await importActual(),
+  runPromptRefine: (...args) => runPromptRefineMock(...args),
+}));
 const refineWorldPromptsMock = vi.fn(async (args) => ({
   starterPrompt: 'refined', logline: '', premise: '', styleNotes: '',
   influences: { embrace: [], avoid: [] }, locked: {}, rationale: 'r', changes: [],
@@ -209,6 +215,7 @@ const mockCreateRec = (name) => {
 // render tests verify the new contract (same `universeId` → same collection
 // id) rather than the old name-only contract.
 const collectionsByUniverseId = new Map();
+const thumbnailCollections = [];
 const upsertUniverseRec = ({ universeId, universeName }) => {
   if (collectionsByUniverseId.has(universeId)) return collectionsByUniverseId.get(universeId);
   const name = `Universe: ${universeName || ''}`.slice(0, 80);
@@ -235,7 +242,7 @@ vi.mock('../../services/mediaCollections.js', () => ({
   unlinkCollectionsForUniverse: vi.fn(async () => []),
   universeCollectionNameFor: (name) => `Universe: ${name || ''}`.slice(0, 80),
   // Read by duplicateDetection (linked-collection item counts) + recordMerge.
-  listCollections: vi.fn(async () => []),
+  listCollections: vi.fn(async () => thumbnailCollections),
   findCollectionByUniverseId: vi.fn(async () => null),
   bulkUpdateCollectionItems: vi.fn(async () => ({})),
   deleteCollection: vi.fn(async () => ({})),
@@ -280,12 +287,24 @@ const buildApp = () => {
 };
 
 describe('universe-builder routes', () => {
+  it.each([
+    ['patch', '', { name: 'Updated' }],
+    ['delete', ''],
+    ['post', '/adopt-style'],
+    ['delete', '/style-references/ref-1'],
+  ])('%s on a malformed universe ID returns 400 (%s)', async (method, suffix, body) => {
+    const response = await request(buildApp())[method](`/api/universe-builder/has%20space${suffix}`).send(body);
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('INVALID_RECORD_ID');
+  });
+
   beforeEach(() => {
     fileStore.clear();
     extractCanonFromProseMock.mockClear();
     uuidCounter = 0;
     collectionsByName.clear();
     collectionsByUniverseId.clear();
+    thumbnailCollections.length = 0;
     listSeriesMock.mockReset();
     listSeriesMock.mockResolvedValue([]);
     mergeFieldsWithAIMock.mockReset();
@@ -310,6 +329,30 @@ describe('universe-builder routes', () => {
     expect(summaries.body[0]).not.toHaveProperty('premise');
     const full = await request(app).get('/api/universe-builder');
     expect(full.body[0]).toMatchObject({ premise: 'A large bible', characters: [{ name: 'Ada' }] });
+  });
+
+  it('picks the newest image across universe collections on each summaries read', async () => {
+    const app = buildApp();
+    const first = await request(app).post('/api/universe-builder').send({ name: 'Example universe' });
+    const second = await request(app).post('/api/universe-builder').send({ name: 'No images' });
+    const firstCollection = { universeId: first.body.id, items: [
+      { kind: 'image', ref: 'newer.png', addedAt: '2026-01-02T00:00:00Z' },
+      { kind: 'video', ref: 'ignore-video', addedAt: '2026-01-03T00:00:00Z' },
+    ] };
+    thumbnailCollections.push(firstCollection, { universeId: first.body.id, items: [
+      { kind: 'image', ref: 'older.png', addedAt: '2026-01-01T00:00:00Z' },
+    ] });
+    const list = () => request(app).get('/api/universe-builder/summaries');
+    const summaries = await list();
+    expect(summaries.status).toBe(200);
+    expect(summaries.body).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: first.body.id, latestImageRef: 'newer.png' }),
+      expect.objectContaining({ id: second.body.id, latestImageRef: null }),
+    ]));
+
+    firstCollection.items.push({ kind: 'image', ref: 'just-added.png', addedAt: '2026-01-04T00:00:00Z' });
+    const refreshed = await list();
+    expect(refreshed.body.find(row => row.id === first.body.id).latestImageRef).toBe('just-added.png');
   });
 
   it('GET / returns []', async () => {
@@ -708,6 +751,15 @@ describe('universe-builder routes', () => {
     expect(second.body.styleReferences.map((r) => r.id)).toEqual(['style-ref-1', 'style-ref-2']);
     expect(second.body.styleNotes).toBe('Warm and hazy');
     expect(second.body.influences).toEqual({ embrace: ['sunlit'], avoid: ['gloss'] });
+  });
+
+  it('POST /:id/adopt-style updates guidance for an existing universe', async () => {
+    const app = buildApp();
+    const created = await request(app).post('/api/universe-builder').send({ name: 'Example' });
+    const response = await request(app).post(`/api/universe-builder/${created.body.id}/adopt-style`)
+      .send({ styleNotes: 'Warm and hazy' });
+    expect(response.status).toBe(200);
+    expect(response.body.styleNotes).toBe('Warm and hazy');
   });
 
   it('POST /:id/style-references rejects a reference missing an id or a prompt', async () => {
@@ -1454,6 +1506,36 @@ describe('universe-builder routes', () => {
       expect(res.status).toBe(400);
       expect(applyCanonImageCorrectionMock).not.toHaveBeenCalled();
     });
+  });
+
+  it('returns the refine conflict and retry message after a concurrent description edit', async () => {
+    const app = buildApp();
+    const created = await request(app).post('/api/universe-builder').send({
+      name: 'Refine fixture',
+      characters: [{ id: 'c1', name: 'Alice', physicalDescription: 'Original', locked: false }],
+    });
+    expect(created.status).toBe(201);
+    const url = `/api/universe-builder/${created.body.id}`;
+    const started = Promise.withResolvers();
+    const response = Promise.withResolvers();
+    runPromptRefineMock.mockImplementationOnce(() => {
+      started.resolve();
+      return response.promise;
+    });
+    const refining = request(app).post(`${url}/characters/c1/refine`).send({}).then((res) => res);
+    await Promise.race([
+      started.promise,
+      refining.then((res) => { throw new Error(`Refine finished before reaching the model (HTTP ${res.status})`); }),
+    ]);
+    const edit = await request(app).patch(`${url}/canon/character/c1`).send({ physicalDescription: 'Edited' });
+    response.resolve({ refined: 'Model rewrite' });
+
+    expect(edit.status).toBe(200);
+    const conflict = await refining;
+    expect(conflict.status).toBe(409);
+    expect(conflict.body).toMatchObject({ code: 'UNIVERSE_CANON_CHANGED', error: expect.stringContaining('Refine again') });
+    const persisted = await request(app).get(url);
+    expect(persisted.body.characters[0].physicalDescription).toBe('Edited');
   });
 
   describe('POST /:id/extract-canon kinds validation', () => {

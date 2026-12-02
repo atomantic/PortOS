@@ -8,11 +8,16 @@ import { RELEASE_SYNC_OBLIGATIONS } from '../lib/releaseSynchronization.js';
 
 vi.mock('../lib/fileUtils.js', async original => makePathsProxy(await original(), { dataRoot: lazyTempDataRoot('release-sync-reset-') }));
 const ownership = vi.hoisted(() => ({ agents: [], active: [], runner: [], task: null, updates: [], updateResult: null }));
-vi.mock('./cos/cosClaimOwnershipState.js', () => ({
-  withClaimOwnershipLock: work => work(), readClaimOwnershipAgents: async () => ownership.agents,
+vi.mock('./cos/cosClaimOwnershipState.js', async original => ({
+  ...await original(), readClaimOwnershipAgents: async () => structuredClone(ownership.agents),
+}));
+vi.mock('./cos/cosState.js', async original => ({
+  ...await original(),
+  loadState: async () => ({ agents: Object.fromEntries(ownership.agents.map(agent => [agent.id, agent])) }),
+  saveState: async state => { ownership.agents = Object.values(state.agents); },
 }));
 vi.mock('./agent/agentState.js', () => ({ getActiveAgentIds: () => ownership.active }));
-vi.mock('./cos/cosRunnerClient.js', () => ({ getActiveAgentsFromRunner: async () => ownership.runner }));
+vi.mock('./cos/cosRunnerClient.js', () => ({ getActiveAgentsFromRunner: vi.fn(async () => ownership.runner) }));
 vi.mock('./branchCompletionPolicy.js', () => ({ readBranchCompletionPolicies: async () => [] }));
 vi.mock('./cos/cosTaskStore.js', () => ({ getTaskById: async id => ownership.task?.id === id ? ownership.task : null,
   updateTask: async (id, patch) => { ownership.updates.push({ id, patch }); if (ownership.updateResult) return ownership.updateResult;
@@ -21,6 +26,8 @@ vi.mock('./cos/cosTaskStore.js', () => ({ getTaskById: async id => ownership.tas
 
 import { readReleaseSynchronizationOutbox, saveReleaseSynchronization } from './releaseSynchronizationStore.js';
 import { resetReleaseSynchronization, retireReleaseSynchronizationForDeletion, releaseTaskDispatchDisposition, recoverReleaseSynchronizationHandoffs } from './releaseSynchronization.js';
+import { updateClaimOwnership } from './cos/cosClaimOwnership.js';
+import { getActiveAgentsFromRunner } from './cos/cosRunnerClient.js';
 
 afterAll(cleanupTempDataRoots);
 beforeEach(() => { ownership.agents = []; ownership.active = []; ownership.runner = []; ownership.task = null; ownership.updates = []; ownership.updateResult = null; });
@@ -32,6 +39,33 @@ const fixture = identity => ({ version: 1, identity,
   registeredAt: '2026-01-01T00:00:00Z', attempts: 0, lastAttemptAt: null, blocker: null, retryAt: null,
   synchronization: { status: 'blocked', attempts: 1, checkedAt: '2026-01-01T00:00:00Z',
     verifiedAt: null, retryAt: null, blocker: 'synchronization-pr-pending' } });
+
+it('allows a claim bind during a runner fetch and still refuses a reset for a live release owner', async () => {
+  const identity = 'b'.repeat(64);
+  const entry = fixture(identity);
+  entry.task.metadata.app = 'example-runner-app';
+  await saveReleaseSynchronization(entry);
+  ownership.agents = [
+    { id: 'publisher', taskId: 'original', status: 'completed', metadata: { useRunner: true } },
+    { id: 'example-picker', taskId: 'unrelated', status: 'running', workspacePath: tmpdir(), metadata: { claimPicksOwnBranch: true } },
+  ];
+  const entered = Promise.withResolvers();
+  const runner = Promise.withResolvers();
+  getActiveAgentsFromRunner.mockImplementationOnce(() => { entered.resolve(); return runner.promise; });
+  const resetting = expect(resetReleaseSynchronization(identity, 'Start from main', 'local-operator')).rejects.toThrow('still active');
+  let bind;
+  let binding;
+  try {
+    await entered.promise;
+    bind = updateClaimOwnership({ agentId: 'example-picker', action: 'bind', branch: 'claim/issue-123' }).then(result => { binding = result; });
+    await vi.waitFor(() => expect(binding).toEqual({ bound: true, branch: 'claim/issue-123' }));
+  } finally {
+    runner.resolve([{ id: 'publisher', liveness: 'pty', processActive: true }]);
+    await Promise.all([resetting, bind]);
+  }
+  expect(ownership.agents[1].metadata.claimBranches).toEqual(['claim/issue-123']);
+  expect((await readReleaseSynchronizationOutbox()).publications[identity].operatorReset).toBeUndefined();
+});
 
 it('retires only the selected stale checkpoint without claiming historical success', async () => {
   const identity = 'a'.repeat(64), entry = fixture(identity), reason = 'Start a fresh release from main';

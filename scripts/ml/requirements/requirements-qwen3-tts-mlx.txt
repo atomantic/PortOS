@@ -1,0 +1,17 @@
+# Apple Silicon inference for the PortOS Qwen3-TTS runner.
+huggingface-hub>=1.0
+mlx>=0.32.4
+mlx-lm>=0.31.1
+# The MLX cloning path decodes WAV, MP3 and FLAC references with miniaudio.
+miniaudio>=1.71
+numpy>=1.26.4
+pyyaml
+scipy>=1.10
+sentencepiece>=0.2
+soundfile
+tokenizers
+tqdm>=4.67.1
+transformers[chat-template]>=5.14
+
+# Compile separately with --no-deps to omit live microphone/playback.
+mlx-audio==0.6.5

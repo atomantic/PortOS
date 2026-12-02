@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from '../../../lib/router/index.js';
+import ListLoadError from '../../ui/ListLoadError';
 import {
   Archive, BellOff, Bookmark, Filter, Inbox, Loader2, MoreHorizontal, Plus,
   RefreshCw, Search, Settings, Clock, TrendingDown, X,
@@ -484,15 +485,15 @@ export default function BeeperChatSurface({
     if (scopePending) return;
     const generation = ++listGenRef.current;
     setListLoading(true);
+    setListError(null);
     const [data, error] = await getBeeperConversations(filters, { silent: true })
       .then((value) => [value, null])
       .catch((err) => [null, err]);
     if (!mountedRef.current || generation !== listGenRef.current) return;
-    if (error) {
-      setListError(error?.message || 'Could not load conversations');
+    if (error || !Array.isArray(data?.conversations)) {
+      setListError(error?.message || 'Invalid conversation list');
     } else {
-      setListError(null);
-      setConversations(Array.isArray(data?.conversations) ? data.conversations : []);
+      setConversations(data.conversations);
       setListCursor(data?.nextCursor || null);
     }
     setListLoading(false);
@@ -1129,9 +1130,7 @@ export default function BeeperChatSurface({
           </div>
         )}
         {listError && (
-          <p role="alert" className="mx-3 mb-2 rounded border border-port-error/40 bg-port-error/10 px-2 py-1.5 text-[11px] text-port-error">
-            {listError}
-          </p>
+          <ListLoadError className="mx-3 mb-2" what="conversations" error={{ message: listError }} onRetry={loadList} />
         )}
 
         {!unreadOnly && <PinnedGrid conversations={pinned} unified={unified} onSelect={selectConversation} />}
@@ -1140,49 +1139,41 @@ export default function BeeperChatSurface({
           <p className="flex flex-1 items-center justify-center gap-2 p-6 text-xs text-gray-500">
             <Loader2 size={12} className="animate-spin" /> Loading conversations…
           </p>
-        ) : conversations.length === 0 ? (
+        ) : conversations.length === 0 ? !listError && (
           <div className="flex flex-1 flex-col items-center justify-center gap-1 p-6 text-center">
             <p className="text-sm text-gray-300">Nothing here</p>
-            {/* The reassurance below only makes sense once the list itself is
-                known-good (#3/A11Y-3): a failed fetch already explains itself
-                via the error banner above, and repeating "often correct" right
-                under it read as a contradiction. Zero mirrored networks and an
-                active unread filter are their own, more useful answers than a
-                generic count. */}
-            {!listError && (
-              <p className="text-[11px] text-gray-500">
-                {networks.length === 0 ? (
-                  // Branches on `tokenConfigured` (#80), not on `networks.length`
-                  // alone: a connected install whose first sweep just hasn't
-                  // written a network row yet is a different state from one
-                  // that was never told to connect anything, and telling the
-                  // first case to "open settings" sends a user who already did
-                  // that back to the same drawer for no reason.
-                  tokenConfigured ? (
-                    'First sync in progress — give it a moment and mirrored networks will start appearing here.'
-                  ) : (
-                    <>
-                      Nothing is mirrored yet.{' '}
-                      <button
-                        type="button"
-                        onClick={onOpenSettings}
-                        className="text-port-accent underline underline-offset-2"
-                      >
-                        Open Beeper settings
-                      </button>{' '}
-                      to connect a network.
-                    </>
-                  )
-                ) : unreadOnly ? (
-                  'The unread filter is on — nothing unread here.'
+            <p className="text-[11px] text-gray-500">
+              {networks.length === 0 ? (
+                // Branches on `tokenConfigured` (#80), not on `networks.length`
+                // alone: a connected install whose first sweep just hasn't
+                // written a network row yet is a different state from one
+                // that was never told to connect anything, and telling the
+                // first case to "open settings" sends a user who already did
+                // that back to the same drawer for no reason.
+                tokenConfigured ? (
+                  'First sync in progress — give it a moment and mirrored networks will start appearing here.'
                 ) : (
                   <>
-                    {networks.length} network{networks.length === 1 ? '' : 's'} mirrored. History depth varies
-                    enormously per network, so an empty list is often correct rather than broken.
+                    Nothing is mirrored yet.{' '}
+                    <button
+                      type="button"
+                      onClick={onOpenSettings}
+                      className="text-port-accent underline underline-offset-2"
+                    >
+                      Open Beeper settings
+                    </button>{' '}
+                    to connect a network.
                   </>
-                )}
-              </p>
-            )}
+                )
+              ) : unreadOnly ? (
+                'The unread filter is on — nothing unread here.'
+              ) : (
+                <>
+                  {networks.length} network{networks.length === 1 ? '' : 's'} mirrored. History depth varies
+                  enormously per network, so an empty list is often correct rather than broken.
+                </>
+              )}
+            </p>
           </div>
         ) : (
           <div className="min-h-0 flex-1 divide-y divide-port-border/50 overflow-y-auto">

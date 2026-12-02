@@ -1,5 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearLaneHealthCache, collectLaneHealth, getAppLaneHealth } from './appLaneHealth.js';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { rm, readFile, writeFile } from 'node:fs/promises';
+import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
+
+
+const { cleanup, makeProxy } = mockPathsDataRoot();
+vi.mock('../lib/paths.js', async (original) => makeProxy(await original()));
+const { resolveTaskDataInputs } = await import('./taskDataInputs.js');
+const { collectLaneHealth, getAppLaneHealth } = await import('./appLaneHealth.js');
+const { laneHealthFile } = await import('./appLaneHealthStore.js');
+const { emitToOperators } = await import('./socketIo.js');
+vi.mock('./socketIo.js', () => ({ emitToOperators: vi.fn() }));
+afterAll(cleanup);
 
 const NOW = Date.parse('2026-10-17T12:00:00.000Z');
 const DAY = 86_400_000;
@@ -20,7 +31,7 @@ const forgeExec = ({ issues = [], pullRequests = [] } = {}) => vi.fn(async (_cli
 const gitLog = (records) => vi.fn(async () => ({ exitCode: 0, stdout: records.map(({ sha, subject, body = '' }) => `${sha}\x1f${subject}\x1f${body}\x1e\n`).join('') }));
 
 describe('appLaneHealth', () => {
-  beforeEach(() => { clearLaneHealthCache(); });
+  beforeEach(async () => { await rm(laneHealthFile(APP), { force: true }); vi.clearAllMocks(); });
   afterEach(() => { vi.restoreAllMocks(); });
 
   it('reads one GitHub lane through gh and git, linking PRs either way and matching a rebase-merged revert', async () => {
@@ -42,7 +53,7 @@ describe('appLaneHealth', () => {
     const result = await collectLaneHealth(APP, { forge: GH, taskType: 'code-simplification', now: NOW, deps: { exec, runGit } });
 
     expect(exec).toHaveBeenCalledWith('gh', [
-      'issue', 'list', '--state', 'all', '--limit', '1000', '--search', 'created:>=2026-07-19 sort:created-desc label:"code-simplification","simplify","over-engineering","complexity","cognitive-load","source:code-simplification"',
+      'issue', 'list', '--state', 'all', '--limit', '1000', '--search', expect.stringContaining('"code-simplification","simplify","over-engineering","complexity","cognitive-load","source:code-simplification"'),
       '--json', 'number,title,labels,createdAt,closedAt,state,stateReason,body,url,closedByPullRequestsReferences',
     ], { cwd: '/repo', env: GH.env });
     // Only the PRs the revert commits name are read: #51 by number, PR 50 by the SHA its revert cites.
@@ -92,7 +103,7 @@ describe('appLaneHealth', () => {
     const result = await collectLaneHealth(APP, { forge: GH, taskType: 'code-simplification', now: NOW, deps: { exec, runGit: vi.fn().mockResolvedValue({ exitCode: 128, stdout: '' }) } });
     expect(result).toMatchObject({ ok: true, truncated: false, partial: ['commits'] });
 
-    clearLaneHealthCache();
+    await rm(laneHealthFile(APP));
     // A full page whose continuation adds nothing new cannot advance: the window starts at the oldest seen.
     const full = Array.from({ length: 1000 }, (_, index) => ({ ...issues[0], number: 1000 + index, createdAt: iso(3 + index / 100) }));
     const truncated = await collectLaneHealth(APP, { forge: GH, taskType: 'code-simplification', now: NOW, deps: { exec: forgeExec({ issues: full }), runGit: vi.fn().mockRejectedValue(new Error('timeout')) } });
@@ -121,16 +132,16 @@ describe('appLaneHealth', () => {
   it('separates a failed or unusable forge from an empty one', async () => {
     const empty = await collectLaneHealth(APP, { forge: GH, taskType: 'code-simplification', now: NOW, deps: { exec: forgeExec(), runGit: gitLog([]) } });
     expect(empty.lanes[0]).toMatchObject({ filed: 0, flagged: [] });
+    await rm(laneHealthFile(APP));
     const blank = vi.fn().mockResolvedValue({ code: 0, stdout: '  ' });
-    expect(await collectLaneHealth(APP, { forge: GH, now: NOW, deps: { exec: blank, runGit: gitLog([]) } })).toEqual({ ok: false, reason: 'issues', error: 'gh returned no parseable list' });
+    expect(await collectLaneHealth(APP, { forge: GH, now: NOW, deps: { exec: blank, runGit: gitLog([]) } })).toEqual({ ok: false, reason: 'issues', error: 'gh failed: gh returned no parseable list' });
     const failed = forgeExec({ issues: new Error('gh: HTTP 502') });
-    expect(await collectLaneHealth(APP, { forge: GH, now: NOW, deps: { exec: failed, runGit: gitLog([]) } })).toEqual({ ok: false, reason: 'issues', error: 'gh: HTTP 502' });
+    expect(await collectLaneHealth(APP, { forge: GH, now: NOW, deps: { exec: failed, runGit: gitLog([]) } })).toEqual({ ok: false, reason: 'issues', error: 'gh failed: gh: HTTP 502' });
     expect(await collectLaneHealth(APP, { forge: null, now: NOW })).toEqual({ ok: false, reason: 'forge-unavailable' });
     expect(await collectLaneHealth(APP, { forge: GH, taskType: 'plan-feature', now: NOW })).toEqual({ ok: false, reason: 'not-an-audit-lane' });
   });
 
   it('resolves the forge for the page read and answers unavailable with the remedy instead of throwing', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const exec = forgeExec();
     const deps = {
       now: NOW,
@@ -145,13 +156,12 @@ describe('appLaneHealth', () => {
     expect(available.ok).toBeUndefined();
     expect(exec).toHaveBeenCalledWith('gh', expect.any(Array), { cwd: '/repo', env: { PATH: '/bin', GH_TOKEN: 'test-token' } });
 
+    await rm(laneHealthFile(APP));
     deps.exec = forgeExec({ issues: new Error('To get started with GitHub CLI, please run:  gh auth login') });
     expect(await getAppLaneHealth(APP, { ...deps, refresh: true })).toMatchObject({ available: false, reason: 'issues', error: expect.stringContaining('gh auth login') });
-    expect(warn).toHaveBeenCalledTimes(1);
 
     deps.resolveTracker.mockResolvedValueOnce({ forge: 'jira' });
     expect(await getAppLaneHealth(APP, deps)).toEqual({ available: false, reason: 'forge-unavailable' });
-    warn.mockRestore();
   });
   it('skips the pull request forge read entirely when no revert commit is in the window', async () => {
     const exec = forgeExec({ issues: [{ number: 5, title: 'Hotspot', labels: ['complexity'], createdAt: iso(10), state: 'OPEN' }] });
@@ -160,6 +170,7 @@ describe('appLaneHealth', () => {
     const result = await collectLaneHealth(APP, { forge: GH, taskType: 'code-simplification', now: NOW, deps: { exec, runGit } });
     expect(result).toMatchObject({ ok: true, partial: [] });
     expect(exec.mock.calls.map(([, args]) => args[0])).toEqual(['issue']);
+    await rm(laneHealthFile(APP));
     const unreadable = forgeExec();
     await collectLaneHealth(APP, { forge: GH, taskType: 'ux', now: NOW, deps: { exec: unreadable, runGit: vi.fn().mockResolvedValue({ exitCode: 128, stdout: '' }) } });
     expect(unreadable.mock.calls.map(([, args]) => args[0])).toEqual(['issue']);
@@ -175,20 +186,6 @@ describe('appLaneHealth', () => {
     expect(result.partial).toEqual([]);
     expect(result.lanes[0]).toMatchObject({ filed: 1, reverted: 1 });
     expect(exec.mock.calls.filter(([, args]) => args[0] === 'pr').map(([, args]) => args[2])).toEqual(expect.arrayContaining(['12', '999']));
-  });
-
-  it('does not let a read that was in flight across a cache clear repopulate the cache', async () => {
-    let release;
-    const gate = new Promise((resolve) => { release = resolve; });
-    const slow = vi.fn(async () => { await gate; return { code: 0, stdout: '[]' }; });
-    const deps = { exec: slow, runGit: gitLog([]) };
-    const stale = collectLaneHealth(APP, { forge: GH, taskType: 'ux', now: NOW, deps });
-    clearLaneHealthCache();
-    release();
-    await stale;
-    const fresh = forgeExec();
-    await collectLaneHealth(APP, { forge: GH, taskType: 'ux', now: NOW, deps: { exec: fresh, runGit: gitLog([]) } });
-    expect(fresh).toHaveBeenCalled();
   });
 
   it('names a failed targeted PR lookup as a partial read', async () => {
@@ -209,39 +206,62 @@ describe('appLaneHealth', () => {
     const [, args] = exec.mock.calls.find(([, call]) => call[0] === 'issue');
     expect(args[args.indexOf('--limit') + 1]).toBe('1000');
     expect(args).not.toContain('--label');
-    expect(args[args.indexOf('--search') + 1]).toBe('created:>=2026-07-19 sort:created-desc label:"architecture-maintainability","code-quality","structural-drift","module-hygiene","typing","source:architecture-maintainability"');
+    expect(args[args.indexOf('--search') + 1]).toContain('"architecture-maintainability","code-quality","structural-drift","module-hygiene","typing","source:architecture-maintainability"');
     expect(result.lanes).toEqual([expect.objectContaining({ id: 'architecture-maintainability', filed: 2 })]);
 
+    await rm(laneHealthFile(APP));
     const glab = forgeExec();
     await collectLaneHealth(APP, { forge: GLAB, taskType: 'architecture-maintainability', now: NOW, deps: { exec: glab, runGit: gitLog([]) } });
     expect(glab).toHaveBeenCalledWith('glab', ['issue', 'list', '--all', '-P', '1000'], expect.any(Object));
   });
 
-  it('serves a fresh read from cache, shares an in-flight read, honors refresh, expires after 30 minutes and never stores a failure', async () => {
-    const exec = forgeExec();
-    const deps = { exec, runGit: gitLog([]) };
-    const read = (extra = {}) => collectLaneHealth(APP, { forge: GH, taskType: 'ux', now: NOW, deps, ...extra });
-    const [first, second] = await Promise.all([read(), read()]);
-    expect(second).toBe(first);
-    expect(exec).toHaveBeenCalledTimes(1);
-    expect(await read()).toBe(first);
-    expect(exec).toHaveBeenCalledTimes(1);
-    // Another lane, another forge CLI and another repo are separate entries.
-    await collectLaneHealth(APP, { forge: GH, taskType: 'ui-runtime-bugs', now: NOW, deps });
-    await collectLaneHealth({ ...APP, repoPath: '/other' }, { forge: GH, taskType: 'ux', now: NOW, deps });
-    expect(exec).toHaveBeenCalledTimes(3);
-    expect(await read({ refresh: true })).not.toBe(first);
-    expect(exec).toHaveBeenCalledTimes(4);
-
-    const later = Date.now() + 30 * 60_000 + 1;
-    vi.spyOn(Date, 'now').mockReturnValue(later);
-    await read();
-    expect(exec).toHaveBeenCalledTimes(5);
-
-    const failing = forgeExec({ issues: new Error('gh: HTTP 502') });
-    const failDeps = { exec: failing, runGit: gitLog([]) };
-    await collectLaneHealth(APP, { forge: GH, taskType: 'design', now: NOW, deps: failDeps });
-    await collectLaneHealth(APP, { forge: GH, taskType: 'design', now: NOW, deps: failDeps });
-    expect(failing.mock.calls.filter(([, args]) => args[0] === 'issue')).toHaveLength(2);
+  it('shares stored rows after restart, refreshes changed issues once and retains a good table on failure', async () => {
+    const issue = (number, days, labels = ['complexity']) => ({
+      number, title: `Finding ${number}`, labels, createdAt: iso(days), state: 'OPEN', body: 'private text in server/a.js',
+    });
+    const deps = {
+      now: NOW, resolveTracker: vi.fn().mockResolvedValue({ forge: 'gh' }), resolveTokenEnv: vi.fn().mockResolvedValue({}),
+      exec: forgeExec({ issues: [issue(1, 1), issue(2, 2), issue(3, 89)] }), runGit: gitLog([]),
+    };
+    const [first, concurrent] = await Promise.all([getAppLaneHealth(APP, deps), getAppLaneHealth(APP, deps)]);
+    expect(first).toEqual(concurrent);
+    expect(first).toMatchObject({ available: true, fetchedAt: iso(0), refreshing: false });
+    expect(deps.exec).toHaveBeenCalledTimes(1);
+    const file = laneHealthFile(APP);
+    expect(await readFile(file, 'utf8')).not.toContain('private text');
+    vi.resetModules();
+    const restarted = await import('./appLaneHealth.js');
+    await restarted.getAppLaneHealth(APP, deps);
+    for (const taskType of ['ux', 'code-simplification']) {
+      const [input] = await resolveTaskDataInputs(['lane-health'], { app: APP, taskType, dependencies: {
+        ...deps, collectLaneHealth: (app, options) => restarted.collectLaneHealth(app, { ...options, now: NOW }),
+      } });
+      expect(input.content).toContain('over the last 60 days');
+    }
+    expect(deps.resolveTracker).toHaveBeenCalledTimes(1);
+    let finish;
+    deps.now += 2 * DAY;
+    deps.exec = vi.fn((_cli, args) => args.includes('number,labels,createdAt')
+      ? Promise.resolve({ code: 0, stdout: JSON.stringify([issue(2, 2, [])]) })
+      : new Promise(resolve => { finish = resolve; }));
+    const stale = await Promise.all([restarted.getAppLaneHealth(APP, deps), restarted.getAppLaneHealth(APP, deps)]);
+    expect(stale.every(row => row.refreshing && row.fetchedAt === first.fetchedAt)).toBe(true);
+    expect(deps.exec).toHaveBeenCalledTimes(2);
+    expect(deps.exec.mock.calls[0][1].join(' ')).toContain(`updated:>=${first.fetchedAt.replace('.000Z', 'Z')}`);
+    finish({ code: 0, stdout: JSON.stringify([{ ...issue(1, 1), state: 'CLOSED', closedAt: iso(0) }, issue(4, 0)]) });
+    await vi.waitFor(() => expect(emitToOperators).toHaveBeenCalledTimes(1));
+    const updated = emitToOperators.mock.calls[0][1].data;
+    expect(updated.lanes.find(row => row.id === 'code-simplification')).toMatchObject({ filed: 2, completed: 1, open: 1 });
+    expect(JSON.parse(await readFile(file, 'utf8')).issues.map(row => row.number)).toEqual([1, 4]);
+    deps.exec = forgeExec({ issues: new Error('HTTP 504') });
+    expect(await restarted.getAppLaneHealth(APP, { ...deps, refresh: true })).toMatchObject({ available: true, refreshing: true });
+    await vi.waitFor(() => expect(emitToOperators).toHaveBeenLastCalledWith('app:lane-health', { appId: APP.id, data: { available: false, reason: 'issues', error: 'gh failed: HTTP 504' } }));
+    expect(await restarted.getAppLaneHealth(APP, deps)).toEqual(updated);
+    for (const invalid of ['broken', JSON.stringify({ fetchedAt: iso(0), issues: [{}] }), JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), fetchedAt: iso(91) })]) {
+      await writeFile(file, invalid);
+      deps.exec = forgeExec();
+      expect(await restarted.getAppLaneHealth(APP, deps)).toMatchObject({ available: true, refreshing: false });
+      expect(deps.exec.mock.calls[0][1].join(' ')).not.toContain('updated:');
+    }
   });
 });

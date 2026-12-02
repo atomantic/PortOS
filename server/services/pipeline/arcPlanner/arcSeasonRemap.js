@@ -1,5 +1,6 @@
 // Preserves season locks and reconciles season and issue identities across arc rewrites.
 
+import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { stripAnsi } from '../../../lib/ansiStrip.js';
 import { ARC_LOCKABLE_FIELDS, getSeries, updateSeries } from '../series.js';
@@ -21,6 +22,14 @@ export function mergeArcWithLocks(currentArc, nextArc, lockedFields) {
     if (lockedFields[field] === true) merged[field] = currentArc[field];
   }
   return merged;
+}
+
+// Keep fields the proposal did not author from the record inside the write queue.
+export function mergeAuthoredArc(series, arc, arcFields) {
+  const proposed = arcFields
+    ? { ...series.arc, ...Object.fromEntries(arcFields.map((field) => [field, arc?.[field]])) }
+    : { ...arc, seriesDesign: series.arc?.seriesDesign };
+  return mergeArcWithLocks(series.arc, proposed, series.locked?.arcFields);
 }
 
 // Preserve per-season locks. For every locked season in `currentSeasons`:
@@ -281,29 +290,27 @@ export function collapseDuplicateSeasonNumbers(seasons, issueCountBySeasonId = n
  * latest snapshot before writing so locks toggled while an LLM run is in
  * flight are honored at commit time.
  *
+ * A sparse resolver supplies `seasonBase`, the state it applied its patches to,
+ * so edits between proposal construction and the queued commit are also detected.
+ *
  * `options.preserveDroppedSeasons` additionally re-inserts any existing season
  * the new shape omitted, whether or not it was locked — the non-destructive
  * guarantee the autopilot's `unlockForRun` mode relies on (it clears the very
  * per-season locks that would otherwise have preserved them). Content rewrites
  * to surviving seasons still apply; only deletion is refused.
  */
-export async function commitSeasonsWithRemap(currentSeries, { arc, seasons }, options = {}) {
+export async function commitSeasonsWithRemap(currentSeries, { arc, arcFields, seasons }, options = {}) {
   const seriesId = currentSeries.id;
-  const latestSeries = await getSeries(seriesId);
-  if (latestSeries.locked?.arc === true) {
-    throw new ServerError(
-      'Arc is locked — unlock it before rewriting the arc',
-      { status: 400, code: ERR_VALIDATION },
-    );
-  }
-  const mergedArc = mergeArcWithLocks(latestSeries.arc, { ...arc, seriesDesign: latestSeries.arc?.seriesDesign }, latestSeries.locked?.arcFields);
+  const snapshot = options.seasonBase || await getSeries(seriesId);
+  const snapshotSeasons = snapshot.seasons || [];
+  const snapshotById = new Map(snapshotSeasons.map((s) => [s.id, s]));
   // Per-season locks: restore any locked existing seasons over LLM-proposed
   // rewrites, and re-insert any locked seasons the LLM dropped. Re-sanitize
   // so the locked records merge with the new shape (sort by number, dedup).
-  const lockMerged = mergeSeasonsWithLocks(latestSeries.seasons, seasons);
+  const lockMerged = mergeSeasonsWithLocks(snapshotSeasons, seasons);
   let mergedSeasons = sanitizeSeasonList(
     options.preserveDroppedSeasons === true
-      ? preserveDroppedSeasonRecords(latestSeries.seasons, lockMerged)
+      ? preserveDroppedSeasonRecords(snapshotSeasons, lockMerged)
       : lockMerged,
   );
 
@@ -330,9 +337,8 @@ export async function commitSeasonsWithRemap(currentSeries, { arc, seasons }, op
   }
 
   const newIds = new Set(mergedSeasons.map((s) => s.id));
-  const droppedOldSeasons = (latestSeries.seasons || []).filter((s) => !newIds.has(s.id));
-  const oldIds = new Set((latestSeries.seasons || []).map((s) => s.id));
-  const newlyMintedSeasons = mergedSeasons.filter((s) => !oldIds.has(s.id));
+  const droppedOldSeasons = snapshotSeasons.filter((s) => !newIds.has(s.id));
+  const newlyMintedSeasons = mergedSeasons.filter((s) => !snapshotById.has(s.id));
   const remap = buildSeasonRemap(droppedOldSeasons, newlyMintedSeasons);
   // An absorbed duplicate has a KNOWN survivor, which beats buildSeasonRemap's
   // title/number inference — that pass only considers freshly-minted seasons as
@@ -349,22 +355,58 @@ export async function commitSeasonsWithRemap(currentSeries, { arc, seasons }, op
   // we don't fan out N socket events + N debounced re-exports of the same
   // series.
   //
-  // Persist the new seasons FIRST so that a crash between writes leaves
-  // issues attached to ids that still exist in `series.seasons[]`. If we
-  // wrote issues first and crashed before `updateSeries`, every reassigned
-  // issue would point at a `seasonId` that's not in the persisted series —
-  // the exact orphan state this helper was written to prevent.
+  // Persist the new seasons first so that every reassignment target exists
+  // before an issue is moved. Reconcile with the queued state before deciding
+  // which of the proposed drops actually need their issues reassigned.
   let updated;
+  let previousSeries;
+  let reassignedIssueCount = 0;
   await withReexportSuppressed('series', seriesId, async () => {
-    updated = await updateSeries(seriesId, { arc: mergedArc, seasons: mergedSeasons });
+    let previousIds;
+    updated = await updateSeries(seriesId, (latest) => {
+      if (latest.locked?.arc === true) {
+        throw new ServerError(
+          'Arc is locked — unlock it before rewriting the arc',
+          { status: 400, code: ERR_VALIDATION },
+        );
+      }
+      previousSeries = latest;
+      const proposedArc = options.mergeArc ? options.mergeArc(latest.arc) : arc;
+      const mergedArc = mergeAuthoredArc(latest, proposedArc, arcFields);
+      const current = latest.seasons || [];
+      previousIds = new Set(current.map((s) => s.id));
+      const concurrent = current.filter((s) => {
+        const prior = snapshotById.get(s.id);
+        // The millisecond timestamp can tie for two different writes.
+        return !prior || s.updatedAt > prior.updatedAt || (
+          s.updatedAt === prior.updatedAt && !isDeepStrictEqual(s, prior)
+        );
+      });
+      const concurrentIds = new Set(concurrent.map((s) => s.id));
+      const retained = mergedSeasons.filter((s) => previousIds.has(s.id) && !concurrentIds.has(s.id));
+      const added = newlyMintedSeasons.filter((s) => !concurrentIds.has(s.id));
+      // Existing records take priority when a concurrent addition fills the cap.
+      return { arc: mergedArc, seasons: [...concurrent, ...retained, ...added] };
+    });
+    const seasonMoves = [];
+    options.onSeriesWrite?.({
+      before: { arc: previousSeries.arc, seasons: previousSeries.seasons },
+      written: { arc: updated.arc, seasons: updated.seasons },
+      seasonMoves,
+    });
+    const persistedIds = new Set(updated.seasons.map((s) => s.id));
     for (const iss of reassignList) {
-      const target = remap.get(iss.seasonId) ?? null;
+      if (!previousIds.has(iss.seasonId) || persistedIds.has(iss.seasonId)) continue;
+      const candidate = remap.get(iss.seasonId);
+      const target = persistedIds.has(candidate) ? candidate : null;
       await updateIssue(iss.id, { seasonId: target }, { skipRenumber: true });
+      seasonMoves.push({ issueId: iss.id, before: iss.seasonId, written: target });
+      reassignedIssueCount++;
     }
-    if (reassignList.length) await recomputeIssueNumbersForSeries(seriesId);
+    if (reassignedIssueCount) await recomputeIssueNumbersForSeries(seriesId);
   });
-  if (reassignList.length) emitRecordUpdated('series', seriesId);
-  return { series: updated, reassignedIssueCount: reassignList.length };
+  if (reassignedIssueCount) emitRecordUpdated('series', seriesId);
+  return { series: updated, previousSeries, reassignedIssueCount };
 }
 
 // Build a Map<oldSeasonId, newSeasonId|null> from the set of removed seasons

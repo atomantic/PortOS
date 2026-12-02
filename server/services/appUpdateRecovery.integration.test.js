@@ -22,6 +22,23 @@ import { checkManualUpdateActivity } from './updatePreflight.js';
 afterEach(() => { __resetAppOperations(); vi.clearAllMocks(); });
 
 describe('App Management update recovery', () => {
+  it('logs the first failed step with a bounded single-line explanation', async () => {
+    const detail = 'x'.repeat(300);
+    appUpdater.updateApp.mockResolvedValueOnce({ success: false, steps: [
+      { step: 'fetch', success: true },
+      { step: 'pull', success: false, message: `Merge\n  conflict ${detail}` },
+      { step: 'verify', success: false, message: 'Later failure' },
+    ] });
+    const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const io = { except: () => ({ emit: vi.fn() }) };
+      await expect(runAppUpdate({ io, appId: 'portos-default' })).resolves.toMatchObject({ ok: false, reason: 'failed' });
+      expect(logError).toHaveBeenCalledWith(`❌ Update failed for PortOS at pull: ${`Merge conflict ${detail}`.slice(0, 300)}`);
+    } finally {
+      logError.mockRestore();
+    }
+  });
+
   it.each(['unclaimed', 'claimed', 'reused', 'reused-short'])('removes a stale %s supervisor row and permits retry', async scenario => {
     const pid = 2147483647;
     const child = new EventEmitter();

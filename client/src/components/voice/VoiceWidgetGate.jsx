@@ -3,6 +3,7 @@ import socket from '../../services/socket';
 import { readShellBootstrap } from '../../services/shellBootstrap.js';
 import { getVoiceConfig } from '../../services/apiVoice';
 import { ENGAGE_EVENT, DISENGAGE_EVENT, readVoiceHidden, writeVoiceHidden } from '../../services/voiceVisibility';
+import { resumeVoiceAudioContext } from '../../services/voiceAudioContext';
 import { isPushToTalkKey } from '../../lib/a11yKeyboard';
 import { importWithRetry } from '../../utils/lazyWithReload';
 import { isStaleChunkError, reloadOnceForStaleChunk } from '../../utils/staleChunkReload';
@@ -107,7 +108,7 @@ export default function VoiceWidgetGate({ children }) {
     const read = () => {
       if (reading || hydrated) return;
       reading = true;
-      readShellBootstrap('voiceConfig', () => getVoiceConfig())
+      readShellBootstrap('voiceConfig', () => getVoiceConfig({ silent: true }))
         .then((cfg) => {
           if (!active) return;
           hydrated = true;
@@ -189,6 +190,9 @@ export default function VoiceWidgetGate({ children }) {
       event.preventDefault();
       if (readVoiceHidden()) writeVoiceHidden(false);
       pendingStartRef.current = !pendingStartRef.current;
+      // The held start replays outside this keydown, so prime TTS playback while
+      // the gesture is live (the mounted widget does the same).
+      if (pendingStartRef.current) resumeVoiceAudioContext();
       requestWidget();
     };
     // Daily Log's Dictate button reaches the server without the widget, and

@@ -76,6 +76,8 @@ describe('modelSupportsRegen / modelUsesFluxVenv', () => {
     expect(modelSupportsRegen(FLUX2)).toBe(true);
     expect(modelSupportsRegen(ZIMAGE)).toBe(false);
     expect(modelSupportsRegen({ id: 'moss-image-sft-bf16', runner: 'moss-swift' })).toBe(false);
+    expect(modelSupportsRegen({ runner: 'flux3' })).toBe(false);
+    expect(modelSupportsRegen({ runner: 'minimax-h3-image' })).toBe(false);
   });
 
   it('legacy mflux is not a flux-venv model', () => {

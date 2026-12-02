@@ -1,7 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ZodError } from 'zod';
+import { ZodError } from '../../lib/schema/index.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { PATHS } from '../../lib/paths.js';
 import { detectSystemCapabilities } from '../../lib/systemCapabilities.js';
@@ -18,7 +18,10 @@ vi.mock('../../lib/paths.js', async (original) => makePathsProxy(await original(
 vi.mock('../../lib/systemCapabilities.js', () => ({ detectSystemCapabilities: vi.fn() }));
 vi.mock('../../lib/memoryStats.js', () => ({ getMemoryStats: vi.fn() }));
 vi.mock('../agent/agentRunEventLog.js', () => ({ appendMindEvent: vi.fn() }));
-vi.mock('../cos/cosState.js', () => ({ loadState: vi.fn(), withStateLock: (fn) => fn() }));
+vi.mock('../cos/cosState.js', async original => {
+  const { createFileWriteQueue } = await import('../../lib/fileWriteQueue.js');
+  return { ...await original(), loadState: vi.fn(), saveState: vi.fn(), withStateLock: createFileWriteQueue() };
+});
 vi.mock('../ollamaManager.js', () => ({ ensureContextWindow: vi.fn() }));
 vi.mock('../provider/providers.js', () => ({ getProviderById: vi.fn(), updateProvider: vi.fn() }));
 
@@ -189,6 +192,7 @@ it('persists an Ollama adjustment and reuses the recorded request without repeat
       numCtx: args.numCtx,
       reason: args.reason,
       clampMax: result.clamp.max,
+      daemon: { applied: true },
     }],
   });
   expect(await adjustPersistentMindLocalContext(args, context)).toEqual({
@@ -208,6 +212,36 @@ it('persists an Ollama adjustment and reuses the recorded request without repeat
     turnId: activeTurn.id,
     data: expect.objectContaining({ numCtx: args.numCtx, daemonApplied: true }),
   }));
+});
+
+it('records the request before the daemon reload and lets an agent status save complete during it', async () => {
+  const { updateAgent } = await import('../cos/cosAgentLifecycle.js');
+  const state = await loadState();
+  state.agents = { 'example-agent': { id: 'example-agent', status: 'running', metadata: {} } };
+  const entered = Promise.withResolvers();
+  const daemon = Promise.withResolvers();
+  const outcome = { applied: true, contextLength: args.numCtx };
+  ensureContextWindow.mockImplementationOnce(() => {
+    entered.resolve();
+    return daemon.promise;
+  });
+  const adjustment = adjustPersistentMindLocalContext(args, caller());
+  let update;
+  let agent;
+  try {
+    await entered.promise;
+    const { history } = JSON.parse(await readFile(historyPath, 'utf8'));
+    expect(history).toEqual([expect.objectContaining({ ...caller(), ...args })]);
+    expect(history[0]).not.toHaveProperty('daemon');
+    update = updateAgent('example-agent', { status: 'paused' }).then(value => { agent = value; });
+    await vi.waitFor(() => expect(agent?.status).toBe('paused'));
+  } finally {
+    daemon.resolve(outcome);
+    await Promise.all([adjustment, update]);
+  }
+  expect(await adjustment).toMatchObject({ daemon: outcome });
+  expect(JSON.parse(await readFile(historyPath, 'utf8')).history[0].daemon).toEqual(outcome);
+  expect(appendMindEvent).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ daemonApplied: true }) }));
 });
 
 it('updates another eligible local runtime without nudging Ollama', async () => {

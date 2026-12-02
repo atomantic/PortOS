@@ -9,7 +9,7 @@
 import { lstatSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { PATHS } from './paths.js';
 import { assertNotRealDataWrite } from './testDataIsolation.js';
 import { syncDirectorySync, writeDurableExclusiveSync } from './fileDurability.js';

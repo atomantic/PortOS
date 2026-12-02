@@ -598,6 +598,7 @@ const OPENCHAMBER = {
 function grokExecutionModel(model, provider, baseArgs) {
   const tier = provider?.executionOptions?.serviceTier;
   if (!tier) return model;
+  if (tier !== 'standard' && tier !== 'fast') throw executionOptionsError('Unsupported Grok execution speed');
   if (grokSpeedArgsConflict(baseArgs)) {
     throw executionOptionsError('Execution speed conflicts with provider args; remove the baked model pin');
   }

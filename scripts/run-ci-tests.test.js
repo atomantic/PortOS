@@ -7,25 +7,27 @@ import { delimiter, dirname, join, relative } from 'path';
 import { stripVTControlCharacters } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { structuredFailureDiagnostics, recordVitestDuration } from './lib/ciTestDiagnosticsFormat.js';
 import {
-  structuredFailureDiagnostics,
   extractCrashedTestFile,
   hasOtherTestFailures,
-  launcherDeadline,
   planCrashRetry,
-  recordVitestDuration,
   repoRelativeFromCrashPath,
+  spawnNpm,
+} from './lib/ciNpmRunner.js';
+import {
+  launcherDeadline,
   parseShard,
   requiresSourceFiles,
   shouldPublishTestMemo,
   shouldWarmTestChrome,
-  spawnNpm,
   toRunnerPath,
 } from './run-ci-tests.js';
 import { killProcessTree } from '../server/lib/bufferedSpawn.js';
 import * as nodeFs from 'node:fs';
 import * as nodePath from 'node:path';
-import { computeTestMemoKeys, createDiskFs, relatedTests } from './lib/testMemo.js';
+import { computeTestMemoKeys } from './lib/testMemo/analyzer.js';
+import { createDiskFs, relatedTests } from './lib/testMemo.js';
 import { VITEST_PROJECT_NAMES, listRepositoryFiles, vitestDependenciesPath, vitestShardSlice } from './lib/testMemoRunner.js';
 import { toWorkspacePath } from './lib/workspaceTests.js';
 import { BROWSER_SUITES } from './lib/browserSuites.js';
@@ -35,7 +37,7 @@ import { readTestProcesses } from './lib/testOwnedProcesses.js';
 import { OWNER_FILE, STALE_ROOT_AGE_MS, sweepStaleRunRoots } from './lib/vitestStaleRunRoots.js';
 import { readCiJobs } from './lib/ciWorkflowJobs.js';
 import { workflowJobs } from './lib/workflowJobs.js';
-import { getAlwaysRunTests } from './ci-test-plan.js';
+import { getAlwaysRunTests } from './lib/ciPlanRules.js';
 import { REPORTING_NPM, installFakeNpm } from './lib/fakeNpmFixture.js';
 import { mergeTestMemoDirs } from './merge-test-memo.js';
 
@@ -792,7 +794,7 @@ it('rejects empty browser coverage except explicitly deferred smoke-only inputs'
 });
 
 describe('always-run guard time budget through the real runner (#16551, #16996)', () => {
-  it('fails the run on a guard or a runner check over budget only when enforced, timed in its own pass, and warns otherwise', () => {
+  it('fails the run on a guard or a runner check over budget only when enforced in isolated passes', () => {
     const fixture = mkdtempSync(join(tmpdir(), 'portos-guard-budget-'));
     try {
       // Every selected file passes. The standalone guard reports a wall time over the CI
@@ -810,6 +812,7 @@ describe('always-run guard time budget through the real runner (#16551, #16996)'
         '    { status: "passed", ancestorTitles: ["fastCheck", "case"], duration: 5 }] }',
         '  : { name: require("path").resolve(repo, "server", rel), status: "passed", startTime: 0,',
         '    endTime: rel === slow ? 6500 : 10, assertionResults: [{ status: "passed" }] });',
+        'if (process.env.PORTOS_GUARD_LOAD_LOG) process.stdout.write("GUARD_LOAD_LOG\\n");',
         'if (selection.include.some(rel => rel.endsWith("repo.guard.test.js")) && process.env.PORTOS_GUARD_LOAD_LOG) {',
         '  fs.appendFileSync(process.env.PORTOS_GUARD_LOAD_LOG, JSON.stringify({ runner: "server/test/guards/repo.guard.test.js", check: "fastCheck", ms: slow === "no-such-file" ? 1 : 4600 }) + "\\n");',
         '}',
@@ -833,6 +836,8 @@ describe('always-run guard time budget through the real runner (#16551, #16996)'
 
       const enforced = run({ CI_GUARD_BUDGET: 'enforce' });
       expect(enforced.status).toBe(1);
+      expect(enforced.stdout.match(/^GUARD_LOAD_LOG$/gm)).toHaveLength(2);
+      expect(enforced.stderr).toContain(`::error title=Guard over its time budget::${over}`);
       expect(enforced.stderr).toContain(`❌ Guard over its time budget: ${over}`);
       expect(ranSets(enforced.stdout)).toEqual([[guardSelector, 'test/guards/repo.guard.test.js'], [`../${scheduled}`], [`../${other}`]]);
       const timings = enforced.stdout.split('\n')
@@ -848,16 +853,11 @@ describe('always-run guard time budget through the real runner (#16551, #16996)'
       expect(slowScheduled.status).toBe(1);
       expect(slowScheduled.stderr).toContain(`❌ Guard over its time budget: ${scheduled} 6.5s over the 4.0s per-guard budget.`);
 
-      // Without enforcement (PR, push, release, local pregate, Windows, browser) an over-budget guard only warns:
-      // it stays in the one normal pass with the rest of the selection and never fails the run.
-      for (const extraEnv of [{}, { CI_GUARD_BUDGET: 'report' }]) {
-        const reported = run(extraEnv);
-        expect(reported.status, reported.stderr).toBe(0);
-        expect(ranSets(reported.stdout)).toEqual([[guardSelector, `../${other}`, `../${scheduled}`, 'test/guards/repo.guard.test.js'].sort()]);
-        expect(reported.stdout).toContain(`::warning title=Guard over its time budget::${over}`);
-        expect(reported.stdout).not.toContain('⏱️ Guard timing ');
-        expect(reported.stderr).not.toContain('Guard over its time budget');
-      }
+      // An over-budget fixture stays in the normal pass and emits no guard timing.
+      const ordinary = run({});
+      expect(ordinary.status, ordinary.stderr).toBe(0);
+      expect(ranSets(ordinary.stdout)).toEqual([[guardSelector, `../${other}`, `../${scheduled}`, 'test/guards/repo.guard.test.js'].sort()]);
+      expect(ordinary.stdout + ordinary.stderr).not.toMatch(/GUARD_LOAD_LOG|Guard over its time budget|Guard timing |Guards, slowest of /);
 
       const fast = run({ CI_GUARD_BUDGET: 'enforce', FAKE_SLOW_GUARD: 'no-such-file' });
       expect(fast.status, fast.stderr).toBe(0);
@@ -870,7 +870,7 @@ describe('always-run guard time budget through the real runner (#16551, #16996)'
 
   it('enforces it on the scheduled Linux server run and the opt-in manual run only', () => {
     const jobs = readCiJobs();
-    const expression = "CI_GUARD_BUDGET: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.enforce_guard_budget)) && 'enforce' || 'report' }}";
+    const expression = "CI_GUARD_BUDGET: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.enforce_guard_budget)) && 'enforce' || '' }}";
     expect(WORKFLOW).toMatch(/workflow_dispatch:\n {4}inputs:\n {6}enforce_guard_budget:\n {8}description: [^\n]+\n {8}type: boolean\n {8}default: false/);
     expect(Object.entries(jobs).filter(([, body]) => body.includes('CI_GUARD_BUDGET:')).map(([id]) => id)).toEqual(['server']);
     expect(jobs.server).toContain(expression);
@@ -890,6 +890,12 @@ describe('ci.yml shard wiring', () => {
     for (const step of ctc.slice(1)) expect(step).toContain("if: steps.ctc-selection.outputs.required == 'true'");
     expect(ctc[2]).toContain("-I -c 'import numpy'");
     expect(ctc[2]).toContain('CI_EXPECT_NUMPY_PYTHON=true');
+    expect(ctc[1]).toContain("hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt')");
+    expect(ctc[1]).not.toContain('requirements-acestep-mlx.txt');
+    expect(ctc[2]).toContain('scripts/ml/requirements/requirements-lyric-align.lock.txt');
+    expect(ctc[2]).toContain('ctc-numpy.lock.txt');
+    expect(ctc[2]).toContain('--require-hashes --no-deps --only-binary :all: -r');
+    expect(ctc[2]).not.toContain('pip install --quiet "$pin"');
   });
 
   it('requires NumPy for CTC in related, explicit and full plans on its owning shard', () => {
@@ -917,11 +923,10 @@ describe('ci.yml shard wiring', () => {
     }
   });
 
-  it('builds every test runner matrix from the planner and hands each slice to the runner', () => {
+  it('builds the primary unit matrices from the planner and hands each slice to the runner', () => {
     expect(runners.map(([id]) => id).sort()).toEqual(['browser', 'client', 'database', 'server', 'windows-server']);
     // Browser ownership has its own balanced canonical partition below.
-    // `database` is one serial job (a single `portos_test`), also without a matrix.
-    for (const [id, body] of runners.filter(([id]) => id !== 'browser' && id !== 'database')) {
+    for (const [id, body] of runners.filter(([id]) => id === 'server' || id === 'client')) {
       // The fan-out is decided by the impact job, never hardcoded here: a
       // scoped plan must collapse to one runner, and a job-level `if` cannot
       // read `matrix` to skip the extra shards itself.
@@ -931,6 +936,15 @@ describe('ci.yml shard wiring', () => {
       // the key the winner's 1/n of the transform artifacts is all that persists.
       expect(body, id).toMatch(/key: vitest-\w+-\$\{\{ runner\.os \}\}-\$\{\{ hashFiles\([^)]*\) \}\}-\$\{\{ hashFiles\([^)]*\) \}\}-\$\{\{ matrix\.shard \}\}of\$\{\{ strategy\.job-total \}\}/);
     }
+  });
+
+  it('runs one Windows job when the planner selects native contracts', () => {
+    const job = CI_JOBS['windows-server'];
+    expect(job).toContain('if: fromJSON(needs.impact.outputs.plan).windows\n');
+    expect(job).not.toMatch(/^ {4}strategy:/m);
+    expect(job).toContain('CI_TEST_MODE: files');
+    expect(job).toContain('CI_TEST_FILES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).windows_files) }}');
+    expect(job).toContain('CI_SHARD: 1/1');
   });
 
   it('memoizes the serial database job through the db scope', () => {
@@ -1828,7 +1842,7 @@ describe('launcher wall-clock deadline (#18636)', () => {
     const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
     const jobs = workflowJobs(workflow);
     const steps = [['server', 'node scripts/run-ci-tests.js server\n'], ['client', 'node scripts/run-ci-tests.js client\n'],
-      ['database', 'node scripts/run-ci-tests.js db\n'], ['windows-server', 'node scripts/run-ci-tests.js server\n']];
+      ['database', 'node scripts/run-ci-tests.js db\n'], ['windows-server', 'node scripts/watch-ci-tests.js server\n']];
     for (const [id, command] of steps) {
       const job = jobs[id];
       expect(job, id).toBeTruthy();

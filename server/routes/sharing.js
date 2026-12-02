@@ -5,6 +5,7 @@
  *   POST   /api/sharing/buckets               → register a new bucket
  *   PUT    /api/sharing/buckets/:id           → patch bucket (name/mode/overrides)
  *   DELETE /api/sharing/buckets/:id           → unregister + detach watcher
+ *   POST   /api/sharing/buckets/:id/watch/retry → retry the registered bucket watcher
  *   POST   /api/sharing/buckets/:id/export    → export series/universe/media
  *   GET    /api/sharing/buckets/:id/inbox     → list pending imports
  *   POST   /api/sharing/buckets/:id/inbox/:manifestId/promote → adopt into local state
@@ -13,14 +14,15 @@
  */
 
 import { Router } from '../lib/http/index.js';
-import { sharingSubscriptionsQuerySchema } from '../lib/queryValidation.js';
+import { emptyQuerySchema, sharingSubscriptionsQuerySchema } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
-  listBuckets, getBucket, createBucket, updateBucket, deleteBucket, readBucketJson,
+  listBuckets, getBucket, createBucket, updateBucket, readBucketJson,
 } from '../services/sharing/buckets.js';
 import { SHARING_SCHEMA_VERSION } from '../services/sharing/version.js';
-import { attachWatcher, detachWatcher } from '../services/sharing/watcher.js';
+import { attachWatcher, getBucketWatch, retryWatcher, unregisterWatchedBucket } from '../services/sharing/watcher.js';
+import { fullDiskAccessDetails } from '../lib/fullDiskAccess.js';
 import { exportByKind } from '../services/sharing/exporter.js';
 import {
   listInbox, promoteInboxItem, dismissInboxItem, processBacklog,
@@ -29,7 +31,7 @@ import {
   listSubscriptions, subscribe, unsubscribe,
 } from '../services/sharing/subscriptions.js';
 import { listManifestFilenames, readManifest } from '../services/sharing/manifest.js';
-import { bucketCreateSchema, bucketUpdateSchema, sharingExportSchema, subscriptionCreateSchema } from '../lib/sharingValidation.js';
+import { bucketCreateSchema, bucketUpdateSchema, sharingExportSchema, subscriptionCreateSchema, retryWatchBodySchema } from '../lib/sharingValidation.js';
 
 const router = Router();
 
@@ -80,6 +82,7 @@ async function hydrateBucket(bucket) {
     bucketSchemaVersion: remoteSchema,
     localSchemaVersion: SHARING_SCHEMA_VERSION,
     schemaCompatible: remoteSchema === null || remoteSchema <= SHARING_SCHEMA_VERSION,
+    watch: getBucketWatch(bucket.id),
   };
 }
 
@@ -91,7 +94,9 @@ router.get('/buckets', asyncHandler(async (req, res) => {
 
 router.get('/buckets/:id', asyncHandler(async (req, res) => {
   const bucket = await getBucket(req.params.id).catch(rethrowSharingError);
-  res.json({ bucket: await hydrateBucket(bucket), localSchemaVersion: SHARING_SCHEMA_VERSION });
+  const hydrated = await hydrateBucket(bucket);
+  const { fullDiskAccess } = hydrated.watch.code === 'MACOS_ACCESS_DENIED' ? await fullDiskAccessDetails() : {};
+  res.json({ bucket: hydrated, localSchemaVersion: SHARING_SCHEMA_VERSION, fullDiskAccess });
 }));
 
 router.post('/buckets', asyncHandler(async (req, res) => {
@@ -109,9 +114,20 @@ router.put('/buckets/:id', asyncHandler(async (req, res) => {
 }));
 
 router.delete('/buckets/:id', asyncHandler(async (req, res) => {
-  await detachWatcher(req.params.id);
-  const result = await deleteBucket(req.params.id).catch(rethrowSharingError);
+  const result = await unregisterWatchedBucket(req.params.id).catch(rethrowSharingError);
   res.json(result);
+}));
+
+router.post('/buckets/:id/watch/retry', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  validateRequest(retryWatchBodySchema, req.body ?? {});
+  const watch = await retryWatcher(req.params.id).catch((err) => {
+    if (err?.code === 'SHARING_BUCKET_NOT_FOUND') {
+      throw new ServerError('Share bucket not found', { status: 404, code: err.code });
+    }
+    throw err;
+  });
+  res.json({ watch });
 }));
 
 router.post('/buckets/:id/export', asyncHandler(async (req, res) => {
@@ -121,17 +137,20 @@ router.post('/buckets/:id/export', asyncHandler(async (req, res) => {
 }));
 
 router.get('/buckets/:id/inbox', asyncHandler(async (req, res) => {
-  const items = await listInbox(req.params.id).catch(rethrowSharingError);
+  const bucket = await getBucket(req.params.id).catch(rethrowSharingError);
+  const items = await listInbox(bucket.id).catch(rethrowSharingError);
   res.json({ items });
 }));
 
 router.post('/buckets/:id/inbox/:manifestId/promote', asyncHandler(async (req, res) => {
-  const result = await promoteInboxItem(req.params.id, req.params.manifestId).catch(rethrowSharingError);
+  const bucket = await getBucket(req.params.id).catch(rethrowSharingError);
+  const result = await promoteInboxItem(bucket.id, req.params.manifestId).catch(rethrowSharingError);
   res.json(result);
 }));
 
 router.post('/buckets/:id/inbox/:manifestId/dismiss', asyncHandler(async (req, res) => {
-  const result = await dismissInboxItem(req.params.id, req.params.manifestId).catch(rethrowSharingError);
+  const bucket = await getBucket(req.params.id).catch(rethrowSharingError);
+  const result = await dismissInboxItem(bucket.id, req.params.manifestId).catch(rethrowSharingError);
   res.json(result);
 }));
 

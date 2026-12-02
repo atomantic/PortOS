@@ -7,7 +7,7 @@
  */
 
 import { SOCKET_MEDIA_MAX_BYTES } from '../lib/socketPayloadLimits.js';
-import { hostedPlaybackUpdateSchema, hostedSpeechDoneSchema, hostedTextTurnSchema } from '../lib/fableLoomValidation.js';
+import { FABLE_LOOM_PLAY_TEXT_MAX_LENGTH, hostedPlaybackUpdateSchema, hostedSpeechDoneSchema, hostedTextTurnSchema } from '../lib/fableLoomValidation.js';
 import {
   _getInternalSession,
   abortHostedTurn,
@@ -306,7 +306,7 @@ export function registerFableLoomHostedNamespace(io) {
         const parsed = hostedTextTurnSchema.safeParse(data);
         if (!parsed.success) {
           const count = typeof data?.text === 'string' ? data.text.length : null;
-          const maxLength = hostedTextTurnSchema.shape.text.maxLength;
+          const maxLength = FABLE_LOOM_PLAY_TEXT_MAX_LENGTH;
           socket.emit('hosted:error', {
             code: 'VALIDATION_ERROR',
             message: count === null

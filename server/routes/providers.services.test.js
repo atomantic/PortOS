@@ -258,6 +258,32 @@ describe('DELETE /api/providers/services/:slug', () => {
 describe('POST /api/providers/services/:slug/refresh-catalog', () => {
   const listing = ['big-pickle', 'example-paid-model', 'mimo-v2.5-free', 'deepseek-v4-flash-free'];
 
+  it('commits a settings save during the probe and applies the result to the saved plan', async () => {
+    const current = graphFixture();
+    store.readGraph.mockImplementation(async () => structuredClone(current));
+    store.saveConnectionSettings.mockImplementation(async next => {
+      current.connections[current.connections.findIndex(row => row.id === next.id)] = { ...next, revision: next.revision + 1 };
+      return next.revision + 1;
+    });
+    const entered = Promise.withResolvers();
+    const result = Promise.withResolvers();
+    probe.mockImplementationOnce(() => { entered.resolve(); return result.promise; });
+    const refresh = request(app()).post('/api/providers/services/opencode-zen/refresh-catalog').then(response => response);
+    let save;
+    let settings;
+    try {
+      await entered.promise;
+      save = request(app()).patch('/api/providers/services/opencode-zen').send({ expectedRevision: 1, plan: 'paid', enabled: false })
+        .then(response => { settings = response; });
+      await vi.waitFor(() => expect(settings?.status).toBe(200));
+    } finally {
+      result.resolve({ reachable: true, models: listing });
+      await Promise.all([refresh, save]);
+    }
+    expect(await refresh).toMatchObject({ status: 200, body: { service: { plan: 'paid', enabled: false, catalog: { models: listing } } } });
+    expect(current.connections[0]).toMatchObject({ plan: 'paid', enabled: false });
+  });
+
   it('gives two plans of one definition different catalogs from one probe answer', async () => {
     probe.mockResolvedValue({ reachable: true, models: listing, contextWindows: { 'big-pickle': 128000 }, error: null });
     const free = await request(app()).post('/api/providers/services/opencode-zen/refresh-catalog');

@@ -8,8 +8,8 @@ import { request } from './apiCore.js';
 // The `reference-watch` self-improvement task type uses `checkReferenceRepo`
 // to pull each ref and decide whether to dispatch a CoS sub-agent.
 
-export const listReferenceRepos = (appId) =>
-  request(`/apps/${appId}/reference-repos`);
+export const listReferenceRepos = (appId, options) =>
+  request(`/apps/${appId}/reference-repos`, options);
 
 // `options` lets a caller suppress request()'s auto-toast with `{ silent: true }`
 // when it already renders its own error UI.

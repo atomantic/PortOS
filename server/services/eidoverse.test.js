@@ -1,17 +1,17 @@
 // test-memo: git-fixture — git only ever runs in repositories this suite creates under the temp directory (docs/TEST_MEMO.md#git-fixtures).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'path';
-import { mkdtemp, mkdir, rm, writeFile, stat } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
-import { commandExists } from '../lib/commandExists.js';
+import { commandOutput } from '../lib/commandExists.js';
 import { eidoverseStartCommand } from '../lib/eidoverseStartCommand.js';
 
 const mock = vi.hoisted(() => ({
   existing: new Set(),
-  bunAvailable: true,
-  installedBunAvailable: false,
+  pathBunVersion: null,
+  managedBunVersion: null,
   apps: [],
   registryError: null,
   cloneRepo: vi.fn(),
@@ -32,8 +32,8 @@ vi.mock('../lib/fileUtils.js', () => ({
 }));
 
 vi.mock('../lib/commandExists.js', () => ({
-  commandExists: vi.fn(async (command) => (
-    command === 'bun' ? mock.bunAvailable : mock.installedBunAvailable
+  commandOutput: vi.fn(async (command) => (
+    command === 'bun' ? mock.pathBunVersion : mock.managedBunVersion
   )),
 }));
 
@@ -74,6 +74,7 @@ import {
   getEidoversePaths,
   getEidoverseStatus,
   installEidoverse,
+  installEidoverseDependencies,
   normalizeEidoverseWorldsRepo,
   setEidoverseWorldsOrigin,
 } from './eidoverse.js';
@@ -86,8 +87,8 @@ describe('Eidoverse managed-app installer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mock.existing.clear();
-    mock.bunAvailable = true;
-    mock.installedBunAvailable = false;
+    mock.pathBunVersion = BUN_VERSION;
+    mock.managedBunVersion = null;
     mock.apps = [];
     mock.registryError = null;
     mock.execGit.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
@@ -104,7 +105,6 @@ describe('Eidoverse managed-app installer', () => {
         const folder = join(directory, getBunReleaseTarget().archive.replace(/\.zip$/, ''));
         await mkdir(folder, { recursive: true });
         await writeFile(join(folder, process.platform === 'win32' ? 'bun.exe' : 'bun'), 'fake-bun');
-        mock.installedBunAvailable = true;
       } else {
         mock.existing.add(join(options.cwd, 'node_modules'));
       }
@@ -113,7 +113,13 @@ describe('Eidoverse managed-app installer', () => {
     mock.ensureDir.mockImplementation(async (path) => {
       mock.existing.add(path);
     });
-    mock.atomicWrite.mockImplementation(async (path) => {
+    mock.atomicWrite.mockImplementation(async (path, contents, options) => {
+      if (Buffer.isBuffer(contents)) {
+        const { atomicWrite } = await vi.importActual('../lib/fileCore.js');
+        await atomicWrite(path, contents, options);
+        mock.managedBunVersion = BUN_VERSION;
+        return;
+      }
       mock.existing.add(path);
     });
     mock.createApp.mockImplementation(async (fields) => {
@@ -141,7 +147,7 @@ describe('Eidoverse managed-app installer', () => {
     const installEnv = mock.spawn.mock.calls.find(([, args]) => args[0] === 'install')[2].env;
     expect(installEnv).not.toHaveProperty('PRIVACY_VAULT_KEY');
     expect(installEnv).not.toHaveProperty('PGPASSWORD');
-    for (const [, , options] of vi.mocked(commandExists).mock.calls) {
+    for (const [, , options] of vi.mocked(commandOutput).mock.calls) {
       expect(options.env).not.toHaveProperty('PRIVACY_VAULT_KEY');
       expect(options.env).not.toHaveProperty('PGPASSWORD');
     }
@@ -242,7 +248,7 @@ describe('Eidoverse managed-app installer', () => {
       root = await mkdtemp(join(tmpdir(), 'eidoverse-bun-'));
       previousInstall = process.env.BUN_INSTALL;
       process.env.BUN_INSTALL = root;
-      mock.bunAvailable = false;
+      mock.pathBunVersion = null;
       vi.stubGlobal('fetch', vi.fn(async () => new Response(archiveBytes)));
     });
 
@@ -294,11 +300,44 @@ describe('Eidoverse managed-app installer', () => {
         .rejects.toMatchObject({ code: 'EIDOVERSE_BUN_DOWNLOAD_FAILED' });
       expect(mock.spawn).not.toHaveBeenCalled();
     });
+
+    it.each([
+      ['install', true], ['install', false], ['update', true], ['update', false],
+    ])('uses pinned Bun during %s with managed older Bun present=%s', async (operation, managed) => {
+      const bunExecutable = getBunExecutable();
+      const ambientBun = join(root, 'path-bin', process.platform === 'win32' ? 'bun.exe' : 'bun');
+      await mkdir(join(root, 'path-bin'));
+      await writeFile(ambientBun, 'ambient-bun');
+      mock.pathBunVersion = '1.3.9';
+      if (managed) {
+        await mkdir(join(root, 'bin'));
+        await writeFile(bunExecutable, 'old-managed-bun');
+        mock.managedBunVersion = '1.3.9';
+      }
+      const digest = createHash('sha256').update(archiveBytes).digest('hex');
+      const original = target.sha256;
+      Object.defineProperty(target, 'sha256', { value: digest, configurable: true });
+      try {
+        if (operation === 'install') await installEidoverse({ worldsRepoUrl: SELECTED_WORLDS_REPO });
+        else await installEidoverseDependencies(selectedPaths.worlds);
+      } finally {
+        Object.defineProperty(target, 'sha256', { value: original, configurable: true });
+      }
+
+      expect(await readFile(bunExecutable, 'utf8')).toBe('fake-bun');
+      expect(await readFile(ambientBun, 'utf8')).toBe('ambient-bun');
+      expect(mock.spawn.mock.calls.filter(([, args]) => args[0] === 'install')).toEqual(
+        [selectedPaths.worlds, join(selectedPaths.worlds, 'client')].map(cwd => [
+          bunExecutable, ['install', '--frozen-lockfile'], expect.objectContaining({ cwd }),
+        ]),
+      );
+      await expect(getEidoverseStatus()).resolves.toMatchObject({ bunAvailable: true, bunVersion: BUN_VERSION });
+    });
   });
 
   it('reuses the default Bun installation without any download even when it is not on PATH', async () => {
-    mock.bunAvailable = false;
-    mock.installedBunAvailable = true;
+    mock.pathBunVersion = null;
+    mock.managedBunVersion = BUN_VERSION;
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
 

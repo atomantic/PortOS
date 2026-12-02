@@ -231,7 +231,7 @@ async function mutateMindAttachments(mutator) {
     root.persistentMind = normalizePersistentMindState(next);
     await saveState(root);
     return { state: root.persistentMind, value: result?.value };
-  }));
+  }, 'mutateMindAttachments'));
 }
 
 /** Remove expired or invalid unclaimed files in one bounded maintenance pass. */

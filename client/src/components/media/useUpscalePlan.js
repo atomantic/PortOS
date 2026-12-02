@@ -135,7 +135,7 @@ export default function useUpscalePlan(open, itemId, method, {
       const req = ++planRequestRef.current;
       setDownloadItemId(null);
       // Re-probe so `adapter.cached` flips and the option re-enables.
-      getUpscalePlan(itemId, 'ltx').then((res) => { if (req === planRequestRef.current) setPlan(res?.plan || null); }).catch(() => {});
+      getUpscalePlan(itemId, 'ltx', { silent: true }).then((res) => { if (req === planRequestRef.current) setPlan(res?.plan || null); }).catch(() => {});
     } else if (dl.latest.type === 'error') {
       setDownloadItemId(null);
       toast.error(dl.latest.message || 'Adapter download failed');

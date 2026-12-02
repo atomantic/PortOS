@@ -19,6 +19,7 @@ const STAGE_ICONS = {
 // header pins down a small screen.
 export const MUSIC_VIDEO_SCROLL_ID = 'mv-scroll';
 export const MUSIC_VIDEO_PAGE_ID = 'mv-page';
+const MOBILE_STAGE_SCROLL_PADDING = 'max-md:scroll-pb-[calc(5rem+env(safe-area-inset-bottom))]';
 
 const TONE_CLASSES = {
   warn: 'border-port-warning/40 bg-port-warning/10 text-port-warning',
@@ -60,7 +61,7 @@ function StepRail({ stages, stage, onStageChange, needsYouStage, notes, collapse
   const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
   const rowClasses = collapsed ? 'justify-center px-0' : 'px-2';
   return (
-    <nav aria-label="Steps" className="hidden md:block">
+    <nav aria-label="Steps" className="hidden md:block [&_button:focus-visible]:-outline-offset-2!">
       <button
         type="button"
         onClick={onToggle}
@@ -175,7 +176,7 @@ export default function MusicVideoLayout({
     if (expandedDock) dockRef.current?.scrollIntoView?.({ block: 'start' });
   }, [expandedDock]);
 
-  // The dock sticks just under the header, whose height depends on wrapping.
+  // The rail and dock stick just under the header, whose height depends on wrapping.
   useEffect(() => {
     const header = headerRef.current;
     const root = rootRef.current;
@@ -192,6 +193,14 @@ export default function MusicVideoLayout({
     observer.observe(header);
     if (scroller) observer.observe(scroller);
     return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const page = rootRef.current?.closest(`#${MUSIC_VIDEO_PAGE_ID}`);
+    if (!page) return undefined;
+    // Keep the browser's focus scroll clear of the fixed stage bar on phones.
+    page.classList.add(MOBILE_STAGE_SCROLL_PADDING);
+    return () => page.classList.remove(MOBILE_STAGE_SCROLL_PADDING);
   }, []);
 
   // A new step starts at its top, not wherever the last one was scrolled to.
@@ -351,7 +360,7 @@ export default function MusicVideoLayout({
 
       {/* One column on a phone, capped at the screen width so a wide control can't push the step off screen. */}
       <div className={`grid grid-cols-[minmax(0,1fr)] items-start gap-4 ${railCollapsed ? 'md:grid-cols-[3rem_minmax(0,1fr)]' : 'md:grid-cols-[13rem_minmax(0,1fr)]'} ${sideDock && !expandedDock ? (railCollapsed ? 'xl:grid-cols-[3rem_minmax(0,1fr)_minmax(20rem,24rem)]' : 'xl:grid-cols-[13rem_minmax(0,1fr)_minmax(20rem,24rem)]') : ''}`}>
-        <div className={`hidden md:block md:sticky md:top-[calc(var(--mv-header-h,9rem)-0.75rem)] ${expandedDock ? 'xl:col-start-1 xl:row-start-1 xl:row-span-2' : ''}`}>
+        <div className={`hidden md:block md:sticky md:top-[calc(var(--mv-header-h,9rem)-0.75rem)] md:max-h-[calc(var(--mv-scroll-h,100dvh)-var(--mv-header-h,9rem)-2rem)] md:overflow-y-auto ${expandedDock ? 'xl:col-start-1 xl:row-start-1 xl:row-span-2' : ''}`}>
           <StepRail stages={progress.stages} stage={stage} onStageChange={onStageChange} needsYouStage={needsYouStage} notes={notes} collapsed={railCollapsed} onToggle={toggleRail} />
         </div>
         {/* Labelled by its own heading: from md the phone tab bar is hidden and the step list drives it. */}

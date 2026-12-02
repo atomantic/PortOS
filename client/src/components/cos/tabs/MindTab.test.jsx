@@ -51,6 +51,8 @@ const socket = vi.hoisted(() => {
 const localLlm = vi.hoisted(() => ({
   getLocalLlmStatus: vi.fn(),
   getToolUseModels: vi.fn(),
+  getLocalPersistentMindSetup: vi.fn(),
+  applyLocalPersistentMindSetup: vi.fn(),
 }));
 
 vi.mock('../../../services/apiAgents.js', () => ({
@@ -232,12 +234,14 @@ describe('MindTab', () => {
         type: 'cli',
         command: 'codex',
         defaultModel: 'gpt-5',
+        authoringOneShot: true,
         models: ['gpt-5', 'gpt-5-mini'],
       }],
     });
     api.updateCosConfig.mockResolvedValue({ success: true });
     localLlm.getLocalLlmStatus.mockResolvedValue({ ollama: { models: [] }, lmstudio: { models: [] } });
     localLlm.getToolUseModels.mockResolvedValue({ models: [] });
+    localLlm.getLocalPersistentMindSetup.mockResolvedValue({ applicable: false });
     api.getPersistentMindReflection.mockResolvedValue({ state: 'empty' });
     api.getPersistentMindContext.mockResolvedValue({
       prompt: { schemaVersion: 1, identity: 'Resident mind', instructions: 'Stay grounded.' },
@@ -361,13 +365,29 @@ describe('MindTab', () => {
     }, { silent: true }));
   });
 
-  it('never renders a fetch failure as an empty conversation', async () => {
-    api.getPersistentMind.mockRejectedValue(new Error('Server unreachable'));
-    renderTab();
+  it.each(['/cos/mind', '/cos/mind?panel=tools'])('shows loading while the history read is pending on %s', async (path) => {
+    api.getPersistentMind.mockReturnValueOnce(new Promise(() => {}));
+    renderTab(path);
 
-    expect(await screen.findByText('Conversation unavailable')).toBeInTheDocument();
-    expect(screen.queryByText(/No conversation yet/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Settings/i })).toBeInTheDocument();
+    expect(await screen.findByText('Loading identity…')).toBeInTheDocument();
+    expect(screen.getByText('Loading profile…')).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load the persistent mind conversation/)).toBeNull();
+  });
+
+  it.each(['/cos/mind', '/cos/mind?panel=tools'])('retries a failed initial history read on %s', async (path) => {
+    const user = userEvent.setup();
+    api.getPersistentMind.mockRejectedValueOnce(new Error('Server unreachable'));
+    renderTab(path);
+
+    expect(await screen.findByText(/Could not load the persistent mind conversation.*Server unreachable/)).toBeInTheDocument();
+    expect(screen.queryByText('Loading identity…')).toBeNull();
+    expect(screen.queryByText('Loading profile…')).toBeNull();
+    expect(screen.queryByText('Start the conversation')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText('demo-model · demo · machine-local')).toBeInTheDocument();
+    expect(api.getPersistentMind).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Could not load the persistent mind conversation/)).toBeNull();
   });
 
   it('backfills a missing predecessor once, preserving live events and status that arrive during the read', async () => {
@@ -474,12 +494,50 @@ describe('MindTab', () => {
     expect(api.wakePersistentMind).not.toHaveBeenCalled();
   });
 
+  it('sets the recommended installed Splash model from Configure without starting Mind', async () => {
+    const user = userEvent.setup();
+    api.getPersistentMind.mockResolvedValue(response({
+      state: { enabled: false, started: false, status: 'idle', pauseReason: null },
+      profile: { enabled: false, providerId: '', model: '' },
+    }));
+    localLlm.getLocalPersistentMindSetup.mockResolvedValue({
+      applicable: true, ready: true, providerEnabled: true, canConfigureMind: true,
+      recommendation: { audience: 'apple-silicon', machine: 'Apple Silicon', modelLabel: 'Inkling 2 Mini', providerId: 'splash', providerLabel: 'Splash' },
+    });
+    const profile = { enabled: true, providerId: 'splash', model: 'inkling2-mini' };
+    localLlm.applyLocalPersistentMindSetup.mockResolvedValue({ success: true, providerId: 'splash', profile });
+    renderTab();
+    await user.click(await findEnabledByRole('button', { name: 'Configure', exact: true }));
+    await user.click(await screen.findByRole('button', { name: 'Use Splash for Persistent Mind' }));
+    expect(localLlm.applyLocalPersistentMindSetup).toHaveBeenCalledWith({ setMindProfile: true, providerId: 'splash' }, { silent: true });
+    expect(await screen.findByText(/inkling2-mini · splash/)).toBeInTheDocument();
+    expect(api.startPersistentMind).not.toHaveBeenCalled();
+    expect(api.wakePersistentMind).not.toHaveBeenCalled();
+  });
+
+  it('offers Direct API and headless CLI, but not TUI, in the Mind provider picker', async () => {
+    api.getProviders.mockResolvedValue({
+      activeProvider: 'headless',
+      providers: [
+        { id: 'headless', name: 'Headless Demo', enabled: true, type: 'cli', command: 'claude', toolFreeOneShot: true, models: ['model'] },
+        { id: 'interactive', name: 'Interactive Demo', enabled: true, type: 'tui', command: 'claude', models: ['model'] },
+        { id: 'ollama', name: 'Ollama Demo', enabled: true, type: 'api', endpoint: 'http://localhost:11434/v1', models: ['model'] },
+      ],
+    });
+    renderTab('/cos/mind?panel=settings');
+
+    const provider = within(await findEnabledByLabelText('AI provider'));
+    expect(await provider.findByRole('option', { name: /Headless Demo/ })).toBeEnabled();
+    expect(provider.getByRole('option', { name: /Ollama Demo/ })).toBeEnabled();
+    expect(provider.queryByRole('option', { name: /Interactive Demo/ })).not.toBeInTheDocument();
+  });
+
   it('puts the AI profile controls before start and starts only after the profile save finishes', async () => {
     const user = userEvent.setup();
     let finishSave;
     api.getPersistentMind.mockResolvedValue(response({
       state: { enabled: true, started: false, status: 'idle', pauseReason: null },
-      profile: { enabled: true, providerId: 'codex', model: 'gpt-5', effort: 'high', thinkingInterface: 'text' },
+      profile: { enabled: true, providerId: 'codex', model: 'gpt-5', effort: 'high', thinkingInterface: 'text', allowSandboxedProviderTools: true },
     }));
     api.updateCosConfig.mockImplementation(() => new Promise((resolve) => { finishSave = resolve; }));
     renderTab('/cos/mind?panel=settings');
@@ -511,7 +569,7 @@ describe('MindTab', () => {
     await waitFor(() => expect(api.startPersistentMind).toHaveBeenCalledTimes(1));
   });
 
-  it('shows the next wake and persists a discoverable wake cadence', async () => {
+  it.each([0, 60])('shows the next wake and persists a discoverable wake cadence of %i minutes', async (minutes) => {
     const nextWakeAt = new Date(Date.now() + 30 * 60_000).toISOString();
     api.getPersistentMind.mockResolvedValue(response({
       state: {
@@ -531,10 +589,11 @@ describe('MindTab', () => {
     expect(cadence).toHaveValue('30');
     await findEnabledByLabelText('Wake cadence');
 
-    fireEvent.change(cadence, { target: { value: '60' } });
+    expect(cadence).toHaveAccessibleDescription(/wait starts when the previous turn finishes/i);
+    fireEvent.change(cadence, { target: { value: String(minutes) } });
 
     await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith(
-      { persistentMindProfile: expect.objectContaining({ wakeIntervalMinutes: 60 }) },
+      { persistentMindProfile: expect.objectContaining({ wakeIntervalMinutes: minutes }) },
       { silent: true },
     ));
   });
@@ -757,21 +816,54 @@ describe('MindTab', () => {
     })] }));
     renderTab();
 
-    await userEvent.setup().click(await screen.findByRole('checkbox', { name: 'Activity' }));
+    await userEvent.setup().click(await screen.findByRole('checkbox', { name: 'Extra history' }));
     expect(await screen.findByText('A synthesized summary.')).toBeInTheDocument();
     expect(screen.queryByText(/not-rendered|5000|prompt/i)).not.toBeInTheDocument();
   });
 
-  it('renders user-visible working notes and replies in the conversation', async () => {
+  it('keeps completed activity collapsible without hiding its reply', async () => {
     api.getPersistentMind.mockResolvedValue(response({ events: [
       event({ eventId: 'thought-1', kind: 'mind.thought', turnId: 'mind-turn-1', sequence: 2, data: { displayText: 'I connected this with the prior decision.' } }),
       event({ eventId: 'reply-1', kind: 'mind.reply', turnId: 'mind-turn-1', sequence: 3, data: { displayText: 'Here is the recommendation.' } }),
     ] }));
     renderTab();
-    expect(await screen.findByText('I connected this with the prior decision.')).toBeInTheDocument();
-    expect(screen.getByText('Here is the recommendation.')).toBeInTheDocument();
-    expect(screen.getByText('1 thought').closest('details')).not.toHaveAttribute('open');
-    expect(screen.getAllByRole('button', { name: /chief of staff/i })).toHaveLength(1);
+    const toggle = await screen.findByRole('button', { name: /^Turn activity/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('Here is the recommendation.')).toBeVisible();
+    expect(screen.getByText('I connected this with the prior decision.')).not.toBeVisible();
+    await userEvent.setup().click(toggle);
+    expect(screen.getByText('I connected this with the prior decision.')).toBeVisible();
+  });
+
+  it('shows live provider milestones and working notes before the reply with no raw output', async () => {
+    const turnId = 'mind-turn-live';
+    const wake = event({ kind: 'mind.wake', turnId, eventId: 'wake-live', sequence: 1 });
+    api.getPersistentMind.mockResolvedValue(response({
+      state: { ...response().state, status: 'thinking', activeTurnId: turnId },
+      events: [wake],
+      cursor: '1:wake-live',
+    }));
+    renderTab();
+    const toggle = await screen.findByRole('button', { name: /^Live turn activity/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const emit = (kind, sequence, data) => act(() => socket.emitServer('cos:mind:event', event({
+      kind, turnId, eventId: `live-${sequence}`, sequence, data: { previousSequence: sequence - 1, ...data },
+    })));
+    emit('mind.model.progress', 2, { stage: 'starting', purpose: 'turn' });
+    expect(toggle).toHaveTextContent('Waiting for model output');
+    emit('mind.model.progress', 3, { stage: 'reasoning', displayText: 'private-provider-payload' });
+    expect(toggle).toHaveTextContent('Model is reasoning');
+    emit('mind.model.progress', 4, { stage: 'output' });
+    expect(toggle).toHaveTextContent('Provider output is arriving');
+    expect(screen.queryByText('private-provider-payload')).not.toBeInTheDocument();
+    emit('mind.working-note', 5, { displayText: 'I will check the source.' });
+    expect(screen.getByText('I will check the source.')).toBeVisible();
+    await userEvent.setup().click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    emit('mind.capability.request', 6, { displayText: 'Requested a read' });
+    emit('mind.reply', 7, { displayText: 'Here is what I found.' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('Here is what I found.')).toBeVisible();
   });
 
   it('keeps the trajectory rollup recap out of the conversation until Activity is on', async () => {
@@ -784,7 +876,7 @@ describe('MindTab', () => {
     expect(await screen.findByText('Here is the recommendation.')).toBeInTheDocument();
     expect(screen.queryByText(/Earlier I confirmed the provider switch/)).not.toBeInTheDocument();
 
-    await userEvent.setup().click(screen.getByRole('checkbox', { name: 'Activity' }));
+    await userEvent.setup().click(screen.getByRole('checkbox', { name: 'Extra history' }));
     expect(await screen.findByText(/Earlier I confirmed the provider switch/)).toBeInTheDocument();
   });
 
@@ -967,6 +1059,7 @@ describe('MindTab', () => {
     expect(thoughtStatus.querySelector('.animate-pulse')).toBeInTheDocument();
     expect(screen.getByText('~3,000 tokens')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Context/i }));
+    await user.click(await screen.findByRole('button', { name: 'Inspect context' }));
     expect(screen.getByText('4 GB / 8 GB')).toBeInTheDocument();
     // The active turn no longer hides residency behind a bare "Running now" —
     // a cold local model that has not finished loading must read differently.
@@ -978,8 +1071,11 @@ describe('MindTab', () => {
     renderTab('/cos/mind?view=context');
     expect(screen.getByRole('tab', { name: 'Context' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByRole('tab', { name: 'Memory' })).not.toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'Identity and operating prompt' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Operating playbook' })).toBeInTheDocument();
+    expect(screen.queryByText('# Effective context')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Identity', exact: true }));
     expect(screen.getByLabelText('Identity')).toHaveValue('Resident mind');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Inspect context' }));
     expect(screen.getByText('# Effective context')).toBeInTheDocument();
     expect(api.getPersistentMindContext).toHaveBeenCalledWith(expect.objectContaining({ silent: true }));
   });
@@ -1002,7 +1098,7 @@ describe('MindTab', () => {
 
   it('shares one context read across Context and Memories and mounts reflection only in Context', async () => {
     const user = userEvent.setup();
-    renderTab('/cos/mind?panel=context');
+    renderTab('/cos/mind?panel=context&contextView=inspect');
 
     expect(await screen.findByRole('heading', { name: 'Memory reflection' })).toBeInTheDocument();
     expect(api.getPersistentMindContext).toHaveBeenCalledTimes(1);
@@ -1039,7 +1135,7 @@ describe('MindTab', () => {
 
   it('resets unsaved context drafts across panels and allows dismissal when idle', async () => {
     const user = userEvent.setup();
-    renderTab('/cos/mind?panel=context');
+    renderTab('/cos/mind?panel=context&contextView=identity');
 
     const identity = await screen.findByLabelText('Identity');
     await user.clear(identity);
@@ -1074,6 +1170,7 @@ describe('MindTab', () => {
     await waitFor(() => expect(api.getPersistentMindContext).toHaveBeenCalledTimes(2));
     await user.click(screen.getByRole('tab', { name: 'Context' }));
 
+    await user.click(await screen.findByRole('button', { name: 'Inspect context' }));
     expect(await screen.findByText('# Context with new memory')).toBeInTheDocument();
   });
 

@@ -45,6 +45,7 @@ identical catalogs.
 | `catalog.js` | `catalogDdl`, `catalogUserTypesDdl`, `catalogPendingAppliesDdl` | Catalog scraps/ingredients/tags/media + user-defined types + receiver-local dependency inbox |
 | `catalogIdentity.js` | `catalogIdentityDdl` | Owner-coordinated identity receipts, durable mutation fences and canonical lookup functions |
 | `catalogIdentityViews.js` | `buildCatalogIdentityViewsDdl()` | Read-only association and revision unions retaining authoritative owner evidence |
+| `continuity.js` | `continuityDdl` | Machine-local continuity entities and shot bindings |
 | `media.js` | `mediaDdl` | Creative-director / music-video projects, mood boards, media assets, and Code Animation jobs |
 | `universes.js` | `universesDdl` | Universes, machine-local character voice profiles/renders, + universe run history |
 | `library.js` | `libraryDdl` | Authors, artists, albums, tracks |

@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { Ban, Edit3, Play, RefreshCw, Trash2, Unlock } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import toast from '../../ui/Toast';
@@ -6,9 +6,10 @@ import { forceSpawnTask, resetSpawnBudgetAndRun } from '../../../services/apiAge
 import { isDeliveryCleanupHeld, isRetryHeld } from '../../../../../server/lib/taskRetryHold.js';
 import { MAX_SPAWNS_BLOCKED_CATEGORY, hasSpawnBudgetResetPrerequisite } from '../../../../../server/lib/taskBlockCategories.js';
 
-export default function TaskItemActions({ task, agent, unconfirmed, editing, deleteConfirmation, budget, onRefresh, onRelaunch, onUnblock, unblocking, onMarkBlocked, onEdit }) {
+export default function TaskItemActions({ task, agent, unconfirmed, editing, retryWaiting, deleteConfirmation, budget, onRefresh, onRelaunch, onUnblock, unblocking, onMarkBlocked, onEdit }) {
   const { confirming, onConfirmDelete, onCancelDelete, onRequestDelete } = deleteConfirmation;
   const deleteButtonRef = useRef(null);
+  const [spawning, setSpawning] = useState(false);
   const { budgetResetAvailable, budgetResetConfirm, budgetResetting, setBudgetResetAvailable, setBudgetResetConfirm, setBudgetResetting } = budget;
   return (
     <div className="flex flex-wrap items-center justify-end gap-1 sm:gap-2 shrink-0 ml-auto basis-full sm:basis-auto">
@@ -30,21 +31,27 @@ export default function TaskItemActions({ task, agent, unconfirmed, editing, del
                 row's only recovery affordance away with it. forceSpawnTask
                 refuses a task a live agent already holds, so a click during a
                 real spawn gets an honest error rather than a duplicate run. */}
-            {task.status === 'pending' && !task.approvalRequired && !task.metadata?.preflight?.requestId && (
+            {(task.status === 'pending' || (retryWaiting && !unconfirmed)) && !task.approvalRequired && !task.metadata?.preflight?.requestId && (
               <button
+                type="button"
+                disabled={spawning}
                 onClick={async () => {
+                  setSpawning(true);
                   const result = await forceSpawnTask(task.id, { silent: true }).catch(err => {
                     if (err.code === 'SPAWN_BUDGET_EXHAUSTED') setBudgetResetAvailable(true);
                     toast.error(err.message); return null;
                   });
+                  setSpawning(false);
                   if (result?.success) toast.success(`Spawning ${task.id}`);
                   if (onRefresh) onRefresh();
                 }}
-                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-500 hover:text-port-success transition-colors"
-                title="Process now"
-                aria-label={`Process task now ${task.id}`}
+                className={retryWaiting
+                  ? 'min-h-[44px] rounded border border-port-border px-2 text-xs text-port-success hover:bg-port-border disabled:opacity-50'
+                  : 'min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-500 hover:text-port-success transition-colors'}
+                title={retryWaiting ? undefined : 'Process now'}
+                aria-label={retryWaiting ? undefined : `Process task now ${task.id}`}
               >
-                <Play size={14} aria-hidden="true" />
+                {retryWaiting ? (spawning ? 'Retrying…' : 'Retry now') : <Play size={14} aria-hidden="true" />}
               </button>
             )}
             {(task.status === 'pending' || task.status === 'blocked' || (task.status === 'in_progress' && agent?.status !== 'running')) && !task.approvalRequired
@@ -85,7 +92,7 @@ export default function TaskItemActions({ task, agent, unconfirmed, editing, del
                 blocked task, and the icon-only affordance (clicking the status
                 glyph) wasn't discoverable — the user had to go find the banner
                 at the top of the page instead. */}
-            {task.status === 'blocked' && (
+            {task.status === 'blocked' && !retryWaiting && (
               <button
                 type="button"
                 onClick={onUnblock}

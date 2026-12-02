@@ -8,6 +8,7 @@ import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage';
 import {
   describeRepositorySourcesBehind,
   primaryRepositorySource,
+  repositoryUpdateNeedsForkSync,
   repositoryForkNeedsSync,
 } from '../../lib/managedAppSources';
 import { getAppRepositorySources } from '../../services/apiApps.js';
@@ -25,7 +26,7 @@ const WRAPPER_CLS = 'shrink-0 px-3 pt-2 print:hidden';
  * swallowed by an old dismissal.
  */
 const revisionSignature = (sources = []) => sources
-  .map((source) => `${source.id}@${source.origin?.head || 'unknown'}+${source.forkVsUpstream?.behind || 0}`)
+  .map((source) => `${source.id}@${source.origin?.head || 'unknown'}+${repositoryForkNeedsSync(source) ? source.forkVsUpstream.behind : 0}+${source.forkSyncable ? source.runtimeBranchVsFork?.behind || 0 : 0}`)
   .join('|');
 
 /**
@@ -94,7 +95,7 @@ export default function EidoverseUpdateBanner({ appId, appName = 'Eidoverse Worl
   if (dismissedRevision === revision) return null;
 
   const behind = describeRepositorySourcesBehind(sources);
-  const syncFork = repositoryForkNeedsSync(primaryRepositorySource(sources));
+  const syncFork = repositoryUpdateNeedsForkSync(primaryRepositorySource(sources));
 
   const dismiss = () => {
     safeWriteStorage(dismissKey(appId), revision);
@@ -111,15 +112,21 @@ export default function EidoverseUpdateBanner({ appId, appName = 'Eidoverse Worl
           <div className="flex gap-2">
             {/* A short visible label keeps both actions on one row at 360px;
                 the accessible name still says what is being updated. */}
-            <button
-              type="button"
-              aria-label={`Update ${appName}`}
-              onClick={() => startUpdate(appId, appName, { syncFork })}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded bg-port-accent px-2 py-2 text-xs text-white hover:bg-port-accent/80 pointer-fine:lg:min-h-0 lg:py-1"
-            >
-              <Download size={13} aria-hidden="true" />
-              Update
-            </button>
+            {syncFork ? (
+              <Link to={`/apps/${appId}/git`} className="inline-flex min-h-[44px] items-center gap-1.5 rounded bg-port-accent px-2 py-2 text-xs text-white hover:bg-port-accent/80 pointer-fine:lg:min-h-0 lg:py-1">
+                Review fork sync
+              </Link>
+            ) : (
+              <button
+                type="button"
+                aria-label={`Update ${appName}`}
+                onClick={() => startUpdate(appId, appName, { syncFork: false })}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded bg-port-accent px-2 py-2 text-xs text-white hover:bg-port-accent/80 pointer-fine:lg:min-h-0 lg:py-1"
+              >
+                <Download size={13} aria-hidden="true" />
+                Update
+              </button>
+            )}
             <button
               type="button"
               onClick={dismiss}
@@ -131,7 +138,7 @@ export default function EidoverseUpdateBanner({ appId, appName = 'Eidoverse Worl
         }
       >
         Eidoverse update available — {behind.length ? `${behind.join('; ')}.` : 'new commits are waiting upstream.'}{' '}
-        Updating pulls the Worlds and Video checkouts and restarts Eidoverse.{' '}
+        {syncFork ? 'Review the GitHub branch changes before syncing the fork.' : 'Updating pulls the Worlds and Video checkouts and restarts Eidoverse.'}{' '}
         <Link to={`/apps/${appId}/git`} className="underline">Repository details</Link>
       </Banner>
     </div>

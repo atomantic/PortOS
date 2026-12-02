@@ -34,6 +34,10 @@ vi.mock('../../../services/apiNotes.js', () => ({
   searchNotes: api.searchNotes,
 }));
 
+vi.mock('../../../services/apiSystem.js', () => ({
+  recheckFolderAccessHealth: vi.fn(async () => undefined),
+}));
+
 const NotesTab = (await import('./NotesTab')).default;
 
 // jsdom has no layout engine and Tailwind is never compiled for the test run,
@@ -102,6 +106,26 @@ const renderTab = async (entry = '/brain/notes') => {
     );
   });
 };
+
+it('shows the macOS grant target and rechecks the iCloud vault read', async () => {
+  const path = '/example/bin/node';
+  const settingsUrl = 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles';
+  api.getNotesVaults.mockResolvedValueOnce([]);
+  api.detectNotesVaults.mockRejectedValueOnce(Object.assign(new Error('Denied'), {
+    code: 'MACOS_ACCESS_DENIED',
+    context: { fullDiskAccess: { launchedBy: 'launchd', paths: [path], settingsUrl } },
+  })).mockResolvedValueOnce([{ name: 'Example Vault', path: '/example/vault' }]);
+  await renderTab();
+
+  expect(screen.getByText(path)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Open Full Disk Access settings' })).toHaveAttribute('href', settingsUrl);
+  expect(screen.queryByText('No Obsidian vaults found in iCloud.')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Recheck' }));
+
+  expect(await screen.findByText('Example Vault')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Recheck' })).not.toBeInTheDocument();
+  expect(api.detectNotesVaults).toHaveBeenLastCalledWith({ silent: true });
+});
 
 describe('NotesTab header touch targets', () => {
   beforeEach(() => {
@@ -600,6 +624,28 @@ describe('NotesTab URL state and unavailable reads', () => {
     expect(screen.queryByText('Notes are unavailable')).toBeNull();
   });
 
+  it('shows Full Disk Access guidance for denied scans and rechecks without toasting', async () => {
+    api.scanNotesVault.mockRejectedValueOnce(Object.assign(new Error('macOS denied folder access.'), {
+      code: 'MACOS_ACCESS_DENIED',
+      context: { fullDiskAccess: {
+        paths: ['/example/bin/node'],
+        launchedBy: 'launchd',
+        settingsUrl: 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles',
+      } },
+    }));
+    await renderTab('/brain/notes?vault=vault-1');
+
+    expect(screen.getByText('Notes are unavailable')).toBeInTheDocument();
+    expect(screen.getByText('/example/bin/node')).toBeInTheDocument();
+    expect(mockToast.error).not.toHaveBeenCalled();
+    api.scanNotesVault.mockResolvedValueOnce({ notes: [], total: 0 });
+    fireEvent.click(screen.getByRole('button', { name: 'Recheck' }));
+    expect(await screen.findByText(/No notes yet/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Recheck' })).not.toBeInTheDocument();
+    expect(api.scanNotesVault).toHaveBeenLastCalledWith('vault-1', { folder: '', limit: 500, silent: true });
+    expect(mockToast.error).not.toHaveBeenCalled();
+  });
+
   it('does not render the previous folder when the next folder scan fails', async () => {
     const project = { ...note, path: 'Projects/project.md', name: 'project', folder: 'Projects' };
     const otherNotes = Array.from({ length: 21 }, (_, index) => ({
@@ -674,7 +720,7 @@ describe('NotesTab URL state and unavailable reads', () => {
     api.getNotesVaultTags.mockRejectedValueOnce(new Error('tags unavailable'));
     await renderTab();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Tags' })); });
-    expect(api.getNotesVaultTags).toHaveBeenCalledWith('vault-1');
+    expect(api.getNotesVaultTags).toHaveBeenCalledWith('vault-1', { silent: true });
   });
 
   it('keeps a failed note deep link open for retry instead of showing blank content', async () => {

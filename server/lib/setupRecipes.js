@@ -106,8 +106,8 @@ function embeddings(source) {
 
 function persistentMind(status) {
   if (typeof status?.applicable !== 'boolean') return 'check_unavailable';
-  if (!status.applicable) return { state: 'unavailable', detail: 'The free local Mind profile targets CPU-only hosts; configure Mind in Chief of Staff' };
-  if (status.ready) return 'configured';
+  if (status.mindConfigured) return 'configured';
+  if (!status.applicable) return { state: 'unavailable', detail: 'No local preset is recommended for this host; choose a provider in Chief of Staff' };
   return status.pending > 0 ? partly(`${status.pending} step${status.pending === 1 ? '' : 's'} left`) : 'not_set_up';
 }
 
@@ -153,7 +153,7 @@ export const SETUP_RECIPES = Object.freeze([
   recipe({ id: 'brain', title: 'Brain capture and search', group: 'Knowledge', route: '/brain/inbox', requirements: 'Built in', detect: tryIt, keywords: 'notes inbox memory capture' }),
   recipe({ id: 'notes', title: 'Notes', group: 'Knowledge', route: '/brain/notes', requirements: 'Built in', detect: tryIt, keywords: 'obsidian vault markdown' }),
   recipe({ id: 'local-embeddings', title: 'Local embeddings', group: 'Knowledge', route: '/brain/memory', requirements: 'An embedding provider for semantic search; optional', detect: embeddings, keywords: 'semantic search vector' }),
-  recipe({ id: 'persistent-mind', title: 'Persistent Mind', group: 'Knowledge', route: '/cos/mind', requirements: 'Ollama and a local instruct model on a CPU-only host; optional', detect: persistentMind, keywords: 'ollama mind memory' }),
+  recipe({ id: 'persistent-mind', title: 'Persistent Mind', group: 'Knowledge', route: '/cos/mind', requirements: 'A provider and model for Mind; optional local Splash or Ollama setup', detect: persistentMind, keywords: 'splash ollama inkling mind memory' }),
   recipe({ id: 'recovery-plan', title: 'Recovery plan', group: 'Operations', route: '/settings/backup', requirements: 'PortOS snapshots or a recorded external backup', detect: recovery, keywords: 'backup restore time machine snapshot' }),
   recipe({ id: 'federation', title: 'Connect another PortOS', group: 'Operations', route: '/instances', requirements: 'Another PortOS you own on your private network; optional', detect: counted('peers'), keywords: 'peer federation tailnet sync instances' }),
   recipe({ id: 'post', title: 'POST', group: 'Explore', explore: 'health', route: '/post/launcher', requirements: 'Built in', detect: tryIt, keywords: 'cognitive drills test' }),
@@ -164,7 +164,6 @@ export const SETUP_RECIPES = Object.freeze([
 ].map(Object.freeze));
 
 export const recipeIds = SETUP_RECIPES.map(recipe => recipe.id);
-export const SETUP_GROUPS = Object.freeze([...new Set(SETUP_RECIPES.map(recipe => recipe.group))]);
 
 export function describeRecipes(facts, onboarding) {
   return SETUP_RECIPES.map(({ detect, ...recipe }) => {

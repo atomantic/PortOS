@@ -10,7 +10,7 @@
  * existing conversation-only install never gains new authority on upgrade.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { normalizeSandboxDelegationConfig, sandboxDelegationConfigSchema } from '../sandboxDelegation.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { PR_COMPLETION_VALUES } from '../prDisposition.js';

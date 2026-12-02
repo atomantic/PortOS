@@ -6,6 +6,7 @@ import useVoiceLlmProviders from '../../hooks/useVoiceLlmProviders';
 import ChoiceChip from './ChoiceChip';
 import VoiceLlmFields from './VoiceLlmFields';
 import VoicePicker from './VoicePicker';
+import { countChannelAgentOverrides, formatChannelLlmLabel } from './useAvatarLibrary';
 
 // Suggestions only: any value the user types is kept as written.
 const SPEECH_STYLES = ['casual and brief', 'warm and gentle', 'formal and precise', 'dry and witty', 'calm and unhurried', 'upbeat and energetic'];
@@ -92,8 +93,8 @@ export default function ChannelAgentEditor({ number, agent: savedAgent = {}, def
     const trait = text.trim().toLowerCase();
     if (trait && !traits.includes(trait)) save({ traits: [...traits, trait].slice(0, TRAIT_MAX) });
   };
-  const tuned = Object.keys(agent).length > 0;
-  const brainDefault = defaults.model && defaults.model !== 'auto' ? defaults.model : `${defaults.provider || 'lmstudio'} (auto)`;
+  const tuned = countChannelAgentOverrides(agent) > 0;
+  const brainDefault = formatChannelLlmLabel(defaults.provider || 'lmstudio', defaults.model);
 
   return (
     <div role="group" aria-label={`Agent for channel ${number}`} className="flex min-w-0 flex-col gap-3 rounded-lg border border-port-border bg-port-card p-2.5">

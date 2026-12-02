@@ -224,7 +224,7 @@ describe('AppQualityScheduleForm', () => {
     await waitFor(() => expect(previewAppQualitySchedule).toHaveBeenCalled());
 
     fireEvent.click(await findEnabledByRole('button', { name: 'Reset to defaults' }));
-    await waitFor(() => expect(getAppQualitySchedule).toHaveBeenLastCalledWith(app.id, { defaults: true }));
+    await waitFor(() => expect(getAppQualitySchedule).toHaveBeenLastCalledWith(app.id, { defaults: true, silent: true }));
     await waitFor(() => expect(screen.getByLabelText('Earliest hour')).toHaveValue('0'));
     expect(screen.queryByRole('button', { name: 'Reset to defaults' })).not.toBeInTheDocument();
   });

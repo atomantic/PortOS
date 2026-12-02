@@ -59,7 +59,7 @@ export default function PipelineContinuityBible() {
   const reloadLedger = () => {
     const req = ++ledgerRequestRef.current;
     const forSeries = seriesId;
-    getContinuityBible(seriesId)
+    getContinuityBible(seriesId, { silent: true })
       .then((l) => { if (req === ledgerRequestRef.current && seriesIdRef.current === forSeries) setLedger(l); })
       .catch(() => {});
   };
@@ -96,7 +96,7 @@ export default function PipelineContinuityBible() {
     Promise.all([
       getPipelineSeries(seriesId, { silent: true }),
       getContinuityBible(seriesId, { silent: true }),
-      getContinuityBibleStatus(seriesId).catch(() => ({ active: false })),
+      getContinuityBibleStatus(seriesId, { silent: true }).catch(() => ({ active: false })),
     ])
       .then(([s, l, status]) => {
         if (canceled) return;

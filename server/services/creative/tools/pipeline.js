@@ -4,7 +4,7 @@
  * Autopilot as one orchestrated step.
  */
 
-import { z } from 'zod';
+import { z } from '../../../lib/schema/index.js';
 import { createSeries } from '../../pipeline/series.js';
 import { generateSeriesConcept } from '../../pipeline/seriesGenerate.js';
 import { generateStage } from '../../pipeline/textStages.js';

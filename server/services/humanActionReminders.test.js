@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('./brainStorage.js', () => ({ brainEvents: { on: vi.fn(), off: vi.fn() }, getThreads: vi.fn(), updateWith: vi.fn() }));
 vi.mock('./eventScheduler.js', () => ({ schedule: vi.fn(), cancel: vi.fn() }));
-vi.mock('./notifications.js', () => ({ addNotification: vi.fn(), NOTIFICATION_TYPES: { ACTION_DUE: 'action_due' } }));
+vi.mock('./notifications.js', () => ({
+  addNotification: vi.fn(), getNotifications: vi.fn(), removeByMetadata: vi.fn(),
+  NOTIFICATION_TYPES: { ACTION_DUE: 'action_due' },
+}));
 
 import {
   _fireHumanActionReminder as fireHumanActionReminder,
@@ -43,14 +46,28 @@ const step = (overrides = {}) => ({
   tags: ['human-action'], originInstanceId: ME, dueAt: '2026-10-06T19:00:00.000Z', ...overrides,
 });
 
-const depsFor = (storage) => ({
-  storage,
-  scheduler: { schedule: vi.fn(), cancel: vi.fn() },
-  addNotification: vi.fn(async () => ({})),
-  now: () => NOW,
-  instanceId: ME,
-  requeue: vi.fn(),
+const dueNotification = (threadId, dueAt, type = 'action_due') => ({
+  type, metadata: { threadId, dueAt },
 });
+
+const depsFor = (storage, notifications = []) => {
+  const records = [...notifications];
+  return {
+    storage,
+    scheduler: { schedule: vi.fn(), cancel: vi.fn() },
+    addNotification: vi.fn(async () => ({})),
+    getNotifications: vi.fn(async () => records),
+    removeByMetadata: vi.fn(async (field, value, filter = () => true) => {
+      const removed = records.filter(n => n.metadata?.[field] === value && filter(n));
+      for (const notification of removed) records.splice(records.indexOf(notification), 1);
+      return { success: true, removed: removed.length };
+    }),
+    notifications: records,
+    now: () => NOW,
+    instanceId: ME,
+    requeue: vi.fn(),
+  };
+};
 
 describe('human action reminders', () => {
   beforeEach(() => stopHumanActionReminders());
@@ -100,6 +117,76 @@ describe('human action reminders', () => {
     storage.byId.set('step-1', { ...storage.byId.get('step-1'), status: 'done' });
     await reconcileHumanActionReminders(deps);
     expect(deps.scheduler.cancel).toHaveBeenCalledWith('human-action-due:step-1');
+  });
+
+  it('withdraws reminders for closed, someday, missing, and rescheduled threads while keeping current reminders', async () => {
+    const nextDueAt = '2026-10-06T19:00:00.000Z';
+    const storage = fakeStore([
+      step({ id: 'done', status: 'done', remindedFor: '2026-10-06T17:00:00.000Z' }),
+      step({ id: 'someday', status: 'someday' }),
+      step({ id: 'moved', dueAt: nextDueAt }),
+      step({ id: 'open' }),
+    ]);
+    const deps = depsFor(storage, [
+      dueNotification('done', '2026-10-06T17:00:00.000Z'),
+      dueNotification('someday', '2026-10-06T19:00:00.000Z'),
+      dueNotification('deleted', '2026-10-06T19:00:00.000Z'),
+      dueNotification('moved', '2026-10-06T18:00:00.000Z'),
+      dueNotification('moved', nextDueAt),
+      dueNotification('open', '2026-10-06T19:00:00.000Z'),
+      dueNotification('done', '2026-10-06T17:00:00.000Z', 'other'),
+    ]);
+
+    await reconcileHumanActionReminders(deps);
+
+    expect(deps.notifications).toEqual([
+      dueNotification('moved', nextDueAt),
+      dueNotification('open', '2026-10-06T19:00:00.000Z'),
+      dueNotification('done', '2026-10-06T17:00:00.000Z', 'other'),
+    ]);
+  });
+
+  it('removes several pre-existing reminders for terminal threads during boot reconciliation', async () => {
+    const storage = fakeStore([
+      step({ id: 'done-a', status: 'done' }),
+      step({ id: 'done-b', status: 'archived' }),
+    ]);
+    const deps = depsFor(storage, [
+      dueNotification('done-a', '2026-10-06T19:00:00.000Z'),
+      dueNotification('done-b', '2026-10-06T19:00:00.000Z'),
+      dueNotification('done-b', '2026-10-06T20:00:00.000Z'),
+    ]);
+
+    await reconcileHumanActionReminders(deps);
+
+    expect(deps.notifications).toEqual([]);
+  });
+
+  it('does not withdraw reminders when the thread list read fails', async () => {
+    const storage = fakeStore([step({ status: 'done' })]);
+    storage.getThreads.mockRejectedValueOnce(new Error('thread store unavailable'));
+    const deps = depsFor(storage, [dueNotification('step-1', '2026-10-06T19:00:00.000Z')]);
+
+    await expect(reconcileHumanActionReminders(deps)).rejects.toThrow('thread store unavailable');
+
+    expect(deps.removeByMetadata).not.toHaveBeenCalled();
+    expect(deps.notifications).toHaveLength(1);
+  });
+
+  it('fires a replacement reminder when the rescheduled due time arrives', async () => {
+    const nextDueAt = '2026-10-06T19:00:00.000Z';
+    const storage = fakeStore([step({ dueAt: nextDueAt })]);
+    const deps = depsFor(storage, [dueNotification('step-1', '2026-10-06T18:00:00.000Z')]);
+    await reconcileHumanActionReminders(deps);
+    expect(deps.notifications).toEqual([]);
+
+    deps.now = () => Date.parse(nextDueAt);
+    await reconcileHumanActionReminders(deps);
+
+    expect(deps.addNotification).toHaveBeenCalledTimes(1);
+    expect(deps.addNotification).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'action_due', metadata: { threadId: 'step-1', dueAt: nextDueAt },
+    }));
   });
 
   it('notifies once when the timer and a catch-up fire for the same step', async () => {

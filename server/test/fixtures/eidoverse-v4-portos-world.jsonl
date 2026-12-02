@@ -1,0 +1,9 @@
+{"seq":0,"ts":1785728027101,"actor":"world","verb":"genesis","args":{"v":1,"dialect":"eidoverse-log"}}
+{"seq":1,"ts":1785728027101,"actor":"world","verb":"grant","args":{"id":"fixture-human","sub":"human:discord:123456789012345678","role":"owner"}}
+{"seq":2,"ts":1785728027102,"actor":"fixture-human","verb":"grant","args":{"id":"fixture-cos","sub":"agent:token:fixture-cos","role":"owner"}}
+{"seq":3,"ts":1785728027103,"actor":"fixture-cos","verb":"spawn","args":{"id":"portos-design-v2-city-surface","lib":"eidoverse/assets/models/fixture.glb","pos":[0,0,0],"yaw":0,"scale":1,"placer":{"id":"fixture-cos","sub":"agent:token:fixture-cos"}}}
+{"seq":4,"ts":1785728027104,"actor":"fixture-cos","verb":"comp","args":{"id":"portos-design-v2-city-surface","type":"portos","data":{"schemaVersion":1,"managedBy":"portos","kind":"architecture"}}}
+{"seq":5,"ts":1785728027105,"actor":"fixture-cos","verb":"comp","args":{"id":"portos-design-v2-city-surface","type":"label","data":{"name":"Example display label"}}}
+{"seq":6,"ts":1785728027106,"actor":"fixture-human","verb":"spawn","args":{"id":"portos-design-v2-unrelated","lib":"eidoverse/assets/models/fixture.glb","pos":[3,0,0],"placer":{"id":"fixture-human","sub":"human:discord:123456789012345678"}}}
+{"seq":7,"ts":1785728027107,"actor":"fixture-human","verb":"comp","args":{"id":"portos-design-v2-unrelated","type":"portos","data":{"schemaVersion":1,"managedBy":"portos","kind":"architecture"}}}
+{"seq":8,"ts":1785728027108,"actor":"fixture-human","verb":"comp","args":{"id":"portos-design-v2-unrelated","type":"label","data":{"name":"Example display label"}}}

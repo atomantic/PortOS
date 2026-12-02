@@ -186,7 +186,7 @@ describe('MorseTrainer training log integration', () => {
 
   it('fetches 30-day training stats on mount and renders the streak summary', async () => {
     const { container } = await renderMorse({ mode: null, onSelectMode: vi.fn() });
-    expect(getTrainingStats).toHaveBeenCalledWith(30);
+    expect(getTrainingStats).toHaveBeenCalledWith(30, { silent: true });
     await waitFor(() => {
       expect(container.textContent).toContain('Training streak: 3d');
     });

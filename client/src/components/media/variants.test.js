@@ -52,6 +52,17 @@ describe('computeImageVariantGroup', () => {
     ]);
   });
 
+  it('labels a graded sibling and its clean distinctly after gallery normalization', () => {
+    const original = normalizeImage({ filename: 'a.png', autoCleaned: true, cleanLevel: 'aggressive' });
+    const graded = normalizeImage({ filename: 'b.png', cleanedFrom: 'a.png', filmLookFrom: 'a.png' });
+    const cleaned = normalizeImage({
+      filename: 'c.png', cleanedFrom: 'a.png', filmLookFrom: 'a.png', cleanLevel: 'resize-squeeze',
+    });
+    const result = computeImageVariantGroup(cleaned, [original, graded, cleaned]);
+    expect(result.group.map(entry => entry.label)).toEqual(['Original', 'Film look', 'Cleaned (resize-squeeze)']);
+    expect(result.active.item).toBe(cleaned);
+  });
+
   it('orders light before aggressive when both legacy clean variants exist', () => {
     const orig = img('a.png');
     const aggressive = img('a_clean-aggressive.png', { cleanedFrom: 'a.png', cleanLevel: 'aggressive' });

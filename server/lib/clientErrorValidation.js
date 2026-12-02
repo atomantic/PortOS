@@ -4,7 +4,7 @@
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 // Browser-emitted error reports (window.onerror + unhandledrejection).
 // The field caps here are outer bounds — anything bigger is a runaway producer

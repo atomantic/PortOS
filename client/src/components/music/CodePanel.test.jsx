@@ -179,6 +179,33 @@ describe('<CodePanel>', () => {
     expect(form.get('title')).toBe('Night Drive');
   });
 
+  it('keeps unsaved Designer code when a render gives its draft an ID', async () => {
+    const creation = Promise.withResolvers();
+    const resolveTrackId = vi.fn(() => creation.promise);
+    const panel = (id) => <CodePanel trackId={id} resolveTrackId={resolveTrackId} />;
+    const { rerender } = render(panel(''));
+    posted = vi.spyOn(frame().contentWindow, 'postMessage');
+    await fromFrame({ type: 'ready' });
+    fireEvent.change(screen.getByLabelText('Strudel code'), { target: { value: CODE } });
+    expect(resolveTrackId).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Save as take/ }));
+    expect(resolveTrackId).toHaveBeenCalledTimes(1);
+    expect(posted).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'record' }), '*');
+
+    await act(async () => {
+      rerender(panel('track-designer'));
+      creation.resolve('track-designer');
+    });
+    expect(screen.getByLabelText('Strudel code')).toHaveValue(CODE);
+    expect(JSON.parse(window.localStorage.getItem('portos.musicDesigner.strudelCode'))).toMatchObject({
+      trackId: 'track-designer', code: CODE,
+    });
+    const { recordingId } = posted.mock.lastCall[0];
+    expect(posted.mock.lastCall[0]).toMatchObject({ type: 'record', recordingId: expect.any(Number) });
+    await fromFrame({ type: 'recorded', wav: new ArrayBuffer(64), durationSec: 4, recordingId });
+    await waitFor(() => expect(renderTrackCode).toHaveBeenCalledWith('track-designer', expect.any(FormData), { silent: true }));
+  });
+
   it('scores an animation at the film length, creating its soundtrack track on the first save', async () => {
     const resolveTrackId = vi.fn(async () => 'soundtrack-track');
     await mountReady({ trackId: null, draftKey: 'code-animation:job-1', resolveTrackId, description: '', title: '', scene: 'Boot sequence', fixedLengthSec: 20 });

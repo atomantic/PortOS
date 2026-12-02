@@ -58,7 +58,8 @@ const mergePrMock = vi.fn();
 vi.mock('../git/prs.js', () => ({ mergePR: (...args) => mergePrMock(...args) }));
 const notifyMock = vi.fn(async () => ({ id: 'notification-1' }));
 vi.mock('../notifications.js', () => ({
-  addNotification: (...args) => notifyMock(...args),
+  replaceByMetadata: (_field, _value, note) => notifyMock(note),
+  removeByMetadata: async () => {},
   NOTIFICATION_TYPES: { AGENT_WARNING: 'agent_warning' },
   PRIORITY_LEVELS: { HIGH: 'high' },
 }));
@@ -256,7 +257,7 @@ describe('pending-merge handoff', () => {
   });
 
   it.each(['checkout-branch-changed', 'active-owner'])(
-    'holds an unresolved completed recovery after one final retirement attempt: %s', async reason => {
+    'retains custody and retries retirement after completed recovery: %s', async reason => {
       await handedOff();
       f.tasks['task-agent-1'].status = 'completed';
       f.pr.state = 'MERGED';
@@ -274,15 +275,16 @@ describe('pending-merge handoff', () => {
         status: 'held', reason, recoveryTaskId: 'cleanup-recovery', recoveryCompleted: true,
       });
 
-      // Completion is not proof of preservation. Later sweeps keep the same
-      // owner and refusal, even when the final attempt found a transient reason.
-      for (let sweep = 0; sweep < 2; sweep += 1) {
-        pending()[0].cleanup.retryAt = 0;
-        await processPendingMergePrs(f.apps.get('app1'));
-      }
-      expect(pending()).toHaveLength(1);
-      expect(pending()[0].cleanup.status).toBe('held');
+      await processPendingMergePrs(f.apps.get('app1'));
       expect(cleanupMock).toHaveBeenCalledTimes(2);
+
+      pending()[0].cleanup.retryAt = 0;
+      await processPendingMergePrs(f.apps.get('app1'));
+      expect(pending()).toHaveLength(1);
+      expect(pending()[0].cleanup).toMatchObject({
+        status: 'held', reason, recoveryTaskId: 'cleanup-recovery', recoveryCompleted: true,
+      });
+      expect(cleanupMock).toHaveBeenCalledTimes(3);
       expect(addTask).toHaveBeenCalledTimes(1);
       expect(mergePrMock).not.toHaveBeenCalled();
     },

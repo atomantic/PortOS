@@ -9,6 +9,7 @@
 import { open, readFile, readdir, stat } from 'fs/promises';
 import { basename, dirname } from 'path';
 import { appendFileGuarded, atomicWrite, ensureDir, sleep } from './fileCore.js';
+import { codedError } from './codedError.js';
 import { createFileWriteQueue } from './fileWriteQueue.js';
 
 const isWindows = () => process.platform === 'win32';
@@ -244,9 +245,10 @@ async function readWithSwapRetry(filePath, encoding = 'utf-8') {
  * @param {Object} options
  * @param {boolean} [options.allowArray=true]
  * @param {boolean} [options.logError=true]
- * @returns {Promise<{ ok: boolean, value: * }>}
+ * @param {boolean} [options.includeReadErrorCode=false] - Include the native code on filesystem read failures
+ * @returns {Promise<{ ok: boolean, value: *, readErrorCode?: string }>}
  */
-export async function readJSONFileStrict(filePath, defaultValue = null, { allowArray = true, logError = true } = {}) {
+export async function readJSONFileStrict(filePath, defaultValue = null, { allowArray = true, logError = true, includeReadErrorCode = false } = {}) {
   let content;
   try {
     content = await readWithSwapRetry(filePath);
@@ -258,7 +260,7 @@ export async function readJSONFileStrict(filePath, defaultValue = null, { allowA
     if (logError) {
       console.warn(`⚠️ Failed to read file ${filePath}: ${err.message}`);
     }
-    return { ok: false, value: defaultValue };
+    return { ok: false, value: defaultValue, ...(includeReadErrorCode && { readErrorCode: err.code }) };
   }
 
   // Mirror safeJSONParse's noisy-output extraction here (its array check keys off
@@ -464,7 +466,7 @@ export function createCachedStore(filePath, defaultValue, { ttl = 2000, context 
     // Strict: a present-but-unreadable file must reject, not read as the default and be overwritten by the next write.
     const { ok, value } = await readJSONFileStrict(filePath, null, { logError: true });
     if (!ok) {
-      throw new Error(`Unreadable JSON file: ${filePath}${context ? ` (${context})` : ''}`);
+      throw codedError(`Unreadable JSON file: ${filePath}${context ? ` (${context})` : ''}`, 'UNREADABLE_JSON_FILE');
     }
     // A serialized write may have landed mid-read; keep the newer cache.
     if (readSeq !== writeSeq) return cache === null ? load() : cache;

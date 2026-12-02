@@ -1,5 +1,6 @@
+import TakeMediaImage from './TakeMediaImage.jsx';
 import { currentPlateEvidence } from '../../../../server/lib/musicVideo/musicVideoPlateEvidence.js';
-import { sceneTakeList, takeThumbUrl } from '../../lib/musicVideoTakes.js';
+import { sceneTakeList } from '../../lib/musicVideoTakes.js';
 
 /**
  * Short verdict of a frame take's current plate check, or null when no check has
@@ -35,7 +36,7 @@ export default function PlateComparison({ scene, project = null, frames = true }
           const selected = take.assetId === scene.referenceImageId;
           return (
             <li key={take.assetId} className={`${frames ? 'w-48' : 'w-56'} shrink-0 space-y-1`}>
-              {frames && <img src={takeThumbUrl(take)} alt={`${selected ? 'Selected' : 'Candidate'} plate`} className="aspect-video w-full rounded object-cover" loading="lazy" />}
+              {frames && <TakeMediaImage take={take} alt={`${selected ? 'Selected' : 'Candidate'} plate`} className="aspect-video w-full rounded object-cover" loading="lazy" />}
               <p className="text-xs font-medium break-words">{selected ? 'Selected' : 'Candidate'} · {evidence?.verdict === 'pass' ? 'Ready' : evidence?.verdict === 'fail' ? 'Requirements unmet' : 'Unverified'}</p>
               {!evidence && <p className="text-xs text-port-warning">{take.plateEvidence ? 'Shot requirements changed. Review this plate again.' : 'Production has not reviewed this plate.'}</p>}
               {evidence && <ul className="space-y-1 text-[11px]">

@@ -12,8 +12,8 @@
 // tablist, labels kept for screen readers — with chevrons at whichever edge is
 // still scrollable. The same chevrons show on a labelled underline or pills
 // strip at every width: padding usually clips that row after a whole word, so
-// the cut is not a cue that more tabs exist (#12593). `filter` chip rows are
-// left alone. That is a deliberate product preference over a `<select>`
+// the cut is not a cue that more tabs exist (#12593). `filter` chip rows wrap
+// instead. Compact icons are a deliberate product preference over a `<select>`
 // (#7283 swapped to one and it reads as a form control, not navigation): icons
 // keep every destination one tap away and keep the bar looking like a nav.
 // A tab list where any tab has no icon has nothing to render in that row and
@@ -39,7 +39,7 @@
 // static `aria-labelledby="tab-<id>"` — dropping the id would dangle THAT
 // reference instead. `t.trailing` is an optional ReactNode rendered after the
 // count (e.g. PipelineIssue's per-stage status dot).
-import { useRef, useEffect, useState, useCallback } from 'react';
+import { useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
 import { ChevronLeft, ChevronRight, Loader2 } from '../icons';
 import usePrefersReducedMotion from '../../hooks/usePrefersReducedMotion';
 
@@ -78,6 +78,8 @@ export default function TabPills({
   // on resize or a tab-count change — reading `scrollWidth` per scroll event
   // would force a layout flush on every frame of a momentum scroll.
   const maxScrollRef = useRef(0);
+  const [hasOverflow, setHasOverflow] = useState(false);
+  const lastRevealOverflow = useRef(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
   const enabledTabIndexes = visibleTabs
@@ -94,25 +96,8 @@ export default function TabPills({
   // whole bar rather than rendering a gap the user can't aim at.
   const iconRow = mobileCompact && visibleTabs.every((t) => t.icon);
   const selectFallback = mobileCompact && !iconRow;
-  // Filter chip rows are not a scroll strip. Every other bar, including the
-  // compact icon row of any variant, gets the overflow measure and chevrons.
-  const scrollCue = iconRow || variant !== 'filter';
-
-  // Reveal only inside the horizontal tab strip. scrollIntoView also scrolls
-  // ancestors, pulling a mobile page away from its task form/content.
-  useEffect(() => {
-    const tab = tabRefs.current[activeIndex];
-    const strip = tab?.parentElement;
-    if (!strip || variant === 'filter') return;
-    const bounds = strip.getBoundingClientRect();
-    const tabBounds = tab.getBoundingClientRect();
-    const left = bounds.left + strip.clientLeft;
-    const right = left + strip.clientWidth;
-    const delta = tabBounds.left < left
-      ? tabBounds.left - left
-      : Math.max(0, tabBounds.right - right);
-    if (delta) strip.scrollBy({ left: delta, behavior: scrollBehavior });
-  }, [activeTab, activeIndex, variant, scrollBehavior]);
+  // Filter chips wrap. Tab strips, including compact icon rows, use chevrons.
+  const scrollCue = variant !== 'filter';
 
   // Scroll path: position only, against the cached extent.
   const syncPosition = useCallback(() => {
@@ -127,11 +112,37 @@ export default function TabPills({
   const measure = useCallback(() => {
     const strip = stripRef.current;
     if (!strip) return;
-    maxScrollRef.current = strip.scrollWidth - strip.clientWidth;
+    const { scrollWidth, clientWidth } = strip;
+    maxScrollRef.current = scrollWidth - clientWidth;
+    // Measure against the whole bar so the chevron slots cannot cause overflow.
+    setHasOverflow(scrollWidth > Math.max(clientWidth, strip.parentElement.clientWidth));
     syncPosition();
   }, [syncPosition]);
 
-  useEffect(() => { if (scrollCue) measure(); }, [scrollCue, measure, visibleTabs.length]);
+  useLayoutEffect(() => {
+    if (scrollCue) measure();
+  }, [scrollCue, measure, visibleTabs.length, variant, hasOverflow]);
+
+  // Fit the selected tab after the chevron slots change the strip width,
+  // before painting. User scrolling changes only chevron visibility.
+  // scrollIntoView would also move ancestors, including the page itself.
+  useLayoutEffect(() => {
+    const tab = tabRefs.current[activeIndex];
+    const strip = stripRef.current;
+    if (!scrollCue || !tab || !strip?.clientWidth) return;
+    const behavior = lastRevealOverflow.current === hasOverflow ? scrollBehavior : 'instant';
+    lastRevealOverflow.current = hasOverflow;
+    const tabBounds = tab.getBoundingClientRect();
+    const left = strip.getBoundingClientRect().left + strip.clientLeft;
+    const right = left + strip.clientWidth;
+    const delta = tabBounds.left < left
+      ? tabBounds.left - left
+      : Math.max(0, tabBounds.right - right);
+    if (delta) {
+      strip.scrollBy({ left: delta, behavior });
+      if (behavior === 'instant') syncPosition();
+    }
+  }, [activeTab, activeIndex, variant, scrollCue, scrollBehavior, hasOverflow, syncPosition]);
 
   useEffect(() => {
     const strip = stripRef.current;
@@ -143,7 +154,7 @@ export default function TabPills({
     // be one of them or maxScrollRef stays stale and the chevron never appears.
     for (const child of strip.children) observer.observe(child);
     return () => observer.disconnect();
-  }, [scrollCue, measure, visibleTabs.length]);
+  }, [scrollCue, measure, variant, visibleTabs.length]);
 
   const scrollStrip = (direction) => {
     const strip = stripRef.current;
@@ -216,14 +227,14 @@ export default function TabPills({
   // beside the select.
   const withArrows = (strip) => (scrollCue ? (
     <div className={`${selectFallback ? 'hidden sm:flex' : 'flex'} min-w-0 items-stretch ${variant === 'underline' ? 'border-b border-port-border' : ''} ${className}`}>
-      {canScrollLeft && (
-        <button type="button" onClick={() => scrollStrip(-1)} aria-label="Scroll tabs left" className={ARROW_CLASS}>
+      {hasOverflow && (
+        <button type="button" onClick={() => scrollStrip(-1)} aria-label="Scroll tabs left" aria-hidden={!canScrollLeft} disabled={!canScrollLeft} className={`${ARROW_CLASS} ${canScrollLeft ? '' : 'invisible'}`}>
           <ChevronLeft size={18} />
         </button>
       )}
       {strip}
-      {canScrollRight && (
-        <button type="button" onClick={() => scrollStrip(1)} aria-label="Scroll tabs right" className={ARROW_CLASS}>
+      {hasOverflow && (
+        <button type="button" onClick={() => scrollStrip(1)} aria-label="Scroll tabs right" aria-hidden={!canScrollRight} disabled={!canScrollRight} className={`${ARROW_CLASS} ${canScrollRight ? '' : 'invisible'}`}>
           <ChevronRight size={18} />
         </button>
       )}
@@ -239,7 +250,7 @@ export default function TabPills({
           <div
             ref={stripRef}
             onScroll={scrollCue ? syncPosition : undefined}
-            className={`${selectFallback && !scrollCue ? 'hidden sm:flex' : 'flex'} ${scrollCue ? 'min-w-0 flex-1' : `shrink-0 ${className}`} items-center gap-1 bg-port-card border border-port-border rounded p-1 overflow-x-auto scrollbar-hide touch-pan-x`}
+            className={`${selectFallback && isFilter ? 'hidden sm:flex' : 'flex'} ${isFilter ? `min-w-0 max-w-full flex-wrap ${className}` : 'min-w-0 flex-1 overflow-x-auto scrollbar-hide touch-pan-x'} items-center gap-1 bg-port-card border border-port-border rounded p-1`}
             role={isFilter ? 'group' : 'tablist'}
             aria-label={ariaLabel}
           >
@@ -262,7 +273,7 @@ export default function TabPills({
                   disabled={t.disabled}
                   onClick={() => onChange(t.id)}
                   onKeyDown={!isFilter ? (event) => handleTabKeyDown(event, index) : undefined}
-                  className={`flex items-center ${stretch ? 'flex-1 min-w-0 justify-center' : 'shrink-0'} ${iconRow ? 'max-sm:justify-center max-sm:min-w-[44px] max-sm:min-h-[44px]' : ''} ${sz.gap} ${sz.padding} ${isFilter ? 'pointer-coarse:min-h-11' : ''} rounded ${sz.text} transition-colors whitespace-nowrap ${
+                  className={`flex items-center ${stretch ? 'flex-1 min-w-0 justify-center' : 'shrink-0'} ${iconRow ? 'max-sm:justify-center max-sm:min-w-[44px] max-sm:min-h-[44px]' : ''} ${sz.gap} ${sz.padding} ${isFilter ? 'max-w-full pointer-coarse:min-h-11 whitespace-normal [overflow-wrap:anywhere]' : 'whitespace-nowrap'} rounded ${sz.text} transition-colors ${
                     active
                       ? 'bg-port-accent/20 text-port-accent border border-port-accent/40'
                       : 'text-gray-300 hover:bg-port-bg border border-transparent'

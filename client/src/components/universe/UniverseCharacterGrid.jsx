@@ -22,13 +22,16 @@ function UniverseCharacterCard({ entry, ingredient, unavailable, to, context, on
   }, [jobId, status, filename, error, entry.id, context]);
   const blocked = unavailable || ingredient.sharedIdentity?.writable === false || ingredient.payload?.locked === true;
   return <CharacterCard ingredient={ingredient} unavailable={unavailable} to={to} onUpdated={onUpdated}
-    actions={locking => <CharacterActions name={entry.name} disabled={blocked || locking} renderDisabled={unavailable || ingredient.sharedIdentity?.writable === false || locking} busy={!!context.refiningId || !!context.expandingId} rendering={!!jobId}
-      onRender={context.kind.descFor(entry).trim() ? () => context.onRender(entry) : null}
-      onRefine={context.onRefine ? () => context.onRefine(entry.id) : null}
-      onExpand={context.onExpandCharacter ? () => context.onExpandCharacter(entry.id) : null}
-      onDescribe={context.onDescribeImages ? () => context.onDescribeImages(entry) : null}
-      onCorrect={context.onCorrectFromImage ? () => context.onCorrectFromImage(entry) : null}
-      onRemove={context.onRemoveEntry ? () => context.onRemoveEntry(entry.id) : null} />} />;
+    actions={locking => <>
+      {context.refineError?.entryId === entry.id && <p role="alert" className="text-xs text-port-error">{context.refineError.message}</p>}
+      <CharacterActions name={entry.name} disabled={blocked || locking} renderDisabled={unavailable || ingredient.sharedIdentity?.writable === false || locking} busy={!!context.refiningId || !!context.expandingId} rendering={!!jobId}
+        onRender={context.kind.descFor(entry).trim() ? () => context.onRender(entry) : null}
+        onRefine={context.onRefine ? () => context.onRefine(entry.id) : null}
+        onExpand={context.onExpandCharacter ? () => context.onExpandCharacter(entry.id) : null}
+        onDescribe={context.onDescribeImages ? () => context.onDescribeImages(entry) : null}
+        onCorrect={context.onCorrectFromImage ? () => context.onCorrectFromImage(entry) : null}
+        onRemove={context.onRemoveEntry ? () => context.onRemoveEntry(entry.id) : null} />
+    </>} />;
 }
 
 export default function UniverseCharacterGrid({ context }) {

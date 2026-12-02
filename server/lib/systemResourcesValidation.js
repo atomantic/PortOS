@@ -1,6 +1,6 @@
 // Zod request schemas for the system resources routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 
 export const duplicatePairsSchema = z.object({

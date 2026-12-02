@@ -32,7 +32,7 @@ const RUNS_DIR = PATHS.runs;
  *   The memories whose text went into the prompt. Always stored (empty list
  *   when none) so a missing field only ever means a pre-upgrade record.
  */
-export async function createAgentRun({ agentId, task, model, effort, provider, workspacePath, appName, injectedMemories, executionOptions }) {
+export async function createAgentRun({ agentId, task, model, effort, provider, workspacePath, appName, injectedMemories, executionOptions, dependencyState }) {
   const runId = uuidv4();
   const runDir = join(RUNS_DIR, runId);
 
@@ -44,6 +44,7 @@ export async function createAgentRun({ agentId, task, model, effort, provider, w
     id: runId,
     type: 'ai',
     source: 'cos-agent',
+    ...(dependencyState && { dependencyState }),
     ...(executionOptions ? { executionOptions } : {}),
     ...(effort ? { effort } : {}),
     agentId,

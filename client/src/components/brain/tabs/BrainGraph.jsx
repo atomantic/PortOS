@@ -341,7 +341,7 @@ export default function BrainGraph() {
       // Refresh the missing-embeddings count and reload the current view to pick
       // up the new edges.
       loadEmbeddingStatus();
-      const fresh = await getBrainGraph(focusAtStart ? { focus: focusAtStart } : {}).catch(() => null);
+      const fresh = await getBrainGraph(focusAtStart ? { focus: focusAtStart } : {}, { silent: true }).catch(() => null);
       if (fresh && viewAtStart === viewRequest.current) setGraphData(fresh);
     }
   };

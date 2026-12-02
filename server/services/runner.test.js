@@ -53,6 +53,14 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
 vi.mock('fs/promises', () => ({
   writeFile: vi.fn().mockResolvedValue(undefined),
   readFile: vi.fn().mockResolvedValue('{}'),
+  mkdtemp: vi.fn(async () => join(TEST_WORKSPACE, '.example-opencode-cwd')),
+  rm: vi.fn().mockResolvedValue(undefined),
+  stat: vi.fn().mockResolvedValue({}),
+}));
+
+vi.mock('../lib/provider/restrictedOpenCodeCli.js', async (original) => ({
+  ...await original(),
+  restrictedOpenCodeExecutable: vi.fn(),
 }));
 
 // The Ollama-backed spawn path reaches a real localhost daemon otherwise; its own
@@ -68,10 +76,11 @@ vi.mock('./visionCli.js', () => ({ prepareCliVisionRun: vi.fn(async () => ({
 })) }));
 
 const { spawn } = await import('../lib/childProcess.js');
-const { writeFile, readFile } = await import('fs/promises');
+const { writeFile, readFile, rm } = await import('fs/promises');
 const { atomicWrite, tryReadFile } = await import('../lib/fileUtils.js');
 const runner = await import('./runner.js');
 const { analyzeError, ERROR_CATEGORIES } = await import('../lib/aiToolkit/errorDetection.js');
+const { restrictedOpenCodeExecutable } = await import('../lib/provider/restrictedOpenCodeCli.js');
 
 // Windows takes killProcessTree's tree-wide `taskkill /T` branch instead, so
 // `needsProcessGroup` is false there and these sites spawn attached. The policy
@@ -492,6 +501,36 @@ describe('executeCliRun — Codex response channel', () => {
 });
 
 describe('executeCliRun — headless response text', () => {
+  it('passes AWS session credentials to the selected Pi Bedrock model', async () => {
+    const child = makeChild();
+    spawn.mockReturnValueOnce(child);
+    vi.stubEnv('AWS_ACCESS_KEY_ID', 'example-access-id');
+    vi.stubEnv('AWS_SECRET_ACCESS_KEY', 'example-secret');
+    vi.stubEnv('AWS_SESSION_TOKEN', 'example-session');
+    vi.stubEnv('OPENAI_API_KEY', 'example-unrelated-key');
+    const defaultModel = 'amazon-bedrock/amazon.nova-2-lite-v1:0';
+    try {
+      await executeCliRun({
+        runId: 'headless-pi-bedrock',
+        provider: { id: 'pi-cli', command: 'pi', type: 'cli', args: [], defaultModel },
+        prompt: 'Return JSON', workspacePath: TEST_WORKSPACE, onComplete: vi.fn(),
+      });
+      child.emit('close', 0);
+      await flushMicrotasks();
+      const [command, args, { env }] = spawn.mock.lastCall;
+      expect(command).toBe('pi');
+      expect(args).toContain(defaultModel);
+      expect(env).toMatchObject({
+        AWS_ACCESS_KEY_ID: 'example-access-id',
+        AWS_SECRET_ACCESS_KEY: 'example-secret',
+        AWS_SESSION_TOKEN: 'example-session',
+      });
+      expect(env.OPENAI_API_KEY).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it.each([
     ['antigravity-cli', 'agy'],
     ['grok-cli', 'grok'],
@@ -595,7 +634,19 @@ describe('executeCliRun — Claude response channel', () => {
 });
 
 describe('executeCliRun — tool-free OpenCode', () => {
+  it('refuses a restricted run before spawning when its binary is incompatible', async () => {
+    restrictedOpenCodeExecutable.mockResolvedValueOnce(null);
+    await expect(executeCliRun({
+      runId: 'incompatible-html-page',
+      provider: { id: 'opencode-mtplx', command: 'opencode', type: 'cli', mtplxBacked: true },
+      prompt: 'One-shot text', workspacePath: TEST_WORKSPACE, toolFree: true, isolateMtplxOpenCode: true,
+    })).rejects.toMatchObject({ status: 409, code: 'HTML_PAGES_OPENCODE_INCOMPATIBLE' });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
   it('disables tools for the selected MTPLX model and returns only the answer', async () => {
+    const executable = '/example/bin/opencode';
+    restrictedOpenCodeExecutable.mockResolvedValueOnce(executable);
     const child = makeChild();
     spawn.mockReturnValueOnce(child);
     const onComplete = vi.fn();
@@ -625,8 +676,10 @@ describe('executeCliRun — tool-free OpenCode', () => {
       prompt, workspacePath: TEST_WORKSPACE, toolFree: true, isolateMtplxOpenCode: true, onComplete,
     });
 
-    const [command, args, { env }] = spawn.mock.calls[0];
-    expect(command).toBe('opencode');
+    const [command, args, { cwd, env }] = spawn.mock.calls[0];
+    expect(command).toBe(executable);
+    expect(cwd).not.toBe(TEST_WORKSPACE);
+    expect(env.PWD).toBe(cwd);
     expect(args).toEqual(['run', '--pure', '--agent', 'build', '--variant', 'low', '-m', model]);
     expect(JSON.parse(env.OPENCODE_PERMISSION)).toBe('deny');
     expect(env.OPENCODE_CONFIG).toBeUndefined();
@@ -646,8 +699,7 @@ describe('executeCliRun — tool-free OpenCode', () => {
     child.stderr.emit('data', Buffer.from(diagnostics));
     child.stdout.emit('data', Buffer.from(page));
     child.emit('close', 0);
-    await flushMicrotasks();
-    expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({ success: true, text: page }));
+    await vi.waitFor(() => expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({ success: true, text: page })));
     expect(writeFile).toHaveBeenCalledWith(expect.stringContaining('output.txt'), diagnostics + page);
   });
 
@@ -666,6 +718,34 @@ describe('executeCliRun — tool-free OpenCode', () => {
     expect(spawn.mock.calls[0][2].env.OPENCODE_CONFIG).toBe('/example/opencode.json');
     child.emit('close', 0);
     await flushMicrotasks();
+  });
+
+  it('logs a home removal failure once and preserves the successful result', async () => {
+    restrictedOpenCodeExecutable.mockResolvedValueOnce('/example/bin/opencode');
+    const child = makeChild();
+    const onComplete = vi.fn();
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    spawn.mockReturnValueOnce(child);
+    rm.mockImplementation(async (path) => {
+      if (path.endsWith(join('html-page-cleanup-failure', 'opencode'))) throw Object.assign(new Error('cannot remove'), { code: 'EACCES' });
+    });
+    try {
+      await executeCliRun({
+        runId: 'html-page-cleanup-failure',
+        provider: {
+          id: 'opencode-mtplx', command: 'opencode', type: 'cli', mtplxBacked: true,
+          models: ['mtplx/example'], args: ['run', '-m', 'mtplx/example'],
+        },
+        prompt: 'One-shot text', workspacePath: TEST_WORKSPACE, toolFree: true, isolateMtplxOpenCode: true, onComplete,
+      });
+      child.emit('close', 0);
+      await flushMicrotasks();
+      expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({ success: true }));
+      expect(errorLog).toHaveBeenCalledExactlyOnceWith('❌ Failed to remove isolated OpenCode home: EACCES');
+    } finally {
+      rm.mockResolvedValue(undefined);
+      errorLog.mockRestore();
+    }
   });
 });
 
@@ -777,13 +857,14 @@ describe('executeCliRun — wall-clock timeout classification', () => {
   // Codex echoes the entire prompt to stdout, so one word of story prose
   // ("credit") filed a 5-minute timeout as `quota-exceeded`, benching a healthy
   // provider and spawning an investigation task.
-  it('classifies its own timeout kill as a timeout instead of scanning story text', async () => {
+  it.each([true, false])('classifies its own timeout with failure reporting enabled=%s', async (reports) => {
     const child = makeChild();
     spawn.mockReturnValue(child);
     const onRunFailed = vi.fn();
+    const onRunUnreported = vi.fn();
     setAIToolkit(fakeToolkit({ analyzeError }), {
       dataDir: '/tmp/test-runner',
-      hooks: { onRunFailed },
+      hooks: { onRunFailed, onRunUnreported },
     });
     const onComplete = vi.fn();
     const provider = {
@@ -797,6 +878,7 @@ describe('executeCliRun — wall-clock timeout classification', () => {
 
     await executeCliRun({
       runId: 'run-cli-timeout',
+      ...(reports ? {} : { reportFailure: false }),
       provider,
       prompt: 'A story about a designer who sends the work on without demanding credit.',
       workspacePath: TEST_WORKSPACE,
@@ -823,6 +905,8 @@ describe('executeCliRun — wall-clock timeout classification', () => {
       }),
     }));
     expect(onComplete.mock.calls.at(-1)[0].error).toMatch(/timed out/i);
+    expect(onRunFailed).toHaveBeenCalledTimes(reports ? 1 : 0);
+    expect(onRunUnreported).toHaveBeenCalledTimes(reports ? 0 : 1);
   });
 });
 

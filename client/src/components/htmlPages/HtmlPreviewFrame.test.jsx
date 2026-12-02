@@ -12,6 +12,8 @@ describe('HtmlPreviewFrame', () => {
     const page = '<!doctype html><html><head></head><body><script>run()</script></body></html>';
     render(<HtmlPreviewFrame html={page} title="Example page" />);
     const frame = screen.getByTitle('Example page');
+    expect(frame).toHaveAttribute('inert');
+    expect(frame).toHaveAttribute('tabindex', '-1');
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
     expect(frame.getAttribute('srcdoc')).toContain("default-src 'none'");
     expect(frame.getAttribute('srcdoc')).toContain('<script>run()</script>');
@@ -27,6 +29,7 @@ describe('HtmlPreviewFrame', () => {
     render(<HtmlPreviewFrame html="<html><head></head><body>hi</body></html>" title="Example page" />);
     fireEvent.click(screen.getByRole('button', { name: 'Open Example page full size' }));
     const full = screen.getByTitle('Example page (full size)');
+    expect(full).not.toHaveAttribute('inert');
     expect(full.getAttribute('sandbox')).toBe('allow-scripts');
   });
 });

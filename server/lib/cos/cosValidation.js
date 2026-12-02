@@ -9,7 +9,7 @@
 import { CODEX_SPEED_PROBE_FAILURES, CODEX_SPEED_PROBE_STAGES } from '../executionOptions.js';
 import { executionOptionsSchema } from '../aiToolkit/internal/executionOptionsValidation.js';
 import { PREFETCHED_ISSUE_CONTEXT_MAX_CHARS } from '../../../lib/issueContext.js';
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { MALFORMED_REVIEW_REASONS, REVIEW_FINISH_REASONS, MAX_REVIEW_RESPONSE_LENGTH, CLI_REVIEW_PHASES, CLI_REVIEW_METRICS } from '../reviewerHealth.js';
 import { emptyToUndefined, emptyToNull, providerRefFieldSchema, providerRefSchema } from '../zodCompat.js';
 import { MIN_INTERVAL_MS, MAX_INTERVAL_MS, isValidLoopInterval } from '../loopInterval.js';
@@ -46,7 +46,7 @@ import {
   normalizeReviewerModel,
   normalizeReviewerModels,
 } from '../reviewerConfig.js';
-import { nullishString, nonEmptyString } from '../sharedSchemas.js';
+import { calendarDateSchema, nullishString, nonEmptyString } from '../sharedSchemas.js';
 import {
   CLAIM_OVERRIDE_CONTEXT_MAX_CHARS,
   cosTaskTypeSchema,
@@ -1121,7 +1121,7 @@ export const cosTaskCompletedQuerySchema = z.object({ limit: z.coerce.number().i
 export const cosCachedHealthQuerySchema = z.object({ cachedHealth: z.literal('1').optional() });
 
 export const cosBriefingDateParamsSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
+  date: calendarDateSchema
 });
 
 // `since` is the client's last-visit marker (ISO-8601). Optional and tolerant:

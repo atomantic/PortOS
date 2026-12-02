@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { musicVideoShotReferenceChecks } from './shotReferenceCheck.js';
-import { musicVideoLinkedReferenceId } from '../../lib/musicVideo/musicVideoConditioning.js';
+import { musicVideoLinkedReferenceId, sceneCatalogSubjectIds } from '../../lib/musicVideo/musicVideoConditioning.js';
+import { musicVideoFrameModelInput, musicVideoShotModelInput } from '../../lib/musicVideo/musicVideoShotPrompt.js';
+import { applySceneUpdate } from './sceneListLogic.js';
 
 // A comparison sheet is one image filed on both characters' records (`sheet:comparison`), with each
 // record also holding its own half (`sheet:comparison-solo`). These pin that the shared sheet covers both.
@@ -74,4 +76,28 @@ describe('shot reference check with a shared comparison sheet', () => {
     ]);
     expect(rows[0].patch).toEqual({ frameReferenceIds: [pick(SHARED), pick('guest-alt.png')] });
   });
+});
+
+it('keeps the rest of the sheet when saving an explicit object and uses the object in shot inputs', async () => {
+  const lamp = { id: 'lamp', ingredientId: 'object-lamp', name: 'Table lamp', kind: 'object' };
+  const project = projectWith([['scene', ['Lead'], null]], [...subjects, lamp]);
+  project.scenes[0].shotSheet = { characters: ['Lead'], location: 'Workshop', checked: true };
+  project.scenes[0].framePrompt = 'A wide view';
+  project.scenes[0].prompt = 'The figure stands still';
+
+  const result = applySceneUpdate(project, 'scene', { shotSheetFields: { objectIds: ['lamp'] } });
+  expect(result.updated.shotSheet).toEqual({ characters: ['Lead'], location: 'Workshop', checked: true, objectIds: ['lamp'] });
+  expect(result.updated).not.toHaveProperty('shotSheetFields');
+  const plans = {};
+  await musicVideoShotReferenceChecks(result.project, media, plans);
+  expect(plans.scene.subjects).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'lamp', source: 'Shot-sheet object' })]));
+  expect(sceneCatalogSubjectIds(result.project, result.updated)).toContain('lamp');
+
+  const omitted = applySceneUpdate(result.project, 'scene', { omittedCatalogSubjectIds: ['lamp'] });
+  for (const compose of [musicVideoFrameModelInput, musicVideoShotModelInput]) {
+    expect(compose(result.project, result.updated).promptAdditions).toContainEqual(expect.objectContaining({
+      id: 'shot-sheet-objects', text: 'Objects in this shot: Table lamp.',
+    }));
+    expect(compose(omitted.project, omitted.updated).promptAdditions).not.toContainEqual(expect.objectContaining({ id: 'shot-sheet-objects' }));
+  }
 });

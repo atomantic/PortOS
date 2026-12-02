@@ -4,6 +4,7 @@
  * render runs, without staging uploads or queueing anything. An upload the form
  * holds is represented by a placeholder in place of its staged path.
  */
+import { applyContinuityText } from '../continuityAudit/renderInputs.js';
 import { basename } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { resolveGalleryImage } from '../../lib/fileUtils.js';
@@ -44,12 +45,17 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
   }
   const uploads = Object.fromEntries(previewUploads.map((field) => [field, {}]));
   const settings = await getSettings();
+  const continuity = body.continuityShot || body.musicVideo?.sceneId
+    ? await (await import('../continuityAudit/videoInputs.js')).prepareContinuityVideo(body, uploads, { preview: true, settings })
+    : { body, chips: [] };
+  body = continuity.body;
+  const applyContinuity = (input) => applyContinuityText(input, continuity.chips, continuity.files);
   const backend = resolveRequestedVideoBackend({ body, uploads, settings, localOnlyParamKeys: VIDEO_GEN_LOCAL_ONLY_FIELD_NAMES });
   // A project using the install default may resolve to a different renderer.
   // Its card retains the existing shot-composer preview instead of Grok's wrapper.
   if (body.musicVideo && backend !== VIDEO_GEN_MODE.GROK) return { backend, shotPreviewUnavailable: true };
   // A federated provider receives the prompt as written; its own backend may add lines there.
-  if (body.mediaProviderPeerId) return asWritten(body, { backend: 'remote', remote: true });
+  if (body.mediaProviderPeerId) return asWritten(applyContinuity(body), { backend: 'remote', remote: true });
   assertReactorNegativePromptSupported(backend, body.negativePrompt);
 
   const hosted = HOSTED_VIDEO_SUBMISSIONS[backend];
@@ -58,8 +64,8 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
     throw new ServerError(hosted.errorMessage, { status: 400, code: hosted.errorCode });
   }
   const hasSourceImage = !!uploads.sourceImage || !!body.sourceImageFile;
-  const sourceImagePath = uploads.sourceImage ? UPLOADED_SOURCE_IMAGE
-    : body.sourceImageFile ? resolveGalleryImage(body.sourceImageFile) : null;
+  const sourceImagePath = continuity.anchor?.filename ?? (uploads.sourceImage ? UPLOADED_SOURCE_IMAGE
+    : body.sourceImageFile ? resolveGalleryImage(body.sourceImageFile) : null);
   let prompt = body.prompt;
   let promptAdditions = carriedPromptAdditions(body);
   const guidanceError = storyboardGuidanceRequestError({ body, uploads, backend });
@@ -101,6 +107,12 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
       throw new ServerError(`Grok can send at most ${castReferenceLimit} combined clip references.`,
         { status: 400, code: 'VIDEO_REFERENCE_IMAGES_TOO_MANY' });
     }
+    let files = continuity.files;
+    if (sourceImagePath && !guidance.guidanceImagePath && continuity.chips.length) {
+      const { addContinuityCastReferences } = await import('../continuityAudit/videoInputs.js');
+      ({ cast: castReferences, files } = addContinuityCastReferences(continuity.chips, castReferences, castReferenceLimit));
+    }
+    ({ prompt, promptAdditions } = applyContinuityText({ prompt, promptAdditions }, continuity.chips, files));
     // The size submission gives an unsized shot (prepareParams), so the preview names the same resolution.
     const grokSize = body.width == null && body.height == null && shotProject
       ? musicVideoFrameGenSize(shotProject) : { width: body.width, height: body.height };
@@ -110,6 +122,8 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
       duration: body.grokDuration, sourceImagePath, promptAdditions, castReferences, ...guidance,
     }).record };
   }
+  body = applyContinuity(body);
+  promptAdditions = carriedPromptAdditions(body);
   if (backend === VIDEO_GEN_MODE.FAL) {
     return { backend, ...falVideoSentPrompt({
       modelId: body.falModelId, prompt: body.prompt, negativePrompt: body.negativePrompt,

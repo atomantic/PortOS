@@ -3,7 +3,8 @@
  */
 
 import express from '../lib/http/index.js';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
+import { calendarDateSchema } from '../lib/sharedSchemas.js';
 import * as jiraService from '../services/jira.js';
 import * as jiraReports from '../services/jiraReports.js';
 import { getAppById } from '../services/apps.js';
@@ -69,7 +70,7 @@ const appIdSchema = z.string().regex(/^[A-Za-z0-9._-]+$/, 'appId contains invali
 
 const reportParamsSchema = z.object({
   appId: appIdSchema,
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
+  date: calendarDateSchema
 });
 
 const generateReportSchema = z.object({
@@ -288,6 +289,7 @@ router.get('/instances/:instanceId/my-sprint-tickets/:projectKey', asyncHandler(
     req.params.instanceId,
     req.params.projectKey
   ).catch(err => {
+    if (err?.code === 'JIRA_INSTANCE_NOT_FOUND') throw err;
     throw new ServerError(`JIRA sprint fetch failed: ${err.message}`, {
       status: 502,
       code: 'JIRA_FETCH_FAILED'

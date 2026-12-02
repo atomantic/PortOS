@@ -54,9 +54,18 @@ checkouts, Bun, Playwright and Chrome available. It checks the real renderer's
 frame handshake, navigation and interaction against a disposable world.
 
 Run `python3 -B -m unittest discover -s scripts/ml/avatarforcing` for the
-AvatarForcing motion and checkpoint regressions in
-`scripts/ml/avatarforcing/test_motion.py` and
-`scripts/ml/avatarforcing/test_weights.py`. The motion tests use PyTorch.
+AvatarForcing motion, audio encoder, checkpoint and audio I/O regressions in
+`scripts/ml/avatarforcing/test_motion.py`,
+`scripts/ml/avatarforcing/test_wav2vec2.py`,
+`scripts/ml/avatarforcing/test_weights.py` and
+`scripts/ml/avatarforcing/test_audio_io.py`. The motion and audio encoder tests
+use PyTorch. `test_wav2vec2.py` also checks parity with the Transformers
+`Wav2Vec2Model` that the owned encoder replaced, but only in an environment where
+`transformers` is installed. Set `AVATARFORCING_AUDIO_DIR` to a verified
+`weights/audio` directory to run that check on the pinned checkpoint as well.
+The audio I/O tests compare the owned WAV reader and resampler with SciPy when
+SciPy is installed. The AvatarForcing runtime itself ships neither SciPy nor
+Transformers.
 
 ## Offline greybox sequences
 

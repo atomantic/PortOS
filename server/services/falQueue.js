@@ -237,7 +237,9 @@ export async function submitFalRequest({ apiKey, modelId, body, signal }) {
   const payload = await res.json().catch(() => null);
   if (!res.ok || !payload?.request_id) {
     if (res.ok || res.status >= 500) maintenance.markCurrentUnsettled();
-    const reason = payload?.detail ? JSON.stringify(payload.detail) : `HTTP ${res.status}`;
+    const detail = payload?.detail ? JSON.stringify(payload.detail) : '';
+    // Keep the throttle status visible to the media queue even when fal sends a detail.
+    const reason = res.status === 429 && detail ? `HTTP 429 — ${detail}` : detail || `HTTP ${res.status}`;
     throw new ServerError(`fal.ai rejected the request: ${reason}`, { status: 502, code: 'FAL_SUBMIT_FAILED' });
   }
   const requestBase = `${FAL_QUEUE_BASE}/${modelId}/requests/${payload.request_id}`;
@@ -259,7 +261,7 @@ async function pollFalStatus({ statusUrl, apiKey }) {
 
 /**
  * Poll a submitted request until fal.ai reports it terminal, the caller
- * cancels it (`entry.aborted`), or `deadline` passes. Resolves to
+ * cancels it (`entry.aborted`), or the active deadline passes. Resolves to
  * `{ outcome: 'completed' | 'canceled' | 'failed', reason? }` and never
  * throws — every abandonment path has already sent the remote cancel.
  *
@@ -267,11 +269,17 @@ async function pollFalStatus({ statusUrl, apiKey }) {
  *    its watchdog activity heartbeat).
  *  - `onStatus(status)` fires for every non-terminal status fal.ai reports
  *    (`IN_QUEUE` / `IN_PROGRESS`), for the caller's progress wording.
- *  - `timeoutMs` only names the budget in the deadline message.
+ *  - Without `queueTimeoutMs`, the caller supplies a single absolute `deadline`,
+ *    and `timeoutMs` names the budget in the failure message.
+ *  - With `queueTimeoutMs`, the queue budget starts when polling begins.
+ *    The first IN_PROGRESS starts a separate `timeoutMs` render budget.
  */
 export async function awaitFalCompletion({
-  entry, statusUrl, apiKey, deadline, timeoutMs, onPoll = () => {}, onStatus = () => {},
+  entry, statusUrl, apiKey, deadline: singleDeadline, timeoutMs, queueTimeoutMs,
+  onPoll = () => {}, onStatus = () => {},
 }) {
+  let waitingForRender = queueTimeoutMs !== undefined;
+  let deadline = waitingForRender ? Date.now() + queueTimeoutMs : singleDeadline;
   let statusFailures = 0;
   while (Date.now() < deadline) {
     if (entry.aborted) {
@@ -308,6 +316,10 @@ export async function awaitFalCompletion({
       await cancelFalRequest(entry);
       return { outcome: 'failed', reason: `fal.ai render failed: ${status.error || 'unknown error'}` };
     }
+    if (waitingForRender && status.status === 'IN_PROGRESS') {
+      waitingForRender = false;
+      deadline = Date.now() + timeoutMs;
+    }
     onStatus(status.status);
     await new Promise((r) => setTimeout(r, FAL_POLL_INTERVAL_MS));
   }
@@ -318,11 +330,12 @@ export async function awaitFalCompletion({
   // Reaching here with remoteTerminal means the COMPLETED branch broke out.
   // ERROR returns inside the loop, so this is not a failed render.
   if (entry.remoteTerminal) return { outcome: 'completed' };
-  if (Date.now() >= deadline) {
-    await cancelFalRequest(entry);
-    return { outcome: 'failed', reason: `fal.ai did not finish within ${Math.round(timeoutMs / 1000)}s` };
-  }
-  return { outcome: 'completed' };
+  await cancelFalRequest(entry);
+  const budgetSeconds = Math.round((waitingForRender ? queueTimeoutMs : timeoutMs) / 1000);
+  const reason = waitingForRender
+    ? `still queued on fal.ai after ${budgetSeconds}s`
+    : `fal.ai did not finish${queueTimeoutMs === undefined ? '' : ' rendering'} within ${budgetSeconds}s`;
+  return { outcome: 'failed', reason };
 }
 
 /** A short, single-line reason from a fal error response body (`detail` string or validation list), or ''. */

@@ -17,11 +17,11 @@ const LARGE_PROJECT_RECORD_BYTES = 5 * 1024 * 1024;
 const MB = 1024 * 1024;
 const JSON_FIELD = /^[a-zA-Z][a-zA-Z0-9_]*$/;
 
-export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel, logic, pageHeaderFields = [], largeRecordBytes = LARGE_PROJECT_RECORD_BYTES }) {
+export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel, logic, pageHeaderFields = {}, largeRecordBytes = LARGE_PROJECT_RECORD_BYTES }) {
   if (!/^[a-z][a-z0-9_]*$/.test(table)) throw new Error(`Invalid project table: ${table}`);
-  const extraHeaderColumns = pageHeaderFields.map((field) => {
-    if (!JSON_FIELD.test(field)) throw new Error(`Invalid project page header field: ${field}`);
-    return `, data->'${field}' AS "${field}"`;
+  const extraHeaderColumns = Object.entries(pageHeaderFields).map(([field, column]) => {
+    if (![field, column].every(name => JSON_FIELD.test(name))) throw new Error(`Invalid project page header field: ${field}`);
+    return `, ${column} AS "${field}"`;
   }).join('');
   let summaryData = 'data';
   if (logic.summaryReadOmissions) {
@@ -89,17 +89,24 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     return prepared;
   }
 
-  async function readProjects({ includeDeleted = false } = {}, dataColumn = 'data') {
+  async function listProjects({ includeDeleted = false } = {}) {
     const where = includeDeleted ? '' : ' WHERE deleted = FALSE';
-    const result = await query(`SELECT id, ${dataColumn} FROM ${table}${where} ORDER BY created_at ASC`);
+    const result = await query(`SELECT id, data FROM ${table}${where} ORDER BY created_at ASC`);
     return result.rows.map(rowToProject);
   }
 
-  const listProjects = (options) => readProjects(options);
-  const listProjectSummaries = (options) => readProjects(options, summaryData);
+  async function listProjectHeaders({ includeDeleted = false, extra = false, withRevision = false } = {}) {
+    const where = includeDeleted ? '' : ' WHERE deleted = FALSE';
+    // Keep same-millisecond writes (including hydration between two writes) distinct.
+    const { rows } = await query(`SELECT id${withRevision ? ', xmin::text AS revision' : ''},
+      page_created_at AS "createdAt", page_updated_at AS "updatedAt", page_status AS status, name${extra ? extraHeaderColumns : ''}
+      FROM ${table}${where} ORDER BY created_at ASC`);
+    return rows;
+  }
 
-  async function readProjectPage({ where, limit, offset, compare, filter, filterNeedsExtraHeaders }) {
+  async function readProjectPage({ includeDeleted, limit, offset, compare, filter, filterNeedsExtraHeaders }) {
     if (!compare && !filter) {
+      const where = includeDeleted ? '' : ' WHERE deleted = FALSE';
       const { rows: [{ ids, total }] } = await query(`
         SELECT ARRAY(SELECT id FROM ${table}${where} ORDER BY created_at ASC LIMIT $1 OFFSET $2) AS ids,
                (SELECT COUNT(*)::int FROM ${table}${where}) AS total`, [limit, offset]);
@@ -107,17 +114,14 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     }
     // The caller's comparator may fall back to a different timestamp than
     // the write-safe SQL columns. These mirrors retain the original values.
-    const { rows } = await query(`SELECT id, page_created_at AS "createdAt", page_updated_at AS "updatedAt",
-      page_status AS status, name${filter && filterNeedsExtraHeaders ? extraHeaderColumns : ''}
-      FROM ${table}${where} ORDER BY created_at ASC`);
+    const rows = await listProjectHeaders({ includeDeleted, extra: filter && filterNeedsExtraHeaders });
     const headers = filter ? rows.filter(filter) : rows;
     if (compare) headers.sort(compare);
     return { ids: headers.slice(offset, offset + limit).map(({ id }) => id), total: headers.length };
   }
 
   async function listProjectPage({ includeDeleted = false, limit = 50, offset = 0, compare, filter, filterNeedsExtraHeaders = true, summary = false } = {}) {
-    const where = includeDeleted ? '' : ' WHERE deleted = FALSE';
-    const { ids, total } = await readProjectPage({ where, limit, offset, compare, filter, filterNeedsExtraHeaders });
+    const { ids, total } = await readProjectPage({ includeDeleted, limit, offset, compare, filter, filterNeedsExtraHeaders });
     const projects = new Map((await readProjectsByIds(ids, { includeDeleted }, summary ? summaryData : 'data')).map(project => [project.id, project]));
     return { items: ids.map(id => projects.get(id)).filter(Boolean), total, limit, offset };
   }
@@ -129,15 +133,17 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     return includeDeleted || !project.deleted ? project : null;
   }
 
-  async function readProjectsByIds(ids, { includeDeleted = false } = {}, dataColumn = 'data') {
+  async function readProjectsByIds(ids, { includeDeleted = false, withRevision = false } = {}, dataColumn = 'data') {
     const wanted = [...new Set((ids || []).filter(Boolean))];
     if (wanted.length === 0) return [];
     const live = includeDeleted ? '' : ' AND deleted = FALSE';
     const result = await query(
-      `SELECT id, ${dataColumn} FROM ${table} WHERE id = ANY($1)${live} ORDER BY created_at ASC`,
+      `SELECT id, ${dataColumn}${withRevision ? ', xmin::text AS revision' : ''} FROM ${table} WHERE id = ANY($1)${live} ORDER BY created_at ASC`,
       [wanted],
     );
-    return result.rows.map(rowToProject);
+    return withRevision
+      ? result.rows.map(row => ({ project: rowToProject(row), revision: row.revision }))
+      : result.rows.map(rowToProject);
   }
 
   const getProjectsByIds = (ids, options) => readProjectsByIds(ids, options);
@@ -242,8 +248,8 @@ export function createProjectDbStore({ table, kind, idPrefix, logEmoji, logLabel
     rowToProject,
     persist,
     listProjects,
-    listProjectSummaries,
     listProjectPage,
+    listProjectHeaders,
     getProject,
     getProjectsByIds,
     getProjectSummariesByIds,

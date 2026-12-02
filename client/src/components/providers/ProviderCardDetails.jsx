@@ -9,6 +9,7 @@ import { isPrivateNetworkEndpoint } from '../../utils/providerEndpoints';
 import { gatewayById, gatewayForProvider } from '../../utils/providerGateways';
 import { codexRoutingAdvisory, supportsModelRefresh } from '../../utils/providerReadiness';
 import { isApiProvider, isCodexSubscriptionProvider, isProcessProvider, isTuiProvider } from '../../utils/providerTypes';
+import { displayProviderModelName, displayProviderModels } from '../../utils/providerModels';
 import { filterHardwareCompatibleProviderModels } from '../../utils/providerSelection';
 import { formatContextLength } from '../../utils/formatters';
 import ProviderRuntimeStatus from './ProviderRuntimeStatus';
@@ -153,7 +154,7 @@ export default function ProviderCardDetails({
 }
 
 function ProviderConfiguration({ provider, providersById, optional, gateway, fleetHostLabel, daemonReadiness, runtimeBadge }) {
-  const compatibleModels = filterHardwareCompatibleProviderModels(provider.models, provider);
+  const compatibleModels = displayProviderModels(provider, filterHardwareCompatibleProviderModels(provider.models, provider));
   return (
     <div className="text-sm text-gray-400 space-y-1">
       <ProviderConnectionDetails
@@ -164,10 +165,10 @@ function ProviderConfiguration({ provider, providersById, optional, gateway, fle
         runtimeBadge={runtimeBadge}
       />
       {compatibleModels.length > 0 && (
-        <p>Models: {compatibleModels.slice(0, 3).join(', ')}{compatibleModels.length > 3 ? ` +${compatibleModels.length - 3}` : ''}</p>
+        <p>Models: {compatibleModels.slice(0, 3).map(model => displayProviderModelName(provider, model)).join(', ')}{compatibleModels.length > 3 ? ` +${compatibleModels.length - 3}` : ''}</p>
       )}
       {provider.defaultModel && (
-        <p className="break-words">Default: <code className="text-gray-300 break-all">{provider.defaultModel}</code></p>
+        <p className="break-words">Default: <code className="text-gray-300 break-all">{displayProviderModelName(provider, provider.defaultModel)}</code></p>
       )}
       {provider.effort && (
         <p className="break-words">Default effort: <code className="text-gray-300">{provider.effort}</code></p>

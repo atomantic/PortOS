@@ -5,7 +5,7 @@
  * from `creativeCommissionSpec.js`.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 import { recurrenceRuleSchema } from './recurrenceValidation.js';
 import {

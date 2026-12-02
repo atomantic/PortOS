@@ -51,6 +51,17 @@ const expectTouchTarget = (el) => {
   expect(el.className).toContain('min-h-[44px]');
 };
 
+it('shows an unknown count until the works read succeeds', () => {
+  const paging = { loaded: false, loading: true, hasMore: true, loadMore: vi.fn() };
+  const { rerender } = renderPane({ works: [], paging });
+  expect(screen.getByText('— works loaded')).toBeInTheDocument();
+  rerender(<LibraryPaneHarness works={[]} paging={{ ...paging, loading: false, error: new Error('offline') }} />);
+  expect(screen.getByText('— works loaded')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Retry loading' })).toBeInTheDocument();
+  rerender(<LibraryPaneHarness works={[]} paging={{ ...paging, loaded: true, loading: false, hasMore: false }} />);
+  expect(screen.getByText('0 works loaded')).toBeInTheDocument();
+});
+
 describe('LibraryPane header actions (#3569)', () => {
   it('meets the 44px touch floor on New folder, New work and Hide library', () => {
     renderPane();

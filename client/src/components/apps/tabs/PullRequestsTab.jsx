@@ -381,7 +381,7 @@ export default function PullRequestsTab({ appId, appName }) {
 
     setLoading(true);
     setError('');
-    const result = await getAppPullRequests(appId).catch(err => {
+    const result = await getAppPullRequests(appId, { silent: true }).catch(err => {
       if (isCurrent()) setError(err?.message || 'Failed to load pull requests');
       return null;
     });

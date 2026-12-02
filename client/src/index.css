@@ -1311,6 +1311,19 @@ html[data-port-theme-mode="day"] :is(.bg-black, [class^="bg-black/"], [class*=" 
   color: rgb(255 255 255) !important;
 }
 
+/* Ambient is black in every theme, including behind the countdown and status text. */
+.ambient-status-colors {
+  --port-success: 74 222 128;
+  --port-warning: 251 191 36;
+  --port-error: 248 113 113;
+  --port-success-text: var(--port-success);
+  --port-warning-text: var(--port-warning);
+  --port-error-text: var(--port-error);
+  --color-port-success: rgb(var(--port-success));
+  --color-port-warning: rgb(var(--port-warning));
+  --color-port-error: rgb(var(--port-error));
+}
+
 /* Keep text contrast on always-dark panels (e.g. video overlays, 3D canvas control panels, HUDs) in day mode.
    A themed panel nested inside an always-dark region (the lightbox's settings
    pane sits on `bg-port-card`, not on the black backdrop) carries

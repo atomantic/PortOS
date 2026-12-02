@@ -4,7 +4,7 @@
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { presetProviderIdSchema } from './zodCompat.js';
 import { INSTANCE_FEATURE_IDS, INSTANCE_FEATURE_GROUP_IDS } from './instanceFeatureRegistry.js';
 

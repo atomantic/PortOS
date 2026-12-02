@@ -1,15 +1,13 @@
 import { useEffect, useState } from 'react';
 import { AudioLines, Brain, ChevronDown, ChevronUp, Radio, ScanFace, Timer, Trash2, Video } from '../icons';
-import { voiceModelDisplayName } from '../../../../server/lib/voiceModelCatalog.js';
 import AvatarChannelsPanel from './AvatarChannelsPanel';
 import AvatarRuntimeSettings from './AvatarRuntimeSettings';
 import RealtimeCallPanel from './RealtimeCallPanel';
 import SatPhoneHandset from './SatPhoneHandset';
-import VoiceSourceCards from './VoiceSourceCards';
-import VoiceImageChips from './VoiceImageChips';
+import VoiceTurnContent from './VoiceTurnContent';
 import ChannelBrainPicker from './ChannelBrainPicker';
 import { useAvatarRuntime } from './useAvatarRuntime';
-import { activeChannelOf, channelLlm, useAvatarLibrary } from './useAvatarLibrary';
+import { activeChannelOf, channelLlm, formatChannelLlmLabel, useAvatarLibrary } from './useAvatarLibrary';
 import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage';
 import useVoiceLlmResidency from '../../hooks/useVoiceLlmResidency';
 import { voiceLlmResidencyBadge } from './voiceLlmResidencyBadge';
@@ -37,7 +35,7 @@ function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider
   const channel = activeChannelOf(library);
   const avatarsStatus = channel ? `CH${channel.index + 1} on air` : 'Channels';
   const brain = channelLlm(channel, llmProvider, llmModel);
-  const brainModel = brain.model !== 'auto' ? voiceModelDisplayName(brain.model) : `${brain.provider} (auto)`;
+  const brainModel = formatChannelLlmLabel(brain.provider, brain.model);
   const residencyBadge = voiceLlmResidencyBadge(llmResidency);
   const brainStatus = residencyBadge ? `${brainModel} · ${residencyBadge.short}` : brainModel;
   const tabs = [
@@ -149,9 +147,6 @@ export default function VoiceCallConsole({
         <SatPhoneHandset
           variant="page"
           stage={stage}
-          history={history}
-          scrollRef={scrollRef}
-          interimTranscript={interimTranscript}
           capturing={capturing}
           handsFree={handsFree}
           canChangeMicMode={canChangeMicMode}
@@ -164,7 +159,6 @@ export default function VoiceCallConsole({
           onInterrupt={onInterrupt}
           onEnd={onEnd}
           avatarIdlePaused={avatarIdlePaused}
-          onClear={onClear}
           agentName={agentName}
           voiceLabel={voiceLabel}
           llmProvider={llmProvider}
@@ -172,9 +166,6 @@ export default function VoiceCallConsole({
           llmResidency={llmResidency}
           onLlmSaved={onLlmSaved}
           avatarData={data}
-          avatarError={error}
-          onUpdateAvatarData={updateData}
-          onRefetchAvatar={refetch}
           runningAvatar={runningAvatar}
           volume={volume}
           muted={muted}
@@ -290,9 +281,7 @@ export default function VoiceCallConsole({
                   >
                     {turn.role === 'user' ? 'You' : 'Agent'}
                   </span>
-                  {turn.text}
-                  <VoiceImageChips images={turn.images} className="mt-1" />
-                  <VoiceSourceCards cards={turn.sourceCards} />
+                  <VoiceTurnContent turn={turn} />
                 </div>
               )))}
             </div>

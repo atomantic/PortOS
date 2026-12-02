@@ -3,7 +3,7 @@ import {
   PUBLIC_REVIEW_ACTIONS_POSTURE,
   PUBLIC_REVIEW_NO_TOOL_POSTURE,
 } from '../../../../utils/providers';
-import { timeUntil } from '../../../../utils/formatters';
+import { formatDateTime, timeAgo, timeUntil } from '../../../../utils/formatters';
 import { describeCron, summarizeAppSchedules } from '../../../../utils/cronHelpers';
 import { formatSkipCauses } from '../../../../lib/perpetualSkipCauses';
 import { TASK_READINESS_REASON } from '../../../../../../server/lib/taskReadinessReasons.js';
@@ -135,6 +135,7 @@ export const PERPETUAL_BADGE_VARIANT = 'success';
 // A task falls into exactly one status group, used for the status dot, grid
 // ordering, and the status filters. Order here is the grid sort order.
 export const STATUS_GROUPS = {
+  parked: { label: 'Parked', dot: 'bg-port-warning', order: -1 },
   active: { label: 'Active', dot: 'bg-port-success', order: 0 },
   'on-demand': { label: 'On-Demand', dot: 'bg-gray-400', order: 1 },
   waiting: { label: 'Waiting', dot: 'bg-port-warning', order: 2 },
@@ -182,12 +183,13 @@ export const TASK_READINESS_REASON_RENDERING = Object.freeze({
 });
 
 // Classify a task config into one status group (mutually exclusive).
-// Disabled wins over everything; then dependency-wait; then cadence — a
+// Disabled wins over everything, followed by failure parks, dependency waits and cadence. A
 // perpetual on-demand task is "active" because its drain runs unattended, and
 // so is one whose apps pin their own cron: something launches it on a clock
 // without anybody pressing Run, which is what this group means.
 export function getTaskStatusGroup(config) {
   if (!config?.enabled) return 'disabled';
+  if (config.failureParks?.length) return 'parked';
   const reason = config.status?.reason;
   if (reason != null && !Object.hasOwn(TASK_READINESS_REASON_RENDERING, reason)) return 'unknown';
   if (TASK_READINESS_REASON_RENDERING[reason] === 'waiting') return 'waiting';
@@ -201,7 +203,9 @@ export const statusDot = (group) => STATUS_GROUPS[group]?.dot || STATUS_GROUPS.d
 // a cron, so fall back to that rather than sorting it last among Active.
 export function taskSortKey(taskType, config) {
   const group = getTaskStatusGroup(config);
-  const nextIso = config?.status?.nextRunAt || summarizeAppSchedules(config?.appSchedules)?.nextRunAt;
+  const nextIso = group === 'parked'
+    ? config.unparkedAppRun?.nextRunAt
+    : config?.status?.nextRunAt || summarizeAppSchedules(config?.appSchedules)?.nextRunAt;
   const next = nextIso ? new Date(nextIso).getTime() : Infinity;
   return { order: STATUS_GROUPS[group]?.order ?? 9, next: Number.isFinite(next) ? next : Infinity, taskType };
 }
@@ -276,12 +280,41 @@ export function coverageTone(enabled, total) {
   return { text: 'text-port-warning', bar: 'bg-port-warning' };
 }
 
+export const failureParkScope = (park) => park.appName || park.appId || 'Global';
+
+function describeFailurePark(park, age) {
+  const count = park.consecutiveFailures;
+  return `Parked after ${count} failure${count === 1 ? '' : 's'}${park.reason ? ` (${park.reason})` : ''} · ${age}`;
+}
+
+function describeFailureParks(config) {
+  const { failureParks, unparkedAppRun } = config;
+  const first = failureParks[0];
+  const appParks = failureParks.filter(park => park.appId !== null).length;
+  const parkedEnabled = unparkedAppRun?.parkedAppCount || 0;
+  const enabled = unparkedAppRun?.enabledAppCount || 0;
+  const next = unparkedAppRun?.nextRunAt;
+  const description = describeFailurePark(first, timeAgo(first.parkedAt));
+  const partial = parkedEnabled > 0 && parkedEnabled < enabled;
+  const text = partial
+    ? `${parkedEnabled} of ${enabled} apps parked · ${description}`
+    : appParks > 1 ? `${appParks} apps parked · ${description}` : description;
+  return {
+    text: next ? `${text} · next run ${timeUntil(next, 'due')}` : text,
+    tone: 'text-port-warning',
+    warn: true,
+    title: failureParks.map(park =>
+      `${failureParkScope(park)} — ${describeFailurePark(park, formatDateTime(park.parkedAt))}`).join('\n'),
+  };
+}
+
 // Describe a task's "next run" line for the card: text + Tailwind tone, plus an
 // optional title and a `warn` flag for the dependency-wait icon. Pure so it can
 // be unit-tested without rendering.
 export function describeNextRun(config) {
   const group = getTaskStatusGroup(config);
   if (group === 'disabled') return { text: 'Paused', tone: 'text-gray-500' };
+  if (group === 'parked') return describeFailureParks(config);
   if (group === 'unknown') return { text: 'Unknown schedule state', tone: 'text-port-warning', warn: true };
   if (group === 'waiting') {
     const deps = config.status?.pendingDeps?.join(', ');
@@ -356,6 +389,7 @@ export function describeNextRun(config) {
 
 export const TASK_FILTERS = [
   { id: 'all', label: 'All', emptyMessage: 'No tasks configured.', match: () => true },
+  { id: 'parked', label: 'Parked', emptyMessage: 'No parked tasks.', match: ([, config]) => getTaskStatusGroup(config) === 'parked' },
   { id: 'active', label: 'Active', emptyMessage: 'No active tasks.', match: ([, config]) => getTaskStatusGroup(config) === 'active' },
   { id: 'on-demand', label: 'On-Demand', emptyMessage: 'No on-demand tasks.', match: ([, config]) => getTaskStatusGroup(config) === 'on-demand' },
   { id: 'waiting', label: 'Waiting', emptyMessage: 'No tasks waiting on dependencies.', match: ([, config]) => getTaskStatusGroup(config) === 'waiting' },

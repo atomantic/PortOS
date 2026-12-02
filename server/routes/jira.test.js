@@ -34,7 +34,7 @@ vi.mock('../services/apps.js', () => ({ getAppById: vi.fn() }));
 
 import * as jiraService from '../services/jira.js';
 import * as jiraReports from '../services/jiraReports.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
+import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 import jiraRoutes from './jira.js';
 
 function makeApp() {
@@ -126,6 +126,17 @@ describe('GET /instances/:instanceId/my-sprint-tickets/:projectKey', () => {
     expect(r.status).toBe(200);
     expect(r.body).toEqual([{ key: 'EX-1', summary: 'Example ticket' }]);
     expect(jiraService.fetchMyCurrentSprintTickets.mock.calls[0].slice(0, 2)).toEqual(['jira-1', 'EX']);
+  });
+
+  it('returns 404 for an unknown Jira instance', async () => {
+    jiraService.fetchMyCurrentSprintTickets.mockRejectedValue(new ServerError('JIRA instance missing not found', {
+      status: 404, code: 'JIRA_INSTANCE_NOT_FOUND'
+    }));
+
+    const r = await request(app).get('/api/jira/instances/missing/my-sprint-tickets/EX');
+
+    expect(r.status).toBe(404);
+    expect(r.body.code).toBe('JIRA_INSTANCE_NOT_FOUND');
   });
 
   it('surfaces a fetch failure instead of answering 200 with an empty list (#3437)', async () => {

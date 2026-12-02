@@ -77,23 +77,55 @@ function nodeRows(runtime) {
     summary: nvm ? `${nvm.installed?.length || 0} Node versions installed.` : runtime.blockedReason,
   });
 
-  const pm2Behind = Boolean(pm2.cliBehind || pm2.daemonStale);
+  const privacy = pm2.daemon?.privacy;
+  const applyPrivacy = Boolean(privacy?.missing.length);
+  const restarts = pm2.daemonStale || applyPrivacy;
+  const pm2NeedsAttention = pm2.cliBehind || restarts;
   const pm2Row = entry({
     id: 'pm2', name: 'pm2', group: 'Runtime', home: HOMES.update, installed: Boolean(pm2.daemon || pm2.cli),
     version: pm2.daemon?.pm2Version || pm2.cli || null, latest: pm2.shipped || null,
-    state: pm2Behind ? 'attention' : !pm2.shipped || !pm2.daemon?.pm2Version ? 'unknown' : 'current',
+    state: pm2NeedsAttention ? 'attention' : !pm2.shipped || !pm2.daemon?.pm2Version || !privacy ? 'unknown' : 'current',
     summary: [
       pm2.shipped && `PortOS ships ${pm2.shipped}`,
       `terminal ${pm2.cli || 'not installed'}`,
       `daemon ${pm2.daemon?.pm2Version || 'unknown'}`,
       pm2.latest && pm2.shipped && compareHarnessVersions(pm2.shipped, pm2.latest) === -1 && `npm has ${pm2.latest}; it arrives with a PortOS release`,
     ].filter(Boolean).join(', ') + '.',
+    detail: [
+      !privacy ? 'Daemon privacy status is unavailable.'
+        : applyPrivacy ? `Daemon privacy settings missing — ${privacy.missing.join(', ')}.`
+          : 'Both daemon privacy settings are configured.',
+      privacy?.overrides.length ? `Existing overrides are preserved — ${privacy.overrides.join(', ')}.` : null,
+      restarts ? 'Restarting the PM2 daemon restarts every app it manages, including apps outside PortOS.' : null,
+    ].filter(Boolean).join(' '),
     busy,
-    action: !busy && pm2Behind
-      ? { kind: 'pm2-sync', label: pm2.daemonStale ? 'Sync pm2 (restarts PortOS)' : 'Sync terminal pm2', restarts: Boolean(pm2.daemonStale) }
+    action: !busy && pm2.shipped && pm2NeedsAttention
+      ? {
+        kind: 'pm2-sync',
+        label: applyPrivacy ? 'Apply privacy settings and restart' : restarts ? 'Sync and restart pm2' : 'Sync terminal pm2',
+        restarts,
+        ...(applyPrivacy ? { applyPrivacy } : {}),
+      }
       : null,
   });
-  return [nodeRow, nvmRow, pm2Row];
+  const boot = pm2.bootPrivacy;
+  if (!boot) return [nodeRow, nvmRow, pm2Row];
+  const bootSummary = {
+    current: 'Both privacy settings are configured in the boot service.',
+    attention: 'The boot service is missing privacy settings. Repairing its file leaves the running daemon and apps up.',
+    missing: 'No default PM2 boot service was found.',
+    unknown: 'The PM2 boot service could not be read.',
+    unsupported: 'PM2 boot service inspection is unavailable on this platform.',
+  };
+  const bootRow = entry({
+    id: 'pm2-boot-privacy', name: 'PM2 boot privacy', group: 'Runtime', state: boot.state,
+    summary: bootSummary[boot.state],
+    detail: boot.state === 'current' && boot.system === 'systemd'
+      ? 'After editing the unit, run sudo systemctl daemon-reload to load the new settings without restarting PM2.'
+      : boot.repairable ? null : boot.instructions,
+    action: !busy && boot.repairable ? { kind: 'pm2-boot-privacy', label: 'Repair boot service' } : null,
+  });
+  return [nodeRow, nvmRow, pm2Row, bootRow];
 }
 
 const BROWSER_STATES = Object.freeze({
@@ -323,14 +355,14 @@ const COLLECTORS = [
   { id: 'blender', name: 'Blender', group: 'Media tools', home: HOMES.codeAnimation,
     read: async ({ fresh }) => [await readBlender({ fresh })] },
   { id: 'supercollider', name: 'SuperCollider / Docker', group: 'Media tools', home: HOMES.music,
-    read: async () => superColliderRows(await (await import('./superColliderRuntime.js')).getSuperColliderStatus()) },
+    read: async ({ fresh }) => superColliderRows(await (await import('./superColliderRuntime.js')).getSuperColliderStatus({ fresh })) },
   { id: 'conda', name: 'conda environments', group: 'Environments', home: null,
     read: async () => condaRows() },
 ];
 
 /**
  * @param {{fresh?: boolean, collectors?: typeof COLLECTORS, timeoutMs?: number}} [options]
- * `fresh` bypasses the harness version cache (the page's Refresh button).
+ * `fresh` bypasses cached collector results (the page's Refresh button).
  */
 export async function getSoftwareInventory({ fresh = false, collectors = COLLECTORS, timeoutMs = PROBE_TIMEOUT_MS } = {}) {
   const results = await Promise.allSettled(collectors.map((collector) => withTimeout(Promise.resolve().then(() => collector.read({ fresh })), timeoutMs)));

@@ -1,0 +1,9 @@
+# Checkpoint download and Gemma 4 config/tokenizer and tensor conversion.
+huggingface-hub
+torch>=2.11.0
+transformers>=5.5.0,<6
+# gguf-py is bundled with the pinned llama.cpp commit.
+numpy>=2.2.6
+pyyaml>=5.1
+requests>=2.25
+tqdm>=4.27

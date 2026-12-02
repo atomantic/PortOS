@@ -118,6 +118,22 @@ describe('<WaveformPanel>', () => {
     expect(screen.getByText(/Nothing painted yet/)).toBeTruthy();
   });
 
+  it('waits for the Designer draft ID before starting its first painting', async () => {
+    const creation = Promise.withResolvers();
+    const resolveTrackId = vi.fn(() => creation.promise);
+    renderPanel({ trackId: '', resolveTrackId });
+
+    fireEvent.click(screen.getByRole('button', { name: /Paint it/ }));
+    expect(resolveTrackId).toHaveBeenCalledTimes(1);
+    expect(drawTrackWaveform).not.toHaveBeenCalled();
+
+    await act(async () => creation.resolve('track-designer'));
+    await screen.findByText('Glass Tide');
+    expect(drawTrackWaveform).toHaveBeenCalledExactlyOnceWith('track-designer', expect.objectContaining({
+      description: 'glassy tidal ambient',
+    }), { silent: true });
+  });
+
   it('opens on the host track\'s stored painting without fetching, and revises it at its own length', async () => {
     renderPanel({ track: { id: 'track-1', waveSketch: { ...painted, durationSec: 95 } } });
     expect(screen.getByText('Glass Tide')).toBeTruthy();

@@ -324,7 +324,7 @@ describe('storyboard panel maker', () => {
     const image = nodeState(res.body, 'node-image');
     expect(image.sentPrompt).toBe('A wide pencil frame of gym doors');
     expect(image.sentRefs[0]).toEqual({ image: expect.stringMatching(/^ref-[0-9a-f-]+\.png$/), label: 'Marked-up frame' });
-    expect(enqueue.mock.calls[0][0].params.referenceImagePaths[0]).toMatch(/image-refs\/ref-[0-9a-f-]+\.png$/);
+    expect(enqueue.mock.calls[0][0].params.referenceImagePaths[0]).toMatch(/[\\/]image-refs[\\/]ref-[0-9a-f-]+\.png$/);
     // The selection is not moved by a correction.
     expect(res.body.beats[0].panels[0].selectedTakeId).toBe(plain);
 

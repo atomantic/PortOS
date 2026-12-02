@@ -23,7 +23,8 @@ import {
   splitAntigravityModel,
 } from '../../../server/lib/provider/providerModels.js';
 // Taken from the browser-safe leaf: `localProviderRuntime.js` reaches `zod` (not a client dependency).
-import { modelPinIsOffered } from '../../../server/lib/modelPinMembership.js';
+import { collapseSplashModelAliases, SPLASH_INKLING_ALIAS, SPLASH_MODEL } from '../../../server/lib/splashRuntime.js';
+import { localRuntimeKind, modelPinIsOffered } from '../../../server/lib/modelPinMembership.js';
 
 export {
   CODEX_CONFIGURED_DEFAULT,
@@ -67,13 +68,19 @@ export const configuredDefaultIn = (models) =>
 
 
 /**
- * The provider's selectable model list as pickers show it. Only rewrites
- * Antigravity (base models instead of one row per effort tier); the single place
- * the normalization lives.
+ * Display models without the stock Splash alias when its canonical id is
+ * available. Keep the raw catalog for runtime validation and the config editor.
  * @param {{id?:string, command?:string}|null|undefined} provider
  * @param {unknown[]} models
  * @returns {unknown[]}
  */
+export const displayProviderModels = (provider, models = [], selectedModel) =>
+  localRuntimeKind(provider) === 'splash' ? collapseSplashModelAliases(models || [], selectedModel) : (models || []);
+
+export const displayProviderModelName = (provider, model, name = model) =>
+  localRuntimeKind(provider) === 'splash' && model === SPLASH_INKLING_ALIAS ? SPLASH_MODEL : name;
+
+/** Optionally collapse Antigravity's baked-in effort variants too. */
 export const selectableModelsForProvider = (provider, models) =>
   isAntigravityProvider(provider) ? antigravityBaseModels(models) : (models || []);
 

@@ -196,7 +196,7 @@ export default function useBranchActions({ appId, appName, repoPath, setBranches
       // the branches instead of filtering the stale list. Only the branch list
       // can have changed — no need for the full loadGitInfo fan-out.
       if (removedWorktrees > 0) {
-        const refreshed = await getBranches(repoPath).catch(() => null);
+        const refreshed = await getBranches(repoPath, { silent: true }).catch(() => null);
         if (refreshed) setBranches(refreshed.branches || []);
       } else {
         const deletedLocals = new Set(deleted.filter(d => d.local === 'deleted').map(d => d.name));

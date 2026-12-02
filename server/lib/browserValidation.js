@@ -1,6 +1,6 @@
 // Zod request schemas for the browser routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { validateChromePath, validateMacAppBundle } from './browserConfig.js';
 import { isSafeIngestUrl } from './safeUrlFetch.js';
 import { logsQuerySchema } from './sharedSchemas.js';

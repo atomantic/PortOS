@@ -34,6 +34,8 @@ export function publicReviewPostureForTask(task) {
   return publicReviewPostureForProfile(task?.metadata?.executionProfile);
 }
 
+const PREFERRED_LOCAL_PROVIDER_IDS = ['claude-splash-tui', 'claude-splash'];
+
 const isEnabled = (provider) => provider?.enabled !== false;
 
 /**
@@ -59,10 +61,9 @@ export async function eligiblePublicReviewProviders(posture, { providers = null 
  *
  * Preference order — a pin the user set on the stage wins whenever it is still
  * eligible. An explicit unavailable/ineligible pin blocks; it never authorizes
- * another provider. Unpinned stages use the install's active provider, then the
- * first eligible provider that is currently available, then the first eligible provider at
- * all (so a stage stays configured through a transient rate limit rather than
- * silently swapping vendors).
+ * another provider. Unpinned stages prefer available Claude Splash providers
+ * (TUI preset first), then the active provider, then the first available eligible
+ * provider, then the first eligible provider.
  *
  * @param {{ posture: string, pinnedProviderId?: string|null, activeProviderId?: string|null }} args
  * @returns {Promise<{ ok: true, provider: object, pinHonored: boolean }
@@ -91,9 +92,13 @@ export async function resolvePublicReviewProvider({ posture, pinnedProviderId = 
         : `No enabled AI provider on this install has a maintained '${posture}' public-review posture. Add or enable one of these CLI providers in ${PROVIDERS_PAGE_BREADCRUMB}: ${publicReviewCapableVendorIds(posture).join(', ')}.`,
     };
   }
+  const preferredLocal = PREFERRED_LOCAL_PROVIDER_IDS
+    .map((id) => eligible.find((provider) => provider.id === id))
+    .find((provider) => provider && isProviderAvailable(provider.id));
   const activeId = activeProviderId || activeProvider?.id || activeProvider || null;
   const active = activeId ? eligible.find((provider) => provider.id === activeId) : null;
-  const chosen = active
+  const chosen = preferredLocal
+    || active
     || eligible.find((provider) => !(provider.executionSourceProviderId || provider.executionSelectionRoot) && isProviderAvailable(provider.id))
     || eligible.find((provider) => !(provider.executionSourceProviderId || provider.executionSelectionRoot));
   if (!chosen) return { ok: false, code: 'public-review-no-automatic-provider', error: 'Choose an explicit provider for this review.' };

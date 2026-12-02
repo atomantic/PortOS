@@ -1,4 +1,4 @@
-import { PR_REVIEW_DECISION_CONTRACT } from '../../../lib/prReviewReport.js';
+import { PR_ELIGIBILITY_EXAMPLE, PR_REVIEW_DECISION_CONTRACT } from '../../../lib/prReviewReport.js';
 
 const LINKED_ISSUE_INTENT_EVIDENCE = `Each PR carries a \`linkedIssues\` array — the number, title, and description of
 every open issue it links, as the server read and screened them. That text is the
@@ -207,11 +207,11 @@ eligible=false for every expected PR and do not broaden the target set.
 Return exactly this shape, with no markdown:
 
 {
-  "summary": "brief gate summary",
+  "summary": "${PR_ELIGIBILITY_EXAMPLE.summary}",
   "payload": {
-    "eligible": true,
+    "eligible": false,
     "decisions": [
-      {"number": 123, "headSha": "40-character commit id", "eligible": true, "reason": "bounded rationale"}
+      {"number": 123, "headSha": "40-character commit id", "eligible": false, "reason": "${PR_ELIGIBILITY_EXAMPLE.reason}"}
     ]
   }
 }

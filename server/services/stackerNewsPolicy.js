@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 
 export const POLICY_VERSION = 'v1';
 const ACTIONS = ['none', 'draft_comment', 'draft_post', 'open_browser', 'territory_setting'];

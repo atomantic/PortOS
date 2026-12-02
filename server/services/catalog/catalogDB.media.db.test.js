@@ -11,16 +11,22 @@ import { EventEmitter } from 'node:events';
 let intercept = null;
 vi.mock('../../lib/db.js', async (importOriginal) => {
   const actual = await importOriginal();
+  const owners = new WeakMap();
   return {
     ...actual,
-    withTransaction: (fn) => actual.withTransaction((client) => fn({
-      query: async (sql, params) => {
-        const after = await intercept?.(sql, params);
-        const result = await client.query(sql, params);
-        await after?.();
-        return result;
-      },
-    })),
+    withTransaction: (fn) => actual.withTransaction(client => {
+      const intercepted = {
+        query: async (sql, params) => {
+          const after = await intercept?.(sql, params);
+          const result = await client.query(sql, params);
+          await after?.();
+          return result;
+        },
+      };
+      owners.set(intercepted, client);
+      return fn(intercepted);
+    }),
+    afterTransactionCommit: (client, callback) => actual.afterTransactionCommit(owners.get(client) ?? client, callback),
   };
 });
 vi.mock('../mediaJobQueue/index.js', () => ({ mediaJobEvents: new EventEmitter() }));

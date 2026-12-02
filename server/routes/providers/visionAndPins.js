@@ -1,6 +1,6 @@
 import { Router } from '../../lib/http/index.js';
 import { observeModelResource } from '../../services/modelObservation.js';
-import { asyncHandler } from '../../lib/errorHandler.js';
+import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { auditModelPins, clearModelPin } from '../../services/modelPinAudit.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import {
@@ -25,7 +25,7 @@ const presentProviderStatus = (status) => {
     : publicStatus;
 };
 
-export function createVisionAndPinRoutes(providerStatusService) {
+export function createVisionAndPinRoutes(providerService, providerStatusService) {
   const router = Router();
 
   // GET /model-pins — stored model pins naming a model their provider no longer
@@ -61,7 +61,11 @@ export function createVisionAndPinRoutes(providerStatusService) {
   }));
 
   router.post('/:id/status/recover', asyncHandler(async (req, res) => {
-    const status = await providerStatusService.markAvailable(req.params.id);
+    const { id } = req.params;
+    if (!await providerService.getProviderById(id)) {
+      throw new ServerError('Provider not found', { status: 404 });
+    }
+    const status = await providerStatusService.markAvailable(id);
     res.json({ success: true, status });
   }));
 

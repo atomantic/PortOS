@@ -36,6 +36,14 @@ const renderCard = (provider, daemonReadiness = null, props = {}) => render(
 );
 
 describe('runtime identity on ProviderCard', () => {
+  it('only shows the canonical Splash model on the preset card', () => {
+    const alias = 'unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M';
+    renderCard(wrapper({ id: 'splash', name: 'Splash', type: 'api', endpoint: 'http://127.0.0.1:8001/v1',
+      splashBacked: true, models: ['inkling2-mini', alias], defaultModel: 'inkling2-mini' }));
+    expect(screen.getByText('Models: inkling2-mini')).toBeVisible();
+    expect(screen.queryByText(new RegExp(alias))).not.toBeInTheDocument();
+  });
+
   it.each([
     ['SPLASH', { splashBacked: true }, 'Splash runtime for Inkling 2 Mini.'],
     ['MKSERVE', { id: 'mkserve', type: 'api' }, 'mkserve runtime for Inkling 2 Mini.'],

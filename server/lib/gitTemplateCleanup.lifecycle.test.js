@@ -2,6 +2,7 @@ import { afterEach, expect, it as rawIt } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { ownTestBodies } from './mockPathsDataRoot.js';
 import { createVitestTempFixture, fixtureReadyFailureSource, runFixtureToCompletion } from '../../scripts/lib/vitestTempRootFixture.js';
 
@@ -91,7 +92,7 @@ for (const removalFailure of [false, true]) {
       run.args.push('--bail=1');
       running = runFixtureToCompletion(run, undefined, { signal });
       const result = await running;
-      const output = result.stdout + result.stderr;
+      const output = stripVTControlCharacters(result.stdout + result.stderr);
       expect(result.error, output).toBeUndefined();
       expect(result.status, output).toBe(1);
       expect(output).toContain('Error: controlled sibling failure');

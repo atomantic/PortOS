@@ -529,8 +529,8 @@ describe('state operation slow diagnostics', () => {
       await store.withStateLock(async () => {
         clock.stall(1200);
         Object.assign(counters, { cpuUs: counters.cpuUs + 1_150_000, gcMs: counters.gcMs + 300, switches: counters.switches + 42 });
-      });
-      expect(warn.mock.calls.map(([line]) => line)).toEqual(['🐢 CoS state queue slow hold heldMs=1200 waitMs=0 loopLagMs=1100 loopLagMaxMs=1100 cpuMs=1150 load1=7.5 cpus=8 gcMs=300 invCtx=42']);
+      }, 'exampleStateWrite');
+      expect(warn.mock.calls.map(([line]) => line)).toEqual(['🐢 CoS state queue slow hold operation=exampleStateWrite heldMs=1200 waitMs=0 loopLagMs=1100 loopLagMaxMs=1100 cpuMs=1150 load1=7.5 cpus=8 gcMs=300 invCtx=42']);
     } finally {
       store.__setCosStateDiagnosticsClockForTests(null);
       warn.mockRestore();

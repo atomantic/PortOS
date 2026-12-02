@@ -25,12 +25,12 @@ export default function WritersRoom() {
   const { workId } = useParams();
   const navigate = useNavigate();
   const fetchFolders = useCallback(() => listWritersRoomFolders({ silent: true }), []);
-  const foldersResource = useListResource(fetchFolders);
+  const foldersResource = useListResource(fetchFolders, { retainOnRetry: true });
   const { items: folders, setItems: setFolders } = foldersResource;
   const fetchWorks = useCallback(({ cursor, signal }) =>
     listWritersRoomWorks({ limit: 50, cursor }, { signal, silent: true }), []);
   const worksPage = usePagedCollection(fetchWorks);
-  const { items: works, setItems: setWorks, reload: reloadWorks } = worksPage;
+  const { items: works, setItems: setWorks, replaceFirst: refreshWorks } = worksPage;
   const [activeWork, setActiveWork] = useState(null);
   const [creatingWork, setCreatingWork] = useState(null);
   const [loadingWork, setLoadingWork] = useState(false);
@@ -231,7 +231,7 @@ export default function WritersRoom() {
                 } else if (change?.deletedFolderId) {
                   refreshLibrary();
                   setWorks(prev => prev.map(item => item.folderId === change.deletedFolderId ? { ...item, folderId: null } : item));
-                } else { refreshLibrary(); reloadWorks(); }
+                } else { refreshLibrary(); refreshWorks(); }
               }}
               paging={worksPage}
               onCollapse={toggleLibrary}

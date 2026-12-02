@@ -22,8 +22,17 @@ vi.mock('../lib/gitRemote.js', () => ({
 }));
 
 const addNotificationMock = vi.fn();
+const replaceByMetadataMock = vi.fn();
+const getNotificationsMock = vi.fn();
+const removeNotificationMock = vi.fn();
 vi.mock('./notifications.js', () => ({
   addNotification: (...args) => addNotificationMock(...args),
+  replaceByMetadata: (...args) => {
+    replaceByMetadataMock(...args);
+    return addNotificationMock(...args.slice(2, 3));
+  },
+  getNotifications: (...args) => getNotificationsMock(...args),
+  removeNotification: (...args) => removeNotificationMock(...args),
   NOTIFICATION_TYPES: { AGENT_WARNING: 'agent_warning' },
   PRIORITY_LEVELS: { HIGH: 'high' },
 }));
@@ -74,6 +83,7 @@ import {
   MAX_PENDING_APPROVAL_TICKS,
   MAX_PENDING_ISSUE_COMMENT_TICKS,
 } from './issueWatcher.js';
+import { notifyPendingApproval, withdrawClosedPullRequestWarnings } from './issueWatcher/pullRequestApprovals.js';
 import { linkedIssueIntentFingerprint } from '../lib/modelAbuseGuard.js';
 import { screenedPullRequestFingerprint } from '../lib/prReviewContent.js';
 import { MAX_PR_REMEDIATION_ATTEMPTS } from '../lib/prHandbackPolicy.js';
@@ -173,6 +183,11 @@ beforeEach(() => {
   getOriginInfoMock.mockResolvedValue({ hasOrigin: true, host: 'github.com', owner: 'o', repo: 'r', fullName: 'o/r', isGithub: true });
   addNotificationMock.mockReset();
   addNotificationMock.mockResolvedValue({ id: 'notification-1' });
+  replaceByMetadataMock.mockReset();
+  replaceByMetadataMock.mockResolvedValue({ id: 'notification-1' });
+  getNotificationsMock.mockReset();
+  getNotificationsMock.mockResolvedValue([]);
+  removeNotificationMock.mockReset();
   runUntrustedContentAnalysisMock.mockReset();
   jevBatchGateMock.mockReset();
   // The shipped default: feature off, nothing decided, everything still the
@@ -614,6 +629,37 @@ describe('processTaskOutput', () => {
     expect(mergePrMock).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [true, 'pass', false],
+    [true, 'not-run', true],
+    [false, 'pass', true],
+  ])('validates a %s tool-free review with %s test evidence', async (toolFreeReview, status, approved) => {
+    installDefaultGhMock();
+    mergePrMock.mockResolvedValue({ success: true });
+    const payload = {
+      issueComments: [],
+      pullRequests: [{
+        number: 7, headSha: 'a'.repeat(40), verdict: 'approve', summary: 'No material issues found.',
+        findings: [], rebaseRequired: false, ciPolicy: 'required',
+        testEvidence: [{ command: 'npm test', status }],
+      }],
+    };
+
+    const result = await processTaskOutput({ appId: APP.id, success: true, payload, task: { metadata }, toolFreeReview });
+
+    const reviewCall = execGhMock.mock.calls.find(([args]) => args.includes('repos/o/r/pulls/7/reviews') && args.includes('--input'));
+    if (approved) {
+      expect(result).toMatchObject({ reviewed: 1, merged: 1, dropped: [] });
+      expect(JSON.parse(reviewCall[2].input).event).toBe('APPROVE');
+    } else {
+      const reason = 'the tool-free reviewer reported a test run';
+      expect(result).toMatchObject({ reviewed: 0, merged: 0, dropped: [{ number: 7, reason }] });
+      expect(reviewCall).toBeUndefined();
+      expect(mergePrMock).not.toHaveBeenCalled();
+      expect(replaceByMetadataMock).toHaveBeenCalledWith('issueWatcherPrNumber', 7, expect.objectContaining({ description: expect.stringContaining(reason) }), expect.any(Function));
+    }
+  });
+
   it('approves and merges a fresh clean PR after green checks', async () => {
     installDefaultGhMock();
     mergePrMock.mockResolvedValue({ success: true });
@@ -798,11 +844,11 @@ describe('processTaskOutput', () => {
 
     expect(mergePrMock).not.toHaveBeenCalled();
     expect(apps.get(APP.id).issueWatcherState.approvedPullRequests).toEqual([]);
-    expect(addNotificationMock).toHaveBeenCalledWith(expect.objectContaining({
+    expect(replaceByMetadataMock).toHaveBeenCalledWith('issueWatcherPrNumber', 7, expect.objectContaining({
       title: 'Issue Watcher PR #7 needs attention',
       description: 'The linked issue state or assignee changed, so the previous approval was discarded.',
       link: 'https://github.com/o/r/pull/7',
-    }));
+    }), expect.any(Function));
   });
 
   // The gate approved this diff against the issue as it read at scan time. If
@@ -1085,7 +1131,7 @@ describe('processTaskOutput', () => {
     ]);
     expect(mergePrMock).not.toHaveBeenCalled();
     expect(spawnPrRemediationFollowUpMock).not.toHaveBeenCalled();
-    expect(addNotificationMock).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining('auto-merge could not be disabled') }));
+    expect(replaceByMetadataMock).toHaveBeenCalledWith('issueWatcherPrNumber', 7, expect.objectContaining({ description: expect.stringContaining('auto-merge could not be disabled') }), expect.any(Function));
   });
 
   it('keeps pending-CI approvals in the local queue so GitHub cannot bypass reassessment', async () => {
@@ -1318,11 +1364,44 @@ describe('processTaskOutput', () => {
 
     expect(result).toEqual({ skip: { reason: 'baselined' } });
     expect(apps.get(APP.id).issueWatcherState.approvedPullRequests).toEqual([]);
-    expect(addNotificationMock).toHaveBeenCalledWith(expect.objectContaining({
+    expect(replaceByMetadataMock).toHaveBeenCalledWith('issueWatcherPrNumber', 7, expect.objectContaining({
       type: 'agent_warning',
       link: approval.url,
       metadata: { appId: APP.id, issueWatcherPrNumber: 7 },
-    }));
+    }), expect.any(Function));
+  });
+
+  it('withdraws warnings for closed PRs, retains open or unreadable PR warnings, and replaces by app and PR', async () => {
+    const warning = (id, appId, number) => ({
+      id, type: 'agent_warning', metadata: { appId, issueWatcherPrNumber: number },
+    });
+    getNotificationsMock.mockResolvedValue([
+      warning('closed', APP.id, 11), warning('open', APP.id, 12), warning('unreadable', APP.id, 13),
+      warning('other-app', 'app-2', 11),
+    ]);
+    execGhMock.mockImplementation(async (args) => {
+      if (args[0] !== 'pr' || args[1] !== 'view') return '{}';
+      const number = Number(args[2]);
+      if (number === 11) return JSON.stringify({ state: 'CLOSED' });
+      if (number === 12) return JSON.stringify({ state: 'OPEN' });
+      throw new Error('temporary read failure');
+    });
+
+    await withdrawClosedPullRequestWarnings(apps.get(APP.id), {
+      cwd: APP.repoPath, env: {}, host: 'github.com', repoSpec: 'o/r', repoFullName: 'o/r',
+    });
+
+    expect(removeNotificationMock).toHaveBeenCalledTimes(1);
+    expect(removeNotificationMock).toHaveBeenCalledWith('closed');
+    await notifyPendingApproval(APP, { number: 7, url: 'https://github.com/o/r/pull/7' }, 'later reason');
+    const [field, number, notification, matchesLegacy] = replaceByMetadataMock.mock.calls.at(-1) || [];
+    expect(field).toBe('issueWatcherPrNumber');
+    expect(number).toBe(7);
+    expect(notification?.metadata).toEqual({ appId: APP.id, issueWatcherPrNumber: 7 });
+    expect(notification?.description).toBe('later reason');
+    expect(matchesLegacy(warning('same', APP.id, 7))).toBe(true);
+    expect(matchesLegacy(warning('other-app', 'app-2', 7))).toBe(false);
+    expect(matchesLegacy(warning('other-pr', APP.id, 8))).toBe(false);
   });
 
   it('serializes incomplete output aging and notifies once after the timeout is persisted', async () => {

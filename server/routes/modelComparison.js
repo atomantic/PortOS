@@ -1,20 +1,22 @@
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { getPublicModelComparison, importModelComparison } from '../services/modelComparison.js';
+import { getModelComparisonComposites, getPublicModelComparison, importModelComparison } from '../services/modelComparison.js';
 import { getSelectableProviders } from '../services/provider/providers.js';
 import { antigravityBaseModels, effortLevelsForProvider, filterSelectableModels, isAntigravityProvider } from '../lib/provider/providerModels.js';
 import { localRuntimeKind } from '../lib/modelPinMembership.js';
 import { gatewayIdForProvider } from '../lib/provider/providerGateways.js';
-import { buildModelComparisonComposite, CURRENT_COMPARISON_ANCHOR } from '../lib/modelComparisonComposite.js';
+import { COMPARISON_ANCHOR, CURRENT_COMPARISON_ANCHOR, expandModelComparisonMethods } from '../lib/modelComparisonComposite.js';
 import { modelComparisonImportSchema, modelComparisonQuerySchema } from '../lib/modelComparisonValidation.js';
 import { captureLiveEnvironments, loadAssessments } from '../services/localModelAssessmentStore.js';
 import { localPerformanceFromAssessments } from '../lib/localModelAssessment.js';
 
+const anchors = [CURRENT_COMPARISON_ANCHOR, COMPARISON_ANCHOR];
+
 export function createModelComparisonRoutes(providerService = { getSelectableProviders }) {
   const router = Router();
   router.get('/', asyncHandler(async (req, res) => {
-    const { view } = validateRequest(modelComparisonQuerySchema, req.query);
+    const { view, anchor } = validateRequest(modelComparisonQuerySchema, req.query);
     // Disk-only read; an unreadable store reports no assessments, which leaves local measured axes unplotted.
     const [catalog, result, assessments] = await Promise.all([getPublicModelComparison(), providerService.getSelectableProviders(), loadAssessments()]);
     const inventory = result.providers.filter(provider => provider.enabled !== false).map(provider => ({
@@ -29,15 +31,14 @@ export function createModelComparisonRoutes(providerService = { getSelectablePro
     const liveEnvironments = await captureLiveEnvironments({ backends: [...new Set(assessments.map(a => a?.backend).filter(Boolean))] });
     const localPerformance = localPerformanceFromAssessments(assessments, liveEnvironments);
     const { observations, ...metadata } = catalog;
-    const composite = buildModelComparisonComposite(observations, inventory, undefined, { localPerformance });
-    const currentComposite = buildModelComparisonComposite(observations, inventory, CURRENT_COMPARISON_ANCHOR, { localPerformance });
-    res.json({
-      ...metadata,
-      ...(view === 'summary' ? {} : { observations }),
-      inventory,
-      composite,
-      currentComposite,
-    });
+    if (view === 'summary') {
+      const selectedAnchor = anchors.includes(anchor) ? anchor : CURRENT_COMPARISON_ANCHOR;
+      const [composite] = getModelComparisonComposites(catalog, inventory, localPerformance, [selectedAnchor]);
+      return res.json({ ...metadata, inventory, anchors, composite });
+    }
+    const [currentComposite, composite] = getModelComparisonComposites(catalog, inventory, localPerformance, anchors)
+      .map(expandModelComparisonMethods);
+    res.json({ ...metadata, observations, inventory, composite, currentComposite });
   }));
   router.post('/import', asyncHandler(async (req, res) => {
     const result = await importModelComparison(validateRequest(modelComparisonImportSchema, req.body));

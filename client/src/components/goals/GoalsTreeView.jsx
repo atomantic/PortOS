@@ -509,7 +509,8 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
                     onProviderChange={setSelectedProviderId}
                     onModelChange={setSelectedModel}
                     label="AI Provider"
-                    disabled={organizing || providersLoading}
+                    loading={providersLoading}
+                    disabled={organizing}
                     compact
                   />
                 </div>

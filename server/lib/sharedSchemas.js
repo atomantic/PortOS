@@ -3,7 +3,7 @@
  * without circular imports.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from './imageLimits.js';
 import { SERIES_DESIGN_MODES, SERIES_DESIGN_TEXT_MAX, SERIES_DESIGN_FIELDS } from './storyArcLimits.js';
 
@@ -17,6 +17,16 @@ import { providerRefSchema } from './zodCompat.js';
  * Cross-domain Zod primitives: fragments more than one validation domain needs. Lives in a leaf module, for the same TDZ-cycle reason as `zodCompat.js`: a domain validation file never imports another one, so a schema two domains need (including the file-private helpers they share, such as `nonEmptyString`) is declared here and imported by both.
  * `zodCompat.js` holds Zod-version compatibility helpers; this holds PortOS-domain vocabulary (render pins, model-id charset, clip lengths, path safety).
  */
+
+// Parse the UTC string directly because Date.UTC remaps years 0–99 to 1900–1999.
+export const calendarDateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+  if (value.startsWith('0000-')) return false;
+  const date = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}, 'Must be a valid calendar date');
+
+export const instantSchema = z.string().datetime()
+  .refine((value) => !value.startsWith('0000-'), 'Year must be between 0001 and 9999');
 
 // Model-cache reads and explicit download streams share the same URL contract.
 export const modelDownloadQuerySchema = z.object({

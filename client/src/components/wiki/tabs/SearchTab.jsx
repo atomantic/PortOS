@@ -18,7 +18,7 @@ export default function SearchTab({ vaultId }) {
     if (!query.trim() || !vaultId) return;
     const isCurrent = beginSearch();
     setSearching(true);
-    const data = await searchNotes(vaultId, query.trim(), 50).catch(() => null);
+    const data = await searchNotes(vaultId, query.trim(), 50, { silent: true }).catch(() => null);
     if (!isCurrent()) return;
     setSearching(false);
     if (data) setResults(data);

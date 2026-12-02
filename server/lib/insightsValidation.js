@@ -1,6 +1,7 @@
 /** Zod schemas for insight refreshes, generated themes and weekly goal scorecards. */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
+import { calendarDateSchema } from './sharedSchemas.js';
 import { providerRefSchema } from './zodCompat.js';
 
 const themeEvidenceSchema = z.object({
@@ -26,7 +27,7 @@ export const insightRefreshSchema = z.object({
 
 // Goal effectiveness scorecard (#2157).
 export const scorecardComputeSchema = z.object({
-  weekStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
+  weekStart: calendarDateSchema.optional()
 });
 
 export const scorecardSettingsSchema = z.object({

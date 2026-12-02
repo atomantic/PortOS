@@ -22,6 +22,7 @@ import { TIMED_COOLDOWN_BLOCKED_CATEGORIES } from '../lib/taskBlockCategories.js
 import { isTerminalThreadStatus, threadNextLine } from '../lib/brainThreads.js';
 import { getSettings } from './settings.js';
 import { getAppById } from './apps.js';
+import { NOTIFICATION_TYPES } from '../lib/notificationTypes.js';
 
 // Producers are read with a bounded upper limit. The queue reports a lower
 // bound, rather than pretending that a full count is known, when a producer
@@ -42,6 +43,8 @@ export const ACTION_KINDS = Object.freeze({
   backup: 'backup.retry',
   review: 'review.triage',
   notifications: 'notification.action',
+  'music-video': 'music-video.attention',
+  schedule: 'schedule.retry',
   threads: 'brain.thread',
   todo: 'review.todo',
   history: 'review.history',
@@ -50,6 +53,7 @@ export const ACTION_KINDS = Object.freeze({
   product: 'product.recommendation',
   updates: 'software.update',
   watch: 'watch_alert',
+  sharing: 'sharing.watch',
 });
 
 // generateNonProductAlerts() runs a full system-health sweep (CPU/disk/PM2/goals/usage),
@@ -159,6 +163,15 @@ const threadMeta = (thread) => ({
 });
 
 const backupNeedsAttention = (state) => Boolean(state && (state.status === 'error' || state.status === 'degraded' || state.error));
+
+const isMusicVideoNotification = (record) => record?.type === NOTIFICATION_TYPES.MUSIC_VIDEO_ATTENTION;
+
+async function gatherNotificationActions(records, limit) {
+  const { adaptNotification } = await import('./reviewActionAdapters.js');
+  // Filter before applying the queue cap so history cannot crowd out standing obligations.
+  const items = records.map(adaptNotification).filter(Boolean);
+  return { items, truncated: items.length > limit };
+}
 
 /**
  * Producer registry. Each entry knows how to gather its raw items and map one
@@ -540,18 +553,20 @@ const PRODUCERS = [
     source: 'notifications',
     label: 'Actionable notifications',
     drillTo: '/review',
-    async gather(limit = REVIEW_QUEUE_SOURCE_READ_LIMIT) {
-      const { adaptNotification } = await import('./reviewActionAdapters.js');
-      // Filter before applying the queue cap. A busy history stream must not
-      // hide a source-owned approval that happens to be older than it.
-      const records = await notifications.getNotifications({ includeHidden: true });
-      const items = (Array.isArray(records) ? records : [])
-        .map(adaptNotification)
-        .filter(Boolean);
-      return {
-        items,
-        truncated: items.length > limit,
-      };
+    async gather(limit, { readNotifications }) {
+      const records = await readNotifications();
+      return gatherNotificationActions(records.filter(record => !isMusicVideoNotification(record)), limit);
+    },
+    map(item) {
+      return item;
+    },
+  },
+  {
+    source: 'music-video',
+    label: 'Music Video',
+    async gather(limit, { readNotifications }) {
+      const records = await readNotifications();
+      return gatherNotificationActions(records.filter(isMusicVideoNotification), limit);
     },
     map(item) {
       return item;
@@ -762,6 +777,68 @@ const PRODUCERS = [
     },
   },
   {
+    source: 'sharing',
+    label: 'Sharing locations',
+    async gather(limit = REVIEW_QUEUE_SOURCE_READ_LIMIT) {
+      const { getWatcherStates } = await import('./sharing/watcher.js');
+      const failed = getWatcherStates();
+      if (![...failed.values()].some((watch) => watch.status === 'failed')) return [];
+      // Read the machine-local registry, not the unavailable bucket folders.
+      const { listBuckets } = await import('./sharing/buckets.js');
+      return (await listBuckets()).flatMap(({ id, name }) => {
+        const watch = failed.get(id);
+        return watch?.status === 'failed' ? [{ id, name, watch }] : [];
+      }).slice(0, limit);
+    },
+    map({ id, name, watch }) {
+      const permissionDenied = ['MACOS_ACCESS_DENIED', 'EACCES', 'EPERM'].includes(watch.code);
+      return {
+        id: `sharing:${id}`,
+        title: `Sharing paused: ${name}`,
+        summary: permissionDenied
+          ? 'PortOS does not have permission to watch this location for incoming shares.'
+          : 'PortOS could not watch this location for incoming shares.',
+        required: true,
+        severity: 'high',
+        timestamp: watch.failedAt,
+        occurrence: watch.failedAt,
+        nextAction: 'Fix access, retry, or remove the location',
+        drillTo: `/sharing/buckets/${encodeURIComponent(id)}?tab=settings`,
+        drillLabel: 'Fix or remove sharing location',
+        operations: [],
+      };
+    },
+  },
+  {
+    source: 'schedule',
+    label: 'Scheduled tasks',
+    async gather(limit = REVIEW_QUEUE_SOURCE_READ_LIMIT) {
+      const { getScheduleStatus } = await import('./taskScheduleStatus.js');
+      const { tasks } = await getScheduleStatus({ failureParksOnly: true });
+      return Object.entries(tasks).flatMap(([taskType, task]) =>
+        task.failureParks.map(park => ({ taskType, displayName: task.displayName, park }))
+      ).slice(0, limit);
+    },
+    map({ taskType, displayName, park }) {
+      const { appId, appName, parkedAt, reason, consecutiveFailures } = park;
+      const sourceRef = appId ? `${taskType}:${appId}` : taskType;
+      const drillLabel = 'Retry on the Schedule page';
+      return {
+        id: `schedule:${sourceRef}`,
+        title: `Scheduled task parked: ${displayName}${appName ? ` (${appName})` : ''}`,
+        summary: `Stopped after ${consecutiveFailures} failures (${reason || 'unknown'}). It will not run again until it is retried.`,
+        required: true,
+        severity: 'high',
+        timestamp: parkedAt,
+        occurrence: parkedAt,
+        nextAction: drillLabel,
+        drillTo: '/cos/schedule?filter=parked',
+        drillLabel,
+        operations: [],
+      };
+    },
+  },
+  {
     source: 'backup',
     label: 'Failed backups',
     drillTo: '/settings/backup',
@@ -863,7 +940,10 @@ export async function gatherQueueSources({ view, now, onlySources }, normalizeQu
     tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
     scheduleQueueClockInvalidation(anchorLocalMidnightUtc(tomorrow.toISOString().slice(0, 10), timezone));
   }
-  const ctx = { goalOptions, view, timezone, now: clock };
+  // Both notification-backed sources project the same store snapshot.
+  let notificationRead;
+  const readNotifications = () => notificationRead ??= notifications.getNotifications({ includeHidden: true });
+  const ctx = { goalOptions, view, timezone, now: clock, readNotifications };
 
   const results = await Promise.all(visibleProducers.map(async (producer) => {
     return gatherProducer(producer, ctx, normalizeQueueItem)

@@ -30,6 +30,7 @@ import { useMediaDelete } from '../hooks/useMediaDelete';
 import { useMediaHideToggle } from '../hooks/useMediaHideToggle';
 import useMediaPreviewActions from '../hooks/useMediaPreviewActions';
 import useHydratedPreviewRoute from '../hooks/useHydratedPreviewRoute';
+import ListLoadError from '../components/ui/ListLoadError';
 import { useGalleryPage } from '../hooks/useGalleryPage';
 import socket from '../services/socket';
 import useMounted from '../hooks/useMounted';
@@ -183,7 +184,7 @@ export default function MediaHistory() {
 
   const removeFromPage = useCallback((item) => {
     setItems((all) => all.filter((entry) => entry.key !== item.key));
-    page.setTotal(total => Math.max(0, total - 1));
+    page.setTotal(total => total === null ? null : Math.max(0, total - 1));
     refresh();
   }, [setItems, page.setTotal, refresh]);
 
@@ -287,7 +288,7 @@ export default function MediaHistory() {
                   : 'border-port-border text-gray-400 hover:text-white hover:bg-port-border/50'
               }`}
             >
-              {f.label} <span className="opacity-60">{counts[f.id]}</span>
+              {f.label} <span className="opacity-60">{counts?.[f.id] ?? '—'}</span>
             </button>
           ))}
           <FavoritesFilterChip active={favoritesOnly} onToggle={() => setFavoritesOnly((v) => !v)} size="md" />
@@ -415,9 +416,10 @@ export default function MediaHistory() {
         refresh();
       }} />
 
-      {page.error && items.length === 0 && <p role="alert" className="text-port-error">{page.error} <button type="button" onClick={page.retry}>Retry</button></p>}
       {loading && items.length === 0 ? (
         <PageSkeleton header="none" label="Loading media history" layout="grid" cards={10} gridColsClass="grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5" />
+      ) : items.length === 0 && page.error ? (
+        <ListLoadError what="media history" error={{ message: page.error }} onRetry={page.retry} />
       ) : items.length === 0 ? (
         <div className="bg-port-card border border-port-border rounded-xl p-8 text-center text-gray-500 text-sm">
           {query.trim()

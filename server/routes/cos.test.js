@@ -1,7 +1,6 @@
 vi.mock('../services/appIssues.js', () => ({ prepareAppIssueClaim: vi.fn(async () => ({ epic: false })) }));
 import { prepareAppIssueClaim } from '../services/appIssues.js';
 vi.mock('../services/provider/providers.js', () => ({ getProviderById: vi.fn() }));
-import { getProviderById } from '../services/provider/providers.js';
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
 import { rmSync } from 'node:fs';
@@ -279,44 +278,23 @@ describe('CoS Routes', () => {
       expect((await request(app).put('/api/cos/config').send({ persistentMindMaintainer: { createTasks: true } })).status).toBe(400);
     });
 
-    it('refuses a Persistent Mind provider that cannot run tool-free, for the home profile and presets', async () => {
-      const providers = {
-        'tui-example': { id: 'tui-example', type: 'tui', command: 'claude' },
-        'codex-example': { id: 'codex-example', type: 'cli', command: 'codex' },
-        'claude-example': { id: 'claude-example', type: 'cli', command: 'claude' },
-        'api-example': { id: 'api-example', type: 'api' },
-      };
-      getProviderById.mockImplementation(async (id) => providers[id] ?? null);
-      updateConfig.mockResolvedValue({});
-      for (const providerId of ['tui-example', 'codex-example']) {
-        const profileResponse = await request(app).put('/api/cos/config').send({ persistentMindProfile: { providerId, model: 'example-model' } });
-        expect(profileResponse.status).toBe(400);
-        expect(profileResponse.body.code).toBe('PROVIDER_NOT_TOOL_FREE');
-        expect(profileResponse.body.error).toContain(providerId);
-        const presetResponse = await request(app).put('/api/cos/config').send({
-          persistentMindThinkingPresets: { presets: [{ id: 'deep', providerId, model: 'example-model' }] },
-        });
-        expect(presetResponse.status).toBe(400);
-      }
-      expect(updateConfig).not.toHaveBeenCalled();
-      for (const providerId of ['claude-example', 'api-example']) {
-        const accepted = await request(app).put('/api/cos/config').send({ persistentMindProfile: { providerId, model: 'example-model' } });
-        expect(accepted.status).toBe(200);
-      }
+    it('validates and passes through Persistent Mind provider tool access', async () => {
+      const updates = { persistentMindProfile: { allowSandboxedProviderTools: true } };
+      updateConfig.mockResolvedValue(updates);
+      expect((await request(app).put('/api/cos/config').send(updates)).status).toBe(200);
+      expect(updateConfig).toHaveBeenCalledWith(updates);
+      expect((await request(app).put('/api/cos/config').send({
+        persistentMindProfile: { allowSandboxedProviderTools: 'true' },
+      })).status).toBe(400);
     });
 
-    it('validates the persistent mind wake cadence', async () => {
-      const updates = { persistentMindProfile: { wakeIntervalMinutes: 60 } };
+    it.each([0, 1, 60])('accepts a persistent mind wake cadence of %i minutes', async (wakeIntervalMinutes) => {
+      const updates = { persistentMindProfile: { wakeIntervalMinutes } };
       updateConfig.mockResolvedValue(updates);
 
       const accepted = await request(app).put('/api/cos/config').send(updates);
-      const rejected = await request(app).put('/api/cos/config').send({
-        persistentMindProfile: { wakeIntervalMinutes: 4 },
-      });
-
       expect(accepted.status).toBe(200);
       expect(updateConfig).toHaveBeenCalledWith(updates);
-      expect(rejected.status).toBe(400);
     });
 
     it.each([
@@ -340,10 +318,14 @@ describe('CoS Routes', () => {
   });
 
   describe('POST /api/cos/tasks', () => {
-    it('should add a new task', async () => {
+    it('queues a task with its provider, model, effort and Ultrafast speed', async () => {
       const taskData = {
         description: 'Test task',
-        priority: 'HIGH'
+        priority: 'HIGH',
+        provider: 'codex',
+        model: 'example-model',
+        effort: 'high',
+        executionOptions: { serviceTier: 'ultrafast' },
       };
       addTask.mockResolvedValue({
         id: 'task-001',
@@ -358,7 +340,7 @@ describe('CoS Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body.id).toBe('task-001');
       expect(addTask).toHaveBeenCalledWith(
-        expect.objectContaining({ description: 'Test task' }),
+        expect.objectContaining(taskData),
         'user'
       );
     });

@@ -18,6 +18,7 @@ import { ASSESSABLE_RUNTIMES, LOCAL_RUNTIMES, localEndpointPort } from '../../li
 import { awaitMtplxRequest, mtplxRequestLogPath } from '../../lib/mtplxRequestLog.js';
 import { isEmbeddingModel } from '../../lib/localModelHeuristics.js';
 import { htmlPagesProviderCapability } from '../../lib/provider/htmlPagesProvider.js';
+import { incompatibleOpenCodeError, restrictedOpenCodeExecutable } from '../../lib/provider/restrictedOpenCodeCli.js';
 import { bareLocalModelId } from '../../lib/provider/providerModels.js';
 import { splashHarnessTarget } from '../../lib/provider/splashHarnessContext.js';
 import {
@@ -69,8 +70,22 @@ const liveRuns = trackedRenderMap('html-pages', { noun: 'HTML pages run', link: 
 let draining = false;
 const isCutOff = (run) => ACTIVE.has(run.status) && !liveRuns.has(run.id);
 
-/** Every installed, chat-capable model across the assessable runtimes, for the picker. Disk/loopback only; no model is called. */
-export async function listSelectableModels() {
+async function listRestrictedProviderModels() {
+  const { getSelectableProviders } = await import('../provider/providers.js');
+  const { providers } = await getSelectableProviders();
+  const probes = new Map();
+  const entries = await Promise.all(providers.map(async (provider) => {
+    const models = [...new Set([...(provider.models ?? []), provider.defaultModel])]
+      .filter((model) => htmlPagesProviderCapability(provider, model)?.kind === 'opencode-mtplx');
+    if (!models.length) return null;
+    if (!probes.has(provider.command)) probes.set(provider.command, restrictedOpenCodeExecutable(provider.command, PATHS.data));
+    return await probes.get(provider.command) ? [provider.id, models] : null;
+  }));
+  return Object.fromEntries(entries.filter(Boolean));
+}
+
+/** Installed chat models and, for an operator, verified restricted provider choices. No model is called. */
+export async function listSelectableModels({ includeRestrictedProviders = false } = {}) {
   const listed = await Promise.all(ASSESSABLE_RUNTIMES.map(async (runtime) => [runtime, await listRuntimeModels(runtime)]));
   const models = [];
   const listErrors = [];
@@ -87,6 +102,7 @@ export async function listSelectableModels() {
   return {
     models,
     listErrors,
+    restrictedProviderModels: includeRestrictedProviders ? await listRestrictedProviderModels() : {},
     // What the form starts with, and the fixed text PortOS adds around each brief, so the form can show the exact prompt that will be sent.
     defaultPages: [...HTML_PAGE_DEFAULT_BRIEFS],
     promptParts: htmlPagePromptParts(),
@@ -127,7 +143,7 @@ export const readRun = async (id) => {
 };
 
 /** Check the current configuration each time a route is admitted or dispatched. */
-async function requireRouteProvider({ providerId, providerName = providerId, model, effort }) {
+async function requireRouteProvider({ providerId, providerName = providerId, model, effort }, { checkExecutable = false } = {}) {
   const { getProviderById } = await import('../provider/providers.js');
   const provider = await getProviderById(providerId).catch(() => null);
   if (!provider || provider.enabled === false) {
@@ -142,11 +158,15 @@ async function requireRouteProvider({ providerId, providerName = providerId, mod
       status: 409, code: 'HTML_PAGES_PROVIDER_NOT_TOOL_FREE',
     });
   }
+  if (checkExecutable && capability.kind === 'opencode-mtplx'
+    && !await restrictedOpenCodeExecutable(provider.command, PATHS.data)) {
+    throw incompatibleOpenCodeError();
+  }
   return { provider, model: resolvedModel, capability };
 }
 
 async function resolveRoute({ providerId, model, effort }) {
-  const { provider, model: resolvedModel } = await requireRouteProvider({ providerId, model, effort });
+  const { provider, model: resolvedModel } = await requireRouteProvider({ providerId, model, effort }, { checkExecutable: true });
   return { providerId, providerName: provider.name || providerId, model: resolvedModel, effort: effort || null };
 }
 
@@ -201,7 +221,7 @@ export async function resumeRun(id) {
   let run;
   try {
     const saved = await getRun(id);
-    if (saved && !saved.deleted && isRetryable(saved) && saved.route) await requireRouteProvider(saved.route);
+    if (saved && !saved.deleted && isRetryable(saved) && saved.route) await requireRouteProvider(saved.route, { checkExecutable: true });
     run = await mutateRun(id, (current) => {
       if (!isRetryable(current)) return null;
       const firstMissing = current.pages.findIndex((page) => !page.html || page.passed !== page.total);
@@ -411,7 +431,7 @@ async function generateViaProvider(route, prompt, signal, { captureOutputLimit =
       // cannot take precedence over the run's recorded selection.
       provider: isolateMtplxOpenCode ? { ...provider, args: [] } : provider,
       model: route.model || undefined, effort: route.effort || undefined, prompt,
-      source: RUN_SOURCE, timeout: PAGE_TIMEOUT_MS, allowFallback: false, toolFree: true, cwd: PATHS.data,
+      source: RUN_SOURCE, timeout: PAGE_TIMEOUT_MS, allowFallback: false, reportFailure: false, toolFree: true, cwd: PATHS.data,
       ...(isolateMtplxOpenCode ? { isolateMtplxOpenCode } : {}),
       ...(splashClaude ? { maxTokens: SPLASH_CLAUDE_MAX_TOKENS, ...(captureOutputLimit ? { captureClaudeOutputLimit: true } : {}) } : {}),
       beforeExecute: async () => {

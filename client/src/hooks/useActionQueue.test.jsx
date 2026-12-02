@@ -3,10 +3,16 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ getReviewQueue: vi.fn(), handlers: new Map() }));
 vi.mock('../services/apiReview.js', () => ({ getReviewQueue: mocks.getReviewQueue }));
-vi.mock('../services/socket', () => ({ default: {
-  on: (event, handler) => mocks.handlers.set(event, handler),
-  off: (event) => mocks.handlers.delete(event),
-} }));
+vi.mock('../services/socket', () => ({
+  default: {
+    on: (event, handler) => mocks.handlers.set(event, handler),
+    off: (event) => mocks.handlers.delete(event),
+  },
+  onSocketReconnect: (handler) => {
+    mocks.handlers.set('reconnect', handler);
+    return () => { mocks.handlers.delete('reconnect'); };
+  },
+}));
 import { __resetActionQueue, useActionQueue } from './useActionQueue';
 function Consumer({ name }) {
   const { data } = useActionQueue();
@@ -38,7 +44,7 @@ it('shares event-driven reads, reconciles reconnect/re-show, and stops on unmoun
   await emit('review:item:updated');
   expect(screen.getByTestId('second')).toHaveTextContent('Changed');
   expect(mocks.getReviewQueue).toHaveBeenCalledTimes(2);
-  await emit('connect');
+  await emit('reconnect');
   expect(mocks.getReviewQueue).toHaveBeenCalledTimes(3);
   mocks.getReviewQueue.mockResolvedValue(snapshot('GitHub changed'));
   await emit('github:notifications:changed');
@@ -87,6 +93,30 @@ it('reads once for a burst of events and waits for the tab to be shown', async (
   await settle(() => document.dispatchEvent(new Event('visibilitychange')));
   expect(screen.getByTestId('first')).toHaveTextContent('Shown again');
   expect(mocks.getReviewQueue).toHaveBeenCalledTimes(3);
+});
+it('refreshes the shared review and bell snapshot on sharing watcher changes', async () => {
+  render(<><Consumer name="review" /><Consumer name="bell" /></>);
+  await settle();
+  mocks.getReviewQueue.mockResolvedValue(snapshot('Sharing paused'));
+  await emit('sharing:watcher:changed');
+  expect(screen.getByTestId('review')).toHaveTextContent('Sharing paused');
+  expect(screen.getByTestId('bell')).toHaveTextContent('Sharing paused');
+  expect(mocks.getReviewQueue).toHaveBeenCalledTimes(2);
+});
+it.each([
+  ['notifications:removed', 'Music video needs you'],
+  ['review:queue:changed', 'Scheduled task parked'],
+])('removes resolved actions from both consumers after %s', async (event, title) => {
+  mocks.getReviewQueue.mockResolvedValue(snapshot(title));
+  render(<><Consumer name="review" /><Consumer name="bell" /></>);
+  await settle();
+  expect(screen.getByTestId('review')).toHaveTextContent(title);
+
+  mocks.getReviewQueue.mockResolvedValue({ items: [], partial: false });
+  await emit(event);
+  expect(screen.getByTestId('review')).not.toHaveTextContent(title);
+  expect(screen.getByTestId('bell')).not.toHaveTextContent(title);
+  expect(mocks.getReviewQueue).toHaveBeenCalledTimes(2);
 });
 it('reconciles invalidation during a pending shared read instead of publishing stale data', async () => {
   let resolve;

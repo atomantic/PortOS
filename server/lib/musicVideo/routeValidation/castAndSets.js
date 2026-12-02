@@ -1,6 +1,6 @@
 /** Request schemas for Music Video cast and sets check-in, image edits, and feedback. */
 
-import { z } from 'zod';
+import { z } from '../../schema/index.js';
 import { EFFORT_LEVELS } from '../../provider/providerModels.js';
 import { CAST_SETS_IMAGE_EDIT_MAX } from '../musicVideoCastSetsImageEdit.js';
 import { castSetsText } from '../musicVideoValidation.js';

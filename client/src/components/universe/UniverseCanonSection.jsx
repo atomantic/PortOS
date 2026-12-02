@@ -102,6 +102,7 @@ export default function UniverseCanonSection({
   const seriesFilter = searchParams.get('series') || '';
   const [renderingJobs, setRenderingJobs] = useState({});
   const [refiningId, setRefiningId] = useState(null);
+  const [refineError, setRefineError] = useState(null);
   const [expandingId, setExpandingId] = useState(null);
   // Cast integrity (#6415) — opens on the deterministic (free) report; the
   // semantic review inside is a separate, explicitly-named provider call.
@@ -152,7 +153,7 @@ export default function UniverseCanonSection({
   const refreshUsage = useCallback(() => {
     if (!universeId) return;
     const requestedFor = universeId;
-    getUniverseCanonUsage(requestedFor)
+    getUniverseCanonUsage(requestedFor, { silent: true })
       .then((u) => {
         if (!mountedRef.current) return;
         if (currentUniverseIdRef.current !== requestedFor) return;
@@ -313,11 +314,21 @@ export default function UniverseCanonSection({
   const handleRefineCharacter = async (entryId) => {
     if (!universe || refiningId) return;
     setRefiningId(entryId);
+    setRefineError(null);
     const capturedId = universeId;
     const providerId = universe.llm?.provider || undefined;
     const model = universe.llm?.model || undefined;
     const result = await refineUniverseCharacter(universeId, entryId, { providerId, model }, { silent: true })
-      .catch((err) => { toast.error(err.message || 'Refine failed'); return null; });
+      .catch((err) => {
+        if (isStillCurrent(capturedId)) {
+          if (err.code === 'UNIVERSE_CANON_CHANGED') {
+            setRefineError({ universeId: capturedId, entryId, message: err.message });
+          } else {
+            toast.error(err.message || 'Refine failed');
+          }
+        }
+        return null;
+      });
     if (mountedRef.current) setRefiningId(null);
     if (!result || !isStillCurrent(capturedId)) return;
     onUniverseChange(result.universe);
@@ -681,6 +692,7 @@ export default function UniverseCanonSection({
     onPreview: openPreview,
     onRefine: handleRefineCharacter,
     refiningId,
+    refineError: refineError?.universeId === universeId ? refineError : null,
     onExpandCharacter: handleExpandCharacter,
     expandingId,
     onCatalogLockChanged: (entryId, updated) => {

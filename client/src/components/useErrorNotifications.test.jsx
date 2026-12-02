@@ -58,6 +58,23 @@ describe('useErrorNotifications reconnect (#8110)', () => {
     expect(toast.error).toHaveBeenCalledWith('Something failed', expect.any(Object));
   });
 
+  it('leaves title-logo errors to the initiating Pipeline action', () => {
+    renderHook(() => useErrorNotifications());
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      fire('error:notified', {
+        code: 'INTERNAL_ERROR',
+        message: 'Invalid JSON in AI response',
+        severity: 'error',
+        context: { source: 'pipeline-title-logo-request' },
+      });
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('Invalid JSON in AI response'));
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it('unsubscribes on unmount', () => {
     const { unmount } = renderHook(() => useErrorNotifications());
     unmount();

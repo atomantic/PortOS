@@ -16,6 +16,7 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { creativeDirectorCompositionGenerateSchema, creativeDirectorCompositionVersionSchema, creativeDirectorProjectCreateSchema, creativeDirectorProjectUpdateSchema, creativeDirectorTreatmentSchema, creativeDirectorVideoReviewActionSchema, creativeDirectorVideoStartSchema, creativeDirectorPlanSchema, creativeDirectorPlanStepActionSchema, creativeDirectorDirectiveSchema, creativeDirectorSceneUpdateSchema, creativeDirectorAutoCastApplySchema, creativeDirectorProjectQuerySchema, creativeDirectorProjectSlimQuerySchema, creativeDirectorToolsQuerySchema } from '../lib/creativeDirectorValidation.js';
 import {
   listProjects,
+  listProjectSummaries,
   getProjectsByIds,
   getProject,
   createProject,
@@ -62,8 +63,10 @@ function assertVideoDispatchAvailable(project) {
 // `GET /catalog/ingredients?ids=` batch filter.
 router.get('/', asyncHandler(async (req, res) => {
   const query = validateRequest(creativeDirectorProjectQuerySchema, req.query);
-  const { ids } = query;
-  const projects = ids ? await getProjectsByIds(ids) : await listProjects();
+  const { ids, view } = query;
+  const projects = view === 'summary'
+    ? await listProjectSummaries(ids)
+    : await (ids ? getProjectsByIds(ids) : listProjects());
   if (!isPaginationRequested(query)) {
     return res.json(projects);
   }

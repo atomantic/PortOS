@@ -1503,6 +1503,19 @@ ALTER TABLE music_video_projects
       ADD COLUMN IF NOT EXISTS page_updated_at JSONB GENERATED ALWAYS AS (data->'updatedAt') STORED,
       ADD COLUMN IF NOT EXISTS page_status TEXT GENERATED ALWAYS AS (data->>'status') STORED;
 
+ALTER TABLE music_video_projects
+      ADD COLUMN IF NOT EXISTS page_version JSONB GENERATED ALWAYS AS (data->'version') STORED,
+      ADD COLUMN IF NOT EXISTS page_root_project_id TEXT GENERATED ALWAYS AS (data->>'rootProjectId') STORED,
+      ADD COLUMN IF NOT EXISTS page_parent_project_id TEXT GENERATED ALWAYS AS (data->>'parentProjectId') STORED,
+      ADD COLUMN IF NOT EXISTS page_track_id TEXT GENERATED ALWAYS AS (data->>'trackId') STORED,
+      ADD COLUMN IF NOT EXISTS page_uploaded_audio_filename TEXT GENERATED ALWAYS AS (data->>'uploadedAudioFilename') STORED,
+      ADD COLUMN IF NOT EXISTS page_completion JSONB GENERATED ALWAYS AS (data->'completion') STORED,
+      ADD COLUMN IF NOT EXISTS page_render_history_key JSONB GENERATED ALWAYS AS (data->'renderHistoryId') STORED,
+      ADD COLUMN IF NOT EXISTS page_needs_completion_check BOOLEAN GENERATED ALWAYS AS (
+        (NULLIF(data->>'renderHistoryId', '') IS NOT NULL AND jsonb_typeof(data->'renderDependencies') = 'object')
+        OR data#>>'{composition,mode}' = 'blender'
+      ) STORED;
+
 CREATE INDEX IF NOT EXISTS idx_music_video_projects_live_created ON music_video_projects (created_at ASC) WHERE deleted = FALSE;
 
 CREATE TABLE IF NOT EXISTS mood_boards (
@@ -1720,6 +1733,46 @@ DO $$ BEGIN
       FOREIGN KEY (id, candidate_revision_id) REFERENCES code_animation_project_revisions(project_id, id) DEFERRABLE INITIALLY DEFERRED;
   END IF;
 END $$;
+
+CREATE TABLE IF NOT EXISTS continuity_entities (
+    id UUID PRIMARY KEY,
+    scope_kind TEXT NOT NULL CHECK (scope_kind IN ('creative-director', 'music-video', 'universe')),
+    scope_id TEXT NOT NULL,
+    data JSONB NOT NULL
+  );
+
+CREATE INDEX IF NOT EXISTS idx_continuity_entities_scope ON continuity_entities (scope_kind, scope_id, id);
+
+CREATE TABLE IF NOT EXISTS shot_continuity_bindings (
+    project_kind TEXT NOT NULL CHECK (project_kind IN ('creative-director', 'music-video')),
+    project_id TEXT NOT NULL,
+    shot_id TEXT NOT NULL,
+    entity_id UUID NOT NULL REFERENCES continuity_entities(id) ON DELETE CASCADE,
+    data JSONB NOT NULL,
+    PRIMARY KEY (project_kind, project_id, shot_id, entity_id)
+  );
+
+CREATE TABLE IF NOT EXISTS continuity_shot_settings (
+    project_kind TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    shot_id TEXT NOT NULL,
+    data JSONB NOT NULL,
+    PRIMARY KEY (project_kind, project_id, shot_id)
+  );
+
+CREATE TABLE IF NOT EXISTS continuity_reports (
+    job_id UUID PRIMARY KEY,
+    asset_id TEXT NOT NULL,
+    project_kind TEXT NOT NULL,
+    project_id TEXT NOT NULL,
+    shot_id TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    data JSONB NOT NULL
+  );
+
+CREATE INDEX IF NOT EXISTS idx_continuity_reports_asset ON continuity_reports (asset_id, created_at DESC, job_id DESC);
+
+CREATE INDEX IF NOT EXISTS idx_continuity_reports_shot ON continuity_reports (project_kind, project_id, shot_id, created_at DESC, job_id DESC);
 
 CREATE TABLE IF NOT EXISTS catalog_user_types (
       id TEXT PRIMARY KEY,
@@ -2983,6 +3036,18 @@ CREATE TRIGGER trg_code_animation_projects_audit AFTER UPDATE OR DELETE ON code_
 DROP TRIGGER IF EXISTS trg_code_animation_project_revisions_audit ON code_animation_project_revisions;
 
 CREATE TRIGGER trg_code_animation_project_revisions_audit AFTER UPDATE OR DELETE ON code_animation_project_revisions FOR EACH ROW EXECUTE FUNCTION record_audit_log();
+
+DROP TRIGGER IF EXISTS trg_continuity_entities_audit ON continuity_entities;
+
+CREATE TRIGGER trg_continuity_entities_audit AFTER UPDATE OR DELETE ON continuity_entities FOR EACH ROW EXECUTE FUNCTION record_audit_log();
+
+DROP TRIGGER IF EXISTS trg_shot_continuity_bindings_audit ON shot_continuity_bindings;
+
+CREATE TRIGGER trg_shot_continuity_bindings_audit AFTER UPDATE OR DELETE ON shot_continuity_bindings FOR EACH ROW EXECUTE FUNCTION record_audit_log();
+
+DROP TRIGGER IF EXISTS trg_continuity_shot_settings_audit ON continuity_shot_settings;
+
+CREATE TRIGGER trg_continuity_shot_settings_audit AFTER UPDATE OR DELETE ON continuity_shot_settings FOR EACH ROW EXECUTE FUNCTION record_audit_log();
 
 DROP TRIGGER IF EXISTS trg_decks_audit ON decks;
 

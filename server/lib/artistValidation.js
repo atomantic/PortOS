@@ -1,6 +1,6 @@
 // Zod request schemas for the artists routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import * as artists from './artistLimits.js';
 
 const nameField = z.string().trim().min(1).max(artists.NAME_MAX);

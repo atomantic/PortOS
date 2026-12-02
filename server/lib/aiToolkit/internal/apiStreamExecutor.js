@@ -57,7 +57,7 @@ export function createApiStreamExecutor({
     return `data:${mimeType};base64,${buffer.toString('base64')}`;
   }
 
-  return async function executeApiRun({ runId, provider, model, prompt, workspacePath, screenshots, onData, onComplete, timeout, absoluteTimeoutMs, maxTokens, beforeExecute, onSettled, onPersistenceFailure, effort = provider?.effort ?? null }) {
+  return async function executeApiRun({ runId, provider, model, prompt, workspacePath, screenshots, onData, onReasoningActivity, onComplete, timeout, absoluteTimeoutMs, maxTokens, beforeExecute, onSettled, onPersistenceFailure, reportFailure, responseFormat, effort = provider?.effort ?? null }) {
     const ownershipSaved = patchRunMetadata(runId, runOwnership('api'));
     const runDir = join(runsPath, runId);
     const outputPath = join(runDir, 'output.txt');
@@ -66,6 +66,7 @@ export function createApiStreamExecutor({
     const startTime = Date.now();
     let output = '';
     let reasoning = '';
+    let reasoningActivityReported = false;
 
     const headers = {
       'Content-Type': 'application/json'
@@ -111,6 +112,7 @@ export function createApiStreamExecutor({
       hooks,
       onComplete,
       onPersistenceFailure,
+      reportFailure,
       handleProviderError,
       safeJsonParse,
       safeSettle,
@@ -190,6 +192,7 @@ export function createApiStreamExecutor({
           model: requestModel,
           messages: [{ role: 'user', content: messageContent }],
           stream: true,
+          ...(responseFormat ? { response_format: responseFormat } : {}),
           ...apiGenerationOptions(provider),
           ...openRouterBodyFragment(provider, requestModel),
           ...(mtplxEffort ? { chat_template_kwargs: { ...apiGenerationOptions(provider).chat_template_kwargs, reasoning_effort: thinkLevel } } : {}),
@@ -299,12 +302,6 @@ export function createApiStreamExecutor({
       if (typeof choice?.finish_reason === 'string') finishReason = choice.finish_reason;
       const delta = choice?.delta;
 
-      if (delta?.content) {
-        const text = delta.content;
-        output += text;
-        onData?.({ text });
-      }
-
       // The hidden channel goes by three names: OpenRouter-style endpoints
       // use `reasoning`, NVIDIA NIM / vLLM / DeepSeek-R1-compatible servers
       // use `reasoning_content`, and llama.cpp/MTPLX sometimes say
@@ -320,6 +317,16 @@ export function createApiStreamExecutor({
       const reasoningDelta = delta?.reasoning || delta?.reasoning_content || delta?.thinking;
       if (reasoningDelta) {
         reasoning += reasoningDelta;
+        if (!reasoningActivityReported && typeof onReasoningActivity === 'function') {
+          reasoningActivityReported = true;
+          try { onReasoningActivity(); } catch { /* observational only */ }
+        }
+      }
+
+      if (delta?.content) {
+        const text = delta.content;
+        output += text;
+        onData?.({ text });
       }
     };
 

@@ -119,7 +119,7 @@ async function command(bin, args, message, { timeoutMs = 20 * MINUTE, cwd, env =
   if (!result.success) throw runFailure(message);
 }
 
-async function downloadArchive({ url, final, expectedHash, emit, label, signal }) {
+export async function downloadArchive({ url, final, expectedHash, emit, label, signal }) {
   if (await fileSize(final) !== null && await sha256File(final, { signal }) === expectedHash) return;
   await mkdir(dirname(final), { recursive: true });
   const partial = final + '.part';

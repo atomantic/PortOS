@@ -269,7 +269,7 @@ function usePrompt(agentId) {
     if (promptContent !== null || loadingPrompt) return;
     setLoadingPrompt(true);
     setPromptError(null);
-    const result = await getCosAgentPrompt(agentId).catch(err => {
+    const result = await getCosAgentPrompt(agentId, { silent: true }).catch(err => {
       setPromptError(err.message);
       return null;
     });

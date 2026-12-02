@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { createGithubActorTrust } from './forgeActorTrust.js';
 

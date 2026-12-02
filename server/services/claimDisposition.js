@@ -1,7 +1,9 @@
-/** Read-only completion evidence for a selected claim, never agent prose. */
+/** Read-only completion evidence for an issue claim or an exhausted GitHub picker. */
 import { resolve } from 'node:path';
 import { execGit } from '../lib/execGit.js';
 import { hasClaimFlowContract } from '../lib/claimFlowTaskTypes.js';
+import { liveClaimBranches } from '../lib/claimContinuation.js';
+import { claimIssueNumber } from '../lib/issueClaimEvidence.js';
 import { expandHome, safeJSONParse } from '../lib/fileUtils.js';
 import { resolveAppForgeTarget } from '../lib/workTracker.js';
 import { sameCheckoutPath } from '../lib/pathContainment.js';
@@ -30,6 +32,74 @@ async function trustedGithubEvent(event, target, run) {
 function isOwnCheckout(metadata, branch, path) {
   return metadata?.isWorktree === true && metadata.worktreeBranch === branch
     && !metadata.claimReleasedBranches?.includes(branch) && sameCheckoutPath(metadata.workspacePath, path);
+}
+
+function unboundPicker(agent, source, instanceId) {
+  const meta = agent.metadata;
+  return meta?.configClaimFlow === true && meta.claimPicksOwnBranch === true && meta.isWorktree === false
+    && meta.instanceId === instanceId && sameCheckoutPath(meta.sourceWorkspace || meta.workspacePath, source)
+    && sameCheckoutPath(meta.workspacePath, source)
+    && !meta.claimBranch && !meta.worktreeBranch && !meta.resumedFromAgentId && meta.claimSelection == null
+    && ['claimBranches', 'claimReleasedBranches', 'completedCheckouts'].every(key =>
+      meta[key] == null || (Array.isArray(meta[key]) && !meta[key].length))
+    && (meta.checkoutCapture == null || meta.checkoutCapture.status === 'captured')
+    && !meta.cleanupOutcome && !Object.keys(meta.cleanupOutcomes || {}).length
+    && !meta.reviewHandoff && !agent.result?.cleanupPending;
+}
+
+async function verifyQueueOwnership({ task, agent, source, inFlight }) {
+  const instanceId = await getInstanceId();
+  if (!instanceId || instanceId === 'unknown' || !unboundPicker(agent, source, instanceId)) return false;
+  const [{ readAgentsStateForSafetyCheck }, { getAgentRecord }] = await Promise.all([
+    import('./cos/cosState.js'), import('./cos/cosAgentRecord.js'),
+  ]);
+  const snapshot = await readAgentsStateForSafetyCheck();
+  const records = snapshot?.agents;
+  const current = records?.[agent.id];
+  if (snapshot?.trusted !== true || current?.id !== agent.id || current.taskId !== task.id
+    || !Number.isFinite(Date.parse(agent.startedAt)) || current.startedAt !== agent.startedAt
+    || !unboundPicker(current, source, instanceId)) return false;
+
+  const agents = Object.values(records);
+  if (agents.some(row => !row || !['running', 'paused', 'completed'].includes(row.status))) return false;
+  const priorById = new Map(agents.filter(row => row.taskId === task.id && row.id !== current.id).map(row => [row.id, row]));
+  const pending = new Set([...priorById.keys(), task.metadata?.deliveryDecisionAgentId, current.metadata.priorClaimDeliveryAgentId]
+    .filter(id => id != null));
+  for (const id of pending) {
+    if (typeof id !== 'string' || !/^agent-[a-z0-9-]+$/i.test(id) || id === current.id) return false;
+    const prior = priorById.get(id) || await getAgentRecord(id);
+    if (prior?.id !== id || prior.taskId !== task.id || prior.status !== 'completed'
+      || !(Date.parse(prior.completedAt) <= Date.parse(current.startedAt))
+      || !unboundPicker(prior, source, instanceId)) return false;
+    const predecessor = prior.metadata.priorClaimDeliveryAgentId;
+    if (predecessor != null) pending.add(predecessor);
+  }
+
+  // Use the ownership snapshot taken after the forge reads. A live binding may
+  // precede the GitHub assignee, label, ref or PR by an entire pre-claim check.
+  const others = agents.filter(row => row.taskId !== task.id && row.status !== 'completed' &&
+    (row.metadata?.claimBranch || row.metadata?.claimBranches != null || row.metadata?.configClaimFlow === true));
+  if (others.some(({ metadata: meta }) => {
+    const workspace = meta.sourceWorkspace || meta.workspacePath;
+    return typeof workspace !== 'string' || !workspace || sameCheckoutPath(workspace, source)
+      && ['claimBranches', 'claimReleasedBranches'].some(key => meta[key] != null
+        && (!Array.isArray(meta[key]) || meta[key].some(branch => typeof branch !== 'string')));
+  })) return false;
+  for (const branch of liveClaimBranches(others, source)) {
+    const number = claimIssueNumber(branch);
+    if (number !== null) inFlight.add(number);
+  }
+  return true;
+}
+
+async function verifyGithubQueueDisposition({ task, agent, source, target, run }) {
+  const { readGithubClaimQueue } = await import('./claimGithubQueue.js');
+  const queue = await readGithubClaimQueue({ target, run, source, metadata: task.metadata });
+  if (!queue) return unverified('claim-queue-incomplete');
+  if (!await verifyQueueOwnership({ task, agent, source, inFlight: queue.inFlight })) return unverified('claim-queue-ownership-unverified');
+  if (queue.hasEligibleIssue()) return unverified('claim-queue-actionable');
+  return { status: 'verified', disposition: 'queue-exhausted', tracker: 'github',
+    repository: `${target.webHost}/${target.fullName}`, taskId: task.id, candidateCount: queue.candidateCount };
 }
 
 async function selectedIssues(task, agent, context) {
@@ -207,7 +277,7 @@ async function gitlabDisposition({ number, target, run }) {
 export async function verifyClaimDisposition({ task, agent, reportedOutcome, success }) {
   if (!success || !['no-action-needed', 'blocked'].includes(reportedOutcome?.status)
     || reportedOutcome.recovery || !hasClaimFlowContract(task)) return null;
-  return inspectClaimDisposition(task, agent);
+  return inspectClaimDisposition(task, agent, reportedOutcome.status === 'no-action-needed');
 }
 
 /** Read the same tracker evidence during a cleanup hold without settling the
@@ -224,7 +294,7 @@ export async function verifyCleanupClaimDisposition({ task, agent }) {
   return inspectClaimDisposition(task, agent);
 }
 
-async function inspectClaimDisposition(task, agent) {
+async function inspectClaimDisposition(task, agent, allowQueueExhaustion = false) {
   if (!task?.id || agent?.taskId !== task.id) return unverified('task-binding-unverified');
   const app = await getAppDataForTask(task);
   const source = agent.metadata?.sourceWorkspace || agent.metadata?.workspacePath;
@@ -235,13 +305,20 @@ async function inspectClaimDisposition(task, agent) {
     return unverified('tracker-unsupported');
   }
   const numbers = await selectedIssues(task, agent, { repoPath: source, tracker, target });
-  if (!numbers?.length || numbers.length > 50) return unverified('selected-issue-unverified');
+  const type = task.metadata?.analysisType || task.metadata?.taskAnalysisType || task.taskType;
+  const checkQueue = allowQueueExhaustion && tracker === 'github' && ['claim-issue', 'claim-work'].includes(type)
+    && task.metadata?.claimTarget == null && !task.metadata?.deliveryRecovery && !task.metadata?.resumedFromAgentId
+    && !task.metadata?.existingBranch && !task.metadata?.resumeWorktreePath
+    && typeof agent.metadata?.instanceId === 'string' && Boolean(agent.metadata.instanceId)
+    && unboundPicker(agent, source, agent.metadata?.instanceId);
+  if ((!numbers?.length && !checkQueue) || numbers?.length > 50) return unverified('selected-issue-unverified');
   const { resolveForgeForRepo } = await import('./forgeAuth.js');
   const forge = await resolveForgeForRepo(source, { forgeAccount: app.forgeAccount || null });
   if (forge?.cli !== (tracker === 'github' ? 'gh' : 'glab')) return unverified('forge-mismatched');
   const run = tracker === 'github'
     ? async args => (await import('./github.js')).execGh(args, undefined, { cwd: source, env: forge.env || null, backoffKey: target.repoSpec })
     : async args => (await import('./gitlab.js')).execGlab(args, source, undefined, { env: forge.env || null });
+  if (!numbers?.length) return verifyGithubQueueDisposition({ task, agent, source, target, run });
   const issues = [];
   for (const number of numbers) {
     const result = await (tracker === 'github' ? githubDisposition : gitlabDisposition)({ number, target, run });

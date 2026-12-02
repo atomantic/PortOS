@@ -12,6 +12,7 @@ import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 import { emitLog } from '../cos/cosEvents.js';
 import { addTask, updateTask } from '../cos/cosTaskStore.js';
 import { MAX_TOTAL_SPAWNS } from '../../lib/cos/cosTaskMetadata.js';
+import { TASK_BLOCKED_WAIT_CATEGORY } from '../../lib/taskBlockCategories.js';
 import { stripAnsi } from '../../lib/ansiStrip.js';
 import { clearedRetryHoldMetadata, retryHoldMetadata } from '../../lib/taskRetryHold.js';
 import { isReleaseTask, postReleaseCheckpoint, RELEASE_REMEDIATION_REQUIRED } from '../../lib/agent/agentOutcome.js';
@@ -37,6 +38,8 @@ export { ERROR_PATTERNS, redactFailureSnippet };
 
 // Max retries before blocking a task
 export const MAX_TASK_RETRIES = 3;
+const FIRST_BLOCK_WAIT_MS = 15 * 60_000;
+const NEXT_BLOCK_WAIT_MS = 60 * 60_000;
 
 // Hard ceiling on the raw snippet captured off the analysis window. The
 // human-facing body re-truncates to SNIPPET_MAX_CHARS, but the analysis object
@@ -943,6 +946,14 @@ export function resolveUndeliveredTaskUpdate(task, outcome, agentId, now = Date.
       deliveryRecovery: undefined, deliveryRecoveryAgentId: undefined, blockedCategory: RELEASE_REMEDIATION_REQUIRED,
       blockedAt: new Date(now).toISOString(),
       blockedReason: `${checkpoint.tag} was reported published, but ${checkpoint.check} did not pass.\n${outcome.reason}\nContinue the retained remediation or prepare a separate fix and version if authorized. Do not republish this tag. No further verification-only retry was queued.`,
+    } };
+  }
+  if (outcome.status === 'blocked' && !retainedOutcome.recovery?.mode && decision.status === 'in_progress') {
+    const waitMs = decision.metadataUpdates.failureCount <= 1 ? FIRST_BLOCK_WAIT_MS : NEXT_BLOCK_WAIT_MS;
+    return { status: 'blocked', metadata: { ...task.metadata, ...decision.metadataUpdates, ...clearedRetryHoldMetadata(),
+      deliveryDecisionAgentId: agentId, deliveryRecovery: undefined, deliveryRecoveryAgentId: undefined, taskOutcome: retainedOutcome,
+      blockedCategory: TASK_BLOCKED_WAIT_CATEGORY, blockedReason: outcome.reason, blockedAt: new Date(now).toISOString(),
+      cooldownUntil: new Date(now + waitMs).toISOString(),
     } };
   }
   if (!approval && decision.status !== 'blocked') return { status: decision.status,

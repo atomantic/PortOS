@@ -1,8 +1,9 @@
+import ListLoadError from '../../ui/ListLoadError';
 import { cardRecordLabels, taskCardLabel } from '../cardRecordLabels';
 import { usePagedCollection } from '../../../hooks/usePagedCollection';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
-import { useSearchParams } from '../../../lib/router/index.js';
+import { useLocation, useSearchParams } from '../../../lib/router/index.js';
 import { ChevronDown, ChevronRight } from '../../icons';
 import toast from '../../ui/Toast';
 import {
@@ -20,6 +21,7 @@ import { runningAgentsByTaskId, isSpawningTask } from '../../../lib/cosSpawnWind
 import { retryHoldOwnerId } from '../../../../../server/lib/taskRetryHold.js';
 import { isTruthyMeta } from '../../../../../server/lib/metadataFlags.js';
 import BrailleSpinner from '../../BrailleSpinner';
+import ImprovementQueuePauses from './ImprovementQueuePauses.jsx';
 
 // Maps a task-section status → micrographic glyph spec. Animation only on
 // states where motion communicates real work happening (running tasks).
@@ -60,8 +62,10 @@ function QueueSectionHeader({ section, count, expanded, onToggle }) {
   </div>;
 }
 
-export default function TasksTab({ completedRevision = 0, tasks, agents = [], agentsLoaded = true, agentsError = null, liveOutputs = {}, onRefresh, onTaskAdded, onTaskUnblocked, onTaskDeleted, providers, providersLoaded, apps }) {
+export default function TasksTab({ completedRevision = 0, tasks, tasksError, onRetryTasks, agents = [], agentsLoaded = true, agentsError = null, liveOutputs = {}, onRefresh, onTaskAdded, onTaskUnblocked, onTaskDeleted, providers, providersLoaded, apps }) {
   const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const focusTaskDescription = searchParams.get('new') === 'task' ? location.key : null;
   const [userTasksLocal, setUserTasksLocal] = useState([]);
   const [durations, setDurations] = useState(null);
   const [showCompletedUserTasks, setShowCompletedUserTasks] = useState(false);
@@ -100,7 +104,7 @@ export default function TasksTab({ completedRevision = 0, tasks, agents = [], ag
 
   // Fetch task duration estimates
   useEffect(() => {
-    getCosLearningDurations()
+    getCosLearningDurations({ silent: true })
       .then(setDurations)
       .catch(() => setDurations(null));
   }, []);
@@ -298,6 +302,7 @@ export default function TasksTab({ completedRevision = 0, tasks, agents = [], ag
   const isUserLoading = tasks?.user == null;
   const isCosLoading = tasks?.cos == null;
   const isQueueLoading = isUserLoading || isCosLoading;
+  const showQueueStatus = !isQueueLoading || !tasksError;
 
   // Keep every row under one keyed parent while its section changes. A
   // cleanup heartbeat can otherwise unmount the editor and discard a draft.
@@ -354,7 +359,8 @@ export default function TasksTab({ completedRevision = 0, tasks, agents = [], ag
           <h2 className="text-lg font-semibold text-white">Task queue</h2>
         </div>
 
-        <p className="mb-3 text-sm text-gray-400" aria-label="Queue status">
+        {tasksError && <ListLoadError what="the task queue" error={tasksError} onRetry={onRetryTasks} className="mb-3" />}
+        {showQueueStatus && <p className="mb-3 text-sm text-gray-400" aria-label="Queue status">
           {isQueueLoading ? (
             <BrailleSpinner text="Loading task queue…" />
           ) : (
@@ -365,12 +371,14 @@ export default function TasksTab({ completedRevision = 0, tasks, agents = [], ag
               {' · '}{formatCount(blockedUserTasksLocal.length + blockedSystemTasks.length)} blocked
             </>
           )}
-        </p>
+        </p>}
+        <ImprovementQueuePauses tasks={blockedSystemTasks} apps={apps} onRefresh={onRefresh}
+          onTaskUnblocked={onTaskUnblocked} onTaskDeleted={handleTaskDeleted} />
         {/* Compact capture keeps the queue above detailed configuration. */}
-        <TaskAddForm queueFirst providers={providers} providersLoaded={providersLoaded} apps={apps} onTaskAdded={handleTaskAdded} />
+        <TaskAddForm queueFirst focusRequest={focusTaskDescription} providers={providers} providersLoaded={providersLoaded} apps={apps} onTaskAdded={handleTaskAdded} />
 
         {/* User Tasks Sections */}
-        {isUserLoading ? (
+        {isUserLoading ? !tasksError && (
           <div className="relative bg-port-card border border-port-border rounded-lg p-6 text-center text-gray-400">
             <BrailleSpinner text="Loading task queue…" />
           </div>
@@ -393,7 +401,7 @@ export default function TasksTab({ completedRevision = 0, tasks, agents = [], ag
         <h3 className="text-lg font-semibold text-white mb-3">System Tasks</h3>
 
         {/* System Tasks Sections */}
-        {isCosLoading ? (
+        {isCosLoading ? !tasksError && (
           <div className="relative bg-port-card border border-port-border rounded-lg p-6 text-center text-gray-400">
             <BrailleSpinner text="Loading system tasks…" />
           </div>

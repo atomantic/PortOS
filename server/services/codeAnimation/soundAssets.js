@@ -2,7 +2,7 @@
 import { constants } from 'fs';
 import { open } from 'fs/promises';
 import { extname } from 'path';
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { PATHS } from '../../lib/paths.js';
 import { makePathResolver } from '../../lib/pathSafety.js';
 import { UPLOAD_AUDIO_EXTENSIONS } from '../../lib/mimeTypes.js';

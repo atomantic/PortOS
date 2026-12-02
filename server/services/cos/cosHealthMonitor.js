@@ -191,7 +191,7 @@ export async function runHealthCheck() {
     freshState.stats.lastHealthCheck = metrics.timestamp;
     freshState.stats.healthIssues = issues;
     await saveState(freshState);
-  });
+  }, 'runHealthCheck');
 
   cosEvents.emit('health:check', { metrics, issues });
 

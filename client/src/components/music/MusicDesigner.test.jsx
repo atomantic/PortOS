@@ -2,10 +2,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { Link, MemoryRouter, Routes, Route, useLocation } from '../../lib/router/index.js';
 import MusicDesigner from './MusicDesigner';
+import toast from '../ui/Toast';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import { createTrack, getTrack, updateTrack } from '../../services/apiTracks.js';
 import { describeMusic, generateLyrics } from '../../services/apiMusic.js';
 import { findEnabledByLabelText } from '../../test/enabledBarrier.js';
+
+vi.mock('../ui/Toast');
 
 vi.mock('../../services/apiTracks.js', () => ({
   createTrack: vi.fn(),
@@ -83,7 +86,7 @@ const renderAt = (path, switchTo) => render(
 
 describe('<MusicDesigner>', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     window.localStorage.clear();
     hook.providers = [{ id: 'provider-a', name: 'Provider A', models: ['model-a'], defaultModel: 'model-a' }];
     hook.selectedProviderId = 'provider-a';
@@ -115,47 +118,46 @@ describe('<MusicDesigner>', () => {
       expect(window.localStorage.getItem('portos.musicDesigner.activeDraft')).toBe('track-saved');
     });
 
-    it('starts one new draft when the stored draft is 404', async () => {
+    it('clears a stale resume hint and opens an unsaved draft', async () => {
       window.localStorage.setItem('portos.musicDesigner.activeDraft', 'gone');
       getTrack.mockRejectedValueOnce(httpError(404));
       renderAt('/music/generate/concept');
-      await findEnabledByLabelText(/what do you want to hear/i);
-      expect(createTrack).toHaveBeenCalledTimes(1);
+      expect(await findEnabledByLabelText(/what do you want to hear/i)).toHaveValue('');
+      expect(window.localStorage.getItem('portos.musicDesigner.activeDraft')).toBeNull();
+      expect(createTrack).not.toHaveBeenCalled();
     });
 
     it('keeps an explicit missing track in the URL until the user starts a fresh draft', async () => {
       const activeDraftKey = 'portos.musicDesigner.activeDraft';
       window.localStorage.setItem(activeDraftKey, 'track-old');
       getTrack.mockRejectedValueOnce(httpError(404));
-      const creation = Promise.withResolvers();
-      createTrack.mockReturnValueOnce(creation.promise);
       renderAt('/music/generate/concept?trackId=missing');
 
       expect(await screen.findByText('Track not found.')).toBeInTheDocument();
       expect(createTrack).not.toHaveBeenCalled();
       expect(screen.getByTestId('location')).toHaveTextContent('trackId=missing');
       fireEvent.click(screen.getByRole('button', { name: 'Start a new track' }));
-      await waitFor(() => expect(createTrack).toHaveBeenCalledTimes(1));
-      expect(window.localStorage.getItem(activeDraftKey)).toBeNull();
-
-      await act(async () => creation.resolve({ id: 'track-new', title: 'Untitled music draft' }));
       expect(await findEnabledByLabelText(/what do you want to hear/i)).toHaveValue('');
-      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('trackId=track-new'));
-      expect(window.localStorage.getItem(activeDraftKey)).toBe('track-new');
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/generate\/concept$/);
+      expect(window.localStorage.getItem(activeDraftKey)).toBeNull();
+      expect(createTrack).not.toHaveBeenCalled();
       expect(getTrack.mock.calls.map(([id]) => id)).toEqual(['missing']);
     });
 
-    it('shows the draft creation error and creates the draft when retried', async () => {
+    it('keeps the first edit available when creation fails and retries on save', async () => {
       createTrack.mockRejectedValueOnce(new Error('Service unavailable'));
       renderAt('/music/generate/concept');
+      const editor = await findEnabledByLabelText(/what do you want to hear/i);
+      fireEvent.change(editor, { target: { value: 'folk' } });
 
-      expect(await screen.findByRole('alert')).toHaveTextContent('Could not create a music draft');
-      expect(screen.getByRole('alert')).toHaveTextContent('Service unavailable');
-      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith('Service unavailable'));
+      expect(editor).toHaveValue('folk');
+      expect(updateTrack).not.toHaveBeenCalled();
+      fireEvent.blur(editor);
 
-      expect(await findEnabledByLabelText(/what do you want to hear/i)).toHaveValue('');
       await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('trackId=track-draft'));
       expect(createTrack).toHaveBeenCalledTimes(2);
+      expect(updateTrack).toHaveBeenCalledExactlyOnceWith('track-draft', { concept: 'folk' }, { silent: true });
       expect(getTrack).not.toHaveBeenCalled();
     });
   });
@@ -256,26 +258,61 @@ describe('<MusicDesigner>', () => {
       expect(screen.getByTestId('location')).toHaveTextContent('/music/generate/render');
     });
 
-    it('creates a persisted draft immediately and uses its id for the wizard', async () => {
-      renderAt('/music/generate/concept?engine=code');
+    it('opens a blank draft and skips empty text and title saves', async () => {
+      renderAt('/music/generate/concept');
+      const concept = await findEnabledByLabelText(/what do you want to hear/i);
+      expect(concept).toHaveValue('');
+      fireEvent.blur(concept);
+      fireEvent.click(screen.getByRole('tab', { name: /render/i }));
+      fireEvent.blur(await findEnabledByLabelText(/title \(optional\)/i));
 
-      await findEnabledByLabelText(/what do you want to hear/i);
-      expect(createTrack).toHaveBeenCalledExactlyOnceWith({ title: 'Untitled music draft' }, { silent: true });
-      await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?engine=code&trackId=track-draft'));
+      expect(createTrack).not.toHaveBeenCalled();
+      expect(updateTrack).not.toHaveBeenCalled();
       expect(getTrack).not.toHaveBeenCalled();
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/music\/generate\/render$/);
     });
 
-    it('reopens the active unnamed draft after leaving the Music section', async () => {
-      renderAt('/music/generate/concept');
-      // The resume hint is written by the hydrate that ends the draft load, so
-      // unmounting on the weaker barrier would leave storage empty and the
-      // second visit with nothing to reopen.
-      await findEnabledByLabelText(/what do you want to hear/i);
+    it('creates and saves on the first character, then reopens the same draft', async () => {
+      renderAt('/music/generate/concept?engine=code');
+      const editor = await findEnabledByLabelText(/what do you want to hear/i);
+      expect(createTrack).not.toHaveBeenCalled();
+      fireEvent.change(editor, { target: { value: 'x' } });
+
+      await waitFor(() => expect(updateTrack).toHaveBeenCalledExactlyOnceWith('track-draft', { concept: 'x' }, { silent: true }));
+      expect(createTrack).toHaveBeenCalledExactlyOnceWith({ title: 'Untitled music draft' }, { silent: true });
+      expect(screen.getByTestId('location')).toHaveTextContent('?engine=code&trackId=track-draft');
+      expect(editor).toHaveValue('x');
+      expect(getTrack).not.toHaveBeenCalled();
       cleanup();
 
-      renderAt('/music/generate/lyrics');
-      await findEnabledByLabelText('Lyrics');
-      expect(getTrack).toHaveBeenCalledWith('track-draft', { silent: true });
+      getTrack.mockResolvedValueOnce({ id: 'track-draft', title: 'Untitled music draft', concept: 'x' });
+      renderAt('/music/generate/concept');
+      expect(await findEnabledByLabelText(/what do you want to hear/i)).toHaveValue('x');
+      expect(getTrack).toHaveBeenCalledExactlyOnceWith('track-draft', { silent: true });
+      expect(createTrack).toHaveBeenCalledTimes(1);
+    });
+
+    it('shares the first create across overlapping saves and a Describe action', async () => {
+      const creation = Promise.withResolvers();
+      createTrack.mockReturnValueOnce(creation.promise);
+      describeMusic.mockResolvedValueOnce({ description: 'Fictional folk arrangement.' });
+      renderAt('/music/generate/concept');
+      const editor = await findEnabledByLabelText(/what do you want to hear/i);
+
+      fireEvent.change(editor, { target: { value: 'x' } });
+      fireEvent.change(editor, { target: { value: 'xy' } });
+      fireEvent.click(screen.getByRole('button', { name: /describe it/i }));
+      expect(createTrack).toHaveBeenCalledTimes(1);
+      expect(updateTrack).not.toHaveBeenCalled();
+      expect(describeMusic).not.toHaveBeenCalled();
+
+      await act(async () => creation.resolve({ id: 'track-draft', title: 'Untitled music draft' }));
+      expect(await findEnabledByLabelText(/music description/i)).toHaveValue('Fictional folk arrangement.');
+      expect(updateTrack).toHaveBeenNthCalledWith(1, 'track-draft', { concept: 'x' }, { silent: true });
+      expect(updateTrack).toHaveBeenNthCalledWith(2, 'track-draft', { concept: 'xy' }, { silent: true });
+      expect(describeMusic).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ concept: 'xy' }), { silent: true });
+      expect(screen.getByTestId('location')).toHaveTextContent('/music/generate/description?trackId=track-draft');
+      expect(createTrack).toHaveBeenCalledTimes(1);
     });
 
     it('hydrates a saved draft when returning through its track id', async () => {
@@ -611,10 +648,11 @@ describe('<MusicDesigner>', () => {
 
       renderAt('/music/generate');
 
-      // The route renders, and the draft is still created — storage only ever
-      // held the resume hint, so losing it costs the hint and nothing else.
-      expect(await screen.findByLabelText(/what do you want to hear/i)).toBeInTheDocument();
-      await waitFor(() => expect(createTrack).toHaveBeenCalled());
+      const editor = await findEnabledByLabelText(/what do you want to hear/i);
+      expect(createTrack).not.toHaveBeenCalled();
+      fireEvent.change(editor, { target: { value: 'x' } });
+      await waitFor(() => expect(updateTrack).toHaveBeenCalledExactlyOnceWith('track-draft', { concept: 'x' }, { silent: true }));
+      expect(screen.getByTestId('location')).toHaveTextContent('trackId=track-draft');
     });
   });
 

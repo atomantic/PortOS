@@ -42,6 +42,14 @@ describe('awaitFalCompletion', () => {
     expect(maintenance.status().blockers).toContainEqual(expect.objectContaining({ resource: failure, unsettled: true }));
   });
 
+  it('preserves the HTTP 429 on submit when the provider supplies its own detail', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: false, status: 429, json: async () => ({ detail: 'Try again later' }),
+    })));
+    await expect(submitFalRequest({ apiKey: 'test-key', modelId: 'example', body: {} }))
+      .rejects.toThrow('HTTP 429 — "Try again later"');
+  });
+
   it('joins an in-flight cancel and retains uncertain remote ownership', async () => {
     const { maintenance } = await import('../lib/maintenanceAdmission.js');
     let completeCancel;
@@ -117,6 +125,41 @@ describe('awaitFalCompletion', () => {
     await expect(pending).resolves.toEqual({ outcome: 'completed' });
     expect(entry.remoteTerminal).toBe(true);
     expect(entry.canceledRemote).toBeFalsy();
+  });
+
+  it.each([
+    { name: 'completes after 20 minutes queued and 4 rendering', renderAt: 20, completeAt: 24, stopAt: 24 },
+    { name: 'times out while rendering', renderAt: 20, completeAt: Infinity, stopAt: 35,
+      reason: 'fal.ai did not finish rendering within 900s' },
+    { name: 'times out while still queued', renderAt: Infinity, completeAt: Infinity, stopAt: 30,
+      reason: 'still queued on fal.ai after 1800s' },
+  ])('$name with separate queue and render budgets', async ({ renderAt, completeAt, stopAt, reason }) => {
+    vi.useFakeTimers();
+    const start = Date.now();
+    const minuteMs = 60_000;
+    const entry = createFalRequestEntry('test-key');
+    entry.cancelUrl = 'https://queue.fal.run/example/requests/abc/cancel';
+    const cancel = vi.fn(async () => ({ ok: true }));
+    vi.stubGlobal('fetch', vi.fn(async (url, options) => {
+      if (options.method === 'PUT') return cancel(url);
+      const minutes = (Date.now() - start) / minuteMs;
+      const status = minutes >= completeAt ? 'COMPLETED' : minutes >= renderAt ? 'IN_PROGRESS' : 'IN_QUEUE';
+      return { ok: true, json: async () => ({ status }) };
+    }));
+    const poll = awaitFalCompletion({
+      entry, statusUrl: 'https://queue.fal.run/example/requests/abc/status', apiKey: 'test-key',
+      queueTimeoutMs: 30 * minuteMs, timeoutMs: 15 * minuteMs,
+    });
+
+    await vi.advanceTimersByTimeAsync(stopAt * minuteMs);
+    if (reason) {
+      await expect(poll).resolves.toEqual({ outcome: 'failed', reason });
+      expect(cancel).toHaveBeenCalledExactlyOnceWith(entry.cancelUrl);
+    } else {
+      await expect(poll).resolves.toEqual({ outcome: 'completed' });
+      expect(entry.remoteTerminal).toBe(true);
+      expect(cancel).not.toHaveBeenCalled();
+    }
   });
 });
 

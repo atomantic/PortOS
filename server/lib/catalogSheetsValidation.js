@@ -1,6 +1,6 @@
 // Zod request schemas for the catalog sheets routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 // Remove a universe-canon sheet pointer (the catalog-media sheets detach like
 // any other media row). `variant` and the confirmed `filename` ride in the

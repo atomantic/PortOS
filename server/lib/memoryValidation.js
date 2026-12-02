@@ -2,7 +2,8 @@
  * Memory record + retrieval schemas.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
+import { instantSchema } from './sharedSchemas.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 
 // Memory ids are directory names in the file-backed store. Keep route input
@@ -157,16 +158,16 @@ const syncMemoryItemSchema = z.object({
   sourceTaskId: z.string().nullable().optional(),
   sourceAgentId: z.string().nullable().optional(),
   sourceAppId: z.string().nullable().optional(),
-  expiresAt: z.string().datetime().nullable().optional(),
-  createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
+  expiresAt: instantSchema.nullable().optional(),
+  createdAt: instantSchema,
+  updatedAt: instantSchema,
   originInstanceId: z.string().max(36).nullable().optional(),
   version: z.number().int().positive().optional(),
   syncSequence: z.string().regex(/^\d+$/).optional()
 });
 
 export const memorySyncDeletedIdsSchema = z.array(z.object({
-  id: z.string().guid(), deletedAt: z.string().datetime()
+  id: z.string().guid(), deletedAt: instantSchema
 })).max(1000);
 
 // Sync request body schema

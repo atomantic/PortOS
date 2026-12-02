@@ -4,7 +4,7 @@
  * stay isolated from the federated service graph.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { canonicalThreadRefKind } from './threadRefKinds.js';
 import { THREAD_STATUSES, THREAD_PRIORITIES } from './brainThreads.js';
 

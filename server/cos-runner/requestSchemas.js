@@ -14,7 +14,7 @@
  * absent-or-typed; `null` is tolerated where a caller legitimately sends it.
  */
 
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { securityScanGrantSchema } from '../lib/securityScanEvidence.js';
 
 const optionalString = z.string().nullish();

@@ -18,7 +18,7 @@
  * Pure: no filesystem, process or settings access.
  */
 import { basename, dirname, isAbsolute, join, normalize, parse, posix } from 'node:path';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const CODE_ANIMATION_SEATBELT = '/usr/bin/sandbox-exec';
 export const CODE_ANIMATION_BUBBLEWRAP = '/usr/bin/bwrap';

@@ -1,6 +1,7 @@
 // Zod request schemas for the timeline routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
+import { calendarDateSchema, instantSchema } from './sharedSchemas.js';
 
 // `preview` (a multipart text field, so it arrives as a string) toggles a
 // parse-only dry run — count what would be imported without writing. Only map
@@ -46,7 +47,7 @@ const beforeField = z.string().max(4096).transform((value) => {
   const separator = value.indexOf('/');
   return separator < 0 ? null : { at: value.slice(0, separator), id: value.slice(separator + 1) };
 }).pipe(z.object({
-  at: z.string().datetime().refine((value) => !value.startsWith('0000-')),
+  at: instantSchema,
   id: z.string().min(1).refine(noNull),
 }));
 
@@ -58,15 +59,14 @@ const eventPageSchema = z.object({
 });
 
 export const dayQuerySchema = eventPageSchema.extend({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  date: calendarDateSchema.optional(),
   hour: intField(23, 0).optional(),
 });
 
-const searchInstant = z.string().datetime().refine((value) => !value.startsWith('0000-'));
 export const timelineSearchQuerySchema = eventPageSchema.extend({
   q: textField.max(200).refine(noNull),
-  from: searchInstant.optional(),
-  to: searchInstant.optional(),
+  from: instantSchema.optional(),
+  to: instantSchema.optional(),
 });
 
 // The store accepts connector-defined source identifiers. Require an exact,
@@ -74,8 +74,8 @@ export const timelineSearchQuerySchema = eventPageSchema.extend({
 export const eraseQuerySchema = z.object({
   source: z.string().min(1),
   kind: z.string().max(64).optional(),
-  from: z.string().datetime().optional(),
-  to: z.string().datetime().optional(),
+  from: instantSchema.optional(),
+  to: instantSchema.optional(),
 });
 
 // POST /api/timeline/import/gmail — bulk-backfill Gmail full-history metadata from

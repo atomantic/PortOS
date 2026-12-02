@@ -1,8 +1,9 @@
 import { afterAll, beforeEach, describe, expect, it as vitestIt, vi } from 'vitest';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -16,7 +17,9 @@ vi.mock('./fileUtils.js', async original => {
 import { PATHS } from './fileUtils.js';
 import { spawn, execFile } from './childProcess.js';
 import { killProcessTree, prepareCliSpawn } from './bufferedSpawn.js';
-import { readWindowsAgentSettlement, reserveWindowsAgentProcess, prepareWindowsAgentLaunch, watchWindowsAgentProcess } from './windowsAgentProcess.js';
+import { readWindowsAgentSettlement, reserveWindowsAgentProcess, prepareWindowsAgentLaunch, spawnPreparedAgent, watchWindowsAgentProcess } from './windowsAgentProcess.js';
+
+import { exerciseAgentContainment } from '../test/fixtures/agentContainment.test.fixture.js';
 
 const { it, drain } = ownTestBodies(vitestIt);
 afterAll(async () => { await drain(); await cleanupTempDataRoots(); });
@@ -74,6 +77,21 @@ it('reports allowlisted supervisor failure diagnostics without letting them stan
   expect(unlisted.message).toBe('Agent process settlement is unverified (receipt-missing)');
 });
 
+it('starts the original command when the supervisor cannot start and reports the fallback once', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'agent-fallback-'));
+  const log = vi.spyOn(console, 'log');
+  try {
+    for (const id of ['example-one', 'example-two']) {
+      const args = ['-e', 'process.exit(17)'];
+      const child = spawnPreparedAgent({ command: process.execPath, args,
+        containment: { agentId: id, executable: join(cwd, 'missing-helper'), spec: { command: process.execPath, args, cwd } } },
+      spawn, { cwd, stdio: 'ignore' });
+      expect((await once(child, 'close'))[0]).toBe(17);
+    }
+    expect(log.mock.calls.filter(([line]) => String(line).includes('containment unavailable'))).toHaveLength(1);
+  } finally { log.mockRestore(); await rm(cwd, { recursive: true, force: true }); }
+});
+
 async function waitForFile(file) {
   const deadline = Date.now() + 15000;
   while (!existsSync(file)) {
@@ -83,6 +101,11 @@ async function waitForFile(file) {
 }
 
 describe.skipIf(process.platform !== 'win32')('native Windows release-agent boundary', () => {
+  it('drains detached ordinary-agent descendants at each ending and reports only forced cleanup', async () => {
+    await exerciseAgentContainment(join(PATHS.data, agent.id), agent.id);
+    expect(existsSync(root)).toBe(false);
+  }, 60000);
+
   it('withholds proof for a live parent and surviving detached descendant, then recovers settlement in a fresh reader', async () => {
     await reserveWindowsAgentProcess(agent);
     const script = join(root, 'example.cjs');

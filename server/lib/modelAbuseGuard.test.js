@@ -9,7 +9,6 @@ import {
   MODEL_ABUSE_GUARD_STAGES,
   detectDeterministicModelAbuseSignals,
   formatPublicReviewInputPrompt,
-  hasToolFreeTextCapability,
   modelAbuseContentFingerprint,
   linkedIssueIntentContent,
   linkedIssueIntentFingerprint,
@@ -49,14 +48,6 @@ describe('model-abuse guard contract', () => {
       runtimeReady: true,
       modelCached: true,
     }).ready).toBe(true);
-  });
-
-  it('requires an explicit text capability and rejects native tools', () => {
-    expect(hasToolFreeTextCapability(['completion'])).toBe(true);
-    expect(hasToolFreeTextCapability(['chat'])).toBe(true);
-    expect(hasToolFreeTextCapability(['completion', 'tools'])).toBe(false);
-    expect(hasToolFreeTextCapability([])).toBe(false);
-    expect(hasToolFreeTextCapability(null)).toBe(false);
   });
 
   it('keeps ordinary application text clear of deterministic abuse signals', () => {

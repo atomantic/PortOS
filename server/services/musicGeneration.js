@@ -225,5 +225,12 @@ export async function queueMusicGeneration(input) {
       },
     },
   });
+  if (body.trackId && result.status === 'queued') {
+    // Completion owns the render metadata. Later edits to this text must win.
+    await tracks.updateTrack(body.trackId, {
+      prompt: body.prompt,
+      ...(engine.lyrics === true && !body.instrumentalOnly && body.lyrics !== undefined ? { lyrics: body.lyrics } : {}),
+    });
+  }
   return result;
 }

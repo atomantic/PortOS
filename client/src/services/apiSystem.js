@@ -35,6 +35,9 @@ export const rectifyModelDuplicates = (payload, options = {}) => request('/syste
 // Health
 export const checkHealth = (options) => request('/system/health', options);
 export const getSystemHealth = (options) => request('/system/health/details', options);
+export const recheckFolderAccessHealth = (options) => request('/system/health/folder-access/recheck', {
+  method: 'POST', ...options,
+});
 export const getGpuQuietHours = (options) => request('/system/gpu-quiet-hours', options);
 export const saveGpuQuietHours = (schedule, options) => request('/system/gpu-quiet-hours', {
   method: 'PUT', body: JSON.stringify({ schedule }), ...options,
@@ -106,11 +109,12 @@ export const updateNodeRuntime = (version, { acknowledgeBusy = false, ...options
   body: JSON.stringify({ version, ...(acknowledgeBusy ? { acknowledgeBusy } : {}) }),
   ...options,
 });
-export const updatePm2Runtime = ({ acknowledgeBusy = false, ...options } = {}) => request('/update/pm2', {
+export const updatePm2Runtime = ({ acknowledgeBusy = false, applyPrivacy = false, ...options } = {}) => request('/update/pm2', {
   method: 'POST',
-  ...(acknowledgeBusy ? { body: JSON.stringify({ acknowledgeBusy }) } : {}),
+  ...(acknowledgeBusy || applyPrivacy ? { body: JSON.stringify({ acknowledgeBusy, applyPrivacy }) } : {}),
   ...options,
 });
+export const repairPm2BootPrivacy = (options) => request('/update/pm2/boot-privacy', { method: 'POST', ...options });
 // Managed Blender (macOS): download, verify, select for Code Animation, re-check.
 export const installManagedBlender = ({ acknowledgeBusy = false, ...options } = {}) => request('/update/software/blender', {
   method: 'POST',
@@ -474,7 +478,7 @@ export const updateTelegramMethod = (method, options) => request('/telegram/meth
 
 // Browser - CDP browser management
 export const getBrowserStatus = (options) => request('/browser', options);
-export const getBrowserConfig = () => request('/browser/config');
+export const getBrowserConfig = (options) => request('/browser/config', options);
 export const updateBrowserConfig = (config, options = {}) => request('/browser/config', {
   method: 'PUT',
   body: JSON.stringify(config),
@@ -486,7 +490,7 @@ export const getBrowserUpdatePreflight = (options) => request('/browser/update-p
 export const restartBrowser = ({ ticket, ...options } = {}) => request('/browser/restart', {
   method: 'POST', ...options, ...(ticket ? { body: JSON.stringify({ ticket }) } : {}),
 });
-export const getBrowserLogs = (lines = 50) => request(`/browser/logs?lines=${lines}`);
+export const getBrowserLogs = (lines = 50, options) => request(`/browser/logs?lines=${lines}`, options);
 export const deleteBrowserDownload = (name, options = {}) =>
   request(`/browser/downloads/${encodeURIComponent(name)}`, { method: 'DELETE', ...options });
 export const browserDownloadUrl = (name) =>
@@ -523,7 +527,7 @@ export const reciprocatePeer = (id, options) => request(`/instances/peers/${id}/
 export const probePeer = (id) => request(`/instances/peers/${id}/probe`, { method: 'POST' });
 export const syncPeer = (id, options) => request(`/instances/peers/${id}/sync`, { method: 'POST', ...options });
 export const getPeerFullSyncCoverage = (id, options) => request(`/instances/peers/${id}/full-sync-coverage`, options);
-export const getTailnetInfo = () => request('/instances/tailnet-suffix');
+export const getTailnetInfo = (options) => request('/instances/tailnet-suffix', options);
 export const provisionTailnetCert = () => request('/instances/provision-cert', { method: 'POST' });
 
 // Image Generation
@@ -619,7 +623,7 @@ export const generateJiraReport = (appId) => request('/jira/reports/generate', {
   method: 'POST',
   body: JSON.stringify(appId ? { appId } : {})
 });
-export const getJiraReport = (appId, date) => request(`/jira/reports/${appId}/${date}`);
+export const getJiraReport = (appId, date, options) => request(`/jira/reports/${appId}/${date}`, options);
 
 // Insights
 export const getInsightThemes = (options) => request('/insights/themes', options);

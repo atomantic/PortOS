@@ -82,7 +82,7 @@ const WORD_RUN_RE = /[A-Za-z0-9_]+/g;
 const wordRuns = (text) => text.match(WORD_RUN_RE) ?? [];
 
 /**
- * Tracked test files, read once. Small CI diffs use one Git grep to find
+ * Candidate test files, read once. Small CI diffs use one Git grep to find
  * candidates containing any changed basename, then apply the same exact
  * word-boundary checks. Large diffs and local working-tree overrides read all
  * tracked tests, without a repository-wide search per source (#14866).
@@ -94,9 +94,9 @@ const wordRuns = (text) => text.match(WORD_RUN_RE) ?? [];
  * appear whole in any file it matches — a necessary condition that rejects
  * nearly every file before the regex runs.
  */
-const createTestReferenceIndex = (cwd, changedSources) => {
+const createTestReferenceIndex = (cwd, testPaths) => {
   const byPath = new Map();
-  for (const path of testReferencePaths(cwd, changedSources)) {
+  for (const path of testPaths) {
     let text;
     try {
       text = readFileSync(join(cwd, path), 'utf8');
@@ -166,6 +166,19 @@ const narrowSharedBasenameHits = (source, hits, index) => {
   const parent = basenameOf(dir);
   return hits.filter((path) => path.startsWith(`${dir}/`) || index.mentions(path, parent));
 };
+
+/** Find test references without walking the module graph. Local callers can supply their worktree inventory. */
+export function collectPathContractTests(changedSources, presentFiles, {
+  cwd = process.cwd(), testFiles, useGitGrep = true,
+} = {}) {
+  if (changedSources.length === 0) return {};
+  const sharedBasenames = sharedSourceBasenames(presentFiles);
+  const index = createTestReferenceIndex(cwd, testFiles ?? testReferencePaths(cwd, useGitGrep ? changedSources : []));
+  return Object.fromEntries(changedSources.map((path) => {
+    const hits = index.referencing(path);
+    return [path, sharedBasenames.has(basenameOf(path)) ? narrowSharedBasenameHits(path, hits, index) : hits];
+  }));
+}
 
 // Start from every browser source, including lazy-loaded pages, then follow
 // relative static imports and re-exports across directory boundaries. Unresolved
@@ -252,12 +265,7 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
   // A basename several tracked sources share (42 `index.js`) is narrowed by
   // narrowSharedBasenameHits (#11870).
   const changedSources = collectedChangedFiles.filter((path) => isExecutable(path) && !isTestFile(path));
-  const sharedBasenames = changedSources.length > 0 ? sharedSourceBasenames(presentFiles) : new Set();
-  const testIndex = changedSources.length > 0 ? createTestReferenceIndex(cwd, hasChangedFilesOverride ? [] : changedSources) : null;
-  const pathContractTests = Object.fromEntries(changedSources.map((path) => {
-    const hits = testIndex.referencing(path);
-    return [path, sharedBasenames.has(basenameOf(path)) ? narrowSharedBasenameHits(path, hits, testIndex) : hits];
-  }));
+  const pathContractTests = collectPathContractTests(changedSources, presentFiles, { cwd, useGitGrep: !hasChangedFilesOverride });
 
   const dependencyFiles = hasChangedFilesOverride ? uniqueSorted([...presentFiles, ...untrackedFiles]) : presentFiles;
   const graph = createModuleGraph(dependencyFiles, (path) => readFileSync(join(cwd, path), 'utf8'));

@@ -29,7 +29,7 @@ import { PORTS } from '../lib/ports.js';
 import { EventEmitter } from 'events';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
-import { delimiter, join } from 'path';
+import { join } from 'path';
 
 function fakeSpawnProcess() {
   const child = new EventEmitter();
@@ -1008,8 +1008,7 @@ describe('llamaServerManager', () => {
         };
       });
 
-    // Set by the PATH-adoption test below, which needs a real directory on disk
-    // for its existsSync probe; torn down here so a failed assertion can't leak it.
+    // Portable-location tests use real fixtures and leave the developer PATH untouched.
     let wingetTmpDir = null;
 
     beforeEach(() => {
@@ -1064,47 +1063,58 @@ describe('llamaServerManager', () => {
 
     it('installs through winget without any Homebrew step', async () => {
       vi.spyOn(commandExistsModule, 'commandExists').mockImplementation(async (cmd) => cmd === 'winget');
-      vi.spyOn(processEnv, 'findCommandOnPath').mockReturnValue(WINGET_BINARY);
-      const spawnCalls = [];
-      vi.spyOn(childProcess, 'spawn').mockImplementation((cmd, args) => {
-        spawnCalls.push({ cmd, args });
-        const child = fakeSpawnProcess();
-        setTimeout(() => endProcess(child, 0), 10);
-        return child;
+      const resolve = vi.spyOn(processEnv, 'findCommandOnPath').mockReturnValue(null);
+      const stream = vi.spyOn(streamingSpawnModule, 'runStreamingCommand').mockImplementation(async () => {
+        resolve.mockReturnValue(WINGET_BINARY);
+        return { success: true };
       });
 
       await expect(installLlamaServer()).resolves.toMatchObject({ success: true });
-      expect(spawnCalls).toEqual([{
-        cmd: 'winget',
-        args: ['install', '--id', 'ggml.llamacpp', '--exact', '--disable-interactivity', '--accept-source-agreements', '--accept-package-agreements'],
-      }]);
+      expect(stream).toHaveBeenCalledWith(
+        'winget',
+        ['install', '--id', 'ggml.llamacpp', '--exact', '--disable-interactivity', '--accept-source-agreements', '--accept-package-agreements'],
+        expect.any(Function),
+        expect.objectContaining({ timeoutMs: 30 * 60 * 1000 }),
+      );
     });
 
-    it("adopts winget's Links directory when the new shim is not on PATH yet", async () => {
-      // winget adds that directory to the USER environment, a change an already
-      // running PortOS never inherits — so a perfectly successful install would
-      // otherwise report "llama-server was not found on PATH" until a restart.
-      const localAppData = await mkdtemp(join(tmpdir(), 'portos-winget-'));
-      wingetTmpDir = localAppData;
-      const links = join(localAppData, 'Microsoft', 'WinGet', 'Links');
-      await mkdir(links, { recursive: true });
-      vi.stubEnv('LOCALAPPDATA', localAppData);
-      vi.stubEnv('PATH', process.env.PATH || '');
-      vi.spyOn(commandExistsModule, 'commandExists').mockImplementation(async (cmd) => cmd === 'winget');
-      vi.spyOn(processEnv, 'findCommandOnPath').mockImplementation(() => (
-        (process.env.PATH || '').split(delimiter).includes(links) ? join(links, 'llama-server.exe') : null
-      ));
-      vi.spyOn(childProcess, 'spawn').mockImplementation(() => {
-        const child = fakeSpawnProcess();
-        setTimeout(() => endProcess(child, 0), 10);
-        return child;
+    it.each([
+      [['Links']],
+      [['Packages', 'ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe']],
+    ])('reuses the existing WinGet executable at %s without invoking WinGet', async (parts) => {
+      wingetTmpDir = await mkdtemp(join(tmpdir(), 'portos-winget-'));
+      const dir = join(wingetTmpDir, 'Microsoft', 'WinGet', ...parts);
+      const binary = join(dir, 'llama-server.exe');
+      await mkdir(dir, { recursive: true });
+      await writeFile(binary, '', { mode: 0o755 });
+      vi.stubEnv('LOCALAPPDATA', wingetTmpDir);
+      vi.stubEnv('PATH', '');
+      vi.stubEnv('Path', '');
+      const manager = vi.spyOn(commandExistsModule, 'commandExists');
+      const stream = vi.spyOn(streamingSpawnModule, 'runStreamingCommand');
+      const onProgress = vi.fn();
+
+      await expect(installLlamaServer({ onProgress })).resolves.toMatchObject({ success: true });
+      expect(onProgress).toHaveBeenCalledWith({ event: 'complete', message: expect.stringContaining(binary) });
+      await expect(getLlamaServerStatus()).resolves.toMatchObject({ installed: true });
+      expect(manager).not.toHaveBeenCalled();
+      expect(stream).not.toHaveBeenCalled();
+      expect(process.env.PATH).toBe('');
+    });
+
+    it('keeps WinGet failures visible if there is no usable binary', async () => {
+      vi.spyOn(commandExistsModule, 'commandExists').mockResolvedValue(true);
+      vi.spyOn(processEnv, 'findCommandOnPath').mockReturnValue(null);
+      vi.spyOn(streamingSpawnModule, 'runStreamingCommand').mockResolvedValue({
+        success: false,
+        error: 'exit 2316632107: No available upgrade found.',
       });
 
-      await expect(installLlamaServer()).resolves.toMatchObject({ success: true });
-      expect((process.env.PATH || '').split(delimiter)).toContain(links);
+      await expect(installLlamaServer()).rejects.toThrow('exit 2316632107: No available upgrade found.');
     });
 
     it('rejects install with a winget hint rather than a Homebrew one', async () => {
+      vi.spyOn(processEnv, 'findCommandOnPath').mockReturnValue(null);
       vi.spyOn(commandExistsModule, 'commandExists').mockResolvedValue(false);
 
       await expect(installLlamaServer()).rejects.toThrow(/winget was not found/i);

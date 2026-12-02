@@ -227,10 +227,19 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
     leanMode,
     split: splitSystemPrompt,
   });
+  let dependencyState;
+  let dependencyGuidance = '';
+  if (prep.resolvedApp && !claimCheckout && !worktreeInfo && !privateSecurity && !publicReview && !isClaimFlowTask(task)) {
+    const { managedDependencyCheckout, readManagedDependencyState, dependencyCheckGuidance } = await import('../worktree/managedDependencyState.js');
+    if (managedDependencyCheckout(prep.resolvedApp)) {
+      dependencyState = await readManagedDependencyState({ ...prep.resolvedApp, repoPath: workspacePath });
+      dependencyGuidance = dependencyCheckGuidance(dependencyState);
+    }
+  }
   const basePrompt = typeof promptResult === 'string' ? promptResult : promptResult.userPrompt;
   const prompt = publicReview && !privateSecurity
     ? `${basePrompt}\n\n${formatPublicReviewInputPrompt(publicReviewPromptData)}`
-    : basePrompt;
+    : [basePrompt, dependencyGuidance].filter(Boolean).join('\n\n');
   const storedPrompt = redactStoredPrivacyPrompt(prompt);
   const systemPrompt = typeof promptResult === 'string' ? null : promptResult.systemPrompt;
   // A fallback step owns its effort override. On the primary, task settings
@@ -283,7 +292,7 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
     });
   }
   return {
-    prompt, storedPrompt, systemPrompt, runProvider, selectedModel, taskEffort,
+    dependencyState, prompt, storedPrompt, systemPrompt, runProvider, selectedModel, taskEffort,
     executionAttribution, localPromptBudget, leanMode,
     injectedMemories: promptTrace.injectedMemories || [],
     mergesOwnPr: promptTrace.mergesOwnPr === true,
@@ -344,6 +353,7 @@ async function registerAndBindPreparedAgent(d, prep, runtime) {
       workspacePath,
       appName: resolvedAppName,
       injectedMemories,
+      dependencyState: runtime.dependencyState,
       executionOptions: executionAttribution,
     });
     await registerAgent(agentId, task.id, buildAgentRegistration({
@@ -468,7 +478,7 @@ async function launchPreparedAgent(d, prep, runtime, registered, dispatchedTask)
   const { context, provider, publicReview, executionProfile, spawnHeadless, dispatchUseRunner, spawnViaRunner } = d;
   const { task, agentId } = context;
   const { workspacePath, worktreeInfo } = prep;
-  const { prompt, runProvider, selectedModel, taskEffort, executionAttribution, leanMode } = runtime;
+  const { prompt, storedPrompt, runProvider, selectedModel, taskEffort, executionAttribution, leanMode } = runtime;
   const { runId, systemPromptFile, agentDir, prOpenedBy, executionMode } = registered;
 
   const cliSettingsEnv = !publicReview && isClaudeCliProvider(provider)
@@ -502,6 +512,8 @@ async function launchPreparedAgent(d, prep, runtime, registered, dispatchedTask)
       agentId,
       task: dispatchedTask,
       prompt,
+      // The archived brief is not interchangeable with a redacted live prompt.
+      exactStoredPrompt: storedPrompt === prompt,
       workspacePath,
       model: selectedModel,
       provider: runProvider,
@@ -530,6 +542,11 @@ async function launchPreparedAgent(d, prep, runtime, registered, dispatchedTask)
       prOpenedBy,
       safetyProfile,
     });
+  }
+  if (launched && d.publicReviewNoTools) {
+    await import('../reviewInfrastructureFailure.js')
+      .then(({ clearReviewInfrastructureIncidents }) => clearReviewInfrastructureIncidents('public-review', dispatchedTask.metadata?.app))
+      .catch(() => emitLog('warn', 'Could not clear public review stage incident', { taskId: dispatchedTask.id }));
   }
   if (launched && claimProject) {
     // Sidebar grouping is best-effort metadata. Never block, retry or move the

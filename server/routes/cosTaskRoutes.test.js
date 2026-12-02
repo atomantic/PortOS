@@ -767,6 +767,23 @@ describe('GET /api/cos/tasks — bounded view routing (#9677)', () => {
     });
   });
 
+  it('projects the deadline only for currently paused improvement queues', async () => {
+    const now = Date.now();
+    const blocked = { id: 'sys-audit', status: 'blocked', metadata: {
+      app: 'example-app', analysisType: 'better-test-quality', blockedAt: new Date(now - 60_000).toISOString(),
+    } };
+    getTaskView.mockResolvedValue({ user: empty, cos: { ...empty, tasks: [
+      blocked,
+      { ...blocked, id: 'sys-expired', metadata: { ...blocked.metadata, blockedAt: new Date(now - 3 * 60 * 60_000).toISOString() } },
+      { ...blocked, id: 'sys-coordinator', metadata: { ...blocked.metadata, analysisType: 'pr-watcher' } },
+    ] } });
+    const res = await request(buildApp()).get('/api/cos/tasks?view=queue');
+    expect(res.status).toBe(200);
+    expect(res.body.cos.tasks[0].improvementQueuePauseUntil).toBe(new Date(now + 119 * 60_000).toISOString());
+    expect(res.body.cos.tasks[1]).not.toHaveProperty('improvementQueuePauseUntil');
+    expect(res.body.cos.tasks[2]).not.toHaveProperty('improvementQueuePauseUntil');
+  });
+
   it('completed view validates the page size and passes source/cursor through', async () => {
     getTaskView.mockResolvedValue({ items: [], total: 0, nextCursor: null });
     const res = await request(buildApp()).get('/api/cos/tasks?view=completed&source=internal&cursor=c9&limit=10');

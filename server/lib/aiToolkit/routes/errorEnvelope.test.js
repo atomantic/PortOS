@@ -126,6 +126,18 @@ describe('issue-1084: toolkit routes emit the PortOS error envelope', () => {
 });
 
 describe('issue-1084: standalone default (no injected asyncHandler/ServerError)', () => {
+  it('maps a duplicate prompt variable to a conflict', async () => {
+    const error = Object.assign(new Error('Variable example already exists'), { code: 'PROMPT_VARIABLE_EXISTS' });
+    const prompts = { createVariable: vi.fn().mockRejectedValue(error) };
+    const app = express();
+    app.use(express.json());
+    app.use('/api/prompts', createPromptsRoutes(prompts, { Router }));
+
+    const res = await request(app).post('/api/prompts/variables').send({ key: 'example', name: 'Example', content: 'value' });
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ error: error.message, code: 'CONFLICT' });
+  });
+
   it('serializes the canonical JSON envelope via the toolkit defaults', async () => {
     // No asyncHandler/ServerError injected → routes throw ToolkitHttpError and
     // the toolkit's defaultAsyncHandler serializes the same envelope. Without

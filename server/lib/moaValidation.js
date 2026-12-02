@@ -10,7 +10,7 @@
  * stored pointing at another MoA preset.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { MOA_ID_PREFIX, MOA_PRIVACY_FILTERS } from './moaConfig.js';
 
 export const MAX_MOA_REFERENCE_MODELS = 5;

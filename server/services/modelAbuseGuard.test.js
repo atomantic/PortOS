@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
+import { SPLASH_INKLING_ALIAS, SPLASH_MODEL } from '../lib/splashRuntime.js';
 
-const listModels = vi.fn();
-const getModelCapabilities = vi.fn();
+const listManagedBackendModels = vi.fn();
+const probeOpenAiModels = vi.fn();
 const getHfToken = vi.fn();
 
-vi.mock('./localLlm.js', () => ({ listModels }));
-vi.mock('./ollamaManager.js', () => ({ getModelCapabilities }));
+vi.mock('./localLlm.js', () => ({ listManagedBackendModels }));
+vi.mock('../lib/openAiModelsProbe.js', () => ({ probeOpenAiModels }));
 vi.mock('./hfToken.js', () => ({ getHfToken }));
 // No cached Prompt Guard weights → the classifier layer is "not installed".
 vi.mock('../lib/hfCache.js', () => ({ findCachedRepoFiles: vi.fn().mockResolvedValue(null), getHfCacheRoot: () => '/nonexistent/example-hf-cache' }));
@@ -85,59 +86,83 @@ const LOCAL_CLAUDE = {
   envVars: { ANTHROPIC_BASE_URL: 'http://localhost:11434' },
 };
 
+const CLAUDE_SPLASH = {
+  id: 'claude-splash-tui',
+  type: 'tui',
+  command: 'claude',
+  splashBacked: true,
+  defaultModel: SPLASH_MODEL,
+  envVars: { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8801' },
+};
+
 describe('validatePublicReviewModel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getHfToken.mockResolvedValue('hf_test_token');
-    listModels.mockResolvedValue([{ id: 'safe-model' }]);
-    getModelCapabilities.mockResolvedValue(['completion']);
+    listManagedBackendModels.mockResolvedValue({
+      models: [{ id: 'tool-model', capabilities: ['completion', 'tools'] }], error: null,
+    });
+    probeOpenAiModels.mockResolvedValue({ models: [SPLASH_MODEL, SPLASH_INKLING_ALIAS] });
   });
 
-  it('accepts only an installed model with explicit tool-free text capability', async () => {
-    await expect(validatePublicReviewModel({ provider: LOCAL_CLAUDE, model: 'safe-model' }))
-      .resolves.toMatchObject({ ok: true, model: 'safe-model', runtime: 'ollama' });
-    expect(listModels).toHaveBeenCalledWith('ollama', true);
-    expect(getModelCapabilities).toHaveBeenCalledWith('safe-model');
+  it('accepts an installed Ollama model that supports tools', async () => {
+    await expect(validatePublicReviewModel({ provider: LOCAL_CLAUDE, model: 'tool-model' }))
+      .resolves.toMatchObject({ ok: true, model: 'tool-model', runtime: 'ollama' });
+    expect(listManagedBackendModels).toHaveBeenCalledWith('ollama', true);
   });
 
-  it('rejects a model that is not installed or whose capability probe is unknown', async () => {
+  it.each([undefined, SPLASH_MODEL, SPLASH_INKLING_ALIAS])('accepts the served Splash model %s', async (model) => {
+    await expect(validatePublicReviewModel({ provider: CLAUDE_SPLASH, model }))
+      .resolves.toMatchObject({ ok: true, model: model ?? SPLASH_MODEL, runtime: 'splash' });
+    expect(probeOpenAiModels).toHaveBeenCalledWith('http://127.0.0.1:8801/v1', expect.objectContaining({ allowRedirects: false }));
+  });
+
+  it('refuses a selected model missing from a readable listing', async () => {
     await expect(validatePublicReviewModel({ provider: LOCAL_CLAUDE, model: 'missing-model' }))
       .resolves.toMatchObject({ ok: false, code: 'public-review-model-not-installed' });
-
-    listModels.mockResolvedValue([{ id: 'safe-model' }]);
-    getModelCapabilities.mockResolvedValue([]);
-    await expect(validatePublicReviewModel({ provider: LOCAL_CLAUDE, model: 'safe-model' }))
-      .resolves.toMatchObject({ ok: false, code: 'public-review-model-not-tool-free' });
+    probeOpenAiModels.mockResolvedValue({ models: ['another-model'] });
+    await expect(validatePublicReviewModel({ provider: CLAUDE_SPLASH, model: SPLASH_MODEL }))
+      .resolves.toMatchObject({ ok: false, code: 'public-review-model-not-installed' });
   });
 
-  it('rejects native tool use and non-local or non-maintained providers', async () => {
-    getModelCapabilities.mockResolvedValue(['completion', 'tools']);
-    await expect(validatePublicReviewModel({ provider: LOCAL_CLAUDE, model: 'safe-model' }))
-      .resolves.toMatchObject({ ok: false, code: 'public-review-model-not-tool-free' });
-
-    // A vendor with no maintained recipe for the posture is rejected before
-    // any model probing — that check, not the model's location, is the gate.
-    await expect(validatePublicReviewModel({
-      provider: { ...LOCAL_CLAUDE, command: 'custom-agent' },
-      model: 'safe-model',
-    })).resolves.toMatchObject({ ok: false, code: 'public-review-provider-unsupported' });
+  it('checks the enforced posture before querying the runtime', async () => {
+    for (const provider of [
+      { ...CLAUDE_SPLASH, id: 'splash', type: 'api' },
+      { ...CLAUDE_SPLASH, id: 'opencode-splash-tui', command: 'opencode' },
+    ]) {
+      await expect(validatePublicReviewModel({ provider, model: SPLASH_MODEL }))
+        .resolves.toMatchObject({ ok: false, code: 'public-review-provider-unsupported' });
+    }
     await expect(validatePublicReviewModel({
       provider: { ...LOCAL_CLAUDE, type: 'api' },
-      model: 'safe-model',
+      model: 'tool-model',
       posture: 'sandboxed-actions',
     })).resolves.toMatchObject({ ok: false, code: 'public-review-actions-provider-unsupported' });
+    expect(listManagedBackendModels).not.toHaveBeenCalled();
+    expect(probeOpenAiModels).not.toHaveBeenCalled();
   });
 
-  it('rejects missing model selection and an unavailable catalog', async () => {
+  it('fails closed without a model or a supported runtime listing', async () => {
     await expect(validatePublicReviewModel({ provider: LOCAL_CLAUDE, model: '' }))
       .resolves.toMatchObject({ ok: false, code: 'public-review-model-required' });
-    expect(listModels).not.toHaveBeenCalled();
-
-    listModels.mockResolvedValue(null);
-    await expect(validatePublicReviewModel({ provider: LOCAL_CLAUDE, model: 'safe-model' }))
-      .resolves.toMatchObject({ ok: false, code: 'public-review-model-catalog-unavailable' });
+    await expect(validatePublicReviewModel({
+      provider: { id: 'claude-mtplx', command: 'claude', type: 'cli', mtplxBacked: true },
+      model: 'local-model',
+    })).resolves.toMatchObject({ ok: false, code: 'public-review-runtime-unsupported' });
+    expect(listManagedBackendModels).not.toHaveBeenCalled();
+    expect(probeOpenAiModels).not.toHaveBeenCalled();
   });
 
+  it('distinguishes unreadable catalogs from readable listings', async () => {
+    listManagedBackendModels.mockResolvedValue({ models: [], error: 'unreachable' });
+    await expect(validatePublicReviewModel({ provider: LOCAL_CLAUDE, model: 'tool-model' }))
+      .resolves.toMatchObject({ ok: false, code: 'public-review-model-catalog-unavailable' });
+    probeOpenAiModels.mockResolvedValue({ models: null });
+    await expect(validatePublicReviewModel({ provider: CLAUDE_SPLASH }))
+      .resolves.toMatchObject({ ok: false, code: 'public-review-model-catalog-unavailable' });
+  });
+});
+
+describe('installModelAbuseGuard', () => {
   it('requires the Hugging Face token before preparing the guard runtime', async () => {
     getHfToken.mockResolvedValue(null);
 

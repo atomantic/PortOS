@@ -5,8 +5,8 @@ Silicon via MLX. Spawned by `server/services/pipeline/musicGen.js`.
 
 Pipeline Audio Phase 4c.2: the first local music generator behind the audio
 stage's `source: 'gen'` library entry. Meta's MusicGen (MLX port) generates
-bounded text-conditioned clips (~up to 30s) entirely on-device — no network,
-no API key — matching PortOS's "local OSS first" media strategy.
+bounded text-conditioned clips (~up to 30s) on-device after downloading the
+model weights. It does not require an API key.
 
 Runtime: the MLX MusicGen implementation lives in ml-explore/mlx-examples
 (`musicgen/`), which isn't a pip package. `INSTALL_MUSICGEN=1 bash
@@ -30,8 +30,10 @@ import json
 import os
 import sys
 import wave
+from contextlib import nullcontext
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _musicgen_dependencies import pinned_dependencies  # noqa: E402
 from _runner_common import heartbeat  # noqa: E402
 
 
@@ -95,6 +97,7 @@ def main():
     parser = argparse.ArgumentParser(description="PortOS MusicGen runner (MLX)")
     parser.add_argument("--model", default="facebook/musicgen-medium",
                         help="HF repo id of the MusicGen weights")
+    parser.add_argument("--revision", help="Pinned Hugging Face commit SHA")
     parser.add_argument("--text", required=True, help="Text prompt")
     parser.add_argument("--output", required=True, help="Output WAV path")
     parser.add_argument("--duration", type=float, default=12.0,
@@ -118,7 +121,21 @@ def main():
 
     log_stage("load-model", args.model)
     with heartbeat("load-model"):
-        model = MusicGen.from_pretrained(args.model)
+        model_path = args.model
+        # Only shipped checkpoints carry a revision; a user-installed model keeps
+        # the runtime's own resolution for itself and its dependencies.
+        dependencies = nullcontext()
+        if args.revision:
+            from huggingface_hub import snapshot_download
+
+            # Match the MLX loader's subset to avoid downloading unused
+            # Transformers weights alongside the original MusicGen weights.
+            model_path = snapshot_download(
+                repo_id=args.model, revision=args.revision, allow_patterns=["*.json", "state_dict.bin"],
+            )
+            dependencies = pinned_dependencies(MusicGen)
+        with dependencies:
+            model = MusicGen.from_pretrained(model_path)
 
     log_stage("generate", f"{duration:.1f}s/{max_steps}steps")
     with heartbeat("generate"):

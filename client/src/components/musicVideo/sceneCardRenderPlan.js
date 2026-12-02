@@ -142,7 +142,7 @@ function buildSceneVideoPayload({
 export function buildSceneRenderPlan({
   scene, project, layer, position, composition, media, actions,
   renderPick, renderOptions, renderInputs, sourceNotice,
-  greyboxSaving, speakerDirty, speakerSaving, clipReferenceSaveState,
+  greyboxSaving, subjectSaving, speakerDirty, speakerSaving, clipReferenceSaveState,
 }) {
   const { falVideoSettings, videoModels, defaultVideoModel, lipSyncBackend, castMedia, greyboxPlaces } = media;
   const perfScene = isPerformanceScene(scene);
@@ -210,7 +210,7 @@ export function buildSceneRenderPlan({
     videoBlockedReason: renderOverrides && media.videoBlockedReasonFor ? media.videoBlockedReasonFor(renderSettings) : media.videoBlockedReason,
   };
   const otherRefusal = videoGenerationRefusal(refusalInputs) || shotCardRequestProblem(cardRequest);
-  const referenceRefusal = computeReferenceRefusal({
+  const referenceRefusal = subjectSaving ? 'Saving shot subjects…' : computeReferenceRefusal({
     clipReferenceSaveState, guidesPending: cond.guidesPending, guidesFailed: cond.guidesFailed, missingReference: cond.missingReference,
     useLtxReferences, ltxReferencesGreyboxBlocked, selectedClipReferences: cond.selectedClipReferences, cardRequest,
   });

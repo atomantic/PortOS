@@ -3,7 +3,7 @@
  * `expandCronField(expr, min, max)` and `cronWeekdayHours(expr)` → `{days, hours}`.
  *
  * Sibling of `cronValidation.js` (syntax/range only). `matchesCronField` is the matcher
- * `services/eventScheduler.js` walks minute by minute; the schedule planner must share it so it
+ * used by `services/eventScheduler.js`; the schedule planner must share it so it
  * cannot read an hour as free while the walker fires a task in it.
  */
 

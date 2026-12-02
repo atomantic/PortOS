@@ -14,7 +14,7 @@ const BUTTON = 'inline-flex min-h-[44px] max-w-full items-center gap-1 rounded b
 const nameOf = (ref) => ref.label || ref.role || 'Reference';
 
 /** The extra images this model will receive alongside the shot's frame. */
-export default function SceneClipReferences({ project, scene, castMedia, backend, model, capacityOverride, songAudio = false, endFrameBlocksReferences = false, ltxReferencesOff = false, startFrameLayout = false, onEditLocal, onSave, onSaveState, saveState }) {
+export default function SceneClipReferences({ project, scene, castMedia, backend, model, capacityOverride, songAudio = false, endFrameBlocksReferences = false, ltxReferencesOff = false, startFrameLayout = false, editStoredPicks = false, onEditLocal, onSave, onSaveState, saveState }) {
   const [adding, setAdding] = useState(false);
   const allChoices = musicVideoClipReferenceChoices(project, scene, castMedia);
   const choices = musicVideoOfferedReferences(allChoices).filter((ref) => ref.imageId !== scene.referenceImageId);
@@ -26,6 +26,8 @@ export default function SceneClipReferences({ project, scene, castMedia, backend
   const others = choices.filter((ref) => !chosenIds.includes(ref.id) && isIncludedShotReference(project, scene, ref));
   const auto = !Array.isArray(scene.clipReferenceIds);
   const capacity = capacityOverride ?? musicVideoClipReferenceCapacity(backend, model, { startFrameLayout });
+  const availableSlots = editStoredPicks
+    ? MUSIC_VIDEO_CLIP_REFERENCE_REQUEST_LIMIT - chosen.length - retained.length : capacity - chosen.length;
   const unknownModel = !backend || (['local', 'fal', 'runway', 'higgsfield', 'google'].includes(backend) && !model);
   const locked = saveState === 'saving' || Boolean(castMedia && musicVideoSceneCastIds(project, scene).some((id) => castMedia[id] === undefined));
   // Most Runway models pin the start frame unless references go with it: their keyframe and reference modes cannot mix.
@@ -86,14 +88,15 @@ export default function SceneClipReferences({ project, scene, castMedia, backend
             </button>
           </li>
         ))}
-        {others.length > 0 && capacity > chosen.length && (
+        {others.length > 0 && availableSlots > 0 && (
           <li><button type="button" className={BUTTON} disabled={locked} aria-expanded={adding} onClick={() => setAdding((open) => !open)}><Plus size={12} aria-hidden="true" /> Add</button></li>
         )}
       </ul>
       {capacity > 0 && !locked && unresolved.length > 0 && <p className="text-[11px] text-port-warning">Some saved references are unavailable. Restore them or return to auto before rendering.</p>}
       {saveState === 'failed' && <button type="button" className={BUTTON} onClick={() => save(scene.clipReferenceIds ?? null)}>Retry saving clip references</button>}
-      <SceneReferencePicker open={adding && capacity > chosen.length} references={others} label="Clip references to add"
-        hint={`This model takes ${formatCount(Math.max(0, capacity - chosen.length))} more.`} onClose={() => setAdding(false)}
+      <SceneReferencePicker open={adding && availableSlots > 0} references={others} label="Clip references to add"
+        hint={editStoredPicks ? `Save up to ${formatCount(availableSlots)} more for this shot.`
+          : `This model takes ${formatCount(availableSlots)} more.`} onClose={() => setAdding(false)}
         tileProps={(ref) => ({ disabled: locked, onClick: () => { update([...chosenIds, ref.id]); setAdding(false); } })} />
     </div>
   );

@@ -148,6 +148,16 @@ export async function getCountsByType() {
  * Add a new notification
  */
 export async function addNotification(notification) {
+  return writeNotification(notification);
+}
+
+/** Replace a standing alert within its notification type in one store write. */
+export async function replaceByMetadata(field, value, notification, matchesLegacy = () => false) {
+  return writeNotification(notification, n => n.type === notification.type
+    && (n.metadata?.[field] === value || matchesLegacy(n)));
+}
+
+async function writeNotification(notification, replaces = () => false) {
   return withLock(async () => {
     const { adaptNotification } = await loadActionAdapter();
     const data = await loadNotifications();
@@ -169,7 +179,9 @@ export async function addNotification(notification) {
     if (action) newNotification.metadata = { ...newNotification.metadata, actionId: action.id };
 
     // Retry and deduplication callers should see new events only after the durable write.
-    let records = [...data.notifications, newNotification];
+    const removed = data.notifications.filter(replaces);
+    const removedIds = new Set(removed.map(n => n.id));
+    let records = [...data.notifications.filter(n => !removedIds.has(n.id)), newNotification];
     // Bound event history without dropping an unresolved source obligation.
     if (records.length > 500) {
       const recentIds = new Set(records.filter(n => !n.historyHidden).slice(-500).map(n => n.id));
@@ -182,6 +194,7 @@ export async function addNotification(notification) {
     await saveNotifications({ ...data, notifications: records });
 
     console.log(`🔔 Notification added: ${newNotification.type} - ${newNotification.title}`);
+    for (const id of removedIds) notificationEvents.emit('removed', { id });
     notificationEvents.emit('added', newNotification);
     notificationEvents.emit('count-changed', await getUnreadCount());
 
@@ -219,24 +232,40 @@ export async function removeNotification(id) {
  * Remove notifications by metadata field
  * Useful for removing notifications when the underlying item is handled
  */
-export async function removeByMetadata(field, value) {
+export async function removeByMetadata(field, value, filter = () => true) {
   return withLock(async () => {
     const data = await loadNotifications();
     // Capture the ids being removed so live clients can prune their local list.
     // Emitting only 'count-changed' updates the unread badge but leaves the
     // removed items rendered in the notification center until a reload — the
     // socket bridge fans 'removed' (not 'count-changed') to the client list.
-    const removedIds = data.notifications.filter(n => n.metadata?.[field] === value).map(n => n.id);
+    const removedIds = new Set(data.notifications.filter(n => n.metadata?.[field] === value && filter(n)).map(n => n.id));
 
-    if (removedIds.length > 0) {
+    if (removedIds.size > 0) {
       // A failed purge must leave the persisted matches visible to a retry.
-      await saveNotifications({ ...data, notifications: data.notifications.filter(n => n.metadata?.[field] !== value) });
-      console.log(`🔔 Removed ${removedIds.length} notifications with ${field}=${value}`);
+      await saveNotifications({ ...data, notifications: data.notifications.filter(n => !removedIds.has(n.id)) });
+      console.log(`🔔 Removed ${removedIds.size} notifications with ${field}=${value}`);
       for (const id of removedIds) notificationEvents.emit('removed', { id });
       notificationEvents.emit('count-changed', await getUnreadCount());
     }
 
-    return { success: true, removed: removedIds.length };
+    return { success: true, removed: removedIds.size };
+  });
+}
+
+/** Update a standing alert in place and surface its new text as unread. */
+export async function updateNotificationDetails(id, { description, link }) {
+  return withLock(async () => {
+    const data = await loadNotifications();
+    const index = data.notifications.findIndex(n => n.id === id && n.historyHidden !== true);
+    if (index === -1) return;
+    const current = data.notifications[index];
+    if (current.description === description && current.link === link) return;
+    const notification = { ...current, description, link, read: false };
+    const notifications = data.notifications.with(index, notification);
+    await saveNotifications({ ...data, notifications });
+    notificationEvents.emit('updated', notification);
+    notificationEvents.emit('count-changed', await getUnreadCount());
   });
 }
 

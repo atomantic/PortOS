@@ -66,7 +66,7 @@ export default function MemoryBuilder({ onBack, onSelectItem, onReviewItem = onS
   // response is `[]` and still clears. Callers (notably handleDelete) use the
   // return value to fall back to a local update when the refresh fails.
   async function loadItems() {
-    const data = await getMemoryItems().catch(err => { console.warn('⚠️ Failed to load memory items: ' + err.message); return null; });
+    const data = await getMemoryItems({ silent: true }).catch(err => { console.warn('⚠️ Failed to load memory items: ' + err.message); return null; });
     if (!Array.isArray(data)) {
       // Only the first read surfaces an error; a failed refresh after a
       // delete keeps the known-good list (handled by the caller).

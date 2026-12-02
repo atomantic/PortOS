@@ -932,6 +932,7 @@ describe('runPostListenSequence — inside the listen callback', () => {
       startPolling: step('startPolling'),
       initSyncOrchestrator: step('initSyncOrchestrator'),
       startBrainScheduler: step('startBrainScheduler'),
+      sweepAtomicWriteTemps: step('sweepAtomicWriteTemps'),
       ...overrides
     };
   };
@@ -948,7 +949,8 @@ describe('runPostListenSequence — inside the listen callback', () => {
       'relayUnloggedBrainRecords',
       'startPolling',
       'initSyncOrchestrator',
-      'startBrainScheduler'
+      'startBrainScheduler',
+      'sweepAtomicWriteTemps'
     ]);
   });
 

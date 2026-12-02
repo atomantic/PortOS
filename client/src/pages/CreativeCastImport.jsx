@@ -89,7 +89,8 @@ function ImportRow({ project, item, choice, onChange, onPick }) {
 }
 
 export default function CreativeCastImport() {
-  const [projects, setProjects] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const { projects = null, projectCount } = preview ?? {};
   const [previewPending, setPreviewPending] = useState(true);
   const [previewError, setPreviewError] = useState(null);
   const [decisions, setDecisions] = useState({});
@@ -107,7 +108,7 @@ export default function CreativeCastImport() {
       const data = await previewMusicVideoCastImport({ signal, silent: true });
       if (signal.aborted) return;
       if (!Array.isArray(data?.projects)) throw new Error('Invalid cast preview response');
-      setProjects(data.projects);
+      setPreview(data);
       setDecisions({});
       setPreviewError(null);
     } catch (error) {
@@ -160,7 +161,9 @@ export default function CreativeCastImport() {
         !previewError && <div role="status" className="flex items-center gap-2 text-sm text-gray-400"><Loader2 size={14} className="animate-spin" aria-hidden="true" /> Reading music videos…</div>
       ) : projects.length === 0 ? (
         <div className="bg-port-card border border-port-border rounded-lg p-8 text-center text-sm text-gray-400">
-          Every music video&apos;s cast, sets and props are already in the catalog.
+          {projectCount === 0 ? (
+            <>No music videos yet. <Link to="/music-video" className="text-port-accent underline">Open Music Video</Link></>
+          ) : <>Every music video&apos;s cast, sets and props are already in the catalog.</>}
         </div>
       ) : (
         <>

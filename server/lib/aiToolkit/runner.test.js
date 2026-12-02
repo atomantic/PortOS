@@ -121,6 +121,33 @@ describe('AI Toolkit runner service', () => {
     }
   });
 
+  it('persists an unreported API failure and still updates provider rate-limit health', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
+    tempDirs.push(dataDir);
+    const provider = { id: 'example', type: 'api', endpoint: 'https://api.example.com/v1', defaultModel: 'example-model' };
+    const onRunFailed = vi.fn();
+    const onRunUnreported = vi.fn();
+    const markRateLimited = vi.fn(async () => {});
+    const runner = createRunnerService({
+      dataDir, providerService: {}, providerStatusService: { markRateLimited }, hooks: { onRunFailed, onRunUnreported },
+    });
+    providerRequest.mockResolvedValue({ ok: false, status: 429, text: async () => 'Rate limit exceeded' });
+    const { runId, runDir } = await runner.createRun({ providerId: provider.id, provider, prompt: 'hello' });
+    const completed = Promise.withResolvers();
+    const settled = Promise.withResolvers();
+    await runner.executeApiRun({
+      runId, provider, prompt: 'hello', reportFailure: false, onComplete: completed.resolve, onSettled: settled.resolve,
+    });
+    await settled.promise;
+
+    const metadata = await completed.promise;
+    expect(metadata).toMatchObject({ success: false, errorCategory: 'rate-limit' });
+    expect(JSON.parse(await readFile(join(runDir, 'metadata.json'), 'utf8'))).toEqual(metadata);
+    expect(onRunFailed).not.toHaveBeenCalled();
+    expect(onRunUnreported).toHaveBeenCalledExactlyOnceWith({ runId });
+    expect(markRateLimited).toHaveBeenCalledExactlyOnceWith(provider.id, expect.any(Object));
+  });
+
   it('reports settled only after API stream cleanup and asynchronous output hooks', async () => {
     const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
     tempDirs.push(dataDir);
@@ -582,6 +609,23 @@ describe('AI Toolkit runner service', () => {
     providerRequest.mockImplementation(fetch);
     return fetch;
   };
+
+  it('adds the explicit JSON schema to a streaming chat completion without adding tools', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
+    tempDirs.push(dataDir);
+    const fetch = stubNdjsonFetch(['data: {"choices":[{"delta":{"content":"{}"},"finish_reason":"stop"}]}\n']);
+    const runner = createRunnerService({ dataDir, hooks: { ensureProviderReady: async () => ({ success: true }) } });
+    const { promise, resolve } = Promise.withResolvers();
+    const responseFormat = { type: 'json_schema', json_schema: { name: 'turn', schema: { type: 'object' } } };
+    await runner.executeApiRun({
+      runId: 'run-structured', provider: runReady({ endpoint: 'http://127.0.0.1:8001/v1', numCtx: undefined }),
+      model: 'inkling2-mini', prompt: 'hi', workspacePath: process.cwd(), screenshots: [], responseFormat, onComplete: resolve,
+    });
+    expect(await promise).toMatchObject({ success: true, finishReason: 'stop' });
+    const payload = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(payload.response_format).toEqual(responseFormat);
+    expect(payload.tools).toBeUndefined();
+  });
 
   it('sends an Ollama run with numCtx to native /api/chat and reads its NDJSON stream', async () => {
     const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
@@ -1609,6 +1653,7 @@ describe('AI Toolkit runner service', () => {
     const encoder = new TextEncoder();
     const chunks = [
       encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { [field]: 'deliberating' } }] })}\n`),
+      encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { [field]: ' some more' } }] })}\n`),
       encoder.encode('data: [DONE]\n'),
     ];
     let i = 0;
@@ -1621,18 +1666,21 @@ describe('AI Toolkit runner service', () => {
     const runner = createRunnerService({
       dataDir, hooks: { ensureProviderReady: async () => ({ success: true }) },
     });
+    const onReasoningActivity = vi.fn();
     let complete;
     const completed = new Promise(resolve => { complete = resolve; });
 
     await runner.executeApiRun({
       runId: `run-reasoning-${field}`, provider: runReady(), model: null, prompt: 'hi',
-      workspacePath: process.cwd(), screenshots: [], onData: undefined, onComplete: complete,
+      workspacePath: process.cwd(), screenshots: [], onReasoningActivity, onComplete: complete,
     });
     const metadata = await completed;
 
+    expect(onReasoningActivity.mock.calls).toEqual([[]]);
+    expect(metadata.usedReasoningAsFallback).toBe(true);
     expect(metadata.outputSize).toBeGreaterThan(0);
     expect(await readFile(join(dataDir, 'runs', `run-reasoning-${field}`, 'output.txt'), 'utf-8'))
-      .toBe('deliberating');
+      .toBe('deliberating some more');
   });
 
   // The wall-clock ceiling is the THIRD terminal path, and the only one that

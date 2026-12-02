@@ -149,7 +149,7 @@ export default function OverviewTab({ agentId, agent, onAgentUpdate }) {
   }, []);
 
   const fetchStats = useCallback(async () => {
-    const stats = await getAgentActivityStats(agentId).catch(() => null);
+    const stats = await getAgentActivityStats(agentId, undefined, { silent: true }).catch(() => null);
     setActivityStats(stats);
   }, [agentId]);
 

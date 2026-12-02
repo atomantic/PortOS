@@ -2,14 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Gauge, Mic, MicOff, Monitor, MonitorOff, PhoneOff, Square, Volume2, VolumeX,
 } from '../icons';
-import MediaImage from '../MediaImage';
-import portraitUrl from './call-portrait.webp';
-import { avatarImageSrc } from './useAvatarLibrary';
+import AvatarPortrait from './AvatarPortrait';
+import { channelVoiceLabel, countChannelAgentOverrides, formatChannelLlmLabel } from './useAvatarLibrary';
 import SatPhoneRotaryDial from './SatPhoneRotaryDial';
 import useVoiceTurnProgress from './useVoiceTurnProgress';
 import { isPushToTalkKey } from '../../lib/a11yKeyboard';
-import { voiceModelDisplayName } from '../../../../server/lib/voiceModelCatalog.js';
 import { voiceLlmResidencyBadge } from './voiceLlmResidencyBadge';
+import { floatingMicAriaLabel, floatingMicTitle } from './voiceSurfaceLabels';
 
 const keyBase = 'satphone-key inline-flex min-h-9 pointer-coarse:min-h-11 items-center justify-center gap-1 rounded-lg border px-2 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider disabled:opacity-45';
 
@@ -21,16 +20,16 @@ const PIPELINE_STEPS = [
   { id: 'tts', label: 'TTS', activeTone: 'bg-port-success shadow-[0_0_6px_rgb(var(--port-success)/0.8)] animate-pulse' },
 ];
 
-export const TTS_RATE_STEPS = [0.9, 1, 1.25, 1.5];
+const TTS_RATE_STEPS = [0.9, 1, 1.25, 1.5];
 
-export function nextTtsRate(current) {
+function nextTtsRate(current) {
   const numeric = Number(current);
   if (!Number.isFinite(numeric)) return 1;
   const next = TTS_RATE_STEPS.find((step) => step > numeric + 0.01);
   return next ?? TTS_RATE_STEPS[0];
 }
 
-export function formatTtsRate(rate) {
+function formatTtsRate(rate) {
   const numeric = Number.isFinite(Number(rate)) ? Number(rate) : 1;
   return Number.isInteger(numeric) ? `${numeric.toFixed(1)}×` : `${numeric}×`;
 }
@@ -130,7 +129,7 @@ function PipelineProgressStrip({ stage }) {
   );
 }
 
-export function SatPhoneTalkButton({
+function SatPhoneTalkButton({
   isFloating,
   capturing,
   handsFree,
@@ -158,15 +157,16 @@ export function SatPhoneTalkButton({
 
   const openMic = handsFree || !canChangeMicMode;
   const MicIcon = capturing ? MicOff : Mic;
+  const floatingMic = { handsFree, capturing, hotkey, useWebSpeech: !canChangeMicMode };
   const buttonAriaLabel = isFloating
-    ? (handsFree
-      ? (capturing ? 'Stop hands-free listening' : 'Start hands-free listening')
-      : (capturing ? 'Send voice message' : 'Start listening'))
+    ? floatingMicAriaLabel(floatingMic)
     : (capturing ? (openMic ? 'Close mic' : 'Send voice') : (openMic ? 'Open mic' : 'Talk'));
 
-  const buttonTitle = handsFree
-    ? (capturing ? `Click or press ${hotkey} to close mic` : `Click or press ${hotkey} to open hands-free mic`)
-    : (capturing ? `Click or press ${hotkey} to send voice` : `Click or press ${hotkey} to talk`);
+  const buttonTitle = isFloating
+    ? floatingMicTitle(floatingMic)
+    : handsFree
+      ? (capturing ? `Click or press ${hotkey} to close mic` : `Click or press ${hotkey} to open hands-free mic`)
+      : (capturing ? `Click or press ${hotkey} to send voice` : `Click or press ${hotkey} to talk`);
 
   const buttonLegend = capturing ? (openMic ? 'LIVE' : 'SEND') : 'TALK';
   const keycap = formatHotkeyBadge(hotkey);
@@ -212,12 +212,10 @@ export function SatPhoneTalkButton({
 function channelTooltip(ch, number, displayName, isActive, canTune) {
   const header = `CH${number}${displayName ? ` · ${displayName}` : ''}${isActive ? ' (on air)' : ''}`;
   const details = [];
-  const voice = ch?.agent?.voiceId?.split(':').slice(1).join(':');
+  const voice = channelVoiceLabel(ch, '');
   if (voice) details.push(`voice: ${voice}`);
   if (ch?.agent?.provider) {
-    const model = ch.agent.model && ch.agent.model !== 'auto'
-      ? voiceModelDisplayName(ch.agent.model)
-      : `${ch.agent.provider} (auto)`;
+    const model = formatChannelLlmLabel(ch.agent.provider, ch.agent.model);
     details.push(`brain: ${model}`);
   }
   if (ch?.agent?.role) details.push(ch.agent.role);
@@ -226,7 +224,7 @@ function channelTooltip(ch, number, displayName, isActive, canTune) {
   return `${isActive ? header : `Switch to ${header}`}${summary}${hint}`;
 }
 
-export function SatPhoneChannelStrip({
+function SatPhoneChannelStrip({
   channels = [],
   activeIndex = 0,
   globalAgentName = '',
@@ -247,7 +245,7 @@ export function SatPhoneChannelStrip({
         const ownName = ch?.agent?.name?.trim() || ch?.label?.trim() || '';
         const displayName = ownName || (isActive ? globalAgentName?.trim() : '') || '';
         const tileLabel = displayName || `CH${number}`;
-        const isTuned = Object.keys(ch?.agent || {}).filter((field) => field !== 'model').length > 0;
+        const isTuned = countChannelAgentOverrides(ch?.agent) > 0;
 
         return (
           <button
@@ -264,21 +262,12 @@ export function SatPhoneChannelStrip({
                 : 'border-port-border opacity-80 hover:opacity-100 hover:border-port-accent/60'
             }`}
           >
-            {ch?.avatar ? (
-              <MediaImage
-                src={avatarImageSrc(ch.avatar)}
-                fallbackSrc={portraitUrl}
-                thumbnail
-                alt=""
-                className="block size-full object-cover transition-transform duration-150 group-hover:scale-105"
-              />
-            ) : (
-              <img
-                src={portraitUrl}
-                alt=""
-                className="block size-full object-cover transition-transform duration-150 group-hover:scale-105"
-              />
-            )}
+            <AvatarPortrait
+              filename={ch?.avatar}
+              thumbnail
+              alt=""
+              className="block size-full object-cover transition-transform duration-150 group-hover:scale-105"
+            />
             {isTuned && (
               <span
                 aria-hidden="true"
@@ -333,9 +322,7 @@ export function SatPhoneTelemetry({
   onVolumeChange,
   onToggleMute,
 }) {
-  const llmDisplay = llmModel && llmModel !== 'auto'
-    ? voiceModelDisplayName(llmModel)
-    : (llmProvider ? `${llmProvider} · auto` : null);
+  const llmDisplay = formatChannelLlmLabel(llmProvider, llmModel, { autoFormat: 'compact' });
   const residencyBadge = voiceLlmResidencyBadge(llmResidency);
   const llmLine = [llmDisplay, llmDisplay && residencyBadge?.short].filter(Boolean).join(' · ');
   const voiceDisplay = voiceLabel || 'Saved voice';

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowLeftRight, ArrowRight } from '../icons';
 import { musicVideoGreyboxReference } from '../../../../server/lib/musicVideo/musicVideoGreybox.js';
 import { resolveSourceTake } from '../../../../server/lib/musicVideo/musicVideoSourceTake.js';
@@ -31,7 +32,7 @@ import { sceneButtonClass as SECONDARY_BUTTON } from './controlClasses.js';
  * `shown` false (the shot editor is on its clip view) holds the frame prompt previews until the frames show.
  */
 export default function SceneFrames({
-  project, castMedia, onReloadCastMedia, greyboxPlaces, greyboxSaving, onGreyboxSaving, motionGuide, scene, index,
+  project, castMedia, onReloadCastMedia, greyboxPlaces, greyboxSaving, onGreyboxSaving, motionGuide, scene, index, referenceTarget,
   endFrames: endFramesAllowed, endFrameToggle, plainStill, generatingFrame, generatingEndFrame,
   onGenerateFrame, onGenerateEndFrame, onImageTargetChange, onEditLocal, onSave, onOpenPreview, shown = true,
   takeBusy, pendingTakes, onSelectTake, onReviewTake, onSwap, onImportTake, onContinueFromPrevious,
@@ -111,6 +112,8 @@ export default function SceneFrames({
       assetMarks, onMarkTake, onCheckTake, checkingTakes, onMoveTake,
     },
   };
+  const frameReferences = <SceneFrameReferences project={project} scene={scene} castMedia={castMedia} onReloadCastMedia={onReloadCastMedia}
+    greybox={greybox} onEditLocal={onEditLocal} onSave={onSave} showEmpty={Boolean(referenceTarget)} />;
   const startColumn = <SceneFrameColumn {...columnProps} which="start" generating={generatingFrame} onGenerate={onGenerateFrame} />;
 
   return (
@@ -129,7 +132,7 @@ export default function SceneFrames({
         editing={refining != null} disabled={!!generatingFrame || !!generatingEndFrame} onChange={setFramePick} onOptionsChange={setFrameOptions} />
       <SceneCameoLink project={project} scene={scene} onApplyCameos={onApplyCameos} onEditLocal={onEditLocal} onSave={onSave} />
       {project && <SceneResearchSeed project={project} scene={scene} onEditLocal={onEditLocal} onSave={onSave} />}
-      <SceneFrameReferences project={project} scene={scene} castMedia={castMedia} onReloadCastMedia={onReloadCastMedia} greybox={greybox} onEditLocal={onEditLocal} onSave={onSave} />
+      {referenceTarget ? createPortal(frameReferences, referenceTarget) : frameReferences}
       {hasGreyboxSets && (
         <label htmlFor={id('greybox')} className="flex items-center gap-1 text-xs text-port-text-muted min-h-[44px] pointer-fine:sm:min-h-0"
           title={scene.setReference ? 'Off removes this shot\'s greybox set and camera reference' : 'Pick a greybox set and camera to send as a layout reference'}>

@@ -117,6 +117,7 @@ export const stubs = {
   cancelVideoRemote: vi.fn(),
   runVideoUpscale: vi.fn(() => new Promise(() => {})),
   cancelVideoUpscale: vi.fn(),
+  runFalUpscale: vi.fn(() => new Promise(() => {})),
   runVideoErase: vi.fn(() => new Promise(() => {})),
   cancelVideoErase: vi.fn(),
   runTopazUpscale: vi.fn(() => new Promise(() => {})),
@@ -124,6 +125,7 @@ export const stubs = {
   runVideoStitch: vi.fn(() => new Promise(() => {})),
   runVideoVertical: vi.fn(() => new Promise(() => {})),
   cancelVideoStitch: vi.fn(),
+  runContinuityAudit: vi.fn(() => new Promise(() => {})),
   runSharingCopy: vi.fn(async () => ({})),
   cancelSharingCopy: vi.fn(() => true),
   renderComposition: vi.fn(async () => ({})),
@@ -171,6 +173,11 @@ vi.mock('../videoGen/upscaleJob.js', () => ({
   cancel: (...args) => stubs.cancelVideoUpscale(...args),
 }));
 
+vi.mock('../videoGen/falUpscaleJob.js', () => ({
+  runVideoUpscale: (...args) => stubs.runFalUpscale(...args),
+  cancel: (...args) => stubs.cancelVideoUpscale(...args),
+}));
+
 vi.mock('../videoGen/falEraseJob.js', () => ({
   runVideoErase: (...args) => stubs.runVideoErase(...args),
   cancel: (...args) => stubs.cancelVideoErase(...args),
@@ -179,6 +186,11 @@ vi.mock('../videoGen/falEraseJob.js', () => ({
 vi.mock('../videoGen/topazJob.js', () => ({
   runVideoUpscale: (...args) => stubs.runTopazUpscale(...args),
   cancel: (...args) => stubs.cancelTopazUpscale(...args),
+}));
+
+vi.mock('../continuityAudit/runAudit.js', () => ({
+  runContinuityAudit: (...args) => stubs.runContinuityAudit(...args),
+  cancel: () => true,
 }));
 
 vi.mock('../videoGen/verticalJob.js', () => ({
@@ -322,6 +334,7 @@ beforeEach(async () => {
   // don't care about codex don't accidentally complete too fast).
   stubs.generateImageCodex.mockImplementation(() => new Promise(() => {}));
   stubs.runVideoUpscale.mockImplementation(() => new Promise(() => {}));
+  stubs.runFalUpscale.mockImplementation(() => new Promise(() => {}));
   stubs.runVideoErase.mockImplementation(() => new Promise(() => {}));
   stubs.runTopazUpscale.mockImplementation(() => new Promise(() => {}));
   stubs.cancelTopazUpscale.mockReturnValue(true);

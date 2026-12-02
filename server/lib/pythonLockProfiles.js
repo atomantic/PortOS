@@ -34,6 +34,18 @@ export const LOCK_PROFILES = Object.freeze({
     lockFile: join(REQUIREMENTS_DIR, 'requirements-mflux-video-mlx.lock.txt'),
     environments: [APPLE_SILICON],
   },
+  'conversational-gemma-converter': {
+    id: 'conversational-gemma-converter',
+    label: 'Conversational Gemma GGUF converter',
+    lockFile: join(REQUIREMENTS_DIR, 'requirements-conversational-gemma-converter.lock.txt'),
+    environments: [APPLE_SILICON],
+  },
+  'qwen3-tts-mlx': {
+    id: 'qwen3-tts-mlx',
+    label: 'Qwen3-TTS MLX runtime',
+    lockFile: join(REQUIREMENTS_DIR, 'requirements-qwen3-tts-mlx.lock.txt'),
+    environments: [APPLE_SILICON],
+  },
   'auk-mlx': {
     id: 'auk-mlx',
     label: 'AuK-Flash MLX runtime',

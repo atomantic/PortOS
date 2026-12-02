@@ -20,7 +20,7 @@ import { adaptiveFence, fenceBlock, frameAuthoritativeContext, neutralizeFences,
  * rendering so restart replay and live reads use the same deterministic rules.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { PERSISTENT_MIND_ID, comparePersistentMindMemories, isPersistentMindChosenNameRecord, persistentMindMemoryProtection } from './persistentMindMemory.js';
 import { persistentMindChosenNameSchema } from './persistentMindChosenName.js';
 import { PERSISTENT_MIND_PROMPT_LIMITS } from './persistentMindPrompt.js';
@@ -35,6 +35,8 @@ export const PERSISTENT_MIND_EVENT_KINDS = Object.freeze([
   'mind.annotation.accepted',
   'mind.wake',
   'mind.model.request',
+  'mind.model.progress',
+  'mind.working-note',
   // One bounded receipt per PROVIDER CALL — the context summary, the turn, and
   // each tool round are separate attempts with their own run id, elapsed time,
   // outcome and usage provenance. `mind.model.result` still marks the turn's

@@ -155,7 +155,7 @@ export function restoreStageFromHistory(issueId, stageId, runId) {
  * write that lands between the outer `getIssue` read and this call is not
  * silently overwritten.
  *
- * `computeFn(currentStage) → patch` — called with the freshest stage record
+ * `computeFn(currentStage) → patch or Promise<patch>` — called with the freshest stage record
  * inside the queue; its return value is shallow-merged over the stage exactly
  * as `updateStage` merges a static patch.
  */
@@ -167,7 +167,7 @@ export function updateStageWithLatest(issueId, stageId, computeFn, { snapshotPri
   }
   const work = async (cur) => {
     const currentStage = cur.stages[stageId];
-    const patch = computeFn(currentStage);
+    const patch = await computeFn(currentStage);
     // Empty-patch fast path: a computeFn that returns `{}` is a "decided not
     // to write" signal (e.g. stale media-job completion against a re-rendered
     // page). Skip the disk write + emitRecordUpdated so it doesn't trigger

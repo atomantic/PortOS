@@ -76,7 +76,7 @@ const dbRestoreFailureMessage = (result) => {
   return details ? `${message} Details: ${details}` : message;
 };
 
-export function BackupTab() {
+export function BackupTab({ initialHistoryOpen = false }) {
   const destPathId = useId();
   const retentionId = useId();
   const exclusionsRef = useRef(null);
@@ -110,13 +110,14 @@ export function BackupTab() {
   const [restoreWarning, setRestoreWarning] = useState(null);
   const [snapshots, setSnapshots] = useState([]);
   const [snapshotState, setSnapshotState] = useState('idle');
+  const [snapshotAccessTarget, setSnapshotAccessTarget] = useState(null);
   const snapshotGenerationRef = useRef(0);
   const snapshotLoadingRef = useRef(false);
   const destinationGenerationRef = useRef(0);
   const [snapshotRevision, setSnapshotRevision] = useState(0);
-  const historyOpenRef = useRef(false);
+  const historyOpenRef = useRef(initialHistoryOpen);
   const savingRef = useRef(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(initialHistoryOpen);
   const handleHistoryOpenChange = (next) => {
     historyOpenRef.current = next;
     if (!next) snapshotGenerationRef.current += 1;
@@ -219,9 +220,12 @@ export function BackupTab() {
         selectionKey: snapshot.selectionKey || `${snapshot.source || 'current'}/${snapshot.id}`,
         sourceLabel: snapshot.sourceLabel || snapshot.source || 'Current machine',
       })));
+      setSnapshotAccessTarget(null);
       setSnapshotState('loaded');
-    } catch {
-      if (generation === snapshotGenerationRef.current) setSnapshotState('error');
+    } catch (error) {
+      if (generation !== snapshotGenerationRef.current) return;
+      setSnapshotAccessTarget(error?.code === 'MACOS_ACCESS_DENIED' ? error.context?.fullDiskAccess : null);
+      setSnapshotState('error');
     } finally {
       if (generation === snapshotGenerationRef.current) snapshotLoadingRef.current = false;
     }
@@ -236,6 +240,7 @@ export function BackupTab() {
     if (restoreActionRef.current?.phase === 'restore') return;
     savingRef.current = true;
     snapshotGenerationRef.current += 1;
+    setSnapshotAccessTarget(null);
     setSnapshotState('idle');
     if (destPath !== savedDestPath) {
       destinationGenerationRef.current += 1;
@@ -644,6 +649,7 @@ export function BackupTab() {
       <BackupSnapshotsSection
         snapshots={snapshots}
         snapshotState={snapshotState}
+        snapshotAccessTarget={snapshotAccessTarget}
         saving={saving}
         dirty={dirty}
         open={historyOpen}

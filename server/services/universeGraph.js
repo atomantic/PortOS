@@ -13,6 +13,7 @@
  * character that share a canon id can never collide in the same graph.
  */
 
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { getUniverse, ERR_NOT_FOUND } from './universeBuilder.js';
 import { getUniverseCanonUsage } from './canonUsage.js';
 import { listSeries } from './pipeline/series.js';
@@ -303,6 +304,7 @@ export async function buildUniverseGraph(universeId) {
         if (target) link({ source: id, target: target.node.id, type: 'imageref', since: 0 });
       }
     }
+    await yieldToEventLoop();
   }
   if (universe.moodBoardId) {
     push({

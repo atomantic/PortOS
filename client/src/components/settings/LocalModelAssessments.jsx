@@ -22,6 +22,7 @@
  * per-context table. PortOS never derives one unit from the other.
  */
 
+import ListLoadError from '../ui/ListLoadError';
 import { useCallback, useEffect, useMemo, useRef, useState, Suspense } from 'react';
 import { Link, useLocation, useNavigate } from '../../lib/router/index.js';
 import { Activity, BarChart3, Code2, Gauge, Play, AlertTriangle, SlidersHorizontal, Terminal, FlaskConical } from '../icons';
@@ -132,6 +133,8 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
 
   const [intent, setIntent] = useState('balanced');
   const [report, setReport] = useState(null);
+  const [reportError, setReportError] = useState(null);
+  const reportRequest = useRef(0);
   const runtimes = report?.runtimes;
   const runtimeLabelFor = useCallback((id) => backendLabel(runtimes, id), [runtimes]);
   const [loading, setLoading] = useState(true);
@@ -194,12 +197,16 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
   );
 
   const load = useCallback(async (nextIntent) => {
+    const request = ++reportRequest.current;
     setLoading(true);
-    // The panel owns its own empty/error rendering, so silence the default toast
-    // (client/src/AGENTS.md: custom catch ⇒ silent).
-    const data = await getLocalLlmAssessments(nextIntent, { silent: true }).catch(() => null);
-    setReport(data);
-    setLoading(false);
+    await getLocalLlmAssessments(nextIntent, { silent: true })
+      .then(data => {
+        if (request !== reportRequest.current) return;
+        setReport(data);
+        setReportError(null);
+      })
+      .catch(error => { if (request === reportRequest.current) setReportError(error); })
+      .finally(() => { if (request === reportRequest.current) setLoading(false); });
   }, []);
 
   useEffect(() => { load(intent); }, [load, intent]);
@@ -478,6 +485,9 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
           />
           <LocalBenchmarkPanel
             report={report}
+            error={reportError}
+            retrying={loading}
+            onRetry={() => load(intent)}
             runtimeLabelFor={runtimeLabelFor}
             disabled={busy}
           />
@@ -512,11 +522,9 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
         <span className="text-xs text-gray-500">{activeIntent?.blurb}</span>
       </div>
 
-      {loading && !report ? (
-        <BrailleSpinner text="Loading assessments" />
-      ) : !report ? (
-        <p className="text-xs text-gray-500">Could not load assessments. Use Refresh to try again.</p>
-      ) : (
+      {reportError && <ListLoadError what="assessments" error={reportError} onRetry={() => load(intent)} retrying={loading} />}
+      {loading && !report && !reportError && <BrailleSpinner text="Loading assessments" />}
+      {report && (
         <>
           {report.readError && (
             <p className="text-xs text-port-warning flex items-center gap-1.5" role="alert">

@@ -127,7 +127,7 @@ export async function checkPublicReviewSpawnPreconditions({
     });
     if (!modelPolicy.ok) {
       return {
-        reason: `Public review model is unavailable or not tool-free (${modelPolicy.code})`,
+        reason: `Public review model is unavailable (${modelPolicy.code})`,
         category: modelPolicy.code || 'public-review-model-unsupported',
         emit: 'agent:error',
       };

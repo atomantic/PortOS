@@ -17,16 +17,29 @@ const mock = vi.hoisted(() => ({
   dashboardHandle: { on: vi.fn() },
   restart: vi.fn(),
   restartEidoverse: vi.fn(),
+  syncEidoverseStart: vi.fn(),
+  status: vi.fn(),
+  logs: vi.fn(),
   runningNames: vi.fn(),
   syncFork: vi.fn(),
+  time: 0,
 }));
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, PATHS: mock.paths };
+  return { ...actual, PATHS: mock.paths, sleep: async (ms) => { mock.time += ms; } };
 });
 vi.mock('./git/sync.js', () => ({ updateDefaultBranch: mock.updateDefaultBranch }));
-vi.mock('./pm2.js', () => ({ restartApp: mock.restart, getProcessesToRestartOnUpdate: mock.runningNames }));
+vi.mock('./pm2.js', () => ({
+  restartApp: mock.restart,
+  getProcessesToRestartOnUpdate: mock.runningNames,
+  listProcessesStrict: async () => {
+    const status = await mock.status();
+    if (Array.isArray(status)) return status;
+    return mock.runningNames.mock.calls.at(-1)[0].map(name => ({ name, ...status }));
+  },
+  getLogs: mock.logs,
+}));
 vi.mock('../lib/bufferedSpawn.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, bufferedSpawnOrThrow: mock.spawn };
@@ -39,7 +52,13 @@ vi.mock('../lib/detachedSpawn.js', () => ({
 vi.mock('./managedAppRepositories.js', () => ({ syncManagedAppFork: mock.syncFork }));
 vi.mock('./cos/cosTaskStore.js', () => ({ addTask: mock.addTask }));
 
-vi.mock('./eidoverseLaunch.js', () => ({ restartEidoverseProcess: mock.restartEidoverse }));
+vi.mock('./eidoverseLaunch.js', () => ({
+  restartEidoverseProcess: mock.restartEidoverse,
+  syncEidoverseStartCommand: mock.syncEidoverseStart,
+}));
+vi.mock('../lib/commandExists.js', () => ({ commandOutput: vi.fn(async command => command === 'bun' ? '1.4.5' : null) }));
+vi.mock('./apps.js', () => ({}));
+vi.mock('./repoCloner.js', () => ({}));
 
 import { updateApp } from './appUpdater.js';
 
@@ -48,6 +67,8 @@ describe('managed app updates', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    mock.time = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => mock.time);
     repo = await mkdtemp(join(tmpdir(), 'portos-app-updater-'));
     mock.paths.root = repo;
     await mkdir(join(repo, 'client'));
@@ -59,6 +80,10 @@ describe('managed app updates', () => {
     mock.dashboardRunning.mockResolvedValue(false);
     mock.dashboardOpen.mockResolvedValue(mock.dashboardHandle);
     mock.restart.mockResolvedValue({ success: true });
+    mock.restartEidoverse.mockResolvedValue({ success: true });
+    mock.syncEidoverseStart.mockImplementation(async (app) => app);
+    mock.status.mockReset().mockResolvedValue({ status: 'online', pm_id: 1, restarts: 1 });
+    mock.logs.mockResolvedValue('');
     mock.runningNames.mockImplementation(async (names) => names);
     mock.addTask.mockResolvedValue({ id: 'sys-conflict' });
     mock.syncFork.mockResolvedValue({
@@ -69,6 +94,7 @@ describe('managed app updates', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await Promise.all(mock.dashboardOpen.mock.calls
       .map(([, , options]) => options?.controlDir)
       .filter(Boolean)
@@ -82,11 +108,11 @@ describe('managed app updates', () => {
     const companionRepo = join(repo, '..', 'eidoverse-video');
     const bunCommand = join(repo, 'tools with spaces', 'bun');
     const result = await updateApp({
-      name: 'Eidoverse Worlds',
+      name: 'Example Bun App',
       type: 'bun',
       repoPath: repo,
       companionRepoPaths: [companionRepo],
-      pm2ProcessNames: ['eidoverse-worlds'],
+      pm2ProcessNames: ['example-bun'],
       startCommands: [`"${bunCommand}" --env-file=.env.portos server/server.ts`],
     }, emit);
 
@@ -97,9 +123,114 @@ describe('managed app updates', () => {
     expect(mock.spawn).not.toHaveBeenCalledWith('npm', expect.anything(), expect.anything());
     expect(emit).toHaveBeenCalledWith('git-pull:companion-1', 'done', 'Already up to date');
     expect(emit).toHaveBeenCalledWith('app-update', 'done', 'App update routine complete');
-    // The sequencer restarts through its loopback launch path, never a bare PM2 restart.
-    expect(mock.restartEidoverse).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ repoPath: repo }));
+    expect(mock.restart).toHaveBeenCalledExactlyOnceWith('example-bun', undefined);
+  });
+
+  it('installs Worlds root and client in order between pulling both repositories and restarting', async () => {
+    const companion = join(repo, 'video');
+    const app = { id: 'example-worlds', type: 'bun', repoPath: repo, companionRepoPaths: [companion], pm2ProcessNames: ['eidoverse-worlds'] };
+    const emit = vi.fn();
+    const result = await updateApp(app, emit);
+
+    expect(result.success).toBe(true);
+    expect(mock.spawn.mock.calls).toEqual([repo, join(repo, 'client')].map(cwd => [
+      'bun', ['install', '--frozen-lockfile'], expect.objectContaining({ cwd }),
+    ]));
+    expect(mock.updateDefaultBranch.mock.invocationCallOrder.at(-1)).toBeLessThan(mock.spawn.mock.invocationCallOrder[0]);
+    expect(mock.spawn.mock.invocationCallOrder[1]).toBeLessThan(mock.restartEidoverse.mock.invocationCallOrder[0]);
+    expect(mock.restartEidoverse).toHaveBeenCalledExactlyOnceWith(app);
     expect(mock.restart).not.toHaveBeenCalled();
+    expect(emit).toHaveBeenCalledWith('app-update', 'done', 'Eidoverse Worlds dependencies installed');
+  });
+
+  it('returns the Worlds installer error without restarting when the client install fails', async () => {
+    mock.spawn.mockResolvedValueOnce({ stdout: '', stderr: '' }).mockRejectedValueOnce(new Error('frozen lockfile changed'));
+    const emit = vi.fn();
+    const result = await updateApp({ type: 'bun', repoPath: repo, pm2ProcessNames: ['eidoverse-worlds'] }, emit);
+
+    expect(result.success).toBe(false);
+    expect(result.steps.at(-1)).toEqual({ step: 'app-update', success: false, message: 'frozen lockfile changed' });
+    expect(emit).toHaveBeenCalledWith('app-update', 'error', 'frozen lockfile changed');
+    expect(mock.restartEidoverse).not.toHaveBeenCalled();
+    expect(mock.restart).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['errored', 10, 'PM2 reports errored'],
+    ['stopped', 10, 'PM2 reports stopped'],
+    ['online', 12, 'restarted at least twice'],
+  ])('fails an update when the restarted process reports %s and %i total restarts', async (status, restarts, detail) => {
+    mock.status.mockResolvedValueOnce({ status: 'online', pm_id: 1, restarts: 9 })
+      .mockResolvedValueOnce({ status: 'online', pm_id: 1, restarts: 10 })
+      .mockResolvedValueOnce({ status, pm_id: 1, restarts });
+    mock.logs.mockResolvedValue('an earlier error\r\nmissing runtime dependency\r\n\r\n');
+    const emit = vi.fn();
+    const result = await updateApp({ repoPath: repo, pm2ProcessNames: ['example-api'], pm2Home: '/example/pm2' }, emit);
+
+    const message = expect.stringMatching(new RegExp(`example-api: ${detail}.*missing runtime dependency$`));
+    expect(result.success).toBe(false);
+    expect(result.steps.at(-1)).toEqual({ step: 'restart', success: false, message });
+    expect(emit).toHaveBeenCalledWith('restart', 'error', message);
+    expect(mock.logs).toHaveBeenCalledWith('example-api', 10, '/example/pm2', { errorOnly: true });
+  });
+
+  it('excludes the requested restart and observes an online process for ten seconds', async () => {
+    mock.status.mockResolvedValueOnce({ status: 'online', pm_id: 1, restarts: 9 })
+      .mockResolvedValueOnce({ status: 'online', pm_id: 1, restarts: 10 })
+      .mockResolvedValue({ status: 'online', pm_id: 1, restarts: 11 });
+    const result = await updateApp({ repoPath: repo, pm2ProcessNames: ['example-api'] }, vi.fn());
+
+    expect(result.success).toBe(true);
+    expect(result.steps.at(-1)).toEqual({ step: 'restart', success: true });
+    expect(mock.time).toBe(10_000);
+    expect(mock.logs).not.toHaveBeenCalled();
+  });
+
+  it('counts crashes that happen before the first status read of a recreated PM2 entry', async () => {
+    mock.status.mockResolvedValueOnce({ status: 'online', pm_id: 1, restarts: 9 })
+      .mockResolvedValue({ status: 'online', pm_id: 2, restarts: 2 });
+    const result = await updateApp({ type: 'bun', repoPath: repo, pm2ProcessNames: ['eidoverse-worlds'] }, vi.fn());
+
+    expect(result.steps.at(-1)).toMatchObject({ step: 'restart', success: false,
+      message: expect.stringContaining('eidoverse-worlds: restarted at least twice') });
+  });
+
+  it('checks every PM2 instance sharing a process name', async () => {
+    const instances = [1, 2].map(pm_id => ({ name: 'example-api', status: 'online', pm_id, restarts: 4 }));
+    mock.status.mockResolvedValueOnce(instances)
+      .mockResolvedValue([{ ...instances[0], restarts: 5 }, { ...instances[1], restarts: 7 }]);
+    const result = await updateApp({ repoPath: repo, pm2ProcessNames: ['example-api'] }, vi.fn());
+
+    expect(result.success).toBe(false);
+    expect(result.steps.at(-1).message).toContain('example-api: restarted at least twice');
+  });
+
+  it('blocks legacy Eidoverse saves before fork sync, pull, build, or restart', async () => {
+    await mkdir(join(repo, 'worlds', 'garden'), { recursive: true });
+    await writeFile(join(repo, 'worlds', 'garden', 'log.jsonl'), 'legacy');
+    const emit = vi.fn();
+    const app = { repoPath: repo, type: 'bun', pm2ProcessNames: ['eidoverse-worlds'] };
+    await expect(updateApp(app, emit, { syncFork: true })).rejects.toMatchObject({
+      code: 'EIDOVERSE_WORLD_UPGRADE_REQUIRED',
+    });
+    expect(emit).toHaveBeenCalledWith('eidoverse-world-check', 'failed', expect.stringContaining('garden'));
+    expect(mock.syncFork).not.toHaveBeenCalled();
+    expect(mock.updateDefaultBranch).not.toHaveBeenCalled();
+    expect(mock.spawn).not.toHaveBeenCalled();
+    expect(mock.restartEidoverse).not.toHaveBeenCalled();
+  });
+
+  it('rechecks right before restarting if a legacy save appeared while updating', async () => {
+    const world = join(repo, 'worlds', 'garden');
+    mock.spawn.mockImplementationOnce(async () => {
+      await mkdir(world, { recursive: true });
+      await writeFile(join(world, 'log.jsonl'), 'legacy');
+      return { stdout: '', stderr: '' };
+    });
+    const app = { repoPath: repo, updateCommand: 'npm run setup', pm2ProcessNames: ['eidoverse-worlds'] };
+    await expect(updateApp(app, vi.fn())).rejects.toMatchObject({ code: 'EIDOVERSE_WORLD_UPGRADE_REQUIRED' });
+    expect(mock.updateDefaultBranch).toHaveBeenCalled();
+    expect(mock.restartEidoverse).not.toHaveBeenCalled();
   });
 
   it('queues a CoS agent and stops the update when the pull hits a conflict', async () => {
@@ -175,13 +306,38 @@ describe('managed app updates', () => {
 
     await updateApp(managed, emit, { syncFork: true });
 
-    expect(mock.syncFork).toHaveBeenCalledWith(managed);
+    expect(mock.syncFork).toHaveBeenCalledWith(managed, { includeRuntimeBranch: true });
     expect(mock.syncFork.mock.invocationCallOrder[0]).toBeLessThan(mock.updateDefaultBranch.mock.invocationCallOrder[0]);
     expect(emit).toHaveBeenCalledWith(
       'git-sync-fork',
       'done',
       'Synced example-owner/example-app from example-org/example-app',
     );
+  });
+
+  it('passes the exact merged fork revision to the checkout verifier', async () => {
+    const runtimeMerge = { source: 'main', target: 'portos', head: 'a'.repeat(40) };
+    mock.syncFork.mockResolvedValueOnce({
+      fullName: 'example-owner/example-app', source: 'example-org/example-app', runtimeMerge,
+    });
+    const managed = { name: 'Example App', type: 'express', repoPath: repo, pm2ProcessNames: [] };
+
+    await updateApp(managed, vi.fn(), { syncFork: true });
+
+    expect(mock.updateDefaultBranch).toHaveBeenCalledWith(repo, { expectedRuntime: runtimeMerge });
+  });
+
+  it('does not pull or restart when GitHub refuses to merge the configured runtime branch', async () => {
+    const conflict = Object.assign(new Error('Resolve the conflicting branches on GitHub, then retry.'), {
+      code: 'FORK_RUNTIME_MERGE_CONFLICT',
+    });
+    mock.syncFork.mockRejectedValueOnce(conflict);
+    const managed = { name: 'Example App', type: 'express', repoPath: repo, pm2ProcessNames: ['example'] };
+
+    await expect(updateApp(managed, vi.fn(), { syncFork: true })).rejects.toBe(conflict);
+    expect(mock.updateDefaultBranch).not.toHaveBeenCalled();
+    expect(mock.spawn).not.toHaveBeenCalled();
+    expect(mock.restart).not.toHaveBeenCalled();
   });
 
   it('hands PortOS\'s own update to the shared launcher and returns without awaiting update.sh', async () => {

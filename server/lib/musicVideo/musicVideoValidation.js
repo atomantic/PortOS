@@ -15,7 +15,7 @@ import { MUSIC_VIDEO_GRADE_PRESETS, MUSIC_VIDEO_GRADE_MAX_GRAIN } from './musicV
 import { filmLookSchema } from '../filmLookValidation.js';
 import { TEMPLATE_EFFECT_CONTROLS } from './musicVideoTemplateEffects.js';
 import { IMAGE_REFERENCE_REQUEST_LIMIT, MUSIC_VIDEO_RESEARCH_REFERENCE_LIMIT, MUSIC_VIDEO_CLIP_REFERENCE_REQUEST_LIMIT } from '../referenceLimits.js';
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { MUSIC_VIDEO_UPSCALERS } from './musicVideoUpscale.js';
 import { FAL_SEEDVR2_TARGET_RESOLUTIONS } from '../videoGenRequestFields.js';
 import { musicVideoImageTreatmentsSchema } from './musicVideoImageTreatmentValidation.js';
@@ -294,6 +294,7 @@ export const musicVideoShotSheetSchema = z.object({
   cameraId: z.string().min(1).max(64).nullable().optional(),
   holder: z.string().trim().max(120).nullable().optional(),
   characters: z.array(z.string().trim().min(1).max(120)).max(SHOT_SHEET_CHARACTERS_MAX).optional(),
+  objectIds: z.array(z.string().min(1).max(64)).max(MUSIC_VIDEO_MAX_SUBJECTS).optional(),
   // Done: the director has finished this shot. Kept under its first name, `checked`, so stored sheets stay valid.
   checked: z.boolean().optional(),
   // The still is built from this sheet; the frame prompt is then its general prompt (musicVideoShotSheet.js).
@@ -956,7 +957,10 @@ export const musicVideoSceneUpdateSchema = z.object({
   // This shot's own on-screen name for its cameo (an alias, e.g. Spoodle for the Cockapoo); null uses the cameo's label.
   cameoLabel: z.string().trim().max(120).nullable().optional(),
   shotSheet: musicVideoShotSheetSchema.nullable().optional(),
-}).strict();
+  shotSheetFields: musicVideoShotSheetSchema.pick({ characters: true, location: true, objectIds: true }).optional(),
+}).strict().refine(({ shotSheet, shotSheetFields }) => shotSheet === undefined || shotSheetFields === undefined, {
+  message: 'Provide either a replacement shot sheet or individual fields',
+});
 
 // The persisted MIDI-transcription pointer (a .mid basename under data/music/,
 // produced by the MuScriptor sidecar from the project's source audio; it lives

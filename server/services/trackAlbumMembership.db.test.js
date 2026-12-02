@@ -37,7 +37,7 @@ vi.mock('../lib/db.js', async (importOriginal) => {
       query: async (sql, params) => {
         if (/^INSERT INTO (albums|tracks)\b/.test(sql) && ++fault.writes === fault.failWrite) {
           // A real SQL error aborts this PostgreSQL transaction.
-          return client.query('SELECT 1 / 0');
+          return client.query("DO $$ BEGIN RAISE EXCEPTION 'Injected database write failure'; END $$");
         }
         return client.query(sql, params);
       },
@@ -159,7 +159,7 @@ describe.skipIf(!runDb)('atomic local album membership on PostgreSQL', () => {
         expect(response.status).toBe(500);
         expect(response.body).toMatchObject({ code: expect.any(String), error: expect.any(String) });
       } else {
-        await expect(actions[operation]()).rejects.toThrow('division by zero');
+        await expect(actions[operation]()).rejects.toThrow('Injected database write failure');
       }
       expect(await snapshot()).toEqual(before);
       expect(events).toEqual([]);

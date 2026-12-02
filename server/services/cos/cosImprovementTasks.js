@@ -6,7 +6,6 @@ import { sanitizeTaskMetadata, reviewerConfigMetadata } from '../../lib/cos/cosT
 import { resolveClaimReviewerConfig } from '../../lib/reviewerConfig.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { renderOrPrependSection } from '../../lib/promptSectionRenderer.js';
-import { currentTaskTypeName } from '../../lib/scheduledTaskTypes.js';
 import { TASK_READINESS_REASON } from '../../lib/taskReadinessReasons.js';
 import { onDemandRequestMetadata } from '../../lib/quotaBurnOrigin.js';
 import { isImprovementEnabled } from './cosState.js';
@@ -28,6 +27,8 @@ import { listProviders } from '../provider/providers.js';
 import { recordDeferredPerpetualDispatch } from './cosPerpetualDrain.js';
 import { resolveTaskInputHook, prepareManagedAppImprovementTask } from './cosManagedAppPreparation.js';
 import { resolveConfidenceApproval, applyOnDemandConsent, stampApprovalReason } from './cosImprovementPolicy.js';
+import { improvementQueuePauseUntil, improvementTaskType } from './cosImprovementQueuePolicy.js';
+import { settleClosedBlockedClaims, settleDueBlockedCoordinators } from './cosBlockedImprovementTasks.js';
 
 export { shouldParkUnchangedPerpetualWork, recordDeferredPerpetualDispatch, PERPETUAL_TRANSIENT_ESCALATION_THRESHOLD } from './cosPerpetualDrain.js';
 export { resolveTaskInputHook, prepareManagedAppImprovementTask } from './cosManagedAppPreparation.js';
@@ -83,26 +84,14 @@ export async function generateIdleReviewTask(state, { ignoreTaskId = null, isApp
  * Build the dedup sets `queueEligibleImprovementTasks` uses to decide whether
  * an improvement slot is already occupied.
  *
- * Active (pending/in_progress) tasks occupy both their per-type slot and the
- * per-app "one improvement at a time" cap. Blocked tasks ALSO occupy their
- * per-type slot regardless of blockedCategory (#2614): before this, only
- * `user-terminated` blocked tasks counted, so a task blocked by repeated
- * failures (max-retries, max-spawns, provider-config, unknown, …) was
- * invisible to dedup and the generator minted an identical duplicate every
- * cadence tick — nothing reaps blocked tasks, so the pile grew unbounded.
- * Failure-blocked *improvement* tasks (blocked with any category except
- * `user-terminated`, AND an analysis type is derivable) also count toward the
- * per-app cap — the retry path is unblocking the existing task, not creating
- * a new one. A blocked NON-improvement task (an investigation, a review
- * follow-up) never holds the app cap: blocked tasks are not reaped, so it
- * would freeze the app's improvement rotation forever. `user-terminated`
- * keeps its original scope (per-type slot only) so an intentional kill of
- * one type doesn't freeze the whole app's rotation either.
+ * Active app tasks hold the one-improvement-at-a-time cap. Blocked improvement
+ * tasks retain their own type slot to prevent duplicate runs. An ordinary
+ * failure also holds the app slot for two hours. Recurring coordinators and
+ * user-terminated tasks only hold their type slot. The scheduler retires
+ * superseded coordinator runs and claims whose issue has closed before dedup.
  *
- * `blockedTaskTypes` / `appsWithBlockedImprovement` are Maps (key → blocking
- * task id) mirroring which entries came from blocked tasks so the caller can
- * log a visible, actionable skip reason instead of silently suppressing
- * generation.
+ * `blockedTaskTypes` records the blocker of a type. `appsWithBlockedImprovement`
+ * records the task and the latest release time for each paused app.
  *
  * `ignoreTaskId` excludes one task from every set — used by the perpetual
  * drain-on-completion refill, where the just-completed task is still
@@ -110,12 +99,8 @@ export async function generateIdleReviewTask(state, { ignoreTaskId = null, isApp
  * it). Without it the completing task would make its own app look busy and
  * block the next perpetual run.
  */
-export function buildImprovementDedupSets(existingTasks, { ignoreTaskId = null, cleanupOnlyIds = new Set() } = {}) {
+export function buildImprovementDedupSets(existingTasks, { ignoreTaskId = null, cleanupOnlyIds = new Set(), now = Date.now() } = {}) {
   const existingTaskTypes = new Set();
-  // Apps that already have *any* pending/in_progress/failure-blocked improvement
-  // task. We cap each app at one queued improvement at a time to avoid a fan-out
-  // where multiple improvement types pile up faster than the per-app cooldown
-  // can drain them.
   const appsWithPendingImprovement = new Set();
   const blockedTaskTypes = new Map();
   const appsWithBlockedImprovement = new Map();
@@ -124,24 +109,19 @@ export function buildImprovementDedupSets(existingTasks, { ignoreTaskId = null, 
     if (task.id === ignoreTaskId || cleanupOnlyIds.has(task.id)) continue;
     const isActive = task.status === 'pending' || task.status === 'in_progress';
     const isBlocked = task.status === 'blocked';
-    const isFailureBlocked = isBlocked && task.metadata?.blockedCategory !== 'user-terminated';
-    const analysisType = currentTaskTypeName(task.metadata?.analysisType ||
-      task.metadata?.selfImprovementType ||
-      task.description?.match(/\[(?:self-improvement|improvement)\]\s*(\w[\w-]*)/i)?.[1]);
+    const analysisType = improvementTaskType(task);
     const appId = task.metadata?.app;
     if ((isActive || isBlocked) && analysisType) {
       const taskKey = appId ? `app:${appId}:${analysisType}` : analysisType;
       existingTaskTypes.add(taskKey);
       if (isBlocked && !blockedTaskTypes.has(taskKey)) blockedTaskTypes.set(taskKey, task.id);
     }
-    // Active tasks of ANY kind with an app hold the per-app cap (pre-existing
-    // behavior — active tasks drain, so the hold is temporary). Blocked tasks
-    // hold it only when failure-blocked AND actually an improvement task —
-    // see the docstring above.
-    if ((isActive || (isFailureBlocked && analysisType)) && appId && !isRecoveryTask(task)) {
-      appsWithPendingImprovement.add(appId);
-      if (isFailureBlocked && !appsWithBlockedImprovement.has(appId)) appsWithBlockedImprovement.set(appId, task.id);
-    }
+    if (isActive && appId && !isRecoveryTask(task)) appsWithPendingImprovement.add(appId);
+    const until = improvementQueuePauseUntil(task, now);
+    if (!until) continue;
+    appsWithPendingImprovement.add(appId);
+    const pause = appsWithBlockedImprovement.get(appId);
+    if (!pause || until > pause.until) appsWithBlockedImprovement.set(appId, { taskId: task.id, until });
   }
 
   return { existingTaskTypes, appsWithPendingImprovement, blockedTaskTypes, appsWithBlockedImprovement };
@@ -241,22 +221,40 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
     }
   }
 
-  // Existing active AND blocked system tasks feed the dedup sets — see
-  // buildImprovementDedupSets for the occupancy semantics (#2614). The same
-  // `ignoreTaskId` is forwarded to addTask below so its disk-level duplicate
-  // scan ignores it too.
+  // One clock for the whole tick: cron eligibility lasts a single minute, and
+  // preparing earlier apps can take longer than that (#11755).
+  const tickNow = Date.now();
   const existingTasks = cosTaskData.tasks || [];
   const cleanupOnlyIds = await (await import('../swarmCleanupDelivery.js')).verifiedCleanupSwarmTaskIds(existingTasks,
     { allowSourceAgentId: continuationSourceAgentId })
     .catch(() => new Set());
   const deliveredReleaseIds = await import('../releaseSynchronization.js').then(service => service.deliveredReleaseTaskIds(existingTasks, { revalidate: false })).catch(() => new Set());
   for (const id of deliveredReleaseIds) cleanupOnlyIds.add(id);
+  const apps = (await getActiveApps().catch(() => []))
+    .filter(app => !continuationSourceAgentId || app.id === perpetualContinuation?.appId);
+  const settlementCandidates = existingTasks.filter(task =>
+    task.status === 'blocked' && task.id !== ignoreTaskId && !cleanupOnlyIds.has(task.id));
+  const settledClaims = await settleClosedBlockedClaims(settlementCandidates, new Map(apps.map(app => [app.id, app])), tickNow);
+  const installDueTasks = continuationSourceAgentId ? [] : await getDueTasks(null, { now: tickNow });
+  // Snapshot every app's due set against tickNow, before preparation's I/O.
+  const appDueSnapshots = [];
+  for (const app of apps) {
+    const continuingTaskType = perpetualContinuation?.appId === app.id ? perpetualContinuation.taskType : null;
+    const dueTasks = await getDueTasks(app.id, { continuingTaskType, now: tickNow });
+    appDueSnapshots.push({
+      app, continuingTaskType,
+      dueTasks: continuationSourceAgentId ? dueTasks.filter(row => row.taskType === continuingTaskType) : dueTasks
+    });
+  }
+  const dueTypesByApp = new Map([
+    [null, new Set(installDueTasks.filter(({ taskType }) => taskSchedule.INSTALL_WIDE_TASK_TYPES.has(taskType)).map(row => row.taskType))],
+    ...appDueSnapshots.map(({ app, dueTasks }) => [app.id, new Set(dueTasks.map(row => row.taskType))]),
+  ]);
+  const superseded = await settleDueBlockedCoordinators(settlementCandidates, dueTypesByApp, tickNow);
+  for (const id of [...settledClaims, ...superseded]) cleanupOnlyIds.add(id);
   const { existingTaskTypes, appsWithPendingImprovement, blockedTaskTypes, appsWithBlockedImprovement } =
-    buildImprovementDedupSets(existingTasks, { ignoreTaskId, cleanupOnlyIds });
+    buildImprovementDedupSets(existingTasks, { ignoreTaskId, cleanupOnlyIds, now: tickNow });
 
-  // One clock for the whole tick: cron eligibility lasts a single minute, and
-  // preparing earlier apps can take longer than that (#11755).
-  const tickNow = Date.now();
   let queued = 0;
   let continuationSatisfied = false;
 
@@ -271,7 +269,7 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
   // analysis type, matching buildImprovementDedupSets for globally-scoped tasks
   // and ensuring one pending/blocked task suppresses only its own duplicate.
   if (!continuationSourceAgentId) queued += await queueDueInstallWideImprovementTasks({
-    dueTasks: await getDueTasks(null, { now: tickNow }), now: tickNow, state, taskSchedule, existingTaskTypes,
+    dueTasks: installDueTasks, now: tickNow, state, taskSchedule, existingTaskTypes,
     blockedTaskTypes, ignoreTaskId, wakeAfterRecord
   });
 
@@ -284,22 +282,6 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
   // return `undefined` (read as "no activity yet — not on cooldown").
   const activitySnapshot = await loadAppActivity().catch(() => ({ apps: {} }));
 
-  // Queue eligible improvement tasks for all managed apps (including PortOS)
-  const apps = (await getActiveApps().catch(() => []))
-    .filter(app => !continuationSourceAgentId || app.id === perpetualContinuation?.appId);
-  // Snapshot every app's due set against `tickNow` BEFORE any prepareTask runs:
-  // prepare does network and git work, so evaluating lazily would judge later
-  // apps against a clock that already left the cron minute.
-  const appDueSnapshots = [];
-  for (const app of apps) {
-    const continuingTaskType = perpetualContinuation?.appId === app.id ? perpetualContinuation.taskType : null;
-    const dueTasks = await getDueTasks(app.id, { continuingTaskType, now: tickNow });
-    appDueSnapshots.push({
-      app, continuingTaskType,
-      dueTasks: continuationSourceAgentId ? dueTasks.filter(row => row.taskType === continuingTaskType) : dueTasks
-    });
-  }
-
   for (const { app, continuingTaskType, dueTasks } of appDueSnapshots) {
     // Capture every due clock slot before applying the background-drain cap.
     // Cron eligibility lasts one minute: a busy app or a sibling cron must not
@@ -310,8 +292,9 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
     const cronTasks = dueTasks.filter(task => task.reason === TASK_READINESS_REASON.CRON_DUE);
     const appBusy = appsWithPendingImprovement.has(app.id);
     if (appBusy && cronTasks.length === 0) {
-      if (appsWithBlockedImprovement.has(app.id)) {
-        emitLog('info', `⏸️ Skipping improvement queue for ${app.name}: failure-blocked improvement task ${appsWithBlockedImprovement.get(app.id)} occupies the app slot — resolve or delete it to resume`, { appId: app.id });
+      const pause = appsWithBlockedImprovement.get(app.id);
+      if (pause) {
+        emitLog('info', `⏸️ Skipping improvement queue for ${app.name}: failure-blocked improvement task ${pause.taskId} occupies the app slot until ${pause.until}`, { appId: app.id });
       } else {
         emitLog('debug', `App ${app.name} already has a pending improvement task — skipping queue`);
       }
@@ -343,7 +326,8 @@ export async function queueEligibleImprovementTasks(state, cosTaskData, {
 
     const nextTypeResult = cronTasks.length === 0
       ? await getNextTaskType(app.id, {
-        perpetualOnly: onCooldown, continuingTaskType, dueTasks
+        perpetualOnly: onCooldown, continuingTaskType,
+        dueTasks: dueTasks.filter(({ taskType }) => !blockedTaskTypes.has(`app:${app.id}:${taskType}`))
       }).catch(err => {
         emitLog('error', `Failed to select next improvement task type for ${app.name}: ${err.message}`, { appId: app.id });
         return null;

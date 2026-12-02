@@ -1,3 +1,4 @@
+import { spawnPreparedAgent } from '../lib/windowsAgentProcess.js';
 import * as defaultPty from 'node-pty';
 import { basename } from 'path';
 import { commandExists as defaultCommandExists } from '../lib/commandExists.js';
@@ -88,7 +89,12 @@ export function registerSpawnTuiRoute(app, {
         error: `${PTY_WORKSPACE_MISSING_PREFIX} the workspace for this spawn does not exist. Its worktree was probably removed before the agent launched.`,
       });
     }
-    const childEnv = buildCliChildEnv({ before: envVars, provider: providerAuth, cwd });
+    // On Windows node-pty's name is not the child's TERM. Inherit neither
+    // a service's TERM=dumb nor a provider override for this managed PTY.
+    const childEnv = buildCliChildEnv({
+      before: envVars, provider: providerAuth, cwd,
+      extra: { TERM: 'xterm-256color', COLORTERM: 'truecolor' },
+    });
     // node-pty reports a missing executable as an immediate exit with no data.
     // Check the exact child PATH first so the caller gets a usable configuration
     // error instead of a generic startup-failure after a blank PTY transcript.
@@ -118,7 +124,6 @@ export function registerSpawnTuiRoute(app, {
     // Use the same safe wrapper for the actual PTY launch. In particular, this
     // preserves the shared escaping contract for paths/args passed to cmd.exe.
     const { command: ptyCommand, args: ptyArgs } = prepareCliSpawn(executable, args, childEnv);
-    const tuiLaunch = prepareWindowsAgentLaunch(agentId, ptyCommand, ptyArgs, { cwd, env: childEnv, pty: true });
     await securityScans.register(agentId, body.data.securityScanGrant);
     // Read BEFORE pty.spawn so onData/onExit subscribe with no await after the
     // spawn: a PTY that exits during the read would otherwise lose its exit (#11761).
@@ -129,16 +134,17 @@ export function registerSpawnTuiRoute(app, {
     // transient runner refusal and sent the whole fleet into a retry storm. Name
     // the actual fault instead, and let the caller block on the unrecoverable ones.
     let tuiProcess;
+    const tuiLaunch = await prepareWindowsAgentLaunch(agentId, ptyCommand, ptyArgs, { cwd, env: childEnv, pty: true });
+    if (lifecycle.rejectSpawn(res)) return;
     assertDatabaseAdmission();
     try {
-      tuiProcess = pty.spawn(tuiLaunch.command, tuiLaunch.args, {
+      tuiProcess = spawnPreparedAgent(tuiLaunch, pty.spawn, {
         name: 'xterm-256color',
         cols,
         rows,
         cwd,
         env: childEnv,
-      });
-      watchWindowsAgentProcess(tuiProcess, tuiLaunch);
+      }, watchWindowsAgentProcess);
     } catch (err) {
       const { diagnosed, message } = diagnosePtySpawnFailure(err, {
         cwd,
@@ -266,6 +272,6 @@ export function registerSpawnTuiRoute(app, {
     });
 
     console.log(`📟 Runner-owned TUI ${agentId} started (PID: ${tuiProcess.pid})`);
-    res.json({ success: true, agentId, sessionId, pid: tuiProcess.pid });
+    res.json({ success: true, agentId, sessionId, pid: tuiProcess.pid, ...(tuiProcess.containmentExit && { contained: true }) });
   }));
 }

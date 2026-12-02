@@ -12,7 +12,7 @@ export default function GsdTab() {
   const [refreshing, setRefreshing] = useState(false);
 
   const fetchData = useCallback(async () => {
-    const projectsData = await getGsdProjects().catch(() => null);
+    const projectsData = await getGsdProjects({ silent: true }).catch(() => null);
     const succeeded = projectsData !== null;
     setFailed(!succeeded);
     if (projectsData) setProjects(projectsData.projects || projectsData || []);

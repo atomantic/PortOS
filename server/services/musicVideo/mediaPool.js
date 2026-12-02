@@ -12,11 +12,12 @@
  * still after the shot that held both is gone.
  */
 
-import { TAKE_SLOT } from './takes.js';
+import { TAKE_SLOT } from '../../lib/musicVideo/musicVideoLayers.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
+import { KIND_OF_SLOT, usedKeys } from './mediaPoolWriteGuard.js';
 
-export const KIND_OF_SLOT = { image: 'image', endImage: 'image', video: 'video' };
+export { KIND_OF_SLOT, usedKeys };
 
 /** The still a video take was rendered from, when it recorded one. */
 function takeSourceImageId(take) {
@@ -227,9 +228,6 @@ export function forgetPoolAssets(project, keys) {
   const assetMarks = Object.fromEntries(Object.entries(project.assetMarks || {}).filter(([key]) => !gone.has(key)));
   return { project: { ...project, scenes, assetMarks }, removed };
 }
-
-export const usedKeys = (project) => new Set((project?.scenes || []).flatMap((scene) => Object.entries(TAKE_SLOT)
-  .map(([slot, field]) => (scene[field] ? `${KIND_OF_SLOT[slot]}:${scene[field]}` : null)).filter(Boolean)));
 
 /** Revalidate newly selected local media while project mutation admission is held.
  * Existing missing selections and peer-qualified references retain their legacy semantics.

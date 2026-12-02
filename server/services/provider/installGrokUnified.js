@@ -53,17 +53,27 @@ async function releaseFrom(feed, target, fetchImpl, signal) {
   return { version, url, checksum };
 }
 
-export async function installGrokUnified({
-  destination = grokUnifiedBin(), target = grokUnifiedTarget(), fetchImpl,
-  probe = probeVersion, signal = AbortSignal.timeout(20 * 60_000), log = console.log,
+export async function readGrokUnifiedRelease({
+  target = grokUnifiedTarget(), fetchImpl, signal = AbortSignal.timeout(20_000),
 } = {}) {
   if (!/^(macos|linux)-(aarch64|x86_64)$/.test(target ?? '')) throw new Error('Unified Grok is unavailable on this platform.');
-  if (!destination) throw new Error('PortOS managed tools storage is unavailable.');
   const request = fetchImpl ?? await createArtifactHttpTransport(artifactDownloadEnv(), { signal });
-  const release = await releaseFrom(GROK_UNIFIED_FEED, target, request, signal).catch(() => {
+  return releaseFrom(GROK_UNIFIED_FEED, target, request, signal).catch(() => {
     signal.throwIfAborted();
     return releaseFrom(MIRROR, target, request, signal);
   });
+}
+
+export async function installGrokUnified({
+  destination = grokUnifiedBin(), target = grokUnifiedTarget(), fetchImpl, expectedVersion,
+  probe = probeVersion, signal = AbortSignal.timeout(20 * 60_000), log = console.log,
+} = {}) {
+  if (!destination) throw new Error('PortOS managed tools storage is unavailable.');
+  const request = fetchImpl ?? await createArtifactHttpTransport(artifactDownloadEnv(), { signal });
+  const release = await readGrokUnifiedRelease({ target, fetchImpl: request, signal });
+  if (expectedVersion && release.version !== expectedVersion) {
+    throw new Error('The Grok Unified release changed. Refresh the update card before retrying.');
+  }
   signal.throwIfAborted();
   await mkdir(dirname(destination), { recursive: true, mode: 0o700 });
   const file = await lstat(destination).catch(() => null);
@@ -114,7 +124,7 @@ export async function installGrokUnified({
 if (isDirectlyInvoked(import.meta.url)) {
   const controller = new AbortController();
   process.once('SIGTERM', () => controller.abort());
-  await installGrokUnified({ signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20 * 60_000)]) }).catch((error) => {
+  await installGrokUnified({ expectedVersion: process.argv[2], signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20 * 60_000)]) }).catch((error) => {
     // A filesystem exception may embed a username or private path.
     console.error(error?.code === 'DOWNLOAD_HASH_MISMATCH' ? 'Grok checksum verification failed.' :
       error?.code ? 'Grok installation could not finish. Check connectivity, free space and file permissions.' : error.message);

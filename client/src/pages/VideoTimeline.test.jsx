@@ -88,6 +88,7 @@ describe('VideoTimeline page', () => {
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByText('Cyberpunk Chase')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open Cyberpunk Chase' })).toBeInTheDocument();
     expect(screen.queryByText(/No timeline projects yet/)).not.toBeInTheDocument();
   });
 });

@@ -36,7 +36,7 @@ import { getUserTimezone } from '../userTimezone.js';
 import { normalizeDomainAutonomy, getDomainMode } from '../../lib/domainAutonomy.js';
 import { normalizeDomainBudgets } from '../../lib/domainBudgets.js';
 import { mergePersistentMindCapabilities } from '../../lib/persistent/persistentMindCapabilities.js';
-import { mergePersistentMindProfile, normalizePersistentMindProfile } from '../../lib/persistent/persistentMindProfile.js';
+import { hasPersistentMindRoute, mergePersistentMindProfile, normalizePersistentMindProfile, persistentMindToolFreeRefusal } from '../../lib/persistent/persistentMindProfile.js';
 import { mergePersistentMindPrompt } from '../../lib/persistent/persistentMindPrompt.js';
 import { mergePersistentMindPlaybook } from '../../lib/persistent/persistentMindPlaybook.js';
 import { mergePersistentMindThinkingPresets } from '../../lib/persistent/persistentMindThinkingPresets.js';
@@ -57,7 +57,9 @@ import { runHealthCheck } from './cosHealthMonitor.js';
 import { getPendingTaskIds as readPendingTaskIds, getCosTasks, getAllTasks, getTaskById, updateTask, sweepResolvedFailureTasks } from './cosTaskStore.js';
 import { isLeaseLive } from './cosTaskClaim.js';
 import { retryTasksResolvedByInvestigation } from '../investigationRetry.js';
+import { reconcileCompletedReviewInvestigation } from '../reviewInfrastructureFailure.js';
 import { MAX_TOTAL_SPAWNS } from '../../lib/cos/cosTaskMetadata.js';
+import { TASK_BLOCKED_WAIT_CATEGORY } from '../../lib/taskBlockCategories.js';
 import { handBackBlockedPrRemediation } from '../blockedPrRemediation.js';
 import { notifyCriticalHealth, clearCriticalHealthIfRecovered } from '../healthCriticalNotifier.js';
 import { loadLateBoundService } from '../../lib/lateBoundServices.js';
@@ -82,7 +84,7 @@ import { archiveStaleAgents as _archiveStaleAgents } from './cosAgentArchive.js'
 import { initializeAgentFeedback } from './cosAgentFeedback.js';
 import { resolveAgentProviderAndModel } from '../agent/agentProviderResolution.js';
 
-import { evaluateTasks, unblockExpiredCooldowns } from './cosTaskGenerator.js';
+import { evaluateTasks, reviveTaskCooldown, unblockExpiredCooldowns } from './cosTaskGenerator.js';
 
 // Autonomous-job + improvement-check timer machinery (extracted to
 // cosJobScheduler.js). Imported for internal use by start()/stop()/init() and
@@ -168,12 +170,18 @@ export async function getStatus() {
 /**
  * Update configuration
  */
-export async function updateConfig(updates) {
+export async function updateConfig(updates, { requireUnconfiguredMind = false } = {}) {
   let persistentMindWakeCadenceChanged = false;
   // Config has its own file and its own tail (#6182) — a settings write no
   // longer serializes behind the runtime-record writes in state.json.
   const config = await withConfigLock(async () => {
     const current = await loadConfig();
+    if (requireUnconfiguredMind && hasPersistentMindRoute(current.persistentMindProfile)) {
+      throw new ServerError('Persistent Mind already has a provider or model. Review its profile in Settings.', {
+        status: 409,
+        code: 'MIND_ALREADY_CONFIGURED',
+      });
+    }
     // domainAutonomy is a partial-friendly map: a PATCH that names only one
     // domain must merge over the others rather than replace the whole object.
     // Capture the prior map BEFORE the spread clobbers it, then normalize the
@@ -224,6 +232,28 @@ export async function updateConfig(updates) {
         priorPersistentMindThinkingPresets,
         updates.persistentMindThinkingPresets,
       );
+    }
+    // Validate new provider pins against the merged settings under the config
+    // lock. Existing pins can stay saved when the user revokes tool access;
+    // route admission checks the setting again before any provider call.
+    const providerIds = new Set();
+    const providerId = next.persistentMindProfile?.providerId;
+    if (providerId && providerId !== priorPersistentMindProfile?.providerId) {
+      providerIds.add(providerId);
+    }
+    if (updates.persistentMindThinkingPresets !== undefined) {
+      for (const preset of next.persistentMindThinkingPresets.presets) {
+        const prior = priorPersistentMindThinkingPresets?.presets?.find((item) => item.id === preset.id);
+        if (preset.providerId !== prior?.providerId) providerIds.add(preset.providerId);
+      }
+    }
+    if (providerIds.size) {
+      const { getProviderById } = await import('../provider/providers.js');
+      for (const providerId of providerIds) {
+        const provider = await getProviderById(providerId);
+        const refusal = persistentMindToolFreeRefusal(provider, next.persistentMindProfile?.allowSandboxedProviderTools);
+        if (refusal) throw new ServerError(refusal, { status: 400, code: 'PROVIDER_NOT_TOOL_FREE' });
+      }
     }
     if (updates.persistentMindCapabilities?.thinkingPresetAllowlist !== undefined) {
       next.persistentMindCapabilities.thinkingPresetGrants = await approvePersistentMindThinkingPresets(
@@ -318,7 +348,7 @@ async function runStart() {
     s.running = true;
     await saveState(s);
     return s;
-  });
+  }, 'runStart');
 
   setDaemonRunning(true);
 
@@ -584,7 +614,7 @@ async function teardownDaemon() {
     const state = await loadState();
     state.running = false;
     await saveState(state);
-  });
+  }, 'teardownDaemon');
 
   setDaemonRunning(false);
   cosEvents.emit('status', { running: false });
@@ -610,7 +640,7 @@ export async function pause(reason = null) {
     emitLog('info', `CoS paused${reason ? `: ${reason}` : ''}`);
     cosEvents.emit('status:paused', { paused: true, pausedAt: state.pausedAt, reason });
     return { success: true, pausedAt: state.pausedAt };
-  });
+  }, 'pause');
   if (result.success && !result.unchanged) await handlePersistentMindGlobalPause(reason || 'Chief of Staff paused');
   return result;
 }
@@ -634,7 +664,7 @@ export async function resume() {
     emitLog('info', 'CoS resumed');
     cosEvents.emit('status:resumed', { paused: false });
     return { success: true };
-  });
+  }, 'resume');
 
   // Trigger immediate task dequeue on resume (outside lock to avoid holding it)
   if (!result.unchanged && isDaemonRunning()) {
@@ -707,7 +737,8 @@ export async function forceSpawnTask(taskId, { resetSpawnBudget = false } = {}) 
   if (!task) return { error: 'Task not found' };
   if (task.metadata?.preflight?.requestId) return { error: 'Preflight progress cards cannot be spawned' };
   let resetStopped = isStoppedForReset(task, resetSpawnBudget);
-  if (task.status !== 'pending' && !resetStopped) return { error: `Task is ${task.status}, not pending` };
+  const retryWaiting = !resetSpawnBudget && task.status === 'blocked' && task.metadata?.blockedCategory === TASK_BLOCKED_WAIT_CATEGORY;
+  if (task.status !== 'pending' && !resetStopped && !retryWaiting) return { error: `Task is ${task.status}, not pending` };
   if (task.approvalRequired) return { error: 'Task requires approval before it can be spawned' };
 
   const analysis = currentTaskTypeName(task.metadata?.analysisType || task.metadata?.selfImprovementType);
@@ -826,6 +857,13 @@ export async function forceSpawnTask(taskId, { resetSpawnBudget = false } = {}) 
     if (saved?.error) return { error: saved.error };
     if (!saved || saved.statusChanged) return { error: 'Task or ownership changed before spawn budget reset' };
     task = { ...saved, taskType: task.taskType || 'user' };
+  }
+  if (retryWaiting && task.status === 'blocked') {
+    const taskType = task.taskType || 'user';
+    const revived = await reviveTaskCooldown(task, taskType, { suppressDequeue: true });
+    if (revived?.error) return { error: revived.error };
+    if (revived?.status !== 'pending') return { error: 'Task or ownership changed before retry' };
+    task = { ...revived, taskType };
   }
 
   cosEvents.emit('task:ready', { ...task, taskType: task.taskType || 'internal' });
@@ -949,6 +987,8 @@ export async function init() {
   //   INVESTIGATION, revive the failure-blocked task(s) it was diagnosing instead
   //   of leaving them for a human to un-block by hand.
   cosEvents.on('tasks:changed', (data) => {
+    reconcileCompletedReviewInvestigation(data)
+      ?.catch(() => emitLog('warn', 'Could not reconcile completed PR review investigation', { taskId: data.task.id }));
     if (!isDaemonRunning() || !data?.action) return;
     if (data.action === 'added') {
       // An explicit dispatcher (for example a scheduled job's Run now route)

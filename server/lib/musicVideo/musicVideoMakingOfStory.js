@@ -3,7 +3,7 @@
  * Shared browser-safe constants and formatters live in `musicVideoMakingOfStoryShared.js`.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import {
   MAKING_OF_ITEM_KINDS,
   MAKING_OF_ITEM_ROLES,

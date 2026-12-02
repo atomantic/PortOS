@@ -6,21 +6,22 @@ import { existsSync } from 'fs';
 import { join } from 'path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 
-const mockCosState = vi.hoisted(() => ({
+const mockCosState = await vi.hoisted(async () => ({
   // Use $TMPDIR (falls back to /tmp) rather than a hardcoded /private/tmp — the
   // latter exists on macOS (where /tmp symlinks to it) but not on Linux CI,
   // where `mkdir(recursive)` then tries to create `/private` at the root and
   // hits EACCES. process.env is safe to read inside a vi.hoisted factory
   // (imported bindings like `os.tmpdir` are not yet initialized at hoist time).
   agentsDir: `${process.env.TMPDIR || process.env.TEMP || process.env.TMP || '/tmp'}/portos-cos-agents-test-${process.pid}`,
-  state: null
+  state: null,
+  stateQueue: (await import('../../lib/fileWriteQueue.js')).createFileWriteQueue(),
 }));
 
 vi.mock('./cosState.js', () => ({
   AGENTS_DIR: mockCosState.agentsDir,
   loadState: vi.fn(async () => mockCosState.state),
   saveState: vi.fn(),
-  withStateLock: async (fn) => fn(),
+  withStateLock: (fn) => mockCosState.stateQueue(fn),
   // The uncached, non-defaulting read the update gate uses. Defaults to
   // "trusted, and these are the records"; one test drives the untrusted answer.
   readAgentsStateForSafetyCheck: vi.fn(async () => ({ trusted: true, agents: mockCosState.state?.agents ?? {} })),
@@ -103,10 +104,11 @@ vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await imp
   dataRoot: () => lazyTempDataRoot('portos-cos-lifecycle-'),
 }));
 
-import { getAgent, getAgentPrompt, createAgentOutputBatcher, completeAgent, readProtectedCleanupOwners, recordAuditFindingsReceipt, recordCompletionCleanup, recordAbsentCheckoutRetirement, settleAbsentTaskCompletion, retryCompletionCheckoutCapture, recordRepoStateVerification, reserveRepoCleanupRecovery, recordRepoCleanupRecovery, recordCleanupOutcome, recordSwarmCleanupDelivery, updateAgent, registerAgent, filterLiveAgentIds, readAgentRecordOrUnreadable, deleteAgent, AGENT_RECORD_UNREADABLE, AGENT_OUTPUT_TAIL_LINES } from './cosAgentLifecycle.js';
+import { getAgent, getAgentPrompt, createAgentOutputBatcher, completeAgent, readProtectedCleanupOwners, recordAuditFindingsReceipt, recordCompletionCleanup, recordCompletionAuditState, recordAbsentCheckoutRetirement, settleAbsentTaskCompletion, retryCompletionCheckoutCapture, recordRepoStateVerification, reserveRepoCleanupRecovery, recordRepoCleanupRecovery, recordCleanupOutcome, recordSwarmCleanupDelivery, updateAgent, registerAgent, filterLiveAgentIds, readAgentRecordOrUnreadable, deleteAgent, AGENT_RECORD_UNREADABLE, AGENT_OUTPUT_TAIL_LINES } from './cosAgentLifecycle.js';
 import { saveState, loadState, readAgentsStateForSafetyCheck } from './cosState.js';
 import { recordDomainUsage } from '../domainUsage.js';
 import { cosEvents } from './cosEvents.js';
+import { dashboardEvents } from '../dashboardEvents.js';
 import { loadAgentIndex } from './cosAgentIndex.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { requestSecurityScanViaRunner } from './cosRunnerClient.js';
@@ -698,20 +700,26 @@ describe('completeAgent budget-ledger ordering (#1683)', () => {
     expect(mockCosState.state.stats.errors).toBe(1);
   });
 
-  it('skips usage accounting for user tasks but still emits agent:completed', async () => {
+  it('invalidates leftover branches before announcing a user task completion without usage accounting', async () => {
     const agentId = 'agent-user';
     mockCosState.state.agents[agentId] = {
       id: agentId,
       status: 'running',
       metadata: { taskType: 'user' }
     };
-    let emitted = false;
-    cosEvents.on('agent:completed', () => { emitted = true; });
+    const events = [];
+    cosEvents.on('agent:completed', () => events.push('agent:completed'));
 
-    await completeAgent(agentId, { success: true });
+    const stale = () => events.push('leftover-branches:stale');
+    dashboardEvents.once('leftover-branches:stale', stale);
+    try {
+      await completeAgent(agentId, { success: true });
+    } finally {
+      dashboardEvents.off('leftover-branches:stale', stale);
+    }
 
     expect(recordDomainUsage).not.toHaveBeenCalled();
-    expect(emitted).toBe(true);
+    expect(events).toEqual(['leftover-branches:stale', 'agent:completed']);
   });
 });
 
@@ -740,6 +748,35 @@ describe('completeAgent idempotence (#3384)', () => {
       await rm(mockCosState.agentsDir, { recursive: true, force: true });
       cosEvents.removeAllListeners('agent:completed');
     }
+  });
+
+  it('registers agents during checkout capture and discards evidence after the captured run restarts', async () => {
+    const agentId = 'agent-restarted';
+    const metadata = { claimPicksOwnBranch: true, claimBranches: ['claim/issue-1'] };
+    mockCosState.state.stats.agentsSpawned = 0;
+    mockCosState.state.agents[agentId] = { id: agentId, status: 'running', startedAt: '2026-01-01T00:00:00Z', metadata };
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    captureCompletedCheckouts.mockImplementationOnce(async () => {
+      entered.resolve();
+      await release.promise;
+      return [{ version: 1, agentId, branch: 'claim/issue-1' }];
+    });
+    const completion = completeAgent(agentId, { success: true });
+    let restarted;
+    let registration;
+    try {
+      await entered.promise;
+      registration = registerAgent(agentId, 'replacement-task', metadata).then(agent => { restarted = agent; });
+      await vi.waitFor(() => expect(restarted?.taskId).toBe('replacement-task'));
+    } finally {
+      release.resolve();
+      await Promise.all([completion, registration]);
+    }
+    expect(await completion).toBeNull();
+    expect(mockCosState.state.agents[agentId]).toMatchObject({ status: 'running', startedAt: restarted.startedAt });
+    expect(mockCosState.state.agents[agentId].metadata).not.toHaveProperty('completedCheckouts');
+    expect(emittedCompletions).toEqual([]);
   });
 
   it.each([{ success: true, pinned: false }, { success: false, pinned: false }, { success: true, pinned: true }, { success: false, pinned: true }])('archives checkout evidence before releasing a delivered or cleanup-pending claim ($success, pinned=$pinned)', async ({ success, pinned }) => {
@@ -942,13 +979,14 @@ describe('completeAgent idempotence (#3384)', () => {
     expect(mockCosState.state.agents[id].metadata.completionCleanup).not.toHaveProperty('replay');
   });
 
-  it('settles a successful taskless audit without changing the original run result', async () => {
+  it.each(['done', 'held'])('settles a verified taskless audit with a %s worktree stage without changing the run result', async worktree => {
     const id = 'successful-taskless-audit', startedAt = '2026-01-01T00:00:00Z';
     const stages = Object.fromEntries(['sentinel', 'jira', 'notification', 'pipeline', 'creative', 'report', 'worktree']
       .map(key => [key, { status: 'done' }]));
+    stages.worktree.status = worktree;
     const record = { id, taskId: 'removed-task', status: 'completed', startedAt, completedAt: '2026-01-01T00:01:00Z',
       result: { success: true, executionSuccess: true }, metadata: { instanceId: 'fixture-local',
-        repoStateVerification: { status: 'pending' }, completionCleanup: { version: 1, status: 'completed', stages,
+        repoStateVerification: { status: 'pending' }, completionCleanup: { version: 1, status: worktree === 'held' ? 'pending' : 'completed', stages,
           replay: { version: 1, kind: 'replay', bytes: 123, sha256: 'b'.repeat(64) } } } };
     mockCosState.state.agents[id] = record;
     expect(await settleAbsentTaskCompletion(id, structuredClone(record))).toBe(true);
@@ -956,6 +994,27 @@ describe('completeAgent idempotence (#3384)', () => {
     expect(saved.result).toEqual(record.result);
     expect(saved.metadata.repoStateVerification.status).toBe('completed');
     expect(saved.metadata.completionCleanup).not.toHaveProperty('replay');
+  });
+
+  it('changes archived audit dispositions together and retains replay for event recovery', async () => {
+    const id = 'dormant-completion-audit';
+    const replay = { version: 1, kind: 'replay', bytes: 123, sha256: 'b'.repeat(64) };
+    mockCosState.state.agents[id] = { id, status: 'running', startedAt: '2026-01-01T00:00:00Z', output: [], metadata: {
+      claimPicksOwnBranch: true, completionCleanup: { version: 1, status: 'pending', replay, stages: {} },
+    } };
+    const completed = await completeAgent(id, { success: false });
+    const file = join(mockCosState.agentsDir, completed.completedAt.slice(0, 10), id, 'metadata.json');
+    const original = JSON.parse(await readFile(file, 'utf8'));
+    const reasons = ['remote-branch-present'];
+    await recordRepoStateVerification(id, { status: 'pending', reasons });
+    const patch = { cleanup: { status: 'unresolved', unchangedDailyAttempts: 14 }, verification: { status: 'unresolved' } };
+    expect(await recordCompletionAuditState(original, patch)).toBe(false);
+    const pending = JSON.parse(await readFile(file, 'utf8'));
+    expect(await recordCompletionAuditState(pending, patch)).toBe(true);
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    expect(saved.metadata.completionCleanup).toMatchObject({ status: 'unresolved', unchangedDailyAttempts: 14, replay });
+    expect(saved.metadata.repoStateVerification).toMatchObject({ status: 'unresolved', reasons });
+    expect(saved.result).toEqual(original.result);
   });
 
   it('does not settle a successful taskless audit whose worktree stage is held', async () => {
@@ -1001,6 +1060,76 @@ describe('completeAgent idempotence (#3384)', () => {
     const persisted = JSON.parse(await readFile(join(mockCosState.agentsDir, failed.completedAt.slice(0, 10), id, 'metadata.json'), 'utf8'));
     expect(persisted.result).toEqual(failed.result);
     expect(persisted.metadata.completedCheckouts).toEqual([evidence]);
+  });
+
+  seedBodies.it('completes release cleanup after the bound checkouts have been retired', async () => {
+    const repo = await mkdtemp(join(tmpdir(), 'portos-release-capture-'));
+    try {
+      await materializeGitRepo(repo);
+      const { replayAgentCompletionCleanup } = await import('../agent/agentCompletionCleanup.js');
+      const actual = await vi.importActual('../completedCheckoutEvidence.js');
+      const id = 'release-capture', task = { id: 'release-task', metadata: { analysisType: 'do-release' } };
+      mockCosState.state.agents[id] = { id, taskId: task.id, status: 'running', startedAt: new Date().toISOString(), output: [],
+        metadata: { isWorktree: false, workspacePath: repo, taskAnalysisType: 'do-release',
+          releaseCandidate: { version: 1, branch: 'release/candidate' },
+          releaseSynchronizationCheckout: { version: 1, branch: 'release/sync' },
+          completionCleanup: { context: { task, effectiveSuccess: true } } } };
+      releaseDelivery.mockResolvedValueOnce({ verified: true });
+      captureCompletedCheckouts.mockImplementationOnce(actual.captureCompletedCheckouts);
+
+      const completed = await completeAgent(id, { success: true });
+      expect(completed.metadata).toMatchObject({ checkoutCapture: { status: 'captured' }, completedCheckouts: [] });
+      await replayAgentCompletionCleanup(completed);
+      expect((await getAgent(id)).metadata.completionCleanup).toMatchObject({ status: 'completed', stages: { worktree: { status: 'done' } } });
+    } finally { await rm(repo, { recursive: true, force: true }); }
+  });
+
+  seedBodies.it('settles an archived release capture only after both its checkout and local branch are gone', async () => {
+    const scratch = await mkdtemp(join(tmpdir(), 'portos-release-capture-retry-'));
+    const id = 'release-capture-retry', captured = vi.fn(), log = vi.fn();
+    cosEvents.on('agent:checkout-captured', captured);
+    cosEvents.on('log', log);
+    try {
+      const repo = join(scratch, 'repo'), checkout = join(scratch, 'checkout'), branch = 'release/sync';
+      await materializeGitRepo(repo);
+      await execGit(['worktree', 'add', '-b', branch, checkout], repo);
+      const { replayAgentCompletionCleanup } = await import('../agent/agentCompletionCleanup.js');
+      const task = { id: 'release-task', metadata: { analysisType: 'do-release' } };
+      const startedAt = new Date().toISOString();
+      const pending = { status: 'pending', reason: 'checkout-evidence-unavailable', unknown: true, targets: [] };
+      mockCosState.state.agents[id] = { id, taskId: task.id, status: 'running', startedAt, output: [],
+        metadata: { isWorktree: false, sourceWorkspace: null, worktreeBranch: null, workspacePath: repo, taskAnalysisType: 'do-release',
+          releaseCandidate: { version: 1, branch: 'release/candidate' }, releaseSynchronizationCheckout: { version: 1, branch },
+          releasePublication: { status: 'verified' }, releaseSynchronization: { status: 'verified' },
+          completionCleanup: { context: { task, effectiveSuccess: true }, stages: {
+            sentinel: { status: 'done' }, jira: { status: 'done' }, notification: { status: 'done' },
+            pipeline: { status: 'done' }, creative: { status: 'done' }, report: { status: 'done' },
+            worktree: { status: 'held', reason: 'checkout-capture-pending' },
+          } } } };
+      releaseDelivery.mockResolvedValueOnce({ verified: true });
+      captureCompletedCheckouts.mockRejectedValueOnce(Object.assign(new Error('legacy capture failure'), { checkoutCapture: pending }));
+      const completed = await completeAgent(id, { success: true });
+      delete mockCosState.state.agents[id];
+
+      expect(await retryCompletionCheckoutCapture(id)).toBe(false);
+      await execGit(['worktree', 'remove', checkout], repo);
+      expect(await retryCompletionCheckoutCapture(id)).toBe(false);
+      expect((await getAgent(id)).metadata.checkoutCapture).toMatchObject(pending);
+      await execGit(['branch', '-d', branch], repo);
+      expect(await retryCompletionCheckoutCapture(id)).toBe(true);
+      expect(captured.mock.calls).toEqual([[{ agentId: id }]]);
+      const recovered = await getAgent(id);
+      expect(recovered.result).toEqual(completed.result);
+      expect(recovered.metadata).toMatchObject({ checkoutCapture: { status: 'captured', retriedAt: expect.any(String) }, completedCheckouts: [] });
+      await replayAgentCompletionCleanup(recovered);
+      expect((await getAgent(id)).metadata.completionCleanup).toMatchObject({ status: 'completed', stages: { worktree: { status: 'done' } } });
+      expect(log).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('checkout-capture-pending') }));
+      expect(await retryCompletionCheckoutCapture(id)).toBe(false);
+    } finally {
+      cosEvents.off('agent:checkout-captured', captured);
+      cosEvents.off('log', log);
+      await rm(scratch, { recursive: true, force: true });
+    }
   });
 
   seedBodies.it('retries a recorded terminal snapshot, ignores legacy incarnation, and preserves current owners and heads', async () => {

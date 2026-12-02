@@ -2,7 +2,8 @@
  * Apple Health import payloads.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
+import { calendarDateSchema } from './sharedSchemas.js';
 
 // =============================================================================
 // APPLE HEALTH INGEST SCHEMAS
@@ -63,5 +64,5 @@ export const appleHealthLatestMetricsQuerySchema = z.object({
 });
 
 export const appleHealthDayParamSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+  date: calendarDateSchema
 });

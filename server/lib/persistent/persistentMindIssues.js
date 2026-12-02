@@ -7,7 +7,7 @@
  * Dispatch labels are REQUIRED, as for a human planner (AGENTS.md "Capture deferred work"): an issue without a `model:`/`effort:` axis isn't dispatchable, so the schema refuses it rather than filling the backlog with work no runner can size.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { DISPATCH_EFFORT_LEVELS, DISPATCH_MODEL_TIERS } from '../dispatchLabels.js';
 
 export const PERSISTENT_MIND_ISSUE_LIMITS = Object.freeze({

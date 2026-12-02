@@ -21,6 +21,10 @@ import htmlPagesRoutes from './htmlPages.js';
 
 const app = express();
 app.use(express.json());
+app.use((req, _res, next) => {
+  req.portosAuthContext = { enabled: true, authenticated: true, method: req.headers['x-test-auth-method'] ?? 'peer' };
+  next();
+});
 app.use('/api/html-pages', htmlPagesRoutes);
 app.use(errorMiddleware);
 
@@ -72,11 +76,12 @@ describe('POST /api/html-pages/runs', () => {
 });
 
 describe('reads and deletes', () => {
-  it('serves the model picker ahead of the run id route', async () => {
+  it.each([['session', true], ['peer', false]])('serves the model picker for %s with the correct probe permission', async (method, includeRestrictedProviders) => {
     mocks.listSelectableModels.mockResolvedValue({ models: [] });
-    const res = await request(app).get('/api/html-pages/models');
+    const res = await request(app).get('/api/html-pages/models').set('x-test-auth-method', method);
     expect(res.status).toBe(200);
     expect(mocks.readRun).not.toHaveBeenCalled();
+    expect(mocks.listSelectableModels).toHaveBeenCalledWith({ includeRestrictedProviders });
   });
 
   it('lists runs, reads one by id, and maps a missing run to 404', async () => {

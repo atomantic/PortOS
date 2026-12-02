@@ -37,6 +37,12 @@ const providerServices = vi.hoisted(() => ({
 }));
 vi.mock('./provider/providerServices.js', () => providerServices);
 
+vi.mock('../lib/grokUnifiedRuntime.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  managedGrokCommand: () => '/example/managed/grok',
+  grokUnifiedTarget: () => 'macos-aarch64',
+}));
+
 import { prepareCliSpawn } from '../lib/bufferedSpawn.js';
 import {
   __resetLatestVersionCache,
@@ -212,6 +218,24 @@ describe('listHarnesses', () => {
     expect(opencode.providers.some((provider) => provider.id === 'claude-code')).toBe(false);
     expect(opencode.providers.find((p) => p.id === 'opencode-zen-cli').usesHarnessCatalog).toBe(true);
     expect(opencode.providers.find((p) => p.id === 'opencode-ollama').usesHarnessCatalog).toBe(false);
+  });
+
+  it('compares the managed Grok executable with its native release feed', async () => {
+    const run = vi.fn();
+    const fetchImpl = vi.fn(async (url) => new Response(url.endsWith('/latest') ? '2.0.6' : 'a'.repeat(64)));
+    const rows = await listHarnesses({
+      findCommand: async (command) => command === 'grok' ? '/example/managed/grok' : null,
+      probeCommand: async () => 'grok 2.0.5 (abc, public 1.0.96) [unified]',
+      run, fetchImpl, fresh: true,
+    });
+    expect(rows.find(({ id }) => id === 'grok')).toMatchObject({
+      installed: true, managedGrok: true, version: '2.0.5', latestVersion: '2.0.6',
+      latestVersionSource: 'grok-unified', updateAvailable: true,
+    });
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([
+      'https://x.ai/cli/unified/latest', 'https://x.ai/cli/unified/agent-host-2.0.6-macos-aarch64.sha256',
+    ]);
+    expect(run).not.toHaveBeenCalled();
   });
 
   describe('a Homebrew-managed copy', () => {

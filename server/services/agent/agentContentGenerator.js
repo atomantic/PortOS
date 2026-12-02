@@ -5,7 +5,7 @@
  * Includes recent activity context to avoid repetition.
  */
 
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import * as agentActivity from './agentActivity.js';
 import { assertProvider, runPromptThroughProvider } from '../promptRunner.js';
 import { extractJson } from '../../lib/jsonExtract.js';

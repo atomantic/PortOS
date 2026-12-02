@@ -3,8 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const publishConflictReview = vi.hoisted(() => vi.fn());
 vi.mock('./prConflictReview.js', () => ({ publishConflictReview }));
 
-const reportInfrastructureFailure = vi.hoisted(() => vi.fn(async () => null));
-vi.mock('./reviewInfrastructureFailure.js', () => ({ reportReviewInfrastructureFailure: reportInfrastructureFailure }));
+const { reportInfrastructureFailure, clearIncidents } = vi.hoisted(() => ({
+  reportInfrastructureFailure: vi.fn(async () => null), clearIncidents: vi.fn(async () => {}),
+}));
+vi.mock('./reviewInfrastructureFailure.js', () => ({ reportReviewInfrastructureFailure: reportInfrastructureFailure, clearReviewInfrastructureIncidents: clearIncidents }));
 
 const issueWatcherMock = vi.hoisted(() => ({
   isTaskOutputPayload: vi.fn((payload) => Boolean(payload?.issueComments || payload?.pullRequests)),
@@ -16,6 +18,7 @@ const issueWatcherMock = vi.hoisted(() => ({
 // decisions without gh, a guard model, or disk.
 const securityMock = vi.hoisted(() => ({
   listExternalOpenPullRequests: vi.fn(),
+  eligibilityRejectionContentMatches: vi.fn(),
   runPrReviewerSecurityScan: vi.fn(),
   securityScanFingerprint: vi.fn(),
 }));
@@ -26,12 +29,19 @@ const taskStoreMock = vi.hoisted(() => ({
   getCosTasks: vi.fn(),
 }));
 
+const stateMock = vi.hoisted(() => ({ persistState: vi.fn() }));
+vi.mock('./issueWatcher/state.js', () => ({
+  readState: (app) => app.issueWatcherState ?? {},
+  persistState: stateMock.persistState,
+}));
 vi.mock('./issueWatcher.js', () => issueWatcherMock);
 vi.mock('./prReviewerSecurity.js', () => securityMock);
 vi.mock('./modelAbuseGuard.js', () => guardMock);
 vi.mock('./cos/cosTaskStore.js', () => taskStoreMock);
 vi.mock('./cos/cosEvents.js', async (importActual) => ({ ...(await importActual()), emitLog: vi.fn() }));
 
+import { PR_ELIGIBILITY_EXAMPLE } from '../lib/prReviewReport.js';
+import { prompts } from './taskPromptDefaults/catalog/reviews.js';
 import {
   buildSecurityScanPipelineOutput,
   ensurePrReviewerPipeline,
@@ -61,7 +71,7 @@ function eligibilityTask(overrides = {}) {
       issueWatcher: {
         strictPullRequestCoverage: true,
         pullRequests: [{
-        number: 12,
+          number: 12,
           headSha: HEAD_SHA,
           contentFingerprint: CONTENT_FINGERPRINT,
           authorLogin: 'contributor',
@@ -169,6 +179,28 @@ describe('pr-reviewer eligibility output', () => {
     sweep.metadata.issueWatcher.pullRequests[0].eligibilityFacts = { ...targetedFacts, maintainerTargeted: false };
     const swept = await processTaskOutput({ appId: 'app-example', success: true, payload: decisionPayload(), task: sweep });
     expect(swept.taskMetadata.prReviewerEligibility.eligibleNumbers).toEqual([]);
+  });
+
+  it.each(['summary', 'reason'])('rejects the example %s regardless of case or surrounding whitespace', async (field) => {
+    const example = `  ${PR_ELIGIBILITY_EXAMPLE[field].toUpperCase()}  `;
+    const payload = decisionPayload();
+    if (field === 'reason') payload.decisions[0].reason = example;
+    const result = await processTaskOutput({
+      appId: 'app-example', success: true, payload, task: eligibilityTask(),
+      ...(field === 'summary' ? { summary: example } : {}),
+    });
+    expect(result).toMatchObject({ accepted: false, reason: 'eligibility-response-invalid' });
+    expect(result.taskMetadata).toBeUndefined();
+  });
+
+  it('shows a rejection at both levels of the prompt example', () => {
+    const template = prompts['pr-reviewer-eligibility'];
+    const start = template.indexOf('{\n  "summary":');
+    const end = template.indexOf('\n\nInclude one decision', start);
+    expect(JSON.parse(template.slice(start, end))).toMatchObject({
+      summary: PR_ELIGIBILITY_EXAMPLE.summary,
+      payload: { eligible: false, decisions: [{ eligible: false, reason: PR_ELIGIBILITY_EXAMPLE.reason }] },
+    });
   });
 
   it('returns only the eligible allowlist and carries the server facts into validation', async () => {
@@ -304,6 +336,7 @@ describe('pr-reviewer output routing', () => {
     expect(issueWatcherMock.processTaskOutput).toHaveBeenCalledWith({
       ...args,
       requireEligibilityFacts: true,
+      toolFreeReview: true,
     }, { execGh: expect.any(Function) });
   });
 
@@ -418,8 +451,11 @@ describe('runPrReviewerSecurityPreflight', () => {
 
   beforeEach(() => {
     reportInfrastructureFailure.mockClear();
+    clearIncidents.mockClear();
     publishConflictReview.mockReset();
     securityMock.listExternalOpenPullRequests.mockReset();
+    securityMock.eligibilityRejectionContentMatches.mockReset().mockResolvedValue(true);
+    stateMock.persistState.mockReset();
     securityMock.runPrReviewerSecurityScan.mockReset();
     securityMock.securityScanFingerprint.mockReset().mockReturnValue('scan-key-1');
     guardMock.writePublicReviewInputSnapshot.mockReset().mockResolvedValue(true);
@@ -436,6 +472,7 @@ describe('runPrReviewerSecurityPreflight', () => {
     expect(publishConflictReview).toHaveBeenCalledWith(expect.objectContaining({ app: APP, pr: expect.objectContaining({ number: 12, headRefOid: HEAD_12 }) }));
     expect(guardMock.writePublicReviewInputSnapshot).not.toHaveBeenCalled();
     expect(reportInfrastructureFailure).not.toHaveBeenCalled();
+    expect(clearIncidents).not.toHaveBeenCalled();
   });
 
   it.each([true, false])('never publishes uncertain assessment (operator feedback enabled: %s)', async (allowPatchFeedback) => {
@@ -475,6 +512,7 @@ describe('runPrReviewerSecurityPreflight', () => {
     expect(scanStart[1].detail).toBe('Screening 2 pull requests through the abuse guard');
     const scanDone = progress.mock.calls.find(([key, options]) => key === 'security-scan' && options?.status === 'done');
     expect(scanDone[1].detail).toBe('Scan findings — 2 screened, 1 flagged');
+    expect(clearIncidents).toHaveBeenCalledExactlyOnceWith('security-guard', APP.id);
   });
 
   it('names the single request a targeted run covers, and reports nothing when no card is watching', async () => {
@@ -516,6 +554,7 @@ describe('runPrReviewerSecurityPreflight', () => {
   it('lets an active churn park stop the run before the PR list or the scan is paid for', async () => {
     listed(externalPr(12, HEAD_12));
     const result = await runPrReviewerSecurityPreflight('pr-reviewer', APP, preflightMetadata(), null, schedule(true));
+    expect(clearIncidents).not.toHaveBeenCalled();
     expect(result).toEqual({ skipped: true, reason: 'parked' });
     expect(securityMock.listExternalOpenPullRequests).not.toHaveBeenCalled();
     expect(securityMock.runPrReviewerSecurityScan).not.toHaveBeenCalled();
@@ -572,6 +611,74 @@ describe('runPrReviewerSecurityPreflight', () => {
     const result = await runPrReviewerSecurityPreflight('pr-reviewer', APP, preflightMetadata(), null, schedule());
     expect(result).toEqual({ skipped: true, reason: 'security-scan-report-pending', task: pending });
     expect(securityMock.runPrReviewerSecurityScan).not.toHaveBeenCalled();
+  });
+
+  function appWithRejection() {
+    listed(externalPr(12, HEAD_12));
+    const app = { ...APP, issueWatcherState: {} };
+    stateMock.persistState.mockImplementation(async (_appId, patch) => {
+      Object.assign(app.issueWatcherState, patch(app.issueWatcherState));
+      return app;
+    });
+    return app;
+  }
+
+  async function reject(app) {
+    const task = eligibilityTask();
+    task.metadata.issueWatcher.repoFullName = 'example/app';
+    const payload = decisionPayload({ eligible: false });
+    payload.decisions[0].eligible = false;
+    const outcome = await processTaskOutput({ appId: app.id, success: true, payload, task });
+    expect(outcome).toMatchObject({ accepted: true, terminal: true });
+  }
+
+  it('remembers a validated rejection and skips an unchanged PR before the security scan', async () => {
+    const app = appWithRejection();
+    await reject(app);
+    expect(app.issueWatcherState.eligibilityRejections).toEqual([{
+      repoFullName: 'example/app', number: 12, headSha: HEAD_12, contentFingerprint: CONTENT_FINGERPRINT,
+      facts: { ...eligibleFacts, maintainerTargeted: false },
+    }]);
+    await expect(runPrReviewerSecurityPreflight('pr-reviewer', app, preflightMetadata()))
+      .resolves.toEqual({ skipped: true, reason: 'unchanged-eligibility-rejections' });
+    expect(securityMock.eligibilityRejectionContentMatches)
+      .toHaveBeenCalledWith(app, expect.any(Object), expect.objectContaining({ number: 12 }), CONTENT_FINGERPRINT);
+    expect(securityMock.runPrReviewerSecurityScan).not.toHaveBeenCalled();
+  });
+
+  it.each(['head', 'description', 'issue facts', 'closed'])('expires a rejection when the PR changes (%s)', async (change) => {
+    const app = appWithRejection();
+    await reject(app);
+    const pr = externalPr(12, HEAD_12);
+    if (change === 'head') pr.headRefOid = HEAD_13;
+    if (change === 'description') {
+      pr.body = 'Updated description';
+      securityMock.eligibilityRejectionContentMatches.mockResolvedValue(false);
+    }
+    if (change === 'issue facts') pr.eligibilityFacts = { ...eligibleFacts, openerAssignedIssueNumbers: [] };
+    listed(...(change === 'closed' ? [] : [pr]));
+    securityMock.runPrReviewerSecurityScan.mockResolvedValue(scanResult());
+
+    await runPrReviewerSecurityPreflight('pr-reviewer', app, preflightMetadata());
+
+    expect(app.issueWatcherState.eligibilityRejections).toEqual([]);
+    expect(securityMock.runPrReviewerSecurityScan).toHaveBeenCalledTimes(change === 'closed' ? 0 : 1);
+  });
+
+  it('evaluates a targeted PR despite its rejection and clears the rejection if it passes', async () => {
+    const app = appWithRejection();
+    await reject(app);
+    const reports = [report(12, HEAD_12, true)];
+    securityMock.runPrReviewerSecurityScan.mockResolvedValue(scanResult({ reports, reviewInputs: [reviewInput(12, HEAD_12)] }));
+    const metadata = preflightMetadata();
+    await expect(runPrReviewerSecurityPreflight('pr-reviewer', app, metadata, 12))
+      .resolves.toMatchObject({ skipped: false });
+    expect(securityMock.eligibilityRejectionContentMatches).not.toHaveBeenCalled();
+    expect(securityMock.runPrReviewerSecurityScan).toHaveBeenCalledTimes(1);
+    metadata.pipeline.currentStage = 1;
+    await expect(processTaskOutput({ appId: app.id, success: true, payload: decisionPayload(), task: { metadata } }))
+      .resolves.toMatchObject({ accepted: true, terminal: false });
+    expect(app.issueWatcherState.eligibilityRejections).toEqual([]);
   });
 
   it('narrows a targeted run to the one PR before the fingerprint and the scan, and waives its issue prerequisite', async () => {

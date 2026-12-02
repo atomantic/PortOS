@@ -37,19 +37,27 @@ import noteLinkify from '../../notes/noteLinkify.js';
 import NoteDetailPane from '../../notes/NoteDetailPane.jsx';
 import useVaultNote from '../../../hooks/useVaultNote.js';
 import MarkdownOutput from '../../cos/MarkdownOutput.jsx';
+import FullDiskAccessSteps from '../../ui/FullDiskAccessSteps';
 
-function UnavailableState({ title, message, onRetry }) {
+function UnavailableState({ title, message, onRetry, fullDiskAccess, retrying }) {
   return (
     <div role="alert" className="rounded-lg border border-port-error/40 bg-port-error/10 p-4 text-sm text-gray-300">
       <p className="font-medium text-port-error">{title}</p>
       <p className="mt-1 text-gray-400">{message}</p>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="mt-3 min-h-[44px] rounded bg-port-card px-3 text-port-accent hover:text-white"
-      >
-        Retry
-      </button>
+      {fullDiskAccess ? (
+        <div className="mt-3">
+          <FullDiskAccessSteps recheckFolderAccess target={fullDiskAccess} onRecheck={onRetry} rechecking={retrying} />
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={onRetry}
+          disabled={retrying}
+          className="mt-3 min-h-[44px] rounded bg-port-card px-3 text-port-accent hover:text-white"
+        >
+          Retry
+        </button>
+      )}
     </div>
   );
 }
@@ -68,7 +76,7 @@ export default function NotesTab() {
   const [addingVault, setAddingVault] = useState(false);
   const [customPath, setCustomPath] = useState('');
   const [vaultError, setVaultError] = useState(false);
-  const [detectError, setDetectError] = useState(false);
+  const [detectState, setDetectState] = useState({ status: 'idle' });
 
   // Notes state
   const [notes, setNotes] = useState([]);
@@ -79,7 +87,8 @@ export default function NotesTab() {
   const [skippedNotes, setSkippedNotes] = useState(0);
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
-  const [scanError, setScanError] = useState(false);
+  const [scanError, setScanError] = useState(null);
+  const scanFullDiskAccess = scanError?.code === 'MACOS_ACCESS_DENIED' ? scanError.context?.fullDiskAccess : null;
 
   // Note viewer/editor state
   const [noteContent, setNoteContent] = useState('');
@@ -161,7 +170,8 @@ export default function NotesTab() {
     setNewNotePath('');
     setCreating(false);
     setScanning(false);
-    setScanError(false);
+    setScanError(null);
+    setDetectState({ status: 'idle' });
   };
 
   const selectVault = (vaultId, options = {}) => {
@@ -226,11 +236,18 @@ export default function NotesTab() {
 
   const detectAvailableVaults = async () => {
     const scope = vaultScopeRef.current;
-    setDetectError(false);
-    const detected = await detectNotesVaults({ silent: true }).catch(() => null);
-    if (!isCurrentScope(scope)) return;
-    if (detected) setDetectedVaults(detected);
-    else setDetectError(true);
+    setDetectState(previous => ({ ...previous, status: 'loading' }));
+    try {
+      const detected = await detectNotesVaults({ silent: true });
+      if (!isCurrentScope(scope)) return;
+      if (!Array.isArray(detected)) throw new Error('Invalid vault detection result');
+      setDetectedVaults(detected);
+      setDetectState({ status: 'loaded' });
+    } catch (error) {
+      if (!isCurrentScope(scope)) return;
+      const fullDiskAccess = error?.code === 'MACOS_ACCESS_DENIED' ? error.context?.fullDiskAccess : null;
+      setDetectState({ status: 'error', fullDiskAccess });
+    }
   };
 
   const loadNotes = async () => {
@@ -239,15 +256,16 @@ export default function NotesTab() {
     const sequence = ++scanSeqRef.current;
     const requestKey = `${selectedVaultId}\u0000${folderFilter}`;
     setScanning(true);
-    setScanError(false);
-    const data = await scanNotesVault(selectedVaultId, { folder: folderFilter, limit: 500, silent: true }).catch(() => null);
+    const { data, error } = await scanNotesVault(selectedVaultId, { folder: folderFilter, limit: 500, silent: true })
+      .then(data => ({ data }), error => ({ error }));
     if (!isCurrentScope(scope) || sequence !== scanSeqRef.current) return;
     if (data) {
       setNotes(data.notes);
       setNotesKey(requestKey);
       setTotalNotes(data.total);
       setSkippedNotes(data.skippedUnavailable || 0);
-    } else setScanError(true);
+    }
+    setScanError(data ? null : error ?? new Error('The vault scan did not complete.'));
     setScanning(false);
   };
 
@@ -261,7 +279,7 @@ export default function NotesTab() {
   const loadTags = async () => {
     if (!selectedVaultId) return;
     const scope = vaultScopeRef.current;
-    const data = await getNotesVaultTags(selectedVaultId).catch(() => null);
+    const data = await getNotesVaultTags(selectedVaultId, { silent: true }).catch(() => null);
     if (isCurrentScope(scope) && data?.tags) setTags(data.tags);
   };
 
@@ -431,6 +449,7 @@ export default function NotesTab() {
       <div className="h-full overflow-y-auto p-3 sm:p-4">
         <VaultSetup
           detectedVaults={detectedVaults}
+          detectState={detectState}
           vaults={vaults}
           customPath={customPath}
           setCustomPath={setCustomPath}
@@ -439,13 +458,6 @@ export default function NotesTab() {
           onDetect={detectAvailableVaults}
           onClose={() => setShowVaultSetup(false)}
         />
-        {detectError && (
-          <UnavailableState
-            title="Vault detection is unavailable"
-            message="No result is shown because the iCloud scan did not complete."
-            onRetry={detectAvailableVaults}
-          />
-        )}
       </div>
     );
   }
@@ -613,8 +625,12 @@ export default function NotesTab() {
         {scanError && (
           <UnavailableState
             title="Notes are unavailable"
-            message={hasCurrentNotes && notes.length > 0 ? 'Showing the last successful scan. Retry when the vault is reachable.' : 'The vault scan did not complete, so an empty list is not being shown.'}
+            message={scanFullDiskAccess ? scanError.message : hasCurrentNotes && notes.length > 0
+              ? 'Showing the last successful scan. Retry when the vault is reachable.'
+              : 'The vault scan did not complete, so an empty list is not being shown.'}
             onRetry={loadNotes}
+            fullDiskAccess={scanFullDiskAccess}
+            retrying={scanning}
           />
         )}
         {searchError && (
@@ -730,7 +746,7 @@ function LinkSection({ icon, label, items, getKey, getLabel, onClickItem }) {
   );
 }
 
-function VaultSetup({ detectedVaults, vaults, customPath, setCustomPath, adding, onAdd, onDetect, onClose }) {
+function VaultSetup({ detectedVaults, detectState, vaults, customPath, setCustomPath, adding, onAdd, onDetect, onClose }) {
   return (
     <div className="max-w-2xl mx-auto space-y-6">
       <div className="flex items-center justify-between">
@@ -801,7 +817,20 @@ function VaultSetup({ detectedVaults, vaults, customPath, setCustomPath, adding,
         </div>
       )}
 
-      {detectedVaults.length === 0 && vaults.length === 0 && (
+      {detectState.fullDiskAccess ? (
+        <div className="space-y-3 rounded-lg bg-port-card p-4 text-sm">
+          <p role="alert" className="text-port-warning">macOS denied access to the Obsidian iCloud folder.</p>
+          <FullDiskAccessSteps recheckFolderAccess target={detectState.fullDiskAccess} onRecheck={onDetect} rechecking={detectState.status === 'loading'} />
+        </div>
+      ) : detectState.status === 'loading' ? (
+        <BrailleSpinner text="Detecting Obsidian vaults…" />
+      ) : detectState.status === 'error' ? (
+        <UnavailableState
+          title="Vault detection is unavailable"
+          message="The iCloud scan did not complete."
+          onRetry={onDetect}
+        />
+      ) : detectState.status === 'loaded' && detectedVaults.length === 0 && vaults.length === 0 && (
         <div className="p-4 rounded-lg bg-port-card border border-port-border text-center">
           <p className="text-gray-400 text-sm mb-2">No Obsidian vaults found in iCloud.</p>
           <button

@@ -48,7 +48,7 @@ export default function BrowserPage() {
   const [navUrl, setNavUrl] = useState('');
   const [showDownloads, setShowDownloads] = useState(true);
   const fetchLogs = useCallback(async () => {
-    const data = await getBrowserLogs(100).catch(() => null);
+    const data = await getBrowserLogs(100, { silent: true }).catch(() => null);
     if (data) {
       const combined = [data.stdout, data.stderr].filter(Boolean).join('\n');
       setLogs(combined || '(no logs)');
@@ -58,7 +58,7 @@ export default function BrowserPage() {
   // Load config when settings panel opens
   useEffect(() => {
     if (showConfig && !config) {
-      getBrowserConfig().then(c => {
+      getBrowserConfig({ silent: true }).then(c => {
         setConfig(c);
         setConfigDraft(c);
       }).catch(err => console.warn('load browser config:', err?.message ?? String(err)));
@@ -179,6 +179,7 @@ export default function BrowserPage() {
 
   const isRunning = status?.process?.status === 'online';
   const isConnected = status?.connected;
+  const awaitingStatus = loading && !status;
 
   return (
     <div className="flex h-full flex-col">
@@ -280,8 +281,8 @@ export default function BrowserPage() {
           )}
           <BrowserStatusCard status={status} isRunning={isRunning} isConnected={isConnected} loading={loading} />
           {/* Navigate to URL */}
-          {isConnected && (
-            <div className="bg-port-card border border-port-border rounded-xl p-5">
+          {(isConnected || awaitingStatus) && (
+            <div className={`bg-port-card border border-port-border rounded-xl p-5 ${awaitingStatus ? 'invisible' : ''}`} inert={awaitingStatus}>
               <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
                 <ExternalLink size={20} className="text-port-accent" />
                 Open URL

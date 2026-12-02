@@ -1,7 +1,6 @@
 """Prepare AvatarForcing inference and optionally render an offline diagnostics clip."""
 
 import argparse
-import math
 import os
 import subprocess
 import tempfile
@@ -11,33 +10,16 @@ from pathlib import Path
 import numpy as np
 import torch
 from safetensors.torch import load_file
-from scipy.io import wavfile
-from scipy.signal import resample_poly
-from transformers import Wav2Vec2Model
 
 from appearance import decode, encode, project_motion
+from audio_io import read_mono, write_pcm16
 from motion import FRAMES_PER_SECOND, SAMPLE_RATE, WINDOW, audio_latents, idle_blocks, sample
 from still import tensor_image
+from wav2vec2 import load_wav2vec2
 
 
 def read_wave(path, duration):
-    rate, data = wavfile.read(path)
-    if not 8_000 <= rate <= 192_000 or not data.size or data.shape[0] < rate // 10:
-        raise ValueError("Expected at least 100 ms of WAV audio at a supported sample rate")
-    data = data[:int(rate * duration)]
-    dtype = data.dtype
-    if dtype == np.uint8:
-        data = (data.astype(np.float32) - 128) / 128
-    elif np.issubdtype(dtype, np.signedinteger):
-        data = data.astype(np.float32) / -np.iinfo(dtype).min
-    else:
-        data = data.astype(np.float32)
-    if data.ndim == 2:
-        data = data.mean(axis=1)
-    if not np.isfinite(data).all():
-        raise ValueError("Audio contains invalid samples")
-    divisor = math.gcd(rate, SAMPLE_RATE)
-    return resample_poly(data, SAMPLE_RATE // divisor, rate // divisor).astype(np.float32)
+    return read_mono(path, duration, SAMPLE_RATE)
 
 
 def runtime_weights(root, name, device, dtype):
@@ -56,15 +38,14 @@ def prepare(args, log=print):
     start = time.perf_counter()
     appearance = runtime_weights(args.weights, "motion_autoencoder", args.device, dtype)
     motion = runtime_weights(args.weights, "flow_transformer", args.device, dtype)
-    model = Wav2Vec2Model.from_pretrained(args.weights / "audio", local_files_only=True,
-                                         trust_remote_code=False, use_safetensors=True).eval().to(args.device)
+    audio_weights = load_wav2vec2(args.weights / "audio", args.device)
     log(f"Offline models loaded in {time.perf_counter() - start:.2f}s.", flush=True)
     reference = tensor_image(args.portrait, args.device).to(dtype)
     identity, pyramid = encode(reference, appearance)
     initial_motion = project_motion(identity, appearance)
     torch.mps.synchronize() if args.device == "mps" else None
     log(f"Models and portrait ready in {time.perf_counter() - start:.2f}s.", flush=True)
-    return appearance, motion, model, identity, pyramid, initial_motion
+    return appearance, motion, audio_weights, identity, pyramid, initial_motion
 
 
 def decode_blocks(blocks, appearance, identity, pyramid, frame_batch, cancelled):
@@ -82,27 +63,27 @@ def decode_blocks(blocks, appearance, identity, pyramid, frame_batch, cancelled)
 @torch.inference_mode()
 def with_portrait(prepared, source, args):
     """Re-encode the identity the model animates from another portrait, reusing the loaded weights."""
-    appearance, motion, model, _, _, _ = prepared
+    appearance, motion, audio_weights, _, _, _ = prepared
     dtype = torch.float16 if args.half else torch.float32
     identity, pyramid = encode(tensor_image(source, args.device).to(dtype), appearance)
     initial_motion = project_motion(identity, appearance)
     if not identity.isfinite().all().item():
         raise ValueError("Portrait produced a nonfinite identity")
-    return appearance, motion, model, identity, pyramid, initial_motion
+    return appearance, motion, audio_weights, identity, pyramid, initial_motion
 
 
 @torch.inference_mode()
 def prepare_silence(prepared, args):
-    _, motion, model, _, _, _ = prepared
+    _, motion, audio_weights, _, _, _ = prepared
     zeros = torch.zeros((1, SAMPLE_RATE * WINDOW // FRAMES_PER_SECOND), dtype=torch.float32, device=args.device)
-    return audio_latents(model, zeros, motion)[:, :WINDOW]
+    return audio_latents(audio_weights, zeros, motion)[:, :WINDOW]
 
 
 @torch.inference_mode()
 def frames(prepared, audio, args, cancelled=lambda: False, state=None, on_state=None):
-    appearance, motion, model, identity, pyramid, initial_motion = prepared
+    appearance, motion, audio_weights, identity, pyramid, initial_motion = prepared
     normalized = (audio - audio.mean()) / np.sqrt(audio.var() + 1e-7)
-    conditioning = audio_latents(model, torch.from_numpy(normalized)[None].to(args.device), motion)
+    conditioning = audio_latents(audio_weights, torch.from_numpy(normalized)[None].to(args.device), motion)
     blocks = sample(motion, conditioning, initial_motion, steps=args.steps, seed=args.seed,
                     cancelled=cancelled, state=state, on_state=on_state)
     yield from decode_blocks(blocks, appearance, identity, pyramid, args.frame_batch, cancelled)
@@ -126,7 +107,7 @@ def render(args, prepared, output):
     with tempfile.TemporaryDirectory(prefix=".render-", dir=output.parent) as dirname:
         staging = Path(dirname) / "output.mp4"
         narration = Path(dirname) / "audio.wav"
-        wavfile.write(narration, SAMPLE_RATE, (audio.clip(-1, 1) * 32767).astype(np.int16))
+        write_pcm16(narration, SAMPLE_RATE, audio)
         ffmpeg = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
                   "-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "512x512",
                   "-framerate", str(FRAMES_PER_SECOND), "-i", "pipe:0", "-i", str(narration),

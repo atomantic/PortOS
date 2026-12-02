@@ -6,11 +6,14 @@ import { modelCapabilityInfo } from '../../utils/providers.js';
 import ModelCapabilitySummary from '../models/ModelCapabilitySummary.jsx';
 import ProviderModelSelector from '../ProviderModelSelector';
 import toast from '../ui/Toast';
+import { mindProviderSelectionPolicy } from '../../lib/mindThinkingPresets.js';
+import { supportsToolFreeOneShot, supportsStrictToolFreeOneShot } from '../../utils/providerSelection.js';
 import LocalPersistentMindSetupCard from '../settings/LocalPersistentMindSetupCard.jsx';
 
 const DEFAULT_PROFILE = {
   schemaVersion: 1,
   enabled: false,
+  allowSandboxedProviderTools: false,
   providerId: '',
   model: '',
   effort: '',
@@ -19,15 +22,17 @@ const DEFAULT_PROFILE = {
 };
 
 const WAKE_INTERVAL_OPTIONS = [
-  [5, 'Every 5 minutes'],
-  [15, 'Every 15 minutes'],
-  [30, 'Every 30 minutes'],
-  [60, 'Every hour'],
-  [120, 'Every 2 hours'],
-  [240, 'Every 4 hours'],
-  [480, 'Every 8 hours'],
-  [1_440, 'Every day'],
-  [10_080, 'Every week'],
+  [0, 'Continuous (no delay)'],
+  [1, 'Up to 1 minute after each turn'],
+  [5, 'Up to 5 minutes after each turn'],
+  [15, 'Up to 15 minutes after each turn'],
+  [30, 'Up to 30 minutes after each turn'],
+  [60, 'Up to 1 hour after each turn'],
+  [120, 'Up to 2 hours after each turn'],
+  [240, 'Up to 4 hours after each turn'],
+  [480, 'Up to 8 hours after each turn'],
+  [1_440, 'Up to 1 day after each turn'],
+  [10_080, 'Up to 1 week after each turn'],
 ];
 
 const normalizeProfile = (profile) => ({
@@ -46,9 +51,11 @@ export default function PersistentMindProfileControls({
 }) {
   const enabledId = useId();
   const wakeIntervalId = useId();
+  const providerToolsId = useId();
   const {
     providers,
     availableModels,
+    retry: reloadProviders,
     setSelectedProviderId,
     setSelectedModel,
   } = useProviderModels({ allowDefault: true, withEffort: true, silent: true });
@@ -72,13 +79,9 @@ export default function PersistentMindProfileControls({
     recommendations,
     loading: localModelsLoading,
   });
-  const harness = selectedProvider?.type === 'api'
-    ? { label: 'Direct API · recommended', tone: 'border-port-success/30 bg-port-success/10 text-port-success', detail: 'Best reliability for an always-on mind: structured HTTP, clean cancellation, and no terminal state. Ollama, llama.cpp, LM Studio, vLLM, and compatible cloud endpoints use this lane.' }
-    : selectedProvider?.type === 'cli'
-      ? { label: 'Headless CLI · supported', tone: 'border-port-accent/30 bg-port-accent/10 text-port-accent', detail: 'Runs with the vendor shell and file tools disabled, so only a CLI with an enforced tool-free mode (such as Claude Code or Grok) can be saved here. A good option when the vendor CLI owns authentication or model access, with more startup overhead than a direct API.' }
-      : selectedProvider?.type === 'tui'
-        ? { label: 'Interactive TUI · unavailable', tone: 'border-port-error/30 bg-port-error/10 text-port-error', detail: 'An interactive TUI cannot run without host shell and file tools, and the mind reads third-party text unattended. Choose an API provider or a tool-free CLI such as Claude Code or Grok.' }
-        : null;
+  const selectionPolicy = mindProviderSelectionPolicy(draft.allowSandboxedProviderTools);
+  const blockedProvider = selectedProvider && !selectionPolicy.provider(selectedProvider);
+  const readOnlyProvider = supportsToolFreeOneShot(selectedProvider) && !supportsStrictToolFreeOneShot(selectedProvider);
 
   // The provider hook memoizes its setters in production, but simple host-page
   // test mocks may return fresh functions every render. This effect describes
@@ -100,6 +103,7 @@ export default function PersistentMindProfileControls({
   }, [
     profile?.schemaVersion,
     profile?.enabled,
+    profile?.allowSandboxedProviderTools,
     profile?.providerId,
     profile?.model,
     profile?.effort,
@@ -157,9 +161,10 @@ export default function PersistentMindProfileControls({
 
   return (
     <div className="space-y-3">
-      <LocalPersistentMindSetupCard
+      {!disabled && !draft.providerId && !draft.model && <LocalPersistentMindSetupCard
         compact
         onApplied={(result) => {
+          if (result?.providerId) void reloadProviders();
           if (!result?.profile) return;
           const next = normalizeProfile(result.profile);
           draftRef.current = next;
@@ -169,7 +174,7 @@ export default function PersistentMindProfileControls({
           setSelectedModel(next.model);
           onSaved?.(next);
         }}
-      />
+      />}
       <div className="flex items-start justify-between gap-4">
         <div>
           <label htmlFor={enabledId} className="text-sm text-port-text">Enable persistent mind profile</label>
@@ -186,8 +191,27 @@ export default function PersistentMindProfileControls({
           className="mt-1 h-4 w-4 accent-port-accent disabled:opacity-50"
         />
       </div>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <label htmlFor={providerToolsId} className="text-sm text-port-text">Allow read-only provider tools</label>
+          <p id={`${providerToolsId}-help`} className="mt-0.5 text-xs text-port-text-muted">
+            Include sandboxed CLI providers such as Codex CLI. They can read accessible local files during unattended turns and include their contents in replies.
+          </p>
+        </div>
+        <input
+          id={providerToolsId}
+          aria-describedby={`${providerToolsId}-help`}
+          type="checkbox"
+          checked={draft.allowSandboxedProviderTools}
+          disabled={disabled || saving}
+          onChange={(event) => save({ allowSandboxedProviderTools: event.target.checked })}
+          className="mt-1 h-4 w-4 accent-port-accent disabled:opacity-50"
+        />
+      </div>
       <ProviderModelSelector
         providers={providers}
+        selectionPolicy={selectionPolicy}
+        modelDisabled={Boolean(blockedProvider)}
         selectedProviderId={draft.providerId}
         selectedModel={draft.model}
         availableModels={availableModels}
@@ -214,18 +238,21 @@ export default function PersistentMindProfileControls({
         <label htmlFor={wakeIntervalId} className="block text-sm font-medium text-port-text">Wake cadence</label>
         <select
           id={wakeIntervalId}
+          aria-describedby={`${wakeIntervalId}-help`}
           value={draft.wakeIntervalMinutes}
           disabled={disabled || saving || !draft.enabled}
           onChange={(event) => save({ wakeIntervalMinutes: Number(event.target.value) })}
           className="mt-1 w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text disabled:cursor-not-allowed disabled:opacity-50"
         >
           {!WAKE_INTERVAL_OPTIONS.some(([minutes]) => minutes === draft.wakeIntervalMinutes) && (
-            <option value={draft.wakeIntervalMinutes}>Every {draft.wakeIntervalMinutes} minutes</option>
+            <option value={draft.wakeIntervalMinutes}>Up to {draft.wakeIntervalMinutes} minutes after each turn</option>
           )}
           {WAKE_INTERVAL_OPTIONS.map(([minutes, label]) => <option key={minutes} value={minutes}>{label}</option>)}
         </select>
-        <p className="mt-1 text-xs text-port-text-muted">
-          Messages wake the mind immediately. This is the maximum quiet time between self-directed thoughts; the mind can ask to wake sooner, and shorter intervals use the selected provider more often.
+        <p id={`${wakeIntervalId}-help`} className="mt-1 text-xs text-port-text-muted">
+          The wait starts when the previous turn finishes. Continuous makes the next self-directed turn eligible immediately.
+          With a timed setting, the mind can request an earlier wake. Queued messages can also wake it early.
+          Shorter waits use the selected provider more often.
         </p>
       </div>
       <ModelCapabilitySummary
@@ -233,11 +260,12 @@ export default function PersistentMindProfileControls({
         model={capabilityModel}
         {...capabilityInfo}
       />
-      {harness && (
-        <div className={`rounded border px-3 py-2 text-xs ${harness.tone}`}>
-          <p className="font-semibold">{harness.label}</p>
-          <p className="mt-0.5">{harness.detail}</p>
-        </div>
+      {blockedProvider && (
+        <p role="status" className="rounded border border-port-error/30 bg-port-error/10 px-3 py-2 text-xs text-port-error">
+          {readOnlyProvider
+            ? 'The saved provider requires read-only provider tools. Enable them above or choose another provider.'
+            : 'The saved provider cannot run in a supported unattended mode. Choose another provider.'}
+        </p>
       )}
       <p className="text-xs text-port-text-muted">
         Thinking effort appears when the selected provider and model support it. An unavailable or invalid pin pauses the mind instead of falling back; agent-task authority is granted separately below.

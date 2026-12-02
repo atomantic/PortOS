@@ -19,9 +19,11 @@ import {
   SERVER_HEAVY_SHARD_OWNERS, recordTestMemo, seedVitestDependencies, serverShardSlice, vitestDependenciesPath, vitestShardHashInput, vitestShardRange, vitestShardSlice, writeSelectionFile,
 } from './testMemoRunner.js';
 import { EXCLUSIVE_CAPTURE_TESTS, EXCLUSIVE_TESTS, vitestCaptureProjects } from '../vitestCiPool.js';
-import { computeTestMemoKeys, createDiskFs } from './testMemo.js';
+import { computeTestMemoKeys } from './testMemo/analyzer.js';
+import { createDiskFs } from './testMemo.js';
 import { readMemoEntry, readMemoRecord, writeMemoEntry, writeMemoRecord } from './testMemoStore.js';
-import { FULL_SUITE_SHARDS, buildCiTestPlan, shardIndexes } from '../ci-test-plan.js';
+import { FULL_SUITE_SHARDS, shardIndexes } from './ciPlanOutput.js';
+import { buildCiTestPlan } from '../ci-test-plan.js';
 import { browserProfileAcceptedVerdicts, browserTestProfileArgs } from './browserTestProfiles.js';
 import { BROWSER_SUITES, browserShardSlice } from './browserSuites.js';
 import { getAlwaysRunTests } from './ciPlanRules.js';

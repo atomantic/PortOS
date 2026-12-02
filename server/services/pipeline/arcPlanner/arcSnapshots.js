@@ -1,5 +1,8 @@
 // Captures and restores the series and episode fields an arc resolution can change.
 
+import { isDeepStrictEqual } from 'node:util';
+import { sanitizeArc } from '../../../lib/storyArc.js';
+import { SERIES_REPAIR_LISTS, rewindRepairFields } from '../repairRollback.js';
 import { getSeries, updateSeries } from '../series.js';
 import { listIssuesForSeries, recomputeIssueNumbersForSeries, updateIssue, updateStagesWithLatest } from '../issues.js';
 import { emitRecordUpdated, withReexportSuppressed } from '../../sharing/recordEvents.js';
@@ -88,24 +91,9 @@ export async function snapshotArcState(seriesId) {
  * damage because a lock flipped mid-run would strand the user with the damage.
  * A locked `idea` stage IS skipped — the resolve pass never touched it.
  *
- * `options.episodeEdits` is the round's exact mutation manifest (see
- * `resolvedEpisodeEdits`): pass it and only those episodes' recorded idea and
- * metadata changes are eligible, and only while the value the resolver wrote is still the one
- * standing — "differs from the snapshot" was never proof the round owned the
- * difference. Two deliberate limits on that:
- *   - Volume reassignment is never manifest-gated. The volume list is being
- *     restored wholesale, so an episode left pointing at a volume that is about
- *     to disappear would be stranded.
- *   - Neither are the arc, character arcs and volume records themselves. Nothing
- *     records what the resolver wrote at that altitude, and a non-spine round is
- *     expected to rewrite all three, so the false-revert exposure is small — but
- *     it is the same reasoning, and closing it needs a manifest one level up.
- *
- * Omit `episodeEdits` and every differing episode is restored. The one caller
- * that still wants that is `restoreFoundationState`, which verifies its own
- * restore fidelity by diffing episodes wholesale. Both rollback loops that judge
- * a round by re-verifying it — the arc gate and the foundation gate's structure
- * repair — pass a manifest.
+ * `episodeEdits` and `seriesWrites` describe writes the resolver actually
+ * committed. Revert them only while their written values still stand.
+ * Calls without a manifest retain the exact-checkpoint restore contract.
  *
  * Callers must re-verify after every resolve so they can distinguish a
  * regressive round from a good one. The arc convergence loop uses this to keep
@@ -113,7 +101,7 @@ export async function snapshotArcState(seriesId) {
  * the pre-repair plan when its bounded verify/correct pass is still blocked.
  * The manual `/arc/resolve` route remains an explicit unguarded user edit.
  */
-export async function restoreArcState(seriesId, snapshot, { episodeEdits = null } = {}) {
+export async function restoreArcState(seriesId, snapshot, { episodeEdits = null, seriesWrites = null } = {}) {
   if (!snapshot || snapshot.seriesId !== seriesId || !Array.isArray(snapshot.episodes)) {
     return { restored: false, episodesRestored: 0, reassignedIssueCount: 0 };
   }
@@ -141,12 +129,20 @@ export async function restoreArcState(seriesId, snapshot, { episodeEdits = null 
   const stageUpdates = [];
   const metadataUpdates = [];
   const reassign = [];
+  const skipped = new Set();
+  const seasonMoves = (seriesWrites || []).flatMap((write) => write.seasonMoves || []).reverse();
+  const moveTargets = new Map();
+  for (const { issueId, before, written } of seasonMoves) {
+    const current = moveTargets.has(issueId) ? moveTargets.get(issueId) : byId.get(issueId)?.seasonId ?? null;
+    if (current === written && byId.has(issueId)) moveTargets.set(issueId, before);
+  }
+  const occupiedSeasons = new Set(issues.filter((issue) => !moveTargets.has(issue.id)).map((issue) => issue.seasonId));
   for (const snap of snapshot.episodes) {
     const cur = byId.get(snap.id);
     // Gone since the snapshot — nothing to restore onto (auto-resolve never
     // deletes issues, so this is a concurrent user edit, not the round).
     if (!cur) continue;
-    if ((cur.seasonId ?? null) !== snap.seasonId) reassign.push(snap);
+    if (!seriesWrites && (cur.seasonId ?? null) !== snap.seasonId) reassign.push(snap);
     if (cur.stages?.idea?.locked === true) continue;
     const idea = ideaSnapshotOf(cur.stages?.idea);
     const owned = ownedEdits?.get(snap.id);
@@ -183,12 +179,47 @@ export async function restoreArcState(seriesId, snapshot, { episodeEdits = null 
   // Same write ordering as `commitSeasonsWithRemap`: seasons first, so a crash
   // between writes can't leave an issue pointing at a volume that isn't in
   // `series.seasons[]`.
+  const mismatchedFields = [];
   await withReexportSuppressed('series', seriesId, async () => {
-    await updateSeries(seriesId, {
-      arc: { ...snapshot.arc, seriesDesign: (await getSeries(seriesId)).arc?.seriesDesign },
-      seasons: snapshot.seasons,
-      ...(Array.isArray(snapshot.characterArcs) ? { characterArcs: snapshot.characterArcs } : {}),
+    let expected;
+    const updated = await updateSeries(seriesId, (latest) => {
+      if (!seriesWrites) {
+        return {
+          arc: { ...snapshot.arc, seriesDesign: latest.arc?.seriesDesign },
+          seasons: snapshot.seasons,
+          ...(Array.isArray(snapshot.characterArcs) ? { characterArcs: snapshot.characterArcs } : {}),
+        };
+      }
+      const patch = rewindRepairFields(latest, seriesWrites, {
+        fields: ['seasons', 'characterArcs'],
+        lists: {
+          ...SERIES_REPAIR_LISTS,
+          seasons: { ...SERIES_REPAIR_LISTS.seasons, canRemove: (id) => !occupiedSeasons.has(id) },
+        },
+        skipped,
+      });
+      const arcWrites = seriesWrites.map(({ before, written }) => ({
+        before: before.arc || {}, written: written.arc || {},
+      }));
+      const arcFields = new Set(arcWrites.flatMap(({ before, written }) => [...Object.keys(before), ...Object.keys(written)]));
+      arcFields.delete('seriesDesign');
+      const arcPatch = rewindRepairFields(latest.arc || {}, arcWrites, {
+        fields: [...arcFields], skipped, prefix: 'arc.',
+      });
+      if (Object.keys(arcPatch).length) patch.arc = sanitizeArc({ ...latest.arc, ...arcPatch });
+      expected = patch;
+      return Object.keys(patch).length ? patch : null;
     });
+    for (const [field, value] of Object.entries(expected || {})) {
+      if (!isDeepStrictEqual(updated[field], value)) mismatchedFields.push(field);
+    }
+    if (seriesWrites && moveTargets.size) {
+      const validIds = new Set(updated.seasons.map((season) => season.id));
+      for (const [id, seasonId] of moveTargets) {
+        if (validIds.has(seasonId) && byId.get(id).seasonId !== seasonId) reassign.push({ id, seasonId });
+        else if (!validIds.has(byId.get(id).seasonId)) reassign.push({ id, seasonId: null });
+      }
+    }
     for (const snap of reassign) {
       await updateIssue(snap.id, { seasonId: snap.seasonId }, { skipRenumber: true });
     }
@@ -199,5 +230,9 @@ export async function restoreArcState(seriesId, snapshot, { episodeEdits = null 
   emitRecordUpdated('series', seriesId);
   console.log(`↩️ arc-resolve: reverted a regressive round for series ${seriesId.slice(0, 12)} — ${stageUpdates.length} episode synopsis(es), ${reassign.length} reassignment(s)`);
   const episodesRestored = new Set([...stageUpdates, ...metadataUpdates].map((entry) => entry.issueId)).size;
-  return { restored: true, episodesRestored, reassignedIssueCount: reassign.length };
+  const skippedFields = [...skipped];
+  if (skippedFields.length) console.log(`↩️ arc-resolve: rollback preserved concurrent edits to ${skippedFields.join(', ')}`);
+  const restored = mismatchedFields.length === 0;
+  const checkpointMatched = restored && (!seriesWrites || isDeepStrictEqual(snapshot, await snapshotArcState(seriesId)));
+  return { restored, episodesRestored, reassignedIssueCount: reassign.length, skippedFields, mismatchedFields, checkpointMatched };
 }

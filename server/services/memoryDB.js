@@ -310,6 +310,7 @@ export async function upsertBrainMemory(key, data, embedding = null, legacyId = 
  * Read a memory without loading its embedding or recording access.
  */
 export async function peekMemory(id) {
+  if (!UUID_RE.test(id)) return null;
   const result = await query(`SELECT ${MEMORY_READ_COLUMNS} FROM memories WHERE id = $1`, [id]);
   if (result.rows.length === 0) return null;
   return rowToMemory(result.rows[0]);
@@ -350,6 +351,7 @@ export async function recordMemoryAccess(ids) {
 }
 
 export async function getMemory(id) {
+  if (!UUID_RE.test(id)) return null;
   const result = await query(`SELECT ${MEMORY_READ_COLUMNS}, embedding FROM memories WHERE id = $1`, [id]);
   if (result.rows.length === 0) return null;
 
@@ -380,6 +382,7 @@ export async function getMemory(id) {
 
 // Historical rows describe the text replaced at createdAt; current lives in memories.
 export async function getMemoryVersions(id, { limit = 20, offset = 0 } = {}) {
+  if (!UUID_RE.test(id)) return [];
   const result = await query(
     'SELECT version, changed_by AS "changedBy", change_reason AS "changeReason", created_at AS "createdAt" FROM memory_versions WHERE memory_id = $1 ORDER BY version DESC LIMIT $2 OFFSET $3',
     [id, limit, offset]
@@ -388,6 +391,7 @@ export async function getMemoryVersions(id, { limit = 20, offset = 0 } = {}) {
 }
 
 export async function getMemoryVersion(id, version) {
+  if (!UUID_RE.test(id)) return null;
   const { rows: [current] } = await query(
     `SELECT ${MEMORY_READ_COLUMNS}, embedding FROM memories WHERE id = $1 AND version = $2`, [id, version]
   );
@@ -559,6 +563,7 @@ async function updateMemoryWithClient(client, id, updates, authority) {
 }
 
 export async function updateMemory(id, updates, authority) {
+  if (!UUID_RE.test(id)) return null;
   const memory = await withTransaction(client => updateMemoryWithClient(client, id, updates, authority));
   if (!memory) return null;
 
@@ -572,6 +577,7 @@ export async function updateMemory(id, updates, authority) {
  * Update a memory's embedding
  */
 export async function updateMemoryEmbedding(id, embedding) {
+  if (!UUID_RE.test(id)) return null;
   const embeddingCol = await embeddingColumns(embedding);
   const result = await query(
     `UPDATE memories SET embedding = $1, embedding_model = $2 WHERE id = $3 RETURNING *`,
@@ -591,6 +597,8 @@ export async function updateMemoryEmbedding(id, embedding) {
  * Archive a memory: mark it archived; the row and embedding stay, so it is restorable.
  */
 async function retireMemory(id, { reason, supersededBy, authority }, expectedStatus) {
+  if (!UUID_RE.test(id)) return { success: false, error: 'Memory not found' };
+  if (supersededBy && !UUID_RE.test(supersededBy)) throw new ServerError('Replacement memory not found', { status: 404 });
   if (supersededBy === id) throw new ServerError('A memory cannot replace itself', { status: 400 });
   return withTransaction(async client => {
     const ids = supersededBy ? [id, supersededBy].sort() : [id];
@@ -623,6 +631,7 @@ export async function archiveMemory(id, options = {}) {
  * Purge a memory: DELETE the row (cascades to memory_links) and its embedding. Not restorable.
  */
 export async function purgeMemory(id) {
+  if (!UUID_RE.test(id)) throw new ServerError('Memory not found', { status: 404 });
   const removed = await withTransaction(async client => {
     await lockPurgeMarkers(client);
     const { rows: [existing] } = await client.query('SELECT source_agent_id, tags FROM memories WHERE id = $1 FOR UPDATE', [id]);
@@ -644,6 +653,7 @@ export async function purgeMemory(id) {
  * Approve a pending memory
  */
 export async function approveMemory(id) {
+  if (!UUID_RE.test(id)) return { success: false, error: 'Memory not found' };
   const params = [id];
   const result = await query(
     `UPDATE memories SET status = 'active' WHERE id = $1 AND status = 'pending_approval' AND ${excludePersistentMindWhere(params)} RETURNING *`, params
@@ -992,34 +1002,108 @@ export async function getTags() {
 // Relationships
 // =============================================================================
 
-// Optional caller scope for getGraphData: absent (undefined/null) means the
-// whole CoS graph; an array — even an empty one — restricts output to edges
-// whose BOTH endpoints are in it. A non-UUID id can never name a memory row, so
-// dropping it before the ::uuid[] cast changes no result and avoids a cast error.
+const GRAPH_VECTOR_BUDGET_MB = 64;
+const GRAPH_VECTOR_BUDGET_BYTES = GRAPH_VECTOR_BUDGET_MB * 1024 ** 2;
+let graphSimilarityCache;
+let graphSimilarityPending;
+
+// A non-UUID cannot name a memory row. Canonicalize accepted UUIDs to match
+// the lowercase IDs returned by PostgreSQL.
 function graphScope(sourceIds) {
   if (sourceIds === undefined || sourceIds === null) return null;
   if (!Array.isArray(sourceIds)) throw new TypeError('getGraphData: sourceIds must be an array');
-  return [...new Set(sourceIds.filter(id => typeof id === 'string' && UUID_RE.test(id)))];
+  return new Set(sourceIds.filter(id => typeof id === 'string' && UUID_RE.test(id)).map(id => id.toLowerCase()));
+}
+
+const graphEdgeKey = (source, target) => [source, target].sort().join('-');
+
+async function computeGraphSimilarity(client, embeddedCount, scope) {
+  // Exact top-three scoring still does O(n²) distance work. For bounded graphs,
+  // unpack each stored vector once, avoiding repeated TOAST reads per candidate.
+  // A bare materialized embedding retains its external storage pointer; the
+  // real[] round trip forces an inline vector without changing its float values.
+  const vectorBytes = embeddedCount * DEFAULT_MEMORY_CONFIG.embeddingDimension * Float32Array.BYTES_PER_ELEMENT;
+  const materialize = vectorBytes <= GRAPH_VECTOR_BUDGET_BYTES;
+  if (materialize) await client.query(`SET LOCAL work_mem = '${GRAPH_VECTOR_BUDGET_MB}MB'`);
+  const relation = materialize ? 'active_embeddings' : 'memories';
+  // A cold scoped read scores only its own sources. Its targets are
+  // restricted after LIMIT so out-of-scope neighbours can still take a slot.
+  const { rows } = await client.query(`
+    ${materialize ? `WITH active_embeddings AS MATERIALIZED (
+      SELECT id, embedding::real[]::vector AS embedding
+      FROM memories WHERE embedding IS NOT NULL AND status = 'active'
+    )` : ''}
+    SELECT a.id AS source_id, b.id AS target_id,
+           1 - (a.embedding <=> b.embedding) AS similarity
+    FROM ${relation} a
+    CROSS JOIN LATERAL (
+      SELECT id, embedding
+      FROM ${relation}
+      WHERE id != a.id
+        ${materialize ? '' : "AND embedding IS NOT NULL AND status = 'active'"}
+      ORDER BY embedding <=> a.embedding
+      LIMIT 3
+    ) b
+    WHERE 1 - (a.embedding <=> b.embedding) >= 0.8
+      ${materialize ? '' : "AND a.embedding IS NOT NULL AND a.status = 'active'"}
+      ${scope ? 'AND a.id = ANY($1::uuid[]) AND b.id = ANY($1::uuid[])' : ''}
+  `, scope ? [[...scope]] : []);
+
+  const edges = new Map();
+  for (const { source_id: source, target_id: target, similarity } of rows) {
+    const key = graphEdgeKey(source, target);
+    if (!edges.has(key)) edges.set(key, { source, target, type: 'similar', weight: parseFloat(similarity) });
+  }
+  return edges;
+}
+
+function coversGraphScope(entry, token, scope) {
+  return entry?.token === token && (!entry.scope || (scope && scope.isSubsetOf(entry.scope)));
+}
+
+async function getGraphSimilarity(client, scope) {
+  // A federated write can change an embedding without moving max(updated_at),
+  // and a late commit can land below the latest visible sequence. Hash the
+  // embedded set’s revisions without detoasting the vectors.
+  // The relation OID changes when a snapshot restore recreates the table.
+  const { rows: [snapshot] } = await client.query(`
+    SELECT count(*) AS active_count, count(embedding) AS embedded_count,
+           max(updated_at)::text AS last_updated, 'memories'::regclass::oid AS relation_id,
+           md5(string_agg(sync_sequence::text, ',' ORDER BY sync_sequence)
+             FILTER (WHERE embedding IS NOT NULL)) AS revisions
+    FROM memories WHERE status = 'active'
+  `);
+  const token = JSON.stringify(snapshot);
+  while (!coversGraphScope(graphSimilarityCache, token, scope) && graphSimilarityPending) {
+    if (coversGraphScope(graphSimilarityPending, token, scope)) return graphSimilarityPending.promise;
+    // A miss outside the in-flight snapshot or scope waits its turn.
+    // Its transaction can still compute its own edges if the prior read fails.
+    await graphSimilarityPending.promise.catch(() => {});
+  }
+  if (coversGraphScope(graphSimilarityCache, token, scope)) return graphSimilarityCache.edges;
+
+  const promise = computeGraphSimilarity(client, Number(snapshot.embedded_count), scope).then(edges => {
+    graphSimilarityCache = { token, scope, edges };
+    return edges;
+  }).finally(() => {
+    graphSimilarityPending = undefined;
+  });
+  graphSimilarityPending = { token, scope, promise };
+  return promise;
 }
 
 /**
- * Get graph data for visualization.
- *
- * `sourceIds` (internal, optional) scopes the read to the records a caller can
- * actually display (#10953): nodes and explicit links are restricted to the
- * scope, and only scoped memories are scored as similarity SOURCES. The target
- * population, the global top-three cutoff, the threshold and the active-record
- * rules are unchanged, so an out-of-scope nearest neighbour still occupies its
- * slot — the scoped edges are exactly the full graph's edges with both
- * endpoints in scope. Omitted, the full graph is returned unchanged.
+ * Get graph data for visualization. When sourceIds is supplied (#10953), both
+ * endpoints of each returned edge must be in scope. Neighbours outside the
+ * scope still compete for the global top-three slots.
  */
 export async function getGraphData({ sourceIds } = {}) {
   const scope = graphScope(sourceIds);
-  if (scope && scope.length === 0) return { nodes: [], edges: [] };
-  const scopeParams = scope ? [scope] : [];
+  if (scope?.size === 0) return { nodes: [], edges: [] };
+  const scopeParams = scope ? [[...scope]] : [];
   return withTransaction(async (client) => {
-    // Admission and all graph reads must share a snapshot: a concurrent insert
-    // cannot grow the optimized projection beyond the node count checked here.
+    // Read the token, nodes, live links and any newly scored edges from one
+    // snapshot, so neither concurrent writes nor a cache hit can mix versions.
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
     // Build nodes
     const nodesResult = await client.query(`
@@ -1034,12 +1118,6 @@ export async function getGraphData({ sourceIds } = {}) {
       summary: r.summary,
       importance: r.importance
     }));
-
-    // The materialization bound counts EVERY active record, scoped or not: the
-    // CTE below still projects the whole active embedding population.
-    const activeCount = scope
-      ? (await client.query("SELECT count(*)::int AS count FROM memories WHERE status = 'active'")).rows[0].count
-      : nodes.length;
 
     // Build edges from explicit links
     // A symmetric 'related' pair is stored twice; keep one row per pair. Directed
@@ -1061,52 +1139,11 @@ export async function getGraphData({ sourceIds } = {}) {
       weight: 1.0
     }));
 
-    // Add similarity edges (top 3 per node, >= 0.8 similarity)
-    // Exact top-three scoring still does O(n²) distance work. For bounded graphs,
-    // unpack each stored vector once, avoiding repeated TOAST reads per candidate.
-    // A bare materialized embedding retains its external storage pointer; the
-    // real[] round trip forces an inline vector without changing its float values.
-    const materialize = activeCount <= 2048;
-    if (materialize) await client.query("SET LOCAL work_mem = '32MB'");
-    const relation = materialize ? 'active_embeddings' : 'memories';
-    const seenEdges = new Set(edges.map(e => [e.source, e.target].sort().join('-')));
-
-    // A scope restricts the OUTER sources before the lateral loop (so only M
-    // sources are scored against all N candidates) and filters targets only
-    // AFTER the LIMIT 3 — filtering candidates first would promote a fourth-
-    // ranked in-scope memory into a slot an out-of-scope neighbour holds.
-    const simResult = await client.query(`
-      ${materialize ? `WITH active_embeddings AS MATERIALIZED (
-        SELECT id, embedding::real[]::vector AS embedding
-        FROM memories WHERE embedding IS NOT NULL AND status = 'active'
-      )` : ''}
-      SELECT a.id AS source_id, b.id AS target_id,
-             1 - (a.embedding <=> b.embedding) AS similarity
-      FROM ${relation} a
-      CROSS JOIN LATERAL (
-        SELECT id, embedding
-        FROM ${relation}
-        WHERE id != a.id
-          ${materialize ? '' : "AND embedding IS NOT NULL AND status = 'active'"}
-        ORDER BY embedding <=> a.embedding
-        LIMIT 3
-      ) b
-      WHERE 1 - (a.embedding <=> b.embedding) >= 0.8
-        ${materialize ? '' : "AND a.embedding IS NOT NULL AND a.status = 'active'"}
-        ${scope ? 'AND a.id = ANY($1::uuid[]) AND b.id = ANY($1::uuid[])' : ''}
-    `, scopeParams);
-
-    for (const row of simResult.rows) {
-      const edgeKey = [row.source_id, row.target_id].sort().join('-');
-      if (!seenEdges.has(edgeKey)) {
-        seenEdges.add(edgeKey);
-        edges.push({
-          source: row.source_id,
-          target: row.target_id,
-          type: 'similar',
-          weight: parseFloat(row.similarity)
-        });
-      }
+    const linkedPairs = new Set(edges.map(e => graphEdgeKey(e.source, e.target)));
+    const similarityEdges = await getGraphSimilarity(client, scope);
+    for (const [key, edge] of similarityEdges) {
+      if (scope && (!scope.has(edge.source) || !scope.has(edge.target))) continue;
+      if (!linkedPairs.has(key)) edges.push({ ...edge });
     }
 
     return { nodes, edges };
@@ -1129,6 +1166,7 @@ export async function getMemoryIdsMissingEmbedding() {
  * Link two memories
  */
 export async function linkMemories(sourceId, targetId, { linkType = DEFAULT_MEMORY_LINK_TYPE, note = null, createdBy = 'user' } = {}) {
+  if (!UUID_RE.test(sourceId) || !UUID_RE.test(targetId)) return { success: false, error: 'Memory not found' };
   // Verify both exist
   const check = await query(
     'SELECT id FROM memories WHERE id = ANY($1)',

@@ -1,3 +1,4 @@
+import ShotContinuityLedger from '../components/continuity/ShotContinuityLedger.jsx';
 import MediaJobsQueue from '../components/media/MediaJobsQueue';
 import ImageGenGallerySections from '../components/imageGen/ImageGenGallerySections';
 import ImageGenHeader from '../components/imageGen/ImageGenHeader';
@@ -14,6 +15,8 @@ export default function ImageGen() {
     header,
     settings,
     runtimeInstall,
+    continuityShot,
+    onContinuityChange,
   } = useImageGenPageRuntime();
 
   return (
@@ -24,6 +27,8 @@ export default function ImageGen() {
         remix={header.remix}
         actions={header.actions}
       />
+      {continuityShot && <ShotContinuityLedger kind={continuityShot.kind} projectId={continuityShot.id}
+        shotId={continuityShot.shotId} onChange={onContinuityChange} />}
       <ImageGenWorkspace
         form={form}
         backend={backend}

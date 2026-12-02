@@ -50,7 +50,8 @@ import { callStateEvents } from './voice/callSession.js';
 import { codeAnimationEvents, emitCodeAnimationChanged as emitCodeAnimationChangedToBus } from './codeAnimation/events.js';
 import {
   validateSocketData,
-  errorRecoverSchema
+  errorRecoverSchema,
+  logProcessNameForError
 } from '../lib/socketValidation.js';
 import { registerEidoverseTravelHandlers } from '../sockets/eidoverseTravel.js';
 import { registerVoiceHandlers } from '../sockets/voice.js';
@@ -187,7 +188,7 @@ const hostControlRefusal = (event, payload) => {
   }
   if (event === 'standardize:start') return ['standardize:complete', { success: false, ...refusal }];
   if (event === 'detect:start') return ['detect:complete', { success: false, ...refusal }];
-  if (event === 'logs:subscribe') return ['logs:error', { ...refusal, processName: payload?.processName }];
+  if (event === 'logs:subscribe') return ['logs:error', { ...refusal, processName: logProcessNameForError(payload?.processName) }];
   if (event === 'agent-processes:subscribe') return ['agent-processes:error', refusal];
   if (event === 'processes:subscribe') return ['processes:error', refusal];
   if (event === 'command:subscribe') return ['command:error', refusal];
@@ -576,7 +577,7 @@ function setupCosEventForwarding() {
   for (const event of ['goals:changed', 'backup:changed']) {
     dashboardEvents.on(event, () => emitToOperators(event, {}));
   }
-  for (const event of ['cos:schedule:changed', 'cos:decisions:changed', 'cos:day:changed']) {
+  for (const event of ['cos:schedule:changed', 'cos:decisions:changed', 'cos:day:changed', 'cos:insights:changed']) {
     dashboardEvents.on(event, () => broadcastToCos(event, {}));
   }
   nativeUsageEvents.on('updated', () => emitToOperators('usage:native-history-updated', {}));
@@ -944,6 +945,8 @@ function setupMediaGenEventForwarding() {
   imageGenEvents.on('failed', (data) => {
     emitToOperators('image-gen:failed', data);
   });
+
+  videoGenEvents.on('continuity-report', data => emitToOperators('continuity:report', data));
 
   videoGenEvents.on('started', (data) => {
     emitToOperators('video-gen:started', data);

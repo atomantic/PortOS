@@ -37,6 +37,7 @@ import { PROTECTED_BRANCHES } from '../lib/gitArgs.js';
 import { readVerdictLedger, partitionSuperseded } from './supersededLedger.js';
 import { claimCheckoutOwnerReason } from '../lib/claimContinuation.js';
 import { readClaimOwnershipAgents } from './cos/cosClaimOwnership.js';
+import { dashboardEvents } from './dashboardEvents.js';
 import { gatheredHoldReason, resolveLiveOwnerReason } from './branchRetirementDecision.js';
 import { readBranchUnshipped } from './branchReconcile/forgeShipment.js';
 import {
@@ -584,7 +585,16 @@ export async function gatherBranchState(repoPath, { defaultBranch, activeAgentId
  *   failed mid-cycle. Either way an empty `inFlight` says nothing about the repo
  *   and the caller must retry rather than park on it (#3358).
  */
-export async function reconcile(repoPath = PATHS.root, { cleanup = true, reapSuperseded = false, reapRemotes = false, activeAgentIds = new Set(), claimOwners = undefined, forgeAccount = null, pendingMergeBranches = undefined, appId = null } = {}) {
+export async function reconcile(repoPath, options) {
+  try {
+    return await reconcileBranches(repoPath, options);
+  } finally {
+    // A pass can clean up local branches before a later step fails.
+    dashboardEvents.emit('leftover-branches:stale');
+  }
+}
+
+async function reconcileBranches(repoPath = PATHS.root, { cleanup = true, reapSuperseded = false, reapRemotes = false, activeAgentIds = new Set(), claimOwners = undefined, forgeAccount = null, pendingMergeBranches = undefined, appId = null } = {}) {
   if (claimOwners === undefined) claimOwners = { agents: await readClaimOwnershipAgents(), readAgents: readClaimOwnershipAgents };
   // Worktree cleanup is the first reconcile step, before any forge probe. It
   // only removes a tree after proving both that it is completely clean and

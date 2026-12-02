@@ -27,11 +27,30 @@ const seed = async (id, patch = {}) => {
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'interrupted-runs-'));
   hooks = { onRunFailed: vi.fn(), onRunCanceled: vi.fn(), onRunCompleted: vi.fn() };
-  setAIToolkit({ services: {} }, { dataDir: directory, hooks });
+  setAIToolkit({ services: { runner: { isRunActive: async id => id === 'registered' } } }, { dataDir: directory, hooks });
 });
 afterEach(async () => { vi.restoreAllMocks(); await rm(directory, { recursive: true, force: true }); });
 
 describe('boot interrupted-run recovery', () => {
+  it('sweeps old and interrupted OpenCode homes but leaves active homes alone', async () => {
+    const homes = Object.fromEntries(['legacy', 'interrupted', 'registered', 'orphan'].map(id => [
+      id, join(directory, 'runs', id, 'opencode'),
+    ]));
+    await seed('legacy', { success: true, endTime: START, executionOwner: undefined });
+    await seed('interrupted');
+    await seed('registered', { executionOwner: undefined });
+    await seed('orphan', { executionChild: { ...child, pid: 202 } });
+    for (const home of Object.values(homes)) await mkdir(home);
+
+    expect(await recoverInterruptedRuns({ isDead: pid => pid !== 202, now: () => END })).toEqual({ recovered: 1 });
+    expect(existsSync(homes.legacy)).toBe(false);
+    expect(existsSync(homes.interrupted)).toBe(false);
+    expect(existsSync(homes.registered)).toBe(true);
+    expect(existsSync(homes.orphan)).toBe(true);
+    expect(await readRun('legacy')).toMatchObject({ success: true, endTime: START });
+    expect(await readFile(join(directory, 'runs', 'legacy', 'output.txt'), 'utf8')).toBe('preserved partial output');
+  });
+
   it('closes proven-dead CLI and API runs at observation time, preserving output without a provider fault', async () => {
     await seed('cli');
     await seed('api', { executionKind: 'api', executionChild: null });

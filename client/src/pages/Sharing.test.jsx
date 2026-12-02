@@ -7,6 +7,8 @@ import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
 vi.mock('../services/apiSharing.js', () => ({
   listShareBuckets: vi.fn(),
+  getShareBucket: vi.fn(),
+  retryShareBucketWatch: vi.fn(),
   createShareBucket: vi.fn(),
   updateShareBucket: vi.fn(),
   deleteShareBucket: vi.fn(),
@@ -18,6 +20,7 @@ vi.mock('../services/apiSharing.js', () => ({
 vi.mock('../services/apiSystem.js', () => ({
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
+  recheckFolderAccessHealth: vi.fn(),
 }));
 vi.mock('../services/apiSyncReview.js', () => ({
   listUniverseDuplicates: vi.fn(),
@@ -28,7 +31,8 @@ vi.mock('../services/apiSyncReview.js', () => ({
 import Sharing, { SECTIONS, isLiveSubscription } from './Sharing';
 import { expectPageNavTabs } from '../test/pageNavTabAssertions.js';
 import { expectNoDanglingAriaRefs } from '../test/ariaRefAssertions.js';
-import { listShareBuckets, listShareInbox, listShareActivity } from '../services/apiSharing.js';
+import { deleteShareBucket, getShareBucket, listShareBuckets, listShareInbox, listShareActivity, retryShareBucketWatch } from '../services/apiSharing.js';
+import socket from '../services/socket';
 import { getSettings } from '../services/apiSystem.js';
 import { listUniverseDuplicates, listSeriesDuplicates, listConflicts } from '../services/apiSyncReview.js';
 
@@ -95,6 +99,68 @@ describe('Sharing bucket detail tab (URL-derived)', () => {
     render(<RouterProvider router={router} />);
     return router;
   };
+
+  const failedWatch = {
+    status: 'failed', code: 'UNREADABLE_JSON_FILE',
+    failedAt: '2026-12-01T00:00:00.000Z', nextRetryAt: '2026-12-01T00:01:00.000Z',
+  };
+  const attachedWatch = { status: 'attached', code: null, failedAt: null, nextRetryAt: null };
+  const showFailedBucket = (watch = failedWatch) => {
+    listShareBuckets.mockResolvedValue({
+      buckets: [{ id: 'b1', name: 'Bucket One', path: '/tmp/b1', mode: 'inbox', watch }],
+    });
+    renderAt(['/sharing/buckets/b1']);
+  };
+
+  it('marks a failed bucket, retries it immediately and clears the warning on the watcher event', async () => {
+    retryShareBucketWatch.mockResolvedValue({ watch: failedWatch });
+    showFailedBucket();
+
+    expect(await screen.findByText(/This bucket is not being watched/)).toHaveTextContent('PortOS could not read the bucket metadata');
+    expect(screen.getByText(/Next retry/)).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Watcher failed' })).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry now' })); });
+    expect(retryShareBucketWatch).toHaveBeenCalledExactlyOnceWith('b1', { silent: true });
+
+    const [, onWatchChanged] = socket.on.mock.calls.find(([name]) => name === 'sharing:watcher:changed');
+    act(() => onWatchChanged({ bucketId: 'b1', watch: attachedWatch }));
+    expect(screen.queryByText(/This bucket is not being watched/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Watcher failed' })).not.toBeInTheDocument();
+    expect(listShareBuckets).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies a successful manual retry response and presents the macOS remediation steps', async () => {
+    getShareBucket.mockResolvedValueOnce({
+      fullDiskAccess: { launchedBy: 'launchd', paths: ['/example/node'], settingsUrl: 'x-apple.systempreferences:example' },
+    });
+    retryShareBucketWatch.mockResolvedValue({ watch: attachedWatch });
+    showFailedBucket({ ...failedWatch, code: 'MACOS_ACCESS_DENIED' });
+
+    expect(await screen.findByText(/macOS denied access to the bucket/)).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Open Full Disk Access settings' })).toBeInTheDocument();
+    expect(screen.getByText('/example/node')).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry now' })); });
+    expect(screen.queryByText(/This bucket is not being watched/)).not.toBeInTheDocument();
+  });
+
+  it('opens the exact failed registration from an action link and confirms removal without touching its duplicate', async () => {
+    listShareBuckets.mockResolvedValue({
+      buckets: [
+        { id: 'b1', name: 'Example', path: '/tmp/b1', mode: 'inbox', watch: attachedWatch },
+        { id: 'b2', name: 'Example', path: '/tmp/b2', mode: 'inbox', watch: failedWatch },
+      ],
+    });
+    deleteShareBucket.mockResolvedValueOnce({ success: true });
+    renderAt(['/sharing/buckets/b2?tab=settings']);
+
+    expect(await screen.findByRole('button', { name: 'Retry now' })).toBeInTheDocument();
+    expect(within(screen.getByRole('tabpanel', { name: 'Settings' })).getByText('/tmp/b2')).toBeInTheDocument();
+    expect(screen.getByText(/Files inside the folder are not deleted/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove bucket' }));
+    expect(deleteShareBucket).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Remove', exact: true })); });
+    expect(deleteShareBucket).toHaveBeenCalledExactlyOnceWith('b2', { silent: true });
+  });
 
   it('renders the tab named by the URL param on a direct link', async () => {
     renderAt(['/sharing/buckets/b1?tab=activity']);

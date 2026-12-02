@@ -5,7 +5,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { io as connect } from '../lib/realtime/nodeClient.js';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { createDatabaseMaintenanceJournal } from '../lib/databaseMaintenanceJournal.js';
 
 // Keep persistRunnerCompletion and withBackupAssetPublication real while
@@ -323,7 +323,7 @@ describe('runner shutdown through its real spawn and signal handlers', () => {
     const write = deferred();
     run.withState.mockImplementationOnce(async fn => { await write.promise; fn(run.state); });
     run.process.emit('SIGTERM');
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(15000);
     expect(child.kill.mock.calls).toEqual([['SIGTERM'], ['SIGKILL']]);
     child.emit('exit', { exitCode: 1, signal: 9 });
     await vi.advanceTimersByTimeAsync(0);

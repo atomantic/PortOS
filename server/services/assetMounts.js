@@ -11,7 +11,7 @@
  */
 import express from '../lib/http/index.js';
 import { join } from 'path';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { readFile } from 'fs/promises';
 import { PATHS } from '../lib/fileUtils.js';
 import { isTopLevelEntryName } from '../lib/pathSafety.js';

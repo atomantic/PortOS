@@ -3,6 +3,8 @@
  * blank cron means midnight, no destination means nothing scheduled (read-time only).
  */
 
+export const BACKUP_SNAPSHOTS_DIR = 'snapshots';
+
 export const DEFAULT_BACKUP_CRON = '0 0 * * *';
 
 // Retention bounds and the default a NEW install ships with (not applied at read time; see below).

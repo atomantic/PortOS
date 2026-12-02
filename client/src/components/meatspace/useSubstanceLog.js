@@ -78,7 +78,7 @@ export default function useSubstanceLog({ getSummary, entry, button }) {
 
   useEffect(() => {
     let active = true;
-    getAppleHealthCorrelation(correlationFrom, correlationTo)
+    getAppleHealthCorrelation(correlationFrom, correlationTo, { silent: true })
       .then(data => { if (active) setCorrelationData(data); })
       .catch(() => { if (active) setCorrelationData(null); });
     return () => { active = false; };

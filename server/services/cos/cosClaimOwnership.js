@@ -89,7 +89,7 @@ export async function ownershipTransaction(operation, done, work) {
           enter('persistence');
           await saveState(next);
         });
-      });
+      }, `claimOwnership.${operation}`);
     });
     queued.then(result => {
       if (!cancelled) { finishPhase(); report('settled'); resolve(result); }

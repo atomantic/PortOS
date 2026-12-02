@@ -35,7 +35,7 @@ export default function MemoryPractice({ itemId, item: seedItem, mode, onSelectM
     let cancelled = false;
     setLoadedItem(null);
     setNotFound(false);
-    getMemoryItem(itemId)
+    getMemoryItem(itemId, { silent: true })
       .then(data => { if (!cancelled) { if (data) setLoadedItem(data); else if (!seedItem) setNotFound(true); } })
       .catch(err => {
         console.warn(`⚠️ Failed to load memory item ${itemId}: ${err.message}`);

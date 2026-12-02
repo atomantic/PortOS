@@ -19,6 +19,13 @@ import {
 // Pauses the human asked for: the default supervisor reason plus the Mind
 // page's own label. Anything else (an operator/agent API pause for OOM safety,
 // a held policy refusal, ...) is NOT a user pause and must say what it is.
+export const MIND_RESPONSE_INVALID = 'The model responded, but not in the format Mind requires';
+export const MIND_OUTPUT_EXHAUSTED = 'The model reached its output limit before completing a valid Mind response';
+const MIND_RESPONSE_FAILURES = new Set([MIND_RESPONSE_INVALID, MIND_OUTPUT_EXHAUSTED]);
+
+const responseFailureReason = (value) => MIND_RESPONSE_FAILURES.has(value) ? value
+  : value === 'AI response did not match the declared schema and could not be coerced' ? MIND_RESPONSE_INVALID : null;
+
 const USER_PAUSE_REASON = /^paused (?:by user|from (?:the )?mind page)\b/i;
 
 // Pause text is operator/system-authored, but a held refusal can echo provider
@@ -44,7 +51,9 @@ const publicReason = (state) => {
     if (isUserPersistentMindPauseReason(state.pauseReason)) return 'Paused by user';
     return scrubReason(state.pauseReason) || 'Paused by the system';
   }
-  if (state.status === 'degraded' || state.status === 'interrupted') return 'Provider unavailable or wake failed';
+  if (state.status === 'degraded' || state.status === 'interrupted') {
+    return responseFailureReason(state.pauseReason) || 'Provider unavailable or wake failed';
+  }
   return 'Waiting for the next eligible wake';
 };
 
@@ -60,6 +69,8 @@ const WAKE_FAILURE_LABELS = [
 
 const publicLastError = (state) => {
   if (!state.lastError) return null;
+  const responseFailure = responseFailureReason(state.lastError);
+  if (responseFailure) return responseFailure;
   const contextBudget = publicContextBudgetReason(state.lastError)
     || publicContextBudgetReason(state.pauseReason);
   // Safe: only token counts + recovery hint — never prompts or API keys.

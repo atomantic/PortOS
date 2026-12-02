@@ -2,7 +2,7 @@
  * Zod schemas for PortOS update actions and installed software queries.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const ignoreUpdateSchema = z.object({
   version: z.string().min(1, 'version is required')
@@ -11,6 +11,7 @@ export const ignoreUpdateSchema = z.object({
 // `acknowledgeBusy`: the owner proceeds although PortOS is busy (the guard
 // warns with what is running; it does not lock the owner out).
 export const acknowledgeBusySchema = z.object({ acknowledgeBusy: z.boolean().optional() });
+export const pm2UpdateSchema = acknowledgeBusySchema.extend({ applyPrivacy: z.boolean().optional() });
 
 export const nodeUpdateSchema = acknowledgeBusySchema.extend({
   version: z.string().regex(/^v\d+\.\d+\.\d+$/, 'version must look like v26.12.1')

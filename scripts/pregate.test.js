@@ -1,7 +1,6 @@
-/** Local validation selection, stage execution, process ownership and receipt
- * contracts. Hosted CI owns the broader test-impact plan.
- */
+/** Local validation selection, stage execution, process ownership and working-tree stability. */
 import { cosWorkerBudget } from './lib/cosWorkerBudget.js';
+import { EXISTING_SUITE_GROWTH_LIMIT } from './lib/importGrowth.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it, expect } from 'vitest';
 import { execFileSync, spawn, spawnSync } from 'child_process';
 import { pathToFileURL } from 'url';
@@ -11,32 +10,24 @@ import { cp } from 'fs/promises';
 import { delimiter, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { destroyGitSandbox, makeGitSandbox } from '../server/lib/gitTestRepo.js';
+import { buildCiTestPlan } from './ci-test-plan.js';
+import { collectPlanInputs } from './lib/ciPlanInputs.js';
+import { getAlwaysRunTests, WINDOWS_CONTRACT_TESTS } from './lib/ciPlanRules.js';
+import { FULL_SUITE_SHARDS } from './lib/ciPlanOutput.js';
+import { collectPregateInputs } from './lib/pregateGitState.js';
 import {
-  buildCiTestPlan,
-  collectPlanInputs,
-  getAlwaysRunTests,
-  FULL_SUITE_SHARDS,
-  WINDOWS_CONTRACT_TESTS,
-} from './ci-test-plan.js';
-import {
-  collectPregateInputs,
   resolvePlanStages,
   describeBrowserSelection,
   describeStageCommand,
-  downgradeFullPlan,
-  focusedLocalPlan,
-  RELATED_SUITE_CAP,
-  SECOND_HOP_RUN_CAP,
-  parseArgs,
-  pregateWorkerEnv,
-  stageSpawnEnv,
-  sweepStageGroup,
   suiteSelected,
   uncoveredSuites,
   workflowLintSelected,
   UNCOVERED_SUITES,
-} from './pregate.js';
-import { buildPregateReport, createWorkingTreeHasher, PREGATE_REPORT_PATH } from './lib/pregateReport.js';
+} from './lib/pregateStages.js';
+import { downgradeFullPlan, focusedLocalPlan, RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './lib/pregateFocusedPlan.js';
+import { parseArgs } from './pregate.js';
+import { pregateWorkerEnv, stageSpawnEnv, sweepStageGroup } from './lib/pregateProcessGroup.js';
+import { createWorkingTreeHasher } from './lib/pregateTreeStability.js';
 import { probeTestDatabase, TEST_DATABASE, uncreatableExtensions, testDatabaseStageEnv } from './lib/pregateResources.js';
 
 import { BROWSER_SUITES } from './lib/browserSuites.js';
@@ -249,7 +240,7 @@ describe('pregate hidden-content invocation', () => {
       'lib/gitMergeTree.js', 'scripts/pregate.js', 'scripts/checkNodeVersion.js', 'scripts/scan-diff-hidden-content.js', 'scripts/lib/githubActionsApi.js',
       'scripts/ci-test-plan.js', 'scripts/lib/moduleCatalog.js', 'scripts/ci-base-sha.js', 'server/lib/staticImportGraph.js',
       'scripts/lib/directInvocation.js', 'scripts/lib/serverLintSurface.js', 'scripts/lib/importReach.js', 'scripts/lib/moduleGraph.js', 'scripts/lib/ciPlanRules.js', 'server/lib/apiRouteCallerAllowlist.js', 'scripts/lib/ciPlanDependencies.js', 'scripts/lib/ciPlanOutput.js', 'scripts/lib/ciPlanInputs.js', 'scripts/lib/browserServedFiles.js', 'scripts/lib/workspaceTests.js', 'scripts/lib/browserFidelity.js', 'scripts/lib/browserTestProfiles.js', 'scripts/lib/githubOutput.js', 'scripts/lib/dbTestFiles.js', 'scripts/lib/guardScanners.js', ...TRACKED_FILES_FIXTURE,
-      'scripts/lib/browserSuites.js', 'scripts/lib/sourceTokens.js', 'scripts/lib/workspaceDependencies.js', 'scripts/lib/pregateReport.js', 'scripts/lib/pregateGitState.js', 'scripts/lib/pregateProcessGroup.js', 'scripts/lib/pregateStages.js', 'scripts/lib/pregateFocusedPlan.js', 'scripts/lib/guardBudget.js', 'scripts/lib/actionlint.js', 'scripts/run-actionlint.js', 'scripts/lib/cosWorkerBudget.js', 'scripts/vitestCiPool.js',
+      'scripts/lib/browserSuites.js', 'scripts/lib/sourceTokens.js', 'scripts/lib/workspaceDependencies.js', 'scripts/lib/pregateTreeStability.js', 'scripts/lib/pregateGitState.js', 'scripts/lib/pregateProcessGroup.js', 'scripts/lib/pregateStages.js', 'scripts/lib/pregateFocusedPlan.js', 'scripts/lib/guardBudget.js', 'scripts/lib/actionlint.js', 'scripts/run-actionlint.js', 'scripts/lib/cosWorkerBudget.js', 'scripts/vitestCiPool.js',
       'scripts/migrations/shippedPromptHistory.js', 'server/lib/aiToolkit/internal/windowsSafeSpawn.js',
       'server/lib/diffHiddenContentScan.js', 'server/lib/modelAbuseGuard.js',
       'server/lib/textUtils.js',
@@ -261,7 +252,6 @@ describe('pregate hidden-content invocation', () => {
     // The real npm script and its Windows shim, so the harness exercises what `npm run pregate` runs.
     write('package.json', JSON.stringify({ type: 'module', scripts: { pregate: JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).scripts.pregate } }) + '\n');
     copyFileSync(join(REPO_ROOT, 'exec.cmd'), join(root, 'exec.cmd'));
-    // The receipt lands under /.cache/, which the real repository ignores too.
     write('.gitignore', 'node_modules\n/.cache/\n');
     for (const workspace of ['', 'client', 'server']) {
       mkdirSync(join(root, workspace, 'node_modules'), { recursive: true });
@@ -325,23 +315,11 @@ describe('pregate hidden-content invocation', () => {
     `);
     write('server/lib/expensive.test.js', 'export {};\n');
     write('scripts/run-ci-tests.js', `
-      import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'fs';
+      import { appendFileSync } from 'fs';
       import { resolve } from 'path';
       import { pathToFileURL } from 'url';
       const files = JSON.parse(process.env.CI_TEST_FILES);
-      // A guard wall time the case plants under the ignored cache, so it never enters the reuse key.
-      if (process.env.PORTOS_PREGATE_DURATIONS_PATH && existsSync('.cache/guard-ms')) {
-        const duration = Number(readFileSync('.cache/guard-ms', 'utf8'));
-        const durations = Object.fromEntries(files.map(file => [file, duration]));
-        const guardRunner = files.find(file => file === 'server/test/guards/repo.guard.test.js');
-        if (guardRunner) {
-          delete durations[guardRunner];
-          durations[guardRunner + ' > syntheticCheck'] = duration;
-        }
-        durations['scripts/ensure-deps.test.js'] = duration;
-        writeFileSync(process.env.PORTOS_PREGATE_DURATIONS_PATH, JSON.stringify(durations));
-        appendFileSync('.cache/timed-files', JSON.stringify(files) + '\\n');
-      }
+      appendFileSync('.cache/test-selections', JSON.stringify(files) + '\\n');
       const broad = process.env.CI_TEST_MODE !== 'files' || files.includes('server/lib/expensive.test.js');
       appendFileSync('.cache/events', JSON.stringify({ broad }) + '\\n');
       if (files.includes('server/lib/moduleSummaries.test.js')) {
@@ -351,6 +329,7 @@ describe('pregate hidden-content invocation', () => {
     write('scripts/run-ci-lint.js', `
       import { appendFileSync, existsSync, writeFileSync } from 'fs';
       appendFileSync('.cache/events', 'lint\\n');
+      writeFileSync('.cache/lint-mode', process.env.CI_LINT_MODE);
       if (existsSync('.cache/mutate')) writeFileSync('server/lib/helper.js', '// Helper.\\nexport const helper = 2;\\n');
     `);
     write('scripts/smoke-boot.js', `
@@ -378,9 +357,12 @@ describe('pregate hidden-content invocation', () => {
     copyFileSync(join(REPO_ROOT, 'scripts/lib/importGrowth.js'), join(root, 'scripts/lib/importGrowth.js'));
     copyFileSync(join(REPO_ROOT, 'lib/guardCorpus.js'), join(root, 'lib/guardCorpus.js'));
     // Exercise the real guard in a child stage against a real Git base. Each
-    // existing suite gains three leaves, exceeding the unchanged 2,500 limit.
+    // existing suite gains enough leaves to exceed the configured limit.
+    const suiteCount = 1000;
+    const leafNames = Array.from({ length: Math.floor(EXISTING_SUITE_GROWTH_LIMIT / suiteCount) + 1 }, (_, index) => `leaf-${index}.js`);
+    const expectedGrowth = leafNames.length * suiteCount;
     write('server/lib/wide.js', 'export const wide = true;\n');
-    for (let index = 0; index < 1000; index++) {
+    for (let index = 0; index < suiteCount; index++) {
       write(`server/lib/fixture-${index}.test.js`, "import './wide.js';\n");
     }
     write('server/lib/importScoping.test.js', `
@@ -396,20 +378,21 @@ describe('pregate hidden-content invocation', () => {
     base = git('rev-parse', 'HEAD');
     for (const ref of ['refs/remotes/origin/release', 'refs/remotes/origin/main']) git('update-ref', ref, base);
     mkdirSync(join(root, '.cache'), { recursive: true });
-    write('server/lib/wide.js', "import './leaf-a.js';\nimport './leaf-b.js';\nimport './leaf-c.js';\nexport const wide = true;\n");
-    for (const name of ['a', 'b', 'c']) write(`server/lib/leaf-${name}.js`, `export const value = '${name}';\n`);
+    const imports = leafNames.map(name => `import './${name}';`).join('\n');
+    write('server/lib/wide.js', `${imports}\nexport const wide = true;\n`);
+    for (const name of leafNames) write(`server/lib/${name}`, 'export const value = true;\n');
     const invoke = (ref) => spawnSync(process.execPath, ['scripts/pregate.js', '--base', ref, '--full',
       '--skip-lint', '--skip-db', '--skip-browser', '--skip-build', '--skip-smoke'], {
       cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_BASE_REF: '', GITHUB_EVENT_NAME: '', GITHUB_REF_NAME: '', PORTOS_PREGATE_BASE_REF: 'release' },
     });
     const main = invoke('origin/main');
     expect(main.status, main.stdout).toBe(1);
-    expect(main.stderr).toContain('Existing-suite growth 3000 (limit 2500)');
+    expect(main.stderr).toContain(`Existing-suite growth ${expectedGrowth} (limit ${EXISTING_SUITE_GROWTH_LIMIT})`);
     const release = invoke('origin/release');
     expect(release.status, release.stderr).toBe(0);
     expect(release.stdout).toContain('Pregate passed');
     const observations = readFileSync(join(root, '.cache/growth-results'), 'utf8').trim().split('\n').map(JSON.parse);
-    expect(observations).toContainEqual({ baseRef: 'origin/main', sha: base, report: expect.objectContaining({ ok: false, existingSuiteGrowth: 3000 }) });
+    expect(observations).toContainEqual({ baseRef: 'origin/main', sha: base, report: expect.objectContaining({ ok: false, existingSuiteGrowth: expectedGrowth }) });
     expect(observations).toContainEqual({ baseRef: 'origin/release', sha: base, report: { ok: true, skipped: expect.stringMatching(/release cycle/) } });
   });
 
@@ -424,11 +407,10 @@ describe('pregate hidden-content invocation', () => {
     expect(result.stdout).toContain('Browser suites: 1 selected');
     expect(readFileSync(join(root, '.cache/events'), 'utf8')).toBe('');
     expect(existsSync(join(root, '.cache/probe-started'))).toBe(false);
-    expect(existsSync(join(root, PREGATE_REPORT_PATH))).toBe(false);
+    expect(existsSync(join(root, '.cache/pregate'))).toBe(false);
   });
 
-  // A structural refusal must precede both related-test dispatch and Chrome's
-  // prerequisite probe, with the unfinished broad stages preserved in the receipt.
+  // A structural refusal must precede both related-test dispatch and Chrome's prerequisite probe.
   it('refuses a missing helper module summary before broad tests or browser probes start', () => {
     prepareGuardFixture({ browser: true });
     const result = run('--skip-lint', '--full');
@@ -437,14 +419,10 @@ describe('pregate hidden-content invocation', () => {
     const events = readFileSync(join(root, '.cache/events'), 'utf8');
     expect(events).not.toContain('"broad":true');
     expect(existsSync(join(root, '.cache/probe-started'))).toBe(false);
-    const report = JSON.parse(readFileSync(join(root, PREGATE_REPORT_PATH), 'utf8'));
-    expect(report.passed).toBe(false);
-    expect(report.stages.find(stage => stage.guard)).toMatchObject({ status: 'failed', files: ['server/lib/moduleSummaries.test.js'] });
-    expect(report.stages.filter(stage => ['server tests', 'browser suites'].includes(stage.name)))
-      .toEqual(expect.arrayContaining([
-        expect.objectContaining({ name: 'server tests', status: 'not-run' }),
-        expect.objectContaining({ name: 'browser suites', status: 'not-run' }),
-      ]));
+    expect(result.stderr).toContain('server structural guards failed');
+    expect(result.stdout).not.toContain('▶️ server tests');
+    expect(result.stdout).not.toContain('▶️ browser suites');
+    expect(result.stdout).not.toContain('Pregate passed');
   });
 
   it.each([false, true])('verifies tree stability after all full-plan stages (changed: %s)', (changed) => {
@@ -453,18 +431,20 @@ describe('pregate hidden-content invocation', () => {
     if (changed) write('.cache/mutate', 'mutate during lint');
     const result = run('--full');
     expect(result.status, result.stderr).toBe(changed ? 1 : 0);
-    if (changed) expect(result.stderr).toContain('The working tree changed while pregate ran');
+    if (changed) {
+      expect(result.stderr).toContain('The working tree changed while pregate ran');
+      expect(result.stdout).not.toContain('Pregate passed');
+    } else {
+      expect(result.stdout).toContain('Pregate passed');
+    }
     const events = readFileSync(join(root, '.cache/events'), 'utf8').trim().split('\n');
     expect(events.indexOf('catalog')).toBeLessThan(events.indexOf('lint'));
     expect(events.at(-1)).toBe('smoke');
     expect(events).toContain('{"broad":true}');
-    const report = JSON.parse(readFileSync(join(root, PREGATE_REPORT_PATH), 'utf8'));
-    expect(report.stages.every(stage => stage.status === 'passed')).toBe(true);
-    expect(report.treeStable).toBe(!changed);
-    expect(report.passed).toBe(!changed);
+    expect(result.stdout).toContain('boot smoke passed');
   });
 
-  it('invalidates a dirty receipt when a file changes during focused selection', () => {
+  it('fails validation when a dirty file changes during focused selection', () => {
     prepareGuardFixture();
     write('server/lib/helper.js', '// Helper.\nexport const helper = 1;\n');
     const preload = `
@@ -487,12 +467,51 @@ describe('pregate hidden-content invocation', () => {
     ], { cwd: root, encoding: 'utf8' });
     expect(result.status, result.stderr).toBe(1);
     expect(result.stderr).toContain('The working tree changed while pregate ran');
-    const report = JSON.parse(readFileSync(join(root, PREGATE_REPORT_PATH), 'utf8'));
-    expect(report).toMatchObject({ passed: false, treeStable: false });
-    expect(report.stages.every(stage => stage.status === 'passed')).toBe(true);
+    expect(result.stdout).toContain('server tests passed');
+    expect(result.stdout).not.toContain('Pregate passed');
   });
 
-  it('combines focused guards and tests per workspace and reports only guard durations', () => {
+  it.each(['tracked', 'untracked', 'missing'])('plans and runs Python changes with a %s contract', (contractState) => {
+    prepareGuardFixture();
+    rmSync(join(root, 'server/lib/helper.js'));
+    const script = 'scripts/ml/sample_runner.py';
+    const wrapper = 'server/lib/sampleRunner.test.js';
+    const clientGuard = 'client/src/ui.guard.test.js';
+    mkdirSync(join(root, 'scripts/ml'), { recursive: true });
+    mkdirSync(join(root, 'client/src'), { recursive: true });
+    write(script, 'VALUE = 1\n');
+    write(clientGuard, 'export {};\n');
+    // The basename appears inside a longer literal, where the generic
+    // quoted-path selector would miss the tracked wrapper.
+    const wrapperText = 'export const contract = "usage: sample_runner.py --help";\n';
+    if (contractState === 'tracked') write(wrapper, wrapperText);
+    git('add', '--all');
+    git('commit', '-qm', 'python contract fixture');
+    base = git('rev-parse', 'HEAD');
+    write(script, 'VALUE = 2\n');
+    if (contractState === 'untracked') write(wrapper, wrapperText);
+
+    const result = run();
+    expect(result.status, result.stderr).toBe(0);
+    const selections = readFileSync(join(root, '.cache/test-selections'), 'utf8').trim().split('\n').flatMap(JSON.parse);
+    if (contractState === 'missing') {
+      expect(result.stdout).toContain(`python script with no parsing contract: ${script}`);
+      expect(readFileSync(join(root, '.cache/lint-mode'), 'utf8')).toBe('full');
+      expect(selections).toContain(clientGuard);
+      return;
+    }
+    expect(result.stdout).toContain('python script parsing contracts');
+    if (contractState === 'tracked') {
+      expect(result.stdout).not.toContain('▶️ client/server lint');
+    } else {
+      expect(readFileSync(join(root, '.cache/lint-mode'), 'utf8')).toBe('files');
+    }
+    expect(result.stdout).not.toContain('▶️ client tests');
+    expect(selections).toContain(wrapper);
+    expect(selections).not.toContain(clientGuard);
+  });
+
+  it('combines focused guards and tests per workspace without guard timing advisories', () => {
     prepareGuardFixture();
     for (const path of [
       'server/test/guards/modules.guard.test.js',
@@ -514,35 +533,13 @@ describe('pregate hidden-content invocation', () => {
     write('scripts/ensure-deps.js', 'export {};\n');
     write('scripts/ensure-deps.js', `${readFileSync(join(root, 'scripts/ensure-deps.js'), 'utf8')} `);
     write('server/lib/expensive.test.js', 'export const serverFixture = true;\n');
-    write('.cache/guard-ms', '9000');
     for (let runNumber = 1; runNumber <= 2; runNumber += 1) {
       const result = run();
       expect(result.status, result.stderr).toBe(0);
-      expect(result.stdout).toContain('server tests other guards over the 2.5s local per-guard target');
-      expect(result.stdout).toContain('client tests other guards over the 2.5s local per-guard target');
-      expect(result.stdout).toContain('the scheduled hosted guard budget does not apply');
-      expect(result.stdout).toContain('server tests scheduled-budget guards over the 2.5s local per-guard target');
-      expect(result.stdout).toContain('server/test/guards/repo.guard.test.js > syntheticCheck 9.0s');
-      expect(result.stdout).toContain('the scheduled hosted run enforces a 4.0s budget for these guards');
-      expect(result.stdout).toContain('scripts/generate-prompt-stage-call-sites.test.js 9.0s');
-      expect(result.stdout).toContain('scripts/ensure-deps.test.js 9.0s');
-      const report = JSON.parse(readFileSync(join(root, PREGATE_REPORT_PATH), 'utf8'));
-      expect(report.stages.map(stage => stage.name)).toEqual([
-        'hidden-content scan', 'client/server lint', 'server tests', 'client tests',
-      ]);
+      expect(result.stdout).toContain('Pregate passed: hidden-content scan, client/server lint, server tests, client tests.');
+      expect(result.stdout).not.toContain('🐢');
       const serverGuard = 'server/lib/moduleSummaries.test.js';
-      expect(report.stages.slice(-2).map(stage => stage.guardDurations)).toEqual([
-        {
-          [serverGuard]: 9000,
-          'server/test/guards/modules.guard.test.js': 9000,
-          'server/test/guards/repo.guard.test.js > syntheticCheck': 9000,
-          'server/test/guards/runtime.guard.test.js': 9000,
-          'scripts/generate-prompt-stage-call-sites.test.js': 9000,
-          'scripts/ensure-deps.test.js': 9000,
-        },
-        { [clientGuard]: 9000 },
-      ]);
-      const selections = readFileSync(join(root, '.cache/timed-files'), 'utf8').trim().split('\n').map(JSON.parse);
+      const selections = readFileSync(join(root, '.cache/test-selections'), 'utf8').trim().split('\n').map(JSON.parse);
       expect(selections).toHaveLength(2 * runNumber);
       expect(selections.slice(-2).map(files => files.sort())).toEqual([
         ['scripts/ensure-deps.test.js', 'scripts/generate-prompt-stage-call-sites.test.js', 'server/lib/expensive.test.js', serverGuard, 'server/test/guards/modules.guard.test.js', 'server/test/guards/repo.guard.test.js', 'server/test/guards/runtime.guard.test.js'], [clientTest, clientGuard],
@@ -589,9 +586,10 @@ describe('pregate hidden-content invocation', () => {
     expect(gitCommands).not.toContain('fixture-git check-attr');
     expect(gitCommands.filter(cmd => cmd === 'fixture-git write-tree')).toHaveLength(dirty ? 1 : 0);
     git('add', '-A');
-    expect(JSON.parse(readFileSync(join(root, PREGATE_REPORT_PATH), 'utf8'))).toMatchObject({
-      passed: true, treeStable: true, tree: git('write-tree'),
-    });
+    const tree = git('write-tree').slice(0, 12);
+    const head = git('rev-parse', 'HEAD').slice(0, 9);
+    expect(focused.stdout).toContain(`Validating working tree ${tree} at HEAD ${head}.`);
+    expect(focused.stdout).toContain('Pregate passed');
     const full = invoke('--full', '--plan-only');
     expect(full.status, full.stderr).toBe(0);
     expect(full.stdout).toContain('fixture-planner');
@@ -658,7 +656,8 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
       for (const name of ['run-ci-lint.js', 'run-actionlint.js', 'run-ci-tests.js', 'ensure-deps.js']) {
         write(`scripts/${name}`, `import { mkdirSync, appendFileSync } from 'fs';
           mkdirSync('.cache', { recursive: true });
-          appendFileSync('.cache/stages', '${name}\\n');`);
+          appendFileSync('.cache/stages', '${name}\\n');
+          if (process.env.CI_TEST_MODE) console.log('fixture-tests', process.env.CI_TEST_MODE, process.env.CI_TEST_FILES);`);
       }
       const result = run();
       const stagesPath = join(root, '.cache/stages');
@@ -673,9 +672,9 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
           expect(result.stdout).toContain('Linked dependency version drift; continuing');
           expect(result.stdout).toContain('expected 5.3.0, installed 5.2.1');
           expect(result.stdout).not.toContain('Dependency consistency preflight passed');
-          const report = JSON.parse(readFileSync(join(root, PREGATE_REPORT_PATH), 'utf8'));
-          expect(report.plan.server).toMatchObject({ mode: 'files', files: expect.arrayContaining([focusedTest]) });
-          expect(report.stages).toContainEqual(expect.objectContaining({ name: 'server tests', status: 'passed' }));
+          expect(result.stdout).toMatch(/^fixture-tests files .*$/m);
+          expect(result.stdout).toContain(focusedTest);
+          expect(result.stdout).toContain('server tests passed');
         } else {
           expect(result.stdout).toContain('Dependency consistency preflight passed');
         }
@@ -915,9 +914,6 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
       expect(stderr).toMatch(new RegExp(`stage="hidden-content scan" owner_pid=${pregatePid} child_pid=${owned[0]} received_signal=${signal}`));
       expect(stderr).toContain(`stage="hidden-content scan" cancelled by ${signal}; its process group has exited.`);
       expect(stdout).not.toContain('Pregate passed');
-      const report = JSON.parse(readFileSync(join(root, PREGATE_REPORT_PATH), 'utf8'));
-      expect(report.passed).toBe(false);
-      expect(report.stages[0]).toMatchObject({ name: 'hidden-content scan', status: 'failed', signal });
       const written = readFileSync(heartbeat, 'utf8').length;
       await new Promise((resolve) => setTimeout(resolve, 100));
       expect(readFileSync(heartbeat, 'utf8').length).toBe(written);
@@ -932,7 +928,7 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
 
   // #13458: replay the kernel's exit/signal crossing at the CLI boundary.
   // Only an actually absent group gets the injected refusal; the subsequent
-  // probe must still go to the kernel, and the receipt must remain truthful.
+  // probe must still go to the kernel before the stage is reported as passed.
   it.skipIf(process.platform === 'win32')('verifies exact group absence after an exit-crossing EPERM', () => {
     const preload = join(scratch, 'exit-crossing.cjs');
     writeFileSync(preload, `
@@ -955,9 +951,7 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
     expect(result.stdout).toMatch(/fixture-exit-crossing pgid=\d+/);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain('Pregate passed');
-    const report = JSON.parse(readFileSync(join(root, PREGATE_REPORT_PATH), 'utf8'));
-    expect(report.passed).toBe(true);
-    expect(report.stages[0]).toMatchObject({ name: 'hidden-content scan', status: 'passed' });
+    expect(result.stdout).toContain('hidden-content scan passed');
   });
 
   // run-ci-tests.js leaves npm and Vitest in pregate's stage group, so pregate
@@ -983,15 +977,39 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
   });
 
   // #12833: a stage's exit status is its only verdict; a failing provisioning
-  // command must never be recorded as `passed` in the receipt.
-  it('records a stage that exits non-zero as failed and ends with its status', () => {
+  // command must never be reported as passed.
+  it('reports a stage that exits non-zero as failed and ends with its status', () => {
     write('scripts/scan-diff-hidden-content.js', "console.error('fixture provisioning failure'); process.exit(3);\n");
     const result = run('--skip-lint');
     expect(result.status).toBe(3);
     expect(result.stderr).toContain('hidden-content scan failed after');
     expect(result.stdout).not.toContain('Pregate passed');
-    const report = JSON.parse(readFileSync(join(root, PREGATE_REPORT_PATH), 'utf8'));
-    expect(report.stages[0]).toMatchObject({ name: 'hidden-content scan', status: 'failed', exitCode: 3 });
+    expect(result.stdout).not.toContain('hidden-content scan passed');
+    expect(result.stderr).not.toContain('Receipt:');
+    expect(existsSync(join(root, '.cache/pregate'))).toBe(false);
+  });
+
+  it.skipIf(process.platform === 'win32')('reports cancellation between stages with the signal status', () => {
+    prepareGuardFixture();
+    write('server/lib/helper.js', '// Helper.\nexport const helper = 1;\n');
+    // Deliver the signal event at the completed-stage boundary so it cannot
+    // race with the next child spawn. Pregate re-raises the real signal on exit.
+    const preload = `
+      const log = console.log;
+      console.log = (...args) => {
+        log(...args);
+        if (args[0]?.startsWith('✔️ hidden-content scan passed')) process.emit('SIGTERM');
+      };
+    `;
+    const result = spawnSync(process.execPath, [
+      '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', '--base', base, '--full',
+    ], { cwd: root, encoding: 'utf8' });
+    expect(result.signal).toBe('SIGTERM');
+    expect(result.stderr).toMatch(/Pregate incomplete: owner_pid=\d+ received_signal=SIGTERM between stages/);
+    expect(result.stderr).toContain('cancelled by SIGTERM before every stage ran.');
+    expect(result.stdout).not.toContain('▶️ server structural guards');
+    expect(result.stdout).not.toContain('Pregate passed');
+    expect(existsSync(join(root, '.cache/pregate'))).toBe(false);
   });
 
   it.skipIf(process.platform === 'win32')('reports a stage child signal as incomplete rather than an ordinary assertion failure', () => {
@@ -1016,8 +1034,6 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/❌ hidden-content scan could not start: spawn \/nonexistent\/pregate-fixture-binary ENOENT/);
     expect(result.stdout).not.toContain('Pregate passed');
-    const report = JSON.parse(readFileSync(join(root, PREGATE_REPORT_PATH), 'utf8'));
-    expect(report.stages[0]).toMatchObject({ name: 'hidden-content scan', status: 'failed' });
   });
 
   it.skipIf(process.platform === 'win32')('reports a stage group that cannot be stopped as failed with exit 1', () => {
@@ -1035,8 +1051,6 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
     expect(result.status).toBe(1);
     expect(result.stderr).toMatch(/❌ hidden-content scan left processes in its group that could not be stopped \(group kill failed \(EACCES\); pgid=\d+;/);
     expect(result.stdout).not.toContain('Pregate passed');
-    const report = JSON.parse(readFileSync(join(root, PREGATE_REPORT_PATH), 'utf8'));
-    expect(report.stages[0]).toMatchObject({ name: 'hidden-content scan', status: 'failed' });
   });
 
   it('passes clean uncommitted changes even when the plan selects no lint or tests', () => {
@@ -1083,26 +1097,21 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
     expect(skipped.stdout).not.toContain('DB suite (portos_test)');
   });
 
-  it('writes a receipt whose tree hash matches a commit of the validated state', () => {
+  it('summarizes the validated tree without writing a receipt', () => {
     write(trackedPath, `${clean}edited\n`);
     write('docs/new note.md', 'untracked addition\n');
     const result = run('--skip-lint');
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain(`Receipt: ${PREGATE_REPORT_PATH}`);
-    const report = JSON.parse(readFileSync(join(root, PREGATE_REPORT_PATH), 'utf8'));
-    expect(report.passed).toBe(true);
-    expect(report.treeStable).toBe(true);
-    expect(report.head.sha).toBe(git('rev-parse', 'HEAD'));
-    expect(report.base.sha).toBe(base);
-    expect(report.stages.map((stage) => [stage.name, stage.status])).toEqual([['hidden-content scan', 'passed']]);
-    expect(report.stages[0]).not.toHaveProperty('env');
-    expect(report.skipped).toEqual([]);
-    expect(report.runtime).toMatchObject({ node: process.version, platform: process.platform });
-    // The receipt itself is ignored, so committing exactly what was validated
-    // reproduces the hashed tree.
+    const head = git('rev-parse', 'HEAD').slice(0, 9);
+    expect(result.stdout).toContain(`Planning against ${base} (${base.slice(0, 9)}).`);
+    expect(result.stdout).toContain('Pregate passed: hidden-content scan.');
+    expect(result.stdout).not.toContain('Receipt:');
+    expect(existsSync(join(root, '.cache/pregate'))).toBe(false);
+
     git('add', '--all');
-    git('-c', 'user.name=Example Contributor', '-c', 'user.email=contributor@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'validated state');
-    expect(git('rev-parse', 'HEAD^{tree}')).toBe(report.tree);
+    git('commit', '-qm', 'validated state');
+    const tree = git('rev-parse', 'HEAD^{tree}').slice(0, 12);
+    expect(result.stdout).toContain(`Validating working tree ${tree} at HEAD ${head}.`);
   });
 
   it('preserves binary, empty-file, and stdin-like path findings for untracked additions', () => {
@@ -1409,7 +1418,7 @@ describe('the gate end to end', () => {
         'lib/gitMergeTree.js', 'scripts/pregate.js', 'scripts/checkNodeVersion.js', 'scripts/scan-diff-hidden-content.js',
         'scripts/ci-test-plan.js', 'scripts/lib/moduleCatalog.js', 'scripts/ci-base-sha.js', 'server/lib/staticImportGraph.js',
         'scripts/lib/directInvocation.js', 'scripts/lib/serverLintSurface.js', 'scripts/lib/importReach.js', 'scripts/lib/moduleGraph.js', 'scripts/lib/ciPlanRules.js', 'server/lib/apiRouteCallerAllowlist.js', 'scripts/lib/ciPlanDependencies.js', 'scripts/lib/ciPlanOutput.js', 'scripts/lib/ciPlanInputs.js', 'scripts/lib/browserServedFiles.js', 'scripts/lib/workspaceTests.js', 'scripts/lib/browserFidelity.js', 'scripts/lib/browserTestProfiles.js', 'scripts/lib/githubOutput.js', 'scripts/lib/dbTestFiles.js', 'scripts/lib/guardScanners.js', ...TRACKED_FILES_FIXTURE,
-        'scripts/lib/browserSuites.js', 'scripts/lib/sourceTokens.js', 'scripts/lib/workspaceDependencies.js', 'scripts/lib/pregateReport.js', 'scripts/lib/pregateGitState.js', 'scripts/lib/pregateProcessGroup.js', 'scripts/lib/pregateStages.js', 'scripts/lib/pregateFocusedPlan.js', 'scripts/lib/guardBudget.js', 'scripts/lib/actionlint.js', 'scripts/run-actionlint.js', 'scripts/lib/cosWorkerBudget.js', 'scripts/vitestCiPool.js',
+        'scripts/lib/browserSuites.js', 'scripts/lib/sourceTokens.js', 'scripts/lib/workspaceDependencies.js', 'scripts/lib/pregateTreeStability.js', 'scripts/lib/pregateGitState.js', 'scripts/lib/pregateProcessGroup.js', 'scripts/lib/pregateStages.js', 'scripts/lib/pregateFocusedPlan.js', 'scripts/lib/guardBudget.js', 'scripts/lib/actionlint.js', 'scripts/run-actionlint.js', 'scripts/lib/cosWorkerBudget.js', 'scripts/vitestCiPool.js',
         'scripts/migrations/shippedPromptHistory.js', 'server/lib/aiToolkit/internal/windowsSafeSpawn.js',
         'server/lib/diffHiddenContentScan.js', 'server/lib/modelAbuseGuard.js',
         'server/lib/textUtils.js', 'server/lib/workspaceTestCacheRoots.js',
@@ -1630,20 +1639,14 @@ describe('uncoveredSuites', () => {
     expect(resolvePlanStages(selected, { skip }).some((stage) => stage.suite === 'browser')).toBe(false);
   });
 
-  it('turns a failed probe into a skipped stage and a receipt that names it, never a green claim', () => {
+  it('turns a failed probe into a skipped stage with the prerequisite diagnostic', () => {
     const prerequisites = { db: { ok: false, reason: 'Postgres not reachable (ECONNREFUSED)' } };
     const uncovered = uncoveredSuites(selected, { prerequisites, options: { skipBrowser: true, skipBuild: true, skipSmoke: true } });
     const skip = Object.fromEntries(uncovered.map(({ suite }) => [suite, true]));
     const stages = resolvePlanStages(selected, { skip });
     expect(stages.map((stage) => stage.suite)).toEqual(['scan', 'server']);
-    const report = buildPregateReport({
-      plan: selected, options: {}, base: { ref: 'origin/main', sha: 'b' }, head: { sha: 'h' }, tree: 't',
-      stages: stages.map((stage) => ({ ...stage, command: describeStageCommand(stage), status: 'passed', durationMs: 1 })),
-      skipped: uncovered, runtime: {}, startedAt: 's', finishedAt: 'f',
-    });
-    expect(report.passed).toBe(true);
-    expect(report.skipped.map(({ suite }) => suite)).toEqual(['build', 'smoke', 'browser', 'db', 'windows']);
-    expect(report.skipped.find(({ suite }) => suite === 'db').reason).toBe('prerequisite missing: Postgres not reachable (ECONNREFUSED)');
+    expect(uncovered.map(({ suite }) => suite)).toEqual(['build', 'smoke', 'browser', 'db', 'windows']);
+    expect(uncovered.find(({ suite }) => suite === 'db').reason).toBe('prerequisite missing: Postgres not reachable (ECONNREFUSED)');
   });
 });
 
@@ -1757,51 +1760,6 @@ describe('probeTestDatabase', () => {
   });
 });
 
-describe('buildPregateReport', () => {
-  const stage = (name, status, extra = {}) => ({ name, suite: 'server', command: 'node scripts/x.js', status, durationMs: 5, env: { SECRET: 'no' }, ...extra });
-
-  it('keeps stage outcomes and skips, drops stage env, and derives passed/treeStable', () => {
-    const report = buildPregateReport({
-      plan: planWith({ suiteReasons: { server: 'why' } }),
-      options: { full: false },
-      base: { ref: 'origin/main', sha: 'b' },
-      head: { sha: 'h' },
-      tree: 'tree-a',
-      treeAfterRun: 'tree-b',
-      stages: [stage('a', 'passed', { exitCode: 0 }), stage('b', 'failed', { exitCode: 1 }), stage('c', 'not-run')],
-      skipped: [{ suite: 'windows', reason: 'no local equivalent', remedy: 'CI', extra: 'dropped' }],
-      runtime: { node: 'v1', platform: 'linux', arch: 'x64', maxWorkers: '3' },
-      startedAt: 's',
-      finishedAt: 'f',
-    });
-    expect(report.version).toBe(5);
-    expect(report.plan.downgraded).toBe(false);
-    expect(report.passed).toBe(false);
-    expect(report.treeStable).toBe(false);
-    expect(report.stages).toEqual([
-      { name: 'a', suite: 'server', command: 'node scripts/x.js', status: 'passed', durationMs: 5, exitCode: 0, signal: null },
-      { name: 'b', suite: 'server', command: 'node scripts/x.js', status: 'failed', durationMs: 5, exitCode: 1, signal: null },
-      { name: 'c', suite: 'server', command: 'node scripts/x.js', status: 'not-run', durationMs: 5, exitCode: null, signal: null },
-    ]);
-    expect(JSON.stringify(report)).not.toContain('SECRET');
-    expect(report.skipped).toEqual([{ suite: 'windows', reason: 'no local equivalent', remedy: 'CI' }]);
-    expect(report.plan.suiteReasons).toEqual({ server: 'why' });
-    expect(report.plan.browser).toEqual({ files: [] });
-    expect(report).toMatchObject({ base: { ref: 'origin/main', sha: 'b' }, head: { sha: 'h' }, tree: 'tree-a', treeAfterRun: 'tree-b', startedAt: 's', finishedAt: 'f' });
-  });
-
-  it('never passes an empty run and defaults the post-run tree to the validated one', () => {
-    const report = buildPregateReport({
-      plan: planWith(), options: {}, base: {}, head: {}, tree: 't', stages: [], skipped: [], runtime: {}, startedAt: 's', finishedAt: 'f',
-    });
-    expect(report.passed).toBe(false);
-    expect(report.treeStable).toBe(true);
-    expect(buildPregateReport({
-      plan: planWith(), options: {}, base: {}, head: {}, tree: 't', stages: [], skipped: [], runtime: {}, startedAt: 's', finishedAt: 'f', downgraded: true,
-    }).plan.downgraded).toBe(true);
-  });
-});
-
 describe('working tree snapshots', () => {
   it('hashes the working tree — modified, deleted, untracked, not ignored — exactly as a commit of it would', () => {
     const root = mkdtempSync(join(tmpdir(), 'portos-pregate-tree-'));
@@ -1907,6 +1865,22 @@ describe('focused local policy: referencing suites within two import hops', () =
   const plan = () => planWith({ browser: { files: [] }, server: { mode: 'related', files: [], sources: [] } });
   const reader = files => path => files[path] ?? null;
   const plant = (files, extraTracked = []) => ({ tracked: [...new Set([...Object.keys(files), ...extraTracked])], read: reader(files) });
+
+  it.each([
+    ['server/services/covered.js', true],
+    ['server/services/unlisted.js', false],
+    ['server/lib/schema/index.js', true],
+    ['server/test/fixtures/zodParity/exportedSchemaDeltas.json', true],
+  ])('selects schema parity for %s when required (%s)', async (changed, expected) => {
+    const parity = 'server/lib/schema/parity.test.js';
+    const { tracked, read } = plant({
+      [parity]: '',
+      'server/test/fixtures/zodParity/zodParity.json': JSON.stringify({ exports: [['server/services/covered.js', 'exampleSchema', [], 'digest']] }),
+      [changed]: '',
+    });
+    const local = await focusedLocalPlan(plan(), tracked, [changed], read);
+    expect(local.server.files.includes(parity)).toBe(expected);
+  });
 
   it('bounds concurrent reads and preserves selection when reads finish out of order', async () => {
     const files = {
@@ -2044,6 +2018,22 @@ describe('focused local policy: referencing suites within two import hops', () =
     expect(skipped).toHaveLength(1);
     expect(skipped[0]).toMatchObject({ suite: 'related tests' });
     expect(skipped[0].reason).toContain('3 suite(s) referencing server/services/x.js');
+  });
+
+  it('adds schema parity outside the related-suite cap', async () => {
+    const source = 'server/services/covered.js';
+    const parity = 'server/lib/schema/parity.test.js';
+    const files = Object.fromEntries(Array.from({ length: RELATED_SUITE_CAP }, (_, index) =>
+      [`server/routes/s${index}.test.js`, "import '../services/covered.js';"]));
+    const { tracked, read } = plant({
+      ...files,
+      [parity]: '',
+      'server/test/fixtures/zodParity/zodParity.json': JSON.stringify({ exports: [[source, 'exampleSchema', [], 'digest']] }),
+    }, [source]);
+    const local = await focusedLocalPlan(plan(), tracked, [source], read);
+    expect(local.server.files).toHaveLength(RELATED_SUITE_CAP + 1);
+    expect(local.server.files).toContain(parity);
+    expect(local.relatedOverflow).toEqual([]);
   });
 
   it('caps the second hop per source, ranks the importer\'s own suite first and reports the overflow', async () => {

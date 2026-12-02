@@ -1,6 +1,6 @@
 import { GITHUB_WORKFLOW_SCOPE_REMEDY, isGitHubWorkflowScopeBlock } from '../../../../../server/lib/agent/agentOutcome.js';
 import { AlertCircle, Ban, CheckCircle, ExternalLink, FileText, Paperclip, Scale } from '../../icons';
-import { formatBytes } from '../../../utils/formatters';
+import { formatBytes, formatDateTime } from '../../../utils/formatters';
 import CollapsibleText from '../../ui/CollapsibleText';
 import PreflightProgress from './PreflightProgress';
 import BlockedSystemRecovery from '../BlockedSystemRecovery';
@@ -68,7 +68,13 @@ function SecurityScanReport({ scan, idScope, taskId }) {
   );
 }
 
-function TaskItemBlocker({ task, idScope }) {
+function TaskItemBlocker({ task, idScope, retryWaiting }) {
+  if (retryWaiting) return (
+    <div className="mt-2 rounded border border-port-border px-2 py-1.5 text-sm text-port-text-muted">
+      <p>Waiting to retry at {formatDateTime(task.metadata.cooldownUntil, 'an unavailable time')}</p>
+      <CollapsibleText id={`task-blocker-${idScope}-${task.id}`} text={task.metadata.blockedReason} />
+    </div>
+  );
   return (
     <>
       {isGitHubWorkflowScopeBlock(task) && (
@@ -122,7 +128,7 @@ function TaskItemBlocker({ task, idScope }) {
   );
 }
 
-export default function TaskItemDetails({ task, idScope, unconfirmed, handleResolveChallenge, resolvingChallenge }) {
+export default function TaskItemDetails({ task, idScope, unconfirmed, retryWaiting, handleResolveChallenge, resolvingChallenge }) {
   return (
     <>
       <CollapsibleText
@@ -130,6 +136,9 @@ export default function TaskItemDetails({ task, idScope, unconfirmed, handleReso
         text={task.description}
         className="text-white"
       />
+      {task.status === 'completed' && task.metadata?.taskOutcomeNote && (
+        <p className="mt-1 text-sm text-port-text-muted">{task.metadata.taskOutcomeNote}</p>
+      )}
       {/* The prompt runs to hundreds of lines for orchestrator tasks, so
           it gets the same clamp as the description — an unclamped one
           turns the pending list into a wall of text the user has to
@@ -207,7 +216,7 @@ export default function TaskItemDetails({ task, idScope, unconfirmed, handleReso
           ))}
         </div>
       )}
-      <TaskItemBlocker task={task} idScope={idScope} />
+      <TaskItemBlocker task={task} idScope={idScope} retryWaiting={retryWaiting} />
       {/* Challenge case + resolution (#2441). Both sides of a disputed
           rejection are logged on the task metadata so the outcome is
           auditable here: the worker's case while parked in `challenged`,

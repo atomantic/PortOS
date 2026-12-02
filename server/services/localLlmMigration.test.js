@@ -100,6 +100,28 @@ it('re-pulls after local import fails and reports a queued download as started',
   expect(onProgress).toHaveBeenLastCalledWith({ event: 'complete', message: expect.stringContaining('1 downloading') });
 });
 
+it.each([
+  ['mlx', null, 'skipped'],
+  [null, null, 'skipped'],
+  ['gguf', 'https://huggingface.co/lmstudio-community/Inkling-2-Mini-GGUF', 'installed'],
+])('migrates the shared Inkling tag only when the source format is GGUF (%s)', async (format, target, status) => {
+  const id = 'inkling-2-mini:latest';
+  const models = migration(id);
+  models.listManagedBackendModels.mockResolvedValue({ models: [{ id, format }] });
+  ollama.resolveLocalModel.mockResolvedValue(null);
+  models.installModel.mockResolvedValue({ success: true });
+
+  const result = await migrateLocalModels(models, 'lmstudio');
+
+  expect(result).toMatchObject({ success: true, results: [{ source: id, target, status }] });
+  if (target) {
+    expect(models.installModel).toHaveBeenCalledExactlyOnceWith('lmstudio', target, expect.any(Function));
+  } else {
+    expect(ollama.resolveLocalModel).not.toHaveBeenCalled();
+    expect(models.installModel).not.toHaveBeenCalled();
+  }
+});
+
 it('returns each failed or skipped model and emits an error when none was provisioned', async () => {
   const onProgress = vi.fn();
   const models = migration('custom-unlisted:latest', ollamaId);

@@ -152,7 +152,7 @@ export default function MessageDetail({ message, accounts, onBack }) {
 
   // Load voice mode default from settings
   useEffect(() => {
-    getSettings()
+    getSettings({ silent: true })
       .then(s => setSavedVoiceMode(s?.messages?.voiceMode ?? false))
       .catch(err => console.warn(`⚠️ Failed to load voice mode setting: ${err.message}`));
   }, []);

@@ -80,8 +80,12 @@ vi.mock('../../lib/db.js', () => ({
   }),
   withTransaction: vi.fn(async (fn) => {
     const { query } = await import('../../lib/db.js');
-    return fn({ query });
+    const afterCommit = [];
+    const result = await fn({ query, afterCommit });
+    for (const callback of afterCommit) callback();
+    return result;
   }),
+  afterTransactionCommit: (client, callback) => client.afterCommit.push(callback),
   pgvectorToArray: vi.fn(() => null),
   arrayToPgvector: vi.fn((a) => a),
 }));

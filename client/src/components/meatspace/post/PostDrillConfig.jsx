@@ -623,7 +623,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
   ));
 
   useEffect(() => {
-    getProviders().then(p => setProviders((p?.providers || []).filter(enabledApiProviderFilter))).catch(err => console.warn('⚠️ Failed to load providers: ' + err.message));
+    getProviders({ silent: true }).then(p => setProviders((p?.providers || []).filter(enabledApiProviderFilter))).catch(err => console.warn('⚠️ Failed to load providers: ' + err.message));
     getMemoryItems({ silent: true })
       .then(items => setMemoryItemsState({ status: 'ready', items: Array.isArray(items) ? items : [] }))
       .catch(() => setMemoryItemsState({ status: 'error', items: [] }));
@@ -645,7 +645,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
   useEffect(() => {
     if (!adaptiveEnabled) { setAdaptivePreview(null); return; }
     let cancelled = false;
-    getPostAdaptivePreview()
+    getPostAdaptivePreview({ silent: true })
       .then(p => { if (!cancelled) setAdaptivePreview(p?.drills || null); })
       .catch(err => console.warn('⚠️ Failed to load adaptive preview: ' + err.message));
     return () => { cancelled = true; };
@@ -659,7 +659,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
   useEffect(() => {
     if (!multiplicationProgressive) { setMultiplicationProgress(null); return; }
     let cancelled = false;
-    getPostMultiplicationProgress()
+    getPostMultiplicationProgress({ silent: true })
       .then(p => { if (!cancelled) setMultiplicationProgress(p); })
       .catch(err => console.warn('⚠️ Failed to load multiplication progress: ' + err.message));
     return () => { cancelled = true; };
@@ -668,7 +668,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
   useEffect(() => {
     if (!powersProgressive) { setPowersProgress(null); return; }
     let cancelled = false;
-    getPostPowersProgress()
+    getPostPowersProgress({ silent: true })
       .then(p => { if (!cancelled) setPowersProgress(p); })
       .catch(err => console.warn('⚠️ Failed to load powers progress: ' + err.message));
     return () => { cancelled = true; };

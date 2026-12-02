@@ -17,6 +17,8 @@ import { execFile, spawn } from './childProcess.js';
 import { killProcessTree } from './bufferedSpawn.js';
 import { readWindowsAgentSettlement, reserveWindowsAgentProcess, prepareWindowsAgentLaunch, watchWindowsAgentProcess } from './windowsAgentProcess.js';
 
+import { exerciseAgentContainment } from '../test/fixtures/agentContainment.test.fixture.js';
+
 const { it, drain } = ownTestBodies(vitestIt);
 afterAll(async () => { await drain(); await cleanupTempDataRoots(); });
 const newAgent = () => ({ id: `agent-${randomUUID()}`, taskId: 'example-task', startedAt: new Date(Date.now() - 1000).toISOString() });
@@ -62,6 +64,11 @@ function launch(run, command, args, options = {}) {
 }
 
 describe.skipIf(process.platform !== 'darwin')('macOS launchd-coalition release-agent boundary', () => {
+  it('drains detached ordinary-agent descendants at each ending and reports only forced cleanup', async () => {
+    await exerciseAgentContainment(join(PATHS.data, agent.id), agent.id);
+    expect(existsSync(root)).toBe(false);
+  }, 60000);
+
   it('withholds proof while a detached grandchild outlives the root, then settles after the whole coalition exits', async () => {
     await reserveWindowsAgentProcess(agent);
     const script = join(root, 'example.cjs');

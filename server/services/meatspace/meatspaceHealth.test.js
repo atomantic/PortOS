@@ -24,7 +24,6 @@ vi.mock('fs/promises', () => ({
 vi.mock('../../lib/fileUtils.js', () => ({
   tryReadFile: vi.fn().mockResolvedValue(null),
   readJSONFile: vi.fn(),
-  getDateString: vi.fn(() => '2024-06-01'),
   PATHS: {
     root: '/mock',
     data: '/mock/data',
@@ -36,6 +35,10 @@ vi.mock('../../lib/fileUtils.js', () => ({
     const { writeFile } = await import('fs/promises');
     return writeFile(filePath, payload);
   })
+}));
+
+vi.mock('../settings.js', () => ({
+  getSettings: vi.fn().mockResolvedValue({ timezone: 'America/Los_Angeles' }),
 }));
 
 vi.mock('../mortalLoomStore.js', () => ({
@@ -55,7 +58,7 @@ vi.mock('../mortalLoomStore.js', () => ({
 }));
 
 import { writeFile } from 'fs/promises';
-import { readJSONFile, getDateString } from '../../lib/fileUtils.js';
+import { readJSONFile } from '../../lib/fileUtils.js';
 import {
   getBodyHistory,
   addBodyEntry,
@@ -77,7 +80,6 @@ import { isMortalLoomEnabled, mlArrayIfEnabled, mlRemoveById, mlClearHealthMetri
 
 beforeEach(() => {
   vi.clearAllMocks();
-  getDateString.mockReturnValue('2024-06-01');
 });
 
 // =============================================================================
@@ -169,13 +171,6 @@ describe('addBodyEntry', () => {
     const result = await addBodyEntry({ date: '2024-01-01', weightLbs: 158 });
     expect(result).toEqual({ date: '2024-01-01', weightLbs: 158, fatPct: 15, updatedAt: expect.any(String) });
   });
-
-  it('defaults to the local calendar day when no date is given', async () => {
-    readJSONFile.mockResolvedValue({ entries: [], lastEntryDate: null });
-    getDateString.mockReturnValue('2024-06-01');
-    const result = await addBodyEntry({ weightLbs: 170 });
-    expect(result.date).toBe('2024-06-01');
-  });
 });
 
 // =============================================================================
@@ -243,13 +238,6 @@ describe('addBloodPressureReading', () => {
     });
     const result = await addBloodPressureReading({ date: '2024-01-01', systolic: 122, diastolic: 81 });
     expect(result).toEqual({ date: '2024-01-01', systolic: 122, diastolic: 81 });
-  });
-
-  it('defaults to the local calendar day when no date is given', async () => {
-    readJSONFile.mockResolvedValue({ entries: [] });
-    getDateString.mockReturnValue('2024-06-01');
-    const result = await addBloodPressureReading({ systolic: 118, diastolic: 76 });
-    expect(result.date).toBe('2024-06-01');
   });
 });
 
@@ -461,5 +449,28 @@ describe('health record erasure', () => {
     expect(lines.join('\n')).not.toContain('Example walk');
     expect(lines.join('\n')).toContain(entry.id);
     vi.restoreAllMocks();
+  });
+});
+
+
+describe('default health log dates', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-02T01:00:00Z'));
+    readJSONFile.mockImplementation(async (_path, fallback) => structuredClone(fallback));
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it.each([
+    ['body', addBodyEntry, { weightLbs: 170 }, 'entries'],
+    ['workouts', addWorkout, { type: 'Walk' }, 'workouts'],
+    ['blood pressure', addBloodPressureReading, { systolic: 118, diastolic: 76 }, 'entries'],
+  ])('stores the configured local day or the supplied date for %s', async (_label, add, fields, rows) => {
+    expect(await add(fields)).toMatchObject({ date: '2026-12-01' });
+    expect(JSON.parse(writeFile.mock.lastCall[1])[rows][0].date).toBe('2026-12-01');
+
+    expect(await add({ ...fields, date: '2026-11-29' })).toMatchObject({ date: '2026-11-29' });
+    expect(JSON.parse(writeFile.mock.lastCall[1])[rows][0].date).toBe('2026-11-29');
   });
 });

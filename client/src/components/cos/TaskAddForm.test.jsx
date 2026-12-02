@@ -102,6 +102,20 @@ describe('TaskAddForm responsive layout', () => {
     apiLocalLlm.getToolUseModels.mockResolvedValue({ models: [] });
   });
 
+  it('focuses the queue composer on a new task request and preserves an existing draft', async () => {
+    const props = { queueFirst: true, providers: [], apps: [], onTaskAdded: vi.fn() };
+    const { rerender } = render(<TaskAddForm {...props} focusRequest="initial" />);
+    await act(async () => {});
+    const description = screen.getByRole('textbox', { name: 'Task description (required)' });
+    expect(description).toHaveFocus();
+    fireEvent.change(description, { target: { value: 'Keep this draft' } });
+    screen.getByRole('button', { name: 'Task configuration' }).focus();
+
+    await act(async () => { rerender(<TaskAddForm {...props} focusRequest="reopened" />); });
+    expect(description).toHaveFocus();
+    expect(description).toHaveValue('Keep this draft');
+  });
+
   it('hides quick templates and skips their fetch when the feature is disabled', async () => {
     featureGate.quickTemplatesEnabled = false;
     api.getCosPopularTemplates.mockResolvedValue({

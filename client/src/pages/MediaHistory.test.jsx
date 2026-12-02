@@ -144,6 +144,20 @@ describe('batch image verification', () => {
 });
 
 describe('bounded media history', () => {
+  it('shows unknown counts while loading and after failure, then real zeros after Retry', async () => {
+    rows = [];
+    fetchPage.mockRejectedValueOnce(new Error('Page unavailable'));
+    open();
+    expect(screen.getByRole('button', { name: 'All —' })).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing here yet/)).toBeNull();
+    await screen.findByText(/Could not load media history/);
+    expect(screen.getByRole('button', { name: 'All —' })).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing here yet/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText(/Nothing here yet/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'All 0' })).toBeInTheDocument();
+  });
+
   it('loads the next server page, retries it without losing existing cards, and searches on the server', async () => {
     open();
     await screen.findByText('Picture 0');

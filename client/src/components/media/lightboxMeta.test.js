@@ -16,6 +16,11 @@ describe('lightboxMeta', () => {
   it('describes cleaned lineage variants', () => {
     expect(describeCleanedLineage({ autoCleaned: true, c2paStripped: true })).toBe('Auto-cleaned (aggressive) · C2PA stripped');
     expect(describeCleanedLineage({ watermarkRemoved: true, cleanedFrom: 'a.png' })).toBe('Watermark removed from a.png');
+    expect(describeCleanedLineage({ regenerated: true, regenMethod: 'light-spatial', cleanedFrom: 'a.png' }))
+      .toBe('Regenerated (light) from a.png');
+    expect(describeCleanedLineage({ cleanedFrom: 'a.png', filmLookFrom: 'b.png' })).toBe('Film look from b.png');
+    expect(describeCleanedLineage({ cleanedFrom: 'a.png', filmLookFrom: 'b.png', cleanLevel: 'resize-squeeze' }))
+      .toBe('Cleaned (resize-squeeze) from a.png');
     expect(describeCleanedLineage({})).toBeNull();
   });
 });

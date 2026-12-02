@@ -4,7 +4,7 @@
  * Typed bounded local scene query, sequence-checked authored geometry view, safe asset references, and
  * conservative world AABBs with explicit completeness and unknown extents.
  */
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { eidoverseModelBounds } from './eidoverseCityLayout.js';
 
 const coordinate = z.number().finite().min(-10000).max(10000);

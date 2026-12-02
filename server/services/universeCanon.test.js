@@ -410,6 +410,7 @@ describe('universeCanon — differentiateUniverseCast respects locks', () => {
     const result = await canonSvc.differentiateUniverseCast(w.id);
     expect(result.touched).toBe(1);
     expect(result.skippedLocked).toBe(1);
+    expect(result.skippedChanged).toBe(0);
     const refreshed = (await svc.listUniverses())[0];
     expect(refreshed.characters.find((c) => c.id === alex.id).physicalDescription).toBe('jacket');
     expect(refreshed.characters.find((c) => c.id === beth.id).physicalDescription).toBe('rewritten beth');
@@ -424,6 +425,151 @@ describe('universeCanon — differentiateUniverseCast respects locks', () => {
       canonSvc.differentiateUniverseCast(w.id),
     ).rejects.toMatchObject({ status: 400, code: 'UNIVERSE_CANON_ALL_LOCKED' });
     expect(runStagedLLMMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('universeCanon — overlapping model writes', () => {
+  const refineResult = { refined: 'refined description', changes: [], rationale: '', runId: 'run-refine' };
+  const castResult = (characters) => ({
+    content: { characters: characters.map(({ id, name }) => ({ id, physicalDescription: `rewritten ${name}` })) },
+    runId: 'run-cast',
+  });
+
+  function pauseModel(mock, result) {
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    mock.mockImplementation(async (...args) => {
+      started.resolve();
+      await release.promise;
+      return result(...args);
+    });
+    return { started: started.promise, release: release.resolve };
+  }
+
+  const seedCast = (...names) => seedUniverseWithCharacters(
+    names.map((name) => ({ name, physicalDescription: `original ${name}`, locked: false })),
+  );
+
+  it('refines against the latest list and preserves concurrent changes to other fields and entries', async () => {
+    const w = await seedCast('Alex', 'Beth', 'Drew', 'Eli');
+    const [alex, beth, drew, eli] = w.characters;
+    const gate = pauseModel(runPromptRefineMock, () => refineResult);
+    const pending = canonSvc.refineUniverseCharacter(w.id, alex.id);
+    await gate.started;
+    await canonSvc.patchCanonEntry(w.id, 'character', alex.id, { role: 'pilot' });
+    await canonSvc.patchCanonEntry(w.id, 'character', beth.id, { physicalDescription: 'edited Beth' });
+    await svc.updateUniverse(w.id, (cur) => ({ characters: [...cur.characters, { name: 'Cara', locked: false }] }));
+    await canonSvc.removeCanonEntry(w.id, 'character', drew.id);
+    await canonSvc.setCanonEntryLock(w.id, 'character', eli.id, true);
+    gate.release();
+
+    const result = await pending;
+    expect(result.entry).toMatchObject({ physicalDescription: 'refined description', role: 'pilot' });
+    expect((await svc.getUniverse(w.id)).characters).toMatchObject([
+      { name: 'Alex', physicalDescription: 'refined description', role: 'pilot' },
+      { name: 'Beth', physicalDescription: 'edited Beth' },
+      { name: 'Eli', locked: true },
+      { name: 'Cara' },
+    ]);
+  });
+
+  it.each([
+    ['locked', 409, 'UNIVERSE_CANON_LOCKED'],
+    ['edited', 409, 'UNIVERSE_CANON_CHANGED'],
+    ['removed', 404, 'UNIVERSE_CANON_NOT_FOUND'],
+  ])('rejects a refine whose target was %s during the model call', async (change, status, code) => {
+    const w = await seedCast('Alex');
+    const [alex] = w.characters;
+    const gate = pauseModel(runPromptRefineMock, () => refineResult);
+    const pending = canonSvc.refineUniverseCharacter(w.id, alex.id);
+    await gate.started;
+    if (change === 'locked') await canonSvc.setCanonEntryLock(w.id, 'character', alex.id, true);
+    if (change === 'edited') await canonSvc.patchCanonEntry(w.id, 'character', alex.id, { physicalDescription: 'edited Alex' });
+    if (change === 'removed') await canonSvc.removeCanonEntry(w.id, 'character', alex.id);
+    const { characters: latest } = await svc.getUniverse(w.id);
+    const rejected = expect(pending).rejects.toMatchObject({ status, code });
+    gate.release();
+
+    await rejected;
+    expect((await svc.getUniverse(w.id)).characters).toEqual(latest);
+  });
+
+  it('skips changed, locked and removed characters while differentiating the rest', async () => {
+    const w = await seedCast('Alex', 'Beth', 'Cara', 'Drew');
+    const [alex, beth, cara] = w.characters;
+    const gate = pauseModel(runStagedLLMMock, () => castResult(w.characters));
+    const pending = canonSvc.differentiateUniverseCast(w.id);
+    await gate.started;
+    await canonSvc.patchCanonEntry(w.id, 'character', alex.id, { physicalDescription: 'edited Alex' });
+    await canonSvc.setCanonEntryLock(w.id, 'character', beth.id, true);
+    await canonSvc.removeCanonEntry(w.id, 'character', cara.id);
+    await svc.updateUniverse(w.id, (cur) => ({ characters: [...cur.characters, { name: 'Eli', locked: false }] }));
+    gate.release();
+
+    expect(await pending).toMatchObject({ touched: 1, skipped: 3, skippedLocked: 1, skippedChanged: 1 });
+    expect((await svc.getUniverse(w.id)).characters).toMatchObject([
+      { name: 'Alex', physicalDescription: 'edited Alex' },
+      { name: 'Beth', physicalDescription: 'original Beth', locked: true },
+      { name: 'Drew', physicalDescription: 'rewritten Drew' },
+      { name: 'Eli' },
+    ]);
+  });
+
+  it('keeps the no-match error when all otherwise valid cast rewrites become stale', async () => {
+    const w = await seedCast('Alex');
+    const gate = pauseModel(runStagedLLMMock, () => castResult(w.characters));
+    const pending = canonSvc.differentiateUniverseCast(w.id);
+    await gate.started;
+    await canonSvc.patchCanonEntry(w.id, 'character', w.characters[0].id, { physicalDescription: 'edited Alex' });
+    const rejected = expect(pending).rejects.toMatchObject({ code: 'UNIVERSE_CAST_DIFFERENTIATE_NO_MATCH' });
+    gate.release();
+
+    await rejected;
+    expect((await svc.getUniverse(w.id)).characters[0].physicalDescription).toBe('edited Alex');
+  });
+
+  it('keeps a refine that commits after differentiation takes its snapshot', async () => {
+    const w = await seedCast('Alex', 'Beth');
+    const castGate = pauseModel(runStagedLLMMock, () => castResult(w.characters));
+    const refineGate = pauseModel(runPromptRefineMock, () => refineResult);
+    const differentiating = canonSvc.differentiateUniverseCast(w.id);
+    const refining = canonSvc.refineUniverseCharacter(w.id, w.characters[0].id);
+    await Promise.all([castGate.started, refineGate.started]);
+    refineGate.release();
+    await refining;
+    castGate.release();
+
+    expect(await differentiating).toMatchObject({ touched: 1, skippedChanged: 1 });
+    expect((await svc.getUniverse(w.id)).characters.map((c) => c.physicalDescription))
+      .toEqual(['refined description', 'rewritten Beth']);
+  });
+
+  it('extracts all three kinds while preserving an edited place, an added object and a removed character', async () => {
+    const w = await seedCast('Alex');
+    const seeded = await svc.updateUniverse(w.id, { places: [{ name: 'Inn', description: 'old description', locked: false }] });
+    const incoming = {
+      character: [{ name: 'Alex' }, { name: 'Beth' }],
+      place: [{ name: 'Inn', description: 'model description' }, { name: 'Library' }],
+      object: [{ name: 'Compass' }, { name: 'Lantern' }],
+    };
+    const gate = pauseModel(extractBibleMock, ({ kind }) => ({
+      extracted: incoming[kind], runId: 'run-extract', providerId: 'test', model: 'test',
+    }));
+    const pending = canonSvc.extractCanonFromProse(w.id, { corpus: 'Example prose', parallel: true, autoLock: false });
+    await gate.started;
+    await canonSvc.patchCanonEntry(w.id, 'place', seeded.places[0].id, { description: '' });
+    await svc.updateUniverse(w.id, (cur) => ({ objects: [...cur.objects, { name: 'Compass', locked: true }] }));
+    await canonSvc.removeCanonEntry(w.id, 'character', w.characters[0].id);
+    gate.release();
+
+    const { results, failures } = await pending;
+    expect(failures).toEqual([]);
+    expect(Object.keys(results)).toEqual(['characters', 'places', 'objects']);
+    expect(await svc.getUniverse(w.id)).toMatchObject({
+      characters: [{ name: 'Beth', locked: false }],
+      places: [{ name: 'Inn', description: '' }, { name: 'Library', locked: false }],
+      objects: [{ name: 'Compass', locked: true }, { name: 'Lantern', locked: false }],
+    });
   });
 });
 

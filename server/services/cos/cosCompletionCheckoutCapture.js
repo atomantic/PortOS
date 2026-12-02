@@ -1,7 +1,8 @@
 /** Capture completed checkout identities and recover interrupted captures for the original agent generation. */
 import { realpath } from 'fs/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { hasClaimCheckoutBindings, hasReleaseCandidateBinding, readCompletedCheckoutIdentity, readMergedClaimEvidence, captureCompletedCheckouts } from '../completedCheckoutEvidence.js';
+import { boundCheckoutBranches, hasClaimCheckoutBindings, hasReleaseCandidateBinding, readCompletedCheckoutIdentity, readMergedClaimEvidence, captureCompletedCheckouts, shortBranch } from '../completedCheckoutEvidence.js';
+import { readLocalBranchPresence } from '../repoCleanupObservation.js';
 import { cosEvents } from './cosEvents.js';
 import { getAgentRecord } from './cosAgentRecord.js';
 import { updateCompletionReceipt } from './cosCompletionReceipts.js';
@@ -12,7 +13,7 @@ export async function captureAgentCompletionCheckouts(agent) {
   try {
     return { completedCheckouts: await captureCompletedCheckouts(agent, { success: true, strict: true }) };
   } catch (error) {
-    // Ingestion remains terminal. Only captured targets can be retried.
+    // Ingestion remains terminal. Retry needs a snapshot or independent evidence.
     return {
       completedCheckouts: [],
       checkoutCapture: { status: 'pending', reason: 'checkout-evidence-unavailable',
@@ -91,7 +92,22 @@ async function targetsOwnedByThisGeneration({ agent, agentId, targets, owners, h
   return true;
 }
 
-/** Retry only terminal targets already observed by this run, preserving live owner checks. */
+/** An earlier release capture can settle empty only after its local artifacts are gone. */
+async function releaseCheckoutsAbsent(meta) {
+  const pending = meta.checkoutCapture;
+  if (!hasReleaseCandidateBinding(meta) || hasClaimCheckoutBindings(meta)
+    || pending.unknown !== true || !Array.isArray(pending.targets) || pending.targets.length !== 0) return false;
+  const repoPath = meta.sourceWorkspace || meta.workspacePath;
+  const branches = [...new Set(boundCheckoutBranches(meta))];
+  if (typeof repoPath !== 'string' || !repoPath || !branches.length || branches.some(branch => typeof branch !== 'string')) return false;
+  const { listWorktrees } = await import('../worktreeManager.js');
+  const trees = await listWorktrees(repoPath).catch(() => null);
+  if (!trees?.length || trees.some(tree => branches.includes(shortBranch(tree.branch)))) return false;
+  const localBranches = await Promise.all(branches.map(branch => readLocalBranchPresence(repoPath, branch)));
+  return localBranches.every(present => present === false);
+}
+
+/** Retry checkout capture without granting authority over a newer generation. */
 export async function retryCompletionCheckoutCapture(agentId, { retirement } = {}) {
   const { withClaimOwnershipLock, readClaimOwnershipAgents } = await import('./cosClaimOwnership.js');
   const mergedSnapshot = await resolveMergedCompletionSnapshot(agentId);
@@ -99,21 +115,26 @@ export async function retryCompletionCheckoutCapture(agentId, { retirement } = {
     const agent = await getAgentRecord(agentId);
     const pending = agent?.metadata?.checkoutCapture;
     if (agent?.status !== 'completed' || pending?.status !== 'pending') return false;
-    const owners = await readClaimOwnershipAgents().catch(() => null);
-    const { readBranchCompletionPolicies } = await import('../branchCompletionPolicy.js');
-    const history = await readBranchCompletionPolicies({ repairIndex: false }).catch(() => null);
-    if (!Array.isArray(owners) || !Array.isArray(history)) return false;
-    const targets = pending.unknown === false ? pending.targets
-      : mergedSnapshot?.snapshot.startedAt === agent.startedAt && isDeepStrictEqual(mergedSnapshot.metadata, agent.metadata)
-        ? [mergedSnapshot.snapshot] : null;
-    if (!targets?.length) return false;
-    if (!await targetsOwnedByThisGeneration({ agent, agentId, targets, owners, history, late: pending.unknown === true })) return false;
-    const captured = targets;
+    const retiredRelease = !retirement && await releaseCheckoutsAbsent(agent.metadata);
+    let captured = [];
+    if (!retiredRelease) {
+      const owners = await readClaimOwnershipAgents().catch(() => null);
+      const { readBranchCompletionPolicies } = await import('../branchCompletionPolicy.js');
+      const history = await readBranchCompletionPolicies({ repairIndex: false }).catch(() => null);
+      if (!Array.isArray(owners) || !Array.isArray(history)) return false;
+      const targets = pending.unknown === false ? pending.targets
+        : mergedSnapshot?.snapshot.startedAt === agent.startedAt && isDeepStrictEqual(mergedSnapshot.metadata, agent.metadata)
+          ? [mergedSnapshot.snapshot] : null;
+      if (!targets?.length) return false;
+      if (!await targetsOwnedByThisGeneration({ agent, agentId, targets, owners, history, late: pending.unknown === true })) return false;
+      captured = targets;
+    }
     if (retirement && !captured.some(row => row.repoPath === retirement.repoPath && row.branch === retirement.branch
       && row.path === retirement.path && row.head === retirement.head)) return false;
     let recorded = false;
     const saved = await updateCompletionReceipt(agentId, (metadata, current) => {
       if (current.startedAt !== agent.startedAt || JSON.stringify(metadata.checkoutCapture) !== JSON.stringify(pending)) return metadata;
+      if (retiredRelease && !isDeepStrictEqual(metadata, agent.metadata)) return metadata;
       recorded = true;
       return { ...metadata, checkoutCapture: { status: 'captured', retriedAt: new Date().toISOString() }, completedCheckouts: captured };
     });

@@ -62,7 +62,7 @@ describe('PublishKitPanel (#9281)', () => {
     expect(k.draftCopy).toHaveBeenCalledWith(expect.objectContaining({
       notes: 'Updated notes', links: { youtube: 'https://example.com/full', song: 'https://example.com/song' },
       length: 'full', include: expect.objectContaining({ hashtags: true }),
-    }));
+    }), expect.any(Function));
     fireEvent.blur(description);
     expect(k.saveCopy).toHaveBeenCalledWith({ youtube: { description: 'Local description' } });
     await act(async () => {});
@@ -164,7 +164,7 @@ describe('PublishKitPanel (#9281)', () => {
     expect(screen.getByText(/1 timed line$/)).toBeTruthy(); // the untimed cue never reaches the writer
     fireEvent.click(screen.getByRole('button', { name: /Draft copy/ }));
     const none = { title: true, lyrics: false, chapters: false, spend: false, hashtags: false };
-    expect(k.draftCopy).toHaveBeenLastCalledWith({ notes: 'hummed it in the car', links: { youtube: 'https://example.com/v' }, include: none, length: 'short' });
+    expect(k.draftCopy).toHaveBeenLastCalledWith({ notes: 'hummed it in the car', links: { youtube: 'https://example.com/v' }, include: none, length: 'short' }, expect.any(Function));
 
     fireEvent.click(screen.getByLabelText(/Song title/));
     fireEvent.click(screen.getByLabelText(/Lyrics/));
@@ -172,7 +172,7 @@ describe('PublishKitPanel (#9281)', () => {
     fireEvent.click(screen.getByLabelText(/Hashtags and YouTube tags/));
     fireEvent.click(screen.getByLabelText('Full making-of'));
     fireEvent.click(screen.getByRole('button', { name: /Draft copy/ }));
-    expect(k.draftCopy).toHaveBeenLastCalledWith(expect.objectContaining({ include: { ...none, title: false, lyrics: true, spend: true, hashtags: true }, length: 'full' }));
+    expect(k.draftCopy).toHaveBeenLastCalledWith(expect.objectContaining({ include: { ...none, title: false, lyrics: true, spend: true, hashtags: true }, length: 'full' }), expect.any(Function));
     await act(async () => {}); // let the field saves settle
   });
 
@@ -216,7 +216,34 @@ describe('PublishKitPanel (#9281)', () => {
     expect(k.draftCopy).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Redraft copy/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Replace them' }));
-    expect(k.draftCopy).toHaveBeenCalledWith(expect.objectContaining({ replaceEdited: true }));
+    expect(k.draftCopy).toHaveBeenCalledWith(expect.objectContaining({ replaceEdited: true }), expect.any(Function));
+  });
+
+  it('offers replacement on a draft conflict and preserves text typed while drafting', async () => {
+    const project = { id: 'mv-example', name: 'Example Song', publishKit: built };
+    const draft = Promise.withResolvers();
+    const request = vi.spyOn(apiCore, 'request').mockReturnValueOnce(draft.promise).mockResolvedValueOnce({
+      project: { ...project, publishKit: { ...built, copyDraftedAt: '2026-01-02T00:00:00.000Z',
+        copy: { youtube: { title: 'Drafted title', description: 'Drafted description' } } } },
+    });
+    function PublishRelease() {
+      const [record, replaceProject] = useState(project);
+      const publishKit = useMusicVideoPublishKit({ project: record, replaceProject });
+      return <PublishKitPanel project={record} publishKit={publishKit} enabledTargets={['youtube']} />;
+    }
+    try {
+      render(<PublishRelease />);
+      expandAll();
+      fireEvent.click(screen.getByRole('button', { name: 'Redraft copy' }));
+      draft.reject(Object.assign(new Error('Copy edited'), { status: 409, code: 'PUBLISH_COPY_EDITED' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Replace them' }));
+      fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Pending description' } });
+      await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Drafted title'));
+      expect(screen.getByLabelText('Description')).toHaveValue('Pending description');
+      expect(JSON.parse(request.mock.calls[1][1].body)).toMatchObject({ replaceEdited: true });
+    } finally {
+      request.mockRestore();
+    }
   });
 
   it('cannot tick lyrics or spend the project does not have, and lets you write a post without drafting', async () => {

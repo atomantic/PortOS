@@ -3,7 +3,7 @@
  * no body is evaluated or rewritten here. Only an intentional action speaks;
  * supervised ticks preserve the round without announcements or retries.
  */
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 
 const roundSchema = z.object({
   revision: z.number().int().nonnegative(),

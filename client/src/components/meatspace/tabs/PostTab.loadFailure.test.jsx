@@ -19,6 +19,13 @@ vi.mock('../post/PracticePlan', () => ({
   default: ({ config }) => <div data-testid="practice-plan">{config.marker}</div>,
 }));
 
+vi.mock('../post/RhetoricTrainer', () => ({
+  default: ({ config }) => <div data-testid="rhetoric">{config?.marker}</div>,
+}));
+vi.mock('../post/WordplayTrainer', () => ({
+  default: ({ config }) => <div data-testid="wordplay">{config?.marker}</div>,
+}));
+
 import PostTab from './PostTab';
 
 beforeEach(() => {
@@ -49,6 +56,7 @@ describe('PostTab config load', () => {
     getPostConfig.mockRejectedValueOnce(new Error('config down'));
     render(<MemoryRouter><PostTab tab={tab} /></MemoryRouter>);
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load POST configuration');
+    expect(getPostConfig).toHaveBeenCalledWith({ silent: true });
     expect(screen.queryByText(loadingText)).toBeNull();
     expect(screen.queryByTestId(testId)).toBeNull();
 
@@ -63,4 +71,19 @@ describe('PostTab config load', () => {
     expect(await screen.findByTestId('practice-plan')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
   });
+});
+
+it.each([
+  ['rhetoric', 'meter'], ['rhetoric', 'diacope'], ['rhetoric', 'chiasmus'],
+  ['rhetoric', 'progressia'], ['rhetoric', 'brainstorm'],
+  ['wordplay', undefined], ['wordplay', 'compound-chain'], ['wordplay', 'bridge-word'],
+  ['wordplay', 'double-meaning'], ['wordplay', 'idiom-twist'],
+])('shows a retryable configuration error for %s mode %s', async (tab, subtab) => {
+  getPostConfig.mockRejectedValueOnce(new Error('config down'));
+  render(<MemoryRouter><PostTab tab={tab} subtab={subtab} /></MemoryRouter>);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load POST configuration — config down');
+  expect(getPostConfig).toHaveBeenLastCalledWith({ silent: true });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByTestId(tab)).toHaveTextContent('saved');
 });

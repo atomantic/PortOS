@@ -68,17 +68,23 @@ export function createPortOSPromptsRoutes(aiToolkit) {
   // POST /api/prompts/variables - Create a variable
   router.post('/variables', asyncHandler(async (req, res) => {
     const { key, name, category, content } = validateRequest(promptVariableCreateBodySchema, req.body);
-    if (promptsService.getVariable(key)) {
-      throw new ServerError(`Variable ${key} already exists`, { status: 409, code: 'CONFLICT' });
-    }
-    await promptsService.createVariable(key, { name, category, content });
+    await promptsService.createVariable(key, { name, category, content }).catch((error) => {
+      if (error.code === 'PROMPT_VARIABLE_EXISTS') {
+        throw new ServerError(error.message, { status: 409, code: 'CONFLICT' });
+      }
+      throw error;
+    });
     res.json({ success: true, key });
   }));
 
   // PUT /api/prompts/variables/:key - Update a variable
   router.put('/variables/:key', asyncHandler(async (req, res) => {
+    if (!promptsService.getVariable(req.params.key)) {
+      throw new ServerError('Variable not found', { status: 404 });
+    }
     const { name, category, content } = validateRequest(promptVariableUpdateBodySchema, req.body);
-    await promptsService.updateVariable(req.params.key, { name, category, content });
+    const result = await promptsService.updateVariable(req.params.key, { name, category, content }, { existingOnly: true });
+    if (result === false) throw new ServerError('Variable not found', { status: 404 });
     res.json({ success: true });
   }));
 
@@ -219,12 +225,18 @@ export function createPortOSPromptsRoutes(aiToolkit) {
       );
     }
 
+    if (!promptsService.getStage(stageName)) {
+      throw new ServerError('Stage not found', { status: 404 });
+    }
     await promptsService.deleteStage(stageName);
     res.json({ success: true });
   }));
 
   // POST /api/prompts/:stage/preview - Preview compiled prompt
   router.post('/:stage/preview', asyncHandler(async (req, res) => {
+    if (!promptsService.getStage(req.params.stage)) {
+      throw new ServerError('Stage not found', { status: 404 });
+    }
     const { testData } = validateRequest(promptPreviewBodySchema, req.body ?? {});
     const preview = await promptsService.previewPrompt(req.params.stage, testData);
     res.json({ preview });

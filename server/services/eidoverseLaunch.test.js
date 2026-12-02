@@ -23,7 +23,7 @@ vi.mock('./pm2.js', () => ({
 
 import { updateApp } from './apps.js';
 import { deleteApp, restartApp, startWithCommand } from './pm2.js';
-import { ensureEidoverseLoopback, launchEidoverseProcess, restartEidoverseProcess } from './eidoverseLaunch.js';
+import { ensureEidoverseLoopback, launchEidoverseProcess, restartEidoverseProcess, syncEidoverseStartCommand } from './eidoverseLaunch.js';
 
 const LEGACY = 'bun --env-file=.env.portos server/server.ts';
 const SAFE = eidoverseStartCommand('bun');
@@ -118,5 +118,19 @@ describe('start and restart', () => {
     await restartEidoverseProcess(mock.apps[0]);
     expect(restartApp).toHaveBeenCalledOnce();
     expect(startWithCommand).toHaveBeenCalledWith(...LAUNCH);
+  });
+
+  it('persists the selected Bun and replaces PM2’s old executable even when the preload is current', async () => {
+    mock.apps[0].startCommands = [`${SAFE} --example-flag`];
+    mock.status = { status: 'online', args: SAFE_ARGS, script: '/example/ambient/bun' };
+    const app = await syncEidoverseStartCommand(mock.apps[0], '/example/bun');
+    const command = `${eidoverseStartCommand('/example/bun')} --example-flag`;
+
+    await restartEidoverseProcess(app);
+
+    expect(updateApp).toHaveBeenCalledWith(app.id, { startCommands: [command] });
+    expect(deleteApp).toHaveBeenCalledWith('eidoverse-worlds', '/example/pm2');
+    expect(startWithCommand).toHaveBeenCalledWith(LAUNCH[0], LAUNCH[1], command, LAUNCH[3]);
+    expect(restartApp).not.toHaveBeenCalled();
   });
 });

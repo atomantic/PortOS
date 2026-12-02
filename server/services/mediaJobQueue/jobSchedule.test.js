@@ -22,6 +22,6 @@ describe('queued job run window', () => {
   });
 
   it('names its wait so the queue can clear it when the job starts', () => {
-    expect(SCHEDULED_WAIT_PATTERN.test(scheduledWaitMessage(at('2026-11-09T23:00:00Z')))).toBe(true);
+    expect(SCHEDULED_WAIT_PATTERN.test(scheduledWaitMessage(at('2026-11-09T23:00:00Z'), 'UTC'))).toBe(true);
   });
 });

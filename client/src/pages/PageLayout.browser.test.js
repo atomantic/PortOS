@@ -102,7 +102,7 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
             if (id === '\0layout-socket') return 'export default { connected: false, on() {}, off() {}, emit() {} };';
             if (id !== '\0layout-fixture.jsx') return;
             return `
-              import React from 'react';
+              import React, { useState } from 'react';
               import { createRoot } from 'react-dom/client';
               import { MemoryRouter, Routes, Route } from '/src/lib/router/index.js';
               import ChiefOfStaff from '/src/pages/ChiefOfStaff.jsx';
@@ -110,21 +110,33 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
               import UsagePage from '/src/pages/UsagePage.jsx';
               import SystemHealthPage from '/src/pages/SystemHealthPage.jsx';
               import HtmlPages from '/src/pages/HtmlPages.jsx';
+              import Brain from '/src/pages/Brain.jsx';
+              import Models from '/src/pages/Models.jsx';
+              import TabPills from '/src/components/ui/TabPills.jsx';
               import '/src/index.css';
               const path = new URLSearchParams(location.search).get('route') || '/cos/agents';
               const rail = innerWidth >= 768 ? 256 : 0;
               const h = React.createElement;
+              const tabs = Array.from({length: 12}, (_, i) => ({id: String(i), label: 'Example section ' + i}));
+              function OverflowingTabs() {
+                const [activeTab, onChange] = useState(new URLSearchParams(location.search).get('selected'));
+                return h('div', { style: {height: '200dvh', paddingTop: 120} },
+                  h(TabPills, {tabs, activeTab, onChange, className: 'w-[440px]'}));
+              }
               createRoot(document.getElementById('root')).render(
                 h(MemoryRouter, { initialEntries: [path] },
                   h('main', { id: 'fixture-main', style: {height: '100dvh', marginLeft: rail, width: 'calc(100% - ' + rail + 'px)'},
                     // Every fixture route renders in FullWidthMain (App.jsx).
-                    className: 'relative overflow-hidden' },
+                    className: path === '/overflowing-tabs' ? 'relative overflow-auto' : 'relative overflow-hidden' },
                     h(Routes, null,
                       h(Route, { path: '/cos/:tab', element: h(ChiefOfStaff) }),
                       h(Route, { path: '/code-animation/gallery', element: h(CodeAnimation) }),
                       h(Route, { path: '/devtools/usage', element: h(UsagePage) }),
                       h(Route, { path: '/system-resources/:tab', element: h(SystemHealthPage) }),
-                      h(Route, { path: '/html-pages/runs', element: h(HtmlPages) })))));
+                      h(Route, { path: '/html-pages/runs', element: h(HtmlPages) }),
+                      h(Route, { path: '/brain/:tab', element: h(Brain) }),
+                      h(Route, { path: '/models/llms-runtimes', element: h(Models, {fixedTab: 'llms-runtimes'}) }),
+                      h(Route, { path: '/overflowing-tabs', element: h(OverflowingTabs) })))));
 
             `;
           },
@@ -139,6 +151,68 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
     });
   }, BROWSER_FIXTURE_STARTUP_MS);
   afterAll(() => fixture?.close());
+
+  const tabIsInsideStrip = tab => tab.evaluate(element => {
+    const strip = element.parentElement;
+    const left = strip.getBoundingClientRect().left + strip.clientLeft;
+    const bounds = element.getBoundingClientRect();
+    return bounds.left >= left - 1 && bounds.right <= left + strip.clientWidth + 1;
+  });
+
+  it.each(['0', '6', '11'])('reveals selected tab %s in an overflowing strip on load', async selected => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await page.goto(`${fixture.origin}layout-test?route=/overflowing-tabs&selected=${selected}`);
+      const tab = page.getByRole('tab', { selected: true, name: `Example section ${selected}`, exact: true });
+      expect(await tabIsInsideStrip(tab)).toBe(true);
+      const bar = page.getByRole('tablist').locator('..');
+      expect(await bar.getByRole('button', { name: 'Scroll tabs left' }).count()).toBe(selected === '0' ? 0 : 1);
+      expect(await bar.getByRole('button', { name: 'Scroll tabs right' }).count()).toBe(selected === '11' ? 0 : 1);
+    } finally { await page.close(); }
+  });
+
+  it.each([
+    ['/brain/config', 'Brain sections', 'Config'],
+    ['/models/llms-runtimes', 'Models sections', 'Runtimes'],
+  ])('opens %s with the selected tab fully inside the strip at desktop width', async (path, stripName, tabName) => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await page.route('**/api/**', route => route.fulfill({ json: {} }));
+      await page.goto(`${fixture.origin}layout-test?route=${path}`);
+      const strip = page.getByRole('tablist', { name: stripName, exact: true });
+      expect(await tabIsInsideStrip(strip.getByRole('tab', { name: tabName, selected: true, exact: true }))).toBe(true);
+    } finally { await page.close(); }
+  });
+
+  it.each(['no-preference', 'reduce'])('reveals keyboard selections without moving the page with motion=%s', async reducedMotion => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion });
+    try {
+      await page.addInitScript(() => {
+        window.tabScrollBehaviors = [];
+        const scrollBy = Element.prototype.scrollBy;
+        Element.prototype.scrollBy = function (options) {
+          window.tabScrollBehaviors.push(options.behavior);
+          return scrollBy.call(this, options);
+        };
+      });
+      await page.goto(`${fixture.origin}layout-test?route=/overflowing-tabs&selected=0`);
+      const main = page.locator('#fixture-main');
+      await main.evaluate(element => { element.scrollTop = 300; });
+      const selected = page.getByRole('tab', { selected: true });
+      await selected.evaluate(element => element.focus({ preventScroll: true }));
+      await page.keyboard.press('End');
+      await expect.poll(() => tabIsInsideStrip(selected)).toBe(true);
+      expect(await selected.textContent()).toBe('Example section 11');
+      expect(await main.evaluate(element => element.scrollTop)).toBe(300);
+      expect(await page.evaluate(() => window.tabScrollBehaviors)).toEqual([reducedMotion === 'reduce' ? 'instant' : 'smooth']);
+
+      const strip = page.getByRole('tablist');
+      await strip.locator('..').getByRole('button', { name: 'Scroll tabs left' }).evaluate(button => button.click());
+      await expect.poll(() => tabIsInsideStrip(selected)).toBe(false);
+      expect(await selected.textContent()).toBe('Example section 11');
+      expect(await main.evaluate(element => element.scrollTop)).toBe(300);
+    } finally { await page.close(); }
+  });
 
   it.each([1440, 1024, 390, 320])('keeps chrome flush and card edges inside the scroll body at %i px', async width => {
     const page = await fixture.browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });

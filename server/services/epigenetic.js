@@ -2,7 +2,8 @@ import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { atomicWrite, PATHS, ensureDir, readJSONFile, unreadableStoreError } from '../lib/fileUtils.js';
 
-import { isPlainObject } from '../lib/objects.js';
+import { isPlainObject, ownRecord, POLLUTING_KEYS } from '../lib/objects.js';
+import { ServerError } from '../lib/errorHandler.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { todayInTimezone } from '../lib/timezone.js';
 import { getUserTimezone, userLocalToday } from './userTimezone.js';
@@ -237,16 +238,19 @@ export function getRecommendations(markerCategories = []) {
  * Start tracking an intervention (curated or custom).
  */
 export async function addIntervention(intervention) {
+  const id = intervention.id || randomUUID();
+  if (POLLUTING_KEYS.has(id)) {
+    throw new ServerError('Invalid intervention ID', { status: 400, code: 'VALIDATION_ERROR' });
+  }
   return queueWrite(async () => {
     const data = await loadData();
-    const id = intervention.id || randomUUID();
 
     // Check if it's a curated one
     const curated = CURATED_INTERVENTIONS.find(c => c.id === id);
 
     // Re-tracking an existing id must not erase its history: keep logs, startedAt and
     // any field the caller did not send.
-    const existing = data.interventions[id];
+    const existing = ownRecord(data.interventions, id);
 
     data.interventions[id] = {
       id,
@@ -277,7 +281,7 @@ export async function logEntry(interventionId, entry) {
   const date = entry.date || await userLocalToday(now);
   return queueWrite(async () => {
     const data = await loadData();
-    const intervention = data.interventions[interventionId];
+    const intervention = ownRecord(data.interventions, interventionId);
     if (!intervention) return { error: 'Intervention not found' };
 
     const log = {
@@ -312,7 +316,7 @@ export async function logEntry(interventionId, entry) {
 export async function updateIntervention(interventionId, updates) {
   return queueWrite(async () => {
     const data = await loadData();
-    const intervention = data.interventions[interventionId];
+    const intervention = ownRecord(data.interventions, interventionId);
     if (!intervention) return { error: 'Intervention not found' };
 
     if (updates.dosage !== undefined) intervention.dosage = updates.dosage;
@@ -333,7 +337,7 @@ export async function updateIntervention(interventionId, updates) {
 export async function deleteIntervention(interventionId) {
   return queueWrite(async () => {
     const data = await loadData();
-    if (!data.interventions[interventionId]) return { error: 'Intervention not found' };
+    if (!ownRecord(data.interventions, interventionId)) return { error: 'Intervention not found' };
 
     delete data.interventions[interventionId];
     await saveData(data);

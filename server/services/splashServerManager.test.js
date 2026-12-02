@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   probe: vi.fn(),
   settings: {},
   saveSettings: vi.fn(),
+  readProvider: vi.fn(),
+  updateProvider: vi.fn(),
 }));
 vi.mock('../lib/childProcess.js', async (original) => ({
   ...await original(),
@@ -37,6 +39,10 @@ vi.mock('./pm2.js', () => ({
 vi.mock('./settings.js', () => ({
   readSettingsStrict: async () => ({ settings: mocks.settings, corrupt: false }),
   updateSettingsWith: mocks.saveSettings,
+}));
+vi.mock('./provider/providers.js', () => ({
+  getProviderById: mocks.readProvider,
+  updateProvider: mocks.updateProvider,
 }));
 vi.mock('./splashManagedRuntime.js', async (original) => ({
   ...await original(),
@@ -67,6 +73,7 @@ beforeEach(async () => {
   mocks.settings = { localLlm: { backend: 'ollama' }, theme: 'dark' };
   mocks.saveSettings.mockImplementation(async (mutate) => { mocks.settings = mutate(mocks.settings); });
   mocks.portUsed.mockResolvedValue(false);
+  mocks.readProvider.mockResolvedValue(null);
   mocks.probe.mockResolvedValue({ state: 'external', model: 'inkling2-mini' });
   mocks.pm2Status.mockImplementation(async () => mocks.pm2);
   mocks.pm2Command.mockImplementation(async (args) => {
@@ -89,6 +96,28 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.unstubAllEnvs();
   await rm(mocks.data, { recursive: true, force: true });
+});
+
+it('enables the stock API preset once after first ready start and respects later disabling', async () => {
+  const preset = { id: 'splash', type: 'api', endpoint: 'http://127.0.0.1:8001/v1', enabled: false, models: ['inkling2-mini'] };
+  mocks.readProvider.mockResolvedValue(preset);
+  mocks.updateProvider.mockResolvedValue({ ...preset, enabled: true });
+  await installSplashRuntime();
+  expect(mocks.updateProvider).not.toHaveBeenCalled();
+  await startSplashServer();
+  expect(mocks.updateProvider).toHaveBeenCalledExactlyOnceWith('splash', { enabled: true }, { assertCatalog: expect.any(Function) });
+  expect(mocks.settings.localLlm.splash.apiPresetOffered).toBe(true);
+  await stopSplashServer();
+  await startSplashServer();
+  expect(mocks.updateProvider).toHaveBeenCalledTimes(1);
+});
+
+it('does not enable or rewrite a customized Splash provider during startup', async () => {
+  mocks.readProvider.mockResolvedValue({ id: 'splash', type: 'api', endpoint: 'https://example.test/v1', enabled: false });
+  await installSplashRuntime();
+  await expect(startSplashServer()).resolves.toMatchObject({ success: true });
+  expect(mocks.updateProvider).not.toHaveBeenCalled();
+  expect(mocks.saveSettings).not.toHaveBeenCalled();
 });
 
 it('tails the verified Splash process and caps the log lines and line length', async () => {

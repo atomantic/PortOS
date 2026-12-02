@@ -1,0 +1,40 @@
+{
+  "name": "continuity.list_ledger",
+  "description": "Read entities and active bindings for a saved video shot, including local mute, override and range decisions.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "creative-director",
+          "music-video"
+        ]
+      },
+      "id": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$"
+      },
+      "shotId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120,
+        "pattern": "^[^\\u0000-\\u001f\\u007f/\\\\]+$"
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50
+      }
+    },
+    "required": [
+      "kind",
+      "id",
+      "shotId"
+    ],
+    "additionalProperties": false
+  },
+  "sideEffect": "read"
+}

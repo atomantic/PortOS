@@ -2,7 +2,7 @@
 // these transport fixtures own no real agent reservation or process tree.
 vi.mock('../lib/windowsAgentProcess.js', () => ({
   prepareWindowsAgentLaunch: (_agentId, command, args) => ({ command, args }),
-  watchWindowsAgentProcess: child => child,
+  spawnPreparedAgent: (launch, spawn, options) => spawn(launch.command, launch.args, options),
 }));
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { basename, dirname } from 'path';
@@ -902,6 +902,19 @@ describe('registerExternalSession / unregisterExternalSession', () => {
     expect(pty.write).toHaveBeenCalledWith('\r', { promptSubmission: true });
     expect(shell.resizeSession(id, 120, 40)).toBe(true);
     expect(pty.resize).toHaveBeenCalledWith(120, 40);
+  });
+
+  it('notifies only the addressed TUI of an operator Enter, not an automated write', () => {
+    const onOperatorEnter = vi.fn();
+    const otherEnter = vi.fn();
+    const id = shell.registerExternalSession('run-manual', makeFakePty(), { onOperatorEnter });
+    shell.registerExternalSession('run-other', makeFakePty(), { onOperatorEnter: otherEnter });
+    shell.writeToSession(id, '\r', { promptSubmission: true });
+    shell.writeToSession(id, '\x1b[I', { operatorInput: true });
+    expect(onOperatorEnter).not.toHaveBeenCalled();
+    shell.writeToSession(id, '\r', { operatorInput: true });
+    expect(onOperatorEnter).toHaveBeenCalledOnce();
+    expect(otherEnter).not.toHaveBeenCalled();
   });
 
   it('isExternalSessionAttached reflects whether a viewer is bound', () => {

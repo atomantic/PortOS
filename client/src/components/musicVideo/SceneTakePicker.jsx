@@ -1,10 +1,11 @@
+import TakeMediaImage from './TakeMediaImage.jsx';
 import { useCallback, useEffect, useState } from 'react';
 import { X, Search, Film, Activity, Star, Ban, Trash2 } from '../icons';
 import Modal from '../ui/Modal.jsx';
 import TabPills from '../ui/TabPills.jsx';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter.jsx';
 import { deleteMusicVideoPoolAssets, getMusicVideoMediaPool, markMusicVideoPoolAssets, searchMusicVideoMediaPool } from '../../services/apiMusicVideo.js';
-import { takeThumbUrl, takeClipUrl } from '../../lib/musicVideoTakes.js';
+import { takeImageUrl, takeThumbUrl, takeClipUrl } from '../../lib/musicVideoTakes.js';
 import { formatCount } from '../../utils/formatters.js';
 import { mediaDeleteOutcome } from '../../lib/mediaDeleteOutcome.js';
 import toast from '../ui/Toast';
@@ -216,7 +217,7 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
         <div className="space-y-2 rounded border border-port-border p-2">
           {kind === 'video'
             ? <video key={picked.assetId} src={takeClipUrl(picked)} poster={takeThumbUrl(picked)} controls autoPlay muted loop playsInline className="w-full aspect-video rounded bg-black object-contain" />
-            : <img src={takeThumbUrl(picked)} alt="" className="w-full aspect-video rounded bg-black object-contain" />}
+            : <img src={takeImageUrl(picked)} alt="" className="w-full aspect-video rounded bg-black object-contain" />}
           {!picked.ownFrame && usedLabel(picked, shotNumbers) && <p className="text-[11px] text-port-text-muted">{usedLabel(picked, shotNumbers)}</p>}
           {picked.prompt && <p className="line-clamp-2 text-[11px] text-port-text-muted">{picked.prompt}</p>}
           <div className="flex flex-wrap gap-2">
@@ -272,7 +273,7 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
               <button type="button" onClick={() => setPicked(item)} aria-pressed={selected}
                 aria-label={`${item.ownFrame ? `This shot's ${item.ownFrame.toLowerCase()}` : `${itemNoun}${number ? ` from shot ${number}` : ''}${usedLabel(item, shotNumbers) ? `, ${usedLabel(item, shotNumbers).toLowerCase()}` : ''}`}${item.prompt ? `: ${item.prompt.slice(0, 80)}` : ''}`}
                 className={`relative block w-full overflow-hidden rounded border ${selected ? 'border-port-accent ring-2 ring-port-accent' : 'border-port-border'} ${item.mark === 'bad' ? 'opacity-50' : ''}`}>
-                <img src={takeThumbUrl(item)} alt="" loading="lazy" className="block aspect-video w-full bg-black object-cover" />
+                <TakeMediaImage take={item} alt="" loading="lazy" className="block aspect-video w-full bg-black object-cover" />
                 {(item.ownFrame || number) && <span className="port-media-overlay-strong absolute left-1 top-1 rounded px-1 text-[10px] leading-tight">{item.ownFrame || `#${number}`}</span>}
                 {item.mark && (
                   <span className={`port-media-overlay-strong absolute right-1 top-1 rounded px-0.5 ${item.mark === 'bad' ? 'text-port-error' : 'text-port-warning'}`}>

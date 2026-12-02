@@ -5,6 +5,8 @@ import { ServerError } from '../lib/errorHandler.js';
 import { pathExists, safeJSONParse } from '../lib/fileUtils.js';
 import { getOriginInfo, parseGitRemoteUrl, readRemoteUrl } from '../lib/gitRemote.js';
 import { githubApiHost, hostToWorkTracker, isGithubHost } from '../lib/workTracker.js';
+import { PORTOS_APP_ID } from '../lib/appIdentity.js';
+import { isSafeGitRef } from '../lib/gitArgs.js';
 import { execGitSafe } from '../lib/execGit.js';
 import { fetchOrigin, isFetchFresh } from './git/fetch.js';
 import { resolveForgeForRepo } from './forgeAuth.js';
@@ -77,18 +79,24 @@ const metadataLookupError = (error) => (/rate limit/i.test(error?.ghStderr || er
   ? 'GitHub API rate limit reached, so the canonical upstream repository is not known yet'
   : 'GitHub did not answer, so the canonical upstream repository is not known yet');
 
-async function githubRepositoryMetadata(repoPath, origin) {
+async function githubRepositoryMetadata(repoPath, origin, { verifyWriteAccess = false } = {}) {
   if (!origin?.fullName || !isGithubHost(origin.host)) return { metadata: null, error: null };
   const host = githubApiHost(origin.host);
   // Checkouts of the same repository can pin different forge accounts.
   const key = JSON.stringify([repoPath, host, origin.fullName.toLowerCase()]);
   const cached = metadataCache.get(key);
   const age = cached ? Date.now() - cached.at : Infinity;
-  if (age < METADATA_FRESH_MS) return { metadata: cached.metadata, error: null };
-  const retained = age < METADATA_RETENTION_MS ? cached : null;
-  if (cached && !retained) metadataCache.delete(key);
-  return metadataInFlight.run(key, async () => {
-    const forge = await resolveForgeForRepo(repoPath);
+  if (!verifyWriteAccess && age < METADATA_FRESH_MS) return { metadata: cached.metadata, error: null };
+  const retained = !verifyWriteAccess && age < METADATA_RETENTION_MS ? cached : null;
+  if (cached && age >= METADATA_RETENTION_MS) metadataCache.delete(key);
+  return metadataInFlight.run(JSON.stringify([key, verifyWriteAccess]), async () => {
+    let forge;
+    try {
+      forge = await resolveForgeForRepo(repoPath);
+    } catch (error) {
+      if (verifyWriteAccess) throw error;
+      return { metadata: retained ? { ...retained.metadata, canPush: null } : null, error: metadataLookupError(error) };
+    }
     let failure = null;
     const raw = await execGh([
       'api', ...(host === 'github.com' ? [] : ['--hostname', host]),
@@ -109,7 +117,7 @@ async function githubRepositoryMetadata(repoPath, origin) {
       metadataCache.set(key, { metadata: parsed, at: Date.now() });
       return { metadata: parsed, error: null };
     }
-    if (retained) return { metadata: retained.metadata, error: null };
+    if (retained) return { metadata: { ...retained.metadata, canPush: null }, error: null };
     console.log(`⏭️ GitHub repository lookup for ${origin.fullName} unavailable: ${(failure?.ghStderr || failure?.message || 'unparseable response').split('\n')[0]}`);
     return { metadata: null, error: metadataLookupError(failure) };
   });
@@ -121,7 +129,7 @@ async function githubRepositoryMetadata(repoPath, origin) {
  * `upstream` remote is the offline/cross-forge fallback; otherwise a repository
  * that GitHub confirms is not a fork is its own canonical source.
  */
-export async function resolveRepositoryTopology(repoPath) {
+export async function resolveRepositoryTopology(repoPath, { verifyWriteAccess = false } = {}) {
   const origin = await getOriginInfo(repoPath);
   if (!origin.hasOrigin) {
     return {
@@ -134,7 +142,7 @@ export async function resolveRepositoryTopology(repoPath) {
   }
 
   const [{ metadata, error: lookupError }, upstreamUrl] = await Promise.all([
-    githubRepositoryMetadata(repoPath, origin),
+    githubRepositoryMetadata(repoPath, origin, { verifyWriteAccess }),
     readRemoteUrl('upstream', repoPath).catch(() => null),
   ]);
 
@@ -152,10 +160,7 @@ export async function resolveRepositoryTopology(repoPath) {
     ? (metadata.sourceDefaultBranch || metadata.parentDefaultBranch || metadata.defaultBranch || 'main')
     : metadata?.defaultBranch || null;
 
-  // `canPush` is tri-state on purpose: `false` only when the forge answered and
-  // said no, `null` when nothing answered. A fork PortOS cannot push to cannot
-  // be fast-forwarded, and an unknown answer must not silently retract a sync
-  // PortOS has always offered.
+  // Preserve unknown for diagnostics. Only explicit write access admits sync.
   return {
     origin: {
       ...origin,
@@ -170,6 +175,10 @@ export async function resolveRepositoryTopology(repoPath) {
   };
 }
 
+const forkCompareKey = (repoPath, origin, upstream, branch) => JSON.stringify([
+  repoPath, githubApiHost(origin.host), upstream.fullName, origin.fullName, branch,
+]);
+
 async function compareForkWithUpstream(checkout, repoPath) {
   if (!checkout?.origin?.isFork || !checkout.origin.fullName || !checkout.upstream?.fullName) return null;
   if (!isGithubHost(checkout.origin.host) || checkout.origin.host !== checkout.upstream.host) return null;
@@ -181,12 +190,13 @@ async function compareForkWithUpstream(checkout, repoPath) {
   // The compare endpoint is a core-quota read, and the Git tab plus the
   // Eidoverse banner both ask for it on every visit. Ahead/behind does not
   // move in the seconds between those mounts.
-  const compareKey = JSON.stringify([repoPath, host, checkout.upstream.fullName, checkout.origin.fullName, basehead]);
+  const compareKey = forkCompareKey(repoPath, checkout.origin, checkout.upstream, branch);
   const cachedCompare = compareCache.get(compareKey);
   if (cachedCompare && Date.now() - cachedCompare.at < COMPARE_FRESH_MS) return cachedCompare.value;
   if (cachedCompare) compareCache.delete(compareKey);
   return compareInFlight.run(compareKey, async () => {
-    const forge = await resolveForgeForRepo(repoPath);
+    const forge = await resolveForgeForRepo(repoPath).catch(() => null);
+    if (!forge) return { available: false, ahead: null, behind: null, state: 'unknown', error: 'Could not compare the fork with canonical upstream' };
     const raw = await execGh([
       'api', ...(host === 'github.com' ? [] : ['--hostname', host]),
       `repos/${checkout.upstream.fullName}/compare/${basehead}`, '--jq',
@@ -211,7 +221,36 @@ async function compareForkWithUpstream(checkout, repoPath) {
   });
 }
 
-async function inspectCheckout({ id, label, repoPath }) {
+const isBranchName = (name) => isSafeGitRef(name) && name !== 'HEAD' && name !== '@'
+  && !name.startsWith('refs/') && name.split('/').every(part => part && !part.startsWith('.') && !part.endsWith('.lock'));
+
+async function configuredRuntimeBranch(repoPath) {
+  const result = await execGitSafe(['config', '--get', 'portos.runtimeBranch'], repoPath, { ignoreExitCode: true });
+  if (result.exitCode === 0 && !result.terminated) return result.stdout.trim() || null;
+  if (result.exitCode === 1 && !result.terminated && !result.stderr?.trim()) return null;
+  throw new ServerError(
+    'Could not read portos.runtimeBranch. Check this checkout’s Git configuration and retry.',
+    { status: 502, code: 'FORK_RUNTIME_BRANCH_UNAVAILABLE' },
+  );
+}
+
+async function runtimeBranchDrift(repoPath, topology) {
+  const source = topology.upstream?.branch;
+  if (!topology.isFork || !isGithubHost(topology.origin.host) || topology.origin.canPush !== true || !isBranchName(source)) return null;
+  const target = await configuredRuntimeBranch(repoPath).catch(() => null);
+  if (!isBranchName(target) || target === source) return null;
+  const targetRef = `refs/remotes/origin/${target}`;
+  const sourceRef = `refs/remotes/origin/${source}`;
+  // A shallow clone can still give an exact count if it can see a common
+  // ancestor; without one, rev-list can describe unrelated history as drift.
+  const mergeBase = await execGitSafe(['merge-base', targetRef, sourceRef], repoPath, { ignoreExitCode: true });
+  const counts = mergeBase.exitCode === 0 && !mergeBase.terminated
+    ? parseRevisionCounts(await execGitSafe(['rev-list', '--left-right', '--count', `${targetRef}...${sourceRef}`], repoPath, { ignoreExitCode: true }))
+    : null;
+  return { source, target, behind: counts?.behind ?? null };
+}
+
+async function inspectCheckout({ id, label, repoPath, includeRuntimeBranch }) {
   const present = typeof repoPath === 'string' && repoPath.trim().length > 0
     && await pathExists(join(repoPath, '.git'));
   if (!present) {
@@ -288,7 +327,11 @@ async function inspectCheckout({ id, label, repoPath }) {
     remoteError: fetchResult.error,
     upstreamError: topology.origin.hasOrigin ? topology.error : null,
   };
-  return { ...checkout, forkVsUpstream: await compareForkWithUpstream(checkout, repoPath) };
+  const [forkVsUpstream, runtimeBranchVsFork] = await Promise.all([
+    compareForkWithUpstream(checkout, repoPath),
+    includeRuntimeBranch ? runtimeBranchDrift(repoPath, topology) : null,
+  ]);
+  return { ...checkout, forkVsUpstream, runtimeBranchVsFork };
 }
 
 /**
@@ -308,7 +351,7 @@ async function inspectCheckout({ id, label, repoPath }) {
  */
 const isForkSyncable = (source) => source.id === 'primary'
   && Boolean(source.origin?.isFork)
-  && source.origin?.canPush !== false
+  && source.origin?.canPush === true
   && source.forkVsUpstream?.state !== 'diverged';
 
 function sourceDescriptors(app) {
@@ -316,7 +359,7 @@ function sourceDescriptors(app) {
     ? [...new Set(app.companionRepoPaths)].filter((path) => path && path !== app.repoPath)
     : [];
   return [
-    { id: 'primary', label: app.name || 'Application', repoPath: app.repoPath },
+    { id: 'primary', label: app.name || 'Application', repoPath: app.repoPath, includeRuntimeBranch: app.id !== PORTOS_APP_ID },
     ...companions.map((repoPath, index) => ({
       id: `companion-${index + 1}`,
       label: basename(repoPath) || `Companion repository ${index + 1}`,
@@ -364,7 +407,8 @@ export async function getManagedAppRepositorySources(app) {
     // fast-forward. A fork PortOS can only read stays visible on the Git tab
     // but never claims an update is available.
     updateAvailable: sources.some((source) => source.submodulesOnly || source.localVsOrigin?.behind > 0
-      || (source.forkSyncable && (source.forkVsUpstream?.behind || 0) > 0)),
+      || (source.forkSyncable && ((source.forkVsUpstream?.behind || 0) > 0
+        || (source.runtimeBranchVsFork?.behind || 0) > 0))),
     updatePullsAll: true,
     updateRestartsApp,
     issueTargets: {
@@ -388,8 +432,8 @@ export async function resolveManagedAppIssueTarget(app, preference = 'upstream')
 }
 
 /** Fast-forward the primary checkout's GitHub fork without touching local files. */
-export async function syncManagedAppFork(app) {
-  const topology = await resolveRepositoryTopology(app.repoPath);
+export async function syncManagedAppFork(app, { includeRuntimeBranch = false } = {}) {
+  const topology = await resolveRepositoryTopology(app.repoPath, { verifyWriteAccess: true });
   const { origin, upstream } = topology;
   if (!origin?.hasOrigin) {
     throw new ServerError('The app checkout has no Git origin.', { status: 400, code: 'NO_ORIGIN' });
@@ -403,7 +447,13 @@ export async function syncManagedAppFork(app) {
   if (!topology.isFork) {
     throw new ServerError(`The origin is already the canonical ${origin.fullName} repository.`, { status: 400, code: 'ALREADY_UPSTREAM' });
   }
-  if (origin.canPush === false) {
+  if (origin.canPush !== true) {
+    if (origin.canPush == null) {
+      throw new ServerError(
+        `GitHub could not confirm write access to ${origin.fullName}. Check the app’s GitHub account before syncing.`,
+        { status: 403, code: 'FORK_WRITE_ACCESS_UNKNOWN' },
+      );
+    }
     throw new ServerError(
       `The ${origin.fullName} fork belongs to someone else — PortOS can read it but cannot push to it, `
       + `so it cannot be fast-forwarded from ${upstream.fullName}. Ask its owner to sync it, or point this app at a fork you control.`,
@@ -411,13 +461,18 @@ export async function syncManagedAppFork(app) {
     );
   }
   const branch = upstream.branch || null;
+  const runtimeBranch = includeRuntimeBranch ? await configuredRuntimeBranch(app.repoPath) : null;
+  if (runtimeBranch && (!isBranchName(runtimeBranch) || !isBranchName(branch))) {
+    throw new ServerError(
+      'Check that portos.runtimeBranch is a branch name and that the upstream default branch can be detected, then retry.',
+      { status: 400, code: 'FORK_RUNTIME_BRANCH_INVALID' },
+    );
+  }
   const forge = await resolveForgeForRepo(app.repoPath);
   const args = ['repo', 'sync', origin.fullName, '--source', upstream.fullName];
   if (branch) args.push('--branch', branch);
-  const output = await execGh(args, GH_TIMEOUT_MS, {
-    cwd: app.repoPath,
-    env: { ...(forge?.env || process.env), GH_HOST: githubApiHost(origin.host) },
-  }).catch((error) => {
+  const options = { cwd: app.repoPath, env: { ...(forge?.env || process.env), GH_HOST: githubApiHost(origin.host) } };
+  const output = await execGh(args, GH_TIMEOUT_MS, options).catch((error) => {
     // Syncing upstream commits that touch `.github/workflows/` needs the token's
     // `workflow` scope: a credential fix, not a failed sync.
     const missingScopes = forgeMissingScopesOf(error);
@@ -432,12 +487,54 @@ export async function syncManagedAppFork(app) {
     }
     throw new ServerError(`Could not sync the app fork: ${error.message}`, { status: 502, code: 'FORK_SYNC_FAILED' });
   });
+  // This action changed (or just rechecked) the branch that feeds the badge.
+  // Do not return the pre-sync comparison on the immediately refreshed page.
+  compareCache.delete(forkCompareKey(app.repoPath, origin, upstream, branch || 'main'));
+  const runtimeMerge = runtimeBranch && runtimeBranch !== branch
+    ? await mergeForkIntoRuntimeBranch(origin, branch, runtimeBranch, options)
+    : null;
   return {
     synced: true,
+    ...(runtimeMerge ? { runtimeMerge } : {}),
     alreadyUpToDate: /up to date/i.test(output),
     fullName: origin.fullName,
     source: upstream.fullName,
     branch,
     message: output.trim(),
   };
+}
+
+// Resolve the exact branch ref on the fork, not a possibly ambiguous branch/tag
+// name. GitHub performs the merge on the destination branch without touching
+// the checkout or overwriting its existing branch history.
+async function mergeForkIntoRuntimeBranch(origin, source, target, options) {
+  const host = githubApiHost(origin.host);
+  const prefix = ['api', ...(host === 'github.com' ? [] : ['--hostname', host])];
+  const repo = `repos/${origin.fullName}`;
+  const headRef = source.split('/').map(encodeURIComponent).join('/');
+  const action = `Merge ${source} into ${target} on ${origin.fullName}`;
+  try {
+    const head = (await execGh([
+      ...prefix, `${repo}/git/ref/heads/${headRef}`, '--jq', '.object.sha',
+    ], GH_TIMEOUT_MS, options)).trim();
+    if (!/^[a-f0-9]{40}$/i.test(head)) throw new Error(`Could not resolve the fork's ${source} branch to a commit.`);
+    const output = await execGh([
+      ...prefix, '--method', 'POST', `${repo}/merges`,
+      '--raw-field', `base=${target}`, '--raw-field', `head=${head}`,
+    ], GH_TIMEOUT_MS, options);
+    return { source, target, head, alreadyUpToDate: !output.trim() };
+  } catch (error) {
+    const scopes = forgeMissingScopesOf(error);
+    if (scopes.length) throw forgeScopeMissingError({ host, scopes, error: error.message });
+    if (/\bHTTP 409\b/i.test(error.message || '')) {
+      throw new ServerError(
+        `${action} has conflicts. Resolve them on a separate branch or pull request, then retry. The app checkout and processes were not changed.`,
+        { status: 409, code: 'FORK_RUNTIME_MERGE_CONFLICT' },
+      );
+    }
+    throw new ServerError(
+      `${action} could not complete: ${error.message} Check branch existence, permissions, and protection rules, then retry. The app checkout and processes were not changed.`,
+      { status: 502, code: 'FORK_RUNTIME_MERGE_FAILED' },
+    );
+  }
 }

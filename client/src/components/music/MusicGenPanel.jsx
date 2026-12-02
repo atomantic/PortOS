@@ -44,7 +44,7 @@ import { engineOptionLabel, generateButtonTitle } from './musicGenLabels.js';
 
 const SELECT_CLASS = 'w-full px-2 py-1.5 bg-port-bg border border-port-border rounded text-white text-sm';
 
-export default function MusicGenPanel({ track, title = '', artistId = '', artist = '', albumId = '', prompt, lyrics, onGenerated, remix }) {
+export default function MusicGenPanel({ track, title = '', artistId = '', artist = '', albumId = '', prompt, lyrics, onGenerated, remix, resolveTrackId }) {
   // Peer list, per-kind allowlist intersection, readiness verdict and the
   // submit-time re-check all live in the shared hook (#4348), so this panel,
   // Image Gen and Video Gen cannot read the same peer three different ways.
@@ -57,7 +57,9 @@ export default function MusicGenPanel({ track, title = '', artistId = '', artist
   const [instrumentalOnly, setInstrumentalOnly] = useState(false);
   const [userSelectedEngine, setUserSelectedEngine] = useState(false);
   const mountedRef = useMounted();
-  const job = useMusicGenerationJob({ track, onGenerated, onDiscoveredInstrumental: setInstrumentalOnly });
+  const job = useMusicGenerationJob({
+    track, onGenerated, onDiscoveredInstrumental: setInstrumentalOnly, deferredTrack: !!resolveTrackId,
+  });
   const { isGenerating } = job;
 
   const selectedRemoteModel = remoteTarget.model;
@@ -72,7 +74,9 @@ export default function MusicGenPanel({ track, title = '', artistId = '', artist
 
   // A render-level choice must not leak into another track in the master-detail
   // editor. Each destination starts in the backward-compatible vocal-capable mode.
-  useEffect(() => { setInstrumentalOnly(false); }, [track?.id]);
+  // The Designer keys this panel by draft session, including during its first save.
+  const trackScope = resolveTrackId ? null : track?.id;
+  useEffect(() => { setInstrumentalOnly(false); }, [trackScope]);
   const { engines, loading, engineId, setEngineId, modelId, setModelId, engine, selectedModelId, loadEngines, handleRemoveModel } = useMusicEngineSelection({ remix, setDurationSec, setDurationMode, setInstrumentalOnly });
   const selectedRemotePeer = remoteTarget.peer;
   const isRemote = remoteTarget.isRemote;
@@ -132,9 +136,12 @@ export default function MusicGenPanel({ track, title = '', artistId = '', artist
       if (!fresh.ok) { toast.error(fresh.message); return; }
     }
     job.setGenerating(true);
+    const targetId = track?.id || (resolveTrackId && await resolveTrackId());
+    if (!mountedRef.current) return;
+    if (resolveTrackId && !targetId) { job.setGenerating(false); return; }
 
     const body = buildGenerateBody({
-      prompt, lyrics, track, title, artistId, artist, albumId, generationEngine, engine, selectedModelId, isRemote,
+      prompt, lyrics, track: targetId ? { id: targetId } : track, title, artistId, artist, albumId, generationEngine, engine, selectedModelId, isRemote,
       selectedRemotePeer, remoteProfile, remoteLyricsAvailable, effectiveInstrumentalOnly, usingAutoDuration, durationSec,
     });
     const res = await generateMusic(body, { silent: true }).catch((err) => { toast.error(err.message || 'Generation failed'); return null; });
@@ -150,7 +157,7 @@ export default function MusicGenPanel({ track, title = '', artistId = '', artist
         id: res.jobId,
         status: res.status,
         queuedAt: new Date().toISOString(),
-        params: { musicStudio: { trackId: track?.id || null, instrumentalOnly } },
+        params: { musicStudio: { trackId: targetId || null, instrumentalOnly } },
       });
     } else {
       job.setGenerating(false);

@@ -3,9 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readFile, rm } from 'node:fs/promises';
-import { findFfmpeg, runFfmpegProcess } from '../../lib/ffmpeg.js';
+import { runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { appendVoiceMix } from './audioMux.js';
+import { appendVoiceMix, findVoiceMixFfmpeg } from './audioMux.js';
 import { placedProjectVoices } from './projectVoiceOver.js';
 import { buildAudioBedMix, AUDIO_NORM } from '../videoTimeline/audioBedMix.js';
 
@@ -14,8 +14,8 @@ export async function previewVoiceOver(project, { startSec, master, loop = false
   if (!(end > startSec)) throw new ServerError('Place the line within the project duration.', { status: 422 });
   const lane = (project.voiceOverLines || []).filter(line => line.startSec < end);
   const lines = [...issueLines.filter(line => line.offsetSec < end), ...await placedProjectVoices(lane, { signal })];
-  const bin = await findFfmpeg();
-  if (!bin) throw new ServerError('Install FFmpeg to preview the voice-over mix.', { status: 503 });
+  const { bin, reason } = await findVoiceMixFfmpeg(lines, true);
+  if (!bin) throw new ServerError(reason ?? 'Install FFmpeg to preview the voice-over mix.', { status: 503 });
   const args = master ? [...(loop ? ['-stream_loop', '-1'] : []), '-i', master]
     : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo'];
   const chains = [`[0:a]${AUDIO_NORM},atrim=duration=${end}[previewmaster]`];

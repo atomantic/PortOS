@@ -90,6 +90,17 @@ export function buildCodexOssArgs(provider, existingArgs = []) {
   return ['--oss', '--local-provider', localProvider];
 }
 
+export const CODEX_SPEED_SETTINGS = Object.freeze({
+  standard: { request: 'default' },
+  fast: { request: 'fast', feature: 'fast_mode', alias: 'priority' },
+  ultrafast: { request: 'ultrafast', feature: 'ultrafast_mode' },
+});
+
+export function codexAdvertisesSpeed(tiers, speed) {
+  return Array.isArray(tiers) && (speed.request === 'default'
+    || tiers.some(({ id }) => id === speed.request || (speed.alias && id === speed.alias)));
+}
+
 /**
  * Per-run tier config overrides user config without writing it. Standard is
  * Codex's explicit `default` request value, not an absent setting. A pinned
@@ -101,7 +112,7 @@ export function buildCodexExecutionOptionArgs(provider, existingArgs = []) {
   const options = provider?.executionOptions;
   if (!options || Object.keys(options).length === 0) return [];
   const tier = options.serviceTier;
-  if (Object.keys(options).some((key) => key !== 'serviceTier') || !['standard', 'fast'].includes(tier)) {
+  if (Object.keys(options).some((key) => key !== 'serviceTier') || typeof tier !== 'string' || !Object.hasOwn(CODEX_SPEED_SETTINGS, tier)) {
     throw executionOptionsError('Unsupported Codex execution options');
   }
   if (!isCodexCommand(provider?.command) || !['cli', 'tui'].includes(provider?.type)
@@ -111,6 +122,6 @@ export function buildCodexExecutionOptionArgs(provider, existingArgs = []) {
   if (existingArgs.some((arg) => /(?:forced_login_method|model_provider|service_tier|features\.(?:fast_mode|ultrafast_mode)|fast_default_opt_out)/.test(arg))) {
     throw executionOptionsError('Execution speed conflicts with provider args; remove the baked speed configuration');
   }
-  return ['-c', `service_tier="${tier === 'standard' ? 'default' : 'fast'}"`,
-    ...(tier === 'fast' ? ['-c', 'features.fast_mode=true'] : [])];
+  const { request, feature } = CODEX_SPEED_SETTINGS[tier];
+  return ['-c', `service_tier="${request}"`, ...(feature ? ['-c', `features.${feature}=true`] : [])];
 }

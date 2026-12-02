@@ -193,7 +193,12 @@ router.get('/:id', loadApp, asyncHandler(async (req, res) => {
       resolveApplicability: async (target) => (await import('../../services/appQualitySchedule.js')).inapplicableAuditReasons(target),
     })
     : [app];
-  res.json({ ...enrichedApp, uiPort, devUiPort, apiPort, overallStatus, degraded, pm2Status: statuses, appVersion, hasSubmodules, hasDeployScript: hasDeployScript(app), xcodeScripts: checkScripts(app) });
+  const { readManagedDependencyState } = await import('../../services/worktree/managedDependencyState.js');
+  const dependencyState = await readManagedDependencyState(app).catch(error => {
+    if (!['ENOTDIR', 'ENOENT'].includes(error.code)) console.warn(`⚠️ Dependency state unavailable: ${error.code || 'read failed'}`);
+    return null;
+  });
+  res.json({ ...enrichedApp, dependencyState, uiPort, devUiPort, apiPort, overallStatus, degraded, pm2Status: statuses, appVersion, hasSubmodules, hasDeployScript: hasDeployScript(app), xcodeScripts: checkScripts(app) });
 }));
 
 // POST /api/apps - Create new app

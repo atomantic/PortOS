@@ -39,6 +39,22 @@ describe('CreativeCastImport', () => {
     previewMusicVideoCastImport.mockReset();
   });
 
+  it('links to Music Video when there are no projects', async () => {
+    previewMusicVideoCastImport.mockResolvedValueOnce({ projects: [], projectCount: 0 });
+    renderPage();
+
+    expect(await screen.findByText('No music videos yet.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Music Video' })).toHaveAttribute('href', '/music-video');
+  });
+
+  it.each([{ projects: [] }, { projects: [], projectCount: 2 }])('shows the imported state for an empty preview (%j)', async (preview) => {
+    previewMusicVideoCastImport.mockResolvedValueOnce(preview);
+    renderPage();
+
+    expect(await screen.findByText(/already in the catalog/)).toBeInTheDocument();
+    expect(screen.queryByText('No music videos yet.')).not.toBeInTheDocument();
+  });
+
   it('shows a retryable error when the first preview fails', async () => {
     previewMusicVideoCastImport.mockRejectedValueOnce(new Error('Preview unavailable')).mockResolvedValueOnce(PREVIEW);
     renderPage();

@@ -4,7 +4,7 @@
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { DEFAULT_BACKUP_CRON, MIN_RETENTION_COUNT, MAX_RETENTION_COUNT } from './backupConfig.js';
 import { EXCLUDE_PATTERN_MAX_LENGTH, isSafeExcludePattern, isSafeSubdirFilter, isSafeSnapshotSource } from './sharedSchemas.js';
 

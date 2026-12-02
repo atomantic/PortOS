@@ -1,5 +1,5 @@
 /** Validates project mark records and portable mark collections before drawing or import. */
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { MARK_LIMIT, MARK_MAX_BYTES } from './vectorMarkLimits.js';
 import { compileVectorMark } from './vectorMarkSvg.js';
 

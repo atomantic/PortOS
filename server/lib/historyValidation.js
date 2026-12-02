@@ -1,6 +1,6 @@
 // Zod request schemas for the history routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const historyQuerySchema = z.object({
   limit: z.preprocess(v => (v !== undefined ? Number(v) : undefined), z.number().int().min(1).max(1000).optional()),

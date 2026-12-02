@@ -9,6 +9,7 @@
  * - Future account management automation
  */
 
+import { ownRecord } from '../lib/objects.js';
 import { join } from 'path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import EventEmitter from 'events';
@@ -155,7 +156,7 @@ export async function getAllAccounts() {
  */
 export async function getAccountById(id) {
   const data = await loadAccounts();
-  const account = data.accounts[id];
+  const account = ownRecord(data.accounts, id);
   if (!account) return null;
   return { id, ...account };
 }
@@ -215,7 +216,8 @@ export async function createAccount(accountData) {
 export async function updateAccount(id, updates) {
   let account = null;
   await store.mutate((data) => {
-    if (!data.accounts[id]) return data;
+    account = ownRecord(data.accounts, id);
+    if (!account) return data;
 
     const allowed = [
       'username', 'displayName', 'url', 'bio', 'contentTypes',
@@ -225,11 +227,10 @@ export async function updateAccount(id, updates) {
 
     for (const key of allowed) {
       if (updates[key] !== undefined) {
-        data.accounts[id][key] = updates[key];
+        account[key] = updates[key];
       }
     }
-    data.accounts[id].updatedAt = new Date().toISOString();
-    account = data.accounts[id];
+    account.updatedAt = new Date().toISOString();
     return data;
   });
 
@@ -246,8 +247,8 @@ export async function updateAccount(id, updates) {
 export async function deleteAccount(id) {
   let account = null;
   await store.mutate((data) => {
-    if (!data.accounts[id]) return data;
-    account = data.accounts[id];
+    account = ownRecord(data.accounts, id);
+    if (!account) return data;
     delete data.accounts[id];
     // Tombstone the id so peer sync — which unions accounts add-only — can't
     // resurrect it from a machine that still has it, and so the delete

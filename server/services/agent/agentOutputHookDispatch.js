@@ -224,8 +224,8 @@ async function rescueTranscriptPayload({ agentId, taskType }) {
     for (const file of TRANSCRIPT_RESCUE_FILES) {
       const transcript = await readFileTail(join(PATHS.cosAgents, agentId, file), TRANSCRIPT_RESCUE_TAIL_BYTES);
       if (!transcript) continue;
-      const { payload } = await extractSentinelPayloadFromTranscript(transcript, isPayload);
-      if (payload != null) return payload;
+      const envelope = await extractSentinelPayloadFromTranscript(transcript, isPayload);
+      if (envelope.payload != null) return envelope;
     }
     return null;
   } catch (err) {
@@ -314,15 +314,15 @@ function hookPayloadDir({ task, workspacePath, recovery }) {
 /**
  * Read this agent's sentinel payload from `cwd`, trying in order: strict parse,
  * lenient JSON salvage, bare legacy payload, then transcript rescue. Returns the
- * payload or null.
+ * envelope or null.
  */
-async function readHookPayload({ agentId, taskType, cwd }) {
+async function readHookEnvelope({ agentId, taskType, cwd }) {
   const { doneSentinelPath, parseSentinelPayload, salvageSentinelPayload } = await import('../../lib/agent/agentSentinel.js');
   // This run's own sentinel (see doneSentinelName) — in a shared workspace a
   // sibling agent's file must not be consumed as this run's deliverable.
   const contents = await tryReadFile(doneSentinelPath(cwd, agentId));
-  const strict = parseSentinelPayload(contents).payload;
-  if (strict != null) return strict;
+  const strict = parseSentinelPayload(contents);
+  if (strict.payload != null) return strict;
   // A less-capable (often local) reasoner can emit an almost-valid
   // `{ summary, payload }` envelope — ```json-fenced, prose-trailed, or with
   // raw newlines in the markdown body — that strict parse rejects, dropping a
@@ -331,7 +331,7 @@ async function readHookPayload({ agentId, taskType, cwd }) {
   const salvaged = await salvageSentinelPayload(contents);
   if (salvaged.payload != null) {
     emitLog('info', `Recovered structured .agent-done payload for ${agentId} (${taskType}) via lenient JSON extraction`, { agentId });
-    return salvaged.payload;
+    return salvaged;
   }
   if (contents != null) {
     // Compatibility for programmatic-I/O prompts that predate the structured
@@ -340,7 +340,7 @@ async function readHookPayload({ agentId, taskType, cwd }) {
     if (bare != null) {
       emitLog('info', `Recovered legacy bare .agent-done payload for ${agentId} (${taskType})`, { agentId });
     }
-    return bare;
+    return bare == null ? null : { summary: '', payload: bare };
   }
   // No sentinel at all: the model may have PRINTED its deliverable into the
   // TUI instead of writing the file (#3640). Only when `contents == null` — a
@@ -417,7 +417,8 @@ export async function dispatchTaskOutputHook({ agentId, task, success, workspace
   if (!hook) return { ran: false };
 
   const cwd = hookPayloadDir({ task, workspacePath, recovery });
-  const payload = cwd ? await readHookPayload({ agentId, taskType, cwd }) : null;
+  const envelope = cwd ? await readHookEnvelope({ agentId, taskType, cwd }) : null;
+  const { summary, payload } = envelope ?? { summary: '', payload: null };
   if (recovery && payload == null) {
     return { ran: false, recoveryPayloadUnavailable: true };
   }
@@ -426,6 +427,7 @@ export async function dispatchTaskOutputHook({ agentId, task, success, workspace
     appId: task?.metadata?.app || null,
     success,
     payload,
+    ...(taskType === 'pr-reviewer' ? { summary } : {}),
     workspacePath: cwd,
     agentId,
     task,

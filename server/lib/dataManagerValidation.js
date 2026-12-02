@@ -1,8 +1,9 @@
 // Zod request schemas for the data manager routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
+import { calendarDateSchema } from './sharedSchemas.js';
 
-export const recordingLocator = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), id: z.string().regex(/^[a-zA-Z0-9_-]+$/) });
+export const recordingLocator = z.object({ date: calendarDateSchema, id: z.string().regex(/^[a-zA-Z0-9_-]+$/) });
 
 export const recordingOffsetQuerySchema = z.object({ offset: z.coerce.number().int().min(0).max(10000000).default(0) });
 

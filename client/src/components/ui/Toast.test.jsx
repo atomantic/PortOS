@@ -255,8 +255,8 @@ describe('long-lived toasts stop blocking the page', () => {
     const body = screen.getByRole('status');
 
     fireEvent.focus(button);       // keyboard user tabs in
-    fireEvent.mouseEnter(body);    // pointer drifts across the toast
-    fireEvent.mouseLeave(body);    // and off again — focus is still inside
+    fireEvent.pointerMove(body);    // pointer drifts across the toast
+    fireEvent.pointerLeave(body);    // and off again — focus is still inside
 
     advance(COLLAPSE_AFTER_MS * 2);
     expect(screen.getByRole('button', { name: 'Reconcile now' })).toBeVisible();
@@ -272,14 +272,14 @@ describe('long-lived toasts stop blocking the page', () => {
     act(() => { toast('Update available', { duration: Infinity }); });
 
     const body = screen.getByRole('status');
-    fireEvent.mouseEnter(body);
+    fireEvent.pointerMove(body);
     fireEvent.focus(body);
     fireEvent.blur(body);
 
     advance(COLLAPSE_AFTER_MS * 2);
     expect(screen.getByRole('status')).toBeVisible();
 
-    fireEvent.mouseLeave(body);
+    fireEvent.pointerLeave(body);
     advance(COLLAPSE_AFTER_MS);
     expect(screen.getByRole('button', { name: 'Show notification: Update available' })).toBeVisible();
   });
@@ -361,25 +361,66 @@ describe('finite toasts pause their dismiss timer while held', () => {
     render(<Toaster />);
   });
 
-  it('stays present past its duration while hovered, then dismisses after the remaining time once released', () => {
-    act(() => { toast('Dismissed: a warning · Undo', { duration: 8000 }); });
+  it('dismisses on schedule when the toast appears under a stationary pointer', () => {
+    act(() => { toast.error('Failed to create an organization'); });
 
-    const status = screen.getByRole('status');
-    fireEvent.mouseEnter(status);
+    const alert = screen.getByRole('alert');
+    fireEvent.pointerEnter(alert);
+    fireEvent.mouseEnter(alert);
+    advance(3999);
+    expect(screen.getByRole('alert')).toBeVisible();
+    advance(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
 
-    // Well past the original 8s deadline — still here because the pointer is
-    // holding it open.
-    advance(20000);
-    expect(screen.getByRole('status')).toBeVisible();
+  it('folds after a full duration of hover and resumes the countdown on expansion', () => {
+    act(() => { toast('Dismissed: a warning · Undo'); });
 
-    fireEvent.mouseLeave(status);
-
-    // Hover started immediately after creation, so none of the original 8s
-    // had elapsed — the full 8s is still owed after release.
-    advance(7000);
-    expect(screen.getByRole('status')).toBeVisible();
     advance(1000);
+    fireEvent.pointerMove(screen.getByRole('status'));
+    advance(3999);
+    expect(screen.getByRole('status')).toBeVisible();
+    advance(1);
     expect(screen.queryByRole('status')).toBeNull();
+
+    const pill = screen.getByRole('button', { name: 'Show notification: Dismissed: a warning · Undo' });
+    advance(8000);
+    fireEvent.click(pill, { detail: 1 });
+    advance(2999);
+    expect(screen.getByRole('status')).toBeVisible();
+    advance(1);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('dismisses on a body click and preserves clicks on controls', () => {
+    const undo = vi.fn();
+    act(() => {
+      toast(() => (
+        <>
+          <span>Warning dismissed</span>
+          <button type="button" onClick={undo}><span>Undo</span></button>
+          <a href="#warning">View warning</a>
+        </>
+      ), { label: 'Warning dismissed' });
+    });
+
+    fireEvent.click(screen.getByText('Undo'));
+    expect(undo).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('link', { name: 'View warning' }));
+    expect(screen.getByRole('status')).toBeVisible();
+
+    fireEvent.click(screen.getByText('Warning dismissed'));
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('lets a keyboard user dismiss the focusable toast body', () => {
+    act(() => { toast.error('Could not save sharing settings'); });
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveAttribute('tabindex', '0');
+    act(() => alert.focus());
+    fireEvent.keyDown(alert, { key: ' ' });
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('stays present past its duration while focus is inside it, then dismisses after release', () => {
@@ -403,9 +444,9 @@ describe('finite toasts pause their dismiss timer while held', () => {
 
     const status = screen.getByRole('status');
     advance(5000); // 3s left on the clock
-    fireEvent.mouseEnter(status);
-    advance(10000); // held well past the original deadline
-    fireEvent.mouseLeave(status);
+    fireEvent.pointerMove(status);
+    advance(6000); // held past the original deadline, but short of the fold
+    fireEvent.pointerLeave(status);
 
     advance(2999);
     expect(screen.getByRole('status')).toBeVisible();

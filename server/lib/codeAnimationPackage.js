@@ -6,7 +6,7 @@
  * executes or stages code.
  */
 import { createHash } from 'crypto';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { canonicalStringify } from './objects.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 

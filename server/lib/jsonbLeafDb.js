@@ -1,6 +1,6 @@
 /** Builds PostgreSQL CRUD for JSONB records with typed mirror columns and optional soft deletion. */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { query } from './db.js';
 import { toPgJson } from './pgJson.js';
 import { mirrorTimestamp } from './pgTimestamp.js';

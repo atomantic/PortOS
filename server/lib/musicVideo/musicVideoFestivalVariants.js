@@ -20,7 +20,7 @@
  * carried the variant's current render. Browser-safe.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { normalizeTitleCard, titleCardVisible } from './musicVideoTitleCard.js';
 import { CREDITS_OUTRO_LIMITS, creditsOutroSeconds, normalizeCreditsOutro } from './musicVideoCreditsOutro.js';
 

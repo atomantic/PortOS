@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { invalidateProjectCards } from '../services/musicVideo/projectCardCache.js';
 import { captureMusicVideoEvidence } from '../lib/musicVideo/musicVideoDependencies.js';
 import { mkdtemp, open, rename, rm, symlink, writeFile } from 'fs/promises';
 import { join } from 'path';
@@ -20,7 +21,9 @@ import { resolveRenderVideoFile } from '../services/musicVideo/finalRenderFile.j
 
 vi.mock('../services/musicVideo/projects.js', () => ({
   listProjects: vi.fn(async () => [{ id: 'mv-1', name: 'A' }]),
-  listProjectSummaries: vi.fn(),
+  listProjectCardHeaders: vi.fn(),
+  getProjectSummariesByIds: vi.fn(),
+  describeListedProjects: vi.fn(async projects => projects),
   listProjectNames: vi.fn(async () => [{ id: 'mv-1', name: 'A' }]),
   listMidiSourceRows: vi.fn(),
   listProjectPage: vi.fn(),
@@ -156,6 +159,14 @@ describe('musicVideo routes', () => {
     app.use(express.json());
     app.use('/api/music-video', musicVideoRoutes);
     vi.clearAllMocks();
+    invalidateProjectCards();
+    svc.listProjectCardHeaders.mockImplementation(async () => (await svc.listProjects()).map(
+      ({ id, name, createdAt, updatedAt, status, completion, renderHistoryId, renderDependencies }) => ({
+        id, name, createdAt, updatedAt, status, completion, renderHistoryId, needsCompletionCheck: Boolean(renderDependencies),
+      }),
+    ));
+    svc.getProjectSummariesByIds.mockImplementation(async ids => (await svc.listProjects())
+      .filter(project => ids.includes(project.id)).map(project => ({ project })));
     svc.listProjectPage.mockImplementation(async ({ limit, offset, compare, filter }) => {
       const projects = [...await svc.listProjects()].filter(filter || (() => true));
       if (compare) projects.sort(compare);
@@ -166,8 +177,10 @@ describe('musicVideo routes', () => {
   // Uniquely catches the unpaged list going back to every project's full record (#16210),
   // which ran past 100 MB on a real install while nothing read it.
   it('GET / lists every project as its summary, never the full record', async () => {
-    svc.listProjectSummaries.mockResolvedValueOnce([{ id: 'mv-1', name: 'A', scenes: [{ sceneId: 's1', takes: [{ takeId: 't1', prompt: 'long composed prompt' }] }],
-      productionReview: { draft: { storyboard: [] } } }]);
+    svc.listProjectCardHeaders.mockResolvedValueOnce([{ id: 'mv-1', name: 'A' }]);
+    svc.getProjectSummariesByIds.mockResolvedValueOnce([{ project: { id: 'mv-1', name: 'A',
+      scenes: [{ sceneId: 's1', takes: [{ takeId: 't1', prompt: 'long composed prompt' }] }],
+      productionReview: { draft: { storyboard: [] } } } }]);
     const r = await request(app).get('/api/music-video');
     expect(r.status).toBe(200);
     expect(r.body).toHaveLength(1);
@@ -247,12 +260,10 @@ describe('musicVideo routes', () => {
       { id: 'done-reopened', status: 'complete', renderHistoryId: 'r2', completion: { state: 'in-progress', markedAt }, createdAt: '2026-02-01' },
       { id: 'no-final', status: 'draft', completion: { state: 'complete', markedAt }, createdAt: '2026-01-01' },
     ]);
-    svc.listProjectCompletion.mockResolvedValue([{ id: 'stale-marked', isCompleted: true }, { id: 'done-reopened', isCompleted: false }]);
     const completed = await request(app).get('/api/music-video?summary=1&statusFilter=completed');
     expect(completed.body).toMatchObject({ total: 1, items: [{ id: 'stale-marked', isCompleted: true }] });
     const progress = await request(app).get('/api/music-video?summary=1&statusFilter=in-progress');
     expect(progress.body.items.map(({ id }) => id)).toEqual(['done-reopened', 'no-final']);
-    svc.listProjectCompletion.mockReset();
   });
 
   it('GET /midi-sources preserves track order, timestamp ties, and the selected project for read-through', async () => {
@@ -335,7 +346,7 @@ describe('musicVideo routes', () => {
     expect(r1.body.offset).toBe(0);
     expect(r1.body.nextCursor).toBe('1');
     expect(r1.body.items).toHaveLength(1);
-    expect(svc.listProjectPage).toHaveBeenCalledWith(expect.objectContaining({ summary: true }));
+    expect(svc.getProjectSummariesByIds).toHaveBeenCalledWith(['mv-newer'], { withRevision: true });
 
     const first = r1.body.items[0];
     expect(first.id).toBe('mv-newer');
@@ -395,12 +406,10 @@ describe('musicVideo routes', () => {
     svc.listProjects.mockResolvedValue([
       stale, { ...rendered, id: 'legacy', createdAt: '2026-02-01' }, { id: 'draft', createdAt: '2026-01-01' },
     ]);
-    svc.listProjectCompletion.mockResolvedValue([{ id: 'stale', isCompleted: false }]);
     const progress = await request(app).get('/api/music-video?summary=1&statusFilter=in-progress&limit=1');
     expect(progress.body).toMatchObject({ total: 2, nextCursor: '1', items: [{ id: 'stale', isCompleted: false }] });
     const completed = await request(app).get('/api/music-video?summary=1&statusFilter=completed');
     expect(completed.body).toMatchObject({ total: 1, items: [{ id: 'legacy', isCompleted: true }] });
-    svc.listProjectCompletion.mockReset();
   });
 
   it('looks up catalog completion by deduplicated ingredient IDs and rejects an empty lookup', async () => {
@@ -445,7 +454,8 @@ describe('musicVideo routes', () => {
   });
 
   it('advances past a page whose project was deleted between selection and hydration', async () => {
-    svc.listProjectPage.mockResolvedValueOnce({ items: [], total: 2, limit: 1, offset: 0 });
+    svc.listProjectCardHeaders.mockResolvedValueOnce([{ id: 'deleted' }, { id: 'live' }]);
+    svc.getProjectSummariesByIds.mockResolvedValueOnce([]);
     const response = await request(app).get('/api/music-video?summary=1&limit=1');
     expect(response.status).toBe(200);
     expect(response.body).toMatchObject({ items: [], total: 2, offset: 0, nextCursor: '1' });

@@ -31,8 +31,9 @@ const BACKEND_TITLES = {
  * switching to one snaps an unsupported mode back to the nearest one.
  * `laneEnabled` maps each hosted lane id to whether it is usable here.
  */
-export function VideoGenBackendSwitch({ laneEnabled, backend, onBackendChange }) {
-  if (!Object.values(laneEnabled).some(Boolean)) return null;
+export function VideoGenBackendSwitch({ laneEnabled, backend, onBackendChange, loading = false }) {
+  const hasHostedBackend = Object.values(laneEnabled).some(Boolean);
+  if (!hasHostedBackend && !loading) return null;
   const lanes = [
     { id: 'local', label: 'Local' },
     ...(laneEnabled.grok ? [{ id: 'grok', label: 'Grok' }] : []),
@@ -44,14 +45,19 @@ export function VideoGenBackendSwitch({ laneEnabled, backend, onBackendChange })
     ...(laneEnabled.google ? [{ id: 'google', label: 'Google' }] : []),
   ];
   return (
-    <div className="bg-port-card border border-port-border rounded-xl p-0.5 flex flex-wrap gap-0.5" role="group" aria-label="Video generation backend">
+    <div
+      className={`bg-port-card border border-port-border rounded-xl p-0.5 flex min-w-0 overflow-x-auto scrollbar-hide touch-pan-x gap-0.5 ${hasHostedBackend ? '' : 'invisible'}`}
+      inert={!hasHostedBackend}
+      role="group"
+      aria-label="Video generation backend"
+    >
       {lanes.map(({ id, label }) => (
         <button
           key={id}
           type="button"
           aria-pressed={backend === id}
           onClick={() => onBackendChange(id)}
-          className={`flex-auto whitespace-nowrap px-2 py-1 pointer-coarse:min-h-11 rounded-lg text-xs font-medium transition-colors ${
+          className={`flex-auto shrink-0 whitespace-nowrap px-2 py-1 pointer-coarse:min-h-11 rounded-lg text-xs font-medium transition-colors ${
             backend === id ? 'bg-port-accent text-white shadow' : 'text-gray-400 hover:text-white hover:bg-port-border/40'
           }`}
           title={BACKEND_TITLES[id]}

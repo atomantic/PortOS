@@ -16,6 +16,7 @@
  *   onEsc                   Esc on the top-most modal invokes `onEsc` instead of
  *                           `onClose` (e.g. cancel an inline mode without
  *                           closing the editor).
+ *   highPriority           keep the backdrop and keyboard ownership above other overlays.
  *   align='top'             top-anchored panel.
  *   usePortal=false         render in place instead of escaping stacking-context ancestors.
  *
@@ -117,8 +118,7 @@ function handleGlobalEsc(e) {
   e.stopImmediatePropagation();
   if (e.defaultPrevented) return;
   const top = modalStack[modalStack.length - 1];
-  const handler = escHandlers.get(top);
-  if (handler) handler();
+  escHandlers.get(top)?.onEsc();
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -157,10 +157,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   }
 }
 
-function pushModal(id) {
-  modalStack.push(id);
-}
-
 function popModal(id) {
   const idx = modalStack.lastIndexOf(id);
   if (idx >= 0) modalStack.splice(idx, 1);
@@ -177,20 +173,21 @@ function popModal(id) {
  * nothing when the surface opts out of Esc dismissal — the layer still registers
  * and absorbs the keystroke.
  */
-export function useEscLayer(open, onEsc) {
+export function useEscLayer(open, onEsc, highPriority = false) {
   const layerId = useId();
   const onEscRef = useRef(onEsc);
   onEscRef.current = onEsc;
   useEffect(() => {
     if (!open) return;
     const id = layerId;
-    escHandlers.set(id, () => onEscRef.current?.());
-    pushModal(id);
+    const priorityIndex = highPriority ? -1 : modalStack.findIndex(layer => escHandlers.get(layer)?.highPriority);
+    escHandlers.set(id, { highPriority, onEsc: () => onEscRef.current?.() });
+    modalStack.splice(priorityIndex === -1 ? modalStack.length : priorityIndex, 0, id);
     return () => {
       escHandlers.delete(id);
       popModal(id);
     };
-  }, [open, layerId]);
+  }, [open, layerId, highPriority]);
 }
 
 export default function Modal({
@@ -204,6 +201,7 @@ export default function Modal({
   align = 'center',
   usePortal = true,
   zIndexClassName = 'z-50',
+  highPriority = false,
   backdropClassName = 'bg-black/70',
   panelClassName = '',
   ariaLabelledBy,
@@ -216,13 +214,13 @@ export default function Modal({
   // Trap focus inside the dialog while open and restore it to the opener
   // (WCAG 2.4.3 / 2.1.2). Focus otherwise lands on the first focusable
   // descendant — usually a header Close button; pass `initialFocusRef` to aim it.
-  useFocusTrap(open, dialogRef, { initialFocusRef });
+  useFocusTrap(open, dialogRef, { initialFocusRef, highPriority });
   // Dispatch onEsc if provided, else onClose when closeOnEsc; otherwise nothing,
   // but Esc is still swallowed so it can't fall through to a modal beneath.
   useEscLayer(open, () => {
     if (onEsc) { onEsc(); return; }
     if (closeOnEsc) onClose?.();
-  });
+  }, highPriority);
 
   if (!open) return null;
 
@@ -254,7 +252,7 @@ export default function Modal({
       // order, not class order, so two same-property utilities (`p-4` vs `p-0`)
       // resolve by which Tailwind emits later. To reliably beat a default, use an
       // arbitrary value (`p-[0px]`), `!important` (`!p-0`) or a different align.
-      className={`fixed inset-0 ${zIndexClassName} flex ${alignClass} ${backdropClassName}`}
+      className={`fixed inset-0 ${highPriority ? 'z-[10000]' : zIndexClassName} flex ${alignClass} ${backdropClassName}`}
       onClick={handleBackdropClick}
       role="presentation"
     >

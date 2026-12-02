@@ -38,6 +38,7 @@ vi.mock('../lib/workTracker.js', async (importActual) => {
 import { linkedIssueIntentFingerprint } from '../lib/modelAbuseGuard.js'
 import {
   listExternalOpenPullRequests,
+  eligibilityRejectionContentMatches,
   resolvePrReviewerTargetScope,
   isReviewablePullRequest,
   runPrReviewerSecurityScan,
@@ -475,6 +476,20 @@ describe('screened-content fingerprint contract', () => {
     ]
     for (const pr of changed) expect(screenedPullRequestFingerprint(pr, DIFF)).not.toBe(stamped)
     expect(screenedPullRequestFingerprint(coordinatorRead(), `${DIFF}\n+extra`)).not.toBe(stamped)
+  })
+
+  it('rechecks a rejection against screened forge content without running the classifier', async () => {
+    const stamped = await scanOnce()
+    const target = await listExternalOpenPullRequests(app)
+    const [pr] = target.prs
+    runModelAbuseScanMock.mockClear()
+
+    await expect(eligibilityRejectionContentMatches(app, target, pr, stamped)).resolves.toBe(true)
+    await expect(eligibilityRejectionContentMatches(app, target, { ...pr, body: 'Updated description' }, stamped))
+      .resolves.toBe(false)
+    routeGh({ diffs: { 12: new Error('diff temporarily unavailable') } })
+    await expect(eligibilityRejectionContentMatches(app, target, pr, stamped)).resolves.toBeNull()
+    expect(runModelAbuseScanMock).not.toHaveBeenCalled()
   })
 
   it('refuses to verify a PR read without its commit log instead of hashing a smaller surface', async () => {

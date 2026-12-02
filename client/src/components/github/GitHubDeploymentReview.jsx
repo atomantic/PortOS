@@ -13,7 +13,7 @@ export default function GitHubDeploymentReview({ notification, onReviewed, onCan
 
   useEffect(() => {
     let live = true;
-    getGitHubDeploymentReview(notification.accountId, notification.threadId)
+    getGitHubDeploymentReview(notification.accountId, notification.threadId, { silent: true })
       .then((review) => {
         if (!live) return;
         setEnvironments(review.environments);

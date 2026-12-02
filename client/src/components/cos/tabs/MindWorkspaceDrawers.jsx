@@ -1,6 +1,7 @@
+import ListLoadError from '../../ui/ListLoadError';
 import { Check, CirclePlay, StickyNote, Upload } from '../../icons';
 import Drawer from '../../Drawer';
-import PersistentMindContextPanel from '../PersistentMindContextPanel';
+import PersistentMindContextPanel, { MIND_CONTEXT_VIEWS } from '../PersistentMindContextPanel';
 import PersistentMindCuratedMemories from '../PersistentMindCuratedMemories';
 import PersistentMindJournalPanel from '../PersistentMindJournalPanel';
 import PersistentMindMaintenancePanel from '../PersistentMindMaintenancePanel';
@@ -21,6 +22,7 @@ const CONTEXT_EVENTS = ['cos:memory:created', 'cos:memory:updated', 'cos:memory:
 
 export default function MindWorkspaceDrawers({
   activePanel,
+  contextView,
   closePanel,
   visitedPanels,
   openPanel,
@@ -33,6 +35,8 @@ export default function MindWorkspaceDrawers({
   loadVisibility,
   prepareRepair,
   contextRefreshKey,
+  loadError,
+  loadHistory,
   mind,
   handleMindspaceCleaned,
   updateCapabilities,
@@ -92,11 +96,20 @@ export default function MindWorkspaceDrawers({
         activeTab={activePanel || 'context'}
         onTabChange={openPanel}
       >
-        {activePanel === 'context' && <div className="space-y-4">
-          <PersistentMindRuntimePanel runtime={runtime} error={runtimeError} loading={runtimeLoading} />
-          <PersistentMindVisibilityPanel visibility={visibility} error={visibilityError} loading={visibilityLoading} onRefresh={() => loadVisibility({ refresh: true })} onPrepareRepair={prepareRepair} />
-          <PersistentMindContextPanel context={context} />
-        </div>}
+        {activePanel === 'context' && (
+          <PersistentMindContextPanel
+            context={context}
+            view={MIND_CONTEXT_VIEWS.some(item => item.id === contextView) ? contextView : 'role'}
+            onViewChange={(view) => setMindParam('contextView', view)}
+            onOpenTools={() => openPanel('tools')}
+            runtimeDetails={(
+              <>
+                <PersistentMindRuntimePanel runtime={runtime} error={runtimeError} loading={runtimeLoading} />
+                <PersistentMindVisibilityPanel visibility={visibility} error={visibilityError} loading={visibilityLoading} onRefresh={() => loadVisibility({ refresh: true })} onPrepareRepair={prepareRepair} />
+              </>
+            )}
+          />
+        )}
         {(visitedPanels.has('journal') || activePanel === 'journal') && <div hidden={activePanel !== 'journal'}>
           <PersistentMindJournalPanel refreshKey={contextRefreshKey} />
         </div>}
@@ -109,7 +122,8 @@ export default function MindWorkspaceDrawers({
           />
         </div>}
         {(visitedPanels.has('tools') || activePanel === 'tools') && <div hidden={activePanel !== 'tools'}>
-            <PersistentMindToolsPanel onCapabilitiesChange={updateCapabilities} onSavingChange={setCapabilitiesSaving} />
+            {loadError && <ListLoadError what="the persistent mind conversation" error={{ message: loadError }} onRetry={() => loadHistory({ reset: true })} retrying={loading} className="mb-3" />}
+          <PersistentMindToolsPanel onCapabilitiesChange={updateCapabilities} onSavingChange={setCapabilitiesSaving} />
         </div>}
         {(visitedPanels.has('models') || activePanel === 'models') && <div hidden={activePanel !== 'models'} className="space-y-6">
           <PersistentMindThinkingRequests
@@ -120,6 +134,7 @@ export default function MindWorkspaceDrawers({
           />
           <PersistentMindThinkingPresets
             presets={thinkingPresets}
+            allowSandboxedProviderTools={mind?.profile?.allowSandboxedProviderTools}
             disabled={!mind}
             editingPresetId={editingPresetId}
             onEditPreset={(id) => setMindParam('presetEdit', id)}

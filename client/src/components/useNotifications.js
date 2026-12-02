@@ -5,7 +5,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import socket from '../services/socket';
+import socket, { onSocketReconnect } from '../services/socket';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 import useMounted from '../hooks/useMounted';
 import { getNotificationCount, getNotificationSnapshot, markNotificationRead, markAllNotificationsRead, deleteNotification, clearNotifications } from '../services/apiAppShell.js';
@@ -28,7 +28,7 @@ export function useNotifications() {
   // or newer request supersedes any count request already in flight.
   const refreshCount = useCallback(async () => {
     const generation = ++countGeneration.current;
-    await getNotificationCount().then(({ count }) => {
+    await getNotificationCount({ silent: true }).then(({ count }) => {
       if (generation === countGeneration.current) setUnreadCount(count);
     }).catch(err => {
       console.error(`❌ Failed to load notification count: ${err.message}`);
@@ -46,7 +46,7 @@ export function useNotifications() {
     const fresh = () => mountedRef.current && generation === listGeneration.current;
     if (initial) setLoading(true);
     try {
-      const { notifications: rows, count } = await getNotificationSnapshot({ limit: 50, coalesce: initial });
+      const { notifications: rows, count } = await getNotificationSnapshot({ limit: 50, coalesce: initial, silent: true });
       if (fresh()) {
         setNotifications(patches.reduce((result, apply) => apply(result), rows));
         if (countRequest === countGeneration.current) setUnreadCount(count);
@@ -65,16 +65,17 @@ export function useNotifications() {
 
   useEffect(() => {
     loadNotifications(true);
-    return () => { listGeneration.current++; countGeneration.current++; pendingPatches.current = null; };
-  }, [loadNotifications]);
+    const unsubscribeReconnect = onSocketReconnect(refresh);
+    return () => {
+      unsubscribeReconnect();
+      listGeneration.current++;
+      countGeneration.current++;
+      pendingPatches.current = null;
+    };
+  }, [loadNotifications, refresh]);
 
-  // Namespace subscription: this is the sole `notifications:*` consumer
-  // (mounted once by the notification bell provider) now that OpenWorld's
-  // retired useOpenWorldData no longer shares it, so it's safe to unsubscribe
-  // on unmount. Re-emits `notifications:subscribe` on every socket reconnect
-  // and refetches the list + count so a bell that went silent during a server
-  // restart/self-update catches back up without a page reload.
-  useSocketSubscription('notifications', { onResubscribe: refresh });
+  // Room membership must be re-established on every connect, including the first.
+  useSocketSubscription('notifications');
 
   // Subscribe to socket data events
   useEffect(() => {

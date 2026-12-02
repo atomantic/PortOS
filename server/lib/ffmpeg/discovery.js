@@ -146,6 +146,19 @@ async function enumerateFfmpegCandidates() {
   return candidates;
 }
 
+/** Find the first installed build that can compensate the audio limiter's lookahead. */
+export async function findFfmpegWithLimiterLatency() {
+  for (const bin of await enumerateFfmpegCandidates()) {
+    if (!existsSync(bin)) continue;
+    const help = await execFileAsync(bin, ['-hide_banner', '-h', 'filter=alimiter'], safeChildProcessOptions({
+      timeout: 5000,
+      maxBuffer: 64 * 1024,
+    })).catch(() => null);
+    if (help && /^\s+latency\s+<boolean>/m.test(help.stdout)) return bin;
+  }
+  return null;
+}
+
 /**
  * Discover an ffmpeg binary on the host.
  *

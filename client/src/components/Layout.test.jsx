@@ -28,7 +28,7 @@ vi.mock('./useAIStatusNotifications', () => ({ useAIStatusNotifications: () => {
 vi.mock('./UpdateBanners', () => ({ default: () => null }));
 vi.mock('./SetupBanner', () => ({ default: () => null }));
 vi.mock('./MaintenanceBanner.jsx', () => ({ default: () => null }));
-vi.mock('./PasswordRiskWarning.jsx', () => ({ default: () => null }));
+vi.mock('./PasswordRiskWarning.jsx', () => ({ default: ({ children }) => children }));
 vi.mock('./useNotifications', () => ({
   useNotifications: () => ({
     notifications: [],
@@ -69,6 +69,7 @@ vi.mock('./KeyboardHelpGate', () => ({ default: () => null }));
 
 // --- Socket: record handlers, never connect. ---
 vi.mock('../services/socket', () => ({
+  onSocketReconnect: () => vi.fn(),
   default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
 }));
 

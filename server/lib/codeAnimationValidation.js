@@ -1,6 +1,6 @@
 // Zod schemas for Code Animation generation, paging, revisions, and soundtracks.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 import { emptyToNull } from './zodCompat.js';
 import { filmStyleIdSchema } from './filmStyleGrammarValidation.js';

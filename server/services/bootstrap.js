@@ -171,6 +171,12 @@ export const runBootSequence = ({ io, httpServer, localHttpServer, httpsEnabled,
 
     runDatabasePhase: async () => {
       await runDatabaseBootPhase();
+      // Legacy incidents need CoS task history and the migrated provider settings.
+      if (!isSmokeBoot()) {
+        void import('./reviewInfrastructureFailure.js')
+          .then(({ reconcileReviewInfrastructureIncidents }) => reconcileReviewInfrastructureIncidents())
+          .catch(err => logBootstrapFailure('❌ PR review incident reconciliation failed', err));
+      }
       // Brain→memory resyncs a previous process queued but never finished. Runs
       // after initSyncLog and the DB phase (the memory index needs both), in the
       // background so a large backlog can't delay accepting requests.
@@ -238,6 +244,14 @@ export const runBootSequence = ({ io, httpServer, localHttpServer, httpsEnabled,
       // Brain digests/reviews call an AI provider, so the scheduler arms only
       // once the server is listening and only acts when the user opted in
       // (`scheduledReviewsEnabled`).
-      startBrainScheduler
+      startBrainScheduler,
+      sweepAtomicWriteTemps: async () => {
+        const [{ sweepAtomicWriteTemps }, { PATHS }] = await Promise.all([
+          import('../lib/atomicWriteTempSweep.js'),
+          import('../lib/paths.js'),
+        ]);
+        const removed = await sweepAtomicWriteTemps(PATHS.data);
+        if (removed > 0) console.log(`🧹 Removed ${removed} stale atomicWrite temp file(s) left by interrupted writes`);
+      }
     }, 'postListen', isSmokeBoot())))
   }, 'postRoute', isSmokeBoot()));

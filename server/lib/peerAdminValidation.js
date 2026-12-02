@@ -3,7 +3,7 @@
  * grant scopes.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 // Planning v1 is deliberately not an execution grant. A future executor must
 // require a new operator confirmation, never promote these grants on upgrade.

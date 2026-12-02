@@ -42,8 +42,8 @@ vi.mock('../hooks/useProviderModels', async () => {
       const providers = [
         { id: 'example-cli', name: 'Example CLI', type: 'cli', toolFreeOneShot: true },
         { id: 'example-api', name: 'Example API', type: 'api' },
-        { id: 'opencode-mtplx', name: 'OpenCode MTPLX', type: 'cli', htmlPagesModels: ['example-model'] },
-        { id: 'example-opencode', name: 'Other OpenCode', type: 'cli', htmlPagesModels: [] },
+        { id: 'opencode-mtplx', name: 'OpenCode MTPLX', type: 'cli' },
+        { id: 'example-opencode', name: 'Other OpenCode', type: 'cli' },
         { id: 'example-tui', name: 'Example TUI', type: 'tui' },
         { id: 'example-sandbox', name: 'Example Sandbox', type: 'cli', authoringOneShot: true },
       ].filter(filter);
@@ -81,6 +81,7 @@ const CATALOG = {
     { backend: 'ollama', runtimeLabel: 'Ollama', modelId: 'example-b:7b', offline: false },
   ],
   listErrors: [{ id: 'lmstudio', label: 'LM Studio', error: 'not reachable', offline: true }],
+  restrictedProviderModels: { 'opencode-mtplx': ['example-model'] },
   defaultPages: ['Rain on Glass: droplets. Make it stunning.', 'Brass Orrery: clockwork. Make it stunning.', 'Ant Colony: nest. Make it stunning.', 'Geoboard: pegs', 'Parlour: a keyboard'],
   promptParts: { planBefore: 'Plan this page.\n\nBrief:\n', planAfter: '\n\nReply with only the plan.', before: 'Create one standalone HTML file.\n\n', planLabel: '\n\nBuild it from this plan:\n\n', after: '\n\nRules:\n- Everything inline.' },
   pageCountMax: 5,
@@ -179,6 +180,19 @@ describe('HtmlPages', () => {
       routes: [{ providerId: 'example-cli', model: 'example-model', effort: 'high' }],
     });
     expect(await screen.findByText(/Example CLI · high/)).toBeInTheDocument();
+  });
+
+  it('withdraws the selected OpenCode route when the refreshed catalog reports it incompatible', async () => {
+    renderPage();
+    const picker = await screen.findByLabelText('Provider 1');
+    fireEvent.change(picker, { target: { value: 'opencode-mtplx' } });
+    expect(screen.getByRole('button', { name: 'Run 1 model × 3 pages' })).toBeEnabled();
+    listHtmlPageModels.mockResolvedValue({ ...CATALOG, restrictedProviderModels: {} });
+    await act(async () => {
+      for (const fn of socketHandlers.get('providers:changed') || []) fn();
+    });
+    await waitFor(() => expect(within(picker).queryByRole('option', { name: 'OpenCode MTPLX' })).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Pick a model to run' })).toBeDisabled();
   });
 
   it('shows both full prompts each page sends, the plan request and the page prompt that carries the plan, built from the brief being typed', async () => {
@@ -312,6 +326,24 @@ describe('HtmlPages', () => {
     const comparison = await screen.findByRole('region', { name: 'Comparison' });
     expect(await within(comparison).findAllByTestId('frame')).toHaveLength(2);
     vi.unstubAllGlobals();
+  });
+
+  it('shows failed pages in the gallery even when the model produced no HTML', async () => {
+    const errors = ['CLI run timed out', 'Model reached its output limit', 'Process exited with code 2'];
+    listHtmlPageRuns.mockResolvedValue([
+      run('failed', 'example-failed:7b', {
+        status: 'failed',
+        pages: errors.map((error) => ({ bytes: 0, error, passed: 0, total: 6 })),
+      }),
+    ]);
+
+    renderPage('/html-pages/gallery');
+    const cards = await screen.findAllByRole('listitem');
+    expect(cards).toHaveLength(errors.length);
+    for (const [index, error] of errors.entries()) {
+      expect(within(cards[index]).getByRole('status')).toHaveTextContent(error);
+      expect(within(cards[index]).queryByRole('link', { name: /Download/ })).not.toBeInTheDocument();
+    }
   });
 
   it('restores a comparison from a deep link', async () => {

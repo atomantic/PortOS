@@ -2,7 +2,7 @@ import { fetchModels, fetchRepoModel } from './huggingFaceMetadata.js'
 // Compatibility for existing catalog consumers; new metadata callers use its owner.
 import { ESTABLISHED_MODEL_PUBLISHERS, localModelSafety } from '../lib/localModelSafety.js'
 import { formatBytes as formatBytesRaw } from '../lib/fileUtils.js'
-import { LOCAL_LLM_CATEGORIES, isBackend } from '../lib/localLlmCatalog.js'
+import { LOCAL_LLM_CATALOG, LOCAL_LLM_CATEGORIES, entryIdsForBackend, isBackend } from '../lib/localLlmCatalog.js'
 import { ENGINES } from './pipeline/musicGen.js'
 import { fetchOllamaRegistryVariants } from './ollamaRegistryCatalog.js'
 import { quantFromGgufFilename } from '../lib/localLlmDisk.js'
@@ -971,26 +971,30 @@ async function applyOllamaRegistryVariants(entry, { usableBytes, installedIds })
   // Per-quant installed state — Ollama tracks each `<name>:<tag>` build separately,
   // so the card gates Install on the selected variant (matches applyGgufVariants).
   for (const v of variants) v.installed = installIdInstalled('ollama', v.installId, installedIds)
-  // The discovered quant variants use exact `<name>:<tag>` ids that never include the
-  // default `:latest` alias, so an already-installed default build matches none of them.
-  // The card gates Install on the SELECTED variant's `installed` (LocalLlmTab uses
-  // `chosenVariant.installed`), so without representing the default build the card would
-  // show Install for a model the user already has and pull a duplicate tag. Surface the
-  // installed default as its own variant (install id = the curator's id, the real tag the
-  // user pulled) when no discovered quant variant is itself installed.
-  const hasInstalledVariant = variants.some((v) => v.installed)
-  const defaultBuildPresent = variants.some((v) => v.installId === entry.id)
-  if (installedAsDefault && !hasInstalledVariant && !defaultBuildPresent) {
+  // The card checks installation per selected variant. If the offline overlay
+  // matched a default or alias absent from the exact quant list, surface that
+  // installed tag without marking an unpulled quant as installed.
+  let installedDefault = variants.find((v) => v.installId === entry.id && v.installed)
+  if (installedAsDefault && !variants.some((v) => v.installed)) {
+    const curated = LOCAL_LLM_CATALOG.find((model) => model.key === entry.key)
+    const aliases = entryIdsForBackend(curated || entry, 'ollama')
+    const exactDefault = installIdInstalled('ollama', entry.id, installedIds)
+    const installedId = exactDefault
+      ? entry.id
+      : entry.installedId || installedIds.find((id) => installIdInstalled('ollama', id, aliases))
+    if (!installedId) return false
     const sizeBytes = Number.isFinite(entry.sizeBytes) ? entry.sizeBytes : null
-    variants.unshift({
-      quant: entry.quant || quantFromInstallId('ollama', entry.id) || 'default',
-      format: 'gguf',
-      installId: entry.id,
+    const quant = exactDefault ? entry.quant || quantFromInstallId('ollama', entry.id) : null
+    installedDefault = {
+      quant: quant || 'default',
+      format: exactDefault || entry.installedId ? 'gguf' : null,
+      installId: installedId,
       sizeBytes,
       size: formatBytes(sizeBytes) || entry.size || 'installed',
       fit: classifyFit(sizeBytes, usableBytes),
       installed: true
-    })
+    }
+    variants.unshift(installedDefault)
   }
   // Seed the quant from the curator's id (`gpt-oss:20b` has no quant tag, so this
   // is usually null) so the no-RAM-budget fallback can anchor on it.
@@ -999,7 +1003,6 @@ async function applyOllamaRegistryVariants(entry, { usableBytes, installedIds })
   // Installed, its pre-enrichment behavior) over a RAM-aware re-pull; otherwise the
   // RAM-aware pick. The other quants stay listed with their true per-tag installed
   // state + fit hints for explicit selection. Keep the stable curated id either way.
-  const installedDefault = variants.find((v) => v.installId === entry.id && v.installed)
   if (installedDefault) {
     for (const v of variants) v.recommended = v === installedDefault
     applyVariant(entry, installedDefault, false)
@@ -1007,7 +1010,7 @@ async function applyOllamaRegistryVariants(entry, { usableBytes, installedIds })
   } else {
     applyChosenVariant(entry, variants, { usableBytes, rewriteInstallId: false })
   }
-  entry.format = 'gguf'
+  entry.format = installedDefault ? installedDefault.format : 'gguf'
   return true
 }
 
@@ -1028,7 +1031,7 @@ export async function enrichCatalogWithVariants(catalog, { backend, systemMemory
       // registry. LM Studio bare ids never reach here (catalogRepoForBackend
       // returns the repo for any `publisher/Repo`); a null repo there means a
       // malformed id, which has nothing to enrich.
-      if (backend === 'ollama') await applyOllamaRegistryVariants(entry, { usableBytes, installedIds })
+      if (backend === 'ollama' && entry.format !== 'mlx') await applyOllamaRegistryVariants(entry, { usableBytes, installedIds })
       return
     }
     const model = await fetchRepoModel(repo)

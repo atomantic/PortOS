@@ -34,7 +34,7 @@ const ALLOWED_UNVALIDATED = new Map([
   ['routes/pipeline/audio.js POST /issues/:id/stages/audio/music/upload', 'multipart upload: req.body only carries an optional label text field'],
 ]);
 
-// Feature-off routes still importing Zod. Remove entries as schemas move to server/lib.
+// Feature-off routes still importing the schema builder. Remove entries as schemas move to server/lib.
 const ALLOWED_ZOD_IMPORTS = new Set([
   'routes/gsd.js',
   'routes/imessage.js',
@@ -133,9 +133,9 @@ const SCANNED_PATHS = ['routes', 'lib/aiToolkit/routes', 'cos-runner'];
 
 const trackedRouteSources = () => (trackedFilesCache ??= trackedFiles(SERVER_ROOT, SCANNED_PATHS).filter((f) => MODULE_SOURCE_RE.test(f) && !f.includes('.test.')));
 
-function importsZod(src, file) {
+function importsSchemaBuilder(src, file) {
   const { statics, deferred } = moduleSpecifiers(src, file);
-  return [...statics, ...deferred].some((specifier) => specifier === 'zod' || specifier.startsWith('zod/'));
+  return [...statics, ...deferred].some((specifier) => specifier.endsWith('/schema/index.js'));
 }
 
 function runScan() {
@@ -146,7 +146,7 @@ function runScan() {
 
   for (const file of trackedRouteSources()) {
     const src = readText(join(SERVER_ROOT, file));
-    if (file.startsWith('routes/') && importsZod(src, file)) zodImports.push(file);
+    if (file.startsWith('routes/') && importsSchemaBuilder(src, file)) zodImports.push(file);
     for (const hit of findUnvalidatedBodyHandlers(src)) {
       bodyOffenders.push(`${file} ${hit}`);
     }
@@ -163,7 +163,7 @@ const scanTree = () => runScan().bodyOffenders;
 const scanQueries = () => runScan().queryOffenders;
 
 describe('route schema placement (#19438)', () => {
-  it('only permits direct Zod imports in legacy route files', () => {
+  it('only permits direct schema-builder imports in legacy route files', () => {
     const offenders = runScan().zodImports.filter((file) => !ALLOWED_ZOD_IMPORTS.has(file));
     expect(
       offenders,
@@ -177,12 +177,12 @@ describe('route schema placement (#19438)', () => {
     expect(stale, `Remove stale entries from ALLOWED_ZOD_IMPORTS:\n  ${stale.join('\n  ')}`).toEqual([]);
   });
 
-  it('recognizes Zod imports and ignores comments and quoted examples', () => {
-    expect(importsZod("import { z }\nfrom \"zod\";", 'routes/example.js')).toBe(true);
-    expect(importsZod("const { z } = await import('zod/v4');", 'routes/example.js')).toBe(true);
-    expect(importsZod(`
-      // import { z } from 'zod';
-      const example = "import { z } from 'zod';";
+  it('recognizes schema-builder imports and ignores comments and quoted examples', () => {
+    expect(importsSchemaBuilder("import { z }\nfrom \"../lib/schema/index.js\";", 'routes/example.js')).toBe(true);
+    expect(importsSchemaBuilder("const { z } = await import('../lib/schema/index.js');", 'routes/example.js')).toBe(true);
+    expect(importsSchemaBuilder(`
+      // import { z } from '../../../lib/schema/index.js';
+      const example = "import { z } from '../../../lib/schema/index.js';";
       import { bodySchema } from '../lib/exampleValidation.js';
     `, 'routes/example.js')).toBe(false);
   });

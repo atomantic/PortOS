@@ -206,23 +206,23 @@ describe('palette note metadata search', () => {
     writeFileSync(join(wiki, 'Example #1.md'),
       `---\ntitle: Example title\n---\n${'unindexed prose\n'.repeat(300)}\n## Example heading ##\n`);
     writeFileSync(join(other, 'Example #1.md'), '## Example heading\n\nSetext heading\n===\n\n~~~md\n# Fenced example\n~~~\n');
-    expect((await searchVaultMetadata('example heading', 5)).map(({ vaultId, folder }) => [vaultId, folder])).toEqual([
+    expect((await searchVaultMetadata('example heading', 5)).records.map(({ vaultId, folder }) => [vaultId, folder])).toEqual([
       [vaultId, 'wiki'], [second.id, ''],
     ]);
-    expect(await searchVaultMetadata('example title', 5)).toMatchObject([{ path: 'wiki/Example #1.md', title: 'Example title' }]);
-    expect(await searchVaultMetadata('wiki/example #1.md', 5)).toHaveLength(1);
-    expect(await searchVaultMetadata('setext heading', 5)).toMatchObject([{ vaultId: second.id }]);
-    expect(await searchVaultMetadata('fenced example', 5)).toEqual([]);
-    expect(await searchVaultMetadata('unindexed prose', 5)).toEqual([]);
+    expect((await searchVaultMetadata('example title', 5)).records).toMatchObject([{ path: 'wiki/Example #1.md', title: 'Example title' }]);
+    expect((await searchVaultMetadata('wiki/example #1.md', 5)).records).toHaveLength(1);
+    expect((await searchVaultMetadata('setext heading', 5)).records).toMatchObject([{ vaultId: second.id }]);
+    expect((await searchVaultMetadata('fenced example', 5)).records).toEqual([]);
+    expect((await searchVaultMetadata('unindexed prose', 5)).records).toEqual([]);
 
     await updateNote(vaultId, 'wiki/Example #1.md', '# Changed heading');
-    expect(await searchVaultMetadata('changed heading', 5)).toMatchObject([{ vaultId }]);
+    expect((await searchVaultMetadata('changed heading', 5)).records).toMatchObject([{ vaultId }]);
     await deleteNote(vaultId, 'wiki/Example #1.md');
-    expect(await searchVaultMetadata('changed heading', 5)).toEqual([]);
+    expect((await searchVaultMetadata('changed heading', 5)).records).toEqual([]);
 
     rmSync(other, { recursive: true });
     await createNote(vaultId, 'fresh.md', '# New heading');
-    expect(await searchVaultMetadata('new heading', 1)).toMatchObject([{ vaultId, path: 'fresh.md' }]);
+    expect((await searchVaultMetadata('new heading', 1)).records).toMatchObject([{ vaultId, path: 'fresh.md' }]);
   });
 });
 

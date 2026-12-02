@@ -4,7 +4,7 @@
  * Pins live at `settings.featurePriorities.overrides[areaId]`, stored the way `settings.instanceFeatures` is: the area ids come from the catalog, so adding an area needs no edit here, and a generic settings save cannot persist an unknown area or tier.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { FEATURE_AREAS } from './featureAreas.js';
 import { FEATURE_PRIORITY_TIERS } from './featurePriorityScoring.js';
 

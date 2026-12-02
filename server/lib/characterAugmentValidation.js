@@ -11,7 +11,7 @@
  * before/after preview cannot render.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { AUGMENTABLE_FIELD_PATHS } from './characterIntegrity.js';
 
 /** Propose sharper values for the named populated fields. Writes nothing. */

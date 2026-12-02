@@ -12,9 +12,9 @@ import {
   isWingetManagedPath,
   llamaCppInstallPlan,
   parseWingetPackageFields,
-  wingetLinkDirs,
+  wingetLlamaExecutableCandidates,
 } from '../lib/llamaCppInstall.js';
-import { adoptPathDirs, findCommandOnPath, safeChildProcessEnv } from '../lib/processEnv.js';
+import { findCommandOnPath, safeChildProcessEnv } from '../lib/processEnv.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 
 const VERSION_PROBE_TIMEOUT_MS = 5000;
@@ -192,16 +192,17 @@ const readPackageStatus = (plan, binaryPath) => (
 );
 
 /**
- * Resolves the `llama-server` executable on the child-process PATH.
- *
- * Deliberately a filesystem probe only — `findCommandOnPath` already requires a
- * regular file carrying the execute bit, which is all "is it installed?" means.
- * Do NOT re-add a `commandExists`-style `llama-server --version` probe on top.
- *
- * @returns {string|null} absolute path, or null when it is not on PATH
+ * Resolve llama-server without starting it or changing the process PATH.
+ * Respect a user's PATH override before checking WinGet's portable locations.
  */
 export function resolveLlamaServerBinary() {
-  return findCommandOnPath('llama-server');
+  const onPath = findCommandOnPath('llama-server');
+  if (onPath || getLlamaServerInstallPlan().manager !== 'winget') return onPath;
+  for (const candidate of wingetLlamaExecutableCandidates()) {
+    const executable = findCommandOnPath(candidate);
+    if (executable) return executable;
+  }
+  return null;
 }
 
 /**
@@ -314,42 +315,11 @@ async function linkLlamaCpp(env) {
 }
 
 /**
- * Adopt winget's portable-shim directory onto this process's PATH.
- *
- * winget links a portable package's executables into a Links directory and adds
- * that directory to the USER environment — a change an already-running PortOS
- * does not inherit, so a perfectly successful install would otherwise report
- * "llama-server was not found on PATH" until the server was restarted. See
- * `adoptPathDirs` for why extending `process.env.PATH` is the fix.
- *
- * @returns {string|null} the newly-visible binary path, or null if it is not there
- */
-function adoptWingetLinkDirs() {
-  adoptPathDirs(wingetLinkDirs());
-  return resolveLlamaServerBinary();
-}
-
-/**
- * Put llama.cpp's binary on PATH when the package manager left it off.
- *
- * The two managers land in this state for different reasons and get out of it
- * in different ways, but from here they look identical — the manager reports a
- * package it installed, and PATH still finds nothing. `brew install`/`brew
- * upgrade` can leave a keg unlinked ("Warning: llama.cpp X is already
- * installed, it's just not linked."); winget puts its portable shims in a Links
- * directory it adds to the USER environment, which an already-running PortOS has
- * not inherited. Shared by the install and upgrade paths so a change to either
- * story is made once.
- *
- * Resolves rather than rejecting: a failed repair falls through to the caller's
- * own error message, and `detail` is what makes that message diagnosable.
- *
- * @returns {Promise<{repaired: boolean, detail: string|null}>}
+ * Homebrew can leave a keg unlinked, so try linking it before reporting
+ * failure. The Windows resolver already checks both portable locations.
  */
 async function repairBinaryOnPath(plan, env, onProgress) {
-  if (plan.manager === 'winget') {
-    return { repaired: Boolean(adoptWingetLinkDirs()), detail: null };
-  }
+  if (plan.manager === 'winget') return { repaired: false, detail: null };
   onProgress({ event: 'progress', message: 'llama.cpp is installed but not linked — linking…' });
   const { linked, output } = await linkLlamaCpp(env);
   return {
@@ -374,6 +344,13 @@ export async function installLlamaServer({ onProgress = () => {} } = {}) {
   installInProgress = true;
   try {
     const plan = getLlamaServerInstallPlan();
+    if (plan.manager === 'winget') {
+      const existing = resolveLlamaServerBinary();
+      if (existing) {
+        onProgress({ event: 'complete', message: `llama.cpp is already installed (${existing})` });
+        return { success: true, message: 'llama.cpp is already installed' };
+      }
+    }
     if (!(await commandExists(plan.manager, ['--version']))) {
       throw new ServerError(plan.missingManagerError, { status: 400 });
     }

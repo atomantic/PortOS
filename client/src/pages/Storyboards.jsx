@@ -6,6 +6,7 @@
  * rather than keeping a private plan. "New" creates a blank board and opens it.
  */
 
+import MediaImage from '../components/MediaImage.jsx';
 import { useRef, useState } from 'react';
 import { Link, useNavigate } from '../lib/router/index.js';
 import { LayoutPanelLeft, Plus, Trash2 } from '../components/icons';
@@ -36,9 +37,9 @@ function StoryboardCard({ board, mountNonce, confirming, onAskDelete, onCancelDe
           autoFocus
         />
       ) : null}
-      <Link to={`/storyboards/${board.id}`} className={`block ${aspectClass(board.aspectRatio)} max-h-56 w-full bg-port-bg overflow-hidden`}>
+      <Link to={`/storyboards/${board.id}`} aria-label={`Open ${board.name?.trim() || 'storyboard'}`} className={`block ${aspectClass(board.aspectRatio)} max-h-56 w-full bg-port-bg overflow-hidden`}>
         {cover ? (
-          <img src={cover} alt="" loading="lazy" className="w-full h-full object-cover" />
+          <MediaImage thumbnail src={cover} alt="" loading="lazy" className="w-full h-full object-cover" />
         ) : (
           <span className="w-full h-full flex items-center justify-center">
             <LayoutPanelLeft className="w-10 h-10 text-gray-600 stroke-[1.5]" aria-hidden="true" />

@@ -5,7 +5,7 @@
  * autonomous run that parks (or a production run / auto-review that stops on a
  * limit) used to sit unnoticed for days. This subscribes to the same
  * `musicVideoEvents` the socket bridge forwards and raises ONE PortOS
- * notification per parked state, deep-linked to the project and stage:
+ * standing notification per project, deep-linked to the run and stage:
  *
  * - `autonomous`  → awaiting-approval, needs-human, failed, completed
  * - `production`  → limit-reached, needs-human, blocked, needs-replan
@@ -20,6 +20,7 @@
  */
 
 import { musicVideoEvents } from './events.js';
+import { createMutex } from '../../lib/asyncMutex.js';
 import { AUTONOMOUS_ATTENTION_STATUSES, autonomousAttentionLink, describeAutonomousWait } from '../../lib/musicVideo/musicVideoAutonomous.js';
 
 const PRODUCTION_STOPS = new Set(['limit-reached', 'needs-human', 'blocked', 'needs-replan']);
@@ -28,15 +29,11 @@ const MAX_REMEMBERED = 500;
 
 const STOP_LABEL = { 'limit-reached': 'hit its limit', 'needs-human': 'needs you', blocked: 'is blocked', 'needs-replan': 'needs a new plan' };
 
-// A run emits on every step, so the same parked state arrives repeatedly; one
-// notification per (run, status, checkpoint) is enough. Bounded, process-local.
-const raised = new Set();
-const firstTime = (key) => {
-  if (raised.has(key)) return false;
-  raised.add(key);
-  if (raised.size > MAX_REMEMBERED) raised.delete(raised.values().next().value);
-  return true;
-};
+// Run transitions and deletion must reach the store in event order. Remember
+// the last published state to suppress repeats without suppressing a new stop
+// at the same checkpoint after a resume.
+const withEventLock = createMutex();
+const raised = new Map();
 
 /** The notification a stopped event warrants, or null. */
 function attentionNotificationFor(kind, { projectId, run, project } = {}) {
@@ -82,25 +79,65 @@ function attentionNotificationFor(kind, { projectId, run, project } = {}) {
   return null;
 }
 
-async function raise(kind, event) {
+async function reconcile(kind, event) {
+  const { projectId, run, project, action } = event;
+  if (!projectId || (kind !== 'project-deleted' && !run?.id)) return;
+  const runKey = JSON.stringify([projectId, kind, run?.id]);
   const note = attentionNotificationFor(kind, event);
-  if (!note || !firstTime(note.key)) return;
-  const { addNotification, NOTIFICATION_TYPES } = await import('../notifications.js');
-  const { key: _key, ...fields } = note;
-  await addNotification({ type: NOTIFICATION_TYPES.MUSIC_VIDEO_ATTENTION, ...fields });
+  const previous = raised.get(runKey);
+  if (note && previous?.key === note.key && previous.description === note.description) return;
+  const { replaceByMetadata, removeByMetadata, NOTIFICATION_TYPES } = await import('../notifications.js');
+  const type = NOTIFICATION_TYPES.MUSIC_VIDEO_ATTENTION;
+  if (note) {
+    const { key: _key, ...fields } = note;
+    await replaceByMetadata('projectId', projectId, { type, ...fields });
+    raised.delete(runKey);
+    raised.set(runKey, note);
+    if (raised.size > MAX_REMEMBERED) raised.delete(raised.keys().next().value);
+    return;
+  }
+  const ownedChild = kind === 'auto-review' ? run?.productionRunId
+    : kind === 'production' && project?.autonomousRun?.output?.productionRunId === run.id;
+  const restarted = action?.type === 'started' && !ownedChild;
+  const cleared = n => kind === 'project-deleted'
+    || (n.metadata?.source === kind && (n.metadata.runId === run.id || restarted));
+  await removeByMetadata('projectId', projectId, n => n.type === type && cleared(n));
+  raised.delete(runKey);
+  if (kind === 'project-deleted') {
+    for (const [key, remembered] of raised) {
+      if (remembered.metadata.projectId === projectId) raised.delete(key);
+    }
+  }
+}
+
+async function removeOrphanedAttention() {
+  const { getNotifications, removeByMetadata, NOTIFICATION_TYPES } = await import('../notifications.js');
+  const type = NOTIFICATION_TYPES.MUSIC_VIDEO_ATTENTION;
+  const notes = await getNotifications({ type, includeHidden: true });
+  const alertedProjects = new Set(notes.map(note => note.metadata?.projectId).filter(Boolean));
+  if (!alertedProjects.size) return;
+
+  const { listProjectIds } = await import('./projects.js');
+  const liveProjects = new Set(await listProjectIds());
+  for (const projectId of alertedProjects) {
+    if (!liveProjects.has(projectId)) {
+      await removeByMetadata('projectId', projectId, note => note.type === type);
+    }
+  }
 }
 
 let started = false;
 
-/** Subscribe once. Idempotent. */
+/** Subscribe once and reconcile alerts left by earlier deletions. */
 export function initMusicVideoAttentionNotifier() {
   if (started) return;
   started = true;
-  for (const kind of ['autonomous', 'production', 'auto-review']) {
+  for (const kind of ['autonomous', 'production', 'auto-review', 'project-deleted']) {
     musicVideoEvents.on(kind, (event) => {
-      raise(kind, event).catch((err) => console.error(`❌ Music video notification failed: ${err.message}`));
+      withEventLock(() => reconcile(kind, event)).catch((err) => console.error(`❌ Music video notification failed: ${err.message}`));
     });
   }
+  return withEventLock(removeOrphanedAttention);
 }
 
 export function __resetAttentionNotifierForTests() {

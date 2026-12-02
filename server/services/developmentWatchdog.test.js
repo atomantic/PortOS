@@ -84,6 +84,19 @@ describe('development watchdog scan to dispatch', () => {
     m.state.developmentWatchdog = null;
     await runDevelopmentWatchdog({ force: true }); expect(m.adds).toHaveLength(1);
   });
+  it('rehearses a saved scope while the live maintainer stays off and preserves execution gates', async () => {
+    m.state.config.persistentMindMaintainer.enabled = false;
+    m.backlog = [{ ref: '42' }];
+    const preview = await runDevelopmentWatchdog({ dryRun: true });
+    expect(preview.decisions[0].outcome).toBe('would-queue');
+    m.state.config.persistentMindCapabilities.createTasks = false;
+    const held = await runDevelopmentWatchdog({ dryRun: true });
+    expect(held.decisions[0]).toMatchObject({ outcome: 'deferred', reason: 'task-grant-or-execution-unavailable' });
+    expect(m.state.config.persistentMindMaintainer.enabled).toBe(false);
+    expect(m.adds).toEqual([]);
+    expect(m.save).not.toHaveBeenCalled();
+  });
+
   it('dry-run is nonmutating even after real scan and external claims do not become agents', async () => {
     await runDevelopmentWatchdog({ force: true }); m.save.mockClear();
     m.backlog = [{ ref: '42' }];

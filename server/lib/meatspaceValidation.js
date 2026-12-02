@@ -2,13 +2,13 @@
  * Meatspace (location/health log) schemas.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
+import { calendarDateSchema } from './sharedSchemas.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 
 // GET /alcohol/daily and /nicotine/daily: entries compare these against their
 // YYYY-MM-DD date keys as strings, so any other shape silently filters wrong.
-const dayKey = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD');
-export const dailyRangeQuerySchema = z.object({ from: dayKey.optional(), to: dayKey.optional() });
+export const dailyRangeQuerySchema = z.object({ from: calendarDateSchema.optional(), to: calendarDateSchema.optional() });
 
 // =============================================================================
 // LIFE CALENDAR ACTIVITIES
@@ -41,8 +41,8 @@ export const lifeEventSchema = z.object({
   recurrence: z.enum(['yearly', 'once']),
   month: z.number().int().min(0).max(11).optional(),     // 0-indexed, for yearly
   day: z.number().int().min(1).max(31).optional(),        // for yearly
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), // for 'once' events
-  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), // optional end for vacations
+  date: calendarDateSchema.optional(), // for 'once' events
+  endDate: calendarDateSchema.optional(), // optional end for vacations
   enabled: z.boolean().optional().default(true),
 });
 
@@ -90,7 +90,7 @@ export const drinkLogSchema = z.object({
   oz: z.number().min(0.1).max(1000),
   abv: z.number().min(0).max(100),
   count: z.number().int().min(1).max(100).optional().default(1),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
+  date: calendarDateSchema.optional()
 });
 
 export const substanceEventQuerySchema = z.object({
@@ -103,7 +103,7 @@ export const drinkUpdateSchema = z.object({
   oz: z.number().min(0.1).max(1000).optional(),
   abv: z.number().min(0).max(100).optional(),
   count: z.number().int().min(1).max(100).optional(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
+  date: calendarDateSchema.optional()
 });
 
 export const customDrinkSchema = z.object({
@@ -122,7 +122,7 @@ export const nicotineLogSchema = z.object({
   product: z.string().max(200).optional().default(''),
   mgPerUnit: z.number().min(0.1).max(100),
   count: z.number().int().min(1).max(100).optional().default(1),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
+  date: calendarDateSchema.optional()
 });
 
 export const nicotineUpdateSchema = z.object({
@@ -130,7 +130,7 @@ export const nicotineUpdateSchema = z.object({
   product: z.string().max(200).optional(),
   mgPerUnit: z.number().min(0.1).max(100).optional(),
   count: z.number().int().min(1).max(100).optional(),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
+  date: calendarDateSchema.optional()
 });
 
 export const customNicotineProductSchema = z.object({
@@ -145,7 +145,7 @@ export const customNicotineProductUpdateSchema = customNicotineProductSchema.par
 // =============================================================================
 
 export const bloodTestSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  date: calendarDateSchema,
   metabolicPanel: z.record(z.number().nullable()).optional(),
   cbc: z.record(z.number().nullable()).optional(),
   lipids: z.record(z.number().nullable()).optional(),
@@ -159,21 +159,22 @@ export const bloodTestSchema = z.object({
 // =============================================================================
 
 export const bodyEntrySchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  date: calendarDateSchema.optional(),
   weightLbs: z.number().min(50).max(1000).optional(),
   weightKg: z.number().min(20).max(500).optional(),
   musclePct: z.number().min(0).max(100).nullable().optional(),
   fatPct: z.number().min(0).max(100).nullable().optional(),
   boneMass: z.number().nullable().optional(),
   temperature: z.number().nullable().optional()
-});
+}).refine(({ date: _date, ...measurements }) => Object.values(measurements).some(value => value !== undefined),
+  'Provide at least one body composition measurement');
 
 // =============================================================================
 // BLOOD PRESSURE
 // =============================================================================
 
 export const bloodPressureSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  date: calendarDateSchema.optional(),
   systolic: z.number().min(40).max(300),
   diastolic: z.number().min(20).max(200)
 });
@@ -183,7 +184,7 @@ export const bloodPressureSchema = z.object({
 // =============================================================================
 
 export const workoutSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  date: calendarDateSchema.optional(),
   type: z.string().min(1).max(100),
   durationMinutes: z.number().min(0).max(1440).nullable().optional(),
   intensity: z.string().max(50).nullable().optional(),
@@ -195,7 +196,7 @@ export const workoutSchema = z.object({
 // =============================================================================
 
 export const epigeneticTestSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  date: calendarDateSchema,
   chronologicalAge: z.number().min(0).max(150).optional(),
   biologicalAge: z.number().min(0).max(150).optional(),
   paceOfAging: z.number().min(0).max(5).optional(),
@@ -207,7 +208,7 @@ export const epigeneticTestSchema = z.object({
 // =============================================================================
 
 export const eyeExamSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  date: calendarDateSchema,
   rightSphere: z.number().nullable().optional(),
   rightCylinder: z.number().nullable().optional(),
   rightAxis: z.number().nullable().optional(),
@@ -217,7 +218,7 @@ export const eyeExamSchema = z.object({
 });
 
 export const eyeExamUpdateSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  date: calendarDateSchema.optional(),
   rightSphere: z.number().nullable().optional(),
   rightCylinder: z.number().nullable().optional(),
   rightAxis: z.number().nullable().optional(),
@@ -231,5 +232,5 @@ export const healthRowParamSchema = z.object({
 });
 
 export const healthDayParamSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+  date: calendarDateSchema
 });

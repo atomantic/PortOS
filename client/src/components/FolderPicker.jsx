@@ -47,7 +47,7 @@ export default function FolderPicker({ value, onChange, defaultPath, mode = 'dir
       setDrives(result.drives ?? null);
     };
     let lastError = null;
-    let result = await getDirectories(path, { includeFiles: mode === 'file' }).catch((err) => {
+    let result = await getDirectories(path, { includeFiles: mode === 'file', silent: true }).catch((err) => {
       lastError = err;
       return null;
     });
@@ -55,7 +55,7 @@ export default function FolderPicker({ value, onChange, defaultPath, mode = 'dir
     if (!result && fallbackToDefault && path != null && isPathAbsentError(lastError)) {
       defaultPathUnavailableRef.current = true;
       lastError = null;
-      result = await getDirectories(null, { includeFiles: mode === 'file' }).catch((err) => {
+      result = await getDirectories(null, { includeFiles: mode === 'file', silent: true }).catch((err) => {
         lastError = err;
         return null;
       });

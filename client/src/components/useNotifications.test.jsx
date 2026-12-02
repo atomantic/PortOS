@@ -13,8 +13,9 @@ const api = vi.hoisted(() => ({
   clearNotifications: vi.fn()
 }));
 
+const refreshOnReconnect = vi.hoisted(() => vi.fn(() => vi.fn()));
+
 const socket = vi.hoisted(() => ({
-  connected: true,
   emit: vi.fn(),
   on: vi.fn(),
   off: vi.fn()
@@ -22,7 +23,7 @@ const socket = vi.hoisted(() => ({
 
 vi.mock('../services/apiAppShell.js', () => api);
 vi.mock('../services/apiReview.js', () => ({ getReviewQueue: api.getReviewQueue }));
-vi.mock('../services/socket', () => ({ default: socket }));
+vi.mock('../services/socket', () => ({ onSocketReconnect: refreshOnReconnect, default: socket }));
 
 import NotificationDropdown from './NotificationDropdown.jsx';
 import { useNotifications } from './useNotifications.js';
@@ -108,17 +109,18 @@ async function loadedHook() {
 
 describe('reconnect resubscribes and refetches (#8110)', () => {
   it('re-emits notifications:subscribe and refetches the list + count after a reconnect', async () => {
-    socket.connected = true;
     await loadedHook();
     expect(api.getNotifications).toHaveBeenCalledTimes(1);
     expect(api.getNotificationCount).toHaveBeenCalledTimes(1);
 
-    const connectHandler = socket.on.mock.calls.find(([name]) => name === 'connect')?.[1];
+    const subscribe = socket.on.mock.calls.find(([name]) => name === 'connect')?.[1];
+    const connectHandler = refreshOnReconnect.mock.lastCall?.[0];
     expect(connectHandler).toBeTypeOf('function');
 
     api.getNotifications.mockClear();
     api.getNotificationCount.mockClear();
-    await act(async () => { connectHandler(); });
+    socket.emit.mockClear();
+    await act(async () => { subscribe(); connectHandler(); });
 
     expect(socket.emit).toHaveBeenCalledWith('notifications:subscribe');
     expect(api.getNotifications).toHaveBeenCalledTimes(1);
@@ -128,7 +130,7 @@ describe('reconnect resubscribes and refetches (#8110)', () => {
 
 describe('guarded reconnect refetch (#12042)', () => {
   const connect = () => {
-    const handler = socket.on.mock.calls.find(([name]) => name === 'connect')?.[1];
+    const handler = refreshOnReconnect.mock.lastCall?.[0];
     expect(handler).toBeTypeOf('function');
     return handler;
   };

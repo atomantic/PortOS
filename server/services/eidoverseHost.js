@@ -5,7 +5,10 @@ import { isPortReachable } from '../lib/connectivity.js';
 import { PATHS, sleep } from '../lib/fileUtils.js';
 import { PORTS } from '../lib/ports.js';
 import { ServerError } from '../lib/errorHandler.js';
-import { EIDOVERSE_PORT } from './eidoverse.js';
+import { EIDOVERSE_PORT, EIDOVERSE_PROCESS_NAME } from '../lib/eidoversePort.js';
+import { findManagedApp } from './eidoverse.js';
+import { getAllApps } from './apps.js';
+import { listProcessesStrict } from './pm2.js';
 import {
   handleGatedEidoverseHttp,
   handleGatedEidoverseUpgrade,
@@ -24,6 +27,13 @@ export { EIDOVERSE_HOST_PATH_PREFIX };
 const CONFLICT_PROBE_HOST = '127.0.0.1';
 const CONFLICT_PROBE_TIMEOUT_MS = 300;
 
+async function readManagedRuntime() {
+  const app = findManagedApp(await getAllApps());
+  if (!app) return null;
+  const processes = await listProcessesStrict(app.pm2Home);
+  return processes ? processes.find(process => process.name === EIDOVERSE_PROCESS_NAME) ?? { status: 'not_found' } : null;
+}
+
 /**
  * Create the lazy Eidoverse HTTPS bridge. The target is fixed at construction
  * time, so this is not a general-purpose proxy. No listener is opened until
@@ -39,6 +49,7 @@ export function createEidoverseHost({
   listenHost = '0.0.0.0',
   listenPort = PORTS.EIDOVERSE_HOST,
   certDir = certPaths(PATHS.data).dir,
+  readRuntime = readManagedRuntime,
 } = {}) {
   let server = null;
   let httpsEnabled = false;
@@ -113,6 +124,13 @@ export function createEidoverseHost({
       if (attempt < attempts - 1) {
         await sleep(intervalMs);
       }
+    }
+    const runtime = await readRuntime().catch(() => null);
+    if (runtime && (runtime.status !== 'online' || runtime.restartEvidence)) {
+      throw new ServerError('The Eidoverse Worlds runtime is exiting on start or is stopped. Check its PM2 error log in App Management.', {
+        status: 503,
+        code: 'EIDOVERSE_RUNTIME_EXITING',
+      });
     }
     throw new ServerError('Eidoverse Worlds did not become ready in time.', {
       status: 503,

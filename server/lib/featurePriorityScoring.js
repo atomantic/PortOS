@@ -4,7 +4,7 @@
 // Tiers describe one install's own usage. Precedence in resolveTier: a pin, then the feature-off rule, then the
 // learned tier, then P1. The learned tier needs MIN_EVIDENCE_DAYS distinct active days install-wide, so a fresh,
 // headless or rarely opened install stays at P1 instead of marking every area dormant.
-// Highest priority first; the index is the rank.
+// Highest priority first.
 export const FEATURE_PRIORITY_TIERS = Object.freeze(['P0', 'P1', 'P2', 'P3']);
 export const DEFAULT_FEATURE_PRIORITY_TIER = 'P1';
 
@@ -63,13 +63,4 @@ export function resolveTier({ pinned, featureEnabled, lastActiveAgeDays: lastAct
   if (featureEnabled === false && isDormant(lastActive)) return { tier: 'P3', source: 'feature-off' };
   if (FEATURE_PRIORITY_TIERS.includes(learned)) return { tier: learned, source: 'learned' };
   return { tier: DEFAULT_FEATURE_PRIORITY_TIER, source: 'default' };
-}
-
-/** The highest-priority tier among the given area ids; P1 when there are none. `areaTiers` is a Map or plain object of area id to tier. */
-export function highestTier(areaIds, areaTiers) {
-  const tierOf = (id) => (areaTiers instanceof Map ? areaTiers.get(id) : areaTiers?.[id]);
-  const ranks = areaIds
-    .map((id) => FEATURE_PRIORITY_TIERS.indexOf(tierOf(id) ?? DEFAULT_FEATURE_PRIORITY_TIER))
-    .filter((rank) => rank >= 0);
-  return FEATURE_PRIORITY_TIERS[ranks.length ? Math.min(...ranks) : FEATURE_PRIORITY_TIERS.indexOf(DEFAULT_FEATURE_PRIORITY_TIER)];
 }

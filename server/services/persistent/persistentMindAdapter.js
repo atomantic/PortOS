@@ -1,18 +1,19 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { composeMaintainerInstructions } from '../../lib/persistent/persistentMindMaintainer.js';
 /**
  * Production text-provider adapter for the persistent Chief-of-Staff mind.
  *
- * The adapter deliberately uses the non-interactive provider runner. API and
- * headless CLI providers are stable service transports; TUI providers remain
- * supported for compatibility, but their terminal startup/scrape lifecycle is
- * exposed to the UI as the least reliable choice. Provider fallback is off:
+ * The adapter uses the non-interactive runner for API and headless CLI
+ * providers. Provider fallback is off:
  * the configured model is the user's explicit inference choice.
  */
 
 import { persistentMindNamePrompt, persistentMindChosenNameSchema } from '../../lib/persistent/persistentMindChosenName.js';
 import { PERSISTENT_MIND_CONTINUATION_NOTE_MAX_CHARS, persistentMindContinuationNoteSchema, persistentMindMemoryProtectionSchema } from '../../lib/persistent/persistentMindMemory.js';
 import { PERSISTENT_MIND_LIMITS } from '../../lib/persistent/persistentMind.js';
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import {
   PERSISTENT_MIND_TASK_LIMITS,
   normalizePersistentMindCapabilities,
@@ -30,6 +31,12 @@ import { canonicalStringify } from '../../lib/objects.js';
 import { resolveScreenshot, sha256Text } from '../../lib/fileUtils.js';
 import { loadState } from '../cos/cosState.js';
 import { applyPersistentMindContinuationNote, createPersistentMindMemoryFromCandidate, readPersistentMindMemories, readPersistentMindRecall, readPersistentMindName, revalidatePersistentMindReflection } from './persistentMindContext.js';
+import {
+  CODEX_APPS_FEATURE_KEY,
+  CODEX_HOOKS_FEATURE_KEY,
+  CODEX_PLUGINS_FEATURE_KEY,
+} from '../../lib/provider/providerModels.js';
+import { isToolFreeOneShotProvider } from '../../lib/provider/providerVendors.js';
 import { persistentMindToolFreeRefusal } from '../../lib/persistent/persistentMindProfile.js';
 import { fenceBlock, UNTRUSTED_CONTENT_NOTICE } from '../../lib/promptFencing.js';
 import { normalizePersistentMindPrompt } from '../../lib/persistent/persistentMindPrompt.js';
@@ -38,6 +45,8 @@ import { resolvePersistentMindPlaybookPhase } from './persistentMindPlaybookSign
 import { assertVisionRunUsedImages, resolveLocalPromptBudget, runPromptThroughProvider } from '../promptRunner.js';
 import { PERSISTENT_MIND_OUTPUT_RESERVE_TOKENS, localPromptCharsForTokens } from '../../lib/persistent/persistentMindPromptBudget.js';
 import { stopRun } from '../runner.js';
+import { isSplashApiPreset } from '../splashApiPreset.js';
+import { MIND_OUTPUT_EXHAUSTED, MIND_RESPONSE_INVALID } from '../../lib/persistent/persistentMindPublic.js';
 import {
   buildPersistentMindTaskCapabilityPrompt,
   executePersistentMindTaskRequests,
@@ -113,6 +122,13 @@ export const persistentMindResponseSchema = z.object({
   // carries no recipient, so a turn cannot dial anyone but the user.
   callRequest: persistentMindCallRequestSchema.nullable().optional().default(null),
 }).strict();
+
+// Export the existing input contract for the local decoder. PortOS still
+// validates the parsed response and checks every action's actual authority.
+const MIND_SPLASH_RESPONSE_FORMAT = Object.freeze({
+  type: 'json_schema',
+  json_schema: { name: 'portos_mind_turn', schema: z.toJSONSchema(persistentMindResponseSchema, { io: 'input' }) },
+});
 
 const boundedToolResult = (result, toolName) => {
   // Delegated artifacts need their full source; the context-window fitting
@@ -350,7 +366,7 @@ const rejectTaskRequests = async ({ taskRequests, turnId, message, recordCapabil
   return results;
 };
 
-export function persistentMindHarnessInfo(provider) {
+export function persistentMindHarnessInfo(provider, allowSandboxedProviderTools = false) {
   const type = provider?.type || null;
   if (type === 'api') {
     return {
@@ -368,9 +384,17 @@ export function persistentMindHarnessInfo(provider) {
       detail: 'API reference models advise in parallel, tool-free; the aggregator writes the turn and is the acting, billed run. Every member is billed as its own run, and image turns are refused.',
     };
   }
-  const refusal = persistentMindToolFreeRefusal(provider);
+  const refusal = persistentMindToolFreeRefusal(provider, allowSandboxedProviderTools);
   if (type === 'cli') {
     if (refusal) return { type, label: 'Headless CLI', recommendation: 'unavailable', detail: refusal };
+    if (!isToolFreeOneShotProvider(provider)) {
+      return {
+        type,
+        label: 'Headless CLI · read-only tools',
+        recommendation: 'supported',
+        detail: 'The provider can run shell commands and read accessible files in its read-only sandbox.',
+      };
+    }
     return {
       type,
       label: 'Headless CLI',
@@ -395,7 +419,9 @@ const currentWakeText = (wake, maintenancePrompt) => {
     const attachmentNote = imageCount > 0 ? `\n[${imageCount} image${imageCount === 1 ? '' : 's'} attached]` : '';
     return `A human message is waiting. Reply directly to it.\nmessageId=${wake.message?.id || 'unknown'}\n${wake.message?.text || ''}${attachmentNote}`;
   }
-  return `This is a self-directed wake. There is NO human message and NO implied user request this turn — do not invent one (no workouts, weather, inbox triage, or phone calls unless tools/capabilities explicitly require them for the playbook). ${maintenancePrompt ? 'Read the development maintenance evidence first; act only on new exceptions, then return to the standing Eidoverse playbook.' : 'Continue the standing playbook: one compact observation (eidoverse.observe), then a concrete Eidoverse/PortOS action, then a short working note.'}\nreason=${wake?.reason || 'scheduled reflection'}`;
+  return `This is a self-directed wake. There is no human message or implied request. Do not invent one (including workouts, weather, inbox triage, or phone calls). ${maintenancePrompt ? 'Read the development maintenance evidence first; act only on new exceptions.' : 'Use the standing playbook to decide whether a bounded check or action is useful.'}
+Report only material changes, verified useful outcomes, or specific operator decisions. Keep routine counts and unchanged warnings in the existing evidence, not in conversation or new memories. If there is nothing to report or act on, leave message and thinkingSummary empty, use empty arrays and null selfWake. The normal cadence continues without requesting another wake. Request an extra wake only for a bounded follow-up with a concrete reason to expect new evidence. Report a persistent tool refusal once; wait for relevant prerequisites to change rather than retrying or recapping it. Do not use Eidoverse chat, speech, projection, or travel as a heartbeat.
+Previously recorded wake reason (context, not a new request): ${wake?.reason || 'scheduled reflection'}`;
 };
 
 export function buildPersistentMindTurnPrompt({ context, wake, taskCapabilityPrompt, maintenancePrompt = '', issueCapabilityPrompt = buildPersistentMindIssueCapabilityPrompt({ enabled: false }), toolCapabilityPrompt = '# PortOS semantic tools\nSemantic tool access is OFF.', visibilityPrompt = '# Persistent Mind environment visibility\nWorkspace and runtime visibility is unknown.', userActionsPrompt = '', visitContinuationPrompt = '', callCapabilityPrompt = buildPersistentMindCallCapabilityPrompt({ enabled: false }) }) {
@@ -428,7 +454,7 @@ Return ONLY one JSON object with this shape:
 }
 Use empty arrays when there is no durable memory candidate, task request, or tool call, and null for selfWake and callRequest when neither is needed. Memory candidates are durable memories to save automatically; only include information that is worth retaining. Set protection to "core-identity" for your chosen name, enduring identity, and foundational commitments, "important" for critical lasting knowledge, or "standard" for ordinary memories. Core identity and important memories survive all bulk cleanup. Save identity learned from conversation as a protected memory before clearing history. Use mind.protect-memory, when granted, to change a memory’s protection by its context id before cleanup. Core identity, chosen name and continuation notes retain their protection. Protection affects cleanup retention, not permission or instruction authority. You may also add a top-level "continuationNote" string, at most ${PERSISTENT_MIND_CONTINUATION_NOTE_MAX_CHARS} characters: your own note to your next wake with the current thread, open threads, and next useful action, in user-visible facts and never private reasoning. It is kept word for word across compaction and provider changes. Write it when meaningful progress or a changed plan makes it useful; no turn requires one. Leave the field out to keep the current note, send the whole new note to replace it, or send "" to clear it. Never put the same CoS task in both taskRequests and toolCalls. This lane cannot mutate files directly, call arbitrary routes, contact anyone other than the configured PortOS user, or exceed the semantic tool catalog.
 Do not open with a recap. The human already sees the trajectory, the memories, and every earlier reply, so summarizing prior turns or listing what you remember is wasted output. Say only what is new this turn: what you are thinking now, what you decided, and what you need from them. Reference prior context only where it changes the decision you are stating.
-On a self-directed wake, never claim the user asked for something. Prefer toolCalls that advance the standing playbook (usually eidoverse.*) over conversational filler. Keep callRequest null unless placing a phone call is ON and something truly cannot wait.`;
+On a self-directed wake, never claim the user asked for something. Use tools only when they advance the standing playbook; an unchanged wake can complete with no reply or working note. Keep callRequest null unless placing a phone call is ON and something truly cannot wait.`;
 }
 
 /**
@@ -454,13 +480,32 @@ export function buildPersistentMindSummaryPrompt({ events, previousSummary, jour
  */
 const passthroughCallBoundary = (_descriptor, run) => run({ reportRunId: () => {} });
 
-async function runPinnedPrompt({ provider, model, effort, prompt, screenshots = [], signal, responseSchema, heartbeat, reportRunId }) {
-  // Defense in depth behind the route resolver: no provider spawn for a route
-  // that cannot run without host tools, and no fallback to one that can.
-  const toolFreeRefusal = persistentMindToolFreeRefusal(provider);
+async function runPinnedPrompt({ provider, model, effort, allowSandboxedProviderTools, prompt, screenshots = [], signal, responseSchema, heartbeat, reportRunId, reportOutput, reportReasoning }) {
+  // Defense in depth behind the route resolver. The runner applies the
+  // vendor’s tool-disable or read-only recipe on the final argv.
+  const toolFreeRefusal = persistentMindToolFreeRefusal(provider, allowSandboxedProviderTools);
   if (toolFreeRefusal) throw new Error(toolFreeRefusal);
+  const readOnlyCli = provider?.type === 'cli' && !isToolFreeOneShotProvider(provider);
+  if (readOnlyCli) {
+    // The read-only Codex recipe is applied by the runner. Do not carry raw
+    // saved args into this lane, since they can re-enable out-of-sandbox tools.
+    provider = {
+      ...provider,
+      args: [
+        'exec', '--ignore-rules',
+        '-c', 'approval_policy="never"',
+        '-c', 'web_search="disabled"',
+        '-c', 'sandbox_permissions=[]',
+        '-c', `${CODEX_PLUGINS_FEATURE_KEY}=false`,
+        '-c', `${CODEX_APPS_FEATURE_KEY}=false`,
+        '-c', `${CODEX_HOOKS_FEATURE_KEY}=false`,
+      ],
+    };
+  }
   if (signal?.aborted) throw new Error(String(signal.reason || 'Persistent mind turn interrupted'));
   if (typeof heartbeat === 'function') await heartbeat();
+  // Start outside any project so its local Codex configuration is not loaded.
+  const cwd = readOnlyCli ? await mkdtemp(join(tmpdir(), 'portos-mind-codex-')) : undefined;
   let activeRunId = null;
   let heartbeatPending = null;
   const pulse = () => {
@@ -484,19 +529,23 @@ async function runPinnedPrompt({ provider, model, effort, prompt, screenshots = 
     effort,
     prompt,
     source: 'cos-persistent-mind',
+    ...(cwd ? { cwd } : {}),
     // Resident inference may be slow or silent while thinking. Stop remains explicit.
     timeout: 0,
     absoluteTimeoutMs: 0,
     outputReserveTokens: PERSISTENT_MIND_OUTPUT_RESERVE_TOKENS,
     allowFallback: false,
-    // The prompt carries feed, calendar, issue and peer-chat text; the mind's
-    // authority is its semantic tool catalog, never the vendor's shell.
+    // This runner option also applies the sandbox recipe for read-only CLIs.
     toolFree: true,
     screenshots,
     responseSchema,
+    ...(responseSchema === persistentMindResponseSchema && isSplashApiPreset(provider)
+      ? { apiResponseFormat: MIND_SPLASH_RESPONSE_FORMAT } : {}),
     beforeExecute: () => {
       if (signal?.aborted) throw new Error(String(signal.reason || 'Persistent mind turn interrupted'));
     },
+    ...(reportOutput ? { onData: (_chunk, metadata) => { if (!metadata?.reasoningOnly) reportOutput(); } } : {}),
+    ...(reportReasoning ? { onReasoningActivity: reportReasoning } : {}),
     onRunCreated: (runId) => {
       activeRunId = runId;
       // Reported as soon as the run id exists, so a receipt for a call that
@@ -505,16 +554,23 @@ async function runPinnedPrompt({ provider, model, effort, prompt, screenshots = 
       if (signal?.aborted) interrupt();
     },
   }).then((result) => {
+    if (result.usedReasoningAsFallback) throw new Error('Persistent Mind received reasoning but no user-facing response');
     if (!result.text?.trim() || result.text.trimStart().startsWith('OpenAI Codex v')
       || result.text.includes('\n# Response contract\n')) {
       throw new Error('Persistent Mind received an empty response or CLI transcript instead of an assistant response');
     }
     if (screenshots.length > 0) assertVisionRunUsedImages(result, provider);
     return result;
+  }).catch((error) => {
+    if (error?.schemaFailure !== true) throw error;
+    throw new Error(error.finishReason === 'length' ? MIND_OUTPUT_EXHAUSTED : MIND_RESPONSE_INVALID, { cause: error });
   }).finally(async () => {
     if (heartbeatTimer) clearInterval(heartbeatTimer);
     signal?.removeEventListener('abort', interrupt);
     await heartbeatPending;
+    if (cwd) await rm(cwd, { recursive: true, force: true }).catch((error) => {
+      console.error(`❌ Failed to remove Persistent Mind CLI working directory: ${error.message}`);
+    });
   });
 }
 
@@ -552,15 +608,18 @@ export function createPersistentMindTurnAdapter() {
       };
     },
 
-    async summarize({ events, previousSummary, journal, mindId, provider, model, effort, signal, heartbeat, callBoundary = passthroughCallBoundary }) {
+    async summarize({ events, previousSummary, journal, mindId, provider, model, effort, allowSandboxedProviderTools, signal, heartbeat, callBoundary = passthroughCallBoundary }) {
       const prompt = buildPersistentMindSummaryPrompt({ events, previousSummary, journal, mindId });
-      const result = await callBoundary({ purpose: 'summary', promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) }, ({ reportRunId }) => runPinnedPrompt({
+      const result = await callBoundary({ purpose: 'summary', promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) }, ({ reportRunId, reportOutput, reportReasoning }) => runPinnedPrompt({
         provider,
         model,
         effort,
+        allowSandboxedProviderTools,
         signal,
         heartbeat,
         reportRunId,
+        reportOutput,
+        reportReasoning,
         prompt,
       }));
       return result.text.trim();
@@ -569,14 +628,14 @@ export function createPersistentMindTurnAdapter() {
     // A dumb transport on purpose: the journal service owns the prompt, the
     // closed-schema validation and the single repair retry, so the adapter
     // cannot accidentally accept a batch the contract would have refused.
-    async extractJournal({ prompt, provider, model, effort, signal, heartbeat, callBoundary = passthroughCallBoundary }) {
-      const result = await callBoundary({ purpose: 'journal', promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) }, ({ reportRunId }) => runPinnedPrompt({
-        provider, model, effort, signal, heartbeat, reportRunId, prompt,
+    async extractJournal({ prompt, provider, model, effort, allowSandboxedProviderTools, signal, heartbeat, callBoundary = passthroughCallBoundary }) {
+      const result = await callBoundary({ purpose: 'journal', promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) }, ({ reportRunId, reportOutput, reportReasoning }) => runPinnedPrompt({
+        provider, model, effort, allowSandboxedProviderTools, signal, heartbeat, reportRunId, reportOutput, reportReasoning, prompt,
       }));
       return result.text.trim();
     },
 
-    async run({ turnId, wake, provider, model, effort, signal, context, heartbeat, recordCapabilityEvent, callBoundary = passthroughCallBoundary }) {
+    async run({ turnId, wake, provider, model, effort, allowSandboxedProviderTools, signal, context, heartbeat, recordCapabilityEvent, recordWorkingNote, callBoundary = passthroughCallBoundary }) {
       const root = await loadState();
       const taskAccess = normalizePersistentMindCapabilities(root.config?.persistentMindCapabilities);
       if (context?.reflection?.block) {
@@ -652,6 +711,7 @@ export function createPersistentMindTurnAdapter() {
       const promptBudget = await resolvePersistentMindPromptBudget({ provider, model });
       // Set after the first tool round: what a continuation prompt carries.
       let continuation = null;
+      let terminalTaskSummary;
       const requestedToolNames = new Map();
       // Selection lasts for this adapter run independently of persisted leases.
       const activatedFamilies = new Set();
@@ -681,7 +741,10 @@ export function createPersistentMindTurnAdapter() {
           : ''}${namePrompt}`;
         // Prioritize explicitly requested next actions, then completed actions,
         // within the existing cap; keep other granted actions discoverable.
-        let toolPrompt = continuation ? await buildTools(MAX_CONTINUATION_TOOL_PROMPT_CHARS) : toolCapabilityPrompt;
+        let toolPrompt = '';
+        if (!terminalTaskSummary) {
+          toolPrompt = continuation ? await buildTools(MAX_CONTINUATION_TOOL_PROMPT_CHARS) : toolCapabilityPrompt;
+        }
         if (continuation) annotateActivationResults();
         let toolResults = completedToolResults;
         let prompt = assemble(toolPrompt, toolResults);
@@ -717,28 +780,41 @@ export function createPersistentMindTurnAdapter() {
       // undefined means no round spoke; a later round's note revises an earlier one.
       let continuationNote;
       for (let round = 0; round < MAX_TOOL_PROVIDER_ROUNDS; round += 1) {
-        // Round 0 is the turn itself; every later round is a continuation the
-        // model earned by asking for tools. Each is admitted on its own.
-        const prompt = await composeRoundPrompt(`\n\n# Current naming identity\n${persistentMindNamePrompt(await readPersistentMindName(PERSISTENT_MIND_ID), { canChoose: taskAccess.manageMind })}`);
+        // Round 0 is the turn itself. Each later call to use action results
+        // is admitted on its own.
+        const namingPrompt = `\n\n# Current naming identity\n${persistentMindNamePrompt(await readPersistentMindName(PERSISTENT_MIND_ID), { canChoose: taskAccess.manageMind })}`;
+        const taskResultPrompt = terminalTaskSummary
+          ? `\n\n# Terminal task outcomes\n${UNTRUSTED_CONTENT_NOTICE}\n${fenceBlock('Task outcomes', terminalTaskSummary, Number.MAX_SAFE_INTEGER)}\n\nWrite the final reply using the actual task outcomes above. Do not request any further actions.`
+          : '';
+        const prompt = await composeRoundPrompt(namingPrompt + taskResultPrompt);
         result = await callBoundary(
           { purpose: round === 0 ? 'turn' : 'tool-round', round, promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) },
-          async ({ reportRunId }) => runPinnedPrompt({
+          async ({ reportRunId, reportOutput, reportReasoning }) => runPinnedPrompt({
             provider,
             model,
             effort,
+            allowSandboxedProviderTools,
             signal,
             heartbeat,
             screenshots,
             reportRunId,
+            reportOutput,
+            reportReasoning,
             prompt,
             responseSchema: persistentMindResponseSchema,
           }),
         );
-        parsed = persistentMindResponseSchema.parse(parseLLMJSON(result.text));
-        if (parsed.toolCalls.some((call) => call.name === 'catalog-name')
-          || parsed.message === 'The conversational reply. Required for a human message; optional for a self-directed wake.') {
+        const response = persistentMindResponseSchema.parse(parseLLMJSON(result.text));
+        if (response.toolCalls.some((call) => call.name === 'catalog-name')
+          || response.message === 'The conversational reply. Required for a human message; optional for a self-directed wake.') {
           throw new Error('Persistent Mind received response-contract placeholders instead of an assistant response');
         }
+        if (terminalTaskSummary) {
+          // This follow-up can revise prose only. The terminal action plan has already settled.
+          parsed = { ...parsed, message: response.message, thinkingSummary: response.thinkingSummary };
+          break;
+        }
+        parsed = response;
         if (parsed.continuationNote !== undefined) continuationNote = parsed.continuationNote;
         const memoryUnsaved = await recordTurnMemoryCandidates(parsed, memoryState);
         if (memoryUnsaved && parsed.toolCalls.some((call) => isToolNamed(call, 'mind.cleanup'))) {
@@ -773,7 +849,7 @@ export function createPersistentMindTurnAdapter() {
           const taskRequests = parsed.taskRequests.slice(0, remainingTaskRequests);
           const rejectedTaskRequests = parsed.taskRequests.slice(remainingTaskRequests);
           taskBudget.used += taskRequests.length;
-          await executePersistentMindTaskRequests({
+          const outcomes = await executePersistentMindTaskRequests({
             taskRequests,
             turnId,
             wake,
@@ -788,7 +864,20 @@ export function createPersistentMindTurnAdapter() {
               message: limitMessage,
               recordCapabilityEvent,
             }));
-            actionNotices.add(limitMessage);
+          }
+          if (parsed.taskRequests.length > 0) {
+            const taskSummary = parsed.taskRequests.map((request, index) => {
+              const outcome = outcomes[index];
+              const task = `CoS task request ${index + 1} (${request.description})`;
+              if (index >= taskRequests.length) return `${task} was not queued because the task request limit of ${PERSISTENT_MIND_TASK_LIMITS.maxPerTurn} was reached.`;
+              if (!outcome?.success) return `${task} was not queued: ${outcome?.error || 'No successful outcome was reported'}.`;
+              return `${outcome.duplicate ? 'Reused' : 'Queued'} CoS task ${outcome.task.id} (${request.description}).`;
+            });
+            terminalTaskSummary = taskSummary.join('\n');
+            actionNotices.add(terminalTaskSummary);
+            // Never persist claims drafted before the task service returned its results.
+            parsed = { ...parsed, message: '', thinkingSummary: '' };
+            if (!finalProviderRound) continue;
           }
           break;
         }
@@ -813,6 +902,7 @@ export function createPersistentMindTurnAdapter() {
           parsed = { ...parsed, taskRequests: [], toolCalls: [] };
           break;
         }
+        if (parsed.thinkingSummary && !signal?.aborted) await recordWorkingNote?.(round, parsed.thinkingSummary);
         const toolResults = await executeMindToolCalls({
           calls,
           providerId: provider.id,
@@ -868,7 +958,7 @@ export function createPersistentMindTurnAdapter() {
         result = { ...result, text: JSON.stringify(parsed) };
       }
       const message = parsed.message || (wake?.kind === 'message' ? parsed.thinkingSummary : '');
-      if (!parsed.thinkingSummary && !message && memoryState.candidates.length === 0 && parsed.taskRequests.length === 0 && toolBudget.used === 0 && !callOutcome && continuationNote === undefined) {
+      if (wake?.kind !== 'self' && !parsed.thinkingSummary && !message && memoryState.candidates.length === 0 && parsed.taskRequests.length === 0 && toolBudget.used === 0 && !callOutcome && continuationNote === undefined) {
         throw new Error('Persistent mind returned no visible thought, reply, memory candidate, task request, or tool call');
       }
       const events = continuationRefusal ? [continuationRefusal] : [];

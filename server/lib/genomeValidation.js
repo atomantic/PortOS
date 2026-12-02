@@ -2,7 +2,8 @@
  * Genome upload + search schemas.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
+import { calendarDateSchema } from './sharedSchemas.js';
 
 export const genomeClinvarSyncSchema = z.object({
   requestId: z.string().uuid().optional()
@@ -49,7 +50,7 @@ export const epigeneticAddInterventionSchema = z.object({
 });
 
 export const epigeneticLogEntrySchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date must be YYYY-MM-DD format').optional(),
+  date: calendarDateSchema.optional(),
   amount: z.number().min(0),
   notes: z.string().max(2000).optional().default('')
 });

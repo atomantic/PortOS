@@ -1,6 +1,6 @@
 /** Zod schemas for federated-media provider settings, routing and versioned job submissions. */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { a2vLoraStageStrengthsSchema, isDefaultA2vLoraStages } from './videoLoraStageValidation.js';
 import { imageEdgeSchema, refineImagePixelCap, PIXEL_CAP_MESSAGE, mediaFilenameSchema } from './sharedSchemas.js';
 import { FEDERATED_MEDIA_ASSET_MAX_COUNT, FEDERATED_MEDIA_MAX_VIDEO_FRAMES, federatedMediaInputAssetRefSchema, isFederatedMediaAudioPrompt, federatedSourceAudioSchema } from './federatedMediaWire.js';

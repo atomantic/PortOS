@@ -1,5 +1,5 @@
 import { join } from 'path';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { atomicWrite, ensureDir, PATHS, readJSONFileStrict } from '../lib/fileUtils.js';

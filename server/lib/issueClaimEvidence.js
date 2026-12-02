@@ -126,18 +126,12 @@ export async function readGithubLinkedWork({ host, repo, issueNumber, readGh, ma
 }
 
 /** Read forge text as evidence only, never as executable instructions. */
-function githubPrIssueNumbers(pr) {
+function changeIssueNumbers(headRefName, body) {
   const numbers = new Set();
-  const branchNumber = claimIssueNumber(pr.headRefName);
+  const branchNumber = claimIssueNumber(headRefName);
   if (branchNumber !== null) numbers.add(branchNumber);
-  for (const match of (pr.body || '').matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b/gi)) {
+  for (const match of body.matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b/gi)) {
     numbers.add(Number(match[1]));
-  }
-  for (const commit of pr.commits || []) {
-    const message = `${commit.messageHeadline || ''}\n${commit.messageBody || ''}`;
-    for (const match of message.matchAll(/\[issue-(\d+)\]|\(#(\d+)\)/g)) {
-      numbers.add(Number(match[1] || match[2]));
-    }
   }
   return numbers;
 }
@@ -167,7 +161,7 @@ export function githubPrRowsFromPages(pages) {
   for (const [index, page] of pages.entries()) {
     const repository = page?.data?.repository;
     const connection = repository?.pullRequests;
-    if (!Array.isArray(connection?.nodes) || connection.pageInfo?.hasNextPage !== (index < pages.length - 1)) return null;
+    if (page?.errors?.length || !Array.isArray(connection?.nodes) || connection.pageInfo?.hasNextPage !== (index < pages.length - 1)) return null;
     const defaultBranch = repository.defaultBranchRef;
     for (const pr of connection.nodes) {
       if (typeof defaultBranch?.name !== 'string' || !COMMIT_OID_RE.test(defaultBranch.target?.oid)
@@ -194,7 +188,7 @@ async function readComparisonCommits(base, head, readCommitPages) {
 }
 
 /** Collect PR ownership and unpublished commit evidence, expanding incomplete pages. */
-export async function collectGithubPrIssueNumbers(rows, readCommitPages) {
+export async function collectGithubPrIssueNumbers(rows, readCommitPages, { isCommitIntegrated } = {}) {
   if (!Array.isArray(rows)) return null;
   const numbers = new Set();
   for (const pr of rows) {
@@ -204,21 +198,26 @@ export async function collectGithubPrIssueNumbers(rows, readCommitPages) {
     let commits = pr.commits;
     // The PR commits endpoint stops at 250. A pinned, paginated comparison
     // expands the PR's own range without silently losing later issue references.
-    if (pr.commitsComplete !== true && commits.length >= 100) {
+    if (!pr.commitsComplete) {
       const full = await readComparisonCommits(pr.baseRefOid, pr.headRefOid, readCommitPages);
       if (!full || full.length < commits.length) return null;
       commits = full;
     }
     // Promotion/backport PRs carry development history that has already shipped.
     // Intersect their own commits with default-absent work, excluding inherited target history too.
-    if (pr.baseRefName !== pr.defaultBranchName) {
+    if (!isCommitIntegrated && pr.baseRefName !== pr.defaultBranchName) {
       if (commits.some(commit => !COMMIT_OID_RE.test(commit.oid))) return null;
       const full = await readComparisonCommits(pr.defaultBranchOid, pr.headRefOid, readCommitPages);
       if (!full) return null;
       const unpublished = new Set(full.map(commit => commit.oid));
       commits = commits.filter(commit => unpublished.has(commit.oid));
     }
-    for (const number of githubPrIssueNumbers({ ...pr, commits })) numbers.add(number);
+    for (const number of changeIssueNumbers(pr.headRefName, pr.body)) numbers.add(number);
+    for (const commit of commits) {
+      const matches = [...commit.messageHeadline.matchAll(/\[issue-(\d+)\]|\(#(\d+)\)/g)];
+      if (matches.length && isCommitIntegrated && await isCommitIntegrated(commit.oid, pr.defaultBranchName, pr.defaultBranchOid)) continue;
+      for (const match of matches) numbers.add(Number(match[1] || match[2]));
+    }
   }
   return numbers;
 }
@@ -229,7 +228,7 @@ export function collectGitlabMrIssueNumbers(rows, limit = 100) {
   const numbers = new Set();
   for (const mr of rows) {
     if (typeof mr?.source_branch !== 'string' || (mr.description != null && typeof mr.description !== 'string')) return null;
-    for (const number of githubPrIssueNumbers({ headRefName: mr.source_branch, body: mr.description || '', commits: [] })) {
+    for (const number of changeIssueNumbers(mr.source_branch, mr.description || '')) {
       numbers.add(number);
     }
   }

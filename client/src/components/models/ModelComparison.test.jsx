@@ -1,14 +1,20 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import ModelComparison from './ModelComparison';
+import { ScatterChart } from '../ui/charts';
+import MetricEvidence from './ComparisonMetricEvidence';
 import * as api from '../../services/apiModelComparison';
 import { triggerCosOnDemandTask } from '../../services/apiAgents';
 vi.mock('../../services/apiModelComparison', () => ({ getModelComparison: vi.fn() }));
 vi.mock('../../services/apiAgents', () => ({ triggerCosOnDemandTask: vi.fn() }));
 vi.mock('./ComparisonResearch', () => ({ default: () => <div>Research configuration</div> }));
+vi.mock('./ComparisonMetricEvidence', async importOriginal => {
+  const { default: Evidence } = await importOriginal();
+  return { default: vi.fn(Evidence) };
+});
 vi.mock('../ui/charts', () => ({
-  ResponsiveContainer: ({ children }) => <div>{children}</div>, ScatterChart: ({ children }) => <div>{children}</div>,
+  ResponsiveContainer: ({ children }) => <div>{children}</div>, ScatterChart: vi.fn(({ children }) => <div>{children}</div>),
   Scatter: ({ name, data }) => <div data-testid={`scatter-${name}`} data-values={JSON.stringify(data?.map(({ x, y }) => [x, y]))} data-labels={JSON.stringify(data?.map(({ label }) => label))} />,
   CartesianGrid: () => null, Tooltip: () => null, LabelList: () => null,
   XAxis: ({ label }) => <div data-testid="xaxis" data-label={label?.value} />, YAxis: () => null,
@@ -17,6 +23,46 @@ const metric = (value, estimated = false) => ({ value, estimated, method: 'Examp
 const row = (model, effort, quality, price, estimated = false) => ({ id: `${model}:${effort}`, providerId: 'example', provider: 'Example', model, modelKey: `example:${model}`, effort, quality: quality === null ? null : metric(quality, estimated), blendedPerMillion: metric(price), inputPerMillion: metric(price / 2), outputPerMillion: metric(price * 2), costPerTask: metric(price * (effort === 'high' ? 3 : 1)), needsResearch: quality === null || estimated });
 const rows = [row('gpt-6-luna', 'low', 21, 0.2), row('gpt-6-luna', 'high', 32, 0.2), row('gpt-5.6-luna', 'low', 20, 0.45), row('claude-opus-5-5', 'high', 56, 8), row('unknown-model', 'high', null, 0)];
 beforeEach(() => { localStorage.clear(); vi.clearAllMocks(); api.getModelComparison.mockResolvedValue({ composite: { anchor: 'Reference v1', rows } }); });
+
+async function toggleDetails(summary) {
+  const details = summary.closest('details');
+  await act(async () => {
+    details.open = !details.open;
+  });
+  return details;
+}
+
+const evidenceSummary = () => screen.getByText(/Selected configurations and evidence/);
+
+it('mounts both disclosures on demand and isolates six search keystrokes from the chart and evidence', async () => {
+  render(<ModelComparison />);
+  await screen.findByTestId('scatter-example:gpt-6-luna');
+
+  const modelSummary = screen.getByText(/Select individual models/);
+  expect(screen.queryByLabelText('Model toggles')).toBeNull();
+  expect(screen.queryByRole('table', { hidden: true })).toBeNull();
+  await toggleDetails(modelSummary);
+  expect(within(screen.getByLabelText('Model toggles')).getAllByRole('button')).toHaveLength(4);
+  await toggleDetails(modelSummary);
+  expect(screen.queryByLabelText('Model toggles')).toBeNull();
+
+  const evidence = await toggleDetails(evidenceSummary());
+  expect(within(evidence).getAllByRole('row')).toHaveLength(rows.length + 1);
+  ScatterChart.mockClear();
+  MetricEvidence.mockClear();
+
+  const filter = screen.getByLabelText('Filter models');
+  for (const value of ['g', 'gp', 'gpt', 'gpt-', 'gpt-6', 'gpt-6-']) {
+    fireEvent.change(filter, { target: { value } });
+  }
+  const toggles = within(screen.getByLabelText('Model toggles'));
+  expect(toggles.getAllByRole('button')).toHaveLength(1);
+  expect(toggles.getByRole('button', { name: /gpt-6-luna/ })).toHaveAttribute('aria-pressed', 'true');
+  expect(ScatterChart).not.toHaveBeenCalled();
+  expect(MetricEvidence).not.toHaveBeenCalled();
+  await toggleDetails(evidenceSummary());
+  expect(within(evidence).queryByRole('table', { hidden: true })).toBeNull();
+});
 
 it('queues only the chosen comparison model, regardless of filtered efforts, and keeps other models actionable', async () => {
   const example = { ...row('example-vendor/example-model-1-2', 'low', null, 1), comparisonModel: 'example-model-1.2' };
@@ -73,26 +119,44 @@ it('compares generations and vendors together with quick model and effort toggle
 });
 
 it('plots current-workload measurements by default and preserves a choice of the historical workload', async () => {
-  const fable = row('claude-fable-5.2', 'medium', 56.4, 3.8);
-  const legacyFable = { ...fable, quality: metric(54.8, true), costPerTask: null };
-  api.getModelComparison.mockResolvedValue({
-    composite: { anchor: 'Artificial Analysis Intelligence Index v4.3.2', rows: [legacyFable] },
-    currentComposite: { anchor: 'Artificial Analysis Intelligence Index v5.0.1', rows: [fable] },
-  });
+  const [current, historical] = ['Artificial Analysis Intelligence Index v5.0.1', 'Artificial Analysis Intelligence Index v4.3.2'];
+  const fable = { ...row('claude-fable-5.2', 'medium', 56.4, 3.8), quality: { value: 56.4, estimated: false, methodId: 0, sourceIds: [0] } };
+  const legacyFable = { ...fable, quality: { ...fable.quality, value: 54.8, estimated: true }, costPerTask: null, needsResearch: true };
+  api.getModelComparison.mockImplementation(async anchor => ({
+    anchors: [current, historical],
+    composite: {
+      anchor: anchor === historical ? historical : current,
+      rows: [anchor === historical ? legacyFable : fable],
+      methods: [anchor === historical ? 'Historical workload method' : 'Current workload method'],
+      sources: metric(0).sources,
+    },
+  }));
   const { unmount } = render(<ModelComparison />);
   await screen.findByTestId('scatter-example:claude-fable-5.2');
   const index = screen.getByLabelText('Intelligence index');
-  expect(index).toHaveValue('Artificial Analysis Intelligence Index v5.0.1');
+  expect(index).toHaveValue(current);
+  expect(api.getModelComparison).toHaveBeenCalledWith('', { silent: true });
   expect(screen.getByTestId('scatter-example:claude-fable-5.2')).toHaveAttribute('data-values', '[[3.8,56.4]]');
+  expect(screen.getByRole('button', { name: 'Research all gaps (0)' })).toBeInTheDocument();
+  await toggleDetails(evidenceSummary());
+  expect(screen.getByText('Current workload method')).toBeInTheDocument();
   fireEvent.click(screen.getByLabelText('Include estimates'));
   expect(screen.getByTestId('scatter-example:claude-fable-5.2')).toBeTruthy();
-  fireEvent.change(index, { target: { value: 'Artificial Analysis Intelligence Index v4.3.2' } });
+  fireEvent.change(index, { target: { value: historical } });
+  await screen.findByText(/Task cost includes the token usage.*v4\.3\.2/);
+  expect(api.getModelComparison).toHaveBeenLastCalledWith(historical, { silent: true });
   expect(screen.queryByTestId('scatter-example:claude-fable-5.2')).toBeNull();
-  expect(screen.getByText(/Task cost includes the token usage.*v4\.3\.2/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Research all gaps (1)' })).toBeInTheDocument();
+  expect(screen.getByText('Historical workload method')).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText('X axis'), { target: { value: 'inputPerMillion' } });
+  fireEvent.click(screen.getByLabelText('Include estimates'));
+  expect(screen.getByTestId('scatter-example:claude-fable-5.2')).toHaveAttribute('data-values', '[[1.9,54.8]]');
   unmount();
   render(<ModelComparison />);
-  await waitFor(() => expect(screen.getByLabelText('Intelligence index')).toHaveValue('Artificial Analysis Intelligence Index v4.3.2'));
-  expect(screen.queryByTestId('scatter-example:claude-fable-5.2')).toBeNull();
+  await screen.findByTestId('scatter-example:claude-fable-5.2');
+  expect(screen.getByLabelText('Intelligence index')).toHaveValue(historical);
+  expect(api.getModelComparison).toHaveBeenLastCalledWith(historical, { silent: true });
+  expect(screen.getByTestId('scatter-example:claude-fable-5.2')).toHaveAttribute('data-values', '[[1.9,54.8]]');
 });
 
 it('preserves empty selections across reload, handles zero costs and switches axes', async () => {
@@ -107,6 +171,26 @@ it('preserves empty selections across reload, handles zero costs and switches ax
   expect(screen.queryByTestId('scatter-example:gpt-6-luna')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'All models' }));
   await screen.findByTestId('scatter-example:gpt-6-luna');
+});
+
+it('keeps the latest index when a superseded request finishes later', async () => {
+  const anchors = ['Current index', 'Historical index'];
+  const [current, historical] = anchors;
+  const response = (anchor, score) => ({ anchors, composite: { anchor, rows: [row('example', 'low', score, 0.2)] } });
+  let finishHistorical;
+  api.getModelComparison.mockResolvedValueOnce(response(current, 20))
+    .mockImplementationOnce(() => new Promise(resolve => { finishHistorical = resolve; }))
+    .mockResolvedValueOnce(response(current, 30));
+  render(<ModelComparison />);
+  await screen.findByTestId('scatter-example:example');
+  const index = screen.getByLabelText('Intelligence index');
+  fireEvent.change(index, { target: { value: historical } });
+  expect(index).toHaveValue(historical);
+  fireEvent.change(index, { target: { value: current } });
+  await waitFor(() => expect(screen.getByTestId('scatter-example:example')).toHaveAttribute('data-values', '[[0.2,30]]'));
+  await act(async () => finishHistorical(response(historical, 10)));
+  expect(index).toHaveValue(current);
+  expect(screen.getByTestId('scatter-example:example')).toHaveAttribute('data-values', '[[0.2,30]]');
 });
 
 it('surfaces load failure and successfully reloads without losing the page controls', async () => {
@@ -182,6 +266,7 @@ it('plots local zero API costs with configured evidence and explains their exclu
   ] } });
   render(<ModelComparison />);
   expect(await screen.findByTestId('scatter-example:ornith-1.0-35b')).toHaveAttribute('data-values', '[[0,19]]');
+  await toggleDetails(evidenceSummary());
   expect(screen.getByText('Configured cost')).toBeTruthy();
   expect(screen.getByText(/Local inference shows \$0 API charges/)).toBeTruthy();
   fireEvent.click(screen.getByLabelText('Log cost scale'));
@@ -269,7 +354,7 @@ it('plots measured first-token time with lower-is-better copy and sends unmeasur
   expect(screen.queryByTestId('scatter-example:gpt-6-luna')).toBeNull();
   expect(screen.queryByTestId('scatter-mtplx:unmeasured-local')).toBeNull();
 
-  const table = screen.getByText(/Selected configurations and evidence/).closest('details');
+  const table = await toggleDetails(evidenceSummary());
   const unmeasuredRow = within(table).getByText('unmeasured-local').closest('tr');
   expect(within(unmeasuredRow).getAllByText('Not measured').length).toBeGreaterThan(0);
   expect(within(unmeasuredRow).getByRole('link', { name: 'Run an assessment' })).toHaveAttribute('href', '/models/performance/results?measureBackend=mtplx&measureModel=unmeasured-local');

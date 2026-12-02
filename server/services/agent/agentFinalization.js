@@ -18,6 +18,7 @@
  */
 
 import { storeCompletionData, completionReplayInput } from './agentCompletionData.js';
+import { completionCleanupSettled } from '../../lib/agent/agentCompletionStages.js';
 import { prepareCompletionTaskHandoff, recoverCompletionTaskHandoff } from './agentCompletionTaskHandoff.js';
 import { prClaimWasVerified } from '../../lib/prDisposition.js';
 import { isAuditTaskType } from '../../lib/auditCatalog.js';
@@ -128,16 +129,9 @@ async function sidelineFailedAgentProvider({ providerId, verdict, terminatedByUs
 }
 
 async function recordScheduledAgentOutcome({ agentId, task, verdict, terminatedByUser, hookResult, completedAt = null }) {
-  // Type-level consecutive-failure ledger (#2616): feed the per-type
-  // backoff/auto-park in taskSchedule. Only SCHEDULED task types carry
-  // `metadata.analysisType`; user/ad-hoc tasks don't participate — so this gate
-  // deliberately does NOT use resolveTaskHookType (#2727). That resolver falls back
-  // to `task.taskType`, which for an ad-hoc task is the CoS queue category
-  // ('internal', 'user'); ledgering those would invent a failure ledger for a
-  // "task type" that no schedule owns. "Which tasks run a hook" and "which task
-  // types back off" are genuinely different questions. The pure
-  // resolveTypeFailureSignal decides success vs failure vs skip — including the
-  // exit-0-but-unparseable-output case that must count as a failure.
+  // analysisType routes output hooks for both scheduled and ad-hoc tasks.
+  // The ledger writers check the current schedule registry inside the write
+  // queue before touching a record. The generic taskType is a queue category.
   const scheduledType = task?.metadata?.analysisType || null;
   if (scheduledType) {
     const signal = resolveTypeFailureSignal({
@@ -173,9 +167,8 @@ function completionRecord({ task, verdict, hookResult, fidelity, executionInterr
     outputLength: outputBuffer?.length ?? 0,
     errorAnalysis: verdict.errorAnalysis,
     ...(executionInterruption ? { executionInterruption } : {}),
-    // Recorded whatever the verdict — a `ship` is the evidence that the gate ran
-    // and cleared the run, which is what makes a run with no `goalFidelity` block
-    // legible as "never judged" rather than "judged fine".
+    // Keep both verdicts and unsuccessful review attempts. A deliberate skip
+    // leaves this field absent.
     ...(fidelity.review ? { goalFidelity: fidelity.review } : {}),
     ...(verdict.error !== undefined ? { error: verdict.error } : {}),
     ...(verdict.completionReason !== undefined ? { completionReason: verdict.completionReason } : {}),
@@ -184,8 +177,7 @@ function completionRecord({ task, verdict, hookResult, fidelity, executionInterr
 
 async function recordCompletionCleanupIntent({ agentId, cleanupOwner, task, deliverySuccess, outputBuffer, prEvidence }) {
   const priorCleanup = cleanupOwner?.metadata?.completionCleanup;
-  const settledCleanup = ['completed', 'failed', 'abandoned'].includes(priorCleanup?.status);
-  const replay = priorCleanup?.replay || (!settledCleanup && cleanupOwner?.startedAt ? await storeCompletionData(cleanupOwner, 'replay', completionReplayInput({ task,
+  const replay = priorCleanup?.replay || (!completionCleanupSettled(priorCleanup?.status) && cleanupOwner?.startedAt ? await storeCompletionData(cleanupOwner, 'replay', completionReplayInput({ task,
     effectiveSuccess: deliverySuccess, outputBuffer,
     prClaimVerified: prClaimWasVerified(prEvidence.cleanupEvidence), branchProvenEmpty: prEvidence.branchProvenEmpty })) : undefined);
   await updateAgent(agentId, { metadata: { completionCleanup: { ...priorCleanup,

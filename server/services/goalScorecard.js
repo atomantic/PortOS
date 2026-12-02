@@ -28,6 +28,7 @@
 import { join } from 'path';
 import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../lib/fileUtils.js';
 import { createSettingsStore } from '../lib/settingsStore.js';
+import { ServerError } from '../lib/errorHandler.js';
 import { todayInTimezone, localDayRangeUtc } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
 import { localDayKey, forEachEventPage } from './humanActivity.js';
@@ -95,8 +96,7 @@ const isIso = (d) => typeof d === 'string' && isoRe.test(d);
 // Shift a YYYY-MM-DD calendar date by N days (UTC math — a calendar day is not
 // an instant, so DST doesn't apply). Returns YYYY-MM-DD.
 export function shiftIsoDate(date, days) {
-  const [y, m, d] = String(date).split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
+  const dt = new Date(date + 'T00:00:00Z');
   dt.setUTCDate(dt.getUTCDate() + days);
   return dt.toISOString().slice(0, 10);
 }
@@ -106,8 +106,7 @@ export function shiftIsoDate(date, days) {
 // Operates on the calendar date only, so it is timezone-agnostic.
 export function isoWeekStart(dateStr, weekStartsOn = 1) {
   if (!isIso(dateStr)) return null;
-  const [y, m, d] = dateStr.split('-').map(Number);
-  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay(); // 0=Sun … 6=Sat
+  const dow = new Date(dateStr + 'T00:00:00Z').getUTCDay(); // 0=Sun … 6=Sat
   const isoDow = dow === 0 ? 7 : dow; // 1=Mon … 7=Sun
   const start = ((weekStartsOn - 1 + 7) % 7);
   const offset = (isoDow - 1 - start + 7) % 7;
@@ -121,6 +120,7 @@ export function weekRangeUtc(weekStartIso, timezone) {
   const startRange = localDayRangeUtc(weekStartIso, timezone);
   if (!startRange) return null;
   const endRange = localDayRangeUtc(shiftIsoDate(weekStartIso, 7), timezone);
+  if (!endRange) return null;
   return { start: startRange.start, end: endRange.start };
 }
 
@@ -460,33 +460,33 @@ export async function computeWeeklyScorecard({ weekStart } = {}) {
   const today = todayInTimezone(timezone);
   const targetWeek = isIso(weekStart) ? isoWeekStart(weekStart, weekStartsOn) : isoWeekStart(today, weekStartsOn);
 
+  // Query the whole trend span in one pass: [oldest week start, target week end).
+  const targetRange = weekRangeUtc(targetWeek, timezone);
+  const oldestWeek = targetRange && shiftIsoDate(targetWeek, -(TREND_WEEKS - 1) * 7);
+  const oldestRange = localDayRangeUtc(oldestWeek, timezone);
+  if (!targetRange || !oldestRange) {
+    throw new ServerError('Week has no valid scorecard date range', { status: 400, code: 'INVALID_WEEK' });
+  }
+
   const [goals, overrides] = await Promise.all([loadGoals(), getRuleOverrides()]);
   const rules = buildMappingRules(goals, overrides);
 
-  // Query the whole trend span in one pass: [oldest week start, target week end).
-  const oldestWeek = shiftIsoDate(targetWeek, -(TREND_WEEKS - 1) * 7);
-  const span = {
-    start: weekRangeUtc(oldestWeek, timezone)?.start,
-    end: weekRangeUtc(targetWeek, timezone)?.end,
-  };
   // Keyset-page the whole span (no cap): trend weeks accumulate incrementally and
   // only the target week's events are retained, since computeScorecard needs
   // per-event detail for that week alone.
   const weekAcc = new Map();
   const targetEvents = [];
   let eventTotal = 0;
-  if (span.start && span.end) {
-    await forEachEventPage({ from: span.start.toISOString(), to: span.end.toISOString() }, (page) => {
-      eventTotal += page.length;
-      for (const [wk, evs] of bucketEventsByWeek(page, timezone, weekStartsOn)) {
-        const t = weekTotals(evs, rules);
-        const acc = weekAcc.get(wk) || { alignedSeconds: 0, unalignedSeconds: 0, totalSeconds: 0, eventCount: 0 };
-        for (const k of Object.keys(acc)) acc[k] += t[k];
-        weekAcc.set(wk, acc);
-        if (wk === targetWeek) for (const e of evs) targetEvents.push(e);
-      }
-    });
-  }
+  await forEachEventPage({ from: oldestRange.start.toISOString(), to: targetRange.end.toISOString() }, (page) => {
+    eventTotal += page.length;
+    for (const [wk, evs] of bucketEventsByWeek(page, timezone, weekStartsOn)) {
+      const t = weekTotals(evs, rules);
+      const acc = weekAcc.get(wk) || { alignedSeconds: 0, unalignedSeconds: 0, totalSeconds: 0, eventCount: 0 };
+      for (const k of Object.keys(acc)) acc[k] += t[k];
+      weekAcc.set(wk, acc);
+      if (wk === targetWeek) for (const e of evs) targetEvents.push(e);
+    }
+  });
 
   const trend = [];
   for (let i = TREND_WEEKS - 1; i >= 0; i -= 1) {

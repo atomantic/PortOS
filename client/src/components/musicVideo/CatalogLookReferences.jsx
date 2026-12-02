@@ -25,7 +25,7 @@ function CatalogImage({ item, index, subject, disabled, onUnlink, canUnlink = tr
   return (
     <CollapsibleListItem removing={removing} onExited={onExited}>
       <div role="listitem" className="flex min-w-0 items-center gap-2 rounded border border-port-border p-1.5">
-        <MediaImage src={`/data/images/${encodeURIComponent(filename)}`} fallbackSrc={`/data/image-refs/${encodeURIComponent(filename)}`}
+        <MediaImage thumbnail src={`/data/images/${encodeURIComponent(filename)}`} fallbackSrc={`/data/image-refs/${encodeURIComponent(filename)}`}
           alt={`${subject.name} reference ${index + 1}`} className="h-16 w-16 shrink-0 rounded bg-black object-cover"
           onError={() => setMissing(true)} />
         <div className="min-w-0 space-y-1">

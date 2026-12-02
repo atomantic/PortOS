@@ -3,7 +3,7 @@
  * public projection, and read-time fading for reflection.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { ServerError } from '../errorHandler.js';
 import { PERSISTENT_MIND_CHOSEN_NAME_TAG } from './persistentMindChosenName.js';
 import { memoryIdSchema } from '../memoryValidation.js';

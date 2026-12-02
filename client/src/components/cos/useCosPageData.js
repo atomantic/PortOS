@@ -115,7 +115,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
   const statusReadAppliedRef = useRef(0);
   const readStatus = useCallback(() => {
     const seq = ++statusReadIssuedRef.current;
-    return getCosStatus().catch(() => null).then(data => ({ seq, data }));
+    return getCosStatus({ silent: true }).catch(() => null).then(data => ({ seq, data }));
   }, []);
   const applyStatusRead = useCallback(({ seq, data }) => {
     if (seq < statusReadAppliedRef.current) return false;
@@ -128,6 +128,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
     applyStatus(prev => valid ? data : (prev?.config ? { config: prev.config } : null));
     return valid;
   }, [applyStatus]);
+  const [tasksError, setTasksError] = useState(null);
   const [tasks, setTasks] = useState({ user: null, cos: null });
   const tasksRef = useRef(tasks);
   tasksRef.current = tasks;
@@ -165,9 +166,8 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
   // Actionable insights (blocked/approval/health counts) are fetched here with
   // the queue and passed to ActionableInsightsBanner as a prop, so every trigger
   // that refetches the queue — task mutations, socket-driven changes, explicit
-  // refresh, reconnect or opening the Tasks tab — refreshes the banner without a
-  // separate signal. null until the first fetch resolves; preserved across
-  // transient fetch failures.
+  // refresh, reconnect or opening the Tasks tab — refreshes the banner.
+  // null until the first fetch resolves; preserved across transient failures.
   const [insights, setInsights] = useState(null);
   // Monotonic counter for queue/insight-state writes, so a slow fetchData cannot
   // overwrite a fresher optimistic mutation or fetchQueue result.
@@ -221,16 +221,15 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
   }, []);
 
   const readProviders = useCallback(
-    () => getProviders().then(applyProviders).catch(() => { providersCurrentRef.current = false; }),
+    () => getProviders({ silent: true }).then(applyProviders).catch(() => { providersCurrentRef.current = false; }),
     [applyProviders],
   );
 
   // Same self-committing-read fix as `applyProviders`, for the same reason: apps
   // feeds the Schedule/Tasks/Agents app pickers, so bundling it into
-  // `secondaryRead`'s Promise.all held it hostage to `getCosActionableInsights`
-  // (a server-side health check) and left those pickers showing an empty list
-  // for seconds. `sameJsonShape` keeps the array identity stable on an unchanged
-  // refresh payload so this doesn't cost a full-tree re-render each tick.
+  // `secondaryRead`'s Promise.all once made apps wait on the leftover-branch
+  // sweep in `getCosActionableInsights`. `sameJsonShape` keeps the array identity
+  // stable on an unchanged refresh payload and avoids a full-tree re-render.
   const applyApps = useCallback((data) => {
     if (!Array.isArray(data)) throw new Error('Invalid app list');
     const filtered = data.filter(a => a.id !== 'portos-autofixer');
@@ -241,7 +240,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
 
   const readApps = useCallback(() => {
     if (!appsReadRef.current) setAppsStatus('loading');
-    return readReference(appsReadRef, getApps, applyApps, () => setAppsStatus('error'));
+    return readReference(appsReadRef, () => getApps({ silent: true }), applyApps, () => setAppsStatus('error'));
   }, [applyApps]);
 
   const avatar = useCosAvatarState({ status, statusRef, agentsRef, needsRef, healthRef });
@@ -281,7 +280,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
   const refreshLearningSummary = useCallback(async () => {
     const seq = ++learningSeqRef.current;
     let failed = false;
-    const data = await getCosLearningSummary().catch(() => { failed = true; return null; });
+    const data = await getCosLearningSummary({ silent: true }).catch(() => { failed = true; return null; });
     if (failed || seq !== learningSeqRef.current || !mountedRef.current) return;
     setLearningSummary(data);
   }, [mountedRef]);
@@ -298,6 +297,16 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       sliceWaitersRef.current.add(waiter);
       read.finally(() => sliceWaitersRef.current.delete(waiter));
     })]);
+  }, []);
+
+  const readTasks = useCallback(signal =>
+    getCosTasks({ view: 'queue', selected: selectedTaskRef.current, signal, silent: true })
+      .then(data => ({ data, error: null }))
+      .catch(error => ({ error })), []);
+  const applyTasksRead = useCallback(result => {
+    if (!result) return;
+    if (result.data) setTasks(result.data);
+    setTasksError(result.error);
   }, []);
 
   const fetchData = useCallback(async function refreshPageData() {
@@ -317,7 +326,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       // Paint the visible queue before ancillary summaries and references settle.
       const coreRead = Promise.all([
         readStatus(),
-        needs.tasks ? awaitSlice('tasks', getCosTasks({ view: 'queue', selected: selectedTaskRef.current, signal: controller.signal, silent: true }).catch(() => null)) : Promise.resolve(null),
+        needs.tasks ? awaitSlice('tasks', readTasks(controller.signal)) : Promise.resolve(null),
         awaitSlice('agents', readAgents(controller)),
       ]);
       const healthObservation = healthObservationRef.current;
@@ -340,19 +349,19 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       const appsRead = needs.apps ? readApps() : Promise.resolve();
       const learningSeq = ++learningSeqRef.current;
       const secondaryRead = Promise.all([
-        getCosLearningSummary().catch(() => null),
+        getCosLearningSummary({ silent: true }).catch(() => null),
         // Preserve the last good insights on a transient refresh failure.
         needs.tasks ? awaitSlice('tasks', getCosActionableInsights({ cachedHealth: true, silent: true }).catch(() => null)) : Promise.resolve(null)
       ]);
 
-      const [statusRead, tasksData] = await coreRead;
+      const [statusRead, tasksRead] = await coreRead;
       if (controller.signal.aborted) return;
       applyStatusRead(statusRead);
       // A queue refresh started later can still resolve first. Its task payload
       // must not be clobbered by this older, pre-flip read — otherwise the row
       // returns to the pending-AND-active state this guard exists to remove.
       if (queueSeqRef.current === queueSeq && tasksCurrent()) {
-        if (tasksData) setTasks(tasksData);
+        applyTasksRead(tasksRead);
       }
 
       setLoading(false);
@@ -388,7 +397,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       if (pending.dirty && !controller.signal.aborted) refreshPageData();
     });
     return pending.promise;
-  }, [setActiveAgentMeta, applyHealth, markHealthUnavailable, readApps, readAgents, awaitSlice, settleAgentState, readProviders, readStatus, applyStatusRead]);
+  }, [setActiveAgentMeta, applyHealth, markHealthUnavailable, readApps, readAgents, awaitSlice, settleAgentState, readProviders, readStatus, applyStatusRead, readTasks, applyTasksRead]);
 
   // Coalesce event bursts into a read of the visible queue and scalar shell
   // status. Insights use persisted health; invalidation never runs PM2 repair.
@@ -408,9 +417,9 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       : Promise.resolve(null);
     request.promise = Promise.all([
       readStatus(),
-      needsRef.current.tasks ? awaitSlice('tasks', getCosTasks({ view: 'queue', selected: selectedTaskRef.current, signal: controller.signal, silent: true }).catch(() => null)) : null,
+      needsRef.current.tasks ? awaitSlice('tasks', readTasks(controller.signal)) : null,
       awaitSlice('agents', readAgents(controller)),
-    ]).then(async ([statusRead, tasksData]) => {
+    ]).then(async ([statusRead, tasksRead]) => {
       if (controller.signal.aborted || queueSeqRef.current !== queueSeq) return;
       if (applyStatusRead(statusRead)) {
         // Coding and Thinking are the states a missed agent event leaves wrong (an
@@ -419,7 +428,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
         // completion flash and is left to expire at the next tab switch.
         if (['coding', 'thinking'].includes(agentStateRef.current)) settleAgentState({ ifChanged: true });
       }
-      if (tasksData && tasksCurrent()) setTasks(tasksData);
+      if (tasksCurrent()) applyTasksRead(tasksRead);
       const insightsData = await insightsRead;
       if (!controller.signal.aborted && queueSeqRef.current === queueSeq && tasksCurrent() && insightsData?.insights) setInsights(insightsData.insights);
     }).finally(() => {
@@ -427,7 +436,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       if (request.dirty && !controller.signal.aborted) refreshQueueData();
     });
     return request.promise;
-  }, [readAgents, awaitSlice, applyStatusRead, settleAgentState, readStatus, agentStateRef]);
+  }, [readAgents, awaitSlice, applyStatusRead, settleAgentState, readStatus, agentStateRef, readTasks, applyTasksRead]);
 
   // A slice's first read when its flag turns true: queue + insights.
   // Deliberately reads no shell data; status, health and learning are
@@ -441,12 +450,12 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
     const queueSeq = queueSeqRef.current;
     const current = () => !controller.signal.aborted && sliceEpochRef.current.tasks === epoch && queueSeqRef.current === queueSeq;
     const insightsRead = getCosActionableInsights({ cachedHealth: true, silent: true }).catch(() => null);
-    const tasksData = await getCosTasks({ view: 'queue', selected: selectedTaskRef.current, signal: controller.signal, silent: true }).catch(() => null);
+    const tasksRead = await readTasks(controller.signal);
     if (!current()) return;
-    if (tasksData) setTasks(tasksData);
+    applyTasksRead(tasksRead);
     const insightsData = await insightsRead;
     if (current() && insightsData?.insights) setInsights(insightsData.insights);
-  }, []);
+  }, [readTasks, applyTasksRead]);
 
   const readAgentsSlice = useCallback(async () => {
     agentsSliceRef.current?.abort();
@@ -651,6 +660,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
     status,
     statusReadFailed,
     tasks,
+    tasksError,
     agents,
     agentsLoaded,
     agentsError,

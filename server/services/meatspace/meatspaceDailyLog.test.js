@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { join } from 'path';
 
 // The alcohol, nicotine, and body-composition services all read the same
@@ -10,7 +10,6 @@ import { join } from 'path';
 vi.mock('../../lib/fileUtils.js', () => ({
   tryReadFile: vi.fn().mockResolvedValue(null),
   readJSONFile: vi.fn(),
-  getDateString: vi.fn(() => '2024-06-01'),
   PATHS: {
     root: '/mock',
     data: '/mock/data',
@@ -19,6 +18,8 @@ vi.mock('../../lib/fileUtils.js', () => ({
   ensureDir: vi.fn().mockResolvedValue(undefined),
   atomicWrite: vi.fn().mockResolvedValue(undefined)
 }));
+
+vi.mock('../settings.js', () => ({ getSettings: async () => ({ timezone: 'UTC' }) }));
 
 vi.mock('../mortalLoomStore.js', () => ({
   isMortalLoomEnabled: vi.fn().mockResolvedValue(false),
@@ -44,8 +45,12 @@ const EXPECTED_LOG_PATH = join('/mock/data/meatspace', 'daily-log.json');
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2024-06-01T12:00:00Z'));
   readDailyLogIfEnabled.mockResolvedValue(null);
 });
+
+afterEach(() => vi.useRealTimers());
 
 describe('readLocalDailyLog', () => {
   it('reads the local mirror without consulting MortalLoom', async () => {

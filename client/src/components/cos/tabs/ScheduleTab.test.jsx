@@ -27,11 +27,39 @@ vi.mock('../../../services/apiAgents.js', () => ({
 }));
 vi.mock('../../../services/apiProviders.js', () => ({ getProviders: api.getProviders }));
 
+const renderTaskHeader = vi.hoisted(() => vi.fn());
+vi.mock('./schedule/TaskHeader', async importOriginal => {
+  const { default: TaskHeader } = await importOriginal();
+  return { default: props => {
+    renderTaskHeader(props.taskType);
+    return <TaskHeader {...props} />;
+  } };
+});
+
 const { default: ScheduleTab, mergeUpdatedTaskInterval } = await import('./ScheduleTab');
 
 beforeEach(() => {
   __resetToolUseModelIdsCache();
   apiLocalLlm.getToolUseModels.mockResolvedValue({ models: [] });
+});
+
+it('does not rerender surviving task cards over three filter keystrokes', async () => {
+  api.getCodeReviewDefaults.mockResolvedValue({});
+  api.getCosSchedule.mockResolvedValue({ tasks: {
+    publish: { displayName: 'Publish', enabled: true },
+    promote: { displayName: 'Promote', enabled: true },
+    audit: { displayName: 'Audit', enabled: true },
+    plan: { displayName: 'Plan', enabled: true },
+  } });
+  render(<MemoryRouter><ScheduleTab apps={[]} providers={[]} /></MemoryRouter>);
+  const card = await screen.findByRole('group', { name: 'Publish' });
+  const taskCards = () => screen.getAllByRole('group', { name: /^(Publish|Promote|Audit|Plan)$/ });
+  expect(taskCards()).toHaveLength(4);
+  renderTaskHeader.mockClear();
+
+  await userEvent.type(screen.getByRole('textbox', { name: 'Filter tasks by name' }), 'pub');
+  expect(taskCards()).toEqual([card]);
+  expect(renderTaskHeader).not.toHaveBeenCalled();
 });
 
 describe('mergeUpdatedTaskInterval', () => {
@@ -200,6 +228,32 @@ describe('ScheduleTab on-demand feedback', () => {
     expect(await screen.findByText('Request queued for Example App')).toBeVisible();
     expect(screen.getByText('Pending On-Demand Tasks')).toBeVisible();
     expect(screen.getByText(/review \(Example App\) - requested/)).toBeVisible();
+  });
+
+  it('retries the parked app and leaves the Parked filter as soon as the request succeeds', async () => {
+    const user = userEvent.setup();
+    const parkedAt = '2026-09-01T12:00:00.000Z';
+    const app = { id: 'app-1', name: 'Example App' };
+    api.getCodeReviewDefaults.mockResolvedValue({});
+    api.getCosSchedule
+      .mockResolvedValueOnce({ tasks: { 'pr-watcher': {
+        type: 'on-demand', enabled: true,
+        failureParks: [{ appId: app.id, appName: app.name, parkedAt, reason: 'task-blocked', consecutiveFailures: 5 }],
+      } } })
+      .mockReturnValueOnce(new Promise(() => {}));
+    api.triggerCosOnDemandTask.mockResolvedValue({ success: true, request: {
+      id: 'request-retry', taskType: 'pr-watcher', appId: app.id, clearedFailureParkAt: parkedAt,
+    } });
+    render(
+      <MemoryRouter initialEntries={['/cos/schedule?filter=parked']}>
+        <ScheduleTab apps={[app]} appsStatus="ready" providers={[]} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(/Parked after 5 failures/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Retry (Example App)' }));
+    expect(api.triggerCosOnDemandTask).toHaveBeenCalledWith('pr-watcher', app.id, { silent: true });
+    expect(await screen.findByText('No parked tasks.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Retry \(Example App\)/ })).not.toBeInTheDocument();
   });
 
   it('warns instead of celebrating a queued request when the CoS daemon is stopped', async () => {

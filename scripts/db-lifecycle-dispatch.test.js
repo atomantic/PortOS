@@ -25,7 +25,7 @@ function writeStub(binDir, name, body) {
   chmodSync(path, 0o755);
 }
 
-describe.skipIf(process.platform === 'win32')('scripts/db.sh start/stop backend dispatch', () => {
+describe.skipIf(process.platform === 'win32')('scripts/db.sh backend status and lifecycle dispatch', () => {
   let root;
   let stubLog;
   let envFile;
@@ -41,7 +41,18 @@ describe.skipIf(process.platform === 'win32')('scripts/db.sh start/stop backend 
     const binDir = join(root, 'bin');
     mkdirSync(binDir);
     symlinkSync(process.execPath, join(binDir, 'node'));
-    for (const name of ['docker', 'psql', 'systemctl', 'sudo', 'pg_ctl']) writeStub(binDir, name, LOGGING_STUB(name));
+    for (const name of ['psql', 'systemctl', 'sudo', 'pg_ctl']) writeStub(binDir, name, LOGGING_STUB(name));
+    writeStub(binDir, 'docker', `#!/bin/sh
+echo "docker $*" >> "$STUB_LOG"
+case "$1 $2" in
+  'version --format') echo '29.0.0' ;;
+  'compose stop')
+    if [ "\${STUB_STOP_RC:-0}" != 0 ]; then
+      echo "daemon unreachable" >&2
+      exit "$STUB_STOP_RC"
+    fi ;;
+esac
+`);
     // Defaults to "accepting connections"; STUB_ISREADY_RC=2 simulates a down endpoint.
     writeStub(binDir, 'pg_isready', `#!/bin/sh
 echo "pg_isready $*" >> "$STUB_LOG"
@@ -62,9 +73,11 @@ exit "\${STUB_ISREADY_RC:-0}"
   const run = (action, overrides) => spawnSync('bash', [join(root, 'scripts', 'db.sh'), action], {
     cwd: root,
     encoding: 'utf8',
+    timeout: action === 'status' ? 10_000 : undefined,
     env: {
       PATH: `${join(root, 'bin')}:/usr/bin:/bin`,
       HOME: root,
+      TMPDIR: root,
       STUB_LOG: stubLog,
       // The active backend as the running server process sees it.
       PGMODE: 'docker',
@@ -78,6 +91,39 @@ exit "\${STUB_ISREADY_RC:-0}"
 
   // The child environment dbAdmin builds for a native request.
   const NATIVE_CHILD = { PGMODE: 'native', PGHOST: 'localhost', PGPORT: '5432' };
+
+  it('kills a Docker version probe that sleeps for 60 seconds and finishes reporting status within 10 seconds', () => {
+    const pidFile = join(root, 'docker.pid');
+    writeStub(join(root, 'bin'), 'docker', `#!/bin/sh
+echo "$$" > "$STUB_PID"
+trap '' TERM
+exec /bin/sleep 60
+`);
+    const start = performance.now();
+    const result = run('status', { ...NATIVE_CHILD, STUB_PID: pidFile });
+
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    let probeExit;
+    try { process.kill(pid, 0); } catch (err) { probeExit = err; }
+    if (!probeExit) process.kill(pid, 'SIGKILL');
+
+    expect(result.status, result.stderr || result.error?.message).toBe(0);
+    expect(performance.now() - start).toBeLessThan(10_000);
+    expect(result.stdout).toContain('Docker daemon is not responding');
+    expect(result.stdout).toContain('Native:');
+    expect(result.stdout).toContain('Connectivity:');
+    expect(probeExit).toMatchObject({ code: 'ESRCH' });
+  }, 12_000);
+
+  it.each([0, 1])('reports the daemon stopped when Docker exits %s with no server version', (exitCode) => {
+    writeStub(join(root, 'bin'), 'docker', `#!/bin/sh
+exit ${exitCode}
+`);
+    const result = run('status', NATIVE_CHILD);
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('Docker daemon is not running');
+  });
 
   it('starts only native, probing the native port, when Docker is the active backend', () => {
     const result = run('start', NATIVE_CHILD);
@@ -112,9 +158,7 @@ exit "\${STUB_ISREADY_RC:-0}"
 
   // #10889: a failed stop must not read as "Stopped" with exit 0.
   it('fails Docker stop when `docker compose stop db` fails', () => {
-    writeStub(join(root, 'bin'), 'docker', '#!/bin/sh\necho "docker $*" >> "$STUB_LOG"\n[ "$1 $2" = "compose stop" ] && { echo "daemon unreachable" >&2; exit 1; }\nexit 0\n');
-
-    const result = run('stop');
+    const result = run('stop', { STUB_STOP_RC: '1' });
 
     expect(result.status).not.toBe(0);
     expect(result.stdout).not.toContain('Stopped');

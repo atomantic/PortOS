@@ -73,10 +73,10 @@ it('keeps failed usage distinct from an empty ledger and recovers through notifi
   expect(screen.queryByText(/report is unavailable/)).not.toBeInTheDocument();
   expect(screen.getByText(/No machine has called/)).toBeInTheDocument();
 });
-it('refreshes compact discovery from configured-peer events and shows failed discovery instead of empty hosts', async () => {
+it('refreshes preset suggestions from peer events without warning about unavailable peers', async () => {
   api.getFleetLlmHost.mockResolvedValue({ ...host, enabled: false });
   api.getFleetPeerHosts.mockResolvedValue({ hosts: [] });
-  render(<MemoryRouter><FleetHostSetup compact /></MemoryRouter>);
+  render(<MemoryRouter><FleetHostSetup compact hideFallback /></MemoryRouter>);
   await settle();
   api.getFleetPeerHosts.mockResolvedValue({ hosts: [{ peerId: 'example-peer', peerName: 'Example GPU', enabled: true }] });
   act(() => bus.deliver('instances:peers:updated'));
@@ -85,6 +85,20 @@ it('refreshes compact discovery from configured-peer events and shows failed dis
   api.getFleetPeerHosts.mockResolvedValue({ hosts: [{ peerId: 'example-peer', peerName: 'Example GPU', enabled: true }], unavailable: 1 });
   act(() => bus.deliver('instances:peers:updated'));
   await settle();
-  expect(screen.getByText(/Could not discover peer hosts/)).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(screen.getByText('Example GPU', { selector: 'span' })).toBeInTheDocument();
+});
+
+it('still reports local host status failures and retries only the local status', async () => {
+  api.getFleetLlmHost.mockRejectedValue(new Error('unavailable'));
+  api.getFleetPeerHosts.mockResolvedValue({ hosts: [], unavailable: 1 });
+  render(<MemoryRouter><FleetHostSetup compact hideFallback /></MemoryRouter>);
+  await settle();
+  expect(screen.getByRole('alert')).toHaveTextContent('Could not check this machine.');
+  const initialPeerReads = api.getFleetPeerHosts.mock.calls.length;
+  api.getFleetLlmHost.mockResolvedValue({ ...host, enabled: false });
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  await settle();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(api.getFleetPeerHosts).toHaveBeenCalledTimes(initialPeerReads);
 });

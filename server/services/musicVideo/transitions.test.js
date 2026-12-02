@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { findFfmpeg, findFfprobe } from '../../lib/ffmpeg.js';
-import { FILTER_GRAPH_ARG_LIMIT, filterGraphViaFile } from '../../lib/ffmpegFilterGraph.js';
+import { FILTER_GRAPH_ARG_LIMIT, filterFileOptionFor, filterGraphViaFile } from '../../lib/ffmpegFilterGraph.js';
 import {
   MUSIC_VIDEO_TRANSITION_STYLES, glitchFrameParams, groupedEffectFrames, mergeGlitchFrames, musicVideoTransitionFilter, sceneTransitions, shotGlitchFrames, transitionFrameAt, transitionGlitchFrames,
 } from '../../lib/musicVideo/musicVideoTransitions.js';
@@ -12,12 +12,7 @@ import { buildMusicVideoFfmpegArgs } from './render.js';
 import { applySceneUpdate, varySceneWipes } from './projectsLogic.js';
 
 const ffmpeg = await findFfmpeg();
-// ffmpeg 7.1 added "-/vf <file>" and 8.0 removed "-filter_script:v"; Ubuntu 24.04 ships 6.1, which has only the latter.
-const filterFileOption = (() => {
-  if (!ffmpeg) return '-/vf';
-  const m = /version n?(\d+)\.(\d+)/.exec(execFileSync(ffmpeg, ['-version'], { encoding: 'utf8' }));
-  return m && (+m[1] < 7 || (+m[1] === 7 && +m[2] < 1)) ? '-filter_script:v' : '-/vf';
-})();
+const filterFileOption = ffmpeg ? await filterFileOptionFor(ffmpeg, '-vf') : '-/vf';
 const ffprobe = await findFfprobe();
 const dir = mkdtempSync(join(tmpdir(), 'portos-mv-transitions-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -39,6 +34,64 @@ const run = (args, timeout = FFMPEG_BUDGET_MS) => execFileSync(ffmpeg, [
 const FPS = 12;
 const W = 96;
 const H = 64;
+
+describe('overlapping transition filter lanes', () => {
+  const size = { width: 1280, height: 720 };
+  const rewinds = [0, 1].map((index) => ({ style: 'vhs-rewind', index, strength: 1, frame: 10 }));
+  const empty = { style: 'vhs-glitch', index: 0, strength: 0, frame: 50 };
+
+  it('omits a lane that paints nothing', () => {
+    const expected = musicVideoTransitionFilter(rewinds, size);
+    expect(expected).toContain('[gl0s]');
+    expect(musicVideoTransitionFilter([empty, ...rewinds], size)).toBe(expected);
+    expect(musicVideoTransitionFilter([...rewinds, empty], size)).toBe(expected);
+  });
+
+  it('returns null when even the overlapping smear bands are too small to paint', () => {
+    const tinyRewinds = rewinds.map((effect) => ({ ...effect, index: 7, strength: 0 }));
+    expect(musicVideoTransitionFilter(tinyRewinds, { width: 2, height: 2 })).toBeNull();
+  });
+
+  const cases = Object.entries(MUSIC_VIDEO_TRANSITION_STYLES)
+    .flatMap(([style, { frames }]) => [0, 0.25, 1].map((strength) => ({ style, frames, strength })));
+
+  it.each(cases)('balances lane labels for $style at strength $strength', ({ style, frames, strength }) => {
+    for (const dimensions of [{ width: 2, height: 2 }, { width: W, height: H }, size]) {
+      for (const start of [10, 50]) {
+        const effects = frames.map((_, index) => ({ style, index, strength, frame: start + index }));
+        const graph = musicVideoTransitionFilter([empty, ...effects, ...rewinds], dimensions);
+        if (graph === null) continue;
+        expect(typeof graph).toBe('string');
+        const labels = (pads) => pads.match(/\[gl\w+\]/g) ?? [];
+        const chains = graph.split(';');
+        const definitions = chains.flatMap((chain) => labels(chain.match(/(?:\[\w+\])+$/)?.[0] ?? ''));
+        const uses = chains.flatMap((chain) => labels(chain.match(/^(?:\[\w+\])+/)?.[0] ?? ''));
+        expect(new Set(definitions).size).toBe(definitions.length);
+        expect(uses.sort()).toEqual(definitions.sort());
+        const laneInputs = labels(chains[0]).filter((label) => label !== '[glbase]');
+        expect(laneInputs).toEqual(laneInputs.map((_, index) => `[gl${index}s]`));
+      }
+    }
+  });
+
+  it('builds render arguments for overlapping rewinds and a separate zero-strength glitch', () => {
+    const fps = 24;
+    const scene = { sceneId: 's0', startSec: 0, endSec: 3, glitches: [
+      { atSec: 9 / fps, style: 'vhs-rewind' },
+      { atSec: 10 / fps, style: 'vhs-rewind' },
+    ] };
+    const plan = (shotGlitches) => buildMusicVideoFfmpegArgs([{
+      videoPath: 'shot.mp4', ...size, fps, duration: 3, sourceSec: 3, loop: false, inSec: 0, outSec: 3,
+      sceneId: scene.sceneId, frameFit: 'fill', shotGlitches,
+    }], 'song.wav', 'out.mp4', { audioDurationSec: 3, frameGrid: true });
+    const { shotGlitches } = sceneTransitions(scene);
+    const expected = plan(shotGlitches).args;
+    expect(expected.join(' ')).toContain('[gl0s]');
+    expect(plan([
+      ...shotGlitches, { atSec: 50 / fps, lengthSec: 1 / fps, style: 'vhs-glitch', strength: 0 },
+    ]).args).toEqual(expected);
+  });
+});
 
 // Uniquely catches where a glitch lands: which cut a shot's in/out names, an
 // intercut partner or a split shot glitching mid-shot, and the video's ends.

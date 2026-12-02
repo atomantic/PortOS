@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { collectTestDiagnostics, replayContext, replayDiagnostic } from './ci-test-diagnostics.js';
 import vitestRunDiagnostics from './vitestRunDiagnostics.js';
+import { WINDOWS_WATCHDOG_MS } from './watch-ci-tests.js';
 import { workflowJobs } from './lib/workflowJobs.js';
 
 const launcher = new URL('./run-ci-tests.js', import.meta.url).href;
@@ -240,13 +241,15 @@ describe('independent CI test failure recovery (#11552)', () => {
   });
 
   it.each([
-    ['windows-server', 'Run server tests on Windows', 'Preserve Windows test failure diagnostics', 'run-ci-tests.js'],
+    ['windows-server', 'Run server tests on Windows', 'Preserve Windows test failure diagnostics', 'watch-ci-tests.js'],
     ['browser', 'Run cross-workspace browser suites', 'Preserve browser test failure diagnostics', 'watch-ci-tests.js'],
   ])('%s collects after failure with bounded, non-masking failure handling', (jobId, testName, collectorName, launcherName) => {
     const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
     const job = workflowJobs(workflow)[jobId];
     const start = job.indexOf(`      - name: ${collectorName}`);
-    expect(start).toBeGreaterThan(job.indexOf(`run: node scripts/${launcherName} server`));
+    const launch = job.indexOf(`run: node scripts/${launcherName} server`);
+    expect(launch).toBeGreaterThanOrEqual(0);
+    expect(start).toBeGreaterThan(launch);
     const step = job.slice(start);
     expect(step).toContain('if: failure()');
     expect(step).toContain('continue-on-error: true');
@@ -256,9 +259,14 @@ describe('independent CI test failure recovery (#11552)', () => {
     const durable = 'PORTOS_CI_DIAGNOSTICS_DIR: ${{ runner.temp }}/portos-ci-diagnostics';
     expect(testStep).toContain(durable);
     expect(step).toContain(durable);
-    if (jobId === 'windows-server') expect(testStep).toContain('PORTOS_CI_OBSERVE_VITEST: 1');
     const testMinutes = Number(testStep.match(/timeout-minutes:\s*(\d+)/)?.[1]);
     const jobMinutes = Number(job.match(/^ {4}timeout-minutes:\s*(\d+)/m)?.[1]);
+    if (jobId === 'windows-server') {
+      expect(testStep).toContain('PORTOS_CI_OBSERVE_VITEST: 1');
+      const launcherMinutes = Number(testStep.match(/PORTOS_CI_TEST_DEADLINE_MINUTES:\s*(\d+)/)?.[1]);
+      expect(WINDOWS_WATCHDOG_MS / 60_000).toBeGreaterThan(launcherMinutes);
+      expect(WINDOWS_WATCHDOG_MS / 60_000).toBeLessThan(testMinutes);
+    }
     expect(testMinutes).toBeGreaterThan(0);
     expect(testMinutes).toBeLessThan(jobMinutes - 1);
     expect(testStep).not.toContain('continue-on-error');

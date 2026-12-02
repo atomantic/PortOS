@@ -6,6 +6,7 @@
  * whose `max` and clamp disagree isn't expressible.
  */
 
+import ContinuityReportBadge from '../continuity/ContinuityReportBadge.jsx';
 import { memo } from 'react';
 import { Music, Trash2 } from '../icons';
 import useFieldDraft from '../../hooks/useFieldDraft';
@@ -123,6 +124,7 @@ export function VideoTimelineInspector({ selected, lane, clipVolume, metaFor, is
           <div className="text-[10px] text-gray-500">
             source: {selectedSourceDur?.toFixed(2) ?? '?'}s · {selectedMeta?.width}×{selectedMeta?.height} · {selectedMeta?.fps}fps
           </div>
+          <ContinuityReportBadge assetId={selectedSegment.clipId} />
           <NumberField
             id="segment-in" label="In (s)" value={selectedSegment.inSec} max={selectedSourceDur ?? undefined}
             onCommit={(n) => patchLane('segment', selectedSegment._key, (s) => clampTrim(s, { inSec: n }, selectedSourceDur, selectedMeta?.fps))}

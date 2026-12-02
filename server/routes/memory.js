@@ -147,6 +147,9 @@ router.get('/:id', asyncHandler(async (req, res) => {
 router.get('/:id/versions', asyncHandler(async (req, res) => {
   const { id } = validateRequest(memoryIdParamSchema, req.params);
   const options = validateRequest(memoryVersionsQuerySchema, req.query);
+  if (!await memory.peekMemory(id)) {
+    throw new ServerError('Memory not found', { status: 404 });
+  }
   res.json({ versions: await memory.getMemoryVersions(id, options) });
 }));
 

@@ -330,12 +330,12 @@ describe('ImageGenTab grouped tabs', () => {
     // tab must not report the saved default (external/codex) backend.
     fireEvent.click(screen.getByRole('tab', { name: /Agy CLI/i }));
     fireEvent.click(screen.getByRole('button', { name: /Test Connection/i }));
-    await waitFor(() => expect(getImageGenStatus).toHaveBeenCalledWith('agy'));
+    await waitFor(() => expect(getImageGenStatus).toHaveBeenCalledWith('agy', undefined, { silent: true }));
 
     getImageGenStatus.mockResolvedValue({ connected: true, mode: 'grok', model: 'grok-cli 0.0.30' });
     fireEvent.click(screen.getByRole('tab', { name: /Grok CLI/i }));
     fireEvent.click(screen.getByRole('button', { name: /Test Connection/i }));
-    await waitFor(() => expect(getImageGenStatus).toHaveBeenLastCalledWith('grok'));
+    await waitFor(() => expect(getImageGenStatus).toHaveBeenLastCalledWith('grok', undefined, { silent: true }));
   });
 
   it('falls back to the saved default backend on tabs with no provider of their own', async () => {
@@ -343,7 +343,7 @@ describe('ImageGenTab grouped tabs', () => {
     await renderTab();
     fireEvent.click(screen.getByRole('button', { name: /Test Connection/i }));
     await waitFor(() => expect(screen.getByText(/Ready — external — flux-v1/)).toBeTruthy());
-    expect(getImageGenStatus).toHaveBeenCalledWith(undefined);
+    expect(getImageGenStatus).toHaveBeenCalledWith(undefined, undefined, { silent: true });
   });
 
   it('hides a probe result once the user switches to another tab', async () => {

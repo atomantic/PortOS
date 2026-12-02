@@ -86,7 +86,7 @@ it('drops a stale credits prefill response even if the user switches away and re
     <CreditsOutroPanel project={{ id: 'mv-a', creditsOutro: null }} onEditLocal={editLocal} onSave={save} />,
   );
   fireEvent.click(screen.getByLabelText(/Off/i));
-  expect(getMusicVideoCreditsPrefill).toHaveBeenCalledWith('mv-a');
+  expect(getMusicVideoCreditsPrefill).toHaveBeenCalledWith('mv-a', { silent: true });
 
   rerender(
     <CreditsOutroPanel project={{ id: 'mv-b', creditsOutro: null }} onEditLocal={editLocal} onSave={save} />,

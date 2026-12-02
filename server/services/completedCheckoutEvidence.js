@@ -93,13 +93,13 @@ export function findValidCheckoutCaptures(agent, { branch, excludeBranch, repoPa
   });
 }
 
-/** Called under the agent-state lock while the run still owns its current
- * bindings. The caller's success flag enables identity capture, as at initial
+/** The caller verifies the run's bindings are still current before persisting
+ * a capture. The caller's success flag enables identity capture, as at initial
  * registration; it never changes the provider's execution/delivery verdict.
  * Never manufacture evidence for historical releases.
  * Capture errors withhold cleanup authority without breaking completion.
  */
-export async function captureCompletedCheckouts(agent, { success, strict = false, allowUncreated = false } = {}) {
+export async function captureCompletedCheckouts(agent, { success, strict = false } = {}) {
   const meta = agent?.metadata;
   if (success !== true || !['running', 'paused'].includes(agent?.status) || !agent.id
     || !Number.isFinite(Date.parse(agent.startedAt))) return [];
@@ -122,11 +122,11 @@ export async function captureCompletedCheckouts(agent, { success, strict = false
   for (const branch of new Set(branches)) {
     if (typeof branch !== 'string' || !branch) continue;
     const holders = trees.filter(tree => shortBranch(tree.branch) === branch);
-    if (holders.length !== 1) {
-      // A claimed or worktree branch with no checkout (retired, or never created) has
-      // nothing to preserve; only ambiguous holders make the capture unknown.
-      if (holders.length === 0 && (claim || meta.isWorktree === true)) continue;
-      if (!allowUncreated || holders.length > 1) { incomplete = true; unknown = true; }
+    // A bound branch with no checkout has no checkout identity to preserve.
+    if (holders.length === 0) continue;
+    if (holders.length > 1) {
+      incomplete = true;
+      unknown = true;
       continue;
     }
     if (!claim && !releaseCandidate) {

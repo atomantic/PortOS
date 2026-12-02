@@ -4,7 +4,7 @@
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import {
   PERSISTENT_MIND_BUNDLE_SCOPES, MIND_BUNDLE_PASSPHRASE_MIN_CHARS, MIND_BUNDLE_PASSPHRASE_MAX_CHARS,
   MIND_BUNDLE_MAX_CHARS, PERSISTENT_MIND_BUNDLE_GROUPS, MIND_BUNDLE_GROUP_CHOICES

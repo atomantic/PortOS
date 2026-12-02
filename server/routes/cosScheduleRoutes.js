@@ -249,7 +249,7 @@ router.put('/schedule/task/:taskType', asyncHandler(async (req, res) => {
     settings.runAfter = settings.runAfter.filter(dep => dep !== taskType);
     if (settings.runAfter.length === 0) settings.runAfter = null;
   }
-  const result = await taskSchedule.updateTaskInterval(taskType, settings);
+  const result = await taskSchedule.updateTaskInterval(taskType, settings, { existingOnly: true });
   // The persisted interval is only half of the response the Schedule page
   // needs. `status.nextRunAt` is derived from the cron expression and the
   // user's timezone, so return its post-write value instead of making the

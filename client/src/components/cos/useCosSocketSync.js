@@ -50,6 +50,8 @@ export default function useCosSocketSync({
     // spawnAgentForTask flips the task off 'pending', so the fetch it triggers
     // always reads the task as still-queued.
     const refreshQueue = coalesce(fetchQueue, 400);
+    const handleInsightsChanged = () => { if (needsRef.current.tasks) refreshQueue(); };
+    socket.on('cos:insights:changed', handleInsightsChanged);
     // The learning summary changes when learning data is persisted (the server's
     // `cos:learning:changed`: outcomes, resets, backfills) and when an agent
     // finishes. A tab switch must not be what refreshes the tile.
@@ -246,6 +248,7 @@ export default function useCosSocketSync({
       handleProvidersChanged.cancel();
       socket.off('cos:status', handleCosStatus);
       socket.off('cos:tasks:changed', handleTaskMutation);
+      socket.off('cos:insights:changed', handleInsightsChanged);
       socket.off('cos:agent:spawned', handleAgentSpawned);
       socket.off('cos:agent:updated', handleAgentUpdated);
       socket.off('cos:agent:output', handleAgentOutput);

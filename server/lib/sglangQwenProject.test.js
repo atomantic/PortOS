@@ -28,6 +28,48 @@ const envAt = (overrides = {}) => ({ HOME: root, USERPROFILE: root, ...overrides
  */
 const envPath = () => join(root, '.env');
 
+const projectDir = () => join(root, 'sglang-qwen38');
+const hubRoot = () => join(projectDir(), 'hf-cache', 'hub');
+const modelName = 'Qwen3.8-27B-FP8';
+const shard1 = 'model-00001-of-00002.safetensors';
+const shard2 = 'model-00002-of-00002.safetensors';
+
+function writeTensor(path, payloadBytes = 4) {
+  const header = Buffer.from(JSON.stringify({ weight: { dtype: 'F32', shape: [1], data_offsets: [0, 4] } }));
+  const paddedHeader = Buffer.from(header.toString().padEnd(Math.ceil(header.length / 8) * 8));
+  const length = Buffer.alloc(8);
+  length.writeBigUInt64LE(BigInt(paddedHeader.length));
+  writeFileSync(path, Buffer.concat([length, paddedHeader, Buffer.alloc(payloadBytes)]));
+}
+
+function writeMetadata(dir) {
+  mkdirSync(dir, { recursive: true });
+  for (const name of ['config.json', 'tokenizer.json', 'tokenizer_config.json']) {
+    writeFileSync(join(dir, name), '{}');
+  }
+}
+
+function writeSnapshot(repo, ref = 'a'.repeat(40)) {
+  mkdirSync(join(repo, 'refs'), { recursive: true });
+  writeFileSync(join(repo, 'refs', 'main'), ref + '\n');
+  const snapshot = join(repo, 'snapshots', ref);
+  writeMetadata(snapshot);
+  writeFileSync(join(snapshot, 'model.safetensors.index.json'), JSON.stringify({
+    weight_map: { left: shard1, right: shard2 },
+  }));
+  writeTensor(join(snapshot, shard1));
+  writeTensor(join(snapshot, shard2));
+  return snapshot;
+}
+
+async function expectStartBlocked(env = envAt()) {
+  mkdirSync(projectDir(), { recursive: true });
+  writeFileSync(join(projectDir(), 'compose.yaml'), '');
+  const project = await inspectSglangQwenProject(env, envPath());
+  expect(project).toMatchObject({ hasWeights: false, weightsRoot: null });
+  expect(sglangStartBlockedReason(project)).toContain('no complete Qwen3.8-27B checkpoint');
+}
+
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'sglang-project-')); });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -103,25 +145,72 @@ describe('inspectSglangQwenProject', () => {
     expect(project.weightsRoot).toBeNull();
   });
 
-  it('detects the HuggingFace hub layout', async () => {
-    const hub = join(root, 'sglang-qwen38', 'hf-cache', 'hub');
-    mkdirSync(join(hub, 'models--Qwen--Qwen3.8-27B-FP8'), { recursive: true });
+  it('detects a complete sharded HuggingFace snapshot at refs/main', async () => {
+    const hub = hubRoot();
+    writeSnapshot(join(hub, `models--Qwen--${modelName}`));
     const project = await inspectSglangQwenProject(envAt(), envPath());
     expect(project).toMatchObject({ hasWeights: true, weightsRoot: hub });
   });
 
-  it('detects a --local-dir download, but only with a real weight file in it', async () => {
-    const models = join(root, 'sglang-qwen38', 'models');
-    mkdirSync(join(models, 'Qwen3.8-27B-FP8'), { recursive: true });
-    // A directory named after the model but holding no tensors is notes, not weights.
-    expect((await inspectSglangQwenProject(envAt(), envPath())).hasWeights).toBe(false);
-    writeFileSync(join(models, 'Qwen3.8-27B-FP8', 'model.safetensors.index.json'), '{}');
-    expect((await inspectSglangQwenProject(envAt(), envPath())).hasWeights).toBe(true);
+  it('blocks Start when the target Hub repository directory is empty', async () => {
+    mkdirSync(join(hubRoot(), `models--Qwen--${modelName}`), { recursive: true });
+    await expectStartBlocked();
+  });
+
+  it('ignores a complete unrelated Qwen repository in the default Hub cache', async () => {
+    writeSnapshot(join(root, '.cache', 'huggingface', 'hub', 'models--Qwen--Qwen-Image-2.1'));
+    await expectStartBlocked();
+  });
+
+  it.each(['missing shard', 'truncated shard', 'stale snapshot', 'invalid ref'])(
+    'blocks Start for a Hub cache with a %s',
+    async (problem) => {
+      const repo = join(hubRoot(), `models--Qwen--${modelName}`);
+      const snapshot = writeSnapshot(repo);
+      if (problem === 'missing shard') rmSync(join(snapshot, shard2));
+      if (problem === 'truncated shard') writeTensor(join(snapshot, shard2), 3);
+      if (problem === 'stale snapshot') writeFileSync(join(repo, 'refs', 'main'), 'b'.repeat(40));
+      if (problem === 'invalid ref') writeFileSync(join(repo, 'refs', 'main'), `./${'a'.repeat(40)}`);
+      await expectStartBlocked();
+    },
+  );
+
+  it('detects a complete --local-dir single-file checkpoint', async () => {
+    const models = join(projectDir(), 'models');
+    const checkpoint = join(models, modelName);
+    writeMetadata(checkpoint);
+    writeTensor(join(checkpoint, 'model.safetensors'));
+    expect(await inspectSglangQwenProject(envAt(), envPath())).toMatchObject({ hasWeights: true, weightsRoot: models });
+  });
+
+  it.each(['{}', '{"weight_map":{}}', '{"weight_map":{"weight":"../outside.safetensors"}}'])(
+    'blocks Start for a local checkpoint with index %s',
+    async (index) => {
+      const models = join(projectDir(), 'models');
+      const checkpoint = join(models, modelName);
+      writeMetadata(checkpoint);
+      writeTensor(join(checkpoint, 'model.safetensors'));
+      writeTensor(join(models, 'outside.safetensors'));
+      writeFileSync(join(checkpoint, 'model.safetensors.index.json'), index);
+      await expectStartBlocked();
+    },
+  );
+
+  it('blocks Start when a local single-file checkpoint lacks metadata or has truncated weights', async () => {
+    const checkpoint = join(projectDir(), 'models', modelName);
+    writeMetadata(checkpoint);
+    writeTensor(join(checkpoint, 'model.safetensors'), 3);
+    await expectStartBlocked();
+
+    writeTensor(join(checkpoint, 'model.safetensors'));
+    writeFileSync(join(checkpoint, 'tokenizer.json'), '');
+    await expectStartBlocked();
   });
 
   it('checks the explicit weights override first', async () => {
     const elsewhere = join(root, 'elsewhere');
-    mkdirSync(join(elsewhere, 'models--Qwen--Qwen3.8-27B-NVFP4'), { recursive: true });
+    writeSnapshot(join(hubRoot(), `models--Qwen--${modelName}`));
+    writeSnapshot(join(elsewhere, 'models--Qwen--Qwen3.8-27B-NVFP4'));
     const project = await inspectSglangQwenProject(envAt({ [SGLANG_WEIGHTS_DIR_ENV]: elsewhere }), envPath());
     expect(project).toMatchObject({ hasWeights: true, weightsRoot: elsewhere });
   });
@@ -150,8 +239,9 @@ describe('sglangStartBlockedReason', () => {
     // your cache" send the operator to different fixes.
     const empty = sglangStartBlockedReason({ ...base, hasWeights: false });
     const unknown = sglangStartBlockedReason({ ...base, hasWeights: null });
-    expect(empty).toMatch(/no Qwen weights are cached yet/);
+    expect(empty).toContain('no complete Qwen3.8-27B checkpoint');
     expect(unknown).toMatch(/cannot read a HuggingFace cache/);
+    expect(unknown).toContain('docker compose up -d --no-build --pull never');
     // Both overrides, because a stale recorded project directory is now one of
     // the ways this case is reached on Windows.
     expect(unknown).toContain(SGLANG_WEIGHTS_DIR_ENV);

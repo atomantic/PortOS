@@ -3,7 +3,7 @@
  * Universe Builder entry points — no re-implementation.
  */
 
-import { z } from 'zod';
+import { z } from '../../../lib/schema/index.js';
 import { createUniverse, needsEntryIdPersist, updateUniverse } from '../../universeBuilder.js';
 import { expandWorldTemplate } from '../../universeBuilderExpand.js';
 import { renderUniverseJobs } from '../../universeBuilderRender.js';

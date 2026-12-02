@@ -28,6 +28,8 @@ vi.mock('../services/apiApps.js', () => ({
 vi.mock('../components/ui/Toast');
 
 import CreateApp from './CreateApp';
+import { getDirectories } from '../services/apiScaffold.js';
+import { createApp } from '../services/apiApps.js';
 
 /**
  * Render the wizard and drive detection to completion for the given app type.
@@ -170,7 +172,6 @@ describe('CreateApp — description submission', () => {
   });
 
   const submitWith = async (text) => {
-    const { createApp } = await import('../services/apiApps.js');
     createApp.mockClear();
     const user = userEvent.setup();
     await detectApp();
@@ -190,4 +191,22 @@ describe('CreateApp — description submission', () => {
     const data = await submitWith('   ');
     expect(data.description).toBeUndefined();
   });
+});
+
+it('retries failed app setup reads inline', async () => {
+  getDirectories.mockRejectedValueOnce(new Error('Directory unavailable'));
+  render(<MemoryRouter><CreateApp /></MemoryRouter>);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load app setup defaults');
+  expect(getDirectories).toHaveBeenLastCalledWith(undefined, { silent: true });
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByDisplayValue('/srv/example-app')).toBeInTheDocument();
+});
+
+it('reports a rejected save once on the form', async () => {
+  createApp.mockRejectedValueOnce(new Error('Could not save example app'));
+  await detectApp();
+  await userEvent.click(screen.getByRole('button', { name: 'Save App' }));
+  expect(await screen.findAllByText('Could not save example app')).toHaveLength(1);
+  expect(createApp).toHaveBeenLastCalledWith(expect.any(Object), { silent: true });
 });

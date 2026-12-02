@@ -95,6 +95,7 @@ export const registerAppHandlers = (socket, io) => {
       const outcome = await runAppUpdate({
         io,
         appId: data.appId,
+        ...(data.installPackages === true && { installPackages: true }),
         syncFork: data.syncFork === true,
         acknowledgeFork: data.acknowledgeFork === true,
         acknowledgeInterruption: data.acknowledgeInterruption === true,

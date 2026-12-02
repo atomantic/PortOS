@@ -113,6 +113,23 @@ function shotSummary(project) {
   return `${count} ${document ? 'document shot' : 'scene'}${count === 1 ? '' : 's'}`;
 }
 
+/** The identity and song fields shared by cards and the header-only pickers. */
+export function projectPickerHeader(project) {
+  return {
+    id: project.id,
+    name: project.name,
+    version: project.version || 1,
+    rootProjectId: project.rootProjectId || project.id,
+    versionRoot: project.rootProjectId || project.id,
+    parentProjectId: project.parentProjectId || null,
+    status: project.status || 'draft',
+    createdAt: project.createdAt,
+    updatedAt: project.updatedAt,
+    trackId: project.trackId || null,
+    uploadedAudioFilename: project.uploadedAudioFilename || null,
+  };
+}
+
 /** Newest created first, then newest updated — the order the index and picker show. */
 export function compareMusicVideoProjectsNewestFirst(a, b) {
   const created = (Date.parse(b?.createdAt || b?.updatedAt) || 0) - (Date.parse(a?.createdAt || a?.updatedAt) || 0);
@@ -133,15 +150,10 @@ export function summarizeMusicVideoProject(project, readiness) {
   const concept = project.concept || {};
   const takeContext = { layered: isLayeredComposition(project), scenes, assetMarks: project.assetMarks };
   const selectedTakeMarkedBad = scenes.some(scene => sceneTakeProblems(scene, takeContext).bad);
+  const audioChange = project.songAudioChange;
   return {
-    id: project.id,
-    name: project.name,
-    version: project.version || 1,
-    rootProjectId: project.rootProjectId || project.id,
-    versionRoot: project.rootProjectId || project.id,
-    parentProjectId: project.parentProjectId || null,
+    ...projectPickerHeader(project),
     mode: project.mode || 'director',
-    status: project.status || 'draft',
     isCompleted: isMusicVideoCompleted(project),
     stage: currentStage(project, readiness, run),
     runStatus: project.autonomousRun?.status || run?.status || null,
@@ -157,10 +169,6 @@ export function summarizeMusicVideoProject(project, readiness) {
     clipCount: scenes.filter((s) => s.videoHistoryId).length,
     frameCount: scenes.filter((s) => s.referenceImageId).length,
     selectedTakeMarkedBad,
-    createdAt: project.createdAt,
-    updatedAt: project.updatedAt,
-    trackId: project.trackId || null,
-    uploadedAudioFilename: project.uploadedAudioFilename || null,
     audioAnalysis: project.audioAnalysis?.bpm ? { bpm: project.audioAnalysis.bpm } : null,
     videoSettings: {
       backend: video.backend, modelId: video.modelId, generationMode: video.generationMode, audioReactiveLora: video.audioReactiveLora,
@@ -168,6 +176,7 @@ export function summarizeMusicVideoProject(project, readiness) {
     vocalStemFilename: project.vocalStemFilename || null,
     midiTranscription: Boolean(project.midiTranscription),
     lyricAlignStale: isLyricAlignStale(project),
+    ...(audioChange ? { songAudioChange: { analysisStale: audioChange.analysisStale, lyricsStale: audioChange.lyricsStale } } : {}),
     lyricAlignSilentWords: project.lyricAlignSilentWords ?? null,
     composition: { mode: project.composition?.mode },
     concept: { style: concept.style || concept.prompt || null, universeId: concept.universeId || null },

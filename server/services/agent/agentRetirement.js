@@ -16,6 +16,7 @@ import { isProgrammaticIoTaskType, resolveTaskHookType, declaresNoCommitCriterio
 import { dispatchRecoveredTaskOutputHook, resolveProgrammaticIoVerdict } from './agentOutputHookDispatch.js';
 import { reconcileForgeReportedOutcome, applyReleaseDeliveryGate, releaseDeliveryApplies } from './agentForgeSettlement.js';
 import { resolveDeliveryRecoveryUpdate, runtimeRecoveryFence } from './agentDeliveryRecovery.js';
+import { stampBlockedClaimIssue } from '../blockedClaimIssue.js';
 
 /**
  * Validation verdict for a recovered run: the retirement / programmatic-I/O /
@@ -157,6 +158,7 @@ async function settleRetiredDelivery(state) {
   const recoveryOutcome = !cleanupAllowed && taskOutcome?.recovery?.mode === 'cleanup' ? { ...taskOutcome, recovery: undefined } : taskOutcome;
   let recoveryUpdate = deliveryHeld && !refused && !isPrivateSecurity && task?.id && task.status !== 'completed'
     ? await resolveDeliveryRecoveryUpdate(task, recoveryOutcome, agent.id) : null;
+  await stampBlockedClaimIssue(task, recoveryUpdate, agent);
   if (recoveryUpdate?.runtimeRecoveryContext) taskOutcome = recoveryUpdate.metadata.taskOutcome;
   return { ...state, recoveredHook, retirementCompletion, validationPassed, taskOutcome, deliveryHeld, effectiveSuccess, savedCleanup, recoveryUpdate };
 }

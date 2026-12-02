@@ -1,3 +1,4 @@
+import { buildCliArgs } from '../../lib/cliProviderArgs.js';
 import { resolvePersistentMindChosenName } from '../../lib/persistent/persistentMindChosenName.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -119,7 +120,10 @@ beforeEach(() => {
   mock.readTaskCatalog.mockResolvedValue({ apps: [{ id: 'portos' }], providers: [{ id: 'codex' }] });
   mock.readTaskInventory.mockResolvedValue([]);
   mock.readVisibility.mockResolvedValue({ readiness: 'ready', workspaces: [] });
-  mock.executeTaskRequests.mockResolvedValue([]);
+  mock.executeTaskRequests.mockImplementation(async ({ taskRequests }) => taskRequests.map((_, index) => ({
+    success: true,
+    task: { id: `task-${index + 1}` },
+  })));
   mock.executeCallRequest.mockResolvedValue(null);
   mock.executeToolCall.mockResolvedValue({ state: 'completed', result: { ok: true, count: 1 } });
   mock.resolvePlaybookPhase.mockResolvedValue({ phase: 'construct', reason: 'test default', signals: {} });
@@ -651,6 +655,9 @@ describe('persistent mind adapter', () => {
         ],
       }) })
       .mockResolvedValueOnce({ text: JSON.stringify({
+        toolCalls: [{ name: 'catalog.search', arguments: { query: 'example follow-up' } }],
+      }) })
+      .mockResolvedValueOnce({ text: JSON.stringify({
         thinkingSummary: 'The bounded task batch is complete.',
         message: 'I stayed within the task limit.',
         taskRequests: [taskRequest(10), taskRequest(11), taskRequest(12), taskRequest(13), taskRequest(14)],
@@ -674,7 +681,11 @@ describe('persistent mind adapter', () => {
     expect(directTaskCount + taskToolCount).toBe(5);
     expect(directTaskCount).toBe(2);
     expect(mock.runPrompt.mock.calls[1][0].prompt).toContain('intermediate round were not queued');
-    expect(result.events.find((event) => event.kind === 'mind.reply')?.data.displayText).toContain('task request limit of 5');
+    expect(mock.runPrompt).toHaveBeenCalledTimes(4);
+    const reply = result.events.find(event => event.kind === 'mind.reply').data.displayText;
+    expect(reply).toContain('task request limit of 5');
+    expect(reply).toContain('Queued CoS task task-1 (Task 10)');
+    expect(reply).not.toContain('I stayed within the task limit.');
     expect(recordCapabilityEvent.mock.calls.filter(([event]) => event.kind === 'result' && event.data.success === false)).toHaveLength(3);
   });
 
@@ -707,7 +718,7 @@ describe('persistent mind adapter', () => {
     expect(mock.runPrompt.mock.calls[0][0].prompt).toContain('[2 images attached]');
   });
 
-  it('executes bounded typed task requests through the supervised capability', async () => {
+  it('replies after receiving successful and refused terminal task outcomes', async () => {
     const taskRequest = {
       description: 'Audit the local configuration contract',
       prompt: 'Inspect the repository and implement the bounded fix.',
@@ -718,14 +729,24 @@ describe('persistent mind adapter', () => {
       effort: 'high',
       prCompletion: 'review-then-merge',
     };
-    mock.runPrompt.mockResolvedValue({ text: JSON.stringify({
-      thinkingSummary: 'This is concrete delegated work.',
-      message: 'I am requesting the task now.',
-      taskRequests: [taskRequest],
-    }) });
+    const refusedTask = { ...taskRequest, description: 'Audit a restricted app', appId: 'restricted' };
+    mock.executeTaskRequests.mockResolvedValueOnce([
+      { success: true, task: { id: 'task-audit' } },
+      { success: false, error: 'App is outside the allowed task scope' },
+    ]);
+    mock.runPrompt
+      .mockResolvedValueOnce({ text: JSON.stringify({
+        thinkingSummary: 'Both audits were queued.',
+        message: 'Both audits were queued.',
+        taskRequests: [taskRequest, refusedTask],
+      }) })
+      .mockResolvedValueOnce({ text: JSON.stringify({
+        message: 'Only the local audit was queued.',
+        taskRequests: [taskRequest],
+      }) });
     const recordCapabilityEvent = vi.fn(async () => true);
     const signal = new AbortController().signal;
-    await createPersistentMindTurnAdapter().run({
+    const result = await createPersistentMindTurnAdapter().run({
       turnId: 'turn-task',
       wake: { kind: 'message', message: { id: 'message-task', text: 'Queue the audit.' } },
       ...profile,
@@ -733,13 +754,22 @@ describe('persistent mind adapter', () => {
       context: { text: '# Context' },
       recordCapabilityEvent,
     });
+    expect(mock.executeTaskRequests).toHaveBeenCalledTimes(1);
     expect(mock.executeTaskRequests).toHaveBeenCalledWith({
-      taskRequests: [taskRequest],
+      taskRequests: [taskRequest, refusedTask],
       turnId: 'turn-task',
       wake: expect.objectContaining({ kind: 'message' }),
       signal,
       recordCapabilityEvent,
     });
+    const followUp = mock.runPrompt.mock.calls[1][0].prompt;
+    expect(followUp).toContain('Queued CoS task task-audit');
+    expect(followUp).toContain('App is outside the allowed task scope');
+    const reply = result.events.find(event => event.kind === 'mind.reply').data.displayText;
+    expect(reply).toContain('Only the local audit was queued.');
+    expect(reply).toContain('Queued CoS task task-audit');
+    expect(reply).toContain('App is outside the allowed task scope');
+    expect(result.output).not.toContain('Both audits were queued.');
   });
 
   it('keeps slow provider calls alive with a bounded periodic heartbeat', async () => {
@@ -795,6 +825,39 @@ describe('persistent mind adapter', () => {
     }
   });
 
+  it.each([
+    ['the stock local route', { id: 'splash', type: 'api', endpoint: 'http://127.0.0.1:8001/v1' }, true],
+    ['a custom remote endpoint', { id: 'splash', type: 'api', endpoint: 'https://example.test/v1' }, false],
+    ['another local API', { id: 'ollama', type: 'api', endpoint: 'http://127.0.0.1:11434/v1' }, false],
+    ['Claude Code', { id: 'claude-splash', type: 'cli' }, false],
+  ])('constrains Mind turns on %s only when supported', async (_label, provider, nativeFormat) => {
+    mock.runPrompt.mockResolvedValue({ text: '{"thinkingSummary":"Checked."}' });
+    await createPersistentMindTurnAdapter().run({
+      ...profile, provider, turnId: 'splash-format', wake: { kind: 'self' }, context: { text: '' },
+    });
+    const request = mock.runPrompt.mock.calls[0][0];
+    expect(request.toolFree).toBe(true);
+    expect(request.allowFallback).toBe(false);
+    if (nativeFormat) {
+      expect(request.apiResponseFormat).toMatchObject({
+        type: 'json_schema', json_schema: { name: 'portos_mind_turn', schema: {
+          type: 'object', additionalProperties: false, properties: { toolCalls: { type: 'array' } },
+        } },
+      });
+    } else expect(request.apiResponseFormat).toBeUndefined();
+  });
+
+  it.each([
+    ['stop', 'The model responded, but not in the format Mind requires'],
+    ['length', 'The model reached its output limit before completing a valid Mind response'],
+  ])('explains an off-schema %s result without attempting an action', async (finishReason, message) => {
+    mock.runPrompt.mockRejectedValue(Object.assign(new Error('raw failure'), { schemaFailure: true, finishReason }));
+    await expect(createPersistentMindTurnAdapter().run({
+      ...profile, turnId: 'splash-invalid', wake: { kind: 'self' }, context: { text: '' },
+    })).rejects.toThrow(message);
+    expect(mock.executeToolCall).not.toHaveBeenCalled();
+  });
+
   it('admits the summary and every tool round through the per-call boundary', async () => {
     mock.root.config.persistentMindCapabilities = { readPortos: true };
     mock.runPrompt
@@ -809,9 +872,13 @@ describe('persistent mind adapter', () => {
         toolCalls: [],
       }) });
     const admitted = [];
+    const seen = [];
+    const recordWorkingNote = vi.fn(async (...args) => seen.push(args));
+    const reportOutput = vi.fn();
+    const reportReasoning = vi.fn();
     const callBoundary = vi.fn(async (descriptor, run) => {
       admitted.push(descriptor);
-      return run({ reportRunId: () => {}, timeoutMs: 5000 });
+      return run({ reportRunId: () => {}, reportOutput, reportReasoning, timeoutMs: 5000 });
     });
     const adapter = createPersistentMindTurnAdapter();
 
@@ -822,16 +889,19 @@ describe('persistent mind adapter', () => {
       signal: new AbortController().signal,
       callBoundary,
     });
-    await adapter.run({
+    const result = await adapter.run({
       turnId: 'turn-boundary',
       wake: { kind: 'message', message: { id: 'message-boundary', text: 'Find the example.' } },
       ...profile,
       signal: new AbortController().signal,
       context: { text: '# Context' },
-      recordCapabilityEvent: vi.fn(async () => true),
+      recordWorkingNote,
+      recordCapabilityEvent: vi.fn(async ({ kind }) => seen.push(kind)),
       callBoundary,
     });
 
+    expect(seen).toEqual([[0, 'I need the catalog result.'], 'request', 'result']);
+    expect(result.events).toContainEqual(expect.objectContaining({ kind: 'mind.thought', data: expect.objectContaining({ displayText: 'I used the catalog result.' }) }));
     expect(admitted).toMatchObject([
       { purpose: 'summary' },
       { purpose: 'turn', round: 0 },
@@ -846,7 +916,22 @@ describe('persistent mind adapter', () => {
       expect(request.maxTokens).toBeUndefined();
       expect(request.outputReserveTokens).toBe(8192);
       expect(request.allowFallback).toBe(false);
+      request.onReasoningActivity();
+      request.onData('ignored private fallback', { reasoningOnly: true });
+      request.onData('ignored provider output');
     });
+    expect(reportOutput.mock.calls).toEqual([[], [], []]);
+    expect(reportReasoning.mock.calls).toEqual([[], [], []]);
+  });
+
+  it('does not parse a reasoning-only payload as a user-visible response', async () => {
+    mock.runPrompt.mockResolvedValueOnce({
+      usedReasoningAsFallback: true,
+      text: JSON.stringify({ message: 'private reasoning', thinkingSummary: 'not an adopted working note' }),
+    });
+    await expect(createPersistentMindTurnAdapter().run({
+      ...profile, turnId: 'reasoning-only', wake: { kind: 'self' }, context: { text: '' },
+    })).rejects.toThrow('reasoning but no user-facing response');
   });
 
   it('starts no further provider call once the boundary denies a later round', async () => {
@@ -928,6 +1013,24 @@ describe('persistent mind adapter', () => {
       for (const [call] of mock.runPrompt.mock.calls) {
         expect(call).toMatchObject({ toolFree: true, allowFallback: false });
       }
+    });
+
+    it('uses the enforced read-only argv for an opted-in Codex call', async () => {
+      mock.runPrompt.mockResolvedValue(answer);
+      await createPersistentMindTurnAdapter().summarize({
+        events: [],
+        provider: { id: 'codex', type: 'cli', command: 'codex', args: ['--full-auto', '-c', 'features.plugins=true'] },
+        model: 'example-model',
+        allowSandboxedProviderTools: true,
+      });
+      const [call] = mock.runPrompt.mock.lastCall;
+      expect(call).toMatchObject({ toolFree: true, allowFallback: false });
+      const args = buildCliArgs({ ...call.provider, defaultModel: call.model }, { toolFree: call.toolFree });
+      expect(args).toEqual(expect.arrayContaining([
+        '--sandbox', 'read-only', '--ignore-user-config', 'approval_policy="never"', 'features.plugins=false',
+      ]));
+      expect(args).not.toContain('--full-auto');
+      expect(args).not.toContain('features.plugins=true');
     });
 
     it.each([
@@ -1091,6 +1194,16 @@ it('completes a self-directed turn with a public working note and null reply', a
   expect(result.selfWake.reason).toBe('Continue normal exploration.');
   expect(Date.parse(result.selfWake.notBefore) - Date.now()).toBeGreaterThan(59 * 60_000);
   expect(Date.parse(result.selfWake.notBefore) - Date.now()).toBeLessThanOrEqual(60 * 60_000);
+});
+
+it('settles an uneventful self-wake without a reply, memory, or extra wake', async () => {
+  mock.runPrompt.mockResolvedValueOnce({ text: '{}' });
+  const result = await createPersistentMindTurnAdapter().run({ ...profile,
+    turnId: 'quiet-wake', wake: { kind: 'self', reason: 'Recheck an unchanged warning' }, context: { text: 'Continuity' } });
+  expect(result.events).toEqual([]);
+  expect(result.selfWake).toBeNull();
+  expect(mock.runPrompt).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(mock.runPrompt.mock.calls[0][0])).toContain('The normal cadence continues without requesting another wake');
 });
 
 // A 16K local window: the dispatch gate allows window − local reserve

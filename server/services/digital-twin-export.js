@@ -12,6 +12,7 @@ import { DIGITAL_TWIN_DIR, now } from './digital-twin-helpers.js';
 import { loadMeta } from './digital-twin-meta.js';
 import { getTraits } from './digital-twin-analysis.js';
 import { estimateTokens } from '../lib/contextBudget.js';
+import { getUserTimezone } from './userTimezone.js';
 
 export function getExportFormats() {
   return [
@@ -151,7 +152,7 @@ function exportAsIndividual(docs) {
 
 async function exportAsLegacyPortrait(docs) {
   // Gather data from all identity domains in parallel
-  const [stories, genomeSummary, tasteProfile, chronotype, longevity, goalsData, socialAccounts, traits] = await Promise.all([
+  const [stories, genomeSummary, tasteProfile, chronotype, longevity, goalsData, socialAccounts, traits, timeZone] = await Promise.all([
     getStories().catch(() => []),
     getGenomeSummary().catch(() => ({ uploaded: false })),
     getTasteProfile().catch(() => ({ sections: [] })),
@@ -159,11 +160,12 @@ async function exportAsLegacyPortrait(docs) {
     getLongevity().catch(() => null),
     getGoals().catch(() => ({ goals: [] })),
     getAllSocialAccounts().catch(() => []),
-    getTraits()
+    getTraits(),
+    getUserTimezone()
   ]);
 
   const sections = [];
-  const exportDate = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+  const exportDate = new Date().toLocaleDateString('en-US', { timeZone, year: 'numeric', month: 'long', day: 'numeric' });
 
   sections.push(`# Legacy Portrait\n\n*Exported ${exportDate}*\n\nThis document is a comprehensive portrait of identity, values, knowledge, and life story — preserved as a human-readable record.\n`);
 

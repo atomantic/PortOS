@@ -1,6 +1,6 @@
 /** The per-run findings cap nearly every editorial check declares: its config schema and its matching settings field. */
 
-import { z } from 'zod';
+import { z } from '../../schema/index.js';
 
 const MIN = 1;
 const MAX = 50;

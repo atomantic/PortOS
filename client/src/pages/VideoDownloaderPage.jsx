@@ -163,6 +163,7 @@ export default function VideoDownloaderPage() {
               >
                 <a
                   href={`/data/videos/${d.filename}`}
+                  aria-label={d.title?.trim() || d.filename || 'Downloaded video'}
                   target="_blank"
                   rel="noreferrer"
                   className="shrink-0 block w-28 aspect-video rounded overflow-hidden bg-port-bg border border-port-border"

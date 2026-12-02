@@ -38,6 +38,10 @@ vi.mock('../lib/portosEnv.js', async (original) => {
   return { ...env, upsertPortosEnvLine: async (key, value) => { state.enabled = env.upsertEnvLine(state.enabled, key, value); } };
 });
 vi.mock('../lib/commandExists.js', () => ({ commandOutput: async (_cmd, args) => args.includes('config') ? JSON.stringify({ services: { single: { image: 'example-runtime' } } }) : args.includes('inspect') ? 'sha256:' + 'a'.repeat(64) : '1.0' }));
+vi.mock('./dockerEngine.js', () => ({
+  resolveDockerCli: async () => ({ bin: 'docker' }),
+  probeDocker: async () => ({ running: true }),
+}));
 vi.mock('../lib/vllmQwenProject.js', () => ({ inspectVllmQwenProject: async () => ({ dir: '/example', composeFile: '/example/compose.yaml', hasWeights: true }) }));
 vi.mock('../lib/openAiModelsProbe.js', () => ({ probeOpenAiModels: async () => ({ reachable: true, models: state.servedModels }) }));
 vi.mock('../lib/streamingSpawn.js', () => ({ runStreamingCommand: vi.fn(async () => ({ success: true })) }));

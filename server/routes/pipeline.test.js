@@ -469,6 +469,16 @@ function makeApp() {
 }
 
 describe('pipeline routes', () => {
+  it.each([
+    ['patch', '/series/has%20space', { name: 'Updated' }],
+    ['delete', '/series/has%20space'],
+    ['patch', '/series/has%20space/seasons/season-1', { title: 'Updated' }],
+  ])('%s %s returns a record ID error', async (method, path, body) => {
+    const response = await request(makeApp())[method](`/api/pipeline${path}`).send(body);
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('INVALID_RECORD_ID');
+  });
+
   beforeEach(() => {
     fileStore.clear();
     uuidCounter = 0;
@@ -663,6 +673,15 @@ describe('pipeline routes', () => {
       expect(res.status).toBe(502);
       expect(res.body.code).toBe('LLM_INVALID_JSON');
     });
+  });
+
+  it('DELETE /series/:id removes an existing series', async () => {
+    const app = makeApp();
+    const created = await request(app).post('/api/pipeline/series').send({ name: 'Example', universeId: 'u-test' });
+    expect(created.status).toBe(201);
+    const path = `/api/pipeline/series/${created.body.id}`;
+    expect((await request(app).delete(path)).status).toBe(200);
+    expect((await request(app).get(path)).status).toBe(404);
   });
 
   it('PATCH /series/:id 404s for unknown id', async () => {

@@ -3,7 +3,7 @@
  *
  * GET /api/search?q=<query>
  *   Fan-out keyword search across all PortOS data sources.
- *   Returns categorized results grouped by source.
+ *   Returns categorized results and reports unavailable sources.
  */
 
 import { Router } from '../lib/http/index.js';
@@ -17,8 +17,8 @@ const router = Router();
 // GET /api/search?q=<query>
 router.get('/', asyncHandler(async (req, res) => {
   const { q } = validateRequest(searchQuerySchema, req.query);
-  const sources = await fanOutSearch(q);
-  res.json({ query: q, sources });
+  const { sources, unavailableSources } = await fanOutSearch(q);
+  res.json({ query: q, sources, unavailableSources });
 }));
 
 export default router;

@@ -1,7 +1,7 @@
 /** Request schemas for Music Video projects, songs, media pools, and treatment. */
 
 import { voiceOverLinesSchema } from '../../projectVoiceOver.js';
-import { z } from 'zod';
+import { z } from '../../schema/index.js';
 import { filmLookSchema } from '../../filmLookValidation.js';
 import { GREYBOX_SHOT_ID_MAX, GREYBOX_SHOT_ID_PATTERN } from '../../greyboxVocabulary.js';
 import { MUSCRIPTOR_MODELS } from '../../muscriptorModels.js';
@@ -779,6 +779,8 @@ export const musicVideoProjectListQuerySchema = z.object({
   offset: z.string().optional(),
   cursor: z.string().max(64).optional(),
 });
+
+export const musicVideoProjectPickerQuerySchema = musicVideoProjectListQuerySchema.pick({ limit: true, offset: true, cursor: true }).strict();
 
 export const musicVideoCatalogCompletionSchema = z.object({
   ingredientId: z.preprocess(value => typeof value === 'string' ? [value] : value,

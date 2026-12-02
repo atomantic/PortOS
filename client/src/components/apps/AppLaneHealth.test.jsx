@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { it, expect, vi } from 'vitest';
+import socket from '../../services/socket';
 import AppLaneHealth from './AppLaneHealth';
 import { getAppLaneHealth } from '../../services/apiApps';
 vi.mock('../../services/apiApps', () => ({ getAppLaneHealth: vi.fn() }));
@@ -45,4 +46,26 @@ it('explains an app without a tracker, reports a failed load, and retries on ref
   await waitFor(() => expect(screen.getByText(/No audit lane filed an issue in the last 60 days/)).toBeInTheDocument());
   expect(getAppLaneHealth).toHaveBeenCalledTimes(3);
   expect(getAppLaneHealth.mock.calls.map(([, options]) => options)).toEqual([undefined, { refresh: true }, { refresh: true }]);
+});
+
+it('keeps the last good rows during refresh and applies completion only for this app', async () => {
+  const data = { available: true, windowDays: 60, lanes: [lane({ label: 'First', filed: 1 })] };
+  getAppLaneHealth.mockResolvedValueOnce(data);
+  const listen = vi.spyOn(socket, 'on');
+  render(<AppLaneHealth appId="example" />);
+  await screen.findByRole('rowheader', { name: 'First' });
+  let finish;
+  getAppLaneHealth.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh lane health' }));
+  const handler = listen.mock.calls.filter(([name]) => name === 'app:lane-health').at(-1)[1];
+  act(() => handler({ appId: 'other', data: { available: false, error: 'unrelated' } }));
+  expect(screen.queryByRole('alert')).toBeNull();
+  act(() => handler({ appId: 'example', data: { available: false, error: 'HTTP 504' } }));
+  await act(async () => { finish({ ...data, refreshing: true }); });
+  expect(screen.getByRole('alert')).toHaveTextContent('HTTP 504');
+  expect(screen.getByRole('rowheader', { name: 'First' })).toBeInTheDocument();
+  act(() => handler({ appId: 'example', data: { ...data, lanes: [lane({ label: 'Updated', filed: 2 })] } }));
+  expect(screen.getByRole('rowheader', { name: 'Updated' })).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).toBeNull();
+  listen.mockRestore();
 });

@@ -1,3 +1,4 @@
+import { AGENT_KILL_GRACE_MS } from '../lib/windowsAgentProcess.js';
 import { killProcessTree } from '../lib/bufferedSpawn.js';
 import { armForceKill } from './forceKill.js';
 
@@ -5,7 +6,7 @@ import { armForceKill } from './forceKill.js';
 // when a terminate route has already removed them from the public agent map.
 export function createRunnerShutdown({
   admission, stopIntake, closeTransports, drainState, exit, logError = console.error,
-  deadlineMs = 25_000, graceMs = 5000,
+  deadlineMs = 25_000, graceMs = AGENT_KILL_GRACE_MS,
 }) {
   const owned = new Set();
   const spawnPermits = new Map();

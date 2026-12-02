@@ -85,7 +85,7 @@ export function usePortosRestartWatch({ enabled = true, active = false, onRestar
   useEffect(() => { activeRef.current = active; }, [active]);
 
   const captureBaseline = useCallback(async (currentVersion = null) => {
-    const preHealth = await checkHealth().catch(() => null);
+    const preHealth = await checkHealth({ silent: true }).catch(() => null);
     preUpdateVersionRef.current = currentVersion || preHealth?.version || null;
     maxUptimeRef.current = typeof preHealth?.uptime === 'number' ? preHealth.uptime : 0;
   }, []);

@@ -35,6 +35,15 @@ it('does not invent assessment or delivery validation for ordinary successful ru
   expect(screen.queryByText('Delivery validation failed')).not.toBeInTheDocument();
 });
 
+it.each([
+  ['abandoned', 'Completion audit abandoned because the task was deleted.'],
+  ['unresolved', 'Completion audit unresolved. Scheduled retries stopped.'],
+])('shows a settled cleanup audit alongside the original execution result: %s', (status, message) => {
+  const metadata = status === 'abandoned' ? { repoStateVerification: { status } } : { completionCleanup: { status } };
+  render(<AgentResultLine agent={{ result: { success: false }, metadata }} />);
+  expect(screen.getByText(message)).toBeInTheDocument();
+  expect(screen.getByText('Failed')).toBeInTheDocument();
+});
 
 it('does not present blocked publication as completed delivery', () => {
   render(<AgentResultLine agent={{ result: { success: true, validationPassed: true }, metadata: { publicationValidation: { status: 'blocked', reason: 'pregate-nonzero' } } }} />);

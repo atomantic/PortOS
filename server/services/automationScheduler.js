@@ -5,6 +5,7 @@
  * Uses the eventScheduler pattern for reliable cron/interval/random scheduling.
  */
 
+import { ownRecord } from '../lib/objects.js';
 import { join } from 'path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { PATHS, createCachedStore } from '../lib/fileUtils.js';
@@ -73,7 +74,7 @@ export async function getSchedulesByAccount(accountId) {
  */
 export async function getScheduleById(id) {
   const data = await loadSchedules();
-  const schedule = data.schedules[id];
+  const schedule = ownRecord(data.schedules, id);
   return schedule ? {
     id,
     ...schedule,
@@ -135,14 +136,15 @@ export function updateSchedule(id, updates) {
 async function updateScheduleLocked(id, updates) {
   let schedule = null;
   await store.mutate(async (data) => {
-    if (!data.schedules[id]) return data;
+    const existing = ownRecord(data.schedules, id);
+    if (!existing) return data;
 
     const { id: _id, createdAt: _createdAt, ...cleanUpdates } = updates;
 
     schedule = {
-      ...data.schedules[id],
+      ...existing,
       ...cleanUpdates,
-      createdAt: data.schedules[id].createdAt,
+      createdAt: existing.createdAt,
       updatedAt: new Date().toISOString()
     };
 
@@ -181,7 +183,8 @@ export function deleteSchedule(id) {
 async function deleteScheduleLocked(id) {
   let existed = false;
   await store.mutate((data) => {
-    if (!data.schedules[id]) return data;
+    const existing = ownRecord(data.schedules, id);
+    if (!existing) return data;
     existed = true;
     delete data.schedules[id];
     return data;
@@ -358,12 +361,13 @@ async function admitScheduledAction(scheduleId, registration) {
 
   // Update last run
   await store.mutate((data) => {
-    if (data.schedules[scheduleId]) {
-      data.schedules[scheduleId].lastRun = now;
-      data.schedules[scheduleId].runCount = (data.schedules[scheduleId].runCount || 0) + 1;
-      data.schedules[scheduleId].rolledIntervalMs = null;
-      if (data.schedules[scheduleId].schedule) {
-        data.schedules[scheduleId].schedule.rolledIntervalMs = null;
+    const current = ownRecord(data.schedules, scheduleId);
+    if (current) {
+      current.lastRun = now;
+      current.runCount = (current.runCount || 0) + 1;
+      current.rolledIntervalMs = null;
+      if (current.schedule) {
+        current.schedule.rolledIntervalMs = null;
       }
     }
   });

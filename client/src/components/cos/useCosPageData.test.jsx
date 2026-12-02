@@ -24,6 +24,8 @@ vi.mock('../../services/apiApps.js', () => ({ getApps: vi.fn(async () => ({})) }
 vi.mock('../ui/Toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }));
 
 import useCosPageData from './useCosPageData';
+import { getApps } from '../../services/apiApps.js';
+import { getCosActionableInsights, getCosStatus } from '../../services/apiAgents.js';
 
 describe('useCosPageData agent output buffers', () => {
   beforeEach(() => socket.reset());
@@ -86,4 +88,34 @@ describe('useCosPageData agent output buffers', () => {
     unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
+});
+
+it('re-reads cached-health insights when the visible Chief of Staff queue receives new findings', async () => {
+  socket.reset();
+  getCosActionableInsights.mockResolvedValueOnce({ insights: [] });
+  const { result, unmount } = renderHook(() => useCosPageData({ activeTab: 'tasks', selectedTask: null }));
+  await waitFor(() => expect(result.current.insights).toEqual([]));
+
+  const insights = [{ type: 'leftover-branches', count: 1 }];
+  getCosActionableInsights.mockResolvedValueOnce({ insights });
+  act(() => socket.receive('cos:insights:changed', {}));
+  await waitFor(() => expect(result.current.insights).toEqual(insights));
+  expect(getCosActionableInsights).toHaveBeenLastCalledWith({ cachedHealth: true, silent: true });
+  unmount();
+});
+
+it('exposes a failed status read for the inline notice without requesting a toast', async () => {
+  socket.reset();
+  getCosStatus.mockRejectedValueOnce(new Error('Status unavailable'));
+  const { result } = renderHook(() => useCosPageData({ activeTab: 'agents', selectedTask: null }));
+  await waitFor(() => expect(result.current.statusReadFailed).toBe(true));
+  expect(getCosStatus).toHaveBeenLastCalledWith({ silent: true });
+});
+
+it('exposes a failed app picker read without requesting a toast', async () => {
+  socket.reset();
+  getApps.mockRejectedValueOnce(new Error('Apps unavailable'));
+  const { result } = renderHook(() => useCosPageData({ activeTab: 'memory', selectedTask: null }));
+  await waitFor(() => expect(result.current.appsStatus).toBe('error'));
+  expect(getApps).toHaveBeenLastCalledWith({ silent: true });
 });

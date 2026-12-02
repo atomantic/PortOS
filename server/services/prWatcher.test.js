@@ -51,10 +51,23 @@ vi.mock('./git/prs.js', () => ({
 }));
 
 const addNotificationMock = vi.fn();
+let warnings;
 vi.mock('./notifications.js', () => ({
-  addNotification: (...args) => addNotificationMock(...args),
+  replaceByMetadata: async (field, value, note, matchesLegacy) => {
+    warnings = warnings.filter(n => n.type !== note.type || (n.metadata?.[field] !== value && !matchesLegacy(n)));
+    warnings.push(note);
+    return addNotificationMock(note);
+  },
+  removeByMetadata: async (field, value, filter) => {
+    warnings = warnings.filter(n => n.metadata?.[field] !== value || !filter(n));
+  },
   NOTIFICATION_TYPES: { AGENT_WARNING: 'agent_warning' },
   PRIORITY_LEVELS: { HIGH: 'high' },
+}));
+
+const retireCheckoutMock = vi.fn();
+vi.mock('./heldCheckoutRecovery.js', () => ({
+  retirePendingMergeCheckout: (...args) => retireCheckoutMock(...args),
 }));
 
 const spawnReviewLoopFollowUpMock = vi.fn();
@@ -119,6 +132,8 @@ const pr = (number, login, extra = {}) => ({
 });
 
 beforeEach(() => {
+  warnings = [];
+  retireCheckoutMock.mockReset();
   execGhMock.mockReset();
   screenMock.mockReset().mockResolvedValue({ ok: true, screening: { safe: true } });
   fingerprintMock.mockReset().mockResolvedValue('policy-1');
@@ -606,6 +621,19 @@ describe('merge-only PR watcher', () => {
     expect(readPendingMergePrs(mockApps.get('app1'))).toEqual([]);
   });
 
+  it.each(['MERGED', 'CLOSED'])('withdraws warnings for a %s PR while retaining open and unrelated alerts', async (state) => {
+    const open = { type: 'agent_warning', metadata: { appId: 'app1', pendingMergePrNumber: 89 } };
+    const unrelated = { type: 'code_review', metadata: { appId: 'app1', pendingMergePrNumber: 88 } };
+    warnings.push(open, unrelated, { type: 'agent_warning', metadata: { appId: 'app1', pendingMergePrNumber: 88, pendingMergeKey: 'app1:88' } });
+    const app = pendingApp([pendingMerge(), pendingMerge({ prNumber: 89, prUrl: 'https://github.com/o/r/pull/89' })]);
+    mockApps.set(app.id, app);
+    execGhMock.mockResolvedValueOnce(JSON.stringify({ state }))
+      .mockResolvedValueOnce(JSON.stringify({ state: 'OPEN' }));
+    await processPendingMergePrs(app);
+    expect(warnings).toEqual([open, unrelated]);
+    expect(readPendingMergePrs(mockApps.get(app.id)).map(entry => entry.prNumber)).toEqual([89]);
+  });
+
   it('ticks an unreadable PR so a permanently-broken entry can time out', async () => {
     // `gh pr view` fails (deleted PR / renamed repo / revoked token). Counting
     // this cycle as an error but NOT as a tick re-queued the entry unchanged
@@ -704,6 +732,86 @@ describe('merge-only PR watcher', () => {
       receiptId: 'receipt-88', prCompletion: 'merge-on-green',
     };
 
+    const checkoutHandoff = { ...boundHandoff, worktreePath: '/repos/worktree' };
+    const cleanupWarning = { type: 'agent_warning', metadata: { appId: 'app1', pendingMergePrNumber: 88 } };
+
+    it.each([undefined, { status: 'held', reason: 'checkout-not-found', recoveryCompleted: true, retryAt: 1 }])(
+      'withdraws warnings and settles an absent merged checkout with cleanup %j', async cleanup => {
+        const app = pendingApp([pendingMerge({ handoff: checkoutHandoff, cleanup })]);
+        mockApps.set(app.id, app);
+        warnings.push(cleanupWarning, { ...cleanupWarning });
+        execGhMock.mockResolvedValueOnce(JSON.stringify({ state: 'MERGED' }));
+        retireCheckoutMock.mockResolvedValueOnce({ ok: false, reason: 'checkout-not-found' });
+
+        await processPendingMergePrs(app);
+
+        expect(retireCheckoutMock).toHaveBeenCalledOnce();
+        expect(readPendingMergePrs(mockApps.get(app.id))).toEqual([]);
+        expect(warnings).toEqual([]);
+      },
+    );
+
+    it.each(['active-owner', 'checkout-branch-changed'])(
+      'backs off completed cleanup recovery after refusal %s', async reason => {
+        const cleanup = { status: 'held', reason: 'active-owner', recoveryCompleted: true, retryAt: 1 };
+        const app = pendingApp([pendingMerge({ handoff: checkoutHandoff, cleanup })]);
+        mockApps.set(app.id, app);
+        warnings.push(cleanupWarning);
+        execGhMock.mockResolvedValue(JSON.stringify({ state: 'MERGED' }));
+        retireCheckoutMock.mockResolvedValueOnce({ ok: false, reason });
+
+        const started = Date.now();
+        await processPendingMergePrs(app);
+        const current = mockApps.get(app.id);
+        const [retained] = readPendingMergePrs(current);
+        const day = 24 * 60 * 60 * 1000;
+        expect(retained.cleanup).toMatchObject({ status: 'held', reason, recoveryCompleted: true });
+        expect(retained.cleanup.retryAt).toBeGreaterThanOrEqual(started + day);
+        expect(retained.cleanup.retryAt).toBeLessThanOrEqual(Date.now() + day);
+
+        await processPendingMergePrs(current);
+        expect(execGhMock).toHaveBeenCalledOnce();
+        expect(retireCheckoutMock).toHaveBeenCalledOnce();
+        if (reason === cleanup.reason) {
+          expect(addNotificationMock).not.toHaveBeenCalled();
+          expect(warnings).toEqual([cleanupWarning]);
+        } else {
+          expect(addNotificationMock).toHaveBeenCalledOnce();
+          expect(warnings).toEqual([expect.objectContaining({ description: expect.stringContaining(reason) })]);
+        }
+      },
+    );
+
+    it.each([
+      { status: 'held', reason: 'active-owner', recoveryTaskId: 'unfinished-recovery' },
+      { status: 'held', reason: 'pr-completion-human-handoff', recoveryCompleted: true },
+    ])('preserves the existing cleanup hold %j', async cleanup => {
+      tasksById.set('unfinished-recovery', { status: 'in_progress' });
+      const entry = pendingMerge({ handoff: checkoutHandoff, cleanup });
+      const app = pendingApp([entry]);
+      mockApps.set(app.id, app);
+      execGhMock.mockResolvedValueOnce(JSON.stringify({ state: 'MERGED' }));
+
+      await processPendingMergePrs(app);
+
+      expect(readPendingMergePrs(mockApps.get(app.id))).toEqual([entry]);
+      expect(retireCheckoutMock).not.toHaveBeenCalled();
+    });
+
+    it('replaces a legacy warning and keeps one alert across repeated timeouts', async () => {
+      const entry = pendingMerge({ ticks: MAX_PENDING_MERGE_TICKS - 1, handoff: boundHandoff });
+      const app = pendingApp([entry]);
+      mockApps.set(app.id, app);
+      warnings.push({ type: 'agent_warning', metadata: { appId: 'app1', pendingMergePrNumber: 88 } });
+      execGhMock.mockRejectedValue(new Error('could not resolve to a PullRequest'));
+      await processPendingMergePrs(app);
+      expect(warnings).toEqual([expect.objectContaining({ metadata: expect.objectContaining({ pendingMergeKey: 'app1:88' }) })]);
+      mockApps.set(app.id, pendingApp([entry]));
+      await processPendingMergePrs(app);
+      expect(addNotificationMock).toHaveBeenCalledTimes(2);
+      expect(warnings).toHaveLength(1);
+    });
+
     it('stays queued in attention, notified once, when its PR stays unreadable past the budget', async () => {
       const app = pendingApp([pendingMerge({ ticks: MAX_PENDING_MERGE_TICKS - 1, handoff: boundHandoff })]);
       mockApps.set(app.id, app);
@@ -776,12 +884,15 @@ describe('sweepPendingMergePrs', () => {
   it('skips apps with no queued PRs without resolving their git origin', async () => {
     mockApps.set('app1', { id: 'app1', name: 'App One', repoPath: '/repos/app1' });
     mockApps.set('app2', { id: 'app2', name: 'App Two', repoPath: '/repos/app2', pendingMergePrs: [] });
+    const otherApp = { type: 'agent_warning', metadata: { appId: 'app3', pendingMergePrNumber: 88 } };
+    warnings.push(otherApp, { type: 'agent_warning', metadata: { appId: 'app1', pendingMergePrNumber: 88 } });
 
     const totals = await sweepPendingMergePrs();
 
     expect(totals).toMatchObject({ checked: 0, merged: 0, failures: 0 });
     expect(getOriginInfoMock).not.toHaveBeenCalled();
     expect(execGhMock).not.toHaveBeenCalled();
+    expect(warnings).toEqual([otherApp]);
   });
 
   it('counts a failing app and still sweeps the rest', async () => {
@@ -891,12 +1002,28 @@ describe('getSelfLogin', () => {
 
 describe('checkPullRequests trusted maintenance boundary', () => {
   const app = { id: 'app1', repoPath: '/repos/example', prWatcherState: { lastSeenPrNumber: 9 } };
-  const rawPr = (number, login, extra = {}) => ({ number, author: { login }, headRefOid: 'a'.repeat(40), updatedAt: '2026-08-01T00:00:00Z', ...extra });
-  function forge(prs, { permission = 'write', host = 'github.com' } = {}) {
+  const rawPr = (number, login, extra = {}) => ({
+    number, author: { login }, headRefOid: 'a'.repeat(40), updatedAt: '2026-08-01T00:00:00Z',
+    mergeStateStatus: 'CLEAN', reviewDecision: '', reviewRequests: [],
+    statusCheckRollup: [{ name: 'CI Gate', status: 'COMPLETED', conclusion: 'SUCCESS' }],
+    ...extra,
+  });
+  const afterPoll = ({ newLastSeen, activityByPr }) => ({
+    ...app, prWatcherState: { lastSeenPrNumber: newLastSeen, activityByPr },
+  });
+  function forge(prs, { permission = 'write', host = 'github.com', required = ['CI Gate'], requiredHead } = {}) {
     getOriginInfoMock.mockResolvedValue({ host, fullName: 'example/project', hasOrigin: true });
     execGhMock.mockImplementation(async args => {
       if (args[0] === 'repo') return 'main';
       if (args[0] === 'pr') return JSON.stringify(prs);
+      if (args[1] === 'graphql') {
+        const pr = prs.find(pr => args.includes(`number=${pr.number}`));
+        const commit = { oid: requiredHead ?? pr.headRefOid, statusCheckRollup: { contexts: {
+          pageInfo: { hasNextPage: false },
+          nodes: pr.statusCheckRollup.map(({ name, context }) => ({ name, context, isRequired: required.includes(name || context) })),
+        } } };
+        return JSON.stringify({ data: { repository: { pullRequest: { commits: { nodes: [{ commit }] } } } } });
+      }
       if (args.at(-1) === 'user') return JSON.stringify({ login: 'operator' });
       const login = args.at(-1).split('/').at(-2);
       return JSON.stringify({ user: { login }, permission: login === 'operator' ? 'write' : login === 'collaborator' ? permission : 'read' });
@@ -924,11 +1051,85 @@ describe('checkPullRequests trusted maintenance boundary', () => {
     prs[0].headRefOid = 'b'.repeat(40);
     expect((await checkPullRequests(tracked)).newPrs.map(pr => pr.number)).toEqual([3]);
     prs[0].headRefOid = 'a'.repeat(40);
-    prs[0].statusCheckRollup = [{ status: 'COMPLETED', conclusion: 'FAILURE' }];
+    prs[0].statusCheckRollup = [{ name: 'CI Gate', status: 'COMPLETED', conclusion: 'FAILURE' }];
     expect((await checkPullRequests(tracked)).newPrs.map(pr => pr.number)).toEqual([3]);
     const failureSeen = await checkPullRequests(tracked);
     prs[0].statusCheckRollup[0].completedAt = '2026-08-02T00:00:00Z';
     expect((await checkPullRequests({ ...tracked, prWatcherState: { lastSeenPrNumber: 3, activityByPr: failureSeen.activityByPr } })).newPrs.map(pr => pr.number)).toEqual([3]);
+  });
+
+  it.each([
+    ['ready', { isDraft: true }, { isDraft: false }, 'draft'],
+    ['required check failure', { statusCheckRollup: [{ name: 'CI Gate', status: 'IN_PROGRESS' }] },
+      { statusCheckRollup: [{ name: 'CI Gate', status: 'COMPLETED', conclusion: 'FAILURE' }] }, 'checks-running'],
+    ['required status error', { statusCheckRollup: [{ context: 'CI Gate', state: 'PENDING' }] },
+      { statusCheckRollup: [{ context: 'CI Gate', state: 'ERROR' }] }, 'checks-running'],
+    ['conflict', { mergeStateStatus: 'UNKNOWN' }, { mergeStateStatus: 'DIRTY' }, 'checks-running'],
+    ['behind the base', { mergeStateStatus: 'UNKNOWN' }, { mergeStateStatus: 'BEHIND' }, 'checks-running'],
+    ['changes requested', { reviewDecision: 'REVIEW_REQUIRED' }, { reviewDecision: 'CHANGES_REQUESTED' }, 'awaiting-review'],
+    ['approval', { reviewDecision: 'REVIEW_REQUIRED', reviewRequests: [{ login: 'reviewer' }] },
+      { reviewDecision: 'APPROVED', reviewRequests: [] }, 'awaiting-review'],
+  ])('dispatches once when a waiting PR becomes actionable through %s', async (_transition, before, after, reason) => {
+    const record = rawPr(10, 'collaborator', before);
+    forge([record]);
+    const waiting = await checkPullRequests(app);
+    expect(waiting).toMatchObject({ newPrs: [], waitingPrs: [{ number: 10, reason }] });
+    expect(waiting.activityByPr).toHaveProperty('10');
+
+    Object.assign(record, after);
+    const actionable = await checkPullRequests(afterPoll(waiting));
+    expect(actionable.newPrs.map(pr => pr.number)).toEqual([10]);
+    expect(actionable.waitingPrs).toEqual([]);
+    expect((await checkPullRequests(afterPoll(actionable))).newPrs).toEqual([]);
+  });
+
+  it('ignores comment activity and request ordering on both waiting and ready PRs', async () => {
+    const reviewRequests = [{ __typename: 'User', login: 'reviewer' }, { __typename: 'Team', slug: 'maintainers' }];
+    const waitingPr = rawPr(10, 'operator', { reviewRequests });
+    const readyPr = rawPr(11, 'operator', {
+      comments: [{ body: 'untrusted issue comment' }],
+      reviews: [{ state: 'COMMENTED', body: 'untrusted review comment' }],
+    });
+    forge([waitingPr, readyPr]);
+    const initial = await checkPullRequests(app);
+    expect(initial.newPrs.map(pr => pr.number)).toEqual([11]);
+    expect(initial.waitingPrs).toEqual([{ number: 10, reason: 'awaiting-review' }]);
+    reviewRequests.reverse();
+    for (const activity of ['issue comment', 'COMMENTED review']) {
+      for (const record of [waitingPr, readyPr]) {
+        record.updatedAt = activity === 'issue comment' ? '2026-08-01T00:01:00Z' : '2026-08-01T00:02:00Z';
+      }
+      const next = await checkPullRequests(afterPoll(initial));
+      expect(next).toMatchObject({ activityByPr: initial.activityByPr, newPrs: [], waitingPrs: initial.waitingPrs });
+    }
+
+    const [args] = execGhMock.mock.calls.find(([args]) => args[0] === 'pr');
+    expect(args.slice(0, 2)).toEqual(['pr', 'list']);
+    const fields = args.at(-1).split(',');
+    expect(fields).toEqual(expect.arrayContaining(['reviewDecision', 'reviewRequests']));
+    expect(fields.filter(field => /^(body|comments|reviews|latestReviews)$/.test(field))).toEqual([]);
+    const prompt = formatPullRequestsForPrompt(initial.newPrs, initial);
+    expect(prompt).toContain('**#11**');
+    expect(prompt).not.toContain('**#10**');
+    expect(prompt).not.toContain('untrusted issue comment');
+    expect(prompt).not.toContain('untrusted review comment');
+  });
+
+  it('ignores advisory failures and refuses requiredness read for a different head', async () => {
+    const record = rawPr(10, 'collaborator', { mergeStateStatus: 'BLOCKED', reviewDecision: 'REVIEW_REQUIRED' });
+    record.statusCheckRollup.push({ name: 'Advisory', conclusion: 'FAILURE' });
+    forge([record]);
+    const advisory = await checkPullRequests(app);
+    expect(advisory).toMatchObject({ newPrs: [], waitingPrs: [{ number: 10, reason: 'awaiting-review' }] });
+    record.statusCheckRollup[0].conclusion = 'FAILURE';
+    forge([record], { requiredHead: 'b'.repeat(40) });
+    const stale = await checkPullRequests(afterPoll(advisory));
+    expect(stale.newPrs).toEqual([]);
+    forge([record]);
+    const current = await checkPullRequests(afterPoll(stale));
+    expect(current.newPrs.map(pr => pr.number)).toEqual([10]);
+    expect(execGhMock.mock.calls.filter(([args]) => args[1] === 'graphql')
+      .every(([, , options]) => options.cwd === app.repoPath && options.env === PINNED_ENV)).toBe(true);
   });
 
   it('leaves a self-managed author\'s active PR alone and dispatches it once it goes stale', async () => {

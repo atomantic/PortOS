@@ -8,7 +8,7 @@
  * eager edge for a shape only two hosts validate.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import {
   CHARACTER_EVOLUTION_LIMITS,
   EVOLUTION_OUTCOMES,

@@ -26,6 +26,7 @@ export default function ActionQueuePreview({ title = 'Actions', sources, queue, 
   // but do not spread another source's preview cap into a filtered widget.
   const unknownPartial = data?.partial && sourceStates.length === 0;
   const lowerBound = unavailable.length > 0 || limited.length > 0 || incomplete.length > 0 || morePages || unknownPartial || Boolean(error);
+  const checksIncomplete = lowerBound && required.length === 0;
   const sourceNames = (entries) => entries.map(([source, state]) => state.label || source).join(', ');
   const software = compact ? optional.filter(isOptionalSoftwareUpdate) : [];
   const groups = [
@@ -37,7 +38,8 @@ export default function ActionQueuePreview({ title = 'Actions', sources, queue, 
     <section className={compact ? '@container p-4' : '@container bg-port-card border border-port-border rounded-xl p-4'} aria-labelledby={heading}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <h2 id={heading} className="text-sm font-semibold text-port-text">{title}</h2>
-        {data && (!compact || required.length > 0) && <span className="text-xs text-port-warning">{lowerBound ? 'At least ' : ''}{formatCount(required.length)} {scopeDescription ? 'required in this view' : 'required'}</span>}
+        {data && checksIncomplete && <span className="text-xs text-port-text-muted">Checks incomplete</span>}
+        {data && !checksIncomplete && (!compact || required.length > 0) && <span className="text-xs text-port-warning">{lowerBound ? 'At least ' : ''}{formatCount(required.length)} {scopeDescription ? 'required in this view' : 'required'}</span>}
       </div>
       {scopeDescription && <p className="text-xs text-port-text-muted mb-3">{scopeDescription}</p>}
       {loading && !data && <p role="status" className="text-sm text-port-text-muted">Loading actions…</p>}

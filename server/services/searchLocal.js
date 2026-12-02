@@ -17,21 +17,27 @@ async function loadWorks() {
 const SOURCES = [
   {
     id: 'writersRoom', label: 'Writers Room', icon: 'PenLine', type: 'work',
-    load: loadWorks,
+    load: async () => ({ records: await loadWorks() }),
     title: (r) => r.title,
     fields: (r) => [r.logline, r.kind?.replaceAll('-', ' ')],
     url: (r) => `/writers-room/works/${encodeURIComponent(r.id)}`
   },
   {
     id: 'universes', label: 'Universes', icon: 'Globe', type: 'universe',
-    load: async () => (await import('./universeBuilder/crud.js')).listUniverseSummaries({ includePremise: true }),
+    load: async () => {
+      const { listUniverseSummaries } = await import('./universeBuilder/crud.js');
+      return { records: await listUniverseSummaries({ includePremise: true }) };
+    },
     title: (r) => r.name,
     fields: (r) => [r.premise, r.logline],
     url: (r) => `/universes/${encodeURIComponent(r.id)}`
   },
   {
     id: 'pipeline', label: 'Series Pipeline', icon: 'Layers', type: 'series',
-    load: async () => (await import('./pipeline/series.js')).listSeriesSummaries(),
+    load: async () => {
+      const { listSeriesSummaries } = await import('./pipeline/series.js');
+      return { records: await listSeriesSummaries() };
+    },
     title: (r) => r.name,
     fields: (r) => [r.logline],
     url: (r) => `/pipeline/series/${encodeURIComponent(r.id)}`
@@ -40,7 +46,8 @@ const SOURCES = [
     id: 'goals', label: 'Goals', icon: 'Target', type: 'goal',
     load: async () => {
       const { DEFAULT_GOALS, GOALS_FILE, loadJSON } = await import('./identity/store.js');
-      return (await loadJSON(GOALS_FILE, DEFAULT_GOALS, { strict: true })).goals;
+      const { goals } = await loadJSON(GOALS_FILE, DEFAULT_GOALS, { strict: true });
+      return { records: goals };
     },
     title: (r) => r.title,
     fields: (r) => [r.description, r.category],
@@ -48,7 +55,10 @@ const SOURCES = [
   },
   {
     id: 'tribe', label: 'Tribe', icon: 'Users', type: 'contact',
-    load: async (query) => (await import('./tribe.js')).searchPeople(query, RESULT_LIMIT),
+    load: async (query) => {
+      const { searchPeople } = await import('./tribe.js');
+      return { records: await searchPeople(query, RESULT_LIMIT) };
+    },
     title: (r) => r.name,
     fields: (r) => [r.relationship, r.notes],
     url: (r) => `/tribe?person=${encodeURIComponent(r.id)}`
@@ -67,24 +77,28 @@ const SOURCES = [
 ];
 
 export function localSearchAdapters(extractSnippet) {
-  return SOURCES.map(({ id, label, icon, type, load, title, fields, url }) => async (query) => {
-    const lower = query.toLowerCase();
-    const matches = (value) => typeof value === 'string' && value.toLowerCase().includes(lower);
-    const results = [];
-    for (const record of await load(lower)) {
-      const name = title(record);
-      const extra = fields(record);
-      const matchedField = extra.find(matches);
-      if (!matches(name) && !matchedField) continue;
-      results.push({
-        id: record.id,
-        title: name,
-        snippet: extractSnippet(matchedField ?? extra.find((value) => typeof value === 'string' && value) ?? name, query),
-        url: url(record),
-        type
-      });
-      if (results.length === RESULT_LIMIT) break;
+  return SOURCES.map(({ id, label, icon, type, load, title, fields, url }) => ({
+    id, label, icon,
+    search: async (query) => {
+      const lower = query.toLowerCase();
+      const matches = (value) => typeof value === 'string' && value.toLowerCase().includes(lower);
+      const { records, failedRead } = await load(lower);
+      const results = [];
+      for (const record of records) {
+        const name = title(record);
+        const extra = fields(record);
+        const matchedField = extra.find(matches);
+        if (!matches(name) && !matchedField) continue;
+        results.push({
+          id: record.id,
+          title: name,
+          snippet: extractSnippet(matchedField ?? extra.find((value) => typeof value === 'string' && value) ?? name, query),
+          url: url(record),
+          type
+        });
+        if (results.length === RESULT_LIMIT) break;
+      }
+      return { results, failedRead };
     }
-    return { id, label, icon, results };
-  });
+  }));
 }

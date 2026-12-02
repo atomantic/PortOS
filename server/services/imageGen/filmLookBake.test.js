@@ -26,7 +26,9 @@ vi.mock('../../lib/fileUtils.js', async importOriginal => {
 vi.mock('./local.js', () => import('./localGallery.js'));
 vi.mock('../../lib/maintenanceAdmission.js', () => ({ maintenance: { markCurrentUnsettled: vi.fn() } }));
 vi.mock('../htmlComposition/browser.js', () => ({ openComposition: vi.fn() }));
-vi.mock('./variants.js', () => ({ persistVariant: vi.fn() }));
+vi.mock('./regen.js', () => ({ applyLightRegen: vi.fn(), computePixelDelta: vi.fn() }));
+vi.mock('../mediaCollections.js', () => ({ listCollections: vi.fn(), addItem: vi.fn(), ERR_DUPLICATE: 'DUPLICATE' }));
+vi.mock('./variants.js', async importOriginal => ({ ...await importOriginal(), persistVariant: vi.fn() }));
 
 const source = 'source.png';
 const look = { grain: 0.5 };
@@ -122,7 +124,10 @@ describe('applyFilmLookBake', () => {
   it('rebakes a v2 grade from the ungraded edit and publishes the rendered variant after verified close', async () => {
     await writeSidecar('v2.png', { filmLookFrom: 'v1.png', filmLook: v2Look });
     await writeSidecar('v1.png', { filmLookFrom: source, filmLook: look });
-    await writeSidecar(source, { cleanedFrom: 'original.png', cleanLevel: 1, prompt: 'Example still' });
+    await writeSidecar(source, {
+      cleanedFrom: 'original.png', cleanLevel: 1, prompt: 'Example still',
+      autoCleaned: true, denoised: true, c2paStripped: true,
+    });
     const page = fakeBrowser();
     const original = await readFile(join(images, source));
     persistVariant.mockImplementation(async () => {
@@ -138,7 +143,14 @@ describe('applyFilmLookBake', () => {
       data: Buffer.from('captured pixels'),
       width: 4,
       height: 3,
-      variantMeta: expect.objectContaining({ filmLookFrom: source, cleanedFrom: 'original.png', prompt: 'Example still' }),
+      variantMeta: {
+        filmLookFrom: source,
+        cleanedFrom: 'original.png',
+        prompt: 'Example still',
+        createdAt: expect.any(String),
+        filmLook: expect.objectContaining({ version: 2, vignette: 0.5 }),
+        filmLookWords: expect.any(String),
+      },
     }));
     expect(await readFile(join(images, source))).toEqual(original);
   });

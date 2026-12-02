@@ -4,7 +4,7 @@
  * Entropy confidence stays distinct from entailment.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 // Runtime and weights are independently pinned. Never download during scoring.
 export const LAYA_MLX = Object.freeze({

@@ -12,7 +12,7 @@ import { executionOptionsSchema } from '../aiToolkit/internal/executionOptionsVa
  * tools, the Moltworld tool + websocket payloads — plus the CoS Feature Agent
  * definitions. Import each schema from this module directly.
  */
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { partialWithoutDefaults } from '../zodCompat.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 

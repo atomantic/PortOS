@@ -5,6 +5,8 @@ from math import ceil
 import torch
 from torch.nn import functional as F
 
+from wav2vec2 import encode_wav2vec2_layers
+
 FRAMES_PER_SECOND = 25
 SAMPLE_RATE = 16_000
 WINDOW = 50
@@ -243,29 +245,12 @@ def idle_blocks(weights, silence_window, ref_motion, *, steps=8, seed=66, stage=
         yield motion[:, clean:WINDOW]
 
 
-def audio_latents(model, waveform, weights):
+def audio_latents(audio_weights, waveform, weights):
     frames = ceil(waveform.shape[-1] * FRAMES_PER_SECOND / SAMPLE_RATE)
     length = frames * (SAMPLE_RATE // FRAMES_PER_SECOND)
     if length > waveform.shape[-1]:
         waveform = F.pad(waveform[:, None], (0, length - waveform.shape[-1]), mode="replicate")[:, 0]
-    extracted = model.feature_extractor(waveform)
-    extracted = F.interpolate(extracted, size=frames, mode="linear", align_corners=True).transpose(1, 2)
-    encoded, _ = model.feature_projection(extracted)
-    # Encoder input must be the feature sequence resampled to the video clock.
-    # Newer Transformers only collects hidden states at the outer model call,
-    # which would skip that resampling. Capture this checkpoint's 12 layer
-    # outputs without modifying model internals or relying on private decorators.
-    layers = []
-    def capture(_module, _args, output):
-        layers.append(output[0] if isinstance(output, tuple) else output)
-
-    hooks = [layer.register_forward_hook(capture) for layer in model.encoder.layers]
-    try:
-        model.encoder(encoded)
-    finally:
-        for hook in hooks:
-            hook.remove()
-    features = torch.stack(layers, dim=2).flatten(2)
+    features = encode_wav2vec2_layers(waveform, audio_weights, frames)
     p = "audio_encoder.audio_projection."
     projected = dense(weights, p + "0", features.to(weights[p + "0.weight"].dtype))
     return F.silu(norm(projected, weights[p + "1.weight"], weights[p + "1.bias"]))

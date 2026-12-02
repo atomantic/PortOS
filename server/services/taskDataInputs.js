@@ -347,11 +347,11 @@ const INPUT_LOADERS = {
     });
     return truncateWithNotice(`Recently audited by this lane:\n${tracker} For each slice below ${QUALITY_HEALTHY_THRESHOLD}, check whether its filed issues or fix PRs have landed in the checkout and re-verify it before rotating. A lane-wide issue count alone cannot establish a slice's remediation status.\n${lines.join('\n')}`, MAX_INPUT_CHARS);
   },
-  'lane-health': async ({ forge, taskType, laneHealth }) => {
+  'lane-health': async ({ taskType, laneHealth }) => {
     if (!isAuditTaskType(taskType)) return 'This input applies to audit lanes only; no lane health applies to this task.';
-    if (!forge) return unavailableMessage('Lane health', 'repository forge is unavailable');
     const result = await laneHealth;
-    return result.ok ? renderLaneHealth(result, taskType) : forgeUnavailable('Lane health', forge, result);
+    if (result.ok) return renderLaneHealth(result, taskType);
+    return unavailableMessage('Lane health', result.reason === 'forge-unavailable' ? 'repository forge is unavailable' : result.error);
   },
   'closed-unmerged-pull-requests': async ({ app, deps, forge }) => {
     if (!forge) return unavailableMessage('Closed unmerged pull requests', 'repository forge is unavailable');
@@ -388,15 +388,15 @@ export async function resolveTaskDataInputs(inputIds, { app, taskMetadata = {}, 
     environment: process.env,
     ...dependencies,
   };
-  const needsForge = selected.some((id) => id.includes('issues') || id === 'lane-health' || (id.includes('pull-requests')
+  const needsForge = selected.some((id) => id.includes('issues') || (id.includes('pull-requests')
     && !(taskType === 'pr-watcher' && id === 'open-pull-requests')));
   const forge = needsForge
     ? await resolveForgeContext(app, deps).catch(() => null)
     : null;
 
   // Reuse the selected lane-health input. Slice history alone stays a local read.
-  const laneHealth = selected.includes('lane-health') && forge && isAuditTaskType(taskType)
-    ? Promise.resolve().then(() => deps.collectLaneHealth(app, { forge, taskType })).catch(() => ({ ok: false }))
+  const laneHealth = selected.includes('lane-health') && isAuditTaskType(taskType)
+    ? Promise.resolve().then(() => deps.collectLaneHealth(app, { ...(needsForge ? { forge } : {}), taskType, deps })).catch(() => ({ ok: false }))
     : null;
   const sections = await Promise.all(selected.map(async (id) => {
     const definition = definitions.get(id);

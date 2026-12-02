@@ -36,10 +36,10 @@ export default function DailyPostWidget() {
     // Recommendations/config/week-stats are best-effort — a failure just hides
     // the extra rows; the streak card still renders from `stats`.
     Promise.all([
-      getPostStats().catch(() => null),
-      getPostStats(7).catch(() => null),
-      getPostConfig().catch(() => null),
-      getPostRecommendations(1).catch(() => null),
+      getPostStats(undefined, { silent: true }).catch(() => null),
+      getPostStats(7, { silent: true }).catch(() => null),
+      getPostConfig({ silent: true }).catch(() => null),
+      getPostRecommendations(1, { silent: true }).catch(() => null),
     ]).then(([data, week, cfg, recs]) => {
       if (!active) return;
       setStats(data);

@@ -3,7 +3,7 @@
  * `digitalTwinSchemas.js` so services don't pull route schemas into their graph.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import {
   documentCategoryEnum,

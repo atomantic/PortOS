@@ -1,6 +1,7 @@
 import TabPills from '../components/ui/TabPills';
-import { useState, useEffect, useCallback } from 'react';
-import useMounted from '../hooks/useMounted';
+import { useEffect, useCallback } from 'react';
+import ListLoadError from '../components/ui/ListLoadError';
+import useListResource from '../hooks/useListResource';
 import { useParams, useNavigate, Link } from '../lib/router/index.js';
 import { Wand2, ArrowLeft } from '../components/icons';
 import toast from '../components/ui/Toast';
@@ -26,6 +27,8 @@ import LoadFailedState from '../components/ui/LoadFailedState';
 
 const AGENT_EVENTS = ['cos:feature-agent:status', 'cos:feature-agent:run-complete'];
 
+const fetchApps = async () => ((await getApps({ silent: true })) || []).filter(app => !app.archived);
+
 const fetchAgentRecord = id => getFeatureAgent(id, { silent: true }).catch(err => {
   if (err?.status === 404) return null;
   throw err;
@@ -44,18 +47,12 @@ export default function FeatureAgentDetail() {
     { events: AGENT_EVENTS, resourceKey: id, matchesEvent: matchesAgent, enabled: !isCreate }
   );
   const loading = !isCreate && agentLoading;
-  const [apps, setApps] = useState([]);
+  const { items: apps, error: appsError, retry: retryApps } = useListResource(fetchApps);
 
   // A failed background refresh keeps the record on screen and says so.
   useEffect(() => {
     if (loadError && agent) toast.error(`Couldn’t refresh feature agent: ${loadError.message || 'Request failed'}`);
   }, [loadError]);
-
-  const mountedRef = useMounted();
-
-  useEffect(() => {
-    getApps().then(data => { if (mountedRef.current) setApps((data || []).filter(a => !a.archived)); }).catch(() => {});
-  }, []);
 
   const handleStart = useCallback((agentId) => {
     startFeatureAgent(agentId, { silent: true }).then(data => { setAgent(prev => ({ ...prev, ...data })); toast.success('Activated'); }).catch(err => toast.error(err.message || 'Couldn’t activate feature agent'));
@@ -130,7 +127,7 @@ export default function FeatureAgentDetail() {
       {/* Header */}
       <div className="shrink-0 px-3 py-2 sm:px-4 sm:py-3 border-b border-port-border">
         <div className="flex items-center gap-3">
-          <Link to="/feature-agents" className="p-1.5 text-gray-400 hover:text-white hover:bg-port-border/50 rounded-lg transition-colors">
+          <Link to="/feature-agents" aria-label="Back to feature agents" className="inline-flex items-center justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-1.5 text-gray-400 hover:text-white hover:bg-port-border/50 rounded-lg transition-colors">
             <ArrowLeft size={18} />
           </Link>
           <Wand2 size={22} className="text-port-accent" />
@@ -151,6 +148,9 @@ export default function FeatureAgentDetail() {
 
       {/* Content */}
       <div className="flex-1 overflow-auto p-6">
+        {appsError && (isCreate || activeTab === 'config') && (
+          <ListLoadError what="managed apps" error={appsError} onRetry={retryApps} className="mb-4" />
+        )}
         {(isCreate || activeTab === 'config') && (
           <ConfigTab agent={agent} isCreate={isCreate} apps={apps} onSave={handleSave} />
         )}

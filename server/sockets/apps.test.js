@@ -242,6 +242,20 @@ describe('app socket handlers', () => {
       expect(client.last('app:operations:active').payload.operations).toEqual([]);
     });
 
+    it('admits an explicit package install only once the checkout update completes', async () => {
+      const parked = await startParkedUpdate(bus, 'app-a');
+      const operator = connect(bus);
+      const request = { appId: 'app-a', installPackages: true };
+      await operator.fire('app:update', request);
+      expect(operator.last('app:update:error').payload.message).toMatch(/already running/);
+      parked.release();
+      await parked.settled;
+      appUpdater.updateApp.mockResolvedValueOnce({ success: true, steps: [] });
+      await operator.fire('app:update', request);
+      expect(appUpdater.updateApp).toHaveBeenLastCalledWith(APPS['app-a'], expect.any(Function), expect.objectContaining({ installPackages: true }));
+      expect(operator.last('app:update:complete').payload.success).toBe(true);
+    });
+
     it('refuses an update for a different app record sharing the same repoPath', async () => {
       const { settled, release } = await startParkedUpdate(bus, 'app-a');
 

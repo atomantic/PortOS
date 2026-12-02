@@ -117,6 +117,27 @@ describe('Loras Installed / Discover views', () => {
     expect(getCivitaiSuggestions).not.toHaveBeenCalled();
   });
 
+  it('shows the trained placeholder without creating an image for a missing preview', async () => {
+    listLorasFull.mockResolvedValue([{ ...LORA, source: 'trained', previewImageUrl: null }]);
+    const { container } = renderPage();
+
+    expect(await screen.findByText('Trained locally — no preview')).toBeInTheDocument();
+    expect(container.querySelector('img')).toBeNull();
+  });
+
+  it('replaces a failed preview image with the card placeholder', async () => {
+    const previewImageUrl = 'https://example.com/sample.png';
+    listLorasFull.mockResolvedValue([{ ...LORA, source: 'trained', previewImageUrl }]);
+    renderPage();
+
+    const preview = await screen.findByAltText('');
+    expect(preview).toHaveAttribute('src', previewImageUrl);
+    fireEvent.error(preview);
+
+    expect(screen.getByText('Trained locally — no preview')).toBeInTheDocument();
+    expect(preview).not.toBeInTheDocument();
+  });
+
   it('switches to Discover, records it in the URL, and restores Installed on Back', async () => {
     renderPage();
     await screen.findByText('Example LoRA');

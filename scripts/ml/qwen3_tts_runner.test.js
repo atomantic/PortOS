@@ -9,7 +9,7 @@ const script = fileURLToPath(new URL('./qwen3_tts_runner.py', import.meta.url));
 // Exercise the production download/probe boundary with a tool-free fake Hub;
 // no model, provider, hardware, credentials, or real user directories are used.
 const fixture = String.raw`
-import hashlib, importlib.util, json, os, sys, tempfile, types
+import contextlib, hashlib, importlib.util, io, json, os, subprocess, sys, tempfile, types
 from pathlib import Path
 spec = importlib.util.spec_from_file_location("qwen_runner", sys.argv[1])
 runner = importlib.util.module_from_spec(spec)
@@ -33,6 +33,7 @@ calls = []
 corrupt = None
 hub = types.ModuleType("huggingface_hub")
 def fake_model_info(repo_id, **kwargs):
+    assert os.environ["HF_HUB_DISABLE_TELEMETRY"] == "1"
     info_calls.append({"repo_id": repo_id, **kwargs})
     sha = info_sha_override if info_sha_override is not None else runner.SUPPORTED_MODELS[repo_id]
     return types.SimpleNamespace(sha=sha, siblings=info.siblings)
@@ -41,6 +42,7 @@ def download(**kwargs):
     calls.append(kwargs)
     assert kwargs["revision"] == runner.SUPPORTED_MODELS[kwargs["repo_id"]]
     assert kwargs["endpoint"] == "https://huggingface.co"
+    assert kwargs["token"] is False
     path = kwargs["local_dir"] / kwargs["filename"]
     path.parent.mkdir(parents=True, exist_ok=True)
     data = payloads[kwargs["filename"]]
@@ -48,6 +50,20 @@ def download(**kwargs):
     return str(path)
 hub.hf_hub_download = download
 sys.modules["huggingface_hub"] = hub
+
+real_run = subprocess.run
+real_which = runner.shutil.which
+runner.shutil.which = lambda command: "/fixture/curl" if command == "curl" else real_which(command)
+metadata_transports = []
+def run_worker(command, **kwargs):
+    assert command[-1] == "--model-metadata"
+    metadata_transports.append("hub")
+    assert kwargs["timeout"] == runner.METADATA_ATTEMPT_SECONDS
+    output = io.StringIO()
+    with contextlib.redirect_stdout(output):
+        code = runner.metadata_worker(command[-2])
+    return subprocess.CompletedProcess(command, code, stdout=output.getvalue().encode())
+runner.subprocess.run = run_worker
 `;
 const run = (source) => JSON.parse(execFileSync(python, ['-c', fixture + source, script], { encoding: 'utf8' }));
 
@@ -140,6 +156,7 @@ sys.modules["mlx_audio.tts.utils"] = utils
 qwen_mlx = types.ModuleType("mlx_audio.tts.models.qwen3_tts")
 qwen_mlx.Model = MlxModel
 sys.modules["mlx_audio.tts.models.qwen3_tts"] = qwen_mlx
+sys.modules["miniaudio"] = types.ModuleType("miniaudio")
 `;
 
 describe.skipIf(!python)('Qwen3 explicit model acquisition', () => {
@@ -188,6 +205,8 @@ with tempfile.TemporaryDirectory() as temp:
         repo_id: 'Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign',
         revision: '5ecdb67327fd37bb2e042aab12ff7391903235d3',
         files_metadata: true,
+        token: false,
+        timeout: 5,
       }],
     });
   });
@@ -217,11 +236,13 @@ with tempfile.TemporaryDirectory() as temp:
         assert not (model_dir / "verified.json").exists()
     corrupt = None
     info.siblings = entries[:-1]
+    calls.clear()
     try:
         runner.download_model(model_id, root)
         raise AssertionError("accepted missing codec configuration")
     except ValueError as error:
         failures.append(str(error))
+    assert calls == []
     assert runner.installed_snapshot(model_dir, model_id) is None
     print(json.dumps(failures))
 `);
@@ -231,6 +252,98 @@ with tempfile.TemporaryDirectory() as temp:
       'Model file checksum mismatch: model.safetensors',
       'Model repository is missing required Qwen3-TTS files',
     ]);
+  });
+
+  it('ends a stalled metadata worker within its budget and reports a retryable metadata failure', () => {
+    const entrypoint = fixture + String.raw`
+import time
+runner.METADATA_ATTEMPT_SECONDS = 0.2
+def stall(command, **kwargs):
+    assert kwargs["timeout"] == runner.METADATA_ATTEMPT_SECONDS
+    metadata_transports.append("https" if command[0] == "/fixture/curl" else "hub")
+    return real_run([sys.executable, "-c", "import time; time.sleep(30)"], **kwargs)
+runner.subprocess.run = stall
+with tempfile.TemporaryDirectory() as temp:
+    sys.argv = [sys.argv[1], "--download", "--model-id", model_id, "--models-dir", temp]
+    started = time.monotonic()
+    code = runner.main()
+    assert time.monotonic() - started < 2
+    assert calls == [] and not list(Path(temp).iterdir())
+    assert metadata_transports == ["hub", "https"]
+    raise SystemExit(code)
+`;
+    const result = spawnSync(python, ['-c', entrypoint, script], { encoding: 'utf8', timeout: 3000 });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(JSON.parse(result.stderr)).toEqual({
+      ok: false,
+      code: 'QWEN3_DOWNLOAD_FAILED',
+      stage: 'metadata',
+      retryable: true,
+      error: 'Qwen3 model metadata connection failed. Retry the model download.',
+    });
+  });
+
+  it('transfers only after the anonymous, revision-pinned fallback returns complete metadata', () => {
+    const result = run(String.raw`
+def connect_error(*args, **kwargs):
+    raise ConnectionError("simulated Hub connection failure")
+hub.HfApi = lambda **kwargs: types.SimpleNamespace(model_info=connect_error)
+siblings = [
+    {"rfilename": entry.rfilename, "size": entry.size, "blobId": entry.blob_id,
+     "lfs": {"sha256": entry.lfs.sha256} if entry.lfs is not None else None}
+    for entry in entries
+]
+https_assets = []
+def curl_or_worker(command, **kwargs):
+    if command[0] != "/fixture/curl":
+        return run_worker(command, **kwargs)
+    assert command[1:9] == ["--disable", "--silent", "--fail", "--noproxy", "*",
+                            "--proto", "=https", "--proto-redir"]
+    assert command[9] == "=https"
+    if "--write-out" in command:
+        metadata_transports.append("https")
+        assert "--location" not in command
+        assert kwargs["timeout"] == runner.METADATA_ATTEMPT_SECONDS
+        assert command[-1] == f"https://huggingface.co/api/models/{model_id}/revision/{revision}?blobs=true"
+        body = json.dumps({"sha": revision, "siblings": siblings}).encode()
+        return subprocess.CompletedProcess(command, 0, stdout=body + b"\n200")
+    prefix = f"https://huggingface.co/{model_id}/resolve/{revision}/"
+    assert command[-1].startswith(prefix)
+    filename = command[-1][len(prefix):]
+    https_assets.append(filename)
+    target = Path(command[command.index("--output") + 1])
+    assert target.name.startswith(".download-")
+    data = payloads[filename]
+    target.write_bytes(b"x" * len(data) if filename == corrupt else data)
+    return subprocess.CompletedProcess(command, 0)
+runner.subprocess.run = curl_or_worker
+with tempfile.TemporaryDirectory() as temp:
+    root = Path(temp)
+    model_dir = root / model_id.replace("/", "--")
+    valid_size = siblings[-1]["size"]
+    siblings[-1]["size"] = True
+    try:
+        runner.download_model(model_id, root)
+        raise AssertionError("accepted invalid file size")
+    except runner.ModelMetadataError:
+        assert https_assets == [] and not model_dir.exists()
+    siblings[-1]["size"] = valid_size
+    corrupt = "model.safetensors"
+    try:
+        runner.download_model(model_id, root)
+        raise AssertionError("accepted corrupt HTTPS transfer")
+    except ValueError:
+        assert not (model_dir / "verified.json").exists()
+        assert not list(model_dir.rglob(".download-*"))
+        assert not (model_dir / revision / corrupt).exists()
+    corrupt = None
+    assert runner.download_model(model_id, root)["ok"]
+    assert runner.installed_snapshot(model_dir, model_id) is not None
+    assert calls == [] and set(https_assets) == set(runner.REQUIRED_FILES)
+    print(json.dumps(metadata_transports))
+`);
+    expect(result).toEqual(['hub', 'https', 'hub', 'https', 'hub', 'https']);
   });
 });
 
@@ -411,7 +524,7 @@ with tempfile.TemporaryDirectory() as temp:
     expect(result).toEqual({ noUnconditionedAudio: true });
   });
 
-  it('probes MLX readiness without Torch or loading weights and refuses missing Metal', () => {
+  it('probes MLX without Torch or weights and requires Metal and reference audio support', () => {
     const result = run(inferenceFixture + mlxFixture + String.raw`
 sys.modules["torch"] = None
 sys.modules["transformers"] = None
@@ -419,10 +532,14 @@ status = runner.probe_runtime()
 assert events == []
 core.metal.is_available = lambda: False
 unavailable = runner.probe_runtime()
-print(json.dumps({"status": status, "unavailable": unavailable}))
+core.metal.is_available = lambda: True
+sys.modules["miniaudio"] = None
+no_reference = runner.probe_runtime()
+print(json.dumps({"status": status, "unavailable": unavailable, "noReference": no_reference}))
 `);
     expect(result.status).toMatchObject({ ok: true, device: 'mlx', error: null, torch_installed: false, training_adapter: null });
     expect(result.unavailable).toMatchObject({ ok: false });
+    expect(result.noReference).toMatchObject({ ok: false });
   });
 });
 

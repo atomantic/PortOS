@@ -1,3 +1,4 @@
+import MediaImage from '../MediaImage.jsx';
 import { castSetsInspectionInputs, currentCastSetsInspection, castSetsImageAccepted } from '../../../../server/lib/musicVideo/musicVideoCastSetsInspection.js';
 import { Link, useLocation } from '../../lib/router/index.js';
 import { RotateCcw, Wand2 } from '../icons';
@@ -124,8 +125,8 @@ function ReferenceCard({ item, stage, onOpenPreview, actions, subjects, olderLoo
       {src && (
         <figure className="space-y-1">
           <button type="button" onClick={() => onOpenPreview?.(castAndSetsPreviewKey({ kind: 'image', filename }))}
-            aria-label={`Preview ${item.label || item.key}`} className="block w-full rounded focus-visible:outline focus-visible:outline-port-accent">
-            <img src={src} alt={`${item.label || item.key} — ${previous ? 'previous revision' : 'generated reference'}`}
+            aria-label={`Preview ${item.label || item.key}`} className="block w-full pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded focus-visible:outline focus-visible:outline-port-accent">
+            <MediaImage thumbnail src={src} alt={`${item.label || item.key} — ${previous ? 'previous revision' : 'generated reference'}`}
               className={`w-full ${currentImage ? 'max-h-24' : 'max-h-64'} rounded object-contain`} loading="lazy" />
           </button>
           {(previous || retained) && <figcaption className="text-[11px] text-port-text-muted">{feedbackStale ? 'Previous revision — rendering has not started' : previous ? 'Previous revision — replacement pending' : `Retained from revision ${formatCount(image.submittedRevision)}`}</figcaption>}
@@ -172,8 +173,9 @@ function ReferenceCard({ item, stage, onOpenPreview, actions, subjects, olderLoo
             <div className="flex flex-wrap gap-2">
               {references.map((ref, index) => (
                 <button type="button" key={`${ref.kind}:${ref.filename}:${index}`} onClick={() => onOpenPreview?.(castAndSetsPreviewKey(ref))}
-                  className="min-w-0 w-16 rounded focus-visible:outline focus-visible:outline-port-accent" title={ref.filename}>
-                  <img src={imageSource(ref)} alt={`${item.label || item.key} input: ${ref.filename}`} className="h-16 w-16 rounded object-contain" loading="lazy" />
+                  aria-label={`${item.label || item.key} input: ${ref.filename}`} title={ref.filename}
+                  className="min-w-0 w-16 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded focus-visible:outline focus-visible:outline-port-accent">
+                  <MediaImage thumbnail src={imageSource(ref)} alt={`${item.label || item.key} input: ${ref.filename}`} className="h-16 w-16 rounded object-contain" loading="lazy" />
                 </button>
               ))}
             </div>

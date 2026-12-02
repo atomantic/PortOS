@@ -4,7 +4,7 @@
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 // POST /api/shell/sessions/:sessionId/image — hand a photo to whatever is running
 // in a shell session. `data` is base64 image bytes; the real ceiling is enforced

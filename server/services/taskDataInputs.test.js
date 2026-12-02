@@ -40,7 +40,8 @@ describe('taskDataInputs', () => {
     const options = { app: APP, taskType: 'better-complexity', dependencies: { resolveTracker, resolveTokenEnv, collectLaneHealth } };
     const [section] = await resolveTaskDataInputs(['lane-health'], options);
     expect(section.label).toBe('Lane health');
-    expect(collectLaneHealth).toHaveBeenCalledWith(APP, { forge: expect.objectContaining({ cli: 'gh', env: expect.objectContaining({ GH_TOKEN: 'test-token' }) }), taskType: 'better-complexity' });
+    expect(collectLaneHealth).toHaveBeenCalledWith(APP, { deps: expect.objectContaining({ resolveTracker }), taskType: 'better-complexity' });
+    expect(resolveTracker).not.toHaveBeenCalled();
     expect(section.content).toContain('This lane (`code-simplification` issues) over the last 60 days: filed 12, completed 9, not planned 2, open 1, fixes reverted 1, re-filed within 30 days of a closed finding on the same file 1.');
     expect(section.content).toContain('Findings this lane got wrong or repeated:');
     expect(section.content).toContain('- #31 Dispatcher branches on every provider — re-filed after #20 on server/services/dispatch.js');
@@ -56,14 +57,14 @@ describe('taskDataInputs', () => {
     expect(clean.content).toContain('No finding of this lane was closed as not planned, reverted, or re-filed in the window.');
 
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    collectLaneHealth.mockResolvedValueOnce({ ok: false, reason: 'issues', error: 'gh: HTTP 502' });
+    collectLaneHealth.mockResolvedValueOnce({ ok: false, reason: 'issues', error: 'gh failed: gh: HTTP 502' });
     const [failed] = await resolveTaskDataInputs(['lane-health'], options);
     expect(failed.content).toContain('Lane health could not be preloaded (gh failed: gh: HTTP 502)');
     expect(failed.content).toContain('Do not interpret this as an empty source');
     warn.mockRestore();
 
     expect((await resolveTaskDataInputs(['lane-health'], { ...options, taskType: 'plan-feature' }))[0].content).toContain('applies to audit lanes only');
-    resolveTracker.mockResolvedValueOnce({ forge: 'jira' });
+    collectLaneHealth.mockResolvedValueOnce({ ok: false, reason: 'forge-unavailable' });
     expect((await resolveTaskDataInputs(['lane-health'], options))[0].content).toContain('repository forge is unavailable');
   });
 

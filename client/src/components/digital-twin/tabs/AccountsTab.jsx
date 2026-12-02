@@ -133,7 +133,7 @@ export default function AccountsTab() {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
   const loadStats = useCallback(async () => {
-    setStats(await getSocialAccountStats().catch(() => null));
+    setStats(await getSocialAccountStats({ silent: true }).catch(() => null));
   }, []);
 
   useEffect(() => {

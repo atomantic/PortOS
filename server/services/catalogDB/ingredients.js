@@ -11,7 +11,8 @@
  */
 
 import { isDeepStrictEqual } from 'node:util';
-import { query, withTransaction, arrayToPgvector } from '../../lib/db.js';
+import { query, withTransaction, afterTransactionCommit, arrayToPgvector } from '../../lib/db.js';
+import { invalidateProjectCards } from '../musicVideo/projectCardCache.js';
 import { reciprocalRankFusion } from '../../lib/rrfRanking.js';
 import {
   getActiveCatalogType,
@@ -38,6 +39,7 @@ import {
 } from './shared.js';
 import { normalizeTagLists, normalizeTags } from './tags.js';
 import { assertCatalogIdentityWritable, getCatalogIdentityAccessForIds } from './identityAccess.js';
+import { survivingIngredientPredicate } from './identitySql.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { ServerError } from '../../lib/errorHandler.js';
 
@@ -387,6 +389,8 @@ export async function recordIngredientRevision(ingredient, { source = 'user', ac
         )`,
     [ingredient.id, CATALOG_REVISION_RETENTION],
   );
+  if (client) afterTransactionCommit(client, () => invalidateProjectCards());
+  else invalidateProjectCards();
   return rowToRevision(result.rows[0]);
 }
 
@@ -419,6 +423,7 @@ export async function deleteIngredient(id, { hard = false } = {}) {
       [id],
     );
   }
+  invalidateProjectCards();
   return { success: true, id };
 }
 
@@ -446,6 +451,7 @@ export async function reviveDeletedIngredient(id, { type, name, payload = {}, ta
       RETURNING *`,
     [id, type, String(name).trim(), toPgJson(storedPayload), tags || []],
   );
+  if (result.rows.length) invalidateProjectCards();
   return result.rows.length > 0 ? rowToIngredient(result.rows[0]) : null;
 }
 
@@ -519,7 +525,7 @@ async function decorateIngredientPage(ids) {
 }
 
 export async function listIngredients({ ids, type, tag, query: q, refKind = null, refId = null, unlinked = false, orphaned = false, scrapId = null, limit = 50, offset = 0, includeEmbedding = false, embeddingMissing = false, staleEmbeddingModel = null, skipDecorations = false } = {}) {
-  const conditions = ['deleted = false', 'id = catalog_canonical_ingredient_id(id)'];
+  const conditions = ['deleted = false', survivingIngredientPredicate('catalog_ingredients')];
   const params = [];
   let idx = 1;
   // Batch-fetch by id (Story Builder catalog→series linking, #1761). When
@@ -677,7 +683,7 @@ export async function findIngredientsByName(type, names, { firstWord = false } =
   const aliasKey = firstWord ? "split_part(lower(btrim(a)), ' ', 1)" : 'lower(btrim(a))';
   const result = await query(
     `SELECT ${ingredientCols} FROM catalog_ingredients i
-       WHERE i.deleted = false AND i.id = catalog_canonical_ingredient_id(i.id) AND i.type = $1
+       WHERE i.deleted = false AND ${survivingIngredientPredicate('i')} AND i.type = $1
          AND (${key('i.name')} = ANY($2)
            OR (jsonb_typeof(i.payload->'aliases') = 'array'
              AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(i.payload->'aliases') a WHERE ${aliasKey} = ANY($2))))
@@ -700,7 +706,7 @@ export async function hybridSearchIngredients(queryText, queryEmbedding, options
 
   const searchFts = async () => {
     if (!queryText) return [];
-    const conds = ['deleted = false', 'id = catalog_canonical_ingredient_id(id)', `search_tsv @@ websearch_to_tsquery('english', $1)`];
+    const conds = ['deleted = false', survivingIngredientPredicate('catalog_ingredients'), `search_tsv @@ websearch_to_tsquery('english', $1)`];
     const params = [queryText, fetchLimit];
     let idx = 3;
     if (type) { conds.push(`type = $${idx++}`); params.push(type); }
@@ -715,7 +721,7 @@ export async function hybridSearchIngredients(queryText, queryEmbedding, options
 
   const searchVector = async () => {
     if (!queryEmbedding) return [];
-    const conds = ['deleted = false', 'id = catalog_canonical_ingredient_id(id)', 'embedding IS NOT NULL', '1 - (embedding <=> $1) >= $2'];
+    const conds = ['deleted = false', survivingIngredientPredicate('catalog_ingredients'), 'embedding IS NOT NULL', '1 - (embedding <=> $1) >= $2'];
     const params = [arrayToPgvector(queryEmbedding), minRelevance * 0.5, fetchLimit];
     let idx = 4;
     if (type) { conds.push(`type = $${idx++}`); params.push(type); }

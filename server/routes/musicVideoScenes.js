@@ -115,6 +115,19 @@ router.post('/:id/scenes/:sceneId/download', asyncHandler(async (req, res, next)
   });
 }));
 
+router.get('/:id/scenes/:sceneId/final-preview', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { getShotFinalPreview } = await import('../services/musicVideo/shotFinalPreview.js');
+  res.json(await getShotFinalPreview(req.params.id, req.params.sceneId));
+}));
+
+router.post('/:id/scenes/:sceneId/final-preview', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  validateRequest(emptyQuerySchema, req.body ?? {});
+  const { renderShotFinalPreview } = await import('../services/musicVideo/shotFinalPreview.js');
+  res.json(await renderShotFinalPreview(req.params.id, req.params.sceneId));
+}));
+
 router.post('/:id/scenes/:sceneId/performance-repair', asyncHandler(async (req, res) => {
   const input = validateRequest(musicVideoPerformanceRepairSchema, req.body || {});
   const { startPerformanceRepair } = await import('../services/musicVideo/performanceRepair.js');

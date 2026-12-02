@@ -17,15 +17,12 @@ vi.mock('../lib/uuid.js', () => ({
   v4: vi.fn(() => 'test-uuid-1234')
 }))
 
-vi.mock('../lib/asyncMutex.js', () => ({
-  createMutex: () => (fn) => fn()
-}))
-
 import {
   getNotifications,
   getUnreadCount,
   getCountsByType,
   addNotification,
+  replaceByMetadata,
   removeNotification,
   removeByMetadata,
   markAsRead,
@@ -86,6 +83,42 @@ describe('notifications', () => {
     readJSONFile.mockResolvedValue(JSON.parse(JSON.stringify(baseNotifications)))
   })
 
+  it('publishes a standing alert replacement only after the atomic write', async () => {
+    let started, finish
+    const writing = new Promise(resolve => { started = resolve })
+    const release = new Promise(resolve => { finish = resolve })
+    atomicWrite.mockImplementationOnce(async () => { started(); await release })
+    const changed = vi.fn()
+    const added = vi.fn()
+    const removed = vi.fn()
+    notificationEvents.on('count-changed', changed)
+    notificationEvents.on('added', added)
+    notificationEvents.on('removed', removed)
+    const result = replaceByMetadata('prNumber', 42, {
+      type: NOTIFICATION_TYPES.CODE_REVIEW, title: 'Updated PR warning', metadata: { prNumber: 42 }
+    })
+    const subject = async () => (await getNotifications()).filter(note => note.metadata.prNumber === 42)
+    try {
+      await writing
+      expect(await subject()).toEqual([expect.objectContaining({ id: 'n2' })])
+      expect(changed).not.toHaveBeenCalled()
+      finish()
+      const replacement = await result
+      expect(await subject()).toEqual([replacement])
+      expect(await getUnreadCount()).toBe(3)
+      expect(atomicWrite).toHaveBeenCalledTimes(1)
+      expect(removed).toHaveBeenCalledExactlyOnceWith({ id: 'n2' })
+      expect(added).toHaveBeenCalledExactlyOnceWith(replacement)
+      expect(changed).toHaveBeenCalledExactlyOnceWith(3)
+    } finally {
+      finish()
+      await result
+      notificationEvents.off('count-changed', changed)
+      notificationEvents.off('added', added)
+      notificationEvents.off('removed', removed)
+    }
+  })
+
   it('keeps a canonical obligation through read and clear, but removes it on domain completion', async () => {
     expect(adaptNotification((await getNotifications()).find(n => n.id === 'n1')).id).toBe('memory:mem-1')
     await markAllAsRead()
@@ -98,6 +131,30 @@ describe('notifications', () => {
     expect(await exists(NOTIFICATION_TYPES.MEMORY_APPROVAL, 'memoryId', 'mem-1')).toBe(true)
     await removeByMetadata('memoryId', 'mem-1')
     expect((await getNotifications({ includeHidden: true })).map(n => n.id)).toEqual(['n2'])
+  })
+
+  it('keeps a waiting Music Video action through bell changes and retires it when the run finishes', async () => {
+    const type = NOTIFICATION_TYPES.MUSIC_VIDEO_ATTENTION
+    const projectId = 'project-example'
+    const metadata = { projectId, runId: 'run-example', status: 'awaiting-approval' }
+    const note = await replaceByMetadata('projectId', projectId, {
+      type, title: 'Music video needs you', link: '/music-video/project-example/setup#mv-auto-edit', metadata
+    })
+    const actions = async () => (await getNotifications({ includeHidden: true, type })).map(adaptNotification).filter(Boolean)
+    const expected = [expect.objectContaining({ id: 'music-video:project-example:run-example', required: true })]
+    await markAsRead(note.id)
+    expect(await actions()).toEqual(expected)
+    await clearAll()
+    expect(await getNotifications({ type })).toEqual([])
+    expect(await actions()).toEqual(expected)
+
+    const removed = vi.fn()
+    notificationEvents.once('removed', removed)
+    await replaceByMetadata('projectId', projectId, {
+      type, title: 'Music video finished', link: '/music-video/project-example/review', metadata: { ...metadata, status: 'completed' }
+    })
+    expect(removed).toHaveBeenCalledWith({ id: note.id })
+    expect(await actions()).toEqual([])
   })
 
   it('preserves a notification-only plan question through history pruning and repeated clears until its source resolves', async () => {

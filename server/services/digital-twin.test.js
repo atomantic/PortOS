@@ -58,35 +58,39 @@ tryReadFile: vi.fn().mockResolvedValue(null),
 }));
 
 vi.mock('./autobiography.js', () => ({
-  getStories: vi.fn(() => [])
+  getStories: vi.fn(async () => [])
 }));
 
 vi.mock('./genome.js', () => ({
-  getGenomeSummary: vi.fn(() => ({ uploaded: false }))
+  getGenomeSummary: vi.fn(async () => ({ uploaded: false }))
 }));
 
 vi.mock('./taste-questionnaire.js', () => ({
-  getTasteProfile: vi.fn(() => ({ sections: [] }))
+  getTasteProfile: vi.fn(async () => ({ sections: [] }))
 }));
 
 vi.mock('./identity/chronotype.js', () => ({
-  getChronotype: vi.fn(() => null)
+  getChronotype: vi.fn(async () => null)
 }));
 
 vi.mock('./identity/longevity.js', () => ({
-  getLongevity: vi.fn(() => null)
+  getLongevity: vi.fn(async () => null)
 }));
 
 vi.mock('./identity/goals.js', () => ({
-  getGoals: vi.fn(() => ({ goals: [] }))
+  getGoals: vi.fn(async () => ({ goals: [] }))
 }));
 
 vi.mock('./socialAccounts.js', () => ({
-  getAllAccounts: vi.fn(() => [])
+  getAllAccounts: vi.fn(async () => [])
 }));
 
 vi.mock('./promptRunner.js', () => ({
   runPromptThroughProvider: vi.fn()
+}));
+
+vi.mock('./userTimezone.js', () => ({
+  getUserTimezone: vi.fn(async () => 'America/Los_Angeles')
 }));
 
 // ============================================================================
@@ -1340,6 +1344,13 @@ Forgets the budget and recommends lodging that exceeds it.
       const parsed = JSON.parse(result.content);
       expect(parsed.documents).toHaveLength(2);
       expect(parsed.metadata.categories).toContain('core');
+    });
+
+    it('dates the Legacy Portrait by the calendar day in the configured timezone', async () => {
+      await setupExportMeta();
+      vi.useFakeTimers({ now: new Date('2026-12-02T07:30:00Z') });
+      const result = await exportDigitalTwin('legacy_portrait').finally(() => vi.useRealTimers());
+      expect(result.content).toContain('*Exported December 1, 2026*');
     });
 
     it('should export as individual files', async () => {

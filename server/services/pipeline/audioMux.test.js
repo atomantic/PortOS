@@ -20,6 +20,7 @@ vi.mock('../../lib/fileUtils.js', async () => {
 });
 
 const findFfmpegMock = vi.fn();
+const findFfmpegWithLimiterLatencyMock = vi.fn();
 // hasAudioStream is mocked so muxVoLines tests deterministically control
 // whether the input video is treated as carrying a clip soundtrack — without
 // shelling out to a real ffprobe against the fake video fixtures.
@@ -32,6 +33,7 @@ vi.mock('../../lib/ffmpeg.js', async () => {
   return {
     ...actual,
     findFfmpeg: (...a) => findFfmpegMock(...a),
+    findFfmpegWithLimiterLatency: (...a) => findFfmpegWithLimiterLatencyMock(...a),
     hasAudioStream: (...a) => hasAudioStreamMock(...a),
   };
 });
@@ -89,6 +91,7 @@ beforeEach(async () => {
   mockStderr = '';
   mockSkipOutputWrite = false;
   findFfmpegMock.mockReset();
+  findFfmpegWithLimiterLatencyMock.mockReset();
   // Default: input video has no audio stream (matches today's silent AI-gen
   // clips). Tests that exercise clip-audio preservation opt in explicitly.
   hasAudioStreamMock.mockReset();
@@ -474,6 +477,28 @@ describe('muxVoLines', () => {
     expect(result.ducked).toBe(true);
     const filter = spawnCalls[0].args[spawnCalls[0].args.indexOf('-filter_complex') + 1];
     expect(filter).toContain('sidechaincompress');
+  });
+
+  it('uses a latency-capable binary for project VO over a soundtrack and keeps the source if none exists', async () => {
+    findFfmpegMock.mockResolvedValue('/usr/local/bin/ffmpeg');
+    const video = join(TEST_HOME, 'v.mp4');
+    const wav = join(TEST_HOME, 'a.wav');
+    const options = { voLines: [{ path: wav, offsetSec: 1, duck: true }], musicPath: wav };
+    await writeFile(video, 'original');
+    await writeFile(wav, 'audio');
+
+    findFfmpegWithLimiterLatencyMock.mockResolvedValueOnce(null).mockResolvedValueOnce('/other/bin/ffmpeg');
+    await expect(muxVoLines(video, options)).resolves.toEqual({
+      ok: false,
+      reason: expect.stringMatching(/update FFmpeg on PATH.*alimiter latency compensation/),
+    });
+    expect(await readFile(video, 'utf8')).toBe('original');
+    expect(spawnCalls).toHaveLength(0);
+
+    await expect(muxVoLines(video, options)).resolves.toMatchObject({ ok: true });
+    const [{ bin, args }] = spawnCalls;
+    expect(bin).toBe('/other/bin/ffmpeg');
+    expect(args[args.indexOf('-filter_complex') + 1]).toContain('latency=1');
   });
 
   it('preserves the clip soundtrack ducked under VO when the input has audio', async () => {

@@ -5,6 +5,7 @@
  * federated, bundled or backed up: a copy of a separately licensed remote work
  * that can be re-downloaded or purged (Data Manager `cache`) without data loss.
  */
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PATHS, atomicWrite, tryReadFileStrict } from '../lib/fileUtils.js';
 import { ServerError } from '../lib/errorHandler.js';
@@ -95,21 +96,32 @@ export function extractAccelerandoSections(bookHtml, text) {
   const maxWordIndex = Math.max(0, readerWordCount(text) - 1);
   const headings = /<h([23])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi;
   let match;
+  let previousHeadingIndex = 0;
+  let completeWordCount = 0;
+  let trailingWord = '';
   while ((match = headings.exec(sourceHtml))) {
     const title = htmlToText(match[2], { extraEntities: SOURCE_ENTITIES, collapseSpaces: true });
     const chapter = /^chapter\b/i.test(title);
     const part = /^part\b/i.test(title);
     if (!title || (!chapter && !part)) continue;
-    const beforeHeading = htmlToText(sourceHtml.slice(0, match.index), {
+    const betweenHeadings = htmlToText(sourceHtml.slice(previousHeadingIndex, match.index), {
       extraEntities: SOURCE_ENTITIES,
       paragraphBreak: '\n\n',
       collapseSpaces: true,
+      trim: false,
     });
+    // The text converter strips opening headings without adding whitespace.
+    // Carry the last token across fragments when inline text abuts a heading.
+    const fragment = trailingWord + betweenHeadings;
+    const wordOffset = completeWordCount + readerWordCount(fragment);
+    trailingWord = /(?:^|\s)(\S*)$/u.exec(fragment)[1];
+    completeWordCount = wordOffset - readerWordCount(trailingWord);
+    previousHeadingIndex = match.index;
     sections.push({
       id: sectionId(title, sections.length),
       title,
       kind: chapter ? 'chapter' : 'part',
-      wordIndex: Math.min(readerWordCount(beforeHeading), maxWordIndex),
+      wordIndex: Math.min(wordOffset, maxWordIndex),
     });
   }
   return sections;
@@ -191,15 +203,35 @@ async function loadAccelerando() {
 }
 
 let loadPromise = null;
+let rememberedBook = null;
 
-/** Load the official edition, using the local cache after the first request. */
+async function readCacheStamp() {
+  const info = await stat(CACHE_FILE).catch(() => null);
+  return info?.isFile() ? `${info.size}:${info.mtimeMs}` : null;
+}
+
+export function invalidateAccelerandoBook() {
+  rememberedBook = null;
+}
+
+/** Load the official edition, rebuilding only when the source or shelf entry changes. */
 async function loadAndStoreAccelerando() {
+  const stamp = await readCacheStamp();
+  if (stamp !== null && rememberedBook?.stamp === stamp) return rememberedBook.book;
+  rememberedBook = null;
+
   const book = await loadAccelerando();
+  const builtStamp = book.cached ? stamp : book.cacheStored ? await readCacheStamp() : null;
   const shelfStored = await upsertAccelerandoShelfEntry(book).then(() => true, (error) => {
     console.error(`❌ Failed to save Accelerando to shelf: ${error.code || 'unknown error'}`);
     return false;
   });
-  return { ...book, shelfStored };
+  const result = { ...book, shelfStored };
+  // An uncached download or a failed shelf write remains retryable on the next open.
+  if (builtStamp !== null && shelfStored) {
+    rememberedBook = { stamp: builtStamp, book: { ...result, cached: true } };
+  }
+  return result;
 }
 export function getAccelerandoBook() {
   if (!loadPromise) loadPromise = loadAndStoreAccelerando().finally(() => { loadPromise = null; });

@@ -369,7 +369,7 @@ export default function Ask() {
   // picker empty (the user just won't see options) so we don't toast here.
   useEffect(() => {
     let cancelled = false;
-    getGoals().then((data) => {
+    getGoals({ silent: true }).then((data) => {
       if (cancelled) return;
       const list = Array.isArray(data?.goals) ? data.goals : [];
       // Pre-sort so the dropdown is alphabetical without forcing PromoteBar
@@ -411,7 +411,7 @@ export default function Ask() {
     setActiveConv(null);
     setLoadingConv(!!conversationId);
     if (!conversationId) return undefined;
-    getAskConversation(conversationId).then((data) => {
+    getAskConversation(conversationId, { silent: true }).then((data) => {
       if (cancelled) return;
       if (data?.conversation) {
         setActiveConv(data.conversation);

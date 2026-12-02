@@ -73,6 +73,24 @@ describe('RealtimeCallPanel', () => {
     await waitFor(() => expect(mocks.updateVoiceConfig).toHaveBeenCalledWith({ realtime: { size: '4B' } }, { silent: true }));
   });
 
+  it('clears a failed save as soon as the user retries and unlocks settings after refreshing status', async () => {
+    mocks.getVoiceRealtimeStatus.mockResolvedValueOnce(installed)
+      .mockResolvedValueOnce({ ...installed, size: '4B' });
+    let finishSave;
+    mocks.updateVoiceConfig.mockRejectedValueOnce(new Error('Could not save settings.'))
+      .mockImplementationOnce(() => new Promise((resolve) => { finishSave = resolve; }));
+    render(<RealtimeCallPanel />);
+    const model = await screen.findByRole('combobox', { name: 'Model' });
+    fireEvent.change(model, { target: { value: '4B' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save settings.');
+    fireEvent.change(model, { target: { value: '4B' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(model).toBeDisabled();
+    await act(async () => finishSave({}));
+    expect(model).toHaveValue('4B');
+    expect(model).toBeEnabled();
+  });
+
   it('starts a call, shows live captions, interrupts on demand, and hangs up', async () => {
     mocks.getVoiceRealtimeStatus.mockResolvedValue(installed);
     const stop = vi.fn();
@@ -125,6 +143,42 @@ describe('RealtimeCallPanel', () => {
     await act(async () => resolveStart({ stop }));
     expect(stop).toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Start realtime call' })).toBeInTheDocument();
+  });
+
+  it.each([
+    { state: { active: false }, message: '' },
+    { state: { active: false, reason: 'sidecar-closed' }, message: 'The realtime voice stopped.' },
+  ])('returns to idle when the transport stops with $state', async ({ state, message }) => {
+    mocks.getVoiceRealtimeStatus.mockResolvedValue(installed);
+    const stop = vi.fn();
+    let handlers;
+    mocks.startRealtimeCall.mockImplementation(async (h) => { handlers = h; return { stop }; });
+    render(<RealtimeCallPanel />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Start realtime call' }));
+    await act(async () => handlers.onState({ active: true }));
+    expect(screen.getByRole('button', { name: 'Hang up' })).toBeInTheDocument();
+    act(() => {
+      handlers.onState(state);
+      handlers.onState({ active: true });
+      handlers.onReply({ text: 'Stale reply' });
+    });
+    expect(screen.getByRole('button', { name: 'Start realtime call' })).toBeEnabled();
+    expect(screen.getByRole('log', { name: 'Realtime captions' })).toBeEmptyDOMElement();
+    if (message) expect(screen.getByRole('alert')).toHaveTextContent(message);
+    else expect(screen.queryByRole('alert')).toBeNull();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops a call handle returned after the panel has unmounted', async () => {
+    mocks.getVoiceRealtimeStatus.mockResolvedValue(installed);
+    const stop = vi.fn();
+    let finishStart;
+    mocks.startRealtimeCall.mockImplementation(() => new Promise((resolve) => { finishStart = resolve; }));
+    const { unmount } = render(<RealtimeCallPanel />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Start realtime call' }));
+    unmount();
+    await act(async () => finishStart({ stop }));
+    expect(stop).toHaveBeenCalledTimes(1);
   });
 
   it('hides the start button and explains why when Voice mode is turned off', async () => {

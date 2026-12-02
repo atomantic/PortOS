@@ -58,7 +58,7 @@ export function useUpdateChecker() {
       setUpdate({ currentVersion: data.currentVersion, latestVersion: data.latestVersion });
     };
 
-    readShellBootstrap('updateStatus', () => getUpdateStatus()).then(status => {
+    readShellBootstrap('updateStatus', () => getUpdateStatus({ silent: true })).then(status => {
       if (!active || !mountedRef.current) return;
       if (!receivedUpdate && status.updateAvailable && status.latestRelease) {
         onUpdateAvailable({

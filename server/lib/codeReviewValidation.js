@@ -1,7 +1,7 @@
 // Zod request schemas for the code review routes.
 
 import { CODE_REVIEW_BATCH_BYTES, CODE_REVIEW_MAX_BATCHES } from './codeReviewBatches.js';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { isToolFreeReviewer, normalizeReviewerEffort, reviewerEffortLevels } from './reviewerConfig.js';
 
 // Body shape for POST /api/code-review/local. `model` and `effort` are optional —

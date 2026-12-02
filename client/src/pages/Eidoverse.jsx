@@ -456,10 +456,7 @@ export default function Eidoverse() {
           {projectionError && (
             <div className={`port-media-overlay-strong pointer-events-auto absolute inset-x-3 z-10 mx-auto flex max-w-2xl items-start gap-3 rounded-xl border border-port-error/50 p-3 text-sm text-port-error shadow-xl ${solo ? 'bottom-3' : 'top-3'}`} role="status">
               <AlertTriangle className="mt-0.5 shrink-0" size={17} aria-hidden="true" />
-              <div className="min-w-0 flex-1">
-                <p>{projectionError}</p>
-                {appId && <Link className="mt-1 inline-block text-xs text-white underline" to={`/apps/${appId}/overview`}>Check the Eidoverse runtime</Link>}
-              </div>
+              <p className="min-w-0 flex-1"><strong>World projection unavailable.</strong> {projectionError}</p>
             </div>
           )}
         </section>

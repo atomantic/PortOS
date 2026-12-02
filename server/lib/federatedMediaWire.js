@@ -13,7 +13,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { isPlainObject } from './objects.js';
 
 export const FEDERATED_MEDIA_WIRE_VERSION = 1;

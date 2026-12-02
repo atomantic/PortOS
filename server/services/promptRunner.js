@@ -107,7 +107,7 @@ export function assertVisionRunUsedImages(result, requestedProvider) {
 // Every other argument is refused there, so an option added to the streamed
 // path later cannot silently do nothing on a completion.
 const COMPLETION_ARGS = new Set([
-  'provider', 'prompt', 'source', 'model', 'timeout', 'signal', 'cwd', 'completion', 'onRunCreated', 'onRunSettled',
+  'provider', 'prompt', 'source', 'model', 'timeout', 'signal', 'cwd', 'completion', 'onRunCreated', 'onRunSettled', 'reportFailure',
 ]);
 
 /**
@@ -127,8 +127,11 @@ const COMPLETION_ARGS = new Set([
  *   uses the selected step's effort or the fallback provider's default.
  * @param {string} [args.runId]  — caller-supplied run id (skip createRun
  *   round-trip when the caller has already created the run)
- * @param {(chunk: string) => void} [args.onData] — incremental stream callback; does NOT change the
+ * @param {object} [args.apiResponseFormat] — explicit response format for the pinned OpenAI-compatible API run.
+ *   Pass only on a transport known to support it, with fallback disabled. Independent of PortOS's own response validation.
+ * @param {(chunk: string, metadata?: { reasoningOnly: boolean }) => void} [args.onData] — incremental stream callback; does NOT change the
  *   resolved `text`. For TUI providers the stripped chunks are emitted.
+ * @param {()=>void} [args.onReasoningActivity] — one content-free signal when the API runner receives reasoning.
  * @param {(runId:string,meta:object)=>void} [args.onRunCreated] — called immediately after
  *   each concrete primary/correction/fallback run id is known. Observational;
  *   callback errors are logged and ignored.
@@ -162,6 +165,9 @@ const COMPLETION_ARGS = new Set([
  *   from `lib/callerModePolicy.js`, a mode array, or an inline policy). Gates the EXPLICIT provider
  *   (422 `PROVIDER_MODE_NOT_PERMITTED`, before any run record) and rides on `requestCapabilities` so
  *   createRun's swap and the Tier-3 fallback skip ineligible candidates. Omit for no constraint.
+ * @param {boolean} [args.reportFailure=true] — emit the host failure hook and investigate
+ *   unrecovered failures. Probes can opt out while keeping run records, retries and provider health.
+ *   Bounded completions default to false because those callers surface their own failures.
  * @param {boolean} [args.allowFallback=true] — false when provider/model identity is part of the
  *   feature contract: disables proactive substitution and every retry tier. Provider-health
  *   bookkeeping still runs (a failure that benches the provider still benches it), except usage
@@ -199,7 +205,7 @@ const COMPLETION_ARGS = new Set([
  *   (`services/apiCompletionRun.js` lists what it leaves out and why): the provider is executed as
  *   passed, nothing falls back, and `model` goes on the wire verbatim. `recover` may repair a failed
  *   first attempt and name a model for one retry inside the same run. It takes `provider`, `prompt`,
- *   `source`, `model`, `timeout`, `signal`, `cwd`, `onRunCreated` and `onRunSettled`; any other
+ *   `source`, `model`, `timeout`, `signal`, `cwd`, `onRunCreated`, `onRunSettled` and `reportFailure`; any other
  *   argument is refused, never silently ignored. A prompt that provably exceeds the provider's known
  *   context window is refused before dispatch, as on the streamed path. Resolves with `usage`,
  *   `tokens` and `retried` beside the usual fields; rejects with the reply's own error text and

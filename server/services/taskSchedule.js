@@ -19,6 +19,7 @@
  *   perpetual gate in cosTaskGenerator.prepareManagedAppImprovementTask.
  */
 
+import { ownRecord, POLLUTING_KEYS } from '../lib/objects.js';
 import { auditDomainFor } from '../lib/auditDomains.js';
 import { taskExecutionKey } from '../lib/scheduledTaskTypes.js';
 import { scheduleExecutionFieldsSchema } from '../lib/scheduleExecutionFieldsValidation.js';
@@ -37,7 +38,7 @@ import {
   enforceBranchReconcileBatch,
   enforceManagedAgentOptions
 } from './taskScheduleRegistry.js';
-import { ensureExecutionRecord, loadSchedule, updateSchedule } from './taskScheduleStore.js';
+import { ensureExecutionRecord, loadSchedule, resolveExecutionRecord, updateSchedule } from './taskScheduleStore.js';
 
 // Declared in the store so apps.js resets a cooldown without importing this
 // module, which imports apps.js (#17499).
@@ -45,7 +46,7 @@ export { resetExecutionHistory } from './taskScheduleStore.js';
 import { recordUserAction } from './userActions.js';
 import { isManualOnDemandRequest, normalizeQuotaBurnProvenance } from '../lib/quotaBurnOrigin.js';
 import { enabledAppIdsByTaskType, evaluateOnDemandEligibility } from '../lib/quotaBurnTaskRef.js';
-import { clearFailureLedgerFields, clearTaskTypeFailureParkNotification } from './taskScheduleBackoff.js';
+import { clearFailureLedgerFields, publishTaskTypeFailureUnpark } from './taskScheduleBackoff.js';
 import { boundParkedUntil, computePerpetualRecheckAt, parkedUntilMs } from './taskSchedulePerpetual.js';
 import { createFeatureGate, getAvailableOnDemandRequests, inputsUnchangedForTask, shouldRunTask } from './taskScheduleEvaluator.js';
 
@@ -83,7 +84,7 @@ const PRESENTATION_ONLY_SETTINGS = new Set(['labels', 'suggestedAfter']);
 export async function getTaskInterval(taskType) {
   taskType = auditDomainFor(taskType);
   const schedule = await loadSchedule();
-  return schedule.tasks[taskType] || {
+  return ownRecord(schedule.tasks, taskType) || {
     type: INTERVAL_TYPES.ON_DEMAND,
     perpetual: false,
     enabled: false,
@@ -93,15 +94,19 @@ export async function getTaskInterval(taskType) {
   };
 }
 
-export async function updateTaskInterval(taskType, settings) {
+export async function updateTaskInterval(taskType, settings, { existingOnly = false } = {}) {
   taskType = auditDomainFor(taskType);
+  if (POLLUTING_KEYS.has(taskType) || Object.hasOwn(Object.prototype, taskType)) {
+    throw new ServerError('Task type not found', { status: 404, code: 'NOT_FOUND' });
+  }
   const executionFields = scheduleExecutionFieldsSchema.safeParse(settings);
   if (!executionFields.success) {
     throw new ServerError('Invalid schedule execution fields', { status: 400, code: 'VALIDATION_ERROR' });
   }
   settings = { ...settings, ...executionFields.data };
   const { task, unparkedScopes } = await updateSchedule(async (schedule) => {
-    if (!schedule.tasks[taskType]) {
+    if (!ownRecord(schedule.tasks, taskType)) {
+      if (existingOnly) throw new ServerError('Task type not found', { status: 404, code: 'NOT_FOUND' });
       schedule.tasks[taskType] = { type: INTERVAL_TYPES.ON_DEMAND, perpetual: false, enabled: false, providerId: null, model: null, createdAt: new Date().toISOString() };
     }
 
@@ -202,7 +207,7 @@ export async function updateTaskInterval(taskType, settings) {
   }
 
   for (const scope of unparkedScopes) {
-    await clearTaskTypeFailureParkNotification(taskType, scope);
+    await publishTaskTypeFailureUnpark(taskType, scope);
   }
 
   emitLog('info', `Updated task interval for ${taskType}`, { taskType, settings }, '📅 TaskSchedule');
@@ -410,15 +415,25 @@ export async function triggerOnDemandTask(taskType, appId = null, {
       ...(Array.isArray(targetModels) && targetModels.length > 0 ? { targetModels } : {})
     };
 
+    // Accepting a user retry and clearing its exact parked scope share the
+    // schedule write. Automated requests still inherit the failure brake.
+    const execution = isUserOriginRequest(request) ? resolveExecutionRecord(schedule, taskType, appId) : null;
+    const clearedFailureParkAt = execution?.failureParkedAt;
+    if (clearedFailureParkAt && appId && !(await getActiveApps()).some(app => app.id === appId)) {
+      return { result: { error: 'The parked app is no longer active' }, changed: false };
+    }
+    if (clearedFailureParkAt) clearFailureLedgerFields(execution);
+
     schedule.onDemandRequests.push(request);
     if (cleanupSourceAgentId) {
       schedule.swarmCleanupRefillPending ||= {};
       schedule.swarmCleanupRefillPending[cleanupSourceAgentId] = request;
     }
-    return { result: request, changed: true };
+    return { result: clearedFailureParkAt ? { ...request, clearedFailureParkAt } : request, changed: true };
   });
 
   if (request.error) return request;
+  if (request.clearedFailureParkAt) await publishTaskTypeFailureUnpark(taskType, appId);
 
   // Operator-action ledger (#5594): ONLY a human pressing Run Now. The perpetual
   // drain re-issues itself through this same lane with `origin: REFILL` — logging

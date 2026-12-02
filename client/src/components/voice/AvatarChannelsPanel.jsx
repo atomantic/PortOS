@@ -3,7 +3,7 @@ import { Link } from '../../lib/router/index.js';
 import { ImagePlus, Images, ScanFace, SlidersHorizontal, Trash2 } from '../icons';
 import { addAvatarToLibrary, patchAvatarChannel, removeAvatarFromLibrary, saveAvatarChannels } from '../../services/apiVoiceAvatar';
 import GalleryImagePicker from '../imageGen/GalleryImagePicker';
-import MediaImage from '../MediaImage';
+import AvatarPortrait from './AvatarPortrait';
 import MediaPreview from '../media/MediaPreview';
 import { normalizeImage } from '../media/normalize';
 import useHydratedPreviewRoute from '../../hooks/useHydratedPreviewRoute';
@@ -11,19 +11,12 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import toast from '../ui/Toast';
 import AvatarCreator from './AvatarCreator.jsx';
 import ChannelAgentEditor from './ChannelAgentEditor';
-import portraitUrl from './call-portrait.webp';
-import { avatarImageSrc, useAvatarLibrary } from './useAvatarLibrary';
+import { avatarImageSrc, countChannelAgentOverrides, useAvatarLibrary } from './useAvatarLibrary';
 
 const key = 'satphone-key inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border px-3 font-mono text-xs font-semibold uppercase tracking-wider disabled:opacity-45';
 const LABEL_MAX = 24;
 const EMPTY_AVATARS = [];
 const resolveAvatarPreview = async () => null;
-
-function AvatarThumb({ filename, alt, className = '' }) {
-  return filename
-    ? <MediaImage src={avatarImageSrc(filename)} thumbnail alt={alt} className={`object-cover ${className}`} />
-    : <img src={portraitUrl} alt={alt} className={`object-cover ${className}`} />;
-}
 
 function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneRequestSeq = 0, onSelect, onLabel, onAvatar, onAgent }) {
   const [picking, setPicking] = useState(false);
@@ -33,7 +26,7 @@ function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneReques
     setLastTuneSeq(tuneRequestSeq);
     if (tuneRequestSeq > 0) setTuning(true);
   }
-  const tunedCount = Object.keys(channel.agent || {}).filter((field) => field !== 'model').length;
+  const tunedCount = countChannelAgentOverrides(channel.agent);
   const [label, setLabel] = useState(channel.label);
   const [lastSaved, setLastSaved] = useState(channel.label);
   // Follow edits from other tabs without clobbering an unsaved local edit.
@@ -66,7 +59,7 @@ function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneReques
           title="Choose this channel's avatar"
           className="relative size-11 shrink-0 overflow-hidden rounded-lg border border-port-border hover:border-port-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent"
         >
-          <AvatarThumb filename={channel.avatar} alt="" className="size-full" />
+          <AvatarPortrait thumbnail filename={channel.avatar} alt="" className="size-full object-cover" />
         </button>
         <label htmlFor={`avatar-channel-label-${index}`} className="sr-only">{`Channel ${number} name`}</label>
         <input
@@ -103,7 +96,7 @@ function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneReques
             title="Use the default radio operator portrait"
             className={`relative aspect-square min-h-11 min-w-11 overflow-hidden rounded-lg border ${!channel.avatar ? 'border-port-accent ring-2 ring-port-accent' : 'border-port-border hover:border-port-accent'}`}
           >
-            <AvatarThumb filename={null} alt="" className="size-full" />
+            <AvatarPortrait alt="" className="size-full object-cover" />
           </button>
           {avatars.map((avatar, position) => (
             <button
@@ -115,7 +108,7 @@ function ChannelRow({ index, channel, active, avatars, agentDefaults, tuneReques
               title="Assign this avatar"
               className={`relative aspect-square min-h-11 min-w-11 overflow-hidden rounded-lg border ${channel.avatar === avatar.filename ? 'border-port-accent ring-2 ring-port-accent' : 'border-port-border hover:border-port-accent'}`}
             >
-              <AvatarThumb filename={avatar.filename} alt="" className="size-full" />
+              <AvatarPortrait thumbnail filename={avatar.filename} alt="" className="size-full object-cover" />
             </button>
           ))}
         </div>
@@ -230,7 +223,7 @@ export default function AvatarChannelsPanel({ agentDefaults, tuneRequest = null 
                     <button type="button" onClick={() => setPreview(galleryItems[position])}
                       aria-label={`Open avatar ${position + 1} in media editor`} title="Preview and edit this avatar"
                       className="aspect-square min-h-11 min-w-11 overflow-hidden rounded-lg border border-port-border hover:border-port-accent focus-visible:ring-2 focus-visible:ring-port-accent">
-                      <AvatarThumb filename={avatar.filename} alt="" className="size-full" />
+                      <AvatarPortrait thumbnail filename={avatar.filename} alt="" className="size-full object-cover" />
                     </button>
                     {confirmRemove === avatar.filename ? (
                       <ConfirmButtonPair

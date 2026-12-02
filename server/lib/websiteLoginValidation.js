@@ -10,7 +10,7 @@
  * CoS tool registry round-trips them through JSON Schema (`z.fromJSONSchema`).
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { parseTotpSetupKey } from './totp.js';
 
 const WEBSITE_LOGIN_MAX_ORIGINS = 10;

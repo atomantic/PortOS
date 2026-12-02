@@ -5,7 +5,7 @@ import useProviderModels from '../../hooks/useProviderModels';
 import { updateCosConfig } from '../../services/apiAgents.js';
 import { listMoaPresets } from '../../services/apiMoaPresets.js';
 import { moaProviderOptions } from '../../lib/moaProviderOptions.js';
-import { classifyMindRouteBilling, formatMindRoute, mintMindPresetId } from '../../lib/mindThinkingPresets.js';
+import { classifyMindRouteBilling, formatMindRoute, mintMindPresetId, mindProviderSelectionPolicy } from '../../lib/mindThinkingPresets.js';
 import MindRouteBadge, { BILLING_TONE } from './MindRouteBadge.jsx';
 import ProviderModelSelector from '../ProviderModelSelector';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
@@ -30,6 +30,7 @@ const emptyDraft = () => ({ id: null, label: '', providerId: '', model: '', effo
  */
 export default function PersistentMindThinkingPresets({
   presets = [],
+  allowSandboxedProviderTools = false,
   disabled = false,
   editingPresetId = null,
   onEditPreset,
@@ -37,6 +38,7 @@ export default function PersistentMindThinkingPresets({
   onSavingChange,
 }) {
   const labelId = useId();
+  const selectionPolicy = mindProviderSelectionPolicy(allowSandboxedProviderTools);
   const {
     providers: presetProviders,
     availableModels: presetModels,
@@ -262,6 +264,7 @@ export default function PersistentMindThinkingPresets({
           </div>
           <ProviderModelSelector
             providers={providers}
+            selectionPolicy={selectionPolicy}
             selectedProviderId={draft.providerId}
             selectedModel={draft.model}
             availableModels={availableModels}
@@ -297,7 +300,7 @@ export default function PersistentMindThinkingPresets({
           <div className="flex flex-wrap gap-2">
             <button
               type="submit"
-              disabled={disabled || saving || !draft.providerId || !draft.model}
+              disabled={disabled || saving || !draft.providerId || !draft.model || Boolean(draftProvider && !selectionPolicy.provider(draftProvider))}
               className="flex min-h-[36px] items-center gap-1.5 rounded bg-port-accent px-3 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Check size={15} aria-hidden="true" /> {saving ? 'Saving…' : draft.id ? 'Save preset' : 'Add preset'}

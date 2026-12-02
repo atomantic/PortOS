@@ -6,14 +6,30 @@ import { outsideGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
 import { isHumanClaimWorktree, worktreeAgentId } from '../../lib/worktreeOwnership.js';
 import { parsePullRequestUrl } from '../../lib/gitForge.js';
+import { completionAuditDormant, shouldVerifyHeldWorktreeFirst } from '../../lib/agent/agentCompletionStages.js';
 import { isTruthyMeta } from './agentState.js';
 import { completedCheckoutReceiptValid } from '../completedCheckoutEvidence.js';
 import { emitLog } from '../cos/cosEvents.js';
 import { getTaskById } from '../cos/cosTaskStore.js';
 import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
+import { abandonDeletedTaskAudit } from './agentAbsentCheckoutSettlement.js';
 
 export const CLAIM_OWNER_HOLDS = new Set(['claim-owner-active', 'claim-owner-ambiguous']);
 export const agentIdOf = agent => agent.id || agent.agentId;
+
+const awaitsRetirementEvent = agent => agent.metadata?.repoStateVerification?.status === 'pending'
+  || completionAuditDormant(agent.metadata);
+
+export async function reopenUnresolvedAudit(agent) {
+  const { getAgentRecord, recordCompletionAuditState } = await import('../cos/cosAgentLifecycle.js');
+  const { repoStateVerification, completionCleanup } = agent.metadata;
+  const reopened = await recordCompletionAuditState(agent, {
+    cleanup: { unchangedDailyAttempts: 0, retryAt: null,
+      ...(completionCleanup?.status === 'unresolved' && { status: 'pending' }) },
+    ...(repoStateVerification?.status === 'unresolved' && { verification: { status: 'pending' } }),
+  });
+  return reopened ? getAgentRecord(agentIdOf(agent)) : null;
+}
 
 async function verifyReleasedSynchronization(agent) {
   if (agent?.status === 'completed' && (agent.metadata?.taskAnalysisType === 'release-sync'
@@ -66,10 +82,16 @@ export function createCompletionRetirement({
     // Wait for it, then start a fresh verification instead of joining its stale result.
     await verificationRuns.get(agentId)?.catch(() => {});
     const { getAgentRecord } = await import('../cos/cosAgentLifecycle.js');
-    const agent = await getAgentRecord(agentId);
+    let agent = await getAgentRecord(agentId);
     if (agent?.status !== 'completed') return;
+    const reopened = completionAuditDormant(agent.metadata);
+    if (reopened) {
+      agent = await reopenUnresolvedAudit(agent);
+      if (!agent) return;
+    }
     if (await settleAbsentCheckoutRetirement(agent)) return { verified: false, physicalRetirementVerified: true, skipReason: 'original-result-preserved' };
-    const deliveryPending = agent.metadata?.repoStateVerification?.status === 'pending'
+    const verifyFirst = shouldVerifyHeldWorktreeFirst(agent);
+    const deliveryPending = (reopened || verifyFirst || agent.metadata?.repoStateVerification?.status === 'pending')
       && (agent.result?.cleanupPending === true || agent.result?.success === true);
     if (!deliveryPending && agent.metadata?.completionCleanup?.status !== 'pending') {
       await verifyReleasedSynchronization(agent);
@@ -77,7 +99,7 @@ export function createCompletionRetirement({
     }
     const task = await getTaskById(agent.taskId);
     const { replayAgentCompletionCleanup } = await import('./agentCompletionCleanup.js');
-    if (task) await replayAgentCompletionCleanup(agent);
+    if (task && !verifyFirst) await replayAgentCompletionCleanup(agent);
     // Failed/no-change runs can still owe physical cleanup. The owner-release
     // event replays that obligation without changing their original verdict or
     // granting a new task/provider retry budget.
@@ -87,7 +109,9 @@ export function createCompletionRetirement({
     }
     const current = await getAgentRecord(agentId);
     const snapshot = !task && current.result?.success === true ? await readAbsentTaskSnapshot(current) : null;
-    if (!task && current.result?.success === true && !snapshot) return skipped('cleanup-task-unavailable');
+    if (!task && current.result?.success === true && !snapshot) {
+      return skipped(await abandonDeletedTaskAudit(current) ? 'task-deleted' : 'cleanup-task-unavailable');
+    }
     const originalTask = task || snapshot || { id: agent.taskId };
     const result = await verifyAgentRepoState({ agentId, agentState: current, task: originalTask,
       ...(snapshot && { originTaskAbsent: true }),
@@ -128,7 +152,10 @@ export function createCompletionRetirement({
       await verificationRuns.get(m.sourceAgentId)?.catch(() => {});
       const original = await getTaskById(m.sourceTaskId);
       if (!original || original.status !== 'completed') return;
-      const verified = await verifyAgentRepoState({ agentId: m.sourceAgentId, agentState: parent,
+      const current = await getAgentRecord(m.sourceAgentId);
+      const reopened = completionAuditDormant(current?.metadata) ? await reopenUnresolvedAudit(current) : current;
+      if (!reopened) return;
+      const verified = await verifyAgentRepoState({ agentId: m.sourceAgentId, agentState: reopened,
         task: { ...original, metadata: { ...original.metadata, reviewLoopPRUrl: m.reviewLoopPRUrl } },
         success: true, prProbeFallback: 'force-branch' });
       if (verified.verified) {
@@ -162,7 +189,7 @@ export function createCompletionRetirement({
           const normalize = value => process.platform === 'win32' ? resolve(value).toLowerCase() : resolve(value);
           return normalize(repository) === normalize(path);
         };
-        const candidates = agents.filter(agent => agent.status === 'completed' && agent.metadata?.repoStateVerification?.status === 'pending'
+        const candidates = agents.filter(agent => agent.status === 'completed' && awaitsRetirementEvent(agent)
           && (namesOwner(agent) || (sameRepo(agent) && verificationRuns.has(agentIdOf(agent)))));
         const { getAgentRecord } = await import('../cos/cosAgentLifecycle.js');
         for (const agent of candidates) {
@@ -171,7 +198,7 @@ export function createCompletionRetirement({
           // persisted its hold. Wait only for that candidate, then reread it.
           await verificationRuns.get(id)?.catch(() => {});
           const current = await getAgentRecord(id);
-          if (current?.metadata?.repoStateVerification?.status === 'pending' && namesOwner(current)) await resumeAgentCompletionRetirement(id);
+          if (current && awaitsRetirementEvent(current) && namesOwner(current)) await resumeAgentCompletionRetirement(id);
         }
       }
     })().finally(() => claimOwnershipWakes.delete(ownerId));
@@ -195,7 +222,7 @@ export function createCompletionRetirement({
       const [app, agents] = await Promise.all([getAppById(receipt.appId), readBranchCompletionPolicies({ repairIndex: false })]);
       if (!app?.repoPath) return;
       const matches = agents.filter(agent => agent.status === 'completed'
-        && agent.metadata?.repoStateVerification?.status === 'pending'
+        && awaitsRetirementEvent(agent)
         && agent.metadata.completedCheckouts?.some(row => completedCheckoutReceiptValid(agent, row)
           && sameCheckoutPath(row.repoPath, app.repoPath) && sameCheckoutPath(row.path, receipt.path) && row.branch === receipt.branch));
       const pending = agents.filter(agent => agent.status === 'completed' && agent.metadata?.checkoutCapture?.status === 'pending'

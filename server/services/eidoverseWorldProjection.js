@@ -294,9 +294,11 @@ function upsertModel({
   structure = null,
   layer = 'live',
   motionLayer = 'ambient',
+  v4 = false,
 }) {
   const measuredAsset = Object.values(labelContext.assetResolutions).find((asset) => asset?.path === lib);
   if (!structure && normalizeModel) ({ pos, yaw, scale } = eidoverseModelPlacement({ bounds: measuredAsset?.bounds, pos, yaw, scale, size: modelSize }));
+  if (v4) pos = pos.map((coordinate) => Number(coordinate.toFixed(3)));
   const existing = stateEntities[id];
   desiredIds.add(id);
   let created = 0;
@@ -304,7 +306,7 @@ function upsertModel({
   let removed = 0;
   const respawned = !existing || existing.lib !== lib;
   if (respawned) {
-    if (existing) {
+    if (existing && !v4) {
       operations.push({ layer, verb: 'remove', args: { id } });
       removed += 1;
     }
@@ -317,12 +319,14 @@ function upsertModel({
     ...existing,
     yaw: existing.yaw ?? 0,
     scale: existing.scale ?? 1,
-  }, { pos, yaw, scale })) {
+  }, { pos, yaw: v4 ? Number(Math.atan2(Math.sin(yaw), Math.cos(yaw)).toFixed(6)) : yaw, scale })) {
     operations.push({ layer, verb: 'place', args: { id, pos, yaw, scale } });
     updated += 1;
   }
-  const priorComponents = respawned ? undefined : existing.comp;
-  if (!equal(priorComponents?.structure ?? null, structure)) {
+  const priorComponents = !existing || (respawned && !v4) ? undefined : existing.comp;
+  const priorStructure = priorComponents?.structure ?? null;
+  const structureMatches = v4 ? containsConfiguredValue(priorStructure, structure) : equal(priorStructure, structure);
+  if (!structureMatches) {
     operations.push({ layer, verb: 'comp', args: { id, type: 'structure', data: structure } });
     if (existing) updated += 1;
   }
@@ -374,7 +378,7 @@ function currentEntities(currentState) {
 /** `upsertModel` bound to the plan context, folding its delta into the running tally. */
 function upsertTallied(ctx, params) {
   const { operations, labelContext, stateEntities, desiredIds } = ctx;
-  const delta = upsertModel({ operations, labelContext, stateEntities, desiredIds, ...params });
+  const delta = upsertModel({ operations, labelContext, stateEntities, desiredIds, v4: ctx.v4, ...params });
   ctx.tally.created += delta.created;
   ctx.tally.updated += delta.updated;
   ctx.tally.removed += delta.removed;
@@ -818,9 +822,9 @@ function placeLiveSignals(ctx, { kind, source: sourceKey, slot }, allocation) {
  */
 function reconcileAbsentEntities(ctx, { unavailableKinds, overBudgetStaleIds }) {
   for (const id of Object.keys(ctx.stateEntities)) {
-    const isCurrentManaged = id.startsWith(EIDOVERSE_MANAGED_PREFIX);
-    const isLegacyManaged = id.startsWith(LEGACY_PROJECTION_ID_PREFIX);
-    if ((!isCurrentManaged && !isLegacyManaged) || ctx.desiredIds.has(id)) continue;
+    if (ctx.desiredIds.has(id)) continue;
+    // The v4 adapter supplies only entities whose management was verified.
+    if (!ctx.v4 && !id.startsWith(EIDOVERSE_MANAGED_PREFIX) && !id.startsWith(LEGACY_PROJECTION_ID_PREFIX)) continue;
     const kind = signalKindFromEntityId(id);
     if (kind && unavailableKinds.has(kind) && !overBudgetStaleIds.has(id)) continue;
     ctx.operations.push({ layer: 'reconciliation', verb: 'remove', args: { id } });
@@ -836,11 +840,12 @@ function reconcileAbsentEntities(ctx, { unavailableKinds, overBudgetStaleIds }) 
  * The recipe order is load-bearing: `desiredIds` is filled by every earlier
  * step and read by the final removal pass.
  */
-export function buildProjectionPlan({ source = {}, recipe = DEFAULT_EIDOVERSE_PROJECTION_RECIPE, currentState = {}, meta = null, labelAliases = {}, assetResolutions = {} }) {
+export function buildProjectionPlan({ source = {}, recipe = DEFAULT_EIDOVERSE_PROJECTION_RECIPE, currentState = {}, meta = null, labelAliases = {}, assetResolutions = {}, v4 = false }) {
   const effectiveRecipe = mergeRecipe(recipe);
   const objects = [];
   const ctx = {
     source,
+    v4,
     effectiveRecipe,
     assetResolutions,
     labelContext: { aliases: labelAliases, objects, recipe: effectiveRecipe, assetResolutions },

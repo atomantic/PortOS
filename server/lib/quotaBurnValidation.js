@@ -17,7 +17,7 @@ import { executionOptionsSchema } from './aiToolkit/internal/executionOptionsVal
  * validation file.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { familyForProviderId } from './provider/providerFamilies.js';
 import {
   QUOTA_BURN_BOUNDS,

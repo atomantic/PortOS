@@ -15,7 +15,7 @@ import { publishImageFiles } from './publication.js';
  */
 
 import { basename, join } from 'node:path';
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { PATHS, atomicWrite } from '../../lib/fileUtils.js';
 import { renderTimingFields } from '../../lib/renderTiming.js';
 import { FEDERATED_MEDIA_WIRE_VERSION } from '../../lib/federatedMediaWire.js';

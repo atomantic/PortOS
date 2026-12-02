@@ -8,7 +8,7 @@ const quotaText = (window) => {
   if (!window || typeof window !== 'object') return null;
   const used = typeof window.usedPercent === 'number' ? Math.max(0, Math.min(100, Math.round(window.usedPercent))) : null;
   const label = typeof window.limitName === 'string' && window.limitName.trim() ? window.limitName.trim() : 'Usage window';
-  const reset = typeof window.resetsAt === 'string' && window.resetsAt.trim() ? ` · resets ${window.resetsAt.trim()}` : '';
+  const reset = typeof window.resetsAt === 'string' && window.resetsAt.trim() ? ` · resets ${formatDateTime(window.resetsAt, window.resetsAt.trim())}` : '';
   return used === null ? `${label}${reset}` : `${label}: ${used}% used${reset}`;
 };
 

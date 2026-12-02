@@ -127,7 +127,7 @@ export async function sweepFailureQueues(prepareTaskUpdate, {
       // Publish every committed change even if the other queue's write fails.
       for (const change of changes) cosEvents.emit('tasks:changed', change);
     }
-  });
+  }, 'sweepFailureQueues');
 
   const reaped = staleBlocks + investigations;
   if (reaped > 0) {

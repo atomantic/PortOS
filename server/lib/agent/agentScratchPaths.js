@@ -3,8 +3,8 @@
  *
  * `git status` cannot tell scratch from a half-finished feature, so a worktree holding ONLY scratch would read as dirty at
  * every teardown stage; `classifyWorktreeDirt` (worktreeManager.js) subtracts these names for every caller. Kept in `lib/`
- * so the classifier avoids importing the writer's provider graph. The pregate validation receipt
- * (scripts/lib/pregateReport.js, PREGATE_REPORT_PATH) is matched as that one exact file, never its cache directory.
+ * so the classifier avoids importing the writer's provider graph. Older pregate runs left a receipt.
+ * Keep its exact path exempt so neighboring cache files still follow the usual dirt checks.
  * Only STATIC names live here: the completion sentinel embeds a run id (`doneSentinelName(agentId)`), so `removeWorktree`
  * passes it via `classifyWorktreeDirt`'s per-call `ignoredPaths`.
  */

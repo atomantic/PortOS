@@ -153,6 +153,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
   const pendingFocusRef = useRef(null);
   const conversationId = useId();
   const useWebSpeech = sttEngine === 'web-speech' && webSpeechSupported;
+  const effectiveHandsFree = !useWebSpeech && handsFree;
 
   // `at` lets the Voice Call timing debug interleave its lines with the turns.
   const appendHistory = useCallback((entry) => {
@@ -522,6 +523,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
   const handleSend = useCallback(async () => {
     const text = draft.trim();
     if (!text) return;
+    prepareVoicePlayback();
     setAvatarIdlePaused(false);
     appendHistory({ role: 'user', text });
     setDraft('');
@@ -534,6 +536,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
 
   const toggleCapture = useCallback(() => {
     if (cancelInFlightRef.current) return;
+    prepareVoicePlayback();
     const active = isWebSpeechCapturing() || isCapturing() || isContinuous();
     playCue(active ? 'tx-end' : 'tx-start');
     if (active) handleStop();
@@ -704,17 +707,6 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     (next === 'input' ? inputRef : fabRef).current?.focus();
   }, [expanded]);
 
-  const sendFromConsole = () => {
-    if (!draft.trim()) return;
-    prepareVoicePlayback();
-    handleSend();
-  };
-
-  const toggleConsoleMic = () => {
-    prepareVoicePlayback();
-    toggleCapture();
-  };
-
   const endCall = useCallback(({ pauseAvatar = true } = {}) => {
     if (pauseAvatar) setAvatarIdlePaused(true);
     turnGenerationRef.current += 1;
@@ -723,6 +715,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     // Stop even a pending permission request or an unsent push-to-talk turn.
     disposeCaptureOwner();
     disableVisionCapture();
+    setVisionEnabled(false);
     interrupt();
     setInterimTranscript('');
     setStage('idle');
@@ -759,13 +752,13 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     scrollRef,
     interimTranscript,
     capturing,
-    handsFree,
+    handsFree: effectiveHandsFree,
     canChangeMicMode: !useWebSpeech,
     hotkey,
     draft,
     onDraft: setDraft,
-    onSend: sendFromConsole,
-    onMic: toggleConsoleMic,
+    onSend: handleSend,
+    onMic: toggleCapture,
     onMode: toggleHandsFree,
     onInterrupt: handleInterrupt,
     onEnd: endCall,
@@ -793,7 +786,6 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     return createPortal(
       <VoiceCallConsole
         {...sharedSurfaceProps}
-        handsFree={!useWebSpeech && handsFree}
         agentDefaults={{ personality: globalPersonality }}
       />,
       consoleHost,
@@ -876,7 +868,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
           level={level}
           hotkey={hotkey}
           useWebSpeech={useWebSpeech}
-          handsFree={handsFree}
+          handsFree={effectiveHandsFree}
           visionEnabled={visionEnabled}
           isVoiceOutputTab={isVoiceOutputTab}
           onFullMode={() => handleSetVisualMode('full')}

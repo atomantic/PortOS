@@ -81,7 +81,7 @@ describe('assembled forge claim prompts', () => {
     expect(prompt).toContain('self-review');
     if (tracker === 'github') {
       expect(prompt.indexOf('Before assigning a contributor')).toBeLessThan(prompt.indexOf('gh issue edit "${CANDIDATE}" --add-assignee'));
-      expect(prompt).toContain('commits endpoints');
+      expect(prompt).toContain('github-claim-pr-work.js');
       expect(prompt).toContain('--match-head-commit');
     } else {
       expect(prompt).toContain('If no claimant exists, set `NUM="$CANDIDATE"`');
@@ -254,7 +254,14 @@ describe('assembled forge claim prompts', () => {
     expect(prompt).toContain('Effective PR completion policy: merge-on-green');
     expect(prompt).not.toContain('Run each LOCAL reviewer');
     expect(prompt).toContain('Before assigning a contributor or decomposing an epic');
-    if (tracker === 'github') expect(prompt).toContain('5. Before assigning a contributor');
+    if (tracker === 'github') {
+      expect(prompt).toContain('5. Before assigning a contributor');
+      const [, selection, recheck] = prompt.split(/## Phase 1 — Pick the target issue|## Before claim mutation/);
+      const command = `node "${PATHS.root}/scripts/github-claim-pr-work.js" "$GH_HOST" "$REPO"`;
+      expect(selection).toContain(command);
+      expect(recheck).toContain(command);
+      expect(recheck).toContain('stop if it fails, is incomplete or covers this issue');
+    }
   });
 
   it('keeps a customized workflow intact while providing the resolved target and policy', async () => {

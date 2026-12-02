@@ -7,6 +7,7 @@ import { normalizeLabel } from '../../../lib/navManifest.js';
 import { resolveNavCommand } from '../../../lib/navSearchMetadata.js';
 import {
   VOICE_THEME_FAMILIES,
+  VOICE_THEME_MODES,
   VOICE_TRANSCEIVER_ACTIONS,
   parseChannelNumber,
   resolveThemeSelection,
@@ -364,7 +365,7 @@ export const UI_TOOLS = [
         },
         mode: {
           type: 'string',
-          enum: ['day', 'night', 'toggle'],
+          enum: [...VOICE_THEME_MODES, 'toggle'],
           description: 'Optional day (light) or night (dark) variant, or "toggle" to flip. Omit to keep the current mode when switching family.',
         },
       },

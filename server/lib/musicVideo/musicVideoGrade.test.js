@@ -4,18 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { findFfmpeg } from '../ffmpeg.js';
+import { filterFileOptionFor } from '../ffmpegFilterGraph.js';
 import { musicVideoCompositionSchema } from './musicVideoValidation.js';
 import { normalizeComposition } from '../../services/musicVideo/composition.js';
 import { musicVideoGradeFilter } from './musicVideoGrade.js';
 import { _wipePixel, wipeDefinition, wipeProgress } from './musicVideoWipes.js';
 
 const ffmpeg = await findFfmpeg();
-// ffmpeg 7.1 added "-/vf <file>" and 8.0 removed "-filter_script:v"; Ubuntu 24.04 ships 6.1, which has only the latter.
-const filterFileOption = (() => {
-  if (!ffmpeg) return '-/vf';
-  const m = /version n?(\d+)\.(\d+)/.exec(execFileSync(ffmpeg, ['-version'], { encoding: 'utf8' }));
-  return m && (+m[1] < 7 || (+m[1] === 7 && +m[2] < 1)) ? '-filter_script:v' : '-/vf';
-})();
+const filterFileOption = ffmpeg ? await filterFileOptionFor(ffmpeg, '-vf') : '-/vf';
 
 // The two heaviest renders (#20710). Their tiny frames need no native fan-out, and Vitest's timer
 // cannot interrupt execFileSync, so each child gets what is left of one budget inside the 30s test
@@ -74,7 +70,9 @@ describe.skipIf(!ffmpeg)('grade tables', () => {
       const value = preset === 'monochrome' ? '(0.2126*r(X,Y)+0.7152*g(X,Y)+0.0722*b(X,Y))/255' : `${channel}(X,Y)/255`;
       return `${channel}='st(0,${value});255*clip(ld(0)+${CURVES[preset][i]}*ld(0)*(1-ld(0))+0.16*ld(0)*(1-ld(0))*(2*ld(0)-1)+${grain}*${noise}*4*ld(0)*(1-ld(0)),0,1)'`;
     });
-    return `format=gbrp,geq=${channels.join(':')}`;
+    // These are integer pixel lookups. FFmpeg 6.1's default bilinear sampling
+    // clamps the last row and column to their neighbors even at integer coordinates.
+    return `format=gbrp,geq=${channels.join(':')}:interpolation=nearest`;
   };
   const rawFrames = (source, filter) => execFileSync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', source, '-vf', filter, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1e9 });
   const worstDifference = (a, b) => {

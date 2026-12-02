@@ -1,12 +1,24 @@
 # Eidoverse Worlds
 
-Use **Settings → Features → Install & enable** to set up Eidoverse Worlds and the companion video runtime. The toggle alone does not install dependencies. Use the managed app's **Git** tab to inspect both checkouts. **Update both** refreshes and restarts them. **Sync fork only** updates the supported fork without changing local checkouts. Branch changes require a clean checkout and preserve local commits.
+Use **Settings → Features → Install & enable** to set up Eidoverse Worlds and the companion video runtime. The toggle alone does not install dependencies. Use the managed app's **Git** tab to inspect both checkouts. **Update both** pulls both checkouts and reinstalls the Worlds server and client dependencies from their Bun lockfiles before restarting the running app. A failed install leaves the process running, and a failed restart reports the last available PM2 error line. **Sync fork only** updates the supported fork without changing local checkouts. Branch changes require a clean checkout and preserve local commits.
+
+When the app uses a fork, the world banner tells you about checkout updates you can actually pull. If the connected GitHub account can push and the fork or its configured deployment branch is behind, **Review fork sync** opens the Git tab. **Sync fork & update app** confirms the GitHub branch changes, fast-forwards the fork's upstream branch, and merges that branch into the configured runtime branch (such as `portos`) before updating the checkout. Without push access, normal updates only pull from the fork's deployment branch; they never publish GitHub changes.
 
 Keep the Worlds sequencer on loopback port 8940 and open the world through PortOS, including the fullscreen `/eidoverse/solo` view. Exposing the sequencer directly bypasses PortOS admission. Back up the machine-local world history and assets in `data/eidoverse/worlds`. Disabling the feature hides it and stops automatic startup. Review separately configured jobs as well.
 
 ## PortOS Commons
 
 Open the launch view or run the projection explicitly to update the Commons. It projects bounded local signals without copying private records into the world. User labels and aliases remain separate. The optional scheduled projection is disabled by default. If the renderer reports unavailable, check the managed app and its assets first.
+
+### Protocol v4 enrollment
+
+Enroll a dedicated PortOS resident in the Worlds runtime's agent token registry. Set `PORTOS_EIDOVERSE_AGENT_TOKEN` in the PortOS server environment to that enrollment's token. When the sequencer also requires a join token, configure `PORTOS_EIDOVERSE_JOIN_TOKEN` there. Both settings are server-only. Use the loopback sequencer or a private TLS endpoint. The agent credential selects the v4 connection. Older supported runtimes use the legacy connection without these settings.
+
+Grant the enrolled account a world role in Eidoverse before enabling CoS presence and chat. **Refresh World** needs an explicit owner grant because it also authors the world's appearance. PortOS checks the role for the enrolled opaque identity. Grant and revoke rights in Eidoverse. The v4 connection keeps the browser's own sign-in and world ownership in place.
+
+If the world was translated, Refresh World reads the translated objects and checks the author's opaque identity before adopting PortOS-managed entities. Bind a carried agent identity to its enrollment using the runtime's operator workflow if the translation left it unbound. After a connection interruption, the next refresh reads the latest world before issuing writes. New managed objects carry a stable projection key in the same transaction as creation. This lets refresh recognize a create whose acknowledgement was lost. Refresh uses the existing v4 world and never runs the translator.
+
+The disposable-world regression uses [the synthetic legacy log](../../server/test/fixtures/eidoverse-v4-portos-world.jsonl). Copy it as `log.jsonl` under `portos-fixture` in a fresh Worlds data directory. Translate that copy with the [pinned runtime's operator procedure](https://github.com/atomantic/eidoverse-worlds/blob/b15fb45971f99706d8a2ea9ebd35427144549f01/docs/operator/TRANSLATING-OLD-WORLDS.md). Start that runtime on a separate loopback port with a scratch token registry containing enrollments named `fixture-cos` and `fixture-ungranted`. Set `PORTOS_EIDOVERSE_TEST_WS_URL`, `PORTOS_EIDOVERSE_TEST_HTTP_ORIGIN`, `PORTOS_EIDOVERSE_TEST_AGENT_TOKEN`, and `PORTOS_EIDOVERSE_TEST_UNGRANTED_TOKEN` for the disposable endpoint, then run `npm test --prefix server -- services/eidoverseWorld.runtime.test.js -t 'translated v4'`.
 
 ## Federated guest travel
 

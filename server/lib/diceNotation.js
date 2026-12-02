@@ -10,7 +10,7 @@
  * `rollDice` materialises one array entry per die: an unbounded `NdM` lets one
  * request exhaust memory and block the event loop (#13088).
  */
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { ServerError } from './errorHandler.js';
 
 export const DICE_MAX_COUNT = 100;

@@ -8,7 +8,7 @@ import { request } from './apiCore.js';
 export const getIdentityStatus = (options) => request('/digital-twin/identity', options);
 export const getCrossInsights = (options) => request('/digital-twin/identity/cross-insights', options);
 export const getChronotype = (options) => request('/digital-twin/identity/chronotype', options);
-export const getChronotypeEnergySchedule = () => request('/digital-twin/identity/chronotype/energy-schedule');
+export const getChronotypeEnergySchedule = (options) => request('/digital-twin/identity/chronotype/energy-schedule', options);
 export const deriveChronotype = () => request('/digital-twin/identity/chronotype/derive', { method: 'POST' });
 export const getLongevity = (options) => request('/digital-twin/identity/longevity', options);
 export const deriveLongevity = () => request('/digital-twin/identity/longevity/derive', { method: 'POST' });

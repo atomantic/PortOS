@@ -484,7 +484,9 @@ describe('Eidoverse hosted page', () => {
 
     expect(await screen.findByText('Saved locally and queued for projection.')).toBeInTheDocument();
     expect(await screen.findByText('Example projection failure')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Check the Eidoverse runtime' })).toHaveAttribute('href', '/apps/app-eidoverse/overview');
+    expect(screen.getByText('World projection unavailable.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Check the Eidoverse runtime' })).not.toBeInTheDocument();
+    expect(screen.getByTitle('Eidoverse Worlds')).toBeInTheDocument();
   });
 
   it('stages a renderer name request in World Design and retains it when save fails', async () => {

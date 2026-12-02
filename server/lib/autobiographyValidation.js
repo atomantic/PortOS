@@ -1,6 +1,6 @@
 // Zod request schemas for the autobiography routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { HHMM_STRICT_RE } from './timezone.js';
 
 // Validation schemas

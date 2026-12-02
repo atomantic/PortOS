@@ -16,7 +16,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { link, open, readFile, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { atomicWrite, ensureDir, unlinkGuarded } from '../lib/fileCore.js';
 import { createMutex } from '../lib/asyncMutex.js';
 import { PATHS } from '../lib/paths.js';

@@ -10,7 +10,8 @@
  */
 
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { rm } from 'fs/promises';
+import { randomUUID } from 'node:crypto';
+import { readdir, rename, rm } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { cosEvents } from './cosEvents.js';
@@ -87,12 +88,27 @@ export async function archiveStaleAgents() {
     console.log(`📦 Archived ${evict.length} stale agents from state.json (retained on disk)`);
     cosEvents.emit('agents:changed', { action: 'auto-archive', archived: evict.length });
     return { archived: evict.length };
-  }));
+  }, 'archiveStaleAgents'));
 }
 
 // Clear completed agents from state, cache, and disk
 export async function clearCompletedAgents() {
-  return withBackupAssetPublication(() => withStateLock(async () => {
+  return withBackupAssetPublication(async () => {
+    // A previous clear may have stopped after detaching its trees.
+    const entries = await readdir(AGENTS_DIR).catch(err => { if (err.code === 'ENOENT') return []; throw err; });
+    const retired = entries.filter(name => /^\.cleared-[a-f0-9-]{36}$/.test(name)).map(name => join(AGENTS_DIR, name));
+    try {
+      return await stageCompletedAgentClear(retired);
+    } finally {
+      await mapWithConcurrency(retired, ARCHIVE_CLEANUP_CONCURRENCY, path =>
+        rm(path, { recursive: true, force: true }).catch(err => console.error(`❌ Failed to remove retired agent archive: ${err.code || 'remove-failed'}`))
+      );
+    }
+  });
+}
+
+function stageCompletedAgentClear(retired) {
+  return withStateLock(async () => {
     const state = await loadState();
     const idx = await loadAgentIndex();
     const protectedOwners = await readProtectedCleanupOwners({ state, index: idx });
@@ -140,26 +156,46 @@ export async function clearCompletedAgents() {
 
     // Whole buckets with no retained entries can be removed in one pass; mixed
     // buckets remove only the unprotected agent directories inside them.
-    const removalPaths = [];
+    const failedBuckets = new Set();
+    const failedAgents = new Set();
+    const stage = async path => {
+      const destination = join(AGENTS_DIR, `.cleared-${randomUUID()}`);
+      try {
+        await rename(path, destination);
+        retired.push(destination);
+        return true;
+      } catch (err) {
+        if (err.code === 'ENOENT') return true;
+        console.error(`❌ Failed to detach completed agent archive: ${err.code || 'rename-failed'}`);
+        return false;
+      }
+    };
     for (const date of allDates) {
       if (retainedDates.has(date)) continue;
-      removalPaths.push(join(AGENTS_DIR, date));
+      if (!await stage(join(AGENTS_DIR, date))) failedBuckets.add(date);
     }
     for (const [id, date] of removedIndexEntries) {
       if (!retainedDates.has(date)) continue;
-      removalPaths.push(join(AGENTS_DIR, date, id));
+      if (!await stage(join(AGENTS_DIR, date, id))) failedAgents.add(id);
     }
-    await mapWithConcurrency(removalPaths, ARCHIVE_CLEANUP_CONCURRENCY, path =>
-      rm(path, { recursive: true, force: true }).catch(() => {})
-    );
+    const failures = removedIndexEntries.filter(([id, date]) => failedAgents.has(id) || failedBuckets.has(date));
+    if (failures.length) {
+      for (const [id, date] of failures) {
+        idx.set(id, date);
+        retainedIds.add(id);
+      }
+      await saveAgentIndex();
+    }
 
     const purgedAgentIds = new Set(removableStateIds);
     for (const [id] of removedIndexEntries) {
       // Archive-only records can no longer settle their own reservations.
-      if (!state.agents[id]) purgedAgentIds.add(id);
+      if (!state.agents[id] && !retainedIds.has(id)) purgedAgentIds.add(id);
     }
+    for (const id of retainedIds) purgedAgentIds.delete(id);
     await releaseAgentReservations(purgedAgentIds);
-    cosEvents.emit('agents:changed', { action: 'cleared-completed', cleared: totalCleared, retained: retainedIds.size });
-    return { cleared: totalCleared, retained: retainedIds.size };
-  }));
+    const cleared = totalCleared - failures.length;
+    cosEvents.emit('agents:changed', { action: 'cleared-completed', cleared, retained: retainedIds.size });
+    return { cleared, retained: retainedIds.size };
+  }, 'clearCompletedAgents');
 }

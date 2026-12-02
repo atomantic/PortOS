@@ -4,7 +4,7 @@
  * orchestration's renders are attributable via `listJobs({ owner })`.
  */
 
-import { z } from 'zod';
+import { z } from '../../../lib/schema/index.js';
 import { enqueueUnattendedMediaJob, hasConfiguredMediaRoute } from '../../federatedMedia/defaultRouting.js';
 import { ASPECT_PRESETS, QUALITY_PRESETS, presetToRenderParams } from '../../../lib/creativeDirectorPresets.js';
 import { getSettings } from '../../settings.js';

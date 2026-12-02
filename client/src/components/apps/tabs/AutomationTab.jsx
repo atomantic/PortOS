@@ -78,7 +78,7 @@ export default function AutomationTab({ appId, appName }) {
 
   const fetchData = useCallback(async () => {
     const [statusData, providersData] = await Promise.all([
-      getCosStatus().catch(() => null),
+      getCosStatus({ silent: true }).catch(() => null),
       getProviders({ silent: true }).catch((error) => ({ error }))
     ]);
     setPaused(statusData?.paused === true);

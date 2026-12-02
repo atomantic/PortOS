@@ -1,0 +1,76 @@
+# Persistent Mind for instance administration
+
+Treat Mind as a configurable workspace: what it is responsible for, how it
+should work, what it can access, and what happened should be separate choices.
+The owner should be able to explain a wake without reading its whole prompt.
+
+## Workspace
+
+- **Context → Role & playbook** starts with the operating choice. Use
+  Development maintainer for scoped repository triage and schedule oversight,
+  Operations briefing for a decision-focused report, or Continuous play for
+  Eidoverse work. A playbook changes instructions, not authority.
+- **Identity** owns the operator's instructions. **Inspect context** shows
+  observed runtime state, context budget, exact input, and memory provenance.
+  **Tools** is the separate permission boundary. **Journal** is history, not
+  configuration.
+- To evaluate a maintainer: select and save the app scope while the role is
+  off, review permissions in Tools, and choose **Rehearse maintenance**.
+  This checks the saved scope through the existing watchdog without
+  writing its history, dispatching a task, or running a model. Candidates
+  can still be held by admission checks at execution time.
+- Enable the role only when the owner wants the existing watchdog to run.
+  Saving a playbook is not the same as enabling the role or starting a wake.
+  Task scheduling, branch reconciliation, credentials, and PR review and
+  merge gates stay in the systems that already own them.
+
+## See a wake as it happens
+
+Conversation groups each wake's activity separately from its reply. The
+current wake opens automatically; collapse it to keep reading the conversation.
+Earlier wakes start collapsed. The timeline records context preparation,
+provider milestones, actions, and user-facing working notes as each round
+finishes. It uses the same machine-local history after a refresh.
+
+The API runner can signal when a provider's reasoning stream starts, and
+other routes can still show the start, action events, and heartbeat even
+when they supply no intermediate output. The indicator reports activity, not
+private reasoning text. Working notes are the model's validated user-facing
+summaries. No extra inference calls or prompts are added for the timeline.
+
+## Teach from operator actions (next phase)
+
+Use the existing machine-local operator-action ledger and typed task receipts.
+Do not add click capture, record raw prompts, or put all admin history into
+every wake. Learning and permission to execute are different operations.
+
+1. The owner selects a few redacted examples from existing receipts, or
+   presses **Teach this** on a completed action. Include action kind, scoped
+   target, result and owner-chosen explanation. Keep unrelated data out.
+2. Mind proposes a **draft rule**, not shell code or a general instruction
+   to act as the owner. Show the examples, trigger, exact app/action scope,
+   preconditions, evidence freshness, limits, and when the rule must abstain.
+3. **Rehearse** against a saved snapshot and current state using the same
+   deterministic checks that a real execution requires. Include both
+   should-act and should-not-act cases, and show why each was skipped.
+4. Let the owner choose **Recommend only** (default), **Approve each run**,
+   or narrowly **Allow automatically** for supported typed actions. The last
+   choice requires a separate explicit approval of the rule revision, app
+   scope, and limits. A new rule, new target, changed behavior, compromised
+   or missing authority, or unverified state cannot inherit the approval.
+5. Keep the evidence and result machine-local. Show why the rule ran,
+   which instruction revision applied, and how to pause or revoke it.
+   A disabled or superseded rule cannot enqueue work.
+
+Start with one high-signal recipe: **Branch hygiene review**. If the owner
+repeatedly uses branch-reconcile, teach Mind when to recommend an existing
+reconciliation pass. It should abstain for dirty worktrees, unmerged work,
+active CoS or peer ownership, protected branches, or unknown state. Do not
+start with automatic branch deletion or a generic browser replay.
+
+Next candidates: suggest a retry or cadence review for repeated schedule
+failures, and recommend a reviewer from an existing allowlist when verified
+quota drops below the operator's threshold. Unknown or stale quota is an
+abstention, not permission to switch accounts or spend money. Neither
+candidate edits schedules or provider policy until a typed, scoped action
+and its approval flow exist.

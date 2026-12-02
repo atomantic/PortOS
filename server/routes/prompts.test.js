@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createPromptsService } from '../lib/aiToolkit/prompts.js';
 
 // The job-skill routes reach into autonomousJobs (PM2 + fs); this suite only
 // covers the stage/system-stage contract, so stub the module out entirely.
@@ -22,6 +26,7 @@ import { PROTECTED_STAGE_KEYS, SYSTEM_STAGE_KEYS, stageReferencedBy } from '../l
 const REFERENCED_STAGE = 'pipeline-series-concept-judge';
 
 const STAGES = {
+  [REFERENCED_STAGE]: { name: 'Referenced stage' },
   'brain-classifier': { name: 'Brain Classifier', description: 'Classify a thought' },
   'my-own-stage': { name: 'My Own Stage', description: 'User authored' },
 };
@@ -45,6 +50,27 @@ function makeApp(overrides = {}) {
   app.use(errorMiddleware);
   return { app, deleteStage };
 }
+
+it('creates one variable and returns a conflict for each concurrent duplicate', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'portos-prompt-routes-'));
+  try {
+    const service = createPromptsService({ dataDir });
+    await service.init();
+    const { app } = makeApp(service);
+    const attempts = await Promise.all(Array.from({ length: 20 }, (_, i) => (
+      request(app).post('/api/prompts/variables')
+        .send({ key: 'example', name: 'Example', content: `value ${i}` })
+    )));
+    const created = attempts.findIndex((response) => response.status === 200);
+    expect(created).toBeGreaterThanOrEqual(0);
+    expect(attempts.filter((_, i) => i !== created).map(({ status, body }) => [status, body.code]))
+      .toEqual(Array.from({ length: 19 }, () => [409, 'CONFLICT']));
+    const saved = await request(app).get('/api/prompts/variables');
+    expect(saved.body.variables).toEqual({ example: expect.objectContaining({ content: `value ${created}` }) });
+  } finally {
+    await rm(dataDir, { recursive: true, force: true });
+  }
+});
 
 describe('prompts routes — system stages', () => {
   it('rejects a repeated query key with 400 (protected-stage force, #16428)', async () => {
@@ -163,6 +189,7 @@ describe('prompts routes — name validation (#9152)', () => {
     updateStageConfig: vi.fn(async () => {}),
     createStage: vi.fn(async () => {}),
     createVariable: vi.fn(async () => {}),
+    updateVariable: vi.fn(async () => {}),
     getVariable: (k) => (k === 'known' ? { content: 'x' } : null),
     previewPrompt: vi.fn(async () => 'p'),
   });
@@ -202,8 +229,35 @@ describe('prompts routes — name validation (#9152)', () => {
     expect(svc.updateStageTemplate).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['delete', '/no-such-stage'],
+    ['post', '/no-such-stage/preview'],
+    ['put', '/variables/no-such-variable'],
+  ])('%s %s refuses a missing record before dispatch', async (method, path) => {
+    const svc = writers();
+    const { app, deleteStage } = makeApp(svc);
+    const response = await request(app)[method](`/api/prompts${path}`).send({});
+    expect(response.status).toBe(404);
+    expect(response.body.code).toBe('NOT_FOUND');
+    expect(deleteStage).not.toHaveBeenCalled();
+    expect(svc.previewPrompt).not.toHaveBeenCalled();
+    expect(svc.updateVariable).not.toHaveBeenCalled();
+  });
+
+  it('previews an existing stage and updates an existing variable', async () => {
+    const svc = writers();
+    const { app } = makeApp(svc);
+    const preview = await request(app).post('/api/prompts/my-own-stage/preview').send({});
+    expect(preview.status).toBe(200);
+    expect(preview.body).toEqual({ preview: 'p' });
+    const update = await request(app).put('/api/prompts/variables/known').send({ content: 'new' });
+    expect(update.status).toBe(200);
+    expect(svc.updateVariable).toHaveBeenCalledWith('known', expect.objectContaining({ content: 'new' }), { existingOnly: true });
+  });
+
   it('creating an existing stage or variable is 409', async () => {
     const svc = writers();
+    svc.createVariable.mockRejectedValueOnce(Object.assign(new Error('Variable known already exists'), { code: 'PROMPT_VARIABLE_EXISTS' }));
     const { app } = makeApp(svc);
     const a = await request(app).post('/api/prompts').send({ stageName: 'my-own-stage', name: 'n' });
     const b = await request(app).post('/api/prompts/variables').send({ key: 'known', content: 'c' });

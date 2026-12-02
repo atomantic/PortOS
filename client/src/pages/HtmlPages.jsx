@@ -20,8 +20,7 @@ import { formatCount, formatDurationMs, timeAgo } from '../utils/formatters';
 import { supportsStrictToolFreeOneShot } from '../utils/providerSelection';
 
 const RUN_EVENTS = ['html-page-run:changed'];
-// The installed-model list changes when the user installs a model, not when a run changes.
-const NO_EVENTS = [];
+const CATALOG_EVENTS = ['providers:changed'];
 const MAX_COMPARE = 4;
 // Three routed tabs: the run form, the stored runs as cards, and one gallery of every page. `?view=gallery`, the gallery's old deep link, lands on the Gallery tab.
 const TABS = [
@@ -85,29 +84,31 @@ const installedProviders = (models) => {
 
 /** What a row would run, as a comparable key: two rows naming the same target are one run, which the server refuses. */
 const targetKey = (t) => (t.backend ? `m:${t.backend}:${t.modelId}` : `r:${t.providerId}:${t.model ?? ''}:${t.effort ?? ''}`);
-const supportsHtmlPages = (provider) => supportsStrictToolFreeOneShot(provider)
-  || (provider.enabled !== false && provider.htmlPagesModels?.length > 0);
-const supportsHtmlPagesModel = (model, provider) => supportsStrictToolFreeOneShot(provider)
-  || provider.htmlPagesModels?.includes(model);
 
 /**
  * One model to run: the shared provider > model > effort picker, with the installed local models as extra providers. Reports `{ backend, modelId }` for an installed model, `{ providerId, model, effort }` for a provider route, or null until something is picked.
  */
-function TargetRow({ rowKey, index, installed, duplicate, onChange, onRemove }) {
-  const { providers, loading, selectedProviderId, selectedModel, availableModels, setSelectedProviderId, setSelectedModel } = useProviderModels({ filter: supportsHtmlPages, modelFilter: supportsHtmlPagesModel, withEffort: true, silent: true, preselectDefaults: true });
+function TargetRow({ rowKey, index, installed, restrictedProviderModels, duplicate, onChange, onRemove }) {
+  const filter = useCallback((provider) => supportsStrictToolFreeOneShot(provider)
+    || (provider.enabled !== false && restrictedProviderModels.get(provider.id)?.length > 0), [restrictedProviderModels]);
+  const modelFilter = useCallback((model, provider) => supportsStrictToolFreeOneShot(provider)
+    || restrictedProviderModels.get(provider.id)?.includes(model), [restrictedProviderModels]);
+  const { providers, loading, selectedProviderId, selectedModel, availableModels, setSelectedProviderId, setSelectedModel } = useProviderModels({ filter, modelFilter, withEffort: true, silent: true, preselectDefaults: true });
+  const routeAvailable = providers.some((provider) => provider.id === selectedProviderId && filter(provider)
+    && modelFilter(selectedModel || provider.defaultModel, provider));
   // An installed pick lives here; the hook only knows configured providers.
   const [local, setLocal] = useState(null);
   const [effort, setEffort] = useState('');
   const localEntry = local ? installed.find((p) => p.id === local.providerId) : null;
-  const providerId = localEntry ? local.providerId : selectedProviderId;
-  const model = localEntry ? local.model : selectedModel;
+  const providerId = localEntry ? local.providerId : (routeAvailable ? selectedProviderId : '');
+  const model = localEntry ? local.model : (routeAvailable ? selectedModel : '');
 
   useEffect(() => {
     let target = null;
     if (localEntry) target = local.model ? { backend: localEntry.backend, modelId: local.model } : null;
-    else if (selectedProviderId) target = { providerId: selectedProviderId, model: selectedModel || null, effort: effort || null };
+    else if (routeAvailable) target = { providerId: selectedProviderId, model: selectedModel || null, effort: effort || null };
     onChange(rowKey, target);
-  }, [rowKey, onChange, localEntry, local, selectedProviderId, selectedModel, effort]);
+  }, [rowKey, onChange, localEntry, local, routeAvailable, selectedProviderId, selectedModel, effort]);
 
   const pickProvider = (id) => {
     setEffort('');
@@ -149,6 +150,7 @@ function TargetRow({ rowKey, index, installed, duplicate, onChange, onRemove }) 
  */
 function RunForm({ catalog, onStarted }) {
   const installed = useMemo(() => installedProviders(catalog.models), [catalog.models]);
+  const restrictedProviderModels = useMemo(() => new Map(Object.entries(catalog.restrictedProviderModels ?? {})), [catalog.restrictedProviderModels]);
   // Each row a stable key plus the target its picker last reported (null until something is picked).
   const [rows, setRows] = useState([{ key: 0, target: null }]);
   const [nextKey, setNextKey] = useState(1);
@@ -194,7 +196,7 @@ function RunForm({ catalog, onStarted }) {
       <div className="space-y-2">
         <h2 className="text-sm font-medium text-white">Models</h2>
         {rows.map((row, index) => (
-          <TargetRow key={row.key} rowKey={row.key} index={index} installed={installed} duplicate={duplicates.has(row.key)} onChange={setTarget} onRemove={removeRow} />
+          <TargetRow key={row.key} rowKey={row.key} index={index} installed={installed} restrictedProviderModels={restrictedProviderModels} duplicate={duplicates.has(row.key)} onChange={setTarget} onRemove={removeRow} />
         ))}
         {rows.length < MAX_TARGETS && (
           <button type="button" onClick={addRow} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded border border-dashed border-port-border px-3 text-xs text-gray-300 hover:border-port-accent hover:text-white sm:w-auto">
@@ -395,7 +397,7 @@ function Comparison({ ids, onRemove, onClear, onPruneMissing }) {
 function CreateTab({ onStarted }) {
   const { data: catalog, error, refetch } = useSocketResource(
     ({ signal }) => listHtmlPageModels({ silent: true, signal }),
-    { events: NO_EVENTS, requestTimeoutMs: 30_000 },
+    { events: CATALOG_EVENTS, requestTimeoutMs: 30_000 },
   );
   if (error) return <ListLoadError what="installed models" error={error} onRetry={refetch} />;
   return catalog ? <RunForm catalog={catalog} onStarted={onStarted} /> : <PageSkeleton label="Loading installed models" />;

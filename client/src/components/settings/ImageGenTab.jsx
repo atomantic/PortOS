@@ -457,7 +457,7 @@ export function ImageGenTab() {
 
   const checkStatus = useCallback(() => {
     setChecking(true);
-    getImageGenStatus(probeMode)
+    getImageGenStatus(probeMode, undefined, { silent: true })
       .then((result) => setStatus({ ...result, forTab: mediaTab }))
       .catch(() => setStatus({ connected: false, reason: 'Check failed', forTab: mediaTab }))
       .finally(() => setChecking(false));

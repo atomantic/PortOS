@@ -3,7 +3,7 @@
  * Persistent Mind. Raw routes are deliberately not callable through it.
  */
 
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import {
   COS_TOOL_OBJECT_OUTPUT_SCHEMA as objectOutputSchema,
   COS_TOOL_SCHEMA_VERSION,
@@ -39,6 +39,7 @@ import {
 } from '../mindToolRecipeRuntime.js';
 import { scrubEphemeralSecrets, scrubEphemeralSecretsDeep } from '../../lib/secretText.js';
 import { loadState, saveState, withStateLock } from './cosState.js';
+import { continuityAdapterHandlers, continuityTools } from './tools/continuityTools.js';
 import { eidoverseAdapterHandlers, eidoverseTools } from './tools/eidoverseTools.js';
 import { maintenanceRefreshTool, mindAdapterHandlers, mindTools, reportTools } from './tools/mindTools.js';
 import { VOICE_ADAPTERS, voiceAdapterHandlers, voiceTools } from './tools/voiceTools.js';
@@ -121,6 +122,7 @@ const staticToolCatalog = [
   maintenanceRefreshTool,
   ...skillTools,
   ...eidoverseTools,
+  ...continuityTools,
 ];
 const toolCatalog = (intent) => [...staticToolCatalog, ...voiceTools(intent)];
 const toolCalls = new Map();
@@ -152,6 +154,8 @@ const MIND_FAMILY_BY_TOOL_NAME = Object.freeze({
   'mind.local-context': 'mind',
   'mind.adjust-local-context': 'mind',
   'skills.list': 'mind',
+  'continuity.list_ledger': 'mind',
+  'continuity.audit_shot': 'mind',
   'skills.view': 'mind',
   'skills.manage': 'mind',
 });
@@ -385,7 +389,7 @@ Semantic tool access is OFF. Return an empty toolCalls array. Never invent a too
       root.persistentMind = { ...root.persistentMind, toolActivation: next };
       await saveState(root);
       return next;
-    });
+    }, 'agePersistentMindToolActivation');
   }
 
   const requested = new Set(requestedToolNames);
@@ -555,7 +559,7 @@ const toggleToolFamilies = async (tool, args, context, authority) => {
         ...(targeted.length ? { requestedToolNames: targeted, targetFamilies } : {}),
         schemaNote: 'Family activation is budget-limited. Target exact toolNames for the next action; identical reactivation does not change the schema budget.' }
       : { ok: true, deactivated: args.families || TOOL_ACTIVATION_FAMILIES, families: Object.keys(leases) };
-  });
+  }, 'toggleToolFamilies');
 };
 
 // Each handler is (tool, args, context, authority) => result.
@@ -564,6 +568,7 @@ const ADAPTER_HANDLERS = {
   ...mindAdapterHandlers,
   ...voiceAdapterHandlers,
   ...workspaceAdapterHandlers,
+  ...continuityAdapterHandlers,
   'recipe-management': (tool, args, context) => executeRecipeManagement(tool, args, context),
   recipe: executeRecipe,
   'tools-activate': toggleToolFamilies,
@@ -633,7 +638,7 @@ const renewToolActivationLeaseOnUse = async (tool, authority, succeeded) => {
     const leases = renewPersistentMindToolActivationFamily(current.leases, family, grants.toolExposureRetentionTurns);
     root.persistentMind = { ...root.persistentMind, toolActivation: { leases, lastAgedTurnId: current.lastAgedTurnId } };
     await saveState(root);
-  });
+  }, 'renewToolActivationLeaseOnUse');
 };
 
 export const executeCosToolCall = async ({ call, authority, context = {} }) => {

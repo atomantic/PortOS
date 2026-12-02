@@ -1,3 +1,5 @@
+import ShotContinuityLedger from '../components/continuity/ShotContinuityLedger.jsx';
+import { continuityFields } from '../lib/continuityHandoff.js';
 /**
  * Video Generation page (LTX models via mlx_video on macOS, diffusers on
  * Windows), with local, Grok, and federated render targets.
@@ -84,7 +86,7 @@ export default function VideoGen() {
   const episode = useVideoGenEpisodeImport({ searchParams, setSearchParams });
   const {
     status, statusLoading, refreshStatus, refreshGrokEnabled,
-    modelContextRequest, modelContext, models, refreshModelContext, laneEnabled,
+    modelContextRequest, modelContext, models, refreshModelContext, laneEnabled, lanesLoading,
     byovRuntimes, backendDisclosures, displaySleepOnRender,
   } = useVideoGenServiceStatus();
   const settingsOpen = searchParams.get('settings') === '1';
@@ -206,7 +208,10 @@ export default function VideoGen() {
   const weights = useVideoGenWeightAssets({ model, ic, catalogLoading: modelContextRequest.state === 'loading', rendersOffMachine });
 
   // The form's request plus the music video it is filed under, if one is picked.
-  const generatePayload = () => ({ ...actions.buildGeneratePayload(), ...musicVideoFilingFields(searchParams) });
+  const continuity = continuityFields(searchParams);
+  const shot = continuity.continuityShot;
+  const [continuityRevision, setContinuityRevision] = useState(0);
+  const generatePayload = () => ({ ...actions.buildGeneratePayload(), ...musicVideoFilingFields(searchParams), ...continuity });
 
   // The same request as Generate, each upload named instead of attached (#11317).
   const previewBody = (() => {
@@ -215,7 +220,7 @@ export default function VideoGen() {
     const fields = Object.fromEntries(Object.entries(payload).filter(([, value]) => !(value instanceof Blob)));
     return previewUploads.length ? { ...fields, previewUploads } : fields;
   })();
-  const modelInputPreview = useModelInputPreview(previewVideoPrompt, previewBody, { enabled: promptFields.prompt.trim().length > 0 });
+  const modelInputPreview = useModelInputPreview(previewVideoPrompt, previewBody, { enabled: promptFields.prompt.trim().length > 0, revision: continuityRevision });
 
   const runwayCatalog = useRunwayCatalog(lane.isRunway, mode);
   // `status.connected` reflects the LEGACY mlx_video pythonPath health. BYOV
@@ -287,7 +292,7 @@ export default function VideoGen() {
         onOpenSettings={openSettings}
       />
 
-      <VideoGenBackendSwitch laneEnabled={laneEnabled} backend={lane.backend} onBackendChange={lane.handleBackendChange} />
+      <VideoGenBackendSwitch loading={lanesLoading} laneEnabled={laneEnabled} backend={lane.backend} onBackendChange={lane.handleBackendChange} />
 
       <VideoGenModeSwitch mode={mode} isRunway={lane.isRunway} rendersOffMachine={rendersOffMachine} onSelectMode={selectMode} />
 
@@ -304,6 +309,8 @@ export default function VideoGen() {
             <VideoGenPromptField promptFields={promptFields} gates={gates} modelInputPreview={modelInputPreview} />
           )}
 
+          {shot && <ShotContinuityLedger kind={shot.kind} projectId={shot.id} shotId={shot.shotId}
+            onChange={() => setContinuityRevision(revision => revision + 1)} />}
           <VideoGenPrimaryActions
             run={run}
             gates={gates}

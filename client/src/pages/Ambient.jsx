@@ -149,7 +149,7 @@ export default function Ambient() {
     // Ambient mode is a full-screen always-on display for a dim room, so it
     // stays black rather than following the theme — every layer below is white
     // text on black, and a day theme's light surface would leave it unreadable.
-    <div className={`always-dark fixed inset-0 bg-black text-white z-[9999] overflow-hidden flex flex-col ${idle ? 'cursor-none' : ''}`}>
+    <div className={`always-dark ambient-status-colors fixed inset-0 bg-black text-white z-[9999] overflow-hidden flex flex-col ${idle ? 'cursor-none' : ''}`}>
       <h1 className="sr-only">PortOS Ambient</h1>
       <header className={`absolute top-4 left-4 right-4 flex justify-between items-center z-10 transition-opacity duration-500 ${
         idle ? 'opacity-0 pointer-events-none focus-within:opacity-100 focus-within:pointer-events-auto' : 'opacity-100'
@@ -191,6 +191,7 @@ export default function Ambient() {
               deathDate={deathData.deathDate}
               size="lg"
               align="center"
+              separatorClassName="text-gray-400"
             />
             {deathData.percentComplete != null && (
               <div className="text-xs text-gray-400 mt-1">

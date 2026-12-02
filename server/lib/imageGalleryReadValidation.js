@@ -1,6 +1,6 @@
 // Zod request schemas for the image gallery read routes.
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const galleryQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(60),

@@ -14,6 +14,7 @@ import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 let tempRoot = mkdtempSync(join(tmpdir(), 'portos-asset-race-boot-'));
 const bootRoot = tempRoot;
+const metadataWorkerTracking = vi.hoisted(() => ({ delayedPaths: new Set(), entries: 0, entriesAtEighthHash: null, enabled: false }));
 
 vi.mock('../../lib/fileUtils.js', async () => {
   const actual = await vi.importActual('../../lib/fileUtils.js');
@@ -26,6 +27,17 @@ vi.mock('../instances.js', () => ({
 }));
 
 vi.mock('../../lib/peerHttpClient.js', async (importOriginal) => ({ ...(await importOriginal()), peerFetch: vi.fn() }));
+vi.mock('./peerSyncAssetMetadata.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    sha256FileCached: vi.fn(async (path) => {
+      if (metadataWorkerTracking.enabled) metadataWorkerTracking.entries += 1;
+      if (metadataWorkerTracking.delayedPaths.has(path)) await new Promise((resolve) => setTimeout(resolve, 100));
+      return actual.sha256FileCached(path);
+    }),
+  };
+});
 
 const { sha256File } = await import('../../lib/fileUtils.js');
 const { peerFetch } = await import('../../lib/peerHttpClient.js');
@@ -232,19 +244,41 @@ describe('diffAssetManifestAgainstLocal — flat-asset hash caching and bounded 
     const actual = await vi.importActual('../../lib/fileUtils.js');
     let inFlight = 0;
     let maxInFlight = 0;
+    let arrivals = 0;
+    metadataWorkerTracking.enabled = true;
+    metadataWorkerTracking.entries = 0;
+    metadataWorkerTracking.entriesAtEighthHash = null;
+    let releaseBatch;
+    const firstBatch = new Promise((resolve) => { releaseBatch = resolve; });
+    const delayedNames = new Set(['clip-05.mp3', 'clip-06.mp3', 'clip-07.mp3']);
+    for (const name of delayedNames) metadataWorkerTracking.delayedPaths.add(join(tempRoot, 'audio', name));
+    const timeout = setTimeout(releaseBatch, 1000);
     vi.mocked(sha256File).mockImplementation(async (p) => {
       inFlight += 1;
       maxInFlight = Math.max(maxInFlight, inFlight);
-      await sleep(15);
-      inFlight -= 1;
-      return actual.sha256File(p);
+      try {
+        arrivals += 1;
+        if (arrivals === 8) {
+          metadataWorkerTracking.entriesAtEighthHash = metadataWorkerTracking.entries;
+          releaseBatch();
+        }
+        await firstBatch;
+        return await actual.sha256File(p);
+      } finally {
+        inFlight -= 1;
+      }
     });
 
     try {
       const missing = await diffAssetManifestAgainstLocal(manifest);
       expect(missing.map((e) => e.filename)).toEqual(manifest.map((e) => e.filename));
+      expect(metadataWorkerTracking.entriesAtEighthHash).toBe(8);
       expect(maxInFlight).toBe(8);
     } finally {
+      releaseBatch();
+      clearTimeout(timeout);
+      for (const name of delayedNames) metadataWorkerTracking.delayedPaths.delete(join(tempRoot, 'audio', name));
+      metadataWorkerTracking.enabled = false;
       vi.mocked(sha256File).mockImplementation(actual.sha256File);
     }
   });

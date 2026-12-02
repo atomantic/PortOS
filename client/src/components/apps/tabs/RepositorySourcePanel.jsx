@@ -16,6 +16,7 @@ import {
   primaryRepositorySource,
   repositoryForkDiverged,
   repositoryForkNeedsSync,
+  repositoryUpdateNeedsForkSync,
   repositoryForkPushable,
 } from '../../../lib/managedAppSources';
 import BrailleSpinner from '../../BrailleSpinner';
@@ -41,10 +42,11 @@ function sourceStatus(source) {
   if (source.origin?.hasOrigin && source.origin.isUpstream == null) {
     return { tone: 'unknown', label: 'Upstream check unavailable' };
   }
-  if (source.origin?.isFork && source.forkVsUpstream?.available === false) {
+  if (source.origin?.isFork && source.forkVsUpstream?.available === false
+    && (source.id !== 'primary' || repositoryForkPushable(source))) {
     return { tone: 'unknown', label: 'Upstream check unavailable' };
   }
-  if (source.forkVsUpstream?.state === 'diverged') {
+  if (repositoryForkPushable(source) && source.forkVsUpstream?.state === 'diverged') {
     return { tone: 'error', label: 'Fork diverged' };
   }
   // A fork PortOS may fast-forward is actionable drift; one it can only read is
@@ -64,6 +66,10 @@ function sourceStatus(source) {
   if (source.localVsOrigin?.state === 'diverged') {
     return { tone: 'error', label: 'Checkout diverged' };
   }
+  if (source.forkSyncable && source.runtimeBranchVsFork?.behind > 0) {
+    const { target, source: forkBranch, behind } = source.runtimeBranchVsFork;
+    return { tone: 'attention', label: `${target} is ${behind} behind ${forkBranch}` };
+  }
   if ((source.localVsOrigin?.ahead || 0) > 0) {
     return { tone: 'attention', label: `Checkout ${source.localVsOrigin.ahead} ahead` };
   }
@@ -80,7 +86,8 @@ function RepositoryCard({ source }) {
   const upstreamName = source.upstream?.fullName || 'canonical upstream';
   const local = source.localVsOrigin;
   const fork = source.forkVsUpstream;
-  const unsyncable = describeForkUnsyncable(source);
+  const showForkComparison = !isPrimary || repositoryForkPushable(source);
+  const unsyncable = showForkComparison ? describeForkUnsyncable(source) : null;
 
   return (
     <section className="rounded-xl border border-port-border bg-port-bg/50 p-4" data-testid={`repository-source-${source.id}`}>
@@ -129,7 +136,7 @@ function RepositoryCard({ source }) {
               Local checkout is {countText(local.behind, 'commit')} behind and {countText(local.ahead, 'commit')} ahead of {originName}.
             </p>
           )}
-          {fork?.available && (fork.ahead > 0 || fork.behind > 0) && (
+          {showForkComparison && fork?.available && (fork.ahead > 0 || fork.behind > 0) && (
             <p className={`text-xs ${fork.state === 'diverged' ? 'text-port-error' : 'text-gray-400'}`}>
               Fork is {countText(fork.behind, 'commit')} behind and {countText(fork.ahead, 'commit')} ahead of {upstreamName}.
             </p>
@@ -146,7 +153,7 @@ function RepositoryCard({ source }) {
               {source.upstreamError}; it is checked again on the next refresh.
             </p>
           )}
-          {fork?.error && (
+          {showForkComparison && fork?.error && (
             <p role="status" className="flex items-start gap-1.5 text-xs text-port-warning">
               <AlertTriangle size={13} className="mt-0.5 shrink-0" />
               {fork.error}; fork freshness is unknown.
@@ -241,11 +248,12 @@ export default function RepositorySourcePanel({ appId, appName, onUpdated, refre
   const primary = primaryRepositorySource(sources);
   const companions = sources.filter((source) => source !== primary);
   const forkDiverged = repositoryForkDiverged(primary);
-  const forkNeedsSync = repositoryForkNeedsSync(primary);
+  const forkNeedsSync = repositoryUpdateNeedsForkSync(primary);
+  const runtimeBranch = primary?.runtimeBranchVsFork;
   const remoteStale = sources.some((source) => !source.remoteFresh);
   const upstreamUnknown = sources.some((source) => (
     (source.origin?.hasOrigin && source.origin.isUpstream == null)
-    || (source.origin?.isFork && source.forkVsUpstream?.available === false)
+    || (source.origin?.isFork && (source !== primary || repositoryForkPushable(source)) && source.forkVsUpstream?.available === false)
   ));
   const remoteUnknown = remoteStale || upstreamUnknown;
   const canUpdate = sources.every((source) => source.present) && status?.updatePullsAll;
@@ -467,6 +475,7 @@ export default function RepositorySourcePanel({ appId, appName, onUpdated, refre
           <p className="text-sm text-gray-300">This managed update will:</p>
           <ul className="ml-4 list-disc space-y-1.5 text-sm text-gray-400">
             {updateIntent?.syncFork && <li>Fast-forward the origin fork from canonical upstream without forcing</li>}
+            {updateIntent?.syncFork && runtimeBranch && <li>Merge {runtimeBranch.source} into {runtimeBranch.target} on the GitHub fork. If GitHub refuses, stop without changing the checkout.</li>}
             <li>Pull the application checkout from its configured origin</li>
             {companions.length > 0 && <li>Pull {companions.length} independent companion checkout{companions.length === 1 ? '' : 's'}</li>}
             <li>Install dependencies and run the app&apos;s setup script when configured</li>

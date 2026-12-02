@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vites
 import { registerLateBoundService } from '../lib/lateBoundServices.js';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
+import { sendErrorResponse } from '../lib/errorHandler.js';
 
 registerLateBoundService('eidoverse', () => import('../services/eidoverse.js'));
 registerLateBoundService('eidoverseRuntime', () => import('../services/eidoverseRuntime.js'));
@@ -529,6 +530,22 @@ describe('Settings routes — instance feature participation', () => {
     expect(assertEidoverseInstalled).toHaveBeenCalledOnce();
     expect(ensureEidoverseHost).toHaveBeenCalledOnce();
     expect(res.body).toEqual({ running: true, protocol: 'https', port: 5563 });
+  });
+
+  it.each([
+    [{ status: 'waiting restart' }, 'EIDOVERSE_RUNTIME_EXITING', /exiting on start.*PM2 error log/],
+    [{ status: 'online' }, 'EIDOVERSE_NOT_READY', /did not become ready in time/],
+  ])('explains a host readiness timeout with PM2 state %j', async (runtime, code, error) => {
+    const { createEidoverseHost } = await vi.importActual('../services/eidoverseHost.js');
+    const host = createEidoverseHost({ readRuntime: async () => runtime });
+    vi.mocked(ensureEidoverseHost).mockImplementationOnce(() => host.waitUntilReady({ attempts: 0 }));
+    const app = buildApp();
+    app.use((err, _req, res, _next) => sendErrorResponse(res, err));
+
+    const res = await request(app).post('/api/settings/features/eidoverse/host');
+
+    expect(res.status).toBe(503);
+    expect(res.body).toMatchObject({ code, error: expect.stringMatching(error) });
   });
 
   it('rejects a non-GitHub Worlds repository', async () => {

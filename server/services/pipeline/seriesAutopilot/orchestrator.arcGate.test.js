@@ -353,7 +353,7 @@ describe('autopilot conductor', () => {
     expect(arcSpies.restoreArcState).toHaveBeenCalledWith(
       seriesId,
       await arcSpies.snapshotArcState.mock.results[0].value,
-      { episodeEdits: [] },
+      { episodeEdits: [], seriesWrites: [] },
     );
     // The corrective pass is handed the CHECKPOINT's findings (what the restored
     // plan actually has) plus the rejected attempt's own findings to steer away
@@ -761,7 +761,7 @@ describe('autopilot conductor', () => {
     expect(arcSpies.restoreArcState).toHaveBeenCalledWith(
       seriesId,
       await arcSpies.snapshotArcState.mock.results[0].value,
-      { episodeEdits: [{ issueId: 'i1', idea: { input: 'rewritten', output: '', status: 'empty' } }] },
+      { episodeEdits: [{ issueId: 'i1', idea: { input: 'rewritten', output: '', status: 'empty' } }], seriesWrites: [] },
     );
     const last = autopilot.__testing.runs.get(seriesId)?.lastPayload;
     expect(last?.pauseKind).toBe('regression');
@@ -795,7 +795,7 @@ describe('autopilot conductor', () => {
     expect(arcSpies.restoreArcState).toHaveBeenCalledWith(
       seriesId,
       await arcSpies.snapshotArcState.mock.results[0].value,
-      { episodeEdits: [] },
+      { episodeEdits: [], seriesWrites: [] },
     );
     const last = autopilot.__testing.runs.get(seriesId)?.lastPayload;
     expect(last?.pauseKind).toBe('regression');
@@ -835,7 +835,7 @@ describe('autopilot conductor', () => {
     // (none here) moves the store on and forces a fresh one. The corrective pass
     // still rewinds to the checkpoint it already holds.
     expect(arcSpies.snapshotArcState).toHaveBeenCalledTimes(3);
-    expect(arcSpies.restoreArcState).toHaveBeenCalledWith(seriesId, bestSnapshot, { episodeEdits: [] });
+    expect(arcSpies.restoreArcState).toHaveBeenCalledWith(seriesId, bestSnapshot, { episodeEdits: [], seriesWrites: [] });
     const last = autopilot.__testing.runs.get(seriesId)?.lastPayload;
     expect(last?.pauseKind).toBe('regression');
     expect(last?.reason).toMatch(/best verified 2-finding state/);
@@ -1082,7 +1082,7 @@ describe('autopilot conductor', () => {
 
     const last = autopilot.__testing.runs.get(seriesId)?.lastPayload;
     expect(last?.pauseKind).toBe('regression');
-    expect(arcSpies.restoreArcState).toHaveBeenCalledWith(seriesId, bestSnapshot, { episodeEdits: [] });
+    expect(arcSpies.restoreArcState).toHaveBeenCalledWith(seriesId, bestSnapshot, { episodeEdits: [], seriesWrites: [] });
     expect(last?.residualFindings).toEqual(rounds[0]);
     expect(last?.discardedFindings).toEqual(rounds[1]);
   });

@@ -3,11 +3,12 @@
  * `ai_connections` rows and `serviceDefinitions.js`.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { harnessById } from './providerHarnesses.js';
 import { CONNECTION_CREDENTIAL_ENV_VARS } from './providerConnections.js';
 import { connectionDtoSchema, connectionHasCredentials, toConnectionDto } from './providerGraphRecords.js';
 import { isNonBlankStr } from '../textUtils.js';
+import { collapseSplashModelAliases } from '../splashRuntime.js';
 import {
   CATALOG_STRATEGIES,
   SERVICE_FAMILIES,
@@ -314,6 +315,7 @@ export function toServiceDto(connection, { bindingCount = 0, credentialSource = 
   const resolved = definition === undefined ? (base.definitionId ? serviceDefinitionById(base.definitionId) : null) : definition;
   return serviceDtoSchema.parse({
     ...base,
+    ...(resolved?.id === 'splash' ? { catalog: { ...base.catalog, models: collapseSplashModelAliases(base.catalog.models) } } : {}),
     definition: resolved ? presentServiceDefinition(resolved) : null,
     credentialSource,
     bindingCount,

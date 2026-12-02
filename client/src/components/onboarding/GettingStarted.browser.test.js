@@ -25,14 +25,24 @@ describe.skipIf(!chrome)('dashboard and permanent setup guide', () => {
             return `
               import React from 'react';
               import { createRoot } from 'react-dom/client';
-              import { MemoryRouter, Routes, Route } from '/src/lib/router/index.js';
+              import { Link, MemoryRouter, Routes, Route } from '/src/lib/router/index.js';
               import FirstRunCard from '/src/components/onboarding/FirstRunCard.jsx';
+              import PasswordRiskWarning from '/src/components/PasswordRiskWarning.jsx';
+              import Drawer from '/src/components/Drawer.jsx';
+              import Modal from '/src/components/ui/Modal.jsx';
               import GettingStarted from '/src/components/onboarding/GettingStarted.jsx';
               import '/src/index.css';
               const h = React.createElement;
-              createRoot(document.querySelector('#root')).render(h(MemoryRouter, { initialEntries: [new URLSearchParams(location.search).get('at') || '/'] }, h(Routes, null,
-                h(Route, { path: '/', element: h(FirstRunCard) }),
-                h(Route, { path: '/capabilities', element: h(GettingStarted) }))));
+              const at = new URLSearchParams(location.search).get('at') || '/';
+              createRoot(document.querySelector('#root')).render(h(MemoryRouter, { initialEntries: [at] },
+                h(PasswordRiskWarning, null, h(Routes, null,
+                  h(Route, { path: '/', element: h(FirstRunCard) }),
+                  h(Route, { path: '/capabilities', element: h(GettingStarted) }),
+                  h(Route, { path: '/settings/security', element: h(Link, { to: '/' }, 'Back to dashboard') }),
+                  h(Route, { path: '/music-video', element: h(Drawer, { open: at.endsWith('?new=project'),
+                    title: 'New music video', onClose: () => {} }) }),
+                  h(Route, { path: '/route-modal', element: h(Modal, { open: true, ariaLabel: 'Route modal',
+                    zIndexClassName: 'z-[9999]' }, h('button', null, 'Route action')) })))));
             `;
           },
           configureServer(vite) {
@@ -47,6 +57,122 @@ describe.skipIf(!chrome)('dashboard and permanent setup guide', () => {
   }, BROWSER_FIXTURE_STARTUP_MS);
   afterAll(() => fixture?.close());
 
+  it.each([
+    { width: 1440, height: 900, enabled: true },
+    { width: 390, height: 844, enabled: false },
+  ])('shows an opaque, scrollable welcome at $width px (password enabled: $enabled)', async ({ width, height, enabled }) => {
+    const page = await fixture.browser.newPage({ viewport: { width, height } });
+    const recipes = Array.from({ length: 16 }, (_, index) => ({
+      id: `recipe-${index}`, revision: 1, title: `Recipe ${index}`, proactive: true, state: 'not_set_up',
+    }));
+    const presentations = [];
+    let finishPasswordCheck;
+    const passwordCheck = new Promise(resolve => { finishPasswordCheck = resolve; });
+    try {
+      await page.route('**/api/**', async route => {
+        const { pathname: path, search } = new URL(route.request().url());
+        let body = {};
+        if (path.endsWith('/password-risk')) {
+          await passwordCheck;
+          body = { enabled, revision: 'fixture' };
+        }
+        if (path.endsWith('/present')) {
+          presentations.push('reserved');
+          body = { welcome: true, suggestions: [], presentationId: 'welcome' };
+        }
+        if (path.endsWith('/presented')) presentations.push(route.request().postDataJSON().presentationId);
+        if (path.endsWith('/getting-started')) body = { welcome: search === '?dashboard=1', recipes };
+        await route.fulfill({ json: body });
+      });
+      const checking = page.waitForRequest(request => request.url().endsWith('/password-risk'));
+      await page.goto(`${fixture.origin}setup-test`);
+      await checking;
+      expect(await page.getByRole('dialog').count()).toBe(0);
+      expect(presentations).toEqual([]);
+      const acknowledged = page.waitForResponse(response => response.url().endsWith('/presented'));
+      finishPasswordCheck();
+      const warning = page.getByRole('dialog', { name: /Protect this PortOS host/ });
+      if (!enabled) {
+        await warning.waitFor();
+        expect(await page.getByRole('dialog').count()).toBe(1);
+        await page.getByRole('button', { name: 'Getting started' }).waitFor();
+        expect(presentations).toEqual([]);
+        await warning.getByRole('checkbox').check();
+        await warning.getByRole('button', { name: 'Accept risk and dismiss' }).click();
+      }
+
+      const welcome = page.getByRole('dialog', { name: 'Getting started' });
+      await welcome.getByRole('heading', { name: 'Recipe 15' }).waitFor();
+      await acknowledged;
+      expect(presentations).toEqual(['reserved', 'welcome']);
+      expect(await page.getByRole('dialog').count()).toBe(1);
+      const panel = await welcome.evaluate(el => {
+        document.documentElement.dataset.portTheme = 'fixture';
+        document.documentElement.style.setProperty('--port-card-alpha', '0.2');
+        const style = getComputedStyle(el);
+        el.scrollTop = el.scrollHeight;
+        return { background: style.backgroundColor, border: style.borderTopWidth, scrollTop: el.scrollTop,
+          height: el.getBoundingClientRect().height };
+      });
+      expect(panel.background).toMatch(/^rgb\(/);
+      expect(panel.border).toBe('1px');
+      expect(panel.scrollTop).toBeGreaterThan(0);
+      expect(panel.height).toBeLessThan(height);
+    } finally {
+      finishPasswordCheck();
+      await page.close();
+    }
+  }, 30000);
+
+  it('offers the welcome on return from password setup', async () => {
+    const page = await fixture.browser.newPage();
+    let enabled = false;
+    let reserved = false;
+    try {
+      await page.route('**/api/**', async route => {
+        const { pathname, search } = new URL(route.request().url());
+        let body = {};
+        if (pathname.endsWith('/password-risk')) body = { enabled, revision: 'fixture' };
+        if (pathname.endsWith('/getting-started')) body = { welcome: search === '?dashboard=1', recipes: [] };
+        if (pathname.endsWith('/present')) {
+          body = { welcome: !reserved, suggestions: [], presentationId: 'welcome' };
+          reserved = true;
+        }
+        await route.fulfill({ json: body });
+      });
+      await page.goto(`${fixture.origin}setup-test`);
+      await page.getByRole('button', { name: 'Getting started' }).waitFor();
+      expect(reserved).toBe(false);
+      await page.getByRole('link', { name: 'Set a PortOS password' }).click();
+      enabled = true;
+      await page.evaluate(() => window.dispatchEvent(new Event('portos:auth-changed')));
+      await page.getByRole('link', { name: 'Back to dashboard' }).click();
+      await page.getByRole('dialog', { name: 'Getting started' }).waitFor();
+    } finally { await page.close(); }
+  }, 30000);
+
+  it.each([
+    ['/music-video?new=project', 'New music video'],
+    ['/route-modal', 'Route modal'],
+  ])('lets the password warning take pointer and keyboard input over %s', async (routePath, name) => {
+    const page = await fixture.browser.newPage({ viewport: { width: 390, height: 844 } });
+    try {
+      await page.route('**/api/auth/password-risk', route => route.fulfill({ json: { enabled: false, revision: 'fixture' } }));
+      await page.goto(`${fixture.origin}setup-test?at=${encodeURIComponent(routePath)}`);
+      const routeOverlay = page.getByRole('dialog', { name });
+      const warning = page.getByRole('dialog', { name: /Protect this PortOS host/ });
+      await routeOverlay.waitFor();
+      const checkbox = warning.getByRole('checkbox');
+      await checkbox.click();
+      await page.keyboard.press('Tab');
+      expect(await warning.getByRole('link').evaluate(el => el === document.activeElement)).toBe(true);
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Enter');
+      await warning.waitFor({ state: 'hidden' });
+      expect(await routeOverlay.isVisible()).toBe(true);
+    } finally { await page.close(); }
+  }, 30000);
+
   it.each([375, 1200])('supports keyboard dismissal, Later, decline and explicit reopen at %i px', async width => {
     const page = await fixture.browser.newPage({ viewport: { width, height: 800 } });
     page.setDefaultTimeout(8000);
@@ -56,7 +182,7 @@ describe.skipIf(!chrome)('dashboard and permanent setup guide', () => {
       await page.route('**/api/**', async route => {
         const request = route.request();
         const path = new URL(request.url()).pathname;
-        let body = {};
+        let body = path.endsWith('/password-risk') ? { enabled: true } : {};
         if (path.endsWith('/getting-started')) body = { welcome: false, recipes: [
           { id: 'local-coding', revision: 1, proactive: true, group: 'Local coding', state: 'not_set_up', title: 'Run AI locally', decision, suggest: !decision },
           { id: 'voice-avatar', revision: 1, group: 'Voice', route: '/voice/call', state: 'configured', title: 'Animated avatar', decision: null, suggest: false },

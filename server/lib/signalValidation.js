@@ -1,5 +1,5 @@
 /** Request schemas for Signal conversation browsing and privacy mutations. */
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 const handle = z.string().trim().min(1).max(200);
 const conversationId = z.string().trim().min(1).max(1000);

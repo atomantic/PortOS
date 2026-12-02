@@ -15,6 +15,7 @@ import { createRecordStoreBackendSelector, POSTGRES_SETUP_HINT } from '../../lib
 import { withMusicMutation, musicMutationClient, afterMusicCommit } from '../musicMembershipMutation.js';
 import { emitRecordUpdated, emitRecordDeleted, autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';
 import { makeRender as makeRenderLogic } from './logic.js';
+import { invalidateProjectCards } from '../musicVideo/projectCardCache.js';
 
 export {
   TITLE_MAX,
@@ -106,7 +107,10 @@ function announceNewTrack(id) {
 export async function createTrack(input) {
   return withMusicMutation(async () => {
     const track = await (await selectBackend()).createTrack(input, { client: musicMutationClient() });
-    afterMusicCommit(() => announceNewTrack(track.id));
+    afterMusicCommit(() => {
+      invalidateProjectCards();
+      announceNewTrack(track.id);
+    });
     return track;
   });
 }
@@ -114,7 +118,10 @@ export async function createTrack(input) {
 export async function updateTrack(id, patch) {
   return withMusicMutation(async () => {
     const next = await (await selectBackend()).updateTrack(id, patch, { client: musicMutationClient() });
-    afterMusicCommit(() => emitRecordUpdated('track', next.id));
+    afterMusicCommit(() => {
+      if (patch.audioFilename !== undefined) invalidateProjectCards();
+      emitRecordUpdated('track', next.id);
+    });
     return next;
   });
 }
@@ -122,16 +129,21 @@ export async function updateTrack(id, patch) {
 export async function deleteTrack(id) {
   return withMusicMutation(async () => {
     const result = await (await selectBackend()).deleteTrack(id, { client: musicMutationClient() });
-    afterMusicCommit(() => emitRecordDeleted('track', result.id));
+    afterMusicCommit(() => {
+      invalidateProjectCards();
+      emitRecordDeleted('track', result.id);
+    });
     return result;
   });
 }
 
 /** Merge an incoming batch of track records from a peer (LWW, tombstone-aware). */
 export async function mergeTracksFromSync(remoteTracks, options = {}) {
-  return withMusicMutation(async () => (await selectBackend()).mergeTracksFromSync(remoteTracks, {
-    ...options, client: musicMutationClient(),
-  }));
+  return withMusicMutation(async () => {
+    const result = await (await selectBackend()).mergeTracksFromSync(remoteTracks, { ...options, client: musicMutationClient() });
+    if (result.applied) afterMusicCommit(() => invalidateProjectCards());
+    return result;
+  });
 }
 
 /** Hard-remove track tombstones older than the cutoff (called by tombstone GC). */

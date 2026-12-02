@@ -197,7 +197,7 @@ export async function updateCompletionReceipt(agentId, update, { preserveResult 
     if (state.agents[agentId]) { state.agents[agentId] = updated; await saveState(state, { changedAgentIds: [agentId] }); }
     cosEvents.emit('agent:updated', updated);
     return true;
-  }));
+  }, 'updateCompletionReceipt'));
 }
 
 /** An archived completed run's audit receipt; the execution verdict is unchanged. */
@@ -231,6 +231,20 @@ export async function recordCompletionCleanup(agentId, startedAt, patch) {
     }
     return { ...metadata, completionCleanup };
   });
+  return saved && matched;
+}
+
+/** Change both audit receipts together, without changing execution or delivery. */
+export async function recordCompletionAuditState(expected, { cleanup, verification }) {
+  let matched = false;
+  const saved = await updateCompletionReceipt(expected.id || expected.agentId, (metadata, agent) => {
+    if (agent.startedAt !== expected.startedAt || !isDeepStrictEqual(metadata, expected.metadata)) return metadata;
+    matched = true;
+    return { ...metadata,
+      ...(cleanup && { completionCleanup: { ...metadata.completionCleanup, ...cleanup } }),
+      ...(verification && { repoStateVerification: { ...metadata.repoStateVerification, ...verification } }),
+    };
+  }, { preserveResult: true });
   return saved && matched;
 }
 
@@ -295,8 +309,12 @@ export async function settleAbsentTaskCompletion(agentId, expected) {
       || keys.some(key => !isDeepStrictEqual(metadata[key], expected.metadata?.[key]))
       || await getTaskById(agent.taskId)) return metadata;
     const prior = metadata.completionCleanup;
-    if (prior?.version !== COMPLETION_RECEIPT_VERSION || !prior.replay
-      || (successfulAudit ? prior.status !== 'completed' || prior.stages?.[COMPLETION_STAGE.WORKTREE]?.status !== 'done' : prior.status !== 'pending')) return metadata;
+    if (prior?.version !== COMPLETION_RECEIPT_VERSION || !prior.replay) return metadata;
+    const worktree = prior.stages?.[COMPLETION_STAGE.WORKTREE]?.status;
+    const eligible = successfulAudit
+      ? (prior.status === 'completed' && worktree === 'done') || (prior.status === 'pending' && worktree === 'held')
+      : prior.status === 'pending';
+    if (!eligible) return metadata;
     const stages = { ...prior.stages, [COMPLETION_STAGE.WORKTREE]: verifiedRepositoryWorktreeStage() };
     if (!completionStagesDone(stages)) return metadata;
     const { context: _context, replay: _replay, ...ledger } = prior;

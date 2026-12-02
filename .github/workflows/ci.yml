@@ -76,7 +76,6 @@ jobs:
       server_shards: ${{ steps.plan.outputs.server_shards }}
       client_shards: ${{ steps.plan.outputs.client_shards }}
       browser_shards: ${{ steps.plan.outputs.browser_shards }}
-      windows_shards: ${{ steps.plan.outputs.windows_shards }}
       # The DB job's `services:` image cannot run a script, so it reads the
       # reference docker-compose.yml pins through this job's output.
       db_image: ${{ steps.db-image.outputs.image }}
@@ -206,15 +205,20 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/ctc-venv
-          key: ctc-venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ml/requirements/requirements-acestep-mlx.txt') }}
+          key: ctc-venv-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/ml/requirements/requirements-lyric-align.lock.txt') }}
 
       - name: Provide numpy for the CTC Viterbi tests
         if: steps.ctc-selection.outputs.required == 'true'
         run: |
           if [ "${{ steps.ctc-venv-cache.outputs.cache-hit }}" != "true" ]; then
-            pin="$(grep -m1 -E '^numpy==' scripts/ml/requirements/requirements-acestep-mlx.txt)"
+            awk '/^numpy==/ { if (collecting) print stanza; stanza = $0; collecting = 1; found = 1; next }
+              collecting && /^    --hash=/ { stanza = stanza "\n" $0; next }
+              collecting { print stanza; stanza = ""; collecting = 0 }
+              END { if (collecting) print stanza; if (!found) exit 1 }' \
+              scripts/ml/requirements/requirements-lyric-align.lock.txt > "$RUNNER_TEMP/ctc-numpy.lock.txt"
+            test -s "$RUNNER_TEMP/ctc-numpy.lock.txt"
             python3 -m venv "$RUNNER_TEMP/ctc-venv"
-            "$RUNNER_TEMP/ctc-venv/bin/python" -m pip install --quiet "$pin"
+            "$RUNNER_TEMP/ctc-venv/bin/python" -m pip install --quiet --disable-pip-version-check --require-hashes --no-deps --only-binary :all: -r "$RUNNER_TEMP/ctc-numpy.lock.txt"
           fi
           "$RUNNER_TEMP/ctc-venv/bin/python" -I -c 'import numpy'
           echo "PORTOS_TEST_PYTHON=$RUNNER_TEMP/ctc-venv/bin/python" >> "$GITHUB_ENV"
@@ -242,9 +246,8 @@ jobs:
           CI_EXPECT_SLASHDO_SUBMODULE: ${{ fromJSON(needs.impact.outputs.plan).slashdo }}
           # The always-run guards' time budget (each structural guard runner's checks,
           # and every other always-run file whole) fails the run only on the
-          # twice-daily schedule or an explicit manual reproduction. PR, push,
-          # release and ordinary manual runs report a warning.
-          CI_GUARD_BUDGET: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.enforce_guard_budget)) && 'enforce' || 'report' }}
+          # twice-daily schedule or an explicit manual reproduction.
+          CI_GUARD_BUDGET: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.enforce_guard_budget)) && 'enforce' || '' }}
           # Keep successful-test output signal-dense. Developers can reproduce
           # locally without this flag when assertion context needs app logs.
           PORTOS_TEST_QUIET: 1
@@ -720,18 +723,12 @@ jobs:
 
   windows-server:
     # Native CLI/TUI, process and filesystem contracts; application suites run
-    # in the primary server/client jobs. The planner emits one Windows runner.
+    # in the primary server/client jobs.
     name: Windows native contracts
     needs: impact
     if: fromJSON(needs.impact.outputs.plan).windows
     runs-on: windows-latest
     timeout-minutes: 40
-    strategy:
-      # A failing shard must not cancel its siblings: "Re-run failed jobs"
-      # then repeats only the red shard instead of the whole matrix.
-      fail-fast: false
-      matrix:
-        shard: ${{ fromJSON(needs.impact.outputs.windows_shards) }}
     permissions:
       contents: read
     steps:
@@ -747,7 +744,7 @@ jobs:
       - uses: ./.github/actions/setup-server
       - uses: ./.github/actions/server-vitest-cache
         with:
-          vitest-key-suffix: -${{ matrix.shard }}of${{ strategy.job-total }}
+          vitest-key-suffix: -1of1
 
       - name: Check server entry-point syntax
         run: node --check server/index.js
@@ -755,12 +752,12 @@ jobs:
       # The server contracts cover native Vitest launch and DB config discovery.
       # Exercise the client config imports once when this plan also builds the UI.
       - uses: ./.github/actions/setup-client
-        if: matrix.shard == 1 && fromJSON(needs.impact.outputs.plan).build
+        if: fromJSON(needs.impact.outputs.plan).build
         with:
           setup-node: 'false'
 
       - name: Check client config loading on Windows
-        if: matrix.shard == 1 && fromJSON(needs.impact.outputs.plan).build
+        if: fromJSON(needs.impact.outputs.plan).build
         env:
           PORTOS_CI_MAX_WORKERS: 2
         run: npm run test:ci --prefix client -- src/test/viteBuildOutDir.test.js src/test/workspaceTests.test.js
@@ -771,28 +768,25 @@ jobs:
         uses: ./.github/actions/test-memo
         with:
           suite: windows-server
-          partition: windows-server-${{ matrix.shard }}of${{ strategy.job-total }}
+          partition: windows-server-1of1
 
       - name: Run server tests on Windows
         id: windows-tests
         # A step timeout FAILS the step (log kept, `if: failure()` reporting
         # runs); the job-level timeout would cancel the job and lose the log
-        # (#10415). Scoped runs finish in a few minutes. A full shard has been
-        # observed still passing tests at 15 minutes, so keep headroom under
-        # the 40-minute job budget. The step timeout alone did not end a hung
-        # run on 2026-11-24 and the log was lost, so the launcher also bounds
-        # itself with PORTOS_CI_TEST_DEADLINE_MINUTES below (#18636); this
-        # timeout stays as the outer fallback.
+        # (#10415). The full inventory has been observed still passing tests
+        # at 15 minutes, so keep headroom under
+        # the 40-minute job budget. The independent watchdog allows 22 minutes
+        # for the launcher, including its own 20-minute deadline and cleanup.
         timeout-minutes: 25
         env:
           PORTOS_TEST_MEMO_DIR: ${{ runner.temp }}/portos-test-memo
           PORTOS_CI_DIAGNOSTICS_DIR: ${{ runner.temp }}/portos-ci-diagnostics
           PORTOS_CI_OBSERVE_VITEST: 1
           # Outside the launcher's disposable temp root; recoverable after exit.
-          CI_TEST_MODE: ${{ fromJSON(needs.impact.outputs.plan).windows_mode }}
+          CI_TEST_MODE: files
           CI_TEST_FILES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).windows_files) }}
-          CI_TEST_SOURCES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).windows_sources) }}
-          CI_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          CI_SHARD: 1/1
           PORTOS_TEST_QUIET: 1
           PGPASSWORD: portos
           # Windows runners lose Vitest workers at startup with 0xC0000142
@@ -802,7 +796,7 @@ jobs:
           PORTOS_NATIVE_TRASH_SMOKE: 1
           # The launcher ends its own test tree and prints the log at this wall-clock deadline (#18636), below the outer limit.
           PORTOS_CI_TEST_DEADLINE_MINUTES: 20
-        run: node scripts/run-ci-tests.js server
+        run: node scripts/watch-ci-tests.js server
 
       - name: Save the test memo
         if: steps.windows-tests.outcome == 'success' && steps.windows-tests.outputs.memo-written == 'true' && github.event_name != 'pull_request'
@@ -1181,7 +1175,7 @@ jobs:
     # cannot supply the release-reuse marker, and neither can a push whose
     # native jobs were gated on its diff (native_gated). A manual cold smoke
     # run also omits browser fidelity and cannot certify full coverage.
-    if: always() && needs.impact.result == 'success' && fromJSON(needs.impact.outputs.plan).full && fromJSON(needs.impact.outputs.plan).windows_mode == 'files' && !fromJSON(needs.impact.outputs.plan).native_gated && (github.event_name != 'pull_request' || github.base_ref == 'release' || inputs.full == true) && !(github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-smoke')
+    if: always() && needs.impact.result == 'success' && fromJSON(needs.impact.outputs.plan).full && fromJSON(needs.impact.outputs.plan).windows && !fromJSON(needs.impact.outputs.plan).native_gated && (github.event_name != 'pull_request' || github.base_ref == 'release' || inputs.full == true) && !(github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-smoke')
     needs: [impact, gate]
     runs-on: ubuntu-latest
     timeout-minutes: 10

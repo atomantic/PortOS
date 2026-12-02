@@ -59,8 +59,46 @@ let quiesced = false
 const eventHistory = []
 const MAX_HISTORY = 500
 
-// Maximum iterations for cron search loop (2 years in minutes, matches maxDate window)
+// Maximum number of minute slots in the cron search, even in a leap-year window.
 const MAX_CRON_ITERATIONS = 1051920
+
+const MINUTE_MS = 60_000
+// Treat clock shifts under three hours as DST, leaving larger zone changes alone.
+const DST_WINDOW_MS = 3 * 60 * MINUTE_MS
+
+// Encode wall-clock fields as UTC so clock differences include date rollovers.
+function localWallTime(parts) {
+  return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute)
+}
+
+function localWallTimeAt(instant, timezone) {
+  return localWallTime(getLocalParts(new Date(instant), timezone))
+}
+
+function firstWallTimeOccurrence(instant, wallTime, timezone) {
+  // Try the offset from before any recent clock change. The round trip
+  // distinguishes a repeated minute from an ordinary minute after a change.
+  const probe = instant - DST_WINDOW_MS
+  const earlier = wallTime - (localWallTimeAt(probe, timezone) - probe)
+  return earlier < instant && earlier > probe && localWallTimeAt(earlier, timezone) === wallTime
+    ? earlier
+    : instant
+}
+
+function matchesSkippedMinute(instant, local, timezone, hourExpr, minuteExpr) {
+  const skipped = localWallTime(local) - localWallTimeAt(instant - MINUTE_MS, timezone) - MINUTE_MS
+  if (skipped <= 0 || skipped >= DST_WINDOW_MS) return false
+
+  const minuteOfDay = local.hour * 60 + local.minute
+  // Only replay skipped minutes on this local date. A date-line jump or a
+  // skipped minute on the preceding date does not create slots on this day.
+  const start = Math.max(0, minuteOfDay - skipped / MINUTE_MS)
+  for (let minute = start; minute < minuteOfDay; minute += 1) {
+    if (matchesCronField(Math.floor(minute / 60), hourExpr, 0) &&
+        matchesCronField(minute % 60, minuteExpr, 0)) return true
+  }
+  return false
+}
 
 /**
  * Walk a cron expression in either direction until a matching minute is found.
@@ -99,31 +137,30 @@ function walkCron(cronExpr, from = new Date(), timezone = 'UTC', { stepMs, until
 
   const direction = Math.sign(stepMs)
   const cursor = new Date(from)
-  cursor.setSeconds(0, 0)
-  if (direction > 0) cursor.setMinutes(cursor.getMinutes() + 1)
+  cursor.setUTCSeconds(0, 0)
+  if (direction > 0) cursor.setTime(cursor.getTime() + MINUTE_MS)
 
   const boundary = new Date(from)
   boundary.setFullYear(boundary.getFullYear() + (direction > 0 ? 2 : -2))
   const maxDate = direction > 0 && until instanceof Date && until < boundary ? until : boundary
+  // Keep the original minute budget as a time bound so skipping slots cannot
+  // extend the search when two calendar years exceed that budget.
+  const minuteLimit = cursor.getTime() + stepMs * MAX_CRON_ITERATIONS
+  const limit = direction > 0 ? Math.min(+maxDate, minuteLimit) : Math.max(+maxDate, minuteLimit)
 
   // 'UTC' reads UTC fields; host-local getters would make a UTC cron fire at
   // the host's wall-clock time on any non-UTC machine (#14461).
   const isUtc = timezone === 'UTC'
+  const fixedLocalTime = !isUtc && !hourExpr.includes('*')
 
-  let iterations = 0
-  while (direction > 0 ? cursor < maxDate : cursor > maxDate) {
-    if (++iterations > MAX_CRON_ITERATIONS) {
-      console.error(`❌ Cron search exceeded ${MAX_CRON_ITERATIONS} iterations for: ${cronExpr}`)
-      return null
-    }
-
-    let month, day, dow, hour, minute
+  while (direction > 0 ? cursor.getTime() < limit : cursor.getTime() > limit) {
+    let local, month, day, dow, hour, minute
     if (isUtc) {
       month = cursor.getUTCMonth() + 1; day = cursor.getUTCDate(); dow = cursor.getUTCDay()
       hour = cursor.getUTCHours(); minute = cursor.getUTCMinutes()
     } else {
-      const lp = getLocalParts(cursor, timezone)
-      month = lp.month; day = lp.day; dow = lp.dayOfWeek; hour = lp.hour; minute = lp.minute
+      local = getLocalParts(cursor, timezone)
+      month = local.month; day = local.day; dow = local.dayOfWeek; hour = local.hour; minute = local.minute
     }
 
     // Normalize DOW: cron allows 7 for Sunday, but JS getDay() returns 0
@@ -131,14 +168,41 @@ function walkCron(cronExpr, from = new Date(), timezone = 'UTC', { stepMs, until
     const dowMatches = matchesCronField(dow, dayOfWeekExpr, 0) ||
       (dow === 0 && matchesCronField(7, dayOfWeekExpr, 0))
 
-    if (matchesCronField(month, monthExpr, 1) &&
-        matchesCronField(day, dayOfMonthExpr, 1) &&
-        dowMatches &&
-        matchesCronField(hour, hourExpr, 0) &&
-        matchesCronField(minute, minuteExpr, 0)) {
+    const dateMatches = dowMatches && matchesCronField(month, monthExpr, 1) &&
+      matchesCronField(day, dayOfMonthExpr, 1)
+    const hourMatches = dateMatches && matchesCronField(hour, hourExpr, 0)
+    const instant = cursor.getTime()
+
+    if (hourMatches && matchesCronField(minute, minuteExpr, 0)) {
+      if (!fixedLocalTime || firstWallTimeOccurrence(instant, localWallTime(local), timezone) === instant) {
+        return cursor
+      }
+    } else if (fixedLocalTime && dateMatches && matchesSkippedMinute(instant, local, timezone, hourExpr, minuteExpr)) {
       return cursor
     }
-    cursor.setTime(cursor.getTime() + stepMs)
+
+    let advance = 1
+    if (!hourMatches) {
+      const minutesToBoundary = direction > 0 ? 60 - minute : minute + 1
+      if (isUtc) {
+        advance = minutesToBoundary
+      } else if (minutesToBoundary > 1) {
+        const landing = new Date(cursor.getTime() + stepMs * minutesToBoundary)
+        if (Number.isFinite(landing.getTime())) {
+          const next = getLocalParts(landing, timezone)
+          const adjacentHour = (hour + direction + 24) % 24
+          const crossesMidnight = direction > 0 ? hour === 23 : hour === 0
+          const adjacentDay = crossesMidnight ? (dow + direction + 7) % 7 : dow
+          // An offset change can skip or repeat part of a local hour. Check the
+          // weekday too, since a date-line shift can preserve the hour and minute.
+          if (next.hour === adjacentHour && next.minute === (direction > 0 ? 0 : 59) &&
+              next.dayOfWeek === adjacentDay) {
+            advance = minutesToBoundary
+          }
+        }
+      }
+    }
+    cursor.setTime(cursor.getTime() + stepMs * advance)
   }
 
   return null
@@ -153,7 +217,7 @@ function walkCron(cronExpr, from = new Date(), timezone = 'UTC', { stepMs, until
  * @returns {Date|null} - Next execution time (UTC), or null if invalid/no match
  */
 function parseCronToNextRun(cronExpr, from = new Date(), timezone = 'UTC', until = null) {
-  return walkCron(cronExpr, from, timezone, { stepMs: 60 * 1000, until })
+  return walkCron(cronExpr, from, timezone, { stepMs: MINUTE_MS, until })
 }
 
 /**
@@ -168,7 +232,7 @@ function parseCronToNextRun(cronExpr, from = new Date(), timezone = 'UTC', until
  * @returns {Date|null} - Previous execution time (UTC), or null if invalid/no match within 2 years
  */
 function parseCronToPrevRun(cronExpr, from = new Date(), timezone = 'UTC') {
-  return walkCron(cronExpr, from, timezone, { stepMs: -60 * 1000 })
+  return walkCron(cronExpr, from, timezone, { stepMs: -MINUTE_MS })
 }
 
 const RECURRENCE_DAY = 24 * 60 * 60 * 1000
@@ -219,17 +283,29 @@ function localMonthFromSerial(serial) {
 function localDateTimeToUtc(date, time, timezone) {
   const [hour, minute] = time.split(':').map(Number)
   const targetMs = Date.UTC(date.year, date.month - 1, date.day, hour, minute)
-  let candidate = new Date(targetMs)
+  if (timezone === 'UTC') return new Date(targetMs)
 
+  let candidate = targetMs
+  let before, after
   for (let attempt = 0; attempt < 4; attempt += 1) {
-    const actual = getLocalParts(candidate, timezone)
-    const actualMs = Date.UTC(actual.year, actual.month - 1, actual.day, actual.hour, actual.minute)
-    const deltaMs = targetMs - actualMs
-    if (deltaMs === 0) return candidate
-    candidate = new Date(candidate.getTime() + deltaMs)
+    const actual = localWallTimeAt(candidate, timezone)
+    if (actual === targetMs) return new Date(firstWallTimeOccurrence(candidate, targetMs, timezone))
+    if (actual < targetMs) before = candidate
+    else after = candidate
+
+    if (before !== undefined && after !== undefined && before < after && after - before < DST_WINDOW_MS) {
+      // The offset corrections straddle a gap. Find its first valid minute.
+      while (after - before > MINUTE_MS) {
+        const mid = before + Math.floor((after - before) / (2 * MINUTE_MS)) * MINUTE_MS
+        if (localWallTimeAt(mid, timezone) < targetMs) before = mid
+        else after = mid
+      }
+      const firstValid = localWallTimeAt(after, timezone)
+      return firstValid < (date.serial + 1) * RECURRENCE_DAY ? new Date(after) : null
+    }
+    candidate += targetMs - actual
   }
 
-  // A local time skipped by a DST spring-forward has no exact UTC instant.
   return null
 }
 

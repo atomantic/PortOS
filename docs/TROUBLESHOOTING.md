@@ -203,6 +203,19 @@ For a repository outside the default roots, set `PORTOS_WORKSPACE_ROOTS` to the
 needed directories. Separate entries with `;` on Windows and `:` on macOS or
 Linux. The setting scopes filesystem access for repository routes.
 
+### Codex CoS prompts fail to paste on Windows
+
+For unattended jobs, select **Codex CLI** to avoid the interactive terminal's
+paste path. In **Codex TUI**, PortOS does not automatically submit a partial
+paste. If you manually started a turn while paste verification was pending,
+check the submitted text in **Shell**: a running turn does not establish that
+the full prompt arrived. PortOS stops sending additional input when it detects
+that turn.
+
+For failed-run cleanup, retry the agent's cleanup rather than deleting worktree
+directories in bulk. Git registrations, locks and worktrees with real edits
+still need to be preserved. Empty unregistered leftovers can be removed on retry.
+
 ### Memory Search Returns No Results
 
 Select a backend and 768-dimensional model under **Models → Embeddings** and

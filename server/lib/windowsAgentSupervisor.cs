@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Diagnostics;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -34,6 +35,7 @@ public static class WindowsAgentSupervisor
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] static extern IntPtr CreateJobObject(IntPtr security, string name);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool SetInformationJobObject(IntPtr job, int kind, ref ExtendedLimits limits, int size);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool QueryInformationJobObject(IntPtr job, int kind, out Accounting accounting, int size, IntPtr length);
+    [DllImport("kernel32.dll", SetLastError=true)] static extern bool TerminateProcess(IntPtr process, uint code);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool TerminateJobObject(IntPtr job, uint code);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool UpdateProcThreadAttribute(IntPtr list, uint flags, IntPtr attribute, IntPtr value, IntPtr size, IntPtr previous, IntPtr returned);
@@ -93,6 +95,7 @@ public static class WindowsAgentSupervisor
         File.Move(temporary, path);
     }
     public static int Main(string[] args) {
+        if (args.Length == 1 && args[0] == "--probe-child") return 0;
         IntPtr job = IntPtr.Zero, attributes = IntPtr.Zero, handles = IntPtr.Zero, jobs = IntPtr.Zero;
         var inherited = new IntPtr[3];
         var process = new ProcessInfo();
@@ -102,6 +105,7 @@ public static class WindowsAgentSupervisor
             Check(args.Length == 1);
             var request = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(args[0]));
             directory = Path.GetDirectoryName(args[0]);
+            bool containment = !request.ContainsKey("owner");
             stage = "job";
             if ((bool)request["pty"]) Require(SetConsoleCtrlHandler(consoleControl, true));
             job = CreateJobObject(IntPtr.Zero, null);
@@ -158,8 +162,11 @@ public static class WindowsAgentSupervisor
             Require(GetProcessTimes(process.Process, out created, out exited, out kernel, out user));
             Check(created > 0);
             stage = "started-receipt";
-            WriteReceipt(Path.Combine(directory, "started.json"), new { owner = request["owner"], pid = process.Pid, created = created.ToString() });
+            if (!containment) WriteReceipt(Path.Combine(directory, "started.json"), new { owner = request["owner"], pid = process.Pid, created = created.ToString() });
+            else if ((bool)request["pty"]) File.WriteAllText(Path.Combine(directory, "root-pid"), process.Pid.ToString());
             bool cancelling = false;
+            Stopwatch grace = null;
+            uint survivors = 0;
             while (true) {
                 stage = "accounting";
                 Accounting accounting;
@@ -176,13 +183,32 @@ public static class WindowsAgentSupervisor
                     uint code;
                     Require(GetExitCodeProcess(process.Process, out code));
                     stage = "settled-receipt";
+                    if (containment) {
+                        if (survivors > 0) File.WriteAllText(Path.Combine(directory, "survivors"), survivors.ToString());
+                        return unchecked((int)code);
+                    }
                     WriteReceipt(Path.Combine(directory, "settled.json"), new { version = 1, owner = request["owner"], pid = process.Pid,
                         created = created.ToString(), settledAt = DateTime.UtcNow.ToString("o"), active = 0, exitCode = code });
                     return unchecked((int)code);
                 }
                 // Cancellation addresses the retained Job handle, never a PID.
                 // The supervisor survives long enough to verify the job is empty.
-                if (!cancelling && (Interlocked.CompareExchange(ref stopRequested, 0, 0) != 0 || File.Exists(Path.Combine(directory, "cancel")))) {
+                bool stop = Interlocked.CompareExchange(ref stopRequested, 0, 0) != 0 || File.Exists(Path.Combine(directory, "cancel"));
+                if (containment && !cancelling) {
+                    stop = stop || File.Exists(Path.Combine(directory, "force"));
+                    bool rootExited = WaitForSingleObject(process.Process, 0) == 0;
+                    if (grace == null && (rootExited || stop)) {
+                        // Windows has no POSIX SIGTERM. Stop the root by handle and allow
+                        // descendants to finish before terminating remaining Job members.
+                        if (!rootExited && !TerminateProcess(process.Process, 1))
+                            Require(WaitForSingleObject(process.Process, 0) == 0);
+                        grace = Stopwatch.StartNew();
+                    }
+                    if (grace != null && grace.ElapsedMilliseconds >= (int)request["graceMs"]) {
+                        survivors = accounting.Active;
+                        Require(TerminateJobObject(job, 1)); cancelling = true;
+                    }
+                } else if (!cancelling && stop) {
                     stage = "cancel";
                     Require(TerminateJobObject(job, 1)); cancelling = true;
                 }

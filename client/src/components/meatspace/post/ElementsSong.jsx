@@ -61,7 +61,7 @@ export default function ElementsSong({ item: itemProp, onBack, loadItemOnMount, 
     if (itemProp || !loadItemOnMount) return undefined;
     let active = true;
     setLoadFailed(false);
-    getMemoryItem('elements-song').then(data => {
+    getMemoryItem('elements-song', { silent: true }).then(data => {
       if (!active) return;
       if (data) { setLoadedItem(data); setMastery(data.mastery || { overallPct: 0, chunks: {}, elements: {} }); }
       else setLoadFailed(true);
@@ -75,7 +75,7 @@ export default function ElementsSong({ item: itemProp, onBack, loadItemOnMount, 
   useEffect(() => {
     if (!item?.id) return undefined;
     let active = true;
-    getMemoryMastery(item.id).then(m => { if (m && active) setMastery(m); }).catch(err => console.warn('⚠️ Failed to load mastery: ' + err.message));
+    getMemoryMastery(item.id, { silent: true }).then(m => { if (m && active) setMastery(m); }).catch(err => console.warn('⚠️ Failed to load mastery: ' + err.message));
     return () => { active = false; };
   }, [item?.id]);
 

@@ -18,6 +18,21 @@ app.use(errorMiddleware);
 const api = (method, path, body) => request(app)[method](`/api/storyboards${path}`).send(body);
 
 describe('storyboards routes', () => {
+  it.each(['/from-pipeline/zz-missing-0', '/pipeline/zz-missing-0/update-from-board'])(
+    'returns 404 from POST %s for a missing pipeline issue',
+    async (path) => {
+      const response = await api('post', path, {});
+      expect(response.status).toBe(404);
+      expect(response.body.code).toBe('PIPELINE_ISSUE_NOT_FOUND');
+    },
+  );
+
+  it('returns 404 for changes to a missing pipeline issue', async () => {
+    const response = await api('get', '/pipeline/zz-missing-0/changes');
+    expect(response.status).toBe(404);
+    expect(response.body.code).toBe('PIPELINE_ISSUE_NOT_FOUND');
+  });
+
   it('plans a story with no song: beats, panels with estimated seconds, catalog links, art takes', async () => {
     const created = await api('post', '/', { name: 'Example Story', aspectRatio: '9:16' });
     expect(created.status).toBe(201);

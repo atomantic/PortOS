@@ -16,6 +16,7 @@ import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { createProjectDbStore } from '../projectDbStore.js';
 import * as logic from './projectsLogic.js';
+import { compareMusicVideoProjectsNewestFirst, projectPickerHeader } from '../../lib/musicVideo/musicVideoSummary.js';
 
 const store = createProjectDbStore({
   table: 'music_video_projects',
@@ -25,14 +26,30 @@ const store = createProjectDbStore({
   logLabel: 'Music Video',
   logic,
   // Keep the manual override's inputs available before the page is selected.
-  pageHeaderFields: ['completion', 'renderHistoryId'],
+  pageHeaderFields: {
+    completion: 'page_completion',
+    renderHistoryId: 'page_render_history_key',
+    needsCompletionCheck: 'page_needs_completion_check',
+  },
 });
 
-const { withLockedProject, rowToProject } = store;
+const { withLockedProject, rowToProject, listProjectHeaders } = store;
 
 export const {
-  persist, listProjects, listProjectSummaries, listProjectPage, getProject, getProjectsByIds, getProjectSummariesByIds, listProjectIds, listProjectNames,
+  persist, listProjects, listProjectPage, getProject, getProjectsByIds, getProjectSummariesByIds, listProjectIds, listProjectNames,
 } = store;
+
+export const listProjectCardHeaders = ({ completion = false } = {}) => listProjectHeaders({ extra: completion, withRevision: true });
+
+export async function listProjectPickerPage({ limit, offset }) {
+  const { rows } = await query(`
+    SELECT id, name, page_status AS status, page_created_at AS "createdAt", page_updated_at AS "updatedAt",
+           page_version AS version, page_root_project_id AS "rootProjectId", page_parent_project_id AS "parentProjectId",
+           page_track_id AS "trackId", page_uploaded_audio_filename AS "uploadedAudioFilename"
+    FROM music_video_projects WHERE deleted = FALSE ORDER BY created_at ASC`);
+  rows.sort(compareMusicVideoProjectsNewestFirst);
+  return { items: rows.slice(offset, offset + limit).map(projectPickerHeader), total: rows.length, limit, offset };
+}
 
 /** Only the version labels: do not hydrate the JSONB scenes or presentation state. */
 export async function listProjectVersionPage(rootId, { limit, offset }) {
@@ -133,7 +150,7 @@ async function mutateProjectRecordUnqueued(id, transform) {
 }
 
 // One same-install admission precedes row locks, including inserts and sync.
-// Pool deletion needs a stable all-project selection scan through file removal.
+// Pool deletion reserves each unused key under the same write admission.
 // Row locks still protect the persisted read/modify/write transaction.
 const queueWrite = createFileWriteQueue();
 const serialized = (fn) => (...args) => queueWrite(() => fn(...args));

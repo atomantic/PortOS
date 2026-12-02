@@ -432,7 +432,7 @@ export async function previewCatalogCastImport(deps = null) {
     const suggest = await nameSuggester(project, index, d, claimed);
     out.push({ projectId: project.id, name: project.name || 'Untitled', items: await planCatalogCast(project, candidates, d, suggest) });
   }
-  return out;
+  return { projects: out, projectCount: projects.length };
 }
 
 /** The importer's commit: the reviewed decisions, grouped by project. */

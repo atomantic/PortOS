@@ -12,6 +12,7 @@ import { quotaBurnProvenance } from '../lib/quotaBurnOrigin.js';
 
 const owner = randomUUID();
 const ownerPid = process.pid;
+const SETTLED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 // ESRCH is proof of absence, unlike a different nonce or elapsed time. A reused
 // PID conservatively remains held; permission/probe errors are not proof of death.
@@ -43,10 +44,18 @@ export async function settleOnDemandRequest(claim, { taskId = null, reason = nul
       if (!schedule.onDemandRequests.some(row => row.id === current.request.id)) schedule.onDemandRequests.push(current.request);
       return { result: true, changed: true };
     }
-    Object.assign(current, { status: taskId ? 'accepted' : 'refused', taskId, reason, settledAt: new Date().toISOString() });
+    const now = new Date();
+    Object.assign(current, { status: taskId ? 'accepted' : 'refused', taskId, reason, settledAt: now.toISOString() });
     const source = current.request.cleanupSourceAgentId;
     const pending = source && schedule.swarmCleanupRefillPending?.[source];
     if (pending?.id === current.request.id && pending.sourceMarked) delete schedule.swarmCleanupRefillPending[source];
+    const cutoff = now.getTime() - SETTLED_RETENTION_MS;
+    for (const [requestId, receipt] of Object.entries(schedule.onDemandHandoffs)) {
+      if (receipt.status === 'preparing' || !(Date.parse(receipt.settledAt) < cutoff)) continue;
+      // A cleanup source can still replay this ID until its own receipt is acknowledged.
+      if (schedule.swarmCleanupRefillPending?.[receipt.request?.cleanupSourceAgentId]?.id === requestId) continue;
+      delete schedule.onDemandHandoffs[requestId];
+    }
     return { result: true, changed: true };
   });
 }

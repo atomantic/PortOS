@@ -31,7 +31,7 @@ const source = ({
   // client actually reads (server/services/managedAppRepositories.js).
   forkSyncable: forkSyncable ?? (id === 'primary'
     && Boolean(origin.isFork)
-    && origin.canPush !== false
+    && origin.canPush === true
     && forkVsUpstream?.state !== 'diverged'),
   remoteFresh: true,
   remoteError: null,
@@ -88,12 +88,12 @@ describe('Eidoverse out-of-date advisory', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('dispatches the managed update, fast-forwarding a behind fork but never a diverged one', async () => {
+  it('routes owner sync through confirmation but directly updates from a diverged fork when its checkout is behind', async () => {
     const status = behindStatus();
     status.sources[0] = source({
       id: 'primary',
       label: 'Eidoverse Worlds',
-      origin: { fullName: 'example-owner/eidoverse-worlds', isUpstream: false, isFork: true },
+      origin: { fullName: 'example-owner/eidoverse-worlds', isUpstream: false, isFork: true, canPush: true },
       forkVsUpstream: { available: true, ahead: 0, behind: 2, state: 'behind', error: null },
     });
     getAppRepositorySources.mockResolvedValue(status);
@@ -101,9 +101,8 @@ describe('Eidoverse out-of-date advisory', () => {
 
     const banner = await screen.findByRole('status');
     expect(banner).toHaveTextContent('the Eidoverse Worlds fork is 2 commits behind upstream');
-    expect(banner).toHaveTextContent('restarts Eidoverse');
-    fireEvent.click(screen.getByRole('button', { name: /Update Eidoverse/ }));
-    expect(startUpdate).toHaveBeenCalledWith('app-eidoverse', 'Eidoverse Worlds', { syncFork: true });
+    expect(screen.getByRole('link', { name: 'Review fork sync' })).toHaveAttribute('href', '/apps/app-eidoverse/git');
+    expect(startUpdate).not.toHaveBeenCalled();
 
     cleanup();
     startUpdate.mockClear();
@@ -111,7 +110,7 @@ describe('Eidoverse out-of-date advisory', () => {
     status.sources[0] = source({
       id: 'primary',
       label: 'Eidoverse Worlds',
-      origin: { fullName: 'example-owner/eidoverse-worlds', isUpstream: false, isFork: true },
+      origin: { fullName: 'example-owner/eidoverse-worlds', isUpstream: false, isFork: true, canPush: true },
       forkVsUpstream: { available: true, ahead: 1, behind: 2, state: 'diverged', error: null },
     });
     getAppRepositorySources.mockResolvedValue(status);

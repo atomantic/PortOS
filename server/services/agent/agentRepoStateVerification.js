@@ -34,6 +34,7 @@ import { recoverCompletionTaskHandoff } from './agentCompletionTaskHandoff.js';
 import { getDeliveryActivity, withDeliveryActivity } from './agentDeliveryActivity.js';
 import { findValidCheckoutCaptures } from '../completedCheckoutEvidence.js';
 import { createRepoStateSweep } from './agentRepoStateSweep.js';
+import { reopenUnresolvedAudit } from './agentCompletionRetirement.js';
 import { cosEvents, emitLog } from '../cos/cosEvents.js';
 import { updateTask, getTaskById } from '../cos/cosTaskStore.js';
 import { leavesPrForHuman, prStaysOpen } from '../../lib/prDisposition.js';
@@ -41,12 +42,12 @@ import { REPO_STATE_SKIPS } from '../../lib/repoStateExpectations.js';
 import { getInstanceId } from '../instanceIdentity.js';
 import {
   COMPLETION_RECEIPT_VERSION, COMPLETION_STAGE, REPOSITORY_HOLD, completionReceiptDone,
-  completionWaitingOnRepository, verifiedRepositoryWorktreeStage,
+  completionAuditDormant, completionWaitingOnRepository, verifiedRepositoryWorktreeStage,
 } from '../../lib/agent/agentCompletionStages.js';
 import { verifyRunBranches } from './agentBranchVerification.js';
 import {
   recordedCheckoutScope, pendingCheckoutScope, pendingCheckoutAbsent, handedOffRetirementScope,
-  settleAbsentScope, settleReleasedSelectionHistory,
+  settleAbsentScope, settleReleasedSelectionHistory, abandonDeletedTaskAudit,
 } from './agentAbsentCheckoutSettlement.js';
 import { canonicalRepository, skipped } from './agentRepoCleanupLedger.js';
 
@@ -59,7 +60,8 @@ const manualCleanupContext = new AsyncLocalStorage();
 
 function manualCompletionMode(receipt) {
   if (completionReceiptDone(receipt)) return 'ready';
-  if (completionWaitingOnRepository(receipt)) return 'repository-held';
+  const pending = receipt?.status === 'unresolved' ? { ...receipt, status: 'pending' } : receipt;
+  if (completionWaitingOnRepository(pending)) return 'repository-held';
   return null;
 }
 
@@ -213,7 +215,12 @@ async function settleOwnershipOrAbsentTask(state, result) {
     return scope && await settleAbsentScope(state.agentState, scope)
       ? { ...result, physicalRetirementVerified: true, skipReason: 'original-result-preserved' } : result;
   }
-  if (result.skipReason === 'cleanup-owner-changed' || result.skipReason === 'cleanup-task-unavailable') return result;
+  if (result.skipReason === 'cleanup-task-unavailable') {
+    if (await abandonDeletedTaskAudit(state.agentState)) return skipped('task-deleted');
+    await recordPendingRepoStateStatus(state, result, { cleanupPending: true });
+    return result;
+  }
+  if (result.skipReason === 'cleanup-owner-changed') return result;
   if (state.originTaskAbsent) {
     if (!result.verified) return result;
     const { settleAbsentTaskCompletion } = await import('../cos/cosAgentLifecycle.js');
@@ -256,6 +263,8 @@ async function transferUnsupportedCleanupToRecovery(state, result, unsupported) 
   const { resolveUndeliveredTaskUpdate } = await import('./agentErrorAnalysis.js');
   const outcome = { status: 'incomplete', reason: `Cleanup verification cannot run (${unsupported.skipReason}). ${state.task.metadata?.taskOutcome?.reason || ''}`.trim() };
   const planned = resolveUndeliveredTaskUpdate(state.task, outcome, state.agentId);
+  const { stampBlockedClaimIssue } = await import('../blockedClaimIssue.js');
+  await stampBlockedClaimIssue(state.task, planned, state.agentState);
   const saved = await updateTask(state.task.id, planned, state.task.taskType || 'user', {
     expectedStatus: 'in_progress',
     expectedMetadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: state.agentId },
@@ -272,17 +281,21 @@ async function transferUnsupportedCleanupToRecovery(state, result, unsupported) 
   return { ...result, skipReason: 'cleanup-transferred-to-recovery' };
 }
 
+async function recordVerifiedWorktreeStage(state) {
+  if (state.agentState.metadata?.completionCleanup?.version !== COMPLETION_RECEIPT_VERSION) return true;
+  const { recordCompletionCleanup } = await import('../cos/cosAgentLifecycle.js');
+  // A deferred receipt releases held chain stages to the normal replay,
+  // whose later verification pass settles the task after they finish.
+  return recordCompletionCleanup(state.agentId, state.agentState.startedAt, {
+    stages: { [COMPLETION_STAGE.WORKTREE]: verifiedRepositoryWorktreeStage(state.deferTaskSettlement) },
+  });
+}
+
 async function settleVerifiedCleanupTask(state, result) {
   const preLedgerReason = await runManualRecheck(state);
   if (preLedgerReason) return { ...result, verified: false, skipReason: preLedgerReason };
-  const { recordCompletionCleanup } = await import('../cos/cosAgentLifecycle.js');
-  if (state.agentState.metadata?.completionCleanup?.version === COMPLETION_RECEIPT_VERSION) {
-    // A deferred receipt releases held chain stages to the normal replay,
-    // whose later verification pass settles the task after they finish.
-    const recorded = await recordCompletionCleanup(state.agentId, state.agentState.startedAt, {
-      stages: { [COMPLETION_STAGE.WORKTREE]: verifiedRepositoryWorktreeStage(state.deferTaskSettlement) },
-    });
-    if (!recorded) return { ...result, verified: false, skipReason: 'cleanup-ledger-settlement-unverified' };
+  if (!await recordVerifiedWorktreeStage(state)) {
+    return { ...result, verified: false, skipReason: 'cleanup-ledger-settlement-unverified' };
   }
   const preTaskReason = await runManualRecheck(state);
   if (preTaskReason) return { ...result, verified: false, skipReason: preTaskReason };
@@ -373,6 +386,11 @@ export async function verifyAgentRepoState(input) {
       const heldSettlement = await settleVerifiedCleanupTask(state, result);
       if (heldSettlement) return heldSettlement;
     }
+    if (!cleanupPending && result.verified && (result.branches || [result]).every(branch => branch.alreadyAbsent)
+      && state.agentState.metadata?.completionCleanup?.stages?.[COMPLETION_STAGE.WORKTREE]?.status === 'held'
+      && !await recordVerifiedWorktreeStage(state)) {
+      return { ...result, verified: false, skipReason: 'cleanup-ledger-settlement-unverified' };
+    }
     await recordPendingRepoStateStatus(state, result, { cleanupPending });
     if (swarmCleanup && !state.manualCleanupOnly) {
       await notifyDeliveredSwarmCleanup(state.agentId).catch(error => {
@@ -388,7 +406,7 @@ export async function verifyAgentRepoState(input) {
 /** Recheck one current cleanup owner without starting another provider task. */
 export async function recheckAgentCleanup(agentId, taskId) {
   const { getAgentRecord } = await import('../cos/cosAgentLifecycle.js');
-  const agent = await getAgentRecord(agentId);
+  let agent = await getAgentRecord(agentId);
   const task = await getTaskById(taskId);
   if (!agent || !task || agent.taskId !== taskId || agent.status !== 'completed'
     || agent.result?.cleanupPending !== true || task.status !== 'in_progress'
@@ -400,6 +418,10 @@ export async function recheckAgentCleanup(agentId, taskId) {
   if (manualSwarmContinuationPending(agent)) return { ok: true, verified: false, reasons: ['swarm-continuation-pending'] };
   const mode = manualCompletionMode(agent.metadata?.completionCleanup);
   if (!mode) return { ok: true, verified: false, reasons: ['completion-stages-pending'] };
+  if (completionAuditDormant(agent.metadata)) {
+    agent = await reopenUnresolvedAudit(agent);
+    if (!agent) return { ok: false, reason: 'cleanup-owner-changed' };
+  }
   const recheckCleanup = async ({ requireCapture = true } = {}) => {
     const [currentTask, currentAgent] = await Promise.all([getTaskById(taskId), getAgentRecord(agentId)]);
     if (!isDeepStrictEqual(currentTask, task) || currentAgent?.status !== 'completed' || currentAgent.result?.cleanupPending !== true

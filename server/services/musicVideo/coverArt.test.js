@@ -206,6 +206,55 @@ describe('release cover art', () => {
     await expect(cover.designCoverArt(id)).rejects.toMatchObject({ status: 502, code: 'COVER_DESIGN_UNPARSEABLE' });
   });
 
+  it.each([false, true])('keeps lettering saved during a draft with onlyIfMissing=%s and skips its compose', async (onlyIfMissing) => {
+    const { id, thumb } = await projectWithThumbnail();
+    await cover.composeProjectCoverArt(id, { source: { kind: 'thumbnail', filename: thumb } });
+    compose.mockClear();
+    const entered = Promise.withResolvers();
+    const reply = Promise.withResolvers();
+    runPrompt.mockImplementationOnce(() => {
+      entered.resolve();
+      return reply.promise;
+    });
+    const drafting = cover.designCoverArt(id, { onlyIfMissing });
+    let saved;
+    try {
+      await entered.promise;
+      saved = (await cover.saveCoverDesign(id, { layout: 'bottom-left' })).project.publishKit.coverArt;
+    } finally {
+      reply.resolve({ text: JSON.stringify(DRAFT) });
+    }
+    if (onlyIfMissing) await expect(drafting).resolves.toMatchObject({ skipped: true });
+    else await expect(drafting).rejects.toMatchObject({ status: 409, code: 'COVER_DESIGN_CHANGED' });
+    expect((await projects.getProject(id)).publishKit.coverArt).toEqual(saved);
+    expect(compose).toHaveBeenCalledTimes(1);
+    expect(compose.mock.calls[0][0].design.layout).toBe('bottom-left');
+
+    runPrompt.mockClear();
+    await expect(cover.designCoverArt(id, { onlyIfMissing: true })).resolves.toMatchObject({ skipped: true });
+    expect(runPrompt).not.toHaveBeenCalled();
+  });
+
+  it('merges lettering edits saved while another edit is looking up fonts', async () => {
+    const { id } = await projectWithThumbnail();
+    const entered = Promise.withResolvers();
+    const fonts = Promise.withResolvers();
+    const listFonts = vi.fn(async () => []).mockImplementationOnce(() => {
+      entered.resolve();
+      return fonts.promise;
+    });
+    cover.__setCoverArtDepsForTests({ ...depsFor(), fonts: listFonts });
+    const saving = cover.saveCoverDesign(id, { scale: 'small' });
+    try {
+      await entered.promise;
+      await cover.saveCoverDesign(id, { titleColor: '#ff8800' });
+    } finally {
+      fonts.resolve([]);
+    }
+    const { project } = await saving;
+    expect(project.publishKit.coverArt.design).toMatchObject({ scale: 'small', titleColor: '#ff8800' });
+  });
+
   it('uses an image from history as a finished cover with no lettering, until a restyle sets it again', async () => {
     const { id } = await projectWithThumbnail();
     await mkdir(PATHS.images, { recursive: true });

@@ -42,7 +42,7 @@ import { musicVideoAllowsMedia } from '../../lib/musicVideo/musicVideoMediaPolic
  */
 
 import { createHash } from 'crypto';
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { musicVideoCreativeContext, musicVideoSongStyleContext, withoutPeople } from '../../lib/musicVideo/musicVideoCreativeContext.js';
 import { isOutsideMusicVideoReference } from '../../lib/musicVideo/musicVideoConditioning.js';

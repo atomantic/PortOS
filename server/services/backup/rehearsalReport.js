@@ -7,7 +7,7 @@
 import { constants } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import { join } from 'node:path';
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { atomicWrite } from '../../lib/fileCore.js';
 import { SNAPSHOT_EXCLUDED_TABLE_DATA } from '../backupDatabaseDump.js';
 import { DEFAULT_EXCLUDES } from './excludes.js';

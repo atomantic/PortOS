@@ -25,6 +25,7 @@ import {
   WORLD_CATEGORY_KEY_MAX,
 } from '../../services/apiUniverseBuilder.js';
 import useUniverseBucketActions from './useUniverseBucketActions';
+import ListLoadError from '../ui/ListLoadError';
 import useUniverseDraft from './useUniverseDraft';
 import useUniverseExpand from './useUniverseExpand';
 import useUniverseGallery from './useUniverseGallery';
@@ -152,6 +153,8 @@ export default function UniverseBuilder({ pageHeader = null }) {
     imageCfg,
     imageModels,
     loading,
+    setupFailed,
+    refresh,
     markDraftSaved,
     mountedRef,
     newCategoryName,
@@ -503,6 +506,7 @@ export default function UniverseBuilder({ pageHeader = null }) {
     return (
       <section className="p-4 space-y-3">
         {pageHeader}
+        {setupFailed && <ListLoadError what="universe setup data" onRetry={refresh} retrying={loading} />}
         <Link to="/universes" className="text-port-accent">All Universes</Link>
         {draftReadError ? (
           <div role="alert">
@@ -517,6 +521,7 @@ export default function UniverseBuilder({ pageHeader = null }) {
   return (
     <div className="flex flex-col h-full" aria-busy={restoringStarter}>
       {pageHeader}
+      {setupFailed && <ListLoadError what="universe setup data" onRetry={refresh} retrying={loading} />}
       {restoringStarter && <p role="status">Restoring latest Reality starter…</p>}
       <section inert={restoringStarter || undefined} className="flex-1 flex flex-col gap-3 p-4 min-h-0 overflow-y-auto">
         {/* Back to the universe index (list/table at /universes). */}

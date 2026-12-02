@@ -17,6 +17,7 @@ import { warmModuleLoads } from '../lib/moduleWarmup.js';
 import {
   registerCosOrphanRecoveryHandlers, registerMediaJobTerminalHooks, registerMediaRuntimeModules,
   registerManagedVisitorCredentialRestore, registerMergedBranchCleanup, registerMusicVideoRecovery,
+  registerAutonomousJobIncidentCleanup,
 } from './bootHookRegistry.js';
 import { parseComicPagesOwner, parseSeasonCoverOwner, parseStoryboardsShotOwner } from './pipeline/owners.js';
 import './featureAgents.js';
@@ -67,6 +68,7 @@ const mediaRuntimeLoaders = {
   creativeDirectorVideoExecution: () => import('./creativeDirector/videoExecution.js'),
   musicVideoProjects: () => import('./musicVideo/projects.js'),
   musicVideoClipCastReferences: () => import('./musicVideo/clipCastReferences.js'),
+  continuityAudit: () => import('./continuityAudit/runAudit.js'),
   musicVideoRevisionService: () => import('./musicVideo/revisionService.js'),
   musicVideoProductionReview: () => import('./musicVideo/productionReviewService.js'),
   fableLoomRequestInputs: () => import('./fableLoom/requestInputs.js'),
@@ -76,6 +78,7 @@ const mediaRuntimeLoaders = {
 // the queue installs listeners only when a matching job needs them.
 const mediaTerminalHooks = [
   [collectionOwned, () => import('./mediaCollectionCompletionHook.js'), m => m.initMediaCollectionCompletionHook()],
+  [job => job.kind === 'video' && job.params?.continuityAudit, () => import('./continuityAudit/completion.js'), m => m.initContinuityCompletionHook()],
   [tag('universeRun'), () => import('./universeBuilderCollectionHook.js'), m => m.initUniverseBuilderCollectionHook()],
   [tag('characterSheet'), () => import('./universeCharacterSheet.js'), m => m.initCharacterSheetCompletionHook()],
   [tag('catalogAttach'), () => import('./catalog/catalogImageAttachHook.js'), m => m.initCatalogImageAttachHook()],
@@ -131,4 +134,5 @@ export function registerBootHooks() {
     recoverRenders: () => import('./musicVideo/render.js').then(m => m.recoverStuckMusicVideoRenders()),
     recoverExcerpts: () => import('./musicVideo/excerptRender.js').then(m => m.recoverStuckMusicVideoExcerpts()),
   });
+  registerAutonomousJobIncidentCleanup(async () => (await import('./autonomousJobs/incidents.js')).cleanStaleJobIncidentNotifications());
 }

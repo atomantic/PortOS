@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { EventEmitter } from 'node:events';
 
 const mocks = vi.hoisted(() => ({ spawn: vi.fn(), clients: [] }));
 vi.mock('pm2', () => ({ default: { custom: function () { return mocks.clients.shift(); } } }));
 vi.mock('../lib/childProcess.js', async original => ({ ...(await original()), spawn: mocks.spawn }));
-import { clearJlistCache, listProcessesStrict, stopApp } from './pm2.js';
+import { clearJlistCache, getLogs, listProcessesStrict, stopApp } from './pm2.js';
 
 const client = () => {
   const list = vi.fn();
@@ -22,6 +23,19 @@ afterEach(() => {
   vi.restoreAllMocks();
   mocks.clients.length = 0;
   mocks.spawn.mockReset();
+});
+
+it('reads the PM2 error tail from stderr while filtering out its headers', async () => {
+  const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() });
+  mocks.spawn.mockReturnValueOnce(child);
+  const logs = getLogs('example-worker', 10, '/example/pm2', { errorOnly: true });
+
+  expect(mocks.spawn.mock.calls[0][1].slice(-7)).toEqual(['logs', 'example-worker', '--lines', '10', '--nostream', '--raw', '--err']);
+  child.stdout.emit('data', '[TAILING] Last 10 lines\n');
+  child.stderr.emit('data', 'missing runtime dependency\n');
+  child.emit('close', 0);
+
+  await expect(logs).resolves.toBe('missing runtime dependency\n');
 });
 
 it('expires a shared native list, starts a fresh read and ignores its predecessor’s late callback', async () => {

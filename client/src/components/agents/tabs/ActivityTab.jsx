@@ -61,9 +61,7 @@ export default function ActivityTab({ agentId }) {
 
     const lastTimestamp = activities[activities.length - 1].timestamp;
     // The API helper toasts a failure; the loaded rows stay and Load More stays available.
-    const moreData = await getAgentActivityTimeline(
-      PAGE_SIZE, [agentId], lastTimestamp, actionFilter || null
-    ).catch(() => null);
+    const moreData = await getAgentActivityTimeline(PAGE_SIZE, [agentId], lastTimestamp, actionFilter || null, { silent: true }).catch(() => null);
     if (loadingMoreGenerationRef.current === generation) loadingMoreGenerationRef.current = null;
     if (!moreData || generation !== listGenerationRef.current) return;
 

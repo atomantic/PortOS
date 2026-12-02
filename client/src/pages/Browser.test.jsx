@@ -50,6 +50,23 @@ beforeEach(() => {
   api.getBrowserConfig.mockResolvedValue({ cdpPort: 5556, healthPort: 5557, cdpHost: '127.0.0.1', headless: false, autoConnect: true });
 });
 
+it.each([true, false])('reserves the Open URL card while checking connectivity (connected: %s)', async connected => {
+  const status = Promise.withResolvers();
+  api.getBrowserStatus.mockReturnValue(status.promise);
+  render(<BrowserPage />);
+  const heading = screen.getByText('Open URL');
+  expect(heading.parentElement).toHaveClass('invisible');
+  expect(heading.parentElement).toHaveAttribute('inert');
+
+  await act(async () => status.resolve({ ...disconnected, connected }));
+  if (connected) {
+    expect(screen.getByRole('heading', { name: 'Open URL' })).toBe(heading);
+    expect(screen.getByRole('textbox', { name: 'URL to open' })).toBeVisible();
+  } else {
+    expect(heading).not.toBeInTheDocument();
+  }
+});
+
 describe('Browser recovery', () => {
   it('warns if a restart would load an older installed browser', async () => {
     api.getBrowserUpdatePreflight.mockResolvedValue({ state: 'downgrade-risk', runningVersion: '156.0.8078.74', installedVersion: '156.0.8078.4', ticket });
@@ -101,7 +118,7 @@ describe('Browser recovery', () => {
     await user.click(await screen.findByRole('button', { name: 'Chromium' }));
     expect(screen.getByLabelText(/Chrome binary path/)).toHaveValue(chromePath);
     expect(screen.getByRole('textbox', { name: /macOS app bundle/ })).toHaveValue('/Applications/Chromium.app');
-    expect(api.getDirectories).toHaveBeenCalledWith(null, { includeFiles: true });
+    expect(api.getDirectories).toHaveBeenCalledWith(null, { includeFiles: true, silent: true });
     await user.click(screen.getByRole('button', { name: 'Save Config' }));
     expect(api.updateBrowserConfig).toHaveBeenLastCalledWith(expect.objectContaining({ chromePath, macAppBundle: '/Applications/Chromium.app' }), { silent: true });
     await user.clear(screen.getByLabelText(/Chrome binary path/));

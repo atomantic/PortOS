@@ -2,7 +2,7 @@
  * Zod schemas for CoS status and configuration mutations.
  */
 
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 import { RETIRED_CONFIG_KEYS } from './cosRetiredConfigKeys.js';
 import { persistentMindMaintainerSchema } from '../persistent/persistentMindMaintainer.js';
 import { CREATIVE_DOMAIN_ID, DOMAIN_IDS, DOMAIN_MODES } from '../domainAutonomy.js';

@@ -5,7 +5,7 @@
  * plus authored-producer reply contracts and private bridge constants; legacy open and seek payloads
  * remain unchanged.
  */
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const AUTHORED_PREVIEW_PLAYBACK_TARGET = '__portosAuthoredPreviewPlayback';
 export const AUTHORED_PREVIEW_HANDSHAKE_MS = 1500;

@@ -49,6 +49,7 @@ const QualityTab = lazyWithReload(() => import('./tabs/QualityTab'));
 const ReferencesTab = lazyWithReload(() => import('./tabs/ReferencesTab'));
 const SubmodulesTab = lazyWithReload(() => import('./tabs/SubmodulesTab'));
 const DatadogTab = lazyWithReload(() => import('./tabs/DatadogTab'));
+const ManagedPackagesTab = lazyWithReload(() => import('./tabs/ManagedPackagesTab'));
 const UpdateTab = lazyWithReload(() => import('./tabs/UpdateTab'));
 const LaunchVideoPanel = lazyWithReload(() => import('./LaunchVideoPanel'));
 
@@ -350,14 +351,7 @@ function AppDetail() {
       case 'submodules':
         return <SubmodulesTab repoPath={app.repoPath} />;
       case 'update':
-        if (app.id !== PORTOS_APP_ID) {
-          return (
-            <div className="p-6 text-center">
-              <p className="text-lg text-gray-400 mb-4">Update is not available for this app</p>
-              <Link to={`/apps/${appId}/overview`} className="text-port-accent hover:underline">Back to Overview</Link>
-            </div>
-          );
-        }
+        if (app.id !== PORTOS_APP_ID) return <ManagedPackagesTab app={app} onRefresh={refetch} />;
         return <UpdateTab />;
       default:
         return <OverviewTab app={app} onRefresh={refetch} />;

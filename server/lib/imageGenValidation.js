@@ -3,13 +3,14 @@
  * and shot-card frame submission (`services/musicVideo/sceneCardRender.js`).
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { IMAGE_GEN_MODES } from './generationModes.js';
 import { IMAGE_REFERENCE_REQUEST_LIMIT, REGEN_STRENGTH_MIN, REGEN_STRENGTH_MAX } from './imageGenCapabilities.js';
 import { musicVideoCastInputsSchema } from './musicVideo/musicVideoValidation.js';
 import { universeVisualProfileSchema } from './universeVisualProfileValidation.js';
 import { filmLookBakeSchema } from './filmLookValidation.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
+import { continuityShotSchema } from './continuityValidation.js';
 import { promptAdditionsSchema } from './modelInput.js';
 import { imageEdgeSchema, refineImagePixelCap, PIXEL_CAP_MESSAGE } from './sharedSchemas.js';
 
@@ -31,6 +32,10 @@ const noNulPrompt = z.string().max(MAX_PROMPT_LENGTH)
   .refine((v) => !v.includes('\0'), { message: 'Prompt may not contain a NUL character' });
 
 export const generateSchema = z.object({
+  continuityShot: z.preprocess((value) => {
+    if (typeof value !== 'string') return value;
+    try { return JSON.parse(value); } catch { return value; }
+  }, continuityShotSchema.optional()),
   promptAdditions: promptAdditionsSchema,
   quickEdit: z.boolean().optional(),
   verifyImage: z.boolean().optional(),

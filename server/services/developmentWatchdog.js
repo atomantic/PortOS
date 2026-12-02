@@ -434,15 +434,17 @@ async function decideDispatch(app, item, capacity, dryRun) {
   return Object.assign(decision, outcome, { outcome: dispatchOutcome(outcome) });
 }
 
-async function dispatchEligibleItems({ app, row, capacity, dryRun, receipt }) {
+async function dispatchEligibleItems({ app, row, capacity, dryRun, receipt, previewBlocked }) {
   for (const item of dispatchCandidates(row)) {
-    const decision = await decideDispatch(app, item, capacity, dryRun);
+    const decision = previewBlocked
+      ? { appId: app.id, kind: item.kind, number: item.number, outcome: 'deferred', reason: 'task-grant-or-execution-unavailable' }
+      : await decideDispatch(app, item, capacity, dryRun);
     receipt.decisions.push(decision);
     if (decision.taskId && item.kind === 'pr') {
       const record = row.pullRequests.find(record => record.number === item.number);
       record.disposition = 'queued-for-resolution'; record.taskId = decision.taskId;
     }
-    if (capacity > 0 && (dryRun || decision.outcome === 'queued')) { capacity--; receipt.availableSlots--; }
+    if (capacity > 0 && ['would-queue', 'queued'].includes(decision.outcome)) { capacity--; receipt.availableSlots--; }
   }
 }
 
@@ -459,7 +461,7 @@ async function scanApp({ state, appId, apps, work, receipt, dryRun }) {
   withholdUnchangedDispatches(state.developmentWatchdog?.dispatches, appId, row);
   receipt.apps.push(row);
   if (!row.complete || !peerOwnershipKnown) return;
-  await dispatchEligibleItems({ app, row, capacity: projectCapacity(state, appId, work, receipt.availableSlots), dryRun, receipt });
+  await dispatchEligibleItems({ app, row, capacity: projectCapacity(state, appId, work, receipt.availableSlots), dryRun, receipt, previewBlocked: dryRun && authorityLost(state, appId) });
 }
 
 async function scanMaintainedApps({ state, role, receipt, dryRun }) {
@@ -505,7 +507,7 @@ function persistReceipt(receipt, policyKey) {
     }
     current.developmentWatchdog = { policyKey, dispatches: Object.fromEntries(Object.entries(dispatches).slice(-1000)), latest: receipt, history: [...(current.developmentWatchdog?.history || []), receipt].slice(-24) };
     await saveState(current);
-  });
+  }, 'persistReceipt');
 }
 
 async function scan({ dryRun = false, force = false, source = 'scheduled' } = {}) {
@@ -517,12 +519,17 @@ async function scan({ dryRun = false, force = false, source = 'scheduled' } = {}
   if (cached) return cached;
   const receipt = { schemaVersion: 1, id: randomUUID(), checkedAt: new Date().toISOString(), source, dryRun,
     complete: true, availableSlots: 0, blockers: [], apps: [], decisions: [], recovery: [] };
-  if (!role.enabled) receipt.blockers.push('maintainer-disabled');
-  else if (!role.appIds.some(id => mayReadApp(state, id))) {
+  // Rehearsal may inspect the saved scope with the live role off. This view
+  // is never written, and dryRun still bypasses all dispatch/retirement.
+  const previewState = dryRun && !role.enabled
+    ? { ...state, config: { ...state.config, persistentMindMaintainer: { ...role, enabled: true } } }
+    : state;
+  if (!role.enabled && !dryRun) receipt.blockers.push('maintainer-disabled');
+  else if (!role.appIds.some(id => mayReadApp(previewState, id))) {
     receipt.complete = false;
     receipt.blockers.push('no-readable-maintainer-scope');
     receipt.apps = role.appIds.map(unavailableAppRow);
-  } else await scanMaintainedApps({ state, role, receipt, dryRun });
+  } else await scanMaintainedApps({ state: previewState, role, receipt, dryRun });
   stampFirstObserved(receipt, prior);
   receipt.counts = receiptCounts(receipt);
   if (!dryRun && (role.enabled || prior)) await persistReceipt(receipt, policyKey);

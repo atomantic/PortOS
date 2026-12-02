@@ -710,11 +710,13 @@ export function musicVideoTransitionFilter(glitches, { width, height }) {
     const branches = [];
     const overlays = [];
     for (const { ids, frames } of lanes.values()) {
+      const lane = transitionGroupFilter(ids.map((i) => ({ ...ordered[i], frames })), { width, height }, true);
+      if (lane === null) continue;
       const id = `gl${branches.length}`;
-      const lane = transitionGroupFilter(ids.map((i) => ({ ...ordered[i], frames })), { width, height }, true).replaceAll('smr', `${id}smr`);
-      branches.push(`[${id}s]${lane}[${id}c]`);
+      branches.push(`[${id}s]${lane.replaceAll('smr', `${id}smr`)}[${id}c]`);
       overlays.push(`null[${id}m];[${id}m][${id}c]overlay=enable='${framesExpr(frames)}'`);
     }
+    if (!branches.length) return null;
     return `split=${branches.length + 1}[glbase]${branches.map((_, i) => `[gl${i}s]`).join('')};${branches.join(';')};[glbase]${overlays.join(',')}`;
   }
   return transitionGroupFilter(ordered, { width, height });

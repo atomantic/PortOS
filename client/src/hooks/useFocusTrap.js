@@ -88,7 +88,7 @@ function getFocusable(container) {
   return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter((el) => isTabbable(el, container));
 }
 
-export default function useFocusTrap(active, containerRef, { initialFocusRef } = {}) {
+export default function useFocusTrap(active, containerRef, { initialFocusRef, highPriority = false } = {}) {
   const parentRef = useContext(FocusTrapParent);
   // Capture the element to return focus to at the RENDER where `active` flips
   // true — before the dialog commits to the DOM and any child `autoFocus`
@@ -147,7 +147,7 @@ export default function useFocusTrap(active, containerRef, { initialFocusRef } =
     const onTab = (e) => {
       const activeEl = doc.activeElement;
       const outside = !container.contains(activeEl);
-      if (outside && activeEl?.closest('[role="menu"], [role="tooltip"]')) return;
+      if (!highPriority && outside && activeEl?.closest('[role="menu"], [role="tooltip"]')) return;
       const focusable = getFocusable(container);
       if (focusable.length === 0) {
         e.preventDefault();
@@ -177,15 +177,20 @@ export default function useFocusTrap(active, containerRef, { initialFocusRef } =
     };
 
     const { stack, onKeyDown } = getDocumentTraps(doc);
-    const trap = { container, parentRef, onTab };
-    const childIndex = stack.findIndex(child => child.parentRef === containerRef || container.contains(child.container));
+    const trap = { container, parentRef, onTab, highPriority, focusInitial };
+    const childIndex = stack.findIndex(layer =>
+      (!highPriority && layer.highPriority)
+      || (layer.highPriority === highPriority && (layer.parentRef === containerRef || container.contains(layer.container))));
     if (childIndex < 0) {
       stack.push(trap);
       focusInitial();
     } else {
       stack.splice(childIndex, 0, trap);
+      const top = stack.at(-1);
+      if (top.highPriority && !top.container.contains(doc.activeElement)) top.focusInitial();
     }
     return () => {
+      const wasTop = stack.at(-1) === trap;
       stack.splice(stack.indexOf(trap), 1);
       if (stack.length === 0) {
         doc.removeEventListener('keydown', onKeyDown);
@@ -200,9 +205,13 @@ export default function useFocusTrap(active, containerRef, { initialFocusRef } =
       // they were. Guard: it may have been removed from the DOM while open.
       // <body> is not a real target (nothing was focused at open) — focusing it
       // would blur whatever the caller just moved focus to, e.g. a trigger.
-      if (previouslyFocused && previouslyFocused !== doc.body && typeof previouslyFocused.focus === 'function') {
-        previouslyFocused.focus();
+      const top = stack.at(-1);
+      if (wasTop || !top?.highPriority) {
+        if (previouslyFocused && previouslyFocused !== doc.body && typeof previouslyFocused.focus === 'function') {
+          previouslyFocused.focus();
+        }
+        if (highPriority && top && !top.container.contains(doc.activeElement)) top.focusInitial();
       }
     };
-  }, [active, containerRef, parentRef]);
+  }, [active, containerRef, parentRef, highPriority]);
 }

@@ -19,7 +19,7 @@ export async function runGenerateArc(sId, record) {
   const r = await generateArcOverview(sId, providerOverrideOpts(record));
   const committed = await commitSeasonsWithRemap(
     await getSeries(sId),
-    { arc: r.arc, seasons: r.seasons },
+    { arc: r.arc, arcFields: r.arcFields, seasons: r.seasons },
     seasonPreserveOpts(record),
   );
   await recordDomainUsage('cos', { actions: 1 });

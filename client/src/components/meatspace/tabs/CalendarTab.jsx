@@ -64,7 +64,7 @@ export default function CalendarTab() {
   const fetchData = useCallback(async () => {
     const generation = ++generationRef.current;
     readsInFlightRef.current++;
-    const result = await getLifeCalendar().catch(err => {
+    const result = await getLifeCalendar({ silent: true }).catch(err => {
       if (generation === generationRef.current) setError(err.message);
       return null;
     });

@@ -81,6 +81,34 @@ it('never overwrites an existing receipt even if the same request is queued agai
   expect((await loadSchedule()).onDemandRequests).toEqual([request]);
 });
 
+it('prunes expired settlements while keeping live claims, recent receipts and pending refill fences', async () => {
+  const claim = await claimOnDemandRequest(request.id);
+  const receipt = (id, status, dates) => ({ ...claim, request: { ...request, id }, status, ...dates });
+  const expired = '2000-01-01T00:00:00Z';
+  await updateSchedule(async schedule => {
+    schedule.onDemandRequests.push({ ...request, id: 'recent' });
+    schedule.onDemandHandoffs.expired = receipt('expired', 'accepted', { settledAt: expired });
+    schedule.onDemandHandoffs.recent = receipt('recent', 'refused', { settledAt: new Date().toISOString() });
+    schedule.onDemandHandoffs.preparing = receipt('preparing', 'preparing', { claimedAt: expired, settledAt: expired });
+    const refill = receipt('pending-refill', 'accepted', { settledAt: expired });
+    refill.request.cleanupSourceAgentId = 'source-agent';
+    schedule.onDemandHandoffs['pending-refill'] = refill;
+    schedule.swarmCleanupRefillPending['source-agent'] = refill.request;
+    return { changed: true };
+  });
+
+  expect(await settleOnDemandRequest(claim)).toBe(true);
+  const handoffs = await getOnDemandHandoffs();
+  expect(handoffs).not.toHaveProperty('expired');
+  expect(handoffs).toMatchObject({
+    [request.id]: { status: 'refused' },
+    recent: { status: 'refused' },
+    preparing: { status: 'preparing' },
+    'pending-refill': { status: 'accepted' },
+  });
+  expect(await claimOnDemandRequest('recent')).toBeNull();
+});
+
 it('requeues an interrupted cleanup refill and keeps its source fence until admission', async () => {
   const refill = { id: 'refill-one', taskType: 'claim-issue', appId: 'app-one', origin: 'refill', cleanupSourceAgentId: 'agent-one' };
   await updateSchedule(async schedule => {

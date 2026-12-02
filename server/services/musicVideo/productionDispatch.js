@@ -1,3 +1,4 @@
+import { basename } from 'node:path';
 import { currentPlateEvidence } from '../../lib/musicVideo/musicVideoPlateEvidence.js';
 /**
  * Music Video production run (#9066) — server-side scene generation.
@@ -131,7 +132,21 @@ async function dispatchFrame({ project, scene, route, tag, settings }) {
   const baseParams = resolved.cloud
     ? { ...resolved.cloud.jobParams, ...common }
     : { pythonPath: settings.imageGen?.local?.pythonPath || null, modelId: localModel?.id || route.model, ...common };
-  const params = await withMusicVideoStyle(project, baseParams, route.mode, localModel?.id || resolved.cloud?.modelId || route.model, settings);
+  const styled = await withMusicVideoStyle(project, baseParams, route.mode, localModel?.id || resolved.cloud?.modelId || route.model, settings);
+  const { applyContinuityText, continuityForRender, selectContinuityReferences } = await import('../continuityAudit/renderInputs.js');
+  const continuity = await continuityForRender({ kind: 'music-video', id: project.id, shotId: scene.sceneId });
+  const styledReferences = styled.referenceImagePaths ?? [];
+  const names = styledReferences.map(path => basename(path));
+  const continuityFiles = selectContinuityReferences(continuity?.chips ?? [], capacity - names.length, names);
+  const additionalPaths = continuityFiles.filter(filename => !names.includes(filename)).map(filename => resolveGalleryImage(filename));
+  if (additionalPaths.some(path => !path)) {
+    throw new ServerError('A continuity reference still is missing from the image gallery', { status: 409, code: 'PRODUCTION_FRAME_REFERENCE_MISSING' });
+  }
+  const params = applyContinuityText(styled, continuity?.chips, continuityFiles);
+  if (additionalPaths.length) {
+    params.referenceImagePaths = [...styledReferences, ...additionalPaths];
+    params.referenceImageStrengths = [...(styled.referenceImageStrengths ?? names.map(() => 1)), ...additionalPaths.map(() => 1)];
+  }
   await guardRevision(tag, 'image');
   if (tag.productionRunId) {
     const { assertProductionSubmission } = await import('./productionService.js');

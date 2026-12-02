@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -7,12 +7,22 @@ const TEST_DATA_ROOT = mkdtempSync(join(tmpdir(), 'portos-rapid-reader-'));
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, PATHS: { ...actual.PATHS, data: TEST_DATA_ROOT, rapidReaderLibrary: join(TEST_DATA_ROOT, 'rapid-reader-library') } };
+  return {
+    ...actual,
+    PATHS: { ...actual.PATHS, data: TEST_DATA_ROOT, rapidReaderLibrary: join(TEST_DATA_ROOT, 'rapid-reader-library') },
+    tryReadFileStrict: vi.fn(actual.tryReadFileStrict),
+  };
 });
 
 vi.mock('../lib/safeUrlFetch.js', () => ({ fetchPublicText: vi.fn() }));
+vi.mock('../lib/htmlToText.js', async importOriginal => {
+  const actual = await importOriginal();
+  return { ...actual, htmlToText: vi.fn(actual.htmlToText) };
+});
 
 const service = await import('./rapidReader.js');
+const { tryReadFileStrict } = await import('../lib/fileUtils.js');
+const { htmlToText } = await import('../lib/htmlToText.js');
 const { fetchPublicText } = await import('../lib/safeUrlFetch.js');
 const libraryStore = (await import('./rapidReaderLibrary.js')).rapidReaderLibraryStore;
 const listShelf = (await import('./rapidReaderLibrary.js')).listRapidReaderLibrary;
@@ -69,14 +79,26 @@ describe('extractAccelerandoSections', () => {
       <p>Opening text.</p>
       <h3><a name="ChapterOne">Chapter 1: Alpha</a></h3>
       <p>Chapter text.</p>
+      <h3>Interlude</h3>
+      <p>Three words here. &mdash;</p>
+      <h2>Part 2: Next</h2>
+      <p>One &nbsp; two.</p><h3>Chapter 2: Beta</h3><p>Fin.</p>
     </div>`;
-    const text = 'A novel by Charles Stross PART 1: Start Opening text. Chapter 1: Alpha Chapter text.';
+    const text = 'A novel by Charles Stross PART 1: Start Opening text. Chapter 1: Alpha Chapter text. Interlude Three words here. — Part 2: Next One two. Chapter 2: Beta Fin.';
     const sections = service.extractAccelerandoSections(html, text);
 
     expect(sections).toEqual([
       { id: 'part-1-start-1', title: 'PART 1: Start', kind: 'part', wordIndex: 5 },
       { id: 'chapter-1-alpha-2', title: 'Chapter 1: Alpha', kind: 'chapter', wordIndex: 10 },
+      { id: 'part-2-next-3', title: 'Part 2: Next', kind: 'part', wordIndex: 19 },
+      { id: 'chapter-2-beta-4', title: 'Chapter 2: Beta', kind: 'chapter', wordIndex: 24 },
     ]);
+  });
+
+  it('preserves prefix offsets when a heading immediately follows inline text', () => {
+    const html = '<div id="book">Opening<h2>Part 1: Start</h2>Some <em>prefix</em><h3>Chapter 1: Alpha</h3><h3>Chapter 2: Beta</h3><p>End.</p></div>';
+    const text = 'OpeningPart 1: Start Some prefixChapter 1: Alpha Chapter 2: Beta End.';
+    expect(service.extractAccelerandoSections(html, text).map(section => section.wordIndex)).toEqual([1, 5, 7]);
   });
 });
 
@@ -110,14 +132,40 @@ describe('getAccelerandoBook', () => {
     expect(readFileSync(CACHE_FILE, 'utf8')).toBe(SOURCE_HTML);
   });
 
-  it('uses a valid local cache without making another remote request', async () => {
+  it('reopens an unchanged book without reading or converting its source or rewriting the shelf', async () => {
+    fetchPublicText.mockResolvedValue(SOURCE_HTML);
+    const first = await service.getAccelerandoBook();
+    const saveOne = vi.spyOn(libraryStore, 'saveOne');
+    vi.clearAllMocks();
+    try {
+      const book = await service.getAccelerandoBook();
+
+      expect(book).toEqual({ ...first, cached: true });
+      expect(fetchPublicText).not.toHaveBeenCalled();
+      expect(tryReadFileStrict).not.toHaveBeenCalled();
+      expect(htmlToText).not.toHaveBeenCalled();
+      expect(saveOne).not.toHaveBeenCalled();
+    } finally {
+      saveOne.mockRestore();
+    }
+  });
+
+  it('rebuilds when either the cache modification time or its size changes', async () => {
     fetchPublicText.mockResolvedValue(SOURCE_HTML);
     await service.getAccelerandoBook();
     fetchPublicText.mockClear();
+    const timestamp = new Date('2024-01-01T00:00:00Z');
+    const replacement = SOURCE_HTML.replace('Example', 'Renamed');
+    writeFileSync(CACHE_FILE, replacement);
+    utimesSync(CACHE_FILE, timestamp, timestamp);
 
-    const book = await service.getAccelerandoBook();
+    const modified = await service.getAccelerandoBook();
+    expect(modified).toMatchObject({ cached: true, shelfStored: true, text: expect.stringContaining('Chapter 1: Renamed') });
 
-    expect(book.cached).toBe(true);
+    writeFileSync(CACHE_FILE, SOURCE_HTML.replace('Example', 'New chapter title'));
+    utimesSync(CACHE_FILE, timestamp, timestamp);
+    const resized = await service.getAccelerandoBook();
+    expect(resized).toMatchObject({ cached: true, shelfStored: true, text: expect.stringContaining('Chapter 1: New chapter title') });
     expect(fetchPublicText).not.toHaveBeenCalled();
   });
 

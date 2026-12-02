@@ -12,7 +12,7 @@ vi.mock('../../services/apiDigitalTwin.js', () => ({
 }));
 
 import { getSocialAccounts } from '../../services/apiDigitalTwin.js';
-import { updatePrivacyOrg, setOrgHoldings, getOrgHoldings } from '../../services/apiPrivacy.js';
+import { createPrivacyOrg, updatePrivacyOrg, setOrgHoldings, getOrgHoldings } from '../../services/apiPrivacy.js';
 import OrgDrawer from './OrgDrawer';
 
 const ORG = { id: 'org-1', name: 'Acme Bank', category: 'bank' };
@@ -27,6 +27,7 @@ const renderDrawer = () => {
 beforeEach(() => {
   getSocialAccounts.mockResolvedValue({ accounts: [] });
   updatePrivacyOrg.mockImplementation(async (id, payload) => ({ id, ...payload }));
+  createPrivacyOrg.mockImplementation(async (payload) => ({ id: 'org-new', ...payload }));
   setOrgHoldings.mockResolvedValue([]);
 });
 
@@ -115,5 +116,31 @@ describe('OrgDrawer contact fields', () => {
       }),
       { silent: true },
     );
+  });
+});
+
+describe('OrgDrawer website normalization', () => {
+  it('adds https to a bare domain and reflects the saved value', async () => {
+    getOrgHoldings.mockResolvedValue([]);
+    render(<OrgDrawer open org={null} subjectId="subject-1" vaultRecords={[]} onClose={() => {}} onSaved={() => {}} />);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Example Org' } });
+    const website = screen.getByLabelText('Website');
+    fireEvent.change(website, { target: { value: 'example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create organization' }));
+    await waitFor(() => expect(createPrivacyOrg).toHaveBeenCalledWith(
+      expect.objectContaining({ website: 'https://example.com' }), { silent: true },
+    ));
+    await waitFor(() => expect(website).toHaveValue('https://example.com'));
+  });
+
+  it('sends a website that already has a scheme unchanged', async () => {
+    getOrgHoldings.mockResolvedValue([]);
+    render(<OrgDrawer open org={null} subjectId="subject-1" vaultRecords={[]} onClose={() => {}} onSaved={() => {}} />);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Example Org' } });
+    fireEvent.change(screen.getByLabelText('Website'), { target: { value: 'http://example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create organization' }));
+    await waitFor(() => expect(createPrivacyOrg).toHaveBeenCalledWith(
+      expect.objectContaining({ website: 'http://example.com' }), { silent: true },
+    ));
   });
 });

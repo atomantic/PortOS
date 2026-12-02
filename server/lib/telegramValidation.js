@@ -2,7 +2,7 @@
  * Telegram bot config + test schemas.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
 export const telegramConfigSchema = z.object({
   token: z.string().optional().default(''),

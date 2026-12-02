@@ -1,14 +1,16 @@
 /**
- * Shared scene-prompt composer + bible matchers. Pure ESM, no Node-only
- * deps — mirrored to `client/src/lib/scenePrompt.js` for the client bundle.
- *
- * Scene-prompt composer + bible matchers (chars/places/objects in text).
+ * Shared scene-prompt composer and bible matchers. Pure ESM with no Node-only
+ * dependencies, re-exported by `client/src/lib/scenePrompt.js`.
  */
 
 import { mapCanonDescriptorFragments, richCanonDescriptorFragments } from './canonPrompt.js';
 import { escapeRegExp } from './textUtils.js';
 
 const PROMPT_MAX = 1900;
+// Keep /i/ on the boundary class too: U+0345 case-folds to a Greek letter.
+const WORD_CHAR = /[\p{L}\p{N}_]/iu;
+const NON_ASCII = /[^\x00-\x7f]/;
+const NON_LATIN1 = /[^\x00-\xff]/;
 
 // Normalize a screenplay slugline so case/punctuation/dash variants collapse:
 // `INT. KITCHEN — NIGHT` and `INT KITCHEN - NIGHT` both become `INT KITCHEN NIGHT`.
@@ -72,22 +74,39 @@ export function matchScenePlace(sceneSlugline, placeByKey) {
   return placeByKey?.get(normalizeSlugline(sceneSlugline)) || null;
 }
 
+function hasBoundedOccurrence(haystack, foldedHaystack, needle) {
+  for (let start = foldedHaystack.indexOf(needle); start !== -1; start = foldedHaystack.indexOf(needle, start + 1)) {
+    const end = start + needle.length;
+    const before = haystack.codePointAt(start - 2) > 0xffff ? start - 2 : start - 1;
+    if (start > 0 && WORD_CHAR.test(String.fromCodePoint(haystack.codePointAt(before)))) continue;
+    if (end < haystack.length && WORD_CHAR.test(String.fromCodePoint(haystack.codePointAt(end)))) continue;
+    return true;
+  }
+  return false;
+}
+
 // Shared word-boundary scanner used by the *-InText helpers below. Returns
 // the entries whose `candidates(entry)` strings appear in the haystack.
 function matchEntriesByCandidates(text, entries, candidatesFn) {
   if (!text || !Array.isArray(entries) || !entries.length) return [];
   const haystack = String(text);
+  const latin1 = !NON_LATIN1.test(haystack);
+  // On arbitrary Unicode text, fold only ASCII and its two non-ASCII /iu
+  // equivalents (long s and Kelvin sign). This keeps all string offsets intact.
+  const foldedHaystack = latin1
+    ? haystack.toLowerCase()
+    : haystack.replace(/[A-ZſK]/g, (char) => char === 'ſ' ? 's' : char.toLowerCase());
+  const needsUnicodeMatch = latin1 ? NON_LATIN1 : NON_ASCII;
   const matched = [];
   const seen = new Set();
-  const wordBoundary = (needle) => {
+  const wordBoundary = (candidate) => {
+    const needle = String(candidate);
     if (!needle) return false;
-    const escaped = escapeRegExp(needle);
-    // Unicode-aware boundary instead of ASCII `\b`: a name starting/ending with a
-    // non-ASCII letter (José, Élodie, Zoë) has no `\b` adjacent to the accented
-    // char, so `\b…\b` would silently miss it. Lookarounds over `[\p{L}\p{N}_]`
-    // with the `u` flag reproduce word-boundary semantics for all scripts
-    // (still won't match "Mira" inside "Miranda").
-    return new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'iu').test(haystack);
+    if (needsUnicodeMatch.test(needle)) {
+      // Simple Unicode case folding (e.g. Greek sigma) can differ from lowercasing.
+      return new RegExp(`(?<!${WORD_CHAR.source})${escapeRegExp(needle)}(?!${WORD_CHAR.source})`, 'iu').test(haystack);
+    }
+    return hasBoundedOccurrence(haystack, foldedHaystack, needle.toLowerCase());
   };
   for (const entry of entries) {
     const key = entry.id || entry.name;

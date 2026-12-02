@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { createAgentContextContract } from './agentContextMcp.js';
 
 export const AGENT_CONTEXT_EVAL_REPORT_VERSION = 1;

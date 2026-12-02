@@ -92,3 +92,26 @@ describe('services/socket reconnect policy (#12027)', () => {
     expect(socket.connect).not.toHaveBeenCalled();
   });
 });
+
+it('skips the initial connection and refreshes active subscribers on reconnect', async () => {
+  const socket = await loadSocket();
+  const { onSocketReconnect } = await import('./socket.js');
+  const connect = socket.on.mock.calls.find(([event]) => event === 'connect')[1];
+  const early = vi.fn();
+  const unsubscribe = onSocketReconnect(early);
+
+  connect();
+  expect(early).not.toHaveBeenCalled();
+
+  const late = vi.fn();
+  const unsubscribeLate = onSocketReconnect(late);
+  connect();
+  expect(early).toHaveBeenCalledTimes(1);
+  expect(late).toHaveBeenCalledTimes(1);
+
+  unsubscribe();
+  connect();
+  expect(early).toHaveBeenCalledTimes(1);
+  expect(late).toHaveBeenCalledTimes(2);
+  unsubscribeLate();
+});

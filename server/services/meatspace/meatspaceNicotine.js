@@ -5,7 +5,7 @@
  * Stores data in the shared daily-log.json under the `nicotine` key per entry.
  */
 
-import { getDateString } from '../../lib/fileUtils.js';
+import { ymdShift } from '../../lib/postStreak.js';
 import { createSubstanceLog } from './meatspaceSubstanceLog.js';
 
 const DEFAULT_PRODUCTS = [
@@ -17,10 +17,7 @@ const DEFAULT_PRODUCTS = [
 /**
  * Compute rolling averages from daily entries for nicotine consumption.
  */
-export function computeRollingAverages(entries) {
-  const now = new Date();
-  const today = getDateString(now);
-
+export function computeRollingAverages(entries, today, now) {
   const allEntries = [...entries].sort((a, b) => a.date.localeCompare(b.date));
 
   // Today's total
@@ -32,9 +29,7 @@ export function computeRollingAverages(entries) {
   // Helper: average over last N days
   const rollingAverage = (days) => {
     // Window is exactly `days` calendar days including today: [today - (days - 1), today].
-    const cutoff = new Date(now);
-    cutoff.setDate(cutoff.getDate() - (days - 1));
-    const cutoffStr = getDateString(cutoff);
+    const cutoffStr = ymdShift(today, -(days - 1));
 
     let totalMg = 0;
     for (const entry of allEntries) {
@@ -77,7 +72,7 @@ const substanceLog = createSubstanceLog({
   itemFields: ['product', 'mgPerUnit', 'count'],
   computeTotal: item => (item.mgPerUnit ?? 0) * (item.count ?? 1),
   computeLogAmount: item => item.mgPerUnit * item.count,
-  computeAverages: entries => computeRollingAverages(entries),
+  computeAverages: computeRollingAverages,
   describe: {
     icon: '🚬', noun: 'nicotine'
   },

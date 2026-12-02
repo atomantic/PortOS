@@ -25,6 +25,7 @@ import { join } from 'path';
 import { query } from '../../lib/db.js';
 import { PATHS } from '../../lib/paths.js';
 import { CANONICAL_REFS_CTE, storyboardPanelMembersSql } from '../catalogDB/shared.js';
+import { survivingIngredientPredicate } from '../catalogDB/identitySql.js';
 import { catalogEvents } from './catalogEvents.js';
 import {
   CATALOG_TYPE_COLLECTIONS, ERR_NOT_FOUND, ITEMS_MAX, REF_MAX_LENGTH, bulkUpdateCollectionItems, findCollectionByUniverseId,
@@ -41,7 +42,7 @@ const targetMembersSql = (scoped, typeOnly = false) => `target_members AS MATERI
   SELECT i.id AS cid, i.name, i.type, member_id FROM catalog_ingredients i
     CROSS JOIN LATERAL unnest(catalog_identity_member_ids(i.id)) AS member_id
    WHERE i.deleted = false
-     AND ${scoped ? `i.id = ANY(${SCOPED_INGREDIENT_IDS})` : 'i.id = catalog_canonical_ingredient_id(i.id)'}
+     AND ${scoped ? `i.id = ANY(${SCOPED_INGREDIENT_IDS})` : survivingIngredientPredicate('i')}
      ${typeOnly ? `AND i.type = ANY($${scoped ? 2 : 1}::text[])` : ''})`;
 
 const SCOPED_REFS_CTE = `canonical_refs AS MATERIALIZED (

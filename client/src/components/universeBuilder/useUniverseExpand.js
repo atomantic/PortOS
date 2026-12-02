@@ -133,7 +133,7 @@ export default function useUniverseExpand({
         objects: expandedDraft.objects || [],
       };
       if (selectedId) {
-        const fresh = await getUniverse(selectedId).catch(() => null);
+        const fresh = await getUniverse(selectedId, { silent: true }).catch(() => null);
         if (!isStillOn(capturedId)) {
           if (mountedRef.current) setSaving(false);
           return;

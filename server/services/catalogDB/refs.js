@@ -18,6 +18,7 @@
 import { query, withTransaction } from '../../lib/db.js';
 import { resolveRefs } from '../catalog/catalogRefResolver.js';
 import { assertCatalogIdentityWritable, assertCatalogAssociationRemovable, assertCatalogRelationRemovable } from './identityAccess.js';
+import { survivingIngredientPredicate } from './identitySql.js';
 import { announceAssetsChanged, rowToRef, rowToSource, rowToIngredient, MEMBERS_CTE } from './shared.js';
 import { INGREDIENT_LIGHT_COLS } from './ingredients.js';
 import { catalogReferenceRole } from '../../lib/catalog/catalogTypes.js';
@@ -248,7 +249,7 @@ export async function listIngredientsForRef(refKind, refId, { preserveIdentity =
        FROM ${includeRetained ? 'export_ingredients' : 'catalog_ingredients'} i
        JOIN ${includeRetained ? exportRefRows : preserveIdentity ? 'catalog_ingredient_refs' : 'catalog_identity_read_refs'} r ON ${preserveIdentity ? 'r.ingredient_id' : 'catalog_canonical_ingredient_id(r.ingredient_id)'} = i.id
        WHERE r.ref_kind = $1 AND r.ref_id = $2
-         AND r.deleted = false AND i.deleted = false${preserveIdentity ? '' : ' AND i.id = catalog_canonical_ingredient_id(i.id)'}
+         AND r.deleted = false AND i.deleted = false${preserveIdentity ? '' : ` AND ${survivingIngredientPredicate('i')}`}
        ORDER BY i.id, r.role`,
     [refKind, refId],
   );
@@ -309,7 +310,7 @@ export async function listRelationsForIngredient(id) {
               i.name AS other_name, i.type AS other_type
          FROM catalog_identity_read_relations r
          JOIN catalog_ingredients i ON i.id = catalog_canonical_ingredient_id(r.to_id)
-        WHERE r.from_id = ANY(catalog_identity_member_ids($1)) AND r.deleted = false AND i.deleted = false AND i.id = catalog_canonical_ingredient_id(i.id)
+        WHERE r.from_id = ANY(catalog_identity_member_ids($1)) AND r.deleted = false AND i.deleted = false AND ${survivingIngredientPredicate('i')}
         ORDER BY r.created_at ASC`,
       [id],
     ),
@@ -318,7 +319,7 @@ export async function listRelationsForIngredient(id) {
               i.name AS other_name, i.type AS other_type
          FROM catalog_identity_read_relations r
          JOIN catalog_ingredients i ON i.id = catalog_canonical_ingredient_id(r.from_id)
-        WHERE r.to_id = ANY(catalog_identity_member_ids($1)) AND r.deleted = false AND i.deleted = false AND i.id = catalog_canonical_ingredient_id(i.id)
+        WHERE r.to_id = ANY(catalog_identity_member_ids($1)) AND r.deleted = false AND i.deleted = false AND ${survivingIngredientPredicate('i')}
         ORDER BY r.created_at ASC`,
       [id],
     ),

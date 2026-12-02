@@ -221,7 +221,7 @@ describe('MusicVideo visual spec, takes and handoff (#8965)', () => {
     fireEvent.click(open);
     await showFrames();
     const refs = () => within(screen.getByRole('group', { name: 'References selected for the frames' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Fix shot reference' }));
+    fireEvent.click(await within(screen.getByRole('dialog')).findByRole('button', { name: 'Fix shot reference' }));
     getMusicVideoProject.mockResolvedValueOnce({ ...project, updatedAt: '2026-01-03T00:00:00Z',
       scenes: [{ ...project.scenes[0], frameReferenceIds: ['r2'] }] });
     await pushSocket('music-video:project:changed', { id: project.id });

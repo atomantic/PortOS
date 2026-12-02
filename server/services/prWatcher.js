@@ -1,6 +1,6 @@
 /**
  * Trusted PR maintenance watcher. Every poll resolves live repository authority
- * and tracks current head, update and CI-attempt fingerprints for operator,
+ * and tracks current head, review readiness and CI attempts for operator,
  * owner and write-collaborator PRs. Legacy any/others filters cannot widen this
  * task into external intake. The first poll records a baseline; existing
  * number-only cursors upgrade by reconsidering each trusted PR once.
@@ -12,12 +12,12 @@
 
 import { execGh, ensureForgeReachable } from './github.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
-import { readPullRequest } from './prProbe.js';
+import { readPullRequest, readRequiredCheckNames } from './prView.js';
 import { PR_WATCHER_LIST_LIMIT } from './prWatcherCompletion.js';
 import { isForgeNoAccessError, logForgeNoAccessOnce } from '../lib/forgeAccessErrors.js';
 import { getAppById, updateApp, getActiveApps } from './apps.js';
 import { mergePR } from './git/prs.js';
-import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from './notifications.js';
+import { replaceByMetadata, removeByMetadata, NOTIFICATION_TYPES, PRIORITY_LEVELS } from './notifications.js';
 import { classifyPrFailure } from './layeredIntelligenceRejections.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import { githubRepoSpec, githubApiHost } from '../lib/workTracker.js';
@@ -27,6 +27,7 @@ import { safeJSONParse } from '../lib/fileUtils.js';
 import { isPlainObject } from '../lib/objects.js';
 import { PR_COMPLETIONS, prHeldForOperator, resolvePrCompletion } from '../lib/prDisposition.js';
 import { isSelfManagedPrActive } from '../lib/selfManagedPrAuthors.js';
+import { checkName, classifyChecks } from '../lib/pullRequestReadiness.js';
 import { listWorktrees } from './worktreeManager.js';
 import { getBranches } from './git/status.js';
 import { loadLateBoundService } from '../lib/lateBoundServices.js';
@@ -46,6 +47,7 @@ import { loadLateBoundService } from '../lib/lateBoundServices.js';
 // passes after the latest one. Those polls spend no ticks, so the timer above
 // stays the sole owner of the budget and of every entry after the cap.
 export const PENDING_MERGE_SWEEP_INTERVAL_MS = 30 * 60 * 1000;
+const RECOVERED_CLEANUP_RETRY_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const MAX_PENDING_MERGE_TICKS = 12;
 // Withheld-assessment causes that repeat identically until the head or the
 // untrusted-content configuration changes. Transport and readiness failures
@@ -162,7 +164,7 @@ async function listOpenPullRequests(repoSpec, baseBranch, { cwd, env } = {}) {
     'pr', 'list', '--repo', repoSpec,
     '--base', baseBranch, '--state', 'open',
     '--limit', String(PR_WATCHER_LIST_LIMIT),
-    '--json', 'number,title,author,url,createdAt,updatedAt,isDraft,headRefName,headRefOid,mergeStateStatus,statusCheckRollup'
+    '--json', 'number,title,author,url,createdAt,updatedAt,isDraft,headRefName,headRefOid,mergeStateStatus,statusCheckRollup,reviewDecision,reviewRequests'
   ], undefined, { cwd, env, backoffKey: repoSpec }).catch((err) => {
     if (isForgeNoAccessError(err)) {
       logForgeNoAccessOnce('pr-watcher', repoSpec, err.message);
@@ -193,13 +195,38 @@ async function listOpenPullRequests(repoSpec, baseBranch, { cwd, env } = {}) {
     updatedAt: pr.updatedAt || null,
     headSha: pr.headRefOid || null,
     mergeStateStatus: pr.mergeStateStatus || null,
-    checks: Array.isArray(pr.statusCheckRollup) ? pr.statusCheckRollup.map(c => [
-      c.status, c.conclusion, c.state, c.name, c.context, c.detailsUrl, c.targetUrl,
-      c.startedAt, c.completedAt, c.createdAt,
-    ]) : [],
+    checks: Array.isArray(pr.statusCheckRollup) ? pr.statusCheckRollup : [],
+    reviewDecision: pr.reviewDecision || null,
+    // gh flattens requestedReviewer. Teams use slugs; unnamed entries still
+    // represent an outstanding request.
+    requestedReviewers: Array.isArray(pr.reviewRequests)
+      ? pr.reviewRequests.map(reviewer => reviewer?.login || reviewer?.slug || '').sort()
+      : null,
     isDraft: pr.isDraft === true,
     headRefName: pr.headRefName || ''
   }));
+}
+
+async function waitingReason(pr, requiredCheckOptions) {
+  if (pr.isDraft) return 'draft';
+  if (pr.mergeStateStatus === 'DIRTY' || pr.mergeStateStatus === 'BEHIND'
+    || pr.reviewDecision === 'CHANGES_REQUESTED') return null;
+
+  let checks = classifyChecks(pr.checks);
+  if (checks === 'failed') {
+    // The list rollup mixes required and advisory checks. Only a required
+    // failure on this exact head is sufficient by itself to dispatch.
+    const required = await readRequiredCheckNames(pr.number, pr.headSha, requiredCheckOptions);
+    if (!required) return 'checks-running';
+    const requiredChecks = pr.checks.filter(check => required.has(checkName(check)));
+    checks = classifyChecks(requiredChecks);
+    if (checks === 'failed') return null;
+    if (new Set(requiredChecks.map(checkName)).size < required.size) checks = 'pending';
+  }
+  if (pr.reviewDecision === 'REVIEW_REQUIRED' || pr.requestedReviewers?.length) return 'awaiting-review';
+  if (checks === 'green' && pr.requestedReviewers
+    && (pr.mergeStateStatus === 'CLEAN' || pr.mergeStateStatus === 'HAS_HOOKS')) return null;
+  return 'checks-running';
 }
 
 /**
@@ -280,12 +307,14 @@ function queuePendingMergeWrite(write) {
   return next;
 }
 
-async function mutatePendingMergePrs(appId, mutate) {
+async function mutatePendingMergePrs(appId, mutate, afterWrite) {
   return queuePendingMergeWrite(async () => {
     const app = await getAppById(appId);
     if (!app) return null;
     const next = mutate(readPendingMergePrs(app).map(normalizePendingMerge).filter(Boolean));
-    return updateApp(appId, { pendingMergePrs: next });
+    const updated = await updateApp(appId, { pendingMergePrs: next });
+    if (afterWrite && updated) await afterWrite(updated);
+    return updated;
   });
 }
 
@@ -406,7 +435,8 @@ async function currentHandoffOwnerPolicy(binding, { recovery = false } = {}) {
 }
 
 async function notifyPendingMergeTimeout(app, pending, reason, description = null) {
-  return addNotification({
+  const key = `${app.id}:${pending.prNumber}`;
+  return replaceByMetadata('pendingMergeKey', key, {
     type: NOTIFICATION_TYPES.AGENT_WARNING,
     priority: PRIORITY_LEVELS.HIGH,
     title: `Pending PR #${pending.prNumber} needs attention`,
@@ -414,11 +444,20 @@ async function notifyPendingMergeTimeout(app, pending, reason, description = nul
       ? `PR polling needs attention after ${MAX_PENDING_MERGE_TICKS} checks because ${reason}. PortOS retains its pending-merge receipt and continues checking for recovery.`
       : `PortOS stopped polling this PR after ${MAX_PENDING_MERGE_TICKS} checks because ${reason}.`),
     link: pending.prUrl,
-    metadata: { appId: app.id, pendingMergePrNumber: pending.prNumber }
-  }).catch((err) => {
+    metadata: { appId: app.id, pendingMergePrNumber: pending.prNumber, pendingMergeKey: key }
+  }, n => n.metadata?.appId === app.id && n.metadata.pendingMergePrNumber === pending.prNumber).catch((err) => {
     console.error(`❌ Failed to notify about pending PR #${pending.prNumber}: ${err.message}`);
     return null;
   });
+}
+
+function withdrawUnqueuedPendingWarnings(app, keep = new Set()) {
+  const pending = new Set(readPendingMergePrs(app).map(entry => entry?.prNumber));
+  return removeByMetadata('appId', app.id, n => {
+    const prNumber = n.metadata?.pendingMergePrNumber;
+    return n.type === NOTIFICATION_TYPES.AGENT_WARNING && Number.isInteger(prNumber)
+      && !pending.has(prNumber) && !keep.has(prNumber);
+  }).catch((err) => console.error(`❌ Failed to withdraw pending PR warnings for app ${app.id}: ${err.message}`));
 }
 
 // A permanent cleanup hold needs a named task, not an invisible retry loop.
@@ -454,7 +493,11 @@ async function finishMergedReceipt(app, entry, binding) {
   // Legacy queue records did not bind a checkout. Their existing branch
   // reconciliation remains the cleanup owner; never infer a deletion target.
   if (!binding?.worktreePath) return null;
-  if (entry.cleanup?.status === 'held') return recoverHeldCleanup(app, entry, binding);
+  const recoveryCompleted = entry.cleanup?.recoveryCompleted === true;
+  const held = entry.cleanup?.status === 'held';
+  if (held && (!recoveryCompleted || entry.cleanup.reason === 'pr-completion-human-handoff')) {
+    return recoverHeldCleanup(app, entry, binding);
+  }
   if (Date.now() < (entry.cleanup?.retryAt || 0)) return entry;
   const { retirePendingMergeCheckout } = await import('./heldCheckoutRecovery.js');
   const result = await retirePendingMergeCheckout({
@@ -472,12 +515,15 @@ async function finishMergedReceipt(app, entry, binding) {
   const attempts = (entry.cleanup?.attempts || 0) + 1;
   const reason = result.reason || result.branchRetainedReason || 'branch-retained';
   const requiresRecovery = CLEANUP_REQUIRES_RECOVERY.has(reason);
-  const cleanup = { ...entry.cleanup, status: entry.cleanup?.recoveryCompleted || requiresRecovery || attempts >= MAX_PENDING_MERGE_TICKS ? 'held' : 'pending',
-    reason, attempts, retryAt: Date.now() + PENDING_MERGE_SWEEP_INTERVAL_MS,
+  const cleanup = { ...entry.cleanup, status: recoveryCompleted || requiresRecovery || attempts >= MAX_PENDING_MERGE_TICKS ? 'held' : 'pending',
+    reason, attempts, retryAt: Date.now() + (recoveryCompleted ? RECOVERED_CLEANUP_RETRY_INTERVAL_MS : PENDING_MERGE_SWEEP_INTERVAL_MS),
     ...(result.archiveDir ? { archiveDir: result.archiveDir } : {}) };
-  if (!entry.cleanup || cleanup.status === 'held') {
+  if (!entry.cleanup || (cleanup.status === 'held' && (!held || entry.cleanup.reason !== reason))) {
+    const retryNote = recoveryCompleted
+      ? 'PortOS retries retirement once a day after cleanup recovery.'
+      : `Pending cleanup retries every 30 minutes, up to ${MAX_PENDING_MERGE_TICKS} attempts; held cleanup requires explicit recovery.`;
     await notifyPendingMergeTimeout(app, entry, null,
-      `PR #${entry.prNumber} is merged. Its receipt still owns cleanup: ${reason}. The checkout stays until the retirement service removes a merged clean tree. Pending cleanup retries every 30 minutes, up to ${MAX_PENDING_MERGE_TICKS} attempts; held cleanup requires explicit recovery and will not retry automatically.`);
+      `PR #${entry.prNumber} is merged. Its receipt still owns cleanup: ${reason}. The checkout stays until the retirement service removes a merged clean tree. ${retryNote}`);
   }
   return { ...entry, cleanup };
 }
@@ -707,8 +753,9 @@ async function mergeOrSettle(entry, binding, prView, ctx) {
 async function processReadablePr(entry, binding, prView, ctx) {
   const state = String(prView.state || '').toUpperCase();
   if (state === 'MERGED') return { outcome: await finishMergedReceipt(ctx.app, entry, binding), tally: {} };
-  if (binding && state === 'CLOSED') {
-    if (!entry.recoveryBlocked) await notifyPendingMergeTimeout(ctx.app, entry, null,
+  if (state === 'CLOSED') {
+    if (!binding) return { outcome: null, tally: {} };
+    if (entry.recoveryBlocked !== 'pr-closed-unmerged') await notifyPendingMergeTimeout(ctx.app, entry, null,
       `PR #${entry.prNumber} was closed without merging. Its receipt retains the branch and checkout; explicit disposition is required.`);
     return { outcome: { ...entry, recoveryBlocked: 'pr-closed-unmerged' }, tally: {} };
   }
@@ -753,6 +800,12 @@ async function processPendingMergeEntry(stored, ctx) {
 }
 
 async function runPendingMergePrs(app, { spendTicks, receipts = null }) {
+  // Reconcile against the entire live queue, even for empty or receipt-only
+  // sweeps. Read it under the queue's write lock so a new receipt is preserved.
+  if (app?.id) await queuePendingMergeWrite(async () => {
+    const current = await getAppById(app.id);
+    if (current) await withdrawUnqueuedPendingWarnings(current);
+  });
   const pending = readPendingMergePrs(app).map(normalizePendingMerge).filter(Boolean)
     .filter(entry => receipts === null || receipts.includes(JSON.stringify(entry.handoff)));
   if (pending.length === 0) return { ok: true, checked: 0, merged: 0, escalated: 0, timedOut: 0 };
@@ -775,6 +828,7 @@ async function runPendingMergePrs(app, { spendTicks, receipts = null }) {
   const ctx = { app, origin, repoSpec, forgeExec, charge: spendTicks ? 1 : 0 };
   const outcomes = new Map();
   const withheldGenerations = new Map();
+  const timedOut = new Set();
   const result = { ok: true, checked: 0, merged: 0, escalated: 0, invalidated: 0, timedOut: 0, errors: 0 };
 
   for (const entry of pending) {
@@ -782,6 +836,7 @@ async function runPendingMergePrs(app, { spendTicks, receipts = null }) {
     withheldGenerations.set(key, assessmentHoldGeneration);
     const { outcome, tally } = await processPendingMergeEntry(entry, ctx);
     outcomes.set(key, outcome);
+    if (tally.timedOut) timedOut.add(entry.prNumber);
     addTally(result, tally);
   }
 
@@ -797,7 +852,10 @@ async function runPendingMergePrs(app, { spendTicks, receipts = null }) {
       outcome = withoutHold;
     }
     return outcome === undefined ? [entry] : outcome ? [outcome] : [];
-  }));
+  }), async (current) => {
+    // A newly raised legacy timeout remains visible until the next pass.
+    await withdrawUnqueuedPendingWarnings(current, timedOut);
+  });
   return result;
 }
 
@@ -825,11 +883,7 @@ async function runPendingMergePrs(app, { spendTicks, receipts = null }) {
 export async function sweepPendingMergePrs() {
   const totals = { checked: 0, merged: 0, escalated: 0, timedOut: 0, failures: 0 };
   const apps = await getActiveApps().catch(() => []);
-  // Only apps that actually own a queued PR — the common case is an empty list,
-  // and `processPendingMergePrs` short-circuits on it anyway, but filtering here
-  // keeps the tick from resolving git origins for every managed app.
-  const withPending = apps.filter((app) => readPendingMergePrs(app).length > 0);
-  for (const app of withPending) {
+  for (const app of apps) {
     const result = await processPendingMergePrs(app).catch((err) => ({ ok: false, reason: err.message }));
     if (!result?.ok) {
       totals.failures += 1;
@@ -1087,6 +1141,8 @@ export async function checkPullRequests(app, {
   const activityByPr = {};
   const newPrs = [];
   const selfManagedHeld = [];
+  const waitingPrs = [];
+  const requiredCheckOptions = { ...forgeExec, repoSpec, execGh };
   // External PRs are pr-reviewer's intake, never this task's. Reported so a
   // quiet tick names them instead of reading as "nothing open".
   const externalPrs = [];
@@ -1107,16 +1163,19 @@ export async function checkPullRequests(app, {
       continue;
     }
     if (filter === 'self' && pr.authorLogin?.toLowerCase() !== selfLogin) continue;
-    // Includes current head and CI transitions, so an existing PR becomes
-    // actionable again when its checks complete or a collaborator pushes a fix.
+    const reason = await waitingReason(pr, requiredCheckOptions);
+    // Keep check attempt timestamps so a rerun ending in the same verdict
+    // still counts, even when it starts and finishes between polls.
     const fingerprint = createHash('sha256').update(JSON.stringify([
-      pr.headSha, pr.updatedAt, pr.isDraft, pr.mergeStateStatus, pr.checks,
+      pr.headSha, pr.isDraft, pr.mergeStateStatus, pr.reviewDecision, pr.requestedReviewers, reason,
+      pr.checks.map(c => [c.status, c.conclusion, c.state, c.name, c.context, c.startedAt, c.completedAt, c.createdAt]),
     ])).digest('hex');
     activityByPr[pr.number] = fingerprint;
-    if (!firstRun && state.activityByPr?.[pr.number] !== fingerprint) newPrs.push(pr);
+    if (reason) waitingPrs.push({ number: pr.number, reason });
+    else if (!firstRun && state.activityByPr?.[pr.number] !== fingerprint) newPrs.push(pr);
   }
   const newLastSeen = Math.max(prevLastSeen || 0, ...prs.map(pr => Number.isInteger(pr.number) ? pr.number : 0));
-  return { ok: true, firstRun, newPrs, newLastSeen, activityByPr, selfManagedHeld, externalPrs,
+  return { ok: true, firstRun, newPrs, newLastSeen, activityByPr, selfManagedHeld, externalPrs, waitingPrs,
     candidateCount: prs.length, repoFullName, repoHost: githubApiHost(origin.host), defaultBranch };
 
 }

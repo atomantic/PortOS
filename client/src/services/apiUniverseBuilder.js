@@ -326,7 +326,7 @@ export const renderWorld = (id, options, reqOptions = {}) => request(`/universe-
   ...reqOptions,
 });
 
-export const listWorldRuns = (id) => request(`/universe-builder/${encodeURIComponent(id)}/runs`);
+export const listWorldRuns = (id, options) => request(`/universe-builder/${encodeURIComponent(id)}/runs`, options);
 
 // ---- Canon (Phase A) ----
 
@@ -412,8 +412,8 @@ export const applyCharacterAugmentation = (universeId, entryId, { fields, finger
 // linked series. Returns `{ characters: { [entryId]: [{seriesId, seriesName,
 // issueIds, issueCount}] }, settings: ..., objects: ..., seriesCount,
 // issueCount }`. Read-only aggregation.
-export const getUniverseCanonUsage = (universeId) =>
-  request(`/universe-builder/${encodeURIComponent(universeId)}/canon-usage`);
+export const getUniverseCanonUsage = (universeId, options) =>
+  request(`/universe-builder/${encodeURIComponent(universeId)}/canon-usage`, options);
 
 // Relationship graph for the Graph tab: `{ name, nodes, edges, series, issues,
 // totalIssues, appear }`. Nodes are namespaced by kind (`character:<entryId>`)
@@ -425,8 +425,8 @@ export const getUniverseGraph = (universeId, options = {}) =>
 // Thin lookup: every series that links to this universe as `[{ id, name }]`.
 // Use this when only the seriesId → seriesName mapping is needed — the full
 // /canon-usage endpoint also runs prose-matching scans across every issue.
-export const getUniverseSeriesNames = (universeId) =>
-  request(`/universe-builder/${encodeURIComponent(universeId)}/series-names`);
+export const getUniverseSeriesNames = (universeId, options) =>
+  request(`/universe-builder/${encodeURIComponent(universeId)}/series-names`, options);
 
 // Toggle the `locked` flag on a single canon entry. Locked entries are
 // protected from AI rewrite paths (refine returns 409; differentiate skips

@@ -29,7 +29,8 @@ vi.mock('../../services/voiceRealtime', () => ({
 vi.mock('./useAvatarRuntime', () => ({
   useAvatarRuntime: () => ({ data: { supported: false }, error: null, updateData: vi.fn(), refetch: vi.fn() }),
 }));
-vi.mock('./useAvatarLibrary', () => ({
+vi.mock('./useAvatarLibrary', async (original) => ({
+  ...(await original()),
   useAvatarLibrary: () => ({ data: { channels: [], active: 0 } }),
   activeChannelOf: () => null,
   channelLlm: (_ch, provider, model) => ({ provider, model }),

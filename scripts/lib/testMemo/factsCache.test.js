@@ -10,7 +10,7 @@ import { join, posix } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { staticEdges } from '../sourceTokens.js';
 import { mergeMemoStore } from '../testMemoStore.js';
-import { computeTestMemoKeys } from '../testMemo.js';
+import { computeTestMemoKeys } from './analyzer.js';
 import { tokenizeModule, matchBrackets } from './tokens.js';
 import { FACTS_CODE, createFactsCache, encodeExact, factsCodeVersion, loadFactsCache, saveFactsCache } from './factsCache.js';
 

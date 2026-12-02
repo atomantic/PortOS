@@ -7,6 +7,13 @@ import { request } from './apiCore.js';
 // ---- Buckets ----
 export const listShareBuckets = (options) => request('/sharing/buckets', options);
 
+export const getShareBucket = (id, options) => request(`/sharing/buckets/${encodeURIComponent(id)}`, options);
+
+export const retryShareBucketWatch = (id, options) => request(`/sharing/buckets/${encodeURIComponent(id)}/watch/retry`, {
+  method: 'POST',
+  ...options,
+});
+
 export const createShareBucket = (data, options) => request('/sharing/buckets', {
   method: 'POST',
   body: JSON.stringify(data),

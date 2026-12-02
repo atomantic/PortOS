@@ -31,7 +31,7 @@ describe('ActivityTab', () => {
 
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Load More' })); });
     expect(getAgentActivityTimeline).toHaveBeenLastCalledWith(
-      50, ['agent-1'], '2026-08-23T00:10:00.000Z', 'post'
+      50, ['agent-1'], '2026-08-23T00:10:00.000Z', 'post', { silent: true }
     );
   });
 
@@ -107,7 +107,7 @@ describe('ActivityTab', () => {
     });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Load More' })); });
     expect(getAgentActivityTimeline).toHaveBeenLastCalledWith(
-      50, ['agent-1'], '2026-08-23T00:10:00.000Z', 'comment'
+      50, ['agent-1'], '2026-08-23T00:10:00.000Z', 'comment', { silent: true }
     );
   });
   it('does not page the new filter with the previous filter\'s cursor before its first page arrives', async () => {

@@ -105,6 +105,7 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
   if (visitRef.current.id !== selectedId) visitRef.current = { id: selectedId };
   const [universes, setWorlds] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [setupFailed, setSetupFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [providers, setProviders] = useState([]);
   const [activeProviderId, setActiveProviderId] = useState(null);
@@ -219,11 +220,12 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
     // settings, silently rewrote the user's saved image-gen mode (see below).
     const [list, providerData, models, loras, settings] = await Promise.all([
       listUniverseSummaries({ silent: true }).catch(() => FETCH_FAILED),
-      getProviders().catch(() => FETCH_FAILED),
-      listImageModels().catch(() => FETCH_FAILED),
-      listLorasFull().catch(() => FETCH_FAILED),
-      getSettings().catch(() => FETCH_FAILED),
+      getProviders({ silent: true }).catch(() => FETCH_FAILED),
+      listImageModels({ silent: true }).catch(() => FETCH_FAILED),
+      listLorasFull({ silent: true }).catch(() => FETCH_FAILED),
+      getSettings({ silent: true }).catch(() => FETCH_FAILED),
     ]);
+    setSetupFailed([list, providerData, models, loras, settings].includes(FETCH_FAILED));
     if (list !== FETCH_FAILED) setWorlds(list);
     if (providerData !== FETCH_FAILED) {
       setProviders(providerData.providers || []);
@@ -312,7 +314,7 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
   const loadRuns = useCallback(async (id) => {
     const request = ++runsRequestRef.current;
     setRunsStatus(RUNS_STATUS.LOADING);
-    const fetched = await listWorldRuns(id).catch(() => null);
+    const fetched = await listWorldRuns(id, { silent: true }).catch(() => null);
     if (!mountedRef.current || request !== runsRequestRef.current || selectedIdRef.current !== id) return;
     if (fetched) setRuns(fetched);
     setRunsStatus(fetched ? RUNS_STATUS.READY : RUNS_STATUS.ERROR);
@@ -814,6 +816,7 @@ export default function useUniverseDraft({ selectedId, goToWorld }) {
     imageModels,
     isDraftDirty,
     loading,
+    setupFailed,
     markDraftSaved,
     mountedRef,
     newCategoryName,

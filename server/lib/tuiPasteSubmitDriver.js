@@ -29,6 +29,7 @@
  */
 
 import { stripAnsi } from './ansiStrip.js';
+import { createGenerationActivityTracker } from './tuiSignalGates.js';
 import {
   countPasteMarkers,
   extractVerifiablePromptPrefix,
@@ -55,7 +56,23 @@ import {
 const NO_MCP_BOOT = Object.freeze({ active: false });
 const WINDOWS_CODEX_MS_PER_CODE_UNIT = 2;
 const WINDOWS_CODEX_MAX_COMMIT_MS = 150000;
+// A paste still draining (chip total grew within the stall window) outlives the
+// size-derived deadline, up to a hard cap: Codex may still be loading when the
+// paste is written, so its drain starts late.
+const WINDOWS_CODEX_PROGRESS_STALL_MS = 30000;
+const WINDOWS_CODEX_PROGRESS_EXTENSION_MS = 120000;
 const CODEX_PASTE_CHIP_PATTERN = /\[Pasted\s*Content\s*(\d+)\s*chars\](?:[ \t]*#(\d+))?/gi;
+
+// ConPTY can turn unmapped Unicode into Alt+numpad key releases that Codex
+// drops (openai/codex#40260). Use explicit Win32 events for non-ASCII only;
+// keep the bulk ASCII paste and its bracket markers unchanged.
+function encodeWindowsCodexInput(text) {
+  const key = (unit, down) => '\x1b[0;0;' + unit + ';' + down + ';0;1_';
+  return text.replace(/[^\x00-\x7f]/gu, (char) => char.length === 2
+    // Surrogate halves must be consecutive key-down events.
+    ? key(char.charCodeAt(0), 1) + key(char.charCodeAt(1), 1)
+    : key(char.charCodeAt(0), 1) + key(char.charCodeAt(0), 0));
+}
 
 // Native Codex reads ConPTY input records one character at a time. A task-sized
 // paste can take over a minute to drain and may render as separate paste chips.
@@ -106,6 +123,8 @@ function countCodexPastedCharacters(buffer, promptChipSizes) {
  *   an unsubmitted prompt itself after submit. Callers that already run a
  *   periodic gate (the agent's provider-signal poll) leave it unset and call
  *   `pressUnsubmittedEnter()` in their own ordering.
+ * @param {() => void} [options.onUnverifiedHandoff] — preserve a Windows Codex
+ *   session taken over by an operator or observed starting a turn before verification.
  * @param {(message: string) => void} [options.logError]
  */
 export function createPasteSubmitDriver({
@@ -122,10 +141,13 @@ export function createPasteSubmitDriver({
   settleRule = 'default',
   mcpBoot = NO_MCP_BOOT,
   unsubmittedPollMs = 0,
+  onUnverifiedHandoff,
   logError = (message) => console.error(message),
 }) {
   const codexSettle = settleRule === 'codex';
-  const windowsCommitMs = codexSettle && process.platform === 'win32'
+  const windowsCodex = codexSettle && process.platform === 'win32';
+  const unverifiedActivity = windowsCodex && onUnverifiedHandoff ? createGenerationActivityTracker() : null;
+  const windowsCommitMs = windowsCodex
     ? Math.min(prompt.length * WINDOWS_CODEX_MS_PER_CODE_UNIT, WINDOWS_CODEX_MAX_COMMIT_MS)
     : 0;
   const slowWindowsPaste = windowsCommitMs > PASTE_COMMIT_PATIENCE_MS;
@@ -133,6 +155,7 @@ export function createPasteSubmitDriver({
   // endings Codex's paste handler uses and count Unicode scalar values as it does.
   const pasteText = slowWindowsPaste ? prompt.replace(/\r\n?/g, '\n') : prompt;
   const expectedChars = slowWindowsPaste ? [...pasteText].length : 0;
+  const wirePasteText = windowsCodex ? encodeWindowsCodexInput(pasteText) : pasteText;
   // Markers already present in the prompt itself (a transcript-analysis task can
   // echo `[Pasted text #N]` back). The commit fast path waits for the TUI's OWN
   // marker — the count must EXCEED this — so an echoed marker can't fire the
@@ -154,11 +177,14 @@ export function createPasteSubmitDriver({
   let lastCommitBuffer = null;
   let lastCommitVerdict = false;
   let visiblePasteChars = 0;
+  let lastPasteProgressAt = 0;
   const pasteCommitted = (buffer) => {
     if (buffer !== lastCommitBuffer) {
       lastCommitBuffer = buffer;
       if (promptChipSizes) {
-        visiblePasteChars = countCodexPastedCharacters(buffer, promptChipSizes);
+        const chars = countCodexPastedCharacters(buffer, promptChipSizes);
+        if (chars > visiblePasteChars) lastPasteProgressAt = Date.now();
+        visiblePasteChars = chars;
         lastCommitVerdict = visiblePasteChars === expectedChars;
       } else {
         lastCommitVerdict = isPasteCommitted(buffer, { verifiablePrefix, promptMarkerCount });
@@ -194,6 +220,7 @@ export function createPasteSubmitDriver({
   let firstPasteStartedAt = null;
   let started = false;
   let submitted = false;
+  let manualControl = false;
 
   const fail = (reason, summary) => {
     try {
@@ -298,7 +325,7 @@ export function createPasteSubmitDriver({
     pasteState.buffer = '';
     pasteState.lastOutputAt = Date.now();
     try {
-      write(`\x1b[200~${pasteText}\x1b[201~`);
+      write(`\x1b[200~${wirePasteText}\x1b[201~`);
     } catch (err) {
       clearPaste();
       fail('write-failed', `Failed to write prompt: ${err.message}`);
@@ -314,8 +341,10 @@ export function createPasteSubmitDriver({
       if (isFinalized()) return;
       if (slowWindowsPaste && (visiblePasteChars > 0
         || isPasteCommitted(pasteState.buffer, { verifiablePrefix, promptMarkerCount }))) {
+        const observed = visiblePasteChars;
         clearPaste();
-        fail('paste-not-rendered', 'Codex did not confirm the full Windows TUI paste. No prompt was submitted.');
+        const counts = observed ? ' Expected ' + expectedChars + ' characters; Codex reported ' + observed + '.' : '';
+        fail('paste-not-rendered', 'Codex did not confirm the full Windows TUI paste. No prompt was submitted.' + counts);
         return;
       }
       const bootActive = mcpBoot.active && !slowWindowsPaste;
@@ -367,8 +396,13 @@ export function createPasteSubmitDriver({
         return;
       }
       const elapsed = Date.now() - pasteSentAt;
+      pasteCommitted(pasteState.buffer);
+      const draining = slowWindowsPaste
+        && elapsed < windowsCommitMs + WINDOWS_CODEX_PROGRESS_EXTENSION_MS
+        && visiblePasteChars > 0 && visiblePasteChars < expectedChars
+        && Date.now() - lastPasteProgressAt < WINDOWS_CODEX_PROGRESS_STALL_MS;
       if ((pasteCommitted(pasteState.buffer) && elapsed >= PASTE_TO_ENTER_MIN_DELAY_MS)
-        || elapsed >= commitWaitMs()) {
+        || (elapsed >= commitWaitMs() && !draining)) {
         clearInterval(pasteEnterTimer);
         pasteEnterTimer = null;
         // The marker is authoritative: Claude/OpenCode collapse a multi-line
@@ -400,7 +434,27 @@ export function createPasteSubmitDriver({
     return true;
   };
 
+  const cancel = () => {
+    if (pasteSettleTimer) { clearTimeout(pasteSettleTimer); pasteSettleTimer = null; }
+    if (pasteEnterTimer) { clearInterval(pasteEnterTimer); pasteEnterTimer = null; }
+    if (pasteVerifyTimer) { clearInterval(pasteVerifyTimer); pasteVerifyTimer = null; }
+    if (pasteRetryTimer) { clearTimeout(pasteRetryTimer); pasteRetryTimer = null; }
+    if (submitEnterTimer) { clearInterval(submitEnterTimer); submitEnterTimer = null; }
+    if (unsubmittedTimer) { clearInterval(unsubmittedTimer); unsubmittedTimer = null; }
+    clearPaste();
+  };
+
+  const handoff = () => {
+    if (!unverifiedActivity || isFinalized() || pasteState.phase === 'idle') return;
+    manualControl = true;
+    cancel();
+    onUnverifiedHandoff();
+  };
+
   return {
+    /** An operator's Enter in this attached session takes over the pending paste. */
+    operatorEnter: handoff,
+
     /**
      * Deliver the prompt once. Returns whether a paste is now in flight: false
      * when already started, finalized, or the paste write failed (the run's
@@ -415,6 +469,14 @@ export function createPasteSubmitDriver({
     /** Feed ANSI-stripped PTY output. A no-op unless a paste attempt is open. */
     ingest(stripped) {
       if (pasteState.phase === 'idle' || !stripped) return;
+      // An operator can submit from the attached terminal while we wait.
+      // Generation is evidence against tearing down the session, NOT evidence
+      // that the original prompt arrived intact. Stop automatic input and let
+      // normal session completion (or an explicit stop) own the lifecycle.
+      if (unverifiedActivity?.observe(stripped)) {
+        handoff();
+        return;
+      }
       pasteState.lastOutputAt = Date.now();
       // Tail-bounded: the commit predicates only need the last few screens.
       pasteState.buffer = (pasteState.buffer + stripped).slice(-POST_PASTE_BUFFER_CAP);
@@ -435,10 +497,10 @@ export function createPasteSubmitDriver({
      * `paste-not-rendered`. Returns whether the paste actually went out.
      */
     resubmit({ text = prompt, label = 'provider-handshake resubmit' } = {}) {
-      if (isFinalized()) return false;
+      if (isFinalized() || manualControl) return false;
       // Overwriting a live handle would leak the previous Enter interval past cancel().
       if (submitEnterTimer) clearInterval(submitEnterTimer);
-      const handle = paste(text, { label });
+      const handle = paste(windowsCodex ? encodeWindowsCodexInput(text) : text, { label });
       submitEnterTimer = handle || null;
       if (handle) promptGate?.noteInput(Date.now());
       return !!handle;
@@ -447,14 +509,6 @@ export function createPasteSubmitDriver({
     pressUnsubmittedEnter,
 
     /** Stop everything this driver armed. Safe to call repeatedly. */
-    cancel() {
-      if (pasteSettleTimer) { clearTimeout(pasteSettleTimer); pasteSettleTimer = null; }
-      if (pasteEnterTimer) { clearInterval(pasteEnterTimer); pasteEnterTimer = null; }
-      if (pasteVerifyTimer) { clearInterval(pasteVerifyTimer); pasteVerifyTimer = null; }
-      if (pasteRetryTimer) { clearTimeout(pasteRetryTimer); pasteRetryTimer = null; }
-      if (submitEnterTimer) { clearInterval(submitEnterTimer); submitEnterTimer = null; }
-      if (unsubmittedTimer) { clearInterval(unsubmittedTimer); unsubmittedTimer = null; }
-      clearPaste();
-    },
+    cancel,
   };
 }

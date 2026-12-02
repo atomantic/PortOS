@@ -1,7 +1,7 @@
 /** Defines and runs Persistent Mind tools for tasks, issues, memory, maintenance, and thinking. */
 
 import { processAuditNextSchema, processAuditReadSchema, processAuditOutcomeSchema, processAuditFixSchema } from '../../../lib/persistent/persistentMindProcessAudit.js';
-import { z } from 'zod';
+import { z } from '../../../lib/schema/index.js';
 import { zodToOpenApiSchema } from '../../../lib/apiContractSchemas.js';
 import {
   persistentMindIssueFileSchema,

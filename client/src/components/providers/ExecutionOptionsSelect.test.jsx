@@ -16,13 +16,16 @@ describe('execution speed selection', () => {
     expect(screen.queryByLabelText('Speed')).not.toBeInTheDocument();
   });
 
-  it('keeps Standard separate from inheritance without help text', async () => {
-    request.mockResolvedValue({ options: [{ key: 'serviceTier', label: 'Speed', values: ['standard', 'fast'], help: 'Fast may consume more subscription usage or credits.' }] });
+  it('offers all advertised speeds separately from inheritance', async () => {
+    request.mockResolvedValue(options('standard', 'fast', 'ultrafast'));
     const onChange = vi.fn();
     render(<ExecutionOptionsSelect provider={{ id: 'example' }} model="example-model" value={{ serviceTier: 'fast' }} onChange={onChange} />);
     await screen.findByRole('option', { name: 'Standard' });
     const select = screen.getByLabelText('Speed');
-    expect(screen.queryByText(/consume more/)).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Fast' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Ultrafast' })).toBeInTheDocument();
+    fireEvent.change(select, { target: { value: 'ultrafast' } });
+    expect(onChange).toHaveBeenLastCalledWith({ serviceTier: 'ultrafast' });
     fireEvent.change(select, { target: { value: 'standard' } });
     expect(onChange).toHaveBeenLastCalledWith({ serviceTier: 'standard' });
     fireEvent.change(select, { target: { value: '' } });

@@ -23,6 +23,9 @@ import { claimAppOperation, endAppOperation, handOffAppOperation, isSoleDeferred
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { appOperationErrorContext } from '../lib/appOperationErrorContext.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
+import { stripAnsi } from '../lib/ansiStrip.js';
+import { redactPii } from '../lib/piiRedactionPatterns.js';
+import { scrubSecretTokens } from '../lib/secretText.js';
 
 /**
  * Run a full managed-app update cycle.
@@ -48,10 +51,15 @@ export async function runAppUpdate({
   acknowledgeFork = false,
   acknowledgePersistentMindImageBackup = false,
   automatic = false,
+  installPackages = false,
   acknowledgeInterruption = false,
 }) {
   const app = await appsService.getAppById(appId);
   if (!app) return { ok: false, reason: 'not-found', appId: null, code: null, message: 'App not found' };
+
+  if (installPackages && (automatic || app.id === PORTOS_APP_ID)) {
+    return { ok: false, reason: 'refused', appId, code: null, message: 'Package installation requires a manual managed-app update.' };
+  }
 
   // Claimed here, immediately after the app record resolves and BEFORE the
   // preflight await below — the claim has to cover every await that precedes
@@ -118,6 +126,7 @@ export async function runAppUpdate({
     let failure = null;
     let errorContext = null;
     result = await appUpdater.updateApp(app, emit, {
+      ...(installPackages && { installPackages }),
       ...(automatic ? { automatic } : {}),
       ...(acknowledgeInterruption ? { acknowledgeInterruption } : {}),
       syncFork,
@@ -137,10 +146,11 @@ export async function runAppUpdate({
     // The ledger and the apps-changed broadcast belong to this path now that it
     // is the only way to update an app — a thrown update still gets a row, with
     // success:false, rather than vanishing from the history.
+    const failureMessage = failure?.message ?? result?.steps.findLast(step => step.success === false)?.message;
     try { await logAction('update', app.id, app.name, {
       steps: result?.steps ?? operation.steps,
       ...(errorContext ? { errorCode: failure.code, errorContext } : {}),
-    }, result?.success === true, failure?.message ?? null); }
+    }, result?.success === true, failureMessage ?? null); }
     catch (error) {
       console.error(`❌ Could not record app update history: ${error.message}`);
     }
@@ -156,7 +166,12 @@ export async function runAppUpdate({
       console.log(`♻️ PortOS self-update handed off — update.sh will restart this process`);
     } else if (result) {
       emitToOperatorsOn(io, 'app:update:complete', { appId: app.id, success: result.success, steps: result.steps });
-      console.log(`✅ Update complete for ${app.name}`);
+      if (result.success) console.log(`✅ Update complete for ${app.name}`);
+      else {
+        const step = result.steps.find(step => step.success === false);
+        const message = redactPii(scrubSecretTokens(stripAnsi(step?.message))).replace(/\s+/g, ' ').trim().slice(0, 300);
+        console.error(`❌ Update failed for ${app.name}${step ? ` at ${step.step}` : ''}${message ? `: ${message}` : ''}`);
+      }
     }
 
     // `ok` must mean the update actually RAN, not merely that it was dispatched.
@@ -170,7 +185,7 @@ export async function runAppUpdate({
         reason: 'failed',
         appId: app.id,
         code: failure?.code || null,
-        message: failure?.message || 'The update did not complete',
+        message: failureMessage || 'The update did not complete',
       };
     }
     return { ok: true };

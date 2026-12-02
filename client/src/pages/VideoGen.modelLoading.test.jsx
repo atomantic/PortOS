@@ -52,6 +52,7 @@ describe('VideoGen model picker vs the /status python probe', () => {
     const field = screen.getByLabelText('Model');
     expect(field).toBeDisabled();
     expect(field).toHaveTextContent('Loading models…');
+    expect(screen.queryByText(/Could not load the model list/)).toBeNull();
 
     await resolveModelContext(modelContextPayload());
 
@@ -112,9 +113,9 @@ describe('VideoGen model picker vs the /status python probe', () => {
   it('asks for a fresh probe only when the Refresh button is pressed', async () => {
     await renderVideoGenPage();
     await waitFor(() => expect(screen.getByLabelText('Refresh status')).toBeEnabled());
-    expect(state.getVideoGenStatus).toHaveBeenLastCalledWith({ fresh: false });
+    expect(state.getVideoGenStatus).toHaveBeenLastCalledWith({ fresh: false, silent: true });
     await act(async () => { fireEvent.click(screen.getByLabelText('Refresh status')); });
-    expect(state.getVideoGenStatus).toHaveBeenLastCalledWith({ fresh: true });
+    expect(state.getVideoGenStatus).toHaveBeenLastCalledWith({ fresh: true, silent: true });
     await waitFor(() => expect(screen.getByLabelText('Refresh status')).toBeEnabled());
   });
 
@@ -128,6 +129,7 @@ describe('VideoGen model picker vs the /status python probe', () => {
     fireEvent.change(screen.getByLabelText('Prompt'), { target: { value: 'a fox watches the rain' } });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the model list');
+    expect(screen.queryByText('Loading models…')).toBeNull();
     expect(screen.getByRole('button', { name: /^Generate$/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: /^Generate$/ })).toHaveAttribute('title', 'Retry the model list before generating or queueing');
     const statusCalls = state.getVideoGenStatus.mock.calls.length;
@@ -164,6 +166,7 @@ describe('VideoGen model picker vs the /status python probe', () => {
     await act(async () => { state.runtimeInstallComplete(); });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the model list');
+    expect(screen.queryByText('Loading models…')).toBeNull();
     expect(screen.getByLabelText('Model')).toHaveValue(MODEL_TWO.id);
     expect(screen.getByLabelText('Model')).toBeEnabled();
     await waitFor(() => expect(screen.getByRole('button', { name: /^Generate$/ })).toBeEnabled());

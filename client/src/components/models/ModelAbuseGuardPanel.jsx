@@ -43,7 +43,7 @@ export default function ModelAbuseGuardPanel() {
   const [scanError, setScanError] = useState('');
   const [scanning, setScanning] = useState(false);
   const [statusError, setStatusError] = useState(false);
-  const { present: tokenPresent, source: tokenSource, refresh: refreshToken } = useHfTokenStatus();
+  const { present: tokenPresent, source: tokenSource, error: tokenError, refresh: refreshToken } = useHfTokenStatus();
 
   const loadGuardStatus = useCallback(() => (
     getModelAbuseGuardStatus({ silent: true })
@@ -144,6 +144,8 @@ export default function ModelAbuseGuardPanel() {
           <PromptGuardHfAccessNotice
             tokenPresent={tokenPresent}
             tokenSource={tokenSource}
+            tokenError={tokenError}
+            onRetry={refreshToken}
             model={guardStatus}
             onSaved={() => { refreshToken(); loadGuardStatus(); }}
           />

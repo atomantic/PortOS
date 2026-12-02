@@ -3,6 +3,7 @@
  * formatting, effort gating and the saved-preset overlay merge. No React, no I/O.
  */
 import {
+  displayProviderModels,
   effortSurvivingModel,
   effortLevelsForProvider,
   effectiveModelFor,
@@ -27,10 +28,12 @@ export function modelOption(m) {
 }
 
 // One suffix for provider and model options. Hardware wins over policy, which
-// wins over a provider-supplied reason (model options carry no reason).
-export function formatUnavailableSuffix({ hardwareUnavailable, policyDisallowed, reason }) {
+// wins over a model the provider no longer lists, which wins over a
+// provider-supplied reason (model options carry no reason).
+export function formatUnavailableSuffix({ hardwareUnavailable, policyDisallowed, unlisted, reason }) {
   if (hardwareUnavailable) return ' (unavailable on this machine)';
   if (policyDisallowed) return ' (not permitted here)';
+  if (unlisted) return ' (not listed by provider)';
   return reason ? ` (${reason})` : '';
 }
 
@@ -49,18 +52,23 @@ export function providerOptionState(provider, providerAllowed) {
   };
 }
 
-export function modelOptionState(provider, model, value, modelAllowed) {
+export function modelOptionState(provider, model, value, modelAllowed, unlisted = false) {
   const hardwareUnavailable = !isProviderModelHardwareCompatible(provider, value);
   const policyDisallowed = Boolean(modelAllowed && !modelAllowed(model, provider));
   return {
-    unavailable: hardwareUnavailable || policyDisallowed,
-    suffix: formatUnavailableSuffix({ hardwareUnavailable, policyDisallowed }),
+    unavailable: hardwareUnavailable || policyDisallowed || unlisted,
+    suffix: formatUnavailableSuffix({ hardwareUnavailable, policyDisallowed, unlisted }),
   };
 }
 
 // Models the select may offer: the caller's list (or the provider's own catalog
 // when it came from the shared catalog), the pinned default, hardware/policy
 // filtering, and the selected value kept visible even when it is unavailable.
+// A saved model a non-empty list omits (an uninstalled Ollama model) is kept
+// too, as `unlistedModel` so the view marks it unavailable: without an option
+// for it the select falls back to its first entry and hides the stale pin while
+// every run on it still fails model-not-found. An empty list cannot vouch
+// either way, so it adds nothing.
 function deriveModelOptions({ availableModels, providerFromCatalog, selectedProvider, includeDefaultModel, selectedModel, modelAllowed }) {
   const callerModels = Array.isArray(availableModels) ? availableModels : [];
   const catalogModels = callerModels.length === 0 && providerFromCatalog
@@ -73,15 +81,22 @@ function deriveModelOptions({ availableModels, providerFromCatalog, selectedProv
     : catalogModels;
   const compatibleModels = filterHardwareCompatibleProviderModels(selectableModels, selectedProvider)
     .filter((model) => !modelAllowed || modelAllowed(model, selectedProvider));
+  const lists = (models) => models.some((model) => modelOption(model)?.value === selectedModel);
+  const unlistedModel = selectedModel && selectedModel !== defaultModel
+    && selectableModels.some(modelOption) && !lists(selectableModels)
+    ? selectedModel
+    : null;
   const preserveSelectedModel = selectedModel && (
-    selectedModel === defaultModel
+    unlistedModel
+    || selectedModel === defaultModel
     || !isProviderModelHardwareCompatible(selectedProvider, selectedModel)
     || (modelAllowed && !modelAllowed(selectedModel, selectedProvider))
   );
-  return sortProviderModels(preserveSelectedModel
-    && !compatibleModels.some((model) => modelOption(model)?.value === selectedModel)
+  const selectable = preserveSelectedModel && !lists(compatibleModels)
     ? [selectedModel, ...compatibleModels]
-    : compatibleModels);
+    : compatibleModels;
+  const modelOptions = sortProviderModels(displayProviderModels(selectedProvider, selectable, selectedModel));
+  return { modelOptions, unlistedModel };
 }
 
 // Effort select visibility: opt-in (`onEffortChange`) AND self-hiding, since
@@ -130,12 +145,13 @@ export function deriveProviderSelectorModel(input) {
   const presetGroups = groupProvidersByHarness(visibleProviders.filter((p) => !isCompositeProviderId(p.id)));
   const selectedRecord = providerList.find((p) => p.id === selectedProviderId)
     ?? (selectedProvider?.id === selectedProviderId ? selectedProvider : null);
-  const modelOptions = deriveModelOptions({ availableModels, providerFromCatalog, selectedProvider, includeDefaultModel, selectedModel, modelAllowed });
+  const { modelOptions, unlistedModel } = deriveModelOptions({ availableModels, providerFromCatalog, selectedProvider, includeDefaultModel, selectedModel, modelAllowed });
   return {
     presetGroups,
     selectedComposite: deriveSelectedComposite({ selectedProviderId, selectedRecord, catalog }),
     ...deriveCompose({ ...input, providerAllowed }),
     modelOptions,
+    unlistedModel,
     // A model select with no `onModelChange` is a dead control, so the
     // callback, not the list, decides the select exists at all.
     showModel: !!onModelChange && (alwaysShowModel || modelOptions.length > 0),

@@ -10,7 +10,7 @@ import { jevEvents } from './jevEvents.js';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFile, rm } from 'fs/promises';
 import { join } from 'path';
-import { z } from 'zod';
+import { z } from '../lib/schema/index.js';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 
 const mocks = vi.hoisted(() => ({

@@ -17,7 +17,7 @@ import { useVisibilityEvent } from './useVisibilityEvent.js';
 export const CHECKIN_INPUT_SETTLE_MS = 400;
 
 /** An approval always describes the currently resolved catalog, never a cached sheet. */
-export default function useCatalogCastSetsCheckin(project, onResolved, onRepair) {
+export default function useCatalogCastSetsCheckin(project, onResolved, onRepair, { active: isActive = true } = {}) {
   const resolvedRef = useRef(onResolved);
   resolvedRef.current = onResolved;
   const [refresh, setRefresh] = useState(0);
@@ -25,7 +25,7 @@ export default function useCatalogCastSetsCheckin(project, onResolved, onRepair)
   const [repairing, setRepairing] = useState(false);
   const [repairError, setRepairError] = useState(null);
   const repairPending = useRef(false);
-  const enabled = project.castAndSets?.source === 'catalog';
+  const enabled = isActive && project.castAndSets?.source === 'catalog';
   const ids = JSON.stringify([...new Set((project.concept?.subjects || []).map((s) => s.ingredientId).filter(Boolean))].sort());
   // Not `updatedAt`: every applied edit reply advances it, and most edits cannot change this check.
   const inputs = useMemo(() => (enabled ? musicVideoCatalogCheckinInputs(project) : ''), [enabled, project]);

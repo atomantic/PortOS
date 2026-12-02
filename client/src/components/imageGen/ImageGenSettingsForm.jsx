@@ -94,8 +94,9 @@ export default function ImageGenSettingsForm({
       ) : isAgy ? (
         <p className="text-[10px] text-gray-500 mt-1">
           Agy's <code className="text-gray-400">generate_image</code> picks the image model internally
-          and supports text-to-image only. The model in Settings is the <em>agent</em> that drives the
-          tool. Style fields apply; resolution maps to the nearest supported aspect ratio.
+          and supports text-to-image plus up to 3 input images for reference or editing. The model in
+          Settings is the <em>agent</em> that drives the tool. Style fields apply; resolution maps to the
+          nearest supported aspect ratio.
         </p>
       ) : isFal ? (
         <p className="text-[10px] text-gray-500 mt-1">

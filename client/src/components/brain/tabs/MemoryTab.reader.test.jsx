@@ -5,7 +5,11 @@ import MemoryTab from './MemoryTab';
 
 const api = vi.hoisted(() => ({
   getBrainMemories: vi.fn(), getBrainMemory: vi.fn().mockResolvedValue(null),
-  getChatgptArchive: vi.fn(), deleteBrainMemory: vi.fn()
+  getChatgptArchive: vi.fn(), deleteBrainMemory: vi.fn(),
+  getBrainPeople: vi.fn().mockResolvedValue([]), getBrainProjects: vi.fn().mockResolvedValue([]),
+  getBrainIdeas: vi.fn().mockResolvedValue([]), getBrainAdmin: vi.fn().mockResolvedValue([]),
+  createBrainPerson: vi.fn(), createBrainProject: vi.fn(), createBrainIdea: vi.fn(),
+  createBrainAdminItem: vi.fn(), createBrainMemory: vi.fn(),
 }));
 // Socket connect fires a reconnect-reconciliation refresh in MemoryTab; mock it
 // so an unrelated real socket connection can never add a surprise getBrainMemories
@@ -22,18 +26,59 @@ vi.mock('../../../services/apiBrain', () => api);
 vi.mock('../../../services/socket', () => ({ default: socketMock }));
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 function Location() { return <output data-testid="location">{useLocation().pathname}</output>; }
-function mount(path = '/brain/memory') {
+function mount(path = '/brain/memory', fixedType = null) {
   vi.stubGlobal('IntersectionObserver', class {
     constructor(callback) { this.callback = callback; }
     observe() { this.callback([{ isIntersecting: true }]); }
     disconnect() {}
   });
   return render(<MemoryRouter initialEntries={[path]}><Location /><Routes>
-    <Route path="/brain/:tab/:recordType?/:recordId?" element={<MemoryTab />} />
+    <Route path="/brain/:tab/:recordType?/:recordId?" element={<MemoryTab fixedType={fixedType} />} />
   </Routes></MemoryRouter>);
 }
 
 describe('Brain memory reader', () => {
+  it('gates every create form on the required fields before requests can run', async () => {
+    api.getBrainMemories.mockResolvedValue([]);
+    const mounted = mount();
+    await screen.findByRole('button', { name: 'Add' });
+    const forms = [
+      { tab: 'People', required: [['Name', 'Sample person']] },
+      { tab: 'Projects', required: [['Project name', 'Sample project'], ['Next action (concrete, actionable step)', 'Sample action']] },
+      { tab: 'Admin', required: [['Title', 'Sample task']] },
+      { tab: 'Memories', required: [['Title (e.g. \'DnD session tonight\')', 'Sample memory']] },
+    ];
+    for (const { tab, required } of forms) {
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: tab })); });
+      await screen.findByRole('textbox', { name: `Search ${tab.toLowerCase()}` });
+      fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+      await screen.findByRole('heading', { name: `Add ${tab}` });
+      const create = screen.getByRole('button', { name: 'Create' });
+      expect(create).toBeDisabled();
+      fireEvent.click(create);
+      for (const [placeholder, value] of required) {
+        fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } });
+      }
+      expect(create).toBeEnabled();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    }
+    expect(api.createBrainPerson).not.toHaveBeenCalled();
+    expect(api.createBrainProject).not.toHaveBeenCalled();
+    expect(api.createBrainIdea).not.toHaveBeenCalled();
+    expect(api.createBrainAdminItem).not.toHaveBeenCalled();
+    expect(api.createBrainMemory).not.toHaveBeenCalled();
+    mounted.unmount();
+    mount('/brain/ideas', 'ideas');
+    await screen.findByRole('textbox', { name: 'Search ideas' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    const createIdea = screen.getByRole('button', { name: 'Create' });
+    expect(createIdea).toBeDisabled();
+    fireEvent.change(screen.getByPlaceholderText('Title'), { target: { value: 'Sample idea' } });
+    fireEvent.change(screen.getByPlaceholderText('One-liner (core insight)'), { target: { value: 'Sample insight' } });
+    expect(createIdea).toBeEnabled();
+    expect(api.createBrainIdea).not.toHaveBeenCalled();
+    await act(async () => {});
+  });
   it('opens a CoS memory search link against the CoS store', async () => {
     api.getBrainMemories.mockResolvedValue([]);
     getMemory.mockResolvedValue({ id: 'cos-1', content: 'Saved CoS detail', type: 'fact', version: 1 });

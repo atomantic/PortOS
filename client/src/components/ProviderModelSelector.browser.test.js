@@ -46,11 +46,11 @@ describe.skipIf(!chrome)('ProviderModelSelector compact row reflows to its conta
                 defaultModel: 'claude-sonnet-4-6', models: ['claude-sonnet-4-6', 'claude-opus-4-6'],
                 effortLevels: ['low', 'medium', 'high'],
               }];
-              function Picker({ effort }) {
+              function Picker({ effort, execution }) {
                 const [model, setModel] = React.useState('claude-sonnet-4-6');
                 const [level, setLevel] = React.useState('');
                 return h(ProviderModelSelector, {
-                  providers, selectedProviderId: 'claude-code', selectedModel: model,
+                  providers: execution ? [{ ...providers[0], executionOptionKeys: ['serviceTier'] }] : providers, selectedProviderId: 'claude-code', selectedModel: model,
                   availableModels: ['claude-sonnet-4-6', 'claude-opus-4-6'],
                   onProviderChange: () => {}, onModelChange: setModel,
                   emptyModelOption: 'Default model', alwaysShowModel: true, compose: false, compact: true,
@@ -61,7 +61,9 @@ describe.skipIf(!chrome)('ProviderModelSelector compact row reflows to its conta
               createRoot(document.getElementById('root')).render(h('main', { style: { padding: 16 } },
                 host('card-effort', 265, true), host('card-pair', 265, false),
                 host('mid-effort', 420, true), host('wide-effort', 900, true), host('wide-pair', 520, false),
-                host('tiny-effort', 110, true)));
+                host('tiny-effort', 110, true),
+                location.search && h('section', { id: 'execution-host', style: { width: location.search === '?absent' ? 520 : 320 } },
+                  h(Picker, { execution: true }), h('div', { id: 'next' }, 'Next control'))));
             `;
           },
           configureServer(vite) {
@@ -137,4 +139,34 @@ describe.skipIf(!chrome)('ProviderModelSelector compact row reflows to its conta
       await page.close();
     }
   }, 60000);
+  it.each([true, false])('keeps the next control in place when execution options settle (available: %s)', async available => {
+    const page = await fixture.browser.newPage();
+    const release = Promise.withResolvers();
+    await page.route('**/*', async route => {
+      if (new URL(route.request().url()).pathname.endsWith('/execution-options')) {
+        await release.promise;
+        return route.fulfill({ json: { options: available ? [{ key: 'serviceTier', label: 'Speed', values: ['fast'] }] : [] } });
+      }
+      return isFixtureRequest(fixture.origin, route) ? route.continue() : route.abort();
+    });
+    try {
+      await page.goto(`${fixture.origin}pms-test?${available ? 'available' : 'absent'}`);
+      const speed = page.getByLabel('Speed');
+      await speed.locator('option', { hasText: 'Loading options…' }).waitFor({ state: 'attached' });
+      const next = page.locator('#next');
+      const initialTop = (await next.boundingBox()).y;
+      release.resolve();
+      if (available) {
+        await speed.locator('option', { hasText: 'Fast' }).waitFor({ state: 'attached' });
+      } else {
+        await speed.waitFor({ state: 'detached' });
+        expect(await page.locator('#execution-host select').count()).toBe(2);
+      }
+      expect((await next.boundingBox()).y).toBe(initialTop);
+    } finally {
+      release.resolve();
+      await page.close();
+    }
+  }, 60_000);
+
 });

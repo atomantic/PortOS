@@ -3,7 +3,7 @@
  * existing Writers Room entry points.
  */
 
-import { z } from 'zod';
+import { z } from '../../../lib/schema/index.js';
 import { createWork } from '../../writersRoom/local.js';
 import { runAnalysis } from '../../writersRoom/evaluator.js';
 import { ANALYSIS_KINDS } from '../../../lib/writersRoomPresets.js';

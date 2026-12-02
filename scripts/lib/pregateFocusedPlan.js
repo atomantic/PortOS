@@ -6,16 +6,19 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getAlwaysRunTests, structuralTestsFor, TOOLING_TESTS } from '../ci-test-plan.js';
 import { EXCLUSIVE_TESTS } from '../vitestCiPool.js';
 import { BROWSER_SUITES } from './browserSuites.js';
-import { isGateToolingTest } from './ciPlanRules.js';
+import { getAlwaysRunTests, isGateToolingTest, structuralTestsFor, TOOLING_TESTS } from './ciPlanRules.js';
 import { resolveDbTestFiles } from './dbTestFiles.js';
 import { guardRunnerFor, isGuardTest } from './guardScanners.js';
 import { moduleSpecifiers, resolveModuleCandidates } from './moduleGraph.js';
 import { toRepoPath } from './workspaceTests.js';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const SCHEMA_DIR = 'server/lib/schema/';
+const PARITY_FIXTURE_DIR = 'server/test/fixtures/zodParity/';
+const PARITY_SUITE = `${SCHEMA_DIR}parity.test.js`;
+const PARITY_FIXTURE = `${PARITY_FIXTURE_DIR}zodParity.json`;
 
 /**
  * Replace a full-suite plan with the always-run guards.
@@ -185,19 +188,34 @@ async function textReaders(changed, files, readText) {
  * member. Whatever a cap leaves out is recorded in `relatedOverflow` and
  * reported as skipped. A supplied basePlan is the caller-owned copy to augment.
  */
-export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readText = readRepoText, { basePlan } = {}) {
+export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readText = readRepoText, { basePlan, pathContractTests = {} } = {}) {
   const local = basePlan ?? downgradeFullPlan(plan, trackedFiles, changedFiles);
   const tracked = new Set(trackedFiles);
   const tests = trackedFiles.filter(path => /\.test\.[cm]?[jt]sx?$/.test(path));
+  const contracts = Object.values(pathContractTests).flat();
   const resourceTests = new Set([...BROWSER_SUITES, ...resolveDbTestFiles(tests)]);
-  const unitTests = new Set(tests.filter(path => !resourceTests.has(path) && !/(?:\.(?:db|browser|live)\.test\.|\/db\.test\.)/.test(path)));
-  const focused = new Set();
+  const isUnitTest = path => !resourceTests.has(path) && !/(?:\.(?:db|browser|live)\.test\.|\/db\.test\.)/.test(path);
+  const unitTests = new Set(tests.filter(isUnitTest));
+  // Keep the Python planner's exact matches in the local run too. Resource
+  // suites remain the responsibility of the stage that owns them.
+  const focused = new Set(contracts.filter(isUnitTest));
+  if (unitTests.has(PARITY_SUITE)) {
+    // The parity suite imports the recorded source files by computed URL.
+    const touchesParity = changedFiles.some(path => path.startsWith(SCHEMA_DIR) || path.startsWith(PARITY_FIXTURE_DIR));
+    if (touchesParity) {
+      focused.add(PARITY_SUITE);
+    } else if (tracked.has(PARITY_FIXTURE)) {
+      const { exports } = JSON.parse(await readText(PARITY_FIXTURE));
+      const coveredFiles = new Set(exports.map(([file]) => file));
+      if (changedFiles.some(path => coveredFiles.has(path))) focused.add(PARITY_SUITE);
+    }
+  }
   const changedSources = [];
   const changedData = [];
   for (const path of changedFiles) {
     if (unitTests.has(path)) focused.add(path);
     if (!MODULE_FILE.test(path)) {
-      if (tracked.has(path)) changedData.push(path);
+      if (tracked.has(path) && !Object.hasOwn(pathContractTests, path)) changedData.push(path);
       continue;
     }
     if (/\.test\./.test(path)) continue;

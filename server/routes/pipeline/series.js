@@ -21,7 +21,7 @@ import {
   titleLogoGenerateSchema,
   voiceDiscoverSchema,
 } from '../../lib/pipelineValidation.js';
-import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
+import { asyncHandler, normalizeError, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import * as seriesSvc from '../../services/pipeline/series.js';
 import * as issuesSvc from '../../services/pipeline/issues.js';
@@ -157,8 +157,11 @@ router.delete('/series/:id', asyncHandler(async (req, res) => {
 // client can swap state without a follow-up GET.
 router.post('/series/:id/generate-title-logo', asyncHandler(async (req, res) => {
   const body = validateRequest(titleLogoGenerateSchema, req.body ?? {});
-  const result = await generateSeriesTitleLogo(req.params.id, body)
-    .catch((err) => { throw mapServiceError(err); });
+  const result = await generateSeriesTitleLogo(req.params.id, body).catch((err) => {
+    const error = normalizeError(mapServiceError(err));
+    error.context = { ...error.context, source: 'pipeline-title-logo-request' };
+    throw error;
+  });
   res.json(result);
 }));
 

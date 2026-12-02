@@ -33,6 +33,8 @@ const STAGE_LABELS = {
   'mind.capability.request': 'Running a granted action',
   'mind.capability.result': 'Reading the action result',
   'mind.thought': 'Continuing after a working note',
+  'mind.working-note': 'Continuing after a working note',
+  'mind.model.call': 'Processing the model result',
   'mind.memory.candidate': 'Proposing a memory',
   'mind.memory.created': 'Saving a memory',
 };
@@ -65,12 +67,27 @@ export function mindTurnStage(state, events) {
   if (!turnId || !Array.isArray(events)) return null;
   let best = null;
   for (const event of events) {
-    if (event?.turnId !== turnId || !STAGE_LABELS[event.kind]) continue;
+    if (event?.turnId !== turnId || (!STAGE_LABELS[event.kind] && event.kind !== 'mind.model.progress')) continue;
     // `sequence` is the trajectory's own monotonic order; a bare array position
     // would be wrong after a merge that backfilled an older page.
     if (best === null || (event.sequence ?? -1) >= (best.sequence ?? -1)) best = event;
   }
+  if (best?.kind === 'mind.model.progress') return mindModelProgressLabel(best.data);
   return best ? STAGE_LABELS[best.kind] : null;
+}
+
+const MODEL_PURPOSE = {
+  summary: 'Updating context summary',
+  journal: 'Updating the decision journal',
+  turn: 'Waiting for model output',
+  'tool-round': 'Continuing with action results',
+};
+
+export function mindModelProgressLabel(data) {
+  if (data?.stage === 'reasoning') return 'Model is reasoning';
+  if (data?.stage === 'output') return 'Provider output is arriving';
+  if (data?.stage !== 'starting') return null;
+  return Object.hasOwn(MODEL_PURPOSE, data.purpose) ? MODEL_PURPOSE[data.purpose] : 'Calling the model';
 }
 
 /**

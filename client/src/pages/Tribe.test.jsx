@@ -4,6 +4,7 @@ import { MemoryRouter, useLocation, useSearchParams } from '../lib/router/index.
 
 vi.mock('../services/apiTribe.js', () => ({
   getTribePeople: vi.fn(() => Promise.resolve({ people: [] })),
+  createTribePerson: vi.fn(),
   getTribeOutreach: vi.fn(() => Promise.resolve({ threads: [] })),
   createTribeTouchpoint: vi.fn(),
   updateTribePerson: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock('../services/socket', () => ({
 import Tribe from './Tribe';
 import {
   getTribePeople,
+  createTribePerson,
   createTribeTouchpoint,
   updateTribePerson,
   getTribeDuplicateIdentifiers,
@@ -138,6 +140,23 @@ describe('Tribe create actions', () => {
     expect(screen.queryByRole('button', { name: 'Add Relationship' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'New Relationship' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New relationship' })).toBeNull();
+  });
+
+  it('requires a name before saving a new relationship', async () => {
+    getTribePeople.mockResolvedValue({ people: [] });
+    renderAt('/tribe?tab=circle');
+    const save = await screen.findByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+    expect(screen.getByLabelText(/Name/)).toBeRequired();
+    expect(createTribePerson).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(/Name/), { target: { value: '  Example Person  ' } });
+    expect(save).toBeEnabled();
+    createTribePerson.mockResolvedValueOnce({ id: 'new-person', name: 'Example Person' });
+    fireEvent.click(save);
+    await waitFor(() => expect(createTribePerson).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Example Person' }), { silent: true },
+    ));
+    expect(createTribePerson).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'Unnamed person' }), expect.anything());
   });
 
   it('offers the form plus action when editing an existing relationship', async () => {

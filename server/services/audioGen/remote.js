@@ -7,7 +7,7 @@
  * privacy-safe prompt rendering, and where the verified WAV lands.
  */
 
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import {
   FEDERATED_MEDIA_WIRE_VERSION,

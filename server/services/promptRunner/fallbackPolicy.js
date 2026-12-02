@@ -17,7 +17,7 @@ import { executeProviderRunOnce, resolveEffectiveModel } from './providerExecuti
 import { attemptSchemaCorrection, buildSchemaFailureError, correctResponseToSchema } from './schemaRepair.js';
 
 /** Own deferred investigations for one retry cascade, independently of retry policy. */
-function createRecoveryInvestigationScope({ failed, failedModel, firstError }) {
+function createRecoveryInvestigationScope({ failed, failedModel, firstError, reportFailure = true }) {
   // Handlers registered by initAutoFixer(); null when the auto-fixer is not
   // running in this process, in which case it has no deferred tasks to settle.
   const getAutoFixer = async () => getProviderRecoveryHandlers();
@@ -40,6 +40,7 @@ function createRecoveryInvestigationScope({ failed, failedModel, firstError }) {
   const suppressed = new Map();
   const keyStr = (k) => `${k.provider}\x00${k.model}`;
   const suppress = async (key) => {
+    if (!reportFailure) return;
     const id = keyStr(key);
     if (suppressed.has(id)) return; // idempotent across tiers
     suppressed.set(id, { key, resolved: false });
@@ -140,7 +141,7 @@ export async function recoverProviderFailure(args, rawArgs, firstError) {
   // (autoFixer.TASK_DEFER_MS) and leave a task behind for a recovered failure.
   const primaryKey = { provider: failed.name || failed.id, model: failedModel };
 
-  const investigation = createRecoveryInvestigationScope({ failed, failedModel, firstError });
+  const investigation = createRecoveryInvestigationScope({ failed, failedModel, firstError, reportFailure: args.reportFailure });
   const stopOnTerminalRequest = async (error) => {
     if (error?.code !== EXECUTION_OPTIONS_ERROR && !isRuntimeBudgetError(error) && !isContentRefusalError(error)) return;
     // Caller ceilings settle ownership without declaring a provider fault.

@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   socketUrls: [],
   sockets: [],
   connectionError: null,
+  joinRefusal: null,
   nextSeq: 0,
   sent: [],
   deferredVerbAcks: [],
@@ -38,6 +39,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 const DEFAULT_HUMAN_NAME = 'portos-8e9b660b05fb';
+const loopbackFetch = globalThis.fetch;
 
 // CoS config reads create their directories; keep them off the checkout's data/.
 vi.mock('../lib/paths.js', async (importActual) => {
@@ -96,6 +98,17 @@ vi.mock('./instanceFeatures.js', () => ({
   })),
 }));
 
+vi.mock('./eidoverseWorldSources.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    // Keep the disposable refresh independent of host health and activity.
+    collectEidoverseWorldSources: (options) => process.env.PORTOS_EIDOVERSE_TEST_WS_URL
+      ? Promise.resolve({ apps: [], agents: [], tasks: [], features: [], health: { status: 'healthy' } })
+      : actual.collectEidoverseWorldSources(options),
+  };
+});
+
 // Exercise the public semantic dispatcher with the REAL world adapter; these
 // unrelated adapters must never reach live instance data. All-schema grants
 // bypass lease bookkeeping for these calls.
@@ -103,12 +116,14 @@ vi.mock('./voice/tools.js', () => ({ getToolSpecs: () => [], getToolSpecsForInte
 vi.mock('./persistent/persistentMindTaskCapability.js', () => ({ executePersistentMindTaskRequests: vi.fn() }));
 vi.mock('./persistent/persistentMindMaintenance.js', () => ({ cleanupPersistentMind: vi.fn() }));
 
-vi.mock('ws', () => {
+vi.mock('ws', async (importOriginal) => {
+  const { WebSocket } = await importOriginal();
   class FakeWebSocket {
     static OPEN = 1;
     static CLOSED = 3;
 
     constructor(url) {
+      if (String(url) === process.env.PORTOS_EIDOVERSE_TEST_WS_URL) return new WebSocket(url);
       this.readyState = 0;
       this.listeners = new Map();
       this.identity = null;
@@ -133,12 +148,24 @@ vi.mock('ws', () => {
       return this;
     }
 
-    emit(event, value) {
-      for (const listener of this.listeners.get(event) || []) listener(value);
+    emit(event, ...values) {
+      for (const listener of this.listeners.get(event) || []) listener(...values);
     }
 
     send(raw, callback) {
       const message = JSON.parse(String(raw));
+      if (message.type === 'join' && mocks.joinRefusal) {
+        queueMicrotask(() => {
+          callback?.(null);
+          if (mocks.joinRefusal.frame) this.emit('message', JSON.stringify(mocks.joinRefusal.frame));
+          queueMicrotask(() => {
+            this.readyState = FakeWebSocket.CLOSED;
+            const { close = [4005, Buffer.from('update-required')] } = mocks.joinRefusal;
+            this.emit('close', ...close);
+          });
+        });
+        return;
+      }
       if (message.type === 'join') {
         this.identity = message.id;
         this.world = message.world;
@@ -259,6 +286,7 @@ beforeEach(async () => {
   mocks.socketUrls.length = 0;
   mocks.sockets.length = 0;
   mocks.connectionError = null;
+  mocks.joinRefusal = null;
   mocks.nextSeq = 0;
   mocks.sent.length = 0;
   mocks.deferredVerbAcks.length = 0;
@@ -284,6 +312,8 @@ beforeEach(async () => {
   const uploadedAssets = new Set();
   vi.stubGlobal('fetch', vi.fn(async (input, init) => {
     const url = new URL(String(input));
+    if (url.pathname.startsWith('/api/eidoverse/world/')
+      || url.origin === process.env.PORTOS_EIDOVERSE_TEST_HTTP_ORIGIN) return loopbackFetch(input, init);
     if (url.pathname === '/version') return Response.json({ sha: 'example-build', commitTime: '2026-01-01T00:00:00.000Z' });
     if (url.pathname === '/library-list') return Response.json(libraryFiles);
     if (url.pathname === '/library-models') return Response.json([]);
@@ -299,6 +329,50 @@ beforeEach(async () => {
   }));
 });
 
+// The optional endpoint must be a disposable pinned v4 runtime with the
+// translated synthetic world and agent enrollment documented in the fixture.
+it.skipIf(!process.env.PORTOS_EIDOVERSE_TEST_WS_URL)('refreshes a translated v4 world through the HTTP route', async () => {
+  const { default: express } = await import('../lib/http/index.js');
+  const { request } = await import('../lib/testHelper.js');
+  const { errorMiddleware } = await import('../lib/errorHandler.js');
+  const { default: routes } = await import('../routes/eidoverseWorldRoutes.js');
+  const { getCosPresence } = await import('./eidoverseWorldConnection.js');
+  const app = express();
+  app.use('/api/eidoverse/world', routes);
+  app.use(errorMiddleware);
+  vi.stubEnv('EIDOVERSE_WS_URL', process.env.PORTOS_EIDOVERSE_TEST_WS_URL);
+  vi.stubEnv('PORTOS_EIDOVERSE_AGENT_TOKEN', process.env.PORTOS_EIDOVERSE_TEST_AGENT_TOKEN);
+  await rawWorld.updateEidoverseWorldConfig({ world: 'portos-fixture', cosId: 'fixture-cos' });
+  try {
+    const realToken = process.env.PORTOS_EIDOVERSE_TEST_AGENT_TOKEN;
+    vi.stubEnv('PORTOS_EIDOVERSE_AGENT_TOKEN', `${realToken}-invalid`);
+    await expect(rawWorld.ensureEidoverseWorldPresence()).rejects.toMatchObject({ code: 'EIDOVERSE_WORLD_V4_SESSION_REFUSED' });
+    if (process.env.PORTOS_EIDOVERSE_TEST_UNGRANTED_TOKEN) {
+      vi.stubEnv('PORTOS_EIDOVERSE_AGENT_TOKEN', process.env.PORTOS_EIDOVERSE_TEST_UNGRANTED_TOKEN);
+      await expect(rawWorld.ensureEidoverseWorldPresence()).rejects.toMatchObject({ code: 'EIDOVERSE_WORLD_GRANT_REQUIRED' });
+    }
+    vi.stubEnv('PORTOS_EIDOVERSE_AGENT_TOKEN', realToken);
+    const first = await request(app).post('/api/eidoverse/world/project');
+    expect(first.status, first.body?.error).toBe(200);
+    expect(first.body).toMatchObject({ success: true, presence: { connected: true, role: 'owner' } });
+    const replica = getCosPresence().connection.getReplica();
+    expect(replica.entities.get('portos-design-v2-city-surface').components.get('model')).toMatch(/^store\//);
+    expect(replica.entities.get('portos-design-v2-unrelated').components.get('model')).toBe('eidoverse/assets/models/fixture.glb');
+    const second = await request(app).post('/api/eidoverse/world/project');
+    expect(second.status, second.body?.error).toBe(200);
+    expect(second.body).toMatchObject({ success: true, summary: { operationCount: 0 } });
+    const { connection } = getCosPresence();
+    expect(connection.getReplica().seq).toBe(replica.seq);
+    await expect(connection.request('set', { id: 'example-missing', component: 'label', value: 'Example' }))
+      .rejects.toMatchObject({ code: 'EIDOVERSE_WORLD_VERB_REJECTED' });
+    await expect(rawWorld.sayInEidoverseWorld('Example v4 fixture greeting.')).resolves.toMatchObject({ committed: true });
+    expect((await rawWorld.readEidoverseWorldChat()).messages).toContainEqual(expect.objectContaining({ text: 'Example v4 fixture greeting.' }));
+  } finally {
+    await rawWorld.closeEidoverseWorldConnections();
+  }
+  expect((await rawWorld.getEidoverseWorldStatus()).presence.connected).toBe(false);
+}, 180000);
+
 it('the eidoverse.js mock port matches the shared leaf so the mock cannot silently diverge from the real constant', async () => {
   const [{ EIDOVERSE_PORT: mockedPort }, { EIDOVERSE_PORT: leafPort }] = await Promise.all([
     import('./eidoverse.js'),
@@ -308,6 +382,17 @@ it('the eidoverse.js mock port matches the shared leaf so the mock cannot silent
 });
 
 describe('Eidoverse private-world lifecycle', () => {
+  it.each([
+    [[1005, Buffer.from('')], 'Eidoverse World connection closed.'],
+    [[1001, Buffer.from('')], 'Eidoverse World connection closed. Code 1001'],
+    [[1008, Buffer.from('maintenance')], 'Eidoverse World connection closed. Code 1008: maintenance'],
+  ])('reports a socket close once with the available details (%j)', async (close, message) => {
+    mocks.joinRefusal = { close };
+    await expect(world.ensureEidoverseWorldPresence()).rejects.toMatchObject({
+      status: 503, code: 'EIDOVERSE_WORLD_UNAVAILABLE', message,
+    });
+  });
+
   it('reports connection refusal without an unhandled rejection and allows a subsequent retry', async () => {
     mocks.connectionError = new Error('connect ECONNREFUSED');
     await expect(world.ensureEidoverseWorldPresence()).rejects.toMatchObject({
@@ -320,6 +405,22 @@ describe('Eidoverse private-world lifecycle', () => {
     expect((await world.getEidoverseWorldStatus()).presence.connected).toBe(false);
     mocks.connectionError = null;
     await expect(world.ensureEidoverseWorldPresence()).resolves.toMatchObject({ connected: true, role: 'owner' });
+  });
+
+  it.each([
+    { frame: { type: 'refused', code: 'update-required', need: { dialect: 'eidoverse-log', v: 4 } }, required: 'agent credential', code: 'EIDOVERSE_WORLD_ENROLLMENT_REQUIRED' },
+    { frame: { type: 'refused', code: 'update-required', need: { dialect: 'eidoverse-log', v: 5 } }, required: 'world-log protocol v5', code: 'EIDOVERSE_WORLD_PROTOCOL_MISMATCH' },
+    { frame: null, required: 'a world protocol or feature this PortOS version does not support', code: 'EIDOVERSE_WORLD_PROTOCOL_MISMATCH' },
+  ])('explains a sequencer protocol refusal without calling it a runtime outage ($required)', async ({ frame, required, code }) => {
+    mocks.joinRefusal = { frame };
+    vi.stubEnv('PORTOS_EIDOVERSE_AGENT_TOKEN', undefined);
+    await expect(world.ensureEidoverseWorldPresence()).rejects.toMatchObject({
+      status: 409,
+      code,
+      message: expect.stringContaining(required),
+    });
+    expect((await world.getEidoverseWorldStatus()).presence.connected).toBe(false);
+    expect(mocks.sent).toEqual([]);
   });
 
   it('keeps status read-only when config has not been persisted yet', async () => {

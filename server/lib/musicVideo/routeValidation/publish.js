@@ -1,6 +1,7 @@
 /** Request schemas for Music Video release kits, covers, and platform posts. */
 
-import { z } from 'zod';
+import { z } from '../../schema/index.js';
+import { calendarDateSchema } from '../../sharedSchemas.js';
 import { DISTROKID_REMEMBERED_OPTIONS } from '../../distrokidGenres.js';
 import { COVER_DESIGN_OPTIONS } from '../musicVideoCoverOverlay.js';
 import { CROSS_LINK_EDIT_TARGETS } from '../musicVideoCrossLinks.js';
@@ -225,7 +226,7 @@ export const musicVideoPublishPrepareSchema = z.object({
   artistName: z.string().trim().min(1).max(100),
   songwriterFirst: z.string().trim().min(1).max(100),
   songwriterLast: z.string().trim().min(1).max(100),
-  releaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  releaseDate: calendarDateSchema,
   explicit: z.boolean(),
   instrumental: z.boolean(),
   aiLyrics: z.boolean(),

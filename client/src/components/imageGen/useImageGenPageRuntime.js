@@ -1,3 +1,4 @@
+import { continuityFields } from '../../lib/continuityHandoff.js';
 /**
  * Composes the Image Gen form and gallery with backend probes, job/SSE progress, batch submission,
  * cancellation, result/error state, federated targets, and regeneration.
@@ -86,7 +87,7 @@ function useImageGenBackendRuntime() {
   const refreshStatus = useCallback((mode, localModelId) => {
     const requestToken = ++statusRequestToken.current;
     setStatusLoading(true);
-    getImageGenStatus(mode, mode === IMAGE_GEN_MODE.LOCAL ? localModelId : undefined)
+    getImageGenStatus(mode, mode === IMAGE_GEN_MODE.LOCAL ? localModelId : undefined, { silent: true })
       .then((nextStatus) => {
         if (requestToken !== statusRequestToken.current) return;
         setStatus(nextStatus);
@@ -136,6 +137,8 @@ export function useImageGenPageRuntime() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
+  const continuity = continuityFields(searchParams);
+  const [continuityRevision, setContinuityRevision] = useState(0);
   const settingsOpen = searchParams.get('settings') === '1';
   const openSettings = () => setSearchParams((previous) => {
     const next = new URLSearchParams(previous);
@@ -313,7 +316,7 @@ export function useImageGenPageRuntime() {
       denoise: fields.denoise,
     };
     payload.verifyImage = fields.verifyImage;
-    Object.assign(payload, musicVideoFilingFields(searchParams), promptAdditionsField(derived.activeStylePresets));
+    Object.assign(payload, musicVideoFilingFields(searchParams), continuity, promptAdditionsField(derived.activeStylePresets));
     const hasInitImage = derived.i2iCapable && images.initImage.source != null;
     const hasReferenceImages = derived.populatedRefs.length > 0;
     const initFields = hasInitImage ? {
@@ -339,6 +342,7 @@ export function useImageGenPageRuntime() {
         prompt: composed.prompt, negativePrompt: composed.negativePrompt || undefined,
         width: clampImageEdge(fields.width), height: clampImageEdge(fields.height), mode: IMAGE_GEN_MODE.EXTERNAL,
         ...promptAdditionsField(derived.activeStylePresets),
+        ...continuity,
       };
     }
     const { payload, initFields, referenceFields } = buildGenerationPayload();
@@ -352,6 +356,7 @@ export function useImageGenPageRuntime() {
     };
   })();
   const modelInputPreview = useModelInputPreview(previewImagePrompt, previewBody, {
+    revision: continuityRevision,
     enabled: !form.remix.pending && !derived.needsPrompt && !derived.editImageMissing
       && !derived.unsupportedCloudInputs && !derived.unsupportedLocalInputs,
   });
@@ -465,7 +470,7 @@ export function useImageGenPageRuntime() {
           verifyImage: fields.verifyImage,
         };
         if (fields.seed && Number(fields.seed) >= 0) payload.seed = Number(fields.seed);
-        Object.assign(payload, musicVideoFilingFields(searchParams), promptAdditionsField(derived.activeStylePresets));
+        Object.assign(payload, musicVideoFilingFields(searchParams), continuity, promptAdditionsField(derived.activeStylePresets));
         const data = await generateImage(payload, { silent: true });
         setResult({
           ...data,
@@ -556,6 +561,8 @@ export function useImageGenPageRuntime() {
   }, [navigate]);
 
   return {
+    continuityShot: continuity.continuityShot,
+    onContinuityChange: () => setContinuityRevision(revision => revision + 1),
     form,
     backend: { ...backend, openRuntimeInstall },
     generation: {

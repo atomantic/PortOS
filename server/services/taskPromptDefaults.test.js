@@ -888,8 +888,10 @@ describe('taskPromptDefaults integrity snapshot', () => {
     expect(github).toContain('GH_HOST="github.com"');
     expect(github).toContain('self-assignment without a branch this run created');
     expect(github).toContain('It has no assignees.');
-    expect(github).toContain('--json number,headRefName,body');
-    expect(github).toContain('`Closes #N`');
+    expect(github).toContain('github-claim-pr-work.js" "$GH_HOST" "$REPO"');
+    expect(github).toContain('freshly fetched default branch');
+    expect(github).toContain('Unknown ancestry keeps the match.');
+    expect(github).toContain('keeps matching claim refs and explicit closing trailers');
     expect(github).toContain('`[issue-N]` / `(#N)`');
     expect(github).toContain('Only a continuation of this same run may resume');
     expect(github).toContain('--remove-assignee "${ASSIGNEES:-@me}"');
@@ -937,7 +939,7 @@ describe('taskPromptDefaults integrity snapshot', () => {
   it('claim-issue v27 leaves the same volunteer-claim state the issue-watcher leaves', () => {
     const current = DEFAULT_TASK_PROMPTS['claim-issue'];
 
-    expect(PROMPT_VERSIONS['claim-issue']).toBe(82);
+    expect(PROMPT_VERSIONS['claim-issue']).toBe(84);
     expect(current).toContain('**a volunteer claim IS a claim**');
     for (const command of formatVolunteerClaimCommands('"${CANDIDATE}"')) {
       expect(current).toContain(command);
@@ -972,7 +974,7 @@ describe('taskPromptDefaults integrity snapshot', () => {
   );
 
   it('publishes claim work when a required local review is unavailable, but leaves it unmerged and silent', () => {
-    const cases = [['claim-issue', 82], ['claim-issue-gitlab', 72], ['claim-issue-jira', 35]];
+    const cases = [['claim-issue', 84], ['claim-issue-gitlab', 72], ['claim-issue-jira', 35]];
 
     for (const [key, version] of cases) {
       const current = DEFAULT_TASK_PROMPTS[key];

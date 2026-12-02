@@ -1,3 +1,4 @@
+import ListLoadError from '../ui/ListLoadError';
 import { useEffect, useState } from 'react';
 import { KeyRound, Loader2 } from '../icons';
 import HfTokenBanner, { GatedModelList, HF_SOURCE_LABEL } from './HfTokenBanner';
@@ -15,7 +16,7 @@ const DEFAULT_MODEL = {
  * caller supplies the central tri-state token status so an unavailable status
  * check never flashes a false "add a token" form.
  */
-export default function PromptGuardHfAccessNotice({ tokenPresent, tokenSource, model, onSaved }) {
+export default function PromptGuardHfAccessNotice({ tokenPresent, tokenSource, tokenError, onRetry, model, onSaved }) {
   const [replacing, setReplacing] = useState(false);
   const resolvedModel = {
     name: typeof model?.name === 'string' && model.name.trim() ? model.name.trim() : DEFAULT_MODEL.name,
@@ -38,7 +39,9 @@ export default function PromptGuardHfAccessNotice({ tokenPresent, tokenSource, m
     onSaved?.();
   };
 
+  const loadError = tokenError && <ListLoadError what="Hugging Face token status" error={tokenError} onRetry={onRetry} />;
   if (tokenPresent === null) {
+    if (loadError) return loadError;
     return (
       <div className="flex items-center gap-2 text-xs text-gray-400" data-testid="prompt-guard-hf-checking">
         <Loader2 size={14} className="animate-spin" />
@@ -50,6 +53,7 @@ export default function PromptGuardHfAccessNotice({ tokenPresent, tokenSource, m
   if (!tokenPresent || replacing) {
     return (
       <div data-testid="prompt-guard-hf-token-entry" className="space-y-2">
+        {loadError}
         <p className="text-xs text-port-warning">
           Prompt Guard is a gated Hugging Face model. Submit the usage request on its model card and accept
           any terms before installing; the token below only authenticates the download.
@@ -61,6 +65,7 @@ export default function PromptGuardHfAccessNotice({ tokenPresent, tokenSource, m
 
   return (
     <div data-testid="prompt-guard-hf-access" className="rounded-lg border border-port-border bg-port-bg/40 p-3 text-xs text-gray-400">
+      {loadError}
       <div className="flex items-center gap-1.5 font-medium text-port-success">
         <KeyRound className="h-3.5 w-3.5" />
         Hugging Face token configured

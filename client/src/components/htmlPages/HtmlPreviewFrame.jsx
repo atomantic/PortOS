@@ -43,6 +43,8 @@ export default function HtmlPreviewFrame({ html, title }) {
             title={title}
             sandbox="allow-scripts"
             referrerPolicy="no-referrer"
+            inert
+            tabIndex={-1}
             loading="lazy"
             srcDoc={srcDoc}
             className="absolute left-0 top-0 origin-top-left border-0"

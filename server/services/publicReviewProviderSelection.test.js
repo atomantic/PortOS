@@ -15,6 +15,8 @@ const {
 const CODEX = { id: 'codex-cli', type: 'cli', command: 'codex' };
 const GROK = { id: 'grok-cli', type: 'cli', command: 'grok' };
 const LOCAL_CLAUDE = { id: 'claude-ollama', type: 'cli', command: 'claude', ollamaBacked: true };
+const SPLASH_CLI = { id: 'claude-splash', type: 'cli', command: 'claude', splashBacked: true };
+const SPLASH_TUI = { ...SPLASH_CLI, id: 'claude-splash-tui', type: 'tui' };
 const OPENCODE = { id: 'opencode', type: 'cli', command: 'opencode' };
 const OLLAMA_API = { id: 'ollama', type: 'api' };
 
@@ -64,7 +66,7 @@ describe('resolvePublicReviewProvider', () => {
   });
 
   it('honors an eligible stage pin over the active provider', async () => {
-    seed([CODEX, GROK], { id: 'codex-cli' });
+    seed([CODEX, GROK, SPLASH_TUI], { id: 'codex-cli' });
     await expect(resolvePublicReviewProvider({ posture: 'no-tool', pinnedProviderId: 'grok-cli' }))
       .resolves.toMatchObject({ ok: true, pinHonored: true, provider: { id: 'grok-cli' } });
   });
@@ -92,6 +94,23 @@ describe('resolvePublicReviewProvider', () => {
     isProviderAvailable.mockImplementation(id => id === 'grok-cli');
     expect(await resolvePublicReviewProvider({ posture: 'no-tool', pinnedProviderId: LOCAL_CLAUDE.id }))
       .toMatchObject({ ok: false, code: 'public-review-provider-unavailable' });
+  });
+
+  it('prefers available Splash TUI, then Splash CLI, ahead of the active provider', async () => {
+    seed([GROK, SPLASH_CLI, SPLASH_TUI], GROK);
+    await expect(resolvePublicReviewProvider({ posture: 'no-tool' }))
+      .resolves.toMatchObject({ provider: SPLASH_TUI, pinHonored: false });
+
+    isProviderAvailable.mockImplementation(id => id !== SPLASH_TUI.id);
+    await expect(resolvePublicReviewProvider({ posture: 'no-tool' }))
+      .resolves.toMatchObject({ provider: SPLASH_CLI, pinHonored: false });
+  });
+
+  it('retains the active-provider preference when Splash providers are disabled or unavailable', async () => {
+    seed([CODEX, GROK, { ...SPLASH_CLI, enabled: false }, SPLASH_TUI], GROK);
+    isProviderAvailable.mockImplementation(id => id !== SPLASH_TUI.id);
+    await expect(resolvePublicReviewProvider({ posture: 'no-tool' }))
+      .resolves.toMatchObject({ provider: GROK, pinHonored: false });
   });
 
   it('prefers an available provider over an unavailable earlier one', async () => {

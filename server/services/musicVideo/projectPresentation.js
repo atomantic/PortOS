@@ -15,17 +15,20 @@ import { musicVideoCompletionOverride } from '../../lib/musicVideo/musicVideoCom
 import { peekBoardUndo } from './boardUndo.js';
 
 /** Classify only final render evidence, without projecting historical takes or reading unrelated ledgers. */
-export async function readProjectCompletion(project, { reads, requireCatalog = false } = {}) {
+export async function readProjectCompletion(project, { reads, requireCatalog = false, onCatalogUnavailable } = {}) {
   const marked = musicVideoCompletionOverride(project);
   if (marked !== null) return marked;
   const usesCatalog = project.castAndSets?.source === 'catalog'
     && Array.isArray(project.renderDependencies?.references)
     && project.renderDependencies.references.some(({ role }) => role === 'clipReferences');
   const current = usesCatalog ? await withCatalogCheckin(project, { reads }) : project;
-  if (requireCatalog && current.castAndSets?.catalogCheckin?.problems?.some(({ code }) => code === 'CATALOG_UNAVAILABLE')) {
-    const err = new Error('Catalog references are unavailable. Try again.');
-    err.status = 503;
-    throw err;
+  if (catalogCheckinUnavailable(current)) {
+    onCatalogUnavailable?.();
+    if (requireCatalog) {
+      const err = new Error('Catalog references are unavailable. Try again.');
+      err.status = 503;
+      throw err;
+    }
   }
   if (musicVideoRenderDependencyState(current)?.status === 'stale') return false;
   if (project.composition?.mode === 'blender') {
@@ -34,6 +37,10 @@ export async function readProjectCompletion(project, { reads, requireCatalog = f
   }
   return true;
 }
+
+export const catalogCheckinUnavailable = project => project.castAndSets?.catalogCheckin?.problems?.some(({ code }) => code === 'CATALOG_UNAVAILABLE');
+
+export const hasPendingProjectArtwork = project => Boolean(project?.publishKit?.youtubeThumbnail?.pending || project?.publishKit?.coverArt?.pending);
 /**
  * What presentation reads off this machine for a record: a Blender film's shot renders on disk,
  * whether the track's audio was replaced under the timing (#14793), and this install's render

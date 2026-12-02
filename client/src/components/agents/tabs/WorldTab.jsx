@@ -97,14 +97,14 @@ export default function WorldTab({ agentId }) {
   const fetchStatus = useCallback(async () => {
     if (!accountId) return;
     setStatusLoading(true);
-    const data = await moltworldStatus(accountId).catch(() => null);
+    const data = await moltworldStatus(accountId, { silent: true }).catch(() => null);
     if (data) setStatus(data);
     setStatusLoading(false);
   }, [accountId]);
 
   const fetchRateLimits = useCallback(async () => {
     if (!accountId) return;
-    const data = await moltworldRateLimits(accountId).catch(() => null);
+    const data = await moltworldRateLimits(accountId, { silent: true }).catch(() => null);
     if (data) setRateLimits(data);
   }, [accountId]);
 

@@ -56,6 +56,13 @@ describe('musicVideoCatalogCheckinInputs', () => {
     expect(inputs(change(base))).not.toBe(inputs(base));
   });
 
+  it('rechecks a dismissed advisory when the selected source changes', () => {
+    const dismissed = withShot(base, 's1', (s) => ({ ...s, dismissedReferenceAdvisories: ['advisory-key'] }));
+    expect(inputs(dismissed)).not.toBe(inputs(base));
+    expect(inputs(withShot(dismissed, 's1', (s) => ({ ...s, ...selectTakePatch(s, takeB) })))).not.toBe(inputs(dismissed));
+    expect(inputs(withShot(dismissed, 's1', (s) => ({ ...s, videoHistoryId: 'other-video' })))).not.toBe(inputs(dismissed));
+  });
+
   it('reads the start frame when automatic clip picks can drop it and a prop is checked', () => {
     const explicitFrame = withShot(base, 's1', (s) => ({ ...s, frameReferenceIds: ['mvr-1'] }));
     const selected = withShot(explicitFrame, 's1', (s) => ({ ...s, ...selectTakePatch(s, takeB) }));

@@ -37,7 +37,7 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { createLineReader } from '../lib/streamLines.js';
 import { SETUP_IMAGE_VIDEO_SCRIPT, spawnSetupScript, stopSetupScript } from '../lib/setupScriptRunner.js';
 import {
-  ENGINES, findEngine, composeMusicLyrics, musicInputRecord, isEngineHealthy, isEnginePlatformSupported,
+  ENGINES, findEngine, findShippedMusicModelByRepo, composeMusicLyrics, musicInputRecord, isEngineHealthy, isEnginePlatformSupported,
   enginePlatformLabel, resolveEngineVramReadiness, MUSIC_VRAM_READINESS,
   formatEngineVramReadinessMessage,
 } from '../services/pipeline/musicGen.js';
@@ -48,7 +48,7 @@ import { previewMusicCodePrompt, writeMusicCode } from '../services/musicCode.js
 import { startHfDownloadStream } from '../services/hfDownloadStream.js';
 import { onClientDisconnect, openSseStream } from '../lib/sseDownload.js';
 import { createInstallLogger } from '../lib/installLogger.js';
-import { inspectModelCache } from '../lib/hfCache.js';
+import { inspectModelCache, isHfCommit } from '../lib/hfCache.js';
 import { getCudaCapability } from '../lib/cudaCapability.js';
 import { composeMusicPrompt, queueMusicGeneration } from '../services/musicGeneration.js';
 
@@ -254,25 +254,27 @@ router.post('/models', asyncHandler(async (req, res) => {
   // Reject install for engines that can't render a custom HF checkpoint (e.g.
   // ACE-Step, which uses a fixed checkpoint_dir) — otherwise a downloaded repo
   // would register as selectable but the sidecar would ignore it.
-  const fixedModel = engine.fixedModelInstall ? engine.models.find((model) => model.repo === body.repo) || null : null;
+  const shippedModel = findShippedMusicModelByRepo(engine, body.repo);
+  const fixedModel = engine.fixedModelInstall && shippedModel;
   if (!engine.customModels && !fixedModel) {
     throw new ServerError(`${engine.name} does not support custom HuggingFace models`, { status: 400, code: 'AUDIO_MODEL_ENGINE_FIXED' });
   }
   if (!isValidRepoId(body.repo)) throw new ServerError('Invalid HuggingFace repo id', { status: 400, code: 'AUDIO_MODEL_INVALID_REPO' });
-  // Register first so it's durable before the stream signals completion.
-  if (!fixedModel) await addAudioModel({ engine: body.engine, repo: body.repo, name: body.name });
-  if (engine.supportsModelRevision && !fixedModel?.revision) {
+  if (engine.supportsModelRevision && shippedModel && !isHfCommit(shippedModel.revision)) {
     throw new ServerError(`${engine.name} requires a pinned Hugging Face commit revision`, {
       status: 500, code: 'AUDIO_MODEL_REVISION_MISSING',
     });
   }
+  // Register first so it's durable before the stream signals completion.
+  if (!fixedModel) await addAudioModel({ engine: body.engine, repo: body.repo, name: body.name });
+  const repo = shippedModel?.repo ?? body.repo;
+  const revision = shippedModel?.revision;
   // Hand the response to the shared SSE driver — it owns writeHead/end + the
   // in-flight dedupe + client-disconnect kill. Resolves after the stream ends.
   // A shipped fixed model may declare `downloadIgnore` to skip repo paths its
   // runtime never loads (see MINIMAX_MUSIC3_MODELS) — a user-added repo has no
   // such contract, so it always gets the full snapshot.
-  const downloadTarget = { repo: body.repo, ignore: fixedModel?.downloadIgnore ?? [] };
-  if (fixedModel?.revision) downloadTarget.revision = fixedModel.revision;
+  const downloadTarget = { repo, ignore: shippedModel?.downloadIgnore ?? [], ...(revision ? { revision } : {}) };
   await startHfDownloadStream({
     req,
     res,
@@ -281,8 +283,7 @@ router.post('/models', asyncHandler(async (req, res) => {
   // Roll back if the weights aren't actually present now (failed/cancelled
   // download) so a bogus repo doesn't persist. Best-effort: a rollback failure
   // is logged by the service, not surfaced (the response already closed).
-  const cacheOptions = fixedModel?.revision ? { revision: fixedModel.revision } : {};
-  const cached = await inspectModelCache(body.repo, cacheOptions).catch(() => ({ cached: false }));
+  const cached = await inspectModelCache(repo, revision ? { revision } : {}).catch(() => ({ cached: false }));
   if (!cached.cached) {
     if (!fixedModel) await removeAudioModel({ engine: body.engine, id: body.repo }).catch(() => {});
   }

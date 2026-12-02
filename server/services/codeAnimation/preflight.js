@@ -45,7 +45,7 @@ export function _recordEffectiveRoute(resolved, requested, runResult) {
 
 export async function preflightProductionProject(id) {
   const project = await getProductionProject(id);
-  const requested = project.localSettings;
+  const requested = project.localSettings ?? {};
   const problems = [];
   const result = { requested, resolved: null, effective: null, executed: false, problems,
     substitution: substitutionOf(requested), allowFallback: substitutionOf(requested) === 'allowed',

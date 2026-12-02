@@ -12,7 +12,7 @@ vi.mock('../../../services/apiMusicVideo.js', () => ({
   prepareMusicVideoMakingOfXDraft: vi.fn(),
   discardMusicVideoMakingOfXDraft: vi.fn(async () => ({ ok: true })),
   getMusicVideoMakingOfCatalog: vi.fn(async (id) => ({ project: { id, name: 'Demo', version: 1 }, snapshot: 'a'.repeat(64), assets: [] })),
-  listMusicVideoProjectSummaries: vi.fn(async () => ({ items: [], nextCursor: null })),
+  listMusicVideoProjectPicker: vi.fn(async () => ({ items: [], nextCursor: null })),
 }));
 
 vi.mock('../../../services/socket', () => ({

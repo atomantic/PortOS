@@ -14,6 +14,7 @@ vi.mock('../components/sync/SyncDetailDrawer', () => ({
         <span data-testid="kind">{props.kind}</span>
         <span data-testid="record-id">{props.recordId}</span>
         <button onClick={props.onClose}>close</button>
+        <button onClick={props.onRecordNotFound}>missing</button>
       </div>
     );
   },
@@ -100,5 +101,26 @@ describe('SyncView', () => {
     fireEvent.click(getByRole('button', { name: /close/i }));
     expect(queryByTestId('sync-detail-drawer')).not.toBeInTheDocument();
     expect(screen.getByTestId('universes-page')).toBeInTheDocument();
+  });
+
+  it('replaces the drawer with the kind-specific not-found fallback and back link', () => {
+    renderSyncView({
+      path: '/universes/missing/sync', route: '/universes/:universeId/sync',
+      kind: 'universe', param: 'universeId', backPath: '/universes',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'missing' }));
+    expect(screen.queryByTestId('sync-detail-drawer')).not.toBeInTheDocument();
+    expect(screen.getByText('This universe no longer exists.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /back/i })).toHaveAttribute('href', '/universes');
+  });
+
+  it('shows a series fallback and links back to Pipeline when the record is missing', () => {
+    renderSyncView({
+      path: '/pipeline/series/missing/sync', route: '/pipeline/series/:seriesId/sync',
+      kind: 'series', param: 'seriesId', backPath: '/pipeline',
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'missing' }));
+    expect(screen.getByText('This series no longer exists.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /back/i })).toHaveAttribute('href', '/pipeline');
   });
 });

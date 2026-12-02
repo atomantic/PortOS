@@ -147,40 +147,27 @@ export async function extractCanonFromProse(universeId, opts = {}) {
     autoLock: wantsLock,
     sourceSeriesId: opts.sourceSeriesId || null,
   };
-  const results = {};
-  const patch = {};
-  for (const { kind, result } of completed) {
-    const field = BIBLE_FIELD[kind];
-    // Capture existing ids BEFORE the merge — mergeExtractedBible mutates the
-    // existing list in place via push(), so reading universe[field] after the
-    // merge already includes the new inserts and breaks the "is this an
-    // already-known entry?" check below.
-    const existingIds = wantsLock
-      ? null
-      : new Set((universe[field] || []).map((e) => e?.id).filter(Boolean));
-    const merged = mergeExtractedBible(universe[field] || [], result.extracted, kind, mergeOpts);
-    // Opt-out path: caller asked for unlocked inserts. The merge step left
-    // `locked` absent on new entries; sanitizeTemplate.defaultLockCanon
-    // would then read them back as locked. Force explicit `locked: false`
-    // on every new insert so the opt-out survives the round-trip — even
-    // if the extractor payload tried to set `locked: true`, `autoLock:
-    // false` is the explicit override. Existing entries are skipped via
-    // existingIds (they keep their current lock state).
-    if (!wantsLock) {
-      patch[field] = merged.map((e) => {
-        if (!e || typeof e !== 'object') return e;
-        if (existingIds.has(e.id)) return e;
-        return { ...e, locked: false };
+  const results = Object.fromEntries(completed.map(({ kind, result }) => [BIBLE_FIELD[kind], {
+    extracted: result.extracted, runId: result.runId,
+    providerId: result.providerId, model: result.model,
+  }]));
+  const updated = await updateUniverse(universe.id, (cur) => {
+    const patch = {};
+    for (const { kind, result } of completed) {
+      const field = BIBLE_FIELD[kind];
+      const latest = cur[field] || [];
+      const existingIds = wantsLock ? null : new Set(latest.map((e) => e.id));
+      // The merge mutates the array and its entries. Keep cur intact for
+      // updateUniverse's change detection and canon projection.
+      const merged = mergeExtractedBible(latest.map((e) => ({ ...e })), result.extracted, kind, {
+        ...mergeOpts,
+        existingAtExtraction: universe[field] || [],
       });
-    } else {
-      patch[field] = merged;
+      // Explicit false keeps new unlocked entries unlocked through sanitization.
+      patch[field] = wantsLock ? merged : merged.map((e) => existingIds.has(e.id) ? e : { ...e, locked: false });
     }
-    results[field] = {
-      extracted: result.extracted, runId: result.runId,
-      providerId: result.providerId, model: result.model,
-    };
-  }
-  const updated = await updateUniverse(universe.id, patch);
+    return patch;
+  });
   return { universe: updated, results, failures };
 }
 
@@ -455,21 +442,12 @@ export function summarizeDescribeGaps({ report, provider, model } = {}) {
   };
 }
 
-/**
- * Rewrite one character's `physicalDescription` so they render distinct
- * from every peer. Same prompt as the series-side refine; just sourced from
- * the universe.
- */
-export async function refineUniverseCharacter(universeId, entryId, options = {}) {
-  const universe = await getUniverse(universeId);
-  const list = Array.isArray(universe.characters) ? universe.characters : [];
-  const idx = list.findIndex((e) => e.id === entryId);
-  if (idx < 0) {
+function assertRefinableCharacter(target, entryId) {
+  if (!target) {
     throw new ServerError(`Character ${entryId} not found in universe`, {
       status: 404, code: 'UNIVERSE_CANON_NOT_FOUND',
     });
   }
-  const target = list[idx];
   // 409 (vs. silent overwrite) so the UI can render a clear "Unlock to edit"
   // affordance for entries an active series depends on.
   if (target.locked === true) {
@@ -478,7 +456,19 @@ export async function refineUniverseCharacter(universeId, entryId, options = {})
       { status: 409, code: 'UNIVERSE_CANON_LOCKED' },
     );
   }
-  const peers = list.filter((_, i) => i !== idx);
+}
+
+/**
+ * Rewrite one character's `physicalDescription` so they render distinct
+ * from every peer. Same prompt as the series-side refine; just sourced from
+ * the universe.
+ */
+export async function refineUniverseCharacter(universeId, entryId, options = {}) {
+  const universe = await getUniverse(universeId);
+  const list = Array.isArray(universe.characters) ? universe.characters : [];
+  const target = list.find((e) => e.id === entryId);
+  assertRefinableCharacter(target, entryId);
+  const peers = list.filter((e) => e.id !== entryId);
 
   const { refined, changes, rationale, runId, providerId, model } = await runPromptRefine({
     templateName: 'pipeline-character-refine',
@@ -495,8 +485,17 @@ export async function refineUniverseCharacter(universeId, entryId, options = {})
     changesLimit: 12,
   });
 
-  const nextList = list.map((e, i) => i === idx ? { ...e, physicalDescription: refined } : e);
-  const updated = await updateUniverse(universeId, { characters: nextList });
+  const updated = await updateUniverse(universeId, (cur) => {
+    const characters = cur.characters || [];
+    const latest = characters.find((e) => e.id === entryId);
+    assertRefinableCharacter(latest, entryId);
+    if (latest.physicalDescription !== target.physicalDescription) {
+      throw new ServerError('The description changed while refining. Refine again to use the latest description.', {
+        status: 409, code: 'UNIVERSE_CANON_CHANGED',
+      });
+    }
+    return { characters: characters.map((e) => e === latest ? { ...e, physicalDescription: refined } : e) };
+  });
   const updatedEntry = (updated.characters || []).find((e) => e.id === entryId) || null;
   return { universe: updated, entry: updatedEntry, rationale, changes, runId, providerId, model };
 }
@@ -546,41 +545,44 @@ export async function differentiateUniverseCast(universeId, options = {}) {
   for (const r of rewrites) {
     if (!r?.id || typeof r.physicalDescription !== 'string') continue;
     const trimmed = r.physicalDescription.trim();
-    if (!trimmed) continue;
-    byId.set(r.id, {
-      physicalDescription: trimmed,
-      changes: Array.isArray(r.changes)
-        ? r.changes.map((c) => String(c).slice(0, 240)).filter(Boolean).slice(0, 8)
-        : [],
-    });
+    if (trimmed) byId.set(r.id, trimmed);
   }
 
+  const originalById = new Map(list.map((entry) => [entry.id, entry]));
   let touched = 0;
   let skippedLocked = 0;
-  const nextList = list.map((entry) => {
-    const rewrite = byId.get(entry.id);
-    if (!rewrite) return entry;
-    if (entry.locked === true) {
-      skippedLocked += 1;
-      return entry;
-    }
-    touched += 1;
-    return { ...entry, physicalDescription: rewrite.physicalDescription };
-  });
-  if (touched === 0) {
-    throw new ServerError('LLM rewrites did not match any existing character ids', {
-      status: 502, code: 'UNIVERSE_CAST_DIFFERENTIATE_NO_MATCH',
+  let skippedChanged = 0;
+  const updated = await updateUniverse(universeId, (cur) => {
+    const characters = (cur.characters || []).map((entry) => {
+      const rewrite = byId.get(entry.id);
+      const original = originalById.get(entry.id);
+      if (!rewrite || !original) return entry;
+      if (entry.locked === true) {
+        skippedLocked += 1;
+        return entry;
+      }
+      if (entry.physicalDescription !== original.physicalDescription) {
+        skippedChanged += 1;
+        return entry;
+      }
+      touched += 1;
+      return { ...entry, physicalDescription: rewrite };
     });
-  }
-
-  const updated = await updateUniverse(universeId, { characters: nextList });
+    if (touched === 0) {
+      throw new ServerError('LLM rewrites did not match any existing character ids', {
+        status: 502, code: 'UNIVERSE_CAST_DIFFERENTIATE_NO_MATCH',
+      });
+    }
+    return { characters };
+  });
   const rationale = typeof result.content?.rationale === 'string' ? result.content.rationale.trim() : '';
-  console.log(`✨ Universe cast differentiate — universe=${shortId(universeId)} touched=${touched}/${list.length} skippedLocked=${skippedLocked} runId=${shortId(result.runId)}`);
+  console.log(`✨ Universe cast differentiate — universe=${shortId(universeId)} touched=${touched}/${list.length} skippedLocked=${skippedLocked} skippedChanged=${skippedChanged} runId=${shortId(result.runId)}`);
   return {
     universe: updated,
     touched,
     skipped: list.length - touched,
     skippedLocked,
+    skippedChanged,
     rationale,
     runId: result.runId,
     providerId: result.providerId,

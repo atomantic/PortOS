@@ -59,8 +59,8 @@ export function computeImageVariantGroup(item, items) {
       group.push({ label: 'Watermark removed', item: c });
       continue;
     }
-    // A film-look bake (lib/filmLook.js) is a finishing pass, not a clean.
-    if (c.filmLookFrom) {
+    // Cleaned copies can retain the source's film lineage.
+    if (!c.cleanLevel && c.filmLookFrom) {
       group.push({ label: 'Film look', item: c });
       continue;
     }

@@ -1,4 +1,5 @@
 /** Director actions that review, revise, or approve a Music Video Cast & Sets check-in. */
+import { MAX_SHOT_REFERENCE_DISMISSALS } from './shotReferenceCheck.js';
 import { createCatalogReads, isCatalogCheckin, resolveCatalogCheckin, withCatalogCheckin, assertLegacyCheckin, remapCatalogShotReferences } from './catalogCheckin.js';
 import { previewCastSetsImageEdit, requestCastSetsImageEdit, acceptCastSetsImageEdit, discardCastSetsImageEdit } from './castAndSetsImageEdit.js';
 import { castAndSetsApprovalInputs, castAndSetsApprovalValues } from './productionReview.js';
@@ -546,12 +547,17 @@ export async function getCastAndSets(projectId) {
 export async function repairShotReference(projectId, problemId) {
   const { project, sceneId, patch } = await mutateProjectRecord(projectId, async (current, { client } = {}) => {
     const checkin = await resolveCatalogCheckin(current, { catalog: castAndSetsDeps.catalog, client, includeRepairPatches: true });
-    const problem = checkin.shotReferenceProblems.find(row => (row.id === problemId && row.patch) || row.omit?.id === problemId);
+    const problem = checkin.shotReferenceProblems.find(row => (row.id === problemId && row.patch && !row.review?.dismissed) || (row.omit?.id === problemId && !row.review?.dismissed) || row.review?.id === problemId);
     if (!problem) throw new ServerError('This shot reference suggestion changed. Review the current check-in and try again.', {
       status: 409, code: 'MUSIC_VIDEO_SHOT_REFERENCE_STALE',
     });
     const { sceneId } = problem;
-    const patch = problem.omit?.id === problemId ? problem.omit.patch : problem.patch;
+    const scene = current.scenes.find(entry => entry.sceneId === sceneId);
+    let patch = problem.omit?.id === problemId ? problem.omit.patch : problem.patch;
+    if (problem.review?.id === problemId) {
+      const kept = (scene.dismissedReferenceAdvisories || []).filter(key => key !== problem.review.key);
+      patch = { dismissedReferenceAdvisories: problem.review.dismissed ? kept : [...kept, problem.review.key].slice(-MAX_SHOT_REFERENCE_DISMISSALS) };
+    }
     const scenes = current.scenes.map(scene => scene.sceneId === sceneId ? { ...scene, ...patch } : scene);
     return { project: { ...current, scenes, updatedAt: new Date().toISOString() }, sceneId, patch };
   }, { sceneOnly: true });

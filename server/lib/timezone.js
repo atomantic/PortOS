@@ -31,6 +31,27 @@ function getFormatter(timezone) {
   return fmt
 }
 
+const clockFormatterCache = new Map()
+
+/**
+ * Wall-clock time with its zone name ("11:30 PM PST"), for server-composed text
+ * that clients print as is: naming the zone keeps it correct on a browser set to
+ * a different one.
+ * @param {number|Date} instant - UTC instant to format
+ * @param {string} timezone - IANA timezone string
+ * @returns {string}
+ */
+export function formatClockWithZone(instant, timezone) {
+  let fmt = clockFormatterCache.get(timezone)
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone, hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+    })
+    clockFormatterCache.set(timezone, fmt)
+  }
+  return fmt.format(instant)
+}
+
 /**
  * Get local date/time parts for a UTC Date in the given timezone.
  * @param {Date} utcDate - Date object (interpreted as UTC since TZ=UTC)

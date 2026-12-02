@@ -1,5 +1,5 @@
 import { mockSchedule, PAUSED_SHIPPED_DRAINS, cronDueNow, cronNotDueYet, installScheduleHooks } from './taskSchedule.test.fixture.js';
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   updateTaskInterval,
   shouldRunTask,
@@ -27,6 +27,7 @@ import {
   recordHeldCheckoutRetirement,
   recordWorkspaceCheckoutRetirement,
 } from './branchReconcileOutcome.js';
+import { reviewEvents } from './reviewEvents.js';
 import { cosEvents, emitLog } from './cos/cosEvents.js'
 import { readJSONFile } from '../lib/fileUtils.js'
 import { writeFile } from 'fs/promises'
@@ -281,6 +282,9 @@ describe('taskSchedule', () => {
     // at the recheck cadence (e.g. a 9am recheckCron), and the parked drain resumes
     // only on the ≤1h fallback poll.
     describe('getUpcomingTasks — perpetual recheck boundary', () => {
+      beforeEach(mockEnabledClaimApps)
+      afterEach(resetAppEnablement)
+
       it('reports a perpetual task PARKED on every app as scheduled at the soonest recheck', async () => {
         // Clock frozen (#3693): this case compares two ABSOLUTE park timestamps,
         // so on a real clock its verdict depended on when the suite ran — the
@@ -472,6 +476,44 @@ describe('taskSchedule', () => {
         parseCronToNextRun.mockImplementation(actual.parseCronToNextRun)
         getLocalParts.mockImplementation(actualTimezone.getLocalParts)
       }
+
+      it.each([true, false])('projects per-app failure parks (own cron: %s) and the surviving cadence', async ownCron => {
+        await withRealCron()
+        const appIds = ['app-1', 'app-2', 'app-3'];
+        getActiveApps.mockResolvedValue(appIds.map(id => ({ id, name: `Example ${id}` })));
+        const cron = '15 9 * * *';
+        const override = { enabled: true, ...(ownCron && { interval: cron }) };
+        getAppTaskTypeOverrides.mockResolvedValue({ 'pr-watcher': override });
+        getAppTaskTypeInterval.mockResolvedValue(override.interval || null);
+        const parkedAt = '2026-01-01T12:00:00.000Z';
+        mockSchedule({
+          tasks: { 'pr-watcher': { enabled: true, type: ownCron ? 'on-demand' : 'cron', cronExpression: ownCron ? null : cron } },
+          executions: {
+            'task:pr-watcher': { perApp: { 'app-1': { failureParkedAt: parkedAt, failureParkReason: 'task-blocked', consecutiveFailures: 5 } } },
+            'task:repo-sync': { perApp: {}, failureParkedAt: parkedAt, failureParkReason: 'timeout', consecutiveFailures: 6 },
+          },
+        });
+        const { tasks } = await getScheduleStatus();
+        expect(tasks['pr-watcher'].failureParks).toEqual([
+          { appId: 'app-1', appName: 'Example app-1', parkedAt, reason: 'task-blocked', consecutiveFailures: 5 },
+        ]);
+        expect(tasks['pr-watcher'].appSchedules).toHaveLength(ownCron ? 3 : 0);
+        expect(tasks['pr-watcher'].unparkedAppRun).toEqual({
+          parkedAppCount: 1, enabledAppCount: 3, nextRunAt: '2026-01-01T17:15:00.000Z',
+        });
+        expect(tasks['repo-sync'].failureParks).toEqual([
+          { appId: null, appName: null, parkedAt, reason: 'timeout', consecutiveFailures: 6 },
+        ]);
+        expect(tasks['do-release'].failureParks).toEqual([]);
+        getAppTaskTypeOverrides.mockClear();
+        expect(await getScheduleStatus({ failureParksOnly: true })).toEqual({
+          tasks: Object.fromEntries(['pr-watcher', 'repo-sync'].map(taskType => [taskType, {
+            displayName: tasks[taskType].displayName,
+            failureParks: tasks[taskType].failureParks,
+          }])),
+        });
+        expect(getAppTaskTypeOverrides).not.toHaveBeenCalled();
+      });
 
       // The reported bug: a task left on-demand globally while one app puts it
       // on a cron read as "manual trigger only" everywhere, and the Schedule
@@ -692,7 +734,7 @@ describe('taskSchedule', () => {
       it('derives retry eligibility from the app cadence and enabled switches, not a stale park', async () => {
         const future = new Date(Date.now() + 3_600_000).toISOString();
         const task = { type: 'on-demand', perpetual: false, autoStart: false, enabled: true };
-        const execution = { perApp: { 'app-1': { parkedUntil: future } } };
+        const execution = { perApp: { 'app-1': { lastRun: null, count: 0, parkedUntil: future } } };
         mockSchedule({ tasks: { 'branch-reconcile': task }, executions: { 'task:branch-reconcile': execution } });
         expect(await shouldRunTask('branch-reconcile', 'app-1')).toMatchObject({ shouldRun: false, reason: 'on-demand-only' });
         getAppTaskTypeInterval.mockResolvedValueOnce('0 3 * * *');
@@ -1007,6 +1049,7 @@ describe('taskSchedule', () => {
         expect(rec.consecutiveFailures).toBe(FAILURE_PARK_THRESHOLD)
         expect(rec.failureParkedAt).toBeTruthy()
         expect(rec.failureParkReason).toBe('auth-error')
+        expect(reviewEvents.emit).toHaveBeenCalledExactlyOnceWith('queue:changed')
         expect(addNotification).toHaveBeenCalledTimes(1)
         expect(addNotification.mock.calls[0][0]).toMatchObject({
           type: 'agent_warning',
@@ -1231,7 +1274,20 @@ describe('taskSchedule', () => {
       })
     })
 
+    function mockEnabledClaimApps() {
+      getActiveApps.mockResolvedValue([{ id: 'app-1' }, { id: 'app-2' }])
+      getAppTaskTypeOverrides.mockResolvedValue({ 'claim-issue': { enabled: true } })
+    }
+
+    function resetAppEnablement() {
+      getActiveApps.mockResolvedValue([])
+      getAppTaskTypeOverrides.mockReset().mockResolvedValue({})
+    }
+
     describe('getScheduleStatus per-app park aggregate', () => {
+      beforeEach(mockEnabledClaimApps)
+      afterEach(resetAppEnablement)
+
       it('aggregates per-app parks into taskStatus.perpetualStatus', async () => {
         const future = new Date(Date.now() + 60 * 60 * 1000).toISOString()
         mockSchedule({
@@ -1268,6 +1324,9 @@ describe('taskSchedule', () => {
     // process restart the same way a park does, and that coexists with a
     // "draining" (not parked) status.
     describe('recordPerpetualStall + getScheduleStatus stall surfacing', () => {
+      beforeEach(mockEnabledClaimApps)
+      afterEach(resetAppEnablement)
+
       it('stamps a stall on the per-app record without touching the park fields', async () => {
         mockSchedule({
           tasks: { 'claim-issue': { type: 'on-demand', perpetual: true, enabled: true } },
@@ -1305,12 +1364,10 @@ describe('taskSchedule', () => {
       })
     })
 
-    // getScheduleStatus (UI rollup) and getUpcomingTasks (daemon wake-up) both
-    // project the shared aggregatePerpetualParks rollup. These fixtures pin them
-    // to the SAME park semantics — including the global-record inclusion rule
-    // the two used to disagree on (status only ever folded in a global park that
-    // hadn't elapsed; eligibility folded in any global record carrying a park).
     describe('perpetual park aggregate — getScheduleStatus and getUpcomingTasks agree', () => {
+      beforeEach(mockEnabledClaimApps)
+      afterEach(resetAppEnablement)
+
       const perpetualOf = async (taskType = 'claim-issue') =>
         (await getScheduleStatus()).tasks[taskType].perpetualStatus
       const upcomingOf = async (taskType = 'claim-issue') =>
@@ -1333,20 +1390,40 @@ describe('taskSchedule', () => {
         expect(new Date(claim.eligibleAt).toISOString()).toBe(p.nextRecheckAt)
       })
 
-      it('an ELAPSED app park counts as due for both: ready upcoming, not parked in status', async () => {
+      it.each([false, true])('ignores disabled app records and app-only global history (global park: %s)', async (globalPark) => {
+        const taskType = 'branch-reconcile'
         const past = new Date(Date.now() - 60 * 1000).toISOString()
         const future = new Date(Date.now() + 60 * 60 * 1000).toISOString()
+        const enabled = new Set(['app-1'])
+        const staleApp = { lastRun: null, count: 0, parkedUntil: past, stall: { reason: 'stale-app' } }
+        getActiveApps.mockResolvedValue(['app-1', 'app-2', 'app-3', 'app-4'].map(id => ({ id })))
+        getAppTaskTypeOverrides.mockImplementation(async id => ({ [taskType]: { enabled: enabled.has(id) } }))
         mockSchedule({
-          tasks: { 'claim-issue': { type: 'on-demand', perpetual: true, enabled: true } },
-          executions: { 'task:claim-issue': { lastRun: null, count: 0, perApp: {
-            'app-1': { lastRun: null, count: 0, parkedUntil: past, parkReason: 'stale' },
-            'app-2': { lastRun: null, count: 0, parkedUntil: future, parkReason: 'no-actionable-issues' }
-          } } }
+          tasks: { [taskType]: { type: 'on-demand', perpetual: true, enabled: true } },
+          executions: { [`task:${taskType}`]: {
+            lastRun: null,
+            count: 0,
+            ...(globalPark && { parkedUntil: past }),
+            stall: { reason: 'stale-global' },
+            perApp: {
+              'app-1': { lastRun: null, count: 0, parkedUntil: future, parkReason: 'branches-blocked' },
+              'app-2': staleApp,
+              'app-3': staleApp,
+              'app-4': staleApp
+            }
+          } }
         })
-        const p = await perpetualOf()
-        const claim = await upcomingOf()
-        expect(p).toMatchObject({ parkedAppCount: 1, trackedAppCount: 2, nextRecheckAt: future, parkReason: 'no-actionable-issues' })
-        expect(claim.status).toBe('ready')
+        expect(await perpetualOf(taskType)).toMatchObject({
+          parkedAppCount: 1, trackedAppCount: 1, globalParked: false, nextRecheckAt: future,
+          parkReason: 'branches-blocked', stall: null
+        })
+        expect(await upcomingOf(taskType)).toMatchObject({ status: 'scheduled', eligibleAt: Date.parse(future) })
+
+        enabled.add('app-2')
+        expect(await perpetualOf(taskType)).toMatchObject({
+          parkedAppCount: 1, trackedAppCount: 2, nextRecheckAt: future, stall: { reason: 'stale-app' }
+        })
+        expect(await upcomingOf(taskType)).toMatchObject({ status: 'ready', eligibleIn: 0 })
       })
 
       it('an own-parked GLOBAL record (no per-app) is a tracked scope for both', async () => {
@@ -1362,15 +1439,16 @@ describe('taskSchedule', () => {
         expect(new Date(claim.eligibleAt).toISOString()).toBe(p.nextRecheckAt)
       })
 
-      it('an ELAPSED global park is due now for both (no lingering nextRecheckAt)', async () => {
+      it('an elapsed applicable global park makes upcoming ready even while its enabled app is parked', async () => {
         const past = new Date(Date.now() - 60 * 1000).toISOString()
+        const future = new Date(Date.now() + 60 * 60 * 1000).toISOString()
         mockSchedule({
           tasks: { 'claim-issue': { type: 'on-demand', perpetual: true, enabled: true } },
-          executions: { 'task:claim-issue': { lastRun: null, count: 0, perApp: {}, parkedUntil: past, parkReason: 'no-actionable-issues' } }
+          executions: { 'task:claim-issue': { lastRun: null, count: 0, perApp: { 'app-1': { lastRun: null, count: 0, parkedUntil: future } }, parkedUntil: past, parkReason: 'no-actionable-issues' } }
         })
         const p = await perpetualOf()
         const claim = await upcomingOf()
-        expect(p).toMatchObject({ globalParked: false, nextRecheckAt: null, parkReason: null })
+        expect(p).toMatchObject({ globalParked: false, parkedAppCount: 1, nextRecheckAt: future })
         expect(claim.status).toBe('ready')
       })
 

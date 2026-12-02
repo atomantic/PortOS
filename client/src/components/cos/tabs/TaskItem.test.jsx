@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { formatDateTime } from '../../../utils/formatters';
 import { formatCompositeId } from '../../../utils/providerRef.js';
 
 const api = vi.hoisted(() => ({
@@ -400,6 +401,23 @@ describe('TaskItem blocked reason', () => {
     render(<TaskItem task={task} isSystem onRefresh={vi.fn()} providers={providers} />);
     expect(screen.getByText(reason)).toBeVisible();
     expect(screen.queryByRole('region', { name: 'GitHub workflow access' })).toBeNull();
+  });
+
+  it('shows the retry time and reason and requests immediate dispatch', async () => {
+    const cooldownUntil = '2026-12-01T00:15:00.000Z';
+    const waitingTask = { ...task, status: 'blocked', metadata: {
+      blockedCategory: 'task-blocked-wait', blockedReason: 'Waiting for upstream CI', cooldownUntil, failureCount: 1,
+    } };
+    api.forceSpawnTask.mockResolvedValueOnce({ success: true });
+    render(<TaskItem task={waitingTask} onRefresh={vi.fn()} providers={providers} />);
+
+    expect(screen.getByRole('button', { name: /Status: waiting/ })).toBeDisabled();
+    expect(screen.getByText(`Waiting to retry at ${formatDateTime(cooldownUntil)}`)).toBeVisible();
+    expect(screen.getByText('Waiting for upstream CI')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry now' }));
+    expect(api.forceSpawnTask).toHaveBeenCalledWith(task.id, { silent: true });
+    expect(api.updateCosTask).not.toHaveBeenCalled();
+    expect(api.resetSpawnBudgetAndRun).not.toHaveBeenCalled();
   });
 
   it('renders blockedReason when a blocked task has no user-set blocker', () => {

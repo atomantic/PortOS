@@ -6,7 +6,7 @@
  */
 
 import { Router } from '../lib/http/index.js'
-import { z } from 'zod'
+import { z } from '../lib/schema/index.js'
 import { existsSync } from 'fs'
 import { readFile } from 'fs/promises'
 import { asyncHandler, ServerError } from '../lib/errorHandler.js'

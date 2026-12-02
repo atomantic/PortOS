@@ -7,7 +7,7 @@
  * prose PRD isn't one). No auto-close, gating label or CI check downstream. Pure (no I/O, scorer or file reads); `services/scopeAdherence.js` owns the ladder (screen → retrieve → decide → advisory verdict).
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { search, buildInvertedIndex } from './bm25.js';
 import { fuseRankingsRRF } from './memoryQuery.js';
 import { clampToCharLimit } from './textUtils.js';

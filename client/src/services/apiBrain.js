@@ -391,11 +391,11 @@ export const syncBrainData = ({ refresh = false, onlyMissing = false } = {}, opt
 export const getBrainOnThisDay = (options = {}) => request('/brain/on-this-day', options);
 
 // Brain - Daily Log
-export const listDailyLogs = (options = {}) => {
+export const listDailyLogs = ({ limit, offset, ...options } = {}) => {
   const params = new URLSearchParams();
-  if (options.limit) params.set('limit', options.limit);
-  if (options.offset) params.set('offset', options.offset);
-  return request(`/brain/daily-log?${params}`);
+  if (limit) params.set('limit', limit);
+  if (offset) params.set('offset', offset);
+  return request(`/brain/daily-log?${params}`, options);
 };
 export const getDailyLog = (date = 'today', options = {}) => request(`/brain/daily-log/${encodeURIComponent(date)}`, options);
 export const appendDailyLog = (date, text, source = 'text', options = {}) => request(
@@ -422,7 +422,7 @@ export const deleteDailyLog = (date, options = {}) => request(
   `/brain/daily-log/${encodeURIComponent(date)}`,
   { method: 'DELETE', ...options }
 );
-export const getDailyLogSettings = () => request('/brain/daily-log/settings');
+export const getDailyLogSettings = (options) => request('/brain/daily-log/settings', options);
 export const updateDailyLogSettings = (settings) => request('/brain/daily-log/settings', {
   method: 'PUT',
   body: JSON.stringify(settings)
@@ -430,7 +430,7 @@ export const updateDailyLogSettings = (settings) => request('/brain/daily-log/se
 export const syncDailyLogsToObsidian = (options = {}) => request('/brain/daily-log/sync-obsidian', { method: 'POST', ...options });
 
 // Brain - Daily Log - Activity Digest (auto-drafts, #2155)
-export const getActivityDigestSettings = () => request('/brain/daily-log/digest-settings');
+export const getActivityDigestSettings = (options) => request('/brain/daily-log/digest-settings', options);
 export const updateActivityDigestSettings = (settings) => request('/brain/daily-log/digest-settings', {
   method: 'PUT',
   body: JSON.stringify(settings)

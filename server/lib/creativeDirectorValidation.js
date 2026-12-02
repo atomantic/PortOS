@@ -7,7 +7,7 @@
 
 import { IMPORTER_CONTENT_TYPES, IMPORTER_SOURCE_CHAR_LIMIT } from './importerContentTypes.js';
 import { voiceOverLinesSchema } from './projectVoiceOver.js';
-import { z } from 'zod';
+import { z } from './schema/index.js';
 import { filmLookSchema } from './filmLookValidation.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 import { ASPECT_RATIOS, QUALITIES, PROJECT_STATUSES, SCENE_STATUSES, PLAN_STEP_STATUSES, VIDEO_REVIEW_CHECKPOINTS } from './creativeDirectorPresets.js';
@@ -300,9 +300,9 @@ export const CREATIVE_DIRECTOR_IDS_BATCH_MAX = 100;
 // batch-by-id filter (see csvIdsParam) — an over-cap batch 400s rather than
 // truncating, so the client can't mistake a sliced result for missing projects.
 // An empty/all-blank value reads as absent and the route falls through to the
-// full list. Unknown keys (limit/offset) strip out of the parsed result — the
-// route reads those straight off `req.query` for paginateArray.
+// full list.
 export const creativeDirectorProjectQuerySchema = z.object({
+  view: z.literal('summary').optional(),
   // 120 matches the per-record peer-sync `recordId` bound (peerSyncValidation.js), not
   // the helper's 64-char default: a locally-minted id is `cd-<uuid>` (39), but a
   // project that arrived from a peer may carry anything that contract accepts,

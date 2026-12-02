@@ -1,5 +1,5 @@
 /** Define the issue comment identity, content fingerprint, queue bounds, and analysis response contract shared by intake and output. */
-import { z } from 'zod';
+import { z } from '../../lib/schema/index.js';
 import { modelAbuseContentFingerprint } from '../../lib/modelAbuseGuard.js';
 
 export const MAX_ISSUE_COMMENTS_PER_RUN = 25;

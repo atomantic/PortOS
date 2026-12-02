@@ -1,6 +1,6 @@
 /** Defines and runs semantic workspace tools for delegation, user actions, artist profiles, the browser vault, and skills. */
 
-import { z } from 'zod';
+import { z } from '../../../lib/schema/index.js';
 import { sandboxDelegationRequestSchema } from '../../../lib/sandboxDelegation.js';
 import { zodToOpenApiSchema } from '../../../lib/apiContractSchemas.js';
 import { ServerError } from '../../../lib/errorHandler.js';

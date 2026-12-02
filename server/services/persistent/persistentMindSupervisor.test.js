@@ -437,6 +437,23 @@ describe('persistent mind supervisor', () => {
     expect(mock.recordUsage).toHaveBeenCalledWith('cos', expect.objectContaining({ actions: 1 }));
   });
 
+  it.each([0, 5])('schedules the next automatic wake %i minutes after the turn finishes', async (minutes) => {
+    mock.root.config.persistentMindProfile.wakeIntervalMinutes = minutes;
+    await supervisor.registerPersistentMindTurnAdapter({
+      prepare: vi.fn(async () => ({ ok: true, provider: { id: 'example-cloud' } })),
+      run: vi.fn(async () => ({})),
+    });
+    await supervisor.startPersistentMind();
+    await supervisor.drainPersistentMind();
+
+    const { lastCompletedAt, selfWake } = mock.root.persistentMind;
+    expect(selfWake.scheduleKind).toBe('quiet');
+    expect(Date.parse(selfWake.notBefore) - Date.parse(lastCompletedAt)).toBe(minutes * 60_000);
+    if (minutes === 0) {
+      expect(mock.scheduled.get(supervisor.PERSISTENT_MIND_WAKE_EVENT_ID).delayMs).toBe(1);
+    }
+  });
+
   it('caps model-requested follow-ups at the saved maximum quiet period', async () => {
     mock.root.config.persistentMindProfile.wakeIntervalMinutes = 15;
     await supervisor.registerPersistentMindTurnAdapter({

@@ -28,13 +28,18 @@ vi.mock('./renderPlan.js', async (importOriginal) => {
 // The look pass draws in a browser; here it keeps the base picture, which is
 // enough to follow which look file each segment lands in.
 vi.mock('./filmLookFinish.js', () => ({ applyFilmLookFinish: vi.fn(async () => true) }));
-vi.mock('./projects.js', () => ({ getProject: vi.fn(async (id) => (id === fixture.project?.id ? fixture.project : null)), withProjectMediaMutation: async work => work({}) }));
+vi.mock('./projects.js', async original => {
+  const store = await original();
+  return { ...store, getProject: vi.fn(async id => id === fixture.project?.id ? fixture.project : store.getProject(id)) };
+});
 
 const { planShotSegments, renderMissingSegments, renderSegment, segmentConcurrency, stitchSegments, pruneSegments, listFilmLooks, deleteFilmLook, buildRenderPreview, segmentRendering, cleanupShotSegments, getSegmentCleanup, startShotRender, shotSegmentDir, assertSegmentCleanupIdle, cancelShotRender } = await import('./shotSegments.js');
 const { buildMusicVideoFfmpegArgs } = await import('./renderFfmpegArgs.js');
 const { assertRenderCleanupIdle } = await import('./renderCleanupActivity.js');
 const { musicVideoEvents } = await import('./events.js');
 const { applyFilmLookFinish } = await import('./filmLookFinish.js');
+const { planMusicVideoRender } = await import('./renderPlan.js');
+const { createProject, updateProject } = await import('./projects.js');
 
 afterAll(cleanupTempDataRoots);
 // A test that makes the look pass fail leaves it passing again for the next one.
@@ -481,6 +486,41 @@ describe.skipIf(!hasFfmpeg)('pruneSegments time floor', () => {
 });
 
 describe('cleanup after changing render styles', () => {
+  it('allows project saves during planning and leaves the cache intact after a concurrent edit', async () => {
+    const saved = await createProject({ name: 'Example cleanup', composition: { mode: 'composed' } });
+    // Use the synthetic composed planner while the real store owns project writes.
+    fixture.project = { ...saved, composition: { mode: 'composed' } };
+    const dir = shotSegmentDir(saved.id);
+    mkdirSync(dir, { recursive: true });
+    const stale = join(dir, 'previous-segment.mp4');
+    writeFileSync(stale, 'cached segment');
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const inputs = { ffmpeg: 'ffmpeg', audioPath: join(dir, 'song.wav'), clips: [footage('a', join(dir, 'a.mp4'))], audioDurationSec: 1 };
+    planMusicVideoRender.mockImplementationOnce(async () => {
+      entered.resolve();
+      await release.promise;
+      return inputs;
+    });
+    const cleanup = cleanupShotSegments(saved.id);
+    let edit;
+    let edited;
+    try {
+      await entered.promise;
+      edit = updateProject(saved.id, { name: 'Edited during planning' }).then(next => {
+        edited = next;
+        fixture.project = { ...fixture.project, name: next.name, updatedAt: next.updatedAt };
+      });
+      await vi.waitFor(() => expect(edited?.name).toBe('Edited during planning'));
+    } finally {
+      release.resolve();
+      await Promise.all([cleanup, edit]);
+    }
+    expect(existsSync(stale)).toBe(true);
+    planMusicVideoRender.mockResolvedValueOnce(inputs);
+    await cleanupShotSegments(saved.id);
+    expect(existsSync(stale)).toBe(false);
+  });
   it('reports and removes abandoned shot caches, preserving unfinished files', async () => {
     fixture.project = project({ id: 'mv-abandoned-cache', composition: { mode: 'document' } });
     const dir = shotSegmentDir(fixture.project.id);

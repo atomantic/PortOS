@@ -111,6 +111,7 @@ vi.mock('../lib/db.js', () => ({ checkHealth: steps.checkHealth, ensureSchema: a
 vi.mock('../lib/pgFileFacade.js', () => ({ isFileBackend: () => false }));
 vi.mock('../lib/portosEnv.js', () => ({ readPortosEnvValue: () => undefined }));
 vi.mock('../lib/detachedSpawn.js', () => ({ sweepQuiescentWriters: async () => ({ retired: 0 }) }));
+vi.mock('../lib/atomicWriteTempSweep.js', () => ({ sweepAtomicWriteTemps: vi.fn(async () => 0) }));
 
 vi.mock('./maintenanceControl.js', () => ({ bindMaintenanceIo: noop }));
 vi.mock('./localLlm.js', () => ({
@@ -147,11 +148,12 @@ vi.mock('./automaticUpdateReservationRecovery.js', () => ({
   startAutomaticUpdateReservationRecovery: noop, stopAutomaticUpdateReservationRecovery: steps.stopUpdateRecovery,
 }));
 vi.mock('./bootHooks.js', async () => {
-  const { registerMediaJobTerminalHooks, registerMusicVideoRecovery } = await import('./bootHookRegistry.js');
+  const { registerMediaJobTerminalHooks, registerMusicVideoRecovery, registerAutonomousJobIncidentCleanup } = await import('./bootHookRegistry.js');
   return {
     registerBootHooks() {
       registerMediaJobTerminalHooks([]);
       registerMusicVideoRecovery({ recoverRenders: asyncNoop, recoverExcerpts: asyncNoop });
+      registerAutonomousJobIncidentCleanup(asyncNoop);
     },
   };
 });
@@ -183,6 +185,8 @@ vi.mock('./privacyRecheckScheduler.js', () => ({ startPrivacyRecheckScheduler: a
 vi.mock('./quotaBurnRunner.js', () => ({ startQuotaBurnScheduler: noop }));
 vi.mock('./maintenanceRun.js', () => ({ startMaintenanceRunScheduler: noop }));
 vi.mock('./githubNotificationResolveTask.js', () => ({ startNotificationResolveListener: noop }));
+const reconcileReviewIncidents = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('./reviewInfrastructureFailure.js', () => ({ reconcileReviewInfrastructureIncidents: reconcileReviewIncidents }));
 vi.mock('./seriesAutopilotScheduler.js', () => ({ startSeriesAutopilotScheduler: asyncNoop }));
 vi.mock('./creativeCommissions/scheduler.js', () => ({ startCommissionScheduler: asyncNoop }));
 vi.mock('./beeper/beeperScheduler.js', () => ({ startBeeperScheduler: asyncNoop }));
@@ -470,6 +474,7 @@ describe('boot wiring', () => {
     } else {
       for (const step of gated) expect(step).toHaveBeenCalledOnce();
       expect(steps.startHostedSessions).toHaveBeenCalledExactlyOnceWith({ io });
+      expect(reconcileReviewIncidents).toHaveBeenCalledExactlyOnceWith();
       expect(steps.initSharing).toHaveBeenCalledExactlyOnceWith({ io });
       expect(steps.backfillOrigin).toHaveBeenCalledBefore(steps.startPolling);
     }

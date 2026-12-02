@@ -4,9 +4,9 @@
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
 
-export const modelComparisonQuerySchema = z.object({ view: z.string().optional() });
+export const modelComparisonQuerySchema = z.object({ view: z.string().optional(), anchor: z.string().optional() });
 
 // Reference prices and PortOS-run benchmark observations. A source is attached
 // to each metric because prices, scores and runtime measurements differ.

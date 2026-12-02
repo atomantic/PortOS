@@ -134,6 +134,7 @@ vi.mock('../services/apiReview.js', async (importOriginal) => ({
 }));
 
 vi.mock('../services/socket', () => ({
+  onSocketReconnect: () => vi.fn(),
   default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() }
 }));
 
@@ -236,6 +237,25 @@ it('opens a software update action in the existing guarded updater', async () =>
   expect(resolveReviewQueueItem).not.toHaveBeenCalled();
 });
 
+it('starts the offered Node.js update in place and shows the restart status', async () => {
+  const request = vi.fn(async (url) => Response.json(url.endsWith('/node-runtime')
+    ? { started: true, restart: true } : { version: '1.7.1', uptime: 60 }));
+  vi.stubGlobal('fetch', request);
+  getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [{
+    id: 'updates:node', source: 'updates', title: 'Node.js update available', operations: [],
+    nodeUpdateVersion: 'v26.13.0', drillTo: '/apps/portos-default/update',
+  }] });
+  render(<Review />);
+  const update = await screen.findByRole('button', { name: 'Update Node.js to v26.13.0 and restart' });
+  fireEvent.click(update);
+  expect(update).toBeDisabled();
+  await waitFor(() => expect(request).toHaveBeenCalledWith('/api/update/node-runtime', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ version: 'v26.13.0' }),
+  })));
+  expect(screen.getByText('Updating Node.js. This page reloads when PortOS is back.')).toBeInTheDocument();
+  expect(routerState.navigate).not.toHaveBeenCalled();
+});
+
 it('shows the harness update destination beside snooze in the action row', async () => {
   getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [{
     id: 'updates:harness:example', source: 'updates', sourceLabel: 'Software updates', required: true,
@@ -249,19 +269,23 @@ it('shows the harness update destination beside snooze in the action row', async
   expect(resolveReviewQueueItem).not.toHaveBeenCalled();
 });
 
-it('starts the guarded harness update from the action row without navigating away', async () => {
+it.each([
+  ['example', 'Example CLI', false, 'unknown'],
+  ['grok', 'Grok Build CLI', true, 'managed-grok'],
+])('starts the guarded %s update from the action row without navigating away', async (id, label, managedGrok, state) => {
   const request = vi.fn(async () => new Response(JSON.stringify({ error: 'Agent work is active.' }), { status: 409, headers: { 'content-type': 'application/json' } }));
   vi.stubGlobal('fetch', request);
-  getHarnessUpdateReference.mockResolvedValueOnce({ state: 'unknown', ticket: '00000000-0000-4000-8000-000000000001' });
+  getHarnessUpdateReference.mockResolvedValueOnce({ state, ticket: '00000000-0000-4000-8000-000000000001' });
   getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [{
-    id: 'updates:harness:example', source: 'updates', sourceLabel: 'Software updates', required: true,
-    title: 'Example CLI update available', operations: [], drillTo: '/ai/harnesses/example',
-    harnessUpdate: { id: 'example', label: 'Example CLI', installedVersion: '1.2.3', candidateVersion: '1.2.4', updatable: true },
+    id: `updates:harness:${id}`, source: 'updates', sourceLabel: 'Software updates', required: true,
+    title: `${label} update available`, operations: [], drillTo: `/ai/harnesses/${id}`,
+    harnessUpdate: { id, label, installedVersion: '1.2.3', candidateVersion: '1.2.4', updatable: true, managedGrok },
   }] });
   render(<Review />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Update Example CLI' }));
+  fireEvent.click(await screen.findByRole('button', { name: `Update ${label}` }));
+  if (managedGrok) expect(screen.getByText('PortOS will verify the checksum and install Grok Unified 1.2.4.')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Start update' }));
-  await waitFor(() => expect(request).toHaveBeenCalledWith('/api/harnesses/review-update?runtime=example&expectedVersion=1.2.3&candidateVersion=1.2.4&ticket=00000000-0000-4000-8000-000000000001', expect.objectContaining({ method: 'POST' })));
+  await waitFor(() => expect(request).toHaveBeenCalledWith(`/api/harnesses/review-update?runtime=${id}&expectedVersion=1.2.3&candidateVersion=1.2.4&ticket=00000000-0000-4000-8000-000000000001`, expect.objectContaining({ method: 'POST' })));
   expect(routerState.navigate).not.toHaveBeenCalled();
   expect(await screen.findByText('Agent work is active.')).toBeInTheDocument();
 });
@@ -272,8 +296,21 @@ it('shows unverified update checks as background status instead of an action', a
   } });
   render(<Review />);
   expect(await screen.findByText('Some checks for Software updates are unverified; automatic checks will retry.')).toBeInTheDocument();
+  expect(screen.getByText('Checks incomplete')).toHaveClass('text-port-text-muted');
   expect(screen.queryByText('Nothing needs you today')).not.toBeInTheDocument();
   expect(screen.queryByRole('combobox', { name: /^Snooze/ })).not.toBeInTheDocument();
+});
+
+it.each([
+  [true, 2, 'At least 2 required'],
+  [false, 0, '0 required'],
+])('keeps the existing count when partial is %s and %i actions are required', async (partial, count, label) => {
+  const items = Array.from({ length: count }, (_, idx) => ({
+    id: `health:example-${idx}`, source: 'health', required: true, title: `Example action ${idx}`, operations: [],
+  }));
+  getReviewQueue.mockResolvedValueOnce({ partial, items, sources: {} });
+  render(<Review />);
+  expect(await screen.findByText(label, { exact: false })).toBeInTheDocument();
 });
 
 it('uses the source destination instead of sending a semantic review descriptor as a mutation', async () => {

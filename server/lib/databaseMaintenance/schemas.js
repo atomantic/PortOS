@@ -1,5 +1,5 @@
 /** Schemas for durable cutover stages, ownership and evidence. */
-import { z } from 'zod';
+import { z } from '../schema/index.js';
 
 export const databaseMaintenanceEndpointSchema = z.object({
   mode: z.enum(['native', 'docker']),

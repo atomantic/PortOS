@@ -2,7 +2,7 @@
  * Per-kind context for one canon trunk (Characters / Places / Objects) inside `UniverseCanonSection`.
  *
  * `KindSection` used to take ~30 props (the whole handler + job-state bag threaded through JSX); the parent now publishes the bag once per kind and the section reads it where needed. The value is a fresh object per parent render, as the inline arrows it replaces were; nothing downstream is memoized on its identity.
- * Shape (all supplied by `UniverseCanonSection`): kind, universeId, all, totalCount, filtered, usage, seriesNameMap, fullList, castList, compact, renderingJobs, externalPendingByEntryId, refiningId, expandingId, togglingLockId, bulkLocking, renderingAll, catalogLinking, creating,
+ * Shape (all supplied by `UniverseCanonSection`): kind, universeId, all, totalCount, filtered, usage, seriesNameMap, fullList, castList, compact, renderingJobs, externalPendingByEntryId, refiningId, refineError, expandingId, togglingLockId, bulkLocking, renderingAll, catalogLinking, creating,
  * onRender, onRenderAll, onRenderCleanPlate, onJobCompleted, onJobFailed, onPreview, onRefine, onExpandCharacter, onCatalogLockChanged, onToggleLock, onBulkLock, onPatchEntry, onDescribeImages, onCorrectFromImage, onPickFromCatalog, onAddEntry, onRemoveEntry
  */
 import { createContext, useContext } from 'react';

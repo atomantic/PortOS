@@ -102,6 +102,9 @@ export async function initSharing({ io: socketIo } = {}) {
 
   // Wire socket events for the client UI.
   if (io) {
+    sharingEvents.on('watcher-changed', (payload) => {
+      emitToOperatorsOn(io, 'sharing:watcher:changed', payload);
+    });
     sharingEvents.on('manifest-processed', (payload) => {
       emitToOperatorsOn(io, 'sharing:manifest-processed', payload);
       if (payload.outcome?.mode === 'inbox') {

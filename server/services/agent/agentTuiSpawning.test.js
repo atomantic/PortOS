@@ -493,6 +493,7 @@ describe('spawnTuiAgent runtime', () => {
     expect(shellService.createShellSession).toHaveBeenCalledWith(
       null,
       expect.objectContaining({ env: expect.objectContaining({ GH_TOKEN: 'ghp_pinned_owner_token' }) }),
+      expect.any(Function),
     );
 
     // Drive the shell-exit path so the completion chain settles and no timer leaks.
@@ -517,6 +518,7 @@ describe('spawnTuiAgent runtime', () => {
     expect(shellService.createShellSession).toHaveBeenCalledWith(
       null,
       expect.objectContaining({ env: expect.objectContaining({ PORTOS_API_TOKEN: 'portos-session-token' }) }),
+      expect.any(Function),
     );
 
     await sessionCallbacks.onExit({ exitCode: 0, killed: false });
@@ -648,6 +650,7 @@ describe('spawnTuiAgent runtime', () => {
     expect(shellService.createShellSession).toHaveBeenCalledWith(
       null,
       expect.objectContaining({ initialCommand: 'codex', exitWithCommand: true }),
+      expect.any(Function),
     );
   });
 
@@ -1748,13 +1751,42 @@ describe('spawnTuiAgent runtime', () => {
     expect(pasteFailSpy).not.toHaveBeenCalled();
   });
 
+  it('hands an exact large Windows Codex task brief off by file only after the composer is ready', async () => {
+    vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' } }));
+    try {
+      const prompt = 'Full long task content. '.repeat(2000);
+      const writes = () => vi.mocked(shellService.writeToSession).mock.calls.map(([, data]) => data);
+      runSpawn({ prompt, useDurableRunner: true, helpers: { exactStoredPrompt: true } });
+      await flushMicrotasks();
+      await sessionCallbacks.onData(Buffer.from('>_ OpenAI Codex (v0.171.0)\n'));
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(writes()).toEqual([]);
+
+      await sessionCallbacks.onData(Buffer.from(CODEX_COMPOSER));
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(writes()).toHaveLength(1);
+      expect(writes()[0]).toContain('Read the complete UTF-8 PortOS task brief at "');
+      expect(writes()[0]).toContain('/prompt.txt"');
+      expect(writes()[0]).not.toContain('Full long task content.');
+      expect(writes()[0].length).toBeLessThan(500);
+
+      await sessionCallbacks.onData(Buffer.from('[Pasted Content ' + (writes()[0].length - 12) + ' chars]\n'));
+      await vi.advanceTimersByTimeAsync(400);
+      expect(writes()).toContain('\r');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('waits for a task-sized Windows Codex paste without retrying or submitting it early', async () => {
     vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' } }));
     try {
       const line = 'Review this synthetic branch reconciliation report. 🔍';
       const prompt = `${line}\r\n`.repeat(1160);
       const pasteText = `${line}\n`.repeat(1160);
-      const paste = `\x1b[200~${pasteText}\x1b[201~`;
+      // U+1F50D is sent as two Win32 Unicode key-down events.
+      const wireText = pasteText.replaceAll('\u{1F50D}', '\x1b[0;0;55357;1;0;1_\x1b[0;0;56589;1;0;1_');
+      const paste = `\x1b[200~${wireText}\x1b[201~`;
       const halfSize = ([...line].length + 1) * 580;
       const writes = () => vi.mocked(shellService.writeToSession).mock.calls.map(([, data]) => data);
       runSpawn({ prompt, useDurableRunner: true });

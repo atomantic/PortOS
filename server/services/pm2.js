@@ -13,6 +13,7 @@ import { serverSecretEnvKeys, withoutServerSecretsEnv } from '../lib/processEnv.
 // The leaf, not readinessNotify.js: its observer's lazy imports would join
 // pm2.js's ~280 suites to the CoS cluster's CI selection (#12285).
 import { noteReadinessChanged } from './readinessSignal.js';
+import { PM2_PRIVACY_KEYS } from '../lib/pm2Privacy.js';
 
 const IS_WIN = process.platform === 'win32';
 
@@ -492,12 +493,13 @@ export async function getAppStatus(name, pm2Home = null) {
  * @returns {Promise<object|null>} Process status, `{ status: 'not_found' }`, or
  *   `null` on read failure.
  */
-export async function getAppStatusStrict(name, pm2Home = null) {
+export async function getAppStatusStrict(name, pm2Home = null, { includeScript = false } = {}) {
   const processes = await fetchJlist(pm2Home);
   if (!processes) return null;
   const proc = processes.find(p => p.name === name);
   if (!proc) return { name, status: 'not_found', pm2_env: null };
-  return shapeProcStatus(proc);
+  const status = shapeProcStatus(proc);
+  return includeScript ? { ...status, script: proc.pm2_env?.pm_exec_path ?? null } : status;
 }
 
 // Shared shaping for getAppStatus / getAppStatusStrict so the two never drift.
@@ -627,12 +629,37 @@ export async function listExistingProcessesStrict() {
   return Array.isArray(list) ? list.map(mapProcess) : null;
 }
 
-/** The daemon's own pm2 and Node versions, or null when unreachable. */
+function daemonPrivacyEnv(report) {
+  const env = report?.env;
+  if (!env || typeof env !== 'object' || Array.isArray(env)) return null;
+  const settings = {};
+  for (const key of PM2_PRIVACY_KEYS) {
+    if (!Object.hasOwn(env, key)) continue;
+    if (typeof env[key] !== 'string') return null;
+    settings[key] = env[key];
+  }
+  return settings;
+}
+
+/** Only the settings needed to preserve and verify overrides across a daemon reload. */
+export async function getDaemonPrivacyEnv() {
+  return daemonPrivacyEnv(await callExistingDaemon('getReport'));
+}
+
+/** The daemon's versions and privacy status, with no environment values in the API projection. */
 export async function getDaemonIdentity() {
   const report = await callExistingDaemon('getReport');
   if (!report) return null;
+  const settings = daemonPrivacyEnv(report);
   const text = (value) => (typeof value === 'string' && value && value !== 'N/A' ? value : null);
-  return { pm2Version: text(report.pm2_version), nodeVersion: text(report.node_version) };
+  return {
+    pm2Version: text(report.pm2_version),
+    nodeVersion: text(report.node_version),
+    privacy: settings && {
+      missing: PM2_PRIVACY_KEYS.filter((key) => !Object.hasOwn(settings, key)),
+      overrides: PM2_PRIVACY_KEYS.filter((key) => Object.hasOwn(settings, key) && settings[key] !== 'true'),
+    },
+  };
 }
 
 /** Internal maintenance inventory: fresh daemon read, no UI cache or env dump. */
@@ -718,11 +745,13 @@ function mapProcess(proc) {
  * @param {number} lines Number of lines to retrieve
  * @param {string} pm2Home Optional custom PM2_HOME path
  */
-export async function getLogs(name, lines = 100, pm2Home = null) {
+export async function getLogs(name, lines = 100, pm2Home = null, { errorOnly = false } = {}) {
   const args = ['logs', name, '--lines', String(lines), '--nostream', '--raw'];
+  if (errorOnly) args.push('--err');
   // Preserve the logs reader's historical partial-output contract on nonzero exit.
-  const { stdout } = await runPm2Command(args, { env: buildEnv(pm2Home) }, JLIST_TIMEOUT_MS, true);
-  return stdout;
+  const { stdout, stderr } = await runPm2Command(args, { env: buildEnv(pm2Home) }, JLIST_TIMEOUT_MS, true);
+  // With --raw, PM2 writes application error-log lines to stderr and tail headers to stdout.
+  return errorOnly ? stderr : stdout;
 }
 
 /**

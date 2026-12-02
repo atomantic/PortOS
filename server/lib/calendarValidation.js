@@ -4,10 +4,11 @@
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
 
-import { z } from 'zod';
-import { optionalString } from './sharedSchemas.js';
+import { z } from './schema/index.js';
+import { calendarDateSchema, optionalString } from './sharedSchemas.js';
 
-// Smaller single-purpose bodies
+export const dailyReviewDateParamsSchema = z.object({ date: calendarDateSchema });
+
 // GET /api/calendar/review/:date — bounded page of the day's events. The
 // defaults reproduce the legacy single-page response.
 export const dailyReviewQuerySchema = z.object({

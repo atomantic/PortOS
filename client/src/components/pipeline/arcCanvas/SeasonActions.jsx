@@ -58,7 +58,7 @@ export default function SeasonActions({
     });
     if (!created) return;
     // Re-fetch so the issue lands in the right group.
-    const refreshed = await listPipelineIssues(series.id).catch(() => null);
+    const refreshed = await listPipelineIssues(series.id, { silent: true }).catch(() => null);
     if (refreshed) onIssuesUpdate(refreshed);
     setNewTitle('');
     setAdding(false);

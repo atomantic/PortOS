@@ -717,7 +717,7 @@ function FalSection({ form, parallelBounds, toggleProvider, credential, onOpenDe
             value={falVideoParallelLimit}
             onChange={(v) => set('falVideoParallelLimit', v)}
             bounds={parallelBounds}
-            helpText="How many video renders fal.ai runs at once. Default 1."
+            helpText="Concurrency per fal.ai video lane. Renders, upscales, and erases each get this many slots. Default 1."
             warningText={`${formatCount(falVideoParallelLimit)} concurrent video renders can burn fal credits quickly.`}
           />
           <CleanersToggles mode={IMAGE_GEN_MODE.FAL} form={form} />

@@ -4,7 +4,8 @@
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
 
-import { z } from 'zod';
+import { z } from './schema/index.js';
+import { instantSchema } from './sharedSchemas.js';
 import { emptyToUndefined } from './zodCompat.js';
 import { MAX_REVIEW_QUEUE_SNOOZE_MS } from './reviewQueueLimits.js';
 
@@ -51,7 +52,7 @@ export const deliverySchema = z.object({ id: z.string().min(1).max(500) });
 export const triageQueueSchema = z.object({
   id: z.string().min(1).max(500),
   operation: z.enum(['snooze', 'unsnooze', 'dismiss']),
-  snoozedUntil: z.string().datetime().optional(),
+  snoozedUntil: instantSchema.optional(),
 }).superRefine((value, context) => {
   if (value.operation === 'snooze' && !value.snoozedUntil) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['snoozedUntil'], message: 'snoozedUntil is required for the snooze operation' });

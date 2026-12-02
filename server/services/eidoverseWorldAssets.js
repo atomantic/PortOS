@@ -13,23 +13,21 @@ import {
 import { eidoverseLabelCapabilities } from '../lib/eidoverseWorldLabels.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { canonicalStringify } from '../lib/objects.js';
-import { getCosPresence, resolveWorldWsUrl, throwIfAborted, waitWithSignal } from './eidoverseWorldConnection.js';
+import { getCosPresence, getWorldV4AgentToken, resolveWorldWsUrl, throwIfAborted, waitWithSignal } from './eidoverseWorldConnection.js';
 import { DEFAULT_EIDOVERSE_PROJECTION_RECIPE } from './eidoverseWorldProjection.js';
 import { configFromState, mutateState, safeText } from './eidoverseWorldState.js';
 
-function resolveWorldHttpUrl() {
-  const configured = typeof process.env.EIDOVERSE_HTTP_URL === 'string' ? process.env.EIDOVERSE_HTTP_URL.trim() : '';
-  if (configured) return configured;
+function worldSocketHttpUrl() {
   const url = new URL(resolveWorldWsUrl());
   url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
   url.pathname = '/';
   url.search = '';
   url.hash = '';
-  return url.toString();
+  return url;
 }
 
 export const libraryUrl = (path, query = null) => {
-  const url = new URL(path, resolveWorldHttpUrl());
+  const url = new URL(path, process.env.EIDOVERSE_HTTP_URL?.trim() || worldSocketHttpUrl());
   for (const [key, value] of Object.entries(query || {})) url.searchParams.set(key, value);
   return url;
 };
@@ -171,7 +169,7 @@ async function measureAssetLocks(resolutions, overrides, existing, { signal } = 
     [slot, { ...lock, bounds: await byPath.get(lock.path) }])));
 }
 
-async function prepareCityAssetLock(resolutions, config, runtimeVersion, { signal } = {}) {
+async function prepareCityAssetLock(resolutions, config, runtimeVersion, { signal, v4 } = {}) {
   const overrides = config.design?.userOverrides?.assets || {};
   const measured = await measureAssetLocks(resolutions, overrides, config.design?.assetResolutions || {}, { signal });
   if (!overrides.citySurface) {
@@ -188,8 +186,15 @@ async function prepareCityAssetLock(resolutions, config, runtimeVersion, { signa
     });
     const head = await waitWithSignal(fetch(libraryUrl(`/library/${surface.path}`), { method: 'HEAD', signal }), signal);
     if (head.status === 404) {
-      const response = await waitWithSignal(fetch(libraryUrl('/upload', { by: 'portos', name: 'PortOS Commons paving and signs' }), {
-        method: 'POST', headers: { 'content-type': 'model/gltf-binary' }, body: surface.bytes, signal,
+      const upload = libraryUrl('/upload', { by: 'portos', name: 'PortOS Commons paving and signs' });
+      if (v4 && upload.origin !== worldSocketHttpUrl().origin) {
+        throw new ServerError('Eidoverse v4 asset uploads require the same origin as the enrolled world connection.', {
+          status: 409, code: 'EIDOVERSE_CITY_ASSET_ORIGIN_MISMATCH',
+        });
+      }
+      const headers = { 'content-type': 'model/gltf-binary', ...(v4 ? { authorization: `Bearer ${getWorldV4AgentToken()}` } : {}) };
+      const response = await waitWithSignal(fetch(upload, {
+        method: 'POST', headers, body: surface.bytes, signal, ...(v4 ? { redirect: 'error' } : {}),
       }), signal);
       if (!response.ok) throw new ServerError(`Eidoverse could not accept the Commons scene asset (HTTP ${response.status}).`, {
         status: 503, code: 'EIDOVERSE_CITY_ASSET_UNAVAILABLE',
@@ -212,7 +217,7 @@ async function prepareCityAssetLock(resolutions, config, runtimeVersion, { signa
   return persistAssetLock(measured, runtimeVersion);
 }
 
-export async function resolveAndLockAssets(config, { signal } = {}) {
+export async function resolveAndLockAssets(config, { signal, v4 } = {}) {
   const runtimeVersion = await preflightEidoverseProtocol({ signal });
   const existing = config.design?.assetResolutions || {};
   const overrides = config.design?.userOverrides?.assets || {};
@@ -240,7 +245,7 @@ export async function resolveAndLockAssets(config, { signal } = {}) {
     });
   }
   if (lockInspection.current && unavailablePaths.size === 0) {
-    return prepareCityAssetLock(lockInspection.resolutions, config, runtimeVersion, { signal });
+    return prepareCityAssetLock(lockInspection.resolutions, config, runtimeVersion, { signal, v4 });
   }
 
   const files = await fetchLibraryJson('/library-list', { dir: 'eidoverse/assets/models' }, { signal });
@@ -305,7 +310,7 @@ export async function resolveAndLockAssets(config, { signal } = {}) {
   };
   const result = await resolveVerified();
 
-  return prepareCityAssetLock(result.resolutions, config, runtimeVersion, { signal });
+  return prepareCityAssetLock(result.resolutions, config, runtimeVersion, { signal, v4 });
 }
 
 /** Fail closed when the managed renderer cannot isolate browser guest identity. */

@@ -73,7 +73,7 @@ function performanceReviewsOf(project) {
  * `onClose` closes the card and `onOpenShot(scene)` opens another (previous /
  * next walk every shot in play order).
  */
-export default function ShotCardHost({ board, sceneId, storyboard = null, onStoryboard, onClose, onOpenShot }) {
+export default function ShotCardHost({ board, sceneId, storyboard = null, onStoryboard, onClose, onOpenShot, catalog }) {
   const { project, locked, sceneMedia, videoSettings, takes } = board;
   const scenes = project.scenes || [];
   const idx = scenes.findIndex((scene) => scene.sceneId === sceneId);
@@ -90,6 +90,7 @@ export default function ShotCardHost({ board, sceneId, storyboard = null, onStor
       scene={scene}
       project={project}
       locked={locked}
+      catalog={project.castAndSets?.source === 'catalog' ? catalog : null}
       position={{
         index: idx,
         isLast: idx === scenes.length - 1,

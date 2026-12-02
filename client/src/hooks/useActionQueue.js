@@ -7,7 +7,7 @@
 
 import { useCallback, useSyncExternalStore } from 'react';
 import { getReviewQueue } from '../services/apiReview.js';
-import socket from '../services/socket';
+import socket, { onSocketReconnect } from '../services/socket';
 import { subscribeVisibility } from './useVisibilityEvent';
 import { coalesce } from '../utils/coalesce';
 import { ACTION_QUEUE_CHANGED, INSTANCE_FEATURES_CHANGED } from '../constants/events';
@@ -15,12 +15,13 @@ import { ACTION_QUEUE_CHANGED, INSTANCE_FEATURES_CHANGED } from '../constants/ev
 // Shared by the bell, dashboard previews, and Actions page. These events carry
 // invalidations only; source records are always re-read from this install.
 const EVENTS = [
-  'connect', 'brain:classified', 'brain:threads:changed',
+  'brain:classified', 'brain:threads:changed',
   'cos:tasks:changed', 'cos:agent:completed',
   'cos:memory:approval-needed', 'cos:agent:feedback',
   'messages:changed', 'messages:draft:created', 'messages:draft:sent',
   'github:notifications:changed', 'x:changed', 'stacker-news:changed',
   'backup:started', 'backup:completed', 'backup:failed',
+  'sharing:watcher:changed',
   'review:item:created', 'review:item:updated', 'review:item:deleted',
   'review:items:bulk-updated', 'review:queue:changed',
   'notifications:added', 'notifications:removed', 'notifications:cleared',
@@ -38,6 +39,7 @@ function queueStore(view) {
   let generation = 0;
   let refreshedAt = 0;
   let unsubscribeVisibility = null;
+  let unsubscribeReconnect = null;
   const listeners = new Set();
   const publish = (next) => {
     state = next;
@@ -76,6 +78,7 @@ function queueStore(view) {
     listeners.add(notify);
     if (listeners.size === 1) {
       for (const event of EVENTS) socket.on(event, invalidateFromEvent);
+      unsubscribeReconnect = onSocketReconnect(invalidateFromEvent);
       window.addEventListener(ACTION_QUEUE_CHANGED, invalidate);
       window.addEventListener(INSTANCE_FEATURES_CHANGED, invalidate);
       unsubscribeVisibility = subscribeVisibility((visibility) => {
@@ -90,6 +93,8 @@ function queueStore(view) {
         for (const event of EVENTS) socket.off(event, invalidateFromEvent);
         window.removeEventListener(ACTION_QUEUE_CHANGED, invalidate);
         window.removeEventListener(INSTANCE_FEATURES_CHANGED, invalidate);
+        unsubscribeReconnect();
+        unsubscribeReconnect = null;
         unsubscribeVisibility?.();
         unsubscribeVisibility = null;
       }

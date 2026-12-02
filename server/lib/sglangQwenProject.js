@@ -1,22 +1,23 @@
 /**
  * Where the SGLang Qwen3.8-27B compose project lives, and whether its weights are already on disk.
  *
- * Sibling of `lib/vllmQwenProject.js` with the same hard rule: **a readiness check only reads directory entries**; it never runs docker, contacts a registry, or reads a weight file
- * (`docker compose up -d` in an unprepared directory would start the multi-GB download PortOS promises never to start on its own).
+ * Like `lib/vllmQwenProject.js`, the readiness check inspects local checkpoint files. Download the weights separately before starting the service.
  * Difference: SGLang publishes an official image and no compose project, so the launch line is PortOS's own (`lib/sglangQwenRecipe.js` generates the `docker-compose.yml`; `docs/features/local-llm-runtimes.md#sglang-on-hopper-or-blackwell`
  * carries it verbatim), and refusals point at that doc rather than a `git clone`.
  *
- * `hasWeights` is tri-state: `true` (a Qwen model dir was found), `false` (every candidate root readable, none held one), `null` (no candidate root could be read). Start treats anything but `true` as
+ * `hasWeights` is tri-state: `true` (a complete checkpoint was found), `false` (a candidate root was readable but no complete checkpoint was found), `null` (no candidate root could be read). Start treats anything but `true` as
  * "not verified" and refuses with different copy per case. `null` is a real deployment shape (a docker named-volume cache is invisible outside the container; on Windows the project usually lives in a WSL2
  * distro). `SGLANG_QWEN_WEIGHTS_DIR` answers the first; for the second `services/sglangQwenManager.js` asks WSL for the values (`services/wslProjectPlacement.js`) and records them via
  * `recordSglangProjectDir`, so the readiness poll, Start button and next boot resolve the same directory (the default `%USERPROFILE%\\sglang-qwen38` is a *Windows* home).
  * SGLang gets detect + record only, never placement (no provisioner), so an unanswerable host still gets a refusal pointing at the doc.
  */
 
-import { readdir, stat } from 'fs/promises';
+import { constants } from 'fs';
+import { access, lstat, readFile, readdir, stat } from 'fs/promises';
 import { homedir } from 'os';
 import { join } from 'path';
 
+import { isSafeHfRepoRelativePath, verifySafetensorsStructure } from './hfCache.js';
 import {
   projectDirIsSettled,
   readRecordedProjectDir,
@@ -76,17 +77,60 @@ export function sglangProjectDirIsSettled(env = process.env, envPath = PORTOS_EN
 /** Compose file names docker itself accepts, in its own precedence order. */
 const COMPOSE_FILENAMES = ['docker-compose.yml', 'docker-compose.yaml', 'compose.yml', 'compose.yaml'];
 
-/** HF hub cache names repo dirs `models--<org>--<repo>`. Matches on `qwen`, not an exact id: the recipe picks FP8 vs NVFP4 by card class, and an exact id would report a prepared Blackwell host as empty. */
-const QWEN_CACHE_ENTRY = /^models--.*qwen/i;
+/** The recipe uses FP8 on Hopper and NVFP4 on Blackwell. */
+const QWEN_CACHE_ENTRY = /^models--Qwen--Qwen3\.8-27B-(FP8|NVFP4)$/;
 
 /** The `--local-dir` layout, for an operator who downloaded weights by hand. */
-const QWEN_LOCAL_ENTRY = /qwen/i;
+const QWEN_LOCAL_ENTRY = /^Qwen3\.8-27B(?:-|$)/i;
 
-/** What makes a `qwen`-named directory *weights* rather than a notes folder: a sharded download writes the index, a single-file one the tensor file itself. */
-const LOCAL_WEIGHT_MARKERS = ['model.safetensors.index.json', 'model.safetensors'];
+const CHECKPOINT_METADATA = ['config.json', 'tokenizer.json', 'tokenizer_config.json'];
 
 const isDirectory = (path) => stat(path).then((s) => s.isDirectory(), () => false);
 const isFile = (path) => stat(path).then((s) => s.isFile(), () => false);
+
+async function readableFile(path) {
+  const info = await stat(path);
+  if (!info.isFile() || !info.size) return null;
+  await access(path, constants.R_OK);
+  return info;
+}
+
+async function completeTensor(path) {
+  const info = await readableFile(path);
+  return Boolean(info && (await verifySafetensorsStructure(path, info.size)).ok);
+}
+
+async function completeCheckpoint(dir) {
+  for (const name of CHECKPOINT_METADATA) {
+    if (!await readableFile(join(dir, name))) return false;
+  }
+
+  const indexPath = join(dir, 'model.safetensors.index.json');
+  const indexEntry = await lstat(indexPath).catch((err) => {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  });
+  if (!indexEntry) return completeTensor(join(dir, 'model.safetensors'));
+  if (!await readableFile(indexPath)) return false;
+
+  const weightMap = JSON.parse(await readFile(indexPath, 'utf8'))?.weight_map;
+  if (!weightMap || typeof weightMap !== 'object' || Array.isArray(weightMap)) return false;
+  const shards = new Set(Object.values(weightMap));
+  if (!shards.size) return false;
+  for (const shard of shards) {
+    if (!isSafeHfRepoRelativePath(shard) || !shard.endsWith('.safetensors')
+      || !await completeTensor(join(dir, shard))) return false;
+  }
+  return true;
+}
+
+async function completeHubCheckpoint(repo) {
+  // A complete old snapshot cannot serve the repo's current main ref.
+  const refPath = join(repo, 'refs', 'main');
+  if (!await readableFile(refPath)) return false;
+  const ref = (await readFile(refPath, 'utf8')).trim();
+  return /^[a-f0-9]{40}$/i.test(ref) && completeCheckpoint(join(repo, 'snapshots', ref));
+}
 
 /**
  * The configured project directory, what PortOS recorded, or the documented default, in that order. The process environment outranks the recorded value: an explicit export is a decision for this run,
@@ -124,12 +168,11 @@ function weightsCandidateRoots(projectDir, env = process.env) {
  * @returns {Promise<boolean>}
  */
 async function rootHoldsQwenWeights(root, entries) {
-  if (entries.some((name) => QWEN_CACHE_ENTRY.test(name))) return true;
-  for (const name of entries.filter((entry) => QWEN_LOCAL_ENTRY.test(entry))) {
-    for (const marker of LOCAL_WEIGHT_MARKERS) {
-      // two stats on a short, ordered candidate list
-      if (await isFile(join(root, name, marker))) return true;
-    }
+  for (const name of entries) {
+    const path = join(root, name);
+    // Missing, unreadable or malformed files invalidate this checkpoint only.
+    if (QWEN_CACHE_ENTRY.test(name) && await completeHubCheckpoint(path).catch(() => false)) return true;
+    if (QWEN_LOCAL_ENTRY.test(name) && await completeCheckpoint(path).catch(() => false)) return true;
   }
   return false;
 }
@@ -191,10 +234,10 @@ export function sglangStartBlockedReason(project) {
     return `${project.dir} exists but holds no docker-compose file. Save the one from docs/features/local-llm-runtimes.md#sglang-on-hopper-or-blackwell there — it carries the verified launch line, including the tool-call and reasoning parsers an agent cannot work without.`;
   }
   if (project.hasWeights === false) {
-    return 'the compose file is in place but no Qwen weights are cached yet. Download them in a terminal first — starting compose now would pull roughly 20 GB, which PortOS will not do for you.';
+    return 'the compose file is in place but no complete Qwen3.8-27B checkpoint was found. Finish downloading the FP8 or NVFP4 weights for your compose configuration before starting SGLang.';
   }
   if (project.hasWeights === null) {
-    return `PortOS cannot read a HuggingFace cache for this project, so it cannot confirm the weights are already downloaded. On Windows it asks WSL where the project lives and records the UNC path for itself — if that record is stale, or the weights live somewhere else entirely (a docker named volume is invisible from here), set ${SGLANG_PROJECT_DIR_ENV} or ${SGLANG_WEIGHTS_DIR_ENV} to where they actually are. Failing that, start it yourself with \`docker compose up -d\` in ${project.dir}.`;
+    return `PortOS cannot read a HuggingFace cache for this project, so it cannot confirm the weights are already downloaded. On Windows it asks WSL where the project lives and records the UNC path for itself — if that record is stale, or the weights live somewhere else entirely (a docker named volume is invisible from here), set ${SGLANG_PROJECT_DIR_ENV} or ${SGLANG_WEIGHTS_DIR_ENV} to where they actually are. Failing that, start it yourself with \`docker compose up -d --no-build --pull never\` in ${project.dir}.`;
   }
   return null;
 }
