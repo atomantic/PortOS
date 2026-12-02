@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import http from 'node:http';
 import { WebSocket } from 'ws';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,6 +10,7 @@ import { io } from './nodeClient.js';
 
 const cleanups = [];
 afterEach(async () => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   while (cleanups.length) await cleanups.pop()();
 });
@@ -133,6 +135,84 @@ describe('owned realtime server', () => {
     expect(ids).toHaveLength(2);
     expect(ids[0]).not.toBe(ids[1]);
     expect(ids.every((id) => /^[A-Za-z0-9_-]{20}$/.test(id))).toBe(true);
+  });
+
+  it('limits a stalled session by payload bytes and lets the existing client reconnect', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { ioServer, url } = await start({ maxHttpBufferSize: 1024, maxWriteBufferBytes: 4096 });
+    const firstConnection = next(ioServer, 'connection');
+    const socket = client(url, {
+      reconnection: true, reconnectionDelay: 10, reconnectionDelayMax: 10, randomizationFactor: 0,
+    });
+    const clientConnected = next(socket, 'connect');
+    const [first] = await firstConnection;
+    await clientConnected;
+    const { conn } = first;
+
+    // Model a transport that has stopped reporting write completion. Neither
+    // the OS socket buffer size nor the heartbeat determines this test's cap.
+    conn.transport.writable = false;
+    const payload = 'é'.repeat(500);
+    const received = [];
+    socket.on('stream', (value) => received.push(value));
+    for (let index = 0; index < 4; index++) first.emit('stream', payload);
+    expect(conn.readyState).toBe('open');
+
+    const receivedBatch = new Promise((resolve) => {
+      socket.on('stream', () => { if (received.length === 4) resolve(); });
+    });
+    conn.transport.writable = true;
+    conn.transport.emit('ready');
+    await receivedBatch;
+    expect(received).toEqual(Array(4).fill(payload));
+
+    conn.transport.writable = false;
+    conn.send(payload);
+    conn.send(Buffer.alloc(3096));
+    expect(conn.readyState).toBe('open');
+    const disconnected = next(first, 'disconnect');
+    const reconnected = next(socket, 'connect');
+    const secondConnection = next(ioServer, 'connection');
+    conn.send(Buffer.alloc(1));
+    expect(await disconnected).toEqual(['write buffer overflow', undefined]);
+    expect(conn.writeBuffer).toEqual([]);
+    expect(conn.request.websocket._socket.destroyed).toBe(true);
+    expect(log.mock.calls.filter(([line]) => line.includes('write buffer overflow'))).toEqual([
+      [expect.stringContaining(`${conn.id} write buffer overflow (4096 bytes queued, 4097 bytes attempted)`)],
+    ]);
+
+    const [second] = await secondConnection;
+    await reconnected;
+    expect(second.conn.id).not.toBe(conn.id);
+    const afterReconnect = next(socket, 'stream');
+    second.emit('stream', payload);
+    expect(await afterReconnect).toEqual([payload]);
+  });
+
+  it('ignores a pong before the ping and destroys the TCP socket at the heartbeat deadline', async () => {
+    const { ioServer, url } = await start({ pingInterval: 100, pingTimeout: 200 });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const connected = next(ioServer.engine, 'connection');
+    const ws = new WebSocket(`${url.replace('http:', 'ws:')}/socket.io/?EIO=4&transport=websocket`);
+    cleanups.push(() => ws.terminate());
+    const [[conn]] = await Promise.all([connected, once(ws, 'open')]);
+    const tcp = conn.request.websocket._socket;
+    const closed = next(conn, 'close');
+    const tcpClosed = next(tcp, 'close');
+    const heartbeat = vi.fn();
+    conn.on('heartbeat', heartbeat);
+    const packets = [];
+    conn.on('packetCreate', ({ type }) => packets.push(type));
+
+    vi.advanceTimersByTime(50);
+    conn.transport.onPacket({ type: 'pong' });
+    expect(heartbeat).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(50);
+    expect(packets).toEqual(['ping']);
+    vi.advanceTimersByTime(200);
+    expect(await closed).toEqual(['ping timeout', undefined]);
+    expect(tcp.destroyed).toBe(true);
+    await tcpClosed;
   });
 
   it('serves connections from every attached server and closes the last one', async () => {
