@@ -169,9 +169,9 @@ export async function submitTrainingEntry(entry) {
  * (issue #2091). It counts BOTH scored sessions and training-log entries over
  * ALL history; only the per-drill breakdown below is windowed.
  */
-export async function getTrainingStats(days = 30) {
+export async function getTrainingStats(days = 30, history) {
   const atDate = new Date();
-  const allEntries = await getAllTrainingEntries();
+  const allEntries = history?.training ?? await getAllTrainingEntries();
   const timezone = await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
 
@@ -204,7 +204,7 @@ export async function getTrainingStats(days = 30) {
   // Pass allEntries (already loaded above) rather than re-fetching via
   // getAllTrainingEntries() — postActivityStreak.js takes training as a
   // parameter specifically so it doesn't need to import this module.
-  const { current: currentStreak, longest: longestStreak } = await getUnifiedActivityStreak(allEntries, todayStr, timezone);
+  const { current: currentStreak, longest: longestStreak } = await getUnifiedActivityStreak(allEntries, todayStr, timezone, history);
   const activeDays = new Set(entries.map(e => recordDayKey(e, timezone)).filter(Boolean)).size;
 
   // Summarize

@@ -16,7 +16,6 @@ import {
   MASTERY_TARGET_ACCURACY,
 } from './meatspacePostMemory.js';
 import { applySessionToReviewSchedule, getRetentionReport } from './meatspacePostReview.js';
-import { getAllTrainingEntries } from '../postTrainingLogStore.js';
 import {
   computeUnifiedStreak,
   recordDayKey,
@@ -26,7 +25,7 @@ import {
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { POST_BENCHMARK_PROTOCOL, benchmarkCompatibility } from './postBenchmark.js';
-import { getPostSessions } from './postSessionHistory.js';
+import { getPostSessions, loadPostHistory } from './postSessionHistory.js';
 import {
   deriveTaskAccuracy,
   deriveTaskCompletion,
@@ -46,8 +45,8 @@ const APPLIED_NUMERACY_MASTERY = { minSamples: 3, accuracy: 0.8, completion: 0.7
  * representation changes, units, and multi-step transforms rather than larger
  * operands, so retention can schedule a targeted rep at the earned level.
  */
-export async function getAppliedNumeracyProgress() {
-  const sessions = await getPostSessions();
+export async function getAppliedNumeracyProgress(history) {
+  const sessions = history?.sessions ?? await getPostSessions();
   const buckets = Object.fromEntries([1, 2, 3].map(level => [level, { samples: 0, accuracy: 0, completion: 0 }]));
   for (const session of sessions) {
     for (const task of session.tasks || []) {
@@ -88,14 +87,15 @@ export async function getAppliedNumeracyProgress() {
  * meatspacePostMemory.js, so they are intentionally not duplicated here.
  * Returns opaque skill descriptors the review scheduler upserts + schedules.
  */
-export async function getMasteredSkills() {
+export async function getMasteredSkills(history) {
+  const postHistory = history ?? await loadPostHistory();
   const skills = [];
 
   const [mul, powers, cog, numeracy] = await Promise.all([
-    getMultiplicationProgress(),
-    getPowersProgress(),
-    getCognitiveProgress(),
-    getAppliedNumeracyProgress(),
+    getMultiplicationProgress(postHistory),
+    getPowersProgress(postHistory),
+    getCognitiveProgress(postHistory),
+    getAppliedNumeracyProgress(postHistory),
   ]);
   for (const rung of mul.levels || []) {
     if (rung.mastered && rung.level < mul.level) {
@@ -274,14 +274,15 @@ function finalizeMetricSeries(map) {
  * `accuracy`/`avgResponseMs` are preferred, with a per-question derivation
  * fallback for legacy sessions.
  */
-export async function getPostProgress({ days = 90 } = {}) {
+export async function getPostProgress({ days = 90, history } = {}) {
+  const postHistory = history ?? await loadPostHistory();
   const atDate = new Date();
   const timezone = await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
   const window = Number.isFinite(days) && days > 0 ? Math.min(days, 365) : 0;
 
-  const allSessions = await getPostSessions();
-  const allTraining = await getAllTrainingEntries();
+  const allSessions = postHistory.sessions;
+  const allTraining = postHistory.training;
 
   // Unified streak is computed over ALL history, independent of the window.
   const streak = computeUnifiedStreak(allSessions, allTraining, todayStr, timezone);
@@ -397,8 +398,8 @@ export async function getPostProgress({ days = 90 } = {}) {
   // memory mastery/due. Cognitive entries retain every exact-rung measure used
   // to promote or hold so the Progress UI can explain the decision.
   const [mulProgress, cognitiveProgress, memoryItems, dueItems, reviews] = await Promise.all([
-    getMultiplicationProgress(),
-    getCognitiveProgress(),
+    getMultiplicationProgress(postHistory),
+    getCognitiveProgress(postHistory),
     getMemoryItems(),
     getDueMemoryItems(),
     getRetentionReport(new Date()),
@@ -467,9 +468,9 @@ export async function getPostProgress({ days = 90 } = {}) {
  *
  * @returns {Promise<{stats: Record<number, {samples,accuracy,avgResponseMs}>, floorLevel: number}>}
  */
-export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.windowDays) {
+export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.windowDays, history) {
   const atDate = new Date();
-  const [scoredSessions, training] = await Promise.all([getPostSessions(), getAllTrainingEntries()]);
+  const { sessions: scoredSessions, training } = history ?? await loadPostHistory();
   const sessions = skillEvidenceSessions(scoredSessions, training);
   // Window off the user's local today (DST-safe day math) so the cutoff stays
   // consistent with the tz-correct session dates submitPostSession now stamps
@@ -515,9 +516,9 @@ export async function getMultiplicationLevelStats(windowDays = MASTERY_DEFAULTS.
   return { stats, floorLevel };
 }
 
-export async function getPowersLevelStats(windowDays = POWERS_MASTERY_DEFAULTS.windowDays) {
+export async function getPowersLevelStats(windowDays = POWERS_MASTERY_DEFAULTS.windowDays, history) {
   const atDate = new Date();
-  const [scoredSessions, training] = await Promise.all([getPostSessions(), getAllTrainingEntries()]);
+  const { sessions: scoredSessions, training } = history ?? await loadPostHistory();
   const sessions = skillEvidenceSessions(scoredSessions, training);
   const timezone = await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
@@ -566,14 +567,14 @@ export async function getPowersLevelStats(windowDays = POWERS_MASTERY_DEFAULTS.w
  * Resolve the current progressive-multiplication difficulty from history.
  * Exposed for the config UI / route so it can show the ladder + mastery status.
  */
-export async function getMultiplicationProgress() {
-  const { stats, floorLevel } = await getMultiplicationLevelStats(MASTERY_DEFAULTS.windowDays);
+export async function getMultiplicationProgress(history) {
+  const { stats, floorLevel } = await getMultiplicationLevelStats(MASTERY_DEFAULTS.windowDays, history);
   const progression = resolveMultiplicationLevel(stats, {}, floorLevel);
   return { ...progression, windowDays: MASTERY_DEFAULTS.windowDays, thresholds: { minSamples: MASTERY_DEFAULTS.minSamples, targetAccuracy: MASTERY_DEFAULTS.targetAccuracy } };
 }
 
-export async function getPowersProgress() {
-  const { stats, floorLevel } = await getPowersLevelStats(POWERS_MASTERY_DEFAULTS.windowDays);
+export async function getPowersProgress(history) {
+  const { stats, floorLevel } = await getPowersLevelStats(POWERS_MASTERY_DEFAULTS.windowDays, history);
   const progression = resolvePowersLevel(stats, {}, floorLevel);
   return {
     ...progression,
@@ -598,9 +599,9 @@ export async function getPowersProgress() {
  *
  * @returns {Promise<{stats: Record<number, {samples,attempts,accuracy,completion,incompleteSamples,avgResponseMs}>, floorLevel: number}>}
  */
-export async function getCognitiveLevelStats(type, windowDays = COGNITIVE_MASTERY_DEFAULTS.windowDays) {
+export async function getCognitiveLevelStats(type, windowDays = COGNITIVE_MASTERY_DEFAULTS.windowDays, history) {
   const atDate = new Date();
-  const [scoredSessions, training] = await Promise.all([getPostSessions(), getAllTrainingEntries()]);
+  const { sessions: scoredSessions, training } = history ?? await loadPostHistory();
   const sessions = skillEvidenceSessions(scoredSessions, training);
   // Window off the user's local today (DST-safe) so the cutoff stays consistent
   // with the tz-correct session dates submitPostSession now stamps (issue #2681).
@@ -674,10 +675,11 @@ export async function getCognitiveLevelStats(type, windowDays = COGNITIVE_MASTER
  * from history — the current rung + per-rung mastery for the config/preview UI.
  * Keyed by drill type (`{ 'n-back': {...}, 'digit-span': {...}, … }`).
  */
-export async function getCognitiveProgress() {
+export async function getCognitiveProgress(history) {
+  const postHistory = history ?? await loadPostHistory();
   const out = {};
   for (const type of COGNITIVE_LADDER_TYPES) {
-    const { stats, floorLevel } = await getCognitiveLevelStats(type);
+    const { stats, floorLevel } = await getCognitiveLevelStats(type, COGNITIVE_MASTERY_DEFAULTS.windowDays, postHistory);
     out[type] = resolveCognitiveProgression(type, stats, floorLevel);
   }
   return out;

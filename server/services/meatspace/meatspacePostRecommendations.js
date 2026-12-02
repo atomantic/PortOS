@@ -5,7 +5,6 @@
  * for the recommendation rules.
  */
 import { getPostConfig } from './postConfig.js';
-import { getPostSessions } from './postSessionHistory.js';
 import { getMultiplicationProgress, getPowersProgress, getCognitiveProgress } from './postProgress.js';
 import {
   RECOMMENDATION_LIMIT,
@@ -25,24 +24,25 @@ import { MASTERY_DEFAULTS } from '../../lib/postMultiplicationLadder.js';
 import { POST_TOPICS, isMemoryItemEnabled } from '../../lib/postTopics.js';
 import { getDueMemoryItems, getMemoryItems, isMemoryItemDue } from './meatspacePostMemory.js';
 import { getDueReviews } from './meatspacePostReview.js';
-import { getAllTrainingEntries } from '../postTrainingLogStore.js';
 import { getMorseProgress, MAX_KOCH_LEVEL } from './meatspacePostMorse.js';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
+import { loadPostHistory } from './postSessionHistory.js';
 
-export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT } = {}) {
+export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, history } = {}) {
+  const postHistory = history ?? await loadPostHistory();
   const atDate = new Date();
   const [dueMemoryItems, dueReviews, stats, mulProgress, powersProgress, cogProgress, morse, sessions, config, training, timezone] = await Promise.all([
     getDueMemoryItems(),
     getDueReviews(new Date(), Infinity),
-    getPostStats(MASTERY_DEFAULTS.windowDays),
-    getMultiplicationProgress(),
-    getPowersProgress(),
-    getCognitiveProgress(),
+    getPostStats(MASTERY_DEFAULTS.windowDays, postHistory),
+    getMultiplicationProgress(postHistory),
+    getPowersProgress(postHistory),
+    getCognitiveProgress(postHistory),
     getMorseProgress(MASTERY_DEFAULTS.windowDays),
-    getPostSessions(),
+    postHistory.sessions,
     getPostConfig(),
-    getAllTrainingEntries(),
+    postHistory.training,
     getUserTimezone(),
   ]);
   const todayStr = todayInTimezone(timezone, atDate);

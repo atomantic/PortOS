@@ -17,6 +17,12 @@ vi.mock('../services/meatspace/meatspacePostDrillCache.js', () => ({
   getCachedDrill: vi.fn(() => null),
   triggerReplenish: vi.fn(),
 }));
+const historyReads = vi.hoisted(() => ({ scored: 0, attempts: 0 }));
+vi.mock('../services/postRunStore.js', () => ({
+  listPostSessions: vi.fn(async () => { historyReads.scored += 1; return []; }),
+  listStoredTrainingEntries: vi.fn(async () => { historyReads.attempts += 1; return []; }),
+  getStoredPostSession: vi.fn(),
+}));
 
 import { requestCacheFill } from '../services/meatspace/meatspacePostDrillCache.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
@@ -32,7 +38,7 @@ function makeApp() {
 
 describe('meatspace POST drill-cache routes', () => {
   let app;
-  beforeEach(() => { app = makeApp(); vi.clearAllMocks(); });
+  beforeEach(() => { app = makeApp(); vi.clearAllMocks(); historyReads.scored = 0; historyReads.attempts = 0; });
 
   describe('GET /post/drill-cache/status', () => {
     it('returns the per-type cache stats', async () => {
@@ -40,6 +46,7 @@ describe('meatspace POST drill-cache routes', () => {
       expect(r.status).toBe(200);
       expect(r.body['compound-chain']).toEqual({ count: 3, cold: false });
       expect(r.body['bridge-word']).toEqual({ count: 0, cold: true });
+      expect(historyReads).toEqual({ scored: 0, attempts: 0 });
     });
   });
 

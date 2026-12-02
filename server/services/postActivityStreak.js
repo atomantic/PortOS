@@ -16,10 +16,10 @@ import { getUserTimezone } from './userTimezone.js';
  * @param {string} [todayStr] - defaults to the user's local today.
  * @param {string} [timezone] - defaults to the user's configured timezone.
  */
-export async function getUnifiedActivityStreak(training, todayStr, timezone) {
+export async function getUnifiedActivityStreak(training, todayStr, timezone, history) {
   const atDate = new Date();
   const resolvedTimezone = timezone ?? await getUserTimezone();
   const day = todayStr ?? todayInTimezone(resolvedTimezone, atDate);
-  const sessions = await getPostSessions();
+  const sessions = history?.sessions ?? await getPostSessions();
   return computeUnifiedStreak(sessions, training, day, resolvedTimezone);
 }
