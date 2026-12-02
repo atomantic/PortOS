@@ -133,6 +133,30 @@ describe('notifications', () => {
     expect((await getNotifications({ includeHidden: true })).map(n => n.id)).toEqual(['n2'])
   })
 
+  it('keeps a waiting Music Video action through bell changes and retires it when the run finishes', async () => {
+    const type = NOTIFICATION_TYPES.MUSIC_VIDEO_ATTENTION
+    const projectId = 'project-example'
+    const metadata = { projectId, runId: 'run-example', status: 'awaiting-approval' }
+    const note = await replaceByMetadata('projectId', projectId, {
+      type, title: 'Music video needs you', link: '/music-video/project-example/setup#mv-auto-edit', metadata
+    })
+    const actions = async () => (await getNotifications({ includeHidden: true, type })).map(adaptNotification).filter(Boolean)
+    const expected = [expect.objectContaining({ id: 'music-video:project-example:run-example', required: true })]
+    await markAsRead(note.id)
+    expect(await actions()).toEqual(expected)
+    await clearAll()
+    expect(await getNotifications({ type })).toEqual([])
+    expect(await actions()).toEqual(expected)
+
+    const removed = vi.fn()
+    notificationEvents.once('removed', removed)
+    await replaceByMetadata('projectId', projectId, {
+      type, title: 'Music video finished', link: '/music-video/project-example/review', metadata: { ...metadata, status: 'completed' }
+    })
+    expect(removed).toHaveBeenCalledWith({ id: note.id })
+    expect(await actions()).toEqual([])
+  })
+
   it('preserves a notification-only plan question through history pruning and repeated clears until its source resolves', async () => {
     const question = {
       id: 'plan-question', type: NOTIFICATION_TYPES.PLAN_QUESTION,

@@ -16,7 +16,9 @@ import {
   DatabaseBackup,
   ListTodo,
   History as HistoryIcon,
-  ExternalLink
+  ExternalLink,
+  Film,
+  CalendarClock
 } from '../icons';
 import QueueInvestigationButton from '../ui/QueueInvestigationButton';
 import AgentCard from '../cos/tabs/AgentCard';
@@ -34,6 +36,8 @@ const QUEUE_SOURCE_CONFIG = {
   feedback: { icon: MessageCircle, color: 'text-port-warning' },
   health: { icon: Activity, color: 'text-port-warning' },
   watch: { icon: Bell, color: 'text-port-accent' },
+  'music-video': { icon: Film, color: 'text-port-warning' },
+  schedule: { icon: CalendarClock, color: 'text-port-warning' },
   updates: { icon: AlertTriangle, color: 'text-port-warning' },
   backup: { icon: DatabaseBackup, color: 'text-port-error' },
   threads: { icon: BrainIcon, color: 'text-port-accent-2' },

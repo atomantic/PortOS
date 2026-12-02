@@ -175,7 +175,7 @@ export function adaptNotification(notification) {
   if (!notification) return null;
 
   const policy = NOTIFICATION_ACTION_POLICY[notification.type];
-  if (!policy) return null;
+  if (!policy || (policy.accepts && !policy.accepts(notification))) return null;
 
   const sourceRef = notificationReference(notification, policy);
   const drillTo = toText(notification.link) || toText(policy.fallbackDrillTo);

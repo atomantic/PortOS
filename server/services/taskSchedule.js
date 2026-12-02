@@ -46,7 +46,7 @@ export { resetExecutionHistory } from './taskScheduleStore.js';
 import { recordUserAction } from './userActions.js';
 import { isManualOnDemandRequest, normalizeQuotaBurnProvenance } from '../lib/quotaBurnOrigin.js';
 import { enabledAppIdsByTaskType, evaluateOnDemandEligibility } from '../lib/quotaBurnTaskRef.js';
-import { clearFailureLedgerFields, clearTaskTypeFailureParkNotification } from './taskScheduleBackoff.js';
+import { clearFailureLedgerFields, publishTaskTypeFailureUnpark } from './taskScheduleBackoff.js';
 import { boundParkedUntil, computePerpetualRecheckAt, parkedUntilMs } from './taskSchedulePerpetual.js';
 import { createFeatureGate, getAvailableOnDemandRequests, inputsUnchangedForTask, shouldRunTask } from './taskScheduleEvaluator.js';
 
@@ -207,7 +207,7 @@ export async function updateTaskInterval(taskType, settings, { existingOnly = fa
   }
 
   for (const scope of unparkedScopes) {
-    await clearTaskTypeFailureParkNotification(taskType, scope);
+    await publishTaskTypeFailureUnpark(taskType, scope);
   }
 
   emitLog('info', `Updated task interval for ${taskType}`, { taskType, settings }, '📅 TaskSchedule');
@@ -433,7 +433,7 @@ export async function triggerOnDemandTask(taskType, appId = null, {
   });
 
   if (request.error) return request;
-  if (request.clearedFailureParkAt) await clearTaskTypeFailureParkNotification(taskType, appId);
+  if (request.clearedFailureParkAt) await publishTaskTypeFailureUnpark(taskType, appId);
 
   // Operator-action ledger (#5594): ONLY a human pressing Run Now. The perpetual
   // drain re-issues itself through this same lane with `origin: REFILL` — logging
