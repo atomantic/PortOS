@@ -24,6 +24,20 @@ The owner should be able to explain a wake without reading its whole prompt.
   Task scheduling, branch reconciliation, credentials, and PR review and
   merge gates stay in the systems that already own them.
 
+## See a wake as it happens
+
+Conversation groups each wake's activity separately from its reply. The
+current wake opens automatically; collapse it to keep reading the conversation.
+Earlier wakes start collapsed. The timeline records context preparation,
+provider milestones, actions, and user-facing working notes as each round
+finishes. It uses the same machine-local history after a refresh.
+
+The API runner can signal when a provider's reasoning stream starts, and
+other routes can still show the start, action events, and heartbeat even
+when they supply no intermediate output. The indicator reports activity, not
+private reasoning text. Working notes are the model's validated user-facing
+summaries. No extra inference calls or prompts are added for the timeline.
+
 ## Teach from operator actions (next phase)
 
 Use the existing machine-local operator-action ledger and typed task receipts.

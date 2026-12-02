@@ -45,8 +45,11 @@ const MIND_PANELS = new Set(['context', 'journal', 'memories', 'maintenance', 't
 // compacts older trajectory into context — it recaps the mind's own history, so
 // rendering it as a bubble makes every wake open with a wall of recap. It stays
 // reachable through the Activity toggle and the event detail panel.
-const ACTIVITY_KINDS = new Set([
-  'mind.wake', 'mind.model.request', 'mind.model.result', 'mind.turn.completed', 'mind.summary',
+const ACTIVITY_KINDS = new Set(['mind.summary', 'mind.model.result', 'mind.turn.completed', 'mind.model.request', 'mind.wake']);
+const TURN_ACTIVITY_KINDS = new Set([
+  'mind.wake', 'mind.model.request', 'mind.model.progress', 'mind.model.call',
+  'mind.working-note', 'mind.thought', 'mind.capability.request', 'mind.capability.result',
+  'mind.memory.created', 'mind.memory.failed', 'mind.model.result', 'mind.turn.completed', 'mind.failed',
 ]);
 
 const imageCapability = (mind) => {
@@ -81,29 +84,21 @@ const chosenNameFromEvent = ({ kind, data }) => {
 const mintId = (prefix) => `${prefix}-${uuidv4()}`;
 
 const buildConversationItems = (events, showActivity) => {
-  const included = events.filter((event) => showActivity || !ACTIVITY_KINDS.has(event.kind));
-  const thoughtsByTurn = new Map();
-  const replyTurns = new Set();
-
-  for (const event of included) {
-    if (event.kind === 'mind.thought' && event.turnId) {
-      thoughtsByTurn.set(event.turnId, [...(thoughtsByTurn.get(event.turnId) || []), event]);
+  const activityByTurn = new Map();
+  const items = [];
+  for (const event of events) {
+    if (event.turnId && TURN_ACTIVITY_KINDS.has(event.kind)) {
+      if (!activityByTurn.has(event.turnId)) {
+        const activity = [];
+        activityByTurn.set(event.turnId, activity);
+        items.push({ event, activity });
+      }
+      activityByTurn.get(event.turnId).push(event);
+    } else if (showActivity || !ACTIVITY_KINDS.has(event.kind)) {
+      items.push({ event });
     }
-    if (event.kind === 'mind.reply' && event.turnId) replyTurns.add(event.turnId);
   }
-
-  const emittedThoughtTurns = new Set();
-  return included.flatMap((event) => {
-    if (event.kind === 'mind.thought' && event.turnId) {
-      if (replyTurns.has(event.turnId) || emittedThoughtTurns.has(event.turnId)) return [];
-      emittedThoughtTurns.add(event.turnId);
-      return [{ event, thoughts: thoughtsByTurn.get(event.turnId) || [], thoughtOnly: true }];
-    }
-    if (event.kind === 'mind.reply' && event.turnId) {
-      return [{ event, thoughts: thoughtsByTurn.get(event.turnId) || [], thoughtOnly: false }];
-    }
-    return [{ event, thoughts: [], thoughtOnly: false }];
-  });
+  return items;
 };
 
 export default function MindTab() {
@@ -774,6 +769,7 @@ export default function MindTab() {
       <div className="grid min-h-0 flex-1 items-stretch gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
         <MindConversationPanel
           turnProgress={turnProgress}
+          activeTurnId={state?.activeTurnId}
           showActivity={showActivity}
           setShowActivity={setShowActivity}
           messageListRef={messageListRef}

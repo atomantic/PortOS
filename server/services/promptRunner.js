@@ -127,8 +127,9 @@ const COMPLETION_ARGS = new Set([
  *   uses the selected step's effort or the fallback provider's default.
  * @param {string} [args.runId]  — caller-supplied run id (skip createRun
  *   round-trip when the caller has already created the run)
- * @param {(chunk: string) => void} [args.onData] — incremental stream callback; does NOT change the
+ * @param {(chunk: string, metadata?: { reasoningOnly: boolean }) => void} [args.onData] — incremental stream callback; does NOT change the
  *   resolved `text`. For TUI providers the stripped chunks are emitted.
+ * @param {()=>void} [args.onReasoningActivity] — one content-free signal when the API runner receives reasoning.
  * @param {(runId:string,meta:object)=>void} [args.onRunCreated] — called immediately after
  *   each concrete primary/correction/fallback run id is known. Observational;
  *   callback errors are logged and ignored.

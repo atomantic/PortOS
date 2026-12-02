@@ -198,6 +198,32 @@ describe('createPersistentMindCallBoundary', () => {
     expect(receipts()[0].data.usage).toMatchObject({ state: 'reported', totalTokens: 16 });
   });
 
+  it('records progress before an unsettled call, without accepting streamed text', async () => {
+    const { call } = boundary();
+    const started = Promise.withResolvers();
+    const finish = Promise.withResolvers();
+    const pending = call({ purpose: 'tool-round', round: 1 }, async ({ reportOutput, reportReasoning }) => {
+      started.resolve({ reportOutput, reportReasoning });
+      return finish.promise;
+    });
+    const { reportOutput, reportReasoning } = await started.promise;
+    const progress = () => mock.appendMindEvent.mock.calls.map(([event]) => event).filter(event => event.kind === 'mind.model.progress');
+    expect(progress().map(({ data }) => data)).toEqual([{ purpose: 'tool-round', round: 1, stage: 'starting' }]);
+    reportReasoning('never stored');
+    reportReasoning('not stored either');
+    reportOutput('never stored');
+    reportOutput('a second fragment');
+    expect(progress().map(({ data }) => data)).toEqual([
+      { purpose: 'tool-round', round: 1, stage: 'starting' },
+      { purpose: 'tool-round', round: 1, stage: 'reasoning' },
+      { purpose: 'tool-round', round: 1, stage: 'output' },
+    ]);
+    expect(receipts()).toEqual([]);
+    finish.resolve({ text: 'done' });
+    await pending;
+    expect(receipts()[0].data.outcome).toBe('completed');
+  });
+
   it('records unknown usage rather than zero when the provider reported none', async () => {
     const { call } = boundary();
     await call({ purpose: 'summary' }, async () => ({ text: 'summary', runId: 'run-1' }));
@@ -221,6 +247,7 @@ describe('createPersistentMindCallBoundary', () => {
     });
 
     expect(run).not.toHaveBeenCalled();
+    expect(mock.appendMindEvent.mock.calls.map(([event]) => event.kind)).toEqual(['mind.model.call']);
     expect(mock.recordDomainUsage).not.toHaveBeenCalled();
     expect(accountedCalls()).toBe(0);
     expect(receipts()[0].data).toMatchObject({
