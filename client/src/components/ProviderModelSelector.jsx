@@ -111,6 +111,7 @@
  *   flow may offer (`['tui']` for a shell launcher, `['api']` for a streaming
  *   caller). Defaults to `selectionPolicy.modes`; omit both for no restriction.
  */
+import { displayProviderModelName } from '../utils/providerModels.js';
 import { useId, useState } from 'react';
 import { COMPOSE_OPTION_VALUE, effectiveModelFor, localToolUseHint, withModelCapabilityOptionLabel } from '../utils/providers.js';
 import { isCompositeProviderId } from '../utils/providerRef.js';
@@ -144,7 +145,8 @@ function ModelOption({ model, provider, modelAllowed, capability, unlistedModel 
   const opt = modelOption(model);
   if (!opt) return null;
   const { unavailable, suffix } = modelOptionState(provider, model, opt.value, modelAllowed, opt.value === unlistedModel);
-  const label = capability ? withModelCapabilityOptionLabel(opt.value, opt.label, provider, capability) : opt.label;
+  const name = displayProviderModelName(provider, opt.value, opt.label);
+  const label = capability ? withModelCapabilityOptionLabel(opt.value, name, provider, capability) : name;
   return <option value={opt.value} disabled={unavailable}>{label}{suffix}</option>;
 }
 
@@ -267,7 +269,7 @@ export default function ProviderModelSelector(props) {
             aria-label={compact ? modelLabel : undefined}
             className={selectClass}
           >
-            {emptyModelOption != null && <option value="">{selectedProvider?.defaultModel ? `${emptyModelOption} — ${selectedProvider.defaultModel}` : emptyModelOption}</option>}
+            {emptyModelOption != null && <option value="">{selectedProvider?.defaultModel ? `${emptyModelOption} — ${displayProviderModelName(selectedProvider, selectedProvider.defaultModel)}` : emptyModelOption}</option>}
             {modelOptions.map((m, i) => (
               <ModelOption key={modelOption(m)?.value ?? i} model={m} provider={selectedProvider} modelAllowed={modelAllowed} capability={capability} unlistedModel={unlistedModel} />
             ))}

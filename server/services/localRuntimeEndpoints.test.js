@@ -55,6 +55,16 @@ describe('listEndpointRuntimeModels', () => {
     expect(getMtplxServerStatus).not.toHaveBeenCalled();
   });
 
+  it('lists only the canonical Splash model but leaves a different runtime alone', async () => {
+    const alias = 'unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M';
+    probeOpenAiModels.mockResolvedValue({ reachable: true, models: [alias, 'inkling2-mini'], error: null });
+    const rows = await listEndpointRuntimeModels();
+    expect(rows.find(row => row.id === 'splash').models).toEqual([{ id: 'inkling2-mini' }]);
+    expect(rows.find(row => row.id === 'llama').models).toEqual([{ id: alias }, { id: 'inkling2-mini' }]);
+    probeOpenAiModels.mockResolvedValue({ reachable: true, models: [alias], error: null });
+    expect((await listEndpointRuntimeModels()).find(row => row.id === 'splash').models).toEqual([{ id: alias }]);
+  });
+
   it('reports a failing listing as an offline row instead of throwing', async () => {
     probeOpenAiModels.mockRejectedValue(new Error('probe exploded'));
     const rows = await listEndpointRuntimeModels();

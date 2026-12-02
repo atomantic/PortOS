@@ -3,6 +3,7 @@
  * formatting, effort gating and the saved-preset overlay merge. No React, no I/O.
  */
 import {
+  displayProviderModels,
   effortSurvivingModel,
   effortLevelsForProvider,
   effectiveModelFor,
@@ -91,9 +92,10 @@ function deriveModelOptions({ availableModels, providerFromCatalog, selectedProv
     || !isProviderModelHardwareCompatible(selectedProvider, selectedModel)
     || (modelAllowed && !modelAllowed(selectedModel, selectedProvider))
   );
-  const modelOptions = sortProviderModels(preserveSelectedModel && !lists(compatibleModels)
+  const selectable = preserveSelectedModel && !lists(compatibleModels)
     ? [selectedModel, ...compatibleModels]
-    : compatibleModels);
+    : compatibleModels;
+  const modelOptions = sortProviderModels(displayProviderModels(selectedProvider, selectable, selectedModel));
   return { modelOptions, unlistedModel };
 }
 

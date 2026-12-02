@@ -41,6 +41,15 @@ function renderSelector(props = {}) {
 }
 
 describe('ProviderModelSelector', () => {
+  it.each(['inkling2-mini', 'unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M'])('shows one Splash option and preserves the %s pin', (selectedModel) => {
+    const models = ['unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M', 'inkling2-mini'];
+    renderSelector({ providers: [{ id: 'splash', name: 'Splash', splashBacked: true, models, enabled: true }],
+      selectedProviderId: 'splash', availableModels: models, selectedModel });
+    const select = screen.getByRole('combobox', { name: 'Model' });
+    expect(within(select).getAllByRole('option').map(option => option.textContent)).toEqual(['inkling2-mini']);
+    expect(select).toHaveValue(selectedModel);
+  });
+
   it('saves speed as a real provider reference for legacy consumers and restores their model and effort pins', async () => {
     const preset = { id: 'selection-example', name: 'Fast requested', type: 'cli', command: 'codex', executionSourceProviderId: 'codex', executionOptions: { serviceTier: 'fast' }, executionSelectionOptions: { serviceTier: 'fast' } };
     request.mockImplementation(async (_url, options) => options?.method === 'POST' ? preset : { options: [{ key: 'serviceTier', label: 'Speed', values: ['standard', 'fast'] }] });

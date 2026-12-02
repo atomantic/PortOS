@@ -165,6 +165,15 @@ describe('toServiceDto', () => {
     expect(Object.keys(dto)).not.toContain('credentials');
   });
 
+  it('shows the stock Splash alias and canonical id as one catalog entry without rewriting storage', () => {
+    const alias = 'unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M';
+    const splash = row({ kind: 'splash', slug: 'splash', definitionId: 'splash', plan: 'local',
+      catalog: { state: 'known', models: ['inkling2-mini', alias] },
+    });
+    expect(toServiceDto(splash).catalog.models).toEqual(['inkling2-mini']);
+    expect(splash.catalog.models).toEqual(['inkling2-mini', alias]);
+  });
+
   it('reports a bootstrap instance as holding no credential, and the readiness a card can act on', () => {
     const bootstrap = toServiceDto(row({
       kind: 'api', slug: 'openai', definitionId: 'openai', plan: 'paid', credentialVia: 'bootstrap',
