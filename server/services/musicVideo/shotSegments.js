@@ -579,7 +579,7 @@ async function staleSegmentFiles(plan, { startedAtMs = Infinity, unusedLooks = f
     const comparison = !unusedLooks && [...plan.segments, ...(plan.outro ? [plan.outro] : [])]
       .some(segment => name.startsWith(`${segment.outro ? 'outro-' : ''}${segment.baseKey}-`));
     if (comparison || keep.has(path) || [...inFlight.keys()].some((p) => path.startsWith(p))) continue;
-    if (!name.endsWith('.mp4') || name.endsWith('.partial.mp4') || (!previews && name.startsWith('preview-'))) continue;
+    if (!name.endsWith('.mp4') || name.endsWith('.partial.mp4') || (!previews && (name.startsWith('preview-') || name.startsWith('shot-preview-')))) continue;
     const info = await stat(path).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
     if (!info || !info.isFile() || info.mtimeMs >= startedAtMs) continue;
     stale.push({ name, bytes: info.size });
@@ -814,7 +814,7 @@ export function cancelShotRender(projectId, sceneId) {
 
 /** A cached segment file of `projectId` by name, or null when the name is not one or it is gone. */
 export function shotSegmentFile(projectId, name) {
-  if (typeof name !== 'string' || !/^(?:(outro-)?[0-9a-f]{32}(?:-match-[0-9a-f]{32}|-[0-9a-f]{32})?|preview-[0-9a-f]{32}(-light)?)\.mp4$/.test(name)) return null;
+  if (typeof name !== 'string' || !/^(?:(outro-)?[0-9a-f]{32}(?:-match-[0-9a-f]{32}|-[0-9a-f]{32})?|preview-[0-9a-f]{32}(-light)?|shot-preview-[0-9a-f]{32})\.mp4$/.test(name)) return null;
   const path = join(shotSegmentDir(projectId), name);
   return existsSync(path) ? path : null;
 }

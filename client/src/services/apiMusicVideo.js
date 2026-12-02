@@ -529,6 +529,13 @@ export const cancelMusicVideoShotRender = (id, sceneId, options = {}) =>
 // A rendered shot's silent segment, to play.
 export const musicVideoShotRenderUrl = (id, name) =>
   `/api/music-video/${encodeURIComponent(id)}/shot-renders/${encodeURIComponent(name)}`;
+// Per-shot final-look clip preview from the final render cache (or single-shot render on demand).
+export const getMusicVideoShotFinalPreview = (id, sceneId, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}/final-preview`, options);
+export const renderMusicVideoShotFinalPreview = (id, sceneId, options = {}) =>
+  request(`/music-video/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}/final-preview`, {
+    method: 'POST', body: JSON.stringify({}), ...options,
+  });
 // The shots rendered so far stitched in order with the song (`light`: a phone copy):
 // { name, light, durationSec, shots, totalShots, complete }. Play it at musicVideoShotRenderUrl(id, name).
 // Mix the cold open's sound (shots before the song) and name the WAV to play before the song.
