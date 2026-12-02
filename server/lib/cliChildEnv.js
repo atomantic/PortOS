@@ -302,7 +302,7 @@ export function buildCliChildEnv({
 } = {}) {
   if (toolFree && openCodeIsolationDir) return isolatedMtplxOpenCodeEnv(baseEnv, provider, model, openCodeIsolationDir, openCodeNpmCache, cwd);
   const composed = withTorchCompilerCacheEnv(withSpawnCwdEnv(
-    { ...buildSafeCliBaseEnv(baseEnv, provider), ...composeProviderEnv({ before, provider, model, extra, safetyProfile, toolFree, splashClaudeMaxTokens }) },
+    { ...buildSafeCliBaseEnv(baseEnv, provider, model), ...composeProviderEnv({ before, provider, model, extra, safetyProfile, toolFree, splashClaudeMaxTokens }) },
     cwd,
   ), join(resolve(cwd || process.cwd()), '.cache'));
 

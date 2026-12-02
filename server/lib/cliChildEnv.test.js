@@ -111,6 +111,25 @@ describe('buildCliChildEnv — layering', () => {
     expect(env.PRIVATE_PROVIDER_TOKEN).toBe('explicit-provider-token');
   });
 
+  it.each([
+    ['a namespaced Bedrock override', {}, 'amazon-bedrock/example', undefined, 'ambient'],
+    ['a Bedrock provider pin', { args: ['--provider', 'amazon-bedrock'] }, 'example', undefined, 'ambient'],
+    ['an explicit credential override', { envVars: { AWS_BEARER_TOKEN_BEDROCK: 'configured' } }, 'amazon-bedrock/example', undefined, 'configured'],
+    ['a different selected model', { defaultModel: 'amazon-bedrock/example' }, 'openai/example', undefined, undefined],
+    ['a different baked model', { args: ['--model', 'openai/example'] }, 'amazon-bedrock/example', undefined, undefined],
+    ['a custom endpoint', { endpoint: 'https://example.com/v1' }, 'amazon-bedrock/example', undefined, undefined],
+    ['a public-review launch', {}, 'amazon-bedrock/example', PUBLIC_REVIEW_EXECUTION_PROFILE, undefined],
+  ])('scopes ambient Bedrock auth for %s', (_label, settings, model, safetyProfile, expected) => {
+    const env = buildCliChildEnv({
+      baseEnv: { AWS_BEARER_TOKEN_BEDROCK: 'ambient', AWS_UNRELATED_KEY: 'drop' },
+      provider: { command: 'pi', ...settings },
+      model,
+      safetyProfile,
+    });
+    expect(env.AWS_BEARER_TOKEN_BEDROCK).toBe(expected);
+    expect(env.AWS_UNRELATED_KEY).toBeUndefined();
+  });
+
   it('defaults baseEnv to process.env', () => {
     expect(buildCliChildEnv().PATH).toBe(process.env.PATH);
   });

@@ -17,6 +17,9 @@ import { delimiter, isAbsolute, join, resolve, win32 } from 'path';
 import { withGrokUnifiedPath } from './grokUnifiedRuntime.js';
 import { PATHS } from './paths.js';
 import { LOCAL_RUNTIME_MARKER_KEYS, hasLocalRuntimeMarker } from './aiToolkit/internal/localRuntimeMarkers.js';
+import { extractBakedModel } from './aiToolkit/internal/bakedModel.js';
+import { commandBasename } from './aiToolkit/internal/commandBasename.js';
+import { PI_COMMAND } from './aiToolkit/internal/pi.js';
 
 const execFileAsync = promisify(execFile);
 const IS_WIN = process.platform === 'win32';
@@ -86,6 +89,18 @@ const CLI_PROVIDER_AUTH_RULES = Object.freeze({
   hermes: { keys: ['HERMES_HOME'], prefixes: [] },
 });
 
+// AWS credentials also serve non-AI workloads. Scope this rule to AI CLI launches.
+const PI_BEDROCK_AUTH_RULE = {
+  keys: [
+    'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'AWS_BEARER_TOKEN_BEDROCK',
+    'AWS_PROFILE', 'AWS_CONFIG_FILE', 'AWS_SHARED_CREDENTIALS_FILE',
+    'AWS_ROLE_ARN', 'AWS_ROLE_SESSION_NAME', 'AWS_WEB_IDENTITY_TOKEN_FILE',
+    'AWS_CONTAINER_CREDENTIALS_RELATIVE_URI', 'AWS_CONTAINER_CREDENTIALS_FULL_URI',
+    'AWS_CONTAINER_AUTHORIZATION_TOKEN', 'AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE',
+  ],
+  prefixes: [],
+};
+
 /**
  * Build the non-secret provider metadata needed to classify ambient CLI auth
  * in another process. Provider envVars are deliberately excluded: those may
@@ -112,12 +127,25 @@ export function cliProviderAuthDescriptor(provider) {
   return Object.keys(descriptor).length ? { ...descriptor, authOnly: true } : null;
 }
 
-function cliProviderAuthRule(provider) {
-  const command = typeof provider?.command === 'string'
-    ? provider.command.split(/[\\/]/).pop().toLowerCase().replace(/\.exe$/, '')
-    : '';
+function isPiBedrockSelection(provider, model) {
+  const args = Array.isArray(provider.args) ? provider.args : [];
+  const selected = extractBakedModel(args) || model || provider.defaultModel;
+  if (typeof selected !== 'string' || !selected) return false;
+  const namespaced = selected.startsWith('amazon-bedrock/');
+  const pinIndex = args.findIndex((arg) => typeof arg === 'string' && (arg === '--provider' || arg.startsWith('--provider=')));
+  if (pinIndex >= 0) {
+    const pin = args[pinIndex] === '--provider' ? args[pinIndex + 1] : args[pinIndex].slice('--provider='.length);
+    return pin === 'amazon-bedrock' && (namespaced || !selected.includes('/'));
+  }
+  // Pi records with an endpoint and no provider pin use the PortOS endpoint extension.
+  return namespaced && !(typeof provider.endpoint === 'string' && provider.endpoint.trim());
+}
+
+function cliProviderAuthRule(provider, model) {
+  const command = commandBasename(provider?.command);
   const id = String(provider?.id || '').toLowerCase();
   if (hasLocalRuntimeMarker(provider)) return null;
+  if (command === PI_COMMAND) return isPiBedrockSelection(provider, model) ? PI_BEDROCK_AUTH_RULE : null;
   if (command === 'claude' || id.startsWith('claude-code')) return CLI_PROVIDER_AUTH_RULES.claude;
   if (command === 'codex' || id === 'codex' || id === 'codex-tui') return CLI_PROVIDER_AUTH_RULES.codex;
   if (command === 'agy' || command === 'antigravity' || id.startsWith('antigravity')) return CLI_PROVIDER_AUTH_RULES.agy;
@@ -135,11 +163,12 @@ function cliProviderAuthRule(provider) {
  * explicit overlays, not inherited from the PortOS server process.
  *
  * @param {NodeJS.ProcessEnv|object} [env=process.env]
- * @param {{id?:string, command?:string, ollamaBacked?:boolean, mtplxBacked?:boolean, llamaBacked?:boolean, vllmBacked?:boolean, sglangBacked?:boolean}|null} [provider]
+ * @param {{id?:string, command?:string, args?:string[], defaultModel?:string, endpoint?:string, ollamaBacked?:boolean, mtplxBacked?:boolean, llamaBacked?:boolean, vllmBacked?:boolean, sglangBacked?:boolean}|null} [provider]
+ * @param {string|null} [model] - per-run model selection
  * @returns {Record<string,string>}
  */
-export function buildSafeCliBaseEnv(env = process.env, provider = null) {
-  const authRule = cliProviderAuthRule(provider);
+export function buildSafeCliBaseEnv(env = process.env, provider = null, model = null) {
+  const authRule = cliProviderAuthRule(provider, model);
   return Object.fromEntries(
     Object.entries(withGrokUnifiedPath(env || {})).filter(([key, value]) => value != null && (
       SAFE_CLI_BASE_ENV_KEYS.has(key)
