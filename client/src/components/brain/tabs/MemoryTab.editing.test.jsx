@@ -196,6 +196,7 @@ describe('Brain record editor ownership', () => {
     await mount([memory('a')]);
     fireEvent.click(screen.getByRole('button', { name: /^People/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Add', exact: true }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), { target: { value: 'Example person' } });
     const input = screen.getByRole('textbox', { name: 'Follow-ups' });
     for (const typed of ['Send book,', 'Send book, ', 'Send book, call back']) {
       fireEvent.change(input, { target: { value: typed } });
@@ -207,7 +208,7 @@ describe('Brain record editor ownership', () => {
     fireEvent.click(create);
     fireEvent.click(create);
     expect(api.createBrainPerson).toHaveBeenCalledTimes(1);
-    expect(api.createBrainPerson.mock.calls[0][0]).toEqual({ followUps: ['Send book', 'call back'] });
+    expect(api.createBrainPerson.mock.calls[0][0]).toEqual({ name: 'Example person', followUps: ['Send book', 'call back'] });
     await act(async () => { created.resolve({ id: 'p1', name: '' }); });
   });
 });

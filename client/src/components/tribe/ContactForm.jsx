@@ -59,6 +59,7 @@ export default function ContactForm({
           <input
             id="tribe-contact-name"
             ref={nameInputRef}
+            required
             value={draft.name}
             onChange={(event) => update('name', event.target.value)}
             className={INPUT_CLASS}
@@ -194,7 +195,7 @@ export default function ContactForm({
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || !draft.name.trim()}
           className="inline-flex items-center gap-2 rounded bg-port-accent px-3 py-2 text-sm font-medium text-black hover:bg-port-accent/90"
         >
           <Save size={15} aria-hidden="true" />

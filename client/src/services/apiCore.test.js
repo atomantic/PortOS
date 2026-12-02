@@ -13,7 +13,7 @@ vi.mock('../components/ui/Toast', () => {
 });
 
 import toast from '../components/ui/Toast';
-import { throwApiError, request, uploadBody, isServerUnreachable } from './apiCore.js';
+import { throwApiError, throwStreamApiError, request, uploadBody, isServerUnreachable } from './apiCore.js';
 import { getSettings, getCapabilities } from './apiSystem.js';
 import { getVoiceConfig } from './apiVoice.js';
 
@@ -59,6 +59,25 @@ describe('throwApiError', () => {
       json: { error: 'partial commit', code: 'ERR_PARTIAL_COMMIT_ISSUES', context },
     });
     await expect(throwApiError(response)).rejects.toMatchObject({ context });
+  });
+
+  it('includes field details in the shared message and preserves the structured context', async () => {
+    const context = { details: [
+      { path: 'website', message: 'must be an http(s) URL' },
+      { path: 'name', message: 'required' },
+    ] };
+    const response = makeResponse({ status: 400, json: { error: 'Validation failed', code: 'VALIDATION', context } });
+    await expect(throwApiError(response)).rejects.toMatchObject({
+      message: 'Validation failed — website: must be an http(s) URL; name: required',
+      code: 'VALIDATION', status: 400, context,
+    });
+  });
+
+  it('keeps streaming validation messages identical to the shared API error', async () => {
+    const response = makeResponse({ status: 400, json: {
+      error: 'Validation failed', context: { details: [{ path: 'title', message: 'required' }] },
+    } });
+    await expect(throwStreamApiError(response)).rejects.toMatchObject({ message: 'Validation failed — title: required' });
   });
 
   it('omits context when the server did not send any', async () => {

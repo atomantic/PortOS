@@ -235,8 +235,10 @@ export default function Tribe() {
   }, [activeTab, filteredContacts]);
 
   const saveDraft = async () => {
+    const name = draft.name.trim();
+    if (!name) return;
     const payload = {
-      name: draft.name.trim() || 'Unnamed person', relationship: draft.relationship.trim(),
+      name, relationship: draft.relationship.trim(),
       ring: draft.ring, cadenceDays: Math.max(1, Number(draft.cadenceDays) || ringFor(draft.ring).cadenceDays),
       channel: draft.channel.trim(), energy: draft.energy, tags: tagsToArray(draft.tags),
       emails: tagsToArray(draft.emails), phones: tagsToArray(draft.phones),

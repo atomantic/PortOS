@@ -53,7 +53,12 @@ export async function throwApiError(response) {
   // for any /api request without a valid session. Bounce to /login so the
   // user can re-authenticate; skip if we're already there.
   maybeRedirectToLogin(response, error);
-  const err = new Error(error.error || `HTTP ${response.status}`);
+  const message = error.error || `HTTP ${response.status}`;
+  const details = error?.context?.details;
+  const notes = Array.isArray(details) ? details.slice(0, 3)
+    .map((detail) => (detail?.path ? `${detail.path}: ${detail.message}` : detail?.message))
+    .filter((note) => typeof note === 'string' && note.trim()) : [];
+  const err = new Error(notes.length ? `${message} — ${notes.join('; ')}` : message);
   err.code = error?.code;
   err.status = response.status;
   // Forward structured context the server attached to the error (e.g.
@@ -64,24 +69,8 @@ export async function throwApiError(response) {
   throw err;
 }
 
-// Like throwApiError, but folds the first few zod field-level messages from
-// `context.details` into the message so streaming callers surface
-// "question: required" instead of a flat "HTTP 400". `.code`/`.status`/
-// `.context` and the session-expiry redirect are preserved.
-export async function throwStreamApiError(response) {
-  try {
-    await throwApiError(response);
-  } catch (err) {
-    const details = err.context?.details;
-    if (Array.isArray(details) && details.length) {
-      const notes = details.slice(0, 3)
-        .map((d) => (d?.path ? `${d.path}: ${d.message}` : d?.message))
-        .filter((m) => typeof m === 'string' && m.trim());
-      if (notes.length) err.message = `${err.message} — ${notes.join('; ')}`;
-    }
-    throw err;
-  }
-}
+// Streaming callers use the same structured validation messages as request().
+export const throwStreamApiError = throwApiError;
 
 // A request started from a tap marks the tapped button busy until it settles
 // (services/actionFeedback.js), so every action responds at once.

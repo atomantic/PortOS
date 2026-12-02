@@ -97,7 +97,9 @@ export default function OrgDrawer({ open, org, subjectId, vaultRecords, vaultErr
     const payload = {
       name: form.name.trim(),
       category: form.category,
-      website: form.website,
+      website: form.website.trim() && !/^[a-z][a-z\d+.-]*:/i.test(form.website.trim())
+        ? `https://${form.website.trim()}`
+        : form.website,
       trust: form.trust,
       status: form.status,
       contact,
@@ -114,6 +116,7 @@ export default function OrgDrawer({ open, org, subjectId, vaultRecords, vaultErr
       ? await updatePrivacyOrg(org.id, payload, { silent: true })
       : await createPrivacyOrg({ ...payload, subjectId }, { silent: true });
     if (!savedOrg) return null;
+    setForm((current) => ({ ...current, website: savedOrg.website ?? payload.website }));
 
     // Persist holdings (replace-set). Skip the call on create when nothing is
     // selected, and on edit until the stored holdings have loaded.
