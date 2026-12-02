@@ -33,6 +33,22 @@ describe('saved production authoring preflight', () => {
     expect(result).toMatchObject({ requested, resolved: { harness: 'claude', mode: 'cli', model: 'example-model', effort: 'high' }, effective: null, executed: false, problems: [], capabilities: { authoringDispatch: false, imageInspection: false } });
     expect(runPromptThroughProvider).not.toHaveBeenCalled();
   });
+  it('returns 200 with a provider-selection problem when a project has no localSettings', async () => {
+    getProjectRecord.mockResolvedValue({ id: projectId });
+    const response = await request(app).get(`/api/code-animation/projects/${projectId}/preflight`);
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      requested: {},
+      resolved: null,
+      effective: null,
+      executed: false,
+      substitution: 'pinned',
+      allowFallback: false,
+      problems: ['Select an authoring provider explicitly.'],
+    });
+    expect(getSelectableProviders).not.toHaveBeenCalled();
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
+  });
   it('rejects invalid and missing projects before accessing provider configuration', async () => {
     expect((await request(app).get('/api/code-animation/projects/invalid/preflight')).status).toBe(400);
     getProjectRecord.mockResolvedValue(null);

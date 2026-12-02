@@ -12,6 +12,18 @@ import { quotaBurnProvenance } from '../lib/quotaBurnOrigin.js';
 
 const owner = randomUUID();
 const ownerPid = process.pid;
+const RECEIPT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+function pruneSettledReceipts(handoffs, nowMs) {
+  if (!handoffs) return;
+  for (const [id, entry] of Object.entries(handoffs)) {
+    if (!entry || entry.status === 'preparing') continue;
+    const settledMs = Date.parse(entry.settledAt);
+    if (Number.isFinite(settledMs) && nowMs - settledMs > RECEIPT_RETENTION_MS) {
+      delete handoffs[id];
+    }
+  }
+}
 
 // ESRCH is proof of absence, unlike a different nonce or elapsed time. A reused
 // PID conservatively remains held; permission/probe errors are not proof of death.
@@ -41,12 +53,15 @@ export async function settleOnDemandRequest(claim, { taskId = null, reason = nul
       delete schedule.onDemandHandoffs[claim.request.id];
       schedule.onDemandRequests ||= [];
       if (!schedule.onDemandRequests.some(row => row.id === current.request.id)) schedule.onDemandRequests.push(current.request);
+      pruneSettledReceipts(schedule.onDemandHandoffs, Date.now());
       return { result: true, changed: true };
     }
-    Object.assign(current, { status: taskId ? 'accepted' : 'refused', taskId, reason, settledAt: new Date().toISOString() });
+    const nowMs = Date.now();
+    Object.assign(current, { status: taskId ? 'accepted' : 'refused', taskId, reason, settledAt: new Date(nowMs).toISOString() });
     const source = current.request.cleanupSourceAgentId;
     const pending = source && schedule.swarmCleanupRefillPending?.[source];
     if (pending?.id === current.request.id && pending.sourceMarked) delete schedule.swarmCleanupRefillPending[source];
+    pruneSettledReceipts(schedule.onDemandHandoffs, nowMs);
     return { result: true, changed: true };
   });
 }

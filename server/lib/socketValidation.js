@@ -11,7 +11,7 @@ import { DEPLOY_FLAGS } from './appDeployFlags.js';
 
 // detect:start — path to scan
 export const detectStartSchema = z.object({
-  path: z.string().min(1, 'path is required')
+  path: z.string().min(1, 'path is required').max(4096)
 });
 
 // standardize:start — repo path and optional provider.
@@ -29,7 +29,7 @@ export const standardizeStartSchema = z.object({
 // default home would silently tail nothing. Absent = default PM2_HOME (the common
 // case), so existing subscribers are unaffected.
 export const logsSubscribeSchema = z.object({
-  processName: z.string().min(1, 'processName is required'),
+  processName: z.string().min(1, 'processName is required').max(200),
   lines: z.number().int().positive().max(10000).default(100),
   appId: z.string().min(1).optional()
 });
@@ -41,10 +41,21 @@ export const logsUnsubscribeSchema = z.object({
   processName: z.string().min(1, 'processName is required').optional()
 }).default({});
 
+const ERROR_RECOVER_CONTEXT_MAX_BYTES = 16 * 1024;
+
 // error:recover — error code and context
 export const errorRecoverSchema = z.object({
-  code: z.string().min(1, 'error code is required'),
-  context: z.record(z.unknown()).optional().default({})
+  code: z.string().min(1, 'error code is required').max(200),
+  context: z.record(z.unknown())
+    .refine((obj) => {
+      try {
+        return Buffer.byteLength(JSON.stringify(obj), 'utf8') <= ERROR_RECOVER_CONTEXT_MAX_BYTES;
+      } catch {
+        return false;
+      }
+    }, { message: `context must be JSON-serializable and at most ${ERROR_RECOVER_CONTEXT_MAX_BYTES} bytes` })
+    .optional()
+    .default({})
 });
 
 // shell:input — session ID and input data

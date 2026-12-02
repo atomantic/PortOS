@@ -158,6 +158,8 @@ export const bloodTestSchema = z.object({
 // BODY COMPOSITION
 // =============================================================================
 
+const BODY_MEASUREMENT_FIELDS = ['weightLbs', 'weightKg', 'musclePct', 'fatPct', 'boneMass', 'temperature'];
+
 export const bodyEntrySchema = z.object({
   date: calendarDateSchema.optional(),
   weightLbs: z.number().min(50).max(1000).optional(),
@@ -166,7 +168,10 @@ export const bodyEntrySchema = z.object({
   fatPct: z.number().min(0).max(100).nullable().optional(),
   boneMass: z.number().nullable().optional(),
   temperature: z.number().nullable().optional()
-});
+}).refine(
+  (entry) => BODY_MEASUREMENT_FIELDS.some((field) => entry[field] !== undefined && entry[field] !== null),
+  { message: 'At least one body measurement is required' }
+);
 
 // =============================================================================
 // BLOOD PRESSURE

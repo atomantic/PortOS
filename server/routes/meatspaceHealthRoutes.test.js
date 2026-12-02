@@ -141,3 +141,30 @@ describe('/api/meatspace/eyes updates', () => {
     });
   });
 });
+
+describe('/api/meatspace/body empty-entry guard', () => {
+  const path = '/api/meatspace/body';
+
+  it('refuses {}, { date } alone, empty body and text/plain without storing anything', async () => {
+    for (const req of [
+      request(app).post(path).send({}),
+      request(app).post(path).send({ date }),
+      request(app).post(path).send({ date, musclePct: null }),
+      request(app).post(path),
+      request(app).post(path).set('Content-Type', 'text/plain').send('weightLbs=150'),
+    ]) {
+      expect(await req).toMatchObject({ status: 400, body: { code: 'VALIDATION_ERROR' } });
+    }
+    expect(await request(app).get(path)).toMatchObject({ status: 200, body: [] });
+  });
+
+  it('accepts an entry with a single body measurement', async () => {
+    const res = await request(app).post(path).send({ weightKg: 70 });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({ weightKg: 70 });
+    expect(await request(app).get(path)).toMatchObject({
+      status: 200,
+      body: [expect.objectContaining({ weightKg: 70 })],
+    });
+  });
+});

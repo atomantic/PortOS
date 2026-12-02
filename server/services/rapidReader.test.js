@@ -7,12 +7,23 @@ const TEST_DATA_ROOT = mkdtempSync(join(tmpdir(), 'portos-rapid-reader-'));
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
-  return { ...actual, PATHS: { ...actual.PATHS, data: TEST_DATA_ROOT, rapidReaderLibrary: join(TEST_DATA_ROOT, 'rapid-reader-library') } };
+  return {
+    ...actual,
+    tryReadFileStrict: vi.fn(actual.tryReadFileStrict),
+    PATHS: { ...actual.PATHS, data: TEST_DATA_ROOT, rapidReaderLibrary: join(TEST_DATA_ROOT, 'rapid-reader-library') },
+  };
+});
+
+vi.mock('../lib/htmlToText.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, htmlToText: vi.fn(actual.htmlToText) };
 });
 
 vi.mock('../lib/safeUrlFetch.js', () => ({ fetchPublicText: vi.fn() }));
 
 const service = await import('./rapidReader.js');
+const { tryReadFileStrict } = await import('../lib/fileUtils.js');
+const { htmlToText } = await import('../lib/htmlToText.js');
 const { fetchPublicText } = await import('../lib/safeUrlFetch.js');
 const libraryStore = (await import('./rapidReaderLibrary.js')).rapidReaderLibraryStore;
 const listShelf = (await import('./rapidReaderLibrary.js')).listRapidReaderLibrary;
@@ -78,6 +89,51 @@ describe('extractAccelerandoSections', () => {
       { id: 'chapter-1-alpha-2', title: 'Chapter 1: Alpha', kind: 'chapter', wordIndex: 10 },
     ]);
   });
+
+  it('matches full-prefix word offsets across several parts, chapters and skipped headings', () => {
+    const body = `
+      <p>A novel by Charles Stross.</p>
+      <p>Creative Commons Attribution-NonCommercial-NoDerivs 2.5</p>
+      <h2><a name="PART1">PART 1: Slow Takeoff</a></h2>
+      <p>Manfred &mdash; bikes across Edinburgh. Café &ndash; déjà vu.</p>
+      <h2>Acknowledgements</h2>
+      <p>Ignored heading text stays counted in the body.</p>
+      <h3>Chapter 1: Lobsters</h3>
+      <p>First paragraph of chapter one.</p>
+      <p>Second paragraph with punctuation — only tokens.</p>
+      <h3>Chapter 2: Troubadour</h3>
+      <p>More words here.</p>
+      <h2>PART 2: Point of Inflection</h2>
+      <h3>Chapter 3: Tourist</h3>
+      <p>Final words.</p>
+    `;
+    const html = `<div id="book">${body}</div>`;
+    const text = service.extractAccelerandoText(`<html><body>${html}</body></html>`);
+    const sections = service.extractAccelerandoSections(html, text);
+
+    // Reference implementation: convert the entire prefix before each heading from start.
+    const extraEntities = {
+      ccedil: 'ç', copy: '©', ecirc: 'ê', eacute: 'é', egrave: 'è', igrave: 'ì',
+      mdash: '—', Mu: 'Μ', ndash: '–', ograve: 'ò', ouml: 'ö', uuml: 'ü',
+    };
+    const countWords = (value) => value.match(/\S+/g)?.filter((token) => !/^[\p{P}\p{S}]+$/u.test(token)).length ?? 0;
+    const expected = [];
+    const headings = /<h([23])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi;
+    let match;
+    while ((match = headings.exec(body))) {
+      const title = htmlToText(match[2], { extraEntities, collapseSpaces: true });
+      if (!/^(chapter|part)\b/i.test(title)) continue;
+      const prefix = htmlToText(body.slice(0, match.index), { extraEntities, paragraphBreak: '\n\n', collapseSpaces: true });
+      expected.push({
+        id: `${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-${expected.length + 1}`,
+        title,
+        kind: /^chapter\b/i.test(title) ? 'chapter' : 'part',
+        wordIndex: countWords(prefix),
+      });
+    }
+
+    expect(sections).toEqual(expected);
+  });
 });
 
 describe('getAccelerandoBook', () => {
@@ -112,13 +168,22 @@ describe('getAccelerandoBook', () => {
 
   it('uses a valid local cache without making another remote request', async () => {
     fetchPublicText.mockResolvedValue(SOURCE_HTML);
-    await service.getAccelerandoBook();
+    const first = await service.getAccelerandoBook();
+    const saveOne = vi.spyOn(libraryStore, 'saveOne');
     fetchPublicText.mockClear();
+    tryReadFileStrict.mockClear();
+    htmlToText.mockClear();
 
     const book = await service.getAccelerandoBook();
 
     expect(book.cached).toBe(true);
+    expect(book.text).toBe(first.text);
+    expect(book.sections).toEqual(first.sections);
     expect(fetchPublicText).not.toHaveBeenCalled();
+    expect(tryReadFileStrict).not.toHaveBeenCalled();
+    expect(htmlToText).not.toHaveBeenCalled();
+    expect(saveOne).not.toHaveBeenCalled();
+    saveOne.mockRestore();
   });
 
   it('does not trust an invalid cached source', async () => {

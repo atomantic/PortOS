@@ -79,6 +79,36 @@ describe('Owned schema parity with Zod 4.6.7', () => {
           summary: 'Invalidate actionable insights after leftover-branch findings change.',
           payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
         },
+        'detect:start': {
+          ...fixture.contracts.sockets['detect:start'],
+          payloadSchema: {
+            ...fixture.contracts.sockets['detect:start'].payloadSchema,
+            properties: {
+              ...fixture.contracts.sockets['detect:start'].payloadSchema.properties,
+              path: { type: 'string', minLength: 1, maxLength: 4096 },
+            },
+          },
+        },
+        'error:recover': {
+          ...fixture.contracts.sockets['error:recover'],
+          payloadSchema: {
+            ...fixture.contracts.sockets['error:recover'].payloadSchema,
+            properties: {
+              ...fixture.contracts.sockets['error:recover'].payloadSchema.properties,
+              code: { type: 'string', minLength: 1, maxLength: 200 },
+            },
+          },
+        },
+        'logs:subscribe': {
+          ...fixture.contracts.sockets['logs:subscribe'],
+          payloadSchema: {
+            ...fixture.contracts.sockets['logs:subscribe'].payloadSchema,
+            properties: {
+              ...fixture.contracts.sockets['logs:subscribe'].payloadSchema.properties,
+              processName: { type: 'string', minLength: 1, maxLength: 200 },
+            },
+          },
+        },
       },
       cosToolInputs: tools,
     });

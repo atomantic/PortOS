@@ -5,6 +5,7 @@
  * federated, bundled or backed up: a copy of a separately licensed remote work
  * that can be re-downloaded or purged (Data Manager `cache`) without data loss.
  */
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PATHS, atomicWrite, tryReadFileStrict } from '../lib/fileUtils.js';
 import { ServerError } from '../lib/errorHandler.js';
@@ -94,22 +95,26 @@ export function extractAccelerandoSections(bookHtml, text) {
   const sections = [];
   const maxWordIndex = Math.max(0, readerWordCount(text) - 1);
   const headings = /<h([23])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi;
+  let cursor = 0;
+  let wordOffset = 0;
   let match;
   while ((match = headings.exec(sourceHtml))) {
     const title = htmlToText(match[2], { extraEntities: SOURCE_ENTITIES, collapseSpaces: true });
     const chapter = /^chapter\b/i.test(title);
     const part = /^part\b/i.test(title);
     if (!title || (!chapter && !part)) continue;
-    const beforeHeading = htmlToText(sourceHtml.slice(0, match.index), {
+    const chunk = htmlToText(sourceHtml.slice(cursor, match.index), {
       extraEntities: SOURCE_ENTITIES,
       paragraphBreak: '\n\n',
       collapseSpaces: true,
     });
+    wordOffset += readerWordCount(chunk);
+    cursor = match.index;
     sections.push({
       id: sectionId(title, sections.length),
       title,
       kind: chapter ? 'chapter' : 'part',
-      wordIndex: Math.min(readerWordCount(beforeHeading), maxWordIndex),
+      wordIndex: Math.min(wordOffset, maxWordIndex),
     });
   }
   return sections;
@@ -191,15 +196,36 @@ async function loadAccelerando() {
 }
 
 let loadPromise = null;
+let rememberedBook = null;
+
+async function statCacheFile() {
+  try {
+    const info = await stat(CACHE_FILE);
+    return info.isFile() ? { size: info.size, mtimeMs: info.mtimeMs } : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Load the official edition, using the local cache after the first request. */
 async function loadAndStoreAccelerando() {
+  const fileStat = await statCacheFile();
+  if (fileStat && rememberedBook?.size === fileStat.size && rememberedBook?.mtimeMs === fileStat.mtimeMs) {
+    return rememberedBook.book;
+  }
+  rememberedBook = null;
   const book = await loadAccelerando();
   const shelfStored = await upsertAccelerandoShelfEntry(book).then(() => true, (error) => {
     console.error(`❌ Failed to save Accelerando to shelf: ${error.code || 'unknown error'}`);
     return false;
   });
-  return { ...book, shelfStored };
+  const result = { ...book, shelfStored };
+  const builtStat = book.cacheStored ? (book.cached ? fileStat : await statCacheFile()) : null;
+  if (builtStat) {
+    // Remembered cache hits always report cached: true even when seeded from a download.
+    rememberedBook = { ...builtStat, book: { ...result, cached: true } };
+  }
+  return result;
 }
 export function getAccelerandoBook() {
   if (!loadPromise) loadPromise = loadAndStoreAccelerando().finally(() => { loadPromise = null; });

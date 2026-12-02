@@ -34,6 +34,7 @@ vi.mock('../services/pm2Standardizer.js', () => ({
 import * as appsService from '../services/apps.js';
 import * as appUpdater from '../services/appUpdater.js';
 import * as pm2Standardizer from '../services/pm2Standardizer.js';
+import { streamDetection } from '../services/streamingDetect.js';
 import { cancelDeploy, runDeployFlow } from '../services/appDeployer.js';
 
 // The real orchestration, so app:standardize is exercised through the same
@@ -774,6 +775,13 @@ describe('app socket handlers', () => {
       expect(appsService.updateApp).not.toHaveBeenCalled();
       expect(client.events('app:standardize:complete')).toHaveLength(0);
       expect(client.last('app:operations:active').payload.operations).toEqual([]);
+    });
+
+    it('refuses detect:start with a path over 4096 characters before starting detection', async () => {
+      const client = connect(bus);
+      await client.fire('detect:start', { path: 'x'.repeat(4097) });
+      expect(streamDetection).not.toHaveBeenCalled();
+      expect(client.last('detect:complete').payload).toMatchObject({ success: false, code: 'VALIDATION_ERROR' });
     });
   });
 });

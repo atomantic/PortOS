@@ -28,6 +28,11 @@ describe('socketValidation schemas', () => {
       expect(detectStartSchema.safeParse({ path: '' }).success).toBe(false);
       expect(detectStartSchema.safeParse({}).success).toBe(false);
     });
+
+    it('accepts paths up to 4096 characters and rejects longer paths', () => {
+      expect(detectStartSchema.safeParse({ path: 'a'.repeat(4096) }).success).toBe(true);
+      expect(detectStartSchema.safeParse({ path: 'a'.repeat(4097) }).success).toBe(false);
+    });
   });
 
   describe('standardizeStartSchema', () => {
@@ -88,6 +93,11 @@ describe('socketValidation schemas', () => {
     it('rejects an empty appId rather than treating it as absent', () => {
       expect(logsSubscribeSchema.safeParse({ processName: 'game', appId: '' }).success).toBe(false);
     });
+
+    it('accepts processName up to 200 characters and rejects longer names', () => {
+      expect(logsSubscribeSchema.safeParse({ processName: 'p'.repeat(200) }).success).toBe(true);
+      expect(logsSubscribeSchema.safeParse({ processName: 'p'.repeat(201) }).success).toBe(false);
+    });
   });
 
   describe('logsUnsubscribeSchema', () => {
@@ -122,6 +132,20 @@ describe('socketValidation schemas', () => {
 
     it('rejects empty code', () => {
       expect(errorRecoverSchema.safeParse({ code: '' }).success).toBe(false);
+    });
+
+    it('accepts code up to 200 characters and rejects longer codes', () => {
+      expect(errorRecoverSchema.safeParse({ code: 'E'.repeat(200) }).success).toBe(true);
+      expect(errorRecoverSchema.safeParse({ code: 'E'.repeat(201) }).success).toBe(false);
+    });
+
+    it('caps serialized context at 16 KB and rejects unserializable values', () => {
+      // '{"d":""}' is 8 bytes, so 16376 'a' chars hits exactly 16 * 1024 bytes.
+      expect(errorRecoverSchema.safeParse({ code: 'E_FOO', context: { d: 'a'.repeat(16 * 1024 - 8) } }).success).toBe(true);
+      expect(errorRecoverSchema.safeParse({ code: 'E_FOO', context: { d: 'a'.repeat(16 * 1024 - 7) } }).success).toBe(false);
+      // Multi-byte UTF-8 counts bytes, not JS string length.
+      expect(errorRecoverSchema.safeParse({ code: 'E_FOO', context: { d: '€'.repeat(6000) } }).success).toBe(false);
+      expect(errorRecoverSchema.safeParse({ code: 'E_FOO', context: { n: 1n } }).success).toBe(false);
     });
   });
 

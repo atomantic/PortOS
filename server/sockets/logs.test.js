@@ -147,4 +147,24 @@ describe('logs:subscribe PM2 home resolution', () => {
     expect(spawnPm2).toHaveBeenCalledOnce();
     expect(socket.emit).toHaveBeenCalledWith('logs:subscribed', expect.objectContaining({ processName: 'example-app' }));
   });
+
+  it('refuses logs:subscribe with processName over 200 characters before resolving or spawning', async () => {
+    const handlers = new Map();
+    const emitted = [];
+    const socket = {
+      id: 'socket-test',
+      disconnected: false,
+      on: (event, fn) => handlers.set(event, fn),
+      emit: (event, payload) => emitted.push({ event, payload }),
+    };
+    registerLogHandlers(socket, { emit: () => {} });
+    await handlers.get('logs:subscribe')({ processName: 'p'.repeat(201), lines: 100 });
+
+    expect(resolvePm2HomeForProcess).not.toHaveBeenCalled();
+    expect(spawnPm2).not.toHaveBeenCalled();
+    expect(emitted).toContainEqual({
+      event: 'logs:error',
+      payload: expect.objectContaining({ code: 'VALIDATION_ERROR' }),
+    });
+  });
 });

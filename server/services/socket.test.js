@@ -95,7 +95,7 @@ vi.mock('../lib/socketValidation.js', async (importOriginal) => ({
   standardizeStartSchema: {},
   logsSubscribeSchema: {},
   logsUnsubscribeSchema: {},
-  errorRecoverSchema: {},
+  errorRecoverSchema: (await importOriginal()).errorRecoverSchema,
   shellInputSchema: {},
   shellCdSchema: {},
   shellResizeSchema: {},
@@ -269,6 +269,26 @@ describe('socket.js — initSocket', () => {
       ...request, taskId: 'example-task', timestamp: expect.any(Number),
     }]);
     expect(peer.emitted.some(([event]) => event === 'error:recover:requested')).toBe(false);
+  });
+
+  it('refuses over-limit error:recover code and context before reaching the task store', async () => {
+    const { validateSocketData: realValidate } = await vi.importActual('../lib/socketValidation.js');
+    const { validateSocketData } = await import('../lib/socketValidation.js');
+    const operator = makeSocket('operator-overlimit');
+    createdSockets.push(operator);
+    io.connect(operator);
+    handleErrorRecovery.mockClear();
+
+    for (const badPayload of [
+      { code: 'E'.repeat(201), context: {} },
+      { code: 'E_FOO', context: { blob: 'x'.repeat(16 * 1024) } },
+    ]) {
+      vi.mocked(validateSocketData).mockImplementationOnce(realValidate);
+      await operator.handlers['error:recover'](badPayload);
+      expect(handleErrorRecovery).not.toHaveBeenCalled();
+    }
+    expect(operator.emitted.filter(([ev]) => ev === 'error:recover:error')).toHaveLength(2);
+    expect(operator.emitted.some(([ev]) => ev === 'error:recover:requested')).toBe(false);
   });
 
   it('invalidates active memories after approval/rejection only for CoS subscribers', () => {

@@ -139,3 +139,45 @@ it('requeues a transient admission failure without losing its cleanup source', a
   expect(schedule.onDemandHandoffs[refill.id]).toBeUndefined();
   expect(schedule.swarmCleanupRefillPending['agent-three']).toMatchObject({ id: refill.id });
 });
+
+it('drops settled receipts older than 30 days on settle while keeping recent settled and preparing claims', async () => {
+  const nowMs = Date.now();
+  const dayMs = 24 * 60 * 60 * 1000;
+  const oldSettled = new Date(nowMs - 31 * dayMs).toISOString();
+  const recentSettled = new Date(nowMs - 10 * dayMs).toISOString();
+  const oldClaimed = new Date(nowMs - 60 * dayMs).toISOString();
+
+  await updateSchedule(async schedule => {
+    schedule.onDemandRequests = [request];
+    schedule.onDemandHandoffs = {
+      'old-accepted': { request: { id: 'old-accepted' }, status: 'accepted', taskId: 't1', settledAt: oldSettled },
+      'old-refused': { request: { id: 'old-refused' }, status: 'refused', taskId: null, settledAt: oldSettled },
+      'old-interrupted': { request: { id: 'old-interrupted' }, status: 'interrupted', taskId: null, settledAt: oldSettled },
+      'recent-accepted': { request: { id: 'recent-accepted' }, status: 'accepted', taskId: 't2', settledAt: recentSettled },
+      'still-preparing': { request: { id: 'still-preparing' }, owner: 'other-live', ownerPid: process.pid, status: 'preparing', claimedAt: oldClaimed, settledAt: oldSettled },
+    };
+    return { changed: true };
+  });
+
+  const claim = await claimOnDemandRequest(request.id);
+  expect(await settleOnDemandRequest(claim, { taskId: 'task-fresh' })).toBe(true);
+
+  const handoffs = (await loadSchedule()).onDemandHandoffs;
+  expect(handoffs['old-accepted']).toBeUndefined();
+  expect(handoffs['old-refused']).toBeUndefined();
+  expect(handoffs['old-interrupted']).toBeUndefined();
+  expect(handoffs['recent-accepted']).toMatchObject({ status: 'accepted', taskId: 't2' });
+  expect(handoffs['still-preparing']).toMatchObject({ status: 'preparing' });
+  expect(handoffs[request.id]).toMatchObject({ status: 'accepted', taskId: 'task-fresh' });
+
+  // Any request id whose receipt is still present cannot be claimed a second time.
+  await updateSchedule(async schedule => {
+    schedule.onDemandRequests = [
+      { id: 'recent-accepted', taskType: 'security' },
+      { id: 'still-preparing', taskType: 'security' },
+    ];
+    return { changed: true };
+  });
+  expect(await claimOnDemandRequest('recent-accepted')).toBeNull();
+  expect(await claimOnDemandRequest('still-preparing')).toBeNull();
+});
