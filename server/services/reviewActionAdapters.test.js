@@ -82,24 +82,26 @@ describe('review action adapters', () => {
     });
   });
 
-  it('does not admit a paused automation without its series identity', () => {
-    expect(adaptStoredReviewItem({
-      id: 'paused-run-only',
-      type: 'alert',
-      title: 'Paused automation',
-      status: 'pending',
-      metadata: { category: 'autopilot-paused', runId: 'run-1' },
-    })).toBeNull();
-  });
-
-  it('leaves generic client-error alerts in history/context', () => {
-    expect(adaptStoredReviewItem({
-      id: 'error-1',
-      type: 'alert',
-      title: 'Client error',
-      status: 'pending',
-      metadata: { category: 'client-error', referenceId: 'client-error:hash' },
-    })).toBeNull();
+  it.each([
+    ['alert', { category: 'autopilot-paused', runId: 'run-1' }],
+    ['cos', {}],
+    ['briefing', { link: '/reports/example' }],
+    ['future-type', { category: 'future-category' }],
+  ])('offers a stored fallback for %s without a usable specific rule', (type, metadata) => {
+    const item = adaptStoredReviewItem({
+      id: 'unmatched', type, title: 'Stored example', status: 'pending', metadata,
+    });
+    expect(item).toMatchObject({
+      id: 'review:unmatched',
+      title: 'Stored example',
+      required: false,
+      isRecommendation: false,
+      operations: [
+        { id: 'complete', label: 'Mark resolved', available: true },
+        { id: 'dismiss', label: 'Dismiss', available: true },
+      ],
+    });
+    expect(item.drillTo).toBe(metadata.link);
   });
 
   it('correlates a memory notification with the same canonical action id', () => {

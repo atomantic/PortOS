@@ -33,7 +33,7 @@ vi.mock('./notifications.js', () => ({
 }));
 
 const { saveStory, updateStory, deleteStory, getStories } = await import('./autobiography.js');
-const { applyDigitalTwinRemote, getDigitalTwinSnapshot, mergeAutobiographyStories } = await import('./digital-twin-sync.js');
+const { applyDigitalTwinRemote, getDigitalTwinSnapshot, mergeAutobiographyStories } = await import('./digitalTwin/digital-twin-sync.js');
 
 const storiesFile = join(twinDir, 'autobiography', 'stories.json');
 const newStory = (content = 'An example childhood memory.') => saveStory({ promptId: 'childhood-0', content });

@@ -1,3 +1,4 @@
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 /** Shared claim-ownership lock and trusted reader, independent of reconciliation. */
 
 // One in-process tail shared by binding and every checkout retirement. A removal
@@ -5,12 +6,7 @@
 // a bind lands before that re-read or after the removal, never between them.
 // Every bind/release/reserve queues here on a short budget, so resolve a fetch
 // or other slow read before entering a section (#12764).
-let ownershipTail = Promise.resolve();
-export function withClaimOwnershipLock(work) {
-  const run = ownershipTail.then(work, work);
-  ownershipTail = run.catch(() => {});
-  return run;
-}
+export const withClaimOwnershipLock = createFileWriteQueue();
 
 /** Destructive callers must not consume loadState's empty recovery default. */
 export async function readClaimOwnershipAgents() {

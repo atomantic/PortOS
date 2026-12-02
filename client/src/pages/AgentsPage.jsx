@@ -1,3 +1,4 @@
+import ProgressBar from '../components/ui/ProgressBar.jsx';
 import { useState, useCallback, useEffect, Fragment } from 'react';
 import toast from '../components/ui/Toast';
 import { RefreshCw, XCircle, Cpu, MemoryStick, Terminal } from '../components/icons';
@@ -357,24 +358,29 @@ export function AgentsPage() {
                                 <span className="text-gray-500 uppercase tracking-wide">CPU Usage</span>
                                 <span className="text-port-success font-mono">{formatPercent(agent.cpu)}</span>
                               </div>
-                              <div className="h-2 bg-port-border rounded-full overflow-hidden">
-                                <div
-                                  className="h-full bg-port-success rounded-full transition-all"
-                                  style={{ width: `${Math.min(agent.cpu || 0, 100)}%` }}
-                                />
-                              </div>
+                              <ProgressBar
+                                percent={agent.cpu ?? 0}
+                                label="Agent CPU use"
+                                role="meter"
+                                valueText={formatPercent(agent.cpu)}
+                                tone="success"
+                                track="border"
+                                size="md"
+                              />
                             </div>
                             <div>
                               <div className="flex items-center justify-between text-xs mb-1">
                                 <span className="text-gray-500 uppercase tracking-wide">Memory Usage</span>
                                 <span className="text-port-accent font-mono">{formatPercent(agent.memory)}</span>
                               </div>
-                              <div className="h-2 bg-port-border rounded-full overflow-hidden">
-                                <div
-                                  className="h-full bg-port-accent rounded-full transition-all"
-                                  style={{ width: `${Math.min(agent.memory || 0, 100)}%` }}
-                                />
-                              </div>
+                              <ProgressBar
+                                percent={agent.memory ?? 0}
+                                label="Agent memory use"
+                                role="meter"
+                                valueText={formatPercent(agent.memory)}
+                                track="border"
+                                size="md"
+                              />
                             </div>
                           </div>
                         </div>

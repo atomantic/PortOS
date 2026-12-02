@@ -15,7 +15,7 @@
  * registered), since reconcile's `!isBeeperSchedulerRegistered()` guard would keep the stale interval.
  */
 
-import { createSyncScheduler } from '../createSettingsGatedSyncScheduler.js';
+import { createSyncScheduler } from '../createSettingsGatedScheduler.js';
 import { cancel, getEvent } from '../eventScheduler.js';
 import { getBeeperSyncConfig, isBeeperIngestionArmed, runBeeperSweep } from './beeperSync.js';
 

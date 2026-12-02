@@ -274,6 +274,21 @@ describe('corrupt settings read at boot (#8428)', () => {
     expect(schedule).toHaveBeenCalledTimes(1);
   });
 
+  it('arms the job when the shared corrupt-read retry fires', async () => {
+    vi.useFakeTimers();
+    try {
+      getSettingsWithStatus.mockResolvedValueOnce({ corrupt: true, settings: {} });
+      getSettings.mockResolvedValue(withSchedules([{ seriesId: 's1', enabled: true, cron: '0 3 * * *' }]));
+      await startSeriesAutopilotScheduler();
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(schedule).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'series-autopilot-s1' }));
+    } finally {
+      stopSeriesAutopilotScheduler();
+      vi.useRealTimers();
+    }
+  });
+
   it('registers once a later clean read succeeds, without a settings:updated save', async () => {
     getSettingsWithStatus.mockResolvedValueOnce({ corrupt: true, settings: {} });
     await startSeriesAutopilotScheduler();

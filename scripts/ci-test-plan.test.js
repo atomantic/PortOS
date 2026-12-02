@@ -45,7 +45,7 @@ const REAL_TREE_SOURCES = [
   'client/src/lib/musicVideoFrameCapture.js', 'client/src/components/musicVideo/DocumentTemplateCanvas.jsx',
   'client/src/components/musicVideo/FrameStepper.jsx', 'client/src/components/musicVideo/PreviewVideo.jsx',
   'client/src/components/musicVideo/ProductionReviewPanel.jsx',
-  'server/lib/eidoversePort.js', 'server/services/eidoverse.js', 'server/services/catalog/catalogSync.js', 'server/services/musicVideo/documentRender.js',
+  'server/lib/eidoversePort.js', 'server/services/eidoverse/eidoverse.js', 'server/services/catalog/catalogSync.js', 'server/services/musicVideo/documentRender.js',
   'server/services/maintenanceRun.js', 'scripts/lib/guardBudget.js', 'scripts/pregate.js', 'server/test/admissionSetup.js',
   'server/lib/testHelper.js',
 ];
@@ -57,6 +57,53 @@ it('includes the CTC contract in the related plan for changes to its Python test
   const { server } = buildCiTestPlan([source], realTree());
   expect(server.mode).toBe('related');
   expect(server.files).toContain('scripts/ml/align_lyrics_ctc.test.js');
+});
+
+it('recognizes a release only when a commit changes the root version', () => {
+  const root = mkdtempSync(join(tmpdir(), 'portos-ci-release-'));
+  const planner = fileURLToPath(new URL('./ci-test-plan.js', import.meta.url));
+  const detect = fileURLToPath(new URL('./release-version-change.js', import.meta.url));
+  const output = join(root, 'release-output');
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  const commit = (version, description) => {
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ version, description }));
+    git('add', 'package.json');
+    git('-c', 'user.name=Example Contributor', '-c', 'user.email=contributor@example.com',
+      '-c', 'commit.gpgsign=false', 'commit', '-qm', description);
+    return git('rev-parse', 'HEAD');
+  };
+  const plan = (base) => JSON.parse(execFileSync(process.execPath, [planner], {
+    cwd: root, encoding: 'utf8', stdio: PLANNER_STDIO,
+    env: { ...process.env, CI_BASE_SHA: base, CI_FORCE_FULL: 'false', GITHUB_OUTPUT: '' },
+  }));
+  const detectPushVersion = () => {
+    writeFileSync(output, '');
+    execFileSync(process.execPath, [detect], { cwd: root, env: { ...process.env, GITHUB_OUTPUT: output } });
+    return readFileSync(output, 'utf8').trim();
+  };
+  try {
+    git('init', '-q');
+    git('config', 'core.hooksPath', join(root, 'empty-hooks'));
+    for (const path of WINDOWS_CONTRACT_TESTS) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), '// Windows contract fixture\n');
+    }
+    git('add', '.');
+    const base = commit('1.2.3', 'base');
+    const edited = commit('1.2.3', 'ordinary manifest edit');
+    expect(plan(base)).toMatchObject({ release_version_changed: false });
+    expect(detectPushVersion()).toBe('version=');
+
+    commit('1.2.4', 'release version');
+    expect(plan(edited)).toMatchObject({
+      release_version_changed: true, full: true, reason: 'release gate: root package.json version changed',
+      server_mode: 'full', client_mode: 'full', windows: true, native_gated: false,
+      linux_containment: true, node_minimum: true, macos_native: true,
+    });
+    expect(detectPushVersion()).toBe('version=1.2.4');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it('preserves Git-quoted source and contract paths through the planner CLI', () => {
@@ -78,7 +125,7 @@ it('preserves Git-quoted source and contract paths through the planner CLI', () 
   const plan = (base) => JSON.parse(execFileSync(process.execPath, [planner], {
     cwd: root,
     encoding: 'utf8', stdio: PLANNER_STDIO,
-    env: { ...process.env, CI_BASE_SHA: base, CI_BASE_REF: 'main', CI_FORCE_FULL: 'false', GITHUB_OUTPUT: '' },
+    env: { ...process.env, CI_BASE_SHA: base, CI_FORCE_FULL: 'false', GITHUB_OUTPUT: '' },
   }));
   try {
     git('init', '-q');
@@ -232,7 +279,7 @@ it('carries transitive browser re-exports through the planner CLI and fails clos
   const plan = (changedFiles) => JSON.parse(execFileSync(process.execPath, [planner], {
     cwd: root,
     encoding: 'utf8', stdio: PLANNER_STDIO,
-    env: { ...process.env, CI_BASE_SHA: 'HEAD', CI_BASE_REF: 'main', CI_FORCE_FULL: 'false',
+    env: { ...process.env, CI_BASE_SHA: 'HEAD', CI_FORCE_FULL: 'false',
       CI_CHANGED_FILES: JSON.stringify(changedFiles), GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' },
   }));
   try {
@@ -283,7 +330,7 @@ it('projects test-only shared re-exports and retains unresolved consumers withou
   const unrelated = 'client/src/test/unrelated.test.js';
   const plan = (source) => JSON.parse(execFileSync(process.execPath, [planner], {
     cwd: root, encoding: 'utf8', stdio: PLANNER_STDIO,
-    env: { ...process.env, CI_BASE_SHA: 'HEAD', CI_BASE_REF: 'main', CI_FORCE_FULL: 'false',
+    env: { ...process.env, CI_BASE_SHA: 'HEAD', CI_FORCE_FULL: 'false',
       CI_CHANGED_FILES: JSON.stringify([source]), GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' },
   }));
   try {
@@ -406,7 +453,7 @@ describe('late-bound hubs keep unrelated suites out of browser and DB plans (#17
   const planFor = (source) => buildCiTestPlan([source], realTree());
 
   it('plans no DB job or browser suite for the Eidoverse installer', () => {
-    expect(planFor('server/services/eidoverse.js')).toMatchObject({ full: false, db: false, browserFiles: [] });
+    expect(planFor('server/services/eidoverse/eidoverse.js')).toMatchObject({ full: false, db: false, browserFiles: [] });
   });
 
   it('keeps DB and browser jobs isolated from the late-bound managed visitor credential restore port', () => {
@@ -452,7 +499,7 @@ it('follows DB-only deferred dependencies through the pre-install CLI and preser
   const plan = (changedFiles) => JSON.parse(execFileSync(process.execPath, [planner], {
     cwd: root,
     encoding: 'utf8', stdio: PLANNER_STDIO,
-    env: { ...process.env, CI_BASE_SHA: 'HEAD', CI_BASE_REF: 'main', CI_FORCE_FULL: 'false',
+    env: { ...process.env, CI_BASE_SHA: 'HEAD', CI_FORCE_FULL: 'false',
       CI_CHANGED_FILES: JSON.stringify(changedFiles), GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' },
   }));
   try {
@@ -517,7 +564,7 @@ it('projects transitive browser consumers through the planner CLI without replac
   const plan = (changedFiles, forceFull = false) => JSON.parse(execFileSync(process.execPath, [planner], {
     cwd: root,
     encoding: 'utf8', stdio: PLANNER_STDIO,
-    env: { ...process.env, CI_BASE_SHA: 'HEAD', CI_BASE_REF: 'main', CI_FORCE_FULL: String(forceFull),
+    env: { ...process.env, CI_BASE_SHA: 'HEAD', CI_FORCE_FULL: String(forceFull),
       CI_CHANGED_FILES: JSON.stringify(changedFiles), GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' },
   }));
   const browsers = (result) => result.browser_files;
@@ -970,7 +1017,7 @@ describe('native jobs on a push to main', () => {
     };
     const plan = (gatedBase) => JSON.parse(execFileSync(process.execPath, [planner], {
       cwd: root, encoding: 'utf8', stdio: PLANNER_STDIO,
-      env: { ...process.env, CI_BASE_SHA: '', CI_BASE_REF: '', CI_FORCE_FULL: 'true', CI_CHANGED_FILES: undefined,
+      env: { ...process.env, CI_BASE_SHA: '', CI_FORCE_FULL: 'true', CI_CHANGED_FILES: undefined,
         CI_GATED_BASE_SHA: gatedBase, GITHUB_OUTPUT: '', GITHUB_STEP_SUMMARY: '' },
     }));
     try {

@@ -481,7 +481,11 @@ const PRODUCERS = [
     drillTo: '/review',
     async gather(limit = REVIEW_QUEUE_SOURCE_READ_LIMIT) {
       const { adaptStoredReviewItem } = await import('./reviewActionAdapters.js');
-      const pendingItems = await reviewService.getItems({ status: 'pending' });
+      const pendingItems = await reviewService.getItems({
+        status: 'pending',
+        // Stored todos have their own projection and commitment controls.
+        matches: item => item.type !== 'todo',
+      });
       const items = (Array.isArray(pendingItems) ? pendingItems : [])
         .map(adaptStoredReviewItem)
         .filter(Boolean);

@@ -3,13 +3,13 @@
  *
  * Registers an interval job that periodically runs the incremental Signal
  * ingestion (see signalSync.js). Shape shared with the iMessage/Spotify/YouTube
- * schedulers via `createSyncScheduler` (server/services/createSettingsGatedSyncScheduler.js).
+ * schedulers via `createSyncScheduler` (server/services/createSettingsGatedScheduler.js).
  *
  * OFF by default: the scheduler is only registered when the user has opted in via
  * Settings → Signal (`settings.signal.enabled`). Reading the SQLCipher DB needs
  * the keychain-wrapped key + a DB snapshot, so we never poll it silently. The
  * interval and `enabled` are reconciled on every settings save by
- * `createSyncScheduler` (createSettingsGatedSyncScheduler.js), and `enabled` is
+ * `createSyncScheduler` (createSettingsGatedScheduler.js), and `enabled` is
  * also re-read on every tick so disabling mid-tick skips the run.
  *
  * No LLM calls happen on this path — ingestion is deterministic — so the
@@ -17,7 +17,7 @@
  * key/DB access + user intent.
  */
 
-import { createSyncScheduler } from './createSettingsGatedSyncScheduler.js';
+import { createSyncScheduler } from './createSettingsGatedScheduler.js';
 import { getSignalConfig, runSync, readSyncState } from './signalSync.js';
 
 /**

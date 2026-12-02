@@ -1,6 +1,6 @@
 /**
  * Client error reporter — POSTs browser errors to `/api/client-errors` for
- * aggregation in the Review Hub.
+ * redacted, deduplicated server logging.
  *
  * `reportClientError({ type, error?, message?, ... })` handles window errors,
  * unhandled rejections and errors caught by React's root. It drops browser-extension

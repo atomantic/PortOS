@@ -1,3 +1,4 @@
+import ProgressBar from './ProgressBar.jsx';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { getPendingActionCount, subscribePendingActions } from '../../services/actionFeedback';
 
@@ -23,8 +24,10 @@ export default function ActionActivityBar() {
 
   if (!visible) return null;
   return (
-    <div role="progressbar" aria-label="Working" className="action-activity-bar fixed inset-x-0 top-0 z-[60] h-0.5 overflow-hidden pointer-events-none">
-      <div className="action-activity-bar__fill h-full w-1/3 bg-port-accent" />
-    </div>
+    <ProgressBar
+      label="Working"
+      className="action-activity-bar fixed inset-x-0 top-0 z-[60] pointer-events-none"
+      fillClassName="action-activity-bar__fill"
+    />
   );
 }

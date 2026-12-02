@@ -19,11 +19,13 @@ import { getMeatspaceLoggingStats } from '../services/apiMeatspace.js';
 import { getFeedStats } from '../services/apiMessages.js';
 import { getSystemHealth } from '../services/apiSystem.js';
 import { getTribeCareSummary } from '../services/apiTribe.js';
-import socket from '../services/socket';
+import { useSocketResource } from '../hooks/useSocketResource';
 import toast from '../components/ui/Toast';
 import { pickActiveLayoutId, recordManualLayoutPick } from '../utils/timeWindow.js';
 import { createLayoutSwitcher } from '../lib/layoutSwitch.js';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
+
+const APP_EVENTS = ['apps:changed'];
 
 export const isAppsLoading = (appsReadSettled) => !appsReadSettled;
 
@@ -53,13 +55,10 @@ export default function Dashboard() {
   // null means the first apps read has not completed. Keep that distinct from
   // a successful empty response so the Apps tile cannot flash its empty-state
   // CTA while an existing installation is still being read.
-  const [apps, setApps] = useState(null);
-  const [appsReadSettled, setAppsReadSettled] = useState(false);
   // undefined = first read pending; null = read failed; object = online.
   const [health, setHealth] = useState(undefined);
   const [streams, setStreams] = useState({});
   const [dailyDriver, setDailyDriver] = useState(null);
-  const [dataError, setDataError] = useState(null);
   const [layoutsError, setLayoutsError] = useState(null);
 
   const [layouts, setLayouts] = useState(() => layoutCache?.layouts ?? []);
@@ -113,13 +112,6 @@ export default function Dashboard() {
     .map((name) => OPTIONAL_STREAMS[name]()
       .catch(() => null)
       .then((value) => setStreams((prev) => ({ ...prev, [name]: value }))))), []);
-
-  const fetchApps = useCallback(() => getApps()
-    .then((appsData) => {
-      setDataError(null);
-      if (Array.isArray(appsData)) setApps(appsData);
-    }, (err) => setDataError(err.message || 'Could not load apps'))
-    .finally(() => setAppsReadSettled(true)), []);
 
   // One-shot per mount — guards against re-evaluation stomping manual picks.
   // Serialization across concurrent writers (auto-window + manual pick +
@@ -179,8 +171,30 @@ export default function Dashboard() {
     };
   }, [layoutSwitcher]);
 
+  // Falls back to a local minimal layout only AFTER the initial fetch has
+  // settled so the spinner isn't rendered alongside a flash of fallback
+  // widgets. A failed refresh preserves the prior `layouts` (the .catch()
+  // branch doesn't reset them); a failed/empty initial load then shows
+  // the fallback so the dashboard stays usable until recovery.
+  const activeLayout = useMemo(() => {
+    const found = layouts.find((l) => l.id === activeLayoutId) || layouts[0];
+    if (found) return found;
+    return layoutsLoading ? undefined : FALLBACK_LAYOUT;
+  }, [layouts, activeLayoutId, layoutsLoading]);
+
+  const layoutKnown = !!activeLayout;
+  const neededStreams = useMemo(() => streamsForWidgets(activeLayout?.widgets), [activeLayout]);
+  const neededKey = neededStreams.join(',');
+  const neededRef = useRef(neededStreams);
+  neededRef.current = neededStreams;
+  const fetchedStreamsRef = useRef(new Set());
+
+  const { data: apps, loading: appsLoading, error: appsFailure, refetch: fetchApps } = useSocketResource(
+    () => getApps(), { events: APP_EVENTS, enabled: neededStreams.includes('apps') }
+  );
+  const dataError = appsFailure && (appsFailure.message || 'Could not load apps');
+
   const appList = useMemo(() => (Array.isArray(apps) ? apps : []), [apps]);
-  const appsLoading = isAppsLoading(appsReadSettled);
   // Failed FIRST read (no data ever landed): widgets show Retry instead of an
   // empty/zero view. After a successful read, failures keep the loaded data
   // and surface only through the page banner below.
@@ -205,17 +219,6 @@ export default function Dashboard() {
     unknown: activeApps.filter((a) => a.degraded || a.overallStatus === 'unknown').length,
   }), [activeApps]);
 
-  // Falls back to a local minimal layout only AFTER the initial fetch has
-  // settled so the spinner isn't rendered alongside a flash of fallback
-  // widgets. A failed refresh preserves the prior `layouts` (the .catch()
-  // branch doesn't reset them); a failed/empty initial load then shows
-  // the fallback so the dashboard stays usable until recovery.
-  const activeLayout = useMemo(() => {
-    const found = layouts.find((l) => l.id === activeLayoutId) || layouts[0];
-    if (found) return found;
-    return layoutsLoading ? undefined : FALLBACK_LAYOUT;
-  }, [layouts, activeLayoutId, layoutsLoading]);
-
   // Refresh the first-paint copy whenever the server-confirmed view changes.
   useEffect(() => {
     if (layoutsConfirmed) writeLayoutCache(layouts, activeLayoutId);
@@ -224,14 +227,7 @@ export default function Dashboard() {
   // Data reads start only once a layout is known (instantly from the cache) and
   // only for streams its widgets need, so the layouts read is never queued
   // behind them on a phone's handful of connections.
-  const layoutKnown = !!activeLayout;
-  const neededStreams = useMemo(() => streamsForWidgets(activeLayout?.widgets), [activeLayout]);
-  const neededKey = neededStreams.join(',');
-  const neededRef = useRef(neededStreams);
-  neededRef.current = neededStreams;
-  const fetchedStreamsRef = useRef(new Set());
-
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (includeApps = true) => {
     const needed = neededRef.current;
     needed.forEach((name) => fetchedStreamsRef.current.add(name));
     await Promise.all([
@@ -239,7 +235,7 @@ export default function Dashboard() {
       // GET records the first-visit-of-day signal (issue #2666); a failure just
       // hides the Daily Driver card via its gate. No LLM calls here.
       getDailyDriverState().catch(() => null).then(setDailyDriver),
-      needed.includes('apps') ? fetchApps() : null,
+      includeApps && needed.includes('apps') ? fetchApps() : null,
       fetchStreams(needed),
     ]);
   }, [fetchApps, fetchStreams, refreshHealth]);
@@ -249,24 +245,15 @@ export default function Dashboard() {
     if (!layoutKnown) return;
     if (!initialFetchDoneRef.current) {
       initialFetchDoneRef.current = true;
-      fetchData();
+      fetchData(false);
       return;
     }
     // A layout switch that adds a widget fetches just the streams it brings.
     const added = neededRef.current.filter((name) => !fetchedStreamsRef.current.has(name));
     if (added.length === 0) return;
     added.forEach((name) => fetchedStreamsRef.current.add(name));
-    if (added.includes('apps')) fetchApps();
     fetchStreams(added);
-  }, [layoutKnown, neededKey, fetchData, fetchApps, fetchStreams]);
-
-  useEffect(() => {
-    const handleAppsChanged = () => { if (neededRef.current.includes('apps')) fetchApps(); };
-    socket.on('apps:changed', handleAppsChanged);
-    return () => {
-      socket.off('apps:changed', handleAppsChanged);
-    };
-  }, [fetchApps]);
+  }, [layoutKnown, neededKey, fetchData, fetchStreams]);
 
   const { tribeCare = null, feeds = null, meatspaceLogging = null, calendarAgenda = null, brainOnThisDay = null } = streams;
   const dashboardState = useMemo(

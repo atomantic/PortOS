@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Check, Loader2, Plus, X } from '../icons';
 import toast from '../ui/Toast';
@@ -97,9 +98,13 @@ export default function LookAroundFramePicker({ ingredientId, clip, readOnly = f
                 className={`w-full rounded border p-1 text-left text-[11px] ${isKept(frame.atSec) ? 'border-port-accent' : 'border-port-border'} hover:border-port-accent`}>
                 <img src={frame.thumb} alt="" className="aspect-video w-full rounded bg-black object-cover" />
                 <span className="flex items-center gap-1 text-gray-300">{isKept(frame.atSec) && <Check size={11} aria-hidden="true" />}{frame.label}</span>
-                <span className="block h-1 rounded bg-port-border" aria-hidden="true">
-                  <span className="block h-1 rounded bg-port-accent" style={{ width: `${Math.round(frame.sharpness * 100)}%` }} />
-                </span>
+                <ProgressBar
+                  percent={Math.round(frame.sharpness * 100)}
+                  label={`${frame.label} sharpness`}
+                  role="meter"
+                  valueText={String(Math.round(frame.sharpness * 100))}
+                  track="border"
+                />
                 <span className="block text-gray-500">{frame.atSec.toFixed(2)}s · sharpness {Math.round(frame.sharpness * 100)}</span>
               </button>
             </li>

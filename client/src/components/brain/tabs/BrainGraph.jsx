@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { ThreeCanvas } from '../../../lib/three/canvas.jsx';
 import {AlertTriangle, Zap, RefreshCw, X, ChevronRight, ArrowLeft, Compass, Info} from '../../icons';
@@ -756,9 +757,13 @@ export default function BrainGraph() {
                 )}
                 {typeof fullRecord.progress === 'number' && (
                   <div className="flex items-center gap-2">
-                    <div className="flex-1 h-1.5 bg-port-border rounded-full overflow-hidden">
-                      <div className="h-full bg-port-accent rounded-full" style={{ width: `${Math.min(100, Math.max(0, fullRecord.progress))}%` }} />
-                    </div>
+                    <ProgressBar
+                      percent={fullRecord.progress}
+                      label="Record progress"
+                      valueText={`${fullRecord.progress}%`}
+                      track="border"
+                      className="flex-1"
+                    />
                     <span className="text-xs text-gray-500">{fullRecord.progress}%</span>
                   </div>
                 )}

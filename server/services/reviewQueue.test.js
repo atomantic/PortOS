@@ -17,7 +17,7 @@ const productMetrics = { getProductEngagement: vi.fn() };
 const backup = { getState: vi.fn(), saveState: vi.fn() };
 const settingsMock = { getSettings: vi.fn() };
 const storedItems = vi.fn();
-const reviewService = { reviewEvents: { emit: vi.fn() }, getItems: vi.fn(), dismissByReferenceId: vi.fn(), dismissItem: vi.fn(), completeItem: vi.fn(), reopenItem: vi.fn() };
+const reviewService = { reviewEvents: { emit: vi.fn() }, getItems: vi.fn(), dismissByReferenceId: vi.fn(), dismissItem: vi.fn(), resolveStoredItem: vi.fn(), completeItem: vi.fn(), reopenItem: vi.fn() };
 const notifications = { getNotifications: vi.fn(), removeNotification: vi.fn(), removeByMetadata: vi.fn() };
 const memoryService = { approveMemory: vi.fn(), rejectMemory: vi.fn() };
 vi.mock('./memory.js', () => memoryService);
@@ -95,6 +95,7 @@ const {
 
 const { default: reviewRoutes } = await import('../routes/review.js');
 const app = express();
+app.use(express.json());
 app.use('/api/review', reviewRoutes);
 
 async function readQueueResponse() {
@@ -852,6 +853,39 @@ describe('reviewQueue.buildQueue', () => {
     expect(queue.sources.threads).toMatchObject({ availability: 'unavailable', available: false, total: null });
   });
 
+  it('projects unmatched pending items once and keeps their terminal records in History', async () => {
+    const items = [
+      { id: 'resolve', type: 'briefing', title: 'Older briefing', status: 'pending', metadata: { link: '/reports/example' } },
+      { id: 'dismiss', type: 'cos', title: 'Uncorrelated CoS item', status: 'pending' },
+      { id: 'todo', type: 'todo', title: 'Stored commitment', status: 'pending' },
+    ];
+    storedItems.mockReturnValue(items);
+    const persistStatus = (status) => async id => {
+      const item = items.find(candidate => candidate.id === id);
+      item.status = status;
+      return item;
+    };
+    reviewService.resolveStoredItem.mockImplementationOnce(persistStatus('completed'));
+    reviewService.dismissItem.mockImplementationOnce(persistStatus('dismissed'));
+
+    const queue = await readQueueResponse();
+    expect(queue.items.map(item => item.id).sort()).toEqual(['review:dismiss', 'review:resolve', 'todo:todo']);
+    expect(queue.items.find(item => item.id === 'review:resolve')).toMatchObject({
+      required: false, isRecommendation: false, drillTo: '/reports/example',
+    });
+
+    const resolve = (id, operation) => request(app).post('/api/review/queue/resolve').send({ id, operation });
+    expect((await resolve('review:resolve', 'complete')).body).toMatchObject({ resolved: true });
+    expect((await resolve('review:dismiss', 'dismiss')).body).toMatchObject({ resolved: true });
+    expect((await readQueueResponse()).items.map(item => item.id)).toEqual(['todo:todo']);
+
+    const history = await request(app).get('/api/review/queue?view=history');
+    expect(history.body.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'history:resolve', meta: expect.objectContaining({ status: 'completed' }) }),
+      expect.objectContaining({ id: 'history:dismiss', meta: expect.objectContaining({ status: 'dismissed' }) }),
+    ]));
+  });
+
   it('adapts stored obligations and notifications, deduplicating only proven references', async () => {
     storedItems.mockReturnValue([
       {
@@ -1501,7 +1535,7 @@ describe('reviewQueue triage', () => {
     notifications.getNotifications.mockResolvedValue([{ id: 'record', type, metadata, link }]);
 
     await expect(triageQueueItem(`${source}:target`, 'unsnooze')).resolves.toMatchObject({ triaged: true });
-    expect(reviewService.getItems).toHaveBeenCalledExactlyOnceWith({ status: 'pending' });
+    expect(reviewService.getItems).toHaveBeenCalledExactlyOnceWith({ status: 'pending', matches: expect.any(Function) });
     expect(notifications.getNotifications).toHaveBeenCalledOnce();
     expect(cosTaskStore.getCosApprovalView).toHaveBeenCalledTimes(source === 'cos' ? 1 : 0);
     expect(reviewQueueTriageStore.removeReviewQueueTriage).toHaveBeenCalledWith(expect.objectContaining({
@@ -1884,13 +1918,13 @@ describe('reviewQueue.resolveQueueItem', () => {
     await expect(resolveQueueItem('goal-fidelity:gone', 'complete')).rejects.toMatchObject({ status: 404 });
   });
 
-  it('resolves a legacy uncorrelated alert by dismissing it by its own id', async () => {
-    reviewService.dismissItem.mockResolvedValue({ id: 'legacy-1', status: 'dismissed' });
+  it('resolves a stored record by its own id', async () => {
+    reviewService.resolveStoredItem.mockResolvedValue({ id: 'legacy-1', status: 'dismissed' });
 
     await expect(resolveQueueItem('review:legacy-1', 'complete')).resolves.toMatchObject({
       source: 'review', operation: 'complete', resolved: true,
     });
-    expect(reviewService.dismissItem).toHaveBeenCalledWith('legacy-1');
+    expect(reviewService.resolveStoredItem).toHaveBeenCalledWith('legacy-1');
   });
 });
 

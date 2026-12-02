@@ -13,24 +13,22 @@ import {
 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import RuntimeInstallModal from '../components/install/RuntimeInstallModal';
-import ActionQueueRow from '../components/review/ActionQueueRow';
+import ActionQueueRow, { safeExternalHttpUrl } from '../components/review/ActionQueueRow';
 import ActionDetailDrawer from '../components/review/ActionDetailDrawer';
-import LegacyReviewSection, { ReviewHistoryDisclosure } from '../components/review/LegacyReviewSection';
+import ReviewHistoryDisclosure from '../components/review/ReviewHistoryDisclosure';
 import TabPills from '../components/ui/TabPills';
 import useUrlParams from '../hooks/useUrlParams';
 import { formatCount } from '../utils/formatters';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 import { useActionQueue } from '../hooks/useActionQueue';
 import {
-  getReviewItems,
-  getReviewCounts,
   getReviewBriefing,
   resolveReviewQueueItem,
   triageReviewQueueItem,
   promoteAskReviewQueueItem,
 } from '../services/apiReview.js';
 import { createThread } from '../services/apiBrainThreads.js';
-import { useSocketResource } from '../hooks/useSocketResource';
+import { normalizeBrainScanReportPath } from '../services/apiBrain.js';
 import toast from '../components/ui/Toast';
 import { updateNodeRuntime } from '../services/apiSystem.js';
 import { usePortosRestartWatch } from '../hooks/usePortosRestartWatch';
@@ -56,10 +54,6 @@ const queueItemKey = (itemOrId) => {
   return JSON.stringify([itemOrId || '', '', '']);
 };
 
-const REVIEW_ITEM_EVENTS = ['review:item:created', 'review:item:updated', 'review:item:deleted', 'review:items:bulk-updated'];
-const REVIEW_HISTORY_PAGE_SIZE = 50;
-const EMPTY_ITEMS = [];
-
 export default function Review() {
   const navigate = useNavigate();
   const { actionId } = useParams();
@@ -73,8 +67,6 @@ export default function Review() {
   }, [actionId, actionView]);
   const [briefing, setBriefing] = useState(null);
   const [newTodo, setNewTodo] = useState('');
-  const [filter, setFilter] = useState('pending');
-  const [offset, setOffset] = useState(0);
 
   // Cross-domain live queue (M42 P5). Source payloads remain live projections;
   // presentation decisions are durable server-side markers keyed by the row's
@@ -123,31 +115,6 @@ export default function Review() {
   const selectedAction = useMemo(
     () => (queue?.items || []).find((item) => item.id === actionId) || null,
     [queue, actionId]);
-  // Keep old stored Review records rendered only as a compatibility fallback
-  // while the live Actions projection is empty. Once a canonical row exists,
-  // rendering the old lists as well would show the same obligation twice.
-  const showLegacyReviewSurface = queue && !queueError && queueItems.length === 0 && queueSourceErrors.length === 0 && !queue.partial;
-
-  const paged = filter !== 'pending';
-  const history = useSocketResource(
-    ({ signal }) => getReviewItems({
-      ...(filter === 'all' ? {} : { status: filter }),
-      limit: REVIEW_HISTORY_PAGE_SIZE,
-      offset,
-    }, { silent: true, signal }),
-    { events: REVIEW_ITEM_EVENTS, resourceKey: `${filter}:${offset}`, enabled: Boolean(showLegacyReviewSurface && paged) }
-  );
-  // The All list is paged, but triage and bulk actions still cover every pending row.
-  const pending = useSocketResource(
-    ({ signal }) => getReviewItems({ status: 'pending' }, { silent: true, signal }),
-    { events: REVIEW_ITEM_EVENTS, enabled: Boolean(showLegacyReviewSurface && (!paged || filter === 'all')) }
-  );
-  const list = paged ? history : pending;
-  const page = paged ? history.data : null;
-  const items = (paged ? page?.items : pending.data) ?? EMPTY_ITEMS;
-  const pendingItems = (!paged || filter === 'all' ? pending.data : null) ?? EMPTY_ITEMS;
-  const { data: counts } = useSocketResource(() => getReviewCounts({ silent: true }), { events: REVIEW_ITEM_EVENTS });
-
   useEffect(() => {
     getReviewBriefing({ silent: true }).catch(() => null).then(setBriefing);
   }, []);
@@ -176,7 +143,10 @@ export default function Review() {
   };
 
   const handleQueueDrill = (item) => {
-    if (item.drillTo) navigate(item.drillTo);
+    if (!item.drillTo) return;
+    const externalUrl = safeExternalHttpUrl(item.drillTo);
+    if (externalUrl) window.open(externalUrl, '_blank', 'noopener,noreferrer');
+    else navigate(normalizeBrainScanReportPath(item.drillTo));
   };
 
   const handleQueueSelect = (item) => {
@@ -258,11 +228,13 @@ export default function Review() {
     updateParams({ view });
   };
 
-  const loadedPendingCount = useMemo(() => pendingItems.filter(item => item.status === 'pending').length, [pendingItems]);
-  const pendingCount = counts?.total ?? loadedPendingCount;
   const requiredCount = queueItems.filter(item => item.required === true).length;
   const lowerBound = queue?.partial || Boolean(queueError);
   const checksIncomplete = lowerBound && requiredCount === 0;
+  const emptyQueue = queue && !lowerBound && queueItems.length === 0 && queueSourceErrors.length === 0;
+  const emptyToday = emptyQueue && actionView === 'today';
+  const dailyBriefing = briefing?.source !== 'none' ? briefing : null;
+  const pendingCount = queue && actionView !== 'history' ? queueItems.length : null;
 
   return (
     <div className="flex flex-col h-full min-h-0">
@@ -285,20 +257,18 @@ export default function Review() {
         <div role="tabpanel" id={`actions-view-${actionView}`} aria-labelledby={`tab-${actionView}`} className="space-y-3">
           {/* Triage summary */}
           <section className="flex flex-wrap gap-2">
-            {queue && showLegacyReviewSurface && (
+            {emptyToday && (
               <span className="text-sm text-port-text">
                 <span className="font-medium text-port-success">Nothing needs you today</span>
                 {' · '}0 required
-                {pendingCount > 0 && <> · {formatCount(pendingCount)} stored item{pendingCount !== 1 ? 's' : ''} still pending</>}
               </span>
             )}
-            {queue && !showLegacyReviewSurface && (checksIncomplete
+            {queue && !emptyToday && (checksIncomplete
               ? <span className="text-sm text-port-text-muted">Checks incomplete</span>
               : <span className="text-sm text-port-text">{lowerBound ? 'At least ' : ''}{formatCount(requiredCount)} required</span>)}
             {queueLoading && !queue && <span role="status">Loading actions…</span>}
             {queueError && <span role="alert">Actions unavailable{queue ? ' — showing last known actions' : ''}. <button type="button" onClick={fetchQueue} className="inline-flex items-center rounded border border-port-border px-2 py-1 text-xs text-gray-300 hover:text-white pointer-coarse:min-h-11">Retry</button></span>}
           </section>
-          {!showLegacyReviewSurface && <ReviewHistoryDisclosure briefing={briefing} counts={counts} showBriefing={false} />}
 
           {/* Canonical Actions queue — live-pulled from Brain commitments, manual
               todos, Ask, CoS, GitHub, Messages, Health, and Backups. Shown whenever there
@@ -381,28 +351,9 @@ export default function Review() {
             </button>
           </form>
 
-          {/* Legacy Review list — only shown when the canonical projection is
-              empty, so old stored records remain usable without duplicating the
-              Actions rows. */}
-          {showLegacyReviewSurface && (
-            <LegacyReviewSection
-              items={items}
-              counts={counts}
-              briefing={briefing}
-              filter={filter}
-              onFilterChange={(status) => {
-                setFilter(status);
-                setOffset(0);
-              }}
-              pendingItems={pendingItems}
-              page={page}
-              onPageChange={setOffset}
-              loading={list.loading}
-              error={list.error}
-              onRetry={list.refetch}
-              pendingError={filter === 'all' ? pending.error : null}
-              onRetryPending={pending.refetch}
-            />
+          {emptyQueue && !emptyToday && <p className="text-sm text-port-text-muted">No actions in this view</p>}
+          {(dailyBriefing || pendingCount != null) && (
+            <ReviewHistoryDisclosure briefing={dailyBriefing} pendingCount={pendingCount} partial={lowerBound} />
           )}
         </div>
       </div>

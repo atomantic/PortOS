@@ -6,35 +6,22 @@
  * UI (settings `privacy.recheck.enabled`). This is the SANCTIONED scheduled-
  * automation exception to the no-cold-bootstrap AI-provider policy: the user
  * explicitly configured it, so it may drive the engine (and any LLM inside it)
- * on its own schedule. Mirrors backupScheduler.js.
+ * on its own schedule.
  *
  * The cron expression is locked in at registration; enabled/autonomy toggles are
  * re-read inside the handler so a Settings save takes effect on the next run
  * without a restart.
  */
 
-import { schedule, cancel, parseCronToNextRun, parseCronToPrevRun } from './eventScheduler.js';
+import { parseCronToNextRun } from './eventScheduler.js';
+import { createSettingsGatedScheduler } from './createSettingsGatedScheduler.js';
 import { getSettings, updateSettingsWith } from './settings.js';
 import { getUserTimezone } from './userTimezone.js';
 import { runScanPass } from './privacyScan.js';
 import { runOptOutPass } from './privacyOptOut.js';
 import { listSubjects } from './privacySubjects.js';
 
-const EVENT_ID = 'privacy-recheck';
-const CATCHUP_EVENT_ID = 'privacy-recheck-missed-slot-catchup';
 const DEFAULT_CRON = '0 4 * * 0'; // weekly, Sun 4am
-
-// Boot delay before a missed-slot catch-up runs, mirroring backupScheduler.js
-// (#8456): stays clear of boot-time migrations and store warm-up.
-const CATCHUP_BOOT_DELAY_MS = 5 * 60_000;
-
-// At most one catch-up evaluation per process boot.
-let catchUpEvaluated = false;
-
-const toMs = (iso) => {
-  const ms = iso ? new Date(iso).getTime() : NaN;
-  return Number.isFinite(ms) ? ms : NaN;
-};
 
 /** Settings-gated run shared by the cron handler and the missed-slot catch-up. */
 async function runIfEnabled(logReason) {
@@ -46,60 +33,35 @@ async function runIfEnabled(logReason) {
   await runScheduledRecheck();
 }
 
-/**
- * If the latest cron slot elapsed without a recheck (server down across it),
- * schedule one catch-up after a boot delay — however many slots were missed.
- * With no `lastRunAt` yet, only a slot after `enabledAt` counts as missed, so
- * enabling the feature never replays a slot that predates it.
- */
-function maybeCatchUpMissedSlot(recheck, cronExpression, timezone) {
-  if (catchUpEvaluated) return;
-  catchUpEvaluated = true;
-  const prevRun = parseCronToPrevRun(cronExpression, new Date(), timezone);
-  if (!prevRun) return;
-  const prevRunMs = prevRun.getTime();
-  const lastRunMs = toMs(recheck.lastRunAt);
-  const enabledAtMs = toMs(recheck.enabledAt);
-  if (Number.isFinite(lastRunMs) ? lastRunMs >= prevRunMs : !(enabledAtMs < prevRunMs)) return;
+const scheduler = createSettingsGatedScheduler({
+  id: 'privacy-recheck',
+  label: 'Privacy recheck scheduler',
+  source: 'privacyRecheckScheduler',
+  toRegistration: async (settings) => {
+    const recheck = settings.privacy?.recheck;
+    return recheck?.enabled === true ? {
+      cron: recheck.cronExpression || DEFAULT_CRON,
+      timezone: await getUserTimezone(),
+    } : null;
+  },
+  run: (_, reason) => runIfEnabled(reason),
+  catchUp: {
+    id: 'privacy-recheck-missed-slot-catchup',
+    label: '🛡️ Privacy recheck scheduler',
+    cancelOnChange: true,
+    // On the first run, only a slot after enablement can have been missed.
+    missed: (prevRun, settings) => {
+      const { lastRunAt, enabledAt } = settings.privacy.recheck;
+      const lastRun = Date.parse(lastRunAt);
+      return Number.isFinite(lastRun) ? lastRun < prevRun.getTime() : Date.parse(enabledAt) < prevRun.getTime();
+    },
+  },
+  onDisabled: () => console.log('🛡️ Privacy recheck scheduler: disabled in settings — skipping'),
+  onRegistered: ({ cron }) => console.log(`🛡️ Privacy recheck scheduler: registered at cron "${cron}"`),
+});
 
-  console.log(`🛡️ Privacy recheck scheduler: missed slot ${prevRun.toISOString()} — catching up in ${Math.round(CATCHUP_BOOT_DELAY_MS / 60_000)}m`);
-  schedule({
-    id: CATCHUP_EVENT_ID,
-    type: 'once',
-    delayMs: CATCHUP_BOOT_DELAY_MS,
-    handler: () => runIfEnabled('missed-slot catch-up'),
-    metadata: { source: 'privacyRecheckScheduler' },
-  });
-}
-
-/**
- * @param {object} [options]
- * @param {boolean} [options.catchUpMissedSlot] - boot only; a settings-save
- *   restart must not replay a slot the user did not miss.
- */
-export async function startPrivacyRecheckScheduler({ catchUpMissedSlot = false } = {}) {
-  const settings = await getSettings();
-  const recheck = settings.privacy?.recheck || {};
-
-  if (recheck.enabled !== true) {
-    console.log('🛡️ Privacy recheck scheduler: disabled in settings — skipping');
-    return;
-  }
-
-  const cronExpression = recheck.cronExpression || DEFAULT_CRON;
-  const timezone = await getUserTimezone();
-
-  schedule({
-    id: EVENT_ID,
-    type: 'cron',
-    cron: cronExpression,
-    timezone,
-    handler: () => runIfEnabled('scheduled'),
-    metadata: { source: 'privacyRecheckScheduler' },
-  });
-
-  console.log(`🛡️ Privacy recheck scheduler: registered at cron "${cronExpression}"`);
-  if (catchUpMissedSlot) maybeCatchUpMissedSlot(recheck, cronExpression, timezone);
+export async function startPrivacyRecheckScheduler(options) {
+  await scheduler.reconcile(undefined, options);
 }
 
 // Each scheduled purpose, in run order: scan first (re-checks due cases + finds
@@ -145,21 +107,12 @@ async function runScheduledRecheck() {
 }
 
 export function stopPrivacyRecheckScheduler() {
-  cancel(EVENT_ID);
-  cancel(CATCHUP_EVENT_ID);
+  scheduler.stop();
   console.log('🛡️ Privacy recheck scheduler: stopped');
 }
 
-/**
- * Restart the scheduler so a Settings save (enable/disable, new cron) takes
- * effect immediately without a server restart — the cron expression is locked
- * in at registration, so a change needs a cancel + re-register. Called by the
- * PUT /api/privacy/optout/schedule route after it persists the settings slice.
- */
-export async function restartPrivacyRecheckScheduler() {
-  stopPrivacyRecheckScheduler();
-  await startPrivacyRecheckScheduler();
-}
+/** Wait for the settings save to be reflected in the registered schedule. */
+export const restartPrivacyRecheckScheduler = () => startPrivacyRecheckScheduler();
 
 /**
  * Read-only schedule status for the Brokers-tab run controls: whether the cron
@@ -185,9 +138,4 @@ export async function getPrivacyRecheckStatus() {
     nextRun,
     lastRunAt: recheck.lastRunAt ?? null,
   };
-}
-
-/** Test seam: allow another boot-time catch-up evaluation in the same process. */
-export function __resetCatchUpForTests() {
-  catchUpEvaluated = false;
 }

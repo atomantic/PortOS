@@ -1,3 +1,4 @@
+import ProgressBar from '../../../ui/ProgressBar.jsx';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import useMounted from '../../../../hooks/useMounted';
 import useKeyCapture from '../../../../hooks/useKeyCapture';
@@ -106,7 +107,13 @@ export default function GoNoGoRunner({ drill, drillIndex, drillCount, onComplete
       <div className={`text-center min-h-6 ${feedback && !questionsRef.current.at(-1)?.correct ? 'text-port-error' : 'text-port-success'}`} role="status" aria-live="polite">{feedback || 'Ready'}</div>
       <div className="space-y-1">
         <div className="flex justify-between text-xs text-gray-500"><span>Trial {Math.min(trialIdx + 1, trials.length)} of {trials.length}</span><span>{Math.round(progressPct)}%</span></div>
-        <div className="w-full h-1.5 bg-port-border rounded-full overflow-hidden"><div className="h-full bg-rose-400/60 transition-all motion-reduce:transition-none" style={{ width: `${progressPct}%` }} /></div>
+        <ProgressBar
+          percent={progressPct}
+          label="Go/no-go trial progress"
+          valueText={`Trial ${Math.min(trialIdx + 1, trials.length)} of ${trials.length}`}
+          tone="accent2"
+          track="border"
+        />
       </div>
     </div>
   );

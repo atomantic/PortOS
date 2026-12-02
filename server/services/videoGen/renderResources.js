@@ -1,5 +1,6 @@
 /** Manages execution evidence, the heavy-job claim and unpublished files for a local video render. */
 
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { join } from 'path';
 import { PATHS, rmGuarded } from '../../lib/fileUtils.js';
 import { claimHeavyLocalJob } from '../../lib/heavyJobClaim.js';
@@ -11,15 +12,15 @@ import { videoJobState } from './jobState.js';
 export function createRenderDiagnostics({ jobId, executionParent, model }) {
   let memoryEvidence = {};
   let memoryTimer = null;
-  let memoryWrites = Promise.resolve();
+  const queueMemoryWrite = createFileWriteQueue();
   const flushMemoryEvidence = () => {
     clearTimeout(memoryTimer);
     memoryTimer = null;
     if (Object.keys(memoryEvidence).length) {
       const memory = { ...memoryEvidence };
-      memoryWrites = memoryWrites.catch(() => {}).then(() => recordVideoExecutionDiagnostics(jobId, { memory }, ...(executionParent ? [executionParent] : [])));
+      return queueMemoryWrite(() => recordVideoExecutionDiagnostics(jobId, { memory }, ...(executionParent ? [executionParent] : [])));
     }
-    return memoryWrites;
+    return queueMemoryWrite.idle();
   };
   const collectMemoryEvidence = (raw) => {
     if (model.runtime !== 'minimax_h3' || !raw.startsWith('H3MEMORY:') || raw.length > 1024) return false;
@@ -47,7 +48,7 @@ export function createRenderDiagnostics({ jobId, executionParent, model }) {
     try {
       // Batch failures were reported by their timer. Retry the latest memory
       // together with termination so a memory-write fault cannot omit a signal.
-      await memoryWrites.catch(() => {});
+      await queueMemoryWrite.idle();
       await recordVideoExecutionDiagnostics(jobId, {
         ...(Object.keys(memoryEvidence).length ? { memory: { ...memoryEvidence } } : {}),
         termination: { exitCode, signal, reason, observedAt: new Date().toISOString() },

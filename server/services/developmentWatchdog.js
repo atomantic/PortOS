@@ -1,4 +1,5 @@
 /** Agent-free maintenance scans. Receipts live with the existing CoS runtime state. */
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { randomUUID } from 'node:crypto';
 import { loadState, saveState, withStateLock, isImprovementEnabled } from './cos/cosState.js';
 import { normalizePersistentMindMaintainer } from '../lib/persistent/persistentMindMaintainer.js';
@@ -11,7 +12,7 @@ import { cosEvents } from './cos/cosEvents.js';
 import { execGit } from '../lib/execGit.js';
 import { isTruthyMeta } from '../lib/metadataFlags.js';
 
-let scanTail = Promise.resolve();
+const queueScan = createFileWriteQueue();
 const ACTIVE_AGENT_STATUSES = new Set(['running', 'queued', 'finalizing', 'paused']);
 const tasksFrom = data => [...data.user.tasks, ...data.cos.tasks];
 const ownershipTask = (app, pr) => ({ metadata: { app: app.id, reviewLoopPRUrl: pr.url } });
@@ -538,7 +539,5 @@ async function scan({ dryRun = false, force = false, source = 'scheduled' } = {}
 
 /** All invocation paths share one scan; queue admission survives restart. Dry runs never persist. */
 export function runDevelopmentWatchdog(options = {}) {
-  const next = scanTail.catch(() => undefined).then(() => scan(options));
-  scanTail = next;
-  return next;
+  return queueScan(() => scan(options));
 }

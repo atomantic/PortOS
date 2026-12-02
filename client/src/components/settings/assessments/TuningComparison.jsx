@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 
 
 /**
@@ -30,12 +31,15 @@ export default function TuningComparison({ rows, runtimeLabelFor }) {
                   <span className={index === 0 ? 'text-emerald-400' : 'text-gray-300'}>{variant.label}</span>
                   {index === 0 && <span className="text-[10px] text-emerald-400/70">best</span>}
                 </div>
-                <span className="inline-block w-full max-w-[220px] h-1.5 rounded bg-port-border overflow-hidden align-middle">
-                  <span
-                    className={`block h-full ${index === 0 ? 'bg-emerald-400' : 'bg-port-accent'}`}
-                    style={{ width: `${Math.max(2, Math.round(variant.deltaPercent ?? 0))}%` }}
-                  />
-                </span>
+                <ProgressBar
+                  percent={Math.round(variant.deltaPercent ?? 0)}
+                  label={`${variant.label} throughput gain`}
+                  role="meter"
+                  valueText={`${Math.round(variant.deltaPercent ?? 0)}%`}
+                  tone={index === 0 ? 'success' : 'accent'}
+                  track="border"
+                  className="max-w-[220px] align-middle"
+                />
               </div>
               <div className="text-right text-gray-400 shrink-0">
                 {Number.isFinite(variant.rate)

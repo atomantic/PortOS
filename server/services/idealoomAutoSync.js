@@ -19,6 +19,7 @@
  * time is one vault write, not eight.
  */
 
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import * as ideaLoomLists from './idealoomLists.js';
 import * as ideaLoomObsidian from './idealoomObsidian.js';
 
@@ -28,7 +29,8 @@ const pending = new Set();
 let timer = null;
 // Runs are chained rather than fired concurrently: two overlapping exports of
 // the same list would read the same base hash and race on the note.
-let queue = Promise.resolve();
+const queueAutoSync = createFileWriteQueue();
+const runAutoSync = () => runPending().catch((error) => console.error(`❌ IdeaLoom auto-sync failed: ${error.message}`));
 
 const runPending = async () => {
   const listIds = [...pending];
@@ -60,9 +62,7 @@ export function scheduleAutoSync(listId, { delayMs = AUTO_SYNC_DEBOUNCE_MS } = {
     timer = null;
     // This fires outside the Express request lifecycle, so an unhandled throw
     // here would take down the process instead of reaching error middleware.
-    queue = queue
-      .then(runPending)
-      .catch((error) => console.error(`❌ IdeaLoom auto-sync failed: ${error.message}`));
+    void queueAutoSync(runAutoSync);
   }, delayMs);
   timer.unref?.();
 }
@@ -72,9 +72,7 @@ export async function flushAutoSync() {
   if (timer) {
     clearTimeout(timer);
     timer = null;
-    queue = queue
-      .then(runPending)
-      .catch((error) => console.error(`❌ IdeaLoom auto-sync failed: ${error.message}`));
+    void queueAutoSync(runAutoSync);
   }
-  await queue;
+  await queueAutoSync.idle();
 }

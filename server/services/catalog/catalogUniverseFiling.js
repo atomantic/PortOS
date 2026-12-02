@@ -20,6 +20,7 @@
  * live filing below, which runs after any catalog media or ref change.
  */
 
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { access, readdir } from 'node:fs/promises';
 import { join } from 'path';
 import { query } from '../../lib/db.js';
@@ -282,17 +283,21 @@ export async function fileCatalogImages({ ingredientIds = null } = {}) {
 const FILING_DELAY_MS = 1000;
 const pending = new Set();
 let timer = null;
-let running = Promise.resolve();
+const queueFiling = createFileWriteQueue();
 let initialized = false;
 
 const flush = () => {
   timer = null;
   const ingredientIds = [...pending];
   pending.clear();
-  running = running.then(async () => {
-    const { added, updatedCollections } = await fileCatalogImages({ ingredientIds });
-    if (added > 0) console.log(`🌍 Filed ${added} catalog image(s) into ${updatedCollections} collection(s)`);
-  }).catch((err) => console.error(`❌ catalog universe filing failed: ${err?.message || err}`));
+  void queueFiling(async () => {
+    try {
+      const { added, updatedCollections } = await fileCatalogImages({ ingredientIds });
+      if (added > 0) console.log(`🌍 Filed ${added} catalog image(s) into ${updatedCollections} collection(s)`);
+    } catch (err) {
+      console.error(`❌ catalog universe filing failed: ${err?.message || err}`);
+    }
+  });
 };
 
 const schedule = (event) => {
@@ -307,7 +312,7 @@ const schedule = (event) => {
 export async function flushCatalogUniverseFiling() {
   if (timer) { clearTimeout(timer); timer = null; }
   if (pending.size) flush();
-  await running;
+  await queueFiling.idle();
 }
 
 export function initCatalogUniverseFiling() {

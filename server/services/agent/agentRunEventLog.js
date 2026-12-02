@@ -38,6 +38,7 @@
  *   can't be read between another append's check and its write.
  */
 
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { join } from 'path';
 import { rename, unlink } from 'fs/promises';
 import { EventEmitter } from 'events';
@@ -138,7 +139,7 @@ let mindSequenceCheckpointError = null;
 let lastPrunedAt = null;
 
 // Serializes appends; also the handle callers await.
-let appendQueue = Promise.resolve();
+let queueLedger = createFileWriteQueue();
 // A read can be the first caller after a restart, while an append arrives in
 // the same event-loop turn. Keep all first-load callers on one snapshot so a
 // slower read cannot overwrite the append path's in-memory sequence/index
@@ -429,11 +430,10 @@ async function appendNow(input) {
  * @returns {Promise<{appended: boolean, duplicate?: boolean, event?: object, error?: string}>}
  */
 export function appendRunEvent(input) {
-  appendQueue = appendQueue.then(() => appendNow(input)).catch((err) => {
+  return queueLedger(() => appendNow(input).catch((err) => {
     console.error(`❌ Failed to append CoS run event (${input?.kind}): ${err.message}`);
     return { appended: false, error: err.message };
-  });
-  return appendQueue;
+  }));
 }
 
 /** Append one persistent-mind trajectory event through the shared queue. */
@@ -445,7 +445,7 @@ export async function appendMindEvent(input) {
 
 /** Resolve once every queued append has landed. Used by tests; reads take their own queue turn via `withLedgerTurn`. */
 export function flushRunEvents() {
-  return appendQueue.then(() => undefined, () => undefined);
+  return queueLedger.idle();
 }
 
 /**
@@ -463,9 +463,7 @@ export function flushRunEvents() {
  * on a tail that is itself waiting for `fn`.
  */
 function withLedgerTurn(fn) {
-  const turn = appendQueue.then(fn);
-  appendQueue = turn.then(() => undefined, () => undefined);
-  return turn;
+  return queueLedger(fn);
 }
 
 /**
@@ -555,7 +553,7 @@ export function clearPersistentMindHistory({
   preserveTurnId = null,
   preserveMessageId = null,
 } = {}) {
-  const operation = appendQueue.then(async () => {
+  const operation = queueLedger(async () => {
     await hydrate();
     const [archive, active] = await Promise.all([
       readJSONLFile(MIND_ARCHIVE_PATH),
@@ -586,8 +584,7 @@ export function clearPersistentMindHistory({
         + generations.active.filter((event) => event.mindId === mindId).length,
     };
   });
-  appendQueue = operation.then(
-    () => undefined,
+  void operation.catch(
     (error) => console.error(`❌ Failed to clear persistent mind history: ${error.message}`),
   );
   return operation;
@@ -730,5 +727,5 @@ export function withRunEventLogRestore(transfer) {
 /** Simulate a restart after a test has finished all queued ledger work. */
 export function __resetRunEventLogCache() {
   invalidateRunEventLogCache();
-  appendQueue = Promise.resolve();
+  queueLedger = createFileWriteQueue();
 }

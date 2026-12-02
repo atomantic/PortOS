@@ -18,6 +18,7 @@
  * a lost or corrupt cache only costs a rescan.
  */
 
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { createHash } from 'crypto';
 import { readFile } from 'fs/promises';
 import { join } from 'path';
@@ -35,7 +36,7 @@ const MAX_CACHE_ENTRIES = 1000;
 const cachePath = () => join(PATHS.data, 'cache', 'skill-scans.json');
 
 let cache = null;
-let writeTail = Promise.resolve();
+const queueCacheWrite = createFileWriteQueue();
 
 const loadCache = async () => {
   if (cache) return cache;
@@ -46,11 +47,10 @@ const loadCache = async () => {
 };
 
 const persistCache = () => {
-  writeTail = writeTail.then(async () => {
+  return queueCacheWrite(async () => {
     while (cache.size > MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value);
     await atomicWrite(cachePath(), { version: SKILL_SCANNER_VERSION, entries: Object.fromEntries(cache) });
   }).catch((error) => console.log(`⚠️ Skill scan cache write skipped: ${error.message}`));
-  return writeTail;
 };
 
 /** Read every scannable file of a skill. Binary or oversized files are hashed by size but not scanned (Level 2 refuses to serve them). */

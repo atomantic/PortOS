@@ -312,13 +312,13 @@ describe('describeNextRun', () => {
 
 describe('coverageTone', () => {
   it('is error when no apps are enabled', () => {
-    expect(coverageTone(0, 5).bar).toBe('bg-port-error');
+    expect(coverageTone(0, 5).tone).toBe('error');
   });
   it('is success when all apps are enabled', () => {
-    expect(coverageTone(5, 5).bar).toBe('bg-port-success');
+    expect(coverageTone(5, 5).tone).toBe('success');
   });
   it('is warning for partial coverage', () => {
-    expect(coverageTone(2, 5).bar).toBe('bg-port-warning');
+    expect(coverageTone(2, 5).tone).toBe('warning');
   });
 });
 // @vitest-environment node

@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { useState, useMemo, useCallback } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
 import {
@@ -138,14 +139,14 @@ function GoalRow({ goal, depth, expandedIds, onToggle, onSelect, selectedId, onA
 
           {(goal.progress > 0 || goal.todos?.length > 0) && (
             <span className="hidden @2xl/goal-list:flex shrink-0 items-center gap-1 text-xs text-gray-500">
-              <span className="w-12 h-1.5 rounded-full bg-gray-700 overflow-hidden">
-                <span
-                  className={`block h-full rounded-full transition-all ${
-                    goal.progress >= 100 ? 'bg-port-success' : goal.progress >= 50 ? 'bg-port-accent' : 'bg-port-warning'
-                  }`}
-                  style={{ width: `${goal.progress ?? 0}%` }}
-                />
-              </span>
+              <ProgressBar
+                percent={goal.progress ?? 0}
+                label={`${goal.title} progress`}
+                valueText={`${goal.progress ?? 0}%`}
+                tone={goal.progress >= 100 ? 'success' : goal.progress >= 50 ? 'accent' : 'warning'}
+                track="border"
+                className="min-w-12 max-w-12"
+              />
               <span className="w-7 text-right">{goal.progress ?? 0}%</span>
             </span>
           )}

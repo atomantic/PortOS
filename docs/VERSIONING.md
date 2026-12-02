@@ -2,139 +2,63 @@
 
 PortOS uses semantic versioning. Bump the major version for breaking changes, the
 minor version for new features, or the patch version for fixes. Only an authorized
-`/do:release` updates the version in `package.json`.
-
-| Branch | Purpose |
-| --- | --- |
-| `main` | Active development |
-| `codex/release-*` | Candidate frozen at the release cutoff |
-| `release` | Publication branch |
+`/do:release` updates the version in the root `package.json`.
 
 ## Workflow
 
 ### Regular Development
 
-Cut a feature branch from `origin/main`, use descriptive commit messages, and open a
-PR into `main`. Commit messages are the source for release notes. Leave
-`.changelog/RELEASE.md` to the release workflow.
-
-Run `npm run pregate` before every push and again after rebasing. The
-[CI workflow](../.github/workflows/ci.yml) runs impact-scoped checks on PRs into
-`main`, broader checks after merges and on a schedule, and the full plan on PRs
-into `release`. See [native CI coverage](GITHUB_ACTIONS.md#native-jobs-on-a-push-to-main)
-and the [merge policy](../.claude/skills/portos-ship/SKILL.md#merge-authority).
+Cut a feature branch from `origin/main` and open a PR into `main`. Commit
+messages supply the release notes. Run `npm run pregate` before every push and
+again after rebasing. [Hosted CI](GITHUB_ACTIONS.md) selects checks from the
+PR diff.
 
 ### Creating a Release
 
-This project procedure takes precedence over slashdo's generic release recipe.
-Use a dedicated candidate branch and worktree. Managed release coordinators follow
-the [release operations commands](../.claude/skills/portos-ship/release-operations.md)
-for checkout ownership and recovery via
-`POST /api/cos/agents/:id/release-candidate`.
+Follow this procedure when running `/do:release` for PortOS.
 
-#### 1. Check publication activity, then capture the cutoff
+1. Check for another release owner, an open PR titled `Release v…`, and an
+   unfinished [Release workflow](../.github/workflows/release.yml). Fetch
+   `origin/main` and verify the previous stable GitHub Release and its tag.
+   If the version on `main` is ahead of the latest published version, find the
+   pending or failed Release run for that version and resume publication
+   there. Check that the proposed next tag is unused once you choose a version.
+2. Confirm at least two substantive user-visible changes since the last
+   published tag. Create a dedicated worktree on a new `version-bump/vX.Y.Z`
+   branch from `origin/main`. Update the root package version and the matching
+   entries in tracked lockfiles when present. Overwrite
+   `.changelog/RELEASE.md` using commits since the last published tag. Follow
+   the [release notes guide](../.changelog/README.md). Use an exact first heading of
+   `# Release vX.Y.Z - <Name>` and keep the notes under 100 KB.
+3. Review the preparation and any fixes added by this run. Run the ordinary
+   `npm run pregate` for local validation, then push and open a single PR
+   into `main` titled `Release vX.Y.Z - <Name>`. Use the repository's normal
+   review policy. The root version change enables full hosted CI, including
+   full browser and native coverage. Wait for both **CI Gate** and
+   **Full CI Gate** on the current PR head before merging. Resolve actual
+   conflicts and enforced freshness requirements and wait for CI on the new
+   head. Check the notes against the final release range if the base changed.
+   Pin the merge with `--match-head-commit` and verify GitHub reports `MERGED`.
+4. Find the Release workflow run for the PR's merge commit. The workflow
+   reuses full CI when it finds a green gate for the same tree. Otherwise it
+   runs full CI before publishing. Verify that the tag points to the merge
+   commit and the stable GitHub Release has the expected title and notes.
+   Report the PR, tag, Release URL and workflow result. The merged PR
+   completes code delivery. If publication failed, report the workflow run
+   ID and rerun that workflow to publish the same version.
+5. Retire the release PR worktree through the
+   [normal merged-checkout procedure](../.claude/skills/portos-ship/SKILL.md#merge-and-teardown).
+   The [quality snapshot](../.claude/skills/portos-ship/SKILL.md#branches-and-releases)
+   is a separate development update after publication.
 
-Check for an active release or synchronization owner, open promotion PR, unfinished
-release workflow (including reruns), and a tag for the proposed version. Resolve any
-active or interrupted publication before starting another. Recheck the proposed tag
-once the version is chosen. Leave prior checkouts and tags intact.
+Installs update from `main`. The release channel uses the latest published
+GitHub Release to decide when to offer the update.
 
-Use the verified kickoff SHA when supplied. Otherwise, the first fetch of `main`
-sets the cutoff. Keep that cutoff after interruption. Never merge or rebase
-later `main` into the candidate, and leave unrelated queued work to the next
-release. Capture the `release` base SHA and verify the previous **published**
-tag, peeled commit, notes, and GitHub Release against that history. Put a metadata-only
-commit directly on the cutoff with these exact trailers, and copy the identities
-to the promotion PR body.
-
-- `Release-Cut`
-- `Release-Base`
-- `Release-Previous-Tag`
-- `Release-Previous-Commit`
-
-If the captured release base is missing from the candidate's history, merge that
-exact base only after confirming the resulting tree is unchanged. Record the
-ancestry merge in the PR. Reconcile unexpected content before proceeding.
-
-#### 2. Prepare only this candidate; hosted CI validates it
-
-Count at least two substantive changes since the last published tag. Choose the
-version, update the version-bearing package and lock files, and overwrite
-`.changelog/RELEASE.md` with the named notes for the candidate. Its first heading
-must match the version in `package.json` and the file must stay under 100 KB.
-Follow the [changelog guide](../.changelog/README.md). Commit the preparation in the
-candidate worktree.
-
-Before each candidate push, run only the ordinary `npm run pregate`. Do not run
-`npm run test:db` or `npm run pregate -- --full` as a release step. Reproduce a
-failing hosted job locally only as needed, with DB tests confined to `portos_test`.
-
-Use the cutoff as the review base. Work through the cutoff is not reviewed again.
-Still read the commit log of the whole range for the version, notes and readiness.
-Later commits and a newly published quality snapshot belong to a future release.
-
-#### 3. Admit only evidenced release-gating fixes
-
-A failing candidate check or accepted finding that applies to the candidate can
-gate the release. Apply a bounded fix directly or cherry-pick the specific reviewed
-fix with justified prerequisites. Keep the cutoff fixed and record the finding,
-applicability, exact commits and validation under **Candidate amendments** in the
-PR. Repeat focused tests, pregate, amendment review and promotion CI on the new head.
-Carry any candidate-only fixes back to development during synchronization.
-
-#### 4. Promote the exact validated candidate
-
-Open a PR from the candidate into `release`. The release PR forces the complete
-hosted CI plan. For promotion, require both `CI Gate` and `Full CI Gate` green on the current
-candidate head before merging. Check that the base still matches the captured
-release base and pin the merge commit operation with `--match-head-commit`.
-Preserve ancestry with a merge commit and follow the forge's protections.
-Reconcile a moved base before promotion.
-
-#### 5. Verify publication
-
-Read back the merged PR, the promotion merge commit and the remote release ref.
-Verify the promoted tree equals the validated candidate and watch the
-[Release workflow](../.github/workflows/release.yml) for that merge SHA. It creates
-the tag and publishes the stable GitHub Release from the named notes. If the notes
-file is absent, it falls back to the commit log. Verify the successful workflow
-and published release, including the tag tree, version and named notes.
-
-For CoS, record publication using authenticated
-`POST /api/cos/agents/:id/release-publication` with `version` (without `v`),
-`promotionPrNumber`, `workflowRunId`, and `synchronizationMode: "inline"`.
-Keep the candidate Git objects available for server verification. If interrupted,
-resume the original task and reverify the same publication. See the
-[agent API transport](AGENT_API_KEY.md).
-
-#### 6. Synchronize back without changing the published release
-
-Open a normal PR into `main` from a temporary `codex/release-sync-<id>` branch
-containing the published merge commit. Use the reserved branch and checkout for a
-managed release. Using `release` itself as the PR head would let GitHub delete
-the publication branch after merging. Resolve conflicts in the temporary branch,
-preserving newer development work and the published ancestry.
-
-Run the sync PR's checks and requested reviews. Merge with a merge commit and
-verify that the candidate and published promotion are ancestors of development,
-and that the development version is at least the published version with an
-agreeing lockfile when required. For older managed runs, recover an ambiguous
-review policy from the original prompt, delivery policy and revision-bound
-review receipts. See the [checkpoint recovery procedure](../.claude/skills/portos-ship/release-operations.md#recover-synchronization-checkpoints).
-
-Operators can reconcile an independent merged back-merge via authenticated
-`POST /api/cos/schedule/release-synchronization/verify-delivery` with
-`identity` and `prNumber`. After explicitly deciding to abandon a stale
-checkpoint, use `POST /api/cos/schedule/release-synchronization/operator-reset`
-with `identity` and `reason`, as described in the recovery procedure.
-
-Run `npm run quality:snapshot` after publication as a separate development update
-on the install with audit evidence. Keep synchronization failures tracked with
-the owner and PR. Clean up only owned temporary work after verifying delivery.
-Report the cutoff and candidate SHA, amendments, promotion PR, tag and release
-URL, and synchronization outcome.
+For a release registered before the switch to publishing from `main`, use
+the original run's saved instructions and the
+[historical synchronization recovery procedure](../.claude/skills/portos-ship/release-operations.md).
 
 ## CI Skip
 
-Automation commits can use `[skip ci]` in the commit message to skip CI where
-the workflow supports it.
+Keep `[skip ci]` out of version-bump commits so their CI and Release workflows
+can run.

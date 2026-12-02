@@ -1,18 +1,8 @@
 /**
  * Creative Commission scheduler (#2657, Phase 1 — Autonomous Creation Engine).
  *
- * A per-commission cron that fires the Creative Director's directive pipeline on
- * the user's cadence. Modeled directly on `seriesAutopilotScheduler.js`:
- *   - one eventScheduler cron per enabled commission (id namespace below),
- *   - a `registered` set + `lastSignature` guard so re-syncs are cheap no-ops,
- *   - a fire handler that runs OUTSIDE the Express request lifecycle: the fire
- *     core (`fireCommission`) never throws (whole body in try/catch), and the
- *     one deliberate exception — a pre-fire read failure in
- *     `runScheduledCommission` — is re-thrown to eventScheduler's own
- *     contained `runEvent` boundary so the outage lands on that tick's run
- *     history instead of reading as a silent no-op,
- *   - re-reads the commission + autonomy config on every fire (only the cron is
- *     captured at registration).
+ * Each enabled commission registers its own cron or recurrence and re-reads
+ * the commission and its autonomy configuration at execution time.
  *
  * Cold-bootstrap compliance (AGENTS.md AI Provider Usage Policy): a commission is
  * a user-configured scheduled automation — the sanctioned exception. `start…()`
@@ -21,14 +11,13 @@
  * budget, so an `off`/`dry-run` install (or an over-budget one) generates nothing
  * and simply records a skipped run.
  *
- * Commissions are machine-local (not federated), so — unlike series autopilot —
- * the scheduler re-syncs when the commission STORE changes (routes call
- * `syncCommissionSchedules` after a mutation), not on settings:updated.
+ * Machine-local commission writes and the global timezone both affect registration.
  */
 
-import { schedule, cancel, isValidCron, isValidRecurrence } from '../eventScheduler.js';
+import { isValidCron, isValidRecurrence } from '../eventScheduler.js';
+import { createSettingsGatedScheduler } from '../createSettingsGatedScheduler.js';
 import { getUserTimezone } from '../userTimezone.js';
-import { getSettings, settingsEvents } from '../settings.js';
+import { getSettings } from '../settings.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { renderTargetDefaults } from '../imageGen/cloudProviderConfig.js';
 import { resolveVideoMode, VIDEO_GEN_MODE } from '../videoGen/modes.js';
@@ -38,63 +27,6 @@ import { buildCommissionDirective, getAbilityAdapter } from './abilityAdapters.j
 import { buildMusicTasteRecipe } from './musicTasteRecipe.js';
 import { surfaceCommissionRun, surfaceCommissionHistoryLoss } from './surface.js';
 import { registerCommissionProjectReconciler } from './projectControl.js';
-
-const eventId = (commissionId) => `creative-commission-${commissionId}`;
-const registered = new Set();
-let lastSignature = null;
-let syncTail = Promise.resolve(); // serializes concurrent re-syncs (see syncCommissionSchedules)
-
-// Bounded-backoff retry for a failed inventory read (#7526). A rejected
-// `listCommissions()` must not cancel every armed cron — see
-// `doSyncCommissionSchedules` — but the install still needs to notice once the
-// store recovers, without a settings/commission save to nudge it. One
-// coalesced timer only: a second failure while a retry is already pending
-// reuses it rather than stacking another, so a burst of `commission:changed`/
-// `settings:updated` events during an outage can't multiply timers or spam
-// logs faster than the backoff interval.
-const RECONCILE_RETRY_TIERS_MS = [5_000, 15_000, 60_000, 300_000]; // 5s, 15s, 1m, capped at 5m
-let reconcileRetryTimer = null;
-let reconcileRetryTier = 0;
-
-function scheduleReconcileRetry() {
-  if (reconcileRetryTimer) return; // already coalesced onto a pending retry
-  const delay = RECONCILE_RETRY_TIERS_MS[Math.min(reconcileRetryTier, RECONCILE_RETRY_TIERS_MS.length - 1)];
-  reconcileRetryTier = Math.min(reconcileRetryTier + 1, RECONCILE_RETRY_TIERS_MS.length - 1);
-  reconcileRetryTimer = setTimeout(() => {
-    reconcileRetryTimer = null;
-    // Registration only — never a catch-up fire/generation. `runScheduledCommission`
-    // re-checks enabled/schedule validity fresh on every tick regardless of when it
-    // was armed, so a retry that lands after a commission was paused or deleted
-    // cannot run it.
-    syncCommissionSchedules().catch((err) =>
-      console.error(`❌ Creative commission schedule reconciliation retry failed: ${err.message}`));
-  }, delay);
-  if (typeof reconcileRetryTimer.unref === 'function') reconcileRetryTimer.unref();
-}
-
-function clearReconcileRetry() {
-  if (reconcileRetryTimer) { clearTimeout(reconcileRetryTimer); reconcileRetryTimer = null; }
-  reconcileRetryTier = 0;
-}
-
-function triggerResync() {
-  syncCommissionSchedules().catch((err) =>
-    console.error(`❌ Creative commission schedule re-sync failed: ${err.message}`));
-}
-
-// Re-arm crons whenever a commission is created/updated/deleted through ANY
-// writer, not just the REST route — decoupled from the HTTP handler.
-commissionEvents.on('commission:changed', triggerResync);
-// Cancelling the cron only stops FUTURE fires. projectControl owns the other half
-// — reconciling the work a commission ALREADY spawned when it is paused, deleted,
-// or re-providered. Registered from here because this module is already the one
-// the boot sequence pulls in; the logic itself stays out of the cron concern.
-registerCommissionProjectReconciler();
-// Also re-sync on a settings save so a global timezone change re-registers the
-// crons of commissions that use the fallback tz (schedule.timezone == null) —
-// same reason seriesAutopilotScheduler subscribes here. The signature guard
-// makes an unrelated settings save a cheap no-op.
-settingsEvents.on('settings:updated', triggerResync);
 
 /**
  * Enabled commissions whose schedule composes into a cron the scheduler honors.
@@ -117,95 +49,44 @@ export function activeCommissions(commissions) {
   return out;
 }
 
-function signatureOf(active, fallbackTz) {
-  return JSON.stringify({
-    tz: fallbackTz || null,
-    s: active.map((e) => [e.id, e.cron || null, e.recurrence || null, e.timezone]),
-  });
-}
-
-function registerSchedule(entry, timezone) {
-  // Resilient: a bad stored cron/timezone (e.g. a hand-edited record) throws in
-  // eventScheduler.schedule → Intl.DateTimeFormat; swallow it per-entry so one
-  // bad commission can't abort the whole sync loop and strand the others.
-  try {
-    schedule({
-      id: eventId(entry.id),
-      type: entry.recurrence ? 'recurrence' : 'cron',
-      cron: entry.cron,
-      recurrence: entry.recurrence,
+const scheduler = createSettingsGatedScheduler({
+  label: 'Creative commission scheduler',
+  resyncLabel: 'Creative commission schedule',
+  source: 'creativeCommissionScheduler',
+  inventorySource: {
+    read: listCommissions,
+    // Preserve the bounded inventory backoff separately from settings-read failures.
+    retryDelays: [5_000, 15_000, 60_000, 300_000],
+    onError: (err, count) =>
+      console.error(`❌ Creative commission inventory read failed — preserving ${count} armed cron(s): ${err.message}`),
+  },
+  toRegistration: async (_, commissions) => {
+    const timezone = await getUserTimezone().catch(() => 'UTC');
+    return activeCommissions(commissions).map(entry => ({
+      ...entry,
+      id: `creative-commission-${entry.id}`,
+      key: entry.id,
       timezone: entry.timezone || timezone,
-      handler: () => runScheduledCommission(entry.id),
-      metadata: { source: 'creativeCommissionScheduler', commissionId: entry.id },
-    });
-    registered.add(entry.id);
-  } catch (err) {
-    console.error(`❌ Creative commission ${entry.id} cron registration failed: ${err.message}`);
-  }
-}
+      metadata: { commissionId: entry.id },
+    }));
+  },
+  run: runScheduledCommission,
+  onRegistrationError: ({ key }, err) =>
+    console.error(`❌ Creative commission ${key} cron registration failed: ${err?.message ?? 'no next run time'}`),
+});
 
-/**
- * (Re)sync the registered crons to the current commission set. Idempotent and
- * safe at boot and after every store mutation. The signature guard makes an
- * unrelated re-sync a cheap no-op.
- *
- * Serialized on a single tail promise: a settings save and a commission
- * mutation can fire concurrently, and two syncs with different snapshots
- * interleaving their mutations of `registered`/`lastSignature` could cancel a
- * still-enabled commission's cron. Chaining guarantees each sync sees a
- * consistent view (a re-entrancy guard, fine under the single-user model).
- */
 export function syncCommissionSchedules(commissions) {
-  syncTail = syncTail.then(() => doSyncCommissionSchedules(commissions), () => doSyncCommissionSchedules(commissions));
-  return syncTail;
+  return scheduler.reconcile(undefined, { inventory: commissions });
 }
 
-async function doSyncCommissionSchedules(commissions) {
-  let list;
-  if (commissions) {
-    list = commissions;
-  } else {
-    try {
-      list = await listCommissions();
-    } catch (err) {
-      // Sentinel + validate (AGENTS.md): a REJECTED inventory read is not the
-      // same value as a genuinely empty one, and must not collapse into it.
-      // The old `.catch(() => [])` here made a transient DB error look like
-      // "zero commissions" and cancelled every armed cron below — preserve
-      // `registered`/`lastSignature` instead and let the retry below notice
-      // when the store recovers.
-      console.error(`❌ Creative commission inventory read failed — preserving ${registered.size} armed cron(s): ${err.message}`);
-      scheduleReconcileRetry();
-      return registered.size;
-    }
-  }
-  clearReconcileRetry(); // a successful read is itself evidence of recovery
-  const active = activeCommissions(list);
-  const timezone = await getUserTimezone().catch(() => 'UTC');
+export const startCommissionScheduler = () => scheduler.reconcile();
+export const stopCommissionScheduler = scheduler.stop;
 
-  const signature = signatureOf(active, timezone);
-  if (signature === lastSignature) return active.length;
-  lastSignature = signature;
-
-  const activeIds = new Set(active.map((e) => e.id));
-  for (const id of [...registered]) {
-    if (!activeIds.has(id)) { cancel(eventId(id)); registered.delete(id); }
-  }
-  for (const entry of active) registerSchedule(entry, timezone);
-  return active.length;
-}
-
-/** Boot entry point — arms crons for existing commissions. Fires nothing now. */
-export async function startCommissionScheduler() {
-  return syncCommissionSchedules();
-}
-
-/** Cancel every registered cron (test teardown / shutdown). */
-export function stopCommissionScheduler() {
-  for (const id of [...registered]) { cancel(eventId(id)); registered.delete(id); }
-  lastSignature = null;
-  clearReconcileRetry();
-}
+// Listen to every writer. projectControl also reconciles projects already spawned.
+commissionEvents.on('commission:changed', () => {
+  syncCommissionSchedules().catch(err => console.error(`❌ Creative commission schedule re-sync failed: ${err.message}`));
+});
+registerCommissionProjectReconciler();
 
 // Sentinel + validate (AGENTS.md): a storage failure must never persist with the
 // same shape as a legitimately-empty result. Never store the raw error message —

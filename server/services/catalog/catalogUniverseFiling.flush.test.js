@@ -33,6 +33,25 @@ describe('flushCatalogUniverseFiling', () => {
     expect(loadPlacements).toHaveBeenCalledOnce();
   });
 
+  it('files a second flush only after the pending batch settles', async () => {
+    const firstBatch = Promise.withResolvers();
+    loadPlacements.mockReturnValueOnce(firstBatch.promise);
+    catalogEvents.emit('assets-changed', { ingredientId: 'first' });
+    const first = filing.flushCatalogUniverseFiling();
+    await Promise.resolve();
+
+    catalogEvents.emit('assets-changed', { ingredientId: 'second' });
+    const second = filing.flushCatalogUniverseFiling();
+    try {
+      await Promise.resolve();
+      expect(loadPlacements.mock.calls).toEqual([[['first']]]);
+    } finally {
+      firstBatch.resolve([]);
+      await Promise.all([first, second]);
+    }
+    expect(loadPlacements.mock.calls).toEqual([[['first']], [['second']]]);
+  });
+
   it('resolves without filing anything when nothing is pending', async () => {
     await filing.flushCatalogUniverseFiling();
     expect(loadPlacements).not.toHaveBeenCalled();

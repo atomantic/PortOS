@@ -349,7 +349,7 @@ function assertItemStatus(status) {
 
 // Queue-free body: callers already inside `runMutation` (reopenItem) use this
 // directly; awaiting `updateItemStatus` from inside a region would deadlock.
-async function applyItemStatus(id, status, { allowSourceOwned = false } = {}) {
+async function applyItemStatus(id, status, { dismissSourceOwned = false } = {}) {
   const { items, save } = await loadItemCollection(id);
   const item = items.find(i => i.id === id);
   if (!item) {
@@ -358,11 +358,14 @@ async function applyItemStatus(id, status, { allowSourceOwned = false } = {}) {
     throw err;
   }
 
-  if (status === 'completed' && !allowSourceOwned && isSourceOwnedReviewItem(item)) {
-    const err = new Error('Source-owned review obligations require their owning action');
-    err.status = 409;
-    err.code = 'SOURCE_ACTION_REQUIRED';
-    throw err;
+  if (status === 'completed' && isSourceOwnedReviewItem(item)) {
+    if (!dismissSourceOwned) {
+      const err = new Error('Source-owned review obligations require their owning action');
+      err.status = 409;
+      err.code = 'SOURCE_ACTION_REQUIRED';
+      throw err;
+    }
+    status = 'dismissed';
   }
 
   item.status = status;
@@ -415,11 +418,16 @@ export async function reopenItem(id) {
   });
 }
 
+/** Resolve a stored row while preserving source-owned acknowledgement semantics. */
+export async function resolveStoredItem(id) {
+  return updateItemStatus(id, 'completed', { dismissSourceOwned: true });
+}
+
 /**
  * Dismiss an item
  */
 export async function dismissItem(id) {
-  return updateItemStatus(id, 'dismissed', { allowSourceOwned: true });
+  return updateItemStatus(id, 'dismissed');
 }
 
 /**

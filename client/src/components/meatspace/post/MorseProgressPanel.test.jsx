@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('../../../services/apiMeatspace.js', () => ({
   getMorseProgress: vi.fn(),
@@ -25,6 +25,41 @@ describe('MorseProgressPanel', () => {
     expect(await screen.findByText(/Complete a round to see accuracy trends/)).toBeInTheDocument();
   });
 
+  it('offers a silent retry when the initial read fails', async () => {
+    getMorseProgress.mockRejectedValueOnce(new Error('Read failed')).mockResolvedValueOnce(EMPTY);
+    render(<MorseProgressPanel />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load Morse progress');
+    expect(screen.queryByText(/Complete a round/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText(/Complete a round/)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(getMorseProgress.mock.calls).toEqual([[30, { silent: true }], [30, { silent: true }]]);
+  });
+
+  it('keeps the loaded chart visible after a failed refresh', async () => {
+    const progress = {
+      ...EMPTY,
+      totalRounds: 2,
+      series: { copy: [{ accuracy: 80 }, { accuracy: 90 }] },
+    };
+    getMorseProgress.mockResolvedValueOnce(progress).mockRejectedValueOnce(new Error('Refresh failed'))
+      .mockResolvedValueOnce(EMPTY);
+    render(<MorseProgressPanel />);
+
+    expect(await screen.findByRole('img', { name: 'trend' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh progress' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load Morse progress');
+    expect(screen.getByRole('img', { name: 'trend' })).toBeInTheDocument();
+    expect(screen.queryByText(/Complete a round/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText(/Complete a round/)).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'trend' })).not.toBeInTheDocument();
+  });
+
   it('renders the confusion pairs and worst-first character mastery when data exists', async () => {
     getMorseProgress.mockResolvedValue({
       ...EMPTY,
@@ -42,6 +77,22 @@ describe('MorseProgressPanel', () => {
     expect(screen.getAllByText('2×').length).toBeGreaterThan(0);
     // The 0%-accuracy weakest character is labeled.
     expect(screen.getByText('0%')).toBeInTheDocument();
+  });
+
+  it('ignores progress returned for a superseded date window', async () => {
+    const pending = Promise.withResolvers();
+    getMorseProgress.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({ ...EMPTY, days: 7 });
+    render(<MorseProgressPanel />);
+
+    fireEvent.click(screen.getByRole('button', { name: '7d' }));
+    expect(await screen.findByText(/Complete a round/)).toBeInTheDocument();
+    await act(async () => pending.resolve({
+      ...EMPTY,
+      totalRounds: 1,
+      series: { copy: [{ accuracy: 80 }] },
+    }));
+    expect(screen.getByText(/Complete a round/)).toBeInTheDocument();
+    expect(screen.queryByText('80%')).not.toBeInTheDocument();
   });
 
   it('refetches when refreshKey changes', async () => {

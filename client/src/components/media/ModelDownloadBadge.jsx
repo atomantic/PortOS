@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 // Inline "Available · 7.8 GB" / "Download (~8 GB)" badge for the image and
 // video gen model pickers. Drops below the model <select> so the user can
 // see — before hitting Render — whether their pick still needs a multi-GB
@@ -97,9 +98,13 @@ export default function ModelDownloadBadge({
             <div className="text-[10px] text-gray-500 truncate" title={byteLine}>{byteLine}</div>
           )}
           {showPct && (
-            <div className="mt-0.5 h-1 bg-port-border rounded overflow-hidden">
-              <div className="h-full bg-port-accent" style={{ width: `${pct}%` }} />
-            </div>
+            <ProgressBar
+              percent={pct}
+              label={`${status.repo || status.id || "Model"} download progress`}
+              valueText={`${pct}%`}
+              track="border"
+              className="mt-0.5"
+            />
           )}
         </div>
       </div>

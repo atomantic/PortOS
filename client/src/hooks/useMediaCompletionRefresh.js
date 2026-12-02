@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useRef } from 'react';
-import socket from '../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
 
 export function useMediaCompletionRefresh({ onImageCompleted, onVideoCompleted, refreshOnHolderChange = false, delay = 250 } = {}) {
   const imageCallbackRef = useRef(onImageCompleted);
@@ -26,7 +26,10 @@ export function useMediaCompletionRefresh({ onImageCompleted, onVideoCompleted, 
     };
 
     const onImageDone = () => schedule('image', imageCallbackRef);
-    const onVideoDone = () => schedule('video', videoCallbackRef);
+    const onVideoDone = () => {
+      if (videoCallbackRef.current === imageCallbackRef.current) onImageDone();
+      else schedule('video', videoCallbackRef);
+    };
     // A batch can save usable videos before a later render fails or is canceled.
     const onVideoFailed = (event) => {
       if (Array.isArray(event?.results) && event.results.length > 0) onVideoDone();
@@ -35,18 +38,17 @@ export function useMediaCompletionRefresh({ onImageCompleted, onVideoCompleted, 
     // Rows merged from a peer or deleted elsewhere (server peerSyncEventBus.js).
     const onHistoryChanged = (event) => (event?.kind === 'image' ? onImageDone() : onVideoDone());
 
-    socket.on('image-gen:completed', onImageDone);
-    socket.on('video-gen:completed', onVideoDone);
-    socket.on('video-gen:failed', onVideoFailed);
-    socket.on('media:history:changed', onHistoryChanged);
-    if (refreshOnHolderChange) socket.on('media:holders:changed', onImageDone);
+    const unsubscribe = [
+      subscribeSocketEvent('image-gen:completed', onImageDone),
+      subscribeSocketEvent('video-gen:completed', onVideoDone),
+      subscribeSocketEvent('video-gen:failed', onVideoFailed),
+      subscribeSocketEvent('media:history:changed', onHistoryChanged),
+      subscribeSocketReconcile(() => { onImageDone(); onVideoDone(); }),
+    ];
+    if (refreshOnHolderChange) unsubscribe.push(subscribeSocketEvent('media:holders:changed', onImageDone));
 
     return () => {
-      socket.off('image-gen:completed', onImageDone);
-      socket.off('video-gen:completed', onVideoDone);
-      socket.off('video-gen:failed', onVideoFailed);
-      socket.off('media:history:changed', onHistoryChanged);
-      if (refreshOnHolderChange) socket.off('media:holders:changed', onImageDone);
+      unsubscribe.forEach(stop => stop());
       Object.values(timersRef.current).forEach((timer) => {
         if (timer) clearTimeout(timer);
       });

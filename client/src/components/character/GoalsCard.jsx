@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { useState, useEffect } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Target, ArrowRight } from '../icons';
@@ -67,9 +68,7 @@ function GoalRow({ goal }) {
         <span className="text-sm text-gray-300 truncate" title={goal.title}>{goal.title}</span>
         <span className="text-xs font-semibold text-port-accent shrink-0">{pct}%</span>
       </div>
-      <div className="h-1.5 mt-1.5 bg-port-border rounded-full overflow-hidden" aria-hidden="true">
-        <div className="h-full bg-port-accent rounded-full" style={{ width: `${pct}%` }} />
-      </div>
+      <ProgressBar percent={pct} label={`${goal.title} progress`} valueText={`${pct}%`} track="border" className="mt-1.5" />
     </Link>
   );
 }

@@ -106,7 +106,7 @@ vi.mock('../services/appIconDetect.js', () => ({
   isUsableSvg: vi.fn(),
   resolveContainedIcon: vi.fn(),
 }));
-vi.mock('../services/eidoverseLaunch.js', () => ({
+vi.mock('../services/eidoverse/eidoverseLaunch.js', () => ({
   launchEidoverseProcess: vi.fn(),
   restartEidoverseProcess: vi.fn(),
 }));

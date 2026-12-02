@@ -28,6 +28,7 @@
  * still present means the trash never happened, so the tombstone is withdrawn;
  * the file gone means it did, so the tombstone commits and starts travelling.
  */
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { stat } from 'fs/promises';
 import { join } from 'path';
 import { PATHS, atomicWrite } from '../lib/fileUtils.js';
@@ -177,13 +178,8 @@ async function restoredImages(local) {
 // Two queues: the restored-image pass takes the backup publication lease, so a
 // pass waiting on it while a restore holds the snapshot cut must not hold up
 // the restore's own lease-free pass (settling, videos) behind it.
-let tail = Promise.resolve();
-let imageTail = Promise.resolve();
-
-function serialized(queue, work) {
-  const run = queue.then(work);
-  return [run, run.then(() => {}, () => {})];
-}
+const queueVideoRestore = createFileWriteQueue();
+const queueImageRestore = createFileWriteQueue();
 
 /**
  * Settle every delete a crash left in flight, then clear the tombstone of
@@ -195,15 +191,12 @@ function serialized(queue, work) {
  * Resolves `{ videos, images }`, the restored keys.
  */
 export async function clearRestoredMediaTombstones({ images: includeImages = true } = {}) {
-  let run;
-  [run, tail] = serialized(tail, async () => {
+  const { local, videos } = await queueVideoRestore(async () => {
     await resolveInFlightVideos();
     await resolveInFlightImages();
     const local = await localInstanceId();
     return { local, videos: local ? await restoredVideos(local) : [] };
   });
-  const { local, videos } = await run;
   if (!local || !includeImages) return { videos, images: [] };
-  [run, imageTail] = serialized(imageTail, () => restoredImages(local));
-  return { videos, images: await run };
+  return { videos, images: await queueImageRestore(() => restoredImages(local)) };
 }

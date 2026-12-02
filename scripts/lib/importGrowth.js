@@ -316,7 +316,6 @@ export function compareImportGrowth(
 }
 
 export function formatImportGrowthReport(report) {
-  if (report.skipped) return `Import growth not measured: ${report.skipped}.`;
   const lines = [
     PROXY_NOTE,
     `Base ${report.baseTestCount} suites, proxy total ${report.baseTotal}.`,
@@ -399,27 +398,6 @@ function defaultBaseRef(repoRoot) {
   const head = git(repoRoot, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']);
   if (head.status === 0 && head.stdout.trim()) return head.stdout.trim();
   return 'origin/main';
-}
-
-/**
- * Why this run should not measure growth, or null when it should.
- * The limit is sized for ONE change. A pull request into `release`, and the
- * push that lands it, compare against the previous release, so they sum every
- * pull request of the cycle — each of which already passed this guard against
- * main. Measuring that aggregate fails a release on growth no change owns.
- */
-export function importGrowthSkipReason(env = process.env) {
-  // Pregate keeps the exact comparison SHA but also passes its chosen base
-  // ref, so a release promotion gets the same policy as its hosted PR. A
-  // selected local main base must not inherit an unrelated forge exemption.
-  if (typeof env.PORTOS_PREGATE_BASE_REF === 'string') {
-    return ['release', 'origin/release', 'refs/heads/release', 'refs/remotes/origin/release'].includes(env.PORTOS_PREGATE_BASE_REF)
-      ? 'local pregate against release aggregates a whole release cycle'
-      : null;
-  }
-  if (env.GITHUB_BASE_REF === 'release') return 'pull request into release aggregates a whole release cycle';
-  if (env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_REF_NAME === 'release') return 'push to release aggregates a whole release cycle';
-  return null;
 }
 
 /**
@@ -630,8 +608,6 @@ export function evaluateWorkingTreeImportGrowth({
   headMeasurement = null,
   measureHead = measureWorkingTree,
 } = {}) {
-  const skipped = importGrowthSkipReason(env);
-  if (skipped) return { ok: true, skipped };
   const baseRef = resolveImportGrowthBase({ repoRoot, env });
   const headStart = now();
   const head = headMeasurement ?? measureHead(repoRoot);

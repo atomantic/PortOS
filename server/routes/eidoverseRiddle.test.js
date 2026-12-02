@@ -11,7 +11,7 @@ vi.mock('../lib/fileUtils.js', async (original) => makePathsProxy(await original
 }));
 vi.mock('../services/eventScheduler.js', () => ({ cancel: vi.fn(), getEvent: vi.fn(), schedule: vi.fn() }));
 const world = vi.hoisted(() => ({ say: vi.fn() }));
-vi.mock('../services/eidoverseWorld.js', () => ({ sayInEidoverseWorld: world.say }));
+vi.mock('../services/eidoverse/eidoverseWorld.js', () => ({ sayInEidoverseWorld: world.say }));
 
 const { PATHS, atomicWrite, readJSONFile } = await import('../lib/fileUtils.js');
 let authGate;
@@ -47,7 +47,7 @@ beforeEach(async () => {
   vi.resetModules();
   rmSync(join(PATHS.data, 'eidoverse'), { recursive: true, force: true });
   ({ authGate, hostControlRouteGate } = await import('../services/authGate.js'));
-  runtime = await import('../services/eidoverseControllerRuntime.js');
+  runtime = await import('../services/eidoverse/eidoverseControllerRuntime.js');
   routes = (await import('./eidoverseWorldRoutes.js')).default;
   world.say.mockResolvedValue({ success: true });
 });
@@ -64,7 +64,7 @@ describe('explicit Eidoverse riddle round', () => {
 
     // A fresh runtime has no in-memory round to lean on; keep the temp disk.
     vi.resetModules();
-    runtime = await import('../services/eidoverseControllerRuntime.js');
+    runtime = await import('../services/eidoverse/eidoverseControllerRuntime.js');
     routes = (await import('./eidoverseWorldRoutes.js')).default;
     expect((await inspect()).state.revision).toBe(1);
     const guessed = await act({ action: 'guess', expectedRevision: 1, guess: 'TRIANGLE' });
@@ -111,7 +111,7 @@ describe('explicit Eidoverse riddle round', () => {
     expect(offered.body).toMatchObject({ outcome: 'applied', delivery: { status: 'refused', delivered: 0, reason: 'Synthetic world refusal' } });
     expect((await inspect()).state.delivery).toEqual(offered.body.delivery);
     vi.resetModules();
-    runtime = await import('../services/eidoverseControllerRuntime.js');
+    runtime = await import('../services/eidoverse/eidoverseControllerRuntime.js');
     routes = (await import('./eidoverseWorldRoutes.js')).default;
     expect((await inspect()).state.delivery).toEqual(offered.body.delivery);
     await runtime.tickEidoverseControllers({ now: '2099-01-01T00:00:00.000Z' });

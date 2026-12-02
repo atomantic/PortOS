@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react';
 import ProgressBar, { clampPercent } from './ProgressBar.jsx';
 
 // The fill is the only child of the track, and it carries no role of its own.
-const fillOf = (container) => container.querySelector('[role="progressbar"] > div');
+const fillOf = (container) => container.querySelector('[role="progressbar"]')?.firstElementChild;
 
 describe('ProgressBar', () => {
   it('always emits the ARIA trio plus an accessible name', () => {
@@ -32,6 +32,15 @@ describe('ProgressBar', () => {
     const { container } = render(<ProgressBar percent={percent} label="x" />);
     expect(fillOf(container)).toHaveStyle({ width });
     expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', valuenow);
+  });
+
+  it('reports a named measurement with its range and spoken value', () => {
+    render(<ProgressBar percent={42} role="meter" label="Memory use" valueText="7 of 16 GB" />);
+    const meter = screen.getByRole('meter', { name: 'Memory use' });
+    expect(meter).toHaveAttribute('aria-valuenow', '42');
+    expect(meter).toHaveAttribute('aria-valuemin', '0');
+    expect(meter).toHaveAttribute('aria-valuemax', '100');
+    expect(meter).toHaveAttribute('aria-valuetext', '7 of 16 GB');
   });
 
   it('rounds aria-valuenow but keeps the fractional width', () => {

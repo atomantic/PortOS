@@ -2,7 +2,7 @@
  * Eidoverse Worlds source repository: the default URL and the GitHub URL normalizer.
  *
  * A leaf so `services/instanceFeatures.js` can resolve the configured source
- * without the `services/eidoverse.js` install graph.
+ * without the `services/eidoverse/eidoverse.js` install graph.
  */
 import { ServerError } from './errorHandler.js';
 import { parseGitHubUrl } from './repoUrl.js';

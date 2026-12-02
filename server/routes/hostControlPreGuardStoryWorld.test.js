@@ -56,13 +56,13 @@ vi.mock('../services/writersRoom/places.js', () => ({}));
 vi.mock('../services/writersRoom/objects.js', () => ({}));
 vi.mock('../services/writersRoom/promoteToPipeline.js', () => ({}));
 vi.mock('../services/catalog/catalogExtraction.js', () => ({}));
-vi.mock('../services/eidoverseTravel.js', () => ({ visitEidoversePeer: effects.depart }));
-vi.mock('../services/eidoverseWorld.js', () => ({}));
-vi.mock('../services/eidoverseControllerRuntime.js', () => ({
+vi.mock('../services/eidoverse/eidoverseTravel.js', () => ({ visitEidoversePeer: effects.depart }));
+vi.mock('../services/eidoverse/eidoverseWorld.js', () => ({}));
+vi.mock('../services/eidoverse/eidoverseControllerRuntime.js', () => ({
   setEidoverseControllerArmed: effects.arm, summarizeControllerInstall: vi.fn((install) => install),
 }));
-vi.mock('../services/eidoverseFoundationLedger.js', () => ({}));
-vi.mock('../services/eidoverseControllerRegistry.js', () => ({}));
+vi.mock('../services/eidoverse/eidoverseFoundationLedger.js', () => ({}));
+vi.mock('../services/eidoverse/eidoverseControllerRegistry.js', () => ({}));
 
 
 // One write per router: [method, path, body, effect, success status].

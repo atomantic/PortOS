@@ -2,11 +2,11 @@ import express from '../../lib/http/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
-import * as twin from '../../services/digital-twin.js';
+import * as twin from '../../services/digitalTwin/digital-twin.js';
 import analysisRoutes from './analysis.js';
 import enrichmentRoutes from './enrichment.js';
 
-vi.mock('../../services/digital-twin.js', () => ({
+vi.mock('../../services/digitalTwin/digital-twin.js', () => ({
   validateCompleteness: vi.fn(),
   detectContradictions: vi.fn(),
   analyzeWritingSamples: vi.fn(),

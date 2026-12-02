@@ -1,8 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { registerLateBoundService } from '../lib/lateBoundServices.js';
 
-registerLateBoundService('eidoverse', () => import('./eidoverse.js'));
-registerLateBoundService('eidoverseRuntime', () => import('./eidoverseRuntime.js'));
+registerLateBoundService('eidoverse', () => import('./eidoverse/eidoverse.js'));
+registerLateBoundService('eidoverseRuntime', () => import('./eidoverse/eidoverseRuntime.js'));
 
 const mock = vi.hoisted(() => ({
   settings: {},
@@ -21,7 +21,7 @@ const mock = vi.hoisted(() => ({
 }));
 
 const recordUserAction = vi.hoisted(() => vi.fn(async () => ({ id: 'evt' })));
-vi.mock('./eidoverseRuntime.js', () => ({ reconcileEidoverseRuntime: mock.reconcileEidoverseRuntime }));
+vi.mock('./eidoverse/eidoverseRuntime.js', () => ({ reconcileEidoverseRuntime: mock.reconcileEidoverseRuntime }));
 vi.mock('./userActions.js', () => ({ recordUserAction }));
 
 vi.mock('./settings.js', () => ({
@@ -61,7 +61,7 @@ vi.mock('../lib/gitRemote.js', () => ({
   getOriginInfo: vi.fn(async () => mock.portosOrigin),
 }));
 
-vi.mock('./eidoverse.js', () => ({
+vi.mock('./eidoverse/eidoverse.js', () => ({
   getEidoverseStatus: vi.fn(async ({ worldsRepoUrl } = {}) => ({
     installed: mock.eidoverseInstalled,
     worldsRepoUrl,

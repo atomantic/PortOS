@@ -58,7 +58,7 @@ const QUEUE_PRIORITY_STYLE = {
   LOW: 'text-gray-400 border-gray-500/30 bg-gray-500/10'
 };
 
-const INLINE_RESOLUTION_OPERATIONS = new Set(['resolve', 'approve', 'reject', 'complete', 'reopen', 'rate']);
+const INLINE_RESOLUTION_OPERATIONS = new Set(['resolve', 'approve', 'reject', 'complete', 'dismiss', 'reopen', 'rate']);
 
 const QUEUE_SNOOZE_OPTIONS = [
   { value: 60 * 60 * 1000, label: '1 hour' },

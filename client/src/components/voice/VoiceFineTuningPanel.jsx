@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 /**
  * VoiceFineTuningPanel — the Voice Lab's Fine-Tuning tab (#10400).
  *
@@ -110,16 +111,12 @@ function JobCard({ job, activeModelRevision, disabled, cancelling, onCancel, pro
         ) : null}
       </div>
       {running ? (
-        <div
-          role="progressbar"
-          aria-label="Fine-tuning progress"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(progress)}
-          className="h-1.5 overflow-hidden rounded bg-port-border/40"
-        >
-          <div className="h-full bg-port-accent transition-all" style={{ width: `${progress}%` }} />
-        </div>
+        <ProgressBar
+          percent={progress}
+          label="Voice fine-tuning progress"
+          valueText={formatPercent(progress, { decimals: 0 })}
+          track="borderMuted"
+        />
       ) : null}
       {running ? <p className="text-gray-500">{formatPercent(progress, { decimals: 0 })} · checkpoints appear here as they are sealed and auditioned.</p> : null}
       {job.error && job.status !== 'running' ? <p className="break-words text-port-error">{job.error}</p> : null}

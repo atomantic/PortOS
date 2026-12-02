@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 /**
  * SongTraining — the practice loop that ties the song system together into a
  * memorize / learn / track tool (#1028, the capstone of the #1021 umbrella).
@@ -272,9 +273,7 @@ export default function SongTraining({
             <span>Memorization</span>
             <span className="text-gray-300">{overall}%</span>
           </div>
-          <div className="h-2 rounded-full bg-port-bg overflow-hidden">
-            <div className="h-full bg-port-success transition-all" style={{ width: `${overall}%` }} />
-          </div>
+          <ProgressBar percent={overall} label="Song memorization progress" valueText={`${overall}%`} tone="success" size="md" />
         </div>
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-300">

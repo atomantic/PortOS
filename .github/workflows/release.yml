@@ -2,19 +2,61 @@ name: Release
 
 on:
   push:
-    branches: [release]
+    branches: [main]
+    paths: [package.json]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.sha }}
 
 jobs:
-  # The candidate -> release pull request already ran the complete suite on the very
-  # tree this push carries. Look for that green gate instead of paying for it
-  # twice; anything unverified (a direct push to release, a merge that changed
-  # the tree, an API failure) still falls through to the full run below.
+  version:
+    name: Identify the version bump
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      published: ${{ steps.published.outputs.exists }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Compare the root version with the first parent
+        id: version
+        run: node scripts/release-version-change.js
+
+      - name: Check for a published release
+        id: published
+        if: steps.version.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: v${{ steps.version.outputs.version }}
+        run: |
+          if published=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --json isDraft,isPrerelease,publishedAt \
+            --jq '.isDraft == false and .isPrerelease == false and (.publishedAt | length > 0)'); then
+            if [ "$published" != "true" ]; then
+              echo "::error::$RELEASE_TAG already has a release that is not stable and published"
+              exit 1
+            fi
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify an already published release targets this commit
+        if: steps.published.outputs.exists == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: v${{ steps.version.outputs.version }}
+          REQUIRE_TAG: 'true'
+        run: node scripts/verify-release-tag.js
+
   verify-ci:
     name: Check for an existing full CI run
-    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    needs: version
+    if: needs.version.outputs.version != '' && needs.version.outputs.published != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -24,8 +66,7 @@ jobs:
       verified: ${{ steps.check.outputs.verified }}
       reason: ${{ steps.check.outputs.reason }}
     steps:
-      # Depth 2 so both parents of the release merge commit — and their trees —
-      # are available to compare against the tree being released.
+      # Both parents are available for the exact-tree CI lookup.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
@@ -50,11 +91,9 @@ jobs:
 
   full-ci:
     needs: verify-ci
-    if: needs.verify-ci.outputs.verified != 'true'
+    if: needs.verify-ci.result == 'success' && needs.verify-ci.outputs.verified != 'true'
     # A called workflow's jobs cannot hold a permission the calling job lacks,
-    # so this grants what ci.yml's gate jobs read (`actions: read`, to name a
-    # failed step) and scopes full-ci DOWN from the workflow-level
-    # `contents: write` the release job needs; ci.yml only ever checks out.
+    # so grant what ci.yml uses to read failed job details.
     permissions:
       contents: read
       actions: read
@@ -63,43 +102,30 @@ jobs:
       full: true
 
   release:
-    needs: [verify-ci, full-ci]
+    needs: [version, verify-ci, full-ci]
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Skip version bump commits. Every other reason a release must not ship is
-    # reported loudly by the step below rather than silently skipping the job —
-    # a silent skip is what leaves a tag with no GitHub Release behind it.
-    if: always() && !contains(github.event.head_commit.message, '[skip ci]')
+    if: always() && !cancelled() && needs.version.result == 'success' && needs.version.outputs.version != '' && needs.version.outputs.published != 'true'
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
       - name: Use Node.js 26.x
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26.x
 
-      - name: Configure git
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-      - name: Get version from package.json
-        id: package-version
-        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-
-      # full-ci is skipped exactly when verify-ci found a green gate for this
-      # tree, so 'skipped' is a pass here and only a run that actually executed
-      # and failed blocks the release.
       - name: Report release failure on CI failure
-        if: needs.verify-ci.result != 'success' || needs.full-ci.result == 'failure' || needs.full-ci.result == 'cancelled'
+        if: needs.verify-ci.result != 'success' || (needs.verify-ci.outputs.verified != 'true' && needs.full-ci.result != 'success')
         env:
           VERIFY_RESULT: ${{ needs.verify-ci.result }}
           FULL_CI_RESULT: ${{ needs.full-ci.result }}
-          VERSION: ${{ steps.package-version.outputs.version }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           if [ "$VERIFY_RESULT" != "success" ]; then
             BECAUSE="the CI verification job status was '$VERIFY_RESULT'"
@@ -115,25 +141,25 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view "v${{ steps.package-version.outputs.version }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          if gh release view "v${{ needs.version.outputs.version }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
 
       # A tag that already exists is never retargeted by the release action, so
-      # it must already sit on the tree CI verified. Fails closed, read-only.
-      - name: Verify existing release tag matches this tree
+      # it must already point to the main commit CI verified. Fails closed, read-only.
+      - name: Verify existing release tag matches this commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: v${{ steps.package-version.outputs.version }}
+          RELEASE_TAG: v${{ needs.version.outputs.version }}
         run: node scripts/verify-release-tag.js
 
       - name: Generate changelog
         id: changelog
         if: steps.release-check.outputs.exists == 'false'
         run: |
-          VERSION="${{ steps.package-version.outputs.version }}"
+          VERSION="${{ needs.version.outputs.version }}"
 
           # .changelog/RELEASE.md holds only the notes of the release being cut
           # and is overwritten per release; GitHub Releases is the archive. A
@@ -193,7 +219,7 @@ jobs:
         if: steps.release-check.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: v${{ steps.package-version.outputs.version }}
+          RELEASE_TAG: v${{ needs.version.outputs.version }}
           RELEASE_TITLE: ${{ steps.changelog.outputs.release_title }}
           BODY_FILE: ${{ steps.changelog.outputs.body_path }}
           TARGET_SHA: ${{ github.sha }}
@@ -204,10 +230,9 @@ jobs:
             --title "$RELEASE_TITLE" \
             --notes-file "$BODY_FILE"
 
-      - name: Confirm published tag is on the verified tree
-        if: steps.release-check.outputs.exists == 'false'
+      - name: Confirm published tag is on the verified commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: v${{ steps.package-version.outputs.version }}
+          RELEASE_TAG: v${{ needs.version.outputs.version }}
           REQUIRE_TAG: 'true'
         run: node scripts/verify-release-tag.js

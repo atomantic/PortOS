@@ -11,12 +11,12 @@ vi.mock('./projects.js', () => ({
   mutateProjectRecord: vi.fn(),
 }));
 
-vi.mock('../digital-twin-meta.js', () => ({
+vi.mock('../digitalTwin/digital-twin-meta.js', () => ({
   loadMeta: vi.fn(async () => ({ documents: [], settings: {} })),
 }));
 
 import { resolveProviderAndModel, runPromptThroughProvider } from '../promptRunner.js';
-import { loadMeta } from '../digital-twin-meta.js';
+import { loadMeta } from '../digitalTwin/digital-twin-meta.js';
 import { getProject, addProjectScenes, mutateProjectRecord } from './projects.js';
 import {
   validSections,

@@ -13,6 +13,7 @@
  * package can import it. Settings and the feature flag are the caller's input.
  */
 
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { spawn } from '../lib/childProcess.js';
 import { lstat, mkdir, mkdtemp, readFile, realpath, rm, chmod, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -451,7 +452,7 @@ async function sweepDockerContainmentOrphans({ engine, all = false, now = Date.n
   return removed;
 }
 
-let reconcileTail = Promise.resolve();
+let queueReconcile = createFileWriteQueue();
 
 /**
  * Bring PortOS's Docker objects in line with the feature flag. On: verify the
@@ -462,9 +463,7 @@ let reconcileTail = Promise.resolve();
  */
 export function reconcileDockerContainment({ enabled, reason = 'unspecified', engine } = {}) {
   const run = () => reconcileOnce({ enabled, reason, engine });
-  const next = reconcileTail.then(run, run);
-  reconcileTail = next.then(() => {}, () => {});
-  return next;
+  return queueReconcile(run);
 }
 
 async function reconcileOnce({ enabled, reason, engine: injected }) {
@@ -499,5 +498,5 @@ export function __resetDockerContainmentState() {
   activeRuns.clear();
   worktreeTails.clear();
   armedThisProcess = false;
-  reconcileTail = Promise.resolve();
+  queueReconcile = createFileWriteQueue();
 }

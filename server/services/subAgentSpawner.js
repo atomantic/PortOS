@@ -48,6 +48,7 @@ const RECONNECT_DEQUEUE_DEBOUNCE_MS = 1000;
 let reconnectDequeueTimer = null;
 // In-flight runner reconciliation, awaited by the reconnect dequeue so held tasks resume against a settled
 // `runnerAgents` map.
+// biome-ignore lint/plugin/lint-promise-tail: Reconnect resumes dequeue only after the last recovery succeeds.
 let runnerRecovery = Promise.resolve();
 
 const HOST_SHUTDOWN_HOLD = 'PortOS is shutting down';

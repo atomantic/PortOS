@@ -24,6 +24,7 @@ import {
   generateSoulTests,
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
+import { useSocketResource } from '../../../hooks/useSocketResource';
 import socket from '../../../services/socket';
 import { uuidv4 } from '../../../lib/uuid';
 
@@ -44,6 +45,8 @@ const pairKey = (providerId, model) => `${providerId}:${model}`;
 const fetchTests = () => getDigitalTwinTests({ silent: true });
 const fetchHistory = () => getDigitalTwinTestHistory(5, { silent: true });
 const fetchPersonas = () => getDigitalTwinPersonas({ silent: true });
+
+const FEEDBACK_EVENTS = ['digital-twin:changed'];
 
 export default function TestTab({ onRefresh }) {
   // Tests and providers gate the whole tab (nothing can run without them), so
@@ -80,7 +83,6 @@ export default function TestTab({ onRefresh }) {
 
   // Behavioral feedback
   const [feedbackGiven, setFeedbackGiven] = useState({}); // key: `${providerId}:${model}:${testId}` → validation
-  const [feedbackStats, setFeedbackStats] = useState(null);
 
   // Default: select all tests once the suite is read.
   useEffect(() => {
@@ -96,21 +98,10 @@ export default function TestTab({ onRefresh }) {
     setSelectedPersonaId(prev => (personasResource.items.some(p => p.id === prev) ? prev : ''));
   }, [personasResource.state, personasResource.items]);
 
-  useEffect(() => {
-    let active = true;
-    getBehavioralFeedbackStats({ silent: true }).catch(() => null).then(fbStats => {
-      if (active && fbStats) setFeedbackStats(fbStats);
-    });
-    // Feedback from any tab (or peer sync) invalidates the stats; refetch on push.
-    const refresh = () => getBehavioralFeedbackStats({ silent: true }).catch(() => null).then(fbStats => {
-      if (active && fbStats) setFeedbackStats(fbStats);
-    });
-    socket.on('digital-twin:changed', refresh);
-    return () => {
-      active = false;
-      socket.off('digital-twin:changed', refresh);
-    };
-  }, []);
+  const { data: feedbackStats, updateData: setFeedbackStats } = useSocketResource(
+    () => getBehavioralFeedbackStats({ silent: true }),
+    { events: FEEDBACK_EVENTS }
+  );
 
   // Merge each provider/model result into the visible set as the server reports
   // it, instead of waiting for the slowest model's HTTP response. Frames are

@@ -11,6 +11,7 @@ const HEAD = 'a'.repeat(40);
 const BASE = 'b'.repeat(40);
 const ENV = {
   CI_RUN_ID: '500',
+  CI_RUN_ATTEMPT: '1',
   CI_RUN_SHA: HEAD,
   CI_RUN_BRANCH: 'main',
   CI_RUN_EVENT: 'push',
@@ -26,12 +27,13 @@ const mergeCommit = (sha, number, title) => commit(sha, `Merge pull request #${n
  * A fetch stub that answers GETs by URL fragment and records every request,
  * writes included. A `null` route is a failing endpoint.
  */
-function stubFetch(routes, { writeStatus = 201 } = {}) {
+function stubFetch(routes, { writeStatus = 201, rerunStatus = writeStatus } = {}) {
   const calls = [];
   const fetchImpl = vi.fn(async (url, init = {}) => {
     calls.push({ url, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : undefined });
     if (init.method && init.method !== 'GET') {
-      return { ok: writeStatus < 300, status: writeStatus, json: async () => ({}) };
+      const status = url.endsWith('/rerun-failed-jobs') ? rerunStatus : writeStatus;
+      return { ok: status < 300, status, json: async () => ({}) };
     }
     const hit = Object.entries(routes).find(([fragment]) => url.includes(fragment));
     if (!hit || hit[1] === null) return { ok: false, status: 500, json: async () => ({}) };
@@ -137,9 +139,11 @@ describe('reportMainHealth', () => {
     event: 'push', status: 'completed', conclusion: 'failure', ...overrides,
   });
   const EARLIER_GREEN = run({ id: 490, run_number: 9, head_sha: BASE, event: 'schedule', conclusion: 'success' });
+  const RETRY = { ...ENV, CI_RUN_ATTEMPT: '2' };
+  const GREEN_RETRY = { ...RETRY, CI_RUN_CONCLUSION: 'success' };
   const runsRoute = (runs) => ({ '/actions/workflows/ci.yml/runs': { workflow_runs: runs } });
   const redRoutes = (issues, current = run(), otherRuns = [EARLIER_GREEN]) => ({
-    '/actions/runs/500/attempts/1/jobs': RUN_JOBS,
+    [`/actions/runs/500/attempts/${current.run_attempt}/jobs`]: RUN_JOBS,
     ...runsRoute([current, ...otherRuns]),
     [`/compare/${BASE}...${HEAD}`]: {
       total_commits: 2,
@@ -157,16 +161,17 @@ describe('reportMainHealth', () => {
     { name: 'Server tests (1/4)', conclusion: 'skipped', steps: [] },
     { name: 'CI Gate', conclusion: 'success', steps: [] },
   ] };
-  const greenRoutes = (issues, jobs = FULL_GREEN_JOBS) => ({
+  const greenRoutes = (issues, jobs = FULL_GREEN_JOBS, firstJobs = RUN_JOBS) => ({
     ...runsRoute([run({ run_attempt: 2, conclusion: 'success' })]),
     '/actions/runs/500/attempts/2/jobs': jobs,
+    '/actions/runs/500/attempts/1/jobs': firstJobs,
     '/issues?': issues,
   });
 
   it('does not close the alert on a scoped green run that skipped the server suite (#18457)', async () => {
-    const { fetchImpl, writes } = stubFetch(greenRoutes([{ ...OPEN_ISSUE, body: 'red' }], SCOPED_GREEN_JOBS));
+    const { fetchImpl, writes } = stubFetch(greenRoutes([{ ...OPEN_ISSUE, body: 'red' }], SCOPED_GREEN_JOBS, SCOPED_GREEN_JOBS));
     const result = await reportMainHealth({
-      env: { ...ENV, CI_RUN_CONCLUSION: 'success' }, logger, writeSummary: vi.fn(), fetchImpl,
+      env: GREEN_RETRY, logger, writeSummary: vi.fn(), fetchImpl,
     });
     expect(result).toMatchObject({ action: 'none', syncFailed: false });
     expect(writes()).toEqual([]);
@@ -177,7 +182,7 @@ describe('reportMainHealth', () => {
       ...runsRoute([run({ run_attempt: 2, conclusion: 'success' })]), '/issues?': [OPEN_ISSUE],
     });
     const result = await reportMainHealth({
-      env: { ...ENV, CI_RUN_CONCLUSION: 'success' }, logger, writeSummary: vi.fn(), fetchImpl,
+      env: GREEN_RETRY, logger, writeSummary: vi.fn(), fetchImpl,
     });
     expect(result).toMatchObject({ action: 'none', syncFailed: true });
     expect(writes()).toEqual([]);
@@ -191,7 +196,7 @@ describe('reportMainHealth', () => {
       '/issues?': [{ ...OPEN_ISSUE, body: 'Run: https://github.com/example/repo/actions/runs/501' }],
     });
     const result = await reportMainHealth({
-      env: { ...ENV, CI_RUN_CONCLUSION: 'success' }, logger, writeSummary: vi.fn(), fetchImpl,
+      env: GREEN_RETRY, logger, writeSummary: vi.fn(), fetchImpl,
     });
     expect(result).toMatchObject({ action: 'none', syncFailed: false });
     expect(writes()).toEqual([]);
@@ -244,11 +249,11 @@ describe('reportMainHealth', () => {
     const pr = run({ id: 503, run_number: 13, event: 'pull_request', conclusion: 'success' });
     const otherBranch = run({ id: 504, run_number: 14, head_branch: 'feature', conclusion: 'success' });
     const { fetchImpl, calls, writes } = stubFetch({
-      ...redRoutes([], run(), [EARLIER_GREEN, pr, cancelled, otherBranch, capacity]),
+      ...redRoutes([], run({ run_attempt: 2 }), [EARLIER_GREEN, pr, cancelled, otherBranch, capacity]),
       '/actions/runs/501/attempts/2/jobs': { jobs: [NEVER_ACQUIRED, ...GATES] },
       '/actions/runs/501/attempts/1': run({ id: 501, run_number: 11, conclusion: 'cancelled' }),
     });
-    const result = await reportMainHealth({ env: ENV, logger, writeSummary: vi.fn(), fetchImpl });
+    const result = await reportMainHealth({ env: RETRY, logger, writeSummary: vi.fn(), fetchImpl });
     expect(result).toMatchObject({ action: 'created', syncFailed: false });
     expect(calls.filter(({ url }) => url.includes('/actions/runs/501/') && url.includes('/jobs')).map(({ url }) => new URL(url).pathname))
       .toEqual(['/repos/example/repo/actions/runs/501/attempts/2/jobs']);
@@ -307,7 +312,7 @@ describe('reportMainHealth', () => {
   it('ignores an old rerun outside the recent run list when there is a newer verdict', async () => {
     const { fetchImpl, writes } = stubFetch({
       ...runsRoute([run({ id: 501, run_number: 11, conclusion: 'success' })]),
-      '/actions/runs/500': run({ run_attempt: 2, path: '.github/workflows/ci.yml' }),
+      '/actions/runs/500': run({ path: '.github/workflows/ci.yml' }),
     });
     const result = await reportMainHealth({ env: ENV, logger, writeSummary: vi.fn(), fetchImpl });
     expect(result).toMatchObject({ action: 'none', syncFailed: false });
@@ -315,34 +320,63 @@ describe('reportMainHealth', () => {
   });
 
   it('still reports red when a real failure sits beside a never-started job', async () => {
-    const stub = stubFetch({ ...redRoutes([]), '/actions/runs/500/attempts/1/jobs': { jobs: [...RUN_JOBS.jobs, NEVER_ACQUIRED] } });
-    const result = await reportMainHealth({ env: ENV, logger, writeSummary: vi.fn(), fetchImpl: stub.fetchImpl });
+    const stub = stubFetch({ ...redRoutes([], run({ run_attempt: 2 })), '/actions/runs/500/attempts/2/jobs': { jobs: [...RUN_JOBS.jobs, NEVER_ACQUIRED] } });
+    const result = await reportMainHealth({ env: RETRY, logger, writeSummary: vi.fn(), fetchImpl: stub.fetchImpl });
     expect(result.action).toBe('created');
     expect(stub.writes()[0].body.body).toContain('Windows server unit tests (1/3) — failed step');
   });
 
   it('names a job cancelled after it started as a timeout suspect and stays red', async () => {
-    const stub = stubFetch({ ...redRoutes([]), '/actions/runs/500/attempts/1/jobs': { jobs: [
+    const stub = stubFetch({ ...redRoutes([], run({ run_attempt: 2 })), '/actions/runs/500/attempts/2/jobs': { jobs: [
       { name: 'Browser suites (1/2)', conclusion: 'cancelled', steps: [{ name: 'Run browser suites', conclusion: 'cancelled' }] },
       ...GATES,
     ] } });
-    const result = await reportMainHealth({ env: ENV, logger, writeSummary: vi.fn(), fetchImpl: stub.fetchImpl });
+    const result = await reportMainHealth({ env: RETRY, logger, writeSummary: vi.fn(), fetchImpl: stub.fetchImpl });
     expect(result.action).toBe('created');
     expect(stub.writes()[0].body.body).toContain('Browser suites (1/2) — cancelled after it started (a job timeout or a lost runner)');
   });
 
   it('names a timed_out job without a failed step', async () => {
-    const stub = stubFetch({ ...redRoutes([], run({ conclusion: 'timed_out' })), '/actions/runs/500/attempts/1/jobs': { jobs: [
+    const stub = stubFetch({ ...redRoutes([], run({ run_attempt: 2, conclusion: 'timed_out' })), '/actions/runs/500/attempts/2/jobs': { jobs: [
       { name: 'DB tests', conclusion: 'timed_out', steps: [] }, ...GATES,
     ] } });
-    await reportMainHealth({ env: { ...ENV, CI_RUN_CONCLUSION: 'timed_out' }, logger, writeSummary: vi.fn(), fetchImpl: stub.fetchImpl });
+    await reportMainHealth({ env: { ...RETRY, CI_RUN_CONCLUSION: 'timed_out' }, logger, writeSummary: vi.fn(), fetchImpl: stub.fetchImpl });
     expect(stub.writes()[0].body.body).toContain('DB tests — timed out');
   });
 
-  it('creates one labelled issue for the first red run and writes the suspect summary', async () => {
+  it('reruns failed jobs once on the first red attempt and writes the failure summary', async () => {
     const { fetchImpl, writes } = stubFetch(redRoutes([]));
     const writeSummary = vi.fn();
     const result = await reportMainHealth({ env: ENV, logger, writeSummary, fetchImpl });
+    expect(result).toMatchObject({ action: 'none', syncFailed: false });
+    expect(writes()).toEqual([{
+      method: 'POST',
+      url: 'https://api.github.com/repos/example/repo/actions/runs/500/rerun-failed-jobs',
+      body: undefined,
+    }]);
+    expect(writeSummary).toHaveBeenCalledWith(expect.stringContaining('Windows server unit tests (1/3)'));
+  });
+
+  it('opens the issue if GitHub rejects the rerun', async () => {
+    const { fetchImpl, writes } = stubFetch(redRoutes([]), { rerunStatus: 403 });
+    const result = await reportMainHealth({ env: ENV, logger, writeSummary: vi.fn(), fetchImpl });
+    expect(result).toMatchObject({ action: 'created', syncFailed: false });
+    expect(writes().map(({ url }) => new URL(url).pathname)).toEqual([
+      '/repos/example/repo/actions/runs/500/rerun-failed-jobs', '/repos/example/repo/issues',
+    ]);
+  });
+
+  it('does not act on a first-attempt red replay when the second attempt is also red', async () => {
+    const { fetchImpl, writes } = stubFetch(redRoutes([], run({ run_attempt: 2 })));
+    const result = await reportMainHealth({ env: ENV, logger, writeSummary: vi.fn(), fetchImpl });
+    expect(result).toMatchObject({ action: 'none', syncFailed: false });
+    expect(writes()).toEqual([]);
+  });
+
+  it('creates one labelled issue for the second red attempt and writes the suspect summary', async () => {
+    const { fetchImpl, writes } = stubFetch(redRoutes([], run({ run_attempt: 2 })));
+    const writeSummary = vi.fn();
+    const result = await reportMainHealth({ env: RETRY, logger, writeSummary, fetchImpl });
     expect(result).toMatchObject({ ran: true, action: 'created', syncFailed: false });
     expect(writes()).toHaveLength(1);
     const [create] = writes();
@@ -354,26 +388,34 @@ describe('reportMainHealth', () => {
     expect(writeSummary).toHaveBeenCalledWith(expect.stringContaining('#21 Break Windows'));
   });
 
-  it('updates the existing issue for a second red run instead of opening another', async () => {
-    const { fetchImpl, writes } = stubFetch(redRoutes([OPEN_ISSUE, { number: 5, title: 'unrelated' }]));
+  it('updates the existing issue when the first attempt of a newer run fails', async () => {
+    const previousRed = run({ id: 499, run_number: 9, run_attempt: 2, head_sha: BASE });
+    const { fetchImpl, writes } = stubFetch(redRoutes(
+      [{ ...OPEN_ISSUE, body: 'Run: https://github.com/example/repo/actions/runs/499' }],
+      run(),
+      [previousRed],
+    ));
     const result = await reportMainHealth({ env: ENV, logger, writeSummary: vi.fn(), fetchImpl });
     expect(result).toMatchObject({ action: 'updated', syncFailed: false });
     expect(writes().map(({ method, url }) => `${method} ${url.split('/repos/example/repo')[1]}`))
-      .toEqual(['PATCH /issues/77', 'POST /issues/77/comments']);
+      .toEqual(['POST /actions/runs/500/rerun-failed-jobs', 'PATCH /issues/77', 'POST /issues/77/comments']);
+    expect(writes()[2].body.body).toContain(`Still red at \`${HEAD.slice(0, 9)}\``);
   });
 
   it('ignores a pull request that happens to carry the title', async () => {
-    const { fetchImpl, writes } = stubFetch(redRoutes([{ ...OPEN_ISSUE, pull_request: {} }]));
-    const result = await reportMainHealth({ env: ENV, logger, writeSummary: vi.fn(), fetchImpl });
+    const { fetchImpl, writes } = stubFetch(redRoutes([{ ...OPEN_ISSUE, pull_request: {} }], run({ run_attempt: 2 })));
+    const result = await reportMainHealth({ env: RETRY, logger, writeSummary: vi.fn(), fetchImpl });
     expect(result.action).toBe('created');
     expect(writes()[0].method).toBe('POST');
   });
 
   it('closes the same run’s red alert after its retry goes green and records the recovery', async () => {
     const redBody = 'Failed jobs: Windows server unit tests\n\nCommit range: unknown';
-    const { fetchImpl, writes } = stubFetch(greenRoutes([{ ...OPEN_ISSUE, body: redBody }]));
+    const { fetchImpl, writes } = stubFetch(greenRoutes([{ ...OPEN_ISSUE, body: redBody }], { jobs: [
+      { name: 'Windows server unit tests (1/3)', conclusion: 'success', steps: [] },
+    ] }));
     const result = await reportMainHealth({
-      env: { ...ENV, CI_RUN_CONCLUSION: 'success' }, logger, writeSummary: vi.fn(), fetchImpl,
+      env: GREEN_RETRY, logger, writeSummary: vi.fn(), fetchImpl,
     });
     expect(result).toMatchObject({ action: 'closed', syncFailed: false });
     expect(writes()).toEqual([{
@@ -390,11 +432,21 @@ describe('reportMainHealth', () => {
   it('reports a sync failure when the green close update fails', async () => {
     const { fetchImpl, writes } = stubFetch(greenRoutes([{ ...OPEN_ISSUE, body: null }]), { writeStatus: 503 });
     const result = await reportMainHealth({
-      env: { ...ENV, CI_RUN_CONCLUSION: 'success' }, logger, writeSummary: vi.fn(), fetchImpl,
+      env: GREEN_RETRY, logger, writeSummary: vi.fn(), fetchImpl,
     });
     expect(result).toMatchObject({ action: 'closed', syncFailed: true });
     expect(writes().map(({ method }) => method)).toEqual(['PATCH']);
     expect(writes()[0].body.body).toBe(`Green again at \`${HEAD.slice(0, 9)}\`: https://github.com/example/repo/actions/runs/500`);
+  });
+
+  it('summarizes first-attempt failures when a rerun goes green without an open issue', async () => {
+    const { fetchImpl, writes } = stubFetch(greenRoutes([]));
+    const writeSummary = vi.fn();
+    const result = await reportMainHealth({ env: GREEN_RETRY, logger, writeSummary, fetchImpl });
+    const summary = 'Green on attempt 2. First-attempt failed jobs: Windows server unit tests (1/3).';
+    expect(result).toMatchObject({ action: 'none', report: summary, syncFailed: false });
+    expect(writeSummary.mock.calls).toEqual([[summary]]);
+    expect(writes()).toEqual([]);
   });
 
   it('does nothing on a green run when no issue is open', async () => {
@@ -436,8 +488,8 @@ describe('reportMainHealth', () => {
   });
 
   it('keeps an unreadable compare distinct while filing the current red alert', async () => {
-    const { fetchImpl, writes } = stubFetch({ ...redRoutes([]), [`/compare/${BASE}...${HEAD}`]: null });
-    const result = await reportMainHealth({ env: ENV, logger, writeSummary: vi.fn(), fetchImpl });
+    const { fetchImpl, writes } = stubFetch({ ...redRoutes([], run({ run_attempt: 2 })), [`/compare/${BASE}...${HEAD}`]: null });
+    const result = await reportMainHealth({ env: RETRY, logger, writeSummary: vi.fn(), fetchImpl });
     expect(result).toMatchObject({ action: 'created', syncFailed: false });
     expect(result.report).toContain('The commit range could not be read');
     expect(writes()[0].body.body).toContain(`${BASE}...${HEAD}`);

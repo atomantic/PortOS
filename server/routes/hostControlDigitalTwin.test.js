@@ -43,7 +43,7 @@ vi.mock('../services/instanceIdentity.js', () => ({
     id: 'example-peer', instanceId: 'example-instance', enabled: true, syncSecret: 'a'.repeat(32),
   }] })),
 }));
-vi.mock('../services/digital-twin.js', () => effects);
+vi.mock('../services/digitalTwin/digital-twin.js', () => effects);
 vi.mock('../services/twinEnrichment.js', () => evidence);
 vi.mock('../services/spotifyBrowserImport.js', () => spotify);
 

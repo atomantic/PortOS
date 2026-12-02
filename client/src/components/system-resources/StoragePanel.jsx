@@ -110,17 +110,17 @@ function StorageAreas({ areas }) {
               </div>
               <div className="shrink-0 text-sm font-semibold tabular-nums text-white">{storageSize(area.sizeBytes)}</div>
             </div>
-            <ProgressBar
-              className="mt-2"
-              track="borderMuted"
-              fillClassName="bg-gradient-to-r from-port-accent to-cyan-400"
-              percent={area.status === 'unavailable' || !Number.isFinite(area.sizeBytes)
-                ? null
-                : (area.sizeBytes / max) * 100}
-              indeterminateAnimation={false}
-              label={`${area.label} storage area size relative to largest known area`}
-              valueText={area.status === 'unavailable' || !Number.isFinite(area.sizeBytes) ? 'Unavailable' : undefined}
-            />
+            {area.status !== 'unavailable' && Number.isFinite(area.sizeBytes) && (
+              <ProgressBar
+                className="mt-2"
+                track="borderMuted"
+                fillClassName="bg-gradient-to-r from-port-accent to-cyan-400"
+                percent={(area.sizeBytes / max) * 100}
+                label={`${area.label} storage area size relative to largest known area`}
+                role="meter"
+                valueText={storageSize(area.sizeBytes)}
+              />
+            )}
             {area.managePath && (
               <Link to={area.managePath} className="mt-2 inline-block text-xs text-port-accent hover:text-port-accent/80">
                 Manage {area.label.toLowerCase()} →

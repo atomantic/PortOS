@@ -4,9 +4,10 @@
  * Use when: Showing media annotations + ownership.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { listMediaAnnotations, setMediaAnnotation } from '../services/apiImageVideo.js';
-import socket from '../services/socket';
+import { useSocketEvent } from './useSocketEvent';
+import { useSocketResource } from './useSocketResource';
 import toast from '../components/ui/Toast';
 import { sameJsonShape } from '../lib/sameJsonShape';
 import { useMediaHolders } from './useMediaHolders';
@@ -40,8 +41,16 @@ function enrichAll(raw) {
   return out;
 }
 
+const ANNOTATION_EVENTS = [];
+const EMPTY_ANNOTATIONS = {};
+
 export function useMediaAnnotations() {
-  const [annotations, setAnnotations] = useState({});
+  const { data, refetch, updateData } = useSocketResource(
+    async () => enrichAll((await listMediaAnnotations())?.annotations),
+    { events: ANNOTATION_EVENTS }
+  );
+  const annotations = data || EMPTY_ANNOTATIONS;
+  const setAnnotations = useCallback(update => updateData(previous => update(previous || EMPTY_ANNOTATIONS)), [updateData]);
   const holders = useMediaHolders();
   const usages = useMediaUsages();
   // Mirror the latest annotations in a ref so toggleStar can read prior state
@@ -51,42 +60,30 @@ export function useMediaAnnotations() {
   const annotationsRef = useRef(annotations);
   useEffect(() => { annotationsRef.current = annotations; }, [annotations]);
 
-  useEffect(() => {
-    let cancelled = false;
-    listMediaAnnotations().then(
-      (res) => { if (!cancelled) setAnnotations(enrichAll(res?.annotations)); },
-      () => { /* fallback to empty map — non-fatal */ },
-    );
-    return () => { cancelled = true; };
-  }, []);
-
   // Mirror server broadcasts so a note/star toggle in one view (or browser tab,
   // or a peer's machine via the sharing pipeline) shows up in every other open
   // consumer. The originator also receives this; the server entry is
   // authoritative and overrides the optimistic merge.
-  useEffect(() => {
-    const onUpdate = ({ key, entry }) => {
-      if (!key) return;
-      setAnnotations((prev) => {
-        const enriched = enrich(entry);
-        // Bail out when the broadcast carries nothing new: an identical entry
-        // (the originator re-receives its own write) or a delete of a key we
-        // never held. Returning `prev` lets React skip the re-render and the
-        // downstream MediaCard churn instead of allocating a fresh map.
-        if (enriched) {
-          if (sameJsonShape(prev[key], enriched)) return prev;
-        } else if (!(key in prev)) {
-          return prev;
-        }
-        const next = { ...prev };
-        if (enriched) next[key] = enriched;
-        else delete next[key];
-        return next;
-      });
-    };
-    socket.on('media:annotation:updated', onUpdate);
-    return () => socket.off('media:annotation:updated', onUpdate);
-  }, []);
+  useSocketEvent('media:annotation:updated', ({ key, entry }) => {
+    if (!key) return;
+    if (data === null) void refetch();
+    setAnnotations((prev) => {
+      const enriched = enrich(entry);
+      // Bail out when the broadcast carries nothing new: an identical entry
+      // (the originator re-receives its own write) or a delete of a key we
+      // never held. Returning `prev` lets React skip the re-render and the
+      // downstream MediaCard churn instead of allocating a fresh map.
+      if (enriched) {
+        if (sameJsonShape(prev[key], enriched)) return prev;
+      } else if (!(key in prev)) {
+        return prev;
+      }
+      const next = { ...prev };
+      if (enriched) next[key] = enriched;
+      else delete next[key];
+      return next;
+    });
+  });
 
   const updateAnnotation = useCallback(async (key, patch, { silent = false } = {}) => {
     // Snapshot prior state synchronously from the ref — state updaters in

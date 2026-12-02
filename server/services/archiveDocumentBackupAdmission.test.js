@@ -23,7 +23,7 @@ vi.mock('../lib/databaseMaintenanceJournal.js', async (importOriginal) => ({
 
 const { acquireBackupSnapshotCut } = await import('../lib/backupSnapshotBoundary.js');
 const { uploadGenome, deleteGenome } = await import('./genome.js');
-const { createDocument } = await import('./digital-twin-documents.js');
+const { createDocument } = await import('./digitalTwin/digital-twin-documents.js');
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 const snps = Array.from({ length: 120 }, (_, i) => `rs${1000 + i}\t1\t${100 + i}\tAA`).join('\n');

@@ -8,8 +8,8 @@
  * (from `.github/workflows/main-health.yml`, a `workflow_run` consumer, because
  * a workflow called by release.yml cannot hold `issues: write`): a red run writes
  * the failing jobs and the merges since the last GREEN run to the step summary and
- * creates or updates the one open "main is red" issue; a green run closes it; a
- * cancelled run (a newer push superseded it) changes nothing.
+ * retries failed jobs once before opening a "main is red" issue. A conclusive
+ * green run closes the open issue. A cancelled run changes nothing.
  *
  * CI run and job state must be readable before changing the alert. Compare
  * lookups are diagnostic and best-effort. An unreadable base
@@ -177,12 +177,16 @@ async function readNewerVerdict(run, target, fetchImpl, logger) {
   }
 }
 
-/** Whether a green run proved the complete primary plan (a generated-snapshot push is green without it); null when the jobs cannot be read. */
+/** Green failed-job reruns can inherit a successful server suite from an earlier attempt. */
 async function ranFullPlan(run, target, fetchImpl) {
-  const outcomes = await fetchRunJobOutcomes(fetchImpl, {
-    ...target, runId: String(run.id), runAttempt: run.run_attempt, timeoutMs: API_TIMEOUT_MS,
-  });
-  return outcomes ? outcomes.succeeded.some((name) => FULL_PLAN_EVIDENCE_JOB.test(name)) : null;
+  for (let runAttempt = run.run_attempt; runAttempt > 0; runAttempt -= 1) {
+    const outcomes = await fetchRunJobOutcomes(fetchImpl, {
+      ...target, runId: String(run.id), runAttempt, timeoutMs: API_TIMEOUT_MS,
+    });
+    if (!outcomes) return null;
+    if (outcomes.succeeded.some((name) => FULL_PLAN_EVIDENCE_JOB.test(name))) return true;
+  }
+  return false;
 }
 
 /**
@@ -236,13 +240,12 @@ async function findOpenMainRedIssue(target, fetchImpl, logger) {
   return null;
 }
 
-async function writeIssue(fetchImpl, target, logger, method, path, payload) {
+async function writeGithub(fetchImpl, target, logger, method, path, payload) {
   try {
     const response = await githubRequest(fetchImpl, `${target.repoPath}${path}`, target.token, {
       method,
       timeoutMs: API_TIMEOUT_MS,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      ...(payload && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }),
     });
     if (isSuccess(response)) return true;
     logger.error?.(`⚠️ ${method} ${path.replace(/\d+/g, 'N')} returned ${response?.status}`);
@@ -260,15 +263,15 @@ async function writeIssue(fetchImpl, target, logger, method, path, payload) {
 async function syncMainRedIssue({ existing, red, target, fetchImpl, logger, body, runUrl, head }) {
   if (red) {
     if (existing === null) {
-      const ok = await writeIssue(fetchImpl, target, logger, 'POST', '/issues', { title: MAIN_RED_TITLE, body, labels: MAIN_RED_LABELS });
+      const ok = await writeGithub(fetchImpl, target, logger, 'POST', '/issues', { title: MAIN_RED_TITLE, body, labels: MAIN_RED_LABELS });
       return { action: 'created', ok };
     }
-    const ok = await writeIssue(fetchImpl, target, logger, 'PATCH', `/issues/${existing.number}`, { body })
-      && await writeIssue(fetchImpl, target, logger, 'POST', `/issues/${existing.number}/comments`, { body: `Still red at \`${head.slice(0, 9)}\`: ${runUrl}` });
+    const ok = await writeGithub(fetchImpl, target, logger, 'PATCH', `/issues/${existing.number}`, { body })
+      && await writeGithub(fetchImpl, target, logger, 'POST', `/issues/${existing.number}/comments`, { body: `Still red at \`${head.slice(0, 9)}\`: ${runUrl}` });
     return { action: 'updated', ok };
   }
   const recovery = mainHealthRecoveryLine(head, runUrl);
-  const ok = await writeIssue(fetchImpl, target, logger, 'PATCH', `/issues/${existing.number}`, {
+  const ok = await writeGithub(fetchImpl, target, logger, 'PATCH', `/issues/${existing.number}`, {
     state: 'closed',
     state_reason: 'completed',
     body: existing.body ? `${existing.body}\n\n${recovery}` : recovery,
@@ -298,13 +301,14 @@ export async function reportMainHealth({
   const conclusion = String(env.CI_RUN_CONCLUSION || '').trim();
   const head = String(env.CI_RUN_SHA || '').trim();
   const runId = String(env.CI_RUN_ID || '').trim();
+  const runAttempt = Number(env.CI_RUN_ATTEMPT);
   const target = currentRunTargetFromEnv({ ...env, GITHUB_RUN_ID: runId });
   const red = RED_CONCLUSIONS.has(conclusion);
   if (env.CI_RUN_BRANCH !== 'main' || !MAIN_EVENTS.has(env.CI_RUN_EVENT) || (!red && conclusion !== 'success')) {
     logger.log(`⏭️ Main health skipped: ${env.CI_RUN_EVENT || 'unknown'} run on ${env.CI_RUN_BRANCH || 'unknown'} concluded ${conclusion || 'unknown'}.`);
     return { ran: false };
   }
-  if (!target || !HEX_SHA.test(head) || !/^\d+$/.test(runId)) {
+  if (!target || !HEX_SHA.test(head) || !positiveInteger(runAttempt)) {
     logger.log('⏭️ Main health skipped: no usable run environment.');
     return { ran: false };
   }
@@ -322,7 +326,7 @@ export async function reportMainHealth({
   if (!red) {
     existing = await findOpenMainRedIssue(target, fetchImpl, logger);
     if (existing === undefined) return syncFailure('the open issue list could not be read.');
-    if (existing === null) return noChange;
+    if (existing === null && runAttempt === 1) return noChange;
   }
 
   const runs = await readMainRuns(target, fetchImpl, logger);
@@ -334,9 +338,20 @@ export async function reportMainHealth({
   if (!current || String(current.id) !== runId || current.head_sha !== head || current.event !== env.CI_RUN_EVENT) {
     return syncFailure(`event run #${runId} could not be verified against main CI.`);
   }
-  if (current.status !== 'completed' || current.conclusion !== conclusion) {
+  if (current.run_attempt !== runAttempt || current.status !== 'completed' || current.conclusion !== conclusion) {
     logger.log(`⏭️ Main health skipped: event for run #${runId} no longer matches its current attempt.`);
     return noChange;
+  }
+
+  if (!red && existing === null) {
+    const first = await readRedJobs({ ...current, run_attempt: 1 }, target, fetchImpl);
+    const failures = first?.failed.map(({ name }) => name).join(', ');
+    let detail = 'First-attempt jobs could not be read.';
+    if (first) detail = failures ? `First-attempt failed jobs: ${failures}.` : 'No failed jobs identified on the first attempt.';
+    report = `Green on attempt ${runAttempt}. ${detail}`;
+    logger.log(report);
+    writeSummary(report);
+    return { ...noChange, report };
   }
 
   let issueBody = '';
@@ -384,6 +399,10 @@ export async function reportMainHealth({
     if (!outcomes) return syncFailure(`jobs for CI run #${runId} attempt ${current.run_attempt} could not be read.`);
     existing = await findOpenMainRedIssue(target, fetchImpl, logger);
     if (existing === undefined) return syncFailure('the open issue list could not be read.');
+    if (runAttempt === 1 && await writeGithub(fetchImpl, target, logger, 'POST', `/actions/runs/${runId}/rerun-failed-jobs`)) {
+      logger.log(`🔁 Requested a failed-job rerun for CI run #${runId}.`);
+      if (existing === null) return { ...noChange, report };
+    }
   }
 
   const fullPlan = red ? true : await ranFullPlan(current, target, fetchImpl);

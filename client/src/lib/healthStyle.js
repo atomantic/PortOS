@@ -29,8 +29,8 @@ export function pctTone(pct, warn, critical) {
   return 'text-port-success';
 }
 
-export function barTone(pct, warn, critical) {
-  if (pct >= critical) return 'bg-port-error';
-  if (pct >= warn) return 'bg-port-warning';
-  return 'bg-port-success';
+export function healthMeterTone(pct, warn, critical) {
+  if (pct >= critical) return 'error';
+  if (pct >= warn) return 'warning';
+  return 'success';
 }

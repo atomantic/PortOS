@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { Link } from '../../../lib/router/index.js';
 import { Activity, Clock, Hourglass, MessageSquare, Skull, Terminal } from '../../icons';
 import { formatDateTime, formatDurationMs, formatMonthDay, formatTimeOfDay, formatPercent } from '../../../utils/formatters';
@@ -161,14 +162,15 @@ export function AgentRuntimeStatus({
 export function AgentProgress({ inactive, durationEstimate, progress, remainingTime }) {
   return !inactive && durationEstimate && progress !== null && (
     <div className="mt-2">
-      <div className="h-1.5 bg-port-border rounded-full overflow-hidden">
-        <div
-          className={`h-full transition-all duration-1000 ease-linear ${
-            remainingTime?.isOvertime ? 'bg-yellow-500' : 'bg-port-accent'
-          }`}
-          style={{ width: `${Math.min(progress, 99)}%` }}
-        />
-      </div>
+      <ProgressBar
+        percent={Math.min(progress, 99)}
+        label="Estimated agent progress"
+        valueText={`${progress}%`}
+        tone={remainingTime?.isOvertime ? 'warning' : 'accent'}
+        track="border"
+        duration={1000}
+        fillClassName="ease-linear"
+      />
       <div className="flex justify-between mt-1.5 text-xs">
         <span className="text-gray-500">{progress}% complete</span>
         <AgentEtaLabel remainingTime={remainingTime} variant="footer" />
