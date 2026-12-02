@@ -106,8 +106,8 @@ export default function CodeAnimationGallery() {
     return { ...page, meta: page.counts };
   }, []);
   const gallery = usePagedCollection(fetchPage);
-  const { items, setItems, removeItem, reload, refreshFirst } = gallery;
-  useSocketSubscription('code-animation', { onResubscribe: reload });
+  const { items, setItems, removeItem, refreshFirst, replaceFirst } = gallery;
+  useSocketSubscription('code-animation', { onResubscribe: replaceFirst });
   useEffect(() => {
     const refresh = (event) => {
       if (event?.kind === 'deleted' && event.id) removeItem(event.id);
@@ -171,12 +171,12 @@ export default function CodeAnimationGallery() {
     toast.success(`Deleted ${item.title || 'the animation'}`);
   });
 
-  const counts = gallery.meta || { running: 0, completed: 0 };
+  const counts = gallery.meta;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-gray-400">
-          {formatCount(counts.completed, { fallback: '0' })} completed · {formatCount(counts.running, { fallback: '0' })} in progress
+          {formatCount(counts?.completed)} completed · {formatCount(counts?.running)} in progress
         </p>
         <Link
           to="/code-animation"
@@ -185,7 +185,6 @@ export default function CodeAnimationGallery() {
           <Sparkles className="h-4 w-4" /> New animation
         </Link>
       </div>
-      {!gallery.loaded && <p className="text-sm text-gray-500">Loading animations…</p>}
       {gallery.loaded && items.length === 0 && !gallery.error && (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-port-border p-10 text-center">
           <FileCode2 className="h-8 w-8 text-gray-600" aria-hidden="true" />

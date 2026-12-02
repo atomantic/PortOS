@@ -26,8 +26,12 @@ export default function PersonaMasterDetail({
     [fields, sections, portrait.imageKey],
   );
   const emptyForm = useMemo(() => Object.fromEntries(formKeys.map((key) => [key, ''])), [formKeys]);
-  const fetchRecords = useCallback(() => listRecords({ silent: true }), [listRecords]);
-  const { items: records, setItems: setRecords, state: listState, error: listError, retry: retryList } = useListResource(fetchRecords);
+  const fetchRecords = useCallback(async () => {
+    const list = await listRecords({ silent: true });
+    if (!Array.isArray(list)) throw new Error(`Invalid ${plural.toLowerCase()} list`);
+    return list;
+  }, [listRecords, plural]);
+  const { items: records, setItems: setRecords, state: listState, error: listError, retry: retryList } = useListResource(fetchRecords, { retainOnRetry: true });
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
   const { isConfirming: isConfirmingDelete, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
@@ -202,11 +206,15 @@ export default function PersonaMasterDetail({
 
       <div className="grid grid-cols-1 md:grid-cols-[260px_1fr] gap-4">
         <div className="bg-port-card border border-port-border rounded-lg p-2">
-          {loading ? (
+          {listState === 'ready' && records.length > 0 && (
+            <button type="button" onClick={retryList} className="mb-2 min-h-[32px] rounded border border-port-border px-2 text-xs text-port-accent hover:text-white">
+              Refresh {plural.toLowerCase()}
+            </button>
+          )}
+          {listState === 'error' && <ListLoadError what={plural.toLowerCase()} error={listError} onRetry={retryList} />}
+          {loading && records.length === 0 ? (
             <div className="text-sm p-2"><BrailleSpinner text="Loading…" /></div>
-          ) : listState === 'error' ? (
-            <ListLoadError what={plural.toLowerCase()} error={listError} onRetry={retryList} />
-          ) : records.length === 0 ? (
+          ) : records.length === 0 ? listState === 'ready' && (
             <div className="text-gray-500 text-sm p-2">
               No {plural.toLowerCase()} yet.{' '}
               <button type="button" onClick={() => navigate(`${basePath}/new`)} className="text-port-accent hover:underline">New {singular}</button>
@@ -237,7 +245,7 @@ export default function PersonaMasterDetail({
             </div>
           ) : !isCreate && !selected ? (
             <div className="text-gray-500 text-sm">
-              {records.length === 0 ? (
+              {records.length === 0 ? listState === 'ready' && (
                 <>
                   <p>Create your first {singular.toLowerCase()} to get started.</p>
                   <CreateButton singular={singular} onClick={() => navigate(`${basePath}/new`)} />

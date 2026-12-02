@@ -350,14 +350,14 @@ export default function LibraryPane({
       {paging && (
         <>
           <p className="px-2 text-xs text-port-text-muted">
-            {formatCount(works.length)} works loaded
+            {formatCount(paging.loaded ? works.length : null)} works loaded
           </p>
           <InfiniteScrollFooter
             autoLoad={false}
             hasMore={paging.hasMore}
             loading={paging.loading}
             error={paging.error}
-            onLoadMore={paging.error?.code === 'CURSOR_EXPIRED' ? paging.reload : paging.loadMore}
+            onLoadMore={paging.error?.code === 'CURSOR_EXPIRED' ? paging.replaceFirst : paging.loadMore}
             label="Load more works"
           />
         </>

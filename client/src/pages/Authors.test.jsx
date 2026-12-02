@@ -5,8 +5,8 @@ import Authors from './Authors';
 
 // Selection is URL-driven (`/authors/:authorId`, `/authors/new`), so mount the
 // page inside a router exposing those routes; navigation drives the editor.
-const renderAuthors = () => render(
-  <MemoryRouter initialEntries={['/authors']}>
+const renderAuthors = (path = '/authors') => render(
+  <MemoryRouter initialEntries={[path]}>
     <Routes>
       <Route path="/authors" element={<Authors />} />
       <Route path="/authors/:authorId" element={<Authors />} />
@@ -238,10 +238,29 @@ describe('Authors failed list read', () => {
       .mockRejectedValueOnce(new Error('503 down'))
       .mockResolvedValue([{ id: 'a1', name: 'Example Author' }]);
     renderAuthors();
+    expect(screen.getByLabelText('Loading…')).toBeInTheDocument();
+    expect(screen.queryByText(/Create your first author/)).toBeNull();
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load authors');
-    expect(screen.queryByText(/No authors yet/)).toBeNull();
+    expect(screen.queryByText(/No authors yet|Create your first author/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Example Author')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
+});
+
+it('shows the first-author prompt after an empty read', async () => {
+  listAuthors.mockReset().mockResolvedValue([]);
+  renderAuthors();
+  expect(await screen.findByText(/Create your first author/)).toBeInTheDocument();
+});
+
+it('keeps the selected author and list visible after a failed refresh', async () => {
+  listAuthors.mockReset().mockResolvedValueOnce([{ id: 'a1', name: 'Example Author' }])
+    .mockRejectedValueOnce(new Error('offline'));
+  renderAuthors('/authors/a1');
+  expect(await screen.findByDisplayValue('Example Author')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh authors' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('offline');
+  expect(screen.getByDisplayValue('Example Author')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Example Author' })).toBeInTheDocument();
 });

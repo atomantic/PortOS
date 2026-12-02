@@ -347,7 +347,10 @@ describe('the honest empty state (A11Y-3)', () => {
     api.getBeeperNetworks.mockResolvedValue({ networks: [NINE_NETWORKS[0]] });
     api.getBeeperConversations.mockRejectedValue(new Error('Could not load conversations'));
     renderTab();
-    await screen.findByText('Nothing here');
+    expect(screen.getByText('Loading conversations…')).toBeInTheDocument();
+    expect(screen.queryByText('Nothing here')).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.queryByText('Nothing here')).toBeNull();
     expect(screen.queryByText(/network.*mirrored/i)).toBeNull();
     expect(screen.queryByText(/often correct rather than broken/)).toBeNull();
     expect(screen.queryByText(/nothing is mirrored yet/i)).toBeNull();
@@ -467,7 +470,7 @@ describe('the conversation list error banner is announced', () => {
     api.getBeeperConversations.mockRejectedValue(new Error('Could not load conversations'));
     renderTab();
 
-    expect(await screen.findByText('Could not load conversations')).toHaveAttribute('role', 'alert');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load conversations');
   });
 });
 

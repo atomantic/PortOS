@@ -28,7 +28,9 @@ describe('FeatureAgents list loading', () => {
     getFeatureAgents.mockRejectedValueOnce(new Error('503'));
     renderPage();
 
+    expect(screen.queryByText(/total runs/)).toBeNull();
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load feature agents');
+    expect(screen.queryByText(/total runs/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(screen.queryByText('No Feature Agents')).toBeNull();
     expect(screen.getByRole('link', { name: 'New Agent' })).toBeInTheDocument();
@@ -41,6 +43,7 @@ describe('FeatureAgents list loading', () => {
     renderPage();
 
     expect(await screen.findByText('No Feature Agents')).toBeInTheDocument();
+    expect(screen.getByText('0 agents · 0 active · 0 total runs')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Create Feature Agent/ })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -58,6 +61,7 @@ describe('FeatureAgents list loading', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load feature agents');
     expect(screen.getByText('Example Agent')).toBeInTheDocument();
+    expect(screen.getByText('1 agent · 1 active · 0 total runs')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();
   });

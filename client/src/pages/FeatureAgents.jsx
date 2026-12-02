@@ -87,7 +87,7 @@ export default function FeatureAgents() {
       <PageHeader
         icon={Wand2}
         title="Feature Agents"
-        subtitle={`${formatCount(agents.length)} agent${agents.length !== 1 ? 's' : ''} · ${formatCount(activeCount)} active · ${formatCount(totalRuns)} total ${totalRuns === 1 ? 'run' : 'runs'}`}
+        subtitle={data == null ? undefined : `${formatCount(agents.length)} agent${agents.length !== 1 ? 's' : ''} · ${formatCount(activeCount)} active · ${formatCount(totalRuns)} total ${totalRuns === 1 ? 'run' : 'runs'}`}
         actions={
           <>
             <button
@@ -110,7 +110,7 @@ export default function FeatureAgents() {
       />
 
       <div className="flex-1 overflow-auto p-6">
-        {loading ? (
+        {loading && data == null ? (
           <PageSkeleton
             header="none"
             label="Loading agents"

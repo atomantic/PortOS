@@ -29,6 +29,7 @@ const renderAt = async (path) => {
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
+        <Route path="/music/artists" element={<ArtistsManager />} />
         <Route path="/music/artists/:id" element={<ArtistsManager />} />
       </Routes>
     </MemoryRouter>,
@@ -41,6 +42,20 @@ beforeEach(() => {
   listArtists.mockResolvedValue([LEGACY]);
 });
 afterEach(cleanup);
+
+it('shows the first-artist prompt only after Retry returns an empty list', async () => {
+  let rejectRead;
+  listArtists.mockReturnValueOnce(new Promise((_, reject) => { rejectRead = reject; }))
+    .mockResolvedValueOnce([]);
+  await renderAt('/music/artists');
+  expect(screen.getByLabelText('Loading…')).toBeInTheDocument();
+  expect(screen.queryByText(/Create your first artist/)).toBeNull();
+  await act(async () => { rejectRead(new Error('offline')); });
+  expect(screen.getByRole('alert')).toHaveTextContent('Could not load artists');
+  expect(screen.queryByText(/Create your first artist/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText(/Create your first artist/)).toBeInTheDocument();
+});
 
 describe('<ArtistsManager> press & submission profile', () => {
   it('edits a bio on an older artist, saves it with the record, then copies the saved profile', async () => {
