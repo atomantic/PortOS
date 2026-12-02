@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 const storage = vi.hoisted(() => ({
   isTestRunner: true,
@@ -25,11 +26,9 @@ vi.mock('../lib/pgFileFacade.js', async (importOriginal) => ({
 }));
 vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
-  return {
-    ...actual,
-    PATHS: { ...actual.PATHS, data: '/tmp/portos-issue-21251/data', meatspace: '/tmp/portos-issue-21251/data/meatspace' },
-    readJSONFile: vi.fn(async (_path, defaultValue) => defaultValue),
-  };
+  return makePathsProxy({ ...actual, readJSONFile: vi.fn(async (_path, defaultValue) => defaultValue) }, {
+    dataRoot: () => lazyTempDataRoot('portos-post-history-routes-'),
+  });
 });
 vi.mock('../services/userTimezone.js', () => ({ getUserTimezone: vi.fn(async () => 'UTC') }));
 
@@ -54,6 +53,7 @@ const historyQueryCounts = () => ({
 });
 
 describe('POST history route snapshot integration', () => {
+  afterAll(cleanupTempDataRoots);
   afterEach(() => vi.useRealTimers());
 
   it('matches the legacy service responses and reads a fresh snapshot once per history route', async () => {
@@ -103,7 +103,7 @@ describe('POST history route snapshot integration', () => {
       storage.queries = [];
       const response = await request(app).get(`/api/meatspace/post${path}`);
       expect(response.status, path).toBe(200);
-      expect(response.body, path).toEqual(legacy.get(path));
+      expect(response.text, path).toBe(JSON.stringify(legacy.get(path)));
       const reads = historyQueryCounts();
       const readsHistory = !['/morse/progress', '/drill-cache/status'].includes(path);
       expect(reads).toEqual({ postRuns: readsHistory ? 1 : 0, postAttempts: readsHistory ? 1 : 0 });
