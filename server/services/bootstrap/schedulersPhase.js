@@ -4,7 +4,7 @@ import { startIdleReaper } from '../../lib/managedDaemon.js';
 import { armCommissionScheduler } from '../bootstrapSequence.js';
 import { startBackupScheduler } from '../backupScheduler.js';
 import { startAutoUpdateScheduler } from '../autoUpdateScheduler.js';
-import { startPrivacyRecheckScheduler } from '../privacyRecheckScheduler.js';
+import { startPrivacyRecheckScheduler } from '../privacy/privacyRecheckScheduler.js';
 import { startQuotaBurnScheduler } from '../quotaBurnRunner.js';
 import { startMaintenanceRunScheduler } from '../maintenanceRun.js';
 import { startNotificationResolveListener } from '../github/githubNotificationResolveTask.js';

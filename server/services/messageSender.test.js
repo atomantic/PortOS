@@ -110,7 +110,7 @@ describe('draft send workflow', () => {
     });
     const sending = sendDraft('in-flight');
     await started.promise;
-    const { eraseCaseDrafts } = await import('./privacyDraftErasure.js');
+    const { eraseCaseDrafts } = await import('./privacy/privacyDraftErasure.js');
     await eraseCaseDrafts('case');
     const erased = await getDraft('in-flight');
     expect(erased).toMatchObject({ status: 'sending', privacyErased: true, to: [] });
@@ -344,7 +344,7 @@ describe('interrupted send reconciliation', () => {
   it('recovers an erased send lease after restart without reopening its content', async () => {
     vi.resetModules();
     const original = await import('./messageDrafts.js');
-    const { eraseSubjectDrafts } = await import('./privacyDraftErasure.js');
+    const { eraseSubjectDrafts } = await import('./privacy/privacyDraftErasure.js');
     seed({ id: 'interrupted', generatedBy: 'privacy-change', privacyMeta: { subjectId: 'subject' } });
     const { sendAttemptId } = await original.claimDraftForSend('interrupted');
     await eraseSubjectDrafts('subject');

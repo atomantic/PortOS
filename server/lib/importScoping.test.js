@@ -235,7 +235,7 @@ const SELECTION_CUTS = [
     'rewinds peer cursors through the syncCursors.js leaf'],
   ['services/dataSync.js', 'services/sharing/peerSync.js',
     'reads outbound coverage from sharing/peerOutboundCoverage.js'],
-  ['services/privacyVault.js', 'services/privacyScan.js',
+  ['services/privacy/privacyVault.js', 'services/privacy/privacyScan.js',
     'parses addresses with lib/cityState.js'],
   ['services/runner.js', 'services/agent/agentCliSpawning.js',
     'reads Claude settings from lib/claudeSettingsEnv.js'],

@@ -1,7 +1,7 @@
 /**
  * Dependency-free RFC 6238 TOTP / RFC 4226 HOTP codes, RFC 4648 Base32 decoding and `otpauth://totp` setup-key parsing.
  *
- * The website-login vault (`services/privacyWebsiteLogins.js`) stores the parsed
+ * The website-login vault (`services/privacy/privacyWebsiteLogins.js`) stores the parsed
  * config returned by `parseTotpSetupKey` inside the encrypted payload, and the
  * model-blind browser fill (`services/browserVaultFill.js`) calls `generateTotp`
  * at fill time, so neither the seed nor a code ever has to leave the host process.

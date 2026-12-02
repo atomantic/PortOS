@@ -8,7 +8,7 @@ import { renderTraitBlendDirective } from '../../lib/personaTraitBlend.js';
 import { clampText, fenceBlock, frameAuthoritativeContext, TRUNCATED_TEXT_MARKER, UNTRUSTED_REFERENCE_NOTICE } from '../../lib/promptFencing.js';
 import { sha256Text } from '../../lib/fileCore.js';
 import { DIGITAL_TWIN_REFERENCE_LABEL } from '../../lib/privacyPrompt.js';
-import { getPrivacyTwinContext } from '../privacyTwinContext.js';
+import { getPrivacyTwinContext } from '../privacy/privacyTwinContext.js';
 
 // Twin document markdown is re-read on every agent prompt build
 // (getDigitalTwinForPrompt runs per prompt, per twin test). These files rarely

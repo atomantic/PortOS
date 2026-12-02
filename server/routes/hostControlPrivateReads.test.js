@@ -50,36 +50,36 @@ vi.mock('../services/settings.js', () => ({
 vi.mock('../services/instanceIdentity.js', () => ({
   loadData: vi.fn(async () => ({ peers: [peer] })),
 }));
-vi.mock('../services/privacyBrokers.js', () => ({
+vi.mock('../services/privacy/privacyBrokers.js', () => ({
   listBrokerCases: reads.listBrokerCases,
   getScanStatus: reads.getScanStatus,
   revealCaseEvidence: reads.revealCaseEvidence,
 }));
-vi.mock('../services/privacyOptOut.js', () => ({ getOptOutDigest: reads.getOptOutDigest }));
+vi.mock('../services/privacy/privacyOptOut.js', () => ({ getOptOutDigest: reads.getOptOutDigest }));
 vi.mock('../services/cos/cosAgentStorage.js', () => ({ getAgentRecordingDownload: reads.getAgentRecordingDownload }));
-vi.mock('../services/privacySubjects.js', () => ({
+vi.mock('../services/privacy/privacySubjects.js', () => ({
   listSubjects: reads.listSubjects,
   getSubject: reads.getSubject,
   assertSubject: reads.assertSubject,
   listSubjectConsents: reads.listSubjectConsents,
 }));
-vi.mock('../services/privacyVault.js', () => ({
+vi.mock('../services/privacy/privacyVault.js', () => ({
   getVaultStatus: reads.getVaultStatus,
   listVaultRecords: reads.listVaultRecords,
   getVaultRecord: reads.getVaultRecord,
 }));
-vi.mock('../services/privacyWebsiteLogins.js', () => ({
+vi.mock('../services/privacy/privacyWebsiteLogins.js', () => ({
   listWebsiteLogins: reads.listWebsiteLogins,
 }));
-vi.mock('../services/privacyOrgs.js', () => ({
+vi.mock('../services/privacy/privacyOrgs.js', () => ({
   listOrgs: reads.listOrgs,
   getOrgsBySocialAccounts: reads.getOrgsBySocialAccounts,
   getOrg: reads.getOrg,
   getHoldingsForOrg: reads.getHoldingsForOrg,
 }));
-vi.mock('../services/privacyScan.js', () => ({}));
-vi.mock('../services/privacyRecheckScheduler.js', () => ({}));
-vi.mock('../services/privacyChanges.js', () => ({
+vi.mock('../services/privacy/privacyScan.js', () => ({}));
+vi.mock('../services/privacy/privacyRecheckScheduler.js', () => ({}));
+vi.mock('../services/privacy/privacyChanges.js', () => ({
   listChangeEvents: reads.listChangeEvents,
   getChange: reads.getChange,
 }));

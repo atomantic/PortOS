@@ -15,7 +15,7 @@ const loadMeta = vi.fn();
 const getPrivacyTwinContext = vi.fn();
 
 vi.mock('./digital-twin-meta.js', () => ({ loadMeta: (...a) => loadMeta(...a) }));
-vi.mock('../privacyTwinContext.js', () => ({ getPrivacyTwinContext: (...a) => getPrivacyTwinContext(...a) }));
+vi.mock('../privacy/privacyTwinContext.js', () => ({ getPrivacyTwinContext: (...a) => getPrivacyTwinContext(...a) }));
 
 const { getActiveTwinBriefing, getDigitalTwinContextWithDocs, getDigitalTwinForPrompt } = await import('./digital-twin-context.js');
 

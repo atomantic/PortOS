@@ -190,7 +190,7 @@ export const EXPOSURE_MAP_STATES = [
 // render from this table, so the rule lives in ONE place. Legality is NOT
 // hardcoded here: `manualCaseActions()` filters each entry against the case's
 // server-supplied `allowedTransitions` (derived from STATE_TRANSITIONS in
-// server/services/privacyBrokers.js), so the UI structurally cannot offer an
+// server/services/privacy/privacyBrokers.js), so the UI structurally cannot offer an
 // illegal transition or drift from the server. e.g. a blocked case's positive
 // outcome is "I'm listed" (→ found); blocked → submitted is not legal and the
 // server list simply never contains `submitted`, so it can never render.

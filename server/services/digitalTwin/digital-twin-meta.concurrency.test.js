@@ -47,7 +47,7 @@ vi.mock('../promptService.js', () => ({
   }
 }));
 const getPrivacyTwinContext = vi.hoisted(() => vi.fn().mockResolvedValue('# Identity Facts (Privacy Vault)\n- Legal name: Skylar Example'));
-vi.mock('../privacyTwinContext.js', () => ({ getPrivacyTwinContext }));
+vi.mock('../privacy/privacyTwinContext.js', () => ({ getPrivacyTwinContext }));
 
 const { createDocument, updateDocument, deleteDocument } = await import('./digital-twin-documents.js');
 const { createPersona, deletePersona } = await import('./digital-twin-personas.js');

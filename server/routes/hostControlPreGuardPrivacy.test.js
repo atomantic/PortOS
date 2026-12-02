@@ -31,16 +31,16 @@ vi.mock('../services/settings.js', () => ({
   getSettings: vi.fn(async () => ({})),
   updateSettingsWith: vi.fn(),
 }));
-vi.mock('../services/privacyTwinHistory.js', () => ({ cleanHistoricalTwinArtifacts: effects.history }));
-vi.mock('../services/privacyScan.js', () => ({ runScanPass: effects.scan }));
-vi.mock('../services/privacyOptOut.js', () => ({}));
-vi.mock('../services/privacyRecheckScheduler.js', () => ({}));
-vi.mock('../services/privacySubjects.js', () => ({}));
-vi.mock('../services/privacyVault.js', () => ({}));
-vi.mock('../services/privacyWebsiteLogins.js', () => ({}));
-vi.mock('../services/privacyOrgs.js', () => ({}));
-vi.mock('../services/privacyBrokers.js', () => ({}));
-vi.mock('../services/privacyChanges.js', () => ({}));
+vi.mock('../services/privacy/privacyTwinHistory.js', () => ({ cleanHistoricalTwinArtifacts: effects.history }));
+vi.mock('../services/privacy/privacyScan.js', () => ({ runScanPass: effects.scan }));
+vi.mock('../services/privacy/privacyOptOut.js', () => ({}));
+vi.mock('../services/privacy/privacyRecheckScheduler.js', () => ({}));
+vi.mock('../services/privacy/privacySubjects.js', () => ({}));
+vi.mock('../services/privacy/privacyVault.js', () => ({}));
+vi.mock('../services/privacy/privacyWebsiteLogins.js', () => ({}));
+vi.mock('../services/privacy/privacyOrgs.js', () => ({}));
+vi.mock('../services/privacy/privacyBrokers.js', () => ({}));
+vi.mock('../services/privacy/privacyChanges.js', () => ({}));
 vi.mock('../services/youtubeSync.js', () => ({ runSync: effects.youtubeSync, checkSetup: effects.youtubeSetupCheck }));
 vi.mock('../services/youtubePlaylists.js', () => ({}));
 vi.mock('../services/goalCalendarScheduler.js', () => ({ rescheduleTimeBlocks: effects.rescheduleGoal }));
