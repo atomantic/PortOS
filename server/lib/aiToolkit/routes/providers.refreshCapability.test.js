@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import express, { Router } from '../../http/index.js';
+import express from '../../http/index.js';
+import { toolkitRouteOptions } from './testRouteOptions.js';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from '../../testHelper.js';
-import { asyncHandler, errorMiddleware, ServerError } from '../../errorHandler.js';
+import { errorMiddleware } from '../../errorHandler.js';
 import { createProviderService } from '../providers.js';
 import { createProvidersRoutes } from './providers.js';
 
@@ -28,7 +29,7 @@ describe('#3620: providers route decorates canRefreshModels without persisting i
     const service = createProviderService({ dataDir });
     app = express();
     app.use(express.json());
-    app.use('/api/providers', createProvidersRoutes(service, { Router, asyncHandler, ServerError }));
+    app.use('/api/providers', createProvidersRoutes(service, toolkitRouteOptions));
     app.use(errorMiddleware);
   });
 

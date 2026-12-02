@@ -1,6 +1,6 @@
 # AI Toolkit (`server/lib/aiToolkit/`)
 
-Keep the vendored toolkit self-contained. **Never import out to another PortOS module.** Resolve host inputs outside this tree and pass them as data. Keep the public barrel documented and keep lightweight callers on leaf imports.
+The toolkit may import from `server/lib`. Inject dependencies on `server/services`, `server/routes` and `server/sockets` through `createAIToolkit` instead of importing them. Keep the public barrel documented and keep lightweight callers on leaf imports.
 
 ## Providers and model access
 

@@ -13,7 +13,17 @@ import { commandBasename } from '../aiToolkit/internal/commandBasename.js';
 import { CURSOR_TUI_ID, isCursorCommand } from '../aiToolkit/internal/cursor.js';
 import { isPiCommand } from '../aiToolkit/internal/pi.js';
 import { extractBakedModel } from '../aiToolkit/internal/bakedModel.js';
+import {
+  CLAUDE_EFFORT_LEVELS,
+  CODEX_EFFORT_LEVELS,
+  CODEX_ULTRA_EFFORT_LEVELS,
+  ANTIGRAVITY_EFFORT_LEVELS,
+  CURSOR_EFFORT_LEVELS,
+  GROK_EFFORT_LEVELS,
+  EFFORT_LEVELS,
+} from './providerEffortLevels.js';
 
+export { CLAUDE_EFFORT_LEVELS, CODEX_EFFORT_LEVELS, CODEX_ULTRA_EFFORT_LEVELS, ANTIGRAVITY_EFFORT_LEVELS, CURSOR_EFFORT_LEVELS, GROK_EFFORT_LEVELS, EFFORT_LEVELS };
 export { ANTIGRAVITY_CONFIGURED_DEFAULT, CODEX_CONFIGURED_DEFAULT, commandBasename };
 
 // Legacy opt-in sentinel: shipped Grok Build providers now pin a concrete model so displayed
@@ -69,10 +79,6 @@ export const resolveCliModel = (model) => isConfiguredDefaultModel(model) ? null
 // model_reasoning_effort=<level>`) all accept a per-invocation override of how hard the model
 // thinks.
 
-export const CLAUDE_EFFORT_LEVELS = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']);
-export const CODEX_EFFORT_LEVELS = Object.freeze(['minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
-export const CODEX_ULTRA_EFFORT_LEVELS = Object.freeze([...CODEX_EFFORT_LEVELS, 'ultra']);
-export const ANTIGRAVITY_EFFORT_LEVELS = Object.freeze(['low', 'medium', 'high', 'xhigh']);
 // Preserve older CLI defaults when no concrete catalog/model proves xhigh support.
 const ANTIGRAVITY_FALLBACK_EFFORT_LEVELS = Object.freeze(['low', 'medium', 'high']);
 // OpenCode forwards this narrow OpenAI-compatible ladder as `reasoningEffort` to whichever local
@@ -96,19 +102,6 @@ export function opencodeEffortLevelsForModel(model) {
   if (!id) return OPENCODE_LOCAL_EFFORT_LEVELS;
   return OPENCODE_MODEL_EFFORT_LEVELS.find(([re]) => re.test(id))?.[1] ?? OPENCODE_LOCAL_EFFORT_LEVELS;
 }
-
-// Cursor Agent's ladder.
-export const CURSOR_EFFORT_LEVELS = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']);
-// Grok Build CLI.
-export const GROK_EFFORT_LEVELS = Object.freeze(['low', 'medium', 'high', 'xhigh']);
-
-/** Union of every accepted effort value across effort-capable CLIs, low→high. */
-export const EFFORT_LEVELS = Object.freeze([...new Set([
-  ...CODEX_ULTRA_EFFORT_LEVELS,
-  ...CLAUDE_EFFORT_LEVELS,
-  ...ANTIGRAVITY_EFFORT_LEVELS,
-  ...CURSOR_EFFORT_LEVELS,
-])]);
 
 const CODEX_ULTRA_MODELS = new Set(['gpt-5.6', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6.2-astra']);
 
@@ -385,9 +378,6 @@ export function effortLevelsForProvider(provider, model = null) {
 /** Pi's reasoning ladder (`pi --effort`). */
 const PI_EFFORT_LEVELS = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']);
 
-// Every effort value any CLI accepts, ordered weakest→strongest.
-const EFFORT_RANK = Object.freeze(['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
-
 /**
  * Resolve a stored effort override to the value the provider's CLI actually accepts, or null when
  * the flag should be omitted entirely (no override set, provider has no effort control, or the
@@ -412,12 +402,12 @@ export function resolveCliEffort(effort, provider, model = null) {
 export function clampEffortToLadder(effort, levels) {
   if (!effort || !levels) return null;
   if (levels.includes(effort)) return effort;
-  const requested = EFFORT_RANK.indexOf(effort);
+  const requested = EFFORT_LEVELS.indexOf(effort);
   if (requested === -1) return null; // not an effort value at all
-  const supported = levels.map(l => EFFORT_RANK.indexOf(l)).filter(i => i !== -1).sort((a, b) => a - b);
+  const supported = levels.map(l => EFFORT_LEVELS.indexOf(l)).filter(i => i !== -1).sort((a, b) => a - b);
   if (supported.length === 0) return null;
   const below = supported.filter(i => i < requested);
-  return EFFORT_RANK[below.length ? below[below.length - 1] : supported[0]];
+  return EFFORT_LEVELS[below.length ? below[below.length - 1] : supported[0]];
 }
 
 // Codex's config key (set via `-c <key>=<value>`) that carries the reasoning effort.

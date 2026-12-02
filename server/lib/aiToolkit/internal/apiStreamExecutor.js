@@ -312,8 +312,7 @@ export function createApiStreamExecutor({
       // from NIM — `nvidia/nemotron-3.5-lightning-30b-a3b` sends 126 of 128
       // frames as `reasoning_content` — so the fallback below never fired and
       // a cut-off run reported `outputSize: 0`, indistinguishable from a
-      // provider that answered nothing at all. Restated rather than imported
-      // because this directory stays self-contained — see ../AGENTS.md.
+      // provider that answered nothing at all.
       const reasoningDelta = delta?.reasoning || delta?.reasoning_content || delta?.thinking;
       if (reasoningDelta) {
         reasoning += reasoningDelta;

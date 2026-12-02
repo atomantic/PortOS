@@ -1,6 +1,6 @@
 /** Resolve the requested provider and publish the initial run artifacts. */
 import { resolveExecutionOptions, executionOptionsError } from './executionOptions.js';
-import { atomicWrite } from './atomicWrite.js';
+import { atomicWrite } from '../../fileCore.js';
 import { randomUUID } from 'crypto';
 import { mkdir } from 'fs/promises';
 import { join } from 'path';

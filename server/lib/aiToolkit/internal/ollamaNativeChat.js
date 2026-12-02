@@ -19,8 +19,6 @@ import { isOllamaBackedProvider, ollamaBaseFromProvider } from './ollamaBacked.j
  * reshapes each frame into the OpenAI chunk the runner's reader already
  * consumes, so cancellation, stall bounds, reasoning salvage and finalization
  * are shared with the `/v1` path rather than restated.
- *
- * Self-contained like the rest of this directory (see ../AGENTS.md).
  */
 
 /** The configured window as a positive integer, or `null`. */

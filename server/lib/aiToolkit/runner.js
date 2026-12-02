@@ -3,7 +3,7 @@ import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { ERROR_CATEGORIES } from './errorDetection.js';
 import { createApiStreamExecutor } from './internal/apiStreamExecutor.js';
-import { createCliExecutor, killProcessTree } from './internal/cliExecutor.js';
+import { killProcessTree } from '../bufferedSpawn.js';
 import { createRunFactory } from './internal/createRun.js';
 import { createRunStore, safeJsonParse } from './internal/runStore.js';
 
@@ -15,7 +15,6 @@ export function createRunnerService(config = {}) {
     providerService,
     providerStatusService = null,
     hooks = {},
-    // Host-owned file-plus-record boundary; standalone toolkit has no coordinator.
     withAssetPublication = work => work(),
     redactStoredPrompt = prompt => prompt,
     maxConcurrentRuns: _maxConcurrentRuns = 5
@@ -24,15 +23,9 @@ export function createRunnerService(config = {}) {
   const runsPath = join(dataDir, runsDir);
   const activeRuns = new Map();
 
-  // ── Declared extension points ────────────────────────────────────────────
-  // PortOS supplies a CLI runner that knows per-CLI argv conventions (Codex
-  // `exec -`, Antigravity `agy --print`, Claude Code `-p -`) and a TUI runner
-  // the toolkit has no built-in for. Rather than reaching into private props
-  // from server/index.js, the host registers them via setCliRunner/setTuiRunner.
-  // Externally-spawned runs (the host owns their child process / pty) are tracked
-  // in `externalRuns` so the toolkit's stopRun/isRunActive/deleteRun see them.
-  // See server/lib/aiToolkit/AGENTS.md (override contract).
-  let cliRunnerOverride = null;
+  // PortOS registers its CLI and TUI executors before mounting routes.
+  // The external registry lets the toolkit stop host-owned children and PTYs.
+  let cliRunner = null;
   const externalRuns = new Map();
   // A host runner sees only the child/PTY exit event. Remember when that exit
   // was initiated through stopRun so it can distinguish a user cancellation
@@ -80,17 +73,14 @@ export function createRunnerService(config = {}) {
 
   const store = createRunStore({ runsPath, withAssetPublication });
   const execution = { runsPath, patchRunMetadata: store.patchRunMetadata, activeRuns, hooks, handleProviderError, withAssetPublication };
-  const executeCli = createCliExecutor(execution);
   const service = {
     // ── Extension-point setters / external-run registry ──────────────────
-    // Register a host CLI runner. Pass `null` to revert to the toolkit's
-    // built-in executeCliRun. The override receives the same args the built-in
-    // would and must return the runId.
+    // Clear the registered CLI runner by passing null.
     setCliRunner(fn) {
       if (fn != null && typeof fn !== 'function') {
         throw new Error('setCliRunner expects a function or null');
       }
-      cliRunnerOverride = fn;
+      cliRunner = fn;
     },
     // Register a host TUI runner. The toolkit has no built-in TUI executor, so
     // the runs router gates on `typeof runnerService.executeTuiRun === 'function'`.
@@ -127,7 +117,8 @@ export function createRunnerService(config = {}) {
       unregisterExternalRun: runId => service.unregisterExternalRun(runId),
     }),
     async executeCliRun(opts) {
-      return cliRunnerOverride ? cliRunnerOverride(opts) : executeCli(opts);
+      if (!cliRunner) throw new Error('No CLI runner registered with the AI toolkit');
+      return cliRunner(opts);
     },
     executeApiRun: createApiStreamExecutor({
       ...execution, screenshotsDir, activeStopRequests, providerStatusService, consumeActiveStop,
@@ -147,18 +138,9 @@ export function createRunnerService(config = {}) {
       const active = activeRuns.get(runId);
       if (!active) return false;
 
-      if (active.kill) {
-        killProcessTree(active);
-      } else if (active.abort) {
-        // Mark BEFORE aborting: the abort rejects the in-flight reader
-        // synchronously enough that the finalizer can already be running by
-        // the time this returns, and it must see an intentional stop. Only the
-        // AbortController (API) branch marks — the built-in CLI executor's
-        // exit-code classification is unchanged by this, so a marker there
-        // would never be consumed.
-        activeStopRequests.add(runId);
-        active.abort();
-      }
+      // Mark before aborting so the stream finalizer sees an intentional stop.
+      activeStopRequests.add(runId);
+      active.abort();
 
       activeRuns.delete(runId);
       return true;

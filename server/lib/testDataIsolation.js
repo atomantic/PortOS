@@ -12,7 +12,6 @@
  * Under the runner it fires from `fileCore.js` / `jsonIo.js` (`atomicWrite`, `ensureDir`'s create path, `writeFileGuarded`, `appendFileGuarded`, `copyFileGuarded`, `rmGuarded`, `unlinkGuarded`,
  * `createWriteStreamGuarded`, `appendJSONLine`) and `collectionStore`'s record delete; all services mutating `data/` route through them (#6203). A suite needing a data root redirects it with
  * `createTempDataRoot()` + `makePathsProxy()` from `lib/mockPathsDataRoot.js` (roots under `os.tmpdir()` pass untouched).
- * `server/lib/aiToolkit/` has NO such guard: it is vendored, self-contained, and must not import out (see `aiToolkit/AGENTS.md`).
  */
 
 import { existsSync, lstatSync, readlinkSync } from 'fs';

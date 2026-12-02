@@ -3,9 +3,7 @@
  *
  * PortOS keeps a machine-local connection graph beside `providers.json` and has
  * to know when that file changes — including when an OLD client, a migration or
- * a model refresh is what changed it. The toolkit stays self-contained
- * (`AGENTS.md` in this directory), so the host injects a callback rather than
- * the toolkit importing anything.
+ * a model refresh is what changed it. The host injects the graph callback.
  *
  * Two properties matter enough to pin: the hook fires after EVERY successful
  * write (not just the one path someone remembered), and a failing hook cannot

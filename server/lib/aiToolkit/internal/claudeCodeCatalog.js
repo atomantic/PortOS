@@ -7,8 +7,7 @@
  * models THIS plan and CLI version can select, at no network/key/child-process cost. The endpoint is internal and
  * unversioned, so the file's own `version` gates it (a shape change reads as "no catalog", not a wrong list). NOT a
  * substitute for `GET /v1/models`, which needs an `ANTHROPIC_API_KEY` a subscription-auth provider lacks (`type: 'api'`
- * records still use `_refreshAPIProviderModels`). Pure (the fs read lives in `providerCatalogService.js`) and
- * self-contained: no imports out to other PortOS modules, see ../AGENTS.md.
+ * records still use `_refreshAPIProviderModels`). The filesystem read lives in `providerCatalogService.js`.
  */
 
 /** The surface id Claude Code fetches its own picker catalog under. */

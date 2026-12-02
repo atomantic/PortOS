@@ -5,12 +5,23 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { acquireBackupSnapshotCut, withBackupAssetPublication, holdsBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
-const seam = vi.hoisted(() => ({ beforeWrite: null, child: null }));
-vi.mock('../lib/aiToolkit/internal/atomicWrite.js', async importOriginal => {
+const seam = vi.hoisted(() => ({ beforeWrite: null, beforePublication: null, child: null }));
+vi.mock('../lib/fileCore.js', async importOriginal => {
   const actual = await importOriginal();
-  return { ...actual, atomicWrite: async (path, data) => { await seam.beforeWrite?.(path, data); return actual.atomicWrite(path, data); } };
+  return { ...actual, atomicWrite: async (path, data, options) => { await seam.beforeWrite?.(path, data); return actual.atomicWrite(path, data, options); } };
 });
-vi.mock('child_process', async importOriginal => ({ ...await importOriginal(), spawn: () => seam.child }));
+vi.mock('../lib/childProcess.js', async importOriginal => ({ ...await importOriginal(), spawn: () => seam.child }));
+vi.mock('../lib/backupSnapshotBoundary.js', async importOriginal => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    withBackupAssetPublication: (work, options) => {
+      seam.beforePublication?.();
+      return actual.withBackupAssetPublication(work, options);
+    },
+  };
+});
+const { executeCliRun, setAIToolkit } = await import('./runner.js');
 const { createRunnerService } = await import('../lib/aiToolkit/runner.js');
 const { createRunFinalizer } = await import('../lib/aiToolkit/internal/runFinalizer.js');
 const root = await mkdtemp(join(tmpdir(), 'toolkit-backup-'));
@@ -20,16 +31,26 @@ const metadataPath = join(dir, 'metadata.json');
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const provider = { id: 'example', name: 'Example', enabled: true, command: 'synthetic' };
-const runner = (injected = withBackupAssetPublication, hooks = {}) => createRunnerService({ dataDir: root, withAssetPublication: injected, hooks,
-  providerService: { getProviderById: async () => provider } });
+function runner() {
+  const service = createRunnerService({ dataDir: root, withAssetPublication: withBackupAssetPublication,
+    providerService: { getProviderById: async () => provider } });
+  setAIToolkit({ services: { runner: service } }, { dataDir: root });
+  service.setCliRunner(executeCliRun);
+  return service;
+}
 const capture = async () => ({ output: await readFile(outputPath, 'utf8'), metadata: JSON.parse(await readFile(metadataPath, 'utf8')) });
 const assertPair = async () => { const pair = await capture(); expect(pair.metadata.outputSize).toBe(Buffer.byteLength(pair.output)); };
 beforeEach(async () => {
   seam.beforeWrite = null;
+  seam.beforePublication = null;
+  seam.child = null;
   await rm(root, { recursive: true, force: true }); await mkdir(dir, { recursive: true });
   await writeFile(outputPath, ''); await writeFile(metadataPath, JSON.stringify({ id: 'example', outputSize: 0 }));
 });
-afterAll(() => rm(root, { recursive: true, force: true }));
+afterAll(async () => {
+  setAIToolkit(null);
+  await rm(root, { recursive: true, force: true });
+});
 function apiFinalizer(injected = withBackupAssetPublication, hooks = {}) {
   let settled = false;
   return createRunFinalizer({ runId: 'example', provider, startTime: Date.now(), activeRuns: new Map(),
@@ -90,12 +111,16 @@ it('creation cannot publish metadata when prompt persistence fails', async () =>
   }
 });
 it.each(['close', 'error'])('CLI %s drains the actual output/metadata tail', async event => {
-  const child = new EventEmitter(); child.stdout = new EventEmitter(); child.stderr = new EventEmitter(); seam.child = child;
+  const child = new EventEmitter();
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.stdin = Object.assign(new EventEmitter(), { write: vi.fn(), end: vi.fn() });
+  seam.child = child;
   const reached = deferred(); const commit = deferred(); const complete = deferred();
   // Ownership is written before spawn; this barrier targets terminal recording.
   seam.beforeWrite = async (path, data) => { if (path === metadataPath && data.endTime) { reached.resolve(); await commit.promise; } };
   const leaseStates = [];
-  await runner().executeCliRun({ runId: 'example', provider, prompt: 'Example', timeout: 10000,
+  await runner().executeCliRun({ runId: 'example', provider, prompt: 'Example', workspacePath: root, timeout: 10000,
     onComplete: () => { leaseStates.push(holdsBackupAssetPublication()); complete.resolve(); } });
   child.stdout.emit('data', 'Example CLI output'); child.emit(event, event === 'error' ? new Error('Example spawn error') : 0);
   await reached.promise;
@@ -106,22 +131,24 @@ it.each(['close', 'error'])('CLI %s drains the actual output/metadata tail', asy
 });
 it.each(['executeCliRun', 'executeApiRun'])('%s ownership recording waits for an open backup cut', async execute => {
   const reached = deferred();
-  const service = runner(work => { reached.resolve(); return withBackupAssetPublication(work); });
+  const service = runner();
   const release = await acquireBackupSnapshotCut();
   const before = await capture();
   let writes = 0;
-  seam.beforeWrite = async () => { writes++; };
+  seam.beforePublication = () => reached.resolve('admission');
+  seam.beforeWrite = () => { writes++; reached.resolve('write'); };
   // Reject dispatch after ownership persistence so no provider or child runs.
-  const beforeExecute = vi.fn(async () => { throw new Error('Synthetic dispatch canceled'); });
-  const work = service[execute]({ runId: 'example', provider, prompt: 'Example', beforeExecute });
+  const rejection = new Error('Synthetic dispatch canceled');
+  const beforeExecute = vi.fn().mockRejectedValue(rejection);
+  const work = service[execute]({ runId: 'example', provider, prompt: 'Example', workspacePath: root, beforeExecute });
+  const done = work.then(() => null, error => error);
   try {
-    await reached.promise;
-    await settle();
+    expect(await reached.promise).toBe('admission');
     expect(writes).toBe(0);
     expect(await capture()).toEqual(before);
     expect(beforeExecute).not.toHaveBeenCalled();
-  } finally { release(); }
-  await work;
+  } finally { release(); await done; }
+  expect(await done).toBe(execute === 'executeCliRun' ? rejection : null);
   expect(beforeExecute).toHaveBeenCalledOnce();
   expect((await capture()).metadata).toMatchObject({ executionOwner: { pid: process.pid }, canceled: true });
 });

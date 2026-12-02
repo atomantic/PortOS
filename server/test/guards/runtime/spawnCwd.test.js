@@ -67,13 +67,6 @@ describe('every cwd-passing spawn pins PWD', () => {
     ['services/repoCloner.js', 'bufferedSpawn'],
   ]);
 
-  // Files that pin by inlining the assignment instead of calling the shared
-  // helper, with the reason they cannot call it.
-  const INLINE_PIN = new Map([
-    ['lib/aiToolkit/internal/codexModelListProbe.js', 'vendored toolkit metadata probe — must not import host modules'],
-    ['lib/aiToolkit/internal/cliExecutor.js', 'vendored toolkit — must not import out to other PortOS modules'],
-  ]);
-
   const SPAWN_CALL_RE = /\b(?:spawn|spawnPreparedAgent|ptySpawn|spawnImpl|pty\.spawn|bufferedSpawn|execFile|execAsync)\s*\(/g;
 
   /**
@@ -199,9 +192,9 @@ describe('every cwd-passing spawn pins PWD', () => {
   // Every EXEMPT entry must correspond to a file the scan actually finds.
   // A stale entry is worse than no entry: it silently pre-approves whatever
   // cwd-passing spawn is added to that file later.
-  it('has no dead EXEMPT / DELEGATES / INLINE_PIN entries', () => {
+  it('has no dead EXEMPT / DELEGATES entries', () => {
     const inScope = new Set(scanTree(spawnSitesInScope).inScopeFiles);
-    const dead = [...EXEMPT.keys(), ...DELEGATES.keys(), ...INLINE_PIN.keys()].filter((rel) => !inScope.has(rel));
+    const dead = [...EXEMPT.keys(), ...DELEGATES.keys()].filter((rel) => !inScope.has(rel));
     expect(dead, 'these entries name files the scan no longer finds — delete them').toEqual([]);
   });
 
@@ -226,9 +219,7 @@ describe('every cwd-passing spawn pins PWD', () => {
       // reintroducing #3193 verbatim. Requiring the key keeps the two markers
       // equally strong. (askService.js legitimately calls it with no cwd — it also
       // spawns with no cwd, so it is not in scope here at all.)
-      const pins = INLINE_PIN.has(rel)
-        ? (src.match(/childEnv\.PWD\s*=/g) || []).length
-        : (src.match(/withSpawnCwdEnv\(/g) || []).length + countCwdBearingComposerCalls(src);
+      const pins = (src.match(/withSpawnCwdEnv\(/g) || []).length + countCwdBearingComposerCalls(src);
       if (pins < sites) unpinned.push(`${rel} (${sites} cwd-passing spawn(s), ${pins} pin(s))`);
     }
     expect(

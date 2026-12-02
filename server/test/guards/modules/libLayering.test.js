@@ -8,15 +8,15 @@
  * meatspacePostDrillCache.js` for a four-string array — dragging in the LLM
  * drill generator behind it.
  *
- * The burn-down is COMPLETE: the allowlist is empty, so this is now a plain
- * rule rather than a backlog. The stale-entry test below stays because the
- * allowlist must keep shrinking if anyone ever re-opens it.
+ * The AI toolkit also receives routes and sockets through its composition
+ * inputs, so it must stay below those layers.
  */
 
 import { describe, it, expect } from 'vitest';
 import { readdirSync } from 'fs';
-import { join } from 'path';
+import { dirname, join, relative, resolve, sep } from 'path';
 import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
+import { moduleSpecifiers } from '../../../../scripts/lib/moduleGraph.js';
 
 const LIB_ROOT = join(REPO_ROOT, 'server/lib');
 
@@ -39,15 +39,14 @@ const DYNAMIC_IMPORT_EXEMPT = new Set([
   'settingsTestUtil.js',
 ]);
 
-// `aiToolkit/` is a vendored, self-contained toolkit (see its AGENTS.md) and is
-// scanned by its own rules, not this one.
-const SKIP_DIRS = new Set(['aiToolkit', 'node_modules']);
+const SERVER_ROOT = join(REPO_ROOT, 'server');
+const TOOLKIT_FORBIDDEN_LAYERS = new Set(['services', 'routes', 'sockets']);
 
 function libSourceFiles(dir = LIB_ROOT, prefix = '') {
   const out = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) {
-      if (SKIP_DIRS.has(entry.name)) continue;
+      if (entry.name === 'node_modules') continue;
       out.push(...libSourceFiles(join(dir, entry.name), `${prefix}${entry.name}/`));
     } else if (entry.name.endsWith('.js') && !entry.name.endsWith('.test.js')) {
       out.push({ rel: `${prefix}${entry.name}`, abs: join(dir, entry.name) });
@@ -56,20 +55,23 @@ function libSourceFiles(dir = LIB_ROOT, prefix = '') {
   return out;
 }
 
-// Matches static named/re-export and side-effect imports, and dynamic import().
-const UPWARD_IMPORT = /from\s+['"](?:\.\.\/)+services\/|import\s*(?:\(\s*)?['"](?:\.\.\/)+services\//;
-
 const offenders = () => libSourceFiles()
   .filter(({ rel }) => !DYNAMIC_IMPORT_EXEMPT.has(rel))
-  .filter(({ abs }) => UPWARD_IMPORT.test(readText(abs)))
+  .filter(({ rel, abs }) => {
+    const { statics, deferred } = moduleSpecifiers(readText(abs), rel);
+    return [...statics, ...deferred].filter(specifier => specifier.startsWith('.')).some(specifier => {
+      const [layer] = relative(SERVER_ROOT, resolve(dirname(abs), specifier)).split(sep);
+      return layer === 'services' || (rel.startsWith('aiToolkit/') && TOOLKIT_FORBIDDEN_LAYERS.has(layer));
+    });
+  })
   .map(({ rel }) => rel);
 
 describe('server/lib layering', () => {
-  it('has no lib -> services imports (#4901)', () => {
+  it('keeps lib below services and the AI toolkit below routes and sockets', () => {
     const unlisted = offenders();
     expect(
       unlisted,
-      `server/lib modules importing upward into services — move the dependency below, or promote the module into services (#4901):\n${unlisted.join('\n')}`,
+      `server/lib modules importing upward — move the dependency below, or promote the module into services (#4901):\n${unlisted.join('\n')}`,
     ).toEqual([]);
   });
 });

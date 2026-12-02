@@ -1,9 +1,6 @@
 /**
  * Windows command resolution and batch argument escaping shared by host CLI
- * launches, the toolkit runner, and provider catalog probes.
- *
- * This toolkit leaf stays self-contained so host callers can depend inward
- * without requiring toolkit code to import PortOS modules.
+ * launches and provider catalog probes.
  */
 import { existsSync, readFileSync } from 'fs';
 import { join, dirname, isAbsolute, delimiter } from 'path';

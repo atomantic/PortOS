@@ -5,14 +5,11 @@
  * directly rather than treating it as a single `commandOutput` stdout capture
  * the way every other harness's `<cli> models` answer is read.
  *
- * A LEAF module (no imports out of this directory) so a host caller — the
- * Harnesses page refresh in `services/harnesses.js`, which has no Codex
- * `provider` record to resolve a spawn from — can drive the same probe
- * `_fetchCodexModels` in `providerCatalogService.js` uses, with an
- * already-resolved `command`/`args`/`env` rather than a toolkit provider
- * shape (#8497).
+ * The Harnesses page also uses this probe. It passes the resolved command,
+ * arguments and environment without needing a provider record (#8497).
  */
-import { spawn } from 'child_process';
+import { spawn } from '../../childProcess.js';
+import { withSpawnCwdEnv } from '../../spawnCwd.js';
 import { withCodexShippedModels } from './codexShippedModels.js';
 
 const DEFAULT_TIMEOUT_MS = 15000;
@@ -31,9 +28,7 @@ const probeError = (probeFailure, message) => Object.assign(new Error(message), 
 export function probeCodexModelsViaAppServer(command, args, provider, options = {}) {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const label = options.label ?? `'${command} ${args.join(' ')}'`;
-  const childEnv = { ...process.env, ...provider?.envVars };
-  // The standalone toolkit cannot import PortOS's spawnCwd helper.
-  if (options.cwd) childEnv.PWD = options.cwd;
+  const childEnv = withSpawnCwdEnv({ ...process.env, ...provider?.envVars }, options.cwd);
   return new Promise((resolve, reject) => {
     let settled = false;
     let child;
@@ -53,7 +48,7 @@ export function probeCodexModelsViaAppServer(command, args, provider, options = 
     }, timeoutMs);
     timer.unref?.();
     try {
-      child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], env: childEnv, windowsHide: true, ...(options.cwd ? { cwd: options.cwd } : {}) });
+      child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'], env: childEnv, ...(options.cwd ? { cwd: options.cwd } : {}) });
     } catch (err) {
       settle(probeError('launch', `${label} failed to spawn: ${err?.message || err}`));
       return;

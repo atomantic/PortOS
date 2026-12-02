@@ -2,7 +2,7 @@
 import { mkdir, readFile, readdir, rm, stat } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
-import { atomicWrite } from './atomicWrite.js';
+import { atomicWrite } from '../../fileCore.js';
 
 export function safeJsonParse(str, fallback = {}) {
   if (typeof str !== 'string' || !str.trim()) {

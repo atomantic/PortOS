@@ -4,11 +4,11 @@ import { createProviderCrudService } from './internal/providerCrudService.js';
 import { createProviderCatalogService } from './internal/providerCatalogService.js';
 import { createProviderServiceState } from './internal/providerServiceState.js';
 import { expandModePair, modeSiblingPayload, providerModeGroups, sharedModeUpdates } from './internal/providerModes.js';
-import { gatewayForProvider } from './internal/gateways.js';
+import { gatewayForProvider } from '../provider/providerGateways.js';
 import { normalizeModelAccess } from './internal/modelAccess.js';
 
 export { isOllamaBackedProvider } from './internal/ollamaBacked.js';
-export { isGatewayBackedProvider } from './internal/gateways.js';
+export { isGatewayBackedProvider } from '../provider/providerGateways.js';
 export { ollamaRefreshGroupKey, canRefreshModels } from './internal/modelFetchers.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));

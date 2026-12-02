@@ -179,8 +179,7 @@ export const bootstrapServices = async ({ io, dataDir, dataReferenceDir, serverD
       hooks: aiToolkitHooks,
       // Keep the provider connection graph reconciled with any write to
       // providers.json — an old client's PATCH, a model refresh, a delete.
-      // Injected rather than imported by the toolkit, which stays
-      // self-contained. A no-op until the database phase enables the graph.
+      // A no-op until the database phase enables the graph.
       //
       // The same write is also the moment a catalog refresh retires a model a
       // stored pin names, so it re-runs the derive-on-read pin audit and logs

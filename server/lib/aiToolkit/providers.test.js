@@ -2204,8 +2204,7 @@ rl.on('line', (line) => {
      * the slug its launch line minted — so clicking "Refresh Models" after
      * pulling a second checkpoint kept answering with the same lone id, and the
      * new weights were unreachable from the provider's model list. The host
-     * injects the on-disk listing (`services/mtplxServerManager.js`); this
-     * directory stays self-contained.
+     * injects the on-disk listing (`services/mtplxServerManager.js`).
      *
      * Driven through `refreshProviderModels` — the boundary the route calls —
      * so the PERSISTED record is what proves the behavior.

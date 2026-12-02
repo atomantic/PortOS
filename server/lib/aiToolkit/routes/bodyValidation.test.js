@@ -1,17 +1,18 @@
 import { describe, it, expect, vi } from 'vitest';
-import express, { Router } from '../../http/index.js';
+import express from '../../http/index.js';
+import { toolkitRouteOptions } from './testRouteOptions.js';
 import { request } from '../../testHelper.js';
+import { errorMiddleware } from '../../errorHandler.js';
 import { createPromptsRoutes } from './prompts.js';
 import { createProviderStatusRoutes } from './providerStatus.js';
 
 // #10024 — the prompt-write and usage-limit routes used to hand `req.body`
-// straight to services that write prompt files / regex-match a string. Pinned
-// through the standalone defaults (no host ServerError), which is also the
-// shape a standalone toolkit consumer sees.
+// straight to services that write prompt files or regex-match a string.
 const appFor = (path, router) => {
   const app = express();
   app.use(express.json());
   app.use(path, router);
+  app.use(errorMiddleware);
   return app;
 };
 
@@ -29,7 +30,7 @@ const promptsService = () => ({
 describe('toolkit prompts routes validate their bodies', () => {
   it('rejects wrong-typed bodies with a 400 VALIDATION_ERROR and never reaches the service', async () => {
     const svc = promptsService();
-    const app = appFor('/api/prompts', createPromptsRoutes(svc, { Router }));
+    const app = appFor('/api/prompts', createPromptsRoutes(svc, toolkitRouteOptions));
 
     const cases = [
       ['put', '/api/prompts/stages/x', { config: 'nope' }],
@@ -53,13 +54,13 @@ describe('toolkit prompts routes validate their bodies', () => {
 
   it('still passes valid bodies through, keeping the variable payload beside its key', async () => {
     const svc = promptsService();
-    const app = appFor('/api/prompts', createPromptsRoutes(svc, { Router }));
+    const app = appFor('/api/prompts', createPromptsRoutes(svc, toolkitRouteOptions));
 
     expect((await request(app).put('/api/prompts/stages/x').send({ config: { model: 'm' }, template: 't' })).status).toBe(200);
     expect(svc.updateStageConfig).toHaveBeenCalledWith('x', { model: 'm' }, 't');
     expect(svc.updateStageTemplate).not.toHaveBeenCalled();
-    expect((await request(app).put('/api/prompts/stages/x').send({ template: 'standalone' })).status).toBe(200);
-    expect(svc.updateStageTemplate).toHaveBeenCalledWith('x', 'standalone');
+    expect((await request(app).put('/api/prompts/stages/x').send({ template: 'template only' })).status).toBe(200);
+    expect(svc.updateStageTemplate).toHaveBeenCalledWith('x', 'template only');
 
     expect((await request(app).post('/api/prompts/stages/x/preview').send({ a: 1 })).status).toBe(200);
     expect(svc.previewPrompt).toHaveBeenCalledWith('x', { a: 1 });
@@ -72,7 +73,7 @@ describe('toolkit prompts routes validate their bodies', () => {
 describe('toolkit provider-status usage-limit route validates its body', () => {
   it('400s a non-string waitTime instead of letting the status service throw a 500', async () => {
     const status = { markUsageLimit: vi.fn().mockResolvedValue({ ok: true }) };
-    const app = appFor('/api/status', createProviderStatusRoutes(status, { Router }));
+    const app = appFor('/api/status', createProviderStatusRoutes(status, toolkitRouteOptions));
 
     const bad = await request(app).post('/api/status/p1/usage-limit').send({ waitTime: { hours: 1 } });
     expect(bad.status).toBe(400);

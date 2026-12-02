@@ -16,12 +16,11 @@ import { collectServerSources, readServerSource, SERVER_DIR, blankComments } fro
 const WRAPPER = 'lib/childProcess.js';
 
 // Trees that cannot import the wrapper, and so are held to the weaker
-// per-call-site rule instead. `aiToolkit/` is vendored and contractually
-// self-contained (aiToolkit/AGENTS.md: no imports out to other PortOS modules).
+// per-call-site rule instead. The in-tree toolkit uses the wrapper.
 // `autofixer/` and `browser/` are separate packages with their own
 // package.json — but they ARE PM2-forked apps (ecosystem.config.cjs), so they
 // sit in exactly the console-less blast radius this guard covers.
-const CALL_SITE_TREES = ['lib/aiToolkit/', '../autofixer/', '../browser/'];
+const CALL_SITE_TREES = ['../autofixer/', '../browser/'];
 
 // collectServerSources returns paths relative to server/, so a sibling package
 // walked from SERVER_DIR comes back as '../autofixer/…' and readServerSource
@@ -230,9 +229,7 @@ describe('child_process import guard', () => {
 
   it('keeps windowsHide on every spawn in trees that cannot import the wrapper', () => {
     // Per call site, not per file. A file-level "mentions windowsHide somewhere"
-    // check is the weak form of exactly this rule: aiToolkit/internal/cliExecutor.js already
-    // contains the string, so a third spawn added there would never be checked —
-    // reintroducing, at smaller scale, the failure mode the wrapper exists to end.
+    // check would let a new spawn slip through in an already-compliant file.
     const offenders = [];
     for (const { rel } of candidates.filter(({ rel }) => inCallSiteTree(rel))) {
       for (const call of callExpressions(parsed.get(rel), SPAWN_FNS)) {

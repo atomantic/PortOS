@@ -1,5 +1,3 @@
-import { ToolkitHttpError, defaultAsyncHandler } from '../internal/httpError.js';
-import { hostRouterFactory } from '../internal/hostRouter.js';
 import {
   promptPreviewBodySchema,
   promptStageUpdateBodySchema,
@@ -8,14 +6,8 @@ import {
   validate
 } from '../validation.js';
 
-export function createPromptsRoutes(promptsService, options = {}) {
-  const Router = hostRouterFactory(options, 'createPromptsRoutes');
+export function createPromptsRoutes(promptsService, { Router, asyncHandler, ServerError }) {
   const router = Router();
-  // `asyncHandler`/`ServerError` are injected by the host (PortOS passes its
-  // real ServerError + asyncHandler so thrown errors normalize into
-  // `{ error, code, timestamp, context? }` and route to errorMiddleware).
-  // Standalone, the toolkit's own defaults serialize the same envelope.
-  const { asyncHandler = defaultAsyncHandler, ServerError = ToolkitHttpError } = options;
 
   const parseBody = (schema, body, label) => {
     const result = validate(schema, body);

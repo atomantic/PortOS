@@ -116,9 +116,8 @@ export function needsProcessGroup(wrapped, isWin32 = IS_WIN32) {
 
 /**
  * Wrap a child in the `{ pid, killed, kill(signal) }` shape the aiToolkit external-run registry
- * consumes (`registerExternalRun`), so its `stopRun` signals the whole process group: the vendored
- * toolkit `killProcessTree` has no `processGroup` option but calls a non-ChildProcess handle's
- * `.kill()`. Returns the child UNCHANGED when `processGroup` is false.
+ * consumes (`registerExternalRun`), so its `stopRun` signals the whole process group. Returns
+ * the original child when `processGroup` is false.
  *
  * @param {import('child_process').ChildProcess|{pid?: number, kill: Function}} child
  * @param {boolean} processGroup

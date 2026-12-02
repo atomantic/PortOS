@@ -5,8 +5,8 @@ import { EventEmitter } from 'events';
 // A fake child speaks the JSON-RPC handshake back, so this pins the PROTOCOL
 // (initialize → initialized + model/list, hidden filtering, error/timeout/exit
 // handling) rather than whether `codex` happens to be installed.
-vi.mock('child_process', () => ({ spawn: vi.fn() }));
-const { spawn } = await import('child_process');
+vi.mock('../../childProcess.js', () => ({ spawn: vi.fn() }));
+const { spawn } = await import('../../childProcess.js');
 const { probeCodexModelsViaAppServer } = await import('./codexModelListProbe.js');
 
 function fakeChild() {

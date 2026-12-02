@@ -1,5 +1,5 @@
 import { resolveExecutionOptions } from './executionOptions.js';
-import { isCompositeProviderId } from './providerRef.js';
+import { isCompositeProviderId } from '../../provider/providerRef.js';
 
 export function createProviderCrudService({
   loadProviders,

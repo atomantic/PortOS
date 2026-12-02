@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import express, { Router } from '../../http/index.js';
+import express from '../../http/index.js';
+import { toolkitRouteOptions } from './testRouteOptions.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
@@ -33,8 +34,7 @@ it('retains admission after an HTTP disconnect until handler completion and chil
   app.use(express.json());
   app.use((req, res, next) => { res.on('close', disconnected); next(); });
   app.use('/api/runs', createRunsRoutes(runner, {
-    Router,
-    asyncHandler: handler => handler,
+    ...toolkitRouteOptions,
     withRunAdmission: handler => (req, res) => gate.run('manual-run', 'Runs', () => handler(req, res)),
   }));
   const server = await startLoopbackServer(app);

@@ -2,14 +2,14 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { atomicWrite } from './internal/atomicWrite.js';
+import { atomicWrite } from '../fileCore.js';
 import { createProviderService } from './providers.js';
 
 // The whole point of `refreshProviderModelsBatch` is HOW MANY TIMES the file is
 // written, and `saveProviders` is private. `atomicWrite` is the one observable
 // it funnels through, so wrap it in a counting spy that still does the real
 // write — a stub would make every "and the value landed" assertion vacuous.
-vi.mock('./internal/atomicWrite.js', async (importOriginal) => {
+vi.mock('../fileCore.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, atomicWrite: vi.fn(actual.atomicWrite) };
 });

@@ -98,7 +98,7 @@ PortOS owns 5553–5569. Define ports in `ecosystem.config.cjs` (`PORTS`). Vite 
 
 ### Per-directory conventions
 
-Read the nested `AGENTS.md` (bridge `CLAUDE.md`) before editing `client/src`, `client/src/components/dashboard`, `server` or `server/lib/aiToolkit` (no imports out to other PortOS modules). API-provider agents also load these instructions within a 16 KiB root and 6 KiB per-file nested budget. Keep safety-critical rules in the root and task-specific procedures in skills.
+Read the nested `AGENTS.md` (bridge `CLAUDE.md`) before editing `client/src`, `client/src/components/dashboard`, `server` or `server/lib/aiToolkit`. The AI toolkit may import from `server/lib`. Inject dependencies on `server/services`, `server/routes` and `server/sockets` through `createAIToolkit` instead of importing them. API-provider agents also load these instructions within a 16 KiB root and 6 KiB per-file nested budget. Keep safety-critical rules in the root and task-specific procedures in skills.
 
 **Navigation**: a `<Route>` without a `NAV_COMMANDS` entry (`server/lib/navManifest.js`) is unreachable from ⌘K and voice; a toggle that arms background work reconciles at toggle time ([portos-add-page](.claude/skills/portos-add-page/SKILL.md)).
 

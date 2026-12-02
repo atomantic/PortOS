@@ -33,8 +33,6 @@ function* causeChain(error) {
 
 /**
  * Flatten a fetch rejection's cause chain for run metadata and classification.
- * Kept inside the vendored toolkit rather than importing PortOS's equivalent
- * helper, preserving this directory's self-contained contract.
  */
 export function describeTransportError(error) {
   const parts = [];

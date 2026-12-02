@@ -17,7 +17,6 @@ import { createProvidersRoutes } from './routes/providers.js';
 import { createRunsRoutes } from './routes/runs.js';
 import { createPromptsRoutes } from './routes/prompts.js';
 import { createProviderStatusRoutes } from './routes/providerStatus.js';
-import { defaultAsyncHandler } from './internal/httpError.js';
 import * as errorDetection from './errorDetection.js';
 
 export * from './validation.js';
@@ -31,7 +30,7 @@ export { contextWindowRejection, knownContextWindow };
 export { isOllamaBackedProvider, canRefreshModels, ollamaRefreshGroupKey };
 export { createProvidersRoutes, createRunsRoutes, createPromptsRoutes, createProviderStatusRoutes };
 
-export function createAIToolkit(config = {}) {
+export function createAIToolkit(config) {
   const {
     dataDir = './data',
     providersFile = 'providers.json',
@@ -42,21 +41,12 @@ export function createAIToolkit(config = {}) {
     sampleProvidersFile = null,
     io = null,
     emit = io?.emit?.bind(io),
-    // Standalone, fall back to the toolkit's own JSON-serializing handler so
-    // thrown errors still produce the canonical envelope (not Express 5's HTML
-    // error page). PortOS injects its own asyncHandler (→ errorMiddleware).
-    asyncHandler = defaultAsyncHandler,
-    withRunAdmission = handler => handler,
-    redactStoredPrompt,
-    withAssetPublication = work => work(),
-    // Host-injected HTTP error class (PortOS passes its `ServerError` so route
-    // errors normalize into `{ error, code, timestamp, context? }`). Threaded
-    // to every router; routes default to the toolkit's own ToolkitHttpError
-    // when this is unset (standalone use).
+    asyncHandler,
     ServerError,
-    // Host-injected router factory (Express-compatible). The toolkit imports
-    // no HTTP framework of its own, so every route factory builds on this.
     Router,
+    withRunAdmission,
+    redactStoredPrompt,
+    withAssetPublication,
     hooks = {},
     maxConcurrentRuns = 5,
     enableProviderStatus = true,
@@ -116,22 +106,17 @@ export function createAIToolkit(config = {}) {
       'local-lm-studio',
       'ollama'
     ],
-    // Host gate for "can this provider run at all?" — see providerStatus.js.
-    // Unset standalone, so the toolkit routes on enabled + availability alone.
-    prerequisitesMet = null,
-    // Host ordered fallback list — see providerStatus.js. Unset standalone.
-    getFallbackChain = null,
-    // Host persistence hook fired after every providers.json write — see
-    // createProviderService(). PortOS keeps its provider connection graph
-    // reconciled through it; unset standalone.
-    onProvidersSaved = null,
-    // Host probe for the checkpoints a one-model-per-process local runtime has
-    // cached but is not serving — see createProviderService(). Unset
-    // standalone, so a refresh reports only what the endpoint answers with.
-    cachedModelIds = null,
-    // Host resolver for composite provider ids — see createProviderService().
-    resolveCompositeProvider = null
+    prerequisitesMet,
+    getFallbackChain,
+    onProvidersSaved,
+    cachedModelIds,
+    resolveCompositeProvider
   } = config;
+
+  for (const [name, value] of Object.entries({ Router, asyncHandler, ServerError })) {
+    if (typeof value !== 'function') throw new TypeError(`createAIToolkit requires ${name}`);
+  }
+  const routeOptions = { Router, asyncHandler, ServerError };
 
   let withLiveProvidersRestore;
   const providerService = createProviderService({
@@ -189,15 +174,13 @@ export function createAIToolkit(config = {}) {
     console.error(`❌ Failed to initialize prompts: ${err.message}`);
   });
 
-  // `ServerError: undefined` lets the router's own default (ToolkitHttpError)
-  // apply — destructuring defaults fire for undefined values.
-  const providersRouter = createProvidersRoutes(providerService, { Router, asyncHandler, ServerError });
-  const runsRouter = createRunsRoutes(runnerService, { Router, asyncHandler, emit, ServerError, withRunAdmission });
-  const promptsRouter = createPromptsRoutes(promptsService, { Router, asyncHandler, ServerError });
+  const providersRouter = createProvidersRoutes(providerService, routeOptions);
+  const runsRouter = createRunsRoutes(runnerService, { ...routeOptions, emit, withRunAdmission });
+  const promptsRouter = createPromptsRoutes(promptsService, routeOptions);
 
   let providerStatusRouter = null;
   if (providerStatusService) {
-    providerStatusRouter = createProviderStatusRoutes(providerStatusService, { Router, asyncHandler, ServerError });
+    providerStatusRouter = createProviderStatusRoutes(providerStatusService, routeOptions);
   }
 
   return {

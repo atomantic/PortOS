@@ -14,16 +14,7 @@ describe('no spawn site rebuilds the CLI child env by hand', () => {
   // Files allowed to compose the tuple themselves, each with the reason.
   const EXEMPT = new Map([
     ['lib/cliChildEnv.js', 'this module IS the shared composer'],
-    // Worth stating both halves: the import constraint is why it cannot call the
-    // composer, and the dormancy is why its missing CLAUDECODE strip / OpenCode
-    // map is not a live PortOS gap someone needs to chase.
-    ['lib/aiToolkit/internal/cliExecutor.js', 'vendored toolkit — must not import out to other PortOS modules, and its spawn is dormant under PortOS\'s setCliRunner override'],
-    // `providerCatalogService.js`'s Codex probe moved its spawn into this leaf
-    // (#8497) so a host caller with no toolkit `provider` record — the
-    // Harnesses page refresh in `services/harnesses.js` — can drive the same
-    // JSON-RPC handshake; the file that now spreads `provider.envVars` next to
-    // a `spawn(` call is this one, not `providerCatalogService.js`.
-    ['lib/aiToolkit/internal/codexModelListProbe.js', 'vendored toolkit catalog probe — must not import out to other PortOS modules'],
+    ['lib/aiToolkit/internal/codexModelListProbe.js', 'metadata-only JSON-RPC probe; no inference or workspace writes'],
   ]);
 
   // Two independent markers, because either one alone has a blind spot: a new
@@ -55,7 +46,7 @@ describe('no spawn site rebuilds the CLI child env by hand', () => {
   // is ~1400 chars (agentTuiSpawning's `env:` overlay sits that far below its
   // `createShellSession(`, behind a long comment block), so the back-window is
   // 1500. Verified empirically — at 1500 the only files flagged across all of
-  // `server/` are the two EXEMPT ones, and every pre-refactor hand-rolled site
+  // `server/` are the EXEMPT ones, and every pre-refactor hand-rolled site
   // is caught. Over-matching costs one EXEMPT line; under-matching silently
   // reopens the N-file sweep, so the bias is deliberate.
   //
