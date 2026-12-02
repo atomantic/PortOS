@@ -14,6 +14,7 @@ vi.mock('./cosTaskStore.js', async (original) => ({
   ...(await original()), getTaskById: vi.fn(async () => null),
   updateTask: vi.fn(async (_id, updates) => updates),
 }));
+vi.mock('./cosAgentHistory.js', () => ({ getAgentsWithArchive: vi.fn(async () => []) }));
 
 import { queueEligibleImprovementTasks } from './cosImprovementTasks.js';
 import { getDueTasks, recordExecution } from '../taskSchedule.js';
@@ -21,6 +22,7 @@ import { loadAppActivity } from '../appActivity.js';
 import { getActiveApps } from '../apps.js';
 import { cosEvents, emitLog } from './cosEvents.js';
 import { getTaskById, updateTask } from './cosTaskStore.js';
+import { getAgentsWithArchive } from './cosAgentHistory.js';
 import * as workTracker from '../../lib/workTracker.js';
 import * as github from '../github.js';
 import * as forgeExecOptions from '../forgeExecOptions.js';
@@ -142,6 +144,7 @@ describe('scheduled managed-app queue admission', () => {
       vi.advanceTimersByTime(1);
       await run([task]);
       expect(readIssue).toHaveBeenCalledTimes(2);
+      expect(getAgentsWithArchive).not.toHaveBeenCalled();
       expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, { status: 'completed', metadata: {
         taskOutcome: 'moot', taskOutcomeNote: 'Issue #123 is closed.',
       } }, 'internal', expect.objectContaining({ expectedStatus: 'blocked', expectedTask: { metadata: task.metadata } }));
@@ -154,6 +157,129 @@ describe('scheduled managed-app queue admission', () => {
       getActiveApps.mockResolvedValue([{ id: 'example-app', name: 'Example App' }]);
       vi.useRealTimers();
     }
+  });
+
+  describe('blocked swarm settlement', () => {
+    const app = { id: 'example-app', name: 'Example App', repoPath: '/example/repo' };
+    const repo = 'github.com/example/repo';
+    const issues = [123, 456].map(number => ({ number, repo }));
+    const claim = id => ({
+      ...queuedTask('claim-issue', 'blocked'),
+      id,
+      metadata: { app: app.id, analysisType: 'claim-issue', perpetual: true,
+        blockedCategory: 'task-recovery-exhausted', blockedAt: new Date().toISOString() },
+    });
+    let readIssue;
+    let issueStates;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-02T10:00:00Z'));
+      getActiveApps.mockResolvedValue([app]);
+      due = [{ ...drain, taskType: 'claim-issue' }];
+      issueStates = { 123: 'CLOSED', 456: 'OPEN' };
+      vi.spyOn(workTracker, 'resolveAppForgeTarget').mockResolvedValue({ tracker: 'github',
+        target: { forge: 'github', webHost: 'github.com', fullName: 'example/repo', repoSpec: repo } });
+      vi.spyOn(forgeExecOptions, 'resolveForgeExecOptions').mockResolvedValue({ cwd: app.repoPath });
+      readIssue = vi.spyOn(github, 'execGh').mockImplementation(async ([, , issue]) =>
+        JSON.stringify({ number: Number(issue), state: issueStates[issue] }));
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+      getActiveApps.mockResolvedValue([{ id: 'example-app', name: 'Example App' }]);
+    });
+
+    it('releases the slot on the first eligible pass after every stamped issue closes', async () => {
+      const task = claim('stamped-swarm');
+      task.metadata.blockedIssues = issues;
+      await run([task]);
+      expect(readIssue.mock.calls.map(([args]) => args[2])).toEqual(['123', '456']);
+      expect(updateTask).not.toHaveBeenCalled();
+      expect(persistTask).not.toHaveBeenCalled();
+
+      issueStates[456] = 'CLOSED';
+      vi.advanceTimersByTime(15 * 60_000);
+      await run([task]);
+      expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, { status: 'completed', metadata: {
+        taskOutcome: 'moot', taskOutcomeNote: 'Issues #123, #456 are closed.',
+      } }, 'internal', expect.objectContaining({ expectedTask: { metadata: task.metadata }, recoveryOwner: { requireInactive: true } }));
+      expect(persistTask).toHaveBeenCalledTimes(1);
+    });
+
+    it('persists a binding from prior runs and settles it in the same pass', async () => {
+      const task = claim('legacy-swarm');
+      getAgentsWithArchive.mockResolvedValueOnce([
+        { metadata: { claimBranch: 'claim/issue-123' } },
+        { metadata: { claimBranches: ['next/issue-456', 'claim/issue-123'] } },
+      ]);
+      const stamped = { ...task, metadata: { ...task.metadata, blockedIssues: issues } };
+      updateTask.mockResolvedValueOnce(stamped);
+      issueStates[456] = 'CLOSED';
+
+      await run([task]);
+      expect(getAgentsWithArchive).toHaveBeenCalledExactlyOnceWith({ taskIds: [task.id] });
+      expect(updateTask).toHaveBeenNthCalledWith(1, task.id, { metadata: { blockedIssues: issues } }, 'internal',
+        expect.objectContaining({ expectedStatus: 'blocked', expectedTask: { metadata: task.metadata }, recoveryOwner: { requireInactive: true } }));
+      expect(updateTask).toHaveBeenNthCalledWith(2, task.id, { status: 'completed', metadata: {
+        taskOutcome: 'moot', taskOutcomeNote: 'Issues #123, #456 are closed.',
+      } }, 'internal', expect.objectContaining({ expectedTask: { metadata: stamped.metadata } }));
+      expect(persistTask).toHaveBeenCalledTimes(1);
+    });
+
+    it('throttles history lookups when a task has no recorded issue', async () => {
+      const task = claim('unbound-claim');
+      await run([task]);
+      vi.advanceTimersByTime(15 * 60_000 - 1);
+      await run([task]);
+      expect(getAgentsWithArchive).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1);
+      await run([task]);
+      expect(getAgentsWithArchive).toHaveBeenCalledTimes(2);
+      expect(readIssue).not.toHaveBeenCalled();
+      expect(updateTask).not.toHaveBeenCalled();
+    });
+
+    it('leaves the task alone when its backfill loses the inactive-owner check', async () => {
+      const task = claim('active-owner');
+      task.metadata.claimTarget = '123';
+      updateTask.mockResolvedValueOnce({ ...task, statusChanged: true });
+      await run([task]);
+      expect(updateTask).toHaveBeenCalledTimes(1);
+      expect(readIssue).not.toHaveBeenCalled();
+      expect(persistTask).not.toHaveBeenCalled();
+    });
+
+    it('keeps the claim blocked if even one issue belongs to another repository', async () => {
+      const task = claim('repository-changed');
+      task.metadata.blockedIssues = [issues[0], { ...issues[1], repo: 'github.com/example/other' }];
+      issueStates[456] = 'CLOSED';
+      await run([task]);
+      expect(readIssue.mock.calls.map(([args]) => args[2])).toEqual(['123']);
+      expect(updateTask).not.toHaveBeenCalled();
+      expect(persistTask).not.toHaveBeenCalled();
+    });
+
+    it.each(['different', 'unreadable'])('refuses to backfill a claim from a %s historical repository', async historicalRepo => {
+      const task = claim(`historical-repository-${historicalRepo}`);
+      getAgentsWithArchive.mockResolvedValueOnce([
+        { metadata: { claimBranch: 'claim/issue-123', sourceWorkspace: app.repoPath } },
+        { metadata: { claimBranch: 'claim/issue-456', sourceWorkspace: '/example/previous-repo' } },
+      ]);
+      const resolved = vi.mocked(workTracker.resolveAppForgeTarget);
+      const currentTarget = await resolved(app, { repoPath: app.repoPath });
+      resolved.mockImplementation(async (_app, { repoPath }) => repoPath === app.repoPath ? currentTarget : {
+        tracker: 'github',
+        target: historicalRepo === 'different' ? { ...currentTarget.target, fullName: 'example/previous-repo' } : null,
+      });
+
+      await run([task]);
+      expect(resolved).toHaveBeenCalledWith(app, { repoPath: '/example/previous-repo' });
+      expect(readIssue).not.toHaveBeenCalled();
+      expect(updateTask).not.toHaveBeenCalled();
+      expect(persistTask).not.toHaveBeenCalled();
+    });
   });
 
   it('does not consume cadence for generator declines or disk-level duplicate races', async () => {

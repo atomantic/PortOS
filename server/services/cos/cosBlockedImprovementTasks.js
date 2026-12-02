@@ -5,7 +5,7 @@ import { RELEASE_REMEDIATION_REQUIRED } from '../../lib/agent/agentOutcome.js';
 import { NON_AUTO_RETRY_BLOCK_CATEGORIES } from '../../lib/taskBlockCategories.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { RECURRING_IMPROVEMENT_COORDINATOR_TYPES } from '../taskTypeHooks.js';
-import { isBlockedClaimIssueClosed } from '../blockedClaimIssue.js';
+import { isBlockedClaimIssueClosed, resolveBlockedClaimIssues } from '../blockedClaimIssue.js';
 import { isRecoveryTask } from '../recoveryTasks.js';
 import { isFailureBlockedImprovement, improvementTaskType } from './cosImprovementQueuePolicy.js';
 import { updateTask } from './cosTaskStore.js';
@@ -22,15 +22,19 @@ function canSettleFailedImprovement(task) {
     && (category === 'task-recovery-exhausted' || !NON_AUTO_RETRY_BLOCK_CATEGORIES.has(category));
 }
 
-async function settleBlockedImprovement(task, taskOutcome, taskOutcomeNote, now) {
-  const updated = await updateTask(task.id, { status: 'completed', metadata: { taskOutcome, taskOutcomeNote } }, 'internal', {
+async function updateInactiveBlockedTask(task, updates, now) {
+  const updated = await updateTask(task.id, updates, 'internal', {
     now,
     expectedStatus: 'blocked',
     expectedTask: { metadata: task.metadata },
     recoveryOwner: { requireInactive: true },
     suppressCompletionWake: true,
   });
-  return updated?.status === 'completed' && !updated.statusChanged && !updated.error;
+  return updated?.status === (updates.status ?? 'blocked') && !updated.statusChanged && !updated.error ? updated : null;
+}
+
+async function settleBlockedImprovement(task, taskOutcome, taskOutcomeNote, now) {
+  return updateInactiveBlockedTask(task, { status: 'completed', metadata: { taskOutcome, taskOutcomeNote } }, now);
 }
 
 export async function settleClosedBlockedClaims(tasks, appsById, now) {
@@ -39,15 +43,29 @@ export async function settleClosedBlockedClaims(tasks, appsById, now) {
   }
   const closed = await mapWithConcurrency(tasks, MAX_CONCURRENT_CLAIM_CHECKS, async task => {
     const app = appsById.get(task.metadata?.app);
-    const issue = task.metadata?.blockedIssue;
-    if (!app || !issue || !hasClaimFlowContract(task) || !canSettleFailedImprovement(task) || nextIssueCheck.has(task.id)) return null;
+    if (!app || !hasClaimFlowContract(task) || !canSettleFailedImprovement(task) || nextIssueCheck.has(task.id)) return null;
     nextIssueCheck.set(task.id, Date.now() + BLOCKED_CLAIM_CHECK_INTERVAL_MS);
-    return await isBlockedClaimIssueClosed(app, issue).catch(() => false) ? task : null;
+    const { blockedIssues, blockedIssue } = task.metadata;
+    // An existing stamp already binds its issue set and repository. Only unstamped tasks use history.
+    let issues = blockedIssues ?? (blockedIssue ? [blockedIssue] : null);
+    if (!issues) {
+      issues = await resolveBlockedClaimIssues(task, app).catch(() => []);
+      if (!issues.length) return null;
+      // Guard the backfill against a newer block or an owner that resumed while history was read.
+      task = await updateInactiveBlockedTask(task, { metadata: { blockedIssues: issues } }, now);
+      if (!task) return null;
+    }
+    if (!Array.isArray(issues) || !issues.length) return null;
+    for (const issue of issues) {
+      if (!await isBlockedClaimIssueClosed(app, issue).catch(() => false)) return null;
+    }
+    const numbers = issues.map(({ number }) => `#${number}`).join(', ');
+    const note = issues.length === 1 ? `Issue ${numbers} is closed.` : `Issues ${numbers} are closed.`;
+    return { task, note };
   });
   const settled = new Set();
-  for (const task of closed.filter(Boolean)) {
-    const { number } = task.metadata.blockedIssue;
-    if (await settleBlockedImprovement(task, 'moot', `Issue #${number} is closed.`, now)) settled.add(task.id);
+  for (const { task, note } of closed.filter(Boolean)) {
+    if (await settleBlockedImprovement(task, 'moot', note, now)) settled.add(task.id);
   }
   return settled;
 }

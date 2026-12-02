@@ -215,7 +215,7 @@ describe('selectArchivedCompletions (#17309)', () => {
 
     io.metadata = 0;
     io.dayScans = 0;
-    const forTask = await index.selectArchivedCompletions({ dates: DAYS, taskIds: ['task-1'] });
+    const forTask = await index.selectArchivedCompletions({ taskIds: ['task-1'] });
     expect(forTask.map(row => row.id)).toEqual([agentIdAt(1)]);
     expect(io.metadata).toBe(0);
     expect(io.dayScans).toBe(0);

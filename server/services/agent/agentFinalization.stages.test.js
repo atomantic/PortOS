@@ -25,6 +25,8 @@ vi.mock('../cos/cosAgentLifecycle.js', () => ({
   completeAgent: (...args) => completeAgentMock(...args),
 }));
 
+vi.mock('../cos/cosAgentHistory.js', () => ({ getAgentsWithArchive: vi.fn(async () => []) }));
+
 const updateTaskMock = vi.fn(async () => ({}));
 vi.mock('../cos/cosTaskStore.js', () => ({ updateTask: (...args) => updateTaskMock(...args) }));
 
@@ -298,11 +300,14 @@ describe('applyDeliverySettlement', () => {
     expect(settlement.taskUpdate.status).toBe('pending');
   });
 
-  it('records the issue from the owned checkout when delivery recovery blocks a claim', async () => {
+  it.each([
+    { branches: [], numbers: [123] },
+    { branches: ['next/issue-456', 'claim/issue-123'], numbers: [123, 456] },
+  ])('records the owned issues $numbers when delivery recovery blocks a claim', async ({ branches, numbers }) => {
     const app = { repoPath: '/example/repo', workTracker: 'github' };
     getAppDataForTaskMock.mockResolvedValueOnce(app);
     getAgentRecordMock.mockResolvedValue({ metadata: {
-      claimBranch: 'claim/issue-123', sourceWorkspace: app.repoPath,
+      claimBranch: 'claim/issue-123', claimBranches: branches, sourceWorkspace: app.repoPath,
     } });
     resolveUndeliveredTaskUpdateMock.mockResolvedValueOnce({
       status: 'blocked', metadata: { blockedCategory: 'task-recovery-exhausted' },
@@ -319,13 +324,14 @@ describe('applyDeliverySettlement', () => {
         deliveryHeld: true,
       }));
       expect(settlement.taskUpdate).toMatchObject({ status: 'blocked', metadata: {
-        blockedIssue: { number: 123, repo: 'github.com/example/repo' },
+        blockedIssues: numbers.map(number => ({ number, repo: 'github.com/example/repo' })),
       } });
       expect(resolveTarget).toHaveBeenCalledExactlyOnceWith(app, { repoPath: app.repoPath });
     } finally {
       resolveTarget.mockRestore();
     }
   });
+
 });
 
 describe('recordCompletionArtifacts', () => {

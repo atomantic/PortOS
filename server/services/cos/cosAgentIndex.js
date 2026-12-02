@@ -483,7 +483,7 @@ export async function getAgentsByDate(date, { repairSummaries = true } = {}) {
 }
 
 /**
- * Archived runs in `dates` matching an optional task-id set and/or app, newest completion first,
+ * Archived runs matching the supplied dates, task IDs and/or app, newest completion first,
  * answered from the completion-order projection without reading any metadata.json (#17309).
  *
  * A day owning an id the projection does not know (a fresh federation import, a version-1 sidecar)
@@ -494,14 +494,14 @@ export async function getAgentsByDate(date, { repairSummaries = true } = {}) {
  * archived status with `includeIncomplete` (the daily report counted any archived record).
  */
 export async function selectArchivedCompletions({ dates, taskIds, app, includeIncomplete = false } = {}) {
-  const wanted = new Set(dates);
+  const wanted = dates && new Set(dates);
   const taskIdSet = taskIds ? new Set(taskIds) : null;
   const idx = await loadAgentIndex();
   const order = await loadCompletionOrderIndex();
 
   const unprojectedDays = new Set();
   for (const [agentId, day] of idx) {
-    if (wanted.has(day) && !order.has(agentId)) unprojectedDays.add(day);
+    if ((!wanted || wanted.has(day)) && !order.has(agentId)) unprojectedDays.add(day);
   }
   for (const day of unprojectedDays) {
     const learned = (await getAgentsByDate(day, { repairSummaries: false }))
@@ -511,7 +511,7 @@ export async function selectArchivedCompletions({ dates, taskIds, app, includeIn
 
   const selected = [];
   for (const [agentId, day] of idx) {
-    if (!wanted.has(day)) continue;
+    if (wanted && !wanted.has(day)) continue;
     const projection = order.get(agentId);
     if (!projection || (!includeIncomplete && !projection.completed)) continue;
     if (taskIdSet && !taskIdSet.has(projection.taskId)) continue;
