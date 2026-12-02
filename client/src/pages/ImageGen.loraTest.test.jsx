@@ -139,7 +139,7 @@ describe('ImageGen image LoRA Test handoff', () => {
     state.getImageGenStatus.mockImplementation(async (mode, modelId) => modelId === NINE.id
       ? probe.promise : { connected: true, readiness: 'ready', mode });
     await renderImageGenPage(LINK);
-    await waitFor(() => expect(state.getImageGenStatus).toHaveBeenCalledWith('local', NINE.id));
+    await waitFor(() => expect(state.getImageGenStatus).toHaveBeenCalledWith('local', NINE.id, { silent: true }));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel LoRA test' }));
     await act(async () => { probe.resolve({ connected: true, readiness: 'ready', mode: 'local' }); });
     expect(screen.queryByLabelText('Model')).toBeNull();

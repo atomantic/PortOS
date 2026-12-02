@@ -62,7 +62,7 @@ export default function ConfigTab({ onRefresh }) {
   const fetchData = async () => {
     const [settingsData, embStatus] = await Promise.all([
       getBrainSettings({ silent: true }).catch(() => null),
-      getEmbeddingStatus().catch(() => null)
+      getEmbeddingStatus({ silent: true }).catch(() => null)
     ]);
 
     setSettingsFailed(!settingsData);

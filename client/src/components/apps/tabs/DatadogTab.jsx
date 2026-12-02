@@ -28,7 +28,7 @@ export default function DatadogTab({ app }) {
     setDdSite(null);
     if (!dd?.instanceId) return;
     let cancelled = false;
-    getDatadogInstances().then(res => {
+    getDatadogInstances({ silent: true }).then(res => {
       if (cancelled) return;
       const inst = (res.instances || {})[dd.instanceId];
       if (inst?.site) setDdSite(inst.site);

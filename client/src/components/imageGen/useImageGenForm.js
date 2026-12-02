@@ -174,7 +174,7 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
     return () => desktopOptions.removeEventListener('change', syncOptionsToViewport);
   }, []);
 
-  const reloadBackends = useCallback(() => getSettings().then((settings) => {
+  const reloadBackends = useCallback(() => getSettings({ silent: true }).then((settings) => {
     setSettingsLoadFailed(false);
     const backends = deriveAvailableBackends(settings);
     const cleanC2PAByMode = {};
@@ -268,7 +268,7 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
     });
     const resolve = async () => {
       for (const model of candidates) {
-        const probe = await getImageGenStatus(IMAGE_GEN_MODE.LOCAL, model.id).catch(() => null);
+        const probe = await getImageGenStatus(IMAGE_GEN_MODE.LOCAL, model.id, { silent: true }).catch(() => null);
         if (!mountedRef.current || sequence !== loraLookupSequenceRef.current) return;
         if (imageGenReadiness(probe) !== 'ready') continue;
         setModelId(model.id);

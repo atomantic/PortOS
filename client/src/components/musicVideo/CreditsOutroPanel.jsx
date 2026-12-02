@@ -199,7 +199,7 @@ export default function CreditsOutroPanel({ project, onEditLocal, onSave, showPr
     const generation = ++prefillGenerationRef.current;
     setFilling(true);
     // A failed lookup is reported (not silent) and changes nothing.
-    return getMusicVideoCreditsPrefill(project.id)
+    return getMusicVideoCreditsPrefill(project.id, { silent: true })
       .then((res) => (mounted.current && prefillGenerationRef.current === generation
         ? save(normalizeCreditsOutro({ ...res.credits, ...keep, enabled: true }))
         : null))

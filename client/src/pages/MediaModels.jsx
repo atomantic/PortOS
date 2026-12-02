@@ -134,7 +134,7 @@ export default function MediaModels() {
     listCachedModels({ silent: true })
       .then(setData)
       .catch(err => setError(err?.message || 'Failed to load media models'));
-    listMediaModelRegistry()
+    listMediaModelRegistry({ silent: true })
       .then(setRegistry)
       .catch(() => {}); // registry is secondary — cache view still renders on failure
   }, []);

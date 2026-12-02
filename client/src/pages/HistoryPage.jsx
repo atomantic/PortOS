@@ -83,9 +83,10 @@ function ProcessHistory() {
       getHistory({
         limit: 100,
         action: filter.action || undefined,
-        success: filter.success !== '' ? filter.success === 'true' : undefined
+        success: filter.success !== '' ? filter.success === 'true' : undefined,
+        silent: true
       }).catch(() => null),
-      getHistoryStats().catch(() => null),
+      getHistoryStats({ silent: true }).catch(() => null),
     ]);
     if (!isCurrent()) return;
     setHistoryFailed(historyData === null);

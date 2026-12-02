@@ -55,7 +55,7 @@ export default function EpigeneticTracker({ markerCategories = [] }) {
     // already be tracked (addIntervention on an existing id rewrites its record).
     const [intData, compData] = await Promise.all([
       getEpigeneticInterventions({ silent: true }).catch((err) => ({ failed: err || new Error('request failed') })),
-      getEpigeneticCompliance(30).catch(() => null)
+      getEpigeneticCompliance(30, { silent: true }).catch(() => null)
     ]);
     if (intData.failed) {
       setIntError(intData.failed);

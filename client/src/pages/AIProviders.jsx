@@ -241,11 +241,11 @@ export default function AIProviders() {
     let providersFailed = false;
     const statusRevision = ++observationRevision.current.status;
     const [providersData, statusData] = await Promise.all([
-      getProviders({ fresh: true }).catch(() => {
+      getProviders({ fresh: true, silent: true }).catch(() => {
         providersFailed = true;
         return null;
       }),
-      getProviderStatuses().catch(() => ({ providers: {} })),
+      getProviderStatuses({ silent: true }).catch(() => ({ providers: {} })),
     ]);
     if (!observationMounted.current) return;
     if (statusRevision === observationRevision.current.status) setStatuses(statusData.providers || {});

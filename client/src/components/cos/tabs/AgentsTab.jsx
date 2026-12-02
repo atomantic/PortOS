@@ -111,7 +111,7 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
   // Fetch duration estimates for progress indicators
   useEffect(() => {
     let active = true;
-    getCosLearningDurations().then(result => {
+    getCosLearningDurations({ silent: true }).then(result => {
       if (active) setDurations(result);
     }).catch(() => {});
     return () => { active = false; };

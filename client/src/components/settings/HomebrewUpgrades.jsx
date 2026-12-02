@@ -122,7 +122,7 @@ export default function HomebrewUpgrades() {
 
   const checkNow = async () => {
     setChecking(true);
-    const fresh = await getHomebrewStatus({ fresh: true }).catch(() => null);
+    const fresh = await getHomebrewStatus({ fresh: true, silent: true }).catch(() => null);
     if (fresh) { updateData(fresh); setSelected(null); }
     setChecking(false);
   };

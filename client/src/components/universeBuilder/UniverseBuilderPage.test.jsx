@@ -52,7 +52,7 @@ vi.mock('../icons', () => {
   return {
     ArrowLeft: Icon, BookOpen: Icon, FolderTree: Icon, ImagePlus: Icon, Layers: Icon,
     Loader2: Icon, MapPin: Icon, Network: Icon, Package: Icon, Plus: Icon, Save: Icon,
-    Trash2: Icon, Upload: Icon, Users: Icon,
+    Trash2: Icon, Upload: Icon, Users: Icon, AlertTriangle: Icon,
   };
 });
 
@@ -166,6 +166,16 @@ beforeEach(() => {
 });
 
 describe('UniverseBuilderPage draft admission', () => {
+  it('offers a retry for failed setup reads on the new universe route', () => {
+    const defaultDraft = hookMocks.useUniverseDraft.getMockImplementation();
+    const refresh = vi.fn();
+    hookMocks.useUniverseDraft.mockImplementation(args => ({ ...defaultDraft(args), setupFailed: true, refresh }));
+    render(<MemoryRouter initialEntries={['/universes/new']}><UniverseBuilder create /></MemoryRouter>);
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load universe setup data');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
   it('announces different headings on the create and edit routes', async () => {
     render(
       <MemoryRouter initialEntries={['/universes/new']}>

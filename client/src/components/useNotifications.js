@@ -28,7 +28,7 @@ export function useNotifications() {
   // or newer request supersedes any count request already in flight.
   const refreshCount = useCallback(async () => {
     const generation = ++countGeneration.current;
-    await getNotificationCount().then(({ count }) => {
+    await getNotificationCount({ silent: true }).then(({ count }) => {
       if (generation === countGeneration.current) setUnreadCount(count);
     }).catch(err => {
       console.error(`❌ Failed to load notification count: ${err.message}`);
@@ -46,7 +46,7 @@ export function useNotifications() {
     const fresh = () => mountedRef.current && generation === listGeneration.current;
     if (initial) setLoading(true);
     try {
-      const { notifications: rows, count } = await getNotificationSnapshot({ limit: 50, coalesce: initial });
+      const { notifications: rows, count } = await getNotificationSnapshot({ limit: 50, coalesce: initial, silent: true });
       if (fresh()) {
         setNotifications(patches.reduce((result, apply) => apply(result), rows));
         if (countRequest === countGeneration.current) setUnreadCount(count);

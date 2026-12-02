@@ -58,7 +58,7 @@ export default function ProcessLogModal({ open, onClose, processName, title = 'S
     // Clear the prior logs so the in-flight fetch shows the spinner instead of
     // the previous process/tail's output (which could sit under a new title).
     setLogs('');
-    const res = await getProcessLogs(selected, tailLines).catch((err) => {
+    const res = await getProcessLogs(selected, tailLines, { silent: true }).catch((err) => {
       if (reqId === reqIdRef.current) setError(err?.message || 'Failed to load logs');
       return null;
     });

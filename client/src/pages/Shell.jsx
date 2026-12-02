@@ -2,6 +2,8 @@ import ExecutionOptionsAttribution from '../components/providers/ExecutionOption
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { RefreshCw, Power, PowerOff, FolderOpen, ChevronDown, Bot, Maximize2, Minimize2 } from '../components/icons';
 import { getApps } from '../services/apiApps.js';
+import ListLoadError from '../components/ui/ListLoadError';
+import useListResource from '../hooks/useListResource';
 import { getProviders } from '../services/apiProviders.js';
 import { readClipboard } from '../lib/clipboard';
 import useClickOutside from '../hooks/useClickOutside';
@@ -25,6 +27,14 @@ import { visibleQuickCommands } from '../components/shell/quickCommands';
 // navigates while the iTerm2 view is open, and vice versa.
 const isItermShellPath = (pathname) => pathname === '/shell/iterm' || pathname.startsWith('/shell/iterm/');
 
+async function fetchAppFolders() {
+  const apps = await getApps({ silent: true });
+  return (apps || [])
+    .filter(app => app.repoPath)
+    .map(app => ({ name: app.name, path: app.repoPath }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export default function Shell() {
   const { pathname } = useLocation();
   return isItermShellPath(pathname) ? <ItermShellView /> : <PortosShellView />;
@@ -36,7 +46,7 @@ function PortosShellView() {
   // the stacked toolbars so the TUI gets the whole viewport — the key mobile win
   // where the header/tabs/quick-commands otherwise eat most of the screen.
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [appFolders, setAppFolders] = useState([]);
+  const { items: appFolders, state: appFoldersState, error: appFoldersError, retry: retryAppFolders } = useListResource(fetchAppFolders);
   const [providers, setProviders] = useState({ list: [], loading: false });
   const providersRequestedRef = useRef(false);
   const [folderDropdownOpen, setFolderDropdownOpen] = useState(false);
@@ -72,18 +82,6 @@ function PortosShellView() {
     switchToSession,
     killOtherSession,
   } = useShellSession({ isFullscreen });
-
-  // Fetch app folders from the managed apps list
-  useEffect(() => {
-    getApps()
-      .then(apps => setAppFolders(
-        (apps || [])
-          .filter(a => a.repoPath)
-          .map(a => ({ name: a.name, path: a.repoPath }))
-          .sort((a, b) => a.name.localeCompare(b.name))
-      ))
-      .catch(err => console.warn('fetch app folders:', err?.message ?? String(err)));
-  }, []);
 
   // The launch menu's source of truth, loaded on the first open rather than at
   // mount: `/api/providers` is the biggest payload this page could pull and most
@@ -154,6 +152,7 @@ function PortosShellView() {
       // pixel here is a terminal row/column. `gap` (not per-child `mb-*`) owns the
       // vertical rhythm so the tab strip doesn't bake page spacing into itself.
       : 'h-full flex flex-col gap-2 md:gap-3 p-2 md:p-6'}>
+      {appFoldersError && <ListLoadError what="app folders" error={appFoldersError} onRetry={retryAppFolders} />}
       {/* Header (hidden in fullscreen — the compact bottom bar takes over) */}
       {!isFullscreen && (
       // Phones give actions their own row. Metadata and actions can wrap
@@ -311,7 +310,7 @@ function PortosShellView() {
                     {name}
                   </button>
                 ))}
-                {appFolders.length === 0 && (
+                {appFoldersState === 'ready' && appFolders.length === 0 && (
                   <div className="px-3 py-2 text-xs text-gray-500">No folders found</div>
                 )}
               </div>

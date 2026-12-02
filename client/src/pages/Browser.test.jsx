@@ -101,7 +101,7 @@ describe('Browser recovery', () => {
     await user.click(await screen.findByRole('button', { name: 'Chromium' }));
     expect(screen.getByLabelText(/Chrome binary path/)).toHaveValue(chromePath);
     expect(screen.getByRole('textbox', { name: /macOS app bundle/ })).toHaveValue('/Applications/Chromium.app');
-    expect(api.getDirectories).toHaveBeenCalledWith(null, { includeFiles: true });
+    expect(api.getDirectories).toHaveBeenCalledWith(null, { includeFiles: true, silent: true });
     await user.click(screen.getByRole('button', { name: 'Save Config' }));
     expect(api.updateBrowserConfig).toHaveBeenLastCalledWith(expect.objectContaining({ chromePath, macAppBundle: '/Applications/Chromium.app' }), { silent: true });
     await user.clear(screen.getByLabelText(/Chrome binary path/));

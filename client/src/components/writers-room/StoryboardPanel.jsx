@@ -136,14 +136,14 @@ function StoryboardPanel({
   // when it closes — without this, enabling Codex in the drawer wouldn't
   // surface the chip until the user reloaded the page.
   const reloadSysSettings = useCallback(async () => {
-    const s = await getSettings().catch(() => ({}));
+    const s = await getSettings({ silent: true }).catch(() => ({}));
     if (!mountedRef.current) return;
     applyFreshSettings(s);
   }, [mountedRef, applyFreshSettings]);
 
   useEffect(() => {
     let cancelled = false;
-    getSettings().catch(() => ({})).then((s) => {
+    getSettings({ silent: true }).catch(() => ({})).then((s) => {
       if (cancelled) return;
       applyFreshSettings(s);
     });

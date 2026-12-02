@@ -50,7 +50,7 @@ export default function PipelineReverseOutline() {
   const reloadOutline = () => {
     const req = ++outlineRequestRef.current;
     const forSeries = seriesId;
-    getReverseOutline(seriesId)
+    getReverseOutline(seriesId, { silent: true })
       .then((o) => { if (req === outlineRequestRef.current && seriesIdRef.current === forSeries) setOutline(o); })
       .catch(() => {});
   };
@@ -87,7 +87,7 @@ export default function PipelineReverseOutline() {
     Promise.all([
       getPipelineSeries(seriesId, { silent: true }),
       getReverseOutline(seriesId, { silent: true }),
-      getReverseOutlineStatus(seriesId).catch(() => ({ active: false })),
+      getReverseOutlineStatus(seriesId, { silent: true }).catch(() => ({ active: false })),
     ])
       .then(([s, o, status]) => {
         if (canceled) return;

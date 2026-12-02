@@ -98,11 +98,11 @@ export default function TestTab({ onRefresh }) {
 
   useEffect(() => {
     let active = true;
-    getBehavioralFeedbackStats().catch(() => null).then(fbStats => {
+    getBehavioralFeedbackStats({ silent: true }).catch(() => null).then(fbStats => {
       if (active && fbStats) setFeedbackStats(fbStats);
     });
     // Feedback from any tab (or peer sync) invalidates the stats; refetch on push.
-    const refresh = () => getBehavioralFeedbackStats().catch(() => null).then(fbStats => {
+    const refresh = () => getBehavioralFeedbackStats({ silent: true }).catch(() => null).then(fbStats => {
       if (active && fbStats) setFeedbackStats(fbStats);
     });
     socket.on('digital-twin:changed', refresh);
@@ -151,7 +151,7 @@ export default function TestTab({ onRefresh }) {
     });
 
     // Refresh stats
-    const fbStats = await getBehavioralFeedbackStats().catch(() => null);
+    const fbStats = await getBehavioralFeedbackStats({ silent: true }).catch(() => null);
     if (fbStats) setFeedbackStats(fbStats);
   };
 

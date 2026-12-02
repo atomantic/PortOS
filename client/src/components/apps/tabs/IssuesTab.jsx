@@ -54,7 +54,7 @@ export default function IssuesTab({ appId, appName }) {
 
     setLoading(true);
     setError('');
-    const result = await getAppIssues(appId).catch(err => {
+    const result = await getAppIssues(appId, { silent: true }).catch(err => {
       if (isCurrent()) setError(err?.message || 'Failed to load issues');
       return null;
     });

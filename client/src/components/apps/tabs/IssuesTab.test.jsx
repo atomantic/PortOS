@@ -133,7 +133,7 @@ describe('IssuesTab', () => {
     await renderTab();
 
     expect(await screen.findByText('Crash on save')).toBeInTheDocument();
-    expect(getAppIssues).toHaveBeenCalledWith('app-1');
+    expect(getAppIssues).toHaveBeenCalledWith('app-1', { silent: true });
     expect(screen.getByText('#42')).toBeInTheDocument();
     // Scoped by the row chip's own title — the label also appears as a filter
     // toggle in the header, so a bare getByText('bug') is ambiguous.

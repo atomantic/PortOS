@@ -152,7 +152,7 @@ export default function UniverseCanonSection({
   const refreshUsage = useCallback(() => {
     if (!universeId) return;
     const requestedFor = universeId;
-    getUniverseCanonUsage(requestedFor)
+    getUniverseCanonUsage(requestedFor, { silent: true })
       .then((u) => {
         if (!mountedRef.current) return;
         if (currentUniverseIdRef.current !== requestedFor) return;

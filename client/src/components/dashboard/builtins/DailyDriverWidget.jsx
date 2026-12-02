@@ -64,9 +64,9 @@ export default function DailyDriverWidget({ dashboardState }) {
     setLoaded(false);
     setLoadedForFeature(null);
     Promise.all([
-      postEnabled ? getPostStats().catch(() => null) : Promise.resolve(null),
-      postEnabled ? getPostRecommendations(1).catch(() => null) : Promise.resolve(null),
-      autobiographyEnabled ? getAutobiographyConfig().catch(() => null) : Promise.resolve(null),
+      postEnabled ? getPostStats(undefined, { silent: true }).catch(() => null) : Promise.resolve(null),
+      postEnabled ? getPostRecommendations(1, { silent: true }).catch(() => null) : Promise.resolve(null),
+      autobiographyEnabled ? getAutobiographyConfig({ silent: true }).catch(() => null) : Promise.resolve(null),
       getGoals({ silent: true }).catch(() => null),
     ]).then(([stats, recs, autobiographyConfig, goalsData]) => {
       if (!active) return;

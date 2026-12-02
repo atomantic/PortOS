@@ -114,7 +114,7 @@ export default function ToolsTab({ agentId, agent }) {
       return undefined;
     }
     let live = true;
-    getAgentRateLimits(selectedAccountId).then(data => { if (live) setRateLimits(data); }).catch(err => console.warn('⚠️ Failed to refresh rate limits: ' + err.message));
+    getAgentRateLimits(selectedAccountId, { silent: true }).then(data => { if (live) setRateLimits(data); }).catch(err => console.warn('⚠️ Failed to refresh rate limits: ' + err.message));
     return () => { live = false; };
   }, [selectedAccountId]);
 
@@ -149,7 +149,7 @@ export default function ToolsTab({ agentId, agent }) {
     cooldownEnds,
     onAllExpired: () => {
       if (selectedAccountId) {
-        getAgentRateLimits(selectedAccountId).then(setRateLimits).catch(err => console.warn('⚠️ Failed to refresh rate limits: ' + err.message));
+        getAgentRateLimits(selectedAccountId, { silent: true }).then(setRateLimits).catch(err => console.warn('⚠️ Failed to refresh rate limits: ' + err.message));
       }
     },
   });
@@ -237,7 +237,7 @@ export default function ToolsTab({ agentId, agent }) {
 
     if (!result) {
       setPublishing(false);
-      getAgentRateLimits(selectedAccountId).then(setRateLimits).catch(err => console.warn('⚠️ Failed to refresh rate limits: ' + err.message));
+      getAgentRateLimits(selectedAccountId, { silent: true }).then(setRateLimits).catch(err => console.warn('⚠️ Failed to refresh rate limits: ' + err.message));
       return;
     }
 
@@ -263,7 +263,7 @@ export default function ToolsTab({ agentId, agent }) {
       setPostContent('');
     }
     setPublishing(false);
-    getAgentRateLimits(selectedAccountId).then(setRateLimits).catch(err => console.warn('⚠️ Failed to refresh rate limits: ' + err.message));
+    getAgentRateLimits(selectedAccountId, { silent: true }).then(setRateLimits).catch(err => console.warn('⚠️ Failed to refresh rate limits: ' + err.message));
   };
 
   // Comment generation (auto-saves as draft)
@@ -303,7 +303,7 @@ export default function ToolsTab({ agentId, agent }) {
 
     if (!result) {
       setPublishingComment(false);
-      getAgentRateLimits(selectedAccountId).then(setRateLimits).catch(err => console.warn('⚠️ Failed to refresh rate limits: ' + err.message));
+      getAgentRateLimits(selectedAccountId, { silent: true }).then(setRateLimits).catch(err => console.warn('⚠️ Failed to refresh rate limits: ' + err.message));
       return;
     }
 
@@ -331,7 +331,7 @@ export default function ToolsTab({ agentId, agent }) {
     }
     setPublishingComment(false);
     if (stillViewing) handleViewPost(selectedPost);
-    getAgentRateLimits(selectedAccountId).then(setRateLimits).catch(err => console.warn('⚠️ Failed to refresh rate limits: ' + err.message));
+    getAgentRateLimits(selectedAccountId, { silent: true }).then(setRateLimits).catch(err => console.warn('⚠️ Failed to refresh rate limits: ' + err.message));
   };
 
   // Engage
@@ -343,7 +343,7 @@ export default function ToolsTab({ agentId, agent }) {
       const result = await engageAgent({ agentId, accountId: selectedAccountId, maxComments: 1, maxVotes: 3 });
       setEngageResult(result);
       toast.success(`Engaged: ${result.votes?.length || 0} votes, ${result.comments?.length || 0} comments`);
-      getAgentRateLimits(selectedAccountId).then(setRateLimits).catch(err => console.warn('⚠️ Failed to refresh rate limits: ' + err.message));
+      getAgentRateLimits(selectedAccountId, { silent: true }).then(setRateLimits).catch(err => console.warn('⚠️ Failed to refresh rate limits: ' + err.message));
     } catch {
       // The request helper already shows the failure toast.
     } finally {
@@ -361,7 +361,7 @@ export default function ToolsTab({ agentId, agent }) {
     if (!result) return;
     setCheckResult(result);
     toast.success(`Checked ${result.postsChecked} posts: ${result.engagement?.upvoted?.length || 0} upvotes, ${result.engagement?.replied?.length || 0} replies`);
-    getAgentRateLimits(selectedAccountId).then(setRateLimits).catch(err => console.warn('⚠️ Failed to refresh rate limits: ' + err.message));
+    getAgentRateLimits(selectedAccountId, { silent: true }).then(setRateLimits).catch(err => console.warn('⚠️ Failed to refresh rate limits: ' + err.message));
   };
 
   const handleLoadDraft = (draft) => {
@@ -377,7 +377,7 @@ export default function ToolsTab({ agentId, agent }) {
       setReplyToId(draft.parentId || null);
       if (draft.postId) {
         const acctId = draft.accountId || selectedAccountId;
-        getAgentPost(acctId, draft.postId).then(details => {
+        getAgentPost(acctId, draft.postId, { silent: true }).then(details => {
           setSelectedPost(details);
           setPostComments(details.comments || []);
         }).catch(err => console.warn('⚠️ Failed to load draft post details: ' + err.message));

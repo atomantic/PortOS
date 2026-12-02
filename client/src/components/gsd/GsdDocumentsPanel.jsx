@@ -33,7 +33,7 @@ export default function GsdDocumentsPanel({ appId, selectedDoc, onSelectDoc }) {
     }
 
     setLoading(true);
-    getGsdDocument(appId, selectedDoc)
+    getGsdDocument(appId, selectedDoc, { silent: true })
       .then(data => {
         if (!cancelled) setContent(data?.content ?? null);
       })

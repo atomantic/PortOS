@@ -115,7 +115,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
   const statusReadAppliedRef = useRef(0);
   const readStatus = useCallback(() => {
     const seq = ++statusReadIssuedRef.current;
-    return getCosStatus().catch(() => null).then(data => ({ seq, data }));
+    return getCosStatus({ silent: true }).catch(() => null).then(data => ({ seq, data }));
   }, []);
   const applyStatusRead = useCallback(({ seq, data }) => {
     if (seq < statusReadAppliedRef.current) return false;
@@ -220,7 +220,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
   }, []);
 
   const readProviders = useCallback(
-    () => getProviders().then(applyProviders).catch(() => { providersCurrentRef.current = false; }),
+    () => getProviders({ silent: true }).then(applyProviders).catch(() => { providersCurrentRef.current = false; }),
     [applyProviders],
   );
 
@@ -239,7 +239,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
 
   const readApps = useCallback(() => {
     if (!appsReadRef.current) setAppsStatus('loading');
-    return readReference(appsReadRef, getApps, applyApps, () => setAppsStatus('error'));
+    return readReference(appsReadRef, () => getApps({ silent: true }), applyApps, () => setAppsStatus('error'));
   }, [applyApps]);
 
   const avatar = useCosAvatarState({ status, statusRef, agentsRef, needsRef, healthRef });
@@ -279,7 +279,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
   const refreshLearningSummary = useCallback(async () => {
     const seq = ++learningSeqRef.current;
     let failed = false;
-    const data = await getCosLearningSummary().catch(() => { failed = true; return null; });
+    const data = await getCosLearningSummary({ silent: true }).catch(() => { failed = true; return null; });
     if (failed || seq !== learningSeqRef.current || !mountedRef.current) return;
     setLearningSummary(data);
   }, [mountedRef]);
@@ -338,7 +338,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       const appsRead = needs.apps ? readApps() : Promise.resolve();
       const learningSeq = ++learningSeqRef.current;
       const secondaryRead = Promise.all([
-        getCosLearningSummary().catch(() => null),
+        getCosLearningSummary({ silent: true }).catch(() => null),
         // Preserve the last good insights on a transient refresh failure.
         needs.tasks ? awaitSlice('tasks', getCosActionableInsights({ cachedHealth: true, silent: true }).catch(() => null)) : Promise.resolve(null)
       ]);

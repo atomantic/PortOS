@@ -83,7 +83,7 @@ function InstancesContent() {
     let active = true;
     Promise.all([
       fetchData(),
-      getTailnetInfo().then((info) => { if (active) setTailnetInfo(info); }).catch(() => { if (active) setTailnetInfo(null); }),
+      getTailnetInfo({ silent: true }).then((info) => { if (active) setTailnetInfo(info); }).catch(() => { if (active) setTailnetInfo(null); }),
       getNetworkExposure({ silent: true }).then((e) => { if (active) setNetworkExposure(e); }).catch(() => { if (active) setNetworkExposure(null); }),
       // Stored results only — the audit itself never runs on page load.
       getBrainParityReports({ silent: true })

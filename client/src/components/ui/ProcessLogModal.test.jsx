@@ -30,7 +30,7 @@ describe('ProcessLogModal', () => {
 
   it('fetches and shows the selected process log when opened', async () => {
     render(<ProcessLogModal open onClose={() => {}} processName="portos-server" />);
-    await waitFor(() => expect(getProcessLogs).toHaveBeenCalledWith('portos-server', 200));
+    await waitFor(() => expect(getProcessLogs).toHaveBeenCalledWith('portos-server', 200, { silent: true }));
     expect(await screen.findByText(/error: boom/)).toBeInTheDocument();
   });
 
@@ -47,15 +47,15 @@ describe('ProcessLogModal', () => {
     getProcessLogs.mockResolvedValueOnce({ logs: '' });
     render(<ProcessLogModal open onClose={() => {}} processName="portos-server" />);
 
-    await waitFor(() => expect(getProcessLogs).toHaveBeenCalledWith('portos-server', 200));
+    await waitFor(() => expect(getProcessLogs).toHaveBeenCalledWith('portos-server', 200, { silent: true }));
     expect(screen.getByRole('button', { name: 'Copy logs' })).toBeDisabled();
   });
 
   it('refetches with the new tail length when changed', async () => {
     render(<ProcessLogModal open onClose={() => {}} processName="portos-server" />);
-    await waitFor(() => expect(getProcessLogs).toHaveBeenCalledWith('portos-server', 200));
+    await waitFor(() => expect(getProcessLogs).toHaveBeenCalledWith('portos-server', 200, { silent: true }));
     fireEvent.change(screen.getByLabelText('Tail'), { target: { value: '500' } });
-    await waitFor(() => expect(getProcessLogs).toHaveBeenCalledWith('portos-server', 500));
+    await waitFor(() => expect(getProcessLogs).toHaveBeenCalledWith('portos-server', 500, { silent: true }));
   });
 
   it('does not keep showing the prior process logs while the next fetch is in flight', async () => {
@@ -67,7 +67,7 @@ describe('ProcessLogModal', () => {
     expect(await screen.findByText('server logs here')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Process'), { target: { value: 'portos-cos' } });
-    await waitFor(() => expect(getProcessLogs).toHaveBeenLastCalledWith('portos-cos', 200));
+    await waitFor(() => expect(getProcessLogs).toHaveBeenLastCalledWith('portos-cos', 200, { silent: true }));
     // The stale portos-server logs must be gone while portos-cos is still loading.
     expect(screen.queryByText('server logs here')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy logs' })).toBeDisabled();
@@ -97,7 +97,7 @@ describe('ProcessLogModal', () => {
   it('keeps the hinted process selectable even when PM2 does not report it', async () => {
     getProcessesList.mockResolvedValueOnce([{ name: 'portos-cos' }]);
     render(<ProcessLogModal open onClose={() => {}} processName="portos-server" />);
-    await waitFor(() => expect(getProcessLogs).toHaveBeenCalledWith('portos-server', 200));
+    await waitFor(() => expect(getProcessLogs).toHaveBeenCalledWith('portos-server', 200, { silent: true }));
     const select = screen.getByLabelText('Process');
     expect(within(select).getByRole('option', { name: 'portos-server' })).toBeInTheDocument();
   });

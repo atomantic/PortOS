@@ -103,7 +103,7 @@ export default function TasksTab({ completedRevision = 0, tasks, agents = [], ag
 
   // Fetch task duration estimates
   useEffect(() => {
-    getCosLearningDurations()
+    getCosLearningDurations({ silent: true })
       .then(setDurations)
       .catch(() => setDurations(null));
   }, []);

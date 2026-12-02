@@ -92,8 +92,8 @@ export const startWritersRoomPolish = (workId, opts = {}, options = {}) =>
   });
 export const cancelWritersRoomPolish = (workId) =>
   request(`/writers-room/works/${enc(workId)}/polish/cancel`, { method: 'POST' });
-export const getWritersRoomPolishStatus = (workId) =>
-  request(`/writers-room/works/${enc(workId)}/polish/status`);
+export const getWritersRoomPolishStatus = (workId, options) =>
+  request(`/writers-room/works/${enc(workId)}/polish/status`, options);
 export const listWritersRoomPolishSnapshots = (workId, options = {}) =>
   request(`/writers-room/works/${enc(workId)}/polish/snapshots`, options);
 export const revertWritersRoomPolishSnapshot = (workId, snapshotId, options = {}) =>

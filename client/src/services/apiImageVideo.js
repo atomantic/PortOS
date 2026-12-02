@@ -55,7 +55,7 @@ export const getGalleryImages = async (filenames, options = {}) => {
   }
   return items;
 };
-export const getActiveImageJob = () => request('/image-gen/active');
+export const getActiveImageJob = (options) => request('/image-gen/active', options);
 // cancelImageGen({ all: true }) cancels every queued/running image job.
 // cancelImageGen({ jobId }) cancels a specific job. Plain cancelImageGen()
 // cancels the most-recent queued/running job (legacy behavior).
@@ -627,7 +627,7 @@ export const deleteLora = (filename, options = {}) => request(`/image-video/mode
 // `{ video: [...], image: [...], textEncoders: [...] }`, each with a `builtIn`
 // flag. Text encoders also identify the compatible video-model ids so the
 // manager can install/delete their separate prompt-conditioner pulls.
-export const listMediaModelRegistry = () => request('/image-video/models/registry');
+export const listMediaModelRegistry = (options) => request('/image-video/models/registry', options);
 
 // Add a custom base model from a HuggingFace repo. The server strictly refuses
 // GGUF-only / wan / hunyuan / unclassifiable repos, so a rejection carries a
@@ -775,7 +775,7 @@ export const searchVideoLoras = ({ family = 'all', query = '', author = '', curs
 
 // Civitai auth — read/save/clear the API key. The key never round-trips back
 // to the client; the GET only returns `{ hasKey, source }`.
-export const getCivitaiAuth = () => request('/loras/auth/civitai');
+export const getCivitaiAuth = (options) => request('/loras/auth/civitai', options);
 export const setCivitaiAuth = (apiKey, options = {}) => request('/loras/auth/civitai', {
   method: 'POST',
   body: JSON.stringify({ apiKey }),

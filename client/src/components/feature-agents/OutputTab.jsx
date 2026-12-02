@@ -21,7 +21,7 @@ export default function OutputTab({ agent }) {
 
   const loadOutput = useCallback((id) => {
     const seq = ++requestSeqRef.current;
-    getFeatureAgentOutput(id).then(data => {
+    getFeatureAgentOutput(id, { silent: true }).then(data => {
       if (seq !== requestSeqRef.current || !data) return;
       setOutput(data.output || '');
       setAgentId(data.agentId);

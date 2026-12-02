@@ -5,15 +5,15 @@
 import { queryString, request } from './apiCore.js';
 
 // History
-export const getHistory = (options = {}) => {
+export const getHistory = ({ limit, offset, action, success, ...options } = {}) => {
   const params = new URLSearchParams();
-  if (options.limit) params.set('limit', options.limit);
-  if (options.offset) params.set('offset', options.offset);
-  if (options.action) params.set('action', options.action);
-  if (options.success !== undefined) params.set('success', options.success);
-  return request(`/history?${params}`);
+  if (limit) params.set('limit', limit);
+  if (offset) params.set('offset', offset);
+  if (action) params.set('action', action);
+  if (success !== undefined) params.set('success', success);
+  return request(`/history?${params}`, options);
 };
-export const getHistoryStats = () => request('/history/stats');
+export const getHistoryStats = (options) => request('/history/stats', options);
 export const getHistoryActions = (options = {}) => request('/history/actions', options);
 export const clearHistory = (olderThanDays) => request(
   olderThanDays ? `/history?olderThanDays=${olderThanDays}` : '/history',

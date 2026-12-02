@@ -87,7 +87,7 @@ function useImageGenBackendRuntime() {
   const refreshStatus = useCallback((mode, localModelId) => {
     const requestToken = ++statusRequestToken.current;
     setStatusLoading(true);
-    getImageGenStatus(mode, mode === IMAGE_GEN_MODE.LOCAL ? localModelId : undefined)
+    getImageGenStatus(mode, mode === IMAGE_GEN_MODE.LOCAL ? localModelId : undefined, { silent: true })
       .then((nextStatus) => {
         if (requestToken !== statusRequestToken.current) return;
         setStatus(nextStatus);

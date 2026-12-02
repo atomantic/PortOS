@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate } from '../lib/router/index.js';
 import { Rocket, Lightbulb, FileInput, NotebookPen } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import { listUniverseNames } from '../services/apiUniverseBuilder.js';
-import toast from '../components/ui/Toast';
+import ListLoadError from '../components/ui/ListLoadError';
+import useListResource from '../hooks/useListResource';
+
+const fetchUniverses = () => listUniverseNames({ silent: true });
 
 // The "Start a Story" onramp (issue #1633, Phase 1). One clear front door that
 // answers "how do you want to begin?" and routes into the existing engines
@@ -41,7 +44,7 @@ const MODES = [
 
 export default function StartStory() {
   const navigate = useNavigate();
-  const [universes, setUniverses] = useState([]);
+  const { items: universes, error, retry } = useListResource(fetchUniverses);
   const [useExisting, setUseExisting] = useState(false);
   const [universeId, setUniverseId] = useState('');
 
@@ -50,23 +53,6 @@ export default function StartStory() {
   // and an "(untitled universe)" option is indistinguishable from any other in
   // the dropdown anyway. Name the universe first, then attach.
   const namedUniverses = universes.filter((u) => (u.name || '').trim());
-
-  useEffect(() => {
-    let cancelled = false;
-    // silent: the custom catch below owns the toast (AGENTS.md). A failed load
-    // just leaves the "use an existing universe" option empty — the onramp
-    // still works in "start fresh" mode.
-    listUniverseNames({ silent: true })
-      .catch((err) => {
-        toast.error(err?.message || 'Failed to load universes');
-        return [];
-      })
-      .then((u) => {
-        if (cancelled) return;
-        setUniverses(Array.isArray(u) ? u : []);
-      });
-    return () => { cancelled = true; };
-  }, []);
 
   // A universe must actually be picked before the mode cards can attach it.
   const needsUniversePick = useExisting && !universeId;
@@ -92,6 +78,7 @@ export default function StartStory() {
           {/* Universe choice, asked up front for all three modes. */}
           <section className="bg-port-card border border-port-border rounded-lg p-4 space-y-3">
             <h2 className="text-sm font-semibold text-gray-200">Which universe?</h2>
+            {error && <ListLoadError what="universes" error={error} onRetry={retry} />}
             <div className="flex flex-col sm:flex-row sm:items-center gap-3">
               <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
                 <input

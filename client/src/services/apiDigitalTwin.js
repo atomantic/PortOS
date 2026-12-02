@@ -225,12 +225,12 @@ export const submitBehavioralFeedback = (data, options = {}) => request('/digita
   body: JSON.stringify(data),
   ...options
 });
-export const getBehavioralFeedbackStats = () => request('/digital-twin/feedback/stats');
+export const getBehavioralFeedbackStats = (options) => request('/digital-twin/feedback/stats', options);
 export const recalculateBehavioralFeedbackWeights = (options = {}) => request('/digital-twin/feedback/recalculate', { method: 'POST', ...options });
-export const getRecentBehavioralFeedback = (contentType, limit = 20) => {
+export const getRecentBehavioralFeedback = (contentType, limit = 20, options) => {
   const params = new URLSearchParams({ limit: String(limit) });
   if (contentType) params.set('contentType', contentType);
-  return request(`/digital-twin/feedback/recent?${params}`);
+  return request(`/digital-twin/feedback/recent?${params}`, options);
 };
 
 // Digital Twin - Taste Questionnaire
@@ -262,8 +262,8 @@ export const resetTasteSection = (section) => request(`/digital-twin/taste/${sec
 });
 
 // Digital Twin - Autobiography
-export const getAutobiographyStats = () => request('/digital-twin/autobiography');
-export const getAutobiographyConfig = () => request('/digital-twin/autobiography/config');
+export const getAutobiographyStats = (options) => request('/digital-twin/autobiography', options);
+export const getAutobiographyConfig = (options) => request('/digital-twin/autobiography/config', options);
 export const updateAutobiographyConfig = (config, options = {}) => request('/digital-twin/autobiography/config', {
   method: 'PUT',
   body: JSON.stringify(config),
@@ -272,7 +272,7 @@ export const updateAutobiographyConfig = (config, options = {}) => request('/dig
 export const getAutobiographyThemes = (options = {}) => request('/digital-twin/autobiography/themes', options);
 export const getAutobiographyPrompt = (exclude, options = {}) =>
   request(`/digital-twin/autobiography/prompt${exclude ? `?exclude=${exclude}` : ''}`, options);
-export const getAutobiographyPromptById = (id) => request(`/digital-twin/autobiography/prompt/${id}`);
+export const getAutobiographyPromptById = (id, options) => request(`/digital-twin/autobiography/prompt/${id}`, options);
 export const getAutobiographySuggestions = (options = {}) =>
   request('/digital-twin/autobiography/suggestions', options);
 export const getAutobiographyStories = (theme = null, options = {}) =>
@@ -324,7 +324,7 @@ export const getSocialAccounts = (params = {}, options = {}) => {
   return request(`/digital-twin/social-accounts${qs ? `?${qs}` : ''}`, options);
 };
 export const getSocialAccountPlatforms = (options = {}) => request('/digital-twin/social-accounts/platforms', options);
-export const getSocialAccountStats = () => request('/digital-twin/social-accounts/stats');
+export const getSocialAccountStats = (options) => request('/digital-twin/social-accounts/stats', options);
 export const createSocialAccount = (data) => request('/digital-twin/social-accounts', {
   method: 'POST',
   body: JSON.stringify(data)
@@ -343,7 +343,7 @@ export const createTimeCapsuleSnapshot = (label, description = '') => request('/
   method: 'POST',
   body: JSON.stringify({ label, description })
 });
-export const getTimeCapsuleSnapshot = (id) => request(`/digital-twin/snapshots/${id}`);
+export const getTimeCapsuleSnapshot = (id, options) => request(`/digital-twin/snapshots/${id}`, options);
 export const deleteTimeCapsuleSnapshot = (id) => request(`/digital-twin/snapshots/${id}`, {
   method: 'DELETE'
 });

@@ -189,7 +189,7 @@ export default function PipelineIssue() {
   const refreshIssue = useCallback(() => {
     const req = ++issueRequestRef.current;
     const forIssue = issueIdRef.current;
-    getPipelineIssue(forIssue)
+    getPipelineIssue(forIssue, { silent: true })
       .then((i) => { if (req === issueRequestRef.current && issueIdRef.current === forIssue) setIssue(i); })
       .catch(() => null);
   }, []);

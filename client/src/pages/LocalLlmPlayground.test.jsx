@@ -207,7 +207,7 @@ describe('LocalLlmPlayground', () => {
     expect(screen.getByRole('tab', { name: 'Playground' })).toHaveAttribute('aria-selected', 'true');
     await waitFor(() => expect(screen.getAllByText('command-r-plus:104b').length).toBeGreaterThan(0));
 
-    expect(getLocalLlmCatalog).toHaveBeenCalledWith('ollama');
+    expect(getLocalLlmCatalog).toHaveBeenCalledWith('ollama', undefined, { silent: true });
     // Catalog details land one await after the status that names the model.
     expect(await screen.findByText('104B · 59 GB · ~71 GB RAM')).toBeTruthy();
     expect(screen.getByText('Tool use')).toBeTruthy();

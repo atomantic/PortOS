@@ -6,6 +6,7 @@ import toast from '../components/ui/Toast';
 import { getActiveProvider } from '../services/apiProviders.js';
 import { getDirectories } from '../services/apiScaffold.js';
 import { createApp } from '../services/apiApps.js';
+import ListLoadError from '../components/ui/ListLoadError';
 import IconPicker from '../components/IconPicker';
 import FolderPicker from '../components/FolderPicker';
 import Banner from '../components/ui/Banner';
@@ -111,17 +112,23 @@ export default function CreateApp() {
   const standardizingRef = useRef(false);
   useEffect(() => { standardizingRef.current = standardizing; }, [standardizing]);
 
-  // Fetch active provider and default directory on mount
+  const [setupErrors, setSetupErrors] = useState({});
+  const [setupAttempt, setSetupAttempt] = useState(0);
+  const directoryEdited = useRef(false);
   useEffect(() => {
-    getActiveProvider().then(provider => {
-      if (provider) setActiveProvider(provider);
-    }).catch(() => {});
-
-    // Set default path to PortOS parent directory
-    getDirectories().then(result => {
-      if (result?.currentPath) setRepoPath(result.currentPath);
-    }).catch(() => {});
-  }, []);
+    let active = true;
+    setSetupErrors({});
+    const recordError = (key, error) => {
+      if (active) setSetupErrors(previous => ({ ...previous, [key]: error }));
+    };
+    getActiveProvider({ silent: true }).then(provider => {
+      if (active && provider) setActiveProvider(provider);
+    }).catch(error => recordError('provider', error));
+    getDirectories(undefined, { silent: true }).then(directory => {
+      if (active && directory?.currentPath && !directoryEdited.current) setRepoPath(directory.currentPath);
+    }).catch(error => recordError('directory', error));
+    return () => { active = false; };
+  }, [setupAttempt]);
 
   // Initialize socket
   useEffect(() => {
@@ -264,7 +271,7 @@ export default function CreateApp() {
       nativeLaunch
     };
 
-    const result = await createApp(data).catch(err => {
+    const result = await createApp(data, { silent: true }).catch(err => {
       setError(err.message);
       return null;
     });
@@ -305,6 +312,10 @@ export default function CreateApp() {
         <p className="text-gray-500">Import an existing project or create a new one from a template</p>
       </div>
 
+      {(setupErrors.provider || setupErrors.directory) && (
+        <ListLoadError what="app setup defaults" error={setupErrors.directory || setupErrors.provider}
+          onRetry={() => setSetupAttempt(attempt => attempt + 1)} />
+      )}
       <form onSubmit={handleSubmit} className="space-y-6">
         <div className="grid grid-cols-1 @5xl/page:grid-cols-[minmax(0,1fr)_320px] gap-6 items-start">
           {/* Left column — path input + configuration form */}
@@ -317,7 +328,7 @@ export default function CreateApp() {
                   id="repo-path"
                   type="text"
                   value={repoPath}
-                  onChange={(e) => { setRepoPath(e.target.value); reset(); }}
+                  onChange={(e) => { directoryEdited.current = true; setRepoPath(e.target.value); reset(); }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
@@ -329,7 +340,7 @@ export default function CreateApp() {
                 />
                 <FolderPicker
                   value={repoPath}
-                  onChange={(path) => { setRepoPath(path); reset(); }}
+                  onChange={(path) => { directoryEdited.current = true; setRepoPath(path); reset(); }}
                 />
               </div>
 

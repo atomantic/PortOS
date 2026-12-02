@@ -194,8 +194,9 @@ export const getAppLayeredIntelligence = (id, options) =>
 // UI, so default to silent.
 export const getAppLayeredIntelligenceOutcomes = (id, options) =>
   request(`/apps/${id}/layered-intelligence/outcomes`, { silent: true, ...options });
-export const createApp = (data) => request('/apps', {
+export const createApp = (data, options) => request('/apps', {
   method: 'POST',
+  ...options,
   body: JSON.stringify(data)
 });
 // Partial update — the server shallow-merges, so a body carrying one slice (e.g.

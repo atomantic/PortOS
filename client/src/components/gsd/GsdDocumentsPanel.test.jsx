@@ -38,7 +38,7 @@ describe('GsdDocumentsPanel document loading', () => {
     ));
 
     const { rerender } = renderPanel();
-    await waitFor(() => expect(api.getGsdDocument).toHaveBeenCalledWith('example-app', 'PROJECT.md'));
+    await waitFor(() => expect(api.getGsdDocument).toHaveBeenCalledWith('example-app', 'PROJECT.md', { silent: true }));
 
     rerender(
       <GsdDocumentsPanel
@@ -47,7 +47,7 @@ describe('GsdDocumentsPanel document loading', () => {
         onSelectDoc={vi.fn()}
       />
     );
-    await waitFor(() => expect(api.getGsdDocument).toHaveBeenCalledWith('example-app', 'ROADMAP.md'));
+    await waitFor(() => expect(api.getGsdDocument).toHaveBeenCalledWith('example-app', 'ROADMAP.md', { silent: true }));
 
     await act(async () => {
       resolveProject({ content: 'Project body' });

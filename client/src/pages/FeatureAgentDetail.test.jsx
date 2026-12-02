@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { MemoryRouter, Routes, Route, useNavigate } from '../lib/router/index.js';
 
@@ -38,6 +38,7 @@ vi.mock('../components/feature-agents/OutputTab', () => ({ default: () => null }
 vi.mock('../components/feature-agents/GitTab', () => ({ default: () => null }));
 
 import { getFeatureAgent } from '../services/apiAgents.js';
+import { getApps } from '../services/apiApps.js';
 import FeatureAgentDetail from './FeatureAgentDetail';
 
 function Harness() {
@@ -58,7 +59,8 @@ describe('FeatureAgentDetail load race', () => {
     for (const k of Object.keys(deferreds)) delete deferreds[k];
   });
 
-  it('names the back link on the create page', async () => {
+  it('keeps the create page available and offers Retry when managed apps fail to load', async () => {
+    getApps.mockRejectedValueOnce(new Error('Apps unavailable'));
     render(
       <MemoryRouter initialEntries={['/feature-agents/create']}>
         <Routes>
@@ -66,7 +68,10 @@ describe('FeatureAgentDetail load race', () => {
         </Routes>
       </MemoryRouter>,
     );
-    await act(async () => {});
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load managed apps');
+    expect(getApps).toHaveBeenLastCalledWith({ silent: true });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
+    expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('link', { name: 'Back to feature agents' })).toHaveAttribute('href', '/feature-agents');
   });
 

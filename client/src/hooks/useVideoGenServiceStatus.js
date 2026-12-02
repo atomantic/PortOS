@@ -41,7 +41,7 @@ export function useVideoGenServiceStatus() {
   // handed straight to this function can't force a probe.
   const refreshStatus = useCallback((options) => {
     setStatusLoading(true);
-    getVideoGenStatus({ fresh: options?.fresh === true })
+    getVideoGenStatus({ fresh: options?.fresh === true, silent: true })
       .then(setStatus)
       .catch(() => setStatus({ connected: false, reason: 'Status check failed' }))
       .finally(() => setStatusLoading(false));

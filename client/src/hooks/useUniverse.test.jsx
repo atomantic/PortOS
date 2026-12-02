@@ -36,7 +36,7 @@ describe('useUniverse', () => {
     const { result } = renderHook(() => useUniverse('u1'));
     // loading flips true synchronously once the effect runs
     await waitFor(() => expect(result.current[0]).toEqual(UNIVERSE));
-    expect(getUniverse).toHaveBeenCalledWith('u1');
+    expect(getUniverse).toHaveBeenCalledWith('u1', { silent: true });
     expect(result.current[2]).toBe(false); // loading
     expect(result.current[3]).toBeNull(); // error
   });
@@ -69,7 +69,7 @@ describe('useUniverse', () => {
     getUniverse.mockResolvedValue(other);
     rerender({ id: 'u2' });
     await waitFor(() => expect(result.current[0]).toEqual(other));
-    expect(getUniverse).toHaveBeenCalledWith('u2');
+    expect(getUniverse).toHaveBeenCalledWith('u2', { silent: true });
   });
 
   it('treats a null payload as not-found', async () => {

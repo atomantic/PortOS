@@ -154,7 +154,7 @@ export default function JiraReports() {
     if (!reportApp || !reportDate) { setSelectedReport(null); return; }
     if (selectedReport?.appId === reportApp && selectedReport?.date === reportDate) return;
     let cancelled = false;
-    getJiraReport(reportApp, reportDate).then((full) => {
+    getJiraReport(reportApp, reportDate, { silent: true }).then((full) => {
       // Clear the selection when the URL names a report that no longer resolves
       // (deleted / bad deep link) so the detail pane falls back to its
       // placeholder instead of stranding the previously-open report.
@@ -174,7 +174,7 @@ export default function JiraReports() {
 
   const loadApps = async () => {
     // request() toasts a failure; a failed fetch is unknown, not an empty list, so appsLoaded stays false.
-    const allApps = await getApps().catch(() => null);
+    const allApps = await getApps({ silent: true }).catch(() => null);
     if (!allApps) return;
     const jiraApps = (allApps || []).filter(a => a.jira?.enabled);
     setApps(jiraApps);

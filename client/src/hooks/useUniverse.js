@@ -40,7 +40,7 @@ export default function useUniverse(universeId) {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    getUniverse(universeId).then((w) => {
+    getUniverse(universeId, { silent: true }).then((w) => {
       if (cancelled || !mountedRef.current) return;
       setUniverse(w || null);
       setLoading(false);

@@ -112,9 +112,9 @@ describe('VideoGen model picker vs the /status python probe', () => {
   it('asks for a fresh probe only when the Refresh button is pressed', async () => {
     await renderVideoGenPage();
     await waitFor(() => expect(screen.getByLabelText('Refresh status')).toBeEnabled());
-    expect(state.getVideoGenStatus).toHaveBeenLastCalledWith({ fresh: false });
+    expect(state.getVideoGenStatus).toHaveBeenLastCalledWith({ fresh: false, silent: true });
     await act(async () => { fireEvent.click(screen.getByLabelText('Refresh status')); });
-    expect(state.getVideoGenStatus).toHaveBeenLastCalledWith({ fresh: true });
+    expect(state.getVideoGenStatus).toHaveBeenLastCalledWith({ fresh: true, silent: true });
     await waitFor(() => expect(screen.getByLabelText('Refresh status')).toBeEnabled());
   });
 

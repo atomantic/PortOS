@@ -93,7 +93,7 @@ export default function CreativeDirector() {
 
   useEffect(() => {
     let active = true;
-    listVideoModels().then((m) => {
+    listVideoModels({ silent: true }).then((m) => {
       if (!active) return;
       setModels(m || []);
       // Prefer the first non-deprecated model as the default so new projects

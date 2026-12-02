@@ -230,7 +230,7 @@ export default function EditorialHealthPanel({
     // getEditorialHealth has no silent option here — request() toasts on failure;
     // just clear + swallow so the panel degrades to its empty state. Every state
     // write is gated on the series still being current (stale-response race).
-    getEditorialHealth(id)
+    getEditorialHealth(id, { silent: true })
       .then((h) => { if (activeSeriesRef.current === id) setHealth(h && typeof h === 'object' ? h : null); })
       .catch(() => { if (activeSeriesRef.current === id) setHealth(null); })
       .finally(() => { if (activeSeriesRef.current === id) setLoading(false); });

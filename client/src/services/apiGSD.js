@@ -5,7 +5,7 @@
 import { request } from './apiCore.js';
 
 // GSD (Get Stuff Done) Integration
-export const getGsdProjects = () => request('/cos/gsd/projects');
+export const getGsdProjects = (options) => request('/cos/gsd/projects', options);
 export const getGsdProject = (appId, options = {}) => request(`/cos/gsd/projects/${appId}`, options);
 export const getGsdPhases = (appId, options) => request(`/cos/gsd/projects/${appId}/phases`, options);
 export const createGsdConcernTasks = (appId, data, options = {}) => request(`/cos/gsd/projects/${appId}/concerns/tasks`, {
@@ -17,7 +17,7 @@ export const triggerGsdPhaseAction = (appId, phaseId, action) => request(`/cos/g
   method: 'POST',
   body: JSON.stringify({ action })
 });
-export const getGsdDocument = (appId, docName) => request(`/cos/gsd/projects/${appId}/documents/${docName}`);
+export const getGsdDocument = (appId, docName, options) => request(`/cos/gsd/projects/${appId}/documents/${docName}`, options);
 export const saveGsdDocument = (appId, docName, content, commitMessage) => request(`/cos/gsd/projects/${appId}/documents/${docName}`, {
   method: 'PUT',
   body: JSON.stringify({ content, ...(commitMessage && { commitMessage }) })

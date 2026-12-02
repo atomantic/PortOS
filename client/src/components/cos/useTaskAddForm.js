@@ -309,7 +309,7 @@ export default function useTaskAddForm({
       return undefined;
     }
     let active = true;
-    getCosPopularTemplates(8)
+    getCosPopularTemplates(8, { silent: true })
       .then((data) => {
         if (active) dispatch({ type: 'patch', patch: { templates: data?.templates || [] } });
       })
@@ -655,7 +655,7 @@ export default function useTaskAddForm({
       toast.success('Template saved');
       setField('showTemplateSave', false);
       setField('templateNameInput', '');
-      getCosPopularTemplates(8)
+      getCosPopularTemplates(8, { silent: true })
         .then((data) => dispatch({ type: 'patch', patch: { templates: data?.templates || [] } }))
         .catch((error) => console.warn(`⚠️ Template refresh failed: ${error?.message || error}`));
     }

@@ -44,22 +44,22 @@ export const updateSettings = (data, options) => request('/settings', {
 });
 
 // Notifications
-export const getNotifications = (options = {}) => {
+export const getNotifications = ({ type, unreadOnly, limit, includeCount, coalesce, ...options } = {}) => {
   const params = new URLSearchParams();
-  if (options.type) params.set('type', options.type);
-  if (options.unreadOnly) params.set('unreadOnly', 'true');
-  if (options.limit) params.set('limit', options.limit);
-  if (options.includeCount) params.set('includeCount', 'true');
-  const read = () => request(`/notifications?${params}`);
-  return options.coalesce ? singleFlightRead(`/notifications?${params}`, read) : read();
+  if (type) params.set('type', type);
+  if (unreadOnly) params.set('unreadOnly', 'true');
+  if (limit) params.set('limit', limit);
+  if (includeCount) params.set('includeCount', 'true');
+  const read = () => request(`/notifications?${params}`, options);
+  return coalesce ? singleFlightRead(`/notifications?${params}`, read, options) : read();
 };
 
-export const getNotificationCount = () => request('/notifications/count');
+export const getNotificationCount = (options) => request('/notifications/count', options);
 
-export const getNotificationSnapshot = async ({ limit, coalesce = false }) => {
-  const result = await getNotifications({ limit, includeCount: true, coalesce });
+export const getNotificationSnapshot = async ({ limit, coalesce = false, ...options }) => {
+  const result = await getNotifications({ limit, includeCount: true, coalesce, ...options });
   // Older servers ignore includeCount and return the original list.
-  if (Array.isArray(result)) return { notifications: result, ...await getNotificationCount() };
+  if (Array.isArray(result)) return { notifications: result, ...await getNotificationCount(options) };
   if (!Array.isArray(result?.notifications) || !Number.isInteger(result.count)) {
     throw new Error('Invalid notification snapshot');
   }

@@ -59,7 +59,7 @@ export default function HealthCategorySection({ category, from, to, expanded, on
 
       // Fetch latest values for metrics with no data in this range
       if (emptyMetrics.length > 0) {
-        getLatestHealthMetrics(emptyMetrics)
+        getLatestHealthMetrics(emptyMetrics, { silent: true })
           .then(latest => { if (!cancelled) setLatestValues(prev => ({ ...prev, ...latest })); })
           .catch(err => console.warn('fetch latest health metrics:', err?.message ?? String(err)));
       }

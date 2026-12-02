@@ -24,7 +24,8 @@ vi.mock('../../services/apiApps.js', () => ({ getApps: vi.fn(async () => ({})) }
 vi.mock('../ui/Toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }));
 
 import useCosPageData from './useCosPageData';
-import { getCosActionableInsights } from '../../services/apiAgents.js';
+import { getApps } from '../../services/apiApps.js';
+import { getCosActionableInsights, getCosStatus } from '../../services/apiAgents.js';
 
 describe('useCosPageData agent output buffers', () => {
   beforeEach(() => socket.reset());
@@ -101,4 +102,20 @@ it('re-reads cached-health insights when the visible Chief of Staff queue receiv
   await waitFor(() => expect(result.current.insights).toEqual(insights));
   expect(getCosActionableInsights).toHaveBeenLastCalledWith({ cachedHealth: true, silent: true });
   unmount();
+});
+
+it('exposes a failed status read for the inline notice without requesting a toast', async () => {
+  socket.reset();
+  getCosStatus.mockRejectedValueOnce(new Error('Status unavailable'));
+  const { result } = renderHook(() => useCosPageData({ activeTab: 'agents', selectedTask: null }));
+  await waitFor(() => expect(result.current.statusReadFailed).toBe(true));
+  expect(getCosStatus).toHaveBeenLastCalledWith({ silent: true });
+});
+
+it('exposes a failed app picker read without requesting a toast', async () => {
+  socket.reset();
+  getApps.mockRejectedValueOnce(new Error('Apps unavailable'));
+  const { result } = renderHook(() => useCosPageData({ activeTab: 'memory', selectedTask: null }));
+  await waitFor(() => expect(result.current.appsStatus).toBe('error'));
+  expect(getApps).toHaveBeenLastCalledWith({ silent: true });
 });

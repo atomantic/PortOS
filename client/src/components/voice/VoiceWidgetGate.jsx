@@ -108,7 +108,7 @@ export default function VoiceWidgetGate({ children }) {
     const read = () => {
       if (reading || hydrated) return;
       reading = true;
-      readShellBootstrap('voiceConfig', () => getVoiceConfig())
+      readShellBootstrap('voiceConfig', () => getVoiceConfig({ silent: true }))
         .then((cfg) => {
           if (!active) return;
           hydrated = true;

@@ -48,7 +48,7 @@ export default function BrowserPage() {
   const [navUrl, setNavUrl] = useState('');
   const [showDownloads, setShowDownloads] = useState(true);
   const fetchLogs = useCallback(async () => {
-    const data = await getBrowserLogs(100).catch(() => null);
+    const data = await getBrowserLogs(100, { silent: true }).catch(() => null);
     if (data) {
       const combined = [data.stdout, data.stderr].filter(Boolean).join('\n');
       setLogs(combined || '(no logs)');
@@ -58,7 +58,7 @@ export default function BrowserPage() {
   // Load config when settings panel opens
   useEffect(() => {
     if (showConfig && !config) {
-      getBrowserConfig().then(c => {
+      getBrowserConfig({ silent: true }).then(c => {
         setConfig(c);
         setConfigDraft(c);
       }).catch(err => console.warn('load browser config:', err?.message ?? String(err)));
