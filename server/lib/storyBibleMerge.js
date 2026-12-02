@@ -1,5 +1,6 @@
 /** Merge extracted canon and preserve newer canon fields when older federation peers write. */
 
+import { isDeepStrictEqual } from 'node:util';
 import { BIBLE_LIMITS } from './bibleLimits.js';
 import { isEmptyScalar, isPlainObject } from './objects.js';
 import { normalizeSlugline } from './scenePrompt.js';
@@ -229,6 +230,9 @@ export const sortKey = (kind) => (entry) => {
  * stamps new inserts as locked + carries `sourceSeriesId` so a series-driven
  * extraction cannot be silently rewritten by a later AI pass.
  *
+ * When existingAtExtraction is provided, preserve fields edited since that
+ * snapshot and avoid re-inserting entries that the snapshot already knew.
+ *
  * Default source stays 'ai' (legacy) so writers-room badge UI is unaffected;
  * universe-canon callers pass `BIBLE_SOURCE.*` explicitly.
  */
@@ -237,6 +241,7 @@ export function mergeExtractedBible(existing, incoming, kind, {
   source = 'ai',
   autoLock = false,
   sourceSeriesId = null,
+  existingAtExtraction = [],
 } = {}) {
   if (!Array.isArray(existing)) existing = [];
   const keyOf = sortKey(kind);
@@ -248,6 +253,15 @@ export function mergeExtractedBible(existing, incoming, kind, {
   const sanitizer = SANITIZERS[kind];
   const map = new Map();
   for (const e of existing) indexEntry(map, e, cfg.keyFields);
+
+  const priorKeys = new Map();
+  for (const entry of existingAtExtraction) indexEntry(priorKeys, entry, cfg.keyFields);
+  const priorById = new Map(existingAtExtraction.map((entry) => [entry.id, entry]));
+  const latestById = new Map(existingAtExtraction.length ? existing.map((entry) => [entry.id, { ...entry }]) : []);
+  const canApply = (id, field) => {
+    const prior = priorById.get(id);
+    return !prior || isDeepStrictEqual(prior[field], latestById.get(id)?.[field]);
+  };
 
   const appendEvidence = (current, additions) => {
     const out = Array.isArray(current) ? [...current] : [];
@@ -273,14 +287,14 @@ export function mergeExtractedBible(existing, incoming, kind, {
     const found = lookupExisting(map, sane, cfg.keyFields);
     if (found) {
       if (found.locked === true) {
-        if ('evidence' in rawIncoming) {
+        if ('evidence' in rawIncoming && canApply(found.id, 'evidence')) {
           found.evidence = appendEvidence(found.evidence, sane.evidence);
         }
         found.updatedAt = nowIso();
         continue;
       }
       for (const field of cfg.userEditable) {
-        if (isEmptyScalar(found[field]) && !isEmptyScalar(sane[field])) {
+        if (isEmptyScalar(found[field]) && !isEmptyScalar(sane[field]) && canApply(found.id, field)) {
           found[field] = sane[field];
         }
       }
@@ -289,7 +303,7 @@ export function mergeExtractedBible(existing, incoming, kind, {
       // resolves to this canonical record instead of inserting a duplicate.
       let reindex = false;
       for (const { field } of cfg.keyFields) {
-        if (isEmptyScalar(found[field]) && !isEmptyScalar(sane[field])) {
+        if (isEmptyScalar(found[field]) && !isEmptyScalar(sane[field]) && canApply(found.id, field)) {
           found[field] = sane[field];
           reindex = true;
         }
@@ -300,11 +314,14 @@ export function mergeExtractedBible(existing, incoming, kind, {
       // entirely would otherwise clear prior data, since the sanitizer
       // normalizes missing keys to null/[]. Explicit null/[] in rawIncoming
       // still wins (the "refresh verbatim including explicit nulls" rule).
-      if ('firstAppearance' in rawIncoming) found.firstAppearance = sane.firstAppearance;
-      if ('evidence' in rawIncoming) found.evidence = sane.evidence;
-      if ('missingFromProse' in rawIncoming) found.missingFromProse = sane.missingFromProse;
+      for (const field of ['firstAppearance', 'evidence', 'missingFromProse']) {
+        if (field in rawIncoming && canApply(found.id, field)) found[field] = sane[field];
+      }
       found.updatedAt = nowIso();
     } else {
+      // A result prompted with an older name or a removed entry must not
+      // recreate it as a new row.
+      if (lookupExisting(priorKeys, sane, cfg.keyFields)) continue;
       // Refuse new inserts past the per-bible cap so a runaway extraction
       // can't grow `existing` past what `sanitizeBibleList` would re-load.
       // Without this, the merged entries would silently truncate on next
