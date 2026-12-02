@@ -320,8 +320,10 @@ function buildSectionGraph(plan, layout, grade) {
         { fps, offsetSec: postroll.cutFrame / fps, frame: { width: canonW, height: canonH }, key });
       const heldGrade = gradeOver(from.c.sceneId, `Held${i}`);
       const baseGrade = gradeOver(c.sceneId, `Base${i}`);
+      // Older tpad builds can start the clones a tick late after trim. Rebuild the
+      // held frame's clock so each clone lines up with its mask and grade.
       const held = `${sectionChain(from.c, postroll.input, { canonW, canonH, fps, frames: from.frames, frameGrid, beats })},`
-        + `trim=start_frame=${Math.max(0, from.frames - 1)},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop=${postroll.frames},setpts=PTS-STARTPTS${heldGrade ? `,${heldGrade}` : ''}`;
+        + `trim=start_frame=${Math.max(0, from.frames - 1)},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop=${postroll.frames},setpts=round(N/(${fps}*TB))${heldGrade ? `,${heldGrade}` : ''}`;
       const filter = musicVideoWipeFilter(postroll, { width: canonW, height: canonH, fps, outgoing: `wpost${i}`, incoming: `wbase${i}`, out: `wiped${i}`, key: i });
       if (filter) {
         wiped.push(`${head}${baseGrade ? `,${baseGrade},format=yuv420p` : ''}[wbase${i}]`, `${held}[wpost${i}]`, ...filter);
