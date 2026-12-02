@@ -61,9 +61,9 @@ function SceneClipMediaPreview({
             excerptId: media.performanceReview.excerptId, sourceAssetId: repairPlan.sourceAssetId, boundarySec: repairPlan.boundarySec,
           }) : null} />
       )}
-      <SceneClipPreview scene={scene} index={index} performance={performance} playback={clipPlayback}
+      <SceneClipPreview project={project} scene={scene} index={index} performance={performance} playback={clipPlayback}
         onOpenPreview={actions.onOpenPreview} onTrimClip={actions.onTrimClip} onHandheldClip={actions.onHandheldClip}
-        takeBusy={takes.busy} generatingVideo={media.generatingVideo} />
+        takeBusy={takes.busy} generatingVideo={media.generatingVideo} settingsBusy={downloadDisabled} />
       {project?.id && clipId && layer === 'footage' && !isPreMusicShot(scene) && (
         <ShotDownload
           key={JSON.stringify([project.id, project.trackId, project.uploadedAudioFilename, project.audioRevision, project.scenes, scene, project.treatment?.brief?.aspectRatio, shotSaves > 0, shotMoves > 0, failedDownloadFields.size > 0, takes.busy, media.settingsSaving, !!media.generatingVideo])}
