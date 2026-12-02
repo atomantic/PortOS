@@ -38,6 +38,8 @@ export const DEFAULT_EXCLUDES = [
   { path: '/agents/accounts.json.*.tmp', reason: 'Unpublished agent platform credential writes', overridable: false },
   { path: '/auth-sessions.json', reason: 'Machine-local authentication session hashes — never export active sessions', overridable: false },
   { path: '/openclaw/', reason: 'Machine-local OpenClaw credentials', overridable: false },
+  { path: '/backup-snapshot-index.json', reason: 'Regenerable backup snapshot summaries', overridable: false },
+  { path: '/backup-snapshot-index.json.*.tmp', reason: 'Unpublished backup snapshot summaries', overridable: false },
   { path: '/backup-admission/', reason: 'Machine-local publication ownership and snapshot fences', overridable: false },
   { path: '/image-thumbnails/', reason: 'Regenerable image grid previews', overridable: false },
   { path: '/python/', reason: 'Managed Python virtualenvs and the Laya-MLX runtime/weights — rebuilt by the next Python-backed run; a restored venv has absolute interpreter paths and is broken on another machine', overridable: false },
