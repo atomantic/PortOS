@@ -1,10 +1,11 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import FleetProviderSetup from './FleetProviderSetup';
 
 const api = vi.hoisted(() => ({
   revealFleetPeerHostKey: vi.fn(),
+  getFleetPeerHosts: vi.fn(),
   getFleetLlmHost: vi.fn().mockResolvedValue({}),
   revealFleetLlmHostKey: vi.fn().mockResolvedValue({ apiKey: 'k' }),
 }));
@@ -22,6 +23,7 @@ const peers = [
 
 beforeEach(() => {
   vi.clearAllMocks();
+  api.getFleetPeerHosts.mockResolvedValue({ hosts: [] });
 });
 
 describe('FleetProviderSetup', () => {
@@ -279,7 +281,7 @@ describe('FleetProviderSetup', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(onRetryPeers).toHaveBeenCalled();
 
-    rerender(
+    await act(async () => rerender(
       <MemoryRouter initialEntries={['/ai/fleet?fleetStep=client']}>
         <FleetProviderSetup
           peers={peers}
@@ -290,7 +292,7 @@ describe('FleetProviderSetup', () => {
           onCreate={vi.fn()}
         />
       </MemoryRouter>
-    );
+    ));
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Known PortOS peer')).toBeInTheDocument();
@@ -311,4 +313,22 @@ describe('FleetProviderSetup', () => {
     expect(await screen.findByText('No known PortOS peers discovered on your network.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+});
+
+it('reports incomplete host discovery in Fleet and lets the user retry without disabling manual setup', async () => {
+  api.getFleetPeerHosts.mockResolvedValue({ hosts: [], unavailable: 1 });
+  render(
+    <MemoryRouter initialEntries={['/ai/fleet?fleetStep=client']}>
+      <FleetProviderSetup peers={peers} onClose={() => {}} onCreate={vi.fn()} />
+    </MemoryRouter>
+  );
+
+  await screen.findByText(/Some peer model hosts could not be checked/);
+  expect(screen.getByLabelText('Known PortOS peer')).toBeEnabled();
+  const endpoint = screen.getByLabelText('GPU host endpoint');
+  fireEvent.change(endpoint, { target: { value: 'http://gpu-host.tailnet.ts.net:18022/v1' } });
+  api.getFleetPeerHosts.mockResolvedValue({ hosts: [] });
+  fireEvent.click(screen.getByRole('button', { name: 'Retry host discovery' }));
+  await waitFor(() => expect(screen.queryByText(/Some peer model hosts could not be checked/)).not.toBeInTheDocument());
+  expect(endpoint).toHaveValue('http://gpu-host.tailnet.ts.net:18022/v1');
 });

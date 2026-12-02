@@ -3,6 +3,7 @@ import { Link, useSearchParams } from '../../lib/router/index.js';
 import { Network, WandSparkles } from '../icons';
 import Drawer from '../Drawer';
 import FleetHostSetup from './FleetHostSetup';
+import useFleetPeerHosts from './useFleetPeerHosts';
 import useDrawerTab from '../../hooks/useDrawerTab';
 import { FormField } from '../ui/FormField';
 import Banner from '../ui/Banner';
@@ -126,6 +127,8 @@ export default function FleetProviderSetup({
   // `?harness=` preselects a harness (the host card links Pi and OpenCode).
   const initialHarness = harnessById(searchParams.get('harness') || DEFAULT_HARNESS).id;
   const [activeTab, setActiveTab] = useDrawerTab('fleetStep', 'architecture', FLEET_TAB_IDS);
+  const discoverPeerHosts = activeTab === 'client' && !selfHost && peersState === 'ready';
+  const { data: peerHosts, error: peerHostError, refetch: retryPeerHosts } = useFleetPeerHosts(discoverPeerHosts);
   const [selectedPeerId, setSelectedPeerId] = useState(initialPeerId);
   const [targetProviderId, setTargetProviderId] = useState('');
   const [endpointInput, setEndpointInput] = useState('');
@@ -353,6 +356,15 @@ export default function FleetProviderSetup({
               error={peersError}
               onRetry={onRetryPeers}
             />
+          )}
+
+          {discoverPeerHosts && (peerHostError || peerHosts?.unavailable > 0) && (
+            <Banner tone="info" actions={(
+              <button type="button" onClick={retryPeerHosts} className="min-h-[44px] px-2 underline">Retry host discovery</button>
+            )}>
+              {peerHostError ? 'Could not check peer model hosts.' : 'Some peer model hosts could not be checked.'}
+              {' '}You can still choose a known peer or enter an endpoint manually.
+            </Banner>
           )}
 
           {peersState === 'ready' && availablePeers.length > 0 && !selfHost && (
