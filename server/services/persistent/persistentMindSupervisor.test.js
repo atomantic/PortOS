@@ -5,6 +5,7 @@ import { createDefaultPersistentMindState, normalizePersistentMindState, PERSIST
 import { buildPersistentMindCallDenial } from '../../lib/persistent/persistentMindTrajectory.js';
 import { PROVIDER_USAGE_LIMIT_PAUSE_REASON } from '../../lib/persistent/persistentMindUsageLimit.js';
 import { contextBudgetPauseReasonFrom } from '../../lib/persistent/persistentMindContextBudget.js';
+import { MIND_MAINTAINER_API_REQUIRED } from '../../lib/persistent/persistentMindMaintainer.js';
 import {
   __resetCosAdmissionReservations,
   acquireCosActionReservation,
@@ -1602,8 +1603,33 @@ describe('persistent mind supervisor', () => {
       });
     });
 
+    it('parks a Codex wake before context preparation while the maintainer role is enabled', async () => {
+      mock.profile.provider = { id: 'example-cloud', type: 'cli', command: 'codex' };
+      mock.profile.allowSandboxedProviderTools = true;
+      mock.root.config.persistentMindMaintainer = { enabled: true };
+      const prepare = vi.fn(echoProfileAdapter());
+      const run = vi.fn(async () => ({ output: 'Completed.' }));
+      await supervisor.registerPersistentMindTurnAdapter({ prepare, run });
+      await supervisor.startPersistentMind();
+      await supervisor.drainPersistentMind();
+
+      expect(mock.root.persistentMind).toMatchObject({ status: 'paused', pauseReason: MIND_MAINTAINER_API_REQUIRED });
+      expect(prepare).not.toHaveBeenCalled();
+      expect(run).not.toHaveBeenCalled();
+      expect(mindCallReceipts()).toEqual([]);
+
+      mock.root.config.persistentMindMaintainer.enabled = false;
+      await supervisor.resumePersistentMind();
+      await supervisor.drainPersistentMind();
+      expect(run).toHaveBeenCalledWith(expect.objectContaining({
+        provider: mock.profile.provider, allowSandboxedProviderTools: true,
+      }));
+      expect(mock.root.persistentMind).toMatchObject({ status: 'idle', activeTurn: null, pauseReason: null });
+    });
+
     it('completes a slow maintainer wake without a legacy runtime pause', async () => {
       vi.useFakeTimers();
+      mock.profile.provider.type = 'api';
       mock.root.config.persistentMindMaintainer = { enabled: true, inference: { maxCallMs: 1000 } };
       const run = vi.fn(async ({ callBoundary, heartbeat }) => {
         await callBoundary({ purpose: 'turn' }, async ({ timeoutMs }) => {

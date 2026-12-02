@@ -6,6 +6,12 @@
  */
 import { z } from '../schema/index.js';
 
+export const MIND_MAINTAINER_API_REQUIRED = 'Development maintainer requires an API provider. Choose a local API model or turn off the maintainer role to use a CLI or Mixture of Agents.';
+
+export function persistentMindMaintainerTransportRefusal(maintainerEnabled, provider) {
+  return maintainerEnabled && provider && provider.type !== 'api' ? MIND_MAINTAINER_API_REQUIRED : null;
+}
+
 export const maintainerInferenceSchema = z.object({
   maxCallsPerTurn: z.number().int().min(1).max(20).optional(),
   maxCallsPerDay: z.number().int().min(1).max(1000).optional(),

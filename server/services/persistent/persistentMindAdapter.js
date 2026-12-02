@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { composeMaintainerInstructions } from '../../lib/persistent/persistentMindMaintainer.js';
+import { composeMaintainerInstructions, persistentMindMaintainerTransportRefusal } from '../../lib/persistent/persistentMindMaintainer.js';
 /**
  * Production text-provider adapter for the persistent Chief-of-Staff mind.
  *
@@ -366,8 +366,12 @@ const rejectTaskRequests = async ({ taskRequests, turnId, message, recordCapabil
   return results;
 };
 
-export function persistentMindHarnessInfo(provider, allowSandboxedProviderTools = false) {
+export function persistentMindHarnessInfo(provider, allowSandboxedProviderTools = false, maintainerEnabled = false) {
   const type = provider?.type || null;
+  const maintainerRefusal = persistentMindMaintainerTransportRefusal(maintainerEnabled, provider);
+  if (maintainerRefusal) {
+    return { type, label: 'Development maintainer', recommendation: 'unavailable', detail: maintainerRefusal };
+  }
   if (type === 'api') {
     return {
       type,

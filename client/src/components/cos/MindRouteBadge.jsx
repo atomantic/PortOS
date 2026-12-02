@@ -26,16 +26,16 @@ const BILLING_TONE = Object.freeze({
 export default function MindRouteBadge({ route, provider = null, className = '', showBilling = true }) {
   const billing = classifyMindRouteBilling(provider);
   return (
-    <span className={`inline-flex flex-wrap items-center gap-1.5 ${className}`}>
-      <span className="truncate font-mono text-[11px] text-port-text">
+    <span className={`inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5 ${className}`}>
+      <span className="min-w-0 font-mono text-[11px] text-port-text [overflow-wrap:anywhere]">
         {formatMindRoute(route, { providerName: provider?.name || null })}
       </span>
       {showBilling && (
         <span
           title={billing.detail}
-          className={`inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] ${BILLING_TONE[billing.billing]}`}
+          className={`inline-flex min-w-0 max-w-full items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] [overflow-wrap:anywhere] ${BILLING_TONE[billing.billing]}`}
         >
-          <Cpu size={10} aria-hidden="true" /> {billing.label}
+          <Cpu size={10} aria-hidden="true" className="shrink-0" /> {billing.label}
         </span>
       )}
     </span>

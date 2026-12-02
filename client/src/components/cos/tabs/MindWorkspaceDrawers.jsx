@@ -56,6 +56,7 @@ export default function MindWorkspaceDrawers({
   state,
   setupSaving,
   profileReady,
+  profileBlocker,
   lifecyclePending,
   loading,
   runLifecycle,
@@ -159,6 +160,14 @@ export default function MindWorkspaceDrawers({
               onSaved={saveProfile}
             onSavingChange={setProfileSaving}
           />
+          {profileBlocker && (
+            <div className="mt-3 space-y-2 rounded border border-port-warning/50 p-3 text-xs text-port-warning">
+              <p>{profileBlocker}</p>
+              <button type="button" onClick={() => openPanel('context', 'role')} className="rounded border border-port-border px-2.5 py-1.5 text-port-text hover:bg-port-border/30">
+                Open maintainer settings
+              </button>
+            </div>
+          )}
           <div className="mt-6 border-t border-port-border pt-4">
             <h3 className="text-sm font-semibold text-port-text">Portability</h3>
             <p className="mt-1 mb-3 text-xs text-port-text-muted">Carry this Mind to another PortOS install as one encrypted file you download and keep.</p>
@@ -166,7 +175,7 @@ export default function MindWorkspaceDrawers({
           </div>
           {!state?.started && (
             <div className="mt-4 flex flex-col gap-2 border-t border-port-border pt-4 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs text-port-text-muted">{setupSaving ? 'Saving persistent mind settings…' : profileReady ? 'The saved AI profile is ready.' : 'Enable the profile and select both an AI provider and model to start.'}</p>
+              <p className="text-xs text-port-text-muted">{setupSaving ? 'Saving persistent mind settings…' : profileReady ? 'The saved AI profile is ready.' : profileBlocker ? 'Resolve the provider requirement above to start.' : 'Enable the profile and select both an AI provider and model to start.'}</p>
               <ActionButton label="Start persistent mind" icon={CirclePlay} pending={lifecyclePending === 'start'} disabled={loading || setupSaving || !profileReady} onClick={() => runLifecycle('start')} />
             </div>
           )}
