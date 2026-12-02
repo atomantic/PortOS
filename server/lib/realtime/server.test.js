@@ -123,6 +123,70 @@ describe('owned realtime server', () => {
     expect(received).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['synchronous', 'asynchronous'])(
+    'keeps a single namespace connection when connect() is repeated during %s admission',
+    async (admission) => {
+      const { ioServer, url } = await start();
+      let finishAdmission;
+      const enteredAdmission = new Promise((resolve) => {
+        ioServer.use((_socket, done) => {
+          if (admission === 'synchronous') done();
+          else finishAdmission = done;
+          resolve();
+        });
+      });
+      const admitConnection = vi.fn((socket) => {
+        socket.emit('ready', socket.id);
+        socket.on('whoami', (ack) => ack(socket.id));
+      });
+      ioServer.on('connection', admitConnection);
+
+      const socket = client(url, { autoConnect: false });
+      const connected = vi.fn();
+      const disconnected = vi.fn();
+      const ready = vi.fn();
+      socket.on('connect', connected).on('disconnect', disconnected).on('ready', ready);
+      const opened = next(socket, 'connect');
+      socket.connect();
+      socket.io.once('open', () => socket.connect());
+      await enteredAdmission;
+      if (finishAdmission) {
+        socket.connect();
+        finishAdmission();
+      }
+
+      await opened;
+      const id = await socket.timeout(1000).emitWithAck('whoami');
+      expect(ioServer.sockets.sockets.size).toBe(1);
+      expect(admitConnection).toHaveBeenCalledTimes(1);
+      expect(connected).toHaveBeenCalledTimes(1);
+      expect(disconnected).not.toHaveBeenCalled();
+      expect(ready.mock.calls).toEqual([[id]]);
+      expect(id).toBe(socket.id);
+    },
+  );
+
+  it('retries a refused namespace on the existing transport after auth changes', async () => {
+    const { ioServer, url } = await start();
+    ioServer.of('/protected').use((socket, done) => {
+      if (socket.handshake.auth.signedIn) done();
+      else done(Object.assign(new Error('auth required'), { data: { code: 'AUTH_REQUIRED' } }));
+    });
+    const root = client(url);
+    await next(root, 'connect');
+
+    const socket = root.io.socket('/protected');
+    const [err] = await next(socket, 'connect_error');
+    expect(err.data).toEqual({ code: 'AUTH_REQUIRED' });
+    expect(root.connected).toBe(true);
+
+    socket.auth = { signedIn: true };
+    const opened = next(socket, 'connect');
+    socket.connect();
+    await opened;
+    expect(ioServer.of('/protected').sockets.has(socket.id)).toBe(true);
+  });
+
   it('issues distinct 20-character base64url session ids', async () => {
     const { ioServer, url } = await start();
     const ids = [];

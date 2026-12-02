@@ -535,7 +535,7 @@ const createNamespace = (server, name) => {
     nsp._preConnectSockets.delete(socket.id);
     nsp.sockets.set(socket.id, socket);
     socket._onconnect();
-    fn?.(socket);
+    fn(socket);
     emitLocally(nsp, 'namespace', 'connect', [socket]);
     emitLocally(nsp, 'namespace', 'connection', [socket]);
   };
@@ -547,10 +547,12 @@ const createNamespace = (server, name) => {
       defer('namespace connect', () => {
         if (client.conn.readyState !== 'open') {
           socket._cleanup();
+          fn();
           return;
         }
         if (err) {
           socket._cleanup();
+          fn();
           socket._error({ message: err.message, data: err.data });
           return;
         }
@@ -570,6 +572,7 @@ const createNamespace = (server, name) => {
 const createClient = (server, conn, maxAttachmentBytes) => {
   const sockets = new Map();
   const nsps = new Map();
+  const pendingNsps = new Set();
   const decoder = createSocketDecoder({
     maxAttachments: server.opts.maxAttachments ?? DEFAULT_MAX_ATTACHMENTS,
     maxAttachmentBytes,
@@ -600,6 +603,7 @@ const createClient = (server, conn, maxAttachmentBytes) => {
     destroy();
     for (const socket of sockets.values()) socket._onclose(reason, description);
     sockets.clear();
+    pendingNsps.clear();
     decoder.destroy();
   }
 
@@ -621,7 +625,10 @@ const createClient = (server, conn, maxAttachmentBytes) => {
       client.packet({ type: PacketType.CONNECT_ERROR, nsp: name, data: { message: 'Invalid namespace' } });
       return;
     }
+    pendingNsps.add(name);
     nsp._add(client, auth, (socket) => {
+      pendingNsps.delete(name);
+      if (!socket) return;
       sockets.set(socket.id, socket);
       nsps.set(nsp.name, socket);
       clearTimeout(connectTimer);
@@ -631,9 +638,9 @@ const createClient = (server, conn, maxAttachmentBytes) => {
 
   const onDecoded = (pkt) => {
     const socket = nsps.get(pkt.nsp);
-    if (!socket && pkt.type === PacketType.CONNECT) {
-      connect(pkt.nsp, pkt.data);
-    } else if (socket && pkt.type !== PacketType.CONNECT && pkt.type !== PacketType.CONNECT_ERROR) {
+    if (pkt.type === PacketType.CONNECT) {
+      if (!socket && !pendingNsps.has(pkt.nsp)) connect(pkt.nsp, pkt.data);
+    } else if (socket && pkt.type !== PacketType.CONNECT_ERROR) {
       defer('packet', () => socket._onpacket(pkt));
     } else {
       client.close();
