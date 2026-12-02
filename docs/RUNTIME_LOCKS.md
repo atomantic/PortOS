@@ -269,4 +269,14 @@ models="$HOME/.portos/voice/models/qwen3-tts"
 "$qwen_python" -I scripts/ml/qwen3_tts_runner.py --probe --models-dir "$models"
 ```
 
+The metadata stage allows six seconds for the Hugging Face client. A connection
+failure or timeout gives curl up to six seconds to request the same pinned
+revision over direct, unauthenticated HTTPS. Weight transfers begin after
+metadata for every required file passes validation. When curl supplies the
+metadata, it also transfers the pinned files using HTTPS and verifies each
+file's size and digest before moving it into the snapshot. The six-second
+budgets apply to metadata. If both connections fail, the runner reports
+`QWEN3_DOWNLOAD_FAILED` with `stage: "metadata"` and `retryable: true`.
+Retry the explicit download after connectivity recovers.
+
 CPU and CUDA hosts use their existing interpreter setup.

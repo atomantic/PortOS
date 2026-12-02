@@ -21,12 +21,19 @@ import re
 import json
 import platform
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 
 HUB_ENDPOINT = "https://huggingface.co"
+METADATA_ATTEMPT_SECONDS = 6
+METADATA_SOCKET_SECONDS = 5
+METADATA_MAX_BYTES = 1024 * 1024
+METADATA_CONNECTION_EXIT = 2
+METADATA_INVALID_EXIT = 3
+CURL_CONNECTION_ERRORS = (5, 6, 7, 28, 52, 55, 56)
 
 # Immutable HF revisions so shipped voice models do not drift across installs.
 SUPPORTED_MODELS = {
@@ -141,6 +148,157 @@ def installed_snapshot(model_dir: Path, model_id: str) -> Path | None:
         return None
 
 
+class ModelMetadataError(ValueError):
+    def __init__(self, message: str, *, retryable: bool = False):
+        super().__init__(message)
+        self.retryable = retryable
+
+
+def read_hub_metadata(model_id: str) -> dict:
+    # The public Hub request needs neither telemetry nor a stored token.
+    os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+    from huggingface_hub import HfApi
+
+    info = HfApi(endpoint=HUB_ENDPOINT).model_info(
+        model_id, revision=SUPPORTED_MODELS[model_id], files_metadata=True,
+        token=False, timeout=METADATA_SOCKET_SECONDS,
+    )
+    return {"sha": info.sha, "siblings": [
+        {"rfilename": entry.rfilename, "size": entry.size, "blobId": entry.blob_id,
+         "lfs": {"sha256": entry.lfs.sha256} if entry.lfs is not None else None}
+        for entry in info.siblings
+    ]}
+
+
+def metadata_worker(model_id: str) -> int:
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            payload = read_hub_metadata(model_id)
+        print(json.dumps(payload))
+        return 0
+    except (ConnectionError, TimeoutError):
+        return METADATA_CONNECTION_EXIT
+    except Exception as error:
+        # Hub 2.x uses httpx2 while existing manual runtimes can use httpx.
+        for name in ("httpx2", "httpx"):
+            client = sys.modules.get(name)
+            if client is not None and isinstance(error, (client.TimeoutException, client.NetworkError, client.ProxyError)):
+                return METADATA_CONNECTION_EXIT
+        return METADATA_INVALID_EXIT
+
+
+def parse_model_metadata(body: bytes) -> dict:
+    try:
+        payload = json.loads(body)
+    except (UnicodeError, ValueError):
+        raise ModelMetadataError("Invalid model metadata response") from None
+    if not isinstance(payload, dict):
+        raise ModelMetadataError("Invalid model metadata response")
+    return payload
+
+
+def fetch_hub_metadata(model_id: str) -> dict | None:
+    # Socket timeouts do not cover DNS, client hooks, or the entire response.
+    # Kill a stalled worker before switching transports or starting transfers.
+    isolation = ["-I"] if sys.flags.isolated else []
+    command = [sys.executable, *isolation, str(Path(__file__).resolve()),
+               "--download", "--model-id", model_id, "--model-metadata"]
+    try:
+        result = subprocess.run(command, capture_output=True, timeout=METADATA_ATTEMPT_SECONDS)
+    except subprocess.TimeoutExpired:
+        return None
+    if result.returncode == METADATA_CONNECTION_EXIT:
+        return None
+    if result.returncode != 0:
+        raise ModelMetadataError("Qwen3 model metadata request failed")
+    return parse_model_metadata(result.stdout)
+
+
+def curl_command(executable: str) -> list[str]:
+    # Disable curlrc before reading any other option. This uses direct public
+    # HTTPS without proxy credentials, netrc authentication or cookies.
+    return [executable, "--disable", "--silent", "--fail", "--noproxy", "*",
+            "--proto", "=https", "--proto-redir", "=https"]
+
+
+def fetch_https_metadata(executable: str, model_id: str, revision: str) -> dict:
+    url = f"{HUB_ENDPOINT}/api/models/{model_id}/revision/{revision}?blobs=true"
+    command = [*curl_command(executable), "--max-time", str(METADATA_ATTEMPT_SECONDS),
+               "--max-filesize", str(METADATA_MAX_BYTES), "--header", "Accept: application/json",
+               "--write-out", "\n%{http_code}", url]
+    message = "Qwen3 model metadata connection failed. Retry the model download."
+    try:
+        result = subprocess.run(command, capture_output=True, timeout=METADATA_ATTEMPT_SECONDS)
+    except subprocess.TimeoutExpired:
+        raise ModelMetadataError(message, retryable=True) from None
+    if result.returncode in CURL_CONNECTION_ERRORS:
+        raise ModelMetadataError(message, retryable=True)
+    body, _, status = result.stdout.rpartition(b"\n")
+    if result.returncode != 0 or status != b"200" or len(body) > METADATA_MAX_BYTES:
+        raise ModelMetadataError("Qwen3 model metadata HTTPS request failed")
+    return parse_model_metadata(body)
+
+
+def model_file_metadata(payload: dict, revision: str) -> dict:
+    if payload.get("sha") != revision:
+        raise ModelMetadataError("Model repository did not return the pinned revision")
+    siblings = payload.get("siblings")
+    if not isinstance(siblings, list):
+        raise ModelMetadataError("Invalid model file metadata")
+    files = {}
+    for entry in siblings:
+        name = entry.get("rfilename") if isinstance(entry, dict) else None
+        if not isinstance(name, str) or not name or name in files:
+            raise ModelMetadataError("Invalid model filename in metadata")
+        files[name] = entry
+
+    verified = {}
+    for name in REQUIRED_FILES:
+        if name not in files:
+            raise ModelMetadataError("Model repository is missing required Qwen3-TTS files")
+        entry = files[name]
+        size = entry.get("size")
+        if type(size) is not int or size <= 0:
+            raise ModelMetadataError(f"Missing file size: {name}")
+        lfs = entry.get("lfs")
+        if lfs is not None and not isinstance(lfs, dict):
+            raise ModelMetadataError(f"Invalid LFS metadata: {name}")
+        digest = lfs.get("sha256") if lfs is not None else entry.get("blobId")
+        algorithm = "sha256" if lfs is not None else "sha1"
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}" if lfs is not None else r"[0-9a-f]{40}", digest):
+            raise ModelMetadataError(f"Missing file digest: {name}")
+        verified[name] = {"size": size, "algorithm": algorithm, "digest": digest}
+    return verified
+
+
+def download_https_file(executable: str, model_id: str, revision: str, filename: str,
+                        path: Path, metadata: dict) -> list[int]:
+    try:
+        return verify_file(path, metadata)
+    except (FileNotFoundError, ValueError):
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(prefix=".download-", dir=path.parent)
+    os.close(descriptor)
+    temporary = Path(temporary)
+    url = f"{HUB_ENDPOINT}/{model_id}/resolve/{revision}/{filename}"
+    try:
+        # Hub redirect responses can be larger than small configuration files.
+        # The downloaded file's exact size is checked before publication.
+        transfer_limit = max(metadata["size"], METADATA_MAX_BYTES)
+        command = [*curl_command(executable), "--connect-timeout", str(METADATA_SOCKET_SECONDS),
+                   "--speed-limit", "1", "--speed-time", "30", "--location", "--max-redirs", "5",
+                   "--max-filesize", str(transfer_limit), "--output", str(temporary), url]
+        result = subprocess.run(command, capture_output=True)
+        if result.returncode != 0:
+            raise ValueError(f"Could not transfer model file: {filename}")
+        verify_file(temporary, metadata)
+        os.replace(temporary, path)
+        return file_fingerprint(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def download_model(model_id: str, models_dir: Path) -> dict:
     """Fetch an immutable Hub revision and verify every required file's digest.
 
@@ -150,43 +308,31 @@ def download_model(model_id: str, models_dir: Path) -> dict:
     """
     if model_id not in SUPPORTED_MODELS:
         raise ValueError("Unsupported Qwen3-TTS model")
-    pinned_revision = SUPPORTED_MODELS[model_id]
-    # These immutable models are public. Avoid optional telemetry (including
-    # the agent registry request in huggingface_hub 2.x) and ambient credentials.
+    revision = SUPPORTED_MODELS[model_id]
     os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
-    from huggingface_hub import HfApi, hf_hub_download
+    from huggingface_hub import hf_hub_download
 
-    info = HfApi(endpoint=HUB_ENDPOINT).model_info(
-        model_id, revision=pinned_revision, files_metadata=True, token=False
-    )
-    revision = info.sha
-    if (
-        not isinstance(revision, str)
-        or not re.fullmatch(r"[0-9a-f]{40}", revision)
-        or revision != pinned_revision
-    ):
-        raise ValueError("Model repository did not return the pinned revision")
-    files = {entry.rfilename: entry for entry in info.siblings}
-    if not all(filename in files for filename in REQUIRED_FILES):
-        raise ValueError("Model repository is missing required Qwen3-TTS files")
+    payload = fetch_hub_metadata(model_id)
+    curl = None
+    if payload is None:
+        curl = shutil.which("curl")
+        if curl is None:
+            raise ModelMetadataError("Qwen3 model metadata connection failed. Install curl or retry the model download.",
+                                     retryable=True)
+        payload = fetch_https_metadata(curl, model_id, revision)
+    verified_files = model_file_metadata(payload, revision)
     model_dir = models_dir / model_id.replace("/", "--")
     snapshot = model_dir / revision
-    verified_files = {}
-    for filename in REQUIRED_FILES:
-        entry = files[filename]
-        if not isinstance(entry.size, int) or entry.size <= 0:
-            raise ValueError(f"Missing file size: {filename}")
-        lfs = entry.lfs
-        digest = lfs.sha256 if lfs else entry.blob_id
-        algorithm = "sha256" if lfs else "sha1"
-        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}" if lfs else r"[0-9a-f]{40}", digest):
-            raise ValueError(f"Missing file digest: {filename}")
+    for filename, metadata in verified_files.items():
         # The explicit download operation is the only path allowed to fetch.
-        hf_hub_download(repo_id=model_id, filename=filename, revision=revision,
-                        local_dir=snapshot, endpoint=HUB_ENDPOINT, token=False)
-        metadata = {"size": entry.size, "algorithm": algorithm, "digest": digest}
-        metadata["fingerprint"] = verify_file(snapshot / filename, metadata)
-        verified_files[filename] = metadata
+        path = snapshot / filename
+        if curl is not None:
+            # The SDK's file preflight would use the same failed transport.
+            metadata["fingerprint"] = download_https_file(curl, model_id, revision, filename, path, metadata)
+        else:
+            hf_hub_download(repo_id=model_id, filename=filename, revision=revision,
+                            local_dir=snapshot, endpoint=HUB_ENDPOINT, token=False)
+            metadata["fingerprint"] = verify_file(path, metadata)
 
     publish_json(model_dir / "verified.json", {
         "model_id": model_id, "revision": revision, "files": verified_files,
@@ -805,6 +951,7 @@ def run_fine_tuning(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--download", action="store_true", help="Explicitly download and verify a model snapshot")
+    parser.add_argument("--model-metadata", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--probe", action="store_true", help="Probe runtime and available models")
     parser.add_argument("--models-dir", type=str, help="Directory containing downloaded model weights")
     parser.add_argument("--mode", choices=["design", "clone", "synthesize", "fine-tuned", "fine-tune"], default="synthesize")
@@ -827,11 +974,21 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.download:
+        if args.model_metadata:
+            if args.model_id not in SUPPORTED_MODELS:
+                return METADATA_INVALID_EXIT
+            return metadata_worker(args.model_id)
         if not args.model_id or not args.models_dir:
             parser.error("--download requires --model-id and --models-dir")
         try:
             print(json.dumps(download_model(args.model_id, Path(args.models_dir))))
             return 0
+        except ModelMetadataError as error:
+            print(json.dumps({
+                "ok": False, "code": "QWEN3_DOWNLOAD_FAILED", "stage": "metadata",
+                "retryable": error.retryable, "error": str(error),
+            }), file=sys.stderr)
+            return 1
         except Exception as error:
             code = "QWEN3_DOWNLOAD_UNAVAILABLE" if isinstance(error, ImportError) else "QWEN3_DOWNLOAD_FAILED"
             print(json.dumps({"ok": False, "code": code, "error": "Qwen3 model download failed"}), file=sys.stderr)
