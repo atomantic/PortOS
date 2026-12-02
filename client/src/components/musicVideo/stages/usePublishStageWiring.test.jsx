@@ -41,6 +41,6 @@ describe('MusicVideo stage tabs (#9243)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Draft copy' }));
     await waitFor(() => expect(draftMusicVideoPublishCopy).toHaveBeenCalledWith(second.id, expect.objectContaining({
       notes: 'Example second story', links: { youtube: 'https://example.com/second' }, length: 'short',
-    })));
+    }), { silent: true }));
   });
 });
