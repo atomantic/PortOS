@@ -18,7 +18,7 @@ import { normalizePgParams } from './pgJson.js';
 import { DATABASE_MAINTENANCE_SCHEMA_SQL, databaseMaintenanceSchemaHealthy } from './databaseMaintenanceSchema.js';
 
 const { Pool } = pg;
-// The snapshot cut stays closed during these probes, even on a stalled pooled connection.
+// Bound database probes, including the export while backup holds its cut.
 const DATABASE_PROBE_TIMEOUT_MS = 10_000;
 
 // DATE (OID 1082) ships from node-pg as a JS `Date` at LOCAL midnight, so a caller
@@ -391,6 +391,28 @@ export async function getServerMajorVersion() {
   const num = parseInt(result?.rows?.[0]?.server_version_num, 10);
   if (!Number.isFinite(num)) return null;
   return Math.floor(num / 10000);
+}
+
+/** Keep an independent read-only snapshot alive until pg_dump has consumed it. */
+export async function openBackupDatabaseSnapshot() {
+  if (isTestRunner() && POOL_CONFIG.database !== 'portos_test') throw new Error('Backup snapshot export requires portos_test under the test runner');
+  return databaseOperation(async () => {
+    const client = new pg.Client({ ...POOL_CONFIG, application_name: 'portos-backup-snapshot',
+      connectionTimeoutMillis: DATABASE_PROBE_TIMEOUT_MS, query_timeout: DATABASE_PROBE_TIMEOUT_MS });
+    // An idle connection can fail between export and pg_dump importing it.
+    client.on('error', () => console.error('❌ Backup PostgreSQL snapshot connection lost'));
+    try {
+      await client.connect();
+      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      const { rows } = await client.query('SELECT pg_export_snapshot() AS id');
+      const id = rows[0]?.id;
+      if (!id) throw new Error('PostgreSQL did not return a snapshot ID');
+      return { id, close: () => client.end() };
+    } catch (error) {
+      await client.end();
+      throw error;
+    }
+  });
 }
 
 /**

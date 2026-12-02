@@ -1,8 +1,8 @@
 /**
  * `withBackupAssetPublication(work)` admits a complete durable file-plus-row mutation.
  *
- * `acquireBackupSnapshotCut()` drains admitted work and pauses new publication through backup's file
- * copy, database dump, and manifest. Nested mutation calls reuse their lease;
+ * `acquireBackupSnapshotCut()` drains admitted work and pauses new publication during capture or
+ * restore replay. Nested mutation calls reuse their lease;
  * `runOutsideBackupAssetPublication(work)` lets a synchronous event fan-out give each listener its own
  * lease; `holdsBackupAssetPublication()` tells a writer whether it runs inside an active lease;
  * `backupSnapshotCutPending()` lets optional housekeeping defer instead of waiting out a cut.
@@ -13,8 +13,8 @@ import { backupSharedAdmission } from './backupSharedAdmission.js';
 /**
  * Cross-process admission for durable file-plus-row publications during backup.
  * Callers hold one mutation lease across BOTH stores, not around individual
- * filesystem or SQL operations. The backup closes admission before rsync and
- * keeps it closed through the database dump and manifest write.
+ * filesystem or SQL operations. The backup closes admission for the delta
+ * copy and PostgreSQL snapshot export.
  *
  * Database maintenance shares the boundary. A cut is refused while a maintenance
  * fence is up, and maintenance that must not observe or replace a half-published
@@ -37,6 +37,13 @@ let drainWaiters = [];
 let publicationWaiters = [];
 
 const busyError = message => Object.assign(new Error(message), { status: 503, code: 'BACKUP_SNAPSHOT_BUSY' });
+
+export const isBackupSnapshotOperation = op => op.kind === 'backup' && !/^restore(?:-db|-recovery)?:/.test(op.resource);
+
+export function assertBackupSnapshotCutAvailable() {
+  if (cutRequested || cutActive) throw busyError('Backup snapshot cut already owned');
+  backupSharedAdmission.assertCutAvailable();
+}
 
 function releasePublications() {
   const waiters = publicationWaiters;
@@ -239,6 +246,13 @@ export async function acquireBackupSnapshotCut({ timeoutMs = DEFAULT_DRAIN_TIMEO
   const deadline = Date.now() + timeoutMs;
   let reclaimed = [];
   try {
+    // Backup publishes its run reservation before checking the cut. Check in
+    // reverse order here so a restore or maintenance cannot race that check,
+    // including while the backup is copying or dumping with writers admitted.
+    const currentId = maintenance.currentId();
+    if (maintenance.operations().some(op => op.id !== currentId && isBackupSnapshotOperation(op))) {
+      throw busyError('A backup is running. Wait for it to finish before retrying.');
+    }
     if (admitted > 0) await awaitDrain(timeoutMs);
     // Retire leases left by exited processes before waiting on them. Live, uncertain and
     // unreadable owners are untouched and keep blocking below.

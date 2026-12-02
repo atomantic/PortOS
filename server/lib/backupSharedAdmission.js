@@ -114,12 +114,16 @@ export function createBackupSharedAdmission(directory, { io = fs, makeId = rando
     }
     return lease;
   };
+  const cutBusy = () => busy(`Backup snapshot cut already owned at ${cutPath}. If its process stopped, reconcile the interrupted backup or restore before removing its ownership record.`, { recoveryPath: cutPath, owner: describe(cutPath) });
+  const assertCutAvailable = () => {
+    if (exists(cutPath)) throw cutBusy();
+  };
   const reserveCut = () => {
     prepare();
     try { io.mkdirSync(cutPath, { mode: 0o700 }); }
     catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      throw busy(`Backup snapshot cut already owned at ${cutPath}. If its process stopped, reconcile the interrupted backup or restore before removing its ownership record.`, { recoveryPath: cutPath, owner: describe(cutPath) });
+      throw cutBusy();
     }
     return writeOwner(cutPath, 'snapshot');
   };
@@ -154,7 +158,7 @@ export function createBackupSharedAdmission(directory, { io = fs, makeId = rando
     }
     return reclaimed;
   };
-  return { tryPublication, reserveCut, publications, reclaimDeadPublications, cutPending: () => exists(cutPath),
+  return { tryPublication, reserveCut, assertCutAvailable, publications, reclaimDeadPublications, cutPending: () => exists(cutPath),
     status: () => ({ cut: exists(cutPath) ? describe(cutPath) : null, publications: publications() }) };
 }
 

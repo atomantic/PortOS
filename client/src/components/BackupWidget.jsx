@@ -18,7 +18,7 @@ import { useBackupRun } from '../hooks/useBackupRun';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { useTimeTick } from '../hooks/useTimeTick';
 import { equalByKeys, equalListByKeys } from '../lib/compareHelpers';
-import { timeAgo, timeUntil } from '../utils/formatters';
+import { formatDurationMs, timeAgo, timeUntil } from '../utils/formatters';
 import { pluralize } from '../lib/textUtils';
 
 const RESOURCE_EVENTS = ['backup:changed'];
@@ -475,7 +475,7 @@ const BackupWidget = memo(function BackupWidget() {
       // visible change at the widget's resolution. Avoids redundant re-renders
       // that would re-compute relative-time labels for no visual benefit.
       compare: (prev, next) => prev != null && equalByKeys(prev, next, [
-        'status', 'lastRun', 'nextRun', 'error', 'filesChanged', 'destPath',
+        'status', 'lastRun', 'nextRun', 'error', 'filesChanged', 'cutMs', 'destPath',
       ]),
     },
   );
@@ -485,6 +485,7 @@ const BackupWidget = memo(function BackupWidget() {
       status: result.status,
       lastRun: result.lastRun,
       filesChanged: result.filesChanged,
+      cutMs: result.cutMs,
       pgBackup: result.pgBackup,
       error: result.error ?? (result.pgBackup?.status === 'failed' ? `DB dump ${result.pgBackup.reason}` : null),
     }));
@@ -549,6 +550,9 @@ const BackupWidget = memo(function BackupWidget() {
             </div>
             {status?.filesChanged != null && (
               <div className="text-xs text-gray-600">{pluralize(status.filesChanged, 'file')} changed</div>
+            )}
+            {status?.cutMs != null && (
+              <div className="text-xs text-gray-400">Writes paused for {status.cutMs < 1000 ? `${status.cutMs} ms` : formatDurationMs(status.cutMs)}</div>
             )}
           </div>
           <div className="bg-port-bg/50 rounded-lg p-3">

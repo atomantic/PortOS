@@ -6,6 +6,7 @@ import { basename, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+import * as database from '../lib/db.js';
 import { checkHealth, ensureSchema, query, close, getServerMajorVersion, isTestDatabase, POOL_CONFIG, databaseRestoreRecovery } from '../lib/db.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { REQUIRED_DB_EXTENSIONS } from '../lib/db/extensions.js';
@@ -48,7 +49,7 @@ vi.mock('../scripts/run-db-migrations.js', async (importOriginal) => {
 
 // Load the service before timing restore assertions, as other integration
 // suites do. A cold module graph is setup, not database replay time.
-const { restorePostgres } = await import('./backup.js');
+const { restorePostgres, runBackup } = await import('./backup.js');
 // Vitest's timeout settles a case while its body keeps running: it can still be
 // between queries and start its next restore (or arm the migration fault)
 // after the following case began. Own each WHOLE body, not just its restore
@@ -188,6 +189,59 @@ function expectRestoreOk(result, dryRun) {
   expect(result.status, `restore ${result.status}: ${result.reason ?? ''} ${result.error ?? ''}`).toBe('ok');
   expect(result.dryRun).toBe(dryRun);
 }
+
+describe.skipIf(!ready)('backup exported PostgreSQL snapshot', () => {
+  it('includes the admitted file and row and excludes a row committed before pg_dump starts but after release', async context => {
+    if (process.platform === 'win32' && spawnSync('rsync', ['--version']).error?.code === 'ENOENT') {
+      context.skip('Windows runner has no rsync executable');
+      return;
+    }
+    expect(POOL_CONFIG.database).toBe('portos_test');
+    await ensureSchema();
+    const destination = await mkdtemp(join(tmpdir(), 'portos-exported-backup-'));
+    const capturedId = randomUUID();
+    const laterId = randomUUID();
+    const readyToDump = Promise.withResolvers();
+    const startDump = Promise.withResolvers();
+    const serverVersion = database.getServerMajorVersion;
+    const versionProbe = vi.spyOn(database, 'getServerMajorVersion').mockImplementationOnce(async () => {
+      readyToDump.resolve();
+      await startDump.promise;
+      return serverVersion();
+    });
+    vi.stubEnv('MEMORY_BACKEND', 'postgres');
+    let pending;
+    try {
+      const assetName = 'snapshot-example.txt';
+      await withBackupAssetPublication(async () => {
+        await writeFile(join(dataRoot.path, assetName), 'captured file');
+        await query("INSERT INTO tribe_people (id, name) VALUES ($1, 'Captured marker')", [capturedId]);
+      });
+      const { MACHINE_HOST } = await import('./backup/snapshots.js');
+      pending = runBackup(destination);
+      await Promise.race([readyToDump.promise, pending]);
+      await withBackupAssetPublication(() =>
+        query("INSERT INTO tribe_people (id, name) VALUES ($1, 'Later marker')", [laterId]), { timeoutMs: 3000 });
+      startDump.resolve();
+      const result = await pending;
+      expect(result).toMatchObject({ status: 'ok', pgBackup: { status: 'ok' } });
+      const snapshot = join(destination, 'snapshots', MACHINE_HOST, result.snapshotId);
+      expect(await readFile(join(snapshot, 'data', assetName), 'utf8')).toBe('captured file');
+      const dump = await readFile(join(snapshot, 'portos-db.sql'), 'utf8');
+      expect(dump).toContain(capturedId);
+      expect(dump).not.toContain(laterId);
+      const { rows } = await query("SELECT count(*)::int AS connections FROM pg_stat_activity WHERE application_name = 'portos-backup-snapshot'");
+      expect(rows[0].connections).toBe(0);
+    } finally {
+      startDump.resolve();
+      await pending?.catch(() => {});
+      versionProbe.mockRestore();
+      vi.unstubAllEnvs();
+      await query('DELETE FROM tribe_people WHERE id = ANY($1::uuid[])', [[capturedId, laterId]]);
+      await rm(destination, { recursive: true, force: true });
+    }
+  });
+});
 
 describe.skipIf(!ready)('restore older database schema', { timeout: RESTORE_CASE_TIMEOUT_MS }, () => {
   let appliedBefore;
