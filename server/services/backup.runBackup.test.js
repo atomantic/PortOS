@@ -1,16 +1,18 @@
 /** Backup service suite: runBackup lifecycle, snapshot cut failures and retention pruning. Shared mocks and helpers live in backup.test.fixture.js (#16215). */
+import { execFileSync, spawnSync } from 'node:child_process';
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
-import { maintenanceFence, snapshotCutSeam, machineHost, fakeProc, DUMP_HEADER, DUMP_TABLES, DUMP_TRAILER, COMPLETE_DUMP } from './backup.test.fixture.js';
+import { maintenanceFence, snapshotCutSeam, machineHost, fakeProc, DUMP_HEADER, DUMP_TABLES, COMPLETE_DUMP } from './backup.test.fixture.js';
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { rmSync } from 'fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'os';
 import { basename, dirname, join as joinPath } from 'path';
 import { spawn } from '../lib/childProcess.js';
-import { checkHealth, getServerMajorVersion } from '../lib/db.js';
+import { checkHealth, getServerMajorVersion, openBackupDatabaseSnapshot } from '../lib/db.js';
 import { getBackendName } from './memoryBackend.js';
 import * as fs from 'fs/promises';
 import { restoreSnapshot } from './backup.js';
+import { reconcileBackupFiles } from './backup/rsync.js';
 
 // =============================================================================
 // runBackup lifecycle (#3915)
@@ -33,6 +35,8 @@ describe('runBackup lifecycle', () => {
   let runBackup;
   let isBackupInProgress;
   let dataRoot;
+  const closeSnapshot = vi.fn(async () => {});
+  const exportedId = '00000001-0000000B-1';
 
   // Real fs bound once, bypassing the module-level fs/promises mock, so the
   // helpers below read what actually landed on disk.
@@ -76,7 +80,9 @@ describe('runBackup lifecycle', () => {
 
     prevMemoryBackend = process.env.MEMORY_BACKEND;
     process.env.MEMORY_BACKEND = 'file';
-    checkHealth.mockResolvedValue({ connected: false, hasSchema: false });
+    checkHealth.mockReset().mockResolvedValue({ connected: false, hasSchema: false });
+    openBackupDatabaseSnapshot.mockReset().mockResolvedValue({ id: exportedId, close: closeSnapshot });
+    reconcileBackupFiles.mockReset().mockResolvedValue([]);
     getBackendName.mockReturnValue(null);
 
     destRoot = await fsp.mkdtemp(joinPath(tmpdir(), 'portos-backup-dest-'));
@@ -373,6 +379,9 @@ describe('runBackup lifecycle', () => {
     expect(manifest.fileCount).toBe(1);
     expect(manifest.files['settings.json']).toMatch(/^[0-9a-f]{64}$/);
     expect(result.manifest).toEqual(manifest);
+    expect(manifest.cutMs).toEqual(expect.any(Number));
+    expect(manifest.cutMs).toBe(result.cutMs);
+    expect(openBackupDatabaseSnapshot).not.toHaveBeenCalled();
     // The snapshot never claims global file-and-row consistency while the
     // owner inventory still lists owners outside admission (#9982).
     const { backupAssetConsistency } = await import('../lib/backupAssetOwners.js');
@@ -390,6 +399,7 @@ describe('runBackup lifecycle', () => {
       lastSnapshotId: result.snapshotId,
       status: 'ok',
       filesChanged: 2,
+      cutMs: result.cutMs,
       pgBackup: SKIPPED_PG,
       assetConsistency: claimed,
       error: null,
@@ -401,6 +411,7 @@ describe('runBackup lifecycle', () => {
       ['backup:completed', {
         snapshotId: result.snapshotId,
         filesChanged: 2,
+        cutMs: result.cutMs,
         status: 'ok',
         pgBackup: SKIPPED_PG,
         restoreWarning: null,
@@ -409,48 +420,109 @@ describe('runBackup lifecycle', () => {
     ]);
   });
 
-  it('keeps a newly admitted music take out of both halves of a snapshot', async () => {
+  it('captures publications made during bulk copy and reopens admission before dumping or hashing', async context => {
+    if (process.platform === 'win32' && spawnSync('rsync', ['--version']).error?.code === 'ENOENT') {
+      context.skip('Windows runner has no rsync executable');
+      return;
+    }
+
     const fsp = await actualFs();
-    const { withBackupAssetPublication } = await import('../lib/backupSnapshotBoundary.js');
-    const sourceMusic = joinPath(dataRoot, 'music');
-    await fsp.mkdir(sourceMusic, { recursive: true });
-    await fsp.writeFile(joinPath(sourceMusic, 'old.wav'), 'old audio');
-    let rowFilename = 'old.wav';
-    const rsync = fakeProc();
-    const pg = fakeProc();
+    const { withBackupAssetPublication, _backupSnapshotWaitersForTests } = await import('../lib/backupSnapshotBoundary.js');
+    const { reconcileBackupFiles: realReconcile } = await vi.importActual('./backup/rsync.js');
+    const { spawn: realSpawn } = await vi.importActual('../lib/childProcess.js');
+    process.env.MEMORY_BACKEND = 'postgres';
     checkHealth.mockResolvedValue({ connected: true, hasSchema: true });
-    spawn.mockReturnValueOnce(rsync).mockReturnValueOnce(pg);
+    const source = joinPath(dataRoot, 'delta-example');
+    await fsp.mkdir(source, { recursive: true });
+    onTestFinished(() => fsp.rm(source, { recursive: true, force: true }));
+    const rewritten = process.platform === 'win32' ? 'same-second.wav' : '#same-second\n.wav';
+    await fsp.writeFile(joinPath(source, rewritten), 'old');
+    await fsp.writeFile(joinPath(source, 'deleted.wav'), 'obsolete');
+    await fsp.writeFile(joinPath(source, 'excluded.wav'), 'excluded');
+    // Use an identical coarse timestamp for both versions so the quick check
+    // would omit the rewrite. The two-second lookback includes this second.
+    const stamp = Math.floor(Date.now() / 1000);
+    await fsp.utimes(joinPath(source, rewritten), stamp, stamp);
 
-    const pending = runBackup(destRoot);
-    await waitFor(() => spawn.mock.calls.length === 1, 'rsync spawn');
-    const snapshotDir = await findSnapshotDir();
-    const capturedMusic = joinPath(snapshotDir, 'data', 'music');
-    await fsp.mkdir(capturedMusic, { recursive: true });
-    await fsp.copyFile(joinPath(sourceMusic, rowFilename), joinPath(capturedMusic, rowFilename));
-
-    let published = false;
-    const newTake = withBackupAssetPublication(async () => {
-      await fsp.writeFile(joinPath(sourceMusic, 'new.wav'), 'new audio');
-      rowFilename = 'new.wav';
-      published = true;
+    let rowFilename = 'old.wav';
+    let capturedRow;
+    openBackupDatabaseSnapshot.mockImplementation(async () => {
+      capturedRow = rowFilename;
+      return { id: exportedId, close: closeSnapshot };
     });
-    await Promise.resolve();
-    expect(published).toBe(false);
+    const bulk = fakeProc();
+    const dump = fakeProc();
+    spawn.mockReset().mockReturnValueOnce(bulk).mockImplementation((bin, args, opts) => (
+      bin === 'rsync' ? realSpawn(bin, args, opts) : dump
+    ));
+    const copyingDelta = Promise.withResolvers();
+    const finishDelta = Promise.withResolvers();
+    reconcileBackupFiles.mockImplementation(async (...args) => {
+      copyingDelta.resolve();
+      await finishDelta.promise;
+      return realReconcile(...args);
+    });
+    const hashing = Promise.withResolvers();
+    const finishHashing = Promise.withResolvers();
+    fs.readdir.mockImplementation(async (path, options) => {
+      if (path.startsWith(destRoot) && options?.recursive && !options.withFileTypes) {
+        hashing.resolve();
+        await finishHashing.promise;
+      }
+      return fsp.readdir(path, options);
+    });
 
-    rsync.emit('close', 0);
-    await waitFor(() => spawn.mock.calls.length === 2, 'pg_dump spawn');
-    const capturedRow = rowFilename;
-    const dumpPath = spawn.mock.calls[1][1][spawn.mock.calls[1][1].indexOf('-f') + 1];
-    await fsp.writeFile(dumpPath, `${DUMP_HEADER}${DUMP_TABLES}CREATE TABLE public.tracks (audio_filename text);\nCOPY public.tracks (audio_filename) FROM stdin;\n${capturedRow}\n\\.\n${DUMP_TRAILER}`);
-    pg.emit('close', 0);
-    await pending;
-    await newTake;
+    const started = performance.now();
+    const pending = runBackup(destRoot, null, { excludePaths: ['/delta-example/excluded.wav'] });
+    await waitFor(() => spawn.mock.calls.length === 1, 'bulk spawn');
+    const [binary, args] = spawn.mock.calls[0];
+    execFileSync(binary, args);
+    await withBackupAssetPublication(async () => {
+      rowFilename = 'captured.wav';
+      await fsp.writeFile(joinPath(source, rowFilename), 'captured audio');
+      await fsp.writeFile(joinPath(source, rewritten), 'new');
+      await fsp.utimes(joinPath(source, rewritten), stamp, stamp);
+      await fsp.unlink(joinPath(source, 'deleted.wav'));
+    });
+    bulk.emit('close', 0);
 
-    expect(capturedRow).toBe('old.wav');
-    expect(await fsp.readFile(joinPath(capturedMusic, capturedRow), 'utf8')).toBe('old audio');
-    await expect(fsp.access(joinPath(capturedMusic, 'new.wav'))).rejects.toMatchObject({ code: 'ENOENT' });
-    expect(rowFilename).toBe('new.wav');
-    expect(published).toBe(true);
+    await copyingDelta.promise;
+    const afterCut = vi.fn(async () => {
+      rowFilename = 'after-cut.wav';
+      await fsp.writeFile(joinPath(source, rowFilename), 'later audio');
+    });
+    const waiting = withBackupAssetPublication(afterCut);
+    try {
+      await waitFor(() => _backupSnapshotWaitersForTests().publications === 1, 'publication waiting for the cut');
+      expect(afterCut).not.toHaveBeenCalled();
+    } finally {
+      finishDelta.resolve();
+    }
+
+    await waitFor(() => spawn.mock.calls.some(([, argv]) => argv.includes(`--snapshot=${exportedId}`)), 'pg_dump spawn');
+    await waiting;
+    expect(closeSnapshot).not.toHaveBeenCalled();
+    const snapshotDir = await findSnapshotDir();
+    const snapshotData = joinPath(snapshotDir, 'data', 'delta-example');
+    await fsp.writeFile(joinPath(snapshotDir, 'portos-db.sql'), COMPLETE_DUMP);
+    dump.emit('close', 0);
+
+    await hashing.promise;
+    try {
+      expect(closeSnapshot).toHaveBeenCalledOnce();
+      await expect(withBackupAssetPublication(() => 'admitted while hashing')).resolves.toBe('admitted while hashing');
+    } finally {
+      finishHashing.resolve();
+    }
+    const result = await pending;
+    expect(capturedRow).toBe('captured.wav');
+    expect(await fsp.readFile(joinPath(snapshotData, capturedRow), 'utf8')).toBe('captured audio');
+    expect(await fsp.readFile(joinPath(snapshotData, rewritten), 'utf8')).toBe('new');
+    for (const missing of ['deleted.wav', 'excluded.wav', 'after-cut.wav']) {
+      await expect(fsp.access(joinPath(snapshotData, missing))).rejects.toMatchObject({ code: 'ENOENT' });
+    }
+    expect(result.cutMs).toBeLessThan(performance.now() - started);
+    expect(result.manifest.cutMs).toBe(result.cutMs);
   });
 
   describe('snapshot cut failures', () => {
@@ -481,17 +553,21 @@ describe('runBackup lifecycle', () => {
 
     afterEach(() => { snapshotCutSeam.wrap = null; maintenanceFence.fenced = false; });
 
-    it('fails the snapshot without copying, publishing or pruning when admitted takes cannot drain, then reopens admission', async () => {
+    it('fails after bulk copy without capturing or pruning when admitted takes cannot drain', async () => {
       const { withBackupAssetPublication } = await import('../lib/backupSnapshotBoundary.js');
       await seedCompletedSnapshots();
       let finishTake;
       const stuckTake = withBackupAssetPublication(() => new Promise(resolve => { finishTake = resolve; }));
       snapshotCutSeam.wrap = (acquire) => acquire({ timeoutMs: 20 });
 
-      await expect(runBackup(destRoot, null, { retentionCount: 1 }))
-        .rejects.toThrow('Timed out draining asset publications');
-
-      expect(spawn).not.toHaveBeenCalled();
+      const bulk = fakeProc();
+      spawn.mockReturnValueOnce(bulk);
+      const pending = runBackup(destRoot, null, { retentionCount: 1 });
+      const rejected = expect(pending).rejects.toThrow('Timed out draining asset publications');
+      await waitFor(() => spawn.mock.calls.length === 1, 'bulk spawn');
+      bulk.emit('close', 0);
+      await rejected;
+      expect(reconcileBackupFiles).not.toHaveBeenCalled();
       await expectFailedSnapshotWithoutPruning();
       await expect(withBackupAssetPublication(() => 'admitted')).resolves.toBe('admitted');
       finishTake();
@@ -519,7 +595,11 @@ describe('runBackup lifecycle', () => {
       let finishTake;
       let takeCompleted = false;
       const admittedTake = withBackupAssetPublication(() => new Promise(resolve => { finishTake = resolve; })).then(() => { takeCompleted = true; });
+      const bulk = fakeProc();
+      spawn.mockReturnValueOnce(bulk);
       const pending = runBackup(destRoot, null, { retentionCount: 1 }).catch(error => error);
+      await waitFor(() => spawn.mock.calls.length === 1, 'bulk spawn');
+      bulk.emit('close', 0);
       // Fence only once the backup's cut is parked draining the admitted take.
       await vi.waitFor(() => expect(_backupSnapshotWaitersForTests().drains).toBe(1), { interval: 5 });
       maintenanceFence.fenced = true;
@@ -528,7 +608,7 @@ describe('runBackup lifecycle', () => {
       expect(await pending).toMatchObject({ code: 'DATABASE_MAINTENANCE' });
       maintenanceFence.fenced = false;
       expect(takeCompleted).toBe(true);
-      expect(spawn).not.toHaveBeenCalled();
+      expect(reconcileBackupFiles).not.toHaveBeenCalled();
       await expectFailedSnapshotWithoutPruning();
       await expect(withBackupAssetPublication(() => 'admitted')).resolves.toBe('admitted');
     });
@@ -552,6 +632,50 @@ describe('runBackup lifecycle', () => {
       expect(await pending).toMatchObject({ message: 'cut release failed' });
       await expectFailedSnapshotWithoutPruning();
     });
+
+    it('releases the writer cut and the exported snapshot when the delta fails', async () => {
+      const { withBackupAssetPublication } = await import('../lib/backupSnapshotBoundary.js');
+      await seedCompletedSnapshots();
+      process.env.MEMORY_BACKEND = 'postgres';
+      reconcileBackupFiles.mockRejectedValueOnce(new Error('rsync exited with code 23'));
+      const bulk = fakeProc();
+      spawn.mockReturnValueOnce(bulk);
+      const pending = runBackup(destRoot, null, { retentionCount: 1 });
+      const rejected = expect(pending).rejects.toThrow('rsync exited with code 23');
+      await waitFor(() => spawn.mock.calls.length === 1, 'bulk spawn');
+      bulk.emit('close', 0);
+      await rejected;
+      expect(closeSnapshot).toHaveBeenCalledOnce();
+      expect(spawn).toHaveBeenCalledTimes(1);
+      await expectFailedSnapshotWithoutPruning();
+      await expect(withBackupAssetPublication(() => 'admitted')).resolves.toBe('admitted');
+    });
+  });
+
+  it('refuses a restore during bulk copy and refuses a backup while a restore owns the cut', async () => {
+    const { acquireBackupSnapshotCut } = await import('../lib/backupSnapshotBoundary.js');
+    const fsp = await actualFs();
+    const snapshotId = '2000-01-01T00-00-00';
+    const source = joinPath(destRoot, 'snapshots', machineHost, snapshotId);
+    await fsp.mkdir(joinPath(source, 'data'), { recursive: true });
+    await fsp.writeFile(joinPath(source, 'manifest.json'), JSON.stringify({ generatedAt: '2000-01-01T00:00:00Z', fileCount: 0, files: {} }));
+    const bulk = fakeProc();
+    spawn.mockReturnValueOnce(bulk);
+    const pending = runBackup(destRoot);
+    await waitFor(() => spawn.mock.calls.length === 1, 'bulk spawn');
+    try {
+      await expect(restoreSnapshot(destRoot, snapshotId, { dryRun: false })).rejects.toMatchObject({ code: 'BACKUP_SNAPSHOT_BUSY' });
+    } finally {
+      bulk.emit('close', 0);
+      await pending;
+    }
+    const releaseRestoreCut = await acquireBackupSnapshotCut();
+    try {
+      await expect(runBackup(destRoot)).rejects.toMatchObject({ code: 'BACKUP_SNAPSHOT_BUSY' });
+      expect(spawn).toHaveBeenCalledTimes(1);
+    } finally {
+      releaseRestoreCut();
+    }
   });
 
   it.each([
@@ -638,6 +762,7 @@ describe('runBackup lifecycle', () => {
   });
 
   it('fails if a successful dump disappears before inventory', async () => {
+    process.env.MEMORY_BACKEND = 'postgres';
     checkHealth.mockResolvedValue({ connected: true, hasSchema: true });
     getServerMajorVersion.mockResolvedValue(null);
     const fsp = await actualFs();
@@ -1036,19 +1161,26 @@ describe('runBackup lifecycle', () => {
     const io = recordingOperatorIo();
     const firstProc = fakeProc();
     spawn.mockReturnValue(firstProc);
-    checkHealth.mockRejectedValueOnce(new Error('database health unavailable'));
+    process.env.MEMORY_BACKEND = 'postgres';
+    openBackupDatabaseSnapshot.mockRejectedValueOnce(new Error('internal PostgreSQL connection error'));
 
     const pending = runBackup(destRoot, io);
+    const rejected = expect(pending).rejects.toMatchObject({ code: 'BACKUP_DB_SNAPSHOT_FAILED' });
     await waitFor(() => spawn.mock.calls.length === 1, 'rsync spawn');
     firstProc.emit('close', 0);
-    await expect(pending).rejects.toThrow('database health unavailable');
+    await rejected;
+    expect(reconcileBackupFiles).not.toHaveBeenCalled();
+    expect(spawn).toHaveBeenCalledTimes(1);
+    const { withBackupAssetPublication } = await import('../lib/backupSnapshotBoundary.js');
+    await expect(withBackupAssetPublication(() => 'admitted')).resolves.toBe('admitted');
 
     const failed = io.emit.mock.calls.find(([event]) => event === 'backup:failed');
-    expect(failed?.[1]?.error).toBe('database health unavailable');
+    expect(failed?.[1]?.error).toBe('Could not export a PostgreSQL snapshot for backup');
     expect((await readJson(joinPath(dataRoot, 'backup', 'state.json'))).status).toBe('error');
 
     const retryProc = fakeProc();
     spawn.mockReturnValue(retryProc);
+    process.env.MEMORY_BACKEND = 'file';
     const retry = runBackup(destRoot, io);
     await waitFor(() => spawn.mock.calls.length === 2, 'retry rsync spawn');
     retryProc.emit('close', 0);
@@ -1263,6 +1395,7 @@ describe('runBackup lifecycle', () => {
 
       const io = recordingOperatorIo();
       delete process.env.MEMORY_BACKEND;
+      process.env.MEMORY_BACKEND = 'postgres';
       checkHealth.mockResolvedValue({ connected: true, hasSchema: true });
       getBackendName.mockReturnValue('postgres');
       const rsync = fakeProc();
@@ -1329,7 +1462,7 @@ describe('runBackup lifecycle', () => {
       }
     });
 
-    it('publishes a degraded file snapshot and releases waiting asset work after a database probe timeout', async () => {
+    it('publishes a degraded file snapshot without blocking asset work during a database probe timeout', async () => {
       const fsp = await actualFs();
       const old1 = await seedSnapshot(machineHost, '2020-01-01T00-00-00', { generatedAt: '2020-01-01T00:00:00.000Z' });
       const old2 = await seedSnapshot(machineHost, '2020-01-02T00-00-00', { generatedAt: '2020-01-02T00:00:00.000Z' });
@@ -1352,11 +1485,9 @@ describe('runBackup lifecycle', () => {
       await waitFor(() => checkHealth.mock.calls.length === 1, 'database health probe');
 
       const publish = vi.fn();
-      const waiting = withBackupAssetPublication(publish, { timeoutMs: 3000 });
-      await Promise.resolve();
-      expect(publish).not.toHaveBeenCalled();
+      await withBackupAssetPublication(publish, { timeoutMs: 3000 });
       health.resolve({ connected: false, hasSchema: false, error: 'Query read timeout' });
-      const [result] = await Promise.all([pending, waiting]);
+      const result = await pending;
 
       expect(publish).toHaveBeenCalledOnce();
       expect(spawn).toHaveBeenCalledTimes(1);
@@ -1385,6 +1516,7 @@ describe('runBackup lifecycle', () => {
       const old1 = await seedSnapshot(machineHost, '2020-01-01T00-00-00', { generatedAt: '2020-01-01T00:00:00.000Z' });
       const old2 = await seedSnapshot(machineHost, '2020-01-02T00-00-00', { generatedAt: '2020-01-02T00:00:00.000Z' });
 
+      process.env.MEMORY_BACKEND = 'postgres';
       checkHealth.mockResolvedValue({ connected: true, hasSchema: true });
       getBackendName.mockReturnValue('postgres');
       const rsync = fakeProc();
@@ -1406,6 +1538,7 @@ describe('runBackup lifecycle', () => {
 
       const result = await pending;
       expect(result).toMatchObject({ status: 'degraded', pgBackup: { status: 'failed', reason }, prunedSnapshots: 0 });
+      expect(closeSnapshot).toHaveBeenCalledOnce();
       if (detail) expect(result.pgBackup.error).toContain(detail);
       expect(result.manifest.files).toEqual({ 'settings.json': expect.stringMatching(/^[a-f0-9]{64}$/) });
       await expect(fsp.access(dumpPath)).rejects.toMatchObject({ code: 'ENOENT' });
@@ -1421,6 +1554,7 @@ describe('runBackup lifecycle', () => {
     it('leaves a failed snapshot when the rejected dump cannot be removed', async () => {
       const fsp = await actualFs();
       const old = await seedSnapshot(machineHost, '2020-01-01T00-00-00', { generatedAt: '2020-01-01T00:00:00.000Z' });
+      process.env.MEMORY_BACKEND = 'postgres';
       checkHealth.mockResolvedValue({ connected: true, hasSchema: true });
       const rsync = fakeProc();
       const pgDump = fakeProc();
@@ -1566,6 +1700,7 @@ describe('runBackup lifecycle', () => {
       const legacy = await seedSnapshot(machineHost, '2019-01-01T00-00-00', { dump: true });
       const healthy = await seedSnapshot(machineHost, '2020-01-01T00-00-00', { generatedAt: valid.generatedAt, dump: true });
       delete process.env.MEMORY_BACKEND;
+      process.env.MEMORY_BACKEND = 'postgres';
       checkHealth.mockResolvedValue({ connected: true, hasSchema: true });
       getBackendName.mockReturnValue('postgres');
       const rsync = fakeProc();

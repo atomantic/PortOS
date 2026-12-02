@@ -1,7 +1,7 @@
 /**
  * Backup Service
  *
- * Rsync-based incremental backup from ./data/ to an external drive.
+ * Rsync-based backup from ./data/ to an external drive.
  * Generates SHA-256 manifests for integrity verification.
  * Integrates with eventScheduler for daily cron scheduling.
  *
@@ -23,11 +23,11 @@ import { PATHS, ensureDir, readJSONFile, atomicWrite, sha256File } from '../lib/
 import { stripAnsi } from '../lib/ansiStrip.js';
 import { chmodWithPolicy } from '../lib/fileCore.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { acquireBackupSnapshotCut } from '../lib/backupSnapshotBoundary.js';
+import { acquireBackupSnapshotCut, assertBackupSnapshotCutAvailable, isBackupSnapshotOperation } from '../lib/backupSnapshotBoundary.js';
 import { backupAssetConsistency } from '../lib/backupAssetOwners.js';
 import { assertDatabaseAdmission } from '../lib/databaseMaintenanceJournal.js';
 import { getEvent } from './eventScheduler.js';
-import { POOL_CONFIG, checkHealth, getServerMajorVersion } from '../lib/db.js';
+import { POOL_CONFIG, checkHealth, getServerMajorVersion, openBackupDatabaseSnapshot } from '../lib/db.js';
 import { withPgToolEnv, resolvePgDumpBinary, scrubPgToolOutput } from '../lib/pgTools.js';
 import { inspectDatabaseDump, SNAPSHOT_PG_DUMP_FLAGS } from './backupDatabaseDump.js';
 import { emitErrorEvent, ServerError } from '../lib/errorHandler.js';
@@ -40,7 +40,7 @@ import {
   markInterruptedSnapshotsFailed, markerPath, missingDumpParts, parentMarkerPath, pruneOldSnapshots,
   setActiveSnapshotId, usesFileEscapeHatch,
 } from './backup/snapshots.js';
-import { runRsync, watchBackupProcess } from './backup/rsync.js';
+import { reconcileBackupFiles, runRsync, watchBackupProcess } from './backup/rsync.js';
 
 export { DEFAULT_EXCLUDES, computeEffectiveExcludes } from './backup/excludes.js';
 export { resolveRsyncBinary } from './backup/rsync.js';
@@ -74,6 +74,7 @@ const DEFAULT_STATE = {
   status: 'never',
   lastSnapshotId: null,
   filesChanged: 0,
+  cutMs: null,
   pgBackup: null,
   restoreWarning: null,
   error: null
@@ -105,7 +106,9 @@ export async function runBackup(destPath, io = null, { excludePaths = [], disabl
     throw new Error('Backup destination not configured');
   }
 
-  const permit = maintenance.admit('backup', 'snapshot');
+  const permit = maintenance.admit('backup', 'snapshot', {
+    refuseIf: operations => operations.some(isBackupSnapshotOperation) ? 'A backup is already running.' : null,
+  });
   try {
     return await permit.run(() => runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultExcludes, retentionCount }, permit));
   } finally { await settleAdmissionEventually(permit, 'Backup'); }
@@ -120,8 +123,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
 
   const effectiveExcludes = computeEffectiveExcludes({ excludePaths, disabledDefaultExcludes });
 
-  let changedFiles = [];
-  let manifest;
+  let cutMs = null;
   let previousState;
 
   const removeMarker = (path, marker) => unlink(path).catch(cause => {
@@ -162,7 +164,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     releaseActiveSnapshot();
     setBackupRunning(false, 'failure');
     const failureState = {
-      lastRun: new Date().toISOString(), status: 'error', error: err.message, pgBackup: null, restoreWarning: null,
+      lastRun: new Date().toISOString(), status: 'error', error: err.message, pgBackup: null, restoreWarning: null, cutMs,
       ...(previousState ?? {}),
     };
     await saveState(failureState, (cause) => {
@@ -179,6 +181,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     // Refuse before reserving a snapshot while database maintenance is fenced;
     // the cut below repeats this check after it drains.
     assertDatabaseAdmission();
+    assertBackupSnapshotCutAvailable();
     await access(destPath).catch((cause) => {
       // Never expose the filesystem message: it can include private paths.
       const code = ['ENOENT', 'EACCES', 'EPERM', 'EIO'].includes(cause.code) ? cause.code : 'UNKNOWN';
@@ -238,43 +241,62 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     await writeFile(markerPath(snapshotDir), BACKUP_PROCESS_START_ID);
     dashboardEvents.emit('backup:changed');
 
-    // Freeze admitted file-plus-row publications across both stores. A writer
-    // that started first drains completely; new writers wait until the dump
-    // and manifest are published. Rendering/provider work is outside admission.
-    const releaseSnapshotCut = await acquireBackupSnapshotCut();
-    // The snapshot records how far that guarantee reaches: `global` only once
-    // no durable asset owner remains outside admission.
-    const assetConsistency = { ...backupAssetConsistency(), reclaimedLeases: releaseSnapshotCut.reclaimedLeases ?? 0 };
-    let pgResult;
-    let restoreWarning = null;
+    const { flushPendingUsageWrites } = await import('./usage.js');
+    const excludeFlags = effectiveExcludes.flatMap(p => ['--exclude', p]);
+    const bulkStartedAt = Date.now();
+    const bulkChanges = await runRsync(PATHS.data, dataDestDir, excludeFlags, { allowVanishedSources: true });
+
+    const pgDumpPath = join(snapshotDir, 'portos-db.sql');
+    const fileOnly = usesFileEscapeHatch();
+    let exportedSnapshot;
+    let assetConsistency;
+    let deltaChanges;
     try {
-      const { flushPendingUsageWrites } = await import('./usage.js');
-      await flushPendingUsageWrites().catch(() => {
-        throw new ServerError('Usage ledger could not be saved for this backup', { code: 'BACKUP_USAGE_FLUSH_FAILED' });
-      });
-      const excludeFlags = effectiveExcludes.flatMap(p => ['--exclude', p]);
-      changedFiles = await runRsync(PATHS.data, dataDestDir, excludeFlags, { allowVanishedSources: true });
+      // Drain admitted publications, then align the destination tree and the
+      // exported database view while no new file-plus-row writes can start.
+      const releaseSnapshotCut = await acquireBackupSnapshotCut();
+      const cutStartedAt = performance.now();
+      try {
+        assetConsistency = { ...backupAssetConsistency(), reclaimedLeases: releaseSnapshotCut.reclaimedLeases ?? 0 };
+        await flushPendingUsageWrites().catch(() => {
+          throw new ServerError('Usage ledger could not be saved for this backup', { code: 'BACKUP_USAGE_FLUSH_FAILED' });
+        });
+        if (!fileOnly) {
+          exportedSnapshot = await openBackupDatabaseSnapshot().catch(() => {
+            throw new ServerError('Could not export a PostgreSQL snapshot for backup', { code: 'BACKUP_DB_SNAPSHOT_FAILED' });
+          });
+        }
+        deltaChanges = await reconcileBackupFiles(PATHS.data, dataDestDir, excludeFlags, bulkStartedAt);
+      } finally {
+        try { releaseSnapshotCut(); }
+        finally { cutMs = Math.round(performance.now() - cutStartedAt); }
+      }
       // Archive mode copies the source root's mode onto the destination.
       await ensureDir(dataDestDir, { mode: 0o700, bestEffortMode: true });
-      console.log(`💾 Backup rsync complete: ${changedFiles.length} files changed (exit 0)`);
+    } catch (error) {
+      // Also close on capture failure, when pg_dump was never started.
+      await exportedSnapshot?.close();
+      throw error;
+    }
+    const pgResult = fileOnly ? { status: 'skipped', reason: 'not_configured' } : await dumpPostgres(pgDumpPath, exportedSnapshot);
 
-      // A configured-but-failed dump degrades the backup and alerts the user.
-      const pgDumpPath = join(snapshotDir, 'portos-db.sql');
-      pgResult = await dumpPostgres(pgDumpPath);
-      const excludedDirs = DEFAULT_EXCLUDES.map(({ path }) => path).filter(path => effectiveExcludes.includes(path));
-      manifest = await generateManifest(dataDestDir, join(snapshotDir, 'manifest.json'), pgDumpPath, {
-        allowMissingDump: pgResult.status === 'skipped' || pgResult.status === 'failed',
-        assetConsistency,
-        exclusions: { excludedDirs, customExcludeCount: effectiveExcludes.length - excludedDirs.length },
-      });
-      if (!usesFileEscapeHatch()) {
-        const domains = await legacyDbMetadataDomains(dataDestDir, Object.keys(manifest.files));
-        if (domains.length) {
-          restoreWarning = { code: 'BACKUP_LEGACY_DB_METADATA', domains, message: legacyDbMetadataMessage(domains) };
-        }
+    // Itemization prefixes differ for new and updated files. Count each path
+    // copied into this snapshot once, including files first seen by the delta.
+    const filesChanged = new Set([...bulkChanges, ...deltaChanges].map(line => line.slice(line.indexOf(' ') + 1))).size;
+    console.log(`💾 Backup rsync complete: ${filesChanged} files changed`);
+    const excludedDirs = DEFAULT_EXCLUDES.map(({ path }) => path).filter(path => effectiveExcludes.includes(path));
+    const manifest = await generateManifest(dataDestDir, join(snapshotDir, 'manifest.json'), pgDumpPath, {
+      allowMissingDump: pgResult.status === 'skipped' || pgResult.status === 'failed',
+      assetConsistency,
+      cutMs,
+      exclusions: { excludedDirs, customExcludeCount: effectiveExcludes.length - excludedDirs.length },
+    });
+    let restoreWarning = null;
+    if (!fileOnly) {
+      const domains = await legacyDbMetadataDomains(dataDestDir, Object.keys(manifest.files));
+      if (domains.length) {
+        restoreWarning = { code: 'BACKUP_LEGACY_DB_METADATA', domains, message: legacyDbMetadataMessage(domains) };
       }
-    } finally {
-      releaseSnapshotCut();
     }
 
     // A backup is not complete while its durable guards still block restore.
@@ -298,7 +320,8 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
       lastRun,
       lastSnapshotId: snapshotId,
       status,
-      filesChanged: changedFiles.length,
+      filesChanged,
+      cutMs,
       pgBackup: pgResult,
       assetConsistency,
       restoreWarning,
@@ -309,7 +332,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     // A crash before the reservation clears must still leave the slot due.
     if (status === 'ok') await saveState({ lastSuccessfulRun: lastRun });
 
-    emitToOperatorsOn(io, 'backup:completed', { snapshotId, filesChanged: changedFiles.length, status, pgBackup: pgResult, restoreWarning, error });
+    emitToOperatorsOn(io, 'backup:completed', { snapshotId, filesChanged, cutMs, status, pgBackup: pgResult, restoreWarning, error });
 
     // Loud-on-failure: surface a degraded DB dump as a warning toast, even on
     // unattended scheduled runs (which pass io=null) via the module-level io.
@@ -324,7 +347,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
       }
     }
 
-    const result = complete({ snapshotId, filesChanged: changedFiles.length, status, lastRun, manifest, pgBackup: pgResult, assetConsistency, restoreWarning, error });
+    const result = complete({ snapshotId, filesChanged, cutMs, status, lastRun, manifest, pgBackup: pgResult, assetConsistency, restoreWarning, error });
 
     // Prune only after the snapshot markers are cleared and `complete()` has
     // released `activeSnapshotId` — pruning any
@@ -362,8 +385,50 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
  *      escape hatch — but the DB is down at backup time; version_mismatch means
  *      no installed pg_dump is new enough for the running server)
  * @param {string} outputPath - Path to write the SQL dump file
+ * @param {{id: string, close: () => Promise<void>}} [snapshot] - Open exported snapshot owned by this dump
  */
-export async function dumpPostgres(outputPath) {
+export async function dumpPostgres(outputPath, snapshot) {
+  const result = await runPostgresDump(outputPath, snapshot?.id).finally(() => snapshot?.close());
+  if (result?.status === 'failed' && result.reason !== 'pg_unreachable') {
+    return discardPostgresDump(outputPath, result.reason, result.error);
+  }
+  if (result) return result;
+  // Check the dump envelope only after the exporting transaction has closed.
+  const info = await stat(outputPath).catch(() => null);
+  if (!info || info.size === 0) {
+    console.warn('⚠️ pg_dump produced an empty dump file');
+    return discardPostgresDump(outputPath, 'empty_dump', 'dump file missing or 0 bytes');
+  }
+  const inspected = await inspectDatabaseDump(outputPath).catch(err => {
+    console.warn(`⚠️ pg_dump inspection failed: ${err.code || err.message}`);
+    return null;
+  });
+  if (!inspected) return discardPostgresDump(outputPath, 'inspect_error', 'dump could not be read for verification');
+
+  const missing = missingDumpParts(inspected);
+  if (missing) {
+    const error = `The database dump is incomplete (missing ${missing})`;
+    console.warn(`⚠️ pg_dump rejected: ${error}`);
+    return discardPostgresDump(outputPath, 'dump_incomplete', error);
+  }
+  // The enclosing private snapshot protects the file while pg_dump writes.
+  await chmodWithPolicy(outputPath, 0o600, true).catch(err => {
+    throw backupFilesystemFailure('dump permissions', err);
+  });
+  const { tableCount } = inspected;
+  console.log(`💾 pg_dump complete: ${Math.round(info.size / 1024)}KB, ${tableCount} tables`);
+  return { status: 'ok', sizeBytes: info.size, tableCount };
+}
+
+// A failed dump must be absent before a degraded snapshot can be published.
+async function discardPostgresDump(outputPath, reason, error) {
+  await unlink(outputPath).catch(err => {
+    if (err.code !== 'ENOENT') throw backupFilesystemFailure('dump cleanup', err);
+  });
+  return { status: 'failed', reason, error };
+}
+
+async function runPostgresDump(outputPath, snapshotId) {
   const health = await checkHealth();
   if (!health.connected || !health.hasSchema) {
     // PG unreachable or uninitialized. Since PostgreSQL is now a mandatory
@@ -399,21 +464,14 @@ export async function dumpPostgres(outputPath) {
     console.warn(`⚠️ No installed pg_dump satisfies server major ${serverMajor} (using ${pgDumpBin})`);
   }
 
-  return withPgToolEnv(POOL_CONFIG, pgEnv => new Promise((resolvePromise, rejectPromise) => {
-    // A failed dump must be absent before a degraded snapshot can be
-    // published. If we cannot remove it, leave the snapshot failed instead.
-    const discardDump = (reason, error) => unlink(outputPath)
-      .catch(err => {
-        if (err.code !== 'ENOENT') throw backupFilesystemFailure('dump cleanup', err);
-      })
-      .then(() => resolvePromise({ status: 'failed', reason, error }), rejectPromise);
-
+  return withPgToolEnv(POOL_CONFIG, pgEnv => new Promise(resolvePromise => {
     const proc = spawn(pgDumpBin, [
       '-h', pgHost,
       '-p', pgPort,
       '-U', pgUser,
       '-d', pgDb,
       ...SNAPSHOT_PG_DUMP_FLAGS,
+      ...(snapshotId ? [`--snapshot=${snapshotId}`] : []),
       '-f', outputPath
     ], {
       shell: false,
@@ -429,11 +487,11 @@ export async function dumpPostgres(outputPath) {
       stderr += chunk.toString();
     });
 
-    proc.on('close', async (code) => {
+    proc.on('close', (code) => {
       if (!watchdog.finish()) return;
       const timeoutError = watchdog.getTimeoutError();
       if (timeoutError) {
-        return discardDump('timeout', timeoutError.message);
+        return resolvePromise({ status: 'failed', reason: 'timeout', error: timeoutError.message });
       }
       if (code !== 0) {
         const detail = diagnostic(stderr);
@@ -442,43 +500,9 @@ export async function dumpPostgres(outputPath) {
         // pg_dump) — classify it so the UI can point at the fix instead of the
         // generic "is pg_dump installed / is PG reachable" hint.
         const isMismatch = !satisfies || /server version mismatch|aborting because of server version/i.test(stderr);
-        return discardDump(isMismatch ? 'version_mismatch' : 'dump_error', detail);
+        return resolvePromise({ status: 'failed', reason: isMismatch ? 'version_mismatch' : 'dump_error', error: detail });
       }
-      // Verify: a dump that exits 0 but is empty/truncated is still a failure.
-      const info = await stat(outputPath).catch(() => null);
-      if (!info || info.size === 0) {
-        console.warn('⚠️ pg_dump produced an empty dump file');
-        return discardDump('empty_dump', 'dump file missing or 0 bytes');
-      }
-      // Stream the dump to check its restore envelope and count tables
-      // without holding it in memory. This callback owns stream failures.
-      const inspected = await inspectDatabaseDump(outputPath).catch((err) => {
-        console.warn(`⚠️ pg_dump inspection failed: ${err.code || err.message}`);
-        return null;
-      });
-      if (!inspected) {
-        return discardDump('inspect_error', 'dump could not be read for verification');
-      }
-      const missing = missingDumpParts(inspected);
-      if (missing) {
-        const error = `The database dump is incomplete (missing ${missing})`;
-        console.warn(`⚠️ pg_dump rejected: ${error}`);
-        return discardDump('dump_incomplete', error);
-      }
-      const tableCount = inspected.tableCount;
-      // The enclosing private snapshot protects the file while pg_dump writes.
-      try {
-        await chmodWithPolicy(outputPath, 0o600, true);
-      } catch (err) {
-        return rejectPromise(backupFilesystemFailure('dump permissions', err));
-      }
-      console.log(`💾 pg_dump complete: ${Math.round(info.size / 1024)}KB, ${tableCount} tables`);
-      // Don't return the absolute dump path: this result is persisted into
-      // state.pgBackup and surfaced to the client via GET /api/backup/status,
-      // the backup:completed socket event, and the /run response. No client
-      // reads it (restorePostgres recomputes its own sqlPath), so leaking an
-      // internal FS path serves no purpose.
-      resolvePromise({ status: 'ok', sizeBytes: info.size, tableCount });
+      resolvePromise(null);
     });
 
     proc.on('error', (err) => {
@@ -508,8 +532,9 @@ function backupFilesystemFailure(operation, err) {
  * @param {object} [options] - Dump inventory expectations
  * @param {boolean} [options.allowMissingDump=false] - Only for skipped/failed dumps
  * @param {object} [options.assetConsistency] - The file-and-row consistency this snapshot claims
+ * @param {number} [options.cutMs] - Duration of the publication pause after draining
  */
-export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath = null, { allowMissingDump = false, assetConsistency, exclusions } = {}) {
+export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath = null, { allowMissingDump = false, assetConsistency, cutMs, exclusions } = {}) {
   const entries = await readdir(snapshotDataDir, { recursive: true })
     .catch(err => { throw backupFilesystemFailure('manifest data readdir', err); });
   const files = {};
@@ -553,6 +578,7 @@ export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath
     fileCount: Object.keys(files).length,
     files,
     ...(assetConsistency ? { assetConsistency } : {}),
+    ...(cutMs != null ? { cutMs } : {}),
     ...(exclusions ? { exclusions } : {}),
   };
 

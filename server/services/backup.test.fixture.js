@@ -61,6 +61,7 @@ const poolConfig = vi.hoisted(() => Object.freeze({ host: 'db.example.test', por
 vi.mock('../lib/db.js', async () => ({
   POOL_CONFIG: poolConfig,
   checkHealth: vi.fn(),
+  openBackupDatabaseSnapshot: vi.fn(),
   query: vi.fn().mockResolvedValue({ rows: [] }),
   withDatabaseMaintenance: vi.fn(fn => fn({ adoptRestoreRecovery: vi.fn() })),
   databaseRestoreRecovery: (await vi.importActual('../lib/databaseRestoreRecovery.js')).createDatabaseRestoreRecovery(testDataRoot()),
@@ -138,6 +139,12 @@ import { spawn } from '../lib/childProcess.js';
 vi.mock('../lib/childProcess.js', async (importOriginal) => ({
   ...(await importOriginal()),
   spawn: vi.fn(),
+}));
+// Lifecycle cases can drive the bulk copy without simulating the entire
+// delta scan. The two-pass regression opts into the real implementation.
+vi.mock('./backup/rsync.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  reconcileBackupFiles: vi.fn().mockResolvedValue([]),
 }));
 
 // Mock fs/promises so stat/readFile are spyable in ESM (the real namespace

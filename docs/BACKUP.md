@@ -204,11 +204,16 @@ before database recovery so the upgrade can import it.
 
 ## Backup or restore blocked by a publication
 
-PortOS briefly pauses new asset publications and waits for admitted work
-before capturing a database and file snapshot or restoring one. If a backup
-is already running, wait for it to finish and retry. For a persistent
-`backup_snapshot_busy` error, use the owner details from the error and the
-procedure below.
+PortOS copies the bulk of a backup with asset publications running. It then
+waits for admitted work to finish, pauses new publications, exports a
+PostgreSQL snapshot, and copies the file changes made during the bulk pass.
+Publications resume while PostgreSQL dumps the exported snapshot and PortOS
+hashes the finished copy. The Backup widget shows how long the cut was held
+after admitted work drained. A restore keeps the cut for its entire replay.
+
+If a backup is already running, wait for it to finish and retry the restore.
+For a persistent `backup_snapshot_busy` error, use the owner details from the
+error and the procedure below.
 
 The shared consistency boundary is implemented in
 [backupSnapshotBoundary.js](../server/lib/backupSnapshotBoundary.js) and the

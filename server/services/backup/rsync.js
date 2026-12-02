@@ -5,7 +5,8 @@
 
 import { spawn } from '../../lib/childProcess.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
-import { stat } from 'fs/promises';
+import { lstat, readdir, stat } from 'fs/promises';
+import { join, relative, sep } from 'node:path';
 import { createLineReader } from '../../lib/streamLines.js';
 
 // Backups and restores can legitimately run for hours on large or remote
@@ -149,13 +150,9 @@ export function resolveRsyncBinary(env = process.env) {
   return override || 'rsync';
 }
 
-// `allowVanishedSources` is the per-operation exit policy (#10898). A backup
-// reads the LIVE data tree, where a file deleted mid-scan (exit 24) is normal
-// and the snapshot is still a usable point-in-time copy. A restore reads a
-// snapshot that must not change under it: exit 24 means part of its source
-// disappeared, so live data may now mix restored and old files. Restore keeps
-// the strict default and treats 24 like every other nonzero exit.
-export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVanishedSources = false, signal, collectChanges = true } = {}) {
+// Only the bulk copy tolerates live sources vanishing mid-transfer (#10898).
+// Capture and restore keep the strict default for an exact transfer.
+export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVanishedSources = false, signal, collectChanges = true, filesFrom } = {}) {
   return new Promise((resolve, reject) => {
     // `--itemize-changes` emits only after each file finishes. `--progress` is
     // also supported by macOS's bundled rsync 2.6.9 and emits within a large
@@ -166,11 +163,13 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
     // is a per-file heartbeat, so a caller expecting one very large file may
     // widen the idle deadline via `idleTimeoutMs` (see restoreSnapshot).
     signal?.throwIfAborted();
-    const args = ['--archive', '--itemize-changes', '--progress', ...flags, srcDir + '/', destDir];
+    const listFlags = filesFrom ? ['--from0', '--files-from=-'] : [];
+    const args = ['--archive', '--itemize-changes', '--progress', ...flags, ...listFlags, srcDir + '/', destDir];
     const proc = spawn(resolveRsyncBinary(), args, { shell: false });
 
     const changed = [];
     let stderr = '';
+    let fileListError;
     const watchdog = watchBackupProcess(proc, { label: 'backup rsync', idleTimeoutMs });
 
     let killTimer;
@@ -206,6 +205,7 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
       }
       // Exit code 24 = some source files vanished mid-transfer.
       if (code === 0 || (code === 24 && allowVanishedSources)) {
+        if (fileListError) { reject(new Error('rsync could not read the backup file list')); return; }
         stdoutReader.flush();
         resolve(changed);
       } else {
@@ -220,5 +220,42 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
       if (watchdog.getTimeoutError() || !watchdog.finish()) return;
       reject(new Error(`rsync spawn error: ${err.message}`));
     });
+
+    if (filesFrom) {
+      proc.stdin.on('error', error => { fileListError = error; });
+      proc.stdin.end(filesFrom);
+    }
   });
+}
+
+export async function reconcileBackupFiles(srcDir, destDir, excludeFlags, bulkStartedAt) {
+  const changed = await runRsync(srcDir, destDir, [...excludeFlags, '--delete']);
+  // The destination tree is rsync's in-scope inventory. Use source timestamps:
+  // the destination filesystem or rsync protocol may round its copy's mtime.
+  const filesFrom = await recentBackupFiles(srcDir, destDir, bulkStartedAt - 2000);
+  if (filesFrom) {
+    await runRsync(srcDir, destDir, [...excludeFlags, '--ignore-times', '--no-implied-dirs'], { filesFrom });
+  }
+  return changed;
+}
+
+async function recentBackupFiles(srcDir, destDir, cutoff) {
+  try {
+    const entries = await readdir(destDir, { recursive: true, withFileTypes: true });
+    const paths = entries.filter(entry => entry.isFile()).map(entry => join(relative(destDir, entry.parentPath), entry.name));
+    const recent = [];
+    for (let offset = 0; offset < paths.length; offset += 64) {
+      const batch = await Promise.all(paths.slice(offset, offset + 64).map(async path => {
+        const info = await lstat(join(srcDir, path));
+        // An atomic replacement can preserve an older mtime even though it
+        // happened during the bulk pass. ctime catches those replacements too.
+        return info.isFile() && Math.max(info.mtimeMs, info.ctimeMs) >= cutoff ? `./${path.split(sep).join('/')}` : null;
+      }));
+      recent.push(...batch.filter(path => path !== null));
+    }
+    return recent.length ? `${recent.join('\0')}\0` : null;
+  } catch (error) {
+    const code = /^E[A-Z0-9]+$/.test(error?.code) ? error.code : 'UNKNOWN';
+    throw new Error(`Backup delta inventory failed (${code})`);
+  }
 }

@@ -1524,6 +1524,7 @@ describe('getState and saveState', () => {
     status: 'never',
     lastSnapshotId: null,
     filesChanged: 0,
+    cutMs: null,
     pgBackup: null,
     restoreWarning: null,
     error: null
