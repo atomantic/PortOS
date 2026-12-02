@@ -242,6 +242,23 @@ it. Keep cutoff exceptions explicit and track them in the refresh PR.
    checks for changed behavior. Exercise real transfers for transport
    changes. Record the uv version and cutoff.
 
+## Conversational Gemma GGUF converter
+
+The Conversational Gemma setup in **Settings → Voice** uses a private
+uv-managed CPython 3.12 environment on Apple Silicon. PortOS verifies the
+llama.cpp source archive against the pinned commit and SHA-256, then
+extracts the converter and its `conversion/` and `gguf-py/` trees. The
+[wheel lock](../scripts/ml/requirements/requirements-conversational-gemma-converter.lock.txt)
+covers the converter and Hugging Face download helper. Its header records
+the [direct inputs](../scripts/ml/requirements/requirements-conversational-gemma-converter.txt)
+and regeneration command.
+
+The install marker records the source commit and lock SHA-256. A missing
+or changed marker rebuilds both the checkout and venv. Setup checks
+`python -B convert_hf_to_gguf.py --help` before downloading the gated
+checkpoint. Run the same check in a fresh locked environment when
+refreshing the lock or source.
+
 ## Qwen3-TTS on Apple Silicon
 
 In **Settings → Voice**, select **Qwen3-TTS** and use **Install Qwen3-TTS

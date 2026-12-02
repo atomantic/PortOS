@@ -13,14 +13,16 @@
  *   5. Turn on Start with PortOS so the server comes back after a restart.
  */
 
-import { access, mkdir, stat } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { spawn } from '../../lib/childProcess.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { atomicWrite, sha256File } from '../../lib/fileCore.js';
 import { isAppleSilicon } from '../../lib/platform.js';
 import { PATHS } from '../../lib/paths.js';
 import { PORTS } from '../../lib/ports.js';
-import { artifactDownloadEnv, findCommandOnPath } from '../../lib/processEnv.js';
+import { artifactDownloadEnv } from '../../lib/processEnv.js';
+import { LOCK_PROFILES } from '../../lib/pythonLockProfiles.js';
 import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 import { resolveSpecModelPath } from '../../lib/specDecodePresets.js';
 import { runStreamingCommand } from '../../lib/streamingSpawn.js';
@@ -36,18 +38,9 @@ export const CONVERSATIONAL_GEMMA_CTX_SIZE = 16384;
 
 const CONVERTER_ROOT = join(PATHS.data, 'cache', 'conversational-gemma-converter');
 const CONVERTER_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'convert_conversational_gemma.py');
-const LLAMA_CPP_REPO_URL = 'https://github.com/ggml-org/llama.cpp.git';
-const CONVERTER_PACKAGES = [
-  'huggingface_hub>=0.27.0',
-  'torch>=2.5.0',
-  'numpy>=1.26.0',
-  'sentencepiece>=0.2.0',
-  'transformers>=4.51.0',
-  'safetensors>=0.4.5',
-  'protobuf>=4.25.0',
-  'gguf>=0.14.0',
-  'mistral-common>=1.5.0',
-];
+const LLAMA_CPP_COMMIT = '7d58ebd90fb169f49ef5c55c953ef8c8e1413096';
+const LLAMA_CPP_ARCHIVE_SHA256 = 'd6fcbd0e3e268563fcf7068776fdb1a49b7d33661b0f47813693e7054343f215';
+const CONVERTER_LOCK = LOCK_PROFILES['conversational-gemma-converter'].lockFile;
 
 const ACTIVE_PHASES = new Set([
   'checking-access',
@@ -118,57 +111,69 @@ async function runCmd(cmd, args, { cwd, env, signal, onLine, timeoutMs = 60 * 60
   }
 }
 
-async function ensureConverterEnvironment(signal) {
-  await mkdir(CONVERTER_ROOT, { recursive: true, mode: 0o700 });
+async function ensureConverterEnvironment(signal, deps) {
+  const root = deps.converterRoot || CONVERTER_ROOT;
+  const command = deps.runCommand || runCmd;
   const env = {
     ...artifactDownloadEnv(),
-    UV_CACHE_DIR: join(CONVERTER_ROOT, 'uv-cache'),
-    UV_PYTHON_INSTALL_DIR: join(CONVERTER_ROOT, 'python'),
+    UV_CACHE_DIR: join(root, 'uv-cache'),
+    UV_PYTHON_INSTALL_DIR: join(root, 'python'),
   };
-  let uv = findCommandOnPath('uv');
-  if (!uv) {
-    const { installPinnedAppleUv } = await import('../mkserveRuntimeInstall.js');
-    uv = await installPinnedAppleUv(CONVERTER_ROOT, (msg) => publish({ phase: 'preparing-converter', detail: msg }), signal);
-  }
-  const venvDir = join(CONVERTER_ROOT, 'venv');
-  const python = join(venvDir, 'bin', 'python3');
-  const hasPython = await access(python).then(() => true, () => false);
-  if (!hasPython) {
-    publish({ phase: 'preparing-converter', detail: 'Creating isolated Python environment for GGUF conversion…', percent: 5 });
-    await runCmd(uv, ['--no-config', 'venv', '--python', '3.12', venvDir], {
-      cwd: CONVERTER_ROOT,
-      env,
-      signal,
-      errorMessage: 'Could not create isolated Python environment for GGUF conversion.',
-    });
-  }
-  publish({ phase: 'preparing-converter', detail: 'Installing GGUF conversion dependencies…', percent: 8 });
-  await runCmd(uv, ['--no-config', 'pip', 'install', '--python', python, ...CONVERTER_PACKAGES], {
-    cwd: CONVERTER_ROOT,
-    env,
-    signal,
-    errorMessage: 'Could not install Python conversion dependencies.',
+  const venv = join(root, 'venv');
+  const python = join(venv, 'bin', 'python3');
+  const llamaRepo = join(root, 'llama.cpp');
+  const convertScript = join(llamaRepo, 'convert_hf_to_gguf.py');
+  const marker = join(root, 'installed.txt');
+  const expected = `${LLAMA_CPP_COMMIT}\n${await sha256File(CONVERTER_LOCK, { signal })}\n`;
+  const installed = await readFile(marker, 'utf8').catch((error) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
   });
 
-  const llamaRepo = join(CONVERTER_ROOT, 'llama.cpp');
-  const convertScript = join(llamaRepo, 'convert_hf_to_gguf.py');
-  const hasConverter = await access(convertScript).then(() => true, () => false);
-  if (!hasConverter) {
-    publish({ phase: 'preparing-converter', detail: 'Fetching llama.cpp GGUF converter…', percent: 9 });
-    await runCmd('git', ['clone', '--depth', '1', '--filter=blob:none', '--sparse', LLAMA_CPP_REPO_URL, llamaRepo], {
-      cwd: CONVERTER_ROOT,
-      env,
-      signal,
-      errorMessage: 'Could not fetch llama.cpp converter repository.',
+  if (installed !== expected) {
+    const runtime = deps.converterRuntime || await import('../mkserveRuntimeInstall.js');
+    const emit = (detail) => publish({ phase: 'preparing-converter', detail, percent: 5 });
+    await mkdir(root, { recursive: true, mode: 0o700 });
+    await rm(marker, { force: true });
+    const archive = join(root, 'llama.cpp.tar.gz');
+    await runtime.downloadArchive({
+      url: `https://codeload.github.com/ggml-org/llama.cpp/tar.gz/${LLAMA_CPP_COMMIT}`,
+      final: archive, expectedHash: LLAMA_CPP_ARCHIVE_SHA256, emit, label: 'pinned llama.cpp converter', signal,
     });
-    await runCmd('git', ['-C', llamaRepo, 'sparse-checkout', 'set', 'convert_hf_to_gguf.py', 'gguf-py'], {
-      cwd: CONVERTER_ROOT,
-      env,
-      signal,
-      errorMessage: 'Could not check out llama.cpp converter files.',
-    });
+
+    // Ignore old sparse checkouts and partially installed venvs. The marker is
+    // published only after the new source and Python environment pass the probe.
+    await rm(llamaRepo, { recursive: true, force: true });
+    await rm(venv, { recursive: true, force: true });
+    await mkdir(llamaRepo, { mode: 0o700 });
+    await command('/usr/bin/tar', [
+      '-xzf', archive, '-C', llamaRepo, '--strip-components', '1', '--no-same-owner', '--no-same-permissions',
+      ...['convert_hf_to_gguf.py', 'conversion', 'gguf-py'].map((entry) => `llama.cpp-${LLAMA_CPP_COMMIT}/${entry}`),
+    ], { cwd: root, env, signal, errorMessage: 'Could not unpack the verified llama.cpp converter.' });
+
+    const uv = await runtime.installPinnedAppleUv(root, emit, signal);
+    publish({ phase: 'preparing-converter', detail: 'Installing verified GGUF conversion dependencies…', percent: 8 });
+    await command(uv, [
+      '--no-config', 'venv', '--python', 'cpython-3.12-macos-aarch64-none', '--managed-python', venv,
+    ], { cwd: root, env, signal, errorMessage: 'Could not create isolated Python environment for GGUF conversion.' });
+    await command(uv, [
+      '--no-config', 'pip', 'sync', '--python', python, '--require-hashes', '--only-binary', ':all:',
+      '--default-index', 'https://pypi.org/simple', CONVERTER_LOCK,
+    ], { cwd: root, env, signal, errorMessage: 'Could not install the verified Python conversion dependencies.' });
   }
-  return { python, convertScript, env };
+
+  publish({ phase: 'preparing-converter', detail: 'Checking the llama.cpp GGUF converter…', percent: 9 });
+  try {
+    await command(python, ['-B', convertScript, '--help'], {
+      cwd: root, env: { ...env, HF_HUB_OFFLINE: '1' }, signal, timeoutMs: 60_000,
+      errorMessage: 'The llama.cpp converter failed its readiness check. Retry setup.',
+    });
+  } catch (error) {
+    if (installed === expected && !signal.aborted) await rm(marker, { force: true });
+    throw error;
+  }
+  if (installed !== expected) await atomicWrite(marker, expected, { mode: 0o600 });
+  return { root, python, convertScript, env };
 }
 
 async function ensureLlamaProviderAndVoiceConfig(deps = {}) {
@@ -237,10 +242,11 @@ async function runSetupPipeline(signal, deps = {}) {
     if (deps.convertModel) {
       await deps.convertModel({ signal, token, onProgress: publish });
     } else {
-      const { python, convertScript, env } = await ensureConverterEnvironment(signal);
+      const { root, python, convertScript, env } = await ensureConverterEnvironment(signal, deps);
+      const command = deps.runCommand || runCmd;
       const outputPath = resolveSpecModelPath(CONVERSATIONAL_GEMMA.localGgufPath);
       const stagingDir = join(resolveSpecModelPath('~/.portos/models'), '.conversational-gemma-staging');
-      await runCmd(python, [
+      await command(python, [
         '-uB',
         CONVERTER_SCRIPT,
         '--repo', CONVERSATIONAL_GEMMA.id,
@@ -249,7 +255,7 @@ async function runSetupPipeline(signal, deps = {}) {
         '--staging', stagingDir,
         '--output', outputPath,
       ], {
-        cwd: CONVERTER_ROOT,
+        cwd: root,
         env: { ...env, HF_TOKEN: token },
         signal,
         timeoutMs: 2 * 60 * 60_000,

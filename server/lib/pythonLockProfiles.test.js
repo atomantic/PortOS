@@ -19,6 +19,14 @@ describe('locked runtime profiles', () => {
     expect(lock).toContain('OSV');
   });
 
+  it('uses the bundled GGUF converter modules on Apple Silicon', () => {
+    const profile = LOCK_PROFILES['conversational-gemma-converter'];
+    expect(lockProfileUnsupportedReason(profile, { platform: 'darwin', arch: 'arm64' })).toBeNull();
+    expect(lockProfileUnsupportedReason(profile, { platform: 'darwin', arch: 'x64' })).toMatch(/darwin\/x64/);
+    expect(lockEntryText(profile, 'gguf')).toBe('');
+    expect(lockEntryText(profile, 'mistral-common')).toBe('');
+  });
+
   it('keeps the Prompt Guard and jev JS pins identical to the source requirements the lock was compiled from', () => {
     const source = directPins(LOCK_PROFILES['guard-runtime'].lockFile);
     expect(source).toEqual([...MODEL_ABUSE_GUARD_PYTHON_PACKAGES]);
