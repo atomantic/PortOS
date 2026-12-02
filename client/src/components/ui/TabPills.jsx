@@ -9,8 +9,8 @@
 //
 // `mobileCompact` is the phone treatment for a bar with more tabs than fit at
 // 375px. It collapses to an ICON-ONLY row below `sm` — same buttons, same
-// tablist, labels kept for screen readers — with chevrons at whichever edge is
-// still scrollable. The same chevrons show on a labelled underline or pills
+// tablist, labels kept for screen readers — with trailing chevrons for the
+// available scroll directions. The same controls show on a labelled underline or pills
 // strip at every width: padding usually clips that row after a whole word, so
 // the cut is not a cue that more tabs exist (#12593). `filter` chip rows wrap
 // instead. Compact icons are a deliberate product preference over a `<select>`
@@ -49,8 +49,8 @@ const SIZE = {
   md: { text: 'text-sm', icon: 16, padding: 'px-3 sm:px-4 py-3', gap: 'gap-2' },
 };
 
-// In flow beside the strip, never over a tab. 44px is the phone touch target,
-// and the buttons stay visible at every breakpoint.
+// Trailing slots keep the strip left-aligned and its width stable as the
+// available scroll directions change. 44px is the phone touch target.
 const ARROW_CLASS = 'shrink-0 flex min-w-[44px] min-h-[44px] items-center justify-center self-stretch px-1 text-gray-400 hover:text-white';
 
 export default function TabPills({
@@ -227,12 +227,12 @@ export default function TabPills({
   // beside the select.
   const withArrows = (strip) => (scrollCue ? (
     <div className={`${selectFallback ? 'hidden sm:flex' : 'flex'} min-w-0 items-stretch ${variant === 'underline' ? 'border-b border-port-border' : ''} ${className}`}>
+      {strip}
       {hasOverflow && (
         <button type="button" onClick={() => scrollStrip(-1)} aria-label="Scroll tabs left" aria-hidden={!canScrollLeft} disabled={!canScrollLeft} className={`${ARROW_CLASS} ${canScrollLeft ? '' : 'invisible'}`}>
           <ChevronLeft size={18} />
         </button>
       )}
-      {strip}
       {hasOverflow && (
         <button type="button" onClick={() => scrollStrip(1)} aria-label="Scroll tabs right" aria-hidden={!canScrollRight} disabled={!canScrollRight} className={`${ARROW_CLASS} ${canScrollRight ? '' : 'invisible'}`}>
           <ChevronRight size={18} />
