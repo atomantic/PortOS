@@ -12,15 +12,14 @@ import useVisionModelIds from '../../hooks/useVisionModelIds.js';
 import useToolUseModelIds from '../../hooks/useToolUseModelIds.js';
 import {
   providerDisplayName,
-  effortSurvivingModel,
-  effectiveModelFor,
   assignmentProviderOptions,
   assignmentModelOptions,
   assignmentDefaultModel,
-  localBackendForProvider,
   assignmentToolUseState,
-  withToolUseOptionLabel,
-} from '../../utils/providers.js';
+} from '../../utils/providerAssignments.js';
+import { effortSurvivingModel, effectiveModelFor } from '../../utils/providerModels.js';
+import { localBackendForProvider } from '../../utils/providerEndpoints.js';
+import { withToolUseOptionLabel } from '../../utils/localModelHeuristics.js';
 
 // Creative Director provider/model pins, at either of two scopes:
 //

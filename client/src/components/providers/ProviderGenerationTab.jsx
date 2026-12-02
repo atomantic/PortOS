@@ -1,5 +1,5 @@
 import { FormField } from '../ui/FormField';
-import { effectiveModelContextWindow } from '../../utils/providers';
+import { effectiveModelContextWindow } from '../../utils/providerContextWindows';
 import {
   formatDurationMs,
   formatContextLength,

@@ -3,7 +3,8 @@ import toast from '../ui/Toast';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { FormField } from '../ui/FormField';
 import useFieldDraft from '../../hooks/useFieldDraft';
-import { filterSelectableModels, getProviderTimeout } from '../../utils/providers';
+import { filterSelectableModels } from '../../utils/providerModels';
+import { getProviderTimeout } from '../../utils/providerAssignments';
 import {
   formatDurationMs,
   parseTimeoutMs,

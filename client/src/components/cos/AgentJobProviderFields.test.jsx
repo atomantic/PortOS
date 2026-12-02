@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { __resetToolUseModelIdsCache } from '../../hooks/useToolUseModelIds.js';
 import AgentJobProviderFields from './AgentJobProviderFields';
-import { filterRunnableProviders } from '../../utils/providers.js';
+import { filterRunnableProviders } from '../../utils/providerSelection.js';
 
 const apiLocalLlm = vi.hoisted(() => ({
   getToolUseModels: vi.fn(),

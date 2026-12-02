@@ -8,7 +8,7 @@ import {
   getPrompts, getPrompt, createPrompt, savePrompt, deletePrompt, previewPrompt, getPromptUsage,
 } from '../../services/apiPrompts';
 import { getProviders } from '../../services/apiProviders';
-import { getProviderTimeout } from '../../utils/providers';
+import { getProviderTimeout } from '../../utils/providerAssignments';
 import { parseTimeoutMs } from '../../utils/formatters';
 import CatalogueNotice from './CatalogueNotice';
 import CreateStageModal from './CreateStageModal';

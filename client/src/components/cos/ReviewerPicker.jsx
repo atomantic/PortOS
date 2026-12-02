@@ -20,7 +20,8 @@ import {
   sanitizeReviewerModelInput
 } from './constants';
 import { isToolFreeReviewer, prioritizeToolFreeReviewers } from '../../../../server/lib/reviewerConfig.js';
-import { effortLevelsForProvider, effectiveModelFor, isTuiProvider } from '../../utils/providers';
+import { effortLevelsForProvider, effectiveModelFor } from '../../utils/providerModels';
+import { isTuiProvider } from '../../utils/providerTypes';
 import { isApplyCapableReviewer, isProviderReviewer, normalizeReviewerSlug } from '../../lib/reviewerPins';
 import { getNavPageForPath, PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 // The SAME map the readiness cards link by (`LOCAL_RUNTIMES[*].manageUrl` reads

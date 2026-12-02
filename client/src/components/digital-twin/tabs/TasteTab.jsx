@@ -14,7 +14,7 @@ import {
 import socket from '../../../services/socket';
 import toast from '../../ui/Toast';
 import useProviderList from '../../../hooks/useProviderList';
-import { isApiProvider } from '../../../utils/providers';
+import { isApiProvider } from '../../../utils/providerTypes';
 import TasteOverview from './TasteOverview';
 import TasteQuestionSession from './TasteQuestionSession';
 import TasteReviewView from './TasteReviewView';

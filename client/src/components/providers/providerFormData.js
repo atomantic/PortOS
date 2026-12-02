@@ -1,12 +1,8 @@
 import { routingFormDefaults, findRoutingFormError, applyRoutingToPayload } from './providerRoutingForm';
-import {
-  effortLevelsForProvider,
-  isClaudeCommandProvider,
-  isCodexProvider,
-  isEmbeddingModel,
-  isProcessProvider,
-  localBackendForProvider,
-} from '../../utils/providers';
+import { effortLevelsForProvider } from '../../utils/providerModels';
+import { isClaudeCommandProvider, isCodexProvider, isProcessProvider } from '../../utils/providerTypes';
+import { isEmbeddingModel } from '../../utils/localModelHeuristics';
+import { localBackendForProvider } from '../../utils/providerEndpoints';
 import {
   formatCount,
   parseTimeoutMs,

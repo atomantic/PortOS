@@ -8,7 +8,8 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { isCompositeProviderId } from '../utils/providerRef.js';
-import { effortAwareModelOptions, effortSurvivingModel, mergeModelLists, resolveEffectiveProvider } from '../utils/providers';
+import { effortAwareModelOptions, effortSurvivingModel, mergeModelLists } from '../utils/providerModels';
+import { resolveEffectiveProvider } from '../utils/providerAssignments';
 
 /**
  * Provider / model / effort pins for one CoS scheduled task, shared by the

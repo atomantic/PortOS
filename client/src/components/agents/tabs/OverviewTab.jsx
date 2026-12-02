@@ -20,7 +20,7 @@ import {
 import { getProviders } from '../../../services/apiProviders.js';
 import { getAgentActivityStats } from '../../../services/apiAgents.js';
 import { updateAgentPersonality } from '../../../services/apiPersonalities.js';
-import { filterSelectableModels } from '../../../utils/providers';
+import { filterSelectableModels } from '../../../utils/providerModels';
 import { providerModeSelectionPolicy } from '../../../utils/providerSelection';
 import BrailleSpinner from '../../BrailleSpinner';
 import { FormField } from '../../ui/FormField';

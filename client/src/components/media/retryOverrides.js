@@ -4,7 +4,7 @@
 // (or the async model catalog) changes. Kept free of React so the diffing is
 // unit-testable without rendering the form.
 import { IMAGE_GEN_MODE, supportsCloudModelOverride } from '../../lib/imageGenBackends';
-import { isConfiguredDefaultModel } from '../../utils/providers';
+import { isConfiguredDefaultModel } from '../../utils/providerModels';
 import { isDefaultA2vLoraStages } from '../../lib/videoLoraStages';
 import {
   DEFAULT_I2V_REFERENCE_MODE, isDefaultI2vReferenceMode, normalizeI2vReferenceMode,

@@ -15,7 +15,7 @@ import { useGoalOrganize, useGoalCreate } from '../../hooks/useGoalOrganize';
 import EmptyState from '../EmptyState';
 import useProviderModels from '../../hooks/useProviderModels';
 import ProviderModelSelector from '../ProviderModelSelector';
-import { enabledApiProviderFilter } from '../../utils/providers';
+import { enabledApiProviderFilter } from '../../utils/providerTypes';
 
 // Arrow keys step row-to-row through the tree instead of nudging the drag 25px
 // at a time. The dragged goal's own row is skipped: it IS a drop target (every

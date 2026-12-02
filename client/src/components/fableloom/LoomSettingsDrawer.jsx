@@ -31,7 +31,7 @@ import toast from '../ui/Toast';
 import useProviderModels from '../../hooks/useProviderModels';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import useListResource from '../../hooks/useListResource';
-import { CODEX_EFFORT_LEVELS, effectiveModelFor, effortAwareModelOptions } from '../../utils/providers';
+import { CODEX_EFFORT_LEVELS, effectiveModelFor, effortAwareModelOptions } from '../../utils/providerModels';
 import { listImageModels, listVideoModels } from '../../services/apiImageVideo.js';
 import { reformatLoomEpisode, updateLoom } from '../../services/apiFableLoom.js';
 import { fieldClass, labelClass } from './fieldStyles';

@@ -5,7 +5,7 @@ import useThreejsModelFamilies, { GENERAL_FAMILY_ID, resolveFamilyId } from '../
 import { deleteThreejsModel, generateThreejsModel, getThreejsModelSource } from '../../services/apiThreejsModels.js';
 import toast from '../ui/Toast';
 import { copyToClipboard } from '../../lib/clipboard';
-import { seedModelEffort } from '../../utils/providers';
+import { seedModelEffort } from '../../utils/providerModels';
 
 const providerFilter = (provider) =>
   provider.enabled !== false && ['api', 'cli', 'tui'].includes(provider.type);

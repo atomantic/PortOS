@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Loader2 } from '../icons';
 import { autopilotStepLabel, describeAutopilotVerification, autopilotMarkerTerminal } from '../../lib/autopilotMilestones';
-import { providerModelLabel } from '../../utils/providers';
+import { providerModelLabel } from '../../utils/providerAssignments';
 import AutopilotMilestones from './AutopilotMilestones';
 
 // Step labels are shared with the milestone map (lib/autopilotMilestones.js) so

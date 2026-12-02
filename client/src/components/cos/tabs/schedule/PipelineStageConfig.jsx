@@ -1,16 +1,15 @@
 import { ABUSE_GUARD_PAGE_BREADCRUMB, ABUSE_GUARD_PAGE_PATH, PROVIDERS_PAGE_BREADCRUMB, PROVIDERS_PAGE_PATH } from '../../../../../../server/lib/navManifest.js';
 import { useMemo } from 'react';
 import { Link } from '../../../../lib/router/index.js';
+import { effortAwareModelOptions, effortSurvivingModel } from '../../../../utils/providerModels';
 import {
-  effortAwareModelOptions,
-  effortSurvivingModel,
   enforcesPublicReviewPosture,
-  localBackendForProvider,
   publicReviewSelectionPolicy,
   selectableProviders,
   PUBLIC_REVIEW_ACTIONS_POSTURE,
   PUBLIC_REVIEW_NO_TOOL_POSTURE,
-} from '../../../../utils/providers';
+} from '../../../../utils/providerSelection';
+import { localBackendForProvider } from '../../../../utils/providerEndpoints';
 import useLocalModels from '../../../../hooks/useLocalModels';
 import ProviderModelSelector from '../../../ProviderModelSelector';
 import ToggleSwitch from '../../../ToggleSwitch';

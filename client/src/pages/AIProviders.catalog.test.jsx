@@ -15,7 +15,7 @@ import { act, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { PRESET_STATE_ORDER } from './AIProviders';
 import { __resetProviderCatalogCache } from '../hooks/useProviderCatalog';
 import { CARD_STATE_STYLES } from '../components/providers/ProviderCard';
-import { PROVIDER_CARD_STATE } from '../utils/providers';
+import { PROVIDER_CARD_STATE } from '../utils/providerReadiness';
 
 const socketEvent = event => { for (const [name, handler] of socket.on.mock.calls) if (name === event) handler({}); };
 

@@ -13,7 +13,7 @@ import {
   updateLoomEpisode,
   validateLoomEpisodeOutline,
 } from '../../services/apiFableLoom.js';
-import { effectiveModelFor, effortAwareModelOptions } from '../../utils/providers';
+import { effectiveModelFor, effortAwareModelOptions } from '../../utils/providerModels';
 import LoomAiRunStatus from './LoomAiRunStatus';
 import OutlineBeat from './OutlineBeat';
 import OutlineValidationResult from './OutlineValidationResult';

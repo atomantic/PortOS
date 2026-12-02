@@ -23,14 +23,16 @@ import { processScreenshotUploads, processAttachmentUploads } from '../../servic
 import { isCompositeProviderId } from '../../utils/providerRef';
 import {
   effortSurvivingModel,
+  resolveProviderModelOptions,
+  MODEL_SOURCE,
+  seedModelEffort,
+} from '../../utils/providerModels';
+import {
   isCliProvider,
   isCodexSubscriptionProvider,
   isProcessProvider,
   isTuiProvider,
-  resolveProviderModelOptions,
-  MODEL_SOURCE,
-  seedModelEffort,
-} from '../../utils/providers';
+} from '../../utils/providerTypes';
 import { reviewerModelsFromDefaults, reviewerEffortsFromDefaults } from '../../lib/reviewerModels';
 import { PORTOS_APP_ID } from '../../lib/appIdentity';
 import { safeReadJsonStorage, safeReadStorage, safeRemoveStorage, safeWriteJsonStorage, safeWriteStorage } from '../../lib/safeStorage';

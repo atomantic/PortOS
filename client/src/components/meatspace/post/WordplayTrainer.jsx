@@ -8,7 +8,7 @@ import {
   updatePostConfig,
   submitTrainingEntry,
 } from '../../../services/apiMeatspace.js';
-import { enabledApiProviderFilter } from '../../../utils/providers';
+import { enabledApiProviderFilter } from '../../../utils/providerTypes';
 import useProviderModels from '../../../hooks/useProviderModels';
 import ProviderModelSelector from '../../ProviderModelSelector';
 import Modal from '../../ui/Modal';

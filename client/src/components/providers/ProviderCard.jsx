@@ -3,7 +3,7 @@ import { isFleetProvider } from '../../utils/providerEndpoints';
 import { isProviderHardwareCompatible } from '../../utils/providerSelection';
 import { isCodexSubscriptionProvider, isTuiProvider } from '../../utils/providerTypes';
 import { PROVIDER_CARD_STATE } from '../../utils/providerReadiness';
-import { runtimeBadgeMeta } from '../../utils/providers';
+import { runtimeBadgeMeta } from '../../utils/providerRuntimeBadges';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import ProviderCardHeader from './ProviderCardHeader';
 import ProviderCardActions from './ProviderCardActions';

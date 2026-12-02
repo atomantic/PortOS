@@ -7,7 +7,7 @@ import {
   getMemoryItems,
   getPostCognitiveProgress,
 } from '../../../services/apiMeatspace.js';
-import { enabledApiProviderFilter } from '../../../utils/providers';
+import { enabledApiProviderFilter } from '../../../utils/providerTypes';
 import useProviderModels from '../../../hooks/useProviderModels.js';
 import { todayKeyInTimezone } from '../../../utils/timezone.js';
 import { normalizeQuickDurationMinutes } from '../../../lib/postQuickSession.js';

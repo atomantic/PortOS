@@ -13,7 +13,11 @@ import GalleryVideoPicker from '../videoGen/GalleryVideoPicker';
 import Modal from '../ui/Modal';
 import { FormField } from '../ui/FormField';
 import { promptFromMedia, listMediaPromptExaminations, getMediaPromptExamination } from '../../services/apiMediaJobs';
-import { isVisionCapableCodexTuiProvider, isVisionCapableCliProvider, visionLocalModelFilter } from '../../utils/providers';
+import {
+  isVisionCapableCodexTuiProvider,
+  isVisionCapableCliProvider,
+  visionLocalModelFilter,
+} from '../../utils/localModelHeuristics';
 import { copyToClipboard } from '../../lib/clipboard';
 import { safeReadStorage, safeRemoveStorage, safeWriteStorage } from '../../lib/safeStorage';
 import toast from '../ui/Toast';

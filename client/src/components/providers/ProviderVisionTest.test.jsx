@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import ProviderCard from './ProviderCard';
-import { PROVIDER_CARD_STATE } from '../../utils/providers';
+import { PROVIDER_CARD_STATE } from '../../utils/providerReadiness';
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock('../../services/apiCore.js', () => ({ request }));

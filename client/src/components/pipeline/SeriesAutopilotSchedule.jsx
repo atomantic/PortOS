@@ -3,7 +3,13 @@ import { CalendarClock, Loader2, AlertTriangle, Trash2 } from '../icons';
 import { getSettings, patchSettingsSlice } from '../../services/apiSystem';
 import { getCosConfig } from '../../services/apiAgents';
 import { describeCron } from '../../utils/cronHelpers';
-import { providerDisplayName, providerModelLabel, assignmentModelOptions, resolveSeriesRunLlm, resolveCliEffort } from '../../utils/providers';
+import {
+  providerDisplayName,
+  providerModelLabel,
+  assignmentModelOptions,
+  resolveSeriesRunLlm,
+} from '../../utils/providerAssignments';
+import { resolveCliEffort } from '../../utils/providerModels';
 import BrailleSpinner from '../BrailleSpinner';
 import CronInput from '../CronInput';
 import ProviderModelSelector from '../ProviderModelSelector';

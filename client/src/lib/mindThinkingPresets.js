@@ -13,15 +13,13 @@
  */
 
 import { formatCount, formatRuntime, formatUsd } from '../utils/formatters.js';
+import { credentialSource } from '../utils/providerReadiness.js';
+import { hasLocalRuntimeMarker, isApiProvider, isOllamaBackedProvider } from '../utils/providerTypes.js';
 import {
-  credentialSource,
-  hasLocalRuntimeMarker,
-  isApiProvider,
   isLocalInstanceProvider,
-  isOllamaBackedProvider,
   isPrivateNetworkEndpoint,
   localBackendForProvider,
-} from '../utils/providers.js';
+} from '../utils/providerEndpoints.js';
 
 import { supportsStrictToolFreeOneShot, supportsToolFreeOneShot } from '../utils/providerSelection.js';
 

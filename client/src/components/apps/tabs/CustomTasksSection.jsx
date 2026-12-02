@@ -10,7 +10,7 @@ import { buildCronFromRecurrence } from '../../../utils/cronHelpers';
 import AgentJobProviderFields from '../../cos/AgentJobProviderFields';
 import JobCard, { TaskMetadataFields } from '../../cos/JobCard';
 import { ScheduleFields } from '../../cos/JobScheduleFields';
-import { filterRunnableProviders } from '../../../utils/providers';
+import { filterRunnableProviders } from '../../../utils/providerSelection';
 import TaskDataInputs from '../../cos/TaskDataInputs';
 import { JobFormFieldsEditor, JobFormValueInputs, missingRequiredJobFormFields } from '../../cos/JobFormFields';
 import { useSingleFlight } from '../../../hooks/useSingleFlight';

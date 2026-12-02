@@ -30,7 +30,7 @@ import useLocalModels from '../hooks/useLocalModels';
 import useVisionModelIds from '../hooks/useVisionModelIds';
 import { useValidTab } from '../hooks/useValidTab';
 import { formatCount, timeAgo } from '../utils/formatters';
-import { visionLocalModelFilter } from '../utils/providers';
+import { visionLocalModelFilter } from '../utils/localModelHeuristics';
 
 // Stacker News analysis is hard-wired to Ollama (every call site is
 // `runOllamaAnalysis`), so the vision filter's provider key is always `ollama`.

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import useProviderModels from '../../hooks/useProviderModels';
 import { updateCosConfig } from '../../services/apiAgents.js';
 import useLocalModels from '../../hooks/useLocalModels';
-import { modelCapabilityInfo } from '../../utils/providers.js';
+import { modelCapabilityInfo } from '../../utils/localModelHeuristics.js';
 import ModelCapabilitySummary from '../models/ModelCapabilitySummary.jsx';
 import ProviderModelSelector from '../ProviderModelSelector';
 import toast from '../ui/Toast';

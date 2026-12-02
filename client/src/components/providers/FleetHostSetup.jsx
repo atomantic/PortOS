@@ -3,7 +3,7 @@ import { Link } from '../../lib/router/index.js';
 import { CheckCircle2, HelpCircle, Server, XCircle } from '../icons';
 import { getFleetLlmHost, revealFleetLlmHostKey, stopFleetLlmHost } from '../../services/apiProviders';
 import FleetHostUsage from './FleetHostUsage';
-import { isFleetHostConfigured } from '../../utils/providers';
+import { isFleetHostConfigured } from '../../utils/providerEndpoints';
 import { copyToClipboard } from '../../lib/clipboard';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import useFleetPeerHosts from './useFleetPeerHosts';

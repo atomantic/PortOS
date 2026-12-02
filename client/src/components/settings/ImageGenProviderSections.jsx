@@ -33,7 +33,8 @@ import {
   GROK_ASPECT_RATIOS, localModelSelectOptions, getRunwayImageModel, RUNWAY_IMAGE_DISCLOSURE,
 } from '../../lib/imageGenBackends';
 import { withUnlistedOption } from '../../lib/withUnlistedOption';
-import { effortLevelsForProvider, isCodexSubscriptionProvider, providerModelList } from '../../utils/providers';
+import { effortLevelsForProvider, providerModelList } from '../../utils/providerModels';
+import { isCodexSubscriptionProvider } from '../../utils/providerTypes';
 import { formatCount } from '../../utils/formatters';
 
 // Fallback bounds used until /api/settings has been fetched once. The server

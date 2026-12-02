@@ -5,7 +5,11 @@ import ListLoadError from '../ui/ListLoadError';
 import ProviderModelSelector from '../ProviderModelSelector';
 import useProviderModels from '../../hooks/useProviderModels';
 import useVisionModelIds from '../../hooks/useVisionModelIds';
-import { isVisionCapableCodexTuiProvider, isVisionCapableCliProvider, visionLocalModelFilter } from '../../utils/providers';
+import {
+  isVisionCapableCodexTuiProvider,
+  isVisionCapableCliProvider,
+  visionLocalModelFilter,
+} from '../../utils/localModelHeuristics';
 
 import { combineMoodBoards } from '../../services/apiMoodBoard';
 

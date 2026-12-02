@@ -25,7 +25,7 @@ import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useProviderModels from '../hooks/useProviderModels';
 import toast from '../components/ui/Toast';
 import { timeAgo } from '../utils/formatters';
-import { effectiveModelFor, effortAwareModelOptions } from '../utils/providers';
+import { effectiveModelFor, effortAwareModelOptions } from '../utils/providerModels';
 import { fieldClass, labelClass } from '../components/fableloom/fieldStyles';
 import { LOOM_FORMATS, isTeleplayFormat, loomFormatLabel } from '../components/fableloom/loomFormats';
 import { createLoom, deleteLoom, generateLoomSeriesPlan, listLooms } from '../services/apiFableLoom.js';

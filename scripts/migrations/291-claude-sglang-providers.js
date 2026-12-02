@@ -17,7 +17,7 @@
  *
  * Two deliberate divergences from the Claude Ollama pair:
  *   - **No thinking control.** The only per-request off switch is `chat_template_kwargs.enable_thinking`, which the Anthropic wire cannot carry (`MAX_THINKING_TOKENS=0` works on Ollama, not here),
- *     so the card offers no toggle (`generationControlsFor` in client/src/utils/providers.js); use the OpenCode wrappers or the serve line to turn thinking off.
+ *     so the card offers no toggle (`generationControlsFor` in client/src/utils/providerModels.js); use the OpenCode wrappers or the serve line to turn thinking off.
  *   - **Non-lean.** These stay out of lean mode (`--bare --strict-mcp-config`): with 262,144 native context the environment is what lets a CoS agent type `/do:pr`, and a large prefix is free once the attribution header stops changing it.
  *
  * Both presets are DISABLED and this migration installs nothing (no image pull, weights, container or request). `sglangBacked: true` puts them under the same readiness probe and GPU-exclusivity rules as the OpenCode pair.

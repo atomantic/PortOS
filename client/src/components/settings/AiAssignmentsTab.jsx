@@ -19,11 +19,9 @@ import {
   assignmentModelOptions,
   assignmentDefaultModel,
   assignmentToolUseState,
-  effortLevelsForProvider,
-  effortAwareModelOptions,
-  effortSurvivingModel,
-  withToolUseOptionLabel,
-} from '../../utils/providers.js';
+} from '../../utils/providerAssignments.js';
+import { effortLevelsForProvider, effortAwareModelOptions, effortSurvivingModel } from '../../utils/providerModels.js';
+import { withToolUseOptionLabel } from '../../utils/localModelHeuristics.js';
 
 const getDraft = (entry) => ({
   providerId: entry.providerId || '',
