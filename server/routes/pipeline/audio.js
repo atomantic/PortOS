@@ -275,32 +275,48 @@ router.post('/issues/:id/stages/audio/lines/:lineIdx/render', asyncHandler(async
   // The WAV is already on disk. The render provenance row and the stage row
   // that name it commit under one lease, so a backup cut can never dump a row
   // naming audio its file copy had not reached (#9982).
-  const { issue: updatedIssue, stage } = await withBackupAssetPublication(async () => {
-    if (synthResult.provenance) {
-      await recordVoiceProfileRender({
-        issueId: issue.id,
-        lineId: line.id,
+  const { issue: updatedIssue, stage } = await withBackupAssetPublication(() => issuesSvc.updateStageWithLatest(
+    req.params.id,
+    'audio',
+    async (currentStage) => {
+      const currentLines = currentStage?.lines || [];
+      const currentIndex = line.id && currentLines[lineIdx]?.id !== line.id
+        ? currentLines.findIndex((entry) => entry.id === line.id)
+        : lineIdx;
+      const currentLine = currentLines[currentIndex];
+      if (!currentLine) {
+        throw new ServerError('The line was removed while rendering.', {
+          status: 404, code: 'PIPELINE_AUDIO_LINE_NOT_FOUND',
+        });
+      }
+      if (currentLine.text !== line.text) {
+        throw new ServerError('Line text changed while rendering. Render again.', {
+          status: 409, code: 'PIPELINE_AUDIO_LINE_CHANGED',
+        });
+      }
+
+      if (synthResult.provenance) {
+        await recordVoiceProfileRender({
+          issueId: issue.id,
+          lineId: currentLine.id,
+          audioFilename: synthResult.filename,
+          latencyMs: synthResult.latencyMs,
+          durationMs: synthResult.durationMs,
+          provenance: synthResult.provenance,
+        });
+      } else {
+        await clearVoiceProfileRender({ issueId: issue.id, lineId: currentLine.id });
+      }
+      const nextLines = [...currentLines];
+      nextLines[currentIndex] = {
+        ...currentLine,
+        audioJobId: null,
         audioFilename: synthResult.filename,
-        latencyMs: synthResult.latencyMs,
-        durationMs: synthResult.durationMs,
-        provenance: synthResult.provenance,
-      });
-    } else {
-      await clearVoiceProfileRender({ issueId: issue.id, lineId: line.id });
-    }
-    const nextLines = [...lines];
-    nextLines[lineIdx] = {
-      ...line,
-      audioJobId: null,
-      audioFilename: synthResult.filename,
-      verification: synthResult.verification,
-    };
-    return issuesSvc.updateStage(req.params.id, 'audio', {
-      status: 'edited',
-      lines: nextLines,
-      errorMessage: '',
-    });
-  });
+        verification: synthResult.verification,
+      };
+      return { status: 'edited', lines: nextLines, errorMessage: '' };
+    },
+  ));
   res.json({
     issue: updatedIssue, stage, lineIdx,
     filename: synthResult.filename,

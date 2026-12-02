@@ -1,4 +1,4 @@
-/** Pipeline audio line PATCH and cue render must refuse a stale target with a
+/** Pipeline audio line edits and renders must refuse a stale target with a
  * real status instead of returning a 200 that silently discarded the edit. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../../lib/http/index.js';
@@ -17,7 +17,7 @@ vi.mock('../../services/pipeline/issues.js', () => ({
   assertStageUnlocked: () => {},
   // Mirrors the real contract: the callback sees the freshest stage and `{}` is a no-op.
   updateStageWithLatest: async (_id, _name, fn) => {
-    const patch = fn(structuredClone(audioStage));
+    const patch = await fn(structuredClone(audioStage));
     audioStage = { ...audioStage, ...patch };
     return { issue: { id: 'issue-1' }, stage: audioStage };
   },
@@ -70,6 +70,7 @@ app.use(errorMiddleware);
 
 beforeEach(() => {
   audioStage = { cues: [{ prompt: 'a calm bed' }], lines: [{ id: 'line-1', text: 'Hello there.' }] };
+  synthesizeToFile.mockReset();
   generateMusic.mockReset().mockResolvedValue({
     filename: 'music-gen-1.wav', durationSec: 10, modelId: 'example-model', model: 'Example model', engine: 'example-engine',
   });
@@ -86,6 +87,100 @@ describe('PATCH audio line', () => {
     const res = await request(app).patch('/issues/issue-1/stages/audio/lines/5').send({ text: 'x' });
     expect(res.status).toBe(404);
     expect(res.body.code).toBe('PIPELINE_AUDIO_LINE_NOT_FOUND');
+  });
+});
+
+describe('POST audio line render', () => {
+  const renderLine = (index) => request(app).post(`/issues/issue-1/stages/audio/lines/${index}/render`).send({}).then(res => res);
+  const editLine = (index, text) => request(app).patch(`/issues/issue-1/stages/audio/lines/${index}`).send({ text });
+
+  function holdLineRender() {
+    const started = Promise.withResolvers();
+    const synthesis = Promise.withResolvers();
+    synthesizeToFile.mockImplementationOnce(() => {
+      started.resolve();
+      return synthesis.promise;
+    });
+    const response = renderLine(0);
+    return {
+      started: started.promise,
+      finish: () => {
+        synthesis.resolve({ filename: 'vo-first.wav', engine: 'example-tts', verification: { heard: 'Hello there.' } });
+        return response;
+      },
+    };
+  }
+
+  beforeEach(() => {
+    audioStage.lines.push({ id: 'line-2', text: 'Good morning.' });
+  });
+
+  it('returns the usual response for a render without overlap', async () => {
+    synthesizeToFile.mockResolvedValueOnce({ filename: 'vo-first.wav', engine: 'example-tts' });
+    const response = await renderLine(0);
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      issue: { id: 'issue-1' },
+      stage: { status: 'edited', lines: [{ audioFilename: 'vo-first.wav' }, { id: 'line-2' }] },
+      lineIdx: 0,
+      filename: 'vo-first.wav',
+      engine: 'example-tts',
+      degradedVoiceBinding: false,
+      voiceWarning: null,
+    });
+  });
+
+  it('preserves both overlapping renders and returns the line render response', async () => {
+    const first = holdLineRender();
+    await first.started;
+    synthesizeToFile.mockResolvedValueOnce({ filename: 'vo-second.wav', engine: 'example-tts' });
+    const second = await renderLine(1);
+    const response = await first.finish();
+    expect(second.status).toBe(200);
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({
+      issue: { id: 'issue-1' }, lineIdx: 0, filename: 'vo-first.wav',
+      engine: 'example-tts', verification: { heard: 'Hello there.' },
+    });
+    expect(response.body.stage.lines.map(line => line.audioFilename)).toEqual(['vo-first.wav', 'vo-second.wav']);
+  });
+
+  it.each([
+    { index: 1, status: 200, filename: 'vo-first.wav' },
+    { index: 0, status: 409, filename: null },
+  ])('preserves an overlapping edit on line $index', async ({ index, status, filename }) => {
+    const render = holdLineRender();
+    await render.started;
+    const edited = await editLine(index, 'New dialogue.');
+    const response = await render.finish();
+    expect(edited.status).toBe(200);
+    expect(response.status).toBe(status);
+    if (status === 409) {
+      expect(response.body).toMatchObject({
+        code: 'PIPELINE_AUDIO_LINE_CHANGED', error: 'Line text changed while rendering. Render again.',
+      });
+    }
+    expect(audioStage.lines[index].text).toBe('New dialogue.');
+    expect(audioStage.lines[0].audioFilename ?? null).toBe(filename);
+  });
+
+  it('finds a reordered line by id', async () => {
+    const render = holdLineRender();
+    await render.started;
+    audioStage.lines.reverse();
+    const response = await render.finish();
+    expect(response.status).toBe(200);
+    expect(audioStage.lines.map(line => line.audioFilename)).toEqual([undefined, 'vo-first.wav']);
+  });
+
+  it('returns 404 when the original line is removed', async () => {
+    const render = holdLineRender();
+    await render.started;
+    audioStage.lines.shift();
+    const response = await render.finish();
+    expect(response.status).toBe(404);
+    expect(response.body.code).toBe('PIPELINE_AUDIO_LINE_NOT_FOUND');
+    expect(audioStage.lines).toEqual([{ id: 'line-2', text: 'Good morning.' }]);
   });
 });
 
