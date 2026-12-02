@@ -68,6 +68,22 @@ describe('resolvePersistentMindProfile', () => {
     await expect(resolvePersistentMindProfile(profile)).resolves.toMatchObject({ ok: true });
   });
 
+  it('allows read-only Codex CLI when opted in and still refuses interactive sessions', async () => {
+    const optedIn = { ...profile, allowSandboxedProviderTools: true };
+    mocks.provider = { id: 'local', type: 'cli', command: 'codex', models: ['reasoner'] };
+    await expect(resolvePersistentMindProfile(optedIn)).resolves.toMatchObject({ ok: true, allowSandboxedProviderTools: true });
+    const selection = { id: 'deep', label: 'Deep', providerId: 'local', model: 'reasoner', effort: '' };
+    const config = { persistentMindProfile: optedIn, persistentMindThinkingPresets: { presets: [selection] } };
+    await expect(resolvePersistentMindThinkingSession({ presetId: selection.id, selection, config }))
+      .resolves.toMatchObject({ ok: true, allowSandboxedProviderTools: true, temporary: true });
+    config.persistentMindProfile = profile;
+    await expect(resolvePersistentMindThinkingSession({ presetId: selection.id, selection, config }))
+      .resolves.toMatchObject({ ok: false, error: /Enable Allow read-only provider tools/ });
+
+    mocks.provider.type = 'tui';
+    await expect(resolvePersistentMindProfile(optedIn)).resolves.toMatchObject({ ok: false });
+  });
+
   it('requires a complete enabled pin and rejects effort a provider cannot accept', async () => {
     await expect(resolvePersistentMindProfile({ ...profile, model: '' })).resolves
       .toEqual({ ok: false, error: 'Persistent mind profile requires a provider and model' });

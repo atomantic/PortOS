@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({
   updateCosConfig: vi.fn(),
@@ -25,6 +25,12 @@ vi.mock('../../hooks/useProviderModels', () => ({
       endpoint: 'http://localhost:11434/v1',
       defaultModel: 'qwen3.6:35b',
       models: ['qwen3.6:35b', 'gemma3:4b'],
+    }, {
+      id: 'codex', name: 'Codex CLI', type: 'cli', toolFreeOneShot: false, authoringOneShot: true,
+    }, {
+      id: 'claude', name: 'Claude Code', type: 'cli', toolFreeOneShot: true, authoringOneShot: true,
+    }, {
+      id: 'other-cli', name: 'Other CLI', type: 'cli', toolFreeOneShot: false, authoringOneShot: false,
     }],
     availableModels: ['qwen3.6:35b', 'gemma3:4b'],
     setSelectedProviderId: providerHook.setSelectedProviderId,
@@ -35,7 +41,34 @@ vi.mock('../ui/Toast', () => ({ default: toast }));
 
 import PersistentMindProfileControls from './PersistentMindProfileControls.jsx';
 
-describe('PersistentMindProfileControls capability guidance', () => {
+describe('PersistentMindProfileControls', () => {
+  it('offers Codex only with read-only provider tools enabled and retains a blocked pin', async () => {
+    api.updateCosConfig.mockResolvedValue({});
+    localLlm.getToolUseModels.mockResolvedValue({ models: [] });
+    localLlm.getLocalLlmStatus.mockResolvedValue({});
+    const profile = { enabled: true, providerId: 'ollama', model: 'qwen3.6:35b' };
+    const { rerender } = render(<PersistentMindProfileControls profile={profile} />);
+    const toggle = screen.getByRole('checkbox', { name: 'Allow read-only provider tools' });
+    expect(toggle).not.toBeChecked();
+    expect(screen.queryByRole('option', { name: 'Codex CLI' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Claude Code' })).toBeEnabled();
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(api.updateCosConfig).toHaveBeenCalledWith({
+      persistentMindProfile: expect.objectContaining({ allowSandboxedProviderTools: true }),
+    }, { silent: true });
+    expect(screen.getByRole('option', { name: 'Codex CLI' })).toBeEnabled();
+    expect(screen.queryByRole('option', { name: 'Other CLI' })).not.toBeInTheDocument();
+
+    rerender(<PersistentMindProfileControls profile={{ ...profile, providerId: 'codex', allowSandboxedProviderTools: true }} />);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(screen.getByRole('combobox', { name: 'AI provider' })).toHaveValue('codex');
+    expect(screen.getByRole('option', { name: /Codex CLI/ })).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent('The saved provider requires read-only provider tools');
+  });
+
   it('shows runtime capabilities and the local recommendation for the selected model', async () => {
     api.updateCosConfig.mockResolvedValue({ success: true });
     localLlm.getToolUseModels.mockResolvedValue({

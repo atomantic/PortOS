@@ -12,6 +12,7 @@ describe('persistent mind profile', () => {
     expect(createDefaultPersistentMindProfile()).toEqual({
       schemaVersion: 1,
       enabled: false,
+      allowSandboxedProviderTools: false,
       providerId: '',
       model: '',
       effort: '',

@@ -139,6 +139,7 @@ router.get('/mind', asyncHandler(async (req, res) => {
     state: publicPersistentMindState(state),
     profile: {
       enabled: profile.enabled,
+      allowSandboxedProviderTools: profile.allowSandboxedProviderTools,
       providerId: profile.providerId || null,
       model: profile.model || null,
       effort: profile.effort || null,
@@ -148,7 +149,7 @@ router.get('/mind', asyncHandler(async (req, res) => {
     thinkingRequests: await getPersistentMindThinkingRequestCatalog({ human: true }),
     thinkingPresets: normalizePersistentMindThinkingPresets(root.config?.persistentMindThinkingPresets),
     capabilities,
-    harness: persistentMindHarnessInfo(provider),
+    harness: persistentMindHarnessInfo(provider, profile.allowSandboxedProviderTools),
     imageCapability,
     autonomyMode: getDomainMode(root.config, 'cos'),
   });
@@ -246,7 +247,7 @@ router.get('/mind/context', asyncHandler(async (_req, res) => {
     breakdown,
     memories,
     rollups,
-    harness: persistentMindHarnessInfo(provider),
+    harness: persistentMindHarnessInfo(provider, profile.allowSandboxedProviderTools),
   });
 }));
 

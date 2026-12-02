@@ -12,7 +12,7 @@
 
 import { z } from '../schema/index.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
-import { isToolFreeOneShotProvider } from '../provider/providerVendors.js';
+import { isAuthoringOneShotProvider, isToolFreeOneShotProvider } from '../provider/providerVendors.js';
 import { isMoaProvider } from '../provider/providerTypes.js';
 import { trimTo } from '../textUtils.js';
 
@@ -32,6 +32,7 @@ export const DEFAULT_PERSISTENT_MIND_WAKE_INTERVAL_MINUTES = 30;
 export const persistentMindProfileSchema = z.object({
   schemaVersion: z.literal(PERSISTENT_MIND_PROFILE_SCHEMA_VERSION).optional(),
   enabled: z.boolean().optional(),
+  allowSandboxedProviderTools: z.boolean().optional(),
   providerId: z.string().max(PERSISTENT_MIND_PROFILE_LIMITS.PROVIDER_ID_MAX).optional(),
   model: z.string().max(PERSISTENT_MIND_PROFILE_LIMITS.MODEL_MAX).optional(),
   // Empty is the UI's explicit "provider default" sentinel. It is stored as
@@ -49,6 +50,7 @@ export function createDefaultPersistentMindProfile() {
   return {
     schemaVersion: PERSISTENT_MIND_PROFILE_SCHEMA_VERSION,
     enabled: false,
+    allowSandboxedProviderTools: false,
     providerId: '',
     model: '',
     effort: '',
@@ -73,6 +75,7 @@ export function normalizePersistentMindProfile(raw) {
   return {
     ...defaults,
     enabled: source.enabled === true,
+    allowSandboxedProviderTools: source.allowSandboxedProviderTools === true,
     providerId: trimTo(source.providerId, PERSISTENT_MIND_PROFILE_LIMITS.PROVIDER_ID_MAX),
     model: trimTo(source.model, PERSISTENT_MIND_PROFILE_LIMITS.MODEL_MAX),
     effort: EFFORT_LEVELS.includes(effort) ? effort : '',
@@ -111,18 +114,14 @@ export function mergePersistentMindProfile(previous, update) {
   });
 }
 
-/**
- * The reason a provider cannot back the mind, or null when it can. The mind
- * wakes unattended and reads text other people wrote (feeds, invitations,
- * public issues, peer chat), so a vendor shell/file toolset — which no semantic
- * grant governs — is never available to it. Only an API provider or a headless
- * CLI with an enforced tool-free mode qualifies; there is no operator escape
- * hatch because no operator is present for a wake.
- */
-export function persistentMindToolFreeRefusal(provider) {
-  // A Mixture of Agents preset admits only API members (lib/moaConfig.js), checked again on every run.
+/** Unattended text can only reach a tool-free or explicitly allowed read-only harness. */
+export function persistentMindToolFreeRefusal(provider, allowSandboxedProviderTools = false) {
+  // Mixture of Agents presets validate their API members on every run.
   if (!provider || isToolFreeOneShotProvider(provider) || isMoaProvider(provider)) return null;
   const label = provider.id || provider.command || 'unknown';
-  const lane = provider.type === 'tui' ? 'an interactive TUI' : `a ${provider.type || 'unknown'} provider`;
-  return `Persistent Mind cannot use provider "${label}": it is ${lane} that cannot run without host shell and file tools, and the mind reads third-party text unattended. Choose an API provider or a tool-free CLI such as Claude Code or Grok.`;
+  if (isAuthoringOneShotProvider(provider)) {
+    if (allowSandboxedProviderTools === true) return null;
+    return `Persistent Mind cannot use provider "${label}": it cannot run without host shell and file tools. Enable Allow read-only provider tools in the AI profile to use its sandbox.`;
+  }
+  return `Persistent Mind cannot use provider "${label}": it cannot run without host shell and file tools and has no supported read-only CLI sandbox. Choose a compatible headless CLI or API provider.`;
 }

@@ -6,12 +6,14 @@ import { modelCapabilityInfo } from '../../utils/providers.js';
 import ModelCapabilitySummary from '../models/ModelCapabilitySummary.jsx';
 import ProviderModelSelector from '../ProviderModelSelector';
 import toast from '../ui/Toast';
-import { MIND_PROVIDER_SELECTION_POLICY } from '../../lib/mindThinkingPresets.js';
+import { mindProviderSelectionPolicy } from '../../lib/mindThinkingPresets.js';
+import { supportsToolFreeOneShot, supportsStrictToolFreeOneShot } from '../../utils/providerSelection.js';
 import LocalPersistentMindSetupCard from '../settings/LocalPersistentMindSetupCard.jsx';
 
 const DEFAULT_PROFILE = {
   schemaVersion: 1,
   enabled: false,
+  allowSandboxedProviderTools: false,
   providerId: '',
   model: '',
   effort: '',
@@ -47,6 +49,7 @@ export default function PersistentMindProfileControls({
 }) {
   const enabledId = useId();
   const wakeIntervalId = useId();
+  const providerToolsId = useId();
   const {
     providers,
     availableModels,
@@ -74,13 +77,9 @@ export default function PersistentMindProfileControls({
     recommendations,
     loading: localModelsLoading,
   });
-  const harness = selectedProvider?.type === 'api'
-    ? { label: 'Direct API · recommended', tone: 'border-port-success/30 bg-port-success/10 text-port-success', detail: 'Best reliability for an always-on mind: structured HTTP, clean cancellation, and no terminal state. Ollama, llama.cpp, LM Studio, vLLM, and compatible cloud endpoints use this lane.' }
-    : selectedProvider?.type === 'cli'
-      ? { label: 'Headless CLI · supported', tone: 'border-port-accent/30 bg-port-accent/10 text-port-accent', detail: 'Runs with the vendor shell and file tools disabled, so only a CLI with an enforced tool-free mode (such as Claude Code or Grok) can be saved here. A good option when the vendor CLI owns authentication or model access, with more startup overhead than a direct API.' }
-      : selectedProvider?.type === 'tui'
-        ? { label: 'Interactive TUI · unavailable', tone: 'border-port-error/30 bg-port-error/10 text-port-error', detail: 'An interactive TUI cannot run without host shell and file tools, and the mind reads third-party text unattended. Choose an API provider or a tool-free CLI such as Claude Code or Grok.' }
-        : null;
+  const selectionPolicy = mindProviderSelectionPolicy(draft.allowSandboxedProviderTools);
+  const blockedProvider = selectedProvider && !selectionPolicy.provider(selectedProvider);
+  const readOnlyProvider = supportsToolFreeOneShot(selectedProvider) && !supportsStrictToolFreeOneShot(selectedProvider);
 
   // The provider hook memoizes its setters in production, but simple host-page
   // test mocks may return fresh functions every render. This effect describes
@@ -102,6 +101,7 @@ export default function PersistentMindProfileControls({
   }, [
     profile?.schemaVersion,
     profile?.enabled,
+    profile?.allowSandboxedProviderTools,
     profile?.providerId,
     profile?.model,
     profile?.effort,
@@ -189,9 +189,27 @@ export default function PersistentMindProfileControls({
           className="mt-1 h-4 w-4 accent-port-accent disabled:opacity-50"
         />
       </div>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <label htmlFor={providerToolsId} className="text-sm text-port-text">Allow read-only provider tools</label>
+          <p id={`${providerToolsId}-help`} className="mt-0.5 text-xs text-port-text-muted">
+            Include sandboxed CLI providers such as Codex CLI. They can read accessible local files during unattended turns and include their contents in replies.
+          </p>
+        </div>
+        <input
+          id={providerToolsId}
+          aria-describedby={`${providerToolsId}-help`}
+          type="checkbox"
+          checked={draft.allowSandboxedProviderTools}
+          disabled={disabled || saving}
+          onChange={(event) => save({ allowSandboxedProviderTools: event.target.checked })}
+          className="mt-1 h-4 w-4 accent-port-accent disabled:opacity-50"
+        />
+      </div>
       <ProviderModelSelector
         providers={providers}
-        selectionPolicy={MIND_PROVIDER_SELECTION_POLICY}
+        selectionPolicy={selectionPolicy}
+        modelDisabled={Boolean(blockedProvider)}
         selectedProviderId={draft.providerId}
         selectedModel={draft.model}
         availableModels={availableModels}
@@ -237,11 +255,12 @@ export default function PersistentMindProfileControls({
         model={capabilityModel}
         {...capabilityInfo}
       />
-      {harness && (
-        <div className={`rounded border px-3 py-2 text-xs ${harness.tone}`}>
-          <p className="font-semibold">{harness.label}</p>
-          <p className="mt-0.5">{harness.detail}</p>
-        </div>
+      {blockedProvider && (
+        <p role="status" className="rounded border border-port-error/30 bg-port-error/10 px-3 py-2 text-xs text-port-error">
+          {readOnlyProvider
+            ? 'The saved provider requires read-only provider tools. Enable them above or choose another provider.'
+            : 'The saved provider cannot run in a supported unattended mode. Choose another provider.'}
+        </p>
       )}
       <p className="text-xs text-port-text-muted">
         Thinking effort appears when the selected provider and model support it. An unavailable or invalid pin pauses the mind instead of falling back; agent-task authority is granted separately below.

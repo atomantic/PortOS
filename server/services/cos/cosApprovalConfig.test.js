@@ -15,6 +15,15 @@ vi.mock('./cosState.js', async () => {
   };
 });
 
+vi.mock('../provider/providers.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  getProviderById: vi.fn(async (id) => ({ id, type: 'cli', command: id })),
+}));
+
+vi.mock('../persistent/persistentMindThinkingRequests.js', () => ({
+  approvePersistentMindThinkingPresets: vi.fn(),
+  cancelPersistentMindThinkingRequest: vi.fn(),
+}));
 vi.mock('../userActionScheduleLog.js', () => ({ logCosScheduleUpdate: vi.fn() }));
 vi.mock('./cosEvents.js', () => ({
   cosEvents: { emit: vi.fn(), on: vi.fn() },
@@ -53,6 +62,27 @@ describe('updateConfig approval gates', () => {
       persistentMindProfile: { enabled: true, providerId: 'ollama', model: 'inkling-2-mini:latest' },
     }, { requireUnconfiguredMind: true })).rejects.toMatchObject({ status: 409, code: 'MIND_ALREADY_CONFIGURED' });
     expect(saveConfig).not.toHaveBeenCalled();
+  });
+
+  it('applies saved provider-tool policy to profile and preset changes, and lets the user revoke it', async () => {
+    const route = { providerId: 'codex', model: 'example-model' };
+    const persistentMindThinkingPresets = { presets: [{ id: 'deep', label: 'Deep', ...route }] };
+    const denied = { status: 400, code: 'PROVIDER_NOT_TOOL_FREE' };
+
+    await expect(updateConfig({ persistentMindProfile: route })).rejects.toMatchObject(denied);
+    await expect(updateConfig({ persistentMindThinkingPresets })).rejects.toMatchObject(denied);
+    expect(saveConfig).not.toHaveBeenCalled();
+
+    const permitted = await updateConfig({ persistentMindProfile: { ...route, allowSandboxedProviderTools: true } });
+    loadConfig.mockResolvedValue(permitted);
+    const withPreset = await updateConfig({ persistentMindThinkingPresets });
+    expect(withPreset.persistentMindThinkingPresets.presets).toMatchObject([route]);
+    await expect(updateConfig({ persistentMindProfile: { providerId: 'unknown-cli' } })).rejects.toMatchObject(denied);
+
+    loadConfig.mockResolvedValue(withPreset);
+    const revoked = await updateConfig({ persistentMindProfile: { allowSandboxedProviderTools: false } });
+    expect(revoked.persistentMindProfile).toMatchObject({ ...route, allowSandboxedProviderTools: false });
+    expect(revoked.persistentMindThinkingPresets).toBe(withPreset.persistentMindThinkingPresets);
   });
 
   it('field-merges a safety-kind list without clearing the enabled flag', async () => {

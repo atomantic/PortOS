@@ -171,6 +171,7 @@ function openTurnCallBoundary({ mindId, turnId, route, config, signal }) {
       providerType: prepared.provider.type || null,
       model: target.model,
       effort: target.effort,
+      allowSandboxedProviderTools: profile.allowSandboxedProviderTools,
       thinkingPresetId: thinking.thinkingPresetId,
       thinkingPresetLabel: profile.presetLabel || null,
       temporary: profile.temporary === true,
@@ -611,7 +612,7 @@ export function createPersistentMindTurnRunner({
   }
 
   async function runAdmittedTurn({ turn, mindId, route, callBoundary, generation, signal, alive }) {
-    const { prepared, target } = route;
+    const { prepared, profile, target } = route;
     const { thinkingPresetId } = route.thinking;
     // Every provider call this turn makes — summary, journal, turn — carries
     // the same pinned route and per-call boundary.
@@ -619,6 +620,7 @@ export function createPersistentMindTurnRunner({
       provider: prepared.provider,
       model: target.model,
       effort: target.effort,
+      allowSandboxedProviderTools: profile.allowSandboxedProviderTools,
       signal,
       heartbeat: () => heartbeat(turn.id, generation),
       callBoundary: trackInFlightCall(turn.id, prepared.provider, target.model, callBoundary.call),

@@ -234,6 +234,7 @@ describe('MindTab', () => {
         type: 'cli',
         command: 'codex',
         defaultModel: 'gpt-5',
+        authoringOneShot: true,
         models: ['gpt-5', 'gpt-5-mini'],
       }],
     });
@@ -518,7 +519,7 @@ describe('MindTab', () => {
     api.getProviders.mockResolvedValue({
       activeProvider: 'headless',
       providers: [
-        { id: 'headless', name: 'Headless Demo', enabled: true, type: 'cli', command: 'claude', models: ['model'] },
+        { id: 'headless', name: 'Headless Demo', enabled: true, type: 'cli', command: 'claude', toolFreeOneShot: true, models: ['model'] },
         { id: 'interactive', name: 'Interactive Demo', enabled: true, type: 'tui', command: 'claude', models: ['model'] },
         { id: 'ollama', name: 'Ollama Demo', enabled: true, type: 'api', endpoint: 'http://localhost:11434/v1', models: ['model'] },
       ],
@@ -536,7 +537,7 @@ describe('MindTab', () => {
     let finishSave;
     api.getPersistentMind.mockResolvedValue(response({
       state: { enabled: true, started: false, status: 'idle', pauseReason: null },
-      profile: { enabled: true, providerId: 'codex', model: 'gpt-5', effort: 'high', thinkingInterface: 'text' },
+      profile: { enabled: true, providerId: 'codex', model: 'gpt-5', effort: 'high', thinkingInterface: 'text', allowSandboxedProviderTools: true },
     }));
     api.updateCosConfig.mockImplementation(() => new Promise((resolve) => { finishSave = resolve; }));
     renderTab('/cos/mind?panel=settings');
