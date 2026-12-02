@@ -219,6 +219,17 @@ These sources describe which changes are coordinated with snapshot cuts.
 
 ### Interrupted ownership recovery
 
+Plain publication leases track active writers and are unsynced. At the next
+backup or restore cut, PortOS clears plain leases whose processes are provably
+gone. It also clears plain lease directories that predate the current boot by
+at least 60 seconds, even if `owner.json` is missing or unreadable. PortOS uses
+the directory's birth time, falling back to modification time when the
+filesystem has no birth time.
+
+Uncertain rollback markers and backup or restore cut owners are synced to disk
+and block across reboots. Plain leases with unreadable ownership from the
+current boot also block. Use the following procedure for remaining blockers.
+
 1. Record the blocking owner's ID, PID, generation, timestamp, and path.
    Stop both the PortOS server and CoS runner, along with any other writers
    for the affected data.

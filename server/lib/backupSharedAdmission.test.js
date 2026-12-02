@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import * as syncFs from 'node:fs';
 import { existsSync, readdirSync } from 'node:fs';
-import { tmpdir, type as hostOsType } from 'node:os';
+import { tmpdir, type as hostOsType, uptime } from 'node:os';
 import { pinPlatform } from './testHelper.js';
 import { join } from 'node:path';
 import { once } from 'node:events';
@@ -44,6 +44,15 @@ const childSource = `
   } catch (error) { process.send({ type: 'rejected', code: error.code, message: error.message, blockers: error.blockers, owner: error.owner, recoveryPath: error.recoveryPath }); }
 `;
 const leasesDir = path => join(path, 'data/backup-admission/publications');
+function trackSyncs() {
+  const opened = new Map();
+  const synced = [];
+  const io = { ...syncFs,
+    openSync(path, ...args) { const fd = syncFs.openSync(path, ...args); opened.set(fd, path); return fd; },
+    fsyncSync(fd) { synced.push(opened.get(fd)); syncFs.fsyncSync(fd); },
+  };
+  return { io, synced };
+}
 // Seeds a lease the way an interrupted process would have left it. Never touches the real data/.
 async function seedLease(path, { name = 'seeded', owner = {}, uncertain = false } = {}) {
   const dir = join(leasesDir(path), name);
@@ -143,45 +152,39 @@ describe('shared snapshot admission between real server and runner processes', (
   it('persists newly created control ancestors before admitting a first publication', async () => {
     const path = await root();
     const directory = join(path, 'data/backup-admission');
-    const opened = new Map();
-    const synced = [];
-    const io = { ...syncFs,
-      openSync(path, ...args) { const fd = syncFs.openSync(path, ...args); opened.set(fd, path); return fd; },
-      fsyncSync(fd) { synced.push(opened.get(fd)); syncFs.fsyncSync(fd); },
-    };
+    const { io, synced } = trackSyncs();
     const admission = createBackupSharedAdmission(directory, { io });
     const lease = admission.tryPublication();
-    try {
-      expect(synced).toContain(join(lease.path, 'owner.json'));
-      if (process.platform !== 'win32') {
-        expect(synced).toEqual(expect.arrayContaining([join(directory, 'publications'), directory, join(path, 'data')]));
-        expect(synced.indexOf(join(path, 'data'))).toBeLessThan(synced.indexOf(join(lease.path, 'owner.json')));
-      }
-    } finally { lease.release(); }
+    lease.release();
+    expect(synced).toEqual(hostOsType() === 'Windows_NT' ? [] : [leasesDir(path), directory, join(path, 'data')]);
+    synced.length = 0;
+    admission.tryPublication().release();
+    expect(synced).toEqual([]);
   });
 
   it('keeps real filesystem durability when a caller pins the opposite platform', async () => {
     const path = await root();
     const directory = join(path, 'data/backup-admission');
     const nativeWindows = hostOsType() === 'Windows_NT';
-    const opened = new Map();
-    const synced = [];
-    const io = { ...syncFs,
-      openSync(path, ...args) { const fd = syncFs.openSync(path, ...args); opened.set(fd, path); return fd; },
-      fsyncSync(fd) { synced.push(opened.get(fd)); syncFs.fsyncSync(fd); },
-    };
+    const { io, synced } = trackSyncs();
     const restorePlatform = pinPlatform(nativeWindows ? 'darwin' : 'win32');
     try {
       const admission = createBackupSharedAdmission(directory, { io });
       const lease = admission.tryPublication();
-      expect(synced).toContain(join(lease.path, 'owner.json'));
-      expect(synced.includes(directory)).toBe(!nativeWindows);
+      synced.length = 0;
       const cut = admission.reserveCut();
+      expect(synced).toEqual([join(cut.path, 'owner.json'), ...(nativeWindows ? [] : [cut.path, directory, join(path, 'data')])]);
       expect(admission.status().publications).toHaveLength(1);
       lease.release();
       expect(admission.status().publications).toHaveLength(0);
+      synced.length = 0;
       cut.release();
+      expect(synced).toEqual(nativeWindows ? [] : [directory]);
       expect(admission.status().cut).toBeNull();
+      const uncertain = admission.tryPublication();
+      synced.length = 0;
+      uncertain.markUncertain();
+      expect(synced).toEqual([join(uncertain.path, 'uncertain'), ...(nativeWindows ? [] : [uncertain.path, leasesDir(path), directory, join(path, 'data')])]);
     } finally { restorePlatform(); }
   });
 
@@ -222,6 +225,46 @@ describe('shared snapshot admission between real server and runner processes', (
     expect(await cut.next('entered')).toMatchObject({ reclaimed: 1 });
     cut.finish();
     await cut.next('finished');
+  });
+
+  it('reclaims plain pre-boot directories even with missing or unreadable owners', async () => {
+    const path = await root();
+    const boot = Date.now() - uptime() * 1000;
+    const old = boot - 120_000;
+    const recent = Date.now();
+    const readable = await seedLease(path, { name: 'readable' });
+    const empty = await seedLease(path, { name: 'empty' });
+    const torn = await seedLease(path, { name: 'torn' });
+    const missing = join(leasesDir(path), 'missing');
+    await mkdir(missing);
+    const uncertain = await seedLease(path, { name: 'uncertain', uncertain: true });
+    const fresh = await seedLease(path, { name: 'fresh' });
+    const margin = await seedLease(path, { name: 'margin' });
+    await writeFile(join(empty, 'owner.json'), '');
+    for (const dir of [torn, uncertain, fresh, margin]) await writeFile(join(dir, 'owner.json'), '{broken');
+    const timestamps = new Map([
+      [readable, { birthtimeMs: old, mtimeMs: recent }],
+      [empty, { birthtimeMs: old, mtimeMs: recent }],
+      [torn, { birthtimeMs: 0, mtimeMs: old }],
+      [missing, { birthtimeMs: old, mtimeMs: recent }],
+      [uncertain, { birthtimeMs: old, mtimeMs: recent }],
+      [fresh, { birthtimeMs: recent, mtimeMs: old }],
+      [margin, { birthtimeMs: boot - 30_000, mtimeMs: old }],
+    ]);
+    const io = { ...syncFs,
+      lstatSync(path, options) {
+        const stats = syncFs.lstatSync(path, options);
+        return stats && Object.assign(stats, timestamps.get(path));
+      },
+    };
+    const admission = createBackupSharedAdmission(join(path, 'data/backup-admission'), { io });
+    const cut = admission.reserveCut();
+    try {
+      expect(admission.reclaimDeadPublications()).toHaveLength(4);
+      expect(readdirSync(leasesDir(path)).sort()).toEqual(['fresh', 'margin', 'uncertain']);
+      expect(admission.publications()).toContainEqual({ path: uncertain, unreadable: true, uncertain: true });
+      expect(await readFile(join(uncertain, 'uncertain'), 'utf8')).toBe('x');
+    } finally { cut.release(); }
   });
 
   it('never retires a live writer: matching start, or a legacy lease with a live PID, still blocks', async () => {

@@ -102,7 +102,7 @@ function retainUncertainPublication(scope, error) {
   try {
     error.backupPublicationOwner = { ...scope.sharedLease.owner, path: scope.sharedLease.path };
     error.recoveryPath ??= scope.sharedLease.path;
-  } catch { /* The durable owner remains the recovery authority. */ }
+  } catch { /* The shared lease remains the recovery authority. */ }
 }
 
 async function withAdmittedBackupAssetPublication(work, timeoutMs) {
@@ -138,8 +138,7 @@ async function withAdmittedBackupAssetPublication(work, timeoutMs) {
     lease.active = false;
     try {
       if (lease.uncertain) {
-        // The owner was already durable before work started. A diagnostic
-        // marker failure must never release that existing recovery blocker.
+        // Keep the shared lease if persisting the recovery marker fails.
         try { sharedLease.markUncertain(); }
         catch (error) { console.error(`❌ Backup publication recovery marker failed at ${sharedLease.path}: ${error.message}`); }
       } else sharedLease.release();
@@ -182,10 +181,10 @@ const RECOVERY_DOC = 'docs/BACKUP.md#interrupted-ownership-recovery';
 
 function blockedCutMessage(blockers) {
   const named = blockers.map(blocker => {
-    const state = blocker.unreadable ? 'unreadable record' : blocker.uncertain ? 'uncertain, rollback failed' : `pid ${blocker.pid} still running`;
+    const state = blocker.uncertain ? 'uncertain, rollback failed' : blocker.unreadable ? 'unreadable record' : `pid ${blocker.pid} still running`;
     return `${blocker.path} (${state})`;
   }).join('; ');
-  return `Timed out draining asset publications for backup. Blocking publication ownership: ${named}. Only owners whose process has exited are retired automatically; uncertain, unreadable and running owners must be reconciled by hand (see ${RECOVERY_DOC}).`;
+  return `Timed out draining asset publications for backup. Blocking publication ownership: ${named}. Plain leases dating from before boot or whose process has exited are retired automatically (see ${RECOVERY_DOC}).`;
 }
 
 /** Wait for already admitted workflows to settle, or reject when they do not. */
@@ -240,10 +239,12 @@ export async function acquireBackupSnapshotCut({ timeoutMs = DEFAULT_DRAIN_TIMEO
   let reclaimed = [];
   try {
     if (admitted > 0) await awaitDrain(timeoutMs);
-    // Retire leases left by exited processes before waiting on them. Live, uncertain and
-    // unreadable owners are untouched and keep blocking below.
+    // Reclaim plain leases left by an exited process or a previous boot before draining.
     reclaimed = backupSharedAdmission.reclaimDeadPublications();
-    if (reclaimed.length) console.log(`⏭️ Backup cut reclaimed ${reclaimed.length} publication lease(s) left by exited processes (pids ${reclaimed.map(lease => lease.pid).join(', ')})`);
+    if (reclaimed.length) {
+      const pids = reclaimed.map(lease => lease.pid ?? 'unknown').join(', ');
+      console.log(`⏭️ Backup cut reclaimed ${reclaimed.length} publication lease(s) left by exited processes or a previous boot (pids ${pids})`);
+    }
     let blockers;
     while ((blockers = backupSharedAdmission.publications()).length > 0) {
       if (Date.now() >= deadline) throw Object.assign(busyError(blockedCutMessage(blockers)), { blockers });
