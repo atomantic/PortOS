@@ -117,11 +117,13 @@ sys.base_prefix = sys.argv[4]
 ${BYOV_RUNTIME_INFO.wan22_cuda.currencyProbeArgs[1]}`, lock, root, version, base], { encoding: 'utf8', timeout: 10000 });
 
       expect(probe().status).toBe(0);
-      const retired = join(root, 'av-18.1.0.dist-info');
-      mkdirSync(retired);
-      writeFileSync(join(retired, 'METADATA'), 'Name: av\nVersion: 18.1.0\n');
-      expect(probe().status).toBe(78);
-      rmSync(retired, { recursive: true });
+      for (const name of ['av', 'imageio', 'imageio-ffmpeg']) {
+        const retired = join(root, `${name.replaceAll('-', '_')}-1.0.dist-info`);
+        mkdirSync(retired);
+        writeFileSync(join(retired, 'METADATA'), `Name: ${name}\nVersion: 1.0\n`);
+        expect(probe().status).toBe(78);
+        rmSync(retired, { recursive: true });
+      }
       expect(probe().status).toBe(0);
 
       writeFileSync(metadata, 'Name: portos-currency-transitive\nVersion: 1.0\n');
