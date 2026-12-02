@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { getAlwaysRunTests } from '../ci-test-plan.js';
+import { getAlwaysRunTests } from './ciPlanRules.js';
 import { GUARD_BUDGET_MS, describeGuardDurations, guardDurations, overBudgetGuards, readGuardDurations, readGuardLoads } from './guardBudget.js';
 
 describe('guard budget', () => {

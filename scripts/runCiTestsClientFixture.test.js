@@ -8,7 +8,8 @@ import { tmpdir } from 'os';
 import { delimiter, join } from 'path';
 import { expect, it } from 'vitest';
 
-import { buildCiTestPlan, collectPlanInputs } from './ci-test-plan.js';
+import { buildCiTestPlan } from './ci-test-plan.js';
+import { collectPlanInputs } from './lib/ciPlanInputs.js';
 import { REPORTING_NPM, installFakeNpm } from './lib/fakeNpmFixture.js';
 import { toWorkspacePath } from './lib/workspaceTests.js';
 

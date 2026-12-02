@@ -4,8 +4,7 @@
  * The CI impact planner: builds the test plan for a diff (`buildCiTestPlan`) and emits it for ci.yml.
  *
  * Its path rules, manifest verdicts, repository inputs and output live in
- * `scripts/lib/ciPlan*.js` (#16998); the public names are re-exported here so
- * callers keep one entry point. Builtins only: the planner runs before `npm ci`.
+ * `scripts/lib/ciPlan*.js`. Builtins only: the planner runs before `npm ci`.
  */
 
 import { isDirectlyInvoked } from './lib/directInvocation.js';
@@ -16,7 +15,7 @@ import { guardRunnerFor, isGuardCheck } from './lib/guardScanners.js';
 import {
   DB_RISK_RULES, DOCKER_CONTAINMENT_LIVE_PATH_RE, LINUX_CONTAINMENT_PATH_RE, MACOS_NATIVE_PATH_RE,
   MAX_CHANGED_CODE_FILES, NODE_MINIMUM_PATH_RE, SLASHDO_CONTRACT_SOURCE_FILES, SLASHDO_CONTRACT_TEST_FILES,
-  SLASHDO_GITLINK_PATH, SUPERCOLLIDER_LIVE_PATH_RE, browserSuitesIn, featureDirectory, fixtureOwnerFor,
+  SUPERCOLLIDER_LIVE_PATH_RE, browserSuitesIn, featureDirectory, fixtureOwnerFor,
   fullTriggersFor, getAlwaysRunTests, hasWindowsRiskFile, isDocumentationOnly, isExecutable, isGateToolingTest, isGeneratedData,
   isLintSurface, isPythonScript, isRouteOnlyAppDiff, isServerRunnerFile, isServerSeed, isSharedClientDependency,
   isTestFile, pathMatchesFeature, runnerForTest, serverSeedTestsFor, splitByRunner,
@@ -28,38 +27,8 @@ import {
 } from './lib/ciPlanOutput.js';
 import { collectPlanInputs } from './lib/ciPlanInputs.js';
 
-// Preserve the planner's public registry export for existing callers.
-export { BROWSER_SUITES } from './lib/browserSuites.js';
-export {
-  DOCKER_CONTAINMENT_LIVE_ENTRIES, DOCKER_CONTAINMENT_LIVE_PATH_RE, EXPLICIT_ALWAYS_RUN_TESTS, FIXTURE_OWNERS,
-  LINUX_CONTAINMENT_PATH_RE, LINUX_CONTAINMENT_TESTS, MACOS_NATIVE_PATH_RE, MACOS_NATIVE_TESTS,
-  NODE_MINIMUM_PATH_RE, SERVER_SEED_OWNERS, SLASHDO_CONTRACT_TEST_FILES, SLASHDO_GITLINK_PATH,
-  SUPERCOLLIDER_LIVE_ENTRIES, SUPERCOLLIDER_LIVE_PATH_RE, TOOLING_OWNER_RE, TOOLING_TESTS, WINDOWS_CONTRACT_TESTS,
-  WINDOWS_RISK_RULES, PROMPT_STAGE_GUARD, getAlwaysRunTests, getGuardTests, isRouteOnlyAppDiff, isServerSeed, serverSeedTestsFor,
-  sourceReferencePattern, splitByRunner, structuralTestsFor,
-} from './lib/ciPlanRules.js';
-export {
-  PLATFORM_PACKAGE_RES, WINDOWS_INSTALLED_WORKSPACES, classifyDependencyChange,
-} from './lib/ciPlanDependencies.js';
-export {
-  CLIENT_BROWSER_FANOUT_SUITES, CLIENT_FANOUT_TEST_FILES, FULL_SUITE_SHARDS, MAX_TARGETED_TEST_FILES, emitGitHubPlan, formatPlanSummary,
-  githubPlanOutput, shardIndexes,
-} from './lib/ciPlanOutput.js';
-export {
-  collectDockerContainmentLiveInputs, collectLinuxContainmentInputs, collectPlanInputs,
-  collectSuperColliderLiveInputs,
-} from './lib/ciPlanInputs.js';
-
 /**
  * Whether this plan's server job needs `lib/slashdo` initialized.
- *
- * The `changedFiles` check is currently unreachable from `buildCiTestPlan`
- * itself: `SLASHDO_GITLINK_PATH` has no recognized extension, so a real
- * gitlink change already hits the "unclassified changed file" rule and forces
- * `plan.full = true` first, which the `plan.full` clause above already
- * covers. It stays as a direct, defense-in-depth check — independent of that
- * incidental classification — and is what the unit tests below exercise
- * against a hand-built plan.
  *
  * This only catches a literal edit to the two source files, not an indirect
  * one: a shared dependency of `slashdoLoader.js`/`slashdoInvocation.js`
@@ -74,7 +43,6 @@ export {
 export const needsSlashdoSubmodule = (plan) => Boolean(
   plan.full
   || plan.server.files.length > MAX_TARGETED_TEST_FILES
-  || plan.changedFiles.includes(SLASHDO_GITLINK_PATH)
   || plan.server.files.some((path) => SLASHDO_CONTRACT_TEST_FILES.includes(path))
   || plan.server.sources.some((path) => SLASHDO_CONTRACT_SOURCE_FILES.includes(path))
 );

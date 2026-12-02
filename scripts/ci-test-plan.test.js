@@ -5,11 +5,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveDbTestFiles } from './lib/dbTestFiles.js';
+import { emitGitHubPlan, githubPlanOutput } from './lib/ciPlanOutput.js';
+import { buildCiTestPlan, isGeneratedSnapshotPush } from './ci-test-plan.js';
 import {
-  emitGitHubPlan,
-  githubPlanOutput,
-  buildCiTestPlan,
-  isGeneratedSnapshotPush,
   getAlwaysRunTests,
   DOCKER_CONTAINMENT_LIVE_ENTRIES,
   LINUX_CONTAINMENT_TESTS,
@@ -19,15 +17,14 @@ import {
   TOOLING_OWNER_RE,
   TOOLING_TESTS,
   WINDOWS_CONTRACT_TESTS,
-  classifyDependencyChange,
-  collectPlanInputs,
-  collectSuperColliderLiveInputs,
-} from './ci-test-plan.js';
+  isGateToolingTest,
+} from './lib/ciPlanRules.js';
+import { classifyDependencyChange } from './lib/ciPlanDependencies.js';
+import { collectPlanInputs, collectSuperColliderLiveInputs } from './lib/ciPlanInputs.js';
 import { staticImportClosure } from '../server/lib/staticImportGraph.js';
 import { readCiJobs } from './lib/ciWorkflowJobs.js';
 import { workflowJobs } from './lib/workflowJobs.js';
 import { BROWSER_SUITES } from './lib/browserSuites.js';
-import { isGateToolingTest } from './lib/ciPlanRules.js';
 
 // Capture the planner's stderr so a spawn adds nothing to the run's output; a
 // failing spawn still reports it on the thrown error.

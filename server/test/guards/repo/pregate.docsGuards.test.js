@@ -4,7 +4,7 @@
 // cases inside pregate.test.js made that 30 s suite always-run.
 import { describe, expect, it } from 'vitest';
 import { buildCiTestPlan } from '../../../../scripts/ci-test-plan.js';
-import { focusedLocalPlan } from '../../../../scripts/pregate.js';
+import { focusedLocalPlan } from '../../../../scripts/lib/pregateFocusedPlan.js';
 
 describe('focused local policy: documentation guards (#16475)', () => {
   // A fixture index, not the live tree: the selection under test only needs these paths to exist,

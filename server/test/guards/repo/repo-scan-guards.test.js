@@ -45,7 +45,8 @@ import {
   GUARD_CHECK_DIRS, findUnsuffixedScanners, guardCheckModules, guardTestFiles, isGuardCheck, isGuardTest, isTreeScanner,
 } from '../../../../scripts/lib/guardScanners.js';
 import { globToRegExp, workspaceTestGlobs } from '../../../../scripts/lib/workspaceTests.js';
-import { EXPLICIT_ALWAYS_RUN_TESTS, getAlwaysRunTests, getGuardTests, buildCiTestPlan } from '../../../../scripts/ci-test-plan.js';
+import { EXPLICIT_ALWAYS_RUN_TESTS, getAlwaysRunTests, getGuardTests } from '../../../../scripts/lib/ciPlanRules.js';
+import { buildCiTestPlan } from '../../../../scripts/ci-test-plan.js';
 import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 
 const trackedTests = trackedFiles(REPO_ROOT, ['*.test.js', '*.test.jsx']);

@@ -6,10 +6,9 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getAlwaysRunTests, structuralTestsFor, TOOLING_TESTS } from '../ci-test-plan.js';
 import { EXCLUSIVE_TESTS } from '../vitestCiPool.js';
 import { BROWSER_SUITES } from './browserSuites.js';
-import { isGateToolingTest } from './ciPlanRules.js';
+import { getAlwaysRunTests, isGateToolingTest, structuralTestsFor, TOOLING_TESTS } from './ciPlanRules.js';
 import { resolveDbTestFiles } from './dbTestFiles.js';
 import { guardRunnerFor, isGuardTest } from './guardScanners.js';
 import { moduleSpecifiers, resolveModuleCandidates } from './moduleGraph.js';

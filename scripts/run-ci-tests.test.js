@@ -7,25 +7,27 @@ import { delimiter, dirname, join, relative } from 'path';
 import { stripVTControlCharacters } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { structuredFailureDiagnostics, recordVitestDuration } from './lib/ciTestDiagnosticsFormat.js';
 import {
-  structuredFailureDiagnostics,
   extractCrashedTestFile,
   hasOtherTestFailures,
-  launcherDeadline,
   planCrashRetry,
-  recordVitestDuration,
   repoRelativeFromCrashPath,
+  spawnNpm,
+} from './lib/ciNpmRunner.js';
+import {
+  launcherDeadline,
   parseShard,
   requiresSourceFiles,
   shouldPublishTestMemo,
   shouldWarmTestChrome,
-  spawnNpm,
   toRunnerPath,
 } from './run-ci-tests.js';
 import { killProcessTree } from '../server/lib/bufferedSpawn.js';
 import * as nodeFs from 'node:fs';
 import * as nodePath from 'node:path';
-import { computeTestMemoKeys, createDiskFs, relatedTests } from './lib/testMemo.js';
+import { computeTestMemoKeys } from './lib/testMemo/analyzer.js';
+import { createDiskFs, relatedTests } from './lib/testMemo.js';
 import { VITEST_PROJECT_NAMES, listRepositoryFiles, vitestDependenciesPath, vitestShardSlice } from './lib/testMemoRunner.js';
 import { toWorkspacePath } from './lib/workspaceTests.js';
 import { BROWSER_SUITES } from './lib/browserSuites.js';
@@ -35,7 +37,7 @@ import { readTestProcesses } from './lib/testOwnedProcesses.js';
 import { OWNER_FILE, STALE_ROOT_AGE_MS, sweepStaleRunRoots } from './lib/vitestStaleRunRoots.js';
 import { readCiJobs } from './lib/ciWorkflowJobs.js';
 import { workflowJobs } from './lib/workflowJobs.js';
-import { getAlwaysRunTests } from './ci-test-plan.js';
+import { getAlwaysRunTests } from './lib/ciPlanRules.js';
 import { REPORTING_NPM, installFakeNpm } from './lib/fakeNpmFixture.js';
 import { mergeTestMemoDirs } from './merge-test-memo.js';
 

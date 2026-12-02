@@ -12,31 +12,23 @@ import { cp } from 'fs/promises';
 import { delimiter, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { destroyGitSandbox, makeGitSandbox } from '../server/lib/gitTestRepo.js';
+import { buildCiTestPlan } from './ci-test-plan.js';
+import { collectPlanInputs } from './lib/ciPlanInputs.js';
+import { getAlwaysRunTests, WINDOWS_CONTRACT_TESTS } from './lib/ciPlanRules.js';
+import { FULL_SUITE_SHARDS } from './lib/ciPlanOutput.js';
+import { collectPregateInputs } from './lib/pregateGitState.js';
 import {
-  buildCiTestPlan,
-  collectPlanInputs,
-  getAlwaysRunTests,
-  FULL_SUITE_SHARDS,
-  WINDOWS_CONTRACT_TESTS,
-} from './ci-test-plan.js';
-import {
-  collectPregateInputs,
   resolvePlanStages,
   describeBrowserSelection,
   describeStageCommand,
-  downgradeFullPlan,
-  focusedLocalPlan,
-  RELATED_SUITE_CAP,
-  SECOND_HOP_RUN_CAP,
-  parseArgs,
-  pregateWorkerEnv,
-  stageSpawnEnv,
-  sweepStageGroup,
   suiteSelected,
   uncoveredSuites,
   workflowLintSelected,
   UNCOVERED_SUITES,
-} from './pregate.js';
+} from './lib/pregateStages.js';
+import { downgradeFullPlan, focusedLocalPlan, RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './lib/pregateFocusedPlan.js';
+import { parseArgs } from './pregate.js';
+import { pregateWorkerEnv, stageSpawnEnv, sweepStageGroup } from './lib/pregateProcessGroup.js';
 import { buildPregateReport, createWorkingTreeHasher, PREGATE_REPORT_PATH } from './lib/pregateReport.js';
 import { probeTestDatabase, TEST_DATABASE, uncreatableExtensions, testDatabaseStageEnv } from './lib/pregateResources.js';
 

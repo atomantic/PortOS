@@ -23,8 +23,7 @@ import { getAlwaysRunTests, PROMPT_STAGE_GUARD } from './lib/ciPlanRules.js';
 import { isClientBrowserSuite } from './lib/importReach.js';
 import { browserProfileArgs, spawnNpm, toRunnerPath } from './lib/ciNpmRunner.js';
 
-export { extractCrashedTestFile, hasOtherTestFailures, planCrashRetry, repoRelativeFromCrashPath, runNpm, spawnNpm, toRunnerPath } from './lib/ciNpmRunner.js';
-export { recordVitestDuration, structuredFailureDiagnostics } from './lib/ciTestDiagnosticsFormat.js';
+export { runNpm, toRunnerPath } from './lib/ciNpmRunner.js';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -48,7 +47,7 @@ export function parseShard(shard) {
 }
 
 let deadlineExpired = false;
-export const DEADLINE_ENV = 'PORTOS_CI_TEST_DEADLINE_MINUTES';
+const DEADLINE_ENV = 'PORTOS_CI_TEST_DEADLINE_MINUTES';
 
 /**
  * One wall-clock deadline for the whole launcher invocation, read from the
@@ -371,7 +370,7 @@ function finalizeTestMemo({ scope, plan, memoDir, readOnlyMemo }, { status, pass
 async function main() {
   const input = parseLauncherInput(process.argv.slice(2), process.env);
   const { scope, workspace, script, mode, repoFiles, checkCtc, checkRemaining, beforeAudioSetup,
-    preplannedPath, shard, shardName, label, deadline, enforceGuardBudget, browserJob, emptySelectionMessage } = input;
+    preplannedPath, shard, shardName, label, deadline, enforceGuardBudget, emptySelectionMessage } = input;
   if (emptySelectionMessage !== null) {
     console.log(emptySelectionMessage);
     if (checkRemaining) {
@@ -417,7 +416,7 @@ async function main() {
     return;
   }
 
-  const memo = { scope, plan, browserJob, memoDir, readOnlyMemo };
+  const memo = { scope, plan, memoDir, readOnlyMemo };
   if (plan.run.length === 0) {
     console.log(noTestsMessage);
     finalizeTestMemo(memo, { status: 0, passed: [] });
