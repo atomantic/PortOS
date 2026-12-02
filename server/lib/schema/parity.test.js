@@ -80,6 +80,10 @@ describe('Owned schema parity with Zod 4.6.7', () => {
             },
           },
         },
+        'voice:qwen3:install-changed': {
+          direction: 'server-to-client',
+          summary: 'Invalidate the operator’s local Qwen3-TTS install status; no payload.',
+        },
         'cos:insights:changed': {
           direction: 'server-to-client',
           summary: 'Invalidate actionable insights after leftover-branch findings change.',

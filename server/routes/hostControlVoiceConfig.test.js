@@ -60,6 +60,12 @@ vi.mock('../services/voice/profileBenchmarks.js', () => ({
 vi.mock('../services/voice/qwen3TtsRuntime.js', () => ({
   DEFAULT_DESIGN_MODEL: 'example-model',
 }));
+const qwen3Install = vi.hoisted(() => ({
+  getQwen3InstallStatus: vi.fn(async () => ({ runtime: { installed: false }, install: { supported: true } })),
+  startQwen3Install: vi.fn(() => ({ busy: true, phase: 'installing' })),
+  cancelQwen3Install: vi.fn(async () => ({ busy: false, phase: 'canceled' })),
+}));
+vi.mock('../services/voice/qwen3TtsInstall.js', () => qwen3Install);
 vi.mock('../services/voice/fineTuning.js', () => ({
   startFineTuningJob: vi.fn(),
   listFineTuningJobs: vi.fn(),
@@ -145,5 +151,16 @@ describe('voice config behind the default-deny gate (#10990, #13055, #16114)', (
     ] });
     expect(voiceConfig.updateVoiceConfig.mock.calls[0][0].tts.rate).toBe(1.25);
     expect(bootstrap.reconcile).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Qwen3-TTS installation behind the host-control gate', () => {
+  it.each([
+    ['get', '/api/voice/qwen3/status', undefined, qwen3Install.getQwen3InstallStatus, 200],
+    ['post', '/api/voice/qwen3/install', {}, qwen3Install.startQwen3Install, 202],
+    ['post', '/api/voice/qwen3/install/cancel', {}, qwen3Install.cancelQwen3Install, 200],
+  ])('gates %s %s for both local and delegated operators', async (...workflow) => {
+    await expectRemoteRefusal(mounts, workflow);
+    await expectAuthorizedWorkflows({ auth, mounts, workflows: [workflow] });
   });
 });

@@ -92,6 +92,7 @@ describe('isHostControlRoute (#16018)', () => {
       '/api/voice/avatar/status',
       '/api/local-llm/install/status',
       '/api/voice/realtime/status',
+      '/api/voice/qwen3/status',
       '/api/update/software',
       '/api/update/node-runtime',
       '/api/docker-containment/status',

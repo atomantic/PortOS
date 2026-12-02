@@ -7,13 +7,14 @@
  * Never runs unprompted model downloads or batch generations at server boot.
  */
 
-import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { homedir, release } from 'node:os';
+import { dirname, join } from 'node:path';
 import { spawn } from '../../lib/childProcess.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { scrubHomePath } from '../../lib/homePath.js';
 import { PATHS } from '../../lib/paths.js';
+import { isAppleSilicon } from '../../lib/platform.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv, whichFirst } from '../../lib/processEnv.js';
 
 export const QWEN3_TTS_REPO_DIR = join(homedir(), '.portos', 'qwen3-tts');
@@ -21,6 +22,8 @@ export const QWEN3_TTS_MODELS_DIR = join(homedir(), '.portos', 'voice', 'models'
 export const QWEN3_TTS_VENV_PYTHON = process.platform === 'win32'
   ? join(QWEN3_TTS_REPO_DIR, '.venv', 'Scripts', 'python.exe')
   : join(QWEN3_TTS_REPO_DIR, '.venv', 'bin', 'python3');
+export const QWEN3_TTS_VENV = dirname(dirname(QWEN3_TTS_VENV_PYTHON));
+export const QWEN3_TTS_LOCK_MARKER = '.portos-lock-sha256';
 export const QWEN3_TTS_RUNNER_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'qwen3_tts_runner.py');
 
 export const SUPPORTED_QWEN3_MODELS = Object.freeze([
@@ -53,42 +56,60 @@ export const SUPPORTED_QWEN3_MODELS = Object.freeze([
 export const DEFAULT_DESIGN_MODEL = 'Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign';
 export const DEFAULT_CLONE_MODEL = 'Qwen/Qwen3-TTS-12Hz-1.7B-Base';
 
-/**
- * Resolve an executable Python binary: uses isolated venv if present, otherwise
- * falls back to system Python if it can run the runner script.
- */
-export async function resolveQwen3Python() {
-  if (existsSync(QWEN3_TTS_VENV_PYTHON)) {
-    return QWEN3_TTS_VENV_PYTHON;
+export function qwen3InstallUnsupportedReason() {
+  return !isAppleSilicon() || Number.parseInt(release(), 10) < 23
+    ? 'Managed Qwen3-TTS requires an Apple Silicon Mac with macOS 14 or later.'
+    : null;
+}
+
+export function qwen3ManagedDigest() {
+  try {
+    const marker = join(QWEN3_TTS_VENV, QWEN3_TTS_LOCK_MARKER);
+    if (!lstatSync(QWEN3_TTS_VENV).isDirectory() || !lstatSync(marker).isFile()) return null;
+    const digest = readFileSync(marker, 'utf8').trim();
+    return /^[a-f0-9]{64}$/.test(digest) ? digest : null;
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+    throw error;
   }
+}
+
+/** Apple Silicon only runs the managed environment. Other hosts retain their manual Python setup. */
+export async function resolveQwen3Python() {
+  if (isAppleSilicon()) {
+    return qwen3ManagedDigest() && existsSync(QWEN3_TTS_VENV_PYTHON) ? QWEN3_TTS_VENV_PYTHON : null;
+  }
+  if (existsSync(QWEN3_TTS_VENV_PYTHON)) return QWEN3_TTS_VENV_PYTHON;
   return (await whichFirst('python3')) || (await whichFirst('python')) || null;
 }
 
 /**
  * Probe runtime health, hardware capabilities, and downloaded model checkpoints.
  */
-export async function getQwen3RuntimeStatus(pythonPath) {
+export async function getQwen3RuntimeStatus(pythonPath, { signal } = {}) {
   // A training caller can probe the exact executable it intends to launch.
   const python = pythonPath === undefined ? await resolveQwen3Python() : pythonPath;
-  const venvPresent = existsSync(QWEN3_TTS_VENV_PYTHON);
+  const venvPresent = Boolean(lstatSync(QWEN3_TTS_VENV, { throwIfNoEntry: false }));
 
   if (!python) {
     return {
       ok: false,
       installed: false,
-      venvPresent: false,
+      venvPresent,
       pythonPath: null,
       hardware: { device: 'cpu', cuda: false, mps: false, vramGb: null },
       models: {},
       supportedModels: SUPPORTED_QWEN3_MODELS,
       trainingAdapter: null,
-      message: 'Python environment not found for Qwen3-TTS runtime',
+      message: isAppleSilicon()
+        ? venvPresent ? 'Repair the Qwen3-TTS runtime in Settings → Voice.' : 'Install Qwen3-TTS in Settings → Voice.'
+        : 'Python environment not found for Qwen3-TTS runtime',
     };
   }
 
   try {
-    const probeArgs = [QWEN3_TTS_RUNNER_SCRIPT, '--probe', '--models-dir', QWEN3_TTS_MODELS_DIR];
-    const { stdout } = await runRuntime(python, probeArgs, 120000);
+    const probeArgs = [...(isAppleSilicon() ? ['-I'] : []), QWEN3_TTS_RUNNER_SCRIPT, '--probe', '--models-dir', QWEN3_TTS_MODELS_DIR];
+    const { stdout } = await runRuntime(python, probeArgs, 120000, signal);
     const data = JSON.parse(stdout.trim());
 
     const modelsState = {};
@@ -135,9 +156,9 @@ export async function getQwen3RuntimeStatus(pythonPath) {
   }
 }
 
-function runRuntime(pythonPath, args, timeout = 10000) {
+function runRuntime(pythonPath, args, timeout, signal) {
   return new Promise((resolve, reject) => {
-    const child = spawn(pythonPath, args, safeChildProcessOptions({ env: withoutServerSecretsEnv(process.env), timeout }));
+    const child = spawn(pythonPath, args, safeChildProcessOptions({ env: withoutServerSecretsEnv(process.env), timeout, signal }));
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d) => { stdout = (stdout + d.toString()).slice(-65536); });

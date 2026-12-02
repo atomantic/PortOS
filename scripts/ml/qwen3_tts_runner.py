@@ -151,10 +151,13 @@ def download_model(model_id: str, models_dir: Path) -> dict:
     if model_id not in SUPPORTED_MODELS:
         raise ValueError("Unsupported Qwen3-TTS model")
     pinned_revision = SUPPORTED_MODELS[model_id]
+    # These immutable models are public. Avoid optional telemetry (including
+    # the agent registry request in huggingface_hub 2.x) and ambient credentials.
+    os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
     from huggingface_hub import HfApi, hf_hub_download
 
     info = HfApi(endpoint=HUB_ENDPOINT).model_info(
-        model_id, revision=pinned_revision, files_metadata=True
+        model_id, revision=pinned_revision, files_metadata=True, token=False
     )
     revision = info.sha
     if (
@@ -180,7 +183,7 @@ def download_model(model_id: str, models_dir: Path) -> dict:
             raise ValueError(f"Missing file digest: {filename}")
         # The explicit download operation is the only path allowed to fetch.
         hf_hub_download(repo_id=model_id, filename=filename, revision=revision,
-                        local_dir=snapshot, endpoint=HUB_ENDPOINT)
+                        local_dir=snapshot, endpoint=HUB_ENDPOINT, token=False)
         metadata = {"size": entry.size, "algorithm": algorithm, "digest": digest}
         metadata["fingerprint"] = verify_file(snapshot / filename, metadata)
         verified_files[filename] = metadata
@@ -254,11 +257,12 @@ def probe_runtime(models_dir: Path | None = None) -> dict:
 
     # Probe the actual backend without loading a model or acquiring weights.
     if is_apple_silicon():
-        result["error"] = "Qwen3-TTS inference requires mlx-audio and soundfile on Apple Silicon"
+        result["error"] = "Install or repair the Qwen3-TTS runtime in Settings → Voice"
         try:
             import mlx.core as mx
             from mlx_audio.tts.models.qwen3_tts import Model
             from mlx_audio.tts.utils import load_model
+            import miniaudio  # Local reference decoding is lazy in mlx-audio.
             import soundfile
             if mx.metal.is_available():
                 result["ok"] = True
@@ -430,7 +434,8 @@ def run_synthesis(args: argparse.Namespace) -> int:
         }))
         return 0
     except ImportError:
-        return unavailable("inference dependencies (install mlx-audio on Apple Silicon or qwen-tts on CPU/CUDA)")
+        remedy = "repair the runtime in Settings → Voice" if use_mlx else "install qwen-tts on CPU/CUDA"
+        return unavailable(f"inference dependencies ({remedy})")
     except Exception:
         return synthesis_failed(args.output_wav)
 

@@ -33,6 +33,7 @@ calls = []
 corrupt = None
 hub = types.ModuleType("huggingface_hub")
 def fake_model_info(repo_id, **kwargs):
+    assert os.environ["HF_HUB_DISABLE_TELEMETRY"] == "1"
     info_calls.append({"repo_id": repo_id, **kwargs})
     sha = info_sha_override if info_sha_override is not None else runner.SUPPORTED_MODELS[repo_id]
     return types.SimpleNamespace(sha=sha, siblings=info.siblings)
@@ -41,6 +42,7 @@ def download(**kwargs):
     calls.append(kwargs)
     assert kwargs["revision"] == runner.SUPPORTED_MODELS[kwargs["repo_id"]]
     assert kwargs["endpoint"] == "https://huggingface.co"
+    assert kwargs["token"] is False
     path = kwargs["local_dir"] / kwargs["filename"]
     path.parent.mkdir(parents=True, exist_ok=True)
     data = payloads[kwargs["filename"]]
@@ -140,6 +142,7 @@ sys.modules["mlx_audio.tts.utils"] = utils
 qwen_mlx = types.ModuleType("mlx_audio.tts.models.qwen3_tts")
 qwen_mlx.Model = MlxModel
 sys.modules["mlx_audio.tts.models.qwen3_tts"] = qwen_mlx
+sys.modules["miniaudio"] = types.ModuleType("miniaudio")
 `;
 
 describe.skipIf(!python)('Qwen3 explicit model acquisition', () => {
@@ -188,6 +191,7 @@ with tempfile.TemporaryDirectory() as temp:
         repo_id: 'Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign',
         revision: '5ecdb67327fd37bb2e042aab12ff7391903235d3',
         files_metadata: true,
+        token: false,
       }],
     });
   });
@@ -411,7 +415,7 @@ with tempfile.TemporaryDirectory() as temp:
     expect(result).toEqual({ noUnconditionedAudio: true });
   });
 
-  it('probes MLX readiness without Torch or loading weights and refuses missing Metal', () => {
+  it('probes MLX without Torch or weights and requires Metal and reference audio support', () => {
     const result = run(inferenceFixture + mlxFixture + String.raw`
 sys.modules["torch"] = None
 sys.modules["transformers"] = None
@@ -419,10 +423,14 @@ status = runner.probe_runtime()
 assert events == []
 core.metal.is_available = lambda: False
 unavailable = runner.probe_runtime()
-print(json.dumps({"status": status, "unavailable": unavailable}))
+core.metal.is_available = lambda: True
+sys.modules["miniaudio"] = None
+no_reference = runner.probe_runtime()
+print(json.dumps({"status": status, "unavailable": unavailable, "noReference": no_reference}))
 `);
     expect(result.status).toMatchObject({ ok: true, device: 'mlx', error: null, torch_installed: false, training_adapter: null });
     expect(result.unavailable).toMatchObject({ ok: false });
+    expect(result.noReference).toMatchObject({ ok: false });
   });
 });
 
