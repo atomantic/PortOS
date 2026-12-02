@@ -5,7 +5,8 @@
 import { request } from './apiCore.js';
 
 // Git
-export const getGitInfo = (path) => request('/git/info', {
+export const getGitInfo = (path, options) => request('/git/info', {
+  ...options,
   method: 'POST',
   body: JSON.stringify({ path })
 });
@@ -29,7 +30,8 @@ export const updateBranches = (path) => request('/git/update-branches', {
   method: 'POST',
   body: JSON.stringify({ path })
 });
-export const getBranchComparison = (path, base, head) => request('/git/branch-comparison', {
+export const getBranchComparison = (path, base, head, options) => request('/git/branch-comparison', {
+  ...options,
   method: 'POST',
   body: JSON.stringify({ path, base, head })
 });

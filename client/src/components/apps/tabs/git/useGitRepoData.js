@@ -35,7 +35,7 @@ export default function useGitRepoData(repoPath) {
     if (includeRemote) setLoadingRemote(true);
 
     const promises = [
-      getGitInfo(repoPath).catch(() => null),
+      getGitInfo(repoPath, { silent: true }).catch(() => null),
       getBranches(repoPath, { silent: true }).catch((error) => ({ error }))
     ];
     if (includeRemote) {
@@ -46,7 +46,7 @@ export default function useGitRepoData(repoPath) {
 
     let comparison = null;
     if (info?.baseBranch && info?.devBranch) {
-      comparison = await getBranchComparison(repoPath, info.baseBranch, info.devBranch).catch(() => null);
+      comparison = await getBranchComparison(repoPath, info.baseBranch, info.devBranch, { silent: true }).catch(() => null);
     }
 
     setGitInfo(info);

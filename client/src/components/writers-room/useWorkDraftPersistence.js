@@ -210,7 +210,7 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     const startOwner = ownerKeyRef.current;
     const startBody = bodyRef.current;
     const wasDirty = startBody !== savedBodyRef.current;
-    const fresh = await getWritersRoomWork(work.id).catch(() => null);
+    const fresh = await getWritersRoomWork(work.id, { silent: true }).catch(() => null);
     if (!fresh || !mountedRef.current || ownerKeyRef.current !== startOwner || draftTransitionRef.current) return;
     const nextBody = fresh.activeDraftBody || '';
     // Adopt the server body as the saved baseline always; replace the buffer

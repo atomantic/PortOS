@@ -800,12 +800,12 @@ describe('CmdKSearch global search staleness', () => {
     // Type first query and let its debounce elapse so the stale request fires.
     await act(async () => { fireEvent.change(input, { target: { value: 'aa' } }); });
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
-    expect(search).toHaveBeenNthCalledWith(1, 'aa');
+    expect(search).toHaveBeenNthCalledWith(1, 'aa', { silent: true });
 
     // Type second query; its cleanup marks the first effect cancelled.
     await act(async () => { fireEvent.change(input, { target: { value: 'bb' } }); });
     await act(async () => { await vi.advanceTimersByTimeAsync(300); });
-    expect(search).toHaveBeenNthCalledWith(2, 'bb');
+    expect(search).toHaveBeenNthCalledWith(2, 'bb', { silent: true });
 
     // Now the stale response finally arrives — it must be ignored.
     await act(async () => {

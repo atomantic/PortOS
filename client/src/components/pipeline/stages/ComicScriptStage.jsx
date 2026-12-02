@@ -258,7 +258,7 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
     // list, which `renderPinLadder` reads as "loaded, nothing enabled" and
     // uses to suppress every pin. A settings fetch that failed must not look
     // like an install with no backends.
-    getSettings().catch(() => null).then((s) => {
+    getSettings({ silent: true }).catch(() => null).then((s) => {
       if (cancelled) return;
       setSysSettings(s);
       setImageCfg(readPipelineImageSettings(s));

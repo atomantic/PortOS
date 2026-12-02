@@ -118,7 +118,7 @@ export default function Loras() {
   useEffect(() => {
     let active = true;
     refresh();
-    getCivitaiAuth().then((a) => { if (active) setAuth(a); }).catch(() => {});
+    getCivitaiAuth({ silent: true }).then((a) => { if (active) setAuth(a); }).catch(() => {});
     return () => { active = false; };
   }, [refresh]);
 

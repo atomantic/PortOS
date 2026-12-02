@@ -6,7 +6,7 @@ import { request, API_BASE } from './apiCore.js';
 import { openStreamResponse, readStreamFrames } from './streamResponse.js';
 
 export const listAskConversations = (options) => request('/ask', options);
-export const getAskConversation = (id) => request(`/ask/${encodeURIComponent(id)}`);
+export const getAskConversation = (id, options) => request(`/ask/${encodeURIComponent(id)}`, options);
 export const stopAskTurn = (id, turnId, options) =>
   request(`/ask/${encodeURIComponent(id)}/turns/${encodeURIComponent(turnId)}/stop`, { method: 'POST', ...options });
 // `options` lets a caller suppress request()'s auto-toast with `{ silent: true }`

@@ -47,7 +47,7 @@ export default function HealthTab() {
   const fetchCatalog = useCallback(() => {
     // Overlapping Retry clicks: only the latest request may update state.
     const requestId = ++catalogRequestRef.current;
-    getAvailableHealthMetrics()
+    getAvailableHealthMetrics({ silent: true })
       .then(metrics => {
         if (requestId !== catalogRequestRef.current) return;
         setCatalogFailed(false);
@@ -90,7 +90,7 @@ export default function HealthTab() {
 
   useEffect(() => {
     let active = true;
-    getAppleHealthCorrelation(from, to)
+    getAppleHealthCorrelation(from, to, { silent: true })
       .then(data => { if (active) setCorrelationData(data); })
       .catch(() => { if (active) setCorrelationData(null); });
     return () => { active = false; };

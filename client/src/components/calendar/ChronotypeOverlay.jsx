@@ -23,7 +23,7 @@ export default function ChronotypeOverlay({ startHour, pxPerHour }) {
   const { theme } = useThemeContext();
 
   useEffect(() => {
-    getChronotypeEnergySchedule().then(setSchedule).catch(() => null);
+    getChronotypeEnergySchedule({ silent: true }).then(setSchedule).catch(() => null);
   }, []);
 
   if (!schedule?.zones?.length) return null;

@@ -65,7 +65,7 @@ function SeasonRowContent({ series, season, seasons, issues, onSeriesUpdate, onI
   useEffect(() => {
     if (!beatsActive || !beatsClosed) return;
     setBeatsActive(false);
-    listPipelineIssues(series.id)
+    listPipelineIssues(series.id, { silent: true })
       .then((refreshed) => {
         if (mountedRef.current) onIssuesUpdateRef.current(refreshed);
       })
@@ -149,7 +149,7 @@ function SeasonRowContent({ series, season, seasons, issues, onSeriesUpdate, onI
       });
     setGeneratingEpisodes(false);
     if (!result) return;
-    const refreshed = await listPipelineIssues(series.id).catch(() => null);
+    const refreshed = await listPipelineIssues(series.id, { silent: true }).catch(() => null);
     if (refreshed) onIssuesUpdate(refreshed);
     if (result.bibleExtracted?.series) onSeriesUpdate(result.bibleExtracted.series);
     const n = result.createdIssues?.length || 0;
@@ -175,7 +175,7 @@ function SeasonRowContent({ series, season, seasons, issues, onSeriesUpdate, onI
       return;
     }
     onSeriesUpdate({ ...series, seasons: seasons.filter((s) => s.id !== season.id) });
-    const refreshed = await listPipelineIssues(series.id).catch(() => null);
+    const refreshed = await listPipelineIssues(series.id, { silent: true }).catch(() => null);
     if (refreshed) onIssuesUpdate(refreshed);
     if (result.reassignedIssueCount > 0) {
       const n = result.reassignedIssueCount;

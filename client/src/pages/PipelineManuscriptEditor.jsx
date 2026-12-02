@@ -260,7 +260,7 @@ function SeriesManuscriptEditor() {
 
   useEffect(() => {
     let canceled = false;
-    getProviders()
+    getProviders({ silent: true })
       .then((data) => { if (!canceled) setProviders((data?.providers || []).filter((p) => p.enabled)); })
       .catch(() => {});
     return () => { canceled = true; };

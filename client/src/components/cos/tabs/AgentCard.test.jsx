@@ -1574,7 +1574,7 @@ it('lazily loads the prompt and keeps it available when the drawer reopens', asy
   expect(screen.queryByRole('dialog', { name: 'Agent prompt' })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Prompt', exact: true }));
   expect(await screen.findByText('Original spawn prompt')).toBeInTheDocument();
-  expect(getCosAgentPrompt).toHaveBeenCalledExactlyOnceWith(agent.id);
+  expect(getCosAgentPrompt).toHaveBeenCalledExactlyOnceWith(agent.id, { silent: true });
 });
 
 

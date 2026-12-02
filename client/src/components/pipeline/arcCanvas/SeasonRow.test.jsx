@@ -81,7 +81,7 @@ describe('SeasonRow beat-sheet runs', () => {
       }
     });
     expect(generateButton()).not.toBeDisabled();
-    expect(listPipelineIssues).toHaveBeenCalledExactlyOnceWith(series.id);
+    expect(listPipelineIssues).toHaveBeenCalledExactlyOnceWith(series.id, { silent: true });
     expect(props.onIssuesUpdate).toHaveBeenCalledExactlyOnceWith(issues);
     expect(toast.success).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
@@ -93,7 +93,7 @@ describe('SeasonRow beat-sheet runs', () => {
     listPipelineIssues.mockReturnValueOnce(pending.promise);
     const stream = await startRun('run-1');
     act(() => stream.fail());
-    expect(listPipelineIssues).toHaveBeenCalledExactlyOnceWith(series.id);
+    expect(listPipelineIssues).toHaveBeenCalledExactlyOnceWith(series.id, { silent: true });
 
     const nextCallback = vi.fn();
     if (change === 'unmount') unmount();

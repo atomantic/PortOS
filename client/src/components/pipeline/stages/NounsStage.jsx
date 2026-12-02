@@ -175,7 +175,7 @@ export default function NounsStage({ issue, series, onStageUpdate }) {
     // list, which `renderPinLadder` reads as "loaded, nothing enabled" and
     // uses to suppress every pin. A settings fetch that failed must not look
     // like an install with no backends.
-    getSettings().catch(() => null).then((s) => {
+    getSettings({ silent: true }).catch(() => null).then((s) => {
       if (cancelled || !mountedRef.current) return;
       setSysSettings(s);
       setImageCfg(readPipelineImageSettings(s));
@@ -196,7 +196,7 @@ export default function NounsStage({ issue, series, onStageUpdate }) {
     setSeriesNameMap(null);
     if (!series?.universeId) return;
     let cancelled = false;
-    getUniverseSeriesNames(series.universeId).then((list) => {
+    getUniverseSeriesNames(series.universeId, { silent: true }).then((list) => {
       if (cancelled || !mountedRef.current) return;
       const map = Object.fromEntries((Array.isArray(list) ? list : []).map((s) => [s.id, s.name]));
       setSeriesNameMap(map);
@@ -238,7 +238,7 @@ export default function NounsStage({ issue, series, onStageUpdate }) {
   const [extractProvider, setExtractProvider] = useState(series?.llm?.provider || '');
   const [extractModel, setExtractModel] = useState(series?.llm?.model || '');
   useEffect(() => {
-    getProviders()
+    getProviders({ silent: true })
       .then((data) => {
         if (!mountedRef.current) return;
         setProviders(data?.providers || []);

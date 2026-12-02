@@ -1539,3 +1539,13 @@ describe('imageCfg — universe render pin', () => {
     expect(result.current.effectiveDefaultMode).toBe('agy');
   });
 });
+
+it('keeps the new universe setup failure distinct and recovers on retry', async () => {
+  apiMocks.getSettings.mockRejectedValueOnce(new Error('Settings unavailable'));
+  const { result } = renderHook(() => useUniverseDraft({ selectedId: null, goToWorld: vi.fn() }));
+  await waitFor(() => expect(result.current.setupFailed).toBe(true));
+  expect(apiMocks.getSettings).toHaveBeenLastCalledWith({ silent: true });
+  await act(async () => { await result.current.refresh(); });
+  expect(result.current.setupFailed).toBe(false);
+  expect(result.current.universes).toEqual([universe]);
+});

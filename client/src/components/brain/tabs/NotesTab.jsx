@@ -279,7 +279,7 @@ export default function NotesTab() {
   const loadTags = async () => {
     if (!selectedVaultId) return;
     const scope = vaultScopeRef.current;
-    const data = await getNotesVaultTags(selectedVaultId).catch(() => null);
+    const data = await getNotesVaultTags(selectedVaultId, { silent: true }).catch(() => null);
     if (isCurrentScope(scope) && data?.tags) setTags(data.tags);
   };
 

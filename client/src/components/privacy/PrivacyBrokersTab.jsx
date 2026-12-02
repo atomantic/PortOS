@@ -146,7 +146,7 @@ export default function PrivacyBrokersTab({ subjectId, consentScopes, onManageCo
   useEffect(() => {
     if (!openCaseRowId || !openCaseSealed) return undefined;
     let active = true;
-    getPrivacyCaseEvidence(openCaseRowId)
+    getPrivacyCaseEvidence(openCaseRowId, { silent: true })
       .then((r) => { if (active) setRevealed(r); })
       .catch(() => { if (active) setRevealed(null); });
     return () => { active = false; };

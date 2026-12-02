@@ -20,7 +20,7 @@ export const getReviewItems = (params, options = {}) => {
   return request(`/review/items${query}`, options);
 };
 export const getReviewCounts = (options = {}) => request('/review/counts', options);
-export const getReviewBriefing = () => request('/review/briefing');
+export const getReviewBriefing = (options) => request('/review/briefing', options);
 // Cross-domain live queue (source-owned obligations plus domain projections).
 // Keep transport options (silent, headers, abort signal) separate from the
 // pagination query so callers can continue using the old options-only shape.

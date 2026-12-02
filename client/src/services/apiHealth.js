@@ -15,14 +15,14 @@ export const getAppleHealthMetrics = (metricName, from, to, options = {}) => {
   if (to) params.set('to', to);
   return request(`/health/metrics/${metricName}/daily?${params}`, options);
 };
-export const getAvailableHealthMetrics = () => request('/health/metrics/available');
+export const getAvailableHealthMetrics = (options) => request('/health/metrics/available', options);
 export const getLatestHealthMetrics = (metricNames, options = {}) =>
   request(`/health/metrics/latest?metrics=${metricNames.join(',')}`, options);
-export const getAppleHealthCorrelation = (from, to) => {
+export const getAppleHealthCorrelation = (from, to, options) => {
   const params = new URLSearchParams();
   if (from) params.set('from', from);
   if (to) params.set('to', to);
-  return request(`/health/correlation?${params}`);
+  return request(`/health/correlation?${params}`, options);
 };
 export const uploadAppleHealthXml = (file, options = {}) => {
   const formData = new FormData();

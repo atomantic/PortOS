@@ -32,8 +32,8 @@ export const getAgentActivityTimeline = (limit = 50, agentIds = null, before = n
   if (before) params.set('before', before);
   return request(`/agents/activity/timeline?${params}`, options);
 };
-export const getAgentActivityStats = (agentId, days = 7) =>
-  request(`/agents/activity/agent/${agentId}/stats?days=${days}`);
+export const getAgentActivityStats = (agentId, days = 7, options) =>
+  request(`/agents/activity/agent/${agentId}/stats?days=${days}`, options);
 
 // CoS run event ledger (#4540) — diagnostics over the append-only lifecycle
 // stream. All reads except `repairRunRecords`, which is the one write: it closes
@@ -337,7 +337,7 @@ export const restoreCosRecommendation = (id) => request('/cos/learning/recommend
   body: JSON.stringify({ id })
 });
 export const clearDismissedCosRecommendations = () => request('/cos/learning/recommendations/clear-dismissed', { method: 'POST' });
-export const getCosPopularTemplates = (limit = 5) => request(`/cos/templates/popular?limit=${limit}`);
+export const getCosPopularTemplates = (limit = 5, options) => request(`/cos/templates/popular?limit=${limit}`, options);
 export const createCosTaskTemplate = (data, options = {}) => request('/cos/templates', {
   method: 'POST',
   body: JSON.stringify(data),
@@ -481,8 +481,8 @@ export const pauseFeatureAgent = (id, options = {}) => request(`/feature-agents/
 export const resumeFeatureAgent = (id, options = {}) => request(`/feature-agents/${id}/resume`, { method: 'POST', ...options });
 export const triggerFeatureAgent = (id, options = {}) => request(`/feature-agents/${id}/trigger`, { method: 'POST', ...options });
 export const stopFeatureAgent = (id, options = {}) => request(`/feature-agents/${id}/stop`, { method: 'POST', ...options });
-export const getFeatureAgentRuns = (id, limit) => request(`/feature-agents/${id}/runs${limit ? `?limit=${limit}` : ''}`);
-export const getFeatureAgentOutput = (id) => request(`/feature-agents/${id}/output`);
+export const getFeatureAgentRuns = (id, limit, options) => request(`/feature-agents/${id}/runs${limit ? `?limit=${limit}` : ''}`, options);
+export const getFeatureAgentOutput = (id, options) => request(`/feature-agents/${id}/output`, options);
 
 export const setMaintenanceRunArchived = (id, appId, archived, options = {}) => request(`/cos/schedule/maintenance-runs/${id}/archive`, {
   method: 'PATCH', body: JSON.stringify({ appId, archived }), ...options

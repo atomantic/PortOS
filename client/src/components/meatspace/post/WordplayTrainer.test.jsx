@@ -379,3 +379,13 @@ describe('WordplayTrainer — training-log persistence (issue #2097)', () => {
     });
   });
 });
+
+it('offers an inline retry for wordplay drill availability', async () => {
+  getPostDrillCacheStatus.mockRejectedValueOnce(new Error('Cache unavailable'));
+  render(<WordplayTrainer />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load wordplay drill availability');
+  expect(getPostDrillCacheStatus).toHaveBeenLastCalledWith({ silent: true });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
+  expect(getPostDrillCacheStatus).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole('alert')).toBeNull();
+});

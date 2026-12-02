@@ -122,7 +122,7 @@ export default function GitHubReposTab() {
       setNewSecretName('');
       setNewSecretValue('');
       // Reload secrets metadata
-      const secretsData = await getGitHubSecrets().catch(() => ({}));
+      const secretsData = await getGitHubSecrets({ silent: true }).catch(() => ({}));
       setSecrets(secretsData || {});
     }
     setSavingSecret(false);

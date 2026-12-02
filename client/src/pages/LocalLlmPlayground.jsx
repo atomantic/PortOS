@@ -167,7 +167,7 @@ export default function LocalLlmPlayground() {
         setStatus(nextStatus);
         const backendsWithModels = MANAGED_BACKENDS.filter((backend) => (nextStatus?.[backend]?.models || []).length > 0);
         const catalogs = await Promise.all(backendsWithModels.map((backend) =>
-          getLocalLlmCatalog(backend).then((result) => [backend, result?.models || []]).catch(() => [backend, []])
+          getLocalLlmCatalog(backend, undefined, { silent: true }).then((result) => [backend, result?.models || []]).catch(() => [backend, []])
         ));
         if (!mountedRef.current) return;
         setCatalogByBackend(Object.fromEntries(catalogs));

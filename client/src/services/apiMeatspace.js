@@ -36,8 +36,8 @@ export const scanClinvar = () => request('/meatspace/genome/clinvar/scan', { met
 export const getEpigeneticInterventions = (options = {}) => request('/meatspace/genome/epigenetic', options);
 export const getEpigeneticRecommendations = (categories = [], options = {}) =>
   request(`/meatspace/genome/epigenetic/recommendations${categories.length ? `?categories=${categories.join(',')}` : ''}`, options);
-export const getEpigeneticCompliance = (days = 30) =>
-  request(`/meatspace/genome/epigenetic/compliance?days=${days}`);
+export const getEpigeneticCompliance = (days = 30, options) =>
+  request(`/meatspace/genome/epigenetic/compliance?days=${days}`, options);
 export const addEpigeneticIntervention = (data) => request('/meatspace/genome/epigenetic', {
   method: 'POST',
   body: JSON.stringify(data)
@@ -66,7 +66,7 @@ export const setMeatspaceBirthDate = (birthDate) => request('/meatspace/birth-da
   method: 'PUT',
   body: JSON.stringify({ birthDate })
 });
-export const getDeathClock = () => request('/meatspace/death-clock');
+export const getDeathClock = (options) => request('/meatspace/death-clock', options);
 export const getMeatspaceLoggingStats = (options = {}) => request('/meatspace/logging-stats', options);
 export const getAlcoholSummary = (options = {}) => request('/meatspace/alcohol', options);
 export const getDailyAlcohol = (from, to, options = {}) => {
@@ -175,7 +175,7 @@ export const removeEyeExam = (id) => request(`/meatspace/eyes/${encodeURICompone
 });
 
 // MeatSpace - POST (Power On Self Test)
-export const getPostConfig = () => request('/meatspace/post/config');
+export const getPostConfig = (options) => request('/meatspace/post/config', options);
 export const getPostBenchmarkProtocol = (options = {}) => request('/meatspace/post/benchmark/protocol', options);
 // `options` lets a caller that owns its own error UI pass `{ silent: true }` so
 // the failure only toasts once (see AGENTS.md's silent-vs-toasting convention).
@@ -201,7 +201,7 @@ export const getPostProgress = (days, options = {}) => request(
   `/meatspace/post/progress${days != null ? `?days=${days}` : ''}`,
   options
 );
-export const getPostAdaptivePreview = () => request('/meatspace/post/adaptive-preview');
+export const getPostAdaptivePreview = (options) => request('/meatspace/post/adaptive-preview', options);
 // Mastered-but-inactive skills due for a maintenance review (issue #2096). The
 // launcher mixes these into a Quick session as labeled review reps. Silent — the
 // caller degrades to a normal Quick session if this fails.
@@ -215,8 +215,8 @@ export const getPostRecommendations = (limit, options = {}) => request(
   `/meatspace/post/recommendations${limit != null ? `?limit=${limit}` : ''}`,
   { silent: true, ...options }
 ).then(result => ({ ...result, recommendations: result.dailyRecommendations ?? result.recommendations }));
-export const getPostMultiplicationProgress = () => request('/meatspace/post/multiplication-progress');
-export const getPostPowersProgress = () => request('/meatspace/post/powers-progress');
+export const getPostMultiplicationProgress = (options) => request('/meatspace/post/multiplication-progress', options);
+export const getPostPowersProgress = (options) => request('/meatspace/post/powers-progress', options);
 // `options` so a caller with its own catch can pass `{ silent: true }` and not
 // double-report — both current callers fetch this in the background.
 export const getPostCognitiveProgress = (options) => request('/meatspace/post/cognitive-progress', options);
@@ -240,7 +240,7 @@ export const evaluateRhetoricAttempt = (data, options = {}) => request('/meatspa
   body: JSON.stringify(data),
   ...options
 });
-export const getPostDrillCacheStatus = () => request('/meatspace/post/drill-cache/status');
+export const getPostDrillCacheStatus = (options) => request('/meatspace/post/drill-cache/status', options);
 export const fillPostDrillCache = (types, providerId, model) => request('/meatspace/post/drill-cache/fill', {
   method: 'POST',
   body: JSON.stringify({ ...(types && { types }), ...(providerId && { providerId }), ...(model && { model }) })
@@ -248,7 +248,7 @@ export const fillPostDrillCache = (types, providerId, model) => request('/meatsp
 
 // MeatSpace - POST Memory Builder
 export const getMemoryItems = (options = {}) => request('/meatspace/post/memory-items', options);
-export const getMemoryItem = (id) => request(`/meatspace/post/memory-items/${id}`);
+export const getMemoryItem = (id, options) => request(`/meatspace/post/memory-items/${id}`, { ...options, method: 'GET' });
 export const createMemoryItem = (data) => request('/meatspace/post/memory-items', {
   method: 'POST',
   body: JSON.stringify(data)
@@ -265,7 +265,7 @@ export const attestMemoryMastery = (id, options = {}) => request(`/meatspace/pos
   body: JSON.stringify({ acknowledged: true }),
   ...options
 });
-export const getMemoryMastery = (id) => request(`/meatspace/post/memory-items/${id}/mastery`);
+export const getMemoryMastery = (id, options) => request(`/meatspace/post/memory-items/${id}/mastery`, options);
 export const getChunkMastery = (id, options = {}) => request(`/meatspace/post/memory-items/${id}/chunk-mastery`, options);
 
 // MeatSpace - POST Training Log
@@ -279,7 +279,7 @@ export const submitTrainingRun = (data, options = {}) => request('/meatspace/pos
   body: JSON.stringify(data),
   ...options
 });
-export const getTrainingStats = (days) => request(`/meatspace/post/training/stats${days != null ? `?days=${days}` : ''}`);
+export const getTrainingStats = (days, options) => request(`/meatspace/post/training/stats${days != null ? `?days=${days}` : ''}`, options);
 
 // MeatSpace - POST Morse Trainer progress (server-side Koch level, round history,
 // accuracy/WPM trends, per-character confusion matrix). Callers own their error
@@ -300,7 +300,7 @@ export const updateMorseLevel = (data, options = {}) => request('/meatspace/post
 });
 
 // Life Calendar
-export const getLifeCalendar = () => request('/meatspace/calendar');
+export const getLifeCalendar = (options) => request('/meatspace/calendar', options);
 export const getActivities = (options = {}) => request('/meatspace/activities', options);
 export const addActivity = (data) => request('/meatspace/activities', {
   method: 'POST', body: JSON.stringify(data)

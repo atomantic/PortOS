@@ -53,8 +53,8 @@ export const getAgentRelevantPosts = ({ agentId, accountId, maxResults }) => {
   return request(`/agents/tools/relevant-posts?${params}`);
 };
 export const getAgentSubmolts = (accountId, options = {}) => request(`/agents/tools/submolts?accountId=${accountId}`, options);
-export const getAgentPost = (accountId, postId) => request(`/agents/tools/post/${postId}?accountId=${accountId}`);
-export const getAgentRateLimits = (accountId) => request(`/agents/tools/rate-limits?accountId=${accountId}`);
+export const getAgentPost = (accountId, postId, options) => request(`/agents/tools/post/${postId}?accountId=${accountId}`, options);
+export const getAgentRateLimits = (accountId, options) => request(`/agents/tools/rate-limits?accountId=${accountId}`, options);
 export const getAgentPublished = ({ agentId, accountId, days = 7 }, options = {}) =>
   request(`/agents/tools/published?agentId=${agentId}&accountId=${accountId}&days=${days}`, options);
 export const checkAgentPosts = ({ agentId, accountId, days, maxReplies, maxUpvotes }) =>
@@ -72,10 +72,10 @@ export const moltworldExplore = ({ accountId, agentId, x, y, thinking }) =>
     method: 'POST',
     body: JSON.stringify({ accountId, agentId, x, y, thinking })
   });
-export const moltworldStatus = (accountId) =>
-  request(`/agents/tools/moltworld/status?accountId=${accountId}`);
-export const moltworldRateLimits = (accountId) =>
-  request(`/agents/tools/moltworld/rate-limits?accountId=${accountId}`);
+export const moltworldStatus = (accountId, options) =>
+  request(`/agents/tools/moltworld/status?accountId=${accountId}`, options);
+export const moltworldRateLimits = (accountId, options) =>
+  request(`/agents/tools/moltworld/rate-limits?accountId=${accountId}`, options);
 export const moltworldThink = ({ accountId, agentId, thought }) =>
   request('/agents/tools/moltworld/think', {
     method: 'POST',

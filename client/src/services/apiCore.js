@@ -207,7 +207,7 @@ export const queryString = (params = {}) => {
   return encoded ? `?${encoded}` : '';
 };
 
-export const search = (q) => request(`/search?q=${encodeURIComponent(q)}`);
+export const search = (q, options) => request(`/search?q=${encodeURIComponent(q)}`, options);
 
 // Default export for simplified imports
 export default {

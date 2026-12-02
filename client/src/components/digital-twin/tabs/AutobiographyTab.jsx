@@ -107,13 +107,13 @@ export default function AutobiographyTab({ onRefresh }) {
   // Stats and config are single objects, not lists: a failed read stays `null`
   // (absent), which hides their panels rather than rendering a wrong value.
   const refreshStats = useCallback(async () => {
-    setStats(await getAutobiographyStats().catch(() => null));
+    setStats(await getAutobiographyStats({ silent: true }).catch(() => null));
   }, []);
 
   const loadMeta = useCallback(async () => {
     const [statsData, configData] = await Promise.all([
-      getAutobiographyStats().catch(() => null),
-      getAutobiographyConfig().catch(() => null)
+      getAutobiographyStats({ silent: true }).catch(() => null),
+      getAutobiographyConfig({ silent: true }).catch(() => null)
     ]);
     setStats(statsData);
     setConfig(configData);
@@ -147,7 +147,7 @@ export default function AutobiographyTab({ onRefresh }) {
   };
 
   const loadPromptById = async (promptId) => {
-    const prompt = await getAutobiographyPromptById(promptId).catch(() => null);
+    const prompt = await getAutobiographyPromptById(promptId, { silent: true }).catch(() => null);
     if (prompt) beginWriting(prompt);
   };
 
@@ -177,7 +177,7 @@ export default function AutobiographyTab({ onRefresh }) {
   };
 
   const skipPrompt = async () => {
-    const prompt = await getAutobiographyPrompt(currentPrompt?.id).catch(() => null);
+    const prompt = await getAutobiographyPrompt(currentPrompt?.id, { silent: true }).catch(() => null);
     if (prompt && prompt.id !== currentPrompt?.id) {
       setCurrentPrompt(prompt);
       setStoryContent('');

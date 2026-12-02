@@ -523,7 +523,7 @@ export default function MorseTrainer({ mode = null, onSelectMode, onExitMode, on
   // counts, so morseAccuracy is a session-count-weighted average across the
   // morse-copy/morse-head-copy/morse-send buckets — not a true question-level average.
   const refreshTrainingStats = useCallback(() => {
-    getTrainingStats(30)
+    getTrainingStats(30, { silent: true })
       .then((stats) => {
         const morseEntries = Object.entries(stats?.byDrill || {}).filter(([key]) => key.startsWith(`${TRAINING_MODULE}:`));
         const morseSessions = morseEntries.reduce((sum, [, d]) => sum + (d.practiceCount || 0), 0);

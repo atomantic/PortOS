@@ -720,7 +720,7 @@ describe('NotesTab URL state and unavailable reads', () => {
     api.getNotesVaultTags.mockRejectedValueOnce(new Error('tags unavailable'));
     await renderTab();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Tags' })); });
-    expect(api.getNotesVaultTags).toHaveBeenCalledWith('vault-1');
+    expect(api.getNotesVaultTags).toHaveBeenCalledWith('vault-1', { silent: true });
   });
 
   it('keeps a failed note deep link open for retry instead of showing blank content', async () => {

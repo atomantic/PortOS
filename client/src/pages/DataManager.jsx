@@ -587,7 +587,7 @@ export default function DataManager() {
 
   const loadDetail = async (key) => {
     const token = (detailRequestRef.current += 1);
-    const d = await getDataCategory(key).catch(() => null);
+    const d = await getDataCategory(key, { silent: true }).catch(() => null);
     if (detailRequestRef.current !== token || expandedCatRef.current !== key) return;
     setDetail(d);
   };

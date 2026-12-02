@@ -544,7 +544,7 @@ export default function FableLoomStory({ view = 'graph' }) {
   const handleRewritten = async ({ refetch = true } = {}) => {
     if (nodeId) navigate(episodePath(episodeId, null) + (playOpen ? '?play=1' : ''));
     if (!refetch) return;
-    const fresh = await getLoom(loomId).catch(() => null);
+    const fresh = await getLoom(loomId, { silent: true }).catch(() => null);
     applyLoomUpdate(fresh);
   };
 

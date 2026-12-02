@@ -130,7 +130,7 @@ export default function Review() {
   const { data: counts } = useSocketResource(() => getReviewCounts({ silent: true }), { events: REVIEW_ITEM_EVENTS });
 
   useEffect(() => {
-    getReviewBriefing().catch(() => null).then(setBriefing);
+    getReviewBriefing({ silent: true }).catch(() => null).then(setBriefing);
   }, []);
 
   const handleCreateTodo = useSingleFlight(async (e) => {

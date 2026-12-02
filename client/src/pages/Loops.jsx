@@ -380,7 +380,7 @@ function LoopsContent() {
 
   useEffect(() => {
     let active = true;
-    getLoopProviders().then(data => {
+    getLoopProviders({ silent: true }).then(data => {
       if (active) setProviders(data.providers || []);
     }).catch(() => {});
     return () => { active = false; };

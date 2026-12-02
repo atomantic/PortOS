@@ -76,7 +76,7 @@ export default function ReferenceReposPanel({ appId, appName }) {
   const [fetchError, setFetchError] = useState(null);
   const loadRefs = useCallback(async () => {
     setRefreshing(true);
-    const res = await listReferenceRepos(appId).catch((e) => ({ __error: e?.message || 'Failed to load references' }));
+    const res = await listReferenceRepos(appId, { silent: true }).catch((e) => ({ __error: e?.message || 'Failed to load references' }));
     if (res && res.__error) {
       setFetchError(res.__error);
     } else {

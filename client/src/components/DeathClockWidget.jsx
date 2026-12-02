@@ -9,7 +9,7 @@ export default function DeathClockWidget() {
   const [loaded, setLoaded] = useState(false);
 
   const fetchData = useCallback(async () => {
-    const data = await getDeathClock().catch(() => null);
+    const data = await getDeathClock({ silent: true }).catch(() => null);
     setDeathData(data);
     setLoaded(true);
   }, []);

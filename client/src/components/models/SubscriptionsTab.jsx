@@ -214,7 +214,7 @@ export default function SubscriptionsTab() {
 
   const loadSavings = useCallback(async () => {
     const isCurrent = beginSavingsLoad();
-    const data = await getUsage({ period }).catch(() => null);
+    const data = await getUsage({ period }, { silent: true }).catch(() => null);
     if (!isCurrent()) return;
     setSavings(data?.subscriptionSavings ?? null);
   }, [period, beginSavingsLoad]);

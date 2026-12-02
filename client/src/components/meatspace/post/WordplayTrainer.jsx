@@ -1,3 +1,4 @@
+import ListLoadError from '../../ui/ListLoadError';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { ArrowLeft, Link, Puzzle, BookOpen, Shuffle, CheckCircle, XCircle, ChevronRight, Sparkles } from '../../icons';
 import {
@@ -69,7 +70,32 @@ export const GAME_MODES = [
   },
 ];
 
-export default function WordplayTrainer({ onBack, onContinue, config, onConfigUpdate, mode = null, onSelectMode, onExitMode }) {
+export default function WordplayTrainer(props) {
+  const [cacheStatus, setCacheStatus] = useState(null);
+  const [cacheError, setCacheError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setCacheError(null);
+    getPostDrillCacheStatus({ silent: true }).then(status => {
+      if (active) setCacheStatus(status);
+    }).catch(error => {
+      if (active) {
+        setCacheError(error);
+        setCacheStatus(previous => previous ?? {});
+      }
+    });
+    return () => { active = false; };
+  }, [attempt]);
+  return (
+    <>
+      {cacheError && <ListLoadError what="wordplay drill availability" error={cacheError} onRetry={() => setAttempt(value => value + 1)} />}
+      <WordplayPractice {...props} cacheStatus={cacheStatus} />
+    </>
+  );
+}
+
+function WordplayPractice({ onBack, onContinue, config, onConfigUpdate, mode = null, onSelectMode, onExitMode, cacheStatus }) {
   // Selected mode is driven by the `/post/wordplay/:mode` URL param (source of
   // truth), not local state — deep-linkable and refresh-safe like MorseTrainer.
   // An unknown segment degrades to the mode grid instead of a blank screen.
@@ -104,17 +130,12 @@ export default function WordplayTrainer({ onBack, onContinue, config, onConfigUp
   // for provider/model + explicit consent before any bulk generation runs.
   // Modes primed this session (either filled or explicitly skipped) don't
   // re-prompt even if the server-side count is still catching up.
-  const [cacheStatus, setCacheStatus] = useState(null);
   const [primedModes, setPrimedModes] = useState(() => new Set());
   const [pendingMode, setPendingMode] = useState(null);
   const {
     providers, selectedProviderId: fillProviderId, selectedModel: fillModel,
     availableModels: fillModels, setSelectedProviderId: setFillProviderId, setSelectedModel: setFillModel,
   } = useProviderModels({ filter: enabledApiProviderFilter, allowDefault: true, silent: true });
-
-  useEffect(() => {
-    getPostDrillCacheStatus().then(setCacheStatus).catch(() => setCacheStatus({}));
-  }, []);
 
   // providers loads asynchronously (useProviderModels' mount-time fetch). If
   // the user opens the consent modal before it resolves, startMode's one-shot

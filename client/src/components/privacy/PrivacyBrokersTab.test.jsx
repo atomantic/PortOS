@@ -169,7 +169,7 @@ describe('PrivacyBrokersTab', () => {
     // decrypts the links for the one open case.
     const link = await screen.findByRole('link', { name: /spokeo\.example\/p\/example/ });
     expect(link.getAttribute('href')).toBe('https://spokeo.example/p/example');
-    expect(getPrivacyCaseEvidence).toHaveBeenCalledWith('c1');
+    expect(getPrivacyCaseEvidence).toHaveBeenCalledWith('c1', { silent: true });
     fireEvent.click(screen.getByRole('button', { name: /erase identity evidence/i }));
     fireEvent.click(screen.getByRole('button', { name: /^erase$/i }));
     await waitFor(() => expect(erasePrivacyCaseEvidence).toHaveBeenCalledWith('c1', expect.anything()));

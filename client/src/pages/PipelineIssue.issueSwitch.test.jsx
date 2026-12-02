@@ -175,7 +175,7 @@ describe('PipelineIssue across an issue switch', () => {
       progress.closed = true;
       await act(() => router.navigate('/pipeline/issues/issue-a/prose'));
       await vi.waitFor(() => expect(autoRunButton()).toBeEnabled());
-      await vi.waitFor(() => expect(getPipelineIssue).toHaveBeenCalledWith('issue-a'));
+      await vi.waitFor(() => expect(getPipelineIssue).toHaveBeenCalledWith('issue-a', { silent: true }));
     });
 
     it('does not refetch for a stale terminal frame retained from the previous issue', async () => {

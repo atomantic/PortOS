@@ -230,7 +230,7 @@ export default function DailyLogTab() {
   }, [mountedRef]);
 
   const loadHistory = useCallback(async () => {
-    const res = await listDailyLogs({ limit: 60 }).catch(() => null);
+    const res = await listDailyLogs({ limit: 60, silent: true }).catch(() => null);
     if (!Array.isArray(res?.records)) {
       // Keep any already-loaded list; only the status flips.
       setHistoryStatus('error');
@@ -242,8 +242,8 @@ export default function DailyLogTab() {
 
   const loadSettings = useCallback(async () => {
     const [s, d, p] = await Promise.all([
-      getDailyLogSettings().catch(() => null),
-      getActivityDigestSettings().catch(() => null),
+      getDailyLogSettings({ silent: true }).catch(() => null),
+      getActivityDigestSettings({ silent: true }).catch(() => null),
       getProviders({ silent: true }).catch(() => null),
     ]);
     if (s) setSettings(s);

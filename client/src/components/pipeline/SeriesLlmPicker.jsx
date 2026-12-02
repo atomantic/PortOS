@@ -17,7 +17,7 @@ export default function SeriesLlmPicker({ series, onSeriesUpdate, disabled = fal
   const [activeProviderId, setActiveProviderId] = useState(null);
 
   useEffect(() => {
-    getProviders()
+    getProviders({ silent: true })
       .then((data) => {
         setProviders(data?.providers || []);
         setActiveProviderId(data?.activeProvider || null);

@@ -172,7 +172,7 @@ describe('PullRequestsTab', () => {
     await renderTab();
 
     expect(await screen.findByText('Fix the save path')).toBeInTheDocument();
-    expect(getAppPullRequests).toHaveBeenCalledWith('app-1');
+    expect(getAppPullRequests).toHaveBeenCalledWith('app-1', { silent: true });
     expect(screen.getByText('#17')).toBeInTheDocument();
     expect(screen.getByText('Changes requested')).toBeInTheDocument();
     expect(screen.getByText('Checks passing')).toBeInTheDocument();

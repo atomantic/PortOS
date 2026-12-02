@@ -170,7 +170,7 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
     // NAV_COMMANDS is already bundled by App/Layout; request only server-side
     // palette actions over HTTP (`actionsOnly: true`). If a response (e.g. a
     // test fixture) includes `nav`, honour it; otherwise use `BUNDLED_NAV`.
-    getPaletteManifest({ actionsOnly: true })
+    getPaletteManifest({ actionsOnly: true, silent: true })
       .catch(() => { fetchOk = false; return { actions: [] }; })
       .then((data) => {
         if (cancelled) return;
@@ -190,7 +190,7 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
     if (!open) return;
     let cancelled = false;
     let fetchOk = true;
-    getDashboardLayouts()
+    getDashboardLayouts({ silent: true })
       .catch(() => { fetchOk = false; return { layouts: [] }; })
       .then((dashboards) => {
         if (cancelled) return;
@@ -230,7 +230,7 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
     // (or flip loading off) after the user has typed on.
     let cancelled = false;
     const timer = setTimeout(() => {
-      search(query)
+      search(query, { silent: true })
         .then((data) => {
           if (cancelled) return;
           setSearchResults(data?.sources ?? []);

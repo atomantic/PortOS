@@ -59,7 +59,7 @@ export default function PolishPanel({ work, dirty, blocked = false, onBusyChange
   useEffect(() => {
     let live = true;
     setSseUrl(null);
-    getWritersRoomPolishStatus(work.id)
+    getWritersRoomPolishStatus(work.id, { silent: true })
       .then((s) => { if (s?.active && live && mountedRef.current) setSseUrl(`/api/writers-room/works/${encodeURIComponent(work.id)}/polish/progress`); })
       .catch(() => {});
     return () => { live = false; };

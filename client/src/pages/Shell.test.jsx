@@ -62,6 +62,15 @@ describe('Shell page source routing (#8114)', () => {
     expect(mocks.iterm).not.toHaveBeenCalled();
   });
 
+  it('offers an inline retry when app folders fail to load', async () => {
+    getApps.mockRejectedValueOnce(new Error('Apps unavailable'));
+    renderAt('/shell');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load app folders');
+    expect(getApps).toHaveBeenLastCalledWith({ silent: true });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('renders only the iTerm2 view at /shell/iterm/:itermSessionId', () => {
     renderAt('/shell/iterm/iterm-EXAMPLE');
     expect(mocks.iterm).toHaveBeenCalledWith(expect.objectContaining({ itermSessionId: 'iterm-EXAMPLE' }));

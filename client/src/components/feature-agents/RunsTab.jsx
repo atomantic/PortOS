@@ -18,7 +18,7 @@ export default function RunsTab({ agent }) {
     setRuns([]);
     setExpanded({});
     setLoading(true);
-    getFeatureAgentRuns(agent.id, 50).then(data => {
+    getFeatureAgentRuns(agent.id, 50, { silent: true }).then(data => {
       if (cancelled) return;
       setRuns(data || []);
       setLoading(false);
