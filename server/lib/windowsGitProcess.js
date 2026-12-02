@@ -13,7 +13,7 @@
  */
 
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { readFileSync, rmSync } from 'node:fs';
+import { readFileSync, renameSync, rmSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { randomUUID } from 'node:crypto';
@@ -49,7 +49,7 @@ export function windowsGitFailureMetadata(error) {
   }
   if (error.startupPhase.startsWith('compiler-') && compilerStageValues.has(error.compilerStage)) {
     result.compilerStage = error.compilerStage;
-    for (const field of ['compilerElapsedMs', 'compilerScriptStartMs', 'compilerScriptMs']) {
+    for (const field of ['compilerElapsedMs', 'compilerScriptStartMs', 'compilerScriptMs', 'compilerAddTypeMs']) {
       if (boundedMilliseconds(error[field])) result[field] = error[field];
     }
   }
@@ -74,10 +74,12 @@ function compilerProgress(directory) {
       if (bytes.length > 256) return result;
       try {
         const frame = JSON.parse(bytes.toString('utf8'));
-        if (Object.keys(frame).length !== 3 || !compilerStages.includes(frame.stage)
+        const hasAddTypeTime = frame.stage === 'add-type-complete' && boundedMilliseconds(frame.addTypeMs);
+        if (Object.keys(frame).length !== (hasAddTypeTime ? 4 : 3) || !compilerStages.includes(frame.stage)
           || !boundedMilliseconds(frame.elapsedMs) || !Number.isSafeInteger(frame.startedAt)) return result;
         result.compilerStage = frame.stage;
         result.compilerScriptMs = frame.elapsedMs;
+        if (hasAddTypeTime) result.compilerAddTypeMs = frame.addTypeMs;
         const scriptStartMs = frame.startedAt - wallStarted;
         // Wall-clock movement makes this interval inconclusive, not zero.
         if (boundedMilliseconds(scriptStartMs)) result.compilerScriptStartMs = scriptStartMs;
@@ -99,14 +101,26 @@ function supervisor() {
       state.directory = directory;
       const executable = join(directory, 'supervisor.exe');
       const source = join(directory, 'supervisor.cs');
+      const pendingSource = join(directory, 'pending-supervisor.cs');
       // Snapshot compiler input before asynchronous launch. The explicit read
       // also keeps native source bytes in the test memo's dependency keys.
-      await writeFile(source, await readFile(new URL('./windowsGitSupervisor.cs', import.meta.url)));
+      await writeFile(pendingSource, await readFile(new URL('./windowsGitSupervisor.cs', import.meta.url)));
       const { windowsPowerShell51Path, findCommandOnPath } = await import('./processEnv.js');
       const quote = value => `'${value.replaceAll("'", "''")}'`;
       const progress = compilerProgress(directory);
-      const phase = stage => `try { [IO.File]::WriteAllText(${quote(progress.file)}, ('{"stage":"${stage}","elapsedMs":' + $portosCompilerClock.ElapsedMilliseconds + ',"startedAt":' + $portosCompilerStarted + '}')); } catch {};`;
-      const script = `$ErrorActionPreference='Stop'; try { $portosCompilerStarted=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); $portosCompilerClock=[Diagnostics.Stopwatch]::StartNew(); } catch {}; ${phase('powershell-ready')} ${phase('add-type-start')} Add-Type -Path ${quote(source)} -ReferencedAssemblies System.Web.Extensions -OutputAssembly ${quote(executable)} -OutputType ConsoleApplication; ${phase('add-type-complete')}`;
+      const phase = (stage, extra = '') => `try { [IO.File]::WriteAllText(${quote(progress.file)}, ('{"stage":"${stage}","elapsedMs":' + $portosCompilerClock.ElapsedMilliseconds + ',"startedAt":' + $portosCompilerStarted ${extra} + '}')); } catch {};`;
+      const script = [
+        "$ErrorActionPreference='Stop';",
+        'try { $portosCompilerStarted=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); $portosCompilerClock=[Diagnostics.Stopwatch]::StartNew(); } catch {};',
+        phase('powershell-ready'),
+        // Only one move from pendingSource can win. If timeout revokes it first,
+        // this terminating error prevents Add-Type from launching any compiler.
+        `[IO.File]::Move(${quote(pendingSource)}, ${quote(source)});`,
+        phase('add-type-start'),
+        '$portosAddTypeStartMs=$portosCompilerClock.ElapsedMilliseconds;',
+        `Add-Type -Path ${quote(source)} -ReferencedAssemblies System.Web.Extensions -OutputAssembly ${quote(executable)} -OutputType ConsoleApplication;`,
+        phase('add-type-complete', `+ ',"addTypeMs":' + ($portosCompilerClock.ElapsedMilliseconds - $portosAddTypeStartMs)`),
+      ].join(' ');
       await new Promise((resolve, reject) => {
         let compiler;
         try {
@@ -114,17 +128,29 @@ function supervisor() {
             ['-NoProfile', '-NonInteractive', '-Command', script], { cwd: directory, stdio: 'ignore' });
         } catch (error) { reject(unavailable('compiler-spawn', { spawnErrorCode: error.code, ...progress.metadata() })); return; }
         const timer = setTimeout(() => {
-          // Killing PowerShell is not proof its compiler descendants released
-          // the private inputs. Keep that resource obligation through teardown.
+          reject(unavailable('compiler-timeout', progress.metadata()));
           state.held = true;
           state.holdReasons.add('compiler-unconfirmed');
-          try { compiler.kill(); } catch { /* report unavailable without launching Git */ }
-          reject(unavailable('compiler-timeout', progress.metadata()));
+          try {
+            renameSync(pendingSource, join(directory, 'cancelled-supervisor.cs'));
+            // With Add-Type excluded, closing the owned PowerShell process is
+            // sufficient. A kill request alone never proves its exit.
+            state.compilerSettlement = new Promise(settled => compiler.once('close', (code, signal) => {
+              if (Number.isInteger(code) || signal) {
+                state.holdReasons.delete('compiler-unconfirmed');
+                state.held = state.holdReasons.size > 0;
+                // A late close lets fixture teardown retry a previously absorbed hold.
+                delete globalThis[absorbedCompilerCleanup];
+              }
+              settled();
+            }));
+          } catch { /* Add-Type may have launched descendants; retain the hold. */ }
+          try { compiler.kill(); } catch { /* retain the hold until exit is observed */ }
         }, WINDOWS_GIT_COMPILER_BUDGET_MS);
         compiler.once('error', error => { clearTimeout(timer); reject(unavailable('compiler-spawn', { spawnErrorCode: error.code, ...progress.metadata() })); });
         compiler.once('close', code => { clearTimeout(timer); code === 0 ? resolve() : reject(unavailable('compiler-exit', { compilerExitCode: code, ...progress.metadata() })); });
       });
-      return { directory, executable, state, findCommandOnPath };
+      return { directory, executable, state, findCommandOnPath, progress };
     })().catch(error => { throw unavailable(error?.startupPhase ?? 'compiler-setup', error); });
   }
   const exitKey = Symbol.for('portos.windowsGitSupervisorExit');
@@ -160,6 +186,7 @@ async function cleanupSupervisor(state) {
       if (!drained) throw held(new Set(['work-unconfirmed']));
     }
     await stopBroker(state);
+    if (state.compilerSettlement) await Promise.race([state.compilerSettlement, deadline]);
     if (state.held) throw held(state.holdReasons);
     if (state.directory) await rm(state.directory, { recursive: true, force: true });
     if (process[compilerKey] === state) delete process[compilerKey];

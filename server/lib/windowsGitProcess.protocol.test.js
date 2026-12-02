@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
+import { renameSync } from 'node:fs';
 import { access, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
@@ -9,20 +10,21 @@ vi.mock('./processEnv.js', () => ({ windowsPowerShell51Path: () => 'fixture-comp
 import { spawn } from './childProcess.js';
 import { findCommandOnPath } from './processEnv.js';
 import { assertGitWorkSettled, execGit, withGitMutationLifetime } from './execGit.js';
-import { WINDOWS_GIT_COMPILER_BUDGET_MS } from './windowsGitProcess.js';
+import { releaseWindowsGitSupervisorForTests, WINDOWS_GIT_COMPILER_BUDGET_MS } from './windowsGitProcess.js';
 
 const key = Symbol.for('portos.windowsGitSupervisor');
-let broker, compiler, requests, startupFailure;
+let broker, compiler, requests, startupFailure, platform;
 const privateError = code => Object.assign(new Error('synthetic-private-credentials-and-argv'), {
   code, path: '/synthetic-private-path', stderr: 'synthetic-private-compiler-output',
   startupPhase: 'synthetic-private-phase', compilerExitCode: 'synthetic-private-code',
 });
-describe.skipIf(process.platform !== 'win32')('Windows Git broker failure containment', () => {
+describe('Windows Git broker failure containment', () => {
   beforeEach(() => {
+    platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32');
     expect(process[key]).toBeUndefined();
     requests = []; broker = null; compiler = null; startupFailure = null;
     findCommandOnPath.mockReset().mockReturnValue('fixture-git');
-    spawn.mockImplementation(command => {
+    spawn.mockImplementation((command, _args, { cwd }) => {
       if (startupFailure === `${command === 'fixture-compiler' ? 'compiler' : 'broker'}-spawn-sync`) throw privateError('EACCES');
       const child = new EventEmitter();
       child.kill = vi.fn(() => { queueMicrotask(() => child.emit('close', 1)); return true; });
@@ -30,6 +32,11 @@ describe.skipIf(process.platform !== 'win32')('Windows Git broker failure contai
         compiler = child;
         queueMicrotask(() => {
           if (startupFailure === 'compiler-timeout') return;
+          if (startupFailure === 'compiler-active-timeout') {
+            // Simulate the atomic move before Add-Type, independent of receipt publication.
+            renameSync(join(cwd, 'pending-supervisor.cs'), join(cwd, 'supervisor.cs'));
+            return;
+          }
           if (startupFailure === 'compiler-spawn') child.emit('error', privateError('ENOENT'));
           else if (startupFailure === 'compiler-spawn-private') child.emit('error', privateError('synthetic-private-code'));
           else child.emit('close', startupFailure === 'compiler-exit' ? 23 : 0);
@@ -53,6 +60,7 @@ describe.skipIf(process.platform !== 'win32')('Windows Git broker failure contai
     });
   });
   afterEach(async () => {
+    platform.mockRestore();
     vi.useRealTimers();
     const state = process[key];
     // Every process in this suite is an EventEmitter double. Remove only its
@@ -106,26 +114,55 @@ describe.skipIf(process.platform !== 'win32')('Windows Git broker failure contai
     expect(requests).toEqual([]);
     expect((phase === 'compiler-timeout' ? compiler : broker).kill).toHaveBeenCalledOnce();
     if (phase === 'compiler-timeout') {
-      await expect(globalThis.__portosGitSupervisorCleanup()).rejects.toMatchObject({
-        code: 'GIT_SETTLEMENT_HELD', settlementReasons: ['compiler-unconfirmed'],
-      });
-      await expect(access(process[key].directory)).resolves.toBeUndefined();
-    } else await globalThis.__portosGitSupervisorCleanup();
+      expect(await failure).toMatchObject({ compilerStage: 'unobserved', compilerElapsedMs: expect.any(Number) });
+    }
+    const { directory } = process[key];
+    await globalThis.__portosGitSupervisorCleanup();
+    await expect(access(directory)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('holds a revoked compiler input until the PowerShell handle confirms exit', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    startupFailure = 'compiler-timeout';
+    const outcome = execGit(['status'], '/synthetic-compiler-no-close').catch(error => error);
+    await vi.waitFor(() => expect(compiler).not.toBeNull());
+    compiler.kill.mockReturnValue(true);
+    const { directory } = process[key];
+    await vi.advanceTimersByTimeAsync(WINDOWS_GIT_COMPILER_BUDGET_MS);
+    expect(await outcome).toMatchObject({ code: 'GIT_CONTAINMENT_UNAVAILABLE', startupPhase: 'compiler-timeout',
+      compilerStage: 'unobserved', compilerElapsedMs: expect.any(Number) });
+    const cleanup = globalThis.__portosGitSupervisorCleanup().catch(error => error);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await cleanup).toMatchObject({ code: 'GIT_SETTLEMENT_HELD', settlementReasons: ['compiler-unconfirmed'] });
+    await expect(access(directory)).resolves.toBeUndefined();
+    const released = releaseWindowsGitSupervisorForTests();
+    await vi.advanceTimersByTimeAsync(5000);
+    await released;
+    compiler.emit('close', null, 'SIGTERM');
+    await releaseWindowsGitSupervisorForTests();
+    await expect(access(directory)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(requests).toEqual([]);
   });
 
   it.each(['add-type-start', 'add-type-complete'])('retains the observed %s phase through the public timeout boundary', async stage => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    startupFailure = 'compiler-timeout';
+    startupFailure = 'compiler-active-timeout';
     const outcome = execGit(['status'], '/synthetic-compiler-progress').catch(error => error);
     await vi.waitFor(() => expect(compiler).not.toBeNull());
-    await writeFile(join(process[key].directory, 'compiler-progress.json'), JSON.stringify({
-      stage, elapsedMs: 73, startedAt: Date.now(),
+    const { directory } = process[key];
+    await writeFile(join(directory, 'compiler-progress.json'), JSON.stringify({
+      stage, elapsedMs: 73, startedAt: Date.now(), ...(stage === 'add-type-complete' ? { addTypeMs: 61 } : {}),
     }));
     await vi.advanceTimersByTimeAsync(WINDOWS_GIT_COMPILER_BUDGET_MS);
     const failure = await outcome;
     expect(failure).toMatchObject({ code: 'GIT_CONTAINMENT_UNAVAILABLE', startupPhase: 'compiler-timeout',
       compilerStage: stage, compilerScriptMs: 73, compilerScriptStartMs: expect.any(Number), compilerElapsedMs: expect.any(Number) });
-    expect(Object.keys(failure).sort()).toEqual(['code', 'startupPhase', 'compilerStage', 'compilerScriptMs', 'compilerScriptStartMs', 'compilerElapsedMs'].sort());
+    const timingFields = ['compilerScriptMs', 'compilerScriptStartMs', 'compilerElapsedMs'];
+    if (stage === 'add-type-complete') {
+      expect(failure.compilerAddTypeMs).toBe(61);
+      timingFields.push('compilerAddTypeMs');
+    }
+    expect(Object.keys(failure).sort()).toEqual(['code', 'startupPhase', 'compilerStage', ...timingFields].sort());
     expect(requests).toEqual([]);
     await expect(globalThis.__portosGitSupervisorCleanup()).rejects.toMatchObject({
       code: 'GIT_SETTLEMENT_HELD', settlementReasons: ['compiler-unconfirmed'],
@@ -134,19 +171,21 @@ describe.skipIf(process.platform !== 'win32')('Windows Git broker failure contai
   });
 
   it.each([
+    null,
     '{"stage":"synthetic-private-incomplete',
     JSON.stringify({ stage: 'synthetic-private-stage', elapsedMs: 3, startedAt: 0 }),
     'synthetic-private-output'.repeat(20),
   ])('keeps an incomplete or invalid compiler receipt inconclusive and private', async receipt => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    startupFailure = 'compiler-timeout';
+    startupFailure = 'compiler-active-timeout';
     const outcome = execGit(['status'], '/synthetic-compiler-invalid-progress').catch(error => error);
     await vi.waitFor(() => expect(compiler).not.toBeNull());
-    await writeFile(join(process[key].directory, 'compiler-progress.json'), receipt);
+    const { directory } = process[key];
+    if (receipt !== null) await writeFile(join(directory, 'compiler-progress.json'), receipt);
     await vi.advanceTimersByTimeAsync(WINDOWS_GIT_COMPILER_BUDGET_MS);
     const failure = await outcome;
     expect(failure).toMatchObject({ code: 'GIT_CONTAINMENT_UNAVAILABLE', startupPhase: 'compiler-timeout',
-      compilerStage: 'unconfirmed-progress', compilerElapsedMs: expect.any(Number) });
+      compilerStage: receipt === null ? 'unobserved' : 'unconfirmed-progress', compilerElapsedMs: expect.any(Number) });
     expect(Object.keys(failure).sort()).toEqual(['code', 'startupPhase', 'compilerStage', 'compilerElapsedMs'].sort());
     expect(`${failure.message} ${JSON.stringify(failure)}`).not.toMatch(/synthetic|private|startedAt/);
     expect(requests).toEqual([]);
