@@ -16,7 +16,7 @@ import { describe, it, expect } from 'vitest';
 import { readdirSync } from 'fs';
 import { dirname, join, relative, resolve, sep } from 'path';
 import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
-import { moduleSpecifiers } from '../../../../scripts/lib/moduleGraph.js';
+import { moduleImports } from '../../../../scripts/lib/sourceTokens.js';
 
 const LIB_ROOT = join(REPO_ROOT, 'server/lib');
 
@@ -58,7 +58,7 @@ function libSourceFiles(dir = LIB_ROOT, prefix = '') {
 const offenders = () => libSourceFiles()
   .filter(({ rel }) => !DYNAMIC_IMPORT_EXEMPT.has(rel))
   .filter(({ rel, abs }) => {
-    const { statics, deferred } = moduleSpecifiers(readText(abs), rel);
+    const { statics, deferred } = moduleImports(readText(abs));
     return [...statics, ...deferred].filter(specifier => specifier.startsWith('.')).some(specifier => {
       const [layer] = relative(SERVER_ROOT, resolve(dirname(abs), specifier)).split(sep);
       return layer === 'services' || (rel.startsWith('aiToolkit/') && TOOLKIT_FORBIDDEN_LAYERS.has(layer));
@@ -71,7 +71,7 @@ describe('server/lib layering', () => {
     const unlisted = offenders();
     expect(
       unlisted,
-      `server/lib modules importing upward — move the dependency below, or promote the module into services (#4901):\n${unlisted.join('\n')}`,
+      `server/lib modules importing upward into services or forbidden toolkit layers — move the dependency below, or promote the module into services (#4901):\n${unlisted.join('\n')}`,
     ).toEqual([]);
   });
 });
