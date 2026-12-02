@@ -567,10 +567,13 @@ const createNamespace = (server, name) => {
 
 // --- per-connection client (one Engine.IO session, many namespaces) ---
 
-const createClient = (server, conn) => {
+const createClient = (server, conn, maxAttachmentBytes) => {
   const sockets = new Map();
   const nsps = new Map();
-  const decoder = createSocketDecoder({ maxAttachments: server.opts.maxAttachments ?? DEFAULT_MAX_ATTACHMENTS });
+  const decoder = createSocketDecoder({
+    maxAttachments: server.opts.maxAttachments ?? DEFAULT_MAX_ATTACHMENTS,
+    maxAttachmentBytes,
+  });
   let connectTimer = null;
   const client = { server, conn, id: conn.id, sockets, nsps };
   Object.defineProperty(client, 'request', { get: () => conn.request });
@@ -638,6 +641,11 @@ const createClient = (server, conn) => {
   };
 
   function onData(data) {
+    // Until admission completes, only CONNECT is valid. Events are never queued.
+    if (nsps.size === 0 && (typeof data !== 'string' || data[0] !== String(PacketType.CONNECT))) {
+      client.close();
+      return;
+    }
     let pkt;
     try {
       pkt = decoder.add(data);
@@ -759,9 +767,9 @@ export function Server(srv, options = {}) {
 
   io.sockets = io.of('/');
 
-  const onConnection = (conn) => {
+  const onConnection = (conn, maxAttachmentBytes) => {
     try {
-      createClient(io, conn);
+      createClient(io, conn, maxAttachmentBytes);
     } catch (err) {
       console.error(`❌ realtime client setup failed: ${describe(err)}`);
       conn.close();
@@ -777,7 +785,7 @@ export function Server(srv, options = {}) {
     const engine = createEngine(engineOptions);
     engine.attach(server, engineOptions);
     if (io._serveClient) attachServe(server);
-    engine.on('connection', onConnection);
+    engine.on('connection', (conn) => onConnection(conn, engine.opts.maxHttpBufferSize));
     io.engine = engine;
     io.httpServer = server;
     return io;

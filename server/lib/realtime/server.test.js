@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { WebSocket } from 'ws';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Server } from './server.js';
 import { io } from './nodeClient.js';
@@ -63,6 +64,63 @@ describe('owned realtime server', () => {
     const socket = client(url);
     const [err] = await next(socket, 'connect_error');
     expect({ message: err.message, data: err.data }).toEqual({ message: 'gate failed', data: { code: 'GATE' } });
+  });
+
+  it.each([
+    ['binary data', Buffer.from([1])],
+    ['a binary event header', '451-["sample",{"_placeholder":true,"num":0}]'],
+    ['an ordinary event', '42["sample"]'],
+    ['a disconnect', '41'],
+  ])('closes on %s before CONNECT', async (_kind, frame) => {
+    const { ioServer, url } = await start();
+    const ws = new WebSocket(`${url.replace('http:', 'ws:')}/socket.io/?EIO=4&transport=websocket`);
+    cleanups.push(() => ws.terminate());
+    const closed = next(ws, 'close');
+    await next(ws, 'message');
+    ws.send(frame);
+    await closed;
+    expect(ioServer.engine.clientsCount).toBe(0);
+  });
+
+  it('closes on an event while namespace admission is pending', async () => {
+    const { ioServer, url } = await start();
+    const admission = Promise.withResolvers();
+    const entered = Promise.withResolvers();
+    ioServer.use((_socket, done) => {
+      entered.resolve();
+      void admission.promise.then(() => done());
+    });
+    const connected = vi.fn();
+    ioServer.on('connection', connected);
+    const ws = new WebSocket(`${url.replace('http:', 'ws:')}/socket.io/?EIO=4&transport=websocket`);
+    cleanups.push(() => ws.terminate());
+    const closed = next(ws, 'close');
+    await next(ws, 'message');
+    ws.send('40');
+    await entered.promise;
+    ws.send('42["sample"]');
+    await closed;
+    admission.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(connected).not.toHaveBeenCalled();
+    expect(ioServer.engine.clientsCount).toBe(0);
+  });
+
+  it('caps the total attachment bytes using the serving transport limit', async () => {
+    const { ioServer, url } = await start({ maxHttpBufferSize: 256 });
+    const received = vi.fn((first, second, ack) => ack(first, second));
+    ioServer.on('connection', (socket) => socket.on('sample', received));
+    const socket = client(url);
+    await next(socket, 'connect');
+    const first = Buffer.alloc(128, 1);
+    const second = Buffer.alloc(128, 2);
+    expect(await socket.timeout(1000).emitWithAck('sample', first, second)).toEqual(first);
+    expect(received).toHaveBeenCalledExactlyOnceWith(first, second, expect.any(Function));
+
+    const disconnected = next(socket, 'disconnect');
+    socket.emit('sample', first, Buffer.alloc(129), () => {});
+    await disconnected;
+    expect(received).toHaveBeenCalledTimes(1);
   });
 
   it('issues distinct 20-character base64url session ids', async () => {
