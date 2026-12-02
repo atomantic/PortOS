@@ -20,7 +20,7 @@ function sandbox() {
   roots.push(dir);
   const bin = join(dir, 'bin');
   mkdirSync(bin);
-  for (const [command, status] of [['npm', 0], ['pm2', 4], ['npx', 5]]) {
+  for (const [command, status] of [['npm', 0], ['pm2', 4]]) {
     const shim = join(bin, windows ? `${command}.cmd` : command);
     writeFileSync(shim, windows ? `@exit /b ${status}\r\n` : `#!/bin/sh\nexit ${status}\n`);
     chmodSync(shim, 0o755);

@@ -82,9 +82,7 @@ function executable(command) {
 function pm2RecoveryCommand() {
   if (existsSync(pm2Local[1])) return pm2Local;
   if (executable('pm2')) return ['pm2'];
-  let pin;
-  try { pin = JSON.parse(readFileSync(join(root, 'server', 'package.json'), 'utf8')).dependencies?.pm2; } catch { /* default pinless fallback */ }
-  return ['npx', '--yes', typeof pin === 'string' && pin ? `pm2@${pin}` : 'pm2'];
+  return null;
 }
 const pm2 = (...args) => run(pm2Local[0], [...pm2Local.slice(1), ...args]);
 
@@ -95,7 +93,13 @@ async function recover(code) {
     step('restart', 'error', 'Restore the checkout before restarting PortOS');
     return;
   }
-  const [command, ...prefix] = pm2RecoveryCommand();
+  const recoveryCommand = pm2RecoveryCommand();
+  if (!recoveryCommand) {
+    step('restart', 'error', 'Update failed and PortOS is DOWN');
+    log('❌ PM2 is unavailable. Recover with: npm start');
+    return;
+  }
+  const [command, ...prefix] = recoveryCommand;
   log(`⚠️  Update is exiting (status ${code}) with PortOS's apps deleted — restarting them so the install isn't left headless.`);
   step('restart', 'running', "Update failed — restarting PortOS so it isn't left down...");
   if (!(await run(command, [...prefix, ...pm2Start])).code && !(await node('scripts/verify-server-health.js')).code) {

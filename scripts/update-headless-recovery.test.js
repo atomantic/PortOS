@@ -57,15 +57,14 @@ async function setupGit(stage, args, { scratch, repo }) {
  * in update.sh.
  *
  * @param {{origin?: boolean, failAfterDelete?: boolean, npmShim?: string,
- *   forceClean?: boolean, pm2OnPath?: boolean, healthy?: boolean}} options
+ *   forceClean?: boolean, pm2OnPath?: boolean, withoutPathPm2?: boolean, healthy?: boolean}} options
  *   origin:false leaves the checkout with no upstream, so the git-pull step
  *   fails before anything is deleted. failAfterDelete fails the first step AFTER
- *   the pm2 delete that does not also wipe node_modules. npmShim picks whether
- *   `npm`/`npx` succeed ('ok'), fail ('fail' — which makes safe_install wipe
- *   node_modules first) or stall ('slow', so a signal can arrive mid-window).
- *   forceClean makes safe_install wipe server node_modules regardless of the diff,
- *   pm2OnPath supplies a fallback pm2 for when that wipe removes the local one,
- *   and healthy:false makes the health probe report the server never came back.
+ *   the pm2 delete that does not also wipe node_modules. npmShim selects whether
+ *   `npm` succeeds ('ok') or fails ('fail', triggering cleanup and a retry).
+ *   forceClean wipes server node_modules regardless of the diff. pm2OnPath
+ *   supplies a fixture PM2 for recovery after that wipe. withoutPathPm2 hides
+ *   host PM2 installations. healthy:false makes the health probe fail.
  */
 async function makeSandbox({ origin = true, ...options } = {}) {
   const sandbox = await makeGitSandbox({ origin, prefix: 'portos-update-guard-' });
@@ -85,13 +84,14 @@ async function makeSandbox({ origin = true, ...options } = {}) {
 
 async function populateSandbox(sandbox, {
   failAfterDelete = true, npmShim = 'ok',
-  forceClean = false, pm2OnPath = false, healthy = true, stallDelete = false, nodeVersion = null, originAhead = false, peerTarget = false, aheadRefusesInCheckout = false, unknownPrevious = false, withoutDeps = false, pm2StartFailure = false,
+  forceClean = false, pm2OnPath = false, withoutPathPm2 = false, healthy = true, stallDelete = false, nodeVersion = null, originAhead = false, peerTarget = false, aheadRefusesInCheckout = false, unknownPrevious = false, withoutDeps = false, pm2StartFailure = false,
   lockfileOnly = false, pendingLockfiles = null, verified = false, configOnly = false,
   privacyDrift = false, omitAfterRestart = false,
 }) {
   const { scratch, repo } = sandbox;
   const bin = join(scratch, 'bin');
   const calls = join(scratch, 'pm2-calls.log');
+  const npxCalls = join(scratch, 'npx-calls.log');
   const releaseFile = join(scratch, 'pm2-delete-stalled');
   const optionalCalls = join(scratch, 'optional-calls.log');
   const dependencyCalls = join(scratch, 'dependency-calls.log');
@@ -249,7 +249,7 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
     const name = basename(dir);
     const label = ['client', 'server'].includes(name) ? name : 'root';
     appendFileSync(${JSON.stringify(dependencyCalls)}, label + ' ' + args.join(' ') + ${JSON.stringify('\n')});
-    if (${verified} && args[0] === 'install') {
+    if (${verified && npmCode === 0} && args[0] === 'install') {
       const { packages } = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));
       const write = (rel, value) => {
         const path = join(dir, rel);
@@ -271,7 +271,13 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
   };
   shim('npm', `exec ${JSON.stringify(process.execPath)} ${JSON.stringify(npmScript)} "$@"`,
     `"${process.execPath}" "${npmScript}" %*\r\nexit /b %errorlevel%`);
-  shim('npx', `exit ${npmCode}`, `exit /b ${npmCode}`);
+  writeFileSync(npxCalls, '');
+  shim('npx', `printf '%s\\n' "$*" >> ${JSON.stringify(npxCalls)}\nexit 1`,
+    `echo %*>>"${npxCalls}"\r\nexit /b 1`);
+  if (withoutPathPm2) {
+    // Keep Node reachable when the host put its PM2 shim beside Node.
+    shim('node', `exec ${JSON.stringify(process.execPath)} "$@"`, `"${process.execPath}" %*\r\nexit /b %errorlevel%`);
+  }
   // The success case is the only one that runs past trusted-rebuilds, so it
   // reaches update.sh's ffmpeg step — which on a machine without ffmpeg would
   // run a real `brew install`, or on Linux CI a passwordless `sudo apt-get
@@ -383,13 +389,18 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
   }
 
 
-  return { scratch, repo, bin, calls, optionalCalls, dependencyCalls, daemonEnv, forceClean, releaseFile, nodeOptions: flags.join(' '), headSha, aheadSha, peerTarget };
+  return { scratch, repo, bin, calls, npxCalls, withoutPathPm2, optionalCalls, dependencyCalls, daemonEnv, forceClean, releaseFile, nodeOptions: flags.join(' '), headSha, aheadSha, peerTarget };
 }
 
 function runUpdate(sandbox, { onStart, automatic = false, operationId, applyPm2Privacy = false } = {}) {
   return new Promise((resolve, reject) => {
+    let hostPath = (process.env.PATH || process.env.Path || '').split(delimiter);
+    if (sandbox.withoutPathPm2) {
+      const names = WINDOWS ? ['pm2.exe', 'pm2.cmd', 'pm2.bat', 'pm2.com'] : ['pm2'];
+      hostPath = hostPath.filter(dir => dir && !names.some(name => existsSync(join(dir, name))));
+    }
     const env = { ...process.env, PORTOS_DATA_ROOT: sandbox.repo, HOME: sandbox.scratch,
-      PATH: [sandbox.bin, process.env.PATH || process.env.Path].join(delimiter) };
+      PATH: [sandbox.bin, ...hostPath].join(delimiter) };
     delete env.PORTOS_UPDATE_APPLY_PM2_PRIVACY;
     if (applyPm2Privacy) {
       env.PORTOS_UPDATE_APPLY_PM2_PRIVACY = '1';
@@ -480,9 +491,8 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
       unknownPrevious: { originAhead: true, aheadRefusesInCheckout: true, unknownPrevious: true },
       startFails: { failAfterDelete: false, pm2StartFailure: true },
       cleanAhead: { failAfterDelete: false, originAhead: true, verified: true },
-      // The failure the guard's own comment names: both npm installs fail, and
-      // safe_install wiped server node_modules — pm2 included — on the way.
-      pm2Wiped: { npmShim: 'fail', forceClean: true, pm2OnPath: true }
+      // Both server install attempts fail and leave the local PM2 wiped.
+      pm2Wiped: { npmShim: 'fail', forceClean: true, pm2OnPath: true, verified: true }
     };
     const entries = Object.entries(cases);
     // Vitest's worker cap does not limit the Git brokers and updater children
@@ -562,13 +572,32 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('shared updater headless-install guard',
     // A failed server reinstall can remove the local PM2 before recovery. A
     // restart hardcoded to that local binary would be a
     // no-op on the most likely failure of all.
-    const calls = pm2Calls(sandboxes.pm2Wiped);
+    const box = sandboxes.pm2Wiped;
+    expect(existsSync(join(box.repo, 'server', 'node_modules'))).toBe(false);
+    const calls = pm2Calls(box);
     const deleteAt = calls.findIndex(c => c.startsWith('delete ecosystem.config.cjs'));
     const startAt = calls.findIndex(c => c.startsWith('start ecosystem.config.cjs'));
     expect(deleteAt, `pm2 calls were: ${JSON.stringify(calls)}`).toBeGreaterThan(-1);
     expect(startAt, `pm2 calls were: ${JSON.stringify(calls)}`).toBeGreaterThan(deleteAt);
     expect(results.pm2Wiped.status).not.toBe(0);
   });
+
+  it('reports the failed restart without fetching PM2 when no installed PM2 remains', async () => {
+    const box = await makeSandbox({ npmShim: 'fail', forceClean: true, withoutPathPm2: true, verified: true });
+    try {
+      const { status, stdout } = await runUpdate(box);
+      expect(status, stdout).toBe(1);
+      expect(stdout).toContain('npm install failed for server after retry');
+      expect(existsSync(join(box.repo, 'server', 'node_modules'))).toBe(false);
+      expect(pm2Calls(box)).toContain('delete ecosystem.config.cjs --silent');
+      expect(pm2Calls(box).some(call => call.startsWith('start '))).toBe(false);
+      expect(readFileSync(box.npxCalls, 'utf8')).toBe('');
+      expect(stdout).toContain('STEP:restart:error:Update failed and PortOS is DOWN');
+      expect(stdout).toContain('Recover with: npm start');
+    } finally {
+      await destroyGitSandbox(box.scratch);
+    }
+  }, 120000);
 
   const interruptCases = WINDOWS ? [['SIGINT', 130], ['SIGHUP', 129]] : [['SIGTERM', 143]];
   it.each(interruptCases)('restarts the apps when the updater receives %s during the delete itself', async (signal, status) => {
