@@ -218,6 +218,7 @@ export async function buildClaimWorkTask(app, {
   const promptResult = await getTaskPrompt(
     interval.prompt ? 'claim-work' : promptTaskType,
     {
+      app,
       claimFlow: true,
       withSource: true,
       claimIssueOptions: {

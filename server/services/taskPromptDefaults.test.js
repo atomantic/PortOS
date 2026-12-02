@@ -214,7 +214,7 @@ describe('taskPromptDefaults integrity snapshot', () => {
     const current = DEFAULT_TASK_PROMPTS['plan-task'];
     const claimFlow = DEFAULT_TASK_PROMPTS['plan-task-claim'];
 
-    expect(PROMPT_VERSIONS['plan-task']).toBe(31);
+    expect(PROMPT_VERSIONS['plan-task']).toBe(32);
     expect(current).not.toContain('## Phase 6 — Review locally');
     expect(current).not.toContain('{reviewers}');
     expect(current).not.toContain('LOCAL reviewers');
@@ -782,9 +782,9 @@ describe('taskPromptDefaults integrity snapshot', () => {
   // issue labels — the same per-issue routing DISPATCH_HINT_FANOUT_GUIDANCE
   // already gives the claim swarm's Phase B, imported verbatim rather than
   // retyped so the two consumers can't drift on vocabulary.
-  it('branch-reconcile v13 routes each fan-out sub-agent by its own branch\'s dispatch labels and leaves superseded cleanup to the deterministic pass', () => {
+  it('branch-reconcile routes each fan-out sub-agent by its own branch\'s dispatch labels and leaves superseded cleanup to the deterministic pass', () => {
     const current = DEFAULT_TASK_PROMPTS['branch-reconcile'];
-    expect(PROMPT_VERSIONS['branch-reconcile']).toBe(13);
+    expect(PROMPT_VERSIONS['branch-reconcile']).toBe(14);
     expect(current).toContain('focused changed-behavior tests');
     expect(current).toContain('focused results never attest unrun suites');
     expect(current).toContain('the deterministic pass removes the superseded branch and checkout cleanly');
@@ -876,7 +876,7 @@ describe('taskPromptDefaults integrity snapshot', () => {
   it('claim-issue v27 leaves the same volunteer-claim state the issue-watcher leaves', () => {
     const current = DEFAULT_TASK_PROMPTS['claim-issue'];
 
-    expect(PROMPT_VERSIONS['claim-issue']).toBe(84);
+    expect(PROMPT_VERSIONS['claim-issue']).toBe(85);
     expect(current).toContain('**a volunteer claim IS a claim**');
     for (const command of formatVolunteerClaimCommands('"${CANDIDATE}"')) {
       expect(current).toContain(command);
@@ -911,7 +911,7 @@ describe('taskPromptDefaults integrity snapshot', () => {
   );
 
   it('publishes claim work when a required local review is unavailable, but leaves it unmerged and silent', () => {
-    const cases = [['claim-issue', 84], ['claim-issue-gitlab', 72], ['claim-issue-jira', 35]];
+    const cases = [['claim-issue', 85], ['claim-issue-gitlab', 72], ['claim-issue-jira', 35]];
 
     for (const [key, version] of cases) {
       const current = DEFAULT_TASK_PROMPTS[key];
