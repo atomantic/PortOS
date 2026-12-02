@@ -164,7 +164,6 @@ export const SETUP_RECIPES = Object.freeze([
 ].map(Object.freeze));
 
 export const recipeIds = SETUP_RECIPES.map(recipe => recipe.id);
-export const SETUP_GROUPS = Object.freeze([...new Set(SETUP_RECIPES.map(recipe => recipe.group))]);
 
 export function describeRecipes(facts, onboarding) {
   return SETUP_RECIPES.map(({ detect, ...recipe }) => {
