@@ -141,7 +141,7 @@ async function resolvePromptPlaceholders(prompt) {
  * Resolve the shipped prompt template for `taskType` without reading or mutating
  * `data/cos/task-schedule.json`.
  */
-export async function getShippedTaskPrompt(taskType, { claimFlow = false, claimIssueOptions = null } = {}) {
+export async function getShippedTaskPrompt(taskType, { claimFlow = false, claimIssueOptions = null, app = null } = {}) {
   let prompt = getDefaultTaskPrompt(claimFlow && taskType === 'plan-task' ? 'plan-task-claim' : taskType)
     || `[Improvement] ${taskType} analysis
 
@@ -156,10 +156,19 @@ Analyze the codebase and make improvements. Commit changes with clear descriptio
       forge: taskType === 'claim-issue' ? 'github' : 'gitlab',
     });
   }
+  if (app && (taskType === 'claim-issue' || taskType === 'plan-task')) {
+    const [{ readGithubPromptRequirements }, { buildGithubRequiredCiWait }] = await Promise.all([
+      import('./promptSections/githubRequiredCi.js'),
+      import('./taskPromptDefaults/catalog/guidance.js'),
+    ]);
+    const pr = taskType === 'claim-issue' ? '<pr-number>' : '<num>';
+    const requirements = await readGithubPromptRequirements(app);
+    prompt = prompt.replace(buildGithubRequiredCiWait(pr), () => buildGithubRequiredCiWait(pr, requirements));
+  }
   return resolvePromptPlaceholders(prompt);
 }
 
-export async function getTaskPrompt(taskType, { claimFlow = false, claimIssueOptions = null, withSource = false } = {}) {
+export async function getTaskPrompt(taskType, { claimFlow = false, claimIssueOptions = null, withSource = false, app = null } = {}) {
   taskType = auditDomainFor(taskType);
   const interval = await getTaskInterval(taskType);
   const storedDefault = claimFlow && interval.promptSource !== 'user'
@@ -173,7 +182,7 @@ export async function getTaskPrompt(taskType, { claimFlow = false, claimIssueOpt
   }
   const composed = Boolean(claimFlow && claimIssueOptions
     && (taskType === 'claim-issue' || taskType === 'claim-issue-gitlab'));
-  const resolvedPrompt = await getShippedTaskPrompt(taskType, { claimFlow, claimIssueOptions });
+  const resolvedPrompt = await getShippedTaskPrompt(taskType, { claimFlow, claimIssueOptions, app });
   return withSource ? { prompt: resolvedPrompt, composed } : resolvedPrompt;
 }
 

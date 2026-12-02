@@ -761,6 +761,7 @@ export async function resolveBranchReconcileBlock(app, taskType, metadata, taskS
   const supersededBlock = formatSupersededForPrompt(result.superseded || []);
   const block = [
     await formatInFlightForPrompt(actionable, {
+      app,
       defaultBranch: result.defaultBranch,
       actions,
       branchesPerAgent: metadata.branchesPerAgent,

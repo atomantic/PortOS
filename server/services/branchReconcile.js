@@ -150,7 +150,7 @@ async function getOpenPrsByHead(repoPath, providedOrigin, { forgeExec = null, fo
   const raw = await execGh([
     'pr', 'list', '--repo', repoSpec, '--state', 'open',
     '--limit', String(PR_LIST_LIMIT),
-    '--json', 'number,headRefName,headRefOid,mergeable,isDraft,url'
+    '--json', 'number,headRefName,headRefOid,baseRefName,mergeable,isDraft,url'
   ], undefined, { cwd, env, backoffKey: repoSpec }).catch((err) => {
     if (isForgeNoAccessError(err)) {
       // Permanent until credentials change — one actionable line naming the
@@ -175,6 +175,7 @@ async function getOpenPrsByHead(repoPath, providedOrigin, { forgeExec = null, fo
         mergeable: pr.mergeable || 'UNKNOWN',
         isDraft: pr.isDraft === true,
         url: pr.url || '',
+        ...(typeof pr.baseRefName === 'string' && { baseRefName: pr.baseRefName }),
         headRefOid: typeof pr.headRefOid === 'string' ? pr.headRefOid : null
       });
     }
