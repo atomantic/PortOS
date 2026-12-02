@@ -13,31 +13,31 @@ vi.mock('fs', () => ({
 }));
 
 // Mock uuid
-vi.mock('../lib/uuid.js', () => ({
+vi.mock('../../lib/uuid.js', () => ({
   v4: vi.fn().mockReturnValue('test-uuid-1234')
 }));
 
 // Mock cosEvents (memory.js imports from cosEvents.js directly)
-vi.mock('./cos/cosEvents.js', () => ({
+vi.mock('../cos/cosEvents.js', () => ({
   cosEvents: new EventEmitter()
 }));
 
 // Mock vectorMath
-vi.mock('../lib/vectorMath.js', () => ({
+vi.mock('../../lib/vectorMath.js', () => ({
   findTopK: vi.fn().mockReturnValue([]),
   findAboveThreshold: vi.fn().mockReturnValue([]),
   clusterBySimilarity: vi.fn().mockReturnValue([])
 }));
 
-vi.mock('./review.js', () => ({ removeMemoryApprovalItems: vi.fn() }));
+vi.mock('../review.js', () => ({ removeMemoryApprovalItems: vi.fn() }));
 
 // Mock notifications
-vi.mock('./notifications.js', () => ({
+vi.mock('../notifications.js', () => ({
   removeByMetadata: vi.fn().mockResolvedValue(undefined)
 }));
 
 // Mock fileUtils
-vi.mock('../lib/fileUtils.js', () => ({
+vi.mock('../../lib/fileUtils.js', () => ({
   tryReadFile: vi.fn().mockResolvedValue(null),
   ensureDir: vi.fn(),
   ensureDirs: vi.fn(),
@@ -58,11 +58,11 @@ vi.mock('./memoryBM25.js', () => ({
 }));
 
 // Mock asyncMutex - pass-through (no actual locking)
-vi.mock('../lib/asyncMutex.js', () => ({
+vi.mock('../../lib/asyncMutex.js', () => ({
   createMutex: () => (fn) => fn()
 }));
 
-vi.mock('./cos/cosAgentLifecycle.js', () => ({ getAgent: vi.fn(), updateAgent: vi.fn() }));
+vi.mock('../cos/cosAgentLifecycle.js', () => ({ getAgent: vi.fn(), updateAgent: vi.fn() }));
 
 // Mock memoryConfig
 vi.mock('./memoryConfig.js', () => ({
@@ -85,12 +85,12 @@ vi.mock('./memoryEmbeddings.js', () => ({
 }));
 
 import { existsSync } from 'fs';
-import { ensureDirs, readJSONFile, atomicWrite, rmGuarded } from '../lib/fileUtils.js';
+import { ensureDirs, readJSONFile, atomicWrite, rmGuarded } from '../../lib/fileUtils.js';
 import * as memoryBM25 from './memoryBM25.js';
-import * as notifications from './notifications.js';
-import { findTopK, findAboveThreshold, clusterBySimilarity } from '../lib/vectorMath.js';
+import * as notifications from '../notifications.js';
+import { findTopK, findAboveThreshold, clusterBySimilarity } from '../../lib/vectorMath.js';
 import { generateSummary, decrementAgentPendingApproval } from './memoryConfig.js';
-import { cosEvents } from './cos/cosEvents.js';
+import { cosEvents } from '../cos/cosEvents.js';
 import {
   createMemory,
   getMemory,
@@ -785,8 +785,8 @@ describe('memory service', () => {
       });
 
       // Exercise the real approval-count side effect behind the public memory workflow.
-      const { registerLateBoundService } = await import('../lib/lateBoundServices.js');
-      const lifecycle = await import('./cos/cosAgentLifecycle.js');
+      const { registerLateBoundService } = await import('../../lib/lateBoundServices.js');
+      const lifecycle = await import('../cos/cosAgentLifecycle.js');
       registerLateBoundService('cosAgentLifecycle', () => Promise.resolve(lifecycle));
       lifecycle.getAgent.mockResolvedValue({ memoryExtraction: { pendingApproval: 2, created: 4 } });
       lifecycle.updateAgent.mockResolvedValue(undefined);
@@ -1573,7 +1573,7 @@ describe('memory service', () => {
     // m2, m3, m5 (m3/m5 out of scope); the in-scope m4 is fourth. A scope applied
     // BEFORE the top-K would promote m4 and invent an m1–m4 edge.
     it('scopes to sourceIds without promoting a lower-ranked in-scope neighbour', async () => {
-      const { findTopK: realFindTopK } = await vi.importActual('../lib/vectorMath.js');
+      const { findTopK: realFindTopK } = await vi.importActual('../../lib/vectorMath.js');
       findTopK.mockImplementation(realFindTopK);
       try {
       const meta = (id, status = 'active') => ({ id, type: 'fact', category: 'other', summary: id, importance: 0.5, status });

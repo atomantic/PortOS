@@ -20,7 +20,7 @@ vi.mock('../appActivity.js', () => ({
 vi.mock('../cos/cosEvents.js', () => ({
   emitLog: vi.fn()
 }));
-vi.mock('../memoryExtractor.js', () => ({
+vi.mock('../memory/memoryExtractor.js', () => ({
   extractAndStoreMemories: vi.fn().mockResolvedValue({ created: 0, pendingApproval: 0 })
 }));
 vi.mock('../malwareScanReports.js', () => ({
@@ -31,7 +31,7 @@ import { processAgentCompletion } from './agentCompletion.js';
 import * as appActivity from '../appActivity.js';
 import { updateAgent } from '../cos/cosAgentLifecycle.js';
 import { getConfig } from '../cos/cosState.js';
-import { extractAndStoreMemories } from '../memoryExtractor.js';
+import { extractAndStoreMemories } from '../memory/memoryExtractor.js';
 
 describe('processAgentCompletion - memory extraction', () => {
   const agentId = 'agent-memory-test';

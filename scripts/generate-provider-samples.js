@@ -810,7 +810,7 @@ export const PROVIDER_ORDER = [
  * every id except one documented, tested divergence: PortOS's own install
  * seed pins LM Studio to the local classifier model the brain/memory
  * features already document and reach for everywhere else in this codebase
- * (`server/services/memoryClassifier.js`, `server/lib/localLlmCatalog.js`,
+ * (`server/services/memory/memoryClassifier.js`, `server/lib/localLlmCatalog.js`,
  * `docs/features/brain-system.md`) — a concrete recommendation a fresh
  * PortOS install can act on. The toolkit's own fallback sample has
  * no such opinion (a generic install has no way to know what the user has

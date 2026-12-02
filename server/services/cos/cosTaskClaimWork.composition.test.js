@@ -19,7 +19,7 @@ vi.mock('../codeReview.js', async (importActual) => ({
   getCodeReviewDefaults: vi.fn(async () => ({ reviewers: ['codex'], usernames: ['alice'] })),
 }));
 vi.mock('../claimReviewerPreflight.js', () => ({ preflightClaimReviewers: vi.fn(async () => '') }));
-vi.mock('../memoryRetriever.js', () => ({
+vi.mock('../memory/memoryRetriever.js', () => ({
   getMemorySection: vi.fn().mockResolvedValue(null),
 }));
 vi.mock('../digitalTwin/digital-twin.js', () => ({

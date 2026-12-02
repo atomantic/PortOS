@@ -54,7 +54,7 @@ import { loadCollectionVideoFilenames } from '../collectionVideoFiles.js';
 
 
 async function isPostgresBackend() {
-  const { getBackendName } = await import('../memoryBackend.js');
+  const { getBackendName } = await import('../memory/memoryBackend.js');
   return getBackendName() === 'postgres';
 }
 

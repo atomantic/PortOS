@@ -102,7 +102,7 @@
     "server/services/pipeline/manuscriptFix.js"
   ],
   "memory-evaluate": [
-    "server/services/memoryClassifier.js"
+    "server/services/memory/memoryClassifier.js"
   ],
   "model-personality-alignment-scorer": [
     "server/services/modelPersonality.js"

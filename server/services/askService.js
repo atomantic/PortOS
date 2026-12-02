@@ -22,8 +22,8 @@
 import { voiceCatalogHref, voiceGoalHref, voiceInboxHref } from '../../lib/voiceSourceRoutes.js';
 import { resolveSplashHarnessContext } from '../lib/splashHarnessLaunch.js';
 import { getActiveProvider, getProviderById } from './provider/providers.js';
-import { hybridSearchMemories, peekMemories, recordMemoryAccess } from './memoryBackend.js';
-import { generateQueryEmbedding } from './memoryEmbeddings.js';
+import { hybridSearchMemories, peekMemories, recordMemoryAccess } from './memory/memoryBackend.js';
+import { generateQueryEmbedding } from './memory/memoryEmbeddings.js';
 import { isPersistentMindPrivateMemory } from '../lib/memoryQuery.js';
 import { embedSearchQuery } from './embeddings.js';
 import { hybridSearchIngredients } from './catalog/catalogDB.js';

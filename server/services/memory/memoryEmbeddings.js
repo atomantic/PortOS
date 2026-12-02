@@ -12,14 +12,14 @@
  */
 
 import { DEFAULT_MEMORY_CONFIG } from './memoryConfig.js';
-import { getProviderById } from './provider/providers.js';
-import { getConfig as getCosConfig } from './cos/cosState.js';
-import { getSettings, settingsEvents } from './settings.js';
-import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
-import { readResponseJson } from '../lib/readResponseJson.js';
-import { estimateTokens } from '../lib/contextBudget.js';
-import { isEmbeddingModel } from '../lib/localModelHeuristics.js';
-import { getNavPageForPath } from '../lib/navManifest.js';
+import { getProviderById } from '../provider/providers.js';
+import { getConfig as getCosConfig } from '../cos/cosState.js';
+import { getSettings, settingsEvents } from '../settings.js';
+import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
+import { readResponseJson } from '../../lib/readResponseJson.js';
+import { estimateTokens } from '../../lib/contextBudget.js';
+import { isEmbeddingModel } from '../../lib/localModelHeuristics.js';
+import { getNavPageForPath } from '../../lib/navManifest.js';
 
 // Re-export the canonical token estimator so existing importers
 // (e.g. memoryRetriever.js) keep their `from './memoryEmbeddings.js'` path.
@@ -47,8 +47,8 @@ const settingsEmbeddingsKey = (settings) => JSON.stringify(settings?.embeddings 
 // Managers own the base URL `embeddings.js` embeds catalog rows against, so the
 // memory path resolves the very same backend. Lazy: only the chosen one loads.
 const SETTINGS_BACKEND_BASE_URL = {
-  ollama: async () => (await import('./ollamaManager.js')).getBaseUrl(),
-  lmstudio: async () => (await import('./lmStudioManager.js')).getBaseUrl(),
+  ollama: async () => (await import('../ollamaManager.js')).getBaseUrl(),
+  lmstudio: async () => (await import('../lmStudioManager.js')).getBaseUrl(),
 };
 
 const toEmbeddingsEndpoint = (endpoint) => {

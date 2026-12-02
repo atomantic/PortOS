@@ -11,7 +11,7 @@ import { buildLightContextPrompt, buildAgentPrompt, getAppWorkspace, buildUiAudi
 import { getAgentInstructionsContext, detectSkillTemplates, loadSkillTemplates } from '../promptSections/instructions.js';
 import { reconcileSplitContext } from '../promptSections/taskContext.js';
 import { getCodeReviewDefaults } from '../codeReview.js';
-import { getMemorySection } from '../memoryRetriever.js';
+import { getMemorySection } from '../memory/memoryRetriever.js';
 import { getDigitalTwinForPrompt } from '../digitalTwin/digital-twin.js';
 import { getToolsSummaryForPrompt } from '../tools.js';
 import { loadSlashdoFile } from '../../lib/slashdoLoader.js';

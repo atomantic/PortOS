@@ -4,7 +4,7 @@ import { getPersistentMindThinkingRequestCatalog, cancelPersistentMindThinkingRe
 /** Persistent Chief-of-Staff mind conversation and lifecycle routes. */
 
 import { Router } from '../lib/http/index.js';
-import { peekMemory } from '../services/memoryBackend.js';
+import { peekMemory } from '../services/memory/memoryBackend.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { localRuntimeForProvider } from '../lib/localProviderRuntime.js';
 import { getDomainMode } from '../lib/domainAutonomy.js';

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-mind-review-' });
 vi.mock('../../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../../lib/fileUtils.js')));
-const memory = await import('../memory.js');
+const memory = await import('../memory/memory.js');
 const { reviewPersistentMindMemory, createPersistentMindMemory, protectPersistentMindMemory } = await import('./persistentMindContext.js');
 const context = { turnId: 'turn-example', providerId: 'provider-example', model: 'model-example' };
 const review = (record, verdict, extra = {}, runtime = context) => reviewPersistentMindMemory({ memoryId: record.id, expectedVersion: record.version, verdict, ...extra }, runtime);
@@ -51,7 +51,7 @@ describe('mind-owned memory review service', () => {
     const source = await createPersistentMindMemory({ type: 'fact', content: 'Rollback source' });
     const before = await memory.getMemories();
     const original = await memory.peekMemory(source.id);
-    const store = await import('../memoryStore.js');
+    const store = await import('../memory/memoryStore.js');
     const originalSave = store.saveMemory;
     let failed = false;
     const save = vi.spyOn(store, 'saveMemory').mockImplementation(async record => {
@@ -80,7 +80,7 @@ describe('mind-owned memory review service', () => {
 
 // High-importance context pages must not hide an eligible reflection source.
 it('selects by idle time, ownership, protection, age and review state without writing', async () => {
-  const store = await import('../memoryStore.js');
+  const store = await import('../memory/memoryStore.js');
   const { projectIndexMeta } = await import('../../lib/memoryQuery.js');
   const candidate = await createPersistentMindMemory({ type: 'observation', content: 'Idle for 200 days.', importance: 0.5 });
   const daysAgo = days => new Date(Date.now() - days * 86400000).toISOString();

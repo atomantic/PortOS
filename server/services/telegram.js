@@ -12,7 +12,7 @@ import { v4 as uuidv4 } from '../lib/uuid.js';
 import { getSettings } from './settings.js';
 import { notificationEvents, getNotifications } from './notifications.js';
 import { forwardNotification as forwardToTelegram } from './telegramForward.js';
-import { approveMemory, rejectMemory } from './memoryBackend.js';
+import { approveMemory, rejectMemory } from './memory/memoryBackend.js';
 import { ensureDir, PATHS, readJSONFileStrict, formatDuration, atomicWrite } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { createTokenBucket } from '../lib/telegramRateLimit.js';

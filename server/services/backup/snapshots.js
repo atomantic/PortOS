@@ -13,7 +13,7 @@ import { PassThrough } from 'node:stream';
 import { hostname } from 'os';
 import { join, resolve, relative, isAbsolute, posix } from 'path';
 import { PATHS, readJSONFile, readJSONFileStrict } from '../../lib/fileUtils.js';
-import { getBackendName } from '../memoryBackend.js';
+import { getBackendName } from '../memory/memoryBackend.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { BACKUP_SNAPSHOTS_DIR } from '../../lib/backupConfig.js';
 import { macosAccessDenied } from '../../lib/fullDiskAccess.js';

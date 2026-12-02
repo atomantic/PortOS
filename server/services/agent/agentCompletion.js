@@ -14,7 +14,7 @@ import { updateAgent } from '../cos/cosAgentLifecycle.js';
 import { getConfig } from '../cos/cosState.js';
 import { startAppCooldown, updateAppActivity } from '../appActivity.js';
 import { emitLog } from '../cos/cosEvents.js';
-import { extractAndStoreMemories } from '../memoryExtractor.js';
+import { extractAndStoreMemories } from '../memory/memoryExtractor.js';
 import { isRecoveryTask } from '../recoveryTasks.js';
 import { finalizeMalwareScan } from '../malwareScanReports.js';
 

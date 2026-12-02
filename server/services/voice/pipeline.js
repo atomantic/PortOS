@@ -314,7 +314,7 @@ const MEMORY_INJECT_LIMIT = 5;
 export const buildMemoryContext = async (userText, { limit = MEMORY_INJECT_LIMIT } = {}) => {
   // Lazy import (see the note at the top): only retrieval-shaped turns reach
   // here, so the memory-retriever dependency graph stays out of the hot path.
-  const { getRelevantMemories } = await import('../memoryRetriever.js');
+  const { getRelevantMemories } = await import('../memory/memoryRetriever.js');
   // getRelevantMemories → generateQueryEmbedding does a bare `await fetch` that
   // REJECTS (not returns null) when the embeddings backend is unreachable, so
   // catch here to honor the "zero memories rather than killing the turn"

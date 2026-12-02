@@ -27,13 +27,13 @@ vi.mock('../lib/childProcess.js', async (importOriginal) => {
   return { ...actual, spawn: vi.fn() };
 });
 
-vi.mock('./memoryBackend.js', () => ({
+vi.mock('./memory/memoryBackend.js', () => ({
   hybridSearchMemories: vi.fn(),
   peekMemories: vi.fn(),
   recordMemoryAccess: vi.fn(),
 }));
 
-vi.mock('./memoryEmbeddings.js', () => ({
+vi.mock('./memory/memoryEmbeddings.js', () => ({
   generateQueryEmbedding: vi.fn(),
 }));
 
@@ -91,8 +91,8 @@ const { spawn } = await import('../lib/childProcess.js');
 // these assert only that each site plumbs the decision through.
 const EXPECT_GROUP = process.platform !== 'win32';
 const catalogDB = await import('./catalog/catalogDB.js');
-const memoryBackend = await import('./memoryBackend.js');
-const memoryEmbeddings = await import('./memoryEmbeddings.js');
+const memoryBackend = await import('./memory/memoryBackend.js');
+const memoryEmbeddings = await import('./memory/memoryEmbeddings.js');
 const catalogEmbeddings = await import('./embeddings.js');
 const brainStorage = await import('./brain/brainStorage.js');
 const autobiography = await import('./autobiography.js');

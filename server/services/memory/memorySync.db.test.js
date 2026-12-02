@@ -25,13 +25,13 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import { checkHealth, ensureSchema, close, query, withTransaction } from '../lib/db.js';
-import { mockPathsDataRoot, mockNoPeers } from '../lib/mockPathsDataRoot.js';
-import { requireDbOrSkip } from '../lib/dbTestGate.js';
+import { checkHealth, ensureSchema, close, query, withTransaction } from '../../lib/db.js';
+import { mockPathsDataRoot, mockNoPeers } from '../../lib/mockPathsDataRoot.js';
+import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-memory-sync-' });
-vi.mock('../lib/fileUtils.js', async (original) => makeProxy(await original()));
-vi.mock('./instances.js', async (original) => mockNoPeers(await original()));
+vi.mock('../../lib/fileUtils.js', async (original) => makeProxy(await original()));
+vi.mock('../instances.js', async (original) => mockNoPeers(await original()));
 
 let dbReady = false;
 let skipReason = '';
@@ -162,8 +162,8 @@ describe.skipIf(!runDb)('memorySync.applyRemoteChanges', () => {
   });
 
   it('retries local notification cleanup after a peer deletion has committed', async () => {
-    const notifications = await import('./notifications.js');
-    const review = await import('./review.js');
+    const notifications = await import('../notifications.js');
+    const review = await import('../review.js');
     const stale = remoteMemory(ID_A, '2026-01-01T00:00:00.000Z');
     await memorySync.applyRemoteChanges([stale]);
     const notification = await notifications.addNotification({ type: 'memory_approval', title: 'Example', metadata: { memoryId: ID_A } });

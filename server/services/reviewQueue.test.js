@@ -20,7 +20,7 @@ const storedItems = vi.fn();
 const reviewService = { reviewEvents: { emit: vi.fn() }, getItems: vi.fn(), dismissByReferenceId: vi.fn(), dismissItem: vi.fn(), resolveStoredItem: vi.fn(), completeItem: vi.fn(), reopenItem: vi.fn() };
 const notifications = { getNotifications: vi.fn(), removeNotification: vi.fn(), removeByMetadata: vi.fn() };
 const memoryService = { approveMemory: vi.fn(), rejectMemory: vi.fn() };
-vi.mock('./memory.js', () => memoryService);
+vi.mock('./memory/memory.js', () => memoryService);
 // Mocked so the meta-field / buildQueue cases don't pull the brain/cos/identity
 // stack in transitively (askPromote imports all three). The promoteAskQueueItem
 // suite drives this mock directly.

@@ -2,7 +2,7 @@
  * Catalog Federation Sync Service
  *
  * Peer-to-peer sync for the Creative Ingredients Catalog. Mirrors
- * server/services/memorySync.js but the envelope carries seven kinds
+ * server/services/memory/memorySync.js but the envelope carries seven kinds
  * (scraps, ingredients, sources, refs, relations, tags, media) because the
  * catalog is a multi-table relational store, not a single flat row set. The
  * `media` rows carry a `media_key` REFERENCE into the receiver's own library

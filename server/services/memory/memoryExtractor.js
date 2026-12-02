@@ -7,11 +7,11 @@
 
 import { createMemory, searchMemories, getMemories, withPendingMemories } from './memoryBackend.js';
 import { generateMemoryEmbedding } from './memoryEmbeddings.js';
-import { cosEvents } from './cos/cosEvents.js';
-import * as notifications from './notifications.js';
+import { cosEvents } from '../cos/cosEvents.js';
+import * as notifications from '../notifications.js';
 import { classifyMemories, getConfig } from './memoryClassifier.js';
-import { getDomainAutonomyMode } from './cos/cosState.js';
-import { getDomainBudgetStatus, recordDomainUsage } from './domainUsage.js';
+import { getDomainAutonomyMode } from '../cos/cosState.js';
+import { getDomainBudgetStatus, recordDomainUsage } from '../domainUsage.js';
 
 const DEDUP_SIMILARITY_THRESHOLD = 0.82;
 
@@ -189,7 +189,7 @@ async function findExistingDuplicate(embedding, content, pendingMemories, scope)
 
 async function publishApprovals(memories, agentId, taskId) {
   if (!memories.length) return memories;
-  const { createMemoryApprovalItem } = await import('./review.js');
+  const { createMemoryApprovalItem } = await import('../review.js');
   for (const mem of memories) {
     await createMemoryApprovalItem(mem, agentId, taskId);
     const alreadyExists = await notifications.exists(

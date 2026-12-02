@@ -36,7 +36,7 @@ vi.mock('../agent/agentRunEventLog.js', () => ({
   appendMindEvent: (...args) => mock.appendMindEvent(...args),
   readPersistentMindHistory: vi.fn(async () => mock.history),
 }));
-vi.mock('../memoryBackend.js', () => mock.memoryApi);
+vi.mock('../memory/memoryBackend.js', () => mock.memoryApi);
 
 const {
   appendPersistentMindAnnotation,

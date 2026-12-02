@@ -16,7 +16,7 @@ import { MAX_REVIEW_QUEUE_SNOOZE_MS } from '../lib/reviewQueueLimits.js';
 export { MAX_REVIEW_QUEUE_SNOOZE_MS } from '../lib/reviewQueueLimits.js';
 
 async function resolveMemoryAction(id, operation) {
-  const memory = await import('./memory.js');
+  const memory = await import('./memory/memory.js');
   const result = await memory[operation === 'approve' ? 'approveMemory' : 'rejectMemory'](id);
   if (result?.success === false || result?.error) {
     const notFound = /not found/i.test(String(result.error || ''));

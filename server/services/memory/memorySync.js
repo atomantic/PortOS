@@ -20,12 +20,12 @@
  * Relationship data and revision history are instance-local.
  */
 
-import { PLATFORM_SCHEMA_VERSIONS } from '../lib/schemaVersions/platform.js';
-import { ServerError } from '../lib/errorHandler.js';
-import { query, withTransaction, arrayToPgvector, pgvectorToArray } from '../lib/db.js';
-import { canFederate, federatedRow, exclusionParams, lockPurgeMarkers, applyDeletions } from './memory/federatedPurge.js';
-import { memorySyncDeletedIdsSchema } from '../lib/memoryValidation.js';
-import { dedupeByKey } from '../lib/arrayUtils.js';
+import { PLATFORM_SCHEMA_VERSIONS } from '../../lib/schemaVersions/platform.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { query, withTransaction, arrayToPgvector, pgvectorToArray } from '../../lib/db.js';
+import { canFederate, federatedRow, exclusionParams, lockPurgeMarkers, applyDeletions } from './federatedPurge.js';
+import { memorySyncDeletedIdsSchema } from '../../lib/memoryValidation.js';
+import { dedupeByKey } from '../../lib/arrayUtils.js';
 
 /**
  * Get memories changed since a given feed position.
@@ -211,7 +211,7 @@ export async function applyRemoteChanges(incomingMemories, schemaVersion = 0, de
     return { inserted, updated, skipped, purges };
   });
   if (purges.length) {
-    const { finishMemoryPurge } = await import('./memory/purgeEffects.js');
+    const { finishMemoryPurge } = await import('./purgeEffects.js');
     for (const row of purges) await finishMemoryPurge(row.id, row);
   }
   return { inserted, updated, skipped, ...(markers.length ? { deleted: purges.filter(row => row.deleted).length } : {}) };

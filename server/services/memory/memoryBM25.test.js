@@ -8,7 +8,7 @@ vi.mock('fs', () => ({
   }
 }))
 
-vi.mock('../lib/fileUtils.js', () => ({
+vi.mock('../../lib/fileUtils.js', () => ({
 tryReadFile: vi.fn().mockResolvedValue(null),
   ensureDir: vi.fn().mockResolvedValue(),
   // atomicWrite replaced the raw fs.writeFile(JSON.stringify) index-save site (#1837);
@@ -22,7 +22,7 @@ tryReadFile: vi.fn().mockResolvedValue(null),
   PATHS: { memory: '/mock/data/memory' }
 }))
 
-vi.mock('../lib/bm25.js', () => ({
+vi.mock('../../lib/bm25.js', () => ({
   buildInvertedIndex: vi.fn((docs) => ({
     terms: {},
     docIds: new Set(docs.map(d => d.id)),
@@ -75,7 +75,7 @@ import {
   batchIndex,
   buildIndexableText
 } from './memoryBM25.js'
-import { search, buildInvertedIndex } from '../lib/bm25.js'
+import { search, buildInvertedIndex } from '../../lib/bm25.js'
 
 describe('memoryBM25', () => {
   beforeEach(async () => {

@@ -7,7 +7,7 @@
 
 import { join } from 'path';
 import { readdir, stat } from 'fs/promises';
-import { PATHS, readJSONFile } from '../lib/fileUtils.js';
+import { PATHS, readJSONFile } from '../../lib/fileUtils.js';
 
 export const DEFAULT_RUN_SCAN_LIMIT = 200;
 

@@ -22,7 +22,7 @@ vi.mock('../instances.js', () => mockNoPeers({}, { getPeers: vi.fn() }));
 vi.mock('../instanceIdentity.js', () => mockTestIdentity());
 vi.mock('../catalog/catalogDB.js', () => ({ getLocalIngredientRefOwnership: vi.fn() }));
 vi.mock('../catalog/catalogSync.js', () => ({ applyRemoteChanges: vi.fn() }));
-vi.mock('../memoryBackend.js', () => ({ getBackendName: () => 'postgres' }));
+vi.mock('../memory/memoryBackend.js', () => ({ getBackendName: () => 'postgres' }));
 vi.mock('../pipeline/issues.js', () => ({ mergeIssuesFromSync: vi.fn() }));
 vi.mock('../pipeline/series.js', () => ({ SERIES_ID_RE: /^ser-[A-Za-z0-9-]+$/ }));
 vi.mock('../pipeline/manuscriptReview.js', () => ({ mergeReviewFromSync: vi.fn() }));

@@ -36,7 +36,7 @@ vi.mock('./digitalTwin/digital-twin.js', () => ({ digitalTwinEvents: { emit: vi.
 vi.mock('./humanActivity.js', () => ({ deleteEvents: vi.fn(async () => ({ deleted: 0 })), listConversations: vi.fn(), sourceStats: vi.fn() }));
 vi.mock('./imessageSync.js', () => ({ getStatus: vi.fn() }));
 vi.mock('./promptService.js', () => ({ getStageTemplate: vi.fn() }));
-vi.mock('./memoryBackend.js', () => ({ getMemories: vi.fn() }));
+vi.mock('./memory/memoryBackend.js', () => ({ getMemories: vi.fn() }));
 vi.mock('./browserService.js', () => ({
   findOrOpenPage: vi.fn(), listCdpPages: vi.fn(), isAuthPage: vi.fn(), evaluateOnPage: vi.fn()
 }));
@@ -72,7 +72,7 @@ const cases = [
   },
   {
     name: 'memory classifier config', path: 'memory-classifier-config.json',
-    load: () => import('./memoryClassifier.js'),
+    load: () => import('./memory/memoryClassifier.js'),
     mutate: svc => svc.updateConfig({ minConfidence: 0.5 }),
     seed: { keepMarker: 'user-value' },
     kept: data => data.keepMarker === 'user-value'

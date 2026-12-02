@@ -11,8 +11,8 @@ import { guardCorpus, readText, REPO_ROOT as ROOT } from '../../../../scripts/li
 
 /** Deliberate fixture adapters: `<test file>|<module specifier>|<key>` -> reason. */
 const ALLOWED = new Map([
-  ['server/services/memoryBackend.test.js|./memory.js|__backend', 'sentinel the suite reads to assert which backend was selected'],
-  ['server/services/memoryBackend.test.js|./memoryDB.js|__backend', 'sentinel the suite reads to assert which backend was selected'],
+  ['server/services/memory/memoryBackend.test.js|./memory.js|__backend', 'sentinel the suite reads to assert which backend was selected'],
+  ['server/services/memory/memoryBackend.test.js|./memoryDB.js|__backend', 'sentinel the suite reads to assert which backend was selected'],
 ]);
 
 const used = new Set();

@@ -9,11 +9,11 @@ vi.mock('./brain/brainStorage.js', () => ({
   memoryRecencyMs: (record) => Date.parse(record?.updatedAt ?? '') || 0
 }))
 
-vi.mock('./memoryBM25.js', () => ({
+vi.mock('./memory/memoryBM25.js', () => ({
   searchBM25: vi.fn().mockResolvedValue([])
 }))
 
-vi.mock('./memoryBackend.js', () => ({
+vi.mock('./memory/memoryBackend.js', () => ({
   getMemories: vi.fn().mockResolvedValue({ memories: [] }),
   ensureBackend: vi.fn().mockResolvedValue('file'),
   hybridSearchMemories: vi.fn().mockResolvedValue({ memories: [] })
@@ -46,8 +46,8 @@ vi.mock('./aiProvider.js', () => ({ callProviderAISimple: local.callProvider }))
 import { fanOutSearch } from './search.js'
 import { getAll } from './brain/brainStorage.js'
 import { __resetBrainSearchIndex, BRAIN_SEARCH_TYPES } from './brain/brainSearchIndex.js'
-import { searchBM25 } from './memoryBM25.js'
-import { getMemories, ensureBackend, hybridSearchMemories } from './memoryBackend.js'
+import { searchBM25 } from './memory/memoryBM25.js'
+import { getMemories, ensureBackend, hybridSearchMemories } from './memory/memoryBackend.js'
 import { getAllApps } from './apps.js'
 import { getHistory } from './history.js'
 import { listProjects as listMusicVideoProjects } from './musicVideo/projects.js'

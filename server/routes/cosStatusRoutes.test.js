@@ -18,7 +18,7 @@ vi.mock('../services/domainUsage.js', () => ({
   getDomainBudgetStatus: vi.fn(async () => ({ withinBudget: true, exceeded: null })),
   recordDomainUsage: vi.fn(async () => {}),
 }));
-vi.mock('../services/memoryEmbeddings.js', () => ({ reinitialize: vi.fn() }));
+vi.mock('../services/memory/memoryEmbeddings.js', () => ({ reinitialize: vi.fn() }));
 vi.mock('../services/provider/providers.js', () => ({
   getProviderById: vi.fn(async () => null),
   getActiveProvider: vi.fn(async () => null),

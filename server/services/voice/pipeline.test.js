@@ -3,12 +3,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // Mock the memory retriever so buildMemoryContext can be tested without a live
 // embeddings backend / memory index. Default returns no memories; individual
 // tests override with mockResolvedValueOnce.
-vi.mock('../memoryRetriever.js', () => ({
+vi.mock('../memory/memoryRetriever.js', () => ({
   getRelevantMemories: vi.fn(async () => []),
 }));
 
 import { splitSentences, isNonSpeechMarker, detectNarrationWithoutCall, requestUiText, isRetrievalShaped, buildMemoryContext } from './pipeline.js';
-import { getRelevantMemories } from '../memoryRetriever.js';
+import { getRelevantMemories } from '../memory/memoryRetriever.js';
 
 describe('splitSentences', () => {
   it('returns empty when no terminator is present', () => {

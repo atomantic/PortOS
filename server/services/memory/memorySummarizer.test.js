@@ -5,10 +5,10 @@ const loadMeta = vi.fn();
 const readArchivedConversation = vi.fn();
 const runPromptThroughProvider = vi.fn();
 
-vi.mock('./provider/providers.js', () => ({ getProviderById }));
-vi.mock('./brain/brainStorage.js', () => ({ loadMeta }));
-vi.mock('./chatgptImport.js', () => ({ readArchivedConversation }));
-vi.mock('./promptRunner.js', () => ({ runPromptThroughProvider }));
+vi.mock('../provider/providers.js', () => ({ getProviderById }));
+vi.mock('../brain/brainStorage.js', () => ({ loadMeta }));
+vi.mock('../chatgptImport.js', () => ({ readArchivedConversation }));
+vi.mock('../promptRunner.js', () => ({ runPromptThroughProvider }));
 
 let summarizer;
 

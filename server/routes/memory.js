@@ -4,12 +4,12 @@
 
 import { Router } from '../lib/http/index.js';
 import { assertMemoryWritable } from '../lib/persistent/persistentMindMemory.js';
-import * as memory from '../services/memoryBackend.js';
-import { ensureBackend } from '../services/memoryBackend.js';
-import * as embeddings from '../services/memoryEmbeddings.js';
-import { getClassifierAvailability } from '../services/memoryClassifier.js';
-import * as memorySync from '../services/memorySync.js';
-import { findRecentRunsUsingMemory } from '../services/memoryRunUsage.js';
+import * as memory from '../services/memory/memoryBackend.js';
+import { ensureBackend } from '../services/memory/memoryBackend.js';
+import * as embeddings from '../services/memory/memoryEmbeddings.js';
+import { getClassifierAvailability } from '../services/memory/memoryClassifier.js';
+import * as memorySync from '../services/memory/memorySync.js';
+import { findRecentRunsUsingMemory } from '../services/memory/memoryRunUsage.js';
 import { checkHealth } from '../lib/db.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

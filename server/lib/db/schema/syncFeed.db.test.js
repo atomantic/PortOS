@@ -98,7 +98,7 @@ describe.skipIf(!runDb)('commit-ordered sync feed (#8315)', () => {
   const readTags = (since) => catalogDB.getTagChangesSince(since, 1000);
 
   beforeAll(async () => {
-    memorySync = await import('../../../services/memorySync.js');
+    memorySync = await import('../../../services/memory/memorySync.js');
     catalogDB = await import('../../../services/catalog/catalogDB.js');
     ({ up: backfillSyncFeed } = await import('../../../scripts/db-migrations/009-commit-ordered-sync-feed.js'));
   });

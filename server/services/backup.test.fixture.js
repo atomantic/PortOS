@@ -124,7 +124,7 @@ vi.mock('./syncCursors.js', () => ({
 
 // Mock the memory-backend resolver so dumpPostgres can tell whether Postgres is
 // the ACTIVE backend (explicit or auto-detected) when the DB is unreachable.
-vi.mock('./memoryBackend.js', () => ({
+vi.mock('./memory/memoryBackend.js', () => ({
   getBackendName: vi.fn(() => null),
   getBrainMemoryLinks: async legacyMap => legacyMap,
 }));

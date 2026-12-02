@@ -10,7 +10,7 @@ vi.mock('./domainUsage.js', () => ({
   getDomainBudgetStatus: vi.fn().mockResolvedValue({ withinBudget: true }),
   recordDomainUsage: vi.fn().mockResolvedValue(),
 }));
-vi.mock('./memoryBackend.js', () => ({ peekMemory: vi.fn().mockResolvedValue(null) }));
+vi.mock('./memory/memoryBackend.js', () => ({ peekMemory: vi.fn().mockResolvedValue(null) }));
 vi.mock('./reviewQueue.js', () => ({ buildQueue: mock.buildQueue }));
 vi.mock('./notifications.js', () => ({ getNotifications: mock.getNotifications }));
 vi.mock('../lib/fileUtils.js', async (original) => makePathsProxy(await original(), {

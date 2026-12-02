@@ -57,7 +57,7 @@ vi.mock('./cos/cosState.js', () => ({
 // touches the real memory backend (Postgres) — `mockApprovalMemory` is what
 // peekMemory returns.
 let mockApprovalMemory = null;
-vi.mock('./memoryBackend.js', () => ({
+vi.mock('./memory/memoryBackend.js', () => ({
   peekMemory: vi.fn(async () => mockApprovalMemory)
 }));
 

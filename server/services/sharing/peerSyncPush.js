@@ -929,7 +929,7 @@ export async function buildPushPayload(sub, sourceInstanceId, { collectionIntegr
  * load path on installs that never touch Postgres.
  */
 async function buildCatalogBundleForRef(refKind, refId) {
-  const { getBackendName } = await import('../memoryBackend.js');
+  const { getBackendName } = await import('../memory/memoryBackend.js');
   if (getBackendName() !== 'postgres') return null;
   const bundle = await getCatalogBundleForRef(refKind, refId).catch((err) => {
     console.log(`⚠️ peerSync: catalog bundle for ${refKind}/${refId} failed: ${err.message}`);

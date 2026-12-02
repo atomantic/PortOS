@@ -6,18 +6,18 @@
  *
  * Orchestration only: persistence + caches + the write mutex live in
  * `memoryStore.js`; pure index projection/filter/sort/RRF helpers live in
- * `../lib/memoryQuery.js`. This module wires those primitives into the public
+ * `../../lib/memoryQuery.js`. This module wires those primitives into the public
  * CRUD/search API and emits cosEvents. Public exports are unchanged so all
  * import sites (and `memoryBackend.js`'s dynamic import) keep working.
  */
 
-import { ServerError } from '../lib/errorHandler.js';
-import { v4 as uuidv4 } from '../lib/uuid.js';
-import { assertMemoryWritable, hasPrivateMindMemoryTag, fadedPersistentMindMemoryImportance, existingPersistentMindReview, createPersistentMindReview, mergePersistentMindReview, createPersistentMindReviewOrigin } from '../lib/persistent/persistentMindMemory.js';
-import { DEFAULT_MEMORY_LINK_TYPE, isSymmetricMemoryLinkType } from '../lib/memoryLinkTypes.js';
-import { cosEvents } from './cos/cosEvents.js';
-import { findTopK, findAboveThreshold, clusterBySimilarity } from '../lib/vectorMath.js';
-import * as notifications from './notifications.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { v4 as uuidv4 } from '../../lib/uuid.js';
+import { assertMemoryWritable, hasPrivateMindMemoryTag, fadedPersistentMindMemoryImportance, existingPersistentMindReview, createPersistentMindReview, mergePersistentMindReview, createPersistentMindReviewOrigin } from '../../lib/persistent/persistentMindMemory.js';
+import { DEFAULT_MEMORY_LINK_TYPE, isSymmetricMemoryLinkType } from '../../lib/memoryLinkTypes.js';
+import { cosEvents } from '../cos/cosEvents.js';
+import { findTopK, findAboveThreshold, clusterBySimilarity } from '../../lib/vectorMath.js';
+import * as notifications from '../notifications.js';
 import * as memoryBM25 from './memoryBM25.js';
 import { DEFAULT_MEMORY_CONFIG, generateSummary, decrementAgentPendingApproval } from './memoryConfig.js';
 import {
@@ -40,7 +40,7 @@ import {
   passesHybridMetaFilters,
   fuseRankingsRRF,
   RRF_K
-} from '../lib/memoryQuery.js';
+} from '../../lib/memoryQuery.js';
 
 export { DEFAULT_MEMORY_CONFIG };
 
@@ -369,7 +369,7 @@ export async function purgeMemory(id) {
       await decrementAgentPendingApproval(memory.sourceAgentId);
     }
     await removeMemoryFromIndexes(id);
-    const { removeMemoryApprovalItems } = await import('./review.js');
+    const { removeMemoryApprovalItems } = await import('../review.js');
     await removeMemoryApprovalItems(id);
     await notifications.removeByMetadata('memoryId', id);
 

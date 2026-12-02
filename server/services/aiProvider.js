@@ -128,7 +128,7 @@ const lmStudioBaseFromEndpoint = (endpoint) =>
  * provider.models that's downloaded → first downloaded LLM). Returns the
  * id of a model that's now loaded, or null if we couldn't auto-load anything.
  *
- * Pattern mirrors `ensureLLMModelLoaded` in services/memoryClassifier.js but
+ * Pattern mirrors `ensureLLMModelLoaded` in services/memory/memoryClassifier.js but
  * is provider-config-driven so any caller of callProviderAISimple gets the
  * same auto-recovery on first-use cold starts.
  *

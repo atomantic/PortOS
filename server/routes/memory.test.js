@@ -4,7 +4,7 @@ import { request } from '../lib/testHelper.js';
 import memoryRoutes from './memory.js';
 
 // Mock the memory backend service
-vi.mock('../services/memoryBackend.js', () => ({
+vi.mock('../services/memory/memoryBackend.js', () => ({
   ensureBackend: vi.fn(),
   getMemories: vi.fn(),
   getStats: vi.fn(),
@@ -38,19 +38,19 @@ vi.mock('../lib/db.js', () => ({
 }));
 
 // Mock the embedding service
-vi.mock('../services/memoryEmbeddings.js', () => ({
+vi.mock('../services/memory/memoryEmbeddings.js', () => ({
   generateQueryEmbedding: vi.fn(),
   generateMemoryEmbedding: vi.fn(),
   checkAvailability: vi.fn(),
   resolveEmbeddingSource: vi.fn()
 }));
 
-vi.mock('../services/memoryRunUsage.js', () => ({
+vi.mock('../services/memory/memoryRunUsage.js', () => ({
   findRecentRunsUsingMemory: vi.fn()
 }));
 
 // Mock the sync service
-vi.mock('../services/memorySync.js', () => ({
+vi.mock('../services/memory/memorySync.js', () => ({
   getChangesSince: vi.fn(),
   applyRemoteChanges: vi.fn()
 }));
@@ -74,11 +74,11 @@ vi.mock('../services/settings.js', async () => ({
 }));
 
 import { PEER_INSTANCE_ID_HEADER } from '../services/sharing/peerPullAuthorization.js';
-import { ensureBackend, getMemories, archiveMemory, purgeMemory, searchMemories, hybridSearchMemories } from '../services/memoryBackend.js';
+import { ensureBackend, getMemories, archiveMemory, purgeMemory, searchMemories, hybridSearchMemories } from '../services/memory/memoryBackend.js';
 import { checkHealth } from '../lib/db.js';
-import * as memorySync from '../services/memorySync.js';
-import { findRecentRunsUsingMemory } from '../services/memoryRunUsage.js';
-import * as embeddings from '../services/memoryEmbeddings.js';
+import * as memorySync from '../services/memory/memorySync.js';
+import { findRecentRunsUsingMemory } from '../services/memory/memoryRunUsage.js';
+import * as embeddings from '../services/memory/memoryEmbeddings.js';
 import { getProviderById } from '../services/provider/providers.js';
 import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
 
@@ -521,8 +521,8 @@ describe('Memory Routes', () => {
 
 describe('Memory version API', () => {
   it('returns 404 for missing Postgres IDs and skips SQL for malformed IDs', async () => {
-    const { getMemory, getMemoryVersion, peekMemory, updateMemory } = await import('../services/memoryDB.js');
-    const backend = await import('../services/memoryBackend.js');
+    const { getMemory, getMemoryVersion, peekMemory, updateMemory } = await import('../services/memory/memoryDB.js');
+    const backend = await import('../services/memory/memoryBackend.js');
     const { query, withTransaction } = await import('../lib/db.js');
     const { errorMiddleware } = await import('../lib/errorHandler.js');
     const app = express();
@@ -555,8 +555,8 @@ describe('Memory version API', () => {
   });
 
   it('validates version reads and propagates stale-write conflicts without embedding work', async () => {
-    const backend = await import('../services/memoryBackend.js');
-    const embeddings = await import('../services/memoryEmbeddings.js');
+    const backend = await import('../services/memory/memoryBackend.js');
+    const embeddings = await import('../services/memory/memoryEmbeddings.js');
     const { errorMiddleware, ServerError } = await import('../lib/errorHandler.js');
     const app = express();
     app.use(express.json());
@@ -578,7 +578,7 @@ describe('Memory version API', () => {
 
 describe('Memory reject API', () => {
   it('treats rejecting an already-deleted memory as success', async () => {
-    const memoryService = await import('../services/memoryBackend.js');
+    const memoryService = await import('../services/memory/memoryBackend.js');
     const app = express();
     app.use(express.json());
     app.use('/api/memory', memoryRoutes);
@@ -600,7 +600,7 @@ describe('Memory embedding config API (#18296)', () => {
   };
 
   it('GET /embeddings/config reports the resolved backend without probing it', async () => {
-    const embeddings = await import('../services/memoryEmbeddings.js');
+    const embeddings = await import('../services/memory/memoryEmbeddings.js');
     embeddings.checkAvailability.mockClear();
     embeddings.resolveEmbeddingSource.mockResolvedValue({
       source: 'settings', provider: 'ollama', model: 'nomic-embed-text', endpoint: 'http://192.0.2.10:11434/v1/embeddings', disabled: false,

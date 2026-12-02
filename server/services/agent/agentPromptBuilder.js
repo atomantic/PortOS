@@ -2,7 +2,7 @@
 
 import { formatClaimDependencyStatus } from '../claimDependencyLock.js';
 import { auditWorkflow, EXTENDED_AUDIT_INSTRUCTIONS } from '../../lib/auditWorkflow.js';
-import { getMemorySection } from '../memoryRetriever.js';
+import { getMemorySection } from '../memory/memoryRetriever.js';
 import { isTruthyMeta, isFalsyMeta } from '../../lib/metadataFlags.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { loadSlashdoLib, writeResolvedSlashdoBody } from '../../lib/slashdoLoader.js';

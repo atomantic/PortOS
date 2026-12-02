@@ -10,8 +10,8 @@
 
 import { existsSync } from 'fs';
 import { join, resolve, relative, isAbsolute } from 'path';
-import { ensureDir, ensureDirs, readJSONFile, atomicWrite, rmGuarded, PATHS } from '../lib/fileUtils.js';
-import { createMutex } from '../lib/asyncMutex.js';
+import { ensureDir, ensureDirs, readJSONFile, atomicWrite, rmGuarded, PATHS } from '../../lib/fileUtils.js';
+import { createMutex } from '../../lib/asyncMutex.js';
 
 const MEMORY_DIR = PATHS.memory;
 const INDEX_FILE = join(MEMORY_DIR, 'index.json');

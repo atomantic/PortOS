@@ -6,11 +6,11 @@ import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-mind-ownership-' });
 vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
-vi.mock('../services/memoryEmbeddings.js', () => ({ getActiveEmbeddingModel: () => 'example-embed' }));
-vi.mock('../services/memorySync.js', () => ({}));
-vi.mock('../services/memoryRunUsage.js', () => ({}));
-vi.mock('../services/memoryClassifier.js', () => ({}));
-const memory = await import('../services/memoryBackend.js');
+vi.mock('../services/memory/memoryEmbeddings.js', () => ({ getActiveEmbeddingModel: () => 'example-embed' }));
+vi.mock('../services/memory/memorySync.js', () => ({}));
+vi.mock('../services/memory/memoryRunUsage.js', () => ({}));
+vi.mock('../services/memory/memoryClassifier.js', () => ({}));
+const memory = await import('../services/memory/memoryBackend.js');
 const { default: router } = await import('./memory.js');
 const app = express();
 app.use(express.json());
@@ -55,7 +55,7 @@ it('keeps pending private records out of external approval and rejection', async
 });
 
 it('reads a legacy file-backed ID and returns its empty history', async () => {
-  const { saveMemory } = await import('../services/memoryStore.js');
+  const { saveMemory } = await import('../services/memory/memoryStore.js');
   const id = 'legacy-memory';
   await saveMemory({ id, content: 'Example legacy record', type: 'fact', accessCount: 0 });
 

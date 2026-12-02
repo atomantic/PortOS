@@ -50,7 +50,7 @@ vi.mock('./brain/brainReconcile.js', () => ({
   getBrainSnapshot: vi.fn(),
   applyBrainSnapshot: vi.fn().mockResolvedValue({ inserted: 0, updated: 0, deleted: 0, skipped: 0 }),
 }));
-vi.mock('./memorySync.js', () => ({
+vi.mock('./memory/memorySync.js', () => ({
   applyRemoteChanges: vi.fn(),
   getMaxSequence: vi.fn().mockResolvedValue('0')
 }));
@@ -70,7 +70,7 @@ vi.mock('./catalog/catalogSync.js', async (importOriginal) => {
     })
   };
 });
-vi.mock('./memoryBackend.js', () => ({
+vi.mock('./memory/memoryBackend.js', () => ({
   getBackendName: vi.fn(() => 'postgres')
 }));
 vi.mock('./dataSync.js', () => ({
@@ -147,12 +147,12 @@ import { sweepBrainTombstones } from './brain/brainTombstoneGc.js';
 import { getPeers } from './instances.js';
 import { applyRemoteChanges as applyBrainChanges } from './brain/brainSync.js';
 import { BRAIN_ENTITY_TYPES } from './brain/brainStorage.js';
-import { applyRemoteChanges as applyMemoryChanges } from './memorySync.js';
+import { applyRemoteChanges as applyMemoryChanges } from './memory/memorySync.js';
 import { applyRemoteChanges as applyCatalogChanges } from './catalog/catalogSync.js';
 import { instanceEvents } from './instanceEvents.js';
 import { getCurrentSeq, compactLog } from './brain/brainSyncLog.js';
 import { getBrainChecksum, applyBrainSnapshot } from './brain/brainReconcile.js';
-import { getMaxSequence } from './memorySync.js';
+import { getMaxSequence } from './memory/memorySync.js';
 import { peerFetch } from '../lib/peerHttpClient.js';
 import { peerRealtimeSyncSince } from './peer/peerSocketRelay.js';
 import {

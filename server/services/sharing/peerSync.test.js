@@ -57,7 +57,7 @@ import { getDeckForSync, mergeDecksFromSync } from '../decks.js';
 import { getStoryboardForSync, mergeStoryboardsFromSync } from '../storyboards/index.js';
 import { peerFetch } from '../../lib/peerHttpClient.js';
 import { reconcileMediaAssets } from '../mediaAssetIndex/index.js';
-import { getBackendName } from '../memoryBackend.js';
+import { getBackendName } from '../memory/memoryBackend.js';
 import { getCatalogBundleForRef } from '../catalog/catalogDB.js';
 import { applyRemoteChanges as applyCatalogRemoteChanges } from '../catalog/catalogSync.js';
 

@@ -28,7 +28,7 @@ import { getTasteProfile } from './taste-questionnaire.js';
 import { getChronotype, getLongevity } from './identity.js';
 import { getTraits } from './digitalTwin/digital-twin-analysis.js';
 import { getAll as getBrainAll } from './brain/brainStorage.js';
-import { getMemories } from './memoryBackend.js';
+import { getMemories } from './memory/memoryBackend.js';
 import { PERSISTENT_MIND_MEMORY_PROTECTION_TAGS } from '../lib/persistent/persistentMindMemory.js';
 import { PERSISTENT_MIND_ID } from '../lib/persistent/persistentMindTrajectory.js';
 import { PERSISTENT_MIND_CHOSEN_NAME_TAG } from '../lib/persistent/persistentMindChosenName.js';

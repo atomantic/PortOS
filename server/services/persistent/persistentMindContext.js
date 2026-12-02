@@ -43,7 +43,7 @@ import {
 import { persistentMindJournalDigest } from '../../lib/persistent/persistentMindJournal.js';
 import { PERSISTENT_MIND_CHOSEN_NAME_TAG, persistentMindChooseNameSchema, resolvePersistentMindChosenName } from '../../lib/persistent/persistentMindChosenName.js';
 import { PERSISTENT_MIND_RECALL_LIMITS, persistentMindRecallTerms, selectPersistentMindRecall } from '../../lib/persistent/persistentMindRecall.js';
-import * as memoryBackend from '../memoryBackend.js';
+import * as memoryBackend from '../memory/memoryBackend.js';
 import {
   MIND_MEMORY_AUTHORITY,
   PERSISTENT_MIND_CONTINUATION_TAG,
