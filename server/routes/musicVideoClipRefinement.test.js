@@ -57,7 +57,11 @@ it('lists just the saved shot media and engine limits without queuing a render',
   expect(res.body.source).toEqual({ id: 'clip-id', filename: 'clip.mp4', duration: 4 });
   expect(res.body.references.map((ref) => ref.id)).toEqual(['a.png', 'b.jpg']);
   expect(res.body.references.every((ref) => !ref.path)).toBe(true);
-  expect(res.body.models).toMatchObject([{ id: 'gemini', enabled: true, limit: 5 }, { id: 'fal', limit: 30 }]);
+  expect(res.body.models).toMatchObject([
+    { id: 'gemini', enabled: true, limit: 5 },
+    { id: 'fal-kling-o3', enabled: true, limit: 4, maxPromptChars: 2500 },
+    { id: 'fal', enabled: true, limit: 30 },
+  ]);
   expect(stub.enqueueJob).not.toHaveBeenCalled();
 });
 
@@ -91,8 +95,29 @@ it('refuses unrelated source clips, arbitrary files, duplicate picks and unsuppo
 it('uses the Seedance editing lane with no implicit start frame or references', async () => {
   const res = await request(app).post(clipUrl).send({ backend: 'fal', prompt: 'Change the bike in @Video1.' });
   expect(res.status).toBe(202);
-  expect(stub.verifyFalRefinementSource).toHaveBeenCalledWith(join(PATHS.videos, 'clip.mp4'), { sourceFilename: 'clip.mp4' });
+  expect(stub.verifyFalRefinementSource).toHaveBeenCalledWith(join(PATHS.videos, 'clip.mp4'), {
+    sourceFilename: 'clip.mp4',
+    modelId: 'bytedance/seedance-2.5/reference-to-video',
+  });
   expect(stub.enqueueJob.mock.calls[0][0].params).toMatchObject({
     mode: 'fal', modelId: 'bytedance/seedance-2.5/reference-to-video', castReferences: [],
+  });
+});
+
+it('queues Kling O3 Pro dedicated video-to-video edit on the fal lane with its limits', async () => {
+  const res = await request(app).post(clipUrl).send({
+    backend: 'fal-kling-o3',
+    prompt: 'Edit @Video1 so she looks straight at the lens.',
+    referenceImages: ['a.png'],
+  });
+  expect(res.status).toBe(202);
+  expect(stub.verifyFalRefinementSource).toHaveBeenCalledWith(join(PATHS.videos, 'clip.mp4'), {
+    sourceFilename: 'clip.mp4',
+    modelId: 'fal-ai/kling-video/o3/pro/video-to-video/edit',
+  });
+  expect(stub.enqueueJob.mock.calls[0][0].params).toMatchObject({
+    mode: 'fal',
+    modelId: 'fal-ai/kling-video/o3/pro/video-to-video/edit',
+    castReferences: [{ path: join(PATHS.images, 'a.png'), label: 'Shot start frame' }],
   });
 });

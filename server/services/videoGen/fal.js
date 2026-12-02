@@ -183,33 +183,37 @@ const invalidRefinement = (message) => new ServerError(message, { status: 422, c
 const sourceIdentity = ({ dev, ino, size, mtimeMs, ctimeMs }) => `${dev}:${ino}:${size}:${mtimeMs}:${ctimeMs}`;
 
 /** Check the actual selected take, not the song-window timing or guessed dimensions. */
-export async function verifyFalRefinementSource(sourcePath, { sourceFilename } = {}) {
+export async function verifyFalRefinementSource(sourcePath, { sourceFilename, modelId = FAL_CLIP_REFINEMENT_MODEL } = {}) {
+  const model = getFalVideoModel(modelId);
+  const rule = model?.clipRefinement;
+  if (!rule) throw invalidRefinement('Choose a fal.ai model that supports clip refinement.');
   const path = safeUnder(PATHS.videos, sourceFilename);
   if (!path || path !== sourcePath || !/\.(mp4|mov)$/i.test(path)) {
-    throw invalidRefinement('Seedance clip refinement needs a local MP4 or MOV take.');
+    throw invalidRefinement(`${model.label} clip refinement needs a local MP4 or MOV take.`);
   }
   const information = await lstat(path).catch(() => null);
   if (!information?.isFile()) throw invalidRefinement('The source clip is missing or is not a regular file.');
-  const rule = getFalVideoModel(FAL_CLIP_REFINEMENT_MODEL).clipRefinement;
   if (!information.size || information.size > rule.maxBytes) {
-    throw invalidRefinement('Seedance needs a source clip no larger than 200 MB.');
+    throw invalidRefinement(`${model.label} needs a source clip no larger than 200 MB.`);
   }
   const [durationSec, stream] = await Promise.all([
     probeVideoDuration(path), probeVideoStreamInfo(path),
   ]).catch(() => { throw invalidRefinement('Could not read the source clip geometry and duration.'); });
   const { width, height, fps } = stream || {};
   const within = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
-  if (!within(durationSec, rule.minSec, rule.maxSec)) throw invalidRefinement('Seedance needs a source clip 1.8–30.2 seconds long.');
+  if (!within(durationSec, rule.minSec, rule.maxSec)) {
+    throw invalidRefinement(`${model.label} needs a source clip ${rule.minSec}–${rule.maxSec} seconds long.`);
+  }
   if (!within(width, rule.minSize, rule.maxSize) || !within(height, rule.minSize, rule.maxSize)
     || !within(width / height, rule.minAspect, rule.maxAspect) || !within(fps, rule.minFps, rule.maxFps)) {
-    throw invalidRefinement('Seedance needs a source clip at 24–60 fps, 300–6000 pixels per side, and an aspect ratio of 0.4–2.5.');
+    throw invalidRefinement(`${model.label} needs a source clip at ${rule.minFps}–${rule.maxFps} fps, ${rule.minSize}–${rule.maxSize} pixels per side, and an aspect ratio of ${rule.minAspect}–${rule.maxAspect}.`);
   }
   return { path, durationSec, width, height, fps, size: information.size, identity: sourceIdentity(information) };
 }
 
 async function verifyFalRefinementImages(paths, model) {
   if (paths.length > model.referenceImages.max) {
-    throw invalidRefinement(`Seedance allows up to ${model.referenceImages.max} reference images.`);
+    throw invalidRefinement(`${model.label} allows up to ${model.referenceImages.max} reference images.`);
   }
   for (const path of paths) {
     const resolved = resolveImageInputPath(path);
@@ -218,7 +222,7 @@ async function verifyFalRefinementImages(paths, model) {
       throw invalidRefinement('A selected reference is missing or is not a supported local image.');
     }
     if (!information.size || information.size > model.clipRefinement.maxImageBytes) {
-      throw invalidRefinement('Seedance reference images must be no larger than 30 MB each.');
+      throw invalidRefinement(`${model.label} reference images must be no larger than ${model.clipRefinement.maxImageMb} MB each.`);
     }
   }
 }
@@ -246,7 +250,7 @@ async function generateVideoPrepared({
   let editSource = null;
   if (editing) {
     if (!catalogModel?.clipRefinement) throw invalidRefinement('Choose a fal.ai model that supports clip refinement.');
-    editSource = await verifyFalRefinementSource(sourceVideoPath, refinement);
+    editSource = await verifyFalRefinementSource(sourceVideoPath, { ...refinement, modelId });
     await verifyFalRefinementImages(editReferencePaths, catalogModel);
   }
   // A lip-sync route has no prompt field at all — the frame and the song slice
