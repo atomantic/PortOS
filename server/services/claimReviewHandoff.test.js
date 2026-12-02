@@ -67,6 +67,11 @@ describe('claim human-review handoff with advisory failures', () => {
     answerRequired(['CI']);
     expect(await verify()).toMatchObject({ status: 'verified', pullRequests: [{ awaitingHumanReview: true }] });
   });
+  it('verifies when only a non-required check is still running', async () => {
+    views['claim/issue-42'] = view('claim/issue-42', 7, { statusCheckRollup: [rollup[0], { name: rollup[1].name, status: 'IN_PROGRESS' }] });
+    answerRequired(['CI']);
+    expect(await verify()).toMatchObject({ status: 'verified', pullRequests: [{ awaitingHumanReview: true }] });
+  });
   it('refuses when a required check failed', async () => {
     answerRequired(['CI', 'ruleset drift']);
     expect(await verify()).toEqual({ status: 'unverified', reason: 'pull-request-not-awaiting-human-review' });

@@ -56,6 +56,8 @@ describe('GitHub CI delivery recovery', () => {
     [{ statusCheckRollup: [{ conclusion: 'SUCCESS' }] }],
     [{ reviewDecision: 'REVIEW_REQUIRED', statusCheckRollup: [{ conclusion: 'SUCCESS' }] }],
     [{ statusCheckRollup: [{ name: 'Advisory', conclusion: 'FAILURE' }] }],
+    [{ reviewDecision: 'REVIEW_REQUIRED', statusCheckRollup: [{ name: 'CI Gate', conclusion: 'STARTUP_FAILURE' }, { name: 'Advisory', conclusion: 'SUCCESS' }] }],
+    [{ mergeStateStatus: 'CLEAN', statusCheckRollup: [{ name: 'Advisory', status: 'QUEUED' }] }],
     [{ isCrossRepository: true, state: 'MERGED' }], [{ headRefName: 'claim/issue-88', state: 'MERGED' }],
     [{ state: 'UNKNOWN' }],
   ])('keeps waiting without spending another agent attempt: %j', async patch => {
@@ -73,6 +75,8 @@ describe('GitHub CI delivery recovery', () => {
     { mergeStateStatus: 'CLEAN', statusCheckRollup: [{ conclusion: 'SUCCESS' }] },
     { statusCheckRollup: [{ name: 'CI Gate', conclusion: 'FAILURE' }] },
     { mergeable: 'CONFLICTING' },
+    { mergeStateStatus: 'CLEAN', statusCheckRollup: [{ name: 'CI Gate', conclusion: 'SUCCESS' }, { name: 'Advisory', status: 'QUEUED' }] },
+    { reviewDecision: 'REVIEW_REQUIRED', statusCheckRollup: [{ name: 'CI Gate', conclusion: 'SUCCESS' }, { name: 'Advisory', status: 'QUEUED' }] },
   ])('wakes delivery for new actionable forge evidence, but does not merge or update the task by itself: %j', async patch => {
     f.readPullRequest.mockResolvedValue(pr(first.branch, patch));
     expect(await observe(await begin())).toBe(true);

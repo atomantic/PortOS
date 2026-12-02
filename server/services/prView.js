@@ -9,7 +9,7 @@
 
 import { safeJSONParse } from '../lib/jsonIo.js';
 import { parsePullRequestUrl } from '../lib/gitForge.js';
-import { awaitsRequiredHumanReview, classifyChecks, checkName } from '../lib/pullRequestReadiness.js';
+import { awaitsRequiredHumanReview, checkName } from '../lib/pullRequestReadiness.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 
 /**
@@ -92,7 +92,7 @@ export async function readRequiredCheckNames(number, headOid, { repoPath = null,
  */
 export async function awaitsHumanReviewOnRequiredChecks(view, opts) {
   if (awaitsRequiredHumanReview(view)) return true;
-  if (view?.reviewDecision !== 'REVIEW_REQUIRED' || classifyChecks(view.statusCheckRollup) !== 'failed') return false;
+  if (view?.reviewDecision !== 'REVIEW_REQUIRED' || !view.statusCheckRollup?.length) return false;
   const names = await readRequiredCheckNames(view.number, view.headRefOid, opts).catch(() => null);
-  return names ? awaitsRequiredHumanReview(view, names) : false;
+  return names?.size ? awaitsRequiredHumanReview(view, names) : false;
 }

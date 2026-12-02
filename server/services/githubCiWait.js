@@ -9,7 +9,7 @@ import { execGit } from '../lib/execGit.js';
 import { parsePullRequestUrl } from '../lib/gitForge.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import { expandHome } from '../lib/paths.js';
-import { checkName, classifyChecks } from '../lib/pullRequestReadiness.js';
+import { awaitsRequiredHumanReview, checkName, classifyChecks } from '../lib/pullRequestReadiness.js';
 import { TASK_BLOCKED_WAIT_CATEGORY } from '../lib/taskBlockCategories.js';
 import { clearedRetryHoldMetadata } from '../lib/taskRetryHold.js';
 import { githubRepoSpec } from '../lib/workTracker.js';
@@ -79,17 +79,21 @@ async function needsDeliveryPass({ prUrl, head, branch }, { repoPath, repoSpec, 
   // GitHub can finish a check with STARTUP_FAILURE before reaching any job.
   // Do not wake a coding retry for that infrastructure-only verdict.
   const rollup = Array.isArray(view.statusCheckRollup) ? view.statusCheckRollup : [];
-  const observed = rollup.map(check => ['STARTUP_FAILURE', 'STALE'].includes(check?.conclusion) ? {} : check);
+  const observed = rollup.map(check => ['STARTUP_FAILURE', 'STALE'].includes(check?.conclusion) ? { ...check, conclusion: 'PENDING' } : check);
   const checks = classifyChecks(observed);
-  if (checks === 'failed') {
-    const required = await readRequiredCheckNames(view.number, head, opts).catch(() => null);
-    if (!required?.size) return false;
-    const requiredVerdict = classifyChecks(observed.filter(check => required.has(checkName(check))));
-    return requiredVerdict === 'failed' || requiredVerdict === 'green' && view.mergeStateStatus === 'CLEAN';
-  }
+  const clean = view.mergeStateStatus === 'CLEAN';
+  if (checks === 'green' && clean) return true;
   // A manual dispatch can be green while branch protection still reports
-  // BLOCKED because the PR-triggered run was never attached.
-  return checks === 'green' && view.mergeStateStatus === 'CLEAN';
+  // BLOCKED because the PR-triggered run was never attached. For a human
+  // review handoff, require at least one forge-identified required check.
+  if (rollup.length === 0 || (checks !== 'failed' && !clean && view.reviewDecision !== 'REVIEW_REQUIRED')) return false;
+  const required = await readRequiredCheckNames(view.number, head, opts).catch(() => null);
+  if (!required?.size) return false;
+  const requiredChecks = observed.filter(check => required.has(checkName(check)));
+  const requiredVerdict = classifyChecks(requiredChecks);
+  if (requiredVerdict === 'failed') return true;
+  if (new Set(requiredChecks.map(checkName)).size !== required.size || requiredVerdict !== 'green') return false;
+  return clean || awaitsRequiredHumanReview({ ...view, statusCheckRollup: requiredChecks });
 }
 
 async function allTargetsSettled(task, checkpoint, wait) {
