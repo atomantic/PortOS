@@ -860,7 +860,7 @@ describe('path-gated single-purpose jobs', () => {
     }
     // Every other impact output stays a declared, separately emitted value.
     const impactOutputs = [...workflowJobs(ci).impact.matchAll(/^ {6}(\w+): \$\{\{/gm)].map(([, name]) => name);
-    expect(impactOutputs).toEqual(['plan', 'server_shards', 'client_shards', 'browser_shards', 'windows_shards', 'db_image']);
+    expect(impactOutputs).toEqual(['plan', 'server_shards', 'client_shards', 'browser_shards', 'db_image']);
     for (const [, name] of ci.matchAll(/needs\.impact\.outputs\.(\w+)/g)) expect(impactOutputs, name).toContain(name);
   });
 
@@ -988,7 +988,6 @@ describe('native jobs on a push to main', () => {
       // The primary suites stay complete; only the native jobs are gated.
       expect(clientOnly).toMatchObject({ full: true, server_mode: 'full', client_mode: 'full', db: true, build: true, smoke: true });
       expect(nativeOutputs(clientOnly)).toEqual(allNative(false));
-      expect(clientOnly.windows_mode).toBe('skip');
       // Native gating withholds the Full CI Gate.
       expect(clientOnly.native_gated).toBe(true);
 
@@ -999,7 +998,7 @@ describe('native jobs on a push to main', () => {
       // A base git cannot diff against (a failed fetch) fails open.
       const unresolvable = plan('0'.repeat(40));
       expect(nativeOutputs(unresolvable)).toEqual(allNative(true));
-      expect(unresolvable).toMatchObject({ windows_mode: 'files', native_gated: false });
+      expect(unresolvable.native_gated).toBe(false);
       // As does a push whose lookup exported nothing.
       expect(nativeOutputs(plan(''))).toEqual(allNative(true));
     } finally {
@@ -1019,7 +1018,7 @@ describe('native jobs on a push to main', () => {
 
     // A gated Windows run carries the same native contract set as any other.
     const windowsPlan = gatedPlan(['scripts/fix-windows-console.js']);
-    expect(windowsPlan).toMatchObject({ full: true, windows: true, windowsMode: 'files', windowsFiles: [...WINDOWS_CONTRACT_TESTS].sort() });
+    expect(windowsPlan).toMatchObject({ full: true, windows: true, windowsFiles: [...WINDOWS_CONTRACT_TESTS].sort() });
     expect(windowsPlan.suiteReasons.windows).toContain('native jobs gated on 1 file(s) changed since the last green main run');
     expect(gatedPlan([]).suiteReasons.windows).toMatch(/^skipped: no Windows native contract changed/);
   });

@@ -19,7 +19,7 @@ describe('checkout-owned server Vite caches with shared dependencies', () => {
     for (const prefix of fallbacks) expect(serverKey.startsWith(prefix)).toBe(true);
     for (const [id, suffix] of [
       ['server', shardSuffix], ['database', ''], ['browser', `-browser${shardSuffix}`],
-      ['windows-server', shardSuffix], ['macos-native', '-macos-native'],
+      ['windows-server', '-1of1'], ['macos-native', '-macos-native'],
     ]) {
       const caches = vitestCacheSteps(jobs[id]);
       expect(caches, id).toHaveLength(2);

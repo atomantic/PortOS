@@ -28,14 +28,13 @@ it('fans a test-only client plan out once it names four real-Chromium suites (#1
 });
 
 describe('CI plan shard selection', () => {
-  it('keeps Windows native contracts on one runner while primary full plans stay sharded', () => {
-    expect(FULL_SUITE_SHARDS.windows).toBe(1);
+  it('shards primary full plans and preserves native Windows selection', () => {
     expect(shardIndexes('full', 3)).toEqual([1, 2, 3]);
     expect(shardIndexes('related', 3)).toEqual([1]);
     expect(shardIndexes('files', 3)).toEqual([1]);
     expect(shardIndexes('skip', 3)).toEqual([1]);
     for (const [runner, count] of Object.entries(FULL_SUITE_SHARDS)) {
-      if (runner !== 'windows') expect(count, runner).toBeGreaterThan(1);
+      expect(count, runner).toBeGreaterThan(1);
     }
 
     const full = buildCiTestPlan(['server/vitest.config.js'], { trackedFiles: [...TRACKED, ...BROWSER_SUITES] });
@@ -43,19 +42,17 @@ describe('CI plan shard selection', () => {
       server: [1, 2, 3, 4],
       client: [1, 2, 3, 4, 5, 6],
       browser: [1, 2, 3, 4, 5, 6, 7],
-      windows: shardIndexes('full', FULL_SUITE_SHARDS.windows),
     });
     const scoped = buildCiTestPlan(['server/services/auth.js'], { trackedFiles: TRACKED });
-    expect(scoped.shards).toEqual({ server: [1], client: [1], browser: [1], windows: [1] });
+    expect(scoped.shards).toEqual({ server: [1], client: [1], browser: [1] });
     const relatedWindows = buildCiTestPlan(['server/lib/bufferedSpawn.js'], { trackedFiles: TRACKED });
-    expect(relatedWindows).toMatchObject({ full: false, windowsMode: 'files',
-      windowsSources: [],
-      shards: { server: [1], client: [1], browser: [1], windows: [1] } });
+    expect(relatedWindows).toMatchObject({ full: false, windows: true,
+      shards: { server: [1], client: [1], browser: [1] } });
     expect(relatedWindows.windowsFiles).toEqual(WINDOWS_CONTRACT_TESTS.filter(path => TRACKED.includes(path)).sort());
     const exactWindows = buildCiTestPlan(['server/lib/bufferedSpawn.test.js'], { trackedFiles: TRACKED });
-    expect(exactWindows).toMatchObject({ windowsMode: 'files', shards: { windows: [1] } });
+    expect(exactWindows.windows).toBe(true);
     const docsOnly = buildCiTestPlan(['docs/README.md'], { trackedFiles: TRACKED });
-    expect(docsOnly.shards).toEqual({ server: [1], client: [1], browser: [1], windows: [1] });
+    expect(docsOnly.shards).toEqual({ server: [1], client: [1], browser: [1] });
   });
 
   it.each([
@@ -84,7 +81,7 @@ describe('CI plan shard selection', () => {
         lint: { mode: 'files', files: [source] }, build: false, smoke: true, windows: false });
       // Sharding partitions the selection; it never drops a selector.
       expect(plan.server.files).toEqual(expect.arrayContaining(tests));
-      expect(plan.shards).toEqual({ server: SERVER_FANOUT, client: [1], browser: [1], windows: [1] });
+      expect(plan.shards).toEqual({ server: SERVER_FANOUT, client: [1], browser: [1] });
       expect(plan.suiteReasons.server).toMatch(/exceed the 125-file cap, sharded 4 ways/);
       // A broad shared dependency can still reach the slashdo contracts.
       expect(plan.slashdo).toBe(true);
@@ -141,7 +138,7 @@ describe('CI plan shard selection', () => {
 
       const broad = buildCiTestPlan([source], { trackedFiles, serverReach: reach(1069) });
       expect(broad.server.mode).toBe('related');
-      expect(broad.shards).toEqual({ server: SERVER_FANOUT, client: [1], browser: [1], windows: [1] });
+      expect(broad.shards).toEqual({ server: SERVER_FANOUT, client: [1], browser: [1] });
       expect(broad.suiteReasons.server).toMatch(/related import reach of 1069 suites exceeds the 125-file cap, sharded 4 ways/);
 
       const narrow = buildCiTestPlan([source], { trackedFiles, serverReach: reach(50) });
@@ -162,7 +159,7 @@ describe('CI plan shard selection', () => {
 
       const broad = buildCiTestPlan([source], { trackedFiles, clientReach: reach(1042) });
       expect(broad.client).toMatchObject({ mode: 'related', sources: [source] });
-      expect(broad.shards).toEqual({ server: [1], client: CLIENT_FANOUT, browser: [1], windows: [1] });
+      expect(broad.shards).toEqual({ server: [1], client: CLIENT_FANOUT, browser: [1] });
       expect(broad.suiteReasons.client).toContain(`related import reach of 1042 suites exceeds the 400-file cap, sharded ${CLIENT_FANOUT.length} ways`);
       expect(broad.suiteReasons.client).toContain(`dynamic-aware fan-out 1042 suite(s): ${source} 1042 (static 10)`);
 
@@ -196,7 +193,7 @@ it('writes the plan, the shard matrices and the step summary through the GitHub 
     emitGitHubPlan(plan, { gatedBaseSha: 'a'.repeat(40) });
     const lines = readFileSync(env.GITHUB_OUTPUT, 'utf8').trim().split('\n');
     const outputs = Object.fromEntries(lines.map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
-    expect(Object.keys(outputs)).toEqual(['plan', 'server_shards', 'client_shards', 'browser_shards', 'windows_shards']);
+    expect(Object.keys(outputs)).toEqual(['plan', 'server_shards', 'client_shards', 'browser_shards']);
     expect(JSON.parse(outputs.plan)).toEqual(githubPlanOutput(plan));
     expect(JSON.parse(outputs.plan)).toMatchObject({ full: false, lint_files: [], browser: false, browser_files: [] });
     expect(JSON.parse(outputs.server_shards)).toEqual(plan.shards.server);

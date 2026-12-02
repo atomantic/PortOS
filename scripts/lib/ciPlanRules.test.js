@@ -276,7 +276,7 @@ describe('CI test impact planner', () => {
     expect(plan.server.sources).toEqual([slice]);
     expect(plan.server.files).toContain(contract);
     expect(plan.client.mode).toBe('skip');
-    expect(plan.windowsMode).toBe('skip');
+    expect(plan.windows).toBe(false);
   });
 
   it('scopes an App.jsx change only when its diff contains route declarations', () => {
@@ -907,7 +907,6 @@ describe('CI test impact planner', () => {
         build: true,
         smoke: true,
         windows: true,
-        windowsMode: 'files',
       });
     });
   });
@@ -1137,7 +1136,7 @@ describe('CI test impact planner', () => {
   });
 
   it('selects native Windows for its registry, workflow and executed pipeline inputs', () => {
-    const windowsModeOf = (path) => buildCiTestPlan([path], { trackedFiles: TRACKED }).windowsMode;
+    const selectsWindows = (path) => buildCiTestPlan([path], { trackedFiles: TRACKED }).windows;
     // Defined by / executed on windows-latest.
     for (const path of [
       '.github/workflows/ci.yml',
@@ -1152,7 +1151,7 @@ describe('CI test impact planner', () => {
       // run-ci-tests.js loads the planner's rules on windows-latest.
       'scripts/lib/ciPlanRules.js',
       'scripts/lib/ciPlanDependencies.js',
-    ]) expect(windowsModeOf(path), path).toBe('files');
+    ]) expect(selectsWindows(path), path).toBe(true);
     // Still a full Linux plan, but nothing on windows-latest loads them: the
     // unrelated scripts leave Windows skipped.
     for (const path of [
@@ -1164,16 +1163,16 @@ describe('CI test impact planner', () => {
     ]) {
       const plan = buildCiTestPlan([path], { trackedFiles: TRACKED });
       expect(plan.full, path).toBe(true);
-      expect(plan.windowsMode, path).toBe('skip');
+      expect(plan.windows, path).toBe(false);
     }
     // ci.yml's composite actions are part of its job definitions, windows-server's included.
     for (const path of ['.github/actions/setup-server/action.yml', '.github/actions/test-memo/action.yml']) {
-      expect(windowsModeOf(path), path).toBe('files');
+      expect(selectsWindows(path), path).toBe(true);
       expect(buildCiTestPlan([path], { trackedFiles: TRACKED }).full, path).toBe(true);
     }
     // Any matching trigger still wins: ci.yml next to a Linux-only script escalates.
-    expect(windowsModeOf('.github/workflows/ci.yml')).toBe('files');
-    expect(buildCiTestPlan(['scripts/ci-test-plan.js', '.github/workflows/ci.yml'], { trackedFiles: TRACKED }).windowsMode).toBe('files');
+    expect(selectsWindows('.github/workflows/ci.yml')).toBe(true);
+    expect(buildCiTestPlan(['scripts/ci-test-plan.js', '.github/workflows/ci.yml'], { trackedFiles: TRACKED }).windows).toBe(true);
   });
 
   it.each(['server/services/worktreeManager.js', 'server/services/worktree/create.js'])(
@@ -1184,7 +1183,7 @@ describe('CI test impact planner', () => {
       expect(plan.reason).toMatch(/worktree manager source changed/);
       expect(plan.server.mode).toBe('full');
       expect(plan.client.mode).toBe('full');
-      expect(plan.windowsMode).toBe('files');
+      expect(plan.windows).toBe(true);
     },
   );
 
@@ -1205,18 +1204,17 @@ describe('CI test impact planner', () => {
     expect(logs.reason).toMatch(/log socket source changed \(broad import fanout\)/);
     expect(logs.server.mode).toBe('full');
     expect(logs.client.mode).toBe('full');
-    expect(logs.windowsMode).toBe('files');
+    expect(logs.windows).toBe(true);
     expect(logs.shards).toEqual({
       server: shardIndexes('full', FULL_SUITE_SHARDS.server),
       client: shardIndexes('full', FULL_SUITE_SHARDS.client),
       browser: [1],
-      windows: shardIndexes('full', FULL_SUITE_SHARDS.windows),
     });
 
     const nearbySocket = buildCiTestPlan(['server/sockets/apps.js'], { trackedFiles });
     expect(nearbySocket.full).toBe(false);
     expect(nearbySocket.server.mode).toBe('related');
-    expect(nearbySocket.shards).toEqual({ server: [1], client: [1], browser: [1], windows: [1] });
+    expect(nearbySocket.shards).toEqual({ server: [1], client: [1], browser: [1] });
   });
 
   it('honors an explicit full-CI request', () => {
@@ -1249,15 +1247,12 @@ describe('CI test impact planner', () => {
     ], { trackedFiles: TRACKED });
     expect(spawn.full).toBe(false);
     expect(spawn.windows).toBe(true);
-    expect(spawn.windowsMode).toBe('files');
-    expect(spawn.windowsSources).toEqual([]);
     expect(spawn.windowsFiles).toEqual(WINDOWS_CONTRACT_TESTS.filter(path => TRACKED.includes(path)).sort());
 
     const tuiShell = buildCiTestPlan([
       'server/lib/shellCd.js',
     ], { trackedFiles: TRACKED });
     expect(tuiShell.windows).toBe(true);
-    expect(tuiShell.windowsMode).toBe('files');
 
     const winHelper = buildCiTestPlan([
       'scripts/fix-windows-console.js',
@@ -1278,7 +1273,6 @@ describe('CI test impact planner', () => {
     const contract = 'server/services/releasePreflight.test.js';
     const plan = buildCiTestPlan([source], { trackedFiles: [...TRACKED, source, contract] });
     expect(plan.windows).toBe(true);
-    expect(plan.windowsMode).toBe('files');
     expect(plan.windowsFiles).toContain(contract);
   });
 
@@ -1294,8 +1288,8 @@ describe('CI test impact planner', () => {
     const nativeOnly = buildCiTestPlan([native], options);
     const mixed = buildCiTestPlan([native, neutral], options);
     expect(mixed.full).toBe(false);
-    expect({ mode: mixed.windowsMode, files: mixed.windowsFiles, sources: mixed.windowsSources, shards: mixed.shards.windows })
-      .toEqual({ mode: nativeOnly.windowsMode, files: nativeOnly.windowsFiles, sources: nativeOnly.windowsSources, shards: nativeOnly.shards.windows });
+    expect(mixed.windows).toBe(nativeOnly.windows);
+    expect(mixed.windowsFiles).toEqual(nativeOnly.windowsFiles);
     expect(mixed.server.sources).toContain(neutral);
   });
 
@@ -1316,7 +1310,7 @@ describe('CI test impact planner', () => {
       forceFull: true,
     });
 
-    expect(plan.windowsMode).toBe('files');
+    expect(plan.windows).toBe(true);
     expect(plan.windowsFiles).toEqual(WINDOWS_CONTRACT_TESTS.filter(path => TRACKED.includes(path)).sort());
   });
 
@@ -1334,8 +1328,6 @@ describe('CI test impact planner', () => {
     });
 
     expect(plan.windows).toBe(true);
-    expect(plan.windowsMode).toBe('files');
-    expect(plan.windowsSources).toEqual([]);
   });
 
   it('keeps changed retirement application fixtures on the primary runner', () => {
@@ -1347,7 +1339,7 @@ describe('CI test impact planner', () => {
     ];
     const plan = buildCiTestPlan(contracts, { trackedFiles: [...TRACKED, ...contracts] });
 
-    expect(plan.windowsMode).toBe('skip');
+    expect(plan.windows).toBe(false);
     expect(plan.windowsFiles).toEqual([]);
     expect(plan.server.files).toEqual(expect.arrayContaining(contracts));
   });
@@ -1456,10 +1448,7 @@ describe('Windows native support boundary', () => {
   ])('selects the native contracts without following application consumers for %s', path => {
     const plan = buildCiTestPlan([path], options);
     expect(plan.windows).toBe(true);
-    expect(plan.windowsMode).toBe('files');
     expect(plan.windowsFiles).toEqual(expected);
-    expect(plan.windowsSources).toEqual([]);
-    expect(plan.shards.windows).toEqual([1]);
   });
 
   it.each(['.github/workflows/ci.yml', 'server/vitest.config.js', 'scripts/run-ci-tests.js'])(
@@ -1469,16 +1458,14 @@ describe('Windows native support boundary', () => {
       expect(plan.server.mode).toBe('full');
       expect(plan.client.mode).toBe('full');
       expect(plan.windowsFiles).toEqual(expected);
-      expect(plan.windowsMode).toBe('files');
-      expect(plan.shards.windows).toEqual([1]);
+      expect(plan.windows).toBe(true);
     });
 
   it('uses the same supported Windows boundary for scheduled/release/full validation', () => {
     const plan = buildCiTestPlan(['docs/README.md'], { ...options, forceFull: true });
     expect(plan).toMatchObject({ full: true, server: { mode: 'full' }, client: { mode: 'full' },
-      db: true, build: true, smoke: true, windowsMode: 'files', windowsSources: [] });
+      db: true, build: true, smoke: true, windows: true });
     expect(plan.windowsFiles).toEqual(expected);
-    expect(plan.shards.windows).toEqual([1]);
   });
 
   it.each([
