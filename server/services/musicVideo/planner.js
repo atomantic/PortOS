@@ -42,7 +42,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
-import { withCreativeTwinBriefing } from '../digital-twin-context.js';
+import { withCreativeTwinBriefing } from '../digitalTwin/digital-twin-context.js';
 import { effortArg, recordLlmRoute, resolveMusicVideoLlm } from './llmRoute.js';
 import { directShots, planShots, resolveClipCapacitySec, validSections } from './shotPlan.js';
 import { addProjectScenes, mutateProjectRecord } from './projects.js';

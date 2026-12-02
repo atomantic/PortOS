@@ -32,7 +32,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   });
 });
 vi.mock('./pm2.js', () => ({ execPm2: vi.fn(), listProcessesStrict: vi.fn() }));
-vi.mock('./digital-twin.js', () => ({ digitalTwinEvents: { emit: vi.fn(), on: vi.fn() } }));
+vi.mock('./digitalTwin/digital-twin.js', () => ({ digitalTwinEvents: { emit: vi.fn(), on: vi.fn() } }));
 vi.mock('./humanActivity.js', () => ({ deleteEvents: vi.fn(async () => ({ deleted: 0 })), listConversations: vi.fn(), sourceStats: vi.fn() }));
 vi.mock('./imessageSync.js', () => ({ getStatus: vi.fn() }));
 vi.mock('./promptService.js', () => ({ getStageTemplate: vi.fn() }));

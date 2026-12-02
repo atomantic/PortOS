@@ -26,7 +26,7 @@ vi.mock('../lib/fileUtils.js', async () => {
 
 const { createAccount, updateAccount, deleteAccount, getAllAccounts, loadAccounts, invalidateCache, getAccountById } =
   await import('./socialAccounts.js');
-const { applyDigitalTwinRemote, getDigitalTwinSnapshot, mergeSocialAccounts } = await import('./digital-twin-sync.js');
+const { applyDigitalTwinRemote, getDigitalTwinSnapshot, mergeSocialAccounts } = await import('./digitalTwin/digital-twin-sync.js');
 
 const newAccount = () => createAccount({ platform: 'github', username: 'example-user' });
 

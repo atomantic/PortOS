@@ -18,7 +18,7 @@ import { PEER_SYNC_ROOM, registerPeerSyncSubscriber, setupPeerSyncEventForwardin
 import { peerSyncBus } from './peerSyncEventBus.js';
 import { PEER_SOCKET_ROOM, setIo } from './socketIo.js';
 
-vi.mock('./digital-twin.js', () => ({ runTests: vi.fn(async () => ({ summary: 'Fixture result' })) }));
+vi.mock('./digitalTwin/digital-twin.js', () => ({ runTests: vi.fn(async () => ({ summary: 'Fixture result' })) }));
 vi.mock('./calendarAccounts.js', () => ({
   getAccount: vi.fn(async () => ({
     type: 'google-calendar',

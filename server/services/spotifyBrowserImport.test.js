@@ -14,7 +14,7 @@ const digitalTwin = vi.hoisted(() => ({ analyzeImportedData: vi.fn() }));
 
 vi.mock('./browserService.js', () => browser);
 vi.mock('./spotifyImport.js', () => spotify);
-vi.mock('./digital-twin-import.js', () => digitalTwin);
+vi.mock('./digitalTwin/digital-twin-import.js', () => digitalTwin);
 
 import {
   importSpotifyFromBrowser,

@@ -13,7 +13,7 @@ import { request } from '../../lib/testHelper.js';
 // module) can call it.
 const fnMap = vi.hoisted(() => (names) => Object.fromEntries(names.map((n) => [n, vi.fn()])));
 
-vi.mock('../../services/digital-twin.js', () => fnMap([
+vi.mock('../../services/digitalTwin/digital-twin.js', () => fnMap([
   'getDigitalTwinStatus', 'getDocuments', 'getDocumentById', 'createDocument', 'updateDocument', 'deleteDocument',
   'parseTestSuite', 'runTests', 'runMultiTests', 'getTestHistory', 'parseValuesAlignmentSuite', 'runValuesAlignmentTests',
   'getValuesAlignmentHistory', 'parseAdversarialSuite', 'runAdversarialTests', 'getAdversarialTestHistory',
@@ -41,7 +41,7 @@ vi.mock('../../services/spotifyBrowserImport.js', () => fnMap([
 ]));
 
 import digitalTwinRoutes from './index.js';
-import * as digitalTwinService from '../../services/digital-twin.js';
+import * as digitalTwinService from '../../services/digitalTwin/digital-twin.js';
 import * as spotifyBrowserImport from '../../services/spotifyBrowserImport.js';
 import * as feedbackService from '../../services/feedbackLoop.js';
 

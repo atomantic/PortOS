@@ -20,7 +20,7 @@ const runner = vi.hoisted(() => ({
 }));
 vi.mock('../services/promptRunner.js', () => runner);
 vi.mock('../services/promptService.js', () => ({ buildPrompt: vi.fn(async (stage) => `PROMPT:${stage}`) }));
-vi.mock('../services/digital-twin-meta.js', () => ({ loadMeta: vi.fn(async () => ({})) }));
+vi.mock('../services/digitalTwin/digital-twin-meta.js', () => ({ loadMeta: vi.fn(async () => ({})) }));
 
 const { default: modelPersonalityRoutes } = await import('./model-personality.js');
 

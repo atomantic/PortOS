@@ -10,7 +10,7 @@
 
 import { Router } from '../../lib/http/index.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray } from '../../lib/queryValidation.js';
-import * as digitalTwinService from '../../services/digital-twin.js';
+import * as digitalTwinService from '../../services/digitalTwin/digital-twin.js';
 import { requestHasHostControl } from '../../services/authGate.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
