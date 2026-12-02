@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { expectAuthorizedWorkflows, expectRemoteRefusal } from './hostControlTestHarness.js';
+import { errorEvents } from '../lib/errorHandler.js';
+import { callRoute, expectAuthorizedWorkflows, expectRemoteRefusal, hostControlApp } from './hostControlTestHarness.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
@@ -275,6 +276,28 @@ describe('Pipeline agent-backed generation behind the default-deny gate (#10068,
       if (!key) continue;
       const options = effect.mock.lastCall.find((value) => value && typeof value === 'object' && value[key]);
       expect(options?.[key], path).toBe('example-cli');
+    }
+  });
+
+  it('attributes title-logo failures while preserving their response and diagnostics', async () => {
+    effects.titleLogo.mockRejectedValueOnce(new Error('Invalid JSON in AI response'));
+    const app = await hostControlApp('127.0.0.1', mounts);
+    const forward = vi.fn();
+    app.set('io', { except: () => ({ emit: vi.fn() }) });
+    errorEvents.on('error', forward);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const response = await callRoute(app, ['post', `${series}/generate-title-logo`, {}]);
+      expect(response.status).toBe(500);
+      expect(response.body).toMatchObject({ code: 'INTERNAL_ERROR', error: 'Invalid JSON in AI response' });
+      expect(forward).toHaveBeenCalledWith(
+        expect.objectContaining({ severity: 'error' }),
+        expect.objectContaining({ source: 'pipeline-title-logo-request' }),
+      );
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('Invalid JSON in AI response'), expect.any(String));
+    } finally {
+      errorEvents.off('error', forward);
+      log.mockRestore();
     }
   });
 
