@@ -50,7 +50,7 @@ function createPasteController({
     isFinalized,
     onFail: finishStartupFailure,
     onSubmitted: markPromptSubmitted,
-    onUnverifiedHandoff: () => appendLine('Codex paste was not verified before manual submission or detected work. The session remains open; automatic input stopped. Check the submitted text in Shell.'),
+    onUnverifiedHandoff: () => appendLine(LIFECYCLE_LINES.windowsPasteHandoff()),
     promptGate,
     getLastOutputAt,
     settleRule: isCodexSession ? 'codex' : 'default',
