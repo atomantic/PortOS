@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
 import { Compass, Loader2 } from '../icons';
 import toast from '../ui/Toast';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import MediaImage from '../MediaImage';
 import LookAroundFramePicker from './LookAroundFramePicker';
 import { getCatalogLookAround, startCatalogLookAround } from '../../services/apiCatalog';
@@ -44,8 +44,8 @@ export default function LookAroundPanel({ ingredientId, media, readOnly = false,
   useMediaCompletionRefresh({ onVideoCompleted: load });
   useEffect(() => {
     const onFailed = () => { load(); };
-    socket.on('video-gen:failed', onFailed);
-    return () => { socket.off('video-gen:failed', onFailed); };
+    const stopGenFailed = subscribeSocketEvent('video-gen:failed', onFailed);
+    return () => { stopGenFailed(); };
   }, [load]);
 
   const images = (Array.isArray(media) ? media : []).filter((m) => !m.deleted && (m.kind === 'portrait' || m.kind === 'reference'));

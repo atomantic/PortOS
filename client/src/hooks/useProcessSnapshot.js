@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { getProcessesList } from '../services/apiCommands.js';
-import socket from '../services/socket';
+import { subscribeSocketEvent } from './useSocketEvent';
 import { useSocketSubscription } from './useSocketSubscription.js';
 import { useVisibilityEvent } from './useVisibilityEvent.js';
 
@@ -55,13 +55,13 @@ export function useProcessSnapshot(appId, { enabled = true } = {}) {
       apply(frame.processes);
     };
     refreshRef.current = refresh;
-    socket.on('processes:changed', onSnapshot);
+    const stopProcessesChanged = subscribeSocketEvent('processes:changed', onSnapshot);
     void refresh();
     return () => {
       active = false;
       refreshRef.current = null;
       applyRef.current = null;
-      socket.off('processes:changed', onSnapshot);
+      stopProcessesChanged();
     };
   }, [appId, enabled]);
 

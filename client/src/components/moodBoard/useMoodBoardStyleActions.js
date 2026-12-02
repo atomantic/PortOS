@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import socket from '../../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import toast from '../ui/Toast';
 import useMounted from '../../hooks/useMounted';
 import useProviderModels from '../../hooks/useProviderModels';
@@ -195,12 +195,12 @@ export default function useMoodBoardStyleActions({ board, onBoardChange }) {
         }
       }
     };
-    socket.on('mood-board:analyze', onEvent);
-    socket.on('connect', restore);
+    const stopBoardAnalyze = subscribeSocketEvent('mood-board:analyze', onEvent);
+    const stopReconcile = subscribeSocketReconcile(restore);
     return () => {
       cancelled = true;
-      socket.off('mood-board:analyze', onEvent);
-      socket.off('connect', restore);
+      stopBoardAnalyze();
+      stopReconcile();
     };
   }, [boardId, applyJob]);
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from '../../../../lib/router/index.js';
 import { AlertTriangle } from '../../../icons';
-import socket from '../../../../services/socket';
+import { subscribeSocketEvent } from '../../../../hooks/useSocketEvent';
 import ListLoadError from '../../../ui/ListLoadError';
 import { listMusicVideoProjectSummaries } from '../../../../services/apiMusicVideo';
 import { scheduledRunBlocker } from '../../../../lib/musicVideoAutonomous';
@@ -32,8 +32,8 @@ export default function MusicVideoAutopilotBlocker() {
       .then((page) => { if (!live) return; setLoadError(null); (page?.items || []).forEach(apply); })
       .catch((err) => { if (live) setLoadError(err); });
     const onRun = (data) => { if (data?.project) apply(data.project); };
-    socket.on('music-video:autonomous', onRun);
-    return () => { live = false; socket.off('music-video:autonomous', onRun); };
+    const stopVideoAutonomous = subscribeSocketEvent('music-video:autonomous', onRun);
+    return () => { live = false; stopVideoAutonomous(); };
   }, [attempt]);
 
   const parked = Object.values(blockers);

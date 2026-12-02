@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { getCatalogIngredientCards } from '../services/apiCatalog';
-import socket from '../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
 
 // Hydrate only the visible IDs, in server-bounded batches. Refresh the same
 // collection after mutations/reconnect; never scan the complete catalog.
@@ -41,17 +41,17 @@ export default function useCatalogCards(ids, { initial = null } = {}) {
     const changed = event => {
       if ([event?.ingredientId, event?.sourceId, event?.survivorId].some(id => requested.includes(id) || Object.values(cardsRef.current).some(card => card.canonicalId === id))) refresh();
     };
-    socket.on('catalog:primitive-changed', changed);
-    socket.on('catalog:assets-changed', changed);
-    socket.on('catalog:identity-changed', changed);
-    socket.on('connect', refresh);
+    const stopPrimitiveChanged = subscribeSocketEvent('catalog:primitive-changed', changed);
+    const stopAssetsChanged = subscribeSocketEvent('catalog:assets-changed', changed);
+    const stopIdentityChanged = subscribeSocketEvent('catalog:identity-changed', changed);
+    const stopReconcile = subscribeSocketReconcile(refresh);
     return () => {
       active = false;
       if (refreshRef.current === refresh) refreshRef.current = null;
-      socket.off('catalog:primitive-changed', changed);
-      socket.off('catalog:assets-changed', changed);
-      socket.off('catalog:identity-changed', changed);
-      socket.off('connect', refresh);
+      stopPrimitiveChanged();
+      stopAssetsChanged();
+      stopIdentityChanged();
+      stopReconcile();
     };
   }, [key, retryVersion]);
   // Pagination/refresh can replace a row without changing the visible IDs.

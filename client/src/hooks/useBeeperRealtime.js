@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import socket from '../services/socket';
+import { subscribeSocketEvent } from './useSocketEvent';
 import { useSocketSubscription } from './useSocketSubscription';
 
 /**
@@ -48,12 +48,12 @@ export default function useBeeperRealtime({ onInvalidate } = {}) {
       setRealtime(state);
     };
 
-    socket.on('beeper:invalidate', handleInvalidate);
-    socket.on('beeper:realtime', handleState);
+    const stopBeeperInvalidate = subscribeSocketEvent('beeper:invalidate', handleInvalidate);
+    const stopBeeperRealtime = subscribeSocketEvent('beeper:realtime', handleState);
 
     return () => {
-      socket.off('beeper:invalidate', handleInvalidate);
-      socket.off('beeper:realtime', handleState);
+      stopBeeperInvalidate();
+      stopBeeperRealtime();
     };
   }, []);
 

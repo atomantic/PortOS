@@ -23,6 +23,7 @@ const SOCKET_CALL_RE = /\bsocket\??\.(on|once|emit)\(\s*(`(?:[^`\\]|\\.)*`|'(?:[
 const SERVER_EMIT_RECEIVER = String.raw`(?:\b(?:io|ioInstance|boundIo|providersIo|ioRef|ns|job\.io)|\bgetIo\(\)|\.get\(\s*['"]io['"]\s*\))`;
 const SERVER_EMIT_HOPS = String.raw`(?:\??\.(?:to|in|except|of)\((?:[^()]|\([^()]*\))*\))*`;
 const EVENT_NAME_SOURCE = /(`(?:[^`\\]|\\.)*`|'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")/.source;
+const CLIENT_LISTENER_RE = new RegExp(String.raw`\b(?:useSocketEvent|subscribeSocketEvent)\(\s*${EVENT_NAME_SOURCE}`, 'g');
 const SERVER_EMIT_RE = new RegExp(
   `${SERVER_EMIT_RECEIVER}\\??${SERVER_EMIT_HOPS}\\??\\.emit\\(\\s*${EVENT_NAME_SOURCE}`,
   'g',
@@ -89,6 +90,9 @@ const scanSocketEventSource = (source, filePath, repoRoot) => {
   };
 
   for (const match of source.matchAll(SOCKET_CALL_RE)) record(match, match[1]);
+  if (side === 'client') {
+    for (const match of source.matchAll(CLIENT_LISTENER_RE)) record(match, 'on', match[1]);
+  }
   if (side === 'server') {
     for (const match of source.matchAll(SERVER_EMIT_RE)) record(match, 'emit', match[1]);
     for (const match of source.matchAll(OPERATOR_EMIT_RE)) record(match, 'emit', match[1]);

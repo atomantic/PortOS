@@ -16,7 +16,7 @@ import {
   getLoops,
   getLoopProviders,
 } from '../services/apiLoops.js';
-import socket from '../services/socket';
+import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import toast from '../components/ui/Toast';
 import { FormField } from '../components/ui/FormField';
 import { timeAgo } from '../components/feature-agents/constants';
@@ -221,15 +221,15 @@ function LoopCard({ loop, onAction, expandedId, onToggle }) {
       appendOutput({ line: `--- Error: ${data.error} ---`, timestamp: data.timestamp, system: true, error: true });
     };
 
-    socket.on('loop:output', handleOutput);
-    socket.on('loop:iteration:complete', handleComplete);
-    socket.on('loop:iteration:start', handleStart);
-    socket.on('loop:iteration:error', handleError);
+    const stopLoopOutput = subscribeSocketEvent('loop:output', handleOutput);
+    const stopIterationComplete = subscribeSocketEvent('loop:iteration:complete', handleComplete);
+    const stopIterationStart = subscribeSocketEvent('loop:iteration:start', handleStart);
+    const stopIterationError = subscribeSocketEvent('loop:iteration:error', handleError);
     return () => {
-      socket.off('loop:output', handleOutput);
-      socket.off('loop:iteration:complete', handleComplete);
-      socket.off('loop:iteration:start', handleStart);
-      socket.off('loop:iteration:error', handleError);
+      stopLoopOutput();
+      stopIterationComplete();
+      stopIterationStart();
+      stopIterationError();
     };
   }, [loop.id]);
 

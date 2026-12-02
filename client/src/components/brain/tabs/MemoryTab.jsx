@@ -60,7 +60,7 @@ import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import { usePagedCollection } from '../../../hooks/usePagedCollection';
 import useMounted from '../../../hooks/useMounted';
-import socket from '../../../services/socket';
+import { subscribeSocketReconcile } from '../../../hooks/useSocketEvent';
 
 // Plain-text teaser for imported transcripts — avoids mounting full markdown
 // for every card. The full thread is one click away via ConversationViewer.
@@ -208,8 +208,8 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
     const handleConnect = () => {
       paged.refreshFirst();
     };
-    socket.on('connect', handleConnect);
-    return () => socket.off('connect', handleConnect);
+    const stopReconcile = subscribeSocketReconcile(handleConnect);
+    return () => stopReconcile();
   }, [paged.refreshFirst]);
 
   // Resolve the URL independently of the current collection page. Track the

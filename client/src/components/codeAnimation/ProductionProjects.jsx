@@ -10,7 +10,7 @@ import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription';
 import { usePagedCollection } from '../../hooks/usePagedCollection';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import {
   listCodeAnimationProjects, createCodeAnimationProject, getCodeAnimationProject, getCodeAnimationBlenderStarter,
   updateCodeAnimationProject, importCodeAnimationPackage, acceptCodeAnimationSource,
@@ -56,8 +56,8 @@ function PackageProjects() {
       projects.refreshFirst();
       if (projectId && payload?.id === projectId) history.refreshFirst();
     };
-    socket.on('code-animation:changed', changed);
-    return () => socket.off('code-animation:changed', changed);
+    const stopAnimationChanged = subscribeSocketEvent('code-animation:changed', changed);
+    return () => stopAnimationChanged();
   }, [projectId, projects.refreshFirst, history.refreshFirst]);
 
   const [act, busy] = useAsyncAction(async operation => operation());

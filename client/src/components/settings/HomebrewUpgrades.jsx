@@ -9,7 +9,7 @@ import {
   repairHomebrewFallout,
   upgradeHomebrewPackages,
 } from '../../services/apiSystem.js';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { formatCount, formatDateTime } from '../../utils/formatters';
 
@@ -90,8 +90,8 @@ export default function HomebrewUpgrades() {
       if (frame.step === 'complete') toast.success(frame.message);
       else if (frame.step === 'error') toast.error(frame.message);
     };
-    socket.on(PROGRESS_EVENT, onProgress);
-    return () => socket.off(PROGRESS_EVENT, onProgress);
+    const stopPROGRESSEVENT = subscribeSocketEvent(PROGRESS_EVENT, onProgress);
+    return () => stopPROGRESSEVENT();
   }, []);
 
   const packages = data?.packages || [];

@@ -4,7 +4,7 @@ import { Link } from '../../lib/router/index.js';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription.js';
 import { useVisibilityEvent } from '../../hooks/useVisibilityEvent.js';
 import useMounted from '../../hooks/useMounted.js';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { getInstances } from '../../services/apiSystem.js';
 import GpuQuietHoursControls from './GpuQuietHoursControls.jsx';
 import Pill from '../ui/Pill';
@@ -113,11 +113,11 @@ export default function MediaCapacityPanel({ media }) {
       setPeers(snapshot);
       setPeersFailed(false);
     };
-    socket.on('instances:peers:updated', updatePeers);
+    const stopPeersUpdated = subscribeSocketEvent('instances:peers:updated', updatePeers);
     loadPeers();
     return () => {
       revision.current += 1;
-      socket.off('instances:peers:updated', updatePeers);
+      stopPeersUpdated();
     };
   }, [loadPeers]);
   useSocketSubscription('instances', { onResubscribe: loadPeers });

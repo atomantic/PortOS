@@ -7,7 +7,7 @@ vi.mock('../../services/apiFableLoom.js', () => ({
 }));
 vi.mock('../MediaImage', () => ({ default: (props) => <img alt="" {...props} /> }));
 vi.mock('../../../../server/lib/realtime/client.js', () => ({
-  io: vi.fn(() => ({ on: vi.fn(), emit: vi.fn(), disconnect: vi.fn() })),
+  io: vi.fn(() => ({ on: vi.fn(), off: vi.fn(), emit: vi.fn(), disconnect: vi.fn() })),
 }));
 vi.mock('./LoomHostedSessionModal', () => ({
   default: ({ onSessionCreated }) => (
@@ -884,6 +884,7 @@ describe('LoomPlayPanel', () => {
     const listeners = {};
     const socket = {
       on: vi.fn((event, fn) => { listeners[event] = fn; }),
+      off: vi.fn((event) => { delete listeners[event]; }),
       emit: vi.fn(),
       disconnect: vi.fn(),
     };
@@ -938,6 +939,6 @@ describe('LoomPlayPanel', () => {
     pause.mockRestore();
     play.mockRestore();
     unmount();
-    io.mockImplementation(() => ({ on: vi.fn(), emit: vi.fn(), disconnect: vi.fn() }));
+    io.mockImplementation(() => ({ on: vi.fn(), off: vi.fn(), emit: vi.fn(), disconnect: vi.fn() }));
   });
 });

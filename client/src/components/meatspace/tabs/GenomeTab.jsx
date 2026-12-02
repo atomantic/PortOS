@@ -1,9 +1,9 @@
+import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import toast from '../../ui/Toast';
 import {Upload, Download, Trash2, Search, Dna, AlertTriangle, Save} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import LoadFailureNotice from '../LoadFailureNotice';
-import socket from '../../../services/socket';
 import { uuidv4 } from '../../../lib/uuid';
 // Native ZIP parser — replaces fflate's unzipSync/strFromU8
 async function parseZipText(arrayBuffer, ext = '.txt') {
@@ -252,7 +252,7 @@ export default function GenomeTab() {
   const activeClinvarSyncRef = useRef(null);
   useEffect(() => () => {
     const active = activeClinvarSyncRef.current;
-    if (active) socket.off('genome:clinvar-progress', active.onProgress);
+    active?.unsubscribe();
     activeClinvarSyncRef.current = null;
   }, []);
   const dropRef = useRef(null);
@@ -450,12 +450,12 @@ export default function GenomeTab() {
         setClinvarProgress(frame.message);
       }
     };
-    activeClinvarSyncRef.current = { requestId, onProgress };
-    socket.on('genome:clinvar-progress', onProgress);
+    const unsubscribe = subscribeSocketEvent('genome:clinvar-progress', onProgress);
+    activeClinvarSyncRef.current = { requestId, unsubscribe };
     setClinvarSyncing(true);
     setClinvarProgress('Starting ClinVar sync...');
     const result = await syncClinvar(requestId).catch(() => null);
-    socket.off('genome:clinvar-progress', onProgress);
+    unsubscribe();
     if (activeClinvarSyncRef.current?.requestId !== requestId) return;
     activeClinvarSyncRef.current = null;
     if (result) {

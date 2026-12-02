@@ -5,9 +5,9 @@
  * Use when: Day/Week/Month grids; pair with CalendarWindowStatus to disclose incomplete availability.
  */
 
+import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
 import { useCallback, useEffect } from 'react';
 import { getCalendarEvents } from '../services/apiCalendar.js';
-import socket from '../services/socket';
 import { usePagedCollection } from './usePagedCollection';
 
 const PAGE_SIZE = 200;
@@ -38,9 +38,10 @@ export function useCalendarWindowEvents(startDate, endDate) {
   }, [loaded, hasMore, loading, error, loadMore]);
 
   useEffect(() => {
-    const events = ['calendar:sync:completed', 'calendar:changed', 'connect'];
-    for (const event of events) socket.on(event, reload);
-    return () => { for (const event of events) socket.off(event, reload); };
+    const events = ['calendar:sync:completed', 'calendar:changed'];
+    const unsubscribe = events.map(event => subscribeSocketEvent(event, reload));
+    unsubscribe.push(subscribeSocketReconcile(reload));
+    return () => { unsubscribe.forEach(stop => stop()); };
   }, [reload]);
 
   return {

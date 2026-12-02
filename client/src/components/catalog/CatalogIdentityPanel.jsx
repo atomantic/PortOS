@@ -5,7 +5,7 @@ import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import { usePagedCollection } from '../../hooks/usePagedCollection';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import useMounted from '../../hooks/useMounted';
-import socket from '../../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import { getSelfInstance } from '../../services/apiSystem';
 import { listCatalogIngredients } from '../../services/apiCatalog';
 import { importCatalogIdentity, listCatalogIdentities } from '../../services/apiCatalogIdentity';
@@ -67,9 +67,9 @@ function IdentityManager({ record, disabledReason, onChanged, onPendingChange })
     const changed = event => {
       if (event?.operationId === operationId || [event?.sourceId, event?.survivorId].includes(record.id)) reload();
     };
-    socket.on('catalog:identity-changed', changed);
-    socket.on('connect', reload);
-    return () => { socket.off('catalog:identity-changed', changed); socket.off('connect', reload); };
+    const stopIdentityChanged = subscribeSocketEvent('catalog:identity-changed', changed);
+    const stopReconcile = subscribeSocketReconcile(reload);
+    return () => { stopIdentityChanged(); stopReconcile(); };
   }, [operationId, record.id, refreshFirst]);
   const select = (values) => {
     const next = new URLSearchParams(params);

@@ -8,7 +8,7 @@ import { getApps } from '../services/apiApps.js';
 import { getAllowedCommands, executeCommand, stopCommand } from '../services/apiCommands.js';
 import { getProviders } from '../services/apiProviders.js';
 import { createRun, stopRun } from '../services/apiRuns.js';
-import socket from '../services/socket';
+import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 import { processScreenshotUploads } from '../services/apiMedia';
 import { filterSelectableModels } from '../utils/providers';
@@ -127,12 +127,12 @@ export function RunnerPage() {
       setOutput(prev => prev + `\n\n--- ${status} (${Math.round(metadata.duration / 1000)}s) ---\n`);
     };
 
-    socket.on(`run:${runId}:data`, handleData);
-    socket.on(`run:${runId}:complete`, handleComplete);
+    const stopRunIdData = subscribeSocketEvent(`run:${runId}:data`, handleData);
+    const stopRunIdComplete = subscribeSocketEvent(`run:${runId}:complete`, handleComplete);
 
     return () => {
-      socket.off(`run:${runId}:data`, handleData);
-      socket.off(`run:${runId}:complete`, handleComplete);
+      stopRunIdData();
+      stopRunIdComplete();
     };
   }, [runId]);
 
@@ -156,12 +156,12 @@ export function RunnerPage() {
       setOutput(prev => prev + `\n--- Command finished (exit code: ${result.exitCode}) ---\n`);
     };
 
-    socket.on(`command:${commandId}:data`, handleData);
-    socket.on(`command:${commandId}:complete`, handleComplete);
+    const stopCommandIdData = subscribeSocketEvent(`command:${commandId}:data`, handleData);
+    const stopCommandIdComplete = subscribeSocketEvent(`command:${commandId}:complete`, handleComplete);
 
     return () => {
-      socket.off(`command:${commandId}:data`, handleData);
-      socket.off(`command:${commandId}:complete`, handleComplete);
+      stopCommandIdData();
+      stopCommandIdComplete();
     };
   }, [commandId]);
 

@@ -6,7 +6,7 @@
 
 import { useEffect, useRef } from 'react';
 import toast from './ui/Toast';
-import socket from '../services/socket';
+import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 
 /**
  * Subscribe to server-side AI operation status events and render them as
@@ -199,9 +199,9 @@ export function useAIStatusNotifications() {
       }
     };
 
-    socket.on('ai:status', handleStatus);
+    const stopAiStatus = subscribeSocketEvent('ai:status', handleStatus);
     return () => {
-      socket.off('ai:status', handleStatus);
+      stopAiStatus();
       for (const s of opsRef.current.values()) {
         if (s.slowTimer) clearTimeout(s.slowTimer);
       }

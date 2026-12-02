@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { saveMusicVideoSongRevision, actOnMusicVideoSongRevision, getMusicVideoProject } from '../../services/apiMusicVideo.js';
 import { trackAudioUrl } from '../../services/apiTracks.js';
-import socket from '../../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import { formatCount } from '../../utils/formatters.js';
 
 /** A saved draft never changes the current master. Only a listened-to candidate may replace it. */
@@ -40,10 +40,10 @@ export default function SongRevisionPanel({ project, tracks = [], onUpdated, onF
         if (active && requested === generation && (next.songRevision?.sequence || 0) > latestSequence.current) updateRef.current(next);
       }).catch((err) => { if (active && requested === generation) setError(err.message); });
     };
-    socket.on('music-video:song-revision', receive);
-    socket.on('connect', refresh);
+    const stopSongRevision = subscribeSocketEvent('music-video:song-revision', receive);
+    const stopReconcile = subscribeSocketReconcile(refresh);
     refresh();
-    return () => { active = false; socket.off('music-video:song-revision', receive); socket.off('connect', refresh); };
+    return () => { active = false; stopSongRevision(); stopReconcile(); };
   }, [project.id]);
   const revision = project.songRevision;
   const dirty = JSON.stringify(fields) !== JSON.stringify(revision?.fields);

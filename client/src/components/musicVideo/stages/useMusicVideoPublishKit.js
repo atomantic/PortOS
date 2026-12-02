@@ -13,7 +13,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import toast from '../../ui/Toast';
-import socket from '../../../services/socket';
+import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 import { musicVideoAspect } from '../../../../../server/lib/musicVideo/musicVideoAspect.js';
 import { defaultVerticalFrameOptions } from '../../../../../server/lib/musicVideo/musicVideoVerticalFrame.js';
 import {
@@ -156,8 +156,8 @@ export default function useMusicVideoPublishKit({ project, replaceProject } = {}
   useEffect(() => {
     if (!projectId) return undefined;
     const onCover = (e) => { if (e?.projectId === projectId && e.project) replaceProject(e.project); };
-    socket.on('music-video:cover-art', onCover);
-    return () => { socket.off('music-video:cover-art', onCover); };
+    const stopCoverArt = subscribeSocketEvent('music-video:cover-art', onCover);
+    return () => { stopCoverArt(); };
     // Dependency list is intentionally partial.
   }, [projectId]);
 

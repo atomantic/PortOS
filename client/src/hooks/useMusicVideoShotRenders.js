@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import socket from '../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
 import { getMusicVideoShotRenders } from '../services/apiMusicVideo.js';
 
 // The project fields that can change which cached shot segments are current.
@@ -116,18 +116,18 @@ export default function useMusicVideoShotRenders(project) {
       });
       if (event.state !== 'rendering') refresh.current();
     };
-    socket.on('music-video:shot-render', onEvent);
+    const stopShotRender = subscribeSocketEvent('music-video:shot-render', onEvent);
     // A terminal event sent while the socket was down is never replayed, and a server restart
     // kills the render outright: re-read on reconnect (the read reconciles stale live entries).
     let active = true;
     const onConnect = () => {
       if (active) refresh.current();
     };
-    socket.on('connect', onConnect);
+    const stopReconcile = subscribeSocketReconcile(onConnect);
     return () => {
       active = false;
-      socket.off('music-video:shot-render', onEvent);
-      socket.off('connect', onConnect);
+      stopShotRender();
+      stopReconcile();
     };
   }, [projectId, composed]);
 

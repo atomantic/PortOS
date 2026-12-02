@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getApps } from '../../services/apiApps.js';
 import { createRun, stopRun } from '../../services/apiRuns.js';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import useListResource from '../../hooks/useListResource.js';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { isTuiProvider } from '../../utils/providers';
@@ -30,12 +30,12 @@ export default function useProviderQuickRun(defaultProvider, activeProviderId) {
       setActiveRun(null);
     };
 
-    socket.on(`run:${activeRun}:data`, handleData);
-    socket.on(`run:${activeRun}:complete`, handleComplete);
+    const stopActiveRunData = subscribeSocketEvent(`run:${activeRun}:data`, handleData);
+    const stopActiveRunComplete = subscribeSocketEvent(`run:${activeRun}:complete`, handleComplete);
 
     return () => {
-      socket.off(`run:${activeRun}:data`, handleData);
-      socket.off(`run:${activeRun}:complete`, handleComplete);
+      stopActiveRunData();
+      stopActiveRunComplete();
     };
   }, [activeRun]);
 

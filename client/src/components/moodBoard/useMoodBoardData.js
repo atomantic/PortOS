@@ -12,7 +12,7 @@ import {
   extractMoodBoardItemFrames,
   extractMoodBoardItemFramesAt,
 } from '../../services/apiMoodBoard.js';
-import socket from '../../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 
 export default function useMoodBoardData(id) {
   const [board, setBoard] = useState(null);
@@ -113,15 +113,15 @@ export default function useMoodBoardData(id) {
       setBoard((prev) => (prev ? { ...prev, items: fresh.items, updatedAt: fresh.updatedAt } : prev));
       reportRenderFailure();
     };
-    socket.on('mood-board:item-render', onRender);
-    socket.on('mood-board:generate', onRender);
+    const stopItemRender = subscribeSocketEvent('mood-board:item-render', onRender);
+    const stopBoardGenerate = subscribeSocketEvent('mood-board:generate', onRender);
     const onReconnect = () => onRender({ boardId: id });
-    socket.on('connect', onReconnect);
+    const stopReconcile = subscribeSocketReconcile(onReconnect);
     return () => {
       active = false;
-      socket.off('mood-board:item-render', onRender);
-      socket.off('mood-board:generate', onRender);
-      socket.off('connect', onReconnect);
+      stopItemRender();
+      stopBoardGenerate();
+      stopReconcile();
     };
   }, [id, load, mountedRef]);
 

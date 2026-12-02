@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Upload, Download, FileJson, HeartPulse, CheckCircle, AlertCircle } from '../../icons';
 import { ingestAppleHealth, uploadAppleHealthXml } from '../../../services/apiHealth.js';
-import socket from '../../../services/socket';
+import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 import BrailleSpinner from '../../BrailleSpinner';
 import Banner from '../../ui/Banner';
 import FilePickerButton from '../../ui/FilePickerButton';
@@ -25,9 +25,9 @@ export default function SettingsTab({ onRefresh }) {
   // so a socket drop mid-import cannot leave the spinner stuck.
   useEffect(() => {
     const onProgress = ({ processed }) => setXmlProgress(processed);
-    socket.on('health:xml:progress', onProgress);
+    const stopXmlProgress = subscribeSocketEvent('health:xml:progress', onProgress);
     return () => {
-      socket.off('health:xml:progress', onProgress);
+      stopXmlProgress();
     };
   }, []);
 

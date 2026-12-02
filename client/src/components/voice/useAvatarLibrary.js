@@ -1,8 +1,7 @@
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import { useSyncExternalStore } from 'react';
 import { voiceModelDisplayName } from '../../../../server/lib/voiceModelCatalog.js';
 import { fetchAvatarLibrary } from '../../services/apiVoiceAvatar';
-import socket from '../../services/socket';
-import { subscribeVisibility } from '../../hooks/useVisibilityEvent';
 
 const LIBRARY_CHANGED = 'voice:avatar:library:changed';
 const INITIAL = { data: null, loading: true, error: null };
@@ -12,7 +11,8 @@ let revision = 0;
 let pending = null;
 let needsRead = false;
 let activeRequest = null;
-let unsubscribeVisibility = null;
+let unsubscribeLibrary = null;
+let unsubscribeReconcile = null;
 
 function publish(next) {
   snapshot = next;
@@ -57,23 +57,17 @@ function refreshIfVisible() {
 function subscribe(listener) {
   listeners.add(listener);
   if (listeners.size === 1) {
-    socket.on(LIBRARY_CHANGED, refreshIfVisible);
-    socket.on('connect', refreshIfVisible);
-    let previousVisibility = document.visibilityState;
-    unsubscribeVisibility = subscribeVisibility((visibility) => {
-      const becameVisible = visibility !== previousVisibility && visibility === 'visible';
-      previousVisibility = visibility;
-      if (becameVisible) void refetch();
-    });
+    unsubscribeLibrary = subscribeSocketEvent(LIBRARY_CHANGED, refreshIfVisible);
+    unsubscribeReconcile = subscribeSocketReconcile(refreshIfVisible);
     refreshIfVisible();
   }
   return () => {
     listeners.delete(listener);
     if (listeners.size) return;
-    socket.off(LIBRARY_CHANGED, refreshIfVisible);
-    socket.off('connect', refreshIfVisible);
-    unsubscribeVisibility();
-    unsubscribeVisibility = null;
+    unsubscribeLibrary();
+    unsubscribeReconcile();
+    unsubscribeLibrary = null;
+    unsubscribeReconcile = null;
     revision += 1;
     needsRead = false;
     activeRequest?.abort();

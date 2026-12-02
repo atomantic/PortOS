@@ -29,7 +29,7 @@ import { Link } from '../../lib/router/index.js';
 import {
   FlaskConical, Play, RefreshCw, AlertTriangle, Search, Trophy,
 } from '../icons';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import Pill from '../ui/Pill';
@@ -278,8 +278,8 @@ export default function ModelCapabilityTests({ report, loading, error, onReload,
       if (frame.event === 'complete') { setProgress(''); return; }
       if (frame.message) setProgress(frame.message);
     };
-    socket.on('localLlm:progress', onFrame);
-    return () => socket.off('localLlm:progress', onFrame);
+    const stopLocalLlmProgress = subscribeSocketEvent('localLlm:progress', onFrame);
+    return () => stopLocalLlmProgress();
   }, [mountedRef]);
 
   const { model, test, slot } = useMemo(

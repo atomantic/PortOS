@@ -4,8 +4,8 @@
  * Use when: Calendar and Messages sync controls.
  */
 
+import { subscribeSocketEvent } from './useSocketEvent';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import socket from '../services/socket';
 import toast from '../components/ui/Toast';
 import useMounted from './useMounted';
 
@@ -83,9 +83,9 @@ export function useAccountSyncStatus({ eventPrefix, label, successText, onRefres
     const failed = ({ accountId, error }) => finish(accountId, { status: 'error', error: error ?? 'unknown error' });
     const authRequired = ({ accountId }) => finish(accountId, { status: 'auth-required' });
     const handlers = { started, completed, failed, 'auth-required': authRequired };
-    for (const [event, handler] of Object.entries(handlers)) socket.on(`${eventPrefix}:sync:${event}`, handler);
+    const unsubscribe = Object.entries(handlers).map(([event, handler]) => subscribeSocketEvent(`${eventPrefix}:sync:${event}`, handler));
     return () => {
-      for (const [event, handler] of Object.entries(handlers)) socket.off(`${eventPrefix}:sync:${event}`, handler);
+      unsubscribe.forEach(stop => stop());
       cycles.current.clear();
     };
   }, [eventPrefix, begin, finish]);

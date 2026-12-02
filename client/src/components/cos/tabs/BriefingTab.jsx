@@ -23,7 +23,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import useUrlParams from '../../../hooks/useUrlParams';
-import socket from '../../../services/socket';
+import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 
 const AGENT_COMPLETED = 'cos:agent:completed';
 const DAILY_BRIEFING_JOB = 'job-daily-briefing';
@@ -217,8 +217,8 @@ export default function BriefingTab() {
         ? (agent.result?.success === false ? 'failed' : 'idle')
         : previous);
     };
-    socket.on(AGENT_COMPLETED, onCompleted);
-    return () => socket.off(AGENT_COMPLETED, onCompleted);
+    const stopAGENTCOMPLETED = subscribeSocketEvent(AGENT_COMPLETED, onCompleted);
+    return () => stopAGENTCOMPLETED();
   }, []);
 
   useEffect(() => {

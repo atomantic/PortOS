@@ -1,3 +1,4 @@
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSocketEvent';
 import { Suspense, useEffect, useLayoutEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
@@ -355,15 +356,15 @@ export default function MusicVideo() {
       else index.setItems((items) => items.map((p) => p.id === data.project.id ? data.project : p));
     };
     const events = ['music-video:autonomous', 'music-video:production'];
-    events.forEach((e) => socket.on(e, onRunEvent));
+    const unsubscribeRuns = events.map(event => subscribeSocketEvent(event, onRunEvent));
     // A paid render landed in a project's spend ledger, or an adjustment changed it.
     const onRenderSpend = ({ projectId, renderSpend }) => {
       if (projectId && renderSpend) setSelectedProject((prev) => (prev?.id === projectId ? { ...prev, renderSpend } : prev));
     };
-    socket.on('music-video:render-spend', onRenderSpend);
+    const stopRenderSpend = subscribeSocketEvent('music-video:render-spend', onRenderSpend);
     return () => {
-      events.forEach((e) => socket.off(e, onRunEvent));
-      socket.off('music-video:render-spend', onRenderSpend);
+      unsubscribeRuns.forEach(stop => stop());
+      stopRenderSpend();
     };
   }, [selectedId, stageOnlyParam, statusFilter, serverQuery]);
 
@@ -435,7 +436,6 @@ export default function MusicVideo() {
   useEffect(() => {
     if (!selectedId) return undefined;
     let active = true;
-    let dropped = false;
     const reload = () => reloadOpenProject(selectedId, { onMerged: (conflict) => {
       if (active && conflict) toast.info('A shot changed elsewhere. Your unsaved text is kept; saving it replaces the other edit.');
     } });
@@ -445,16 +445,12 @@ export default function MusicVideo() {
       if (data.origin && data.origin === socket.id) return;
       void reload();
     };
-    const onDisconnect = () => { dropped = true; };
-    const onConnect = () => { if (!dropped) return; dropped = false; void reload(); };
-    socket.on('music-video:project:changed', onChanged);
-    socket.on('disconnect', onDisconnect);
-    socket.on('connect', onConnect);
+    const stopProjectChanged = subscribeSocketEvent('music-video:project:changed', onChanged);
+    const stopReconcile = subscribeSocketReconcile(reload);
     return () => {
       active = false;
-      socket.off('music-video:project:changed', onChanged);
-      socket.off('disconnect', onDisconnect);
-      socket.off('connect', onConnect);
+      stopProjectChanged();
+      stopReconcile();
     };
   }, [selectedId]);
 

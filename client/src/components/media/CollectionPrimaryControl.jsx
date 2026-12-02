@@ -1,8 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { getMediaCollectionPrimary, setMediaCollectionPrimary } from '../../services/apiImageVideo.js';
-import socket from '../../services/socket';
+import { useSocketResource } from '../../hooks/useSocketResource';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { formatCount } from '../../utils/formatters';
+
+const PRIMARY_EVENTS = ['media:collection-primary:changed'];
 
 // One-time scopes that are not collections (server: services/mediaCollectionPrimary.js).
 export const SHARED_MEDIA_ID = 'shared-media';
@@ -22,45 +24,21 @@ const ONE_SHOT_COPY = {
 export default function CollectionPrimaryControl({ collectionId, oneShot = false }) {
   const copy = oneShot ? ONE_SHOT_COPY[collectionId] ?? ONE_SHOT_COPY.unsorted : null;
   const id = useId();
-  const [status, setStatus] = useState(null);
-  const [error, setError] = useState(false);
+  const { data: status, error, refetch: reload } = useSocketResource(
+    () => getMediaCollectionPrimary(collectionId, { silent: true }),
+    {
+      events: PRIMARY_EVENTS, resourceKey: collectionId,
+      matchesEvent: event => event?.id === collectionId,
+    }
+  );
   const [selection, setSelection] = useState(null);
   const [confirming, setConfirming] = useState(false);
-  const reloadRef = useRef(null);
-
-  useEffect(() => {
-    let active = true;
-    let generation = 0;
-    const reload = () => {
-      const request = ++generation;
-      return getMediaCollectionPrimary(collectionId, { silent: true }).then((result) => {
-        if (active && request === generation) {
-          setStatus(result);
-          setError(false);
-        }
-      }).catch(() => {
-        if (active && request === generation) setError(true);
-      });
-    };
-    const onChange = (event) => { if (event.id === collectionId) reload(); };
-    reloadRef.current = reload;
-    reload();
-    socket.on('media:collection-primary:changed', onChange);
-    socket.on('connect', reload);
-    return () => {
-      active = false;
-      reloadRef.current = null;
-      socket.off('media:collection-primary:changed', onChange);
-      socket.off('connect', reload);
-    };
-  }, [collectionId]);
-
   const chosen = selection ?? status?.instanceId ?? '';
   const [save, saving] = useAsyncAction(async () => {
     await setMediaCollectionPrimary(collectionId, chosen, { silent: true });
     setSelection(null);
     setConfirming(false);
-    await reloadRef.current?.();
+    await reload();
   }, { errorMessage: copy ? `Could not consolidate ${copy.name}` : 'Could not set the primary machine' });
   const busy = saving || status?.run?.running;
   const destination = status?.machines.find((machine) => machine.instanceId === chosen);
@@ -114,7 +92,7 @@ export default function CollectionPrimaryControl({ collectionId, oneShot = false
       )}
       {error && <p className="text-xs text-port-warning" role="status">
         Could not load primary machine status.{' '}
-        <button type="button" className="rounded border border-port-border px-2 py-1 hover:bg-port-border" onClick={() => reloadRef.current?.()}>Retry</button>
+        <button type="button" className="rounded border border-port-border px-2 py-1 hover:bg-port-border" onClick={() => reload()}>Retry</button>
       </p>}
       {run && <p className="text-xs text-gray-300" role="status">
         {run.running

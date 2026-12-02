@@ -19,7 +19,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from '../../../lib/router/index.js';
 import { Plus, Trash2, Sparkles, Loader2, Wand2, Film, WandSparkles, Shirt, Layers, Pencil, LayoutPanelLeft } from '../../icons';
-import socket from '../../../services/socket';
+import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 import toast from '../../ui/Toast';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { SHOT_TYPES, SCREEN_DIRECTIONS, SHOT_TYPE_LABELS, SCREEN_DIRECTION_LABELS } from '../../../lib/shotGrammar';
@@ -79,8 +79,8 @@ export default function StoryboardsStage({ issue, series, onStageUpdate, actions
       if (!key) return;
       setSketchNonces((prev) => ({ ...prev, [key]: (prev[key] || mountNonceRef.current) + 1 }));
     };
-    socket.on('media:sketch:updated', onSketchUpdated);
-    return () => socket.off('media:sketch:updated', onSketchUpdated);
+    const stopSketchUpdated = subscribeSocketEvent('media:sketch:updated', onSketchUpdated);
+    return () => stopSketchUpdated();
   }, []);
   const sketchSrc = (key) =>
     `/api/media/sketches/${encodeURIComponent(key)}/png?v=${sketchNonces[key] || mountNonceRef.current}`;

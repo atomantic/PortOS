@@ -8,6 +8,7 @@
 
 import { useEffect, useState } from 'react';
 import socket from '../services/socket';
+import { subscribeSocketEvent } from './useSocketEvent';
 
 /**
  * Live `socket.connected` as React state: flips on every `connect` /
@@ -22,13 +23,13 @@ export function useSocketConnected() {
     const handleConnect = () => setConnected(true);
     const handleDisconnect = () => setConnected(false);
 
-    socket.on('connect', handleConnect);
-    socket.on('disconnect', handleDisconnect);
+    const stopConnect = subscribeSocketEvent('connect', handleConnect);
+    const stopDisconnect = subscribeSocketEvent('disconnect', handleDisconnect);
     setConnected(Boolean(socket.connected));
 
     return () => {
-      socket.off('connect', handleConnect);
-      socket.off('disconnect', handleDisconnect);
+      stopConnect();
+      stopDisconnect();
     };
   }, []);
 

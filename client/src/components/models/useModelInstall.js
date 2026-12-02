@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import toast from '../ui/Toast';
 
 export default function useModelInstall({
@@ -37,9 +37,9 @@ export default function useModelInstall({
         reloadStatus();
       }
     };
-    socket.on('localLlm:progress', handleProgress);
+    const stopLocalLlmProgress = subscribeSocketEvent('localLlm:progress', handleProgress);
     return () => {
-      socket.off('localLlm:progress', handleProgress);
+      stopLocalLlmProgress();
       clearTimeout(progressTimer.current);
     };
   }, [scope, reloadStatus]);

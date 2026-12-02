@@ -1,54 +1,34 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CircleAlert } from './icons';
 import { useLocation, useNavigate } from '../lib/router/index.js';
 import { readShellBootstrap } from '../services/shellBootstrap.js';
-import socket from '../services/socket.js';
+import { useSocketResource } from '../hooks/useSocketResource';
 import { getCapabilities } from '../services/apiAppShell.js';
 import { safeReadJsonSession, safeWriteJsonSession } from '../lib/safeStorage.js';
 import Banner from './ui/Banner';
 
+const CAPABILITY_EVENTS = ['capabilities:changed'];
 const DISMISSED_KEY = 'portos-setup-banner-dismissed';
 
 export default function SetupBanner() {
-  const [setupState, setSetupState] = useState(null);
   const [dismissed, setDismissed] = useState(() => safeReadJsonSession(DISMISSED_KEY));
   const navigate = useNavigate();
   const location = useLocation();
 
   const onSetupPage = /^\/capabilities\/?$/.test(location.pathname);
   const wasOnSetupPage = useRef(onSetupPage);
-  const generation = useRef(0);
-  const load = useCallback((initial = false) => {
-    const current = ++generation.current;
+  const started = useRef(false);
+  const { data: setupState, refetch } = useSocketResource(() => {
     const read = () => getCapabilities({ silent: true });
-    (initial ? readShellBootstrap('setup', read) : read())
-      .then(data => {
-        if (current === generation.current) setSetupState(data);
-      })
-      .catch(() => {});
-  }, []);
+    if (started.current) return read();
+    started.current = true;
+    return readShellBootstrap('setup', read);
+  }, { events: CAPABILITY_EVENTS });
 
   useEffect(() => {
-    load(true);
-    let connected = socket.connected;
-    const refresh = () => load();
-    const reconnect = () => {
-      if (connected) refresh();
-      connected = true;
-    };
-    socket.on('capabilities:changed', refresh);
-    socket.on('connect', reconnect);
-    return () => {
-      generation.current += 1;
-      socket.off('capabilities:changed', refresh);
-      socket.off('connect', reconnect);
-    };
-  }, [load]);
-
-  useEffect(() => {
-    if (wasOnSetupPage.current && !onSetupPage) load();
+    if (wasOnSetupPage.current && !onSetupPage) void refetch();
     wasOnSetupPage.current = onSetupPage;
-  }, [load, onSetupPage]);
+  }, [onSetupPage, refetch]);
 
   const setup = setupState?.setup;
   if (!setup || setup.complete || onSetupPage) return null;

@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useRef } from 'react';
-import socket from '../services/socket';
+import { subscribeSocketReconcile } from './useSocketEvent';
 import { getMediaJob } from '../services/apiMediaJobs';
 import useMounted from './useMounted';
 
@@ -44,7 +44,7 @@ export default function useMediaJobReconnectSettle(getPendingIds, settle) {
         });
       }
     };
-    socket.on('connect', onConnect);
-    return () => { socket.off('connect', onConnect); };
+    const stopReconcile = subscribeSocketReconcile(onConnect);
+    return () => { stopReconcile(); };
   }, [mountedRef]);
 }

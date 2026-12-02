@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronUp, SlidersHorizontal } from '../../icons';
 import Drawer from '../../Drawer';
 import BrailleSpinner from '../../BrailleSpinner';
-import socket from '../../../services/socket';
+import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 import useMounted from '../../../hooks/useMounted';
 import { formatContextTokens } from '../../../utils/formatters';
 import { compactTuning } from './assessmentDetails';
@@ -110,8 +110,8 @@ export default function AssessmentDrawer({
         sampleCount: Number.isFinite(frame.sampleCount) ? frame.sampleCount : null,
       });
     };
-    socket.on('localLlm:progress', handleProgress);
-    return () => socket.off('localLlm:progress', handleProgress);
+    const stopLocalLlmProgress = subscribeSocketEvent('localLlm:progress', handleProgress);
+    return () => stopLocalLlmProgress();
   }, [activeTargetRef, mountedRef]);
 
   useEffect(() => {

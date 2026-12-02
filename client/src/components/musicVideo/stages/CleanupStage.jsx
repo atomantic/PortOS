@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import CollapsibleListItem from '../../ui/CollapsibleListItem.jsx';
 import { RefreshCw, Trash2 } from '../../icons';
 import { cleanupMusicVideoRenders, getMusicVideoRenderCleanup } from '../../../services/apiMusicVideo.js';
-import socket from '../../../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../../hooks/useSocketEvent';
 import { formatBytes, formatCount, formatDateTime } from '../../../utils/formatters.js';
 
 const ACTION = 'inline-flex min-h-[44px] items-center gap-2 rounded border border-port-border px-3 py-2 text-sm disabled:opacity-50';
@@ -37,14 +37,14 @@ export default function CleanupStage({ board }) {
     const onChange = event => { if (event.projectId === project.id) refresh.current(); };
     const onShotSettled = event => { if (event.state !== 'rendering') onChange(event); };
     const onConnect = () => refresh.current();
-    socket.on('music-video:render-cleanup', onChange);
-    socket.on('music-video:shot-render', onShotSettled);
-    socket.on('connect', onConnect);
+    const stopRenderCleanup = subscribeSocketEvent('music-video:render-cleanup', onChange);
+    const stopShotRender = subscribeSocketEvent('music-video:shot-render', onShotSettled);
+    const stopReconcile = subscribeSocketReconcile(onConnect);
     return () => {
       generation.current += 1;
-      socket.off('music-video:render-cleanup', onChange);
-      socket.off('music-video:shot-render', onShotSettled);
-      socket.off('connect', onConnect);
+      stopRenderCleanup();
+      stopShotRender();
+      stopReconcile();
     };
   }, [project.id, project.renderHistoryId, project.updatedAt]);
 

@@ -2,7 +2,6 @@ import { expect, it, vi } from 'vitest';
 import { renderHook, waitFor } from '@testing-library/react';
 import useCatalogPlaces from './useCatalogPlaces.js';
 
-vi.mock('./useVisibilityEvent.js', () => ({ useVisibilityEvent: () => {} }));
 vi.mock('../services/apiCatalog.js', () => ({
   // Like the server, one call answers at most 50 ids; "gone" was deleted.
   listCatalogIngredientsByIds: vi.fn(async (ids) => ids.slice(0, 50).filter((id) => id !== 'gone').map((id) => ({ id, type: 'place' }))),

@@ -32,7 +32,7 @@ import useMediaPreviewActions from '../hooks/useMediaPreviewActions';
 import useHydratedPreviewRoute from '../hooks/useHydratedPreviewRoute';
 import ListLoadError from '../components/ui/ListLoadError';
 import { useGalleryPage } from '../hooks/useGalleryPage';
-import socket from '../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSocketEvent';
 import useMounted from '../hooks/useMounted';
 import { getMediaJob } from '../services/apiMediaJobs';
 import {
@@ -151,13 +151,13 @@ export default function MediaHistory() {
     const onCompleted = (event) => settleStitch(event?.generationId);
     const onFailed = (event) => settleStitch(event?.generationId, event?.error || 'Stitch failed');
     const onReconnect = () => { for (const id of stitchJobsRef.current) void recheckStitch(id); };
-    socket.on('video-gen:completed', onCompleted);
-    socket.on('video-gen:failed', onFailed);
-    socket.on('connect', onReconnect);
+    const stopGenCompleted = subscribeSocketEvent('video-gen:completed', onCompleted);
+    const stopGenFailed = subscribeSocketEvent('video-gen:failed', onFailed);
+    const stopReconcile = subscribeSocketReconcile(onReconnect);
     return () => {
-      socket.off('video-gen:completed', onCompleted);
-      socket.off('video-gen:failed', onFailed);
-      socket.off('connect', onReconnect);
+      stopGenCompleted();
+      stopGenFailed();
+      stopReconcile();
     };
   }, [recheckStitch, settleStitch]);
 

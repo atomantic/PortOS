@@ -21,6 +21,17 @@ const SUBSCRIBE_CALL = new RegExp(
 // The hook itself — the only file allowed to emit these literals unconditionally.
 const HOOK_FILE = 'src/hooks/useSocketSubscription.js';
 
+const RAW_SOCKET_LISTENER = /\bsocket\s*\??\.\s*on\s*\(/;
+const SOCKET_UI_PATH = /^src\/(?:components|pages|hooks)\//;
+
+const DIRECT_LISTENER_FILES = new Set([
+  HOOK_FILE, // Room membership has its own reconnect contract.
+  'src/hooks/useSocketEvent.js', // Shared payload and reconnect registration.
+  'src/hooks/useSocketResource.js', // Resource read lifecycle.
+  'src/hooks/useProcessLogs.js', // Process-wide stream registry owns its socket for the page lifetime.
+  'src/hooks/useProviderCatalog.js', // Shared catalog cache receives invalidations between mounts.
+]);
+
 const scannedFiles = () => trackedSourceFiles(CLIENT_ROOT);
 
 const emitsSubscribe = (file) => SUBSCRIBE_CALL.test(readText(join(CLIENT_ROOT, file)));
@@ -59,5 +70,23 @@ describe('socket namespace subscriptions go through useSocketSubscription', () =
     expect(SUBSCRIBE_CALL.test("socket.emit('loop:output')")).toBe(false);
     expect(SUBSCRIBE_CALL.test("socket.emit(`${namespace}:subscribe`)")).toBe(false);
     expect(SUBSCRIBE_CALL.test("socket.on('notifications:subscribed', handler)")).toBe(false);
+  });
+});
+
+describe('client socket listeners use the shared subscription hooks', () => {
+  it('has no direct socket listener outside the socket hooks and lifetime-owned registries', () => {
+    const files = scannedFiles().filter(file => SOCKET_UI_PATH.test(file) && !DIRECT_LISTENER_FILES.has(file));
+    expect(files.length).toBeGreaterThan(100);
+
+    const violations = files.filter(file => RAW_SOCKET_LISTENER.test(readText(join(CLIENT_ROOT, file))));
+    expect(violations, 'Use useSocketResource for server reads or useSocketEvent for socket payloads.').toEqual([]);
+  });
+
+  it('recognizes direct, optional-chain and dynamic-event registration', () => {
+    expect(RAW_SOCKET_LISTENER.test("socket.on('apps:changed', handler)")).toBe(true);
+    expect(RAW_SOCKET_LISTENER.test('socket?.on(event, handler)')).toBe(true);
+    expect(RAW_SOCKET_LISTENER.test('socket . on (EVENT, handler)')).toBe(true);
+    expect(RAW_SOCKET_LISTENER.test("socket.emit('apps:changed', response)")).toBe(false);
+    expect(RAW_SOCKET_LISTENER.test('useSocketEvent(event, handler)')).toBe(false);
   });
 });

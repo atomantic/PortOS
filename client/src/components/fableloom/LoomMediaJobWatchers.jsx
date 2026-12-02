@@ -7,11 +7,10 @@
  * notifications and the optimistic final-media swap.
  */
 
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import { useEffect, useRef } from 'react';
 import useMediaJobProgress from '../../hooks/useMediaJobProgress';
 import { getLoomFalVideo } from '../../services/apiFableLoom.js';
-import socket from '../../services/socket';
-import { subscribeVisibility } from '../../hooks/useVisibilityEvent';
 
 function LoomMediaJobWatcher({ nodeId, kind, job, onUpdate, onTerminal }) {
   const progress = useMediaJobProgress(job.jobId, { kind });
@@ -84,24 +83,13 @@ function LoomFalBrowserJobWatcher({ nodeId, kind, job, onUpdate, onTerminal }) {
       revision += 1; // An older HTTP snapshot must not overwrite this event.
       apply(progress);
     };
-    const onConnect = () => {
-      if (document.visibilityState !== 'hidden') read();
-    };
-    let lastVisibility = document.visibilityState;
-    const unsubscribeVisibility = subscribeVisibility((state) => {
-      const changed = state !== lastVisibility;
-      lastVisibility = state;
-      if (changed && state === 'visible') read();
-    });
-
-    socket.on('fableloom:fal-video:changed', onChange);
-    socket.on('connect', onConnect);
+    const stopUpdates = subscribeSocketEvent('fableloom:fal-video:changed', onChange);
+    const stopReconcile = subscribeSocketReconcile(read);
     read();
     return () => {
       canceled = true;
-      unsubscribeVisibility();
-      socket.off('fableloom:fal-video:changed', onChange);
-      socket.off('connect', onConnect);
+      stopUpdates();
+      stopReconcile();
     };
   }, [job.episodeId, job.jobId, job.loomId, kind, nodeId]);
 

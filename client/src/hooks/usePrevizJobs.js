@@ -5,9 +5,9 @@
  * Use when: Previz step and the step list's Previz note.
  */
 
-import { useEffect, useState } from 'react';
 import { getCatalogPrevizJobs } from '../services/apiCatalog.js';
-import socket from '../services/socket.js';
+import { useSocketEvent } from './useSocketEvent';
+import { useSocketResource } from './useSocketResource';
 
 /**
  * The server's Previz jobs that belong to a music video: greybox drafts of its
@@ -17,19 +17,17 @@ import socket from '../services/socket.js';
  * job that settled (summary or error), `drafted` how many of the video's sets
  * were drafted lately, and `step` the progress line for what runs now, or null.
  */
+const EMPTY_EVENTS = [];
+
 export default function usePrevizJobs(project) {
-  const [jobs, setJobs] = useState([]);
-  useEffect(() => {
-    let active = true;
-    const load = () => getCatalogPrevizJobs({ silent: true }).then((snapshot) => { if (active) setJobs(snapshot?.jobs || []); }).catch(() => {});
-    const onJobs = (snapshot) => { if (Array.isArray(snapshot?.jobs)) setJobs(snapshot.jobs); };
-    load();
-    socket.on('catalog:previz-jobs', onJobs);
-    // A dropped socket can miss a settle frame; re-read on reconnect.
-    socket.on('connect', load);
-    return () => { active = false; socket.off('catalog:previz-jobs', onJobs); socket.off('connect', load); };
-  }, []);
-  return previzJobsFor(jobs, project);
+  const { data, updateData } = useSocketResource(
+    async () => (await getCatalogPrevizJobs({ silent: true }))?.jobs || [],
+    { events: EMPTY_EVENTS }
+  );
+  useSocketEvent('catalog:previz-jobs', snapshot => {
+    if (Array.isArray(snapshot?.jobs)) updateData(snapshot.jobs);
+  });
+  return previzJobsFor(data || [], project);
 }
 
 /** Pure: pick a project's jobs out of the server snapshot. */

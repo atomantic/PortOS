@@ -49,13 +49,14 @@ describe('Socket.IO event inventory', () => {
   it('flags a server emit that no client source names, and accepts constant-array listeners', async () => {
     const root = makeTempRoot('portos-socket-parity-');
     write(root, 'server/services/socket.js', `io.emit('demo:orphan', {}); io.emit('demo:listened', {}); io.emit('demo:array', {});`);
-    write(root, 'client/src/demo.jsx', `socket.on('demo:listened', h); const EVENTS = ['demo:array']; socket.on('demo:clientonly', h);`);
+    write(root, 'client/src/demo.jsx', `socket.on('demo:listened', h); const EVENTS = ['demo:array']; useSocketEvent('demo:clientonly', h); subscribeSocketEvent('demo:subscribed', h);`);
     const { events } = await buildSocketEventInventory({ repoRoot: root });
     const byName = Object.fromEntries(events.map((event) => [event.event, event]));
     expect(byName['demo:orphan']).toMatchObject({ serverEmitted: true, clientReferenced: false });
     expect(byName['demo:listened']).toMatchObject({ serverEmitted: true, clientReferenced: true });
     expect(byName['demo:array']).toMatchObject({ serverEmitted: true, clientReferenced: true });
     expect(byName['demo:clientonly']).toMatchObject({ serverEmitted: false, clientReferenced: true });
+    expect(byName['demo:subscribed']).toMatchObject({ directions: ['server-to-client'], clientReferenced: true });
   });
 
   it('every server-to-client event emitted by server/ has a client listener or an explicit exemption', async () => {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { cancelCodingTrials, getCodingTrials, startCodingTrials } from '../../../services/apiLocalLlm.js';
-import socket from '../../../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../../hooks/useSocketEvent';
 import { formatCount, formatDateTime, formatDurationMs } from '../../../utils/formatters';
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
@@ -92,13 +92,13 @@ export default function CodingTrialsPanel({ disabled }) {
       setActive(run);
       if (!running(run)) void load();
     };
-    socket.on(event, update);
-    socket.on('connect', load);
+    const stopEvent = subscribeSocketEvent(event, update);
+    const stopReconcile = subscribeSocketReconcile(load);
     void load();
     return () => {
       requestId.current += 1;
-      socket.off(event, update);
-      socket.off('connect', load);
+      stopEvent();
+      stopReconcile();
     };
   }, [load]);
 

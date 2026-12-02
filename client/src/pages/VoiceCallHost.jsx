@@ -21,6 +21,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, PhoneCall, Radio, Volume2 } from '../components/icons';
 import socket from '../services/socket';
+import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import TabPills from '../components/ui/TabPills';
 import useDrawerTab from '../hooks/useDrawerTab.js';
 import {
@@ -462,21 +463,21 @@ export default function VoiceCallHost() {
       if (kind === 'call') socket.emit('voice:call:attach');
       else socket.emit('voice:capture:start');
     };
-    socket.on('connect', onConnect);
-    socket.on('disconnect', onDisconnect);
-    socket.on('voice:call:state', onCallState);
-    socket.on('voice:capture:state', onCaptureState);
-    socket.on('voice:error', onVoiceError);
-    socket.on('voice:call:tts', onTts);
-    socket.on('voice:tts:cancel', onTtsCancel);
+    const stopConnect = subscribeSocketEvent('connect', onConnect);
+    const stopDisconnect = subscribeSocketEvent('disconnect', onDisconnect);
+    const stopCallState = subscribeSocketEvent('voice:call:state', onCallState);
+    const stopCaptureState = subscribeSocketEvent('voice:capture:state', onCaptureState);
+    const stopVoiceError = subscribeSocketEvent('voice:error', onVoiceError);
+    const stopCallTts = subscribeSocketEvent('voice:call:tts', onTts);
+    const stopTtsCancel = subscribeSocketEvent('voice:tts:cancel', onTtsCancel);
     return () => {
-      socket.off('connect', onConnect);
-      socket.off('disconnect', onDisconnect);
-      socket.off('voice:call:state', onCallState);
-      socket.off('voice:capture:state', onCaptureState);
-      socket.off('voice:error', onVoiceError);
-      socket.off('voice:call:tts', onTts);
-      socket.off('voice:tts:cancel', onTtsCancel);
+      stopConnect();
+      stopDisconnect();
+      stopCallState();
+      stopCaptureState();
+      stopVoiceError();
+      stopCallTts();
+      stopTtsCancel();
     };
   }, [playToCall, releaseLock, teardown]);
 

@@ -8,7 +8,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import socket from '../../../services/socket';
+import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 import { getMusicVideoCastAndSetsCastingChanges } from '../../../services/apiMusicVideo.js';
 import { useVisibilityEvent } from '../../../hooks/useVisibilityEvent.js';
 
@@ -46,12 +46,12 @@ export default function useMusicVideoCastingChanges(project) {
       clearTimeout(timer);
       timer = setTimeout(() => setRefresh((n) => n + 1), SETTLE_MS);
     };
-    socket.on('catalog:primitive-changed', changed);
-    socket.on('catalog:assets-changed', changed);
+    const stopPrimitiveChanged = subscribeSocketEvent('catalog:primitive-changed', changed);
+    const stopAssetsChanged = subscribeSocketEvent('catalog:assets-changed', changed);
     return () => {
       clearTimeout(timer);
-      socket.off('catalog:primitive-changed', changed);
-      socket.off('catalog:assets-changed', changed);
+      stopPrimitiveChanged();
+      stopAssetsChanged();
     };
   }, [records, idle]);
 

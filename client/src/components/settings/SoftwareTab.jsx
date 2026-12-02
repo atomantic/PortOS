@@ -1,3 +1,4 @@
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from '../../lib/router/index.js';
 import { ArrowUpCircle, ChevronRight, Package, RefreshCw } from '../icons';
@@ -15,7 +16,6 @@ import {
 } from '../../services/apiSystem.js';
 import { updateYtDlp } from '../../services/apiVideoDownload.js';
 import { upgradeLocalLlmBackend } from '../../services/apiLocalLlm.js';
-import socket from '../../services/socket';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { usePortosRestartWatch } from '../../hooks/usePortosRestartWatch';
 import { formatDateTime } from '../../utils/formatters';
@@ -172,8 +172,8 @@ export default function SoftwareTab() {
         setProgress({ id: job.id, message: frame.message });
       }
     }]);
-    for (const [event, handler] of handlers) socket.on(event, handler);
-    return () => { for (const [event, handler] of handlers) socket.off(event, handler); };
+    const unsubscribe = handlers.map(([event, handler]) => subscribeSocketEvent(event, handler));
+    return () => { unsubscribe.forEach(stop => stop()); };
   }, []);
   // A refetch (including the one on reconnect) is authoritative: a started job
   // whose row no longer reports a running job has ended, even if its events were

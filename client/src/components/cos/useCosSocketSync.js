@@ -1,3 +1,4 @@
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import { useEffect, useState } from 'react';
 import { useSocket } from '../../hooks/useSocket';
 import { coalesce } from '../../utils/coalesce';
@@ -25,7 +26,7 @@ export default function useCosSocketSync({
       setCompletedRevision(value => value + 1);
       setTaskHistoryRevision(value => value + 1);
     };
-    socket.on('connect', reconnect);
+    const stopReconcile = subscribeSocketReconcile(reconnect, { source: socket });
 
     const handleCosStatus = (data) => {
       applyStatus(prev => ({ ...prev, running: data.running }));
@@ -39,7 +40,7 @@ export default function useCosSocketSync({
         settleAgentState();
       }
     };
-    socket.on('cos:status', handleCosStatus);
+    const stopCosStatus = subscribeSocketEvent('cos:status', handleCosStatus, socket);
 
     // The store's own per-mutation event, which fires the instant a task is added
     // or its status flips. It carries one task rather than the list, and also
@@ -51,16 +52,16 @@ export default function useCosSocketSync({
     // always reads the task as still-queued.
     const refreshQueue = coalesce(fetchQueue, 400);
     const handleInsightsChanged = () => { if (needsRef.current.tasks) refreshQueue(); };
-    socket.on('cos:insights:changed', handleInsightsChanged);
+    const stopInsightsChanged = subscribeSocketEvent('cos:insights:changed', handleInsightsChanged, socket);
     // The learning summary changes when learning data is persisted (the server's
     // `cos:learning:changed`: outcomes, resets, backfills) and when an agent
     // finishes. A tab switch must not be what refreshes the tile.
     const refreshLearning = coalesce(refreshLearningSummary, 400);
-    socket.on('cos:learning:changed', refreshLearning);
+    const stopLearningChanged = subscribeSocketEvent('cos:learning:changed', refreshLearning, socket);
     // Deletion and cleanup change the agent list without a lifecycle event, and a
     // slice kept across tab switches no longer gets a fresh read to hide that.
     const refreshAgents = coalesce(() => { if (needsRef.current.agents) readAgentsSlice(); }, 400);
-    socket.on('cos:agents:changed', refreshAgents);
+    const stopAgentsChanged = subscribeSocketEvent('cos:agents:changed', refreshAgents, socket);
     const handleTaskMutation = data => {
       if (data?.completedChanged || data?.task?.status === 'completed' || data?.previousStatus === 'completed' || ['deleted', 'peer-merged'].includes(data?.action)) {
         setTaskHistoryRevision(value => value + 1);
@@ -81,7 +82,7 @@ export default function useCosSocketSync({
       }
       refreshQueue();
     };
-    socket.on('cos:tasks:changed', handleTaskMutation);
+    const stopTasksChanged = subscribeSocketEvent('cos:tasks:changed', handleTaskMutation, socket);
 
     // This queue belongs to the socket subscription and is discarded with it.
     const pendingOutputs = new Map();
@@ -130,7 +131,7 @@ export default function useCosSocketSync({
       }
       fetchQueue();
     };
-    socket.on('cos:agent:spawned', handleAgentSpawned);
+    const stopAgentSpawned = subscribeSocketEvent('cos:agent:spawned', handleAgentSpawned, socket);
 
     const handleAgentUpdated = (updatedAgent) => {
       if (!needsRef.current.agents) return;
@@ -144,7 +145,7 @@ export default function useCosSocketSync({
         setCompletedRevision(value => value + 1);
       }
     };
-    socket.on('cos:agent:updated', handleAgentUpdated);
+    const stopAgentUpdated = subscribeSocketEvent('cos:agent:updated', handleAgentUpdated, socket);
 
     const handleAgentOutput = (data) => {
       if (!needsRef.current.agents || !data?.agentId || !data?.line) return;
@@ -154,7 +155,7 @@ export default function useCosSocketSync({
       pendingOutputs.get(agentId).push({ line, timestamp: Date.now() });
       if (outputFlushTimer === null) outputFlushTimer = setTimeout(flushOutputs, 100);
     };
-    socket.on('cos:agent:output', handleAgentOutput);
+    const stopAgentOutput = subscribeSocketEvent('cos:agent:output', handleAgentOutput, socket);
 
     const handleAgentCompleted = (data) => {
       const id = data?.id || data?.agentId;
@@ -187,7 +188,7 @@ export default function useCosSocketSync({
       }
       fetchQueue();
     };
-    socket.on('cos:agent:completed', handleAgentCompleted);
+    const stopAgentCompleted = subscribeSocketEvent('cos:agent:completed', handleAgentCompleted, socket);
 
     const handleHealthCheck = (data) => {
       applyHealth({ lastCheck: data.metrics?.timestamp, issues: data.issues });
@@ -201,7 +202,7 @@ export default function useCosSocketSync({
         settleAgentState();
       }
     };
-    socket.on('cos:health:check', handleHealthCheck);
+    const stopHealthCheck = subscribeSocketEvent('cos:health:check', handleHealthCheck, socket);
 
     // Listen for detailed log events
     const handleCosLog = (data) => {
@@ -217,11 +218,11 @@ export default function useCosSocketSync({
         }
       }
     };
-    socket.on('cos:log', handleCosLog);
+    const stopCosLog = subscribeSocketEvent('cos:log', handleCosLog, socket);
     const handleRecoveryScheduleChanged = event => {
       if (needsRef.current.agents && event?.id === 'cos-pending-merge-sweep') refreshQueue();
     };
-    socket.on('cos:scheduler:changed', handleRecoveryScheduleChanged);
+    const stopSchedulerChanged = subscribeSocketEvent('cos:scheduler:changed', handleRecoveryScheduleChanged, socket);
 
     // Stable reference data has its own invalidation path, independent of the queue.
     const handleAppsChanged = coalesce(() => {
@@ -232,36 +233,36 @@ export default function useCosSocketSync({
       if (needsRef.current.providers) readProviders();
     }, 400);
     const handleConfigChanged = () => fetchData();
-    socket.on('providers:changed', handleProvidersChanged);
-    socket.on('cos:config:changed', handleConfigChanged);
-    socket.on('cos:status:paused', handleConfigChanged);
-    socket.on('cos:status:resumed', handleConfigChanged);
-    socket.on('apps:changed', handleAppsChanged);
+    const stopProvidersChanged = subscribeSocketEvent('providers:changed', handleProvidersChanged, socket);
+    const stopConfigChanged = subscribeSocketEvent('cos:config:changed', handleConfigChanged, socket);
+    const stopStatusPaused = subscribeSocketEvent('cos:status:paused', handleConfigChanged, socket);
+    const stopStatusResumed = subscribeSocketEvent('cos:status:resumed', handleConfigChanged, socket);
+    const stopAppsChanged = subscribeSocketEvent('apps:changed', handleAppsChanged, socket);
 
     return () => {
-      socket.off('connect', reconnect);
-      socket.off('providers:changed', handleProvidersChanged);
-      socket.off('cos:config:changed', handleConfigChanged);
-      socket.off('cos:status:paused', handleConfigChanged);
-      socket.off('cos:status:resumed', handleConfigChanged);
+      stopReconcile();
+      stopProvidersChanged();
+      stopConfigChanged();
+      stopStatusPaused();
+      stopStatusResumed();
       handleAppsChanged.cancel();
       handleProvidersChanged.cancel();
-      socket.off('cos:status', handleCosStatus);
-      socket.off('cos:tasks:changed', handleTaskMutation);
-      socket.off('cos:insights:changed', handleInsightsChanged);
-      socket.off('cos:agent:spawned', handleAgentSpawned);
-      socket.off('cos:agent:updated', handleAgentUpdated);
-      socket.off('cos:agent:output', handleAgentOutput);
+      stopCosStatus();
+      stopTasksChanged();
+      stopInsightsChanged();
+      stopAgentSpawned();
+      stopAgentUpdated();
+      stopAgentOutput();
       cancelOutputFlush();
       pendingOutputs.clear();
-      socket.off('cos:agent:completed', handleAgentCompleted);
-      socket.off('cos:health:check', handleHealthCheck);
-      socket.off('cos:log', handleCosLog);
-      socket.off('cos:scheduler:changed', handleRecoveryScheduleChanged);
-      socket.off('cos:learning:changed', refreshLearning);
-      socket.off('cos:agents:changed', refreshAgents);
+      stopAgentCompleted();
+      stopHealthCheck();
+      stopCosLog();
+      stopSchedulerChanged();
+      stopLearningChanged();
+      stopAgentsChanged();
       refreshAgents.cancel();
-      socket.off('apps:changed', handleAppsChanged);
+      stopAppsChanged();
       refreshQueue.cancel();
       refreshLearning.cancel();
     };

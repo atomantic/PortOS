@@ -9,8 +9,8 @@
  * Make primary.
  */
 
+import { subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
 import { useEffect, useSyncExternalStore } from 'react';
-import socket from '../services/socket';
 import { getMediaHolders } from '../services/apiMediaHolders.js';
 
 // One shared holders map for every mounted card: the first consumer fetches it
@@ -59,19 +59,23 @@ export function refreshMediaHolders() {
 
 const onChanged = () => { void refreshMediaHolders(); };
 
+let unsubscribe = [];
+
 function retain() {
   consumers += 1;
   if (consumers > 1) return;
-  socket.on('media:holders:changed', onChanged);
-  socket.on('connect', onChanged);
+  unsubscribe = [
+    subscribeSocketEvent('media:holders:changed', onChanged),
+    subscribeSocketReconcile(onChanged),
+  ];
   void refreshMediaHolders();
 }
 
 function release() {
   consumers -= 1;
   if (consumers > 0) return;
-  socket.off('media:holders:changed', onChanged);
-  socket.off('connect', onChanged);
+  unsubscribe.forEach(stop => stop());
+  unsubscribe = [];
 }
 
 const subscribe = (listener) => {

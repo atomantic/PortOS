@@ -11,7 +11,7 @@ import CatalogMediaTile from './CatalogMediaTile';
 import CatalogSheetRecovery from './CatalogSheetRecovery';
 import CatalogReferenceReview from './CatalogReferenceReview';
 import IngredientPicker from '../IngredientPicker';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import useMounted from '../../hooks/useMounted';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import { useMediaAnnotations } from '../../hooks/useMediaAnnotations';
@@ -260,8 +260,8 @@ export default function CatalogSheetsPanel({
       dropJob(data.jobId);
       if (data.status === 'ready') onPointerSheetReady?.();
     };
-    socket.on(SHEET_EVENT, onChanged);
-    return () => { socket.off(SHEET_EVENT, onChanged); };
+    const stopSHEETEVENT = subscribeSocketEvent(SHEET_EVENT, onChanged);
+    return () => { stopSHEETEVENT(); };
   }, [jobs, dropJob, onPointerSheetReady]);
 
   const handleFilename = useCallback((job, filename) => {

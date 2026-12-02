@@ -3,6 +3,7 @@
  * generation guard and lifecycle.
  */
 
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import useMounted from '../../hooks/useMounted';
 import { useSearchParams, useParams, useNavigate } from '../../lib/router/index.js';
@@ -839,30 +840,30 @@ export function useShellSession({ isFullscreen } = {}) {
       }
     };
 
-    socket.on('connect', handleConnect);
-    socket.on('disconnect', handleDisconnect);
-    socket.on('shell:sessions', handleSessions);
-    socket.on('shell:started', handleShellStarted);
-    socket.on('shell:attached', handleShellAttached);
-    socket.on('shell:output', handleShellOutput);
-    socket.on('shell:exit', handleShellExit);
-    socket.on('shell:detached', handleShellDetached);
-    socket.on('shell:error', handleShellError);
+    const stopConnect = subscribeSocketEvent('connect', handleConnect, socket);
+    const stopDisconnect = subscribeSocketEvent('disconnect', handleDisconnect, socket);
+    const stopShellSessions = subscribeSocketEvent('shell:sessions', handleSessions, socket);
+    const stopShellStarted = subscribeSocketEvent('shell:started', handleShellStarted, socket);
+    const stopShellAttached = subscribeSocketEvent('shell:attached', handleShellAttached, socket);
+    const stopShellOutput = subscribeSocketEvent('shell:output', handleShellOutput, socket);
+    const stopShellExit = subscribeSocketEvent('shell:exit', handleShellExit, socket);
+    const stopShellDetached = subscribeSocketEvent('shell:detached', handleShellDetached, socket);
+    const stopShellError = subscribeSocketEvent('shell:error', handleShellError, socket);
 
     if (socket.connected) {
       handleConnect();
     }
 
     return () => {
-      socket.off('connect', handleConnect);
-      socket.off('disconnect', handleDisconnect);
-      socket.off('shell:sessions', handleSessions);
-      socket.off('shell:started', handleShellStarted);
-      socket.off('shell:attached', handleShellAttached);
-      socket.off('shell:output', handleShellOutput);
-      socket.off('shell:exit', handleShellExit);
-      socket.off('shell:detached', handleShellDetached);
-      socket.off('shell:error', handleShellError);
+      stopConnect();
+      stopDisconnect();
+      stopShellSessions();
+      stopShellStarted();
+      stopShellAttached();
+      stopShellOutput();
+      stopShellExit();
+      stopShellDetached();
+      stopShellError();
       // Leaving the Shell page: tell the server we've stopped viewing so any
       // watched TUI run resumes normal idle completion instead of staying
       // paused for a page we've left (the singleton socket stays connected

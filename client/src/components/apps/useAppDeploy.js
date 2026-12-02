@@ -7,6 +7,7 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 
 const MAX_OUTPUT_LINES = 5000;
 const CANCEL_ACK_TIMEOUT_MS = 10_000;
@@ -184,26 +185,26 @@ export function useAppDeploy(appId) {
     const requestActive = () => socket.emit('app:operations:list');
     const onDisconnect = () => { if (run.live) run.linkLost = true; };
 
-    socket.on('app:deploy:output', onOutput);
-    socket.on('app:deploy:status', onStatus);
-    socket.on('app:deploy:error', onError);
-    socket.on('app:deploy:complete', onComplete);
-    socket.on('app:operations:active', onActive);
-    socket.on('connect', requestActive);
-    socket.on('disconnect', onDisconnect);
+    const stopDeployOutput = subscribeSocketEvent('app:deploy:output', onOutput);
+    const stopDeployStatus = subscribeSocketEvent('app:deploy:status', onStatus);
+    const stopDeployError = subscribeSocketEvent('app:deploy:error', onError);
+    const stopDeployComplete = subscribeSocketEvent('app:deploy:complete', onComplete);
+    const stopOperationsActive = subscribeSocketEvent('app:operations:active', onActive);
+    const stopConnect = subscribeSocketEvent('connect', requestActive);
+    const stopDisconnect = subscribeSocketEvent('disconnect', onDisconnect);
     // The socket is normally connected long before this view mounts, so the
     // server's connect-time push already fired.
     requestActive();
 
     return () => {
       run.cancelRequest = null;
-      socket.off('app:deploy:output', onOutput);
-      socket.off('app:deploy:status', onStatus);
-      socket.off('app:deploy:error', onError);
-      socket.off('app:deploy:complete', onComplete);
-      socket.off('app:operations:active', onActive);
-      socket.off('connect', requestActive);
-      socket.off('disconnect', onDisconnect);
+      stopDeployOutput();
+      stopDeployStatus();
+      stopDeployError();
+      stopDeployComplete();
+      stopOperationsActive();
+      stopConnect();
+      stopDisconnect();
     };
   }, [appId, resetCancellation]);
 

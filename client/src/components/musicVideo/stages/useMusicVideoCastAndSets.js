@@ -9,10 +9,9 @@
  * to abandon that wait. Use when: The Music Video autopilot card and sheet viewer.
  */
 
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../../hooks/useSocketEvent';
 import { useEffect, useRef, useState } from 'react';
 import toast from '../../ui/Toast';
-import socket from '../../../services/socket';
-import { subscribeVisibility } from '../../../hooks/useVisibilityEvent';
 import {
   getMusicVideoProject,
   linkMusicVideoCastAndSetsToCatalog,
@@ -118,22 +117,15 @@ export default function useMusicVideoCastAndSets({ project, replaceProject } = {
       }).catch(() => false);
     };
     refreshRef.current = { projectId, refresh: refreshCurrent };
-    socket.on('music-video:cast-and-sets', onStage);
-    socket.on('music-video:dev-artifact', onArtifact);
-    socket.on('connect', refresh);
-    let visibility = document.visibilityState;
-    const unsubscribeVisibility = subscribeVisibility((next) => {
-      const changed = visibility !== next;
-      visibility = next;
-      if (changed && next === 'visible') refresh();
-    });
+    const stopAndSets = subscribeSocketEvent('music-video:cast-and-sets', onStage);
+    const stopDevArtifact = subscribeSocketEvent('music-video:dev-artifact', onArtifact);
+    const stopReconcile = subscribeSocketReconcile(refresh);
     return () => {
       active = false;
       if (refreshRef.current?.refresh === refreshCurrent) refreshRef.current = null;
-      unsubscribeVisibility();
-      socket.off('music-video:cast-and-sets', onStage);
-      socket.off('music-video:dev-artifact', onArtifact);
-      socket.off('connect', refresh);
+      stopAndSets();
+      stopDevArtifact();
+      stopReconcile();
       // A kickoff waiting on this project ends rather than hanging.
       if (waiter.current?.projectId === projectId) {
         waiter.current.resolve(null);

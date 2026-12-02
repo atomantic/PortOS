@@ -25,7 +25,7 @@ import {
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import { useSocketResource } from '../../../hooks/useSocketResource';
-import socket from '../../../services/socket';
+import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 import { uuidv4 } from '../../../lib/uuid';
 
 import ValuesAlignmentPanel from './ValuesAlignmentPanel';
@@ -117,9 +117,9 @@ export default function TestTab({ onRefresh }) {
       setResults(batch.order.filter(k => batch.received.has(k)).map(k => batch.received.get(k)));
       setBatchProgress({ completed: batch.received.size, total: batch.order.length });
     };
-    socket.on('digital-twin:test-progress', onProgress);
+    const stopTestProgress = subscribeSocketEvent('digital-twin:test-progress', onProgress);
     return () => {
-      socket.off('digital-twin:test-progress', onProgress);
+      stopTestProgress();
       activeBatchRef.current = null;
     };
   }, []);

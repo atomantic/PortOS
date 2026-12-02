@@ -3,7 +3,7 @@ import { Image as ImageIcon, Film, Cpu, X, Trash2, RotateCw, Zap, Pencil } from 
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { isCloudCliMode, IMAGE_GEN_MODE, CODEX_IMAGEGEN_DEFAULT_EFFORT, modeLabel, isCloudVideoMode } from '../../lib/imageGenBackends';
 import { ANTIGRAVITY_CONFIGURED_DEFAULT } from '../../utils/providers';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import { formatTimeOfDaySeconds } from '../../utils/formatters';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
@@ -115,8 +115,8 @@ function RunningJobProgress({ job, snapshotRequestedAt }) {
         setFrame({ ...update, receivedAt: performance.now() });
       }
     };
-    socket.on('media-jobs:progress', onProgress);
-    return () => socket.off('media-jobs:progress', onProgress);
+    const stopJobsProgress = subscribeSocketEvent('media-jobs:progress', onProgress);
+    return () => stopJobsProgress();
   }, [id, startedAt]);
 
   // A frame received during a snapshot request may be newer than that response.

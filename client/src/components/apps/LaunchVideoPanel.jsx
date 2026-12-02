@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Download, Images, Upload, X } from '../icons';
 import Drawer from '../Drawer';
@@ -13,7 +13,7 @@ import useRunWithPicker from '../../hooks/useRunWithPicker';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import useUrlParams from '../../hooks/useUrlParams';
 import { copyToClipboard } from '../../lib/clipboard';
-import socket from '../../services/socket';
+import { useSocketResource } from '../../hooks/useSocketResource';
 import { createAppLaunchVideo, getAppLaunchVideos, getMotionToolkit, installMotionSkills, publishAppLaunchVideo } from '../../services/apiApps';
 import { listPipelineMusicLibrary } from '../../services/apiPipeline';
 import { uploadFile } from '../../services/apiMedia';
@@ -21,6 +21,8 @@ import { trackAudioUrl } from '../../services/apiTracks';
 import { formatBytes, formatDateTime, formatDurationSec, formatLoudness } from '../../utils/formatters';
 import toast from '../ui/Toast';
 import { LAUNCH_VIDEO_TONE_OPTIONS } from './launchVideoTones.js';
+
+const LAUNCH_VIDEO_EVENTS = ['video-gen:completed'];
 
 const fetchTracks = () => listPipelineMusicLibrary({ silent: true }).then(result => result.tracks);
 const fetchSkillPacks = () => getMotionToolkit({ silent: true }).then(result => result.skillPacks);
@@ -304,8 +306,14 @@ function PublishLaunchVideo({ appId, videoId }) {
 export default function LaunchVideoPanel({ app }) {
   const [search, updateParams] = useUrlParams();
   const open = search.get('launchVideo') === 'true';
-  const [videos, setVideos] = useState([]);
-  const [error, setError] = useState('');
+  const { data, error } = useSocketResource(
+    async () => (await getAppLaunchVideos(app.id, { silent: true })).videos,
+    {
+      events: LAUNCH_VIDEO_EVENTS, resourceKey: app.id,
+      matchesEvent: event => event?.appId === app.id,
+    }
+  );
+  const videos = data || [];
   const [queued, setQueued] = useState(false);
   // The previewed video lives in the URL so a specific take and format is linkable.
   const selected = videos.find(video => video.id === search.get('video')) ?? videos[0];
@@ -319,22 +327,6 @@ export default function LaunchVideoPanel({ app }) {
   const selectedTake = takes.find(take => take.includes(selected)) ?? [];
   const selectVideo = id => updateParams({ video: id }, { replace: true });
 
-  useEffect(() => {
-    let active = true;
-    let generation = 0;
-    const load = () => {
-      const request = ++generation;
-      getAppLaunchVideos(app.id, { silent: true }).then(result => {
-        if (active && request === generation) { setVideos(result.videos); setError(''); }
-      }).catch(err => { if (active && request === generation) setError(err.message); });
-    };
-    const completed = event => { if (event.appId === app.id) load(); };
-    socket.on('video-gen:completed', completed);
-    socket.on('connect', load);
-    load();
-    return () => { active = false; socket.off('video-gen:completed', completed); socket.off('connect', load); };
-  }, [app.id]);
-
   return <section className="rounded-lg border border-port-border bg-port-card p-4 space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="font-semibold">Launch videos</h2>
@@ -343,7 +335,7 @@ export default function LaunchVideoPanel({ app }) {
       </button>
     </div>
     <p className="text-sm text-port-text-muted">Plan a short video using recreated screens and fictional content. Generating a video keeps it local until you choose to publish.</p>
-    {error && <p role="alert" className="text-port-error">{error}</p>}
+    {error && <p role="alert" className="text-port-error">{error.message}</p>}
     {!videos.length && !error && <p className="text-sm text-port-text-muted">No launch videos yet.</p>}
     {selected && <div className="space-y-2">
       {selectedTake.length > 1 && <div role="group" aria-label="Formats in this take" className="flex flex-wrap gap-2">

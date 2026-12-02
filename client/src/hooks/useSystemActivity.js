@@ -6,9 +6,9 @@
  * samples stay on a visible-only poll — they have no event.
  */
 
+import { subscribeSocketEvent } from './useSocketEvent';
 import { useCallback, useSyncExternalStore } from 'react';
 import { getSystemActivity } from '../services/apiAppShell.js';
-import socket from '../services/socket';
 import { sameJsonShape } from '../lib/sameJsonShape';
 import { subscribeVisibility } from './useVisibilityEvent.js';
 
@@ -124,12 +124,16 @@ function onVisibility(next) {
   if (next === 'visible' && hiddenDeferred && listeners.size) reconcile();
 }
 
+let unsubscribeEvents = [];
+
 function subscribe(notify) {
   listeners.add(notify);
   if (listeners.size === 1) {
-    socket.on('system:activity', onActivity);
-    socket.on('connect', onConnect);
-    socket.on('disconnect', onDisconnect);
+    unsubscribeEvents = [
+      subscribeSocketEvent('system:activity', onActivity),
+      subscribeSocketEvent('connect', onConnect),
+      subscribeSocketEvent('disconnect', onDisconnect),
+    ];
     unsubscribeVisibility = subscribeVisibility(onVisibility);
     reconcile();
   }
@@ -143,9 +147,8 @@ function subscribe(notify) {
       clearTimeout(timer);
       timer = null;
     }
-    socket.off('system:activity', onActivity);
-    socket.off('connect', onConnect);
-    socket.off('disconnect', onDisconnect);
+    unsubscribeEvents.forEach(stop => stop());
+    unsubscribeEvents = [];
     // A later subscriber must not display an idle verdict from this session
     // before its new read returns. No one was listening while it was away.
     state = { ...state, status: 'unknown', error: null };
@@ -177,9 +180,8 @@ export function __resetSystemActivityForTests() {
   inFlight = null;
   listeners.clear();
   state = EMPTY;
-  socket.off('system:activity', onActivity);
-  socket.off('connect', onConnect);
-  socket.off('disconnect', onDisconnect);
+  unsubscribeEvents.forEach(stop => stop());
+  unsubscribeEvents = [];
   unsubscribeVisibility?.();
   unsubscribeVisibility = null;
 }

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { readShellBootstrap } from '../../services/shellBootstrap.js';
 import { getVoiceConfig } from '../../services/apiVoice';
 import { ENGAGE_EVENT, DISENGAGE_EVENT, readVoiceHidden, writeVoiceHidden } from '../../services/voiceVisibility';
@@ -125,15 +125,15 @@ export default function VoiceWidgetGate({ children }) {
       setConfig((previous) => ({ ...previous, ...patch }));
     };
     read();
-    socket.on('voice:config:changed', onChanged);
+    const stopConfigChanged = subscribeSocketEvent('voice:config:changed', onChanged);
     // A failed read leaves voice looking disabled and nothing voice-related
     // loaded, so the server coming back is the point to ask again. No-op once
     // a read has answered.
-    socket.on('connect', read);
+    const stopConnect = subscribeSocketEvent('connect', read);
     return () => {
       active = false;
-      socket.off('voice:config:changed', onChanged);
-      socket.off('connect', read);
+      stopConfigChanged();
+      stopConnect();
     };
   }, []);
 
@@ -209,15 +209,15 @@ export default function VoiceWidgetGate({ children }) {
     window.addEventListener(ENGAGE_EVENT, onEngage);
     window.addEventListener(DISENGAGE_EVENT, onDisengage);
     window.addEventListener('keydown', onKey);
-    socket.on('voice:dictation', onDictation);
+    const stopVoiceDictation = subscribeSocketEvent('voice:dictation', onDictation);
     // A chunk that failed to load is asked for again once the network is back.
-    socket.on('connect', requestWidget);
+    const stopConnect = subscribeSocketEvent('connect', requestWidget);
     return () => {
       window.removeEventListener(ENGAGE_EVENT, onEngage);
       window.removeEventListener(DISENGAGE_EVENT, onDisengage);
       window.removeEventListener('keydown', onKey);
-      socket.off('voice:dictation', onDictation);
-      socket.off('connect', requestWidget);
+      stopVoiceDictation();
+      stopConnect();
     };
   }, [enabled, Widget, hotkey, requestWidget]);
 

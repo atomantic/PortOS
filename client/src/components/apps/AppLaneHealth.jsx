@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import socket from '../../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import { RefreshCw } from '../icons';
 import { getAppLaneHealth } from '../../services/apiApps';
 import { formatCount, formatDateShort } from '../../utils/formatters';
@@ -57,13 +57,13 @@ function LaneHealth({ appId }) {
       });
     };
     const reconnect = () => read(false);
-    socket.on('app:lane-health', settled);
-    socket.on('connect', reconnect);
+    const stopLaneHealth = subscribeSocketEvent('app:lane-health', settled);
+    const stopReconcile = subscribeSocketReconcile(reconnect);
     read(refresh > 0);
     return () => {
       active = false;
-      socket.off('app:lane-health', settled);
-      socket.off('connect', reconnect);
+      stopLaneHealth();
+      stopReconcile();
     };
   }, [appId, refresh]);
   const data = state.data;

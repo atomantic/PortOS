@@ -3,7 +3,7 @@ import toast from '../components/ui/Toast';
 import { RefreshCw, XCircle, Cpu, MemoryStick, Terminal } from '../components/icons';
 import { getAgents, killAgent } from '../services/apiAgents.js';
 import { useSocketResource } from '../hooks/useSocketResource';
-import socket from '../services/socket';
+import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import useMounted from '../hooks/useMounted';
 import { formatCount, formatDateTime, formatPercent } from '../utils/formatters';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -62,8 +62,8 @@ export function AgentsPage() {
     const onSnapshot = frame => {
       if (Array.isArray(frame?.agents)) updateData(frame.agents);
     };
-    socket.on('agent-processes:changed', onSnapshot);
-    return () => socket.off('agent-processes:changed', onSnapshot);
+    const stopProcessesChanged = subscribeSocketEvent('agent-processes:changed', onSnapshot);
+    return () => stopProcessesChanged();
   }, [updateData]);
 
   useEffect(() => {

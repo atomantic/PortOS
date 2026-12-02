@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSocketSubscription } from '../../hooks/useSocketSubscription';
 import { useVisibilityEvent } from '../../hooks/useVisibilityEvent';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import useMounted from '../../hooks/useMounted';
 import ListLoadError from '../ui/ListLoadError';
 import { departEidoverse, getEidoverseDestinations } from '../../services/apiSystem.js';
@@ -58,11 +58,11 @@ export default function EidoverseTravel({ travelRef, enabled, objects = [], onDe
       fetchSequence.current += 1;
       applyDestinations(snapshot);
     };
-    socket.on('eidoverse-travel:destinations', update);
+    const stopTravelDestinations = subscribeSocketEvent('eidoverse-travel:destinations', update);
     refresh();
     return () => {
       fetchSequence.current += 1;
-      socket.off('eidoverse-travel:destinations', update);
+      stopTravelDestinations();
     };
   }, [watching, refresh, applyDestinations]);
   useSocketSubscription('eidoverse-travel', {

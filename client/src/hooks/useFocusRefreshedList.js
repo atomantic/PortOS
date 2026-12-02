@@ -7,8 +7,9 @@
  * without a reload. Pass a stable `api.*` fetch fn and a module-level events array.
  */
 
+import { subscribeSocketEvent } from './useSocketEvent';
 import { useState, useEffect } from 'react';
-import socket, { onSocketReconnect } from '../services/socket';
+import { onSocketReconnect } from '../services/socket';
 
 // Shared sidebar-list fetch pattern: load once on mount, reload when the server
 // announces a change to one of the list's records (`events`) or the socket
@@ -69,13 +70,13 @@ export function useFocusRefreshedList(fetchFn, label = 'list', events = NO_EVENT
       }, RECORD_EVENT_COALESCE_MS);
     };
     window.addEventListener('focus', onFocus);
-    for (const event of events) socket.on(event, onRecordChanged);
+    const unsubscribe = events.map(event => subscribeSocketEvent(event, onRecordChanged));
     const unsubscribeReconnect = events.length ? onSocketReconnect(load) : null;
     return () => {
       cancelled = true;
       clearTimeout(coalesceTimer);
       window.removeEventListener('focus', onFocus);
-      for (const event of events) socket.off(event, onRecordChanged);
+      unsubscribe.forEach(stop => stop());
       unsubscribeReconnect?.();
     };
   }, [fetchFn, label, events, enabled]);

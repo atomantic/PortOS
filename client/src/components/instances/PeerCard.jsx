@@ -4,7 +4,7 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
-import socket from '../../services/socket';
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import {
   updatePeer,
   removePeer,
@@ -203,8 +203,8 @@ export function PeerCard({ peer, onRefresh, syncStatus, tailnetInfo, parityRepor
       // the global `syncing` flag already animates every badge, so the client
       // needn't track per-category granularity.
     };
-    socket.on('sync:progress', handleProgress);
-    return () => socket.off('sync:progress', handleProgress);
+    const stopSyncProgress = subscribeSocketEvent('sync:progress', handleProgress);
+    return () => stopSyncProgress();
   }, [peer.instanceId, onRefresh]);
 
   const StatusIcon = STATUS_ICONS[peer.status] || CircleDot;

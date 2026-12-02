@@ -6,7 +6,7 @@
  */
 
 import { useEffect, useRef } from 'react';
-import socket from '../services/socket';
+import { subscribeSocketEvent } from './useSocketEvent';
 import { useSocketSubscription } from './useSocketSubscription';
 
 /**
@@ -42,14 +42,14 @@ export function useCosTaskUpdates(onTaskUpdate) {
       }
     };
 
-    socket.on('cos:tasks:changed', handleTaskChanged);
-    socket.on('cos:agent:spawned', handleAgentSpawned);
-    socket.on('cos:agent:completed', handleAgentCompleted);
+    const stopTasksChanged = subscribeSocketEvent('cos:tasks:changed', handleTaskChanged);
+    const stopAgentSpawned = subscribeSocketEvent('cos:agent:spawned', handleAgentSpawned);
+    const stopAgentCompleted = subscribeSocketEvent('cos:agent:completed', handleAgentCompleted);
 
     return () => {
-      socket.off('cos:tasks:changed', handleTaskChanged);
-      socket.off('cos:agent:spawned', handleAgentSpawned);
-      socket.off('cos:agent:completed', handleAgentCompleted);
+      stopTasksChanged();
+      stopAgentSpawned();
+      stopAgentCompleted();
     };
   }, []);
 }

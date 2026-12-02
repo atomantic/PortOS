@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
+import { useCallback, useState } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
 import useListResource from '../../hooks/useListResource.js';
 import useAsyncAction from '../../hooks/useAsyncAction.js';
-import socket from '../../services/socket.js';
 import { annotateContinuityFrame, getContinuityReport } from '../../services/apiContinuity.js';
 import { continuityButton } from './ContinuityEntityEditor.jsx';
 
@@ -21,14 +21,9 @@ function ReportForAsset({ assetId }) {
   const [opened, setOpened] = useState(false);
   const load = useCallback(async () => [(await getContinuityReport(assetId, silent)).report], [assetId]);
   const { items, setItems, state, retry } = useListResource(load, { enabled: opened, retainOnRetry: true });
-  useEffect(() => {
-    const onReport = (report) => {
-      if (report?.assetId === assetId) setItems([report]);
-    };
-    socket.on('continuity:report', onReport);
-    if (opened) socket.on('connect', retry);
-    return () => { socket.off('continuity:report', onReport); socket.off('connect', retry); };
-  }, [assetId, setItems, retry, opened]);
+  useSocketEvent('continuity:report', report => {
+    if (report?.assetId === assetId) setItems([report]);
+  }, { reconcile: opened ? retry : undefined });
   const report = items[0];
   if (report) return <ReportDetails report={report} />;
   if (!opened) return <button type="button" className={continuityButton} onClick={() => setOpened(true)}>Continuity report</button>;

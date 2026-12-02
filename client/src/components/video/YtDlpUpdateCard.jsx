@@ -1,3 +1,4 @@
+import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, Loader2, RefreshCw } from '../icons';
 import toast from '../ui/Toast';
@@ -31,8 +32,8 @@ export default function YtDlpUpdateCard() {
     const onFrame = (frame) => {
       if (frame?.event === 'progress' && frame.message) setProgress(String(frame.message).trim());
     };
-    socket.on('ytdlp:update', onFrame);
-    return () => socket.off('ytdlp:update', onFrame);
+    const stopYtdlpUpdate = subscribeSocketEvent('ytdlp:update', onFrame, socket);
+    return () => stopYtdlpUpdate();
   }, [socket]);
 
   const onAction = async () => {
