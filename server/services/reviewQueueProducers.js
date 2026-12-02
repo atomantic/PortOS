@@ -50,6 +50,7 @@ export const ACTION_KINDS = Object.freeze({
   product: 'product.recommendation',
   updates: 'software.update',
   watch: 'watch_alert',
+  sharing: 'sharing.watch',
 });
 
 // generateNonProductAlerts() runs a full system-health sweep (CPU/disk/PM2/goals/usage),
@@ -759,6 +760,39 @@ const PRODUCERS = [
     },
     map(entry) {
       return { ...entry, id: `updates:${entry.id}` };
+    },
+  },
+  {
+    source: 'sharing',
+    label: 'Sharing locations',
+    async gather(limit = REVIEW_QUEUE_SOURCE_READ_LIMIT) {
+      const { getWatcherStates } = await import('./sharing/watcher.js');
+      const failed = getWatcherStates();
+      if (![...failed.values()].some((watch) => watch.status === 'failed')) return [];
+      // Read the machine-local registry, not the unavailable bucket folders.
+      const { listBuckets } = await import('./sharing/buckets.js');
+      return (await listBuckets()).flatMap(({ id, name }) => {
+        const watch = failed.get(id);
+        return watch?.status === 'failed' ? [{ id, name, watch }] : [];
+      }).slice(0, limit);
+    },
+    map({ id, name, watch }) {
+      const permissionDenied = ['MACOS_ACCESS_DENIED', 'EACCES', 'EPERM'].includes(watch.code);
+      return {
+        id: `sharing:${id}`,
+        title: `Sharing paused: ${name}`,
+        summary: permissionDenied
+          ? 'PortOS does not have permission to watch this location for incoming shares.'
+          : 'PortOS could not watch this location for incoming shares.',
+        required: true,
+        severity: 'high',
+        timestamp: watch.failedAt,
+        occurrence: watch.failedAt,
+        nextAction: 'Fix access, retry, or remove the location',
+        drillTo: `/sharing/buckets/${encodeURIComponent(id)}?tab=settings`,
+        drillLabel: 'Fix or remove sharing location',
+        operations: [],
+      };
     },
   },
   {
