@@ -4,8 +4,8 @@ import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { sendErrorResponse } from '../lib/errorHandler.js';
 
-registerLateBoundService('eidoverse', () => import('../services/eidoverse.js'));
-registerLateBoundService('eidoverseRuntime', () => import('../services/eidoverseRuntime.js'));
+registerLateBoundService('eidoverse', () => import('../services/eidoverse/eidoverse.js'));
+registerLateBoundService('eidoverseRuntime', () => import('../services/eidoverse/eidoverseRuntime.js'));
 
 const settingsDataRoot = await vi.hoisted(async () => {
   const { mkdtempSync } = await import('node:fs');
@@ -28,7 +28,7 @@ afterAll(async () => {
 });
 
 const reconcileEidoverseRuntime = vi.hoisted(() => vi.fn(async () => ({ running: true })));
-vi.mock('../services/eidoverseRuntime.js', () => ({ reconcileEidoverseRuntime }));
+vi.mock('../services/eidoverse/eidoverseRuntime.js', () => ({ reconcileEidoverseRuntime }));
 
 const clearPendingMergeAssessmentHolds = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('../services/prWatcher.js', () => ({ clearPendingMergeAssessmentHolds }));
@@ -102,7 +102,7 @@ vi.mock('../services/jira.js', () => ({
 vi.mock('../lib/gitRemote.js', () => ({
   getOriginInfo: vi.fn(async () => ({ isGithub: true, owner: 'example-owner' })),
 }));
-vi.mock('../services/eidoverse.js', () => ({
+vi.mock('../services/eidoverse/eidoverse.js', () => ({
   DEFAULT_EIDOVERSE_WORLDS_REPO: 'https://github.com/anima-research/eidoverse-worlds',
   normalizeEidoverseWorldsRepo: vi.fn((url) => url),
   getEidoverseStatus: vi.fn(async () => ({ installed: false, bunAvailable: true, registryAvailable: true })),
@@ -110,7 +110,7 @@ vi.mock('../services/eidoverse.js', () => ({
   setEidoverseWorldsOrigin: vi.fn(async () => ({ appId: 'app-eidoverse' })),
   installEidoverse: vi.fn(async () => ({ installed: true })),
 }));
-vi.mock('../services/eidoverseHost.js', () => ({
+vi.mock('../services/eidoverse/eidoverseHost.js', () => ({
   ensureEidoverseHost: vi.fn(async () => ({ running: true, protocol: 'https', port: 5563 })),
 }));
 vi.mock('../services/credentialInventory.js', () => ({
@@ -157,8 +157,8 @@ import { updateSettingsWith } from '../services/settings.js';
 import { updateAiAssignment } from '../services/aiAssignments.js';
 import { hasConfiguredInstances as hasConfiguredDatadogInstances } from '../services/datadog.js';
 import { hasConfiguredInstances as hasConfiguredJiraInstances } from '../services/jira.js';
-import { assertEidoverseInstalled, installEidoverse, setEidoverseWorldsOrigin } from '../services/eidoverse.js';
-import { ensureEidoverseHost } from '../services/eidoverseHost.js';
+import { assertEidoverseInstalled, installEidoverse, setEidoverseWorldsOrigin } from '../services/eidoverse/eidoverse.js';
+import { ensureEidoverseHost } from '../services/eidoverse/eidoverseHost.js';
 
 const buildApp = () => {
   const app = express();
@@ -536,7 +536,7 @@ describe('Settings routes — instance feature participation', () => {
     [{ status: 'waiting restart' }, 'EIDOVERSE_RUNTIME_EXITING', /exiting on start.*PM2 error log/],
     [{ status: 'online' }, 'EIDOVERSE_NOT_READY', /did not become ready in time/],
   ])('explains a host readiness timeout with PM2 state %j', async (runtime, code, error) => {
-    const { createEidoverseHost } = await vi.importActual('../services/eidoverseHost.js');
+    const { createEidoverseHost } = await vi.importActual('../services/eidoverse/eidoverseHost.js');
     const host = createEidoverseHost({ readRuntime: async () => runtime });
     vi.mocked(ensureEidoverseHost).mockImplementationOnce(() => host.waitUntilReady({ attempts: 0 }));
     const app = buildApp();

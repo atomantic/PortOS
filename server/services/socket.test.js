@@ -12,7 +12,7 @@ import { authEvents, isAuthEnabled, verifyRequestSession } from './auth.js';
 import { verifyPeerToken } from './authGate.js';
 import { PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
 import { usageBackfillEvents } from './usageBackfillEvents.js';
-import { eidoverseWorldEvents } from './eidoverseWorldEvents.js';
+import { eidoverseWorldEvents } from './eidoverse/eidoverseWorldEvents.js';
 import { layaMlxEvents } from './layaMlxEvents.js';
 import { providerQuotaEvents } from './provider/providerQuotaEvents.js';
 import { codeAnimationEvents, emitCodeAnimationFilm } from './codeAnimation/events.js';

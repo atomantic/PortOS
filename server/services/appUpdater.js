@@ -12,7 +12,7 @@ import { PATHS, sleep } from '../lib/fileUtils.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { startPortosSelfUpdate } from './portosSelfUpdate.js';
 import { syncManagedAppFork } from './managedAppRepositories.js';
-import { assertEidoverseWorldUpdateReady } from './eidoverseWorldUpgradePreflight.js';
+import { assertEidoverseWorldUpdateReady } from './eidoverse/eidoverseWorldUpgradePreflight.js';
 
 const CMD_TIMEOUT_MS = 5 * 60 * 1000;
 const RESTART_WATCH_MS = 10_000;
@@ -216,7 +216,7 @@ export async function updateApp(app, emit, options = {}) {
 
 async function restartUpdatedProcess(app, name) {
   if (name !== EIDOVERSE_PROCESS_NAME) return pm2Service.restartApp(name, app.pm2Home);
-  const { restartEidoverseProcess } = await import('./eidoverseLaunch.js');
+  const { restartEidoverseProcess } = await import('./eidoverse/eidoverseLaunch.js');
   return restartEidoverseProcess(app);
 }
 
@@ -396,9 +396,9 @@ async function _doUpdate(app, emit, {
   if (isEidoverse) {
     emit('app-update', 'running', 'Installing Eidoverse Worlds dependencies...');
     try {
-      const { installEidoverseDependencies } = await import('./eidoverse.js');
+      const { installEidoverseDependencies } = await import('./eidoverse/eidoverse.js');
       const { command } = await installEidoverseDependencies(dir);
-      const { syncEidoverseStartCommand } = await import('./eidoverseLaunch.js');
+      const { syncEidoverseStartCommand } = await import('./eidoverse/eidoverseLaunch.js');
       app = await syncEidoverseStartCommand(app, command);
       packageManagerCommand = command;
     } catch (error) {

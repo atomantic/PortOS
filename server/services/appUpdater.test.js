@@ -52,7 +52,7 @@ vi.mock('../lib/detachedSpawn.js', () => ({
 vi.mock('./managedAppRepositories.js', () => ({ syncManagedAppFork: mock.syncFork }));
 vi.mock('./cos/cosTaskStore.js', () => ({ addTask: mock.addTask }));
 
-vi.mock('./eidoverseLaunch.js', () => ({
+vi.mock('./eidoverse/eidoverseLaunch.js', () => ({
   restartEidoverseProcess: mock.restartEidoverse,
   syncEidoverseStartCommand: mock.syncEidoverseStart,
 }));

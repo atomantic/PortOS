@@ -45,7 +45,7 @@ const REAL_TREE_SOURCES = [
   'client/src/lib/musicVideoFrameCapture.js', 'client/src/components/musicVideo/DocumentTemplateCanvas.jsx',
   'client/src/components/musicVideo/FrameStepper.jsx', 'client/src/components/musicVideo/PreviewVideo.jsx',
   'client/src/components/musicVideo/ProductionReviewPanel.jsx',
-  'server/lib/eidoversePort.js', 'server/services/eidoverse.js', 'server/services/catalog/catalogSync.js', 'server/services/musicVideo/documentRender.js',
+  'server/lib/eidoversePort.js', 'server/services/eidoverse/eidoverse.js', 'server/services/catalog/catalogSync.js', 'server/services/musicVideo/documentRender.js',
   'server/services/maintenanceRun.js', 'scripts/lib/guardBudget.js', 'scripts/pregate.js', 'server/test/admissionSetup.js',
   'server/lib/testHelper.js',
 ];
@@ -406,7 +406,7 @@ describe('late-bound hubs keep unrelated suites out of browser and DB plans (#17
   const planFor = (source) => buildCiTestPlan([source], realTree());
 
   it('plans no DB job or browser suite for the Eidoverse installer', () => {
-    expect(planFor('server/services/eidoverse.js')).toMatchObject({ full: false, db: false, browserFiles: [] });
+    expect(planFor('server/services/eidoverse/eidoverse.js')).toMatchObject({ full: false, db: false, browserFiles: [] });
   });
 
   it('keeps DB and browser jobs isolated from the late-bound managed visitor credential restore port', () => {

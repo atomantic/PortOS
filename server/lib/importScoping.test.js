@@ -219,7 +219,7 @@ const SELECTION_CUTS = [
   // #17896: the edges that tied nearly every service into one test-selection cluster.
   ...[
     ['services/authGate.js', 'services/managedVisitors.js'],
-    ['services/autonomousJobs/scriptHandlers.js', 'services/eidoverseWorld.js'],
+    ['services/autonomousJobs/scriptHandlers.js', 'services/eidoverse/eidoverseWorld.js'],
     ['services/cos/cos.js', 'services/persistent/persistentMindAdapter.js'],
     ['services/creativeDirector/agentBridge.js', 'services/creative/toolRegistry.js'],
     ['services/creativeDirector/planAdvance.js', 'services/creative/toolRegistry.js'],

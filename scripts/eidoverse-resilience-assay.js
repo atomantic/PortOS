@@ -2,14 +2,14 @@
 /**
  * Command-line entry point for the agent-free resilience assay (#7460, part
  * of epic #7453). Runs a candidate Eidoverse world contribution through
- * `runResilienceAssay()` (server/services/eidoverseResilienceAssay.js) and
+ * `runResilienceAssay()` (server/services/eidoverse/eidoverseResilienceAssay.js) and
  * prints a readable pass/fail per disturbance scenario.
  *
  * Usage:
  *   node scripts/eidoverse-resilience-assay.js
  *     Runs every registered contribution — the shipped fixtures AND every
  *     executable world controller (#7456), both resolved through
- *     server/services/eidoverseResilienceContributions.js by contribution id
+ *     server/services/eidoverse/eidoverseResilienceContributions.js by contribution id
  *     rather than by path. The promote path no longer shares this resolver:
  *     since #7625 it derives its sandbox from the foundation's own body
  *     (server/lib/eidoverseFoundationSandbox.js), so naming a fixture listed
@@ -19,14 +19,14 @@
  *     Runs the assay against specific contribution modules instead. Each
  *     module must have a default export, or a single named export, that is
  *     a zero-argument factory returning `{ id, createSandbox, invariants? }`
- *     — see server/services/eidoverseResilienceAssayFixtures/beaconRelay.contribution.js.
+ *     — see server/services/eidoverse/eidoverseResilienceAssayFixtures/beaconRelay.contribution.js.
  *
  * Exits 0 when every contribution passes, 1 otherwise. Makes no network,
  * filesystem-beyond-the-fixtures, provider, or agent call.
  */
 import { resolve } from 'node:path';
-import { runResilienceAssay } from '../server/services/eidoverseResilienceAssay.js';
-import { listRegisteredContributions, loadContributionModule } from '../server/services/eidoverseResilienceContributions.js';
+import { runResilienceAssay } from '../server/services/eidoverse/eidoverseResilienceAssay.js';
+import { listRegisteredContributions, loadContributionModule } from '../server/services/eidoverse/eidoverseResilienceContributions.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 
 function printResult(label, result) {

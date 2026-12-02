@@ -23,14 +23,14 @@ const collectSources = vi.fn();
 const listFoundations = vi.fn();
 const listControllers = vi.fn();
 
-vi.mock('../eidoverseWorldSources.js', () => ({ collectEidoverseWorldSources: (...args) => collectSources(...args) }));
-vi.mock('../eidoverseFoundationLedger.js', () => ({ listEidoverseFoundations: (...args) => listFoundations(...args) }));
-vi.mock('../eidoverseControllerRuntime.js', () => ({ listEidoverseControllers: (...args) => listControllers(...args) }));
-vi.mock('../eidoverseWorld.js', () => ({ readEidoverseWorldRecipe: vi.fn().mockResolvedValue(null) }));
-vi.mock('../eidoverseTravel.js', () => ({ listEidoverseDestinations: vi.fn().mockResolvedValue({ destinations: [] }) }));
+vi.mock('../eidoverse/eidoverseWorldSources.js', () => ({ collectEidoverseWorldSources: (...args) => collectSources(...args) }));
+vi.mock('../eidoverse/eidoverseFoundationLedger.js', () => ({ listEidoverseFoundations: (...args) => listFoundations(...args) }));
+vi.mock('../eidoverse/eidoverseControllerRuntime.js', () => ({ listEidoverseControllers: (...args) => listControllers(...args) }));
+vi.mock('../eidoverse/eidoverseWorld.js', () => ({ readEidoverseWorldRecipe: vi.fn().mockResolvedValue(null) }));
+vi.mock('../eidoverse/eidoverseTravel.js', () => ({ listEidoverseDestinations: vi.fn().mockResolvedValue({ destinations: [] }) }));
 
 const { resolvePersistentMindPlaybookPhase } = await import('./persistentMindPlaybookSignals.js');
-const { observeEidoverseWorld } = await import('../eidoverseObservationLedger.js');
+const { observeEidoverseWorld } = await import('../eidoverse/eidoverseObservationLedger.js');
 
 const PEER_INSTANCE = 'fixture-peer-instance';
 const PEER_ID = eidoversePeerId({ instanceId: PEER_INSTANCE });
