@@ -1,5 +1,6 @@
 import { isLegacyDeepAudit } from '../../lib/auditWorkflow.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
+import { PORTOS_APP_ID } from '../../lib/appIdentity.js';
 import { withGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 /**
  * Agent Workspace Preparation
@@ -569,12 +570,17 @@ export async function prepareAgentWorkspace({ agentId, task, inboxEnv, onPrepare
   // Resolve once, then admit the entire preparation → registration → spawn
   // lifetime. A create/adopt helper's shorter permit cannot protect dependency
   // changes or an owner which has not yet been durably registered.
+  const prepare = async () => {
+    if (!resolvedApp || resolvedApp.id === PORTOS_APP_ID) return prepareAndRegister();
+    const { withDependencyAdmission } = await import('../worktree/managedDependencyAdmission.js');
+    return withDependencyAdmission(workspacePath, false, prepareAndRegister);
+  };
   const probe = await execGit(['rev-parse', '--is-inside-work-tree'], workspacePath, { ignoreExitCode: true });
   if (probe.stdout.trim() !== 'true') {
-    if (probe.exitCode === 128 && /^fatal: not a git repository \(or any (?:of the parent directories|parent up to mount point)/im.test(probe.stderr || '')) return prepareAndRegister();
+    if (probe.exitCode === 128 && /^fatal: not a git repository \(or any (?:of the parent directories|parent up to mount point)/im.test(probe.stderr || '')) return prepare();
     throw new Error('Cannot establish workspace repository identity before dispatch');
   }
-  return withGitMutationLifetime(prepareAndRegister);
+  return withGitMutationLifetime(prepare);
 }
 
 /**

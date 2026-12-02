@@ -136,7 +136,7 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, asse
   };
   const assertOpen = () => { if (held()) throw error(status().state === 'unavailable' ? 'MAINTENANCE_UNAVAILABLE' : 'MAINTENANCE_HELD'); };
   const currentId = () => context.getStore()?.id ?? null;
-  const admit = (kind, resource = '', { continuation = false, parentId = null, parentKinds = null, reconnect = false, reconnectFinished = false } = {}) => {
+  const admit = (kind, resource = '', { continuation = false, parentId = null, parentKinds = null, reconnect = false, reconnectFinished = false, refuseIf } = {}) => {
     if (kind === 'agent' || kind === 'runner') {
       const pressure = agentDiskPressure();
       if (pressure) throw error('MAINTENANCE_HELD', pressure === 'low'
@@ -160,6 +160,8 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, asse
       if (parentId && !inherited) throw error('MAINTENANCE_HELD', 'The admitted parent operation has already settled.');
       // Reconciliation may submit an idempotent replay, so it still obeys the
       // admission fence above; reuse ownership only after that fence passes.
+      const refusal = refuseIf?.(state.operations);
+      if (refusal) throw error('MAINTENANCE_HELD', refusal);
       const existing = (reconnect || reconnectFinished) && state.operations.find(op => op.kind === kind && op.resource === resource
         && (!reconnectFinished || isLocallyFinished(op)));
       if (existing) {

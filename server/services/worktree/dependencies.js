@@ -1,33 +1,13 @@
 /** Dependency links and workspace node_modules for managed worktrees. */
 
-import { existsSync } from 'fs';
+import { worktreeDependencyPaths } from './dependencyPaths.js';
 import { lstat, readlink, readdir, rm, stat, symlink, unlink } from 'fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'path';
-import { inspectClaimDependencyLock } from '../claimDependencyLock.js';
+import { hasPackageLock, inspectClaimDependencyLock } from '../claimDependencyLock.js';
 import { provisionWorkspaceNodeModules, removeProvisionedNodeModules } from '../../lib/worktreeNodeModules.js';
 import { pathsEqual } from './paths.js';
 
 const CACHE_ENTRIES = new Set(['.vite', '.vitest-cache', '.cache']);
-
-// Dependencies are linked from the source checkout for ordinary ephemeral
-// worktrees. Dependency-update tasks opt out so package managers cannot mutate
-// the source checkout's installed tree through these links.
-async function worktreeDependencyPaths(sourceWorkspace, worktreePath, { cleanup = false } = {}) {
-  const entries = await readdir(worktreePath, { withFileTypes: true });
-  const children = await Promise.all(entries
-    .filter(entry => entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules')
-    .map(async ({ name }) => {
-      // Cleanup must still find owned links after a package or its source is removed.
-      if (cleanup) return join(name, 'node_modules');
-      const sourceDirectory = await lstat(join(sourceWorkspace, name)).catch(() => null);
-      if (!sourceDirectory?.isDirectory()) return null;
-      if (existsSync(join(sourceWorkspace, name, '.git')) || existsSync(join(worktreePath, name, '.git'))) return null;
-      const manifest = await lstat(join(worktreePath, name, 'package.json')).catch(() => null);
-      if (!manifest?.isFile()) return null;
-      return join(name, 'node_modules');
-    }));
-  return ['node_modules', ...children.filter(Boolean)];
-}
 
 const hasInstalledDependencies = path => stat(path).then(info => info.isDirectory()).catch(() => false);
 
@@ -52,6 +32,10 @@ export async function linkWorktreeDependencies(sourceWorkspace, worktreePath, { 
   const outcomes = await Promise.all(dependencyPaths.map(async (relativePath) => {
     const sourcePath = join(sourceWorkspace, relativePath);
     const targetPath = join(worktreePath, relativePath);
+    if (verifyRootLockfile && relativePath !== 'node_modules' && await hasPackageLock(dirname(targetPath))) {
+      const child = await inspectClaimDependencyLock(dirname(sourcePath), dirname(targetPath));
+      if (child?.status !== 'matching') return { path: relativePath, ...child };
+    }
     const sourceExists = await hasInstalledDependencies(sourcePath);
     const targetStat = await lstat(targetPath).catch(() => null);
     if (!sourceExists) return { path: relativePath, status: targetStat ? 'existing' : 'absent' };

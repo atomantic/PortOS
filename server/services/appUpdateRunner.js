@@ -51,10 +51,15 @@ export async function runAppUpdate({
   acknowledgeFork = false,
   acknowledgePersistentMindImageBackup = false,
   automatic = false,
+  installPackages = false,
   acknowledgeInterruption = false,
 }) {
   const app = await appsService.getAppById(appId);
   if (!app) return { ok: false, reason: 'not-found', appId: null, code: null, message: 'App not found' };
+
+  if (installPackages && (automatic || app.id === PORTOS_APP_ID)) {
+    return { ok: false, reason: 'refused', appId, code: null, message: 'Package installation requires a manual managed-app update.' };
+  }
 
   // Claimed here, immediately after the app record resolves and BEFORE the
   // preflight await below — the claim has to cover every await that precedes
@@ -121,6 +126,7 @@ export async function runAppUpdate({
     let failure = null;
     let errorContext = null;
     result = await appUpdater.updateApp(app, emit, {
+      ...(installPackages && { installPackages }),
       ...(automatic ? { automatic } : {}),
       ...(acknowledgeInterruption ? { acknowledgeInterruption } : {}),
       syncFork,

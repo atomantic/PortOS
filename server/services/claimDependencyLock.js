@@ -4,10 +4,21 @@ import { lstat, readFile, stat } from 'fs/promises';
 import { join } from 'path';
 import { isDeepStrictEqual } from 'util';
 
-const LOCKFILES = {
+export const LOCKFILES = {
   pnpm: 'pnpm-lock.yaml',
   npm: 'package-lock.json',
 };
+
+export const receiptFiles = { npm: 'node_modules/.package-lock.json', pnpm: 'node_modules/.pnpm/lock.yaml' };
+export const frozenInstalls = { npm: ['npm', 'ci'], pnpm: ['pnpm', 'install', '--frozen-lockfile'] };
+
+export async function hasPackageLock(directory) {
+  const locks = await Promise.all(Object.values(LOCKFILES).map(file => lstat(join(directory, file)).catch(error => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  })));
+  return locks.some(Boolean);
+}
 
 const readText = path => readFile(path, 'utf8').catch(() => null);
 
@@ -75,8 +86,11 @@ export async function inspectClaimDependencyLock(sourceWorkspace, worktreePath) 
 
   const { manager, lockfile } = candidate;
   if (!sourceAvailable) return { manager, status: 'absent' };
-  const receiptPath = manager === 'pnpm' ? join('.pnpm', 'lock.yaml') : '.package-lock.json';
-  const receipt = await readText(join(sourceModules, receiptPath));
+  // Check intermediate directories too: a symlinked receipt store is not local evidence.
+  const receiptParents = manager === 'pnpm' ? [sourceModules, join(sourceModules, '.pnpm')] : [sourceModules];
+  const parents = await Promise.all(receiptParents.map(path => lstat(path).catch(() => null)));
+  const receipt = parents.every(info => info?.isDirectory())
+    ? (await readCheckoutFile(join(sourceWorkspace, receiptFiles[manager])))?.text : null;
   if (!lockfile || !receipt) return { manager, status: 'unverified' };
   try {
     const status = manager === 'pnpm'
@@ -93,8 +107,16 @@ export function formatClaimDependencyStatus(dependencies) {
     return 'Dependency provisioning could not be verified. Inspect dependency paths and symlinks before installing. Never install through links to the source checkout.';
   }
 
-  const unavailable = dependencies.find(item =>
+  const unavailablePaths = dependencies.filter(item =>
     item.status === 'stale' || item.status === 'unverified' || (item.status === 'absent' && item.manager));
+  if (unavailablePaths.length && dependencies.length > 1) {
+    const packages = unavailablePaths.map(item => {
+      const install = frozenInstalls[item.manager]?.join(' ') ?? 'the documented frozen install';
+      return `${item.path} (${item.status}): ${install}`;
+    });
+    return `Dependency provisioning: left unlinked: ${packages.join('; ')}. Run each frozen install in its own package directory after checking that it cannot write through any linked dependencies. Never install through dependency paths linked to the source checkout.`;
+  }
+  const unavailable = unavailablePaths[0];
   if (unavailable) {
     const source = {
       stale: 'stale in source',
