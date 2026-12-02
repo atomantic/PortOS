@@ -18,6 +18,7 @@ sleep: vi.fn().mockResolvedValue(undefined),
 tryReadFile: vi.fn().mockResolvedValue(null),
   PATHS: { data: '/mock/data', screenshots: '/mock/data/screenshots', images: '/mock/data/images' },
   ensureDir: vi.fn().mockResolvedValue(undefined),
+  shortId: (id) => id?.slice(0, 8),
   atomicWrite: vi.fn(async (path, data) => { fileStore.set(path, data); }),
   readJSONFile: vi.fn(async (path, fallback) => (fileStore.has(path) ? fileStore.get(path) : fallback)),
   // collectionStore reads the type index strictly (#7261) — the in-memory
@@ -76,6 +77,11 @@ vi.mock('../../services/universeVisionExpand.js', async () => {
   const actual = await vi.importActual('../../services/universeVisionExpand.js');
   return { ...actual, expandEntityFromImages: (...args) => expandEntityFromImagesMock(...args) };
 });
+const runPromptRefineMock = vi.fn();
+vi.mock('../../services/pipeline/refineHelpers.js', async (importActual) => ({
+  ...await importActual(),
+  runPromptRefine: (...args) => runPromptRefineMock(...args),
+}));
 const refineWorldPromptsMock = vi.fn(async (args) => ({
   starterPrompt: 'refined', logline: '', premise: '', styleNotes: '',
   influences: { embrace: [], avoid: [] }, locked: {}, rationale: 'r', changes: [],
@@ -1500,6 +1506,36 @@ describe('universe-builder routes', () => {
       expect(res.status).toBe(400);
       expect(applyCanonImageCorrectionMock).not.toHaveBeenCalled();
     });
+  });
+
+  it('returns the refine conflict and retry message after a concurrent description edit', async () => {
+    const app = buildApp();
+    const created = await request(app).post('/api/universe-builder').send({
+      name: 'Refine fixture',
+      characters: [{ id: 'c1', name: 'Alice', physicalDescription: 'Original', locked: false }],
+    });
+    expect(created.status).toBe(201);
+    const url = `/api/universe-builder/${created.body.id}`;
+    const started = Promise.withResolvers();
+    const response = Promise.withResolvers();
+    runPromptRefineMock.mockImplementationOnce(() => {
+      started.resolve();
+      return response.promise;
+    });
+    const refining = request(app).post(`${url}/characters/c1/refine`).send({}).then((res) => res);
+    await Promise.race([
+      started.promise,
+      refining.then((res) => { throw new Error(`Refine finished before reaching the model (HTTP ${res.status})`); }),
+    ]);
+    const edit = await request(app).patch(`${url}/canon/character/c1`).send({ physicalDescription: 'Edited' });
+    response.resolve({ refined: 'Model rewrite' });
+
+    expect(edit.status).toBe(200);
+    const conflict = await refining;
+    expect(conflict.status).toBe(409);
+    expect(conflict.body).toMatchObject({ code: 'UNIVERSE_CANON_CHANGED', error: expect.stringContaining('Refine again') });
+    const persisted = await request(app).get(url);
+    expect(persisted.body.characters[0].physicalDescription).toBe('Edited');
   });
 
   describe('POST /:id/extract-canon kinds validation', () => {

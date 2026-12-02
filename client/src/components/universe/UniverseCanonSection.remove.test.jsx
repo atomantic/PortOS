@@ -16,7 +16,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { useState } from 'react';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 
 vi.mock('../../services/apiCatalog', () => ({
@@ -46,7 +46,7 @@ vi.mock('../ui/Toast');
 
 import UniverseCanonSection from './UniverseCanonSection';
 import {
-  removeUniverseCanonEntry, updateUniverse, getUniverseCanonUsage,
+  removeUniverseCanonEntry, updateUniverse, getUniverseCanonUsage, refineUniverseCharacter,
 } from '../../services/apiUniverseBuilder';
 import { unlinkCatalogIngredient } from '../../services/apiCatalog';
 
@@ -220,5 +220,27 @@ describe('UniverseCanonSection — remove entry', () => {
     await renderSection({ kindFilter: kindKey, universe: { [kindKey]: [entry] } });
     expect(screen.getByRole('button', { name: new RegExp(`remove ${entry.name}`, 'i') }))
       .toBeInTheDocument();
+  });
+});
+
+describe('UniverseCanonSection — refine conflict', () => {
+  it('shows the retry message on the affected card and clears it on retry', async () => {
+    const message = 'The description changed while refining. Refine again to use the latest description.';
+    refineUniverseCharacter.mockRejectedValueOnce(Object.assign(new Error(message), { code: 'UNIVERSE_CANON_CHANGED' }));
+    const onChange = vi.fn();
+    await renderSection({ universe: { characters: [ALEX, BLAIR] }, onChange });
+    const refine = screen.getByRole('button', { name: 'AI differentiate Alex' });
+    fireEvent.click(refine);
+
+    const alex = within(screen.getByRole('article', { name: 'Alex character card' }));
+    const blair = within(screen.getByRole('article', { name: 'Blair character card' }));
+    expect(await alex.findByRole('alert')).toHaveTextContent(message);
+    expect(blair.queryByRole('alert')).not.toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+
+    refineUniverseCharacter.mockResolvedValueOnce({ universe: baseUniverse({ characters: [ALEX, BLAIR] }) });
+    fireEvent.click(refine);
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    expect(alex.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
