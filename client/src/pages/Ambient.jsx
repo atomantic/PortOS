@@ -1,3 +1,4 @@
+import ProgressBar from '../components/ui/ProgressBar.jsx';
 import ListLoadError from '../components/ui/ListLoadError';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from '../lib/router/index.js';
@@ -17,9 +18,6 @@ const DEATH_CLOCK_EVENTS = ['meatspace:death-clock:changed'];
 const GOAL_EVENTS = ['cos:goals:changed'];
 const SUMMARY_EVENTS = ['cos:status', 'cos:status:paused', 'cos:status:resumed', 'cos:agent:spawned', 'cos:agent:updated', 'cos:agent:completed'];
 const IDLE_DELAY = 3000;
-
-const goalColor = (rate) =>
-  rate >= 80 ? 'rgb(var(--port-success))' : rate >= 50 ? 'rgb(var(--port-warning))' : 'rgb(var(--port-error))';
 
 const goalColorClass = (rate) =>
   rate >= 80 ? 'text-port-success' : rate >= 50 ? 'text-port-warning' : 'text-port-error';
@@ -247,15 +245,17 @@ export default function Ambient() {
                         </span>
                       )}
                     </div>
-                    <div className="h-1 bg-white/5 rounded-full overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all duration-1000"
-                        style={{
-                          width: `${Math.min(100, goal.successRate || 0)}%`,
-                          backgroundColor: goalColor(goal.successRate)
-                        }}
+                    {goal.successRate != null && (
+                      <ProgressBar
+                        percent={goal.successRate}
+                        label={`${goal.name} success rate`}
+                        role="meter"
+                        valueText={`${goal.successRate}%`}
+                        tone={goal.successRate >= 80 ? 'success' : goal.successRate >= 50 ? 'warning' : 'error'}
+                        track="borderMuted"
+                        duration={1000}
                       />
-                    </div>
+                    )}
                   </div>
                 ))}
               </div>

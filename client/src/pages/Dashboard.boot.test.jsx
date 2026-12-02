@@ -14,7 +14,17 @@ vi.mock('../services/apiDashboard.js', () => ({
   getDailyDriverState: vi.fn(() => Promise.resolve(null)),
 }));
 vi.mock('../services/apiApps.js', () => ({ getApps: vi.fn(() => Promise.resolve([])) }));
-vi.mock('../services/apiSystem.js', () => ({ getSystemHealth: vi.fn(() => Promise.resolve({ ok: true })) }));
+vi.mock('../services/apiSystem.js', () => ({
+  getSystemHealth: vi.fn(() => Promise.resolve({
+    overallHealth: 'healthy', warnings: [], apps: { online: 2, total: 2 },
+    system: {
+      uptimeFormatted: '2 days',
+      memory: { usagePercent: 62, usedFormatted: '10 GB', totalFormatted: '16 GB' },
+      cpu: { usagePercent: 31, cores: 8 },
+      disk: { usagePercent: 74, usedFormatted: '370 GB', totalFormatted: '500 GB' },
+    },
+  })),
+}));
 vi.mock('../services/apiTribe.js', () => ({
   getTribeCareSummary: vi.fn(() => Promise.resolve({ hasPeople: true })),
 }));
@@ -27,7 +37,6 @@ vi.mock('../services/apiBrain.js', () => ({ getBrainOnThisDay: vi.fn(() => Promi
 
 vi.mock('../hooks/useInstanceFeatures.js', () => ({ useInstanceFeatures: () => ({ features: [] }) }));
 vi.mock('../components/onboarding/FirstRunCard.jsx', () => ({ default: () => null }));
-vi.mock('../components/SystemHealthWidget', () => ({ default: () => <div>Health body</div> }));
 vi.mock('../components/QuickBrainCapture', () => ({ default: () => <div>Quick capture body</div> }));
 vi.mock('../components/TribeCareWidget', () => ({
   default: ({ dashboardState }) => <div>Tribe body {dashboardState?.tribeCare ? 'loaded' : 'pending'}</div>,
@@ -85,6 +94,9 @@ describe('Dashboard first paint', () => {
     expect(await screen.findByText('Quick capture body')).toBeInTheDocument();
     await waitFor(() => expect(api.getTribeCareSummary).toHaveBeenCalledTimes(1));
     expect(api.getSystemHealth).toHaveBeenCalledTimes(1);
+    expect(await screen.findByRole('meter', { name: 'Memory use' })).toHaveAttribute('aria-valuetext', '62%');
+    expect(screen.getByRole('meter', { name: 'CPU use' })).toHaveAttribute('aria-valuenow', '31');
+    expect(screen.getByRole('meter', { name: 'Root disk use' })).toHaveAttribute('aria-valuenow', '74');
     expect(JSON.parse(localStorage.getItem(LAYOUT_CACHE_KEY))).toEqual({ layouts: [LAYOUT], activeLayoutId: 'mine' });
     expect(screen.getByTitle('Reorder, move and resize widgets')).toBeInTheDocument();
   });

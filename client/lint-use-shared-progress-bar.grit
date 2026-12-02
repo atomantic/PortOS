@@ -1,0 +1,43 @@
+language js
+
+pattern percentageFill() {
+  or {
+    JsxSelfClosingElement(attributes = $attributes),
+    JsxElement(opening_element = JsxOpeningElement(attributes = $attributes))
+  } where {
+    $attributes <: contains JsxAttribute(
+      name = `style`,
+      initializer = JsxAttributeInitializerClause(
+        value = JsxExpressionAttributeValue(expression = JsObjectExpression(members = $members))
+      )
+    ),
+    $members <: contains JsPropertyObjectMember(
+      name = `width`,
+      value = JsTemplateExpression() as $width
+    ),
+    $width <: r"^`\$\{[\s\S]+\}%`$"
+  }
+}
+
+JsxElement(
+  opening_element = JsxOpeningElement(attributes = $attributes),
+  elements = $children
+) as $track where {
+  $attributes <: contains JsxAttribute(
+    name = `className`,
+    initializer = JsxAttributeInitializerClause(value = $classes)
+  ),
+  $classes <: r"[\s\S]*[\s\x22`']rounded(?:-full)?[\s\x22`'][\s\S]*",
+  $classes <: r"[\s\S]*[\s\x22`']overflow-hidden[\s\x22`'][\s\S]*",
+  $children <: [..., or {
+    percentageFill(),
+    JsxExpressionChild(expression = $expression) where {
+      $expression <: contains percentageFill() until JsxElement()
+    }
+  }, ...],
+  register_diagnostic(
+    span = $track,
+    message = "Use the shared ProgressBar for horizontal meters.",
+    severity = "error"
+  )
+}

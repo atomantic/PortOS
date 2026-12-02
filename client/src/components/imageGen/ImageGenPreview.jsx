@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { Download, Film, Image as ImageIcon } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 
@@ -46,9 +47,12 @@ export default function ImageGenPreview({ generation, onSendToVideo }) {
         )}
 
         {generating && progressPct != null && (
-          <div className="absolute bottom-0 left-0 right-0 h-1 bg-black/50">
-            <div className="h-full bg-port-accent transition-all" style={{ width: `${progressPct}%` }} />
-          </div>
+          <ProgressBar
+            percent={progressPct}
+            label="Image generation progress"
+            track="borderMuted"
+            className="absolute bottom-0 left-0 right-0"
+          />
         )}
       </div>
 

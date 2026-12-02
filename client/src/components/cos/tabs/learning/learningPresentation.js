@@ -13,8 +13,8 @@ export function getSuccessRateColor(rate) {
   return 'text-port-error';
 }
 
-export function getSuccessRateBg(rate) {
-  if (rate >= 80) return 'bg-port-success';
-  if (rate >= 60) return 'bg-port-warning';
-  return 'bg-port-error';
+export function getSuccessRateTone(rate) {
+  if (rate >= 80) return 'success';
+  if (rate >= 60) return 'warning';
+  return 'error';
 }

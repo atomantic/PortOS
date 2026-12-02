@@ -987,6 +987,8 @@ function ChunkMasteryOverview({ item }) {
                   track="border"
                   className="flex-1"
                   label={`${chunk.label} mastery`}
+                  role="meter"
+                  valueText={`${accuracy}%`}
                 />
                 <span className="text-xs font-mono text-gray-500 w-10 text-right">{accuracy}%</span>
               </div>

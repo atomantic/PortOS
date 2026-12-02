@@ -275,9 +275,9 @@ export const compareBySuggestedOrder = (steps) => ([aType], [bType]) =>
 
 // Tailwind tone for the per-task app-coverage bar/label (error none, success full, warning partial).
 export function coverageTone(enabled, total) {
-  if (enabled === 0) return { text: 'text-port-error', bar: 'bg-port-error' };
-  if (enabled === total) return { text: 'text-port-success', bar: 'bg-port-success' };
-  return { text: 'text-port-warning', bar: 'bg-port-warning' };
+  if (enabled === 0) return { text: 'text-port-error', tone: 'error' };
+  if (enabled === total) return { text: 'text-port-success', tone: 'success' };
+  return { text: 'text-port-warning', tone: 'warning' };
 }
 
 export const failureParkScope = (park) => park.appName || park.appId || 'Global';

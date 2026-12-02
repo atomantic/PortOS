@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { Link } from '../../lib/router/index.js';
 import { primaryButton, secondaryButton, titleCase } from './worldDrawerFields';
 
@@ -51,17 +52,18 @@ export default function WorldUpdatesPanel({
           </p>
         )}
         {reconciliation.operationCount > 0 && (
-          <div className="mt-3" role="progressbar" aria-label="World reconciliation progress" aria-valuemin="0" aria-valuemax={reconciliation.operationCount} aria-valuenow={reconciliation.appliedOperations || 0}>
+          <div className="mt-3">
             <div className="flex justify-between text-[11px] text-current/80">
               <span>{titleCase(reconciliation.checkpoint)}</span>
               <span>{Math.min(reconciliation.appliedOperations || 0, reconciliation.operationCount)}/{reconciliation.operationCount}</span>
             </div>
-            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-black/25">
-              <div
-                className="h-full rounded-full bg-current transition-[width]"
-                style={{ width: `${Math.min(100, ((reconciliation.appliedOperations || 0) / reconciliation.operationCount) * 100)}%` }}
-              />
-            </div>
+            <ProgressBar
+              percent={Math.min(100, ((reconciliation.appliedOperations || 0) / reconciliation.operationCount) * 100)}
+              label="World reconciliation progress"
+              valueText={`${Math.min(reconciliation.appliedOperations || 0, reconciliation.operationCount)} of ${reconciliation.operationCount} operations`}
+              track="borderMuted"
+              className="mt-1"
+            />
           </div>
         )}
       </section>

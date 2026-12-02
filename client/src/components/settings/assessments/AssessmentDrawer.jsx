@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useEffect, useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronUp, SlidersHorizontal } from '../../icons';
 import Drawer from '../../Drawer';
@@ -191,12 +192,12 @@ export default function AssessmentDrawer({
         {running && progress && (
           <div className="space-y-1" aria-live="polite">
             {Number.isFinite(progress.sampleCount) && progress.sampleCount > 0 && (
-              <div className="h-1 rounded bg-port-border overflow-hidden">
-                <div
-                  className="h-full bg-port-accent transition-all"
-                  style={{ width: `${Math.round((Math.min(progress.sampleIndex ?? 0, progress.sampleCount) / progress.sampleCount) * 100)}%` }}
-                />
-              </div>
+              <ProgressBar
+                percent={Math.round((Math.min(progress.sampleIndex ?? 0, progress.sampleCount) / progress.sampleCount) * 100)}
+                label="Assessment sample progress"
+                valueText={`${Math.min(progress.sampleIndex ?? 0, progress.sampleCount)} of ${progress.sampleCount} samples`}
+                track="border"
+              />
             )}
             <p className="text-[11px] text-gray-400 break-words">{progress.message}</p>
           </div>

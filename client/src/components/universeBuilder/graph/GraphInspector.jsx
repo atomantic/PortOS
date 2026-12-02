@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 /**
  * Right-hand panel of the Graph tab. Three mutually exclusive faces:
  * the gaps & enrichment list, the selected node's dossier, and — when nothing
@@ -216,12 +217,14 @@ function Selection({
             {sliders ? ['proactivity', 'likability', 'competence'].map((axis) => (
               <div key={axis} className="flex items-center gap-2 mb-1">
                 <span className="w-[76px] text-[11px] text-gray-400 capitalize">{axis}</span>
-                <span className="flex-1 h-1 rounded bg-port-border relative overflow-hidden">
-                  <span
-                    className="absolute left-0 top-0 bottom-0 bg-port-accent"
-                    style={{ width: `${(sliders[axis] || 0) * 10}%` }}
-                  />
-                </span>
+                <ProgressBar
+                  percent={(sliders[axis] || 0) * 10}
+                  label={`${axis} score`}
+                  role="meter"
+                  valueText={String(sliders[axis] ?? "Unavailable")}
+                  track="border"
+                  className="flex-1 relative"
+                />
                 <span className="w-4 text-right text-[11px] text-gray-300 tabular-nums">
                   {Number.isInteger(sliders[axis]) ? sliders[axis] : '—'}
                 </span>

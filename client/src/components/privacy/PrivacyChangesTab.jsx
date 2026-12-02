@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { useState, useEffect, useCallback } from 'react';
 import ListLoadError from '../ui/ListLoadError';
 import {
@@ -19,18 +20,19 @@ import { formatDateNumeric } from '../../utils/formatters';
 import useLatestRequest from '../../hooks/useLatestRequest';
 
 // A slim progress bar over pending/updated/removed. Done = zero pending.
-function ProgressBar({ progress }) {
+function ChangesProgress({ progress }) {
   const { total = 0, pending = 0, updated = 0, removed = 0 } = progress || {};
   const done = updated + removed;
   const pct = total === 0 ? 0 : Math.round((done / total) * 100);
   return (
     <div className="min-w-[140px]">
-      <div className="h-1.5 rounded bg-port-border overflow-hidden">
-        <div
-          className={`h-full ${total > 0 && pending === 0 ? 'bg-port-success' : 'bg-port-accent'}`}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
+      <ProgressBar
+        percent={pct}
+        label="Organization changes handled"
+        valueText={total === 0 ? 'No orgs held this value' : `${done} of ${total} handled`}
+        tone={total > 0 && pending === 0 ? 'success' : 'accent'}
+        track="border"
+      />
       <div className="mt-1 text-[10px] text-gray-500">
         {total === 0 ? 'No orgs held this value' : `${done}/${total} handled${pending === 0 ? ' — done' : ''}`}
       </div>
@@ -218,7 +220,7 @@ export default function PrivacyChangesTab({ subjectId }) {
                       {labelFor(VAULT_TYPES, ev.oldRecord?.type)} · {formatDateNumeric(ev.declaredAt)}
                     </div>
                   </div>
-                  <ProgressBar progress={ev.progress} />
+                  <ChangesProgress progress={ev.progress} />
                 </button>
 
                 {isOpen && (

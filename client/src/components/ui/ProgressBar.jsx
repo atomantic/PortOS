@@ -2,13 +2,7 @@
  * ProgressBar — the shared horizontal meter: a rounded track with a tone-colored
  * fill sized to `percent`.
  *
- * Six surfaces had hand-rolled the same `h-1.5 rounded-full` track +
- * `style={{ width: `${pct}%` }}` fill (LoRA downloads, manuscript read-aloud,
- * episode-video scenes, the POST drill runner, memory practice, and the
- * autopilot milestone meter). They had already drifted on accessibility — only
- * two carried `role="progressbar"` with `aria-valuenow`, so the rest were
- * invisible to a screen reader. That is the point of centralizing: the ARIA trio
- * plus an accessible name is emitted here, once, for every host.
+ * Emits the accessible name and range for progressing work or a measurement.
  *
  * Knobs map to real call-site shapes — nothing speculative:
  *   percent  — 0..100, clamped. `null`/`undefined` means INDETERMINATE (the
@@ -22,6 +16,7 @@
  *              success; a stopped autopilot run reads warning.
  *   label    — the accessible name. Required in spirit; defaults to 'Progress'
  *              so the trio is never nameless.
+ *   role     — progressbar for advancing work (default), meter for a measurement.
  *   valueText — optional spoken value, useful when a measurement is unavailable.
  *   size     — `sm` (h-1.5, default) or `md` (h-2, the drill timer).
  *   track    — `bg` (on a card, default), `border` (on the page ground, where
@@ -58,11 +53,13 @@ const TRACKS = {
 // Interpolated Tailwind class names are invisible to the build, so the only
 // durations available are the ones spelled out here.
 const DURATIONS = {
+  75: 'duration-75',
   100: 'duration-100',
   150: 'duration-150',
   200: 'duration-200',
   300: 'duration-300',
   500: 'duration-500',
+  1000: 'duration-1000',
 };
 
 // `null`/`undefined` = "we can't measure this" (indeterminate). Anything else is
@@ -80,6 +77,8 @@ export default function ProgressBar({
   tone = 'accent',
   label = 'Progress',
   valueText,
+  role = 'progressbar',
+  title,
   size = 'sm',
   track = 'bg',
   duration = 200,
@@ -91,7 +90,7 @@ export default function ProgressBar({
   const indeterminate = value === null;
   const fillTone = TONES[tone] || TONES.accent;
   const trackCls = [
-    'w-full overflow-hidden rounded-full',
+    'block w-full overflow-hidden rounded-full',
     SIZES[size] || SIZES.sm,
     TRACKS[track] || TRACKS.bg,
     className,
@@ -100,25 +99,26 @@ export default function ProgressBar({
     .replace(/\s+/g, ' ')
     .trim();
   const fillCls = [
-    'h-full rounded-full',
+    'block h-full rounded-full',
     fillTone,
     indeterminate
-      ? (indeterminateAnimation ? 'w-1/3 animate-pulse' : 'w-0')
-      : `transition-[width] ${DURATIONS[duration] || DURATIONS[200]}`,
+      ? (indeterminateAnimation ? 'w-1/3 animate-pulse motion-reduce:animate-none' : 'w-0')
+      : `transition-[width] motion-reduce:transition-none ${DURATIONS[duration] || DURATIONS[200]}`,
     fillClassName,
   ].join(' ');
 
   return (
-    <div
+    <span
       className={trackCls}
-      role="progressbar"
+      role={role}
       aria-label={label}
+      title={title}
       aria-valuetext={valueText}
       aria-valuenow={indeterminate ? undefined : Math.round(value)}
       aria-valuemin={0}
       aria-valuemax={100}
     >
-      <div className={fillCls} style={indeterminate ? undefined : { width: `${value}%` }} />
-    </div>
+      <span className={fillCls} style={indeterminate ? undefined : { width: `${value}%` }} />
+    </span>
   );
 }

@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect, useCallback } from 'react';
 import { TrendingUp, Grid3x3, RefreshCw } from '../../icons';
 import { getMorseProgress } from '../../../services/apiMeatspace.js';
@@ -21,10 +22,10 @@ function accuracyColor(pct) {
   return 'text-port-error';
 }
 
-function accuracyBarColor(pct) {
-  if (pct >= 90) return 'bg-port-success';
-  if (pct >= 70) return 'bg-port-warning';
-  return 'bg-port-error';
+function accuracyTone(pct) {
+  if (pct >= 90) return 'success';
+  if (pct >= 70) return 'warning';
+  return 'error';
 }
 
 // Tiny inline SVG sparkline for a numeric series (accuracy 0–100). No chart lib —
@@ -115,12 +116,15 @@ function CharMastery({ chars }) {
       {worst.map((c) => (
         <div key={c.char} className="flex items-center gap-2">
           <span className="font-mono text-sm text-white w-5 text-center">{c.char}</span>
-          <div className="flex-1 h-2 bg-port-bg rounded-full overflow-hidden">
-            <div
-              className={`h-full ${accuracyBarColor(c.accuracy)}`}
-              style={{ width: `${c.accuracy}%` }}
-            />
-          </div>
+          <ProgressBar
+            percent={c.accuracy}
+            label={`Morse accuracy for ${c.char}`}
+            role="meter"
+            valueText={`${c.accuracy}%`}
+            tone={accuracyTone(c.accuracy)}
+            size="md"
+            className="flex-1"
+          />
           <span className={`text-[11px] font-mono w-9 text-right ${accuracyColor(c.accuracy)}`}>{c.accuracy}%</span>
           <span className="text-[10px] text-gray-600 w-8 text-right">{c.attempts}×</span>
         </div>

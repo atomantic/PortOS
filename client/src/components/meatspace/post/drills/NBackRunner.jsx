@@ -1,3 +1,4 @@
+import ProgressBar from '../../../ui/ProgressBar.jsx';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import useMounted from '../../../../hooks/useMounted';
 import useKeyCapture from '../../../../hooks/useKeyCapture';
@@ -187,9 +188,13 @@ export default function NBackRunner({ drill, drillIndex, drillCount, onComplete,
           <span>{decisionDone} / {decisionTotal} decisions</span>
           <span>{Math.round(progressPct)}%</span>
         </div>
-        <div className="w-full h-1.5 bg-port-border rounded-full overflow-hidden">
-          <div className="h-full bg-rose-400/60 transition-all" style={{ width: `${progressPct}%` }} />
-        </div>
+        <ProgressBar
+          percent={progressPct}
+          label="N-back decisions completed"
+          valueText={`${decisionDone} of ${decisionTotal} decisions`}
+          tone="accent2"
+          track="border"
+        />
       </div>
     </div>
   );
