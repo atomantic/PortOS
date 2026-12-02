@@ -11,6 +11,14 @@ import { getSettings } from '../services/apiSystem.js';
 import { getVideoGenModelContext, getVideoGenStatus } from '../services/apiImageVideo.js';
 
 const EMPTY_LIST = [];
+const HOSTED_LANE_FLAGS = {
+  fal: 'falEnabled',
+  reactor: 'reactorEnabled',
+  runway: 'runwayEnabled',
+  gemini: 'geminiEnabled',
+  higgsfield: 'higgsfieldEnabled',
+  google: 'googleEnabled',
+};
 
 export function useVideoGenServiceStatus() {
   // `/status` owns legacy-interpreter connectivity ONLY. A cold probe takes
@@ -27,12 +35,12 @@ export function useVideoGenServiceStatus() {
   // Grok Build CLI video backend (#2859 phase 2) — surfaced only when the
   // user enabled Grok in Media Gen Settings (one toggle covers image +
   // video). 'local' keeps every existing flow untouched.
-  const [grokEnabled, setGrokEnabled] = useState(false);
+  const [grokEnabled, setGrokEnabled] = useState(null);
   const models = useMemo(() => modelContext?.models || [], [modelContext]);
   const refreshGrokEnabled = useCallback(() => {
     getSettings({ silent: true })
       .then((sv) => setGrokEnabled(sv?.imageGen?.grok?.enabled === true))
-      .catch(() => {});
+      .catch(() => setGrokEnabled(previous => previous ?? false));
   }, []);
   useEffect(() => { refreshGrokEnabled(); }, [refreshGrokEnabled]);
 
@@ -67,14 +75,13 @@ export function useVideoGenServiceStatus() {
   // that predates those fields on /model-context.
   const fromContext = (key) => modelContext?.[key] ?? status?.[key];
   const laneEnabled = {
-    grok: grokEnabled,
-    fal: fromContext('falEnabled') === true,
-    reactor: fromContext('reactorEnabled') === true,
-    runway: fromContext('runwayEnabled') === true,
-    gemini: fromContext('geminiEnabled') === true,
-    higgsfield: fromContext('higgsfieldEnabled') === true,
-    google: fromContext('googleEnabled') === true,
+    grok: grokEnabled === true,
+    ...Object.fromEntries(Object.entries(HOSTED_LANE_FLAGS).map(([lane, flag]) => [lane, fromContext(flag) === true])),
   };
+  // Older servers only publish the hosted flags in /status. Current servers
+  // can settle the switch without waiting for the interpreter health probe.
+  const hostedFlagsKnown = Object.values(HOSTED_LANE_FLAGS).every(key => typeof modelContext?.[key] === 'boolean');
+  const lanesLoading = grokEnabled === null || (!hostedFlagsKnown && (modelContextRequest.state === 'loading' || statusLoading));
   const byovRuntimes = fromContext('byovRuntimes') || EMPTY_LIST;
   const backendDisclosures = fromContext('backendDisclosures');
   const displaySleepOnRender = fromContext('displaySleepOnRender') === true;
@@ -82,7 +89,7 @@ export function useVideoGenServiceStatus() {
   return {
     status, statusLoading, refreshStatus, refreshGrokEnabled,
     modelContextRequest, modelContext, models, refreshModelContext,
-    laneEnabled, byovRuntimes, backendDisclosures, displaySleepOnRender,
+    laneEnabled, lanesLoading, byovRuntimes, backendDisclosures, displaySleepOnRender,
   };
 }
 

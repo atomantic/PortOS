@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { VideoGenBackendSwitch } from './VideoGenLaneSwitches.jsx';
 
 describe('VideoGenBackendSwitch', () => {
-  it('wraps provider buttons as whole labels and keeps each provider selectable', () => {
+  it('keeps whole labels on a scrollable row and keeps each provider selectable', () => {
     const onBackendChange = vi.fn();
     const laneEnabled = {
       grok: true,
@@ -17,7 +17,7 @@ describe('VideoGenBackendSwitch', () => {
     render(<VideoGenBackendSwitch laneEnabled={laneEnabled} backend="local" onBackendChange={onBackendChange} />);
 
     const strip = screen.getByRole('group', { name: 'Video generation backend' });
-    expect(strip.classList.contains('flex-wrap')).toBe(true);
+    expect(strip).toHaveClass('overflow-x-auto');
     const buttons = within(strip).getAllByRole('button');
     expect(buttons).toHaveLength(8);
     for (const button of buttons) {

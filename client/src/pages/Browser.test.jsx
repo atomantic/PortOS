@@ -50,6 +50,23 @@ beforeEach(() => {
   api.getBrowserConfig.mockResolvedValue({ cdpPort: 5556, healthPort: 5557, cdpHost: '127.0.0.1', headless: false, autoConnect: true });
 });
 
+it.each([true, false])('reserves the Open URL card while checking connectivity (connected: %s)', async connected => {
+  const status = Promise.withResolvers();
+  api.getBrowserStatus.mockReturnValue(status.promise);
+  render(<BrowserPage />);
+  const heading = screen.getByText('Open URL');
+  expect(heading.parentElement).toHaveClass('invisible');
+  expect(heading.parentElement).toHaveAttribute('inert');
+
+  await act(async () => status.resolve({ ...disconnected, connected }));
+  if (connected) {
+    expect(screen.getByRole('heading', { name: 'Open URL' })).toBe(heading);
+    expect(screen.getByRole('textbox', { name: 'URL to open' })).toBeVisible();
+  } else {
+    expect(heading).not.toBeInTheDocument();
+  }
+});
+
 describe('Browser recovery', () => {
   it('warns if a restart would load an older installed browser', async () => {
     api.getBrowserUpdatePreflight.mockResolvedValue({ state: 'downgrade-risk', runningVersion: '156.0.8078.74', installedVersion: '156.0.8078.4', ticket });

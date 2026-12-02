@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Clock, AlertTriangle, SlidersHorizontal, GitMerge, PauseCircle } from '../../../icons';
 import { timeAgo } from '../../../../utils/formatters';
 import useTaskModelPins from '../../../../hooks/useTaskModelPins';
@@ -16,7 +17,7 @@ import BranchReconcileOutcome from './BranchReconcileOutcome';
 // appContext embeds the same card on a selected app's Automation tab: the
 // caller owns app-scoped saves/runs and supplies override controls as children.
 // Keep global coverage/history and global pin writes out of that context.
-export default function AppTaskCard({ taskType, config, recordLabel = config.displayName?.trim() || taskType, apps, appsStatus, onTrigger, onConfigure, onUpdate, providers, providersLoaded = true, activeProviderId, improvementDisabled, orderStep, appContext, children }) {
+export default memo(function AppTaskCard({ taskType, config, recordLabel = config.displayName?.trim() || taskType, apps, appsStatus, onTrigger, onConfigure, onUpdate, providers, providersLoaded = true, activeProviderId, improvementDisabled, orderStep, appContext, children }) {
   // Owned here, not in the controls, so Run can gate on the same `saving` flag —
   // it reads the server-side config, so a run fired mid-write uses the old pins.
   const pins = useTaskModelPins({ taskType, config, providers, activeProviderId, onUpdate });
@@ -185,4 +186,4 @@ export default function AppTaskCard({ taskType, config, recordLabel = config.dis
       </div>
     </div>
   );
-}
+});
