@@ -89,6 +89,14 @@ function asConnectionError(error, fallback = 'Eidoverse Worlds is unavailable.')
   });
 }
 
+function protocolMismatch(version) {
+  const required = Number.isSafeInteger(version) && version > 0 ? `world-log protocol v${version}` : 'a world protocol or feature this PortOS version does not support';
+  return new ServerError(
+    `Eidoverse is running and requires ${required}. This PortOS version cannot connect to the world for projection or agent presence. Update PortOS when support is available; restarting Eidoverse or reloading the world will not help.`,
+    { status: 409, code: 'EIDOVERSE_WORLD_PROTOCOL_MISMATCH' },
+  );
+}
+
 export function createWorldConnection({ world, id, avatar, agent = true, guest = false, onClosed = null }) {
   const socket = new WebSocket(resolveWorldWsUrl());
   let closed = false;
@@ -195,6 +203,10 @@ export function createWorldConnection({ world, id, avatar, agent = true, guest =
     }
     if (message?.type === 'world-reset') sceneView.availability = 'incomplete';
     if (message?.type === 'log') updateEidoverseSceneView(sceneView, message.entry);
+    if (message?.type === 'refused' && ['update-required', 'unsupported-feature'].includes(message.code)) {
+      fail(protocolMismatch(message.need?.dialect === 'eidoverse-log' ? message.need.v : undefined));
+      return;
+    }
     if (message?.type === 'error') {
       fail(new ServerError(String(message.error || 'Eidoverse rejected the request.'), {
         status: 409,
@@ -257,10 +269,14 @@ export function createWorldConnection({ world, id, avatar, agent = true, guest =
     fail(error, 'Eidoverse Worlds could not be reached.');
   });
 
-  subscribe('close', () => {
+  subscribe('close', (code, reason) => {
     closed = true;
     clearTimeout(openTimer);
-    if (!failure) fail(new Error('the world connection closed'), 'Eidoverse World connection closed.');
+    if (!failure && code === 4005 && ['update-required', 'unsupported-feature', "this client doesn't fold the log"].includes(String(reason))) {
+      fail(protocolMismatch());
+    } else if (!failure) {
+      fail(new Error('the world connection closed'), 'Eidoverse World connection closed.');
+    }
     finishClose();
     onClosed?.();
   });
