@@ -36,7 +36,7 @@ describe('Owned schema parity with Zod 4.6.7', () => {
       if (filter && key.includes(filter) && actual !== hash) {
         console.info(key, values.map(input => ({ input, result: schema.safeParse(input) })));
       }
-      expect(actual, key).toBe(hash);
+      expect(actual, `${key}: Record intentional digest changes in exportedSchemaDeltas.json as described in server/test/fixtures/zodParity/README.md.`).toBe(hash);
     }
   }, 60_000);
 
