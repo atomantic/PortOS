@@ -49,6 +49,38 @@ describe('updateDefaultBranch', () => {
     expect(commands()).not.toContain('checkout main');
   });
 
+  describe('verified runtime merge', () => {
+    const head = 'f'.repeat(40);
+    const expectedRuntime = { target: 'portos', head };
+    const remoteCheck = `merge-base --is-ancestor ${head} refs/remotes/origin/portos`;
+    const checkoutCheck = `merge-base --is-ancestor ${head} HEAD`;
+
+    beforeEach(() => {
+      withGit({ 'config --get portos.runtimeBranch': ok('portos'), 'rev-parse --abbrev-ref HEAD': ok('portos') });
+    });
+
+    it('requires the synced commit in both the fetched branch and the updated checkout', async () => {
+      await expect(updateDefaultBranch('/repo', { expectedRuntime })).resolves.toMatchObject({ success: true });
+      const ran = commands();
+      const pull = ran.indexOf('pull --ff-only origin portos');
+      expect(pull).toBeGreaterThan(ran.indexOf(remoteCheck));
+      expect(ran.indexOf(checkoutCheck)).toBeGreaterThan(pull);
+    });
+
+    it('stops before checkout or pull if the branch changed or the fetched tip is stale', async () => {
+      withGit({ 'config --get portos.runtimeBranch': ok('elsewhere') });
+      await expect(updateDefaultBranch('/repo', { expectedRuntime })).rejects.toMatchObject({ code: 'FORK_RUNTIME_BRANCH_CHANGED' });
+      withGit({ 'config --get portos.runtimeBranch': ok('portos'), [remoteCheck]: fail() });
+      await expect(updateDefaultBranch('/repo', { expectedRuntime })).rejects.toMatchObject({ code: 'FORK_RUNTIME_UPDATE_UNVERIFIED' });
+      expect(commands().filter(command => /^(checkout|pull) /.test(command))).toEqual([]);
+    });
+
+    it('does not report success if the checkout is missing the synced commit', async () => {
+      withGit({ 'config --get portos.runtimeBranch': ok('portos'), 'rev-parse --abbrev-ref HEAD': ok('portos'), [checkoutCheck]: fail() });
+      await expect(updateDefaultBranch('/repo', { expectedRuntime })).rejects.toMatchObject({ code: 'FORK_RUNTIME_UPDATE_UNVERIFIED' });
+    });
+  });
+
   it('checks out origin default branch and fast-forwards it without a rebase', async () => {
     const result = await updateDefaultBranch('/repo');
 
