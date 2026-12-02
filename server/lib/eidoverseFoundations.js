@@ -638,7 +638,7 @@ export function foundationFromInheritedCandidate({ candidate, requiredDisturbanc
  * — as an ORDERED, read-only projection over fields the record already
  * persists. No new storage: a ledger written before this function existed
  * still projects a correct lineage the instant it is read, which is what lets
- * the ledger's "no migration owed" storage note (`server/services/eidoverseFoundationLedger.js`) hold here too.
+ * the ledger's "no migration owed" storage note (`server/services/eidoverse/eidoverseFoundationLedger.js`) hold here too.
  *
  * @param {object|null} record
  * @returns {Array<{ type: string, at: string, [key: string]: unknown }>}

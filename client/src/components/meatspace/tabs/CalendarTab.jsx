@@ -1,7 +1,7 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import ConfirmButtonPair from '../../../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { clampPercent } from '../../ui/ProgressBar';
 import { Calendar, Trash2 } from '../../icons';
 import { Link } from '../../../lib/router/index.js';
 import toast from '../../ui/Toast';
@@ -204,21 +204,13 @@ export default function CalendarTab() {
               <span>Life Progress</span>
               <span className={pctColor}>{formatPercent(pctSpent)}</span>
             </div>
-            <div
-              className="h-2 bg-port-bg rounded-full overflow-hidden"
-              role="progressbar"
-              aria-label="Life progress"
-              aria-valuenow={clampPercent(pctSpent)}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            >
-              <div
-                className={`h-full rounded-full transition-all ${
-                  pctSpent < 50 ? 'bg-port-accent' : pctSpent < 75 ? 'bg-port-warning' : 'bg-port-error'
-                }`}
-                style={{ width: `${pctSpent}%` }}
-              />
-            </div>
+            <ProgressBar
+              percent={pctSpent}
+              label="Life progress"
+              valueText={formatPercent(pctSpent)}
+              tone={pctSpent < 50 ? 'accent' : pctSpent < 75 ? 'warning' : 'error'}
+              size="md"
+            />
           </div>
           <div className="flex gap-6 text-sm ml-auto">
             <div className="text-center">

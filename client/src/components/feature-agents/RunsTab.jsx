@@ -1,38 +1,34 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState } from 'react';
 import { Play, ChevronDown, ChevronRight } from '../icons';
 import { getFeatureAgentRuns } from '../../services/apiAgents.js';
+import useListResource from '../../hooks/useListResource';
+import ListLoadError from '../ui/ListLoadError';
 import BrailleSpinner from '../BrailleSpinner';
 import { timeAgo } from './constants';
 
 export default function RunsTab({ agent }) {
-  const [runs, setRuns] = useState([]);
-  const [loading, setLoading] = useState(true);
+  // Scope the resource and expanded rows to this agent, including the first render after a switch.
+  return <AgentRuns key={agent.id} agentId={agent.id} />;
+}
+
+function AgentRuns({ agentId }) {
+  const fetchRuns = useCallback(async () => {
+    const runs = await getFeatureAgentRuns(agentId, 50, { silent: true });
+    if (!Array.isArray(runs)) throw new Error('Invalid runs response');
+    return runs;
+  }, [agentId]);
+  const { items: runs, state, retry } = useListResource(fetchRuns);
   const [expanded, setExpanded] = useState({});
 
-  useEffect(() => {
-    let cancelled = false;
-    // Clear the previous agent's runs while the new fetch is in flight —
-    // otherwise they stay on screen as though they belonged to this agent.
-    // `expanded` is keyed by row index, so it has to be dropped too or the new
-    // agent's list opens whichever rows the previous agent had expanded.
-    setRuns([]);
-    setExpanded({});
-    setLoading(true);
-    getFeatureAgentRuns(agent.id, 50, { silent: true }).then(data => {
-      if (cancelled) return;
-      setRuns(data || []);
-      setLoading(false);
-    }).catch(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [agent.id]);
-
-  if (loading) {
+  if (state === 'loading') {
     return (
       <div className="flex items-center justify-center h-32">
         <BrailleSpinner text="Loading runs" />
       </div>
     );
   }
+
+  if (state === 'error') return <ListLoadError what="runs" onRetry={retry} />;
 
   if (runs.length === 0) {
     return (

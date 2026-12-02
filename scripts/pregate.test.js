@@ -126,7 +126,6 @@ describe('resolvePlanStages', () => {
       CI_TEST_MODE: 'related',
       CI_TEST_FILES: '["server/lib/a.test.js"]',
       CI_TEST_SOURCES: '["server/lib/a.js"]',
-      PORTOS_PREGATE_BASE_REF: '',
     });
   });
 
@@ -238,7 +237,7 @@ describe('pregate hidden-content invocation', () => {
     // Docs-only changes select no test owners; full plans still have a native inventory.
     for (const path of [
       'lib/gitMergeTree.js', 'scripts/pregate.js', 'scripts/checkNodeVersion.js', 'scripts/scan-diff-hidden-content.js', 'scripts/lib/githubActionsApi.js',
-      'scripts/ci-test-plan.js', 'scripts/lib/moduleCatalog.js', 'scripts/ci-base-sha.js', 'server/lib/staticImportGraph.js',
+      'scripts/ci-test-plan.js', 'scripts/release-version-change.js', 'scripts/lib/moduleCatalog.js', 'scripts/ci-base-sha.js', 'server/lib/staticImportGraph.js',
       'scripts/lib/directInvocation.js', 'scripts/lib/serverLintSurface.js', 'scripts/lib/importReach.js', 'scripts/lib/moduleGraph.js', 'scripts/lib/ciPlanRules.js', 'server/lib/apiRouteCallerAllowlist.js', 'scripts/lib/ciPlanDependencies.js', 'scripts/lib/ciPlanOutput.js', 'scripts/lib/ciPlanInputs.js', 'scripts/lib/browserServedFiles.js', 'scripts/lib/workspaceTests.js', 'scripts/lib/browserFidelity.js', 'scripts/lib/browserTestProfiles.js', 'scripts/lib/githubOutput.js', 'scripts/lib/dbTestFiles.js', 'scripts/lib/guardScanners.js', ...TRACKED_FILES_FIXTURE,
       'scripts/lib/browserSuites.js', 'scripts/lib/sourceTokens.js', 'scripts/lib/workspaceDependencies.js', 'scripts/lib/pregateTreeStability.js', 'scripts/lib/pregateGitState.js', 'scripts/lib/pregateProcessGroup.js', 'scripts/lib/pregateStages.js', 'scripts/lib/pregateFocusedPlan.js', 'scripts/lib/guardBudget.js', 'scripts/lib/actionlint.js', 'scripts/run-actionlint.js', 'scripts/lib/cosWorkerBudget.js', 'scripts/vitestCiPool.js',
       'scripts/migrations/shippedPromptHistory.js', 'server/lib/aiToolkit/internal/windowsSafeSpawn.js',
@@ -327,10 +326,17 @@ describe('pregate hidden-content invocation', () => {
       }
     `);
     write('scripts/run-ci-lint.js', `
-      import { appendFileSync, existsSync, writeFileSync } from 'fs';
+      import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'fs';
       appendFileSync('.cache/events', 'lint\\n');
       writeFileSync('.cache/lint-mode', process.env.CI_LINT_MODE);
-      if (existsSync('.cache/mutate')) writeFileSync('server/lib/helper.js', '// Helper.\\nexport const helper = 2;\\n');
+      if (existsSync('.cache/mutate')) {
+        writeFileSync('server/lib/helper.js', '// Helper.\\nexport const helper = 2;\\n');
+        rmSync('server/lib/removed.js');
+        const count = Number(readFileSync('.cache/mutate', 'utf8'));
+        for (let index = 0; index < count; index++) {
+          writeFileSync('server/lib/new-' + String(index).padStart(2, '0') + '.js', 'export {};\\n');
+        }
+      }
     `);
     write('scripts/smoke-boot.js', `
       import { appendFileSync } from 'fs';
@@ -353,7 +359,7 @@ describe('pregate hidden-content invocation', () => {
     if (browser) write(BROWSER_SUITES[0], 'export const changed = true;\n');
   }
 
-  it('passes the selected release base to the import guard while a main base still enforces growth', () => {
+  it('enforces import growth against the selected base even when the old release ref is selected', () => {
     copyFileSync(join(REPO_ROOT, 'scripts/lib/importGrowth.js'), join(root, 'scripts/lib/importGrowth.js'));
     copyFileSync(join(REPO_ROOT, 'lib/guardCorpus.js'), join(root, 'lib/guardCorpus.js'));
     // Exercise the real guard in a child stage against a real Git base. Each
@@ -369,7 +375,7 @@ describe('pregate hidden-content invocation', () => {
       import { appendFileSync } from 'fs';
       import { evaluateWorkingTreeImportGrowth, formatImportGrowthReport } from '../../scripts/lib/importGrowth.js';
       const report = evaluateWorkingTreeImportGrowth({ repoRoot: process.cwd() });
-      appendFileSync('.cache/growth-results', JSON.stringify({ baseRef: process.env.PORTOS_PREGATE_BASE_REF, sha: process.env.CI_BASE_SHA, report }) + '\\n');
+      appendFileSync('.cache/growth-results', JSON.stringify({ sha: process.env.CI_BASE_SHA, report }) + '\\n');
       if (!report.ok) throw new Error(formatImportGrowthReport(report));
     `);
     write('scripts/run-ci-tests.js', "await import('../server/lib/importScoping.test.js');\n");
@@ -383,17 +389,18 @@ describe('pregate hidden-content invocation', () => {
     for (const name of leafNames) write(`server/lib/${name}`, 'export const value = true;\n');
     const invoke = (ref) => spawnSync(process.execPath, ['scripts/pregate.js', '--base', ref, '--full',
       '--skip-lint', '--skip-db', '--skip-browser', '--skip-build', '--skip-smoke'], {
-      cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_BASE_REF: '', GITHUB_EVENT_NAME: '', GITHUB_REF_NAME: '', PORTOS_PREGATE_BASE_REF: 'release' },
+      cwd: root, encoding: 'utf8', env: { ...process.env, GITHUB_BASE_REF: '', GITHUB_EVENT_NAME: '', GITHUB_REF_NAME: '' },
     });
     const main = invoke('origin/main');
     expect(main.status, main.stdout).toBe(1);
     expect(main.stderr).toContain(`Existing-suite growth ${expectedGrowth} (limit ${EXISTING_SUITE_GROWTH_LIMIT})`);
     const release = invoke('origin/release');
-    expect(release.status, release.stderr).toBe(0);
-    expect(release.stdout).toContain('Pregate passed');
+    expect(release.status, release.stderr).toBe(1);
+    expect(release.stderr).toContain(`Existing-suite growth ${expectedGrowth} (limit ${EXISTING_SUITE_GROWTH_LIMIT})`);
     const observations = readFileSync(join(root, '.cache/growth-results'), 'utf8').trim().split('\n').map(JSON.parse);
-    expect(observations).toContainEqual({ baseRef: 'origin/main', sha: base, report: expect.objectContaining({ ok: false, existingSuiteGrowth: expectedGrowth }) });
-    expect(observations).toContainEqual({ baseRef: 'origin/release', sha: base, report: { ok: true, skipped: expect.stringMatching(/release cycle/) } });
+    expect(observations).toEqual(Array.from({ length: 2 }, () => ({
+      sha: base, report: expect.objectContaining({ ok: false, existingSuiteGrowth: expectedGrowth }),
+    })));
   });
 
   it('prints the selected guard, broad and browser stages without starting any process', () => {
@@ -425,15 +432,29 @@ describe('pregate hidden-content invocation', () => {
     expect(result.stdout).not.toContain('Pregate passed');
   });
 
-  it.each([false, true])('verifies tree stability after all full-plan stages (changed: %s)', (changed) => {
+  it.each([0, 1, 21])('verifies tree stability after all full-plan stages (%i added files)', (added) => {
     prepareGuardFixture();
     write('server/lib/helper.js', '// Helper.\nexport const helper = 1;\n');
-    if (changed) write('.cache/mutate', 'mutate during lint');
-    const result = run('--full');
-    expect(result.status, result.stderr).toBe(changed ? 1 : 0);
-    if (changed) {
+    write('server/lib/removed.js', 'export {};\n');
+    if (added) write('.cache/mutate', String(added));
+    const trace = join(root, '.cache/git-trace.jsonl');
+    const result = spawnSync(process.execPath, ['scripts/pregate.js', '--base', base, '--full'], {
+      cwd: root, encoding: 'utf8',
+      env: { ...process.env, PATH: `${join(scratch, 'fake-bin')}${delimiter}${process.env.PATH}`, GIT_TRACE2_EVENT: trace },
+    });
+    expect(result.status, result.stderr).toBe(added ? 1 : 0);
+    const snapshotDiffs = readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+      .filter(({ event, argv }) => event === 'start' && argv.includes('diff-tree') && !argv.includes('--stdin'));
+    expect(snapshotDiffs).toHaveLength(added ? 1 : 0);
+    if (added) {
       expect(result.stderr).toContain('The working tree changed while pregate ran');
       expect(result.stdout).not.toContain('Pregate passed');
+      const paths = result.stderr.match(/^ {2}[ADM]\t.+$/gm);
+      expect(paths).toHaveLength(Math.min(added + 2, 20));
+      expect(paths).toContain('  M\tserver/lib/helper.js');
+      expect(paths).toContain('  A\tserver/lib/new-00.js');
+      if (added === 1) expect(paths).toContain('  D\tserver/lib/removed.js');
+      else expect(result.stderr).toContain('\n  and 3 more\n');
     } else {
       expect(result.stdout).toContain('Pregate passed');
     }
@@ -444,15 +465,23 @@ describe('pregate hidden-content invocation', () => {
     expect(result.stdout).toContain('boot smoke passed');
   });
 
-  it('fails validation when a dirty file changes during focused selection', () => {
+  it.each([false, true])('fails validation when a dirty file changes during focused selection (hash error: %s)', (hashError) => {
     prepareGuardFixture();
     write('server/lib/helper.js', '// Helper.\nexport const helper = 1;\n');
     const preload = `
       import fsPromises from 'node:fs/promises';
+      import childProcess from 'node:child_process';
       import { writeFileSync } from 'node:fs';
       import { syncBuiltinESMExports } from 'node:module';
       const original = fsPromises.readFile;
+      const execFileSync = childProcess.execFileSync;
       let edited = false;
+      childProcess.execFileSync = (file, args, ...options) => {
+        if (${hashError} && edited && file === 'git' && args[0] === 'add' && args[1] === '-A') {
+          throw new Error('fixture cannot hash the final tree');
+        }
+        return execFileSync(file, args, ...options);
+      };
       fsPromises.readFile = (path, ...args) => {
         if (!edited && path.endsWith('moduleSummaries.test.js')) {
           writeFileSync('server/lib/helper.js', '// Helper.\\nexport const helper = 2;\\n');
@@ -465,8 +494,14 @@ describe('pregate hidden-content invocation', () => {
     const result = spawnSync(process.execPath, [
       '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', '--base', base,
     ], { cwd: root, encoding: 'utf8' });
-    expect(result.status, result.stderr).toBe(1);
-    expect(result.stderr).toContain('The working tree changed while pregate ran');
+    expect(result.status, result.stderr).toBe(hashError ? 2 : 1);
+    if (hashError) {
+      expect(result.stderr).toContain('❌ Cannot verify working tree stability: fixture cannot hash the final tree\n');
+      expect(result.stderr).not.toMatch(/^ {2}[ADM]\t/m);
+    } else {
+      expect(result.stderr).toContain('The working tree changed while pregate ran');
+      expect(result.stderr).toContain('  M\tserver/lib/helper.js');
+    }
     expect(result.stdout).toContain('server tests passed');
     expect(result.stdout).not.toContain('Pregate passed');
   });
@@ -1416,7 +1451,7 @@ describe('the gate end to end', () => {
       git('config', 'user.email', 'contributor@example.com');
       for (const path of [
         'lib/gitMergeTree.js', 'scripts/pregate.js', 'scripts/checkNodeVersion.js', 'scripts/scan-diff-hidden-content.js',
-        'scripts/ci-test-plan.js', 'scripts/lib/moduleCatalog.js', 'scripts/ci-base-sha.js', 'server/lib/staticImportGraph.js',
+        'scripts/ci-test-plan.js', 'scripts/release-version-change.js', 'scripts/lib/moduleCatalog.js', 'scripts/ci-base-sha.js', 'server/lib/staticImportGraph.js',
         'scripts/lib/directInvocation.js', 'scripts/lib/serverLintSurface.js', 'scripts/lib/importReach.js', 'scripts/lib/moduleGraph.js', 'scripts/lib/ciPlanRules.js', 'server/lib/apiRouteCallerAllowlist.js', 'scripts/lib/ciPlanDependencies.js', 'scripts/lib/ciPlanOutput.js', 'scripts/lib/ciPlanInputs.js', 'scripts/lib/browserServedFiles.js', 'scripts/lib/workspaceTests.js', 'scripts/lib/browserFidelity.js', 'scripts/lib/browserTestProfiles.js', 'scripts/lib/githubOutput.js', 'scripts/lib/dbTestFiles.js', 'scripts/lib/guardScanners.js', ...TRACKED_FILES_FIXTURE,
         'scripts/lib/browserSuites.js', 'scripts/lib/sourceTokens.js', 'scripts/lib/workspaceDependencies.js', 'scripts/lib/pregateTreeStability.js', 'scripts/lib/pregateGitState.js', 'scripts/lib/pregateProcessGroup.js', 'scripts/lib/pregateStages.js', 'scripts/lib/pregateFocusedPlan.js', 'scripts/lib/guardBudget.js', 'scripts/lib/actionlint.js', 'scripts/run-actionlint.js', 'scripts/lib/cosWorkerBudget.js', 'scripts/vitestCiPool.js',
         'scripts/migrations/shippedPromptHistory.js', 'server/lib/aiToolkit/internal/windowsSafeSpawn.js',
@@ -1553,7 +1588,6 @@ describe('resource suite stages', () => {
       PORTOS_REQUIRE_BROWSER_SUITES: '1',
       PORTOS_TEST_QUIET: '1',
       CI_BASE_SHA: 'base',
-      PORTOS_PREGATE_BASE_REF: '',
     });
   });
 

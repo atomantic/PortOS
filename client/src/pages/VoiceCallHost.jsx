@@ -1,3 +1,4 @@
+import ProgressBar from '../components/ui/ProgressBar.jsx';
 /**
  * The FaceTime Audio call host — and its second mode, meeting capture.
  *
@@ -568,9 +569,7 @@ export default function VoiceCallHost() {
 
         <div>
           <p className="mb-1 text-xs text-gray-500" id="call-host-level-label">Input level</p>
-          <div aria-labelledby="call-host-level-label" role="meter" aria-valuenow={Math.round(level * 100)} aria-valuemin={0} aria-valuemax={100} className="h-2 w-full overflow-hidden rounded bg-port-bg">
-            <div className="h-full bg-port-accent transition-[width]" style={{ width: `${Math.min(100, Math.round(level * 140))}%` }} />
-          </div>
+          <ProgressBar percent={Math.round(level * 100)} label="Microphone input level" role="meter" size="md" />
         </div>
 
         <p role="status" className="text-xs text-gray-400">{statusText}</p>

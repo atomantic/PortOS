@@ -131,6 +131,9 @@ describe('GoalsCard — populated', () => {
 
     expect(card.getByText('Ship Example Project')).toBeInTheDocument();
     expect(card.getByText('25%')).toBeInTheDocument();
+    const progress = card.getByRole('progressbar', { name: 'Ship Example Project progress' });
+    expect(progress).toHaveAttribute('aria-valuenow', '25');
+    expect(progress).toHaveAttribute('aria-valuetext', '25%');
     expect(card.getByText('Learn Example Skill')).toBeInTheDocument();
     expect(card.getByText('60%')).toBeInTheDocument();
 

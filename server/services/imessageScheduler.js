@@ -3,13 +3,13 @@
  *
  * Registers an interval job that periodically runs the incremental iMessage
  * ingestion (see imessageSync.js). Shape shared with the Signal/Spotify/YouTube
- * schedulers via `createSyncScheduler` (server/services/createSettingsGatedSyncScheduler.js).
+ * schedulers via `createSyncScheduler` (server/services/createSettingsGatedScheduler.js).
  *
  * OFF by default: the scheduler is only registered when the user has opted in via
  * the iMessage Settings drawer on Comms → Messages → iMessage
  * (`settings.imessage.enabled`). Reading chat.db needs macOS Full Disk Access,
  * so we never poll it silently. The interval and `enabled` are reconciled on
- * every settings save by `createSyncScheduler` (createSettingsGatedSyncScheduler.js),
+ * every settings save by `createSyncScheduler` (createSettingsGatedScheduler.js),
  * and `enabled` is also re-read on every tick so disabling mid-tick skips the run.
  *
  * No LLM calls happen on this path — ingestion is deterministic — so the
@@ -17,7 +17,7 @@
  * Disk Access + user intent.
  */
 
-import { createSyncScheduler } from './createSettingsGatedSyncScheduler.js';
+import { createSyncScheduler } from './createSettingsGatedScheduler.js';
 import { getImessageConfig, runSync, readSyncState } from './imessageSync.js';
 
 /**

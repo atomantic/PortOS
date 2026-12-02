@@ -22,6 +22,7 @@
  *   }
  */
 
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { atomicWrite, PATHS, ensureDir, readJSONFile } from '../../lib/fileUtils.js';
@@ -82,14 +83,7 @@ async function saveMorseProgress(data) {
 // and whichever saves last drops the other's change (the just-earned level, or
 // the just-finished round). atomicWrite makes each file write atomic but not the
 // surrounding read-modify-write — see AGENTS.md "serialize writes server-side".
-let morseWriteTail = Promise.resolve();
-function withMorseWriteTail(fn) {
-  const run = morseWriteTail.then(fn, fn);
-  // The tail must never stay rejected (that would reject every future write);
-  // callers still receive the real result/rejection via `run`.
-  morseWriteTail = run.then(() => {}, () => {});
-  return run;
-}
+const withMorseWriteTail = createFileWriteQueue();
 
 function normalizeItems(items) {
   return (Array.isArray(items) ? items : []).map((it) => {

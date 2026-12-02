@@ -759,7 +759,7 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
     refreshLabel: 'digital twin cache invalidation',
     appliesTo: scope => !scope || scope === 'digital-twin' || scope.startsWith('digital-twin/'),
     hold: async inner => {
-      const { metaMutex, invalidateDigitalTwinCaches } = await import('../digital-twin-cache.js');
+      const { metaMutex, invalidateDigitalTwinCaches } = await import('../digitalTwin/digital-twin-cache.js');
       return metaMutex(() => inner(invalidateDigitalTwinCaches));
     },
   },

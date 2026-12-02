@@ -21,6 +21,7 @@
  * install and rendering depends on this machine's font system. No relations or
  * search, so not in the DB; included in normal data backups.
  */
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { createHash, randomUUID } from 'crypto';
 import { copyFile, readFile, rm, stat, mkdir } from 'fs/promises';
 import { homedir } from 'os';
@@ -58,12 +59,7 @@ const registered = new Set();
 function resetRegistered() { registered.clear(); }
 
 // Every write reads the index fresh and goes through one tail, so two uploads never overwrite each other's row.
-let writeTail = Promise.resolve();
-const serialized = (task) => {
-  const run = writeTail.then(task);
-  writeTail = run.catch(() => {});
-  return run;
-};
+const queueFontWrite = createFileWriteQueue();
 
 const isFont = (v) => v && typeof v === 'object' && typeof v.id === 'string' && typeof v.family === 'string'
   && EXTENSIONS.has(v.ext) && Number.isFinite(v.width) && v.width > 0;
@@ -146,7 +142,7 @@ export async function addCoverFont({ tempPath, originalName = '' }) {
   const family = cleanFamily(fontFamilyName(buffer) || stem);
   if (!family) throw fontError(422, 'VALIDATION_ERROR', 'That font has no usable family name');
 
-  return serialized(async () => {
+  return queueFontWrite(async () => {
     const fonts = await listCoverFonts();
     const same = fonts.find((f) => f.family.toLowerCase() === family.toLowerCase());
     if (!same && fonts.length >= MAX_COVER_FONTS) throw fontError(409, 'COVER_FONT_LIMIT', `Remove a font first: at most ${MAX_COVER_FONTS} can be uploaded`);
@@ -192,7 +188,7 @@ async function measureUploadedFont(font, buffer) {
 
 /** Remove an uploaded font. Designs that name it fall back to the default typeface. */
 export async function removeCoverFont(id) {
-  return serialized(async () => {
+  return queueFontWrite(async () => {
     const fonts = await listCoverFonts();
     const font = fonts.find((f) => f.id === id);
     if (!font) throw fontError(404, 'NOT_FOUND', 'Font not found');

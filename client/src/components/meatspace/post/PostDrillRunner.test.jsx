@@ -42,6 +42,9 @@ describe('PostDrillRunner Applied Numeracy', () => {
       timeExpired: vi.fn(),
     }} />);
 
+    const progress = screen.getByRole('progressbar', { name: 'Question progress' });
+    expect(progress).toHaveAttribute('aria-valuenow', '100');
+    expect(progress).toHaveAttribute('aria-valuetext', 'Question 1 of 1 · 100%');
     expect(screen.getByText('Shortest method')).toBeInTheDocument();
     expect(screen.getByText(/1 km = 1000 m/)).toBeInTheDocument();
 

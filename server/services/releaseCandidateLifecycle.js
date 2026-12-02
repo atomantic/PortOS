@@ -1,10 +1,4 @@
-/** Service-observed candidate milestones. A registered record proves only that
- * no reservation was observed: the agent can execute Git independently, so it
- * is never evidence that a candidate does not exist. Legacy runs have no record. */
-export function initialCandidateLifecycle(agent) {
-  return { version: 1, agentId: agent.id, taskId: agent.taskId, startedAt: agent.startedAt, stage: 'registered' };
-}
-
+/** Advance only the service-observed lifecycle of a historical release candidate. */
 export function advanceCandidateLifecycle(agent, stage, candidate) {
   const prior = agent.metadata.releaseCandidateLifecycle;
   if (prior == null) return null; // Do not manufacture provenance for legacy runs.

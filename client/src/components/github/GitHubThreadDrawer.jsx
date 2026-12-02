@@ -1,12 +1,13 @@
-import { useEffect, useState } from 'react';
 import { Link, useNavigate } from '../../lib/router/index.js';
 import { ExternalLink } from '../icons';
 import Drawer from '../Drawer';
 import Pill from '../ui/Pill';
 import { formatDateTime } from '../../utils/formatters';
 import { getGitHubNotification } from '../../services/apiGithub.js';
-import socket from '../../services/socket';
+import { useSocketResource } from '../../hooks/useSocketResource';
 import { AI_SKIP_LABELS, DECISION_VIEW, HANDOFF_SKIP_LABELS, LANE_VIEW, notificationAudienceLabel, RULE_LABELS, SIGNAL_LABELS, TRUST_VIEW } from './githubTriageLabels';
+
+const THREAD_EVENTS = ['github:notifications:changed'];
 
 const EVENT_LABELS = {
   triaged: 'Triaged',
@@ -59,23 +60,14 @@ function HandoffLine({ handoff }) {
 /** One thread's triage evidence and action log, opened from the Inbox at /devtools/github/inbox/:accountId/:threadId. */
 export default function GitHubThreadDrawer({ accountId, threadId }) {
   const navigate = useNavigate();
-  const [detail, setDetail] = useState(null);
-  const [error, setError] = useState(null);
-  const [version, setVersion] = useState(0);
-
-  useEffect(() => {
-    let active = true;
-    getGitHubNotification(accountId, threadId, { silent: true })
-      .then((result) => { if (active) { setDetail(result); setError(null); } })
-      .catch((err) => { if (active) setError(err.message); });
-    return () => { active = false; };
-  }, [accountId, threadId, version]);
-
-  useEffect(() => {
-    const changed = (event) => { if (event?.accountId === accountId) setVersion((value) => value + 1); };
-    socket.on('github:notifications:changed', changed);
-    return () => socket.off('github:notifications:changed', changed);
-  }, [accountId]);
+  const { data: detail, error } = useSocketResource(
+    () => getGitHubNotification(accountId, threadId, { silent: true }),
+    {
+      events: THREAD_EVENTS,
+      resourceKey: JSON.stringify([accountId, threadId]),
+      matchesEvent: event => event?.accountId === accountId,
+    }
+  );
 
   const close = () => navigate('/devtools/github/inbox');
   const current = detail && detail.accountId === accountId && detail.threadId === threadId ? detail : null;
@@ -86,7 +78,7 @@ export default function GitHubThreadDrawer({ accountId, threadId }) {
 
   return (
     <Drawer open onClose={close} title="Notification" subtitle={current?.repoFullName}>
-      {error && !current && <p role="alert" className="text-sm text-port-error">{error}</p>}
+      {error && !current && <p role="alert" className="text-sm text-port-error">{error.message}</p>}
       {!error && !current && <p className="text-sm text-gray-400">Loading…</p>}
       {current && (
         <div className="space-y-4 text-sm">

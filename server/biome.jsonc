@@ -4,6 +4,10 @@
   "files": { "includes": ["**/*.js", "**/*.mjs", "**/*.cjs", "!node_modules", "!native", "!coverage"] },
   "plugins": [
     {
+      "path": "./lint-promise-tail.grit",
+      "includes": ["**/*.{js,mjs,cjs}", "!lib/{fileWriteQueue,asyncMutex,createKeyCachedQueue}.js", "!lib/aiToolkit/**", "!**/*.test.{js,mjs,cjs}"]
+    },
+    {
       "path": "../lint-no-raw-pm2-jlist.grit",
       "includes": ["**/*.{js,mjs,cjs}", "!**/*.test.*"]
     },

@@ -32,7 +32,7 @@ import { getInboxLog, getProjects, getIdeas } from './brainStorage.js';
 import { getStories } from './autobiography.js';
 import { getGoals } from './identity.js';
 import { getCharacter } from './character.js';
-import { getActiveTwinBriefing } from './digital-twin-context.js';
+import { getActiveTwinBriefing } from './digitalTwin/digital-twin-context.js';
 import { getEvents as getCalendarEvents } from './calendarSync.js';
 import { tokenize as bm25Tokenize, STOP_WORDS } from '../lib/bm25.js';
 import { VALID_MODES as STORAGE_VALID_MODES } from './askConversations.js';

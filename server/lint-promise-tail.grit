@@ -1,0 +1,13 @@
+language js
+
+JsVariableDeclarator(initializer = JsInitializerClause(expression = `Promise.resolve()`)) as $tail where {
+  $tail <: within (JsVariableDeclaration() as $declaration where {
+    $declaration <: r"(?s)^\s*let\b.*"
+  }),
+  $tail <: within JsModule() until or { JsBlockStatement(), JsFunctionBody(), JsSwitchStatement(), JsForStatement(), JsForInStatement(), JsForOfStatement() },
+  register_diagnostic(
+    span = $tail,
+    message = "Use createFileWriteQueue for module-level promise queues.",
+    severity = "error"
+  )
+}

@@ -1,3 +1,4 @@
+import ProgressBar from './ui/ProgressBar.jsx';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { Bookmark, Play, Pause, RotateCcw, Rewind, FastForward, X, Zap } from './icons';
 import Modal from './ui/Modal';
@@ -198,19 +199,7 @@ export default function RapidReader({
       </div>
 
       {/* Progress bar */}
-      <div
-        className="h-1 bg-port-border/40"
-        role="progressbar"
-        aria-label="Reading progress"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(progress)}
-      >
-        <div
-          className="h-full bg-port-accent transition-[width] duration-150"
-          style={{ width: `${progress}%` }}
-        />
-      </div>
+      <ProgressBar percent={progress} label="Reading progress" track="borderMuted" duration={150} />
 
       {/* Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-port-card">

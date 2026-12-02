@@ -6,11 +6,8 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import socket from '../services/socket';
 import { useSocketSubscription } from './useSocketSubscription';
-import { useVisibilityEvent } from './useVisibilityEvent';
-
-const visible = () => document.visibilityState !== 'hidden';
+import { isSocketViewVisible as visible, subscribeSocketEvent, subscribeSocketReconcile } from './useSocketEvent';
 
 /**
  * Read once, then reconcile a resource on room events, reconnect and tab show.
@@ -112,33 +109,19 @@ export function useSocketResource(fetchFn, { namespace, events, resourceKey = nu
       },
     };
     setState({ key: resourceKey, data: null, loading: true, error: null });
-    const handlers = events.map(event => {
-      const invalidate = payload => {
-        if (visible() && matchesRef.current(payload, event)) read({ event, payload });
-      };
-      socket.on(event, invalidate);
-      return [event, invalidate];
-    });
-    // Broadcast domains have no subscription room. Room consumers already
-    // reconcile through useSocketSubscription, so never attach both paths.
-    const reconnect = () => { if (visible()) read(); };
-    if (!namespace) socket.on('connect', reconnect);
+    const unsubscribe = events.map(event => subscribeSocketEvent(event, payload => {
+      if (visible() && matchesRef.current(payload, event)) read({ event, payload });
+    }));
+    const stopReconcile = subscribeSocketReconcile(read, { onConnect: !namespace });
     if (immediate && visible()) read();
     return () => {
       disposed = true;
       activeRequest?.abort();
       controller.current = null;
-      for (const [event, handler] of handlers) socket.off(event, handler);
-      if (!namespace) socket.off('connect', reconnect);
+      unsubscribe.forEach(stop => stop());
+      stopReconcile();
     };
   }, [namespace, events, resourceKey, enabled, requestTimeoutMs, immediate]);
-
-  const lastVisibility = useRef(document.visibilityState);
-  useVisibilityEvent(state => {
-    const changed = lastVisibility.current !== state;
-    lastVisibility.current = state;
-    if (changed && state === 'visible') refetch();
-  });
 
   const updateData = useCallback(updater => {
     if (controller.current?.key === resourceKey) controller.current.update(updater);

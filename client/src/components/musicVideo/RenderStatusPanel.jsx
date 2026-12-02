@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import Banner from '../ui/Banner.jsx';
 import { useRef, useState } from 'react';
 import { Film, Download, Maximize2, AlertTriangle } from '../icons';
@@ -24,9 +25,7 @@ export default function RenderStatusPanel({
   if (rendering) {
     return (
       <div className="mt-2">
-        <div className="h-1.5 bg-port-bg rounded overflow-hidden">
-          <div className="h-full bg-port-accent transition-all" style={{ width: `${progress}%` }} />
-        </div>
+        <ProgressBar percent={progress} label="Music video render progress" valueText={`${progress}%`} />
         <p className="text-xs text-port-text-muted mt-1">Rendering music video — {progress}%</p>
       </div>
     );

@@ -13,7 +13,7 @@
  */
 
 import { runPromptThroughProvider } from '../promptRunner.js';
-import { withCreativeTwinBriefing } from '../digital-twin-context.js';
+import { withCreativeTwinBriefing } from '../digitalTwin/digital-twin-context.js';
 import { effortArg, recordLlmRoute, resolveMusicVideoLlm } from './llmRoute.js';
 import { mutateProjectRecord } from './projects.js';
 import { requireProject } from './requireProject.js';

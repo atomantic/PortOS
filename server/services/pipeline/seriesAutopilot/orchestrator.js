@@ -3,6 +3,7 @@
  * `startSeriesAutopilot` (the resolve → dispatch → broadcast loop).
  */
 
+import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
 import { randomUUID } from 'crypto';
 import { withStagePinsIgnored } from '../../../lib/stagePinPolicy.js';
 import { getDomainMode } from '../../../lib/domainAutonomy.js';
@@ -335,19 +336,18 @@ async function launchSeriesAutopilot(sId, options) {
   // chained pass actually runs, so back-to-back enqueues collapse into cheap
   // no-ops once the first pass consumes the window. Best-effort like the
   // post-mortem: observing must never break the run.
-  let observerChain = Promise.resolve();
+  const queueObserver = createFileWriteQueue();
   const observeStep = (step) => {
     if (!observerEnabled(record)) return;
-    observerChain = observerChain
-      .then(() => runObserverPass(sId, record, { phase: 'step', stepKind: step.kind }))
+    void queueObserver(() => runObserverPass(sId, record, { phase: 'step', stepKind: step.kind })
       .catch((err) => {
         console.log(`⚠️ autopilot: observer pass failed for ${sId.slice(0, 12)}: ${err.message}`);
         return null;
-      });
+      }));
   };
   // Every terminal awaits this before broadcasting: a pass landing after the
   // terminal frame would clobber the SSE replay payload clients resume from.
-  const observerIdle = () => observerChain.catch(() => null);
+  const observerIdle = () => queueObserver.idle();
 
   // Fire-and-forget coordinator. The try/catch is the permitted boundary use —
   // an unhandled LLM rejection here would crash the process on Node ≥15.

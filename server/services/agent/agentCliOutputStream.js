@@ -12,6 +12,7 @@
  * `finish()` and reads `snapshot()`.
  */
 
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { join } from 'path';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
@@ -33,7 +34,7 @@ function createTranscriptSink({ agentId, task, outputFile, readBuffer }) {
   let persistedOutputRevision = -1;
   let persistedOutputLength = 0;
   let transcriptFileWriteTail = Promise.resolve();
-  let transcriptWriteTail = Promise.resolve();
+  const queueTranscriptWrite = createFileWriteQueue();
   const transcriptWriteReporter = createTranscriptWriteReporter({ agentId });
 
   const persistTranscript = (bytes, revision) => {
@@ -83,14 +84,13 @@ function createTranscriptSink({ agentId, task, outputFile, readBuffer }) {
   // `await drainWrites()` before finalize so the tail lands first.
   // Mirrors shell.js `hookQueue` and pipeline/issuesShared.js `queueSeriesIssuesWrite`.
   const enqueueTranscriptWrite = (fn) => {
-    transcriptWriteTail = transcriptWriteTail.then(fn).catch((err) => {
+    return queueTranscriptWrite(() => fn().catch((err) => {
       // Runs in a child-process callback — a rejection here would escape as an
       // unhandled rejection and crash Node. output.txt is best-effort; log+swallow.
       console.error(`❌ agentCli transcript write failed for ${agentId}: ${err.message}`);
-    });
-    return transcriptWriteTail;
+    }));
   };
-  const drainWrites = () => transcriptWriteTail;
+  const drainWrites = () => queueTranscriptWrite.idle();
 
   /** Drain queued writes, then the batcher and the file tail (error path: nothing more is parsed). */
   const flushOutput = async () => {

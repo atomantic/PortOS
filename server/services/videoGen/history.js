@@ -12,6 +12,7 @@
  * (mediaAssetIndex) is only a derived, queryable mirror keyed `video:<jobId>`.
  */
 
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { join } from 'path';
 import { stat, access } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -153,13 +154,13 @@ export async function getHistoryItem(id) {
 // A mutator that found nothing to change returns `HISTORY_UNCHANGED` so the
 // file is not rewritten (an idempotent replay stays a true no-op).
 export const HISTORY_UNCHANGED = Symbol('video-history-unchanged');
-let historyWriteTail = Promise.resolve();
+const queueHistoryWrite = createFileWriteQueue();
 // `originInstanceId` (the machine that created the row) is immutable once set:
 // a row rebuilt under a known id inherits the prior row's origin, and only
 // genuinely new ids get the local id. Peer merges pass `{ stampOrigin: false }`
 // because rows they add were created elsewhere. Stamped only when the id is known.
 export function mutateVideoHistory(mutator, { stampOrigin = true } = {}) {
-  const run = historyWriteTail.then(async () => {
+  const run = queueHistoryWrite(async () => {
     const history = await loadHistory();
     const base = Array.isArray(history) ? history : [];
     // Captured before the mutator, which may edit rows in place.
@@ -205,6 +206,5 @@ export function mutateVideoHistory(mutator, { stampOrigin = true } = {}) {
   });
   // Keep the tail alive even if this mutation rejects, so one failure doesn't
   // wedge every subsequent write behind a permanently-rejected promise.
-  historyWriteTail = run.then(() => {}, () => {});
   return run;
 }

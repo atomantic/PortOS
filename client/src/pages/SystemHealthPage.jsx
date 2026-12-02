@@ -1,3 +1,4 @@
+import ProgressBar from '../components/ui/ProgressBar.jsx';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import { useEffect, useState, useRef } from 'react';
@@ -19,7 +20,7 @@ import BuildStampPanel from '../components/system-resources/BuildStampPanel.jsx'
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
-import { HEALTH_STYLE, pctTone, barTone, resolveHealthThresholds } from '../lib/healthStyle.js';
+import { HEALTH_STYLE, pctTone, healthMeterTone, resolveHealthThresholds } from '../lib/healthStyle.js';
 
 const READINESS_EVENTS = ['system:health:changed'];
 
@@ -377,9 +378,15 @@ function ResourceCard({ icon: Icon, label, pct, warn, critical, sub }) {
       </div>
       <div className={`text-3xl font-bold ${warn == null ? 'text-port-accent' : pctTone(pct, warn, critical)}`}>{Math.round(pct)}%</div>
       <div className="text-xs text-gray-500 mt-1">{sub}</div>
-      <div className="mt-3 h-1.5 bg-port-border rounded-full overflow-hidden">
-        <div className={`h-full ${warn == null ? 'bg-port-accent' : barTone(pct, warn, critical)} transition-all`} style={{ width: `${Math.min(100, pct)}%` }} />
-      </div>
+      <ProgressBar
+        percent={pct}
+        label={label}
+        role="meter"
+        valueText={`${Math.round(pct)}%`}
+        tone={warn == null ? 'accent' : healthMeterTone(pct, warn, critical)}
+        track="border"
+        className="mt-3"
+      />
       <div className="mt-2 text-[11px] text-gray-600">
         {warn == null ? 'Usage telemetry — does not affect health' : `warn ${warn}% · critical ${critical}%`}
       </div>

@@ -122,18 +122,16 @@ describe('StoragePanel storage area meters', () => {
       </MemoryRouter>,
     );
 
-    const measured = screen.getByRole('progressbar', { name: 'Database storage area size relative to largest known area' });
+    const measured = screen.getByRole('meter', { name: 'Database storage area size relative to largest known area' });
     expect(measured).toHaveAttribute('aria-valuenow', '100');
-    expect(measured).not.toHaveAttribute('aria-valuetext');
+    expect(measured).toHaveAttribute('aria-valuetext', '500 B');
 
-    const empty = screen.getByRole('progressbar', { name: 'Empty area storage area size relative to largest known area' });
+    const empty = screen.getByRole('meter', { name: 'Empty area storage area size relative to largest known area' });
     expect(empty).toHaveAttribute('aria-valuenow', '0');
-    expect(empty).not.toHaveAttribute('aria-valuetext');
+    expect(empty).toHaveAttribute('aria-valuetext', '0 B');
 
-    const unavailable = screen.getByRole('progressbar', { name: 'Models storage area size relative to largest known area' });
-    expect(unavailable).not.toHaveAttribute('aria-valuenow');
-    expect(unavailable).toHaveAttribute('aria-valuetext', 'Unavailable');
-    expect(unavailable.firstElementChild.className).not.toContain('animate-pulse');
+    expect(screen.queryByRole('meter', { name: 'Models storage area size relative to largest known area' })).not.toBeInTheDocument();
+    expect(screen.getByText('Unavailable')).toBeInTheDocument();
   });
 });
 

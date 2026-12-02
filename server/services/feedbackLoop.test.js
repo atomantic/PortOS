@@ -10,7 +10,7 @@ vi.mock('../lib/fileUtils.js', async () => {
   return makeProxy(actual);
 });
 
-vi.mock('./digital-twin.js', () => ({ digitalTwinEvents: { emit: vi.fn() } }));
+vi.mock('./digitalTwin/digital-twin.js', () => ({ digitalTwinEvents: { emit: vi.fn() } }));
 vi.mock('../lib/backupSnapshotBoundary.js', () => ({ withBackupAssetPublication: work => work() }));
 
 const FILE = join(tempRoot, 'digital-twin', 'feedback.json');
@@ -29,7 +29,7 @@ beforeEach(async () => {
   await rm(join(tempRoot, 'digital-twin'), { recursive: true, force: true });
   await mkdir(join(tempRoot, 'digital-twin'), { recursive: true });
   feedback = await import('./feedbackLoop.js');
-  sync = await import('./digital-twin-sync.js');
+  sync = await import('./digitalTwin/digital-twin-sync.js');
 });
 afterAll(cleanup);
 

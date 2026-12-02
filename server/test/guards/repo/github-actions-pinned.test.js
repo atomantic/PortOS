@@ -3,6 +3,7 @@ import { join, relative } from 'path';
 
 import { describe, expect, it } from 'vitest';
 import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
+import { workflowJobs } from '../../../../scripts/lib/workflowJobs.js';
 
 const WORKFLOWS_DIR = join(REPO_ROOT, '.github/workflows');
 // Composite actions run external actions too; their `uses:` lines get the same pin contract.
@@ -71,7 +72,7 @@ describe('GitHub Actions immutable pin contract', () => {
     expect(findUnpinnedUses('      - uses: ./.github/actions/setup-server')).toEqual([]);
   });
 
-  it('keeps the contents write grant in the release workflow', () => {
+  it('grants contents write only to the release publishing job', () => {
     const releasePath = join(WORKFLOWS_DIR, 'release.yml');
     const release = readText(releasePath);
 
@@ -79,6 +80,7 @@ describe('GitHub Actions immutable pin contract', () => {
       const yaml = readText(filename);
       expect(yaml, relative(REPO_ROOT, filename)).not.toMatch(/^\s+contents: write\s*$/m);
     }
-    expect(release).toMatch(/^permissions:\n {2}contents: write$/m);
+    expect(release.match(/^\s+contents: write\s*$/gm)).toHaveLength(1);
+    expect(workflowJobs(release).release).toMatch(/^ {4}permissions:\n {6}contents: write$/m);
   });
 });

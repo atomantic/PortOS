@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { publishExportLabel } from '../../../../server/lib/musicVideo/musicVideoPublishExports.js';
 import { useEffect, useRef, useState } from 'react';
 import { Package, Download, Copy, Captions, ListOrdered } from '../icons';
@@ -148,7 +149,11 @@ export default function PublishAssetsCard({ project, publishKit }) {
         )}
         {publishKit.building && (
           <div className="space-y-2">
-            <div className="h-1.5 bg-port-bg rounded overflow-hidden"><div className="h-full bg-port-accent transition-all" style={{ width: `${publishKit.progress}%` }} /></div>
+            <ProgressBar
+              percent={publishKit.progress}
+              label="Publish kit encoding progress"
+              valueText={`${Math.round(publishKit.progress)}%`}
+            />
             <div className="flex items-center justify-between">
               <p className="text-xs text-port-text-muted">Encoding — {Math.round(publishKit.progress)}%</p>
               <button type="button" onClick={publishKit.cancelBuild} aria-label="Cancel build" className="min-h-11 min-w-11 pointer-fine:sm:min-h-0 pointer-fine:sm:min-w-0 text-xs text-port-text-muted hover:text-port-text-base px-2 py-1">Cancel</button>

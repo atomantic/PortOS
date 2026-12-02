@@ -7,7 +7,7 @@
  * of `/api/digital-twin`.
  */
 
-import * as digitalTwinService from '../../services/digital-twin.js';
+import * as digitalTwinService from '../../services/digitalTwin/digital-twin.js';
 import { ServerError } from '../../lib/errorHandler.js';
 
 /**

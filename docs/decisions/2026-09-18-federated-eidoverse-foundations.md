@@ -11,7 +11,7 @@ a full-sync peer pulls the promote candidates this install has promoted to its
 shared `baseline` layer and inherits the ones that pass the accept-side gate.
 Four places in the code — `server/lib/schemaVersions.js`,
 `server/routes/peerSync.js`, `server/lib/eidoverseFoundations.js`, and
-`server/services/eidoverseFoundationLedger.js` — cited "the machine-local
+`server/services/eidoverse/eidoverseFoundationLedger.js` — cited "the machine-local
 privacy ADR" as the authorization for this crossing. That ADR
 (`2026-08-08-privacy-records-machine-local.md`) never mentions foundations; its
 own "Scope of the rule this ADR states" section names exactly one carve-out

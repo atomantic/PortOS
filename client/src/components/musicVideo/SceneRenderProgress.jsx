@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 /**
  * A scene card's render status: "Queued" until the media-job queue reports the
  * job started, then "Running" with a bar once it reports progress (fraction
@@ -33,9 +34,13 @@ export default function SceneRenderProgress({ kind, generating, progress, retry 
     <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-port-text-muted" data-testid="scene-render-progress">
       <span>{kind} {running ? 'running' : 'queued'}{pct != null ? ` ${pct}%` : ''}</span>
       {pct != null && (
-        <span className="h-1.5 w-12 overflow-hidden rounded bg-port-border" role="progressbar" aria-label={`${kind} render progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>
-          <span className="block h-full bg-port-accent" style={{ width: `${pct}%` }} />
-        </span>
+        <ProgressBar
+          percent={pct}
+          label={`${kind} render progress`}
+          valueText={`${pct}%`}
+          track="border"
+          className="min-w-12 max-w-12"
+        />
       )}
       {cancel}
     </span>

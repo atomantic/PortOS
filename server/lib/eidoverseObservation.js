@@ -11,7 +11,7 @@
  * affordances it had no tool to read. This module is that missing read.
  *
  * It is deliberately PURE and takes already-collected snapshots. The service
- * beside it (`services/eidoverseObservationLedger.js`) owns the I/O, the
+ * beside it (`services/eidoverse/eidoverseObservationLedger.js`) owns the I/O, the
  * clock, and the visit marker; everything here is a total function of its
  * arguments, so the whole diff contract is testable without a world runtime,
  * a socket, or a file.

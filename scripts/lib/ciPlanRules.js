@@ -112,7 +112,7 @@ const FULL_TRIGGER_RULES = [
   { re: /^scripts\/(?:lib\/(?:githubOutput|ciNpmRunner|ciTestDiagnosticsFormat)|ci-base-sha|run-ci-tests)(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: true },
   // The planner, the modules it is split into and the module graph it walks (#16998).
   { re: /^scripts\/(?:ci-test-plan|lib\/(?:ciPlan[A-Za-z]+|moduleGraph))(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: true },
-  { re: /^scripts\/(?:run-ci-lint|run-actionlint|scan-diff-hidden-content|verify-ci-status)(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: false },
+  { re: /^scripts\/(?:run-ci-lint|run-actionlint|scan-diff-hidden-content|verify-ci-status|release-version-change)(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: false },
   { re: /^scripts\/(?:lib\/actionlint|fixtures\/actionlint\/.+)(?:\.test)?\.(?:js|yml)$/, reason: 'CI pipeline script changed', windowsRelevant: false },
 ];
 
@@ -413,7 +413,7 @@ export const SLASHDO_CONTRACT_SOURCE_FILES = [
 // The narrow CI jobs below observe a small, enumerable input set, so a pull
 // request that touches none of it skips them, and so does a push to `main`
 // whose tree diff against the last green push or schedule run touches none of
-// it (CI_GATED_BASE_SHA). Schedule, dispatch, workflow_call and release-base
+// it (CI_GATED_BASE_SHA). Schedule, dispatch, workflow_call and version-bump PR
 // runs always run every one. A gate takes one of two forms:
 // - the head tree's static import closure of the job's entry points, computed
 //   per run so it cannot drift from a hand-kept list, plus the non-module

@@ -5,7 +5,7 @@ import {
 } from '../icons';
 import Modal from '../ui/Modal.jsx';
 import { PasswordRiskBlocksWelcome } from '../PasswordRiskWarning.jsx';
-import socket from '../../services/socket.js';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
 import GettingStarted from './GettingStarted.jsx';
 import { acknowledgeGettingStarted, getGettingStarted, presentGettingStarted } from '../../services/apiAppShell.js';
 import toast from '../ui/Toast';
@@ -235,13 +235,10 @@ function DashboardGuide() {
   useEffect(() => {
     if (presentationId) acknowledgeGettingStarted(presentationId, { silent: true }).catch(() => {});
   }, [presentationId]);
-  useEffect(() => {
-    const handleDecision = ({ id }) => setOffer(current => current && ({
-      ...current, suggestions: current.suggestions.filter(suggested => suggested !== id),
-    }));
-    socket.on('onboarding:changed', handleDecision);
-    return () => socket.off('onboarding:changed', handleDecision);
-  }, []);
+  // GettingStarted re-reads recipe decisions and reconciles the offer through onRecipes.
+  useSocketEvent('onboarding:changed', ({ id }) => setOffer(current => current && ({
+    ...current, suggestions: current.suggestions.filter(suggested => suggested !== id),
+  })));
   const reconcile = useCallback(recipes => {
     setOffer(current => {
       if (!current) return current;

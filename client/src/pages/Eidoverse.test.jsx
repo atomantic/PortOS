@@ -656,7 +656,9 @@ describe('Eidoverse hosted page', () => {
     await waitFor(() => expect(refresh).toBeDisabled());
     await user.click(screen.getByRole('button', { name: 'World controls' }));
     await user.click(screen.getByRole('tab', { name: 'Updates & Advanced' }));
-    expect(screen.getByRole('progressbar', { name: 'World reconciliation progress' })).toHaveAttribute('aria-valuenow', '5');
+    const progress = screen.getByRole('progressbar', { name: 'World reconciliation progress' });
+    expect(progress).toHaveAttribute('aria-valuenow', '25');
+    expect(progress).toHaveAttribute('aria-valuetext', '5 of 20 operations');
     resolveProjection({
       success: true,
       projection: worldResponse.projection,

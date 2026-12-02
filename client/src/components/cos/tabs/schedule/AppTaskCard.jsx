@@ -1,3 +1,4 @@
+import ProgressBar from '../../../ui/ProgressBar.jsx';
 import { memo } from 'react';
 import { Clock, AlertTriangle, SlidersHorizontal, GitMerge, PauseCircle } from '../../../icons';
 import { timeAgo } from '../../../../utils/formatters';
@@ -80,9 +81,14 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
               <span className="text-gray-400">App coverage</span>
               <span className={coverage.text}>{enabledCount}/{totalCount} apps</span>
             </div>
-            <div className="h-1.5 w-full rounded-full bg-port-border/60 overflow-hidden">
-              <div className={`h-full rounded-full ${coverage.bar}`} style={{ width: `${coveragePct}%` }} />
-            </div>
+            <ProgressBar
+              percent={coveragePct}
+              label="App coverage"
+              role="meter"
+              valueText={`${enabledCount} of ${totalCount} apps`}
+              tone={coverage.tone}
+              track="borderMuted"
+            />
           </div>
         )}
 

@@ -1,11 +1,10 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
-// Real aggregation service writing to the real Review Hub store over a temp data root; the
-// assertions read the stored alerts back through review.getItems instead of a recorded call.
+// Check that the real aggregation route leaves the Review store empty.
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-client-errors-') }));
 afterAll(cleanupTempDataRoots);
@@ -20,48 +19,43 @@ app.use('/api/client-errors', routes);
 app.use(errorMiddleware);
 
 const post = (body) => request(app).post('/api/client-errors').send(body);
-const storedAlerts = async () => (await review.getItems({ type: 'alert' }))
-  .filter((i) => i.metadata?.category === 'client-error');
+const storedAlerts = () => review.getItems();
 
-// Resets the in-memory throttle/dedup window. Stored alerts persist across tests (client-error
-// alerts are source-owned, so deleteItem refuses them); tests use distinct messages and compare counts.
-beforeEach(() => _resetForTests());
+let warn;
+beforeEach(() => {
+  _resetForTests();
+  warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+afterEach(() => vi.restoreAllMocks());
 
 describe('POST /api/client-errors', () => {
-  it('accepts a well-formed error payload and stores it as a Review Hub alert', async () => {
-    const before = (await storedAlerts()).length;
-    const res = await post({
+  it('logs one warning per new group and creates no Review item', async () => {
+    const now = Date.now();
+    const payload = {
       type: 'error',
-      message: 'boom',
-      stack: 'Error: boom\n    at foo (foo.js:1:1)',
-      url: 'https://portos/dash',
-    });
+      message: 'Fetch failed with secret=example-private-value',
+      stack: 'Error: fetch failed\n    at fetchExample (app.js:1:1)',
+      url: 'https://example.com/dashboard?token=example-query-value',
+    };
+    const first = await post(payload);
+    expect(first.status).toBe(202);
+    expect(first.body).toEqual({ accepted: true });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/dashboard: Fetch failed with [REDACTED]'));
+    expect(warn.mock.calls[0][0]).not.toMatch(/example-private-value|example-query-value/);
 
-    expect(res.status).toBe(202);
-    expect(res.body.accepted).toBe(true);
-    const alerts = await storedAlerts();
-    expect(alerts).toHaveLength(before + 1);
-    expect(alerts.find((i) => i.id === res.body.itemId).metadata).toMatchObject({ kind: 'error', url: 'https://portos/dash' });
+    vi.spyOn(Date, 'now').mockReturnValue(now + 2000);
+    const second = await post(payload);
+    expect(second.status).toBe(202);
+    expect(second.body).toEqual({ accepted: false, reason: 'duplicate' });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(await storedAlerts()).toEqual([]);
   });
 
   it('accepts an unhandledrejection payload', async () => {
     const res = await post({ type: 'unhandledrejection', message: 'rejected' });
     expect(res.status).toBe(202);
-    expect(res.body.accepted).toBe(true);
-    const stored = (await storedAlerts()).find((i) => i.id === res.body.itemId);
-    expect(stored.metadata.kind).toBe('unhandledrejection');
-  });
-
-  it('suppresses a repeat of the same error and stores no second alert', async () => {
-    const first = await post({ type: 'error', message: 'repeat-me' });
-    expect(first.body.accepted).toBe(true);
-    const count = (await storedAlerts()).length;
-
-    const second = await post({ type: 'error', message: 'repeat-me' });
-    expect(second.status).toBe(202);
-    expect(second.body.accepted).toBe(false);
-    expect(['duplicate', 'rate-limited']).toContain(second.body.reason);
-    expect(await storedAlerts()).toHaveLength(count);
+    expect(res.body).toEqual({ accepted: true });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Unhandled browser rejection'));
   });
 
   it('rejects an unknown type with 400 and stores nothing', async () => {

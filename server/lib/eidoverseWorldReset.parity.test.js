@@ -5,7 +5,7 @@ import {
   eidoverseResetAssetSlotsForDistrict,
 } from '../../client/src/lib/eidoverseWorldReset.js';
 import { EIDOVERSE_ASSET_SLOTS_BY_DISTRICT } from './eidoverseWorldDesign.js';
-import { COMPONENT_ROUTE_BY_KIND, EIDOVERSE_PROJECTION_KINDS } from '../services/eidoverseWorldProjection.js';
+import { COMPONENT_ROUTE_BY_KIND, EIDOVERSE_PROJECTION_KINDS } from '../services/eidoverse/eidoverseWorldProjection.js';
 import { EIDOVERSE_SOURCE_ROUTES } from '../../client/src/lib/eidoverseFrame.js';
 
 describe('Eidoverse client/server contract parity', () => {

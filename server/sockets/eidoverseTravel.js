@@ -17,7 +17,7 @@ function refresh() {
   }
   const current = generation;
   dirty = false;
-  pending = import('../services/eidoverseTravel.js')
+  pending = import('../services/eidoverse/eidoverseTravel.js')
     .then(({ listEidoverseDestinations }) => listEidoverseDestinations())
     // Only an explicit capability loss clears valid destinations. Transient
     // probe failures preserve the last snapshot without exposing error details.

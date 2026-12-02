@@ -67,7 +67,15 @@ export default function DataSelectionPanel({ overview, totalFiles, selected, det
             Live PostgreSQL data is not included. See <Link className="text-port-accent hover:underline" to="/settings/database">Database settings</Link> for database size.
           </p>
         )}
-        <ProgressBar percent={share} tone={kind?.tone ?? 'accent'} track="border" label="Share of data/" className="mt-2" />
+        <ProgressBar
+          percent={share}
+          label="Share of data/"
+          role="meter"
+          valueText={formatPercent(share, { decimals: share < 10 ? 1 : 0 })}
+          tone={kind?.tone ?? 'accent'}
+          track="border"
+          className="mt-2"
+        />
         <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3">
           <Stat label="Of data/">{formatPercent(share, { decimals: share < 10 ? 1 : 0 })}</Stat>
           <Stat label="Files">{formatCount(fileCount, { fallback: 'Unavailable' })}</Stat>
@@ -105,9 +113,15 @@ export default function DataSelectionPanel({ overview, totalFiles, selected, det
                     <span className="truncate text-sm text-gray-200">{c.label}</span>
                     <span className="shrink-0 text-xs font-mono text-white">{formatBytes(c.size)}</span>
                   </span>
-                  <span className="mt-1 block h-1 w-full rounded-full bg-port-border/50 overflow-hidden">
-                    <span className="block h-full rounded-full bg-port-warning/80" style={{ width: `${Math.max(2, (c.size / shortlistMax) * 100)}%` }} />
-                  </span>
+                  <ProgressBar
+                    percent={(c.size / shortlistMax) * 100}
+                    label={`${c.label} size relative to largest category`}
+                    role="meter"
+                    valueText={formatBytes(c.size)}
+                    tone="warning"
+                    track="borderMuted"
+                    className="mt-1"
+                  />
                 </button>
               </li>
             ))}
@@ -122,6 +136,7 @@ export default function DataSelectionPanel({ overview, totalFiles, selected, det
             <span className="text-2xl font-light text-white tabular-nums">{formatBytes(disk.free)}</span>
             <span className="text-sm text-gray-500">free</span>
           </div>
+          {/* biome-ignore lint/plugin/lint-use-shared-progress-bar: Stacked disk breakdown separates PortOS data from other used space. */}
           <div className="mt-2 h-1.5 w-full rounded-full bg-port-border/60 overflow-hidden flex">
             <div className="h-full bg-port-accent" style={{ width: `${Math.min(100, (total / disk.total) * 100)}%` }} title={`PortOS data ${formatBytes(total)}`} />
             <div className="h-full bg-gray-500/70" style={{ width: `${Math.max(0, Math.min(100, ((disk.used - total) / disk.total) * 100))}%` }} />

@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { ExternalLink, Play, Sparkles, Square } from '../../icons';
@@ -190,12 +191,13 @@ export default function ConversationalGemmaNotice({
 
       {running && (
         <div className="space-y-1">
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-port-border/60">
-            <div
-              className="h-full rounded-full bg-port-accent transition-all duration-300"
-              style={{ width: `${Math.max(6, Math.min(100, setup?.percent ?? 12))}%` }}
-            />
-          </div>
+          <ProgressBar
+            percent={setup?.percent ?? null}
+            label="Conversational Gemma setup progress"
+            valueText={`${setup?.phase ?? "Setting up"}${setup?.percent == null ? "" : ` · ${setup.percent}%`}`}
+            track="borderMuted"
+            duration={300}
+          />
           {setup?.percent != null && (
             <p role="status" className="font-mono text-[10px] text-port-text-muted">
               {setup.phase} · {setup.percent}%

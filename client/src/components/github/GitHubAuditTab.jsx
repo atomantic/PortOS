@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from '../../lib/router/index.js';
 import { ExternalLink, Search, Undo2 } from '../icons';
@@ -173,7 +174,7 @@ export default function GitHubAuditTab() {
         </div>
         {running && (
           <div role="status" className="space-y-1">
-            <div className="h-1.5 overflow-hidden rounded bg-port-border"><div className="h-full w-1/3 animate-pulse rounded bg-port-accent" /></div>
+            <ProgressBar label="GitHub notification audit progress" track="border" />
             <p className="text-xs text-gray-400">Reading watched repos and the last 30 days of notifications…</p>
           </div>
         )}

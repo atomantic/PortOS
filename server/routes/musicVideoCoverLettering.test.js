@@ -92,6 +92,23 @@ describe('uploaded cover typefaces', () => {
     expect((await request(app).get('/api/music-video/publish/cover-fonts/example-sans/file')).status).toBe(404);
   });
 
+  it('preserves both index entries from concurrent uploads', async () => {
+    const renderer = (input) => {
+      if (Buffer.isBuffer(input) && input.toString().includes("'Second Sans'")) {
+        return fakeSharp(Buffer.from("'Example Sans'"));
+      }
+      return fakeSharp(input);
+    };
+    fonts.__setCoverFontDepsForTests({ sharp: async () => renderer, mirrorDir: null, waitMs: 0 });
+    const uploads = await Promise.all([
+      upload('ExampleSans.ttf', sfntFont('Example Sans')),
+      upload('SecondSans.ttf', sfntFont('Second Sans')),
+    ]);
+    expect(uploads.map((result) => result.status)).toEqual([201, 201]);
+    const listed = await request(app).get('/api/music-video/publish/cover-fonts');
+    expect(listed.body.fonts.map((font) => font.id).sort()).toEqual(['example-sans', 'second-sans']);
+  });
+
   it.each([false, true])('preserves the installed font and index when a replacement fails (mirror: %s)', async (useMirror) => {
     const coverDir = join(ROOT(), 'cover-fonts');
     const mirrorDir = useMirror ? join(ROOT(), 'cover-font-mirror') : null;

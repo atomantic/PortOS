@@ -23,14 +23,14 @@ const mocks = vi.hoisted(() => ({
   updateControllerConfig: vi.fn(),
 }));
 
-vi.mock('../services/eidoverseWorld.js', () => ({
+vi.mock('../services/eidoverse/eidoverseWorld.js', () => ({
   getEidoverseWorldProjectionStatus: mocks.getProjectionStatus,
   getEidoverseWorldStatus: mocks.getStatus,
   projectEidoverseWorld: mocks.project,
   updateEidoverseWorldConfig: mocks.updateConfig,
 }));
 
-vi.mock('../services/eidoverseFoundationLedger.js', () => ({
+vi.mock('../services/eidoverse/eidoverseFoundationLedger.js', () => ({
   listEidoverseFoundations: mocks.listFoundations,
   packageEidoverseFoundationCandidate: mocks.packageCandidate,
   promoteEidoverseFoundation: mocks.promoteFoundation,
@@ -41,7 +41,7 @@ vi.mock('../services/eidoverseFoundationLedger.js', () => ({
 
 vi.mock('../services/instanceIdentity.js', () => ({ ensureInstanceId: () => Promise.resolve('instance-aaaa') }));
 
-vi.mock('../services/eidoverseControllerRegistry.js', () => ({
+vi.mock('../services/eidoverse/eidoverseControllerRegistry.js', () => ({
   describeControllerDefinitions: mocks.describeControllerDefinitions,
 }));
 
@@ -49,7 +49,7 @@ vi.mock('../services/eidoverseControllerRegistry.js', () => ({
 // `lib/eidoverseControllers.js` — it is the one thing #7488 requires the route
 // not re-implement, so doubling it here would hide the exact drift the issue
 // is guarding against.
-vi.mock('../services/eidoverseControllerRuntime.js', async (importOriginal) => {
+vi.mock('../services/eidoverse/eidoverseControllerRuntime.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,

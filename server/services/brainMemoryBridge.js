@@ -16,6 +16,7 @@
  * refuses to guess identities.
  */
 
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join, dirname } from 'path';
@@ -80,7 +81,7 @@ function readCanonicalRecord(brainType, id) {
 
 let bridgeMap = null;
 let bridgeMapLoading = null;
-let mapWriteTail = Promise.resolve();
+const queueMapWrite = createFileWriteQueue();
 
 export const withLiveRestore = restore => bridgeWork.exclusive(() => restore(() => { bridgeMap = null; }));
 
@@ -132,12 +133,11 @@ async function readBridgeMap({ readOnly = false } = {}) {
 function saveBridgeMap() {
   // Snapshot only after the preceding rename completes. All writers, including
   // bulk catch-up and delete handlers, share this tail.
-  const write = mapWriteTail.then(async () => {
+  const write = queueMapWrite(async () => {
     const dir = dirname(BRIDGE_MAP_PATH);
     if (!existsSync(dir)) await ensureDir(dir);
     await atomicWrite(BRIDGE_MAP_PATH, bridgeMap);
   });
-  mapWriteTail = write.catch(() => {});
   return write;
 }
 
@@ -593,7 +593,7 @@ const journalResyncTimers = new Map(); // journal id (the ISO date) → timer
 // inside their debounce window. Persisted so a restart replays the work instead
 // of leaving stale embeddings or still-searchable deleted records behind.
 const durablePending = new Map(); // bridgeKey → { type, id, hardDelete, purgeMissing? }
-let pendingWriteTail = Promise.resolve();
+const queuePendingWrite = createFileWriteQueue();
 let pendingWriteQueued = false;
 
 function persistPending() {
@@ -601,7 +601,7 @@ function persistPending() {
   // taken when the write actually starts.
   if (pendingWriteQueued) return;
   pendingWriteQueued = true;
-  pendingWriteTail = pendingWriteTail.then(async () => {
+  void queuePendingWrite(async () => {
     pendingWriteQueued = false;
     const dir = dirname(PENDING_RESYNC_PATH);
     if (!existsSync(dir)) await ensureDir(dir);
@@ -618,7 +618,7 @@ function settleDurable(key, journalId) {
 }
 
 /** Resolves once every queued pending-set write has reached disk. Exported for tests. */
-export const flushPendingResyncWrites = () => pendingWriteTail;
+export const flushPendingResyncWrites = () => queuePendingWrite.idle();
 
 /**
  * Replay resyncs a previous process queued but never finished. Re-queues them

@@ -4,13 +4,13 @@
  * Registers an interval job that periodically runs the incremental Spotify
  * recently-played ingestion (see spotifySync.js). Shape shared with the
  * iMessage/Signal/YouTube schedulers via `createSyncScheduler`
- * (server/services/createSettingsGatedSyncScheduler.js).
+ * (server/services/createSettingsGatedScheduler.js).
  *
  * OFF by default: the scheduler is only registered when the user has connected
  * Spotify AND opted in via Settings → Spotify (`settings.spotify.enabled`). The
  * ~25-min default cadence keeps the timeline current. The interval and `enabled`
  * are reconciled on every settings save by `createSyncScheduler`
- * (createSettingsGatedSyncScheduler.js), and `enabled` is also re-read on every
+ * (createSettingsGatedScheduler.js), and `enabled` is also re-read on every
  * tick so disabling mid-tick skips the run.
  *
  * No LLM calls happen on this path — ingestion is deterministic — so the
@@ -18,7 +18,7 @@
  * intent + a completed OAuth connection.
  */
 
-import { createSyncScheduler } from './createSettingsGatedSyncScheduler.js';
+import { createSyncScheduler } from './createSettingsGatedScheduler.js';
 import { getSpotifyConfig, runSync, readSyncState } from './spotifySync.js';
 
 /**

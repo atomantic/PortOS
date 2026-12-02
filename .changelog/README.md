@@ -12,9 +12,9 @@ with `git show vX.Y.Z:.changelog/RELEASE.md`.
 
 Commit messages are the source. Nothing is written here while you work: no
 `NEXT.md`, no per-branch fragment, no hand-edited file for unreleased work.
-`/do:release` reads `git log` from the previous published tag through the frozen
-candidate (see [the release procedure](../docs/VERSIONING.md#creating-a-release))
-and writes `RELEASE.md` on the candidate. **Write commit subjects and bodies for a
+`/do:release` reads `git log` from the previous published tag through the
+release PR base and writes `RELEASE.md` for the version bump. See
+[the release procedure](../docs/VERSIONING.md#creating-a-release). **Write commit subjects and bodies for a
 human deciding whether to upgrade.**
 
 `.github/workflows/release.yml` publishes `RELEASE.md` as the GitHub Release body.
@@ -60,6 +60,5 @@ Readers are end users, not the developer who made the change.
   `[plan-id]` slugs; no internal data shapes or deep technical rationale.
 - No vague entries such as "various improvements".
 - Do not bump the version by hand or edit the file outside a release; to correct a
-  published release, fix `RELEASE.md` on the release branch and run
-  `gh release edit vX.Y.Z --notes-file .changelog/RELEASE.md` (with the matching
-  title).
+  published release, prepare the corrected notes from its tag and run
+  `gh release edit vX.Y.Z --notes-file <corrected-notes>` with the matching title.

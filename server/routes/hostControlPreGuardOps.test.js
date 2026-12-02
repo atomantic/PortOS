@@ -84,8 +84,8 @@ vi.mock('../services/peerUsage.js', () => ({}));
 vi.mock('../services/usageFleetBilling.js', () => ({}));
 vi.mock('../services/subscriptionCosts.js', () => ({}));
 vi.mock('../services/credentialInventory.js', () => ({}));
-vi.mock('../services/eidoverse.js', () => ({}));
-vi.mock('../services/eidoverseHost.js', () => ({}));
+vi.mock('../services/eidoverse/eidoverse.js', () => ({}));
+vi.mock('../services/eidoverse/eidoverseHost.js', () => ({}));
 
 const mounts = [
   ['/api/agent-context', (await import('./agentContextMcp.js')).default],

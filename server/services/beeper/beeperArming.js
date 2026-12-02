@@ -18,6 +18,7 @@
  * `triggerNow`: a direct call leaves `nextRunAt` at registration + one interval.
  */
 
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { isBeeperIngestionArmed, runBeeperSweep } from './beeperSync.js';
 import { isBeeperSchedulerRegistered, startBeeperScheduler, stopBeeperScheduler } from './beeperScheduler.js';
 import { isBeeperSocketRunning, startBeeperSocket, stopBeeperSocket } from './beeperSocket.js';
@@ -26,7 +27,7 @@ const LOG_PREFIX = '🫧 Beeper ingestion';
 
 // Serializes overlapping reconciles. Rejections are absorbed here so one failed
 // reconcile cannot poison every later one.
-let tail = Promise.resolve();
+const queueReconcile = createFileWriteQueue();
 
 /**
  * Bring the sweep scheduler and the realtime transport into line with the gate.
@@ -37,9 +38,7 @@ let tail = Promise.resolve();
  */
 export function reconcileBeeperIngestion({ reason = 'unspecified', restartSocket = false } = {}) {
   const run = () => reconcileOnce(reason, restartSocket);
-  const next = tail.then(run, run);
-  tail = next.then(() => {}, () => {});
-  return next;
+  return queueReconcile(run);
 }
 
 async function reconcileOnce(reason, restartSocket) {
@@ -60,7 +59,7 @@ async function reconcileOnce(reason, restartSocket) {
 
   // A fresh registration on a LIVE trigger (never boot) earns one immediate
   // sweep. `Promise.resolve` tolerates a test double returning `undefined`; not
-  // awaited because reconciles serialize on `tail` and a long sweep would stall a
+  // awaited because reconciles serialize on `queueReconcile` and a long sweep would stall a
   // toggle-off landing right behind this one.
   if (schedulerStarted) {
     Promise.resolve(runBeeperSweep({ reason: 'arm' })).catch((err) => {
