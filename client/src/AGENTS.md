@@ -57,4 +57,6 @@ Growing lists use bounded server pages and query-wide search and counts ([collec
 
 ## Socket-driven UI
 
+Use `useSocketResource` for socket-driven reads and `useSocketEvent` for payload handlers. Use the latter module’s subscription helpers for listeners tied to an existing effect or shared store.
+
 Invoke the `portos-socket-ui` skill before wiring a socket-driven view (event-driven state swaps, single-subscriber resources, pending-request tracking, deferred-work guards).

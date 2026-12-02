@@ -11,7 +11,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import usePreviewRoute from './usePreviewRoute';
-import socket from '../services/socket';
+import { useSocketEvent } from './useSocketEvent';
 import { fetchMediaRecord, mediaRecordRef, mergeMediaRecord } from '../components/media/mediaDetail';
 
 /**
@@ -80,29 +80,28 @@ export default function useHydratedPreviewRoute(items, options) {
   // A record changed server-side (hosted-copy deletion, visibility, prompt edit
   // elsewhere) must not stay pinned by the cache. The stale record keeps
   // showing until the refetch lands so the pane does not flash empty.
-  useEffect(() => {
-    if (!ref) return undefined;
-    const lookupKey = `${kind}:${ref}`;
-    const onChanged = (event) => {
-      if (event?.kind !== kind || !Array.isArray(event.ids) || !event.ids.includes(ref)) return;
+  const lookupKey = `${kind}:${ref}`;
+  const invalidate = () => {
+    recordVersions.current.set(lookupKey, (recordVersions.current.get(lookupKey) || 0) + 1);
+    attemptedRef.current.delete(lookupKey);
+    setRefetchTick(n => n + 1);
+  };
+  useSocketEvent('media:history:changed', event => {
+    if (event?.kind !== kind || !Array.isArray(event.ids) || !event.ids.includes(ref)) return;
+    if (event.op === 'delete') {
       recordVersions.current.set(lookupKey, (recordVersions.current.get(lookupKey) || 0) + 1);
-      attemptedRef.current.delete(lookupKey);
-      if (event.op === 'delete') {
-        // Gone server-side: nothing to refetch; fall back to the host item.
-        setRecords((prev) => {
-          if (!prev.has(lookupKey)) return prev;
-          const next = new Map(prev);
-          next.delete(lookupKey);
-          return next;
-        });
-        attemptedRef.current.add(lookupKey);
-        return;
-      }
-      setRefetchTick((n) => n + 1);
-    };
-    socket.on('media:history:changed', onChanged);
-    return () => socket.off('media:history:changed', onChanged);
-  }, [kind, ref]);
+      // Gone server-side: nothing to refetch; fall back to the host item.
+      setRecords((prev) => {
+        if (!prev.has(lookupKey)) return prev;
+        const next = new Map(prev);
+        next.delete(lookupKey);
+        return next;
+      });
+      attemptedRef.current.add(lookupKey);
+      return;
+    }
+    invalidate();
+  }, { enabled: !!ref, reconcile: invalidate });
 
   useEffect(() => {
     const lookupKey = `${kind}:${ref}`;
@@ -110,8 +109,9 @@ export default function useHydratedPreviewRoute(items, options) {
     let cancelled = false;
     const version = recordVersions.current.get(lookupKey) || 0;
     setFailed((prev) => (prev.has(lookupKey) ? withoutKey(prev, lookupKey) : prev));
-    const settle = (record) => {
+    const settle = (record, deleted = false) => {
       if (cancelled || version !== (recordVersions.current.get(lookupKey) || 0)) return;
+      if (deleted) setRecords(prev => prev.has(lookupKey) ? withoutKey(prev, lookupKey) : prev);
       if (record) {
         attemptedRef.current.add(lookupKey);
         setRecords((prev) => new Map(prev).set(lookupKey, record));
@@ -124,7 +124,7 @@ export default function useHydratedPreviewRoute(items, options) {
         attemptedRef.current.add(lookupKey);
       }
     };
-    fetchMediaRecord(kind, ref).then(settle, () => settle(null));
+    fetchMediaRecord(kind, ref).then(record => settle(record, !record), error => settle(null, error?.status === 404));
     return () => { cancelled = true; };
   }, [kind, ref, compact, refetchTick]);
 
