@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const getVideoErasePlan = vi.fn();
 const eraseVideo = vi.fn();
@@ -67,6 +67,53 @@ describe('VideoEraseDrawer', () => {
     })));
     expect(onQueued).toHaveBeenCalledWith({ id: 'job-erase-1', status: 'queued' });
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('paints, undoes, clears, and submits a natural-size PNG mask', async () => {
+    const dataUrl = 'data:image/png;base64,bWFzaw==';
+    const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      clearRect: vi.fn(),
+      fillRect: vi.fn(),
+    });
+    const encode = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(dataUrl);
+    try {
+      const { baseElement } = render(<VideoEraseDrawer item={SAMPLE_ITEM} onClose={vi.fn()} />);
+      const submit = await screen.findByRole('button', { name: 'Start VOID erase' });
+      const video = baseElement.querySelector('video');
+      Object.defineProperties(video, {
+        videoWidth: { value: SAMPLE_ITEM.width },
+        videoHeight: { value: SAMPLE_ITEM.height },
+      });
+      fireEvent.loadedMetadata(video);
+
+      const canvas = screen.getByLabelText('Paint mask over the object to erase');
+      const drawBox = () => {
+        fireEvent.pointerDown(canvas, { pointerId: 1, clientX: 0, clientY: 0 });
+        fireEvent.pointerMove(canvas, { pointerId: 1, clientX: 1, clientY: 1 });
+        fireEvent.pointerUp(canvas, { pointerId: 1 });
+      };
+      fireEvent.click(screen.getByRole('button', { name: 'Box' }));
+      drawBox();
+      await waitFor(() => expect(submit).toBeEnabled());
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Undo' })); });
+      expect(submit).toBeDisabled();
+
+      drawBox();
+      await waitFor(() => expect(submit).toBeEnabled());
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Clear' })); });
+      expect(submit).toBeDisabled();
+
+      drawBox();
+      await waitFor(() => expect(submit).toBeEnabled());
+      await act(async () => { fireEvent.click(submit); });
+
+      expect(eraseVideo).toHaveBeenCalledWith(SAMPLE_ITEM.id, expect.objectContaining({ maskDataUrl: dataUrl }));
+      expect(encode).toHaveBeenCalledWith('image/png');
+      expect(encode.mock.contexts[0]).toMatchObject({ width: SAMPLE_ITEM.width, height: SAMPLE_ITEM.height });
+    } finally {
+      context.mockRestore();
+      encode.mockRestore();
+    }
   });
 
   it('shows blocker and credential link when FAL_KEY is missing', async () => {
