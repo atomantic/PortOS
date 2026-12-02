@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { setImmediate } from 'node:timers/promises';
 
 // The graph builder composes four read-only collaborators. Mock them so the
 // assertions are about the DERIVATION (node/edge shape, timeline indices)
@@ -65,6 +66,24 @@ const seedUniverse = (overrides = {}) => {
 };
 
 const nodeOf = (graph, id) => graph.nodes.find((n) => n.id === id);
+
+it('gives the event loop a turn between composite sheet scans', async () => {
+  const readPrompt = vi.fn(() => 'Alice');
+  seedUniverse({
+    characters: [{ id: 'c1', name: 'Alice' }],
+    compositeSheets: ['s1', 's2'].map(id => ({
+      id,
+      label: 'Portrait',
+      get prompt() { return readPrompt(); },
+    })),
+  });
+
+  const countAtNextTurn = setImmediate().then(() => readPrompt.mock.calls.length);
+  const graph = buildUniverseGraph('u1');
+
+  expect(await countAtNextTurn).toBe(1);
+  expect((await graph).edges.filter(edge => edge.target === 'character:c1')).toHaveLength(2);
+});
 
 describe('buildUniverseGraph — canon nodes', () => {
   it('does not print a slugline-only place name twice', async () => {

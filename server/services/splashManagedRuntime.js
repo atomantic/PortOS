@@ -15,7 +15,7 @@ import { atomicWrite, dirSize } from '../lib/fileCore.js';
 import { PATHS } from '../lib/paths.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { assessDownloadPreflight, assertDownloadFits, streamResumableDownload } from '../lib/downloadPreflight.js';
-import { SPLASH_MODEL, SPLASH_ORIGIN } from '../lib/splashRuntime.js';
+import { SPLASH_INKLING_ALIAS, SPLASH_MODEL, SPLASH_ORIGIN } from '../lib/splashRuntime.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 
 export const SPLASH_VERSION = '1.7.2';
@@ -25,7 +25,7 @@ const ASSET_SHA256 = '40a1e6d585ed8f51b2f2e17c331e7d9533a1b666e1e6e418ddd623bdd3
 // Approximate Inkling 2 Mini plus drafter download, the figure Install quotes.
 const MODEL_BYTES = 17e9;
 const MODEL_ARGS = [
-  '--model', 'unsloth/Inkling-2-Mini-GGUF:UD-Q4_K_M',
+  '--model', SPLASH_INKLING_ALIAS,
   '--revision', '8078d149286eec7193795413b9e0643da6d11fa1',
   '--language-only',
 ];

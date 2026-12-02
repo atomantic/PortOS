@@ -108,11 +108,18 @@ const incomparableReasonFor = model => {
 };
 const isLocalBuild = (provider, model) => provider.localInference || /gguf|mlx|:\d+b|quantized/i.test(model);
 
-/** Repeated family/effort estimates share evidence; intern it once on the wire. */
-function internSources(rows) {
+// Speed/latency axes. Only decode speed has a published figure for API routes; prefill speed and
+// time to first token are measured for local runtimes only.
+const MEASURED_FIELDS = ['tokensPerSecond', 'prefillTokensPerSecond', 'ttftMs'];
+const METRIC_FIELDS = ['quality', 'inputPerMillion', 'outputPerMillion', 'blendedPerMillion', 'costPerTask', ...MEASURED_FIELDS];
+
+/** Repeated family/effort estimates share evidence and explanations. */
+function internEvidence(rows, compactMethods) {
   const sources = [];
   const sourceIds = new Map();
-  for (const row of rows) for (const field of ['quality', 'inputPerMillion', 'outputPerMillion', 'blendedPerMillion', 'costPerTask', ...MEASURED_FIELDS]) {
+  const methods = [];
+  const methodIds = new Map();
+  for (const row of rows) for (const field of METRIC_FIELDS) {
     const metric = row[field];
     if (!metric) continue;
     metric.sourceIds = metric.sources.map(source => {
@@ -121,13 +128,30 @@ function internSources(rows) {
       return sourceIds.get(key);
     });
     delete metric.sources;
+    if (compactMethods) {
+      if (!methodIds.has(metric.method)) {
+        methodIds.set(metric.method, methods.length);
+        methods.push(metric.method);
+      }
+      metric.methodId = methodIds.get(metric.method);
+      delete metric.method;
+    }
   }
-  return sources;
+  return compactMethods ? { sources, methods } : { sources };
 }
 
-// Speed/latency axes. Only decode speed has a published figure for API routes; prefill speed and
-// time to first token are measured for local runtimes only.
-const MEASURED_FIELDS = ['tokensPerSecond', 'prefillTokensPerSecond', 'ttftMs'];
+/** Preserve the full API view without modifying the cached summary. */
+export function expandModelComparisonMethods({ methods, rows, ...composite }) {
+  return { ...composite, rows: rows.map(row => {
+    const expanded = { ...row };
+    for (const field of METRIC_FIELDS) {
+      if (!row[field]) continue;
+      const { methodId, ...metric } = row[field];
+      expanded[field] = { ...metric, method: methods[methodId] };
+    }
+    return expanded;
+  }) };
+}
 
 /** This machine's measurement of one axis for a local runtime row, or null (never zero). */
 function localMeasured(provider, entry, localPerformance, field) {
@@ -148,7 +172,7 @@ function speedFor(provider, entry, effort, modelRows, localPerformance) {
 }
 
 /** Never average raw scores from unlike evaluations. Calibrate only with >=3 shared configurations. */
-export function buildModelComparisonComposite(observations, inventory, anchor = COMPARISON_ANCHOR, { localPerformance = null } = {}) {
+export function buildModelComparisonComposite(observations, inventory, anchor = COMPARISON_ANCHOR, { localPerformance = null, compactMethods = false } = {}) {
   const slugCache = new Map();
   const modelSlug = model => {
     if (!slugCache.has(model)) slugCache.set(model, slug(model));
@@ -247,5 +271,5 @@ export function buildModelComparisonComposite(observations, inventory, anchor = 
       });
     }
   }
-  return { version: 1, anchor, sources: internSources(rows), rows };
+  return { version: 1, anchor, ...internEvidence(rows, compactMethods), rows };
 }
