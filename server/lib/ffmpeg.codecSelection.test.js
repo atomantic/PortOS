@@ -6,6 +6,7 @@ import { pinPlatform } from './testHelper.js';
 import { resolveBashBinary, toBashPath } from './bashResolver.js';
 import {
   findFfmpeg,
+  findFfmpegWithLimiterLatency,
   _probeEncoderCapability as probeEncoderCapability,
   _enumerateFfmpegCandidates as enumerateFfmpegCandidates,
   resetFfmpegCache,
@@ -312,6 +313,19 @@ exec sleep 10
       // findFfmpeg immediately discovers cand1 without restarting
       expect(await findFfmpeg()).toBe(cand1Path);
     });
+  });
+
+  it('uses alimiter option support to select a build in discovery order', async () => {
+    const old = createScript('ffmpeg-old', 'echo "   level <boolean> auto level"');
+    const firstCapable = createScript('ffmpeg-first-capable', 'echo "   latency <boolean> compensate delay"');
+    const laterCapable = createScript('ffmpeg-later-capable', 'echo "   latency <boolean> compensate delay"');
+
+    __setPlatformCandidatesForTest([old]);
+    await expect(findFfmpegWithLimiterLatency()).resolves.toBeNull();
+
+    __setPlatformCandidatesForTest([old, firstCapable, laterCapable]);
+    await expect(findFfmpegWithLimiterLatency()).resolves.toBe(firstCapable);
+    await expect(findFfmpeg()).resolves.toBe(old);
   });
 
   describe('public export boundaries', () => {

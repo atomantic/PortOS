@@ -6,6 +6,7 @@ export {
   _probeEncoderCapability,
   _enumerateFfmpegCandidates,
   findFfmpeg,
+  findFfmpegWithLimiterLatency,
   vfrSyncArgs,
   findFfprobe,
   BT709_TAG_FILTER,

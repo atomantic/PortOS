@@ -28,10 +28,8 @@
  * leave the prior video in place — graceful degradation beats blocking the
  * whole stitch on an optional cosmetic step.
  *
- * ffmpeg floor: the VO graph uses `amix ... normalize=0` + `sidechaincompress`
- * (ffmpeg 4.4+, 2021). On an older ffmpeg `muxVoLines` returns ok:false and the
- * CD stitch falls back to `muxMusicBed`, which uses only `aresample`/`aformat`
- * and works on every ffmpeg — so the fallback is never broken on the same host.
+ * The project VO mix with a bed needs a build that supports limiter latency
+ * compensation so the lookahead never shifts the audio against the picture.
  */
 
 import { basename, join } from 'path';
@@ -39,7 +37,7 @@ import { unlink } from 'fs/promises';
 import { existsSync } from 'fs';
 import { randomUUID } from 'crypto';
 import { PATHS } from '../../lib/fileUtils.js';
-import { findFfmpeg, runFfmpegProcess, hasAudioStream, safeUnder, installEncodedVideo } from '../../lib/ffmpeg.js';
+import { findFfmpeg, findFfmpegWithLimiterLatency, runFfmpegProcess, hasAudioStream, safeUnder, installEncodedVideo } from '../../lib/ffmpeg.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { statMusicTrack } from './musicLibrary.js';
@@ -204,6 +202,16 @@ function appendDuckChain(chains, voMixLabel, beds, duck, keyPrefix, pad = 'apad'
   return '[aout]';
 }
 
+const usesProjectVoiceMix = lines => lines.some(line => typeof line.duck === 'boolean');
+
+export async function findVoiceMixFfmpeg(lines, hasBed) {
+  if (hasBed && usesProjectVoiceMix(lines)) {
+    const bin = await findFfmpegWithLimiterLatency();
+    return { bin, reason: bin ? null : 'Install or update FFmpeg on PATH to a build that supports alimiter latency compensation (check ffmpeg -h filter=alimiter)' };
+  }
+  return { bin: await findFfmpeg() };
+}
+
 // A project line keys the compressor for its measured play time. Unity on the key at
 // 8:1 and a -9.14 dB threshold gives -8 dB steady-state bed gain. A disabled
 // line still contributes to the dialogue mix, and overlapping keys never deepen the dip.
@@ -213,7 +221,7 @@ export function appendVoiceMix(chains, lines, first, beds, { duck = DEFAULT_DUCK
     chains.push(`${speech}${pad}[aout]`);
     return;
   }
-  if (!lines.some(line => typeof line.duck === 'boolean')) {
+  if (!usesProjectVoiceMix(lines)) {
     appendDuckChain(chains, speech, beds, duck, prefix, pad);
     return;
   }
@@ -333,9 +341,6 @@ export async function muxVoLines(inputVideoPath, { voLines = [], musicPath = nul
   // failing, so a stale `music.trackFilename` pointer can't suppress dialogue.
   const usableMusic = musicPath && existsSync(musicPath) ? musicPath : null;
 
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) return { ok: false, reason: 'ffmpeg not on PATH' };
-
   // Preserve the stitched clip's own soundtrack (LTX-2 audio-to-video) by
   // mixing 0:a in, ducked under VO. Gate on hasAudioStream: referencing [0:a]
   // in the filter graph against a silent AI-gen clip would abort the whole
@@ -345,13 +350,15 @@ export async function muxVoLines(inputVideoPath, { voLines = [], musicPath = nul
   const clipAudio = await hasAudioStream(inputVideoPath, {
     signal, onLifecycle: report && (detail => report('audio-mux-input-probe', detail)),
   });
+  const { bin, reason } = await findVoiceMixFfmpeg(placed, clipAudio || usableMusic);
+  if (!bin) return { ok: false, reason: reason ?? 'ffmpeg not on PATH' };
 
   const tmpOut = `${inputVideoPath}.vomux.${randomUUID()}.mp4`;
   const args = buildVoMuxArgs({ inputVideoPath, voLines: placed, musicPath: usableMusic, musicGain, duck, clipAudio, targetSamples, outPath: tmpOut });
 
   report?.('audio-mux-encode');
   const result = await runFfmpegProcess({
-    bin: ffmpeg, args, signal, onLifecycle: report && (detail => report('audio-mux-encode', detail)),
+    bin, args, signal, onLifecycle: report && (detail => report('audio-mux-encode', detail)),
   });
   if (!result.ok) {
     await unlink(tmpOut).catch(() => {});
@@ -544,8 +551,8 @@ export async function muxCueBed(inputVideoPath, { cues = [], voLines = [], music
     l?.path && existsSync(l.path) && isPlacedOffset(l.offsetSec)
   ));
 
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) return { ok: false, reason: 'ffmpeg not on PATH' };
+  const { bin, reason } = await findVoiceMixFfmpeg(placedVo, true);
+  if (!bin) return { ok: false, reason: reason ?? 'ffmpeg not on PATH' };
 
   // Preserve the clip's own soundtrack whenever it has one — the design's
   // 'generated' row keeps clip audio (mixed under the cues with no VO, ducked
@@ -557,7 +564,7 @@ export async function muxCueBed(inputVideoPath, { cues = [], voLines = [], music
   const tmpOut = `${inputVideoPath}.cuemux.${randomUUID()}.mp4`;
   const args = buildCueMuxArgs({ inputVideoPath, cues: placedCues, voLines: placedVo, musicGain, duck, clipAudio, targetSamples, outPath: tmpOut });
 
-  const result = await runFfmpegProcess({ bin: ffmpeg, args, signal });
+  const result = await runFfmpegProcess({ bin, args, signal });
   if (!result.ok) {
     await unlink(tmpOut).catch(() => {});
     return result;
