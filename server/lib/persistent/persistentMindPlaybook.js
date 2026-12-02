@@ -58,7 +58,7 @@ Each wake, prefer this loop over idle chatter:
 
 4) INVENT / IMPROVE — Propose or start the smallest safe improvement via eidoverse tools, a typed CoS task, a Create-suite idea, or a precise product note. File-changing / consequential work only via typed CoS tasks; never claim side effects that did not happen.
 
-Self-directed wakes must produce a concrete observation, question, or next step — not filler.`;
+If there is no useful change or action, close the wake quietly rather than repeating the last update.`;
 
 /**
  * Maturity-aware phase templates (issue #7458). Chosen each wake from world

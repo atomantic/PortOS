@@ -1148,6 +1148,16 @@ it('completes a self-directed turn with a public working note and null reply', a
   expect(Date.parse(result.selfWake.notBefore) - Date.now()).toBeLessThanOrEqual(60 * 60_000);
 });
 
+it('settles an uneventful self-wake without a reply, memory, or extra wake', async () => {
+  mock.runPrompt.mockResolvedValueOnce({ text: '{}' });
+  const result = await createPersistentMindTurnAdapter().run({ ...profile,
+    turnId: 'quiet-wake', wake: { kind: 'self', reason: 'Recheck an unchanged warning' }, context: { text: 'Continuity' } });
+  expect(result.events).toEqual([]);
+  expect(result.selfWake).toBeNull();
+  expect(mock.runPrompt).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(mock.runPrompt.mock.calls[0][0])).toContain('The normal cadence continues without requesting another wake');
+});
+
 // A 16K local window: the dispatch gate allows window − local reserve
 // (16,384 − 2,048) chars/4 tokens. On 2026-10-01 a qwen3:8b wake ran round 0
 // at 15,043 tokens and round 1 at 15,730, then round 2 was refused mid-wake at
