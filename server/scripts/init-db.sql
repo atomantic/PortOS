@@ -1503,6 +1503,19 @@ ALTER TABLE music_video_projects
       ADD COLUMN IF NOT EXISTS page_updated_at JSONB GENERATED ALWAYS AS (data->'updatedAt') STORED,
       ADD COLUMN IF NOT EXISTS page_status TEXT GENERATED ALWAYS AS (data->>'status') STORED;
 
+ALTER TABLE music_video_projects
+      ADD COLUMN IF NOT EXISTS page_version JSONB GENERATED ALWAYS AS (data->'version') STORED,
+      ADD COLUMN IF NOT EXISTS page_root_project_id TEXT GENERATED ALWAYS AS (data->>'rootProjectId') STORED,
+      ADD COLUMN IF NOT EXISTS page_parent_project_id TEXT GENERATED ALWAYS AS (data->>'parentProjectId') STORED,
+      ADD COLUMN IF NOT EXISTS page_track_id TEXT GENERATED ALWAYS AS (data->>'trackId') STORED,
+      ADD COLUMN IF NOT EXISTS page_uploaded_audio_filename TEXT GENERATED ALWAYS AS (data->>'uploadedAudioFilename') STORED,
+      ADD COLUMN IF NOT EXISTS page_completion JSONB GENERATED ALWAYS AS (data->'completion') STORED,
+      ADD COLUMN IF NOT EXISTS page_render_history_key JSONB GENERATED ALWAYS AS (data->'renderHistoryId') STORED,
+      ADD COLUMN IF NOT EXISTS page_needs_completion_check BOOLEAN GENERATED ALWAYS AS (
+        (NULLIF(data->>'renderHistoryId', '') IS NOT NULL AND jsonb_typeof(data->'renderDependencies') = 'object')
+        OR data#>>'{composition,mode}' = 'blender'
+      ) STORED;
+
 CREATE INDEX IF NOT EXISTS idx_music_video_projects_live_created ON music_video_projects (created_at ASC) WHERE deleted = FALSE;
 
 CREATE TABLE IF NOT EXISTS mood_boards (

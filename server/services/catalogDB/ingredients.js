@@ -11,7 +11,8 @@
  */
 
 import { isDeepStrictEqual } from 'node:util';
-import { query, withTransaction, arrayToPgvector } from '../../lib/db.js';
+import { query, withTransaction, afterTransactionCommit, arrayToPgvector } from '../../lib/db.js';
+import { invalidateProjectCards } from '../musicVideo/projectCardCache.js';
 import { reciprocalRankFusion } from '../../lib/rrfRanking.js';
 import {
   getActiveCatalogType,
@@ -388,6 +389,8 @@ export async function recordIngredientRevision(ingredient, { source = 'user', ac
         )`,
     [ingredient.id, CATALOG_REVISION_RETENTION],
   );
+  if (client) afterTransactionCommit(client, () => invalidateProjectCards());
+  else invalidateProjectCards();
   return rowToRevision(result.rows[0]);
 }
 
@@ -420,6 +423,7 @@ export async function deleteIngredient(id, { hard = false } = {}) {
       [id],
     );
   }
+  invalidateProjectCards();
   return { success: true, id };
 }
 
@@ -447,6 +451,7 @@ export async function reviveDeletedIngredient(id, { type, name, payload = {}, ta
       RETURNING *`,
     [id, type, String(name).trim(), toPgJson(storedPayload), tags || []],
   );
+  if (result.rows.length) invalidateProjectCards();
   return result.rows.length > 0 ? rowToIngredient(result.rows[0]) : null;
 }
 

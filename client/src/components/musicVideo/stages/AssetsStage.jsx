@@ -8,7 +8,7 @@ import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter.jsx';
 import toast from '../../ui/Toast.jsx';
 import { DeleteConfirm, applyPoolDelete, filterPool, poolKey, settlePoolDelete, usedLabel } from '../SceneTakePicker.jsx';
 import { shotNumbers as numberShots } from '../ShotStepper.jsx';
-import { addMusicVideoLibraryMedia, deleteMusicVideoPoolAssets, getMusicVideoMediaPool, importMusicVideoPool, listMusicVideoProjectSummaries, markMusicVideoPoolAssets, searchMusicVideoLibrary, searchMusicVideoMediaPool, selectMusicVideoSceneTake } from '../../../services/apiMusicVideo.js';
+import { addMusicVideoLibraryMedia, deleteMusicVideoPoolAssets, getMusicVideoMediaPool, importMusicVideoPool, listMusicVideoProjectPicker, markMusicVideoPoolAssets, searchMusicVideoLibrary, searchMusicVideoMediaPool, selectMusicVideoSceneTake } from '../../../services/apiMusicVideo.js';
 import { takeImageUrl, takeThumbUrl, takeClipUrl } from '../../../lib/musicVideoTakes.js';
 import { formatCount } from '../../../utils/formatters.js';
 
@@ -174,7 +174,7 @@ export default function AssetsStage({ board }) {
   const [librarySearch, setLibrarySearch] = useState(false);
   const openImport = () => {
     setImporting({ projects: null, fromId: '' });
-    listMusicVideoProjectSummaries({ limit: 100 }, { silent: true })
+    listMusicVideoProjectPicker({ limit: 100 }, { silent: true })
       .then((res) => setImporting((prev) => prev && { ...prev, projects: (res.items || []).filter((p) => p.id !== projectId) }))
       .catch((err) => { setImporting(null); setError(err?.message || 'Could not list the other videos'); });
   };

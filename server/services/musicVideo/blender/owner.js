@@ -4,6 +4,7 @@ import { PATHS } from '../../../lib/paths.js';
 import { blenderShotFrameRange, normalizeBlenderRecord } from '../../../lib/musicVideo/musicVideoBlender.js';
 import { blenderCutEffects, plannedTransitions, sceneCutEffect } from '../../../lib/musicVideo/musicVideoCutEffects.js';
 import { musicVideoEvents } from '../events.js';
+import { invalidateProjectCards } from '../projectCardCache.js';
 import { getBlenderSong } from './song.js';
 import { mirrorBlenderScenes, scenesConflict, unmirroredScenes } from './sceneMirror.js';
 import { blenderRefusal } from '../../film/workspace.js';
@@ -69,6 +70,7 @@ export function musicVideoFilmOwner(id) {
           blender: { ...record, ...change(record), sceneMap: mirrored.sceneMap } } };
       });
     },
+    onFilesChanged() { invalidateProjectCards(id); },
     emit(event) { musicVideoEvents.emit('blender', { projectId: id, ...event }); },
   };
 }

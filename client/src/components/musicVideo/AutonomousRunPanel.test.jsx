@@ -20,7 +20,7 @@ vi.mock('../../services/apiMusicVideo.js', () => ({
   resumeAutonomousMusicVideo: vi.fn(),
   stopAutonomousMusicVideo: vi.fn(),
   cancelAutonomousMusicVideo: vi.fn(),
-  listMusicVideoProjectSummaries: vi.fn(async () => ({ items: [{ id: 'mv-src', name: 'Example Song', trackId: 'track-src' }, { id: 'mv-silent', name: 'No audio yet', trackId: null }] })),
+  listMusicVideoProjectPicker: vi.fn(async () => ({ items: [{ id: 'mv-src', name: 'Example Song', trackId: 'track-src' }, { id: 'mv-silent', name: 'No audio yet', trackId: null }] })),
   listMusicVideoCharacterStyles: vi.fn(async () => [{ id: 'example-style', label: 'Example style', characterName: 'Example Performer', referenceImageId: null }]),
 }));
 vi.mock('../../services/apiMoodBoard.js', () => ({ listMoodBoardNames: vi.fn(async () => [{ id: 'mb-1', name: 'Neon Rain' }]) }));

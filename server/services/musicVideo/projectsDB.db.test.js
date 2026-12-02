@@ -401,33 +401,76 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
 
     const read = vi.spyOn(database, 'query');
     try {
-      const summary = await request(app).get('/api/music-video?summary=1&q=example&statusFilter=completed&limit=1');
-      const progress = await request(app).get('/api/music-video?summary=1&q=example&statusFilter=in-progress&limit=1');
-      const unpaged = await request(app).get('/api/music-video');
+      const list = (path = '') => request(app).get(`/api/music-video${path}`);
+      const summaryUrl = '?summary=1&q=example&statusFilter=completed&limit=1';
+      const progressUrl = '?summary=1&q=example&statusFilter=in-progress&limit=1';
+      const summary = await list(summaryUrl);
+      const progress = await list(progressUrl);
       expect(summary.status).toBe(200);
       expect(progress.status).toBe(200);
-      expect(unpaged.status).toBe(200);
       expect(summary.body).toEqual({ items: [cards[0]], total: 1, limit: 1, offset: 0, nextCursor: null });
       expect(progress.body).toEqual({ items: [cards[1]], total: 1, limit: 1, offset: 0, nextCursor: null });
-      expect(unpaged.body).toEqual(cards);
 
       const results = await Promise.all(read.mock.results.map(result => result.value));
       const reviews = results.flatMap(result => result.rows).flatMap(row => row.data ? [row.data.productionReview] : []);
-      // Two candidate batches, two page hydrations and the unpaged card list.
-      expect(reviews).toHaveLength(8);
-      expect(reviews).toEqual(Array(8).fill({ draft: review.draft, approvals: review.approvals }));
+      expect(reviews).toEqual(Array(3).fill({ draft: review.draft, approvals: review.approvals }));
+
+      const first = await list('?summary=1&limit=1');
+      expect(first.body).toEqual({ items: [cards[1]], total: 2, limit: 1, offset: 0, nextCursor: '1' });
+      read.mockClear();
+      expect((await list('?summary=1&limit=1')).body).toEqual(first.body);
+      expect((await list(summaryUrl)).body).toEqual(summary.body);
+      expect((await list(progressUrl)).body).toEqual(progress.body);
+      expect((await list()).body).toEqual(cards);
+      expect(read.mock.calls).toHaveLength(4);
+      for (const [sql] of read.mock.calls) expect(sql).not.toMatch(/\bdata\b/);
+
+      read.mockClear();
+      const picker = await list('/picker?limit=1');
+      const next = await list(`/picker?limit=1&cursor=${picker.body.nextCursor}`);
+      expect(picker.body).toMatchObject({ total: 2, nextCursor: '1', items: [{ id: stale.id, name: stale.name, uploadedAudioFilename: 'edited.wav' }] });
+      expect(next.body).toMatchObject({ nextCursor: null, items: [{ id: completed.id, name: completed.name }] });
+      expect(picker.body.items[0]).not.toHaveProperty('stage');
+      expect(read.mock.calls).toHaveLength(2);
+      for (const [sql] of read.mock.calls) expect(sql).not.toMatch(/\bdata\b/);
+
+      await db.mutateProjectRecord(stale.id, current => ({ project: { ...current, name: 'Renamed example' } }));
+      read.mockClear();
+      const edited = await list('?summary=1');
+      expect(edited.body.items).toEqual([{ ...cards[1], name: 'Renamed example' }, cards[0]]);
+      const bodyReads = read.mock.calls.filter(([sql]) => /\bdata\b/.test(sql));
+      expect(bodyReads.map(([, params]) => params)).toEqual([[[stale.id]]]);
     } finally {
       read.mockRestore();
     }
 
-    await db.mutateProjectRecord(completed.id, current => ({ project: { ...current, publishKit: {
-      youtubeThumbnail: { pending: { requestId: 'fixture-paint', requestedAt: '2026-01-01T00:00:00Z' } },
-    } } }));
-    const healed = await request(app).get('/api/music-video?summary=1&statusFilter=completed');
-    expect(healed.status).toBe(200);
-    expect(healed.body.items).toEqual([cards[0]]);
+    const [{ __setYoutubeThumbnailDepsForTests }, { __setCoverArtDepsForTests }] = await Promise.all([
+      import('./youtubeThumbnail.js'), import('./coverArt.js'),
+    ]);
+    const jobStatus = vi.fn(async () => 'running');
+    __setYoutubeThumbnailDepsForTests({ jobStatus });
+    __setCoverArtDepsForTests({ jobStatus });
+    try {
+      await db.mutateProjectRecord(completed.id, current => ({ project: { ...current, publishKit: {
+        youtubeThumbnail: { pending: { requestId: 'fixture-paint', jobId: 'thumb-job' } },
+        coverArt: { pending: { requestId: 'fixture-cover', jobId: 'cover-job' } },
+      } } }));
+      const page = () => request(app).get('/api/music-video?summary=1&statusFilter=completed');
+      expect((await page()).body.items).toEqual([cards[0]]);
+      expect((await page()).body.items).toEqual([cards[0]]);
+      expect(jobStatus.mock.calls).toEqual([['thumb-job'], ['cover-job'], ['thumb-job'], ['cover-job']]);
+      jobStatus.mockResolvedValue('failed');
+      const healed = await page();
+      expect(healed.status).toBe(200);
+      expect(healed.body.items).toEqual([cards[0]]);
+    } finally {
+      __setYoutubeThumbnailDepsForTests({});
+      __setCoverArtDepsForTests({});
+    }
     const stored = await db.getProject(completed.id);
-    expect(stored.publishKit.youtubeThumbnail).toMatchObject({ pending: null, lastError: 'interrupted by restart' });
+    for (const artwork of ['youtubeThumbnail', 'coverArt']) {
+      expect(stored.publishKit[artwork]).toMatchObject({ pending: null, lastError: 'interrupted by restart' });
+    }
     expect(stored.productionReview).toEqual(review);
     expect(stored.castAndSets).toEqual(completed.castAndSets);
   });
@@ -468,6 +511,11 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
       return readProjectCompletion(await db.getProject(affectedId), { requireCatalog: true });
     };
     expect(await read()).toBe(true);
+    const { default: router } = await import('../../routes/musicVideo.js');
+    const app = express().use('/api/music-video', router);
+    const cards = async () => (await request(app).get('/api/music-video?summary=1')).body.items;
+    expect(await cards()).toMatchObject([{ id: project.id, isCompleted: true }]);
+    expect(await cards()).toMatchObject([{ id: project.id, isCompleted: true }]);
 
     const observed = [];
     const onChanged = ({ ingredientId }) => {
@@ -488,12 +536,45 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
         expect(observed).toHaveLength(0);
       });
       expect(await Promise.all(observed)).toEqual([false]);
+      expect(await cards()).toMatchObject([{ id: project.id, isCompleted: false }]);
       await catalog.setPortraitMedia(id, 'original.png');
       expect(await Promise.all(observed)).toEqual([false, true]);
+      expect(await cards()).toMatchObject([{ id: project.id, isCompleted: true }]);
     } finally {
       catalogEvents.off('assets-changed', onChanged);
       await query('DELETE FROM music_video_projects WHERE id = $1', [project.id]);
     }
+  });
+
+  it('refreshes a warm card when a render spend entry is recorded', async () => {
+    const [{ default: router }, { recordRenderSpend }] = await Promise.all([
+      import('../../routes/musicVideo.js'), import('./renderSpendStore.js'),
+    ]);
+    const app = express().use('/api/music-video', router);
+    const project = await db.createProject({ name: 'Example spend' });
+    const card = async () => (await request(app).get('/api/music-video?summary=1')).body.items[0];
+    const before = await card();
+    expect(before.spend.spentUsd).toBe(0);
+    expect(await card()).toEqual(before);
+    await recordRenderSpend({ id: 'render:fixture', projectId: project.id,
+      entryKind: 'render', lane: 'fal', source: 'manual', usd: 1.25, at: '2026-01-01T00:00:00Z' });
+    expect(await card()).toMatchObject({ id: project.id, updatedAt: before.updatedAt, spend: { spentUsd: 1.25 } });
+  });
+
+  it('refreshes a warm card when its linked track plays a replacement master', async () => {
+    const [{ default: router }, tracks] = await Promise.all([
+      import('../../routes/musicVideo.js'), import('../tracks/index.js'),
+    ]);
+    const app = express().use('/api/music-video', router);
+    const track = await tracks.createTrack({ title: 'Example track', audioFilename: 'original.wav' });
+    const project = await db.createProject({ name: 'Example with timed audio', trackId: track.id });
+    await db.mutateProjectRecord(project.id, current => ({ project: { ...current, audioAnalysis: { masterFilename: 'original.wav', bpm: 120 } } }));
+    const card = async () => (await request(app).get('/api/music-video?summary=1')).body.items[0];
+    const before = await card();
+    expect(before).not.toHaveProperty('songAudioChange');
+    expect(await card()).toEqual(before);
+    await tracks.updateTrack(track.id, { audioFilename: 'replacement.wav' });
+    expect(await card()).toMatchObject({ id: project.id, updatedAt: before.updatedAt, songAudioChange: { analysisStale: true } });
   });
 
   it('lists live project names without the record bodies', async () => {

@@ -80,8 +80,11 @@ export function createProjectFileStore({ file, kind, idPrefix, logEmoji, logLabe
   async function readProjectsByIds(ids, options, summary = false) {
     const wanted = new Set((ids || []).filter(Boolean));
     if (wanted.size === 0) return [];
-    const all = await readLiveProjects(options, summary);
-    return all.filter((project) => wanted.has(project.id));
+    const selected = (await loadStoredProjects()).filter((project) => wanted.has(project.id) && (options?.includeDeleted || !project.deleted));
+    return selected.map(project => {
+      const record = summary ? omitSummaryFields(project) : project;
+      return logic.afterLoad ? logic.afterLoad(record) : record;
+    });
   }
 
   const getProjectsByIds = (ids, options) => readProjectsByIds(ids, options);

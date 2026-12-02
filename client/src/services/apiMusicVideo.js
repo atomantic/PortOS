@@ -80,6 +80,13 @@ export const listMusicVideoProjectSummaries = ({ cursor, limit, statusFilter, q 
   if (q) query.set('q', q);
   return request(`/music-video?${query}`, options);
 };
+/** Newest-first project identities for pickers that do not render card state. */
+export const listMusicVideoProjectPicker = ({ cursor, limit } = {}, options = {}) => {
+  const query = new URLSearchParams();
+  if (limit != null) query.set('limit', String(limit));
+  if (cursor != null) query.set('cursor', String(cursor));
+  return request(`/music-video/picker?${query}`, options);
+};
 /** Version picker reads only the selected lineage, including siblings outside the project picker page. */
 export async function listMusicVideoProjectVersions(rootId, options = {}) {
   const versions = new Map();
