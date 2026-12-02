@@ -109,6 +109,17 @@ describe('review ticket', () => {
     expect(service.take('example', token, current, target)).toBeNull();
   });
 
+  it('issues a version-bound ticket for managed Grok without consulting npm', async () => {
+    const entry = row();
+    entry.harnessUpdate.managedGrok = true;
+    const read = vi.fn();
+    const service = setup({ snapshot: () => ({ items: [entry] }), read,
+      probe: async () => ({ version: current, managedGrok: true }) });
+    expect(await service.get('example')).toEqual({ state: 'managed-grok', ticket: token });
+    expect(service.take('example', token, current, target)).toMatchObject({ managedGrok: true, candidate: target, identity });
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it('refuses an executable replacement or a ticket that expires during identity verification', async () => {
     let time = 1000;
     let actual = identity;

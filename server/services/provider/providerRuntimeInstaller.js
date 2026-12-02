@@ -341,7 +341,7 @@ async function probeRuntimeStatus(runtime, findCommand, probeCommand, skipRealSp
     // what Homebrew has published. Kind and name only, never the resolved path.
     installChannel: homebrewPackageFor(resolved),
     method: kind,
-    ...(runtime.vendor === 'grok' ? { unified, installUnified: nativeGrok && !unified } : {}),
+    ...(runtime.vendor === 'grok' ? { unified, managedGrok: unified && resolved === managedGrokCommand(), installUnified: nativeGrok && !unified } : {}),
     installable,
     blockedReason,
     docsUrl: runtime.docsUrl,
@@ -573,13 +573,19 @@ export function describeRuntimeInstall(id, action = 'install') {
  * `action` selects install / update / uninstall from the table; an unsupported
  * pairing returns `null` rather than falling back to a different action.
  */
-export function spawnRuntimeInstaller(id, { spawnImpl = spawn, action = 'install', verifiedCommand = null, uninstallTarget = null, detached = !IS_WIN } = {}) {
+export function spawnRuntimeInstaller(id, { spawnImpl = spawn, action = 'install', verifiedCommand = null, verifiedGrokVersion = null, uninstallTarget = null, detached = !IS_WIN } = {}) {
   let invocation = buildRuntimeActionCommand(id, action);
   if (!invocation) return null;
   const runtime = getProviderRuntime(id);
   if (verifiedCommand && (action !== 'update' || !runtime?.selfUpdate || invocation.command !== runtime.command)) throw new Error('Verified command is not valid for this updater');
   const env = safeChildProcessEnv();
-  if (!verifiedCommand && action === 'update' && isManagedGrok(runtime)) {
+  if (verifiedGrokVersion) {
+    if (action !== 'update' || runtime.vendor !== 'grok' || !verifiedCommand || verifiedCommand !== managedGrokCommand()) {
+      throw new Error('The reviewed Grok installation changed.');
+    }
+    invocation = grokInstallerCommand();
+    invocation.args.push(verifiedGrokVersion);
+  } else if (!verifiedCommand && action === 'update' && isManagedGrok(runtime)) {
     invocation = grokInstallerCommand();
   }
   if (action === 'uninstall') {
@@ -595,7 +601,7 @@ export function spawnRuntimeInstaller(id, { spawnImpl = spawn, action = 'install
     ...(env.PORTOS_DATA_ROOT ? { PORTOS_DATA_ROOT: env.PORTOS_DATA_ROOT } : {}),
     HOME: env.HOME,
   } : env;
-  const { command, args } = prepareCliSpawn(verifiedCommand || invocation.command, invocation.args, childEnv);
+  const { command, args } = prepareCliSpawn((!nativeInstaller && verifiedCommand) || invocation.command, invocation.args, childEnv);
   return spawnImpl(command, args, safeChildProcessOptions({
     env: childEnv,
     shell: false,

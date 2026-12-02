@@ -73,21 +73,27 @@ function holdsPreviousNodeRow(previous, { security, unsupported, securityRevisio
   return !securityRevision || compareVersions(securityRevision, previousSecurity) <= 0;
 }
 
-function nodeUpdateRow(node, { latest, outdated, security, unsupported, securityRevision }) {
-  const target = outdated && (!securityRevision || compareVersions(latest, securityRevision) >= 0) ? latest : securityRevision;
+function nodeUpdateRow({ node, releases, canUpdate, job }, { latest, outdated, security, unsupported, securityRevision }) {
+  const candidate = outdated && (!securityRevision || compareVersions(latest, securityRevision) >= 0) ? latest : securityRevision;
+  const offer = candidate ? releases?.offers?.find(({ version }) => version === candidate)
+    : unsupported ? releases?.offers?.[0] : null;
+  const target = offer?.version || candidate;
   const reason = security ? 'Security update' : unsupported ? 'Unsupported runtime' : 'Update available';
   const description = `${reason}: PortOS runs ${node.version}${target ? `; target ${target}` : ''}. Updating Node requires a PortOS restart.`;
-  return row('node', security ? 'Node.js security update needed' : 'Node.js update available', description, UPDATE_LINK,
-    security ? `security:${securityRevision || target}` : `update:${target || node.version}`, security || unsupported ? 'high' : 'normal');
+  return { ...row('node', security ? 'Node.js security update needed' : 'Node.js update available', description, UPDATE_LINK,
+    security ? `security:${securityRevision || target}` : `update:${target || node.version}`, security || unsupported ? 'high' : 'normal'),
+    ...(canUpdate && !job && offer ? { nodeUpdateVersion: offer.version } : {}),
+  };
 }
 
-function reconcileNodeRow(rows, node, releases) {
+function reconcileNodeRow(rows, status) {
+  const { node, releases } = status;
   const evidence = readNodeEvidence(node, releases);
   const previous = rows.get('node');
   if (!evidence.indexVerified && holdsPreviousNodeRow(previous, evidence)) {
     rows.set('node', unknown(previous));
   } else if (evidence.security || evidence.unsupported || evidence.outdated) {
-    const entry = nodeUpdateRow(node, evidence);
+    const entry = nodeUpdateRow(status, evidence);
     rows.set('node', evidence.indexVerified ? entry : unknown(entry));
   } else if (!evidence.indexVerified || evidence.complianceUnknown) {
     setUnknown(rows, 'node', row('node', 'Node.js update status unverified', `PortOS runs ${node.version}; the security and release status could not be verified.`, UPDATE_LINK, 'unverified'));
@@ -146,7 +152,7 @@ function reconcileRuntime(rows, status) {
     return;
   }
   rows.delete('runtime-check');
-  reconcileNodeRow(rows, status.node, status.releases);
+  reconcileNodeRow(rows, status);
   reconcilePm2SyncRow(rows, status.pm2, status.node.version);
   reconcilePm2UpstreamRow(rows, status.pm2);
   reconcilePm2StartupRow(rows, status.startup, status.node.version);
@@ -232,7 +238,8 @@ function reconcileHarnesses(rows, harnesses, removedHarnesses, removalsBeforeRea
         ...row(id, `${harness.label} update available`, `Installed ${harness.version}; latest ${harness.latestVersion}. Review the harness updater before updating.`, link, `${harness.version}:${harness.latestVersion}`),
         required: false,
         harnessUpdate: { id: harness.id, label: harness.label, installedVersion: harness.version,
-          candidateVersion: harness.latestVersion, package: harness.package, updatable: harness.updatable === true },
+          candidateVersion: harness.latestVersion, package: harness.package, updatable: harness.updatable === true,
+          ...(harness.latestVersionSource === 'grok-unified' ? { managedGrok: true } : {}) },
       });
     } else rows.delete(id);
   }

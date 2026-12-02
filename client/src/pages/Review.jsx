@@ -31,6 +31,9 @@ import {
 } from '../services/apiReview.js';
 import { createThread } from '../services/apiBrainThreads.js';
 import { useSocketResource } from '../hooks/useSocketResource';
+import toast from '../components/ui/Toast';
+import { updateNodeRuntime } from '../services/apiSystem.js';
+import { usePortosRestartWatch } from '../hooks/usePortosRestartWatch';
 import { useSingleFlight } from '../hooks/useSingleFlight';
 
 const HARNESS_WARNING_KEY = 'portos-harness-release-warning-days';
@@ -82,6 +85,22 @@ export default function Review() {
   // double-tap can't double-resolve while the request is pending.
   const [resolvingQueueIds, setResolvingQueueIds] = useState(() => new Set());
   const [pendingHarnessUpdate, setPendingHarnessUpdate] = useState(null);
+  const [updatingNode, setUpdatingNode] = useState(false);
+  const { polling: nodeRestarting, captureBaseline } = usePortosRestartWatch({
+    enabled: updatingNode,
+    active: updatingNode,
+    onRestart: () => setUpdatingNode(false),
+    onFailure: ({ message }) => {
+      setUpdatingNode(false);
+      if (message) toast.error(message);
+    },
+  });
+  const runNodeUpdate = useSingleFlight(async (version) => {
+    setUpdatingNode(true);
+    await captureBaseline();
+    const result = await updateNodeRuntime(version).catch(() => null);
+    if (!result || result.restart === false) setUpdatingNode(false);
+  });
   const [harnessWarningDays, setHarnessWarningDays] = useState(() => {
     const stored = Number(safeReadStorage(HARNESS_WARNING_KEY));
     return WARNING_DAYS.includes(stored) ? stored : 0;
@@ -244,6 +263,7 @@ export default function Review() {
 
   return (
     <div className="flex flex-col h-full min-h-0">
+      {(updatingNode || nodeRestarting) && <p role="status" className="rounded border border-port-warning/30 bg-port-warning/10 px-3 py-2 text-sm text-port-warning">Updating Node.js. This page reloads when PortOS is back.</p>}
       <PageHeader
         icon={ClipboardList}
         iconColor="text-white"
@@ -305,8 +325,10 @@ export default function Review() {
                       onTriage={handleQueueTriage}
                       onFeedbackSaved={fetchQueue}
                       onGitHubUpdated={handleGitHubUpdated}
+                      onNodeUpdate={runNodeUpdate}
+                      nodeUpdatePending={updatingNode || nodeRestarting || Boolean(pendingHarnessUpdate)}
                       onHarnessUpdate={setPendingHarnessUpdate}
-                      harnessUpdatePending={Boolean(pendingHarnessUpdate)}
+                      harnessUpdatePending={Boolean(pendingHarnessUpdate) || updatingNode || nodeRestarting}
                       harnessWarningDays={harnessWarningDays}
                       onHarnessWarningDays={saveHarnessWarningDays}
                       actionLink={`/review/${encodeURIComponent(item.id)}?view=${actionView}`}

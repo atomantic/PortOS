@@ -275,6 +275,8 @@ export default function ActionQueueRow({
   onTriage,
   onFeedbackSaved,
   onGitHubUpdated,
+  onNodeUpdate,
+  nodeUpdatePending,
   onHarnessUpdate,
   harnessUpdatePending,
   harnessWarningDays,
@@ -375,6 +377,12 @@ export default function ActionQueueRow({
         </div>
       )}
       <div className="col-span-2 flex min-w-0 items-center gap-2 flex-wrap border-t border-port-border/50 pt-2 sm:col-start-2 sm:col-span-1 [&_button]:min-h-[44px] [&_select]:min-h-[44px]">
+        {item.source === 'updates' && item.nodeUpdateVersion && !item.unverified && onNodeUpdate && (
+          <button type="button" onClick={() => onNodeUpdate(item.nodeUpdateVersion)} disabled={resolving || nodeUpdatePending}
+            className="rounded border border-port-accent/30 px-3 py-2 text-xs text-port-accent hover:bg-port-accent/10 disabled:opacity-40">
+            Update Node.js to {item.nodeUpdateVersion} and restart
+          </button>
+        )}
         {item.source === 'updates' && item.harnessUpdate?.updatable && !item.unverified && onHarnessUpdate && <HarnessUpdateControl
           harness={item.harnessUpdate} warningDays={harnessWarningDays} onWarningDays={onHarnessWarningDays} onUpdate={onHarnessUpdate} disabled={resolving || harnessUpdatePending} />}
         <QueueInvestigation item={item} />
