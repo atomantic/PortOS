@@ -149,11 +149,14 @@ Dispatch the hosted enforcement pass with
    use workflow dispatch on the intended ref. `[skip ci]` applies to pushes.
    PR checks still run.
 
-`main-health.yml` opens or updates one alert with failing jobs, a run link and
-the merge range since the nearest recorded green run. The most recent
-conclusive run attempt governs. Cancellation and capacity-only failures
-leave the alert open. Bisect the reported range with the failing suite if
-several merges are candidates.
+`main-health.yml` requests a failed-job rerun on the first red attempt and
+records the failures in the step summary. A failed rerun request or another
+red attempt opens an alert with failing jobs, a run link and the merge range
+since the nearest recorded green run. A red attempt updates any existing
+alert immediately. A conclusive green run closes the alert. A green rerun
+with no open alert names the first-attempt failures in its summary.
+Cancellation and capacity-only failures leave the alert unchanged. Bisect
+the reported range with the failing suite if several merges are candidates.
 
 ### Release Dependabot CI after review
 
