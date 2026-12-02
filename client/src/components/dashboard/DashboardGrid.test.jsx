@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 
 // Capture completed drops while preserving the real arrayMove implementation.
 const dndState = { onDragEnd: null };
@@ -340,6 +340,58 @@ describe('DashboardGrid mobile reorder', () => {
 
 describe('DashboardGrid desktop', () => {
   beforeEach(() => { mockWidth = 1200; });
+
+  it('waits for real-width height measurements and a frame before enabling transitions', () => {
+    let reportWidth;
+    let frame;
+    const measure = vi.fn(() => 0);
+    vi.spyOn(FakeResizeObserver.prototype, 'observe').mockImplementation(function observe(node) {
+      if (!node.closest('[data-widget-id]')) reportWidth = this.callback;
+      else this.callback();
+    });
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frame = callback;
+      return 1;
+    });
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+      configurable: true,
+      get: measure,
+    });
+    const transition = 'transition-[left,top,width,height]';
+    const item = { ...THREE[0], w: 5 };
+
+    try {
+      renderGrid([item]);
+      expect(cellFor('a').style.width).toBe('64px');
+      expect(cellFor('a').classList.contains(transition)).toBe(false);
+      expect(measure).not.toHaveBeenCalled();
+      expect(frame).toBeUndefined();
+
+      act(() => reportWidth([{ contentRect: { width: 1200 } }]));
+      expect(cellFor('a').style.width).not.toBe('64px');
+      expect(measure).toHaveBeenCalled();
+      // Arrange mode applies its handle-height floor to a measured zero.
+      expect(cellFor('a').style.height).toBe('48px');
+      expect(cellFor('a').classList.contains(transition)).toBe(false);
+
+      act(() => frame());
+      expect(cellFor('a').classList.contains(transition)).toBe(true);
+      const width = cellFor('a').style.width;
+      act(() => reportWidth([{ contentRect: { width: 1000 } }]));
+      expect(cellFor('a').style.width).not.toBe(width);
+      expect(cellFor('a').classList.contains(transition)).toBe(true);
+
+      for (const label of ['Move a', 'Resize a']) {
+        const handle = screen.getByLabelText(label);
+        fireEvent.keyDown(handle, { key: 'Enter' });
+        expect(cellFor('a').classList.contains(transition)).toBe(false);
+        fireEvent.keyDown(handle, { key: 'Escape' });
+        expect(cellFor('a').classList.contains(transition)).toBe(true);
+      }
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
 
   it('keeps the move/resize handles and hides the reorder handle', () => {
     renderGrid();

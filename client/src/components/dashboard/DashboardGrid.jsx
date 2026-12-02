@@ -467,7 +467,7 @@ export function readingOrderIds(grid) {
 // `renderItem` for all ~12 widgets to move one card.
 const GridCell = memo(function GridCell({
   item, isMobile, editable, sortable, left, top, width, height, autoHeight, isGridDragging,
-  suppressTransition, onStartGridDrag, onHandleKeyDown, onHandleBlur, grabbedKind,
+  widthKnown, suppressTransition, onStartGridDrag, onHandleKeyDown, onHandleBlur, grabbedKind,
   onClearFixedHeight, onMeasure, renderItem,
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -475,9 +475,11 @@ const GridCell = memo(function GridCell({
     disabled: !sortable,
   });
   const measureRef = useRef(null);
+  const shouldMeasure = widthKnown && !isMobile && !item.fixedH;
 
   // Two sources report this widget's natural height so the parent can pack
-  // around it. Both skip the same two cases:
+  // around it. Both skip the same cases:
+  //  - before the container width is known, when the cell uses placeholder geometry;
   //  - mobile, where the single-column stack measures at a totally different
   //    width and those numbers would be wrong for the desktop pack;
   //  - pinned, where the measured node is stretched to the declared height, so
@@ -495,7 +497,7 @@ const GridCell = memo(function GridCell({
   // cell costs one read and one comparison.
   useLayoutEffect(() => {
     const node = measureRef.current;
-    if (node && !isMobile && !item.fixedH) onMeasure(item.id, node.offsetHeight);
+    if (node && shouldMeasure) onMeasure(item.id, node.offsetHeight);
   });
 
   // (2) The observer covers what the commit pass can't see: growth with no
@@ -510,14 +512,14 @@ const GridCell = memo(function GridCell({
   // shorter than its content and the one below it sits on top.
   useEffect(() => {
     const node = measureRef.current;
-    if (!node || isMobile || item.fixedH) return undefined;
+    if (!node || !shouldMeasure) return undefined;
     // 0 is published like any other height — a widget that renders nothing
     // should occupy nothing. `itemHeightPx` keys on presence, so this is what
     // tells it apart from "not measured yet".
     const ro = new ResizeObserver(() => onMeasure(item.id, node.offsetHeight));
     ro.observe(node);
     return () => ro.disconnect();
-  }, [isMobile, item.fixedH, item.id, onMeasure]);
+  }, [shouldMeasure, item.id, onMeasure]);
 
   // Memoized so a cell that merely MOVED doesn't re-render its widget: every
   // measurement anywhere in the grid repacks, and without this each repack
@@ -584,6 +586,7 @@ const GridCell = memo(function GridCell({
 
 export default function DashboardGrid({ items, editable, onChange, onLayoutModeChange, renderItem }) {
   const [containerRef, containerWidth] = useContainerWidth();
+  const widthKnown = containerWidth > 0;
   // Drag state lives outside React when active to avoid a setState on every
   // pointermove (would spam re-renders of every widget). React only learns
   // about the new ghost when we call setDrag, throttled by RAF.
@@ -599,6 +602,7 @@ export default function DashboardGrid({ items, editable, onChange, onLayoutModeC
   const [drag, setDrag] = useState(null);
   // Measured natural heights, px, keyed by widget id.
   const [heights, setHeights] = useState({});
+  const [transitionsReady, setTransitionsReady] = useState(false);
   // What the grid's live region currently says. Only the keyboard gesture
   // writes it: a pointer drag is already visible to the person doing it, and
   // narrating 60 snaps a second would flood the speech queue.
@@ -608,7 +612,7 @@ export default function DashboardGrid({ items, editable, onChange, onLayoutModeC
     setHeights((prev) => (prev[id] === px ? prev : { ...prev, [id]: px }));
   }, []);
 
-  const isMobile = containerWidth > 0 && containerWidth < MOBILE_BREAKPOINT_PX;
+  const isMobile = widthKnown && containerWidth < MOBILE_BREAKPOINT_PX;
   // The mobile/desktop seam is measured off the CONTAINER, so a caller that
   // wants to describe the active affordance has to be told — a CSS `sm:`
   // breakpoint reads the viewport and disagrees on a padded page.
@@ -655,16 +659,14 @@ export default function DashboardGrid({ items, editable, onChange, onLayoutModeC
     return bottom;
   }, [rects]);
 
-  // Until every auto cell has reported a height, the pack is still running on
-  // declared-row fallbacks — animating the correction would make every page
-  // load open with a 150ms shuffle. Cells snap into place instead, and the
-  // transition switches on for genuine edits afterwards.
-  const settled = useMemo(
-    // Presence again, not truthiness — a legitimately 0-tall widget has
-    // reported, and gating on `> 0` would latch the transition off forever.
-    () => ordered.every((it) => it.fixedH || it.id in heights),
-    [ordered, heights]
-  );
+  // A measured height of 0 counts. Keep the initial pack transition-free
+  // through the first frame with both the real width and measured heights.
+  const settled = widthKnown && !isMobile && ordered.every((it) => it.fixedH || it.id in heights);
+  useEffect(() => {
+    if (transitionsReady || !settled) return undefined;
+    const frame = requestAnimationFrame(() => setTransitionsReady(true));
+    return () => cancelAnimationFrame(frame);
+  }, [settled, transitionsReady]);
 
   // Freeze everything a gesture reasons about, whatever started it. The ghost
   // has to begin exactly where the card is DRAWN (grabbing the resize handle
@@ -960,7 +962,8 @@ export default function DashboardGrid({ items, editable, onChange, onLayoutModeC
                 height={rect?.height ?? rowsToPx(item.h)}
                 autoHeight={!pinned}
                 isGridDragging={!isMobile && dragged}
-                suppressTransition={Boolean(drag) || !settled}
+                widthKnown={widthKnown}
+                suppressTransition={Boolean(drag) || !transitionsReady}
                 onStartGridDrag={startDrag}
                 onHandleKeyDown={handleKeyDown}
                 onHandleBlur={handleBlur}
