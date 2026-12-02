@@ -30,14 +30,22 @@ describe('execution options at dispatch', () => {
     expect(buildCliArgs(prepared.provider).join(' ')).not.toContain('service_tier');
   });
 
-  it.each(['cli', 'tui'])('carries task Fast independently of effort into verified %s argv', async (type) => {
-    const selected = applyTaskGenerationOverrides({ ...provider, type }, { effort: 'high', executionOptions: { serviceTier: 'fast' } });
+  it.each([
+    ['cli', 'fast', 'fast_mode'],
+    ['tui', 'fast', 'fast_mode'],
+    ['cli', 'ultrafast', 'ultrafast_mode'],
+    ['tui', 'ultrafast', 'ultrafast_mode'],
+  ])('carries a %s task’s %s speed independently of effort into verified argv', async (type, speed, feature) => {
+    probeCodexModelsViaAppServer.mockResolvedValue({
+      accountType: 'chatgpt', config: {}, models: [{ id: model, serviceTiers: [{ id: 'priority' }, { id: 'ultrafast' }] }],
+    });
+    const selected = applyTaskGenerationOverrides({ ...provider, type }, { effort: 'high', executionOptions: { serviceTier: speed } });
     const prepared = await prepareExecutionOptions(selected, model);
     const args = type === 'cli' ? buildCliArgs(prepared.provider) : buildTuiInvocation(prepared.provider, model).args;
-    expect(args.filter((arg) => arg === 'service_tier="fast"')).toHaveLength(1);
-    expect(args).toContain('features.fast_mode=true');
+    expect(args.filter((arg) => arg.startsWith('service_tier='))).toEqual([`service_tier="${speed}"`]);
+    expect(args).toContain(`features.${feature}=true`);
     expect(args.join(' ')).toContain('model_reasoning_effort=high');
-    expect(prepared.attribution).toMatchObject({ requested: { serviceTier: 'fast' }, effective: {}, confirmation: 'requested/unconfirmed' });
+    expect(prepared.attribution).toMatchObject({ requested: { serviceTier: speed }, effective: {}, confirmation: 'requested/unconfirmed' });
     expect(provider.executionOptions).toBeUndefined();
   });
 
@@ -142,6 +150,24 @@ describe('execution options at dispatch', () => {
     }
   });
 
+  it('checks Ultrafast availability separately from Fast and honors managed requirements', async () => {
+    const details = {
+      accountType: 'chatgpt', config: {}, models: [{ id: model, serviceTiers: [{ id: 'priority' }, { id: 'ultrafast' }] }],
+    };
+    probeCodexModelsViaAppServer.mockResolvedValue(details);
+    const options = () => getExecutionOptionCapabilities(provider, model, { fresh: true });
+    expect((await options()).options[0].values).toEqual(['standard', 'fast', 'ultrafast']);
+    probeCodexModelsViaAppServer.mockResolvedValue({
+      ...details, requirements: { featureRequirements: { fast_mode: false } },
+    });
+    expect((await options()).options[0].values).toEqual(['standard', 'ultrafast']);
+    probeCodexModelsViaAppServer.mockResolvedValue({
+      ...details, requirements: { featureRequirements: { ultrafast_mode: false } },
+    });
+    expect((await options()).options[0].values).toEqual(['standard', 'fast']);
+    await expect(prepareExecutionOptions(provider, model, { serviceTier: 'ultrafast' })).rejects.toThrow('unsupported');
+  });
+
   it('does not treat an old runtime or unadvertised model as Fast capable', async () => {
     probeCodexModelsViaAppServer.mockResolvedValue({ accountType: 'chatgpt', config: {}, models: [{ id: model }] });
     await expect(prepareExecutionOptions(provider, model, { serviceTier: 'fast' })).rejects.toThrow('did not advertise');
@@ -163,6 +189,14 @@ describe('grok execution speed', () => {
 
   beforeEach(() => {
     probeGrokModelCatalog.mockResolvedValue(catalog);
+  });
+
+  it('keeps Ultrafast unavailable on Grok at selection and launch', async () => {
+    const executionOptions = { serviceTier: 'ultrafast' };
+    const capabilities = await getExecutionOptionCapabilities(grokProvider, grokModel, { fresh: true });
+    expect(capabilities.options[0].values).toEqual(['standard', 'fast']);
+    await expect(prepareExecutionOptions(grokProvider, grokModel, executionOptions)).rejects.toThrow('unsupported');
+    expect(() => buildCliArgs({ ...grokProvider, executionOptions })).toThrow('Unsupported Grok execution speed');
   });
 
   it('does not probe or rewrite argv when speed is unset', async () => {
