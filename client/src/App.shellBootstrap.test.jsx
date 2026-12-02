@@ -99,7 +99,7 @@ it('keeps cold shell requests bounded and isolates bell and rail updates from th
   expect(screen.getByRole('heading', { name: '/review' })).toBeInTheDocument();
   const sidebar = within(document.getElementById('app-sidebar'));
   // The collapsed rail loads the three names only when the Create flyout opens.
-  await act(async () => fireEvent.mouseEnter(sidebar.getByRole('button', { name: 'Create', exact: true }).parentElement));
+  await act(async () => fireEvent.mouseEnter(sidebar.getByRole('link', { name: 'Create', exact: true }).parentElement));
   expect(readShellCalls()).toEqual([...shellReads, '/api/shell/bootstrap'].sort());
 
   vi.useFakeTimers();
@@ -133,7 +133,7 @@ it('keeps cold shell requests bounded and isolates bell and rail updates from th
   fireEvent.click(sidebar.getByRole('button', { name: /Notifications/ }));
   expect(screen.getByRole('button', { name: /^Unread: Example notification/ })).toBeInTheDocument();
 
-  await act(async () => fireEvent.mouseEnter(sidebar.getByRole('button', { name: 'Apps', exact: true }).parentElement));
+  await act(async () => fireEvent.mouseEnter(sidebar.getByRole('link', { name: 'Apps', exact: true }).parentElement));
   const flyout = within(screen.getByRole('navigation', { name: 'Apps pages' }));
   expect(flyout.getByRole('link', { name: 'Example application' })).toHaveAttribute('href', '/apps/example');
   expect(mock.pageRender).toHaveBeenCalledTimes(renderCount);

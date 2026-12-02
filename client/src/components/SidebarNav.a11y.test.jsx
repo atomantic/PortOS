@@ -78,7 +78,7 @@ describe('SidebarNav accessibility', () => {
     unmount();
 
     renderRail();
-    act(() => screen.getByRole('button', { name: section, exact: true }).focus());
+    act(() => screen.getByRole('link', { name: section, exact: true }).focus());
     const flyout = screen.getByRole('navigation', { name: `${section} pages` });
     names.forEach((name) => {
       const list = within(flyout).getByRole('list', { name });
@@ -90,7 +90,7 @@ describe('SidebarNav accessibility', () => {
   describe('collapsed rail flyout keyboard access', () => {
     const findSectionTrigger = () => {
       const nav = screen.getByRole('navigation', { name: 'Primary navigation' });
-      const trigger = within(nav).getAllByRole('button').find(b => b.hasAttribute('aria-controls') === false && b.getAttribute('aria-expanded') === 'false');
+      const trigger = within(nav).getAllByRole('link', { expanded: false }).find(link => !link.hasAttribute('aria-controls'));
       expect(trigger).toBeTruthy();
       return trigger;
     };

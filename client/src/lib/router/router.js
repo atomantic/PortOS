@@ -7,7 +7,7 @@
 // moved the URL by the time popstate fires, so it is undone with
 // `history.go(-delta)` and redone on `proceed()` once that revert lands.
 
-import { createBrowserHistory, createLocation, createMemoryHistory, NavigationType, rejectExternalNavigation } from './history.js';
+import { createBrowserHistory, createLocation, createMemoryHistory, createPath, NavigationType, rejectExternalNavigation } from './history.js';
 import { getResolveToMatches, matchRoutes, resolveTo } from './matching.js';
 
 export const IDLE_BLOCKER = Object.freeze({ state: 'unblocked', proceed: undefined, reset: undefined, location: undefined });
@@ -80,7 +80,10 @@ export function createRouter({ history, routes = null }) {
     let nextLocation = createLocation(currentLocation, path, opts.state);
     nextLocation = { ...nextLocation, ...history.encodeLocation(nextLocation) };
     rejectExternalNavigation(to, nextLocation, history);
-    const historyAction = opts.replace === true ? NavigationType.Replace : NavigationType.Push;
+    const replace = opts.replace === undefined
+      ? createPath(currentLocation) === createPath(nextLocation)
+      : opts.replace === true;
+    const historyAction = replace ? NavigationType.Replace : NavigationType.Push;
     const key = blockingKey({ currentLocation, nextLocation, historyAction });
     if (key) {
       setBlocker(key, {
