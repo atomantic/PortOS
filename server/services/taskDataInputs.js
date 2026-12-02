@@ -19,7 +19,7 @@ import { isAuditTaskType, normalizeAuditTaskType } from '../lib/auditCatalog.js'
 import { MAX_AUDIT_SLICE_CHARS, QUALITY_HEALTHY_THRESHOLD } from '../lib/auditDomains.js';
 import { describeLaneFlag, laneHealthFor } from '../lib/laneHealth.js';
 import { resolveForgeTokenEnv } from './forgeAuth.js';
-import { classifyGhProbe, execGh, ghRemedy } from './github.js';
+import { classifyGhProbe, execGh, ghRemedy } from './github/github.js';
 import { execGlabJson } from './gitlab.js';
 
 const MAX_DOCUMENT_FILES = 3;

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const ensureForgeReachableMock = vi.fn(async () => ({ ok: true, status: 'ok', detail: null, remedy: null }));
 const resolveForgeForRepoMock = vi.fn(async () => ({ cli: 'gh', env: process.env, account: null }));
-vi.mock('./github.js', () => ({
+vi.mock('./github/github.js', () => ({
   execGh: vi.fn(async () => '[]'),
   ensureForgeReachable: (...args) => ensureForgeReachableMock(...args),
 }));
@@ -24,7 +24,7 @@ vi.mock('../lib/fileUtils.js', () => ({
 
 import { homedir } from 'os';
 import { fileForgeIssue, listAppIssues, markAppIssueClaimed, prepareAppIssueClaim, probeForgeReachability, releaseAppIssueClaim, scrubForgeIssueText } from './appIssues.js';
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import { execGlab, execGlabJson } from './gitlab.js';
 import { getOriginInfo, readOriginRemoteUrl } from '../lib/gitRemote.js';
 

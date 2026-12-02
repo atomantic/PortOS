@@ -18,7 +18,7 @@ vi.mock('../services/codeReview.js', () => ({
 }))
 
 const execGhMock = vi.hoisted(() => vi.fn())
-vi.mock('../services/github.js', () => ({ execGh: (...args) => execGhMock(...args) }))
+vi.mock('../services/github/github.js', () => ({ execGh: (...args) => execGhMock(...args) }))
 
 vi.mock('../services/settings.js', () => ({
   getSettings: vi.fn(),

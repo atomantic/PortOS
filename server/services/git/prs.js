@@ -13,7 +13,7 @@ async function execForgeCli(cli, args, dir, env) {
     const { execGlab } = await import('../gitlab.js');
     return execGlab(args, dir, undefined, { env, rejectOnError: true });
   }
-  const { execGh } = await import('../github.js');
+  const { execGh } = await import('../github/github.js');
   return execGh(args, undefined, { cwd: dir, env });
 }
 
@@ -129,7 +129,7 @@ async function deleteVerifiedMergedHead(dir, merged, { expectedHeadSha, host, pr
       || PROTECTED_BRANCHES.includes(branch) || branch === merged.baseRefName) {
     return retain('protected-or-unknown-source');
   }
-  const { execGh } = await import('../github.js');
+  const { execGh } = await import('../github/github.js');
   const repository = await execGh(['repo', 'view', `${target.host}/${target.owner}/${target.repo}`, '--json', 'defaultBranchRef'],
     undefined, { cwd: dir, env }).then(value => safeJSONParse(value, null), () => null);
   const defaultBranch = repository?.defaultBranchRef?.name;

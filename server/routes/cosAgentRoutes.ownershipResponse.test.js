@@ -43,7 +43,7 @@ vi.mock('../services/worktreeManager.js', async (importOriginal) => ({
   ...await importOriginal(),
   listWorktrees: async () => [{ branch: 'refs/heads/claim/issue-101', path: '/synthetic/repo/worktree' }],
 }));
-vi.mock('../services/github.js', () => ({
+vi.mock('../services/github/github.js', () => ({
   execGh: vi.fn(), ensureForgeReachable: vi.fn(),
   getIssueDispatchHint: async () => ({ status: 'unavailable', model: null, effort: null }),
 }));

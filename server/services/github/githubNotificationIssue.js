@@ -1,13 +1,13 @@
-import { query } from '../lib/db.js';
-import { ServerError } from '../lib/errorHandler.js';
-import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
-import { getSlashdoWorkflow } from '../lib/slashdoCatalog.js';
-import { notificationAgentAccountBinding } from '../lib/githubNotificationTriage.js';
-import { notificationIssueClaimTarget } from '../lib/githubNotificationIssue.js';
+import { query } from '../../lib/db.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
+import { getSlashdoWorkflow } from '../../lib/slashdoCatalog.js';
+import { notificationAgentAccountBinding } from '../../lib/githubNotificationTriage.js';
+import { notificationIssueClaimTarget } from '../../lib/githubNotificationIssue.js';
 import { githubReviewAccountSelector } from './githubAccounts.js';
 import { requireAccountEnv } from './githubNotifications.js';
 import { managedAppsByRepoKey, threadDiscussionVouched } from './githubNotificationTriage.js';
-import { buildManualClaimTask } from './cos/manualClaimTask.js';
+import { buildManualClaimTask } from '../cos/manualClaimTask.js';
 
 const queue = createKeyCachedQueue();
 const refused = message => new ServerError(message, { status: 409, code: 'GITHUB_ISSUE_CLAIM_REFUSED' });
@@ -30,7 +30,7 @@ export async function claimNotificationIssue(account, threadId, pin) {
     const shape = await buildManualClaimTask(app, getSlashdoWorkflow('next'), { target: String(target.number) }, {
       expectedGithubIssue: { ...target, login: selector.login },
     });
-    const { addTask } = await import('./cos/cosTaskStore.js');
+    const { addTask } = await import('../cos/cosTaskStore.js');
     const task = await addTask({
       description: shape.description,
       app: app.id,

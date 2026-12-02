@@ -25,7 +25,7 @@ const resolveAppForgeTarget = vi.fn();
 const searchIssues = vi.fn();
 const createTicket = vi.fn();
 
-vi.mock('./github.js', () => ({ execGh, ensureForgeReachable }));
+vi.mock('./github/github.js', () => ({ execGh, ensureForgeReachable }));
 vi.mock('./gitlab.js', () => ({ execGlab, execGlabJson }));
 vi.mock('./forgeExecOptions.js', () => ({
   resolveForgeExecOptions: async (repoPath) => ({ cwd: repoPath || undefined, env: { GH_TOKEN: 'synthetic' }, customEnv: null }),

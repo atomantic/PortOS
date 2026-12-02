@@ -1,7 +1,7 @@
 /**
  * Whether an issue's claim reservation (an assignee or the `in-progress` label on an open issue) still stands on GitHub or GitLab, as a tri-state read for the retirement gates.
  */
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import { execGlab } from './gitlab.js';
 import { withGlabJson } from '../lib/glabArgs.js';
 import { githubRepoSpec, resolveRepoForgeTarget } from '../lib/workTracker.js';

@@ -40,7 +40,7 @@
  */
 
 import { execGit } from '../lib/execGit.js';
-import { execGh, ensureForgeReachable } from './github.js';
+import { execGh, ensureForgeReachable } from './github/github.js';
 import { createGithubActorTrust } from './forgeActorTrust.js';
 import { formatUntrustedContent } from '../lib/untrustedContent.js';
 import { execGlab, execGlabJson } from './gitlab.js';

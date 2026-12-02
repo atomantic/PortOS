@@ -10,7 +10,7 @@
  * review-loop follow-up; this service never changes a forge or calls an LLM.
  */
 
-import { execGh, ensureForgeReachable } from './github.js';
+import { execGh, ensureForgeReachable } from './github/github.js';
 import { execGlabJson } from './gitlab.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { resolveAppForgeTarget } from '../lib/workTracker.js';

@@ -42,7 +42,7 @@ async function skillCurator() {
 // Loaded lazily: the inbox pulls in Postgres and the gh client, which this
 // registry must not load at import time. Deterministic, no provider call.
 async function githubNotificationsCheck() {
-  const { describeScheduledCheck, runScheduledNotificationCheck } = await import('../githubNotifications.js')
+  const { describeScheduledCheck, runScheduledNotificationCheck } = await import('../github/githubNotifications.js')
   const results = await runScheduledNotificationCheck()
   const summary = describeScheduledCheck(results)
   console.log(`📬 GitHub notifications check: ${summary}`)

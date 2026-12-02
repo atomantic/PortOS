@@ -7,7 +7,7 @@ registerLateBoundService('agentWorktreeCleanup', () => import('./agent/agentWork
 
 const execGhMock = vi.fn();
 const ensureForgeReachableMock = vi.fn(async () => ({ ok: true, status: 'ok', detail: null, remedy: null }));
-vi.mock('./github.js', () => ({
+vi.mock('./github/github.js', () => ({
   execGh: (...args) => execGhMock(...args),
   ensureForgeReachable: (...args) => ensureForgeReachableMock(...args),
 }));

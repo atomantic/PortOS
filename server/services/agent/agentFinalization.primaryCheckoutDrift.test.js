@@ -23,7 +23,7 @@ vi.mock('../../lib/execGit.js', () => ({
   execGit: vi.fn(async () => ({ stdout: 'claim/issue-3680\n', stderr: '', exitCode: 0 })),
 }));
 
-vi.mock('../github.js', () => ({
+vi.mock('../github/github.js', () => ({
   findPullRequestForBranch: vi.fn(async () => ({ status: 'found', number: 7, url: 'https://example.com/pr/7' })),
   ensureForgeReachable: vi.fn(async () => ({ ok: true, status: 'ok' })),
 }));

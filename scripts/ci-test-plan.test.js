@@ -403,7 +403,7 @@ it('requests DB verification for every shape of suite in the real canonical inve
 });
 
 it('keeps PostgreSQL tests out of ordinary server runner selection and routes them to the DB stage (#13455)', () => {
-  const dbSuite = 'server/services/githubNotifications.db.test.js';
+  const dbSuite = 'server/services/github/githubNotifications.db.test.js';
   const plan = buildCiTestPlan([dbSuite], { trackedFiles: [dbSuite] });
   expect(plan.server.files).not.toContain(dbSuite);
   expect(plan.server.mode).toBe('skip');

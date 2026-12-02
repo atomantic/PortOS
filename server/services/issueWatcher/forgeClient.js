@@ -3,7 +3,7 @@ import { safeJSONParse } from '../../lib/fileUtils.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
 import { MAX_REVIEW_BODY_CHARS } from '../../lib/prReviewReport.js';
 import { githubApiHost, githubRepoSpec } from '../../lib/workTracker.js';
-import { execGh, ensureForgeReachable } from '../github.js';
+import { execGh, ensureForgeReachable } from '../github/github.js';
 import { resolveForgeForRepo } from '../forgeAuth.js';
 import { trimTo } from '../../lib/textUtils.js';
 

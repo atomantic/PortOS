@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mock = vi.hoisted(() => ({ gh: vi.fn(), git: vi.fn(), options: vi.fn() }));
-vi.mock('./github.js', () => ({ execGh: mock.gh }));
+vi.mock('./github/github.js', () => ({ execGh: mock.gh }));
 vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: mock.options }));
 vi.mock('../lib/execGit.js', () => ({ execGit: mock.git }));
 vi.mock('../lib/gitRemote.js', () => ({ getOriginInfo: async () => ({ hasOrigin: true, isGithub: true, host: 'github.com', fullName: 'example/repo' }) }));

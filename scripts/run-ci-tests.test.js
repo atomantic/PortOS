@@ -749,7 +749,7 @@ it('keeps explicit browser selectors with their owner', async () => {
 });
 
 it('keeps explicit DB selectors with the DB runner (#13455)', async () => {
-  const dbTest = 'server/services/githubNotifications.db.test.js';
+  const dbTest = 'server/services/github/githubNotifications.db.test.js';
   const ordinary = 'scripts/example.test.js';
   const { scratch: fixture, repo: root } = await createRunnerSandbox([dbTest, ordinary]);
   const run = ({ files }) => spawnSync(process.execPath, [join(root, 'scripts/run-ci-tests.js'), 'server'], {

@@ -23,7 +23,7 @@
  * agent and no LLM call.
  */
 
-import { execGh, ensureForgeReachable } from './github.js';
+import { execGh, ensureForgeReachable } from './github/github.js';
 import { createGithubActorTrust } from './forgeActorTrust.js';
 import { execGlab, execGlabJson } from './gitlab.js';
 import { withGlabJson } from '../lib/glabArgs.js';

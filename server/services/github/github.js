@@ -1,14 +1,14 @@
-import { hasHealthyAutoMergeRequest } from '../lib/mergeGateContract.js';
-import { spawn } from '../lib/childProcess.js';
-import { isHostShuttingDown } from '../lib/hostShutdown.js';
+import { hasHealthyAutoMergeRequest } from '../../lib/mergeGateContract.js';
+import { spawn } from '../../lib/childProcess.js';
+import { isHostShuttingDown } from '../../lib/hostShutdown.js';
 import { join } from 'path';
-import { atomicWrite, readJSONFile, PATHS, ensureDir, safeJSONParse } from '../lib/fileUtils.js';
-import { withSpawnCwdEnv } from '../lib/spawnCwd.js';
-import { ServerError } from '../lib/errorHandler.js';
-import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { createMutex } from '../lib/asyncMutex.js';
-import { dispatchHintFromLabels } from '../lib/dispatchLabels.js';
-import { isForgeNoAccessMessage, parseForgeMissingScopes } from '../lib/forgeAccessErrors.js';
+import { atomicWrite, readJSONFile, PATHS, ensureDir, safeJSONParse } from '../../lib/fileUtils.js';
+import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
+import { createMutex } from '../../lib/asyncMutex.js';
+import { dispatchHintFromLabels } from '../../lib/dispatchLabels.js';
+import { isForgeNoAccessMessage, parseForgeMissingScopes } from '../../lib/forgeAccessErrors.js';
 
 const DATA_DIR = PATHS.data;
 const REPOS_FILE = join(DATA_DIR, 'github-repos.json');
@@ -131,7 +131,7 @@ let ghAccountedSince = 0;
 function ghCallerLabel() {
   const frames = String(new Error().stack || '').split('\n').slice(1);
   for (const frame of frames) {
-    if (frame.includes('/services/github.js') || frame.includes('\\services\\github.js')) continue;
+    if (frame.includes('/services/github/github.js') || frame.includes('\\services\\github\\github.js')) continue;
     const named = frame.match(/at (?:async )?([^\s(]+) \(/);
     const file = frame.match(/\/(server\/[^:)]+):\d+:\d+/);
     const site = file ? file[1] : null;
@@ -569,7 +569,7 @@ export async function setSecret(name, value) {
     await requireActiveCachedAccount(accountData);
 
     // Secret operations alone need settings; repo reads and sync keep this subtree lazy.
-    const { getSettings, updateSettings } = await import('./settings.js');
+    const { getSettings, updateSettings } = await import('../settings.js');
     // Store value in settings.json (never returned to client)
     const settings = await getSettings();
     const secrets = settings.secrets || {};
@@ -604,7 +604,7 @@ export async function syncSecretToRepos(name) {
 async function syncSecretToReposNow(name) {
   const data = await load();
   const auth = await requireActiveCachedAccount(data);
-  const { getSettings } = await import('./settings.js');
+  const { getSettings } = await import('../settings.js');
   const settings = await getSettings();
   const value = settings.secrets?.[name];
   if (!value) throw new ServerError(`No value stored for secret: ${name}`, { status: 400, code: 'SECRET_NOT_CONFIGURED' });
@@ -1074,7 +1074,7 @@ export async function findPullRequestForBranch(branch, { cwd = null, env = null,
  */
 export async function getPullRequestState(prRef, { cwd = null, env = null } = {}) {
   if (!prRef) return { status: 'unavailable', state: null, detail: 'no PR reference' };
-  const { readPullRequestOutcome } = await import('./prProbe.js');
+  const { readPullRequestOutcome } = await import('../prProbe.js');
   const { view, reason } = await readPullRequestOutcome(prRef, 'state', { cwd, env, timeoutMs: DEFAULT_EXEC_GH_TIMEOUT_MS });
   if (!view) return { status: 'unavailable', state: null, detail: reason };
   const state = typeof view.state === 'string' ? view.state.toUpperCase() : null;

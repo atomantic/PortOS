@@ -2,14 +2,14 @@ import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import express from '../lib/http/index.js';
-import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
-import { request } from '../lib/testHelper.js';
+import express from '../../lib/http/index.js';
+import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+import { request } from '../../lib/testHelper.js';
 
 const TEST_DATA_ROOT = mkdtempSync(join(tmpdir(), 'github-accounts-test-'));
 const ACCOUNTS_FILE = join(TEST_DATA_ROOT, 'github-accounts.json');
 
-vi.mock('../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: TEST_DATA_ROOT }));
+vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: TEST_DATA_ROOT }));
 
 vi.mock('./github.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -23,8 +23,8 @@ vi.mock('./githubNotificationTriage.js', async (importOriginal) => ({
 
 const { execGh } = await import('./github.js');
 const { retriageOpenThreads } = await import('./githubNotificationTriage.js');
-const { errorMiddleware } = await import('../lib/errorHandler.js');
-const { default: githubRoutes } = await import('../routes/github.js');
+const { errorMiddleware } = await import('../../lib/errorHandler.js');
+const { default: githubRoutes } = await import('../../routes/github.js');
 
 function makeApp() {
   const app = express();

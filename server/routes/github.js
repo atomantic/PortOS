@@ -4,12 +4,12 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { githubRepoUpdateSchema, githubSecretSchema, githubAccountCreateSchema, githubAccountUpdateSchema,
   githubNotificationsQuerySchema, githubNotificationsSyncSchema, githubNotificationsClearSchema, githubNotificationMuteSchema, githubNotificationActionSchema, githubDeploymentReviewSchema, GITHUB_NOTIFICATION_THREAD_ID_RE,
   githubNotificationCadenceSchema, githubAuditApplySchema, githubNotificationAgentRunSchema, githubNotificationPullRequestActionSchema } from '../lib/githubValidation.js';
-import * as githubService from '../services/github.js';
-import * as githubAccounts from '../services/githubAccounts.js';
-import * as githubNotifications from '../services/githubNotifications.js';
-import * as githubAudit from '../services/githubNotificationAudit.js';
-import * as githubDeployment from '../services/githubNotificationDeployment.js';
-import { retriageOpenThreads } from '../services/githubNotificationTriage.js';
+import * as githubService from '../services/github/github.js';
+import * as githubAccounts from '../services/github/githubAccounts.js';
+import * as githubNotifications from '../services/github/githubNotifications.js';
+import * as githubAudit from '../services/github/githubNotificationAudit.js';
+import * as githubDeployment from '../services/github/githubNotificationDeployment.js';
+import { retriageOpenThreads } from '../services/github/githubNotificationTriage.js';
 
 const router = express.Router();
 

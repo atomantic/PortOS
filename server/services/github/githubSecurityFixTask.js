@@ -9,9 +9,9 @@
  * the account's host and login, a repo name matching REPO_RE and GHSA ids
  * matching their fixed format. No notification title or body reaches it.
  */
-import { GHSA_RE } from '../lib/githubNotificationParse.js';
-import { notificationAgentAccountBinding } from '../lib/githubNotificationTriage.js';
-import { addTask } from './cos/cosTaskStore.js';
+import { GHSA_RE } from '../../lib/githubNotificationParse.js';
+import { notificationAgentAccountBinding } from '../../lib/githubNotificationTriage.js';
+import { addTask } from '../cos/cosTaskStore.js';
 
 const REPO_RE = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const HOST_RE = /^[A-Za-z0-9.-]{1,253}$/;

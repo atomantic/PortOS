@@ -12,7 +12,7 @@ async function readRequirements(app, base) {
   if (target?.forge !== 'github') return null;
   const options = await resolveForgeExecOptions(app.repoPath, { forgeAccount: app.forgeAccount });
   if (!base) {
-    const { execGh } = await import('../github.js');
+    const { execGh } = await import('../github/github.js');
     base = (await execGh(['repo', 'view', target.repoSpec, '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name'],
       undefined, options)).trim();
   }

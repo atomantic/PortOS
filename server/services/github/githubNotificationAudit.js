@@ -6,16 +6,16 @@
  * applied change is logged with Undo. Accounts can opt in to a monthly report
  * of the same suggestions as a PortOS notification.
  */
-import { query } from '../lib/db.js';
-import { ServerError } from '../lib/errorHandler.js';
-import { AUDIT_WINDOW_DAYS, buildAuditSuggestions } from '../lib/githubNotificationAudit.js';
-import { toPgJson } from '../lib/pgJson.js';
+import { query } from '../../lib/db.js';
+import { ServerError } from '../../lib/errorHandler.js';
+import { AUDIT_WINDOW_DAYS, buildAuditSuggestions } from '../../lib/githubNotificationAudit.js';
+import { toPgJson } from '../../lib/pgJson.js';
 import { execGh } from './github.js';
 import { getAccount, listAccounts, resolveGitHubAccountEnv } from './githubAccounts.js';
-import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { githubNotificationEvents } from './githubNotificationEvents.js';
 import { applyNotificationAction, BULK_GH_CONCURRENCY } from './githubNotifications.js';
-import { replaceByMetadata, removeByMetadata, NOTIFICATION_TYPES, PRIORITY_LEVELS } from './notifications.js';
+import { replaceByMetadata, removeByMetadata, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
 
 const GH_TIMEOUT_MS = 30_000;
 const REPORT_EVERY_MS = AUDIT_WINDOW_DAYS * 24 * 60 * 60 * 1000;

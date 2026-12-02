@@ -24,7 +24,7 @@ vi.mock('../claimDisposition.js', () => claimVerifier);
 vi.mock('../../lib/execGit.js', () => ({
   execGit: vi.fn(async () => ({ stdout: '', stderr: '', exitCode: 0 })),
 }));
-vi.mock('../github.js', () => ({
+vi.mock('../github/github.js', () => ({
   execGh: vi.fn(),
   findPullRequestForBranch: vi.fn(async () => ({ status: 'found', number: 7, url: 'https://example.com/pr/7', body: 'Closes #42' })),
   ensureForgeReachable: vi.fn(async () => ({ ok: true, status: 'ok' })),
@@ -124,7 +124,7 @@ vi.mock('../codeReview.js', async (importOriginal) => ({
 }));
 
 import { execGit } from '../../lib/execGit.js';
-import { execGh, findPullRequestForBranch, getPullRequestState } from '../github.js';
+import { execGh, findPullRequestForBranch, getPullRequestState } from '../github/github.js';
 import { execGlab } from '../gitlab.js';
 import { resolveForgeForRepo } from '../forgeAuth.js';
 import { getAgentRecord, getAgents } from '../cos/cosAgentLifecycle.js';

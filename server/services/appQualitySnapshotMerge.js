@@ -55,7 +55,7 @@ export async function sweepSettledSnapshotCheckouts(app, git, deps) {
   const resolveForge = deps.resolveForgeForRepo || git.resolveForgeForRepo;
   const { cli, env } = await resolveForge(app.repoPath, { forgeAccount: app.forgeAccount || null });
   if (cli !== 'gh') return [];
-  const execGh = deps.execGh || (await import('./github.js')).execGh;
+  const execGh = deps.execGh || (await import('./github/github.js')).execGh;
   const { readPullRequest } = await import('./prProbe.js');
   const settled = new Map();
   const isSettled = async prUrl => {

@@ -82,7 +82,7 @@ import { tryReadFile } from '../../lib/fileUtils.js'
 import { resolveAgentProviderPin } from '../appTaskProviderPin.js'
 import { PROGRAMMATIC_OUTPUT_COMPLETION_HEADING } from '../../lib/agent/agentSentinel.js'
 import { join } from 'path'
-import { ensureForgeReachable } from '../github.js';
+import { ensureForgeReachable } from '../github/github.js';
 
 /**
  * Resolve the per-app LI execution context shared by both hooks: effective

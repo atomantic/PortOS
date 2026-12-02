@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('./github.js', () => ({ execGh: vi.fn() }));
+vi.mock('./github/github.js', () => ({ execGh: vi.fn() }));
 vi.mock('./gitlab.js', () => ({ execGlab: vi.fn() }));
 vi.mock('./forgeExecOptions.js', () => ({
   resolveForgeExecOptions: vi.fn(async () => ({ cwd: '/repo', env: { GH_TOKEN: 'x' }, customEnv: { GH_TOKEN: 'x' } })),
 }));
 vi.mock('../lib/workTracker.js', () => ({ resolveAppForgeTarget: vi.fn() }));
 
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import { execGlab } from './gitlab.js';
 import { resolveAppForgeTarget } from '../lib/workTracker.js';
 import { mergeAppPullRequest } from './appPullRequestMerge.js';

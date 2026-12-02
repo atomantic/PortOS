@@ -35,7 +35,7 @@
  * Nothing here can fail a run: `agentFinalization` records what happened and proceeds either way.
  */
 
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import { execGlabJson } from './gitlab.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { PORTOS_APP_ID, getAppById } from './apps.js';

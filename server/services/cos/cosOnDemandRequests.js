@@ -7,7 +7,7 @@ import { cosEvents, emitLog } from './cosEvents.js';
 import { getAppById } from '../apps.js';
 import { isProgrammaticScheduledTaskType } from '../taskScheduleRegistry.js';
 import { finishPreflightCard, recordPreflightOutcome } from '../preflightTaskCard.js';
-import { checkGhHealth } from '../github.js';
+import { checkGhHealth } from '../github/github.js';
 
 /**
  * Drain the on-demand requests for PROGRAMMATIC scheduled task types

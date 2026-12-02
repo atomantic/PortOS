@@ -12,7 +12,7 @@ import { getMemoryStats } from '../lib/memoryStats.js';
 import { formatBytes, formatDuration, PATHS } from '../lib/fileUtils.js';
 import { parseFilesystemStats } from '../lib/fileCore.js';
 import { getSettingsWithStatus, updateSettingsWith } from './settings.js';
-import { checkGhHealth } from './github.js';
+import { checkGhHealth } from './github/github.js';
 import { getFolderAccessHealth } from './folderAccessHealth.js';
 import { getMediaCapacity } from './mediaCapacity.js';
 import { runningAgentsByTaskId, unclaimedTaskIds } from '../lib/cos/cosSpawnWindow.js';

@@ -9,7 +9,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { execGh, ensureForgeReachable } from './github.js';
+import { execGh, ensureForgeReachable } from './github/github.js';
 import { getSelfLogin } from './prWatcher.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { createGithubActorTrust } from './forgeActorTrust.js';

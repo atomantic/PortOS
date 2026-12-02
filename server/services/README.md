@@ -16,6 +16,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `digitalTwin/` | Digital Twin and Soul context, documents, personas, analysis, testing, and federation. |
 | `brain/` | Brain capture, entity storage (`storage/`), journals, graph, search, and peer reconciliation. |
 | `peer/` | Peer administration, execution grants and receipts, realtime sync delivery, hosted media, and usage exchange. |
+| `github/` | GitHub client and accounts, notifications, and notification-driven workflows. |
 | `agent/`, `cos/` | CoS agent lifecycle, spawning state and the Chief-of-Staff task/tool services. |
 | `musicVideo/`, `videoGen/`, `imageGen/`, `audioGen/`, `film/`, `videoTimeline/` | Media generation and music-video render pipelines. |
 | `pipeline/`, `storyboards/`, `writersRoom/`, `creativeDirector/`, `fableLoom/` | Story and creative production workflows. |

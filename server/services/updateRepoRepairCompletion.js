@@ -168,7 +168,7 @@ async function preservedWork(contract, defaultBranch) {
   const origin = await getOriginInfo(dir);
   if (!origin.isGithub) return false;
   const refs = (await git(dir, ['for-each-ref', '--format=%(objectname) %(refname)', 'refs/remotes/origin/'])).split('\n');
-  const { execGh } = await import('./github.js');
+  const { execGh } = await import('./github/github.js');
   for (const row of refs) {
     const [head, ref] = row.split(' ');
     const branch = ref?.slice('refs/remotes/origin/'.length);

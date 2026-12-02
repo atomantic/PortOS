@@ -2,12 +2,12 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { drainProgrammaticOnDemandRequests, emitOnDemandEmpty } from './cosOnDemandRequests.js';
 import { cosEvents } from './cosEvents.js';
 import { runScheduledHandler } from '../scheduledHandlers/index.js';
-import { checkGhHealth as ghHealth } from '../github.js';
+import { checkGhHealth as ghHealth } from '../github/github.js';
 import * as apps from '../apps.js';
 import * as taskStore from './cosTaskStore.js';
 
 vi.mock('../scheduledHandlers/index.js', () => ({ runScheduledHandler: vi.fn() }));
-vi.mock('../github.js', async (importActual) => ({
+vi.mock('../github/github.js', async (importActual) => ({
   ...(await importActual()),
   checkGhHealth: vi.fn(),
 }));

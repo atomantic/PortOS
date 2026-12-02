@@ -3,9 +3,9 @@ import { EventEmitter } from 'events';
 
 const spawnMock = vi.fn();
 vi.mock('../lib/childProcess.js', () => ({ spawn: (...args) => spawnMock(...args) }));
-vi.mock('./github.js', () => ({ execGh: vi.fn() }));
+vi.mock('./github/github.js', () => ({ execGh: vi.fn() }));
 
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import {
   startForgeScopeRefresh,
   attachForgeScopeRefreshClient,

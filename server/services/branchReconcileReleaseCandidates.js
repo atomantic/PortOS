@@ -51,7 +51,7 @@ export async function retireMergedReleaseCandidates(app, result, deps = {}) {
 async function unlockAbandonedCandidate(app, tree, deps = {}) {
   const branch = tree.branch.replace(/^refs\/heads\//, '');
   if (!/^codex\/release-agent-[a-z0-9-]+$/.test(branch)) return false;
-  const { execGh } = await import('./github.js');
+  const { execGh } = await import('./github/github.js');
   const { resolveForgeExecOptions } = await import('./forgeExecOptions.js');
   const options = await resolveForgeExecOptions(app.repoPath, { forgeAccount: app.forgeAccount ?? null });
   const open = JSON.parse(await execGh(['pr', 'list', '--state', 'open', '--head', branch, '--json', 'number', '--limit', '1'], undefined, options));

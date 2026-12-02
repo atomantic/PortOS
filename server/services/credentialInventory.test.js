@@ -36,7 +36,7 @@ vi.mock('./stackerNews.js', () => ({
   listAccounts: vi.fn(async () => mock.stackerAccounts),
 }));
 
-vi.mock('./github.js', () => ({
+vi.mock('./github/github.js', () => ({
   getGitHubAuthStatus: mock.getGitHubAuthStatus,
 }));
 

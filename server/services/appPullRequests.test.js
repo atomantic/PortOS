@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('./github.js', () => ({
+vi.mock('./github/github.js', () => ({
   execGh: vi.fn(),
   ensureForgeReachable: vi.fn(),
 }));
@@ -15,7 +15,7 @@ vi.mock('../lib/workTracker.js', () => ({
   resolveAppForgeTarget: vi.fn(),
 }));
 
-import { execGh, ensureForgeReachable } from './github.js';
+import { execGh, ensureForgeReachable } from './github/github.js';
 import { execGlabJson } from './gitlab.js';
 import { resolveAppForgeTarget } from '../lib/workTracker.js';
 import { listAppPullRequests } from './appPullRequests.js';

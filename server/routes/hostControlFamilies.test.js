@@ -43,7 +43,7 @@ const github = vi.hoisted(() => ({
   syncSecretToRepos: vi.fn(),
   syncRepos: vi.fn(),
 }));
-vi.mock('../services/github.js', () => github);
+vi.mock('../services/github/github.js', () => github);
 
 const tools = vi.hoisted(() => ({
   getTools: vi.fn(),

@@ -4,7 +4,7 @@ import { getOriginInfo } from '../lib/gitRemote.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { releasePublicationRequestSchema } from '../lib/releasePublication.js';
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { getAgentRecord, recordAgentReleasePublication } from './cos/cosAgentLifecycle.js';
 

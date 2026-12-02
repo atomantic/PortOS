@@ -6,7 +6,7 @@ import { execGit } from '../lib/execGit.js';
 import { settleAuditFindings } from './auditFindings.js';
 
 const forge = vi.hoisted(() => ({ execGh: vi.fn() }));
-vi.mock('./github.js', () => forge);
+vi.mock('./github/github.js', () => forge);
 vi.mock('./apps.js', () => ({ getAppById: async () => ({ repoPath: '/example/repo' }) }));
 vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: async () => ({ cwd: '/example/repo' }) }));
 vi.mock('../lib/workTracker.js', () => ({

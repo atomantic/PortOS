@@ -3,7 +3,7 @@ import { forgeDispatchLabels } from '../../lib/dispatchLabels.js';
 import { RECONCILE_AGENT_ID_PLACEHOLDER } from '../../lib/claimContinuation.js';
 import { agentApiCurl } from '../../lib/agent/agentApiToken.js';
 import { localApiBaseUrl } from '../../lib/networkExposure.js';
-import { getIssueDispatchHint } from '../github.js';
+import { getIssueDispatchHint } from '../github/github.js';
 import { issueNumberFromRef } from '../issueReconcile.js';
 import { ledgerPath, recordVerdictInstruction } from '../supersededLedger.js';
 import { readGithubPromptRequirements } from '../promptSections/githubRequiredCi.js';

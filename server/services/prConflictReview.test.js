@@ -3,7 +3,7 @@ import { findAddedConflictMarkers } from '../lib/prConflictMarkers.js';
 import { publishConflictReview } from './prConflictReview.js';
 
 const mocks = vi.hoisted(() => ({ gh: vi.fn(), resolve: vi.fn(), getSelfLogin: vi.fn() }));
-vi.mock('./github.js', () => ({ execGh: mocks.gh }));
+vi.mock('./github/github.js', () => ({ execGh: mocks.gh }));
 vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: mocks.resolve }));
 vi.mock('./prWatcher.js', () => ({ getSelfLogin: mocks.getSelfLogin }));
 

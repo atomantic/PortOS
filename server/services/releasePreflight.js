@@ -2,7 +2,7 @@
 import { execGit } from '../lib/execGit.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import { currentTaskTypeName } from '../lib/taskTypeRenames.js';
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 
 const releaseTypes = new Set(['do-release', 'release-sync']);

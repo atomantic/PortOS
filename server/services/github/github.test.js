@@ -9,12 +9,12 @@ const mock = vi.hoisted(() => ({
   updateSettings: vi.fn(async () => ({})),
 }));
 
-vi.mock('../lib/childProcess.js', async (importOriginal) => {
+vi.mock('../../lib/childProcess.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, spawn: mock.spawn };
 });
 
-vi.mock('../lib/fileUtils.js', async (importOriginal) => {
+vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
@@ -24,15 +24,15 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   };
 });
 
-vi.mock('./settings.js', () => {
+vi.mock('../settings.js', () => {
   return {
     getSettings: mock.getSettings,
     updateSettings: mock.updateSettings,
   };
 });
 
-import { spawn } from '../lib/childProcess.js';
-import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../lib/hostShutdown.js';
+import { spawn } from '../../lib/childProcess.js';
+import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../../lib/hostShutdown.js';
 import {
   __resetGitHubDataCache,
   __resetGhCallBackoff,

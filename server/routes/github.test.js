@@ -2,13 +2,13 @@ import express from '../lib/http/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
-import * as github from '../services/github.js';
-import * as audit from '../services/githubNotificationAudit.js';
-import * as deployment from '../services/githubNotificationDeployment.js';
-import * as notifications from '../services/githubNotifications.js';
+import * as github from '../services/github/github.js';
+import * as audit from '../services/github/githubNotificationAudit.js';
+import * as deployment from '../services/github/githubNotificationDeployment.js';
+import * as notifications from '../services/github/githubNotifications.js';
 import router from './github.js';
 
-vi.mock('../services/github.js', () => ({
+vi.mock('../services/github/github.js', () => ({
   getRepos: vi.fn(),
   syncRepos: vi.fn(),
   updateRepoFlags: vi.fn(),
@@ -18,8 +18,8 @@ vi.mock('../services/github.js', () => ({
   syncSecretToRepos: vi.fn(),
   getStatus: vi.fn(),
 }));
-vi.mock('../services/githubAccounts.js', () => ({}));
-vi.mock('../services/githubNotifications.js', () => ({
+vi.mock('../services/github/githubAccounts.js', () => ({}));
+vi.mock('../services/github/githubNotifications.js', () => ({
   listNotifications: vi.fn(),
   setNotificationMute: vi.fn(),
   syncAccountNotifications: vi.fn(),
@@ -37,18 +37,18 @@ vi.mock('../services/githubNotifications.js', () => ({
   listLearnedRules: vi.fn(),
   deleteLearnedRule: vi.fn(),
 }));
-vi.mock('../services/githubNotificationAudit.js', () => ({
+vi.mock('../services/github/githubNotificationAudit.js', () => ({
   listAuditChanges: vi.fn(),
   undoAuditChange: vi.fn(),
   getLastAudit: vi.fn(),
   runAccountAudit: vi.fn(),
   applyAuditSuggestion: vi.fn(),
 }));
-vi.mock('../services/githubNotificationDeployment.js', () => ({
+vi.mock('../services/github/githubNotificationDeployment.js', () => ({
   getDeploymentReview: vi.fn(),
   reviewDeployment: vi.fn(),
 }));
-vi.mock('../services/githubNotificationTriage.js', () => ({ retriageOpenThreads: vi.fn() }));
+vi.mock('../services/github/githubNotificationTriage.js', () => ({ retriageOpenThreads: vi.fn() }));
 
 const base = '/api/github';
 const fullName = 'example-org/example-repo';

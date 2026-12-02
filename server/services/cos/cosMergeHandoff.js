@@ -14,7 +14,7 @@ import { localReviewLifecycle } from '../../lib/localReviewLifecycle.js';
 import { followUpRoster } from '../mergeFollowUpPolicy.js';
 import { readReviewEvidence } from '../mergeReviewEvidence.js';
 import { resolve } from 'node:path';
-import { execGh } from '../github.js';
+import { execGh } from '../github/github.js';
 import { readPullRequest, isOpenSameRepoPr } from '../prProbe.js';
 import { resolveForgeExecOptions } from '../forgeExecOptions.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';

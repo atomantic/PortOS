@@ -7,7 +7,7 @@ import { startAutoUpdateScheduler } from '../autoUpdateScheduler.js';
 import { startPrivacyRecheckScheduler } from '../privacyRecheckScheduler.js';
 import { startQuotaBurnScheduler } from '../quotaBurnRunner.js';
 import { startMaintenanceRunScheduler } from '../maintenanceRun.js';
-import { startNotificationResolveListener } from '../githubNotificationResolveTask.js';
+import { startNotificationResolveListener } from '../github/githubNotificationResolveTask.js';
 import { startSeriesAutopilotScheduler } from '../seriesAutopilotScheduler.js';
 import { startCommissionScheduler } from '../creativeCommissions/scheduler.js';
 import { startBeeperScheduler } from '../beeper/beeperScheduler.js';

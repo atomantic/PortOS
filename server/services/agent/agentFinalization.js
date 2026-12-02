@@ -433,7 +433,7 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
         .then(async ({ releaseAppIssueClaim }) => {
           const inboxIssue = task.metadata.githubIssueClaim;
           if (!inboxIssue) return releaseAppIssueClaim(resolvedApp, serverClaimTarget);
-          const { resolveNotificationAgentEnv } = await import('../githubNotificationAgentAuth.js');
+          const { resolveNotificationAgentEnv } = await import('../github/githubNotificationAgentAuth.js');
           const inboxEnv = await resolveNotificationAgentEnv(task);
           return releaseAppIssueClaim(resolvedApp, serverClaimTarget, {
             inboxIssue, inboxLogin: task.metadata.githubAccount?.login, inboxEnv,

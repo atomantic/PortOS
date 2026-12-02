@@ -52,9 +52,9 @@ vi.mock('../services/settings.js', () => ({
   settingsEvents: { on: vi.fn(), off: vi.fn(), emit: vi.fn() },
   getSettings: vi.fn(async () => ({})),
 }));
-vi.mock('../services/githubAccounts.js', () => accounts);
-vi.mock('../services/githubNotifications.js', () => inbox);
-vi.mock('../services/githubNotificationAudit.js', () => audit);
+vi.mock('../services/github/githubAccounts.js', () => accounts);
+vi.mock('../services/github/githubNotifications.js', () => inbox);
+vi.mock('../services/github/githubNotificationAudit.js', () => audit);
 
 const { default: githubRoutes } = await import('./github.js');
 const mounts = [['/api/github', githubRoutes]];

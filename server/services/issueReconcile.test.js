@@ -20,7 +20,7 @@ vi.mock('../lib/execGit.js', () => ({
   execGit: vi.fn(async () => ({ stdout: '', exitCode: 0 })),
 }));
 const ensureForgeReachableMock = vi.fn(async () => ({ ok: true, status: 'ok', detail: null, remedy: null }));
-vi.mock('./github.js', () => ({
+vi.mock('./github/github.js', () => ({
   execGh: vi.fn(async () => '[]'),
   ensureForgeReachable: (...args) => ensureForgeReachableMock(...args),
 }));
@@ -51,7 +51,7 @@ import {
   releaseAbandonedClaims, daysSince, FOREIGN_CLAIM_STALE_DAYS,
 } from './issueReconcile.js';
 import { execGit } from '../lib/execGit.js';
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import { execGlab, execGlabJson } from './gitlab.js';
 import { fetchMyCurrentSprintTickets } from './jira.js';
 import { getOriginInfo, readOriginRemoteUrl } from '../lib/gitRemote.js';

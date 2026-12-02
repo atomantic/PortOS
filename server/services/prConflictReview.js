@@ -2,7 +2,7 @@
  * A targeted operator run may publish a deterministic patch defect as a
  * GitHub COMMENT review. It is not security clearance or a model review.
  */
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import { getSelfLogin } from './prWatcher.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { safeJSONParse } from '../lib/fileUtils.js';

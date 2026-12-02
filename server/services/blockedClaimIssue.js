@@ -7,7 +7,7 @@ import { withGlabJson } from '../lib/glabArgs.js';
 import { expandHome } from '../lib/paths.js';
 import { issueNumberFromRef } from './issueReconcile.js';
 import { getAppDataForTask } from './agent/agentAppWorkspace.js';
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import { execGlab } from './gitlab.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { getAgentsWithArchive } from './cos/cosAgentHistory.js';

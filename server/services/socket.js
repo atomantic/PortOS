@@ -1,5 +1,5 @@
 import { catalogIdentityEvents } from './catalogIdentity/events.js';
-import { githubNotificationEvents } from './githubNotificationEvents.js';
+import { githubNotificationEvents } from './github/githubNotificationEvents.js';
 import { registerModelObservationSocket } from './modelObservation.js';
 import { registerBrowserStatusSocket } from './browserStatus.js';
 import { spriteEvents } from './sprites/events.js';

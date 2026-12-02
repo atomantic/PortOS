@@ -9,7 +9,7 @@ vi.mock('./forgeAuth.js', () => ({
   resolveForgeForRepo: vi.fn(async () => ({ cli: 'gh', env: fixture.ambientAuth ? process.env : { ...process.env, GH_TOKEN: 'fixture-token' }, host: 'github.com', owner: 'fixture', account: 'fixture' })),
   resolveForgeTokenEnv: vi.fn(),
 }));
-vi.mock('./github.js', () => ({ execGh: vi.fn() }));
+vi.mock('./github/github.js', () => ({ execGh: vi.fn() }));
 vi.mock('./gitlab.js', () => ({ execGlab: vi.fn() }));
 // Replace only the synthetic HTTPS transport; Git still applies the real
 // exact-ref lease to a private bare repository. No command reaches GitHub.
@@ -24,7 +24,7 @@ vi.mock('../lib/windowsGitProcess.js', async importOriginal => {
   } };
 });
 
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import { mergePR } from './git.js';
 import { runForgeMerge } from './appPullRequestMerge.js';
 

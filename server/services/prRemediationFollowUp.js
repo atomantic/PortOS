@@ -172,7 +172,7 @@ export async function handBackPrRemediation({ task, workspacePath } = {}) {
     ? [meta.prRemediationUrl]
     : [String(number), '--repo', repoFullName];
   const [{ execGh }, { resolveForgeForRepo }, { getAppById }] = await Promise.all([
-    import('./github.js'), import('./forgeAuth.js'), import('./apps.js'),
+    import('./github/github.js'), import('./forgeAuth.js'), import('./apps.js'),
   ]);
   const appId = task.app || meta.app;
   const app = appId ? await getAppById(appId).catch(() => null) : null;

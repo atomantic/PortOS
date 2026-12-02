@@ -45,7 +45,7 @@ vi.mock('./cos/cosState.js', () => ({
 }));
 vi.mock('../lib/gitRemote.js', () => ({ getOriginInfo: async () => ({ isGithub: true, host: 'github.com', fullName: 'example/repo' }) }));
 vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: async cwd => ({ cwd, env: {} }) }));
-vi.mock('./github.js', () => ({ execGh: async args => {
+vi.mock('./github/github.js', () => ({ execGh: async args => {
   await fixture.readHook?.();
   const path = args.at(-1).replace('repos/example/repo/', '');
   if (!Object.hasOwn(fixture.replies, path)) throw new Error('synthetic forge failure');

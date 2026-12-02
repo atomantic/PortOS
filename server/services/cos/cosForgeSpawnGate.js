@@ -20,7 +20,7 @@
  */
 
 import { emitLog, cosEvents } from './cosEvents.js';
-import { checkGhHealth } from '../github.js';
+import { checkGhHealth } from '../github/github.js';
 import { getAppWorkspace, isClaimFlowTask } from '../agent/agentPromptBuilder.js';
 import { isTruthyMeta } from '../agent/agentState.js';
 import { parseGitRemote, detectForgeCli } from '../../lib/gitForge.js';

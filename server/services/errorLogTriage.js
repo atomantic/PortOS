@@ -237,7 +237,7 @@ const issueSnapshot = (issue) => ({
 
 /** The `gh`-backed tracker for this install's own repository. */
 async function createGithubTracker() {
-  const { execGh } = await import('./github.js');
+  const { execGh } = await import('./github/github.js');
   const { resolveForgeExecOptions } = await import('./forgeExecOptions.js');
   const { getOriginInfo } = await import('../lib/gitRemote.js');
   const origin = await getOriginInfo(PATHS.root);

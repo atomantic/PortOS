@@ -18,7 +18,7 @@ vi.mock('../lib/asyncMutex.js', () => ({
   createMutex: () => (fn) => fn()
 }));
 
-vi.mock('./github.js', () => ({
+vi.mock('./github/github.js', () => ({
   execGh: vi.fn()
 }));
 
@@ -42,7 +42,7 @@ vi.mock('./installState.js', () => ({
 
 import { readJSONFile, ensureDir, atomicWrite } from '../lib/fileUtils.js';
 import { readFile, unlink } from 'fs/promises';
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import {
   compareSemver,

@@ -47,7 +47,7 @@ async function verifyFinding(finding, { workspacePath, repoPath, task }, deps) {
   const { resolveForgeExecOptions } = await import('./forgeExecOptions.js');
   const options = await resolveForgeExecOptions(app.repoPath, { forgeAccount: app.forgeAccount });
   if (target.forge === 'github') {
-    const { execGh } = await import('./github.js');
+    const { execGh } = await import('./github/github.js');
     const raw = await execGh(['api', '--hostname', target.apiHost, `repos/${target.fullName}/issues/${number}`], 15_000, options);
     const issue = safeJSONParse(raw, null);
     // A concurrent CoS claim can fix and close a freshly filed issue before this

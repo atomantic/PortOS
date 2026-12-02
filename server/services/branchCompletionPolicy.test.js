@@ -24,7 +24,7 @@ vi.mock('../lib/execGit.js', () => ({ execGit: vi.fn(async args => ({ exitCode: 
 })) }));
 vi.mock('../lib/gitRemote.js', () => ({ getOriginInfo: async () => ({ hasOrigin: true, isGithub: true, host: 'github.com', fullName: 'example/repository' }) }));
 vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: async () => ({ cwd: '/synthetic/repository', env: null }) }));
-vi.mock('./github.js', () => ({
+vi.mock('./github/github.js', () => ({
   execGh: async args => {
     if (runtime.prState === 'UNAVAILABLE') throw new Error('synthetic forge unavailable');
     // `--head` asks for every PR on the branch; the reconcile scan list is open-only.

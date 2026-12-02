@@ -4,7 +4,7 @@ import { execGit } from '../../lib/execGit.js';
 import { resolveTaskHookType, } from '../taskTypeHooks.js';
 import { issueNumberFromRef } from '../issueReconcile.js';
 import { getMergeRequestState, findMergeRequestForBranch } from '../gitlab.js';
-import { getPullRequestState, findPullRequestForBranch } from '../github.js';
+import { getPullRequestState, findPullRequestForBranch } from '../github/github.js';
 
 /**
  * Error categories for the two ways a PR-shaped run can finish without a PR

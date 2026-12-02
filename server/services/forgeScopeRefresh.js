@@ -21,7 +21,7 @@
 
 import { spawn } from '../lib/childProcess.js';
 import { randomUUID } from 'crypto';
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import { REFRESHABLE_FORGE_SCOPES, forgeScopeRefreshCommand, isForgePersonalTokenRefusal } from '../lib/forgeAccessErrors.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { attachSseClient, broadcastSse, closeJobAfterDelay } from '../lib/sseUtils.js';

@@ -21,7 +21,7 @@ vi.mock('./cosEvents.js', () => ({
   emitLog: vi.fn(),
   cosEvents: { emit: vi.fn() },
 }));
-vi.mock('../github.js', () => ({ checkGhHealth: vi.fn() }));
+vi.mock('../github/github.js', () => ({ checkGhHealth: vi.fn() }));
 // `isClaimFlowTask` is a plain seam here: this suite asserts the gate CONSULTS it
 // and honors its answer, not what it decides (that lives in agentPromptBuilder's
 // own tests, and re-deriving it here is how two copies drift).
@@ -33,7 +33,7 @@ vi.mock('../../lib/execGit.js', () => ({ execGit: vi.fn() }));
 
 import { taskNeedsForge, forgeSpawnHoldReason, __resetForgeSpawnGate } from './cosForgeSpawnGate.js';
 import { emitLog, cosEvents } from './cosEvents.js';
-import { checkGhHealth } from '../github.js';
+import { checkGhHealth } from '../github/github.js';
 import { getAppWorkspace, isClaimFlowTask } from '../agent/agentPromptBuilder.js';
 import { execGit } from '../../lib/execGit.js';
 

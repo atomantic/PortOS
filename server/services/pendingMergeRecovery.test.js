@@ -7,7 +7,7 @@ vi.mock('./apps.js', () => ({ getAppById: async () => state.app }));
 vi.mock('./cos/cosTaskStore.js', () => ({ getTaskById: async id => state.tasks.get(id) }));
 vi.mock('./cos/cosClaimOwnershipState.js', () => ({ readClaimOwnershipAgents: async () => state.agents }));
 vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: async () => ({ env: { GH_TOKEN: 'fixture-account' } }) }));
-vi.mock('./github.js', () => ({ execGh: (...args) => forge(...args) }));
+vi.mock('./github/github.js', () => ({ execGh: (...args) => forge(...args) }));
 vi.mock('../lib/gitRemote.js', () => ({ getOriginInfo: async () => ({ host: 'github.com', fullName: 'owner/repo' }) }));
 vi.mock('./pendingMergeCheckout.js', () => ({ verifyPendingMergeCheckout: (...args) => checkout(...args) }));
 import { preparePendingMergeRecovery, validatePendingMergeRecovery } from './pendingMergeRecovery.js';

@@ -8,7 +8,7 @@ import { inspectOpenDeliveryRepair } from './repoCleanupObservation.js';
 
 const forge = vi.hoisted(() => ({ view: null, calls: [], afterAncestry: null, required: null, requiredFails: false, oid: null }));
 // `required` lists the check names branch protection requires; null leaves the GraphQL answer unparseable.
-vi.mock('./github.js', () => ({ execGh: vi.fn(async args => {
+vi.mock('./github/github.js', () => ({ execGh: vi.fn(async args => {
   if (args[1] !== 'graphql') return JSON.stringify(forge.view);
   if (forge.requiredFails) throw new Error('graphql unavailable');
   const nodes = (forge.view.statusCheckRollup || []).map(check => ({ __typename: 'CheckRun', name: check.name, isRequired: forge.required?.includes(check.name) === true }));

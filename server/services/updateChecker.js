@@ -10,7 +10,7 @@ import { isPlainObject } from '../lib/objects.js';
 import { getOriginInfo, UPSTREAM_OWNER, UPSTREAM_REPO, UPSTREAM_FULL_NAME } from '../lib/gitRemote.js';
 import { compareSemver } from '../lib/versionUtils.js';
 import { getInstallState } from './installState.js';
-import { execGh } from './github.js';
+import { execGh } from './github/github.js';
 import { schedule } from './eventScheduler.js';
 
 // Re-exported for back-compat: callers/tests historically import compareSemver

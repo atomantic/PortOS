@@ -6,7 +6,7 @@ vi.mock('../lib/gitRemote.js', () => ({ getOriginInfo: async () => fixture.origi
 vi.mock('./completedCheckoutEvidence.js', async original => ({ ...await original(),
   captureCompletedCheckouts: async () => fixture.rows }));
 vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: async () => ({}) }));
-vi.mock('./github.js', () => ({ execGh: async args => {
+vi.mock('./github/github.js', () => ({ execGh: async args => {
   fixture.requests.push(args.at(-1));
   if (fixture.unavailable) throw new Error('synthetic forge failure');
   return JSON.stringify(fixture.prs);

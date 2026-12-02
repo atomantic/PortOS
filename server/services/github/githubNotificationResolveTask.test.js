@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-vi.mock('../lib/db.js', () => ({ query: vi.fn(), withTransaction: vi.fn() }));
-vi.mock('./cos/cosTaskStore.js', () => ({ addTask: vi.fn() }));
+vi.mock('../../lib/db.js', () => ({ query: vi.fn(), withTransaction: vi.fn() }));
+vi.mock('../cos/cosTaskStore.js', () => ({ addTask: vi.fn() }));
 
-const { query, withTransaction } = await import('../lib/db.js');
-const { cosEvents } = await import('./cos/cosEvents.js');
+const { query, withTransaction } = await import('../../lib/db.js');
+const { cosEvents } = await import('../cos/cosEvents.js');
 const { githubNotificationEvents } = await import('./githubNotificationEvents.js');
-const { addTask } = await import('./cos/cosTaskStore.js');
+const { addTask } = await import('../cos/cosTaskStore.js');
 const { queueNotificationResolveTask, startNotificationResolveListener } = await import('./githubNotificationResolveTask.js');
 const { queueSecurityFixTask } = await import('./githubSecurityFixTask.js');
 

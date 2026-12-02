@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const execGhMock = vi.fn();
 const ensureForgeReachableMock = vi.fn();
-vi.mock('./github.js', () => ({
+vi.mock('./github/github.js', () => ({
   execGh: (...args) => execGhMock(...args),
   ensureForgeReachable: (...args) => ensureForgeReachableMock(...args),
 }));

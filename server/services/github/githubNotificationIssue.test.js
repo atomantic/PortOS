@@ -10,13 +10,13 @@ const doubles = vi.hoisted(() => ({
   build: vi.fn(),
   add: vi.fn(),
 }));
-vi.mock('../lib/db.js', () => ({ query: doubles.query }));
+vi.mock('../../lib/db.js', () => ({ query: doubles.query }));
 vi.mock('./githubNotificationTriage.js', () => ({ managedAppsByRepoKey: doubles.appByRepo, threadDiscussionVouched: doubles.trusted }));
 vi.mock('./githubNotifications.js', () => ({ requireAccountEnv: doubles.requireAccount }));
 vi.mock('./githubAccounts.js', () => ({ githubReviewAccountSelector: doubles.accountSelector }));
-vi.mock('./appIssues.js', () => ({ prepareAppIssueClaim: doubles.preflight }));
-vi.mock('./cos/cosTaskClaimWork.js', () => ({ buildClaimWorkTask: doubles.build }));
-vi.mock('./cos/cosTaskStore.js', () => ({ addTask: doubles.add }));
+vi.mock('../appIssues.js', () => ({ prepareAppIssueClaim: doubles.preflight }));
+vi.mock('../cos/cosTaskClaimWork.js', () => ({ buildClaimWorkTask: doubles.build }));
+vi.mock('../cos/cosTaskStore.js', () => ({ addTask: doubles.add }));
 
 const { claimNotificationIssue } = await import('./githubNotificationIssue.js');
 
