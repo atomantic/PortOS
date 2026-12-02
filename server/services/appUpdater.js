@@ -8,12 +8,14 @@ import { bufferedSpawnOrThrow } from '../lib/bufferedSpawn.js';
 import { parseCommandArgs, validateCommand } from '../lib/commandSecurity.js';
 import { EIDOVERSE_PROCESS_NAME } from '../lib/eidoversePort.js';
 import { isDetachedRunning, spawnDetached } from '../lib/detachedSpawn.js';
-import { PATHS } from '../lib/fileUtils.js';
+import { PATHS, sleep } from '../lib/fileUtils.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { startPortosSelfUpdate } from './portosSelfUpdate.js';
 import { syncManagedAppFork } from './managedAppRepositories.js';
 
 const CMD_TIMEOUT_MS = 5 * 60 * 1000;
+const RESTART_WATCH_MS = 10_000;
+const RESTART_SAMPLE_MS = 500;
 
 /**
  * Run a command in `cwd`, throwing on timeout, spawn error, or non-zero exit.
@@ -210,6 +212,57 @@ async function restartUpdatedProcess(app, name) {
   return restartEidoverseProcess(app);
 }
 
+async function readRestartProcesses(name, pm2Home) {
+  const processes = await pm2Service.listProcessesStrict(pm2Home);
+  return processes?.filter(process => process.name === name) ?? null;
+}
+
+async function observeRestart(name, pm2Home, before) {
+  const end = performance.now() + RESTART_WATCH_MS;
+  let timer;
+  const deadline = new Promise(resolve => { timer = setTimeout(resolve, RESTART_WATCH_MS, null); });
+  const baselines = new Map();
+  let current;
+  try {
+    do {
+      current = await Promise.race([readRestartProcesses(name, pm2Home), deadline]);
+      if (current?.length === 0) return 'PM2 reports no matching process';
+      for (const process of current ?? []) {
+        if (['errored', 'stopped'].includes(process.status)) return `PM2 reports ${process.status}`;
+        if (!baselines.has(process.pm_id)) {
+          const previous = before?.find(entry => entry.pm_id === process.pm_id);
+          // An explicit restart increments the same entry's counter only from online/launching.
+          // A recreated entry starts at zero, so crashes before our first sample still count.
+          const baseline = before === null ? process.restarts
+            : previous ? previous.restarts + (['online', 'launching'].includes(previous.status) ? 1 : 0) : 0;
+          baselines.set(process.pm_id, baseline);
+        }
+        if (process.restarts - baselines.get(process.pm_id) >= 2) return 'restarted at least twice after the update';
+      }
+      const remaining = end - performance.now();
+      if (remaining > 0) await sleep(Math.min(RESTART_SAMPLE_MS, remaining));
+    } while (performance.now() < end);
+    if (!current) return 'PM2 status could not be verified';
+    if (before && current.length < before.length) return 'PM2 reports fewer instances than before the restart';
+    const offline = current.find(process => process.status !== 'online');
+    return offline ? `PM2 still reports ${offline.status}` : null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function restartAndCheckProcess(app, name) {
+  const before = await readRestartProcesses(name, app.pm2Home);
+  const failure = await restartUpdatedProcess(app, name).then(
+    (result) => result?.success === false ? (result.error || 'PM2 refused the restart') : observeRestart(name, app.pm2Home, before),
+    (error) => error.message,
+  );
+  if (!failure) return null;
+  const logs = await pm2Service.getLogs(name, 10, app.pm2Home, { errorOnly: true }).catch(() => '');
+  const lastError = logs.trim().split(/\r?\n/).at(-1)?.trim();
+  return `${name}: ${failure}${lastError ? `. Last PM2 error: ${lastError}` : ''}`;
+}
+
 async function _doUpdate(app, emit, {
   syncFork = false,
   acknowledgeFork = false,
@@ -221,7 +274,7 @@ async function _doUpdate(app, emit, {
   const steps = [];
   const packageManager = app.type === 'bun' ? 'bun' : 'npm';
   const configuredRuntime = parseCommandArgs(app.startCommands?.[0] || '')[0];
-  const packageManagerCommand = packageManager === 'bun' && configuredRuntime
+  let packageManagerCommand = packageManager === 'bun' && configuredRuntime
     ? configuredRuntime
     : packageManager;
 
@@ -309,17 +362,36 @@ async function _doUpdate(app, emit, {
     steps.push({ step: stepId, success: true, message: companionMessage });
   }
 
-  // Other managed apps select their routine from the newly pulled checkout.
+  const isEidoverse = declaredNames.includes(EIDOVERSE_PROCESS_NAME);
+  if (isEidoverse) {
+    emit('app-update', 'running', 'Installing Eidoverse Worlds dependencies...');
+    try {
+      const { installEidoverseDependencies } = await import('./eidoverse.js');
+      const { command } = await installEidoverseDependencies(dir);
+      const { syncEidoverseStartCommand } = await import('./eidoverseLaunch.js');
+      app = await syncEidoverseStartCommand(app, command);
+      packageManagerCommand = command;
+    } catch (error) {
+      const message = error.message;
+      emit('app-update', 'error', message);
+      steps.push({ step: 'app-update', success: false, message });
+      return { success: false, steps };
+    }
+  }
+
+  // Read declared update routines from the newly pulled checkout.
   pkg = existsSync(pkgPath) ? JSON.parse(await readFile(pkgPath, 'utf-8')) : null;
-  usesStandardScript = !configuredUpdate && !pkg?.scripts?.['portos:update'] && existsSync(standardScriptPath);
-  if (configuredUpdate || pkg?.scripts?.['portos:update'] || usesStandardScript) {
+  const packageUpdate = pkg?.scripts?.['portos:update'];
+  usesStandardScript = !configuredUpdate && !packageUpdate && existsSync(standardScriptPath);
+  const hasUpdateRoutine = configuredUpdate || packageUpdate || usesStandardScript;
+  if (hasUpdateRoutine) {
     // A configured runtime may be an absolute Bun path, which is trusted app
     // configuration but not a commandSecurity allowlist token. Only free-form
     // registry commands go through that parser; the package-script form is a
     // fixed argument list selected by PortOS.
     const command = configuredUpdate
       ? validateCommand(configuredUpdate)
-      : pkg?.scripts?.['portos:update']
+      : packageUpdate
         ? { valid: true, baseCommand: packageManagerCommand, args: ['run', 'portos:update'] }
         : process.platform === 'win32'
           ? { valid: true, baseCommand: 'powershell', args: ['-ExecutionPolicy', 'Bypass', '-File', standardScriptPath] }
@@ -332,7 +404,7 @@ async function _doUpdate(app, emit, {
       // misconfiguration is not sent after the wrong one.
       const reason = configuredUpdate
         ? 'a custom update command is configured'
-        : pkg?.scripts?.['portos:update']
+        : packageUpdate
           ? 'a portos:update package script is configured'
           : 'repoPath is not this checkout';
       console.log(`⚠️ PortOS update is using the attached path — ${reason}`);
@@ -340,6 +412,10 @@ async function _doUpdate(app, emit, {
     emit('app-update', 'running', 'Running the app update routine...');
     await runCommand(command.baseCommand, command.args, dir);
     emit('app-update', 'done', 'App update routine complete');
+  } else if (isEidoverse) {
+    emit('app-update', 'done', 'Eidoverse Worlds dependencies installed');
+  }
+  if (isEidoverse || hasUpdateRoutine) {
     steps.push({ step: 'app-update', success: true });
   }
 
@@ -351,20 +427,16 @@ async function _doUpdate(app, emit, {
   if (processNames.length > 0) {
     emit('restart', 'running', 'Restarting app...');
     await startDashboardHandoff(app);
-    const restartResults = await Promise.all(
-      processNames.map(name =>
-        restartUpdatedProcess(app, name).then(() => null, e => e)
-      )
-    );
-    const failures = processNames.filter((_, i) => restartResults[i]);
+    const restartResults = await Promise.all(processNames.map(name => restartAndCheckProcess(app, name)));
+    const failures = restartResults.filter(Boolean);
     if (failures.length > 0) {
-      const msg = `${processNames.length - failures.length}/${processNames.length} restarted (failed: ${failures.join(', ')})`;
-      emit('restart', 'warning', msg);
-      steps.push({ step: 'restart', success: true, warning: msg });
-    } else {
-      emit('restart', 'done', `Restarted ${processNames.length} process(es)`);
-      steps.push({ step: 'restart', success: true });
+      const message = failures.join('; ');
+      emit('restart', 'error', message);
+      steps.push({ step: 'restart', success: false, message });
+      return { success: false, steps };
     }
+    emit('restart', 'done', `Restarted ${processNames.length} process(es)`);
+    steps.push({ step: 'restart', success: true });
   }
 
   return { success: true, steps };

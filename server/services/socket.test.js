@@ -1573,6 +1573,23 @@ describe('socket.js — initSocket', () => {
       );
     });
 
+    it('records a failed restart without logging update completion', async () => {
+      const socket = makeSocket('app-op-restart-fail');
+      io.connect(socket);
+      const steps = [{ step: 'restart', success: false, message: 'example-api: PM2 reports errored. Last PM2 error: missing dependency' }];
+      vi.mocked(runAppUpdate).mockResolvedValueOnce({ success: false, steps });
+      const log = vi.spyOn(console, 'log');
+      try {
+        await socket.handlers['app:update']({ appId: APP.id });
+        await flush();
+
+        expect(vi.mocked(logAction)).toHaveBeenCalledWith('update', APP.id, APP.name, { steps }, false, steps[0].message);
+        expect(log).not.toHaveBeenCalledWith(`✅ Update complete for ${APP.name}`);
+      } finally {
+        log.mockRestore();
+      }
+    });
+
     it('blocks a second app record that points at the same checkout', async () => {
       const socket = makeSocket('app-op-alias');
       io.connect(socket);
