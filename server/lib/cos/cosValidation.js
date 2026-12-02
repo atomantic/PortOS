@@ -46,7 +46,7 @@ import {
   normalizeReviewerModel,
   normalizeReviewerModels,
 } from '../reviewerConfig.js';
-import { nullishString, nonEmptyString } from '../sharedSchemas.js';
+import { calendarDateSchema, nullishString, nonEmptyString } from '../sharedSchemas.js';
 import {
   CLAIM_OVERRIDE_CONTEXT_MAX_CHARS,
   cosTaskTypeSchema,
@@ -1121,7 +1121,7 @@ export const cosTaskCompletedQuerySchema = z.object({ limit: z.coerce.number().i
 export const cosCachedHealthQuerySchema = z.object({ cachedHealth: z.literal('1').optional() });
 
 export const cosBriefingDateParamsSchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
+  date: calendarDateSchema
 });
 
 // `since` is the client's last-visit marker (ISO-8601). Optional and tolerant:
