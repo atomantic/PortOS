@@ -364,13 +364,29 @@ describe('MindTab', () => {
     }, { silent: true }));
   });
 
-  it('never renders a fetch failure as an empty conversation', async () => {
-    api.getPersistentMind.mockRejectedValue(new Error('Server unreachable'));
-    renderTab();
+  it.each(['/cos/mind', '/cos/mind?panel=tools'])('shows loading while the history read is pending on %s', async (path) => {
+    api.getPersistentMind.mockReturnValueOnce(new Promise(() => {}));
+    renderTab(path);
 
-    expect(await screen.findByText('Conversation unavailable')).toBeInTheDocument();
-    expect(screen.queryByText(/No conversation yet/)).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Settings/i })).toBeInTheDocument();
+    expect(await screen.findByText('Loading identity…')).toBeInTheDocument();
+    expect(screen.getByText('Loading profile…')).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load the persistent mind conversation/)).toBeNull();
+  });
+
+  it.each(['/cos/mind', '/cos/mind?panel=tools'])('retries a failed initial history read on %s', async (path) => {
+    const user = userEvent.setup();
+    api.getPersistentMind.mockRejectedValueOnce(new Error('Server unreachable'));
+    renderTab(path);
+
+    expect(await screen.findByText(/Could not load the persistent mind conversation.*Server unreachable/)).toBeInTheDocument();
+    expect(screen.queryByText('Loading identity…')).toBeNull();
+    expect(screen.queryByText('Loading profile…')).toBeNull();
+    expect(screen.queryByText('Start the conversation')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText('demo-model · demo · machine-local')).toBeInTheDocument();
+    expect(api.getPersistentMind).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Could not load the persistent mind conversation/)).toBeNull();
   });
 
   it('backfills a missing predecessor once, preserving live events and status that arrive during the read', async () => {

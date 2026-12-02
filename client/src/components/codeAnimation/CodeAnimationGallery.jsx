@@ -1,3 +1,4 @@
+import ListLoadError from '../ui/ListLoadError';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Ban, CheckCircle2, Clock3, FileCode2, ImageOff, LoaderCircle, Sparkles, Trash2, X } from '../icons';
 import { Link } from '../../lib/router/index.js';
@@ -185,6 +186,7 @@ export default function CodeAnimationGallery() {
           <Sparkles className="h-4 w-4" /> New animation
         </Link>
       </div>
+      {!gallery.loaded && !gallery.error && <p className="text-sm text-gray-500">Loading animations…</p>}
       {gallery.loaded && items.length === 0 && !gallery.error && (
         <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-port-border p-10 text-center">
           <FileCode2 className="h-8 w-8 text-gray-600" aria-hidden="true" />
@@ -200,8 +202,12 @@ export default function CodeAnimationGallery() {
           ))}
         </div>
       )}
-      <InfiniteScrollFooter hasMore={gallery.hasMore} loading={gallery.loading} error={gallery.error}
-        onLoadMore={gallery.loadMore} label="Load older animations" />
+      {gallery.error ? (
+        <ListLoadError what="animations" error={gallery.error} onRetry={gallery.loadMore} />
+      ) : gallery.loaded && (
+        <InfiniteScrollFooter hasMore={gallery.hasMore} loading={gallery.loading}
+          onLoadMore={gallery.loadMore} label="Load older animations" />
+      )}
     </div>
   );
 }

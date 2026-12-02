@@ -764,6 +764,7 @@ export default function MindTab() {
         hangingUp={hangingUp}
         gap={gap}
         loadError={loadError}
+        showLoadError={activePanel !== 'tools'}
         lifecycleError={lifecycleError}
       />
       <div className="grid min-h-0 flex-1 items-stretch gap-4 xl:grid-cols-[minmax(0,1fr)_19rem]">
@@ -836,6 +837,8 @@ export default function MindTab() {
         loadVisibility={loadVisibility}
         prepareRepair={prepareRepair}
         contextRefreshKey={contextRefreshKey}
+        loadError={loadError}
+        loadHistory={loadHistory}
         mind={mind}
         handleMindspaceCleaned={handleMindspaceCleaned}
         updateCapabilities={updateCapabilities}

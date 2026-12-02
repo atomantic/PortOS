@@ -14,6 +14,7 @@
  *   read. The table shows the reading on record for each model, whichever run produced it.
  */
 
+import ListLoadError from '../ui/ListLoadError';
 import { useMemo, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { PlayCircle, History } from '../icons';
@@ -156,7 +157,7 @@ function SideBySideTable({ models, report, runtimeLabelFor }) {
  * @param {(id: string) => string} props.runtimeLabelFor runtime id → label
  * @param {boolean} props.disabled a single run or the sweep queue is holding the machine
  */
-export default function LocalBenchmarkPanel({ report, runtimeLabelFor, disabled }) {
+export default function LocalBenchmarkPanel({ report, runtimeLabelFor, disabled, error, onRetry, retrying }) {
   const [searchParams, updateParams] = useUrlParams();
   const [showConsent, setShowConsent] = useState(false);
   const candidates = useMemo(() => benchmarkCandidates(report), [report]);
@@ -184,6 +185,7 @@ export default function LocalBenchmarkPanel({ report, runtimeLabelFor, disabled 
   const tooFew = selected.length < (profile?.minModels ?? 2);
   const tooMany = profile ? selected.length > profile.maxModels : false;
 
+  const showEmptyState = !error || report;
   return (
     <section className="bg-port-card border border-port-border rounded-xl p-4 space-y-3" aria-label="Side-by-side benchmark">
       <div>
@@ -194,7 +196,8 @@ export default function LocalBenchmarkPanel({ report, runtimeLabelFor, disabled 
         </p>
       </div>
 
-      {!candidates.length ? (
+      {error && <ListLoadError what="installed models" error={error} onRetry={onRetry} retrying={retrying} />}
+      {!candidates.length ? showEmptyState && (
         <p className="text-xs text-gray-500">
           {report ? <>No local models are available to benchmark. <Link to="/models/llms-runtimes" className="text-port-accent hover:underline">View runtimes</Link></> : 'Loading installed models…'}
         </p>

@@ -39,10 +39,21 @@ describe('CodeAnimationGallery', () => {
       .mockResolvedValueOnce({ items: [], nextCursor: null, counts: { completed: 0, running: 0 } });
     render(<MemoryRouter><CodeAnimationGallery /></MemoryRouter>);
     expect(screen.getByText('— completed · — in progress')).toBeInTheDocument();
-    await screen.findByText('offline');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load animations — offline');
+    expect(screen.queryByText('Loading animations…')).toBeNull();
     expect(screen.getByText('— completed · — in progress')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Retry loading' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('0 completed · 0 in progress')).toBeInTheDocument();
+    expect(listCodeAnimationJobPage).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows loading while the first page is pending', () => {
+    listCodeAnimationJobPage.mockReturnValueOnce(new Promise(() => {}));
+    render(<MemoryRouter><CodeAnimationGallery /></MemoryRouter>);
+
+    expect(screen.getByText('Loading animations…')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('deletes an animation only after the inline confirm, and never offers it while generating', async () => {
@@ -100,12 +111,12 @@ describe('CodeAnimationGallery', () => {
     await screen.findByText('Older animation');
     listCodeAnimationJobPage.mockRejectedValueOnce(new Error('Reconnect read failed'));
     await act(async () => { await useSocketSubscription.mock.calls.at(-1)[1].onResubscribe(); });
-    expect(screen.getByText('Reconnect read failed')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Reconnect read failed');
     expect(screen.getByText('3 completed · 0 in progress')).toBeInTheDocument();
     expect(screen.getByText('Older animation')).toBeInTheDocument();
     listCodeAnimationJobPage.mockResolvedValueOnce({ items: [item('c', 'Fresh animation')], nextCursor: 'older-again', counts: { completed: 2, running: 0 } })
       .mockResolvedValueOnce({ items: [item('b', 'Older animation')], nextCursor: null, counts: { completed: 2, running: 0 } });
-    await user.click(screen.getByRole('button', { name: 'Retry loading' }));
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
     await screen.findByText('Fresh animation');
     expect(screen.queryByText('Deleted while offline')).toBeNull();
     expect(screen.queryByText('Older animation')).toBeNull();

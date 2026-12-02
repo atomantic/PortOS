@@ -66,6 +66,27 @@ const renderPanel = async () => {
 };
 
 describe('ModelAbuseGuardPanel', () => {
+  it('keeps checking while the token read is pending', async () => {
+    getHfTokenStatus.mockReturnValueOnce(new Promise(() => {}));
+    await renderPanel();
+
+    expect(await screen.findByText('Checking Hugging Face token status…')).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load Hugging Face token status/)).toBeNull();
+  });
+
+  it('retries a failed Hugging Face token read', async () => {
+    getHfTokenStatus.mockRejectedValueOnce(new Error('Token status offline'));
+    await renderPanel();
+
+    expect(await screen.findByText(/Could not load Hugging Face token status.*offline/)).toBeInTheDocument();
+    expect(screen.queryByText('Checking Hugging Face token status…')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText(/Hugging Face token configured/)).toBeInTheDocument();
+    expect(getHfTokenStatus).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Could not load Hugging Face token status/)).toBeNull();
+  });
+
   it('checks only text the owner selects and clears an old result when the text changes', async () => {
     scanModelAbuseContent.mockResolvedValueOnce({ safe: false, findings: [{ category: 'injection', reason: 'Suspicious instructions' }] });
     await renderPanel();

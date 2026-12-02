@@ -607,6 +607,29 @@ describe('LocalModelAssessments — tuning', () => {
     }));
   });
 
+  it('shows loading while the installed models read is pending', async () => {
+    getLocalLlmAssessments.mockReturnValueOnce(new Promise(() => {}));
+    await renderPanel('/models/performance/tuning');
+
+    expect(await screen.findByText('Loading installed models…')).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load installed models/)).toBeNull();
+  });
+
+  it('retries a failed installed models read', async () => {
+    const user = userEvent.setup();
+    getLocalLlmAssessments.mockRejectedValueOnce(new Error('Models offline'));
+    await renderPanel('/models/performance/tuning');
+
+    const panel = await screen.findByRole('region', { name: 'Side-by-side benchmark' });
+    expect(await within(panel).findByRole('alert')).toHaveTextContent('Could not load installed models');
+    expect(within(panel).queryByText('Loading installed models…')).toBeNull();
+    await user.click(within(panel).getByRole('button', { name: 'Retry' }));
+
+    expect(await within(panel).findByRole('checkbox', { name: /dflash/ })).toBeInTheDocument();
+    expect(getLocalLlmAssessments).toHaveBeenCalledTimes(2);
+    expect(within(panel).queryByRole('alert')).toBeNull();
+  });
+
   it('sends the knobs the user set with the run', async () => {
     runLocalLlmAssessment.mockResolvedValue({ verdict: 'fits', tuningApplied: true });
     const user = userEvent.setup();

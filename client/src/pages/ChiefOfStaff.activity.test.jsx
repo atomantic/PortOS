@@ -394,6 +394,35 @@ describe('ChiefOfStaff task-change subscriptions', () => {
 
   const renderSettledTasksTab = () => renderSettledAt('tasks');
 
+  it('shows queue loading while the first request remains pending', async () => {
+    api.getCosTasks.mockReturnValueOnce(new Promise(() => {}));
+    renderPageAt('tasks');
+    await waitFor(() => expect(api.getCosTasks).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('status', { name: 'Loading Chief of Staff' })).toBeInTheDocument();
+    expect(screen.queryByText(/Could not load the task queue/)).toBeNull();
+  });
+
+  it('retries an initial queue failure and preserves the result of a subsequent failed refresh', async () => {
+    api.getCosTasks.mockRejectedValueOnce(new Error('Queue offline')).mockResolvedValue({
+      user: { tasks: [{ id: 'queued', description: 'Example queued task', status: 'pending', metadata: {} }] },
+      cos: { tasks: [] },
+    });
+    await renderSettledTasksTab();
+    expect(await screen.findByText(/Could not load the task queue.*Queue offline/)).toBeInTheDocument();
+    expect(screen.queryByText(/Loading (task queue|system tasks)/)).toBeNull();
+    expect(screen.queryByText('No system tasks.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText('Example queued task')).toBeInTheDocument();
+    expect(api.getCosTasks).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Could not load the task queue/)).toBeNull();
+
+    api.getCosTasks.mockRejectedValueOnce(new Error('Refresh offline'));
+    await act(async () => { getSocketHandler('cos:tasks:changed')({ type: 'user', action: 'updated' }); });
+    expect(await screen.findByText(/Could not load the task queue.*Refresh offline/)).toBeInTheDocument();
+    expect(screen.getByText('Example queued task')).toBeInTheDocument();
+  });
+
   it('renders a submitted user task before the follow-up refresh resolves', async () => {
     await renderSettledTasksTab();
     await screen.findByRole('button', { name: 'Add test task' });

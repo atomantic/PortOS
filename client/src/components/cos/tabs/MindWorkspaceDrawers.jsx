@@ -1,3 +1,4 @@
+import ListLoadError from '../../ui/ListLoadError';
 import { Check, CirclePlay, StickyNote, Upload } from '../../icons';
 import Drawer from '../../Drawer';
 import PersistentMindContextPanel, { MIND_CONTEXT_VIEWS } from '../PersistentMindContextPanel';
@@ -34,6 +35,8 @@ export default function MindWorkspaceDrawers({
   loadVisibility,
   prepareRepair,
   contextRefreshKey,
+  loadError,
+  loadHistory,
   mind,
   handleMindspaceCleaned,
   updateCapabilities,
@@ -119,7 +122,8 @@ export default function MindWorkspaceDrawers({
           />
         </div>}
         {(visitedPanels.has('tools') || activePanel === 'tools') && <div hidden={activePanel !== 'tools'}>
-            <PersistentMindToolsPanel onCapabilitiesChange={updateCapabilities} onSavingChange={setCapabilitiesSaving} />
+            {loadError && <ListLoadError what="the persistent mind conversation" error={{ message: loadError }} onRetry={() => loadHistory({ reset: true })} retrying={loading} className="mb-3" />}
+          <PersistentMindToolsPanel onCapabilitiesChange={updateCapabilities} onSavingChange={setCapabilitiesSaving} />
         </div>}
         {(visitedPanels.has('models') || activePanel === 'models') && <div hidden={activePanel !== 'models'} className="space-y-6">
           <PersistentMindThinkingRequests
