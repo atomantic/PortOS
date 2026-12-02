@@ -205,6 +205,34 @@ describe('managed app updates', () => {
     expect(result.steps.at(-1).message).toContain('example-api: restarted at least twice');
   });
 
+  it('blocks legacy Eidoverse saves before fork sync, pull, build, or restart', async () => {
+    await mkdir(join(repo, 'worlds', 'garden'), { recursive: true });
+    await writeFile(join(repo, 'worlds', 'garden', 'log.jsonl'), 'legacy');
+    const emit = vi.fn();
+    const app = { repoPath: repo, type: 'bun', pm2ProcessNames: ['eidoverse-worlds'] };
+    await expect(updateApp(app, emit, { syncFork: true })).rejects.toMatchObject({
+      code: 'EIDOVERSE_WORLD_UPGRADE_REQUIRED',
+    });
+    expect(emit).toHaveBeenCalledWith('eidoverse-world-check', 'failed', expect.stringContaining('garden'));
+    expect(mock.syncFork).not.toHaveBeenCalled();
+    expect(mock.updateDefaultBranch).not.toHaveBeenCalled();
+    expect(mock.spawn).not.toHaveBeenCalled();
+    expect(mock.restartEidoverse).not.toHaveBeenCalled();
+  });
+
+  it('rechecks right before restarting if a legacy save appeared while updating', async () => {
+    const world = join(repo, 'worlds', 'garden');
+    mock.spawn.mockImplementationOnce(async () => {
+      await mkdir(world, { recursive: true });
+      await writeFile(join(world, 'log.jsonl'), 'legacy');
+      return { stdout: '', stderr: '' };
+    });
+    const app = { repoPath: repo, updateCommand: 'npm run setup', pm2ProcessNames: ['eidoverse-worlds'] };
+    await expect(updateApp(app, vi.fn())).rejects.toMatchObject({ code: 'EIDOVERSE_WORLD_UPGRADE_REQUIRED' });
+    expect(mock.updateDefaultBranch).toHaveBeenCalled();
+    expect(mock.restartEidoverse).not.toHaveBeenCalled();
+  });
+
   it('queues a CoS agent and stops the update when the pull hits a conflict', async () => {
     mock.updateDefaultBranch.mockResolvedValueOnce({
       success: false,

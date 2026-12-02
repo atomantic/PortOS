@@ -103,6 +103,7 @@ const INHERITED_ENV = {
   pm_id: 'injected by pm2',
   USERNAME: 'Windows-provided OS account name used for native PostgreSQL administration',
   BUN_INSTALL: 'set by the Bun installer; PortOS only reads it to find the binary',
+  WORLDS_DIR: 'Eidoverse child process launch environment; checked to protect an existing exported save location, not a PortOS .env setting',
   HF_HOME: 'Hugging Face toolchain convention, shared with the Python side',
   HF_HUB_CACHE: 'Hugging Face toolchain convention, shared with the Python side',
 
