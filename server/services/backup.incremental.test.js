@@ -1,0 +1,292 @@
+/** Incremental snapshot contracts exercised with native rsync, tar and temporary install/destination trees. */
+import { authorityBodies, machineHost, testDataRoot } from './backup.test.fixture.js';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, vi } from 'vitest';
+import * as fs from 'fs/promises';
+import { spawn } from '../lib/childProcess.js';
+import { deleteSnapshot, getState, openSnapshotStream, restoreSnapshot, runBackup } from './backup.js';
+import { RESTORE_CREDENTIAL_FILES } from './backup/excludes.js';
+import { reconcileBackupFiles } from './backup/rsync.js';
+
+const fixture = 'incremental-fixture';
+const textHash = text => createHash('sha256').update(text).digest('hex');
+const old = new Date('2000-01-01T00:00:00.000Z');
+const source = () => join(testDataRoot(), fixture);
+const excludes = ['/backup/', '/workflow-maintenance/'];
+const snapshotDir = (root, id) => join(root, 'snapshots', machineHost, id);
+const stored = (root, id, name) => join(snapshotDir(root, id), 'data', fixture, name);
+const native = await vi.importActual('fs/promises');
+const nativeRsync = (await vi.importActual('./backup/rsync.js')).reconcileBackupFiles;
+const nativeSpawn = (await vi.importActual('../lib/childProcess.js')).spawn;
+let dest;
+
+async function put(name, bytes, stamp = old) {
+  const path = join(source(), name);
+  await native.writeFile(path, bytes);
+  await native.utimes(path, stamp, stamp);
+}
+
+const nextRun = options => {
+  vi.setSystemTime(Date.now() + 60_000);
+  return runBackup(dest, null, { excludePaths: excludes, ...options });
+};
+const inode = async path => (await native.lstat(path, { bigint: true })).ino;
+
+describe.skipIf(process.platform === 'win32' && spawnSync('rsync', ['--version']).error?.code === 'ENOENT')('incremental snapshots', () => {
+  beforeEach(async () => {
+    // Keep real filesystem ctimes outside the synthetic bulk-copy window.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 3600_000);
+    vi.stubEnv('MEMORY_BACKEND', 'file');
+    spawn.mockImplementation(nativeSpawn);
+    reconcileBackupFiles.mockImplementation(nativeRsync);
+    fs.stat.mockImplementation(native.stat);
+    dest = await native.mkdtemp(join(tmpdir(), 'portos-incremental-'));
+    await native.mkdir(source(), { recursive: true });
+  });
+  afterEach(async () => {
+    await authorityBodies.drain();
+    vi.useRealTimers();
+    rmSync(source(), { recursive: true, force: true });
+    if (dest) rmSync(dest, { recursive: true, force: true });
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  authorityBodies.it('links the unchanged tree and restores and downloads it after pruning its reference', async () => {
+    await put('sample.bin', 'synthetic media');
+    const first = await nextRun();
+    expect(first.manifest).toMatchObject({ incremental: false, incrementalReason: 'no_eligible_reference' });
+    const originalInode = await inode(stored(dest, first.snapshotId, 'sample.bin'));
+    const second = await nextRun({ retentionCount: 1 });
+    const stats = { incremental: true, filesCopied: 0, filesLinked: 1, hashesReused: 1 };
+    expect(second).toMatchObject({ ...stats, prunedSnapshots: 1, manifest: stats });
+    await expect(getState()).resolves.toMatchObject(stats);
+    await expect(inode(stored(dest, second.snapshotId, 'sample.bin'))).resolves.toBe(originalInode);
+    await expect(native.access(snapshotDir(dest, first.snapshotId))).rejects.toMatchObject({ code: 'ENOENT' });
+
+    const stream = await openSnapshotStream(dest, second.snapshotId);
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    expect(execFileSync('tar', ['-xzO', '-f', '-', `${second.snapshotId}/data/${fixture}/sample.bin`], {
+      input: Buffer.concat(chunks), encoding: 'utf8',
+    })).toBe('synthetic media');
+    await put('sample.bin', 'overwritten live fixture');
+    await expect(restoreSnapshot(dest, second.snapshotId, { dryRun: false, subdirFilter: fixture }))
+      .resolves.toMatchObject({ verification: { status: 'verified' } });
+    await expect(native.readFile(join(source(), 'sample.bin'), 'utf8')).resolves.toBe('synthetic media');
+  });
+
+  authorityBodies.it('preserves reference bytes and modes through changes, window collisions and delta failure', async () => {
+    const firstTime = new Date(Date.now() + 60_000);
+    await put('stable', 'stable');
+    await put('window', 'old', firstTime);
+    await put('changed', 'before');
+    await put('mode', 'private');
+    await native.chmod(join(source(), 'mode'), 0o644);
+    const first = await nextRun();
+    const prior = name => stored(dest, first.snapshotId, name);
+    await put('changed', 'longer after');
+    await put('window', 'new', firstTime);
+    await native.chmod(join(source(), 'mode'), 0o600);
+    reconcileBackupFiles.mockImplementationOnce(async (...args) => {
+      await expect(deleteSnapshot(dest, first.snapshotId)).rejects.toMatchObject({ code: 'SNAPSHOT_IN_USE' });
+      await nativeRsync(...args);
+      throw new Error('synthetic cut failure');
+    });
+    await expect(nextRun()).rejects.toThrow('synthetic cut failure');
+    await expect(native.readFile(prior('window'), 'utf8')).resolves.toBe('old');
+    if (process.platform !== 'win32') expect((await native.stat(prior('mode'))).mode & 0o777).toBe(0o644);
+
+    const next = await nextRun();
+    const current = name => stored(dest, next.snapshotId, name);
+    if (process.platform !== 'win32') expect(next.manifest.hashesReused).toBe(1);
+    expect(await inode(current('stable'))).toBe(await inode(prior('stable')));
+    const changedFiles = [['window', 'new'], ['changed', 'longer after']];
+    if (process.platform !== 'win32') changedFiles.push(['mode', 'private']);
+    for (const [name, content] of changedFiles) {
+      expect(await inode(current(name))).not.toBe(await inode(prior(name)));
+      expect(next.manifest.files[join(fixture, name)]).toBe(textHash(content));
+    }
+    if (process.platform !== 'win32') expect((await native.stat(current('mode'))).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect((await native.stat(prior('mode'))).mode & 0o777).toBe(0o644);
+    await expect(native.readFile(prior('changed'), 'utf8')).resolves.toBe('before');
+  });
+
+  authorityBodies.it('serializes concurrent deletions of snapshots sharing the same inode', async () => {
+    await put('media', 'survivor');
+    const first = await nextRun();
+    const second = await nextRun();
+    const third = await nextRun();
+    const original = snapshotDir(dest, first.snapshotId);
+    const sibling = snapshotDir(dest, second.snapshotId);
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const reachedSibling = Promise.withResolvers();
+    let firstRemoved = false;
+    vi.spyOn(fs, 'rm').mockImplementation(async (path, options) => {
+      if (path === original) {
+        entered.resolve();
+        await release.promise;
+        await native.rm(path, options);
+        firstRemoved = true;
+        return;
+      }
+      if (path === sibling) expect(firstRemoved).toBe(true);
+      return native.rm(path, options);
+    });
+    fs.stat.mockImplementation(async (path, ...args) => {
+      if (path === sibling) reachedSibling.resolve();
+      return native.stat(path, ...args);
+    });
+    const removeFirst = deleteSnapshot(dest, first.snapshotId);
+    await entered.promise;
+    const removeSecond = deleteSnapshot(dest, second.snapshotId);
+    try { await reachedSibling.promise; } finally { release.resolve(); }
+    await Promise.all([removeFirst, removeSecond]);
+    await expect(native.readFile(stored(dest, third.snapshotId, 'media'), 'utf8')).resolves.toBe('survivor');
+  });
+
+  authorityBodies.it('keeps credential inodes independent through failure and restores them while both snapshots exist', async () => {
+    const root = testDataRoot();
+    await native.mkdir(join(root, 'private'), { recursive: true });
+    try {
+      for (const name of RESTORE_CREDENTIAL_FILES) {
+        await native.writeFile(join(root, name), '{}', { mode: 0o600 });
+        await native.utimes(join(root, name), old, old);
+      }
+      await put('media', 'shareable');
+      const first = await nextRun();
+      const path = (snapshotId, name) => join(snapshotDir(dest, snapshotId), 'data', name);
+      const failed = new Error('synthetic transfer failure');
+      // Abort after the shared delta has landed, before the credential-only pass.
+      spawn.mockImplementation((bin, args, options) => {
+        if (args.includes('--exclude=*')) throw failed;
+        return nativeSpawn(bin, args, options);
+      });
+      await expect(nextRun()).rejects.toThrow(failed);
+      spawn.mockImplementation(nativeSpawn);
+      for (const name of RESTORE_CREDENTIAL_FILES) expect((await native.stat(path(first.snapshotId, name))).nlink).toBe(1);
+      await expect(restoreSnapshot(dest, first.snapshotId, { dryRun: true, subdirFilter: 'private/api-keys.json' }))
+        .resolves.toMatchObject({ verification: { status: 'verified' } });
+      const second = await nextRun();
+      expect(second).toMatchObject({ filesLinked: 1, filesCopied: RESTORE_CREDENTIAL_FILES.length });
+      for (const name of RESTORE_CREDENTIAL_FILES) {
+        const original = path(first.snapshotId, name);
+        const current = path(second.snapshotId, name);
+        expect(await inode(original)).not.toBe(await inode(current));
+        expect((await native.stat(current)).nlink).toBe(1);
+      }
+      await native.writeFile(join(root, 'private', 'api-keys.json'), '{"example":"local"}');
+      await expect(restoreSnapshot(dest, second.snapshotId, { dryRun: false, subdirFilter: 'private/api-keys.json' }))
+        .resolves.toMatchObject({ verification: { status: 'verified' } });
+      expect(await native.readFile(join(root, 'private', 'api-keys.json'), 'utf8')).toBe('{}');
+      const excluded = await nextRun({ excludePaths: [...excludes, '/private/', '/settings.json'] });
+      await expect(native.access(path(excluded.snapshotId, 'private/api-keys.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(native.access(path(excluded.snapshotId, 'settings.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      for (const name of RESTORE_CREDENTIAL_FILES) rmSync(join(root, name), { force: true });
+      rmSync(join(root, 'private'), { recursive: true, force: true });
+    }
+  });
+
+  authorityBodies.it('rehashes unproven entries and covers a legacy capture spanning UTC midnight', async () => {
+    const noon = new Date(Date.now() + 86400000);
+    noon.setUTCHours(12, 0, 0, 0);
+    vi.setSystemTime(noon);
+    const morning = new Date(+noon - 3600_000);
+    await put('same-day', 'old', morning);
+    for (const name of ['valid', 'invalid', 'missing']) await put(name, name);
+    const first = await nextRun();
+    const path = join(snapshotDir(dest, first.snapshotId), 'manifest.json');
+    const legacy = JSON.parse(await native.readFile(path, 'utf8'));
+    delete legacy.startedAt;
+    delete legacy.finishedAt;
+    delete legacy.status;
+    const afterMidnight = new Date(+noon + 13 * 3600_000);
+    legacy.generatedAt = afterMidnight.toISOString();
+    vi.setSystemTime(afterMidnight);
+    delete legacy.files[join(fixture, 'missing')];
+    legacy.files[join(fixture, 'invalid')] = 'incomplete digest';
+    await native.writeFile(path, JSON.stringify(legacy));
+    await put('same-day', 'new', morning);
+    const second = await nextRun();
+    expect(second).toMatchObject({ filesLinked: 3, filesCopied: 1, hashesReused: 1 });
+    for (const name of ['missing', 'invalid']) {
+      expect(second.manifest.files[join(fixture, name)]).toBe(textHash(name));
+    }
+    expect(second.manifest.files[join(fixture, 'same-day')]).toBe(textHash('new'));
+  });
+
+  authorityBodies.it('skips newer degraded, failed and interrupted candidates and keeps other machines separate', async () => {
+    await put('sample', 'original');
+    const first = await nextRun();
+    for (const [index, marker] of ['degraded', '.failed', '.in-progress', 'other-machine'].entries()) {
+      const id = `2099-01-0${index + 1}T00-00-00`;
+      const dir = marker === 'other-machine' ? join(dest, 'snapshots', 'example-peer', id) : snapshotDir(dest, id);
+      await native.mkdir(join(dir, 'data'), { recursive: true });
+      const manifest = { ...first.manifest, status: marker === 'degraded' ? 'degraded' : 'ok' };
+      await native.writeFile(join(dir, 'manifest.json'), JSON.stringify(manifest));
+      if (marker.startsWith('.')) await native.writeFile(join(dir, marker), 'synthetic-previous-process');
+    }
+    const next = await nextRun();
+    expect(next.hashesReused).toBe(1);
+    expect(await inode(stored(dest, next.snapshotId, 'sample'))).toBe(await inode(stored(dest, first.snapshotId, 'sample')));
+  });
+
+  authorityBodies.it('completes file/directory type changes across snapshots', async () => {
+    await put('was-file', 'payload');
+    await native.mkdir(join(source(), 'was-dir'));
+    await put(join('was-dir', 'child'), 'child');
+    const first = await nextRun();
+    // Change types after preflight, just as the bulk child starts.
+    spawn.mockImplementationOnce((bin, args, options) => {
+      rmSync(join(source(), 'was-dir'), { recursive: true });
+      writeFileSync(join(source(), 'was-dir'), 'now-file');
+      rmSync(join(source(), 'was-file'));
+      mkdirSync(join(source(), 'was-file'));
+      writeFileSync(join(source(), 'was-file', 'new-child'), 'new');
+      return nativeSpawn(bin, args, options);
+    });
+    const next = await nextRun();
+    expect(next.incrementalReason).toBe('reference_entry_changed_type');
+    await expect(native.readFile(stored(dest, next.snapshotId, 'was-dir'), 'utf8')).resolves.toBe('now-file');
+    await expect(native.readFile(stored(dest, next.snapshotId, join('was-file', 'new-child')), 'utf8')).resolves.toBe('new');
+    await expect(native.readFile(stored(dest, first.snapshotId, 'was-file'), 'utf8')).resolves.toBe('payload');
+  });
+
+  authorityBodies.it('copies a directory replacing a reference symlink without importing its external target', async () => {
+    await native.mkdir(join(dest, 'external'));
+    const external = join(dest, 'external', 'file');
+    await native.writeFile(external, 'bad');
+    await native.utimes(external, old, old);
+    const path = join(source(), 'dir');
+    await native.symlink(join(dest, 'external'), path, 'junction');
+    const first = await nextRun();
+    await native.unlink(path);
+    await native.mkdir(path);
+    await put(join('dir', 'file'), 'new');
+    const next = await nextRun();
+    expect(next.incrementalReason).toBe('reference_entry_changed_type');
+    await expect(native.readFile(stored(dest, next.snapshotId, join('dir', 'file')), 'utf8')).resolves.toBe('new');
+    expect((await native.lstat(stored(dest, first.snapshotId, 'dir'))).isSymbolicLink()).toBe(true);
+    await expect(native.readFile(external, 'utf8')).resolves.toBe('bad');
+  });
+
+  authorityBodies.it('uses a full copy when the volume refuses hard links', async () => {
+    await put('sample', 'complete');
+    const first = await nextRun();
+    vi.spyOn(fs, 'link').mockRejectedValueOnce(Object.assign(new Error('private path'), { code: 'EOPNOTSUPP' }));
+    const second = await nextRun();
+    const stats = { incremental: false, incrementalReason: 'hard_link_unavailable (EOPNOTSUPP)', hashesReused: 0, filesCopied: 1, filesLinked: 0 };
+    expect(second.manifest).toMatchObject(stats);
+    await expect(getState()).resolves.toMatchObject(stats);
+    const path = stored(dest, second.snapshotId, 'sample');
+    expect(await inode(path)).not.toBe(await inode(stored(dest, first.snapshotId, 'sample')));
+    await expect(native.readFile(path, 'utf8')).resolves.toBe('complete');
+  });
+});

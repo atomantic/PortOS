@@ -287,11 +287,19 @@ describe('runBackup lifecycle', () => {
     try {
       const pending = runBackup(destRoot, null).catch(error => error);
       await waitFor(() => spawn.mock.calls.length === 1, 'rsync spawn');
-      const [started, initialSnapshots] = await reads[0];
-      expect(started.status).toBe('running');
-      expect(initialSnapshots[0].incomplete).toBe(true);
-      proc.emit('close', exitCode);
-      const result = await pending;
+      let readSettled = false;
+      const markSettled = () => { readSettled = true; };
+      reads[0].then(markSettled, markSettled);
+      let result;
+      try {
+        await waitFor(() => readSettled, 'active snapshot inventory');
+        const [started, initialSnapshots] = await reads[0];
+        expect(started.status).toBe('running');
+        expect(initialSnapshots[0].incomplete).toBe(true);
+      } finally {
+        proc.emit('close', exitCode);
+        result = await pending;
+      }
       expect(reads).toHaveLength(2);
       const [finished, snapshots] = await reads[1];
       expect(finished.status).toBe(exitCode ? 'error' : 'ok');
@@ -464,8 +472,9 @@ describe('runBackup lifecycle', () => {
     });
     const hashing = Promise.withResolvers();
     const finishHashing = Promise.withResolvers();
+    let dumpClosed = false;
     fs.readdir.mockImplementation(async (path, options) => {
-      if (path.startsWith(destRoot) && options?.recursive && !options.withFileTypes) {
+      if (dumpClosed && path.startsWith(destRoot) && options?.recursive) {
         hashing.resolve();
         await finishHashing.promise;
       }
@@ -505,6 +514,7 @@ describe('runBackup lifecycle', () => {
     const snapshotDir = await findSnapshotDir();
     const snapshotData = joinPath(snapshotDir, 'data', 'delta-example');
     await fsp.writeFile(joinPath(snapshotDir, 'portos-db.sql'), COMPLETE_DUMP);
+    dumpClosed = true;
     dump.emit('close', 0);
 
     await hashing.promise;
@@ -556,22 +566,27 @@ describe('runBackup lifecycle', () => {
     it('fails after bulk copy without capturing or pruning when admitted takes cannot drain', async () => {
       const { withBackupAssetPublication } = await import('../lib/backupSnapshotBoundary.js');
       await seedCompletedSnapshots();
-      let finishTake;
-      const stuckTake = withBackupAssetPublication(() => new Promise(resolve => { finishTake = resolve; }));
+      const take = Promise.withResolvers();
+      const stuckTake = withBackupAssetPublication(() => take.promise);
       snapshotCutSeam.wrap = (acquire) => acquire({ timeoutMs: 20 });
 
       const bulk = fakeProc();
       spawn.mockReturnValueOnce(bulk);
       const pending = runBackup(destRoot, null, { retentionCount: 1 });
       const rejected = expect(pending).rejects.toThrow('Timed out draining asset publications');
-      await waitFor(() => spawn.mock.calls.length === 1, 'bulk spawn');
-      bulk.emit('close', 0);
-      await rejected;
-      expect(reconcileBackupFiles).not.toHaveBeenCalled();
-      await expectFailedSnapshotWithoutPruning();
-      await expect(withBackupAssetPublication(() => 'admitted')).resolves.toBe('admitted');
-      finishTake();
-      await stuckTake;
+      try {
+        await waitFor(() => spawn.mock.calls.length === 1, 'bulk spawn');
+        bulk.emit('close', 0);
+        await rejected;
+        expect(reconcileBackupFiles).not.toHaveBeenCalled();
+        await expectFailedSnapshotWithoutPruning();
+        await expect(withBackupAssetPublication(() => 'admitted')).resolves.toBe('admitted');
+      } finally {
+        // A failed assertion must release the deliberately parked writer before
+        // the next test opens the same install's durable publication journal.
+        take.resolve();
+        await stuckTake;
+      }
     });
 
     it('refuses to start while database maintenance is fenced, without reserving a snapshot or pruning', async () => {
@@ -592,19 +607,22 @@ describe('runBackup lifecycle', () => {
     it('closes the cut when maintenance fences while admitted takes drain, leaving the admitted take intact', async () => {
       const { withBackupAssetPublication, _backupSnapshotWaitersForTests } = await import('../lib/backupSnapshotBoundary.js');
       await seedCompletedSnapshots();
-      let finishTake;
+      const take = Promise.withResolvers();
       let takeCompleted = false;
-      const admittedTake = withBackupAssetPublication(() => new Promise(resolve => { finishTake = resolve; })).then(() => { takeCompleted = true; });
+      const admittedTake = withBackupAssetPublication(() => take.promise).then(() => { takeCompleted = true; });
       const bulk = fakeProc();
       spawn.mockReturnValueOnce(bulk);
       const pending = runBackup(destRoot, null, { retentionCount: 1 }).catch(error => error);
-      await waitFor(() => spawn.mock.calls.length === 1, 'bulk spawn');
-      bulk.emit('close', 0);
-      // Fence only once the backup's cut is parked draining the admitted take.
-      await vi.waitFor(() => expect(_backupSnapshotWaitersForTests().drains).toBe(1), { interval: 5 });
-      maintenanceFence.fenced = true;
-      finishTake();
-      await admittedTake;
+      try {
+        await waitFor(() => spawn.mock.calls.length === 1, 'bulk spawn');
+        bulk.emit('close', 0);
+        // Fence only once the backup's cut is parked draining the admitted take.
+        await vi.waitFor(() => expect(_backupSnapshotWaitersForTests().drains).toBe(1), { interval: 5 });
+        maintenanceFence.fenced = true;
+      } finally {
+        take.resolve();
+        await admittedTake;
+      }
       expect(await pending).toMatchObject({ code: 'DATABASE_MAINTENANCE' });
       maintenanceFence.fenced = false;
       expect(takeCompleted).toBe(true);

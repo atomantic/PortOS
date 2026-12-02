@@ -812,10 +812,16 @@ describe('restoreSnapshot manifest verification', () => {
       await realFs.writeFile(original, liveBytes, { mode: 0o600 });
       await realFs.link(original, livePath(privateKeys));
 
-      await expect(restoreSnapshot(tmpRoot, 'snap-1', { subdirFilter: privateKeys }))
-        .rejects.toMatchObject({ code: 'BACKUP_RESTORE_UNSAFE_CREDENTIAL' });
-      expect(spawn).not.toHaveBeenCalled();
-      expect(await realFs.readFile(original, 'utf8')).toBe(liveBytes);
+      try {
+        await expect(restoreSnapshot(tmpRoot, 'snap-1', { subdirFilter: privateKeys }))
+          .rejects.toMatchObject({ code: 'BACKUP_RESTORE_UNSAFE_CREDENTIAL' });
+        expect(spawn).not.toHaveBeenCalled();
+        expect(await realFs.readFile(original, 'utf8')).toBe(liveBytes);
+      } finally {
+        // Removing both names concurrently in recursive teardown can stall
+        // unlink on macOS. Release this fixture's hard link before teardown.
+        await realFs.unlink(livePath(privateKeys));
+      }
     });
 
     it.each([23, null])('keeps live bytes private when the bulk transfer closes with %s', async exitCode => {

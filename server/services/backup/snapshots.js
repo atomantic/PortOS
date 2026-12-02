@@ -7,12 +7,13 @@
 import { dashboardEvents } from '../dashboardEvents.js';
 import { spawn } from '../../lib/childProcess.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
-import { access, lstat, readdir, readFile, realpath, rm, stat, unlink, writeFile } from 'fs/promises';
+import { access, link, lstat, readdir, readFile, realpath, rm, stat, unlink, writeFile } from 'fs/promises';
 import { randomUUID } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import { hostname } from 'os';
-import { join, resolve, relative, isAbsolute, posix } from 'path';
+import { dirname, join, resolve, relative, isAbsolute, posix } from 'path';
 import { PATHS, readJSONFile, readJSONFileStrict } from '../../lib/fileUtils.js';
+import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { getBackendName } from '../memory/memoryBackend.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { BACKUP_SNAPSHOTS_DIR } from '../../lib/backupConfig.js';
@@ -54,9 +55,16 @@ export const parentMarkerPath = (snapshotDir, snapshotId) =>
   join(resolve(snapshotDir, '..'), `.${snapshotId}${SNAPSHOT_IN_PROGRESS_MARKER}`);
 const removeIfPresent = (path) => unlink(path).catch(err => { if (err.code !== 'ENOENT') throw err; });
 
+// Concurrent unlink of two names for a shared inode can stall on macOS.
+// A lease protects one snapshot; this queue also orders distinct deletions
+// in its namespace (manual deletion and retention use the same path).
+const queueSnapshotRemoval = createKeyedFileWriteQueue();
 async function removeSnapshot(snapshotDir, id) {
-  await rm(snapshotDir, { recursive: true, force: true });
-  await removeIfPresent(parentMarkerPath(snapshotDir, id));
+  const namespace = await realpath(dirname(snapshotDir));
+  return queueSnapshotRemoval(namespace, async () => {
+    await rm(snapshotDir, { recursive: true, force: true });
+    await removeIfPresent(parentMarkerPath(snapshotDir, id));
+  });
 }
 
 const markerExistsAt = (path) =>
@@ -359,6 +367,91 @@ export async function markInterruptedSnapshotsFailed(snapshotsRoot) {
     }
   }
   if (marked) console.log(`💾 Backup: marked ${marked} interrupted snapshot(s) failed`);
+}
+
+// Inventory readers open both in-progress markers while the backup starts.
+// Exercise only private names in the newly reserved snapshot, so the capability
+// probe never links or unlinks an inode a reader needs for its lifecycle status.
+export async function probeSnapshotLinks(snapshotDir) {
+  const source = join(snapshotDir, '.link-probe');
+  const probe = source + '.linked';
+  await writeFile(source, '', { flag: 'wx', mode: 0o600 });
+  try {
+    try {
+      await link(source, probe);
+    } catch (error) {
+      const code = /^E[A-Z0-9]+$/.test(error.code) ? error.code : 'UNKNOWN';
+      return `hard_link_unavailable (${code})`;
+    }
+    await unlink(probe);
+    return null;
+  } finally {
+    await unlink(source);
+  }
+}
+
+async function readReference(snapshotDir, id, lastState) {
+  const { incomplete, failed, interrupted } = await snapshotState(snapshotDir, id);
+  if (incomplete || failed || interrupted) return null;
+  const dataDir = resolve(snapshotDir, 'data');
+  if (!(await lstat(dataDir).catch(() => null))?.isDirectory()) return null;
+  const manifestPath = join(snapshotDir, 'manifest.json');
+  if (!(await lstat(manifestPath).catch(() => null))?.isFile()) return null;
+  const manifest = await readJSONFile(manifestPath, null, { logError: false });
+  if (!manifest?.files || typeof manifest.files !== 'object' || Array.isArray(manifest.files)
+      || !Number.isFinite(Date.parse(manifest.generatedAt))) return null;
+  // Older manifests did not record the verdict. Their dump and legacy store
+  // evidence distinguish degraded runs. A file-only run needs a saved success.
+  if (manifest.status !== undefined && manifest.status !== 'ok') return null;
+  const hasDump = Object.hasOwn(manifest.files, '../portos-db.sql');
+  if (hasDump) {
+    const dump = await lstat(join(snapshotDir, 'portos-db.sql')).catch(() => null);
+    if (!dump?.isFile() || !dump.size) return null;
+    if (!manifest.status && (await legacyDbMetadataDomains(dataDir, Object.keys(manifest.files))).length) return null;
+  } else if (!usesFileEscapeHatch() || (!manifest.status && !(lastState?.lastSnapshotId === id && lastState.status === 'ok'))) {
+    return null;
+  }
+  const start = Date.parse(manifest.startedAt);
+  const finish = Date.parse(manifest.finishedAt);
+  // A legacy backup can cross UTC midnight. Its id records the start date,
+  // while generatedAt records the end date. Cover both complete calendar days.
+  const endDay = new Date(manifest.generatedAt).setUTCHours(0, 0, 0, 0);
+  const idDay = Date.parse(`${id.slice(0, 10)}T00:00:00Z`);
+  const startDay = Number.isFinite(idDay) ? Math.min(idDay, endDay) : endDay;
+  const window = Number.isFinite(start) && Number.isFinite(finish) && start <= finish
+    ? [start - 2000, finish + 2000] : [startDay, endDay + 86400000 - 1];
+  return { id, dataDir, manifest, window };
+}
+
+// Hold the same read lease as restore/download through the last manifest hash.
+// Inspect newest timestamp groups first. Same-second reservations have random
+// suffixes, so use the recorded finish time to break ties inside one group.
+export async function acquireBackupReference(root, lastState) {
+  const dirs = await readdir(root, { withFileTypes: true });
+  const ids = dirs.filter(entry => entry.isDirectory() && /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:-[\w-]+)?$/.test(entry.name))
+    .map(entry => entry.name).sort().reverse();
+  let best;
+  try {
+    for (const id of ids) {
+      if (best && id.slice(0, 19) !== best.id.slice(0, 19)) break;
+      const dir = join(root, id);
+      const lease = await claimSnapshotLease(dir, 'read');
+      if (lease.refusal) continue;
+      try {
+        const candidate = await readReference(dir, id, lastState);
+        if (candidate && (!best || Date.parse(candidate.manifest.generatedAt) > Date.parse(best.manifest.generatedAt))) {
+          best?.release();
+          best = { ...candidate, release: lease.release };
+        }
+      } finally {
+        if (best?.release !== lease.release) lease.release();
+      }
+    }
+    return best;
+  } catch (error) {
+    best?.release();
+    throw error;
+  }
 }
 
 async function isRetentionEligibleSnapshot(snapshotDir, id, requiresDatabase) {

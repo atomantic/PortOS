@@ -147,12 +147,16 @@ describe('restoreSnapshot manifest verification', () => {
           if (link === 'symlink') await realFs.symlink(target, path);
           else await realFs.link(target, path);
 
-          for (const dryRun of [true, false]) {
-            await expect(restoreSnapshot(tmpRoot, 'snap-1', { dryRun, adoptIdentity: true, subdirFilter: 'instances.json' }))
-              .rejects.toMatchObject({ code: 'BACKUP_RESTORE_UNSAFE_CREDENTIAL' });
+          try {
+            for (const dryRun of [true, false]) {
+              await expect(restoreSnapshot(tmpRoot, 'snap-1', { dryRun, adoptIdentity: true, subdirFilter: 'instances.json' }))
+                .rejects.toMatchObject({ code: 'BACKUP_RESTORE_UNSAFE_CREDENTIAL' });
+            }
+            expect(spawn).not.toHaveBeenCalled();
+            expect(await realFs.readFile(target, 'utf8')).toBe(OTHER_IDENTITY);
+          } finally {
+            await realFs.unlink(path);
           }
-          expect(spawn).not.toHaveBeenCalled();
-          expect(await realFs.readFile(target, 'utf8')).toBe(OTHER_IDENTITY);
         });
       }
 

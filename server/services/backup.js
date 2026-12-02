@@ -18,7 +18,7 @@ import { dashboardEvents } from './dashboardEvents.js';
 import { spawn } from '../lib/childProcess.js';
 import { access, lstat, mkdir, readdir, stat, unlink, writeFile } from 'fs/promises';
 import { randomUUID } from 'node:crypto';
-import { basename, join } from 'path';
+import { join, relative } from 'path';
 import { PATHS, ensureDir, readJSONFile, atomicWrite, sha256File } from '../lib/fileUtils.js';
 import { stripAnsi } from '../lib/ansiStrip.js';
 import { chmodWithPolicy } from '../lib/fileCore.js';
@@ -34,13 +34,13 @@ import { emitErrorEvent, ServerError } from '../lib/errorHandler.js';
 import { noteSystemActivity } from './systemActivityNotify.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { settleAdmissionEventually } from '../lib/maintenanceSettlementRetry.js';
-import { computeEffectiveExcludes, DEFAULT_EXCLUDES, isOsMetadataFile } from './backup/excludes.js';
+import { computeEffectiveExcludes, DEFAULT_EXCLUDES, isOsMetadataFile, RESTORE_CREDENTIAL_RSYNC_EXCLUDES } from './backup/excludes.js';
 import {
-  BACKUP_PROCESS_START_ID, MACHINE_HOST, failedMarkerPath, legacyDbMetadataDomains, legacyDbMetadataMessage,
-  markInterruptedSnapshotsFailed, markerPath, missingDumpParts, parentMarkerPath, pruneOldSnapshots,
+  acquireBackupReference, BACKUP_PROCESS_START_ID, MACHINE_HOST, failedMarkerPath, legacyDbMetadataDomains, legacyDbMetadataMessage,
+  markInterruptedSnapshotsFailed, markerPath, missingDumpParts, parentMarkerPath, probeSnapshotLinks, pruneOldSnapshots,
   setActiveSnapshotId, usesFileEscapeHatch,
 } from './backup/snapshots.js';
-import { reconcileBackupFiles, runRsync, watchBackupProcess } from './backup/rsync.js';
+import { readReferenceTypes, reconcileBackupFiles, referenceTypesChanged, runRsync, watchBackupProcess } from './backup/rsync.js';
 
 export { DEFAULT_EXCLUDES, computeEffectiveExcludes } from './backup/excludes.js';
 export { resolveRsyncBinary } from './backup/rsync.js';
@@ -120,6 +120,8 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
   let snapshotId = null;
   let snapshotDir;
   let parentMarker;
+  let reference;
+  const startedAt = new Date().toISOString();
 
   const effectiveExcludes = computeEffectiveExcludes({ excludePaths, disabledDefaultExcludes });
 
@@ -165,6 +167,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     setBackupRunning(false, 'failure');
     const failureState = {
       lastRun: new Date().toISOString(), status: 'error', error: err.message, pgBackup: null, restoreWarning: null, cutMs,
+      filesChanged: null, filesCopied: null, filesLinked: null, hashesReused: null, incremental: null, incrementalReason: null,
       ...(previousState ?? {}),
     };
     await saveState(failureState, (cause) => {
@@ -243,8 +246,43 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
 
     const { flushPendingUsageWrites } = await import('./usage/usage.js');
     const excludeFlags = effectiveExcludes.flatMap(p => ['--exclude', p]);
+    let incrementalReason = await probeSnapshotLinks(snapshotDir);
+    const dropChangedReference = async () => {
+      if (!reference || !await referenceTypesChanged(PATHS.data, reference.types)) return false;
+      reference.release();
+      reference = null;
+      incrementalReason = 'reference_entry_changed_type';
+      return true;
+    };
+    if (!incrementalReason) {
+      try {
+        const lastState = await readJSONFile(STATE_PATH, null, { strict: true, logError: false });
+        reference = await acquireBackupReference(snapshotsRoot, lastState);
+        if (!reference) incrementalReason = 'no_eligible_reference';
+        else {
+          reference.types = await readReferenceTypes(reference.dataDir);
+          await dropChangedReference();
+        }
+      } catch {
+        reference?.release();
+        reference = null;
+        incrementalReason = 'reference_unavailable';
+      }
+    }
+    // Keep bulk output private. archive-mode metadata updates in the delta must
+    // never target an inode already shared with an earlier snapshot.
+    const bulkFlags = reference ? [...excludeFlags, ...RESTORE_CREDENTIAL_RSYNC_EXCLUDES, '-ii', `--compare-dest=${reference.dataDir}`] : excludeFlags;
     const bulkStartedAt = Date.now();
-    const bulkChanges = await runRsync(PATHS.data, dataDestDir, excludeFlags, { allowVanishedSources: true });
+    const bulkOptions = { allowVanishedSources: true };
+    let bulkChanges;
+    try {
+      bulkChanges = await runRsync(PATHS.data, dataDestDir, bulkFlags, bulkOptions);
+    } catch (error) {
+      // A writer can change types after preflight. openrsync aborts on the
+      // mismatched basis. Rebuild the private bulk copy once on confirmed drift.
+      if (![11, 23].includes(error.exitCode) || !await dropChangedReference()) throw error;
+      bulkChanges = await runRsync(PATHS.data, dataDestDir, [...excludeFlags, '--delete', '--ignore-times'], bulkOptions);
+    }
 
     const pgDumpPath = join(snapshotDir, 'portos-db.sql');
     const fileOnly = usesFileEscapeHatch();
@@ -266,7 +304,10 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
             throw new ServerError('Could not export a PostgreSQL snapshot for backup', { code: 'BACKUP_DB_SNAPSHOT_FAILED' });
           });
         }
-        deltaChanges = await reconcileBackupFiles(PATHS.data, dataDestDir, excludeFlags, bulkStartedAt);
+        // If a bulk basis changed type, replace even equal-size/mtime private
+        // copies. No rsync will update a file already shared with the reference.
+        const deltaFlags = await dropChangedReference() ? [...excludeFlags, '--ignore-times'] : excludeFlags;
+        deltaChanges = await reconcileBackupFiles(PATHS.data, dataDestDir, deltaFlags, bulkStartedAt, reference);
       } finally {
         try { releaseSnapshotCut(); }
         finally { cutMs = Math.round(performance.now() - cutStartedAt); }
@@ -287,17 +328,12 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     const excludedDirs = DEFAULT_EXCLUDES.map(({ path }) => path).filter(path => effectiveExcludes.includes(path));
     const manifest = await generateManifest(dataDestDir, join(snapshotDir, 'manifest.json'), pgDumpPath, {
       allowMissingDump: pgResult.status === 'skipped' || pgResult.status === 'failed',
-      assetConsistency,
-      cutMs,
+      assetConsistency, cutMs, startedAt, reference, incrementalReason, pgResult, fileOnly,
       exclusions: { excludedDirs, customExcludeCount: effectiveExcludes.length - excludedDirs.length },
     });
-    let restoreWarning = null;
-    if (!fileOnly) {
-      const domains = await legacyDbMetadataDomains(dataDestDir, Object.keys(manifest.files));
-      if (domains.length) {
-        restoreWarning = { code: 'BACKUP_LEGACY_DB_METADATA', domains, message: legacyDbMetadataMessage(domains) };
-      }
-    }
+    reference?.release();
+    const { status, restoreWarning, filesCopied, filesLinked, hashesReused, incremental } = manifest;
+    const copyStats = { filesCopied, filesLinked, hashesReused, incremental, incrementalReason };
 
     // A backup is not complete while its durable guards still block restore.
     // Keep the reservation guard until success is persisted: if both the
@@ -305,7 +341,6 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     await removeMarker(failedMarkerPath(snapshotDir), 'failed');
     await removeMarker(markerPath(snapshotDir), 'snapshot');
 
-    const status = restoreWarning ? 'degraded' : backupStatusForPg(pgResult);
     const error = [pgResult.status === 'failed' ? `DB dump ${pgResult.reason}` : null, restoreWarning?.message]
       .filter(Boolean).join(' ') || null;
     const lastRun = new Date().toISOString();
@@ -321,6 +356,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
       lastSnapshotId: snapshotId,
       status,
       filesChanged,
+      ...copyStats,
       cutMs,
       pgBackup: pgResult,
       assetConsistency,
@@ -347,7 +383,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
       }
     }
 
-    const result = complete({ snapshotId, filesChanged, cutMs, status, lastRun, manifest, pgBackup: pgResult, assetConsistency, restoreWarning, error });
+    const result = complete({ snapshotId, filesChanged, ...copyStats, cutMs, status, lastRun, manifest, pgBackup: pgResult, assetConsistency, restoreWarning, error });
 
     // Prune only after the snapshot markers are cleared and `complete()` has
     // released `activeSnapshotId` — pruning any
@@ -371,6 +407,8 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     return { ...result, prunedSnapshots: pruned.pruned };
   } catch (err) {
     return fail(err);
+  } finally {
+    reference?.release();
   }
 }
 
@@ -534,14 +572,19 @@ function backupFilesystemFailure(operation, err) {
  * @param {object} [options.assetConsistency] - The file-and-row consistency this snapshot claims
  * @param {number} [options.cutMs] - Duration of the publication pause after draining
  */
-export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath = null, { allowMissingDump = false, assetConsistency, cutMs, exclusions } = {}) {
-  const entries = await readdir(snapshotDataDir, { recursive: true })
+export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath = null, { allowMissingDump = false, assetConsistency, cutMs, exclusions, startedAt, reference, incrementalReason, pgResult, fileOnly } = {}) {
+  const entries = await readdir(snapshotDataDir, { recursive: true, withFileTypes: true })
     .catch(err => { throw backupFilesystemFailure('manifest data readdir', err); });
-  const files = {};
+  const files = Object.create(null);
+  let hashesReused = 0;
+  let filesLinked = 0;
+  let filesCopied = 0;
 
-  for (const entry of entries) {
-    const filePath = join(snapshotDataDir, entry);
-    const info = await stat(filePath).catch(async err => {
+  for (const item of entries) {
+    if (item.isDirectory() || isOsMetadataFile(item.name)) continue;
+    const filePath = join(item.parentPath, item.name);
+    const entry = relative(snapshotDataDir, filePath);
+    const info = await stat(filePath, { bigint: true }).catch(async err => {
       // rsync --archive preserves links even when their targets are absent or
       // excluded. Preserve that compatibility, but never skip a missing entry.
       if (err.code === 'ENOENT') {
@@ -551,7 +594,22 @@ export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath
       }
       throw backupFilesystemFailure('manifest data stat', err);
     });
-    if (!info || !info.isFile() || isOsMetadataFile(basename(entry))) continue;
+    if (!info?.isFile()) continue;
+    if (item.isFile()) {
+      const prior = reference && info.nlink > 1n && info.ino !== 0n
+        ? await lstat(join(reference.dataDir, entry), { bigint: true }).catch(() => null) : null;
+      if (prior?.isFile() && prior.dev === info.dev && prior.ino === info.ino) {
+        filesLinked++;
+        const hash = reference.manifest.files[entry];
+        if (typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash)) {
+          files[entry] = hash;
+          hashesReused++;
+          continue;
+        }
+      } else {
+        filesCopied++;
+      }
+    }
     files[entry] = await sha256File(filePath)
       .catch(err => { throw backupFilesystemFailure('manifest data hash', err); });
   }
@@ -573,8 +631,16 @@ export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath
     }
   }
 
+  const domains = pgResult && !fileOnly ? await legacyDbMetadataDomains(snapshotDataDir, Object.keys(files)) : [];
+  const restoreWarning = domains.length
+    ? { code: 'BACKUP_LEGACY_DB_METADATA', domains, message: legacyDbMetadataMessage(domains) } : null;
+  const finishedAt = new Date().toISOString();
   const manifest = {
-    generatedAt: new Date().toISOString(),
+    generatedAt: finishedAt,
+    ...(startedAt ? { startedAt, finishedAt } : {}),
+    ...(pgResult ? { status: restoreWarning ? 'degraded' : backupStatusForPg(pgResult), restoreWarning } : {}),
+    incremental: Boolean(reference), incrementalReason: incrementalReason ?? null,
+    filesCopied, filesLinked, hashesReused,
     fileCount: Object.keys(files).length,
     files,
     ...(assetConsistency ? { assetConsistency } : {}),

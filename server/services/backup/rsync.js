@@ -7,6 +7,7 @@ import { spawn } from '../../lib/childProcess.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { lstat, readdir, stat } from 'fs/promises';
 import { join, relative, sep } from 'node:path';
+import { BACKUP_CREDENTIAL_RSYNC_FILTERS, RESTORE_CREDENTIAL_RSYNC_EXCLUDES } from './excludes.js';
 import { createLineReader } from '../../lib/streamLines.js';
 
 // Backups and restores can legitimately run for hours on large or remote
@@ -210,7 +211,7 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
         resolve(changed);
       } else {
         const detail = code === 24 ? ' (source files vanished during transfer)' : '';
-        reject(new Error(`rsync exited with code ${code}${detail}: ${stderr.trim()}`));
+        reject(Object.assign(new Error(`rsync exited with code ${code}${detail}: ${stderr.trim()}`), { exitCode: code }));
       }
     });
 
@@ -228,18 +229,72 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
   });
 }
 
-export async function reconcileBackupFiles(srcDir, destDir, excludeFlags, bulkStartedAt) {
-  const changed = await runRsync(srcDir, destDir, [...excludeFlags, '--delete']);
-  // The destination tree is rsync's in-scope inventory. Use source timestamps:
-  // the destination filesystem or rsync protocol may round its copy's mtime.
-  const filesFrom = await recentBackupFiles(srcDir, destDir, bulkStartedAt - 2000);
-  if (filesFrom) {
-    await runRsync(srcDir, destDir, [...excludeFlags, '--ignore-times', '--no-implied-dirs'], { filesFrom });
-  }
-  return changed;
+function entryType(entry) {
+  if (entry.isDirectory()) return 'directory';
+  if (entry.isFile()) return 'file';
+  if (entry.isSymbolicLink()) return 'symlink';
+  return 'special';
 }
 
-async function recentBackupFiles(srcDir, destDir, cutoff) {
+const typeKey = path => path.normalize('NFC').toLowerCase();
+
+export async function readReferenceTypes(dataDir) {
+  const entries = await readdir(dataDir, { recursive: true, withFileTypes: true });
+  const types = new Map();
+  for (const entry of entries) {
+    const key = typeKey(join(relative(dataDir, entry.parentPath), entry.name));
+    const type = entryType(entry);
+    // A conservative collision on a case-sensitive volume may request a full copy.
+    types.set(key, types.has(key) && types.get(key) !== type ? 'ambiguous' : type);
+  }
+  return types;
+}
+
+// openrsync errors on file/directory type changes, and can follow a basis
+// symlink when looking up a child. Compare directory entries in batches,
+// descending only into directories present in both trees (never excluded caches).
+export async function referenceTypesChanged(srcDir, types) {
+  const dirs = [''];
+  for (let index = 0; index < dirs.length;) {
+    const batch = dirs.slice(index, index + 32);
+    index += batch.length;
+    const matches = await Promise.all(batch.map(async dir => {
+      const entries = await readdir(join(srcDir, dir), { withFileTypes: true });
+      for (const entry of entries) {
+        const path = join(dir, entry.name);
+        const type = types.get(typeKey(path));
+        if (!type) continue;
+        if (entryType(entry) !== type) return false;
+        if (entry.isDirectory()) dirs.push(path);
+      }
+      return true;
+    }));
+    if (matches.includes(false)) return true;
+  }
+  return false;
+}
+
+export async function reconcileBackupFiles(srcDir, destDir, excludeFlags, bulkStartedAt, reference) {
+  // Bulk used --compare-dest. Only this final inventory can create hard links:
+  // an archive-mode pass over an existing shared inode can chmod the older snapshot.
+  const flags = reference ? [...excludeFlags, ...RESTORE_CREDENTIAL_RSYNC_EXCLUDES, '-ii', `--link-dest=${reference.dataDir}`] : excludeFlags;
+  let changed = await runRsync(srcDir, destDir, [...flags, '--delete']);
+  if (reference) {
+    // Credential restore requires nlink === 1, including on the source. Never
+    // link credentials, even briefly: a failed run must leave its basis usable.
+    changed = changed.concat(await runRsync(srcDir, destDir, [...excludeFlags, ...BACKUP_CREDENTIAL_RSYNC_FILTERS]));
+  }
+  // The destination tree is rsync's in-scope inventory. Use source timestamps:
+  // the destination filesystem or rsync protocol may round its copy's mtime.
+  const filesFrom = await recentBackupFiles(srcDir, destDir, bulkStartedAt - 2000, reference);
+  if (!filesFrom) return changed;
+  // Snapshot data is immutable once shared. Force a new temporary file and
+  // rsync's normal rename. Never request --inplace or supply a basis here.
+  const forced = await runRsync(srcDir, destDir, [...excludeFlags, '--ignore-times', '--no-implied-dirs'], { filesFrom });
+  return changed.concat(forced);
+}
+
+async function recentBackupFiles(srcDir, destDir, cutoff, reference) {
   try {
     const entries = await readdir(destDir, { recursive: true, withFileTypes: true });
     const paths = entries.filter(entry => entry.isFile()).map(entry => join(relative(destDir, entry.parentPath), entry.name));
@@ -249,7 +304,29 @@ async function recentBackupFiles(srcDir, destDir, cutoff) {
         const info = await lstat(join(srcDir, path));
         // An atomic replacement can preserve an older mtime even though it
         // happened during the bulk pass. ctime catches those replacements too.
-        return info.isFile() && Math.max(info.mtimeMs, info.ctimeMs) >= cutoff ? `./${path.split(sep).join('/')}` : null;
+        if (!info.isFile()) return null;
+        let recopy = Math.max(info.mtimeMs, info.ctimeMs) >= cutoff;
+        if (reference) {
+          const output = join(destDir, path);
+          const copied = await lstat(output);
+          const [start, finish] = reference.window;
+          // openrsync can link an equal-size/mtime basis even when its mode differs.
+          // A backdated replacement after the reference cut may also have the
+          // same size and mtime. Source ctime is independent of destination links.
+          recopy ||= (info.mtimeMs >= start && info.mtimeMs <= finish)
+            || info.mode !== copied.mode || info.uid !== copied.uid || info.gid !== copied.gid;
+          if (!recopy && info.ctimeMs >= start) {
+            // Leave a changed, already-copied large file outside the cut. Only
+            // rsync's equal-size/whole-second basis could supply stale bytes.
+            const basis = copied.nlink > 1 ? copied : await lstat(join(reference.dataDir, path)).catch(error => {
+              if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+              throw error;
+            });
+            recopy = basis?.isFile() && basis.size === info.size
+              && Math.floor(basis.mtimeMs / 1000) === Math.floor(info.mtimeMs / 1000);
+          }
+        }
+        return recopy ? `./${path.split(sep).join('/')}` : null;
       }));
       recent.push(...batch.filter(path => path !== null));
     }

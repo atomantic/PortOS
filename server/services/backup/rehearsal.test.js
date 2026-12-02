@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { link, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -116,11 +116,11 @@ afterEach(async () => {
 });
 
 describe('snapshot restore rehearsal', () => {
-  it('proves replay and smoke checks, samples a bounded scope and saves a redacted report', async () => {
+  it('proves replay and smoke checks, checks the full manifest and saves a redacted report', async () => {
     await snapshotFixture(dest, 30);
     const report = await start().completion;
     expect(report).toMatchObject({
-      snapshotId: id, status: 'passed', cleanupStatus: 'cleaned', sampledCount: 24, totalManifestFiles: 30,
+      snapshotId: id, status: 'passed', cleanupStatus: 'cleaned', sampledCount: 30, totalManifestFiles: 30,
       checks: { manifest: 'passed', dbReplay: 'passed', schemaSmoke: 'passed', assetSample: 'passed', rsyncDryRun: 'passed' },
       rowCounts: { memories: 1, memory_links: 0 }, excludedTableData: ['restore_receipts', 'media_assets'],
       excludedDirs: expect.arrayContaining(['/browser-profile/']),
@@ -131,6 +131,21 @@ describe('snapshot restore rehearsal', () => {
     expect(await listSnapshots(dest)).toEqual([expect.objectContaining({ id, rehearsal: report })]);
     await expect(lstat(dirname(mocks.replayDb.mock.calls[0][1].replayPath))).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await readdir(join(root, 'live'))).toEqual(['restore-marker.json']);
+  });
+
+  it('detects corruption through another hard link outside the former 24-file sample', async () => {
+    await snapshotFixture(dest, 30);
+    const shared = join(root, 'earlier-snapshot-asset');
+    await link(join(data, 'asset-29.txt'), shared);
+    try {
+      await writeFile(shared, 'changed after backup');
+      await expect(start().completion).resolves.toMatchObject({
+        status: 'failed', sampledCount: 30, totalManifestFiles: 30,
+        errors: [expect.objectContaining({ code: 'asset_checksum_mismatch' })],
+      });
+    } finally {
+      await rm(shared);
+    }
   });
 
   it('reports a truncated dump separately from file checks and refuses replay', async () => {

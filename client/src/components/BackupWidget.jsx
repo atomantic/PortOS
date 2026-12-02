@@ -18,7 +18,7 @@ import { useBackupRun } from '../hooks/useBackupRun';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { useTimeTick } from '../hooks/useTimeTick';
 import { equalByKeys, equalListByKeys } from '../lib/compareHelpers';
-import { formatDurationMs, timeAgo, timeUntil } from '../utils/formatters';
+import { formatCount, formatDurationMs, timeAgo, timeUntil } from '../utils/formatters';
 import { pluralize } from '../lib/textUtils';
 
 const RESOURCE_EVENTS = ['backup:changed'];
@@ -475,7 +475,7 @@ const BackupWidget = memo(function BackupWidget() {
       // visible change at the widget's resolution. Avoids redundant re-renders
       // that would re-compute relative-time labels for no visual benefit.
       compare: (prev, next) => prev != null && equalByKeys(prev, next, [
-        'status', 'lastRun', 'nextRun', 'error', 'filesChanged', 'cutMs', 'destPath',
+        'status', 'lastRun', 'nextRun', 'error', 'filesChanged', 'filesCopied', 'filesLinked', 'cutMs', 'destPath',
       ]),
     },
   );
@@ -485,6 +485,8 @@ const BackupWidget = memo(function BackupWidget() {
       status: result.status,
       lastRun: result.lastRun,
       filesChanged: result.filesChanged,
+      filesCopied: result.filesCopied,
+      filesLinked: result.filesLinked,
       cutMs: result.cutMs,
       pgBackup: result.pgBackup,
       error: result.error ?? (result.pgBackup?.status === 'failed' ? `DB dump ${result.pgBackup.reason}` : null),
@@ -548,7 +550,9 @@ const BackupWidget = memo(function BackupWidget() {
             <div className="text-sm font-semibold text-white truncate">
               {status?.lastRun ? timeAgo(status.lastRun) : '—'}
             </div>
-            {status?.filesChanged != null && (
+            {status?.filesCopied != null && status?.filesLinked != null ? (
+              <div className="text-xs text-gray-400">{formatCount(status.filesCopied)} copied · {formatCount(status.filesLinked)} linked</div>
+            ) : status?.filesChanged != null && (
               <div className="text-xs text-gray-600">{pluralize(status.filesChanged, 'file')} changed</div>
             )}
             {status?.cutMs != null && (

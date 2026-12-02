@@ -20,7 +20,6 @@ import {
   assertExplicitSnapshotSourceSafe, assertSnapshotRestorable, manifestDataEntries, resolveSnapshotPath, withSnapshotRead,
 } from './snapshots.js';
 
-const SAMPLE_LIMIT = 24;
 const DUMP_KEY = '../portos-db.sql';
 const CHECKS = ['manifest', 'assetSample', 'rsyncDryRun', 'dbReplay', 'schemaSmoke'];
 const FILE_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
@@ -52,14 +51,9 @@ function failure(code) {
   throw Object.assign(new Error(REHEARSAL_ERRORS[code]), { code });
 }
 
-async function verifyAssetSample(selected, report, dataDir, signal) {
-  // Span the sorted manifest deterministically so a burst of adjacent files
-  // cannot consume the whole sample. The count advances only on a valid hash.
-  const entries = selected.toSorted((a, b) => a.filePath < b.filePath ? -1 : Number(a.filePath > b.filePath));
-  const sampleCount = Math.min(entries.length, SAMPLE_LIMIT);
-  for (let index = 0; index < sampleCount; index += 1) {
+async function verifyAssets(selected, report, dataDir, signal) {
+  for (const { filePath, expectedHash } of selected) {
     signal.throwIfAborted();
-    const { filePath, expectedHash } = entries[Math.floor(index * entries.length / sampleCount)];
     report.sampledCount += 1;
     const { file } = await openRegularFile(filePath, dataDir).catch(error => {
       if (error.code === 'ENOENT') failure('asset_missing');
@@ -146,7 +140,7 @@ async function runChecks({ snapshotId, snapshotDir, stagingPath, database, signa
       await mkdir(stagingPath, { mode: 0o700 });
       stagingDir = stagingPath;
       const dump = await check('manifest', 'dump_unreadable', () => stageDump(snapshotDir, stagingDir, manifest.expectedHash, signal));
-      await check('assetSample', 'asset_unreadable', () => verifyAssetSample(manifest.selected, report, dataDir, signal));
+      await check('assetSample', 'asset_unreadable', () => verifyAssets(manifest.selected, report, dataDir, signal));
       await check('rsyncDryRun', 'rsync_failed', async () => {
         const target = join(stagingDir, 'files');
         await mkdir(target);

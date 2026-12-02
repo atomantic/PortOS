@@ -37,6 +37,21 @@ both the files and the SQL dump. Older snapshots may sit directly under
 `snapshots/`. On a shared destination, use the source shown in history to
 distinguish snapshots taken at the same time on different machines.
 
+Each snapshot contains a complete file tree. On a destination that supports
+hard links, unchanged files can share their bytes with this machine’s previous
+healthy snapshot. Deleting a snapshot releases file data only after its last
+hard link is gone. Restore and download work from any retained snapshot.
+The dashboard Backup widget shows how many regular files were copied and linked.
+The manifest records the number of checksums reused from linked files, plus the
+reason for a full copy when the drive or snapshot history prevents linking.
+A path that changes between a file, directory, or symlink triggers a full
+copy for that run. Files modified during the reference backup’s time window
+receive fresh copies. The five protected records (`settings.json`,
+`providers.json`, `instances.json`, `managed-visitor-credentials.json`, and
+`private/api-keys.json`) always receive independent copies so credential
+restore can require a single-link source and destination.
+Treat snapshot files as read-only. An in-place edit affects every hard link.
+
 The Backup tab shows the default exclusions and which can be turned off.
 Worktrees, browser profiles, and some caches are always excluded. Cloned
 repositories, downloads, intermediate training checkpoints, and film workspace
@@ -62,9 +77,9 @@ confirm it includes the dump.
 
 In **Settings → Backup → Snapshot history**, choose **Rehearse restore** next
 to a completed snapshot. The report records the SQL dump checksum and
-completeness, a deterministic sample of up to 24 manifest files, and an rsync
+completeness, a fresh SHA-256 check of every manifest data file, and an rsync
 dry run against an empty temporary directory. The dry run plans a transfer
-without copying media. The report shows how many manifest files were sampled.
+without copying media. The report shows how many manifest files were checked.
 For older snapshots without recorded exclusion metadata, current defaults are
 shown for reference. PortOS dumps exclude row data from `restore_receipts` and
 `media_assets`. Time Machine and other external backups have their own
