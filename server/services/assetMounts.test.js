@@ -18,7 +18,9 @@ import { mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import sharp from 'sharp';
 import { request } from '../lib/testHelper.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { hasAmbiguousSegment } from '../lib/apiAccessPolicy.js';
 
 // Re-roots every `PATHS` member under a temp tree, so the mounts resolve there
 // instead of at the running install's `data/` — including `wrWorksDir()`, which
@@ -68,6 +70,7 @@ beforeAll(async () => {
 
   app = express();
   mountAssetRoutes(app);
+  app.use(errorMiddleware);
   app.use(spaFallback);
 });
 
@@ -92,6 +95,19 @@ describe('the server-owned namespace terminators', () => {
     expect(missing.status).toBe(404);
     expect(missing.body).toMatchObject({ code: 'NOT_FOUND' });
     expect(missing.headers['content-disposition']).toBeUndefined();
+  });
+
+  it.each([
+    ['unsatisfiable range', request => request.set('Range', 'bytes=999999999-'), 416, 'RANGE_NOT_SATISFIABLE'],
+    ['failed precondition', request => request.set('If-Match', '"nope"'), 412, 'PRECONDITION_FAILED'],
+  ])('returns JSON for a static mount %s through errorMiddleware', async (_name, configure, status, code) => {
+    mkdirSync(join(tempRoot, 'videos'), { recursive: true });
+    writeFileSync(join(tempRoot, 'videos', 'conditional.mp4'), 'VIDEO');
+    const req = configure(request(app).get('/data/videos/conditional.mp4'));
+    const res = await req;
+    expect(res.status).toBe(status);
+    expect(res.headers['content-type']).toContain('application/json');
+    expect(res.body.code).toBe(code);
   });
 
   it('never serves the private API key store even when the file exists', async () => {
@@ -250,6 +266,15 @@ describe('the gallery sidecar gate', () => {
       expect(res.text, path).not.toContain('outside');
     }
   });
+
+  it('refuses ambiguous paths before the gallery sidecar gate normalizes them', async () => {
+    writeFileSync(join(tempRoot, 'images', 'x.png.metadata.json'), JSON.stringify({ prompt: 'fake', hidden: true }));
+    for (const path of ['/data/images//x.png.metadata.json', '/data/images/..%2fx.png.metadata.json', '/data/images/sub/..%2fx.png.metadata.json']) {
+      expect((await request(app).get(path)).status, path).toBe(404);
+    }
+    expect(['/data/images/./x.png', '/data/images/sub/../x.png'].every(hasAmbiguousSegment)).toBe(true);
+    expect((await request(app).get('/data/images/x.png.metadata.json')).status).toBe(200);
+  });
 });
 
 describe('the writers-room draft-body gate', () => {
@@ -271,6 +296,10 @@ describe('the writers-room draft-body gate', () => {
     const analysis = await request(app).get('/data/writers-room/works/wr-work-1/analysis/evaluate.json');
     expect(analysis.status).toBe(404);
     expect(analysis.text).not.toContain('private');
+    for (const path of [
+      '/data/writers-room/works/wr-work-1/drafts/..%2fanalysis.md',
+      '/data/writers-room/works/wr-work-1/drafts/../analysis/evaluate.json',
+    ]) expect((await request(app).get(path)).status, path).toBe(404);
   });
 });
 

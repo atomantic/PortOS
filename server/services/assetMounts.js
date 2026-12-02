@@ -10,11 +10,13 @@
  * re-roots `PATHS.data` needs every entry to resolve after the mock, not at import.
  */
 import express from '../lib/http/index.js';
+import { parseOriginalUrl } from '../lib/http/protocol.js';
 import { join } from 'path';
 import { z } from '../lib/schema/index.js';
 import { readFile } from 'fs/promises';
 import { PATHS } from '../lib/fileUtils.js';
 import { isTopLevelEntryName } from '../lib/pathSafety.js';
+import { hasAmbiguousSegment } from '../lib/apiAccessPolicy.js';
 import { stripImageSidecarLocalBytes } from '../lib/assetHash.js';
 import { ServerError, sendErrorResponse } from '../lib/errorHandler.js';
 import { ASSET_ROUTE_PREFIXES, SERVER_OWNED_PREFIXES } from '../lib/assetRoutePrefixes.js';
@@ -58,6 +60,7 @@ const CLIENT_ASSET_STATIC_OPTS = { immutable: true, maxAge: IMMUTABLE_MAX_AGE_MS
 // Federation may pull draft prose and the three authored bible siblings only.
 // Metadata/import backups and regenerable analysis snapshots stay inaccessible.
 const writersRoomAssetsOnly = (req, res, next) => {
+  if (hasAmbiguousSegment(parseOriginalUrl(req)?.pathname ?? req.path)) return res.status(404).end();
   const draft = /^\/[^/]+\/drafts\/[^/]+\.md$/.test(req.path);
   const bibleMatch = /^\/([^/]+)\/(characters|places|objects)\.json$/.exec(req.path);
   const bible = bibleMatch && WORK_ID_RE.test(bibleMatch[1]);
@@ -116,6 +119,7 @@ function sidecarNameOf(path) {
 }
 
 const imageSidecarGate = async (req, res, next) => {
+  if (hasAmbiguousSegment(parseOriginalUrl(req)?.pathname ?? req.path)) return res.status(404).end();
   const name = (req.method === 'GET' || req.method === 'HEAD') ? sidecarNameOf(req.path) : null;
   if (!name) return next();
   const raw = await readFile(join(PATHS.images, name)).catch(() => null);

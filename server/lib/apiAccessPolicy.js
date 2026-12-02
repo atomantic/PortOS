@@ -97,7 +97,7 @@ export const PEER_BASIC_BOOTSTRAP_SURFACE = Object.freeze([
 // Dot segments and empty segments never appear in a URL a peer builds; refusing
 // them keeps a prefix match from being argued past by a path that a later layer
 // might normalize differently.
-const hasAmbiguousSegment = (path) => /\/\/|\/\.\.?(?:\/|$)|%2e|%2f|%5c|\\/i.test(path);
+export const hasAmbiguousSegment = (path) => /\/\/|\/\.\.?(?:\/|$)|%2e|%2f|%5c|\\/i.test(path);
 
 /** Whether a peer credential may call `method path`. `path` must be lowercased. */
 export const isPeerApiRequestAllowed = (method, path) => {

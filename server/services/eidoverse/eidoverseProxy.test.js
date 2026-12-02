@@ -152,6 +152,7 @@ describe('eidoverse proxy route helpers', () => {
   it('recognizes exact and prefix root allowlist entries from routes.ts', () => {
     expect(isEidoverseRootProxyPath('/version')).toBe(true);
     expect(isEidoverseRootProxyPath('/ws')).toBe(true);
+    expect(isEidoverseRootProxyPath('/favicon.ico')).toBe(false);
     expect(isEidoverseRootProxyPath('/library/foo.glb')).toBe(true);
     expect(isEidoverseRootProxyPath('/node_modules/three/build/three.module.js')).toBe(true);
     expect(isEidoverseRootProxyPath('/AGENTS.md')).toBe(true);

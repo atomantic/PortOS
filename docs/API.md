@@ -113,6 +113,7 @@ agent-tool resource advertises):
 | 404 | `NOT_FOUND` | Resource not found |
 | 409 | `CONFLICT` | State conflict (duplicate, stale, or already running) |
 | 412 | `PRECONDITION_FAILED` | A required setup step is missing |
+| 416 | `RANGE_NOT_SATISFIABLE` | Requested byte range cannot be served |
 | 422 | `VALIDATION_ERROR` | Understood but invalid |
 | 429 | `RATE_LIMITED` | An action budget was reached |
 | 500 | `INTERNAL_ERROR` | Server error (fallback for unlisted statuses) |

@@ -283,6 +283,7 @@ export function sendErrorResponse(res, err, { io } = {}) {
     emitErrorEvent(io, error, safeContext);
   }
   if (!res.headersSent) {
+    if (res.getHeader?.('Content-Type')) res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.status(error.status).json(buildErrorEnvelope(error, safeContext));
   }
   return error;
@@ -393,6 +394,7 @@ export const ERROR_CODES_BY_STATUS = Object.freeze({
   404: 'NOT_FOUND',
   409: 'CONFLICT',
   412: 'PRECONDITION_FAILED',
+  416: 'RANGE_NOT_SATISFIABLE',
   422: 'VALIDATION_ERROR',
   429: 'RATE_LIMITED',
   500: 'INTERNAL_ERROR',
