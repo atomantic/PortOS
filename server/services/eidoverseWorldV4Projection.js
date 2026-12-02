@@ -152,7 +152,10 @@ function mappedRequests(operation, target, replica) {
   if (verb === 'spawn') {
     const collider = args.collide ? { shape: args.collide === 'exact' ? 'mesh' : args.collide } : null;
     const fields = { transform: transform(args), model: args.lib, ...(collider ? { collider } : {}) };
-    return id ? Object.entries(fields).map(([key, value]) => set(id, key, value)) : [create(args.id, fields)];
+    if (!id) return [create(args.id, fields)];
+    const replacement = Object.entries(fields).map(([key, value]) => set(id, key, value));
+    if (!collider && components.has('collider')) replacement.push(remove(id, 'collider'));
+    return replacement;
   }
   if (verb === 'light') {
     const fields = { transform: transform(args), light: light(args) };

@@ -82,6 +82,32 @@ describe('Eidoverse v4 projection ownership and commit evidence', () => {
     }, request)).rejects.toMatchObject({ code: 'EIDOVERSE_WORLD_REPLICA_INCOMPLETE' });
   });
 
+  it('replaces a managed model in place and clears its old collider', async () => {
+    const id = 'minted-opaque-id';
+    const metadata = { key };
+    const replica = adoptV4Snapshot(snapshot({ [id]: { born: 3, c: {
+      [marker]: cell(metadata), collider: cell({ shape: 'box' }), model: cell('store/0123456789abcdef.glb'),
+    } } }), name);
+    const targets = new Map([[key, { id, entity: replica.entities.get(id), metadata: marker, evidenceValue: metadata }]]);
+    const lib = 'store/fedcba9876543210.glb';
+    const write = vi.fn(async (_verb, { requests }) => {
+      log(replica, [{ kind: 'change', op: 'batch', body: { ops: requests.map(({ verb, args }) => (
+        verb === 'delete' ? { op: 'delete', id, comp: args.component }
+          : { op: 'set', id, comp: args.component, value: args.value }
+      )) } }]);
+      return { seq: replica.seq };
+    });
+    await applyV4ProjectionOperation({ getReplica: () => replica }, targets, {
+      verb: 'spawn', args: { id: key, lib },
+    }, write);
+    expect(write).toHaveBeenCalledExactlyOnceWith('batch', {
+      requests: expect.arrayContaining([{ verb: 'delete', args: { id, component: 'collider' } }]),
+    });
+    expect(replica.entities.get(id).components.get('model')).toBe(lib);
+    expect(replica.entities.get(id).components.has('collider')).toBe(false);
+    expect(targets.get(key).id).toBe(id);
+  });
+
   it('rejects a gap before shaping the replica and delivers only chat for this actor', () => {
     const replica = adoptV4Snapshot(snapshot(), name);
     const onSay = vi.fn();
