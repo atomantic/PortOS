@@ -27,6 +27,11 @@ vi.mock('../services/claudeCodeTranscriptUsage.js', async (importOriginal) => ({
   refreshLocalTranscriptUsage: vi.fn()
 }));
 
+vi.mock('../services/nativeUsageHistory.js', () => ({
+  refreshNativeUsageHistory: vi.fn(async () => ({})),
+  describeNativeUsageSources: vi.fn(() => []),
+}));
+
 vi.mock('../services/usageFleetBilling.js', () => ({
   getApiBilledInstanceIds: vi.fn(async () => []),
   setInstanceUsesSubscriptions: vi.fn(async () => []),
@@ -71,6 +76,7 @@ import { savePlanTiers, setSubscriptionEnabled } from '../services/subscriptions
 import { getFleetUsage, getFleetRollingCost } from '../services/peerUsage.js';
 import { getApiBilledInstanceIds, setInstanceUsesSubscriptions } from '../services/usageFleetBilling.js';
 import { readLocalTranscriptUsage, refreshLocalTranscriptUsage } from '../services/claudeCodeTranscriptUsage.js';
+import { refreshNativeUsageHistory } from '../services/nativeUsageHistory.js';
 import { nativeUsageEvents } from '../services/nativeUsageEvents.js';
 import usageRoutes from './usage.js';
 
@@ -188,7 +194,8 @@ describe('usage routes', () => {
     expect((await request(app).get('/api/usage/rolling-cost?range=5y')).status).toBe(400);
   });
 
-  it('GET /api/usage returns the usage summary with the default 7d range', async () => {
+  it('GET /api/usage returns the default 7d summary while native usage refresh is pending', async () => {
+    refreshNativeUsageHistory.mockReturnValueOnce(new Promise(() => {}));
     usage.getUsageSummary.mockReturnValue({ totalSessions: 4, providers: ['anthropic'] });
     const res = await request(buildApp()).get('/api/usage');
     expect(res.status).toBe(200);
@@ -201,7 +208,9 @@ describe('usage routes', () => {
       monthlyHistory: [],
       monthlySeries: [],
       monthlyInstanceCount: 1,
+      nativeSources: [],
     });
+    expect(refreshNativeUsageHistory).toHaveBeenCalledTimes(1);
     const arg = usage.getUsageSummary.mock.calls[0][0];
     expect(arg.from).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(arg.to).toMatch(/^\d{4}-\d{2}-\d{2}$/);
