@@ -126,6 +126,30 @@ describe.skipIf(!runDb)('music-video description limit on catalog edits', () => 
   });
 });
 
+describe.skipIf(!runDb)('catalog ingredient links', () => {
+  it('only links live ingredients', async () => {
+    const deleted = await catalogDB.createIngredient({ type: 'object', name: 'Deleted example prop' });
+    const live = await catalogDB.createIngredient({ type: 'object', name: 'Live example prop' });
+    createdIngredientIds.add(deleted.id);
+    createdIngredientIds.add(live.id);
+    await catalogDB.deleteIngredient(deleted.id);
+
+    const app = makeApp();
+    const body = { refKind: 'music-video', refId: randomUUID(), role: 'prop' };
+    for (const id of [randomUUID(), deleted.id]) {
+      const response = await request(app).post(`/api/catalog/ingredients/${id}/link`).send(body);
+      expect(response.status).toBe(404);
+      expect(response.body.code).toBe('NOT_FOUND');
+    }
+    const links = () => query('SELECT ingredient_id FROM catalog_ingredient_refs WHERE ref_id = $1', [body.refId]);
+    expect((await links()).rows).toEqual([]);
+
+    const saved = await request(app).post(`/api/catalog/ingredients/${live.id}/link`).send(body);
+    expect(saved.status).toBe(201);
+    expect((await links()).rows).toEqual([{ ingredient_id: live.id }]);
+  });
+});
+
 describe.skipIf(!runDb)('GET /api/catalog/ingredients/:id/related-images', () => {
   it('reports old and new CLI driver inputs as unverified while preserving direct-provider provenance', async () => {
     const prefix = `related-codex-${NONCE}-`;

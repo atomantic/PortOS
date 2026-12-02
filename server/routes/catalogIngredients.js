@@ -325,6 +325,9 @@ router.post('/ingredients/:id/link', asyncHandler(async (req, res) => {
     res.status(201).json(await addPrimitiveToUniverse(req.params.id, body.refId, body.role));
     return;
   }
+  if (!await catalogDB.getIngredient(req.params.id)) {
+    throw new ServerError('Ingredient not found', { status: 404 });
+  }
   await catalogDB.linkIngredientToRef(req.params.id, body.refKind, body.refId, body.role);
   res.status(201).json({ success: true });
 }));

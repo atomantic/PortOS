@@ -270,6 +270,18 @@ async function patchCard(deckId, cardId, mutate, { missingOk = false, touch = tr
 
 // ── Deck CRUD ────────────────────────────────────────────────────────────────
 
+async function requireDeckUniverse(universeId) {
+  const { getUniverse } = await import('./universeBuilder.js');
+  const universe = await getUniverse(universeId).catch(error => {
+    if (error.code === 'NOT_FOUND') return null;
+    throw error;
+  });
+  if (!universe) {
+    throw new ServerError(`Universe not found: ${universeId}`, { status: 400, code: 'DECK_UNIVERSE_NOT_FOUND' });
+  }
+  return universe;
+}
+
 /**
  * Create a deck and mint its full card roster. When a universe is linked and
  * `seedStyleFromUniverse` is on, the universe's influences + style notes seed
@@ -280,12 +292,7 @@ export async function createDeck({ name, kind, description = '', universeId = nu
   await ensureSchema();
   let seeded = { styleNotes: '', influences: { embrace: [], avoid: [] } };
   if (universeId) {
-    // Lazy: the universe barrel is heavy and only a linked deck needs it.
-    const { getUniverse } = await import('./universeBuilder.js');
-    const universe = await getUniverse(universeId).catch(() => null);
-    if (!universe) {
-      throw new ServerError(`Universe not found: ${universeId}`, { status: 400, code: 'DECK_UNIVERSE_NOT_FOUND' });
-    }
+    const universe = await requireDeckUniverse(universeId);
     if (seedStyleFromUniverse) {
       seeded = { styleNotes: trimTo(universe.styleNotes), influences: universeVisualStyleTokens(universe) };
     }
@@ -354,7 +361,8 @@ function applyDefinitionPatch(d, patch) {
  * `universeId: null` unlinks and `imageMode: null` clears the pin — the
  * absent-vs-empty rule from root AGENTS.md).
  */
-export function updateDeck(id, patch = {}) {
+export async function updateDeck(id, patch = {}) {
+  if (patch.universeId) await requireDeckUniverse(patch.universeId);
   return patchDeck(id, (d) => {
     applyDefinitionPatch(d, patch);
     if (patch.imageMode !== undefined) d.imageMode = patch.imageMode || null;

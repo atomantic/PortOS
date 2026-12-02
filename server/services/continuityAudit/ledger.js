@@ -28,7 +28,10 @@ export function projectContinuityContext(kind, project) {
 export async function loadContinuityScope({ kind, id }) {
   if (kind === 'universe') {
     const { getUniverse } = await import('../universeBuilder/crud.js');
-    if (!await getUniverse(id)) throw missing('Universe');
+    await getUniverse(id).catch(error => {
+      if (error.code === 'NOT_FOUND') throw missing('Universe');
+      throw error;
+    });
     return { universeId: null, shots: [] };
   }
   const project = kind === 'music-video'
