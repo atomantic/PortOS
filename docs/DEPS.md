@@ -129,8 +129,10 @@ These bundles are fetched from cdn.jsdelivr.net at runtime. No manifest lists th
 handlers, persisted and peer payloads, and tool arguments. The implementation
 lives inside the AI Toolkit so its standalone validators can share the same
 code. It preserves the request issue shapes and JSON Schema used in the API and
-tool contracts. The Zod 4.6.7 baseline covers exported validators and the published
-contracts. The source import guard prevents the package from returning.
+tool contracts. The per-schema Zod 4.6.7 baseline was retired after the migration.
+The [schema fixtures](../server/lib/schema/fixtures/README.md) retain recorded
+validator behavior and round trips. A regenerable JSON Schema snapshot covers
+published contracts. The source import guard prevents the package from returning.
 
 ### `express` — REMOVED (owned HTTP framework, #20743)
 

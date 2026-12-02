@@ -15,10 +15,6 @@ import { moduleSpecifiers, resolveModuleCandidates } from './moduleGraph.js';
 import { toRepoPath } from './workspaceTests.js';
 
 const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const SCHEMA_DIR = 'server/lib/schema/';
-const PARITY_FIXTURE_DIR = 'server/test/fixtures/zodParity/';
-const PARITY_SUITE = `${SCHEMA_DIR}parity.test.js`;
-const PARITY_FIXTURE = `${PARITY_FIXTURE_DIR}zodParity.json`;
 
 /**
  * Replace a full-suite plan with the always-run guards.
@@ -199,17 +195,6 @@ export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readTex
   // Keep the Python planner's exact matches in the local run too. Resource
   // suites remain the responsibility of the stage that owns them.
   const focused = new Set(contracts.filter(isUnitTest));
-  if (unitTests.has(PARITY_SUITE)) {
-    // The parity suite imports the recorded source files by computed URL.
-    const touchesParity = changedFiles.some(path => path.startsWith(SCHEMA_DIR) || path.startsWith(PARITY_FIXTURE_DIR));
-    if (touchesParity) {
-      focused.add(PARITY_SUITE);
-    } else if (tracked.has(PARITY_FIXTURE)) {
-      const { exports } = JSON.parse(await readText(PARITY_FIXTURE));
-      const coveredFiles = new Set(exports.map(([file]) => file));
-      if (changedFiles.some(path => coveredFiles.has(path))) focused.add(PARITY_SUITE);
-    }
-  }
   const changedSources = [];
   const changedData = [];
   for (const path of changedFiles) {

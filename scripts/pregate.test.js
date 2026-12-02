@@ -1900,22 +1900,6 @@ describe('focused local policy: referencing suites within two import hops', () =
   const reader = files => path => files[path] ?? null;
   const plant = (files, extraTracked = []) => ({ tracked: [...new Set([...Object.keys(files), ...extraTracked])], read: reader(files) });
 
-  it.each([
-    ['server/services/covered.js', true],
-    ['server/services/unlisted.js', false],
-    ['server/lib/schema/index.js', true],
-    ['server/test/fixtures/zodParity/exportedSchemaDeltas.json', true],
-  ])('selects schema parity for %s when required (%s)', async (changed, expected) => {
-    const parity = 'server/lib/schema/parity.test.js';
-    const { tracked, read } = plant({
-      [parity]: '',
-      'server/test/fixtures/zodParity/zodParity.json': JSON.stringify({ exports: [['server/services/covered.js', 'exampleSchema', [], 'digest']] }),
-      [changed]: '',
-    });
-    const local = await focusedLocalPlan(plan(), tracked, [changed], read);
-    expect(local.server.files.includes(parity)).toBe(expected);
-  });
-
   it('bounds concurrent reads and preserves selection when reads finish out of order', async () => {
     const files = {
       'server/lib/source.js': '',
@@ -2052,22 +2036,6 @@ describe('focused local policy: referencing suites within two import hops', () =
     expect(skipped).toHaveLength(1);
     expect(skipped[0]).toMatchObject({ suite: 'related tests' });
     expect(skipped[0].reason).toContain('3 suite(s) referencing server/services/x.js');
-  });
-
-  it('adds schema parity outside the related-suite cap', async () => {
-    const source = 'server/services/covered.js';
-    const parity = 'server/lib/schema/parity.test.js';
-    const files = Object.fromEntries(Array.from({ length: RELATED_SUITE_CAP }, (_, index) =>
-      [`server/routes/s${index}.test.js`, "import '../services/covered.js';"]));
-    const { tracked, read } = plant({
-      ...files,
-      [parity]: '',
-      'server/test/fixtures/zodParity/zodParity.json': JSON.stringify({ exports: [[source, 'exampleSchema', [], 'digest']] }),
-    }, [source]);
-    const local = await focusedLocalPlan(plan(), tracked, [source], read);
-    expect(local.server.files).toHaveLength(RELATED_SUITE_CAP + 1);
-    expect(local.server.files).toContain(parity);
-    expect(local.relatedOverflow).toEqual([]);
   });
 
   it('caps the second hop per source, ranks the importer\'s own suite first and reports the overflow', async () => {
