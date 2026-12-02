@@ -1,39 +1,40 @@
-# Release v2.135.0 - Lucid Pegasus
+# Release v2.136.0 - Sharp Chimera
 
-Released: 2026-12-01
+Released: 2026-12-02
 
 ## Highlights
 
-- **Interactive Knowledge & Brain Upgrades**: Turned Wiki into an interactive knowledge workbench, made the life timeline interactive, added automatic watches on saved Brain sources, upgraded Ask Yourself conversations with provider selection and early stop, attached source cards to Voice Call answers, and added inline action forms and expanded search to the command palette.
-- **Music Video & Media Studio Exports**: Export animated GIFs from PortOS clips, export editable music-video cuts as OpenTimelineIO packages, audition takes against the same song and cut, preview shot editor greybox motion guides, and generate music with the Gemini app's Create music tool.
-- **Guided Setup, Coding Trials & Backup Rehearsals**: Added an initial and post-update guided setup walkthrough for local coding, Voice, and media options, introduced patch-scored local coding trials, added machine-local GPU quiet hours for media renders, and added isolated PostgreSQL snapshot restore rehearsals.
-- **CoS Skills & Operator Ledger**: Teach app-scoped skills from completed Chief of Staff runs and review the operator ledger directly in Action History.
+- **Video Continuity & Studio Editing**: Author shot continuity ledgers, audit rendered keyframes against shot continuity, preview cached final-look clips directly in the shot editor, edit shot Cast & Sets, and dismiss or act on shot reference advisories.
+- **Persistent Mind & Local Inkling**: Run Persistent Mind on a continuous wake cadence with live wake activity and working notes, allow read-only provider tools, organize the Persistent Mind admin workspace, and prefer the local Splash Direct API with one canonical Inkling model.
+- **Voice, Qwen3-TTS & Local Providers**: Manage a locked Qwen3-TTS MLX runtime, enable Ultrafast speed for Codex task execution, filter provider presets by enabled status, refresh local model suggestions with hardware fit, and run inline Grok Build and Node.js updates from Review.
+- **Faster Media, Memory & Reliability**: Speed up Creative Director, Universe, Gallery, Memory graph, and Model Comparison views with cached projections and snapshots, explain macOS folder and vault access denials clearly, and protect concurrent edits across long-running studio and pipeline saves.
 
 ## Added
 
-- Added animated GIF export for PortOS clips with preserved display aspect ratios.
-- Added editable music-video cut exports as OpenTimelineIO packages, take auditioning against the same song and cut, and greybox motion guide previews in the shot editor.
-- Added music generation via the Gemini app's Create music tool.
-- Added an interactive Wiki knowledge workbench, an interactive life timeline, and saved Brain source watches for matching changes.
-- Added inline action forms, results, and expanded search with repaired Brain links in the command palette.
-- Added source cards to Voice Call answers and upgraded Ask Yourself conversations with shared provider selection and early Stop support.
-- Added an initial and post-update setup guide covering local coding, Voice, and media options.
-- Added patch-scored local coding trials, machine-local GPU quiet hours for media renders, app-scoped skill teaching from completed CoS runs, isolated PostgreSQL snapshot restore rehearsals, and an operator ledger view in Action History.
+- Added shot continuity ledgers and automatic keyframe continuity audits for video shots, with accessible warning announcements and preserved audit evidence.
+- Added cached final-look shot clip previews in the shot editor, editable Cast & Sets on shots, and dismissible shot reference advisories.
+- Added a continuous wake cadence, live wake activity and working notes, read-only provider tool support, and an organized admin workspace with maintenance rehearsal for Persistent Mind.
+- Added Splash Direct API preference for local Inkling setup and a unified canonical Inkling model view.
+- Added managed locked Qwen3-TTS MLX runtime support for Voice, Ultrafast speed for Codex task execution, and enabled-status filtering on Provider Presets.
+- Added inline Grok Build and Node.js updates in Review, PM2 privacy repair surfacing in Settings, and failed sharing watcher surfacing in the user action queue.
+- Added managed app package reconciliation with lockfiles and refreshed bundled local model suggestions with hardware fit.
 
 ## Changed
 
-- Replaced the third-party Vite React plugin with an owned React plugin implementation and updated Antigravity headless FAQ documentation.
-- Shared local image-model input rules and capability checks across Mac and peer render nodes.
-- Kept the Creative Director music bed and automatic selectors from picking the hosted Gemini music engine without explicit choice.
+- Improved responsiveness across Creative Director, Universe, Gallery, Memory graph similarity lookups, Model Comparison search, and Audit Lane health checks using cached snapshots and projected payloads.
+- Unified voice turns and microphone actions, separated recommended local setup steps, and consolidated Image Gen input rules and encoding.
+- Separated Eidoverse fork maintenance from downstream updates and let Persistent Mind finish unchanged wakes quietly.
+- Updated bundled dependencies and replaced internal validation and audio processing helpers with leaner built-in implementations.
 
 ## Fixed
 
-- Fixed interrupted music-video cover image requests, take audition edit out-points, editable-cut job reconnection across export panels, concurrent photo checks during OTIO preflight, and stale layout previews on motion guides.
-- Fixed GPU quiet hours persistence, weekly schedules, load failure announcements, and provider timezone exports.
-- Fixed Voice source card alignment, Brain watched-feed redirects and orphaned watch retirement, timeline search refresh after history updates, and Ask Yourself memory routes and Stop reconciliation.
-- Fixed background npm probes writing debug log files, test writes against a live environment file, and symlinked data directory anchoring.
-- Fixed claim checkout retirement on retries, peer render prerequisite gating, skill history restoration on activation failure, and snapshot restore rehearsal Docker proxy exclusions.
+- Fixed Music Video frame rate preservation through crossfades, held wipe frame alignment with the cut clock, stepped frame-hold audio preservation, and empty effect lane handling.
+- Fixed concurrent edit preservation across Music Video drafts, shot measurements, pipeline arcs, foundations, seasons, audio, comics, and universe canon scans.
+- Fixed Voice Call screen vision reset on call end, pre-mount push-to-talk playback preparation, offline SGLang startup and weight verification, and pinned MLX MusicGen checkpoints.
+- Fixed macOS folder and vault access denial explanations in Notes and Backup, local timezone handling for MeatSpace logs and render queue wait times, daylight saving event schedule shifts, and unavailable command palette search reporting.
+- Fixed Chief of Staff activity local-day counts, Codex MCP startup detection, durable TUI startup on dumb terminals, Windows Codex paste Unicode preservation, and orphaned descendant cleanup.
+- Fixed retryable failed client reads, toast hover bounds and body dismissal, mobile layout and keyboard focus visibility, and stale incident or PR warning cleanup.
 
 ## Full Changelog
 
-**Full Diff**: https://github.com/atomantic/PortOS/compare/v2.134.0...v2.135.0
+**Full Diff**: https://github.com/atomantic/PortOS/compare/v2.135.0...v2.136.0
