@@ -1,3 +1,4 @@
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
  * Provider-side staging for conditioning images an allowlisted peer uploads
@@ -172,11 +173,9 @@ async function storeAsset({ callerId, mimeType, declaredSha256, body, jobs = [] 
 
 // Quota scan + write must be one critical section: concurrent uploads would
 // otherwise each see free capacity and jointly overshoot the caps.
-let admissionQueue = Promise.resolve();
+const queueAdmission = createFileWriteQueue();
 const admitAndStage = (callerId, path, body, jobs) => {
-  const run = admissionQueue.then(() => stageAsset(callerId, path, body, jobs));
-  admissionQueue = run.catch(() => {});
-  return run;
+  return queueAdmission(() => stageAsset(callerId, path, body, jobs));
 };
 
 // Already staged? The bytes are identical by construction (the name IS the

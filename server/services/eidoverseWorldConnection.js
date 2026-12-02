@@ -1,5 +1,6 @@
 /** Eidoverse world transport, resident presence, verb pacing, and retired-owner cleanup. */
 
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { WebSocket } from 'ws';
 import { createMutex } from '../lib/asyncMutex.js';
 import { createEidoverseSceneView, updateEidoverseSceneView } from '../lib/eidoverseSceneInspection.js';
@@ -135,7 +136,7 @@ export function createWorldConnection({ world, id, avatar, agent = true, guest =
   let openTimer = null;
   let snapshotTimer = null;
   let closeResolver = null;
-  let messageTail = Promise.resolve();
+  const queueMessage = createFileWriteQueue();
   let replica = null;
   let requestId = 0;
   const pendingVerbs = [];
@@ -334,16 +335,18 @@ export function createWorldConnection({ world, id, avatar, agent = true, guest =
   });
 
   subscribe('message', (raw) => {
-    messageTail = messageTail
-      .then(() => handleMessage(raw))
-      .catch((error) => {
+    void queueMessage(() => {
+      try {
+        handleMessage(raw);
+      } catch (error) {
         if (v4) {
           fail(error);
           socket.terminate();
           return;
         }
         console.error(`❌ Eidoverse world message handling failed: ${error.message}`);
-      });
+      }
+    });
   });
 
   subscribe('error', (error) => {
@@ -479,7 +482,7 @@ export function createWorldConnection({ world, id, avatar, agent = true, guest =
     isOpen: () => !closed && socket.readyState === WebSocket.OPEN,
     getSnapshot: () => snapshotValue,
     getSceneView: async () => {
-      await messageTail;
+      await queueMessage.idle();
       if (v4 && replica && !closed && !failure) {
         const entities = Object.fromEntries([...replica.entities]
           .filter(([entityId]) => entityId !== '@world')

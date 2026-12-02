@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -9,8 +9,9 @@ import { BIOME_BIN, SERVER_LINT_ARGS } from '../../run-ci-lint.js';
 
 const repoRoot = join(import.meta.dirname, '..', '..', '..');
 const copyServerLintConfig = (root) => {
+  const serverPlugins = readdirSync(join(repoRoot, 'server')).filter((file) => file.endsWith('.grit'));
   for (const file of ['biome.jsonc', 'lint-no-raw-pm2-jlist.grit', 'server/biome.jsonc',
-    'server/lint-glab-list-flags.grit', 'server/lint-pg-json.grit']) {
+    ...serverPlugins.map((file) => `server/${file}`)]) {
     cpSync(join(repoRoot, file), join(root, file));
   }
   return join(root, 'server');
@@ -100,6 +101,19 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
         "await query('UPDATE t SET d = $1::jsonb', [JSON.stringify(record)]);",
       ]);
     }
+    fixture('server/services/promise-tails.js', [
+      'let queue = Promise.resolve()',
+      'let count = 0, other = Promise.resolve();',
+      'export let exported = Promise.resolve();',
+      'function createScope() { let local = Promise.resolve(); }',
+      'const ready = Promise.resolve();',
+      'for (let local = Promise.resolve(); false;) {}',
+      '// biome-ignore lint/plugin/lint-promise-tail: This drain carries a result.',
+      'let drain = Promise.resolve();',
+    ]);
+    for (const helper of ['fileWriteQueue', 'asyncMutex', 'createKeyCachedQueue', 'aiToolkit/tool']) {
+      fixture(`server/lib/${helper}.js`, ['let tail = Promise.resolve();']);
+    }
     const diagnostics = (cwd, paths) => {
       const result = spawnSync(process.execPath, [BIOME_BIN, 'lint', '--only=plugin', '--reporter=json', ...paths],
         { cwd, encoding: 'utf8' });
@@ -111,7 +125,7 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
       }).sort();
     };
     assert.deepEqual(diagnostics(root, ['autofixer']), ['autofixer/runner.mjs:1']);
-    assert.deepEqual(diagnostics(serverDir, ['services', 'scripts']), [
+    assert.deepEqual(diagnostics(serverDir, ['services', 'scripts', 'lib']), [
       'scripts/db-migrations/020-cos-agents-from-state.js:2',
       'scripts/db-migrations/032-strip-release-candidate-transfer-state.js:2',
       'services/cli.cjs:1',
@@ -124,6 +138,9 @@ test('enforces runtime syntax rules and their exemptions through Biome', () => {
       'services/db.js:2',
       'services/db.js:6',
       'services/db.js:7',
+      'services/promise-tails.js:1',
+      'services/promise-tails.js:2',
+      'services/promise-tails.js:3',
     ]);
   } finally {
     rmSync(root, { recursive: true, force: true });

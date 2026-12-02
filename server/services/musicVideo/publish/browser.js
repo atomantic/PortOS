@@ -11,6 +11,7 @@
  *   that happens to match the same URL (a YouTube Studio edit page of an
  *   already-published video matched `studio.youtube.com` once and was edited).
  */
+import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { isVitestRunner } from '../../../lib/runtimeEnv.js';
 
@@ -39,7 +40,7 @@ export async function pasteInto(page, locator, text) {
   }
 }
 
-let browserTail = Promise.resolve();
+const queueBrowserOperation = createFileWriteQueue();
 // What holds the PortOS Browser now, so a queued fill can say what it waits on.
 let activeOperation = null;
 let pendingOperations = 0;
@@ -52,9 +53,10 @@ let pendingOperations = 0;
 export function serializeBrowserOperation(fn, operation = null) {
   pendingOperations += 1;
   const start = () => { activeOperation = operation ? { ...operation } : {}; return fn(); };
-  const run = browserTail.then(start, start).finally(() => { pendingOperations -= 1; activeOperation = null; });
-  browserTail = run.catch(() => {});
-  return run;
+  return queueBrowserOperation(async () => {
+    try { return await start(); }
+    finally { pendingOperations -= 1; activeOperation = null; }
+  });
 }
 
 /** `null` when the PortOS Browser is free, else `{ label, status }` of the operation holding it (either may be null). */

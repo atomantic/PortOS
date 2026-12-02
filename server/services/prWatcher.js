@@ -10,6 +10,7 @@
  * fingerprints for retry. No discussion text enters the maintenance prompt.
  */
 
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { execGh, ensureForgeReachable } from './github.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { readPullRequest, readRequiredCheckNames } from './prView.js';
@@ -66,7 +67,7 @@ const GREEN_CHECK_VERDICTS = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
 // Every app lives in the same apps.json store, so this must be one global tail
 // rather than a per-app map: simultaneous writes for different app ids would
 // otherwise still load stale whole-file snapshots and clobber one another.
-let pendingMergeWriteTail = Promise.resolve();
+const queuePendingMergeWrite = createFileWriteQueue();
 // Bumped when an untrusted-content policy save clears holds. A sweep that
 // already read its entries must not write a hold back over that save.
 let assessmentHoldGeneration = 0;
@@ -301,11 +302,6 @@ function normalizePendingMerge(pending) {
   };
 }
 
-function queuePendingMergeWrite(write) {
-  const next = pendingMergeWriteTail.catch(() => undefined).then(write);
-  pendingMergeWriteTail = next;
-  return next;
-}
 
 async function mutatePendingMergePrs(appId, mutate, afterWrite) {
   return queuePendingMergeWrite(async () => {

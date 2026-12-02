@@ -29,6 +29,7 @@
  * so the boot registry warm — the first caller — sees migrated types.
  */
 
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { createPgFileFacade, resolvePgBackend } from '../../lib/pgFileFacade.js';
 
 // settings.json-backed implementation (escape hatch / tests). Byte-identical to
@@ -91,7 +92,7 @@ export async function writeUserTypes(list) {
 // time, so a route edit and a peer-sync apply can't each write a list derived
 // from a stale read (writeUserTypes is whole-slice authoritative — the loser's
 // rows would be hard-deleted). A rejected task must not wedge the chain.
-let writeQueue = Promise.resolve();
+const queueWrite = createFileWriteQueue();
 
 /**
  * Serialized read-modify-write of the user-type slice. `mutator(current)` gets
@@ -123,7 +124,5 @@ export function updateUserTypes(mutator, afterWrite) {
     if (wrote && afterWrite) afterWrite(result);
     return result;
   };
-  const task = writeQueue.then(run);
-  writeQueue = task.catch(() => {});
-  return task;
+  return queueWrite(run);
 }

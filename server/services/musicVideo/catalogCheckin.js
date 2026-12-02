@@ -1,5 +1,6 @@
 // Current check-in items resolve from catalog identities. Generated stage media
 // remains historical evidence and is never an input to this projection.
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { createHash } from 'node:crypto';
 import { musicVideoAllowsMedia } from '../../lib/musicVideo/musicVideoMediaPolicy.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -104,7 +105,7 @@ export async function resolveCatalogCheckin(project, {
   // per subject in turn made a 24-subject check-in wait on 24 database replies in a row.
   // A transaction `client` is ONE connection: overlapping queries on it trip pg's "client is already
   // executing a query" deprecation (removed in pg@9), so with a client the reads queue on a chain instead.
-  let clientQueue = Promise.resolve();
+  const queueClientRead = createFileWriteQueue();
   for (const ingredientId of new Set(subjects.map(subject => subject.ingredientId).filter(Boolean))) {
     const key = `${mediaKey}:${ingredientId}`;
     if (!records.has(key)) {
@@ -113,8 +114,7 @@ export async function resolveCatalogCheckin(project, {
         const record = await db.getIngredient(ingredientId, { client });
         return [record, allowsImages ? await db.listMediaForIngredient(ingredientId, { client }) : []];
       };
-      const pending = client ? clientQueue.then(read, read) : read();
-      if (client) clientQueue = pending.catch(() => {});
+      const pending = client ? queueClientRead(read) : read();
       records.set(key, pending.catch(() => null));
     }
   }

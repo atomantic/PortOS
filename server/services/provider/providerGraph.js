@@ -1,3 +1,4 @@
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import {
@@ -68,7 +69,7 @@ import {
 let graphEnabled = false;
 /** Re-entrancy latch: a projection's own file write must not re-trigger a pass. */
 let reconciling = false;
-let queue = Promise.resolve();
+let queue = createFileWriteQueue();
 /**
  * Why each routed legacy record stayed legacy on the LAST pass (#7565), by
  * provider id. The editor offers "Convert to derived preset" only where this
@@ -83,10 +84,7 @@ let presetSkipReasons = new Map();
  * Exported (as `serializeProviderGraph`) for the service-instance operations
  * in `providerServices.js`, which mutate the same rows.
  */
-const serialize = (fn) => {
-  queue = queue.then(() => undefined, () => undefined).then(fn);
-  return queue;
-};
+const serialize = (fn) => queue(fn);
 export { serialize as serializeProviderGraph };
 
 export const providerGraphEnabled = () => graphEnabled;
@@ -98,7 +96,7 @@ export const presetSkipReason = (providerId) => presetSkipReasons.get(providerId
 export function resetProviderGraphState() {
   graphEnabled = false;
   reconciling = false;
-  queue = Promise.resolve();
+  queue = createFileWriteQueue();
   presetSkipReasons = new Map();
 }
 
