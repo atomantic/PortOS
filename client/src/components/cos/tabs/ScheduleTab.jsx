@@ -32,8 +32,21 @@ export function mergeUpdatedTaskInterval(schedule, taskType, interval, status) {
 
 function mergeOnDemandRequest(schedule, request) {
   if (!schedule || !request?.id) return schedule;
+  const config = schedule.tasks?.[request.taskType];
+  const cleared = request.clearedFailureParkAt && config?.failureParks?.some(park =>
+    park.appId === request.appId && park.parkedAt === request.clearedFailureParkAt);
   return {
     ...schedule,
+    ...(cleared && {
+      tasks: {
+        ...schedule.tasks,
+        [request.taskType]: {
+          ...config,
+          failureParks: config.failureParks.filter(park =>
+            park.appId !== request.appId || park.parkedAt !== request.clearedFailureParkAt),
+        },
+      },
+    }),
     onDemandRequests: [
       ...(schedule.onDemandRequests || []).filter(current => current.id !== request.id),
       request,

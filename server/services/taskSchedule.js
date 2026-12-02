@@ -38,7 +38,7 @@ import {
   enforceBranchReconcileBatch,
   enforceManagedAgentOptions
 } from './taskScheduleRegistry.js';
-import { ensureExecutionRecord, loadSchedule, updateSchedule } from './taskScheduleStore.js';
+import { ensureExecutionRecord, loadSchedule, resolveExecutionRecord, updateSchedule } from './taskScheduleStore.js';
 
 // Declared in the store so apps.js resets a cooldown without importing this
 // module, which imports apps.js (#17499).
@@ -415,15 +415,25 @@ export async function triggerOnDemandTask(taskType, appId = null, {
       ...(Array.isArray(targetModels) && targetModels.length > 0 ? { targetModels } : {})
     };
 
+    // Accepting a user retry and clearing its exact parked scope share the
+    // schedule write. Automated requests still inherit the failure brake.
+    const execution = isUserOriginRequest(request) ? resolveExecutionRecord(schedule, taskType, appId) : null;
+    const clearedFailureParkAt = execution?.failureParkedAt;
+    if (clearedFailureParkAt && appId && !(await getActiveApps()).some(app => app.id === appId)) {
+      return { result: { error: 'The parked app is no longer active' }, changed: false };
+    }
+    if (clearedFailureParkAt) clearFailureLedgerFields(execution);
+
     schedule.onDemandRequests.push(request);
     if (cleanupSourceAgentId) {
       schedule.swarmCleanupRefillPending ||= {};
       schedule.swarmCleanupRefillPending[cleanupSourceAgentId] = request;
     }
-    return { result: request, changed: true };
+    return { result: clearedFailureParkAt ? { ...request, clearedFailureParkAt } : request, changed: true };
   });
 
   if (request.error) return request;
+  if (request.clearedFailureParkAt) await clearTaskTypeFailureParkNotification(taskType, appId);
 
   // Operator-action ledger (#5594): ONLY a human pressing Run Now. The perpetual
   // drain re-issues itself through this same lane with `origin: REFILL` — logging

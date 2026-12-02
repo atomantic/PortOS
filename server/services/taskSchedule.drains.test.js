@@ -473,6 +473,36 @@ describe('taskSchedule', () => {
         getLocalParts.mockImplementation(actualTimezone.getLocalParts)
       }
 
+      it.each([true, false])('projects per-app failure parks (own cron: %s) and the surviving cadence', async ownCron => {
+        await withRealCron()
+        const appIds = ['app-1', 'app-2', 'app-3'];
+        getActiveApps.mockResolvedValue(appIds.map(id => ({ id, name: `Example ${id}` })));
+        const cron = '15 9 * * *';
+        const override = { enabled: true, ...(ownCron && { interval: cron }) };
+        getAppTaskTypeOverrides.mockResolvedValue({ 'pr-watcher': override });
+        getAppTaskTypeInterval.mockResolvedValue(override.interval || null);
+        const parkedAt = '2026-01-01T12:00:00.000Z';
+        mockSchedule({
+          tasks: { 'pr-watcher': { enabled: true, type: ownCron ? 'on-demand' : 'cron', cronExpression: ownCron ? null : cron } },
+          executions: {
+            'task:pr-watcher': { perApp: { 'app-1': { failureParkedAt: parkedAt, failureParkReason: 'task-blocked', consecutiveFailures: 5 } } },
+            'task:repo-sync': { perApp: {}, failureParkedAt: parkedAt, failureParkReason: 'timeout', consecutiveFailures: 6 },
+          },
+        });
+        const { tasks } = await getScheduleStatus();
+        expect(tasks['pr-watcher'].failureParks).toEqual([
+          { appId: 'app-1', appName: 'Example app-1', parkedAt, reason: 'task-blocked', consecutiveFailures: 5 },
+        ]);
+        expect(tasks['pr-watcher'].appSchedules).toHaveLength(ownCron ? 3 : 0);
+        expect(tasks['pr-watcher'].unparkedAppRun).toEqual({
+          parkedAppCount: 1, enabledAppCount: 3, nextRunAt: '2026-01-01T17:15:00.000Z',
+        });
+        expect(tasks['repo-sync'].failureParks).toEqual([
+          { appId: null, appName: null, parkedAt, reason: 'timeout', consecutiveFailures: 6 },
+        ]);
+        expect(tasks['do-release'].failureParks).toEqual([]);
+      });
+
       // The reported bug: a task left on-demand globally while one app puts it
       // on a cron read as "manual trigger only" everywhere, and the Schedule
       // Timeline dropped it into the unpinned bucket.

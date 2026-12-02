@@ -121,6 +121,30 @@ async function resolveHiddenAppSchedules(taskType, interval, activeApps, allOver
   }));
 }
 
+function describeFailureParks(execution, appNames) {
+  return [[null, execution], ...Object.entries(execution.perApp || {})]
+    .filter(([, record]) => record?.failureParkedAt)
+    .map(([appId, record]) => ({
+      appId,
+      appName: appId === null ? null : appNames.get(appId) || appId,
+      parkedAt: record.failureParkedAt,
+      reason: record.failureParkReason || null,
+      consecutiveFailures: Number(record.consecutiveFailures) || 0,
+    }));
+}
+
+async function nextUnparkedAppRun(taskType, appOverrides, appSchedules, failureParks, options) {
+  const parkedApps = new Set(failureParks.map(park => park.appId).filter(Boolean));
+  if (!parkedApps.size) return null;
+  const hiddenByApp = new Map(appSchedules.map(entry => [entry.appId, entry]));
+  const enabled = Object.keys(appOverrides).filter(id => appOverrides[id].enabled);
+  const remaining = enabled.filter(id => !parkedApps.has(id));
+  const checks = await mapWithConcurrency(remaining, 8, id =>
+    hiddenByApp.get(id) || shouldRunTask(taskType, id, options));
+  const next = checks.map(check => check.nextRunAt).filter(Boolean).sort()[0];
+  return { parkedAppCount: enabled.length - remaining.length, enabledAppCount: enabled.length, nextRunAt: next || null };
+}
+
 export async function getScheduleStatus() {
   // Surface the master Improve toggle so the UI can disable Run Now affordances
   const [schedule, state] = await Promise.all([loadSchedule(), loadState()]);
@@ -139,6 +163,7 @@ export async function getScheduleStatus() {
 
   const activeApps = await getActiveApps();
   const totalAppCount = activeApps.length;
+  const appNames = new Map(activeApps.map(app => [app.id, app.name]));
   const allOverrides = await mapWithConcurrency(activeApps, 8, (app) => getAppTaskTypeOverrides(app.id));
 
   for (const [taskType, interval] of Object.entries(schedule.tasks)) {
@@ -184,6 +209,11 @@ export async function getScheduleStatus() {
     // this on a schedule you can't see here".
     const appSchedules = await resolveHiddenAppSchedules(taskType, interval, activeApps, allOverrides, featureEnabled, schedule);
 
+    const failureParks = describeFailureParks(execution, appNames);
+    const unparkedAppRun = interval.enabled && failureParks.length
+      ? await nextUnparkedAppRun(taskType, appOverrides, appSchedules, failureParks, { featureEnabled, schedule })
+      : null;
+
     const auditMeta = getAuditScheduleMetadata(taskType);
     const suggestedAfter = normalizeSuggestedAfter(interval.suggestedAfter ?? AUDIT_SUGGESTED_AFTER[taskType], taskType);
     const taskStatus = {
@@ -215,6 +245,8 @@ export async function getScheduleStatus() {
       enabledAppCount,
       totalAppCount,
       appSchedules,
+      failureParks,
+      ...(unparkedAppRun && { unparkedAppRun }),
       status: check,
       description: interval.description || getTaskTypeDescription(taskType),
       promptMode: promptInfo.mode,
