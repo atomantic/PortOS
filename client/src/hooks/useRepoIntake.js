@@ -22,7 +22,7 @@ const STORAGE_KEYS = {
 /**
  * The parsed repo when a capture's ENTIRE text is a repo URL — i.e. exactly
  * when the server will file it to Links and clone it. Composes the two mirrored
- * rules in the same order `services/brain.js` does (`parseBareUrl` →
+ * rules in the same order `services/brain/brain.js` does (`parseBareUrl` →
  * `parseRepoUrl`); checking only the second would light the panel up for
  * "check out github.com/owner/repo", which the server files as a thought.
  */

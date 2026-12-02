@@ -15,8 +15,9 @@
  * effect, so a test that loads the services never writes the notification store.
  */
 
-import * as brainStorage from './brainStorage.js';
-import { brainEvents } from './brainStorage.js';
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
+import * as brainStorage from './brain/brainStorage.js';
+import { brainEvents } from './brain/brainStorage.js';
 import * as eventScheduler from './eventScheduler.js';
 import { addNotification, getNotifications, removeByMetadata, NOTIFICATION_TYPES } from './notifications.js';
 import { humanActionReminderDecision } from '../lib/humanActions.js';
@@ -29,7 +30,7 @@ const EVENT_PREFIX = 'human-action-due:';
 // time alone doesn't cancel and re-arm (and re-log) the same timer.
 const armed = new Map();
 let instanceId = null;
-let reconcileTail = Promise.resolve();
+const queueReminderReconcile = createFileWriteQueue();
 let started = false;
 
 const threadLink = (id) => `/brain/threads?thread=${encodeURIComponent(id)}`;
@@ -154,10 +155,7 @@ async function reconcileHumanActionReminders(deps = {}) {
 // Writes arrive in bursts (a whole plan at once), so chain reconciles: each one
 // reads the freshest records after the previous one settles.
 function queueReconcile() {
-  reconcileTail = reconcileTail
-    .then(() => reconcileHumanActionReminders())
-    .catch((err) => console.error(`❌ Human action reminders could not reconcile: ${err.message}`));
-  return reconcileTail;
+  return queueReminderReconcile(() => reconcileHumanActionReminders().catch((err) => console.error(`❌ Human action reminders could not reconcile: ${err.message}`)));
 }
 
 const onThreadEvent = () => { queueReconcile(); };

@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { useState, useEffect } from 'react';
 import { Film, Play, Music, Wand2, Sparkles, Copy, Trash2, ArrowUpRight, ChevronLeft, ChevronRight, Pencil } from '../icons';
 import MediaImage from '../MediaImage.jsx';
@@ -391,13 +392,13 @@ function MusicVideoCardDetails({ project, trackLabel }) {
           ) : null}
         </div>
         {sceneCount > 0 && (
-          <div className="h-1 bg-port-bg rounded overflow-hidden">
-            <div
-              className="h-full bg-port-accent transition-all duration-300"
-              style={{ width: `${scenesProgressPct}%` }}
-              title={`${scenesProgressPct}% clips rendered`}
-            />
-          </div>
+          <ProgressBar
+            percent={scenesProgressPct}
+            label="Scene clips rendered"
+            valueText={`${scenesProgressPct}% clips rendered`}
+            title={`${scenesProgressPct}% clips rendered`}
+            duration={300}
+          />
         )}
       </div>
     </div>

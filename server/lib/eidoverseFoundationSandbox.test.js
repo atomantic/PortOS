@@ -8,7 +8,7 @@
  * sandbox would reproduce the hole this module exists to close, so the failing
  * half is the load-bearing half — a refusal that never fires is the bug.
  *
- * The assay itself (`services/eidoverseResilienceAssay.js`) is run for real
+ * The assay itself (`services/eidoverse/eidoverseResilienceAssay.js`) is run for real
  * rather than stubbed: the contract under test is "this body survives the
  * disturbance suite", and a mocked harness would only prove that the derivation
  * returns an object.
@@ -16,8 +16,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { z } from './schema/index.js';
-import { RESILIENCE_DISTURBANCES, runResilienceAssay } from '../services/eidoverseResilienceAssay.js';
-import { findControllerDefinitionById } from '../services/eidoverseControllerRegistry.js';
+import { RESILIENCE_DISTURBANCES, runResilienceAssay } from '../services/eidoverse/eidoverseResilienceAssay.js';
+import { findControllerDefinitionById } from '../services/eidoverse/eidoverseControllerRegistry.js';
 import { buildDistrictTemplateFoundationDraft, generateDistrictTemplatePlacement } from './eidoverseCreativeToolkit.js';
 import { controllerDefinitionIdFromBody, derivedContributionId } from './eidoverseFoundations.js';
 import { foundationSandbox } from './eidoverseFoundationSandbox.js';

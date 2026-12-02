@@ -31,6 +31,15 @@ describe('checkReleaseTag', () => {
     expect(checkReleaseTag({ tag: TAG, headTree: TESTED_TREE, api })).toMatchObject({ ok: true, exists: true });
   });
 
+  it('requires the exact merge commit for publication, even when a different commit has the same tree', () => {
+    const api = fakeApi({
+      [`git/ref/tags/${TAG}`]: tagRef({ type: 'commit', sha: 'same-tree-parent' }),
+      ...commitRoute('same-tree-parent', TESTED_TREE),
+    });
+    expect(checkReleaseTag({ tag: TAG, headTree: TESTED_TREE, headCommit: 'merge-commit', api })).toMatchObject({ ok: false });
+    expect(checkReleaseTag({ tag: TAG, headTree: TESTED_TREE, headCommit: 'same-tree-parent', api })).toMatchObject({ ok: true });
+  });
+
   it('peels an annotated tag before comparing trees', () => {
     const api = fakeApi({
       [`git/ref/tags/${TAG}`]: tagRef({ type: 'tag', sha: 'tagobj' }),
@@ -69,7 +78,18 @@ describe('checkReleaseTag', () => {
 
 describe('release.yml publication contract', () => {
   const yaml = readFileSync(join(repoRoot, '.github/workflows/release.yml'), 'utf8');
-  const release = workflowJobs(yaml).release;
+  const { version, 'verify-ci': verifyCi, 'full-ci': fullCi, release } = workflowJobs(yaml);
+
+  it('publishes only version bumps on main and short-circuits completed publication', () => {
+    expect(yaml).toMatch(/push:\n +branches: \[main\]\n +paths: \[package.json\]/);
+    expect(version).toContain('node scripts/release-version-change.js');
+    expect(version).toContain('REQUIRE_TAG:');
+    for (const job of [verifyCi, release]) {
+      expect(job).toContain("needs.version.outputs.version != ''");
+      expect(job).toContain("needs.version.outputs.published != 'true'");
+    }
+    expect(fullCi).toContain("needs.verify-ci.result == 'success'");
+  });
 
   it('creates a new tag at the triggering SHA, never the default branch', () => {
     expect(release).toMatch(/TARGET_SHA: \$\{\{ github\.sha \}\}[\s\S]*?gh release create "\$RELEASE_TAG"[\s\S]*?--target "\$TARGET_SHA"/);
@@ -92,9 +112,11 @@ describe('release.yml publication contract', () => {
     expect(check).toBeLessThan(release.indexOf('gh release create'));
   });
 
-  it('re-checks the tag after publication and keeps the existing permissions', () => {
+  it('re-checks the tag and grants write access only to the publishing job', () => {
     expect(release.lastIndexOf('node scripts/verify-release-tag.js')).toBeGreaterThan(release.indexOf('gh release create'));
-    expect(yaml.match(/^permissions:\n {2}contents: write\n/m)).not.toBeNull();
+    expect(yaml).toMatch(/^permissions:\n {2}contents: read\n/m);
+    expect(release).toMatch(/permissions:\n +contents: write/);
+    expect(yaml.match(/contents: write/g)).toHaveLength(1);
     expect(yaml).not.toMatch(/--force|git push[^\n]*\btag\b|git tag /);
   });
 });

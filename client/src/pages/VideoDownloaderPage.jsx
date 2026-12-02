@@ -1,3 +1,4 @@
+import ProgressBar from '../components/ui/ProgressBar.jsx';
 import { useState } from 'react';
 import PageHeader from '../components/PageHeader';
 import { Download, Film, Loader2, Trash2, ExternalLink, Video, Copy } from '../components/icons';
@@ -135,9 +136,13 @@ export default function VideoDownloaderPage() {
                 </button>
               </div>
               {context && context !== url.trim() && <p className="text-[11px] text-gray-500 truncate">{context}</p>}
-              <div className="mt-1 h-1 bg-port-border rounded overflow-hidden">
-                <div className="h-full bg-port-accent transition-all" style={{ width: `${percent}%` }} />
-              </div>
+              <ProgressBar
+                percent={percent}
+                label="Video download progress"
+                valueText={`${percent}%`}
+                track="border"
+                className="mt-1"
+              />
             </div>
           </div>
         )}

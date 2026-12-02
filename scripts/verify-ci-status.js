@@ -1,15 +1,13 @@
 #!/usr/bin/env node
 
 // Decides whether the commit being released was ALREADY validated by a full CI
-// run, so the release workflow does not repeat the ~8-minute suite the
-// main -> release pull request just finished.
+// run, so the release workflow can reuse full CI from a version-bump PR.
 //
 // Two independent conditions must hold, because each alone is forgeable:
 //
 //   1. CONTENT, not SHA. A candidate commit vouches for this push only when its
-//      git tree is byte-identical to the tree being released. A merge commit on
-//      `release` has the same tree as the `main` tip it merged (release is
-//      strictly behind main), and that tip is the SHA the release PR gated.
+//      git tree is byte-identical to the main tree being released. A merge
+//      parent can vouch for it when that parent has the same tree.
 //   2. FULLNESS. The gate must be `Full CI Gate`, which ci.yml publishes only
 //      when the impact plan chose the complete suite AND ran the Windows job
 //      at full depth — a full plan can leave Windows at the contract baseline
@@ -18,7 +16,7 @@
 //      green on impact-scoped PR runs too, so it cannot distinguish "the full
 //      suite passed on this tree" from "some subset of it did".
 //
-// Anything else — a direct push to `release`, a merge that changed the tree, a
+// Anything else — a merge that changed the tree, a
 // missing/failed/scoped gate, an unreachable checks API — reports
 // `verified=false`, and the release workflow runs the complete suite.
 
@@ -120,7 +118,7 @@ function main() {
     capture('git', ['show', '-s', '--format=%T%n%P', head]),
   );
   // HEAD first: a workflow_dispatch or re-run may have gated this exact SHA.
-  // Parents are tree-checked too, so the previous release tip cannot vouch for
+  // Parents are tree-checked too, so the previous main tip cannot vouch for
   // a merge that actually changed the tree.
   const candidates = [
     { sha: head, tree: headTree },

@@ -5,7 +5,7 @@
 // any turn; the other four gate on DAILYLOG_INTENT_RE.
 
 import { ServerError } from '../../../lib/errorHandler.js';
-import * as journal from '../../brainJournal.js';
+import * as journal from '../../brain/brainJournal.js';
 
 export const DAILY_LOG_PATH = '/brain/daily-log';
 

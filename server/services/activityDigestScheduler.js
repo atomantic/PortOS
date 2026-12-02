@@ -18,11 +18,11 @@
  *   - TODAY's draft waits until the configured evening `runTime`.
  */
 
+import { schedule } from './eventScheduler.js';
 import { getLocalParts, parseHHMM, todayInTimezone } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
 import { getSettings, computeCatchUpDates, runDigestForDate } from './activityDigest.js';
 
-let schedulerInterval = null;
 let running = false;
 let lastFailure = null;
 const CHECK_INTERVAL_MS = 60000; // Check every minute
@@ -88,15 +88,14 @@ async function checkSchedule() {
  * user enabling it later doesn't need a restart.
  */
 export function startActivityDigestScheduler() {
-  if (schedulerInterval) {
-    console.log('🗓️  Activity digest scheduler: already running');
-    return;
-  }
   console.log('🗓️  Activity digest scheduler: starting');
-  // Initial check — wrapped so an early throw can't crash boot (runs outside
-  // the request lifecycle).
-  checkSchedule().catch((err) => console.error(`🗓️  Activity digest scheduler initial check failed: ${err.message}`));
-  schedulerInterval = setInterval(() => {
-    checkSchedule().catch((err) => console.error(`🗓️  Activity digest scheduler check failed: ${err.message}`));
-  }, CHECK_INTERVAL_MS);
+  checkSchedule().catch(err => console.error(`🗓️  Activity digest scheduler initial check failed: ${err.message}`));
+  // Keep the check cadence independent of the duration of a run.
+  schedule({
+    id: 'activity-digest-check',
+    type: 'interval',
+    intervalMs: CHECK_INTERVAL_MS,
+    metadata: { source: 'activityDigestScheduler' },
+    handler: () => checkSchedule().catch(err => console.error(`🗓️  Activity digest scheduler check failed: ${err.message}`)),
+  });
 }

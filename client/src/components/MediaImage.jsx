@@ -29,7 +29,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Cloud } from './icons';
-import socket from '../services/socket';
+import { useSocketEvent } from '../hooks/useSocketEvent';
 import { imageThumbnailSrc } from '../lib/imageThumbnailSrc';
 
 // Peer sync reports the decoded on-disk name, so decode an encoded URL segment.
@@ -89,19 +89,15 @@ export default function MediaImage({
   // (kind is implicit from the directory in the src URL) so the listener
   // doesn't need to know which `/data/{images,image-refs,videos}/` slot the
   // src belongs to.
-  useEffect(() => {
-    if (!filename) return;
-    const handler = (payload) => {
-      if (payload?.filename === filenameRef.current) {
-        setErrored(false);
-        setShowVideo(false);
-        setFallbackIndex(-1);
-        setNonce((n) => n + 1);
-      }
-    };
-    socket.on('peerSync:asset-arrived', handler);
-    return () => socket.off('peerSync:asset-arrived', handler);
-  }, [filename]);
+  const retryImage = () => {
+    setErrored(false);
+    setShowVideo(false);
+    setFallbackIndex(-1);
+    setNonce(n => n + 1);
+  };
+  useSocketEvent('peerSync:asset-arrived', payload => {
+    if (payload?.filename === filenameRef.current) retryImage();
+  }, { enabled: !!filename, reconcile: errored ? retryImage : undefined });
 
   if (errored) {
     return (

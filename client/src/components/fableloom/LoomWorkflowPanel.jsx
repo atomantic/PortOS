@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { useMemo } from 'react';
 import { Check, Circle, Loader2, LockKeyhole, MoveRight } from '../icons';
 import { fableLoomProductionWorkflow } from '../../lib/fableLoomReadiness';
@@ -92,16 +93,13 @@ export default function LoomWorkflowPanel({
             Step {workflow.currentStep} of {workflow.totalSteps}
           </span>
         </div>
-        <div
-          className="mt-3 h-1.5 overflow-hidden rounded-full bg-port-border"
-          role="progressbar"
-          aria-label="Production progress"
-          aria-valuemin="0"
-          aria-valuemax="100"
-          aria-valuenow={progress}
-        >
-          <div className="h-full rounded-full bg-port-accent transition-[width]" style={{ width: `${progress}%` }} />
-        </div>
+        <ProgressBar
+          percent={progress}
+          label="Production progress"
+          valueText={`Step ${workflow.currentStep} of ${workflow.totalSteps}`}
+          track="border"
+          className="mt-3"
+        />
       </header>
 
       {readError && <ListLoadError what="editorial autopilot status" error={readError} onRetry={retry} retrying={readState === 'loading'} />}

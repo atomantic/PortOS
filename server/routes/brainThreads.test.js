@@ -3,7 +3,7 @@ import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
-vi.mock('../services/brainStorage.js', () => ({
+vi.mock('../services/brain/brainStorage.js', () => ({
   getThreadListRows: vi.fn(),
   getById: vi.fn(),
   create: vi.fn(),
@@ -16,12 +16,12 @@ vi.mock('../services/brainStorage.js', () => ({
 vi.mock('../services/threadSync.js', () => ({ syncGithubThreads: vi.fn(async () => ({ created: 1 })) }));
 
 // `?q=` reads notes from the search projection; the list rows never carry them.
-vi.mock('../services/brainSearchIndex.js', () => ({ getBrainProjections: vi.fn() }));
+vi.mock('../services/brain/brainSearchIndex.js', () => ({ getBrainProjections: vi.fn() }));
 
 vi.mock('../services/threadRefs.js', () => ({ resolveThreadRefs: vi.fn() }));
 
-import * as brainStorage from '../services/brainStorage.js';
-import { getBrainProjections } from '../services/brainSearchIndex.js';
+import * as brainStorage from '../services/brain/brainStorage.js';
+import { getBrainProjections } from '../services/brain/brainSearchIndex.js';
 import { resolveThreadRefs } from '../services/threadRefs.js';
 import threadRoutes from './brainThreads.js';
 

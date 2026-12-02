@@ -194,6 +194,7 @@ let subscribed = false;
 // destination is momentarily locked — so its latency is unbounded and a test
 // that sleeps a fixed number of milliseconds instead is a flake by
 // construction (#4788). Tests await this tail instead.
+// biome-ignore lint/plugin/lint-promise-tail: Tracks already-dispatched promises and compares tail identity while draining.
 let dispatched = Promise.resolve();
 
 /**

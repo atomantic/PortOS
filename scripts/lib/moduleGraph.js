@@ -44,8 +44,8 @@ const MIGRATION_FILE_RE = /\/\d+-[^/]*\.js$/;
 export const BOUNDED_DYNAMIC_IMPORTS = Object.freeze({
   'scripts/lib/fileMigrationRunner.js': { directory: 'scripts/migrations/', pattern: MIGRATION_FILE_RE },
   'server/scripts/run-db-migrations.js': { directory: 'server/scripts/db-migrations/', pattern: MIGRATION_FILE_RE },
-  'server/services/eidoverseControllerRegistry.js': {
-    directory: 'server/services/eidoverseControllerDefinitions/', pattern: /\.controller\.js$/,
+  'server/services/eidoverse/eidoverseControllerRegistry.js': {
+    directory: 'server/services/eidoverse/eidoverseControllerDefinitions/', pattern: /\.controller\.js$/,
   },
   'server/lib/slashdoLoader.js': { external: true },
   'server/services/greyboxCapturePage.js': { external: true },

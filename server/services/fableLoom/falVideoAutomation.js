@@ -9,6 +9,7 @@
  * independent of whether the initiating client stays mounted.
  */
 
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { emitToOperatorsOn } from '../socketIo.js';
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -40,7 +41,7 @@ const jobs = new Map();
 const liveJobs = trackedRenderMap('fal-browser-video', { noun: 'fal.ai scene video', link: (_id, job) => `/fableloom/${encodeURIComponent(job.loomId)}` });
 const latestJobByScene = new Map();
 const pendingJobByScene = new Map();
-let runTail = Promise.resolve();
+let queueBrowserJob = createFileWriteQueue();
 
 const sceneKey = (loomId, episodeId, nodeId) => JSON.stringify([loomId, episodeId, nodeId]);
 
@@ -540,22 +541,9 @@ export async function startFalVideoAutomation(loomId, episodeId, nodeId, {
     // The free tool exposes one form in one persistent browser profile. Keep
     // every user-requested scene job, but serialize them so a later click
     // cannot replace the prompt/image of an in-flight render.
-    // executeJob() catches and records its own failures on the job object, but
-    // a rare failure before that internal catch (e.g. its own diagnostic
-    // formatting throwing) would otherwise leave the stored `runTail` rejected,
-    // silently skipping every future job's executeJob() call. The recovery
-    // catch is attached in the same expression that starts the job — not
-    // deferred until the next job is queued — so an idle queue never leaves a
-    // rejected `runTail` unhandled either. It also finishes the job record
-    // itself: without this, a job that escaped executeJob()'s own failure
-    // handling would stay 'queued'/'running' forever, permanently blocking
-    // this scene from ever starting a new job (see ACTIVE_STATUSES above).
-    // This recovery handler must never itself throw — a throw here would
-    // re-reject `runTail`, and a job whose scene check throws is exactly the
-    // kind of unusual error object (see the falVideoAutomation.test.js
-    // regression test) that could also make logging or the finish-job step
-    // below misbehave.
-    runTail = runTail.then(() => executeJob(job)).catch((error) => {
+    // Recover jobs that escape executeJob's own failure handling so their
+    // scene becomes eligible for another submission.
+    void queueBrowserJob(() => executeJob(job).catch((error) => {
       try {
         console.error(`❌ fal.ai video automation job failed to complete: ${error?.message || error}`);
       } catch {
@@ -572,7 +560,7 @@ export async function startFalVideoAutomation(loomId, episodeId, nodeId, {
       } catch (finishError) {
         console.error(`❌ fal.ai video automation queue recovery could not finish the job record: ${finishError?.message || finishError}`);
       }
-    }).finally(() => liveJobs.delete(job.id));
+    }).finally(() => liveJobs.delete(job.id)));
     // Snapshot the queued state before the serialized runner can advance it;
     // both same-scene callers receive the same initial API contract.
     return publicJob(job);
@@ -658,5 +646,5 @@ export function _resetFalVideoAutomations() {
   for (const id of [...liveJobs.keys()]) liveJobs.delete(id);
   latestJobByScene.clear();
   pendingJobByScene.clear();
-  runTail = Promise.resolve();
+  queueBrowserJob = createFileWriteQueue();
 }

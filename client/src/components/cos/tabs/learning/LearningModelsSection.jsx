@@ -1,6 +1,7 @@
+import ProgressBar from '../../../ui/ProgressBar.jsx';
 import { Zap, ChevronDown, ChevronRight } from '../../../icons';
 import { pluralize } from '../../../../lib/textUtils';
-import { getSuccessRateColor, getSuccessRateBg } from './learningPresentation';
+import { getSuccessRateColor, getSuccessRateTone } from './learningPresentation';
 
 export default function LearningModelsSection({ models, expanded, onToggle }) {
   if (!models?.length) return null;
@@ -39,12 +40,16 @@ export default function LearningModelsSection({ models, expanded, onToggle }) {
                     {model.successRate}%
                   </span>
                 </div>
-                <div className="w-full bg-port-border rounded-full h-2 mb-2">
-                  <div
-                    className={`h-2 rounded-full ${getSuccessRateBg(model.successRate)}`}
-                    style={{ width: `${model.successRate}%` }}
-                  />
-                </div>
+                <ProgressBar
+                  percent={model.successRate}
+                  label={`${info.label} success rate`}
+                  role="meter"
+                  valueText={`${model.successRate}%`}
+                  tone={getSuccessRateTone(model.successRate)}
+                  track="border"
+                  size="md"
+                  className="mb-2"
+                />
                 <div className="flex justify-between text-xs text-gray-500">
                   <span>{info.desc}</span>
                   <span>{pluralize(model.completed, 'task')} • {model.avgDurationMin}m avg</span>

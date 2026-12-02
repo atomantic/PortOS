@@ -26,6 +26,7 @@ import {
   suiteReasonsFor,
 } from './lib/ciPlanOutput.js';
 import { collectPlanInputs } from './lib/ciPlanInputs.js';
+import { changedReleaseVersion } from './release-version-change.js';
 
 /**
  * Whether this plan's server job needs `lib/slashdo` initialized.
@@ -129,6 +130,7 @@ export function buildCiTestPlan(changedFiles, options = {}) {
     // A gated push still is not complete-run evidence: ci.yml withholds the
     // Full CI Gate marker that release reuse trusts (scripts/verify-ci-status.js).
     nativeGated: gatedFull,
+    releaseVersionChanged: Boolean(options.releaseVersionChanged),
     snapshotScoped,
     linuxContainment: gate((files) => touchesJobInputs(files, linuxContainmentInputs, LINUX_CONTAINMENT_PATH_RE)),
     supercolliderLive: gate((files) => touchesJobInputs(files, supercolliderLiveInputs, SUPERCOLLIDER_LIVE_PATH_RE)),
@@ -497,33 +499,17 @@ function fullPlan(changedFiles, reason, options = {}) {
   }, options);
 }
 
-/**
- * Why this run cannot be scoped, or null when it can be.
- *
- * A pull request into `release` is the single gate a release ships behind —
- * release.yml skips its own suite on the strength of it — so it always runs
- * complete, whatever its diff touches.
- */
-export function forceFullReasonFor({ forceFull, baseRef }) {
-  if (forceFull) return 'full CI requested';
-  if (baseRef === 'release') return 'release gate: pull request into release';
-  return null;
-}
-
 function main() {
-  const forceFullReason = forceFullReasonFor({
-    forceFull: process.env.CI_FORCE_FULL === 'true',
-    baseRef: process.env.CI_BASE_REF,
-  });
-  const forceFull = Boolean(forceFullReason);
-  // scripts/ci-base-sha.js exports this from the checkout: on a pull request
-  // HEAD is the merge ref and CI_BASE_SHA is its first parent, so the
-  // three-dot diff below resolves against a commit git already has. That is
-  // what lets every job clone at depth 2 instead of full history.
+  const requestedFull = process.env.CI_FORCE_FULL === 'true';
+  // A pull-request checkout is GitHub's merge ref; its first parent is the
+  // base used for this exact plan. Non-PR full runs need no PR diff base.
   const base = process.env.CI_BASE_SHA;
-  if (!forceFull && !base) {
-    throw new Error('CI_BASE_SHA is required unless the run is forced full (CI_FORCE_FULL=true or CI_BASE_REF=release).');
+  if (!requestedFull && !base) {
+    throw new Error('CI_BASE_SHA is required unless CI_FORCE_FULL=true.');
   }
+  const releaseVersionChanged = Boolean(base && changedReleaseVersion(base));
+  const forceFull = requestedFull || releaseVersionChanged;
+  const forceFullReason = releaseVersionChanged ? 'release gate: root package.json version changed' : undefined;
   const changedFilesOverride = process.env.CI_CHANGED_FILES === undefined
     ? undefined
     : JSON.parse(process.env.CI_CHANGED_FILES);
@@ -542,14 +528,13 @@ function main() {
     baseSha: base,
     forceFull,
     changedFiles: changedFilesOverride,
-    // scripts/ci-base-sha.js exports it on a push to main only; a release
-    // pull request is forced full by CI_BASE_REF and never gets one.
     gatedBaseSha,
   });
   const plan = buildCiTestPlan(changedFiles, {
     trackedFiles,
     forceFull,
     forceFullReason,
+    releaseVersionChanged,
     appRouteOnly: isRouteOnlyAppDiff(appDiff),
     pathContractTests,
     clientDependencies,

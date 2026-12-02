@@ -2,6 +2,7 @@
  * Optional document playback. Exact seeks and native capture lifetimes share
  * one queue; only the page's cooperative producer advances playing frames.
  */
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { AUTHORED_PREVIEW_HANDSHAKE_MS, AUTHORED_PREVIEW_PLAYBACK_TARGET, authoredPreviewPlaybackReplies, generatedPreviewPlaybackSchema as playbackSchema } from '../../lib/generatedPreviewPlaybackSchema.js';
 export { playbackSchema };
 
@@ -13,7 +14,7 @@ const canonicalCall = (page, method, args = {}) => page.evaluate(
 );
 
 export function createCooperativePlayback(session, { seekPage, capture, emitFrame, fail, closeSession, authored = false }) {
-  let tail = Promise.resolve();
+  const queuePlayback = createFileWriteQueue();
   let intent = 0;
   let epoch = 0;
   let anchorSequence = -1;
@@ -31,9 +32,7 @@ export function createCooperativePlayback(session, { seekPage, capture, emitFram
   const pendingCalls = new Set();
 
   const enqueue = (operation) => {
-    const result = tail.catch(() => {}).then(() => closed ? undefined : operation());
-    tail = result;
-    return result;
+    return queuePlayback(() => closed ? undefined : operation());
   };
   const reply = (payload) => {
     if (!closed && !session.closed) session.socket.emit('generated-preview:playback-state', {
@@ -343,6 +342,6 @@ export function createCooperativePlayback(session, { seekPage, capture, emitFram
         stream.rejectHeld?.(new Error('Preview closed'));
       }
     },
-    async settled() { await Promise.allSettled([tail, ...(stream ? stream.acks : [])]); },
+    async settled() { await Promise.allSettled([queuePlayback.idle(), ...(stream ? stream.acks : [])]); },
   };
 }

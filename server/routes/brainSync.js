@@ -13,10 +13,10 @@ import {
   brainBridgeSyncSchema,
   brainParityCheckSchema
 } from '../lib/brainValidation.js';
-import { syncAllBrainData, getEmbeddingCoverage } from '../services/brainMemoryBridge.js';
-import * as brainSyncLog from '../services/brainSyncLog.js';
-import * as brainReconcile from '../services/brainReconcile.js';
-import * as brainParity from '../services/brainParity.js';
+import { syncAllBrainData, getEmbeddingCoverage } from '../services/brain/brainMemoryBridge.js';
+import * as brainSyncLog from '../services/brain/brainSyncLog.js';
+import * as brainReconcile from '../services/brain/brainReconcile.js';
+import * as brainParity from '../services/brain/brainParity.js';
 
 const router = Router();
 

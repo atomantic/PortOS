@@ -68,7 +68,7 @@ import { catalogSheetImageFiles, renderCatalogCastAndSetsSheet } from './castAnd
 import { loadCastAndSetsCatalogLikeness } from './castAndSetsCatalogLikeness.js';
 import { findProductionRun, haltProduction, reserveProductionStep, settleProductionStep } from './production.js';
 import { getSettings } from '../settings.js';
-import { withCreativeTwinBriefing } from '../digital-twin-context.js';
+import { withCreativeTwinBriefing } from '../digitalTwin/digital-twin-context.js';
 import { getTrack } from '../tracks/index.js';
 import { approveCastAndSetsCheckin, publish, short } from './castAndSetsApproval.js';
 

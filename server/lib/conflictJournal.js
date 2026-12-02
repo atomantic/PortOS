@@ -153,6 +153,7 @@ function projectCollectionScalars(wire) {
 let _baseHashes = null;
 let _loadPromise = null;
 let _baseDirty = false;
+// biome-ignore lint/plugin/lint-promise-tail: Batched or blocked flushes return the current flush promise and its result.
 let _flushTail = Promise.resolve();
 // >0 inside `withBaseHashFlushBatch`: defers the disk write so await-separated loops collapse into one flush.
 let _flushBatchDepth = 0;

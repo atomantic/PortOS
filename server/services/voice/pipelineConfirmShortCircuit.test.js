@@ -55,7 +55,7 @@ vi.mock('./echo.js', () => ({
   rememberTtsSentence: () => {},
 }));
 
-vi.mock('../brainJournal.js', () => ({
+vi.mock('../brain/brainJournal.js', () => ({
   appendJournal: vi.fn(),
   getToday: vi.fn(async () => '2026-05-12'),
 }));

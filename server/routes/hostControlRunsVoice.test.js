@@ -41,10 +41,10 @@ vi.mock('../services/provider/providers.js', () => ({
   getProviderById: vi.fn(), getAllProviders: vi.fn(),
 }));
 vi.mock('../services/visionCli.js', () => ({ describeImageViaCli: vi.fn() }));
-vi.mock('../services/brain.js', () => ({
+vi.mock('../services/brain/brain.js', () => ({
   captureThought: vi.fn(async () => ({ inboxLog: { id: 'example-inbox' } }))
 }));
-vi.mock('../services/brainStorage.js', async (importOriginal) => ({
+vi.mock('../services/brain/brainStorage.js', async (importOriginal) => ({
   ...await importOriginal(),
   getInboxLog: vi.fn(async () => [])
 }));
@@ -95,7 +95,7 @@ import { dispatchTool } from '../services/voice/tools.js';
 import { streamChat } from '../services/voice/llm.js';
 import { restartApp } from '../services/pm2.js';
 import { addTask } from '../services/cos/cosTaskStore.js';
-import { captureThought } from '../services/brain.js';
+import { captureThought } from '../services/brain/brain.js';
 import { generateImage } from '../services/imageGen/index.js';
 import { snapshotOnRepoSwitch } from '../services/workspaceContext.js';
 import { getProviderById } from '../services/provider/providers.js';

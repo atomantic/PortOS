@@ -18,7 +18,7 @@ vi.mock('../services/settings.js', async (original) => ({
   ...await original(), getSettings: vi.fn(async () => ({})),
 }));
 const twin = vi.hoisted(() => ({ current: {}, loadMeta: vi.fn(), updateSettings: vi.fn() }));
-vi.mock('../services/digital-twin.js', () => twin);
+vi.mock('../services/digitalTwin/digital-twin.js', () => twin);
 const mounts = [['/api/digital-twin', (await import('./digital-twin/settings.js')).default]];
 
 beforeEach(() => {

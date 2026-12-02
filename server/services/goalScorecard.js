@@ -32,7 +32,7 @@ import { ServerError } from '../lib/errorHandler.js';
 import { todayInTimezone, localDayRangeUtc } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
 import { localDayKey, forEachEventPage } from './humanActivity.js';
-import * as journal from './brainJournal.js';
+import * as journal from './brain/brainJournal.js';
 import { buildMarkers } from '../lib/markedSection.js';
 import { getProviderById, getActiveProvider } from './provider/providers.js';
 import { runPromptThroughProvider } from './promptRunner.js';

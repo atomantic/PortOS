@@ -119,7 +119,7 @@ router.post('/scraps/:id/commit', asyncHandler(async (req, res) => {
   // place when the stamp below it fails.
   const consumeSourceNotes = async () => {
     if (!body.creativeNoteIds) return;
-    const { markInboxSentToCatalog } = await import('../services/brain.js');
+    const { markInboxSentToCatalog } = await import('../services/brain/brain.js');
     await markInboxSentToCatalog(body.creativeNoteIds);
   };
 

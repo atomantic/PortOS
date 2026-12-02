@@ -7,7 +7,7 @@ import { ALWAYS_PUBLIC_API_PATHS } from '../../../lib/apiAccessPolicy.js';
 import { getApiRouteCatalog } from '../../../lib/apiRouteGraph.js';
 import { ERROR_CODES_BY_STATUS } from '../../../lib/errorHandler.js';
 import { guardCorpus, readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
-import { importGrowthSkipReason, resolveImportGrowthBase } from '../../../../scripts/lib/importGrowth.js';
+import { resolveImportGrowthBase } from '../../../../scripts/lib/importGrowth.js';
 import { discoverWorkspaces, workspaceDir } from '../../../../scripts/trusted-rebuilds.js';
 
 const GUARD_PATH = 'server/test/guards/repo/docsIntegrity.test.js';
@@ -174,14 +174,9 @@ describe('agent-instructions files (#4852)', () => {
     const tracked = AGENT_FILES;
     expect(tracked, 'detector self-check: root AGENTS.md must be tracked').toContain('AGENTS.md');
 
-    // A missing base fails closed, exactly like the import-growth guard, whose
-    // base resolution (CI_BASE_SHA, HEAD^1 on Actions, else merge-base with the
-    // remote default branch) this reuses. Release-bound runs aggregate a whole
-    // cycle of already-gated changes, so they share its skip.
-    const skipped = importGrowthSkipReason();
-    const baseSha = skipped ? null : resolveImportGrowthBase({ repoRoot: REPO_ROOT }).sha;
-
-    const baseHeaders = baseSha ? catFileBatch(tracked.map((file) => `${baseSha}:${file}`), { check: true }) : new Map();
+    // Use the same comparison commit and fail-closed lookup as import growth.
+    const baseSha = resolveImportGrowthBase({ repoRoot: REPO_ROOT }).sha;
+    const baseHeaders = catFileBatch(tracked.map((file) => `${baseSha}:${file}`), { check: true });
     const baseSizeOf = (file) => {
       const header = baseHeaders.get(`${baseSha}:${file}`);
       return header ? Number(header.split(' ')[2]) : 0;

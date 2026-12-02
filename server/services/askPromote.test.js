@@ -8,7 +8,7 @@ const cosService = { addTask: vi.fn() };
 const identityService = { addProgressEntry: vi.fn() };
 
 vi.mock('./askConversations.js', () => convs);
-vi.mock('./brain.js', () => brainService);
+vi.mock('./brain/brain.js', () => brainService);
 vi.mock('./cos/cosTaskStore.js', () => cosService);
 vi.mock('./identity.js', () => identityService);
 vi.mock('./settings.js', async (importOriginal) => ({

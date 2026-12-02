@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from '../../../lib/router/index.js';
 import {
@@ -203,15 +204,15 @@ export default function InterviewTab({ onRefresh }) {
                     )}
                   </div>
                 </div>
-                <div className="h-1.5 bg-port-border rounded-full overflow-hidden mb-2">
-                  <div
-                    className={`h-full rounded-full transition-all ${
-                      gap.confidence < 0.3 ? 'bg-port-error' :
-                      gap.confidence < 0.6 ? 'bg-port-warning' : 'bg-port-success'
-                    }`}
-                    style={{ width: `${Math.round(gap.confidence * 100)}%` }}
-                  />
-                </div>
+                <ProgressBar
+                  percent={Math.round(gap.confidence * 100)}
+                  label={`${gap.dimension.replace(/_/g, ' ')} confidence`}
+                  role="meter"
+                  valueText={`${Math.round(gap.confidence * 100)}%`}
+                  tone={gap.confidence < 0.3 ? 'error' : gap.confidence < 0.6 ? 'warning' : 'success'}
+                  track="border"
+                  className="mb-2"
+                />
                 {gap.suggestedCategory && (
                   <span className="text-xs text-gray-500">
                     Enrich via: {ENRICHMENT_CATEGORIES[gap.suggestedCategory]?.label || gap.suggestedCategory}
@@ -267,12 +268,14 @@ export default function InterviewTab({ onRefresh }) {
                       )}
                     </div>
                     {!progressError && (
-                      <div className="h-1 bg-port-border rounded-full mt-1 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all ${isComplete ? 'bg-port-success' : 'bg-port-accent'}`}
-                          style={{ width: `${percentage}%` }}
-                        />
-                      </div>
+                      <ProgressBar
+                        percent={percentage}
+                        label={`${config.label} enrichment progress`}
+                        valueText={`${percentage}%`}
+                        tone={isComplete ? 'success' : 'accent'}
+                        track="border"
+                        className="mt-1"
+                      />
                     )}
                   </div>
                   <ArrowRight size={14} className="text-gray-600 shrink-0" />

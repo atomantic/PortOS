@@ -1,3 +1,4 @@
+import ProgressBar from '../../../ui/ProgressBar.jsx';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Check, X } from '../../../icons';
 import useMounted from '../../../../hooks/useMounted';
@@ -176,9 +177,13 @@ export default function DigitSpanRunner({ drill, drillIndex, drillCount, onCompl
           <span>Round {Math.min(seqIdx + 1, sequences.length)} of {sequences.length}</span>
           <span>{Math.round(progressPct)}%</span>
         </div>
-        <div className="w-full h-1.5 bg-port-border rounded-full overflow-hidden">
-          <div className="h-full bg-rose-400/60 transition-all" style={{ width: `${progressPct}%` }} />
-        </div>
+        <ProgressBar
+          percent={progressPct}
+          label="Digit span round progress"
+          valueText={`Round ${Math.min(seqIdx + 1, sequences.length)} of ${sequences.length}`}
+          tone="accent2"
+          track="border"
+        />
       </div>
     </div>
   );

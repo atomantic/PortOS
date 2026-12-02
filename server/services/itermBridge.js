@@ -30,6 +30,7 @@
  * this code executes outside any request lifecycle.
  */
 
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import net from 'net';
 import WebSocket from 'ws';
 import {
@@ -122,7 +123,7 @@ export function createItermBridge(deps = {}) {
   let reconnectDelay = backoffInitialMs;
   let idleTimer = null;
   let idleExpired = false;
-  let tail = Promise.resolve();
+  const queueReconcile = createFileWriteQueue();
 
   // --- projections & broadcast ----------------------------------------------
 
@@ -623,9 +624,7 @@ export function createItermBridge(deps = {}) {
       console.error(`❌ ${LOG_PREFIX}: reconcile (${reason}) failed: ${err.message}`);
       return { enabled: false, connected: Boolean(conn), state: status.state };
     });
-    const next = tail.then(run, run);
-    tail = next.then(() => {}, () => {});
-    return next;
+    return queueReconcile(run);
   }
 
   // --- public surface -----------------------------------------------------------

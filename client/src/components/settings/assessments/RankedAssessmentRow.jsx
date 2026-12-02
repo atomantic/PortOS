@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import ConfirmButtonPair from '../../../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
 import { Link } from '../../../lib/router/index.js';
@@ -200,9 +201,14 @@ export default function RankedAssessmentRow({ entry, runtimeLabel, onRemeasure, 
               <span className="text-gray-500">{label}</span>
               {Number.isFinite(value) ? (
                 <span className="inline-flex items-center gap-1">
-                  <span className="inline-block w-10 h-1.5 rounded bg-port-border overflow-hidden align-middle">
-                    <span className="block h-full bg-port-accent" style={{ width: `${Math.round(value * 100)}%` }} />
-                  </span>
+                  <ProgressBar
+                    percent={Math.round(value * 100)}
+                    label={`${label} score`}
+                    role="meter"
+                    valueText={String(Math.round(value * 100))}
+                    track="border"
+                    className="min-w-10 max-w-10"
+                  />
                   <span className="text-gray-300">{Math.round(value * 100)}</span>
                 </span>
               ) : (

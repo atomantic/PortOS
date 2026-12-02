@@ -12,7 +12,7 @@ import { checkHealth, getServerMajorVersion } from '../lib/db.js';
 import { getBackendName } from './memoryBackend.js';
 import * as fs from 'fs/promises';
 import { reloadSettings } from './settings.js';
-import { invalidateAllCaches as invalidateBrainCaches } from './brainStorage.js';
+import { invalidateAllCaches as invalidateBrainCaches } from './brain/brainStorage.js';
 import { DEFAULT_EXCLUDES, computeEffectiveExcludes, listSnapshots, openSnapshotStream, restoreSnapshot, resolveRsyncBinary, deleteSnapshot } from './backup.js';
 import { pruneOldSnapshots } from './backup/snapshots.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';

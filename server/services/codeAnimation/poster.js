@@ -5,6 +5,7 @@
  * `renderFrame(t)` call — so the poster holds only film pixels, never the
  * page's own controls overlay.
  */
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { randomUUID } from 'crypto';
 import { rm } from 'fs/promises';
 import { emitCodeAnimationChanged } from './events.js';
@@ -19,7 +20,7 @@ const POSTER_POSITION = 0.3;
 const VIEWPORT = { width: 1280, height: 720 };
 
 // One capture at a time: each launches a jailed browser.
-let tail = Promise.resolve();
+const queueCapture = createFileWriteQueue();
 const inFlight = new Map();
 // Ids whose capture failed in this process, so a gallery reload does not relaunch them.
 const failed = new Set();
@@ -93,7 +94,7 @@ export function settleCodeAnimationPoster(id) {
 export function captureCodeAnimationPoster(id) {
   if (!isCodeAnimationJobId(id) || isolationUnavailable || failed.has(id)) return Promise.resolve(false);
   if (inFlight.has(id)) return inFlight.get(id);
-  const run = tail.then(() => capture(id)).then((written) => {
+  const run = queueCapture(() => capture(id).then((written) => {
     if (written) {
       console.log(`🖼️ Code animation ${id.slice(0, 8)} poster captured`);
       emitCodeAnimationChanged(id, 'poster');
@@ -106,8 +107,7 @@ export function captureCodeAnimationPoster(id) {
     failed.add(id);
     console.error(`❌ Code animation ${id.slice(0, 8)} poster capture failed: ${error?.message || error}`);
     return false;
-  }).finally(() => inFlight.delete(id));
+  }).finally(() => inFlight.delete(id)));
   inFlight.set(id, run);
-  tail = run;
   return run;
 }

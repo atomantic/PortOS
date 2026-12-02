@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createFileWriteQueue, createRecordWriteQueue } from './fileWriteQueue.js';
 
 // Defer one event-loop tick (setImmediate is a check-phase macrotask, not a
@@ -29,6 +29,27 @@ describe('createFileWriteQueue', () => {
     await expect(bad).rejects.toThrow('nope');
     await expect(good).resolves.toBe('ok');
     expect(order).toEqual(['bad', 'good']);
+  });
+
+  it('waits for the jobs admitted when idle is called', async () => {
+    const queue = createFileWriteQueue();
+    const first = Promise.withResolvers();
+    const later = Promise.withResolvers();
+    queue(() => first.promise);
+    const onIdle = vi.fn();
+    const idle = queue.idle().then(onIdle);
+    const pending = queue(() => later.promise);
+    await tick();
+    expect(onIdle).not.toHaveBeenCalled();
+
+    first.resolve('discarded result');
+    try {
+      await tick();
+      expect(onIdle).toHaveBeenCalledExactlyOnceWith(undefined);
+    } finally {
+      later.resolve();
+      await Promise.all([idle, pending]);
+    }
   });
 
   it('each call sees the resolved value of its own fn', async () => {

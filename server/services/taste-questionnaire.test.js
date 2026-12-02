@@ -28,7 +28,7 @@ vi.mock('../lib/fileUtils.js', async () => {
 });
 
 // Avoid digitalTwinEvents side effects during answer submit
-vi.mock('./digital-twin-meta.js', async importOriginal => ({
+vi.mock('./digitalTwin/digital-twin-meta.js', async importOriginal => ({
   ...await importOriginal(),
   digitalTwinEvents: { emit: vi.fn() },
 }));
@@ -300,7 +300,7 @@ describe('summary generation vs concurrent writers', () => {
 
   const loadModules = async () => ({
     taste: await import('./taste-questionnaire.js'),
-    sync: await import('./digital-twin-sync.js'),
+    sync: await import('./digitalTwin/digital-twin-sync.js'),
   });
 
   it('keeps an answer synced during a section summary and rejects the stale summary', async () => {
@@ -436,7 +436,7 @@ describe('AESTHETICS.md stamping vs newer-peer document sync', () => {
   it('submitAnswer stamps the entry so an older peer stamp cannot replace the answer', async () => {
     await seedStaleMeta();
     const taste = await import('./taste-questionnaire.js');
-    const sync = await import('./digital-twin-sync.js');
+    const sync = await import('./digitalTwin/digital-twin-sync.js');
     await taste.submitAnswer('movies', 'movies-core-1', 'Example Film One');
 
     expect(await stampOf() > OLD).toBe(true);
@@ -463,7 +463,7 @@ describe('AESTHETICS.md stamping vs newer-peer document sync', () => {
   it('a concurrent submitAnswer and applyDigitalTwinRemote both complete', async () => {
     await seedStaleMeta();
     const taste = await import('./taste-questionnaire.js');
-    const sync = await import('./digital-twin-sync.js');
+    const sync = await import('./digitalTwin/digital-twin-sync.js');
     await Promise.all([
       taste.submitAnswer('movies', 'movies-core-1', 'Example Film One'),
       sync.applyDigitalTwinRemote(peerSnapshot('2020-06-01T00:00:00.000Z')),
@@ -503,7 +503,7 @@ describe('AESTHETICS.md metadata write failures (#17643)', () => {
       await writeFile(aestheticsPath(), previous);
       if (process.platform !== 'win32') await chmod(aestheticsPath(), 0o644);
     }
-    const { cache, saveMeta } = await import('./digital-twin-meta.js');
+    const { cache, saveMeta } = await import('./digitalTwin/digital-twin-meta.js');
     cache.meta.data = null;
     cache.meta.timestamp = 0;
     await saveMeta({
@@ -515,7 +515,7 @@ describe('AESTHETICS.md metadata write failures (#17643)', () => {
   }
 
   async function expectMetaFailure(run) {
-    const { cache, loadMeta } = await import('./digital-twin-meta.js');
+    const { cache, loadMeta } = await import('./digitalTwin/digital-twin-meta.js');
     const cached = cache.meta.data;
     const persisted = await readFile(metaPath());
     state.failMetaWrite = true;
@@ -534,7 +534,7 @@ describe('AESTHETICS.md metadata write failures (#17643)', () => {
       expect((await stat(aestheticsPath())).mode & 0o777).toBe(0o600);
       expect((await stat(profilePath())).mode & 0o777).toBe(0o600);
     }
-    const { loadMeta } = await import('./digital-twin-meta.js');
+    const { loadMeta } = await import('./digitalTwin/digital-twin-meta.js');
     const meta = JSON.parse(await readFile(metaPath(), 'utf8'));
     expect(await loadMeta()).toEqual(meta);
     const docs = meta.documents.filter((doc) => doc.filename === 'AESTHETICS.md');
@@ -574,7 +574,7 @@ describe('AESTHETICS.md metadata write failures (#17643)', () => {
     const taste = await import('./taste-questionnaire.js');
     await taste.submitAnswer('movies', 'movies-core-1', ANSWER);
     const body = await readFile(aestheticsPath());
-    const { cache } = await import('./digital-twin-meta.js');
+    const { cache } = await import('./digitalTwin/digital-twin-meta.js');
     const meta = JSON.parse(await readFile(metaPath(), 'utf8'));
     meta.documents.find((doc) => doc.filename === 'AESTHETICS.md').updatedAt = OLD;
     await writeFile(metaPath(), JSON.stringify(meta));

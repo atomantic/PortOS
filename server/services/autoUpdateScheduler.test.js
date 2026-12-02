@@ -54,8 +54,8 @@ const idleSnapshot = { activity: { idle: true, blockers: [] } };
 const readyVerdict = { ready: true, needsAgent: false, behind: 3, defaultBranch: 'main', reasons: [], repairable: [] };
 
 beforeEach(() => {
-  Object.values(deps).forEach((mock) => mock.mockReset());
   __resetAutoUpdateSchedulerForTests();
+  Object.values(deps).forEach((mock) => mock.mockReset());
   deps.settings.mockResolvedValue({ autoUpdate: { enabled: true, channel: 'release', minIntervalHours: 6 } });
   // getSettingsWithStatus defaults to wrapping getSettings as a clean read
   // (`corrupt: false`) — corrupt-read tests override it directly.
@@ -574,6 +574,20 @@ describe('poll registration: corrupt settings read at boot (#8428)', () => {
 
     expect(deps.cancel).not.toHaveBeenCalled();
     expect(deps.schedule).toHaveBeenCalledTimes(1);
+  });
+
+  it('arms the job when the shared corrupt-read retry fires', async () => {
+    vi.useFakeTimers();
+    try {
+      deps.settingsWithStatus.mockResolvedValueOnce({ corrupt: true, settings: {} });
+      await startAutoUpdateScheduler();
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(deps.schedule).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'portos-auto-update' }));
+    } finally {
+      __resetAutoUpdateSchedulerForTests();
+      vi.useRealTimers();
+    }
   });
 
   it('registers once a later clean read succeeds, without a settings:updated save', async () => {

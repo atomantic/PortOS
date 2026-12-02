@@ -6,6 +6,8 @@ import { localApiBaseUrl } from '../../lib/networkExposure.js';
 import { getIssueDispatchHint } from '../github.js';
 import { issueNumberFromRef } from '../issueReconcile.js';
 import { ledgerPath, recordVerdictInstruction } from '../supersededLedger.js';
+import { readGithubPromptRequirements } from '../promptSections/githubRequiredCi.js';
+import { buildGithubRequiredCiWait } from '../taskPromptDefaults/catalog/guidance.js';
 
 /** An action is ON unless the config explicitly set it to false (opt-out). */
 export const actionOn = (actions, key) => actions?.[key] !== false;
@@ -81,11 +83,12 @@ const verifyGate = 'Fetch the default branch for comparison before opening or up
 // Exported so the per-agent repo-state audit (services/agent/agentRepoStateVerification.js)
 // hands a recovery agent the SAME merge procedure, rather than re-authoring a
 // `gh pr merge` line that loses these caveats.
-export const driveToMerge = (pr, { mergeHandoff = false } = {}) => [
+export const driveToMerge = (pr, { mergeHandoff = false, requirements = null } = {}) => [
   buildAutoMergeHandoffInstructions(pr, { mergeHandoff }),
   'Opening (or approving) the PR is NOT the end state — a green PR left open is still an unfinished branch that this task will simply re-drive on its next run.',
   'A conflict-free branch with passing current-head required checks and satisfied configured reviews may merge behind the default branch. Base movement alone does not require rebasing or restarting CI.',
-  `Wait for CI in-session by re-polling \`gh pr checks ${pr} --required\` every 30s so the run stays observable while CI is pending. \`no required checks reported\` right after the PR opens is late registration of an aggregator check, not an empty requirement set: read the branch rulesets (\`gh api --paginate repos/<owner>/<repo>/rules/branches/<base>\`) and classic protection before concluding nothing is required, and keep re-polling while either requires a check. Retain ownership while CI is pending unless the server accepts an exact-head backlog handoff; elapsed waiting time alone is not completion.`,
+  buildGithubRequiredCiWait(pr, requirements),
+  'Retain ownership while CI is pending unless the server accepts an exact-head backlog handoff; elapsed waiting time alone is not completion.',
   'If a required check FAILS, fix it on the branch, push, and re-poll (max 3 rounds); if it is still red after that, leave the PR open and report exactly which check failed.',
   'Record the exact local branch head whose checks and configured reviews passed as <verified-head>; immediately before merging, repeat the ownership/policy Recheck and require the forge PR head to equal that same head. If either changed, stop and revalidate. Every merge attempt, including a method retry, must retain --match-head-commit <verified-head>.',
   `Once every required check is green AND the PR is MERGEABLE, merge without implicit local teardown: \`gh pr merge ${pr} --merge --match-head-commit <verified-head>\`. On a disallowed method retry with \`gh pr merge ${pr} --squash --match-head-commit <verified-head>\`, then \`gh pr merge ${pr} --rebase --match-head-commit <verified-head>\`. Never \`--auto\`: a queued merge outlives this run.`,
@@ -101,7 +104,7 @@ export const driveToMerge = (pr, { mergeHandoff = false } = {}) => [
  *   (ABANDONED_WIP needs it — the uncommitted work only exists there, never in
  *   the primary checkout), and the drift facts feeding the supersession gate
  */
-export function desiredEndState(state, actions, { prNumber, worktreePath, collisionPaths, behind, mergeHandoff = false } = {}) {
+export function desiredEndState(state, actions, { prNumber, worktreePath, collisionPaths, behind, mergeHandoff = false, requirements = null } = {}) {
   const pr = prNumber ? String(prNumber) : '<num>';
   const stillNeeded = supersessionGate({ collisionPaths, behind });
   if (state === 'ABANDONED_WIP') {
@@ -118,7 +121,7 @@ export function desiredEndState(state, actions, { prNumber, worktreePath, collis
     if (!actionOn(actions, 'autoMerge')) {
       return `${stillNeeded} ${assess} ${bail} ${commit} ${verifyGate} Do NOT merge (auto-merge is disabled) — stop once the PR is open and report its URL.`;
     }
-    return `${stillNeeded} ${assess} ${bail} ${commit} ${verifyGate} ${driveToMerge(pr, { mergeHandoff })}`;
+    return `${stillNeeded} ${assess} ${bail} ${commit} ${verifyGate} ${driveToMerge(pr, { mergeHandoff, requirements })}`;
   }
   if (state === 'NEEDS_PR') {
     const verify = `${stillNeeded} Verify the branch's work is complete and ready (tests pass, no stubs/TODO markers). If it is incomplete, finish it on this branch and verify the completed behavior; do not merely report it for another run, and do not open a half-baked PR. Preserve it without shipping only when required intent, credentials, or an external dependency makes completion genuinely impossible, and report that concrete blocker.`;
@@ -134,7 +137,7 @@ export function desiredEndState(state, actions, { prNumber, worktreePath, collis
     if (!actionOn(actions, 'autoMerge')) {
       return `${verify} If ready, ship it with ${openPr}. ${verifyGate} Do NOT merge (auto-merge is disabled) — stop once the PR is open and report its URL.`;
     }
-    return `${verify} If ready, ship it with ${openPr}. ${verifyGate} ${driveToMerge(pr, { mergeHandoff })}`;
+    return `${verify} If ready, ship it with ${openPr}. ${verifyGate} ${driveToMerge(pr, { mergeHandoff, requirements })}`;
   }
   if (state === 'CONFLICTED') {
     // The conflict IS the supersession signal here — this PR has already been
@@ -145,7 +148,7 @@ export function desiredEndState(state, actions, { prNumber, worktreePath, collis
     if (!actionOn(actions, 'autoMerge')) {
       return `${resolve} Do NOT merge (auto-merge is disabled) — stop once the conflicts are resolved and pushed, and report the PR's URL.`;
     }
-    return `${resolve} ${driveToMerge(pr, { mergeHandoff })}`;
+    return `${resolve} ${driveToMerge(pr, { mergeHandoff, requirements })}`;
   }
   // IN_REVIEW
   const canMerge = actionOn(actions, 'autoMerge');
@@ -153,7 +156,7 @@ export function desiredEndState(state, actions, { prNumber, worktreePath, collis
   // uses. Reconciliation must not request or assume a particular reviewer; its
   // merge gate is the forge's live CI and mergeability state.
   return `Drive the open PR toward green: inspect any existing review feedback and address it.${canMerge
-    ? ` Merge ONLY when CI is green and the PR is MERGEABLE. ${driveToMerge(pr, { mergeHandoff })}`
+    ? ` Merge ONLY when CI is green and the PR is MERGEABLE. ${driveToMerge(pr, { mergeHandoff, requirements })}`
     : ' Do NOT merge (auto-merge is disabled) — stop once the PR is green and ready for the user to merge.'}`;
 }
 
@@ -233,15 +236,23 @@ async function dispatchHintLineForBranch(branchName, repoPath) {
  * gets one forge read for its issue's `model:`/`effort:` labels — see
  * `dispatchHintLineForBranch`.
  * @param {object[]} inFlight - actionable branches (post-filterActionable)
- * @param {{ defaultBranch:string, actions:object, branchesPerAgent?:number, repoPath?:string, appId?:string }} ctx
+ * @param {{ defaultBranch:string, actions:object, branchesPerAgent?:number, repoPath?:string, appId?:string, app?:object }} ctx
  *   `appId` adds each branch's pre-mutation ownership recheck command.
  * @returns {Promise<string>}
  */
-export async function formatInFlightForPrompt(inFlight, { defaultBranch, actions, branchesPerAgent, repoPath, appId, detachedWorktrees = [], mergeHandoff = false } = {}) {
+export async function formatInFlightForPrompt(inFlight, { app, defaultBranch, actions, branchesPerAgent, repoPath, appId, detachedWorktrees = [], mergeHandoff = false } = {}) {
   // One gh round-trip per issue-derived branch — resolved in parallel (not
   // inline in the loop below) so N branches cost one round-trip's latency,
   // not N of them in series.
-  const dispatchLines = await Promise.all(inFlight.map((b) => dispatchHintLineForBranch(b.branch, repoPath)));
+  const [dispatchLines, requirements] = await Promise.all([
+    Promise.all(inFlight.map((b) => dispatchHintLineForBranch(b.branch, repoPath))),
+    Promise.all(inFlight.map((b) => {
+      if (!app || !actionOn(actions, 'autoMerge')) return null;
+      const base = b.openPr?.baseRefName;
+      // Share the default-base cache with claims and PLAN.md runs.
+      return readGithubPromptRequirements(app, { base: base === defaultBranch ? null : base });
+    })),
+  ]);
   const lines = [`Default branch: \`${defaultBranch}\`. Branches to reconcile (${inFlight.length}):`, ''];
   if (Number.isInteger(branchesPerAgent) && branchesPerAgent > 0) {
     lines.splice(1, 0, `This coordinator run is limited to up to ${branchesPerAgent} branch(es); finish every branch listed below before reporting done.`);
@@ -283,7 +294,8 @@ export async function formatInFlightForPrompt(inFlight, { defaultBranch, actions
       worktreePath: b.worktreePath,
       collisionPaths: b.collisionPaths,
       behind: b.behind,
-      mergeHandoff
+      mergeHandoff,
+      requirements: requirements[i],
     })}`);
     lines.push('');
   });

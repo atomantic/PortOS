@@ -19,14 +19,14 @@ import {
   catalogIngredientCardsQuerySchema,
   catalogIngredientLinkSchema,
   catalogScrapCommitSchema,
-  catalogSyncEnvelopeSchema,
+  catalogSyncIngredientSchema,
+  catalogSyncRefSchema,
   catalogBulkImportSchema,
   catalogExportQuerySchema,
   catalogRelationLinkSchema,
   catalogMediaAttachSchema,
   catalogMediaDetachSchema,
   catalogPortraitSetSchema,
-  catalogMediaMetadataSchema,
   MEDIA_KINDS,
   catalogUrlIngestSchema,
   catalogUserTypeSchema,
@@ -125,10 +125,10 @@ describe('catalogValidation — ingredient type refinement (user types)', () => 
   it('the sync ingredient gate stays loose (unknown type stores harmlessly)', () => {
     // catalogSyncIngredientSchema.type is z.string().max(32) — a not-yet-known
     // type must NOT be rejected on the sync apply path.
-    const env = catalogSyncEnvelopeSchema.parse({
-      ingredients: [{ id: 'cat-x-1', type: 'faction', name: 'X', createdAt: 'now', updatedAt: 'now' }],
+    const ingredient = catalogSyncIngredientSchema.parse({
+      id: 'cat-x-1', type: 'faction', name: 'X', createdAt: 'now', updatedAt: 'now',
     });
-    expect(env.ingredients[0].type).toBe('faction');
+    expect(ingredient.type).toBe('faction');
   });
 });
 
@@ -176,19 +176,6 @@ describe('catalogValidation — catalogUserTypesSettingsSchema', () => {
   it('rejects more than 64 types', () => {
     const many = Array.from({ length: 65 }, (_, i) => t(`u${i}`));
     expect(() => catalogUserTypesSettingsSchema.parse(many)).toThrow();
-  });
-});
-
-describe('catalogValidation — catalogSyncEnvelopeSchema catalogTypes block', () => {
-  it('accepts a catalogTypes block (additive v8)', () => {
-    const env = catalogSyncEnvelopeSchema.parse({
-      catalogTypes: [{ id: 'faction', label: 'Faction', primaryContentKey: 'creed', fields: [], updatedAt: 'now' }],
-    });
-    expect(env.catalogTypes[0].id).toBe('faction');
-  });
-
-  it('validates without a catalogTypes block (≤v7 peer)', () => {
-    expect(() => catalogSyncEnvelopeSchema.parse({ ingredients: [] })).not.toThrow();
   });
 });
 
@@ -314,119 +301,24 @@ describe('catalogValidation — catalogScrapCommitSchema', () => {
   });
 });
 
-describe('catalogValidation — catalogSyncEnvelopeSchema', () => {
-  const isoNow = '2026-05-29T00:00:00.000Z';
+describe('catalog peer sync rows', () => {
+  const timestamp = '2026-05-29T00:00:00.000Z';
+  const ingredient = { id: 'cat-chr-1', type: 'character', name: 'X', createdAt: timestamp, updatedAt: timestamp };
 
-  it('accepts a minimal scraps-only envelope', () => {
-    const env = {
-      scraps: [{ id: 'cat-scrap-1', rawText: 'hi', createdAt: isoNow, updatedAt: isoNow }],
-    };
-    expect(() => catalogSyncEnvelopeSchema.parse(env)).not.toThrow();
+  it('preserves ingredient tombstone fields', () => {
+    const row = { ...ingredient, deleted: true, deletedAt: timestamp };
+    expect(catalogSyncIngredientSchema.parse(row)).toEqual(row);
   });
 
-  it('accepts a v7 chunked-scrap envelope (chunkIndex + parentScrapId)', () => {
-    const env = {
-      scraps: [
-        { id: 'cat-scrap-parent', rawText: 'full', chunkIndex: 0, parentScrapId: null, createdAt: isoNow, updatedAt: isoNow },
-        { id: 'cat-scrap-c1', rawText: 'chunk one', chunkIndex: 1, parentScrapId: 'cat-scrap-parent', createdAt: isoNow, updatedAt: isoNow },
-      ],
-    };
-    const out = catalogSyncEnvelopeSchema.parse(env);
-    expect(out.scraps[1].chunkIndex).toBe(1);
-    expect(out.scraps[1].parentScrapId).toBe('cat-scrap-parent');
+  it('rejects an ingredient payload over 200KB', () => {
+    expect(() => catalogSyncIngredientSchema.parse({
+      ...ingredient, payload: { blob: 'x'.repeat(210_000) },
+    })).toThrow();
   });
 
-  it('accepts a ≤v6 scrap envelope without chunk fields (mixed-version peer)', () => {
-    const env = {
-      scraps: [{ id: 'cat-scrap-old', rawText: 'hi', createdAt: isoNow, updatedAt: isoNow }],
-    };
-    const out = catalogSyncEnvelopeSchema.parse(env);
-    // Absent on the wire — the receiver defaults chunk_index 0 / parent NULL.
-    expect(out.scraps[0].chunkIndex).toBeUndefined();
-    expect(out.scraps[0].parentScrapId).toBeUndefined();
-  });
-
-  it('rejects a negative chunkIndex', () => {
-    const env = {
-      scraps: [{ id: 'cat-scrap-bad', rawText: 'hi', chunkIndex: -1, createdAt: isoNow, updatedAt: isoNow }],
-    };
-    expect(() => catalogSyncEnvelopeSchema.parse(env)).toThrow();
-  });
-
-  it('accepts an ingredients envelope with v2 tombstone fields', () => {
-    const env = {
-      ingredients: [
-        {
-          id: 'cat-chr-1',
-          type: 'character',
-          name: 'X',
-          createdAt: isoNow,
-          updatedAt: isoNow,
-          deleted: true,
-          deletedAt: isoNow,
-        },
-      ],
-    };
-    expect(() => catalogSyncEnvelopeSchema.parse(env)).not.toThrow();
-  });
-
-  it('accepts a v1 ref envelope without tombstone fields (mixed-version peer)', () => {
-    const env = {
-      refs: [
-        {
-          ingredientId: 'cat-chr-1',
-          refKind: 'universe',
-          refId: 'u1',
-          role: 'canon-character',
-          createdAt: isoNow,
-        },
-      ],
-    };
-    expect(() => catalogSyncEnvelopeSchema.parse(env)).not.toThrow();
-  });
-
-  it('rejects an envelope whose ingredient payload exceeds 200KB', () => {
-    const env = {
-      ingredients: [
-        {
-          id: 'cat-chr-1',
-          type: 'character',
-          name: 'X',
-          payload: { blob: 'x'.repeat(210_000) },
-          createdAt: isoNow,
-          updatedAt: isoNow,
-        },
-      ],
-    };
-    expect(() => catalogSyncEnvelopeSchema.parse(env)).toThrow();
-  });
-
-  it('caps each kind array length so a malicious peer can\'t push millions of rows', () => {
-    const env = {
-      ingredients: Array.from({ length: 5_001 }, (_, i) => ({
-        id: `cat-chr-${i}`,
-        type: 'character',
-        name: 'X',
-        createdAt: isoNow,
-        updatedAt: isoNow,
-      })),
-    };
-    expect(() => catalogSyncEnvelopeSchema.parse(env)).toThrow();
-  });
-
-  it('accepts portosMeta.schemaVersions.catalog for the version gate', () => {
-    const env = {
-      portosMeta: { portosVersion: '2.10.0', schemaVersions: { catalog: 3 } },
-    };
-    const out = catalogSyncEnvelopeSchema.parse(env);
-    expect(out.portosMeta.schemaVersions.catalog).toBe(3);
-  });
-
-  it('caps portosMeta at 4KB so the escape hatch can\'t carry junk', () => {
-    const env = {
-      portosMeta: { junk: 'x'.repeat(5000) },
-    };
-    expect(() => catalogSyncEnvelopeSchema.parse(env)).toThrow();
+  it('accepts a legacy ref without tombstone fields', () => {
+    const row = { ingredientId: ingredient.id, refKind: 'universe', refId: 'u1', role: 'canon-character', createdAt: timestamp };
+    expect(catalogSyncRefSchema.parse(row)).toEqual(row);
   });
 });
 
@@ -544,32 +436,6 @@ describe('catalogValidation — relation kinds & catalogRelationLinkSchema', () 
   });
 });
 
-describe('catalogValidation — catalogSyncEnvelopeSchema relations block', () => {
-  it('accepts an envelope carrying a relations array with tombstone fields', () => {
-    const out = catalogSyncEnvelopeSchema.parse({
-      relations: [
-        { fromId: 'a', toId: 'b', kind: 'lives-in', createdAt: '2026-01-01T00:00:00Z' },
-        { fromId: 'a', toId: 'c', kind: 'references', createdAt: '2026-01-01T00:00:00Z', deleted: true, deletedAt: '2026-01-02T00:00:00Z' },
-      ],
-    });
-    expect(out.relations).toHaveLength(2);
-  });
-
-  it('tolerates a forward (unknown) relation kind on the wire', () => {
-    // The sync schema intentionally accepts freeform `kind` (not the enum) so a
-    // newer peer's extra relation kind doesn't get the whole envelope rejected.
-    expect(() => catalogSyncEnvelopeSchema.parse({
-      relations: [{ fromId: 'a', toId: 'b', kind: 'future-kind', createdAt: '2026-01-01T00:00:00Z' }],
-    })).not.toThrow();
-  });
-
-  it('requires createdAt on a relation row', () => {
-    expect(() => catalogSyncEnvelopeSchema.parse({
-      relations: [{ fromId: 'a', toId: 'b', kind: 'lives-in' }],
-    })).toThrow();
-  });
-});
-
 describe('catalogValidation — media kinds & catalogMediaAttachSchema', () => {
   it('exposes the media kinds as a frozen list including the documented set', () => {
     expect(Object.isFrozen(MEDIA_KINDS)).toBe(true);
@@ -611,42 +477,6 @@ describe('catalogValidation — media kinds & catalogMediaAttachSchema', () => {
     expect(() => catalogPortraitSetSchema.parse({ mediaKey: 'x.png', kind: 'portrait' })).toThrow(); // strict: no kind
     expect(() => catalogMediaDetachSchema.parse({ mediaKey: 'x.png', kind: 'portrait' })).not.toThrow();
     expect(() => catalogMediaDetachSchema.parse({ mediaKey: 'x.png' })).toThrow();
-  });
-});
-
-describe('catalogValidation — catalogSyncEnvelopeSchema media block', () => {
-  it('accepts an envelope carrying a media array with tombstone + metadata fields', () => {
-    const out = catalogSyncEnvelopeSchema.parse({
-      media: [
-        { ingredientId: 'i1', mediaKey: 'a.png', kind: 'portrait', createdAt: '2026-01-01T00:00:00Z' },
-        { ingredientId: 'i1', mediaKey: 'b.png', kind: 'reference', role: 'mood', caption: 'rainy', createdAt: '2026-01-01T00:00:00Z', deleted: true, deletedAt: '2026-01-02T00:00:00Z' },
-        { ingredientId: 'i1', mediaKey: 'c.png', kind: 'reference', metadata: { format: 'a1111', prompt: 'a lighthouse', negativePrompt: 'blur', steps: 18, seed: 9 }, createdAt: '2026-01-01T00:00:00Z' },
-      ],
-    });
-    expect(out.media).toHaveLength(3);
-    expect(out.media[2].metadata).toMatchObject({ format: 'a1111', prompt: 'a lighthouse', negativePrompt: 'blur', steps: 18, seed: 9 });
-  });
-
-  it('bounds media provenance while allowing provider-specific additive fields', () => {
-    expect(catalogMediaMetadataSchema.parse({ prompt: 'a fox', workflow: { provider: 'example' } })).toMatchObject({
-      prompt: 'a fox', workflow: { provider: 'example' },
-    });
-    expect(() => catalogMediaMetadataSchema.parse({ parameters: 'x'.repeat(64 * 1024 + 1) })).toThrow();
-  });
-
-  it('tolerates a model and a forward unknown media kind on the wire independently of the local attachment enum', () => {
-    expect(() => catalogSyncEnvelopeSchema.parse({
-      media: [
-        { ingredientId: 'i1', mediaKey: 'layout.glb', kind: 'model', createdAt: '2026-01-01T00:00:00Z' },
-        { ingredientId: 'i1', mediaKey: 'a.png', kind: 'future-kind', createdAt: '2026-01-01T00:00:00Z' },
-      ],
-    })).not.toThrow();
-  });
-
-  it('requires ingredientId + mediaKey + createdAt on a media row', () => {
-    expect(() => catalogSyncEnvelopeSchema.parse({
-      media: [{ kind: 'portrait', createdAt: '2026-01-01T00:00:00Z' }],
-    })).toThrow();
   });
 });
 

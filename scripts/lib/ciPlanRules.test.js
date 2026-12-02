@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { emitGitHubPlan, githubPlanOutput, FULL_SUITE_SHARDS, shardIndexes } from './ciPlanOutput.js';
 import { TRACKED } from '../fixtures/ciPlanTrackedFiles.js';
-import { buildCiTestPlan, forceFullReasonFor, needsSlashdoSubmodule } from '../ci-test-plan.js';
+import { buildCiTestPlan, needsSlashdoSubmodule } from '../ci-test-plan.js';
 import {
   getAlwaysRunTests,
   isRouteOnlyAppDiff,
@@ -1089,27 +1089,6 @@ describe('CI test impact planner', () => {
     );
     expect(wide.full).toBe(true);
     expect(wide.reason).toMatch(/wide change/);
-  });
-
-  it('forces the complete suite for a pull request into release', () => {
-    // release.yml skips its own suite on the strength of this run, so it must
-    // never be scoped — whatever the diff happens to touch.
-    expect(forceFullReasonFor({ forceFull: false, baseRef: 'release' }))
-      .toBe('release gate: pull request into release');
-
-    const plan = buildCiTestPlan([], {
-      trackedFiles: TRACKED,
-      forceFull: true,
-      forceFullReason: forceFullReasonFor({ forceFull: false, baseRef: 'release' }),
-    });
-    expect(plan).toMatchObject({ full: true, server: { mode: 'full' }, windows: true });
-    expect(plan.reason).toMatch(/release gate/);
-  });
-
-  it('lets an ordinary pull request into main stay scoped', () => {
-    expect(forceFullReasonFor({ forceFull: false, baseRef: 'main' })).toBeNull();
-    expect(forceFullReasonFor({ forceFull: false, baseRef: undefined })).toBeNull();
-    expect(forceFullReasonFor({ forceFull: true, baseRef: 'main' })).toBe('full CI requested');
   });
 
   it('routes CI pipeline scripts to the complete suite', () => {

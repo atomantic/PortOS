@@ -11,7 +11,11 @@ import { EventEmitter } from 'events';
 
 vi.mock('../userTimezone.js', () => ({ getUserTimezone: async () => 'UTC' }));
 const settingsEvents = new EventEmitter();
-vi.mock('../settings.js', () => ({ settingsEvents, getSettings: async () => ({}) }));
+vi.mock('../settings.js', () => ({
+  settingsEvents,
+  getSettings: async () => ({}),
+  getSettingsWithStatus: async () => ({ corrupt: false, settings: {} }),
+}));
 
 const getCommissionMock = vi.fn();
 const recordRunMock = vi.fn(async () => ({}));

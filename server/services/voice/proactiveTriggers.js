@@ -33,6 +33,7 @@
 // (to release a rate-limit reservation), so a synthesis rejection propagates
 // out to that `.catch` rather than being swallowed.
 
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { errorEvents } from '../../lib/errorHandler.js';
 import { cosEvents } from '../cos/cosEvents.js';
 import { getNotifications, notificationEvents } from '../notifications.js';
@@ -52,7 +53,7 @@ export const RATE_LIMIT_MS = {
   // voice-dispatched tasks are solicited (the user asked for each one), so a
   // drop-based throttle would silently lose the second of two tasks finishing
   // close together. Instead the wiring serializes completion lines onto a
-  // queue (see taskCompleteTail) so they are spoken one after another without
+  // queue (see queueTaskComplete) so they are spoken one after another without
   // dropping or overlapping.
 };
 
@@ -350,7 +351,7 @@ export const wireProactiveTriggers = ({
   // drop-based throttle would silently lose the second of two tasks that
   // finish close together. Chaining makes two near-simultaneous completions
   // speak one after the other (no drop, no overlapping audio).
-  let taskCompleteTail = Promise.resolve();
+  const queueTaskComplete = createFileWriteQueue();
   const onTaskUpdated = (evt) => {
     if (evt?.action !== 'updated') return;
     const task = evt.task;
@@ -374,7 +375,7 @@ export const wireProactiveTriggers = ({
       if (announcedOutcomes.has(outcomeKey)) return;
       announcedOutcomes.add(outcomeKey);
     }
-    taskCompleteTail = taskCompleteTail.then(async () => {
+    void queueTaskComplete(async () => {
       let spoke = false;
       try {
         const cfg = await getVoiceConfig();

@@ -12,7 +12,7 @@
  * To add a new gate, register it in the GATES object below.
  */
 
-import { getInboxLogCounts } from './brainStorage.js';
+import { getInboxLogCounts } from './brain/brainStorage.js';
 
 /**
  * Brain Review gate: skip if there are no needs_review inbox items

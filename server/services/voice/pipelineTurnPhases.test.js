@@ -16,7 +16,7 @@ vi.mock('../settings.js', async (importOriginal) => ({ ...(await importOriginal(
 vi.mock('./llm.js', () => ({ streamChat: mocks.streamChat }));
 vi.mock('./stt.js', () => ({ transcribe: mocks.transcribe }));
 vi.mock('./tts.js', () => ({ synthesize: mocks.synthesize }));
-vi.mock('../brainJournal.js', () => ({ appendJournal: mocks.appendJournal, getToday: mocks.getToday }));
+vi.mock('../brain/brainJournal.js', () => ({ appendJournal: mocks.appendJournal, getToday: mocks.getToday }));
 vi.mock('./echo.js', () => ({ isEchoOfRecentTts: () => false, rememberTtsSentence: vi.fn() }));
 vi.mock('./tools.js', () => ({
   dispatchTool: mocks.dispatchTool,

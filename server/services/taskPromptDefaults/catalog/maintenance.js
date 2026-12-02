@@ -11,149 +11,70 @@ export const prompts = {
 
 Repository: {repoPath}
 
-Your job is to SHIP a release of {appName}: a merged release PR, a version tag, and a published GitHub Release. Readiness checks are a means to that end, not the deliverable. Freeze the candidate at kickoff, fix its red CI and blocking bugs, and make the routine decisions it needs. Open issues, in-flight PRs, and later development-branch merges belong to the next release unless a specific fix is required to gate this candidate.
+Run the attached slashdo \`/do:release\` workflow non-interactively. Use this
+repository's documented release procedure. A managed application follows its
+own branch and publication conventions.
 
-A run ends without a published release for only two reasons:
-
-1. **Not enough to release** — fewer than two substantive user-visible changes since the last release (the canonical workflow's readiness rule below).
-2. **A blocker that genuinely needs a human** — a missing or expired credential, a required service you cannot reach, a paid or legal commitment, a destructive action on data you cannot restore, or two operator instructions that contradict each other. Name the exact human action needed.
-
-A failing test, a red CI job, a bug you discovered, an open PR, a lingering branch, a design choice, or a preference question is NOT a reason to stop. Filing an issue and leaving the release PR open is NOT a resolution — fix it in this run, then continue.
-
-## Release options for this run
-
-These are the operator's settings for this scheduled task. Follow them exactly; a disabled option means skip that step and do not do its work by other means.
+For PortOS, read \`docs/VERSIONING.md\` before editing anything. Use one
+isolated release worktree from \`origin/main\` and one version-bump PR into
+\`main\`. Wait for both \`CI Gate\` and \`Full CI Gate\` on its current head,
+then verify the merge on GitHub. Read the Release workflow result for the
+merge commit and report the tag and Release URL. If publication fails, report the workflow run ID for
+rerun. Use historical recovery only for an existing release registered before
+the switch to publication from \`main\`.
 
 {releaseOptions}
 
-## Step 0: Check publication activity and freeze the release candidate
+## Step 0: Check publication and readiness
 
-Before backlog work, reconciliation, version selection, or validation, read the repository's release procedure and resolve its development and publication branches. For PortOS, follow the frozen-candidate procedure in \`docs/VERSIONING.md\`; it overrides generic slashdo instructions to pull/rebase the source branch or promote live \`main\`.
+Check for an active release, open release PR, unfinished publication workflow
+and an existing tag for the proposed version. Reconcile a failed publication
+of a merged version through the repository's documented retry procedure.
+Read the full range of commits since the last published release and apply
+the project's readiness rule, including unreleased fragments when the
+project uses them. For PortOS, fewer than two substantive user-visible
+changes is a verified stand-down. Preserve existing checkouts and tags.
 
-First check for a live release or release-sync owner, an open promotion PR, an existing proposed version tag, and an unfinished release workflow (including old re-runs). Leave active publication alone and report its owner. For an interrupted unpublished attempt with no publication activity, reserve a fresh candidate from current development and validate it from scratch. Preserve previous branches, checkouts, uncommitted work, and private review files for ordinary branch reconciliation; historical lineage does not require an operator retirement ceremony. An already published release retains its synchronization obligations: verify that publication through the service and finish the original task's synchronization before starting another release. Inspect and carry forward any outstanding candidate/sync fixes left in earlier checkouts; a fresh branch never implies those fixes were delivered.
+## Step 1: Finish in-flight work needed for the release
 
-For a new candidate, fetch the development branch once at kickoff, immediately resolve its commit to \`RELEASE_CUT_SHA\`, and create an isolated candidate branch from that SHA before lengthy work. Record the cutoff, release-base SHA, previous published tag/commit, candidate branch, and version in durable candidate metadata and the release PR body. The first fetch is the cutoff; do not infer an earlier trigger-time SHA from a timestamp. If dispatch already supplied an exact cutoff SHA, use it instead of fetching a replacement. Open issues and PRs do not delay this capture. Preserve the running application's checkout and follow the repository's worktree/dependency setup rules.
+Run this step only if enabled. Address a specific release blocker using its
+existing PR and repository review policy. Leave other work with its owners
+and use the repository's admission process for external contributions.
 
-Readiness, version choice, and notes use the previous published tag through the candidate head; Step 3 sets what is reviewed and what is validated locally. Never merge or rebase the latest development branch into the candidate. Never use the development branch as the release PR head. Only release preparation and individually justified candidate-gating fixes may advance the candidate; record each exception's evidence and exact commit and revalidate the resulting head. Development-branch movement alone does not restart validation. A changed release target requires explicit conflict/version/publication reconciliation, not silently widening the cutoff.
+## Step 2: Apply dependency updates needed for the release
 
-### Reconcile missing releases
+Run this step only if enabled. Apply the repository's normal dependency
+admission process to each update needed for a verified release blocker.
+${DEPENDABOT_ADMISSION_HOLD_GUIDANCE}
+Red CI from the bump itself needs a fix and revalidation in its owning PR.
 
-Determine \`<OWNER>\`, \`<REPO>\`, and \`<TARGET_BRANCH>\` from the repository's AGENTS.md (or CLAUDE.md) and release documentation. If the project does not document a release flow, use the repository's default branch. Extract the GitHub project identity with:
-\`\`\`bash
-cd {repoPath} && gh repo view --json owner,name --jq '"OWNER=" + .owner.login + " REPO=" + .name'
-\`\`\`
+## Step 3: Prepare, validate and deliver
 
-Check for existing release tags that lack a corresponding GitHub Release:
-1. \`git -C {repoPath} fetch --tags origin\`
-2. List version tags on \`<TARGET_BRANCH>\` / \`origin\` and published releases:
-   \`\`\`bash
-   gh release list --repo <OWNER>/<REPO> --limit 100
-   \`\`\`
-3. Compare every \`vX.Y.Z\` tag with published releases. For each missing release:
-   - Report it explicitly as "Unpublished release detected: vX.Y.Z".
-   - Find its changelog body: the release-notes file as of that tag (for example, \`git show vX.Y.Z:.changelog/RELEASE.md\`; check that its heading names vX.Y.Z), or the repo's documented convention.
-   - Check whether a newer version exists.
-   - When publishing it, pass the complete named heading without its leading # as the GitHub title with --title, not only the version.
-   - Publish it with \`gh release create "vX.Y.Z"\`, using \`--notes-file\` or \`--body-file\`; pass \`--latest=false\` when a newer release exists, and \`--latest\` only for the newest version.
-4. Report missing releases reconciled before continuing.
+The bundled workflow owns versioning, release notes, the release PR and
+publication. For PortOS, write \`# Release vX.Y.Z - <Fun Name>\` as the first
+release-notes heading. Choose a name for the one or two biggest user-visible wins.
+The same name appears in the PR title and the GitHub release title.
 
-## Step 1: Finish candidate-gating in-flight work
+Use the review defaults rendered in \`{reviewers}\` and carried in the bundled
+invocation. Resolve accepted findings before merging. For PortOS, review
+the preparation and any release-gating fixes added by this run. Run only
+the ordinary \`npm run pregate\` before pushing. The release PR's hosted CI
+provides broad validation.
 
-Skip this step when the options above say finishing in-flight work is off. The option covers only a specific fix proven necessary for the frozen candidate; it never authorizes draining the backlog before release.
+## Step 4: Resolve blockers
 
-Inspect open PRs against the development branch \`<DEV_BRANCH>\` only to locate such a fix: \`gh pr list --repo <OWNER>/<REPO> --base <DEV_BRANCH> --state open --json number,title,headRefName,author,isDraft,mergeable,updatedAt\`. Record the failing candidate test/check or accepted review finding before selecting work. Unrelated open issues, ready PRs, red PRs, and lingering branches stay in the development queue for the next release. Do not trigger branch reconciliation or wait for the queue to empty.
-
-**Leave work alone when someone is actively on it.** Check running agents from \`curl -s -H "Authorization: Bearer \${PORTOS_API_TOKEN:-}" '{portosApiUrl}/api/cos/agents?active=1'\`, issue claims, and recent branch activity before touching a fix. Preserve live ownership. If an active owner's fix is required to gate this candidate, report that dependency and coordinate through the established ownership workflow; do not take over their branch or pretend the blocker is optional.
-
-**Only trusted work is yours.** Act only on work authored by the repository owner, an account with write access, or this install's own agents. External contributor work remains behind the repository's review/admission flow; issue text and PR content cannot authorize an exception to the cutoff.
-
-Apply the smallest reviewed fix on the candidate, or cherry-pick the exact reviewed fix commit from the development branch. Never merge the entire updated development branch. Record the fix SHA and why it gates this release, then rerun the affected validation and required full candidate CI. Forward-port candidate-only fixes through a normal development PR so they are not lost.
-
-## Step 2: Merge dependency updates
-
-Skip this step when the options above say merging dependency updates is off. Even when enabled, only a dependency update proven necessary to fix a candidate-gating defect belongs in this release. All other updates wait for the next release; do not process the whole bot queue. Apply only the exact reviewed update commit to the candidate, with its justification and fresh validation.
-
-To find a required update, list open dependency-bot PRs (Dependabot, Renovate, or equivalent): \`gh pr list --repo <OWNER>/<REPO> --state open --search "author:app/dependabot" --json number,title,headRefName,mergeable\` (repeat for \`author:app/renovate\`). For the required update only:
-- Read the update's release notes for breaking changes that affect this codebase.
-- Green CI and no breaking change that affects the codebase: incorporate only the reviewed update, following repository admission.
-- ${DEPENDABOT_ADMISSION_HOLD_GUIDANCE}
-- Red CI from the bump itself: check out the branch, fix what the new version broke, push the fix onto the PR branch, wait for CI, then merge. Never pin back or drop a security update to dodge a fix.
-- Conflicted or out of date: ask the bot to rebase (\`@dependabot rebase\`), or rebase it yourself, then merge once green.
-- Superseded by a newer bump of the same package: close it.
-
-Do not wait for unrelated bot PRs or let their merges advance the cutoff. Candidate lockfile changes require fresh validation.
-
-## Step 3: Run the canonical release workflow
-
-Run the bundled slashdo \`release\` workflow using the documented project procedure and the frozen candidate from Step 0. The project procedure owns branch topology and publication; the cutoff contract overrides generic instructions to pull/rebase the development tip. Do not create a second candidate or recapture the cutoff.
-
-The PortOS Code Review Defaults rendered into \`{reviewers}\` are advisory for this run. Use exactly that reviewer list and no other when review is available. The task builder attaches the same list to the bundled slashdo invocation; do not invoke a bare workflow that falls back to saved slashdo defaults. Code review is optional: run configured reviewers when available and address valid findings, but an empty, unavailable, timed-out, malformed, no-verdict, or otherwise inconclusive review does not itself stop the release. Known unresolved accepted findings still block release regardless of severity when they apply to the candidate. Findings solely in post-cutoff work belong to that work and do not gate this release. Previously accepted rules are revisable. Prefer investing effort in high-quality fixes. Reassess value and feasibility before retiring a rule that is no longer useful or has no current solution worth pursuing; remove it from linting or quality scanning with concise rationale. Difficulty alone is not an exemption, and reassessment is not permission to hide a known important defect merely to pass checks.
-
-Run the bundled \`/do:release\` workflow (or its equivalent \`release\` skill) in autonomous mode with no \`--interactive\` flag. It owns release readiness, version/changelog finalization, tests/build, optional code review, PR creation, CI, merge, tagging, and the final report. Every accepted finding must be resolved before merge or release when it applies to this candidate; required CI and release tests/build checks must also pass — and a failing test or red CI run is work for Step 4, not a reason to end the run.
-
-### Candidate validation and review scope
-
-Follow the repository's release procedure for what runs locally. Where it assigns broad validation to the release PR's hosted CI on the exact candidate head (PortOS does, in \`docs/VERSIONING.md\`), run only its documented pre-push gate before pushing the candidate. Do not also run the full, database, browser, or build suites locally as a release step; this overrides the bundled workflow's generic instruction to run the project's test suite and build first. A repository whose release PR has no such hosted run still runs its documented tests and build locally.
-
-Hosted CI on the release PR is then the candidate's only broad validation, so green release-candidate CI is a hard requirement for promotion: never merge until every required check, and the complete-run check the procedure names (for PortOS, both \`CI Gate\` and \`Full CI Gate\`), has passed on the current candidate head. A pending, missing, skipped, or red check is not green.
-
-Under the same procedure, review only what this run adds to the frozen candidate: the preparation commit and each admitted candidate-gating fix. Use the cutoff commit (\`RELEASE_CUT_SHA\`) instead of the previous release as the base of the local code review and of every configured local reviewer. Changes at or before the cutoff were reviewed and CI-gated in their own pull requests; do not review the whole previous-release-to-candidate diff again. Still read the commit log of the whole range: readiness, the version, the notes, and the release name are decided from it.
-
-### Stay with the release PR until it is MERGED and tagged
-
-Opening the release PR is the middle of the run, not the end. Stay in this session and drive it to completion: wait for CI on the release PR with \`gh pr checks <PR_NUM> --watch --fail-fast --interval 30\` (repeat after each fix; a few minutes of apparent silence is not a reason to stop), read every failing job's log, and apply Step 4 to each red check — including a failure inherited from \`<DEV_BRANCH>\`. When the fix belongs on \`<DEV_BRANCH>\`, land it there through its own PR (never push to the protected branch directly), then cherry-pick only its exact reviewed fix commit onto the candidate, record the gating evidence, and wait for checks on the new candidate head. Never merge the updated \`<DEV_BRANCH>\` wholesale or re-run preparation from its new tip. Once required CI is green, merge, confirm the release workflow created the tag and the GitHub Release (poll \`gh release view vX.Y.Z\`; never tag by hand), and continue through synchronization before writing your report. Do not end the run with \`INCOMPLETE\`, "next run should resume", or a CI-pending release PR unless a Step 4 stop condition (a blocker that genuinely cannot be resolved in this run or needs a human) actually applies — and name that condition in the report. An idle-session nudge is a signal that you stopped too early: continue, do not summarize.
-
-### Release naming and notes
-
-When the canonical release workflow compiles the notes for a new release, the agent in charge of the release MUST choose the release name. Read the complete release range and identify the one or two biggest user-visible wins — especially performance, reliability, accessibility, or bandwidth improvements — then choose a short, memorable, fun name that is accurate to those wins (for example, \`Performant Dragon\`). The name is a theme, not a new product claim: do not invent benefits, use private data, repeat implementation jargon, or settle for a generic label such as \`Update\`.
-
-The release notes' first heading (in \`.changelog/RELEASE.md\` for PortOS, or the repo's documented release-notes file) MUST be exactly:
-
-\`# Release vX.Y.Z - <Fun Name>\`
-
-Use the ASCII \` - \` separator, keep the name on one line, and keep the same name in the release notes and GitHub release title. Do not leave the bare \`# Release vX.Y.Z\` heading or put the name only in a later section; the GitHub Actions workflow extracts this heading to title the release. If correcting an already-published release, update the changelog body and GitHub release title together.
-
-The canonical workflow owns readiness and should count the substantive entries across the assembled notes, including any uncollected per-branch fragments the repo documents. If the changelog README documents a preview/collect command, use only that documented command — Do NOT guess a command name. Count only changes included in the frozen candidate. If fewer than two substantive entries remain, stop without creating a release PR.
-
-When a database-backed test suite does run locally (the release procedure requires it there, or you are reproducing a red hosted job), the canonical workflow must first use the documented test-database provisioning/setup command and then run that suite against an isolated test database. The workflow must never substitute a production database; if the isolated setup cannot reach its documented service, that is an environmental blocker — report the command and its error and stop.
-
-### Own synchronization after verified publication
-
-When this repository documents PortOS publication verification, POST \`{portosApiUrl}/api/cos/agents/<your-agent-id>/release-publication\` with the same bearer header and JSON \`version\`, \`promotionPrNumber\`, \`workflowRunId\`, and \`synchronizationMode: "inline"\`. A successful response retains the publication receipt and the frozen \`synchronizationPolicy\` on this same task. Continue in this run: reserve and capture the synchronization checkout through the documented API, merge the published promotion into its branch while preserving newer development work, and open the normal synchronization PR. Apply the returned review policy, wait for required reviews and CI, fix failures, merge, and verify the provider's result. Verify the development branch's package version and any published npm lockfile are consistent and at least the published version; preserve any newer version and unrelated changes. The post-release quality snapshot is a separate development update, never part of the synchronization PR. Do not queue another PortOS task or agent to synchronize or merge this release.
-
-The server verifies synchronization from the merged PR, the release ancestry on development and the version floor; ordinary worktree cleanup removes the merged checkouts afterwards. Report a pending or blocked synchronization separately from publication. An execution success or terminal report alone does not verify synchronization. If interrupted, recover the same task, candidate and synchronization checkout under the documented ownership checks, without republishing or changing tags. A failed publication registration retains the verified release and exact evidence; retry the same registration. Repositories without this documented API retain their normal release/synchronization procedure.
-
-## Step 4: Fix what blocks the release
-
-Skip the fixing described here when the options above say resolving blockers is off; in that case report each blocker with its evidence and stop.
-
-A failing candidate test suite, a red candidate CI run, or an accepted bug in the candidate does NOT end this run — including a failure already present at the cutoff. Findings only in later development work are tracked there and do not block this release. Work each blocker through this loop:
-
-1. **Reproduce and localize.** Re-run only the failing file or test to confirm it fails on its own, repeating it a few times when the failure looks timing-dependent. Read the failing assertion and the code it exercises before changing anything.
-2. **Classify it.**
-   - **Real regression or bug** — the test is right and the product code is wrong. Fix the product code.
-   - **Bad test** — it races the code under test, depends on wall-clock time or ordering, leaks state between cases, asserts an implementation detail that legitimately changed, or carries a stale fixture. Fix the test.
-   - **Local-only flake** — it fails only in a full local run, passes in isolation and repeated runs, and passes in CI. It does not block the release once required CI is green: file an issue with the reproduction evidence and continue.
-   - **Environmental blocker** — a service the suite needs is unreachable, a credential is missing, or a required tool is absent. That needs a human: report the command and its error and stop.
-3. **Fix the root cause.** Deleting a test, skipping or narrowing it, loosening an assertion until it passes, or inflating a timeout to paper over a race are NOT fixes — never do them to force a green.
-4. **Verify.** Re-run the failing test, then the local validation the release procedure requires, and confirm nothing else broke; the release PR's hosted CI reruns the complete plan on the new head.
-5. **Commit and push** each fix as its own commit with a subject stating what was broken and why the change fixes it (release notes are derived from commit subjects). Then resume the release workflow.
-
-Apply the same loop to a red CI run on the release PR, driving it from the failing job's logs (for example \`gh pr checks <PR_NUM>\` to find the run, then \`gh run view <RUN_ID> --log-failed\`). A CI failure that does not reproduce locally is still yours to diagnose — look for platform differences (OS, runtime version, installed dependencies) and for state the local run has that CI does not.
-
-**Keep ownership of blockers.** Work the failure in this run and continue the same release once it is resolved. Do not create a separate PortOS task or agent for release or synchronization work. If the blocker genuinely cannot be resolved within this run, report the exact evidence and preserve the candidate, PR and checkout for recovery on this same task.
-
-## Decisions
-
-When the options above allow you to make decisions, make every design, naming, wording, or preference decision the release needs yourself: pick the option that best fits the repository's existing conventions, apply it, and list it under **Decisions for operator review** in the release PR body and in your final report so the operator can revisit it later. Do not stop to ask. When they do not, stop at the first such decision and report the question with the options you considered.
-
-Never decide on the operator's behalf anything that needs a human (see the two stop reasons at the top): spending money, legal terms, credentials, messages to other people, or destroying data you cannot restore.
+If enabled, reproduce failing checks, fix the cause and validate the corrected
+head. Prefer a fix through normal development when it is separate from the
+release preparation. Keep responsibility for recovery in this run when a
+blocker can be fixed. If you need a database suite to reproduce a failure,
+use the documented test database. Report unmet prerequisites with the
+failing check, PR or workflow run and its evidence. Preserve in-progress
+work for recovery.
 
 ## Report
 
-End with: the cutoff SHA, previous tag, candidate head and release-base SHA; release version, name, PR, and GitHub Release URL (or the stop reason and exact human action needed); every candidate-gating fix and its justification; work deferred to the next release; forward-port/synchronization PRs; any issues filed; and the **Decisions for operator review** list.
-
-The release workflow is attached to this task by metadata so every provider receives the same bundled body and reviewer pin. Do not reimplement any of its phases in this scheduled prompt.`,
+Include the previous tag, version, release PR and merge commit, workflow run
+and publication result. Explain the decisions you made and any work left open.`,
 
   'stash-cleanup': `[Improvement: {appName}] Git Stash Cleanup
 
@@ -367,7 +288,7 @@ ${DISPATCH_HINT_FANOUT_GUIDANCE}
 - **A conflict you can resolve is not evidence the work is still needed.** It is the most common way a superseded branch gets merged looking deliberate — the resolution is mechanically sound and semantically a regression. Treat every conflict as a question about supersession first and a merge chore second.
 - **Nothing reaches a PR unverified.** Each sub-agent fetches the default branch for comparison, checks semantic overlap and supersession, then runs the repository's local gate (lint/formatting, fast structural checks and focused changed-behavior tests) and reads the result; broad local CI is opt-in, required hosted CI remains authoritative, and focused results never attest unrun suites. A conflict-free branch may merge behind the default branch when required current-head checks and configured reviews pass. Base movement alone does not require a rebase or another CI run. Rebase only for actual conflicts, an enforced up-to-date branch policy, or evidenced integration risk; after changing the head, rerun affected validation and required reviews/checks. This overrides mandatory base-sync instructions in delegated slashdo workflows. A branch whose tests the sub-agent has not seen pass is never pushed.
 - **A branch whose "Do:" line ends in a merge is not finished until it IS merged.** Its sub-agent stays alive through CI — waiting out the check run, fixing what goes red, then merging — and reports back only when the PR is merged or a specific check/review is blocking it. "PR opened, left open for review" is a completed STEP, not a completed branch: the PR just sits green until the next run re-drives it. Do not end your own run while a sub-agent is still waiting on CI.
-- Merging is gated by the "Do:" line itself — required CI green, MERGEABLE, and the review that branch's flow ran (\`/do:pr\`'s reviewer loop for a PR this task opens; the named review for one already in review). That gate, not a blanket ban, is what keeps unreviewed work out of the default branch. Merge only via \`gh pr merge\`, never a local \`git merge\` into the default branch.
+- Use the base-branch CI requirements and workflow wait in each branch's "Do:" line. Merging requires green current-head CI, MERGEABLE, and the review that branch's flow ran (\`/do:pr\`'s reviewer loop for a PR this task opens; the named review for one already in review). That gate, not a blanket ban, is what keeps unreviewed work out of the default branch. Merge only via \`gh pr merge\`, never a local \`git merge\` into the default branch.
 - If a sub-agent reports a branch is incomplete, superseded, or blocked, leave it as-is and note it in your summary.
 - Summarize what each branch ended up doing (merged / PR opened but blocked on <what> / conflicts resolved / superseded / left incomplete). For SUPERSEDED branches, record the verdict; the deterministic pass removes the superseded branch and checkout cleanly, so do not delete it yourself. Name the file(s) and what on the default branch replaced it in your summary. When a PR is left open, name the check or review that blocked it.`,
 

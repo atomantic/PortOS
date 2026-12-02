@@ -25,7 +25,7 @@ import TabPills from '../components/ui/TabPills';
 import BrailleSpinner from '../components/BrailleSpinner';
 import { useValidTab } from '../hooks/useValidTab';
 import { formatCount, formatDateTime } from '../utils/formatters';
-import socket from '../services/socket';
+import { useSocketEvent } from '../hooks/useSocketEvent';
 
 const TABS = [
   { id: 'health', label: 'Reach & health', icon: BarChart3 },
@@ -244,14 +244,14 @@ export default function XPage() {
 
   useEffect(() => { loadAccounts(); }, [loadAccounts]);
   useEffect(() => { loadSelected(); }, [loadSelected]);
-  useEffect(() => {
-    const onChanged = (payload) => {
-      void loadAccounts(true);
-      if (accountId && (payload?.accountId == null || payload.accountId === accountId)) loadSelected(true);
-    };
-    socket.on('x:changed', onChanged);
-    return () => { socket.off('x:changed', onChanged); };
-  }, [accountId, loadAccounts, loadSelected]);
+  const reconcile = () => {
+    void loadAccounts(true);
+    if (accountId) void loadSelected(true);
+  };
+  useSocketEvent('x:changed', payload => {
+    void loadAccounts(true);
+    if (accountId && (payload?.accountId == null || payload.accountId === accountId)) void loadSelected(true);
+  }, { reconcile });
   useEffect(() => {
     if (!selected) {
       selectedAccountIdRef.current = null;

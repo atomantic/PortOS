@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { ArrowLeft, Check, Eye, Send, SkipForward, Sparkles, Telescope } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import MarkdownOutput from '../../cos/MarkdownOutput';
@@ -118,12 +119,13 @@ export default function TasteQuestionSession({
             </span>
             <span className="text-gray-400">{section?.progress?.percentage || 0}% core complete</span>
           </div>
-          <div className="h-2 bg-port-border rounded-full overflow-hidden">
-            <div
-              className="h-full bg-port-accent transition-all"
-              style={{ width: `${section?.progress?.percentage || 0}%` }}
-            />
-          </div>
+          <ProgressBar
+            percent={section?.progress?.percentage || 0}
+            label="Core taste questions completed"
+            valueText={`${section?.progress?.percentage || 0}% core complete`}
+            track="border"
+            size="md"
+          />
         </div>
       </div>
 

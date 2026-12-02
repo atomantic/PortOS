@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { getSettings } from '../settings.js';
-import { BRAIN_SEARCH_TYPES, getBrainProjections } from '../brainSearchIndex.js';
+import { BRAIN_SEARCH_TYPES, getBrainProjections } from '../brain/brainSearchIndex.js';
 import { listContexts } from '../workspaceContext.js';
 import { previewLegacyExport, redactSecrets } from '../legacyExport.js';
 import { NAV_COMMANDS_WITH_SEARCH, resolveNavCommand } from '../../lib/navSearchMetadata.js';

@@ -39,11 +39,11 @@ vi.mock('./instanceIdentity.js', () => ({
 }));
 
 import * as lists from './idealoomLists.js';
-import * as brainStorage from './brainStorage.js';
-import { brainEvents } from './brainStorage.js';
-import * as brainReconcile from './brainReconcile.js';
-import * as brainSync from './brainSync.js';
-import { CONTENT_COMPOSERS, brainRecordToMemory } from './brainMemoryBridge.js';
+import * as brainStorage from './brain/brainStorage.js';
+import { brainEvents } from './brain/brainStorage.js';
+import * as brainReconcile from './brain/brainReconcile.js';
+import * as brainSync from './brain/brainSync.js';
+import { CONTENT_COMPOSERS, brainRecordToMemory } from './brain/brainMemoryBridge.js';
 
 afterAll(() => { if (tempRoot) rmSync(tempRoot, { recursive: true, force: true }); });
 

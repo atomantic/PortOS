@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import {Sparkles,
@@ -378,12 +379,13 @@ export default function EnrichTab({ onRefresh }) {
               )}
             </div>
             {!progressError && (
-              <div className="h-2 bg-port-border rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-port-accent transition-all"
-                  style={{ width: `${categoryProgress?.percentage || 0}%` }}
-                />
-              </div>
+              <ProgressBar
+                percent={categoryProgress?.percentage || 0}
+                label={`${categoryConfig?.label ?? "Category"} enrichment progress`}
+                valueText={`${categoryProgress?.percentage || 0}% complete`}
+                track="border"
+                size="md"
+              />
             )}
           </div>
         </div>
@@ -491,12 +493,14 @@ export default function EnrichTab({ onRefresh }) {
           </span>
         </div>
 
-        <div className="h-3 bg-port-border rounded-full overflow-hidden">
-          <div
-            className="h-full bg-gradient-to-r from-yellow-500 to-orange-500 transition-all"
-            style={{ width: `${((progress?.completedCount || 0) / (progress?.totalCategories || 10)) * 100}%` }}
-          />
-        </div>
+        <ProgressBar
+          percent={((progress?.completedCount || 0) / (progress?.totalCategories || 10)) * 100}
+          label="Enrichment progress"
+          valueText={`${progress?.completedCount || 0} of ${progress?.totalCategories || 10} categories complete`}
+          tone="warning"
+          track="border"
+          size="md"
+        />
 
         {progress?.lastSession && (
           <p className="text-sm text-gray-500 mt-3">
@@ -547,12 +551,14 @@ export default function EnrichTab({ onRefresh }) {
                   </div>
 
                   {/* Mini progress bar */}
-                  <div className="h-1 bg-port-border rounded-full mt-2 overflow-hidden">
-                    <div
-                      className={`h-full transition-all ${isComplete ? 'bg-port-success' : 'bg-port-accent'}`}
-                      style={{ width: `${catProgress?.percentage || 0}%` }}
-                    />
-                  </div>
+                  <ProgressBar
+                    percent={catProgress?.percentage || 0}
+                    label={`${config.label} enrichment progress`}
+                    valueText={`${catProgress?.percentage || 0}%`}
+                    tone={isComplete ? 'success' : 'accent'}
+                    track="border"
+                    className="mt-2"
+                  />
                 </>
               )}
             </button>

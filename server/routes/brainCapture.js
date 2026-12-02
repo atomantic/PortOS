@@ -5,8 +5,8 @@
  */
 
 import { Router } from '../lib/http/index.js';
-import * as brainService from '../services/brain.js';
-import * as brainStorage from '../services/brainStorage.js';
+import * as brainService from '../services/brain/brain.js';
+import * as brainStorage from '../services/brain/brainStorage.js';
 import { recordUserAction } from '../services/userActions.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

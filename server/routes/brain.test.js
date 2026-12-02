@@ -8,7 +8,7 @@ import brainRoutes from './brain.js';
 const recordUserAction = vi.hoisted(() => vi.fn(async () => ({ id: 'evt' })));
 vi.mock('../services/userActions.js', () => ({ recordUserAction }));
 
-vi.mock('../services/brain.js', () => ({
+vi.mock('../services/brain/brain.js', () => ({
   captureThought: vi.fn(),
   resolveReview: vi.fn(),
   fixClassification: vi.fn(),
@@ -17,7 +17,7 @@ vi.mock('../services/brain.js', () => ({
   runDailyDigest: vi.fn(),
   runWeeklyReview: vi.fn()
 }));
-vi.mock('../services/brainStorage.js', async (importOriginal) => ({
+vi.mock('../services/brain/brainStorage.js', async (importOriginal) => ({
   ...await importOriginal(),
   getInboxLog: vi.fn(),
   getInboxPage: vi.fn(),
@@ -71,7 +71,7 @@ vi.mock('../services/brainStorage.js', async (importOriginal) => ({
   reorderBuckets: vi.fn(),
   deleteBucket: vi.fn()
 }));
-vi.mock('../services/brainLinks.js', () => ({
+vi.mock('../services/brain/brainLinks.js', () => ({
   createLinkFromUrl: vi.fn(),
   cloneRepoInBackground: vi.fn(),
   createBucketAppended: vi.fn(),
@@ -96,26 +96,26 @@ vi.mock('../services/idealoomObsidian.js', () => ({
 }));
 
 // Mock the brain graph service
-vi.mock('../services/brainGraph.js', () => ({
+vi.mock('../services/brain/brainGraph.js', () => ({
   getBrainGraphSearchIndex: vi.fn(),
   getBrainGraphOverview: vi.fn(),
   getBrainGraphNeighborhood: vi.fn()
 }));
 
 // Mock the brain memory bridge
-vi.mock('../services/brainMemoryBridge.js', () => ({
+vi.mock('../services/brain/brainMemoryBridge.js', () => ({
   syncAllBrainData: vi.fn(),
   getEmbeddingCoverage: vi.fn()
 }));
 
 // Mock the brain sync log service
-vi.mock('../services/brainSyncLog.js', () => ({
+vi.mock('../services/brain/brainSyncLog.js', () => ({
   getChangesSince: vi.fn()
 }));
 
 // Mock the brain anti-entropy reconcile service (#1077). Only the two read
 // endpoints are exposed over HTTP; applyBrainSnapshot is orchestrator-only.
-vi.mock('../services/brainReconcile.js', () => ({
+vi.mock('../services/brain/brainReconcile.js', () => ({
   getBrainChecksum: vi.fn(),
   getBrainSnapshot: vi.fn()
 }));
@@ -126,7 +126,7 @@ vi.mock('../services/sharing/peerPullAuthorization.js', () => ({
 }));
 
 // Mock the brain journal service
-vi.mock('../services/brainJournal.js', () => ({
+vi.mock('../services/brain/brainJournal.js', () => ({
   listJournals: vi.fn(),
   getJournal: vi.fn(),
   appendJournal: vi.fn(),
@@ -150,17 +150,17 @@ vi.mock('../services/brainJournal.js', () => ({
 }));
 
 // Import mocked modules
-import * as brainService from '../services/brain.js';
-import * as brainStorage from '../services/brainStorage.js';
-import * as brainLinks from '../services/brainLinks.js';
+import * as brainService from '../services/brain/brain.js';
+import * as brainStorage from '../services/brain/brainStorage.js';
+import * as brainLinks from '../services/brain/brainLinks.js';
 import * as ideaLoomLists from '../services/idealoomLists.js';
 import * as ideaLoomObsidian from '../services/idealoomObsidian.js';
 import { scheduleAutoSync } from '../services/idealoomAutoSync.js';
-import { getBrainGraphSearchIndex, getBrainGraphOverview, getBrainGraphNeighborhood } from '../services/brainGraph.js';
-import { syncAllBrainData, getEmbeddingCoverage } from '../services/brainMemoryBridge.js';
-import { getChangesSince } from '../services/brainSyncLog.js';
-import { getBrainChecksum, getBrainSnapshot } from '../services/brainReconcile.js';
-import * as journal from '../services/brainJournal.js';
+import { getBrainGraphSearchIndex, getBrainGraphOverview, getBrainGraphNeighborhood } from '../services/brain/brainGraph.js';
+import { syncAllBrainData, getEmbeddingCoverage } from '../services/brain/brainMemoryBridge.js';
+import { getChangesSince } from '../services/brain/brainSyncLog.js';
+import { getBrainChecksum, getBrainSnapshot } from '../services/brain/brainReconcile.js';
+import * as journal from '../services/brain/brainJournal.js';
 
 describe('Brain Routes', () => {
   let app;

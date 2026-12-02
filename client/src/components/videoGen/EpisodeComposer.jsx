@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 /**
  * Episode Composer (#6228) — write or import a rough multi-scene episode
  * script, preview it as chained continuous-video clips with live lint status
@@ -435,9 +436,7 @@ export default function EpisodeComposer({ initialScenes, onQueued }) {
             )}
           </div>
           {typeof sse.latest?.progress === 'number' && (
-            <div className="w-full h-1.5 bg-port-border rounded overflow-hidden">
-              <div className="h-full bg-port-accent" style={{ width: `${Math.round(sse.latest.progress * 100)}%` }} />
-            </div>
+            <ProgressBar percent={Math.round(sse.latest.progress * 100)} label="Episode generation progress" track="border" />
           )}
           {!streaming && (
             <button type="button" onClick={resetForNewEpisode} className="text-[11px] text-port-accent hover:underline">

@@ -262,7 +262,9 @@ it('shows server-side Previz progress and disables Build as In progress while a 
   jobsState.value = { running: [{ id: 'j' }], finished: null, drafted: 2, setCount: 8, step: { label: 'Drafting greybox 3 of 8: Lawns in the headlights', value: 2, max: 8 } };
   try {
     render(<MemoryRouter><PrevizStage board={board} /></MemoryRouter>);
-    expect(screen.getByRole('progressbar', { name: /Drafting greybox 3 of 8: Lawns in the headlights/ })).toHaveAttribute('aria-valuenow', '2');
+    const progress = screen.getByRole('progressbar', { name: /Drafting greybox 3 of 8: Lawns in the headlights/ });
+    expect(progress).toHaveAttribute('aria-valuenow', '25');
+    expect(progress).toHaveAttribute('aria-valuetext', '2 of 8');
     expect(screen.getByRole('button', { name: /In progress/ })).toBeDisabled();
   } finally {
     jobsState.value = { running: [], finished: null, drafted: 0, setCount: 0, step: null };

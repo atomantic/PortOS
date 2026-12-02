@@ -12,6 +12,9 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | --- | --- |
 | `meatspace/` | MeatSpace health, alcohol/nicotine/substance logs, calendar, daily log and the POST cognitive-training services (`meatspace*.js`). |
 | `beeper/` | Beeper mirror: OAuth/credentials, client, sync, conversations, outbox, scheduler, attachments, tribe linking (`beeper*.js`). |
+| `eidoverse/` | Eidoverse hosting, runtime, world state and projection, guest travel, controllers, and foundation contributions. |
+| `digitalTwin/` | Digital Twin and Soul context, documents, personas, analysis, testing, and federation. |
+| `brain/` | Brain capture, entity storage (`storage/`), journals, graph, search, and peer reconciliation. |
 | `agent/`, `cos/` | CoS agent lifecycle, spawning state and the Chief-of-Staff task/tool services. |
 | `musicVideo/`, `videoGen/`, `imageGen/`, `audioGen/`, `film/`, `videoTimeline/` | Media generation and music-video render pipelines. |
 | `pipeline/`, `storyboards/`, `writersRoom/`, `creativeDirector/`, `fableLoom/` | Story and creative production workflows. |

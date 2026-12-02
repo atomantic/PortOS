@@ -5,17 +5,10 @@
 // `gh release create` creates a missing tag at the repository's default branch
 // unless it is told otherwise (`--target`), and ignores its target entirely when
 // the tag already exists. release.yml therefore passes `--target` the triggering
-// SHA for the missing-tag case, and runs this script for the other one: when
-// `v<version>` already exists, it is peeled (annotated tags
-// included) to its commit and that commit's TREE must equal the tree being
-// released. A same-tree commit with a different SHA (a main merge parent) is
-// fine; anything else — different tree, unexpected object type, or any lookup
-// that cannot be answered — fails the release. This script only reads: it
-// never creates, moves, or deletes a tag.
+// SHA for the missing-tag case. This script peels existing annotated tags and
+// checks the exact commit, including on retries after publication.
 //
-// Run again after publication with REQUIRE_TAG=true to prove the tag now exists
-// on the verified tree (closes the window where something else created it
-// between the first check and the release).
+// Run again with REQUIRE_TAG=true to verify the tag exists after publication.
 
 import { spawnSync } from 'child_process';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
@@ -28,12 +21,13 @@ const MAX_TAG_DEPTH = 5;
  *
  * @param {object} args
  * @param {string} args.tag full tag name, e.g. `v1.2.3`
+ * @param {string} [args.headCommit] exact commit required by the publisher
  * @param {string|null} args.headTree tree SHA of the checked-out release commit
  * @param {(path: string) => {status: number, body: any}|null} args.api GET against
  *   `repos/<repo>/...`; null = the request could not be answered
  * @returns {{ok: boolean, exists: boolean, reason: string}}
  */
-export function checkReleaseTag({ tag, headTree, api }) {
+export function checkReleaseTag({ tag, headTree, headCommit, api }) {
   const fail = (reason) => ({ ok: false, exists: true, reason });
   if (!headTree) return fail('the release commit tree could not be resolved');
 
@@ -54,6 +48,9 @@ export function checkReleaseTag({ tag, headTree, api }) {
       continue;
     }
     if (object.type !== 'commit') return fail(`tag ${tag} points at a ${object.type}, not a commit`);
+    if (headCommit && object.sha !== headCommit) {
+      return fail(`tag ${tag} points at commit ${object.sha.slice(0, 8)}, expected ${headCommit.slice(0, 8)}`);
+    }
     const commit = api(`git/commits/${object.sha}`);
     const tagTree = commit?.status === 200 ? commit.body?.tree?.sha : null;
     if (!tagTree) return fail(`the commit behind tag ${tag} could not be read`);
@@ -91,7 +88,7 @@ function main() {
 
   const result = !repo || !tag
     ? { ok: false, exists: true, reason: 'missing repository or release tag name' }
-    : checkReleaseTag({ tag, headTree, api: (path) => ghApi(repo, path) });
+    : checkReleaseTag({ tag, headTree, headCommit: sha, api: (path) => ghApi(repo, path) });
   const ok = result.ok && (result.exists || !requireTag);
   const reason = result.ok && !result.exists && requireTag
     ? `tag ${tag} was not found after publication`

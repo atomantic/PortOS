@@ -234,6 +234,10 @@
       "includes": ["src/components/**", "src/pages/**", "!src/**/*.test.js", "!src/**/*.test.jsx"]
     },
     {
+      "path": "./lint-use-shared-progress-bar.grit",
+      "includes": ["src/**", "!src/components/ui/ProgressBar.jsx", "!src/**/*.test.js", "!src/**/*.test.jsx"]
+    },
+    {
       "path": "./lint-use-shared-number-formatters.grit",
       "includes": ["src/**", "!src/utils/formatters.js", "!src/**/*.test.js", "!src/**/*.test.jsx"]
     }

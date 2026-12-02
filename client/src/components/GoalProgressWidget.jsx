@@ -1,3 +1,4 @@
+import ProgressBar from './ui/ProgressBar.jsx';
 import { memo, useMemo } from 'react';
 import { Link } from '../lib/router/index.js';
 import { ChevronRight, AlertTriangle, Target } from './icons';
@@ -16,7 +17,6 @@ const HORIZON_LABELS = {
 };
 
 const STALL_THRESHOLD_DAYS = 14;
-const MIN_BAR_WIDTH_PCT = 2;
 
 const getLastProgressDate = (goal) => {
   if (!goal.progressHistory?.length) return goal.createdAt || null;
@@ -131,12 +131,13 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
                   <span className="text-xs font-medium text-gray-400">{goal.progress || 0}%</span>
                 </div>
               </div>
-              <div className="h-1.5 bg-port-border rounded-full overflow-hidden">
-                <div
-                  className="h-full rounded-full transition-all duration-500"
-                  style={{ width: `${Math.max(goal.progress || 0, MIN_BAR_WIDTH_PCT)}%`, backgroundColor: cat.hex }}
-                />
-              </div>
+              <ProgressBar
+                percent={goal.progress || 0}
+                label={`${goal.title} progress`}
+                valueText={`${goal.progress || 0}%`}
+                track="border"
+                duration={500}
+              />
             </Link>
           );
         })}

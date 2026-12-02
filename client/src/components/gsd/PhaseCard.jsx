@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { useState } from 'react';
 import { ChevronDown, ChevronRight, Play, CheckCircle, Circle, Clock, FileText, Search, ShieldCheck } from '../icons';
 import toast from '../ui/Toast';
@@ -72,9 +73,13 @@ export default function PhaseCard({ phase, pendingAction, appId, expanded, onTog
           {/* Progress bar */}
           {phase.totalTasks > 0 && (
             <div className="w-20 flex items-center gap-1.5 shrink-0">
-              <div className="flex-1 h-1 bg-port-bg rounded-full overflow-hidden">
-                <div className="h-full bg-port-success rounded-full" style={{ width: `${progressPct}%` }} />
-              </div>
+              <ProgressBar
+                percent={progressPct}
+                label={`${name || phase.id} task progress`}
+                valueText={`${phase.completedTasks} of ${phase.totalTasks} tasks`}
+                tone="success"
+                className="flex-1"
+              />
               <span className="text-xs text-gray-500 w-8 text-right">{phase.completedTasks}/{phase.totalTasks}</span>
             </div>
           )}

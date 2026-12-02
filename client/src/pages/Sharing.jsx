@@ -28,7 +28,8 @@ import ToggleSwitch from '../components/ToggleSwitch';
 import DuplicatesTab from '../components/sharing/DuplicatesTab';
 import ConflictsTab from '../components/sharing/ConflictsTab';
 import BucketWatchWarning from '../components/sharing/BucketWatchWarning.jsx';
-import socket from '../services/socket';
+import { useSocketEvent } from '../hooks/useSocketEvent';
+import { useSocketResource } from '../hooks/useSocketResource';
 import {
   listShareBuckets,
   createShareBucket,
@@ -78,6 +79,17 @@ export const SECTIONS = buildPageNavTabs(getPageNavTabs('sharing'), SECTION_PRES
 // state) so the open view is deep-linkable, reload-safe, and stays in sync with
 // browser back/forward — a stale/hand-edited value degrades to Inbox.
 export const BUCKET_TAB_IDS = ['inbox', 'activity', 'settings'];
+
+const INBOX_EVENTS = ['sharing:inbox-updated', 'sharing:manifest-processed'];
+const ACTIVITY_EVENTS = ['sharing:manifest-processed'];
+
+function useBucketList(fetcher, events, selectedId) {
+  const { data, loading, error, refetch, updateData } = useSocketResource(fetcher, {
+    events, resourceKey: selectedId, enabled: !!selectedId,
+    matchesEvent: payload => payload?.bucketId === selectedId,
+  });
+  return { items: data || [], state: data ? 'ready' : loading ? 'loading' : 'error', error, retry: refetch, setItems: updateData };
+}
 
 const BUCKET_TABS = [
   { id: 'inbox', label: 'Inbox', icon: Inbox },
@@ -135,7 +147,7 @@ function SharingBuckets({ selectedId }) {
       if (pendingWatchChanges.current === changes) pendingWatchChanges.current = null;
     }
   }, []);
-  const { items: buckets, state: bucketsState, error: bucketsError, retry: retryBuckets, setItems: setBuckets } = useListResource(fetchBuckets);
+  const { items: buckets, state: bucketsState, error: bucketsError, retry: retryBuckets, setItems: setBuckets } = useListResource(fetchBuckets, { retainOnRetry: true });
   const loading = bucketsState === 'loading';
   // 'loading' | 'ready' | 'error'. The display-name editor is seeded from these
   // settings and its Save replaces them, so it stays locked until the read succeeds.
@@ -165,11 +177,8 @@ function SharingBuckets({ selectedId }) {
     () => listShareActivity(selectedId, { silent: true }).then((r) => r?.manifests || []),
     [selectedId],
   );
-  const inbox = useListResource(fetchInbox, { enabled: !!selectedId });
-  const activity = useListResource(fetchActivity, { enabled: !!selectedId });
-  // Socket handlers subscribe once; they read the latest hook state through this ref.
-  const liveRef = useRef(null);
-  useEffect(() => { liveRef.current = { selectedId, inbox, activity }; });
+  const inbox = useBucketList(fetchInbox, INBOX_EVENTS, selectedId);
+  const activity = useBucketList(fetchActivity, ACTIVITY_EVENTS, selectedId);
 
   const { isConfirming: isRemoveArmed, requestDelete: armRemove, cancelDelete: cancelRemove, confirmDelete: confirmRemove } = useConfirmDelete();
 
@@ -200,42 +209,10 @@ function SharingBuckets({ selectedId }) {
   }, []);
   useEffect(() => { loadSettings(); }, [loadSettings]);
 
-  // Live socket updates: inbox changes + new manifests. A refresh that fails keeps
-  // the rows already shown; a resource already in error retries through the hook.
-  useEffect(() => {
-    const pickInbox = (r) => r?.items || [];
-    const pickActivity = (r) => r?.manifests || [];
-    const refresh = (resource, read, pick, bucketId) => {
-      if (bucketId !== liveRef.current.selectedId) return;
-      if (resource.state === 'error') { resource.retry(); return; }
-      read(bucketId, { silent: true })
-        .then((r) => { if (bucketId === liveRef.current.selectedId) resource.setItems(pick(r)); })
-        .catch((err) => console.warn(`⚠️ Sharing refresh failed: ${err.message}`));
-    };
-    const onInboxUpdated = ({ bucketId }) => {
-      if (bucketId) refresh(liveRef.current.inbox, listShareInbox, pickInbox, bucketId);
-    };
-    const onManifestProcessed = ({ bucketId }) => {
-      if (!bucketId) return;
-      refresh(liveRef.current.inbox, listShareInbox, pickInbox, bucketId);
-      refresh(liveRef.current.activity, listShareActivity, pickActivity, bucketId);
-    };
-    socket.on('sharing:inbox-updated', onInboxUpdated);
-    socket.on('sharing:manifest-processed', onManifestProcessed);
-    return () => {
-      socket.off('sharing:inbox-updated', onInboxUpdated);
-      socket.off('sharing:manifest-processed', onManifestProcessed);
-    };
-  }, []);
-
-  useEffect(() => {
-    const onWatchChanged = ({ bucketId, watch }) => {
-      pendingWatchChanges.current?.set(bucketId, watch);
-      setBuckets((items) => items.map(bucket => bucket.id === bucketId ? { ...bucket, watch } : bucket));
-    };
-    socket.on('sharing:watcher:changed', onWatchChanged);
-    return () => { socket.off('sharing:watcher:changed', onWatchChanged); };
-  }, [setBuckets]);
+  useSocketEvent('sharing:watcher:changed', ({ bucketId, watch }) => {
+    pendingWatchChanges.current?.set(bucketId, watch);
+    setBuckets(items => items.map(bucket => bucket.id === bucketId ? { ...bucket, watch } : bucket));
+  }, { reconcile: retryBuckets });
 
   const applyWatchRetry = (bucketId, previousWatch, watch) => {
     setBuckets((items) => items.map(bucket => bucket.id === bucketId && bucket.watch === previousWatch
@@ -324,7 +301,7 @@ function SharingBuckets({ selectedId }) {
       return null;
     });
     if (!result) return;
-    if (bucketId === liveRef.current.selectedId) inbox.setItems((items) => items.filter((it) => it.manifestId !== manifestId));
+    inbox.setItems(items => items?.filter(it => it.manifestId !== manifestId) ?? null);
     const applied = result.outcome?.applied ?? 0;
     toast.success(`Imported — ${applied} record${applied === 1 ? '' : 's'}`);
   };
@@ -335,7 +312,7 @@ function SharingBuckets({ selectedId }) {
       return null;
     });
     if (!result) return;
-    if (bucketId === liveRef.current.selectedId) inbox.setItems((items) => items.filter((it) => it.manifestId !== manifestId));
+    inbox.setItems(items => items?.filter(it => it.manifestId !== manifestId) ?? null);
   };
 
   const selected = buckets.find((b) => b.id === selectedId) || null;

@@ -1,5 +1,6 @@
 /** Queued/rendering status strip with elapsed time and cancel for MusicGenPanel. */
 
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { renderHint, renderStatusLabel } from './musicGenLabels.js';
 
 export default function MusicGenerationStatus({ activeJob, activeJobId, generationEngine, elapsedSec, onCancel }) {
@@ -11,9 +12,7 @@ export default function MusicGenerationStatus({ activeJob, activeJobId, generati
           {Math.floor(elapsedSec / 60)}:{String(elapsedSec % 60).padStart(2, '0')} elapsed
         </span>
       </div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-port-border" aria-hidden="true">
-        <div className="h-full w-1/3 animate-pulse rounded-full bg-port-accent" />
-      </div>
+      <ProgressBar label="Music generation progress" track="border" className="mt-2" />
       <p className="mt-1.5 text-[11px] text-gray-500">{renderHint(generationEngine)}</p>
       {activeJobId ? <button type="button" onClick={onCancel} className="mt-2 text-[11px] text-port-warning hover:text-white">Cancel render</button> : null}
     </div>

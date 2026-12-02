@@ -29,7 +29,7 @@ import {
   personalityAlignmentResponseSchema
 } from '../lib/modelPersonalityValidation.js';
 import { buildPrompt } from './promptService.js';
-import { loadMeta } from './digital-twin-meta.js';
+import { loadMeta } from './digitalTwin/digital-twin-meta.js';
 
 export const DEFAULT_SETTINGS = Object.freeze({
   scorerProviderId: null, // null → score with the same provider that self-profiled

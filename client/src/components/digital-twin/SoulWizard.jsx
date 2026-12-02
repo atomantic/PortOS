@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { useState } from 'react';
 import {
   ChevronRight,
@@ -181,12 +182,13 @@ ${boundaries.irritant ? `- **Pet Peeve**: ${boundaries.irritant}` : ''}
           <span>Step {currentStep + 1} of {WIZARD_STEPS.length}</span>
           <span>{Math.round(progress)}% complete</span>
         </div>
-        <div className="h-2 bg-port-border rounded-full overflow-hidden">
-          <div
-            className="h-full bg-port-accent transition-all"
-            style={{ width: `${progress}%` }}
-          />
-        </div>
+        <ProgressBar
+          percent={progress}
+          label="Soul setup progress"
+          valueText={`${Math.round(progress)}% complete`}
+          track="border"
+          size="md"
+        />
       </div>
 
       {/* Step Header */}

@@ -22,7 +22,7 @@ vi.mock('../claimReviewerPreflight.js', () => ({ preflightClaimReviewers: vi.fn(
 vi.mock('../memoryRetriever.js', () => ({
   getMemorySection: vi.fn().mockResolvedValue(null),
 }));
-vi.mock('../digital-twin.js', () => ({
+vi.mock('../digitalTwin/digital-twin.js', () => ({
   getDigitalTwinForPrompt: vi.fn().mockResolvedValue(null),
 }));
 vi.mock('../tools.js', () => ({

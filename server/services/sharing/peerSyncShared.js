@@ -4,6 +4,7 @@
  * peer-capability predicates and the event bus. The leaf of the peer-sync graph (imports no
  * siblings, so no evaluation-order cycle); split out of the former peerSync.js (#1830).
  */
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { join } from 'path';
 import { EventEmitter } from 'events';
 import { PATHS, atomicWrite, readJSONFile, ensureDir } from '../../lib/fileUtils.js';
@@ -104,11 +105,9 @@ export async function writeState(state) {
 // Serialize every readState→modify→writeState pair through one tail promise: the fire-and-forget
 // push pipeline's `persistPushDeliveryEvidence` writes race the subscribe's writes to the same file
 // and can clobber a just-persisted record in either order. A module-level tail suffices.
-let writeTail = Promise.resolve();
+const queueWrite = createFileWriteQueue();
 export function withStateLock(fn) {
-  const next = writeTail.then(() => fn(), () => fn());
-  writeTail = next.catch(() => {});
-  return next;
+  return queueWrite(() => fn());
 }
 
 // The half every outbound predicate shares: the peer exists, is not disabled, and the relationship was
@@ -181,5 +180,5 @@ export const FORCE_REVALIDATE_EVERY = 10; // ~10 min at the 60s sweep cadence
  * Test-support: await the in-flight subscription-write tail (used by `__resetForTests` / `__drainForTests` in peerSync.js).
  */
 export function drainWriteTail() {
-  return writeTail.catch(() => {});
+  return queueWrite.idle();
 }

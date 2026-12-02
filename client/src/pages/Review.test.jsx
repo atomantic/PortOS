@@ -1,62 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-// A CoS action body is arbitrary agent-authored markdown — thousands of words,
-// its own heading outline, and raw technical payloads. This is the shape that
-// made the queue unscannable (issue #3282).
-const LONG_BODY = [
-  '## Task Prompt',
-  '',
-  'Investigate the **failing** request and file a follow-up.',
-  '',
-  '- url: https://example.com/a_b_c/d',
-  '- user-agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ExampleBrowser/1.0',
-  '',
-  '### Stack',
-  '',
-  '```',
-  'TypeError: x is not a function',
-  '    at foo (/app/a.js:1:2)',
-  '```'
-].join('\n');
-
-const ITEM = {
-  id: 'item-1',
-  type: 'alert',
-  status: 'pending',
-  title: 'Client error reported',
-  description: LONG_BODY,
-  createdAt: '2026-08-01T12:00:00.000Z',
-  metadata: {}
-};
-
-// A body short enough to fit the clamp, but whose flattened preview is still
-// lossy — the link survives only in the markdown.
-const SHORT_ITEM = {
-  id: 'item-2',
-  type: 'todo',
-  status: 'pending',
-  title: 'Read the scan report',
-  description: 'See the [scan report](/data/reports/x.html) for details.',
-  createdAt: '2026-08-01T11:00:00.000Z',
-  metadata: {}
-};
-
-const COMPLETED_ITEM = {
-  ...ITEM,
-  id: 'item-3',
-  status: 'completed',
-  title: 'Completed review item',
-  description: 'Already completed.'
-};
-
-const CREATED_PENDING_ITEM = {
-  ...ITEM,
-  id: 'item-4',
-  title: 'New pending review item',
-  description: 'Created after the completed view loaded.'
-};
-
 const FEEDBACK_ITEM = {
   id: 'feedback:agent-example',
   source: 'feedback',
@@ -96,9 +40,6 @@ vi.mock('../services/apiBrainThreads.js', () => ({
   getThread: vi.fn(() => Promise.resolve({ id: 'thread-1', title: 'New action', status: 'open' })),
   updateThread: vi.fn(() => Promise.resolve({ id: 'thread-1', title: 'Updated action', status: 'open' })),
 }));
-vi.mock('../services/apiBrain.js', () => ({
-  normalizeBrainScanReportPath: vi.fn((p) => p),
-}));
 vi.mock('../services/apiGithub.js', () => ({
   applyGitHubNotificationAction: vi.fn(),
   setGitHubNotificationMute: vi.fn(),
@@ -117,17 +58,8 @@ vi.mock('../services/apiHarnesses.js', () => ({
 vi.mock('../services/apiReview.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getReviewQueue: vi.fn(() => Promise.resolve({ items: [], sources: {}, partial: false })),
-  getReviewItems: vi.fn(async ({ status, limit, offset } = {}) => {
-    const items = [ITEM, SHORT_ITEM, COMPLETED_ITEM].filter(item => !status || item.status === status);
-    return limit === undefined ? items : { items: items.slice(offset, offset + limit), total: items.length, limit, offset };
-  }),
-  getReviewCounts: vi.fn(),
   getReviewBriefing: vi.fn(() => Promise.resolve(null)),
-  completeReviewItem: vi.fn(() => Promise.resolve({})),
-  dismissReviewItem: vi.fn(() => Promise.resolve({})),
-  deleteReviewItem: vi.fn(() => Promise.resolve({})),
   updateReviewItem: vi.fn(() => Promise.resolve({})),
-  bulkUpdateReviewStatus: vi.fn(() => Promise.resolve({})),
   resolveReviewQueueItem: vi.fn(() => Promise.resolve({})),
   triageReviewQueueItem: vi.fn(() => Promise.resolve({})),
   promoteAskReviewQueueItem: vi.fn(() => Promise.resolve({})),
@@ -154,11 +86,9 @@ vi.mock('../lib/router/index.js', () => ({
 
 import Review from './Review';
 import {
-  getReviewCounts,
   getReviewQueue,
   resolveReviewQueueItem,
   triageReviewQueueItem,
-  getReviewItems,
   getReviewBriefing,
   updateReviewItem,
 } from '../services/apiReview.js';
@@ -176,19 +106,6 @@ import socket from '../services/socket';
 import toast from '../components/ui/Toast';
 import { __resetActionQueue } from '../hooks/useActionQueue';
 
-const SUMMARY_COUNTS = { total: 8, alert: 3, todo: 1, briefing: 0, cos: 4 };
-
-const summaryValue = (label) => {
-  const labelNode = screen.getAllByText(label, { exact: true })
-    .find(node => node.matches('span.text-xs'));
-  return labelNode?.parentElement?.querySelector('span.text-sm')?.textContent;
-};
-
-// jsdom reports 0 for scrollHeight/clientHeight, so nothing measures as
-// overflowing unless we force it.
-const forceOverflow = () =>
-  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(500);
-
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 beforeEach(() => {
@@ -196,16 +113,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   routerState.actionId = undefined;
   routerState.searchParams = new URLSearchParams();
-  getReviewCounts.mockResolvedValue(SUMMARY_COUNTS);
 });
 
-// The items and counts resources each register a listener per event; fire all of them like the real socket.
+// Fire each listener registered for the event, as the socket does.
 const socketHandler = event => {
   const handlers = socket.on.mock.calls.filter(([name]) => name === event).map(([, fn]) => fn);
   return handlers.length ? payload => handlers.forEach(fn => fn(payload)) : undefined;
 };
-
-const actionQueueBody = () => document.getElementById(`review-item-body-action-queue-${ITEM.id}`);
 
 const GITHUB_NOTIFICATION = {
   accountId: 'example-account', accountLabel: 'Example account', threadId: '42',
@@ -419,54 +333,7 @@ describe('GitHub alerts in central Actions', () => {
 // alone is not enough: a forceToggle card renders its toggle on the first
 // paint, so the query resolves before the overflow-measuring passive effects
 // that reveal the other cards' toggles have flushed.
-const findToggleFor = async (controlsId) => {
-  let toggle;
-  await waitFor(() => {
-    toggle = screen.getAllByRole('button', { name: /Show more/ })
-      .find(b => b.getAttribute('aria-controls') === controlsId);
-    expect(toggle).toBeTruthy();
-  });
-  return toggle;
-};
-
-describe('Review Hub queue-card triage (#3282)', () => {
-  it('previews the body as clamped plain text instead of full markdown', async () => {
-    render(<Review />);
-
-    const body = await waitFor(() => {
-      const el = actionQueueBody();
-      expect(el).toBeTruthy();
-      return el;
-    });
-
-    // Three-line clamp on the element that actually carries the text — a clamp
-    // on a wrapper around block-level markdown does not clamp at all.
-    expect(body).toHaveClass('line-clamp-3');
-    // Flattened: heading/list/fence markers stripped, words kept.
-    expect(body.textContent).toContain('Task Prompt');
-    expect(body.textContent).toContain('Investigate the failing request');
-    expect(body.textContent).not.toContain('##');
-    expect(body.textContent).not.toContain('**');
-    // Technical payloads survive the flatten byte-for-byte — a preview that
-    // rewrites `10_15_7` to `10157` is worse than one that shows a marker.
-    expect(body.textContent).toContain('Mac OS X 10_15_7');
-    expect(body.textContent).toContain('https://example.com/a_b_c/d');
-    // The foreign body contributes no headings to this page's outline.
-    expect(screen.queryByRole('heading', { name: 'Task Prompt' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Stack' })).not.toBeInTheDocument();
-  });
-
-  it('keeps the per-card decisions available without expanding', async () => {
-    render(<Review />);
-    await waitFor(() => expect(actionQueueBody()).toBeTruthy());
-
-    // Source-owned alerts cannot be silently accepted or deleted. Dismissal
-    // remains available as the explicit triage action.
-    expect(screen.queryByTitle('Accept')).not.toBeInTheDocument();
-    expect(screen.getAllByTitle('Reject').length).toBeGreaterThan(0);
-    expect(screen.getAllByTitle('Delete')).toHaveLength(2);
-  });
-
+describe('Review queue-card actions', () => {
   it('queues an app-scoped investigation without resolving the alert', async () => {
     const investigation = { app: 'example-app', description: 'Fix process failure', prompt: 'Inspect example-worker logs and verify recovery.' };
     getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [{
@@ -634,53 +501,6 @@ describe('Review Hub queue-card triage (#3282)', () => {
     expect(await screen.findByRole('button', { name: 'Mark as helpful: agent-example' })).toBeInTheDocument();
   });
 
-  it('renders the full markdown behind Show more, height-capped', async () => {
-    forceOverflow();
-    render(<Review />);
-    await waitFor(() => expect(actionQueueBody()).toBeTruthy());
-
-    const toggle = await findToggleFor(`review-item-body-action-queue-${ITEM.id}`);
-    fireEvent.click(toggle);
-
-    expect(screen.getByRole('heading', { name: 'Task Prompt' })).toBeInTheDocument();
-    expect(actionQueueBody()).toHaveClass('max-h-80', 'overflow-y-auto');
-  });
-
-  it('still offers Show more when a short body loses markup to the flatten', async () => {
-    // No forced overflow: this body fits the 3-line clamp. Without the lossy
-    // check the link would be stranded as inert text with no way to reach it.
-    render(<Review />);
-    const shortBodyId = `review-item-body-action-queue-${SHORT_ITEM.id}`;
-    await waitFor(() => expect(document.getElementById(shortBodyId)).toBeTruthy());
-
-    expect(document.getElementById(shortBodyId).textContent).toBe('See the scan report for details.');
-    expect(screen.queryByRole('link', { name: 'scan report' })).not.toBeInTheDocument();
-
-    const toggle = await findToggleFor(shortBodyId);
-    fireEvent.click(toggle);
-    expect(screen.getAllByRole('link', { name: 'scan report' }).length).toBeGreaterThan(0);
-  });
-
-  it('gives a clamped title a real disclosure rather than a hover-only tooltip', async () => {
-    // `title` never fires on touch, and the issue measures this page at 375px
-    // wide — a two-line-clamped title needs a control, not a tooltip.
-    forceOverflow();
-    render(<Review />);
-    const titleId = `review-item-title-action-queue-${ITEM.id}`;
-    await waitFor(() => expect(document.getElementById(titleId)).toBeTruthy());
-
-    expect(document.getElementById(titleId)).toHaveClass('line-clamp-2');
-    expect(await findToggleFor(titleId)).toBeTruthy();
-  });
-
-  it('scopes the body id per placement so the duplicate card is not an id collision', async () => {
-    render(<Review />);
-    await waitFor(() => expect(actionQueueBody()).toBeTruthy());
-
-    // The same actionable item renders twice: Action Queue + its Alerts section.
-    expect(document.getElementById(`review-item-body-section-alert-${ITEM.id}`)).toBeTruthy();
-    expect(document.querySelectorAll(`[id="review-item-body-action-queue-${ITEM.id}"]`)).toHaveLength(1);
-  });
 });
 
 describe.each([
@@ -835,16 +655,6 @@ describe('Actions commitments workspace (#7739)', () => {
     expect(screen.queryByRole('heading', { name: 'Stored review items' })).not.toBeInTheDocument();
   });
 
-  it('keeps stored-item controls inside the named legacy fallback section', async () => {
-    render(<Review />);
-
-    const heading = await screen.findByRole('heading', { name: 'Stored review items' });
-    const section = heading.closest('section');
-    expect(section).toContainElement(screen.getByLabelText('Filter review items by status'));
-    expect(section).toContainElement(screen.getByRole('button', { name: 'Complete all 1' }));
-    expect(section).toContainElement(screen.getByRole('button', { name: 'Dismiss all 2 pending' }));
-  });
-
   it('hides stored-item controls when the canonical queue is degraded or partial', async () => {
     const degradedQueue = {
       partial: true,
@@ -862,28 +672,7 @@ describe('Actions commitments workspace (#7739)', () => {
     expect(screen.queryByRole('heading', { name: 'Stored review items' })).not.toBeInTheDocument();
   });
 
-  it('renders the canonical Actions workspace while stored review items are pending', async () => {
-    let resolveLegacyItems;
-    getReviewItems.mockReturnValueOnce(new Promise((resolve) => { resolveLegacyItems = resolve; }));
-    getReviewQueue.mockResolvedValueOnce({
-      partial: false,
-      sources: {},
-      items: [],
-    });
-
-    render(<Review />);
-    const input = await screen.findByLabelText('Quick add action');
-    expect(input).toBeEnabled();
-    expect(screen.getByRole('status')).toHaveTextContent('Loading stored review items');
-
-    await act(async () => resolveLegacyItems([ITEM]));
-
-    expect(await screen.findByLabelText('Quick add action')).toBe(input);
-    expect(screen.getAllByText(ITEM.title)).toHaveLength(2);
-  });
-
-  it('shows and retries a canonical queue failure while stored review items are pending', async () => {
-    getReviewItems.mockReturnValueOnce(new Promise(() => {}));
+  it('shows and retries a canonical queue failure', async () => {
     getReviewQueue.mockRejectedValueOnce(new Error('synthetic queue failure'));
 
     render(<Review />);
@@ -895,21 +684,6 @@ describe('Actions commitments workspace (#7739)', () => {
     await waitFor(() => expect(getReviewQueue).toHaveBeenCalledTimes(2));
     expect(screen.queryByText('Actions unavailable')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Quick add action')).toBeEnabled();
-  });
-
-  it('shows a local retry when stored review items fail to load', async () => {
-    getReviewItems
-      .mockRejectedValueOnce(new Error('synthetic legacy read failure'))
-      .mockResolvedValueOnce([ITEM]);
-
-    render(<Review />);
-    const retry = await screen.findByRole('button', { name: 'Retry' });
-    expect(screen.getByRole('alert')).toHaveTextContent('Stored review items are unavailable');
-
-    fireEvent.click(retry);
-
-    expect(await screen.findAllByText(ITEM.title)).toHaveLength(2);
-    expect(screen.queryByText('Stored review items are unavailable')).not.toBeInTheDocument();
   });
 
   it('uses Brain threads for quick-add instead of the legacy todo endpoint', async () => {
@@ -1069,263 +843,8 @@ describe('Review thread drawer', () => {
   });
 });
 
-describe('Review status request ownership (#9447)', () => {
-  const dismissedItem = { ...SHORT_ITEM, status: 'dismissed', title: 'Example dismissed action' };
-  const page = (item) => ({ items: [item], total: 1, limit: 50, offset: 0 });
-
-  it('keeps the latest selected status results when an older success arrives last', async () => {
-    let resolveCompleted;
-    getReviewItems
-      .mockResolvedValueOnce([])
-      .mockReturnValueOnce(new Promise(resolve => { resolveCompleted = resolve; }))
-      .mockResolvedValueOnce(page(dismissedItem));
-
-    render(<Review />);
-    await waitFor(() => expect(screen.queryByText('Loading stored review items…')).not.toBeInTheDocument());
-    const selector = screen.getByRole('combobox', { name: 'Filter review items by status' });
-    fireEvent.change(selector, { target: { value: 'completed' } });
-    // The resource hook starts a read one microtask after the key changes.
-    await act(async () => {});
-    fireEvent.change(selector, { target: { value: 'dismissed' } });
-    expect(await screen.findByText(dismissedItem.title)).toBeInTheDocument();
-
-    await act(async () => resolveCompleted(page(COMPLETED_ITEM)));
-
-    expect(selector).toHaveValue('dismissed');
-    expect(screen.getByText(dismissedItem.title)).toBeInTheDocument();
-    expect(screen.queryByText('No review items in this view')).not.toBeInTheDocument();
-  });
-
-  it.each(['success', 'failure'])('ignores an obsolete %s while the selected status is still loading', async (outcome) => {
-    let resolveCompleted;
-    let rejectCompleted;
-    let resolveDismissed;
-    getReviewItems
-      .mockResolvedValueOnce([])
-      .mockReturnValueOnce(new Promise((resolve, reject) => { resolveCompleted = resolve; rejectCompleted = reject; }))
-      .mockReturnValueOnce(new Promise(resolve => { resolveDismissed = resolve; }));
-
-    render(<Review />);
-    await waitFor(() => expect(screen.queryByText('Loading stored review items…')).not.toBeInTheDocument());
-    const selector = screen.getByRole('combobox', { name: 'Filter review items by status' });
-    fireEvent.change(selector, { target: { value: 'completed' } });
-    // The resource hook starts a read one microtask after the key changes.
-    await act(async () => {});
-    fireEvent.change(selector, { target: { value: 'dismissed' } });
-
-    await act(async () => {
-      if (outcome === 'success') resolveCompleted(page(COMPLETED_ITEM));
-      else rejectCompleted(new Error('synthetic obsolete failure'));
-    });
-
-    expect(screen.getByRole('status')).toHaveTextContent('Loading stored review items');
-    expect(screen.queryByText(/Stored review items are unavailable/)).not.toBeInTheDocument();
-    await act(async () => resolveDismissed(page(dismissedItem)));
-    expect(screen.getByText(dismissedItem.title)).toBeInTheDocument();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
-  });
-});
-
-it('pages stored history and refreshes only the active page on review events', async () => {
-  render(<Review />);
-  await screen.findByText('Action Queue');
-  const older = { ...COMPLETED_ITEM, id: 'older', title: 'Older completed item' };
-  const refreshed = { ...older, title: 'Updated older item' };
-  getReviewItems
-    .mockResolvedValueOnce({ items: [COMPLETED_ITEM], total: 51, limit: 50, offset: 0 })
-    .mockResolvedValueOnce({ items: [older], total: 51, limit: 50, offset: 50 })
-    .mockResolvedValueOnce({ items: [refreshed], total: 51, limit: 50, offset: 50 });
-
-  fireEvent.change(screen.getByLabelText('Filter review items by status'), { target: { value: 'completed' } });
-  fireEvent.click(await screen.findByRole('button', { name: 'Next page' }));
-  expect(await screen.findByText(older.title)).toBeInTheDocument();
-  expect(screen.queryByText(COMPLETED_ITEM.title)).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
-
-  await act(async () => socketHandler('review:item:updated')?.(refreshed));
-  expect(await screen.findByText(refreshed.title)).toBeInTheDocument();
-  expect(getReviewItems.mock.calls.slice(1).map(([query]) => query)).toEqual([
-    { status: 'completed', limit: 50, offset: 0 },
-    { status: 'completed', limit: 50, offset: 50 },
-    { status: 'completed', limit: 50, offset: 50 },
-  ]);
-
-  fireEvent.change(screen.getByLabelText('Filter review items by status'), { target: { value: 'dismissed' } });
-  await waitFor(() => expect(getReviewItems.mock.lastCall[0]).toEqual({ status: 'dismissed', limit: 50, offset: 0 }));
-});
-
-describe('Review Hub bulk status updates (#6853)', () => {
-  it('applies a review:items:bulk-updated event to every affected item in one update', async () => {
-    render(<Review />);
-    await waitFor(() => expect(actionQueueBody()).toBeTruthy());
-    await waitFor(() => expect(document.getElementById(`review-item-body-action-queue-${SHORT_ITEM.id}`)).toBeTruthy());
-
-    const handler = socketHandler('review:items:bulk-updated');
-    expect(handler).toBeTypeOf('function');
-
-    // The event invalidates the stored list; the server's answer is the new truth.
-    getReviewItems.mockResolvedValueOnce([{ ...ITEM, status: 'dismissed' }, { ...SHORT_ITEM, status: 'dismissed' }]);
-    await act(async () => {
-      handler({ ids: [ITEM.id, SHORT_ITEM.id], status: 'dismissed', updatedAt: new Date().toISOString() });
-    });
-
-    // Both items are no longer pending, so — in the same render — both drop
-    // out of the Action Queue, which is built from pendingItems.
-    await waitFor(() => {
-      expect(actionQueueBody()).toBeFalsy();
-      expect(document.getElementById(`review-item-body-action-queue-${SHORT_ITEM.id}`)).toBeFalsy();
-      expect(screen.queryByText(ITEM.title)).not.toBeInTheDocument();
-      expect(screen.queryByText(SHORT_ITEM.title)).not.toBeInTheDocument();
-    });
-  });
-
-  it('subscribes to and unsubscribes from review:items:bulk-updated', async () => {
-    const { unmount } = render(<Review />);
-    await waitFor(() => expect(actionQueueBody()).toBeTruthy());
-
-    expect(socket.on.mock.calls.some(([name]) => name === 'review:items:bulk-updated')).toBe(true);
-
-    unmount();
-    expect(socket.off.mock.calls.some(([name]) => name === 'review:items:bulk-updated')).toBe(true);
-  });
-});
-
-describe('Review Hub status-filtered socket items (#6925)', () => {
-  it('removes individually updated items from the active status list', async () => {
-    render(<Review />);
-    await waitFor(() => expect(screen.getAllByText(ITEM.title).length).toBeGreaterThan(0));
-
-    const handler = socketHandler('review:item:updated');
-    expect(handler).toBeTypeOf('function');
-
-    getReviewItems.mockResolvedValueOnce([]);
-    await act(async () => {
-      handler({ ...ITEM, status: 'completed' });
-    });
-
-    await waitFor(() => {
-      expect(screen.queryByText(ITEM.title)).not.toBeInTheDocument();
-      expect(screen.queryByText(COMPLETED_ITEM.title)).not.toBeInTheDocument();
-    });
-  });
-
-  it('keeps socket-created pending items out of the completed view', async () => {
-    render(<Review />);
-    const filterSelect = await screen.findByLabelText('Filter review items by status');
-    fireEvent.change(filterSelect, { target: { value: 'completed' } });
-
-    await waitFor(() => expect(screen.getByText(COMPLETED_ITEM.title)).toBeInTheDocument());
-
-    const handler = socketHandler('review:item:created');
-    expect(handler).toBeTypeOf('function');
-
-    act(() => {
-      handler(CREATED_PENDING_ITEM);
-    });
-
-    await waitFor(() => {
-      expect(screen.getByText(COMPLETED_ITEM.title)).toBeInTheDocument();
-      expect(document.getElementById(`review-item-title-section-alert-${CREATED_PENDING_ITEM.id}`)).not.toBeInTheDocument();
-    });
-  });
-});
-
-describe('Review Hub triage summary (#6926)', () => {
-  it('keeps global pending counts when the list filter changes', async () => {
-    render(<Review />);
-    await waitFor(() => expect(summaryValue('Pending')).toBe('8'));
-
-    fireEvent.change(screen.getByRole('combobox', { name: 'Filter review items by status' }), {
-      target: { value: 'completed' }
-    });
-    await waitFor(() => expect(getReviewItems).toHaveBeenLastCalledWith({ status: 'completed', limit: 50, offset: 0 }, { silent: true, signal: expect.any(AbortSignal) }));
-
-    expect(summaryValue('Pending')).toBe('8');
-    expect(summaryValue('Alerts')).toBe('3');
-    expect(summaryValue('CoS')).toBe('4');
-    expect(summaryValue('Todos')).toBe('1');
-  });
-
-  it('refreshes global pending counts when a review item changes', async () => {
-    const updatedCounts = { total: 7, alert: 2, todo: 1, briefing: 0, cos: 4 };
-    getReviewCounts
-      .mockReset()
-      .mockResolvedValueOnce(SUMMARY_COUNTS)
-      .mockResolvedValueOnce(updatedCounts);
-
-    render(<Review />);
-    await waitFor(() => expect(summaryValue('Pending')).toBe('8'));
-
-    const handler = socketHandler('review:item:updated');
-    expect(handler).toBeTypeOf('function');
-
-    await act(async () => {
-      handler({ ...ITEM, status: 'completed' });
-      await Promise.resolve();
-    });
-
-    await waitFor(() => expect(summaryValue('Pending')).toBe('7'));
-    expect(summaryValue('Alerts')).toBe('2');
-    expect(getReviewCounts).toHaveBeenCalledTimes(2);
-  });
-
-  it('discards an obsolete count read when an event invalidates it mid-flight', async () => {
-    let resolveInitial;
-    let resolveRefresh;
-    getReviewCounts
-      .mockReset()
-      .mockImplementationOnce(() => new Promise(resolve => { resolveInitial = resolve; }))
-      .mockImplementationOnce(() => new Promise(resolve => { resolveRefresh = resolve; }));
-
-    render(<Review />);
-    await waitFor(() => expect(resolveInitial).toBeTypeOf('function'));
-
-    const handler = socketHandler('review:item:updated');
-    expect(handler).toBeTypeOf('function');
-    act(() => handler({ ...ITEM, status: 'completed' }));
-    // Reads are single-flight: the follow-up read starts once the obsolete one settles.
-    await act(async () => {
-      resolveInitial(SUMMARY_COUNTS);
-      await Promise.resolve();
-    });
-    await waitFor(() => expect(resolveRefresh).toBeTypeOf('function'));
-    expect(screen.queryByText('8')).not.toBeInTheDocument();
-
-    await act(async () => {
-      resolveRefresh({ total: 7, alert: 2, todo: 1, briefing: 0, cos: 4 });
-      await Promise.resolve();
-    });
-    expect(summaryValue('Pending')).toBe('7');
-    expect(summaryValue('Alerts')).toBe('2');
-  });
-});
-
 describe('Review Hub all-clear Today tab (#13005)', () => {
   const historyDisclosure = () => screen.getByText(/Daily briefing ·/).closest('details');
-
-  it('counts loaded pending rows in the triage summary when global counts are unavailable', async () => {
-    getReviewCounts.mockRejectedValue(new Error('synthetic counts failure'));
-    render(<Review />);
-
-    expect(await screen.findByText(/2 stored items still pending/)).toBeInTheDocument();
-  });
-
-  it('states the all-clear and shows the pending stored items ahead of a stale briefing', async () => {
-    getReviewItems.mockResolvedValueOnce([SHORT_ITEM]);
-    getReviewCounts.mockResolvedValue({ total: 1, todo: 1 });
-    getReviewBriefing.mockResolvedValueOnce({ source: 'test', generatedAt: '2026-04-05T12:00:00Z', content: 'Old briefing body' });
-    render(<Review />);
-
-    expect(await screen.findByText('Nothing needs you today')).toBeInTheDocument();
-    expect(await screen.findByText(/1 stored item still pending/)).toBeInTheDocument();
-    const item = (await screen.findAllByText(SHORT_ITEM.title))[0];
-    const details = historyDisclosure();
-    expect(details).not.toHaveAttribute('open');
-    expect(details).toHaveTextContent('Apr 5, 2026');
-    // The pending item renders before the collapsed briefing in document order.
-    expect(item.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Dismiss all 1 pending' })).toBeInTheDocument();
-  });
 
   it('opens the briefing automatically when it was generated within the last day', async () => {
     getReviewBriefing.mockResolvedValueOnce({ source: 'test', generatedAt: new Date().toISOString(), content: 'Fresh briefing body' });
@@ -1397,43 +916,70 @@ describe('Actions view tabs wiring', () => {
   });
 });
 
-describe('Legacy review-item fetch gating (#16924)', () => {
-  it('does not fetch legacy review items on mount or review:item:* events when canonical actions exist', async () => {
-    getReviewQueue.mockResolvedValue({
-      partial: false,
-      sources: {},
-      items: [{
-        id: 'threads:thread-1',
-        source: 'threads',
-        sourceRef: 'thread-1',
-        sourceLabel: 'Commitment',
-        title: 'Canonical action',
-        summary: 'Active item',
-        required: true,
-        operations: [{ id: 'complete', label: 'Complete', available: true }],
-      }],
-    });
+describe('Stored items in Actions', () => {
+  const storedAction = {
+    id: 'review:briefing-example',
+    source: 'review',
+    sourceRef: 'briefing-example',
+    title: 'Older review briefing',
+    required: false,
+    operations: [
+      { id: 'complete', label: 'Mark resolved', available: true },
+      { id: 'dismiss', label: 'Dismiss', available: true },
+    ],
+  };
 
-    try {
-      render(<Review />);
-      expect(await screen.findByText('Canonical action')).toBeInTheDocument();
-      expect(getReviewItems).not.toHaveBeenCalled();
+  it('shows the empty state and preserves a collapsed older daily briefing', async () => {
+    getReviewBriefing.mockResolvedValueOnce({ source: 'test', generatedAt: '2026-04-05T12:00:00Z', content: 'Old briefing body' });
+    render(<Review />);
 
-      await act(async () => socketHandler('review:item:created')?.({ ...CREATED_PENDING_ITEM }));
-      expect(getReviewItems).not.toHaveBeenCalled();
-    } finally {
-      getReviewQueue.mockResolvedValue({ items: [], sources: {}, partial: false });
-    }
+    expect(await screen.findByText('Nothing needs you today')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Stored review items' })).not.toBeInTheDocument();
+    const details = (await screen.findByText(/Daily briefing ·/)).closest('details');
+    expect(details).not.toHaveAttribute('open');
+    expect(details).toHaveTextContent('Apr 5, 2026');
+    expect(details).toHaveTextContent('0 pending');
+    expect(screen.getByLabelText('Quick add action')).toBeEnabled();
   });
 
-  it('fetches legacy review items only after the canonical queue resolves empty', async () => {
-    let resolveQueue;
-    getReviewQueue.mockReturnValueOnce(new Promise((resolve) => { resolveQueue = resolve; }));
-
+  it.each([['Mark resolved', 'complete'], ['Dismiss', 'dismiss']])('shows a stored item once and can %s it', async (label, operation) => {
+    getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [storedAction] });
     render(<Review />);
-    expect(getReviewItems).not.toHaveBeenCalled();
 
-    await act(async () => resolveQueue({ partial: false, sources: {}, items: [] }));
-    await waitFor(() => expect(getReviewItems).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(storedAction.title)).toBeInTheDocument();
+    expect(screen.getAllByText(storedAction.title)).toHaveLength(1);
+    expect(screen.getByText('1 pending')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: label }));
+
+    expect(resolveReviewQueueItem).toHaveBeenCalledWith(storedAction.id, { operation });
+    expect(triageReviewQueueItem).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByText(storedAction.title)).not.toBeInTheDocument());
+  });
+
+  it('keeps the daily briefing and the stored item’s own link available with queued actions', async () => {
+    getReviewBriefing.mockResolvedValueOnce({ source: 'test', generatedAt: new Date().toISOString(), content: 'New briefing body' });
+    getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [
+      { ...storedAction, drillTo: 'https://example.com/report' },
+    ] });
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    render(<Review />);
+
+    expect(await screen.findByText('New briefing body')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Open source' }));
+    expect(open).toHaveBeenCalledWith('https://example.com/report', '_blank', 'noopener,noreferrer');
+  });
+
+  it('keeps terminal stored records available on the History tab', async () => {
+    routerState.searchParams = new URLSearchParams('view=history');
+    getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [
+      { ...storedAction, id: 'history:done', source: 'history', title: 'Completed briefing', operations: [], meta: { status: 'completed' } },
+      { ...storedAction, id: 'history:dismissed', source: 'history', title: 'Dismissed alert', operations: [], meta: { status: 'dismissed' } },
+    ] });
+    render(<Review />);
+
+    expect(await screen.findByText('Completed briefing')).toBeInTheDocument();
+    expect(screen.getByText('Dismissed alert')).toBeInTheDocument();
+    expect(getReviewQueue).toHaveBeenCalledWith({ view: 'history', silent: true });
+    expect(screen.queryByText(/pending$/)).not.toBeInTheDocument();
   });
 });

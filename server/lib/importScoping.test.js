@@ -219,7 +219,7 @@ const SELECTION_CUTS = [
   // #17896: the edges that tied nearly every service into one test-selection cluster.
   ...[
     ['services/authGate.js', 'services/managedVisitors.js'],
-    ['services/autonomousJobs/scriptHandlers.js', 'services/eidoverseWorld.js'],
+    ['services/autonomousJobs/scriptHandlers.js', 'services/eidoverse/eidoverseWorld.js'],
     ['services/cos/cos.js', 'services/persistent/persistentMindAdapter.js'],
     ['services/creativeDirector/agentBridge.js', 'services/creative/toolRegistry.js'],
     ['services/creativeDirector/planAdvance.js', 'services/creative/toolRegistry.js'],
@@ -551,8 +551,8 @@ describe('server suite import growth (#7993)', () => {
   // read — a timeout or a throw here is a guard failure, not a pass.
   it('does not fan a heavy subtree into existing suites relative to the merge base', () => {
     const report = getGrowthReport();
-    expect(report.skipped ? report.ok : report.suiteOk, formatImportGrowthReport(report)).toBe(true);
-    if (!report.skipped) expect(report.timings.headCollectMs).toBeNull();
+    expect(report.suiteOk, formatImportGrowthReport(report)).toBe(true);
+    expect(report.timings.headCollectMs).toBeNull();
   }, 60_000);
 
   // #6836: before the identity leaf split, 181 of these files' closures reached
@@ -635,8 +635,7 @@ describe('heavy single-feature packages stay out of the boot closure', () => {
   // BOOT_CLOSURE_GROWTH_LIMIT (15) boot-reachable modules fails and names them.
   it(`adds at most ${BOOT_CLOSURE_GROWTH_LIMIT} boot-reachable local modules relative to the base commit`, () => {
     const report = getGrowthReport();
-    expect(report.skipped ? report.ok : report.bootClosure?.ok, formatImportGrowthReport(report)).toBe(true);
-    if (report.skipped) return;
+    expect(report.bootClosure?.ok, formatImportGrowthReport(report)).toBe(true);
     expect(report.bootClosure, 'server/index.js boot closure must be measured').toBeTruthy();
     expect(report.bootClosure.head).toBe(closure.files.size);
   }, 60_000);
@@ -658,11 +657,6 @@ describe('heavy single-feature packages stay out of the boot closure', () => {
     expect(failReport.bootClosure.ok).toBe(false);
     expect(failReport.bootClosure.delta).toBe(BOOT_CLOSURE_GROWTH_LIMIT + 1);
     expect(formatImportGrowthReport(failReport)).toContain(`server/leaf-${BOOT_CLOSURE_GROWTH_LIMIT + 1}.js`);
-  });
-  it('skips boot-closure growth enforcement on release promotions', () => {
-    const skippedReport = evaluateWorkingTreeImportGrowth({ repoRoot: REPO_ROOT, env: { GITHUB_BASE_REF: 'release' } });
-    expect(skippedReport).toEqual({ ok: true, skipped: expect.stringMatching(/release cycle/) });
-    expect(formatImportGrowthReport(skippedReport)).toMatch(/not measured/);
   });
   it('still sees a package that index.js reaches statically', () => {
     expect(closure.packages.has('pg')).toBe(true);

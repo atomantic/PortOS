@@ -331,7 +331,7 @@ export const startBackgroundServices = ({ spawnerReady, io, httpsEnabled, port }
   // Restore only an installed, opted-in world, then its bridge, resident
   // presence, and pending design. No install, download, or AI provider call.
   // startBackgroundServices is disabled during smoke boot.
-  import('../eidoverseRuntime.js')
+  import('../eidoverse/eidoverseRuntime.js')
     .then(({ reconcileEidoverseRuntime }) => reconcileEidoverseRuntime())
     .then((result) => {
       if (result.running) console.log('🌐 Eidoverse runtime and resident presence restored');

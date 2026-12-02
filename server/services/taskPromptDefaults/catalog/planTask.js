@@ -1,5 +1,5 @@
 import { MANAGED_WORKTREE_CLEANUP_CONTRACT, buildManagedGithubMergeScript } from '../../../lib/mergeGateContract.js';
-import { COHESIVE_SCOPE_GUIDANCE, PLAN_DECISION_GUIDANCE, REQUIRED_CI_LATE_REGISTRATION_NOTE, REQUIRED_REVIEW_PUBLICATION_RULE } from './guidance.js';
+import { COHESIVE_SCOPE_GUIDANCE, PLAN_DECISION_GUIDANCE, buildGithubRequiredCiWait, REQUIRED_REVIEW_PUBLICATION_RULE } from './guidance.js';
 import { REVIEW_UNAVAILABLE_REPORTING_NOTE, FORGE_REVIEWER_WAIT_NOTE } from '../../../lib/reviewerConfig.js';
 
 // Shared by the scheduled 'plan-task' and the manual 'plan-task-claim' prompts:
@@ -144,7 +144,7 @@ export const prompts = {
 
 1. Push the branch: \`git push -u origin claim/<slug>\`.
 2. Open the PR with \`gh pr create\` — title MUST encode the slug: \`<type>([<slug>]): <description>\`. Body should summarize what shipped + test plan.
-3. **Wait for required CI before merging.** Run \`gh pr checks <num> --required --watch --fail-fast\` — REQUIRED checks only, so optional jobs cannot stall the merge. ${REQUIRED_CI_LATE_REGISTRATION_NOTE} If a required check stays red, comment on the PR naming the failure, remove only the worktree, and leave the branch and PR for reconciliation.
+3. **Wait for required CI before merging.** ${buildGithubRequiredCiWait('<num>')} If a required check stays red, comment on the PR naming the failure, remove only the worktree, and leave the branch and PR for reconciliation.
 4. **Merge immediately via \`gh pr merge\`** — NEVER a local merge and NEVER \`--auto\`. Select merge, squash or rebase only from verified allowed repository methods. An unreadable state or unconfirmed mutation stops this phase; no write is retried with another method:
    \`\`\`bash
 ${buildManagedGithubMergeScript()}
@@ -173,7 +173,7 @@ The configured reviewers for this task, in order, are \`{reviewers}\`. Split the
 3. Push the branch: \`git push -u origin claim/<slug>\`, then confirm \`git log --oneline @{u}..HEAD\` is empty so every review fix from step 2 is in the PR's diff.
 4. Open the PR with \`gh pr create\` — title MUST encode the slug: \`<type>([<slug>]): <description>\`. Body should summarize what shipped + test plan.
 4a. Read the review status back — shell variables do not survive between calls, so run \`REVIEW_STATUS_FILE="$(git rev-parse --git-path portos-review-status)"\` and source it. If \`REVIEW_STATUS=review-blocked\` from a required reviewer, preserve the claim branch, leave the PR open, and stop before the PR-side review, CI, or merge steps. ${REVIEW_UNAVAILABLE_REPORTING_NOTE} If all configured reviewers were optional (~opt), REVIEW_STATUS must not block the merge.
-5. **Satisfy the PR-SIDE reviewers and CI before merging.** Request each \`@<login>\` (\`gh pr edit <num> --add-reviewer <login>\`, drop the \`@\`) and address the findings — push fixes, capped at each reviewer's \`~max=<n>\` budget (3 rounds when it carries none); their approval gates the merge. ${FORGE_REVIEWER_WAIT_NOTE} Wait out any auto-requested review bot the same way, then let required CI finish (\`gh pr checks <num> --required --watch --fail-fast\` — REQUIRED checks only, so an optional job can't stall the merge). ${REQUIRED_CI_LATE_REGISTRATION_NOTE} If a required reviewer stays unsatisfied (an optional reviewer whose budget is spent is not unsatisfied) or a required check stays red, comment on the PR naming the failure, remove only the worktree, and leave the branch and PR for reconciliation.
+5. **Satisfy the PR-SIDE reviewers and CI before merging.** Request each \`@<login>\` (\`gh pr edit <num> --add-reviewer <login>\`, drop the \`@\`) and address the findings — push fixes, capped at each reviewer's \`~max=<n>\` budget (3 rounds when it carries none); their approval gates the merge. ${FORGE_REVIEWER_WAIT_NOTE} Wait out any auto-requested review bot the same way, then wait for required CI. ${buildGithubRequiredCiWait('<num>')} If a required reviewer stays unsatisfied (an optional reviewer whose budget is spent is not unsatisfied) or a required check stays red, comment on the PR naming the failure, remove only the worktree, and leave the branch and PR for reconciliation.
 
 6. **Merge immediately via \`gh pr merge\`** — NEVER a local merge and NEVER \`--auto\`. Select merge, squash or rebase only from verified allowed repository methods. An unreadable state or unconfirmed mutation stops this phase; no write is retried with another method:
    \`\`\`bash

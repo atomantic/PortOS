@@ -23,7 +23,7 @@ vi.mock('../lib/fileUtils.js', async () => {
   return makePathsProxy(actual, { dataRoot: () => getTempRoot() });
 });
 
-vi.mock('../services/brainStorage.js', () => ({
+vi.mock('../services/brain/brainStorage.js', () => ({
   getSongListRows: vi.fn(),
   getById: vi.fn(),
   create: vi.fn(),
@@ -32,7 +32,7 @@ vi.mock('../services/brainStorage.js', () => ({
   remove: vi.fn(),
 }));
 
-vi.mock('../services/brainSongbookImport.js', () => ({
+vi.mock('../services/brain/brainSongbookImport.js', () => ({
   importSongFromUrl: vi.fn(),
 }));
 
@@ -41,8 +41,8 @@ vi.mock('../lib/databaseMaintenanceJournal.js', async (importOriginal) => ({
   assertDatabaseAdmission: () => {},
 }));
 
-import * as brainStorage from '../services/brainStorage.js';
-import { importSongFromUrl } from '../services/brainSongbookImport.js';
+import * as brainStorage from '../services/brain/brainStorage.js';
+import { importSongFromUrl } from '../services/brain/brainSongbookImport.js';
 import songbookRoutes from './brainSongbook.js';
 import { acquireBackupSnapshotCut } from '../lib/backupSnapshotBoundary.js';
 

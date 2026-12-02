@@ -18,6 +18,7 @@ export const DEFAULT_STATE = { agents: {}, stats: { spawned: 0, completed: 0, fa
 const freshState = () => ({ ...DEFAULT_STATE, agents: {}, stats: { ...DEFAULT_STATE.stats } });
 
 // Serializes saves so concurrent writes can't interleave and corrupt the file.
+// biome-ignore lint/plugin/lint-promise-tail: Shutdown drain returns the last queued write failure.
 let stateLock = Promise.resolve();
 
 /**
