@@ -11,6 +11,7 @@ import nativePath, { win32 as winPath } from 'path';
 export const LLAMA_CPP_DOWNLOAD_URL = 'https://github.com/ggml-org/llama.cpp/releases';
 export const LLAMA_CPP_BREW_FORMULA = 'llama.cpp';
 export const LLAMA_CPP_WINGET_ID = 'ggml.llamacpp';
+const WINGET_PACKAGE_DIR = `${LLAMA_CPP_WINGET_ID}_Microsoft.Winget.Source_8wekyb3d8bbwe`;
 
 // Without these winget blocks on prompts and agreements nobody can answer from a spawned child.
 const WINGET_FLAGS = ['--exact', '--disable-interactivity'];
@@ -47,7 +48,7 @@ const WINGET_PLAN = Object.freeze({
   notInstalledError:
     `llama.cpp is not installed through winget, so PortOS cannot update it here. Install it with \`winget install ${LLAMA_CPP_WINGET_ID}\` or update your own build manually: ${LLAMA_CPP_DOWNLOAD_URL}`,
   pathRepairHint:
-    'restart PortOS so it picks up the PATH entry winget added, or add WinGet\'s Links directory to PATH manually',
+    'restart PortOS so it picks up the PATH entry winget added, or add the directory containing llama-server.exe to PATH',
 });
 
 /**
@@ -85,6 +86,16 @@ export function parseWingetPackageFields(stdout, packageId) {
  */
 export function wingetLinkDirs(env = process.env) {
   return wingetRoots(env, nativePath).map((root) => nativePath.join(root, 'Links'));
+}
+
+/**
+ * WinGet prefers a portable alias in Links; if alias creation fails it adds
+ * the package directory itself to the persisted PATH.
+ */
+export function wingetLlamaExecutableCandidates(env = process.env) {
+  const packageBinaries = wingetRoots(env, nativePath).map((root) =>
+    nativePath.join(root, 'Packages', WINGET_PACKAGE_DIR, 'llama-server.exe'));
+  return [...wingetLinkDirs(env).map((dir) => nativePath.join(dir, 'llama-server.exe')), ...packageBinaries];
 }
 
 function wingetRoots(env, pathFlavour) {
