@@ -39,6 +39,7 @@ const effects = vi.hoisted(() => {
     paintYoutubeThumbnail: resolves({ project: {} }),
     resumeRevision: resolves({ project }),
     continueFromPreviousShot: resolves({ project }),
+    endFromNextShot: resolves({ project }),
     startPerformanceRepair: resolves({ project }),
     prepareSharingCopy: resolves({ jobId: 'example-job' }),
     selectSongRevision: resolves({ project }),
@@ -136,6 +137,7 @@ vi.mock('../services/musicVideo/youtubeThumbnail.js', async (importOriginal) => 
 vi.mock('../services/musicVideo/continueShot.js', async (importOriginal) => ({
   ...await importOriginal(),
   continueFromPreviousShot: effects.continueFromPreviousShot,
+  endFromNextShot: effects.endFromNextShot,
 }));
 vi.mock('../services/musicVideo/performanceRepair.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -201,6 +203,7 @@ const operations = [
     effects.paintYoutubeThumbnail, 200],
   ['post', `${PROJECT}/revisions/mvrev-example/resume`, {}, effects.resumeRevision, 200],
   ['post', `${PROJECT}/scenes/example-scene/continue-from-previous`, {}, effects.continueFromPreviousShot, 200],
+  ['post', `${PROJECT}/scenes/example-scene/end-from-next`, {}, effects.endFromNextShot, 200],
   ['post', `${PROJECT}/scenes/example-scene/performance-repair`, { excerptId: 'example-excerpt', sourceAssetId: 'example-asset', boundarySec: 1 },
     effects.startPerformanceRepair, 201],
   ['post', `${PROJECT}/sharing-copy`, {}, effects.prepareSharingCopy, 202],

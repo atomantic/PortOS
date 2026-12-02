@@ -25,7 +25,7 @@ export default function WorkspaceDrawers({
       return;
     }
     const scene = (selected.scenes || []).find((s) => s.sceneId === pickerTarget.sceneId);
-    if (scene) takes.importTake(scene, item);
+    if (scene) takes.importTake(scene, item, pickerTarget.kind);
   };
   // Per-scene "Import clip take" (#8978) — pick an existing video-history
   // clip and add it as a take, mirroring handlePickerSelect's image path.

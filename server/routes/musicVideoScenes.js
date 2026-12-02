@@ -278,6 +278,13 @@ router.post('/:id/scenes/:sceneId/continue-from-previous', asyncHandler(async (r
   res.json(await continueFromPreviousShot(req.params.id, req.params.sceneId, { keepStillAsEnd }));
 }));
 
+// The next shot's first on-screen frame becomes this scene's end frame.
+router.post('/:id/scenes/:sceneId/end-from-next', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { endFromNextShot } = await import('../services/musicVideo/continueShot.js');
+  res.json(await endFromNextShot(req.params.id, req.params.sceneId));
+}));
+
 router.post('/:id/scenes/:sceneId/takes/use', asyncHandler(async (req, res) => {
   const { kind, assetId, withAssetId } = validateRequest(musicVideoPoolUseSchema, req.body);
   const otherKind = kind === 'video' ? 'image' : 'video';

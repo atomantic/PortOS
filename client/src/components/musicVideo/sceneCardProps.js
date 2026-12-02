@@ -45,6 +45,7 @@ export function normalizeSceneCardProps({ position, composition, media, takes, a
     prevStartSec: pick(position, legacy, 'prevStartSec', null),
     nextEndSec: pick(position, legacy, 'nextEndSec', null),
     previousHasClip: pick(position, legacy, 'previousHasClip', false),
+    nextHasFrame: pick(position, legacy, 'nextHasFrame', false),
     stepShot: pick(position, legacy, 'stepShot', null),
   };
 
@@ -131,6 +132,7 @@ export function normalizeSceneCardProps({ position, composition, media, takes, a
     onTrimClip: pick(actions, legacy, 'onTrimClip'),
     onHandheldClip: pick(actions, legacy, 'onHandheldClip', null),
     onContinueFromPrevious: pick(actions, legacy, 'onContinueFromPrevious'),
+    onEndFromNext: pick(actions, legacy, 'onEndFromNext'),
     onStoryboardBoard: pick(actions, legacy, 'onStoryboardBoard', null),
     onApplyCameos: pick(actions, legacy, 'onApplyCameos', null),
     onVaryWipes: pick(actions, legacy, 'onVaryWipes', null),

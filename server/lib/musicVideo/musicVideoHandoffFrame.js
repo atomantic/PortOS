@@ -1,5 +1,5 @@
 /**
- * Music Video continuing shots: where the previous shot's clip ends on screen.
+ * Music Video handoffs between the first and last frames of neighboring shots.
  *
  * Continuing shots: `sceneClipOutFrameSec(scene, clipDurationSec, fps)` is the time in a shot's clip
  * of the last frame the cut shows (performance edit in/out, loop wrap, hold past the clip's end);
@@ -18,7 +18,8 @@
  * The returned time is the last displayed frame, one frame before the out-point.
  */
 import { isEndFrameImageEffect, scenePhotoSequence, photoSequenceIndex } from './musicVideoImageEffects.js';
-import { clipOffsetSec, clipReversed, clipSpeedRate, isLayeredComposition, sceneHasAuthoredSpan, sceneVisualLayer } from './musicVideoLayers.js';
+import { clipPlaybackWindow, clipOffsetSec, clipReversed, clipSpeedRate, isLayeredComposition, sceneHasAuthoredSpan, sceneVisualLayer } from './musicVideoLayers.js';
+import { isContinuingScene, resolveSourceTake } from './musicVideoSourceTake.js';
 import { selectedPerformanceInstruction } from './musicVideoShotTiming.js';
 
 const round3 = (n) => Math.round(n * 1000) / 1000;
@@ -55,35 +56,55 @@ export function sceneClipOutFrameSec(scene, clipDurationSec, fps = 24) {
   return round3(Math.max(inSec, inSec + within - frameSec * rate));
 }
 
-/**
- * What the cut shows at the end of `shot`, for the shot after it to start from:
- * `{ imageId }` for a still shot (its end frame when an effect plays to it and
- * Use end frame is on, else its still), `{ clip: true }` for footage with a clip to read the out-frame
- * from, or null when there is nothing to hand over (a drawn card or code shot,
- * or a missing picture). A still shot's clip, left from before it became a
- * still, is never on screen, so it is never read.
- */
-export function shotHandoffSource(project, shot, { fps = 24 } = {}) {
+/** Seconds into the clip of the first frame the cut shows. */
+export function sceneClipInFrameSec(scene, clipDurationSec, fps = 24, edit = selectedPerformanceInstruction(scene)?.edit ?? null) {
+  const duration = Number(clipDurationSec);
+  if (!sceneHasAuthoredSpan(scene) || !(duration > 0)) return null;
+  const frameSec = 1 / (Number(fps) > 0 ? Number(fps) : 24);
+  const lastFrame = Math.max(0, duration - frameSec);
+  const { inSec, rate } = clipPlaybackWindow(scene, edit, duration);
+  const start = inSec * rate;
+  const atSec = clipReversed(scene) ? Math.max(0, lastFrame - start) : Math.min(start, lastFrame);
+  // A seek just after the last frame would yield no image.
+  return Math.min(round3(atSec), Math.floor(lastFrame * 1000) / 1000);
+}
+
+/** The selected still or clip the cut shows at the requested edge of a shot. */
+export function shotHandoffSource(project, shot, { fps = 24, edge = 'end' } = {}) {
   if (!shot) return null;
   const layer = sceneVisualLayer(shot, { layered: isLayeredComposition(project) });
   if (layer === 'still') {
     const sequence = sceneHasAuthoredSpan(shot) ? scenePhotoSequence(shot, { fps, beats: project.audioAnalysis?.beats || [] }) : null;
+    if (edge === 'start') {
+      const imageId = sequence ? sequence.imageIds[0] : shot.referenceImageId;
+      return imageId ? { imageId } : null;
+    }
     const lastPhoto = sequence?.imageIds[photoSequenceIndex(sequence, (Math.round(shot.endSec * fps) - 1) / fps, { fps })];
     const imageId = isEndFrameImageEffect(shot.imageEffect) && shot.endFrameOff !== true && shot.endImageId
       ? shot.endImageId : sequence ? lastPhoto : shot.referenceImageId;
     return imageId ? { imageId } : null;
   }
-  return layer === 'footage' && shot.videoHistoryId ? { clip: true } : null;
+  if (layer !== 'footage') return null;
+  if (edge === 'start') {
+    if (isContinuingScene(shot)) {
+      const take = resolveSourceTake(shot, project.scenes);
+      if (take?.videoHistoryId) return { clip: true, videoHistoryId: take.videoHistoryId, edit: { inSec: take.inSec, outSec: take.outSec } };
+      const imageId = take?.referenceImageId || shot.referenceImageId;
+      return imageId ? { imageId } : null;
+    }
+    if (!shot.videoHistoryId && shot.referenceImageId) return { imageId: shot.referenceImageId };
+  }
+  return shot.videoHistoryId ? { clip: true } : null;
 }
 
-/**
- * The shot that plays immediately before `sceneId` in the cut (by start time),
- * or null for the first shot.
- */
-export function previousShot(project, sceneId) {
+/** Adjacent shots are determined by authored start time. */
+function adjacentShot(project, sceneId, step) {
   const timed = (project?.scenes || [])
     .filter((s) => sceneHasAuthoredSpan(s))
     .sort((a, b) => a.startSec - b.startSec);
   const idx = timed.findIndex((s) => s.sceneId === sceneId);
-  return idx > 0 ? timed[idx - 1] : null;
+  return idx < 0 ? null : timed[idx + step] ?? null;
 }
+
+export const previousShot = (project, sceneId) => adjacentShot(project, sceneId, -1);
+export const nextShot = (project, sceneId) => adjacentShot(project, sceneId, 1);

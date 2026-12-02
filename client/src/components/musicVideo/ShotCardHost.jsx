@@ -3,7 +3,7 @@ import SceneCard from './SceneCard.jsx';
 import { shotNumbers } from './ShotStepper.jsx';
 import { blenderShotThumbPath } from '../../lib/musicVideoBlender.js';
 import { musicVideoBlenderMediaUrl } from '../../services/apiMusicVideo.js';
-import { previousShot, shotHandoffSource } from '../../../../server/lib/musicVideo/musicVideoHandoffFrame.js';
+import { nextShot, previousShot, shotHandoffSource } from '../../../../server/lib/musicVideo/musicVideoHandoffFrame.js';
 import { coldOpenScenes } from '../../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { isLayeredComposition } from '../../lib/musicVideoLayers.js';
 import { musicVideoAspect } from '../../../../server/lib/musicVideo/musicVideoAspect.js';
@@ -98,8 +98,9 @@ export default function ShotCardHost({ board, sceneId, storyboard = null, onStor
         posterSrc: blenderShotPosters(project, board.blender).get(sceneId),
         prevStartSec: scenes[idx - 1]?.startSec ?? null,
         nextEndSec: scenes[idx + 1]?.endSec ?? null,
-        // The server's own neighbor rule: the shot before this one by start time.
+        // Use the same timed neighbors and source rules as the server.
         previousHasClip: Boolean(shotHandoffSource(project, previousShot(project, scene.sceneId))),
+        nextHasFrame: Boolean(shotHandoffSource(project, nextShot(project, scene.sceneId), { edge: 'start' })),
         stepShot: { prev: step(songOrder[at - 1]), next: step(songOrder[at + 1]) },
       }}
       composition={{
@@ -178,12 +179,13 @@ export default function ShotCardHost({ board, sceneId, storyboard = null, onStor
         onMoveTake: takes.moveTake,
         onCheckTake: takes.checkTake,
         onPoolMarked: takes.applyPoolMarks,
-        onImportTake: (target) => board.setPickerTarget({ type: 'take', sceneId: target.sceneId }),
+        onImportTake: (target, kind) => board.setPickerTarget({ type: 'take', sceneId: target.sceneId, kind }),
         onImportClipTake: (target) => board.setPickerTarget({ type: 'clip', sceneId: target.sceneId }),
         onPlacePoolItem: takes.placePoolItem,
         onTrimClip: takes.trimClipTake,
         onHandheldClip: takes.handheldClipTake,
         onContinueFromPrevious: takes.continueFromPrevious,
+        onEndFromNext: takes.endFromNext,
         onStoryboardBoard: onStoryboard,
         onApplyCameos: board.applyCameos,
         onVaryWipes: board.varyWipes,

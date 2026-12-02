@@ -1,30 +1,16 @@
-/**
- * Music Video continuing shots: start a shot from the frame the previous shot
- * ends on in the cut.
- *
- * A clip is often longer than the shot that plays it, so the clip's true last
- * frame is not the last frame the viewer saw. Handing that later frame to the
- * next shot jumps the action forward and can lose what was in frame (a car
- * that had both headlights on screen at the cut kept only one by the clip's
- * end). This extracts the previous shot's on-screen out-frame
- * (lib/musicVideo/musicVideoHandoffFrame.js) into the gallery and selects it as this
- * scene's start frame. With `keepStillAsEnd`, the scene's current start frame
- * becomes its style-break end frame (#11173), so a fal clip on an end-frame
- * model travels from the handoff to the planned still. A still shot before it
- * hands over the picture it ends on (shotHandoffSource) instead of a clip.
- */
+/** Reuse the visible edge of a neighboring shot as a selected frame take. */
 import { join } from 'path';
 import { existsSync } from 'fs';
 import { ServerError } from '../../lib/errorHandler.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { findFfmpeg, probeVideoGeometry, runFfmpegProcess, safeUnder } from '../../lib/ffmpeg.js';
-import { previousShot, sceneClipOutFrameSec, shotHandoffSource } from '../../lib/musicVideo/musicVideoHandoffFrame.js';
+import { nextShot, previousShot, sceneClipInFrameSec, sceneClipOutFrameSec, shotHandoffSource } from '../../lib/musicVideo/musicVideoHandoffFrame.js';
 import { isLayeredComposition, sceneVisualLayer } from '../../lib/musicVideo/musicVideoLayers.js';
 import { songScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
 import { getHistoryItem } from '../videoGen/history.js';
 import { writeLocalImageSidecarIfMissing } from '../imageGen/imageRecords.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { startSceneFromFrame } from './projectBoardEdits.js';
+import { useSceneHandoffFrame } from './projectBoardEdits.js';
 import { requireProject } from './requireProject.js';
 
 const refuse = (message, code, status = 409) => new ServerError(message, { status, code });
@@ -34,14 +20,31 @@ const refuse = (message, code, status = 409) => new ServerError(message, { statu
  * start frame. Returns `{ scene, frame: { imageId, atSec, fromSceneId }, edit }`; `edit` is the board edit result (editResult.js).
  */
 export async function continueFromPreviousShot(projectId, sceneId, { keepStillAsEnd = false } = {}) {
+  return useNeighborFrame(projectId, sceneId, { keepStillAsEnd });
+}
+
+export async function endFromNextShot(projectId, sceneId) {
+  return useNeighborFrame(projectId, sceneId, { fromNext: true });
+}
+
+async function useNeighborFrame(projectId, sceneId, { fromNext = false, keepStillAsEnd = false }) {
   const project = await requireProject(projectId);
   const scene = project.scenes?.find((s) => s.sceneId === sceneId);
   if (!scene) throw refuse('Scene not found', 'NOT_FOUND', 404);
-  const previous = previousShot(project, sceneId);
-  if (!previous) throw refuse('This is the first shot, so there is no previous shot to continue from', 'MUSIC_VIDEO_NO_PREVIOUS_SHOT');
+  const neighbor = fromNext ? nextShot(project, sceneId) : previousShot(project, sceneId);
+  const direction = fromNext ? 'next' : 'previous';
+  const side = fromNext ? 'starts' : 'ends';
+  const edge = fromNext ? 'start' : 'end';
+  const kind = fromNext ? 'endImage' : 'image';
+  if (!neighbor) throw refuse(`There is no ${direction} shot to take a frame from`, `MUSIC_VIDEO_NO_${direction.toUpperCase()}_SHOT`);
+  const clipErrorCode = `MUSIC_VIDEO_${direction.toUpperCase()}_CLIP`;
+  const useFrame = async (imageId, atSec, prompt) => {
+    const { scene: updated, edit } = await useSceneHandoffFrame(projectId, sceneId, { imageId, prompt, kind, keepStillAsEnd });
+    return { scene: updated, frame: { imageId, atSec, fromSceneId: neighbor.sceneId }, edit };
+  };
   let fps = 24;
-  if (isLayeredComposition(project) && project.composition?.mode !== 'document' && previous.visualLayer === 'still'
-    && previous.photoSequence && previous.photoSequence.enabled !== false) {
+  if (!fromNext && isLayeredComposition(project) && project.composition?.mode !== 'document' && neighbor.visualLayer === 'still'
+    && neighbor.photoSequence && neighbor.photoSequence.enabled !== false) {
     const lead = songScenes(project).slice().sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
       .find(s => s.videoHistoryId && sceneVisualLayer(s, { layered: true }) === 'footage');
     if (lead) {
@@ -53,18 +56,17 @@ export async function continueFromPreviousShot(projectId, sceneId, { keepStillAs
       fps = geometry.fps;
     }
   }
-  const source = shotHandoffSource(project, previous, { fps });
-  // A still shot hands over the picture the cut ends on, as it is: there is no clip on screen to read.
-  if (source?.imageId) return startFromFrame(projectId, scene, source.imageId, { keepStillAsEnd,
-    prompt: 'The picture the previous shot ends on', frame: { imageId: source.imageId, atSec: null, fromSceneId: previous.sceneId } });
-  const entry = source?.clip ? await getHistoryItem(previous.videoHistoryId) : null;
+  const source = shotHandoffSource(project, neighbor, { fps, edge });
+  if (source?.imageId) return useFrame(source.imageId, null, `The picture the ${direction} shot ${side} on`);
+  const entry = source?.clip ? await getHistoryItem(source.videoHistoryId ?? neighbor.videoHistoryId) : null;
   const videoPath = entry?.filename ? safeUnder(PATHS.videos, entry.filename) : null;
   if (!videoPath || !existsSync(videoPath)) {
-    throw refuse('The previous shot has no selected clip or still to continue from', 'MUSIC_VIDEO_PREVIOUS_CLIP_MISSING');
+    throw refuse(`The ${direction} shot has no selected clip or still to take a frame from`, `${clipErrorCode}_MISSING`);
   }
   const geometry = await probeVideoGeometry(videoPath);
-  const atSec = sceneClipOutFrameSec(previous, geometry?.durationSec, geometry?.fps);
-  if (atSec == null) throw refuse('Could not read where the previous shot ends in its clip', 'MUSIC_VIDEO_PREVIOUS_CLIP_UNREADABLE', 422);
+  const frameTime = fromNext ? sceneClipInFrameSec : sceneClipOutFrameSec;
+  const atSec = frameTime(neighbor, geometry?.durationSec, geometry?.fps, source?.edit);
+  if (atSec == null) throw refuse(`Could not read where the ${direction} shot ${side} in its clip`, `${clipErrorCode}_UNREADABLE`, 422);
 
   const ffmpeg = await findFfmpeg();
   if (!ffmpeg) throw refuse('ffmpeg not found on PATH', 'FFMPEG_MISSING', 500);
@@ -81,21 +83,14 @@ export async function continueFromPreviousShot(projectId, sceneId, { keepStillAs
         args: ['-y', '-hide_banner', '-loglevel', 'error', '-ss', String(atSec), '-i', videoPath, '-frames:v', '1', outPath],
       });
       if (!result.ok || !existsSync(outPath)) {
-        throw refuse(`Could not extract the previous shot's out-frame: ${result.reason || 'ffmpeg failed'}`, 'MUSIC_VIDEO_HANDOFF_FRAME_FAILED', 500);
+        throw refuse(`Could not extract the ${direction} shot's ${edge} frame: ${result.reason || 'ffmpeg failed'}`, 'MUSIC_VIDEO_HANDOFF_FRAME_FAILED', 500);
       }
     }
     // Name this machine as the frame's owner so deleting it reaches peers. A frame
     // re-extracted under a reused name replaces any stale sidecar with a new createdAt.
     await writeLocalImageSidecarIfMissing(imageId, { replace: extracting });
   });
-  console.log(`🎞️ Handoff frame for ${sceneId}: ${previous.sceneId} clip at ${atSec}s of ${geometry.durationSec.toFixed(2)}s`);
+  console.log(`🎞️ Handoff frame for ${sceneId}: ${neighbor.sceneId} clip at ${atSec}s of ${geometry.durationSec.toFixed(2)}s`);
 
-  return startFromFrame(projectId, scene, imageId, { keepStillAsEnd,
-    prompt: `Out-frame of the previous shot at ${atSec}s of its clip`, frame: { imageId, atSec, fromSceneId: previous.sceneId } });
-}
-
-// Select `imageId` as the scene's start frame; with `keepStillAsEnd`, its current start frame becomes its end frame.
-async function startFromFrame(projectId, scene, imageId, { keepStillAsEnd, prompt, frame }) {
-  const { scene: updated, edit } = await startSceneFromFrame(projectId, scene.sceneId, { imageId, prompt, keepStillAsEnd });
-  return { scene: updated, frame, edit };
+  return useFrame(imageId, atSec, `${fromNext ? 'In-frame' : 'Out-frame'} of the ${direction} shot at ${atSec}s of its clip`);
 }

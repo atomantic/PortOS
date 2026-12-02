@@ -338,6 +338,8 @@ export default function SceneCard({
                           onImportTake={actions.onImportTake}
                           onContinueFromPrevious={layer === 'footage' && position.index > 0 ? actions.onContinueFromPrevious : null}
                           previousHasClip={position.previousHasClip}
+                          onEndFromNext={actions.onEndFromNext}
+                          nextHasFrame={position.nextHasFrame}
                           assetMarks={project?.assetMarks} onMarkTake={actions.onMarkTake} onMoveTake={actions.onMoveTake}
                           onCheckTake={actions.onCheckTake} checkingTakes={takes.checking} onApplyCameos={actions.onApplyCameos}
                         />

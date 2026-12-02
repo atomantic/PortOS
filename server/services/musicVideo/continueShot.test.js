@@ -22,14 +22,14 @@ vi.mock('./projects.js', () => ({
 }));
 vi.mock('./projectBoardEdits.js', () => ({
   // The take and selection writes (one edit-result write) are covered in routes/musicVideoEditResult.test.js.
-  startSceneFromFrame: vi.fn(async (_id, sceneId, input) => { mocks.started.push(input); return { scene: { sceneId }, edit: { sceneIds: [sceneId] } }; }),
+  useSceneHandoffFrame: vi.fn(async (_id, sceneId, input) => { mocks.started.push(input); return { scene: { sceneId }, edit: { sceneIds: [sceneId] } }; }),
 }));
 
 const { findFfmpeg, runFfmpegProcess, probeVideoStreamInfo } = await import('../../lib/ffmpeg.js');
-const { continueFromPreviousShot } = await import('./continueShot.js');
+const { continueFromPreviousShot, endFromNextShot } = await import('./continueShot.js');
 const ffmpeg = await findFfmpeg();
 
-describe.skipIf(!ffmpeg)('continueFromPreviousShot', () => {
+describe.skipIf(!ffmpeg)('shot frame handoffs', () => {
   beforeAll(async () => {
     mkdirSync(join(ROOT, 'videos'), { recursive: true });
     // A 3 s clip under a 1 s shot.
@@ -49,7 +49,7 @@ describe.skipIf(!ffmpeg)('continueFromPreviousShot', () => {
     expect(frame).toEqual({ imageId: 'handoff-clip-a-958.png', atSec: 0.958, fromSceneId: 'a' });
     expect(existsSync(join(ROOT, 'images', frame.imageId))).toBe(true);
     expect((await probeVideoStreamInfo(join(ROOT, 'images', frame.imageId))).width).toBe(320);
-    expect(mocks.started).toEqual([{ imageId: 'handoff-clip-a-958.png', keepStillAsEnd: true, prompt: 'Out-frame of the previous shot at 0.958s of its clip' }]);
+    expect(mocks.started).toEqual([{ imageId: 'handoff-clip-a-958.png', kind: 'image', keepStillAsEnd: true, prompt: 'Out-frame of the previous shot at 0.958s of its clip' }]);
   });
 
   // Uniquely catches a handoff frame with no owner: its delete would send peers no realtime frame.
@@ -97,6 +97,22 @@ describe.skipIf(!ffmpeg)('continueFromPreviousShot', () => {
     const { frame } = await continueFromPreviousShot('mv-1', 'b');
     expect(frame).toEqual({ imageId: 'four.png', atSec: null, fromSceneId: 'a' });
     expect(mocks.started.map((input) => input.imageId)).toEqual(['four.png']);
+  });
+
+  it.each([
+    { offsetFrames: 12, expected: 0.5 },
+    { offsetFrames: 12, reverse: true, expected: 2.458 },
+    { sourceTake: { sceneId: 'a', offsetSec: 0.75 }, videoHistoryId: null, expected: 0.75 },
+  ])('extracts the first on-screen frame from the next shot ($expected seconds)', async ({ expected, ...timing }) => {
+    mocks.started.length = 0;
+    mocks.project = { id: 'mv-1', scenes: [
+      { sceneId: 'b', startSec: 1, endSec: 2, videoHistoryId: 'clip-a', ...timing },
+      { sceneId: 'a', startSec: 0, endSec: 1, videoHistoryId: 'clip-a' },
+    ] };
+    const { frame } = await endFromNextShot('mv-1', 'a');
+    expect(frame).toMatchObject({ atSec: expected, fromSceneId: 'b' });
+    expect(existsSync(join(ROOT, 'images', frame.imageId))).toBe(true);
+    expect(mocks.started).toEqual([expect.objectContaining({ imageId: frame.imageId, kind: 'endImage', keepStillAsEnd: false })]);
   });
 
   it('refuses the first shot and a previous shot without a clip', async () => {

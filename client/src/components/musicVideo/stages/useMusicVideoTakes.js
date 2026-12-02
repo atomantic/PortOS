@@ -17,6 +17,7 @@ import {
   selectMusicVideoSceneTake,
   placeMusicVideoPoolItem,
   continueMusicVideoSceneFromPrevious,
+  endMusicVideoSceneFromNext,
   reviewMusicVideoSceneTake,
   checkMusicVideoSceneTake,
   rejectUnusedMusicVideoSceneTakes,
@@ -240,6 +241,11 @@ export default function useMusicVideoTakes({ project, applyScenePatch, patchProj
     'Failed to continue from the previous shot',
   );
 
+  const endFromNext = (scene) => runTakeOp(
+    (projectId) => endMusicVideoSceneFromNext(projectId, scene.sceneId, own()).then(({ scene: ended, edit }) => ({ ...ended, edit })),
+    'Failed to use the next shot’s start frame',
+  );
+
   // A render-quality acknowledgement, frame confirmation or character-reference acceptance is checked by the server,
   // so only status and note go first.
   const reviewTake = (scene, take, review) => runTakeOp(
@@ -323,9 +329,9 @@ export default function useMusicVideoTakes({ project, applyScenePatch, patchProj
   );
 
   // A frame picked from (or uploaded into) the gallery for one scene.
-  const importTake = (scene, item) => runTakeOp(
+  const importTake = (scene, item, kind = 'image') => runTakeOp(
     (projectId) => addMusicVideoSceneTake(projectId, scene.sceneId, {
-      kind: 'image', assetId: item.filename, source: 'imported',
+      kind, assetId: item.filename, source: 'imported',
     }, own()).then(({ scene: imported, edit }) => ({ ...imported, edit })),
     'Failed to import take',
   );
@@ -398,5 +404,5 @@ export default function useMusicVideoTakes({ project, applyScenePatch, patchProj
   const writeMark = () => startedRef.current;
   const settledSince = (mark) => startedRef.current === mark && runningRef.current === 0;
 
-  return { busy, pending, writeMark, settledSince, reconcileError: reconcileError?.projectId === project.id ? reconcileError : null, reconciling, retryReconcile: () => reconcileProject(project.id), afterTakeWrites, selectTake, placePoolItem, trimClipTake, handheldClipTake, reviewTake, checkTake, checking, rejectUnusedTakes, moveTake, swapFrames, markTake, applyPoolMarks, continueFromPrevious, importTake, importClipTake, exportHandoff, exportHandoffBundle, importHandoffFiles };
+  return { busy, pending, writeMark, settledSince, reconcileError: reconcileError?.projectId === project.id ? reconcileError : null, reconciling, retryReconcile: () => reconcileProject(project.id), afterTakeWrites, selectTake, placePoolItem, trimClipTake, handheldClipTake, reviewTake, checkTake, checking, rejectUnusedTakes, moveTake, swapFrames, markTake, applyPoolMarks, continueFromPrevious, endFromNext, importTake, importClipTake, exportHandoff, exportHandoffBundle, importHandoffFiles };
 }
