@@ -73,6 +73,26 @@ describe('createSyncScheduler', () => {
     expect(cancelMock).toHaveBeenCalledExactlyOnceWith('demo-sync');
   });
 
+  it('applies an overlapping settings save after boot reconciliation', async () => {
+    const bootConfig = Promise.withResolvers();
+    const getConfig = vi.fn()
+      .mockReturnValueOnce(bootConfig.promise)
+      .mockResolvedValue({ enabled: false, intervalMinutes: 25 });
+    const { start } = build(getConfig);
+
+    const boot = start();
+    settingsEvents.emit('settings:updated');
+    await Promise.resolve();
+    expect(getConfig).toHaveBeenCalledTimes(1);
+
+    bootConfig.resolve({ enabled: true, intervalMinutes: 25 });
+    await boot;
+    await start();
+    expect(scheduleMock).toHaveBeenCalledTimes(1);
+    expect(cancelMock).toHaveBeenCalledExactlyOnceWith('demo-sync');
+    expect(registeredEvent).toBeNull();
+  });
+
   it('no-ops (and never schedules) when disabled in settings', async () => {
     const { start } = build(vi.fn(async () => ({ enabled: false, intervalMinutes: 25 })));
 

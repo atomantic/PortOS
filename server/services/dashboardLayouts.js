@@ -11,6 +11,7 @@
  * seed them into existing installs without forking the grid geometry.
  */
 
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { join } from 'path';
 import { PATHS, atomicWrite, readJSONFile, ensureDir } from '../lib/fileUtils.js';
 import { codedError } from '../lib/codedError.js';
@@ -409,18 +410,8 @@ export async function getState() {
   return { activeLayoutId, layouts, limits: LIMITS };
 }
 
-// All mutations to dashboard-layouts.json funnel through this tail so two
-// concurrent writers (e.g. an auto-window-activate PUT + a manual layout
-// save firing from the same browser, or palette + dashboard tabs) can't
-// interleave load → modify → write and lose each other's changes. Mirrors
-// the `createKeyCachedQueue` / `cacheWriteTails` pattern documented in AGENTS.md
-// ("Async PATCH races on shared records — serialize writes server-side").
-let layoutsWriteTail = Promise.resolve();
-const queueLayoutsWrite = (fn) => {
-  const tail = layoutsWriteTail.then(fn, fn); // run even after a prior failure
-  layoutsWriteTail = tail.then(() => null, () => null); // tail keeps chaining
-  return tail;
-};
+// Serialize all mutations to dashboard-layouts.json.
+const queueLayoutsWrite = createFileWriteQueue();
 
 export function setActiveLayout(id) {
   return queueLayoutsWrite(async () => {

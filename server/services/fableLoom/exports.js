@@ -7,6 +7,7 @@
  * restart fails interrupted jobs instead of resuming them. No seed/migration;
  * the anchored `/cache/` backup exclusion applies.
  */
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -41,8 +42,8 @@ const active = trackedRenderMap('fableloom-export', { noun: 'FableLoom export', 
 const downloads = new Map();
 const controllers = new Map();
 const completions = new Map();
-let admissionTail = Promise.resolve();
-let workerTail = Promise.resolve();
+const serializeAdmission = createFileWriteQueue();
+const queueWorker = createFileWriteQueue();
 const root = () => join(PATHS.data, 'cache', 'fableloom-exports');
 const jobDirectory = id => join(root(), id);
 const jobFile = id => join(jobDirectory(id), 'job.json');
@@ -57,11 +58,6 @@ const save = async job => {
   await atomicWrite(jobFile(job.jobId), job);
   fableLoomRunEvents.emit('export', structuredClone(publicJob(job)));
 };
-function serializeAdmission(action) {
-  const pending = admissionTail.then(action);
-  admissionTail = pending.catch(() => {});
-  return pending;
-}
 const portableLabel = value => typeof value === 'string'
   && /^[A-Za-z0-9][A-Za-z0-9._/@:-]{0,199}$/.test(value)
   && !/^(file:|[A-Za-z]:)/i.test(value) && !value.includes('://') ? value : null;
@@ -563,9 +559,9 @@ export async function startFableLoomExport(loomId, input = {}) {
       controllers.set(jobId, new AbortController());
       return { job, snapshot, episodes, history, universe };
     });
-    const pending = workerTail.then(() => permit.run(() => run(context.job, context, permit)));
+    const pending = queueWorker(() => permit.run(() => run(context.job, context, permit)));
     completions.set(jobId, pending);
-    workerTail = pending.catch(() => { console.error('❌ FableLoom export persistence failed; maintenance ownership is retained.'); });
+    void pending.catch(() => { console.error('❌ FableLoom export persistence failed; maintenance ownership is retained.'); });
     return { jobId };
   } catch (failure) {
     await permit.finish();
@@ -639,4 +635,4 @@ export async function getFableLoomExportDownload(loomId, jobId) {
   });
 }
 
-export const __testing = { createMediaStore, drain: async () => { await admissionTail; await workerTail; } };
+export const __testing = { createMediaStore, drain: async () => { await serializeAdmission.idle(); await queueWorker.idle(); } };

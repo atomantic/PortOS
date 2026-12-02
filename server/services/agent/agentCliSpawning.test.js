@@ -780,46 +780,28 @@ describe('stream error containment', () => {
     await vi.waitFor(() => expect(finalizeAgent).toHaveBeenCalledWith(expect.objectContaining({ finalSummary: expected })));
   });
 
-  it('drains stdout output on close and a failed batch flush is logged, not leaked as an unhandled rejection', async () => {
-    // stdout output is now batched: the data handler pushes lines to the output
-    // batcher and the close handler drains it. Make the drain's state write fail
-    // and assert the batcher swallows+logs it with a ❌ prefix — no escape.
+  it.each([
+    ['stdout', '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello\\n"}}}\n'],
+    ['stderr', 'some stderr output\n'],
+  ])('drains %s on close and contains a failed batch flush', async (stream, text) => {
     agentStateMocks.appendAgentOutputLines.mockRejectedValueOnce(new Error('db write failed'));
-
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const unhandledRejections = [];
     const onUnhandled = (reason) => unhandledRejections.push(reason);
     process.on('unhandledRejection', onUnhandled);
-
-
-    // Act: start spawnDirectly. Note: spawnDirectly awaits getClaudeSettingsEnv()
-    // before registering stdout/stderr listeners, so we must yield before emitting.
-    const spawnPromise = spawnDirectly(minimalArgs);
-
-    // Yield to let the await inside spawnDirectly resolve so listeners are registered.
-    await new Promise((r) => setTimeout(r, 10));
-
-    // Emit a stream-json text delta on stdout so the parser yields a line the
-    // handler enqueues into the batcher.
-    fakeProcess.stdout.emit('data', Buffer.from(
-      '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello\\n"}}}\n'
-    ));
-
-    // Give the microtask queue a chance to drain so the async handler runs.
-    await new Promise((r) => setTimeout(r, 50));
-
-    // Trigger close so the batcher drains and spawnDirectly resolves.
-    fakeProcess.emit('close', 0);
-    await spawnPromise.catch(() => {});
-
-    process.off('unhandledRejection', onUnhandled);
-
-    // Assert: error was swallowed into console.error, not an unhandled rejection
-    expect(unhandledRejections).toHaveLength(0);
-    const logged = consoleSpy.mock.calls.some(
-      (args) => typeof args[0] === 'string' && args[0].startsWith('❌ agent agent-test state write failed')
-    );
-    expect(logged).toBe(true);
+    try {
+      await expect(spawnDirectly(minimalArgs)).resolves.toBe('agent-test');
+      fakeProcess[stream].emit('data', Buffer.from(text));
+      fakeProcess.emit('close', 0);
+      // spawnDirectly returns at launch. The close listener drains the queue
+      // and flushes the batch before it hands off completion.
+      await vi.waitFor(() => expect(runSpawnerCompletionCleanup).toHaveBeenCalled());
+      expect(consoleSpy).toHaveBeenCalledWith('❌ agent agent-test state write failed (error): db write failed');
+      expect(unhandledRejections).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      consoleSpy.mockRestore();
+    }
   });
 
   it('prepares the configured Ollama context before a direct CLI agent spawns', async () => {
@@ -896,36 +878,6 @@ describe('stream error containment', () => {
     });
     expect(release).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(agentStateMocks.completeAgent).toHaveBeenCalled(), { interval: 5 });
-  });
-
-  it('drains stderr output on close and a failed batch flush is logged, not leaked as an unhandled rejection', async () => {
-    agentStateMocks.appendAgentOutputLines.mockRejectedValueOnce(new Error('stderr db write failed'));
-
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const unhandledRejections = [];
-    const onUnhandled = (reason) => unhandledRejections.push(reason);
-    process.on('unhandledRejection', onUnhandled);
-
-    const spawnPromise = spawnDirectly(minimalArgs);
-
-    // Yield to let the await inside spawnDirectly resolve so listeners are registered.
-    await new Promise((r) => setTimeout(r, 10));
-
-    // Emit data on stderr to enqueue a batched `[stderr] …` line.
-    fakeProcess.stderr.emit('data', Buffer.from('some stderr output\n'));
-
-    await new Promise((r) => setTimeout(r, 50));
-
-    fakeProcess.emit('close', 0);
-    await spawnPromise.catch(() => {});
-
-    process.off('unhandledRejection', onUnhandled);
-
-    expect(unhandledRejections).toHaveLength(0);
-    const logged = consoleSpy.mock.calls.some(
-      (args) => typeof args[0] === 'string' && args[0].startsWith('❌ agent agent-test state write failed')
-    );
-    expect(logged).toBe(true);
   });
 
   it('publishes a CLI transcript flush with its state batch before admitting a snapshot', async () => {

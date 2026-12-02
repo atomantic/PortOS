@@ -1,3 +1,4 @@
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { createContentRefusalDetector } from '../../lib/aiToolkit/errorDetection.js';
 import { classifyCodexTurnError } from '../../lib/codexTurn.js';
 import { PR_COMPLETIONS, resolvePrCompletion } from '../../lib/prDisposition.js';
@@ -618,12 +619,10 @@ function findOpenInvestigationIn(tasks, fingerprint) {
  * either addTask lands — the exact TOCTOU the guards exist to close. Each
  * caller still sees its own result/rejection; the tail itself never poisons.
  */
-let investigationCreateTail = Promise.resolve();
+const queueInvestigationCreation = createFileWriteQueue();
 
 export function createInvestigationTask(agentId, originalTask, errorAnalysis, options = {}) {
-  const run = investigationCreateTail.then(() => doCreateInvestigationTask(agentId, originalTask, errorAnalysis, options));
-  investigationCreateTail = run.catch(() => {});
-  return run;
+  return queueInvestigationCreation(() => doCreateInvestigationTask(agentId, originalTask, errorAnalysis, options));
 }
 
 async function doCreateInvestigationTask(agentId, originalTask, errorAnalysis, options) {

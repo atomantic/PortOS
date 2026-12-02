@@ -37,6 +37,7 @@
  * empty set; controller state (e.g. riddle-ledger's round) lives inside it.
  */
 
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { PATHS, atomicWrite, readJSONFile } from '../lib/fileUtils.js';
@@ -91,7 +92,7 @@ const withRiddleActionLock = createMutex();
  * the other had already advanced. This is the single-writer re-entrancy guard
  * root AGENTS.md sanctions, not a defence against competing humans.
  */
-let passTail = Promise.resolve();
+let queuePass = createFileWriteQueue();
 
 /**
  * Strict read: a `controllers.json` this process cannot parse must NOT read as
@@ -661,7 +662,7 @@ async function recordDeliveries(deliveries) {
  * queue behind an unreachable world. A short third phase folds the delivery
  * outcomes back on.
  *
- * Passes are serialized against each other on `passTail`, so the gap between
+ * Passes are serialized against each other on `queuePass`, so the gap between
  * phases can only be filled by an install/retire/arm — which the third phase's
  * tick-match guard already refuses to stamp over.
  *
@@ -669,9 +670,7 @@ async function recordDeliveries(deliveries) {
  */
 export function tickEidoverseControllers(options = {}) {
   const run = () => tickOnce(options);
-  const next = passTail.then(run, run);
-  passTail = next.then(() => {}, () => {});
-  return next;
+  return queuePass(run);
 }
 
 async function tickOnce({
@@ -722,7 +721,7 @@ async function tickOnce({
 // Arming
 // ---------------------------------------------------------------------------
 
-let reconcileTail = Promise.resolve();
+let queueReconcile = createFileWriteQueue();
 
 /**
  * Bring the supervisor schedule into line with whether anything is armed.
@@ -737,9 +736,7 @@ let reconcileTail = Promise.resolve();
  */
 export function reconcileEidoverseControllerTicks({ reason = 'unspecified' } = {}) {
   const run = () => reconcileOnce(reason);
-  const next = reconcileTail.then(run, run);
-  reconcileTail = next.then(() => {}, () => {});
-  return next;
+  return queueReconcile(run);
 }
 
 async function reconcileOnce(reason) {
@@ -798,8 +795,8 @@ export async function startEidoverseControllerSupervisor() {
 /** Cancel the supervisor schedule and forget the serialization tails. */
 export function __resetEidoverseControllerRuntimeForTests() {
   cancel(SCHEDULER_EVENT_ID);
-  passTail = Promise.resolve();
-  reconcileTail = Promise.resolve();
+  queuePass = createFileWriteQueue();
+  queueReconcile = createFileWriteQueue();
 }
 
 // Re-exported so a caller that already has the runtime does not need a second

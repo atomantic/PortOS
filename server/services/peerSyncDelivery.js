@@ -1,4 +1,5 @@
 /** Socket subscribers and ordered, category-gated delivery for realtime peer sync. */
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { PEER_SYNC_EVENT_VERSION } from '../lib/peerSyncEventSchema.js';
 import { PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
 import { UNKNOWN_INSTANCE_ID } from './instanceIdentity.js';
@@ -75,11 +76,9 @@ async function receivesFrames(instanceId, category) {
  * receiver applies frames in arrival order, so a delete must never overtake
  * the upsert published before it.
  */
-let deliveryTail = Promise.resolve();
+const queueDelivery = createFileWriteQueue();
 export function deliverPeerSyncEvent(io, event) {
-  const run = deliveryTail.then(() => deliverNow(io, event));
-  deliveryTail = run;
-  return run;
+  return queueDelivery(() => deliverNow(io, event));
 }
 
 async function deliverNow(io, event) {

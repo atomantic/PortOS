@@ -28,6 +28,7 @@
  * full briefing, so counting it would make every listed skill look in use.
  */
 
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { join } from 'path';
 import { lstat, mkdtemp } from 'fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -250,13 +251,8 @@ export async function buildSkillIndexPromptSection({ appId, taskText, scopedOnly
   return formatSkillIndexForPrompt(index.visible.map(toSkillSummary), { appId, loadInstructions });
 }
 
-let manageTail = Promise.resolve();
+export const withSkillWriteLock = createFileWriteQueue();
 /** The one tail every local skill-tree write (manage, curator, rollback) runs on. */
-export const withSkillWriteLock = (work) => {
-  const run = manageTail.then(work, work);
-  manageTail = run.catch(() => {});
-  return run;
-};
 
 /** Discover the `local` tier on its own (no other tier, no quarantine). */
 export async function scanLocalSkills() {

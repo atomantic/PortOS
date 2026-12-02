@@ -1,5 +1,5 @@
 /**
- * Serialize read-modify-write cycles so they don't interleave.
+ * Serialize asynchronous operations, including read-modify-write cycles.
  */
 
 import { createKeyCachedQueue } from './createKeyCachedQueue.js';
@@ -15,7 +15,7 @@ import { createKeyCachedQueue } from './createKeyCachedQueue.js';
  */
 export function createFileWriteQueue() {
   let tail = Promise.resolve();
-  return function queue(fn) {
+  function queue(fn) {
     const next = tail.then(fn, fn); // run fn even when prev rejects
     // Silenced tail keeps a rejection from poisoning later waiters.
     const silenced = next.catch(() => {});
@@ -25,7 +25,10 @@ export function createFileWriteQueue() {
       if (tail === silenced) tail = Promise.resolve();
     });
     return next; // callers see the real resolve/reject
-  };
+  }
+  // Wait for jobs admitted so far without propagating their results or failures.
+  queue.idle = () => tail.then(() => undefined);
+  return queue;
 }
 
 /**
