@@ -118,6 +118,73 @@ function GenerationDelta({ rows, axis }) {
   </section>;
 }
 
+function ModelPicker({ models, selectedModels, modelProvider, providerColorMap, onSelect, onToggleModel }) {
+  const [query, setQuery] = useState('');
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const terms = query.toLowerCase().split(',').map(term => term.trim());
+  const matches = query ? models.filter(model => terms.some(term => model.toLowerCase().includes(term))) : models;
+
+  return <>
+    <div className="flex flex-wrap items-center gap-2">
+      <label htmlFor="comparison-search" className="sr-only">Filter models</label>
+      <input id="comparison-search" className="min-w-0 w-72 max-w-full rounded-lg border border-port-border bg-port-bg px-2.5 py-1.5 text-sm"
+        placeholder="Find models, e.g. luna or comma-separated names" value={query} onChange={event => {
+          const next = event.target.value;
+          setQuery(next);
+          if (next.trim()) setModelPickerOpen(true);
+        }} />
+      <button type="button" className={buttonClass} onClick={() => onSelect(matches)}>Compare matching</button>
+      <button type="button" className={toggleButtonClass(selectedModels === null)} onClick={() => onSelect(null)}>All models</button>
+      <button type="button" className={toggleButtonClass(selectedModels?.length === 0)} onClick={() => onSelect([])}>Clear models</button>
+    </div>
+    {/* Keep the model toggle wall collapsed by default so the scatter chart stays above the fold. */}
+    <details open={modelPickerOpen} onToggle={event => setModelPickerOpen(event.currentTarget.open)} className="rounded-lg border border-port-border/70 bg-port-bg/30 px-3 py-1.5">
+      <summary className="cursor-pointer select-none text-xs font-medium text-port-text-muted pointer-coarse:min-h-11 flex items-center">
+        Select individual models ({formatCount((selectedModels ?? models).length)} / {formatCount(models.length)} selected{query.trim() ? ` · ${formatCount(matches.length)} matching` : ''})
+      </summary>
+      {modelPickerOpen && <div className="mt-2 flex max-h-48 flex-wrap gap-1.5 overflow-y-auto pb-1" aria-label="Model toggles">{matches.map(model => {
+        const info = modelProvider.get(model);
+        const color = info ? (providerColorMap.get(info.providerId) || getProviderColor(info.providerId, info.provider, 0)) : COLORS[models.indexOf(model) % COLORS.length];
+        const isSelected = selectedModels === null || selectedModels.includes(model);
+        return <button key={model} type="button" className={`${toggleButtonClass(isSelected)} max-w-full break-all text-left inline-flex items-center gap-1.5`} aria-pressed={isSelected} onClick={() => onToggleModel(model)}><span className="inline-block h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: color }} /><span>{isSelected ? '✓ ' : ''}{model}</span></button>;
+      })}</div>}
+    </details>
+  </>;
+}
+
+function SelectedEvidence({ selected, axis }) {
+  const [evidenceOpen, setEvidenceOpen] = useState(false);
+  const [evidenceLimit, setEvidenceLimit] = useState(100);
+  const axisTitle = AXIS_TITLE[axis.kind];
+
+  return <details open={evidenceOpen} onToggle={event => setEvidenceOpen(event.currentTarget.open)} className="rounded-xl border border-port-border bg-port-card p-4">
+    <summary className="cursor-pointer font-medium">Selected configurations and evidence ({formatCount(selected.length)})</summary>
+    {evidenceOpen && <>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[800px] text-left text-sm">
+          <thead><tr>
+            <th className="p-2">Model / provider</th>
+            <th className="p-2">Effort</th>
+            <th className="p-2">Intelligence</th>
+            <th className="p-2">{axisTitle}</th>
+            <th className="p-2">Performance evidence</th>
+            <th className="p-2">{axisTitle} evidence</th>
+          </tr></thead>
+          <tbody>{selected.slice(0, evidenceLimit).map(row => <tr key={row.id} className="border-t border-port-border">
+            <td className="p-2">{row.model}<span className="block text-xs text-port-text-muted">{row.provider}{row.endpointModel !== row.model ? ` · ${row.endpointModel}` : ''}</span></td>
+            <td className="p-2">{row.effort}</td>
+            <td className="p-2">{valueText(row.quality)}</td>
+            <td className="p-2">{valueText(row[axis.id], axis, row)}</td>
+            <td className="p-2">{row.incomparableReason ? <p className="max-w-sm whitespace-normal">{row.incomparableReason}</p> : <MetricEvidence metric={row.quality} />}</td>
+            <td className="p-2"><AxisEvidence row={row} axis={axis} /></td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+      {selected.length > evidenceLimit && <button type="button" className={buttonClass} onClick={() => setEvidenceLimit(value => value + 100)}>Show 100 more configurations</button>}
+    </>}
+  </details>;
+}
+
 export default function ModelComparison() {
   const [catalog, setCatalog] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -139,14 +206,11 @@ export default function ModelComparison() {
       log: saved?.log === true,
     };
   });
-  const [query, setQuery] = useState('');
-  const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [zoom, setZoom] = useState(true);
   const [researchOpen, setResearchOpen] = useState(false);
   const [researchScope, setResearchScope] = useState('all');
   const researchPanelRef = useRef(null);
   const [showEstimates, setShowEstimates] = useState(true);
-  const [evidenceLimit, setEvidenceLimit] = useState(100);
   const update = patch => setSettings(previous => ({ ...previous, ...patch }));
   const reload = () => setAttempt(previous => previous + 1);
   useEffect(() => { safeWriteJsonStorage(STORAGE, settings); }, [settings]);
@@ -172,7 +236,7 @@ export default function ModelComparison() {
     }
     return result;
   }), [composite]);
-  const providers = [...new Map(rows.map(row => [row.providerId, row.provider])).entries()];
+  const providers = useMemo(() => [...new Map(rows.map(row => [row.providerId, row.provider])).entries()], [rows]);
   const providerColorMap = useMemo(() => {
     const map = new Map();
     providers.forEach(([id, name], index) => {
@@ -189,22 +253,21 @@ export default function ModelComparison() {
     }
     return map;
   }, [rows]);
-  const scoped = rows.filter(row => !settings.provider || row.providerId === settings.provider);
-  const models = [...new Set(scoped.map(row => row.model))].sort();
-  const matches = models.filter(model => !query || query.toLowerCase().split(',').some(term => model.toLowerCase().includes(term.trim())));
-  const efforts = [...new Set(scoped.map(row => row.effort))].sort((a, b) => EFFORTS.indexOf(a) - EFFORTS.indexOf(b));
-  const selected = scoped.filter(row => (settings.models === null || settings.models.includes(row.model)) && (settings.efforts === null || settings.efforts.includes(row.effort)));
+  const scoped = useMemo(() => rows.filter(row => !settings.provider || row.providerId === settings.provider), [rows, settings.provider]);
+  const models = useMemo(() => [...new Set(scoped.map(row => row.model))].sort(), [scoped]);
+  const efforts = useMemo(() => [...new Set(scoped.map(row => row.effort))].sort((a, b) => EFFORTS.indexOf(a) - EFFORTS.indexOf(b)), [scoped]);
+  const selected = useMemo(() => scoped.filter(row => (settings.models === null || settings.models.includes(row.model)) && (settings.efforts === null || settings.efforts.includes(row.effort))), [scoped, settings.models, settings.efforts]);
   const axis = AXES.find(({ id }) => id === settings.priceId) || AXES[0];
   const money = axis.kind === 'money';
   const axisNoun = AXIS_NOUN[axis.kind];
   const axisTitle = AXIS_TITLE[axis.kind];
   const unmeasuredLocalCount = selected.filter(row => isUnmeasuredLocal(row, axis)).length;
-  const plotCandidates = selected.filter(row => row.quality && row[axis.id] && (showEstimates || (!row.quality.estimated && !row[axis.id].estimated)) && (!settings.log || row[axis.id].value > 0))
-    .map(row => ({ ...row, x: row[axis.id].value, y: row.quality.value, label: `${row.model} (${row.effort})${row.quality.estimated || row[axis.id].estimated ? ' ≈' : ''}` }));
+  const plotCandidates = useMemo(() => selected.filter(row => row.quality && row[axis.id] && (showEstimates || (!row.quality.estimated && !row[axis.id].estimated)) && (!settings.log || row[axis.id].value > 0))
+    .map(row => ({ ...row, x: row[axis.id].value, y: row.quality.value, label: `${row.model} (${row.effort})${row.quality.estimated || row[axis.id].estimated ? ' ≈' : ''}` })), [selected, axis, showEstimates, settings.log]);
   // Identical points of one model combine across providers AND efforts: a single
   // published score with no effort split is carried to every effort as an
   // estimate, and N stacked dots read like N measurements that agree.
-  const plotted = [...plotCandidates.reduce((unique, row) => {
+  const plotted = useMemo(() => [...plotCandidates.reduce((unique, row) => {
     const key = `${row.model}:${row.x}:${row.y}:${row.quality.estimated}:${row[axis.id].estimated}`;
     const prior = unique.get(key);
     if (prior) {
@@ -220,7 +283,7 @@ export default function ModelComparison() {
     const contiguous = efforts.every((e, i) => !i || EFFORTS.indexOf(e) - EFFORTS.indexOf(efforts[i - 1]) === 1);
     const effort = contiguous ? `${efforts[0]}–${efforts.at(-1)}` : efforts.join(', ');
     return { ...point, effort, label: `${point.model} (${effort}, same score)${point.quality.estimated || point[axis.id].estimated ? ' ≈' : ''}` };
-  });
+  }), [plotCandidates, axis]);
   const excludedCount = selected.length - plotCandidates.length;
   const groups = useMemo(() => {
     const result = new Map();
@@ -283,35 +346,27 @@ export default function ModelComparison() {
     </div>}
     <section className="min-w-0 rounded-xl border border-port-border bg-port-card p-3 space-y-2.5" aria-label="Comparison controls">
       <div className="flex flex-wrap items-end gap-3">
-        {anchors.length > 1 && <div className="min-w-0"><label htmlFor="comparison-anchor" className="block text-xs mb-1">Intelligence index</label><select className="max-w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm" id="comparison-anchor" value={loading && anchors.includes(settings.anchor) ? settings.anchor : composite.anchor} onChange={event => {
+        <div className="min-w-0 w-56 max-w-full"><label htmlFor="comparison-anchor" className="block text-xs mb-1">Intelligence index</label><select className="w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm" id="comparison-anchor" disabled={anchors.length < 2} value={loading && anchors.includes(settings.anchor) ? settings.anchor : composite?.anchor ?? ''} onChange={event => {
           const anchor = event.target.value;
           if (anchor === settings.anchor) reload();
           else update({ anchor });
-        }}>{anchors.map(anchor => <option key={anchor} value={anchor}>{anchor}</option>)}</select></div>}
+        }}>
+          {anchors.length ? anchors.map(anchor => <option key={anchor} value={anchor}>{anchor}</option>)
+            : <option value={composite?.anchor ?? ''}>{composite?.anchor ?? (loading ? 'Loading…' : 'Unavailable')}</option>}
+        </select></div>
         <div className="min-w-0"><label htmlFor="comparison-price" className="block text-xs mb-1">X axis</label><select className="max-w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm" id="comparison-price" value={axis.id} onChange={event => update({ priceId: event.target.value })}>{AXES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}</select></div>
-        <div className="min-w-0"><label htmlFor="comparison-provider" className="block text-xs mb-1">Provider filter</label><select className="max-w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm" id="comparison-provider" value={settings.provider} onChange={event => update({ provider: event.target.value })}><option value="">All providers</option>{providers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></div>
+        <div className="min-w-0 w-48 max-w-full"><label htmlFor="comparison-provider" className="block text-xs mb-1">Provider filter</label><select className="w-full rounded-lg border border-port-border bg-port-bg p-2 text-sm" id="comparison-provider" value={settings.provider} onChange={event => update({ provider: event.target.value })}><option value="">All providers</option>{providers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></div>
         <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11"><input type="checkbox" checked={showEstimates} onChange={event => setShowEstimates(event.target.checked)} />Include estimates</label>
         <label className="flex items-center gap-2 text-sm pointer-coarse:min-h-11"><input type="checkbox" checked={settings.log} onChange={event => update({ log: event.target.checked })} />Log {axisNoun} scale</label>
       </div>
-      <div className="flex flex-wrap items-center gap-1.5" aria-label="Effort toggles"><span className="text-xs font-medium text-port-text-muted mr-1">Effort</span><button type="button" className={toggleButtonClass(settings.efforts === null)} aria-pressed={settings.efforts === null} onClick={() => update({ efforts: null })}>All efforts</button>{efforts.map(effort => {
+      {/* Reserve room for the standard efforts before the catalog supplies its available toggles. */}
+      <div className="flex flex-wrap items-center gap-1.5" aria-label="Effort toggles"><span className="text-xs font-medium text-port-text-muted mr-1">Effort</span><button type="button" className={toggleButtonClass(settings.efforts === null)} aria-pressed={settings.efforts === null} onClick={() => update({ efforts: null })}>All efforts</button>{[...efforts, ...EFFORTS.filter(effort => !efforts.includes(effort))].map(effort => {
+        const available = efforts.includes(effort);
         const isPressed = settings.efforts === null || settings.efforts.includes(effort);
-        return <button key={effort} type="button" className={toggleButtonClass(isPressed)} aria-pressed={isPressed} onClick={() => toggle('efforts', effort, efforts)}>{isPressed ? '✓ ' : ''}{effort}</button>;
+        return <button key={effort} type="button" className={`${toggleButtonClass(isPressed)} w-24${available ? '' : ' invisible'}`} disabled={!available} aria-pressed={isPressed} onClick={() => toggle('efforts', effort, efforts)}>{isPressed ? '✓ ' : ''}{effort}</button>;
       })}</div>
-      <div className="flex flex-wrap items-center gap-2"><label htmlFor="comparison-search" className="sr-only">Filter models</label><input id="comparison-search" className="min-w-0 w-72 max-w-full rounded-lg border border-port-border bg-port-bg px-2.5 py-1.5 text-sm" placeholder="Find models, e.g. luna or comma-separated names" value={query} onChange={event => { const next = event.target.value; setQuery(next); if (next.trim()) setModelPickerOpen(true); }} /><button type="button" className={buttonClass} onClick={() => update({ models: matches })}>Compare matching</button><button type="button" className={toggleButtonClass(settings.models === null)} onClick={() => update({ models: null })}>All models</button><button type="button" className={toggleButtonClass(Array.isArray(settings.models) && settings.models.length === 0)} onClick={() => update({ models: [] })}>Clear models</button></div>
-      {/* Keep the model toggle wall collapsed by default so the scatter chart stays above the fold. */}
-      <details open={modelPickerOpen} onToggle={event => setModelPickerOpen(event.currentTarget.open)} className="rounded-lg border border-port-border/70 bg-port-bg/30 px-3 py-1.5">
-        <summary className="cursor-pointer select-none text-xs font-medium text-port-text-muted pointer-coarse:min-h-11 flex items-center">
-          Select individual models ({formatCount(selectedModels.length)} / {formatCount(models.length)} selected{query.trim() ? ` · ${formatCount(matches.length)} matching` : ''})
-        </summary>
-        <div className="mt-2 flex max-h-48 flex-wrap gap-1.5 overflow-y-auto pb-1" aria-label="Model toggles">{matches.map(model => {
-          const info = modelProvider.get(model);
-          const color = info ? (providerColorMap.get(info.providerId) || getProviderColor(info.providerId, info.provider, 0)) : COLORS[models.indexOf(model) % COLORS.length];
-          const isSelected = settings.models === null || settings.models.includes(model);
-          return <button key={model} type="button" className={`${toggleButtonClass(isSelected)} max-w-full break-all text-left inline-flex items-center gap-1.5`} aria-pressed={isSelected} onClick={() => toggle('models', model, models)}><span className="inline-block h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: color }} /><span>{isSelected ? '✓ ' : ''}{model}</span></button>;
-        })}</div>
-      </details>
-      <p className="text-xs text-port-text-muted">{formatCount(plotted.length)} plotted / {formatCount(selected.length)} selected configurations · {formatCount(excludedCount)} missing this metric or excluded · {formatCount(plotCandidates.length - plotted.length)} identical provider or effort points combined. ≈ identifies estimates.{money && ' Zero prices remain visible on the linear scale.'}</p>
-      {anchors.length > 1 && <p className="text-xs text-port-text-muted">Newer indexes can have fewer historical task-cost measurements. Select an earlier index to compare its published results.</p>}
+      <ModelPicker models={models} selectedModels={settings.models} modelProvider={modelProvider} providerColorMap={providerColorMap}
+        onSelect={models => update({ models })} onToggleModel={model => toggle('models', model, models)} />
     </section>
     <section className="min-w-0 rounded-xl border border-port-border bg-port-card p-3" aria-label={`${axisTitle} versus intelligence chart`}>
       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">PortOS intelligence index vs. {axis.label.toLowerCase()}</h3><div className="flex flex-wrap gap-2"><button type="button" className={toggleButtonClass(zoom)} aria-pressed={zoom} onClick={() => setZoom(value => !value)}>{zoom ? 'Reset axes' : 'Fit visible'}</button>{[420, 600, 720].map(height => <button key={height} type="button" className={toggleButtonClass(settings.height === height)} aria-pressed={settings.height === height} onClick={() => update({ height })}>{height}px</button>)}</div></div>
@@ -328,7 +383,10 @@ export default function ModelComparison() {
             return <Scatter key={key} name={key} data={points} fill={color} line={points.length > 1 ? { strokeDasharray: '4 4', strokeWidth: 2 } : false}>{plotted.length <= 30 && <LabelList className="hidden @xl:block" dataKey="label" position="top" fontSize={11} fill="rgb(var(--port-text))" />}</Scatter>;
           })}
         </ScatterChart></ResponsiveContainer>
-      </div> : <p className="p-10 text-center text-sm text-port-text-muted">{loading ? 'Loading comparison…' : money ? 'No points match these choices. Plotting requires both an intelligence score and the selected cost metric. Available token prices appear in the effort value guide below even when benchmark results are missing.' : `No points match these choices. Plotting requires both an intelligence score and a measured ${axis.label.toLowerCase()}. Measure a local model in Models › Performance to plot it here.`}</p>}
+      </div> : loading ? <p style={{ height: settings.height }} className="grid place-items-center text-center text-sm text-port-text-muted">Loading comparison…</p>
+        : <p className="p-10 text-center text-sm text-port-text-muted">{money ? 'No points match these choices. Plotting requires both an intelligence score and the selected cost metric. Available token prices appear in the effort value guide below even when benchmark results are missing.' : `No points match these choices. Plotting requires both an intelligence score and a measured ${axis.label.toLowerCase()}. Measure a local model in Models › Performance to plot it here.`}</p>}
+      <p className="text-xs text-port-text-muted">{formatCount(plotted.length)} plotted / {formatCount(selected.length)} selected configurations · {formatCount(excludedCount)} missing this metric or excluded · {formatCount(plotCandidates.length - plotted.length)} identical provider or effort points combined. ≈ identifies estimates.{money && ' Zero prices remain visible on the linear scale.'}</p>
+      {anchors.length > 1 && <p className="text-xs text-port-text-muted">Newer indexes can have fewer historical task-cost measurements. Select an earlier index to compare its published results.</p>}
       <div className="flex flex-wrap gap-3 text-xs" aria-label="Chart legend">{[...new Set(plotted.map(row => row.model))].map(model => {
         const info = modelProvider.get(model);
         const color = info ? (providerColorMap.get(info.providerId) || getProviderColor(info.providerId, info.provider, 0)) : COLORS[0];
@@ -350,6 +408,6 @@ export default function ModelComparison() {
     }} />
     <GenerationDelta rows={selected} axis={axis} />
     <details className="rounded-xl border border-port-border bg-port-card p-4"><summary className="cursor-pointer font-medium">Methodology and confidence</summary><p className="mt-2 text-sm text-port-text-muted">PortOS index v1 uses {composite?.anchor || 'the versioned reference index'} as its scale. Exact results take priority. Other evaluations are calibrated using at least three shared model/effort configurations, then combined by their median. Uncalibrated benchmark scores are never mixed directly. Missing effort levels use interpolation or a low-confidence nearest-effort estimate for the same model. Unknown members of a recognized family receive a low-confidence median family baseline with source range. No improvement is assumed for a new generation without evidence. Each estimate retains its method and source dates below; missing models stay in the coverage list for research.</p></details>
-    <details className="rounded-xl border border-port-border bg-port-card p-4"><summary className="cursor-pointer font-medium">Selected configurations and evidence ({formatCount(selected.length)})</summary><div className="mt-3 overflow-x-auto"><table className="w-full min-w-[800px] text-left text-sm"><thead><tr><th className="p-2">Model / provider</th><th className="p-2">Effort</th><th className="p-2">Intelligence</th><th className="p-2">{axisTitle}</th><th className="p-2">Performance evidence</th><th className="p-2">{axisTitle} evidence</th></tr></thead><tbody>{selected.slice(0, evidenceLimit).map(row => <tr key={row.id} className="border-t border-port-border"><td className="p-2">{row.model}<span className="block text-xs text-port-text-muted">{row.provider}{row.endpointModel !== row.model ? ` · ${row.endpointModel}` : ''}</span></td><td className="p-2">{row.effort}</td><td className="p-2">{valueText(row.quality)}</td><td className="p-2">{valueText(row[axis.id], axis, row)}</td><td className="p-2">{row.incomparableReason ? <p className="max-w-sm whitespace-normal">{row.incomparableReason}</p> : <MetricEvidence metric={row.quality} />}</td><td className="p-2"><AxisEvidence row={row} axis={axis} /></td></tr>)}</tbody></table></div>{selected.length > evidenceLimit && <button type="button" className={buttonClass} onClick={() => setEvidenceLimit(value => value + 100)}>Show 100 more configurations</button>}</details>
+    <SelectedEvidence selected={selected} axis={axis} />
   </div>;
 }
