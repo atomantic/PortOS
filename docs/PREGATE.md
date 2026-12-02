@@ -20,9 +20,10 @@ non-module inputs. Changes to sources listed in the schema parity fixture, the
 schema implementation directory, or the parity fixture directory select the
 schema parity suite outside the related-suite caps. Changed Python scripts use
 the hosted basename lookup against tracked and newly added local tests. Scripts
-without a runnable contract keep the conservative plan. The receipt reports remaining coverage
-for hosted CI. Exercise the changed behavior at its public boundary when the
-selector has no matching test. The [test memo](TEST_MEMO.md) can reuse verified file passes.
+without a runnable contract keep the conservative plan. Pregate reports
+remaining coverage for hosted CI. Exercise the changed behavior at its public
+boundary when the selector has no matching test. The [test memo](TEST_MEMO.md)
+can reuse verified file passes.
 
 Full mode uses CI's job environment and unit shard partition sequentially.
 The browser stage uses the smoke profile and requires its local prerequisites.
@@ -30,7 +31,7 @@ The DB stage runs last and alone against `portos_test`. CI-only native checks,
 missing prerequisites and explicit `--skip-db`, `--skip-browser`,
 `--skip-build` and `--skip-smoke` are reported as skipped.
 
-## Dependencies and receipt
+## Dependencies and working-tree stability
 
 Pregate checks all three installed workspaces against their lockfiles before
 lint and tests. A linked worktree can continue with a warning for version-only
@@ -41,10 +42,9 @@ tree from the primary checkout. Install development dependencies in the
 owning workspace or in a separate clone. Never run npm install or npm ci
 through a linked dependency tree.
 
-The summary and `.cache/pregate/report.json` record base and HEAD SHAs,
-the validated tree, `validationMode`, stages and skipped
-coverage. The pre/post snapshots must agree. A changing tree produces
-`treeStable: false` and fails validation. The scheduled Linux server job
+Pregate prints the base and HEAD, the tree being validated, the stages and
+any skipped coverage. It fails validation if the working-tree snapshots before
+and after the run differ. The scheduled Linux server job
 enforces the [4-second per-guard budget](GITHUB_ACTIONS.md#guard-selection-and-registration).
 Dispatch that job with
 `gh workflow run ci.yml --ref <branch> -f enforce_guard_budget=true`.
@@ -53,8 +53,8 @@ Dispatch that job with
 
 On POSIX, Ctrl-C or SIGTERM reaches the active stage's process group.
 Pregate gives it five seconds, then terminates and verifies the remaining
-children before writing an incomplete receipt with `passed: false`. It also
-checks for children after each completed stage. In Windows shells with
+children before reporting the interruption and exiting with the signal status.
+It also checks for children after each completed stage. In Windows shells with
 `NoDefaultCurrentDirectoryInExePath=1`, use the direct Node command above.
 
 The test launcher separately verifies settlement of its owned workers.

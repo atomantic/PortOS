@@ -5,8 +5,8 @@
  * and directly owned tests. Hosted CI keeps its broad impact plan.
  * `--full` opts into that CI plan locally, including selected resource suites.
  * `--guards-only` runs just the structural checks.
- * Receipts describe the exact tree and coverage; focused results are local evidence only and never replace
- * CI suites. Cancellation still settles every owned stage process group.
+ * A passing run requires a stable working tree. Cancellation settles every
+ * owned stage process group.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -21,7 +21,7 @@ import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { downgradeFullPlan, focusedLocalPlan } from './lib/pregateFocusedPlan.js';
 import { checkPregateDependencies, collectPregateInputs, repoState, worktreeStatus } from './lib/pregateGitState.js';
 import { installOwnerCancellation, pregateWorkerEnv } from './lib/pregateProcessGroup.js';
-import { createWorkingTreeHasher, finalizePregateReceipt, PREGATE_REPORT_PATH } from './lib/pregateReport.js';
+import { createWorkingTreeHasher, finalizePregateVerdict } from './lib/pregateTreeStability.js';
 import { announceUncovered, describeBrowserSelection, describeStageCommand, planPregateStages, runPregateStages } from './lib/pregateStages.js';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -116,7 +116,6 @@ function pregatePlanFromRaw(raw) {
     supercolliderLive: raw.supercollider_live,
     dockerContainmentLive: raw.docker_containment_live,
     macosNative: raw.macos_native,
-    suiteReasons: raw.suite_reasons,
   };
 }
 
@@ -193,7 +192,7 @@ async function main() {
     console.log(`📝 Included ${workingTreeFiles.length} uncommitted changed file(s) in this plan.`);
   }
   // A clean status already proves the committed tree. Snapshot dirty input
-  // before selection reads so a mid-plan edit also invalidates the receipt.
+  // before selection reads so a mid-plan edit also fails the stability check.
   const initiallyClean = workingTreeFiles.length === 0;
   const hashWorkingTree = createWorkingTreeHasher(REPO_ROOT, { indexPath });
   let tree = initiallyClean ? repo.tree : null;
@@ -223,10 +222,10 @@ async function main() {
   }
 
   if (!checkPregateDependencies(REPO_ROOT, repo, changedFiles)) process.exit(1);
-  const { PORTOS_PREGATE_MAX_WORKERS: maxWorkers } = pregateWorkerEnv(process.env, dirname(repo.commonDir));
+  // Initialize the shared stage worker budget from the primary checkout.
+  pregateWorkerEnv(process.env, dirname(repo.commonDir));
 
   const initialStages = planPregateStages(plan, stagePlanOptions);
-  const startedAt = new Date().toISOString();
   const owner = installOwnerCancellation();
   if (tree !== null) console.log(`🌳 Validating working tree ${tree.slice(0, 12)} at HEAD ${headSha.slice(0, 9)}.`);
 
@@ -234,14 +233,12 @@ async function main() {
     owner, initialHashError, repoRoot: REPO_ROOT,
   });
   const { results, uncovered } = stageRun;
-  const { failure, exitCode } = finalizePregateReceipt(REPO_ROOT, plan, stageRun, {
-    options, repo, tree, hashWorkingTree, initiallyClean, initialHashError,
-    downgraded, maxWorkers, startedAt, owner,
+  const { failure, exitCode } = finalizePregateVerdict(REPO_ROOT, stageRun, {
+    repo, tree, hashWorkingTree, initiallyClean, initialHashError, owner,
   });
 
   owner.release();
-  // Every owned group has settled and the receipt is written; end the way the
-  // caller's signal asked.
+  // Re-raise the caller's signal after all owned groups settle.
   if (owner.signal) process.kill(process.pid, owner.signal);
   if (failure) process.exit(exitCode);
 
@@ -250,7 +247,6 @@ async function main() {
   if (uncovered.length > 0) {
     console.log(`⚠️ Not run here (${downgraded ? 'hosted CI determines coverage' : 'CI still proves them'}): ${uncovered.map(({ suite, reason }) => `${suite} (${reason})`).join(', ')}.`);
   }
-  if (!options.guardsOnly) console.log(`📄 Receipt: ${PREGATE_REPORT_PATH}`);
 }
 
 if (isDirectlyInvoked(import.meta.url)) {
