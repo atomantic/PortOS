@@ -54,26 +54,6 @@ export const MODEL_ABUSE_GUARD_REQUIRED_FILES = Object.freeze([
   'tokenizer_config.json'
 ]);
 
-// The public-review model must be a text model with an explicit capability
-// report and no native tool-calling capability. Keep this vocabulary here so
-// the execution-time gate and its tests do not reimplement the policy beside
-// the classifier contract.
-export const MODEL_ABUSE_GUARD_TEXT_CAPABILITIES = Object.freeze(['chat', 'completion']);
-
-/**
- * Fail-closed capability check for the downstream code-review model.
- *
- * An absent or empty capability list means "not measured", not "safe". The
- * caller must supply the backend's authoritative vocabulary (`chat` for
- * normalized catalog rows or `completion` from Ollama `/api/show`).
- */
-export function hasToolFreeTextCapability(capabilities) {
-  if (!Array.isArray(capabilities) || capabilities.length === 0) return false;
-  const normalized = capabilities.map((capability) => String(capability).toLowerCase());
-  return normalized.some((capability) => MODEL_ABUSE_GUARD_TEXT_CAPABILITIES.includes(capability))
-    && !normalized.includes('tools');
-}
-
 // These are fixed package import names, not user-controlled pip arguments.
 export const MODEL_ABUSE_GUARD_PYTHON_IMPORTS = Object.freeze([
   'torch',

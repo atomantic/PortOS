@@ -32,8 +32,7 @@ const eligibleProvidersFor = (providers, policy) =>
 
 const providerNames = (providers) => providers.map((p) => p.name || p.id).join(', ');
 
-// Constant now that the eligible set is left to the dropdown.
-const NO_TOOL_STAGE_NOTE = "A local model must additionally report no tool-calling capability; a cloud model is held tool-free by the provider's own enforced flags. Leave the provider unset to use the first eligible one.";
+const NO_TOOL_STAGE_NOTE = 'The provider enforces tool restrictions. Automatic selection prefers an available Claude Splash provider.';
 
 // Every enabled CLI/TUI provider can run the actions stage; the note says which
 // of them the server additionally wraps in the vendor's own OS sandbox, so a
@@ -62,16 +61,13 @@ export default function PipelineStageConfig({ taskType, config, providers, provi
   // provider's models from the daemon, so the fetch follows the postures rather
   // than the task type.
   const hasPublicReviewStage = stages.some((stage) => stagePublicReviewPosture(stage));
-  const { ollama, lmstudio, capabilitiesByBackend, loading: localModelsLoading } = useLocalModels({
+  const { ollama, lmstudio, loading: localModelsLoading } = useLocalModels({
     enabled: needsSecurityModelPolicy || hasPublicReviewStage,
   });
-  // One policy per posture. The provider half is server-derived; the model half
-  // adds the authoritative no-tool capability check only for a local runtime,
-  // which is the only place PortOS can probe it.
   const selectionPolicies = useMemo(() => ({
-    [PUBLIC_REVIEW_NO_TOOL_POSTURE]: publicReviewSelectionPolicy(PUBLIC_REVIEW_NO_TOOL_POSTURE, capabilitiesByBackend),
-    [PUBLIC_REVIEW_ACTIONS_POSTURE]: publicReviewSelectionPolicy(PUBLIC_REVIEW_ACTIONS_POSTURE, capabilitiesByBackend),
-  }), [capabilitiesByBackend]);
+    [PUBLIC_REVIEW_NO_TOOL_POSTURE]: publicReviewSelectionPolicy(PUBLIC_REVIEW_NO_TOOL_POSTURE, { ollama, lmstudio }),
+    [PUBLIC_REVIEW_ACTIONS_POSTURE]: publicReviewSelectionPolicy(PUBLIC_REVIEW_ACTIONS_POSTURE),
+  }), [ollama, lmstudio]);
 
   const hasActionsStage = stages.some((stage) => prReviewerStageRole(stage) === 'actions');
 
@@ -164,16 +160,9 @@ export default function PipelineStageConfig({ taskType, config, providers, provi
           const eligibleProviders = posture ? eligibleProvidersFor(providers, selectionPolicies[posture]) : null;
           const localBackend = localBackendForProvider(stageProvider);
           const localModelIds = localBackend === 'ollama' ? ollama : localBackend === 'lmstudio' ? lmstudio : [];
-          // Both PR analysis stages require the local daemon's capability report.
-          // Cached models cannot establish no-tool eligibility when it is offline.
-          // Generic sandboxed-action stages retain their catalog fallback.
-          const localStageModels = localModelIds.map(id => ({
-            id,
-            name: id,
-            capabilities: capabilitiesByBackend?.[localBackend]?.[id],
-          }));
-          const stageModels = posture && localBackend && (isNoToolStage || localStageModels.length > 0)
-            ? localStageModels
+          // Public-review gates offer installed models from managed local backends.
+          const stageModels = posture && localBackend && (isNoToolStage || localModelIds.length > 0)
+            ? localModelIds
             : effortAwareModelOptions(stageProvider, selection.model);
           const selectionPolicy = posture ? selectionPolicies[posture] : undefined;
           const stageProviderId = selection.providerId || '';
@@ -250,7 +239,7 @@ export default function PipelineStageConfig({ taskType, config, providers, provi
                   effort={stageEffort}
                   onEffortChange={(effort) => updateStage('effort', effort)}
                   emptyProviderOption={isSecurityStage ? 'Select fallback provider' : posture
-                    ? 'First eligible provider on this install'
+                    ? 'Automatic (prefer Claude Splash)'
                     : 'Default (task-level)'}
                   emptyModelOption={isSecurityStage ? 'Select larger model' : posture ? 'Use provider default model' : 'Default (task-level)'}
                   alwaysShowModel
@@ -268,8 +257,8 @@ export default function PipelineStageConfig({ taskType, config, providers, provi
               )}
               {isNoToolStage && !isSecurityStage && eligibleProviders?.length > 0 && (
                 <p className="text-xs text-gray-500 mt-2">
-                  {localModelsLoading
-                    ? 'Loading installed local model capability reports…'
+                  {localBackend && localModelsLoading
+                    ? 'Loading installed local models…'
                     : `${role === 'actions' ? 'Tool-free review. Returns a structured static review for server-validated actions; it cannot run contributor code or tests.' : role === 'eligibility' ? 'Tool-free stage. Returns only a binary allowlist; rejected content never reaches the final review.' : 'Tool-free stage.'} ${NO_TOOL_STAGE_NOTE}`}
                 </p>
               )}

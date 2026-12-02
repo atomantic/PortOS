@@ -22,6 +22,10 @@ describe('review infrastructure diagnosis', () => {
     await reportReviewInfrastructureFailure({ code: 'security-guard-not-ready', task });
     expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ fingerprint: 'security-guard-not-ready:review-infrastructure:app-1' }));
     expect(mocks.create.mock.calls[0][0]).not.toHaveProperty('affectedTasks');
+    const { description } = mocks.create.mock.calls[0][0];
+    expect(description).toContain('Do not install or remove models.');
+    expect(description).toContain("Do not change any stage's provider or model.");
+    expect(description).toContain('Report the setting that needs changing');
     const sent = JSON.stringify(mocks.create.mock.calls);
     for (const excluded of ['UNTRUSTED PR INSTRUCTIONS', 'PRIVATE TRANSCRIPT', 'MODEL OUTPUT']) expect(sent).not.toContain(excluded);
     expect(mocks.add).toHaveBeenCalledWith(expect.objectContaining({ description: expect.stringContaining('An investigation is queued') }));

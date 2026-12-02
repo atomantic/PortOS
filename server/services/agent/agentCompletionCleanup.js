@@ -185,12 +185,8 @@ export async function handlePipelineProgression(task, agentId, success) {
   // the task-level pin (interval config) or the prior stage's. Clearing an unset
   // stage's effort here would wipe a task-level effort from stage 1+.
   //
-  // A public-review stage is the exception: its provider is resolved against
-  // the posture it declares, and the stages have different postures — the
-  // eligibility gate is typically pinned to a small tool-free local model that
-  // must never be inherited by the sandboxed review stage. An unpinned
-  // public-review stage means "first eligible provider on this install" (what
-  // the schedule UI promises), so the previous stage's pins are dropped here.
+  // Public-review stages resolve provider and model from their own posture
+  // and pins. Drop the previous stage's settings so they cannot become pins.
   if (publicReviewPostureForProfile(nextStage.executionProfile)) {
     for (const key of ['provider', 'providerId', 'model', 'effort', 'executionOptions']) delete nextTask.metadata[key];
   }

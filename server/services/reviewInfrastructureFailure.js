@@ -14,8 +14,7 @@ const DIAGNOSES = Object.freeze({
   'public-review-model-required': 'The local PR review stage has no selected model.',
   'public-review-runtime-unsupported': 'The selected local runtime cannot run this PR review stage.',
   'public-review-model-catalog-unavailable': 'The local model catalog could not be read.',
-  'public-review-model-not-installed': 'The selected local review model is not installed.',
-  'public-review-model-not-tool-free': 'The selected local model cannot perform a tool-free review.',
+  'public-review-model-not-installed': 'The selected local review model is missing from the runtime model listing.',
   'public-review-model-unsupported': 'The selected local model could not be validated for PR review.',
   'security-guard-input-failed': 'The local abuse classifier could not receive its input.',
   'security-guard-not-ready': 'The local abuse classifier is not ready.',
@@ -51,7 +50,7 @@ async function reportFailure(code, task) {
 
 ${DIAGNOSES[code]}
 
-Inspect the installed Abuse Guard and PR review stage settings, provider routing, runtime readiness and model availability. Reproduce with a trusted synthetic canary, repair the cause, and verify the configured local route. Do not fetch contributor content or read the failed review transcript. Do not replace the selected route with a subscription provider, disable screening, or loosen tool restrictions. Report the diagnosis and validation to the user. After repair, PR review must be retried through a fresh security scan.`,
+Inspect the installed Abuse Guard and PR review stage settings, provider routing, runtime readiness and model availability. Reproduce with a trusted synthetic canary, repair the cause, and verify the configured local route. Do not fetch contributor content or read the failed review transcript. Do not replace the selected route with a subscription provider, disable screening, or loosen tool restrictions. Do not install or remove models. Do not change any stage's provider or model. Report the setting that needs changing, along with the diagnosis and validation. After repair, PR review must be retried through a fresh security scan.`,
     }).catch(() => null);
     investigation = filed?.task || null;
   }
