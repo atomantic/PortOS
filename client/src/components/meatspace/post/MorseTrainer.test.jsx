@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from '../../../lib/router/index.js';
 import { awaitEnabled } from '../../../test/enabledBarrier.js';
 
@@ -505,7 +505,7 @@ describe('MorseTrainer failed Koch-level load', () => {
   it('shows an error with Retry, then the server level after Retry succeeds', async () => {
     getMorseProgress.mockRejectedValue(new Error('boom'));
     await renderMorse({ mode: null, onSelectMode: vi.fn() });
-    expect(await screen.findByRole('alert')).toHaveTextContent(/Could not load Koch level/);
+    const levelError = (await screen.findByText('Could not load Koch level')).closest('[role=alert]');
     expect(screen.queryByText(/Best round/)).toBeNull();
 
     getMorseProgress.mockReset();
@@ -513,9 +513,9 @@ describe('MorseTrainer failed Koch-level load', () => {
       days: 30, kochLevel: 20, kochLevelSet: true, settings: null, totalRounds: 0,
       series: { copy: [], 'head-copy': [], send: [] }, confusionMatrix: {}, confusionPairs: [], charAccuracy: [],
     });
-    fireEvent.click(screen.getByRole('button', { name: /Retry/i }));
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-    expect(screen.getByText('20')).toBeTruthy();
+    fireEvent.click(within(levelError).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('20')).toBeInTheDocument();
+    expect(levelError).not.toBeInTheDocument();
     getMorseProgress.mockReset();
     getMorseProgress.mockResolvedValue({
       days: 30, kochLevel: 2, kochLevelSet: false, settings: null, totalRounds: 0,
