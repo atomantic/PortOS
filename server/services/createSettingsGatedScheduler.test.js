@@ -12,7 +12,7 @@ vi.mock('./eventScheduler.js', () => ({
   getEvent: () => registeredEvent,
 }));
 
-const { createSyncScheduler } = await import('./createSettingsGatedSyncScheduler.js');
+const { createSyncScheduler } = await import('./createSettingsGatedScheduler.js');
 
 let logs;
 let logSpy;
@@ -196,5 +196,38 @@ describe('createSyncScheduler', () => {
     expect(getLastRunAt).toHaveBeenCalledTimes(1);
     expect(scheduleMock).toHaveBeenCalledTimes(1);
     expect(scheduleMock.mock.calls[0][0].lastRunAt).toBeNull();
+  });
+});
+
+describe('strict settings recovery', () => {
+  it('coalesces failed reads, preserves the job, and applies a recovered disable', async () => {
+    vi.useFakeTimers();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const readSettings = vi.fn(async () => ({ settings: { active: true } }));
+    const { createSettingsGatedScheduler } = await import('./createSettingsGatedScheduler.js');
+    const { reconcile, stop } = createSettingsGatedScheduler({
+      id: 'demo', label: 'Demo', source: 'Demo',
+      readSettings,
+      toRegistration: ({ active }) => active ? { intervalMs: 60_000 } : null,
+      run: vi.fn(),
+    });
+    try {
+      await reconcile();
+      readSettings.mockResolvedValueOnce({ corrupt: true }).mockResolvedValueOnce({ corrupt: true });
+      await reconcile();
+      await reconcile();
+      expect(cancelMock).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(1);
+
+      readSettings.mockResolvedValue({ settings: { active: false } });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(cancelMock).toHaveBeenCalledExactlyOnceWith('demo');
+      expect(scheduleMock).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      stop();
+      vi.useRealTimers();
+      error.mockRestore();
+    }
   });
 });

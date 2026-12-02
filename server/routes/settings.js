@@ -399,7 +399,7 @@ async function reconcileDockerContainmentOnToggle(result) {
 
 // An interval-only Beeper save (no `enabled` flip) used to take effect only
 // at the next process restart: the registered event's `intervalMs` is read
-// once, at `schedule()` time (`createSettingsGatedSyncScheduler.js`), and
+// once, at `schedule()` time (`createSettingsGatedScheduler.js`), and
 // `startBeeperScheduler()` deliberately no-ops once `beeper-sync` is already
 // registered (fork issue #79). `restartBeeperScheduler()` is the fix — cancel
 // and register fresh, which reads `getBeeperSyncConfig()` again and picks up
@@ -666,7 +666,7 @@ const saveSettingsPatch = async (body, slicePatch) => {
     // for the scheduler. Capture that "already registered" state BEFORE
     // reconciling: if this save also changed the interval, the still-
     // registered event is holding the stale `intervalMs`
-    // `createSettingsGatedSyncScheduler.js` locked in at `schedule()` time, so
+    // `createSettingsGatedScheduler.js` locked in at `schedule()` time, so
     // restart explicitly to pick up what was just persisted.
     const { isBeeperSchedulerRegistered } = await import('../services/beeper/beeperScheduler.js');
     const wasSchedulerRegisteredBeforeReconcile = isBeeperSchedulerRegistered();

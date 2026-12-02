@@ -11,13 +11,13 @@
  * Handles catch-up logic for missed runs (max 1 per type)
  */
 
+import { schedule } from './eventScheduler.js';
 import * as storage from './brainStorage.js';
 import { runDailyDigest, runWeeklyReview, TOOL_FREE_REQUIRED } from './brain.js';
 import { getUserTimezone } from './userTimezone.js';
 import { maintenance, isMaintenanceHold } from '../lib/maintenanceAdmission.js';
 import { addLocalDays, getLocalParts, isLocalDay, todayInTimezone } from '../lib/timezone.js';
 
-let schedulerInterval = null;
 let lastCheckTime = null;
 const CHECK_INTERVAL_MS = 60000; // Check every minute
 const FAILURE_COOLDOWN_MS = 30 * 60 * 1000; // 30 minutes cooldown after failure
@@ -204,27 +204,32 @@ async function checkSchedule() {
  * Start the Brain scheduler
  */
 export function startBrainScheduler() {
-  if (schedulerInterval) {
-    console.log('🧠 Scheduler: Already running');
-    return;
-  }
-
   console.log('🧠 Scheduler: Starting Brain scheduler...');
-
-  // Run initial check
   checkSchedule().catch(err => {
     console.error(`🧠 Scheduler: Initial check failed: ${err.message}`);
   });
 
-  // Set up interval
-  schedulerInterval = setInterval(() => {
-    import('./sourceWatches.js').then(({ checkDueSourceWatches }) => checkDueSourceWatches()).catch(err => {
-      console.error(`❌ Source watch scheduler failed: ${err.code ?? err.name}`);
-    });
-    checkSchedule().catch(err => {
-      console.error(`🧠 Scheduler: Check failed: ${err.message}`);
-    });
-  }, CHECK_INTERVAL_MS);
-
+  schedule({
+    id: 'brain-schedule-check',
+    type: 'interval',
+    intervalMs: CHECK_INTERVAL_MS,
+    metadata: { source: 'brainScheduler' },
+    handler: () => {
+      void checkSchedule().catch(err => {
+        console.error(`🧠 Scheduler: Check failed: ${err.message}`);
+      });
+    },
+  });
+  schedule({
+    id: 'brain-source-watch-check',
+    type: 'interval',
+    intervalMs: CHECK_INTERVAL_MS,
+    metadata: { source: 'brainScheduler' },
+    handler: () => {
+      void import('./sourceWatches.js')
+        .then(({ checkDueSourceWatches }) => checkDueSourceWatches())
+        .catch(err => console.error(`❌ Source watch scheduler failed: ${err.code ?? err.name}`));
+    },
+  });
   console.log('🧠 Scheduler: Brain scheduler started');
 }
