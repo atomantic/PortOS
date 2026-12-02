@@ -17,27 +17,6 @@ import { isProcessProvider } from './providerTypes.js';
 import { isHardwareCompatible } from './systemCapabilities.js';
 import { CALLER_MODE_POLICIES } from '../../../server/lib/callerModePolicy.js';
 
-export const TOOL_FREE_LOCAL_TEXT_CAPABILITIES = Object.freeze(['chat', 'completion']);
-
-/**
- * Whether a local model has an authoritative, explicit capability report that
- * excludes native tool use (embedding-only models can't review a diff). Unknown
- * capability state is unsafe for a security scan and returns false, never a
- * model-name heuristic. `capabilitiesByBackend` is the `useLocalModels` shape;
- * object model entries with their own `capabilities` are accepted too.
- */
-const isToolFreeLocalModel = (model, provider, capabilitiesByBackend) => {
-  const id = typeof model === 'string' ? model : model?.id || model?.name;
-  if (typeof id !== 'string' || !id.trim()) return false;
-  const reported = Array.isArray(model?.capabilities)
-    ? model.capabilities
-    : capabilitiesByBackend?.[localBackendForProvider(provider)]?.[id];
-  if (!Array.isArray(reported)) return false;
-  const normalized = reported.map((capability) => String(capability).toLowerCase());
-  return normalized.some((capability) => TOOL_FREE_LOCAL_TEXT_CAPABILITIES.includes(capability))
-    && !normalized.includes('tools');
-};
-
 /** One-shot authoring permits direct APIs or a server-verified tool-free CLI.
  * Never infer CLI support from a command name, and never admit a TUI session.
  */
@@ -89,19 +68,15 @@ export const enforcesPublicReviewPosture = (provider, posture) => {
   return supportsPublicReviewPosture(provider, posture);
 };
 
-/**
- * Selection policy for a pr-reviewer stage. Provider eligibility is server-derived.
- * Model eligibility adds the no-tool capability check only where PortOS can probe
- * it (a LOCAL runtime); a cloud model isn't probeable, so the vendor's enforced
- * argv (`--restricted --tools ''`, `--sandbox read-only`, `--permission-mode
- * plan`) denies tools and every listed model stays selectable.
- */
-export const publicReviewSelectionPolicy = (posture, capabilitiesByBackend = {}) => ({
+/** PR review requires an eligible provider and a listed model on managed local backends. */
+export const publicReviewSelectionPolicy = (posture, installedByBackend = {}) => ({
   provider: (provider) => supportsPublicReviewPosture(provider, posture),
   model: (model, provider) => {
     if (!supportsPublicReviewPosture(provider, posture)) return false;
-    if (posture !== PUBLIC_REVIEW_NO_TOOL_POSTURE || !localBackendForProvider(provider)) return true;
-    return isToolFreeLocalModel(model, provider, capabilitiesByBackend);
+    const backend = localBackendForProvider(provider);
+    if (posture !== PUBLIC_REVIEW_NO_TOOL_POSTURE || !backend) return true;
+    const id = typeof model === 'string' ? model : model?.id;
+    return installedByBackend[backend]?.includes(id) === true;
   },
 });
 

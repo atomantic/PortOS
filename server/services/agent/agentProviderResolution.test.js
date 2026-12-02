@@ -574,6 +574,17 @@ describe('resolveAgentProviderAndModel — public-review stages', () => {
     expect(r.error).toMatch(/no-tool/);
   });
 
+  it.each(['eligibility', 'actions'])('resolves an unpinned PR %s stage on Splash Inkling', async (role) => {
+    const actual = await vi.importActual('./agentModelSelection.js');
+    selectModelForTask.mockImplementation(actual.selectModelForTask);
+    const provider = { id: 'claude-splash-tui', type: 'tui', command: 'claude', splashBacked: true, defaultModel: 'inkling2-mini' };
+    getAllProviders.mockResolvedValue({ providers: [GROK, provider], activeProvider: GROK });
+
+    expect(await resolveAgentProviderAndModel(gateTask({
+      analysisType: 'pr-reviewer', pipeline: { stages: [{ role }], currentStage: 0 },
+    }))).toMatchObject({ ok: true, provider, selectedModel: 'inkling2-mini', modelSelection: { reason: 'provider-default' } });
+  });
+
   it('resolves an unpinned public-review stage on the configured default through the real selector', async () => {
     const actual = await vi.importActual('./agentModelSelection.js');
     selectModelForTask.mockImplementation(actual.selectModelForTask);

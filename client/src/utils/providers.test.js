@@ -864,32 +864,6 @@ describe('localBackendForProvider', () => {
   });
 });
 
-describe('no-tool public-review model eligibility', () => {
-  const ollama = { id: 'ollama', type: 'api', endpoint: 'http://localhost:11434/v1', enabled: true, publicReviewSupported: true };
-
-  it('requires an authoritative text capability report and rejects tool or embedding models', () => {
-    const capabilities = {
-      ollama: {
-        'safe-model': ['chat'],
-        'completion-model': ['completion'],
-        'agent-model': ['chat', 'tools'],
-        'embedding-model': ['embedding'],
-        'empty-model': [],
-      },
-    };
-    const isToolFreeLocalModel = (model, provider, caps) =>
-      publicReviewSelectionPolicy(PUBLIC_REVIEW_NO_TOOL_POSTURE, caps).model(model, provider);
-    expect(isToolFreeLocalModel('safe-model', ollama, capabilities)).toBe(true);
-    expect(isToolFreeLocalModel('completion-model', ollama, capabilities)).toBe(true);
-    expect(isToolFreeLocalModel('embedding-model', ollama, capabilities)).toBe(false);
-    expect(isToolFreeLocalModel('empty-model', ollama, capabilities)).toBe(false);
-    expect(isToolFreeLocalModel('agent-model', ollama, capabilities)).toBe(false);
-    expect(isToolFreeLocalModel('unknown-model', ollama, capabilities)).toBe(false);
-    expect(isToolFreeLocalModel({ id: 'safe-object', capabilities: ['chat'] }, ollama, {})).toBe(true);
-    expect(isToolFreeLocalModel({ id: 'tool-object', capabilities: ['chat', 'tools'] }, ollama, {})).toBe(false);
-  });
-});
-
 describe('modelCapabilityInfo', () => {
   const ollama = { id: 'ollama', name: 'Ollama', endpoint: 'http://localhost:11434/v1' };
 
@@ -1261,7 +1235,7 @@ describe('publicReviewSelectionPolicy', () => {
     publicReviewPostures: ['no-tool'],
   };
   const GROK = { id: 'grok-cli', type: 'cli', command: 'grok', publicReviewPostures: ['no-tool', 'sandboxed-actions'] };
-  const CAPS = { ollama: { 'safe-model': ['chat'], 'tool-model': ['chat', 'tools'] } };
+  const INSTALLED = { ollama: ['safe-model', 'tool-model'] };
 
   it('reads eligibility from the server-published postures, not a vendor list', () => {
     expect(supportsPublicReviewPosture(GROK, PUBLIC_REVIEW_ACTIONS_POSTURE)).toBe(true);
@@ -1275,19 +1249,16 @@ describe('publicReviewSelectionPolicy', () => {
     expect(supportsPublicReviewPosture({ id: 'legacy' }, PUBLIC_REVIEW_NO_TOOL_POSTURE)).toBe(false);
   });
 
-  // The probe only exists for a local runtime; a cloud model is held tool-free
-  // by the provider's own enforced argv, so filtering it out would leave the
-  // picker empty on an install with no local backend.
-  it('applies the no-tool capability probe to a local model only', () => {
-    const policy = publicReviewSelectionPolicy(PUBLIC_REVIEW_NO_TOOL_POSTURE, CAPS);
+  it('offers installed local models regardless of tool capability', () => {
+    const policy = publicReviewSelectionPolicy(PUBLIC_REVIEW_NO_TOOL_POSTURE, INSTALLED);
     expect(policy.model('safe-model', LOCAL_CLAUDE)).toBe(true);
-    expect(policy.model('tool-model', LOCAL_CLAUDE)).toBe(false);
-    expect(policy.model('unprobed-model', LOCAL_CLAUDE)).toBe(false);
+    expect(policy.model({ id: 'tool-model', capabilities: ['chat', 'tools'] }, LOCAL_CLAUDE)).toBe(true);
+    expect(policy.model('unlisted-model', LOCAL_CLAUDE)).toBe(false);
     expect(policy.model('grok-4', GROK)).toBe(true);
   });
 
   it('never accepts a model on a provider that cannot enforce the posture', () => {
-    const policy = publicReviewSelectionPolicy(PUBLIC_REVIEW_ACTIONS_POSTURE, CAPS);
+    const policy = publicReviewSelectionPolicy(PUBLIC_REVIEW_ACTIONS_POSTURE);
     expect(policy.provider(LOCAL_CLAUDE)).toBe(false);
     expect(policy.model('safe-model', LOCAL_CLAUDE)).toBe(false);
     expect(policy.model('grok-4', GROK)).toBe(true);

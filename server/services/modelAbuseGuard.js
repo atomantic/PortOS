@@ -33,7 +33,6 @@ import {
   MODEL_ABUSE_GUARD_REQUIRED_FILES,
   MODEL_ABUSE_GUARD_TIMEOUT_MS,
   detectDeterministicModelAbuseSignals,
-  hasToolFreeTextCapability,
   isSha256Hex,
   modelAbuseGuardStageReadiness,
   normalizeEligibilityFacts,
@@ -43,6 +42,7 @@ import {
 import { findCachedRepoFiles, getHfCacheRoot } from '../lib/hfCache.js';
 import { diagnosePythonRuntimeText } from '../lib/pythonRuntimeDiagnosis.js';
 import { localRuntimeForProvider } from '../lib/localProviderRuntime.js';
+import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
 import { publicReviewProviderBlock, PUBLIC_REVIEW_NO_TOOL_POSTURE } from '../lib/provider/providerVendors.js';
 import { withSpawnCwdEnv } from '../lib/spawnCwd.js';
 import { detectVenvBasePythonSync, createVenv, installLockedRuntime } from '../lib/pythonSetup.js';
@@ -52,8 +52,7 @@ import { safeChildProcessOptions } from '../lib/processEnv.js';
 import { PUBLIC_REVIEW_INPUT_FILENAME, PUBLIC_REVIEW_PATCH_DIRNAME } from '../lib/agent/agentScratchPaths.js';
 import { downloadHfRepo } from './hfDownload.js';
 import { getHfToken } from './hfToken.js';
-import { listModels } from './localLlm.js';
-import * as ollamaManager from './ollamaManager.js';
+import { listManagedBackendModels } from './localLlm.js';
 
 const execFileAsync = promisify(execFile);
 const IS_WIN = platform() === 'win32';
@@ -129,64 +128,34 @@ function normalizePublicReviewInputs(pullRequests) {
 }
 
 /**
- * Revalidate a public-review stage's provider + model at spawn time.
- *
- * The picker is only a convenience boundary: schedules and API payloads can
- * be edited without the browser. A public-content stage therefore cannot rely
- * on a provider/model choice that was previously accepted by the UI.
- *
- * Two independent controls apply, and which one is authoritative depends on
- * where the model runs:
- *
- *  - Every provider must carry a maintained vendor recipe for the requested
- *    posture. That argv (codex `--sandbox read-only`, grok
- *    `--permission-mode plan --disallowed-tools <every built-in>`, claude
- *    `--restricted --tools ''`, …)
- *    is what actually denies tools to a CLOUD model, which PortOS cannot probe.
- *  - A LOCAL runtime can be probed, so it gets the stricter check it always
- *    had: the model must be installed and its authoritative capability report
- *    must contain no `tools` entry. Unknown or unprobeable state fails closed.
- *
- * A model id is required only where PortOS picks one. Vendors that select
- * their own model (grok, antigravity) legitimately run with no `--model` pin.
+ * Revalidate the provider recipe and local model availability at spawn time.
+ * The maintained recipe denies tools for both local and cloud models. A live
+ * local listing checks that the selected model can actually be used.
  */
 export async function validatePublicReviewModel({ provider, model, posture = PUBLIC_REVIEW_NO_TOOL_POSTURE } = {}) {
-  // Reuse the gate's own descriptor rather than re-deriving it. This takes a
-  // `posture` but hardcoded the NO-TOOL category, so a sandboxed-actions
-  // failure reported `public-review-provider-unsupported` for every provider.
-  // Latent today (the one caller passes the no-tool literal), but it fails
-  // closed with a plausible-looking wrong code, which is harder to diagnose
-  // than the outage #5866 fixed.
   const postureBlock = publicReviewProviderBlock(provider, posture);
   if (postureBlock) return publicReviewModelFailure(postureBlock.category);
   const modelId = typeof model === 'string' ? model.trim() : '';
   const runtime = localRuntimeForProvider(provider);
   if (!runtime) return { ok: true, model: modelId || null, runtime: null };
 
-  // Local runtimes are probeable, so the capability report is authoritative
-  // and a model id is mandatory — there is no server-side default to fall back
-  // to for an Ollama/LM Studio wrapper.
-  if (!modelId) return publicReviewModelFailure('public-review-model-required');
-  if (runtime.kind !== 'ollama') {
+  const selectedModel = modelId || (typeof provider.defaultModel === 'string' ? provider.defaultModel.trim() : '');
+  if (!selectedModel) return publicReviewModelFailure('public-review-model-required');
+
+  let listedIds;
+  if (runtime.kind === 'ollama') {
+    const { models, error } = await listManagedBackendModels(runtime.kind, true);
+    if (!error) listedIds = models?.map((installed) => installed.id);
+  } else if (runtime.kind === 'splash') {
+    const { models } = await probeOpenAiModels(runtime.endpoint, { apiKey: provider.apiKey, allowRedirects: false });
+    listedIds = models;
+  } else {
     return publicReviewModelFailure('public-review-runtime-unsupported');
   }
 
-  const installedModels = await listModels(runtime.kind, true).catch(() => null);
-  if (!Array.isArray(installedModels)) {
-    return publicReviewModelFailure('public-review-model-catalog-unavailable');
-  }
-  if (!installedModels.some((installed) => installed?.id === modelId)) {
-    return publicReviewModelFailure('public-review-model-not-installed');
-  }
-
-  // `listModels` normalizes the catalog for presentation, but Ollama's
-  // authoritative native capability vocabulary comes from `/api/show`.
-  // Treat a failed or empty probe as unknown and fail closed.
-  const capabilities = await ollamaManager.getModelCapabilities(modelId).catch(() => null);
-  if (!hasToolFreeTextCapability(capabilities)) {
-    return publicReviewModelFailure('public-review-model-not-tool-free');
-  }
-  return { ok: true, model: modelId, runtime: runtime.kind };
+  if (!Array.isArray(listedIds)) return publicReviewModelFailure('public-review-model-catalog-unavailable');
+  if (!listedIds.includes(selectedModel)) return publicReviewModelFailure('public-review-model-not-installed');
+  return { ok: true, model: selectedModel, runtime: runtime.kind };
 }
 
 /**
