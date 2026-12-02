@@ -18,5 +18,11 @@ describe('loadPostHistory', () => {
     expect(history).toEqual({ sessions: [], training: [] });
     expect(listPostSessions).toHaveBeenCalledTimes(1);
     expect(listStoredTrainingEntries).toHaveBeenCalledTimes(1);
+
+    listPostSessions.mockResolvedValueOnce([{ id: 'example-run-1', startedAt: '2026-12-02T12:00:00.000Z' }]);
+    const nextRequest = await loadPostHistory();
+    expect(nextRequest.sessions).toHaveLength(1);
+    expect(listPostSessions).toHaveBeenCalledTimes(2);
+    expect(listStoredTrainingEntries).toHaveBeenCalledTimes(2);
   });
 });

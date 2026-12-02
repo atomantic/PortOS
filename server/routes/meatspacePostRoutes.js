@@ -323,7 +323,6 @@ router.post('/post/rhetoric/evaluate', asyncHandler(async (req, res) => {
  * decide whether to prompt the user for a cache-fill (0 cached = cold).
  */
 router.get('/post/drill-cache/status', asyncHandler(async (req, res) => {
-  await loadPostHistory();
   res.json(getCacheStats());
 }));
 
@@ -401,7 +400,6 @@ router.get('/post/morse/progress', asyncHandler(async (req, res) => {
   const { days: queryDays } = validateRequest(postDaysQuerySchema, req.query);
   const rawDays = queryDays != null ? parseInt(queryDays, 10) : 30;
   const days = Number.isNaN(rawDays) ? 30 : rawDays > 0 ? Math.min(rawDays, 365) : 0;
-  await loadPostHistory();
   const progress = await morseService.getMorseProgress(days);
   res.json(progress);
 }));

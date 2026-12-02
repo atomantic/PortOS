@@ -16,7 +16,6 @@ import {
   MASTERY_TARGET_ACCURACY,
 } from './meatspacePostMemory.js';
 import { applySessionToReviewSchedule, getRetentionReport } from './meatspacePostReview.js';
-import { getAllTrainingEntries } from '../postTrainingLogStore.js';
 import {
   computeUnifiedStreak,
   recordDayKey,
@@ -89,13 +88,14 @@ export async function getAppliedNumeracyProgress(history) {
  * Returns opaque skill descriptors the review scheduler upserts + schedules.
  */
 export async function getMasteredSkills(history) {
+  const postHistory = history ?? await loadPostHistory();
   const skills = [];
 
   const [mul, powers, cog, numeracy] = await Promise.all([
-    getMultiplicationProgress(history),
-    getPowersProgress(history),
-    getCognitiveProgress(history),
-    getAppliedNumeracyProgress(history),
+    getMultiplicationProgress(postHistory),
+    getPowersProgress(postHistory),
+    getCognitiveProgress(postHistory),
+    getAppliedNumeracyProgress(postHistory),
   ]);
   for (const rung of mul.levels || []) {
     if (rung.mastered && rung.level < mul.level) {
@@ -275,13 +275,14 @@ function finalizeMetricSeries(map) {
  * fallback for legacy sessions.
  */
 export async function getPostProgress({ days = 90, history } = {}) {
+  const postHistory = history ?? await loadPostHistory();
   const atDate = new Date();
   const timezone = await getUserTimezone();
   const todayStr = todayInTimezone(timezone, atDate);
   const window = Number.isFinite(days) && days > 0 ? Math.min(days, 365) : 0;
 
-  const allSessions = history?.sessions ?? await getPostSessions();
-  const allTraining = history?.training ?? await getAllTrainingEntries();
+  const allSessions = postHistory.sessions;
+  const allTraining = postHistory.training;
 
   // Unified streak is computed over ALL history, independent of the window.
   const streak = computeUnifiedStreak(allSessions, allTraining, todayStr, timezone);
@@ -397,8 +398,8 @@ export async function getPostProgress({ days = 90, history } = {}) {
   // memory mastery/due. Cognitive entries retain every exact-rung measure used
   // to promote or hold so the Progress UI can explain the decision.
   const [mulProgress, cognitiveProgress, memoryItems, dueItems, reviews] = await Promise.all([
-    getMultiplicationProgress(history),
-    getCognitiveProgress(history),
+    getMultiplicationProgress(postHistory),
+    getCognitiveProgress(postHistory),
     getMemoryItems(),
     getDueMemoryItems(),
     getRetentionReport(new Date()),
@@ -675,9 +676,10 @@ export async function getCognitiveLevelStats(type, windowDays = COGNITIVE_MASTER
  * Keyed by drill type (`{ 'n-back': {...}, 'digit-span': {...}, … }`).
  */
 export async function getCognitiveProgress(history) {
+  const postHistory = history ?? await loadPostHistory();
   const out = {};
   for (const type of COGNITIVE_LADDER_TYPES) {
-    const { stats, floorLevel } = await getCognitiveLevelStats(type, COGNITIVE_MASTERY_DEFAULTS.windowDays, history);
+    const { stats, floorLevel } = await getCognitiveLevelStats(type, COGNITIVE_MASTERY_DEFAULTS.windowDays, postHistory);
     out[type] = resolveCognitiveProgression(type, stats, floorLevel);
   }
   return out;

@@ -10,6 +10,12 @@ vi.mock('../services/meatspace/meatspacePostMorse.js', () => ({
   getMorseProgress: vi.fn(),
   setKochLevel: vi.fn(),
 }));
+const historyReads = vi.hoisted(() => ({ scored: 0, attempts: 0 }));
+vi.mock('../services/postRunStore.js', () => ({
+  listPostSessions: vi.fn(async () => { historyReads.scored += 1; return []; }),
+  listStoredTrainingEntries: vi.fn(async () => { historyReads.attempts += 1; return []; }),
+  getStoredPostSession: vi.fn(),
+}));
 
 import * as morseService from '../services/meatspace/meatspacePostMorse.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
@@ -28,6 +34,8 @@ describe('POST /api/meatspace/post/morse/rounds', () => {
   beforeEach(() => {
     app = makeApp();
     vi.clearAllMocks();
+    historyReads.scored = 0;
+    historyReads.attempts = 0;
     morseService.appendMorseRound.mockResolvedValue({ id: 'r1', accuracy: 50 });
   });
 
@@ -86,6 +94,8 @@ describe('GET /api/meatspace/post/morse/progress', () => {
   beforeEach(() => {
     app = makeApp();
     vi.clearAllMocks();
+    historyReads.scored = 0;
+    historyReads.attempts = 0;
     morseService.getMorseProgress.mockResolvedValue({ days: 30, kochLevel: 2, totalRounds: 0 });
   });
 
@@ -93,6 +103,7 @@ describe('GET /api/meatspace/post/morse/progress', () => {
     const r = await request(app).get('/api/meatspace/post/morse/progress');
     expect(r.status).toBe(200);
     expect(morseService.getMorseProgress).toHaveBeenCalledWith(30);
+    expect(historyReads).toEqual({ scored: 0, attempts: 0 });
   });
 
   it('400s on a repeated days key and never reads progress', async () => {
