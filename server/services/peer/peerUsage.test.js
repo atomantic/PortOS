@@ -26,13 +26,13 @@ vi.mock('../userTimezone.js', () => ({
 }));
 
 let localUsage;
-vi.mock('../usage.js', async () => {
-  const actual = await vi.importActual('../usage.js');
+vi.mock('../usage/usage.js', async () => {
+  const actual = await vi.importActual('../usage/usage.js');
   return { ...actual, getUsage: () => localUsage };
 });
 
 const { getUserTimezone } = await import('../userTimezone.js');
-const { buildUsageDigest, buildUsageReport } = await import('../usage.js');
+const { buildUsageDigest, buildUsageReport } = await import('../usage/usage.js');
 const { familyForProviderId } = await import('../../lib/provider/providerFamilies.js');
 const {
   getUsageSnapshot,

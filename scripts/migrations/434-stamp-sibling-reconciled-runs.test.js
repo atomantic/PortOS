@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import migration from './434-stamp-sibling-reconciled-runs.js';
-import { scanHistoricalUsage } from '../../server/services/usageBackfillWorker.js';
+import { scanHistoricalUsage } from '../../server/services/usage/usageBackfillWorker.js';
 
 let rootDir;
 let runsDir;

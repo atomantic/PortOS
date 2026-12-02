@@ -18,7 +18,7 @@ vi.mock('./memoryEmbeddings.js', () => ({
   estimateTokens: text => Math.ceil(text.length / 4),
   generateQueryEmbedding: vi.fn(),
 }));
-vi.mock('../usage.js', () => ({ recordSession: async () => {} }));
+vi.mock('../usage/usage.js', () => ({ recordSession: async () => {} }));
 vi.mock('../agent/agentRunEventLog.js', () => ({ appendRunEvent: async () => {} }));
 
 const { PATHS } = await import('../../lib/fileUtils.js');

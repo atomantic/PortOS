@@ -45,7 +45,7 @@ import { USAGE_COUNT_FIELDS } from '../../lib/usageFields.js';
 import { familyForProvider, familyLabel, PROVIDER_FAMILY_IDS } from '../../lib/provider/providerFamilies.js';
 import { sanitizeQuotaCards } from '../../lib/fleetQuotas.js';
 import { resolveEffectiveCategories } from '../../lib/instanceSyncCategories.js';
-import { buildUsageDigest, buildUsageReport, getUsage, providerVolumeSinceBlock, USAGE_FILE } from '../usage.js';
+import { buildUsageDigest, buildUsageReport, getUsage, providerVolumeSinceBlock, USAGE_FILE } from '../usage/usage.js';
 import { getChangeToken } from '../changeToken.js';
 import { readLocalQuotaCards, PROVIDER_QUOTAS_FILE } from '../provider/providerQuotaShare.js';
 import { isNonBlankStr } from '../../lib/textUtils.js';

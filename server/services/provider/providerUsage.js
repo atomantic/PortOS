@@ -21,7 +21,7 @@ import { getImageGenQuota, IMAGE_GEN_FAMILY, isQuotaTrackedImageMode } from '../
 import { mergeFleetQuotaCards } from '../../lib/fleetQuotas.js';
 import { getFleetQuotaEntries } from '../peer/peerUsage.js';
 import { readLocalQuotaCards, recordLocalQuotaCards } from './providerQuotaShare.js';
-import { getApiBilledInstanceIds } from '../usageFleetBilling.js';
+import { getApiBilledInstanceIds } from '../usage/usageFleetBilling.js';
 import { enabledCloudImageModes } from '../imageGen/modes.js';
 
 /**

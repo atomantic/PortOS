@@ -38,7 +38,7 @@ vi.mock('./appProcessStatus.js', () => ({
     return processes.map(p => ({ ...p, expectedExit: names.has(p?.name) }));
   })
 }));
-vi.mock('./usage.js', () => ({ getUsage: vi.fn(() => ({ dailyActivity: {} })) }));
+vi.mock('./usage/usage.js', () => ({ getUsage: vi.fn(() => ({ dailyActivity: {} })) }));
 vi.mock('./tribe.js', () => ({ getCareSummary: vi.fn(async () => ({ overdueCount: 0, overdue: [] })) }));
 vi.mock('./tribeOutreach.js', () => ({ findUnansweredTribeThreads: vi.fn(async () => []) }));
 // Saturated resources remain telemetry, not an alert.
@@ -53,7 +53,7 @@ vi.mock('os', async original => {
 import { generateNonProductAlerts, resolveHealthAlert } from './proactiveAlertSources.js';
 import { clearJlistCache, listProcesses } from './pm2.js';
 import { getPerformanceSummary } from './taskLearning.js';
-import { getUsage } from './usage.js';
+import { getUsage } from './usage/usage.js';
 
 const processAlerts = async () => {
   const alerts = await generateNonProductAlerts();

@@ -396,7 +396,7 @@ async function markProviderUnavailableFromError(failed, errorMessage, runnerAnal
     // signal — recorded even when the provider is already benched (a repeated
     // refusal refreshes "since last block"). Transient 429 retries never reach
     // this branch: they classify as `rate-limit`, not `usage-limit`.
-    await import('../usage.js')
+    await import('../usage/usage.js')
       .then(({ recordLimitBlock }) => recordLimitBlock({
         providerId: failed.id,
         model: runModel,

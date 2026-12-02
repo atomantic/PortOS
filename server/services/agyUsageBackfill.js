@@ -17,7 +17,7 @@ import {
   planAgyUsageRepair,
   summarizeAgyRepairAdditions,
 } from './agyUsageRepair.js';
-import { addDatedUsageBatch, backupUsageRepairLedger, loadUsage, readUsageRepairLedger } from './usage.js';
+import { addDatedUsageBatch, backupUsageRepairLedger, loadUsage, readUsageRepairLedger } from './usage/usage.js';
 
 const faultLabel = (err) => {
   if (err?.code) return String(err.code);

@@ -19,6 +19,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `github/` | GitHub client and accounts, notifications, and notification-driven workflows. |
 | `privacy/` | Privacy Center vault, subjects, brokers, erasure and opt-out workflows, and prompt scrubbing. |
 | `memory/` | Memory backends, embedding and retrieval, classification and summarization, and federation and purge workflows. |
+| `usage/` | Usage accounting, reconciliation, backfill, retention, and fleet billing. |
 | `agent/`, `cos/` | CoS agent lifecycle, spawning state and the Chief-of-Staff task/tool services. |
 | `musicVideo/`, `videoGen/`, `imageGen/`, `audioGen/`, `film/`, `videoTimeline/` | Media generation and music-video render pipelines. |
 | `pipeline/`, `storyboards/`, `writersRoom/`, `creativeDirector/`, `fableLoom/` | Story and creative production workflows. |

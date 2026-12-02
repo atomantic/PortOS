@@ -40,7 +40,7 @@ export function agyUsageProviderIdFromList(providers) {
 }
 
 async function record(day, recordData, repairId) {
-  const { addDatedUsage } = await import('./usage.js');
+  const { addDatedUsage } = await import('./usage/usage.js');
   await addDatedUsage(day, recordData, { repairId, flush: true });
 }
 

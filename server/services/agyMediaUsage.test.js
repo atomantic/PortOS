@@ -3,7 +3,7 @@ import { AGY_IMAGEGEN_IMAGE_MODEL } from '../lib/imageGenCapabilities.js';
 import { agyUsageProviderIdFromList, recordAgyImageUsage } from './agyMediaUsage.js';
 
 const mockAddDatedUsage = vi.fn(async () => true);
-vi.mock('./usage.js', () => ({
+vi.mock('./usage/usage.js', () => ({
   addDatedUsage: (...args) => mockAddDatedUsage(...args),
 }));
 

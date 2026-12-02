@@ -144,11 +144,11 @@ export const JSON_WRITEBACK_EXCEPTIONS = [
     "reason": "Authoritative rebuild: activity rows rebuild the complete chronotype histogram without retaining previous fields."
   },
   {
-    "key": "usageBackfill.js :: correction . metadataPath",
+    "key": "usage/usageBackfill.js :: correction . metadataPath",
     "reason": "No failed-read write-back: null metadata skips this correction, preserving bytes for repair and retry."
   },
   {
-    "key": "usageReconciler.js :: metadataPath",
+    "key": "usage/usageReconciler.js :: metadataPath",
     "reason": "No failed-read write-back: null metadata skips marker persistence; accounting is owned by the usage ledger."
   },
   {

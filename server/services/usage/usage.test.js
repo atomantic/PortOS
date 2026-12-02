@@ -12,7 +12,7 @@ vi.mock('fs/promises', () => ({
   writeFile: vi.fn().mockResolvedValue(undefined)
 }));
 
-vi.mock('../lib/fileUtils.js', () => ({
+vi.mock('../../lib/fileUtils.js', () => ({
 tryReadFile: vi.fn().mockResolvedValue(null),
   ensureDir: vi.fn().mockResolvedValue(undefined),
   atomicWrite: vi.fn().mockResolvedValue(undefined),
@@ -20,12 +20,12 @@ tryReadFile: vi.fn().mockResolvedValue(null),
   readJSONFile: vi.fn()
 }));
 
-vi.mock('./userTimezone.js', () => ({
+vi.mock('../userTimezone.js', () => ({
   getUserTimezone: vi.fn().mockResolvedValue('UTC')
 }));
 
-import { atomicWrite, readJSONFile } from '../lib/fileUtils.js';
-import { getUserTimezone } from './userTimezone.js';
+import { atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
+import { getUserTimezone } from '../userTimezone.js';
 import {
   applyHistoricalUsageCorrections,
   buildUsageDigest,

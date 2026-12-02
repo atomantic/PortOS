@@ -14,8 +14,8 @@ vi.mock('../../lib/backupSnapshotBoundary.js', async importOriginal => {
   const actual = await importOriginal();
   return { ...actual, withBackupAssetPublication: work => bypass ? work() : actual.withBackupAssetPublication(work) };
 });
-vi.mock('../usage.js', () => ({ recordSession: async () => {} }));
-vi.mock('../usageReconciler.js', () => ({ recordCompletedRunUsage: () => {} }));
+vi.mock('../usage/usage.js', () => ({ recordSession: async () => {} }));
+vi.mock('../usage/usageReconciler.js', () => ({ recordCompletedRunUsage: () => {} }));
 vi.mock('./agentRunEventLog.js', () => ({ appendRunEvent: async () => {} }));
 vi.mock('../../lib/gitCommitProbe.js', () => ({ committedDuringRun: async () => false }));
 const { PATHS } = await import('../../lib/fileUtils.js');

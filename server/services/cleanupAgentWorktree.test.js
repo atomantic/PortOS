@@ -88,7 +88,7 @@ vi.mock('./provider/providers.js', () => ({
   getAllProviders: vi.fn(() => [])
 }));
 
-vi.mock('./usage.js', () => ({
+vi.mock('./usage/usage.js', () => ({
   recordSession: vi.fn()
 }));
 

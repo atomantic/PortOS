@@ -8,7 +8,7 @@ import { conflictJournalStore } from '../../lib/conflictJournal.js';
 import { setUserCatalogTypes } from '../../lib/catalog/catalogTypes.js';
 import { runMigrations } from '../../../scripts/run-migrations.js';
 import { runDatabasePhase, gateOnDatabase, runDbAndCatalogMigrations, warmMandatoryStores } from '../bootstrapSequence.js';
-import { loadUsage } from '../usage.js';
+import { loadUsage } from '../usage/usage.js';
 import { markCosAgentMigrationsSettled } from '../cos/cosState.js';
 import { readUserTypes as readUserTypeSlice } from '../catalogUserTypes/store.js';
 import { reconcileStackerNewsSchedulers } from '../stackerNewsScheduler.js';

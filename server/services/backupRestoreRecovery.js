@@ -170,7 +170,7 @@ export async function repairCommittedRestore(record) {
     await ensureSchema({ force: true });
     const { runDbMigrations } = await import('../scripts/run-db-migrations.js');
     await runDbMigrations();
-    const { reloadRestoredUsageLedger } = await import('./usage.js');
+    const { reloadRestoredUsageLedger } = await import('./usage/usage.js');
     await reloadRestoredUsageLedger();
   })().then(() => null, (err) => err);
   if (reconciliationError) {

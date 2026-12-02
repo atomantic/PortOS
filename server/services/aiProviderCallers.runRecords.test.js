@@ -37,7 +37,7 @@ vi.mock('./provider/providerExecutionReadiness.js', () => ({
   ensureManagedRuntimeReady: async () => ({ success: true }),
   ensureProviderReadyForExecution: async () => ({ success: true }),
 }));
-vi.mock('./usage.js', async (importOriginal) => ({
+vi.mock('./usage/usage.js', async (importOriginal) => ({
   ...await importOriginal(),
   recordSession: shared.recordSession,
   recordRunUsage: shared.recordRunUsage,

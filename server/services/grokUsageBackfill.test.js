@@ -7,7 +7,7 @@ const ledger = vi.hoisted(() => ({ grokRepairIds: [] }));
 const written = vi.hoisted(() => []);
 const paths = vi.hoisted(() => ({ data: '' }));
 
-vi.mock('./usage.js', async (importOriginal) => ({
+vi.mock('./usage/usage.js', async (importOriginal) => ({
   ...await importOriginal(),
   loadUsage: vi.fn(async () => ledger),
   addDatedUsageBatch: vi.fn(async additions => additions.filter(item => {
@@ -24,7 +24,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => ({
 }));
 
 const { applyGrokUsageRepair, planGrokUsageRepairFromDisk } = await import('./grokUsageBackfill.js');
-const { addDatedUsageBatch } = await import('./usage.js');
+const { addDatedUsageBatch } = await import('./usage/usage.js');
 
 let home;
 let dataDir;

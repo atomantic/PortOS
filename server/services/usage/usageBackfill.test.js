@@ -1,9 +1,9 @@
 import { usageBackfillEvents } from './usageBackfillEvents.js';
 import { EventEmitter } from 'events';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../lib/hostShutdown.js';
+import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../../lib/hostShutdown.js';
 
-vi.mock('../lib/fileUtils.js', () => ({
+vi.mock('../../lib/fileUtils.js', () => ({
   atomicWrite: vi.fn(),
   PATHS: { runs: '/example/runs' },
   readJSONFile: vi.fn().mockResolvedValue(null)
@@ -18,25 +18,25 @@ vi.mock('./usage.js', () => ({
   getSiblingReconciledUsageRunIds: vi.fn().mockReturnValue(['run-siblings-done'])
 }));
 
-vi.mock('./provider/providers.js', () => ({
+vi.mock('../provider/providers.js', () => ({
   listProviders: vi.fn().mockResolvedValue([
     { id: 'grok-cli', type: 'cli', command: 'grok', enabled: true, defaultModel: 'example-grok-model' }
   ])
 }));
 
-vi.mock('./grokUsageBackfill.js', () => ({
+vi.mock('../grokUsageBackfill.js', () => ({
   applyGrokUsageRepair: vi.fn(async () => ({
     added: 0, turns: 0, images: 0, videos: 0, backedUp: false, note: null, backupDir: null,
   })),
 }));
 
-vi.mock('./agyUsageBackfill.js', () => ({
+vi.mock('../agyUsageBackfill.js', () => ({
   applyAgyUsageRepair: vi.fn(async () => ({
     added: 0, images: 0, backedUp: false, note: null, backupDir: null,
   })),
 }));
 
-vi.mock('./codexSpeedRepair.js', () => ({
+vi.mock('../codexSpeedRepair.js', () => ({
   applyCodexSpeedRepair: vi.fn(async () => ({
     added: 0, sessions: 0, backedUp: false, note: null, backupDir: '/tmp/codex-speed-backup',
   })),
@@ -48,10 +48,10 @@ const {
   startHistoricalUsageBackfill,
   stopHistoricalUsageBackfill
 } = await import('./usageBackfill.js');
-const { applyGrokUsageRepair } = await import('./grokUsageBackfill.js');
-const { applyAgyUsageRepair } = await import('./agyUsageBackfill.js');
-const { applyCodexSpeedRepair } = await import('./codexSpeedRepair.js');
-const { listProviders } = await import('./provider/providers.js');
+const { applyGrokUsageRepair } = await import('../grokUsageBackfill.js');
+const { applyAgyUsageRepair } = await import('../agyUsageBackfill.js');
+const { applyCodexSpeedRepair } = await import('../codexSpeedRepair.js');
+const { listProviders } = await import('../provider/providers.js');
 
 class FakeWorker extends EventEmitter {
   static instances = [];

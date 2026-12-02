@@ -40,7 +40,7 @@ import { fineTuningEvents } from './voice/fineTuningEvents.js';
 import { videoGenEvents } from './videoGen/events.js';
 import { audioGenEvents } from './audioGen/events.js';
 import { aiStatusEvents } from './aiStatusEvents.js';
-import { usageBackfillEvents } from './usageBackfillEvents.js';
+import { usageBackfillEvents } from './usage/usageBackfillEvents.js';
 import { eidoverseWorldEvents } from './eidoverse/eidoverseWorldEvents.js';
 import { jevEvents } from './jevEvents.js';
 import { layaMlxEvents } from './layaMlxEvents.js';

@@ -1,15 +1,15 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdir, readFile, rename, writeFile, rm } from 'fs/promises';
 import { join } from 'path';
-import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
+import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
 vi.mock('fs/promises', async (original) => {
   const actual = await original();
   return { ...actual, rename: vi.fn(actual.rename) };
 });
 const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-usage-commit-' });
-vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
-const { PATHS } = await import('../lib/fileUtils.js');
+vi.mock('../../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../../lib/fileUtils.js')));
+const { PATHS } = await import('../../lib/fileUtils.js');
 const {
   USAGE_FILE, getUsage, loadUsage, resetUsage, recordSession, recordRunUsage, addDatedUsageBatch, flushPendingUsageWrites,
   applyHistoricalUsageCorrections, getReconciledUsageRunIds, getRecentCodexUsageClaims, buildUsageDigest

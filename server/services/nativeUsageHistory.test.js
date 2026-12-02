@@ -265,7 +265,7 @@ describe('native usage history', () => {
     vi.setSystemTime(NOW);
     await write(join(home, '.codex', 'sessions', '2026', '07', '18', 'rollout-a.jsonl'), codexRollout('session-a'));
     await history.refreshNativeUsageHistory({ home, force: true });
-    const { buildUsageReport } = await import('./usage.js');
+    const { buildUsageReport } = await import('./usage/usage.js');
     const providers = [{ id: 'codex', name: 'Codex', type: 'cli', command: 'codex', defaultModel: 'example-codex' }];
     const bucket = (tokensIn, tokensOut, source, estimated) => ({ messages: 1, tokensIn, tokensOut, cacheReadTokens: 0, cacheWriteTokens: 0, source, ...(estimated ? { estimated } : {}) });
     const ledger = {

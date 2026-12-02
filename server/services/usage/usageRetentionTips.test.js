@@ -4,7 +4,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 const store = vi.hoisted(() => ({ settings: {} }));
-vi.mock('./settings.js', () => ({
+vi.mock('../settings.js', () => ({
   getSettings: vi.fn(async () => store.settings),
   updateSettingsWith: vi.fn(async (mutate) => { store.settings = await mutate(store.settings); return store.settings; }),
 }));

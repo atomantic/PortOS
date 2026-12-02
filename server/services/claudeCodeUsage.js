@@ -9,7 +9,7 @@ import { createStaleWhileRevalidate, WAIT } from '../lib/staleWhileRevalidate.js
  * Claude Code SUBSCRIPTION usage — the plan rate-limit numbers surfaced by the
  * `/usage` slash command (session %, weekly %, per-model weekly %, reset times).
  *
- * This is DISTINCT from `server/services/usage.js`, which is PortOS's own
+ * This is DISTINCT from `server/services/usage/usage.js`, which is PortOS's own
  * accounting of AI-toolkit provider runs. Here we shell out to the Claude Code
  * CLI in print mode and parse its human-readable `/usage` output into JSON:
  *

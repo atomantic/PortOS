@@ -22,8 +22,8 @@ import { runPreRouteSequence, initCosAfterSpawner, gateStepsForSmokeBoot } from 
 import { bindLocalLlmIo, ensureBackendProvider, getBackend as getLocalLlmBackend } from '../localLlm.js';
 import { ensureRunning as ensureOllamaRunning } from '../ollamaManager.js';
 import { ensureProviderReadyForExecution } from '../provider/providerExecutionReadiness.js';
-import { recordSession } from '../usage.js';
-import { recordCompletedRunUsage } from '../usageReconciler.js';
+import { recordSession } from '../usage/usage.js';
+import { recordCompletedRunUsage } from '../usage/usageReconciler.js';
 import { setAIToolkit as setProvidersToolkit } from '../provider/providers.js';
 import { setAIToolkit as setProviderStatusToolkit } from '../provider/providerStatus.js';
 import { setAIToolkit as setRunnerToolkit, executeCliRun as executeCliRunFixed, serializeRunDeletion } from '../runner.js';

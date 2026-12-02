@@ -241,7 +241,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     await writeFile(markerPath(snapshotDir), BACKUP_PROCESS_START_ID);
     dashboardEvents.emit('backup:changed');
 
-    const { flushPendingUsageWrites } = await import('./usage.js');
+    const { flushPendingUsageWrites } = await import('./usage/usage.js');
     const excludeFlags = effectiveExcludes.flatMap(p => ['--exclude', p]);
     const bulkStartedAt = Date.now();
     const bulkChanges = await runRsync(PATHS.data, dataDestDir, excludeFlags, { allowVanishedSources: true });

@@ -84,7 +84,7 @@ describe('completeAgentRun idempotency', () => {
     vi.doMock('../../lib/fileUtils.js', async (importOriginal) => ({
       ...(await importOriginal()), readJSONFile: vi.fn().mockResolvedValue(metadata), atomicWrite,
     }));
-    vi.doMock('../usageReconciler.js', () => ({ recordCompletedRunUsage }));
+    vi.doMock('../usage/usageReconciler.js', () => ({ recordCompletedRunUsage }));
     const { completeAgentRun } = await import('./agentRunTracking.js');
     const { projectRunStates } = await import('../../lib/agent/agentRunEvents.js');
     const close = () => completeAgentRun('run-paused', 'partial output', 143, 0,
@@ -191,7 +191,7 @@ describe('completeAgentRun idempotency', () => {
       ...(await importOriginal()),
       writeFile: vi.fn(),
     }));
-    vi.doMock('../usageReconciler.js', () => ({ recordCompletedRunUsage }));
+    vi.doMock('../usage/usageReconciler.js', () => ({ recordCompletedRunUsage }));
     const { completeAgentRun } = await import('./agentRunTracking.js');
 
     await completeAgentRun('run-failed', 'partial output', 1, 100, { message: 'failed' });
@@ -287,7 +287,7 @@ describe('CoS run execution attribution', () => {
     const atomicWrite = vi.fn();
     vi.doMock('../../lib/fileUtils.js', async importOriginal => ({ ...await importOriginal(), atomicWrite, ensureDir: vi.fn() }));
     vi.doMock('fs/promises', async importOriginal => ({ ...await importOriginal(), mkdir: vi.fn() }));
-    vi.doMock('../usage.js', () => ({ recordSession: vi.fn(async () => {}) }));
+    vi.doMock('../usage/usage.js', () => ({ recordSession: vi.fn(async () => {}) }));
     vi.doMock('../../lib/backupSnapshotBoundary.js', () => ({ withBackupAssetPublication: work => work() }));
     const { createAgentRun } = await import('./agentRunTracking.js');
     const executionOptions = { version: 1, requested: { serviceTier: 'fast' }, effective: {}, provenance: { serviceTier: 'task' }, confirmation: 'requested/unconfirmed' };

@@ -4,10 +4,10 @@ import { lstat, mkdtemp, mkdir, utimes, writeFile, rm } from 'node:fs/promises';
 import { constants as zstdConstants, createZstdDecompress, zstdCompressSync } from 'node:zlib';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
-import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
+import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
 const { makeProxy, cleanup: cleanupDataRoot } = mockPathsDataRoot({ prefix: 'portos-usage-reconciler-' });
-vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
+vi.mock('../../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../../lib/fileUtils.js')));
 const archiveStats = vi.hoisted(() => ({ path: null, timestamp: 0, opens: 0 }));
 vi.mock('node:fs/promises', async (original) => {
   const fs = await original();
@@ -30,7 +30,7 @@ vi.mock('node:fs/promises', async (original) => {
   };
 });
 const inventoryStore = vi.hoisted(() => ({ reads: [] }));
-vi.mock('./codexInventoryCache.js', async (original) => {
+vi.mock('../codexInventoryCache.js', async (original) => {
   const actual = await original();
   return { ...actual, readInventorySource: (...args) => {
     const planned = inventoryStore.reads.shift();
@@ -1906,7 +1906,7 @@ describe('Codex source inventory accounting', () => {
   }
 
   it('records current compressed counts and advances the live boundary after a same-metadata rewrite', async () => {
-    const { readCodexAccountingSources } = await import('./codexUsageSources.js');
+    const { readCodexAccountingSources } = await import('../codexUsageSources.js');
     const fixture = await sameSizeArchive();
     const run = { providerId: 'codex-tui', model: 'gpt-5.3-codex', workspacePath: WORKSPACE,
       startTime: '2026-07-01T10:00:00Z', endTime: '2026-07-01T10:02:00Z' };
@@ -1926,8 +1926,8 @@ describe('Codex source inventory accounting', () => {
   });
 
   it('uses current archive counts for speed repair and holds a possibly conflicting unread copy', async () => {
-    const { readCodexAccountingSources, codexSessionClaimKey } = await import('./codexUsageSources.js');
-    const { applyCodexSpeedRepair } = await import('./codexSpeedRepair.js');
+    const { readCodexAccountingSources, codexSessionClaimKey } = await import('../codexUsageSources.js');
+    const { applyCodexSpeedRepair } = await import('../codexSpeedRepair.js');
     const fixture = await sameSizeArchive();
     const original = await readCodexAccountingSources({ home });
     const [session] = original.sessions;
@@ -1949,7 +1949,7 @@ describe('Codex source inventory accounting', () => {
   });
 
   it('charges a coarse cache hit to the byte budgets and keeps precise cache hits free of source reads', async () => {
-    const { readCodexAccountingSources } = await import('./codexUsageSources.js');
+    const { readCodexAccountingSources } = await import('../codexUsageSources.js');
     const { before } = await sameSizeArchive();
     const decompress = vi.fn(() => createZstdDecompress());
     const read = limits => readCodexAccountingSources({ home, decompress, limits });
@@ -1968,7 +1968,7 @@ describe('Codex source inventory accounting', () => {
   });
 
   it('rejects a same-metadata rewrite between hashing and decoding', async () => {
-    const { readCodexAccountingSources } = await import('./codexUsageSources.js');
+    const { readCodexAccountingSources } = await import('../codexUsageSources.js');
     const { path, after } = await sameSizeArchive();
     const inventory = await readCodexAccountingSources({ home, decompress: () => {
       writeFileSync(path, after);
@@ -2057,7 +2057,7 @@ describe('Codex source inventory accounting', () => {
 
   it('invalidates compressed metadata on growth and refuses conflicting or partial copies without advancing claims', async () => {
     const { zstdCompressSync, createZstdDecompress } = await import('node:zlib');
-    const { readCodexAccountingSources } = await import('./codexUsageSources.js');
+    const { readCodexAccountingSources } = await import('../codexUsageSources.js');
     const archive = join(home, '.codex', 'archived_sessions');
     await mkdir(archive, { recursive: true });
     const path = join(archive, 'copy.jsonl.zst');
@@ -2086,7 +2086,7 @@ describe('Codex source inventory accounting', () => {
   });
 
   it('advances no claim when one matching session can no longer be loaded, then bills every session on the retry', async () => {
-    const { readCodexAccountingSources } = await import('./codexUsageSources.js');
+    const { readCodexAccountingSources } = await import('../codexUsageSources.js');
     const rollout = (id, output) => codexRollout({ timestamp: '2026-07-01T10:01:00Z', input: 100, cached: 20, output }).replace('rollout-1', id);
     await writeCodexRollout(['sessions'], 'first.jsonl', rollout('first-session', 50));
     await writeCodexRollout(['sessions'], 'second.jsonl', rollout('second-session', 70));
