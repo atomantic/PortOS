@@ -4,6 +4,7 @@
 // same pattern the comic-page renderer uses to decide which characters to
 // cite in the diffusion prompt.
 
+import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { getUniverse, ERR_NOT_FOUND } from './universeBuilder.js';
 import { listSeries } from './pipeline/series.js';
 import { listAllIssues } from './pipeline/issues.js';
@@ -11,12 +12,14 @@ import {
   matchCharactersInText, matchPlacesInText, matchObjectsInText,
 } from '../lib/scenePrompt.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { createSingleFlight } from '../lib/singleFlight.js';
 
 const MATCHERS = Object.freeze({
   characters: matchCharactersInText,
   places: matchPlacesInText,
   objects: matchObjectsInText,
 });
+const usageScans = createSingleFlight();
 
 // Collect the searchable prose for an issue. Prose stage is the canonical
 // source the canon matchers were tuned against; idea + scripts are included
@@ -71,7 +74,11 @@ export async function listLinkedSeriesNames(universeId) {
  *   issueCount,          // total issues scanned
  * }
  */
-export async function getUniverseCanonUsage(universeId) {
+export function getUniverseCanonUsage(universeId) {
+  return usageScans.run(universeId, () => scanUniverseCanonUsage(universeId));
+}
+
+async function scanUniverseCanonUsage(universeId) {
   const universe = await getUniverse(universeId).catch((err) => {
     throw new ServerError(err.message || 'Universe not found', { status: 404, code: 'UNIVERSE_NOT_FOUND' });
   });
@@ -133,6 +140,7 @@ export async function getUniverseCanonUsage(universeId) {
           bucket.issueIds.add(issue.id);
         }
       }
+      await yieldToEventLoop();
     }
   }
 
