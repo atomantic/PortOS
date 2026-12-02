@@ -7,7 +7,7 @@ import { join, resolve } from 'path';
 import { PATHS } from '../lib/fileUtils.js';
 import * as fs from 'fs/promises';
 import { reloadSettings, withLiveSettingsRestore } from './settings.js';
-import { invalidateAllCaches as invalidateBrainCaches } from './brainStorage.js';
+import { invalidateAllCaches as invalidateBrainCaches } from './brain/brainStorage.js';
 import { restoreSnapshot } from './backup.js';
 import { withLiveCosRestore } from './cos/cosState.js';
 import { RECORDING_STAGE_RSYNC_GLOB } from './cos/recordingStages.js';

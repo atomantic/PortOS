@@ -30,7 +30,7 @@
  *   is worse than missing it.
  */
 
-import { appendJournal, getToday } from '../brainJournal.js';
+import { appendJournal, getToday } from '../brain/brainJournal.js';
 import * as facetimeBridge from './facetimeBridge.js';
 import { getVoiceConfig } from './config.js';
 import { getLocalMinutes, isWithinQuietHours } from './proactiveSpeech.js';

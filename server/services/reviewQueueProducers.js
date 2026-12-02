@@ -1,7 +1,7 @@
 /** Declare Review Queue source adapters, their bounded reads, and their source-owned resolution hooks. */
 
-import * as brain from './brain.js';
-import * as brainStorage from './brainStorage.js';
+import * as brain from './brain/brain.js';
+import * as brainStorage from './brain/brainStorage.js';
 import * as askConversations from './askConversations.js';
 import * as cosTaskStore from './cos/cosTaskStore.js';
 import * as messageDrafts from './messageDrafts.js';

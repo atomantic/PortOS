@@ -213,13 +213,13 @@ vi.mock('./orphanedPartialGc.js', () => ({ startOrphanedPartialGc: noop }));
 vi.mock('./beeper/beeperAttachmentGc.js', () => ({ startBeeperAttachmentGc: noop }));
 vi.mock('./tribePurge.js', () => ({ startTribePurge: noop }));
 vi.mock('./screenshotsGc.js', () => ({ startScreenshotsGc: noop }));
-vi.mock('./brainMemoryBridge.js', () => ({ initBridge: noop, replayPersistedResync: asyncNoop }));
+vi.mock('./brain/brainMemoryBridge.js', () => ({ initBridge: noop, replayPersistedResync: asyncNoop }));
 vi.mock('./idealoomAutoSync.js', () => ({ flushAutoSync: steps.flushIdeaLoom }));
 vi.mock('./meatspace/meatspacePostDrillCache.js', () => ({ initDrillCache: asyncNoop }));
 vi.mock('./meatspace/meatspacePostReminder.js', () => ({ registerPostReminderSchedule: asyncNoop }));
 vi.mock('./autobiographyReminder.js', () => ({ registerAutobiographyReminderSchedule: asyncNoop }));
-vi.mock('./brainLinks.js', () => ({ recoverInterruptedRepoClones: steps.recoverClones }));
-vi.mock('./brain.js', () => ({ recoverStuckClassifications: asyncNoop }));
+vi.mock('./brain/brainLinks.js', () => ({ recoverInterruptedRepoClones: steps.recoverClones }));
+vi.mock('./brain/brain.js', () => ({ recoverStuckClassifications: asyncNoop }));
 vi.mock('./writersRoom/analysisSnapshots.js', () => ({ recoverStuckAnalyses: asyncNoop }));
 vi.mock('./pipeline/recovery.js', () => ({
   recoverStuckGeneratingStages: asyncNoop, recoverStuckAutoRuns: asyncNoop, recoverStuckAutopilots: asyncNoop,
@@ -231,9 +231,9 @@ vi.mock('./modelRecovery.js', () => ({
 }));
 vi.mock('./instances.js', () => ({ startPolling: steps.startPolling, getPeers: async () => [] }));
 vi.mock('./instanceIdentity.js', () => ({ ensureSelf: steps.ensureSelf }));
-vi.mock('./brainSyncLog.js', () => ({ initSyncLog: steps.initSyncLog }));
-vi.mock('./brainStorage.js', () => ({ backfillOriginInstanceId: steps.backfillOrigin, brainCollectionStores: () => [] }));
-vi.mock('./brainReconcile.js', () => ({ relayUnloggedRecords: steps.relayBrain }));
+vi.mock('./brain/brainSyncLog.js', () => ({ initSyncLog: steps.initSyncLog }));
+vi.mock('./brain/brainStorage.js', () => ({ backfillOriginInstanceId: steps.backfillOrigin, brainCollectionStores: () => [] }));
+vi.mock('./brain/brainReconcile.js', () => ({ relayUnloggedRecords: steps.relayBrain }));
 vi.mock('./mediaJobQueue/index.js', () => ({
   initMediaJobQueue: steps.initMediaQueue, resumeMediaJobCompletions: steps.resumeMediaCompletions,
   flushMediaJobQueue: steps.flushMedia, quiesceMediaJobQueue: steps.quiesceMedia,
@@ -279,7 +279,7 @@ vi.mock('./fleetLlmHost.js', () => ({ stopFleetLlmHost: steps.stopModelHost }));
 vi.mock('./syncOrchestrator.js', () => ({ initSyncOrchestrator: steps.initSyncOrchestrator }));
 vi.mock('./mediaRemoteDelete.js', () => ({ initMediaRemoteDelete: asyncNoop }));
 vi.mock('./mediaHolders.js', () => ({ initMediaHolders: asyncNoop }));
-vi.mock('./brainScheduler.js', () => ({ startBrainScheduler: steps.startBrainScheduler }));
+vi.mock('./brain/brainScheduler.js', () => ({ startBrainScheduler: steps.startBrainScheduler }));
 vi.mock('./mediaAssetIndex/index.js', () => ({ initMediaAssetIndex: asyncNoop, reconcileMediaAssetIndexAtBoot: steps.reconcileAssetIndex }));
 vi.mock('../scripts/run-db-migrations.js', () => ({ runDbMigrations: steps.migrateDb }));
 vi.mock('../scripts/migrateBibleToCatalog.js', () => ({ migrateBibleToCatalog: asyncNoop }));

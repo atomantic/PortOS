@@ -28,7 +28,7 @@ vi.mock('../services/userActions.js', () => ({
 }));
 
 // Import after hoisting mocks
-import * as brainStorage from '../services/brainStorage.js';
+import * as brainStorage from '../services/brain/brainStorage.js';
 import brainRoutes from './brain.js';
 
 const app = express();

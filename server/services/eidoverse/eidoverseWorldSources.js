@@ -25,8 +25,8 @@ import { getVoiceConfig } from '../voice/config.js';
 import { getMemoryStats } from '../../lib/memoryStats.js';
 import { getGoals } from '../identity.js';
 import { getActivityCalendar } from '../cos/cosActivityCalendar.js';
-import { getBrainGraphOverview } from '../brainGraph.js';
-import { getInboxLogCounts } from '../brainStorage.js';
+import { getBrainGraphOverview } from '../brain/brainGraph.js';
+import { getInboxLogCounts } from '../brain/brainStorage.js';
 import { getDataIntrospection } from '../dataIntrospection.js';
 import { fetchMyCurrentSprintTickets } from '../jira.js';
 

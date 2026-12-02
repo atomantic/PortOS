@@ -36,7 +36,7 @@ describe('chatgptImport service', () => {
     // `importConversations`' upsert-by-sourceRef lookup sees prior calls in the
     // same test the way the real store would.
     memoryStore = new Map();
-    vi.doMock('./brainStorage.js', () => ({
+    vi.doMock('./brain/brainStorage.js', () => ({
       createMemoryEntry: vi.fn(async (data) => {
         const id = `mem-${Math.random().toString(36).slice(2, 8)}`;
         const record = { id, ...data };
@@ -60,7 +60,7 @@ describe('chatgptImport service', () => {
     readArchivedConversation = mod.readArchivedConversation;
     deleteMemoryAssets = mod.deleteMemoryAssets;
     extractAssetFileNames = mod.__test.extractAssetFileNames;
-    const storage = await import('./brainStorage.js');
+    const storage = await import('./brain/brainStorage.js');
     createMemoryEntryMock = storage.createMemoryEntry;
     updateMemoryEntryMock = storage.updateMemoryEntry;
     queryMock = storage.query;

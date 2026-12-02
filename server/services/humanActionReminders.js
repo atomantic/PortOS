@@ -16,8 +16,8 @@
  */
 
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import * as brainStorage from './brainStorage.js';
-import { brainEvents } from './brainStorage.js';
+import * as brainStorage from './brain/brainStorage.js';
+import { brainEvents } from './brain/brainStorage.js';
 import * as eventScheduler from './eventScheduler.js';
 import { addNotification, getNotifications, removeByMetadata, NOTIFICATION_TYPES } from './notifications.js';
 import { humanActionReminderDecision } from '../lib/humanActions.js';

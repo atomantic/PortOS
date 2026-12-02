@@ -5,18 +5,18 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 
 // Heavy service deps are mocked so route wiring + validation stays cheap and
 // never reaches the live brain store or a real peer.
-vi.mock('../services/brainMemoryBridge.js', () => ({
+vi.mock('../services/brain/brainMemoryBridge.js', () => ({
   syncAllBrainData: vi.fn(),
   getEmbeddingCoverage: vi.fn(),
 }));
-vi.mock('../services/brainSyncLog.js', () => ({
+vi.mock('../services/brain/brainSyncLog.js', () => ({
   getChangesSince: vi.fn(),
 }));
-vi.mock('../services/brainReconcile.js', () => ({
+vi.mock('../services/brain/brainReconcile.js', () => ({
   getBrainChecksum: vi.fn(),
   getBrainSnapshot: vi.fn(),
 }));
-vi.mock('../services/brainParity.js', () => ({
+vi.mock('../services/brain/brainParity.js', () => ({
   buildBrainManifest: vi.fn(),
   getBrainParityReports: vi.fn(),
   runBrainParityCheck: vi.fn(),
@@ -34,9 +34,9 @@ vi.mock('../services/settings.js', async () => ({
   getSettings: async () => settings,
 }));
 
-import * as brainParity from '../services/brainParity.js';
-import * as brainSyncLog from '../services/brainSyncLog.js';
-import * as brainReconcile from '../services/brainReconcile.js';
+import * as brainParity from '../services/brain/brainParity.js';
+import * as brainSyncLog from '../services/brain/brainSyncLog.js';
+import * as brainReconcile from '../services/brain/brainReconcile.js';
 import { PEER_INSTANCE_ID_HEADER, __resetPullWarnThrottleForTests } from '../services/sharing/peerPullAuthorization.js';
 import brainSyncRoutes from './brainSync.js';
 

@@ -39,7 +39,7 @@ vi.mock('../services/embeddings.js', () => ({
   ingredientEmbedSeed: vi.fn((draft) => draft),
   embedIngredient: vi.fn(async () => ({})),
 }));
-vi.mock('../services/brain.js', () => ({ markInboxSentToCatalog }));
+vi.mock('../services/brain/brain.js', () => ({ markInboxSentToCatalog }));
 
 const router = (await import('./catalog.js')).default;
 const app = express();

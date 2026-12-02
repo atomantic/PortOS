@@ -15,7 +15,7 @@ describe('StagesEditor delete demotion', () => {
     getPromptUsage.mockReset().mockResolvedValue({
       isSystemStage: true,
       usedBy: ['Brain thought classification'],
-      referencedBy: ['server/services/brain.js'],
+      referencedBy: ['server/services/brain/brain.js'],
       canDelete: false,
     });
     deletePrompt.mockReset().mockResolvedValue({ success: true });

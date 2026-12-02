@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('./brainStorage.js', () => ({
+vi.mock('./brain/brainStorage.js', () => ({
   getInboxLogCounts: vi.fn()
 }));
 
 import { checkJobGate, hasGate, getRegisteredGates } from './jobGates.js';
-import { getInboxLogCounts } from './brainStorage.js';
+import { getInboxLogCounts } from './brain/brainStorage.js';
 
 describe('jobGates', () => {
   beforeEach(() => {

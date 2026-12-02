@@ -33,7 +33,7 @@ vi.mock('../services/importer.js', async (importOriginal) => ({
   retryIssueSplit: vi.fn(async () => ({ issues: [] })),
   commitImport: vi.fn(async () => ({ committed: true })),
 }));
-vi.mock('../services/brain.js', async (importOriginal) => ({
+vi.mock('../services/brain/brain.js', async (importOriginal) => ({
   ...await importOriginal(),
   captureThought: vi.fn(async () => ({})),
   retryClassification: vi.fn(async () => ({})),
@@ -46,7 +46,7 @@ vi.mock('../services/activityDigest.js', async (importOriginal) => ({
   runDigestForDate: vi.fn(async () => ({})),
   updateSettings: vi.fn(async () => ({})),
 }));
-vi.mock('../services/brainJournal.js', async (importOriginal) => ({
+vi.mock('../services/brain/brainJournal.js', async (importOriginal) => ({
   ...await importOriginal(),
   getJournal: vi.fn(async () => null),
   appendJournal: vi.fn(async () => ({ id: 'example-entry' })),
@@ -67,9 +67,9 @@ import brainDailyLogRoutes from './brainDailyLog.js';
 import modelPersonalityRoutes from './model-personality.js';
 import insightsRoutes from './insights.js';
 import { classifyImportContent, analyzeImport, retryIssueSplit, commitImport } from '../services/importer.js';
-import { captureThought, retryClassification, runDailyDigest, runWeeklyReview } from '../services/brain.js';
+import { captureThought, retryClassification, runDailyDigest, runWeeklyReview } from '../services/brain/brain.js';
 import { runDigestForDate, updateSettings } from '../services/activityDigest.js';
-import { appendJournal } from '../services/brainJournal.js';
+import { appendJournal } from '../services/brain/brainJournal.js';
 import { runPersonalityTest } from '../services/modelPersonality.js';
 import { refreshScorecardNarrative } from '../services/goalScorecard.js';
 

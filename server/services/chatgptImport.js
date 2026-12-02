@@ -24,7 +24,7 @@ import { stripChatgptCitations } from '../lib/chatgptText.js';
 import { unlink } from 'fs/promises';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { atomicWrite, ensureDir, PATHS, tryReadFile, safeJSONParse, safeDate } from '../lib/fileUtils.js';
-import { createMemoryEntry, updateMemoryEntry, query as queryBrain } from './brainStorage.js';
+import { createMemoryEntry, updateMemoryEntry, query as queryBrain } from './brain/brainStorage.js';
 
 const MAX_MEMORY_CONTENT = 9800;
 const MAX_TITLE_LEN = 200;

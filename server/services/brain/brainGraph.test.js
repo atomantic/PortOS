@@ -10,7 +10,7 @@ vi.mock('./brainStorage.js', () => ({
   memoryRecencyMs: (record) => Date.parse(record?.updatedAt ?? '') || 0
 }));
 
-vi.mock('./memoryBackend.js', () => ({
+vi.mock('../memoryBackend.js', () => ({
   getGraphData: vi.fn()
 }));
 
@@ -19,14 +19,14 @@ vi.mock('./brainMemoryBridge.js', () => ({
   bridgeKey: (type, id) => `${type}:${id}`
 }));
 
-vi.mock('./identity.js', () => ({
+vi.mock('../identity.js', () => ({
   getGoals: vi.fn()
 }));
 
 import * as brainStorage from './brainStorage.js';
-import * as memoryBackend from './memoryBackend.js';
+import * as memoryBackend from '../memoryBackend.js';
 import { loadBridgeMap } from './brainMemoryBridge.js';
-import { getGoals } from './identity.js';
+import { getGoals } from '../identity.js';
 import { getBrainProjections, __resetBrainSearchIndex } from './brainSearchIndex.js';
 import {
   getBrainGraphSearchIndex,

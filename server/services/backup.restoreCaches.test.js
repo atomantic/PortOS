@@ -26,10 +26,10 @@ import * as tasteQuestionnaire from './taste-questionnaire.js';
 import * as taskLearningStore from './taskLearning/store.js';
 import * as tools from './tools.js';
 
-import * as brainStorage from './brainStorage.js';
-import * as brainJournal from './brainJournal.js';
-import * as brainSyncLog from './brainSyncLog.js';
-import { loadBridgeMap } from './brainMemoryBridge.js';
+import * as brainStorage from './brain/brainStorage.js';
+import * as brainJournal from './brain/brainJournal.js';
+import * as brainSyncLog from './brain/brainSyncLog.js';
+import { loadBridgeMap } from './brain/brainMemoryBridge.js';
 import * as history from './history.js';
 import * as jevHeads from './jevHeads.js';
 import * as jevRouter from './jevRouter.js';

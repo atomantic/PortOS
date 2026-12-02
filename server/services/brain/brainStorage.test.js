@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vites
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, statSync, chmodSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 // Allocate the temp dir lazily on first PATHS read — brainStorage's module
 // graph (brainSyncLog) reads PATHS.brain at import time, before any top-level
@@ -22,8 +22,8 @@ vi.mock('fs/promises', async () => {
 
 import { readdir, lstat } from 'fs/promises';
 
-vi.mock('../lib/fileUtils.js', async () => {
-  const actual = await vi.importActual('../lib/fileUtils.js');
+vi.mock('../../lib/fileUtils.js', async () => {
+  const actual = await vi.importActual('../../lib/fileUtils.js');
   return makePathsProxy({
     ...actual,
     readJSONFile: vi.fn(actual.readJSONFile),
@@ -34,7 +34,7 @@ vi.mock('../lib/fileUtils.js', async () => {
 });
 
 // getInstanceId is used by create()/backfill; stub to a stable id.
-vi.mock('./instanceIdentity.js', () => ({
+vi.mock('../instanceIdentity.js', () => ({
   getInstanceId: () => Promise.resolve('local-instance'),
 }));
 
@@ -52,7 +52,7 @@ import { getBrainProjections } from './brainSearchIndex.js';
 import * as brainSyncLog from './brainSyncLog.js';
 import { applyRemoteChanges } from './brainSync.js';
 import { applyBrainSnapshot, relayUnloggedRecords } from './brainReconcile.js';
-import { readJSONFile, appendFileGuarded } from '../lib/fileUtils.js';
+import { readJSONFile, appendFileGuarded } from '../../lib/fileUtils.js';
 
 afterAll(() => { if (tempRoot) rmSync(tempRoot, { recursive: true, force: true }); });
 
@@ -519,7 +519,7 @@ describe('local writes reach the sync log after a failed append (#8351)', () => 
   // An append that lands its bytes and then throws: the retry must not log the
   // operation a second time.
   const failAfterWriting = () => appendFileGuarded.mockImplementationOnce(async (...args) => {
-    const { appendFileGuarded: real } = await vi.importActual('../lib/fileUtils.js');
+    const { appendFileGuarded: real } = await vi.importActual('../../lib/fileUtils.js');
     await real(...args);
     throw new Error('EIO after write');
   });
@@ -1201,7 +1201,7 @@ describe('getInboxLog (paginated inbox reads, issue #5440)', () => {
 // path (and therefore every brainEvents signal). Used to prove the live-id index
 // is answering from memory rather than re-reading the file.
 async function writeRawRecord(type, id, record) {
-  const { PATHS, atomicWrite } = await import('../lib/fileUtils.js');
+  const { PATHS, atomicWrite } = await import('../../lib/fileUtils.js');
   await atomicWrite(join(PATHS.brain, type, id, 'index.json'), record);
 }
 

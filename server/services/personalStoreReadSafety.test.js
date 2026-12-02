@@ -28,7 +28,7 @@ vi.mock('./provider/providers.js', () => ({ getActiveProvider: async () => null,
 vi.mock('./aiProvider.js', () => ({ callProviderAISimple: vi.fn(), parseLLMJSON: vi.fn() }));
 vi.mock('./promptRunner.js', () => ({ runPromptThroughProvider: vi.fn() }));
 vi.mock('../lib/db.js', () => ({ query: async () => ({ rows: [] }), ensureSchema: async () => {} }));
-vi.mock('./brainStorage.js', async () => {
+vi.mock('./brain/brainStorage.js', async () => {
   const { EventEmitter } = await import('events');
   return { brainEvents: new EventEmitter(), now: () => new Date().toISOString(),
     getAll: async () => [], listStoredIds: async () => [], getById: async () => null };
@@ -85,7 +85,7 @@ beforeAll(async () => {
   ({ setKochLevel } = await import('./meatspace/meatspacePostMorse.js'));
   ({ saveStoredPostSession, saveStoredTrainingRun } = await import('./postRunStore.js'));
   ({ aggregateTwinEvidence } = await import('./twinEnrichment.js'));
-  ({ listJournals, _clearObsidianLocationsCacheForTest } = await import('./brainJournal.js'));
+  ({ listJournals, _clearObsidianLocationsCacheForTest } = await import('./brain/brainJournal.js'));
   ({ updatePostConfig } = await import('./meatspace/meatspacePost.js'));
   ({ createMemoryItem } = await import('./meatspace/meatspacePostMemory.js'));
   ({ applySessionToReviewSchedule } = await import('./meatspace/meatspacePostReview.js'));

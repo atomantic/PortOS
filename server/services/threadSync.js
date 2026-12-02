@@ -9,7 +9,7 @@ import { z } from '../lib/schema/index.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 import { threadInputSchema } from '../lib/brainSchemas.js';
-import * as brainStorage from './brainStorage.js';
+import * as brainStorage from './brain/brainStorage.js';
 
 const LIMIT = 200;
 const inFlight = new Map();

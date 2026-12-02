@@ -29,7 +29,7 @@
  */
 
 import { createHash } from 'crypto';
-import { stripLinkMachineLocalFields } from '../lib/brainLinkLocalFields.js';
+import { stripLinkMachineLocalFields } from '../../lib/brainLinkLocalFields.js';
 import * as brainStorage from './brainStorage.js';
 import { brainEvents } from './brainStorage.js';
 import * as brainSyncLog from './brainSyncLog.js';

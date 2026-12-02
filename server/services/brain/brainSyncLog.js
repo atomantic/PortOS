@@ -13,10 +13,10 @@
 import { readFile, stat } from 'fs/promises';
 import { existsSync, createReadStream } from 'fs';
 import { join } from 'path';
-import { createMutex } from '../lib/asyncMutex.js';
-import { appendFileGuarded, ensureDir, safeJSONParse, PATHS, atomicWrite } from '../lib/fileUtils.js';
-import { compareNewerWins } from '../lib/lwwTimestamp.js';
-import { stripLinkMachineLocalFields } from '../lib/brainLinkLocalFields.js';
+import { createMutex } from '../../lib/asyncMutex.js';
+import { appendFileGuarded, ensureDir, safeJSONParse, PATHS, atomicWrite } from '../../lib/fileUtils.js';
+import { compareNewerWins } from '../../lib/lwwTimestamp.js';
+import { stripLinkMachineLocalFields } from '../../lib/brainLinkLocalFields.js';
 
 const DATA_DIR = PATHS.brain;
 const SYNC_LOG_FILE = join(DATA_DIR, 'sync_log.jsonl');

@@ -32,8 +32,8 @@ import {
 } from '../lib/brainValidation.js';
 import { applySongPractice } from '../lib/songPractice.js';
 import { getUserTimezone } from '../services/userTimezone.js';
-import * as brainStorage from '../services/brainStorage.js';
-import { importSongFromUrl } from '../services/brainSongbookImport.js';
+import * as brainStorage from '../services/brain/brainStorage.js';
+import { importSongFromUrl } from '../services/brain/brainSongbookImport.js';
 import { MAX_BASE64_UPLOAD_BYTES } from '../lib/uploadLimits.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import {

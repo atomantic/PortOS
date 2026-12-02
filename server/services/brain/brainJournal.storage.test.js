@@ -1,13 +1,13 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
-vi.mock('../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
+vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
   dataRoot: () => lazyTempDataRoot('journal-storage-'),
 }));
-vi.mock('./instanceIdentity.js', () => ({ getInstanceId: async () => 'local-instance' }));
-vi.mock('./obsidian.js', () => ({ upsertNote: vi.fn(), deleteNote: vi.fn() }));
+vi.mock('../instanceIdentity.js', () => ({ getInstanceId: async () => 'local-instance' }));
+vi.mock('../obsidian.js', () => ({ upsertNote: vi.fn(), deleteNote: vi.fn() }));
 vi.mock('./brainSyncLog.js', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, appendLocalChanges: vi.fn(actual.appendLocalChanges) };
@@ -16,7 +16,7 @@ vi.mock('./brainSyncLog.js', async (importOriginal) => {
 import * as journal from './brainJournal.js';
 import * as storage from './brainStorage.js';
 import { appendLocalChanges } from './brainSyncLog.js';
-import { PATHS } from '../lib/fileUtils.js';
+import { PATHS } from '../../lib/fileUtils.js';
 
 const store = storage.brainCollectionStores().find(item => item.type === 'journals');
 const markers = { start: '<!-- test:start -->', end: '<!-- test:end -->' };

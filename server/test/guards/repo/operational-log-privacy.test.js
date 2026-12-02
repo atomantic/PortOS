@@ -24,7 +24,7 @@ const FORBIDDEN = {
   'server/services/platformAccounts.js': [/credentials\.username/],
   'server/services/x.js': [/account\.username/],
   'server/services/agent/agentActionExecutor.js': [/credentials\.username/, /agentUsername/, /params\.message/, /params\.thought/, /\.substring\(/],
-  'server/services/brainMemoryBridge.js': [/record\.name/, /record\.title/]
+  'server/services/brain/brainMemoryBridge.js': [/record\.name/, /record\.title/]
 };
 
 const instanceModules = trackedFiles(REPO_ROOT).filter(path => path.startsWith('server/services/instances/')

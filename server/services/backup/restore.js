@@ -13,7 +13,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { getAIToolkitInstance } from '../../lib/aiToolkitState.js';
 import { isSafeSubdirFilter } from '../../lib/sharedSchemas.js';
 import { reloadSettings, withLiveSettingsRestore } from '../settings.js';
-import { BRAIN_STORE_SCHEMA_VERSION, invalidateAllCaches as invalidateBrainCaches, withLiveRestore as withLiveBrainRestore } from '../brainStorage.js';
+import { BRAIN_STORE_SCHEMA_VERSION, invalidateAllCaches as invalidateBrainCaches, withLiveRestore as withLiveBrainRestore } from '../brain/brainStorage.js';
 import {
   convertRestoredLegacySplitStores, describeLegacySplitStores, hasUnrestorableScopedInbox, snapshotLegacySplitStores,
 } from '../backupLegacyStores.js';
@@ -788,13 +788,13 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
     refreshLabel: 'Brain journal locations invalidation',
     appliesTo: scope => !scope || scope === 'brain' || scope === 'brain/journal-settings.json'
       || scope === 'brain/journal-obsidian-locations.json' || touchesDirectory(scope, 'brain/journals'),
-    hold: async inner => (await import('../brainJournal.js')).withLiveRestore(inner),
+    hold: async inner => (await import('../brain/brainJournal.js')).withLiveRestore(inner),
   },
   {
     name: 'Brain memory bridge',
     refreshLabel: 'Brain memory bridge invalidation',
     appliesTo: scope => touchesDirectory(scope, 'brain'),
-    hold: async inner => (await import('../brainMemoryBridge.js')).withLiveRestore(inner),
+    hold: async inner => (await import('../brain/brainMemoryBridge.js')).withLiveRestore(inner),
   },
   cachedStoreOwner('brain/source-watches.json', () => import('../sourceWatches.js')),
   {
@@ -802,7 +802,7 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
     appliesTo: scope => touchesDirectory(scope, 'brain'),
     hold: inner => withLiveBrainRestore(inner),
   },
-  cachedStoreOwner('brain/sync_log.jsonl', () => import('../brainSyncLog.js')),
+  cachedStoreOwner('brain/sync_log.jsonl', () => import('../brain/brainSyncLog.js')),
   cachedStoreOwner('history.jsonl', () => import('../history.js')),
   {
     name: 'jev heads',

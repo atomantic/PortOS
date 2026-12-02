@@ -83,7 +83,7 @@ const TYPE_GETTERS = {
 // candidate is type-checked rather than `||`-chained straight through: a
 // SongBook record's `content` is an OBJECT (`{ format, text }`), not a string,
 // and handing that to React throws "Objects are not valid as a React child".
-// Mirrors `entitySummary` in server/services/brainGraph.js — the panel falls
+// Mirrors `entitySummary` in server/services/brain/brainGraph.js — the panel falls
 // back to the node's server-computed summary, so the two must agree on which
 // field a record reads as.
 const BODY_FIELDS = ['description', 'context', 'oneLiner', 'artist', 'notes', 'content'];

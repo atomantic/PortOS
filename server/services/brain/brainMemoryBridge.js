@@ -16,17 +16,17 @@
  * refuses to guess identities.
  */
 
-import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join, dirname } from 'path';
 import { brainEvents } from './brainStorage.js';
 import * as brainStorage from './brainStorage.js';
-import * as memory from './memoryBackend.js';
-import * as embeddings from './memoryEmbeddings.js';
-import { atomicWrite, ensureDir, PATHS } from '../lib/fileUtils.js';
-import { createFileWorkFence, createKeyedFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { BRAIN_BRIDGE_SOURCE_AGENT_ID } from '../lib/brainBridgeSource.js';
+import * as memory from '../memoryBackend.js';
+import * as embeddings from '../memoryEmbeddings.js';
+import { atomicWrite, ensureDir, PATHS } from '../../lib/fileUtils.js';
+import { createFileWorkFence, createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
+import { BRAIN_BRIDGE_SOURCE_AGENT_ID } from '../../lib/brainBridgeSource.js';
 import { iterateJournals, getJournal } from './brainJournal.js';
 
 const BRIDGE_MAP_PATH = join(PATHS.brain, 'memory-bridge-map.json');

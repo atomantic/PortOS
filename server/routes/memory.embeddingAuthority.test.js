@@ -24,7 +24,7 @@ vi.mock('../services/memoryRunUsage.js', () => ({ findRecentRunsUsingMemory: vi.
 vi.mock('../lib/db.js', () => ({ checkHealth: vi.fn() }));
 vi.mock('../services/cos/cosState.js', () => ({ getConfig: vi.fn() }));
 vi.mock('../services/provider/providers.js', () => ({ getProviderById: vi.fn() }));
-vi.mock('../services/brainStorage.js', () => ({ loadMeta: vi.fn() }));
+vi.mock('../services/brain/brainStorage.js', () => ({ loadMeta: vi.fn() }));
 vi.mock('../services/chatgptImport.js', () => ({ readArchivedConversation: vi.fn() }));
 vi.mock('../services/promptRunner.js', () => ({ runPromptThroughProvider: vi.fn() }));
 
@@ -36,7 +36,7 @@ import { reinitialize } from '../services/memoryEmbeddings.js';
 import { getConfig } from '../services/cos/cosState.js';
 import { getSettings } from '../services/settings.js';
 import { getProviderById } from '../services/provider/providers.js';
-import { loadMeta } from '../services/brainStorage.js';
+import { loadMeta } from '../services/brain/brainStorage.js';
 import { runPromptThroughProvider } from '../services/promptRunner.js';
 
 const embeddingProvider = { id: 'embed', type: 'api', endpoint: 'https://embedding.example.com/v1' };

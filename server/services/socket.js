@@ -19,7 +19,7 @@ import { handleErrorRecovery } from './autoFixer.js';
 import { notificationEvents } from './notifications.js';
 import { updateEvents } from './updateChecker.js';
 import { digitalTwinEvents } from './digitalTwin/digital-twin-meta.js';
-import { brainEvents, BRAIN_ENTITY_TYPES } from './brainStorage.js';
+import { brainEvents, BRAIN_ENTITY_TYPES } from './brain/brainStorage.js';
 import { moltworldWsEvents } from './moltworldWs.js';
 import { beeperSocketEvents } from './beeper/beeperSocketEvents.js';
 import { queueEvents } from './moltworldQueue.js';

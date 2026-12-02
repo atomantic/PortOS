@@ -8,9 +8,9 @@ const held = vi.hoisted(() => vi.fn(() => false));
 const checkDueSourceWatches = vi.hoisted(() => vi.fn());
 vi.mock('./brainStorage.js', () => ({ loadMeta }));
 vi.mock('./brain.js', () => ({ runDailyDigest, runWeeklyReview, TOOL_FREE_REQUIRED: 'TOOL_FREE_REQUIRED' }));
-vi.mock('./userTimezone.js', () => ({ getUserTimezone }));
-vi.mock('./sourceWatches.js', () => ({ checkDueSourceWatches }));
-vi.mock('../lib/maintenanceAdmission.js', async (importOriginal) => ({ ...(await importOriginal()), maintenance: { held } }));
+vi.mock('../userTimezone.js', () => ({ getUserTimezone }));
+vi.mock('../sourceWatches.js', () => ({ checkDueSourceWatches }));
+vi.mock('../../lib/maintenanceAdmission.js', async (importOriginal) => ({ ...(await importOriginal()), maintenance: { held } }));
 
 const flush = () => vi.advanceTimersByTimeAsync(0);
 
