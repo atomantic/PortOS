@@ -76,6 +76,29 @@ describe('Tribe Routes', () => {
     vi.clearAllMocks();
   });
 
+  it.each(['2026-13-45', '2026-02-30', '0000-00-00', '2025-02-29'])(
+    'rejects invalid contact dates (%s) before creating or updating a person', async (lastContact) => {
+      const created = await request(app).post('/api/tribe/people').send({ name: 'Example', lastContact });
+      const updated = await request(app).put('/api/tribe/people/' + PERSON_ID).send({ lastContact });
+      for (const response of [created, updated]) {
+        expect(response.status).toBe(400);
+        expect(response.body.code).toBe('VALIDATION_ERROR');
+      }
+      expect(tribe.createPerson).not.toHaveBeenCalled();
+      expect(tribe.updatePerson).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { localDate: '2026-13-45' },
+    { happenedAt: '0000-01-01T00:00:00Z' },
+  ])('rejects an invalid touchpoint date before writing (%j)', async (body) => {
+    const response = await request(app).post('/api/tribe/people/' + PERSON_ID + '/touchpoints').send(body);
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('VALIDATION_ERROR');
+    expect(tribe.createTouchpoint).not.toHaveBeenCalled();
+  });
+
   it('lists people with search and ring filters', async () => {
     tribe.listPeople.mockResolvedValue([{ id: PERSON_ID, name: 'Ada' }]);
 

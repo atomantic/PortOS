@@ -3,6 +3,7 @@
  */
 
 import { z } from './schema/index.js';
+import { calendarDateSchema } from './sharedSchemas.js';
 import { FEATURE_AREA_IDS } from './goalFeatureMap.js';
 
 // Per-goal feature-area override (issue #2666): an ordered list of feature-area
@@ -39,17 +40,8 @@ export const chronotypeBehavioralInputSchema = z.object({
 
 // --- Longevity Schemas ---
 
-const validCalendarDate = z.string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD format')
-  .refine((value) => {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return false;
-    const [y, m, d] = value.split('-').map(Number);
-    return date.getUTCFullYear() === y && date.getUTCMonth() + 1 === m && date.getUTCDate() === d;
-  }, 'Must be a valid calendar date');
-
 export const birthDateInputSchema = z.object({
-  birthDate: validCalendarDate.refine(
+  birthDate: calendarDateSchema.refine(
     (value) => {
       const today = new Date();
       today.setUTCHours(23, 59, 59, 999);
@@ -91,7 +83,7 @@ export const createGoalInputSchema = z.object({
   goalType: goalTypeEnum.optional().default('standard'),
   parentId: z.string().min(1).nullable().optional().default(null),
   tags: z.array(z.string().min(1).max(50)).max(20).optional().default([]),
-  targetDate: validCalendarDate.optional(),
+  targetDate: calendarDateSchema.optional(),
   timeBlockConfig: timeBlockConfigSchema.optional(),
   featureAreas: createFeatureAreasSchema.optional()
 });
@@ -105,14 +97,14 @@ export const updateGoalInputSchema = z.object({
   status: goalStatusEnum.optional(),
   parentId: z.string().min(1).nullable().optional(),
   tags: z.array(z.string().min(1).max(50)).max(20).optional(),
-  targetDate: validCalendarDate.nullable().optional(),
+  targetDate: calendarDateSchema.nullable().optional(),
   timeBlockConfig: timeBlockConfigSchema.nullable().optional(),
   featureAreas: updateFeatureAreasSchema.optional()
 });
 
 export const addMilestoneInputSchema = z.object({
   title: z.string().min(1).max(200),
-  targetDate: validCalendarDate.optional()
+  targetDate: calendarDateSchema.optional()
 });
 
 export const aiProviderInputSchema = z.object({
@@ -126,7 +118,7 @@ export const acceptPhasesInputSchema = z.object({
   phases: z.array(z.object({
     title: z.string().min(1).max(200),
     description: z.string().max(2000).optional().default(''),
-    targetDate: validCalendarDate,
+    targetDate: calendarDateSchema,
     order: z.number().int().min(0)
   })).min(1).max(20)
 });
@@ -149,7 +141,7 @@ export const acceptDecompositionInputSchema = z.object({
     description: z.string().max(2000).optional().default(''),
     // targetDate optional/nullable — decomposition works without a goal target
     // date, and the LLM may emit an explicit `null` for a dateless milestone.
-    targetDate: validCalendarDate.nullable().optional(),
+    targetDate: calendarDateSchema.nullable().optional(),
     order: z.number().int().min(0),
     tasks: z.array(decomposedTaskSchema).max(20).optional().default([])
   })).min(1).max(20)
@@ -165,7 +157,7 @@ export const acceptDecompositionInputSchema = z.object({
 //
 // Intentionally looser than the accept schemas: `targetDate` is a free string
 // here (the LLM commonly emits a near-miss date the user fixes in review; the
-// strict validCalendarDate check still runs at accept) and unknown keys are
+// strict calendarDateSchema check still runs at accept) and unknown keys are
 // stripped. The strictness is on structural shape — title present, tasks
 // well-formed. `order` is optional on each element but the array-level transform
 // below stamps it from the index when absent, so the proposal the review UI
@@ -192,7 +184,7 @@ export const goalDecompositionProposalSchema = z.array(goalDecompositionMileston
 // --- Goal Progress Log Schemas ---
 
 export const addProgressEntrySchema = z.object({
-  date: validCalendarDate,
+  date: calendarDateSchema,
   note: z.string().min(1).max(1000),
   durationMinutes: z.number().int().min(1).max(1440).optional()
 });

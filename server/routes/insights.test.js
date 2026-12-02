@@ -26,6 +26,15 @@ app.use(errorMiddleware);
 
 beforeEach(() => vi.clearAllMocks());
 
+it.each(['2026-13-45', '2026-02-30', '0000-00-00', '2025-02-29'])(
+  'refuses to compute or store a scorecard for %s', async (weekStart) => {
+    const response = await request(app).post('/api/insights/goal-scorecard/compute').send({ weekStart });
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('VALIDATION_ERROR');
+    expect(goalScorecard.computeWeeklyScorecard).not.toHaveBeenCalled();
+  },
+);
+
 it.each([
   ['/themes/refresh', insightsService.generateThemeAnalysis],
   ['/narrative/refresh', insightsService.refreshCrossDomainNarrative],
@@ -43,7 +52,7 @@ it.each([
 
 it.each([
   ['post', '/compute', goalScorecard.computeWeeklyScorecard,
-    { weekStart: '11/16/2026' }, { weekStart: '2026-11-16' }],
+    { weekStart: '11/16/2026' }, { weekStart: '2024-02-29' }],
   ['put', '/settings', goalScorecard.updateSettings,
     { weekStartsOn: 8 }, { provider: null, model: null, weekStartsOn: 1 }],
   ['put', '/rules', goalScorecard.saveRuleOverrides,

@@ -18,6 +18,12 @@ const SYSTEM_ERROR_KEYS = ['code', 'errno', 'syscall', 'hostname', 'address', 'p
 const FILESYSTEM_ERROR_CODES = new Set(['ENOENT', 'EACCES', 'EISDIR', 'ENOTDIR', 'EPERM']);
 const FILESYSTEM_ERROR_MESSAGE = 'Filesystem operation failed';
 const UPSTREAM_TIMEOUT_MESSAGE = 'A service PortOS called did not answer in time. Try again in a moment.';
+const DATABASE_DATA_ERROR = [400, 'INVALID_VALUE', 'A value in the request is not valid.'];
+const DATABASE_CONSTRAINT_ERRORS = {
+  '23505': [409, 'CONFLICT', 'A record with that identifier already exists.'],
+  '23503': [409, 'REFERENCE_NOT_FOUND', 'A referenced record does not exist.'],
+};
+const DATABASE_INTERNAL_ERROR = [500, 'INTERNAL_ERROR', 'Database operation failed.'];
 
 const errorMessage = (error) => error.originalMessage || error.message;
 
@@ -333,6 +339,16 @@ export function normalizeError(err) {
   }
 
   if (err instanceof Error) {
+    if (typeof err.severity === 'string' && typeof err.code === 'string' && /^[0-9A-Z]{5}$/.test(err.code)) {
+      const [status, code, message] = err.code.startsWith('22')
+        ? DATABASE_DATA_ERROR
+        : DATABASE_CONSTRAINT_ERRORS[err.code] ?? DATABASE_INTERNAL_ERROR;
+      const normalized = new ServerError(message, { status, code });
+      normalized.originalMessage = err.message;
+      normalized.originalStack = err.stack;
+      return normalized;
+    }
+
     // An escaped `AbortSignal.timeout()` rejection is an outbound call that ran
     // out of time, not a server crash. Its message names no service and its
     // numeric legacy DOMException `code` (23) is not one a client can act on.

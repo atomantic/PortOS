@@ -20,9 +20,9 @@ describe('Owned schema parity with Zod 4.6.7', () => {
   it('preserves the results of exported request and data schemas', async () => {
     const filter = process.env.PORTOS_SCHEMA_PARITY_CASE;
     const cases = new Map(fixture.exports.map(([file, name, ...recording]) => [`${file}#${name}`, recording]));
-    for (const [key, recording] of Object.entries(exportedSchemaDeltas)) {
+    for (const [key, [inputs, digest]] of Object.entries(exportedSchemaDeltas)) {
       expect(cases.has(key), key).toBe(true);
-      cases.set(key, recording);
+      cases.set(key, [inputs ?? cases.get(key)[0], digest]);
     }
 
     const modules = new Map();

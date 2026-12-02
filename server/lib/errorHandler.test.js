@@ -155,6 +155,18 @@ describe('errorHandler.js', () => {
       expect(normalized.context.details[0].path).toBe('a');
     });
 
+    it.each([
+      ['22008', 400, 'INVALID_VALUE', 'A value in the request is not valid.'],
+      ['23505', 409, 'CONFLICT', 'A record with that identifier already exists.'],
+      ['23503', 409, 'REFERENCE_NOT_FOUND', 'A referenced record does not exist.'],
+      ['42P01', 500, 'INTERNAL_ERROR', 'Database operation failed.'],
+    ])('normalizes SQLSTATE %s with a safe message and preserves diagnostics', (sqlState, status, code, message) => {
+      const raw = Object.assign(new Error('database detail for sample_table'), { code: sqlState, severity: 'ERROR' });
+      const normalized = normalizeError(raw);
+      expect(normalized).toMatchObject({ status, code, message, originalMessage: raw.message, originalStack: raw.stack });
+      expect(buildErrorEnvelope(normalized)).toEqual({ code, error: message, timestamp: expect.any(Number) });
+    });
+
     it('should convert string to ServerError', () => {
       const normalized = normalizeError('String error');
       expect(normalized instanceof ServerError).toBe(true);

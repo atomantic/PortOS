@@ -17,6 +17,7 @@ import { getUserTimezone } from '../services/userTimezone.js';
 import { localDayWindowUtc } from '../lib/timezone.js';
 import {
   calendarAutoConfigureBodySchema,
+  dailyReviewDateParamsSchema,
   dailyReviewQuerySchema,
   createAccountSchema,
   updateAccountSchema,
@@ -251,20 +252,14 @@ router.post('/sync/:accountId/discover-api', asyncHandler(async (req, res) => {
 
 // === Daily Review Routes ===
 router.get('/review/:date', asyncHandler(async (req, res) => {
-  const dateStr = req.params.date;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
-    throw new ServerError('Invalid date format, use YYYY-MM-DD', { status: 400, code: 'VALIDATION_ERROR' });
-  }
+  const { date: dateStr } = validateRequest(dailyReviewDateParamsSchema, req.params);
   const { limit, offset } = validateRequest(dailyReviewQuerySchema, req.query);
   const review = await dailyReview.getDailyReview(dateStr, { limit, offset });
   res.json(review);
 }));
 
 router.post('/review/:date/confirm', asyncHandler(async (req, res) => {
-  const dateStr = req.params.date;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
-    throw new ServerError('Invalid date format, use YYYY-MM-DD', { status: 400, code: 'VALIDATION_ERROR' });
-  }
+  const { date: dateStr } = validateRequest(dailyReviewDateParamsSchema, req.params);
   const data = validateRequest(confirmEventSchema, req.body);
   const result = await dailyReview.confirmEvent(dateStr, data);
   res.json(result);
