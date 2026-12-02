@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createVitestTempFixture, runWatchConfigRestart } from './lib/vitestTempRootFixture.js';
-import { STALE_ROOT_AGE_MS, killTestBrowsersUnder, sweepStaleRunRoots, writeOwnerFile } from './lib/vitestStaleRunRoots.js';
+import { ORPHAN_SCAN_STAMP, STALE_ROOT_AGE_MS, killTestBrowsersUnder, sweepStaleRunRoots, writeOwnerFile } from './lib/vitestStaleRunRoots.js';
 import { ownTestBodies, recordTempRootOwner } from '../server/lib/mockPathsDataRoot.js';
 import { readTestProcesses } from './lib/testOwnedProcesses.js';
 import { isProcessAlive } from '../server/test/processAlive.js';
@@ -39,7 +39,8 @@ describe('real workspace runner temp lifecycle', () => {
           expect(result.error).toBeUndefined();
           expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(outcome === 'success' ? 0 : 1);
           if (outcome === 'leak') expect(result.stderr).toContain('test temp leak: fixture-leak');
-          expect(readdirSync(host).sort()).toEqual([untouched, 'fixture'].sort());
+          const expected = process.platform === 'win32' ? [untouched, 'fixture'] : [untouched, 'fixture', ORPHAN_SCAN_STAMP];
+          expect(readdirSync(host).sort()).toEqual(expected.sort());
         } finally {
           rmSync(host, { recursive: true, force: true });
         }
@@ -173,16 +174,13 @@ describe.skipIf(process.platform === 'win32')('orphaned test browser sweep', () 
     }
   }, 20000);
 
-  owned.it('stops a browser whose run root was already removed once another root is stale', async () => {
+  owned.it('stops a browser whose run root was already removed when no stale directory exists', async () => {
     const host = mkdtempSync(join(tmpdir(), 'vrt-'));
     recordTempRootOwner(host);
     let pid;
     try {
       const orphan = orphanBrowser(join(host, 'pvt-removed', 'profile'));
       pid = orphan.pid;
-      // The sweep reads the process table only when there is a root to reclaim.
-      mkdirSync(join(host, 'pvt-dead'));
-      writeFileSync(join(host, 'pvt-dead', '.owner.pid'), `${orphan.parentPid} 0\n`);
       sweepStaleRunRoots(host);
       expect(await gone(pid)).toBe(true);
     } finally {

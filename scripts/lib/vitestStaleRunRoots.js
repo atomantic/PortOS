@@ -10,7 +10,7 @@
  * requires the conservative 6h age threshold.
  */
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, lutimesSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
@@ -19,6 +19,7 @@ const processIdentity = ({ pid, start }) => createHash('sha256').update(`${pid}:
 import { killWithEscalation } from '../../server/lib/killWithEscalation.js';
 
 export const OWNER_FILE = '.owner.pid';
+export const ORPHAN_SCAN_STAMP = '.portos-vitest-orphan-scan';
 
 export const STALE_ROOT_AGE_MS = 6 * 60 * 60 * 1000;
 // Legacy stamps derive start from wall time minus uptime; keep their
@@ -266,7 +267,8 @@ export function killTestProcessesUnder(root, options = {}) {
   const state = classifyRoot(root);
   if (!state) return 0;
   const parent = dirname(root);
-  const prefix = basename(root);
+  const name = basename(root);
+  const prefix = name.startsWith('pvt-') ? 'pvt-' : name;
   const snapshot = ownedSnapshot(parent, prefix, read, onInspection);
   if (!snapshot) return 0;
   const owner = readOwner(root);
@@ -345,18 +347,29 @@ export function sweepStaleRunRoots(tmpRoot, options = {}) {
   if (typeof prefix !== 'string' || !/^[a-zA-Z0-9-]+-$/.test(prefix)) {
     throw new Error('Owned temp prefix must be a nonempty name ending in a hyphen');
   }
-  // Crawling every host process is the expensive step, so a host with nothing to
-  // reclaim skips it. An orphan whose root is already gone waits for the next
-  // sweep that has a stale root; its own runner's exit hook normally stops it.
-  // An unreadable tmp dir is skipped rather than failing config load.
   const stale = findCandidateStaleRoots(tmpRoot, prefix, now, probe);
-  if (!stale?.length) return;
+  if (!stale) return;
+  // Only Vitest's host sweep inventories missing pvt- roots.
+  const stamp = prefix === 'pvt-' && process.platform !== 'win32' ? join(tmpRoot, ORPHAN_SCAN_STAMP) : null;
+  if (!stale.length) {
+    if (!stamp) return;
+    try {
+      if (now - lstatSync(stamp).mtimeMs < 60 * 60 * 1000) return;
+    } catch { /* Missing stamp: inspect removed roots on this launch. */ }
+  }
   // No snapshot at all (reader down, or ancestry rejected) cannot prove a
   // dead owner's children exited, so POSIX keeps those roots. A live unreadable
   // row may be an unobserved orphan using any root. Ancestors, terminal rows and
   // missing PIDs can be excluded independently; other rows need ownership data.
   // Roots with a live owned process stay either way.
   const { inspected, preserved, records } = sweepOrphanedTestProcesses(tmpRoot, { prefix, now, probe, read, terminate, probePid });
+  if (records && stamp) {
+    try {
+      // Exclusive creation and lutimes avoid following links in shared temp.
+      if (!lstatSync(stamp, { throwIfNoEntry: false })) writeFileSync(stamp, '', { flag: 'wx', mode: 0o600 });
+      lutimesSync(stamp, new Date(now), new Date(now));
+    } catch { /* Best effort: a later launch can inspect again. */ }
+  }
   // Windows has no reader: there a dead owner alone permits removal.
   const ownerDeathSuffices = process.platform === 'win32' && !records;
   if (!inspected && !ownerDeathSuffices) return;
