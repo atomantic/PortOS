@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import socket from '../../services/socket';
 import { getMusicVideoCatalogCompletion, getMusicVideoProject } from '../../services/apiMusicVideo.js';
 import { isMusicVideoCompleted } from '../../../../server/lib/musicVideo/musicVideoSummary.js';
@@ -86,11 +87,17 @@ export default function useProjectSummarySync({ summaries, selectedId, enabled, 
       if (!summarySyncRef.current.resetOnMembershipChange || !data?.projectId || data.projectId === summarySyncRef.current.selectedId) return;
       if (summarySyncRef.current.items.some((project) => project.id === data.projectId)) readListed(data.projectId);
     };
-    socket.on('music-video:project:changed', onChanged);
-    socket.on('music-video:blender', onFilm);
-    socket.on('music-video:production', onRun);
-    socket.on('music-video:autonomous', onRun);
-    return () => { active = false; socket.off('music-video:project:changed', onChanged); socket.off('music-video:blender', onFilm); socket.off('music-video:production', onRun); socket.off('music-video:autonomous', onRun); };
+    const unsubscribe = [
+      subscribeSocketEvent('music-video:project:changed', onChanged),
+      subscribeSocketEvent('music-video:blender', onFilm),
+      subscribeSocketEvent('music-video:production', onRun),
+      subscribeSocketEvent('music-video:autonomous', onRun),
+      subscribeSocketReconcile(() => { void summarySyncRef.current.reconcileFirst(); }),
+    ];
+    return () => {
+      active = false;
+      unsubscribe.forEach(stop => stop());
+    };
   }, [enabled, statusFilter]);
 
   const { reconcileFirst } = summaries;
@@ -155,13 +162,13 @@ export default function useProjectSummarySync({ summaries, selectedId, enabled, 
     };
     retryCatalogRef.current = () => { if (!request && !timer) void flush(); };
     const events = ['catalog:assets-changed', 'catalog:primitive-changed', 'catalog:identity-changed'];
-    events.forEach(event => socket.on(event, onChanged));
+    const unsubscribe = events.map(event => subscribeSocketEvent(event, onChanged));
     return () => {
       active = false;
       clearTimeout(timer);
       request?.abort();
       retryCatalogRef.current = null;
-      events.forEach(event => socket.off(event, onChanged));
+      unsubscribe.forEach(stop => stop());
     };
   }, [enabled, reconcileFirst, resetOnMembershipChange, statusFilter]);
 

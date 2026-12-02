@@ -1,11 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import {
   recalculateBehavioralFeedbackWeights,
   getRecentBehavioralFeedback,
   getDigitalTwinDocuments,
   updateSoulDocument,
 } from '../../services/apiDigitalTwin.js';
-import socket from '../../services/socket';
+import { useSocketResource } from '../../hooks/useSocketResource';
 import toast from '../ui/Toast';
 import { timeAgo } from '../../utils/formatters';
 
@@ -18,26 +18,19 @@ const VALIDATION_LABEL = {
 // Document weights are integers 1-10; suggested deltas are fractional.
 const clampWeight = (w) => Math.min(10, Math.max(1, Math.round(w)));
 
+const FEEDBACK_EVENTS = ['digital-twin:changed'];
+
 export default function FeedbackWeightsPanel() {
   const [recalculating, setRecalculating] = useState(false);
   const [result, setResult] = useState(null); // { adjustments, message? } | null = not calculated yet
-  const [recent, setRecent] = useState(null); // null = loading, 'failed' = fetch error, array = loaded
   const [showRecent, setShowRecent] = useState(false);
   const [applying, setApplying] = useState(null);
 
-  const loadRecent = useCallback(() => getRecentBehavioralFeedback(null, 10, { silent: true }).catch(() => null), []);
-
-  useEffect(() => {
-    if (!showRecent) return undefined;
-    let active = true;
-    const refresh = () => loadRecent().then(entries => { if (active) setRecent(Array.isArray(entries) ? entries : 'failed'); });
-    refresh();
-    socket.on('digital-twin:changed', refresh);
-    return () => {
-      active = false;
-      socket.off('digital-twin:changed', refresh);
-    };
-  }, [showRecent, loadRecent]);
+  const { data, error, loading } = useSocketResource(
+    () => getRecentBehavioralFeedback(null, 10, { silent: true }),
+    { events: FEEDBACK_EVENTS, enabled: showRecent }
+  );
+  const recent = loading ? null : error || !Array.isArray(data) ? 'failed' : data;
 
   const recalculate = async () => {
     setRecalculating(true);

@@ -20,7 +20,7 @@ import {
   reviewStackerNewsAction,
   executeStackerNewsAction,
 } from '../services/apiStackerNews.js';
-import socket from '../services/socket';
+import { useSocketEvent } from '../hooks/useSocketEvent';
 import Drawer from '../components/Drawer';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -245,16 +245,14 @@ export default function StackerNews() {
 
   useEffect(() => { loadAccounts(); }, [loadAccounts]);
   useEffect(() => { loadSelected(); }, [loadSelected]);
-  useEffect(() => {
-    const onChanged = (payload) => {
-      void loadAccounts(true);
-      if (accountId && (payload?.accountId == null || payload.accountId === accountId)) {
-        void loadSelected(true);
-      }
-    };
-    socket.on('stacker-news:changed', onChanged);
-    return () => { socket.off('stacker-news:changed', onChanged); };
-  }, [accountId, loadAccounts, loadSelected]);
+  const reconcile = () => {
+    void loadAccounts(true);
+    if (accountId) void loadSelected(true);
+  };
+  useSocketEvent('stacker-news:changed', payload => {
+    void loadAccounts(true);
+    if (accountId && (payload?.accountId == null || payload.accountId === accountId)) void loadSelected(true);
+  }, { reconcile });
   useEffect(() => {
     setEditingTerritoryId(null);
     setEditTerritory(emptyTerritory);

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { Moon } from '../icons';
-import socket from '../../services/socket';
+import { useSocketResource } from '../../hooks/useSocketResource';
 import toast from '../ui/Toast';
 import { cancelOvernightRenders, listOvernightRenders, queueOvernightRenders } from '../../services/apiImageVideo.js';
 import { shotNumbers } from '../../../../server/lib/musicVideo/musicVideoColdOpen.js';
@@ -28,6 +28,8 @@ export function nextClockTime(clock, after = new Date()) {
  * shot card's own Render on that model; takes land on their shots and never
  * replace a selected clip.
  */
+const RENDER_EVENTS = ['media-jobs:changed'];
+
 export default function OvernightRendersPanel({ project, models }) {
   const choices = useMemo(() => overnightModels(models), [models]);
   const numbers = useMemo(() => shotNumbers(project), [project]);
@@ -41,16 +43,10 @@ export default function OvernightRendersPanel({ project, models }) {
   const [start, setStart] = useState('23:00');
   const [stop, setStop] = useState('07:00');
   const [sending, setSending] = useState(false);
-  const [batches, setBatches] = useState(null);
-
-  const refresh = useCallback(() => {
-    listOvernightRenders(project.id, { silent: true }).then((res) => setBatches(res?.batches || []), () => {});
-  }, [project.id]);
-  useEffect(() => {
-    refresh();
-    socket.on('media-jobs:changed', refresh);
-    return () => { socket.off('media-jobs:changed', refresh); };
-  }, [refresh]);
+  const { data: batches, refetch: refresh } = useSocketResource(
+    async () => (await listOvernightRenders(project.id, { silent: true }))?.batches || [],
+    { events: RENDER_EVENTS, resourceKey: project.id }
+  );
 
   const toggle = (list, setList, id) => setList(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   const queue = () => {
