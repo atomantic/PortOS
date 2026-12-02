@@ -20,7 +20,7 @@ import { deferClaimSections } from '../promptSections/claimOnDemand.js';
 // the size: a CoS claim worktree's longer path failed every completion variant. Measure with the
 // root replaced by a fixed placeholder so a ceiling tracks only the prompt's own text.
 const normalizeCheckoutRoot = (text, root = PATHS.root) => text.replace(
-  new RegExp(`(^|[^A-Za-z0-9._-])${root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=/|$)`, 'g'),
+  new RegExp(`(^|[^A-Za-z0-9._-])${root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[/\\\\]|$)`, 'g'),
   '$1<repo-root>',
 );
 const bytes = (text) => Buffer.byteLength(normalizeCheckoutRoot(text), 'utf8');
@@ -143,6 +143,11 @@ describe('claim prompt size ratchet', () => {
     const rendered = 'owner/repo at /repo/server/file.js';
     expect(normalizeCheckoutRoot(rendered, '/repo')).toBe('owner/repo at <repo-root>/server/file.js');
     expect(bytes(`${rendered}!`)).toBe(bytes(rendered) + 1);
+  });
+
+  it('normalizes checkout roots followed by a Windows path separator', () => {
+    expect(normalizeCheckoutRoot('owner/repo at C:\\checkout\\server\\file.js', 'C:\\checkout'))
+      .toBe('owner/repo at <repo-root>\\server\\file.js');
   });
 
   it('retains the 30% reduction in combined claim catalog source', () => {
