@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 /**
  * Editorial health panel (#1316) for the Editorial Checks page — turns the
  * point-in-time findings into something the author can MANAGE the draft with:
@@ -338,9 +339,15 @@ export default function EditorialHealthPanel({
               </span>
             ) : null}
           </div>
-          <div className="mt-1.5 h-1.5 w-40 overflow-hidden rounded-full bg-port-border">
-            <div className={`h-full ${band.bar}`} style={{ width: `${Math.max(0, Math.min(100, health.score))}%` }} />
-          </div>
+          <ProgressBar
+            percent={health.score}
+            label="Editorial health score"
+            role="meter"
+            valueText={String(health.score)}
+            tone={band.meterTone}
+            track="border"
+            className="mt-1.5 max-w-40"
+          />
           <div className="mt-1.5"><SeverityBreakdown openBySeverity={health.openBySeverity} /></div>
         </div>
         <div className="sm:text-right">

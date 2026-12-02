@@ -403,8 +403,8 @@ describe('applyReleaseOptions — the do-release {releaseOptions} block', () => 
     // Only a real boolean false disables — the sanitizer drops non-booleans.
     expect(out).toContain('**Make decisions: ON**');
     expect(out).not.toContain('{releaseOptions}');
-    expect(out).toContain('only for evidenced candidate-gating fixes');
-    expect(out).toContain('later development merges and unrelated open issues/PRs wait for the next release');
+    expect(out).toContain('only for evidenced release blockers');
+    expect(out).toContain('unrelated open PRs and branches wait for the next release');
     expect(out.startsWith('Options:')).toBe(true);
   });
 
@@ -421,8 +421,8 @@ describe('applyReleaseOptions — the do-release {releaseOptions} block', () => 
     expect(out).toContain('**Resolve blockers: OFF**');
     expect(out.endsWith('my custom release prompt')).toBe(true);
     expect(out).toContain("check live publication activity");
-    expect(out).toContain('Never pull, rebase, or merge the live development branch into the candidate');
-    expect(out).toContain('override broader backlog-sweep instructions in a customized prompt');
+    expect(out).toContain('only when they address a verified release blocker');
+    expect(out).toContain('even if a custom prompt asks to drain the backlog');
   });
 
   it('targets the branch-reconcile trigger at the released app, or PortOS on the global lane', () => {

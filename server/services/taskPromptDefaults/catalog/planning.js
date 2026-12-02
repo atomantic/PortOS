@@ -163,6 +163,25 @@ When PLAN.md is missing, empty, or fully completed, brainstorm and implement a n
 8. **Review your changed code for reuse, quality, and efficiency** (DRY, dead code, naming, simpler equivalents, missed edge cases) and fix any findings. Claude Code can run \`/simplify\` for this pass; on other CLIs, do the equivalent diff review by hand.
 9. Commit with a clear description of the feature and rationale. Leave PLAN.md for unfinished work.`,
 
+  'repo-maintenance': `[Improvement: {appName}] Repo Maintenance
+
+Act as the maintainer of {appName} at {repoPath}. Own the user experience, features,
+codebase, runtime, performance, and CI/CD. Find worthwhile fixes and changes that
+make the product better or the repository easier to develop, test, and operate.
+Fixing bugs, finishing features, reducing latency, and speeding up CI are all fair
+proposals. Treat burdensome workflows and overbuilt internals as opportunities to
+simplify. Propose deleting unused paths or merging redundant UI and APIs when the
+change preserves supported behavior and improves the user experience.
+
+Check findings against the current default branch and deduplicate against open
+issues and pull requests. For each new finding, cite concrete evidence, decide on
+an approach, and give acceptance criteria. Apply the shared issue filing labels,
+including model and effort for the implementer and the runtime planner attribution.
+File the plans as GitHub issues and report their links. If there are no worthwhile
+new findings, report what you reviewed. Leave implementation to the follow-up.
+
+{trackerInstructions}`,
+
   'plan-feature': `[Improvement: {appName}] Feature Planning — brainstorm one feature and file its plan
 
 You are the planning-only sibling of the \`feature-ideas\` task. Your job is to

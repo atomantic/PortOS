@@ -16,11 +16,11 @@ vi.mock('../memoryRetriever.js', () => ({
   getMemorySection: vi.fn().mockResolvedValue(null),
 }));
 
-vi.mock('../digital-twin.js', () => ({
+vi.mock('../digitalTwin/digital-twin.js', () => ({
   getDigitalTwinForPrompt: vi.fn().mockResolvedValue(null),
 }));
 
-vi.mock('../digital-twin-context.js', () => ({
+vi.mock('../digitalTwin/digital-twin-context.js', () => ({
   getActiveTwinBriefing: vi.fn().mockResolvedValue(''),
 }));
 

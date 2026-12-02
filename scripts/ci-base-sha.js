@@ -114,8 +114,6 @@ async function main() {
     // suite", which describes a forced-full run and is the opposite of what
     // happens next: a scoped pull request with no base fails loudly one step
     // later, on the planner's throw or the runner's requiresBaseSha guard.
-    // Not fatal on its own — a pull request into the release branch forces
-    // the complete suite and legitimately needs no base.
     console.error('❌ pull_request checkout is not a merge ref — no diff base to resolve.');
     return;
   }

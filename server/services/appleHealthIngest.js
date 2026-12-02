@@ -8,6 +8,7 @@
  * records stay out of the app DB until that boundary is designed.
  */
 
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { invalidateMeatspace } from './meatspace/meatspaceEvents.js';
 import { join } from 'path';
 import { atomicWrite, PATHS, ensureDir, readJSONFile, unlinkGuarded } from '../lib/fileUtils.js';
@@ -32,7 +33,7 @@ const queueDayWrite = createKeyedFileWriteQueue();
  * Ordinary cycles only count themselves: distinct days stay concurrent.
  */
 const admission = { active: 0, restores: 0, reopen: null, drained: null };
-let restoreTail = Promise.resolve();
+const queueRestore = createFileWriteQueue();
 
 /**
  * Run one read-modify-write (or capture/removal) cycle for `dateStr` inside
@@ -68,7 +69,7 @@ export async function queueHealthDayMutation(dateStr, mutate) {
  */
 export function withLiveHealthRestore(transfer) {
   if (admission.restores++ === 0) admission.reopen = Promise.withResolvers();
-  const run = restoreTail.then(async () => {
+  const run = queueRestore(async () => {
     try {
       if (admission.active > 0) {
         admission.drained = Promise.withResolvers();
@@ -86,7 +87,6 @@ export function withLiveHealthRestore(transfer) {
       if (--admission.restores === 0) admission.reopen.resolve();
     }
   });
-  restoreTail = run.catch(() => {});
   return run;
 }
 

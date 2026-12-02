@@ -24,6 +24,7 @@
  * fine at sharing scale (dozens of peers max).
  */
 
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { join } from 'path';
 import { PATHS, atomicWrite, readJSONFile, ensureDir } from '../../lib/fileUtils.js';
 import { isPlainObject } from '../../lib/objects.js';
@@ -65,11 +66,9 @@ async function writeState(state) {
 // the LATER writer clobbers the EARLIER writer's update — only one of the
 // two `lastAckedDeleteAt` advances survives, defeating the monotonic
 // guarantee. Single-instance app, so a module-level tail suffices.
-let writeTail = Promise.resolve();
+const queueWrite = createFileWriteQueue();
 function withCursorLock(fn) {
-  const next = writeTail.then(() => fn(), () => fn());
-  writeTail = next.catch(() => {});
-  return next;
+  return queueWrite(() => fn());
 }
 
 /** Returns a snapshot of every peer's cursor. */
@@ -142,7 +141,7 @@ export async function removeCursor(peerId) {
  * call from the push pipeline.
  */
 export async function __drainForTests() {
-  await writeTail.catch(() => {});
+  await queueWrite.idle();
 }
 
 /**

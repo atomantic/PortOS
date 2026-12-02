@@ -155,7 +155,8 @@ function InternalUsageMetrics({ onBillingSaved }) {
           subtitle="By usage volume"
           items={topProvidersList}
           emptyMessage="No provider data"
-          barClassName="from-port-accent to-blue-400"
+          tone="accent"
+          itemName={(provider) => provider.name}
           renderLabel={(provider) => (
             <>
               <span className="text-white text-sm sm:text-base font-medium truncate">{provider.name}</span>
@@ -169,7 +170,8 @@ function InternalUsageMetrics({ onBillingSaved }) {
           subtitle="By token output & volume"
           items={topModelsList}
           emptyMessage="No model data"
-          barClassName="from-emerald-500 to-teal-400"
+          tone="success"
+          itemName={(model) => model.model}
           renderLabel={(model) => (
             <>
               <span className="text-white font-mono text-xs sm:text-sm truncate">{model.model}</span>

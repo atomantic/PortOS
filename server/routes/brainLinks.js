@@ -7,8 +7,8 @@
 
 import { Router } from '../lib/http/index.js';
 import { existsSync } from 'fs';
-import * as brainStorage from '../services/brainStorage.js';
-import * as brainLinks from '../services/brainLinks.js';
+import * as brainStorage from '../services/brain/brainStorage.js';
+import * as brainLinks from '../services/brain/brainLinks.js';
 import { openFolderInSystemExplorer } from '../lib/openFolder.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -135,7 +135,7 @@ router.post('/links', asyncHandler(async (req, res) => {
 
   // Title derivation, repository metadata, and the background clone all live in the
   // service so a URL captured in the Brain inbox lands identically (see
-  // captureUrlAsLink in services/brain.js).
+  // captureUrlAsLink in services/brain/brain.js).
   const link = await brainLinks.createLinkFromUrl(url, options);
   res.status(201).json(link);
 }));

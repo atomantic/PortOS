@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 
 const CLIENT_ROOT = resolve(import.meta.dirname, '../..');
 
-it('lints browser bindings, view timers, raw formats, and bare click targets', () => {
+it('lints browser bindings, timers, formats, hand-drawn meters, and bare click targets', () => {
   const root = mkdtempSync(join(tmpdir(), 'portos-biome-plugins-'));
   try {
     for (const name of readdirSync(CLIENT_ROOT)) {
@@ -32,6 +32,9 @@ it('lints browser bindings, view timers, raw formats, and bare click targets', (
       '<b>Cost: ${amount.toFixed(2)}</b>;',
       '<b>Cost: ${fee}<i />Fee: ${Number(amount.toFixed(2))}</b>;',
       '<>Rate: {amount.toFixed(1)}%</>;',
+      '<div className="rounded overflow-hidden">{ready && <span style={{ width: `${percent}%` }} />}</div>;',
+      '<div className="h-2 rounded-full overflow-hidden"><span style={{ width: `${percent}%` }} /></div>;',
+      '<div className={`overflow-hidden rounded-full ${tone}`}><i /><span style={{ background: color, width: `${percent}%` }}></span></div>;',
     ];
 
     const source = [
@@ -52,6 +55,13 @@ it('lints browser bindings, view timers, raw formats, and bare click targets', (
       '/* <span>{amount.toFixed(1)}%</span> */',
       '// biome-ignore lint/plugin/lint-no-view-interval: This fixture ticks a local display.',
       'setInterval(update, 100);',
+      '<div className="rounded-full"><span style={{ width: `${percent}%` }} /></div>;',
+      '<div className="rounded-full overflow-hidden"><div><span style={{ width: `${percent}%` }} /></div></div>;',
+      '<div className="rounded-full overflow-hidden">{ready && <div><span style={{ width: `${percent}%` }} /></div>}</div>;',
+      '<div className="sm:rounded-full overflow-hidden"><span style={{ width: `${percent}%` }} /></div>;',
+      '<div className="rounded-full overflow-hidden"><span style={{ width: `${pixels}px` }} /></div>;',
+      '<>{/* biome-ignore lint/plugin/lint-use-shared-progress-bar: Stacked category breakdown. */}',
+      '<div className="rounded-full overflow-hidden"><span style={{ width: `${first}%` }} /><span style={{ width: `${second}%` }} /></div></>;',
     ];
 
     const fixtureDir = join(root, 'src', 'components');

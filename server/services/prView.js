@@ -87,6 +87,43 @@ export async function readRequiredCheckNames(number, headOid, { repoPath = null,
 }
 
 /**
+ * Read configured check names before a PR or its status rollup exists. A
+ * missing or unreadable policy source must never turn into an empty set.
+ */
+export async function readRequiredCheckNamesForBase(base, { repoSpec, cwd, env, execGh = null } = {}) {
+  const [host, owner, repo, ...extra] = String(repoSpec || '').split('/');
+  if (!host || !owner || !repo || extra.length || !base) return null;
+  const exec = execGh || (await import('./github.js')).execGh;
+  const repoPath = `repos/${owner}/${repo}`;
+  const branch = encodeURIComponent(base);
+  const api = (path, ...flags) => exec(['api', '--hostname', host, ...flags, path], undefined, { cwd, env });
+  const [rulesRaw, classicRaw] = await Promise.all([
+    api(`${repoPath}/rules/branches/${branch}`, '--paginate', '--slurp').catch(() => null),
+    api(`${repoPath}/branches/${branch}/protection/required_status_checks`).catch(err =>
+      // The REST API also uses 404 for inaccessible resources. Only its
+      // explicit absence messages prove there is no classic check policy.
+      /^gh: (Branch not protected|Required status checks not enabled) \(HTTP 404\)$/i.test(err.ghStderr || err.message)
+        ? '{"contexts":[]}' : null),
+  ]);
+  const pages = safeJSONParse(rulesRaw, null);
+  const classic = safeJSONParse(classicRaw, null);
+  if (!Array.isArray(pages) || !pages.length || !pages.every(Array.isArray)) return null;
+  if (!Array.isArray(classic?.contexts) && !Array.isArray(classic?.checks)) return null;
+  if ((classic.contexts != null && !Array.isArray(classic.contexts))
+    || (classic.checks != null && !Array.isArray(classic.checks))) return null;
+  const names = [...(classic.contexts || []), ...(classic.checks || []).map(check => check?.context)];
+  for (const rule of pages.flat()) {
+    // Ruleset-required workflows are a separate gate with no status context.
+    if (typeof rule?.type !== 'string' || rule.type === 'workflows') return null;
+    if (rule.type !== 'required_status_checks') continue;
+    const checks = rule.parameters?.required_status_checks;
+    if (!Array.isArray(checks)) return null;
+    names.push(...checks.map(check => check?.context));
+  }
+  return names.every(name => typeof name === 'string' && name.trim()) ? new Set(names) : null;
+}
+
+/**
  * `awaitsRequiredHumanReview` that discounts advisory checks: when only the checks make the PR look unready, ask the
  * forge which are required and judge those alone. An unreadable required set keeps the all-checks verdict.
  */

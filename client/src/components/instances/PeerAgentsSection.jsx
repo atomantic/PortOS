@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
-import socket from '../../services/socket';
+import { useState, useCallback } from 'react';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
 import AgentCard from '../cos/tabs/AgentCard';
 
 const MAX_OUTPUT_LINES = 200;
@@ -55,21 +55,13 @@ export default function PeerAgentsSection({ peerId, peerName }) {
     });
   }, [peerId]);
 
-  useEffect(() => {
-    socket.on('instances:peer:agents:updated', handleAgentsUpdated);
-    socket.on('instances:peer:agent:spawned', handleAgentSpawned);
-    socket.on('instances:peer:agent:updated', handleAgentUpdated);
-    socket.on('instances:peer:agent:output', handleAgentOutput);
-    socket.on('instances:peer:agent:completed', handleAgentCompleted);
-
-    return () => {
-      socket.off('instances:peer:agents:updated', handleAgentsUpdated);
-      socket.off('instances:peer:agent:spawned', handleAgentSpawned);
-      socket.off('instances:peer:agent:updated', handleAgentUpdated);
-      socket.off('instances:peer:agent:output', handleAgentOutput);
-      socket.off('instances:peer:agent:completed', handleAgentCompleted);
-    };
-  }, [handleAgentsUpdated, handleAgentSpawned, handleAgentUpdated, handleAgentOutput, handleAgentCompleted]);
+  // These are relay snapshots and job frames. The Instances page owns the
+  // room subscription, and the local peer relay owns the authoritative list.
+  useSocketEvent('instances:peer:agents:updated', handleAgentsUpdated);
+  useSocketEvent('instances:peer:agent:spawned', handleAgentSpawned);
+  useSocketEvent('instances:peer:agent:updated', handleAgentUpdated);
+  useSocketEvent('instances:peer:agent:output', handleAgentOutput);
+  useSocketEvent('instances:peer:agent:completed', handleAgentCompleted);
 
   if (agents.length === 0) return null;
 

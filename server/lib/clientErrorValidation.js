@@ -8,9 +8,8 @@ import { z } from './schema/index.js';
 
 // Browser-emitted error reports (window.onerror + unhandledrejection).
 // The field caps here are outer bounds — anything bigger is a runaway producer
-// and is refused before validation; the storage-size caps live in
-// services/clientErrors.js and are intentionally lower (the Review Hub entry
-// is a UI surface, not a forensic log).
+// and is refused before validation; the diagnostic-size caps in
+// services/clientErrors.js are intentionally lower.
 const CLIENT_ERROR_TYPES = ['error', 'unhandledrejection'];
 export const clientErrorReportSchema = z.object({
   type: z.enum(CLIENT_ERROR_TYPES),

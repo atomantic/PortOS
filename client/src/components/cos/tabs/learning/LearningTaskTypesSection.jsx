@@ -1,3 +1,4 @@
+import ProgressBar from '../../../ui/ProgressBar.jsx';
 import { TrendingUp, TrendingDown, BarChart2, ChevronDown, ChevronRight, RotateCcw } from '../../../icons';
 import { runsLabel } from './learningPresentation';
 
@@ -38,12 +39,16 @@ export default function LearningTaskTypesSection({ performance, expanded, onTogg
                       </div>
                     </div>
                     <div className="flex items-center gap-3 self-stretch sm:self-auto">
-                      <div className="flex-1 sm:flex-none sm:w-24 bg-port-border rounded-full h-2">
-                        <div
-                          className="h-2 rounded-full bg-port-success"
-                          style={{ width: `${item.successRate}%` }}
-                        />
-                      </div>
+                      <ProgressBar
+                        percent={item.successRate}
+                        label={`${item.taskType} success rate`}
+                        role="meter"
+                        valueText={`${item.successRate}%`}
+                        tone="success"
+                        track="border"
+                        size="md"
+                        className="flex-1 sm:flex-none sm:max-w-24"
+                      />
                       <span className="text-sm font-mono text-port-success w-12 text-right">
                         {item.successRate}%
                       </span>
@@ -73,12 +78,16 @@ export default function LearningTaskTypesSection({ performance, expanded, onTogg
                       </div>
                     </div>
                     <div className="flex items-center gap-3 self-stretch sm:self-auto">
-                      <div className="flex-1 sm:flex-none sm:w-24 bg-port-border rounded-full h-2">
-                        <div
-                          className="h-2 rounded-full bg-port-error"
-                          style={{ width: `${item.successRate}%` }}
-                        />
-                      </div>
+                      <ProgressBar
+                        percent={item.successRate}
+                        label={`${item.taskType} success rate`}
+                        role="meter"
+                        valueText={`${item.successRate}%`}
+                        tone="error"
+                        track="border"
+                        size="md"
+                        className="flex-1 sm:flex-none sm:max-w-24"
+                      />
                       <span className="text-sm font-mono text-port-error w-12 text-right">
                         {item.successRate}%
                       </span>

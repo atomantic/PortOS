@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import SettingsLoadError from '../../ui/SettingsLoadError';
 import { Save, Loader2, MonitorPlay, RefreshCw, CheckCircle2, AlertCircle, ShieldQuestion, Search, ExternalLink, Download, X } from '../../icons';
@@ -269,7 +270,13 @@ export function YoutubeTab() {
               <span className="truncate">{stage ? `${stage}…` : 'Downloading video…'} {percent > 0 ? `${percent}%` : ''}</span>
               <button type="button" onClick={cancelDownload} className="ml-auto inline-flex shrink-0 items-center gap-1 text-xs text-gray-300 hover:text-white"><X size={13} /> Cancel</button>
             </div>
-            <div className="mt-2 h-1 overflow-hidden rounded bg-port-border"><div className="h-full bg-port-accent transition-all" style={{ width: `${percent}%` }} /></div>
+            <ProgressBar
+              percent={percent}
+              label="Video download progress"
+              valueText={`${percent}%`}
+              track="border"
+              className="mt-2"
+            />
           </div>
         )}
 

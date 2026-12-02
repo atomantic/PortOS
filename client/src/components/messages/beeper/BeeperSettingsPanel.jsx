@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { openExternalUrl } from '../../../utils/openExternalUrl.js';
 import { useCallback, useEffect, useState } from 'react';
 import { Save, Loader2, MessageCircle, ShieldCheck, ShieldAlert, RefreshCw, Clock, Link2, Unlink, HardDrive, Download, CheckCheck } from '../../icons';
@@ -872,9 +873,13 @@ function AttachmentMirrorCard({ budgetGb, settingsDirty }) {
               <span>{formatBytes(usedBytes)} of {formatBytes(budgetBytes)}</span>
               <span>{pluralize(summary?.storedFiles || 0, 'file')} mirrored</span>
             </div>
-            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-port-bg">
-              <div className="h-full rounded-full bg-port-accent" style={{ width: `${usedPercent}%` }} />
-            </div>
+            <ProgressBar
+              percent={usedPercent}
+              label="Attachment storage budget used"
+              role="meter"
+              valueText={`${formatBytes(usedBytes)} of ${formatBytes(budgetBytes)}`}
+              className="mt-1"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

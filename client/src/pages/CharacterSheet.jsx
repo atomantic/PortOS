@@ -1,3 +1,4 @@
+import ProgressBar from '../components/ui/ProgressBar.jsx';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from '../lib/router/index.js';
 import {
@@ -41,10 +42,10 @@ const EVENT_COLORS = {
   sync: 'text-port-accent'
 };
 
-function hpColor(pct) {
-  if (pct > 50) return 'bg-port-success';
-  if (pct > 25) return 'bg-port-warning';
-  return 'bg-port-error';
+function hpTone(pct) {
+  if (pct > 50) return 'success';
+  if (pct > 25) return 'warning';
+  return 'error';
 }
 
 // Per-domain skills derived on read from each domain's existing stats (#2674). Deliberately
@@ -435,12 +436,13 @@ export default function CharacterSheet() {
                 )}
                 {/* Progress bar overlay */}
                 {generatingAvatar && (
-                  <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-black/40">
-                    <div
-                      className="h-full bg-port-accent transition-all duration-300"
-                      style={{ width: `${(diffusionProgress?.progress ?? 0) * 100}%` }}
-                    />
-                  </div>
+                  <ProgressBar
+                    percent={(diffusionProgress?.progress ?? 0) * 100}
+                    label="Avatar generation progress"
+                    track="borderMuted"
+                    className="absolute bottom-0 left-0 right-0"
+                    duration={300}
+                  />
                 )}
                 <button
                   onClick={handleGenerateAvatar}
@@ -561,12 +563,14 @@ export default function CharacterSheet() {
                 <div className="text-sm font-medium text-gray-300">Next birthday</div>
                 <span className="text-sm text-gray-400">{birthdayPct}%</span>
               </div>
-              <div className="h-3 bg-port-bg rounded-full overflow-hidden border border-port-border">
-                <div
-                  className="h-full rounded-full transition-all duration-500 ease-out bg-port-accent"
-                  style={{ width: `${birthdayPct}%` }}
-                />
-              </div>
+              <ProgressBar
+                percent={birthdayPct}
+                label="Progress to next birthday"
+                valueText={`${birthdayPct}%`}
+                size="md"
+                className="border border-port-border"
+                duration={500}
+              />
             </div>
           )}
         </div>
@@ -613,12 +617,16 @@ export default function CharacterSheet() {
                     </div>
                     <span className="text-sm text-gray-400">{char.hp} / {char.maxHp}</span>
                   </div>
-                  <div className="h-5 bg-port-bg rounded-full overflow-hidden border border-port-border">
-                    <div
-                      className={`h-full rounded-full transition-all duration-500 ease-out ${hpColor(hpPct)}`}
-                      style={{ width: `${hpPct}%` }}
-                    />
-                  </div>
+                  <ProgressBar
+                    percent={hpPct}
+                    label="Hit points remaining"
+                    role="meter"
+                    valueText={`${char.hp} of ${char.maxHp} hit points`}
+                    tone={hpTone(hpPct)}
+                    size="md"
+                    className="border border-port-border"
+                    duration={500}
+                  />
                 </div>
                 <div className="flex items-center justify-between sm:justify-start sm:gap-2 self-end pb-1">
                   <div className="flex items-center gap-1.5 text-sm font-medium text-gray-300">

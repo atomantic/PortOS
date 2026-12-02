@@ -87,7 +87,6 @@ function runCiTestPlan(baseSha, changedFiles) {
       CI_BASE_SHA: baseSha,
       CI_CHANGED_FILES: JSON.stringify(changedFiles),
       CI_FORCE_FULL: 'false',
-      CI_BASE_REF: '',
       GITHUB_OUTPUT: '',
       GITHUB_STEP_SUMMARY: '',
     },
@@ -210,7 +209,7 @@ async function main() {
   const { plan, guardPlan, downgraded } = await resolveInitialPlan({
     options, baseSha, changedFiles, indexFiles, workingTreeFiles,
   });
-  const stagePlanOptions = { options, downgraded, baseSha, baseRef, guardPlan };
+  const stagePlanOptions = { options, downgraded, baseSha, guardPlan };
   if (options.planOnly) {
     // Prerequisites are probed at run time; here every selected suite is a stage.
     const { uncovered, stages } = planPregateStages(plan, stagePlanOptions);

@@ -38,7 +38,7 @@ import { writeJsonAtomic } from './_lib.js';
 import { join } from 'path';
 import { derivedContributionId } from '../../server/lib/eidoverseFoundations.js';
 import { foundationSandbox } from '../../server/lib/eidoverseFoundationSandbox.js';
-import { findControllerDefinitionById } from '../../server/services/eidoverseControllerRegistry.js';
+import { findControllerDefinitionById } from '../../server/services/eidoverse/eidoverseControllerRegistry.js';
 
 /** Derived paths relative to `data/`; never ship reference seeds. */
 export const OWNED_OUTPUT_PATHS = ['eidoverse/foundations.json'];

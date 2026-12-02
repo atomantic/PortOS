@@ -10,9 +10,9 @@
  *
  *   1. **Behavior is resolved by ID against a fixed registry, never by path.**
  *      An install names a `controllerId`;
- *      `services/eidoverseControllerRegistry.js` maps it to a module PortOS
+ *      `services/eidoverse/eidoverseControllerRegistry.js` maps it to a module PortOS
  *      ships. Nothing a caller supplies is ever imported or evaluated (the same
- *      rule as `services/eidoverseResilienceContributions.js`).
+ *      rule as `services/eidoverse/eidoverseResilienceContributions.js`).
  *   2. **A step is SYNCHRONOUS.** `runControllerStep()` refuses a step that
  *      returns a Promise. An await is the shape every network, disk, and AI
  *      provider call takes, so refusing it makes "no cold-bootstrap LLM calls"
@@ -30,7 +30,7 @@
  *
  * Pure: no I/O, no clock of its own (callers pass `now`), no provider calls.
  * The persisted installs and the supervised tick loop live in
- * `services/eidoverseControllerRuntime.js`.
+ * `services/eidoverse/eidoverseControllerRuntime.js`.
  */
 
 import { z } from './schema/index.js';
@@ -51,7 +51,7 @@ export const EIDOVERSE_CONTROLLER_LIMITS = Object.freeze({
   noteMax: 240,
   reasonMax: 400,
   // The floor MATCHES the supervisor's wake interval (`SUPERVISOR_INTERVAL_MS` in
-  // `services/eidoverseControllerRuntime.js`); a day is the longest cadence that
+  // `services/eidoverse/eidoverseControllerRuntime.js`); a day is the longest cadence that
   // still reads as "running".
   minTickIntervalMs: 60_000,
   maxTickIntervalMs: 86_400_000,
@@ -415,7 +415,7 @@ export function summarizeControllerInstall(record, { includeState = false } = {}
 
 /**
  * The last tick's delivery verdict, distinct from `lastTickOk` (the STEP).
- * `deliverControllerEffects()` in `services/eidoverseControllerRuntime.js` folds
+ * `deliverControllerEffects()` in `services/eidoverse/eidoverseControllerRuntime.js` folds
  * the world's ack/refusal onto `lastOutcome.delivered` / `deliveryError`; this
  * reshapes that into an `{ ok, reason }` verdict.
  */

@@ -307,7 +307,7 @@ export const SERVER_HEAVY_SHARD_OWNERS = {
   'server/lib/databaseMaintenanceWorker.test.js': 3,
   'server/scripts/run-local-code-review.test.js': 3,
   'server/services/databaseMaintenanceCutover.test.js': 3,
-  'server/services/eidoverseWorld.runtime.test.js': 3,
+  'server/services/eidoverse/eidoverseWorld.runtime.test.js': 3,
   'server/services/musicVideo/autonomousService.test.js': 3,
   'server/services/musicVideo/documentGeneration.test.js': 3,
   'server/test/guards/modules.guard.test.js': 3,

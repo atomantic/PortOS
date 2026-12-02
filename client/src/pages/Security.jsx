@@ -1,3 +1,4 @@
+import ProgressBar from '../components/ui/ProgressBar.jsx';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import PageHeader from '../components/PageHeader';
 import { Camera, Mic, MicOff, Video, VideoOff, RefreshCw, Settings, Volume2 } from '../components/icons';
@@ -569,19 +570,14 @@ export default function Security() {
 
             <div className="space-y-3">
               {/* Visual meter */}
-              <div className="h-4 bg-port-bg rounded-full overflow-hidden">
-                <div
-                  className="h-full transition-all duration-75 rounded-full"
-                  style={{
-                    width: `${audioLevel * 100}%`,
-                    backgroundColor: audioLevel > 0.7
-                      ? 'rgb(var(--port-error))'
-                      : audioLevel > 0.4
-                        ? 'rgb(var(--port-warning))'
-                        : 'rgb(var(--port-success))'
-                  }}
-                />
-              </div>
+              <ProgressBar
+                percent={audioLevel * 100}
+                label="Audio input level"
+                role="meter"
+                tone={audioLevel > 0.7 ? 'error' : audioLevel > 0.4 ? 'warning' : 'success'}
+                size="md"
+                duration={75}
+              />
 
               {/* Level bars */}
               <div className="flex gap-1">

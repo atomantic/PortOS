@@ -3,7 +3,7 @@ import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { buildEidoverseGuestCookie } from '../lib/eidoverseGuestCookie.js';
 import { eidoverseTravelVisitSchema, eidoverseGuestAdmissionSchema, eidoverseGuestChatSchema, eidoverseGuestLeaveSchema } from '../lib/eidoverseValidation.js';
-import { getEidoverseTravelCapabilities, listEidoverseDestinations, visitEidoversePeer, authorizeEidoverseFederationPeer, receiveEidoverseVisit, receiveEidoverseChat, receiveEidoverseLeave, getEidoverseGuestDescriptor } from '../services/eidoverseTravel.js';
+import { getEidoverseTravelCapabilities, listEidoverseDestinations, visitEidoversePeer, authorizeEidoverseFederationPeer, receiveEidoverseVisit, receiveEidoverseChat, receiveEidoverseLeave, getEidoverseGuestDescriptor } from '../services/eidoverse/eidoverseTravel.js';
 
 const router = Router();
 router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });

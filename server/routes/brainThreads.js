@@ -41,8 +41,8 @@ import {
 } from '../lib/brainValidation.js';
 import { isTerminalThreadStatus as isTerminal, compareThreads } from '../lib/brainThreads.js';
 import { canonicalThreadRefKind } from '../lib/threadRefKinds.js';
-import * as brainStorage from '../services/brainStorage.js';
-import { getBrainProjections } from '../services/brainSearchIndex.js';
+import * as brainStorage from '../services/brain/brainStorage.js';
+import { getBrainProjections } from '../services/brain/brainSearchIndex.js';
 import { resolveThreadRefs } from '../services/threadRefs.js';
 import { isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 

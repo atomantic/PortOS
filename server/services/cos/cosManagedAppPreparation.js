@@ -493,7 +493,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
     : null;
 
   const { promptTemplate, promptComposed } = await resolveImprovementPromptTemplate({
-    taskType, promptTaskType, promptKeyForBody, interval, metadata, hookPrompt,
+    app, taskType, promptTaskType, promptKeyForBody, metadata, hookPrompt,
     scheduledPreflight, scheduledClaimPolicy, forgeClaim, getTaskPrompt, getStagePrompt,
   });
 
@@ -510,6 +510,9 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
     metadata.noChangeSuccess = !fileIssues;
   }
   const trackerFiling = await applyTrackerFilingMetadata({ app, taskType, metadata, fileIssues });
+  if (taskType === 'repo-maintenance' && trackerFiling.workTracker !== 'github') {
+    return skipped('work-tracker', { reason: 'Repo Maintenance requires a GitHub work tracker.' });
+  }
 
   // pr-watcher: poll the app's GitHub repo for PRs newly opened against the
   // default branch; injects {prData}/{repoFullName}/{defaultBranch}.
@@ -614,7 +617,7 @@ async function preflightScheduledClaimCandidate({ app, promptTaskType, metadata,
  * also stamps the preflighted claim target onto `metadata`.
  */
 async function resolveImprovementPromptTemplate({
-  taskType, promptTaskType, promptKeyForBody, interval, metadata, hookPrompt,
+  app, taskType, promptKeyForBody, metadata, hookPrompt,
   scheduledPreflight, scheduledClaimPolicy, forgeClaim, getTaskPrompt, getStagePrompt,
 }) {
   let promptResult;
@@ -622,6 +625,7 @@ async function resolveImprovementPromptTemplate({
   else if (metadata.pipeline?.stages) promptResult = await getStagePrompt(taskType, metadata.pipeline?.currentStage ?? 0);
   else {
     promptResult = await getTaskPrompt(promptKeyForBody, forgeClaim ? {
+      app,
       claimFlow: true,
       withSource: true,
       claimIssueOptions: scheduledPreflight ? {
@@ -635,7 +639,7 @@ async function resolveImprovementPromptTemplate({
         forgeContext: scheduledPreflight.forgeContext,
         linkedItems: scheduledPreflight.linkedItems,
       } : { prCompletion: scheduledClaimPolicy },
-    } : {});
+    } : { app });
   }
   const promptComposed = typeof promptResult === 'object' && promptResult.composed;
   if (scheduledPreflight && promptComposed) {

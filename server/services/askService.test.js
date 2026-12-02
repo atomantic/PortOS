@@ -42,7 +42,7 @@ vi.mock('./embeddings.js', () => ({
   embedSearchQuery: vi.fn(),
 }));
 
-vi.mock('./brainStorage.js', () => ({
+vi.mock('./brain/brainStorage.js', () => ({
   getInboxLog: vi.fn(),
   getProjects: vi.fn(),
   getIdeas: vi.fn(),
@@ -60,7 +60,7 @@ vi.mock('./character.js', () => ({
   getCharacter: vi.fn(),
 }));
 
-vi.mock('./digital-twin-meta.js', () => ({
+vi.mock('./digitalTwin/digital-twin-meta.js', () => ({
   loadMeta: vi.fn(async () => ({ documents: [], settings: { includePrivacyContext: true } })),
 }));
 
@@ -94,11 +94,11 @@ const catalogDB = await import('./catalog/catalogDB.js');
 const memoryBackend = await import('./memoryBackend.js');
 const memoryEmbeddings = await import('./memoryEmbeddings.js');
 const catalogEmbeddings = await import('./embeddings.js');
-const brainStorage = await import('./brainStorage.js');
+const brainStorage = await import('./brain/brainStorage.js');
 const autobiography = await import('./autobiography.js');
 const identity = await import('./identity.js');
 const character = await import('./character.js');
-const twinMeta = await import('./digital-twin-meta.js');
+const twinMeta = await import('./digitalTwin/digital-twin-meta.js');
 const calendarSync = await import('./calendarSync.js');
 const providers = await import('./provider/providers.js');
 const providerExecutionReadiness = await import('./provider/providerExecutionReadiness.js');

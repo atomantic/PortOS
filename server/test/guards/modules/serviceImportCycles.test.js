@@ -128,11 +128,11 @@ const noBackEdgeRules = (graph) => [
   {
     why: 'identity/digital-twin leaves name the declaring module, never the barrel over them (#5687)',
     from: ['taste-questionnaire.js'],
-    to: ['digital-twin.js'],
+    to: ['digitalTwin/digital-twin.js'],
   },
   {
     why: 'identity/digital-twin leaves name the declaring module, never the barrel over them (#5687)',
-    from: ['digital-twin-export.js', 'digital-twin-avatar-bio.js'],
+    from: ['digitalTwin/digital-twin-export.js', 'digitalTwin/digital-twin-avatar-bio.js'],
     to: ['identity.js'],
   },
   {

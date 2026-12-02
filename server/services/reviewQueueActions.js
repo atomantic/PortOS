@@ -1,6 +1,6 @@
 /** Resolve, promote, and triage Review Queue rows using their live source records. */
 
-import * as brainStorage from './brainStorage.js';
+import * as brainStorage from './brain/brainStorage.js';
 import * as cosTaskStore from './cos/cosTaskStore.js';
 import { HEALTH_RESOLUTION_PREFIX } from './healthAlertResolutions.js';
 import { resolveHealthAlert } from './proactiveAlertSources.js';
@@ -144,7 +144,8 @@ const SOURCE_ACTIONS = Object.freeze({
     complete: (id) => resolveSourceOwnedHold('autopilot', id),
   }),
   review: Object.freeze({
-    complete: (id) => reviewService.dismissItem(id),
+    complete: (id) => reviewService.resolveStoredItem(id),
+    dismiss: (id) => reviewService.dismissItem(id),
   }),
 });
 

@@ -13,7 +13,7 @@ import { markCosAgentMigrationsSettled } from '../cos/cosState.js';
 import { readUserTypes as readUserTypeSlice } from '../catalogUserTypes/store.js';
 import { reconcileStackerNewsSchedulers } from '../stackerNewsScheduler.js';
 import { initProviderGraph } from '../provider/providerGraph.js';
-import { brainCollectionStores } from '../brainStorage.js';
+import { brainCollectionStores } from '../brain/brainStorage.js';
 import { universeStore } from '../universeBuilder.js';
 import { seriesStore } from '../pipeline/series.js';
 import { issueStore } from '../pipeline/issues.js';

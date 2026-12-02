@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import { useState } from 'react';
 import { ScanEye, ChevronDown, Cpu } from '../icons';
@@ -63,26 +64,13 @@ function AnalysisProvider({
 }
 
 function AnalysisProgress({ analyzable, plan, jobRunning, jobProgress, progressPct }) {
+  if (analyzable <= 0) return null;
+  const description = jobRunning ? jobProgress : `${formatCount(plan.analyzed)} of ${formatCount(analyzable)} pins analyzed`;
   return (
-    <>
-      {analyzable > 0 ? (
-        <div className="space-y-1.5">
-          <p className="text-xs text-gray-400">
-            {jobRunning ? jobProgress : `${formatCount(plan.analyzed)} of ${formatCount(analyzable)} pins analyzed`}
-          </p>
-          <div
-            role="progressbar"
-            aria-label="Pins analyzed"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={progressPct}
-            className="h-1.5 rounded-full bg-port-bg overflow-hidden"
-          >
-            <div className="h-full bg-port-accent transition-[width]" style={{ width: `${progressPct}%` }} />
-          </div>
-        </div>
-      ) : null}
-    </>
+    <div className="space-y-1.5">
+      <p className="text-xs text-gray-400">{description}</p>
+      <ProgressBar percent={progressPct} label="Pin analysis progress" valueText={description} />
+    </div>
   );
 }
 

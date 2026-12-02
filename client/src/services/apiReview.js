@@ -14,12 +14,6 @@ export const claimReviewQueueDelivery = (id, options = {}) => request('/review/q
 });
 
 // Review Hub
-export const getReviewItems = (params, options = {}) => {
-  const { status, type, limit, offset } = params ?? {};
-  const query = queryString({ status: status || undefined, type: type || undefined, limit, offset });
-  return request(`/review/items${query}`, options);
-};
-export const getReviewCounts = (options = {}) => request('/review/counts', options);
 export const getReviewBriefing = (options) => request('/review/briefing', options);
 // Cross-domain live queue (source-owned obligations plus domain projections).
 // Keep transport options (silent, headers, abort signal) separate from the
@@ -65,11 +59,4 @@ export const updateReviewItem = (id, data, options = {}) => request(`/review/ite
   method: 'PATCH',
   body: JSON.stringify(data),
   ...options
-});
-export const completeReviewItem = (id) => request(`/review/items/${id}/complete`, { method: 'POST' });
-export const dismissReviewItem = (id) => request(`/review/items/${id}/dismiss`, { method: 'POST' });
-export const deleteReviewItem = (id) => request(`/review/items/${id}`, { method: 'DELETE' });
-export const bulkUpdateReviewStatus = ({ status, ids }) => request('/review/items/bulk-status', {
-  method: 'POST',
-  body: JSON.stringify({ status, ...(ids ? { ids } : {}) })
 });

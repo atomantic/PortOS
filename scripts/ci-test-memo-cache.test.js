@@ -191,7 +191,7 @@ describe('trusted CI test-memo cache reuse', () => {
     expect(ciYml).toMatch(/\n {6}browser_timing:\n[^\n]+\n {8}type: choice\n {8}default: ordinary\n {8}options:\n {10}- ordinary\n {10}- cold-smoke\n {10}- cold-full\n {2}workflow_call:/);
     const browser = jobs.browser;
     const manualSmoke = "github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-smoke'";
-    const prSmoke = "github.event_name == 'pull_request' && github.base_ref != 'release' && inputs.full != true";
+    const prSmoke = "github.event_name == 'pull_request' && !fromJSON(needs.impact.outputs.plan).release_version_changed && inputs.full != true";
     expect(browser).toContain(`PORTOS_BROWSER_TEST_PROFILE: \${{ (${manualSmoke} && 'smoke') || (${prSmoke} && 'smoke' || 'full') }}`);
     const coldDispatch = `github.event_name == 'workflow_dispatch' && contains(fromJSON('["cold-smoke","cold-full"]'), inputs.browser_timing)`;
     expect(browser).toContain(`PORTOS_TEST_MEMO: \${{ ${coldDispatch} && 'off' || '' }}`);

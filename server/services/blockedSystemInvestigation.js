@@ -1,5 +1,6 @@
 /** Reuse the existing investigator for a locally executed system failure.
  * This diagnoses the cause; it never revives work or refunds its retry budget. */
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { buildInvestigationFingerprint, isInvestigationTask } from '../lib/investigationTasks.js';
 import { USER_DECISION_BLOCKED_CATEGORIES, PAUSED_BLOCKED_CATEGORIES } from '../lib/taskBlockCategories.js';
 import { explicitPrCompletion, PR_COMPLETIONS } from '../lib/prDisposition.js';
@@ -73,7 +74,7 @@ export function _createBlockedSystemInvestigationRecovery(deps = {}) {
   });
   const create = deps.create || (async (task, analysis, owner) => (await import('./agent/agentErrorAnalysis.js'))
     .createInvestigationTask(owner.agentId, task, analysis));
-  let tail = Promise.resolve();
+  const queueInvestigation = createFileWriteQueue();
   const write = async (task, state, owner) => {
     if (JSON.stringify(task.metadata?.blockedInvestigation) === JSON.stringify(state)) return task;
     const saved = await update(task, state, owner);
@@ -138,9 +139,7 @@ export function _createBlockedSystemInvestigationRecovery(deps = {}) {
     return { handled: true, phase: state.phase, taskId: created.id };
   };
   const recover = id => {
-    const result = tail.then(() => one(id));
-    tail = result.catch(() => {});
-    return result;
+    return queueInvestigation(() => one(id));
   };
   let cursor = 0;
   const sweep = async () => {

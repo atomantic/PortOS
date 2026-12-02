@@ -1,3 +1,4 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { Link } from '../../../lib/router/index.js';
 import { ArrowRight, Compass, Minus, Target, TrendingDown, TrendingUp } from '../../icons';
 import Pill from '../../ui/Pill';
@@ -75,12 +76,13 @@ export default function PostAnalyticsSection({
                 <div className={`text-sm font-mono ${g.met ? 'text-port-success' : 'text-white'}`}>
                   {g.current}/{g.target}{g.unit ? ` ${g.unit}` : ''}
                 </div>
-                <div className="h-1.5 mt-1 rounded-full bg-port-bg overflow-hidden">
-                  <div
-                    className={`h-full rounded-full ${g.met ? 'bg-port-success' : 'bg-port-accent'}`}
-                    style={{ width: `${g.pct}%` }}
-                  />
-                </div>
+                <ProgressBar
+                  percent={g.pct}
+                  label={`${g.label} progress`}
+                  valueText={`${g.current} of ${g.target}${g.unit ? ` ${g.unit}` : ""}`}
+                  tone={g.met ? 'success' : 'accent'}
+                  className="mt-1"
+                />
               </div>
             ))}
           </div>

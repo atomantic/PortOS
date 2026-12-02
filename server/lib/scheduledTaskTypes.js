@@ -32,6 +32,7 @@ export const SELF_IMPROVEMENT_TASK_TYPES = [
   // Planning-only sibling of `feature-ideas`: never implements, files ONE plan through
   // {trackerInstructions} (TRACKER_FILING_PRESETS['plan-feature']).
   'plan-feature',
+  'repo-maintenance',
   // Always-filing research type (TRACKER_FILING_PRESETS), like plan-feature.
   'media-render-research',
   // Proposes automations from the machine-local operator-action ledger (services/userActions.js);

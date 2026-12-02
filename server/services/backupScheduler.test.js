@@ -463,6 +463,21 @@ describe('corrupt settings read at boot (#8428)', () => {
     expect(schedule).toHaveBeenCalledTimes(1);
   });
 
+  it('arms the job when the shared corrupt-read retry fires', async () => {
+    vi.useFakeTimers();
+    try {
+      getSettingsWithStatus.mockResolvedValueOnce({ corrupt: true, settings: {} });
+      getSettings.mockResolvedValue({ backup: { destPath: '/example-backups' } });
+      await startBackupScheduler();
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(schedule).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'backup-daily' }));
+    } finally {
+      stopBackupScheduler();
+      vi.useRealTimers();
+    }
+  });
+
   it('registers once a later clean read succeeds, via settings:invalidated rather than a save', async () => {
     getSettingsWithStatus.mockResolvedValueOnce({ corrupt: true, settings: {} });
     await startBackupScheduler();

@@ -2061,6 +2061,11 @@ input[type="color"],
   to { background-position: -150% 0; }
 }
 
+.action-activity-bar {
+  height: 0.125rem;
+  background: transparent;
+}
+
 .action-activity-bar__fill {
   animation: portos-activity-slide 1.2s ease-in-out infinite;
 }

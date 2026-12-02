@@ -24,8 +24,8 @@ describe('StoryCraftPanel', () => {
     // A zero score must still draw its row — the rubric is the fixed seven
     // moves, and a missing row would read as "not part of the rubric" rather
     // than "you didn't do this".
-    expect(screen.getByRole('progressbar', { name: 'Create curiosity score' })).toHaveAttribute('aria-valuenow', '80');
-    expect(screen.getByRole('progressbar', { name: 'Land with a takeaway score' })).toHaveAttribute('aria-valuenow', '0');
+    expect(screen.getByRole('meter', { name: 'Create curiosity score' })).toHaveAttribute('aria-valuenow', '80');
+    expect(screen.getByRole('meter', { name: 'Land with a takeaway score' })).toHaveAttribute('aria-valuenow', '0');
   });
 
   it('shows each move\'s evidence and suggestion when the model gave them', () => {

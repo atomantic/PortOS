@@ -9,8 +9,8 @@ import { loadSlashdoLib, writeResolvedSlashdoBody } from '../../lib/slashdoLoade
 import { isCliReviewer, resolveReviewerConfig } from '../../lib/reviewerConfig.js';
 import { PROVIDER_TYPES } from '../../lib/aiToolkit/constants.js';
 import { SLASHDO_INLINE_BUDGET_CHARS } from '../../lib/slashdoInvocation.js';
-import { getDigitalTwinForPrompt } from '../digital-twin.js';
-import { getActiveTwinBriefing } from '../digital-twin-context.js';
+import { getDigitalTwinForPrompt } from '../digitalTwin/digital-twin.js';
+import { getActiveTwinBriefing } from '../digitalTwin/digital-twin-context.js';
 import { getTaskPrompt, TASK_PROMPT_KEY } from '../../lib/cos/cosTaskPrompt.js';
 import { AGENT_API_AUTH_CURL_ARG } from '../../lib/agent/agentApiToken.js';
 import { injectReconcileAgentId } from '../../lib/claimContinuation.js';

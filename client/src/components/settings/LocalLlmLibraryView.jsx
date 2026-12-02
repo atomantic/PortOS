@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
 import { AlertTriangle, ExternalLink, X } from '../icons';
@@ -222,9 +223,7 @@ export default function LocalLlmLibraryView() {
                   </button>}
                 </div>
                 {Number.isFinite(percent) && (
-                  <div className="h-1.5 rounded bg-port-border overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={`${download.modelId} download progress`}>
-                    <div className="h-full bg-port-accent transition-all" style={{ width: `${percent}%` }} />
-                  </div>
+                  <ProgressBar percent={percent} label={`${download.modelId} download progress`} valueText={`${percent}%`} track="border" />
                 )}
                 {detail && <p className="text-xs text-gray-400 break-all">{detail}</p>}
               </div>

@@ -44,6 +44,24 @@ describe('IdeaLoom automatic sync', () => {
     expect(exchange.exportToObsidian).toHaveBeenCalledWith({ listId: OTHER_ID });
   });
 
+  it('serializes a shutdown flush behind a debounced export already in progress', async () => {
+    const exportResult = Promise.withResolvers();
+    exchange.exportToObsidian.mockReturnValueOnce(exportResult.promise);
+    scheduleAutoSync(LIST_ID);
+    await vi.advanceTimersByTimeAsync(AUTO_SYNC_DEBOUNCE_MS);
+
+    scheduleAutoSync(OTHER_ID);
+    const shutdown = flushAutoSync();
+    try {
+      await Promise.resolve();
+      expect(exchange.exportToObsidian.mock.calls).toEqual([[{ listId: LIST_ID }]]);
+    } finally {
+      exportResult.resolve(clean());
+      await shutdown;
+    }
+    expect(exchange.exportToObsidian.mock.calls).toEqual([[{ listId: LIST_ID }], [{ listId: OTHER_ID }]]);
+  });
+
   it('never asks the exchange to recreate a deleted note', async () => {
     scheduleAutoSync(LIST_ID);
     await settle();

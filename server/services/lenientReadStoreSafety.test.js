@@ -46,7 +46,7 @@ const write = async (path, bytes) => {
 
 describe('lenient-read stores refuse to write over an untrusted file', () => {
   it('digital twin meta.json keeps its registry and tombstones, and still initializes when absent', async () => {
-    const twin = await import('./digital-twin-meta.js');
+    const twin = await import('./digitalTwin/digital-twin-meta.js');
     const path = twin.META_FILE;
     const seed = JSON.stringify({ version: '1.0.0', documents: [{ id: 'keep' }], deletedDocuments: [{ id: 'gone' }], settings: {} });
     for (const bytes of ['{truncated', '', '[]', seed]) {

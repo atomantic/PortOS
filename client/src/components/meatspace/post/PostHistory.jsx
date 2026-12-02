@@ -1,5 +1,5 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { clampPercent } from '../../ui/ProgressBar';
 import { useNavigate } from '../../../lib/router/index.js';
 import { ArrowLeft, ChevronRight, Flame, Trophy } from '../../icons';
 import {
@@ -236,19 +236,14 @@ export default function PostHistory({ onBack }) {
                   {domain.drills.map(drill => (
                     <div key={drill.type} className="flex items-center gap-3">
                       <span className="text-xs text-gray-400 w-32 shrink-0 truncate" title={drill.label}>{drill.label}</span>
-                      <div
-                        className="flex-1 h-2 bg-port-bg rounded-full overflow-hidden"
-                        role="progressbar"
-                        aria-label={`${drill.label} score`}
-                        aria-valuenow={clampPercent(drill.score)}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                      >
-                        <div
-                          className="h-full rounded-full"
-                          style={{ width: `${Math.min(100, Math.max(0, drill.score))}%`, backgroundColor: domainHex(domain.key) }}
-                        />
-                      </div>
+                      <ProgressBar
+                        percent={drill.score}
+                        label={`${drill.label} score`}
+                        role="meter"
+                        valueText={String(drill.score)}
+                        size="md"
+                        className="flex-1"
+                      />
                       <span className={`text-xs font-mono w-8 text-right ${scoreColorClass(drill.score)}`}>{drill.score}</span>
                     </div>
                   ))}

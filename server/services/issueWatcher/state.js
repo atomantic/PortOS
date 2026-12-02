@@ -1,18 +1,13 @@
 /** Serialize issue-watcher updates and merge per-PR approval changes onto the current app state. */
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { isDeepStrictEqual } from 'node:util';
 import { getAppById, updateApp } from '../apps.js';
 
-let stateWriteTail = Promise.resolve();
+const queueStateWrite = createFileWriteQueue();
 
 export function readState(app) {
   const value = app?.issueWatcherState;
   return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-}
-
-function queueStateWrite(write) {
-  const next = stateWriteTail.catch(() => undefined).then(write);
-  stateWriteTail = next;
-  return next;
 }
 
 /**

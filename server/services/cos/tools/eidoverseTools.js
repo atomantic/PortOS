@@ -233,12 +233,12 @@ const runOperation = (operations, operation, fallback, ...params) =>
   (Object.hasOwn(operations, operation) ? operations[operation] : fallback)(...params);
 
 const EIDOVERSE_TRAVEL_OPERATIONS = {
-  chat: async (args) => (await import('../../eidoverseWorld.js')).readEidoverseWorldChat(args.after),
-  destinations: async () => (await import('../../eidoverseTravel.js')).listEidoverseDestinations(),
-  visit: async (args) => (await import('../../eidoverseTravel.js')).visitEidoversePeer(args),
-  'visit-chat': async (args) => (await import('../../eidoverseTravel.js')).eidoverseVisitChat(args),
+  chat: async (args) => (await import('../../eidoverse/eidoverseWorld.js')).readEidoverseWorldChat(args.after),
+  destinations: async () => (await import('../../eidoverse/eidoverseTravel.js')).listEidoverseDestinations(),
+  visit: async (args) => (await import('../../eidoverse/eidoverseTravel.js')).visitEidoversePeer(args),
+  'visit-chat': async (args) => (await import('../../eidoverse/eidoverseTravel.js')).eidoverseVisitChat(args),
 };
-const leaveEidoversePeer = async (args) => (await import('../../eidoverseTravel.js')).leaveEidoversePeer(args);
+const leaveEidoversePeer = async (args) => (await import('../../eidoverse/eidoverseTravel.js')).leaveEidoversePeer(args);
 
 const runEidoverseTravelTool = (tool, args) =>
   runOperation(EIDOVERSE_TRAVEL_OPERATIONS, tool.adapter.operation, leaveEidoversePeer, args);
@@ -253,7 +253,7 @@ const EIDOVERSE_FOUNDATION_OPERATIONS = {
   // exactly what must not ride into every turn that lists them.
   foundation: async (ledger, args) => ({ foundation: detailFoundation(await ledger.getEidoverseFoundationByRef(args)) }),
   adopt: async (ledger, args) => {
-    const { summarizeControllerInstall } = await import('../../eidoverseControllerRuntime.js');
+    const { summarizeControllerInstall } = await import('../../eidoverse/eidoverseControllerRuntime.js');
     const result = await ledger.adoptEidoverseFoundation(args, { installedBy: 'mind' });
     return { ...result, install: result.install ? summarizeControllerInstall(result.install) : null };
   },
@@ -277,7 +277,7 @@ const runEidoverseFoundationsTool = async (tool, args) => {
   // and only this one tool pair reaches them — a static import would put that
   // subtree in every closure that touches the catalog. (The pure lib beside
   // it is already static, for the tool's input schema.)
-  const ledger = await import('../../eidoverseFoundationLedger.js');
+  const ledger = await import('../../eidoverse/eidoverseFoundationLedger.js');
   return runOperation(EIDOVERSE_FOUNDATION_OPERATIONS, tool.adapter.operation, promoteFoundation, ledger, args);
 };
 
@@ -285,7 +285,7 @@ const observeEidoverse = async (tool, args, context) => {
   // Lazy for the same reason the foundations and controllers groups are: the
   // observation shell reaches the world-source collector, the foundation
   // ledger, and the controller runtime, and only this tool wants all three.
-  const { observeEidoverseWorld } = await import('../../eidoverseObservationLedger.js');
+  const { observeEidoverseWorld } = await import('../../eidoverse/eidoverseObservationLedger.js');
   return observeEidoverseWorld({ signal: context.signal });
 };
 
@@ -303,7 +303,7 @@ const withSummarizedInstall = (result, options) =>
 const EIDOVERSE_CONTROLLER_OPERATIONS = {
   controllers: async (runtime) => {
     const [{ describeControllerDefinitions }, listed] = await Promise.all([
-      import('../../eidoverseControllerRegistry.js'),
+      import('../../eidoverse/eidoverseControllerRegistry.js'),
       runtime.listEidoverseControllers(),
     ]);
     return {
@@ -334,7 +334,7 @@ const runEidoverseControllersTool = async (tool, args, context) => {
   // Lazy for the same reason the foundations pair is: the runtime drags the
   // controller registry, the file store and the event scheduler, and only
   // this tool group reaches them.
-  const runtime = await import('../../eidoverseControllerRuntime.js');
+  const runtime = await import('../../eidoverse/eidoverseControllerRuntime.js');
   return runOperation(EIDOVERSE_CONTROLLER_OPERATIONS, tool.adapter.operation, retireController, runtime, args, context);
 };
 
@@ -347,7 +347,7 @@ const EIDOVERSE_WORLD_OPERATIONS = {
 const sayInWorld = (world, args, context) => world.sayInEidoverseWorld(args.text, { signal: context.signal });
 
 const runEidoverseWorldTool = async (tool, args, context) => {
-  const world = await import('../../eidoverseWorld.js');
+  const world = await import('../../eidoverse/eidoverseWorld.js');
   return runOperation(EIDOVERSE_WORLD_OPERATIONS, tool.adapter.operation, sayInWorld, world, args, context);
 };
 

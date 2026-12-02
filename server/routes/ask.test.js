@@ -26,7 +26,7 @@ vi.mock('../services/askService.js', () => ({
   resolveAskProvider: vi.fn(async () => null),
 }));
 
-vi.mock('../services/brain.js', () => ({
+vi.mock('../services/brain/brain.js', () => ({
   captureThought: vi.fn(),
 }));
 
@@ -40,7 +40,7 @@ vi.mock('../services/identity.js', () => ({
 
 const convs = await import('../services/askConversations.js');
 const svc = await import('../services/askService.js');
-const brainService = await import('../services/brain.js');
+const brainService = await import('../services/brain/brain.js');
 const { addTask } = await import('../services/cos/cosTaskStore.js');
 const identityService = await import('../services/identity.js');
 const { default: routes } = await import('./ask.js');

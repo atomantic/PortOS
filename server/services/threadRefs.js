@@ -28,7 +28,7 @@
  */
 
 import { query } from '../lib/db.js';
-import * as brainStorage from './brainStorage.js';
+import * as brainStorage from './brain/brainStorage.js';
 import {
   THREAD_REF_KINDS,
   canonicalThreadRefKind,

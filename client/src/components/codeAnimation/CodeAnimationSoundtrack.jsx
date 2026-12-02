@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Code2, LoaderCircle, Music2 } from '../icons';
@@ -210,9 +211,7 @@ export default function CodeAnimationSoundtrack({ job, jobId, soundtrack, audioU
       )}
       {live && (
         <div className="space-y-1" role="status" aria-label="Soundtrack progress">
-          <div className="h-1.5 overflow-hidden rounded bg-port-border">
-            <div className="h-full bg-port-accent transition-all" style={{ width: `${percent}%` }} />
-          </div>
+          <ProgressBar percent={percent} label="Soundtrack rendering progress" track="border" />
           <p className="text-xs text-gray-500">{progress.statusMsg || (progress.status === 'running' ? 'Rendering…' : 'Waiting in the audio queue…')}</p>
         </div>
       )}

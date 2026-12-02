@@ -1,5 +1,7 @@
+import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect, useCallback } from 'react';
 import { TrendingUp, Grid3x3, RefreshCw } from '../../icons';
+import ListLoadError from '../../ui/ListLoadError';
 import { getMorseProgress } from '../../../services/apiMeatspace.js';
 
 // Windows offered by the days selector. `0` = all-time (the route treats
@@ -21,10 +23,10 @@ function accuracyColor(pct) {
   return 'text-port-error';
 }
 
-function accuracyBarColor(pct) {
-  if (pct >= 90) return 'bg-port-success';
-  if (pct >= 70) return 'bg-port-warning';
-  return 'bg-port-error';
+function accuracyTone(pct) {
+  if (pct >= 90) return 'success';
+  if (pct >= 70) return 'warning';
+  return 'error';
 }
 
 // Tiny inline SVG sparkline for a numeric series (accuracy 0–100). No chart lib —
@@ -115,12 +117,15 @@ function CharMastery({ chars }) {
       {worst.map((c) => (
         <div key={c.char} className="flex items-center gap-2">
           <span className="font-mono text-sm text-white w-5 text-center">{c.char}</span>
-          <div className="flex-1 h-2 bg-port-bg rounded-full overflow-hidden">
-            <div
-              className={`h-full ${accuracyBarColor(c.accuracy)}`}
-              style={{ width: `${c.accuracy}%` }}
-            />
-          </div>
+          <ProgressBar
+            percent={c.accuracy}
+            label={`Morse accuracy for ${c.char}`}
+            role="meter"
+            valueText={`${c.accuracy}%`}
+            tone={accuracyTone(c.accuracy)}
+            size="md"
+            className="flex-1"
+          />
           <span className={`text-[11px] font-mono w-9 text-right ${accuracyColor(c.accuracy)}`}>{c.accuracy}%</span>
           <span className="text-[10px] text-gray-600 w-8 text-right">{c.attempts}×</span>
         </div>
@@ -135,19 +140,34 @@ function CharMastery({ chars }) {
 // rounds; `refreshKey` bumps trigger a refetch after a new round is submitted.
 export default function MorseProgressPanel({ refreshKey = 0 }) {
   const [days, setDays] = useState(30);
-  const [progress, setProgress] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [resource, setResource] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const load = useCallback(() => setAttempt((previous) => previous + 1), []);
 
-  const load = useCallback((d) => {
-    setLoading(true);
-    getMorseProgress(d, { silent: true })
-      .then((p) => setProgress(p || null))
-      .catch(() => setProgress(null))
-      .finally(() => setLoading(false));
-  }, []);
+  useEffect(() => {
+    let cancelled = false;
+    setResource((previous) => ({
+      days,
+      state: 'loading',
+      progress: previous?.days === days ? previous.progress : null,
+    }));
+    getMorseProgress(days, { silent: true })
+      .then((progress) => {
+        if (cancelled) return;
+        if (!Number.isInteger(progress?.totalRounds) || progress.totalRounds < 0) {
+          throw new Error('Invalid Morse progress response');
+        }
+        setResource({ days, state: 'ready', progress });
+      })
+      .catch(() => {
+        if (!cancelled) setResource((previous) => ({ ...previous, state: 'error' }));
+      });
+    return () => { cancelled = true; };
+  }, [days, refreshKey, attempt]);
 
-  useEffect(() => { load(days); }, [days, refreshKey, load]);
-
+  const current = resource?.days === days ? resource : null;
+  const progress = current?.progress;
+  const state = current?.state ?? 'loading';
   const hasData = progress && progress.totalRounds > 0;
   const modesWithData = progress
     ? Object.entries(progress.series || {}).filter(([, pts]) => pts && pts.length > 0)
@@ -173,20 +193,22 @@ export default function MorseProgressPanel({ refreshKey = 0 }) {
             </button>
           ))}
           <button
-            onClick={() => load(days)}
+            onClick={load}
             className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-500 hover:text-port-accent transition-colors"
             aria-label="Refresh progress"
           >
-            <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
+            <RefreshCw size={12} className={state === 'loading' ? 'animate-spin' : ''} />
           </button>
         </div>
       </div>
 
-      {!hasData ? (
+      {state === 'error' && <ListLoadError what="Morse progress" onRetry={load} />}
+      {!hasData && state !== 'error' && (
         <p className="text-xs text-gray-500">
-          {loading ? 'Loading your Morse history…' : 'Complete a round to see accuracy trends, WPM, and your per-character confusion matrix. Your Koch level now syncs across devices.'}
+          {state === 'loading' ? 'Loading your Morse history…' : 'Complete a round to see accuracy trends, WPM, and your per-character confusion matrix. Your Koch level now syncs across devices.'}
         </p>
-      ) : (
+      )}
+      {hasData && (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {modesWithData.map(([mode, pts]) => (

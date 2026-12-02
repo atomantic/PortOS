@@ -47,6 +47,24 @@ export function createWorkingTreeHasher(cwd, { env = process.env, indexPath } = 
   };
 }
 
+function describeChangedPaths(repoRoot, before, after) {
+  try {
+    // Keep Git's quoting so tabs and newlines in filenames cannot forge output lines.
+    const output = execFileSync('git', [
+      '-c', 'core.quotePath=true', 'diff-tree', '-r', '--name-status', '--no-color', '--no-renames',
+      '--ignore-submodules=none', before, after, '--',
+    ], { cwd: repoRoot, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+    const paths = output.split('\n').filter(Boolean);
+    const limit = 20;
+    const lines = paths.slice(0, limit).map(path => `  ${path}`);
+    if (paths.length > limit) lines.push(`  and ${paths.length - limit} more`);
+    return lines.length ? `\n${lines.join('\n')}` : '';
+  } catch {
+    // The stability verdict still applies if Git cannot describe the delta.
+    return '';
+  }
+}
+
 export function finalizePregateVerdict(repoRoot, { results, verdict }, {
   repo, tree, hashWorkingTree, initiallyClean, initialHashError, owner,
 }) {
@@ -73,6 +91,7 @@ export function finalizePregateVerdict(repoRoot, { results, verdict }, {
   // below would drop these lines before they flush.
   if (tree !== treeAfterRun && !failure) {
     failure = `❌ The working tree changed while pregate ran (${tree.slice(0, 12)} → ${treeAfterRun?.slice(0, 12) ?? 'unhashable'}); rerun on the resulting tree.`;
+    if (treeAfterRun) failure += describeChangedPaths(repoRoot, tree, treeAfterRun);
     exitCode = 1;
   }
   if (failure) writeSync(2, `${failure}\n`);

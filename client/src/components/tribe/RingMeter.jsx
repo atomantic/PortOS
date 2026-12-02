@@ -1,3 +1,4 @@
+import ProgressBar from '../ui/ProgressBar.jsx';
 export default function RingMeter({ ring, contacts, active, onClick }) {
   const count = contacts.filter((contact) => contact.ring === ring.id).length;
   // `external` is uncapped (cap === null): show a count only, no fill bar or
@@ -18,9 +19,15 @@ export default function RingMeter({ ring, contacts, active, onClick }) {
         <span className="text-xs text-gray-400">{uncapped ? 'outside tribe' : `${ring.cadenceDays}d`}</span>
       </div>
       {!uncapped && (
-        <div className="mt-3 h-2 rounded-full bg-black/30 overflow-hidden">
-          <div className="h-full rounded-full bg-current text-port-accent" style={{ width: `${fill}%` }} />
-        </div>
+        <ProgressBar
+          percent={fill}
+          label={`${ring.label} capacity used`}
+          role="meter"
+          valueText={`${count} of ${ring.cap}`}
+          track="borderMuted"
+          size="md"
+          className="mt-3"
+        />
       )}
     </button>
   );

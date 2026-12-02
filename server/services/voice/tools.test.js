@@ -5,10 +5,10 @@ vi.mock('../musicVideo/projects.js', () => ({ listProjectNames: listMusicVideoPr
 
 // Stub every external side-effect before importing tools.js so the unit test
 // exercises pure validation/dispatch logic without hitting the filesystem.
-vi.mock('../brain.js', () => ({
+vi.mock('../brain/brain.js', () => ({
   captureThought: vi.fn(async () => ({ inboxLog: { id: 'inbox-1' }, message: 'ok' }))
 }));
-vi.mock('../brainStorage.js', async (importOriginal) => ({
+vi.mock('../brain/brainStorage.js', async (importOriginal) => ({
   ...await importOriginal(),
   getInboxLog: vi.fn(async () => [])
 }));
@@ -17,7 +17,7 @@ vi.mock('../auth.js', async (importOriginal) => ({
   isAuthEnabled: vi.fn(async () => false),
   verifyRequestSession: vi.fn(async () => null),
 }));
-vi.mock('../brainJournal.js', () => ({
+vi.mock('../brain/brainJournal.js', () => ({
   getToday: vi.fn(async () => '2026-04-17'),
   getJournal: vi.fn(async () => null),
   resolveDate: vi.fn(async (date) => date ?? '2026-04-17'),
@@ -231,7 +231,7 @@ const { addTask: mockedAddTask } = await import('../cos/cosTaskStore.js');
 const { isRunning: mockedIsRunning } = await import('../cos/cos.js');
 const { getActiveProvider: mockedGetActiveProvider, getAllProviders: mockedGetAllProviders, getProviderById: mockedGetProviderById } = await import('../provider/providers.js');
 
-const journal = await import('../brainJournal.js');
+const journal = await import('../brain/brainJournal.js');
 const alcohol = await import('../meatspace/meatspaceAlcohol.js');
 const nicotine = await import('../meatspace/meatspaceNicotine.js');
 const health = await import('../meatspace/meatspaceHealth.js');

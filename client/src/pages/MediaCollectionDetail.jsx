@@ -23,7 +23,7 @@ import {
   localizeMediaCollection,
 } from '../services/apiImageVideo.js';
 import { pullMissingMetadata } from '../services/apiPeerSync.js';
-import socket from '../services/socket';
+import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSocketEvent';
 import useMediaPreviewActions from '../hooks/useMediaPreviewActions';
 import usePreviewRoute from '../hooks/usePreviewRoute';
 import { useGalleryPage } from '../hooks/useGalleryPage';
@@ -153,17 +153,17 @@ function MediaCollectionDetailContent() {
     };
     const onPrimaryChanged = (event) => { if (event.id === id) onArrived(); };
     const onHistoryChanged = (event) => { if (event.kind === 'video') onArrived(); };
-    socket.on('peerSync:asset-arrived', onArrived);
-    socket.on('media:collection-primary:changed', onPrimaryChanged);
-    socket.on('media:holders:changed', onArrived);
-    socket.on('media:history:changed', onHistoryChanged);
+    const unsubscribe = [
+      subscribeSocketEvent('peerSync:asset-arrived', onArrived),
+      subscribeSocketEvent('media:collection-primary:changed', onPrimaryChanged),
+      subscribeSocketEvent('media:holders:changed', onArrived),
+      subscribeSocketEvent('media:history:changed', onHistoryChanged),
+      subscribeSocketReconcile(onArrived),
+    ];
     return () => {
       active = false;
       clearTimeout(timer);
-      socket.off('peerSync:asset-arrived', onArrived);
-      socket.off('media:collection-primary:changed', onPrimaryChanged);
-      socket.off('media:holders:changed', onArrived);
-      socket.off('media:history:changed', onHistoryChanged);
+      unsubscribe.forEach(stop => stop());
     };
   }, [id, isUnsorted, page.refresh]);
   const resolvePreview = useGalleryPreviewResolver({ collectionId: id });

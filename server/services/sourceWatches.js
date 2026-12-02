@@ -37,7 +37,7 @@ const initialState = () => ({
 
 async function getSource({ sourceType, sourceId }) {
   if (sourceType === 'feed') return getFeedById(sourceId);
-  const { getLinkById } = await import('./brainStorage.js');
+  const { getLinkById } = await import('./brain/brainStorage.js');
   return getLinkById(sourceId);
 }
 

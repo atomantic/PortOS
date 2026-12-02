@@ -12,7 +12,7 @@ import { getAgentInstructionsContext, detectSkillTemplates, loadSkillTemplates }
 import { reconcileSplitContext } from '../promptSections/taskContext.js';
 import { getCodeReviewDefaults } from '../codeReview.js';
 import { getMemorySection } from '../memoryRetriever.js';
-import { getDigitalTwinForPrompt } from '../digital-twin.js';
+import { getDigitalTwinForPrompt } from '../digitalTwin/digital-twin.js';
 import { getToolsSummaryForPrompt } from '../tools.js';
 import { loadSlashdoFile } from '../../lib/slashdoLoader.js';
 import { sanitizeTaskMetadata } from '../../lib/cos/cosTaskMetadata.js';

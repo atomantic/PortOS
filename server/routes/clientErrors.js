@@ -8,17 +8,16 @@
  */
 
 import { Router } from '../lib/http/index.js';
-import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { recordClientError } from '../services/clientErrors.js';
 import { clientErrorReportSchema } from '../lib/clientErrorValidation.js';
 
 const router = Router();
 
-router.post('/', asyncHandler(async (req, res) => {
+router.post('/', (req, res) => {
   const payload = validateRequest(clientErrorReportSchema, req.body);
-  const result = await recordClientError(payload);
+  const result = recordClientError(payload);
   res.status(202).json(result);
-}));
+});
 
 export default router;

@@ -1,0 +1,52 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getFeatureAgentRuns } from '../../services/apiAgents.js';
+import RunsTab from './RunsTab.jsx';
+
+vi.mock('../../services/apiAgents.js', () => ({ getFeatureAgentRuns: vi.fn() }));
+
+beforeEach(() => {
+  getFeatureAgentRuns.mockReset();
+});
+
+describe('feature agent RunsTab', () => {
+  it('offers a silent retry after a failure and shows empty only after success', async () => {
+    getFeatureAgentRuns.mockRejectedValueOnce(new Error('Read failed')).mockResolvedValueOnce([]);
+    render(<RunsTab agent={{ id: 'first' }} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load runs');
+    expect(screen.queryByText('No Runs Yet')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText('No Runs Yet')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(getFeatureAgentRuns.mock.calls).toEqual([
+      ['first', 50, { silent: true }],
+      ['first', 50, { silent: true }],
+    ]);
+  });
+
+  it('clears expanded rows on agent switches and ignores a superseded read', async () => {
+    const pending = Promise.withResolvers();
+    getFeatureAgentRuns
+      .mockResolvedValueOnce([{ id: 'r1', summary: 'First run', learnings: 'First details' }])
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValueOnce([{ id: 'r3', summary: 'Third run', learnings: 'Third details' }]);
+    const { rerender } = render(<RunsTab agent={{ id: 'first' }} />);
+    fireEvent.click(await screen.findByRole('button', { name: /First run/ }));
+    expect(screen.getByText('First details')).toBeInTheDocument();
+
+    rerender(<RunsTab agent={{ id: 'second' }} />);
+    expect(screen.queryByText('First run')).not.toBeInTheDocument();
+    expect(screen.queryByText('First details')).not.toBeInTheDocument();
+    await waitFor(() => expect(getFeatureAgentRuns).toHaveBeenCalledWith('second', 50, { silent: true }));
+
+    rerender(<RunsTab agent={{ id: 'third' }} />);
+    const thirdRun = await screen.findByRole('button', { name: /Third run/ });
+    expect(screen.queryByText('Third details')).not.toBeInTheDocument();
+    await act(async () => pending.resolve([{ id: 'r2', summary: 'Second run' }]));
+    expect(screen.queryByText('Second run')).not.toBeInTheDocument();
+    fireEvent.click(thirdRun);
+    expect(screen.getByText('Third details')).toBeInTheDocument();
+  });
+});

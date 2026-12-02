@@ -9,7 +9,7 @@ import {
   deleteTribePerson,
   createTribeTouchpoint,
 } from '../services/apiTribe.js';
-import socket from '../services/socket';
+import { useSocketResource } from '../hooks/useSocketResource';
 import BrailleSpinner from '../components/BrailleSpinner';
 import EmptyState from '../components/EmptyState';
 import PageHeader from '../components/PageHeader';
@@ -60,8 +60,10 @@ function parseStoredContacts(value) {
   }
 }
 
+const TRIBE_EVENTS = ['tribe:changed'];
+const EMPTY_CONTACTS = [];
+
 export default function Tribe() {
-  const [contacts, setContacts] = useState([]);
   const [draft, setDraft] = useState(emptyDraft);
   const [query, setQuery] = useState('');
   const [ringFilter, setRingFilter] = useState('all');
@@ -89,14 +91,8 @@ export default function Tribe() {
     }, { replace: true });
   };
 
-  const [loading, setLoading] = useState(true);
-  // A failed first read renders a Retry, never the empty roster; once a roster has loaded, a failed
-  // `tribe:changed` refresh leaves it untouched.
-  const [loadError, setLoadError] = useState(null);
-  const rosterLoadedRef = useRef(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [duplicates, setDuplicates] = useState(null);
   const [duplicatesDismissed, setDuplicatesDismissed] = useState(false);
   const nameInputRef = useRef(null);
   const formRef = useRef(null);
@@ -126,18 +122,9 @@ export default function Tribe() {
     }, { replace: true });
   };
 
-  const loadContacts = async (isCancelled = () => false) => {
-    let failure = null;
-    const result = await getTribePeople({ silent: true }).catch((err) => {
-      failure = err instanceof Error ? err : new Error('Failed to load Tribe');
-      return null;
-    });
-    if (isCancelled()) return;
-    if (failure) {
-      if (rosterLoadedRef.current) toast.error(failure.message || 'Failed to refresh Tribe');
-      else { setLoadError(failure); setLoading(false); }
-      return;
-    }
+  const readContacts = async ({ signal }) => {
+    const result = await getTribePeople({ silent: true });
+    if (signal.aborted) return EMPTY_CONTACTS;
     let people = result?.people || [];
     const legacy = parseStoredContacts(safeReadStorage(STORAGE_KEY));
     if (result !== null && people.length === 0 && legacy.length > 0) {
@@ -157,27 +144,20 @@ export default function Tribe() {
         toast.success(`Imported ${imported.length} Tribe relationship${imported.length === 1 ? '' : 's'} into Postgres`);
       }
     }
-    if (isCancelled()) return;
-    rosterLoadedRef.current = true;
-    setLoadError(null);
-    setContacts(people);
-    setLoading(false);
+    return people;
   };
 
-  const retryLoad = () => { setLoading(true); loadContacts(); };
-
+  const { data, loading, error, refetch: retryLoad, updateData } = useSocketResource(readContacts, { events: TRIBE_EVENTS });
+  const contacts = data || EMPTY_CONTACTS;
+  const setContacts = (update) => updateData(current => update(current || EMPTY_CONTACTS));
+  const loadError = data === null ? error : null;
   useEffect(() => {
-    let cancelled = false;
-    const isCancelled = () => cancelled;
-    loadContacts(isCancelled);
-    const loadDuplicates = () => getTribeDuplicateIdentifiers({ silent: true })
-      .then((report) => { if (!isCancelled()) setDuplicates(report); })
-      .catch(() => { if (!isCancelled()) setDuplicates({ emails: [], phones: [] }); });
-    loadDuplicates();
-    const handleChanged = () => { loadContacts(isCancelled); loadDuplicates(); };
-    socket.on('tribe:changed', handleChanged);
-    return () => { cancelled = true; socket.off('tribe:changed', handleChanged); };
-  }, []);
+    if (data && error) toast.error(error.message || 'Failed to refresh Tribe');
+  }, [data, error]);
+  const { data: duplicates, error: duplicatesError, refetch: retryDuplicates } = useSocketResource(
+    () => getTribeDuplicateIdentifiers({ silent: true }),
+    { events: TRIBE_EVENTS }
+  );
 
   const startNewRelationship = () => {
     appliedPersonRef.current = null;
@@ -317,6 +297,10 @@ export default function Tribe() {
                 duplicatesDismissed={duplicatesDismissed}
                 onDismissDuplicates={() => setDuplicatesDismissed(true)}
               />
+
+              {duplicatesError && !duplicates && (
+                <ListLoadError what="duplicate identifiers" error={duplicatesError} onRetry={retryDuplicates} />
+              )}
 
               {activeTab === 'circle' && (
                 <CirclePanel

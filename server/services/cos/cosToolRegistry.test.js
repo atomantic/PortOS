@@ -73,13 +73,13 @@ vi.mock('../mindToolRecipeRuntime.js', async (importOriginal) => ({
   resolveRecipeInvocation: (...args) => mocks.adapter.resolveRecipeInvocation(...args),
 }));
 vi.mock('../mindToolRecipes.js', () => ({ getRecipeByName: (...args) => mocks.adapter.getRecipeByName(...args) }));
-vi.mock('../eidoverseTravel.js', () => ({
+vi.mock('../eidoverse/eidoverseTravel.js', () => ({
   listEidoverseDestinations: (...args) => mocks.adapter.destinations(...args),
   visitEidoversePeer: (...args) => mocks.adapter.visit(...args),
   eidoverseVisitChat: (...args) => mocks.adapter.visitChat(...args),
   leaveEidoversePeer: (...args) => mocks.adapter.leave(...args),
 }));
-vi.mock('../eidoverseControllerRegistry.js', () => ({
+vi.mock('../eidoverse/eidoverseControllerRegistry.js', () => ({
   describeControllerDefinitions: (...args) => mocks.adapter.describeControllers(...args),
 }));
 
@@ -126,10 +126,10 @@ vi.mock('../persistent/persistentMindContext.js', () => ({ reviewPersistentMindM
 vi.mock('../persistent/persistentMindMaintenance.js', () => ({
   cleanupPersistentMind: (...args) => mocks.cleanupMind(...args),
 }));
-vi.mock('../eidoverseObservationLedger.js', () => ({
+vi.mock('../eidoverse/eidoverseObservationLedger.js', () => ({
   observeEidoverseWorld: (...args) => mocks.observeWorld(...args),
 }));
-vi.mock('../eidoverseWorld.js', () => ({
+vi.mock('../eidoverse/eidoverseWorld.js', () => ({
   getEidoverseWorldStatus: (...args) => mocks.worldStatus(...args),
   projectEidoverseWorld: (...args) => mocks.worldProject(...args),
   augmentEidoverseWorld: (...args) => mocks.worldAugment(...args),
@@ -137,7 +137,7 @@ vi.mock('../eidoverseWorld.js', () => ({
   readEidoverseWorldChat: (...args) => mocks.adapter.worldChat(...args),
   inspectEidoverseScene: (...args) => mocks.adapter.inspectScene(...args),
 }));
-vi.mock('../eidoverseControllerRuntime.js', async () => ({
+vi.mock('../eidoverse/eidoverseControllerRuntime.js', async () => ({
   summarizeControllerInstall: (await import('../../lib/eidoverseControllers.js')).summarizeControllerInstall,
   interactEidoverseRiddleLedger: (...args) => mocks.interactRiddle(...args),
   listEidoverseControllers: (...args) => mocks.adapter.listControllers(...args),
@@ -146,7 +146,7 @@ vi.mock('../eidoverseControllerRuntime.js', async () => ({
   installEidoverseController: (...args) => mocks.adapter.installController(...args),
   retireEidoverseController: (...args) => mocks.adapter.retireController(...args),
 }));
-vi.mock('../eidoverseFoundationLedger.js', () => ({
+vi.mock('../eidoverse/eidoverseFoundationLedger.js', () => ({
   adoptEidoverseFoundation: (...args) => mocks.adoptFoundation(...args),
   getEidoverseFoundationByRef: (...args) => mocks.getFoundationByRef(...args),
   listEidoverseFoundations: (...args) => mocks.listFoundations(...args),

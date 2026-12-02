@@ -12,7 +12,7 @@ import { ServerError } from '../lib/errorHandler.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { ARCHIVE_FILENAME, CATEGORIES, dataCacheEntry } from './dataManagerCategories.js';
-import { getEidoversePaths } from './eidoverse.js';
+import { getEidoversePaths } from './eidoverse/eidoverse.js';
 import { getAllApps } from './apps.js';
 import { withUpdateControlLock } from './updateControlActivity.js';
 

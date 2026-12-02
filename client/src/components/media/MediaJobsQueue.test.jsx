@@ -118,6 +118,8 @@ it('applies only matching progress frames to a running row without rereading the
   listQueueMediaJobs.mockResolvedValue([trainingJob]);
   const { unmount } = render(<MediaJobsQueue kind="training" />);
   expect(await screen.findByText('50%')).toBeInTheDocument();
+  const meter = screen.getByRole('progressbar', { name: 'Training progress' });
+  expect(meter).toHaveAttribute('aria-valuenow', '50');
   expect(socketEmit).toHaveBeenCalledWith('media-jobs:subscribe');
   await waitFor(() => expect(socketHandlers.get('media-jobs:progress')?.size).toBe(1));
 
@@ -130,6 +132,8 @@ it('applies only matching progress frames to a running row without rereading the
 
   await act(async () => { emitSocket('media-jobs:progress', progress); });
   expect(screen.getByText('70%')).toBeInTheDocument();
+  expect(meter).toHaveAttribute('aria-valuenow', '70');
+  expect(meter).toHaveAttribute('aria-valuetext', '70%');
   expect(screen.getByText('Training step 350/500')).toBeInTheDocument();
   expect(listQueueMediaJobs).toHaveBeenCalledTimes(1);
 

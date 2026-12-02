@@ -31,7 +31,6 @@ import { boundCheckoutBranches, hasClaimCheckoutBindings, hasReleaseCandidateBin
 import { isAgentHandoff } from '../../lib/agent/agentOutcome.js';
 import { collectProtectedCleanupOwners } from '../../lib/taskRetryHold.js';
 import { releaseAgentReservation } from '../agent/agentMaintenanceReservations.js';
-import { initialCandidateLifecycle } from '../releaseCandidateLifecycle.js';
 import { PORTOS_APP_ID } from '../../lib/appIdentity.js';
 import { isHistoricalReleaseReceipt } from '../../lib/releasePublication.js';
 import { COMPLETION_RECEIPT_VERSION } from '../../lib/agent/agentCompletionStages.js';
@@ -174,9 +173,6 @@ export async function registerAgent(agentId, taskId, metadata = {}) {
       metadata,
       output: []
     };
-    if (metadata.taskAnalysisType === 'do-release' && metadata.isWorktree === false) {
-      registered.metadata = { ...metadata, releaseCandidateLifecycle: initialCandidateLifecycle(registered) };
-    }
     if (['win32', 'linux', 'darwin'].includes(process.platform) && ['do-release', 'release-sync'].includes(metadata.taskAnalysisType)) {
       const { reserveWindowsAgentProcess } = await import('../../lib/windowsAgentProcess.js');
       await reserveWindowsAgentProcess(registered);

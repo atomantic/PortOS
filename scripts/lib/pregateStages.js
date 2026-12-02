@@ -124,8 +124,8 @@ export function describeStageCommand(stage) {
  * (see `uncoveredSuites`); `databaseEnv` is the pinned `portos_test`
  * environment from scripts/lib/pregateResources.js.
  */
-export function resolvePlanStages(plan, { skipLint = false, baseSha, baseRef, skip = {}, databaseEnv = {}, guardPlan = null } = {}) {
-  const base = { ...(baseSha ? { CI_BASE_SHA: baseSha } : {}), PORTOS_PREGATE_BASE_REF: baseRef ?? '' };
+export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, databaseEnv = {}, guardPlan = null } = {}) {
+  const base = baseSha ? { CI_BASE_SHA: baseSha } : {};
   const stages = [{
     name: 'hidden-content scan',
     suite: 'scan',
@@ -326,12 +326,12 @@ function stageOutcomeVerdict(name, outcome, duration) {
 }
 
 /** Stages for the suites that stay here, with actions for covered prerequisites. */
-export function planPregateStages(plan, { options, downgraded, baseSha, baseRef, guardPlan }, prerequisites = {}, databaseEnv = {}) {
+export function planPregateStages(plan, { options, downgraded, baseSha, guardPlan }, prerequisites = {}, databaseEnv = {}) {
   // actionlint is a local tool probe, not a resource suite: it needs no Chrome or DB.
   const tools = { actionlint: workflowLintSelected(plan) ? probeActionlint() : null, ...prerequisites };
   const uncovered = uncoveredSuites(plan, { options, downgraded, prerequisites: tools });
   const skip = Object.fromEntries(uncovered.map(({ suite }) => [suite, true]));
-  const stages = resolvePlanStages(plan, { skipLint: options.skipLint, baseSha, baseRef, skip, databaseEnv,
+  const stages = resolvePlanStages(plan, { skipLint: options.skipLint, baseSha, skip, databaseEnv,
     guardPlan: options.full ? guardPlan : null });
   return { uncovered, stages: options.guardsOnly
     ? stages.filter(stage => stage.suite === 'server' || stage.suite === 'client')

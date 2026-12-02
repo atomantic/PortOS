@@ -1,3 +1,4 @@
+import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { publishRuntimeFiles } from '../lib/runtimeFilePublication.js';
 /**
  * Loops Service
@@ -48,7 +49,7 @@ function formatInterval(ms) {
 // Serializes load-modify-save cycles to prevent concurrent updates from
 // racing each other. Every public mutator that does a read-modify-write must
 // go through this tail so writes are always ordered.
-let loopsTail = Promise.resolve();
+const withLoopsTail = createFileWriteQueue();
 
 async function loadLoops() {
   const raw = await tryReadFile(LOOPS_FILE);
@@ -70,10 +71,6 @@ async function saveLoops(loops) {
  * receives the current loops array and should return the modified array (or
  * undefined to skip saving). Serializes all writes through one promise tail.
  */
-function withLoopsTail(mutatorFn) {
-  loopsTail = loopsTail.catch(() => {}).then(mutatorFn);
-  return loopsTail;
-}
 
 async function executeIteration(loopId) {
   const id = loopId;

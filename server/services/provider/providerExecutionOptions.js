@@ -1,14 +1,15 @@
+import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { createHash } from 'node:crypto';
 import { getProviderById, createProvider } from './providers.js';
 import { resolveExecutionOptions, executionOptionsError } from '../../lib/executionOptions.js';
 import { prepareExecutionOptions } from '../../lib/provider/providerExecutionOptions.js';
 export { getExecutionOptionCapabilities } from '../../lib/provider/providerExecutionOptions.js';
 
-let selectionWriteTail = Promise.resolve();
+const queueSelectionWrite = createFileWriteQueue();
 
 /** A real preset reference keeps legacy selectors and saved jobs lossless. */
 export function createExecutionOptionSelection(providerId, model, executionOptions) {
-  const write = selectionWriteTail.then(async () => {
+  const write = queueSelectionWrite(async () => {
     let source = await getProviderById(providerId);
     if (!source) throw executionOptionsError('Execution selection source was not found');
     if (source.executionSourceProviderId) source = await getProviderById(source.executionSourceProviderId);
@@ -34,6 +35,5 @@ export function createExecutionOptionSelection(providerId, model, executionOptio
       enabled: true, executionSourceProviderId: source.id, executionOptions: options });
     return getProviderById(id);
   });
-  selectionWriteTail = write.catch(() => {});
   return write;
 }

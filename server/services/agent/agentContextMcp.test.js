@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../settings.js', () => ({ getSettings: vi.fn(async () => mocks.settings) }));
-vi.mock('../brainSearchIndex.js', () => ({
+vi.mock('../brain/brainSearchIndex.js', () => ({
   BRAIN_SEARCH_TYPES: ['projects'],
   getBrainProjections: mocks.getBrainProjections,
 }));

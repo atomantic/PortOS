@@ -36,8 +36,8 @@ import { emitToOperatorsOn } from './socketIo.js';
 import { join, resolve } from 'path';
 import { PATHS } from '../lib/fileUtils.js';
 import { execGit } from '../lib/execGit.js';
-import { schedule, cancel } from './eventScheduler.js';
-import { getSettings, getSettingsWithStatus, settingsEvents } from './settings.js';
+import { createSettingsGatedScheduler } from './createSettingsGatedScheduler.js';
+import { getSettings } from './settings.js';
 import { getSystemActivity } from './activeProcessing.js';
 import { startPortosSelfUpdate } from './portosSelfUpdate.js';
 import { runAppUpdate } from './appUpdateRunner.js';
@@ -47,22 +47,8 @@ import { describeActivityBlockers } from '../lib/systemIdle.js';
 import { resolveAutoUpdateConfig } from '../lib/sharedSchemas.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 
-const EVENT_ID = 'portos-auto-update';
-
 /** How often the scheduler looks for an idle window once it is armed. */
 const AUTO_UPDATE_POLL_INTERVAL_MS = 5 * 60 * 1000;
-
-// How long to wait before retrying a boot-time read that came back corrupt
-// (issue #8428) — mirrors backupScheduler's retry window.
-const CORRUPT_SETTINGS_RETRY_MS = 60_000;
-
-// Only confirmed enabled/disabled states are cached; the signature makes an
-// unrelated settings save free, exactly as backupScheduler's does.
-let registrationSignature = null;
-
-// Guards against stacking multiple boot-retry timers while settings.json
-// stays unreadable across several syncAutoUpdateSchedule() calls.
-let corruptRetryTimer = null;
 
 // The Socket.IO server, captured at boot so the scheduler's run emits the same
 // `portos:update:*` / `app:update:*` frames a click would — a user watching the
@@ -400,99 +386,35 @@ async function launchUpdateFor(channel, io) {
   return result.ok ? { ok: true } : { ok: false, message: result.message };
 }
 
-/**
- * (Re)synchronize the poll registration to match the given settings snapshot.
- * Idempotent — safe at boot and after every settings save. Registering the
- * interval fires nothing until it elapses, so this never updates by itself.
- *
- * @param {object} [settings] - a settings snapshot; re-read when omitted.
- * @returns {Promise<boolean>} whether the poll is registered afterwards.
- */
-export async function syncAutoUpdateSchedule(settings) {
-  if (!settings) {
-    // No explicit snapshot: boot path (or a corrupt-read retry). Read through
-    // the strict status so an unreadable/malformed settings.json is
-    // distinguishable from "auto-update genuinely off" (issue #8428).
-    // `settings:updated` always hands this a clean parsed snapshot, so the
-    // explicit-argument path below is unaffected.
-    const { corrupt, settings: read } = await getSettingsWithStatus().catch(() => ({ corrupt: true, settings: {} }));
-    if (corrupt) {
-      console.error('❌ Automatic updates: settings unreadable — keeping current registration, will retry on next settings change');
-      const wasEnabled = registrationSignature !== null && JSON.parse(registrationSignature).enabled === true;
-      // Don't cache a signature for a failed read — the next sync
-      // (settings:invalidated, or the boot retry below) must re-evaluate.
-      registrationSignature = null;
-      scheduleCorruptRetry();
-      return wasEnabled;
+const scheduler = createSettingsGatedScheduler({
+  id: 'portos-auto-update',
+  label: 'Automatic updates',
+  resyncLabel: 'Auto-update schedule',
+  source: 'autoUpdateScheduler',
+  cancelOnInitialDisable: true,
+  toRegistration: (settings) => {
+    const config = resolveAutoUpdateConfig(settings?.autoUpdate);
+    const nextConfigSignature = JSON.stringify(config);
+    if (configSignature !== nextConfigSignature) {
+      configSignature = nextConfigSignature;
+      invalidateStatus();
     }
-    return syncAutoUpdateSchedule(read);
-  }
-  const current = settings;
-  const config = resolveAutoUpdateConfig(current?.autoUpdate);
-  const nextConfigSignature = JSON.stringify(config);
-  if (configSignature !== nextConfigSignature) {
-    configSignature = nextConfigSignature;
-    invalidateStatus();
-  }
-  // Only the enabled flag shapes the REGISTRATION; the channel and the interval
-  // are re-read inside the handler, so changing either takes effect on the next
-  // tick without a re-register.
-  const signature = JSON.stringify({ enabled: config.enabled });
-  if (signature === registrationSignature) return config.enabled;
-  registrationSignature = signature;
-
-  if (!config.enabled) {
-    cancel(EVENT_ID);
-    console.log('🕒 Automatic updates: off');
-    return false;
-  }
-
-  schedule({
-    id: EVENT_ID,
-    type: 'interval',
-    intervalMs: AUTO_UPDATE_POLL_INTERVAL_MS,
-    handler: () => runAutoUpdateTick().catch(err => {
-      // Outside the request lifecycle: an uncaught throw here takes the process
-      // down with it, and a scheduler that dies stops updating silently.
-      console.error(`❌ Auto-update tick failed: ${err.message}`);
-    }),
-    metadata: { source: 'autoUpdateScheduler' },
-  });
-  console.log(`🕒 Automatic updates: on (${config.channel} channel, ${config.minIntervalHours}h minimum interval)`);
-  return true;
-}
-
-/**
- * Arm a single one-shot retry after a corrupt boot/re-sync read (#8428), so a
- * transient failure self-heals without waiting for a user-driven settings
- * save. Runs outside the request lifecycle — the process-boundary try/catch
- * convention applies, not the route error-bubbling one.
- */
-function scheduleCorruptRetry() {
-  if (corruptRetryTimer) return;
-  corruptRetryTimer = setTimeout(() => {
-    corruptRetryTimer = null;
-    syncAutoUpdateSchedule().catch(err =>
-      console.error(`❌ Automatic updates: corrupt-settings retry failed: ${err.message}`));
-  }, CORRUPT_SETTINGS_RETRY_MS);
-  corruptRetryTimer.unref?.();
-}
-
-// Re-sync on every settings save rather than from the settings route — keeps
-// the HTTP handler decoupled from the update graph (mirrors backupScheduler).
-// The signature guard makes unrelated saves free.
-settingsEvents.on('settings:updated', (cleaned) => {
-  syncAutoUpdateSchedule(cleaned).catch(err =>
-    console.error(`❌ Auto-update schedule re-sync failed: ${err.message}`));
+    // The tick reads the channel and minimum interval live.
+    return config.enabled ? { intervalMs: AUTO_UPDATE_POLL_INTERVAL_MS } : null;
+  },
+  run: () => runAutoUpdateTick().catch(err => {
+    console.error(`❌ Auto-update tick failed: ${err.message}`);
+  }),
+  onDisabled: () => console.log('🕒 Automatic updates: off'),
+  onRegistered: (_, settings) => {
+    const { channel, minIntervalHours } = resolveAutoUpdateConfig(settings?.autoUpdate);
+    console.log(`🕒 Automatic updates: on (${channel} channel, ${minIntervalHours}h minimum interval)`);
+  },
 });
 
-// A corrupt boot read invalidates the settings read cache (settings.js's
-// reloadSettings()); re-sync as soon as a later read clears, without waiting
-// for a settings:updated save (#8428).
-settingsEvents.on('settings:invalidated', () => {
-  syncAutoUpdateSchedule().catch(err =>
-    console.error(`❌ Auto-update schedule invalidation re-sync failed: ${err.message}`));
-});
+export async function syncAutoUpdateSchedule(settings) {
+  return Boolean(await scheduler.reconcile(settings));
+}
 
 /**
  * Boot entry point — captures the Socket.IO server so an automatic run streams
@@ -511,7 +433,7 @@ export async function startAutoUpdateScheduler(io) {
   return syncAutoUpdateSchedule();
 }
 
-/** Test-only: drop the cached registration signature. */
+/** Test-only teardown for the poll and repo watcher. */
 export function __resetAutoUpdateSchedulerForTests() {
   if (statusTimer) clearTimeout(statusTimer);
   statusTimer = null;
@@ -519,12 +441,8 @@ export function __resetAutoUpdateSchedulerForTests() {
   repoWatcher?.close();
   repoWatcher = null;
   watcherStart = null;
-  registrationSignature = null;
+  scheduler.stop();
   lastLoggedSkip = null;
   ioRef = null;
   failingRuntimeWrites.clear();
-  if (corruptRetryTimer) {
-    clearTimeout(corruptRetryTimer);
-    corruptRetryTimer = null;
-  }
 }

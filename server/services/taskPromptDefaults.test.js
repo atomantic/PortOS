@@ -214,7 +214,7 @@ describe('taskPromptDefaults integrity snapshot', () => {
     const current = DEFAULT_TASK_PROMPTS['plan-task'];
     const claimFlow = DEFAULT_TASK_PROMPTS['plan-task-claim'];
 
-    expect(PROMPT_VERSIONS['plan-task']).toBe(31);
+    expect(PROMPT_VERSIONS['plan-task']).toBe(32);
     expect(current).not.toContain('## Phase 6 — Review locally');
     expect(current).not.toContain('{reviewers}');
     expect(current).not.toContain('LOCAL reviewers');
@@ -487,7 +487,7 @@ describe('taskPromptDefaults integrity snapshot', () => {
     ]));
   });
 
-  it('do-release v20 separates a held bot-PR CI run from a bump that broke CI', () => {
+  it('do-release separates a held bot-PR CI run from a bump that broke CI', () => {
     expect(DEFAULT_TASK_PROMPTS['do-release']).toContain('Red CI from the bump itself');
     expect(PROMPT_VERSIONS['do-release']).toBeGreaterThanOrEqual(20);
   });
@@ -723,99 +723,36 @@ describe('taskPromptDefaults integrity snapshot', () => {
     expect(phase3).not.toContain('If ANY of these are true, release the claim and re-pick');
   });
 
-  // do-release (formerly release-check) READS the changelog rather than writing
-  // it: an unreleased set that lives in uncollected fragments must not read as
-  // "not enough work accumulated for a release".
-  it('do-release v15 ships the release instead of stopping at a filed blocker', () => {
-    const current = DEFAULT_TASK_PROMPTS['do-release'];
-    expect(PROMPT_VERSIONS['do-release']).toBeGreaterThanOrEqual(15);
-    expect(current).toContain('Reconcile missing releases');
-    expect(current).toContain('Unpublished release detected');
-    expect(current).toContain('--latest=false');
+  it('do-release uses one main PR and retries publication from its merge', () => {
+    const current = DEFAULT_TASK_PROMPTS['do-release'].replace(/\s+/g, ' ');
+    expect(PROMPT_VERSIONS['do-release']).toBeGreaterThanOrEqual(30);
+    expect(SNAPSHOT.PREVIOUS_DEFAULT_PROMPTS['do-release']).toContain('66febb7665c69c70a27a7155a55bcff1');
+    expect(current).toContain('one version-bump PR into `main`');
+    expect(current).toContain('Read the Release workflow result for the merge commit');
+    expect(current).toContain('report the workflow run ID for rerun');
+    expect(current).toContain('Read the full range of commits since the last published release');
+    expect(current).toContain('Preserve existing checkouts and tags');
     expect(current).toContain('one or two biggest user-visible wins');
     expect(current).toContain('# Release vX.Y.Z - <Fun Name>');
-    expect(current).toContain('GitHub Actions workflow extracts this heading');
-    expect(current).toContain('per-branch fragments');
-    // A generic {appName} prompt — managed apps have no `npm run changelog:preview`.
-    expect(current).not.toContain('changelog:preview');
-    expect(current).toContain('Do NOT guess a command name');
-    expect(current).toContain('test-database provisioning/setup command');
-    expect(current).toContain('never substitute a production database');
+    expect(current).toContain('use the documented test database');
     expect(current).toContain('{reviewers}');
-    expect(current).toContain('/do:release');
-    expect(current).toContain('Every accepted finding must be resolved before merge or release');
-    expect(current).toContain('Known unresolved accepted findings still block release regardless of severity');
-    expect(current).not.toContain('Only CI is the review/merge gate');
-    expect(current).toContain('Previously accepted rules are revisable');
-    expect(current).toContain('Prefer investing effort in high-quality fixes');
-    expect(current).toContain('Difficulty alone is not an exemption');
-    expect(current).toContain('inconclusive review does not itself stop the release');
-    // The operator's toggles are rendered at dispatch.
     expect(current).toContain('{releaseOptions}');
-    // The cutoff precedes every potentially long task. Open-work options can
-    // add only specific fixes, never refresh the release from a moving branch.
-    expect(PROMPT_VERSIONS['do-release']).toBeGreaterThanOrEqual(21);
-    expect(current.indexOf('Check publication activity and freeze the release candidate')).toBeLessThan(current.indexOf('Reconcile missing releases'));
-    expect(current).toContain('RELEASE_CUT_SHA');
-    expect(current).toContain('reserve a fresh candidate from current development');
-    expect(current).toContain('Never use the development branch as the release PR head');
-    expect(current).toContain('Development-branch movement alone does not restart validation');
-    expect(current).toContain('cherry-pick only its exact reviewed fix commit');
-    expect(current).toContain('Do not trigger branch reconciliation');
-    expect(current).not.toContain('merge the updated `<DEV_BRANCH>` into');
-    expect(current).not.toContain('Every other trusted item is yours to finish');
-    expect(current).toContain('/api/cos/agents?active=1');
-    expect(current).toContain('Only trusted work is yours');
-    expect(current).toContain('--base <DEV_BRANCH>');
-    expect(current).toContain('Merge dependency updates');
-    expect(PROMPT_VERSIONS['do-release']).toBeGreaterThanOrEqual(25);
-    expect(current).toContain('Keep ownership of blockers');
-    expect(current).toContain('Do not create a separate PortOS task or agent');
-    expect(current).toContain('synchronizationMode: "inline"');
-    expect(current).toContain('preserve any newer version and unrelated changes');
-    expect(current).not.toContain('Stop doing synchronization in this publishing run');
-    expect(current).toContain('Filing an issue and leaving the release PR open is NOT a resolution');
-    expect(current).not.toContain('Bound the loop');
-    expect(current).toContain('Local-only flake');
-    expect(current).toContain('Decisions for operator review');
-    expect(current).toContain('are NOT fixes');
-    expect(current).toContain('--log-failed');
-    expect(current).not.toMatch(/copilot/i);
-    expect(current).not.toContain('reviewThreads');
+    expect(current).toContain('/do:release');
+    expect(current).toContain('Resolve accepted findings before merging');
+    expect(current).toContain('Keep responsibility for recovery in this run');
+    expect(current).not.toMatch(/RELEASE_CUT_SHA|release-publication|synchronizationMode|reviewThreads|copilot/i);
   });
 
-  // do-release v29 (#16570): the release PR's hosted full run is the candidate's
-  // only broad validation, so the local repeat of it and the re-review of
-  // already-merged pull requests are gone. The green gate must not go with
-  // them. docs/VERSIONING.md is the procedure the prompt defers to, so both are
-  // pinned: dropping the CI requirement from either, or restoring the local
-  // repeat in only one, fails here.
-  it('do-release leaves broad validation to release-candidate CI and still requires it green before promotion', () => {
-    const current = DEFAULT_TASK_PROMPTS['do-release'];
-    expect(PROMPT_VERSIONS['do-release']).toBeGreaterThanOrEqual(29);
-    const requirement = current.indexOf('green release-candidate CI is a hard requirement for promotion');
-    expect(requirement).toBeGreaterThan(-1);
-    expect(requirement).toBeLessThan(current.indexOf('Once required CI is green, merge'));
-    expect(current).toContain('both `CI Gate` and `Full CI Gate`');
-    expect(current).toContain('A pending, missing, skipped, or red check is not green');
-    expect(current).toContain('run only its documented pre-push gate');
-    expect(current).toContain('do not review the whole previous-release-to-candidate diff again');
-    expect(current).toContain('Still read the commit log of the whole range');
-    expect(current).not.toContain('review, and tests use the previous published tag');
+  it('do-release requires both hosted CI gates before the version bump merges', () => {
+    const current = DEFAULT_TASK_PROMPTS['do-release'].replace(/\s+/g, ' ');
+    expect(current).toContain('Wait for both `CI Gate` and `Full CI Gate` on its current head');
+    expect(current).toContain('Run only the ordinary `npm run pregate` before pushing');
+    expect(current).toContain('review the preparation and any release-gating fixes added by this run');
 
     const doc = readFileSync(new URL('../../docs/VERSIONING.md', import.meta.url), 'utf8').replace(/\s+/g, ' ');
-    const step = (number) => {
-      const start = doc.indexOf(`#### ${number}. `);
-      const end = doc.indexOf(`#### ${number + 1}. `);
-      expect(start).toBeGreaterThan(-1);
-      expect(end).toBeGreaterThan(start);
-      return doc.slice(start, end);
-    };
-    expect(step(2)).toContain('run only the ordinary `npm run pregate`');
-    expect(step(2)).toContain('Do not run `npm run test:db` or `npm run pregate -- --full` as a release step');
-    expect(step(2)).toContain('is not reviewed again');
-    expect(step(2)).toContain('Still read the commit log of the whole range');
-    expect(step(4)).toContain('require both `CI Gate` and `Full CI Gate` green on the current candidate head before merging');
+    expect(doc).toContain('Run the ordinary `npm run pregate` for local validation');
+    expect(doc).toContain('Wait for both **CI Gate** and **Full CI Gate** on the current PR head before merging');
+    expect(doc).toContain('Pin the merge with `--match-head-commit`');
   });
 
   // The PortOS custom catalog-refresh job still sources this versioned prompt:
@@ -845,9 +782,9 @@ describe('taskPromptDefaults integrity snapshot', () => {
   // issue labels — the same per-issue routing DISPATCH_HINT_FANOUT_GUIDANCE
   // already gives the claim swarm's Phase B, imported verbatim rather than
   // retyped so the two consumers can't drift on vocabulary.
-  it('branch-reconcile v13 routes each fan-out sub-agent by its own branch\'s dispatch labels and leaves superseded cleanup to the deterministic pass', () => {
+  it('branch-reconcile routes each fan-out sub-agent by its own branch\'s dispatch labels and leaves superseded cleanup to the deterministic pass', () => {
     const current = DEFAULT_TASK_PROMPTS['branch-reconcile'];
-    expect(PROMPT_VERSIONS['branch-reconcile']).toBe(13);
+    expect(PROMPT_VERSIONS['branch-reconcile']).toBe(14);
     expect(current).toContain('focused changed-behavior tests');
     expect(current).toContain('focused results never attest unrun suites');
     expect(current).toContain('the deterministic pass removes the superseded branch and checkout cleanly');
@@ -939,7 +876,7 @@ describe('taskPromptDefaults integrity snapshot', () => {
   it('claim-issue v27 leaves the same volunteer-claim state the issue-watcher leaves', () => {
     const current = DEFAULT_TASK_PROMPTS['claim-issue'];
 
-    expect(PROMPT_VERSIONS['claim-issue']).toBe(84);
+    expect(PROMPT_VERSIONS['claim-issue']).toBe(85);
     expect(current).toContain('**a volunteer claim IS a claim**');
     for (const command of formatVolunteerClaimCommands('"${CANDIDATE}"')) {
       expect(current).toContain(command);
@@ -974,7 +911,7 @@ describe('taskPromptDefaults integrity snapshot', () => {
   );
 
   it('publishes claim work when a required local review is unavailable, but leaves it unmerged and silent', () => {
-    const cases = [['claim-issue', 84], ['claim-issue-gitlab', 72], ['claim-issue-jira', 35]];
+    const cases = [['claim-issue', 85], ['claim-issue-gitlab', 72], ['claim-issue-jira', 35]];
 
     for (const [key, version] of cases) {
       const current = DEFAULT_TASK_PROMPTS[key];

@@ -75,7 +75,7 @@ export async function runBrainParitySweep({ check } = {}) {
   // doesn't pull the brain storage + reconcile + peer-registry graph behind it
   // just to have the handler in a map.
   const run = check || (async (opts) => {
-    const { runBrainParityCheck } = await import('../brainParity.js')
+    const { runBrainParityCheck } = await import('../brain/brainParity.js')
     return runBrainParityCheck(opts)
   })
 

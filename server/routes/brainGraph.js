@@ -13,7 +13,7 @@ import {
   getBrainGraphSearchIndex,
   getBrainGraphOverview,
   getBrainGraphNeighborhood
-} from '../services/brainGraph.js';
+} from '../services/brain/brainGraph.js';
 
 const router = Router();
 

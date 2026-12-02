@@ -11,9 +11,39 @@ vi.mock('../services/socket', async () => {
 const event = 'resource:changed';
 const events = [event];
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('useSocketResource', () => {
+  it('reads missed changes on visible reconnect or tab show without duplicating the entry read', async () => {
+    let record = 'initial';
+    const load = vi.fn(() => Promise.resolve(record));
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const { result } = renderHook(() => useSocketResource(load, { events }));
+    await act(async () => { socket.emit('connect'); });
+    expect(load.mock.calls.length).toBeLessThanOrEqual(2);
+    expect(result.current.data).toBe('initial');
+
+    record = 'changed while disconnected';
+    await act(async () => { socket.emit('connect'); });
+    expect(result.current.data).toBe(record);
+    load.mockClear();
+
+    await act(async () => {
+      visibility.mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      record = 'changed while hidden';
+      socket.emit('connect');
+    });
+    expect(load).not.toHaveBeenCalled();
+    await act(async () => {
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(result.current.data).toBe(record);
+  });
+
   it('ignores unrelated events and drops queued work and late results on a resource switch', async () => {
     const stale = Promise.withResolvers();
     const load = vi.fn().mockReturnValueOnce(stale.promise).mockResolvedValue('current');

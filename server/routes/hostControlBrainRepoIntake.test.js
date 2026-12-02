@@ -10,7 +10,7 @@ afterAll(cleanupTempDataRoots);
 // Automatic repository intake (#11037). Link create and capture are gated by the
 // default-deny write policy (#16018); the refusal and principal matrix live in
 // services/authGate.test.js and server/test/guards/modules/hostControlCoverage.test.js, and the data-only
-// autoClone:false path in services/brain.test.js. The real Brain router and
+// autoClone:false path in services/brain/brain.test.js. The real Brain router and
 // service run here; storage (in memory), the clone and the post-clone intake
 // queue are doubled, so the workflow watches the agent dispatch at its end.
 const auth = vi.hoisted(() => ({ enabled: false }));
@@ -45,7 +45,7 @@ vi.mock('../services/repoIntake.js', () => ({
 }));
 vi.mock('../services/malwareScanReports.js', () => ({ getScanReport: vi.fn() }));
 vi.mock('../lib/openFolder.js', () => ({ openFolderInSystemExplorer: vi.fn() }));
-vi.mock('../services/brainStorage.js', async (importOriginal) => ({
+vi.mock('../services/brain/brainStorage.js', async (importOriginal) => ({
   ...await importOriginal(),
   // No duplicate-URL hit, so each principal's create clones afresh.
   getLinkByUrl: vi.fn(async () => null),
