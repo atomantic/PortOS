@@ -533,6 +533,11 @@ async function launchPreparedAgent(d, prep, runtime, registered, dispatchedTask)
       safetyProfile,
     });
   }
+  if (launched && d.publicReviewNoTools) {
+    await import('../reviewInfrastructureFailure.js')
+      .then(({ clearReviewInfrastructureIncidents }) => clearReviewInfrastructureIncidents('public-review', dispatchedTask.metadata?.app))
+      .catch(() => emitLog('warn', 'Could not clear public review stage incident', { taskId: dispatchedTask.id }));
+  }
   if (launched && claimProject) {
     // Sidebar grouping is best-effort metadata. Never block, retry or move the
     // claim itself if the installed Codex does not yet support the project API.

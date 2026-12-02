@@ -185,6 +185,8 @@ vi.mock('./privacyRecheckScheduler.js', () => ({ startPrivacyRecheckScheduler: a
 vi.mock('./quotaBurnRunner.js', () => ({ startQuotaBurnScheduler: noop }));
 vi.mock('./maintenanceRun.js', () => ({ startMaintenanceRunScheduler: noop }));
 vi.mock('./githubNotificationResolveTask.js', () => ({ startNotificationResolveListener: noop }));
+const reconcileReviewIncidents = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('./reviewInfrastructureFailure.js', () => ({ reconcileReviewInfrastructureIncidents: reconcileReviewIncidents }));
 vi.mock('./seriesAutopilotScheduler.js', () => ({ startSeriesAutopilotScheduler: asyncNoop }));
 vi.mock('./creativeCommissions/scheduler.js', () => ({ startCommissionScheduler: asyncNoop }));
 vi.mock('./beeper/beeperScheduler.js', () => ({ startBeeperScheduler: asyncNoop }));
@@ -472,6 +474,7 @@ describe('boot wiring', () => {
     } else {
       for (const step of gated) expect(step).toHaveBeenCalledOnce();
       expect(steps.startHostedSessions).toHaveBeenCalledExactlyOnceWith({ io });
+      expect(reconcileReviewIncidents).toHaveBeenCalledExactlyOnceWith();
       expect(steps.initSharing).toHaveBeenCalledExactlyOnceWith({ io });
       expect(steps.backfillOrigin).toHaveBeenCalledBefore(steps.startPolling);
     }

@@ -57,6 +57,7 @@ import { runHealthCheck } from './cosHealthMonitor.js';
 import { getPendingTaskIds as readPendingTaskIds, getCosTasks, getAllTasks, getTaskById, updateTask, sweepResolvedFailureTasks } from './cosTaskStore.js';
 import { isLeaseLive } from './cosTaskClaim.js';
 import { retryTasksResolvedByInvestigation } from '../investigationRetry.js';
+import { reconcileCompletedReviewInvestigation } from '../reviewInfrastructureFailure.js';
 import { MAX_TOTAL_SPAWNS } from '../../lib/cos/cosTaskMetadata.js';
 import { TASK_BLOCKED_WAIT_CATEGORY } from '../../lib/taskBlockCategories.js';
 import { handBackBlockedPrRemediation } from '../blockedPrRemediation.js';
@@ -986,6 +987,8 @@ export async function init() {
   //   INVESTIGATION, revive the failure-blocked task(s) it was diagnosing instead
   //   of leaving them for a human to un-block by hand.
   cosEvents.on('tasks:changed', (data) => {
+    reconcileCompletedReviewInvestigation(data)
+      ?.catch(() => emitLog('warn', 'Could not reconcile completed PR review investigation', { taskId: data.task.id }));
     if (!isDaemonRunning() || !data?.action) return;
     if (data.action === 'added') {
       // An explicit dispatcher (for example a scheduled job's Run now route)

@@ -253,6 +253,22 @@ export async function removeByMetadata(field, value, filter = () => true) {
   });
 }
 
+/** Update a standing alert in place and surface its new text as unread. */
+export async function updateNotificationDetails(id, { description, link }) {
+  return withLock(async () => {
+    const data = await loadNotifications();
+    const index = data.notifications.findIndex(n => n.id === id && n.historyHidden !== true);
+    if (index === -1) return;
+    const current = data.notifications[index];
+    if (current.description === description && current.link === link) return;
+    const notification = { ...current, description, link, read: false };
+    const notifications = data.notifications.with(index, notification);
+    await saveNotifications({ ...data, notifications });
+    notificationEvents.emit('updated', notification);
+    notificationEvents.emit('count-changed', await getUnreadCount());
+  });
+}
+
 /**
  * Mark a notification as read
  */

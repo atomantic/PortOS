@@ -171,6 +171,12 @@ export const runBootSequence = ({ io, httpServer, localHttpServer, httpsEnabled,
 
     runDatabasePhase: async () => {
       await runDatabaseBootPhase();
+      // Legacy incidents need CoS task history and the migrated provider settings.
+      if (!isSmokeBoot()) {
+        void import('./reviewInfrastructureFailure.js')
+          .then(({ reconcileReviewInfrastructureIncidents }) => reconcileReviewInfrastructureIncidents())
+          .catch(err => logBootstrapFailure('❌ PR review incident reconciliation failed', err));
+      }
       // Brain→memory resyncs a previous process queued but never finished. Runs
       // after initSyncLog and the DB phase (the memory index needs both), in the
       // background so a large backlog can't delay accepting requests.
