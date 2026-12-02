@@ -1640,7 +1640,9 @@ describe('calendar_next', () => {
     expect(r.title).toBe('Standup (in progress)');
   });
 
-  it('names a floating all-day event on its calendar date, not the previous local day', async () => {
+  it('names a floating all-day event on its calendar date, not the previous local day', async ({ onTestFinished }) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-01T20:00:00.000Z') });
+    onTestFinished(() => vi.useRealTimers());
     // Offset-less and Z-stamped midnights are calendar dates. On the UTC server
     // `new Date` of either would format as November 30 in America/Los_Angeles.
     calendarEventsRef.value = [{
