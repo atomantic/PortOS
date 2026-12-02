@@ -352,6 +352,37 @@ async function enterPeerUpdate(id) {
   }
 }
 
+const INTERRUPTED_LOCK_MIN_AGE_MS = 10_000;
+
+/**
+ * A writer that died mid-transaction leaves `transaction` behind and the journal
+ * deliberately never steals it. With PortOS stopped (which the offline recovery
+ * tool verifies through PM2) nobody can own that lock, so archive its evidence
+ * and release the recovery hold so the update is not wedged until an operator
+ * runs the tool by hand. Any refusal leaves the fence intact and gives the
+ * manual command instead.
+ */
+export async function recoverInterruptedTransaction({ journal: j = journal, recover, emit = message => console.log(message), now = Date.now } = {}) {
+  let lockedAt;
+  try { lockedAt = fs.lstatSync(j.lock).mtimeMs; }
+  catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  if (now() - lockedAt < INTERRUPTED_LOCK_MIN_AGE_MS) return false; // a live writer may still be mid-publication
+  const { recoverMaintenanceTransaction } = recover ? { recoverMaintenanceTransaction: recover } : await import('./ops/recover-maintenance-transaction.mjs');
+  let result;
+  try { result = await recoverMaintenanceTransaction('Update found an interrupted maintenance transaction with PortOS stopped'); }
+  catch (error) {
+    emit(`🚫 Interrupted maintenance transaction was not recovered automatically: ${error.message} To recover by hand: node scripts/ops/recover-maintenance-transaction.mjs --confirm <reason>`);
+    return false;
+  }
+  const hold = result.hold;
+  // Release only the hold recovery itself published; any other hold is someone else's.
+  j.transaction(state => {
+    if (state.hold?.id === hold.id && state.hold.owner === 'Transaction recovery' && !state.exclusive) state.hold = null;
+  });
+  emit(`✅ Recovered interrupted maintenance transaction (${result.pendingCount} pending file(s) archived)`);
+  return true;
+}
+
 async function main() {
   const [command, id, pid, code] = process.argv.slice(2);
   if (command === '--enter') return enterUpdate(id, Number(pid));
@@ -364,6 +395,7 @@ async function main() {
     return;
   }
   if (process.argv.slice(2).length > 1 || (command && !['--automatic', '--interrupt'].includes(command))) throw new Error('Use --automatic to wait for idle or --interrupt to acknowledge interruption.');
+  await recoverInterruptedTransaction();
   const controller = new AbortController();
   const interrupt = () => controller.abort(Object.assign(new Error('Update interrupted'), { code: 'UPDATE_INTERRUPTED' }));
   process.on('SIGINT', interrupt);
