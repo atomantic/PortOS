@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { TASK_READINESS_REASONS } from '../../../../../../server/lib/taskReadinessReasons.js';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { isManualOnlyCadence, getTaskStatusGroup, TASK_READINESS_REASON_RENDERING, taskSortKey, TASK_FILTERS, STATUS_GROUPS, describeNextRun, coverageTone, setMetadataOverride, toggleMetadataField, fileIssuesEffective, managedAgentOptionsFor, toggleFileIssuesMetadata, prReviewerStageRole, stagePublicReviewPosture, togglePrReviewerActions, suggestedOrderSteps, compareBySuggestedOrder } from './scheduleConstants';
 
 describe('pr-reviewer pipeline helpers', () => {
@@ -210,6 +210,25 @@ describe('TASK_FILTERS', () => {
 });
 
 describe('describeNextRun', () => {
+  it('reports failure parks, surviving app cadence and the scope in the tooltip', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-01T12:00:00Z'));
+      const park = { appId: 'app-1', appName: 'Example App', parkedAt: '2026-01-01T02:00:00Z', reason: 'task-blocked', consecutiveFailures: 5 };
+      const config = { enabled: true, type: 'on-demand', failureParks: [park] };
+      const summary = 'Parked after 5 failures (task-blocked) · 10h ago';
+      expect(describeNextRun(config)).toMatchObject({ text: summary, title: expect.stringContaining('Example App') });
+      expect(describeNextRun({ ...config, failureParks: [{ ...park, appId: null, appName: null }] }).text).toBe(summary);
+      const partial = { ...config, unparkedAppRun: { parkedAppCount: 1, enabledAppCount: 3, nextRunAt: '2026-01-01T12:15:00Z' } };
+      expect(describeNextRun(partial).text).toBe(`1 of 3 apps parked · ${summary} · next run in 15m`);
+      expect(getTaskStatusGroup({ ...partial, enabled: false })).toBe('disabled');
+      expect(TASK_FILTERS.find(filter => filter.id === 'parked').match(['example', partial])).toBe(true);
+      expect(taskSortKey('example', partial).order).toBeLessThan(taskSortKey('active', { enabled: true, type: 'cron' }).order);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reports Paused for disabled tasks', () => {
     expect(describeNextRun({ enabled: false }).text).toBe('Paused');
   });

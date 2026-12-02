@@ -39,6 +39,7 @@ import { writeFile } from 'fs/promises'
 import {
   isTaskTypeEnabledForApp,
   getAppById,
+  getActiveApps,
   getAppTaskTypeInterval,
   clearAllPrWatcherState,
   clearAllIssueWatcherState,
@@ -922,6 +923,40 @@ describe('taskSchedule', () => {
     beforeEach(() => {
       loadState.mockResolvedValue({ config: { improvementEnabled: true } })
     })
+
+    it.each(['app-1', null])('queues a manual retry and clears only the parked scope %s in the same write', async appId => {
+      const failureParkedAt = '2026-01-01T12:00:00.000Z';
+      const park = () => ({ count: 2, failureParkedAt, consecutiveFailures: 5 });
+      if (appId) getActiveApps.mockResolvedValueOnce([{ id: appId }]);
+      mockSchedule({
+        executions: { 'task:feature-ideas': { ...park(), perApp: { 'app-1': park() } } },
+      });
+      const request = await triggerOnDemandTask('feature-ideas', appId);
+      expect(request).toMatchObject({ taskType: 'feature-ideas', appId, clearedFailureParkAt: failureParkedAt });
+      const saved = JSON.parse(writeFile.mock.calls.at(-1)[1]);
+      expect(saved.onDemandRequests).toEqual([expect.objectContaining({ id: request.id, appId })]);
+      expect(saved.onDemandRequests[0]).not.toHaveProperty('clearedFailureParkAt');
+      const record = saved.executions['task:feature-ideas'];
+      const cleared = appId ? record.perApp[appId] : record;
+      const untouched = appId ? record : record.perApp['app-1'];
+      expect(cleared).not.toHaveProperty('failureParkedAt');
+      expect(cleared.count).toBe(2);
+      expect(untouched.failureParkedAt).toBe(failureParkedAt);
+    });
+
+    it('preserves the park when a refill queues or the parked app is unavailable', async () => {
+      const park = { failureParkedAt: '2026-01-01T12:00:00.000Z', consecutiveFailures: 5 };
+      mockSchedule({ executions: { 'task:feature-ideas': { perApp: { 'app-1': park } } } });
+      const refill = await triggerOnDemandTask('feature-ideas', 'app-1', { origin: ON_DEMAND_ORIGINS.REFILL });
+      expect(refill).toMatchObject({ origin: ON_DEMAND_ORIGINS.REFILL });
+      expect(refill).not.toHaveProperty('clearedFailureParkAt');
+      getActiveApps.mockResolvedValueOnce([]);
+      const manual = await triggerOnDemandTask('feature-ideas', 'app-1');
+      expect(manual).toMatchObject({ error: 'The parked app is no longer active' });
+      const saved = JSON.parse(writeFile.mock.calls.at(-1)[1]);
+      expect(saved.executions['task:feature-ideas'].perApp['app-1']).toEqual(park);
+      expect(saved.onDemandRequests.map(request => request.id)).toEqual([refill.id]);
+    });
 
     describe('inputs-unchanged gate (#12907)', () => {
       const HEAD = 'a'.repeat(40)

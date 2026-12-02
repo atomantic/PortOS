@@ -129,16 +129,9 @@ async function sidelineFailedAgentProvider({ providerId, verdict, terminatedByUs
 }
 
 async function recordScheduledAgentOutcome({ agentId, task, verdict, terminatedByUser, hookResult, completedAt = null }) {
-  // Type-level consecutive-failure ledger (#2616): feed the per-type
-  // backoff/auto-park in taskSchedule. Only SCHEDULED task types carry
-  // `metadata.analysisType`; user/ad-hoc tasks don't participate — so this gate
-  // deliberately does NOT use resolveTaskHookType (#2727). That resolver falls back
-  // to `task.taskType`, which for an ad-hoc task is the CoS queue category
-  // ('internal', 'user'); ledgering those would invent a failure ledger for a
-  // "task type" that no schedule owns. "Which tasks run a hook" and "which task
-  // types back off" are genuinely different questions. The pure
-  // resolveTypeFailureSignal decides success vs failure vs skip — including the
-  // exit-0-but-unparseable-output case that must count as a failure.
+  // analysisType routes output hooks for both scheduled and ad-hoc tasks.
+  // The ledger writers check the current schedule registry inside the write
+  // queue before touching a record. The generic taskType is a queue category.
   const scheduledType = task?.metadata?.analysisType || null;
   if (scheduledType) {
     const signal = resolveTypeFailureSignal({

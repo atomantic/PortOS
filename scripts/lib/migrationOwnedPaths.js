@@ -6,7 +6,8 @@ import { join } from 'path';
 
 /** Paths relative to `data/` (and to `data.reference/`), always posix-spelled. */
 export const MIGRATION_OWNED_PATHS = new Set([
-  'notifications.json', // Per-install history; collapse only superseded music video alerts.
+  'notifications.json', // Per-install notification history.
+  'cos/task-schedule.json', // Per-install settings and execution history.
   'private/api-keys.json', // Derived from legacy integration settings; never seeded.
   'eidoverse/portos-world.json', // Per-install state and explicit aliases; never seed over it.
   // Migration 339 lifts the durable CoS config out of data/cos/state.json (absent, `loadConfig()` returns DEFAULT_CONFIG).

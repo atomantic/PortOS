@@ -179,6 +179,41 @@ describe('recovery output-hook dispatch (#3182)', () => {
     expect(recordTaskTypeSuccess).not.toHaveBeenCalled();
   });
 
+  it('only records and notifies a failure park for the scheduled type', async () => {
+    const { recordTaskTypeFailure } = await import('../taskSchedule.js');
+    const backoff = await import('../taskScheduleBackoff.js');
+    const { loadSchedule, saveSchedule } = await import('../taskScheduleStore.js');
+    const { exists, NOTIFICATION_TYPES } = await import('../notifications.js');
+    const scheduled = 'feature-ideas';
+    const unowned = 'app-checkout-recovery';
+    const { app } = TASK.metadata;
+    const prior = () => ({ perApp: { [app]: { consecutiveFailures: backoff.FAILURE_PARK_THRESHOLD - 1 } } });
+    const schedule = await loadSchedule();
+    await saveSchedule({ ...schedule, executions: { [`task:${scheduled}`]: prior(), [`task:${unowned}`]: prior() } });
+
+    for (const analysisType of [scheduled, unowned]) {
+      hook.mockResolvedValueOnce({ recorded: false, reason: 'unparseable-response' });
+      recordTaskTypeFailure.mockImplementationOnce(backoff.recordTaskTypeFailure);
+      await finalizeAgent({
+        agentId: `agent-${analysisType}`,
+        task: { ...TASK, id: `sys-${analysisType}`, metadata: { ...TASK.metadata, analysisType } },
+        success: true,
+        exitCode: 0,
+        outputBuffer: '',
+      });
+    }
+
+    const { executions } = await loadSchedule();
+    expect(executions[`task:${unowned}`]).toEqual(prior());
+    expect(executions[`task:${scheduled}`].perApp[app]).toMatchObject({
+      consecutiveFailures: backoff.FAILURE_PARK_THRESHOLD,
+      failureParkedAt: expect.any(String),
+      failureParkReason: 'unparseable-response',
+    });
+    expect(await exists(NOTIFICATION_TYPES.AGENT_WARNING, 'failureParkKey', `${unowned}:${app}`)).toBe(false);
+    expect(await exists(NOTIFICATION_TYPES.AGENT_WARNING, 'failureParkKey', `${scheduled}:${app}`)).toBe(true);
+  });
+
   it('persists scanner limits independently of successful assessment delivery and completion replay', async () => {
     const scanner = { version: 1, status: 'time-limit', model: 'example-model', effort: 'low', auth: 'chatgpt',
       maxCostUsd: null, estimatedCostUsd: null, timeLimitSeconds: 600, exitCode: 130,

@@ -230,6 +230,32 @@ describe('ScheduleTab on-demand feedback', () => {
     expect(screen.getByText(/review \(Example App\) - requested/)).toBeVisible();
   });
 
+  it('retries the parked app and leaves the Parked filter as soon as the request succeeds', async () => {
+    const user = userEvent.setup();
+    const parkedAt = '2026-09-01T12:00:00.000Z';
+    const app = { id: 'app-1', name: 'Example App' };
+    api.getCodeReviewDefaults.mockResolvedValue({});
+    api.getCosSchedule
+      .mockResolvedValueOnce({ tasks: { 'pr-watcher': {
+        type: 'on-demand', enabled: true,
+        failureParks: [{ appId: app.id, appName: app.name, parkedAt, reason: 'task-blocked', consecutiveFailures: 5 }],
+      } } })
+      .mockReturnValueOnce(new Promise(() => {}));
+    api.triggerCosOnDemandTask.mockResolvedValue({ success: true, request: {
+      id: 'request-retry', taskType: 'pr-watcher', appId: app.id, clearedFailureParkAt: parkedAt,
+    } });
+    render(
+      <MemoryRouter initialEntries={['/cos/schedule?filter=parked']}>
+        <ScheduleTab apps={[app]} appsStatus="ready" providers={[]} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(/Parked after 5 failures/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Retry (Example App)' }));
+    expect(api.triggerCosOnDemandTask).toHaveBeenCalledWith('pr-watcher', app.id, { silent: true });
+    expect(await screen.findByText('No parked tasks.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Retry \(Example App\)/ })).not.toBeInTheDocument();
+  });
+
   it('warns instead of celebrating a queued request when the CoS daemon is stopped', async () => {
     const user = userEvent.setup();
     const request = {

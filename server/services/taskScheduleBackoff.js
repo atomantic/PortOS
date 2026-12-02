@@ -4,7 +4,7 @@ import { emitLog } from './cos/cosEvents.js';
 // Resolves a pre-rename task type (TASK_TYPE_RENAMES) to the ledger key the
 // rename migration moved its history to.
 import { taskExecutionKey as executionKey } from '../lib/scheduledTaskTypes.js';
-import { updateSchedule } from './taskScheduleStore.js';
+import { ensureExecutionRecord, resolveExecutionRecord, updateSchedule } from './taskScheduleStore.js';
 import {
   FAILURE_BACKOFF_BASE_MS,
   FAILURE_BACKOFF_CAP_MS,
@@ -27,20 +27,8 @@ export function computeFailureBackoffMs(consecutiveFailures, baseMs = FAILURE_BA
   return Math.min(baseMs * Math.pow(2, n), capMs);
 }
 
-const ensureExecutionRecord = (schedule, taskType, appId) => {
-  const key = executionKey(taskType);
-  if (!schedule.executions[key]) schedule.executions[key] = { lastRun: null, count: 0, perApp: {} };
-  const top = schedule.executions[key];
-  if (!appId) return top;
-  if (!top.perApp) top.perApp = {};
-  if (!top.perApp[appId]) top.perApp[appId] = { lastRun: null, count: 0 };
-  return top.perApp[appId];
-};
-
-const resolveExecutionRecord = (schedule, taskType, appId) => {
-  const top = schedule.executions[executionKey(taskType)];
-  return top ? ((appId ? top.perApp?.[appId] : top) || null) : null;
-};
+const ownsTaskLedger = (schedule, taskType) =>
+  Object.hasOwn(schedule.tasks, executionKey(taskType).slice('task:'.length));
 
 // ============================================================
 // Type-level consecutive-failure ledger (#2616)
@@ -107,7 +95,8 @@ async function notifyTaskTypeFailurePark(taskType, appId, record) {
  * indefinite — cleared only by a success, a manual retry, or a config change.
  */
 export async function recordTaskTypeFailure(taskType, appId = null, { errorCategory = null } = {}) {
-  const { record, justParked } = await updateSchedule(async (schedule) => {
+  const outcome = await updateSchedule(async (schedule) => {
+    if (!ownsTaskLedger(schedule, taskType)) return { result: null, changed: false };
     const record = ensureExecutionRecord(schedule, taskType, appId);
     record.consecutiveFailures = (Number(record.consecutiveFailures) || 0) + 1;
     record.lastFailureAt = new Date().toISOString();
@@ -122,6 +111,8 @@ export async function recordTaskTypeFailure(taskType, appId = null, { errorCateg
 
     return { result: { record, justParked }, changed: true };
   });
+  if (!outcome) return null;
+  const { record, justParked } = outcome;
   emitLog(
     justParked ? 'warn' : 'info',
     `Task type ${taskType}${appId ? ` (app ${appId})` : ''} failure #${record.consecutiveFailures}${justParked ? ' — AUTO-PARKED' : ''} (${errorCategory || 'unknown'})`,
@@ -143,6 +134,9 @@ export async function recordTaskTypeFailure(taskType, appId = null, { errorCateg
  */
 export async function recordTaskTypeSuccess(taskType, appId = null, { notAfter = null } = {}) {
   const { didChange, wasParked } = await updateSchedule(async (schedule) => {
+    if (!ownsTaskLedger(schedule, taskType)) {
+      return { result: { didChange: false, wasParked: false }, changed: false };
+    }
     const record = resolveExecutionRecord(schedule, taskType, appId);
     // A delayed success must not clear a failure from a newer execution.
     if (notAfter !== null && record && FAILURE_LEDGER_FIELDS.some(field => record[field] !== undefined)) {

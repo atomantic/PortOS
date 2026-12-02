@@ -29,6 +29,7 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
   const displayConfig = appContext ? {
     ...config,
     enabled: appContext.enabled,
+    failureParks: [],
     taskMetadata: { ...config.taskMetadata, ...appContext.taskMetadata },
     ...(appContext.interval ? {
       type: isCronExpression(appContext.interval) ? 'cron' : appContext.interval,
@@ -39,6 +40,9 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
   const nextRun = appContext
     ? { text: appContext.cadence, tone: 'text-gray-400' }
     : describeNextRun(config);
+  const retryParks = appContext ? [] : config.failureParks || [];
+  const runDisabledReason = appContext?.saving ? SAVING_TITLE
+    : improvementDisabled ? IMPROVEMENT_DISABLED_TITLE : pins.saving ? SAVING_TITLE : '';
   const userInvokable = config.invocation?.userInvokable !== false;
   const invocationDescription = config.invocation?.description || 'Runs as part of another automation and is not directly invokable.';
   // A pipeline task resolves provider/model per stage — a single card-level pin
@@ -65,7 +69,7 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
           <Clock size={12} className="text-gray-500 shrink-0" />
           <span className={`${nextRun.tone} flex items-center gap-1 min-w-0`} title={nextRun.title}>
             {nextRun.warn && <AlertTriangle size={12} className="shrink-0" />}
-            <span className="truncate">{nextRun.text}</span>
+            <span className={retryParks.length ? 'break-words' : 'truncate'}>{nextRun.text}</span>
           </span>
         </div>
 
@@ -152,7 +156,7 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
       ))}
 
       {/* Footer actions */}
-      <div className="flex items-center gap-2 px-4 py-2.5 border-t border-port-border">
+      <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 border-t border-port-border">
         {userInvokable ? (
           <>
             <RunTaskButton
@@ -163,8 +167,18 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
               onTrigger={onTrigger}
               installWide={!appContext && config.installWide}
               programmatic={config.programmatic}
-              disabledReason={appContext?.saving ? SAVING_TITLE : improvementDisabled ? IMPROVEMENT_DISABLED_TITLE : (pins.saving ? SAVING_TITLE : '')}
+              disabledReason={runDisabledReason}
             />
+            {retryParks.map(park => (
+              <RunTaskButton
+                key={park.appId ?? ''}
+                taskType={taskType}
+                retryPark={park}
+                onTrigger={onTrigger}
+                disabledReason={runDisabledReason || (park.appId && appsStatus === 'ready'
+                  && !apps?.some(app => app.id === park.appId && !app.archived) ? 'This app is no longer active' : '')}
+              />
+            ))}
             {appContext && (
               <button
                 type="button"

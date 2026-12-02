@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { CheckCircle2, ChevronDown, Loader2, Package, Play } from '../../../icons';
-import { triggerButtonClass } from './scheduleConstants';
+import { failureParkScope, triggerButtonClass } from './scheduleConstants';
 import useClickOutside from '../../../../hooks/useClickOutside.js';
 import useEscapeKey from '../../../../hooks/useEscapeKey.js';
 import useFocusTrap from '../../../../hooks/useFocusTrap.js';
@@ -20,7 +20,7 @@ const MENU_WIDTH = 256; // w-64
 // author had in mind.
 export default function RunTaskButton({
   taskType, apps, appsStatus = 'ready', onTrigger, installWide = false, programmatic = false,
-  appBound = false, disabledReason = '',
+  appBound = false, disabledReason = '', retryPark,
 }) {
   const [open, setOpen] = useState(false);
   const [triggering, setTriggering] = useState(false);
@@ -33,7 +33,7 @@ export default function RunTaskButton({
     .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { sensitivity: 'base' }));
   // Ordinary schedule tasks use app templates; an empty picker is not
   // authorization to dispatch without a target. An app card is already bound.
-  const canPickApp = !appBound && !installWide && !programmatic;
+  const canPickApp = !retryPark && !appBound && !installWide && !programmatic;
   const needsAppList = canPickApp && appsStatus === 'loading';
   const appListUnavailable = canPickApp && appsStatus === 'error';
   const noActiveApps = canPickApp && activeApps.length === 0;
@@ -137,24 +137,27 @@ export default function RunTaskButton({
   // own records, never a managed app's checkout — the server rejects a request
   // that names one — so it gets the plain button, not the app picker.
   if (!hasAppPicker) {
+    const retryLabel = retryPark ? `Retry (${failureParkScope(retryPark)})` : null;
     return (
       <span className="inline-flex min-w-0 flex-col items-start">
         <span
-          title={triggering ? 'Sending run request' : appTargetHint || disabledReason || (installWide
+          title={triggering ? 'Sending run request' : appTargetHint || disabledReason || retryLabel || (installWide
             ? 'Run this task across every managed app in one sweep'
             : 'Run this task immediately (bypasses schedule)')}
           className="inline-block"
         >
           <button
             type="button"
-            onClick={() => !disabled && triggerTask()}
+            onClick={() => triggerTask(retryPark?.appId ? {
+              id: retryPark.appId, name: failureParkScope(retryPark),
+            } : null)}
             disabled={disabled}
             aria-disabled={disabled || undefined}
             aria-busy={triggering || needsAppList || undefined}
             className={triggerButtonClass(disabled)}
           >
             {triggering || needsAppList ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
-            {triggering ? 'Sending…' : appTargetBlock || (installWide ? 'Run on All Apps' : 'Run Now')}
+            {triggering ? 'Sending…' : appTargetBlock || retryLabel || (installWide ? 'Run on All Apps' : 'Run Now')}
           </button>
         </span>
         {requestStatus}
