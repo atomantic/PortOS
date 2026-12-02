@@ -132,7 +132,7 @@ export const WINDOWS_RISK_RULES = [
   /^server\/services\/shell\b/,
   /^server\/services\/agentTuiSpawning(?:\/|(?:\.test)?\.js$)/,
   /^server\/services\/tuiPromptRunner(?:\.test)?\.js$/,
-  /^server\/services\/(?:releaseCandidateEvidence|releasePreflight)(?:\.test)?\.js$/,
+  /^server\/services\/releasePreflight(?:\.test)?\.js$/,
 ];
 
 // Each entry protects the supported native boundary. No import-graph expansion:

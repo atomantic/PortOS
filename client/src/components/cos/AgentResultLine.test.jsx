@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
-import AgentResultLine, { deriveAgentResultState, ReleasePublicationLine, SecurityScanEvidence } from './AgentResultLine';
+import AgentResultLine, { deriveAgentResultState, SecurityScanEvidence } from './AgentResultLine';
 
 it('separates clean execution, assessment persistence and delivery validation', () => {
   const agent = { result: { success: true, validationPassed: false, auditAssessment: { status: 'persistence-failed' } } };
@@ -18,12 +18,10 @@ it('separates clean execution, assessment persistence and delivery validation', 
   expect(screen.queryByText('Assessment could not be saved')).not.toBeInTheDocument();
 });
 
-it('lets a long release identity shrink the result line inside a flex row', () => {
-  const identity = 'a'.repeat(64);
-  const agent = { result: { success: true }, metadata: { releasePublication: { status: 'verified', tag: 'v1.0.0' }, releaseSynchronization: { status: 'verified', identity } } };
+it('lets the result line shrink inside a flex row', () => {
+  const agent = { result: { success: true } };
   const { container, rerender } = render(<AgentResultLine agent={agent} />);
   expect(container.firstChild).toHaveClass('min-w-0', 'max-w-full');
-  expect(screen.getByTitle(identity)).toHaveClass('truncate');
   rerender(<AgentResultLine agent={agent} className="mt-2" />);
   expect(container.firstChild).toHaveClass('min-w-0', 'max-w-full', 'mt-2');
 });
@@ -84,17 +82,8 @@ it('renders scanner preflight counts when no last error is available', () => {
   expect(screen.getByText('Input rejections: 2')).toBeInTheDocument();
 });
 
-it('uses the muted tone when publication is verified but synchronization is not', () => {
-  const { container } = render(<ReleasePublicationLine
-    publication={{ status: 'verified' }}
-    synchronization={{ status: 'pending' }}
-  />);
-  expect(screen.getByText('Published — synchronization pending')).toHaveClass('text-port-text-muted');
-  expect(container.querySelector('.text-port-success')).toBeNull();
-});
-
 it('derives a view model without changing the agent record', () => {
-  const agent = { result: { success: true }, metadata: { releasePublication: { status: 'verified' } } };
+  const agent = { result: { success: true } };
   const state = deriveAgentResultState(agent);
   expect(state).toMatchObject({ hasResult: true, executionSuccess: true, tone: 'text-port-text-muted' });
   expect(agent.result).toEqual({ success: true });
@@ -314,135 +303,4 @@ it('shows verified eventual delivery instead of the earlier pre-merge contention
     cleanupOutcome: { status: 'blocked', committedIntegrationVerified: true } } }} />);
   expect(screen.getByText('Task incomplete')).toBeInTheDocument();
   expect(screen.queryByText('Completed successfully')).not.toBeInTheDocument();
-});
-
-it('shows verified publication before any terminal result and retains it after synchronization fails', () => {
-  const publication = { status: 'verified', tag: 'v1.2.3', releaseUrl: 'https://github.com/example/repo/releases/tag/v1.2.3', publishedAt: '2026-01-01T12:00:00Z' };
-  const agent = { status: 'running', metadata: { releasePublication: publication } };
-  const view = render(<AgentResultLine agent={agent} />);
-  expect(screen.getByText('Published — synchronization not yet verified')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'v1.2.3' })).toHaveAttribute('href', publication.releaseUrl);
-  expect(view.container.querySelector('time')).toHaveAttribute('datetime', publication.publishedAt);
-  expect(screen.queryByText('Completed successfully')).not.toBeInTheDocument();
-  view.rerender(<AgentResultLine agent={{ ...agent, result: { success: false, error: 'Synchronization failed' } }} />);
-  expect(screen.getByText('Published — synchronization not yet verified')).toBeInTheDocument();
-  expect(screen.getByText('Synchronization failed')).toBeInTheDocument();
-});
-
-it('keeps publication unchanged while synchronization moves through pending, running, blocked, and verified', () => {
-  const identity = 'e'.repeat(64);
-  const publication = { status: 'verified', tag: 'v2.0.0', releaseUrl: 'https://github.com/example/repo/releases/tag/v2.0.0', publishedAt: '2026-01-01T15:00:00Z' };
-  const prUrl = 'https://github.com/example/repo/pull/100';
-  const headSha = 'f'.repeat(40);
-
-  // 1. Pending
-  const agent = {
-    status: 'running',
-    metadata: {
-      releasePublication: publication,
-      releaseSynchronization: { status: 'pending', identity, prUrl, headSha },
-    },
-  };
-  const view = render(<AgentResultLine agent={agent} />);
-  expect(screen.getByText('Published — synchronization pending')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'v2.0.0' })).toHaveAttribute('href', publication.releaseUrl);
-  expect(view.container.querySelector('time')).toHaveAttribute('datetime', publication.publishedAt);
-  expect(screen.getByText(`Release sync: ${identity}`)).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Sync PR (fffffff)' })).toHaveAttribute('href', prUrl);
-
-  // 2. Running
-  view.rerender(<AgentResultLine agent={{
-    ...agent,
-    metadata: {
-      ...agent.metadata,
-      releaseSynchronization: { status: 'running', identity, prUrl, headSha },
-    },
-  }} />);
-  expect(screen.getByText('Published — synchronization running')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'v2.0.0' })).toHaveAttribute('href', publication.releaseUrl);
-  expect(view.container.querySelector('time')).toHaveAttribute('datetime', publication.publishedAt);
-  expect(screen.getByText(`Release sync: ${identity}`)).toBeInTheDocument();
-
-  // 3. Blocked
-  view.rerender(<AgentResultLine agent={{
-    ...agent,
-    metadata: {
-      ...agent.metadata,
-      releaseSynchronization: { status: 'blocked', identity, prUrl, headSha, blocker: 'head-ci-not-green-at-merge', nextAction: 'Inspect the original evidence.' },
-    },
-  }} />);
-  expect(screen.getByText('Published — synchronization blocked')).toBeInTheDocument();
-  expect(screen.getByText('Blocker: head-ci-not-green-at-merge')).toBeInTheDocument();
-  expect(screen.getByText('Next action: Inspect the original evidence.')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'v2.0.0' })).toHaveAttribute('href', publication.releaseUrl);
-  expect(view.container.querySelector('time')).toHaveAttribute('datetime', publication.publishedAt);
-  expect(screen.getByText(`Release sync: ${identity}`)).toBeInTheDocument();
-
-  // 4. Verified
-  view.rerender(<AgentResultLine agent={{
-    ...agent,
-    result: { success: true, validationPassed: true, taskOutcome: { status: 'completed', reason: 'Done' } },
-    metadata: {
-      ...agent.metadata,
-      releaseSynchronization: { status: 'verified', identity, prUrl, headSha },
-    },
-  }} />);
-  expect(screen.getByText('Published — synchronization verified')).toBeInTheDocument();
-  expect(screen.getByText('Completed successfully')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'v2.0.0' })).toHaveAttribute('href', publication.releaseUrl);
-  expect(view.container.querySelector('time')).toHaveAttribute('datetime', publication.publishedAt);
-  expect(screen.getByText(`Release sync: ${identity}`)).toBeInTheDocument();
-});
-
-it('does not synthesize verified synchronization from task execution success or terminal prose', () => {
-  const identity = 'a'.repeat(64);
-  const publication = { status: 'verified', tag: 'v1.0.0', releaseUrl: 'https://github.com/example/repo/releases/tag/v1.0.0', publishedAt: '2026-01-01T10:00:00Z' };
-  const agent = {
-    result: { success: true, validationPassed: true, taskOutcome: { status: 'completed', reason: 'Synchronization completed in PR 42' } },
-    metadata: {
-      releasePublication: publication,
-      releaseSynchronization: { status: 'running', identity },
-      taskSummary: 'Completed synchronization of release v1.0.0',
-    },
-  };
-  render(<AgentResultLine agent={agent} />);
-  expect(screen.getByText('Published — synchronization running')).toBeInTheDocument();
-  expect(screen.queryByText('Published — synchronization verified')).not.toBeInTheDocument();
-  expect(screen.getByText('Execution completed')).toBeInTheDocument();
-  expect(screen.queryByText('Completed successfully')).not.toBeInTheDocument();
-});
-
-it('does not claim publication from synchronization metadata without a verified receipt', () => {
-  const sync = { identity: 'a'.repeat(64), status: 'running', tag: 'v1.2.3', releaseUrl: 'https://github.com/example/repo/releases/tag/v1.2.3', publishedAt: '2026-01-01T12:00:00Z' };
-  const view = render(<ReleasePublicationLine synchronization={sync} />);
-  expect(screen.getByText('Publication not verified — synchronization running')).toBeInTheDocument();
-  expect(screen.queryByRole('link', { name: 'v1.2.3' })).not.toBeInTheDocument();
-  expect(view.container.querySelector('time')).toBeNull();
-  view.rerender(<ReleasePublicationLine publication={{ status: 'pending', tag: sync.tag, releaseUrl: sync.releaseUrl }} synchronization={sync} />);
-  expect(screen.getByText('Publication not verified — synchronization running')).toBeInTheDocument();
-  expect(screen.queryByRole('link', { name: 'v1.2.3' })).not.toBeInTheDocument();
-  view.rerender(<ReleasePublicationLine publication={{ status: 'verified', tag: sync.tag, releaseUrl: sync.releaseUrl }} synchronization={sync} />);
-  expect(screen.getByText('Published — synchronization running')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'v1.2.3' })).toHaveAttribute('href', sync.releaseUrl);
-});
-
-it('marks an operator-retired checkpoint as settled rather than actively blocked', () => {
-  const synchronization = { status: 'blocked', blocker: 'publisher-candidate-checkout-unverified',
-    operatorReset: { reason: 'Start from main' }, nextAction: 'The operator retired this checkpoint.' };
-  render(<ReleasePublicationLine publication={{ status: 'verified', tag: 'v1.2.3' }} synchronization={synchronization} />);
-  expect(screen.getByText('Published — synchronization retired by operator')).toBeInTheDocument();
-  expect(screen.getByText('Historical blocker: publisher-candidate-checkout-unverified')).toBeInTheDocument();
-  expect(screen.queryByText('Published — synchronization blocked')).not.toBeInTheDocument();
-});
-
-it('shows independent delivery while retaining the historical blocked verdict', () => {
-  const publication = { status: 'verified', tag: 'v2.109.0', releaseUrl: 'https://github.com/example/repo/releases/tag/v2.109.0' };
-  const synchronization = { status: 'blocked', blocker: 'synchronization-pr-pending',
-    delivery: { status: 'verified', prUrl: 'https://github.com/example/repo/pull/42', headSha: 'a'.repeat(40) } };
-  render(<ReleasePublicationLine publication={publication} synchronization={synchronization} />);
-  expect(screen.getByText('Published — delivery observed')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Delivery PR (aaaaaaa)' })).toHaveAttribute('href', synchronization.delivery.prUrl);
-  expect(screen.getByText('Historical synchronization: blocked')).toBeInTheDocument();
-  expect(screen.getByText('Historical blocker: synchronization-pr-pending')).toBeInTheDocument();
-  expect(screen.queryByText('Published — synchronization verified')).not.toBeInTheDocument();
 });

@@ -1,3 +1,4 @@
+import historicalReleaseMetadata from '../../../../test/fixtures/historicalReleaseMetadata.json';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -1711,11 +1712,8 @@ it('shows the assigned merge and outstanding local-work warning on a completed a
 });
 
 
-it('shows a publication milestone on the running card without a terminal result', () => {
-  render(<MemoryRouter><AgentCard agent={{ ...agent, status: 'running', result: null, completedAt: null,
-    metadata: { ...agent.metadata, releasePublication: { status: 'verified', tag: 'v1.2.3',
-      releaseUrl: 'https://github.com/example/repo/releases/tag/v1.2.3', publishedAt: '2026-01-01T12:00:00Z' } },
-  }} /></MemoryRouter>);
-  expect(screen.getByRole('link', { name: 'v1.2.3' })).toBeInTheDocument();
-  expect(screen.getByText('Published — synchronization not yet verified')).toBeInTheDocument();
+it('renders a historical release from its recorded execution outcome', () => {
+  render(<MemoryRouter><AgentCard agent={{ ...agent, metadata: { ...agent.metadata, ...historicalReleaseMetadata } }} /></MemoryRouter>);
+  expect(screen.getByText('Execution completed')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'v1.2.3' })).toBeNull();
 });

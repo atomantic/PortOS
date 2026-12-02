@@ -176,25 +176,22 @@ const router = Router();
 // the true per-source totals is added so the caller can page.
 router.get('/tasks', asyncHandler(async (req, res) => {
   const query = validateRequest(cosTaskListQuerySchema, req.query);
-  const { readReleaseSynchronizationOutbox } = await import('../services/releaseSynchronizationStore.js');
-  const { projectTaskSourceReleaseMilestones } = await import('../services/releaseSynchronizationProjection.js');
-  const outboxPromise = readReleaseSynchronizationOutbox().catch(() => null);
-  const settleView = (view, runningAgents, outbox) => ({
+  const settleView = (view, runningAgents) => ({
     ...view,
-    user: projectTaskSourceReleaseMilestones(settleTaskSourceSpawnWindow(projectPreflightSource(view?.user), runningAgents), outbox),
-    cos: projectTaskSourceReleaseMilestones(settleTaskSourceSpawnWindow(projectPreflightSource(view?.cos), runningAgents), outbox),
+    user: settleTaskSourceSpawnWindow(projectPreflightSource(view?.user), runningAgents),
+    cos: settleTaskSourceSpawnWindow(projectPreflightSource(view?.cos), runningAgents),
   });
   // The bounded views select inside the store BEFORE cloning, so a queue refresh
   // never copies archived prompt bodies (#9677). Settlement runs on the selection.
-  const agentsPromise = getAgents().catch(() => []);
   if (query.view === 'completed') {
     const { limit } = validateRequest(cosTaskCompletedQuerySchema, req.query);
-    const [completedView, outbox] = await Promise.all([getTaskView({ kind: 'completed', source: query.source, cursor: query.cursor, limit }), outboxPromise]);
-    return res.json(projectTaskSourceReleaseMilestones(completedView, outbox));
+    const completedView = await getTaskView({ kind: 'completed', source: query.source, cursor: query.cursor, limit });
+    return res.json(completedView);
   }
+  const agentsPromise = getAgents().catch(() => []);
   if (query.view === 'queue') {
-    const [view, agents, outbox] = await Promise.all([getTaskView({ kind: 'queue', selected: query.selected }), agentsPromise, outboxPromise]);
-    const tasks = settleView(view, runningAgentsByTaskId(agents), outbox);
+    const [view, agents] = await Promise.all([getTaskView({ kind: 'queue', selected: query.selected }), agentsPromise]);
+    const tasks = settleView(view, runningAgentsByTaskId(agents));
     // `tasks` stays whole (open queue + the selected historical task); the derived
     // lists shrink to id/status summaries.
     const queueSource = source => {
@@ -207,23 +204,23 @@ router.get('/tasks', asyncHandler(async (req, res) => {
   }
   if (!isPaginationRequested(req.query)) {
     if (query.view === 'full') {
-      const [allTasks, agents, outbox] = await Promise.all([getAllTasks(), agentsPromise, outboxPromise]);
-      return res.json(settleView(allTasks, runningAgentsByTaskId(agents), outbox));
+      const [allTasks, agents] = await Promise.all([getAllTasks(), agentsPromise]);
+      return res.json(settleView(allTasks, runningAgentsByTaskId(agents)));
     }
     // Bare form: bounded projection. Every non-completed task stays whole; the
     // completed history (96% of the bytes on a long-lived install, and once
     // more inside `grouped`) shrinks to the first `view=completed` page plus
     // `completedCount`. `view=full` is the raw-store escape hatch.
-    const [view, agents, outbox] = await Promise.all([getTaskView({ kind: 'bare' }), agentsPromise, outboxPromise]);
-    return res.json(settleView(view, runningAgentsByTaskId(agents), outbox));
+    const [view, agents] = await Promise.all([getTaskView({ kind: 'bare' }), agentsPromise]);
+    return res.json(settleView(view, runningAgentsByTaskId(agents)));
   }
   const { limit, offset } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 500 });
-  const [view, agents, outbox] = await Promise.all([getTaskView({ kind: 'window', offset, limit }), agentsPromise, outboxPromise]);
+  const [view, agents] = await Promise.all([getTaskView({ kind: 'window', offset, limit }), agentsPromise]);
   const runningAgents = runningAgentsByTaskId(agents);
   const { totals } = view;
   res.json({
-    user: projectTaskSourceReleaseMilestones(settleTaskSourceSpawnWindow(projectPreflightSource(view.user), runningAgents), outbox),
-    cos: projectTaskSourceReleaseMilestones(settleTaskSourceSpawnWindow(projectPreflightSource(view.cos), runningAgents), outbox),
+    user: settleTaskSourceSpawnWindow(projectPreflightSource(view.user), runningAgents),
+    cos: settleTaskSourceSpawnWindow(projectPreflightSource(view.cos), runningAgents),
     pagination: { limit, offset, userTotal: totals.user, cosTotal: totals.cos, total: totals.user + totals.cos }
   });
 }));
@@ -231,18 +228,14 @@ router.get('/tasks', asyncHandler(async (req, res) => {
 // Source-specific bounded views: open tasks plus the first completed page.
 // Further history is available through /tasks?view=completed; raw data through /tasks?view=full.
 router.get('/tasks/user', asyncHandler(async (req, res) => {
-  const { readReleaseSynchronizationOutbox } = await import('../services/releaseSynchronizationStore.js');
-  const { projectTaskSourceReleaseMilestones } = await import('../services/releaseSynchronizationProjection.js');
-  const [view, outbox] = await Promise.all([getTaskView({ kind: 'bare' }), readReleaseSynchronizationOutbox().catch(() => null)]);
-  res.json(projectTaskSourceReleaseMilestones(projectPreflightSource(view.user), outbox));
+  const view = await getTaskView({ kind: 'bare' });
+  res.json(projectPreflightSource(view.user));
 }));
 
 // GET /api/cos/tasks/internal - Get CoS internal tasks
 router.get('/tasks/internal', asyncHandler(async (req, res) => {
-  const { readReleaseSynchronizationOutbox } = await import('../services/releaseSynchronizationStore.js');
-  const { projectTaskSourceReleaseMilestones } = await import('../services/releaseSynchronizationProjection.js');
-  const [view, outbox] = await Promise.all([getTaskView({ kind: 'bare' }), readReleaseSynchronizationOutbox().catch(() => null)]);
-  res.json(projectTaskSourceReleaseMilestones(projectPreflightSource(view.cos), outbox));
+  const view = await getTaskView({ kind: 'bare' });
+  res.json(projectPreflightSource(view.cos));
 }));
 
 // GET /api/cos/tasks/:id - One task with the queue it lives in. The Chief of
@@ -252,9 +245,7 @@ router.get('/tasks/internal', asyncHandler(async (req, res) => {
 router.get('/tasks/:id', asyncHandler(async (req, res) => {
   const found = await findTaskWithSource(req.params.id);
   if (!found) throw new ServerError('Task not found', { status: 404, code: 'NOT_FOUND' });
-  const { getProjectedTask } = await import('../services/releaseSynchronizationProjection.js');
-  const task = await getProjectedTask(found.task);
-  res.json({ ...found, task: projectPreflightTask(task) });
+  res.json({ ...found, task: projectPreflightTask(found.task) });
 }));
 
 // POST /api/cos/tasks/reorder - Reorder tasks

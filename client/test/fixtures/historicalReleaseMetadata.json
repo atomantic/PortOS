@@ -1,0 +1,6 @@
+{
+  "taskAnalysisType": "do-release",
+  "releasePublication": { "status": "verified", "tag": "v1.2.3", "releaseUrl": "https://example.com/releases/tag/v1.2.3" },
+  "releaseSynchronization": { "status": "blocked" },
+  "releaseCandidateLifecycle": { "stage": "registered" }
+}

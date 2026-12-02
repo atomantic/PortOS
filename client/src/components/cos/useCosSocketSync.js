@@ -141,7 +141,7 @@ export default function useCosSocketSync({
       applyAgents(prev => prev.map(agent =>
         agent.id === updatedAgent.id ? mergeAgentRecords(agent, updatedAgent) : agent
       ).filter(agent => agent.status !== 'completed' || agent.deliveryPending));
-      if (updatedAgent.status === 'completed' || updatedAgent.metadata?.releaseSynchronization) {
+      if (updatedAgent.status === 'completed') {
         setCompletedRevision(value => value + 1);
       }
     };

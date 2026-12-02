@@ -34,8 +34,7 @@ import {
   cosAgentCompletedQuerySchema,
 } from '../lib/cos/cosValidation.js';
 
-import { releasePublicationRequestSchema, releaseCandidateRequestSchema } from '../lib/releasePublication.js';
-import { updateReleaseSynchronizationOwnership, updateReleaseCandidateOwnership, updateClaimOwnership, checkReconcileOwnership } from '../services/cos/cosClaimOwnership.js';
+import { updateClaimOwnership, checkReconcileOwnership } from '../services/cos/cosClaimOwnership.js';
 const router = Router();
 
 router.post('/agents/:id/recheck-cleanup', asyncHandler(async (req, res) => {
@@ -52,22 +51,6 @@ router.post('/agents/:id/security-scan', asyncHandler(async (req, res) => {
   const input = validateRequest(securityScanRequestSchema, req.body ?? {});
   const { runAgentSecurityScan } = await import('../services/agent/agentSecurityScan.js');
   res.json(await runAgentSecurityScan(req.params.id, input));
-}));
-
-router.post('/agents/:id/release-publication', asyncHandler(async (req, res) => {
-  const input = validateRequest(releasePublicationRequestSchema, req.body ?? {});
-  const { verifyAgentReleasePublication } = await import('../services/releasePublication.js');
-  res.json(await verifyAgentReleasePublication(req.params.id, input));
-}));
-
-// The server chooses and reserves the branch before its checkout exists; the
-// capture step discovers that checkout from Git, never from a supplied path.
-router.post('/agents/:id/release-candidate', asyncHandler(async (req, res) => {
-  const input = validateRequest(releaseCandidateRequestSchema, req.body ?? {});
-  if (input.action === 'sync-reserve' || input.action === 'sync-capture') {
-    return res.json(await updateReleaseSynchronizationOwnership(req.params.id, input.action));
-  }
-  res.json(await updateReleaseCandidateOwnership(req.params.id, input.action, { version: input.version }));
 }));
 
 // A registered run hands its published, reviewed head to the server's
@@ -145,8 +128,7 @@ router.get('/agents', asyncHandler(async (req, res) => {
     getAgents(),
     active ? getTaskView({ kind: 'queue' }) : null,
   ]);
-  const { getProjectedAgentList } = await import('../services/releaseSynchronizationProjection.js');
-  if (!active) return res.json(toAgentListItems(await getProjectedAgentList(agents)));
+  if (!active) return res.json(toAgentListItems(agents));
 
   const resident = new Map(agents.map(agent => [agent.id, agent]));
   const visible = new Map(agents.filter(agent => agent.status !== 'completed').map(agent => [agent.id, agent]));
@@ -167,14 +149,13 @@ router.get('/agents', asyncHandler(async (req, res) => {
       visible.set(id, { ...agent, deliveryPending: true, ...(deliveryActivity && { deliveryActivity }) });
     }
   }));
-  res.json(toAgentListItems(await getProjectedAgentList([...visible.values()])));
+  res.json(toAgentListItems([...visible.values()]));
 }));
 
 router.get('/agents/completed', asyncHandler(async (req, res) => {
   const query = validateRequest(cosAgentCompletedQuerySchema, req.query);
   const page = await getCompletedAgentPage({ ...query, liveAgents: await getAgents() });
-  const { getProjectedAgentList } = await import('../services/releaseSynchronizationProjection.js');
-  res.json({ ...page, items: toAgentListItems(await getProjectedAgentList(page.items)) });
+  res.json({ ...page, items: toAgentListItems(page.items) });
 }));
 
 // GET /api/cos/agents/feedback/pending - Reconciled durable feedback actions.
@@ -207,8 +188,7 @@ router.get('/agents/:id', asyncHandler(async (req, res) => {
   if (!agent) {
     throw new ServerError('Agent not found', { status: 404, code: 'NOT_FOUND' });
   }
-  const { getProjectedAgent } = await import('../services/releaseSynchronizationProjection.js');
-  res.json(await getProjectedAgent(agent));
+  res.json(agent);
 }));
 
 // GET /api/cos/agents/:id/prompt - Read the prompt.txt saved at spawn time

@@ -281,33 +281,6 @@ export async function updateAgent(agentId, updates) {
   }, 'updateAgent');
 }
 
-/** Persist one forge-verified milestone without changing execution/delivery status. */
-export async function recordAgentReleasePublication(owner, receipt) {
-  return withStateLock(async () => {
-    const state = await loadState();
-    const agent = state.agents[owner.id];
-    if (!agent || agent.status !== 'running' || agent.taskId !== owner.taskId
-      || agent.startedAt !== owner.startedAt || agent.metadata?.taskAnalysisType !== 'do-release'
-      || agent.metadata?.sourceWorkspace !== owner.metadata?.sourceWorkspace
-      || agent.metadata?.workspacePath !== owner.metadata?.workspacePath) {
-      throw new ServerError('Release coordinator ownership changed during verification', { status: 409 });
-    }
-    const previous = agent.metadata.releasePublication;
-    if (previous) {
-      if (previous.identity !== receipt.identity) throw new ServerError('Release coordinator already recorded a different publication', { status: 409 });
-      if ([1, 2].includes(previous.synchronizationHandoffVersion)
-        || ![1, 2].includes(receipt.synchronizationHandoffVersion)) return previous;
-      // An explicit verification request can enroll a legacy receipt. Startup
-      // recovery alone must never manufacture new provider work from history.
-      receipt = { ...previous, synchronizationHandoffVersion: receipt.synchronizationHandoffVersion };
-    }
-    const updated = { ...agent, metadata: { ...agent.metadata, releasePublication: receipt } };
-    await saveState({ ...state, agents: { ...state.agents, [owner.id]: updated } }, { changedAgentIds: [owner.id] });
-    cosEvents.emit('agent:updated', updated);
-    return receipt;
-  }, 'recordAgentReleasePublication');
-}
-
 /**
  * Move a completed agent's directory into its `YYYY-MM-DD` bucket and index it.
  * Split out of `completeAgent` and made idempotent so the duplicate-completion
