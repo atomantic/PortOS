@@ -12,6 +12,7 @@ import { PATHS, sleep } from '../lib/fileUtils.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { startPortosSelfUpdate } from './portosSelfUpdate.js';
 import { syncManagedAppFork } from './managedAppRepositories.js';
+import { assertEidoverseWorldUpdateReady } from './eidoverseWorldUpgradePreflight.js';
 
 const CMD_TIMEOUT_MS = 5 * 60 * 1000;
 const RESTART_WATCH_MS = 10_000;
@@ -299,6 +300,19 @@ async function _doUpdate(app, emit, {
   // dashboard handoff. Do not ask the outer app updater to restart it too.
   const declaredNames = detachSelfUpdate ? [] : (app.pm2ProcessNames || []);
   const processNames = await pm2Service.getProcessesToRestartOnUpdate(declaredNames, app.pm2Home);
+  if (declaredNames.includes(EIDOVERSE_PROCESS_NAME)) {
+    emit('eidoverse-world-check', 'running', 'Checking Eidoverse save formats...');
+    const { inactiveWarning } = await assertEidoverseWorldUpdateReady(app).catch(error => {
+      emit('eidoverse-world-check', 'failed', error.message);
+      throw error;
+    });
+    if (inactiveWarning) {
+      emit('eidoverse-world-check', 'warning', inactiveWarning);
+      steps.push({ step: 'eidoverse-world-check', success: true, warning: inactiveWarning });
+    } else {
+      emit('eidoverse-world-check', 'done', 'No incompatible save markers found (world join and CoS not checked)');
+    }
+  }
   let runtimeMerge;
   if (syncFork) {
     emit('git-sync-fork', 'running', 'Syncing the origin fork from canonical upstream...');
@@ -434,6 +448,14 @@ async function _doUpdate(app, emit, {
     steps.push({ step: 'restart', success: true, skipped: true, message: msg });
   }
   if (processNames.length > 0) {
+    // Saves may have changed while pulling or building. Check again before
+    // restarting the sequencer on the newly updated checkout.
+    if (processNames.includes(EIDOVERSE_PROCESS_NAME)) {
+      await assertEidoverseWorldUpdateReady(app).catch(error => {
+        emit('eidoverse-world-check', 'failed', error.message);
+        throw error;
+      });
+    }
     emit('restart', 'running', 'Restarting app...');
     await startDashboardHandoff(app);
     const restartResults = await Promise.all(processNames.map(name => restartAndCheckProcess(app, name)));
