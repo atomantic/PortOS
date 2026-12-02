@@ -29,8 +29,6 @@ vi.mock('./cosState.js', () => ({
 
 vi.mock('../branchCompletionPolicy.js', () => ({ readBranchCompletionPolicies: vi.fn(async () => Object.values(mockCosState.state?.agents || {})) }));
 const recoveryTasks = vi.hoisted(() => new Map());
-vi.mock('../releaseSynchronization.js', () => ({
-  readReleaseSynchronizationRetention: vi.fn(async () => []) }));
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: vi.fn(async () => 'fixture-local'), UNKNOWN_INSTANCE_ID: 'unknown' }));
 vi.mock('./cosTaskStore.js', () => ({
   getTaskById: vi.fn(async id => recoveryTasks.get(id) || null),
@@ -101,7 +99,7 @@ vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await imp
   dataRoot: () => lazyTempDataRoot('portos-cos-lifecycle-'),
 }));
 
-import { getAgent, getAgentPrompt, createAgentOutputBatcher, completeAgent, readProtectedCleanupOwners, recordAuditFindingsReceipt, recordCompletionCleanup, recordCompletionAuditState, recordAbsentCheckoutRetirement, settleAbsentTaskCompletion, retryCompletionCheckoutCapture, recordRepoStateVerification, reserveRepoCleanupRecovery, recordRepoCleanupRecovery, recordCleanupOutcome, recordSwarmCleanupDelivery, updateAgent, registerAgent, filterLiveAgentIds, readAgentRecordOrUnreadable, deleteAgent, AGENT_RECORD_UNREADABLE, AGENT_OUTPUT_TAIL_LINES } from './cosAgentLifecycle.js';
+import { getAgent, getAgentPrompt, createAgentOutputBatcher, completeAgent, recordAuditFindingsReceipt, recordCompletionCleanup, recordCompletionAuditState, recordAbsentCheckoutRetirement, settleAbsentTaskCompletion, retryCompletionCheckoutCapture, recordRepoStateVerification, reserveRepoCleanupRecovery, recordRepoCleanupRecovery, recordCleanupOutcome, recordSwarmCleanupDelivery, updateAgent, registerAgent, filterLiveAgentIds, readAgentRecordOrUnreadable, deleteAgent, AGENT_RECORD_UNREADABLE, AGENT_OUTPUT_TAIL_LINES } from './cosAgentLifecycle.js';
 import { saveState, loadState, readAgentsStateForSafetyCheck } from './cosState.js';
 import { recordDomainUsage } from '../domainUsage.js';
 import { cosEvents } from './cosEvents.js';
@@ -199,24 +197,6 @@ describe('deferred delivery receipt result', () => {
       await recordRepoStateVerification(agent.id, { status: 'completed' });
       expect(mockCosState.state.agents[agent.id].result).toEqual(agent.result);
     });
-});
-
-it('retains both inline release owners until synchronization is verified', async () => {
-  const identity = 'b'.repeat(64);
-  const origin = { agentId: 'agent-origin', taskId: 'task-release', startedAt: '2026-01-01T00:00:00Z' };
-  const successor = { agentId: 'agent-next', taskId: origin.taskId, startedAt: '2026-01-01T01:00:00Z' };
-  const publication = { status: 'verified', synchronizationHandoffVersion: 2, identity };
-  const state = { agents: {
-    [origin.agentId]: { id: origin.agentId, taskId: origin.taskId, startedAt: origin.startedAt, status: 'completed', metadata: { releasePublication: publication } },
-    [successor.agentId]: { id: successor.agentId, taskId: successor.taskId, startedAt: successor.startedAt, status: 'completed',
-      metadata: { releasePublication: publication } },
-  } };
-  const { readReleaseSynchronizationRetention } = await import('../releaseSynchronization.js');
-  const entry = { version: 2, identity, owner: origin, taskId: origin.taskId };
-  vi.mocked(readReleaseSynchronizationRetention).mockResolvedValueOnce([{ ...entry, verified: false }]);
-  expect((await readProtectedCleanupOwners({ state })).ownerIds).toEqual(new Set([origin.agentId, successor.agentId]));
-  vi.mocked(readReleaseSynchronizationRetention).mockResolvedValueOnce([{ ...entry, verified: true }]);
-  expect((await readProtectedCleanupOwners({ state })).ownerIds).not.toContain(successor.agentId);
 });
 
 describe('cosAgentLifecycle', () => {

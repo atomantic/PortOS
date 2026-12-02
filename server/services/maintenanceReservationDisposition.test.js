@@ -73,16 +73,6 @@ describe('operator disposition of inactive reservations', () => {
     expect(gate.status().state).toBe('normal');
   });
 
-  it('refuses a recorded release candidate even when its task type is absent', async () => {
-    gate.admit('runner', 'agent-release');
-    fs.mkdirSync(join(root, 'cos', 'agents', 'agent-release'), { recursive: true });
-    fs.writeFileSync(join(root, 'cos', 'agents', 'agent-release', 'metadata.json'),
-      JSON.stringify({ id: 'agent-release', metadata: { releaseCandidate: { version: 1 } } }));
-    gate.begin({ reason: 'Recovery', owner: 'Local operator' });
-    await expect(inspect()).rejects.toMatchObject({ code: 'MAINTENANCE_STALE' });
-    expect(gate.operations()).toHaveLength(1);
-  });
-
   it('refuses a changed reservation or newly live owner without producing a receipt', async () => {
     const permit = gate.admit('media', 'image-job');
     gate.begin({ reason: 'Recovery', owner: 'Local operator' });

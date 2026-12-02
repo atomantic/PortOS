@@ -72,7 +72,7 @@ export const MAX_SPAWNS_BLOCKED_CATEGORY = 'max-spawns';
 /** Explicit spawn-budget resets do not satisfy a separate task prerequisite. */
 export function hasSpawnBudgetResetPrerequisite(metadata = {}) {
   const category = metadata?.blockedCategory;
-  return !!metadata?.blocker || !!metadata?.releaseSynchronization
+  return !!metadata?.blocker
     || (category !== 'task-recovery-exhausted'
       && (PAUSED_BLOCKED_CATEGORIES.has(category) || USER_DECISION_BLOCKED_CATEGORIES.has(category)));
 }

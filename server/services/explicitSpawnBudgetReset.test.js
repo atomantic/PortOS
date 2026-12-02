@@ -77,9 +77,8 @@ describe('explicit orphan budget reset preparation', () => {
       expect(await prepareExplicitOrphanBudgetReset({ ...task, status: 'blocked', metadata: { ...task.metadata, blockedCategory } }))
         .toEqual({ error: expect.any(String) });
     });
-  it('does not override release synchronization or a user blocker', async () => {
-    for (const metadata of [{ releaseSynchronization: { version: 1 } }, { blocker: 'Operator decision' }]) {
-      expect(await prepareExplicitOrphanBudgetReset({ ...task, status: 'blocked', metadata })).toEqual({ error: expect.any(String) });
-    }
+  it('does not override a user blocker', async () => {
+    const metadata = { blocker: 'Operator decision' };
+    expect(await prepareExplicitOrphanBudgetReset({ ...task, status: 'blocked', metadata })).toEqual({ error: expect.any(String) });
   });
 });

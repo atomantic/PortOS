@@ -44,7 +44,6 @@ import { PORTOS_APP_ID } from '../../lib/appIdentity.js';
 import { isHostShuttingDown } from '../../lib/hostShutdown.js';
 import { updateClaimOwnership } from '../cos/cosClaimOwnership.js';
 import { getTaskDurationEstimate } from '../taskLearning.js';
-import { withClaimOwnershipLock } from '../cos/cosClaimOwnershipState.js';
 
 const ROOT_DIR = PATHS.root;
 const AGENTS_DIR = PATHS.cosAgents;
@@ -58,18 +57,6 @@ export async function dispatchAgentRun(context, opts) {
   markAgentDispatching(context.agentId);
   try {
     const type = currentTaskTypeName(context.task.metadata?.analysisType || context.task.metadata?.selfImprovementType);
-    if (type === 'do-release' || type === 'release-sync') {
-      const { observeReleaseDeliveries, releaseTaskDispatchDisposition } = await import('../releaseSynchronization.js');
-      const deliveryObservations = await observeReleaseDeliveries(context.task, { ignoreAgentId: context.agentId }).catch(() => new Map());
-      const disposition = await withClaimOwnershipLock(() => releaseTaskDispatchDisposition(context.task, { ignoreAgentId: context.agentId, deliveryObservations }));
-      if (['retired-continuation', 'delivered-continuation', 'wait-for-synchronization', 'review-policy-unverified'].includes(disposition)) {
-        const reason = disposition === 'retired-continuation' ? 'This release synchronization was retired by an operator.'
-          : disposition === 'delivered-continuation' ? 'This release was independently delivered; the historical continuation is retained.'
-          : disposition === 'review-policy-unverified' ? 'Release synchronization review policy was not captured.'
-            : 'The previous release synchronization is unfinished.';
-        return context.blockAndBail({ reason, persist: false });
-      }
-    }
     // Managed apps keep their own documented release branches and workflows.
     if (type === 'do-release' && (!context.task.metadata?.app || context.task.metadata.app === PORTOS_APP_ID)) {
       const repoPath = context.task.metadata?.app ? await getAppWorkspace(context.task.metadata.app) : ROOT_DIR;

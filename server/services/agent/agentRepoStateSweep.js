@@ -283,10 +283,6 @@ export function createRepoStateSweep({
   // legacyRepairs: repairs for records written by older versions. Upgraded
   // installs need them once per start, so only the startup/resume wake runs them.
   async function runCompletionAuditPrelude(agents, { legacyRepairs }) {
-    const { recoverReleaseSynchronizationHandoffs } = await import('../releaseSynchronization.js');
-    await recoverReleaseSynchronizationHandoffs(agents).catch(error => {
-      emitLog('warn', `Release synchronization handoffs retained: ${error.code || 'outbox-unavailable'}`);
-    });
     if (legacyRepairs) await reconcileReleasedSelectionHistory(agents);
     await replayPendingCheckoutRetirements(agents);
     if (legacyRepairs) await replayDeferredDeliverySettlements(agents);

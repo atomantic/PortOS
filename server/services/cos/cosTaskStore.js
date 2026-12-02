@@ -7,7 +7,6 @@
 import { auditWorkflow, newAuditMetadata, isLegacyDeepAudit } from '../../lib/auditWorkflow.js';
 import { isForgeMaintenanceTask, hasCurrentForgeMaintenanceEvidence, LEGACY_FORGE_MAINTENANCE_REASON } from '../../lib/forgeMaintenanceTasks.js';
 import { isDeepStrictEqual } from 'node:util';
-import { RELEASE_SYNC_FROZEN_METADATA_KEYS } from '../../lib/releaseSynchronization.js';
 import { spawnBudgetCount } from './cosSpawnBudget.js';
 import { DEVELOPMENT_ACTIVE_STATUSES, developmentWorkIdentity, sameDevelopmentWork } from '../../lib/developmentWorkIdentity.js';
 import { isTruthyMeta, sameMetaValue } from '../../lib/metadataFlags.js';
@@ -28,7 +27,6 @@ import { cosEvents } from './cosEvents.js';
 import { CLAIM_METADATA_KEYS, getSkipReason, isLeaseLive } from './cosTaskClaim.js';
 import { mergeTaskLists } from './cosTaskMerge.js';
 import { deleteStoredTask, getCompletedTaskIds, getStoredTask } from './cosTaskRepository.js';
-import { storedForm } from '../../lib/cos/cosTaskRows.js';
 import { buildQueuedTask } from './cosTaskIntake.js';
 import { createTaskChallenges } from './cosTaskChallenges.js';
 import { sweepFailureQueues } from './cosTaskReaper.js';
@@ -151,7 +149,7 @@ export async function addTask(taskData, taskType = 'user', options = {}) {
   }
 }
 
-async function addTaskAttempt(taskData, taskType, { raw = false, ignoreTaskId = null, now = Date.now(), suppressDequeue = false, idempotencyKey = null, deliveredReleaseTaskIds = [], repoRepairContract = null, expectedSourceTask = null }) {
+async function addTaskAttempt(taskData, taskType, { raw = false, ignoreTaskId = null, now = Date.now(), suppressDequeue = false, idempotencyKey = null, repoRepairContract = null, expectedSourceTask = null }) {
   validateRequest(cosTaskTypeSchema, taskType);
   if (!raw && taskData.metadata) taskData = { ...taskData, metadata: newAuditMetadata(taskData.metadata) };
   return withStateLock(async () => {
@@ -187,10 +185,6 @@ async function addTaskAttempt(taskData, taskType, { raw = false, ignoreTaskId = 
     ? await (await import('../swarmCleanupDelivery.js')).verifiedCleanupSwarmTaskIds(tasks,
       { allowSourceAgentId: taskData.metadata?.cleanupRefillSource }).catch(() => new Set())
     : new Set();
-  // Only the release scheduler supplies IDs it has already checked for delivery.
-  if (raw && taskData.metadata?.analysisType === 'do-release') {
-    for (const id of deliveredReleaseTaskIds) cleanupOnlyIds.add(id);
-  }
 
   // One state lock covers BOTH queues: manual and autonomous producers
   // must acquire the same durable work identity even with different titles.
@@ -600,14 +594,6 @@ async function prepareTaskUpdate(current, updates, taskType, { now, suppressDequ
   if (spawnBudgetOperation?.kind === 'reset' && spawnBudgetOperation.requireInactive && isLeaseLive(current.metadata)) {
     return { statusChanged: true, task: current };
   }
-  // These fields bind an immutable publication dispatch. Ordinary edits,
-  // retries and stale completion patches cannot revoke its durable owner.
-  if (current.metadata?.releaseSynchronization && updates.metadata) {
-    const nextMetadata = storedForm({ ...current, metadata: { ...current.metadata, ...updates.metadata } }, taskType).metadata;
-    if (RELEASE_SYNC_FROZEN_METADATA_KEYS.some(key => !sameMetaValue(current.metadata[key], nextMetadata[key]))) {
-      return { error: 'Release synchronization dispatch ownership is immutable' };
-    }
-  }
   if (expectedTask && Object.entries(expectedTask).some(([key, value]) => !isDeepStrictEqual(current[key], value))) {
     return { statusChanged: true, task: current };
   }
@@ -861,13 +847,9 @@ export async function mergePeerTasks(taskType, remoteTasks, { now = Date.now() }
 /**
  * Delete a task
  */
-export async function deleteTask(taskId, taskType = 'user', { releaseSynchronizationRetired = false } = {}) {
+export async function deleteTask(taskId, taskType = 'user') {
   validateRequest(cosTaskTypeSchema, taskType);
   return withStateLock(async () => {
-    const stored = await getStoredTask(taskId, taskType);
-    // The publication receipt lives in the release outbox; the row may go once
-    // the caller has retired (or verified) that checkpoint.
-    if (stored?.task.metadata?.releaseSynchronization && !releaseSynchronizationRetired) return { error: 'Release synchronization owns a durable publication obligation; retain its task history' };
     // One row delete, whether the task is in the working set or old history. It
     // bumps the queue version, which is what makes the next read reload.
     if (await deleteStoredTask(taskId, taskType) === 0) return { error: 'Task not found' };

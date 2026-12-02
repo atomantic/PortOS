@@ -81,7 +81,7 @@ export const NON_COMMITTING_COORDINATOR_TASK_TYPES = new Set([
 ]);
 
 export const RECURRING_IMPROVEMENT_COORDINATOR_TYPES = new Set([
-  ...NON_COMMITTING_COORDINATOR_TASK_TYPES, 'do-release', 'release-check', 'pr-watcher', 'release-sync',
+  ...NON_COMMITTING_COORDINATOR_TASK_TYPES, 'do-release', 'release-check', 'pr-watcher',
 ]);
 
 /**

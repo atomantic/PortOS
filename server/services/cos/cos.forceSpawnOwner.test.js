@@ -30,8 +30,6 @@ vi.mock('./cosState.js', async (importOriginal) => ({
 // `taskAfter` is what the reaper's orphan recovery left the holder's task as;
 // null leaves it pending, as a holder that is not the task's latest dispatch does.
 const sweep = vi.hoisted(() => ({ provesDead: false, taskAfter: null }));
-const releaseDisposition = vi.hoisted(() => vi.fn(async () => null));
-vi.mock('../releaseSynchronization.js', async original => ({ ...(await original()), releaseTaskDispatchDisposition: releaseDisposition }));
 
 // A freshly created task: no spawn charged yet, so only ownership decides.
 vi.mock('./cosTaskStore.js', async (importOriginal) => ({
@@ -73,7 +71,6 @@ const taskReadyEmits = (emit) => emit.mock.calls.filter(([event]) => event === '
 let emit;
 
 beforeEach(() => {
-  releaseDisposition.mockReset().mockResolvedValue(null);
   setUseRunner(false);
   sweep.provesDead = false;
   sweep.taskAfter = null;
@@ -101,20 +98,6 @@ describe('forceSpawnTask — stale running holder (#14039)', () => {
     expect(result.error).toContain(HOLDER_ID);
     expect(taskReadyEmits(emit)).toEqual([]);
     expect(persisted.agents[HOLDER_ID].status).toBe('running');
-  });
-
-  it('refuses a retired continuation before reporting a spawn', async () => {
-    vi.mocked(getTaskById).mockResolvedValueOnce({ id: TASK_ID, status: 'pending', taskType: 'internal', metadata: { analysisType: 'release-sync' } });
-    releaseDisposition.mockResolvedValueOnce('retired-continuation');
-    expect(await forceSpawnTask(TASK_ID)).toEqual({ error: 'This release synchronization was retired by an operator.' });
-    expect(taskReadyEmits(emit)).toEqual([]);
-  });
-
-  it('holds an ambiguous historical release policy before spawning', async () => {
-    vi.mocked(getTaskById).mockResolvedValueOnce({ id: TASK_ID, status: 'pending', taskType: 'internal', metadata: { analysisType: 'release-sync' } });
-    releaseDisposition.mockResolvedValueOnce('review-policy-unverified');
-    expect(await forceSpawnTask(TASK_ID)).toMatchObject({ error: expect.stringContaining('review policy was not captured') });
-    expect(taskReadyEmits(emit)).toEqual([]);
   });
 
   it('retries a holder the reaper settled as dead, in the same call', async () => {

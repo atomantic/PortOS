@@ -49,10 +49,8 @@ describe('release startup pre-flight', () => {
     expect(await run({ version: undefined })).toEqual({ ok: true });
     expect((await execGit(['show-ref', '--verify', 'refs/heads/codex/release-agent-old'], repo)).exitCode).toBe(0);
   });
-  it('recognizes running release and synchronization owners across worktrees, while allowing another repository', async () => {
+  it('recognizes running release owners across worktrees, while allowing another repository', async () => {
     f.agents = [agent('running', sibling)];
-    expect(await run()).toEqual({ ok: false, reason: 'release-agent-active' });
-    f.agents = [agent('running', sibling, 'release-sync')];
     expect(await run()).toEqual({ ok: false, reason: 'release-agent-active' });
     f.agents = [agent('running', other)];
     expect(await run()).toEqual({ ok: true });

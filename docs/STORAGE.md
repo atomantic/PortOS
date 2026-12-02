@@ -52,7 +52,7 @@ Inspect `node scripts/database-maintenance.mjs status` and `node scripts/databas
 
 Graceful maintenance uses machine-local `data/workflow-maintenance/state.json` to fence admission in the API and CoS runner before DB access. Its holds and reservations survive restart. Invalid state and interrupted transactions fail closed. Backups copy the subtree as evidence and restores preserve the running machine's copy.
 
-A hold waits for admitted work and owned publications to settle. Queued work can remain queued. Loss of a peer, age or a dead PID alone does not prove a save. A waiting updater can disposition positively identified inactive ordinary reservations, recording unknown output. Release candidates, unclear ownership and exclusive maintenance stay bound to their own recovery paths.
+A hold waits for admitted work and owned publications to settle. Queued work can remain queued. Loss of a peer, age or a dead PID alone does not prove a save. A waiting updater can disposition positively identified inactive ordinary reservations, recording unknown output. Release agents, unclear ownership and exclusive maintenance stay bound to their own recovery paths.
 
 ### Interrupted maintenance transactions
 

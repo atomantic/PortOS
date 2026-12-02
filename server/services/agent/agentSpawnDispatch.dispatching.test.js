@@ -6,11 +6,8 @@ import { PRIMARY_ORCHESTRATION_ROLE } from '../../lib/orchestrationProfile.js';
 import { selectModelForRole } from './agentModelSelection.js';
 
 const f = vi.hoisted(() => ({ prompt: 'example prompt', registerGate: null, prep: null, updateResult: { ok: true }, provider: null, resolution: {}, tui: false }));
-const releaseDisposition = vi.hoisted(() => vi.fn(async () => null));
-const releaseObservations = vi.hoisted(() => vi.fn(async () => new Map()));
 const releasePreflight = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
 vi.mock('../releasePreflight.js', () => ({ releasePreflight, describeReleasePreflightHold: ({ reason }) => `described ${reason}` }));
-vi.mock('../releaseSynchronization.js', () => ({ releaseTaskDispatchDisposition: releaseDisposition, observeReleaseDeliveries: releaseObservations }));
 vi.mock('../cos/cos.js', () => ({}));
 vi.mock('../cos/cosState.js', () => ({ getConfig: async () => ({}) }));
 vi.mock('../cos/cosTaskStore.js', () => ({ updateTask: vi.fn(async () => f.updateResult) }));
@@ -98,7 +95,6 @@ const isProtected = () => getActiveAgentIds().includes('agent-x') && protectedAg
 beforeEach(() => {
   releasePreflight.mockReset().mockResolvedValue({ ok: true });
   vi.clearAllMocks();
-  releaseDisposition.mockResolvedValue(null);
   setUseRunner(false);
   f.prompt = 'example prompt';
   f.registerGate = Promise.resolve();
@@ -301,25 +297,6 @@ describe('dispatchAgentRun ownership window', () => {
     expect(spawnDirectly).toHaveBeenCalled();
     expect(updateAgent.mock.invocationCallOrder[0]).toBeLessThan(spawnDirectly.mock.invocationCallOrder[0]);
   });
-  it('does not spawn a release continuation retired after queue admission', async () => {
-    const context = newContext();
-    context.task = { ...task, metadata: { analysisType: 'release-sync' } };
-    releaseDisposition.mockResolvedValue('retired-continuation');
-    expect(await dispatchAgentRun(context)).toBeNull();
-    expect(context.blockAndBail).toHaveBeenCalledWith(expect.objectContaining({ reason: expect.stringContaining('retired') }));
-    expect(registerAgent).not.toHaveBeenCalled();
-    expect(spawnDirectly).not.toHaveBeenCalled();
-    expect(getActiveAgentIds()).not.toContain('agent-x');
-  });
-  it('does not dispatch a continuation whose frozen review policy is unknown', async () => {
-    const context = newContext();
-    context.task = { ...task, metadata: { analysisType: 'release-sync' } };
-    releaseDisposition.mockResolvedValue('review-policy-unverified');
-    expect(await dispatchAgentRun(context)).toBeNull();
-    expect(context.blockAndBail).toHaveBeenCalledWith(expect.objectContaining({ reason: expect.stringContaining('review policy') }));
-    expect(registerAgent).not.toHaveBeenCalled();
-    expect(spawnDirectly).not.toHaveBeenCalled();
-  });
   it('refuses publication activity before starting a release coordinator', async () => {
     const context = newContext();
     context.task = { ...task, metadata: { analysisType: 'do-release', app: 'portos-default' } };
@@ -330,24 +307,13 @@ describe('dispatchAgentRun ownership window', () => {
     expect(spawnDirectly).not.toHaveBeenCalled();
     expect(getActiveAgentIds()).not.toContain(context.agentId);
   });
-  it('passes delivery observations into the final ownership fence before spawning a release', async () => {
+  it('starts a managed app release with its own publication workflow', async () => {
     const context = newContext();
     context.task = { ...task, metadata: { analysisType: 'do-release', app: 'example-app' } };
-    const observations = new Map([['prior-release', { number: 42 }]]);
-    releaseObservations.mockResolvedValueOnce(observations);
-    releaseDisposition.mockResolvedValueOnce(null);
     await dispatchAgentRun(context);
-    expect(releaseObservations).toHaveBeenCalledWith(context.task, { ignoreAgentId: context.agentId });
-    expect(releaseDisposition).toHaveBeenCalledWith(context.task, { ignoreAgentId: context.agentId, deliveryObservations: observations });
     expect(spawnDirectly).toHaveBeenCalled();
     // A managed app may publish from its default branch without release.yml.
     expect(releasePreflight).not.toHaveBeenCalled();
-
-    const blocked = newContext();
-    blocked.task = context.task;
-    releaseDisposition.mockResolvedValueOnce('wait-for-synchronization');
-    await dispatchAgentRun(blocked);
-    expect(blocked.blockAndBail).toHaveBeenCalledWith(expect.objectContaining({ reason: expect.stringContaining('unfinished') }));
   });
   it.each(['direct', 'tui', 'runner'])('uses the persisted dispatch for %s completion and its spawn limit', async mode => {
     const context = newContext();
