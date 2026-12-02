@@ -152,7 +152,38 @@ async function nextUnparkedAppRun(taskType, appOverrides, appSchedules, failureP
   return { parkedAppCount: enabled.length - remaining.length, enabledAppCount: enabled.length, nextRunAt: next || null };
 }
 
-export async function getScheduleStatus() {
+function scheduleTaskDisplayName(taskType, interval, auditMeta) {
+  return interval.displayName || (auditMeta.displayName !== taskType ? auditMeta.displayName : (DEFAULT_TASK_INTERVALS[taskType]?.displayName || taskType));
+}
+
+// Queue reads need the Schedule page's park rows and labels, without checking
+// the readiness of every global and per-app task on every queue refresh.
+async function getScheduleFailureParkStatus() {
+  const schedule = await loadSchedule();
+  const featureEnabled = createFeatureGate();
+  const tasks = {};
+  const parkedTasks = [];
+  for (const [taskType, interval] of Object.entries(schedule.tasks)) {
+    const execution = schedule.executions[`task:${taskType}`];
+    if (!execution || ![execution, ...Object.values(execution.perApp || {})].some(record => record?.failureParkedAt)) continue;
+    if (getTaskTypeInvocation(taskType).visibility === 'hidden' || !(await featureEnabled(interval))) continue;
+    parkedTasks.push({ taskType, interval, execution });
+  }
+  if (!parkedTasks.length) return { tasks };
+
+  const appNames = new Map((await getActiveApps()).map(app => [app.id, app.name]));
+  for (const { taskType, interval, execution } of parkedTasks) {
+    tasks[taskType] = {
+      displayName: scheduleTaskDisplayName(taskType, interval, getAuditScheduleMetadata(taskType)),
+      failureParks: describeFailureParks(execution, appNames),
+    };
+  }
+  return { tasks };
+}
+
+export async function getScheduleStatus({ failureParksOnly = false } = {}) {
+  if (failureParksOnly) return getScheduleFailureParkStatus();
+
   // Surface the master Improve toggle so the UI can disable Run Now affordances
   const [schedule, state] = await Promise.all([loadSchedule(), loadState()]);
   const featureEnabled = createFeatureGate();
@@ -225,7 +256,7 @@ export async function getScheduleStatus() {
     const taskStatus = {
       ...interval,
       ...auditMeta,
-      displayName: interval.displayName || (auditMeta.displayName !== taskType ? auditMeta.displayName : (DEFAULT_TASK_INTERVALS[taskType]?.displayName || taskType)),
+      displayName: scheduleTaskDisplayName(taskType, interval, auditMeta),
       labels: interval.labels || [],
       // Advisory ordering: WHICH tasks to run first, named by task type. Never
       // a dispatch gate — that is `runAfter`, spread in from `interval` above.

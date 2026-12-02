@@ -1,6 +1,7 @@
 /** Consecutive-failure backoff and auto-park state for scheduled task types. */
 
 import { emitLog } from './cos/cosEvents.js';
+import { reviewEvents } from './reviewEvents.js';
 // Resolves a pre-rename task type (TASK_TYPE_RENAMES) to the ledger key the
 // rename migration moved its history to.
 import { taskExecutionKey as executionKey } from '../lib/scheduledTaskTypes.js';
@@ -50,12 +51,13 @@ export function clearFailureLedgerFields(record) {
 }
 
 /**
- * Remove any lingering auto-park notification for a now-unparked type+app so the
+ * Refresh the queue after a saved unpark and clear the stale notification so the
  * bell stops showing a stale "parked" warning AND a later re-park can re-notify
  * (the `exists` dedup in notifyTaskTypeFailurePark keys on this same field, and
  * scans read notifications too). Best-effort — lazy-imported, never throws out.
  */
-export async function clearTaskTypeFailureParkNotification(taskType, appId) {
+export async function publishTaskTypeFailureUnpark(taskType, appId) {
+  reviewEvents.emit('queue:changed');
   const { removeByMetadata } = await import('./notifications.js');
   await removeByMetadata('failureParkKey', failureParkKeyFor(taskType, appId)).catch(() => {});
 }
@@ -121,6 +123,7 @@ export async function recordTaskTypeFailure(taskType, appId = null, { errorCateg
   );
 
   if (justParked) {
+    reviewEvents.emit('queue:changed');
     await notifyTaskTypeFailurePark(taskType, appId, record).catch((err) => {
       emitLog('warn', `Failure-park notification failed for ${taskType}: ${err.message}`, { taskType, appId }, '📅 TaskSchedule');
     });
@@ -154,7 +157,7 @@ export async function recordTaskTypeSuccess(taskType, appId = null, { notAfter =
   });
   if (!didChange) return false;
   emitLog('info', `Task type ${taskType}${appId ? ` (app ${appId})` : ''} succeeded — failure ledger reset`, { taskType, appId }, '📅 TaskSchedule');
-  if (wasParked) await clearTaskTypeFailureParkNotification(taskType, appId);
+  if (wasParked) await publishTaskTypeFailureUnpark(taskType, appId);
   return true;
 }
 
@@ -182,6 +185,6 @@ export async function clearTaskTypeFailurePark(taskType, appId = null) {
   if (!cleared) return false;
   // Prune the stale park notification (if any) so the bell clears and a later
   // re-park can re-notify.
-  if (wasParked) await clearTaskTypeFailureParkNotification(taskType, appId);
+  if (wasParked) await publishTaskTypeFailureUnpark(taskType, appId);
   return true;
 }

@@ -82,6 +82,17 @@ export const NOTIFICATION_ACTION_POLICY = Object.freeze({
     required: true,
     operations: [{ id: 'complete', label: 'Mark resolved', available: true }],
   },
+  [NOTIFICATION_TYPES.MUSIC_VIDEO_ATTENTION]: {
+    label: 'Music video needs attention',
+    category: 'music-video-attention',
+    actionSource: 'music-video',
+    actionKind: 'music-video.attention',
+    referenceFields: ['projectId', 'runId'],
+    compoundReference: true,
+    required: true,
+    operations: [],
+    accepts: (notification) => notification.metadata?.status !== 'completed',
+  },
 });
 
 export const AVAILABLE_FORWARD_TYPES = Object.values(NOTIFICATION_CATALOG);

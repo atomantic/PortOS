@@ -103,6 +103,21 @@ it('refreshes the shared review and bell snapshot on sharing watcher changes', a
   expect(screen.getByTestId('bell')).toHaveTextContent('Sharing paused');
   expect(mocks.getReviewQueue).toHaveBeenCalledTimes(2);
 });
+it.each([
+  ['notifications:removed', 'Music video needs you'],
+  ['review:queue:changed', 'Scheduled task parked'],
+])('removes resolved actions from both consumers after %s', async (event, title) => {
+  mocks.getReviewQueue.mockResolvedValue(snapshot(title));
+  render(<><Consumer name="review" /><Consumer name="bell" /></>);
+  await settle();
+  expect(screen.getByTestId('review')).toHaveTextContent(title);
+
+  mocks.getReviewQueue.mockResolvedValue({ items: [], partial: false });
+  await emit(event);
+  expect(screen.getByTestId('review')).not.toHaveTextContent(title);
+  expect(screen.getByTestId('bell')).not.toHaveTextContent(title);
+  expect(mocks.getReviewQueue).toHaveBeenCalledTimes(2);
+});
 it('reconciles invalidation during a pending shared read instead of publishing stale data', async () => {
   let resolve;
   mocks.getReviewQueue.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));

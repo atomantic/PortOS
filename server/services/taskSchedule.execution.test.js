@@ -30,6 +30,7 @@ import { isRefillRequest } from './taskScheduleConstants.js';
 import { TASK_TYPE_DESCRIPTIONS, TASK_TYPE_INVOCATION } from './taskScheduleRegistry.js';
 import { annotateMissingCheckouts, getBranchReconcileOutcome } from './branchReconcileOutcome.js';
 import { cosEvents } from './cos/cosEvents.js';
+import { reviewEvents } from './reviewEvents.js';
 import { recordUserAction } from './userActions.js'
 import { DEFAULT_TASK_PROMPTS } from './taskPromptDefaults.js'
 import { RETIRED_CONSOLE_ERRORS_PROMPT } from './taskPromptDefaults/retiredPromptFixtures.js'
@@ -942,6 +943,7 @@ describe('taskSchedule', () => {
       expect(cleared).not.toHaveProperty('failureParkedAt');
       expect(cleared.count).toBe(2);
       expect(untouched.failureParkedAt).toBe(failureParkedAt);
+      expect(reviewEvents.emit).toHaveBeenCalledExactlyOnceWith('queue:changed');
     });
 
     it('preserves the park when a refill queues or the parked app is unavailable', async () => {
@@ -956,6 +958,7 @@ describe('taskSchedule', () => {
       const saved = JSON.parse(writeFile.mock.calls.at(-1)[1]);
       expect(saved.executions['task:feature-ideas'].perApp['app-1']).toEqual(park);
       expect(saved.onDemandRequests.map(request => request.id)).toEqual([refill.id]);
+      expect(reviewEvents.emit).not.toHaveBeenCalled();
     });
 
     describe('inputs-unchanged gate (#12907)', () => {

@@ -8,12 +8,14 @@
 import { readFile, readdir, stat } from 'fs/promises';
 import { join } from 'path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
-import { EventEmitter } from 'events';
 import { ensureDir, PATHS, readJSONFile, atomicWrite } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { cosEvents } from './cos/cosEvents.js';
 import { GOAL_FIDELITY_HOLD_EVENT, formatGoalFidelitySummary } from '../lib/goalFidelity.js';
+import { reviewEvents } from './reviewEvents.js';
+
+export { reviewEvents };
 
 const SOURCE_OWNED_REVIEW_CATEGORIES = new Set([
   'content-review',
@@ -56,8 +58,6 @@ const ITEMS_FILE = join(DATA_DIR, 'items.json');
 // (see `applyRetention` below) — same file-backed record kind, split by age,
 // inside the existing `data/review/` directory rather than a new data store.
 const ARCHIVE_FILE = join(DATA_DIR, 'archive.json');
-
-export const reviewEvents = new EventEmitter();
 
 // One write tail for BOTH items.json and archive.json: `reopenItem` and
 // `applyRetention` mutate the pair together, and `atomicWrite` only prevents a

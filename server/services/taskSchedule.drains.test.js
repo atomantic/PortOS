@@ -27,6 +27,7 @@ import {
   recordHeldCheckoutRetirement,
   recordWorkspaceCheckoutRetirement,
 } from './branchReconcileOutcome.js';
+import { reviewEvents } from './reviewEvents.js';
 import { cosEvents, emitLog } from './cos/cosEvents.js'
 import { readJSONFile } from '../lib/fileUtils.js'
 import { writeFile } from 'fs/promises'
@@ -504,6 +505,14 @@ describe('taskSchedule', () => {
           { appId: null, appName: null, parkedAt, reason: 'timeout', consecutiveFailures: 6 },
         ]);
         expect(tasks['do-release'].failureParks).toEqual([]);
+        getAppTaskTypeOverrides.mockClear();
+        expect(await getScheduleStatus({ failureParksOnly: true })).toEqual({
+          tasks: Object.fromEntries(['pr-watcher', 'repo-sync'].map(taskType => [taskType, {
+            displayName: tasks[taskType].displayName,
+            failureParks: tasks[taskType].failureParks,
+          }])),
+        });
+        expect(getAppTaskTypeOverrides).not.toHaveBeenCalled();
       });
 
       // The reported bug: a task left on-demand globally while one app puts it
@@ -1040,6 +1049,7 @@ describe('taskSchedule', () => {
         expect(rec.consecutiveFailures).toBe(FAILURE_PARK_THRESHOLD)
         expect(rec.failureParkedAt).toBeTruthy()
         expect(rec.failureParkReason).toBe('auth-error')
+        expect(reviewEvents.emit).toHaveBeenCalledExactlyOnceWith('queue:changed')
         expect(addNotification).toHaveBeenCalledTimes(1)
         expect(addNotification.mock.calls[0][0]).toMatchObject({
           type: 'agent_warning',

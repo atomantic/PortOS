@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import express from '../lib/http/index.js';
+import { request } from '../lib/testHelper.js';
 
 // Mock every producer service the aggregator pulls from, so the test exercises
 // only the normalization / sort / bounded-read / snapshot / degrade-on-failure logic.
@@ -33,6 +35,7 @@ const userTimezone = { getUserTimezone: vi.fn() };
 const sourceWatches = { listSourceWatchAlerts: vi.fn(), dismissSourceWatchAlert: vi.fn() };
 const sharingWatcher = { getWatcherStates: vi.fn() };
 const sharingBuckets = { listBuckets: vi.fn() };
+const scheduleStatus = { getScheduleStatus: vi.fn() };
 const runtimeUpdateReview = { getRuntimeUpdateReviewSnapshot: vi.fn() };
 const reviewQueueTriageStore = {
   listReviewQueueTriage: vi.fn(),
@@ -72,6 +75,7 @@ vi.mock('./x.js', () => x);
 vi.mock('./githubNotifications.js', () => githubNotifications);
 vi.mock('./userTimezone.js', () => userTimezone);
 vi.mock('./sourceWatches.js', () => sourceWatches);
+vi.mock('./taskScheduleStatus.js', () => scheduleStatus);
 vi.mock('./runtimeUpdateReview.js', () => runtimeUpdateReview);
 vi.mock('./sharing/watcher.js', () => sharingWatcher);
 vi.mock('./sharing/buckets.js', () => sharingBuckets);
@@ -89,8 +93,19 @@ const {
   REVIEW_QUEUE_SOURCE_READ_LIMIT,
 } = await import('./reviewQueue.js');
 
+const { default: reviewRoutes } = await import('../routes/review.js');
+const app = express();
+app.use('/api/review', reviewRoutes);
+
+async function readQueueResponse() {
+  const response = await request(app).get('/api/review/queue?view=today');
+  expect(response.status).toBe(200);
+  return response.body;
+}
+
 // Default: every producer returns "nothing needs attention".
 function resetEmpty() {
+  scheduleStatus.getScheduleStatus.mockResolvedValue({ tasks: {} });
   sharingWatcher.getWatcherStates.mockReturnValue(new Map());
   sharingBuckets.listBuckets.mockResolvedValue([]);
   apps.getAllApps.mockResolvedValue([]);
@@ -140,6 +155,99 @@ describe('reviewQueue.buildQueue', () => {
     // own generateNonProductAlerts mock rather than a prior case's cached result.
     __resetAlertsCache();
     __resetQueueSnapshots();
+  });
+
+  it('serves one Music Video action per waiting run, including read and hidden notices', async () => {
+    const runs = [
+      ['awaiting-approval', 'autonomous', 'setup#mv-auto-edit'],
+      ['needs-human', 'autonomous', 'produce'],
+      ['failed', 'autonomous', 'produce'],
+      ['blocked', 'production', 'produce'],
+      ['limit-reached', 'auto-review', 'review'],
+      ['completed', 'autonomous', 'review'],
+    ];
+    const notices = runs.map(([status, source, stage], i) => ({
+      id: `notice-${i}`,
+      type: 'music_video_attention',
+      title: 'Example video needs you',
+      priority: 'high',
+      read: true,
+      historyHidden: true,
+      link: `/music-video/project-${i}/${stage}`,
+      metadata: { projectId: `project-${i}`, runId: 'run-1', status, source },
+    }));
+    notifications.getNotifications.mockResolvedValue(notices);
+
+    const queue = await readQueueResponse();
+    expect(queue.items).toMatchObject(notices.slice(0, -1).map(({ link }, i) => ({
+      id: `music-video:project-${i}:run-1`,
+      source: 'music-video',
+      sourceLabel: 'Music Video',
+      actionKind: 'music-video.attention',
+      required: true,
+      severity: 'high',
+      drillTo: link,
+      operations: [],
+    })));
+    expect(queue.sources['music-video']).toMatchObject({ total: 5, available: true });
+    expect(queue.totalsBySource).toMatchObject({ 'music-video': 5, notifications: 0 });
+    expect(notifications.getNotifications).toHaveBeenCalledExactlyOnceWith({ includeHidden: true });
+
+    notifications.getNotifications.mockResolvedValue(notices.slice(-1));
+    expect((await readQueueResponse()).totalsBySource['music-video']).toBe(0);
+  });
+
+  it('serves global and app-scoped parks and isolates a failed schedule read', async () => {
+    const parkedAt = '2026-09-20T10:00:00.000Z';
+    const globalPark = { appId: null, appName: null, parkedAt, reason: 'timeout', consecutiveFailures: 5 };
+    const appPark = { appId: 'app-1', appName: 'Example App', parkedAt, reason: 'task-blocked', consecutiveFailures: 6 };
+    scheduleStatus.getScheduleStatus.mockResolvedValue({ tasks: {
+      'repo-sync': { displayName: 'Repository sync', failureParks: [globalPark, appPark] },
+      'other-task': { displayName: 'Another task', failureParks: [] },
+    } });
+
+    const queue = await readQueueResponse();
+    const common = {
+      source: 'schedule',
+      sourceLabel: 'Scheduled tasks',
+      actionKind: 'schedule.retry',
+      required: true,
+      severity: 'high',
+      timestamp: parkedAt,
+      occurrence: parkedAt,
+      drillTo: '/cos/schedule?filter=parked',
+      drillLabel: 'Retry on the Schedule page',
+      operations: [],
+    };
+    expect(queue.items).toMatchObject([
+      {
+        ...common,
+        id: 'schedule:repo-sync',
+        title: 'Scheduled task parked: Repository sync',
+        summary: 'Stopped after 5 failures (timeout). It will not run again until it is retried.',
+      },
+      {
+        ...common,
+        id: 'schedule:repo-sync:app-1',
+        title: 'Scheduled task parked: Repository sync (Example App)',
+        summary: 'Stopped after 6 failures (task-blocked). It will not run again until it is retried.',
+      },
+    ]);
+    expect(queue.sources.schedule).toMatchObject({ total: 2, available: true });
+    expect(queue.totalsBySource.schedule).toBe(2);
+    expect(scheduleStatus.getScheduleStatus).toHaveBeenCalledExactlyOnceWith({ failureParksOnly: true });
+
+    scheduleStatus.getScheduleStatus.mockResolvedValueOnce({ tasks: {
+      'repo-sync': { displayName: 'Repository sync', failureParks: [] },
+    } });
+    expect((await readQueueResponse()).totalsBySource.schedule).toBe(0);
+
+    scheduleStatus.getScheduleStatus.mockRejectedValueOnce(new Error('Schedule unreadable'));
+    const degraded = await readQueueResponse();
+    expect(degraded.partial).toBe(true);
+    expect(degraded.sources.schedule).toMatchObject({ available: false, error: 'Schedule unreadable' });
+    expect(degraded.totalsBySource.schedule).toBeNull();
+    expect(Object.entries(degraded.sources).filter(([, source]) => !source.available).map(([source]) => source)).toEqual(['schedule']);
   });
 
   it('projects one required card per failed registered watcher until it recovers or is removed', async () => {
