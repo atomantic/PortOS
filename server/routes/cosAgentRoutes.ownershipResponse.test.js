@@ -110,6 +110,11 @@ it('requires a reserved release candidate and rejects caller-supplied paths at t
     metadata: { taskAnalysisType: 'do-release', isWorktree: false, workspacePath: '/synthetic/repo' } };
   const url = `${fixture.apiBase}/api/cos/agents/${id}/release-candidate`;
   const headers = { Authorization: 'Bearer synthetic-test-token', 'Content-Type': 'application/json' };
+  const retired = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ action: 'reserve' }) });
+  expect(await retired.json()).toEqual({ reserved: false, reason: 'release-candidate-retired' });
+  const agent = fixture.state.agents[id];
+  agent.taskId = 'release-task';
+  agent.metadata.releaseCandidateLifecycle = { version: 1, agentId: id, taskId: agent.taskId, startedAt: agent.startedAt, stage: 'registered' };
   const missing = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ action: 'capture' }) });
   expect(await missing.json()).toEqual({ captured: false, reason: 'candidate-reservation-missing' });
   const forged = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ action: 'capture', path: '/other/worktree' }) });

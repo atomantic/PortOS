@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main, release]
+    branches: [main]
   schedule:
     # Twice a day: catches what a push run cannot, such as a dependency or
     # runner change with no commit behind it.
@@ -134,9 +134,6 @@ jobs:
           # call site in this repo comes from a push, which the first clause
           # already covers. It stays honored so the declared input is real.
           CI_FORCE_FULL: ${{ github.event_name != 'pull_request' || inputs.full == true }}
-          # The planner turns a PR into `release` into a full plan: that PR is
-          # the single gate a release ships behind, so it never runs scoped.
-          CI_BASE_REF: ${{ github.base_ref }}
         run: node scripts/ci-test-plan.js
 
       # The entry-point syntax check must not ride a skippable job.
@@ -258,7 +255,7 @@ jobs:
           PORTOS_CI_TEST_DEADLINE_MINUTES: 25
         run: node scripts/run-ci-tests.js server
 
-      # Only trusted runs on the default/release branches seed the memo, and
+      # Only trusted runs on the default branch seed the memo, and
       # only from a green test step: the runner writes no entry from a red
       # process, and a step that never ran has nothing to save. Each shard
       # saves on its own as soon as its tests pass, so a later failure or
@@ -566,7 +563,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      PORTOS_BROWSER_TEST_PROFILE: ${{ (github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-smoke' && 'smoke') || (github.event_name == 'pull_request' && github.base_ref != 'release' && inputs.full != true && 'smoke' || 'full') }}
+      PORTOS_BROWSER_TEST_PROFILE: ${{ (github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-smoke' && 'smoke') || (github.event_name == 'pull_request' && !fromJSON(needs.impact.outputs.plan).release_version_changed && inputs.full != true && 'smoke' || 'full') }}
       PORTOS_TEST_MEMO: ${{ github.event_name == 'workflow_dispatch' && contains(fromJSON('["cold-smoke","cold-full"]'), inputs.browser_timing) && 'off' || '' }}
     strategy:
       # Keep every shard's evidence if another fails; CI Gate requires all.
@@ -1164,8 +1161,8 @@ jobs:
 
   full-gate:
     # A second check run published ONLY when the impact plan chose the complete
-    # suite. release.yml keys on this name to skip re-running CI on the push to
-    # `release`; the aggregate "CI Gate" above cannot serve that purpose,
+    # suite. release.yml reuses it when the tagged main tree matches. The
+    # aggregate "CI Gate" above cannot serve that purpose,
     # because an impact-scoped PR run publishes a green "CI Gate" too.
     # It mirrors the aggregate gate rather than re-aggregating every job, so it
     # costs one comparison instead of a second fan-in.
@@ -1175,7 +1172,7 @@ jobs:
     # cannot supply the release-reuse marker, and neither can a push whose
     # native jobs were gated on its diff (native_gated). A manual cold smoke
     # run also omits browser fidelity and cannot certify full coverage.
-    if: always() && needs.impact.result == 'success' && fromJSON(needs.impact.outputs.plan).full && fromJSON(needs.impact.outputs.plan).windows && !fromJSON(needs.impact.outputs.plan).native_gated && (github.event_name != 'pull_request' || github.base_ref == 'release' || inputs.full == true) && !(github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-smoke')
+    if: always() && needs.impact.result == 'success' && fromJSON(needs.impact.outputs.plan).full && fromJSON(needs.impact.outputs.plan).windows && !fromJSON(needs.impact.outputs.plan).native_gated && (github.event_name != 'pull_request' || fromJSON(needs.impact.outputs.plan).release_version_changed || inputs.full == true) && !(github.event_name == 'workflow_dispatch' && inputs.browser_timing == 'cold-smoke')
     needs: [impact, gate]
     runs-on: ubuntu-latest
     timeout-minutes: 10

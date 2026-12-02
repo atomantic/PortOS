@@ -16,7 +16,7 @@
     "data-integrity-safety": "d9c363d05c466eee9d4a6fca1dba5367",
     "dependency-updates": "506e50b0dbbb5a39d729ee20a8b2fc40",
     "design-usability": "41d417c6ddbb39ece01b4948281c90f0",
-    "do-release": "66febb7665c69c70a27a7155a55bcff1",
+    "do-release": "bcb3c1cd83a880ef9b66f80c955c80c0",
     "do-replan": "35660eb7b43e4259a6a9253ed288a1db",
     "documentation-content": "5847a6fb92d52e9901b481a8f8d21a12",
     "feature-completeness": "00d8916cc6032e74817657375375115b",
@@ -64,7 +64,7 @@
     "data-integrity-safety": 2,
     "dependency-updates": 12,
     "design-usability": 2,
-    "do-release": 29,
+    "do-release": 30,
     "do-replan": 2,
     "documentation-content": 2,
     "feature-completeness": 1,
@@ -442,7 +442,8 @@
       "da374e670f5b84144b7ef734377be4d7",
       "e5458a260bd5781b1533aea56b658849",
       "1e69a4fedeb5e6446cc4ae9f61166854",
-      "b57b0520691aeab4ec4b952d0a498359"
+      "b57b0520691aeab4ec4b952d0a498359",
+      "66febb7665c69c70a27a7155a55bcff1"
     ],
     "do-replan": [
       "59a57f1bb445138c30ab4fa23630c6f8"

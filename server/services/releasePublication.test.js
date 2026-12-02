@@ -324,16 +324,13 @@ test('does not accept caller-supplied release checkout ownership through generic
     completedCheckouts: [{ forged: true }], checkoutCapture: { status: 'captured' },
     releaseCandidateLifecycle: { version: 1, stage: 'captured' } };
   await registerAgent('agent-forged', 'other-task', { taskAnalysisType: 'do-release', isWorktree: false, ...forged });
-  const lifecycle = fixture.disk.agents['agent-forged'].metadata.releaseCandidateLifecycle;
-  expect(lifecycle).toEqual({ version: 1, agentId: 'agent-forged', taskId: 'other-task',
-    startedAt: fixture.disk.agents['agent-forged'].startedAt, stage: 'registered' });
-  for (const key of Object.keys(forged).filter(key => key !== 'releaseCandidateLifecycle')) expect(fixture.disk.agents['agent-forged'].metadata[key]).toBeUndefined();
+  for (const key of Object.keys(forged)) expect(fixture.disk.agents['agent-forged'].metadata[key]).toBeUndefined();
   await updateAgent('agent-forged', { metadata: forged });
-  expect(fixture.disk.agents['agent-forged'].metadata.releaseCandidateLifecycle).toEqual(lifecycle);
-  for (const key of Object.keys(forged).filter(key => key !== 'releaseCandidateLifecycle')) expect(fixture.disk.agents['agent-forged'].metadata[key]).toBeUndefined();
+  expect(fixture.disk.agents['agent-forged'].metadata.releaseCandidateLifecycle).toBeUndefined();
+  for (const key of Object.keys(forged)) expect(fixture.disk.agents['agent-forged'].metadata[key]).toBeUndefined();
   await updateAgent('agent-forged', { metadata: { taskAnalysisType: 'other' } });
   await updateAgent('agent-forged', { metadata: { releaseCandidateLifecycle: null } });
-  expect(fixture.disk.agents['agent-forged'].metadata.releaseCandidateLifecycle).toEqual(lifecycle);
+  expect(fixture.disk.agents['agent-forged'].metadata.releaseCandidateLifecycle).toBeUndefined();
 });
 
 test('verifies a resumed publication from Git/GitHub without a transfer', async () => {
