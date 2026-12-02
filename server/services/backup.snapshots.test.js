@@ -361,6 +361,77 @@ describe('listSnapshots', () => {
     ]);
   });
 
+  it('rebuilds a corrupt index sequentially, reuses 70 summaries, and refreshes changed or removed snapshots', async () => {
+    const dest = await fs.mkdtemp(joinPath(tmpdir(), 'portos-backup-index-'));
+    const indexPath = joinPath(testDataRoot(), 'backup-snapshot-index.json');
+    const readIndex = async () => JSON.parse(await fs.readFile(indexPath, 'utf8')).entries;
+    const snapshots = Array.from({ length: 70 }, (_, minute) => {
+      const hour = String(Math.floor(minute / 60)).padStart(2, '0');
+      const mm = String(minute % 60).padStart(2, '0');
+      const id = `2026-01-01T${hour}-${mm}-00`;
+      const generatedAt = `2026-01-01T${hour}:${mm}:00Z`;
+      const path = joinPath(dest, 'snapshots', 'example-source', id, 'manifest.json');
+      return { id, generatedAt, path, minute };
+    });
+    const realFs = await vi.importActual('fs/promises');
+    let active = 0;
+    let peak = 0;
+    const reads = [];
+    fs.readFile.mockImplementation(async (path, ...args) => {
+      if (basename(path) !== 'manifest.json') return realFs.readFile(path, ...args);
+      reads.push(path);
+      active += 1;
+      peak = Math.max(active, peak);
+      try {
+        return await realFs.readFile(path, ...args);
+      } finally {
+        active -= 1;
+      }
+    });
+    try {
+      await fs.writeFile(indexPath, '{corrupt');
+      await Promise.all(snapshots.map(async ({ path, generatedAt, minute }) => {
+        await fs.mkdir(dirname(path), { recursive: true });
+        await fs.writeFile(path, JSON.stringify({ generatedAt, fileCount: minute, files: {} }));
+      }));
+      const fixedTime = new Date('2026-01-01T00:00:00Z');
+      await fs.utimes(snapshots[0].path, fixedTime, fixedTime);
+      const [cold, concurrent] = await Promise.all([listSnapshots(dest), listSnapshots(dest)]);
+      expect(peak).toBe(1);
+      expect(reads).toHaveLength(70);
+      expect(cold).toEqual(snapshots.map(({ id, generatedAt, minute }) => ({
+        id, source: 'example-source', sourceLabel: 'example-source',
+        selectionKey: `example-source/${id}`, currentMachine: false,
+        createdAt: generatedAt, fileCount: minute, incomplete: false, failed: false, interrupted: false,
+      })).reverse());
+      expect(concurrent).toEqual(cold);
+      reads.length = 0;
+      expect(await listSnapshots(dest)).toEqual(cold);
+      expect(reads).toEqual([]);
+
+      const [sizeChanged, timeChanged, removed] = snapshots;
+      const oldSizeInfo = await fs.stat(sizeChanged.path);
+      const before = await readIndex();
+      await fs.writeFile(sizeChanged.path, JSON.stringify({ generatedAt: sizeChanged.generatedAt, fileCount: 100 }));
+      await fs.utimes(sizeChanged.path, oldSizeInfo.atime, oldSizeInfo.mtime);
+      expect((await fs.stat(sizeChanged.path)).mtimeMs).toBe(oldSizeInfo.mtimeMs);
+      const timeInfo = await fs.stat(timeChanged.path);
+      await fs.utimes(timeChanged.path, timeInfo.atime, new Date(timeInfo.mtimeMs + 5000));
+      await fs.rm(dirname(removed.path), { recursive: true });
+      const refreshed = await listSnapshots(dest);
+      expect(reads.toSorted()).toEqual([sizeChanged.path, timeChanged.path].toSorted());
+      expect(refreshed).toHaveLength(69);
+      expect(refreshed.find(({ id }) => id === sizeChanged.id).fileCount).toBe(100);
+      const after = await readIndex();
+      expect(after[`example-source/${sizeChanged.id}`].fileCount).toBe(100);
+      expect(after[`example-source/${timeChanged.id}`].manifestMtimeMs)
+        .toBeGreaterThan(before[`example-source/${timeChanged.id}`].manifestMtimeMs);
+      expect(after).not.toHaveProperty(`example-source/${removed.id}`);
+    } finally {
+      await fs.rm(dest, { recursive: true, force: true });
+    }
+  });
+
   it('discovers legacy and machine snapshots with collision-safe identities', async () => {
     const destRoot = await fs.mkdtemp(joinPath(tmpdir(), 'portos-backup-sources-'));
     const snapshotId = '2026-06-08T15-18-34';
@@ -533,11 +604,15 @@ describe('snapshot deletion and retention', () => {
     const reservation = joinPath(destRoot, 'snapshots', machineHost, `.${id}.in-progress`);
     await fs.writeFile(reservation, 'previous-process-token');
     const newer = await makeSnapshot(machineHost, '2026-06-09T15-18-34');
+    const indexPath = joinPath(testDataRoot(), 'backup-snapshot-index.json');
+    await listSnapshots(destRoot);
+    expect(JSON.parse(await fs.readFile(indexPath, 'utf8')).entries).toHaveProperty(`${machineHost}/${id}`);
 
     await expect(pruneOldSnapshots(destRoot, null)).resolves.toEqual({ pruned: 1 });
     await expect(fs.stat(dir)).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(fs.stat(reservation)).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(fs.stat(newer)).resolves.toBeDefined();
+    expect(JSON.parse(await fs.readFile(indexPath, 'utf8')).entries).not.toHaveProperty(`${machineHost}/${id}`);
   });
 
   it("keeps another machine's in-progress snapshot incomplete (409 SNAPSHOT_INCOMPLETE), leaving it on disk", async () => {

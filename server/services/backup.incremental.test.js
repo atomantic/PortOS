@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, vi } from 'vitest';
 import * as fs from 'fs/promises';
 import { spawn } from '../lib/childProcess.js';
-import { deleteSnapshot, getState, openSnapshotStream, restoreSnapshot, runBackup } from './backup.js';
+import { deleteSnapshot, getState, listSnapshots, openSnapshotStream, restoreSnapshot, runBackup } from './backup.js';
 import { RESTORE_CREDENTIAL_FILES } from './backup/excludes.js';
 import { reconcileBackupFiles } from './backup/rsync.js';
 
@@ -68,6 +68,11 @@ describe.skipIf(process.platform === 'win32' && spawnSync('rsync', ['--version']
     await expect(getState()).resolves.toMatchObject(stats);
     await expect(inode(stored(dest, second.snapshotId, 'sample.bin'))).resolves.toBe(originalInode);
     await expect(native.access(snapshotDir(dest, first.snapshotId))).rejects.toMatchObject({ code: 'ENOENT' });
+    fs.readFile.mockClear();
+    await expect(listSnapshots(dest)).resolves.toMatchObject([{
+      id: second.snapshotId, createdAt: second.manifest.generatedAt, fileCount: second.manifest.fileCount,
+    }]);
+    expect(fs.readFile.mock.calls.some(([path]) => String(path).endsWith('manifest.json'))).toBe(false);
 
     const stream = await openSnapshotStream(dest, second.snapshotId);
     const chunks = [];

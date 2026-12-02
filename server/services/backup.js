@@ -40,6 +40,7 @@ import {
   markInterruptedSnapshotsFailed, markerPath, missingDumpParts, parentMarkerPath, probeSnapshotLinks, pruneOldSnapshots,
   setActiveSnapshotId, usesFileEscapeHatch,
 } from './backup/snapshots.js';
+import { recordSnapshotSummary } from './backup/snapshotIndex.js';
 import { readReferenceTypes, reconcileBackupFiles, referenceTypesChanged, runRsync, watchBackupProcess } from './backup/rsync.js';
 
 export { DEFAULT_EXCLUDES, computeEffectiveExcludes } from './backup/excludes.js';
@@ -329,6 +330,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     const manifest = await generateManifest(dataDestDir, join(snapshotDir, 'manifest.json'), pgDumpPath, {
       allowMissingDump: pgResult.status === 'skipped' || pgResult.status === 'failed',
       assetConsistency, cutMs, startedAt, reference, incrementalReason, pgResult, fileOnly,
+      snapshotIndex: { destPath, key: `${MACHINE_HOST}/${snapshotId}` },
       exclusions: { excludedDirs, customExcludeCount: effectiveExcludes.length - excludedDirs.length },
     });
     reference?.release();
@@ -571,8 +573,9 @@ function backupFilesystemFailure(operation, err) {
  * @param {boolean} [options.allowMissingDump=false] - Only for skipped/failed dumps
  * @param {object} [options.assetConsistency] - The file-and-row consistency this snapshot claims
  * @param {number} [options.cutMs] - Duration of the publication pause after draining
+ * @param {{ destPath: string, key: string }} [options.snapshotIndex] - Inventory identity for a managed snapshot
  */
-export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath = null, { allowMissingDump = false, assetConsistency, cutMs, exclusions, startedAt, reference, incrementalReason, pgResult, fileOnly } = {}) {
+export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath = null, { allowMissingDump = false, assetConsistency, cutMs, exclusions, startedAt, reference, incrementalReason, pgResult, fileOnly, snapshotIndex } = {}) {
   const entries = await readdir(snapshotDataDir, { recursive: true, withFileTypes: true })
     .catch(err => { throw backupFilesystemFailure('manifest data readdir', err); });
   const files = Object.create(null);
@@ -649,6 +652,7 @@ export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath
   };
 
   await atomicWrite(manifestPath, manifest, { mode: 0o600, bestEffortMode: true });
+  if (snapshotIndex) await recordSnapshotSummary(snapshotIndex.destPath, snapshotIndex.key, manifestPath, manifest);
   console.log(`💾 Backup manifest: ${manifest.fileCount} files`);
   return manifest;
 }

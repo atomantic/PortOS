@@ -1029,16 +1029,22 @@ describe('runBackup lifecycle', () => {
     await waitFor(() => spawn.mock.calls.length === 1, 'rsync spawn');
     const snapshotId = io.emit.mock.calls[0][1].snapshotId;
     const snapshotDir = await findSnapshotDir();
-    atomicWrite.mockImplementationOnce(async (path, ...args) => {
-      if (path.endsWith('manifest.json')) return (await vi.importActual('../lib/fileUtils.js')).atomicWrite(path, ...args);
-      throw new Error('unexpected write');
-    }).mockRejectedValueOnce(new Error('completion status unavailable'));
+    const actualWrite = (await vi.importActual('../lib/fileUtils.js')).atomicWrite;
     fs.writeFile.mockImplementation((path, ...args) => path === joinPath(snapshotDir, '.failed')
       ? Promise.reject(Object.assign(new Error('failure marker unavailable'), { code: 'EACCES' }))
       : fsp.writeFile(path, ...args));
-    const rejected = expect(pending).rejects.toThrow('completion status unavailable');
-    proc.emit('close', 0);
-    await rejected;
+    let failedStateWrite = false;
+    await atomicWrite.withImplementation(async (path, ...args) => {
+      if (!failedStateWrite && path === joinPath(dataRoot, 'backup', 'state.json')) {
+        failedStateWrite = true;
+        throw new Error('completion status unavailable');
+      }
+      return actualWrite(path, ...args);
+    }, async () => {
+      const rejected = expect(pending).rejects.toThrow('completion status unavailable');
+      proc.emit('close', 0);
+      await rejected;
+    });
     expect(isBackupInProgress()).toBe(false);
     expect(io.emit.mock.calls.some(([event]) => event === 'backup:completed')).toBe(false);
     await expect(fsp.access(joinPath(destRoot, 'snapshots', machineHost, `.${snapshotId}.in-progress`)))
