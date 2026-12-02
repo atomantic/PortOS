@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { setImmediate } from 'node:timers/promises';
 
 // Mock the three collaborators canonUsage pulls from — universe storage, the
 // series store, and the issue store. Each test seeds the fixtures directly
@@ -123,6 +124,42 @@ describe('canonUsage — getUniverseCanonUsage entry rows', () => {
   it('throws 404 when the universe does not exist', async () => {
     await expect(getUniverseCanonUsage('missing'))
       .rejects.toMatchObject({ status: 404, code: 'UNIVERSE_NOT_FOUND' });
+  });
+
+  it('gives the event loop a turn between issue scans', async () => {
+    const readProse = vi.fn(() => 'Lyra walks.');
+    mockUniverses.set('uni-1', { characters: [{ id: 'c1', name: 'Lyra' }] });
+    mockSeriesList.push({ id: 'ser-1', name: 'Alpha', universeId: 'uni-1' });
+    mockIssuesBySeries.set('ser-1', ['i1', 'i2', 'i3'].map(id => ({
+      id,
+      stages: { prose: { get output() { return readProse(); } } },
+    })));
+
+    const countAtNextTurn = setImmediate().then(() => readProse.mock.calls.length);
+    const scan = getUniverseCanonUsage('uni-1');
+
+    expect(await countAtNextTurn).toBe(1);
+    expect((await scan).characters.c1[0].issueIds).toEqual(['i1', 'i2', 'i3']);
+  });
+
+  it('shares one in-flight scan per universe and scans again after settlement', async () => {
+    mockUniverses.set('uni-1', { characters: [{ id: 'c1', name: 'Lyra' }] });
+    mockUniverses.set('uni-2', { characters: [] });
+    mockSeriesList.push({ id: 'ser-1', name: 'Alpha', universeId: 'uni-1' });
+    mockIssuesBySeries.set('ser-1', [{ id: 'i1', stages: { prose: { output: 'Lyra walks.' } } }]);
+
+    const [first, second, other] = await Promise.all([
+      getUniverseCanonUsage('uni-1'),
+      getUniverseCanonUsage('uni-1'),
+      getUniverseCanonUsage('uni-2'),
+    ]);
+    expect(first).toBe(second);
+    expect(other.issueCount).toBe(0);
+    expect(listAllIssues).toHaveBeenCalledTimes(2);
+
+    mockIssuesBySeries.delete('ser-1');
+    expect((await getUniverseCanonUsage('uni-1')).issueCount).toBe(0);
+    expect(listAllIssues).toHaveBeenCalledTimes(3);
   });
 
   it('loads only linked-series issues in one history-free call (N+1 and scope guard)', async () => {

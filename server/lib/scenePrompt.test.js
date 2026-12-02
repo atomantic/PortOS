@@ -6,9 +6,55 @@ import {
   matchSceneCharacters,
   buildPlaceByKey,
   matchScenePlace,
+  matchCharactersInText,
+  matchPlacesInText,
+  matchObjectsInText,
   buildScenePrompt,
   __testing,
 } from './scenePrompt.js';
+import { escapeRegExp } from './textUtils.js';
+
+describe('scenePrompt — canon mentions in prose', () => {
+  it('matches literal names at Unicode word boundaries, including overlapping occurrences', () => {
+    const cast = [
+      { name: 'José' }, { name: 'Élodie' }, { name: 'Zoë' }, { name: 'Mira' },
+      { name: 'a+b[2]?' }, { name: '!!' },
+    ];
+    expect(matchCharactersInText('JOSÉ met ÉLODIE, then a+b[2]? in a!!!. Miranda met ZOË', cast))
+      .toEqual(cast.filter(({ name }) => name !== 'Mira'));
+    expect(matchCharactersInText('Miranda met miRA', cast)).toEqual([cast[3]]);
+    expect(matchCharactersInText('𐐀Mira Mira𐐀 _Mira Mira٢', cast)).toEqual([]);
+  });
+
+  it('matches aliases in entry order and deduplicates only matching entries', () => {
+    const first = { id: 'same', name: 'Missing', aliases: ['', 'Vale'] };
+    const second = { id: 'same', name: 'Vale' };
+    const place = { name: 'Vale', aliases: ['Other'] };
+    expect(matchCharactersInText('VALE', [first, second])).toEqual([first]);
+    expect(matchObjectsInText('VALE', [{ id: 'same', name: 'Missing' }, second])).toEqual([second]);
+    expect(matchPlacesInText('Other', [place])).toEqual([]);
+  });
+
+  it('agrees with the previous regex for generated case and boundary combinations', () => {
+    const names = ['Mira', 'José', 'Élodie', 'Zoë', 'A+B', '!!', 'K', 's', 'i', 'Å', 'ß', 'µ', 'Σ', '𐐀', '\ud800'];
+    const entries = names.map(name => ({ name }));
+    const instances = [...new Set([
+      ...names.flatMap(name => [name, name.toLowerCase(), name.toUpperCase()]),
+      'ſ', 'K', 'İ', 'ı', 'Å', 'ẞ', 'μ', 'ς', '𐐨', '\ud800\udc00',
+    ])];
+    const neighbors = ['', ' ', '_', 'x', '9', 'é', '—', '𐐀', '٢', '\u0301', '😀'];
+    const prior = names.map(name => new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegExp(name)}(?![\\p{L}\\p{N}_])`, 'iu'));
+    for (const instance of instances) {
+      for (const left of neighbors) {
+        for (const right of neighbors) {
+          const text = `${left}${instance}${right}`;
+          expect(matchCharactersInText(text, entries), JSON.stringify(text))
+            .toEqual(entries.filter((_, i) => prior[i].test(text)));
+        }
+      }
+    }
+  });
+});
 
 describe('scenePrompt — normalizeSlugline', () => {
   it('collapses em/en/hyphen + punctuation + spaces so equivalent sluglines match', () => {
