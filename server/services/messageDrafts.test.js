@@ -25,7 +25,7 @@ const {
   listDrafts, createDraft, updateDraft, approveDraft, claimDraftForSend, releaseDraftSend, reconcileDraftSend,
   erasePrivacyDrafts, scrubLegacyPrivacyDraftValues, PRIVACY_DRAFT_REDACTION_NOTICE, PRIVACY_DRAFT_SUBJECT_REDACTION_NOTICE
 } = await import('./messageDrafts.js');
-const { eraseVaultRecordDrafts, eraseSubjectDrafts, eraseCaseDrafts } = await import('./privacyDraftErasure.js');
+const { eraseVaultRecordDrafts, eraseSubjectDrafts, eraseCaseDrafts } = await import('./privacy/privacyDraftErasure.js');
 
 // Seed the file store directly so we control accountId/status without relying on
 // createDraft (which always stamps status 'draft').

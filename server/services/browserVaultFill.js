@@ -321,7 +321,7 @@ export async function fillWebsiteLogin(request) {
   if (!defaultFiller) {
     const [{ listCdpPages, openCdpSession }, logins] = await Promise.all([
       import('./browserService.js'),
-      import('./privacyWebsiteLogins.js'),
+      import('./privacy/privacyWebsiteLogins.js'),
     ]);
     defaultFiller = createBrowserVaultFiller({
       listPages: () => listCdpPages({ strict: true }),

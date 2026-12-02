@@ -1,0 +1,286 @@
+/**
+ * Pure-logic tests for the exposure scan engine (issue #2144): search-vector
+ * derivation (excludes non-scan types), URL fill, and verdict classification.
+ * No network/DB — recordScanVerdict is mocked so scanBroker's classify→record
+ * wiring is exercised without Postgres.
+ */
+
+import { describe, it, expect, vi, afterEach } from 'vitest';
+
+vi.mock('./privacyBrokers.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, recordScanVerdict: vi.fn(async (brokerId, verdict, opts) => ({ id: 'case-1', brokerId, state: verdict, ...opts })) };
+});
+vi.mock('../catalog/catalogIngestSources.js', () => ({ fetchUrlMainText: vi.fn(async () => null) }));
+vi.mock('./privacyVault.js', () => ({ listScanEligibleValues: vi.fn(async () => []) }));
+// #3658 consent gate — mocked so the pass runs without a DB, and so a test can
+// flip it to the refusing behaviour to prove the guard is engine-enforced.
+const SELF = '00000000-0000-4000-8000-000000000001';
+const { assertSubjectConsentMock } = vi.hoisted(() => ({
+  assertSubjectConsentMock: vi.fn(async (id) => ({ id: id || '00000000-0000-4000-8000-000000000001' })),
+}));
+vi.mock('./privacySubjects.js', () => ({
+  resolveSubjectId: (id) => id || SELF,
+  assertSubjectConsent: assertSubjectConsentMock,
+  dispatchWithSubjectConsent: async (id, purpose, start) => { await assertSubjectConsentMock(id, purpose); return start(); },
+}));
+
+const {
+  buildSearchVectors, fillSearchUrl, classifyScanResult, scanBroker, runScanPass,
+} = await import('./privacyScan.js');
+const brokers = await import('./privacyBrokers.js');
+
+describe('buildSearchVectors — excludes non-scan types', () => {
+  it('groups name/email/phone/address and IGNORES ssn/passport/etc.', () => {
+    const v = buildSearchVectors([
+      { type: 'legal_name', value: 'Jane Q Doe' },
+      { type: 'email', value: 'jane@example.com' },
+      { type: 'phone', value: '+1 503 555 0100' },
+      { type: 'address', value: '1 Oak Ave, Portland, OR 97201', status: 'current' },
+      { type: 'address', value: '9 Old Rd, Salem, OR 97301', status: 'previous' },
+      // These must never appear in the vectors even if handed in:
+      { type: 'ssn', value: '123-45-6789' },
+      { type: 'passport', value: 'P123' },
+      { type: 'financial_account', value: 'acct-9' },
+    ]);
+    expect(v.names).toEqual([{ full: 'Jane Q Doe', firstName: 'Jane', lastName: 'Doe' }]);
+    expect(v.emails).toEqual(['jane@example.com']);
+    expect(v.phones).toEqual(['+1 503 555 0100']);
+    expect(v.locations).toEqual([
+      { city: 'Portland', state: 'OR', status: 'current' },
+      { city: 'Salem', state: 'OR', status: 'previous' },
+    ]);
+    // No ssn/passport/financial value leaked anywhere.
+    expect(JSON.stringify(v)).not.toContain('123-45-6789');
+    expect(JSON.stringify(v)).not.toContain('P123');
+  });
+});
+
+describe('fillSearchUrl', () => {
+  it('fills name + location tokens URL-encoded', () => {
+    const url = fillSearchUrl('https://b.example/{firstName}-{lastName}/{state}', {
+      name: { firstName: 'Jane', lastName: 'Doe' }, location: { state: 'OR' },
+    });
+    expect(url).toBe('https://b.example/Jane-Doe/OR');
+  });
+  it('returns null with no name', () => {
+    expect(fillSearchUrl('https://b.example/{firstName}', { name: { firstName: '', lastName: '' } })).toBe(null);
+  });
+});
+
+describe('classifyScanResult', () => {
+  const vectors = { names: [{ full: 'Jane Q Doe' }], locations: [{ city: 'Portland', state: 'OR' }] };
+
+  it('404 is INCONCLUSIVE (no verdict)', () => {
+    const r = classifyScanResult({ status: 404, html: 'nope', vectors });
+    expect(r.verdict).toBe(null);
+    expect(r.inconclusive).toBe(true);
+  });
+  it('antibot wall → blocked (never bypassed)', () => {
+    const r = classifyScanResult({ status: 200, html: 'Please complete the reCAPTCHA', vectors });
+    expect(r.verdict).toBe('blocked');
+  });
+  it('403 → blocked', () => {
+    expect(classifyScanResult({ status: 403, html: '', vectors }).verdict).toBe('blocked');
+  });
+  it('HTTP 429 → blocked, even when the response resembles a result page', () => {
+    const r = classifyScanResult({ status: 429, html: 'No results found', vectors });
+    expect(r).toMatchObject({ verdict: 'blocked', evidence: { http_status: 429 } });
+  });
+  it('name + location → found', () => {
+    const r = classifyScanResult({ status: 200, html: 'Results for Jane Q Doe of Portland OR', vectors });
+    expect(r.verdict).toBe('found');
+    expect(r.found).toBe(true);
+    expect(r.evidence.match_basis).toBe('name+location');
+  });
+  it('name only → indirect_exposure', () => {
+    const r = classifyScanResult({ status: 200, html: 'A page mentioning Jane Q Doe somewhere', vectors });
+    expect(r.verdict).toBe('indirect_exposure');
+  });
+  it('explicit empty search results → not_found', () => {
+    const r = classifyScanResult({ status: 200, html: 'No matching results found', vectors });
+    expect(r.verdict).toBe('not_found');
+  });
+  it('readable search results without the target → not_found', () => {
+    const r = classifyScanResult({ status: 200, html: '<h1>1 result found</h1><p>Example Person</p>', vectors });
+    expect(r.verdict).toBe('not_found');
+  });
+  it('a bare CDN mention of "cloudflare" on a real result page is NOT a wall', () => {
+    const r = classifyScanResult({
+      status: 200,
+      html: '<script src="https://cdnjs.cloudflare.com/x.js"></script> Results for Jane Q Doe of Portland OR',
+      vectors,
+    });
+    expect(r.verdict).toBe('found');
+  });
+  it('a Cloudflare interstitial ("Just a moment...") → blocked', () => {
+    const r = classifyScanResult({ status: 200, html: '<title>Just a moment...</title>', vectors });
+    expect(r.verdict).toBe('blocked');
+  });
+});
+
+describe('scanBroker — classify → record wiring', () => {
+  const vectors = { names: [{ full: 'Jane Q Doe', firstName: 'Jane', lastName: 'Doe' }], locations: [{ city: 'Portland', state: 'OR' }] };
+  const broker = { id: 'spokeo', urls: { search: 'https://b.example/{firstName}-{lastName}/{state}' } };
+
+  afterEach(() => vi.useRealTimers());
+
+  it.each(['read failure', 'deadline'])('keeps an HTTP 200 body %s inconclusive without recording not_found', async (failure) => {
+    vi.useFakeTimers();
+    brokers.recordScanVerdict.mockClear();
+    const browserFetch = vi.fn();
+    let started;
+    const bodyStarted = new Promise(resolve => { started = resolve; });
+    let requestSignal;
+    const fetchImpl = vi.fn(async (_url, { signal }) => {
+      requestSignal = signal;
+      return { status: 200, text: () => {
+        started();
+        if (failure === 'read failure') return Promise.reject(new Error('broken body'));
+        return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('body aborted')), { once: true }));
+      } };
+    });
+    const pending = scanBroker(broker, vectors, { fetchImpl, browserFetch, urlSafe: async () => true });
+    await bodyStarted;
+    if (failure === 'deadline') {
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(requestSignal.aborted).toBe(true);
+    }
+    expect(await pending).toEqual({ skipped: true, reason: 'fetch_failed' });
+    expect(brokers.recordScanVerdict).not.toHaveBeenCalled();
+    expect(browserFetch).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('records a found verdict from the HTTP lane', async () => {
+    const fetchImpl = vi.fn(async () => ({ status: 200, text: async () => 'Found: Jane Q Doe in Portland, OR — full profile' }));
+    const kase = await brokers.recordScanVerdict;
+    kase.mockClear();
+    const res = await scanBroker(broker, vectors, { fetchImpl, urlSafe: async () => true });
+    expect(brokers.recordScanVerdict).toHaveBeenCalledWith('spokeo', 'found', expect.objectContaining({ found: true }));
+    expect(res.state).toBe('found');
+  });
+
+  it('skips a broker with no search URL (blind-scan not possible here)', async () => {
+    brokers.recordScanVerdict.mockClear();
+    const res = await scanBroker({ id: 'x', urls: {} }, vectors, { urlSafe: async () => true });
+    expect(res).toEqual({ skipped: true, reason: 'no_search_url' });
+    expect(brokers.recordScanVerdict).not.toHaveBeenCalled();
+  });
+
+  it('does NOT record on a 404 (inconclusive → stays unscanned)', async () => {
+    brokers.recordScanVerdict.mockClear();
+    const fetchImpl = vi.fn(async () => ({ status: 404, text: async () => 'not found' }));
+    const res = await scanBroker(broker, vectors, { fetchImpl, urlSafe: async () => true });
+    expect(res.skipped).toBe(true);
+    expect(brokers.recordScanVerdict).not.toHaveBeenCalled();
+  });
+
+  it('skips when the URL is unsafe (SSRF guard)', async () => {
+    const res = await scanBroker(broker, vectors, { urlSafe: async () => false });
+    expect(res).toEqual({ skipped: true, reason: 'unsafe_or_unfillable_url' });
+  });
+
+  it('escalates a 403 wall to the browser lane and records its verdict', async () => {
+    brokers.recordScanVerdict.mockClear();
+    const fetchImpl = vi.fn(async () => ({ status: 403, text: async () => 'Access denied' }));
+    // Substantive real-Chrome page (long enough to not look like a JS shell).
+    const page = `Results for Jane Q Doe in Portland, OR — full profile. ${'x'.repeat(700)}`;
+    const browserFetch = vi.fn(async () => ({ status: 200, text: page }));
+    const res = await scanBroker(broker, vectors, { fetchImpl, browserFetch, urlSafe: async () => true });
+    expect(browserFetch).toHaveBeenCalledWith('https://b.example/Jane-Doe/OR');
+    expect(res.state).toBe('found');
+  });
+
+  it('records blocked (with the search URL as evidence) when the browser lane also walls', async () => {
+    brokers.recordScanVerdict.mockClear();
+    const fetchImpl = vi.fn(async () => ({ status: 403, text: async () => 'Access denied' }));
+    const browserFetch = vi.fn(async () => null);
+    const res = await scanBroker(broker, vectors, { fetchImpl, browserFetch, urlSafe: async () => true });
+    expect(res.state).toBe('blocked');
+    expect(brokers.recordScanVerdict).toHaveBeenCalledWith('spokeo', 'blocked', expect.objectContaining({
+      evidence: expect.objectContaining({ match_basis: 'antibot_wall', search_url: 'https://b.example/Jane-Doe/OR' }),
+    }));
+  });
+
+  it('does NOT adopt a shell-length browser page on a wall (stays blocked, not not_found)', async () => {
+    brokers.recordScanVerdict.mockClear();
+    const fetchImpl = vi.fn(async () => ({ status: 403, text: async () => 'Access denied' }));
+    const browserFetch = vi.fn(async () => ({ status: 200, text: 'Loading' }));
+    const res = await scanBroker(broker, vectors, { fetchImpl, browserFetch, urlSafe: async () => true });
+    expect(res.state).toBe('blocked');
+  });
+
+  it('adopts a SHORT browser page after a wall when it carries a positive name signal', async () => {
+    brokers.recordScanVerdict.mockClear();
+    const fetchImpl = vi.fn(async () => ({ status: 403, text: async () => 'Access denied' }));
+    // Concise real result page (< JS-shell length) naming the person + city.
+    const browserFetch = vi.fn(async () => ({ status: 200, text: 'Jane Q Doe — Portland, OR. 1 record.' }));
+    const res = await scanBroker(broker, vectors, { fetchImpl, browserFetch, urlSafe: async () => true });
+    expect(res.state).toBe('found');
+  });
+
+  it('a 404 carrying an incidental antibot token stays inconclusive (no wall escalation)', async () => {
+    brokers.recordScanVerdict.mockClear();
+    const fetchImpl = vi.fn(async () => ({ status: 404, text: async () => 'Not found — report a problem (reCAPTCHA)' }));
+    const browserFetch = vi.fn(async () => ({ text: `Nobody here. ${'x'.repeat(700)}` }));
+    const res = await scanBroker(broker, vectors, { fetchImpl, browserFetch, urlSafe: async () => true });
+    expect(res.skipped).toBe(true);
+    expect(browserFetch).not.toHaveBeenCalled();
+    expect(brokers.recordScanVerdict).not.toHaveBeenCalled();
+  });
+});
+
+// ─── Consent gate (issue #3658) ─────────────────────────────────────────────
+// NO CONSENT, NO ACTION. The scan pass must refuse a subject with no consent row
+// BEFORE it decrypts a single vault value or fetches a single broker page — the
+// refusal lives in the service, not in the UI that hides the Scan button.
+describe('runScanPass consent gate — engine-enforced (#3658, #8332)', () => {
+  it('refuses a subject without broker_scan consent (e.g. pii_vault only), before reading the vault', async () => {
+    // Scope-aware stand-in for the real gate: this subject holds ONLY the
+    // local-vault grant, so any broker purpose is refused.
+    assertSubjectConsentMock.mockImplementationOnce(async (id, { scope }) => {
+      if (scope === 'pii_vault') return { id };
+      const err = new Error('no consent');
+      err.status = 403;
+      err.code = 'SUBJECT_CONSENT_REQUIRED';
+      throw err;
+    });
+    const vault = await import('./privacyVault.js');
+    vault.listScanEligibleValues.mockClear();
+    await expect(runScanPass({ subjectId: 'subject-2' }))
+      .rejects.toMatchObject({ code: 'SUBJECT_CONSENT_REQUIRED' });
+    expect(vault.listScanEligibleValues).not.toHaveBeenCalled();
+    expect(brokers.recordScanVerdict).not.toHaveBeenCalled();
+  });
+
+  it('scanBroker refuses a direct single-broker call without broker_scan consent, before any fetch', async () => {
+    assertSubjectConsentMock.mockImplementationOnce(async () => {
+      const err = new Error('no consent');
+      err.status = 403;
+      err.code = 'SUBJECT_CONSENT_REQUIRED';
+      throw err;
+    });
+    const fetchImpl = vi.fn();
+    const browserFetch = vi.fn();
+    const broker = { id: 'b1', search: { url_template: 'https://broker.example.com/{firstName}-{lastName}' } };
+    await expect(scanBroker(broker, { names: [{ full: 'Jane Doe', firstName: 'Jane', lastName: 'Doe' }], locations: [] }, {
+      fetchImpl, browserFetch, urlSafe: async () => true, subjectId: 'subject-2',
+    })).rejects.toMatchObject({ code: 'SUBJECT_CONSENT_REQUIRED' });
+    expect(assertSubjectConsentMock).toHaveBeenLastCalledWith('subject-2', expect.objectContaining({ scope: 'broker_scan' }));
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(browserFetch).not.toHaveBeenCalled();
+    expect(brokers.recordScanVerdict).not.toHaveBeenCalled();
+  });
+
+  it('checks consent for the resolved subject and scopes the vault read to it', async () => {
+    const vault = await import('./privacyVault.js');
+    vault.listScanEligibleValues.mockClear();
+    vault.listScanEligibleValues.mockResolvedValue([]);
+    const result = await runScanPass({ subjectId: 'subject-2' });
+    expect(assertSubjectConsentMock).toHaveBeenCalledWith('subject-2', { scope: 'broker_scan', action: 'broker exposure scan' });
+    expect(vault.listScanEligibleValues).toHaveBeenCalledWith({ subjectId: 'subject-2' });
+    // No name vector ⇒ the pass short-circuits without touching a broker.
+    expect(result.reason).toBe('no_scan_vectors');
+  });
+});

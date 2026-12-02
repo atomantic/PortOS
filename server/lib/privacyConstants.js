@@ -27,7 +27,7 @@ export const PRIVACY_VAULT_TYPES = Object.freeze([
 ]);
 
 // Origin-bound website credentials (#17397). Managed only through the
-// website-login endpoints (services/privacyWebsiteLogins.js): the encrypted
+// website-login endpoints (services/privacy/privacyWebsiteLogins.js): the encrypted
 // payload is a JSON credential, never a generic string value, so it is NOT in
 // PRIVACY_VAULT_TYPES and the generic create/update/reveal paths refuse it.
 export const PRIVACY_WEBSITE_LOGIN_TYPE = 'website_login';

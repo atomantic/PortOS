@@ -163,7 +163,7 @@ const listUserActionEvents = async (tool, args) => {
 
 const runBrowserVaultTool = async (tool, args) => {
   if (tool.adapter.operation === 'list') {
-    const { listWebsiteLogins } = await import('../../privacyWebsiteLogins.js');
+    const { listWebsiteLogins } = await import('../../privacy/privacyWebsiteLogins.js');
     return { logins: await listWebsiteLogins({ origin: args.origin, allSubjects: true }) };
   }
   const { fillWebsiteLogin } = await import('../../browserVaultFill.js');

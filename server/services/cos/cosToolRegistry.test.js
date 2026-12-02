@@ -160,7 +160,7 @@ vi.mock('../artists/index.js', async () => ({
   listArtists: (...args) => mocks.listArtists(...args),
   buildSubmissionProfile: (await vi.importActual('../artists/logic.js')).buildSubmissionProfile,
 }));
-vi.mock('../privacyWebsiteLogins.js', () => ({
+vi.mock('../privacy/privacyWebsiteLogins.js', () => ({
   listWebsiteLogins: (...args) => mocks.listWebsiteLogins(...args),
 }));
 vi.mock('../browserVaultFill.js', () => ({

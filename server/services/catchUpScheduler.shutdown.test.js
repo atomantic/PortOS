@@ -20,11 +20,11 @@ vi.mock('./userTimezone.js', () => ({
   getUserTimezone: vi.fn(async () => 'UTC'),
   getTimezoneUpdatedAt: vi.fn(async () => null),
 }));
-vi.mock('./privacySubjects.js', () => ({
+vi.mock('./privacy/privacySubjects.js', () => ({
   listSubjects: vi.fn(async () => [{ id: 'example-subject', activeScopes: ['broker_scan'] }]),
 }));
-vi.mock('./privacyScan.js', () => ({ runScanPass }));
-vi.mock('./privacyOptOut.js', () => ({ runOptOutPass: vi.fn(async () => ({})) }));
+vi.mock('./privacy/privacyScan.js', () => ({ runScanPass }));
+vi.mock('./privacy/privacyOptOut.js', () => ({ runOptOutPass: vi.fn(async () => ({})) }));
 
 const BOOT_DELAY_MS = 5 * 60_000;
 const bootstrapSource = readFileSync(new URL('./bootstrap/shutdown.js', import.meta.url), 'utf8');
@@ -55,7 +55,7 @@ beforeEach(async () => {
   runScanPass.mockResolvedValue({});
   scheduler = await import('./eventScheduler.js');
   backupScheduler = await import('./backupScheduler.js');
-  privacyScheduler = await import('./privacyRecheckScheduler.js');
+  privacyScheduler = await import('./privacy/privacyRecheckScheduler.js');
 });
 afterEach(() => {
   backupScheduler?.stopBackupScheduler();

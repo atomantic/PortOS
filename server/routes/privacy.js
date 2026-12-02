@@ -67,7 +67,7 @@ import {
   recordConsent,
   revokeConsent,
   assertSubject,
-} from '../services/privacySubjects.js';
+} from '../services/privacy/privacySubjects.js';
 import {
   createVaultRecord,
   listVaultRecords,
@@ -76,13 +76,13 @@ import {
   deleteVaultRecord,
   revealValue,
   getVaultStatus,
-} from '../services/privacyVault.js';
+} from '../services/privacy/privacyVault.js';
 import {
   createWebsiteLogin,
   listWebsiteLogins,
   updateWebsiteLogin,
   deleteWebsiteLogin,
-} from '../services/privacyWebsiteLogins.js';
+} from '../services/privacy/privacyWebsiteLogins.js';
 import {
   createOrg,
   listOrgs,
@@ -92,7 +92,7 @@ import {
   setOrgHoldings,
   getHoldingsForOrg,
   getOrgsBySocialAccounts,
-} from '../services/privacyOrgs.js';
+} from '../services/privacy/privacyOrgs.js';
 import {
   listBrokers,
   refreshBrokers,
@@ -103,13 +103,13 @@ import {
   transitionCase,
   revealCaseEvidence,
   clearCaseIdentityEvidence,
-} from '../services/privacyBrokers.js';
-import { runScanPass } from '../services/privacyScan.js';
-import { runOptOutPass, getOptOutDigest } from '../services/privacyOptOut.js';
+} from '../services/privacy/privacyBrokers.js';
+import { runScanPass } from '../services/privacy/privacyScan.js';
+import { runOptOutPass, getOptOutDigest } from '../services/privacy/privacyOptOut.js';
 import {
   getPrivacyRecheckStatus,
   restartPrivacyRecheckScheduler,
-} from '../services/privacyRecheckScheduler.js';
+} from '../services/privacy/privacyRecheckScheduler.js';
 import { updateSettingsWith } from '../services/settings.js';
 import {
   declareChange,
@@ -118,7 +118,7 @@ import {
   markOrgUpdated,
   markOrgRemoved,
   draftUpdateEmail,
-} from '../services/privacyChanges.js';
+} from '../services/privacy/privacyChanges.js';
 import { isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 
 const router = Router();
@@ -191,7 +191,7 @@ router.get('/status', asyncHandler(async (req, res) => {
 
 router.post('/twin-history/cleanup', asyncHandler(async (req, res) => {
   const request = validateRequest(privacyTwinHistoryCleanupSchema, req.body);
-  const { cleanHistoricalTwinArtifacts } = await import('../services/privacyTwinHistory.js');
+  const { cleanHistoricalTwinArtifacts } = await import('../services/privacy/privacyTwinHistory.js');
   res.json(await cleanHistoricalTwinArtifacts(request));
 }));
 
