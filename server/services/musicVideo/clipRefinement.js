@@ -2,7 +2,7 @@
 import { lstat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
-import { FAL_CLIP_REFINEMENT_MODEL, getFalVideoModel } from '../../lib/falVideoModels.js';
+import { FAL_CLIP_REFINEMENT_MODEL, FAL_KLING_O3_EDIT_MODEL, getFalVideoModel } from '../../lib/falVideoModels.js';
 import { PATHS } from '../../lib/paths.js';
 import { resolveGalleryImage, resolveImageInputPath } from '../../lib/pathSafety.js';
 import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_REFINEMENT_REFERENCE_LIMIT } from '../../lib/geminiWebVideo.js';
@@ -14,13 +14,22 @@ import { isVideoModeUsable } from '../videoGen/modes.js';
 import { loadSceneCastMedia } from './castGuideMedia.js';
 import { requireProject } from './requireProject.js';
 
+const FAL_REFINEMENT_MODELS = Object.freeze({
+  'fal-kling-o3': FAL_KLING_O3_EDIT_MODEL,
+  fal: FAL_CLIP_REFINEMENT_MODEL,
+});
+
 function refinementModels(settings) {
+  const kling = getFalVideoModel(FAL_KLING_O3_EDIT_MODEL);
   const fal = getFalVideoModel(FAL_CLIP_REFINEMENT_MODEL);
+  const falEnabled = isVideoModeUsable(settings, 'fal');
   return [
     { id: 'gemini', label: GEMINI_OMNI_WEB_MODEL.label, limit: GEMINI_WEB_REFINEMENT_REFERENCE_LIMIT,
       maxPromptChars: 5000, enabled: isVideoModeUsable(settings, 'gemini'), note: 'Uses your signed-in Gemini account and video allowance. Upload availability can depend on the account and region.' },
+    { id: 'fal-kling-o3', label: 'Kling O3 Pro (edit) · fal.ai', limit: kling?.referenceImages?.max ?? 0,
+      maxPromptChars: kling?.promptMaxChars ?? 2500, enabled: Boolean(kling?.clipRefinement) && falEnabled, note: 'Dedicated fal.ai video-to-video edit (~$0.17/s, 3–15s, 720p+). Refer to the clip as @Video1 and optional images as @Image1–@Image4.' },
     { id: 'fal', label: 'Seedance 2.5 · fal.ai', limit: fal?.referenceImages?.max ?? 0,
-      maxPromptChars: fal?.promptMaxChars ?? 5000, enabled: Boolean(fal?.clipRefinement) && isVideoModeUsable(settings, 'fal'), note: 'Billable fal.ai video edit at 720p. Use @Video1 and @Image1, @Image2, … to refer to inputs.' },
+      maxPromptChars: fal?.promptMaxChars ?? 5000, enabled: Boolean(fal?.clipRefinement) && falEnabled, note: 'Billable fal.ai video edit at 720p. Use @Video1 and @Image1, @Image2, … to refer to inputs.' },
   ];
 }
 
@@ -98,17 +107,18 @@ export async function refineClip(projectId, sceneId, sourceId, { backend, prompt
       { status: 409, code: 'CLIP_REFINEMENT_REFERENCE_UNAVAILABLE' });
     return { path: ref.path, label: ref.label || '' };
   });
-  if (backend === 'fal') {
+  const falModelId = FAL_REFINEMENT_MODELS[backend] || null;
+  if (falModelId) {
     const { verifyFalRefinementSource } = await import('../videoGen/fal.js');
-    await verifyFalRefinementSource(sourcePath, { sourceFilename });
+    await verifyFalRefinementSource(sourcePath, { sourceFilename, modelId: falModelId });
   }
   const { enqueueJob } = await import('../mediaJobQueue/index.js');
   return enqueueJob({
     kind: 'video',
     params: {
-      mode: backend, prompt, sourceVideoPath: sourcePath, castReferences,
+      mode: falModelId ? 'fal' : backend, prompt, sourceVideoPath: sourcePath, castReferences,
       refinement: { sourceId, sourceFilename },
-      modelId: backend === 'fal' ? FAL_CLIP_REFINEMENT_MODEL : GEMINI_OMNI_WEB_MODEL.id,
+      modelId: falModelId || GEMINI_OMNI_WEB_MODEL.id,
       musicVideo: { projectId, sceneId, selectOnComplete: false },
       ...(project.castAndSets?.catalogCheckin?.basis ? { musicVideoCatalogBasis: project.castAndSets.catalogCheckin.basis } : {}),
     },

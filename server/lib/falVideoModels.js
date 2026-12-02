@@ -38,6 +38,7 @@ export const FAL_DEFAULT_IMAGE_VIDEO_MODEL = 'fal-ai/minimax/hailuo-02/standard/
 export const FAL_LIPSYNC_VIDEO_MODEL = 'minimax/h3-max/lip-sync/image-to-video';
 export const FAL_AUDIO_VIDEO_MODEL = 'fal-ai/bytedance/omnihuman/v1.5';
 export const FAL_CLIP_REFINEMENT_MODEL = 'bytedance/seedance-2.5/reference-to-video';
+export const FAL_KLING_O3_EDIT_MODEL = 'fal-ai/kling-video/o3/pro/video-to-video/edit';
 // The music-driven shot default: a start frame, a prompt and the song slice as
 // an audio reference (OmniHuman's takes were judged worse, 2026-10-13).
 export const FAL_MUSIC_VIDEO_DEFAULT_MODEL = 'minimax/h3-max/reference-to-video';
@@ -203,12 +204,33 @@ export const FAL_VIDEO_MODELS = Object.freeze([
     referenceImages: { param: 'image_urls', max: 30, promptName: '@Image1' },
     referenceAudio: { param: 'audio_urls', max: 10, minSec: 1.8, maxSec: 30.2, promptName: '@Audio1' },
     clipRefinement: Object.freeze({
+      mode: 'seedance-edit',
       minSec: 1.8, maxSec: 30.2, maxBytes: 200_000_000, minSize: 300, maxSize: 6000,
-      minAspect: 0.4, maxAspect: 2.5, minFps: 24, maxFps: 60, maxImageBytes: 30_000_000,
+      minAspect: 0.4, maxAspect: 2.5, minFps: 24, maxFps: 60, maxImageBytes: 30_000_000, maxImageMb: 30,
     }),
     aspectRatio: { param: 'aspect_ratio', options: WIDE_ASPECTS, auto: 'auto' },
     seed: 'seed',
   }),
+  {
+    // Dedicated video-to-video edit endpoint (schema verified 2026-12-02):
+    // preserves camera/scene motion from @Video1 while applying surgical edits.
+    id: FAL_KLING_O3_EDIT_MODEL, kind: 'v2v', label: 'Kling O3 Pro (edit)', family: 'kling-o3',
+    prompt: 'required',
+    promptMaxChars: 2500,
+    hostedInputs: true,
+    referenceImages: { param: 'image_urls', max: 4, promptName: '@Image1' },
+    clipRefinement: Object.freeze({
+      mode: 'kling-edit',
+      minSec: 3, maxSec: 15.05, maxBytes: 209_715_200, minSize: 720, maxSize: 3840,
+      minAspect: 0.4, maxAspect: 2.5, minFps: 23, maxFps: 60, maxImageBytes: 52_428_800, maxImageMb: 50,
+    }),
+    duration: { kind: 'range', min: 3, max: 15, wire: 'string', defaultSec: 5 },
+    resolution: null,
+    aspectRatio: null,
+    negativePrompt: null,
+    audio: { param: 'keep_audio', providerDefault: true },
+    pricing: { perSecond: 0.168 },
+  },
   {
     id: 'fal-ai/kling-video/v3/pro/image-to-video', kind: 'i2v', label: 'Kling v3 Pro (image)', family: 'kling-v3',
     prompt: 'required',
@@ -507,8 +529,24 @@ export function buildFalVideoRequest({
     if (imageUrl || endImageUrl || audioUrl || referenceAudioUrls.length || negativePrompt?.trim()) {
       throw refuse('Clip refinement accepts the source clip, an edit prompt and optional reference images');
     }
+    if (model.promptMaxChars && prompt.length > model.promptMaxChars) {
+      throw refuse(`The prompt is ${prompt.length.toLocaleString('en-US')} characters; ${model.label} takes ${model.promptMaxChars.toLocaleString('en-US')}. Shorten it to render.`);
+    }
     if (referenceImageUrls.length > model.referenceImages.max) {
       throw refuse(`${model.label} takes at most ${model.referenceImages.max} reference images`);
+    }
+    if (model.clipRefinement.mode === 'kling-edit') {
+      return {
+        body: {
+          prompt,
+          video_url: videoUrl,
+          ...(referenceImageUrls.length ? { image_urls: referenceImageUrls } : {}),
+          keep_audio: generateAudio === true,
+        },
+        model, seconds: null, resolution: null, generateAudio: generateAudio === true,
+        // Output duration matches the input clip; do not guess from i2v defaults.
+        estimatedCostUsd: null,
+      };
     }
     const res = resolveFalVideoResolution(model, resolution);
     return {
@@ -523,6 +561,7 @@ export function buildFalVideoRequest({
     };
   }
   if (!model) return null;
+  if (model.kind === 'v2v') throw refuse(`${model.label} edits a source clip — use Refine clip`);
   const body = {};
   const text = typeof prompt === 'string' ? prompt.trim() : '';
   const avoid = typeof negativePrompt === 'string' ? negativePrompt.trim() : '';

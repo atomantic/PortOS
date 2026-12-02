@@ -1205,4 +1205,41 @@ describe('fal shot clip refinement', () => {
     await expect(fal.generateVideo(params)).rejects.toThrow('not a regular file');
     expect(fetch).not.toHaveBeenCalled();
   });
+
+  it('submits Kling O3 Pro video-to-video edit payloads and enforces its 3–15.05s / 720p rules', async () => {
+    const klingId = 'fal-ai/kling-video/o3/pro/video-to-video/edit';
+    const refImage = join(FAKE_IMAGES_DIR, 'face.png');
+    await Promise.all([writeFile(sourceVideoPath, 'original-video'), writeFile(refImage, 'original-face')]);
+    let posted = null;
+    vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
+      if (url.startsWith('https://rest.fal.ai/storage/upload/initiate')) {
+        const { file_name: name } = JSON.parse(opts.body);
+        return jsonResponse({ upload_url: `https://upload.example.com/${name}`, file_url: `https://cdn.example.com/${name}` });
+      }
+      if (url.startsWith('https://upload.example.com/')) return { ok: true, status: 200 };
+      if (url === `https://queue.fal.run/${klingId}`) {
+        posted = JSON.parse(opts.body);
+        return jsonResponse({ request_id: 'req-kling-edit', status_url: 'https://queue.fal.run/s', response_url: 'https://queue.fal.run/r' });
+      }
+      if (url === 'https://queue.fal.run/s') return jsonResponse({ status: 'COMPLETED' });
+      if (url === 'https://queue.fal.run/r') return jsonResponse({ video: { url: 'https://cdn.fal.ai/kling-refined.mp4' } });
+      if (url === 'https://cdn.fal.ai/kling-refined.mp4') return { ok: true, status: 200, arrayBuffer: async () => Uint8Array.from(Buffer.from('kling-edit')).buffer };
+      throw new Error(`unexpected fetch: ${url}`);
+    }));
+    const prompt = 'Edit @Video1 so she looks directly into the camera lens, matching @Image1.';
+    const job = await fal.generateVideo({
+      apiKey: 'test-key', modelId: klingId, prompt, sourceVideoPath, refinement,
+      castReferences: [{ path: refImage }], musicVideo: { projectId: 'mv-1', sceneId: 's1' },
+    });
+    expect(await waitForTerminal(job.jobId)).toMatchObject({ type: 'completed' });
+    expect(posted).toEqual({
+      prompt,
+      video_url: expect.stringMatching(/-source\.mp4$/),
+      image_urls: [expect.stringMatching(/-reference-1\.png$/)],
+      keep_audio: false,
+    });
+    ffmpeg.probeVideoDuration.mockResolvedValue(2.5);
+    await expect(fal.generateVideo({ apiKey: 'test-key', modelId: klingId, prompt, sourceVideoPath, refinement }))
+      .rejects.toThrow('3–15.05 seconds');
+  });
 });

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   FAL_AUDIO_VIDEO_MODEL,
   FAL_CLIP_REFINEMENT_MODEL,
+  FAL_KLING_O3_EDIT_MODEL,
   FAL_LIPSYNC_VIDEO_MODEL,
   FAL_VIDEO_MODELS,
   buildFalVideoRequest,
@@ -253,5 +254,25 @@ describe('Seedance clip refinement does not change reference generation', () => 
   it('fails closed for a non-edit model or missing clip', () => {
     expect(() => buildFalVideoRequest({ ...edit, editing: true, modelId: 'other' })).toThrow('supports clip refinement');
     expect(() => buildFalVideoRequest({ ...edit, editing: true, videoUrl: null })).toThrow('source clip to edit');
+  });
+
+  it('builds Kling O3 Pro dedicated video-to-video edit payloads and enforces its limits', () => {
+    const klingEdit = {
+      modelId: FAL_KLING_O3_EDIT_MODEL,
+      prompt: 'Edit @Video1 so she looks directly into the lens, matching @Image1.',
+      videoUrl: 'https://example.com/source.mp4',
+      referenceImageUrls: ['https://example.com/face.png'],
+    };
+    const plan = buildFalVideoRequest({ ...klingEdit, editing: true });
+    expect(plan).toMatchObject({ estimatedCostUsd: null, seconds: null, resolution: null, generateAudio: false });
+    expect(plan.body).toEqual({
+      prompt: klingEdit.prompt,
+      video_url: klingEdit.videoUrl,
+      image_urls: klingEdit.referenceImageUrls,
+      keep_audio: false,
+    });
+    expect(() => buildFalVideoRequest(klingEdit)).toThrow('use Refine clip');
+    expect(() => buildFalVideoRequest({ ...klingEdit, editing: true, prompt: 'x'.repeat(2501) })).toThrow('2,500');
+    expect(() => buildFalVideoRequest({ ...klingEdit, editing: true, referenceImageUrls: ['a', 'b', 'c', 'd', 'e'] })).toThrow('at most 4');
   });
 });
