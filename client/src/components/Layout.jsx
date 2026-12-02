@@ -164,12 +164,13 @@ export default function Layout() {
                   push the page instead of covering a bottom-anchored composer (#3786) */}
               <UpdateBanners />
               <SetupBanner />
-              <PasswordRiskWarning />
-              <MaintenanceBanner />
+              <PasswordRiskWarning>
+                <MaintenanceBanner />
 
-              {/* Main content — the matched route's shell (components/PageShell.jsx)
-                  renders <main>, so the shell is declared where the route is. */}
-              <Outlet />
+                {/* Main content — the matched route's shell (components/PageShell.jsx)
+                    renders <main>, so the shell is declared where the route is. */}
+                <Outlet />
+              </PasswordRiskWarning>
             </div>
             {/* Cmd+K search overlay — thin hotkey gate loads CmdKSearch on first trigger */}
             <ActionActivityBar />
