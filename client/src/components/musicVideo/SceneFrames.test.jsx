@@ -15,6 +15,24 @@ const scene = { sceneId: 's1', referenceImageId: 'start.png', endImageId: 'end.p
 beforeEach(() => localStorage.clear());
 const frames = (props) => render(<SceneFrames scene={scene} index={0} endFrames onEditLocal={vi.fn()} onSave={vi.fn()} {...props} />);
 
+it('wires imports to their frame slots and lets an empty end frame come from the next shot', () => {
+  const onImportTake = vi.fn();
+  const onEndFromNext = vi.fn();
+  const shot = { ...scene, endImageId: null };
+  frames({ scene: shot, onImportTake, onEndFromNext, nextHasFrame: true });
+
+  fireEvent.click(screen.getByRole('button', { name: 'Import take' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Import end frame take' }));
+  expect(onImportTake.mock.calls).toEqual([[shot, 'image'], [shot, 'endImage']]);
+  fireEvent.click(screen.getByRole('button', { name: 'From next shot' }));
+  expect(onEndFromNext).toHaveBeenCalledWith(shot);
+});
+
+it('disables importing from the next shot without a frame to copy', () => {
+  frames({ onEndFromNext: vi.fn(), nextHasFrame: false });
+  expect(screen.getByRole('button', { name: 'From next shot' }).disabled).toBe(true);
+});
+
 // Catches refining the selection instead of the clicked candidate, or selecting it as a side effect.
 it.each(['image', 'endImage'])('refines an unselected %s take with optional shot references', async (kind) => {
   const onGenerate = vi.fn();

@@ -35,8 +35,8 @@ export default function SceneFrames({
   project, castMedia, onReloadCastMedia, greyboxPlaces, greyboxSaving, onGreyboxSaving, motionGuide, scene, index, referenceTarget,
   endFrames: endFramesAllowed, endFrameToggle, plainStill, generatingFrame, generatingEndFrame,
   onGenerateFrame, onGenerateEndFrame, onImageTargetChange, onEditLocal, onSave, onOpenPreview, shown = true,
-  takeBusy, pendingTakes, onSelectTake, onReviewTake, onSwap, onImportTake, onContinueFromPrevious,
-  previousHasClip, onSwapFrames, assetMarks, onMarkTake, onMoveTake, onCheckTake, checkingTakes, onApplyCameos,
+  takeBusy, pendingTakes, onSelectTake, onReviewTake, onSwap, onImportTake, onContinueFromPrevious, onEndFromNext,
+  previousHasClip, nextHasFrame, onSwapFrames, assetMarks, onMarkTake, onMoveTake, onCheckTake, checkingTakes, onApplyCameos,
 }) {
   const endFrameOff = endFrameToggle && (plainStill || scene.endFrameOff === true);
   const endFrames = endFramesAllowed && !endFrameOff;
@@ -108,7 +108,7 @@ export default function SceneFrames({
     },
     takes: {
       busy: takeBusy, pendingTakes, onSelectTake, onReviewTake, onSwap, onImportTake,
-      onContinueFromPrevious, previousHasClip, keepStillAsEnd, setKeepStillAsEnd,
+      onContinueFromPrevious, previousHasClip, onEndFromNext, nextHasFrame, keepStillAsEnd, setKeepStillAsEnd,
       assetMarks, onMarkTake, onCheckTake, checkingTakes, onMoveTake,
     },
   };

@@ -222,10 +222,21 @@ describe('board edit replies carry what a reload would show', () => {
   // revisions, which no single edit result can describe.
   it('starting a shot from a frame is one write whose edit folds into the reloaded board', async () => {
     const before = await read();
-    const { scene, edit } = await boardEdits.startSceneFromFrame(project.id, 'b', { imageId: 'spare.png', prompt: 'Out-frame of the previous shot', keepStillAsEnd: true });
+    const { scene, edit } = await boardEdits.useSceneHandoffFrame(project.id, 'b', { imageId: 'spare.png', prompt: 'Out-frame of the previous shot', keepStillAsEnd: true });
     expect(scene).toMatchObject({ sceneId: 'b', referenceImageId: 'spare.png', endImageId: 'b.png' });
     expect(edit.baseUpdatedAt).toBe(before.updatedAt);
     expect(applyMusicVideoEdit(before, edit)).toEqual(await read());
+  });
+
+  it('selects the next shot’s start as the current shot’s end while keeping its existing takes', async () => {
+    await request(app).patch(`${base()}/scenes/c`).send({ videoHistoryId: null });
+    await request(app).post(`${base()}/scenes/b/takes`).send({ kind: 'endImage', assetId: 'spare.png', source: 'imported' });
+
+    const { reply } = await expectReloadParity(() => request(app).post(`${base()}/scenes/b/end-from-next`));
+    expect(reply.frame).toEqual({ imageId: 'c.png', atSec: null, fromSceneId: 'c' });
+    expect(reply.scene).toMatchObject({ sceneId: 'b', referenceImageId: 'b.png', endImageId: 'c.png' });
+    expect(reply.scene.takes.filter((take) => take.kind === 'endImage').map((take) => take.assetId)).toEqual(['spare.png', 'c.png']);
+    expect((await request(app).post(`${base()}/scenes/c/end-from-next`)).status).toBe(409);
   });
 
   it('the change broadcast names the tab that asked, and only that one', async () => {

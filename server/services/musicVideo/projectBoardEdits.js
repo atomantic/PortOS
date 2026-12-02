@@ -340,16 +340,16 @@ export async function appendSceneTakes(id, sceneId, inputs) {
 }
 
 /**
- * Start a shot from a frame: the frame becomes a take and the shot's start frame; with `keepStillAsEnd`
+ * Use a handoff as a shot’s selected frame take. With `keepStillAsEnd`
  * its current start frame becomes its end frame (continue from previous). One write, so the reply's edit
  * result covers the whole change. Answers `{ scene, edit }`.
  */
-export async function startSceneFromFrame(id, sceneId, { imageId, prompt, keepStillAsEnd = false }) {
+export async function useSceneHandoffFrame(id, sceneId, { imageId, prompt, kind = 'image', keepStillAsEnd = false }) {
   const { outcome, edit } = await editWrite(id, (current) => {
     const scene = current.scenes?.find(entry => entry.sceneId === sceneId);
     const plannedStill = keepStillAsEnd && scene?.referenceImageId && scene.referenceImageId !== imageId ? scene.referenceImageId : null;
     let result = appendTakes(current, sceneId, [
-      { kind: 'image', assetId: imageId, source: 'generated', provider: 'portos', prompt },
+      { kind, assetId: imageId, source: 'generated', provider: 'portos', prompt },
       ...(plannedStill ? [{ kind: 'endImage', assetId: plannedStill, source: 'imported', provider: 'portos' }] : []),
     ]);
     for (const take of result.appended) result = { ...selectTake(result.project, sceneId, take.takeId), appended: result.appended };

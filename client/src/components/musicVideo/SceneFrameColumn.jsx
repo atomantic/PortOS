@@ -1,5 +1,5 @@
 import MediaImage from '../MediaImage.jsx';
-import { Activity, Image as ImageIcon, ImagePlus, PencilLine, Shuffle, SkipForward, Wand2, X } from '../icons';
+import { Activity, Image as ImageIcon, ImagePlus, PencilLine, Shuffle, SkipBack, SkipForward, Wand2, X } from '../icons';
 import { castLookForTake } from '../../../../server/lib/musicVideo/musicVideoCastLook.js';
 import BlurCommitTextarea from '../ui/BlurCommitTextarea.jsx';
 import InfoTooltip from '../ui/InfoTooltip';
@@ -132,13 +132,14 @@ function FrameRenderActions({
 }
 
 function FrameSourceActions({ start, scene, index, id, takes, onEditLocal, onSave }) {
-  const { onImportTake, onContinueFromPrevious, previousHasClip, keepStillAsEnd, setKeepStillAsEnd, busy: takeBusy } = takes;
+  const { onImportTake, onContinueFromPrevious, previousHasClip, onEndFromNext, nextHasFrame, keepStillAsEnd, setKeepStillAsEnd, busy: takeBusy } = takes;
   return (
     <>
-      {(start ? onImportTake || onContinueFromPrevious : scene.endImageId) && (
+      {(onImportTake || (start ? onContinueFromPrevious : onEndFromNext || scene.endImageId)) && (
         <div className="flex flex-wrap gap-2">
-          {start && onImportTake && (
-            <button type="button" onClick={() => onImportTake(scene)} disabled={takeBusy} className={SECONDARY_BUTTON}
+          {onImportTake && (
+            <button type="button" onClick={() => onImportTake(scene, start ? 'image' : 'endImage')} disabled={takeBusy} className={SECONDARY_BUTTON}
+              aria-label={start ? undefined : 'Import end frame take'}
               title="Add a frame from the gallery or an upload (e.g. made in an external tool) as a take">
               <ImagePlus size={14} /> Import take
             </button>
@@ -148,6 +149,12 @@ function FrameSourceActions({ start, scene, index, id, takes, onEditLocal, onSav
               disabled={takeBusy || !previousHasClip} className={SECONDARY_BUTTON}
               title={previousHasClip ? 'Start this shot from the last frame the previous shot shows in the cut' : 'The previous shot needs a clip or still first'}>
               <SkipForward size={14} /> From previous shot
+            </button>
+          )}
+          {!start && onEndFromNext && (
+            <button type="button" onClick={() => onEndFromNext(scene)} disabled={takeBusy || !nextHasFrame} className={SECONDARY_BUTTON}
+              title={nextHasFrame ? 'End this shot on the first frame the next shot shows in the cut' : 'There is no next shot with a clip or still'}>
+              <SkipBack size={14} /> From next shot
             </button>
           )}
           {!start && scene.endImageId && (
