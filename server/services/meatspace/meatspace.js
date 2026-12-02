@@ -417,11 +417,14 @@ export async function getLEV() {
   ]);
 
   const migrated = await migrateBirthDateFromGoals(config);
+  const { birthDate } = migrated;
+  if (typeof birthDate !== 'string' || Number.isNaN(Date.parse(birthDate))) return null;
+
   const genomeAdjusted = longevity?.lifeExpectancy?.adjusted ?? SSA_BASELINE;
   const lifestyleAdj = computeLifestyleAdjustment(migrated.lifestyle);
   const totalLE = genomeAdjusted + lifestyleAdj;
 
-  return computeLEV(migrated.birthDate, totalLE);
+  return computeLEV(birthDate, totalLE);
 }
 
 export async function getOverview() {
