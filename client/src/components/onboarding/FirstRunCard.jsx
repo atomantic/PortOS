@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useContext, useEffect, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from '../../lib/router/index.js';
 import {
   ArrowRight, Brain, Clapperboard, ListChecks, Monitor, Sparkles, X,
 } from '../icons';
 import Modal from '../ui/Modal.jsx';
+import { PasswordRiskBlocksWelcome } from '../PasswordRiskWarning.jsx';
 import socket from '../../services/socket.js';
 import GettingStarted from './GettingStarted.jsx';
-import { acknowledgeGettingStarted, presentGettingStarted } from '../../services/apiAppShell.js';
+import { acknowledgeGettingStarted, getGettingStarted, presentGettingStarted } from '../../services/apiAppShell.js';
 import toast from '../ui/Toast';
 import useEscapeKey from '../../hooks/useEscapeKey.js';
 import {
@@ -202,23 +203,34 @@ export function MissionCard() {
 }
 
 function DashboardGuide() {
+  const passwordRisk = useContext(PasswordRiskBlocksWelcome);
+  const [welcomeAvailable, setWelcomeAvailable] = useState(false);
   const [offer, setOffer] = useState(null);
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    let active = true;
+    if (passwordRisk === null || offer) return;
     const controller = new AbortController();
     const options = { silent: true, hostControlOptional: true, signal: controller.signal };
     async function discover() {
+      if (passwordRisk) {
+        // Show the button without reserving the welcome while the user might
+        // leave the dashboard to set a password.
+        const { welcome } = await getGettingStarted(true, options);
+        if (!controller.signal.aborted) setWelcomeAvailable(welcome);
+        return;
+      }
       const presentation = await presentGettingStarted({}, options);
-      if (!active || (!presentation.welcome && !presentation.suggestions.length)) return;
+      if (controller.signal.aborted) return;
+      setWelcomeAvailable(false);
+      if (!presentation.welcome && !presentation.suggestions.length) return;
       setOffer(presentation);
       setOpen(presentation.welcome);
     }
     // Unavailable observations stay out of dashboard suggestions. The permanent
     // Setup page owns the retry and error UI.
     discover().catch(() => {});
-    return () => { active = false; controller.abort(); };
-  }, []);
+    return () => controller.abort();
+  }, [offer, passwordRisk]);
   const presentationId = offer?.presentationId;
   useEffect(() => {
     if (presentationId) acknowledgeGettingStarted(presentationId, { silent: true }).catch(() => {});
@@ -238,20 +250,19 @@ function DashboardGuide() {
       return suggestions.length === current.suggestions.length ? current : { ...current, suggestions };
     });
   }, []);
-  if (!offer) return null;
-  const count = offer.suggestions.length;
-  if (!open && !offer.welcome && !count) return null;
+  const welcome = offer?.welcome || welcomeAvailable;
+  const count = offer?.suggestions.length ?? 0;
+  if (!open && !welcome && !count) return null;
   return <section aria-label="Setup options" className="rounded-xl border border-port-border p-3">
     <button type="button" className="min-h-[44px] rounded border border-port-border px-3 hover:border-port-accent"
-      onClick={() => setOpen(true)}>{offer.welcome ? 'Getting started' : `${count} new setup ${count === 1 ? 'option' : 'options'}`}</button>
-    <Modal open={open} onClose={() => setOpen(false)} ariaLabelledBy="welcome-setup-title" size="lg">
-      <div className="max-h-[85dvh] space-y-4 overflow-y-auto p-4">
-        <header className="flex items-center justify-between gap-2">
-          <h2 id="welcome-setup-title" className="text-lg font-semibold">Getting started</h2>
-          <button type="button" className="min-h-[44px] rounded border border-port-border px-3 hover:border-port-accent" onClick={() => setOpen(false)}>Close</button>
-        </header>
-        <GettingStarted compact onRecipes={reconcile} />
-      </div>
+      onClick={() => { if (offer) setOpen(true); }}>{welcome ? 'Getting started' : `${count} new setup ${count === 1 ? 'option' : 'options'}`}</button>
+    <Modal open={Boolean(offer) && open && passwordRisk === false} onClose={() => setOpen(false)} ariaLabelledBy="welcome-setup-title" size="lg"
+      panelClassName="port-opaque-surface bg-port-card border border-port-border rounded-lg p-4 space-y-4">
+      <header className="flex items-center justify-between gap-2">
+        <h2 id="welcome-setup-title" className="text-lg font-semibold">Getting started</h2>
+        <button type="button" className="min-h-[44px] rounded border border-port-border px-3 hover:border-port-accent" onClick={() => setOpen(false)}>Close</button>
+      </header>
+      <GettingStarted compact onRecipes={reconcile} />
     </Modal>
   </section>;
 }

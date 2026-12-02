@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Link, MemoryRouter } from '../lib/router/index.js';
 import PasswordRiskWarning from './PasswordRiskWarning.jsx';
+import Drawer from './Drawer.jsx';
 import { getAuthStatus, getPasswordRiskStatus } from '../services/apiAuth.js';
 import socket from '../services/socket.js';
 
@@ -54,6 +55,30 @@ describe('password risk warning', () => {
     getPasswordRiskStatus.mockResolvedValue({ enabled: false, revision: 'initial', acknowledgementRequired: false });
     renderWarning();
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('keeps keyboard ownership when a route drawer opens behind it', async () => {
+    const closeDrawer = vi.fn();
+    const shell = open => (
+      <MemoryRouter>
+        <PasswordRiskWarning>
+          <Drawer open={open} title="Route drawer" onClose={closeDrawer} />
+        </PasswordRiskWarning>
+      </MemoryRouter>
+    );
+    const { rerender } = render(shell(false));
+    const checkbox = await screen.findByRole('checkbox');
+    expect(checkbox).toHaveFocus();
+    rerender(shell(true));
+    expect(checkbox).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(closeDrawer).not.toHaveBeenCalled();
+
+    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole('button', { name: 'Accept risk and dismiss' }));
+    expect(screen.getByRole('button', { name: 'Close settings' })).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(closeDrawer).toHaveBeenCalledOnce();
   });
 
   it('invalidates an offline browser acknowledgement when the password revision changes', async () => {
