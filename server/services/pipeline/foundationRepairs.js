@@ -383,6 +383,12 @@ async function runFoundationRepair(series, issues, dimension, finding, character
   throw new Error(`foundation craft repair failed its storage contract after ${CRAFT_REPAIR_MAX_ATTEMPTS} attempts: ${violations.join('; ')}`);
 }
 
+function recordRepairWrite(onRepairWrite, kind, prior, saved, fields) {
+  if (!onRepairWrite || !prior) return;
+  const pick = (record) => Object.fromEntries(fields.map((field) => [field, record[field]]));
+  onRepairWrite(kind, { id: prior.id, before: pick(prior), written: pick(saved) });
+}
+
 export async function repairCharacters(series, issues, universe, finding, options) {
   const seriesRoster = seriesFoundationCharacters(universe?.characters, series, issues);
   const repairable = seriesRoster.filter((character) => character?.locked !== true);
@@ -477,7 +483,8 @@ export async function repairCharacters(series, issues, universe, finding, option
   const updatedFields = new Set();
   let charactersApplied = false;
   const addedCharacters = [];
-  await updateUniverse(universe.id, (latest) => {
+  let priorUniverse;
+  const writtenUniverse = await updateUniverse(universe.id, (latest) => {
     const latestCharacters = Array.isArray(latest?.characters) ? latest.characters : [];
     for (const [id, original] of overflowOriginals) {
       if (JSON.stringify(latestCharacters.find((character) => character.id === id)) !== JSON.stringify(original)) {
@@ -535,8 +542,11 @@ export async function repairCharacters(series, issues, universe, finding, option
     }
     if (!changed) return null;
     charactersApplied = true;
+    priorUniverse = latest;
     return { characters };
   });
+
+  recordRepairWrite(options.onRepairWrite, 'universe', priorUniverse, writtenUniverse, ['characters']);
 
   const characterIdByName = new Map([
     ...(Array.isArray(universe?.characters) ? universe.characters : []),
@@ -552,45 +562,48 @@ export async function repairCharacters(series, issues, universe, finding, option
       || addedCharacters.some((character) => character.id === arc.characterId));
   let arcsApplied = false;
   if (proposedArcs.length > 0) {
-    const latestSeries = await getSeries(series.id);
-    const existingArcByKey = new Map((latestSeries.characterArcs || []).flatMap((arc) => [
-      arc?.characterId ? [arc.characterId, arc] : null,
-      arc?.characterName ? [`name:${arc.characterName.trim().toLowerCase()}`, arc] : null,
-    ].filter(Boolean)));
-    // Character repairs after the macro arc may deepen motivation, arc type,
-    // and start/end states, but transition beats are plot events. Letting this
-    // editor add or move them silently creates an arc-ledger event that no
-    // episode synopsis stages; the next judge then (correctly) penalizes the
-    // structure for a contradiction the previous repair just invented. Keep
-    // existing authored transitions unchanged in post-arc reconciliation and leave
-    // missing scene placement to the structure owner (`resolveVerifyIssues`).
-    const boundedProposedArcs = options.phase === 'post-arc reconciliation'
-      ? proposedArcs.map((arc) => {
-        const existing = existingArcByKey.get(arc.characterId)
-          || existingArcByKey.get(`name:${String(arc.characterName || '').trim().toLowerCase()}`);
-        return existing
-          ? { ...arc, transitions: Array.isArray(existing.transitions) ? existing.transitions : [] }
-          : arc;
-      })
-      : proposedArcs;
-    // A legacy name-only arc and a newly canon-linked arc otherwise have
-    // different sanitizer keys and survive as duplicates. Remove every prior
-    // identity the proposal replaces, then rely on last-write-wins within the
-    // proposal itself. This preserves untouched arcs while upgrading the
-    // authored character to its stable canon id.
-    const replacementKeys = new Set(boundedProposedArcs.flatMap((arc) => [
-      arc.characterId || '',
-      arc.characterName ? `name:${arc.characterName.trim().toLowerCase()}` : '',
-    ]).filter(Boolean));
-    const untouchedArcs = (latestSeries.characterArcs || []).filter((arc) => (
-      !replacementKeys.has(arc?.characterId || '')
-      && !replacementKeys.has(arc?.characterName ? `name:${arc.characterName.trim().toLowerCase()}` : '')
-    ));
-    const mergedArcs = sanitizeCharacterArcList([...untouchedArcs, ...boundedProposedArcs]);
-    if (JSON.stringify(mergedArcs) !== JSON.stringify(latestSeries.characterArcs || [])) {
-      await updateSeries(series.id, { characterArcs: mergedArcs });
+    let priorSeries;
+    const writtenSeries = await updateSeries(series.id, (latestSeries) => {
+      const existingArcByKey = new Map((latestSeries.characterArcs || []).flatMap((arc) => [
+        arc?.characterId ? [arc.characterId, arc] : null,
+        arc?.characterName ? [`name:${arc.characterName.trim().toLowerCase()}`, arc] : null,
+      ].filter(Boolean)));
+      // Character repairs after the macro arc may deepen motivation, arc type,
+      // and start/end states, but transition beats are plot events. Letting this
+      // editor add or move them silently creates an arc-ledger event that no
+      // episode synopsis stages; the next judge then (correctly) penalizes the
+      // structure for a contradiction the previous repair just invented. Keep
+      // existing authored transitions unchanged in post-arc reconciliation and leave
+      // missing scene placement to the structure owner (`resolveVerifyIssues`).
+      const boundedProposedArcs = options.phase === 'post-arc reconciliation'
+        ? proposedArcs.map((arc) => {
+          const existing = existingArcByKey.get(arc.characterId)
+            || existingArcByKey.get(`name:${String(arc.characterName || '').trim().toLowerCase()}`);
+          return existing
+            ? { ...arc, transitions: Array.isArray(existing.transitions) ? existing.transitions : [] }
+            : arc;
+        })
+        : proposedArcs;
+      // A legacy name-only arc and a newly canon-linked arc otherwise have
+      // different sanitizer keys and survive as duplicates. Remove every prior
+      // identity the proposal replaces, then rely on last-write-wins within the
+      // proposal itself. This preserves untouched arcs while upgrading the
+      // authored character to its stable canon id.
+      const replacementKeys = new Set(boundedProposedArcs.flatMap((arc) => [
+        arc.characterId || '',
+        arc.characterName ? `name:${arc.characterName.trim().toLowerCase()}` : '',
+      ]).filter(Boolean));
+      const untouchedArcs = (latestSeries.characterArcs || []).filter((arc) => (
+        !replacementKeys.has(arc?.characterId || '')
+        && !replacementKeys.has(arc?.characterName ? `name:${arc.characterName.trim().toLowerCase()}` : '')
+      ));
+      const mergedArcs = sanitizeCharacterArcList([...untouchedArcs, ...boundedProposedArcs]);
+      if (JSON.stringify(mergedArcs) === JSON.stringify(latestSeries.characterArcs || [])) return null;
+      priorSeries = latestSeries;
       arcsApplied = true;
-    }
+      return { characterArcs: mergedArcs };
+    });
+    recordRepairWrite(options.onRepairWrite, 'series', priorSeries, writtenSeries, ['characterArcs']);
   }
 
   const applied = charactersApplied || arcsApplied;
@@ -665,37 +678,43 @@ export async function establishCharacterFoundation(seriesId, {
 
 export async function repairCraft(series, issues, finding, options) {
   const proposal = await runFoundationRepair(series, issues, 'craft', finding, [], options);
-  const latestSeries = await getSeries(series.id);
-  const rawGuide = proposal.styleGuide && typeof proposal.styleGuide === 'object'
-    ? proposal.styleGuide
-    : null;
-  const existingGuide = latestSeries.styleGuide || {};
-  const mergedGuide = rawGuide
-    ? sanitizeStyleGuide({
-      ...existingGuide,
-      ...rawGuide,
-      conventions: rawGuide.conventions && typeof rawGuide.conventions === 'object'
-        ? { ...(existingGuide.conventions || {}), ...rawGuide.conventions }
-        : existingGuide.conventions,
-      voiceExemplars: Array.isArray(rawGuide.voiceExemplars) && rawGuide.voiceExemplars.length > 0
-        ? rawGuide.voiceExemplars
-        : existingGuide.voiceExemplars,
-      voiceAntiExemplars: Array.isArray(rawGuide.voiceAntiExemplars) && rawGuide.voiceAntiExemplars.length > 0
-        ? rawGuide.voiceAntiExemplars
-        : existingGuide.voiceAntiExemplars,
-    })
-    : latestSeries.styleGuide;
-  const styleNotes = typeof proposal.styleNotes === 'string' && proposal.styleNotes.trim()
-    ? proposal.styleNotes.trim()
-    : latestSeries.styleNotes;
-  const patch = {};
-  if (styleNotes !== latestSeries.styleNotes) patch.styleNotes = styleNotes;
-  if (JSON.stringify(mergedGuide) !== JSON.stringify(latestSeries.styleGuide)) patch.styleGuide = mergedGuide;
-  if (Object.keys(patch).length === 0) {
-    return { applied: false, reason: 'repair model proposed no usable series voice changes' };
-  }
-  await updateSeries(series.id, patch);
-  return { applied: true, updatedFields: Object.keys(patch) };
+  let priorSeries;
+  let fields = [];
+  const writtenSeries = await updateSeries(series.id, (latestSeries) => {
+    const rawGuide = proposal.styleGuide && typeof proposal.styleGuide === 'object'
+      ? proposal.styleGuide
+      : null;
+    const existingGuide = latestSeries.styleGuide || {};
+    const mergedGuide = rawGuide
+      ? sanitizeStyleGuide({
+        ...existingGuide,
+        ...rawGuide,
+        conventions: rawGuide.conventions && typeof rawGuide.conventions === 'object'
+          ? { ...(existingGuide.conventions || {}), ...rawGuide.conventions }
+          : existingGuide.conventions,
+        voiceExemplars: Array.isArray(rawGuide.voiceExemplars) && rawGuide.voiceExemplars.length > 0
+          ? rawGuide.voiceExemplars
+          : existingGuide.voiceExemplars,
+        voiceAntiExemplars: Array.isArray(rawGuide.voiceAntiExemplars) && rawGuide.voiceAntiExemplars.length > 0
+          ? rawGuide.voiceAntiExemplars
+          : existingGuide.voiceAntiExemplars,
+      })
+      : latestSeries.styleGuide;
+    const styleNotes = typeof proposal.styleNotes === 'string' && proposal.styleNotes.trim()
+      ? proposal.styleNotes.trim()
+      : latestSeries.styleNotes;
+    const patch = {};
+    if (styleNotes !== latestSeries.styleNotes) patch.styleNotes = styleNotes;
+    if (JSON.stringify(mergedGuide) !== JSON.stringify(latestSeries.styleGuide)) patch.styleGuide = mergedGuide;
+    fields = Object.keys(patch);
+    if (!fields.length) return null;
+    priorSeries = latestSeries;
+    return patch;
+  });
+  recordRepairWrite(options.onRepairWrite, 'series', priorSeries, writtenSeries, fields);
+  return fields.length
+    ? { applied: true, updatedFields: fields }
+    : { applied: false, reason: 'repair model proposed no usable series voice changes' };
 }
 
 // Refine the universe world bible (worldbuilding dimension) through the
@@ -704,7 +723,7 @@ export async function repairCraft(series, issues, finding, options) {
 // no-clobber) — then persist through updateUniverse (serialized write queue).
 // Mirrors storyBuilder.js's `universeAesthetic` step. Returns false when there's
 // no universe to refine.
-export async function refineWorld(universeId, { providerId, model, effort, onRunCreated, onRunSettled, finding = {} }) {
+export async function refineWorld(universeId, { providerId, model, effort, onRunCreated, onRunSettled, onRepairWrite, finding = {} }) {
   if (!universeId) return { applied: false, reason: 'no linked universe' };
   const universe = await getUniverse(universeId).catch(() => null);
   if (!universe) return { applied: false, reason: 'universe not found' };
@@ -731,8 +750,9 @@ export async function refineWorld(universeId, { providerId, model, effort, onRun
   // meant to echo locked fields unchanged, but a bad LLM echo (or a lock set
   // DURING the LLM round-trip) must never overwrite human-locked canon. The
   // gate's whole contract is "locked entries are constraints, not fix targets."
-  let wrote = false;
-  await updateUniverse(universeId, (latest) => {
+  let priorUniverse;
+  let fields = [];
+  const writtenUniverse = await updateUniverse(universeId, (latest) => {
     const locked = latest?.locked || {};
     const patch = {};
     // Only write a scalar the LLM actually authored: expandWorldTemplate returns
@@ -750,13 +770,15 @@ export async function refineWorld(universeId, { providerId, model, effort, onRun
     // write influences when NEITHER sublist is locked.
     const influencesLocked = locked.influencesEmbrace === true || locked.influencesAvoid === true;
     if (!influencesLocked && expanded.influences && typeof expanded.influences === 'object') patch.influences = expanded.influences;
-    if (!Object.keys(patch).length) return null; // all locked or nothing authored → no-op
-    wrote = true;
+    fields = Object.keys(patch);
+    if (!fields.length) return null;
+    priorUniverse = latest;
     return patch;
-  });
-  // `wrote === false` means every refinable field is locked — report it so the
+  }, { touchesCanon: false });
+  recordRepairWrite(onRepairWrite, 'universe', priorUniverse, writtenUniverse, fields);
+  // Without a written field, report the no-op so the
   // gate pauses 'inapplicable' for human review instead of silently no-op-ing.
-  if (!wrote) return { applied: false, reason: 'every refinable world field is locked' };
+  if (!fields.length) return { applied: false, reason: 'every refinable world field is locked' };
   // A repair that landed against a field already at its storage ceiling had to
   // consolidate existing prose to make room. Say so on the fix frame: when the
   // gate later pauses on non-convergence, "the premise is full" is the fact that

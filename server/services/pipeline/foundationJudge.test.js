@@ -88,12 +88,20 @@ const {
   __testing,
 } = await import('./foundationJudge.js');
 
+let seriesPatchWritten;
+
 const dims = (scores = {}) => Object.fromEntries(
   FOUNDATION_DIMENSIONS.map((k) => [k, { score: scores[k] ?? 6, gap: `gap ${k}`, fix: `fix ${k}` }]),
 );
 
 beforeEach(() => {
   vi.clearAllMocks();
+  seriesPatchWritten = null;
+  seriesSvc.updateSeries.mockImplementation(async (id, patchOrMutator) => {
+    const current = await seriesSvc.getSeries(id);
+    seriesPatchWritten = typeof patchOrMutator === 'function' ? patchOrMutator(current) : patchOrMutator;
+    return { ...current, ...seriesPatchWritten };
+  });
   fileUtils.tryReadFile.mockResolvedValue(null);
   stageRunner.resolveStageContext.mockResolvedValue({ contextWindow: 200_000 });
   stageRunner.resolveJudgeForStage.mockResolvedValue({ provider: { id: 'judge-x' }, model: 'jm-heavy' });
@@ -1467,6 +1475,7 @@ describe('applyFoundationFix — dimension → owning-service routing table', ()
     // whoever wrote it (#4135).
     expect(arcPlanner.restoreArcState).toHaveBeenCalledWith('ser-1', bestCandidate, {
       episodeEdits: [wrote('iss-regressed')],
+      seriesWrites: [],
     });
     expect(arcPlanner.restoreArcState).not.toHaveBeenCalledWith('ser-1', original, expect.anything());
     expect(r).toMatchObject({
@@ -1515,7 +1524,7 @@ describe('applyFoundationFix — dimension → owning-service routing table', ()
       onRunCreated: vi.fn(),
     });
 
-    expect(arcPlanner.restoreArcState).toHaveBeenCalledWith('ser-1', lowerCheckpoint, { episodeEdits: [] });
+    expect(arcPlanner.restoreArcState).toHaveBeenCalledWith('ser-1', lowerCheckpoint, { episodeEdits: [], seriesWrites: [] });
     expect(r).toMatchObject({
       dimension: 'structure', applied: true, partial: true,
       acceptedRunIds: ['structure-broad', 'structure-lower-severity'],
@@ -1551,6 +1560,7 @@ describe('applyFoundationFix — dimension → owning-service routing table', ()
     // resolve plus every correction pass, and nothing outside them (#4135).
     expect(arcPlanner.restoreArcState).toHaveBeenCalledWith('ser-1', snapshot, {
       episodeEdits: [wrote('iss-1'), wrote('iss-2'), wrote('iss-3'), wrote('iss-4')],
+      seriesWrites: [],
     });
     expect(r).toMatchObject({ dimension: 'structure', applied: false, actions: 8 });
     expect(r.reason).toMatch(/reverted to the pre-repair plan/);
@@ -1568,7 +1578,7 @@ describe('applyFoundationFix — dimension → owning-service routing table', ()
     })).rejects.toThrow('judge provider unavailable');
 
     // Even the provider-failure bail-out undoes only the resolve's own writes.
-    expect(arcPlanner.restoreArcState).toHaveBeenCalledWith('ser-1', snapshot, { episodeEdits: [wrote] });
+    expect(arcPlanner.restoreArcState).toHaveBeenCalledWith('ser-1', snapshot, { episodeEdits: [wrote], seriesWrites: [] });
   });
 
   it('routes character → judge-directed core-cast and character-arc repair', async () => {
@@ -1586,7 +1596,7 @@ describe('applyFoundationFix — dimension → owning-service routing table', ()
       dimension: 'character',
       phase: 'post-arc reconciliation',
     }), expect.any(Object));
-    expect(seriesSvc.updateSeries).toHaveBeenCalledWith('ser-1', expect.objectContaining({ characterArcs: expect.any(Array) }));
+    expect(seriesPatchWritten).toMatchObject({ characterArcs: expect.any(Array) });
     expect(r).toMatchObject({ dimension: 'character', applied: true, characterArcsUpdated: true });
   });
 
@@ -1658,7 +1668,7 @@ describe('applyFoundationFix — dimension → owning-service routing table', ()
       finding: { gap: 'too agreeable', fix: 'retain a principled opponent' },
     });
 
-    const patch = seriesSvc.updateSeries.mock.calls.at(-1)[1];
+    const patch = seriesPatchWritten;
     expect(patch.characterArcs[0]).toMatchObject({ endState: 'still opposed to the lead' });
     expect(patch.characterArcs[0].transitions).toEqual([
       expect.objectContaining(existingTransition),
@@ -1740,7 +1750,7 @@ describe('applyFoundationFix — dimension → owning-service routing table', ()
     });
     const r = await applyFoundationFix('ser-1', 'character', { finding: { gap: 'missing foil', fix: 'add the required foil' } });
     expect(r).toMatchObject({ dimension: 'character', applied: true, charactersAdded: 1, characterArcsUpdated: true });
-    const seriesPatch = seriesSvc.updateSeries.mock.calls.at(-1)[1];
+    const seriesPatch = seriesPatchWritten;
     expect(seriesPatch.characterArcs).toHaveLength(1);
     expect(seriesPatch.characterArcs[0]).toMatchObject({ characterName: 'The Foil' });
     expect(seriesPatch.characterArcs[0].characterId).toMatch(/^chr-/);
@@ -1776,7 +1786,7 @@ describe('applyFoundationFix — dimension → owning-service routing table', ()
     expect(stageRunner.runStagedLLM).toHaveBeenCalledWith('pipeline-character-foundation', expect.objectContaining({
       phase: 'pre-arc character foundation',
     }), expect.objectContaining({ providerDefault: 'codex', modelDefault: 'gpt-x', effortDefault: 'high' }));
-    expect(seriesSvc.updateSeries.mock.calls.at(-1)[1].characterArcs[0].transitions).toEqual([
+    expect(seriesPatchWritten.characterArcs[0].transitions).toEqual([
       expect.objectContaining({ kind: 'decision', atIssue: 2, label: 'asks for help' }),
     ]);
   });
@@ -1871,10 +1881,10 @@ describe('applyFoundationFix — dimension → owning-service routing table', ()
     });
     const r = await applyFoundationFix('ser-1', 'craft', { finding: { gap: 'generic voice', fix: 'add tuning forks' } });
     expect(universeBuilderExpand.expandWorldTemplate).not.toHaveBeenCalled();
-    expect(seriesSvc.updateSeries).toHaveBeenCalledWith('ser-1', expect.objectContaining({
+    expect(seriesPatchWritten).toMatchObject({
       styleNotes: expect.stringContaining('Close third-person'),
       styleGuide: expect.objectContaining({ voiceExemplars: expect.any(Array) }),
-    }));
+    });
     expect(r).toMatchObject({ dimension: 'craft', applied: true });
   });
 
@@ -1905,11 +1915,11 @@ describe('applyFoundationFix — dimension → owning-service routing table', ()
     const retryFinding = JSON.parse(stageRunner.runStagedLLM.mock.calls[1][1].foundationFindingJson);
     expect(firstFinding.hardStorageContract).toMatchObject({ passageMaxChars: 2_000, noteMaxChars: 200 });
     expect(retryFinding.retryReason).toMatch(/exceeds 2000 characters/);
-    expect(seriesSvc.updateSeries).toHaveBeenCalledWith('ser-1', expect.objectContaining({
+    expect(seriesPatchWritten).toMatchObject({
       styleGuide: expect.objectContaining({
         voiceExemplars: [expect.objectContaining({ passage: expect.stringContaining('Captain Example felt') })],
       }),
-    }));
+    });
     expect(r).toMatchObject({ dimension: 'craft', applied: true });
   });
 

@@ -740,6 +740,31 @@ describe('storyBuilder — generate delegation', () => {
 });
 
 describe('storyBuilder — refine delegation', () => {
+  it.each(['generateStep', 'refineStep'])('%s(plotArc) keeps arc fields saved while the model runs', async (step) => {
+    const session = await sb.createStorySession({ title: 'Example series' });
+    await seriesSvc.updateSeries(session.seriesId, {
+      arc: { logline: 'Original pitch', summary: 'Original summary', shape: 'man-in-hole' },
+    });
+    stageRunnerSpy = vi.fn(async () => {
+      await seriesSvc.updateSeries(session.seriesId, (current) => ({ arc: {
+        ...current.arc,
+        shape: 'tragedy',
+        readerMap: { hooks: [{ label: 'Author hook' }] },
+        tickingClock: { enabled: true, label: 'Author countdown' },
+        foreshadowing: [{ label: 'Author clue' }],
+      } }));
+      return { content: { logline: 'Model pitch' }, runId: 'r', providerId: 'p', model: 'm' };
+    });
+
+    await sb[step](session.id, 'plotArc', { feedback: 'Sharpen the pitch.' });
+    expect((await seriesSvc.getSeries(session.seriesId)).arc).toMatchObject({
+      logline: 'Model pitch', summary: 'Original summary', shape: 'tragedy',
+      readerMap: { hooks: [expect.objectContaining({ label: 'Author hook' })] },
+      tickingClock: { enabled: true, label: 'Author countdown' },
+      foreshadowing: [expect.objectContaining({ label: 'Author clue' })],
+    });
+  });
+
   it('refineStep(plotArc) preserves a brief edited while the model is running', async () => {
     const session = await sb.createStorySession({ title: 'The case' });
     await seriesSvc.updateSeries(session.seriesId, { arc: { logline: 'Case', seriesDesign: { mode: 'renewable' } } });
@@ -883,6 +908,29 @@ describe('generateStep backfill (fromDownstream)', () => {
     expect(updated.seasons?.length).toBe(1);
     expect(updated.seasons[0].synopsis).toBe('s1');
     expect(res.runId).toBe('run-x');
+  });
+
+  it('plotArc backfill preserves non-authored arc fields saved during extraction', async () => {
+    const { session } = await makeSessionWithDraftedIssue();
+    stageRunnerSpy = vi.fn(async () => {
+      await seriesSvc.updateSeries(session.seriesId, {
+        arc: {
+          shape: 'icarus',
+          tickingClock: { enabled: true, label: 'Doors close tonight' },
+          readerMap: { hooks: [{ label: 'Why is the station empty?' }] },
+        },
+      });
+      return { content: { logline: 'Backfilled pitch' }, runId: 'r', providerId: 'p', model: 'm' };
+    });
+
+    await sb.generateStep(session.id, 'plotArc', { fromDownstream: true });
+
+    expect((await seriesSvc.getSeries(session.seriesId)).arc).toMatchObject({
+      logline: 'Backfilled pitch',
+      shape: 'icarus',
+      tickingClock: { enabled: true, label: 'Doors close tonight' },
+      readerMap: { hooks: [expect.objectContaining({ label: 'Why is the station empty?' })] },
+    });
   });
 
   it('plotArc forward path still uses pipeline-arc-overview (no fromDownstream)', async () => {

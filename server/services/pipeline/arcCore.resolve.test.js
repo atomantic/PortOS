@@ -108,6 +108,37 @@ describe('arcPlanner — resolveVerifyIssues', () => {
     });
   });
 
+  it('merges repair edits into the arc and volumes saved while the resolver runs', async () => {
+    const series = await setupSeries({ arc: { logline: 'Original pitch', summary: 'Original summary' } });
+    const repaired = await seasonsSvc.createSeason(series.id, { title: 'Opening', synopsis: 'Original synopsis' });
+    const edited = await seasonsSvc.createSeason(series.id, { title: 'Closing' });
+    let added;
+    stageRunnerSpy = vi.fn(async () => {
+      await seasonsSvc.updateSeason(series.id, edited.id, { synopsis: 'Author revised the ending' });
+      added = await seasonsSvc.createSeason(series.id, { title: 'New volume' });
+      await seriesSvc.updateSeries(series.id, { arc: { ...series.arc, summary: 'Author revised the summary' } });
+      await seriesSvc.updateSeasonOnSeries(series.id, repaired.id, () => ({
+        cover: { proofImage: { jobId: 'job-cover', filename: 'volume-cover.png' } },
+      }));
+      return { content: {
+        arc: { logline: 'Repaired pitch', resolves: ['f1'] },
+        seasons: [{ id: repaired.id, synopsis: 'Repaired synopsis', resolves: ['f1'] }],
+      } };
+    });
+
+    await planner.resolveVerifyIssues(series.id, { findings: [{ problem: 'Align the pitch with the opening' }] });
+
+    const saved = await seriesSvc.getSeries(series.id);
+    expect(saved.arc).toMatchObject({ logline: 'Repaired pitch', summary: 'Author revised the summary' });
+    expect(saved.seasons).toEqual([
+      expect.objectContaining({ id: repaired.id, synopsis: 'Repaired synopsis', cover: expect.objectContaining({
+        proofImage: expect.objectContaining({ filename: 'volume-cover.png' }),
+      }) }),
+      expect.objectContaining({ id: edited.id, synopsis: 'Author revised the ending' }),
+      expect.objectContaining({ id: added.id, title: 'New volume' }),
+    ]);
+  });
+
   it('applies exact long-text edits without accepting a wholesale synopsis rewrite', async () => {
     const s = await setupSeries();
     await seriesSvc.updateSeries(s.id, {

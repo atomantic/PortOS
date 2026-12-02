@@ -73,12 +73,13 @@ function arcResolveRetryBudget(record) {
 // accounting, at all three call sites (the round's resolve, the corrective
 // retry, and each isolated single-finding attempt). Open-coding it a third time
 // is how `spineOnly` (#3789) came to need patching into every copy.
-async function resolveArcFindings(seriesId, record, { findings, avoid, spineOnly, isolated = false }) {
+async function resolveArcFindings(seriesId, record, { findings, avoid, spineOnly, isolated = false, onSeriesWrite }) {
   const resolved = await resolveVerifyIssues(seriesId, {
     findings,
     avoid,
     spineOnly,
     isolated,
+    onSeriesWrite,
     ...providerOverrideOpts(record),
     ...seasonPreserveOpts(record),
   });
@@ -242,6 +243,11 @@ async function verifyArcBlocking(seriesId, record, { spineOnly }) {
  * resolve after a successful isolation gets too. Computing it once up front
  * made every attempt repeat the prompt the previous one had just failed with.
  */
+const restoreArcCheckpoint = (seriesId, ledger, snapshot) => restoreArcState(seriesId, snapshot, {
+  episodeEdits: ledger.since(snapshot),
+  seriesWrites: ledger.seriesWritesSince(snapshot),
+});
+
 async function isolateArcFindings(seriesId, record, { scope, round, spineOnly, baseline, bank, ledger, attemptsLeft }) {
   // The last verification that DESCRIBES THE STORE: it advances only on an
   // accepted patch, because a rejected one is rolled straight back to the state
@@ -282,7 +288,7 @@ async function isolateArcFindings(seriesId, record, { scope, round, spineOnly, b
     // and avoid the same finding.
     const avoid = bank.avoid([], blocking());
     const resolved = await resolveArcFindings(seriesId, record, {
-      findings: [target], avoid, spineOnly, isolated: true,
+      findings: [target], avoid, spineOnly, isolated: true, onSeriesWrite: ledger.noteSeriesWrite,
     });
     ledger.note(resolvedEpisodeEdits(resolved));
     // The resolver applied nothing — for an isolated attempt that means the
@@ -313,7 +319,7 @@ async function isolateArcFindings(seriesId, record, { scope, round, spineOnly, b
       // The run is ending mid-attempt, so this patch can never be judged. Put
       // the snapshot back rather than leaving an unverified rewrite in a plan
       // the user is about to be handed.
-      await restoreArcState(seriesId, snapshot, { episodeEdits: ledger.since(snapshot) });
+      await restoreArcCheckpoint(seriesId, ledger, snapshot);
       return { accepted, attempts, verified: standing, outcome: verified.outcome };
     }
     const kept = isIsolatedFixSafe(target, blocking(), verified.blocking);
@@ -333,12 +339,13 @@ async function isolateArcFindings(seriesId, record, { scope, round, spineOnly, b
       // capture the state this patch left behind, not the one before it.
       snapshot = null;
     } else {
-      await restoreArcState(seriesId, snapshot, { episodeEdits: ledger.since(snapshot) });
+      const rollback = await restoreArcCheckpoint(seriesId, ledger, snapshot);
       // The verified consequence of a rewrite the gate just threw away — the
       // same evidence a whole-set rollback banks, at single-finding grain.
       // Without this the pass paid a resolve + a verify to learn something no
       // later attempt (or the round that follows) ever hears about.
       bank.record(discardedSet(verified.blocking));
+      if (rollback.checkpointMatched === false) return { accepted, attempts, mixed: true };
     }
     broadcast(seriesId, {
       type: 'resolve:isolate', scope, round, attempt: attempts,
@@ -401,9 +408,7 @@ async function runArcVerifyRounds(seriesId, record, { spineOnly = false, bank })
   // retained patches a later rewind to an older checkpoint also has to undo.
   const ledger = createArcMutationLedger();
   const takeSnapshot = async () => ledger.hold(await snapshotArcState(seriesId));
-  const restoreTo = (snapshot) => restoreArcState(seriesId, snapshot, {
-    episodeEdits: ledger.since(snapshot),
-  });
+  const restoreTo = (snapshot) => restoreArcCheckpoint(seriesId, ledger, snapshot);
   let convergence = { best: null, sinceBest: 0 };
   let changed = false;
   // Best verified checkpoint seen in this gate, paired with the exact arc /
@@ -479,7 +484,8 @@ async function runArcVerifyRounds(seriesId, record, { spineOnly = false, bank })
       // rewrite nothing ever checks, and would fall out of the loop past every
       // `return` below.
       const roundLeftToVerify = round < maxRounds;
-      const canRetry = retriesLeft > 0 && roundLeftToVerify;
+      const mixed = rollback.checkpointMatched === false;
+      const canRetry = !mixed && retriesLeft > 0 && roundLeftToVerify;
       if (isolationLeft === null) {
         isolationLeft = resolveArcIsolationAttempts(record.options, verified.volumesChecked);
       }
@@ -487,13 +493,15 @@ async function runArcVerifyRounds(seriesId, record, { spineOnly = false, bank })
       // residual and try its findings one at a time (#3780). Only worth its spend
       // on a residual that can actually be taken apart — isolating a lone finding
       // re-issues the exact call the corrective pass just made.
-      const canIsolate = isolationLeft > 0 && roundLeftToVerify && rollbackTarget.blocking.length > 1;
+      const canIsolate = !mixed && isolationLeft > 0 && roundLeftToVerify && rollbackTarget.blocking.length > 1;
       broadcast(seriesId, {
         type: 'resolve:rollback', scope, round,
         before: lastResolve.blocking.length, after: blocking.length,
         best: rollbackTarget.blocking.length,
         reverted: rollback.restored,
         episodesReverted: rollback.episodesRestored,
+        skippedFields: rollback.skippedFields,
+        checkpointMatched: rollback.checkpointMatched,
         retrying: canRetry || canIsolate,
       });
       // Pause is graceful at the verifier transaction boundary: the candidate
@@ -508,6 +516,20 @@ async function runArcVerifyRounds(seriesId, record, { spineOnly = false, bank })
           residual: rollbackTarget.blocking,
           discarded,
         };
+      }
+      if (mixed) {
+        if (!roundLeftToVerify) {
+          return {
+            pause: true,
+            pauseKind: 'regression',
+            reason: 'Rollback preserved concurrent arc edits. Resume to verify the current plan.',
+            discarded,
+          };
+        }
+        lastResolve = null;
+        bestVerified = null;
+        convergence = { best: null, sinceBest: 0 };
+        continue;
       }
       // Corrective pass (#3781): the revert above put the best verified state
       // back, so re-run the resolver against exactly the findings that state
@@ -527,6 +549,7 @@ async function runArcVerifyRounds(seriesId, record, { spineOnly = false, bank })
           findings: rollbackTarget.blocking,
           avoid: bank.avoid(discarded, rollbackTarget.blocking),
           spineOnly,
+          onSeriesWrite: ledger.noteSeriesWrite,
         });
         ledger.note(resolvedEpisodeEdits(retried));
         if (retried?.applied !== false) changed = true;
@@ -557,6 +580,12 @@ async function runArcVerifyRounds(seriesId, record, { spineOnly = false, bank })
         });
         isolationLeft -= isolated.attempts;
         if (isolated.outcome) return isolated.outcome;
+        if (isolated.mixed) {
+          lastResolve = null;
+          bestVerified = null;
+          convergence = { best: null, sinceBest: 0 };
+          continue;
+        }
         if (isolated.accepted > 0) {
           changed = true;
           // Every retained patch was verified on its own, and acceptance forbids
@@ -612,21 +641,23 @@ async function runArcVerifyRounds(seriesId, record, { spineOnly = false, bank })
     // set cannot make the cap/divergence exit undo that verified repair.
     const rewind = async () => {
       if (isNewBest || !bestVerified) return { residual: blocking, discarded: [] };
-      await restoreTo(bestVerified.snapshot);
+      const rollback = await restoreTo(bestVerified.snapshot);
       const discarded = discardedSet(blocking);
       bank.record(discarded);
-      return { residual: bestVerified.blocking, discarded };
+      return rollback.checkpointMatched === false
+        ? { residual: [], discarded, reason: 'Rollback preserved concurrent arc edits. Resume to verify the current plan.' }
+        : { residual: bestVerified.blocking, discarded };
     };
     if (round === maxRounds) {
-      const { residual, discarded } = await rewind();
-      return { pause: true, pauseKind: 'maxRounds', reason: convergencePauseReason('arc', maxRounds, residual.length), residual, discarded };
+      const { residual, discarded, reason } = await rewind();
+      return { pause: true, pauseKind: 'maxRounds', reason: reason || convergencePauseReason('arc', maxRounds, residual.length), residual, discarded };
     }
     // Divergence guard (#1571): if the resolve passes stop reducing blocking
     // findings, bail now rather than burning the remaining rounds + budget.
     convergence = trackConvergence(convergence, blocking.length);
     if (convergence.sinceBest >= DIVERGENCE_PATIENCE) {
-      const { residual, discarded } = await rewind();
-      return { pause: true, pauseKind: 'divergence', reason: divergencePauseReason('arc', residual.length, DIVERGENCE_PATIENCE), residual, discarded };
+      const { residual, discarded, reason } = await rewind();
+      return { pause: true, pauseKind: 'divergence', reason: reason || divergencePauseReason('arc', residual.length, DIVERGENCE_PATIENCE), residual, discarded };
     }
     if (record.cancelRequested) return { canceled: true };
     // resolveVerifyIssues bills another action — recheck the budget so a single
@@ -647,6 +678,7 @@ async function runArcVerifyRounds(seriesId, record, { spineOnly = false, bank })
       findings: blocking,
       avoid: bank.avoid([], blocking),
       spineOnly,
+      onSeriesWrite: ledger.noteSeriesWrite,
     });
     ledger.note(resolvedEpisodeEdits(resolved));
     if (resolved?.applied === false) {
@@ -906,7 +938,10 @@ async function settleFoundationRepair(seriesId, pendingRepair, {
   // Hand back the verdict that scored this checkpoint: the rewind puts its
   // content back, and re-pinning its judgment keeps a resume (or the next
   // read) from re-buying a score the gate is holding.
-  const rollback = await restoreFoundationState(seriesId, pendingRepair.snapshot, { judge: rejectedJudge });
+  const rollback = await restoreFoundationState(seriesId, pendingRepair.snapshot, {
+    judge: rejectedJudge,
+    repairWrites: pendingRepair.repairWrites,
+  });
   const discarded = discardedSet(residualFindings(snap.dimensions));
   // Bank it the moment it is thrown away, not when the next repair reads
   // it — an unverified restore returns below without ever reaching a
@@ -916,9 +951,10 @@ async function settleFoundationRepair(seriesId, pendingRepair, {
     type: 'foundation:rollback', round, dimension,
     targetBefore: beforeTargetScore, targetAfter: afterTargetScore,
     weightedBefore: beforeWeighted, weightedAfter: score,
-    // A verified rewind is also a retryable one; an unverified one stops
-    // the gate below, so this single flag says both.
+    // A partial rewind can continue once the mixed foundation is judged.
     reverted: rollback.restored,
+    skippedFields: rollback.skippedFields,
+    checkpointMatched: rollback.checkpointMatched,
   });
   // An unverified restore is the one unrecoverable case: the foundation is
   // no longer known to match ANY judged state, so another repair would be
@@ -934,17 +970,14 @@ async function settleFoundationRepair(seriesId, pendingRepair, {
       },
     };
   }
-  // The checkpoint is verified back in place, so the foundation is once
-  // again exactly what `rejectedJudge` scored: adopt that verdict for the
-  // rest of this round (no second judge call, nothing billed) and let the
-  // round's stall guard count the rejection before another attempt runs.
+  // Reuse the previous verdict only if it still describes the foundation.
   rejectionByDimension.set(dimension, {
     discarded,
-    rewind: copy.rewind,
+    rewind: rollback.checkpointMatched === false ? 'Reverted the repair where its writes still stood and preserved concurrent edits.' : copy.rewind,
     note: copy.retryNote(afterGap),
   });
   console.log(`↩️ foundation ${dimension} repair reverted — series=${seriesId.slice(0, 12)} round=${round}: ${copy.missed}`);
-  return { restoredJudge: rejectedJudge };
+  return rollback.checkpointMatched === false ? { needsRejudge: true } : { restoredJudge: rejectedJudge };
 }
 
 // Advances `weak.dimension`'s stall history by this round's verdict.
@@ -1024,26 +1057,10 @@ async function runFoundationRounds(seriesId, record, { bank }) {
       ...(rejected ? { discarded: rejected.discarded } : {}),
     };
   };
-  let changed = false;
-  for (let round = 1; round <= maxRounds; round += 1) {
-    if (record.cancelRequested) return { canceled: true };
-    const beforeJudge = await budgetPause();
-    if (beforeJudge) return beforeJudge;
-    // Never force: judgeFoundation is content-hash-cached, so an unchanged
-    // foundation (a clean verdict from a prior run, or a fix that changed
-    // nothing) returns the cached score with no LLM call — this IS the fast-pass
-    // that stops an already-clean foundation looping. A real change (any fix, or
-    // a user edit) flips the pinned hash and re-judges automatically.
+  const judgeCurrent = async () => {
     let judgeRunId = null;
     const judgeHooks = providerOverrideOpts(record, 'judge');
-    // `let` because a rejected repair rewinds the foundation to its checkpoint:
-    // the restored content is exactly what the PRE-repair judge scored, so the
-    // rest of the round re-reads that verdict rather than re-judging (see
-    // settleFoundationRepair). Looping back to this call instead would also
-    // re-derive it — the hash cache absorbs the LLM cost — but it would spend a
-    // whole round of the run's repair budget re-learning what the gate is
-    // already holding, which is the budget the retry exists to use.
-    let snap = await judgeFoundation(seriesId, {
+    const snap = await judgeFoundation(seriesId, {
       providerDefault: judgeLlm.providerOverride,
       modelDefault: judgeLlm.modelOverride,
       effortDefault: judgeLlm.effortOverride,
@@ -1055,13 +1072,26 @@ async function runFoundationRounds(seriesId, record, { bank }) {
     });
     // A cached (content-hash unchanged) verdict did no LLM work — don't bill it.
     if (!snap.cached) await recordDomainUsage('cos', { actions: 1 });
-    let { score, gate, weak } = readFoundationVerdict(snap, threshold);
+    const verdict = readFoundationVerdict(snap, threshold);
     if (!snap.cached && judgeRunId) {
       await recordModelOutcome(judgeRunId, {
         role: 'judge', stage: 'foundationGate', outcome: 'valid',
-        target: weak?.dimension || 'foundation', scoreAfter: score,
+        target: verdict.weak?.dimension || 'foundation', scoreAfter: verdict.score,
       }).catch(() => {});
     }
+    return { snap, ...verdict };
+  };
+  let changed = false;
+  for (let round = 1; round <= maxRounds; round += 1) {
+    if (record.cancelRequested) return { canceled: true };
+    const beforeJudge = await budgetPause();
+    if (beforeJudge) return beforeJudge;
+    // Never force: judgeFoundation is content-hash-cached, so an unchanged
+    // foundation (a clean verdict from a prior run, or a fix that changed
+    // nothing) returns the cached score with no LLM call — this IS the fast-pass
+    // that stops an already-clean foundation looping. A real change (any fix, or
+    // a user edit) flips the pinned hash and re-judges automatically.
+    let { snap, score, gate, weak } = await judgeCurrent();
     broadcast(seriesId, {
       type: 'foundation:round', round, weightedScore: score, threshold,
       dimensionFloor: gate.dimensionFloor, failingDimensions: gate.failingDimensions,
@@ -1073,7 +1103,14 @@ async function runFoundationRounds(seriesId, record, { bank }) {
       });
       pendingRepair = null;
       if (settled.pause) return settled.pause;
-      if (settled.restoredJudge) {
+      if (settled.needsRejudge) {
+        if (record.pauseRequested) {
+          return { pause: true, pauseKind: 'manual', reason: 'Paused after preserving concurrent foundation edits. Resume to judge the current foundation.' };
+        }
+        const beforeRejudge = await budgetPause();
+        if (beforeRejudge) return beforeRejudge;
+        ({ snap, score, gate, weak } = await judgeCurrent());
+      } else if (settled.restoredJudge) {
         snap = settled.restoredJudge;
         ({ score, gate, weak } = readFoundationVerdict(snap, threshold));
       }
@@ -1140,6 +1177,7 @@ async function runFoundationRounds(seriesId, record, { bank }) {
     // promptRunner has already walked its full fallback cascade by the time
     // this throws, so there is no retry left to attempt here.
     const repairSnapshot = await snapshotFoundationState(seriesId);
+    const repairWrites = { universe: [], series: [], arc: [], episodes: [] };
     // Measured off the checkpoint's own cast so the before/after pair differs
     // only in character content — null for every other dimension, which is what
     // switches the objective check off.
@@ -1189,6 +1227,7 @@ async function runFoundationRounds(seriesId, record, { bank }) {
           creativeHooks.onRunCreated(runId);
         },
         onRunSettled: creativeHooks.onRunSettled,
+        onRepairWrite: (kind, write) => { repairWrites[kind].push(write); },
       });
     } catch (err) {
       const detail = (err?.message || String(err)).slice(0, 300);
@@ -1242,6 +1281,7 @@ async function runFoundationRounds(seriesId, record, { bank }) {
       dimension: weak.dimension,
       judge: snap,
       snapshot: repairSnapshot,
+      repairWrites,
       runIds: retainedRepairRunIds,
       characterProgressBefore,
     };

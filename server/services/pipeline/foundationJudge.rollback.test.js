@@ -70,10 +70,13 @@ vi.mock('./series.js', async (importActual) => ({
 
 // Imported after the mocks (which are hoisted above the TEST_DATA_ROOT literal)
 // so the mocked `PATHS.data` is in place before the store modules read it.
+const { runStagedLLM } = await import('../stageRunner.js');
 const { BIBLE_KEYS } = await import('../../lib/storyBible.js');
 const { createUniverse, getUniverse, updateUniverse, PREMISE_MAX } = await import('../universeBuilder.js');
 const {
   snapshotFoundationState,
+  applyFoundationFix,
+  judgeFoundation,
   restoreFoundationState,
   getFoundationJudge,
   __testing,
@@ -156,6 +159,70 @@ describe('restoreFoundationState — against the real universe write path', () =
     const beforeStamp = checkpoint.universe.characters.find((c) => c.name === 'Example Lead').updatedAt;
     const afterStamp = after.characters.find((c) => c.name === 'Example Lead').updatedAt;
     expect(Date.parse(afterStamp)).toBeGreaterThan(Date.parse(beforeStamp));
+  });
+
+  it('reverts only committed character edits after overlapping repair and judge calls', async () => {
+    const universe = await seedFoundation();
+    const unlocked = await updateUniverse(universe.id, (latest) => ({
+      characters: latest.characters.map((character) => ({ ...character, locked: false })),
+    }));
+    const [lead, rival] = unlocked.characters;
+    seriesState.premise = 'Example Lead and Example Rival contest the gate.';
+    const checkpoint = await snapshotFoundationState('ser-1');
+    const repairWrites = { universe: [], series: [], arc: [], episodes: [] };
+    vi.mocked(runStagedLLM).mockImplementationOnce(async () => {
+      await updateUniverse(universe.id, (latest) => ({
+        premise: 'Author revised the setting',
+        characters: [
+          { ...latest.characters[0], need: 'New author motivation' },
+          latest.characters[1],
+          { name: 'Added during repair' },
+        ],
+      }));
+      return { content: {
+        characters: [{ id: lead.id, need: 'Model lead motivation' }, { id: rival.id, need: 'Model rival motivation' }],
+        newCharacters: [{ name: 'Added by repair' }],
+      } };
+    });
+
+    const fix = await applyFoundationFix('ser-1', 'character', {
+      onRepairWrite: (kind, write) => { repairWrites[kind].push(write); },
+    });
+    expect(fix.applied).toBe(true);
+    expect(repairWrites.universe[0].written.characters).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: lead.id, need: 'Model lead motivation' }),
+      expect.objectContaining({ id: rival.id, need: 'Model rival motivation' }),
+    ]));
+    // The next judge scores the candidate while the Universe Builder is open.
+    vi.mocked(runStagedLLM).mockImplementationOnce(async () => {
+      await updateUniverse(universe.id, (latest) => ({
+        characters: [
+          ...latest.characters.map((character) => character.id === rival.id
+            ? { ...character, need: 'Latest author motivation' } : character),
+          { name: 'Added during judge' },
+        ],
+      }));
+      return { content: {
+        dimensions: Object.fromEntries(['worldbuilding', 'character', 'structure', 'craft'].map((dimension) => (
+          [dimension, { score: 4, gap: `Unresolved ${dimension} gap`, fix: `Revise the ${dimension}` }]
+        ))),
+        oneLineVerdict: 'The repair did not solve the foundation gaps.',
+      } };
+    });
+    await judgeFoundation('ser-1', { force: true });
+
+    const rollback = await restoreFoundationState('ser-1', checkpoint, { repairWrites });
+
+    expect(rollback).toMatchObject({
+      restored: true, checkpointMatched: false, mismatchedFields: [], skippedFields: [`universe.characters.${rival.id}`],
+    });
+    const after = await getUniverse(universe.id);
+    expect(after.premise).toBe('Author revised the setting');
+    expect(after.characters.map(({ name }) => name)).toEqual([
+      lead.name, rival.name, 'Added during repair', 'Added during judge',
+    ]);
+    expect(after.characters[0].need).toBe('New author motivation');
+    expect(after.characters[1].need).toBe('Latest author motivation');
   });
 
   it('re-pins the checkpoint verdict on a verified rewind, and leaves it alone on a failed one', async () => {

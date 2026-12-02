@@ -500,8 +500,8 @@ function mergeResolvedArc(storedArc, arcEdit, { exactTextMode }) {
 export async function resolveVerifyIssues(seriesId, options = {}) {
   const spineOnly = options.spineOnly === true;
   const isolated = options.isolated === true;
-  const series = await getSeries(seriesId);
-  if (!series.arc) {
+  const promptSeries = await getSeries(seriesId);
+  if (!promptSeries.arc) {
     throw new ServerError(
       'Series has no arc to resolve — run /arc/generate first',
       { status: 400, code: 'PIPELINE_NO_ARC' },
@@ -509,7 +509,7 @@ export async function resolveVerifyIssues(seriesId, options = {}) {
   }
   // Resolve rewrites arc + seasons in place, so the lock gates this too.
   // Verify (read-only) stays enabled — the user can act on findings manually.
-  if (series.locked?.arc === true) {
+  if (promptSeries.locked?.arc === true) {
     throw new ServerError(
       'Arc is locked — unlock it before rewriting the arc',
       { status: 400, code: ERR_VALIDATION },
@@ -519,7 +519,7 @@ export async function resolveVerifyIssues(seriesId, options = {}) {
   // Load the world once and thread it through verify + resolve so the
   // refresh-then-resolve path doesn't hit the filesystem twice for the same
   // world.
-  const world = await resolveWorldContext(series);
+  const world = await resolveWorldContext(promptSeries);
 
   let findings = shapeFindings(options.findings);
   if (!findings.length) {
@@ -530,7 +530,7 @@ export async function resolveVerifyIssues(seriesId, options = {}) {
     findings = fresh.issues || [];
     if (!findings.length) {
       return {
-        series,
+        series: promptSeries,
         applied: false,
         notes: 'No findings to resolve',
         findings: [],
@@ -543,7 +543,7 @@ export async function resolveVerifyIssues(seriesId, options = {}) {
   // `options.avoid` carries the findings a reverted earlier attempt at these
   // same findings authored, so a corrective pass is told what NOT to re-create
   // instead of re-running the identical prompt and regressing identically.
-  const ctx = await buildResolveContext(series, findings, world, { avoid: options.avoid, spineOnly, isolated });
+  const ctx = await buildResolveContext(promptSeries, findings, world, { avoid: options.avoid, spineOnly, isolated });
   const { content, runId, providerId, model } = await runStagedLLM(
     'pipeline-arc-resolve',
     ctx,
@@ -580,7 +580,14 @@ export async function resolveVerifyIssues(seriesId, options = {}) {
   // Which existing volume each proposal rewrites. Resolved once: the isolated
   // check needs it to tell a patch from a mint, and the season merge below needs
   // the same answer.
-  const matchedExisting = matchProposedSeasons(series.seasons, edits.seasons);
+  const series = await getSeries(seriesId);
+  const priorMatches = matchProposedSeasons(promptSeries.seasons, edits.seasons);
+  const latestById = new Map((series.seasons || []).map((season) => [season.id, season]));
+  const matchedExisting = priorMatches.map((prior) => latestById.get(prior?.id));
+  const concurrentVolumes = (series.seasons || []).filter((season) => (
+    !(promptSeries.seasons || []).some((prior) => prior.id === season.id)
+  ));
+  const concurrentMatches = matchProposedSeasons(concurrentVolumes, edits.seasons);
 
   // The isolated fallback's candidate is judged BEFORE anything is written: a
   // candidate that spans records or fields is discarded whole, so it costs its
@@ -611,9 +618,8 @@ export async function resolveVerifyIssues(seriesId, options = {}) {
   }
 
 
-  const merged = mergeResolvedArc(series.arc, edits.arc, { exactTextMode });
-  const { arc } = merged;
-  let rejectedExactEdits = merged.rejected;
+  let merged = mergeResolvedArc(series.arc || {}, edits.arc, { exactTextMode });
+  let rejectedSeasonEdits = 0;
 
   // Round-trip the LLM's seasons through `buildSeason` if they include a
   // brand-new entry (no `id`), otherwise preserve the existing `id` so child
@@ -650,7 +656,7 @@ export async function resolveVerifyIssues(seriesId, options = {}) {
       if (synopsis.rejected || endingHook.rejected) {
         console.log(`⚠️ arc-resolve: skipped ${synopsis.rejected + endingHook.rejected} ambiguous or over-limit exact text edit(s) for volume ${existing.number}`);
       }
-      rejectedExactEdits += synopsis.rejected + endingHook.rejected;
+      rejectedSeasonEdits += synopsis.rejected + endingHook.rejected;
       patchedById.set(existing.id, sanitizeSeason({
         ...existing,
         title: typeof raw.title === 'string' ? raw.title : existing.title,
@@ -665,6 +671,9 @@ export async function resolveVerifyIssues(seriesId, options = {}) {
       }));
       return;
     }
+    // A volume deleted while resolving stays deleted. A newly added volume
+    // was never part of the model's context and cannot be a repair target.
+    if (priorMatches[idx] || concurrentMatches[idx]) return;
     const minted = buildSeason({
       number: raw?.number,
       title: raw?.title,
@@ -681,24 +690,36 @@ export async function resolveVerifyIssues(seriesId, options = {}) {
     ...mintedSeasons,
   ]);
 
-  // `preserveDroppedSeasons` (autopilot unlock-for-run) rides through so an
-  // auto-resolve can rewrite a volume but never delete one — see the option's
-  // contract on commitSeasonsWithRemap.
-  const arcOrSeasonsChanged = JSON.stringify(arc) !== JSON.stringify(series.arc)
-    || JSON.stringify(seasons) !== JSON.stringify(series.seasons || []);
-  const { series: updated } = arcOrSeasonsChanged
+  const arcOrSeasonsProposed = !sameStored(merged.arc, series.arc) || !sameStored(seasons, series.seasons || []);
+  const { series: updated, previousSeries } = arcOrSeasonsProposed
     ? await commitSeasonsWithRemap(
       series,
-      { arc, seasons },
-      { preserveDroppedSeasons: options.preserveDroppedSeasons === true },
+      { arc: merged.arc, seasons },
+      {
+        seasonBase: series,
+        preserveDroppedSeasons: options.preserveDroppedSeasons === true,
+        mergeArc: (latestArc) => {
+          merged = mergeResolvedArc(latestArc || {}, edits.arc, { exactTextMode });
+          return merged.arc;
+        },
+        onSeriesWrite: options.onSeriesWrite,
+      },
     )
     : { series };
 
-  const characterArcs = mergeCharacterArcPatches(updated.characterArcs, edits.characterArcs);
-  const characterArcsChanged = !sameStored(characterArcs, updated.characterArcs || []);
-  const resolvedSeries = characterArcsChanged
-    ? await updateSeries(seriesId, { characterArcs })
+  let priorCharacterArcs;
+  const resolvedSeries = edits.characterArcs.length
+    ? await updateSeries(seriesId, (latest) => {
+      const next = mergeCharacterArcPatches(latest.characterArcs, edits.characterArcs);
+      if (sameStored(next, latest.characterArcs || [])) return null;
+      priorCharacterArcs = latest.characterArcs || [];
+      return { characterArcs: next };
+    })
     : updated;
+  if (priorCharacterArcs) {
+    const write = { before: { characterArcs: priorCharacterArcs }, written: { characterArcs: resolvedSeries.characterArcs } };
+    options.onSeriesWrite?.(write);
+  }
 
   // Apply any episode-level synopsis corrections the resolver returned. This is
   // the heal capability that lets episode-scoped findings converge: when a
@@ -713,22 +734,19 @@ export async function resolveVerifyIssues(seriesId, options = {}) {
   );
 
   const episodesChanged = episodesResolved.some((entry) => !entry.skipped);
-  const applied = arcOrSeasonsChanged || characterArcsChanged || episodesChanged;
+  const arcOrSeasonsChanged = previousSeries && (
+    !sameStored(updated.arc, previousSeries.arc) || !sameStored(updated.seasons, previousSeries.seasons)
+  );
+  const applied = Boolean(arcOrSeasonsChanged || priorCharacterArcs || episodesChanged);
+  const rejectedExactEdits = merged.rejected + rejectedSeasonEdits;
   if (!applied && rejectedExactEdits) {
     console.log(`⚠️ arc-resolve: response made no applicable change after ${rejectedExactEdits} exact text edit(s) were rejected`);
   }
 
-  // What this pass actually wrote, per record kind — the whole account in one
-  // place, so a fifth record kind is added here and nowhere else. `series.*` is
-  // the state as it stood BEFORE the commit above, so these describe this call's
-  // writes and nothing else, and the two `*Changed` flags gate the counting: a
-  // pass that moved nothing needs no per-record comparison to prove it.
-  // Episodes ride the same manifest the rollback is driven by, so an edit that
-  // was skipped or failed is never counted as written.
   const mutations = {
-    arcFieldsEdited: arcOrSeasonsChanged ? changedFieldCount(arc, series.arc, RESOLVE_ARC_FIELDS) : 0,
-    volumesEdited: arcOrSeasonsChanged ? changedEntryCount(seasons, series.seasons) : 0,
-    characterArcsEdited: characterArcsChanged ? changedEntryCount(characterArcs, updated.characterArcs) : 0,
+    arcFieldsEdited: previousSeries ? changedFieldCount(updated.arc, previousSeries.arc, RESOLVE_ARC_FIELDS) : 0,
+    volumesEdited: previousSeries ? changedEntryCount(updated.seasons, previousSeries.seasons) : 0,
+    characterArcsEdited: priorCharacterArcs ? changedEntryCount(resolvedSeries.characterArcs, priorCharacterArcs) : 0,
     episodesEdited: resolvedEpisodeEdits({ episodesResolved }).length,
   };
 

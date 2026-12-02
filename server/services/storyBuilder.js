@@ -57,7 +57,7 @@ import {
   createSeries, getSeries, updateSeries, setArcFieldLock,
 } from './pipeline/series.js';
 import {
-  generateArcOverview, generateArcFromSource, generateReaderMap, refineReaderMap, refineArc, commitSeasonsWithRemap, mergeArcWithLocks,
+  generateArcOverview, generateArcFromSource, generateReaderMap, refineReaderMap, refineArc, commitSeasonsWithRemap, mergeAuthoredArc,
   collectIssueSourceText, generateSeasonEpisodes, commitEpisodesToIssues,
   ERR_VALIDATION as ARC_ERR_VALIDATION,
 } from './pipeline/arcPlanner.js';
@@ -1000,7 +1000,7 @@ export async function generateStep(id, stepId, options = {}) {
         providerOverride: reqProviderId, modelOverride: reqModel,
       });
     }
-    const { arc, seasons, runId, providerId, model } = arcGenResult;
+    const { arc, arcFields, seasons, runId, providerId, model } = arcGenResult;
     // A null arc means the LLM returned nothing identifying — refuse rather
     // than wiping a previously-generated arc with `updateSeries({ arc: null })`.
     if (!arc) throw codedError('LLM returned an empty arc — try regenerating', ERR_VALIDATION);
@@ -1011,7 +1011,7 @@ export async function generateStep(id, stepId, options = {}) {
     // silently wipe locked seasons and orphan their issues.
     emit('Saving seasons…', 'persist');
     const series = await getSeries(session.seriesId);
-    const { series: updated } = await commitSeasonsWithRemap(series, { arc, seasons });
+    const { series: updated } = await commitSeasonsWithRemap(series, { arc, arcFields, seasons });
     return { result: updated, runId, providerId, model };
   }
   if (stepId === 'readerMap') {
@@ -1061,24 +1061,14 @@ export async function refineStep(id, stepId, { feedback, entryId, providerId, mo
   if (stepId === 'plotArc') {
     if (!session.seriesId) throw codedError('No series linked', ERR_VALIDATION);
     emit('Refining the plot arc…', 'generate');
-    const { arc, changes, rationale, runId, providerId: usedProviderId, model: usedModel } = await refineArc(session.seriesId, feedback, { providerId: reqProviderId, model: reqModel });
+    const { arc, arcFields, changes, rationale, runId, providerId: usedProviderId, model: usedModel } = await refineArc(session.seriesId, feedback, { providerId: reqProviderId, model: reqModel });
     emit('Saving…', 'persist');
-    // Persist arc-ONLY (never the season breakdown), so we deliberately do NOT
-    // route through commitSeasonsWithRemap — passing a stale season snapshot as
-    // the "proposed" set there could mis-remap/orphan a season edited during the
-    // LLM call. Re-read the latest series, apply per-field arc locks via
-    // mergeArcWithLocks (the same guard commitSeasonsWithRemap uses), and write
-    // only `arc` — seasons are untouched.
-    const latest = await getSeries(session.seriesId);
-    // Re-check the whole-arc lock against the LATEST series, not just the
-    // pre-LLM snapshot refineArc saw — commitSeasonsWithRemap does the same, and
-    // dropping that re-check (this path bypasses it) would let a refine land if
-    // the arc was locked while the LLM call was in flight.
-    if (latest.locked?.arc === true) {
-      throw codedError('Arc is locked — unlock it on the Arc Canvas before refining', ARC_ERR_VALIDATION);
-    }
-    const mergedArc = mergeArcWithLocks(latest.arc, { ...arc, seriesDesign: latest.arc?.seriesDesign }, latest.locked?.arcFields);
-    const updated = await updateSeries(session.seriesId, { arc: mergedArc });
+    const updated = await updateSeries(session.seriesId, (latest) => {
+      if (latest.locked?.arc === true) {
+        throw codedError('Arc is locked — unlock it on the Arc Canvas before refining', ARC_ERR_VALIDATION);
+      }
+      return { arc: mergeAuthoredArc(latest, arc, arcFields) };
+    });
     return { result: updated, changes, rationale, runId, providerId: usedProviderId, model: usedModel };
   }
   if (stepId === 'readerMap') {

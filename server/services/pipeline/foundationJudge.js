@@ -42,6 +42,9 @@ import { runStagedLLM, resolveStageContext, resolveJudgeForStage } from '../stag
 import { manuscriptContentBudgetChars, estimateTokens } from '../../lib/contextBudget.js';
 import { getStage } from '../promptService.js';
 import { composeStyleNotes } from '../../lib/styleGuide.js';
+import { isDeepStrictEqual } from 'node:util';
+import { BIBLE_LIMITS } from '../../lib/bibleLimits.js';
+import { SERIES_REPAIR_LISTS, rewindRepairFields } from './repairRollback.js';
 import { BIBLE_KEYS } from '../../lib/storyBible.js';
 import { getUniverse, updateUniverse } from '../universeBuilder.js';
 import { getSeries, updateSeries } from './series.js';
@@ -433,7 +436,8 @@ export async function snapshotFoundationState(seriesId) {
 }
 
 /**
- * Restore a foundation snapshot and verify the tracked fields match exactly.
+ * Undo eligible repair writes and verify their persisted values. A mixed
+ * checkpoint still needs a fresh judgment even when every eligible undo worked.
  *
  * `judge` is the verdict that scored the checkpoint being restored. The cached
  * verdict on disk is keyed by a content hash, so after a rewind it describes
@@ -443,23 +447,73 @@ export async function snapshotFoundationState(seriesId) {
  * without the pre-rewind verdict simply leaves the stale entry to self-
  * invalidate on its hash.
  */
-export async function restoreFoundationState(seriesId, snapshot, { judge } = {}) {
+export async function restoreFoundationState(seriesId, snapshot, { judge, repairWrites } = {}) {
   if (!snapshot || snapshot.seriesId !== seriesId || !snapshot.arcState) {
     return { restored: false, reason: 'invalid foundation snapshot' };
   }
-  if (snapshot.universeId && snapshot.universe) {
-    await updateUniverse(snapshot.universeId, Object.fromEntries(
-      Object.entries(structuredClone(snapshot.universe)).filter(([, value]) => value !== undefined),
+  const skipped = new Set();
+  const mismatched = [];
+  let arcRestore = { restored: true, episodesRestored: 0 };
+  if (repairWrites) {
+    const restoreFields = async (write, writes, options) => {
+      if (!writes.length) return;
+      let patch;
+      const saved = await write((current) => {
+        patch = rewindRepairFields(current, writes, { ...options, skipped });
+        return Object.keys(patch).length ? patch : null;
+      });
+      const compare = options.compare || ((_field, value) => value);
+      for (const [field, value] of Object.entries(patch)) {
+        if (!isDeepStrictEqual(compare(field, value), compare(field, saved[field]))) {
+          mismatched.push(`${options.prefix}${field}`);
+        }
+      }
+    };
+    const universeWriteId = repairWrites.universe[0]?.id;
+    if (universeWriteId) {
+      await restoreFields(
+        (mutator) => updateUniverse(universeWriteId, mutator, {
+          touchesCanon: repairWrites.universe.some(({ written }) => Object.hasOwn(written, 'characters')),
+        }),
+        repairWrites.universe,
+        {
+          fields: FOUNDATION_UNIVERSE_SNAPSHOT_FIELDS,
+          lists: { characters: { key: (entry) => entry.id, limit: BIBLE_LIMITS.ENTRIES_PER_BIBLE_MAX } },
+          compare: (field, value) => field === 'characters' ? value?.map(comparableCanonEntry) : value,
+          prefix: 'universe.',
+        },
+      );
+    }
+    await restoreFields((mutator) => updateSeries(seriesId, mutator), repairWrites.series, {
+      fields: FOUNDATION_SERIES_SNAPSHOT_FIELDS, lists: SERIES_REPAIR_LISTS, prefix: 'series.',
+    });
+    if (repairWrites.arc.length || repairWrites.episodes.length) {
+      arcRestore = await restoreArcState(seriesId, snapshot.arcState, {
+        seriesWrites: repairWrites.arc,
+        episodeEdits: repairWrites.episodes,
+      });
+      for (const field of arcRestore.skippedFields || []) skipped.add(field);
+      if (!arcRestore.restored) mismatched.push(...(arcRestore.mismatchedFields || ['arc']));
+    }
+  } else {
+    if (snapshot.universeId && snapshot.universe) {
+      await updateUniverse(snapshot.universeId, Object.fromEntries(
+        Object.entries(structuredClone(snapshot.universe)).filter(([, value]) => value !== undefined),
+      ));
+    }
+    await updateSeries(seriesId, Object.fromEntries(
+      Object.entries(structuredClone(snapshot.series)).filter(([, value]) => value !== undefined),
     ));
+    arcRestore = await restoreArcState(seriesId, snapshot.arcState);
   }
-  await updateSeries(seriesId, Object.fromEntries(
-    Object.entries(structuredClone(snapshot.series)).filter(([, value]) => value !== undefined),
-  ));
-  const arcRestore = await restoreArcState(seriesId, snapshot.arcState);
   const restoredSnapshot = await snapshotFoundationState(seriesId);
-  const mismatched = mismatchedFoundationFields(snapshot, restoredSnapshot);
+  const difference = mismatchedFoundationFields(snapshot, restoredSnapshot);
+  if (!repairWrites) mismatched.push(...difference);
   const restored = mismatched.length === 0;
-  if (restored && judge?.seriesId === seriesId && judge.sourceInputsHash) {
+  const checkpointMatched = restored && skipped.size === 0 && difference.length === 0;
+  const skippedFields = [...skipped];
+  if (skippedFields.length) console.log(`↩️ foundation rollback preserved concurrent edits to ${skippedFields.join(', ')}`);
+  if (checkpointMatched && judge?.seriesId === seriesId && judge.sourceInputsHash) {
     const { cached, ...verdict } = judge;
     await saveSnapshot(verdict);
   }
@@ -469,6 +523,8 @@ export async function restoreFoundationState(seriesId, snapshot, { judge } = {})
       ? null
       : `restored foundation fields did not match the checkpoint: ${mismatched.join(', ')}`,
     mismatchedFields: mismatched,
+    skippedFields,
+    checkpointMatched,
     episodesRestored: arcRestore.episodesRestored || 0,
   };
 }
@@ -510,6 +566,7 @@ export async function applyFoundationFix(seriesId, dimension, {
   preserveDroppedSeasons = false,
   onRunCreated,
   onRunSettled,
+  onRepairWrite,
 } = {}) {
   assertValidSeriesId(seriesId);
   const series = await getSeries(seriesId);
@@ -522,6 +579,7 @@ export async function applyFoundationFix(seriesId, dimension, {
     finding,
     onRunCreated,
     onRunSettled,
+    onRepairWrite,
   };
 
   if (dimension === 'worldbuilding') {
@@ -570,9 +628,14 @@ export async function applyFoundationFix(seriesId, dimension, {
     const takeSnapshot = async () => ledger.hold(await snapshotArcState(seriesId));
     const restoreTo = (checkpoint) => restoreArcState(seriesId, checkpoint, {
       episodeEdits: ledger.since(checkpoint),
+      seriesWrites: ledger.seriesWritesSince(checkpoint),
     });
     const snapshot = await takeSnapshot();
     const structureRunIds = [];
+    const noteAcceptedWrites = (until) => {
+      for (const write of ledger.seriesWritesSince(snapshot, until)) onRepairWrite?.('arc', write);
+      for (const edit of ledger.since(snapshot, until)) onRepairWrite?.('episodes', edit);
+    };
     const resolveOptions = {
       providerDefault: providerOverride,
       modelDefault: modelOverride,
@@ -591,6 +654,7 @@ export async function applyFoundationFix(seriesId, dimension, {
         onRunCreated?.(runId);
       },
       onRunSettled,
+      onSeriesWrite: ledger.noteSeriesWrite,
     };
     const verifyOptions = {
       providerDefault: judgeProviderDefault,
@@ -615,6 +679,7 @@ export async function applyFoundationFix(seriesId, dimension, {
       let verification = await verifyArc(seriesId, verifyOptions);
       let blockers = Array.isArray(verification?.issues) ? verification.issues : [];
       if (blockers.length === 0) {
+        noteAcceptedWrites();
         return { dimension, applied: true, actions: 2, acceptedRunIds: firstAttempt.runIds };
       }
 
@@ -646,6 +711,7 @@ export async function applyFoundationFix(seriesId, dimension, {
         const nextBlockers = Array.isArray(verification?.issues) ? verification.issues : [];
         blockers = nextBlockers;
         if (blockers.length === 0) {
+          noteAcceptedWrites();
           return {
             dimension,
             applied: true,
@@ -674,8 +740,10 @@ export async function applyFoundationFix(seriesId, dimension, {
       // still decide whether it improved structure, and the normal full-arc
       // gate remains latched dirty so it must close the residual before beats.
       if (compareArcBlockers(bestVerified.blockers, initialBlockers) < 0) {
-        await restoreTo(bestVerified.snapshot);
+        const rollback = await restoreTo(bestVerified.snapshot);
+        noteAcceptedWrites(bestVerified.snapshot);
         return {
+          skippedFields: rollback.skippedFields,
           dimension,
           applied: true,
           partial: true,
@@ -688,8 +756,9 @@ export async function applyFoundationFix(seriesId, dimension, {
         };
       }
 
-      await restoreTo(snapshot);
+      const rollback = await restoreTo(snapshot);
       return {
+        skippedFields: rollback.skippedFields,
         dimension,
         applied: false,
         reverted: true,
