@@ -4,18 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { findFfmpeg } from '../ffmpeg.js';
+import { filterFileOptionFor } from '../ffmpegFilterGraph.js';
 import { musicVideoCompositionSchema } from './musicVideoValidation.js';
 import { normalizeComposition } from '../../services/musicVideo/composition.js';
 import { musicVideoGradeFilter } from './musicVideoGrade.js';
 import { _wipePixel, wipeDefinition, wipeProgress } from './musicVideoWipes.js';
 
 const ffmpeg = await findFfmpeg();
-// ffmpeg 7.1 added "-/vf <file>" and 8.0 removed "-filter_script:v"; Ubuntu 24.04 ships 6.1, which has only the latter.
-const filterFileOption = (() => {
-  if (!ffmpeg) return '-/vf';
-  const m = /version n?(\d+)\.(\d+)/.exec(execFileSync(ffmpeg, ['-version'], { encoding: 'utf8' }));
-  return m && (+m[1] < 7 || (+m[1] === 7 && +m[2] < 1)) ? '-filter_script:v' : '-/vf';
-})();
+const filterFileOption = ffmpeg ? await filterFileOptionFor(ffmpeg, '-vf') : '-/vf';
 
 // The two heaviest renders (#20710). Their tiny frames need no native fan-out, and Vitest's timer
 // cannot interrupt execFileSync, so each child gets what is left of one budget inside the 30s test
