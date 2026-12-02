@@ -62,10 +62,14 @@ async function completionClaimDisposition({ task, agent, agentId, reportedOutcom
 }
 
 async function completionClaimOutcome(agentId, reportedOutcome, claimDisposition) {
-  if (claimDisposition?.status !== 'verified' || reportedOutcome?.status !== 'blocked'
-    || !claimDisposition.issues?.some(issue => issue.disposition === 'operator-blocked')) return reportedOutcome;
-  const taskOutcome = { status: 'no-action-needed',
-    reason: 'The selected claim disposition was independently verified. No actionable work remains for this attempt; operator-blocked issues remain open for their documented unblock condition.' };
+  if (claimDisposition?.status !== 'verified') return reportedOutcome;
+  const queueExhausted = claimDisposition.disposition === 'queue-exhausted';
+  const parked = reportedOutcome?.status === 'blocked'
+    && claimDisposition.issues?.some(issue => issue.disposition === 'operator-blocked');
+  if (!queueExhausted && !parked) return reportedOutcome;
+  const taskOutcome = { status: 'no-action-needed', reason: queueExhausted
+    ? 'The GitHub claim queue was independently checked at completion. No eligible issues or outstanding claims for this run remain.'
+    : 'The selected claim disposition was independently verified. No actionable work remains for this attempt; operator-blocked issues remain open for their documented unblock condition.' };
   await updateAgent(agentId, { metadata: { taskOutcome, taskOutcomeSource: 'forge-verification',
     reportedTaskOutcome: reportedOutcome } });
   return taskOutcome;
@@ -499,7 +503,11 @@ async function persistCompletionSummary(agentId, { workspacePath, finalSummary =
     if (existing?.id === agentId) {
       taskOutcome = normalizeTaskOutcome(existing.result?.taskOutcome)
         || (['sentinel', 'terminal-result'].includes(existing.metadata?.taskOutcomeSource)
-          ? normalizeTaskOutcome(existing.metadata?.taskOutcome) : null);
+          ? normalizeTaskOutcome(existing.metadata?.taskOutcome) : null)
+        // If settlement was interrupted before the terminal write, recheck the
+        // original report against current forge evidence on restart.
+        || (existing.metadata?.taskOutcomeSource === 'forge-verification'
+          ? normalizeTaskOutcome(existing.metadata.reportedTaskOutcome) : null);
       if (taskOutcome) taskOutcomeSource = existing.metadata?.taskOutcomeSource || 'saved-result';
     }
     // Only retain summaries with a recorded source, never heuristic transcripts.

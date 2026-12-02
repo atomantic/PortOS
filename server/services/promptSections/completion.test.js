@@ -38,6 +38,8 @@ describe('review-enabled completion merge gate', () => {
     expect(section).toContain('Use no-action-needed for this verified stand-down, not blocked');
     expect(section).toContain('An operator-parked issue stays open for its documented unblock condition');
     expect(section).toContain('clean checkout fully contained in the live default branch');
+    expect(section).toContain('can report no-action-needed without selecting an issue');
+    expect(section).toContain('PortOS verifies the queue and ownership before accepting that result');
   });
 
   it('keeps merged checkouts bound for completion cleanup unless another owner takes over', () => {

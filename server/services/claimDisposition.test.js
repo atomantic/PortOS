@@ -7,6 +7,10 @@ vi.mock('./github.js', () => ({ execGh: vi.fn() }));
 vi.mock('./gitlab.js', () => ({ execGlab: vi.fn() }));
 vi.mock('./worktreeManager.js', () => ({ listWorktrees: vi.fn() }));
 vi.mock('../lib/execGit.js', () => ({ execGit: vi.fn() }));
+vi.mock('../lib/runCliBounded.js', () => ({ runCliBounded: vi.fn() }));
+vi.mock('./instanceIdentity.js', () => ({ getInstanceId: vi.fn() }));
+vi.mock('./cos/cosState.js', () => ({ readAgentsStateForSafetyCheck: vi.fn() }));
+vi.mock('./cos/cosAgentRecord.js', () => ({ getAgentRecord: vi.fn() }));
 
 import { getAppDataForTask } from './agent/agentAppWorkspace.js';
 import { resolveAppForgeTarget } from '../lib/workTracker.js';
@@ -15,6 +19,10 @@ import { execGh } from './github.js';
 import { execGlab } from './gitlab.js';
 import { execGit } from '../lib/execGit.js';
 import { listWorktrees } from './worktreeManager.js';
+import { runCliBounded } from '../lib/runCliBounded.js';
+import { getInstanceId } from './instanceIdentity.js';
+import { readAgentsStateForSafetyCheck } from './cos/cosState.js';
+import { getAgentRecord } from './cos/cosAgentRecord.js';
 import { verifyClaimDisposition, verifyCleanupClaimDisposition } from './claimDisposition.js';
 import { buildMainRedIssueBody, mainHealthRecoveryLine } from '../../scripts/ci-nightly-report.js';
 
@@ -588,5 +596,166 @@ describe('Main health incident closure', () => {
     expect(await verify()).toMatchObject({ status: 'unverified', reason: 'closure-authority-unverified' });
     repository.issue.timelineItems.nodes = [{ source: merged() }, { ...closure(), actor: { login: 'github-actions' } }];
     expect(await verify()).toMatchObject({ status: 'verified', issues: [{ issue: 42, disposition: 'delivered', changeRequest: 7 }] });
+  });
+});
+
+describe('GitHub picker queue completion', () => {
+  const pickerTask = { ...task, metadata: { app: 'example', analysisType: 'claim-work', issueAuthorFilter: 'self' } };
+  const picker = { id: 'agent-picker', taskId: task.id, status: 'running', startedAt: '2026-10-01T12:00:00Z',
+    metadata: { workspacePath: '/example/project', instanceId: 'example-instance', configClaimFlow: true,
+      claimPicksOwnBranch: true, isWorktree: false, claimBranches: [] } };
+  const issue = (number, fields = {}) => ({ number, state: 'open', title: 'Example issue', created_at: '2000-01-01T00:00:00Z',
+    labels: [], assignees: [], user: { login: 'configured-account' }, ...fields });
+  const prior = (metadata = {}) => ({ ...picker, id: 'agent-prior', status: 'completed',
+    startedAt: '2026-10-01T11:00:00Z', completedAt: '2026-10-01T11:59:00Z',
+    metadata: { ...picker.metadata, completedCheckouts: [], checkoutCapture: { status: 'captured' }, ...metadata } });
+  const pausedClaim = { ...picker, id: 'agent-other', status: 'paused', taskId: 'different-task',
+    metadata: { ...picker.metadata, claimBranches: ['claim/issue-42'] } };
+  const verifyPicker = (extra = {}) => verify({ task: pickerTask, agent: picker, ...extra });
+  let pages, branches, records, prPages, collaborators, owner, comparison;
+
+  beforeEach(() => {
+    pages = [[issue(42, { assignees: [{ login: 'competing-account' }] })]];
+    branches = [[]];
+    prPages = [{ data: { repository: { pullRequests: { nodes: [], pageInfo: { hasNextPage: false } } } } }];
+    collaborators = [[{ login: 'collaborator' }]];
+    owner = { type: 'User', login: 'repo-owner' };
+    comparison = null;
+    records = { [picker.id]: picker };
+    getInstanceId.mockResolvedValue(picker.metadata.instanceId);
+    readAgentsStateForSafetyCheck.mockImplementation(async () => ({ trusted: true, agents: records }));
+    runCliBounded.mockResolvedValue({ code: 0, stdout: '' });
+    execGh.mockImplementation(async args => {
+      if (args.includes('graphql')) {
+        if (args.includes('--paginate')) return JSON.stringify(prPages);
+        return JSON.stringify({ data: { repository } });
+      }
+      const endpoint = args.at(-1);
+      if (endpoint === 'repos/example/project') return JSON.stringify({ full_name: 'example/project', owner });
+      if (endpoint === 'user') return JSON.stringify({ login: 'configured-account' });
+      if (endpoint.includes('/issues?')) return JSON.stringify(pages);
+      if (endpoint.includes('/branches?')) return JSON.stringify(branches);
+      if (endpoint.includes('/collaborators?')) return JSON.stringify(collaborators);
+      if (endpoint.includes('/compare/')) return JSON.stringify(comparison);
+      throw new Error('Unexpected endpoint');
+    });
+  });
+
+  it('settles after a competing tracker claim and reads only the assigned repo with the configured account', async () => {
+    expect(await verifyPicker()).toMatchObject({ status: 'verified', disposition: 'queue-exhausted', candidateCount: 1 });
+    expect(resolveForgeForRepo).toHaveBeenCalledWith('/example/project', { forgeAccount: 'configured-account' });
+    for (const [args, , options] of execGh.mock.calls) {
+      expect(args).toEqual(expect.arrayContaining(['api', '--hostname', target.apiHost]));
+      expect(options).toMatchObject({ cwd: '/example/project', env: { GH_TOKEN: 'invented-test-token' } });
+    }
+    expect(listWorktrees).not.toHaveBeenCalled();
+    expect(execGit).not.toHaveBeenCalled();
+  });
+
+  it('accounts for a late live binding before the other run stamps GitHub or creates a ref', async () => {
+    pages = [[issue(42)]];
+    readAgentsStateForSafetyCheck.mockImplementationOnce(async () => {
+      expect(execGh.mock.calls.some(([args]) => args.at(-1).includes('/issues?'))).toBe(true);
+      return { trusted: true, agents: { ...records, [pausedClaim.id]: pausedClaim } };
+    });
+    expect(await verifyPicker()).toMatchObject({ status: 'verified', disposition: 'queue-exhausted' });
+    const unrelated = { ...pausedClaim, metadata: { ...pausedClaim.metadata, workspacePath: '/example/other' } };
+    records[unrelated.id] = unrelated;
+    expect(await verifyPicker()).toMatchObject({ status: 'unverified', reason: 'claim-queue-actionable' });
+  });
+
+  it('accepts live origin and local refs and ignores stale origin refs', async () => {
+    pages = [[issue(42), issue(43)]];
+    runCliBounded.mockResolvedValue({ code: 0, stdout: 'refs/remotes/origin/claim/issue-42\nrefs/heads/next/issue-43\n' });
+    expect(await verifyPicker()).toMatchObject({ status: 'unverified', reason: 'claim-queue-actionable' });
+    branches = [[{ name: 'cos/claim/issue-42/worker' }]];
+    expect(await verifyPicker()).toMatchObject({ status: 'verified', disposition: 'queue-exhausted' });
+  });
+
+  it('accounts for an open PR without counting commit references already on default', async () => {
+    pages = [[issue(41), issue(42)]];
+    const head = 'a'.repeat(40);
+    const base = 'b'.repeat(40);
+    const prRepository = prPages[0].data.repository;
+    prRepository.defaultBranchRef = { name: 'main', target: { oid: base } };
+    prRepository.pullRequests.nodes = [{ number: 7, headRefName: 'work/example', headRefOid: head,
+      baseRefName: 'main', baseRefOid: base, body: 'Closes #42', commits: { pageInfo: { hasNextPage: false },
+        nodes: [{ commit: { oid: head, message: 'Fix a previous issue (#41)' } }] } }];
+    expect(await verifyPicker()).toMatchObject({ status: 'unverified', reason: 'claim-queue-actionable' });
+    pages = [[issue(42)]];
+    expect(await verifyPicker()).toMatchObject({ status: 'verified', disposition: 'queue-exhausted' });
+    runCliBounded.mockImplementation(async (_cmd, args) => ({ code: args[0] === '--no-replace-objects' ? 128 : 0, stdout: '' }));
+    await expect(verifyPicker()).rejects.toThrow('GitHub claim PR ancestry is unverified');
+    comparison = { status: 'ahead', base_commit: { sha: head }, merge_base_commit: { sha: head } };
+    expect(await verifyPicker()).toMatchObject({ status: 'verified', disposition: 'queue-exhausted' });
+  });
+
+  it('applies author, age, label, assignment and epic filters across pages', async () => {
+    pages = [[
+      issue(41, { user: { login: 'outside' } }),
+      issue(42, { created_at: new Date().toISOString() }),
+      issue(43, { labels: [{ name: 'reserved' }] }),
+      issue(44, { labels: [{ name: 'needs-input' }] }),
+      issue(45, { assignees: [{ login: 'configured-account' }] }),
+      issue(46, { title: '[epic] Example', labels: [{ name: 'decomposed' }] }),
+    ], [issue(47, { pull_request: {} })]];
+    const task = { ...pickerTask, metadata: { ...pickerTask.metadata, issueExcludeLabels: ['Reserved'] } };
+    expect(await verifyPicker({ task })).toMatchObject({ status: 'verified', candidateCount: 5 });
+    pages[1].push(issue(48, { title: 'Epic: undecomposed', labels: [{ name: 'plan' }] }));
+    expect(await verifyPicker({ task })).toMatchObject({ status: 'unverified', reason: 'claim-queue-actionable' });
+  });
+
+  it.each([['owner', 'repo-owner'], ['collaborators', 'collaborator'], ['any', 'outside']])
+  ('keeps a live candidate filed by the %s author scope', async (issueAuthorFilter, author) => {
+    pages = [[issue(42, { user: { login: author } })]];
+    expect(await verifyPicker({ task: { ...pickerTask, metadata: { ...pickerTask.metadata, issueAuthorFilter } } }))
+      .toMatchObject({ status: 'unverified', reason: 'claim-queue-actionable' });
+  });
+
+  it('requires complete issue, PR, local ref and ownership reads', async () => {
+    pages = [[issue(42)], {}];
+    expect(await verifyPicker()).toMatchObject({ status: 'unverified', reason: 'claim-queue-incomplete' });
+    pages = [[issue(42, { assignees: null })]];
+    expect(await verifyPicker()).toMatchObject({ status: 'unverified', reason: 'claim-queue-incomplete' });
+    pages = [[]];
+    prPages[0].data.repository.pullRequests.pageInfo.hasNextPage = true;
+    expect(await verifyPicker()).toMatchObject({ status: 'unverified', reason: 'claim-queue-incomplete' });
+    prPages[0].data.repository.pullRequests.pageInfo.hasNextPage = false;
+    runCliBounded.mockResolvedValueOnce({ code: 1, stdout: '' });
+    expect(await verifyPicker()).toMatchObject({ status: 'unverified', reason: 'claim-queue-incomplete' });
+    readAgentsStateForSafetyCheck.mockResolvedValueOnce({ trusted: false, agents: {} });
+    expect(await verifyPicker()).toMatchObject({ status: 'unverified', reason: 'claim-queue-ownership-unverified' });
+    records[picker.id] = { ...picker, metadata: { ...picker.metadata, claimBranches: ['claim/issue-42'] } };
+    expect(await verifyPicker()).toMatchObject({ status: 'unverified', reason: 'claim-queue-ownership-unverified' });
+  });
+
+  it('allows a retry with a verified empty predecessor and refuses a missing predecessor', async () => {
+    const task = { ...pickerTask, metadata: { ...pickerTask.metadata, deliveryDecisionAgentId: 'agent-prior' } };
+    getAgentRecord.mockResolvedValueOnce(prior());
+    expect(await verifyPicker({ task })).toMatchObject({ status: 'verified', disposition: 'queue-exhausted' });
+    expect(await verifyPicker({ task })).toMatchObject({ status: 'unverified', reason: 'claim-queue-ownership-unverified' });
+  });
+
+  it.each([
+    ['dirty checkout with no PR', { claimBranches: ['claim/issue-42'] }],
+    ['merged PR with an unfinished sibling', { claimBranches: ['claim/issue-42', 'claim/issue-43'],
+      cleanupOutcomes: { 'claim/issue-42': { status: 'completed', prNumber: 7 } } }],
+    ['released claim', { claimReleasedBranches: ['claim/issue-42'] }],
+    ['incomplete checkout capture', { checkoutCapture: { status: 'pending' } }],
+  ])('keeps the existing delivery path for a prior %s behind an unbound retry', async (_name, evidence) => {
+    records['agent-prior'] = prior({ priorClaimDeliveryAgentId: 'agent-earlier' });
+    getAgentRecord.mockResolvedValueOnce({ ...prior(evidence), id: 'agent-earlier' });
+    const task = { ...pickerTask, metadata: { ...pickerTask.metadata, deliveryDecisionAgentId: 'agent-prior' } };
+    expect(await verifyPicker({ task })).toMatchObject({ status: 'unverified', reason: 'claim-queue-ownership-unverified' });
+    expect(listWorktrees).not.toHaveBeenCalled();
+    expect(execGit).not.toHaveBeenCalled();
+  });
+
+  it('keeps the selected issue path even when the GitHub queue is empty', async () => {
+    pages = [[]];
+    repository.issue.state = 'OPEN';
+    const task = { ...pickerTask, metadata: { ...pickerTask.metadata, claimTarget: '42' } };
+    expect(await verifyPicker({ task })).toMatchObject({ status: 'unverified', reason: 'issue-not-closed-or-mismatched' });
+    expect(runCliBounded).not.toHaveBeenCalled();
   });
 });

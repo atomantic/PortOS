@@ -7,7 +7,7 @@
     "better-dependency-freedom": "b0a95a02a2234fb6bbdce5c3dcd2eda4",
     "branch-cleanup": "5a85846d50431929b414f24739dc8ab8",
     "branch-reconcile": "84e3e34112ed761c85df1f58c8c6faed",
-    "claim-issue": "e0955438d4769094a85ed1cbdd6cffea",
+    "claim-issue": "0e42be908dfe3d464a40b7fb0553efc5",
     "claim-issue-gitlab": "4bf3cb18161e7fda4192aa7a91b03656",
     "claim-issue-jira": "92161feb1f711a8546a9f23a85747b50",
     "code-reviewer-implement": "cc66efe14cab64eec7d34ca22a719c68",
@@ -55,7 +55,7 @@
     "better-dependency-freedom": 2,
     "branch-cleanup": 5,
     "branch-reconcile": 13,
-    "claim-issue": 83,
+    "claim-issue": 84,
     "claim-issue-gitlab": 72,
     "claim-issue-jira": 35,
     "code-reviewer-a": 1,
@@ -242,7 +242,8 @@
       "9ed53823d04890b8c310faefbefbdcda",
       "c3cac60df24856722873e90558ad023e",
       "afc56c6e40eb622a515205063528615f",
-      "f056d7c604c1aead5dc9ebc493203756"
+      "f056d7c604c1aead5dc9ebc493203756",
+      "e0955438d4769094a85ed1cbdd6cffea"
     ],
     "claim-issue-gitlab": [
       "fae92c45c89c65455930b4b06a1b88c4",

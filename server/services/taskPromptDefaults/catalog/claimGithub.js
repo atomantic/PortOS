@@ -54,7 +54,7 @@ ${buildClaimGithubHandoff(pinned)}
 // prompts never pass through this composer: taskPromptService recognizes the
 // stored body before selecting it. In particular, no prose is carved out of a
 // customized prompt to make it fit a policy.
-export const CLAIM_GITHUB_QUEUE_END = `6. **If no eligible issue exists**, exit cleanly — an empty actionable queue is a healthy state, not a failure. **But an open, undecomposed epic is NOT an empty queue**: never report "no work available" while one is unclaimed. Splitting it is the work — go to Phase 1b.
+export const CLAIM_GITHUB_QUEUE_END = `6. **Queue exhausted after a complete scan:** With no claim or retained delivery, report \`no-action-needed\` without selecting an issue. PortOS rechecks the queue. Report a failed scan as \`incomplete\`. Send eligible undecomposed epics to Phase 1b.
 
 Capture the issue number as \`NUM\`, its title, and its full body — you'll reuse them in the PR and the \`Closes #<num>\` trailer.`;
 

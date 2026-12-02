@@ -96,7 +96,7 @@ async function evaluateCriterion({ agentId = null, task, terminatedByUser, works
   if (isProgrammaticIoTaskType(scheduledType)) {
     return resolveProgrammaticIoVerdict({ success, hookResult });
   }
-  // Only the server-owned selected-issue verifier supplies this proof. Ordinary
+  // Only the server-owned claim disposition verifier supplies this proof. Ordinary
   // claim shipping keeps its existing PR/fidelity gates and undeclared criterion.
   if (success && hasClaimFlowContract(task) && claimDisposition?.status === 'verified') return true;
   if (success && runtimeContinuation?.status === 'verified') return true;
