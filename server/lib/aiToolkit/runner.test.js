@@ -1636,6 +1636,7 @@ describe('AI Toolkit runner service', () => {
     const encoder = new TextEncoder();
     const chunks = [
       encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { [field]: 'deliberating' } }] })}\n`),
+      encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { [field]: ' some more' } }] })}\n`),
       encoder.encode('data: [DONE]\n'),
     ];
     let i = 0;
@@ -1648,18 +1649,21 @@ describe('AI Toolkit runner service', () => {
     const runner = createRunnerService({
       dataDir, hooks: { ensureProviderReady: async () => ({ success: true }) },
     });
+    const onReasoningActivity = vi.fn();
     let complete;
     const completed = new Promise(resolve => { complete = resolve; });
 
     await runner.executeApiRun({
       runId: `run-reasoning-${field}`, provider: runReady(), model: null, prompt: 'hi',
-      workspacePath: process.cwd(), screenshots: [], onData: undefined, onComplete: complete,
+      workspacePath: process.cwd(), screenshots: [], onReasoningActivity, onComplete: complete,
     });
     const metadata = await completed;
 
+    expect(onReasoningActivity.mock.calls).toEqual([[]]);
+    expect(metadata.usedReasoningAsFallback).toBe(true);
     expect(metadata.outputSize).toBeGreaterThan(0);
     expect(await readFile(join(dataDir, 'runs', `run-reasoning-${field}`, 'output.txt'), 'utf-8'))
-      .toBe('deliberating');
+      .toBe('deliberating some more');
   });
 
   // The wall-clock ceiling is the THIRD terminal path, and the only one that

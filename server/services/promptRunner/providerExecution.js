@@ -92,6 +92,7 @@ export async function executeProviderRunOnce({
   filterFallbackExecutionOptions = false,
   runId: callerRunId,
   onData: onDataCallback,
+  onReasoningActivity,
   onRunCreated,
   onRunReady,
   onRunSettled,
@@ -305,7 +306,7 @@ export async function executeProviderRunOnce({
     }
     return dispatchProviderRun({
       runId, effectiveProvider, effectiveModel, effectiveCwd, effectiveTimeout, dispatchMaxTokens,
-      prompt, screenshots, beforeExecute, onDataCallback, effort: effectiveEffort, toolFree, allowFallback,
+      prompt, screenshots, beforeExecute, onDataCallback, onReasoningActivity, effort: effectiveEffort, toolFree, allowFallback,
       maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, onRunReady, source, reportFailure,
     }).finally(() => ollamaRun?.release());
   }).finally(() => {
@@ -318,7 +319,7 @@ export async function executeProviderRunOnce({
 
 function dispatchProviderRun({
   runId, effectiveProvider, effectiveModel, effectiveCwd, effectiveTimeout, dispatchMaxTokens,
-  prompt, screenshots, beforeExecute, onDataCallback, effort, toolFree, allowFallback,
+  prompt, screenshots, beforeExecute, onDataCallback, onReasoningActivity, effort, toolFree, allowFallback,
   maxTokens, isolateMtplxOpenCode, captureClaudeOutputLimit, absoluteTimeoutMs, onRunReady, source, reportFailure,
 }) {
   return new Promise((resolve, reject) => {
@@ -360,7 +361,8 @@ function dispatchProviderRun({
       if (!isTui) text = APPEND_CHUNK(text, chunk);
       if (onDataCallback) {
         const chunkText = typeof chunk === 'string' ? chunk : (chunk?.text || '');
-        if (chunkText) onDataCallback(chunkText);
+        if (chunkText && chunk?.isReasoning === true) onDataCallback(chunkText, { reasoningOnly: true });
+        else if (chunkText) onDataCallback(chunkText);
       }
     };
     // Strictest discriminator: reject on either truthy `error` OR
@@ -405,6 +407,7 @@ function dispatchProviderRun({
         // on API providers) must read this, since a proactive swap leaves
         // `usedFallback`/`fallbackProvider` unset.
         safeResolve({ text: finalText, runId, model: effectiveModel, provider: effectiveProvider,
+          ...(result?.usedReasoningAsFallback ? { usedReasoningAsFallback: true } : {}),
           ...(result?.finishReason ? { finishReason: result.finishReason } : {}),
           ...(result?.reasoningOutputLimit ? { reasoningOutputLimit: result.reasoningOutputLimit } : {}),
         });
@@ -489,7 +492,7 @@ function dispatchProviderRun({
       // a per-call override (e.g. the importer's long stage timeout) governs the
       // ceiling instead of the runner's provider/default fallback — same
       // caller-override precedence CLI/TUI runs already get.
-      executeApiRun({ runId, provider: effectiveProvider, model: effectiveModel, prompt, workspacePath: effectiveCwd, screenshots: Array.isArray(screenshots) ? screenshots : [], onData, onComplete, timeout: effectiveTimeout, absoluteTimeoutMs, maxTokens: dispatchMaxTokens, reportFailure, ...(effort ? { effort } : {}), ...(admitDispatch ? { beforeExecute: admitDispatch } : {}) }).catch(safeReject);
+      executeApiRun({ runId, provider: effectiveProvider, model: effectiveModel, prompt, workspacePath: effectiveCwd, screenshots: Array.isArray(screenshots) ? screenshots : [], onData, onComplete, timeout: effectiveTimeout, absoluteTimeoutMs, ...(onReasoningActivity ? { onReasoningActivity } : {}), maxTokens: dispatchMaxTokens, reportFailure, ...(effort ? { effort } : {}), ...(admitDispatch ? { beforeExecute: admitDispatch } : {}) }).catch(safeReject);
     } else if (effectiveProvider.type === PROVIDER_TYPES.TUI) {
       // `source` (e.g. 'pipeline-manuscript-completeness') labels the live,
       // interactive view this TUI run surfaces in the Shell page.

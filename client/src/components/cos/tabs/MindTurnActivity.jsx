@@ -1,0 +1,60 @@
+import { useId, useState } from 'react';
+import { ChevronDown } from '../../icons';
+import { mindModelProgressLabel } from '../../../lib/mindTurnProgress.js';
+import { formatDateTime } from '../../../utils/formatters.js';
+import { eventLabel, eventText } from './MindPanelParts.jsx';
+
+const ACTIVITY_LABELS = {
+  'mind.wake': 'Preparing context',
+  'mind.model.request': 'Context ready',
+  'mind.model.result': 'Processing the final response',
+  'mind.turn.completed': 'Turn completed',
+};
+
+function activityText(event) {
+  if (event.kind === 'mind.model.progress') return mindModelProgressLabel(event.data);
+  return ACTIVITY_LABELS[event.kind] || eventText(event) || eventLabel(event.kind);
+}
+
+export default function MindTurnActivity({ activity, progress, selectedEventId, onSelect }) {
+  const panelId = useId();
+  const [expanded, setExpanded] = useState(null);
+  const active = progress?.busy === true;
+  const open = expanded ?? active;
+  const first = activity[0];
+  const latest = activity.at(-1);
+  const noteCount = activity.filter(({ kind }) => kind === 'mind.thought' || kind === 'mind.working-note').length;
+  const summary = active
+    ? progress.phase === 'stalled' ? 'Stalled, checking…' : progress.stage || 'Preparing context'
+    : ACTIVITY_LABELS[latest.kind] || eventLabel(latest.kind);
+  return (
+    <li className="rounded-xl border border-port-border bg-port-bg/60 text-xs text-port-text-muted">
+      <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setExpanded(!open)}
+        className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2.5 text-left hover:text-port-text">
+        <ChevronDown size={14} className={open ? '' : '-rotate-90'} aria-hidden="true" />
+        <span className="font-medium text-port-text">{active ? 'Live turn activity' : 'Turn activity'}</span>
+        <span>{summary}</span>
+        {noteCount > 0 && <span>{noteCount} {noteCount === 1 ? 'working note' : 'working notes'}</span>}
+        <time className="ml-auto" dateTime={first.at}>{formatDateTime(first.at)}</time>
+      </button>
+      <div id={panelId} hidden={!open} className="border-t border-port-border px-3 py-2">
+        {active && progress.detail && <p className="mb-1">{progress.detail}</p>}
+        <ol className="space-y-0.5">
+          {activity.map((entry) => (
+            <li key={entry.eventId}>
+              {entry.kind === 'mind.model.progress' ? (
+                <span className="block px-2 py-1.5">{activityText(entry)}</span>
+              ) : <button type="button" aria-current={entry.eventId === selectedEventId ? 'true' : undefined}
+                title={formatDateTime(entry.at)}
+                onClick={() => onSelect(entry.eventId)}
+                className="block w-full whitespace-pre-wrap break-words rounded-md px-2 py-1.5 text-left hover:bg-port-border/30 aria-[current=true]:ring-1 aria-[current=true]:ring-port-accent">
+                {['mind.thought', 'mind.working-note'].includes(entry.kind) && <span className="mr-2 font-medium text-port-text">Working note</span>}
+                {activityText(entry)}
+              </button>}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </li>
+  );
+}

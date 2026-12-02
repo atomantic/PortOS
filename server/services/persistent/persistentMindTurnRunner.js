@@ -670,6 +670,13 @@ export function createPersistentMindTurnRunner({
       wake: turn.wake,
       ...providerCall(),
       context,
+      recordWorkingNote: (round, displayText) => appendMindEvent({
+        kind: 'mind.working-note',
+        mindId,
+        turnId: turn.id,
+        eventId: `mind-working-note:${turn.id}:${round}`,
+        data: { round, displayText, visibility: 'user-summary' },
+      }),
       recordCapabilityEvent: ({ kind, id, data } = {}) => {
         const eventKind = kind === 'result' ? 'mind.capability.result' : 'mind.capability.request';
         const capabilityId = typeof id === 'string' && id ? id : randomUUID();

@@ -798,21 +798,54 @@ describe('MindTab', () => {
     })] }));
     renderTab();
 
-    await userEvent.setup().click(await screen.findByRole('checkbox', { name: 'Activity' }));
+    await userEvent.setup().click(await screen.findByRole('checkbox', { name: 'Extra history' }));
     expect(await screen.findByText('A synthesized summary.')).toBeInTheDocument();
     expect(screen.queryByText(/not-rendered|5000|prompt/i)).not.toBeInTheDocument();
   });
 
-  it('renders user-visible working notes and replies in the conversation', async () => {
+  it('keeps completed activity collapsible without hiding its reply', async () => {
     api.getPersistentMind.mockResolvedValue(response({ events: [
       event({ eventId: 'thought-1', kind: 'mind.thought', turnId: 'mind-turn-1', sequence: 2, data: { displayText: 'I connected this with the prior decision.' } }),
       event({ eventId: 'reply-1', kind: 'mind.reply', turnId: 'mind-turn-1', sequence: 3, data: { displayText: 'Here is the recommendation.' } }),
     ] }));
     renderTab();
-    expect(await screen.findByText('I connected this with the prior decision.')).toBeInTheDocument();
-    expect(screen.getByText('Here is the recommendation.')).toBeInTheDocument();
-    expect(screen.getByText('1 thought').closest('details')).not.toHaveAttribute('open');
-    expect(screen.getAllByRole('button', { name: /chief of staff/i })).toHaveLength(1);
+    const toggle = await screen.findByRole('button', { name: /^Turn activity/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('Here is the recommendation.')).toBeVisible();
+    expect(screen.getByText('I connected this with the prior decision.')).not.toBeVisible();
+    await userEvent.setup().click(toggle);
+    expect(screen.getByText('I connected this with the prior decision.')).toBeVisible();
+  });
+
+  it('shows live provider milestones and working notes before the reply with no raw output', async () => {
+    const turnId = 'mind-turn-live';
+    const wake = event({ kind: 'mind.wake', turnId, eventId: 'wake-live', sequence: 1 });
+    api.getPersistentMind.mockResolvedValue(response({
+      state: { ...response().state, status: 'thinking', activeTurnId: turnId },
+      events: [wake],
+      cursor: '1:wake-live',
+    }));
+    renderTab();
+    const toggle = await screen.findByRole('button', { name: /^Live turn activity/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const emit = (kind, sequence, data) => act(() => socket.emitServer('cos:mind:event', event({
+      kind, turnId, eventId: `live-${sequence}`, sequence, data: { previousSequence: sequence - 1, ...data },
+    })));
+    emit('mind.model.progress', 2, { stage: 'starting', purpose: 'turn' });
+    expect(toggle).toHaveTextContent('Waiting for model output');
+    emit('mind.model.progress', 3, { stage: 'reasoning', displayText: 'private-provider-payload' });
+    expect(toggle).toHaveTextContent('Model is reasoning');
+    emit('mind.model.progress', 4, { stage: 'output' });
+    expect(toggle).toHaveTextContent('Provider output is arriving');
+    expect(screen.queryByText('private-provider-payload')).not.toBeInTheDocument();
+    emit('mind.working-note', 5, { displayText: 'I will check the source.' });
+    expect(screen.getByText('I will check the source.')).toBeVisible();
+    await userEvent.setup().click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    emit('mind.capability.request', 6, { displayText: 'Requested a read' });
+    emit('mind.reply', 7, { displayText: 'Here is what I found.' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText('Here is what I found.')).toBeVisible();
   });
 
   it('keeps the trajectory rollup recap out of the conversation until Activity is on', async () => {
@@ -825,7 +858,7 @@ describe('MindTab', () => {
     expect(await screen.findByText('Here is the recommendation.')).toBeInTheDocument();
     expect(screen.queryByText(/Earlier I confirmed the provider switch/)).not.toBeInTheDocument();
 
-    await userEvent.setup().click(screen.getByRole('checkbox', { name: 'Activity' }));
+    await userEvent.setup().click(screen.getByRole('checkbox', { name: 'Extra history' }));
     expect(await screen.findByText(/Earlier I confirmed the provider switch/)).toBeInTheDocument();
   });
 

@@ -7,9 +7,11 @@ import FilePickerButton from '../../ui/FilePickerButton';
 import PersistentMindTemporaryRoute from '../PersistentMindTemporaryRoute';
 import { UPLOAD_IMAGE_ACCEPT } from '../../../utils/fileUpload';
 import { ConversationItem, MAX_MESSAGE_IMAGES, MindImage, MindTurnIndicator } from './MindPanelParts.jsx';
+import MindTurnActivity from './MindTurnActivity.jsx';
 
 export default function MindConversationPanel({
   turnProgress,
+  activeTurnId,
   showActivity,
   setShowActivity,
   messageListRef,
@@ -44,8 +46,8 @@ export default function MindConversationPanel({
     <section data-testid="mind-chat" aria-label="Persistent mind chat" className="flex h-[68dvh] min-h-[30rem] flex-col overflow-hidden rounded-[1.5rem] border border-port-border bg-port-card shadow-lg shadow-black/10 sm:min-h-[34rem] xl:h-full pointer-fine:xl:min-h-0">
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-port-border bg-port-card/95 px-3 py-2.5 sm:px-4">
         <h3 className="flex min-w-0 items-center gap-2 text-sm font-medium text-port-text"><span className="shrink-0">Conversation</span> <MindTurnIndicator progress={turnProgress} /></h3>
-        <label htmlFor="mind-show-activity" className="flex shrink-0 items-center gap-2 rounded-full border border-port-border px-2.5 py-1.5 text-[11px] text-port-text-muted">
-          <input id="mind-show-activity" type="checkbox" checked={showActivity} onChange={(event) => setShowActivity(event.target.checked)} className="accent-port-accent" /> Activity
+        <label htmlFor="mind-show-activity" title="Show standalone system events and context recaps" className="flex shrink-0 items-center gap-2 rounded-full border border-port-border px-2.5 py-1.5 text-[11px] text-port-text-muted">
+          <input id="mind-show-activity" type="checkbox" checked={showActivity} onChange={(event) => setShowActivity(event.target.checked)} className="accent-port-accent" /> Extra history
         </label>
       </header>
 
@@ -60,13 +62,16 @@ export default function MindConversationPanel({
           </div>
         ) : (
           <ol className="space-y-3">
-            {conversationItems.map((item) => (
-              <ConversationItem
-                key={item.event.eventId}
-                {...item}
+            {conversationItems.map(({ event, activity }) => activity ? (
+              <MindTurnActivity
+                key={`activity:${event.turnId}`}
+                activity={activity}
+                progress={event.turnId === activeTurnId ? turnProgress : null}
                 selectedEventId={selectedEventId}
                 onSelect={selectEvent}
               />
+            ) : (
+              <ConversationItem key={event.eventId} event={event} selectedEventId={selectedEventId} onSelect={selectEvent} />
             ))}
           </ol>
         )}

@@ -454,7 +454,7 @@ export function buildPersistentMindSummaryPrompt({ events, previousSummary, jour
  */
 const passthroughCallBoundary = (_descriptor, run) => run({ reportRunId: () => {} });
 
-async function runPinnedPrompt({ provider, model, effort, prompt, screenshots = [], signal, responseSchema, heartbeat, reportRunId }) {
+async function runPinnedPrompt({ provider, model, effort, prompt, screenshots = [], signal, responseSchema, heartbeat, reportRunId, reportOutput, reportReasoning }) {
   // Defense in depth behind the route resolver: no provider spawn for a route
   // that cannot run without host tools, and no fallback to one that can.
   const toolFreeRefusal = persistentMindToolFreeRefusal(provider);
@@ -497,6 +497,8 @@ async function runPinnedPrompt({ provider, model, effort, prompt, screenshots = 
     beforeExecute: () => {
       if (signal?.aborted) throw new Error(String(signal.reason || 'Persistent mind turn interrupted'));
     },
+    ...(reportOutput ? { onData: (_chunk, metadata) => { if (!metadata?.reasoningOnly) reportOutput(); } } : {}),
+    ...(reportReasoning ? { onReasoningActivity: reportReasoning } : {}),
     onRunCreated: (runId) => {
       activeRunId = runId;
       // Reported as soon as the run id exists, so a receipt for a call that
@@ -505,6 +507,7 @@ async function runPinnedPrompt({ provider, model, effort, prompt, screenshots = 
       if (signal?.aborted) interrupt();
     },
   }).then((result) => {
+    if (result.usedReasoningAsFallback) throw new Error('Persistent Mind received reasoning but no user-facing response');
     if (!result.text?.trim() || result.text.trimStart().startsWith('OpenAI Codex v')
       || result.text.includes('\n# Response contract\n')) {
       throw new Error('Persistent Mind received an empty response or CLI transcript instead of an assistant response');
@@ -554,13 +557,15 @@ export function createPersistentMindTurnAdapter() {
 
     async summarize({ events, previousSummary, journal, mindId, provider, model, effort, signal, heartbeat, callBoundary = passthroughCallBoundary }) {
       const prompt = buildPersistentMindSummaryPrompt({ events, previousSummary, journal, mindId });
-      const result = await callBoundary({ purpose: 'summary', promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) }, ({ reportRunId }) => runPinnedPrompt({
+      const result = await callBoundary({ purpose: 'summary', promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) }, ({ reportRunId, reportOutput, reportReasoning }) => runPinnedPrompt({
         provider,
         model,
         effort,
         signal,
         heartbeat,
         reportRunId,
+        reportOutput,
+        reportReasoning,
         prompt,
       }));
       return result.text.trim();
@@ -570,13 +575,13 @@ export function createPersistentMindTurnAdapter() {
     // closed-schema validation and the single repair retry, so the adapter
     // cannot accidentally accept a batch the contract would have refused.
     async extractJournal({ prompt, provider, model, effort, signal, heartbeat, callBoundary = passthroughCallBoundary }) {
-      const result = await callBoundary({ purpose: 'journal', promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) }, ({ reportRunId }) => runPinnedPrompt({
-        provider, model, effort, signal, heartbeat, reportRunId, prompt,
+      const result = await callBoundary({ purpose: 'journal', promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) }, ({ reportRunId, reportOutput, reportReasoning }) => runPinnedPrompt({
+        provider, model, effort, signal, heartbeat, reportRunId, reportOutput, reportReasoning, prompt,
       }));
       return result.text.trim();
     },
 
-    async run({ turnId, wake, provider, model, effort, signal, context, heartbeat, recordCapabilityEvent, callBoundary = passthroughCallBoundary }) {
+    async run({ turnId, wake, provider, model, effort, signal, context, heartbeat, recordCapabilityEvent, recordWorkingNote, callBoundary = passthroughCallBoundary }) {
       const root = await loadState();
       const taskAccess = normalizePersistentMindCapabilities(root.config?.persistentMindCapabilities);
       if (context?.reflection?.block) {
@@ -722,7 +727,7 @@ export function createPersistentMindTurnAdapter() {
         const prompt = await composeRoundPrompt(`\n\n# Current naming identity\n${persistentMindNamePrompt(await readPersistentMindName(PERSISTENT_MIND_ID), { canChoose: taskAccess.manageMind })}`);
         result = await callBoundary(
           { purpose: round === 0 ? 'turn' : 'tool-round', round, promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) },
-          async ({ reportRunId }) => runPinnedPrompt({
+          async ({ reportRunId, reportOutput, reportReasoning }) => runPinnedPrompt({
             provider,
             model,
             effort,
@@ -730,6 +735,8 @@ export function createPersistentMindTurnAdapter() {
             heartbeat,
             screenshots,
             reportRunId,
+            reportOutput,
+            reportReasoning,
             prompt,
             responseSchema: persistentMindResponseSchema,
           }),
@@ -813,6 +820,7 @@ export function createPersistentMindTurnAdapter() {
           parsed = { ...parsed, taskRequests: [], toolCalls: [] };
           break;
         }
+        if (parsed.thinkingSummary && !signal?.aborted) await recordWorkingNote?.(round, parsed.thinkingSummary);
         const toolResults = await executeMindToolCalls({
           calls,
           providerId: provider.id,

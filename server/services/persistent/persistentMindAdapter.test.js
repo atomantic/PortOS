@@ -809,9 +809,13 @@ describe('persistent mind adapter', () => {
         toolCalls: [],
       }) });
     const admitted = [];
+    const seen = [];
+    const recordWorkingNote = vi.fn(async (...args) => seen.push(args));
+    const reportOutput = vi.fn();
+    const reportReasoning = vi.fn();
     const callBoundary = vi.fn(async (descriptor, run) => {
       admitted.push(descriptor);
-      return run({ reportRunId: () => {}, timeoutMs: 5000 });
+      return run({ reportRunId: () => {}, reportOutput, reportReasoning, timeoutMs: 5000 });
     });
     const adapter = createPersistentMindTurnAdapter();
 
@@ -822,16 +826,19 @@ describe('persistent mind adapter', () => {
       signal: new AbortController().signal,
       callBoundary,
     });
-    await adapter.run({
+    const result = await adapter.run({
       turnId: 'turn-boundary',
       wake: { kind: 'message', message: { id: 'message-boundary', text: 'Find the example.' } },
       ...profile,
       signal: new AbortController().signal,
       context: { text: '# Context' },
-      recordCapabilityEvent: vi.fn(async () => true),
+      recordWorkingNote,
+      recordCapabilityEvent: vi.fn(async ({ kind }) => seen.push(kind)),
       callBoundary,
     });
 
+    expect(seen).toEqual([[0, 'I need the catalog result.'], 'request', 'result']);
+    expect(result.events).toContainEqual(expect.objectContaining({ kind: 'mind.thought', data: expect.objectContaining({ displayText: 'I used the catalog result.' }) }));
     expect(admitted).toMatchObject([
       { purpose: 'summary' },
       { purpose: 'turn', round: 0 },
@@ -846,7 +853,22 @@ describe('persistent mind adapter', () => {
       expect(request.maxTokens).toBeUndefined();
       expect(request.outputReserveTokens).toBe(8192);
       expect(request.allowFallback).toBe(false);
+      request.onReasoningActivity();
+      request.onData('ignored private fallback', { reasoningOnly: true });
+      request.onData('ignored provider output');
     });
+    expect(reportOutput.mock.calls).toEqual([[], [], []]);
+    expect(reportReasoning.mock.calls).toEqual([[], [], []]);
+  });
+
+  it('does not parse a reasoning-only payload as a user-visible response', async () => {
+    mock.runPrompt.mockResolvedValueOnce({
+      usedReasoningAsFallback: true,
+      text: JSON.stringify({ message: 'private reasoning', thinkingSummary: 'not an adopted working note' }),
+    });
+    await expect(createPersistentMindTurnAdapter().run({
+      ...profile, turnId: 'reasoning-only', wake: { kind: 'self' }, context: { text: '' },
+    })).rejects.toThrow('reasoning but no user-facing response');
   });
 
   it('starts no further provider call once the boundary denies a later round', async () => {
