@@ -18,7 +18,7 @@ export default function DeriveFromManuscriptPreview({ preview, committing, onCan
     summary: preview.arc?.summary || '',
     protagonistArc: preview.arc?.protagonistArc || '',
     themes: Array.isArray(preview.arc?.themes) ? preview.arc.themes : [],
-    shape: preview.arc?.shape ?? null,
+    ...(!preview.arcFields || preview.arcFields.includes('shape') ? { shape: preview.arc?.shape ?? null } : {}),
   }));
   const [bible, setBible] = useState(() => ({
     logline: preview.bible?.logline || '',

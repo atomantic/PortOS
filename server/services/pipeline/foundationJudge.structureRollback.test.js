@@ -135,6 +135,38 @@ describe('applyFoundationFix — structure repair restores only what it wrote', 
     expect(await ideaInput(e2.id)).toBe('edited elsewhere mid-verify');
   });
 
+  it('keeps edits made during resolve and re-verification when rejecting a volume repair', async () => {
+    const { series, volume, e1 } = await seedSeries();
+    const second = await seasonsSvc.createSeason(series.id, { title: 'Second', synopsis: 'Original second' });
+    const third = await seasonsSvc.createSeason(series.id, { title: 'Third', synopsis: 'Original third' });
+    stageRunnerSpy = vi.fn()
+      .mockImplementationOnce(async () => {
+        await seasonsSvc.updateSeason(series.id, second.id, { synopsis: 'Author changed the second volume' });
+        const response = resolveResponse({ volume, e1, logline: 'Repaired arc', synopsis: 'Repaired episode' });
+        response.content.seasons = [
+          { id: volume.id, synopsis: 'Repaired opening' },
+          { id: second.id, synopsis: 'Repaired second' },
+          { id: third.id, synopsis: 'Repaired third' },
+        ];
+        return response;
+      })
+      .mockResolvedValue({ content: {} });
+    vi.mocked(arcPlanner.verifyArc).mockImplementationOnce(async () => {
+      await seasonsSvc.updateSeason(series.id, third.id, { synopsis: 'Author changed the third volume' });
+      return { issues: blockers(1, 'regression') };
+    });
+
+    const result = await applyFoundationFix(series.id, 'structure', { finding: REPAIR_FINDING });
+
+    expect(result).toMatchObject({ applied: false, reverted: true, skippedFields: [`seasons.${third.id}`] });
+    const current = await seriesSvc.getSeries(series.id);
+    expect(current.arc.logline).toBe('original logline');
+    expect(current.seasons.map(({ synopsis }) => synopsis)).toEqual([
+      volume.synopsis, 'Author changed the second volume', 'Author changed the third volume',
+    ]);
+    expect(await ideaInput(e1.id)).toBe('e1 planning synopsis');
+  });
+
   it('undoes only the passes after its best checkpoint when it retains a partial improvement', async () => {
     const { series, volume, e1, e2 } = await seedSeries();
     let pass = 0;

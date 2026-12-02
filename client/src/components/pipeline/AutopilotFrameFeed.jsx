@@ -69,6 +69,7 @@ function frameLabel(f) {
     // or the user reads every rollback as "this run is about to stop".
     case 'resolve:rollback': return `${f.scope} auto-resolve went from ${f.before} to ${f.after} blocking finding(s) — `
       + `${f.reverted ? 'reverted that round' : 'could not revert that round'}`
+      + `${f.checkpointMatched === false ? ', preserved concurrent edits' : ''}`
       + `${f.retrying ? ', retrying from the best state' : ''}`;
     // Per-finding isolation: each attempt is its own kept-or-reverted decision,
     // so name the finding it was spent on — a bare "attempt 2 reverted" reads as
@@ -88,6 +89,7 @@ function frameLabel(f) {
     // every revert reads as "this run is about to stop".
     case 'foundation:rollback': return `Foundation ${f.dimension} repair did not improve its target `
       + `(${f.targetBefore} → ${f.targetAfter}) — ${f.reverted ? 'reverted that repair' : 'could not revert that repair'}`
+      + `${f.checkpointMatched === false ? ', preserved concurrent edits' : ''}`
       + `${f.retrying ? ', retrying from the checkpoint' : ''}`;
     // #1578 — per-check telemetry forwarded from the editorial-checks runner.
     case 'check:start': return `Editorial check: ${f.label || f.checkId}…`;

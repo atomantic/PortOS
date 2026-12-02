@@ -6,6 +6,7 @@ import { getSeries } from '../series.js';
 import { listIssues } from '../issues.js';
 import { getSeason } from '../seasons.js';
 import {
+  ARC_SHAPE_IDS,
   READER_MAP_BEAT_KINDS,
   cleanThemes,
   renderArcShapeGuidance,
@@ -30,6 +31,18 @@ import {
   shapeVerifyIssues,
 } from './context.js';
 import { codedError } from '../../../lib/codedError.js';
+
+const ARC_NARRATIVE_FIELDS = ['logline', 'summary', 'protagonistArc'];
+
+export function generatedArcFields(content, { foreshadowing = false } = {}) {
+  return [
+    ...ARC_NARRATIVE_FIELDS.filter((field) => typeof content?.[field] === 'string'),
+    ...(Array.isArray(content?.themes) ? ['themes'] : []),
+    ...(ARC_SHAPE_IDS.includes(content?.shape) ? ['shape'] : []),
+    ...(foreshadowing && Array.isArray(content?.foreshadowing) ? ['foreshadowing'] : []),
+    'status',
+  ];
+}
 
 export async function generateArcOverview(seriesId, options = {}) {
   const series = await getSeries(seriesId);
@@ -84,6 +97,7 @@ export async function generateArcOverview(seriesId, options = {}) {
   const seasons = shapeSeasonOutlines(content?.seasonOutlines);
   return {
     arc,
+    arcFields: generatedArcFields(content, { foreshadowing: true }),
     seasons,
     raw: content,
     runId,
@@ -262,7 +276,12 @@ export async function refineArc(seriesId, feedback, options = {}) {
   if (!refinedArc) {
     throw codedError('LLM returned an empty arc and there is none to preserve', ERR_VALIDATION);
   }
-  return { arc: refinedArc, changes: trimChanges(content.changes), rationale, runId, providerId, model };
+  const arcFields = [
+    ...ARC_NARRATIVE_FIELDS.filter((field) => typeof content[field] === 'string' && content[field].trim()),
+    ...(cleanedCandidateThemes.length ? ['themes'] : []),
+    'status',
+  ];
+  return { arc: refinedArc, arcFields, changes: trimChanges(content.changes), rationale, runId, providerId, model };
 }
 
 export async function verifyArc(seriesId, options = {}) {

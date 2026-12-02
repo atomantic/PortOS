@@ -10,7 +10,8 @@ import { getIssue, listIssues, recomputeIssueNumbersForSeries, updateIssue, upda
 import { emitRecordUpdated, withReexportSuppressed } from '../../sharing/recordEvents.js';
 import { sanitizeArc, sanitizeSeason } from '../../../lib/storyArc.js';
 import { ERR_VALIDATION, collectIssueSourceText, shapeSeasonOutlines } from './context.js';
-import { commitSeasonsWithRemap, } from './arcCore.js';
+import { commitSeasonsWithRemap } from './arcSeasonRemap.js';
+import { generatedArcFields } from './arcGenerateVerify.js';
 import { codedError } from '../../../lib/codedError.js';
 
 /**
@@ -73,7 +74,7 @@ export async function generateArcFromSource(seriesId, {
   // importer-arc-extract returns `seasons` (number/title/logline/synopsis/
   // endingHook); shapeSeasonOutlines forwards all fields buildSeason accepts.
   const seasons = shapeSeasonOutlines(content?.seasons);
-  return { arc, seasons, raw: content, runId, providerId, model };
+  return { arc, arcFields: generatedArcFields(content), seasons, raw: content, runId, providerId, model };
 }
 
 // Render one derived season's logline + synopsis into a per-issue synopsis seed
@@ -109,7 +110,7 @@ export async function deriveFromManuscript(seriesId, { providerOverride, modelOv
       ERR_VALIDATION,
     );
   }
-  const { arc, seasons, runId, providerId, model } = await generateArcFromSource(seriesId, {
+  const { arc, arcFields, seasons, runId, providerId, model } = await generateArcFromSource(seriesId, {
     sourceText, providerOverride, modelOverride,
   });
   const issues = (await listIssues({ seriesId })).sort(compareIssuesInSeries);
@@ -126,6 +127,7 @@ export async function deriveFromManuscript(seriesId, { providerOverride, modelOv
   }));
   return {
     arc,
+    arcFields,
     // The single book the issues comprise. Title defaults to the series name;
     // logline/synopsis seed from the derived arc.
     volume: {
@@ -214,7 +216,11 @@ export async function commitDerivedManuscript(seriesId, { arc, bible, volume, is
   //    migrates orphans). Re-read first so we merge against the bible write.
   const sanitizedArc = sanitizeArc({ ...(arc || {}), status: 'draft' });
   const latest = await getSeries(seriesId);
-  const { series: afterSeasons } = await commitSeasonsWithRemap(latest, { arc: sanitizedArc, seasons: [targetSeason] });
+  const { series: afterSeasons } = await commitSeasonsWithRemap(latest, {
+    arc: sanitizedArc,
+    arcFields: [...Object.keys(arc || {}), 'status'],
+    seasons: [targetSeason],
+  });
 
   // A locked NON-target season survives commitSeasonsWithRemap (mergeSeasonsWithLocks
   // re-inserts it). Pinning its issues onto the target volume would empty a locked

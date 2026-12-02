@@ -417,7 +417,7 @@ describe('autopilot conductor', () => {
     expect(restoreFoundationState).toHaveBeenCalledWith(
       seriesId,
       checkpoint,
-      { judge: expect.objectContaining({ weightedScore: 7.2 }) },
+      { judge: expect.objectContaining({ weightedScore: 7.2 }), repairWrites: { universe: [], series: [], arc: [], episodes: [] } },
     );
     const characterRepairs = applyFoundationFix.mock.calls.filter(([, dimension]) => dimension === 'character');
     expect(characterRepairs.length).toBeGreaterThan(1);
@@ -430,6 +430,40 @@ describe('autopilot conductor', () => {
     });
     // The rewound judgment is reused instead of paying for an identical re-judge.
     expect(judgeFoundation).toHaveBeenCalledTimes(3);
+  });
+
+  it('judges the current foundation after a rollback preserved concurrent edits', async () => {
+    const { seriesId } = await seedComplete();
+    const verdict = (characterScore, weightedScore) => ({
+      seriesId, status: 'complete', weightedScore,
+      dimensions: {
+        worldbuilding: { score: 8, gap: 'The world rule is underspecified.' },
+        character: { score: characterScore, gap: 'The rival needs a clearer motive.' },
+        structure: { score: 8, gap: 'The finale could be sharper.' },
+        craft: { score: 8, gap: 'The voice could be more distinct.' },
+      },
+    });
+    judgeFoundation.mockResolvedValueOnce(verdict(5, 7))
+      .mockResolvedValueOnce(verdict(5, 7))
+      .mockResolvedValueOnce(verdict(8, 8));
+    const write = { id: 'uni-example', before: { characters: [] }, written: { characters: [{ id: 'chr-example' }] } };
+    applyFoundationFix.mockImplementationOnce(async (_id, _dimension, { onRepairWrite }) => {
+      onRepairWrite('universe', write);
+      return { applied: true };
+    });
+    restoreFoundationState.mockResolvedValueOnce({
+      restored: true, checkpointMatched: false, skippedFields: ['universe.characters.chr-example'],
+    });
+
+    await autopilot.startSeriesAutopilot(seriesId, { maxFoundationRounds: 2 });
+    await waitFor(runFinished(seriesId));
+
+    expect(restoreFoundationState).toHaveBeenCalledWith(seriesId, expect.anything(), expect.objectContaining({
+      repairWrites: { universe: [write], series: [], arc: [], episodes: [] },
+    }));
+    expect(judgeFoundation).toHaveBeenCalledTimes(3);
+    expect(applyFoundationFix).toHaveBeenCalledTimes(1);
+    expect(autopilot.__testing.runs.get(seriesId)?.lastPayload?.type).toBe('complete');
   });
 
   it('foundation gate: a retry quotes the rejected re-judge gap, and a kept repair drops that note', async () => {
