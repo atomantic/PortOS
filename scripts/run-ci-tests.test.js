@@ -923,11 +923,10 @@ describe('ci.yml shard wiring', () => {
     }
   });
 
-  it('builds every test runner matrix from the planner and hands each slice to the runner', () => {
+  it('builds the primary unit matrices from the planner and hands each slice to the runner', () => {
     expect(runners.map(([id]) => id).sort()).toEqual(['browser', 'client', 'database', 'server', 'windows-server']);
     // Browser ownership has its own balanced canonical partition below.
-    // `database` is one serial job (a single `portos_test`), also without a matrix.
-    for (const [id, body] of runners.filter(([id]) => id !== 'browser' && id !== 'database')) {
+    for (const [id, body] of runners.filter(([id]) => id === 'server' || id === 'client')) {
       // The fan-out is decided by the impact job, never hardcoded here: a
       // scoped plan must collapse to one runner, and a job-level `if` cannot
       // read `matrix` to skip the extra shards itself.
@@ -937,6 +936,15 @@ describe('ci.yml shard wiring', () => {
       // the key the winner's 1/n of the transform artifacts is all that persists.
       expect(body, id).toMatch(/key: vitest-\w+-\$\{\{ runner\.os \}\}-\$\{\{ hashFiles\([^)]*\) \}\}-\$\{\{ hashFiles\([^)]*\) \}\}-\$\{\{ matrix\.shard \}\}of\$\{\{ strategy\.job-total \}\}/);
     }
+  });
+
+  it('runs one Windows job when the planner selects native contracts', () => {
+    const job = CI_JOBS['windows-server'];
+    expect(job).toContain('if: fromJSON(needs.impact.outputs.plan).windows\n');
+    expect(job).not.toMatch(/^ {4}strategy:/m);
+    expect(job).toContain('CI_TEST_MODE: files');
+    expect(job).toContain('CI_TEST_FILES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).windows_files) }}');
+    expect(job).toContain('CI_SHARD: 1/1');
   });
 
   it('memoizes the serial database job through the db scope', () => {

@@ -31,7 +31,7 @@ export const CLIENT_BROWSER_FANOUT_SUITES = 4;
 // ci.yml because a job-level `if` cannot read the matrix context, so the
 // planner emits the matrix for scoped plans too. Sizing rationale:
 // docs/GITHUB_ACTIONS.md#full-suite-sharding.
-export const FULL_SUITE_SHARDS = { server: 4, client: 6, browser: FULL_BROWSER_SHARD_COUNT, windows: 1 };
+export const FULL_SUITE_SHARDS = { server: 4, client: 6, browser: FULL_BROWSER_SHARD_COUNT };
 
 /** Matrix values for one runner: every shard on a full run, one otherwise. */
 export const shardIndexes = (mode, count) => (
@@ -139,9 +139,7 @@ export function githubPlanOutput(plan) {
     native_gated: plan.nativeGated,
     snapshot_scoped: Boolean(plan.snapshotScoped),
     windows: plan.windows,
-    windows_mode: plan.windowsMode,
     windows_files: plan.windowsFiles,
-    windows_sources: plan.windowsSources,
     suite_reasons: plan.suiteReasons,
   };
 }
@@ -168,7 +166,7 @@ export function formatPlanSummary(output, shards, gatedBaseSha) {
     `- Docker containment live: ${code(output.docker_containment_live)}`,
     `- macOS native release-agent supervision: ${code(output.macos_native)}`,
     `- Node minimum compatibility: ${code(output.node_minimum)}`,
-    `- Windows server tests: ${code(output.windows)} (${code(output.windows_mode)}, shards ${code(shards.windows)})`,
+    `- Windows server tests: ${code(output.windows)}`,
     `- Native jobs gated against last green main run: ${code(gatedBaseSha || 'none')}`,
     `- Suite selection reasons: ${code(output.suite_reasons)}`,
   ].join('\n');
@@ -187,14 +185,12 @@ export function emitGitHubPlan(plan, { gatedBaseSha } = {}) {
   writeStepOutput('server_shards', JSON.stringify(plan.shards.server));
   writeStepOutput('client_shards', JSON.stringify(plan.shards.client));
   writeStepOutput('browser_shards', JSON.stringify(plan.shards.browser));
-  writeStepOutput('windows_shards', JSON.stringify(plan.shards.windows));
   writeStepSummary(formatPlanSummary(output, plan.shards, gatedBaseSha));
   console.log(JSON.stringify({
     ...output,
     server_shards: plan.shards.server,
     client_shards: plan.shards.client,
     browser_shards: plan.shards.browser,
-    windows_shards: plan.shards.windows,
     changed_files: plan.changedFiles,
   }, null, 2));
 }

@@ -3,7 +3,6 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FULL_SUITE_SHARDS, shardIndexes } from './ciPlanOutput.js';
 import { TRUSTED_REBUILDS } from '../trusted-rebuilds.js';
 import { readCiJobs } from './ciWorkflowJobs.js';
 import { TRACKED } from '../fixtures/ciPlanTrackedFiles.js';
@@ -42,9 +41,8 @@ describe('dependency manifest Windows escalation', () => {
     // The Linux side stays complete; only Windows narrows.
     expect(plan.full).toBe(true);
     expect(plan.server.mode).toBe('full');
-    expect(plan.windowsMode).toBe('skip');
+    expect(plan.windows).toBe(false);
     expect(plan.windowsFiles).toEqual([]);
-    expect(plan.shards.windows).toEqual([1]);
     expect(plan.suiteReasons.windows).toContain('does not select Windows native contracts');
     expect(plan.suiteReasons.windows).toContain('@googleapis/gmail');
   });
@@ -64,8 +62,7 @@ describe('dependency manifest Windows escalation', () => {
         .filter(([, entry]) => entry !== undefined));
       const plan = lockPlan(lockfile(packages));
       expect(plan.full, label).toBe(true);
-      expect(plan.windowsMode, label).toBe('files');
-      expect(plan.shards.windows, label).toEqual(shardIndexes('full', FULL_SUITE_SHARDS.windows));
+      expect(plan.windows, label).toBe(true);
       expect(plan.suiteReasons.windows, label).toContain('selects Windows native contracts: platform-sensitive package changed');
     }
   });
@@ -86,10 +83,10 @@ describe('dependency manifest Windows escalation', () => {
       ['no packages map', JSON.stringify({ lockfileVersion: 1 }), BASE],
     ]) {
       expect(classifyDependencyChange(LOCK, baseText, headText).escalate, label).toBe(true);
-      expect(lockPlan(headText, baseText).windowsMode, label).toBe('files');
+      expect(lockPlan(headText, baseText).windows, label).toBe(true);
     }
     // No verdict at all — a caller that skipped the comparison — escalates too.
-    expect(planFor([LOCK], {}).windowsMode).toBe('files');
+    expect(planFor([LOCK], {}).windows).toBe(true);
   });
 
   it('escalates Windows for engines, overrides and npm configuration changes', () => {
@@ -107,7 +104,7 @@ describe('dependency manifest Windows escalation', () => {
       const plan = planFor([npmrc], {});
       expect(plan.full, npmrc).toBe(true);
       expect(plan.reason, npmrc).toContain('npm configuration changed');
-      expect(plan.windowsMode, npmrc).toBe('files');
+      expect(plan.windows, npmrc).toBe(true);
     }
   });
 
@@ -116,21 +113,21 @@ describe('dependency manifest Windows escalation', () => {
     for (const path of ['package-lock.json', 'client/package-lock.json']) {
       const plan = planFor([path], { [path]: classifyDependencyChange(path, BASE, unsafe) });
       expect(plan.full, path).toBe(true);
-      expect(plan.windowsMode, path).toBe('skip');
+      expect(plan.windows, path).toBe(false);
       expect(plan.suiteReasons.windows, path).toContain('dependency changes in this workspace do not schedule the Windows job');
     }
     for (const path of ['.npmrc', 'client/.npmrc']) {
-      expect(planFor([path], {}).windowsMode, path).toBe('skip');
+      expect(planFor([path], {}).windows, path).toBe(false);
     }
     // The same diff in the server lockfile still escalates.
-    expect(lockPlan(unsafe).windowsMode).toBe('files');
+    expect(lockPlan(unsafe).windows).toBe(true);
   });
 
   it('pins the native dependency baseline and the conditional client install in ci.yml', () => {
     const job = readCiJobs()['windows-server'];
     const installed = [...job.matchAll(/npm (?:ci|install)\b[^\n]*/g)].map(([cmd]) => cmd.match(/--prefix\s+(\S+)/)?.[1] ?? '.');
     expect(installed.sort()).toEqual([...WINDOWS_INSTALLED_WORKSPACES, 'client'].sort());
-    expect(job).toContain('uses: ./.github/actions/setup-client\n        if: matrix.shard == 1 && fromJSON(needs.impact.outputs.plan).build');
+    expect(job).toContain('uses: ./.github/actions/setup-client\n        if: fromJSON(needs.impact.outputs.plan).build');
   });
 
   it('runs shared schema contracts on the primary platform', () => {
@@ -140,7 +137,7 @@ describe('dependency manifest Windows escalation', () => {
       expect(plan.server.mode, path).toBe('full');
       // Full CI Gate requires the native Windows job as well as full primary
       // coverage; this primary-only schema plan leaves that job skipped.
-      expect(plan.windowsMode, path).toBe('skip');
+      expect(plan.windows, path).toBe(false);
       expect(plan.windowsFiles, path).toEqual([]);
     }
   });

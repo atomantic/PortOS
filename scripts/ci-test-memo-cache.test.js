@@ -34,21 +34,22 @@ const ciYml = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.ur
 describe('trusted CI test-memo cache reuse', () => {
   // A scoped 1of1 job used to request a lineage no trusted full run ever saved.
   it.each([
-    ['server', 'server', 'Linux'],
-    ['client', 'client', 'Linux'],
-    ['windows-server', 'windows', 'Windows'],
-  ])('%s can restore a full-run shard without crossing runtime or job families', (jobId, family, os) => {
+    ['server', FULL_SUITE_SHARDS.server, 'Linux'],
+    ['client', FULL_SUITE_SHARDS.client, 'Linux'],
+    ['windows-server', 1, 'Windows'],
+  ])('%s can restore a full-run shard without crossing runtime or job families', (jobId, count, os) => {
     const restore = initialRestore(jobs[jobId], jobId);
     const save = step(jobs[jobId], 'Save the test memo');
     // The save reuses the restore's primary key rather than restating it.
     expect(save).toContain('key: ${{ steps.test-memo.outputs.key }}');
     const key = restoreKey(restore);
+    if (jobId === 'windows-server') expect(key).toContain('-windows-server-1of1-');
     const context = {
       'runner.os': os, 'runner.arch': 'X64', 'matrix.shard': 1,
       'strategy.job-total': 1, 'github.run_id': 123,
     };
-    const seeded = Array.from({ length: FULL_SUITE_SHARDS[family] }, (_, index) => expand(key, {
-      ...context, 'matrix.shard': index + 1, 'strategy.job-total': FULL_SUITE_SHARDS[family],
+    const seeded = Array.from({ length: count }, (_, index) => expand(key, {
+      ...context, 'matrix.shard': index + 1, 'strategy.job-total': count,
     }));
 
     expect(restoreFrom(restore, seeded, context)).toBeTruthy();

@@ -116,7 +116,6 @@ export function buildCiTestPlan(changedFiles, options = {}) {
     const { windows, windowsNote } = windowsSelectionFor(gateFiles, gatedDependencyChanges);
     const fields = {
       windows,
-      windowsMode: windows ? 'files' : 'skip',
       windowsFiles: windows ? windowsContractTests(new Set(trackedFiles)) : [],
       windowsNote: [`native jobs gated on ${gateFiles.length} file(s) changed since the last green main run`, windowsNote]
         .filter(Boolean).join('; '),
@@ -221,7 +220,6 @@ function buildSuitePlan(changedFiles, {
     || serverSources.some((path) => dbDependencies === null || dbDependencies.includes(path));
 
   const windows = hasWindowsRiskFile(changed);
-  const windowsMode = windows ? 'files' : 'skip';
 
   const reason = selectScopedReason({
     serverFeatures, clientFeatures, serverSources, clientSources, pythonSources, jsSources, fixtureTests, serverSeeds,
@@ -248,9 +246,7 @@ function buildSuitePlan(changedFiles, {
     build: hasClientSource,
     smoke: hasServerSource || hasServerSeed,
     windows,
-    windowsMode,
     windowsFiles: windows ? windowsContractTests(trackedSet) : [],
-    windowsSources: [],
   }, { appRouteOnly, serverReach, clientReach, clientBrowserReach });
 }
 
@@ -299,9 +295,7 @@ function selectEarlySuitePlan(changed, trackedSet, {
     build: false,
     smoke: false,
     windows: false,
-    windowsMode: 'skip',
     windowsFiles: [],
-    windowsSources: [],
   };
   return { earlyPlan: finishPlan(plan, { appRouteOnly }) };
 }
@@ -472,9 +466,6 @@ const finishPlan = (plan, options = {}) => {
     server: linuxShards('server'),
     client: linuxShards('client'),
     browser: shardIndexes('full', browserShardCount),
-    // The native contract set stays on one runner and never follows the
-    // application import graph, even when the primary jobs run full suites.
-    windows: [1],
   };
   return {
     ...plan,
@@ -501,9 +492,7 @@ function fullPlan(changedFiles, reason, options = {}) {
     build: true,
     smoke: true,
     windows,
-    windowsMode: windows ? 'files' : 'skip',
     windowsFiles: windows ? windowsContractTests(trackedSet) : [],
-    windowsSources: [],
     windowsNote,
   }, options);
 }
