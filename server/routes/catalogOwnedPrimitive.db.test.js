@@ -150,7 +150,7 @@ describe.skipIf(!runDb)('POST /api/catalog/ingredients with initial relations', 
           createdId = fromId;
           ingredientIds.add(fromId);
           attemptedTargets.push(toId);
-          if (toId === targets[1].id) return original.call(this, 'SELECT 1 / 0', ...args.slice(1));
+          if (toId === targets[1].id) return original.call(this, "DO $$ BEGIN RAISE EXCEPTION 'Injected database write failure'; END $$", ...args.slice(1));
         }
       }
       return original.call(this, sql, ...args);
