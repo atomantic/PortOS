@@ -732,15 +732,70 @@ describe('merge-only PR watcher', () => {
       receiptId: 'receipt-88', prCompletion: 'merge-on-green',
     };
 
-    it('withdraws the warning when the merged checkout has already been retired', async () => {
-      const app = pendingApp([pendingMerge({ handoff: { ...boundHandoff, worktreePath: '/repos/worktree' } })]);
+    const checkoutHandoff = { ...boundHandoff, worktreePath: '/repos/worktree' };
+    const cleanupWarning = { type: 'agent_warning', metadata: { appId: 'app1', pendingMergePrNumber: 88 } };
+
+    it.each([undefined, { status: 'held', reason: 'checkout-not-found', recoveryCompleted: true, retryAt: 1 }])(
+      'withdraws warnings and settles an absent merged checkout with cleanup %j', async cleanup => {
+        const app = pendingApp([pendingMerge({ handoff: checkoutHandoff, cleanup })]);
+        mockApps.set(app.id, app);
+        warnings.push(cleanupWarning, { ...cleanupWarning });
+        execGhMock.mockResolvedValueOnce(JSON.stringify({ state: 'MERGED' }));
+        retireCheckoutMock.mockResolvedValueOnce({ ok: false, reason: 'checkout-not-found' });
+
+        await processPendingMergePrs(app);
+
+        expect(retireCheckoutMock).toHaveBeenCalledOnce();
+        expect(readPendingMergePrs(mockApps.get(app.id))).toEqual([]);
+        expect(warnings).toEqual([]);
+      },
+    );
+
+    it.each(['active-owner', 'checkout-branch-changed'])(
+      'backs off completed cleanup recovery after refusal %s', async reason => {
+        const cleanup = { status: 'held', reason: 'active-owner', recoveryCompleted: true, retryAt: 1 };
+        const app = pendingApp([pendingMerge({ handoff: checkoutHandoff, cleanup })]);
+        mockApps.set(app.id, app);
+        warnings.push(cleanupWarning);
+        execGhMock.mockResolvedValue(JSON.stringify({ state: 'MERGED' }));
+        retireCheckoutMock.mockResolvedValueOnce({ ok: false, reason });
+
+        const started = Date.now();
+        await processPendingMergePrs(app);
+        const current = mockApps.get(app.id);
+        const [retained] = readPendingMergePrs(current);
+        const day = 24 * 60 * 60 * 1000;
+        expect(retained.cleanup).toMatchObject({ status: 'held', reason, recoveryCompleted: true });
+        expect(retained.cleanup.retryAt).toBeGreaterThanOrEqual(started + day);
+        expect(retained.cleanup.retryAt).toBeLessThanOrEqual(Date.now() + day);
+
+        await processPendingMergePrs(current);
+        expect(execGhMock).toHaveBeenCalledOnce();
+        expect(retireCheckoutMock).toHaveBeenCalledOnce();
+        if (reason === cleanup.reason) {
+          expect(addNotificationMock).not.toHaveBeenCalled();
+          expect(warnings).toEqual([cleanupWarning]);
+        } else {
+          expect(addNotificationMock).toHaveBeenCalledOnce();
+          expect(warnings).toEqual([expect.objectContaining({ description: expect.stringContaining(reason) })]);
+        }
+      },
+    );
+
+    it.each([
+      { status: 'held', reason: 'active-owner', recoveryTaskId: 'unfinished-recovery' },
+      { status: 'held', reason: 'pr-completion-human-handoff', recoveryCompleted: true },
+    ])('preserves the existing cleanup hold %j', async cleanup => {
+      tasksById.set('unfinished-recovery', { status: 'in_progress' });
+      const entry = pendingMerge({ handoff: checkoutHandoff, cleanup });
+      const app = pendingApp([entry]);
       mockApps.set(app.id, app);
-      warnings.push({ type: 'agent_warning', metadata: { appId: 'app1', pendingMergePrNumber: 88 } });
       execGhMock.mockResolvedValueOnce(JSON.stringify({ state: 'MERGED' }));
-      retireCheckoutMock.mockResolvedValueOnce({ ok: false, reason: 'checkout-not-found' });
+
       await processPendingMergePrs(app);
-      expect(retireCheckoutMock).toHaveBeenCalledOnce();
-      expect(warnings).toEqual([]);
+
+      expect(readPendingMergePrs(mockApps.get(app.id))).toEqual([entry]);
+      expect(retireCheckoutMock).not.toHaveBeenCalled();
     });
 
     it('replaces a legacy warning and keeps one alert across repeated timeouts', async () => {

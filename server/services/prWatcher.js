@@ -47,6 +47,7 @@ import { loadLateBoundService } from '../lib/lateBoundServices.js';
 // passes after the latest one. Those polls spend no ticks, so the timer above
 // stays the sole owner of the budget and of every entry after the cap.
 export const PENDING_MERGE_SWEEP_INTERVAL_MS = 30 * 60 * 1000;
+const RECOVERED_CLEANUP_RETRY_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const MAX_PENDING_MERGE_TICKS = 12;
 // Withheld-assessment causes that repeat identically until the head or the
 // untrusted-content configuration changes. Transport and readiness failures
@@ -492,7 +493,11 @@ async function finishMergedReceipt(app, entry, binding) {
   // Legacy queue records did not bind a checkout. Their existing branch
   // reconciliation remains the cleanup owner; never infer a deletion target.
   if (!binding?.worktreePath) return null;
-  if (entry.cleanup?.status === 'held') return recoverHeldCleanup(app, entry, binding);
+  const recoveryCompleted = entry.cleanup?.recoveryCompleted === true;
+  const held = entry.cleanup?.status === 'held';
+  if (held && (!recoveryCompleted || entry.cleanup.reason === 'pr-completion-human-handoff')) {
+    return recoverHeldCleanup(app, entry, binding);
+  }
   if (Date.now() < (entry.cleanup?.retryAt || 0)) return entry;
   const { retirePendingMergeCheckout } = await import('./heldCheckoutRecovery.js');
   const result = await retirePendingMergeCheckout({
@@ -510,12 +515,15 @@ async function finishMergedReceipt(app, entry, binding) {
   const attempts = (entry.cleanup?.attempts || 0) + 1;
   const reason = result.reason || result.branchRetainedReason || 'branch-retained';
   const requiresRecovery = CLEANUP_REQUIRES_RECOVERY.has(reason);
-  const cleanup = { ...entry.cleanup, status: entry.cleanup?.recoveryCompleted || requiresRecovery || attempts >= MAX_PENDING_MERGE_TICKS ? 'held' : 'pending',
-    reason, attempts, retryAt: Date.now() + PENDING_MERGE_SWEEP_INTERVAL_MS,
+  const cleanup = { ...entry.cleanup, status: recoveryCompleted || requiresRecovery || attempts >= MAX_PENDING_MERGE_TICKS ? 'held' : 'pending',
+    reason, attempts, retryAt: Date.now() + (recoveryCompleted ? RECOVERED_CLEANUP_RETRY_INTERVAL_MS : PENDING_MERGE_SWEEP_INTERVAL_MS),
     ...(result.archiveDir ? { archiveDir: result.archiveDir } : {}) };
-  if (!entry.cleanup || cleanup.status === 'held') {
+  if (!entry.cleanup || (cleanup.status === 'held' && (!held || entry.cleanup.reason !== reason))) {
+    const retryNote = recoveryCompleted
+      ? 'PortOS retries retirement once a day after cleanup recovery.'
+      : `Pending cleanup retries every 30 minutes, up to ${MAX_PENDING_MERGE_TICKS} attempts; held cleanup requires explicit recovery.`;
     await notifyPendingMergeTimeout(app, entry, null,
-      `PR #${entry.prNumber} is merged. Its receipt still owns cleanup: ${reason}. The checkout stays until the retirement service removes a merged clean tree. Pending cleanup retries every 30 minutes, up to ${MAX_PENDING_MERGE_TICKS} attempts; held cleanup requires explicit recovery and will not retry automatically.`);
+      `PR #${entry.prNumber} is merged. Its receipt still owns cleanup: ${reason}. The checkout stays until the retirement service removes a merged clean tree. ${retryNote}`);
   }
   return { ...entry, cleanup };
 }
