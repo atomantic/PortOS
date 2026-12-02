@@ -3,7 +3,7 @@ import { formatCount, formatDateTime } from '../../utils/formatters';
 const STATUS_LABELS = { passed: 'Passed', failed: 'Failed', skipped: 'Skipped', canceled: 'Canceled' };
 const CHECK_LABELS = {
   manifest: 'PostgreSQL dump checksum and completeness',
-  assetSample: 'Sampled asset checksums',
+  assetSample: 'Asset checksums',
   rsyncDryRun: 'Rsync file transfer dry run',
   dbReplay: 'Isolated PostgreSQL replay',
   schemaSmoke: 'Required tables, pgvector and aggregate counts',
@@ -28,7 +28,7 @@ export default function BackupRehearsalReport({ report }) {
           </div>
         </dl>
         {checks.assetSample !== 'skipped' && (
-          <p>{formatCount(sampledCount)} of {formatCount(totalManifestFiles)} manifest files sampled.</p>
+          <p>{formatCount(sampledCount)} of {formatCount(totalManifestFiles)} manifest files checked.</p>
         )}
         {rowCounts && <p>Scratch database counts · {formatCount(rowCounts.memories)} memories · {formatCount(rowCounts.memory_links)} memory links</p>}
         <details>

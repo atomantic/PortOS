@@ -557,11 +557,12 @@ describe('BackupWidget manual backup', () => {
   });
 
   it('reports the completed file count for a healthy backup', async () => {
-    mockTriggerBackup.mockResolvedValue({ status: 'ok', filesChanged: 3, cutMs: 450, pgBackup: { status: 'ok' } });
+    mockTriggerBackup.mockResolvedValue({ status: 'ok', filesChanged: 3, filesCopied: 3, filesLinked: 1120, cutMs: 450, pgBackup: { status: 'ok' } });
     renderWidget();
     fireEvent.click(await screen.findByRole('button', { name: 'Backup Now' }));
 
     await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith('Backup complete — 3 files changed', { icon: '💾' }));
+    expect(await screen.findByText('3 copied · 1,120 linked')).toBeVisible();
     expect(await screen.findByText('Writes paused for 450 ms')).toBeInTheDocument();
     expect(mockToast.success).toHaveBeenCalledTimes(1);
     expect(mockTriggerBackup).toHaveBeenCalledWith({ silent: true });

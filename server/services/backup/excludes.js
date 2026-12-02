@@ -272,6 +272,16 @@ export const RESTORE_CREDENTIAL_FILES = Object.freeze([
 // The restore coordinator verifies these records and publishes them privately.
 export const PRIVATE_DIRECTORY_RSYNC_EXCLUDE = `--exclude=/${caseInsensitiveGlob('private')}`;
 export const RESTORE_CREDENTIAL_RSYNC_EXCLUDES = RESTORE_CREDENTIAL_FILES.map(name => `--exclude=/${caseInsensitiveGlob(name)}`);
+// A credential-only backup pass uses the configured exclusions first, then
+// descends only into the required parent. Directory-shaped legacy entries keep
+// their contents too, even though credential restore refuses that shape.
+export const BACKUP_CREDENTIAL_RSYNC_FILTERS = [
+  `--include=/${caseInsensitiveGlob('private')}/`,
+  ...RESTORE_CREDENTIAL_FILES.flatMap(name => [
+    `--include=/${caseInsensitiveGlob(name)}`, `--include=/${caseInsensitiveGlob(name)}/***`,
+  ]),
+  '--exclude=*',
+];
 export const RESTORE_PRESERVED_RSYNC_EXCLUDES = [
   ...RESTORE_PRESERVED_FILES.map(name => `--exclude=/${caseInsensitiveGlob(name)}`),
   `--exclude=${RECORDING_STAGE_RSYNC_GLOB}`,

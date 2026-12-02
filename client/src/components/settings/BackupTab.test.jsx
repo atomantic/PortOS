@@ -91,7 +91,7 @@ describe('BackupTab', () => {
       send({ type: 'complete', report });
       const summary = await screen.findByText(/Restore rehearsal · Canceled/);
       fireEvent.click(summary);
-      expect(screen.getByText('2 of 7 manifest files sampled.')).toBeVisible();
+      expect(screen.getByText('2 of 7 manifest files checked.')).toBeVisible();
       expect(screen.getByText('Isolated PostgreSQL replay')).toBeVisible();
       expect(screen.getByText('Cleaned')).toBeVisible();
       expect(screen.getByText('media_assets')).toBeVisible();

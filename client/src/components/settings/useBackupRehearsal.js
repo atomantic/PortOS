@@ -6,7 +6,7 @@ import { backupRehearsalUrl, cancelBackupRehearsal } from '../../services/apiSys
 const STAGES = {
   preflight: 'Checking snapshot and rehearsal targets',
   manifest: 'Checking the PostgreSQL dump and manifest',
-  assetSample: 'Verifying sampled asset checksums',
+  assetSample: 'Verifying asset checksums',
   rsyncDryRun: 'Checking file transfer with rsync',
   dbReplay: 'Replaying into isolated PostgreSQL',
   schemaSmoke: 'Checking restored schema and row counts',
