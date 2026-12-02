@@ -1757,7 +1757,9 @@ describe('spawnTuiAgent runtime', () => {
       const line = 'Review this synthetic branch reconciliation report. 🔍';
       const prompt = `${line}\r\n`.repeat(1160);
       const pasteText = `${line}\n`.repeat(1160);
-      const paste = `\x1b[200~${pasteText}\x1b[201~`;
+      // U+1F50D is sent as two Win32 Unicode key-down events.
+      const wireText = pasteText.replaceAll('\u{1F50D}', '\x1b[0;0;55357;1;0;1_\x1b[0;0;56589;1;0;1_');
+      const paste = `\x1b[200~${wireText}\x1b[201~`;
       const halfSize = ([...line].length + 1) * 580;
       const writes = () => vi.mocked(shellService.writeToSession).mock.calls.map(([, data]) => data);
       runSpawn({ prompt, useDurableRunner: true });
