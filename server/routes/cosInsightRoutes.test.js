@@ -142,7 +142,7 @@ describe('CoS Insight Routes', () => {
   });
 
   describe('GET /api/cos/actionable-insights', () => {
-    const readInsights = () => request(app).get('/api/cos/actionable-insights?cachedHealth=1');
+    const readInsights = (handler = app) => request(handler).get('/api/cos/actionable-insights?cachedHealth=1');
     const leftoverBranch = { branch: 'claim/example', state: 'NEEDS_PR' };
 
     beforeEach(() => {
@@ -151,33 +151,42 @@ describe('CoS Insight Routes', () => {
       getHealthStatus.mockResolvedValue({ issues: [] });
     });
 
-    it('answers cold in under 200 ms and shares one four-wide sweep across five reads and a service caller', async () => {
+    it('answers five cold reads during one four-wide sweep shared with a service caller', async () => {
       getActiveApps.mockResolvedValue(Array.from({ length: 8 }, (_, index) => ({
         id: index === 0 ? PORTOS_APP_ID : `app-${index}`,
         repoPath: `/example/repo-${index}`,
       })));
+      const held = Promise.withResolvers();
       let activeGathers = 0;
       let maxActiveGathers = 0;
       gatherBranchState.mockImplementation(async repoPath => {
         activeGathers += 1;
         maxActiveGathers = Math.max(maxActiveGathers, activeGathers);
-        await delay(2_000);
+        await held.promise;
         activeGathers -= 1;
         return repoPath === '/example/repo-1' ? [leftoverBranch] : [];
       });
       const emit = vi.spyOn(dashboardEvents, 'emit');
-      const started = performance.now();
-      const cold = await Promise.all([
-        readInsights().then(response => ({ response, elapsed: performance.now() - started })),
-        ...Array.from({ length: 4 }, () => readInsights().then(response => ({ response }))),
-      ]);
-      const findings = await detectIdleLeftoverBranches();
-
-      expect(cold[0].elapsed).toBeLessThan(200);
-      for (const { response } of cold) {
-        expect(response.status).toBe(200);
-        expect(response.body.insights).toEqual([]);
+      const reads = Array.from({ length: 5 }, () => Promise.resolve(readInsights()));
+      const watchdog = new AbortController();
+      let sharedSweep;
+      try {
+        // Bound a deadlock so the held work and sockets can drain on failure.
+        const cold = await Promise.race([Promise.all(reads), delay(10_000, null, { signal: watchdog.signal })]);
+        expect(cold, 'Cold responses must finish while branch gathering is held').not.toBeNull();
+        for (const response of cold) {
+          expect(response.status).toBe(200);
+          expect(response.body.insights).toEqual([]);
+        }
+        expect(activeGathers).toBe(4);
+        sharedSweep = detectIdleLeftoverBranches();
+      } finally {
+        watchdog.abort();
+        held.resolve();
+        await Promise.allSettled(reads);
       }
+      const findings = await sharedSweep;
+
       expect(getActiveApps).toHaveBeenCalledTimes(1);
       expect(gatherBranchState).toHaveBeenCalledTimes(8);
       expect(maxActiveGathers).toBe(4);
@@ -185,7 +194,21 @@ describe('CoS Insight Routes', () => {
       expect(emit.mock.calls).toEqual([['cos:insights:changed']]);
       const warm = await readInsights();
       expect(warm.body.insights).toMatchObject([{ type: 'leftover-branches', count: 1 }]);
-    }, 10_000);
+    });
+
+    it('serves a single cold response within the 200 ms server budget', async () => {
+      let elapsed;
+      // Measure request handling through response completion on the server.
+      const response = await readInsights((req, res) => {
+        const started = performance.now();
+        res.once('finish', () => { elapsed = performance.now() - started; });
+        app(req, res);
+      });
+
+      expect(response.status).toBe(200);
+      expect(response.body.insights).toEqual([]);
+      expect(elapsed).toBeLessThan(200);
+    });
 
     it('refreshes after invalidation without broadcasting unchanged findings', async () => {
       gatherBranchState.mockResolvedValue([leftoverBranch]);
