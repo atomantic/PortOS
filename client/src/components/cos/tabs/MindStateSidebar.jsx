@@ -50,7 +50,7 @@ export default function MindStateSidebar({
           <div data-testid="mind-context-budget-actions" className="mt-2 flex flex-wrap gap-2 text-xs">
             <button
               type="button"
-              onClick={() => openPanel('context')}
+              onClick={() => openPanel('context', 'inspect')}
               className="rounded-lg border border-port-border px-2.5 py-1 font-medium text-port-text hover:border-port-accent hover:text-port-accent"
             >
               Open Context
@@ -113,7 +113,7 @@ export default function MindStateSidebar({
         <div className="mt-2 flex flex-wrap gap-3">
           <Link to="/eidoverse" className="text-port-accent hover:underline">Open world</Link>
           <button type="button" onClick={() => openPanel('tools')} className="text-port-accent hover:underline">World permissions</button>
-          <button type="button" onClick={() => openPanel('context')} className="text-port-accent hover:underline">Environment details</button>
+          <button type="button" onClick={() => openPanel('context', 'inspect')} className="text-port-accent hover:underline">Environment details</button>
         </div>
       </section>
 

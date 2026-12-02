@@ -187,7 +187,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'POST /api/cos/schedule/release-synchronization/operator-reset',
     // docs/features/development-watchdog.md: run a dry scan and inspect its receipt.
     'GET /api/cos/mind/maintainer/watchdog',
-    'POST /api/cos/mind/maintainer/watchdog',
     // docs/QUOTA-BURN.md: CLI-only maintenance resume and pending-step re-pinning.
     'POST /api/cos/schedule/maintenance-runs/:id/resume',
     'PATCH /api/cos/schedule/maintenance-runs/:id/steps/:stepId',

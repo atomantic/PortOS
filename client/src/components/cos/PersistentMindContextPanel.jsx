@@ -6,6 +6,7 @@ import {
 } from '../../services/apiAgents.js';
 import BrailleSpinner from '../BrailleSpinner';
 import Banner from '../ui/Banner';
+import TabPills from '../ui/TabPills';
 import PersistentMindMaintainerControls from './PersistentMindMaintainerControls';
 import PersistentMindContextBreakdown from './PersistentMindContextBreakdown';
 import { Link } from '../../lib/router/index.js';
@@ -28,7 +29,13 @@ const harnessTone = (recommendation) => recommendation === 'recommended'
   ? 'success'
   : recommendation === 'unavailable' ? 'error' : 'info';
 
-export default function PersistentMindContextPanel({ context }) {
+export const MIND_CONTEXT_VIEWS = [
+  { id: 'role', label: 'Role & playbook' },
+  { id: 'identity', label: 'Identity' },
+  { id: 'inspect', label: 'Inspect context' },
+];
+
+export default function PersistentMindContextPanel({ context, view, onViewChange, onOpenTools, runtimeDetails }) {
   const { data, loading, error, refetch, updateData } = context;
   const [promptEdit, setPromptEdit] = useState(null);
   const [playbookEdit, setPlaybookEdit] = useState(null);
@@ -37,6 +44,8 @@ export default function PersistentMindContextPanel({ context }) {
   const [saveError, setSaveError] = useState(null);
   const draft = promptEdit ?? promptDraft(data);
   const playbook = playbookEdit ?? playbookDraft(data);
+  const playbookOptions = data?.playbookCatalog || [];
+  const selectedPlaybook = playbookOptions.find(entry => entry.id === playbook.mode);
 
   const savePlaybook = async () => {
     if (savingPlaybook) return;
@@ -77,10 +86,86 @@ export default function PersistentMindContextPanel({ context }) {
       {error && <Banner tone="error" title="Context unavailable">{error.message}</Banner>}
       {saveError && <Banner tone="error" title="Context changes could not be saved">{saveError}</Banner>}
 
-      <PersistentMindMaintainerControls />
+      <TabPills
+        variant="filter"
+        tabs={MIND_CONTEXT_VIEWS}
+        activeTab={view}
+        onChange={onViewChange}
+        ariaLabel="Mind context sections"
+        mobileCompact
+      />
 
+      {view === 'role' && <div className="space-y-4">
+      <section className="rounded border border-port-border bg-port-card p-4" aria-labelledby="mind-playbook-heading">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 id="mind-playbook-heading" className="text-sm font-semibold text-port-text">Operating playbook</h3>
+            <p className="mt-1 text-xs text-port-text-muted">Choose what Mind should focus on when it wakes. Saving a playbook does not start Mind or grant tools.</p>
+          </div>
+          <button type="button" onClick={savePlaybook} disabled={savingPlaybook || !data} className="flex items-center gap-2 rounded bg-port-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">
+            <Save size={14} aria-hidden="true" /> {savingPlaybook ? 'Saving…' : 'Save playbook'}
+          </button>
+        </div>
+        <div className="mt-3 grid gap-3 lg:grid-cols-2">
+          <label className="text-xs font-medium text-port-text" htmlFor="persistent-mind-playbook-mode">
+            Mode
+            <select
+              id="persistent-mind-playbook-mode"
+              value={playbook.mode}
+              onChange={(event) => setPlaybookEdit({ ...playbook, mode: event.target.value })}
+              className="mt-1 w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text"
+            >
+              {(playbookOptions.length ? playbookOptions : [{ id: 'default', label: 'Default' }]).map((entry) => (
+                <option key={entry.id} value={entry.id}>{entry.label}</option>
+              ))}
+            </select>
+            {selectedPlaybook?.summary && <span className="mt-2 block font-normal text-port-text-muted">{selectedPlaybook.summary}</span>}
+          </label>
+          <label className="text-xs font-medium text-port-text" htmlFor="persistent-mind-playbook-custom">
+            Extra playbook notes
+            <textarea
+              id="persistent-mind-playbook-custom"
+              rows={4}
+              maxLength={6000}
+              value={playbook.customInstructions}
+              onChange={(event) => setPlaybookEdit({ ...playbook, customInstructions: event.target.value })}
+              className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text"
+            />
+          </label>
+        </div>
+      </section>
+
+      <PersistentMindMaintainerControls onOpenTools={onOpenTools} />
+      </div>}
+
+      {view === 'identity' && (
+      <section className="rounded border border-port-border bg-port-card p-4" aria-labelledby="mind-prompt-heading">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 id="mind-prompt-heading" className="text-sm font-semibold text-port-text">Identity and operating prompt</h3>
+            <p className="mt-1 text-xs text-port-text-muted">These are injected verbatim on every wake. Saving changes context only; it never starts inference.</p>
+          </div>
+          <button type="button" onClick={savePrompt} disabled={saving || !data} className="flex items-center gap-2 rounded bg-port-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">
+            <Save size={14} aria-hidden="true" /> {saving ? 'Saving…' : 'Save prompt'}
+          </button>
+        </div>
+        <div className="mt-3 grid gap-3 lg:grid-cols-2">
+          <label className="text-xs font-medium text-port-text" htmlFor="persistent-mind-identity">
+            Identity
+            <textarea id="persistent-mind-identity" rows={7} maxLength={4000} value={draft.identity} onChange={(event) => setPromptEdit({ ...draft, identity: event.target.value })} className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
+          </label>
+          <label className="text-xs font-medium text-port-text" htmlFor="persistent-mind-instructions">
+            Operating instructions
+            <textarea id="persistent-mind-instructions" rows={7} maxLength={12000} value={draft.instructions} onChange={(event) => setPromptEdit({ ...draft, instructions: event.target.value })} className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
+          </label>
+        </div>
+      </section>
+
+      )}
+
+      {view === 'inspect' && <div className="space-y-4">
+      {runtimeDetails}
       <MemoryReflection />
-
       <section className="rounded border border-port-border bg-port-card p-4" aria-labelledby="mind-architecture-heading">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -113,71 +198,6 @@ export default function PersistentMindContextPanel({ context }) {
           {data.harness.detail}
         </Banner>
       )}
-
-
-      <section className="rounded border border-port-border bg-port-card p-4" aria-labelledby="mind-playbook-heading">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 id="mind-playbook-heading" className="text-sm font-semibold text-port-text">Operating playbook</h3>
-            <p className="mt-1 text-xs text-port-text-muted">First-class mind modes. Continuous play licenses explore → interact → reflect → invent each wake. Saving never starts inference.</p>
-          </div>
-          <button type="button" onClick={savePlaybook} disabled={savingPlaybook || !data} className="flex items-center gap-2 rounded bg-port-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">
-            <Save size={14} aria-hidden="true" /> {savingPlaybook ? 'Saving…' : 'Save playbook'}
-          </button>
-        </div>
-        <div className="mt-3 grid gap-3 lg:grid-cols-2">
-          <label className="text-xs font-medium text-port-text" htmlFor="persistent-mind-playbook-mode">
-            Mode
-            <select
-              id="persistent-mind-playbook-mode"
-              value={playbook.mode}
-              onChange={(event) => setPlaybookEdit({ ...playbook, mode: event.target.value })}
-              className="mt-1 w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text"
-            >
-              {(data?.playbookCatalog || [
-                { id: 'default', label: 'Default' },
-                { id: 'continuous-play', label: 'Continuous play / explore & invent' },
-              ]).map((entry) => (
-                <option key={entry.id} value={entry.id}>{entry.label}</option>
-              ))}
-            </select>
-          </label>
-          <label className="text-xs font-medium text-port-text" htmlFor="persistent-mind-playbook-custom">
-            Extra playbook notes
-            <textarea
-              id="persistent-mind-playbook-custom"
-              rows={4}
-              maxLength={6000}
-              value={playbook.customInstructions}
-              onChange={(event) => setPlaybookEdit({ ...playbook, customInstructions: event.target.value })}
-              className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text"
-            />
-          </label>
-        </div>
-      </section>
-
-      <section className="rounded border border-port-border bg-port-card p-4" aria-labelledby="mind-prompt-heading">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 id="mind-prompt-heading" className="text-sm font-semibold text-port-text">Identity and operating prompt</h3>
-            <p className="mt-1 text-xs text-port-text-muted">These are injected verbatim on every wake. Saving changes context only; it never starts inference.</p>
-          </div>
-          <button type="button" onClick={savePrompt} disabled={saving || !data} className="flex items-center gap-2 rounded bg-port-accent px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50">
-            <Save size={14} aria-hidden="true" /> {saving ? 'Saving…' : 'Save prompt'}
-          </button>
-        </div>
-        <div className="mt-3 grid gap-3 lg:grid-cols-2">
-          <label className="text-xs font-medium text-port-text" htmlFor="persistent-mind-identity">
-            Identity
-            <textarea id="persistent-mind-identity" rows={7} maxLength={4000} value={draft.identity} onChange={(event) => setPromptEdit({ ...draft, identity: event.target.value })} className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
-          </label>
-          <label className="text-xs font-medium text-port-text" htmlFor="persistent-mind-instructions">
-            Operating instructions
-            <textarea id="persistent-mind-instructions" rows={7} maxLength={12000} value={draft.instructions} onChange={(event) => setPromptEdit({ ...draft, instructions: event.target.value })} className="mt-1 w-full resize-y rounded border border-port-border bg-port-bg px-3 py-2 text-sm font-normal text-port-text" />
-          </label>
-        </div>
-      </section>
-
       <PersistentMindContextBreakdown breakdown={data?.breakdown} />
 
       {data?.preview && <ContinuationNote note={data.preview.continuationNote} />}
@@ -201,6 +221,7 @@ export default function PersistentMindContextPanel({ context }) {
           </div>
         </details>
       </section>
+      </div>}
     </div>
   );
 }
