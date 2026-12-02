@@ -341,7 +341,11 @@ describe.each([
     const mounted = render(<MemoryRouter><View accounts={ACCOUNTS} /></MemoryRouter>);
     await resolveEvents(requests[0], 'Example initial event');
     const refresh = socketMock.on.mock.calls.find(([event]) => event === socketEvent)[1];
-    act(() => { refresh(); refresh(); });
+    await act(async () => { refresh(); refresh(); });
+    if (socketEvent === 'connect') {
+      expect(requests).toHaveLength(2);
+      await act(async () => { refresh(); });
+    }
     expect(requests).toHaveLength(3);
 
     await resolveEvents(requests[2], 'Example refreshed event');
