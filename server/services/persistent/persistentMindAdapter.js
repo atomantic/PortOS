@@ -711,6 +711,7 @@ export function createPersistentMindTurnAdapter() {
       const promptBudget = await resolvePersistentMindPromptBudget({ provider, model });
       // Set after the first tool round: what a continuation prompt carries.
       let continuation = null;
+      let terminalTaskSummary;
       const requestedToolNames = new Map();
       // Selection lasts for this adapter run independently of persisted leases.
       const activatedFamilies = new Set();
@@ -740,7 +741,10 @@ export function createPersistentMindTurnAdapter() {
           : ''}${namePrompt}`;
         // Prioritize explicitly requested next actions, then completed actions,
         // within the existing cap; keep other granted actions discoverable.
-        let toolPrompt = continuation ? await buildTools(MAX_CONTINUATION_TOOL_PROMPT_CHARS) : toolCapabilityPrompt;
+        let toolPrompt = '';
+        if (!terminalTaskSummary) {
+          toolPrompt = continuation ? await buildTools(MAX_CONTINUATION_TOOL_PROMPT_CHARS) : toolCapabilityPrompt;
+        }
         if (continuation) annotateActivationResults();
         let toolResults = completedToolResults;
         let prompt = assemble(toolPrompt, toolResults);
@@ -776,9 +780,13 @@ export function createPersistentMindTurnAdapter() {
       // undefined means no round spoke; a later round's note revises an earlier one.
       let continuationNote;
       for (let round = 0; round < MAX_TOOL_PROVIDER_ROUNDS; round += 1) {
-        // Round 0 is the turn itself; every later round is a continuation the
-        // model earned by asking for tools. Each is admitted on its own.
-        const prompt = await composeRoundPrompt(`\n\n# Current naming identity\n${persistentMindNamePrompt(await readPersistentMindName(PERSISTENT_MIND_ID), { canChoose: taskAccess.manageMind })}`);
+        // Round 0 is the turn itself. Each later call to use action results
+        // is admitted on its own.
+        const namingPrompt = `\n\n# Current naming identity\n${persistentMindNamePrompt(await readPersistentMindName(PERSISTENT_MIND_ID), { canChoose: taskAccess.manageMind })}`;
+        const taskResultPrompt = terminalTaskSummary
+          ? `\n\n# Terminal task outcomes\n${UNTRUSTED_CONTENT_NOTICE}\n${fenceBlock('Task outcomes', terminalTaskSummary, Number.MAX_SAFE_INTEGER)}\n\nWrite the final reply using the actual task outcomes above. Do not request any further actions.`
+          : '';
+        const prompt = await composeRoundPrompt(namingPrompt + taskResultPrompt);
         result = await callBoundary(
           { purpose: round === 0 ? 'turn' : 'tool-round', round, promptChars: prompt.length, promptBytes: Buffer.byteLength(prompt) },
           async ({ reportRunId, reportOutput, reportReasoning }) => runPinnedPrompt({
@@ -796,11 +804,17 @@ export function createPersistentMindTurnAdapter() {
             responseSchema: persistentMindResponseSchema,
           }),
         );
-        parsed = persistentMindResponseSchema.parse(parseLLMJSON(result.text));
-        if (parsed.toolCalls.some((call) => call.name === 'catalog-name')
-          || parsed.message === 'The conversational reply. Required for a human message; optional for a self-directed wake.') {
+        const response = persistentMindResponseSchema.parse(parseLLMJSON(result.text));
+        if (response.toolCalls.some((call) => call.name === 'catalog-name')
+          || response.message === 'The conversational reply. Required for a human message; optional for a self-directed wake.') {
           throw new Error('Persistent Mind received response-contract placeholders instead of an assistant response');
         }
+        if (terminalTaskSummary) {
+          // This follow-up can revise prose only. The terminal action plan has already settled.
+          parsed = { ...parsed, message: response.message, thinkingSummary: response.thinkingSummary };
+          break;
+        }
+        parsed = response;
         if (parsed.continuationNote !== undefined) continuationNote = parsed.continuationNote;
         const memoryUnsaved = await recordTurnMemoryCandidates(parsed, memoryState);
         if (memoryUnsaved && parsed.toolCalls.some((call) => isToolNamed(call, 'mind.cleanup'))) {
@@ -835,7 +849,7 @@ export function createPersistentMindTurnAdapter() {
           const taskRequests = parsed.taskRequests.slice(0, remainingTaskRequests);
           const rejectedTaskRequests = parsed.taskRequests.slice(remainingTaskRequests);
           taskBudget.used += taskRequests.length;
-          await executePersistentMindTaskRequests({
+          const outcomes = await executePersistentMindTaskRequests({
             taskRequests,
             turnId,
             wake,
@@ -850,7 +864,20 @@ export function createPersistentMindTurnAdapter() {
               message: limitMessage,
               recordCapabilityEvent,
             }));
-            actionNotices.add(limitMessage);
+          }
+          if (parsed.taskRequests.length > 0) {
+            const taskSummary = parsed.taskRequests.map((request, index) => {
+              const outcome = outcomes[index];
+              const task = `CoS task request ${index + 1} (${request.description})`;
+              if (index >= taskRequests.length) return `${task} was not queued because the task request limit of ${PERSISTENT_MIND_TASK_LIMITS.maxPerTurn} was reached.`;
+              if (!outcome?.success) return `${task} was not queued: ${outcome?.error || 'No successful outcome was reported'}.`;
+              return `${outcome.duplicate ? 'Reused' : 'Queued'} CoS task ${outcome.task.id} (${request.description}).`;
+            });
+            terminalTaskSummary = taskSummary.join('\n');
+            actionNotices.add(terminalTaskSummary);
+            // Never persist claims drafted before the task service returned its results.
+            parsed = { ...parsed, message: '', thinkingSummary: '' };
+            if (!finalProviderRound) continue;
           }
           break;
         }
