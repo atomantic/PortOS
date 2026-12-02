@@ -318,24 +318,11 @@ describe('pregate hidden-content invocation', () => {
     `);
     write('server/lib/expensive.test.js', 'export {};\n');
     write('scripts/run-ci-tests.js', `
-      import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'fs';
+      import { appendFileSync } from 'fs';
       import { resolve } from 'path';
       import { pathToFileURL } from 'url';
       const files = JSON.parse(process.env.CI_TEST_FILES);
       appendFileSync('.cache/test-selections', JSON.stringify(files) + '\\n');
-      // A guard wall time the case plants under the ignored cache, so it never enters the reuse key.
-      if (process.env.PORTOS_PREGATE_DURATIONS_PATH && existsSync('.cache/guard-ms')) {
-        const duration = Number(readFileSync('.cache/guard-ms', 'utf8'));
-        const durations = Object.fromEntries(files.map(file => [file, duration]));
-        const guardRunner = files.find(file => file === 'server/test/guards/repo.guard.test.js');
-        if (guardRunner) {
-          delete durations[guardRunner];
-          durations[guardRunner + ' > syntheticCheck'] = duration;
-        }
-        durations['scripts/ensure-deps.test.js'] = duration;
-        writeFileSync(process.env.PORTOS_PREGATE_DURATIONS_PATH, JSON.stringify(durations));
-        appendFileSync('.cache/timed-files', JSON.stringify(files) + '\\n');
-      }
       const broad = process.env.CI_TEST_MODE !== 'files' || files.includes('server/lib/expensive.test.js');
       appendFileSync('.cache/events', JSON.stringify({ broad }) + '\\n');
       if (files.includes('server/lib/moduleSummaries.test.js')) {
@@ -535,7 +522,7 @@ describe('pregate hidden-content invocation', () => {
     expect(selections).not.toContain(clientGuard);
   });
 
-  it('combines focused guards and tests per workspace and reports only guard durations', () => {
+  it('combines focused guards and tests per workspace without guard timing advisories', () => {
     prepareGuardFixture();
     for (const path of [
       'server/test/guards/modules.guard.test.js',
@@ -557,35 +544,16 @@ describe('pregate hidden-content invocation', () => {
     write('scripts/ensure-deps.js', 'export {};\n');
     write('scripts/ensure-deps.js', `${readFileSync(join(root, 'scripts/ensure-deps.js'), 'utf8')} `);
     write('server/lib/expensive.test.js', 'export const serverFixture = true;\n');
-    write('.cache/guard-ms', '9000');
     for (let runNumber = 1; runNumber <= 2; runNumber += 1) {
       const result = run();
       expect(result.status, result.stderr).toBe(0);
-      expect(result.stdout).toContain('server tests other guards over the 2.5s local per-guard target');
-      expect(result.stdout).toContain('client tests other guards over the 2.5s local per-guard target');
-      expect(result.stdout).toContain('the scheduled hosted guard budget does not apply');
-      expect(result.stdout).toContain('server tests scheduled-budget guards over the 2.5s local per-guard target');
-      expect(result.stdout).toContain('server/test/guards/repo.guard.test.js > syntheticCheck 9.0s');
-      expect(result.stdout).toContain('the scheduled hosted run enforces a 4.0s budget for these guards');
-      expect(result.stdout).toContain('scripts/generate-prompt-stage-call-sites.test.js 9.0s');
-      expect(result.stdout).toContain('scripts/ensure-deps.test.js 9.0s');
       const report = JSON.parse(readFileSync(join(root, PREGATE_REPORT_PATH), 'utf8'));
       expect(report.stages.map(stage => stage.name)).toEqual([
         'hidden-content scan', 'client/server lint', 'server tests', 'client tests',
       ]);
+      expect(result.stdout).not.toContain('🐢');
       const serverGuard = 'server/lib/moduleSummaries.test.js';
-      expect(report.stages.slice(-2).map(stage => stage.guardDurations)).toEqual([
-        {
-          [serverGuard]: 9000,
-          'server/test/guards/modules.guard.test.js': 9000,
-          'server/test/guards/repo.guard.test.js > syntheticCheck': 9000,
-          'server/test/guards/runtime.guard.test.js': 9000,
-          'scripts/generate-prompt-stage-call-sites.test.js': 9000,
-          'scripts/ensure-deps.test.js': 9000,
-        },
-        { [clientGuard]: 9000 },
-      ]);
-      const selections = readFileSync(join(root, '.cache/timed-files'), 'utf8').trim().split('\n').map(JSON.parse);
+      const selections = readFileSync(join(root, '.cache/test-selections'), 'utf8').trim().split('\n').map(JSON.parse);
       expect(selections).toHaveLength(2 * runNumber);
       expect(selections.slice(-2).map(files => files.sort())).toEqual([
         ['scripts/ensure-deps.test.js', 'scripts/generate-prompt-stage-call-sites.test.js', 'server/lib/expensive.test.js', serverGuard, 'server/test/guards/modules.guard.test.js', 'server/test/guards/repo.guard.test.js', 'server/test/guards/runtime.guard.test.js'], [clientTest, clientGuard],

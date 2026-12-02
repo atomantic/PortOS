@@ -151,7 +151,6 @@ async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, 
   console.log(`📋 ${changedFiles.length} changed file(s) — ${plan.reason}.`);
 
   const guardPlan = downgradeFullPlan(plan, downgraded ? presentFiles : trackedFiles, changedFiles);
-  const structuralFiles = new Set([...guardPlan.server.files, ...guardPlan.client.files]);
   if (options.guardsOnly) plan = { ...guardPlan, lint: { mode: 'skip', files: [] } };
   if (downgraded) {
     plan = await focusedLocalPlan(plan, presentFiles, changedFiles, undefined, { basePlan: { ...guardPlan }, pathContractTests });
@@ -160,7 +159,7 @@ async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, 
 
   describeBrowserSelection(plan.browser.files).forEach((line) => { console.log(line); });
 
-  return { plan, guardPlan, structuralFiles, downgraded };
+  return { plan, guardPlan, downgraded };
 }
 
 async function main() {
@@ -209,7 +208,7 @@ async function main() {
     }
   }
 
-  const { plan, guardPlan, structuralFiles, downgraded } = await resolveInitialPlan({
+  const { plan, guardPlan, downgraded } = await resolveInitialPlan({
     options, baseSha, changedFiles, indexFiles, workingTreeFiles,
   });
   const stagePlanOptions = { options, downgraded, baseSha, baseRef, guardPlan };
@@ -232,7 +231,7 @@ async function main() {
   if (tree !== null) console.log(`🌳 Validating working tree ${tree.slice(0, 12)} at HEAD ${headSha.slice(0, 9)}.`);
 
   const stageRun = await runPregateStages(plan, stagePlanOptions, initialStages, {
-    owner, structuralFiles, initialHashError, repoRoot: REPO_ROOT,
+    owner, initialHashError, repoRoot: REPO_ROOT,
   });
   const { results, uncovered } = stageRun;
   const { failure, exitCode } = finalizePregateReceipt(REPO_ROOT, plan, stageRun, {

@@ -42,11 +42,12 @@ owning workspace or in a separate clone. Never run npm install or npm ci
 through a linked dependency tree.
 
 The summary and `.cache/pregate/report.json` record base and HEAD SHAs,
-the validated tree, `validationMode`, stages, guard timings and skipped
+the validated tree, `validationMode`, stages and skipped
 coverage. The pre/post snapshots must agree. A changing tree produces
-`treeStable: false` and fails validation. Guard checks above the local
-2.5-second target are named in the timing output. The hosted enforcement
-pass has [its own budget](GITHUB_ACTIONS.md#guard-selection-and-registration).
+`treeStable: false` and fails validation. The scheduled Linux server job
+enforces the [4-second per-guard budget](GITHUB_ACTIONS.md#guard-selection-and-registration).
+Dispatch that job with
+`gh workflow run ci.yml --ref <branch> -f enforce_guard_budget=true`.
 
 ## Interrupting pregate
 
