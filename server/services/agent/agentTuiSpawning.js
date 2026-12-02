@@ -284,6 +284,7 @@ export async function spawnTuiAgent({
   agentId,
   task,
   prompt,
+  exactStoredPrompt = false,
   workspacePath,
   model,
   provider,
@@ -387,6 +388,8 @@ export async function spawnTuiAgent({
     provider,
     securityScanGrant,
     prompt,
+    // Only point to the server-written file for ordinary, unchanged briefs.
+    briefPath: exactStoredPrompt && !safetyProfile && !securityScanGrant ? join(agentDir, 'prompt.txt') : null,
     tuiConfig,
     cwd,
     rawFile,
