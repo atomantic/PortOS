@@ -58,6 +58,7 @@ describe('GitHub CI delivery recovery', () => {
     [{ statusCheckRollup: [{ name: 'Advisory', conclusion: 'FAILURE' }] }],
     [{ reviewDecision: 'REVIEW_REQUIRED', statusCheckRollup: [{ name: 'CI Gate', conclusion: 'STARTUP_FAILURE' }, { name: 'Advisory', conclusion: 'SUCCESS' }] }],
     [{ mergeStateStatus: 'CLEAN', statusCheckRollup: [{ name: 'Advisory', status: 'QUEUED' }] }],
+    [{ mergeStateStatus: 'CLEAN', statusCheckRollup: [{ name: 'Advisory', conclusion: 'SUCCESS' }] }],
     [{ isCrossRepository: true, state: 'MERGED' }], [{ headRefName: 'claim/issue-88', state: 'MERGED' }],
     [{ state: 'UNKNOWN' }],
   ])('keeps waiting without spending another agent attempt: %j', async patch => {
@@ -72,7 +73,7 @@ describe('GitHub CI delivery recovery', () => {
 
   it.each([
     { state: 'MERGED' }, { state: 'CLOSED' }, { headRefOid: 'b'.repeat(40) },
-    { mergeStateStatus: 'CLEAN', statusCheckRollup: [{ conclusion: 'SUCCESS' }] },
+    { mergeStateStatus: 'CLEAN', statusCheckRollup: [{ name: 'CI Gate', conclusion: 'SUCCESS' }] },
     { statusCheckRollup: [{ name: 'CI Gate', conclusion: 'FAILURE' }] },
     { mergeable: 'CONFLICTING' },
     { mergeStateStatus: 'CLEAN', statusCheckRollup: [{ name: 'CI Gate', conclusion: 'SUCCESS' }, { name: 'Advisory', status: 'QUEUED' }] },

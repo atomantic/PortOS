@@ -82,10 +82,8 @@ async function needsDeliveryPass({ prUrl, head, branch }, { repoPath, repoSpec, 
   const observed = rollup.map(check => ['STARTUP_FAILURE', 'STALE'].includes(check?.conclusion) ? { ...check, conclusion: 'PENDING' } : check);
   const checks = classifyChecks(observed);
   const clean = view.mergeStateStatus === 'CLEAN';
-  if (checks === 'green' && clean) return true;
-  // A manual dispatch can be green while branch protection still reports
-  // BLOCKED because the PR-triggered run was never attached. For a human
-  // review handoff, require at least one forge-identified required check.
+  // An advisory run can finish before required CI attaches. Require a
+  // forge-identified required check even when the merge state is CLEAN.
   if (rollup.length === 0 || (checks !== 'failed' && !clean && view.reviewDecision !== 'REVIEW_REQUIRED')) return false;
   const required = await readRequiredCheckNames(view.number, head, opts).catch(() => null);
   if (!required?.size) return false;
