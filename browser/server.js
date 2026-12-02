@@ -30,6 +30,10 @@ const CDP_HOST = process.env.CDP_HOST || '127.0.0.1';
 const BACKOFF_INITIAL_MS = 2000;
 const BACKOFF_MAX_MS = 60_000;
 const MISSES_BEFORE_RELAUNCH = 2;
+// LaunchServices can reopen a headed Chrome while macOS is still closing
+// applications for logout/reboot. Give the session time to end before the
+// first replacement, without slowing initial launch or headless recovery.
+const MAC_HEADED_RELAUNCH_GRACE_MS = 30_000;
 const LAUNCH_POLL_MS = 500;
 const LAUNCH_POLLS = 20;
 
@@ -342,7 +346,7 @@ export function createBrowserSupervisor(options = {}) {
       // another. A hung Chrome that no longer answers CDP cannot be reaped
       // from here; the next attempt is the recovery.
       await closeBrowserViaCdp().catch(() => {});
-      if (chromeProcess && !chromeProcess.killed) return;
+      if (shuttingDown || (chromeProcess && !chromeProcess.killed)) return;
       // windowsHide is a no-op on POSIX and this branch is darwin-only, but every
       // spawn in this package carries it: portos-browser is a PM2 fork, so the
       // guard holds the whole tree to one rule rather than reasoning about which
@@ -512,7 +516,8 @@ export function createBrowserSupervisor(options = {}) {
               if (shuttingDown) break;
               wait = ok ? delayMs : takeFailureWait();
             } else {
-              wait = delayMs;
+              wait = deps.platform === 'darwin' && !headlessMode
+                ? MAC_HEADED_RELAUNCH_GRACE_MS : delayMs;
             }
           }
         }

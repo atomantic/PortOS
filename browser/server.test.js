@@ -139,7 +139,7 @@ describe('browser Chrome supervise loop', () => {
   });
 
   function start({
-    checkCdp, mkdir, ensureDirectory, bindSignals = false,
+    checkCdp, mkdir, ensureDirectory, bindSignals = false, platform = 'linux',
     config = { headless: true, ...CONFIGURED_LOCATIONS },
     applyDownloadDirPreference = async () => false,
   }) {
@@ -163,7 +163,7 @@ describe('browser Chrome supervise loop', () => {
       sleep: sleeper.sleep,
       loadConfig: async () => config,
       applyDownloadDirPreference,
-      platform: 'linux',
+      platform,
       healthPort: 0,
       WebSocket: FakeWebSocket,
       bindSignals,
@@ -211,6 +211,67 @@ describe('browser Chrome supervise loop', () => {
     expect(session.sockets.at(-1).url).toBe(CDP_UP.webSocketDebuggerUrl);
     expect(logSpy).toHaveBeenCalledWith('✅ Chrome CDP recovered');
     expect(session.loopError).toBeNull();
+  });
+
+  it.each(['recover', 'shutdown', 'relaunch'])('gives macOS headed Chrome a grace period before %s', async action => {
+    let cdpUp = true;
+    const session = start({
+      platform: 'darwin',
+      config: { ...CONFIGURED_LOCATIONS, headless: false },
+      checkCdp: async () => cdpUp ? CDP_UP : null,
+      ensureDirectory: async () => {},
+    });
+    await session.supervisor.ready;
+    expect(await waitForSleep(session.sleeper)).toBe(2000);
+
+    cdpUp = false;
+    session.sockets.at(-1).close();
+    // The WS close wakes the supervisor ahead of its original timer.
+    releasePending(session.sleeper);
+    expect(await waitForSleep(session.sleeper)).toBe(30_000);
+    expect(session.spawn).not.toHaveBeenCalled();
+
+    if (action === 'shutdown') {
+      await session.supervisor.shutdown();
+      await session.done;
+      expect(session.spawn).not.toHaveBeenCalled();
+      return;
+    }
+
+    if (action === 'recover') cdpUp = true;
+    releasePending(session.sleeper);
+    if (action === 'relaunch') {
+      expect(await waitForSleep(session.sleeper)).toBe(LAUNCH_POLL_MS);
+      expect(session.spawn).toHaveBeenCalledExactlyOnceWith('/usr/bin/open', expect.any(Array), expect.any(Object));
+      cdpUp = true;
+      releasePending(session.sleeper);
+    } else {
+      expect(await waitForSleep(session.sleeper)).toBe(2000);
+      expect(session.spawn).not.toHaveBeenCalled();
+    }
+    await waitForSleep(session.sleeper);
+    // Avoid waiting on the fake CDP socket in teardown.
+    cdpUp = false;
+  });
+
+  it('does not open Chrome if shutdown arrives during the macOS pre-launch CDP probe', async () => {
+    let releaseProbe;
+    const pending = new Promise(resolve => { releaseProbe = resolve; });
+    const checkCdp = vi.fn().mockResolvedValue(null).mockReturnValueOnce(Promise.resolve(null)).mockReturnValueOnce(pending);
+    const session = start({
+      platform: 'darwin',
+      config: { ...CONFIGURED_LOCATIONS, headless: false },
+      bindSignals: true,
+      ensureDirectory: async () => {},
+      checkCdp,
+    });
+    await session.supervisor.ready;
+    await vi.waitFor(() => expect(checkCdp).toHaveBeenCalledTimes(2));
+    process.emit('SIGTERM');
+    await session.supervisor.shutdown();
+    releaseProbe(null);
+    await session.done;
+    expect(session.spawn).not.toHaveBeenCalled();
   });
 
   it('reports a boot launch failure, backs off to 60s, and resets after CDP returns', async () => {
