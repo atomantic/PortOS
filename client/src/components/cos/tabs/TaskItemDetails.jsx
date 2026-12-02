@@ -68,9 +68,10 @@ function SecurityScanReport({ scan, idScope, taskId }) {
 }
 
 function TaskItemBlocker({ task, idScope, retryWaiting }) {
+  const waitsForGithub = task.metadata?.githubCiWait && task.metadata?.taskOutcome?.recovery?.mode === 'github-ci';
   if (retryWaiting) return (
     <div className="mt-2 rounded border border-port-border px-2 py-1.5 text-sm text-port-text-muted">
-      <p>Waiting to retry at {formatDateTime(task.metadata.cooldownUntil, 'an unavailable time')}</p>
+      <p>{waitsForGithub ? 'Waiting for GitHub CI. Next check:' : 'Waiting to retry at'} {formatDateTime(task.metadata.cooldownUntil, 'an unavailable time')}</p>
       <CollapsibleText id={`task-blocker-${idScope}-${task.id}`} text={task.metadata.blockedReason} />
     </div>
   );

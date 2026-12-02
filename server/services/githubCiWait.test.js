@@ -1,0 +1,140 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { normalizeTaskOutcome } from '../lib/agent/agentOutcome.js';
+
+const f = vi.hoisted(() => ({
+  getAgentRecord: vi.fn(), updateTask: vi.fn(), execGit: vi.fn(), getOriginInfo: vi.fn(),
+  readPullRequest: vi.fn(), readRequiredCheckNames: vi.fn(), getAppDataForTask: vi.fn(), ensureInstanceId: vi.fn(),
+}));
+vi.mock('./cos/cosAgentRecord.js', () => ({ getAgentRecord: f.getAgentRecord }));
+vi.mock('./cos/cosTaskStore.js', () => ({ updateTask: f.updateTask }));
+vi.mock('../lib/execGit.js', () => ({ execGit: f.execGit }));
+vi.mock('../lib/gitRemote.js', () => ({ getOriginInfo: f.getOriginInfo }));
+vi.mock('./instanceIdentity.js', () => ({ ensureInstanceId: f.ensureInstanceId }));
+vi.mock('./prView.js', () => ({ readPullRequest: f.readPullRequest, readRequiredCheckNames: f.readRequiredCheckNames }));
+vi.mock('./agent/agentAppWorkspace.js', () => ({ getAppDataForTask: f.getAppDataForTask }));
+
+import { advanceGithubCiWait, prepareGithubCiWait } from './githubCiWait.js';
+
+const now = Date.parse('2026-12-02T16:30:00Z');
+const source = 'agent-1';
+const head = 'f'.repeat(40);
+const target = number => ({ prUrl: `https://github.com/example/repo/pull/${number}`, branch: `claim/issue-${number}`, head });
+const first = target(1);
+const second = target(2);
+const outcome = (targets = [first]) => ({ status: 'blocked', reason: 'Required CI did not start.',
+  recovery: { mode: 'github-ci', targets } });
+const task = { id: 'task-1', status: 'in_progress', metadata: { claimFlow: true, app: 'app-1', failureCount: 2 } };
+const pr = (branch, patch = {}) => ({ state: 'OPEN', isCrossRepository: false, isDraft: false, headRefName: branch,
+  headRefOid: head, mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', statusCheckRollup: [], ...patch });
+const begin = async (targets = [first]) => ({ ...task, ...await prepareGithubCiWait(task, outcome(targets), source, now) });
+const observe = (row, at = now + 5 * 60_000) => advanceGithubCiWait(row, 'user', at);
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  f.ensureInstanceId.mockResolvedValue('void');
+  f.getAgentRecord.mockResolvedValue({ taskId: task.id, startedAt: '2026-12-02T16:00:00Z', metadata: { sourceWorkspace: '/repo', claimBranches: [first.branch, second.branch] } });
+  f.execGit.mockResolvedValue({ exitCode: 0, stdout: head });
+  f.getOriginInfo.mockResolvedValue({ host: 'github.com', fullName: 'example/repo' });
+  f.readPullRequest.mockResolvedValue(pr(first.branch));
+  f.readRequiredCheckNames.mockResolvedValue(new Set(['CI Gate']));
+  f.getAppDataForTask.mockResolvedValue({ repoPath: '/repo', forgeAccount: 'assigned' });
+});
+
+describe('GitHub CI delivery recovery', () => {
+  it('persists the original task, claim and budget; a second report does not renew the wait', async () => {
+    const row = await begin();
+    expect(row).toMatchObject({ status: 'blocked', metadata: { taskOutcome: outcome(), blockedCategory: 'task-blocked-wait',
+      failureCount: 2, cooldownUntil: '2026-12-02T16:35:00.000Z', githubCiWait: { sourceAgentId: source, expiresAt: '2026-12-02T22:30:00.000Z' } } });
+    expect(await prepareGithubCiWait(row, outcome(), source, now + 3_600_000)).toMatchObject({
+      metadata: { githubCiWait: row.metadata.githubCiWait, failureCount: 2 },
+    });
+  });
+
+  it.each([
+    [null], [{ statusCheckRollup: [{ status: 'QUEUED' }] }],
+    [{ statusCheckRollup: [{ conclusion: 'STARTUP_FAILURE' }] }],
+    [{ statusCheckRollup: [{ conclusion: 'SUCCESS' }] }],
+    [{ reviewDecision: 'REVIEW_REQUIRED', statusCheckRollup: [{ conclusion: 'SUCCESS' }] }],
+    [{ statusCheckRollup: [{ name: 'Advisory', conclusion: 'FAILURE' }] }],
+    [{ reviewDecision: 'REVIEW_REQUIRED', statusCheckRollup: [{ name: 'CI Gate', conclusion: 'STARTUP_FAILURE' }, { name: 'Advisory', conclusion: 'SUCCESS' }] }],
+    [{ mergeStateStatus: 'CLEAN', statusCheckRollup: [{ name: 'Advisory', status: 'QUEUED' }] }],
+    [{ mergeStateStatus: 'CLEAN', statusCheckRollup: [{ name: 'Advisory', conclusion: 'SUCCESS' }] }],
+    [{ isCrossRepository: true, state: 'MERGED' }], [{ headRefName: 'claim/issue-88', state: 'MERGED' }],
+    [{ state: 'UNKNOWN' }],
+  ])('keeps waiting without spending another agent attempt: %j', async patch => {
+    const row = await begin();
+    f.readPullRequest.mockResolvedValue(patch ? pr(first.branch, patch) : null);
+    expect(await observe(row)).toBe(false);
+    expect(f.readPullRequest).toHaveBeenCalledWith(first.prUrl, expect.any(String), expect.objectContaining({ forgeAccount: 'assigned' }));
+    expect(f.updateTask).toHaveBeenCalledExactlyOnceWith(task.id,
+      { metadata: { cooldownUntil: '2026-12-02T16:40:00.000Z' } }, 'user',
+      expect.objectContaining({ expectedStatus: 'blocked', expectedTask: { metadata: row.metadata }, recoveryOwner: { requireInactive: true } }));
+  });
+
+  it.each([
+    { state: 'MERGED' }, { state: 'CLOSED' }, { headRefOid: 'b'.repeat(40) },
+    { mergeStateStatus: 'CLEAN', statusCheckRollup: [{ name: 'CI Gate', conclusion: 'SUCCESS' }] },
+    { statusCheckRollup: [{ name: 'CI Gate', conclusion: 'FAILURE' }] },
+    { mergeable: 'CONFLICTING' },
+    { mergeStateStatus: 'CLEAN', statusCheckRollup: [{ name: 'CI Gate', conclusion: 'SUCCESS' }, { name: 'Advisory', status: 'QUEUED' }] },
+    { reviewDecision: 'REVIEW_REQUIRED', statusCheckRollup: [{ name: 'CI Gate', conclusion: 'SUCCESS' }, { name: 'Advisory', status: 'QUEUED' }] },
+  ])('wakes delivery for new actionable forge evidence, but does not merge or update the task by itself: %j', async patch => {
+    f.readPullRequest.mockResolvedValue(pr(first.branch, patch));
+    expect(await observe(await begin())).toBe(true);
+    expect(f.updateTask).not.toHaveBeenCalled();
+  });
+
+  it('resumes a swarm as one parent only after every parked PR settles', async () => {
+    const row = await begin([first, second]);
+    f.readPullRequest.mockResolvedValueOnce(pr(first.branch, { state: 'MERGED' })).mockResolvedValueOnce(pr(second.branch));
+    expect(await observe(row)).toBe(false);
+    f.readPullRequest.mockResolvedValueOnce(pr(first.branch, { state: 'MERGED' }))
+      .mockResolvedValueOnce(pr(second.branch, { state: 'MERGED' }));
+    expect(await observe(row)).toBe(true);
+  });
+
+  it.each([
+    { statusCheckRollup: [{ name: 'CI Gate', conclusion: 'FAILURE' }] },
+    { mergeable: 'CONFLICTING' },
+  ])('wakes a swarm for actionable evidence even when a sibling is still pending: %j', async patch => {
+    const row = await begin([first, second]);
+    f.readPullRequest.mockResolvedValueOnce(pr(first.branch))
+      .mockResolvedValueOnce(pr(second.branch, patch));
+    expect(await observe(row)).toBe(true);
+    expect(f.updateTask).not.toHaveBeenCalled();
+  });
+
+  it('surfaces one retained hold if the check never materializes', async () => {
+    expect(await observe(await begin(), now + 7 * 3_600_000)).toBe(false);
+    expect(f.updateTask).toHaveBeenCalledOnce();
+    expect(f.updateTask.mock.calls[0][1]).toMatchObject({
+      metadata: { blockedCategory: 'task-recovery-exhausted', cooldownUntil: undefined },
+    });
+  });
+
+  it('refuses malformed, duplicated, foreign, unowned, and unpublished targets', async () => {
+    expect(normalizeTaskOutcome(outcome([first, first])).recovery).toBeUndefined();
+    for (const bad of [
+      { ...first, prUrl: 'https://github.com.evil.example/example/repo/pull/1' },
+      { ...first, prUrl: 'https://github.com/other/repo/pull/1' },
+      { ...first, branch: 'claim/issue-123' }, { ...first, head: 'e'.repeat(40) },
+    ]) expect(await prepareGithubCiWait(task, outcome([bad]), source, now)).toBeNull();
+    expect(f.readPullRequest).not.toHaveBeenCalled();
+  });
+
+  it('leaves a federated wait to the originating instance', async () => {
+    const row = await begin();
+    f.ensureInstanceId.mockResolvedValue('null');
+    expect(await observe(row)).toBe(false);
+    expect(f.readPullRequest).not.toHaveBeenCalled();
+    expect(f.updateTask).not.toHaveBeenCalled();
+  });
+
+  it('does not poll under another app or source task identity', async () => {
+    const row = await begin();
+    f.getAppDataForTask.mockResolvedValue({ repoPath: '/another-repo' });
+    f.getOriginInfo.mockImplementation(async path => ({ host: 'github.com', fullName: path === '/repo' ? 'example/repo' : 'other/repo' }));
+    expect(await observe(row)).toBe(false);
+    expect(f.readPullRequest).not.toHaveBeenCalled();
+  });
+});

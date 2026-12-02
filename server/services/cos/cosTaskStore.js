@@ -669,6 +669,8 @@ async function prepareTaskUpdate(current, updates, taskType, { now, suppressDequ
     delete updatedMetadata.claimResumeInPlace;
   }
 
+  if (transition.isTerminal && updates.status !== 'blocked') delete updatedMetadata.githubCiWait;
+
   // Stamp the moment a RUNNING task is requeued (#3376). `in_progress → pending`
   // is the one backward transition in the lifecycle (the orphan sweep and the
   // retry-hold release both perform it), and the federated merge has to be able to

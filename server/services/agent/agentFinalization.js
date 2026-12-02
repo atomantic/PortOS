@@ -340,7 +340,9 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
   }
   // Persist the prerequisite BEFORE retiring execution. A crash between the
   // agent and task writes must never expose this dispatch to generic retry.
-  const prerequisiteTaskResult = PREREQUISITE_BLOCKED_CATEGORIES.has(taskUpdate.metadata?.blockedCategory)
+  const githubCiWait = taskUpdate.status === 'blocked' && taskUpdate.metadata?.githubCiWait?.sourceAgentId === agentId
+    && taskUpdate.metadata?.taskOutcome?.recovery?.mode === 'github-ci';
+  const prerequisiteTaskResult = (PREREQUISITE_BLOCKED_CATEGORIES.has(taskUpdate.metadata?.blockedCategory) || githubCiWait)
     ? await updateTask(task.id, taskUpdate, taskType, ...completionTaskFence(taskUpdate, cleanupOwner)) : null;
   if (prerequisiteTaskResult?.error || prerequisiteTaskResult?.statusChanged) {
     throw new Error('Delivery prerequisite task ownership changed before completion');
@@ -403,7 +405,8 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
   // Pending physical cleanup is a separate obligation. Record the validated
   // execution verdict now, with a timestamp fence against a newer failure.
   const cleanupExecution = capturePending && executionSuccess && validationPassed !== false;
-  await recordScheduledAgentOutcome({
+  // Waiting on a forge is neither a failed scheduled attempt nor delivered work.
+  if (!githubCiWait) await recordScheduledAgentOutcome({
     agentId,
     task,
     verdict: cleanupExecution ? verdict : deliveryVerdict,
@@ -421,7 +424,7 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
   const serverClaimTarget = isTruthyMeta(task.metadata?.claimServerCheckout)
     ? String(task.metadata?.claimTarget ?? '').trim()
     : '';
-  const unusedServerClaim = /^\d+$/.test(serverClaimTarget)
+  const unusedServerClaim = !githubCiWait && /^\d+$/.test(serverClaimTarget)
     && !prEvidence.cleanupEvidence?.prs?.length
     && taskUpdate.status !== 'pending'
     && (taskOutcome?.status === 'no-action-needed'

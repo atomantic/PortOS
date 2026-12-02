@@ -260,6 +260,7 @@ export function reviveTaskCooldown(task, taskType, { suppressDequeue = false } =
   return updateTask(task.id, { status: 'pending', metadata: { cooldownUntil: undefined } }, taskType, {
     expectedStatus: 'blocked',
     expectedMetadata: { blockedCategory, blockedAt, cooldownUntil },
+    ...(task.metadata.githubCiWait && { expectedTask: { metadata: task.metadata } }),
     ...(blockedCategory === TASK_BLOCKED_WAIT_CATEGORY && { recoveryOwner: { requireInactive: true } }),
     suppressDequeue,
   });
@@ -287,7 +288,17 @@ async function unblockExpiredCooldownsInQueue(blocked, defaultTaskType) {
     // blocked (the pre-#3500 behavior) rather than reviving it on the next tick.
     const cooldownUntil = new Date(task.metadata.cooldownUntil).getTime();
     if (!(cooldownUntil <= Date.now())) continue;
-    const result = await reviveTaskCooldown(task, task.taskType || defaultTaskType);
+    const taskType = task.taskType || defaultTaskType;
+    if (task.metadata.blockedCategory === TASK_BLOCKED_WAIT_CATEGORY && task.metadata.githubCiWait
+      && task.metadata.taskOutcome?.recovery?.mode === 'github-ci') {
+      const { advanceGithubCiWait } = await import('../githubCiWait.js');
+      const settled = await advanceGithubCiWait(task, taskType).catch(() => {
+        emitLog('warn', `GitHub CI recheck deferred for task ${task.id}`, { taskId: task.id });
+        return false;
+      });
+      if (!settled) continue;
+    }
+    const result = await reviveTaskCooldown(task, taskType);
     if (result?.status !== 'pending') continue;
     emitLog('info', `⏰ Cooldown expired for task ${task.id} (${task.metadata.blockedCategory}), unblocked`, { taskId: task.id });
     revived++;

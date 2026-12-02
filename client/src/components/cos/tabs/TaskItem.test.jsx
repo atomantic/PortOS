@@ -420,6 +420,16 @@ describe('TaskItem blocked reason', () => {
     expect(api.resetSpawnBudgetAndRun).not.toHaveBeenCalled();
   });
 
+  it('labels the next GitHub CI check separately from an agent retry', () => {
+    const cooldownUntil = '2026-12-01T00:15:00.000Z';
+    render(<TaskItem task={{ ...task, status: 'blocked', metadata: {
+      blockedCategory: 'task-blocked-wait', blockedReason: 'No agent retries are spent while waiting.',
+      cooldownUntil, githubCiWait: { sourceAgentId: 'agent-prior' },
+      taskOutcome: { status: 'blocked', recovery: { mode: 'github-ci' } },
+    } }} onRefresh={vi.fn()} providers={providers} />);
+    expect(screen.getByText(`Waiting for GitHub CI. Next check: ${formatDateTime(cooldownUntil)}`)).toBeVisible();
+  });
+
   it('renders blockedReason when a blocked task has no user-set blocker', () => {
     // Every server-side auto-block (max-spawns, retries, provider-config, …) writes
     // metadata.blockedReason, never `blocker`, so the display must fall back to it.
