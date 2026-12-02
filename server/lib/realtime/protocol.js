@@ -307,7 +307,7 @@ const decodeString = (str, maxAttachments, reviver) => {
 // returns the completed Socket.IO packet, or null while a binary packet still
 // waits for attachments. Protocol violations throw; the caller closes the
 // connection. Never reuse a decoder after it throws.
-export const createSocketDecoder = ({ maxAttachments = DEFAULT_MAX_ATTACHMENTS, reviver } = {}) => {
+export const createSocketDecoder = ({ maxAttachments = DEFAULT_MAX_ATTACHMENTS, maxAttachmentBytes = Infinity, reviver } = {}) => {
   let pending = null;
   return {
     add(message) {
@@ -316,13 +316,16 @@ export const createSocketDecoder = ({ maxAttachments = DEFAULT_MAX_ATTACHMENTS, 
         const packet = decodeString(message, maxAttachments, reviver);
         if (packet.type === PacketType.BINARY_EVENT || packet.type === PacketType.BINARY_ACK) {
           packet.type = packet.type === PacketType.BINARY_EVENT ? PacketType.EVENT : PacketType.ACK;
-          pending = { packet, buffers: [] };
+          pending = { packet, buffers: [], bytes: 0 };
           return null;
         }
         return packet;
       }
       if (isBinary(message)) {
         if (!pending) throw new Error('got binary data when not reconstructing a packet');
+        const bytes = pending.bytes + (message.byteLength ?? message.size);
+        if (bytes > maxAttachmentBytes) throw new Error('too many attachment bytes');
+        pending.bytes = bytes;
         pending.buffers.push(message);
         if (pending.buffers.length < pending.packet.attachments) return null;
         const { packet, buffers } = pending;
