@@ -96,15 +96,28 @@ describe('LocalPersistentMindSetupCard', () => {
     expect(onApplied).not.toHaveBeenCalled();
   });
 
+  it('does not offer setup for an existing Mind route', async () => {
+    getLocalPersistentMindSetup.mockResolvedValue({ ...applicableSetup, mindConfigured: true });
+    render(<MemoryRouter><LocalPersistentMindSetupCard compact /></MemoryRouter>);
+    await waitFor(() => expect(screen.queryByText(/checking whether/i)).not.toBeInTheDocument());
+    expect(screen.queryByTestId('local-persistent-mind-setup')).not.toBeInTheDocument();
+  });
+
   it('applies the mind profile pin when requested', async () => {
     const onApplied = vi.fn();
+    getLocalPersistentMindSetup.mockResolvedValue({
+      ...applicableSetup, canConfigureMind: true, providerEnabled: true,
+      recommendation: { ...applicableSetup.recommendation, audience: 'apple-silicon', modelLabel: 'Inkling 2 Mini MLX', warnings: [] },
+      steps: applicableSetup.steps.map(step => step.id === 'model-present' ? { ...step, status: 'ready', action: null } : step),
+    });
     render(
       <MemoryRouter>
         <LocalPersistentMindSetupCard onApplied={onApplied} />
       </MemoryRouter>,
     );
-    await screen.findByRole('heading', { name: /free local persistent mind/i });
-    fireEvent.click(screen.getByRole('button', { name: /enable provider \+ set mind profile/i }));
+    await screen.findByRole('heading', { name: /recommended: ollama \+ inkling 2 mini/i });
+    expect(screen.queryByRole('button', { name: /pull/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /use ollama for persistent mind/i }));
     await waitFor(() => expect(applyLocalPersistentMindSetup).toHaveBeenCalledWith(
       { setMindProfile: true },
       { silent: true },

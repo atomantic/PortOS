@@ -28,6 +28,7 @@
 import { join } from 'path';
 import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../lib/fileUtils.js';
 import { createSettingsStore } from '../lib/settingsStore.js';
+import { ServerError } from '../lib/errorHandler.js';
 import { todayInTimezone, localDayRangeUtc } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
 import { localDayKey, forEachEventPage } from './humanActivity.js';
@@ -119,6 +120,7 @@ export function weekRangeUtc(weekStartIso, timezone) {
   const startRange = localDayRangeUtc(weekStartIso, timezone);
   if (!startRange) return null;
   const endRange = localDayRangeUtc(shiftIsoDate(weekStartIso, 7), timezone);
+  if (!endRange) return null;
   return { start: startRange.start, end: endRange.start };
 }
 
@@ -458,33 +460,33 @@ export async function computeWeeklyScorecard({ weekStart } = {}) {
   const today = todayInTimezone(timezone);
   const targetWeek = isIso(weekStart) ? isoWeekStart(weekStart, weekStartsOn) : isoWeekStart(today, weekStartsOn);
 
+  // Query the whole trend span in one pass: [oldest week start, target week end).
+  const targetRange = weekRangeUtc(targetWeek, timezone);
+  const oldestWeek = targetRange && shiftIsoDate(targetWeek, -(TREND_WEEKS - 1) * 7);
+  const oldestRange = localDayRangeUtc(oldestWeek, timezone);
+  if (!targetRange || !oldestRange) {
+    throw new ServerError('Week has no valid scorecard date range', { status: 400, code: 'INVALID_WEEK' });
+  }
+
   const [goals, overrides] = await Promise.all([loadGoals(), getRuleOverrides()]);
   const rules = buildMappingRules(goals, overrides);
 
-  // Query the whole trend span in one pass: [oldest week start, target week end).
-  const oldestWeek = shiftIsoDate(targetWeek, -(TREND_WEEKS - 1) * 7);
-  const span = {
-    start: weekRangeUtc(oldestWeek, timezone)?.start,
-    end: weekRangeUtc(targetWeek, timezone)?.end,
-  };
   // Keyset-page the whole span (no cap): trend weeks accumulate incrementally and
   // only the target week's events are retained, since computeScorecard needs
   // per-event detail for that week alone.
   const weekAcc = new Map();
   const targetEvents = [];
   let eventTotal = 0;
-  if (span.start && span.end) {
-    await forEachEventPage({ from: span.start.toISOString(), to: span.end.toISOString() }, (page) => {
-      eventTotal += page.length;
-      for (const [wk, evs] of bucketEventsByWeek(page, timezone, weekStartsOn)) {
-        const t = weekTotals(evs, rules);
-        const acc = weekAcc.get(wk) || { alignedSeconds: 0, unalignedSeconds: 0, totalSeconds: 0, eventCount: 0 };
-        for (const k of Object.keys(acc)) acc[k] += t[k];
-        weekAcc.set(wk, acc);
-        if (wk === targetWeek) for (const e of evs) targetEvents.push(e);
-      }
-    });
-  }
+  await forEachEventPage({ from: oldestRange.start.toISOString(), to: targetRange.end.toISOString() }, (page) => {
+    eventTotal += page.length;
+    for (const [wk, evs] of bucketEventsByWeek(page, timezone, weekStartsOn)) {
+      const t = weekTotals(evs, rules);
+      const acc = weekAcc.get(wk) || { alignedSeconds: 0, unalignedSeconds: 0, totalSeconds: 0, eventCount: 0 };
+      for (const k of Object.keys(acc)) acc[k] += t[k];
+      weekAcc.set(wk, acc);
+      if (wk === targetWeek) for (const e of evs) targetEvents.push(e);
+    }
+  });
 
   const trend = [];
   for (let i = TREND_WEEKS - 1; i >= 0; i -= 1) {

@@ -676,9 +676,10 @@ export default function MindTab() {
     params.delete('presetEdit');
     params.delete('turn');
   };
-  const openPanel = (panel) => setSearchParams((current) => {
+  const openPanel = (panel, view) => setSearchParams((current) => {
     const next = new URLSearchParams(current);
     next.set('panel', panel);
+    if (panel === 'context' && view) next.set('contextView', view);
     next.delete('view');
     next.delete('event');
     clearPanelSelections(next);
@@ -687,6 +688,7 @@ export default function MindTab() {
   const closePanel = () => setSearchParams((current) => {
     const next = new URLSearchParams(current);
     next.delete('panel');
+    next.delete('contextView');
     next.delete('view');
     clearPanelSelections(next);
     return next;
@@ -695,6 +697,7 @@ export default function MindTab() {
     const next = new URLSearchParams(current);
     next.set('event', eventId);
     next.delete('panel');
+    next.delete('contextView');
     next.delete('view');
     clearPanelSelections(next);
     return next;
@@ -824,6 +827,7 @@ export default function MindTab() {
       </div>
       <MindWorkspaceDrawers
         activePanel={activePanel}
+        contextView={searchParams.get('contextView')}
         closePanel={closePanel}
         visitedPanels={visitedPanels}
         openPanel={openPanel}

@@ -6,6 +6,7 @@ import { modelCapabilityInfo } from '../../utils/providers.js';
 import ModelCapabilitySummary from '../models/ModelCapabilitySummary.jsx';
 import ProviderModelSelector from '../ProviderModelSelector';
 import toast from '../ui/Toast';
+import { MIND_PROVIDER_SELECTION_POLICY } from '../../lib/mindThinkingPresets.js';
 import LocalPersistentMindSetupCard from '../settings/LocalPersistentMindSetupCard.jsx';
 
 const DEFAULT_PROFILE = {
@@ -49,6 +50,7 @@ export default function PersistentMindProfileControls({
   const {
     providers,
     availableModels,
+    retry: reloadProviders,
     setSelectedProviderId,
     setSelectedModel,
   } = useProviderModels({ allowDefault: true, withEffort: true, silent: true });
@@ -157,9 +159,10 @@ export default function PersistentMindProfileControls({
 
   return (
     <div className="space-y-3">
-      <LocalPersistentMindSetupCard
+      {!disabled && !draft.providerId && !draft.model && <LocalPersistentMindSetupCard
         compact
         onApplied={(result) => {
+          if (result?.providerId) void reloadProviders();
           if (!result?.profile) return;
           const next = normalizeProfile(result.profile);
           draftRef.current = next;
@@ -169,7 +172,7 @@ export default function PersistentMindProfileControls({
           setSelectedModel(next.model);
           onSaved?.(next);
         }}
-      />
+      />}
       <div className="flex items-start justify-between gap-4">
         <div>
           <label htmlFor={enabledId} className="text-sm text-port-text">Enable persistent mind profile</label>
@@ -188,6 +191,7 @@ export default function PersistentMindProfileControls({
       </div>
       <ProviderModelSelector
         providers={providers}
+        selectionPolicy={MIND_PROVIDER_SELECTION_POLICY}
         selectedProviderId={draft.providerId}
         selectedModel={draft.model}
         availableModels={availableModels}

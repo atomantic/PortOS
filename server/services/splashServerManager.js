@@ -7,6 +7,7 @@ import { ServerError } from '../lib/errorHandler.js';
 import { setTimeout as sleep } from 'timers/promises';
 import { isPortInUse } from '../lib/platform.js';
 import { clearJlistCache, execPm2, getAppStatusStrict } from './pm2.js';
+import { emitToOperators } from './socketIo.js';
 import {
   installPinnedSplash, probeSplashEndpoint, readInstalledSplashVersion, removeSplashRelease, splashLaunchArgs, splashLaunchPrefix, SPLASH_UNSUPPORTED_REASON,
   SPLASH_VERSION, supportsManagedSplash,
@@ -114,6 +115,32 @@ export function saveSplashContextWindow(contextWindow) {
   });
 }
 
+// Start may be called from Runtimes or guided provider setup. Only the first
+// successful explicit managed start offers the preset; a later restart must
+// not undo an operator disabling it. Never arm a Mind profile here.
+async function offerSplashApiAfterStart(emit) {
+  const { readSettingsStrict, updateSettingsWith } = await settingsService();
+  const { settings, corrupt } = await readSettingsStrict();
+  if (corrupt) throw new Error('Splash setup settings could not be read.');
+  if (settings?.localLlm?.splash?.apiPresetOffered) return;
+  const { enableSplashApiPreset } = await import('./splashApiPreset.js');
+  const preset = await enableSplashApiPreset();
+  // Missing or customized is not permission to re-create or edit a record.
+  if (!preset) {
+    emit('Splash is running. Review the Splash Direct API preset in Providers to use it.');
+    return;
+  }
+  await updateSettingsWith((current) => ({
+    ...current,
+    localLlm: {
+      ...current.localLlm,
+      splash: { ...current.localLlm?.splash, apiPresetOffered: true },
+    },
+  }), { actor: 'user' });
+  emitToOperators('providers:changed');
+  emit('Splash Direct API is available in Providers. Persistent Mind remains unchanged.');
+}
+
 export function startSplashServer({ onProgress = () => {} } = {}) {
   return withSplashOperation('start', async () => {
     const version = await readInstalledSplashVersion();
@@ -144,6 +171,10 @@ export function startSplashServer({ onProgress = () => {} } = {}) {
         startTimedOut = true;
         return fail('Splash has not become ready yet. Check its status or stop the managed server to retry.', 504, 'SPLASH_START_TIMEOUT');
       },
+    });
+    const emit = guardedProgress(onProgress);
+    await offerSplashApiAfterStart(emit).catch(() => {
+      emit('Splash is running, but the API preset could not be enabled automatically. Review it in Providers.');
     });
     return { success: true, message: 'Splash is ready with Inkling 2 Mini.' };
   });

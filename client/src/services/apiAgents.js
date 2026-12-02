@@ -66,6 +66,9 @@ export const getPersistentMind = (filters = {}, options = {}) =>
 export const cancelPersistentMindThinkingRequest = (options = {}) =>
   request('/cos/mind/thinking-request', { method: 'DELETE', ...options });
 export const getPersistentMindMaintainer = (options = {}) => request('/cos/mind/maintainer', options);
+export const previewPersistentMindMaintenance = (options = {}) => request('/cos/mind/maintainer/watchdog', {
+  ...options, method: 'POST', body: JSON.stringify({ dryRun: true }),
+});
 export const getPersistentMindReflection = (options = {}) => request('/cos/mind/reflection', options);
 export const getPersistentMindContext = (options = {}) => request('/cos/mind/context', options);
 export const getPersistentMindTools = (options = {}) => request('/cos/mind/tools', options);

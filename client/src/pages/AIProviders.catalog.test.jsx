@@ -374,6 +374,21 @@ describe('harness grouping', () => {
 
     await renderPage();
 
+    const filter = within(await screen.findByRole('group', { name: 'Filter presets by status' }));
+    expect(filter.getByRole('button', { name: 'Enabled' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /^Claude Code/ })).toHaveTextContent('1 of 1 can run');
+    expect(screen.getByText('Ready CLI')).toBeInTheDocument();
+    expect(screen.getByText('Keyless Cloud')).toBeInTheDocument();
+    expect(screen.queryByText('Switched Off')).not.toBeInTheDocument();
+
+    fireEvent.click(filter.getByRole('button', { name: 'Disabled' }));
+    expect(screen.getByRole('button', { name: /^Claude Code/ })).toHaveTextContent('0 of 1 can run');
+    expect(screen.getByText('Switched Off')).toBeInTheDocument();
+    expect(screen.queryByText('Ready CLI')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Direct API/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Jump to card' })).not.toBeInTheDocument();
+
+    fireEvent.click(filter.getByRole('button', { name: 'All' }));
     // Two Claude Code records share one group whatever their readiness; the
     // API record lands under the Direct API harness.
     const claude = await screen.findByRole('button', { name: new RegExp('^Claude Code') });
@@ -405,7 +420,10 @@ describe('harness grouping', () => {
 
     await renderPage();
 
-    expect(await screen.findByRole('button', { name: new RegExp('^OpenCode') })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'No enabled presets' })).toBeInTheDocument();
+    const filter = within(screen.getByRole('group', { name: 'Filter presets by status' }));
+    fireEvent.click(filter.getByRole('button', { name: 'Disabled' }));
+    expect(screen.getByRole('button', { name: /^OpenCode/ })).toBeInTheDocument();
     expect(screen.getByText('DISABLED')).toBeInTheDocument();
     expect(screen.getByText('SETUP TO ENABLE')).toBeInTheDocument();
     // The missing CLI is still named — that IS the note about enabling it — but
@@ -487,7 +505,9 @@ describe('harness grouping', () => {
 
     await renderPage();
 
-    const header = await screen.findByRole('button', { name: /^Claude Code/ });
+    const filter = within(await screen.findByRole('group', { name: 'Filter presets by status' }));
+    fireEvent.click(filter.getByRole('button', { name: 'Disabled' }));
+    const header = screen.getByRole('button', { name: /^Claude Code/ });
     expect(screen.getByText('Switched Off')).toBeInTheDocument();
 
     fireEvent.click(header);
@@ -984,9 +1004,17 @@ describe('AIProviders model refresh', () => {
     expect(screen.getByLabelText('Loading providers')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Disable' }));
 
-    expect(await screen.findByRole('button', { name: 'Enable' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'OpenCode MTPLX' })).not.toBeInTheDocument());
     expect(screen.queryByLabelText('Loading providers')).toBeNull();
+    const filter = within(screen.getByRole('group', { name: 'Filter presets by status' }));
+    fireEvent.click(filter.getByRole('button', { name: 'Disabled' }));
+    const enable = await screen.findByRole('button', { name: 'Enable' });
+    api.updateProvider.mockResolvedValue({ id: 'opencode-mtplx', enabled: true });
+    fireEvent.click(enable);
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'OpenCode MTPLX' })).not.toBeInTheDocument());
+    fireEvent.click(filter.getByRole('button', { name: 'Enabled' }));
     expect(screen.getByRole('heading', { name: 'OpenCode MTPLX' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Disable' })).toBeInTheDocument();
     expect(api.getProviders).toHaveBeenCalledTimes(1);
   });
 });
@@ -1316,6 +1344,8 @@ describe('provider list ordering', () => {
     expect(screen.queryByText('Failed to load AI providers')).not.toBeInTheDocument();
     expect(api.getProviders).toHaveBeenCalledTimes(3);
     await act(async () => resolveFresh(snapshot('b', ['a'])));
+    expect(document.getElementById('provider-card-a')).toBeNull();
+    fireEvent.click(within(screen.getByRole('group', { name: 'Filter presets by status' })).getByRole('button', { name: 'All' }));
     expect(card('b').getByText('DEFAULT')).toBeInTheDocument();
     expect(card('a').getByRole('button', { name: 'Enable' })).toBeInTheDocument();
   });
@@ -1333,6 +1363,7 @@ describe('provider list ordering', () => {
     await waitFor(() => expect(api.getProviders).toHaveBeenCalledTimes(3));
     await act(async () => resolveNew(snapshot('a', ['a', 'b'])));
     await act(async () => resolveOld(snapshot('a', ['a'])));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Filter presets by status' })).getByRole('button', { name: 'Disabled' }));
     expect(card('b').getByRole('button', { name: 'Enable' })).toBeInTheDocument();
   });
 

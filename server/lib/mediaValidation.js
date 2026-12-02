@@ -212,6 +212,7 @@ export const localLlmMigrateSchema = z.object({
 });
 export const localLlmInstallBackendSchema = z.object({ backend: localLlmBackendSchema });
 export const localPersistentMindSetupApplySchema = z.object({
+  providerId: z.enum(['ollama', 'splash']).optional(),
   setMindProfile: z.boolean().optional(),
   modelId: z.string().trim().max(200).optional(),
 }).strict();

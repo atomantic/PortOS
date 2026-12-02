@@ -111,6 +111,7 @@ const optOutService = await import('../services/privacyOptOut.js');
 const loginService = await import('../services/privacyWebsiteLogins.js');
 
 const VALID_UUID = 'c0ffee00-0000-4000-8000-000000000001';
+const REPLACEMENT_UUID = 'c0ffee00-0000-4000-8000-000000000002';
 
 function makeApp() {
   const app = express();
@@ -389,15 +390,22 @@ describe('POST /api/privacy/changes', () => {
   it('rejects a non-uuid record, both-replacement-forms, and unknown keys', async () => {
     expect((await request(makeApp()).post('/api/privacy/changes').send({ vaultRecordId: 'nope' })).status).toBe(400);
     expect((await request(makeApp()).post('/api/privacy/changes')
-      .send({ vaultRecordId: VALID_UUID, replacement: { label: 'x', value: 'y' }, replacementRecordId: VALID_UUID })).status).toBe(400);
+      .send({ vaultRecordId: VALID_UUID, replacement: { label: 'x', value: 'y' }, replacementRecordId: REPLACEMENT_UUID })).status).toBe(400);
     expect((await request(makeApp()).post('/api/privacy/changes')
       .send({ vaultRecordId: VALID_UUID, extra: 1 })).status).toBe(400);
+  });
+
+  it.each([VALID_UUID, VALID_UUID.toUpperCase()])('rejects self-replacement with %s before calling the service', async (replacementRecordId) => {
+    const res = await request(makeApp()).post('/api/privacy/changes')
+      .send({ vaultRecordId: VALID_UUID, replacementRecordId });
+    expect(res.status).toBe(400);
+    expect(changeService.declareChange).not.toHaveBeenCalled();
   });
 
   it('accepts a removal-only change (no replacement) and a linked replacementRecordId', async () => {
     expect((await request(makeApp()).post('/api/privacy/changes').send({ vaultRecordId: VALID_UUID, kind: 'other' })).status).toBe(201);
     expect((await request(makeApp()).post('/api/privacy/changes')
-      .send({ vaultRecordId: VALID_UUID, replacementRecordId: VALID_UUID })).status).toBe(201);
+      .send({ vaultRecordId: VALID_UUID, replacementRecordId: REPLACEMENT_UUID })).status).toBe(201);
   });
 });
 

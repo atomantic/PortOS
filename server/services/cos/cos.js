@@ -36,7 +36,7 @@ import { getUserTimezone } from '../userTimezone.js';
 import { normalizeDomainAutonomy, getDomainMode } from '../../lib/domainAutonomy.js';
 import { normalizeDomainBudgets } from '../../lib/domainBudgets.js';
 import { mergePersistentMindCapabilities } from '../../lib/persistent/persistentMindCapabilities.js';
-import { mergePersistentMindProfile, normalizePersistentMindProfile } from '../../lib/persistent/persistentMindProfile.js';
+import { hasPersistentMindRoute, mergePersistentMindProfile, normalizePersistentMindProfile } from '../../lib/persistent/persistentMindProfile.js';
 import { mergePersistentMindPrompt } from '../../lib/persistent/persistentMindPrompt.js';
 import { mergePersistentMindPlaybook } from '../../lib/persistent/persistentMindPlaybook.js';
 import { mergePersistentMindThinkingPresets } from '../../lib/persistent/persistentMindThinkingPresets.js';
@@ -169,12 +169,18 @@ export async function getStatus() {
 /**
  * Update configuration
  */
-export async function updateConfig(updates) {
+export async function updateConfig(updates, { requireUnconfiguredMind = false } = {}) {
   let persistentMindWakeCadenceChanged = false;
   // Config has its own file and its own tail (#6182) — a settings write no
   // longer serializes behind the runtime-record writes in state.json.
   const config = await withConfigLock(async () => {
     const current = await loadConfig();
+    if (requireUnconfiguredMind && hasPersistentMindRoute(current.persistentMindProfile)) {
+      throw new ServerError('Persistent Mind already has a provider or model. Review its profile in Settings.', {
+        status: 409,
+        code: 'MIND_ALREADY_CONFIGURED',
+      });
+    }
     // domainAutonomy is a partial-friendly map: a PATCH that names only one
     // domain must merge over the others rather than replace the whole object.
     // Capture the prior map BEFORE the spread clobbers it, then normalize the

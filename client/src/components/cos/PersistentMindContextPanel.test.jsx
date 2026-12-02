@@ -15,7 +15,7 @@ const emitServer = (event, payload) => handlers.get(event)?.forEach(handler => h
 const source = { id: 'example-source', version: 3, content: '  Exact source wording.  ', status: 'active', protection: 'standard' };
 
 const renderContext = (data = { memories: [], prompt: {}, preview: {} }) =>
-  render(<MemoryRouter><PersistentMindContextPanel context={{ data }} /></MemoryRouter>);
+  render(<MemoryRouter><PersistentMindContextPanel context={{ data }} view="inspect" /></MemoryRouter>);
 
 beforeEach(() => {
   vi.clearAllMocks();

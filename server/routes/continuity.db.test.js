@@ -21,7 +21,10 @@ vi.mock('../services/provider/providers.js', async importOriginal => ({
   ...await importOriginal(), getProviderById: async id => ({ id, type: 'api', enabled: true }),
 }));
 vi.mock('../services/universeBuilder/crud.js', () => ({
-  getUniverse: async (id) => id === universeId ? { id } : null,
+  getUniverse: async (id) => {
+    if (id !== universeId) throw Object.assign(new Error('Universe not found'), { code: 'NOT_FOUND' });
+    return { id };
+  },
 }));
 
 const health = await checkHealth();
@@ -52,6 +55,19 @@ afterAll(async () => {
 });
 
 describe.skipIf(!runDb)('continuity ledger with PostgreSQL', () => {
+  it('returns NOT_FOUND for reads and entity writes in an unknown universe', async () => {
+    const path = `/api/continuity/universe/${randomUUID()}`;
+    const responses = await Promise.all([
+      request(app).get(path),
+      request(app).post(`${path}/entities`).send(input),
+      request(app).put(`${path}/entities/${randomUUID()}`).send(input),
+    ]);
+    for (const response of responses) {
+      expect(response.status).toBe(404);
+      expect(response.body.code).toBe('NOT_FOUND');
+    }
+  });
+
   it('authors scoped entities and resolves, edits and removes ranged shot bindings', async () => {
     const created = await request(app).post(`${universePath}/entities`).send(input);
     expect(created.status).toBe(201);

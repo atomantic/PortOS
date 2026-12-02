@@ -20,6 +20,8 @@ export const PERSISTENT_MIND_PLAYBOOK_SCHEMA_VERSION = 1;
 export const PERSISTENT_MIND_PLAYBOOK_MODES = Object.freeze([
   'default',
   'continuous-play',
+  'development-maintainer',
+  'operations-briefing',
 ]);
 
 export const PERSISTENT_MIND_PLAYBOOK_LIMITS = Object.freeze({
@@ -113,6 +115,14 @@ Since this mind last observed, foundations arrived from a federated peer, or a n
 End with a short user-visible working note starting "Phase: Coordinate" — who or what you coordinated with, and 1–3 smallest-first follow-ups.`,
 });
 
+const MAINTAINER_PLAYBOOK = `PLAYBOOK — Development maintainer
+Use wakes for the saved managed-app scope, not for Eidoverse exploration. If no maintainer scope or required grants are available, report the missing prerequisite and stop rather than widening scope.
+Inspect fresh maintenance receipts and active ownership first. Triage actionable issues and PRs without duplicating active work; flag stale branches for the existing branch reconciler rather than deleting them yourself. Review failing or stalled schedules and quota headroom. Recommend a different approved reviewer only when evidence justifies it; do not change access, budgets, schedules, or reviewer defaults on your own.
+Use existing typed maintenance routes and configured schedules for approved work. Observe CI, review and ownership gates; record blockers and time to recheck. Skip unchanged findings and report only decisions or meaningful changes.`;
+
+const BRIEFING_PLAYBOOK = `PLAYBOOK — Operations briefing
+Summarize current operational health, maintenance receipts, and recent failures for the operator's existing scope. Separate verified observations from unknowns. Highlight the smallest useful next step and the specific decision the operator needs to make, if any. This briefing does not request dispatch, deletes, schedule changes, or model-routing changes. Separately configured automation has its own controls and permissions.`;
+
 export const persistentMindPlaybookSchema = z.object({
   schemaVersion: z.literal(PERSISTENT_MIND_PLAYBOOK_SCHEMA_VERSION).optional(),
   mode: z.enum(PERSISTENT_MIND_PLAYBOOK_MODES).optional(),
@@ -171,6 +181,8 @@ export function playbookInstructionBlock(playbook, phase) {
       ? PERSISTENT_MIND_PLAYBOOK_PHASE_INSTRUCTIONS[phase]
       : CONTINUOUS_PLAY_PLAYBOOK_INSTRUCTIONS);
   }
+  if (normalized.mode === 'development-maintainer') parts.push(MAINTAINER_PLAYBOOK);
+  if (normalized.mode === 'operations-briefing') parts.push(BRIEFING_PLAYBOOK);
   if (normalized.customInstructions) {
     parts.push(normalized.customInstructions);
   }
@@ -190,6 +202,16 @@ export function composePersistentMindInstructions(operatorInstructions, playbook
 }
 
 export const PERSISTENT_MIND_PLAYBOOK_CATALOG = Object.freeze([
+  Object.freeze({
+    id: 'development-maintainer',
+    label: 'Development maintainer',
+    summary: 'Prioritize scoped repository triage, open PRs, branch hygiene, schedule health, and quota-aware recommendations. Scope and permissions are separate.',
+  }),
+  Object.freeze({
+    id: 'operations-briefing',
+    label: 'Operations briefing',
+    summary: 'Summarize what changed, what is blocked, and what needs a decision. This playbook does not request changes.',
+  }),
   Object.freeze({
     id: 'default',
     label: 'Default',

@@ -1,11 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { close, ensureSchema, query } from '../lib/db.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
+import * as catalogDB from '../services/catalog/catalogDB.js';
 import catalogRoutes from './catalog.js';
 import tribeRoutes from './tribe.js';
+
+vi.mock('../services/catalog/catalogDB.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, getIngredient: vi.fn(actual.getIngredient) };
+});
 
 const app = express();
 app.use(express.json());
@@ -39,13 +45,26 @@ it('returns a safe conflict for a duplicate person ID and preserves the original
   }
 });
 
-it('returns a safe conflict for a catalog link with a missing ingredient', async () => {
-  const response = await request(app).post('/api/catalog/ingredients/' + randomUUID() + '/link')
-    .send({ refKind: 'music-video', refId: 'example', role: 'reference' });
-  expect(response.status).toBe(409);
-  expect(response.body).toEqual({
-    code: 'REFERENCE_NOT_FOUND',
-    error: 'A referenced record does not exist.',
-    timestamp: expect.any(Number),
-  });
+it('returns a safe conflict when a catalog ingredient is deleted between lookup and link insertion', async () => {
+  const ingredient = await catalogDB.createIngredient({ type: 'object', name: 'Example' });
+  const lookup = vi.mocked(catalogDB.getIngredient);
+  const readIngredient = lookup.getMockImplementation();
+  try {
+    lookup.mockImplementationOnce(async (id) => {
+      const record = await readIngredient(id);
+      if (id === ingredient.id) await catalogDB.deleteIngredient(id, { hard: true });
+      return record;
+    });
+    const response = await request(app).post('/api/catalog/ingredients/' + ingredient.id + '/link')
+      .send({ refKind: 'music-video', refId: 'example', role: 'reference' });
+    expect(response.status).toBe(409);
+    expect(response.body).toEqual({
+      code: 'REFERENCE_NOT_FOUND',
+      error: 'A referenced record does not exist.',
+      timestamp: expect.any(Number),
+    });
+  } finally {
+    lookup.mockReset();
+    await catalogDB.deleteIngredient(ingredient.id, { hard: true });
+  }
 });

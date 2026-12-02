@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import PersistentMindMaintainerControls from './PersistentMindMaintainerControls';
-const api = vi.hoisted(() => ({ getPersistentMindMaintainer: vi.fn(), updateCosConfig: vi.fn() }));
+const api = vi.hoisted(() => ({ getPersistentMindMaintainer: vi.fn(), updateCosConfig: vi.fn(), previewPersistentMindMaintenance: vi.fn() }));
 vi.mock('../../services/apiAgents.js', () => ({
   getPersistentMindMaintainer: api.getPersistentMindMaintainer,
   updateCosConfig: api.updateCosConfig,
+  previewPersistentMindMaintenance: api.previewPersistentMindMaintenance,
 }));
 const initial = {
   role: { schemaVersion: 1, enabled: false, appIds: [], intervalMinutes: 60 },
@@ -31,6 +32,20 @@ describe('PersistentMindMaintainerControls', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save maintainer settings' }).disabled).toBe(true));
     expect(screen.getByText(/Saved role: Enabled/)).toBeTruthy();
   });
+  it('rehearses the saved app scope without enabling the role or saving config', async () => {
+    api.getPersistentMindMaintainer.mockResolvedValue({ ...initial, role: { ...initial.role, appIds: ['example'] } });
+    api.previewPersistentMindMaintenance.mockResolvedValue({
+      complete: true, apps: [{ appId: 'example', complete: true, issues: [{}], pullRequests: [] }],
+      decisions: [{ appId: 'example', kind: 'issue', outcome: 'would-queue' }],
+    });
+    render(<PersistentMindMaintainerControls />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Rehearse maintenance' }));
+    expect(await screen.findByText(/1 candidates for queueing; nothing was queued/)).toBeVisible();
+    expect(api.previewPersistentMindMaintenance).toHaveBeenCalledWith({ silent: true });
+    expect(api.updateCosConfig).not.toHaveBeenCalled();
+    expect(screen.getByText(/Saved role: Disabled/)).toBeVisible();
+  });
+
   it('retains failed edits and displays the actual saved state', async () => {
     api.updateCosConfig.mockRejectedValue(new Error('Save unavailable'));
     render(<PersistentMindMaintainerControls />);

@@ -6,10 +6,22 @@ import { checkHealth, ensureSchema, query, close } from '../lib/db.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { toPgJson } from '../lib/pgJson.js';
 import deckRoutes from './decks.js';
 import { attachCardRender, markCardsRenderQueued, markCardRenderTerminal } from '../services/decks.js';
 import { cardStatus } from '../lib/deckTemplates.js';
 import * as mediaJobs from '../services/mediaJobQueue/index.js';
+
+const { makeProxy, cleanup } = await vi.hoisted(async () => {
+  const { mockPathsDataRoot } = await import('../lib/mockPathsDataRoot.js');
+  return mockPathsDataRoot({ prefix: 'portos-decks-db-' });
+});
+vi.mock('../lib/fileUtils.js', async (importOriginal) => makeProxy(await importOriginal()));
+vi.mock('../lib/pgFileFacade.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, isFileBackend: () => false,
+    createPgFileFacade: (options) => actual.createPgFileFacade({ ...options, isFile: () => false }) };
+});
 
 const health = await checkHealth().catch((error) => ({ connected: false, error: error.message }));
 const ready = requireDbOrSkip('routes/decks.db.test', health.connected, health.error);
@@ -18,6 +30,7 @@ const ids = [];
 afterAll(async () => {
   if (ready && ids.length) await query('DELETE FROM decks WHERE id = ANY($1::uuid[])', [ids]);
   await close();
+  cleanup();
 });
 const app = express();
 app.use(express.json());
@@ -56,6 +69,32 @@ describe.skipIf(!ready)('decks over HTTP and PostgreSQL', () => {
     const missing = await post('', { name: 'Orphan', kind: 'playing', universeId: 'no-such-universe' });
     expect(missing.status).toBe(400);
     expect(missing.body.code).toBe('DECK_UNIVERSE_NOT_FOUND');
+  });
+
+  it('only patches links to existing universes and allows unlinking', async () => {
+    const deck = await create({ name: 'Example linked deck', kind: 'playing' });
+    const path = `/${deck.id}`;
+    const universeId = randomUUID();
+    const name = 'Example universe';
+    await query('INSERT INTO universes (id, name, data) VALUES ($1, $2, $3)', [
+      universeId, name, toPgJson({ id: universeId, name }),
+    ]);
+    try {
+      const linked = await patch(path, { universeId });
+      expect(linked.status).toBe(200);
+      expect(linked.body.universeId).toBe(universeId);
+
+      const refused = await patch(path, { universeId: randomUUID(), name: 'Refused name' });
+      expect(refused.status).toBe(400);
+      expect(refused.body.code).toBe('DECK_UNIVERSE_NOT_FOUND');
+      expect((await get(path)).body).toMatchObject({ universeId, name: deck.name });
+
+      const cleared = await patch(path, { universeId: null });
+      expect(cleared.status).toBe(200);
+      expect(cleared.body.universeId).toBeNull();
+    } finally {
+      await query('DELETE FROM universes WHERE id = $1', [universeId]);
+    }
   });
 
   it('patches the style guide + pins and per-card prompts, then reflects completion', async () => {

@@ -58,10 +58,13 @@ describe('localPersistentMindRecommendation helpers', () => {
     expect(shouldSuppressHeavyLocalPresets(grokBox)).toBe(true);
   });
 
-  it('leaves curated GPU coding hosts to HardwareLlmRecommendation', () => {
+  it('offers Inkling on Apple Silicon without changing coding-hardware classification', () => {
     expect(isCuratedGpuCodingHost(apple64)).toBe(true);
     expect(hostFitsLocalPersistentMindDefault(apple64)).toBe(false);
-    expect(localPersistentMindRecommendation(apple64)).toBeNull();
+    const recommendation = localPersistentMindRecommendation(apple64);
+    expect(recommendation).toMatchObject({ providerId: 'ollama', model: 'inkling-2-mini:26b-a5b-nvfp4' });
+    expect(matchesLocalPersistentMindModel('inkling-2-mini:latest', recommendation.model)).toBe(true);
+    expect(matchesLocalPersistentMindModel('qwen2.5:7b', recommendation.model)).toBe(false);
     expect(isCuratedGpuCodingHost(rtx3090)).toBe(true);
     expect(localPersistentMindRecommendation(rtx3090)).toBeNull();
     expect(shouldSuppressHeavyLocalPresets(rtx3090)).toBe(false);

@@ -1,12 +1,3 @@
-/**
- * Grok-box / CPU-only free Persistent Mind setup path.
- *
- * Shown when the host fits the local Ollama + Qwen2.5 7B Instruct default.
- * Install / start / pull reuse the existing local-LLM APIs; enable + mind pin
- * go through `/api/local-llm/persistent-mind-setup/apply`. Coding stays on
- * Cursor Agent / OpenCode Zen — this card never recommends 27B / vLLM presets.
- */
-
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import {
@@ -107,12 +98,16 @@ export default function LocalPersistentMindSetupCard({
     );
   }
 
-  if (!setup?.applicable || !setup.recommendation) return null;
+  if (!setup?.applicable || !setup.recommendation || (compact && setup.mindConfigured)) return null;
 
-  const { recommendation, steps = [], ready } = setup;
+  const { recommendation, steps = [], ready, canConfigureMind } = setup;
+  const isInkling = recommendation.audience === 'apple-silicon';
+  const isSplash = recommendation.providerId === 'splash';
+  const runtimeLabel = recommendation.providerLabel || 'Ollama';
   const modelStep = steps.find((s) => s.id === 'model-present');
   const installStep = steps.find((s) => s.id === 'ollama-installed');
   const runningStep = steps.find((s) => s.id === 'ollama-running');
+  const canEnableProvider = steps.some((s) => s.action?.kind === 'enable-provider');
 
   return (
     <section
@@ -125,11 +120,11 @@ export default function LocalPersistentMindSetupCard({
           <div className="flex items-center gap-2 text-port-accent">
             <Sparkles size={16} />
             <h2 id="local-persistent-mind-setup-title" className="text-sm font-semibold">
-              Free local Persistent Mind
+              {isInkling ? `Recommended: ${runtimeLabel} + Inkling 2 Mini` : 'Free local Persistent Mind'}
             </h2>
           </div>
           <p className="text-xs text-gray-400 mt-1">
-            Default for Grok Bot boxes and other CPU-only / no-GPU hosts: {recommendation.machine}
+            {isInkling ? recommendation.machine : `Default for Grok Bot boxes and other CPU-only / no-GPU hosts: ${recommendation.machine}`}
           </p>
         </div>
         <span className="text-[11px] px-2 py-1 rounded border border-port-accent/30 text-port-accent shrink-0">
@@ -162,7 +157,7 @@ export default function LocalPersistentMindSetupCard({
             {recommendation.note}
           </span>
         </p>
-        <p className="text-gray-500">{recommendation.alternatives}</p>
+        {recommendation.alternatives && <p className="text-gray-500">{recommendation.alternatives}</p>}
       </div>
 
       {recommendation.warnings?.length > 0 && (
@@ -230,7 +225,7 @@ export default function LocalPersistentMindSetupCard({
             Pull {recommendation.modelLabel}
           </button>
         )}
-        <button
+        {canEnableProvider && <button
           type="button"
           disabled={Boolean(busy)}
           onClick={() => run(
@@ -242,20 +237,20 @@ export default function LocalPersistentMindSetupCard({
         >
           {busy === 'enable' ? <BrailleSpinner /> : <Wand2 size={12} />}
           Enable Ollama provider
-        </button>
-        <button
+        </button>}
+        {canConfigureMind && <button
           type="button"
           disabled={Boolean(busy)}
           onClick={() => run(
             'mind',
-            () => applyLocalPersistentMindSetup({ setMindProfile: true }, { silent: true }),
-            'Persistent Mind profile pinned to Ollama',
+            () => applyLocalPersistentMindSetup({ setMindProfile: true, ...(isSplash ? { providerId: 'splash' } : {}) }, { silent: true }),
+            `Persistent Mind profile pinned to ${runtimeLabel}`,
           )}
           className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-port-accent text-white hover:bg-port-accent/80 text-xs font-medium disabled:opacity-50"
         >
           {busy === 'mind' ? <BrailleSpinner /> : <Bot size={12} />}
-          Enable provider + set Mind profile
-        </button>
+          {isSplash ? 'Use Splash for Persistent Mind' : setup.providerEnabled ? 'Use Ollama for Persistent Mind' : 'Enable provider + set Mind profile'}
+        </button>}
         <button
           type="button"
           disabled={Boolean(busy)}
@@ -271,10 +266,10 @@ export default function LocalPersistentMindSetupCard({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
         {ready
           ? <span className="text-port-success inline-flex items-center gap-1"><CheckCircle2 size={12} /> Required setup steps are complete</span>
-          : <span className="text-gray-500">Complete install / start / pull, then enable the provider.</span>}
+          : !isSplash && <span className="text-gray-500">Complete install / start / pull, then enable the provider.</span>}
         <Link to="/ai" className="text-port-accent hover:underline">AI Providers</Link>
         <Link to="/cos/mind" className="text-port-accent hover:underline">Persistent Mind</Link>
-        <Link to={CATALOG_PAGE.to} className="text-port-accent hover:underline">{CATALOG_PAGE.label}</Link>
+        <Link to={isSplash ? LOCAL_RUNTIME_MANAGE_URLS.splash : CATALOG_PAGE.to} className="text-port-accent hover:underline">{isSplash ? 'Splash runtime' : CATALOG_PAGE.label}</Link>
       </div>
     </section>
   );

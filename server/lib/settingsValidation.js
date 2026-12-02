@@ -364,7 +364,10 @@ const llamaSavedLaunchSchema = z.object({
 // the user intentionally does not run that backend; it does not remove any
 // installed models or prevent an explicit model-management action.
 export const localLlmSettingsSchema = z.object({
-  splash: z.object({ contextWindow: z.number().refine(isSplashContextWindow).optional() }).strict().optional(),
+  splash: z.object({
+    contextWindow: z.number().refine(isSplashContextWindow).optional(),
+    apiPresetOffered: z.boolean().optional(),
+  }).strict().optional(),
   ollama: z.object({ disabled: z.boolean().optional() }).strict().optional(),
   lmstudio: z.object({ disabled: z.boolean().optional() }).strict().optional(),
   // Idle windows for the two PM2-managed model servers, in minutes. `0` = never

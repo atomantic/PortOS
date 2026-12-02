@@ -96,6 +96,7 @@ const UNAVAILABLE_SECTION = Object.freeze({
 
 export default function AIProviders() {
   const [providers, setProviders] = useState([]);
+  const [presetStatus, setPresetStatus] = useState('enabled');
   // The CoS Agent Runner's exec allowlist, published by GET /api/providers.
   // `null` = not fetched yet (or the fetch failed) — never warn from that state.
   const [runnerAllowedCommands, setRunnerAllowedCommands] = useState(null);
@@ -629,7 +630,8 @@ export default function AIProviders() {
       if (provider.executionSourceProviderId || provider.executionSelectionRoot) return false;
       const modes = provider.executionModes || [{ id: provider.id }];
       const representative = modes.find(mode => mode.id === activeProviderId) || modes[0];
-      return provider.id === representative.id;
+      return provider.id === representative.id
+        && (presetStatus === 'all' || Boolean(provider.enabled) === (presetStatus === 'enabled'));
     });
     const runnable = cards.filter(isProviderHardwareCompatible);
     const unrunnable = cards.filter(p => !isProviderHardwareCompatible(p));
@@ -655,7 +657,7 @@ export default function AIProviders() {
       cardStateByProviderId: readinessById,
       presetSections: sections.map((entry) => ({ ...entry, dot: entry.dot || (entry.ready > 0 ? 'bg-port-success' : 'bg-gray-500') })),
     };
-  }, [providers, statuses, activeProviderId, runtimeForProvider, codexAccount]);
+  }, [providers, statuses, activeProviderId, runtimeForProvider, codexAccount, presetStatus]);
 
   // Resolved only once the list has loaded, so an /ai/edit/:providerId reload can't
   // flash the editor in "Add Provider" mode before the record arrives. An id
@@ -782,6 +784,8 @@ export default function AIProviders() {
 
       {activeTab === 'presets' && (
         <ProviderPresetsTab
+          presetStatus={presetStatus}
+          onPresetStatusChange={setPresetStatus}
           catalog={{
             providers, providersById, presetSections, cardStateByProviderId, runtimeByProviderId, runtimes, readiness,
             statuses, activeProviderId, defaultProvider, runnerAllowedCommands, loadError, modelPinReloadKey,
