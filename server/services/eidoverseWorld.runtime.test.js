@@ -98,6 +98,17 @@ vi.mock('./instanceFeatures.js', () => ({
   })),
 }));
 
+vi.mock('./eidoverseWorldSources.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    // Keep the disposable refresh independent of host health and activity.
+    collectEidoverseWorldSources: (options) => process.env.PORTOS_EIDOVERSE_TEST_WS_URL
+      ? Promise.resolve({ apps: [], agents: [], tasks: [], features: [], health: { status: 'healthy' } })
+      : actual.collectEidoverseWorldSources(options),
+  };
+});
+
 // Exercise the public semantic dispatcher with the REAL world adapter; these
 // unrelated adapters must never reach live instance data. All-schema grants
 // bypass lease bookkeeping for these calls.
