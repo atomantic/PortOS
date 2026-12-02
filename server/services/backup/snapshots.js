@@ -19,6 +19,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { BACKUP_SNAPSHOTS_DIR } from '../../lib/backupConfig.js';
 import { macosAccessDenied } from '../../lib/fullDiskAccess.js';
 import { isSafeSnapshotSource } from '../../lib/sharedSchemas.js';
+import { forgetSnapshotSummary, readSnapshotSummaries } from './snapshotIndex.js';
 import { readRehearsalReport } from './rehearsalReport.js';
 import { watchBackupProcess } from './rsync.js';
 import { isOsMetadataFile, isRestorePreservedPath } from './excludes.js';
@@ -59,10 +60,11 @@ const removeIfPresent = (path) => unlink(path).catch(err => { if (err.code !== '
 // A lease protects one snapshot; this queue also orders distinct deletions
 // in its namespace (manual deletion and retention use the same path).
 const queueSnapshotRemoval = createKeyedFileWriteQueue();
-async function removeSnapshot(snapshotDir, id) {
+async function removeSnapshot(destPath, snapshotDir, id, source) {
   const namespace = await realpath(dirname(snapshotDir));
   return queueSnapshotRemoval(namespace, async () => {
     await rm(snapshotDir, { recursive: true, force: true });
+    await forgetSnapshotSummary(destPath, `${source}/${id}`);
     await removeIfPresent(parentMarkerPath(snapshotDir, id));
   });
 }
@@ -95,6 +97,7 @@ async function snapshotState(snapshotDir, snapshotId, currentSource = true) {
     && inProgressMarkers.every(marker => marker !== MARKER_UNREADABLE && marker !== BACKUP_PROCESS_START_ID);
   return {
     failed,
+    hasInProgressMarkers: inProgressMarkers.length > 0,
     // Once `.failed` exists the run is finished even if marker cleanup was
     // interrupted. The durable failed state still blocks every restore.
     incomplete: active || (inProgressMarkers.length > 0 && !failed && !abandoned),
@@ -252,6 +255,39 @@ export function inventoryReadError(cause, operation) {
 export async function listSnapshots(destPath, { includeAccessRemediation = false } = {}) {
   if (!destPath) return [];
 
+  const inventory = await readSnapshotSummaries(destPath, () => discoverSnapshots(destPath, includeAccessRemediation));
+  const snapshots = await Promise.all(inventory.map(async ({ id, source, key, snapshotDir, currentSource, summary }) => {
+    // An in-flight snapshot remains visible, but its live state controls
+    // whether download and restore are offered.
+    const { incomplete, failed, interrupted } = await snapshotState(snapshotDir, id, currentSource);
+    const rehearsal = await readRehearsalReport(snapshotDir, id);
+    return {
+      ...(rehearsal ? { rehearsal } : {}),
+      id,
+      source,
+      sourceLabel: source === LEGACY_SNAPSHOT_SOURCE
+        ? 'Legacy (pre-namespace)'
+        : source === MACHINE_HOST ? `${source} (current machine)` : source,
+      selectionKey: key,
+      currentMachine: source === MACHINE_HOST,
+      createdAt: summary.generatedAt,
+      fileCount: summary.fileCount,
+      incomplete,
+      failed,
+      interrupted,
+    };
+  }));
+
+  return snapshots.sort((a, b) => {
+    if (a.createdAt && b.createdAt) return b.createdAt.localeCompare(a.createdAt)
+      || a.selectionKey.localeCompare(b.selectionKey);
+    if (a.createdAt) return -1;
+    if (b.createdAt) return 1;
+    return b.id.localeCompare(a.id) || a.source.localeCompare(b.source);
+  });
+}
+
+async function discoverSnapshots(destPath, includeAccessRemediation) {
   const readFailure = async (cause, operation) => {
     const denied = includeAccessRemediation ? await macosAccessDenied(cause) : null;
     throw denied ?? inventoryReadError(cause, operation);
@@ -290,44 +326,12 @@ export async function listSnapshots(destPath, { includeAccessRemediation = false
       .map(child => ({ id: child.name, source: entry.name }));
   }))).flat();
 
-  const snapshots = await Promise.all(
-    descriptors.map(async ({ id, source }) => {
-      const { snapshotDir, currentSource } = resolveSnapshotPath(destPath, id, source);
-      const manifestPath = join(snapshotDir, 'manifest.json');
-      // logError:false — a snapshot taken before manifests existed legitimately
-      // has none; the null is handled below, so it isn't worth a warning per list.
-      // Read-only listing metadata; generateManifest rebuilds from snapshot bytes.
-      const manifest = await readJSONFile(manifestPath, null, { logError: false });
-      // Report a still-being-written snapshot rather than hiding it: the row is
-      // real and the user should see the run in flight, but download and restore
-      // must not be offered for it. Mirrors assertSnapshotComplete's two signals.
-      const { incomplete, failed, interrupted } = await snapshotState(snapshotDir, id, currentSource);
-      const rehearsal = await readRehearsalReport(snapshotDir, id);
-      return {
-        ...(rehearsal ? { rehearsal } : {}),
-        id,
-        source,
-        sourceLabel: source === LEGACY_SNAPSHOT_SOURCE
-          ? 'Legacy (pre-namespace)'
-          : source === MACHINE_HOST ? `${source} (current machine)` : source,
-        selectionKey: `${source}/${id}`,
-        currentMachine: source === MACHINE_HOST,
-        createdAt: typeof manifest?.generatedAt === 'string' && !Number.isNaN(Date.parse(manifest.generatedAt))
-          ? manifest.generatedAt : null,
-        fileCount: manifest?.fileCount ?? 0,
-        incomplete,
-        failed,
-        interrupted,
-      };
-    })
-  );
-
-  return snapshots.sort((a, b) => {
-    if (a.createdAt && b.createdAt) return b.createdAt.localeCompare(a.createdAt)
-      || a.selectionKey.localeCompare(b.selectionKey);
-    if (a.createdAt) return -1;
-    if (b.createdAt) return 1;
-    return b.id.localeCompare(a.id) || a.source.localeCompare(b.source);
+  return descriptors.map(({ id, source }) => {
+    const { snapshotDir, currentSource } = resolveSnapshotPath(destPath, id, source);
+    return {
+      id, source, snapshotDir, currentSource, key: `${source}/${id}`,
+      manifestPath: join(snapshotDir, 'manifest.json'),
+    };
   });
 }
 
@@ -481,6 +485,36 @@ async function isRetentionEligibleSnapshot(snapshotDir, id, requiresDatabase) {
   return legacy || (await legacyDbMetadataDomains(srcDir, [...entries.dataPaths])).length === 0;
 }
 
+// Keep this run's failed copy for diagnosis. Older failed copies in this
+// namespace can be removed once no writer markers or readers remain.
+export async function pruneFailedSnapshots(destPath, newestId, referenceId) {
+  const root = join(destPath, BACKUP_SNAPSHOTS_DIR, MACHINE_HOST);
+  const entries = await readdir(root, { withFileTypes: true }).catch(cause => {
+    throw inventoryReadError(cause, 'read-failed-retention-namespace');
+  });
+  const canPrune = async (snapshotDir, id) => {
+    const { failed, incomplete, hasInProgressMarkers } = await snapshotState(snapshotDir, id);
+    return failed && !incomplete && !hasInProgressMarkers
+      && (await lstat(failedMarkerPath(snapshotDir)).catch(() => null))?.isFile();
+  };
+  for (const entry of entries) {
+    const id = entry.name;
+    if (!entry.isDirectory() || id.startsWith('.') || !SNAPSHOT_ID_PATTERN.test(id)
+        || id === newestId || id === referenceId) continue;
+    const snapshotDir = join(root, id);
+    if (!await canPrune(snapshotDir, id)) continue;
+    const { release, refusal } = await claimSnapshotLease(snapshotDir, 'delete');
+    if (refusal) continue;
+    try {
+      if (await canPrune(snapshotDir, id)) await removeSnapshot(snapshotDir, id);
+    } catch (err) {
+      console.error(`❌ Backup retention: failed to remove partial snapshot ${id}: code=${err?.code ?? 'UNKNOWN'}`);
+    } finally {
+      release();
+    }
+  }
+}
+
 /**
  * Delete the oldest COMPLETED snapshots in the CURRENT machine's source
  * namespace beyond `retentionCount`, plus every interrupted snapshot older
@@ -491,8 +525,9 @@ async function isRetentionEligibleSnapshot(snapshotDir, id, requiresDatabase) {
  * with a successful or explicitly skipped database dump — a run that fails
  * earlier never reaches this call, so an in-progress snapshot is never a
  * candidate; state is re-checked here anyway via `snapshotState` in case an
- * unrelated run left one behind. Ordinary `.failed` snapshots and completed
- * snapshots excluded from the database budget stay available for salvage.
+ * unrelated run left one behind. Ordinary `.failed` snapshots have separate
+ * retention after failures. Completed snapshots excluded from the database
+ * budget stay available for salvage.
  * Only walks `snapshots/<MACHINE_HOST>/`; other machines' namespaces and the
  * legacy pre-namespace root stay outside this install's pruning scope.
  * `retentionCount` of `null`/`undefined` means unlimited completed snapshots.
@@ -544,7 +579,7 @@ export async function pruneOldSnapshots(destPath, retentionCount) {
       console.warn(`⚠️ Backup retention: skipped snapshot ${id} (${refusal})`);
       continue;
     }
-    await removeSnapshot(snapshotDir, id).then(
+    await removeSnapshot(destPath, snapshotDir, id, MACHINE_HOST).then(
       () => { pruned += 1; },
       err => console.error(`❌ Backup retention: failed to remove snapshot ${id}: ${err.message}`),
     );
@@ -663,7 +698,7 @@ export async function deleteSnapshot(destPath, snapshotId, { source } = {}) {
         code: 'SNAPSHOT_INCOMPLETE',
       });
     }
-    await removeSnapshot(snapshotDir, snapshotId);
+    await removeSnapshot(destPath, snapshotDir, snapshotId, resolvedSource);
   } finally {
     release();
   }

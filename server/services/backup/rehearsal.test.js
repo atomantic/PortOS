@@ -128,9 +128,9 @@ describe('snapshot restore rehearsal', () => {
     });
     expect(Date.parse(report.completedAt)).toBeGreaterThanOrEqual(Date.parse(report.startedAt));
     expect(JSON.stringify(report)).not.toContain(text);
-    expect(await listSnapshots(dest)).toEqual([expect.objectContaining({ id, rehearsal: report })]);
     await expect(lstat(dirname(mocks.replayDb.mock.calls[0][1].replayPath))).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await readdir(join(root, 'live'))).toEqual(['restore-marker.json']);
+    expect(await listSnapshots(dest)).toEqual([expect.objectContaining({ id, rehearsal: report })]);
   });
 
   it('detects corruption through another hard link outside the former 24-file sample', async () => {

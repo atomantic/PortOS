@@ -1,4 +1,6 @@
+import { once } from 'node:events';
 import http from 'node:http';
+import { WebSocket } from 'ws';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Server } from './server.js';
 import { io } from './nodeClient.js';
@@ -8,6 +10,7 @@ import { io } from './nodeClient.js';
 
 const cleanups = [];
 afterEach(async () => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   while (cleanups.length) await cleanups.pop()();
 });
@@ -65,6 +68,127 @@ describe('owned realtime server', () => {
     expect({ message: err.message, data: err.data }).toEqual({ message: 'gate failed', data: { code: 'GATE' } });
   });
 
+  it.each([
+    ['binary data', Buffer.from([1])],
+    ['a binary event header', '451-["sample",{"_placeholder":true,"num":0}]'],
+    ['an ordinary event', '42["sample"]'],
+    ['a disconnect', '41'],
+  ])('closes on %s before CONNECT', async (_kind, frame) => {
+    const { ioServer, url } = await start();
+    const ws = new WebSocket(`${url.replace('http:', 'ws:')}/socket.io/?EIO=4&transport=websocket`);
+    cleanups.push(() => ws.terminate());
+    const closed = next(ws, 'close');
+    await next(ws, 'message');
+    ws.send(frame);
+    await closed;
+    expect(ioServer.engine.clientsCount).toBe(0);
+  });
+
+  it('closes on an event while namespace admission is pending', async () => {
+    const { ioServer, url } = await start();
+    const admission = Promise.withResolvers();
+    const entered = Promise.withResolvers();
+    ioServer.use((_socket, done) => {
+      entered.resolve();
+      void admission.promise.then(() => done());
+    });
+    const connected = vi.fn();
+    ioServer.on('connection', connected);
+    const ws = new WebSocket(`${url.replace('http:', 'ws:')}/socket.io/?EIO=4&transport=websocket`);
+    cleanups.push(() => ws.terminate());
+    const closed = next(ws, 'close');
+    await next(ws, 'message');
+    ws.send('40');
+    await entered.promise;
+    ws.send('42["sample"]');
+    await closed;
+    admission.resolve();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(connected).not.toHaveBeenCalled();
+    expect(ioServer.engine.clientsCount).toBe(0);
+  });
+
+  it('caps the total attachment bytes using the serving transport limit', async () => {
+    const { ioServer, url } = await start({ maxHttpBufferSize: 256 });
+    const received = vi.fn((first, second, ack) => ack(first, second));
+    ioServer.on('connection', (socket) => socket.on('sample', received));
+    const socket = client(url);
+    await next(socket, 'connect');
+    const first = Buffer.alloc(128, 1);
+    const second = Buffer.alloc(128, 2);
+    expect(await socket.timeout(1000).emitWithAck('sample', first, second)).toEqual(first);
+    expect(received).toHaveBeenCalledExactlyOnceWith(first, second, expect.any(Function));
+
+    const disconnected = next(socket, 'disconnect');
+    socket.emit('sample', first, Buffer.alloc(129), () => {});
+    await disconnected;
+    expect(received).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['synchronous', 'asynchronous'])(
+    'keeps a single namespace connection when connect() is repeated during %s admission',
+    async (admission) => {
+      const { ioServer, url } = await start();
+      let finishAdmission;
+      const enteredAdmission = new Promise((resolve) => {
+        ioServer.use((_socket, done) => {
+          if (admission === 'synchronous') done();
+          else finishAdmission = done;
+          resolve();
+        });
+      });
+      const admitConnection = vi.fn((socket) => {
+        socket.emit('ready', socket.id);
+        socket.on('whoami', (ack) => ack(socket.id));
+      });
+      ioServer.on('connection', admitConnection);
+
+      const socket = client(url, { autoConnect: false });
+      const connected = vi.fn();
+      const disconnected = vi.fn();
+      const ready = vi.fn();
+      socket.on('connect', connected).on('disconnect', disconnected).on('ready', ready);
+      const opened = next(socket, 'connect');
+      socket.connect();
+      socket.io.once('open', () => socket.connect());
+      await enteredAdmission;
+      if (finishAdmission) {
+        socket.connect();
+        finishAdmission();
+      }
+
+      await opened;
+      const id = await socket.timeout(1000).emitWithAck('whoami');
+      expect(ioServer.sockets.sockets.size).toBe(1);
+      expect(admitConnection).toHaveBeenCalledTimes(1);
+      expect(connected).toHaveBeenCalledTimes(1);
+      expect(disconnected).not.toHaveBeenCalled();
+      expect(ready.mock.calls).toEqual([[id]]);
+      expect(id).toBe(socket.id);
+    },
+  );
+
+  it('retries a refused namespace on the existing transport after auth changes', async () => {
+    const { ioServer, url } = await start();
+    ioServer.of('/protected').use((socket, done) => {
+      if (socket.handshake.auth.signedIn) done();
+      else done(Object.assign(new Error('auth required'), { data: { code: 'AUTH_REQUIRED' } }));
+    });
+    const root = client(url);
+    await next(root, 'connect');
+
+    const socket = root.io.socket('/protected');
+    const [err] = await next(socket, 'connect_error');
+    expect(err.data).toEqual({ code: 'AUTH_REQUIRED' });
+    expect(root.connected).toBe(true);
+
+    socket.auth = { signedIn: true };
+    const opened = next(socket, 'connect');
+    socket.connect();
+    await opened;
+    expect(ioServer.of('/protected').sockets.has(socket.id)).toBe(true);
+  });
+
   it('issues distinct 20-character base64url session ids', async () => {
     const { ioServer, url } = await start();
     const ids = [];
@@ -75,6 +199,84 @@ describe('owned realtime server', () => {
     expect(ids).toHaveLength(2);
     expect(ids[0]).not.toBe(ids[1]);
     expect(ids.every((id) => /^[A-Za-z0-9_-]{20}$/.test(id))).toBe(true);
+  });
+
+  it('limits a stalled session by payload bytes and lets the existing client reconnect', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const { ioServer, url } = await start({ maxHttpBufferSize: 1024, maxWriteBufferBytes: 4096 });
+    const firstConnection = next(ioServer, 'connection');
+    const socket = client(url, {
+      reconnection: true, reconnectionDelay: 10, reconnectionDelayMax: 10, randomizationFactor: 0,
+    });
+    const clientConnected = next(socket, 'connect');
+    const [first] = await firstConnection;
+    await clientConnected;
+    const { conn } = first;
+
+    // Model a transport that has stopped reporting write completion. Neither
+    // the OS socket buffer size nor the heartbeat determines this test's cap.
+    conn.transport.writable = false;
+    const payload = 'é'.repeat(500);
+    const received = [];
+    socket.on('stream', (value) => received.push(value));
+    for (let index = 0; index < 4; index++) first.emit('stream', payload);
+    expect(conn.readyState).toBe('open');
+
+    const receivedBatch = new Promise((resolve) => {
+      socket.on('stream', () => { if (received.length === 4) resolve(); });
+    });
+    conn.transport.writable = true;
+    conn.transport.emit('ready');
+    await receivedBatch;
+    expect(received).toEqual(Array(4).fill(payload));
+
+    conn.transport.writable = false;
+    conn.send(payload);
+    conn.send(Buffer.alloc(3096));
+    expect(conn.readyState).toBe('open');
+    const disconnected = next(first, 'disconnect');
+    const reconnected = next(socket, 'connect');
+    const secondConnection = next(ioServer, 'connection');
+    conn.send(Buffer.alloc(1));
+    expect(await disconnected).toEqual(['write buffer overflow', undefined]);
+    expect(conn.writeBuffer).toEqual([]);
+    expect(conn.request.websocket._socket.destroyed).toBe(true);
+    expect(log.mock.calls.filter(([line]) => line.includes('write buffer overflow'))).toEqual([
+      [expect.stringContaining(`${conn.id} write buffer overflow (4096 bytes queued, 4097 bytes attempted)`)],
+    ]);
+
+    const [second] = await secondConnection;
+    await reconnected;
+    expect(second.conn.id).not.toBe(conn.id);
+    const afterReconnect = next(socket, 'stream');
+    second.emit('stream', payload);
+    expect(await afterReconnect).toEqual([payload]);
+  });
+
+  it('ignores a pong before the ping and destroys the TCP socket at the heartbeat deadline', async () => {
+    const { ioServer, url } = await start({ pingInterval: 100, pingTimeout: 200 });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const connected = next(ioServer.engine, 'connection');
+    const ws = new WebSocket(`${url.replace('http:', 'ws:')}/socket.io/?EIO=4&transport=websocket`);
+    cleanups.push(() => ws.terminate());
+    const [[conn]] = await Promise.all([connected, once(ws, 'open')]);
+    const tcp = conn.request.websocket._socket;
+    const closed = next(conn, 'close');
+    const tcpClosed = next(tcp, 'close');
+    const heartbeat = vi.fn();
+    conn.on('heartbeat', heartbeat);
+    const packets = [];
+    conn.on('packetCreate', ({ type }) => packets.push(type));
+
+    vi.advanceTimersByTime(50);
+    conn.transport.onPacket({ type: 'pong' });
+    expect(heartbeat).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(50);
+    expect(packets).toEqual(['ping']);
+    vi.advanceTimersByTime(200);
+    expect(await closed).toEqual(['ping timeout', undefined]);
+    expect(tcp.destroyed).toBe(true);
+    await tcpClosed;
   });
 
   it('serves connections from every attached server and closes the last one', async () => {

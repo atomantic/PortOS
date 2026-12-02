@@ -7,7 +7,7 @@
 // moved the URL by the time popstate fires, so it is undone with
 // `history.go(-delta)` and redone on `proceed()` once that revert lands.
 
-import { createBrowserHistory, createLocation, createMemoryHistory, NavigationType, rejectExternalNavigation } from './history.js';
+import { createBrowserHistory, createLocation, createMemoryHistory, createPath, NavigationType, rejectExternalNavigation } from './history.js';
 import { getResolveToMatches, matchRoutes, resolveTo } from './matching.js';
 
 export const IDLE_BLOCKER = Object.freeze({ state: 'unblocked', proceed: undefined, reset: undefined, location: undefined });
@@ -40,8 +40,8 @@ export function createRouter({ history, routes = null }) {
   let state = { historyAction: history.action, location: history.location, blockers: new Map() };
   const subscribers = new Set();
   const blockerFunctions = new Map();
-  // Set while a blocked POP is being undone, so that revert's own popstate is swallowed.
-  let finishBlockedPopRevert;
+  // Keep the initiating POP parked until the browser returns to this entry.
+  let pendingPopRevert;
 
   const updateState = (patch) => {
     state = { ...state, ...patch };
@@ -80,7 +80,10 @@ export function createRouter({ history, routes = null }) {
     let nextLocation = createLocation(currentLocation, path, opts.state);
     nextLocation = { ...nextLocation, ...history.encodeLocation(nextLocation) };
     rejectExternalNavigation(to, nextLocation, history);
-    const historyAction = opts.replace === true ? NavigationType.Replace : NavigationType.Push;
+    const replace = opts.replace === undefined
+      ? createPath(currentLocation) === createPath(nextLocation)
+      : opts.replace === true;
+    const historyAction = replace ? NavigationType.Replace : NavigationType.Push;
     const key = blockingKey({ currentLocation, nextLocation, historyAction });
     if (key) {
       setBlocker(key, {
@@ -99,16 +102,25 @@ export function createRouter({ history, routes = null }) {
   }
 
   const handlePop = ({ action, location, delta }) => {
-    if (finishBlockedPopRevert) {
-      const finish = finishBlockedPopRevert;
-      finishBlockedPopRevert = undefined;
-      finish();
+    if (pendingPopRevert) {
+      if (location.key === pendingPopRevert.key) {
+        const { finish } = pendingPopRevert;
+        pendingPopRevert = undefined;
+        finish();
+      } else if (delta != null) {
+        // A second traversal can arrive ahead of our revert. Recompute the
+        // distance from the entry the browser actually reached.
+        pendingPopRevert.distance -= delta;
+        if (pendingPopRevert.distance) history.go(pendingPopRevert.distance);
+      }
       return;
     }
     const key = blockingKey({ currentLocation: state.location, nextLocation: location, historyAction: action });
-    // A null delta is an entry this router never wrote (no `idx`), so it cannot be undone.
-    if (key && delta != null) {
-      const reverted = new Promise((resolve) => { finishBlockedPopRevert = resolve; });
+    // Without a signed distance there is no history traversal to undo.
+    if (key && delta) {
+      const reverted = new Promise((finish) => {
+        pendingPopRevert = { key: state.location.key, distance: -delta, finish };
+      });
       history.go(-delta);
       setBlocker(key, {
         state: 'blocked',

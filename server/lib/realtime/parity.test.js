@@ -602,7 +602,7 @@ describe.each(Object.keys(CLIENTS))('client %s reconnection', (clientKind) => {
     expect({ attempts, errors }).toEqual({ attempts: [1, 2, 3], errors: 4 });
   });
 
-  it('connect() is a no-op while a reconnect is pending', async () => {
+  it('connect() reuses one reconnection attempt during backoff', async () => {
     const server = await startServer('owned');
     const socket = CLIENTS[clientKind].io(server.url, {
       forceNew: true,
@@ -615,16 +615,18 @@ describe.each(Object.keys(CLIENTS))('client %s reconnection', (clientKind) => {
     await connected(socket, server, 'websocket');
     const attempts = [];
     socket.io.on('reconnect_attempt', (n) => attempts.push(n));
-    const opened = [];
     const closedOnce = once(socket, 'disconnect');
     server.serverSockets[0].conn.close();
     await closedOnce;
     const engineBefore = socket.io.engine;
+    const reopened = once(socket, 'connect');
     socket.connect();
+    const engineAfter = socket.io.engine;
     socket.connect();
-    opened.push(socket.io.engine === engineBefore);
-    await once(socket, 'connect');
-    expect({ sameEngineWhilePending: opened, attempts }).toEqual({ sameEngineWhilePending: [true], attempts: [1] });
+    expect(socket.io.engine).toBe(engineAfter);
+    expect(engineAfter).not.toBe(engineBefore);
+    await reopened;
+    expect(attempts).toEqual([1]);
   });
 });
 

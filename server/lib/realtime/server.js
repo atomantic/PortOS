@@ -535,7 +535,7 @@ const createNamespace = (server, name) => {
     nsp._preConnectSockets.delete(socket.id);
     nsp.sockets.set(socket.id, socket);
     socket._onconnect();
-    fn?.(socket);
+    fn(socket);
     emitLocally(nsp, 'namespace', 'connect', [socket]);
     emitLocally(nsp, 'namespace', 'connection', [socket]);
   };
@@ -547,10 +547,12 @@ const createNamespace = (server, name) => {
       defer('namespace connect', () => {
         if (client.conn.readyState !== 'open') {
           socket._cleanup();
+          fn();
           return;
         }
         if (err) {
           socket._cleanup();
+          fn();
           socket._error({ message: err.message, data: err.data });
           return;
         }
@@ -567,10 +569,14 @@ const createNamespace = (server, name) => {
 
 // --- per-connection client (one Engine.IO session, many namespaces) ---
 
-const createClient = (server, conn) => {
+const createClient = (server, conn, maxAttachmentBytes) => {
   const sockets = new Map();
   const nsps = new Map();
-  const decoder = createSocketDecoder({ maxAttachments: server.opts.maxAttachments ?? DEFAULT_MAX_ATTACHMENTS });
+  const pendingNsps = new Set();
+  const decoder = createSocketDecoder({
+    maxAttachments: server.opts.maxAttachments ?? DEFAULT_MAX_ATTACHMENTS,
+    maxAttachmentBytes,
+  });
   let connectTimer = null;
   const client = { server, conn, id: conn.id, sockets, nsps };
   Object.defineProperty(client, 'request', { get: () => conn.request });
@@ -597,6 +603,7 @@ const createClient = (server, conn) => {
     destroy();
     for (const socket of sockets.values()) socket._onclose(reason, description);
     sockets.clear();
+    pendingNsps.clear();
     decoder.destroy();
   }
 
@@ -618,7 +625,10 @@ const createClient = (server, conn) => {
       client.packet({ type: PacketType.CONNECT_ERROR, nsp: name, data: { message: 'Invalid namespace' } });
       return;
     }
+    pendingNsps.add(name);
     nsp._add(client, auth, (socket) => {
+      pendingNsps.delete(name);
+      if (!socket) return;
       sockets.set(socket.id, socket);
       nsps.set(nsp.name, socket);
       clearTimeout(connectTimer);
@@ -628,9 +638,9 @@ const createClient = (server, conn) => {
 
   const onDecoded = (pkt) => {
     const socket = nsps.get(pkt.nsp);
-    if (!socket && pkt.type === PacketType.CONNECT) {
-      connect(pkt.nsp, pkt.data);
-    } else if (socket && pkt.type !== PacketType.CONNECT && pkt.type !== PacketType.CONNECT_ERROR) {
+    if (pkt.type === PacketType.CONNECT) {
+      if (!socket && !pendingNsps.has(pkt.nsp)) connect(pkt.nsp, pkt.data);
+    } else if (socket && pkt.type !== PacketType.CONNECT_ERROR) {
       defer('packet', () => socket._onpacket(pkt));
     } else {
       client.close();
@@ -638,6 +648,11 @@ const createClient = (server, conn) => {
   };
 
   function onData(data) {
+    // Until admission completes, only CONNECT is valid. Events are never queued.
+    if (nsps.size === 0 && (typeof data !== 'string' || data[0] !== String(PacketType.CONNECT))) {
+      client.close();
+      return;
+    }
     let pkt;
     try {
       pkt = decoder.add(data);
@@ -759,9 +774,9 @@ export function Server(srv, options = {}) {
 
   io.sockets = io.of('/');
 
-  const onConnection = (conn) => {
+  const onConnection = (conn, maxAttachmentBytes) => {
     try {
-      createClient(io, conn);
+      createClient(io, conn, maxAttachmentBytes);
     } catch (err) {
       console.error(`❌ realtime client setup failed: ${describe(err)}`);
       conn.close();
@@ -777,7 +792,7 @@ export function Server(srv, options = {}) {
     const engine = createEngine(engineOptions);
     engine.attach(server, engineOptions);
     if (io._serveClient) attachServe(server);
-    engine.on('connection', onConnection);
+    engine.on('connection', (conn) => onConnection(conn, engine.opts.maxHttpBufferSize));
     io.engine = engine;
     io.httpServer = server;
     return io;

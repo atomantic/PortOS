@@ -3,8 +3,9 @@
 // The browser history stores `{ usr, key, idx }` in `window.history.state`, the
 // same shape React Router wrote, so entries a tab created before this router
 // shipped still restore their state and key and still report a POP delta.
-// `idx` is what turns a popstate into a signed delta, which is how a blocked
-// Back/Forward is reverted. Adapted from React Router (see LICENSE.react-router).
+// A signed delta lets the router revert a blocked Back/Forward. The
+// browser's entry indexes also account for entries created outside the router.
+// Adapted from React Router (see LICENSE.react-router).
 
 export const NavigationType = Object.freeze({ Pop: 'POP', Push: 'PUSH', Replace: 'REPLACE' });
 
@@ -68,8 +69,14 @@ export function createBrowserHistory() {
   const origin = win.location.origin !== 'null' ? win.location.origin : win.location.href;
   let action = NavigationType.Pop;
   let listener = null;
-  const readIndex = () => (globalHistory.state || { idx: null }).idx;
+  const readIndex = () => {
+    const idx = globalHistory.state?.idx;
+    return Number.isInteger(idx) ? idx : null;
+  };
+  const readEntryIndex = () => win.navigation?.currentEntry?.index ?? -1;
   let index = readIndex();
+  let entryIndex = readEntryIndex();
+  let length = globalHistory.length;
   if (index == null) {
     index = 0;
     globalHistory.replaceState({ ...globalHistory.state, idx: index }, '');
@@ -81,15 +88,29 @@ export function createBrowserHistory() {
     return createLocation('', { pathname, search, hash }, state?.usr || null, state?.key || 'default');
   };
 
+  const historyState = (location, idx) => ({ usr: location.state, key: location.key, idx });
+
   const handlePop = () => {
     action = NavigationType.Pop;
-    const nextIndex = readIndex();
-    const delta = nextIndex == null ? null : nextIndex - index;
-    index = nextIndex;
-    listener?.({ action, location: readLocation(), delta });
-  };
+    const nextEntryIndex = readEntryIndex();
+    let nextIndex = readIndex();
+    let delta = nextIndex == null || index == null ? null : nextIndex - index;
+    if (entryIndex >= 0 && nextEntryIndex >= 0) delta = nextEntryIndex - entryIndex;
 
-  const historyState = (location, idx) => ({ usr: location.state, key: location.key, idx });
+    let location = readLocation();
+    if (nextIndex == null && index != null) {
+      // Legacy browsers only expose the history length and entry state. A
+      // growing history signals a native fragment push; otherwise assume Back.
+      delta ??= globalHistory.length > length ? 1 : -1;
+      nextIndex = index + delta;
+      location = { ...location, key: createKey() };
+      globalHistory.replaceState(historyState(location, nextIndex), '');
+    }
+    index = nextIndex;
+    entryIndex = nextEntryIndex;
+    length = globalHistory.length;
+    listener?.({ action, location, delta });
+  };
 
   return {
     get action() { return action; },
@@ -111,10 +132,12 @@ export function createBrowserHistory() {
     },
     push(location) {
       action = NavigationType.Push;
-      index = readIndex() + 1;
+      index = (readIndex() ?? index ?? 0) + 1;
       const url = createPath(location);
       try {
         globalHistory.pushState(historyState(location, index), '', url);
+        entryIndex = readEntryIndex();
+        length = globalHistory.length;
       } catch (error) {
         // Unserializable state is a caller bug; anything else (Safari's
         // pushState rate limit) still has to reach the destination.
@@ -124,8 +147,10 @@ export function createBrowserHistory() {
     },
     replace(location) {
       action = NavigationType.Replace;
-      index = readIndex();
+      index = readIndex() ?? index;
       globalHistory.replaceState(historyState(location, index), '', createPath(location));
+      entryIndex = readEntryIndex();
+      length = globalHistory.length;
     },
     go: (delta) => globalHistory.go(delta),
   };

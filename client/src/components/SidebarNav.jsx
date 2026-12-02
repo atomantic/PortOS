@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback, useId } from 'react';
-import { NavLink, useLocation, useNavigate } from '../lib/router/index.js';
+import { NavLink, useLocation } from '../lib/router/index.js';
 import {
   Brain, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Cpu, Crown, ExternalLink,
   Fingerprint, Heart, LayoutDashboard, MessagesSquare, Navigation, Package, Pin, PinOff,
@@ -222,7 +222,6 @@ const isRecordRoute = (path, base) => path.startsWith(base + '/');
 
 export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeMobileNav, desktopNav }) {
   const location = useLocation();
-  const navigate = useNavigate();
   const sidebarRef = useRef(null);
   const sidebarCollapsed = collapsed && !mobileOpen;
   const mobileNavActive = mobileOpen && !desktopNav;
@@ -251,7 +250,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
     cancelCloseFlyout();
     const row = event.currentTarget;
     const rect = row.getBoundingClientRect();
-    flyoutTriggerRef.current = row.querySelector('button');
+    flyoutTriggerRef.current = row.querySelector('a, button');
     setFlyout(prev => ({
       label,
       pathname: location.pathname,
@@ -569,14 +568,10 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
       || (item.children && item.children.find(c => c.to)?.to)
       || null;
 
-    const navigateToSection = () => {
-      if (defaultChildPath) {
-        navigate(defaultChildPath, { state: mobileNavState });
-        // Ensure the section is expanded so the user can see siblings
-        if (item.children?.length && !expandedSections[item.label] && !sidebarCollapsed) {
-          toggleSection(item.label);
-        }
-      } else {
+    const SectionRow = defaultChildPath ? NavLink : 'button';
+    const activateSection = (event) => {
+      if (defaultChildPath && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+      if (!defaultChildPath || (item.children?.length && !expandedSections[item.label] && !sidebarCollapsed)) {
         toggleSection(item.label);
       }
       closeMobileNav();
@@ -690,16 +685,16 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
           onFocus={hasChildrenForFlyout ? (e) => { if (!suppressFlyoutOpenRef.current) openFlyout(e, item.label); } : undefined}
           onBlur={hasChildrenForFlyout ? scheduleCloseFlyout : undefined}
         >
-          <button
-            type="button"
-            onClick={navigateToSection}
+          <SectionRow
+            {...(defaultChildPath ? { to: defaultChildPath, state: mobileNavState, end: true } : { type: 'button' })}
+            onClick={activateSection}
             className={`flex-1 min-w-0 ${sectionRowClasses} ${sidebarCollapsed ? 'lg:justify-center lg:px-2' : 'justify-between'}`}
             title={sidebarCollapsed ? item.label : undefined}
             aria-label={sidebarCollapsed ? item.label : undefined}
             aria-controls={hasChildrenForFlyout && flyoutSection === item.label ? flyoutId : undefined}
             onKeyDown={hasChildrenForFlyout ? (e) => handleSectionKeyDown(e, item.label) : undefined}
             aria-expanded={hasChildrenForFlyout ? flyoutSection === item.label : undefined}
-            aria-current={sectionActive ? 'true' : undefined}
+            aria-current={!defaultChildPath && sectionActive ? 'true' : undefined}
           >
             <div className="flex items-center gap-3 min-w-0">
               <Icon size={20} className="shrink-0" />
@@ -707,7 +702,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
                 {item.label}
               </span>
             </div>
-          </button>
+          </SectionRow>
           {!sidebarCollapsed && item.children?.length > 0 && (
             <button
               type="button"

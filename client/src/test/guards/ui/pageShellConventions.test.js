@@ -16,7 +16,9 @@ function pageRoutes(app) {
   const modules = new Map([...app.matchAll(/const\s+(\w+)\s*=\s*lazyWithReload\(\(\)\s*=>\s*import\(['"]([^'"]+)['"]\)/g)]
     .map((match) => [match[1], match[2]]));
   for (const match of app.matchAll(/import\s+(\w+)\s+from\s+['"]([^'"]+)['"]/g)) modules.set(match[1], match[2]);
-  const lines = app.slice(app.indexOf('<Route path="/" element={<Layout />}')).split('\n');
+  const layoutAt = app.search(/<Route\s+path="\/"\s+element=\{<Layout(?=\s|\/>)/);
+  expect(layoutAt, 'App.jsx no longer declares the Layout parent route').toBeGreaterThan(0);
+  const lines = app.slice(layoutAt).split('\n');
   const stack = [];
   const routes = [];
   for (const raw of lines) {

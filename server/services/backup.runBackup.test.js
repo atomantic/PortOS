@@ -207,7 +207,7 @@ describe('runBackup lifecycle', () => {
     },
   );
 
-  it.each(['completed', 'failed', 'interrupted', 'reservation', 'directory race'])('preserves a colliding %s snapshot while a new run fails', async (state) => {
+  it.each(['completed', 'failed', 'interrupted', 'reservation', 'directory race'])('reserves a fresh directory beside a colliding %s snapshot', async (state) => {
     const fsp = await actualFs();
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-01-02T03:04:05Z'));
@@ -240,14 +240,17 @@ describe('runBackup lifecycle', () => {
       const newDir = dirname(spawn.mock.calls[0][1].at(-1));
       expect(basename(newDir)).not.toBe(oldId);
       await expect(fsp.access(joinPath(root, `.${basename(newDir)}.in-progress`))).resolves.toBeUndefined();
+      const oldDump = joinPath(oldDir, 'portos-db.sql');
+      if (state !== 'reservation') await expect(fsp.readFile(oldDump, 'utf8')).resolves.toBe('old dump');
+      if (state === 'failed') await expect(fsp.readFile(joinPath(oldDir, '.failed'), 'utf8')).resolves.toBe('old failure');
+      // A dead run is marked before the copy starts, with its data still intact.
+      if (state === 'interrupted') await expect(fsp.readFile(joinPath(oldDir, '.failed'), 'utf8')).resolves.toBe('interrupted by restart');
       proc.emit('close', 1);
       expect(await pending).toBeInstanceOf(Error);
-      if (state !== 'reservation') expect(await fsp.readFile(joinPath(oldDir, 'portos-db.sql'), 'utf8')).toBe('old dump');
-      if (state === 'failed') expect(await fsp.readFile(joinPath(oldDir, '.failed'), 'utf8')).toBe('old failure');
+      if (state === 'failed' || state === 'interrupted') await expect(fsp.access(oldDir)).rejects.toMatchObject({ code: 'ENOENT' });
+      if (state === 'completed' || state === 'directory race') await expect(fsp.readFile(oldDump, 'utf8')).resolves.toBe('old dump');
       if (state === 'reservation') expect(await fsp.readFile(guard, 'utf8')).toBe('other reservation');
       else await expect(fsp.access(guard)).rejects.toThrow();
-      // The new run converged the dead run's snapshot to a durable failure.
-      if (state === 'interrupted') expect(await fsp.readFile(joinPath(oldDir, '.failed'), 'utf8')).toBe('interrupted by restart');
     } finally {
       vi.useRealTimers();
     }
@@ -361,7 +364,7 @@ describe('runBackup lifecycle', () => {
     // --- rsync invocation -------------------------------------------------
     const [bin, args, opts] = spawn.mock.calls[0];
     expect(bin).toBe('rsync');
-    expect(opts).toEqual({ shell: false });
+    expect(opts).toMatchObject({ shell: false, env: { LC_ALL: 'C' } });
     expect(args.slice(0, 3)).toEqual(['--archive', '--itemize-changes', '--progress']);
     // Source is PATHS.data with a trailing slash (copy contents, not the dir);
     // destination is the snapshot's data/ subdir.
@@ -1029,16 +1032,22 @@ describe('runBackup lifecycle', () => {
     await waitFor(() => spawn.mock.calls.length === 1, 'rsync spawn');
     const snapshotId = io.emit.mock.calls[0][1].snapshotId;
     const snapshotDir = await findSnapshotDir();
-    atomicWrite.mockImplementationOnce(async (path, ...args) => {
-      if (path.endsWith('manifest.json')) return (await vi.importActual('../lib/fileUtils.js')).atomicWrite(path, ...args);
-      throw new Error('unexpected write');
-    }).mockRejectedValueOnce(new Error('completion status unavailable'));
+    const actualWrite = (await vi.importActual('../lib/fileUtils.js')).atomicWrite;
     fs.writeFile.mockImplementation((path, ...args) => path === joinPath(snapshotDir, '.failed')
       ? Promise.reject(Object.assign(new Error('failure marker unavailable'), { code: 'EACCES' }))
       : fsp.writeFile(path, ...args));
-    const rejected = expect(pending).rejects.toThrow('completion status unavailable');
-    proc.emit('close', 0);
-    await rejected;
+    let failedStateWrite = false;
+    await atomicWrite.withImplementation(async (path, ...args) => {
+      if (!failedStateWrite && path === joinPath(dataRoot, 'backup', 'state.json')) {
+        failedStateWrite = true;
+        throw new Error('completion status unavailable');
+      }
+      return actualWrite(path, ...args);
+    }, async () => {
+      const rejected = expect(pending).rejects.toThrow('completion status unavailable');
+      proc.emit('close', 0);
+      await rejected;
+    });
     expect(isBackupInProgress()).toBe(false);
     expect(io.emit.mock.calls.some(([event]) => event === 'backup:completed')).toBe(false);
     await expect(fsp.access(joinPath(destRoot, 'snapshots', machineHost, `.${snapshotId}.in-progress`)))
@@ -1093,26 +1102,33 @@ describe('runBackup lifecycle', () => {
   });
 
   it('on rsync failure: releases the lock, records status error, emits backup:failed, and rethrows', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const io = recordingOperatorIo();
     const proc = fakeProc();
     spawn.mockReturnValue(proc);
 
     const pending = runBackup(destRoot, io);
     await waitFor(() => spawn.mock.calls.length === 1, 'rsync spawn');
-    proc.stderr.emit('data', Buffer.from('rsync: mkstemp failed: Permission denied (13)'));
+    for (let i = 0; i < 6; i++) {
+      const path = joinPath(dataRoot, `file-${i}.txt`);
+      proc.stderr.emit('data', Buffer.from(`rsync: [sender] send_files failed to open "${path}": Permission denied (13)\n`));
+    }
     proc.emit('close', 23);
 
-    await expect(pending).rejects.toThrow(/rsync exited with code 23: rsync: mkstemp failed/);
+    const error = 'rsync exited with code 23 (6 identified path(s)): "file-0.txt", "file-1.txt", "file-2.txt", "file-3.txt", "file-4.txt"';
+    await expect(pending).rejects.toThrow(error);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining(JSON.stringify(dataRoot).slice(1, -1)));
+    log.mockRestore();
 
     const snapshotId = io.emit.mock.calls[0][1].snapshotId;
     const failure = io.emit.mock.calls.find(([event]) => event === 'backup:failed');
     expect(failure[1].snapshotId).toBe(snapshotId);
-    expect(failure[1].error).toMatch(/rsync exited with code 23/);
+    expect(failure[1].error).toBe(error);
     expect(io.emit.mock.calls.some(([event]) => event === 'backup:completed')).toBe(false);
 
     const state = await readJson(joinPath(dataRoot, 'backup', 'state.json'));
     expect(state.status).toBe('error');
-    expect(state.error).toMatch(/rsync exited with code 23/);
+    expect(state.error).toBe(error);
     expect(state.pgBackup).toBeNull();
     const { drainActivityNotesForTests } = await import('./systemActivityNotify.js');
     expect(drainActivityNotesForTests().map((note) => note.phase)).toEqual(['start', 'failure']);
@@ -1129,6 +1145,59 @@ describe('runBackup lifecycle', () => {
     retryProc.emit('close', 0);
     await expect(retry).resolves.toMatchObject({ status: 'ok' });
   });
+
+  it('after three failures retains the newest partial, finished snapshots, and in-flight directories', async () => {
+    const fsp = await actualFs();
+    const { BACKUP_PROCESS_START_ID } = await import('./backup/snapshots.js');
+    const namespace = joinPath(destRoot, 'snapshots', machineHost);
+    const complete = joinPath(namespace, '2020-01-01T00-00-00');
+    const inFlight = joinPath(namespace, '2020-01-02T00-00-00');
+    const other = joinPath(destRoot, 'snapshots', 'other-machine', '2020-01-03T00-00-00');
+    await fsp.mkdir(joinPath(complete, 'data'), { recursive: true }); // legacy snapshot
+    await fsp.mkdir(inFlight);
+    await fsp.mkdir(other, { recursive: true });
+    await fsp.writeFile(joinPath(inFlight, '.in-progress'), BACKUP_PROCESS_START_ID);
+    await fsp.writeFile(joinPath(other, '.failed'), '');
+    const failed = [];
+    for (let i = 0; i < 3; i++) {
+      const io = recordingOperatorIo();
+      const proc = fakeProc();
+      spawn.mockReturnValueOnce(proc);
+      const pending = runBackup(destRoot, io);
+      const rejected = expect(pending).rejects.toThrow('rsync exited with code 23');
+      await waitFor(() => spawn.mock.calls.length === i + 1, 'rsync spawn');
+      failed.push(io.emit.mock.calls.find(([event]) => event === 'backup:started')[1].snapshotId);
+      proc.emit('close', 23);
+      await rejected;
+    }
+
+    expect((await fsp.readdir(namespace)).sort()).toEqual([basename(complete), basename(inFlight), failed.at(-1)].sort());
+    for (const path of [joinPath(complete, 'data'), joinPath(inFlight, '.in-progress'), joinPath(other, '.failed'),
+      joinPath(namespace, failed.at(-1), '.failed')]) {
+      await expect(fsp.access(path)).resolves.toBeUndefined();
+    }
+  });
+
+  it.each(['permission', 'destination', 'outside source', 'unknown'])(
+    'rejects exit 23 when a vanished source is reported alongside a %s error', async kind => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const proc = fakeProc();
+      spawn.mockReturnValueOnce(proc);
+      const pending = runBackup(destRoot);
+      const rejected = expect(pending).rejects.toThrow('rsync exited with code 23');
+      await waitFor(() => spawn.mock.calls.length === 1, 'rsync spawn');
+      const vanished = path => `rsync(42): error: ${path}: open (2) in ${dataRoot}: No such file or directory`;
+      const other = {
+        permission: `rsync(42): error: ${joinPath(dataRoot, 'unreadable')}: open (13) in ${dataRoot}: Permission denied`,
+        destination: vanished(joinPath(destRoot, 'gone')),
+        'outside source': vanished(joinPath(`${dataRoot}-other`, 'gone')),
+        unknown: 'rsync: unexpected data',
+      }[kind];
+      proc.stderr.emit('data', Buffer.from(`${vanished(joinPath(dataRoot, 'gone'))}\n${other}`));
+      proc.emit('close', 23);
+      await rejected;
+    },
+  );
 
   it('kills stalled rsync, waits for child close, clears markers, and permits retry', async () => {
     const realSetTimeout = globalThis.setTimeout;

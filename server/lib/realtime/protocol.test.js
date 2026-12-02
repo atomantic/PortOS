@@ -54,6 +54,18 @@ describe('Socket.IO packets', () => {
     expect(packet.data.map((part) => (Buffer.isBuffer(part) ? [...part] : part))).toEqual(['e', [2], [1]]);
   });
 
+  it('clears pending attachments and their byte count on destroy', () => {
+    const decoder = createSocketDecoder({ maxAttachmentBytes: 2 });
+    const frame = '52-["sample",{"_placeholder":true,"num":0},{"_placeholder":true,"num":1}]';
+    decoder.add(frame);
+    decoder.add(Buffer.from([1, 2]));
+    decoder.destroy();
+    expect(() => decoder.add(Buffer.from([3]))).toThrow('got binary data when not reconstructing a packet');
+    decoder.add(frame);
+    decoder.add(Buffer.from([4]));
+    expect(decoder.add(Buffer.from([5])).data).toEqual(['sample', Buffer.from([4]), Buffer.from([5])]);
+  });
+
   it('never assigns an attachment through __proto__', () => {
     const decoder = createSocketDecoder();
     decoder.add('51-["e",{"__proto__":{"_placeholder":true,"num":0}}]');
