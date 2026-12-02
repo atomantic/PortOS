@@ -196,6 +196,7 @@ async function worktreeCleanupContext(agentId, options) {
   // this one left behind.
   const holds = {
     runtimeVerificationRequested: agentState?.result?.taskOutcome?.recovery?.mode === 'runtime',
+    githubCiWaitRequested: agentState?.result?.taskOutcome?.recovery?.mode === 'github-ci',
     dependencyWaitRequested: agentState?.result?.taskOutcome?.recovery?.mode === 'dependency-wait',
     startedAt: agentState?.startedAt, instanceId: metadata?.instanceId,
     taskId: agentState?.taskId || options?.originalTask?.id,
@@ -456,6 +457,16 @@ async function probeWorktreePr(context, success) {
 
 async function runCleanupAgentWorktree(agentId, success, options = {}) {
   const context = await worktreeCleanupContext(agentId, options);
+  if (context.githubCiWaitRequested && context.taskId) {
+    const held = await getTaskById(context.taskId);
+    const recovery = held?.metadata?.taskOutcome?.recovery;
+    if (held?.metadata?.githubCiWait?.sourceAgentId === agentId && held.metadata.githubCiWait.sourceStartedAt === context.startedAt
+      && recovery?.mode === 'github-ci' && Array.isArray(recovery.targets)) {
+      const waitingBranches = new Set(recovery.targets.map(target => target.branch));
+      if (waitingBranches.has(context.worktreeBranch)) return [];
+      context.claimBranches = context.claimBranches.filter(branch => !waitingBranches.has(branch));
+    }
+  }
   if (context.dependencyWaitRequested) {
     // Completion callers still hold the pre-finalize task snapshot. Only the
     // fresh accepted wait can retain this exact investigator generation,

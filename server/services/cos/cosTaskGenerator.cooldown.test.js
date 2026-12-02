@@ -22,6 +22,9 @@ vi.mock('./cosTaskStore.js', async (importActual) => ({
   updateTask: (...args) => updateTaskMock(...args),
 }));
 
+const advanceGithubCiWait = vi.fn();
+vi.mock('../githubCiWait.js', () => ({ advanceGithubCiWait: (...args) => advanceGithubCiWait(...args) }));
+
 import { unblockExpiredCooldowns } from './cosTaskGenerator.js';
 
 const EXPIRED = new Date(Date.now() - 60_000).toISOString();
@@ -165,6 +168,19 @@ describe('unblockExpiredCooldowns', () => {
     } finally {
       clock.mockRestore();
     }
+  });
+
+  it('does not dispatch a parked GitHub claim until a forge observation advances delivery', async () => {
+    const row = cooldownTask('claim-1', EXPIRED, { metadata: {
+      blockedCategory: 'task-blocked-wait', blockedAt: EXPIRED, cooldownUntil: EXPIRED,
+      githubCiWait: { sourceAgentId: 'agent-1' }, taskOutcome: { recovery: { mode: 'github-ci' } },
+    } });
+    advanceGithubCiWait.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await expect(unblockExpiredCooldowns(store([row]), store([]))).resolves.toBe(0);
+    expect(updateTaskMock).not.toHaveBeenCalled();
+    await expect(unblockExpiredCooldowns(store([row]), store([]))).resolves.toBe(1);
+    expect(updateTaskMock).toHaveBeenCalledExactlyOnceWith('claim-1', { status: 'pending', metadata: { cooldownUntil: undefined } },
+      'user', expect.objectContaining({ expectedStatus: 'blocked', expectedTask: { metadata: row.metadata } }));
   });
 
   it('leaves a task with an unparseable cooldownUntil blocked rather than reviving it', async () => {

@@ -433,7 +433,9 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
     reportedTaskOutcome, deliveryHeld, deliverySuccess,
     executionInterruption, terminatedByUser, agentId,
   });
-  if (taskUpdate.runtimeRecoveryContext) taskOutcome = taskUpdate.metadata.taskOutcome;
+  if (taskUpdate.runtimeRecoveryContext || (taskOutcome?.recovery?.mode === 'github-ci' && taskUpdate.metadata?.taskOutcome)) {
+    taskOutcome = taskUpdate.metadata.taskOutcome;
+  }
   taskUpdate.metadata = { ...(taskUpdate.metadata || task.metadata), taskOutcome };
   await stampBlockedClaimIssue(task, taskUpdate, cleanupOwner, prEvidence.claimObservation?.branch ?? prEvidence.evidenceBranch);
 

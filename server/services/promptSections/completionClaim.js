@@ -8,6 +8,7 @@ import { LOCAL_REVIEW_LIFECYCLE_SCRIPT, LOCAL_REVIEW_LIFECYCLE_GUIDE } from '../
 import { PR_COMPLETIONS } from '../../lib/prDisposition.js';
 import { localApiBaseUrl } from '../../lib/networkExposure.js';
 import { agentApiCurl } from '../../lib/agent/agentApiToken.js';
+import { PATHS } from '../../lib/paths.js';
 import { isTruthyMeta } from '../../lib/metadataFlags.js';
 import { buildSentinelWriteSteps } from './completionFlows.js';
 
@@ -234,7 +235,8 @@ export function buildClaimFlowCompletionSection({ isTui = false, sentinelPath = 
       'Required-review publication rule: follow the Phase 5 rule when any required local reviewer cannot return a verdict.',
       '',
     ] : []),
-    'For a successful claim, signal completion only after the prompt\'s prescribed PR/MR and cleanup steps are complete. For a clean no-work, blocked, or review-stuck exit, follow the prompt\'s prescribed leave-open/cleanup path first.'
+    `For missing or delayed GitHub CI, read \`${PATHS.root}/docs/COS_GITHUB_CI_WAIT.md\` before reporting blocked.`,
+    'Signal success only after the prescribed delivery and cleanup. For other exits, follow the leave-open or stand-down path.'
   ];
   if (isTui && sentinelPath) {
     lines.push('', 'When that path is complete, write the completion sentinel and stop:', '', ...buildSentinelWriteSteps(1, sentinelPath, '   ## PR/MR\n   <every PR or MR URL this run shipped, or explain the clean exit>'));

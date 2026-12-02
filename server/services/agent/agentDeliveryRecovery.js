@@ -5,6 +5,12 @@ import { resolveUndeliveredTaskUpdate } from './agentErrorAnalysis.js';
 
 // Runtime evidence is server-owned and never inferred from completion prose.
 export async function resolveDeliveryRecoveryUpdate(task, outcome, agentId) {
+  if (outcome?.recovery?.mode === 'github-ci') {
+    const { prepareGithubCiWait } = await import('../githubCiWait.js');
+    const waiting = await prepareGithubCiWait(task, outcome, agentId);
+    if (waiting) return waiting;
+    return resolveUndeliveredTaskUpdate(task, { ...outcome, recovery: undefined }, agentId);
+  }
   if (outcome?.recovery?.mode === 'dependency-wait') {
     const { resolveInvestigationDependencyUpdate } = await import('../investigationDependencyWait.js');
     return resolveInvestigationDependencyUpdate(task, outcome, agentId);

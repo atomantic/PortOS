@@ -95,7 +95,8 @@ export const TARGET_INSTANCE_KEY = 'targetInstanceId';
  * so create and guard paths normalize identically.
  */
 export function getTargetInstance(source) {
-  const target = source?.[TARGET_INSTANCE_KEY];
+  const target = source?.[TARGET_INSTANCE_KEY]
+    || (source?.taskOutcome?.recovery?.mode === 'github-ci' ? source.githubCiWait?.instanceId : null);
   if (typeof target !== 'string') return null;
   const trimmed = target.trim();
   return trimmed === '' ? null : trimmed;

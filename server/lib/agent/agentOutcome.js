@@ -82,6 +82,22 @@ export function postReleaseCheckpoint(value) {
   return { mode: 'post-release-check', repository, tag, workflowRunId, check: check.trim() };
 }
 
+/** Published claim heads to observe; this hint grants no forge or merge authority. */
+export function githubCiCheckpoint(value) {
+  if (value?.mode !== 'github-ci' || !Array.isArray(value.targets) || !value.targets.length || value.targets.length > 20) return null;
+  const targets = [];
+  for (const target of value.targets) {
+    if (typeof target?.prUrl !== 'string' || target.prUrl.length > 300
+      || !/^https:\/\/github\.com\/[a-z0-9_.-]+\/[a-z0-9_.-]+\/pull\/[1-9]\d{0,9}$/i.test(target.prUrl)
+      || typeof target.head !== 'string' || !/^[a-f0-9]{40}$/i.test(target.head)
+      || typeof target.branch !== 'string' || !/^(claim|next)\/[A-Za-z0-9._/-]{1,194}$/.test(target.branch)
+      || target.branch.includes('..') || targets.some(row => row.prUrl.toLowerCase() === target.prUrl.toLowerCase()
+        || row.branch === target.branch)) return null;
+    targets.push({ prUrl: target.prUrl, head: target.head.toLowerCase(), branch: target.branch });
+  }
+  return { mode: 'github-ci', targets };
+}
+
 /** Explicit delivery evidence, separate from a process ending normally. */
 export function normalizeTaskOutcome(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -89,7 +105,7 @@ export function normalizeTaskOutcome(value) {
   if (typeof value.reason !== 'string' || !value.reason.trim()) return null;
   const outcome = { status: value.status, reason: value.reason.trim() };
   if (['blocked', 'incomplete'].includes(value.status)) {
-    const checkpoint = postReleaseCheckpoint(value.recovery);
+    const checkpoint = postReleaseCheckpoint(value.recovery) || githubCiCheckpoint(value.recovery);
     if (checkpoint) outcome.recovery = checkpoint;
     if (value.recovery?.mode === 'runtime') outcome.recovery = { mode: 'runtime',
       prUrl: typeof value.recovery.prUrl === 'string' ? value.recovery.prUrl : '',
