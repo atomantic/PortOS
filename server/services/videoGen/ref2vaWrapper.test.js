@@ -47,6 +47,7 @@ describe('MiniMax H3 Ref2VA arbitrary-length wrapper', () => {
 
     await composeRef2vaSegments({
       ffmpeg: '/mock/ffmpeg',
+      fps: 24,
       workDir: root,
       pieces,
       runCommand: async (_bin, args) => { calls.push(args); },
@@ -175,14 +176,14 @@ execFileSync(process.env.FAKE_FFMPEG, [
     expect(invocations.every((call) => call.references[1]?.startsWith('audio:'))).toBe(true);
 
     const { stdout } = await execFileAsync(ffprobe, [
-      '-v', 'error', '-show_entries', 'format=duration',
-      '-of', 'default=noprint_wrappers=1:nokey=1', output,
+      '-v', 'error', '-show_entries', 'format=duration:stream=codec_type,avg_frame_rate,duration,nb_frames',
+      '-of', 'json', output,
     ]);
-    expect(Number(stdout.trim())).toBeCloseTo(31.25, 1);
-    const { stdout: audioStreams } = await execFileAsync(ffprobe, [
-      '-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index',
-      '-of', 'csv=p=0', output,
-    ]);
-    expect(audioStreams.trim()).not.toBe('');
+    const { format, streams } = JSON.parse(stdout);
+    expect(Number(format.duration)).toBeCloseTo(31.25, 1);
+    const video = streams.find((stream) => stream.codec_type === 'video');
+    expect(video).toMatchObject({ avg_frame_rate: '24/1', nb_frames: '750' });
+    const renderedAudio = streams.find((stream) => stream.codec_type === 'audio');
+    expect(Number(renderedAudio?.duration)).toBeCloseTo(31.25, 2);
   }, 120000);
 });
