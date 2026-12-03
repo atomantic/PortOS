@@ -27,7 +27,10 @@ genuine local connection. Scheduled runs use the saved operator settings.
    Existing configurations without a limit keep all completed snapshots.
    Only a healthy run prunes, and only in this machine's namespace. Pruning
    skips snapshots being read and can clear older interrupted runs even with
-   Unlimited retention. Deleting a snapshot from history is permanent.
+   Unlimited retention. Deleting a snapshot from history is permanent. If
+   removal fails after it starts, History marks the snapshot **Deletion pending**
+   and offers a deletion retry. A later successful backup also retries pending
+   deletions in its own namespace, including under Unlimited retention.
 
 ### What a snapshot contains
 

@@ -10,6 +10,7 @@ import * as fs from 'fs/promises';
 import { spawn } from '../lib/childProcess.js';
 import { deleteSnapshot, getState, listSnapshots, openSnapshotStream, restoreSnapshot, runBackup } from './backup.js';
 import { RESTORE_CREDENTIAL_FILES } from './backup/excludes.js';
+import { snapshotDeletionPath } from './backup/snapshots.js';
 import { copyBackupCredentials, linkBackupFiles, reconcileBackupFiles } from './backup/rsync.js';
 
 const fixture = 'incremental-fixture';
@@ -413,17 +414,17 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     const entered = Promise.withResolvers();
     const release = Promise.withResolvers();
     const reachedSibling = Promise.withResolvers();
-    let firstRemoved = false;
-    vi.spyOn(fs, 'rm').mockImplementation(async (path, options) => {
-      if (path === original) {
+    const originalRemnant = snapshotDeletionPath(original);
+    const firstManifest = join(originalRemnant, 'manifest.json');
+    const secondManifest = join(snapshotDeletionPath(sibling), 'manifest.json');
+    const unlink = fs.unlink.getMockImplementation();
+    fs.unlink.mockImplementation(async (path, ...args) => {
+      if (path === firstManifest) {
         entered.resolve();
         await release.promise;
-        await native.rm(path, options);
-        firstRemoved = true;
-        return;
       }
-      if (path === sibling) expect(firstRemoved).toBe(true);
-      return native.rm(path, options);
+      if (path === secondManifest) await expect(native.stat(originalRemnant)).rejects.toMatchObject({ code: 'ENOENT' });
+      return native.unlink(path, ...args);
     });
     fs.stat.mockImplementation(async (path, ...args) => {
       if (path === sibling) reachedSibling.resolve();
@@ -432,8 +433,12 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     const removeFirst = deleteSnapshot(dest, first.snapshotId);
     await entered.promise;
     const removeSecond = deleteSnapshot(dest, second.snapshotId);
-    try { await reachedSibling.promise; } finally { release.resolve(); }
-    await Promise.all([removeFirst, removeSecond]);
+    try {
+      try { await reachedSibling.promise; } finally { release.resolve(); }
+      await Promise.all([removeFirst, removeSecond]);
+    } finally {
+      fs.unlink.mockImplementation(unlink);
+    }
     await expect(native.readFile(stored(dest, third.snapshotId, 'media'), 'utf8')).resolves.toBe('survivor');
   });
 

@@ -356,7 +356,7 @@ function SnapshotList({ restoringSnapshotId, onRestoreStateChange }) {
       // server-side fileCount recount or a middle-row mutation can't hide
       // behind the head/tail id check.
       compare: (prev, next) => prev != null && equalListByKeys(prev, next, [
-        'selectionKey', 'id', 'source', 'fileCount', 'incomplete', 'failed', 'interrupted',
+        'selectionKey', 'id', 'source', 'fileCount', 'incomplete', 'failed', 'interrupted', 'deletionPending',
       ]),
     },
   );
@@ -410,7 +410,9 @@ function SnapshotList({ restoringSnapshotId, onRestoreStateChange }) {
               <div className="text-xs text-gray-300 font-mono truncate">{snap.id}</div>
               <div className="text-xs text-gray-500 truncate">Source: {snapshotSourceLabel(snap)}</div>
               <div className="text-xs text-gray-600">
-                {snap.interrupted
+                {snap.deletionPending
+                  ? 'Deletion pending'
+                  : snap.interrupted
                   ? 'Interrupted'
                   : snap.incomplete
                   ? 'Still being written…'
@@ -435,8 +437,9 @@ function SnapshotList({ restoringSnapshotId, onRestoreStateChange }) {
               <button
                 onClick={() => setSelectedId(selectedId === snapshotIdentity(snap) ? null : snapshotIdentity(snap))}
                 disabled={snap.incomplete || snap.failed || snap.interrupted || restoringSnapshotId !== null}
-                title={snap.interrupted
-                  ? 'An interrupted backup snapshot cannot be restored'
+                title={snap.deletionPending
+                  ? 'A snapshot pending deletion cannot be restored'
+                  : snap.interrupted ? 'An interrupted backup snapshot cannot be restored'
                   : snap.failed ? 'Failed backup snapshots can only be downloaded for salvage' : undefined}
                 className="flex items-center gap-1 px-2 py-1 text-xs text-port-accent hover:text-port-accent/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-h-[32px]"
               >

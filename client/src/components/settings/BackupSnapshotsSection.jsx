@@ -89,7 +89,7 @@ export default function BackupSnapshotsSection({
                             <span className="block text-gray-300 truncate">{snap.id}</span>
                             <span className="block text-gray-500 truncate">Source: {snap.sourceLabel}</span>
                             {snap.interrupted ? (
-                              <span className="block text-port-warning">Interrupted</span>
+                              <span className="block text-port-warning">{snap.deletionPending ? 'Deletion pending' : 'Interrupted'}</span>
                             ) : snap.failed && (
                               <span className="block text-port-error">Backup failed — download only</span>
                             )}
@@ -111,8 +111,9 @@ export default function BackupSnapshotsSection({
                               type="button"
                               onClick={() => handleRestoreDb(snap)}
                               disabled={actionsBlocked || snap.failed || snap.incomplete || snap.interrupted}
-                              title={snap.interrupted
-                                ? 'An interrupted backup snapshot cannot be restored'
+                              title={snap.deletionPending
+                                ? 'A snapshot pending deletion cannot be restored'
+                                : snap.interrupted ? 'An interrupted backup snapshot cannot be restored'
                                 : snap.failed ? 'Failed backup snapshots can only be downloaded for salvage' : undefined}
                               className="px-2 py-2 min-h-[40px] bg-port-border hover:bg-port-border/70 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >
@@ -122,7 +123,7 @@ export default function BackupSnapshotsSection({
                               type="button"
                               onClick={() => handleDeleteSnapshot(snap)}
                               disabled={actionsBlocked || snap.incomplete}
-                              title="Permanently delete this snapshot"
+                              title={snap.deletionPending ? 'Retry snapshot deletion' : 'Permanently delete this snapshot'}
                               aria-label={`Delete snapshot ${snap.id}`}
                               className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[40px] min-w-[40px] bg-port-border hover:bg-port-error/80 text-white rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             >

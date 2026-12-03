@@ -207,7 +207,7 @@ describe('runBackup lifecycle', () => {
     },
   );
 
-  it.each(['completed', 'failed', 'interrupted', 'reservation', 'directory race'])('reserves a fresh directory beside a colliding %s snapshot', async (state) => {
+  it.each(['completed', 'failed', 'interrupted', 'reservation', 'directory race', 'pending deletion'])('reserves a fresh directory beside a colliding %s snapshot', async (state) => {
     const fsp = await actualFs();
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-01-02T03:04:05Z'));
@@ -216,6 +216,7 @@ describe('runBackup lifecycle', () => {
       const root = joinPath(destRoot, 'snapshots', machineHost);
       const oldDir = joinPath(root, oldId);
       const guard = joinPath(root, `.${oldId}.in-progress`);
+      const remainingDir = state === 'pending deletion' ? joinPath(root, `.deleting-${oldId}`) : oldDir;
       await fsp.mkdir(root, { recursive: true });
       if (state === 'reservation') {
         await fsp.writeFile(guard, 'other reservation');
@@ -228,8 +229,8 @@ describe('runBackup lifecycle', () => {
           return fsp.mkdir(path, ...args);
         });
       } else {
-        await fsp.mkdir(oldDir);
-        await fsp.writeFile(joinPath(oldDir, 'portos-db.sql'), 'old dump');
+        await fsp.mkdir(remainingDir);
+        await fsp.writeFile(joinPath(remainingDir, 'portos-db.sql'), 'old dump');
         if (state === 'failed') await fsp.writeFile(joinPath(oldDir, '.failed'), 'old failure');
         if (state === 'interrupted') await fsp.writeFile(guard, 'other reservation');
       }
@@ -240,7 +241,7 @@ describe('runBackup lifecycle', () => {
       const newDir = dirname(spawn.mock.calls[0][1].at(-1));
       expect(basename(newDir)).not.toBe(oldId);
       await expect(fsp.access(joinPath(root, `.${basename(newDir)}.in-progress`))).resolves.toBeUndefined();
-      const oldDump = joinPath(oldDir, 'portos-db.sql');
+      const oldDump = joinPath(remainingDir, 'portos-db.sql');
       if (state !== 'reservation') await expect(fsp.readFile(oldDump, 'utf8')).resolves.toBe('old dump');
       if (state === 'failed') await expect(fsp.readFile(joinPath(oldDir, '.failed'), 'utf8')).resolves.toBe('old failure');
       // A dead run is marked before the copy starts, with its data still intact.
@@ -248,7 +249,9 @@ describe('runBackup lifecycle', () => {
       proc.emit('close', 1);
       expect(await pending).toBeInstanceOf(Error);
       if (state === 'failed' || state === 'interrupted') await expect(fsp.access(oldDir)).rejects.toMatchObject({ code: 'ENOENT' });
-      if (state === 'completed' || state === 'directory race') await expect(fsp.readFile(oldDump, 'utf8')).resolves.toBe('old dump');
+      if (['completed', 'directory race', 'pending deletion'].includes(state)) {
+        await expect(fsp.readFile(oldDump, 'utf8')).resolves.toBe('old dump');
+      }
       if (state === 'reservation') expect(await fsp.readFile(guard, 'utf8')).toBe('other reservation');
       else await expect(fsp.access(guard)).rejects.toThrow();
     } finally {

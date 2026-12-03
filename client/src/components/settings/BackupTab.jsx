@@ -429,6 +429,8 @@ export function BackupTab({ initialHistoryOpen = false }) {
     pendingDeletes.current.delete(target.identity);
     if (!result?.deleted) {
       toast.error(result?.error?.message || 'Failed to delete snapshot');
+      if (result?.error?.code === 'BACKUP_SNAPSHOT_DELETE_FAILED'
+        && destinationGeneration === destinationGenerationRef.current) await refreshSnapshots();
       return;
     }
     toast.success(`Deleted snapshot ${target.snapshotId}`);

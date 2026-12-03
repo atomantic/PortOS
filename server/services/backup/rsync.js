@@ -6,7 +6,7 @@
 import { spawn } from '../../lib/childProcess.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { lstat as lstatCallback } from 'node:fs';
-import { chmod, lstat, readdir, rmdir, stat, unlink, utimes } from 'fs/promises';
+import { access, chmod, constants, lstat, readdir, rmdir, stat, unlink, utimes } from 'fs/promises';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { BACKUP_CREDENTIAL_RSYNC_FILTERS, isOsMetadataFile, RESTORE_CREDENTIAL_RSYNC_EXCLUDES } from './excludes.js';
 import { createLineReader } from '../../lib/streamLines.js';
@@ -290,44 +290,70 @@ async function makeStagingDirectoryWritable(path) {
   if (info?.isDirectory() && !(info.mode & 0o200)) await chmod(path, info.mode | 0o200);
 }
 
-async function makeStagingDirectoriesWritable(paths) {
+async function makeStagingDirectoriesWritable(paths, { checkAccess = false } = {}) {
   for (let offset = 0; offset < paths.length; offset += INVENTORY_BATCH_SIZE) {
     const batch = paths.slice(offset, offset + INVENTORY_BATCH_SIZE);
-    const results = await Promise.allSettled(batch.map(makeStagingDirectoryWritable));
+    const results = await Promise.allSettled(batch.map(async path => {
+      await makeStagingDirectoryWritable(path);
+      if (checkAccess) await access(path, constants.W_OK | constants.X_OK);
+    }));
     const failure = results.find(result => result.status === 'rejected');
     if (failure) throw failure.reason;
   }
 }
 
-const stagedEntries = root => readdir(root, { recursive: true, withFileTypes: true });
-const stagedPath = entry => join(entry.parentPath, entry.name);
+const backupEntryPath = entry => join(entry.parentPath, entry.name);
+
+async function backupTreeEntries(root) {
+  const pending = [root];
+  const entries = [];
+  while (pending.length) {
+    const dir = pending.pop();
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      // Native recursive readdir can descend through directory symlinks.
+      entries.push(entry);
+      if (entry.isDirectory()) pending.push(backupEntryPath(entry));
+    }
+  }
+  return entries;
+}
 
 async function prepareStagingTree(root) {
   try {
-    const dirs = (await stagedEntries(root)).filter(entry => entry.isDirectory()).map(stagedPath);
+    const dirs = (await backupTreeEntries(root)).filter(entry => entry.isDirectory()).map(backupEntryPath);
     await makeStagingDirectoriesWritable([root, ...dirs]);
   } catch (error) {
     throw backupFilesystemFailure('staging permissions', error);
   }
 }
 
-export async function removeBackupStagingTree(root) {
+export async function prepareBackupTreeRemoval(root) {
   if (!(await lstat(root)).isDirectory()) {
-    throw Object.assign(new Error('Backup staging root is not a directory'), { code: 'ENOTDIR' });
+    throw Object.assign(new Error('Backup removal root is not a directory'), { code: 'ENOTDIR' });
   }
-  const entries = await stagedEntries(root);
-  const dirs = entries.filter(entry => entry.isDirectory()).map(stagedPath);
-  await makeStagingDirectoriesWritable([root, ...dirs]);
-  // Recursive rm can chmod files on Windows after an unlink refusal. Remove
-  // entries directly so a file shared with the reference keeps its metadata.
-  const files = entries.filter(entry => !entry.isDirectory()).map(stagedPath);
-  for (const path of files) await unlink(path);
-  for (const dir of dirs.sort((a, b) => b.length - a.length)) await rmdir(dir);
-  await rmdir(root);
+  const entries = await backupTreeEntries(root);
+  const dirs = entries.filter(entry => entry.isDirectory()).map(backupEntryPath);
+  await makeStagingDirectoriesWritable([root, ...dirs], { checkAccess: true });
+
+  // Recursive rm can chmod files on Windows after an unlink refusal. Unlink
+  // leaf entries directly, and keep paths relative so the prepared tree can
+  // be detached from the snapshot inventory by a same-directory rename.
+  const files = entries.filter(entry => !entry.isDirectory()).map(entry => relative(root, backupEntryPath(entry)));
+  const children = dirs.map(dir => relative(root, dir)).sort((a, b) => b.length - a.length);
+  return async (preparedRoot = root) => {
+    for (const file of files) await unlink(join(preparedRoot, file));
+    for (const dir of children) await rmdir(join(preparedRoot, dir));
+    await rmdir(preparedRoot);
+  };
+}
+
+export async function removeBackupStagingTree(root) {
+  const removeTree = await prepareBackupTreeRemoval(root);
+  await removeTree();
 }
 
 export async function readReferenceInventory(dataDir) {
-  const entries = (await readdir(dataDir, { recursive: true, withFileTypes: true }))
+  const entries = (await backupTreeEntries(dataDir))
     .filter(entry => !isOsMetadataFile(entry.name));
   const inventory = new Map();
   for (let offset = 0; offset < entries.length; offset += INVENTORY_BATCH_SIZE) {
@@ -408,7 +434,7 @@ export async function copyBackupCredentials(srcDir, destDir, excludeFlags) {
   try {
     const entries = await readdir(destDir, { withFileTypes: true });
     const parents = entries.filter(entry => entry.isDirectory() && entry.name.toLowerCase() === 'private');
-    await makeStagingDirectoriesWritable([destDir, ...parents.map(stagedPath)]);
+    await makeStagingDirectoriesWritable([destDir, ...parents.map(backupEntryPath)]);
   } catch (error) {
     throw backupFilesystemFailure('credential staging permissions', error);
   }
@@ -432,7 +458,7 @@ export async function readBackupInventory(srcDir, destDir, reference) {
     throw Object.assign(new Error('Backup snapshot data directory is unavailable'), { code: 'ENOTDIR' });
   }
   const directories = new Map();
-  const entries = await stagedEntries(destDir);
+  const entries = await backupTreeEntries(destDir);
   for (const entry of entries) {
     if (isOsMetadataFile(entry.name)) continue;
     const parent = relative(destDir, entry.parentPath);
