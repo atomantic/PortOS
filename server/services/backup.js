@@ -16,7 +16,7 @@
 import { emitToOperatorsOn } from './socketIo.js';
 import { dashboardEvents } from './dashboardEvents.js';
 import { spawn } from '../lib/childProcess.js';
-import { access, lstat, mkdir, readdir, stat, unlink, writeFile } from 'fs/promises';
+import { access, lstat, mkdir, readdir, rm, stat, unlink, writeFile } from 'fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join, relative } from 'path';
 import { PATHS, ensureDir, readJSONFile, atomicWrite, sha256File } from '../lib/fileUtils.js';
@@ -42,7 +42,9 @@ import {
   setActiveSnapshotId, usesFileEscapeHatch,
 } from './backup/snapshots.js';
 import { recordSnapshotSummary } from './backup/snapshotIndex.js';
-import { readReferenceTypes, reconcileBackupFiles, referenceTypesChanged, runRsync, watchBackupProcess } from './backup/rsync.js';
+import {
+  copyBackupCredentials, linkBackupFiles, readBackupInventory, readReferenceInventory, reconcileBackupFiles, referenceTypesChanged, runRsync, watchBackupProcess,
+} from './backup/rsync.js';
 
 export { DEFAULT_EXCLUDES, computeEffectiveExcludes } from './backup/excludes.js';
 export { resolveRsyncBinary } from './backup/rsync.js';
@@ -158,7 +160,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     setBackupRunning(false, 'failure');
     const failureState = {
       lastRun: new Date().toISOString(), status: 'error', error: err.message, pgBackup: null, restoreWarning: null, cutMs,
-      filesChanged: null, filesCopied: null, filesLinked: null, hashesReused: null, incremental: null, incrementalReason: null,
+      deltaFiles: null, filesChanged: null, filesCopied: null, filesLinked: null, hashesReused: null, incremental: null, incrementalReason: null,
       ...(previousState ?? {}),
     };
     await saveState(failureState, (cause) => {
@@ -239,7 +241,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     const excludeFlags = effectiveExcludes.flatMap(p => ['--exclude', p]);
     let incrementalReason = await probeSnapshotLinks(snapshotDir);
     const dropChangedReference = async () => {
-      if (!reference || !await referenceTypesChanged(PATHS.data, reference.types)) return false;
+      if (!reference || !await referenceTypesChanged(PATHS.data, reference.inventory)) return false;
       reference.release();
       reference = null;
       incrementalReason = 'reference_entry_changed_type';
@@ -251,7 +253,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
         reference = await acquireBackupReference(snapshotsRoot, lastState);
         if (!reference) incrementalReason = 'no_eligible_reference';
         else {
-          reference.types = await readReferenceTypes(reference.dataDir);
+          reference.inventory = await readReferenceInventory(reference.dataDir);
           await dropChangedReference();
         }
       } catch {
@@ -260,26 +262,47 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
         incrementalReason = 'reference_unavailable';
       }
     }
-    // Keep bulk output private. archive-mode metadata updates in the delta must
-    // never target an inode already shared with an earlier snapshot.
+    // Keep the bulk output private until the linking pass. Both passes run
+    // while publications are admitted.
     const bulkFlags = reference ? [...excludeFlags, ...RESTORE_CREDENTIAL_RSYNC_EXCLUDES, '-ii', `--compare-dest=${reference.dataDir}`] : excludeFlags;
     const bulkStartedAt = Date.now();
     const bulkOptions = { allowVanishedSources: true };
     let bulkChanges;
+    let linkingStarted = false;
+    const refreshPrivateCopy = () => runRsync(PATHS.data, dataDestDir, [...excludeFlags, '--delete', '--ignore-times'], bulkOptions);
     try {
       bulkChanges = await runRsync(PATHS.data, dataDestDir, bulkFlags, bulkOptions);
+      if (await dropChangedReference()) {
+        bulkChanges = await refreshPrivateCopy();
+      } else if (reference) {
+        linkingStarted = true;
+        bulkChanges = bulkChanges.concat(await linkBackupFiles(PATHS.data, dataDestDir, excludeFlags, reference));
+      }
     } catch (error) {
-      // A writer can change types after preflight. openrsync aborts on the
-      // mismatched basis. Rebuild the private bulk copy once on confirmed drift.
+      // openrsync can reject a type change against the basis on either pass.
+      // Rebuild once on confirmed drift, clearing any partial shared output
+      // first so subsequent archive transfers can only update private inodes.
       if (![11, 23].includes(error.exitCode) || !await dropChangedReference()) throw error;
-      bulkChanges = await runRsync(PATHS.data, dataDestDir, [...excludeFlags, '--delete', '--ignore-times'], bulkOptions);
+      if (linkingStarted) {
+        try {
+          await rm(dataDestDir, { recursive: true });
+          await mkdir(dataDestDir, { mode: 0o700 });
+        } catch (cause) {
+          throw backupFilesystemFailure('reset partial link pass', cause);
+        }
+      }
+      bulkChanges = await refreshPrivateCopy();
     }
+    if (reference) bulkChanges = bulkChanges.concat(await copyBackupCredentials(PATHS.data, dataDestDir, excludeFlags));
+    const inventory = await readBackupInventory(PATHS.data, dataDestDir, reference).catch(err => {
+      throw backupFilesystemFailure('snapshot inventory', err);
+    });
 
     const pgDumpPath = join(snapshotDir, 'portos-db.sql');
     const fileOnly = usesFileEscapeHatch();
     let exportedSnapshot;
     let assetConsistency;
-    let deltaChanges;
+    let delta;
     try {
       // Drain admitted publications, then align the destination tree and the
       // exported database view while no new file-plus-row writes can start.
@@ -295,10 +318,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
             throw new ServerError('Could not export a PostgreSQL snapshot for backup', { code: 'BACKUP_DB_SNAPSHOT_FAILED' });
           });
         }
-        // If a bulk basis changed type, replace even equal-size/mtime private
-        // copies. No rsync will update a file already shared with the reference.
-        const deltaFlags = await dropChangedReference() ? [...excludeFlags, '--ignore-times'] : excludeFlags;
-        deltaChanges = await reconcileBackupFiles(PATHS.data, dataDestDir, deltaFlags, bulkStartedAt, reference);
+        delta = await reconcileBackupFiles(PATHS.data, dataDestDir, excludeFlags, bulkStartedAt, reference, inventory);
       } finally {
         try { releaseSnapshotCut(); }
         finally { cutMs = Math.round(performance.now() - cutStartedAt); }
@@ -314,12 +334,13 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
 
     // Itemization prefixes differ for new and updated files. Count each path
     // copied into this snapshot once, including files first seen by the delta.
-    const filesChanged = new Set([...bulkChanges, ...deltaChanges].map(line => line.slice(line.indexOf(' ') + 1))).size;
+    const { changed, deltaFiles } = delta;
+    const filesChanged = new Set([...bulkChanges, ...changed].map(line => line.slice(line.indexOf(' ') + 1))).size;
     console.log(`💾 Backup rsync complete: ${filesChanged} files changed`);
     const excludedDirs = DEFAULT_EXCLUDES.map(({ path }) => path).filter(path => effectiveExcludes.includes(path));
     const manifest = await generateManifest(dataDestDir, join(snapshotDir, 'manifest.json'), pgDumpPath, {
       allowMissingDump: pgResult.status === 'skipped' || pgResult.status === 'failed',
-      assetConsistency, cutMs, startedAt, reference, incrementalReason, pgResult, fileOnly,
+      assetConsistency, cutMs, deltaFiles, startedAt, reference, incrementalReason, pgResult, fileOnly,
       snapshotIndex: { destPath, key: `${MACHINE_HOST}/${snapshotId}` },
       exclusions: { excludedDirs, customExcludeCount: effectiveExcludes.length - excludedDirs.length },
     });
@@ -350,6 +371,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
       filesChanged,
       ...copyStats,
       cutMs,
+      deltaFiles,
       pgBackup: pgResult,
       assetConsistency,
       restoreWarning,
@@ -360,7 +382,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     // A crash before the reservation clears must still leave the slot due.
     if (status === 'ok') await saveState({ lastSuccessfulRun: lastRun });
 
-    emitToOperatorsOn(io, 'backup:completed', { snapshotId, filesChanged, cutMs, status, pgBackup: pgResult, restoreWarning, error });
+    emitToOperatorsOn(io, 'backup:completed', { snapshotId, filesChanged, cutMs, deltaFiles, status, pgBackup: pgResult, restoreWarning, error });
 
     // Loud-on-failure: surface a degraded DB dump as a warning toast, even on
     // unattended scheduled runs (which pass io=null) via the module-level io.
@@ -375,7 +397,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
       }
     }
 
-    const result = complete({ snapshotId, filesChanged, ...copyStats, cutMs, status, lastRun, manifest, pgBackup: pgResult, assetConsistency, restoreWarning, error });
+    const result = complete({ snapshotId, filesChanged, ...copyStats, cutMs, deltaFiles, status, lastRun, manifest, pgBackup: pgResult, assetConsistency, restoreWarning, error });
 
     // Prune only after the snapshot markers are cleared and `complete()` has
     // released `activeSnapshotId` — pruning any
@@ -564,9 +586,10 @@ function backupFilesystemFailure(operation, err) {
  * @param {boolean} [options.allowMissingDump=false] - Only for skipped/failed dumps
  * @param {object} [options.assetConsistency] - The file-and-row consistency this snapshot claims
  * @param {number} [options.cutMs] - Duration of the publication pause after draining
+ * @param {number} [options.deltaFiles] - Paths touched during the publication pause
  * @param {{ destPath: string, key: string }} [options.snapshotIndex] - Inventory identity for a managed snapshot
  */
-export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath = null, { allowMissingDump = false, assetConsistency, cutMs, exclusions, startedAt, reference, incrementalReason, pgResult, fileOnly, snapshotIndex } = {}) {
+export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath = null, { allowMissingDump = false, assetConsistency, cutMs, deltaFiles, exclusions, startedAt, reference, incrementalReason, pgResult, fileOnly, snapshotIndex } = {}) {
   const entries = await readdir(snapshotDataDir, { recursive: true, withFileTypes: true })
     .catch(err => { throw backupFilesystemFailure('manifest data readdir', err); });
   const files = Object.create(null);
@@ -639,6 +662,7 @@ export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath
     files,
     ...(assetConsistency ? { assetConsistency } : {}),
     ...(cutMs != null ? { cutMs } : {}),
+    ...(deltaFiles != null ? { deltaFiles } : {}),
     ...(exclusions ? { exclusions } : {}),
   };
 

@@ -1,5 +1,5 @@
 /** Incremental snapshot contracts exercised with native rsync, tar and temporary install/destination trees. */
-import { authorityBodies, machineHost, testDataRoot } from './backup.test.fixture.js';
+import { authorityBodies, machineHost, snapshotCutSeam, testDataRoot } from './backup.test.fixture.js';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,7 +10,7 @@ import * as fs from 'fs/promises';
 import { spawn } from '../lib/childProcess.js';
 import { deleteSnapshot, getState, listSnapshots, openSnapshotStream, restoreSnapshot, runBackup } from './backup.js';
 import { RESTORE_CREDENTIAL_FILES } from './backup/excludes.js';
-import { reconcileBackupFiles } from './backup/rsync.js';
+import { copyBackupCredentials, linkBackupFiles, reconcileBackupFiles } from './backup/rsync.js';
 
 const fixture = 'incremental-fixture';
 const textHash = text => createHash('sha256').update(text).digest('hex');
@@ -20,7 +20,7 @@ const excludes = ['/backup/', '/workflow-maintenance/'];
 const snapshotDir = (root, id) => join(root, 'snapshots', machineHost, id);
 const stored = (root, id, name) => join(snapshotDir(root, id), 'data', fixture, name);
 const native = await vi.importActual('fs/promises');
-const nativeRsync = (await vi.importActual('./backup/rsync.js')).reconcileBackupFiles;
+const nativeRsync = await vi.importActual('./backup/rsync.js');
 const nativeSpawn = (await vi.importActual('../lib/childProcess.js')).spawn;
 const rsyncAvailable = spawnSync('rsync', ['--version']).error?.code !== 'ENOENT';
 let dest;
@@ -45,7 +45,9 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     vi.stubEnv('MEMORY_BACKEND', 'file');
     vi.stubEnv('PORTOS_RSYNC', 'rsync');
     spawn.mockImplementation(nativeSpawn);
-    reconcileBackupFiles.mockImplementation(nativeRsync);
+    copyBackupCredentials.mockImplementation(nativeRsync.copyBackupCredentials);
+    linkBackupFiles.mockImplementation(nativeRsync.linkBackupFiles);
+    reconcileBackupFiles.mockImplementation(nativeRsync.reconcileBackupFiles);
     fs.stat.mockImplementation(native.stat);
     dest = await native.mkdtemp(join(tmpdir(), 'portos-incremental-'));
     await native.mkdir(source(), { recursive: true });
@@ -53,6 +55,7 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
   afterEach(async () => {
     await authorityBodies.drain();
     vi.useRealTimers();
+    snapshotCutSeam.wrap = null;
     rmSync(source(), { recursive: true, force: true });
     if (dest) rmSync(dest, { recursive: true, force: true });
     vi.unstubAllEnvs();
@@ -64,8 +67,18 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     const first = await nextRun();
     expect(first.manifest).toMatchObject({ incremental: false, incrementalReason: 'no_eligible_reference' });
     const originalInode = await inode(stored(dest, first.snapshotId, 'sample.bin'));
+    spawn.mockClear();
+    snapshotCutSeam.wrap = async (acquire, ...args) => {
+      const invocations = spawn.mock.calls.map(([, argv]) => argv);
+      expect(invocations).toHaveLength(3);
+      expect(invocations[1].some(flag => flag.startsWith('--link-dest='))).toBe(true);
+      expect(invocations[2]).toContain('--exclude=*');
+      return acquire(...args);
+    };
     const second = await nextRun({ retentionCount: 1 });
-    const stats = { incremental: true, filesCopied: 0, filesLinked: 1, hashesReused: 1 };
+    snapshotCutSeam.wrap = null;
+    expect(spawn).toHaveBeenCalledTimes(3);
+    const stats = { incremental: true, filesCopied: 0, filesLinked: 1, hashesReused: 1, deltaFiles: 0 };
     expect(second).toMatchObject({ ...stats, prunedSnapshots: 1, manifest: stats });
     await expect(getState()).resolves.toMatchObject(stats);
     await expect(inode(stored(dest, second.snapshotId, 'sample.bin'))).resolves.toBe(originalInode);
@@ -136,19 +149,17 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     }
   });
 
-  authorityBodies.it('handles files deleted after reconciliation and restores with destination-only AppleDouble files', async () => {
+  authorityBodies.it('handles files deleted after bulk copy and restores with destination-only AppleDouble files', async () => {
     await put('media.txt', 'synthetic media');
     await put('removed.txt', 'present until after the delete pass');
     const lstat = vi.spyOn(fs, 'lstat').mockImplementation(native.lstat);
-    spawn.mockImplementation((bin, args, options) => {
+    spawn.mockImplementationOnce((bin, args, options) => {
       const proc = nativeSpawn(bin, args, options);
-      if (args.includes('--delete')) {
-        proc.once('close', code => {
-          if (code !== 0) return;
-          rmSync(join(source(), 'removed.txt'));
-          writeFileSync(join(args.at(-1), fixture, '._media.txt'), 'synthetic AppleDouble');
-        });
-      }
+      proc.once('close', code => {
+        if (code !== 0) return;
+        rmSync(join(source(), 'removed.txt'));
+        writeFileSync(join(args.at(-1), fixture, '._media.txt'), 'synthetic AppleDouble');
+      });
       return proc;
     });
 
@@ -157,6 +168,7 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     expect(lstat.mock.calls.some(([path]) => String(path).endsWith('._media.txt'))).toBe(false);
     expect(result.manifest.files).toHaveProperty([join(fixture, 'media.txt')], textHash('synthetic media'));
     expect(result.manifest.files).not.toHaveProperty([join(fixture, '._media.txt')]);
+    await expect(native.access(stored(dest, result.snapshotId, 'removed.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(native.access(stored(dest, result.snapshotId, '._media.txt'))).resolves.toBeUndefined();
     await put('media.txt', 'changed live fixture');
     await expect(restoreSnapshot(dest, result.snapshotId, { dryRun: false, subdirFilter: fixture }))
@@ -179,7 +191,7 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     await native.chmod(join(source(), 'mode'), 0o600);
     reconcileBackupFiles.mockImplementationOnce(async (...args) => {
       await expect(deleteSnapshot(dest, first.snapshotId)).rejects.toMatchObject({ code: 'SNAPSHOT_IN_USE' });
-      await nativeRsync(...args);
+      await nativeRsync.reconcileBackupFiles(...args);
       throw new Error('synthetic cut failure');
     });
     await expect(nextRun()).rejects.toThrow('synthetic cut failure');
@@ -199,6 +211,77 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     if (process.platform !== 'win32') expect((await native.stat(current('mode'))).mode & 0o777).toBe(0o600);
     if (process.platform !== 'win32') expect((await native.stat(prior('mode'))).mode & 0o777).toBe(0o644);
     await expect(native.readFile(prior('changed'), 'utf8')).resolves.toBe('before');
+  });
+
+  authorityBodies.it('reconciles changes made after linking and keeps the reference intact', async context => {
+    if (process.platform === 'win32') context.skip('Requires POSIX modes and file symlinks.');
+    const { withBackupAssetPublication } = await import('../lib/backupSnapshotBoundary.js');
+    vi.useRealTimers();
+    const stamp = new Date(Math.floor(Date.now() / 1000) * 1000);
+    await put('mode', 'mode bytes');
+    await put('private', 'original');
+    await native.chmod(join(source(), 'mode'), 0o644);
+    await put('rewrite', 'old', stamp);
+    await put('remove', 'removed');
+    await put('rename', 'renamed');
+    await native.mkdir(join(source(), 'dir-to-file'));
+    await put(join('dir-to-file', 'old'), 'old child');
+    await put('file-to-dir', 'old file');
+    await native.symlink('mode', join(source(), 'link'));
+    const first = await runBackup(dest, null, { excludePaths: excludes });
+    const reference = name => stored(dest, first.snapshotId, name);
+    const referenceInode = await inode(reference('mode'));
+    await put('private', 'private bytes');
+    await native.chmod(join(source(), 'private'), 0o644);
+    let privateInode;
+
+    snapshotCutSeam.wrap = async (acquire, ...args) => {
+      const [, argv] = spawn.mock.calls.find(([, flags]) => flags.some(flag => flag.startsWith('--link-dest=')));
+      const stage = argv.at(-1);
+      expect(await inode(join(stage, fixture, 'mode'))).toBe(referenceInode);
+      const privatePath = join(stage, fixture, 'private');
+      privateInode = await inode(privatePath);
+      await withBackupAssetPublication(async () => {
+        await native.chmod(join(source(), 'private'), 0o600);
+        await native.chmod(join(source(), 'mode'), 0o600);
+        await put('rewrite', 'new', stamp);
+        await native.unlink(join(source(), 'remove'));
+        await native.rename(join(source(), 'rename'), join(source(), 'renamed'));
+        await native.rm(join(source(), 'dir-to-file'), { recursive: true });
+        await put('dir-to-file', 'new file');
+        await native.unlink(join(source(), 'file-to-dir'));
+        await native.mkdir(join(source(), 'file-to-dir', 'new-tree'), { recursive: true });
+        await put(join('file-to-dir', 'new-tree', 'child'), 'new child');
+        await put(join('file-to-dir', 'new-tree', 'excluded'), 'ignored');
+        await native.unlink(join(source(), 'link'));
+        await native.symlink('rewrite', join(source(), 'link'));
+      });
+      return acquire(...args);
+    };
+    const second = await runBackup(dest, null, { excludePaths: [...excludes, `/${fixture}/file-to-dir/new-tree/excluded`] });
+    const current = name => stored(dest, second.snapshotId, name);
+
+    expect(second).toMatchObject({ status: 'ok', incremental: true, deltaFiles: expect.any(Number) });
+    expect(second.deltaFiles).toBeGreaterThan(0);
+    expect(second.manifest.deltaFiles).toBe(second.deltaFiles);
+    expect(await inode(current('mode'))).not.toBe(referenceInode);
+    expect(await inode(current('private'))).toBe(privateInode);
+    expect((await native.stat(current('private'))).mode & 0o777).toBe(0o600);
+    expect((await native.stat(current('mode'))).mode & 0o777).toBe(0o600);
+    expect((await native.stat(reference('mode'))).mode & 0o777).toBe(0o644);
+    await expect(native.readlink(current('link'))).resolves.toBe('rewrite');
+    await expect(native.readlink(reference('link'))).resolves.toBe('mode');
+    for (const [name, bytes] of Object.entries({
+      mode: 'mode bytes', rewrite: 'new', renamed: 'renamed', 'dir-to-file': 'new file', 'file-to-dir/new-tree/child': 'new child',
+    })) {
+      await expect(native.readFile(current(name), 'utf8')).resolves.toBe(bytes);
+    }
+    for (const name of ['remove', 'rename', 'file-to-dir/new-tree/excluded']) {
+      await expect(native.access(current(name))).rejects.toMatchObject({ code: 'ENOENT' });
+    }
+    for (const [path, digest] of Object.entries(first.manifest.files)) {
+      expect(textHash(await native.readFile(join(snapshotDir(dest, first.snapshotId), 'data', path)))).toBe(digest);
+    }
   });
 
   authorityBodies.it('serializes concurrent deletions of snapshots sharing the same inode', async () => {
@@ -247,7 +330,7 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
       const first = await nextRun();
       const path = (snapshotId, name) => join(snapshotDir(dest, snapshotId), 'data', name);
       const failed = new Error('synthetic transfer failure');
-      // Abort after the shared delta has landed, before the credential-only pass.
+      // Abort after linking, before the credential-only pass.
       spawn.mockImplementation((bin, args, options) => {
         if (args.includes('--exclude=*')) throw failed;
         return nativeSpawn(bin, args, options);
@@ -341,6 +424,32 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     await expect(native.readFile(stored(dest, next.snapshotId, 'was-dir'), 'utf8')).resolves.toBe('now-file');
     await expect(native.readFile(stored(dest, next.snapshotId, join('was-file', 'new-child')), 'utf8')).resolves.toBe('new');
     await expect(native.readFile(stored(dest, first.snapshotId, 'was-file'), 'utf8')).resolves.toBe('payload');
+  });
+
+  authorityBodies.it('rebuilds a private copy after type drift interrupts linking', async context => {
+    if (process.platform === 'win32') context.skip('Requires POSIX file modes.');
+    await put('stable', 'stable');
+    await native.chmod(join(source(), 'stable'), 0o644);
+    await put('swap', 'original file');
+    const first = await nextRun();
+    const reference = name => stored(dest, first.snapshotId, name);
+
+    linkBackupFiles.mockImplementationOnce(async (_src, snapshotData) => {
+      await native.link(reference('stable'), join(snapshotData, fixture, 'stable'));
+      await native.chmod(join(source(), 'stable'), 0o600);
+      await native.unlink(join(source(), 'swap'));
+      await native.mkdir(join(source(), 'swap'));
+      await put(join('swap', 'child'), 'replacement directory');
+      throw Object.assign(new Error('synthetic type drift'), { exitCode: 11 });
+    });
+    const second = await nextRun();
+    const current = name => stored(dest, second.snapshotId, name);
+    expect(second).toMatchObject({ status: 'ok', incremental: false, incrementalReason: 'reference_entry_changed_type' });
+    expect(await inode(current('stable'))).not.toBe(await inode(reference('stable')));
+    expect((await native.stat(reference('stable'))).mode & 0o777).toBe(0o644);
+    expect((await native.stat(current('stable'))).mode & 0o777).toBe(0o600);
+    await expect(native.readFile(reference('swap'), 'utf8')).resolves.toBe('original file');
+    await expect(native.readFile(current('swap/child'), 'utf8')).resolves.toBe('replacement directory');
   });
 
   authorityBodies.it('copies a directory replacing a reference symlink without importing its external target', async () => {
