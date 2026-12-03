@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MUSIC_VIDEO_PAGES, MUSIC_VIDEO_STAGES } from '../lib/musicVideoStages.js';
 
@@ -17,15 +17,14 @@ const json = (body) => new Response(JSON.stringify(body), { status: 200, headers
 // import, and `vi.doMock` after `vi.resetModules` re-arms it, so every test starts from a page
 // that has fetched nothing.
 let loaded;
-// How long a stage chunk takes to arrive. React holds a quick reveal back (~300ms) and commits
-// it with its parent, so only a slower one, like a real chunk on a slow link, shows the fallback.
-let chunkDelayMs;
+// Deep links hold the target chunk until the workspace shows the stage fallback.
+let stageImport;
 let MusicVideo;
 let router;
 beforeEach(async () => {
   vi.resetModules();
   loaded = new Set();
-  chunkDelayMs = 0;
+  stageImport = null;
   vi.doMock('../components/musicVideo/ProjectWorkspace.jsx', async (importOriginal) => {
     loaded.add('workspace');
     return importOriginal();
@@ -33,7 +32,7 @@ beforeEach(async () => {
   for (const [id, file] of Object.entries(STAGE_FILES)) {
     vi.doMock(`../components/musicVideo/stages/${file}.jsx`, async () => {
       loaded.add(id);
-      if (chunkDelayMs) await new Promise((resolve) => { setTimeout(resolve, chunkDelayMs); });
+      if (stageImport?.id === id) await stageImport.promise;
       return { default: () => <button type="button" id={`mv-anchor-${id}`} data-testid={`stage-${id}`} /> };
     });
   }
@@ -72,12 +71,27 @@ it('lists projects without fetching the workspace or any stage', async () => {
 });
 
 it.each(STAGE_IDS)('a deep link to %s fetches only that stage and lands on its anchor', async (id) => {
-  chunkDelayMs = 600;
+  // Evaluate the real workspace outside the DOM query budget. The page's lazy import
+  // still runs through the tracking mock, and its stage chunks remain unloaded.
+  await vi.importActual('../components/musicVideo/ProjectWorkspace.jsx');
+  const { promise, resolve } = Promise.withResolvers();
+  stageImport = { id, promise };
   renderAt(`/music-video/${PROJECT.id}/${id}#mv-anchor-${id}`);
+  try {
+    await screen.findByRole('status', { name: 'Loading step' });
+    expect(screen.queryByTestId(`stage-${id}`)).toBeNull();
+  } finally {
+    await act(async () => {
+      resolve();
+      await vi.dynamicImportSettled();
+    });
+  }
   const panel = await screen.findByTestId(`stage-${id}`);
   expect([...loaded].sort()).toEqual(['workspace', id].sort());
   // The anchor lives inside the lazily loaded panel, so landing has to wait for it to mount.
   await waitFor(() => expect(document.activeElement).toBe(panel));
+  // Drain auxiliary workspace imports that commit after the stage mounts.
+  await act(() => vi.dynamicImportSettled());
 });
 
 it('switching steps fetches and renders each stage on first open', async () => {
