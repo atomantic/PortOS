@@ -66,8 +66,11 @@ router.post('/queue/resolve', asyncHandler(async (req, res) => {
 // POST /api/review/queue/triage — persist a presentation-only decision after
 // the queue service re-reads the source and its current capabilities.
 router.post('/queue/triage', asyncHandler(async (req, res) => {
-  const { id, operation, snoozedUntil } = validateRequest(triageQueueSchema, req.body);
-  const result = await triageQueueItem(id, operation, snoozedUntil ? { snoozedUntil } : {});
+  const { id, operation, snoozedUntil, observed } = validateRequest(triageQueueSchema, req.body);
+  const result = await triageQueueItem(id, operation, {
+    ...(snoozedUntil ? { snoozedUntil } : {}),
+    ...(observed ? { observed } : {}),
+  });
   reviewService.reviewEvents.emit('queue:changed');
   res.json(result);
 }));

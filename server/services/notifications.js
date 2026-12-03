@@ -253,6 +253,26 @@ export async function removeByMetadata(field, value, filter = () => true) {
   });
 }
 
+/** Complete matching source obligations while keeping their event history. */
+export async function completeNotificationActions(matches) {
+  return withLock(async () => {
+    const data = await loadNotifications();
+    const completed = [];
+    const records = data.notifications.map(notification => {
+      if (notification.actionCompleted === true || !matches(notification)) return notification;
+      const next = { ...notification, read: true, actionCompleted: true };
+      completed.push(next);
+      return next;
+    });
+    if (completed.length > 0) {
+      await saveNotifications({ ...data, notifications: records });
+      for (const notification of completed) notificationEvents.emit('updated', notification);
+      notificationEvents.emit('count-changed', await getUnreadCount());
+    }
+    return completed;
+  });
+}
+
 /** Update a standing alert in place and surface its new text as unread. */
 export async function updateNotificationDetails(id, { description, link }) {
   return withLock(async () => {

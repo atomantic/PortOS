@@ -37,13 +37,14 @@ export const resolveReviewQueueItem = (id, { operation, rating, comment, ...opti
   ...options
 }).then(actionChanged);
 // Persist a presentation-only queue decision. The server re-reads the source
-// row, so the client supplies only the row id and the selected operation/time.
-export const triageReviewQueueItem = (id, { operation, snoozedUntil, ...options } = {}) => request('/review/queue/triage', {
+// row and checks the revision the user saw before marking that occurrence done.
+export const triageReviewQueueItem = (id, { operation, snoozedUntil, observed, ...options } = {}) => request('/review/queue/triage', {
   method: 'POST',
   body: JSON.stringify({
     id,
     operation,
     ...(snoozedUntil ? { snoozedUntil } : {}),
+    ...(observed ? { observed } : {}),
   }),
   ...options
 }).then(actionChanged);

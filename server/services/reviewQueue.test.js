@@ -18,7 +18,7 @@ const backup = { getState: vi.fn(), saveState: vi.fn() };
 const settingsMock = { getSettings: vi.fn() };
 const storedItems = vi.fn();
 const reviewService = { reviewEvents: { emit: vi.fn() }, getItems: vi.fn(), dismissByReferenceId: vi.fn(), dismissItem: vi.fn(), resolveStoredItem: vi.fn(), completeItem: vi.fn(), reopenItem: vi.fn() };
-const notifications = { getNotifications: vi.fn(), removeNotification: vi.fn(), removeByMetadata: vi.fn() };
+const notifications = { completeNotificationActions: vi.fn(), markAsRead: vi.fn(), getNotifications: vi.fn(), removeNotification: vi.fn(), removeByMetadata: vi.fn() };
 const memoryService = { approveMemory: vi.fn(), rejectMemory: vi.fn() };
 vi.mock('./memory/memory.js', () => memoryService);
 // Mocked so the meta-field / buildQueue cases don't pull the brain/cos/identity
@@ -135,6 +135,8 @@ function resetEmpty() {
   reviewService.reopenItem.mockResolvedValue({ id: 'todo-1', status: 'pending' });
   notifications.getNotifications.mockResolvedValue([]);
   notifications.removeNotification.mockResolvedValue({ success: true });
+  notifications.completeNotificationActions.mockImplementation(async (matches) =>
+    (await notifications.getNotifications()).filter(matches));
   identity.getGoals.mockResolvedValue({ goals: [] });
   stackerNews.listPendingReviewActions.mockResolvedValue([]);
   x.listPendingReviewActions.mockResolvedValue([]);
@@ -196,6 +198,41 @@ describe('reviewQueue.buildQueue', () => {
 
     notifications.getNotifications.mockResolvedValue(notices.slice(-1));
     expect((await readQueueResponse()).totalsBySource['music-video']).toBe(0);
+  });
+
+  it('marks a music-video alert done without approving the run, then shows a later alert', async () => {
+    const notice = {
+      id: 'notice-1',
+      type: 'music_video_attention',
+      title: 'Music video needs you',
+      timestamp: '2026-09-20T10:00:00.000Z',
+      link: '/music-video/example/produce',
+      metadata: { projectId: 'example', runId: 'run-1', status: 'blocked', source: 'production' },
+    };
+    notifications.getNotifications.mockResolvedValue([notice]);
+    const [item] = (await readQueueResponse()).items;
+    expect(item.triageOperations).toContainEqual({ id: 'mark-done', label: 'Mark done', available: true });
+
+    const decide = observed => request(app).post('/api/review/queue/triage')
+      .send({ id: item.id, operation: 'mark-done', observed });
+
+    expect((await decide({ occurrence: null, revision: 'stale' })).status).toBe(409);
+    expect(reviewQueueTriageStore.upsertReviewQueueTriage).not.toHaveBeenCalled();
+    expect(notifications.markAsRead).not.toHaveBeenCalled();
+
+    reviewQueueTriageStore.upsertReviewQueueTriage.mockImplementationOnce(async (entry) => {
+      reviewQueueTriageStore.listReviewQueueTriage.mockResolvedValue([entry]);
+    });
+    expect((await decide({ occurrence: item.occurrence, revision: item.revision })).status).toBe(200);
+    expect(notifications.markAsRead).toHaveBeenCalledWith('notice-1');
+    expect(notifications.removeNotification).not.toHaveBeenCalled();
+    expect(reviewService.resolveStoredItem).not.toHaveBeenCalled();
+    expect((await readQueueResponse()).items).toEqual([]);
+
+    notifications.getNotifications.mockResolvedValue([
+      { ...notice, id: 'notice-2', timestamp: '2026-09-20T11:00:00.000Z' },
+    ]);
+    expect((await readQueueResponse()).items).toHaveLength(1);
   });
 
   it('serves global and app-scoped parks and isolates a failed schedule read', async () => {
@@ -306,7 +343,7 @@ describe('reviewQueue.buildQueue', () => {
     runtimeUpdateReview.getRuntimeUpdateReviewSnapshot.mockReturnValue({ items: [{ ...alert, revision: 'security:v26.14.0' }], incomplete: false });
     const newer = (await buildQueue()).items.find((item) => item.source === 'updates');
     expect(applyQueueTriage([newer], [snooze], new Date('2026-10-31'))).toHaveLength(1);
-    expect(newer.triageOperations.map((operation) => operation.id)).toEqual(['snooze']);
+    expect(newer.triageOperations.map((operation) => operation.id)).toEqual(['snooze', 'mark-done']);
   });
 
   it('allows dismissing a harness update without claiming installation and resurfaces a new version', async () => {
@@ -1887,8 +1924,9 @@ describe('reviewQueue.resolveQueueItem', () => {
 
     await expect(resolveQueueItem('plan:agent-1', 'complete')).resolves.toMatchObject({ resolved: true });
 
-    expect(notifications.removeNotification).toHaveBeenCalledTimes(1);
-    expect(notifications.removeNotification).toHaveBeenCalledWith('plan-notification');
+    const [matches] = notifications.completeNotificationActions.mock.lastCall;
+    expect(matches({ type: 'plan_question', metadata: { agentId: 'agent-1' } })).toBe(true);
+    expect(matches({ type: 'plan_question', metadata: { agentId: 'other-agent' } })).toBe(false);
   });
 
   it('resolves an autopilot-paused hold keyed on its compound seriesId:runId reference', async () => {
@@ -1900,7 +1938,7 @@ describe('reviewQueue.resolveQueueItem', () => {
     await resolveQueueItem('autopilot:series-1:run-1', 'complete');
 
     expect(reviewService.dismissByReferenceId).toHaveBeenCalledWith('series-1:run-1');
-    expect(notifications.removeNotification).toHaveBeenCalledWith('pause-notification');
+    expect(notifications.completeNotificationActions).toHaveBeenCalledOnce();
   });
 
   it('resolves a content-review hold from its stored review item', async () => {

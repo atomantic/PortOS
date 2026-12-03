@@ -163,12 +163,23 @@ function queueItemSupportsTriage(item) {
   return true;
 }
 
+function canMarkNotificationDone(item) {
+  if (!queueItemSupportsTriage(item) || item.isRecommendation === true) return false;
+  // Use the owning completion action when it exists. Approval is not completion.
+  return !item.operations?.some(({ id, available }) => available !== false && id === 'complete')
+    && !['Done', 'Mark seen'].includes(item.action)
+    && !item.githubNotification;
+}
+
 function triageOperationsFor(item, { snoozed = false } = {}) {
   if (!queueItemSupportsTriage(item)) return [];
   return [
     snoozed
       ? { id: 'unsnooze', label: 'Unsnooze', available: true }
       : { id: 'snooze', label: 'Snooze', available: true },
+    ...(canMarkNotificationDone(item)
+      ? [{ id: 'mark-done', label: 'Mark done', available: true }]
+      : []),
     ...(item.isRecommendation === true
       ? [{ id: 'dismiss', label: 'Dismiss', available: true }]
       : []),
@@ -200,7 +211,7 @@ export function applyQueueTriage(items, entries = [], now = new Date(), { includ
     }));
     const snoozedUntilMs = state.snoozedUntil ? Date.parse(state.snoozedUntil) : NaN;
     const snoozed = Number.isFinite(snoozedUntilMs) && snoozedUntilMs > currentTime;
-    const dismissed = state.dismissed && item.isRecommendation === true;
+    const dismissed = state.dismissed && (item.isRecommendation === true || canMarkNotificationDone(item));
     if (dismissed || (includeSnoozed ? !snoozed : snoozed)) return [];
     return [{
       ...item,
@@ -338,7 +349,7 @@ async function readTriageTarget(queueItemId, source, now) {
     }
     throw new ServerError(`Review queue item not found: ${queueItemId}`, { status: 404, code: 'NOT_FOUND' });
   }
-  return { item, identity: queueActionIdentity(item) };
+  return { item, identity: queueActionIdentity(item), canMarkDone: canMarkNotificationDone(item) };
 }
 
 export async function triageQueueItem(queueItemId, operation, input = {}, { now } = {}) {

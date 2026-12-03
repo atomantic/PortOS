@@ -15,11 +15,12 @@ vi.mock('./apiCore.js', () => ({
 let request;
 let getReviewQueue;
 let resolveReviewQueueItem;
+let triageReviewQueueItem;
 
 beforeEach(async () => {
   vi.resetModules();
   ({ request } = await import('./apiCore.js'));
-  ({ getReviewQueue, resolveReviewQueueItem } = await import('./apiReview.js'));
+  ({ getReviewQueue, resolveReviewQueueItem, triageReviewQueueItem } = await import('./apiReview.js'));
   request.mockReset();
 });
 
@@ -75,6 +76,18 @@ describe('resolveReviewQueueItem', () => {
         id: 'feedback:agent-1', operation: 'rate', rating: 'negative', comment: 'Needs a follow-up',
       }),
       silent: true,
+    });
+  });
+});
+
+describe('triageReviewQueueItem', () => {
+  it('sends the observed occurrence and revision in the mark-done request', async () => {
+    request.mockResolvedValue({ triaged: true });
+    const id = 'music-video:example:run';
+    const observed = { occurrence: null, revision: '2026-09-20T10:00:00.000Z' };
+    await triageReviewQueueItem(id, { operation: 'mark-done', observed, silent: true });
+    expect(request).toHaveBeenCalledWith('/review/queue/triage', {
+      method: 'POST', body: JSON.stringify({ id, operation: 'mark-done', observed }), silent: true,
     });
   });
 });

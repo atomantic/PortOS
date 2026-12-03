@@ -78,13 +78,10 @@ async function resolveThreadAction(id, status) {
 async function resolveNotificationHold(actionSource, sourceRef) {
   if (!sourceRef) return [];
   const { notificationReference } = await import('./reviewActionAdapters.js');
-  const records = await notifications.getNotifications({ includeHidden: true });
-  const matches = (Array.isArray(records) ? records : []).filter((notification) => {
+  return notifications.completeNotificationActions(notification => {
     const policy = NOTIFICATION_ACTION_POLICY[notification.type];
     return policy?.actionSource === actionSource && notificationReference(notification, policy) === sourceRef;
   });
-  await Promise.all(matches.map((notification) => notifications.removeNotification(notification.id)));
-  return matches;
 }
 
 /**
@@ -191,7 +188,7 @@ export async function resolveQueueItem(queueItemId, operation = 'resolve', input
   return { source, id: queueItemId, resolved: true };
 }
 
-const REVIEW_QUEUE_TRIAGE_OPERATIONS = new Set(['snooze', 'unsnooze', 'dismiss']);
+const REVIEW_QUEUE_TRIAGE_OPERATIONS = new Set(['snooze', 'unsnooze', 'dismiss', 'mark-done']);
 
 function queueSourceAndRawId(queueItemId) {
   const value = String(queueItemId || '');
@@ -265,7 +262,16 @@ export async function mutateQueueTriage(readTriageTarget, queueItemId, operation
   }
 
   const { source } = queueSourceAndRawId(queueItemId);
-  const { item, identity } = await readTriageTarget(queueItemId, source, now);
+  const { item, identity, canMarkDone } = await readTriageTarget(queueItemId, source, now);
+  if (operation === 'mark-done') {
+    if (!canMarkDone) {
+      throw new ServerError('Use the completion action for this item', { status: 400, code: 'CAPABILITY_UNAVAILABLE' });
+    }
+    const observed = input?.observed;
+    if (!observed || observed.occurrence !== identity.occurrence || observed.revision !== identity.revision) {
+      throw new ServerError('This notification changed. Refresh Actions before marking it done.', { status: 409, code: 'CONFLICT' });
+    }
+  }
   if (operation === 'dismiss' && item.isRecommendation !== true) {
     throw new ServerError('Only optional recommendations can be dismissed from the queue', {
       status: 400,
@@ -287,7 +293,15 @@ export async function mutateQueueTriage(readTriageTarget, queueItemId, operation
 
   if (operation === 'snooze') next.snoozedUntil = snoozedUntil;
   if (operation === 'unsnooze') next.snoozedUntil = null;
-  if (operation === 'dismiss') next.dismissed = true;
+  if (operation === 'dismiss' || operation === 'mark-done') {
+    next.dismissed = true;
+    next.snoozedUntil = null;
+  }
+  // The event in the bell is separate from the Actions projection. Keep it as
+  // read history without treating read state as completion of the obligation.
+  if (operation === 'mark-done' && item.meta?.notificationId) {
+    await notifications.markAsRead(item.meta.notificationId);
+  }
 
   if (!next.snoozedUntil && !next.dismissed && next.deliveryGeneration === 0) {
     await reviewQueueTriageStore.removeReviewQueueTriage(next);
