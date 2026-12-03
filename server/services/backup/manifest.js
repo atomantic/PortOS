@@ -24,13 +24,31 @@ function manifestPath(entry, pathStyle) {
 
 export const isNativeManifestPath = entry => manifestPath(entry, NATIVE_MANIFEST_PATH_STYLE) !== null;
 
-async function resolveLegacyManifestPath(entry, srcDir) {
+// Check each parent once, from the root down. An lstat of a deeper path would
+// otherwise resolve an earlier link before we could detect it.
+function snapshotLinkAncestor(srcDir) {
+  const directories = new Map();
+  async function find(name) {
+    const end = name.lastIndexOf('/');
+    if (end === -1) return null;
+    const parent = name.slice(0, end);
+    if (!directories.has(parent)) {
+      const ancestor = await find(parent);
+      const info = ancestor ? null : await lstat(join(srcDir, parent)).catch(() => null);
+      directories.set(parent, ancestor ?? (info?.isSymbolicLink() ? parent : null));
+    }
+    return directories.get(parent);
+  }
+  return find;
+}
+
+async function resolveLegacyManifestPath(entry, srcDir, linkAncestor) {
   if (NATIVE_MANIFEST_PATH_STYLE === 'win32') return manifestPath(entry, 'win32');
 
   // Untagged snapshots used the writer's native separators. On POSIX, a
   // literal name wins even when both spellings exist.
   const literal = manifestPath(entry, 'posix');
-  if (!literal) return null;
+  if (!literal || await linkAncestor(literal)) return literal;
   const exists = await lstat(join(srcDir, literal)).then(() => true, error => error.code !== 'ENOENT' && error.code !== 'ENOTDIR');
   return exists ? literal : manifestPath(entry, 'win32');
 }
@@ -48,7 +66,8 @@ export async function manifestDataEntries(manifest, srcDir, subdirFilter, isSkip
 
   const files = Object.entries(manifest.files);
   if (manifest.fileCount !== files.length) return null;
-  const selected = [];
+  const candidates = [];
+  const linkAncestor = snapshotLinkAncestor(srcDir);
   const dataPaths = new Map();
   const fileKind = links === undefined ? 'legacy-file' : 'file';
   for (const [kind, entries] of [[fileKind, files], ['link', Object.entries(links ?? {})]]) {
@@ -56,7 +75,7 @@ export async function manifestDataEntries(manifest, srcDir, subdirFilter, isSkip
       if (typeof expectedHash !== 'string' || !SHA256_PATTERN.test(expectedHash)) return null;
       if (kind !== 'link' && entry === DUMP_KEY) continue;
       const name = pathStyle === undefined && entry.includes('\\')
-        ? await resolveLegacyManifestPath(entry, srcDir)
+        ? await resolveLegacyManifestPath(entry, srcDir, linkAncestor)
         : manifestPath(entry, pathStyle);
       if (!name || dataPaths.has(name)) return null;
       dataPaths.set(name, kind);
@@ -64,10 +83,23 @@ export async function manifestDataEntries(manifest, srcDir, subdirFilter, isSkip
       // Keep skipped paths in the inventory while excluding their digests.
       if (isSkippedPath(name) || isOsMetadataFile(name.split('/').at(-1))) continue;
       if (!subdirFilter || name === subdirFilter || name.startsWith(subdirFilter + '/')) {
-        selected.push({ name, filePath: join(srcDir, name), expectedHash, kind });
+        candidates.push({ name, filePath: join(srcDir, name), expectedHash, kind });
       }
     }
   }
 
-  return { selected, dataPaths, tracksLinks: links !== undefined };
+  const selected = [];
+  let skippedLinkDescendants = 0;
+  for (const candidate of candidates) {
+    const ancestor = await linkAncestor(candidate.name);
+    // Old writers emitted phantom entries through links. For manifests with
+    // link tracking, the link itself must still be recorded and verified.
+    if (ancestor && (links === undefined || dataPaths.get(ancestor) === 'link')) {
+      dataPaths.delete(candidate.name);
+      skippedLinkDescendants++;
+    } else {
+      selected.push(candidate);
+    }
+  }
+  return { selected, dataPaths, tracksLinks: links !== undefined, skippedLinkDescendants };
 }

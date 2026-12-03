@@ -51,8 +51,9 @@
  */
 
 import { parse } from '@babel/parser';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join, posix, sep } from 'node:path';
+import { treeEntryPath, walkTreeSync } from './walkTree.js';
+import { readFileSync } from 'node:fs';
+import { join, posix, relative, sep } from 'node:path';
 import { escapeRegExp } from './textUtils.js';
 
 /** The reference pass reads every non-test source file under here. */
@@ -563,10 +564,15 @@ function resolveForwardedParameter(source, siteIndex, name, context) {
 const lineOf = (source, index) => source.slice(0, index).split('\n').length;
 
 /** Every non-test `.js`/`.jsx` under client/src, relative to it. */
-const listClientSourceFiles = (repoRoot) => readdirSync(join(repoRoot, CLIENT_SRC_DIR), { recursive: true })
-  .map((file) => file.split(sep).join('/'))
-  .filter((file) => CLIENT_SOURCE_FILE.test(file) && !CLIENT_TEST_FILE.test(file))
-  .sort();
+const listClientSourceFiles = (repoRoot) => {
+  const root = join(repoRoot, CLIENT_SRC_DIR);
+  // Only physical source files under client/src form the API inventory.
+  return walkTreeSync(root)
+    .filter(entry => entry.isFile())
+    .map(entry => relative(root, treeEntryPath(entry)).split(sep).join('/'))
+    .filter(file => CLIENT_SOURCE_FILE.test(file) && !CLIENT_TEST_FILE.test(file))
+    .sort();
+};
 
 /**
  * Find local wrapper declarations with no production import, re-export or

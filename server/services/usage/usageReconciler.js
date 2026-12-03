@@ -1,3 +1,4 @@
+import { walkTree } from '../../lib/walkTree.js';
 import { assertCodexInventoryComplete, codexSessionClaimKey, codexSpeedRepairId, readCodexAccountingSources, resolveCodexBoundary } from '../codexUsageSources.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
@@ -446,7 +447,8 @@ async function readClaudeSessions({ home, workspacePath, from, to, fold, claim, 
   // Recursive: Claude Code writes each subagent's turns to
   // `<session>/subagents/agent-*.jsonl`, not into the parent transcript, and
   // those sidechains carry most of a delegating run's output tokens.
-  const entries = await readdir(projectDir, { recursive: true, withFileTypes: true }).catch(() => []);
+  // Keep transcript discovery inside the project tree.
+  const entries = await walkTree(projectDir).catch(() => []);
   for (const entry of entries) {
     if (!entry.isFile() || !entry.name.endsWith('.jsonl')) continue;
     const path = join(entry.parentPath ?? entry.path, entry.name);

@@ -11,9 +11,10 @@
  * directory events and dynamic add/unwatch.
  */
 
+import { walkTree } from './walkTree.js';
 import { EventEmitter } from 'node:events';
 import { watch as fsWatch } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
 const DEFAULT_WRITE_FINISH = { stabilityThreshold: 300, pollInterval: 100 };
@@ -29,7 +30,8 @@ const statOrNull = async (path) => {
 
 // Files under a directory, best-effort: a missing or unreadable dir seeds nothing.
 async function listFiles(dir) {
-  const entries = await readdir(dir, { recursive: true, withFileTypes: true }).catch(() => []);
+  // Seed watches from real files inside the tree.
+  const entries = await walkTree(dir).catch(() => []);
   return entries.filter(e => e.isFile()).map(e => join(e.parentPath ?? e.path, e.name));
 }
 

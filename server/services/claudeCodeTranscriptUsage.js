@@ -1,5 +1,6 @@
+import { walkTree } from '../lib/walkTree.js';
 import { createReadStream } from 'fs';
-import { readdir, stat } from 'fs/promises';
+import { stat } from 'fs/promises';
 import { homedir } from 'os';
 import { join } from 'path';
 import { createInterface } from 'readline';
@@ -48,7 +49,8 @@ const projectsRoot = () => join(process.env.CLAUDE_CONFIG_DIR || join(homedir(),
 const zeroCounts = () => Object.fromEntries(FIELDS.map((f) => [f, 0]));
 
 async function listTranscripts(root, fromMs) {
-  const entries = await readdir(root, { recursive: true, withFileTypes: true }).catch(() => []);
+  // Read transcripts stored in the project tree, without following linked directories.
+  const entries = await walkTree(root).catch(() => []);
   const paths = entries
     .filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl'))
     .map((entry) => join(entry.parentPath ?? entry.path, entry.name));

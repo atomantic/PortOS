@@ -574,6 +574,39 @@ describe('restoreSnapshot manifest verification', () => {
     });
   });
 
+  it.skipIf(process.platform === 'win32').each([false, true])(
+    'verifies full and scoped restores with a linked directory (historical descendants: %s)',
+    async historical => {
+      const external = joinPath(tmpRoot, 'external');
+      await realFs.mkdir(external);
+      const outside = joinPath(external, 'outside.txt');
+      await realFs.writeFile(outside, 'original external bytes');
+      const fileHash = await writeSnapshotFile('example/inside.txt', 'snapshot bytes');
+      await realFs.symlink(external, joinPath(snapshotDataDir, 'example/alias'), 'dir');
+      const { sha256Text } = await import('../lib/fileUtils.js');
+      const files = { 'example/inside.txt': fileHash };
+      if (historical) files['example/alias/outside.txt'] = sha256Text('original external bytes');
+      await realFs.writeFile(joinPath(snapshotDir, 'manifest.json'), JSON.stringify({
+        generatedAt: '2026-01-01T00:00:00Z', pathStyle: 'posix', fileCount: Object.keys(files).length,
+        files, links: { 'example/alias': sha256Text(external) },
+      }));
+      await realFs.writeFile(outside, 'changed external bytes');
+      for (const subdirFilter of [undefined, 'example']) {
+        await expect(finishRestore({ dryRun: true, subdirFilter })).resolves.toMatchObject({
+          verification: { status: 'verified', checkedFiles: 2 },
+        });
+        spawn.mockReset();
+      }
+      spawn.mockImplementation((...args) => spawnChild(...args));
+      await expect(restoreSnapshot(tmpRoot, 'snap-1', { dryRun: false, subdirFilter: 'example' })).resolves.toMatchObject({
+        verification: { status: 'verified', checkedFiles: 2 },
+      });
+      await expect(realFs.readFile(joinPath(PATHS.data, 'example/inside.txt'), 'utf8')).resolves.toBe('snapshot bytes');
+      await expect(realFs.readlink(joinPath(PATHS.data, 'example/alias'))).resolves.toBe(external);
+      await expect(realFs.readFile(outside, 'utf8')).resolves.toBe('changed external bytes');
+    },
+  );
+
   it('restores differing bytes when size and mtime match through real rsync', async context => {
     // Windows CI does not provision MSYS rsync. Unix coverage remains mandatory;
     // installed Windows rsync errors still fail this test rather than being hidden.

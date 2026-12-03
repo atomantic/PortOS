@@ -252,6 +252,23 @@ describe('snapshot restore rehearsal', () => {
     });
   });
 
+  it.skipIf(process.platform === 'win32')('rehearses historical manifests after bytes under a directory link change', async () => {
+    const external = join(root, 'external');
+    await mkdir(external);
+    const outside = join(external, 'outside.txt');
+    await writeFile(outside, 'changed external bytes');
+    await symlink(external, join(data, 'alias'), 'dir');
+    const manifestPath = join(snapshot, 'manifest.json');
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+    manifest.files['alias/outside.txt'] = sha('original external bytes');
+    await writeFile(manifestPath, JSON.stringify({
+      ...manifest, fileCount: manifest.fileCount + 1, pathStyle: 'posix', links: { alias: sha(external) },
+    }));
+    await expect(start().completion).resolves.toMatchObject({
+      status: 'passed', totalManifestFiles: 3, sampledCount: 3, checks: { manifest: 'passed', assetSample: 'passed' },
+    });
+  });
+
   it.skipIf(process.platform === 'win32')('refuses a sampled symlink that would read outside the archive', async () => {
     await rm(join(data, 'asset-00.txt'));
     await symlink(join(mocks.liveData, 'restore-marker.json'), join(data, 'asset-00.txt'));

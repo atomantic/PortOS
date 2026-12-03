@@ -5,8 +5,8 @@
  * `checkFabrication` backstops by scanning the scratch dir for leftover scripts.
  */
 
-import { readdir } from 'fs/promises';
-import { extname } from 'path';
+import { treeEntryPath, walkTree } from '../../lib/walkTree.js';
+import { extname, relative } from 'path';
 
 // Source/markup extensions an agent would write to draw an image; narrow so CLI logs/JSON don't trip.
 const CODE_EXTENSIONS = new Set([
@@ -45,15 +45,14 @@ export const noFabricationClause = (toolName, { subagent } = {}) => {
 export async function checkFabrication(scratchDir, toolName) {
   // A failed scan is not a clean scan, but this is only a backstop: fail open (loudly)
   // rather than discard a render the user already spent quota on. ENOENT is a clean answer.
-  const paths = await readdir(scratchDir, { recursive: true }).catch((err) => {
+  // Inspect names inside the scratch tree, including link names.
+  const entries = await walkTree(scratchDir).catch((err) => {
     if (err?.code !== 'ENOENT') {
       console.error(`⚠️ Fabrication scan failed for ${toolName} (${err?.code || err?.message}) — accepting the render unchecked`);
     }
     return [];
   });
-  // Split on both separators: the directory rule must not depend on which one recursive
-  // readdir emits per platform.
-  const residue = paths.filter((rel) =>
+  const residue = entries.map(entry => relative(scratchDir, treeEntryPath(entry))).filter((rel) =>
     rel.split(/[\\/]/).some((segment) => CODE_DIRS.has(segment))
     || CODE_EXTENSIONS.has(extname(rel).toLowerCase()));
   if (!residue.length) return null;

@@ -18,8 +18,9 @@
  * kickoff re-attaches to the running one.
  */
 
+import { walkTree } from '../../lib/walkTree.js';
 import { randomUUID } from 'crypto';
-import { mkdtemp, readdir, rm } from 'fs/promises';
+import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
@@ -59,7 +60,8 @@ async function defaultCudaAvailable() {
 }
 
 async function findVocals(dir) {
-  const entries = await readdir(dir, { withFileTypes: true, recursive: true }).catch(() => []);
+  // Find the generated stem inside the output tree.
+  const entries = await walkTree(dir).catch(() => []);
   const hit = entries.find((entry) => entry.isFile() && entry.name === 'vocals.wav');
   return hit ? join(hit.parentPath ?? hit.path, hit.name) : null;
 }

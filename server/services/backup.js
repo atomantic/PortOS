@@ -13,10 +13,11 @@
  * importing this module; submodules never import it.
  */
 
+import { walkTree } from '../lib/walkTree.js';
 import { emitToOperatorsOn } from './socketIo.js';
 import { dashboardEvents } from './dashboardEvents.js';
 import { spawn } from '../lib/childProcess.js';
-import { access, lstat, mkdir, readdir, readFile, stat, unlink, writeFile } from 'fs/promises';
+import { access, lstat, mkdir, readFile, stat, unlink, writeFile } from 'fs/promises';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, relative } from 'path';
 import { PATHS, ensureDir, readJSONFile, atomicWrite, sha256File } from '../lib/fileUtils.js';
@@ -620,7 +621,7 @@ async function runPostgresDump(outputPath, snapshotId) {
  * @param {{ destPath: string, key: string }} [options.snapshotIndex] - Inventory identity for a managed snapshot
  */
 export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath = null, { allowMissingDump = false, assetConsistency, cutMs, deltaFiles, exclusions, startedAt, reference, incrementalReason, pgResult, fileOnly, snapshotIndex, directoryCapture } = {}) {
-  const entries = await readdir(snapshotDataDir, { recursive: true, withFileTypes: true })
+  const entries = await walkTree(snapshotDataDir)
     .catch(err => { throw backupFilesystemFailure('manifest data readdir', err); });
   const files = Object.create(null);
   const links = Object.create(null);

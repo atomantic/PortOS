@@ -8,6 +8,7 @@
  * deliberately not the same as `[]` (read, and empty).
  */
 
+import { walkTree } from './walkTree.js';
 import { lstat, readdir, readFile, stat } from 'fs/promises';
 import { homedir, totalmem } from 'os';
 import { join } from 'path';
@@ -105,7 +106,7 @@ export async function isServableCheckpoint(dir, { ignoreIncomplete = false } = {
 // Follow the checkpoint link and linked weight files (Hub snapshots store
 // their shards as links), but do not walk linked subdirectories.
 async function checkpointSize(dir) {
-  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  const entries = await walkTree(dir);
   let bytes = 0;
   for (const entry of entries) {
     if (!entry.isFile() && !entry.isSymbolicLink()) continue;
