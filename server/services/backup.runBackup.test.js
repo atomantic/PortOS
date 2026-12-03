@@ -480,13 +480,13 @@ describe('runBackup lifecycle', () => {
     });
     const hashing = Promise.withResolvers();
     const finishHashing = Promise.withResolvers();
-    let dumpClosed = false;
-    fs.readdir.mockImplementation(async (path, options) => {
-      if (dumpClosed && path.startsWith(destRoot) && options?.recursive) {
+    let manifestInput;
+    fs.readFile.mockImplementation(async (path, options) => {
+      if (path === manifestInput) {
         hashing.resolve();
         await finishHashing.promise;
       }
-      return fsp.readdir(path, options);
+      return fsp.readFile(path, options);
     });
 
     const started = performance.now();
@@ -524,7 +524,7 @@ describe('runBackup lifecycle', () => {
     const snapshotDir = await findSnapshotDir();
     const snapshotData = joinPath(snapshotDir, 'data', 'delta-example');
     await fsp.writeFile(joinPath(snapshotDir, 'portos-db.sql'), COMPLETE_DUMP);
-    dumpClosed = true;
+    manifestInput = joinPath(snapshotData, capturedRow);
     dump.emit('close', 0);
 
     await hashing.promise;

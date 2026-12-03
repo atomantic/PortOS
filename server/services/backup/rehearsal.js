@@ -83,6 +83,9 @@ async function readManifest(snapshotDir, dataDir, report, signal) {
     const manifest = JSON.parse(await file.readFile({ encoding: 'utf8', signal }));
     const entries = await manifestDataEntries(manifest, dataDir, null, () => false);
     if (!entries) failure('manifest_invalid');
+    if (entries.skippedLinkDescendants) {
+      console.log(`ℹ️ Backup rehearsal skipped ${entries.skippedLinkDescendants} historical manifest entries under symbolic links`);
+    }
     report.totalManifestFiles = entries.dataPaths.size;
     const exclusions = snapshotExclusionsSchema.safeParse(manifest.exclusions);
     if (exclusions.success) Object.assign(report, exclusions.data);

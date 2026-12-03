@@ -1493,6 +1493,30 @@ describe('generateManifest', () => {
     expect(Object.keys(manifest.files)).toEqual(['example.txt']);
   });
 
+  it.skipIf(process.platform === 'win32')('records external and cyclic directory links as leaf entries', async () => {
+    const fsp = await vi.importActual('fs/promises');
+    const { sha256Text } = await import('../lib/fileUtils.js');
+    const dataDir = joinPath(tmpRoot, 'data');
+    const external = joinPath(tmpRoot, 'external');
+    const alias = joinPath(dataDir, 'alias');
+    await fsp.mkdir(dataDir);
+    await fsp.mkdir(external);
+    await fsp.writeFile(joinPath(external, 'outside.txt'), 'outside bytes');
+    await fsp.symlink(external, alias, 'dir');
+    await fsp.symlink('.', joinPath(dataDir, 'loop'), 'dir');
+    const readFile = vi.spyOn(fs, 'readFile').mockImplementation((path, ...args) => {
+      if (path === joinPath(alias, 'outside.txt') || path === joinPath(external, 'outside.txt')) {
+        throw new Error('Outside backup scope');
+      }
+      return fsp.readFile(path, ...args);
+    });
+    const { generateManifest } = await import('./backup.js');
+    const manifest = await generateManifest(dataDir, joinPath(tmpRoot, 'manifest.json'));
+    expect(manifest.files).toEqual({});
+    expect(manifest.links).toEqual({ alias: sha256Text(external), loop: sha256Text('.') });
+    expect(readFile).not.toHaveBeenCalled();
+  });
+
   it('records no OS metadata files in a new manifest', async () => {
     const fsp = await vi.importActual('fs/promises');
     const dataDir = joinPath(tmpRoot, 'data');

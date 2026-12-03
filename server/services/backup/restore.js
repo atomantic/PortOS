@@ -4,7 +4,8 @@
  * rsync transfer and post-restore reconciliation.
  */
 
-import { lstat, readdir, realpath, rename, stat } from 'fs/promises';
+import { walkTree } from '../../lib/walkTree.js';
+import { lstat, realpath, rename, stat } from 'fs/promises';
 import { basename, dirname, join, isAbsolute } from 'path';
 import { PATHS, readJSONFileStrict, safeJSONParse, sha256File, sha256Text } from '../../lib/fileUtils.js';
 import { acquireBackupSnapshotCut } from '../../lib/backupSnapshotBoundary.js';
@@ -191,7 +192,7 @@ async function snapshotScopeInventory(srcDir, subdirFilter, isSkippedPath, track
   }
 
   const candidates = scopeInfo.isDirectory()
-    ? (await readdir(scopePath, { recursive: true, withFileTypes: true }))
+    ? (await walkTree(scopePath))
       .filter(entry => entry.isFile() || entry.isSymbolicLink())
       .map(entry => join(entry.parentPath, entry.name))
     : [scopePath];
@@ -278,7 +279,10 @@ async function verifySnapshotFiles(snapshotDir, srcDir, snapshotId, subdirFilter
       code: 'BACKUP_MANIFEST_INVALID',
     });
   }
-  const { selected, dataPaths, tracksLinks } = manifestEntries;
+  const { selected, dataPaths, tracksLinks, skippedLinkDescendants } = manifestEntries;
+  if (skippedLinkDescendants) {
+    console.log(`ℹ️ Backup restore skipped ${skippedLinkDescendants} historical manifest entries under symbolic links`);
+  }
 
   // Hash agreement is insufficient if rsync can also copy files the manifest
   // never recorded. Rebuild the inventory in the selected

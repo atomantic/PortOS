@@ -1,10 +1,11 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createVitestTempFixture, runFixtureToCompletion } from './vitestTempRootFixture.js';
 import { WORKSPACE_TEST_CACHE_ROOTS } from '../../server/lib/workspaceTestCacheRoots.js';
+import { treeEntryPath, walkTreeSync } from '../../server/lib/walkTree.js';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const link = (target, path) => {
@@ -24,7 +25,9 @@ const put = (path, text) => {
 // Snapshot bytes and metadata: a replacement with identical contents is a write too.
 function snapshot(root) {
   if (!existsSync(root)) return [];
-  return [['.', statSync(root).mtimeMs, null], ...readdirSync(root, { recursive: true }).sort().map(name => {
+  // Snapshot cache entries without expanding linked directories.
+  const names = walkTreeSync(root).map(entry => relative(root, treeEntryPath(entry))).sort();
+  return [['.', statSync(root).mtimeMs, null], ...names.map(name => {
     const path = join(root, name);
     const stat = statSync(path);
     return [name, stat.mtimeMs, stat.isFile() ? readFileSync(path, 'utf8') : null];

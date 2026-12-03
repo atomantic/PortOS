@@ -3,6 +3,7 @@
  * and pg tools, rsync binary resolution and the rsync runner.
  */
 
+import { treeEntryPath, walkTree } from '../../lib/walkTree.js';
 import { spawn } from '../../lib/childProcess.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { lstat as lstatCallback } from 'node:fs';
@@ -303,25 +304,9 @@ async function makeStagingDirectoriesWritable(paths, { checkAccess = false } = {
   }
 }
 
-const backupEntryPath = entry => join(entry.parentPath, entry.name);
-
-async function backupTreeEntries(root) {
-  const pending = [root];
-  const entries = [];
-  while (pending.length) {
-    const dir = pending.pop();
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
-      // Native recursive readdir can descend through directory symlinks.
-      entries.push(entry);
-      if (entry.isDirectory()) pending.push(backupEntryPath(entry));
-    }
-  }
-  return entries;
-}
-
 async function prepareStagingTree(root) {
   try {
-    const dirs = (await backupTreeEntries(root)).filter(entry => entry.isDirectory()).map(backupEntryPath);
+    const dirs = (await walkTree(root)).filter(entry => entry.isDirectory()).map(treeEntryPath);
     await makeStagingDirectoriesWritable([root, ...dirs]);
   } catch (error) {
     throw backupFilesystemFailure('staging permissions', error);
@@ -332,14 +317,14 @@ export async function prepareBackupTreeRemoval(root) {
   if (!(await lstat(root)).isDirectory()) {
     throw Object.assign(new Error('Backup removal root is not a directory'), { code: 'ENOTDIR' });
   }
-  const entries = await backupTreeEntries(root);
-  const dirs = entries.filter(entry => entry.isDirectory()).map(backupEntryPath);
+  const entries = await walkTree(root);
+  const dirs = entries.filter(entry => entry.isDirectory()).map(treeEntryPath);
   await makeStagingDirectoriesWritable([root, ...dirs], { checkAccess: true });
 
   // Recursive rm can chmod files on Windows after an unlink refusal. Unlink
   // leaf entries directly, and keep paths relative so the prepared tree can
   // be detached from the snapshot inventory by a same-directory rename.
-  const files = entries.filter(entry => !entry.isDirectory()).map(entry => relative(root, backupEntryPath(entry)));
+  const files = entries.filter(entry => !entry.isDirectory()).map(entry => relative(root, treeEntryPath(entry)));
   const children = dirs.map(dir => relative(root, dir)).sort((a, b) => b.length - a.length);
   return async (preparedRoot = root) => {
     for (const file of files) await unlink(join(preparedRoot, file));
@@ -354,7 +339,7 @@ export async function removeBackupStagingTree(root) {
 }
 
 export async function readReferenceInventory(dataDir) {
-  const entries = (await backupTreeEntries(dataDir))
+  const entries = (await walkTree(dataDir))
     .filter(entry => !isOsMetadataFile(entry.name));
   const inventory = new Map();
   for (let offset = 0; offset < entries.length; offset += INVENTORY_BATCH_SIZE) {
@@ -444,7 +429,7 @@ export async function copyBackupCredentials(srcDir, destDir, excludeFlags) {
   try {
     const entries = await readdir(destDir, { withFileTypes: true });
     const parents = entries.filter(entry => entry.isDirectory() && entry.name.toLowerCase() === 'private');
-    await makeStagingDirectoriesWritable([destDir, ...parents.map(backupEntryPath)]);
+    await makeStagingDirectoriesWritable([destDir, ...parents.map(treeEntryPath)]);
   } catch (error) {
     throw backupFilesystemFailure('credential staging permissions', error);
   }
@@ -468,7 +453,7 @@ export async function readBackupInventory(srcDir, destDir, reference, sourceRoot
     throw Object.assign(new Error('Backup snapshot data directory is unavailable'), { code: 'ENOTDIR' });
   }
   const directories = new Map();
-  const entries = await backupTreeEntries(destDir);
+  const entries = await walkTree(destDir);
   for (const entry of entries) {
     if (isOsMetadataFile(entry.name)) continue;
     const parent = relative(destDir, entry.parentPath);
@@ -484,7 +469,7 @@ export async function readBackupInventory(srcDir, destDir, reference, sourceRoot
   const dirs = entries.filter(entry => entry.isDirectory() && !isOsMetadataFile(entry.name));
   for (let offset = 0; offset < dirs.length; offset += INVENTORY_BATCH_SIZE) {
     await Promise.all(dirs.slice(offset, offset + INVENTORY_BATCH_SIZE).map(async entry => {
-      const path = relative(destDir, backupEntryPath(entry));
+      const path = relative(destDir, treeEntryPath(entry));
       const info = await lstatIfPresent(join(srcDir, path), { bigint: true });
       // A directory first observed after copying may itself have moved
       // during the copy. Its children can have arbitrarily old timestamps.
