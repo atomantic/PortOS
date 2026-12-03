@@ -23,7 +23,7 @@ import {
   fetchProseExport,
   PROSE_EXPORT_NO_CONTENT,
 } from '../services/apiPipeline.js';
-import { listMediaCollections, getGalleryImages, listVideoHistory } from '../services/apiImageVideo.js';
+import { getMediaCollection, getGalleryImages, getVideoHistoryByIds } from '../services/apiImageVideo.js';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { downloadBlob } from '../lib/downloadBlob.js';
 import { warnPdfTextSubstitutions } from '../lib/pdfDownload.js';
@@ -96,19 +96,21 @@ export default function PipelineExport() {
   // Roll up licenses from the series media collection so a user about to
   // publish can see the terms that applied when the pixels were made (#5638).
   const fetchSeriesAssets = useCallback(async () => {
-    const [collections, videos] = await Promise.all([
-      listMediaCollections({ silent: true }),
-      // Full (non-compact) read: compact rows drop the stamped `provenance` the rollup needs.
-      listVideoHistory({ silent: true }),
-    ]);
-    const list = Array.isArray(collections) ? collections : [];
-    const collection = list.find((c) => c.seriesId === seriesId || c.id === `sc-${seriesId}`);
+    const options = { silent: true };
+    const collection = await getMediaCollection(`sc-${seriesId}`, options).catch(error => {
+      if (error.status === 404) return null;
+      throw error;
+    });
     if (!collection) return [];
-    const images = await getGalleryImages((collection.items || []).filter(item => item.kind === 'image').map(item => item.ref), { silent: true });
+    const items = collection.items || [];
+    const [images, videos] = await Promise.all([
+      getGalleryImages(items.filter(item => item.kind === 'image').map(item => item.ref), options),
+      getVideoHistoryByIds(items.filter(item => item.kind === 'video').map(item => item.ref), options),
+    ]);
     const imagesByName = new Map((images || []).map((i) => [i.filename, i]));
     const videosById = new Map((videos || []).map((v) => [v.id, v]));
     const out = [];
-    for (const it of collection.items || []) {
+    for (const it of items) {
       if (it.kind === 'image' && imagesByName.has(it.ref)) {
         out.push(normalizeImage(imagesByName.get(it.ref)));
       } else if (it.kind === 'video' && videosById.has(it.ref)) {
