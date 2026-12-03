@@ -16,7 +16,7 @@
 import { emitToOperatorsOn } from './socketIo.js';
 import { dashboardEvents } from './dashboardEvents.js';
 import { spawn } from '../lib/childProcess.js';
-import { access, lstat, mkdir, readdir, readFile, rm, stat, unlink, writeFile } from 'fs/promises';
+import { access, lstat, mkdir, readdir, readFile, stat, unlink, writeFile } from 'fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join, relative } from 'path';
 import { PATHS, ensureDir, readJSONFile, atomicWrite, sha256File } from '../lib/fileUtils.js';
@@ -44,7 +44,8 @@ import {
 import { recordSnapshotSummary } from './backup/snapshotIndex.js';
 import { DUMP_KEY, hashSnapshotLink, isNativeManifestPath, NATIVE_MANIFEST_PATH_STYLE } from './backup/manifest.js';
 import {
-  copyBackupCredentials, linkBackupFiles, readBackupInventory, readReferenceInventory, reconcileBackupFiles, referenceTypesChanged, runRsync, watchBackupProcess,
+  backupFilesystemFailure, copyBackupCredentials, linkBackupFiles, readBackupInventory, readReferenceInventory, reconcileBackupFiles,
+  referenceTypesChanged, refreshPrivateBackup, removeBackupStagingTree, runRsync, watchBackupProcess,
 } from './backup/rsync.js';
 
 export { DEFAULT_EXCLUDES, computeEffectiveExcludes } from './backup/excludes.js';
@@ -290,7 +291,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     const bulkOptions = { allowVanishedSources: true };
     let bulkChanges;
     let linkingStarted = false;
-    const refreshPrivateCopy = () => runRsync(PATHS.data, dataDestDir, [...excludeFlags, '--delete', '--ignore-times'], bulkOptions);
+    const refreshPrivateCopy = () => refreshPrivateBackup(PATHS.data, dataDestDir, excludeFlags);
     try {
       bulkChanges = await runRsync(PATHS.data, dataDestDir, bulkFlags, bulkOptions);
       if (await dropChangedReference()) {
@@ -306,7 +307,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
       if (![11, 23].includes(error.exitCode) || !await dropChangedReference()) throw error;
       if (linkingStarted) {
         try {
-          await rm(dataDestDir, { recursive: true });
+          await removeBackupStagingTree(dataDestDir);
           await mkdir(dataDestDir, { mode: 0o700 });
         } catch (cause) {
           throw backupFilesystemFailure('reset partial link pass', cause);
@@ -595,12 +596,6 @@ async function runPostgresDump(outputPath, snapshotId) {
       resolvePromise({ status: 'failed', reason: 'pg_dump_missing', error: detail });
     });
   }));
-}
-
-// Filesystem messages contain private paths; only expose the operation and errno.
-function backupFilesystemFailure(operation, err) {
-  const code = /^E[A-Z0-9]+$/.test(err?.code) ? err.code : 'UNKNOWN';
-  return new Error(`Backup ${operation} failed (${code})`);
 }
 
 /**
