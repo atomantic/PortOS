@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';
 import { stableJson } from '../test/pdfStructure.js';
 
-import { STANDARD_FONTS, encodeWinAnsi, standardFont } from './pdfStandardFonts.js';
+import { STANDARD_FONTS, createWinAnsiTextPreparation, encodeWinAnsi, prepareWinAnsiText, standardFont } from './pdfStandardFonts.js';
 
 // The snapshot below was recorded from @cantoo/pdf-lib before this module
 // replaced it (#20675); matching it proves line breaks and centering did not move.
@@ -79,5 +79,32 @@ describe('standard-font metrics', () => {
   it('refuses faces outside the six it carries metrics for', () => {
     expect(() => standardFont('Times-Italic')).toThrow(/Unknown standard font "Times-Italic"/);
     expect(() => standardFont('toString')).toThrow(/Unknown standard font/);
+  });
+});
+
+describe('prepareWinAnsiText', () => {
+  it('leaves existing WinAnsi bytes intact', () => {
+    const source = WIN_ANSI_CHARS.join('');
+    const result = prepareWinAnsiText(source);
+    expect(encodeWinAnsi(result.text)).toEqual(encodeWinAnsi(source));
+    expect(result.substitutions.size).toBe(0);
+  });
+
+  it('normalizes accents, removes zero-width characters and counts deliberate approximations', () => {
+    const result = prepareWinAnsiText("cafe\u0301 a\u200Bb\u200Cc\u200Dd\u2060e\uFEFFf →← ′″ ≤≥≠×");
+    expect(result.text).toBe(`café abcdef -><- '" <=>=!=×`);
+    expect([...result.substitutions]).toEqual([
+      ['→', 1], ['←', 1], ['′', 1], ['″', 1], ['≤', 1], ['≥', 1], ['≠', 1],
+    ]);
+  });
+
+  it('caps examples while counting every substitution across text blocks', () => {
+    const { prepare, summarize } = createWinAnsiTextPreparation();
+    expect(prepare('一二三四五六七八九十百')).toBe('???????????');
+    expect(prepare('一百')).toBe('??');
+    expect(summarize()).toEqual({
+      total: 13,
+      characters: [...'一二三四五六七八九十'].map((character) => ({ character, count: character === '一' ? 2 : 1 })),
+    });
   });
 });

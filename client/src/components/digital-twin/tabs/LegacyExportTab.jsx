@@ -6,6 +6,7 @@ import { getLegacyExportPreview, downloadLegacyExport } from '../../../services/
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import { downloadBlob } from '../../../lib/downloadBlob';
+import { warnPdfTextSubstitutions } from '../../../lib/pdfDownload';
 import { formatBytes } from '../../../utils/formatters';
 
 // Legacy Bundle surface (#1432) — pick sections, preview stats, generate, and
@@ -80,17 +81,17 @@ export default function LegacyExportTab() {
     // If every present section is selected, send no filter (server treats
     // omitted `sections` as "all") so a future section is included by default.
     const allPresent = selectedPresent.length === presentSections.length;
-    const buffer = await downloadLegacyExport({ sections: allPresent ? null : selectedPresent, includePdf }, { silent: true })
+    const download = await downloadLegacyExport({ sections: allPresent ? null : selectedPresent, includePdf }, { silent: true })
       .catch(() => null);
     setGenerating(false);
     setProgress(null);
-    if (!buffer) {
+    if (!download) {
       toast.error('Failed to build legacy bundle');
       return;
     }
-    const date = new Date().toISOString().slice(0, 10);
-    downloadBlob(buffer, `legacy-export-${date}.zip`, 'application/zip');
+    downloadBlob(download.blob, download.filename, 'application/zip');
     toast.success('Legacy bundle downloaded');
+    warnPdfTextSubstitutions(download.textSubstitutions);
   };
 
   if (loading) {

@@ -166,6 +166,7 @@ async function performRequest(endpoint, options = {}) {
     return null;
   }
 
+  if (responseType === 'response') return response;
   if (responseType === 'arraybuffer') {
     return response.arrayBuffer();
   }

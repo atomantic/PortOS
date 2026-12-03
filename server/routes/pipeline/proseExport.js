@@ -13,18 +13,10 @@ import {
   buildEpub,
   buildProsePdf,
 } from '../../services/pipeline/proseExport.js';
+import { sendExportDownload } from '../../lib/pdfDownload.js';
 import { mapServiceError } from './shared.js';
 
 const router = Router();
-
-// Stream a Buffer/Uint8Array body with download headers.
-const sendBinary = (res, { bytes, filename, contentType }) => {
-  const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  res.setHeader('Content-Type', contentType);
-  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-  res.setHeader('Content-Length', String(buf.length));
-  res.end(buf);
-};
 
 // Compiled manuscript — Markdown with front matter, volume breaks, chapter headings.
 router.get('/series/:id/export/manuscript.md', asyncHandler(async (req, res) => {
@@ -39,14 +31,14 @@ router.get('/series/:id/export/manuscript.md', asyncHandler(async (req, res) => 
 router.get('/series/:id/export/book.epub', asyncHandler(async (req, res) => {
   const { bytes, filename } = await buildEpub(req.params.id)
     .catch((err) => { throw mapServiceError(err); });
-  sendBinary(res, { bytes, filename, contentType: 'application/epub+zip' });
+  sendExportDownload(res, { bytes, filename }, 'application/epub+zip');
 }));
 
 // Print-interior PDF — trade-format interior (trim size, margins, running heads).
 router.get('/series/:id/export/interior.pdf', asyncHandler(async (req, res) => {
-  const { bytes, filename } = await buildProsePdf(req.params.id)
+  const result = await buildProsePdf(req.params.id)
     .catch((err) => { throw mapServiceError(err); });
-  sendBinary(res, { bytes, filename, contentType: 'application/pdf' });
+  sendExportDownload(res, result);
 }));
 
 export default router;

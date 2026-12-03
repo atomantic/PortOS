@@ -23,9 +23,6 @@ export const ERR_NO_RENDERED_PAGES = 'PIPELINE_COMIC_PDF_NO_PAGES';
 const READ_OPTS = { subject: 'comic page image' };
 const EMBED_OPTS = { unsupportedCode: 'PIPELINE_COMIC_PDF_UNSUPPORTED_IMAGE' };
 
-/**
- * @returns {{ bytes: Uint8Array, pageCount: number, filename: string }}
- */
 export async function buildComicPdf(issueId, opts = {}) {
   const issue = await getIssue(issueId);
   const series = await getSeries(issue.seriesId);
@@ -70,6 +67,8 @@ export async function buildComicPdf(issueId, opts = {}) {
 
   // Loaded here, not at module top: only an export pays for the PDF writer (#16558).
   const { createPdf, rgb } = await import('../../lib/pdfWriter.js');
+  const { createWinAnsiTextPreparation } = await import('../../lib/pdfStandardFonts.js');
+  const { prepare, summarize } = createWinAnsiTextPreparation();
   const pdf = createPdf();
   if (series.name || issue.title) {
     pdf.setTitle(`${series.name || 'Untitled'} #${issue.number || 1} — ${issue.title || ''}`.trim());
@@ -99,7 +98,7 @@ export async function buildComicPdf(issueId, opts = {}) {
   }
 
   if (includeColophon) {
-    const colophon = startColophon(pdf, { rgb, pageSize: [pageW, pageH], top: 144 });
+    const colophon = startColophon(pdf, { rgb, prepare, pageSize: [pageW, pageH], top: 144 });
     colophon.line(series.name || 'Untitled Series', { size: 22, bold: true, color: rgb(0, 0, 0) });
     colophon.line(`Issue #${issue.number || 1} — ${issue.title || ''}`.trim(), { size: 14, bold: true });
     colophon.gap(12);
@@ -112,7 +111,7 @@ export async function buildComicPdf(issueId, opts = {}) {
   }
 
   const bytes = await pdf.save();
-  return { bytes, pageCount, filename: buildPdfFilename(series, issue) };
+  return { bytes, pageCount, filename: buildPdfFilename(series, issue), textSubstitutions: summarize() };
 }
 
 function buildPdfFilename(series, issue) {

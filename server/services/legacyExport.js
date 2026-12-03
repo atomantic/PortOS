@@ -584,41 +584,24 @@ function stripInlineMarkdown(text) {
     .replace(/`([^`]+)`/g, '$1');                 // `code`
 }
 
-// WinAnsi (the standard fonts' encoding) can't encode arbitrary Unicode: the
-// writer shows every unencodable code point as "?". Map the few non-ASCII
-// characters our Markdown builders actually emit (VO₂, ⚠️, smart quotes) to
-// safe ASCII, then drop anything still outside the encodable range. Pure.
-//
-// Control bytes that ARE ≤ 0xFF — the C0 controls (0x00–0x1F), DEL (0x7F) and
-// the C1 range (0x80–0x9F) — are not WinAnsi characters either, so a stray
-// control char pasted into free-text identity content (brain notes, journals,
-// autobiography) is stripped here rather than printed as "?". Tabs become a
-// space (lines are already newline-split before they reach here).
-function toWinAnsi(text) {
-  return String(text)
-    .replace(/[‘’]/g, "'")
-    .replace(/[“”]/g, '"')
-    .replace(/[–—]/g, '-')
-    .replace(/…/g, '...')
-    .replace(/₂/g, '2')   // subscript 2 (VO₂)
-    .replace(/[•·]/g, '-') // bullet / middot → ASCII dash (U+2022 is > 0xFF, would otherwise be stripped)
-    .replace(/✅|⚠️|⚡/g, '')  // ✅ ⚠ emoji-variation ⚡
-    .replace(/\t/g, ' ')
-    .replace(/[\x00-\x1F\x7F-\x9F]/g, '')  // control bytes WinAnsi can't encode
-    .replace(/[^\x00-\xFF]/g, '');         // anything still above the WinAnsi range
-}
+// Markdown lines are already newline-split. Preserve tab spacing and strip
+// pasted controls and emoji before preparing the text of the legacy portrait.
+const stripLegacyPdfControls = (text) => text
+  .replace(/[#*0-9]\uFE0F?\u20E3|\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F|⚠/gu, '')
+  .replace(/\t/g, ' ')
+  .replace(/[\x00-\x1F\x7F-\x9F]/g, '');
 
 /**
  * Render the per-section Markdown into a single PDF. Pure-ish (async only for
  * the writer's deferred import and save) — takes the same `{ name, data }` content files
  * `buildBundleFiles` produces and walks the `.md` ones in bundle order.
- * Returns the PDF bytes (Uint8Array). `meta` stamps the title page.
- *
- * @returns {Promise<{ bytes: Uint8Array, pageCount: number }>}
+ * Returns the PDF bytes (Uint8Array), page count, and substitution summary.
  */
 export async function buildLegacyPdf(contentFiles, { portosVersion = '0.0.0', generatedAt = '' } = {}) {
   // Loaded here, not at module top: only an export pays for the PDF writer (#16558).
   const { createPdf, rgb } = await import('../lib/pdfWriter.js');
+  const { createWinAnsiTextPreparation } = await import('../lib/pdfStandardFonts.js');
+  const { prepare, summarize } = createWinAnsiTextPreparation();
   const pdf = createPdf();
   pdf.setTitle('PortOS Legacy Export');
   pdf.setProducer('PortOS');
@@ -633,7 +616,7 @@ export async function buildLegacyPdf(contentFiles, { portosVersion = '0.0.0', ge
   // Draw one wrapped block; paginates when the cursor runs past the bottom margin.
   const draw = (raw, { size = PDF_BODY_SIZE, bold = false, color = rgb(0.12, 0.12, 0.12), gapAfter = PDF_LINE_GAP } = {}) => {
     const f = bold ? fontBold : font;
-    const text = toWinAnsi(stripInlineMarkdown(raw));
+    const text = prepare(stripLegacyPdfControls(stripInlineMarkdown(raw)));
     for (const line of wrapToWidth(text, f, size, PDF_TEXT_WIDTH)) {
       if (cursor - size < PDF_MARGIN) {
         page = pdf.addPage([PDF_PAGE.width, PDF_PAGE.height]);
@@ -674,7 +657,7 @@ export async function buildLegacyPdf(contentFiles, { portosVersion = '0.0.0', ge
       }
       const bullet = line.match(/^[-*]\s+\[[ xX]\]\s+(.*)$/) || line.match(/^[-*]\s+(.*)$/);
       if (bullet) {
-        draw(`• ${bullet[1]}`);
+        draw(`- ${bullet[1]}`);
         continue;
       }
       draw(line);
@@ -682,11 +665,11 @@ export async function buildLegacyPdf(contentFiles, { portosVersion = '0.0.0', ge
   }
 
   const bytes = await pdf.save();
-  return { bytes, pageCount: pdf.getPageCount() };
+  return { bytes, pageCount: pdf.getPageCount(), textSubstitutions: summarize() };
 }
 
 /**
- * Build the full legacy-export zip. Returns `{ buffer, manifest }`.
+ * Build the full legacy-export zip. Returns the zip, manifest, and PDF substitution summary.
  * `io` (optional) receives `legacy-export:*` progress events.
  * `includePdf` adds a rendered `legacy-portrait.pdf` (Phase 2); default false —
  * the Markdown bundle is the primary artifact.
@@ -707,8 +690,10 @@ export async function buildLegacyZip({ sections = null, io = null, includePdf = 
   const readme = { name: 'README.md', data: Buffer.from(README_PRIVACY_BANNER, 'utf-8') };
   const contentFiles = [readme, ...files];
 
+  let textSubstitutions = { total: 0, characters: [] };
   if (includePdf) {
-    const { bytes, pageCount } = await buildLegacyPdf(contentFiles, { portosVersion, generatedAt });
+    const { bytes, pageCount, textSubstitutions: substitutions } = await buildLegacyPdf(contentFiles, { portosVersion, generatedAt });
+    textSubstitutions = substitutions;
     contentFiles.push({ name: 'legacy-portrait.pdf', data: Buffer.from(bytes) });
     emit(io, 'legacy-export:progress', { phase: 'pdf', pageCount });
   }
@@ -723,7 +708,7 @@ export async function buildLegacyZip({ sections = null, io = null, includePdf = 
   const buffer = createZip([...contentFiles, manifestFile], { compress: true });
   console.log(`📦 Legacy export: ${manifest.fileCount} files${includePdf ? ' (+PDF)' : ''}, ${(buffer.length / 1024).toFixed(1)} KB`);
   emit(io, 'legacy-export:completed', { fileCount: manifest.fileCount, bytes: buffer.length });
-  return { buffer, manifest };
+  return { buffer, manifest, textSubstitutions };
 }
 
 /**

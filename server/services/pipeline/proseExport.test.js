@@ -26,8 +26,9 @@ vi.mock('./arcPlanner.js', () => ({
   collectManuscriptSections: async () => structuredClone(proseStore.current.sections),
 }));
 import { Readable, Writable } from 'stream';
-import { pdfSnapshot } from '../../test/pdfStructure.js';
+import { pdfSnapshot, summarizePdf, textRuns } from '../../test/pdfStructure.js';
 import { __testing } from './proseExport.js';
+import { standardFont } from '../../lib/pdfStandardFonts.js';
 import { createZip } from '../../lib/zipWriter.js';
 import { parseZip } from '../../lib/zipStream.js';
 import {
@@ -183,10 +184,9 @@ describe('wrapText', () => {
     const lines = wrapText('aa bb cc dd', font, 1, 55); // 55 units → 5 chars/line
     expect(lines).toEqual(['aa bb', 'cc dd']);
   });
-  it('never drops a word longer than the line (keeps it on its own line)', () => {
+  it('breaks an oversized word at the last character that fits without adding a hyphen', () => {
     const lines = wrapText('supercalifragilistic ok', font, 1, 50);
-    expect(lines[0]).toBe('supercalifragilistic');
-    expect(lines[1]).toBe('ok');
+    expect(lines).toEqual(['super', 'calif', 'ragil', 'istic', 'ok']);
   });
   it('returns [] for empty text', () => {
     expect(wrapText('', font, 1, 100)).toEqual([]);
@@ -265,6 +265,34 @@ describe('buildProsePdf — byte-level output contract', () => {
   });
 });
 
+it('prints prepared prose and breaks an oversized URL inside the text block', async () => {
+  const url = `https://example.com/${'a'.repeat(300 - 'https://example.com/'.length)}`;
+  proseStore.current = proseStore.defaults();
+  proseStore.current.sections[0].content = `${url}\n\nDvořák, Łukasz, cafe\u0301, a‑b\u202Fc−d, 日本日.`;
+  try {
+    const { bytes, textSubstitutions } = await buildProsePdf('s1');
+    const body = textRuns(summarizePdf(bytes).pages[1]).filter(({ size }) => size === 11);
+    expect(body.at(-1).text).toBe('Dvorák, Lukasz, café, a-b c-d, ???.');
+    const urlLines = body.slice(0, -1);
+    expect(urlLines).toHaveLength(5);
+    expect(urlLines.map(({ text }) => text).join('')).toBe(url);
+    for (const { text, x, size, font } of urlLines) {
+      const width = standardFont(font).widthOfTextAtSize(text, size);
+      expect(x + width).toBeLessThanOrEqual(432 - 54);
+    }
+    expect(textSubstitutions).toEqual({
+      total: 8,
+      characters: [
+        { character: 'ř', count: 1 }, { character: 'Ł', count: 1 },
+        { character: '‑', count: 1 }, { character: '\u202F', count: 1 }, { character: '−', count: 1 },
+        { character: '日', count: 2 }, { character: '本', count: 1 },
+      ],
+    });
+  } finally {
+    proseStore.current = proseStore.defaults();
+  }
+});
+
 // A manuscript long enough to paginate, with two volumes, title-page fields,
 // kerning-heavy words, typographic punctuation, an unbreakable long word and
 // characters WinAnsi cannot encode, so every layout path measures real text.
@@ -299,7 +327,8 @@ const PARITY_MANUSCRIPT = {
 };
 
 describe('buildProsePdf — rendered parity', () => {
-  // Recorded from @cantoo/pdf-lib before the owned writer replaced it (#20675):
+  // Originally recorded from @cantoo/pdf-lib (#20675) and updated for
+  // WinAnsi preparation and hard breaks in oversized words (#21299):
   // title page, volume openers, chapter openers, wrapped body lines, running
   // heads and folios for each interior font.
   it.each(['times', 'helvetica', 'courier'])('matches the recorded layout in the %s interior', async (interiorFont) => {

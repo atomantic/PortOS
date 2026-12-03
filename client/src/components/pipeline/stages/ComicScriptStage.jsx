@@ -9,9 +9,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
-import { Loader2, Sparkles, ImageIcon, Save, Trash2, ChevronDown, ChevronRight, Settings as SettingsIcon, FileDown, Layers, Wand2 } from '../../icons';
+import { Loader2, Sparkles, ImageIcon, Save, Trash2, ChevronDown, ChevronRight, Settings as SettingsIcon, Layers, Wand2 } from '../../icons';
 import toast from '../../ui/Toast';
 import {
+  fetchComicPdf,
   generatePipelineStage,
   extractPipelineComicPages,
   generatePipelineComicPage,
@@ -31,6 +32,7 @@ import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import useSlotInFlight from './useSlotInFlight';
 import useListResource from '../../../hooks/useListResource';
+import PdfDownloadButton from '../PdfDownloadButton.jsx';
 import MediaJobThumb from '../MediaJobThumb';
 import MediaPreview from '../../media/MediaPreview';
 import useHydratedPreviewRoute from '../../../hooks/useHydratedPreviewRoute';
@@ -530,22 +532,17 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
               Split into pages
             </button>
           ) : null}
-          <a
-            href={pdfReady ? `/api/pipeline/issues/${encodeURIComponent(issue.id)}/comic.pdf` : undefined}
-            aria-disabled={!pdfReady}
-            onClick={(e) => { if (!pdfReady) e.preventDefault(); }}
+          <PdfDownloadButton
+            fetchPdf={() => fetchComicPdf(issue.id)}
+            ready={pdfReady}
             title={pdfReady
               ? `Download a print-ready PDF (${pdfRenderedCount}/${pdfTotal} rendered)`
               : 'Render at least one page or the cover first'}
-            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-sm ${
-              pdfReady
-                ? 'bg-port-card border-port-border text-white hover:border-port-accent/50'
-                : 'bg-port-card border-port-border text-gray-500 cursor-not-allowed'
-            }`}
+            className="gap-2 px-3 py-1.5 text-sm"
+            iconSize={14}
           >
-            <FileDown size={14} />
             PDF
-          </a>
+          </PdfDownloadButton>
           <button
             type="button"
             onClick={handleGenerate}

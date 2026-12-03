@@ -26,6 +26,7 @@ import {
 import { listMediaCollections, getGalleryImages, listVideoHistory } from '../services/apiImageVideo.js';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { downloadBlob } from '../lib/downloadBlob.js';
+import { warnPdfTextSubstitutions } from '../lib/pdfDownload.js';
 import { normalizeImage, normalizeVideo } from '../components/media/normalize';
 import AttributionList from '../components/media/AttributionList';
 import ListLoadError from '../components/ui/ListLoadError';
@@ -160,8 +161,9 @@ export default function PipelineExport() {
     setDownloading(kind);
     setDownloadError(null);
     try {
-      const { blob, filename } = await fetchProseExport(seriesId, kind);
+      const { blob, filename, textSubstitutions } = await fetchProseExport(seriesId, kind);
       downloadBlob(blob, filename);
+      warnPdfTextSubstitutions(textSubstitutions);
     } catch (err) {
       setDownloadError({ noProse: err.code === PROSE_EXPORT_NO_CONTENT, message: err.message || 'Export failed' });
     } finally {

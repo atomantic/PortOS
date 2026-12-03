@@ -33,6 +33,7 @@ import { getSeries } from './series.js';
 import { listSeasons } from './seasons.js';
 import { collectManuscriptSections } from './arcPlanner.js';
 import { codedError } from '../../lib/codedError.js';
+import { wrapToWidth } from '../../lib/pdfTextWrap.js';
 
 export const ERR_NO_PROSE = 'PIPELINE_PROSE_EXPORT_NO_CONTENT';
 
@@ -319,21 +320,9 @@ export async function buildEpub(seriesId) {
 // Greedy word-wrap a paragraph to `maxWidth` at `size` using the standard-font
 // metrics. Returns an array of lines. Pure over the font (exported via
 // __testing with a stub `widthOfTextAtSize`).
-export function wrapText(text, font, size, maxWidth) {
-  const words = String(text || '').split(/\s+/).filter(Boolean);
-  const lines = [];
-  let line = '';
-  for (const word of words) {
-    const candidate = line ? `${line} ${word}` : word;
-    if (font.widthOfTextAtSize(candidate, size) <= maxWidth || !line) {
-      line = candidate;
-    } else {
-      lines.push(line);
-      line = word;
-    }
-  }
-  if (line) lines.push(line);
-  return lines;
+export function wrapText(text, font, size, maxWidth, firstLineInset = 0) {
+  const lines = wrapToWidth(String(text || ''), font, size, maxWidth, firstLineInset);
+  return lines[0] ? lines : [];
 }
 
 // Interior font setting → the standard faces drawn for body and headings.
@@ -347,7 +336,7 @@ const PDF_FONT_FACES = Object.freeze({
  * Build the print-interior PDF as a Uint8Array. Trade-format interior: title
  * page → per-volume/-chapter body with running heads (author verso, title
  * recto) and page numbers, wrapping the prose to the text block. Reuses the
- * `server/lib/pdfWriter.js` plumbing from volumePdf.js. Returns `{ bytes, pageCount, filename }`.
+ * `server/lib/pdfWriter.js` plumbing from volumePdf.js.
  */
 export async function buildProsePdf(seriesId) {
   const { series, volumes } = await gatherProse(seriesId);
@@ -357,6 +346,8 @@ export async function buildProsePdf(seriesId) {
 
   // Loaded here, not at module top: only an export pays for the PDF writer (#16558).
   const { createPdf, rgb } = await import('../../lib/pdfWriter.js');
+  const { createWinAnsiTextPreparation } = await import('../../lib/pdfStandardFonts.js');
+  const { prepare, summarize } = createWinAnsiTextPreparation();
   const pdf = createPdf();
   pdf.setTitle(settings.titlePageTitle);
   if (settings.titlePageAuthor) pdf.setAuthor(settings.titlePageAuthor);
@@ -369,13 +360,14 @@ export async function buildProsePdf(seriesId) {
   const fontBold = pdf.embedStandardFont(faces.bold);
 
   const margin = 54; // 0.75"
+  const paragraphIndent = 18;
   const bodySize = 11;
   const lineHeight = bodySize * 1.4;
   const textW = pageW - margin * 2;
   const topY = pageH - margin;
   const bottomY = margin + 24; // reserve room for the page-number footer
-  const runningHead = settings.titlePageTitle;
-  const author = settings.titlePageAuthor;
+  const runningHead = prepare(settings.titlePageTitle);
+  const author = prepare(settings.titlePageAuthor);
 
   let pageNo = 0;
   let pageCount = 0;
@@ -390,21 +382,22 @@ export async function buildProsePdf(seriesId) {
       title.drawText(text, { x: (pageW - w) / 2, y: cy, size: sz, font: f, color: rgb(0, 0, 0) });
       cy -= sz * 1.6;
     };
-    centered(settings.titlePageTitle, 24, fontBold);
-    if (settings.titlePageSubtitle) centered(settings.titlePageSubtitle, 13, font);
+    centered(runningHead, 24, fontBold);
+    if (settings.titlePageSubtitle) centered(prepare(settings.titlePageSubtitle), 13, font);
     cy -= 24;
-    if (settings.titlePageAuthor) centered(settings.titlePageAuthor, 14, font);
+    if (settings.titlePageAuthor) centered(author, 14, font);
     if (settings.dedication) {
       cy = pageH * 0.25;
-      for (const dl of wrapText(settings.dedication, font, 11, textW * 0.8)) {
+      for (const dl of wrapText(prepare(settings.dedication), font, 11, textW * 0.8)) {
         const w = font.widthOfTextAtSize(dl, 11);
         title.drawText(dl, { x: (pageW - w) / 2, y: cy, size: 11, font, color: rgb(0.3, 0.3, 0.3) });
         cy -= 11 * 1.4;
       }
     }
     if (settings.copyright) {
-      const w = font.widthOfTextAtSize(settings.copyright, 8);
-      title.drawText(settings.copyright.slice(0, 120), { x: (pageW - w) / 2, y: margin + 8, size: 8, font, color: rgb(0.4, 0.4, 0.4) });
+      const copyright = prepare(Array.from(settings.copyright).slice(0, 120).join(''));
+      const w = font.widthOfTextAtSize(copyright, 8);
+      title.drawText(copyright, { x: (pageW - w) / 2, y: margin + 8, size: 8, font, color: rgb(0.4, 0.4, 0.4) });
     }
   }
 
@@ -439,7 +432,7 @@ export async function buildProsePdf(seriesId) {
     if (multiVolume) {
       newPage();
       y = pageH * 0.5;
-      const vt = vol.title || `Volume ${vol.number}`;
+      const vt = prepare(vol.title || `Volume ${vol.number}`);
       const w = fontBold.widthOfTextAtSize(vt, 20);
       page.drawText(vt, { x: (pageW - w) / 2, y, size: 20, font: fontBold, color: rgb(0, 0, 0) });
       y = bottomY; // force a fresh page for the first chapter
@@ -449,7 +442,7 @@ export async function buildProsePdf(seriesId) {
       newPage();
       y = pageH * 0.72;
       const heading = sec.title ? `Chapter ${sec.number} — ${sec.title}` : `Chapter ${sec.number}`;
-      for (const hl of wrapText(heading, fontBold, 16, textW)) {
+      for (const hl of wrapText(prepare(heading), fontBold, 16, textW)) {
         const w = fontBold.widthOfTextAtSize(hl, 16);
         page.drawText(hl, { x: (pageW - w) / 2, y, size: 16, font: fontBold, color: rgb(0, 0, 0) });
         y -= 16 * 1.4;
@@ -457,11 +450,11 @@ export async function buildProsePdf(seriesId) {
       y -= lineHeight;
       const paras = String(sec.content || '').split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
       for (const para of paras) {
-        const wrapped = wrapText(para, font, bodySize, textW);
+        const wrapped = wrapText(prepare(para), font, bodySize, textW, paragraphIndent);
         for (let i = 0; i < wrapped.length; i += 1) {
           ensureSpace(lineHeight);
           // First-line indent for continued paragraphs (not the chapter's first).
-          const indent = i === 0 ? 18 : 0;
+          const indent = i === 0 ? paragraphIndent : 0;
           page.drawText(wrapped[i], { x: margin + indent, y, size: bodySize, font, color: rgb(0, 0, 0) });
           y -= lineHeight;
         }
@@ -475,6 +468,7 @@ export async function buildProsePdf(seriesId) {
     bytes,
     pageCount,
     filename: `${slugifyForFilename(series.name || 'series')}-interior.pdf`,
+    textSubstitutions: summarize(),
   };
 }
 

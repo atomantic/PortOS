@@ -36,6 +36,17 @@ describe.each(Object.entries(ROUTES))('%s.pdf ?size=', (_name, [path, build]) =>
     expect(build.mock.calls[0][build.mock.calls[0].length - 1].size).toBe(size);
   });
 
+  it('returns substitutions in the attachment response without changing the binary body', async () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    const textSubstitutions = { total: 2, characters: [{ character: 'ř', count: 2 }] };
+    build.mockResolvedValue({ bytes, filename: 'x.pdf', textSubstitutions });
+    const res = await request(app).get(path);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-disposition']).toBe('attachment; filename="x.pdf"');
+    expect(JSON.parse(decodeURIComponent(res.headers['x-pdf-text-substitutions']))).toEqual(textSubstitutions);
+    expect(res.body).toBe(Buffer.from(bytes).toString('utf8'));
+  });
+
   it('defaults to us-letter when size is omitted', async () => {
     const res = await request(app).get(path);
     expect(res.status).toBe(200);

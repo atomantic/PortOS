@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Loader2, Wand2, ChevronRight, ChevronDown, FileDown } from '../../icons';
+import { Loader2, Wand2, ChevronRight, ChevronDown } from '../../icons';
 import toast from '../../ui/Toast';
 import {
   updatePipelineSeason,
   generatePipelineVolumeCover,
   generatePipelineVolumeBackCover,
   generatePipelineVolumeCoverConcepts,
-  pipelineVolumePdfUrl,
+  fetchVolumePdf,
 } from '../../../services/apiPipeline.js';
+import PdfDownloadButton from '../PdfDownloadButton.jsx';
 import VolumeCoverEditorBox from './VolumeCoverEditorBox.jsx';
 
 export default function VolumeCoversPanel({ series, season, seasons, onSeriesUpdate }) {
@@ -98,9 +99,7 @@ export default function VolumeCoversPanel({ series, season, seasons, onSeriesUpd
   // PDF readiness mirrors the server's pickRenderedFilename fallback chain
   // (finalImage → proofImage → legacy filename) — see lib/renderSlot.js.
   const volCoverRendered = !!(cover.finalImage?.filename || cover.proofImage?.filename || cover.filename);
-  const volPdfReady = volCoverRendered;
-  const volPdfHref = volPdfReady ? pipelineVolumePdfUrl(series.id, season.id) : undefined;
-  const volPdfTitle = volPdfReady
+  const volPdfTitle = volCoverRendered
     ? 'Compile a trade-paperback PDF — volume front + every issue (cover, pages, back) + volume back.'
     : 'Render the volume front cover first.';
 
@@ -129,19 +128,15 @@ export default function VolumeCoversPanel({ series, season, seasons, onSeriesUpd
           {generatingConcepts ? <Loader2 size={12} className="animate-spin" /> : <Wand2 size={12} />}
           Generate cover concepts (LLM)
         </button>
-        <a
-          href={volPdfHref}
-          aria-disabled={!volPdfReady}
-          onClick={(e) => { if (!volPdfReady) e.preventDefault(); }}
+        <PdfDownloadButton
+          fetchPdf={() => fetchVolumePdf(series.id, season.id)}
+          ready={volCoverRendered}
           title={volPdfTitle}
-          className={`inline-flex items-center gap-1 px-2 py-1 rounded text-xs border ${
-            volPdfReady
-              ? 'text-white bg-port-card border-port-border hover:border-port-accent/50'
-              : 'text-gray-500 bg-port-card border-port-border cursor-not-allowed'
-          }`}
+          className="gap-1 px-2 py-1 text-xs"
+          iconSize={12}
         >
-          <FileDown size={12} /> Compile volume PDF
-        </a>
+          Compile volume PDF
+        </PdfDownloadButton>
       </div>
 
       {expanded ? (
