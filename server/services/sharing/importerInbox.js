@@ -218,7 +218,7 @@ export async function promoteInboxItem(bucketId, manifestId) {
   const item = inbox.items[idx];
   const bucket = await getBucket(bucketId);
   const manifest = await readManifest(bucket.path, item.manifestFilename);
-  if (!manifest) throw new Error(`Manifest no longer exists in bucket: ${item.manifestFilename}`);
+  if (!manifest) throw Object.assign(new Error(`Manifest no longer exists in bucket: ${item.manifestFilename}`), { code: 'SHARING_MANIFEST_NOT_FOUND' });
   const { records, missing: missingRecords } = await readReferencedRecords(bucket.path, manifest);
   if (missingRecords.length > 0) {
     throw Object.assign(new Error(`Manifest records are still syncing (${missingRecords.length} missing)`), {

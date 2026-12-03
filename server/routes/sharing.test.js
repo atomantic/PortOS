@@ -338,6 +338,32 @@ describe('sharing routes', () => {
   });
 
   describe('POST /api/sharing/buckets/:id/inbox/:manifestId/promote', () => {
+    it.each([
+      ['SHARING_REVIEWS_PENDING', 409],
+      ['SHARING_OUTLINES_PENDING', 409],
+      ['SHARING_LEGACY_CANON_UNIVERSE_PENDING', 409],
+      ['SHARING_UNIVERSE_TOMBSTONED', 409],
+      ['SHARING_RECORD_IMPORT_FAILED', 409],
+      ['SHARING_COLLECTION_MERGE_FAILED', 409],
+      ['SHARING_LEGACY_CANON_FAILED', 409],
+      ['SHARING_REVIEW_MERGE_FAILED', 409],
+      ['SHARING_OUTLINE_MERGE_FAILED', 409],
+      ['SHARING_MANIFEST_NOT_FOUND', 404],
+    ])('maps %s to HTTP %i and preserves its message', async (code, status) => {
+      const message = `Import refusal: ${code}`;
+      importer.promoteInboxItem.mockRejectedValue(makeServiceError(message, code));
+      const res = await request(buildApp()).post('/api/sharing/buckets/b1/inbox/m-1/promote');
+      expect(res.status).toBe(status);
+      expect(res.body.code).toBe(code);
+      expect(res.body.error).toBe(message);
+    });
+
+    it('leaves unknown uncoded errors as HTTP 500', async () => {
+      importer.promoteInboxItem.mockRejectedValue(new Error('Unexpected import failure'));
+      const res = await request(buildApp()).post('/api/sharing/buckets/b1/inbox/m-1/promote');
+      expect(res.status).toBe(500);
+    });
+
     it('maps SHARING_INBOX_NOT_FOUND to HTTP 404', async () => {
       importer.promoteInboxItem.mockRejectedValue(
         makeServiceError('Inbox item not found: m-x', 'SHARING_INBOX_NOT_FOUND'),
