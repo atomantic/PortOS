@@ -26,7 +26,7 @@ export async function recordBranchReconcileCheckout(appId, release) {
     record.branchReconcileOutcome = { ...previous, status: 'incomplete', reason: 'retirement-pending',
       updatedAt: new Date().toISOString(), remaining: [...(previous.remaining || []).filter(row =>
         release.path ? row.path !== release.path : row.path || row.branch !== release.branch),
-      { ...release, reason: 'retirement-pending' }] };
+      { reason: 'retirement-pending', ...release }] };
     return { result: record.branchReconcileOutcome, changed: true };
   });
 }

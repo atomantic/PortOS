@@ -177,8 +177,8 @@ export async function cleanupMerged(repoPath, defaultBranch, merged, { activeAge
 }
 
 /**
- * Reap the branches whose SUPERSEDED verdict is cached and still verifies:
- * back the branch up, remove its worktree, delete the local branch.
+ * Retire eligible branches whose cached SUPERSEDED verdict still verifies.
+ * An existing checkout must be clean.
  *
  * Why this is deterministic cleanup and not a recommendation. A SUPERSEDED
  * branch is the one terminal state nothing else can retire. Its work landed on

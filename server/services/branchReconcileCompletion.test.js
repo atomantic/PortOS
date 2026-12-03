@@ -122,6 +122,23 @@ describe('branch reconciliation completion', () => {
       'Branch reconciliation completion: cleaned 1, superseded 1, remaining 0',
       expect.objectContaining({ counts: null, skipCauses: null }));
   });
+  it('persists a dirty superseded checkout as a cleanup hold at the assigned head', async () => {
+    const release = { branch: 'claim/issue-42', path: '/example/checkout', head: 'a'.repeat(40) };
+    getTaskById.mockResolvedValue({ id: 'task-example', metadata: { reconcileRetirements: [{ release }] } });
+    reconcile.mockResolvedValueOnce({ cleaned: [], inFlight: [], skipped: [{ branch: release.branch, reason: 'worktree-dirty' }],
+      superseded: [{ branch: release.branch, tip: release.head, worktreePath: release.path, holdReason: 'worktree-dirty' }],
+      worktreeInventory: [release] });
+
+    await settleBranchReconcileRun(agent);
+
+    const hold = { ...release, reason: 'worktree-dirty', delivery: 'superseded' };
+    expect(recordCleanupOutcome).toHaveBeenCalledWith(agent.id, { ...hold, status: 'blocked' });
+    expect(recordBranchReconcileOutcome).toHaveBeenCalledWith('example', expect.objectContaining({
+      status: 'incomplete', reason: 'superseded-checkout-dirty', remaining: [hold],
+    }));
+    expect(recordRepoCleanupRecovery).not.toHaveBeenCalled();
+    expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('superseded checkouts retained as worktree-dirty: 1'), expect.any(Object));
+  });
   it('cleans verified work even when the coordinator failed after making progress', async () => {
     await settleBranchReconcileRun({ ...agent, result: { success: false } });
     expect(reconcile).toHaveBeenCalledOnce();

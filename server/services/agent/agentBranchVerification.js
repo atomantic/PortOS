@@ -430,7 +430,10 @@ async function settleDivergedBranch(ctx) {
   const prepared = await prepareRecoveryRetirement({ agentId, appId, app, sourceWorkspace, branchName, worktreePath, observed })
     .catch(() => ({ reason: 'retirement-evidence-unavailable' }));
   if (!prepared.retirement) {
-    const held = await blockWith(prepared.reason, { issues, observed });
+    const held = await blockWith(prepared.reason, prepared.superseded ? {
+      observed: { ...observed, delivery: 'superseded' },
+      record: { head: prepared.superseded.head, delivery: 'superseded' },
+    } : { issues, observed });
     // The retirement gate declining is its designed outcome; the reason is recorded on the ledger above.
     emitLog('info', `⏸️ Repo-state retirement retained ${branchName}: ${prepared.reason}`, { agentId, branchName });
     return held;
@@ -529,5 +532,14 @@ async function prepareRecoveryRetirement({ agentId, appId, app: taskApp, sourceW
   const { readMergedDelivery } = await import('../heldCheckoutRecovery.js');
   const integrated = await readMergedDelivery(sourceWorkspace, release);
   if (integrated === null) return { reason: 'delivery-evidence-unavailable' };
+  // An exact merged head keeps its normal retirement path. For an older dirty
+  // checkout, recheck the verdict against the current holder before dispatch.
+  if (!integrated && worktreePath && observed.unreadable.length === 0) {
+    const { hasDirtySupersededCheckout } = await import('../branchReconcile.js');
+    if (await hasDirtySupersededCheckout(sourceWorkspace, observed.defaultBranch, release).catch(() => false)) {
+      await recordBranchReconcileCheckout(app.id, { ...release, reason: 'worktree-dirty', delivery: 'superseded' });
+      return { reason: 'worktree-dirty', superseded: release };
+    }
+  }
   return { appId: app.id, integrated, retirement: { release } };
 }
