@@ -171,6 +171,8 @@ function RestorePanel({ snapshot, onClose, restoring, onRestoreStateChange }) {
   }, [acceptedPreview, onClose, onRestoreStateChange, previewMatchesCurrentRequest, restoring, snapshot]);
 
   const preview = previewMatchesCurrentRequest ? acceptedPreview.result : null;
+  const hasTypeConflicts = Boolean(preview?.typeConflicts?.length);
+  const canRestore = hasTypeConflicts || Boolean(preview?.changedFiles?.length);
 
   return (
     <div className="mt-3 p-3 bg-port-bg rounded-lg border border-port-border space-y-3">
@@ -303,6 +305,16 @@ function RestorePanel({ snapshot, onClose, restoring, onRestoreStateChange }) {
               </span>
             </p>
           )}
+          {hasTypeConflicts && (
+            <div className="mb-2 rounded border border-port-warning/40 bg-port-warning/10 p-2 text-xs text-port-warning" role="alert">
+              <p>Restore will replace these live entries. Any files inside a replaced directory will be removed.</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                {preview.typeConflicts.map(({ path, liveType, snapshotType }) => (
+                  <li key={path} className="break-words"><code>{path}</code> ({liveType} → {snapshotType})</li>
+                ))}
+              </ul>
+            </div>
+          )}
           <p className="text-xs text-gray-500 mb-1">
             {preview.changedFiles?.length ?? 0} file(s) would change:
           </p>
@@ -312,7 +324,7 @@ function RestorePanel({ snapshot, onClose, restoring, onRestoreStateChange }) {
                 <div key={i} className="text-xs text-gray-400 font-mono truncate">{f}</div>
               ))}
             </div>
-          ) : (
+          ) : !hasTypeConflicts && (
             <p className="text-xs text-port-success">No backed-up files need copying in this scope. PostgreSQL data was not checked.</p>
           )}
         </div>
@@ -322,7 +334,7 @@ function RestorePanel({ snapshot, onClose, restoring, onRestoreStateChange }) {
       {preview && (
         <button
           onClick={handleRestore}
-          disabled={restoring || !preview.changedFiles?.length}
+          disabled={restoring || !canRestore}
           className="flex items-center gap-2 px-3 py-1.5 bg-port-error hover:bg-port-error/80 text-white rounded text-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-h-[36px]"
         >
           {restoring ? (
@@ -330,7 +342,7 @@ function RestorePanel({ snapshot, onClose, restoring, onRestoreStateChange }) {
           ) : (
             <RotateCcw size={14} />
           )}
-          {preview.changedFiles?.length
+          {hasTypeConflicts ? 'Restore and replace entries' : preview.changedFiles?.length
             ? `Restore ${preview.changedFiles.length} file(s)`
             : 'Nothing to restore'}
         </button>

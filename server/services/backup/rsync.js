@@ -6,9 +6,9 @@
 import { treeEntryPath, walkTree } from '../../lib/walkTree.js';
 import { spawn } from '../../lib/childProcess.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
-import { lstat as lstatCallback } from 'node:fs';
+import { lstat as lstatCallback, realpathSync } from 'node:fs';
 import { access, chmod, constants, lstat, mkdir, readdir, rmdir, stat, unlink, utimes } from 'fs/promises';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from 'node:path';
 import { BACKUP_CREDENTIAL_RSYNC_FILTERS, isOsMetadataFile, RESTORE_CREDENTIAL_RSYNC_EXCLUDES } from './excludes.js';
 import { directoryIdentity, sameDirectory } from './directoryIdentity.js';
 import { createLineReader } from '../../lib/streamLines.js';
@@ -149,19 +149,50 @@ export function resolveRsyncBinary(env = process.env) {
   return override || 'rsync';
 }
 
-const OPENRSYNC_ERROR = /^rsync(?:\(\d+\))?: error: (.+): ([a-z_]+) \((\d+)\)(?: in .+)?\s*:\s*(.+)$/;
+const OPENRSYNC_ERROR = /^rsync(?:\(\d+\))?: error: (.+): ([a-z_]+) \((\d+)\)(?: in (.+))?\s*:\s*(.+)$/;
+const OPENRSYNC_DIAGNOSTIC = /^rsync(?:\(\d+\))?: (?:warning|error): (.+): ([a-z_]+|\(l\)stat|could not stat|unreadable directory): (.+)$/;
+const OPENRSYNC_DIRECTORY_OPEN = /^rsync(?:\(\d+\))?: error: open (.+): (.+)$/;
 const GNU_PARTIAL_SUMMARY = /^rsync error: some files(?:\/attrs)? were not transferred \(see previous errors\) \(code 23\) at \w+\.c\(\d+\)(?: \[[-\w=.]+\])?$/;
-const MISSING_SOURCE_OPS = new Set(['open', 'stat', 'lstat', 'readlink']);
+const FILE_LIST_SOURCE_OPS = new Set(['could not stat', 'unreadable directory', 'readlink', 'stat', '(l)stat']);
+const MISSING_SOURCE_OPS = new Set([...FILE_LIST_SOURCE_OPS, 'open', 'lstat', 'opendir']);
+// openrsync uses seven attribute positions, GNU rsync uses nine. An
+// unchanged entry reported by -ii has only spaces or dots in those positions.
+const ITEMIZED_CHANGE = /^([<>ch.*])([fdLDS])(\S{7}|\S{9}| {7}| {9}) (.+)$/;
+
+function parseRsyncDiagnostic(line) {
+  const summary = line.match(/^file has vanished: "(.+)"$/);
+  if (summary) return { path: summary[1], vanished: true };
+
+  const numbered = line.match(OPENRSYNC_ERROR);
+  if (numbered) {
+    const [, path, operation, errno, cwd, reason] = numbered;
+    return { path, cwd, missingSource: errno === '2' && reason === 'No such file or directory' && MISSING_SOURCE_OPS.has(operation) };
+  }
+
+  const diagnostic = line.match(OPENRSYNC_DIAGNOSTIC);
+  if (diagnostic) {
+    const [, path, operation, reason] = diagnostic;
+    return {
+      path,
+      missingSource: reason === 'No such file or directory' && MISSING_SOURCE_OPS.has(operation),
+      sourceList: FILE_LIST_SOURCE_OPS.has(operation),
+    };
+  }
+  const opening = line.match(OPENRSYNC_DIRECTORY_OPEN);
+  if (opening) return { path: opening[1], missingSource: opening[2] === 'No such file or directory', sourceList: true };
+
+  return { path: line.match(/^rsync: .*?"(.+?)"/)?.[1] };
+}
 
 function pathWithin(root, path) {
-  if (!path || !isAbsolute(path)) return null;
-  const rel = relative(root, path);
+  if (!path) return null;
+  const rel = relative(root, resolvePath(root, path));
   return !rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel) ? null : rel;
 }
 
 // Backup passes read a live tree even while coordinated publications are paused.
 // Restore and rehearsal keep the strict default for an exact transfer.
-export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVanishedSources = false, signal, collectChanges = true, onItemizedChange, filesFrom, excludeFrom } = {}) {
+export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVanishedSources = false, signal, collectChanges = true, onItemizedChange, filesFrom, excludeFrom, referencePass = false } = {}) {
   return new Promise((resolve, reject) => {
     // `--itemize-changes` emits only after each file finishes. `--progress` is
     // also supported by macOS's bundled rsync 2.6.9 and emits within a large
@@ -178,12 +209,14 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
     const env = allowVanishedSources ? { ...process.env, LC_ALL: 'C' } : undefined;
     const proc = spawn(resolveRsyncBinary(), args, { shell: false, ...(env && { env }) });
 
+    const scanningSourceFileList = Boolean(filesFrom) && !flags.includes('--delete');
     const changed = [];
     const affectedPaths = new Set();
     let stderrTail = '';
     let sawVanishedSource = false;
     let sawOtherError = false;
     let fileListError;
+    let physicalSource;
     const watchdog = watchBackupProcess(proc, { label: 'backup rsync', idleTimeoutMs });
 
     let killTimer;
@@ -193,13 +226,15 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
     signal?.addEventListener('abort', cancel, { once: true });
 
     const stdoutReader = createLineReader((line) => {
-      if (onItemizedChange && /^[<>ch.][fdLDS][^ ]{9} /.test(line) && !/^\.[fdLDS][. ]{9} /.test(line)) {
-        onItemizedChange(line.slice(12));
-      }
-      if (collectChanges && (line.startsWith('>') || line.startsWith('<'))) {
+      const itemized = line.match(ITEMIZED_CHANGE);
+      if (!itemized) return;
+      const [, update, type, attributes, name] = itemized;
+      if (update === '.' && /^[. ]+$/.test(attributes)) return;
+      onItemizedChange?.(name);
+      if (collectChanges && (update === '>' || update === '<' || (update !== '.' && type !== 'd'))) {
         changed.push(line);
       }
-    });
+    }, { splitRe: /[\r\n]+/ });
     proc.stdout.on('data', (chunk) => {
       watchdog.markActivity();
       if (collectChanges || onItemizedChange) stdoutReader.push(chunk);
@@ -207,15 +242,23 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
 
     const stderrReader = createLineReader((line) => {
       if (!line.trim() || GNU_PARTIAL_SUMMARY.test(line)) return;
-      const openrsync = line.match(OPENRSYNC_ERROR);
-      const vanished = line.match(/^file has vanished: "(.+)"$/);
-      const path = openrsync?.[1] ?? vanished?.[1] ?? line.match(/^rsync: .*?"(.+?)"/)?.[1];
-      const destinationPath = pathWithin(destDir, path);
+      const { path, cwd, vanished, missingSource, sourceList } = parseRsyncDiagnostic(line);
+      const absolute = Boolean(path && isAbsolute(path));
+      const destinationPath = absolute ? pathWithin(destDir, path) : null;
       const sourcePath = destinationPath ? null : pathWithin(srcDir, path);
-      const affectedPath = sourcePath ?? destinationPath;
+      const affectedPath = destinationPath ?? sourcePath;
       if (affectedPath) affectedPaths.add(affectedPath);
-      if (sourcePath && (vanished || (openrsync && MISSING_SOURCE_OPS.has(openrsync[2])
-          && openrsync[3] === '2' && openrsync[4] === 'No such file or directory'))) {
+      // In a non-delete files-from pass the source list diagnostics can be
+      // relative. A numbered open failure may instead identify its cwd.
+      let confirmedSource = absolute || (scanningSourceFileList && sourceList);
+      if (allowVanishedSources && sourcePath && !confirmedSource && missingSource && cwd) {
+        if (physicalSource === undefined) {
+          try { physicalSource = realpathSync(srcDir); }
+          catch { physicalSource = null; }
+        }
+        confirmedSource = cwd === physicalSource || cwd === resolvePath(srcDir);
+      }
+      if (sourcePath && (vanished || (confirmedSource && missingSource))) {
         sawVanishedSource = true;
       } else {
         sawOtherError = true;
@@ -227,7 +270,7 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
       stderrTail = (stderrTail + chunk).slice(-4096);
     });
 
-    proc.on('close', (code) => {
+    proc.on('close', (code, terminationSignal) => {
       signal?.removeEventListener('abort', cancel);
       clearTimeout(killTimer);
       if (!watchdog.finish()) return;
@@ -245,11 +288,16 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
         stdoutReader.flush();
         resolve(changed);
       } else {
-        if (stderrTail.trim()) console.error(`❌ Backup rsync (code ${code}): ${JSON.stringify(stderrTail.trim())}`);
+        const failure = terminationSignal ? `was terminated by ${terminationSignal}` : `exited with code ${code}`;
+        // The backup coordinator decides whether an exit 11 against a basis
+        // was recoverable. Its final error is logged if the fallback is refused.
+        if (stderrTail.trim() && !(referencePass && code === 11)) {
+          console.error(`❌ Backup rsync ${failure}: ${JSON.stringify(stderrTail.trim())}`);
+        }
         const reason = code === 24 ? ' (source files vanished during transfer)' : '';
         const examples = affectedPaths.values().take(5).map(path => JSON.stringify(path)).toArray().join(', ');
-        const details = ` (${affectedPaths.size} identified path(s))${examples ? `: ${examples}` : ''}`;
-        reject(Object.assign(new Error(`rsync exited with code ${code}${reason}${details}`), { exitCode: code }));
+        const details = examples ? ` (${affectedPaths.size} identified path(s)): ${examples}` : '';
+        reject(Object.assign(new Error(`rsync ${failure}${reason}${details}`), { exitCode: code }));
       }
     });
 
@@ -414,7 +462,7 @@ export async function linkBackupFiles(srcDir, destDir, excludeFlags, reference) 
   const excludeFrom = patterns.length ? patterns.join('\0') + '\0' : undefined;
   return runRsync(srcDir, destDir, [
     ...excludeFlags, ...RESTORE_CREDENTIAL_RSYNC_EXCLUDES, '-ii', `--link-dest=${reference.dataDir}`, '--delete',
-  ], { allowVanishedSources: true, excludeFrom });
+  ], { allowVanishedSources: true, excludeFrom, referencePass: true });
 }
 
 export async function refreshPrivateBackup(srcDir, destDir, excludeFlags) {

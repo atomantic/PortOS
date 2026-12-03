@@ -1,8 +1,9 @@
 /** Incremental snapshot contracts exercised with native rsync, tar and temporary install/destination trees. */
 import { authorityBodies, machineHost, snapshotCutSeam, testDataRoot } from './backup.test.fixture.js';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn as spawnChild, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, vi } from 'vitest';
@@ -166,25 +167,171 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
       .rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  authorityBodies.it('completes twenty native backups while source directories and links vanish', async context => {
+    if (process.platform !== 'darwin') context.skip('Exercises the macOS system openrsync.');
+    vi.stubEnv('PORTOS_RSYNC', '/usr/bin/rsync');
+    await put('stable.txt', 'always present');
+    const startChurn = program => spawnChild(process.execPath, ['-e', program, source()], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const churn = [
+      startChurn(`
+        const { mkdirSync, rmSync, writeFileSync } = require('node:fs');
+        const { join } = require('node:path');
+        const paths = Array.from({ length: 48 }, (_, i) => join(process.argv[1], 'directory ' + i));
+        let started = false;
+        while (true) {
+          for (const path of paths) {
+            mkdirSync(path);
+            writeFileSync(join(path, 'record'), 'synthetic');
+          }
+          if (!started) { process.stdout.write('ready'); started = true; }
+          for (const path of paths) rmSync(path, { recursive: true });
+        }
+      `),
+      startChurn(`
+        const { symlinkSync, unlinkSync } = require('node:fs');
+        const { join } = require('node:path');
+        const paths = Array.from({ length: 48 }, (_, i) => join(process.argv[1], 'symbolic link ' + i));
+        let started = false;
+        while (true) {
+          for (const path of paths) symlinkSync('stable.txt', path);
+          if (!started) { process.stdout.write('ready'); started = true; }
+          for (const path of paths) unlinkSync(path);
+        }
+      `),
+    ];
+    const closed = churn.map(proc => once(proc, 'close'));
+    try {
+      await Promise.all(churn.map((proc, i) => Promise.race([
+        once(proc.stdout, 'data'),
+        closed[i].then(() => { throw new Error('Source churn fixture exited during startup'); }),
+      ])));
+      for (let i = 0; i < 20; i++) {
+        const result = await nextRun({ retentionCount: 1 });
+        expect(result.status).toBe('ok');
+        await expect(native.readFile(stored(dest, result.snapshotId, 'stable.txt'), 'utf8')).resolves.toBe('always present');
+      }
+      expect(churn.every(proc => proc.exitCode === null)).toBe(true);
+    } finally {
+      for (const proc of churn) proc.kill();
+      await Promise.all(closed);
+    }
+  }, 30_000);
+
+  authorityBodies.it('counts three files rewritten at the publication cut', async () => {
+    // Keep the parent directory outside the recopy window so only changes to
+    // the three existing files are under test.
+    const names = ['one.txt', 'two words.txt', 'three.txt'];
+    for (const name of names) await put(name, 'before');
+    snapshotCutSeam.wrap = async (acquire, ...args) => {
+      for (const name of names) await put(name, 'final bytes', new Date());
+      return acquire(...args);
+    };
+
+    const result = await runBackup(dest, null, { excludePaths: excludes });
+    expect(result).toMatchObject({ deltaFiles: 3, manifest: { deltaFiles: 3 } });
+    for (const name of names) {
+      await expect(native.readFile(stored(dest, result.snapshotId, name), 'utf8')).resolves.toBe('final bytes');
+    }
+  });
+
+  for (const subdirFilter of [null, fixture]) {
+    authorityBodies.it(`previews and replaces directory/file conflicts in ${subdirFilter ? 'a scoped' : 'a full'} restore`, async context => {
+      context.onTestFinished(async () => {
+        for (const name of ['agents', 'database-authority.json', 'voice-timers.json']) {
+          await native.rm(join(testDataRoot(), name), { recursive: true, force: true });
+        }
+      });
+      await put('as-file', 'snapshot file');
+      await native.mkdir(join(source(), 'as-directory'));
+      await put('as-directory/child', 'snapshot child');
+      const backup = await nextRun();
+      await native.unlink(join(source(), 'as-file'));
+      await native.mkdir(join(source(), 'as-file'));
+      await put('as-file/live-only', 'live data');
+      await native.rm(join(source(), 'as-directory'), { recursive: true });
+      await put('as-directory', 'live file');
+
+      spawn.mockClear();
+      const preview = await restoreSnapshot(dest, backup.snapshotId, { subdirFilter });
+      expect(spawn.mock.lastCall[1]).toEqual(expect.arrayContaining(['--dry-run', '--force']));
+      expect(preview).toMatchObject({
+        verification: { status: 'verified' },
+        typeConflicts: expect.arrayContaining([
+          { path: `${fixture}/as-file`, liveType: 'directory', snapshotType: 'file' },
+          { path: `${fixture}/as-directory`, liveType: 'file', snapshotType: 'directory' },
+        ]),
+      });
+      await expect(native.readFile(join(source(), 'as-file/live-only'), 'utf8')).resolves.toBe('live data');
+      await expect(restoreSnapshot(dest, backup.snapshotId, { dryRun: false, subdirFilter })).resolves.toMatchObject({
+        typeConflicts: preview.typeConflicts,
+      });
+      expect(spawn.mock.lastCall[1]).not.toContain('--force');
+      await expect(native.readFile(join(source(), 'as-file'), 'utf8')).resolves.toBe('snapshot file');
+      await expect(native.readFile(join(source(), 'as-directory/child'), 'utf8')).resolves.toBe('snapshot child');
+    });
+  }
+
+  authorityBodies.it('refuses to replace a live parent outside a narrow restore scope', async () => {
+    await native.mkdir(join(source(), 'parent'));
+    await put('parent/record', 'snapshot bytes');
+    const backup = await nextRun();
+    await native.rm(join(source(), 'parent'), { recursive: true });
+    await put('parent', 'keep this live file');
+
+    const subdirFilter = `${fixture}/parent/record`;
+    for (const dryRun of [true, false]) {
+      await expect(restoreSnapshot(dest, backup.snapshotId, { dryRun, subdirFilter }))
+        .rejects.toMatchObject({ code: 'BACKUP_RESTORE_TYPE_CONFLICT', message: expect.stringContaining(`${fixture}/parent`) });
+    }
+    await expect(native.readFile(join(source(), 'parent'), 'utf8')).resolves.toBe('keep this live file');
+  });
+
+  authorityBodies.it('refuses to replace a live directory containing protected records', async context => {
+    const calendar = join(testDataRoot(), 'calendar');
+    context.onTestFinished(() => native.rm(calendar, { force: true, recursive: true }));
+    await native.writeFile(calendar, 'snapshot file');
+    const backup = await nextRun();
+    await native.unlink(calendar);
+    await native.mkdir(calendar);
+    const protectedRecord = join(calendar, 'google-auth');
+    await native.writeFile(protectedRecord, 'protected local bytes');
+
+    for (const dryRun of [true, false]) {
+      await expect(restoreSnapshot(dest, backup.snapshotId, { dryRun, subdirFilter: 'calendar' }))
+        .rejects.toMatchObject({ code: 'BACKUP_RESTORE_TYPE_CONFLICT', message: expect.stringContaining('calendar/google-auth') });
+    }
+    await expect(native.readFile(protectedRecord, 'utf8')).resolves.toBe('protected local bytes');
+  });
+
   authorityBodies.it('still fails on a real rsync source permission error', async context => {
     if (process.platform === 'win32' || process.getuid?.() === 0) {
       context.skip('The runner cannot enforce POSIX read permissions for this process.');
     }
-    await put('unreadable.txt', 'synthetic file');
-    const unreadable = join(source(), 'unreadable.txt');
+    await native.mkdir(join(source(), 'unreadable'));
+    await put('unreadable/record', 'synthetic file');
+    const unreadable = join(source(), 'unreadable');
     await native.chmod(unreadable, 0o000);
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let snapshotId;
     try {
       await expect(nextRun()).rejects.toThrow(/rsync exited with code 23/);
-      await expect(listSnapshots(dest)).resolves.toMatchObject([{ failed: true, fileCount: 0 }]);
+      const snapshots = await listSnapshots(dest);
+      expect(snapshots).toMatchObject([{ failed: true, fileCount: 0 }]);
+      snapshotId = snapshots[0].id;
       const state = await getState();
       expect(state).toMatchObject({ status: 'error' });
-      expect(state.error).toContain(join(fixture, 'unreadable.txt'));
+      expect(state.error).toContain(join(fixture, 'unreadable'));
       expect(state.error).not.toContain(testDataRoot());
       expect(state.error).not.toContain(dest);
       expect(log).toHaveBeenCalledWith(expect.stringContaining('Permission denied'));
     } finally {
-      await native.chmod(unreadable, 0o600);
+      await native.chmod(unreadable, 0o700);
+      if (snapshotId) {
+        // openrsync can create the unreadable directory in the partial output.
+        await native.chmod(stored(dest, snapshotId, 'unreadable'), 0o700).catch(error => {
+          if (error.code !== 'ENOENT') throw error;
+        });
+      }
     }
   });
 

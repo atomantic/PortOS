@@ -146,7 +146,11 @@ and timestamp. Backup previews leave the trajectory untouched.
    checksum mismatch blocks the restore. Failed, incomplete, and
    interrupted snapshots cannot be restored through the UI.
 3. Confirm the file restore. It overwrites matching files and keeps live
-   files absent from the snapshot. A transfer error can leave a mix of old
+   files absent from the snapshot, except inside directories flagged for
+   replacement in the preview. A conflicting directory and its contents are
+   removed when the snapshot has a file or symbolic link at that path. Restore
+   refuses to remove protected data or replace a parent outside the selected
+   scope. A transfer error can leave a mix of old
    and restored files. Check the reported transfer and reload errors before
    putting the affected features back into use.
 

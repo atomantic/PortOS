@@ -12,7 +12,7 @@ import { checkHealth, getServerMajorVersion, openBackupDatabaseSnapshot } from '
 import { getBackendName } from './memory/memoryBackend.js';
 import * as fs from 'fs/promises';
 import { restoreSnapshot } from './backup.js';
-import { reconcileBackupFiles } from './backup/rsync.js';
+import { reconcileBackupFiles, runRsync } from './backup/rsync.js';
 
 // =============================================================================
 // runBackup lifecycle (#3915)
@@ -1232,6 +1232,49 @@ describe('runBackup lifecycle', () => {
     await waitFor(() => spawn.mock.calls.length === 2, 'retry rsync spawn');
     retryProc.emit('close', 0);
     await expect(retry).resolves.toMatchObject({ status: 'ok' });
+  });
+
+  it('accepts the vanished directory and symlink diagnostics captured from macOS system rsync', async () => {
+    const proc = fakeProc();
+    spawn.mockReturnValue(proc);
+    const pending = runBackup(destRoot);
+    await waitFor(() => spawn.mock.calls.length === 1, 'rsync spawn');
+    proc.stderr.emit('data', Buffer.from([
+      `rsync(42): warning: ${joinPath(dataRoot, 'gone directory')}: could not stat: No such file or directory`,
+      `rsync(42): warning: ${joinPath(dataRoot, 'gone directory')}: unreadable directory: No such file or directory`,
+      `rsync(43): error: ${joinPath(dataRoot, 'gone link')}: readlink: No such file or directory`,
+    ].join('\n')));
+    proc.emit('close', 23);
+    await expect(pending).resolves.toMatchObject({ status: 'ok' });
+  });
+
+  it.each([
+    ['rsync(42): error: folder/record: unlinkat: Directory not empty', 23, undefined,
+      'rsync exited with code 23 (1 identified path(s))'],
+    ['', null, 'SIGTERM', 'rsync was terminated by SIGTERM'],
+  ])('reports a relative path or termination signal for a failed transfer', async (stderr, code, signal, message) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const proc = fakeProc();
+    spawn.mockReturnValue(proc);
+    const pending = runRsync(dataRoot, destRoot);
+    const failure = expect(pending).rejects.toThrow(message);
+    if (stderr) proc.stderr.emit('data', Buffer.from(stderr));
+    proc.emit('close', code, signal);
+    await failure;
+    if (stderr) await expect(pending).rejects.toThrow(JSON.stringify(joinPath('folder', 'record')));
+  });
+
+  it.each(['+++++++', '+++++++++'])('counts three itemized copies with attribute field %s', async attributes => {
+    const proc = fakeProc();
+    spawn.mockReturnValue(proc);
+    const onItemizedChange = vi.fn();
+    const pending = runRsync(dataRoot, destRoot, [], { onItemizedChange });
+    const names = ['first.txt', 'second with spaces.txt', 'third.txt'];
+    const changes = names.map(name => `>f${attributes} ${name}`);
+    proc.stdout.write(`.f${' '.repeat(attributes.length)} unchanged.txt\n${changes.join('\n')}`);
+    proc.emit('close', 0);
+    await expect(pending).resolves.toEqual(changes);
+    expect(onItemizedChange.mock.calls).toEqual(names.map(name => [name]));
   });
 
   it('after three failures retains the newest partial, finished snapshots, and in-flight directories', async () => {

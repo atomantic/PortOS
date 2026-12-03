@@ -32,6 +32,7 @@ import {
 import { hashSnapshotLink, manifestDataEntries, snapshotRelativePath } from './manifest.js';
 import { BACKUP_PROCESS_IDLE_TIMEOUT_MS, runRsync } from './rsync.js';
 import { readCredentialFile, readSnapshotCredentials, scopeTouchesPrivateDirectory, transferWithCredentials } from './restoreCredentials.js';
+import { planRestoreTypeConflicts, removeRestoreTypeConflicts } from './restoreTypeConflicts.js';
 import { requireManagedVisitorCredentialRestore } from '../bootHookRegistry.js';
 
 // `-ii` heartbeats once per file rsync finishes deciding about, so a single
@@ -449,8 +450,7 @@ async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, {
   // (BACKUP_PROCESS_IDLE_TIMEOUT_MS) SIGKILLs a perfectly healthy restore.
   // Doubling itemize makes rsync report unchanged entries too (`.f <path>`),
   // one line per file digested, which is what keeps the watchdog fed. The
-  // changed-file count runRsync returns is unaffected: the added lines start
-  // with `.`, and runRsync collects only `>`/`<` transfer lines.
+  // changed-file count runRsync returns skips unchanged entries.
   //
   // It must be the SHORT `-ii`, and it is deliberately not `--info=progress2`:
   // macOS ships openrsync, where the long `--itemize-changes` does NOT stack
@@ -475,9 +475,10 @@ async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, {
     // integrity preflight above scopes itself to `data/<filter>/**` only, so an
     // unanchored transfer overwrites bytes it never verified.
     // Exact files need their own rule: rsync 3 excludes a file from the directory-only /*** pattern.
+    const parts = effectiveFilter.split('/');
+    for (let i = 1; i < parts.length; i++) flags.push(`--include=/${parts.slice(0, i).join('/')}/`);
     flags.push(`--include=/${effectiveFilter}`);
     flags.push(`--include=/${effectiveFilter}/***`);
-    flags.push('--include=*/');
     flags.push('--exclude=*');
   }
 
@@ -485,9 +486,18 @@ async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, {
   // file whose digest outlasts the default deadline emits no `-ii` heartbeat
   // until it finishes (#7302), so this restore's idle floor scales to it.
   const idleTimeoutMs = restoreIdleTimeoutMs(verification.largestFileBytes);
-  const transferFiles = () => {
-    const transfer = () => transferWithCredentials(credentials, PATHS.data,
-      () => runRsync(srcDir, PATHS.data, flags, { idleTimeoutMs }), { dryRun, scope: effectiveFilter });
+  let typeConflicts = [];
+  const conflictNotes = () => typeConflicts.length ? { typeConflicts: typeConflicts.map(({ finding }) => finding) } : {};
+  const transferFiles = async () => {
+    // Execution reads the live shape again under the restore owners.
+    typeConflicts = await planRestoreTypeConflicts(srcDir, PATHS.data, effectiveFilter);
+    // GNU rsync needs --force to model a non-empty directory replacement
+    // even in dry-run mode. Real transfers remove only the checked paths.
+    const previewFlags = dryRun && typeConflicts.length ? [...flags, '--force'] : flags;
+    const transfer = () => transferWithCredentials(credentials, PATHS.data, async () => {
+      if (!dryRun) await removeRestoreTypeConflicts(PATHS.data, typeConflicts);
+      return runRsync(srcDir, PATHS.data, previewFlags, { idleTimeoutMs });
+    }, { dryRun, scope: effectiveFilter });
     const withLiveProvidersRestore = getAIToolkitInstance()?.withLiveProvidersRestore;
     // Only the toolkit's legacy provider file shares this write queue. Hold it
     // through publication and invalidate its cached file after the transfer.
@@ -498,7 +508,7 @@ async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, {
   // A preview holds no owner, fences no identity and reconciles no cache.
   if (dryRun) {
     const changedFiles = await transferFiles();
-    return { dryRun, snapshotId, subdirFilter, changedFiles, verification, ...restoreNotes(describeLegacySplitStores(legacyStores)) };
+    return { dryRun, snapshotId, subdirFilter, changedFiles, verification, ...conflictNotes(), ...restoreNotes(describeLegacySplitStores(legacyStores)) };
   }
 
   const scope = effectiveFilter;
@@ -536,7 +546,7 @@ async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, {
   }));
   await clearRestoredImageTombstones(effectiveFilter);
   console.log(`💾 Restore complete: snapshot ${snapshotId}, ${changedFiles.length} files changed`);
-  return { dryRun, snapshotId, subdirFilter, changedFiles, verification, ...restoreNotes(restoredLegacy, restoredLegacyLedger) };
+  return { dryRun, snapshotId, subdirFilter, changedFiles, verification, ...conflictNotes(), ...restoreNotes(restoredLegacy, restoredLegacyLedger) };
 }
 
 async function readMigrationLedger(path) {

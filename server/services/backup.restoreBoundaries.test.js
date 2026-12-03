@@ -221,7 +221,6 @@ describe('restoreSnapshot snapshotId, filter flags, and settings re-sync', () =>
         // `data/<anything>/brain/**` — outside the scope the preflight verified.
         '--include=/brain',
         '--include=/brain/***',
-        '--include=*/',
         '--exclude=*',
         `${srcDir}/`,
         PATHS.data,
