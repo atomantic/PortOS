@@ -9,7 +9,7 @@ import { getProviderById } from '../provider/providers.js';
 import { localRuntimeKind } from '../../lib/modelPinMembership.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 
-const PROBE_TIMEOUT_MS = 1500;
+export const PROBE_TIMEOUT_MS = 1500;
 
 /** @typedef {'loaded'|'loading'|'unloaded'|'offline'|'unknown'} VoiceLlmResidencyState */
 
@@ -21,7 +21,8 @@ const sameModel = (loadedId, model) => {
   return loadedId === model || withTag(loadedId) === withTag(model);
 };
 
-const residentState = (models, error, model) => {
+const residentState = ({ models, error, unreachable }, model) => {
+  if (unreachable) return 'offline';
   if (error) return 'unknown';
   return models.some((m) => sameModel(m.id ?? m.name, model)) ? 'loaded' : 'unloaded';
 };
@@ -42,22 +43,22 @@ const llamaState = async (origin, apiKey) => {
 };
 
 /**
- * @param {{ providerId: string, apiBase: string, apiKey?: string, model: string }} target
+ * @param {{ providerId: string, apiBase: string, apiKey?: string, model: string, modelListUnreachable?: boolean }} target
  * @returns {Promise<{ state: VoiceLlmResidencyState, runtime: string|null, model: string }>}
  */
-export async function probeVoiceLlmResidency({ providerId, apiBase, apiKey = '', model }) {
+export async function probeVoiceLlmResidency({ providerId, apiBase, apiKey = '', model, modelListUnreachable = false }) {
   const provider = await getProviderById(providerId).catch(() => null);
   const runtime = localRuntimeKind(provider ?? { id: providerId, endpoint: apiBase });
   const origin = originOf(apiBase);
   let state = 'unknown';
-  if (model && runtime === 'ollama') {
+  if (!model && modelListUnreachable && runtime) {
+    state = 'offline';
+  } else if (model && runtime === 'ollama') {
     const ollama = await import('../ollamaManager.js');
-    const { models, error } = await ollama.getLoadedModelsAt(origin, { timeout: PROBE_TIMEOUT_MS });
-    state = residentState(models, error, model);
+    state = residentState(await ollama.getLoadedModelsAt(origin, { timeout: PROBE_TIMEOUT_MS }), model);
   } else if (model && runtime === 'lmstudio') {
     const lmStudio = await import('../lmStudioManager.js');
-    const { models, error } = await lmStudio.getLoadedModelsAt(origin);
-    state = residentState(models, error, model);
+    state = residentState(await lmStudio.getLoadedModelsAt(origin, { timeout: PROBE_TIMEOUT_MS }), model);
   } else if (runtime === 'llama') {
     state = await llamaState(origin, apiKey);
   }

@@ -141,6 +141,40 @@ describe('lmStudioManager residency status', () => {
     );
   });
 
+  it('skips the compatibility list after a connection failure', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('fetch failed'));
+    vi.stubGlobal('fetch', fetchMock);
+    const { getLoadedModelsAt } = await import('./lmStudioManager.js');
+
+    await expect(getLoadedModelsAt('http://localhost:12400', { timeout: 1500 }))
+      .resolves.toMatchObject({ models: [], error: 'fetch failed', unreachable: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the compatibility list when the native endpoint returns an HTTP error', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ data: [{ id: 'example/model' }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { getLoadedModelsAt } = await import('./lmStudioManager.js');
+
+    await expect(getLoadedModelsAt('http://localhost:12400', { timeout: 1500 }))
+      .resolves.toMatchObject({ models: [{ id: 'example/model' }], error: null });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      'http://localhost:12400/api/v0/models', 'http://localhost:12400/v1/models',
+    ]);
+  });
+
+  it('keeps a malformed native list unknown without trying the compatibility list', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({ data: [null] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { getLoadedModelsAt } = await import('./lmStudioManager.js');
+
+    await expect(getLoadedModelsAt('http://localhost:12400'))
+      .resolves.toMatchObject({ models: [], error: expect.any(String), unreachable: false });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps a failed loaded-model probe distinct from a trustworthy empty list', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
     const { getLoadedModels, getLastLoadedModelsError } = await import('./lmStudioManager.js');

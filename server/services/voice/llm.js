@@ -12,7 +12,7 @@ import { managedOllamaBaseUrl } from '../../lib/ollamaContext.js';
 import { normalizeOpenAiBaseUrl } from '../../lib/localProviderRuntime.js';
 import { isConversationalGemma } from '../../lib/voiceModelCatalog.js';
 import { assertSecretEndpoint } from '../../lib/aiToolkit/endpointGuard.js';
-import { probeVoiceLlmResidency } from './llmResidency.js';
+import { PROBE_TIMEOUT_MS, probeVoiceLlmResidency } from './llmResidency.js';
 import { emitToOperators } from '../socketIo.js';
 
 // Legacy env-based LM Studio default. Returns the OpenAI-compatible API base
@@ -194,14 +194,21 @@ const sortBySpeed = (list) => list.slice().sort((a, b) => {
   return as - bs;
 });
 
-const resolveModel = async (requested, { apiBase, apiKey, defaultModel = null, requireTools = false } = {}) => {
+const resolveModel = async (requested, { apiBase, apiKey, defaultModel = null, requireTools = false, timeoutMs = 5000, onUnreachable } = {}) => {
   const isAuto = !requested || requested === 'auto';
-  const res = await fetch(`${apiBase}/models`, { headers: authHeaders(apiKey), signal: AbortSignal.timeout(5000) }).catch(() => null);
+  const signal = AbortSignal.timeout(timeoutMs);
+  const res = await fetch(`${apiBase}/models`, { headers: authHeaders(apiKey), signal }).catch(() => {
+    onUnreachable?.();
+    return null;
+  });
   // Models list unreachable: honor an explicit pin, else the provider's
   // configured default, else give up (caller throws "no model available").
   if (!res || !res.ok) return isAuto ? defaultModel : requested;
-  const body = await res.json().catch(() => null);
-  const ids = (body?.data || []).map((m) => m.id);
+  const body = await res.json().catch(() => {
+    if (signal.aborted) onUnreachable?.();
+    return null;
+  });
+  const ids = Array.isArray(body?.data) ? body.data.map((m) => m?.id).filter((id) => typeof id === 'string') : [];
   if (!isAuto) {
     // The conversational fine-tune and base Gemma are different models.
     // When the provider positively lists its models, never test the wrong one.
@@ -330,9 +337,17 @@ export const extractInlineToolCalls = (text) => {
  */
 export const readVoiceLlmResidency = async ({ provider, model } = {}) => {
   const endpoint = await resolveLlmEndpoint(provider);
-  const resolved = await resolveModel(model, { ...endpoint, requireTools: true });
+  let modelListUnreachable = false;
+  const resolved = await resolveModel(model, {
+    ...endpoint,
+    requireTools: true,
+    timeoutMs: PROBE_TIMEOUT_MS,
+    onUnreachable: () => { modelListUnreachable = true; },
+  });
   const providerId = provider || DEFAULT_VOICE_BACKEND;
-  const residency = await probeVoiceLlmResidency({ providerId, apiBase: endpoint.apiBase, apiKey: endpoint.apiKey, model: resolved });
+  const residency = await probeVoiceLlmResidency({
+    providerId, apiBase: endpoint.apiBase, apiKey: endpoint.apiKey, model: resolved, modelListUnreachable,
+  });
   if (residency.state === 'unloaded' && warmingVoiceLlms.has(warmingKey(providerId, resolved))) return { ...residency, state: 'loading' };
   return residency;
 };

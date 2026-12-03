@@ -297,12 +297,16 @@ async function ollamaRequestAt(baseUrl, endpoint, options = {}) {
   const response = await fetchWithTimeout(`${normalizeOllamaBaseUrl(baseUrl)}${endpoint}`, {
     ...rest,
     headers: { 'Content-Type': 'application/json', ...headers }
-  }, timeout ?? config.timeout)
+  }, timeout ?? config.timeout).catch((err) => {
+    throw Object.assign(new Error(err.message, { cause: err }), { unreachable: true })
+  })
   if (!response.ok) {
     const body = await response.text().catch(() => '')
     throw new Error(`Ollama API error: ${response.status} ${response.statusText}${body ? ` — ${body.slice(0, 200)}` : ''}`)
   }
-  return readResponseJson(response)
+  return readResponseJson(response).catch((err) => {
+    throw Object.assign(new Error(err.message, { cause: err }), { unreachable: true })
+  })
 }
 
 async function ollamaRequest(endpoint, options = {}) {

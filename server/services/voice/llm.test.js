@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // without warming the AI toolkit.
 vi.mock('../provider/providers.js', () => ({ getProviderById: vi.fn() }));
 import { getProviderById } from '../provider/providers.js';
-vi.mock('./llmResidency.js', () => ({ probeVoiceLlmResidency: vi.fn() }));
+vi.mock('./llmResidency.js', async (importActual) => ({ ...(await importActual()), probeVoiceLlmResidency: vi.fn() }));
 import { probeVoiceLlmResidency } from './llmResidency.js';
 vi.mock('../socketIo.js', () => ({ emitToOperators: vi.fn() }));
 import { emitToOperators } from '../socketIo.js';

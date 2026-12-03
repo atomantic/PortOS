@@ -13,6 +13,8 @@ import {
 } from '../lmStudioManager.js';
 import { preparePersistentMindContext, readPersistentMindMemories } from './persistentMindContext.js';
 
+const LM_STUDIO_RESIDENCY_TIMEOUT_MS = 1500;
+
 const normalizeOllamaModel = (value) => String(value || '').trim().toLowerCase().replace(/:latest$/, '');
 
 export function persistentMindModelMatches(backend, configuredModel, residentModel) {
@@ -37,7 +39,7 @@ async function inspectModelResidency(provider, model) {
   if (backend === 'ollama') {
     ({ models, error } = await getLoadedOllamaModelsAt(runtime.endpoint));
   } else if (backend === 'lmstudio') {
-    ({ models, error } = await getLoadedLmStudioModelsAt(runtime.endpoint));
+    ({ models, error } = await getLoadedLmStudioModelsAt(runtime.endpoint, { timeout: LM_STUDIO_RESIDENCY_TIMEOUT_MS }));
   } else {
     const probe = await probeOpenAiModels(runtime.endpoint, { apiKey: provider.apiKey || '' });
     models = Array.isArray(probe.models) ? probe.models.map((id) => ({ id })) : [];

@@ -32,10 +32,18 @@ describe('probeVoiceLlmResidency', () => {
     expect((await probeVoiceLlmResidency({ providerId: 'ollama', apiBase: 'http://localhost:11434/v1', model: 'model-a' })).state).toBe('unloaded');
   });
 
-  it('answers unknown instead of unloaded when the residency list could not be read', async () => {
-    mocks.getProviderById.mockResolvedValue({ id: 'lmstudio', endpoint: 'http://localhost:1234/v1' });
-    mocks.lmStudioLoaded.mockResolvedValue({ models: [], error: 'unreachable' });
-    expect((await probeVoiceLlmResidency({ providerId: 'lmstudio', apiBase: 'http://localhost:1234/v1', model: 'm' })).state).toBe('unknown');
+  it.each([
+    ['lmstudio', 1234, mocks.lmStudioLoaded],
+    ['ollama', 11434, mocks.ollamaLoaded],
+  ])('distinguishes %s connection failures from HTTP errors', async (runtime, port, readLoaded) => {
+    const origin = `http://localhost:${port}`;
+    const target = { providerId: runtime, apiBase: `${origin}/v1`, model: 'm' };
+    mocks.getProviderById.mockResolvedValue({ id: runtime, endpoint: target.apiBase });
+    readLoaded.mockResolvedValueOnce({ models: [], error: 'HTTP 503' })
+      .mockResolvedValueOnce({ models: [], error: 'connection refused', unreachable: true });
+    await expect(probeVoiceLlmResidency(target)).resolves.toMatchObject({ state: 'unknown' });
+    await expect(probeVoiceLlmResidency(target)).resolves.toMatchObject({ state: 'offline' });
+    expect(readLoaded).toHaveBeenCalledWith(origin, { timeout: 1500 });
   });
 
   it('maps llama-server health and idle sleep onto loading, unloaded and loaded', async () => {

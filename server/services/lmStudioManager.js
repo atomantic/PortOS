@@ -95,13 +95,19 @@ async function lmStudioRequestAt(baseUrl, endpoint, options = {}) {
       'Content-Type': 'application/json',
       ...headers
     }
-  }, timeout || config.timeout)
+  }, timeout || config.timeout).catch((err) => {
+    throw Object.assign(new Error(err.message, { cause: err }), { unreachable: true })
+  })
 
   if (!response.ok) {
-    throw new Error(`LM Studio API error: ${response.status} ${response.statusText}`)
+    await response.body?.cancel().catch(() => {})
+    throw Object.assign(new Error(`LM Studio API error: ${response.status} ${response.statusText}`), { status: response.status })
   }
 
-  return response.json()
+  return response.json().catch((err) => {
+    if (err instanceof SyntaxError) throw err
+    throw Object.assign(new Error(err.message, { cause: err }), { unreachable: true })
+  })
 }
 
 async function lmStudioRequest(endpoint, options = {}) {
@@ -140,14 +146,16 @@ async function checkLMStudioAvailable(forceRefresh = false) {
 /**
  * Read residency from a specific provider endpoint without touching the global
  * manager's availability cache or error state.
- * @returns {Promise<{models:Array,error:string|null}>}
+ * @returns {Promise<{models:Array,error:string|null,unreachable?:boolean}>}
  */
-async function getLoadedModelsAt(baseUrl) {
-  // Use native REST API for richer model info (type, state, architecture)
-  const nativeModels = await lmStudioRequestAt(baseUrl, '/api/v0/models').catch((err) => ({ _err: err.message }))
-  if (Array.isArray(nativeModels?.data)) {
+async function getLoadedModelsAt(baseUrl, { timeout } = {}) {
+  // Native and compatibility requests share the caller's probe budget.
+  const options = timeout > 0 ? { timeout, signal: AbortSignal.timeout(timeout) } : {}
+  const { data: nativeModels, error: nativeError } = await lmStudioRequestAt(baseUrl, '/api/v0/models', options)
+    .then((payload) => ({ data: payload?.data }), (error) => ({ error }))
+  if (Array.isArray(nativeModels) && nativeModels.every((model) => typeof model?.id === 'string' && typeof model.state === 'string')) {
     return {
-      models: nativeModels.data
+      models: nativeModels
         .filter(model => model.state === 'loaded')
         .map(model => ({
         id: model.id,
@@ -163,11 +171,19 @@ async function getLoadedModelsAt(baseUrl) {
     }
   }
 
-  // Fallback to OpenAI-compat endpoint
-  const response = await lmStudioRequestAt(baseUrl, '/v1/models').catch((err) => ({ _err: err.message }))
-  if (Array.isArray(response?.data)) {
+  // Older servers may only expose the OpenAI-compatible list.
+  if (!nativeError?.status) {
     return {
-      models: response.data.map(model => ({
+      models: [],
+      error: nativeError?.message || 'LM Studio native loaded-model endpoint returned no model list',
+      unreachable: nativeError?.unreachable === true
+    }
+  }
+  const { data: compatibleModels, error: compatibleError } = await lmStudioRequestAt(baseUrl, '/v1/models', options)
+    .then((payload) => ({ data: payload?.data }), (error) => ({ error }))
+  if (Array.isArray(compatibleModels) && compatibleModels.every((model) => typeof model?.id === 'string')) {
+    return {
+      models: compatibleModels.map(model => ({
         id: model.id,
         object: model.object,
         created: model.created,
@@ -179,7 +195,8 @@ async function getLoadedModelsAt(baseUrl) {
 
   return {
     models: [],
-    error: nativeModels?._err || response?._err || 'LM Studio loaded-model endpoints returned no data'
+    error: compatibleError?.message || 'LM Studio compatibility endpoint returned no model list',
+    unreachable: compatibleError?.unreachable === true
   }
 }
 

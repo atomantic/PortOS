@@ -107,7 +107,7 @@ describe('persistent mind runtime telemetry', () => {
       provider: { id: 'lmstudio', endpoint: 'http://localhost:12400/v1' },
     });
 
-    expect(mocks.getLoadedLmStudioModelsAt).toHaveBeenCalledWith('http://localhost:12400/v1');
+    expect(mocks.getLoadedLmStudioModelsAt).toHaveBeenCalledWith('http://localhost:12400/v1', { timeout: 1500 });
     expect(runtime.inference.residency).toMatchObject({ status: 'loaded', backend: 'lmstudio', loaded: true });
   });
 
