@@ -882,4 +882,52 @@ describe('mediaJobQueue', () => {
       vi.useRealTimers();
     }
   });
+
+  describe('cancel of a recovered Topaz upscale', () => {
+    const topazJob = (id, extra = {}) => ({ id, kind: 'video-upscale', status: 'running', queuedAt: '2026-04-30T10:00:00Z',
+      params: { mode: 'topaz', requestId: `request-${id.slice(-2)}` }, result: { topazPhase: 'processing' }, ...extra });
+    const restore = async (jobs) => {
+      writeFileSync(join(tempDataDir, 'media-jobs.json'), JSON.stringify({ jobs }));
+      await importFresh();
+      await mediaJobQueue.initMediaJobQueue();
+    };
+
+    it('dispatches a restored running job with a persisted cancel so Topaz is told to cancel', async () => {
+      const id = '00000000-0000-4000-8000-000000000a01';
+      await restore([topazJob(id, { cancelRequested: true })]);
+      await waitFor(() => stubs.runTopazUpscale.mock.calls.length === 1);
+      expect(stubs.runTopazUpscale).toHaveBeenCalledTimes(1);
+      expect(stubs.runTopazUpscale).toHaveBeenCalledWith(expect.objectContaining({ jobId: id, topazRecovery: true, topazCancelRequested: true }));
+      videoGenEvents.emit('failed', { generationId: id, error: 'Canceled', remoteCancellationConfirmed: true });
+      await waitFor(() => mediaJobQueue.getJob(id).status === 'canceled');
+    });
+
+    it('dispatches a recovery job canceled while queued behind another Topaz job', async () => {
+      const first = '00000000-0000-4000-8000-000000000a02';
+      const second = '00000000-0000-4000-8000-000000000a03';
+      // The first request resolves once reattached so its lane frees for the queued one.
+      stubs.runTopazUpscale.mockImplementationOnce(() => Promise.resolve({ jobId: first }));
+      await restore([topazJob(first), topazJob(second)]);
+      await waitFor(() => stubs.runTopazUpscale.mock.calls.length === 1);
+      expect(mediaJobQueue.getJob(second).status).toBe('queued');
+      await expect(mediaJobQueue.cancelJob(second)).resolves.toMatchObject({ status: 'canceling' });
+      expect(stubs.runTopazUpscale).toHaveBeenCalledTimes(1);
+      videoGenEvents.emit('failed', { generationId: first, error: 'Topaz render failed' });
+      await waitFor(() => stubs.runTopazUpscale.mock.calls.length === 2);
+      expect(stubs.runTopazUpscale.mock.calls[1][0]).toMatchObject({ jobId: second, topazRecovery: true, topazCancelRequested: true });
+      videoGenEvents.emit('failed', { generationId: second, error: 'Canceled', remoteCancellationConfirmed: true });
+      await waitFor(() => mediaJobQueue.getJob(second).status === 'canceled');
+    });
+
+    it('settles an ordinary local job canceled before start without its provider and without stderr', async () => {
+      const id = '00000000-0000-4000-8000-000000000a04';
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await restore([{ id, kind: 'image', status: 'queued', queuedAt: '2026-04-30T10:00:00Z', cancelRequested: true, params: { mode: 'local', prompt: 'x' } }]);
+        await waitFor(() => mediaJobQueue.getJob(id)?.status === 'canceled');
+        expect(stubs.generateImage).not.toHaveBeenCalled();
+        expect(errorSpy).not.toHaveBeenCalled();
+      } finally { errorSpy.mockRestore(); }
+    });
+  });
 });

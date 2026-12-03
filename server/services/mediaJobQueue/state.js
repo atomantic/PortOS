@@ -16,6 +16,11 @@ export const isRemoteReconcile = (job) => isRemoteMediaJob(job) && job.params?.r
 
 export const isTopazUpscale = (job) => job.kind === 'video-upscale' && job.params?.mode === 'topaz';
 
+// A cancel on these jobs must still reach the provider adapter: a remote peer
+// or a recovered Topaz request owns a render that only the adapter can stop.
+export const mustDispatchToCancel = (job) => isRemoteMediaJob(job)
+  || (isTopazUpscale(job) && job.params?.topazRecovery === true);
+
 export const mediaJobEvents = new EventEmitter();
 // Boot already wires 11 permanent `completed` hooks (universe-builder, catalog
 // image-attach, writers-room, music-video scene image/video, music bed, sprite

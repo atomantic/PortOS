@@ -11,7 +11,7 @@ import {
 } from './limits.js';
 import {
   queue, cloudRunning, remoteRunning, archive, videoHolds, mediaJobEvents, getRunningJob,
-  setRunningJob, runningJobs, trackOperation, trackTerminalOperation, isRemoteReconcile, isTopazUpscale,
+  setRunningJob, runningJobs, trackOperation, trackTerminalOperation, isRemoteReconcile, isTopazUpscale, mustDispatchToCancel,
   dispatchOperations, laneOperations,
 } from './state.js';
 import { wakeWorker, workerState } from './workerSignal.js';
@@ -28,6 +28,7 @@ import { getUserTimezone } from '../userTimezone.js';
 // A reservation row whose own reconcile attempt failed again is retried when a
 // later job to the same peer is blocked behind it, but no faster than this.
 const RESERVATION_RECONCILE_RETRY_MS = 30_000;
+const PRE_START_CANCEL = 'Canceled before provider start';
 
 export { wakeWorker };
 
@@ -215,7 +216,7 @@ function startLaneJob(job, { lane, planWakeAt }, enqueueJob) {
     try {
       await persist();
       // Cancellation can win while the running snapshot is blocked.
-      if (job.cancelRequested && !isRemoteMediaJob(job)) throw new ServerError('Canceled before provider start');
+      if (job.cancelRequested && !mustDispatchToCancel(job)) throw new ServerError(PRE_START_CANCEL);
       broadcastSse(ensureSseEntry(job.id), { type: 'started', kind: job.kind });
       mediaJobEvents.emit('started', job);
       console.log(`▶️  media-job [${job.id.slice(0, 8)}] ${label} started`);
@@ -227,7 +228,8 @@ function startLaneJob(job, { lane, planWakeAt }, enqueueJob) {
       markRunning();
       // runJob threw before its own terminal handlers ran (e.g. PYTHON
       // not configured). Recover so a single bad job can't freeze its lane.
-      console.error(`❌ media-job [${job.id.slice(0, 8)}] ${label} runJob threw: ${err.message}`, err.stack || '');
+      if (err.message === PRE_START_CANCEL) console.log(`🛑 media-job [${job.id.slice(0, 8)}] ${label} canceled before provider start`);
+      else console.error(`❌ media-job [${job.id.slice(0, 8)}] ${label} runJob threw: ${err.message}`, err.stack || '');
       if (job.status === 'running') {
         stageTerminalTransition(job, (j) => {
           j.status = j.cancelRequested ? 'canceled' : 'failed';
