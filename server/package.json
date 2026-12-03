@@ -20,19 +20,19 @@
     "test:db:ci": "vitest run --config vitest.config.db.js --reporter=default --reporter=github-actions --configLoader native"
   },
   "dependencies": {
-    "@babel/parser": "8.1.3",
+    "@babel/parser": "8.1.5",
     "@novnc/novnc": "1.7.0",
     "better-sqlite3-multiple-ciphers": "13.2.0",
     "node-pty": "1.2.0-beta.18",
     "pg": "8.23.1",
     "playwright-core": "1.65.2",
-    "pm2": "7.1.2",
+    "pm2": "7.1.3",
     "sharp": "0.35.6",
     "three": "0.187.0",
     "ws": "8.23.1"
   },
   "devDependencies": {
-    "@babel/types": "8.1.3",
+    "@babel/types": "8.1.5",
     "oxc-parser": "0.161.0",
     "vitest": "5.1.2"
   },
