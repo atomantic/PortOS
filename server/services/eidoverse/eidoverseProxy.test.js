@@ -9,6 +9,7 @@ import { installUpgradeFallback } from '../../lib/upgradeFallback.js';
 import { EIDOVERSE_ROOT_EXACT_PATHS } from '../../lib/eidoverseProxyRoutes.js';
 import { registerSessionRevocation } from '../../sessionRevocation.js';
 import {
+  authorizeEidoverseProxyRequest,
   closeEidoverseProxySockets,
   closeEidoverseProxySocketsForSessions,
   createEidoverseExpressMiddleware,
@@ -199,6 +200,18 @@ const mountApp = async ({ active, upstreamPort, spaBody = 'spa' }) => {
 };
 
 describe('main-server eidoverse admission', () => {
+  it.each([false, true])('applies the Host allowlist to native requests (auth enabled: %s)', async (enabled) => {
+    auth.enabled = enabled;
+    const req = {
+      method: 'GET',
+      url: '/eidoverse-host/',
+      headers: { host: 'localhost:5555', cookie: 'portos_auth_5555=operator-session' },
+    };
+    expect((await authorizeEidoverseProxyRequest(req)).refusal).toBeNull();
+    req.headers.host = 'unlisted.example';
+    expect((await authorizeEidoverseProxyRequest(req)).refusal?.status).toBe(403);
+  });
+
   it.each(REFUSED_CREDENTIALS)('refuses every HTTP and WebSocket entry point given %s when a password is set', async (_label, headers) => {
     auth.enabled = true;
     const { reached, upstreamPort } = await listenRecordingUpstream();

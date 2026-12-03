@@ -66,6 +66,13 @@ HTTP by default, HTTPS if certificates are configured. Check the local firewall
 if loopback works but Tailscale access fails. Keep PortOS administration and
 services private. See [Port Allocations](PORTS.md).
 
+### Host Name Rejected
+
+For a private DNS name that returns `403 HOST_NOT_ALLOWED`, set
+`PORTOS_ALLOWED_HOSTS` in the PortOS process environment to a comma-separated
+list of trusted names (for example, `portos.example.com`) and restart PortOS.
+The allowlist applies to browsers, command-line clients, peers and WebSockets.
+
 ### WebSocket Disconnections
 
 If real-time logs and CoS updates stop, check the browser console for Socket.IO
