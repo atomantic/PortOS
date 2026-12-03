@@ -146,7 +146,7 @@ export const peopleInputSchema = z.object({
   name: z.string().min(1).max(200),
   context: z.string().max(2000).optional(),
   followUps: z.array(z.string().max(500)).optional(),
-  lastTouched: z.string().datetime().optional(),
+  lastTouched: z.string().datetime().nullable().optional(),
   tags: z.array(z.string().max(50)).optional()
 });
 
@@ -190,8 +190,8 @@ export const ideaLoomSyncInputSchema = z.preprocess((value) => value ?? {}, z.ob
 export const adminInputSchema = z.object({
   title: z.string().min(1).max(200),
   status: adminStatusEnum.optional().default('open'),
-  dueDate: z.string().datetime().optional(),
-  nextAction: z.string().max(500).optional(),
+  dueDate: z.string().datetime().nullable().optional(),
+  nextAction: z.string().max(500).nullable().optional(),
   notes: z.string().max(5000).optional()
 });
 
@@ -199,7 +199,7 @@ export const adminInputSchema = z.object({
 export const memoryInputSchema = z.object({
   title: z.string().min(1).max(200),
   content: z.string().max(10000).optional(),
-  mood: z.string().max(50).optional(),
+  mood: z.string().max(50).nullable().optional(),
   tags: z.array(z.string().max(50)).optional(),
   // Provenance fields stamped by importers (e.g. chatgptImport) — kept on the
   // create/update payload shape so schema validation matches what createMemoryEntry

@@ -614,6 +614,14 @@ describe('Brain Routes', () => {
       expect(brainStorage.updatePerson.mock.calls[0][0]).toBe('people-001');
     });
 
+    it('accepts a filed person with a null last-touched value', async () => {
+      brainStorage.updatePerson.mockResolvedValue({ id: 'people-001', name: 'John', lastTouched: null });
+      const response = await request(app).put('/api/brain/people/people-001')
+        .send({ name: 'John', lastTouched: null });
+      expect(response.status).toBe(200);
+      expect(brainStorage.updatePerson.mock.calls[0][1].lastTouched).toBeNull();
+    });
+
     it('should return 404 if not found', async () => {
       brainStorage.updatePerson.mockResolvedValue(null);
 
@@ -768,6 +776,29 @@ describe('Brain Routes', () => {
 
       expect(response.status).toBe(400);
     });
+
+    it('accepts a cleared due date', async () => {
+      brainStorage.createAdminItem.mockResolvedValue({ id: 'admin-001', title: 'Task', dueDate: null });
+      const response = await request(app).post('/api/brain/admin').send({ title: 'Task', dueDate: null });
+      expect(response.status).toBe(201);
+      expect(brainStorage.createAdminItem.mock.calls[0][0].dueDate).toBeNull();
+    });
+  });
+
+  describe('PUT /api/brain/admin/:id', () => {
+    it('accepts and stores filed null fields and clears due date', async () => {
+      brainStorage.updateAdminItem.mockResolvedValue({ id: 'admin-001', title: 'Task', dueDate: null, nextAction: null });
+      const response = await request(app).put('/api/brain/admin/admin-001')
+        .send({ title: 'Task', dueDate: null, nextAction: null });
+      expect(response.status).toBe(200);
+      expect(brainStorage.updateAdminItem.mock.calls[0][1]).toMatchObject({ dueDate: null, nextAction: null });
+    });
+
+    it('still rejects an invalid due date', async () => {
+      const response = await request(app).put('/api/brain/admin/admin-001')
+        .send({ dueDate: 'not-a-date' });
+      expect(response.status).toBe(400);
+    });
   });
 
   // ===========================================================================
@@ -869,6 +900,14 @@ describe('Brain Routes', () => {
 
       expect(response.status).toBe(200);
       expect(brainStorage.updateMemoryEntry.mock.calls[0][0]).toBe('mem-001');
+    });
+
+    it('accepts filed memory null mood', async () => {
+      brainStorage.updateMemoryEntry.mockResolvedValue({ id: 'mem-001', title: 'Memory', mood: null });
+      const response = await request(app).put('/api/brain/memories/mem-001')
+        .send({ title: 'Memory', mood: null });
+      expect(response.status).toBe(200);
+      expect(brainStorage.updateMemoryEntry.mock.calls[0][1].mood).toBeNull();
     });
 
     it('should return 404 if not found', async () => {
