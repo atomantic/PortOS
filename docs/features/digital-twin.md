@@ -17,7 +17,7 @@ The Import tab accepts Goodreads CSV, Spotify extended history, Letterboxd expor
 
 Ask Yourself uses your active persona and enabled Soul documents. Writers Room continuations, revisions and script work, Series Pipeline text stages, Creative Director treatments and plans, and Music Video briefs, treatments, cast direction and shot plans use a bounded briefing that prioritizes creative documents such as Aesthetic Preferences.
 
-Manage this context in **Personas** and **Documents**. These workflows send the briefing to the provider selected for the task. Privacy Center records are excluded, and the **Auto-inject into CoS** setting controls general CoS agent prompts separately.
+Manage this context in **Personas** and **Documents**. These workflows send the briefing to the provider selected for the task. Privacy Center records are excluded. A Chief of Staff task gets this context only when its form ticks **Include Digital Twin**.
 
 ## Use taste in a Music Creative Commission
 
