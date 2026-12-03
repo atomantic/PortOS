@@ -364,11 +364,14 @@ describe('sharing/manifest activity ordering', () => {
   afterEach(() => { if (tempRoot2) rmSync(tempRoot2, { recursive: true, force: true }); });
 
   it('strict mode rethrows non-ENOENT read failures', async () => {
-    await expect(manifest.listManifestFilenames(join(tempRoot2, 'nope'), { strict: true })).resolves.toEqual([]);
-    // A bogus manifests path (a file, not a directory) makes readdir fail EISDIR.
+    // An existing bucket with no manifests/ folder yet returns [].
+    await expect(manifest.listManifestFilenames(tempRoot2, { strict: true })).resolves.toEqual([]);
+    // A bogus manifests path (a file, not a directory) makes readdir fail ENOTDIR.
     writeFileSync(join(tempRoot2, 'manifests'), '{}');
-    await expect(manifest.listManifestFilenames(tempRoot2, { strict: true })).rejects.toThrow();
+    await expect(manifest.listManifestFilenames(tempRoot2, { strict: true })).rejects.toMatchObject({ code: 'ENOTDIR' });
     await expect(manifest.listManifestFilenames(tempRoot2, { strict: false })).resolves.toEqual([]);
+    // A missing bucket root is not an empty list.
+    await expect(manifest.listManifestFilenames(join(tempRoot2, 'gone'), { strict: true })).rejects.toThrow();
   });
 
   it('sortManifestFilenamesByMtime orders by mtime desc with filename tiebreak', async () => {

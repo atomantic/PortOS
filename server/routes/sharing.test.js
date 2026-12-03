@@ -613,14 +613,17 @@ describe('sharing routes', () => {
       const filenames = Array.from({ length: 60 }, (_, i) => `sub-series-ser-${i}-inst.json`);
       filenames.push('2026-12-03T00-00-00-000Z-inst-new.json');
       manifest.listManifestFilenames.mockResolvedValue(filenames);
-      manifest.sortManifestFilenamesByMtime.mockImplementation(async () => [
-        '2026-12-03T00-00-00-000Z-inst-new.json',
-        ...filenames.slice(0, 49),
-      ]);
+      const received = [];
+      manifest.sortManifestFilenamesByMtime.mockImplementation(async (_path, files) => {
+        received.push(files.slice());
+        return ['2026-12-03T00-00-00-000Z-inst-new.json', ...files.slice(0, 49).filter((f) => f !== '2026-12-03T00-00-00-000Z-inst-new.json')];
+      });
       manifest.readManifest.mockImplementation(async (_path, f) => ({ manifestId: f }));
 
       const res = await request(buildApp()).get('/api/sharing/buckets/b1/activity');
       expect(res.status).toBe(200);
+      expect(received[0]).toHaveLength(61);
+      expect(received[0]).toContain('2026-12-03T00-00-00-000Z-inst-new.json');
       expect(res.body.manifests[0].filename).toBe('2026-12-03T00-00-00-000Z-inst-new.json');
       expect(res.body.manifests).toHaveLength(50);
     });

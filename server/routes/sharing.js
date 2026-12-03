@@ -203,7 +203,9 @@ router.get('/buckets/:id/activity', asyncHandler(async (req, res) => {
   const filenames0 = await listManifestFilenames(bucket.path, { strict: true }).catch((err) => {
     throw new ServerError('Bucket manifests folder is unreadable', { status: 503, code: 'SHARING_BUCKET_UNREADABLE' });
   });
-  const sorted = await sortManifestFilenamesByMtime(bucket.path, filenames0);
+  const sorted = await sortManifestFilenamesByMtime(bucket.path, filenames0).catch(() => {
+    throw new ServerError('Bucket manifests folder is unreadable', { status: 503, code: 'SHARING_BUCKET_UNREADABLE' });
+  });
   const filenames = sorted.slice(0, 50);
   const reads = await Promise.all(filenames.map(async (f) => {
     const m = await readManifest(bucket.path, f);

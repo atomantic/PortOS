@@ -332,9 +332,13 @@ export async function readManifest(bucketPath, filename) {
  */
 export async function listManifestFilenames(bucketPath, { strict = false } = {}) {
   const dir = join(bucketPath, 'manifests');
-  const entries = await readdir(dir).catch((err) => {
-    if (err?.code === 'ENOENT') return [];
+  const entries = await readdir(dir).catch(async (err) => {
     if (!strict) return [];
+    if (err?.code !== 'ENOENT') throw err;
+    // ENOENT can mean "no manifests folder yet" OR "bucket root itself is gone".
+    // Only treat the first as an empty list; anything else is unreadable.
+    const root = await stat(bucketPath).catch(() => null);
+    if (root?.isDirectory()) return [];
     throw err;
   });
   return entries.filter((f) => f.endsWith('.json')).sort().reverse();
@@ -349,7 +353,10 @@ export async function listManifestFilenames(bucketPath, { strict = false } = {})
 export async function sortManifestFilenamesByMtime(bucketPath, filenames) {
   const dir = join(bucketPath, 'manifests');
   const withMtime = await Promise.all(filenames.map(async (filename) => {
-    const s = await stat(join(dir, filename)).catch(() => null);
+    const s = await stat(join(dir, filename)).catch((err) => {
+      if (err?.code === 'ENOENT') return null; // file disappeared during the scan
+      throw err;
+    });
     return { filename, mtimeMs: s?.mtimeMs ?? -1 };
   }));
   withMtime.sort((a, b) => (b.mtimeMs - a.mtimeMs) || (a.filename < b.filename ? 1 : a.filename > b.filename ? -1 : 0));
