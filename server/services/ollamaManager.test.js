@@ -120,6 +120,16 @@ describe('ollamaManager residency status', () => {
     )
   })
 
+  it('distinguishes a connection failure from an HTTP error', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockRejectedValueOnce(new TypeError('fetch failed'))
+      .mockResolvedValueOnce(new Response(null, { status: 503 })))
+    const { getLoadedModelsAt } = await loadManager()
+
+    await expect(getLoadedModelsAt('http://localhost:11500/v1')).resolves.toMatchObject({ unreachable: true })
+    await expect(getLoadedModelsAt('http://localhost:11500/v1')).resolves.toMatchObject({ unreachable: false })
+  })
+
   it('keeps a failed /api/ps probe distinct from a trustworthy empty list', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url) => {
       if (String(url).endsWith('/api/version')) return versionResponse()

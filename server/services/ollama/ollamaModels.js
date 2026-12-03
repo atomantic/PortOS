@@ -200,15 +200,20 @@ async function getEmbeddings(text, options = {}) {
 /**
  * Read residency from a specific provider endpoint without touching the global
  * manager's availability cache or error state.
- * @returns {Promise<{models:Array<{id,name,size,sizeVram,expiresAt}>,error:string|null}>}
+ * @returns {Promise<{models:Array<{id,name,size,sizeVram,expiresAt}>,error:string|null,unreachable?:boolean}>}
  */
 async function getLoadedModelsAt(baseUrl, options = {}) {
-  const data = await ollamaRequestAt(baseUrl, '/api/ps', options).catch((err) => ({ _err: err.message }))
-  if (!Array.isArray(data?.models)) {
-    return { models: [], error: data?._err || 'Ollama residency endpoint returned no model list' }
+  const { models, error } = await ollamaRequestAt(baseUrl, '/api/ps', options)
+    .then((payload) => ({ models: payload?.models }), (error) => ({ error }))
+  if (!Array.isArray(models) || !models.every((model) => typeof (model?.name || model?.model) === 'string')) {
+    return {
+      models: [],
+      error: error?.message || 'Ollama residency endpoint returned no model list',
+      unreachable: error?.unreachable === true
+    }
   }
   return {
-    models: data.models.map((m) => ({
+    models: models.map((m) => ({
       id: m.name || m.model,
       name: m.name || m.model,
       size: m.size ?? null,

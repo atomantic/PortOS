@@ -1,5 +1,5 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from '../lib/http/index.js';
 const { request } = await import('../lib/testHelper.js');
 
@@ -26,6 +26,10 @@ vi.mock('../services/voice/config.js', () => ({
 vi.mock('../services/voice/channelAgent.js', async (importActual) => ({
   ...(await importActual()),
   getAgentVoiceConfig: vi.fn(),
+}));
+vi.mock('../services/provider/providers.js', async (importActual) => ({
+  ...(await importActual()),
+  getProviderById: vi.fn(),
 }));
 vi.mock('../services/voice/llm.js', async (importActual) => ({
   ...(await importActual()),
@@ -341,6 +345,32 @@ describe('Voice Routes', () => {
   });
 
   describe('GET /api/voice/llm/residency', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('reports an unreachable LM Studio endpoint offline within the route budget', async () => {
+      const { getProviderById } = await import('../services/provider/providers.js');
+      // A custom provider avoids depending on the test machine's LM_STUDIO_URL override.
+      const provider = 'test-lmstudio';
+      const endpoint = 'http://192.0.2.10:1234/v1';
+      getProviderById.mockResolvedValueOnce({ id: provider, name: 'LM Studio', type: 'api', endpoint })
+        .mockResolvedValueOnce({ id: provider, name: 'LM Studio', type: 'api', endpoint });
+      channelAgent.getAgentVoiceConfig.mockResolvedValue({ ...DEFAULT_CFG, llm: { provider, model: 'auto' } });
+      const actualLlm = await vi.importActual('../services/voice/llm.js');
+      llm.readVoiceLlmResidency.mockImplementationOnce(actualLlm.readVoiceLlmResidency);
+      const fetchMock = vi.fn((_url, { signal }) => new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }));
+      const fetchRoute = globalThis.fetch;
+      vi.stubGlobal('fetch', (url, options) => (
+        String(url).startsWith(endpoint) ? fetchMock(url, options) : fetchRoute(url, options)
+      ));
+
+      const res = await request(buildApp()).get('/api/voice/llm/residency');
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ state: 'offline', runtime: 'lmstudio', model: null });
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`${endpoint}/models`]);
+    }, 4000);
+
     it('reports residency for the on-air channel\'s Voice LLM and refuses unknown query keys', async () => {
       channelAgent.getAgentVoiceConfig.mockResolvedValue({ ...DEFAULT_CFG, llm: { provider: 'ollama', model: 'model-a' } });
       llm.readVoiceLlmResidency.mockResolvedValue({ state: 'unloaded', runtime: 'ollama', model: 'model-a' });
