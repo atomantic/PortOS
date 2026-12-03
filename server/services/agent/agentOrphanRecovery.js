@@ -530,7 +530,7 @@ async function runCleanupOrphanedAgents() {
   await reconcileStaleAgentReservations({ agents: agents.map(a => retired.has(a.id) ? { ...a, status: 'completed' } : a) });
   // Same sweep, different kinds: publication residue is stamped, and only a
   // cli-run or mind-turn whose owning record proves completion is released.
-  reconcileDeadOwnerReservations();
+  await reconcileDeadOwnerReservations();
 
   // Consume the marker. Doing it AFTER the retry pass (not before) means a crash
   // mid-sweep leaves it in place and the next boot still classifies these agents

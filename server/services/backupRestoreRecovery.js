@@ -326,7 +326,7 @@ async function resumeDatabaseRestoreAdmitted(record) {
   // Keep file-backed authorities stable through the media rebuild on retries
   // and restart, and release only this recovery attempt's cut on every outcome.
   let releaseSnapshotCut;
-  try { releaseSnapshotCut = await acquireBackupSnapshotCut(); }
+  try { releaseSnapshotCut = await acquireBackupSnapshotCut({ purpose: 'restore-recovery' }); }
   catch (err) { err.restoreWorkNotStarted = true; throw err; }
   try {
     return await withDatabaseMaintenance(async () => {

@@ -142,7 +142,7 @@ vi.mock('./subAgentSpawner.js', () => ({ initSpawner: steps.initSpawner }));
 vi.mock('./certRenewer.js', () => ({ initCertRenewer: noop }));
 vi.mock('./cos/cos.js', () => ({ init: steps.initCos }));
 vi.mock('./cos/cosState.js', () => ({ markCosAgentMigrationsSettled: noop }));
-vi.mock('./deadOwnerReservations.js', () => ({ reconcileDeadOwnerReservations: noop }));
+vi.mock('./deadOwnerReservations.js', () => ({ reconcileDeadOwnerReservations: asyncNoop }));
 vi.mock('./harnessActionRecovery.js', () => ({ startHarnessActionRecovery: noop, stopHarnessActionRecovery: steps.stopHarnessRecovery }));
 vi.mock('./automaticUpdateReservationRecovery.js', () => ({
   startAutomaticUpdateReservationRecovery: noop, stopAutomaticUpdateReservationRecovery: steps.stopUpdateRecovery,

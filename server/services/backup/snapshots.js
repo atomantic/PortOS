@@ -10,7 +10,7 @@ import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { access, link, lstat, readdir, readFile, realpath, rm, stat, unlink, writeFile } from 'fs/promises';
 import { randomUUID } from 'node:crypto';
 import { PassThrough } from 'node:stream';
-import { hostname } from 'os';
+import { MACHINE_HOST } from '../../lib/backup/snapshotIdentity.js';
 import { dirname, join, resolve, relative, isAbsolute, posix } from 'path';
 import { PATHS, readJSONFile, readJSONFileStrict } from '../../lib/fileUtils.js';
 import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
@@ -94,7 +94,7 @@ async function snapshotState(snapshotDir, snapshotId, currentSource = true) {
   // live. An unreadable owner, or one this process wrote (the reservation
   // window before `activeSnapshotId` is set), is never presumed dead.
   const abandoned = currentSource && !active && !failed && inProgressMarkers.length > 0
-    && inProgressMarkers.every(marker => marker !== MARKER_UNREADABLE && marker !== BACKUP_PROCESS_START_ID);
+    && inProgressMarkers.every(marker => marker !== MARKER_UNREADABLE && marker.split(':', 1)[0] !== BACKUP_PROCESS_START_ID);
   return {
     failed,
     hasInProgressMarkers: inProgressMarkers.length > 0,
@@ -210,10 +210,7 @@ export async function withSnapshotRead(snapshotDir, snapshotId, operation) {
   }
 }
 
-// Snapshots live under snapshots/<hostname>/<snapshotId> so a single shared
-// destination (e.g. iCloud) can host backups from multiple machines without
-// their snapshot IDs colliding.
-export const MACHINE_HOST = hostname().toLowerCase().replace(/[^\w.-]/g, '_') || 'unknown';
+export { MACHINE_HOST };
 const LEGACY_SNAPSHOT_SOURCE = '@legacy';
 const SNAPSHOT_ID_PATTERN = /^[\w\-.:T]+$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;

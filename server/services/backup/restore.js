@@ -690,7 +690,7 @@ const LIVE_FILE_RESTORE_OWNERS = Object.freeze([
     name: 'backup snapshot cut',
     appliesTo: () => true,
     hold: async (inner) => {
-      const releaseSnapshotCut = await acquireBackupSnapshotCut();
+      const releaseSnapshotCut = await acquireBackupSnapshotCut({ purpose: 'restore' });
       try {
         return await inner();
       } finally {

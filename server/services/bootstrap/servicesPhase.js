@@ -294,8 +294,12 @@ export const startBackgroundServices = ({ spawnerReady, io, httpsEnabled, port }
 } = {}) => {
   // A crashed process leaks settled reservations that finish() never reached.
   // Stamp uncertain publications before later boot steps read the journal.
-  // Sync and non-throwing; CoS may be off. Smoke boot skips this whole function.
-  reconcileDeadOwnerReservations();
+  // Ordinary publication stamping is synchronous before backup recovery waits
+  // for orphaned children. Smoke boot skips this whole function.
+  reconcileDeadOwnerReservations()
+    .then(() => import('../../lib/backupSnapshotBoundary.js'))
+    .then(({ recoverDeadBackupCut }) => recoverDeadBackupCut())
+    .catch(err => logBootstrapFailure('❌ Interrupted backup recovery failed', err));
   // Detached-launch writer records a restart stranded would otherwise block the
   // database cutover preflight; sweep the proven-quiescent ones. File I/O and
   // `ps` only, no provider calls.

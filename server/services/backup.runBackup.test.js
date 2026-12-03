@@ -832,6 +832,41 @@ describe('runBackup lifecycle', () => {
     await first;
   });
 
+  it('shows a dead backup as interrupted through the next backup and preserves newer recorded results', async () => {
+    const fsp = await actualFs();
+    const { maintenance } = await import('../lib/maintenanceAdmission.js');
+    const { getState, saveState } = await import('./backup.js');
+    const { dashboardEvents } = await import('./dashboardEvents.js');
+    const file = joinPath(maintenance.directory, 'state.json');
+    const seedInterrupted = async startedAt => {
+      const permit = maintenance.admit('backup', 'snapshot');
+      const journal = await readJson(file);
+      Object.assign(journal.operations.find(op => op.id === permit.id), { pid: 2147483646, startedAt });
+      await fsp.writeFile(file, JSON.stringify(journal));
+    };
+    const previous = '2020-01-01T00:00:00.000Z';
+    await saveState({ status: 'ok', lastRun: previous, lastSuccessfulRun: previous });
+    await seedInterrupted('2021-01-01T00:00:00.000Z');
+    const proc = fakeProc();
+    spawn.mockReturnValue(proc);
+    const events = vi.fn();
+    dashboardEvents.on('backup:changed', events);
+    try {
+      const pending = runBackup(destRoot);
+      await waitFor(() => spawn.mock.calls.length === 1, 'replacement backup bulk copy');
+      const status = await getState();
+      proc.emit('close', 0);
+      const completed = await pending;
+      expect(status).toMatchObject({ status: 'error', error: 'Backup was interrupted (the server stopped while it ran)', lastSuccessfulRun: previous });
+      expect(events).toHaveBeenCalledTimes(3);
+      await seedInterrupted(previous);
+      const { recoverDeadBackupReservations } = await import('../lib/backup/interruptedRun.js');
+      await recoverDeadBackupReservations();
+      expect(await getState()).toMatchObject({ status: 'ok', lastRun: completed.lastRun });
+      expect(events).toHaveBeenCalledTimes(3);
+    } finally { dashboardEvents.off('backup:changed', events); }
+  });
+
   it('keeps update admission blocked until a backup has finished and releases the fence afterward', async () => {
     const { maintenance } = await import('../lib/maintenanceAdmission.js');
     const proc = fakeProc();

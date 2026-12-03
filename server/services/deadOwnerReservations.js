@@ -12,6 +12,7 @@
  * label, not a run, so it cannot be matched to a finished call and stays.
  */
 import { readFileSync } from 'node:fs';
+import { recoverDeadBackupReservations } from '../lib/backup/interruptedRun.js';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { maintenance } from '../lib/maintenanceAdmission.js';
@@ -57,9 +58,9 @@ function readMindIdle(mindStatePath = join(PATHS.cos, 'state.json')) {
  * @param {{ admission?: object, pidAlive?: (pid: number) => boolean, runsDir?: string,
  *   cliRunEnded?: (runId: string) => boolean, mindStatePath?: string,
  *   mindTurnIdle?: () => boolean }} [options]
- * @returns {{ marked: number, released: number }}
+ * @returns {Promise<{ marked: number, released: number }>}
  */
-export function reconcileDeadOwnerReservations({
+export async function reconcileDeadOwnerReservations({
   admission = maintenance,
   pidAlive = defaultPidAlive,
   runsDir = PATHS.runs,
@@ -90,7 +91,8 @@ export function reconcileDeadOwnerReservations({
     const released = releasable.length === 0 ? 0 : admission.releaseOperations(releasable);
     if (marked > 0) console.log(`🧹 Marked ${marked} dead-owner publication reservation(s) unsettled`);
     if (released > 0) console.log(`🧹 Released ${released} dead-owner reservation(s) with proved completion`);
-    return { marked, released };
+    const backupReleased = await recoverDeadBackupReservations(admission);
+    return { marked, released: released + (backupReleased ?? 0) };
   } catch (err) {
     console.warn(`⚠️ Dead-owner reservation reconcile skipped: ${err.message}`);
     return { marked: 0, released: 0 };

@@ -7,7 +7,7 @@ export const isOperatorDisposableReservation = op => ['media', 'runner', 'api-ru
   'script-job', 'shell-job', 'provider', 'music-video', 'app-operation', 'backup'].includes(op.kind)
   || (op.kind === 'settlement' && op.resource === 'Output publication');
 
-function sameReservation(seen, op) {
+export function sameReservation(seen, op) {
   return seen.id === op.id && seen.kind === op.kind && seen.resource === op.resource
     && seen.pid === op.pid && seen.startedAt === op.startedAt;
 }
