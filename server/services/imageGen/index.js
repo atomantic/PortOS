@@ -27,6 +27,7 @@ import * as fal from './fal.js';
 import * as runway from './runway.js';
 import * as higgsfield from './higgsfield.js';
 import * as google from './google.js';
+import * as gemini from './geminiWeb.js';
 import {
   IMAGE_GEN_MODE, IMAGE_GEN_MODES, CLOUD_IMAGE_GEN_MODES, isEditCapableMode,
 } from './modes.js';
@@ -43,6 +44,7 @@ const CLOUD_PROVIDERS = {
   [IMAGE_GEN_MODE.RUNWAY]: runway,
   [IMAGE_GEN_MODE.HIGGSFIELD]: higgsfield,
   [IMAGE_GEN_MODE.GOOGLE]: google,
+  [IMAGE_GEN_MODE.GEMINI]: gemini,
 };
 
 // Re-export the enum + array so the existing import surface from this module
@@ -271,4 +273,4 @@ export const cancelJob = (jobId) => {
 // Re-exports so routes can hit a specific backend directly when the request
 // is shape-specific (gallery, LoRAs). The dispatcher is for the generic
 // generate/status flow used by all modes.
-export { local, external, codex, grok, agy, fal, runway, higgsfield, google };
+export { local, external, codex, grok, agy, fal, runway, higgsfield, google, gemini };

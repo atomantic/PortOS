@@ -327,6 +327,15 @@ export const imageGenGoogleSettingsSchema = z.object({
   denoise: z.boolean().optional(),
 });
 
+// Gemini Web Imagegen slice (`imageGen.gemini`). Drives gemini.google.com in
+// the signed-in PortOS Browser (no API key or metered Cloud billing).
+export const imageGenGeminiSettingsSchema = z.object({
+  enabled: z.boolean().optional(),
+  parallelLimit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
+  cleanC2PA: z.boolean().optional(),
+  denoise: z.boolean().optional(),
+});
+
 export const imageGenAgySettingsSchema = z.object({
   enabled: z.boolean().optional(),
   agyPath: z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().max(500).optional()),
@@ -470,6 +479,7 @@ export const settingsSlicePartialSchemas = Object.freeze({
   'imageGen.runway': imageGenRunwaySettingsSchema.strict(),
   'imageGen.higgsfield': imageGenHiggsfieldSettingsSchema.strict(),
   'imageGen.google': imageGenGoogleSettingsSchema.strict(),
+  'imageGen.gemini': imageGenGeminiSettingsSchema.strict(),
   // Keep accepting the retired inbound API's settings slice from older clients.
   'imageGen.expose': z.object({ a1111: z.boolean().optional() }).strict(),
   renderDefaults: renderDefaultsSettingsSchema,

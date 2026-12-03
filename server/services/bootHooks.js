@@ -53,6 +53,7 @@ const mediaRuntimeLoaders = {
   imageRunway: () => import('./imageGen/runway.js'),
   imageHiggsfield: () => import('./imageGen/higgsfield.js'),
   imageGoogle: () => import('./imageGen/google.js'),
+  imageGemini: () => import('./imageGen/geminiWeb.js'),
   audioLocal: () => import('./audioGen/local.js'),
   sharingCopy: () => import('./musicVideo/sharingCopy.js'),
   htmlComposition: () => import('./htmlComposition/index.js'),

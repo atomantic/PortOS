@@ -26,6 +26,7 @@ import { falImageSentPrompt } from './fal.js';
 import { assertRunwayImagePromptLength, runwayImageSentPrompt } from './runway.js';
 import { higgsfieldImageSentPrompt } from './higgsfield.js';
 import { googleImageSentPrompt } from './google.js';
+import { geminiWebImageSentPrompt } from './geminiWeb.js';
 import { localSentPrompt } from './local.js';
 
 const isUploadLabel = (path) => typeof path === 'string' && path.startsWith('(uploaded image ');
@@ -146,6 +147,9 @@ export async function previewPreparedImagePrompt({ params, mode = params.mode, s
   if (mode === IMAGE_GEN_MODE.GOOGLE) {
     const family = googleImageFamily(cloud?.providerParams.model || GOOGLE_IMAGE_DEFAULT_MODEL) || googleImageFamily(GOOGLE_IMAGE_DEFAULT_MODEL);
     return { ...envelope, ...googleImageSentPrompt({ ...common, family, inputImages: previewInputImages(mode, params, family.id) }).record };
+  }
+  if (mode === IMAGE_GEN_MODE.GEMINI) {
+    return { ...envelope, ...geminiWebImageSentPrompt({ ...common, inputImages: previewInputImages(mode, params) }).record };
   }
   if (mode === IMAGE_GEN_MODE.LOCAL && !params.mediaProviderPeerId) {
     const { selectedModel } = resolveLocalImageModel(settings, params);

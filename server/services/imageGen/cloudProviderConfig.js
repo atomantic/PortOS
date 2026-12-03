@@ -26,6 +26,7 @@ import { RUNWAY_IMAGE_DEFAULT_MODEL, RUNWAY_IMAGE_MODEL_IDS, getRunwayImageModel
 import { FAL_IMAGE_DEFAULT_MODEL, isPlausibleFalEndpointId } from '../../lib/falImageModels.js';
 import { HIGGSFIELD_IMAGE_DEFAULT_MODEL, HIGGSFIELD_IMAGE_MODEL_IDS, higgsfieldImageFamily } from '../../lib/higgsfieldImageModels.js';
 import { GOOGLE_IMAGE_DEFAULT_MODEL, GOOGLE_IMAGE_MODEL_IDS, googleImageFamily } from '../../lib/googleImageModels.js';
+import { GEMINI_WEB_IMAGE_MODEL } from '../../lib/geminiWebImage.js';
 import {
   AGY_IMAGEGEN_DEFAULT_MODEL,
   CODEX_IMAGEGEN_DEFAULT_MODEL,
@@ -153,6 +154,13 @@ export const CLOUD_PROVIDER_SPECS = Object.freeze({
     modelId: googleModelFrom,
     // No credential: queue params persist in plaintext, so the provider re-resolves it at dispatch.
     params: (c, override) => ({ model: googleModelFrom(c, override) }),
+  }),
+  [IMAGE_GEN_MODE.GEMINI]: Object.freeze({
+    ...IMAGE_GEN_PROVIDER_CAPABILITIES[IMAGE_GEN_MODE.GEMINI],
+    label: 'Gemini Web Imagegen',
+    errorCode: 'GEMINI_IMAGEGEN_DISABLED',
+    modelId: () => GEMINI_WEB_IMAGE_MODEL.id,
+    params: () => ({}),
   }),
 });
 

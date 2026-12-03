@@ -1,3 +1,4 @@
+import { GEMINI_WEB_IMAGE_MAX_INPUT_IMAGES } from '../../../../server/lib/geminiWebImage.js';
 import { useRunwayCatalog } from '../../hooks/useRunwayCatalog.js';
 import { useFalImageCatalog } from '../../hooks/useFalImageCatalog.js';
 import RunwayModelSelect from '../imageGen/RunwayModelSelect';
@@ -346,6 +347,14 @@ export default function ImageGenProviderSections({ mediaTab, setMediaTab, form, 
           toggleProvider={toggleProvider}
           credential={googleCredential}
           onOpenDefaults={() => setMediaTab('defaults')}
+        />
+      )}
+
+      {mediaTab === 'gemini' && (
+        <GeminiWebSection
+          form={form}
+          parallelBounds={parallelBounds}
+          toggleProvider={toggleProvider}
         />
       )}
     </>
@@ -864,6 +873,46 @@ function GoogleSection({ form, parallelBounds, toggleProvider, credential, onOpe
           <CleanersToggles mode={IMAGE_GEN_MODE.GOOGLE} form={form} />
         </div>
       )}
+    </ProviderSection>
+  );
+}
+
+function GeminiWebSection({ form, parallelBounds, toggleProvider }) {
+  const { set } = form;
+  const { geminiEnabled, geminiImageParallelLimit, geminiVideoParallelLimit } = form.values;
+
+  return (
+    <ProviderSection title="Gemini Web Imagegen">
+      <p className="text-xs text-gray-500">
+        Render through Gemini&rsquo;s <strong>Create image</strong> tool at <code>gemini.google.com</code> in the
+        signed-in PortOS Browser. Uses your signed-in Google account plan (no Cloud API key or per-image billing).
+        Supports up to {GEMINI_WEB_IMAGE_MAX_INPUT_IMAGES} input images (including the source image when editing); sign in and accept any upload terms in the PortOS Browser tab first.
+      </p>
+      <label className="flex items-center gap-3 cursor-pointer">
+        <input type="checkbox" checked={geminiEnabled} onChange={toggleProvider('geminiEnabled', IMAGE_GEN_MODE.GEMINI)} className="rounded" />
+        <span className="text-sm text-gray-300">Enable Gemini Web Imagegen</span>
+      </label>
+      {geminiEnabled && (
+        <div className="space-y-3 pl-6 border-l-2 border-port-border">
+          <ParallelLimitField
+            label="Parallel image render limit"
+            value={geminiImageParallelLimit}
+            onChange={(v) => set('geminiImageParallelLimit', v)}
+            bounds={parallelBounds}
+            helpText="How many Gemini Web image renders run at once in the PortOS Browser. Default 1."
+            warningText={`${formatCount(geminiImageParallelLimit)} concurrent browser tabs can hit Gemini account limits quickly.`}
+          />
+          <CleanersToggles mode={IMAGE_GEN_MODE.GEMINI} form={form} />
+        </div>
+      )}
+      <ParallelLimitField
+        label="Parallel video render limit"
+        value={geminiVideoParallelLimit}
+        onChange={(v) => set('geminiVideoParallelLimit', v)}
+        bounds={parallelBounds}
+        helpText="How many Gemini Web video renders run at once in the PortOS Browser. Default 1."
+        warningText={`${formatCount(geminiVideoParallelLimit)} concurrent video renders can hit Gemini account limits quickly.`}
+      />
     </ProviderSection>
   );
 }

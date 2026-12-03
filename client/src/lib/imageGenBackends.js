@@ -28,6 +28,7 @@ const MODE_ICONS = {
   [IMAGE_GEN_MODE.RUNWAY]: Cloud,
   [IMAGE_GEN_MODE.HIGGSFIELD]: Cloud,
   [IMAGE_GEN_MODE.GOOGLE]: Cloud,
+  [IMAGE_GEN_MODE.GEMINI]: Sparkles,
   [IMAGE_GEN_MODE.EXTERNAL]: Cloud,
 };
 
@@ -67,6 +68,8 @@ export function deriveAvailableBackends(settings, { excludeExternal = false } = 
     out.push({ id: IMAGE_GEN_MODE.HIGGSFIELD, ...metaFor(IMAGE_GEN_MODE.HIGGSFIELD) });
   if (ig.google?.enabled === true)
     out.push({ id: IMAGE_GEN_MODE.GOOGLE, ...metaFor(IMAGE_GEN_MODE.GOOGLE) });
+  if (ig.gemini?.enabled === true)
+    out.push({ id: IMAGE_GEN_MODE.GEMINI, ...metaFor(IMAGE_GEN_MODE.GEMINI) });
   if (!excludeExternal && (ig.external?.sdapiUrl || ig.sdapiUrl || '').trim())
     out.push({ id: IMAGE_GEN_MODE.EXTERNAL, ...metaFor(IMAGE_GEN_MODE.EXTERNAL) });
   return out;

@@ -147,6 +147,7 @@ const MEDIA_JOB_RUNTIME = Object.freeze({
       [IMAGE_GEN_MODE.RUNWAY]: () => loadMediaRuntimeModule('imageRunway'),
       [IMAGE_GEN_MODE.HIGGSFIELD]: () => loadMediaRuntimeModule('imageHiggsfield'),
       [IMAGE_GEN_MODE.GOOGLE]: () => loadMediaRuntimeModule('imageGoogle'),
+      [IMAGE_GEN_MODE.GEMINI]: () => loadMediaRuntimeModule('imageGemini'),
       default: () => loadMediaRuntimeModule('imageLocal'),
     },
     invoke: (mod, request) => mod.generateImage(request),

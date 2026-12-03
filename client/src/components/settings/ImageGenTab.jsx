@@ -75,6 +75,7 @@ export const MEDIA_TABS = [
   { id: 'fal', label: 'fal.ai', icon: Sparkles, probeMode: IMAGE_GEN_MODE.FAL },
   { id: 'higgsfield', label: 'Higgsfield', icon: Clapperboard, probeMode: IMAGE_GEN_MODE.HIGGSFIELD },
   { id: 'google', label: 'Google', icon: CloudCog, probeMode: IMAGE_GEN_MODE.GOOGLE },
+  { id: 'gemini', label: 'Gemini Web', icon: Sparkles, probeMode: IMAGE_GEN_MODE.GEMINI },
   { id: 'tokens', label: 'Tokens', icon: Key },
   { id: 'test', label: 'Test', icon: FlaskConical },
 ];
@@ -141,9 +142,13 @@ const EMPTY_MEDIA_FORM = Object.freeze({
   googleLocation: '',
   googleImageParallelLimit: 1,
   googleVideoParallelLimit: 1,
+  // Gemini Web image backend — drives gemini.google.com in the signed-in PortOS Browser.
+  geminiEnabled: false,
+  geminiImageParallelLimit: 1,
+  geminiVideoParallelLimit: 1,
   // Per-provider cleaner toggles (see CleanersToggles in the provider sections).
-  cleanC2PAByMode: { external: true, local: true, codex: true, grok: false, agy: false, fal: false, runway: false, higgsfield: false, google: false },
-  denoiseByMode: { external: false, local: false, codex: false, grok: false, agy: false, fal: false, runway: false, higgsfield: false, google: false },
+  cleanC2PAByMode: { external: true, local: true, codex: true, grok: false, agy: false, fal: false, runway: false, higgsfield: false, google: false, gemini: false },
+  denoiseByMode: { external: false, local: false, codex: false, grok: false, agy: false, fal: false, runway: false, higgsfield: false, google: false, gemini: false },
   // Per-surface render defaults (#3231) — `{ [target]: { imageMode, imageModel, videoMode } }`.
   renderDefaults: {},
   // Install-wide video backend pin (`settings.videoGen.mode`, #3231 Phase 4). '' = no pin (local).
@@ -162,6 +167,7 @@ const mediaFormFromSettings = (s) => {
   const fl = ig.fal || {};
   const hf = ig.higgsfield || {};
   const vx = ig.google || {};
+  const gw = ig.gemini || {};
   const vg = (s?.videoGen && typeof s.videoGen === 'object') ? s.videoGen : {};
   const bounds = cx.parallelLimitBounds && Number.isFinite(cx.parallelLimitBounds.max)
     ? cx.parallelLimitBounds
@@ -170,7 +176,7 @@ const mediaFormFromSettings = (s) => {
   const cleaners = Object.fromEntries([
     [IMAGE_GEN_MODE.EXTERNAL, ig.external], [IMAGE_GEN_MODE.LOCAL, ig.local], [IMAGE_GEN_MODE.CODEX, cx],
     [IMAGE_GEN_MODE.GROK, gk], [IMAGE_GEN_MODE.AGY, ay], [IMAGE_GEN_MODE.FAL, fl], [IMAGE_GEN_MODE.RUNWAY, ig.runway],
-    [IMAGE_GEN_MODE.HIGGSFIELD, hf], [IMAGE_GEN_MODE.GOOGLE, vx],
+    [IMAGE_GEN_MODE.HIGGSFIELD, hf], [IMAGE_GEN_MODE.GOOGLE, vx], [IMAGE_GEN_MODE.GEMINI, gw],
   ].map(([m, config]) => [m, resolveCleanersFromConfig(config, m)]));
   const values = {
     mode: ig.mode || IMAGE_GEN_MODE.EXTERNAL,
@@ -213,6 +219,9 @@ const mediaFormFromSettings = (s) => {
     googleLocation: vg.google?.location || '',
     googleImageParallelLimit: clampParallel(vx.parallelLimit, vx.parallelLimitBounds || bounds),
     googleVideoParallelLimit: clampParallel(vg.google?.parallelLimit, vg.google?.parallelLimitBounds || bounds),
+    geminiEnabled: gw.enabled === true,
+    geminiImageParallelLimit: clampParallel(gw.parallelLimit, gw.parallelLimitBounds || bounds),
+    geminiVideoParallelLimit: clampParallel(vg.gemini?.parallelLimit, vg.gemini?.parallelLimitBounds || bounds),
     cleanC2PAByMode: Object.fromEntries(Object.entries(cleaners).map(([m, c]) => [m, c.cleanC2PA])),
     denoiseByMode: Object.fromEntries(Object.entries(cleaners).map(([m, c]) => [m, c.denoise])),
     // Load every target entry whole (including videoModel keys this tab
@@ -260,6 +269,8 @@ const normalizeMediaForm = (f, parallelBounds) => ({
   higgsfieldVideoParallelLimit: clampParallel(f.higgsfieldVideoParallelLimit, parallelBounds),
   googleImageParallelLimit: clampParallel(f.googleImageParallelLimit, parallelBounds),
   googleVideoParallelLimit: clampParallel(f.googleVideoParallelLimit, parallelBounds),
+  geminiImageParallelLimit: clampParallel(f.geminiImageParallelLimit, parallelBounds),
+  geminiVideoParallelLimit: clampParallel(f.geminiVideoParallelLimit, parallelBounds),
   googleProjectId: f.googleProjectId.trim(),
   googleLocation: f.googleLocation.trim(),
   renderDefaults: pruneRenderDefaults(f.renderDefaults),
@@ -318,8 +329,16 @@ const sliceFieldsOf = (f) => ({
     parallelLimit: f.googleImageParallelLimit,
     cleanC2PA: f.cleanC2PAByMode.google, denoise: f.denoiseByMode.google,
   },
+  'imageGen.gemini': {
+    enabled: f.geminiEnabled,
+    parallelLimit: f.geminiImageParallelLimit,
+    cleanC2PA: f.cleanC2PAByMode.gemini, denoise: f.denoiseByMode.gemini,
+  },
   'videoGen.grok': {
     parallelLimit: f.grokVideoParallelLimit,
+  },
+  'videoGen.gemini': {
+    parallelLimit: f.geminiVideoParallelLimit,
   },
   'videoGen.fal': {
     parallelLimit: f.falVideoParallelLimit,

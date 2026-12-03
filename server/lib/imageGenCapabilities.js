@@ -11,6 +11,7 @@ import { CLOUD_IMAGE_GEN_MODES, IMAGE_GEN_MODE, IMAGE_GEN_MODES } from './genera
 import { FAL_IMAGE_MIN_INPUT_IMAGES, falImageFamily } from './falImageModels.js';
 import { HIGGSFIELD_IMAGE_MAX_INPUT_IMAGES, higgsfieldImageFamily } from './higgsfieldImageModels.js';
 import { GOOGLE_IMAGE_MAX_INPUT_IMAGES, googleImageFamily } from './googleImageModels.js';
+import { GEMINI_WEB_IMAGE_MAX_INPUT_IMAGES } from './geminiWebImage.js';
 
 // Defined in the dependency-free leaf so schema-only callers skip this module.
 export { IMAGE_REFERENCE_REQUEST_LIMIT } from './referenceLimits.js';
@@ -118,6 +119,12 @@ export const IMAGE_GEN_PROVIDER_CAPABILITIES = Object.freeze({
     supportsModelOverride: true,
     // Per model (0 for Imagen); read via `maxInputImages(mode, modelId)`.
     maxInputImages: GOOGLE_IMAGE_MAX_INPUT_IMAGES,
+    promptRequiredWithInputImage: true,
+  }),
+  [IMAGE_GEN_MODE.GEMINI]: Object.freeze({
+    // Gemini Web runs on the signed-in account's image tool in the PortOS Browser.
+    supportsModelOverride: false,
+    maxInputImages: GEMINI_WEB_IMAGE_MAX_INPUT_IMAGES,
     promptRequiredWithInputImage: true,
   }),
 });

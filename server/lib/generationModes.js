@@ -22,7 +22,7 @@ const GENERATION_BACKENDS = Object.freeze([
   { id: 'reactor', label: 'Reactor.inc', video: true, credentialId: 'reactor', metered: true },
   { id: 'runway', label: 'Runway', image: true, video: true, credentialId: 'runway', metered: true },
   // Only the render can check whether the PortOS Browser is signed in.
-  { id: 'gemini', label: 'Gemini', video: true, audio: true, alwaysUsable: true },
+  { id: 'gemini', label: 'Gemini', image: true, video: true, audio: true, alwaysUsable: true },
   { id: 'higgsfield', label: 'Higgsfield', image: true, video: true, credentialId: 'higgsfield', metered: true },
   { id: 'google', label: 'Google', image: true, video: true, credentialId: 'google-cloud', metered: true },
 ].map(Object.freeze));
