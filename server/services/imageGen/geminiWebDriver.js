@@ -16,6 +16,7 @@ import { join } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { sleep } from '../../lib/fileCore.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';
+import { PORTS } from '../../lib/ports.js';
 import { connectPortosBrowser, loginRequired, serializeBrowserOperation, step } from '../musicVideo/publish/browser.js';
 
 const LABEL = 'Gemini';
@@ -48,7 +49,7 @@ export const geminiWebImageKeepsTab = (err) => [
 
 /** Non-invasive probe of the PortOS Browser supervisor health endpoint. Never opens a tab. */
 export async function checkPortosBrowserReady({
-  healthUrl = `http://${process.env.CDP_HOST || '127.0.0.1'}:${process.env.BROWSER_HEALTH_PORT || '5557'}/health`,
+  healthUrl = `http://${process.env.CDP_HOST || '127.0.0.1'}:${PORTS.CDP_HEALTH}/health`,
   fetchImpl = fetch,
 } = {}) {
   try {
