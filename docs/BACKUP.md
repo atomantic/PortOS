@@ -219,12 +219,17 @@ before database recovery so the upgrade can import it.
 
 ## Backup or restore blocked by a publication
 
-PortOS copies the bulk of a backup with asset publications running. It then
-waits for admitted work to finish, pauses new publications, exports a
-PostgreSQL snapshot, and copies the file changes made during the bulk pass.
-Publications resume while PostgreSQL dumps the exported snapshot and PortOS
-hashes the finished copy. The Backup widget shows how long the cut was held
-after admitted work drained. A restore keeps the cut for its entire replay.
+PortOS copies the bulk of a backup, links unchanged files from the previous
+snapshot, copies credentials, and reads the new snapshot inventory while
+asset publications are running. It then drains admitted work and pauses new
+publications while it exports a PostgreSQL snapshot and checks the data
+directory against that inventory. It transfers changed paths and new
+subtrees, and removes entries that disappeared. When a changed file shares an inode with an older snapshot,
+PortOS replaces that link with a private copy. Publications resume during the
+database dump and manifest hashing. The metadata scan still visits the
+in-scope entries. The Backup widget shows the duration of the pause
+(`cutMs`) and the paths reconciled (`deltaFiles`). A restore keeps the
+cut for its entire replay.
 
 Files that vanish during a backup are skipped when rsync reports only missing
 sources. Other copy errors still fail the backup. macOS may write AppleDouble

@@ -82,7 +82,7 @@ describe('runBackup lifecycle', () => {
     process.env.MEMORY_BACKEND = 'file';
     checkHealth.mockReset().mockResolvedValue({ connected: false, hasSchema: false });
     openBackupDatabaseSnapshot.mockReset().mockResolvedValue({ id: exportedId, close: closeSnapshot });
-    reconcileBackupFiles.mockReset().mockResolvedValue([]);
+    reconcileBackupFiles.mockReset().mockResolvedValue({ changed: [], deltaFiles: 0 });
     getBackendName.mockReturnValue(null);
 
     destRoot = await fsp.mkdtemp(joinPath(tmpdir(), 'portos-backup-dest-'));
@@ -411,6 +411,7 @@ describe('runBackup lifecycle', () => {
       status: 'ok',
       filesChanged: 2,
       cutMs: result.cutMs,
+      deltaFiles: result.deltaFiles,
       pgBackup: SKIPPED_PG,
       assetConsistency: claimed,
       error: null,
@@ -423,6 +424,7 @@ describe('runBackup lifecycle', () => {
         snapshotId: result.snapshotId,
         filesChanged: 2,
         cutMs: result.cutMs,
+        deltaFiles: result.deltaFiles,
         status: 'ok',
         pgBackup: SKIPPED_PG,
         restoreWarning: null,
@@ -495,6 +497,8 @@ describe('runBackup lifecycle', () => {
       await fsp.writeFile(joinPath(source, rewritten), 'new');
       await fsp.utimes(joinPath(source, rewritten), stamp, stamp);
       await fsp.unlink(joinPath(source, 'deleted.wav'));
+      await fsp.mkdir(joinPath(source, 'new', 'nested'), { recursive: true });
+      await fsp.writeFile(joinPath(source, 'new', 'nested', 'audio.wav'), 'new subtree');
     });
     bulk.emit('close', 0);
 
@@ -531,6 +535,7 @@ describe('runBackup lifecycle', () => {
     expect(capturedRow).toBe('captured.wav');
     expect(await fsp.readFile(joinPath(snapshotData, capturedRow), 'utf8')).toBe('captured audio');
     expect(await fsp.readFile(joinPath(snapshotData, rewritten), 'utf8')).toBe('new');
+    expect(await fsp.readFile(joinPath(snapshotData, 'new', 'nested', 'audio.wav'), 'utf8')).toBe('new subtree');
     for (const missing of ['deleted.wav', 'excluded.wav', 'after-cut.wav']) {
       await expect(fsp.access(joinPath(snapshotData, missing))).rejects.toMatchObject({ code: 'ENOENT' });
     }
@@ -700,6 +705,7 @@ describe('runBackup lifecycle', () => {
   });
 
   it.each([
+    ['snapshot inventory', 'EIO'],
     ['data readdir', 'EIO'],
     ['data readdir', 'EACCES'],
     ['data stat', 'EIO'],
@@ -718,12 +724,16 @@ describe('runBackup lifecycle', () => {
     const entryPath = joinPath(dataDir, 'example.json');
     await fsp.writeFile(entryPath, '{}');
     const fault = Object.assign(new Error('private filesystem details'), { code });
-    const expected = `Backup manifest ${operation} failed (${code})`;
-    const method = operation === 'data readdir' ? 'readdir' : 'stat';
-    const target = operation === 'data readdir' ? dataDir
+    const inventoryFault = operation === 'snapshot inventory';
+    const expected = `Backup ${inventoryFault ? operation : `manifest ${operation}`} failed (${code})`;
+    const method = inventoryFault || operation === 'data readdir' ? 'readdir' : 'stat';
+    const target = method === 'readdir' ? dataDir
       : operation === 'data stat' ? entryPath : joinPath(snapshotDir, 'portos-db.sql');
-    const spy = vi.spyOn(fs, method).mockImplementation((path, ...args) =>
-      path === target ? Promise.reject(fault) : fsp[method](path, ...args));
+    let reads = 0;
+    const spy = vi.spyOn(fs, method).mockImplementation((path, ...args) => {
+      if (path === target && (operation !== 'data readdir' || ++reads > 1)) return Promise.reject(fault);
+      return fsp[method](path, ...args);
+    });
     const rejected = expect(pending).rejects.toThrow(expected);
     proc.emit('close', 0);
     await rejected;

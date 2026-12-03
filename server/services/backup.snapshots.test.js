@@ -1600,6 +1600,7 @@ describe('getState and saveState', () => {
     lastSnapshotId: null,
     filesChanged: 0,
     cutMs: null,
+    deltaFiles: null,
     pgBackup: null,
     restoreWarning: null,
     error: null

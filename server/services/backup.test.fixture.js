@@ -140,11 +140,13 @@ vi.mock('../lib/childProcess.js', async (importOriginal) => ({
   ...(await importOriginal()),
   spawn: vi.fn(),
 }));
-// Lifecycle cases can drive the bulk copy without simulating the entire
-// delta scan. The two-pass regression opts into the real implementation.
+// Lifecycle cases can drive the bulk copy without simulating the other
+// backup passes. Native rsync cases opt into the real implementation.
 vi.mock('./backup/rsync.js', async (importOriginal) => ({
   ...(await importOriginal()),
-  reconcileBackupFiles: vi.fn().mockResolvedValue([]),
+  copyBackupCredentials: vi.fn().mockResolvedValue([]),
+  linkBackupFiles: vi.fn().mockResolvedValue([]),
+  reconcileBackupFiles: vi.fn().mockResolvedValue({ changed: [], deltaFiles: 0 }),
 }));
 
 // Mock fs/promises so stat/readFile are spyable in ESM (the real namespace
