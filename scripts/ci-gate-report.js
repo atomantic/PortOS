@@ -9,11 +9,12 @@
  * hunting for a failing assertion that does not exist, and it hides the one
  * fact that decides what to do next: whether anything actually failed.
  *
- * Three verdicts, not two:
+ * Gate verdicts:
  *   - pass       — every selected job was `success` or `skipped`.
  *   - cancelled  — at least one job was `cancelled` and NOTHING failed. There
  *                  is no test failure to chase. Still non-zero: a cancelled
  *                  run proves nothing and must not be merged.
+ *   - capacity   — GitHub did not assign a runner. Also non-zero.
  *   - failure    — at least one job genuinely failed. Any cancelled jobs are
  *                  listed beside it.
  *
@@ -21,8 +22,8 @@
  * job's CONCLUSION, and a job that is cancelled mid-step (a run-wide cancel, or
  * its own `timeout-minutes`) reads `cancelled` even when a step had already
  * failed (issue 7574). A cancelled job keeps its STEPS'
- * conclusions, so when — and only when — the cancelled verdict is about to be
- * printed, the run's jobs are queried for a failed step. Best-effort by design:
+ * conclusions, so the run's jobs are queried when cancellation or abandonment
+ * could explain the gate result. Best-effort by design:
  * an API failure falls back to today's wording rather than turning a cancelled
  * run red or green on a network blip.
  *
@@ -40,7 +41,7 @@
 
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import {
-  currentRunTargetFromEnv, fetchJobsWithFailedSteps, formatFailedJob,
+  currentRunTargetFromEnv, fetchRunJobOutcomes, formatFailedJob, isCapacityOnly,
 } from './lib/githubActionsApi.js';
 import { writeStepSummary } from './lib/githubOutput.js';
 
@@ -55,15 +56,8 @@ const PASSING_RESULTS = new Set(['success', 'skipped']);
  */
 const STRICT_PASSING_RESULTS = new Set(['success']);
 const DEFAULT_LABEL = 'CI Gate';
-/**
- * The gate jobs' own display names, excluded from the culprit lookup. Both fail
- * downstream of any red run — by design, that is their job — so naming one as
- * the culprit would point every reader back at the gate they are already
- * looking at. Asserted against ci.yml's `name:` lines in the wiring test.
- */
-const GATE_JOB_NAMES = new Set(['CI Gate', 'Full CI Gate']);
 const CULPRIT_TIMEOUT_MS = 10_000;
-const TROUBLESHOOTING_ANCHOR = '"CI red with every job \'cancelled\'" in docs/TROUBLESHOOTING.md';
+const TROUBLESHOOTING_ANCHOR = '"CI cancelled with no successor run" in docs/TROUBLESHOOTING.md';
 
 const pair = ({ job, result }) => `${job}=${result}`;
 
@@ -208,25 +202,13 @@ export function summarizeGateResults(
   };
 }
 
-/**
- * Jobs in THIS run that carry a failed step, the gate jobs excluded.
- *
- * `null` on an unusable environment or a failed lookup, kept distinct from the
- * empty array: both keep the cancelled verdict, but only "looked and found
- * none" earns the wording that rules a hidden failed step out. A failed lookup
- * must never invent a failure the run may not have, nor vouch for its absence.
- *
- * @param {NodeJS.ProcessEnv} env
- * @param {typeof fetch} fetchImpl
- * @returns {Promise<Array<{name: string, steps: string[]}>|null>}
- */
-async function findCulprits(env, fetchImpl) {
+/** A lookup can prove capacity only when every blocking input was cancelled or abandoned. */
+function readCancellationOutcomes(env, fetchImpl) {
   const target = currentRunTargetFromEnv(env);
-  const jobs = await fetchJobsWithFailedSteps(fetchImpl, target && {
-    ...target,
-    timeoutMs: CULPRIT_TIMEOUT_MS,
+  const runAttempt = env.GITHUB_RUN_ATTEMPT ? Number(env.GITHUB_RUN_ATTEMPT) : undefined;
+  return fetchRunJobOutcomes(fetchImpl, target && {
+    ...target, runAttempt, timeoutMs: CULPRIT_TIMEOUT_MS, excludeGates: true,
   });
-  return jobs && jobs.filter(({ name }) => !GATE_JOB_NAMES.has(name));
 }
 
 /**
@@ -250,15 +232,18 @@ export async function reportGate({
   const results = collectGateResults(env);
   const requireSuccess = env.CI_GATE_REQUIRE_SUCCESS === 'true';
   const provisional = summarizeGateResults(results, label, { requireSuccess });
-  // The lookup runs ONLY for the cancelled verdict. Every other one already
-  // names its cause, and a gate that queried the API on every green run would
-  // spend a request per build to learn nothing. Re-summarizing is a second pass
-  // over a handful of strings — cheaper than threading a lazy resolver through
-  // a pure function for the sake of one rare branch.
-  const { verdict, lines } = provisional.verdict === 'cancelled'
+  const outcomes = results.some(({ result }) => result === 'cancelled' || result === 'abandoned')
+    && results.every(({ result }) => (requireSuccess ? STRICT_PASSING_RESULTS : PASSING_RESULTS).has(result)
+      || result === 'cancelled' || result === 'abandoned')
+    ? await readCancellationOutcomes(env, fetchImpl)
+    : null;
+  const { verdict, lines } = isCapacityOnly(outcomes) ? {
+    verdict: 'capacity',
+    lines: [`🚫 ${label}: no runner was acquired for: ${outcomes.neverStarted.join(', ')}. Nothing failed; rerun the failed jobs.`],
+  } : provisional.verdict === 'cancelled'
     ? summarizeGateResults(results, label, {
       requireSuccess,
-      culprits: await findCulprits(env, fetchImpl),
+      culprits: outcomes && outcomes.failed.filter(({ steps }) => steps.length > 0),
     })
     : provisional;
   const ok = verdict === 'pass';

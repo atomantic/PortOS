@@ -264,6 +264,20 @@ describe('reportGate culprit lookup', () => {
     );
   });
 
+  it('reports runner capacity from an abandoned input and stays red', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jobsResponse([
+      { name: 'macOS native', conclusion: 'cancelled', runner_id: 0, steps: [] },
+      { name: 'CI Gate', conclusion: null, steps: [] },
+      { name: 'Server tests', conclusion: 'success', steps: [] },
+    ]));
+    const { outcome, summaries } = await run({ env: {
+      ...API_ENV, GITHUB_RUN_ATTEMPT: '2', CI_GATE_RESULT_SERVER: 'success', CI_GATE_RESULT_WINDOWS_SERVER: 'abandoned',
+    }, fetchImpl });
+    expect(outcome).toMatchObject({ verdict: 'capacity', ok: false });
+    expect(summaries[0]).toContain('no runner was acquired for: macOS native. Nothing failed; rerun the failed jobs.');
+    expect(fetchImpl.mock.calls[0][0]).toContain('/attempts/2/jobs?');
+  });
+
   it("ignores the gate jobs' own failed steps", async () => {
     // Both gates fail downstream of any red run, so naming one would send the
     // reader back to the check they are already looking at.

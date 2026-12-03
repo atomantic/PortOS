@@ -4,12 +4,15 @@ import { normalizeTaskOutcome } from '../lib/agent/agentOutcome.js';
 const f = vi.hoisted(() => ({
   getAgentRecord: vi.fn(), updateTask: vi.fn(), execGit: vi.fn(), getOriginInfo: vi.fn(),
   readPullRequest: vi.fn(), readRequiredCheckNames: vi.fn(), getAppDataForTask: vi.fn(), ensureInstanceId: vi.fn(),
+  resolveForgeExecOptions: vi.fn(), execGh: vi.fn(),
 }));
 vi.mock('./cos/cosAgentRecord.js', () => ({ getAgentRecord: f.getAgentRecord }));
 vi.mock('./cos/cosTaskStore.js', () => ({ updateTask: f.updateTask }));
 vi.mock('../lib/execGit.js', () => ({ execGit: f.execGit }));
 vi.mock('../lib/gitRemote.js', () => ({ getOriginInfo: f.getOriginInfo }));
 vi.mock('./instanceIdentity.js', () => ({ ensureInstanceId: f.ensureInstanceId }));
+vi.mock('./forgeExecOptions.js', () => ({ resolveForgeExecOptions: f.resolveForgeExecOptions }));
+vi.mock('./github/github.js', () => ({ execGh: f.execGh }));
 vi.mock('./prView.js', () => ({ readPullRequest: f.readPullRequest, readRequiredCheckNames: f.readRequiredCheckNames }));
 vi.mock('./agent/agentAppWorkspace.js', () => ({ getAppDataForTask: f.getAppDataForTask }));
 
@@ -82,6 +85,83 @@ describe('GitHub CI delivery recovery', () => {
     f.readPullRequest.mockResolvedValue(pr(first.branch, patch));
     expect(await observe(await begin())).toBe(true);
     expect(f.updateTask).not.toHaveBeenCalled();
+  });
+
+  describe('capacity-only CI Gate failures', () => {
+    const env = { GH_TOKEN: 'fixture' };
+    const capacity = { name: 'macOS native', conclusion: 'cancelled', steps: [], runner_id: 0 };
+    const gate = jobId => ({ name: 'CI Gate', conclusion: 'FAILURE',
+      detailsUrl: `https://github.com/example/repo/actions/runs/42/job/${jobId}` });
+    const installForge = ({ attempt = 1, jobId = 43, jobs = [capacity], postError, patch = {} } = {}) => {
+      f.readPullRequest.mockResolvedValue(pr(first.branch, { statusCheckRollup: [gate(jobId)] }));
+      f.resolveForgeExecOptions.mockResolvedValue({ cwd: '/repo', env });
+      f.execGh.mockImplementation(async args => {
+        if (args.includes('repos/example/repo/actions/runs/42')) return JSON.stringify({
+          id: 42, event: 'pull_request', path: '.github/workflows/ci.yml', status: 'completed', conclusion: 'failure',
+          head_branch: first.branch, head_sha: head, run_attempt: attempt, ...patch,
+        });
+        if (args.includes(`repos/example/repo/actions/runs/42/attempts/${attempt}/jobs?per_page=100`)) {
+          return JSON.stringify({ total_count: jobs.length + 1, jobs: [...jobs, { id: jobId, name: 'CI Gate', conclusion: 'failure' }] });
+        }
+        if (args.includes('repos/example/repo/actions/runs/42/rerun-failed-jobs') && !postError) return '{}';
+        throw new Error('Forbidden');
+      });
+    };
+    const postCalls = () => f.execGh.mock.calls.filter(([args]) => args.includes('POST'));
+    const persist = row => {
+      f.updateTask.mockImplementation(async (_id, { metadata }, _type, guard) => {
+        if (guard.expectedTask.metadata !== row.metadata) return { statusChanged: true };
+        row.metadata = { ...row.metadata, ...metadata };
+        return row;
+      });
+    };
+
+    it('reruns once with the pinned account and reports the next capacity failure', async () => {
+      const row = await begin();
+      persist(row);
+      installForge();
+      expect(await observe(row)).toBe(false);
+      expect(f.resolveForgeExecOptions).toHaveBeenCalledWith('/repo', expect.objectContaining({ forgeAccount: 'assigned' }));
+      expect(postCalls()).toEqual([[
+        ['api', '--hostname', 'github.com', 'repos/example/repo/actions/runs/42/rerun-failed-jobs', '--method', 'POST'],
+        8000, { cwd: '/repo', env, backoffKey: 'github.com/example/repo' },
+      ]]);
+      expect(row.metadata.blockedReason).toContain('Requested a failed-job rerun');
+      expect(await observe(row)).toBe(false);
+      installForge({ attempt: 2, jobId: 44 });
+      expect(await observe(row)).toBe(true);
+      expect(postCalls()).toHaveLength(1);
+      expect(row.metadata.taskOutcome.reason).toContain('no runner was acquired');
+    });
+
+    it('keeps waiting and records a permission failure without a second request', async () => {
+      const row = await begin();
+      persist(row);
+      installForge({ postError: true });
+      expect(await observe(row)).toBe(false);
+      expect(row.metadata.blockedReason).toContain('The assigned GitHub account could not request a failed-job rerun.');
+      expect(await observe(row)).toBe(false);
+      expect(postCalls()).toHaveLength(1);
+    });
+
+    it('does not write to GitHub when the task reservation loses its ownership race', async () => {
+      installForge();
+      f.updateTask.mockResolvedValue({ statusChanged: true });
+      expect(await observe(await begin())).toBe(false);
+      expect(postCalls()).toHaveLength(0);
+    });
+
+    it.each([
+      { jobs: [capacity, { name: 'Server tests', conclusion: 'failure', steps: [] }] },
+      { jobs: [{ ...capacity, runner_id: 123 }] },
+      { jobs: [capacity, { name: 'Pending job', conclusion: null }] },
+      { patch: { head_sha: 'a'.repeat(40) } },
+      { patch: { event: 'workflow_dispatch' } },
+    ])('does not rerun a genuine failure or unverified run: %j', async options => {
+      installForge(options);
+      expect(await observe(await begin())).toBe(true);
+      expect(postCalls()).toHaveLength(0);
+    });
   });
 
   it('resumes a swarm as one parent only after every parked PR settles', async () => {

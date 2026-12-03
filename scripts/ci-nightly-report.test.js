@@ -231,16 +231,34 @@ describe('reportMainHealth', () => {
   ];
   const NEVER_ACQUIRED = { name: 'macOS native release-agent supervision', conclusion: 'cancelled', steps: [] };
 
-  it('changes nothing when the only non-green job never got a runner', async () => {
-    const { fetchImpl, writes, calls } = stubFetch({ ...runsRoute([run()]), '/actions/runs/500/attempts/1/jobs': { jobs: [
-      { name: 'Server tests (1/2)', conclusion: 'success', steps: [] }, NEVER_ACQUIRED, ...GATES,
-    ] }, '/issues?': [OPEN_ISSUE] });
-    const writeSummary = vi.fn();
-    const result = await reportMainHealth({ env: ENV, logger, writeSummary, fetchImpl });
+  it.each([[1, 'push'], [2, 'schedule']])('requests an inconclusive capacity rerun on attempt %i (%s)', async (attempt, event) => {
+    const { fetchImpl, writes, calls } = stubFetch({ ...runsRoute([run({ run_attempt: attempt, event })]),
+      [`/actions/runs/500/attempts/${attempt}/jobs`]: { jobs: [NEVER_ACQUIRED, ...GATES] },
+      '/issues?': [OPEN_ISSUE] });
+    const result = await reportMainHealth({ env: { ...ENV, CI_RUN_ATTEMPT: String(attempt), CI_RUN_EVENT: event },
+      logger, writeSummary: vi.fn(), fetchImpl });
     expect(result).toEqual({ ran: false, inconclusive: true });
-    expect(writes()).toEqual([]);
-    expect(writeSummary).not.toHaveBeenCalled();
+    expect(writes().map(({ method, url }) => [method, new URL(url).pathname]))
+      .toEqual([['POST', '/repos/example/repo/actions/runs/500/rerun-failed-jobs']]);
     expect(calls.some(({ url }) => url.includes('/issues?'))).toBe(false);
+  });
+
+  it.each([[[], 'created'], [[OPEN_ISSUE], 'updated']])('alerts on exhausted capacity with the runner name: %s', async (issues, action) => {
+    const { fetchImpl, writes } = stubFetch({ ...runsRoute([run({ run_attempt: 3 })]),
+      '/actions/runs/500/attempts/3/jobs': { jobs: [NEVER_ACQUIRED, ...GATES] }, '/issues?': issues });
+    const result = await reportMainHealth({ env: { ...ENV, CI_RUN_ATTEMPT: '3' }, logger, writeSummary: vi.fn(), fetchImpl });
+    expect(result).toMatchObject({ action, syncFailed: false });
+    expect(writes()[0].body.body).toContain('No runner was acquired for: macOS native release-agent supervision.');
+    expect(writes().some(({ url }) => url.endsWith('/rerun-failed-jobs'))).toBe(false);
+  });
+
+  it('treats a real failure alongside an unacquired runner as a real failure', async () => {
+    const { fetchImpl, writes } = stubFetch({ ...redRoutes([], run({ run_attempt: 2 })),
+      '/actions/runs/500/attempts/2/jobs': { jobs: [...RUN_JOBS.jobs, NEVER_ACQUIRED] } });
+    const result = await reportMainHealth({ env: RETRY, logger, writeSummary: vi.fn(), fetchImpl });
+    expect(result).toMatchObject({ action: 'created', syncFailed: false });
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0].body.body).toContain('Run server tests on Windows');
   });
 
   it('ignores newer cancellations, unrelated runs and a runner-capacity-only attempt', async () => {

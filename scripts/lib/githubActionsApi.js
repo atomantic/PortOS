@@ -151,6 +151,7 @@ export const formatFailedJob = ({ name, steps, reason }) => (reason ? `${name} â
 
 /** CI runs about fifteen jobs; one page names them all. */
 const RUN_JOBS_PER_PAGE = 100;
+export const CI_GATE_NAMES = new Set(['CI Gate', 'Full CI Gate']);
 
 /**
  * Best-effort: the run's jobs that carry a failed STEP, named and sanitized.
@@ -190,38 +191,50 @@ export async function fetchJobsWithFailedSteps(fetchImpl, target) {
  * - `failed`: jobs with a failed step or a failure/timed_out conclusion, and jobs
  *   cancelled AFTER they started (a job-level timeout or a lost runner: the
  *   steps list is non-empty), each carrying a `reason` when no step failed.
- * - `neverStarted`: jobs cancelled with no steps at all, i.e. the hosted runner
+ * - `neverStarted`: jobs cancelled with no steps or runner assignment, i.e. the hosted runner
  *   was never acquired ("The job was not acquired by Runner ... even after
  *   multiple attempts"). That is capacity, not a defect in the tested commit.
  *
- * - `succeeded`: names of jobs that concluded `success` (a skipped job is not one).
+ * - `succeeded`: names of jobs that concluded `success`.
+ * - `unknown`: a job without enough information to classify.
  *
  * `null` means "could not be read".
  *
- * @returns {Promise<{failed: Array<{name: string, steps: string[], reason?: string}>, neverStarted: string[], succeeded: string[]}|null>}
  */
 export async function fetchRunJobOutcomes(fetchImpl, target) {
-  const { repoPath, runId, runAttempt, token, timeoutMs } = target || {};
+  const { repoPath, runId, runAttempt, token, timeoutMs, excludeGates } = target || {};
   if (typeof fetchImpl !== 'function' || !repoPath || !/^\d+$/.test(String(runId)) || !token) return null;
   if (runAttempt !== undefined && (!Number.isSafeInteger(runAttempt) || runAttempt < 1)) return null;
   const attempt = runAttempt === undefined ? '' : `/attempts/${runAttempt}`;
   const body = await githubJson(fetchImpl, `${repoPath}/actions/runs/${runId}${attempt}/jobs?per_page=${RUN_JOBS_PER_PAGE}`, token, { timeoutMs });
+  return classifyRunJobs(body, { excludeGates });
+}
+
+export function classifyRunJobs(body, { excludeGates = false } = {}) {
   if (!Array.isArray(body?.jobs) || body.total_count > body.jobs.length) return null;
   const failed = [];
   const neverStarted = [];
   const succeeded = [];
+  let unknown = false;
   for (const job of body.jobs) {
+    if (excludeGates && CI_GATE_NAMES.has(job?.name)) continue;
     const name = safeWorkflowText(job?.name, 'unnamed job');
-    if (job?.conclusion === 'success') succeeded.push(name);
     const steps = failedSteps(job).map((step) => safeWorkflowText(step?.name, 'unnamed step'));
     if (steps.length) failed.push({ name, steps });
     else if (job?.conclusion === 'timed_out') failed.push({ name, steps, reason: 'timed out' });
     else if (job?.conclusion === 'failure') failed.push({ name, steps, reason: 'failed without a failed step' });
     else if (job?.conclusion === 'cancelled') {
-      if (Array.isArray(job.steps) && job.steps.length) {
+      if (Array.isArray(job.steps) && job.steps.length === 0 && !job.runner_id && !job.runner_name) neverStarted.push(name);
+      else if (job.steps?.length || job.runner_id || job.runner_name) {
         failed.push({ name, steps, reason: 'cancelled after it started (a job timeout or a lost runner)' });
-      } else neverStarted.push(name);
-    }
+      } else unknown = true;
+    } else if (job?.conclusion === 'success') succeeded.push(name);
+    else if (job?.conclusion !== 'skipped') unknown = true;
   }
-  return { failed, neverStarted, succeeded };
+  return { failed, neverStarted, succeeded, unknown };
+}
+
+/** A red gate caused solely by an unacquired runner says nothing about the commit. */
+export function isCapacityOnly(outcomes) {
+  return !!outcomes && !outcomes.unknown && outcomes.failed.length === 0 && outcomes.neverStarted.length > 0;
 }

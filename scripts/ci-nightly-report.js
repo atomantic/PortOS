@@ -8,7 +8,7 @@
  * (from `.github/workflows/main-health.yml`, a `workflow_run` consumer, because
  * a workflow called by release.yml cannot hold `issues: write`): a red run writes
  * the failing jobs and the merges since the last GREEN run to the step summary and
- * retries failed jobs once before opening a "main is red" issue. A conclusive
+ * retries failed jobs before opening a "main is red" issue. A conclusive
  * green run closes the open issue. A cancelled run changes nothing.
  *
  * CI run and job state must be readable before changing the alert. Compare
@@ -24,7 +24,7 @@
 
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import {
-  currentRunTargetFromEnv, fetchRunJobOutcomes, formatFailedJob, githubJson, githubRequest, isSuccess,
+  currentRunTargetFromEnv, fetchRunJobOutcomes, formatFailedJob, githubJson, githubRequest, isCapacityOnly, isSuccess,
 } from './lib/githubActionsApi.js';
 import { safeWorkflowText, writeStepSummary } from './lib/githubOutput.js';
 
@@ -42,7 +42,7 @@ const MAIN_EVENTS = new Set(['push', 'schedule']);
 const isMainRun = (run) => run?.head_branch === 'main' && MAIN_EVENTS.has(run.event);
 const positiveInteger = (value) => Number.isSafeInteger(value) && value > 0;
 const HEX_SHA = /^[0-9a-f]{7,40}$/i;
-const GATE_JOB_NAMES = new Set(['CI Gate', 'Full CI Gate']);
+const CAPACITY_ATTEMPT_LIMIT = 3;
 // The primary server suite runs on every complete main plan and is skipped by the generated-snapshot plan (#18457).
 const FULL_PLAN_EVIDENCE_JOB = /^Server tests \(/;
 
@@ -143,17 +143,10 @@ async function readMainRun(target, fetchImpl, logger) {
   return path === '.github/workflows/ci.yml' && isMainRun(run) && isUsableRun(run) ? run : null;
 }
 
-async function readRedJobs(run, target, fetchImpl) {
-  const outcomes = await fetchRunJobOutcomes(fetchImpl, {
-    ...target, runId: String(run.id), runAttempt: run.run_attempt, timeoutMs: API_TIMEOUT_MS,
+function readRedJobs(run, target, fetchImpl) {
+  return fetchRunJobOutcomes(fetchImpl, {
+    ...target, runId: String(run.id), runAttempt: run.run_attempt, timeoutMs: API_TIMEOUT_MS, excludeGates: true,
   });
-  if (!outcomes) return null;
-  return { ...outcomes, failed: outcomes.failed.filter(({ name }) => !GATE_JOB_NAMES.has(name)) };
-}
-
-function isCapacityOnly({ failed, neverStarted }) {
-  // A red gate caused solely by an unacquired runner says nothing about the commit (#16488).
-  return !failed.length && neverStarted.length > 0;
 }
 
 /** A newer original run keeps its last verdict while an inconclusive retry is in flight or finished. */
@@ -165,7 +158,7 @@ async function readNewerVerdict(run, target, fetchImpl, logger) {
       if (RED_CONCLUSIONS.has(attempt.conclusion)) {
         const outcomes = await readRedJobs(attempt, target, fetchImpl);
         if (!outcomes) return null;
-        if (!isCapacityOnly(outcomes)) return true;
+        if (!isCapacityOnly(outcomes) || attempt.run_attempt >= CAPACITY_ATTEMPT_LIMIT) return true;
       }
     }
     const previous = attempt.run_attempt - 1;
@@ -356,12 +349,12 @@ export async function reportMainHealth({
 
   let issueBody = '';
   let outcomes;
+  let capacityOnly = false;
   if (red && listedRun) {
     outcomes = await readRedJobs(current, target, fetchImpl);
-    if (outcomes && isCapacityOnly(outcomes)) {
-      logger.log(`⏭️ Main health skipped: ${outcomes.neverStarted.join(', ')} never got a runner, so the run proved nothing.`);
-      return { ran: false, inconclusive: true };
-    }
+    capacityOnly = isCapacityOnly(outcomes);
+  }
+  if (red && listedRun && !capacityOnly) {
     const failedJobs = outcomes?.failed ?? null;
     const earlier = runs.find((run) => run.run_number < current.run_number
       && run.status === 'completed' && run.conclusion === 'success');
@@ -397,9 +390,20 @@ export async function reportMainHealth({
   if (!listedRun) return syncFailure(`run #${runId} is outside the recent main CI run list, with no newer verdict found there.`);
   if (red) {
     if (!outcomes) return syncFailure(`jobs for CI run #${runId} attempt ${current.run_attempt} could not be read.`);
+    if (capacityOnly && runAttempt < CAPACITY_ATTEMPT_LIMIT) {
+      const requested = await writeGithub(fetchImpl, target, logger, 'POST', `/actions/runs/${runId}/rerun-failed-jobs`);
+      if (requested) logger.log(`🔁 Requested a failed-job rerun for CI run #${runId} after no runner was acquired for ${outcomes.neverStarted.join(', ')}.`);
+      return { ran: false, inconclusive: true, ...(!requested && { syncFailed: true }) };
+    }
+    if (capacityOnly) {
+      report = `CI on main reached its ${CAPACITY_ATTEMPT_LIMIT}-attempt limit. No runner was acquired for: ${outcomes.neverStarted.join(', ')}.`;
+      issueBody = `${report}\n\nRun: ${runUrl}\nTested commit: \`${head.slice(0, 9)}\`\n\nThe next green full CI run closes this issue.`;
+      logger.log(report);
+      writeSummary(report);
+    }
     existing = await findOpenMainRedIssue(target, fetchImpl, logger);
     if (existing === undefined) return syncFailure('the open issue list could not be read.');
-    if (runAttempt === 1 && await writeGithub(fetchImpl, target, logger, 'POST', `/actions/runs/${runId}/rerun-failed-jobs`)) {
+    if (!capacityOnly && runAttempt === 1 && await writeGithub(fetchImpl, target, logger, 'POST', `/actions/runs/${runId}/rerun-failed-jobs`)) {
       logger.log(`🔁 Requested a failed-job rerun for CI run #${runId}.`);
       if (existing === null) return { ...noChange, report };
     }

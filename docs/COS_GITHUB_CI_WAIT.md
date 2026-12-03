@@ -3,7 +3,7 @@
 Use a service wait when local validation and the configured review steps are
 done, the PR is published on a branch bound to your run, and GitHub's required
 PR check is absent, unreadable during an outage, or still pending at the end of
-the polling window. Keep the PR, issue claim and checkout. Report **blocked**,
+the polling window. A verified runner-capacity failure also qualifies. Keep the PR, issue claim and checkout. Report **blocked**,
 not delivered or awaiting approval. A successful manually dispatched run does
 not replace a required PR check that GitHub does not recognize.
 
@@ -41,3 +41,9 @@ needs action. If the wait expires after six hours, it surfaces a retained hold.
 The resumed task checks live ownership, CI and reviews for every recorded PR.
 PortOS does not reopen PRs, push empty commits, or bypass branch protection
 to make a missing check appear.
+
+If the required CI Gate failed because GitHub never acquired a runner, PortOS
+requests one failed-job rerun per watched head with the task's GitHub account.
+If GitHub denies the request, PortOS records the reason and keeps waiting
+within the original window. A further capacity-only failure on that head
+resumes delivery with the failure reason so the claim can inspect the run.

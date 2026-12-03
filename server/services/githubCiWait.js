@@ -1,13 +1,16 @@
 /**
  * A published claim awaiting GitHub is not a failed agent attempt. Keep the
- * original task, poll its pinned PRs read-only, then release only delivery.
+ * original task and pinned PRs, then release only delivery. Only a verified
+ * runner-capacity failure can request a bounded rerun.
  */
+import { CI_GATE_NAMES, classifyRunJobs, isCapacityOnly } from '../../scripts/lib/githubActionsApi.js';
 import { githubCiCheckpoint } from '../lib/agent/agentOutcome.js';
 import { hasClaimFlowContract } from '../lib/claimFlowTaskTypes.js';
 import { ownsClaimBranch } from '../lib/claimContinuation.js';
 import { execGit } from '../lib/execGit.js';
 import { parsePullRequestUrl } from '../lib/gitForge.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
+import { safeJSONParse } from '../lib/jsonIo.js';
 import { expandHome } from '../lib/paths.js';
 import { awaitsRequiredHumanReview, checkName, classifyChecks } from '../lib/pullRequestReadiness.js';
 import { TASK_BLOCKED_WAIT_CATEGORY } from '../lib/taskBlockCategories.js';
@@ -15,6 +18,7 @@ import { clearedRetryHoldMetadata } from '../lib/taskRetryHold.js';
 import { githubRepoSpec } from '../lib/workTracker.js';
 import { getAgentRecord } from './cos/cosAgentRecord.js';
 import { updateTask } from './cos/cosTaskStore.js';
+import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { ensureInstanceId } from './instanceIdentity.js';
 import { readPullRequest, readRequiredCheckNames } from './prView.js';
 
@@ -58,24 +62,78 @@ export async function prepareGithubCiWait(task, outcome, agentId, now = Date.now
     ...task.metadata, ...clearedRetryHoldMetadata(),
     deliveryDecisionAgentId: agentId, deliveryRecovery: undefined, deliveryRecoveryAgentId: undefined,
     taskOutcome: { ...outcome, recovery: checkpoint },
-    githubCiWait: { sourceAgentId: agentId, sourceStartedAt: agent.startedAt, instanceId, expiresAt },
+    githubCiWait: { sourceAgentId: agentId, sourceStartedAt: agent.startedAt, instanceId, expiresAt,
+      ...(prior?.capacityReruns && { capacityReruns: prior.capacityReruns }),
+    },
     blockedCategory: TASK_BLOCKED_WAIT_CATEGORY, blockedAt: iso(now),
     blockedReason: 'Waiting for GitHub checks on published PRs. No agent retries are spent while waiting.',
     cooldownUntil: iso(now + POLL_MS),
   } };
 }
 
+/** Derive IDs from the required check; no remote URL is used as a request target. */
+function actionsGateJob(check, repoSpec) {
+  if (!CI_GATE_NAMES.has(checkName(check)) || check.conclusion !== 'FAILURE') return null;
+  const match = /^https:\/\/([^/]+\/[^/]+\/[^/]+)\/actions\/runs\/([1-9]\d*)\/job\/([1-9]\d*)$/i.exec(check.detailsUrl || '');
+  return match?.[1].toLowerCase() === repoSpec.toLowerCase()
+    ? { runId: match[2], jobId: match[3], name: check.name } : null;
+}
+
+async function inspectCapacityFailure(failedChecks, { branch, head }, opts, prior) {
+  const gates = failedChecks.map(check => actionsGateJob(check, opts.repoSpec));
+  const runId = gates[0]?.runId;
+  if (!runId || gates.some(gate => gate?.runId !== runId)) return { state: 'actionable' };
+
+  const [host, owner, repo] = opts.repoSpec.split('/');
+  const { cwd, env } = await resolveForgeExecOptions(opts.repoPath, opts);
+  const { execGh } = await import('./github/github.js');
+  const api = (path = '', args = []) => execGh(
+    ['api', '--hostname', host, `repos/${owner}/${repo}/actions/runs/${runId}${path}`, ...args],
+    opts.timeoutMs, { cwd, env, backoffKey: opts.repoSpec },
+  );
+  const run = safeJSONParse(await api(), null);
+  if (String(run?.id) !== runId || run?.head_sha?.toLowerCase() !== head || run.head_branch !== branch
+    || run.event !== 'pull_request' || run.path !== '.github/workflows/ci.yml'
+    || !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1) return { state: 'actionable' };
+  if (run.status !== 'completed' || run.conclusion === 'success') return { state: 'waiting' };
+  if (run.conclusion !== 'failure') return { state: 'actionable' };
+
+  const jobs = safeJSONParse(await api(`/attempts/${run.run_attempt}/jobs?per_page=100`), null);
+  if (!Array.isArray(jobs?.jobs) || jobs.total_count !== jobs.jobs.length) return { state: 'actionable' };
+  if (!gates.every(({ jobId, name }) => jobs.jobs.some(job => String(job?.id) === jobId
+    && job.name === name && job.conclusion === 'failure'))) {
+    // The required-check rollup can still point at a prior attempt's job.
+    return { state: prior?.runId === runId && prior.attempt < run.run_attempt ? 'waiting' : 'actionable' };
+  }
+  const outcomes = classifyRunJobs(jobs, { excludeGates: true });
+  if (!isCapacityOnly(outcomes)) return { state: 'actionable' };
+
+  const reason = `GitHub CI: no runner was acquired (run #${runId}).`;
+  if (prior?.runId === runId && prior.attempt === run.run_attempt) return { state: 'waiting' };
+  if (prior) return { state: 'actionable', reason };
+  return { state: 'waiting', reason, retry: {
+    head, marker: { runId, attempt: run.run_attempt },
+    request: async () => {
+      const latest = safeJSONParse(await api(), null);
+      if (latest?.id !== run.id || latest.run_attempt !== run.run_attempt
+        || latest.status !== 'completed' || latest.conclusion !== 'failure') return false;
+      await api('/rerun-failed-jobs', ['--method', 'POST']);
+      return true;
+    },
+  } };
+}
+
 /** A result only wakes delivery; the normal claim merge and cleanup gates still apply. */
-async function observeDelivery({ prUrl, head, branch }, { repoPath, repoSpec, forgeAccount }) {
+async function observeDelivery({ prUrl, head, branch }, { repoPath, repoSpec, forgeAccount }, prior) {
   const opts = { repoPath, repoSpec, forgeAccount, timeoutMs: 8000 };
   const view = await readPullRequest(prUrl,
     'number,state,headRefOid,headRefName,isCrossRepository,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup',
     opts).catch(() => null);
-  if (!view || view.isCrossRepository !== false || view.headRefName !== branch) return 'waiting';
-  if (!['OPEN', 'MERGED', 'CLOSED'].includes(view.state) || !/^[a-f0-9]{40}$/i.test(view.headRefOid || '')) return 'waiting';
-  if (view.headRefOid.toLowerCase() !== head || view.state !== 'OPEN') return 'settled';
-  if (view.isDraft !== false) return 'waiting';
-  if (view.mergeable === 'CONFLICTING' || view.reviewDecision === 'CHANGES_REQUESTED') return 'actionable';
+  if (!view || view.isCrossRepository !== false || view.headRefName !== branch) return { state: 'waiting' };
+  if (!['OPEN', 'MERGED', 'CLOSED'].includes(view.state) || !/^[a-f0-9]{40}$/i.test(view.headRefOid || '')) return { state: 'waiting' };
+  if (view.headRefOid.toLowerCase() !== head || view.state !== 'OPEN') return { state: 'settled' };
+  if (view.isDraft !== false) return { state: 'waiting' };
+  if (view.mergeable === 'CONFLICTING' || view.reviewDecision === 'CHANGES_REQUESTED') return { state: 'actionable' };
   // GitHub can finish a check with STARTUP_FAILURE before reaching any job.
   // Do not wake a coding retry for that infrastructure-only verdict.
   const rollup = Array.isArray(view.statusCheckRollup) ? view.statusCheckRollup : [];
@@ -84,37 +142,41 @@ async function observeDelivery({ prUrl, head, branch }, { repoPath, repoSpec, fo
   const clean = view.mergeStateStatus === 'CLEAN';
   // An advisory run can finish before required CI attaches. Require a
   // forge-identified required check even when the merge state is CLEAN.
-  if (rollup.length === 0 || (checks !== 'failed' && !clean && view.reviewDecision !== 'REVIEW_REQUIRED')) return 'waiting';
+  if (rollup.length === 0 || (checks !== 'failed' && !clean && view.reviewDecision !== 'REVIEW_REQUIRED')) return { state: 'waiting' };
   const required = await readRequiredCheckNames(view.number, head, opts).catch(() => null);
-  if (!required?.size) return 'waiting';
+  if (!required?.size) return { state: 'waiting' };
   const requiredChecks = observed.filter(check => required.has(checkName(check)));
   const requiredVerdict = classifyChecks(requiredChecks);
-  if (requiredVerdict === 'failed') return 'actionable';
-  if (new Set(requiredChecks.map(checkName)).size !== required.size || requiredVerdict !== 'green') return 'waiting';
-  return clean || awaitsRequiredHumanReview({ ...view, statusCheckRollup: requiredChecks }) ? 'settled' : 'waiting';
+  if (requiredVerdict === 'failed') {
+    const failedChecks = requiredChecks.filter(check => classifyChecks([check]) === 'failed');
+    return inspectCapacityFailure(failedChecks, { branch, head }, opts, prior).catch(() => ({ state: 'actionable' }));
+  }
+  if (new Set(requiredChecks.map(checkName)).size !== required.size || requiredVerdict !== 'green') return { state: 'waiting' };
+  const ready = clean || awaitsRequiredHumanReview({ ...view, statusCheckRollup: requiredChecks });
+  return { state: ready ? 'settled' : 'waiting' };
 }
 
-async function shouldResumeDelivery(task, checkpoint, wait) {
+async function checkDelivery(task, checkpoint, wait) {
   const agent = await getAgentRecord(wait.sourceAgentId).catch(() => null);
   const sourceWorkspace = agent?.metadata?.sourceWorkspace || agent?.metadata?.workspacePath;
-  if (agent?.taskId !== task.id || agent.startedAt !== wait.sourceStartedAt || !sourceWorkspace) return false;
+  if (agent?.taskId !== task.id || agent.startedAt !== wait.sourceStartedAt || !sourceWorkspace) return { state: 'waiting' };
   const repoSpec = githubRepoSpec(await getOriginInfo(sourceWorkspace).catch(() => null));
-  if (!repoSpec || checkpoint.targets.some(target => !ownsClaimBranch(agent, target.branch) || !belongsToRepo(target, repoSpec))) return false;
+  if (!repoSpec || checkpoint.targets.some(target => !ownsClaimBranch(agent, target.branch) || !belongsToRepo(target, repoSpec))) return { state: 'waiting' };
   const appId = task.metadata.app;
   const app = appId ? await import('./agent/agentAppWorkspace.js').then(({ getAppDataForTask }) => getAppDataForTask(task)).catch(() => null) : null;
   const repoPath = app?.repoPath ? expandHome(app.repoPath) : sourceWorkspace;
   const appOrigin = app?.repoPath && githubRepoSpec(await getOriginInfo(repoPath).catch(() => null));
   // Preserve the assigned account if one is configured; do not silently fall
   // back to another login if its app or repository can no longer be resolved.
-  if (appId && (!appOrigin || appOrigin.toLowerCase() !== repoSpec.toLowerCase())) return false;
+  if (appId && (!appOrigin || appOrigin.toLowerCase() !== repoSpec.toLowerCase())) return { state: 'waiting' };
   const opts = { repoPath, repoSpec, forgeAccount: app?.forgeAccount || null };
-  let allSettled = true;
+  let waiting = null;
   for (const target of checkpoint.targets) {
-    const state = await observeDelivery(target, opts);
-    if (state === 'actionable') return true;
-    if (state === 'waiting') allSettled = false;
+    const observation = await observeDelivery(target, opts, wait.capacityReruns?.[target.head]);
+    if (observation.state === 'actionable') return observation;
+    if (observation.state === 'waiting' && (!waiting || observation.retry)) waiting = observation;
   }
-  return allSettled;
+  return waiting || { state: 'settled' };
 }
 
 /** Called from the existing task cooldown pass; no separate queue or timer. */
@@ -125,15 +187,47 @@ export async function advanceGithubCiWait(task, taskType, now = Date.now()) {
   if (!instanceId || wait?.instanceId !== instanceId) return false;
   const checkpoint = githubCiCheckpoint(meta.taskOutcome?.recovery);
   const expiry = Date.parse(wait?.expiresAt);
-  if (checkpoint && Number.isFinite(expiry) && await shouldResumeDelivery(task, checkpoint, wait)) return true;
-  const expired = !checkpoint || !Number.isFinite(expiry) || now >= expiry;
-  await updateTask(task.id, { metadata: expired ? {
-    blockedCategory: 'task-recovery-exhausted', cooldownUntil: undefined,
-    blockedReason: 'GitHub checks did not settle in the recovery window. The published PRs and worktrees are retained; verify GitHub CI before resuming delivery.',
-  } : { cooldownUntil: iso(Math.min(expiry, now + POLL_MS)) } }, taskType, {
+  const observation = checkpoint && Number.isFinite(expiry)
+    ? await checkDelivery(task, checkpoint, wait) : { state: 'waiting' };
+  const save = (state, metadata) => updateTask(task.id, { metadata }, taskType, {
     expectedStatus: 'blocked',
-    expectedTask: { metadata: meta },
+    expectedTask: { metadata: state },
     recoveryOwner: { requireInactive: true }, suppressDequeue: true,
   });
+  if (observation.state !== 'waiting') {
+    if (!observation.reason) return true;
+    const updated = await save(meta, {
+      blockedReason: observation.reason,
+      taskOutcome: { ...meta.taskOutcome, reason: observation.reason },
+    });
+    if (updated?.status !== 'blocked') return false;
+    // The cooldown pass uses this same row's metadata for the guarded resume.
+    task.metadata = updated.metadata;
+    return true;
+  }
+  const expired = !checkpoint || !Number.isFinite(expiry) || now >= expiry;
+  if (expired) {
+    await save(meta, {
+      blockedCategory: 'task-recovery-exhausted', cooldownUntil: undefined,
+      blockedReason: `GitHub checks did not settle in the recovery window. ${wait.capacityReruns ? `${meta.blockedReason} ` : ''}The published PRs and worktrees are retained; verify GitHub CI before resuming delivery.`,
+    });
+    return false;
+  }
+
+  const cooldownUntil = iso(Math.min(expiry, now + POLL_MS));
+  const { retry, reason } = observation;
+  if (!retry) {
+    await save(meta, { cooldownUntil });
+    return false;
+  }
+  // Claim the one rerun before calling GitHub. Even a lost response must not
+  // allow a concurrent cooldown pass or a restart to post a second request.
+  const reserved = await save(meta, { cooldownUntil, blockedReason: reason,
+    githubCiWait: { ...wait, capacityReruns: { ...wait.capacityReruns, [retry.head]: retry.marker } },
+  });
+  if (reserved?.status !== 'blocked') return false;
+  const requested = await retry.request().catch(() => false);
+  await save(reserved.metadata, { blockedReason: `${reason} ${requested
+    ? 'Requested a failed-job rerun.' : 'The assigned GitHub account could not request a failed-job rerun.'}` });
   return false;
 }
