@@ -10,7 +10,7 @@ import { createMaintenanceJournal, maintenanceError, syncMaintenanceDirectory } 
 import { createDeferredUpdateAdmission, processAbsent, reconcileReusedLaunch } from '../server/lib/maintenanceDeferredUpdate.js';
 import * as fs from 'node:fs';
 import { canonicalPath, legacyLauncherGroups, legacyProcessCwds, observedDatabaseRestoreProcess, observedLegacyUpdate, observedLocalMediaProcesses, snapshotLegacyProcesses } from './lib/legacyUpdateActivity.mjs';
-import { isCompletedLocalClaim, isEmptyLegacyMediaJob, remoteMediaRecoveryPending } from '../server/lib/mediaRecoveryActivity.js';
+import { isCompletedLocalClaim, isEmptyLegacyMediaJob, isValidPersistedMediaJob, remoteMediaRecoveryPending } from '../server/lib/mediaRecoveryActivity.js';
 import { parseCommandArgs } from '../server/lib/commandSecurity.js';
 import { offerManualUpdateRecovery } from './lib/manualUpdateRecovery.mjs';
 
@@ -30,15 +30,16 @@ const savedMediaJobs = admission => {
     const stat = fs.lstatSync(path);
     if (!stat.isFile() || stat.size > 32 * 1024 * 1024) throw new Error('Invalid saved media inventory');
     const snapshot = JSON.parse(fs.readFileSync(path, 'utf8'));
-    if (!snapshot || !Array.isArray(snapshot.jobs) || snapshot.jobs.filter(job => !isEmptyLegacyMediaJob(job)).some(job => !job || typeof job !== 'object'
-      || !['queued', 'running', 'completed', 'failed', 'canceled'].includes(job.status))) throw new Error('Invalid saved media inventory');
-    return snapshot.jobs.filter(job => !isEmptyLegacyMediaJob(job));
+    if (!Array.isArray(snapshot?.jobs)) throw new Error('Invalid saved media inventory');
+    const jobs = snapshot.jobs.filter(job => !isEmptyLegacyMediaJob(job));
+    if (jobs.some(job => !isValidPersistedMediaJob(job))) throw new Error('Invalid saved media inventory');
+    return jobs;
   } catch (error) {
     if (error.code === 'ENOENT') return [];
     throw error;
   }
 };
-const savedMediaPending = admission => savedMediaJobs(admission).some(job => job && typeof job === 'object' && remoteMediaRecoveryPending(job));
+const savedMediaPending = admission => savedMediaJobs(admission).some(remoteMediaRecoveryPending);
 
 // Older running servers may hold the machine-wide accelerator without an
 // admission row. Check the live claimant at the update's journal boundary.

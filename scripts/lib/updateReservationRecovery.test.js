@@ -89,7 +89,7 @@ describe('fresh updater recovery against a running server', () => {
     const requestedAt = Date.parse(f.update.requestedAt);
     state.activity.appOperations = [{ appId: 'portos-default', type: 'update', startedAt: requestedAt - 100,
       steps: [{ step: 'app-update', status: 'running' }, { step: 'starting', status: 'done', timestamp: requestedAt + 100 }] }];
-    const media = JSON.stringify({ jobs: [{}, { id: 'completed-media', status: 'completed' }] });
+    const media = JSON.stringify({ jobs: [{}, { id: 'completed-media', kind: 'video', status: 'completed' }] });
     writeFileSync(join(data, 'media-jobs.json'), media);
     let receipt;
     const launch = vi.fn((_command, _args, options) => {
@@ -269,7 +269,7 @@ describe('fresh updater recovery against a running server', () => {
 
   it('preserves substantive remote uncertainty beside an empty legacy media row', async () => {
     const f = await fixture();
-    const media = JSON.stringify({ jobs: [{}, { id: 'uncertain-request', status: 'failed', result: { topazUncertain: true } }] });
+    const media = JSON.stringify({ jobs: [{}, { id: 'uncertain-request', kind: 'video-upscale', status: 'failed', result: { topazUncertain: true } }] });
     writeFileSync(join(f.data, 'media-jobs.json'), media);
     await expect(f.recovery.run()).rejects.toThrow('saved media job');
     expect(readFileSync(join(f.data, 'media-jobs.json'), 'utf8')).toBe(media);

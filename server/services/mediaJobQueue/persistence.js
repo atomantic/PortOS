@@ -26,6 +26,7 @@ import { holdsBackupAssetPublication, runOutsideBackupAssetPublication, withBack
 import { ServerError } from '../../lib/errorHandler.js';
 import { reapAndCleanDetachedDirs } from '../../lib/detachedSpawn.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
+import { isValidPersistedMediaJob } from '../../lib/mediaRecoveryActivity.js';
 import { TRAINING_RETIRED_MESSAGE } from '../../lib/retiredLoraTraining.js';
 import { routedJobParams } from '../federatedMedia/routedJobParams.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
@@ -495,11 +496,17 @@ export async function restoreQueueSnapshot() {
   const videoReap = maintenance.held() && maintenance.status().hold?.owner !== 'manual-update' ? { reaped: 0 }
     : await reapAndCleanDetachedDirs(join(PATHS.videos, '.detached')).catch(() => ({ reaped: 0 }));
   if (videoReap.reaped) console.log(`🧹 reaped ${videoReap.reaped} surviving render(s) on boot`);
+  let skippedJobs = 0;
   for (const persisted of persistedJobs) {
+    if (!isValidPersistedMediaJob(persisted)) {
+      skippedJobs++;
+      continue;
+    }
     const { failedId, canceled } = await restorePersistedJob(persisted);
     if (failedId) restartedFailedIds.push(failedId);
     if (canceled) restartedCanceled.push(canceled);
   }
+  if (skippedJobs) console.log(`🧹 mediaJobQueue skipped ${skippedJobs} invalid persisted job(s) on boot`);
   if (!persistBlocked && Array.isArray(data?.jobs)) {
     const { cleanupOrphanTopazStaging } = await loadMediaRuntimeModule('topazStaging');
     await cleanupOrphanTopazStaging(listJobs()).catch(() => console.error('❌ Topaz staging cleanup failed; owned files were retained.'));
