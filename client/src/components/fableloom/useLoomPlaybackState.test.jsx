@@ -15,15 +15,12 @@ vi.mock('../../../../server/lib/realtime/client.js', async (importOriginal) => {
 });
 
 it('receives hosted playback status after switching session ids', async () => {
-  const { server, url } = await startRealtimeServer();
-  const hosted = server.of('/fableloom-hosted');
   const connections = [];
-  hosted.on('connection', (socket) => {
-    const { sessionId } = socket.handshake.auth;
+  const server = await startRealtimeServer(({ sessionId }, emit) => {
     connections.push(sessionId);
-    socket.emit('hosted:turn:phase', { phase: sessionId === 'first' ? 'listening' : 'speaking' });
+    emit('hosted:turn:phase', { phase: sessionId === 'first' ? 'listening' : 'speaking' });
   });
-  endpoint.url = url;
+  endpoint.url = server.url;
   const episode = { id: 'episode', nodes: [] };
   const { result, unmount } = renderHook(() => useLoomPlaybackState({ episodes: [episode] }, episode));
   try {
@@ -32,7 +29,7 @@ it('receives hosted playback status after switching session ids', async () => {
     act(() => result.current.hosted.setHostedSession({ id: 'second', hostToken: 'test-token' }));
     await waitFor(() => {
       expect(result.current.hosted.hostedTurnPhase).toBe('speaking');
-      expect([...hosted.sockets.values()].map((socket) => socket.handshake.auth.sessionId)).toEqual(['second']);
+      expect([...server.sessions.values()].map(({ sessionId }) => sessionId)).toEqual(['second']);
     });
     expect(connections).toEqual(['first', 'second']);
   } finally {
