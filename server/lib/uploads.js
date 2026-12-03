@@ -65,7 +65,10 @@ export async function importFileToDir(tempPath, originalName, destDir, { extensi
   if (extension && isFfmpegInputExtension(extension)) await assertFileNotMediaManifest(tempPath);
   await ensureDir(destDir);
   const id = randomUUID();
-  const filename = `${id.slice(0, 8)}-${sanitizeFilename(originalName)}`;
+  const safeName = sanitizeFilename(originalName);
+  const suffix = safeName.match(/\.[^.]+$/)?.[0] || '';
+  const stem = suffix ? safeName.slice(0, -suffix.length) : safeName;
+  const filename = `${id.slice(0, 8)}-${stem.slice(0, Math.max(0, MAX_FILENAME_BYTES - 9 - Buffer.byteLength(suffix)))}${suffix}`;
   const dest = join(destDir, filename);
   await copyFileGuarded(tempPath, dest);
   await unlink(tempPath).catch(() => {});

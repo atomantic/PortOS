@@ -46,6 +46,12 @@ describe('importFileToDir', () => {
     await expect(importFileToDir(source, 'payload.svg', join(dir, 'dest'), { extensions: ['.png'] }))
       .rejects.toMatchObject({ status: 400, code: 'INVALID_FILE_TYPE' });
   });
+
+  it.each([255, 300])('clamps long names to a 255-byte component and keeps the extension (%i chars)', async (length) => {
+    const saved = await importFileToDir(source, `${'a'.repeat(length)}.txt`, join(dir, 'dest'));
+    expect(Buffer.byteLength(saved.filename)).toBeLessThanOrEqual(255);
+    expect(saved.filename.endsWith('.txt')).toBe(true);
+  });
 });
 
 describe('saveImageUpload (shared image upload pipeline)', () => {

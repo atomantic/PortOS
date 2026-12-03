@@ -17,6 +17,7 @@ import { withDatabaseImport } from './databaseImport.js';
 
 import { acceptDatabaseMaintenance } from './databasePreflight.js';
 import { createDatabaseAuthority } from '../lib/databaseAuthority.js';
+import { probeDocker, resolveDockerCli } from './dockerEngine.js';
 
 export { preflightDatabaseMaintenance } from './databasePreflight.js';
 
@@ -148,7 +149,9 @@ function requireCommandSuccess(result, failureMessage) {
 const runDbScript = (args, timeout) => runCmd(bashBinary, [dbScript, ...args], timeout);
 
 async function runDbStatus() {
-  const { stdout, exitCode } = await runDbScript(['status'], 20_000);
+  const docker = await probeDocker(await resolveDockerCli());
+  const env = docker.installed ? { ...process.env, PORTOS_DOCKER_READY: docker.running ? '1' : '0' } : process.env;
+  const { stdout, exitCode } = await runCmd(bashBinary, [dbScript, 'status'], 20_000, env);
   const mode = exitCode === 0 ? stdout.match(/Current mode:\s*(docker|native)\b/)?.[1] : null;
   return { stdout, mode };
 }

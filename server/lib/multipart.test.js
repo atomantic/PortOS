@@ -64,6 +64,16 @@ const runMiddleware = (req) => new Promise((resolve, reject) => {
 });
 
 describe('multipart parser', () => {
+  it('accepts quoted boundaries and unquoted disposition tokens, and rejects missing disposition', async () => {
+    const body = `--${BOUNDARY}\r\nContent-Disposition: form-data; name=field\r\n\r\nvalue\r\n--${BOUNDARY}--\r\n`;
+    const req = Readable.from([Buffer.from(body)]);
+    req.headers = { 'content-type': `multipart/form-data; boundary="${BOUNDARY}"` };
+    await runMiddleware(req);
+    expect(req.body).toEqual({ field: 'value' });
+    const malformed = Readable.from([Buffer.from(`--${BOUNDARY}\r\nX-Test: yes\r\n\r\nvalue\r\n--${BOUNDARY}--`)]);
+    malformed.headers = { 'content-type': `multipart/form-data; boundary=${BOUNDARY}` };
+    await expect(runMiddleware(malformed)).rejects.toMatchObject({ status: 400, code: 'INVALID_MULTIPART' });
+  });
   it('parses text fields into req.body when no file is present', async () => {
     const req = makeMultipartReq([
       { name: 'prompt', body: 'a cat' },

@@ -351,6 +351,9 @@ describe('auth service', () => {
     expect(auth.parseSessionCookies('portos_auth=%E0; portos_auth_1=ok; portos_auth_1=ok')).toEqual([{ name: 'portos_auth_1', value: 'ok' }]);
     const many = Array.from({ length: 20 }, (_, i) => `portos_auth_${i + 1}=t${i}`).join('; ');
     expect(auth.parseSessionCookies(many)).toHaveLength(8);
+    const foreign = Array.from({ length: 9 }, (_, i) => `portos_auth_${2000 + i}=f${i}`).join('; ');
+    expect(auth.parseSessionCookies(`${foreign}; portos_auth_15555=mine`, '127.0.0.1:15555')[0])
+      .toEqual({ name: 'portos_auth_15555', value: 'mine' });
   });
 
   it('verifyRequestSession accepts any live candidate so a stale same-host cookie cannot mask it', async () => {

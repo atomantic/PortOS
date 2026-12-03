@@ -271,6 +271,15 @@ cmd_status() {
   echo "Docker:"
   if ! command -v docker >/dev/null 2>&1; then
     warn "  Docker not installed"
+  elif [ "${PORTOS_DOCKER_READY+x}" = x ]; then
+    if [ "$PORTOS_DOCKER_READY" != 1 ]; then
+      warn "  Docker daemon is not running"
+    elif docker_running; then
+      container_running=true
+      log "  Container portos-db is running"
+    else
+      warn "  Container portos-db is not running"
+    fi
   elif ! daemon_error=$(docker_daemon_ready); then
     [ -n "$daemon_error" ] || return 1
     warn "  $daemon_error"

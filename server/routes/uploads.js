@@ -57,7 +57,10 @@ function formatSize(bytes) {
 }
 
 // POST /api/uploads - Stream a file, or accept legacy base64 JSON
-router.post('/', optionalUpload('file'), asyncHandler(async (req, res) => {
+router.post('/', optionalUpload('file', { fileFilter: (_req, file, cb) => {
+  if (UPLOAD_ALLOWED_EXTENSIONS.has(getFileExtension(file.originalname))) return cb(null, true);
+  cb(new ServerError(`File type not allowed. Supported: ${[...UPLOAD_ALLOWED_EXTENSIONS].join(', ')}`, { status: 400, code: 'INVALID_FILE_TYPE' }));
+} }), asyncHandler(async (req, res) => {
   if (req.file) {
     try {
       const saved = await importFileToDir(req.file.path, req.file.originalname, UPLOADS_DIR, {
