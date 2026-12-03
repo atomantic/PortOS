@@ -10,7 +10,8 @@ vi.mock('../brain/brain.js', () => ({
 }));
 vi.mock('../brain/brainStorage.js', async (importOriginal) => ({
   ...await importOriginal(),
-  getInboxLog: vi.fn(async () => [])
+  getInboxLog: vi.fn(async () => []),
+  listInboxEntries: vi.fn(async () => [])
 }));
 vi.mock('../auth.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -626,6 +627,18 @@ describe('brain_search validation', () => {
   });
   it('rejects whitespace-only query (would match everything)', async () => {
     await expect(dispatchTool('brain_search', { query: '  ' })).rejects.toThrow(/query must not be empty/);
+  });
+  it('searches past the 100-row route page through the unclamped read (#21333)', async () => {
+    const { listInboxEntries } = await import('../brain/brainStorage.js');
+    const records = Array.from({ length: 150 }, (_, i) => ({
+      id: `inbox-${i}`,
+      capturedAt: '2026-01-01T00:00:00.000Z',
+      capturedText: i === 149 ? 'oldest example note' : `filler ${i}`,
+    }));
+    listInboxEntries.mockResolvedValueOnce(records);
+    const result = await dispatchTool('brain_search', { query: 'example note' });
+    expect(listInboxEntries).toHaveBeenLastCalledWith({ limit: 200, includeArchived: false });
+    expect(result.hits.map((h) => h.id)).toEqual(['inbox-149']);
   });
 });
 

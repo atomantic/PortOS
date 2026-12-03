@@ -1098,6 +1098,43 @@ describe('getLinksPage (paginated link reads, issue #3509)', () => {
   });
 });
 
+describe('listInboxEntries (unclamped internal inbox reads, issue #21333)', () => {
+  it('returns past the route page clamp while getInboxLog stays bounded to 100', async () => {
+    const created = [];
+    for (let i = 0; i < 150; i++) {
+      created.push(await brainStorage.createInboxLog({ capturedText: `bulk-${i}`, status: 'filed' }));
+    }
+    const ids = new Set(created.map(({ id }) => id));
+
+    const internal = await brainStorage.listInboxEntries({ limit: 200, includeArchived: false });
+    expect(internal.filter(({ id }) => ids.has(id))).toHaveLength(150);
+    expect(await brainStorage.listInboxEntries({ limit: 3 })).toHaveLength(3);
+
+    const routePage = await brainStorage.getInboxLog({ limit: 500 });
+    expect(routePage).toHaveLength(100);
+    expect(routePage.nextCursor).toEqual(expect.any(String));
+
+    // The suite shares one data root; drop the bulk rows so later page tests
+    // still find their seeds inside the first 100.
+    for (const { id } of created) await brainStorage.deleteInboxLog(id);
+  });
+
+  it('filters by capture time and status in the index, newest first', async () => {
+    const old = await brainStorage.createInboxLog({ capturedText: 'old capture', status: 'needs_review' });
+    const recent = await brainStorage.createInboxLog({ capturedText: 'recent capture', status: 'needs_review' });
+    const filed = await brainStorage.createInboxLog({ capturedText: 'recent filed', status: 'filed' });
+    for (const [id, capturedAt] of [[old.id, ISO('2097-01-01')], [recent.id, ISO('2097-03-01')], [filed.id, ISO('2097-02-01')]]) {
+      await writeRawRecord('inbox', id, { ...(await rawRecord('inbox', id)), capturedAt });
+    }
+    brainStorage.invalidateAllCaches();
+    const seeded = new Set([old.id, recent.id, filed.id]);
+    const pick = (rows) => rows.filter(({ id }) => seeded.has(id)).map(({ id }) => id);
+
+    expect(pick(await brainStorage.listInboxEntries({ since: ISO('2097-01-15') }))).toEqual([recent.id, filed.id]);
+    expect(pick(await brainStorage.listInboxEntries({ status: 'needs_review' }))).toEqual([recent.id, old.id]);
+  });
+});
+
 describe('getInboxLog (paginated inbox reads, issue #5440)', () => {
   const stampCapturedAt = async (id, capturedAt) => {
     const record = { ...(await rawRecord('inbox', id)) };

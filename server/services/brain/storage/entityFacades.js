@@ -99,6 +99,35 @@ export async function getInboxLog(options = {}) {
 }
 
 /**
+ * Internal (unclamped) inbox read for server-side consumers — weekly review,
+ * daily digest, Ask and voice search. getInboxPage clamps to 100 rows to bound
+ * the HTTP route; internal callers that need a larger window must use this so
+ * their own `limit` is honored instead of silently truncated (#21333).
+ * Filters run against the summary index, so only matching bodies are read.
+ *
+ * @param {object} [options]
+ * @param {string} [options.status] - Only entries with this status.
+ * @param {string|number|Date} [options.since] - Only entries captured at or after this time.
+ * @param {boolean} [options.includeArchived=true]
+ * @param {number} [options.limit] - Max entries (newest-first); omit for every match.
+ */
+export async function listInboxEntries(options = {}) {
+  const { status, since, includeArchived = true, limit } = options;
+  const sinceMs = since == null ? null : safeDate(since);
+  const rows = await resolveRecordIndex(summaryIndex, 'inbox', 0);
+  const matching = rows.filter(([, summary]) => {
+    if (!summary || (!includeArchived && summary.archived)) return false;
+    if (status && summary.status !== status) return false;
+    if (sinceMs !== null && summary.capturedAtMs < sinceMs) return false;
+    return true;
+  });
+  matching.sort(([idA, a], [idB, b]) => (b.capturedAtMs - a.capturedAtMs) || idA.localeCompare(idB));
+  const selected = Number.isFinite(limit) ? matching.slice(0, Math.max(0, limit)) : matching;
+  const entries = await Promise.all(selected.map(([id]) => getById('inbox', id)));
+  return entries.filter(entry => entry && (includeArchived || !entry.archived));
+}
+
+/**
  * Get inbox log entry by ID
  */
 export async function getInboxLogById(id) {

@@ -43,7 +43,7 @@ vi.mock('./embeddings.js', () => ({
 }));
 
 vi.mock('./brain/brainStorage.js', () => ({
-  getInboxLog: vi.fn(),
+  listInboxEntries: vi.fn(),
   getProjects: vi.fn(),
   getIdeas: vi.fn(),
 }));
@@ -127,7 +127,7 @@ beforeEach(() => {
   memoryBackend.hybridSearchMemories.mockResolvedValue({ memories: [] });
   memoryBackend.peekMemories.mockResolvedValue([]);
   memoryBackend.recordMemoryAccess.mockResolvedValue([]);
-  brainStorage.getInboxLog.mockResolvedValue([]);
+  brainStorage.listInboxEntries.mockResolvedValue([]);
   brainStorage.getProjects.mockResolvedValue([]);
   brainStorage.getIdeas.mockResolvedValue([]);
   autobiography.getStories.mockResolvedValue([]);

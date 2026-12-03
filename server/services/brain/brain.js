@@ -640,6 +640,10 @@ async function archiveRecord(destination, id) {
   }
 }
 
+// The digest prompt lists every capture awaiting review; cap it explicitly so a
+// neglected queue cannot balloon the model input (#21333).
+const DAILY_DIGEST_NEEDS_REVIEW_CAP = 500;
+
 /**
  * Run daily digest
  */
@@ -651,7 +655,7 @@ export async function runDailyDigest(providerOverride, modelOverride) {
     storage.getProjects({ status: 'active' }).then(rows => rows.filter(isLiveBrainRecord)),
     storage.getAdminItems({ status: 'open' }).then(rows => rows.filter(isLiveBrainRecord)),
     storage.getPeople().then(rows => rows.filter(isLiveBrainRecord)),
-    storage.getInboxLog({ status: 'needs_review' })
+    storage.listInboxEntries({ status: 'needs_review', limit: DAILY_DIGEST_NEEDS_REVIEW_CAP })
   ]);
 
   // Filter people with follow-ups
@@ -715,9 +719,8 @@ export async function runWeeklyReview(providerOverride, modelOverride) {
   const meta = await storage.loadMeta();
 
   // Get inbox log from last 7 days
-  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  const allInboxLogs = await storage.getInboxLog({ limit: 500 });
-  const recentInboxLogs = allInboxLogs.filter(log => log.capturedAt >= sevenDaysAgo);
+  const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const recentInboxLogs = await storage.listInboxEntries({ since: sevenDaysAgo });
 
   // Get active projects
   const activeProjects = (await storage.getProjects({ status: 'active' })).filter(isLiveBrainRecord);
