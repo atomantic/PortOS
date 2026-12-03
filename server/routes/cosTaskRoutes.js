@@ -225,17 +225,13 @@ router.get('/tasks', asyncHandler(async (req, res) => {
   });
 }));
 
-// Source-specific bounded views: open tasks plus the first completed page.
-// Further history is available through /tasks?view=completed; raw data through /tasks?view=full.
-router.get('/tasks/user', asyncHandler(async (req, res) => {
-  const view = await getTaskView({ kind: 'bare' });
-  res.json(projectPreflightSource(view.user));
+// Compact source summaries for the Daily Briefing. Full records are available through /tasks.
+router.get('/tasks/user', asyncHandler(async (_req, res) => {
+  res.json(await getTaskView({ kind: 'briefing', source: 'user' }));
 }));
 
-// GET /api/cos/tasks/internal - Get CoS internal tasks
-router.get('/tasks/internal', asyncHandler(async (req, res) => {
-  const view = await getTaskView({ kind: 'bare' });
-  res.json(projectPreflightSource(view.cos));
+router.get('/tasks/internal', asyncHandler(async (_req, res) => {
+  res.json(await getTaskView({ kind: 'briefing', source: 'internal' }));
 }));
 
 // GET /api/cos/tasks/:id - One task with the queue it lives in. The Chief of

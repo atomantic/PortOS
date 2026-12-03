@@ -116,14 +116,14 @@ Focus on surfacing actionable insights and moving projects forward. Don't just c
 You are acting as my Chief of Staff, preparing a daily briefing.
 
 Tasks to perform:
-1. Review pending user tasks (GET /api/cos/tasks/user) and summarize priorities
-2. Check internal CoS tasks (GET /api/cos/tasks/internal) to see what's already queued
+1. Review the open user tasks (GET /api/cos/tasks/user) and summarize priorities
+2. Review the open internal CoS tasks (GET /api/cos/tasks/internal) to see what's already queued
 3. Check brain digest (GET /api/brain/digest/latest) for recent thought patterns
 4. Review CoS learning insights (GET /api/cos/learning/insights) for system health
-5. Check which agents completed work recently (GET /api/cos/agents)
+5. Review today's CoS activity and accomplishments (GET /api/cos/activity/today)
 6. Check Claude Code changelog for new releases (GET /api/cos/claude-changelog). If there are newEntries, include a "Claude Code Updates" section listing each new version with a brief summary. Link to the release page for details.
 7. Suggest 2-3 focus areas for today based on open tasks and recent activity
-8. For each agent-actionable focus area (coding tasks, GitHub maintenance, system fixes — NOT personal activities), create a CoS task via POST /api/cos/tasks if no equivalent task already exists in the pending tasks from steps 1-2. Use type "internal", appropriate priority, and include context about why it was flagged.
+8. For each agent-actionable focus area (coding tasks, GitHub maintenance, system fixes — NOT personal activities), create a CoS task via POST /api/cos/tasks if no equivalent task already exists in the tasks arrays from both steps 1-2. Use type "internal", appropriate priority, and include context about why it was flagged.
 
 Write the briefing in a concise, actionable format. Save it as a CoS report. Note which tasks were created.`,
     lastRun: null,
@@ -413,6 +413,7 @@ Focus on actionable findings. The goal is to keep the wiki healthy as it grows.`
  * Hashes only: the retired text lives in git history, not in code.
  */
 const RETIRED_JOB_PROMPT_SHA256 = {
+  'job-daily-briefing': ['b2ae5d3b7ad6de4a7d2b1e1b20f700b164f5f3b18344488a4d562093989908c3'],
   'job-wiki-maintenance': ['d92d0f8526eb9475da7be61ccf94d1652bbf843615c1ffa383bf552c33bd3981'],
   'job-github-repo-maintenance': [
     // Pre-#12499 body, which hardcoded a fixed GitHub username.

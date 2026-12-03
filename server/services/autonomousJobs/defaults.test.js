@@ -44,6 +44,37 @@ describe('GitHub Repo Maintenance shipped default', () => {
   })
 })
 
+describe('Daily Briefing shipped default', () => {
+  const shipped = DEFAULT_JOBS.find(j => j.id === 'job-daily-briefing')
+
+  it('uses compact task and activity reads for the briefing', () => {
+    const endpoints = Array.from(shipped.promptTemplate.matchAll(/GET (\/api\/[\w/-]+)/g), match => match[1])
+    expect(endpoints).toEqual([
+      '/api/cos/tasks/user',
+      '/api/cos/tasks/internal',
+      '/api/brain/digest/latest',
+      '/api/cos/learning/insights',
+      '/api/cos/activity/today',
+      '/api/cos/claude-changelog',
+    ])
+    expect(shipped.promptTemplate).toContain('tasks arrays from both steps 1-2')
+  })
+
+  it('upgrades an untouched retired job prompt and preserves an edited prompt', () => {
+    const retired = shipped.promptTemplate
+      .replace('Review the open user tasks', 'Review pending user tasks')
+      .replace('Review the open internal CoS tasks', 'Check internal CoS tasks')
+      .replace("Review today's CoS activity and accomplishments (GET /api/cos/activity/today)",
+        'Check which agents completed work recently (GET /api/cos/agents)')
+      .replace('tasks arrays from both steps 1-2', 'pending tasks from steps 1-2')
+    const mergePrompt = (promptTemplate) => mergeWithDefaults({ version: 1, jobs: [{ ...shipped, promptTemplate }] })
+      .data.jobs.find(j => j.id === shipped.id).promptTemplate
+
+    expect(mergePrompt(retired)).toBe(shipped.promptTemplate)
+    expect(mergePrompt(`${retired}\nInclude my calendar events.`)).toBe(`${retired}\nInclude my calendar events.`)
+  })
+})
+
 describe('DataDog Error Monitor shipped default', () => {
   const DD_ID = 'job-datadog-error-monitor'
   const shipped = () => DEFAULT_JOBS.find(j => j.id === DD_ID)
