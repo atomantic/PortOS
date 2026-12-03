@@ -39,7 +39,7 @@ import { computeEffectiveExcludes, DEFAULT_EXCLUDES, isOsMetadataFile, RESTORE_C
 import {
   acquireBackupReference, BACKUP_PROCESS_START_ID, MACHINE_HOST, failedMarkerPath, legacyDbMetadataDomains, legacyDbMetadataMessage,
   markInterruptedSnapshotsFailed, markerPath, missingDumpParts, parentMarkerPath, probeSnapshotLinks, pruneFailedSnapshots, pruneOldSnapshots,
-  setActiveSnapshotId, usesFileEscapeHatch,
+  setActiveSnapshotId, snapshotDeletionPath, usesFileEscapeHatch,
 } from './backup/snapshots.js';
 import { recordSnapshotSummary } from './backup/snapshotIndex.js';
 import { DUMP_KEY, hashSnapshotLink, isNativeManifestPath, NATIVE_MANIFEST_PATH_STYLE } from './backup/manifest.js';
@@ -214,17 +214,18 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     await markInterruptedSnapshotsFailed(snapshotsRoot).catch(err => {
       console.error(`❌ Backup interrupted-snapshot sweep failed: code=${err?.code ?? 'UNKNOWN'}`);
     });
+    const exists = path => lstat(path).then(() => true, err => {
+      if (err.code === 'ENOENT') return false;
+      throw err;
+    });
     // Own the durable guard before exposing a directory. Never adopt an
     // existing tree, even when its timestamp matches this run's clock.
     for (let attempt = 0; attempt < 100; attempt += 1) {
       const candidateId = attempt === 0 ? timestamp : `${timestamp}-${randomUUID()}`;
       const candidateDir = join(snapshotsRoot, candidateId);
       const candidateMarker = parentMarkerPath(candidateDir, candidateId);
-      const exists = await lstat(candidateDir).then(() => true, err => {
-        if (err.code === 'ENOENT') return false;
-        throw err;
-      });
-      if (exists) continue;
+      // A pending deletion owns this ID until its directory is gone.
+      if (await exists(candidateDir) || await exists(snapshotDeletionPath(candidateDir))) continue;
       const reserved = await writeFile(candidateMarker, reservationToken, { flag: 'wx' }).then(() => true, err => {
         if (err.code === 'EEXIST') return false;
         throw err;

@@ -14,7 +14,7 @@ import * as fs from 'fs/promises';
 import { reloadSettings } from './settings.js';
 import { invalidateAllCaches as invalidateBrainCaches } from './brain/brainStorage.js';
 import { DEFAULT_EXCLUDES, computeEffectiveExcludes, listSnapshots, openSnapshotStream, restoreSnapshot, resolveRsyncBinary, deleteSnapshot } from './backup.js';
-import { pruneOldSnapshots } from './backup/snapshots.js';
+import { pruneOldSnapshots, snapshotDeletionPath } from './backup/snapshots.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { EXCLUDE_PATTERN_MAX_LENGTH, anchorUserExclude, anchorUserExcludes, isSafeExcludePattern } from '../lib/sharedSchemas.js';
 
@@ -543,13 +543,134 @@ describe('snapshot deletion and retention', () => {
     await fs.rm(destRoot, { recursive: true, force: true });
   });
 
+  const ids = ['2026-06-08T15-18-34', '2026-06-09T15-18-34'];
+
   async function makeSnapshot(source, id, { marker, markerContent = '' } = {}) {
     const dir = joinPath(destRoot, 'snapshots', source, id);
     await fs.mkdir(joinPath(dir, 'data'), { recursive: true });
-    await fs.writeFile(joinPath(dir, 'manifest.json'), JSON.stringify({ generatedAt: '2026-01-01T00:00:00Z', fileCount: 0 }));
+    await fs.writeFile(joinPath(dir, 'manifest.json'), JSON.stringify({ generatedAt: '2026-01-01T00:00:00Z', fileCount: 0, files: {} }));
     if (marker) await fs.writeFile(joinPath(dir, marker), markerContent);
     return dir;
   }
+
+  it.skipIf(process.platform === 'win32').each(['manual deletion', 'retention'])(
+    '%s removes a read-only tree without changing a shared file or a symlink target',
+    async operation => {
+      const [id, survivorId] = ids;
+      const snapshot = await makeSnapshot(machineHost, id);
+      const survivor = await makeSnapshot(machineHost, survivorId);
+      const readonly = join(snapshot, 'data', 'readonly');
+      const outside = join(destRoot, 'outside');
+      const shared = join(survivor, 'data', 'shared');
+      const original = await vi.importActual('fs/promises');
+      await original.mkdir(readonly);
+      await original.mkdir(outside);
+      try {
+        await original.writeFile(shared, 'shared backup bytes');
+        await original.chmod(shared, 0o444);
+        await original.link(shared, join(readonly, 'shared'));
+        await original.writeFile(join(outside, 'keep'), 'outside bytes');
+        await original.chmod(outside, 0o555);
+        await original.symlink(outside, join(readonly, 'external'), 'dir');
+        await original.chmod(readonly, 0o555);
+        const { ino, uid, gid, mode, size, mtimeMs } = await original.stat(shared);
+
+        if (operation === 'manual deletion') {
+          await expect(deleteSnapshot(destRoot, id)).resolves.toMatchObject({ deleted: true });
+        } else {
+          vi.stubEnv('MEMORY_BACKEND', 'file');
+          await expect(pruneOldSnapshots(destRoot, 1)).resolves.toEqual({ pruned: 1 });
+        }
+
+        await expect(original.stat(snapshot)).rejects.toMatchObject({ code: 'ENOENT' });
+        await expect(original.stat(snapshotDeletionPath(snapshot))).rejects.toMatchObject({ code: 'ENOENT' });
+        await expect(original.stat(shared)).resolves.toMatchObject({ ino, uid, gid, mode, size, mtimeMs, nlink: 1 });
+        await expect(original.readFile(shared, 'utf8')).resolves.toBe('shared backup bytes');
+        expect((await original.stat(outside)).mode & 0o777).toBe(0o555);
+        await expect(original.readFile(join(outside, 'keep'), 'utf8')).resolves.toBe('outside bytes');
+      } finally {
+        vi.unstubAllEnvs();
+        await original.chmod(outside, 0o755);
+        await original.chmod(readonly, 0o755).catch(error => { if (error.code !== 'ENOENT') throw error; });
+      }
+    },
+  );
+
+  it('keeps the published snapshot intact when deletion preparation is refused', async () => {
+    const [id] = ids;
+    const snapshot = await makeSnapshot(machineHost, id);
+    const directory = join(snapshot, 'data');
+    const payload = join(directory, 'payload');
+    const manifest = join(snapshot, 'manifest.json');
+    const original = await vi.importActual('fs/promises');
+    await original.writeFile(payload, 'complete backup bytes');
+    const manifestBefore = await original.readFile(manifest, 'utf8');
+    fs.access.mockImplementation(async (path, ...args) => {
+      if (path === directory) throw Object.assign(new Error('private destination path'), { code: 'EACCES' });
+      return original.access(path, ...args);
+    });
+    try {
+      await expect(deleteSnapshot(destRoot, id)).rejects.toMatchObject({
+        code: 'BACKUP_SNAPSHOT_DELETE_FAILED', message: 'Backup snapshot deletion failed (EACCES)',
+      });
+    } finally {
+      fs.access.mockImplementation(original.access);
+    }
+    await expect(original.readFile(payload, 'utf8')).resolves.toBe('complete backup bytes');
+    await expect(original.readFile(manifest, 'utf8')).resolves.toBe(manifestBefore);
+    await expect(original.stat(snapshotDeletionPath(snapshot))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await listSnapshots(destRoot)).toMatchObject([{ id, interrupted: false }]);
+  });
+
+  it.each(['manual deletion', 'retention'])('%s can retry a partly removed snapshot without its manifest', async operation => {
+    const [id, survivorId] = ids;
+    const snapshot = await makeSnapshot(machineHost, id);
+    await makeSnapshot(machineHost, survivorId);
+    const remnant = snapshotDeletionPath(snapshot);
+    const payload = join(remnant, 'data', 'payload');
+    await fs.writeFile(join(snapshot, 'data', 'payload'), 'recoverable deletion work');
+    const original = await vi.importActual('fs/promises');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Allow the manifest to disappear before failing a payload unlink.
+    fs.unlink.mockImplementation(async (path, ...args) => {
+      if (path === payload) throw Object.assign(new Error('private destination path'), { code: 'EIO' });
+      return original.unlink(path, ...args);
+    });
+    vi.stubEnv('MEMORY_BACKEND', 'file');
+    try {
+      if (operation === 'manual deletion') {
+        await expect(deleteSnapshot(destRoot, id)).rejects.toMatchObject({
+          code: 'BACKUP_SNAPSHOT_DELETE_FAILED', message: 'Backup snapshot deletion failed (EIO)',
+        });
+      } else {
+        await expect(pruneOldSnapshots(destRoot, 1)).resolves.toEqual({ pruned: 0 });
+        expect(log).toHaveBeenCalledWith(expect.stringMatching(/Backup snapshot deletion failed \(EIO\)$/));
+      }
+
+      expect((await listSnapshots(destRoot)).find(item => item.id === id)).toMatchObject({
+        deletionPending: true, incomplete: false, interrupted: true,
+      });
+      await expect(original.stat(snapshot)).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(original.stat(join(remnant, 'manifest.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(original.readFile(payload, 'utf8')).resolves.toBe('recoverable deletion work');
+      await expect(openSnapshotStream(destRoot, id)).rejects.toMatchObject({ code: 'SNAPSHOT_DELETING' });
+      await expect(restoreSnapshot(destRoot, id, { dryRun: true })).rejects.toMatchObject({ code: 'SNAPSHOT_DELETING' });
+      await expect(openSnapshotStream(destRoot, basename(remnant))).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+
+      fs.unlink.mockImplementation(original.unlink);
+      if (operation === 'manual deletion') {
+        await expect(deleteSnapshot(destRoot, id)).resolves.toMatchObject({ deleted: true });
+      } else {
+        await expect(pruneOldSnapshots(destRoot, null)).resolves.toEqual({ pruned: 1 });
+      }
+      await expect(original.stat(remnant)).rejects.toMatchObject({ code: 'ENOENT' });
+      expect((await listSnapshots(destRoot)).map(item => item.id)).toEqual([survivorId]);
+    } finally {
+      fs.unlink.mockImplementation(original.unlink);
+      vi.unstubAllEnvs();
+      log.mockRestore();
+    }
+  });
 
   it('removes exactly the selected source/ID pair, leaving a same-ID snapshot on another source untouched', async () => {
     const targetDir = await makeSnapshot(machineHost, '2026-06-08T15-18-34');

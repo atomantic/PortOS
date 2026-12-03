@@ -97,14 +97,14 @@ describe('BackupWidget snapshots', () => {
     expect(screen.getByRole('button', { name: 'Restore' })).toBeDisabled();
   });
 
-  it('labels an interrupted snapshot and offers neither download nor restore', async () => {
+  it.each([['Interrupted', false], ['Deletion pending', true]])('labels a snapshot as %s and disables download and restore', async (label, deletionPending) => {
     mockGetBackupSnapshots.mockResolvedValue([
-      { id: '2026-08-25T12-00-00', fileCount: 0, incomplete: false, failed: true, interrupted: true },
+      { id: '2026-08-25T12-00-00', fileCount: 0, incomplete: false, failed: true, interrupted: true, deletionPending },
     ]);
     renderWidget();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Snapshots' }));
-    expect(await screen.findByText('Interrupted')).toBeInTheDocument();
+    expect(await screen.findByText(label)).toBeInTheDocument();
     expect(screen.queryByText('Still being written…')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Download snapshot/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Restore' })).toBeDisabled();

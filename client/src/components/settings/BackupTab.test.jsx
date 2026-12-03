@@ -870,6 +870,24 @@ describe('BackupTab', () => {
       expect(screen.getByRole('button', { name: /Delete snapshot snap-interrupted/i })).toBeEnabled();
     });
 
+    it('refreshes a failed deletion and offers retry for the pending snapshot', async () => {
+      const snapshot = { id: 'snap-pending' };
+      getBackupSnapshots.mockResolvedValueOnce([snapshot])
+        .mockResolvedValueOnce([{ ...snapshot, interrupted: true, deletionPending: true }]);
+      deleteBackupSnapshot.mockRejectedValueOnce(Object.assign(new Error('Backup snapshot deletion failed (EIO)'), {
+        code: 'BACKUP_SNAPSHOT_DELETE_FAILED',
+      }));
+      await renderTab();
+      const remove = await screen.findByRole('button', { name: /Delete snapshot snap-pending/i });
+      fireEvent.click(remove);
+      fireEvent.click(screen.getByRole('button', { name: /^Delete$/i }));
+
+      expect(await screen.findByText('Deletion pending')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Restore DB' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Rehearse restore' })).toBeDisabled();
+      expect(screen.getByTitle('Retry snapshot deletion')).toBeEnabled();
+    });
+
     it('disables delete for a snapshot still being written', async () => {
       getBackupSnapshots.mockResolvedValue([{ id: 'snap-incomplete', incomplete: true }]);
       await renderTab();

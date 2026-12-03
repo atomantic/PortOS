@@ -7,12 +7,13 @@
 import { dashboardEvents } from '../dashboardEvents.js';
 import { spawn } from '../../lib/childProcess.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
-import { access, link, lstat, readdir, readFile, realpath, rm, stat, unlink, writeFile } from 'fs/promises';
+import { access, link, lstat, readdir, readFile, realpath, rename, stat, unlink, writeFile } from 'fs/promises';
 import { randomUUID } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import { MACHINE_HOST } from '../../lib/backup/snapshotIdentity.js';
-import { dirname, join, resolve, relative, isAbsolute, posix } from 'path';
+import { basename, dirname, join, resolve, relative, isAbsolute, posix } from 'path';
 import { PATHS, readJSONFile, readJSONFileStrict } from '../../lib/fileUtils.js';
+import { syncDirectory } from '../../lib/fileCore.js';
 import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { getBackendName } from '../memory/memoryBackend.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -21,7 +22,7 @@ import { macosAccessDenied } from '../../lib/fullDiskAccess.js';
 import { isSafeSnapshotSource } from '../../lib/sharedSchemas.js';
 import { forgetSnapshotSummary, readSnapshotSummaries } from './snapshotIndex.js';
 import { readRehearsalReport } from './rehearsalReport.js';
-import { watchBackupProcess } from './rsync.js';
+import { backupFilesystemFailure, prepareBackupTreeRemoval, watchBackupProcess } from './rsync.js';
 import { DUMP_KEY, manifestDataEntries, NATIVE_MANIFEST_PATH_STYLE } from './manifest.js';
 
 // A snapshot mid-assembly is a truncated tree that looks like a finished backup.
@@ -60,13 +61,44 @@ const removeIfPresent = (path) => unlink(path).catch(err => { if (err.code !== '
 // A lease protects one snapshot; this queue also orders distinct deletions
 // in its namespace (manual deletion and retention use the same path).
 const queueSnapshotRemoval = createKeyedFileWriteQueue();
+const DELETION_PREFIX = '.deleting-';
+export const snapshotDeletionPath = snapshotDir => join(dirname(snapshotDir), DELETION_PREFIX + basename(snapshotDir));
+const lstatIfPresent = path => lstat(path).catch(error => {
+  if (error.code !== 'ENOENT') throw error;
+  return null;
+});
+
+const snapshotDeletionError = cause => new ServerError(backupFilesystemFailure('snapshot deletion', cause).message, {
+  code: 'BACKUP_SNAPSHOT_DELETE_FAILED',
+});
+
 async function removeSnapshot(destPath, snapshotDir, id, source) {
-  const namespace = await realpath(dirname(snapshotDir));
-  return queueSnapshotRemoval(namespace, async () => {
-    await rm(snapshotDir, { recursive: true, force: true });
-    await forgetSnapshotSummary(destPath, `${source}/${id}`);
-    await removeIfPresent(parentMarkerPath(snapshotDir, id));
-  });
+  try {
+    const namespace = await realpath(dirname(snapshotDir));
+    await queueSnapshotRemoval(namespace, async () => {
+      const remnant = snapshotDeletionPath(snapshotDir);
+      const pending = await lstatIfPresent(remnant);
+      const published = await lstatIfPresent(snapshotDir);
+      if (pending && published) {
+        // The name may have been reused by an older PortOS install. Keep both.
+        throw Object.assign(new Error('Snapshot deletion path already exists'), { code: 'EEXIST' });
+      }
+      if (pending || published) {
+        const removeTree = await prepareBackupTreeRemoval(pending ? remnant : snapshotDir);
+        if (!pending) await rename(snapshotDir, remnant);
+        // Persist the rename before unlinking. Some backup volumes do not
+        // support directory fsync, but other I/O failures must stop removal.
+        await syncDirectory(namespace, { strict: true }).catch(error => {
+          if (!['EINVAL', 'ENOTSUP', 'EOPNOTSUPP'].includes(error.code)) throw error;
+        });
+        await removeIfPresent(parentMarkerPath(snapshotDir, id));
+        await removeTree(remnant);
+      }
+      await forgetSnapshotSummary(destPath, `${source}/${id}`);
+    });
+  } catch (cause) {
+    throw snapshotDeletionError(cause);
+  }
 }
 
 const markerExistsAt = (path) =>
@@ -105,6 +137,18 @@ async function snapshotState(snapshotDir, snapshotId, currentSource = true) {
   };
 }
 
+async function assertSnapshotNotPendingDeletion(snapshotDir, snapshotId) {
+  const pending = await lstatIfPresent(snapshotDeletionPath(snapshotDir)).catch(cause => {
+    throw inventoryReadError(cause, 'read-deletion-state');
+  });
+  if (pending?.isDirectory()) {
+    throw new ServerError(`Snapshot deletion is pending: ${snapshotId}. Retry deletion or choose another backup.`, {
+      status: 409,
+      code: 'SNAPSHOT_DELETING',
+    });
+  }
+}
+
 const snapshotInterruptedError = (snapshotId) =>
   new ServerError(`Snapshot backup was interrupted by a restart: ${snapshotId}. Delete it or choose a completed backup.`, {
     status: 409,
@@ -125,6 +169,7 @@ async function assertSnapshotComplete(snapshotDir, snapshotId, currentSource) {
 
 /** Reject snapshots whose backup run finished unsuccessfully before restoring. */
 export async function assertSnapshotRestorable(snapshotDir, snapshotId, currentSource) {
+  await assertSnapshotNotPendingDeletion(snapshotDir, snapshotId);
   const { incomplete, failed, interrupted } = await snapshotState(snapshotDir, snapshotId, currentSource);
   if (incomplete) {
     throw new ServerError(`Snapshot is still being written: ${snapshotId}`, {
@@ -213,6 +258,11 @@ export async function withSnapshotRead(snapshotDir, snapshotId, operation) {
 export { MACHINE_HOST };
 const LEGACY_SNAPSHOT_SOURCE = '@legacy';
 const SNAPSHOT_ID_PATTERN = /^[\w\-.:T]+$/;
+function deletionRemnantId(entry) {
+  if (!entry.isDirectory() || !entry.name.startsWith(DELETION_PREFIX)) return null;
+  const id = entry.name.slice(DELETION_PREFIX.length);
+  return !id.startsWith('.') && SNAPSHOT_ID_PATTERN.test(id) ? id : null;
+}
 export const MANIFEST_ABSENT = Symbol('manifest-absent');
 
 /**
@@ -246,18 +296,23 @@ export function inventoryReadError(cause, operation) {
  * List all snapshots in the backup destination.
  * @param {string} destPath - Path to external drive backup root
  * @param {object} options - Include machine-local grant targets only for operators.
- * @returns {Array<{ id, source, selectionKey, createdAt, fileCount, incomplete, failed, interrupted }>} sorted newest-first
+ * @returns {Array<{ id, source, selectionKey, createdAt, fileCount, incomplete, failed, interrupted, deletionPending }>} sorted newest-first
  */
 export async function listSnapshots(destPath, { includeAccessRemediation = false } = {}) {
   if (!destPath) return [];
 
   const inventory = await readSnapshotSummaries(destPath, () => discoverSnapshots(destPath, includeAccessRemediation));
-  const snapshots = await Promise.all(inventory.map(async ({ id, source, key, snapshotDir, currentSource, summary }) => {
-    // An in-flight snapshot remains visible, but its live state controls
-    // whether download and restore are offered.
-    const { incomplete, failed, interrupted } = await snapshotState(snapshotDir, id, currentSource);
-    const rehearsal = await readRehearsalReport(snapshotDir, id);
+  const snapshots = await Promise.all(inventory.map(async ({ id, source, key, snapshotDir, currentSource, summary, deletionPending }) => {
+    // Older clients already use interrupted to block reads and allow deletion.
+    const { incomplete, failed, interrupted } = deletionPending
+      ? { incomplete: false, failed: false, interrupted: true }
+      : await snapshotState(snapshotDir, id, currentSource);
+    const rehearsal = deletionPending ? null : await readRehearsalReport(snapshotDir, id);
     return {
+      incomplete,
+      failed,
+      interrupted,
+      ...(deletionPending ? { deletionPending: true } : {}),
       ...(rehearsal ? { rehearsal } : {}),
       id,
       source,
@@ -268,9 +323,6 @@ export async function listSnapshots(destPath, { includeAccessRemediation = false
       currentMachine: source === MACHINE_HOST,
       createdAt: summary.generatedAt,
       fileCount: summary.fileCount,
-      incomplete,
-      failed,
-      interrupted,
     };
   }));
 
@@ -291,17 +343,18 @@ async function discoverSnapshots(destPath, includeAccessRemediation) {
   const snapshotsRoot = join(destPath, BACKUP_SNAPSHOTS_DIR);
   // withFileTypes so we can skip non-directory entries: the backup target is
   // commonly an iCloud/Finder folder, where macOS drops a `.DS_Store` FILE into
-  // every directory. Treating it as a snapshot id and reading
-  // `<.DS_Store>/manifest.json` throws ENOTDIR. Also skip dotfile-named dirs so
-  // nothing hidden can masquerade as a snapshot (real ids are timestamps).
+  // every directory. Only recognized deletion remnants appear as hidden entries.
   const rootEntries = await readdir(snapshotsRoot, { withFileTypes: true }).catch(async cause => {
     if (cause?.code !== 'ENOENT') return readFailure(cause, 'read-snapshots-root');
     // Absence is empty only when the configured destination itself is readable.
     await readdir(destPath).catch(error => readFailure(error, 'read-destination'));
     return [];
   });
-  const directories = rootEntries.filter(entry => entry.isDirectory() && !entry.name.startsWith('.'));
+  const directories = rootEntries.filter(entry => entry.isDirectory());
   const descriptors = (await Promise.all(directories.map(async (entry) => {
+    const pendingId = deletionRemnantId(entry);
+    if (pendingId) return [{ id: pendingId, source: LEGACY_SNAPSHOT_SOURCE, deletionPending: true }];
+    if (entry.name.startsWith('.')) return [];
     const rootEntryPath = join(snapshotsRoot, entry.name);
     const contents = await readdir(rootEntryPath, { withFileTypes: true }).catch(cause => {
       if (cause?.code === 'ENOENT') return [];
@@ -317,18 +370,27 @@ async function discoverSnapshots(destPath, includeAccessRemediation) {
     if (isLegacySnapshot) return [{ id: entry.name, source: LEGACY_SNAPSHOT_SOURCE }];
     if (!isSafeSnapshotSource(entry.name) || entry.name === LEGACY_SNAPSHOT_SOURCE) return [];
 
-    return contents
-      .filter(child => child.isDirectory() && !child.name.startsWith('.') && SNAPSHOT_ID_PATTERN.test(child.name))
-      .map(child => ({ id: child.name, source: entry.name }));
+    return contents.flatMap(child => {
+      const pendingId = deletionRemnantId(child);
+      if (pendingId) return [{ id: pendingId, source: entry.name, deletionPending: true }];
+      return child.isDirectory() && !child.name.startsWith('.') && SNAPSHOT_ID_PATTERN.test(child.name)
+        ? [{ id: child.name, source: entry.name }] : [];
+    });
   }))).flat();
 
-  return descriptors.map(({ id, source }) => {
-    const { snapshotDir, currentSource } = resolveSnapshotPath(destPath, id, source);
-    return {
-      id, source, snapshotDir, currentSource, key: `${source}/${id}`,
+  const byKey = new Map();
+  for (const { id, source, deletionPending } of descriptors) {
+    const key = `${source}/${id}`;
+    // If an older install reused the name, keep the ambiguous selection blocked.
+    if (byKey.get(key)?.deletionPending) continue;
+    const resolved = resolveSnapshotPath(destPath, id, source);
+    const snapshotDir = deletionPending ? snapshotDeletionPath(resolved.snapshotDir) : resolved.snapshotDir;
+    byKey.set(key, {
+      id, source, snapshotDir, currentSource: resolved.currentSource, key, deletionPending,
       manifestPath: join(snapshotDir, 'manifest.json'),
-    };
-  });
+    });
+  }
+  return [...byKey.values()];
 }
 
 /**
@@ -505,7 +567,7 @@ export async function pruneFailedSnapshots(destPath, newestId, referenceId) {
     try {
       if (await canPrune(snapshotDir, id)) await removeSnapshot(destPath, snapshotDir, id, MACHINE_HOST);
     } catch (err) {
-      console.error(`❌ Backup retention: failed to remove partial snapshot ${id}: code=${err?.code ?? 'UNKNOWN'}`);
+      console.error(`❌ Backup retention: failed to remove partial snapshot ${id}: ${err.message}`);
     } finally {
       release();
     }
@@ -515,7 +577,8 @@ export async function pruneFailedSnapshots(destPath, newestId, referenceId) {
 /**
  * Delete the oldest COMPLETED snapshots in the CURRENT machine's source
  * namespace beyond `retentionCount`, plus every interrupted snapshot older
- * than the newest healthy completed one. Interrupted snapshots never count
+ * than the newest healthy completed one. Retry detached deletion remnants
+ * regardless of the retention limit. Interrupted snapshots never count
  * toward the budget and are pruned even under unlimited retention: they can
  * never be restored or downloaded, so they only fill the drive.
  * Called only from `runBackup()` after a run reaches a completed snapshot
@@ -541,9 +604,9 @@ export async function pruneOldSnapshots(destPath, retentionCount) {
   const entries = await readdir(sourceRoot, { withFileTypes: true }).catch(cause => {
     throw inventoryReadError(cause, 'read-retention-namespace');
   });
-  const candidateIds = entries
-    .filter(entry => entry.isDirectory() && !entry.name.startsWith('.') && SNAPSHOT_ID_PATTERN.test(entry.name))
-    .map(entry => entry.name);
+  const retryIds = new Set(entries.map(deletionRemnantId).filter(Boolean));
+  const candidateIds = entries.filter(entry => entry.isDirectory() && !entry.name.startsWith('.')
+    && SNAPSHOT_ID_PATTERN.test(entry.name) && !retryIds.has(entry.name)).map(entry => entry.name);
 
   const descriptors = (await Promise.all(candidateIds.map(async (id) => {
     const snapshotDir = join(sourceRoot, id);
@@ -564,6 +627,7 @@ export async function pruneOldSnapshots(destPath, retentionCount) {
   // An interrupted snapshot is only dropped once a newer healthy one exists.
   const newestHealthyId = healthy[0]?.id;
   const toDelete = [
+    ...[...retryIds].map(id => ({ id, snapshotDir: join(sourceRoot, id) })),
     ...(newestHealthyId ? descriptors.filter(d => d.interrupted && d.id.localeCompare(newestHealthyId) < 0) : []),
     ...(unlimited ? [] : healthy.slice(retentionCount)),
   ];
@@ -576,11 +640,14 @@ export async function pruneOldSnapshots(destPath, retentionCount) {
       console.warn(`⚠️ Backup retention: skipped snapshot ${id} (${refusal})`);
       continue;
     }
-    await removeSnapshot(destPath, snapshotDir, id, MACHINE_HOST).then(
-      () => { pruned += 1; },
-      err => console.error(`❌ Backup retention: failed to remove snapshot ${id}: ${err.message}`),
-    );
-    release();
+    try {
+      await removeSnapshot(destPath, snapshotDir, id, MACHINE_HOST);
+      pruned += 1;
+    } catch (err) {
+      console.error(`❌ Backup retention: failed to remove snapshot ${id}: ${err.message}`);
+    } finally {
+      release();
+    }
   }
   if (pruned) {
     console.log(`💾 Backup retention: pruned ${pruned} snapshot(s) (limit: ${retentionCount ?? 'unlimited'})`);
@@ -589,7 +656,7 @@ export async function pruneOldSnapshots(destPath, retentionCount) {
 }
 
 export function resolveSnapshotPath(destPath, snapshotId, source) {
-  if (!snapshotId || !SNAPSHOT_ID_PATTERN.test(snapshotId)) {
+  if (!snapshotId || !SNAPSHOT_ID_PATTERN.test(snapshotId) || snapshotId.toLowerCase().startsWith(DELETION_PREFIX)) {
     throw new ServerError(`Invalid snapshotId: ${snapshotId}`, {
       status: 400,
       code: 'VALIDATION_ERROR',
@@ -597,7 +664,7 @@ export function resolveSnapshotPath(destPath, snapshotId, source) {
   }
 
   const resolvedSource = source ?? MACHINE_HOST;
-  if (!isSafeSnapshotSource(resolvedSource)) {
+  if (!isSafeSnapshotSource(resolvedSource) || resolvedSource.toLowerCase().startsWith(DELETION_PREFIX)) {
     throw new ServerError(`Invalid snapshot source: ${resolvedSource}`, {
       status: 400,
       code: 'VALIDATION_ERROR',
@@ -684,18 +751,28 @@ export async function deleteSnapshot(destPath, snapshotId, { source } = {}) {
   // new reader can start until the directory is gone (#10898).
   const release = await acquireSnapshotLease(snapshotDir, snapshotId, 'delete');
   try {
-    const info = await stat(snapshotDir).catch(() => null);
-    if (!info?.isDirectory?.()) {
+    const info = await stat(snapshotDir).catch(cause => {
+      if (cause.code === 'ENOENT') return null;
+      throw snapshotDeletionError(cause);
+    });
+    if (info?.isDirectory?.()) {
+      const { incomplete } = await snapshotState(snapshotDir, snapshotId, currentSource);
+      if (incomplete) {
+        throw new ServerError(`Snapshot is still being written: ${snapshotId}`, {
+          status: 409,
+          code: 'SNAPSHOT_INCOMPLETE',
+        });
+      }
+    } else if (!(await lstatIfPresent(snapshotDeletionPath(snapshotDir)).catch(cause => {
+      throw snapshotDeletionError(cause);
+    }))?.isDirectory()) {
       throw new ServerError(`Snapshot not found: ${snapshotId}`, { status: 404, code: 'NOT_FOUND' });
     }
-    const { incomplete } = await snapshotState(snapshotDir, snapshotId, currentSource);
-    if (incomplete) {
-      throw new ServerError(`Snapshot is still being written: ${snapshotId}`, {
-        status: 409,
-        code: 'SNAPSHOT_INCOMPLETE',
-      });
-    }
-    await removeSnapshot(destPath, snapshotDir, snapshotId, resolvedSource);
+    await removeSnapshot(destPath, snapshotDir, snapshotId, resolvedSource).catch(error => {
+      // A failed unlink can leave a previously listed snapshot detached.
+      dashboardEvents.emit('backup:changed');
+      throw error;
+    });
   } finally {
     release();
   }
@@ -719,6 +796,7 @@ export async function openSnapshotStream(destPath, snapshotId, { source } = {}) 
   const releaseRead = await acquireSnapshotLease(snapshotDir, snapshotId, 'read');
   let proc;
   try {
+    await assertSnapshotNotPendingDeletion(snapshotDir, snapshotId);
     const info = await stat(snapshotDir).catch(() => null);
     if (!info?.isDirectory?.()) {
       throw new ServerError(`Snapshot not found: ${snapshotId}`, { status: 404, code: 'NOT_FOUND' });
