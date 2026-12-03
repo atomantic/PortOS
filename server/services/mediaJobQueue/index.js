@@ -17,7 +17,7 @@ import { assertFlux2InputsCompatible } from '../../lib/flux2Inputs.js';
 import { LOCAL_IMAGEGEN_DEFAULT_MODEL } from '../../lib/imageGenCapabilities.js';
 import { CLOUD_IMAGE_GEN_MODES, CLOUD_VIDEO_GEN_MODES, audioJobMode } from '../../lib/generationModes.js';
 import { routedJobParams } from '../federatedMedia/routedJobParams.js';
-import { mediaRecoveryPending } from '../../lib/mediaRecoveryActivity.js';
+import { JOB_KINDS, mediaRecoveryPending } from '../../lib/mediaRecoveryActivity.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
 import { importedArchiveRow } from './importedJob.js';
 import { canRequestCancellation, snapshotCancellationIntent, applyCancellationIntent, restoreCancellationIntent } from './jobLifecycle.js';
@@ -36,7 +36,7 @@ import {
   hasPendingTransitions, configureTerminalTransitions, settlePersistChain, resetPersistenceForTests,
 } from './persistence.js';
 import { ensureSseEntry, broadcastTerminalSse, recomputeQueuePositions, resetSseForTests } from './sse.js';
-import { assertMusicVideoJobPolicy, getGenModuleForJob, installVideoExecutionRecorder, JOB_KINDS } from './execution.js';
+import { assertMusicVideoJobPolicy, getGenModuleForJob, installVideoExecutionRecorder } from './execution.js';
 import { prepareQueuedVideos, quiesceMediaJobQueue, runJobNow as runScheduledJobNow, settleQueuedJob, startWorker, wakeWorker } from './scheduler.js';
 import { loadMediaRuntimeModule } from '../bootHookRegistry.js';
 
@@ -67,11 +67,10 @@ export {
 } from './persistence.js';
 export { attachSseClient } from './sse.js';
 
-export { JOB_KINDS, recordVideoExecution, recordVideoExecutionDiagnostics } from './execution.js';
+export { JOB_KINDS, JOB_STATUSES } from '../../lib/mediaRecoveryActivity.js';
+export { recordVideoExecution, recordVideoExecutionDiagnostics } from './execution.js';
 export { VISUAL_PROFILE_FINISH_TIMEOUT_MS } from './jobLifecycle.js';
 export { MEDIA_QUEUE_SHUTTING_DOWN, laneConcurrencyFor, quiesceMediaJobQueue } from './scheduler.js';
-
-export const JOB_STATUSES = Object.freeze(['queued', 'running', 'completed', 'failed', 'canceled']);
 
 export function getJob(jobId) {
   return findJob(jobId);

@@ -119,7 +119,7 @@ describe('deferred update admission', () => {
     journal.transaction(state => { state.operations.find(op => op.id === stale.id).pid = 2147483647; });
     const recover = vi.fn(async () => { throw new Error('old API unavailable'); });
     const confirmInterruption = vi.fn(async () => false);
-    const saved = JSON.stringify({ jobs: [{ id: 'lost', status: 'running' }, { id: 'pending', status: 'queued' }] });
+    const saved = JSON.stringify({ jobs: [{ id: 'lost', kind: 'video', status: 'running' }, { id: 'pending', kind: 'video', status: 'queued' }] });
     writeFileSync(join(root, 'data', 'media-jobs.json'), saved);
     const launch = vi.fn((_command, _args, options) => {
       const child = new EventEmitter(); child.pid = 4321; child.kill = vi.fn();
@@ -237,13 +237,13 @@ describe('deferred update admission', () => {
     const { root, admission } = fixture();
     mkdirSync(join(root, 'data'), { recursive: true });
     const path = join(root, 'data/media-jobs.json');
-    const original = JSON.stringify({ jobs: [{}, { id: 'remote-job', status: 'failed', result: { topazUncertain: true } }] });
+    const original = JSON.stringify({ jobs: [{}, { id: 'remote-job', kind: 'video-upscale', status: 'failed', result: { topazUncertain: true } }] });
     writeFileSync(path, original);
     const launch = vi.fn(completedLaunch(admission));
     const wait = vi.fn(async () => {
       expect(launch).not.toHaveBeenCalled();
       expect(readFileSync(path, 'utf8')).toBe(original);
-      writeFileSync(path, JSON.stringify({ jobs: [{}, { id: 'remote-job', status: 'completed' }] }));
+      writeFileSync(path, JSON.stringify({ jobs: [{}, { id: 'remote-job', kind: 'video-upscale', status: 'completed' }] }));
     });
     await expect(runDeferredUpdate({ admission, launch, wait, legacyRunning: async () => false,
       absent: () => true, emit: vi.fn() })).resolves.toBe(0);
@@ -342,7 +342,7 @@ describe('deferred update admission', () => {
     const { root, admission } = fixture();
     mkdirSync(join(root, 'data'), { recursive: true });
     const mediaPath = join(root, 'data/media-jobs.json');
-    const job = { status: 'failed', result: { topazUncertain: true } };
+    const job = { id: 'remote-job', kind: 'video-upscale', status: 'failed', result: { topazUncertain: true } };
     writeFileSync(mediaPath, JSON.stringify({ jobs: [job] }));
     const launch = vi.fn(completedLaunch(admission));
     const wait = vi.fn(async () => {
@@ -352,6 +352,18 @@ describe('deferred update admission', () => {
     });
     await expect(runDeferredUpdate({ admission, launch, wait, legacyRunning: async () => false, absent: () => true, emit: vi.fn() })).resolves.toBe(0);
     expect(wait).toHaveBeenCalledOnce();
+  });
+  it('refuses an invalid nonempty media row without changing the saved inventory', async () => {
+    const { root, admission } = fixture();
+    mkdirSync(join(root, 'data'), { recursive: true });
+    const path = join(root, 'data/media-jobs.json');
+    const snapshot = JSON.stringify({ jobs: [{ id: 'unrecognized', kind: 'unknown', status: 'running' }] });
+    writeFileSync(path, snapshot);
+    const launch = vi.fn();
+    await expect(runDeferredUpdate({ admission, launch, legacyRunning: async () => false,
+      absent: () => true, emit: vi.fn() })).rejects.toMatchObject({ code: 'MAINTENANCE_STALE' });
+    expect(launch).not.toHaveBeenCalled();
+    expect(readFileSync(path, 'utf8')).toBe(snapshot);
   });
   it('leaves the journal usable if saved media changes before the locked check', async () => {
     const { root, admission } = fixture();
@@ -369,7 +381,7 @@ describe('deferred update admission', () => {
   it('does not treat a saved local running status as a live offline job', async () => {
     const { root, admission } = fixture();
     mkdirSync(join(root, 'data'), { recursive: true });
-    writeFileSync(join(root, 'data/media-jobs.json'), JSON.stringify({ jobs: [{ status: 'running', kind: 'video' }] }));
+    writeFileSync(join(root, 'data/media-jobs.json'), JSON.stringify({ jobs: [{ id: 'local-render', status: 'running', kind: 'video' }] }));
     const wait = vi.fn();
     await expect(runDeferredUpdate({ admission, launch: completedLaunch(admission), wait, legacyRunning: async () => false,
       absent: () => true, emit: vi.fn() })).resolves.toBe(0);
@@ -447,7 +459,8 @@ describe('deferred update admission', () => {
     const id = '12345678-1234-4234-8234-123456789abc';
     const runId = '87654321-4321-4321-8321-cba987654321';
     const childId = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
-    writeFileSync(join(root, 'data/media-jobs.json'), JSON.stringify({ jobs: [{ id, status: kind.endsWith('-failed') ? 'failed' : 'running', kind,
+    writeFileSync(join(root, 'data/media-jobs.json'), JSON.stringify({ jobs: [{ id, status: kind.endsWith('-failed') ? 'failed' : 'running',
+      kind: kind === 'trainer' ? 'training' : 'video',
       params: { runId }, ...(kind === 'segment-failed' ? { videoExecutions: [{ childJobId: childId }] } : {}) }] }));
     let running = true;
     const legacySnapshot = async () => [{ pid: process.pid, ppid: 1, command: 'node supervisor' },

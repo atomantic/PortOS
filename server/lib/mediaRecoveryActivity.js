@@ -2,10 +2,22 @@
  * Identify recoverable media jobs, segment processes and completed accelerator claims.
  */
 
-/** A queued or terminal-looking job can still own an interrupted provider. */
-export const isEmptyLegacyMediaJob = job => Boolean(job) && typeof job === 'object'
-  && !Array.isArray(job) && Object.keys(job).length === 0;
+import { isPlainObject } from './objects.js';
 
+export const JOB_KINDS = Object.freeze([
+  'video', 'video-upscale', 'video-erase', 'video-stitch', 'video-vertical',
+  'continuity-audit', 'video-sharing', 'html-composition', 'image', 'audio', 'supercollider',
+]);
+export const JOB_STATUSES = Object.freeze(['queued', 'running', 'completed', 'failed', 'canceled']);
+
+export const isEmptyLegacyMediaJob = job => isPlainObject(job) && Object.keys(job).length === 0;
+
+// Retired training jobs are still recognized on disk so the queue can cancel
+// interrupted training without touching its process or artifacts.
+export const isValidPersistedMediaJob = job => isPlainObject(job) && typeof job.id === 'string'
+  && (JOB_KINDS.includes(job.kind) || job.kind === 'training') && JOB_STATUSES.includes(job.status);
+
+/** A queued or terminal-looking job can still own an interrupted provider. */
 export function remoteMediaRecoveryPending(job) {
   return (job.status === 'queued' && (job.params?.remoteMedia?.reconcile === true
       || job.params?.reattach === true || job.params?.topazRecovery === true))
@@ -15,7 +27,7 @@ export function remoteMediaRecoveryPending(job) {
 
 export function mediaRecoveryPending(job) {
   if (isEmptyLegacyMediaJob(job)) return false;
-  if (!job || typeof job !== 'object' || !['queued', 'running', 'completed', 'failed', 'canceled'].includes(job.status)) return true;
+  if (!isPlainObject(job) || !JOB_STATUSES.includes(job.status)) return true;
   return job.status === 'running' || remoteMediaRecoveryPending(job) || Boolean(job.durabilityPending);
 }
 

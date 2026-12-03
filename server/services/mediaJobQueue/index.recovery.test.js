@@ -490,6 +490,21 @@ describe('mediaJobQueue', () => {
     } finally { maintenance.resume({ id: hold.id, revision: hold.revision }); }
   });
 
+  it('boot recovery drops invalid persisted rows and clears the recovery blocker', async () => {
+    const path = join(tempDataDir, 'media-jobs.json');
+    const completed = { id: 'completed-image', kind: 'image', status: 'completed' };
+    writeFileSync(path, JSON.stringify({ jobs: [completed, {}, null, [],
+      { kind: 'image', status: 'completed' }, { id: 'unknown-kind', kind: 'unknown', status: 'completed' },
+      { id: 'unknown-status', kind: 'image', status: 'unknown' },
+    ] }));
+
+    await importFresh();
+    await mediaJobQueue.initMediaJobQueue();
+
+    expect(mediaJobQueue.getMediaRecoveryActivity()).toEqual({ trusted: true, pending: false });
+    expect(JSON.parse(readFileSync(path, 'utf8')).jobs).toEqual([completed]);
+  });
+
   it('boot recovery: a running job under a maintenance hold is archived with its inputs, never failed or replayed', async () => {
     const id = '00000000-0000-4000-8000-000000000103';
     const uploads = join(tempDataDir, 'uploads');
@@ -508,6 +523,10 @@ describe('mediaJobQueue', () => {
       await mediaJobQueue.initMediaJobQueue();
       expect(mediaJobQueue.getJob(id)).toMatchObject({ status: 'running' });
       expect(mediaJobQueue.getJob(id).error).toBeUndefined();
+      expect(mediaJobQueue.getMediaRecoveryActivity()).toEqual({ trusted: true, pending: true });
+      const [saved] = JSON.parse(readFileSync(join(tempDataDir, 'media-jobs.json'), 'utf8')).jobs;
+      expect(saved).toMatchObject({ id, status: 'running' });
+      expect(saved).not.toHaveProperty('completedAt');
       expect(existsSync(staged)).toBe(true);
       expect(stubs.generateVideo).not.toHaveBeenCalled();
     } finally { maintenance.resume({ id: hold.id, revision: hold.revision }); }
