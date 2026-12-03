@@ -22,7 +22,8 @@ import { join, relative } from 'path';
 import { PATHS, ensureDir, readJSONFile, atomicWrite, sha256File } from '../lib/fileUtils.js';
 import { stripAnsi } from '../lib/ansiStrip.js';
 import { chmodWithPolicy } from '../lib/fileCore.js';
-import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
+import { STATE_PATH, DEFAULT_STATE, saveState, readBackupState, projectFailedBackup } from '../lib/backup/state.js';
+import { recoverDeadBackupReservations } from '../lib/backup/interruptedRun.js';
 import { acquireBackupSnapshotCut, assertBackupSnapshotCutAvailable, isBackupSnapshotOperation } from '../lib/backupSnapshotBoundary.js';
 import { backupAssetConsistency } from '../lib/backupAssetOwners.js';
 import { assertDatabaseAdmission } from '../lib/databaseMaintenanceJournal.js';
@@ -51,7 +52,6 @@ export { restorePostgres } from './backup/dbRestore.js';
 
 // Module-level state
 let isRunning = false;
-let failedStateProjection = null;
 
 // The in-process lock is the activity signal the updater reads. Note the edge
 // in the same assignment so a client cannot keep a stale "backup running"
@@ -61,25 +61,6 @@ function setBackupRunning(running, phase) {
   isRunning = running;
   noteSystemActivity('backup', phase);
 }
-
-const STATE_PATH = join(PATHS.data, 'backup', 'state.json');
-
-// Serialize state read-merge-write so two saveState() calls (e.g. a run
-// completing while the scheduler stamps a status) can't each read the same
-// pre-image and clobber the other's fields. Single tail per shared state file.
-const queueStateWrite = createFileWriteQueue();
-
-const DEFAULT_STATE = {
-  lastRun: null,
-  lastSuccessfulRun: null,
-  status: 'never',
-  lastSnapshotId: null,
-  filesChanged: 0,
-  cutMs: null,
-  pgBackup: null,
-  restoreWarning: null,
-  error: null
-};
 
 /**
  * Map a dumpPostgres result to the overall backup status. Only a *failed*
@@ -107,6 +88,8 @@ export async function runBackup(destPath, io = null, { excludePaths = [], disabl
     throw new Error('Backup destination not configured');
   }
 
+  const recovery = recoverDeadBackupReservations();
+  if (recovery) await recovery;
   const permit = maintenance.admit('backup', 'snapshot', {
     refuseIf: operations => operations.some(isBackupSnapshotOperation) ? 'A backup is already running.' : null,
   });
@@ -180,7 +163,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     };
     await saveState(failureState, (cause) => {
       const code = ['EACCES', 'EPERM', 'EIO', 'ENOSPC', 'EROFS', 'ENOENT', 'EMFILE', 'ENFILE'].includes(cause.code) ? cause.code : 'UNKNOWN';
-      failedStateProjection = { ...failureState, error: `Backup failed; status persistence failed (${code}). See server logs.` };
+      projectFailedBackup({ ...failureState, error: `Backup failed; status persistence failed (${code}). See server logs.` });
       console.error(`❌ Backup status persistence failed: transition=error snapshot=${snapshotId ?? 'none'} code=${code}`);
     });
     dashboardEvents.emit('backup:changed');
@@ -192,7 +175,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     // Refuse before reserving a snapshot while database maintenance is fenced;
     // the cut below repeats this check after it drains.
     assertDatabaseAdmission();
-    assertBackupSnapshotCutAvailable();
+    await assertBackupSnapshotCutAvailable();
     await access(destPath).catch((cause) => {
       // Never expose the filesystem message: it can include private paths.
       const code = ['ENOENT', 'EACCES', 'EPERM', 'EIO'].includes(cause.code) ? cause.code : 'UNKNOWN';
@@ -220,7 +203,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
         throw err;
       });
       if (exists) continue;
-      const reserved = await writeFile(candidateMarker, BACKUP_PROCESS_START_ID, { flag: 'wx' }).then(() => true, err => {
+      const reserved = await writeFile(candidateMarker, `${BACKUP_PROCESS_START_ID}:${permit.id}`, { flag: 'wx' }).then(() => true, err => {
         if (err.code === 'EEXIST') return false;
         throw err;
       });
@@ -300,7 +283,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     try {
       // Drain admitted publications, then align the destination tree and the
       // exported database view while no new file-plus-row writes can start.
-      const releaseSnapshotCut = await acquireBackupSnapshotCut();
+      const releaseSnapshotCut = await acquireBackupSnapshotCut({ purpose: 'backup' });
       const cutStartedAt = performance.now();
       try {
         assetConsistency = { ...backupAssetConsistency(), reclaimedLeases: releaseSnapshotCut.reclaimedLeases ?? 0 };
@@ -669,36 +652,10 @@ export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath
  * Get backup state with process-local failure and running projections.
  */
 export async function getState() {
-  const state = await readJSONFile(STATE_PATH, DEFAULT_STATE, { strict: true });
-  const projected = failedStateProjection ? { ...state, ...failedStateProjection } : state;
-  return isRunning ? { ...projected, status: 'running' } : projected;
+  return readBackupState(() => isRunning);
 }
 
-/**
- * Merge patch into current backup state and persist.
- * @param {object} patch - Fields to merge into state
- * @param {Function} [onFailure] - Handle a rejected write inside the serialized queue
- */
-export async function saveState(patch, onFailure) {
-  return queueStateWrite(() => (async () => {
-    await ensureDir(join(PATHS.data, 'backup'));
-    // Status projections are read-only and must never become durable state.
-    const current = await readJSONFile(STATE_PATH, DEFAULT_STATE, { strict: true });
-    // Preserve legacy success before a failed/degraded attempt replaces its status.
-    const legacySuccess = Object.hasOwn(current, 'lastSuccessfulRun') ? {} : {
-      lastSuccessfulRun: current.status === 'ok' ? current.lastRun ?? null : null,
-    };
-    const updated = { ...current, ...legacySuccess, ...patch };
-    await atomicWrite(STATE_PATH, updated);
-    failedStateProjection = null;
-    return updated;
-  })().catch((error) => {
-    // Handle the failed transition inside the queue: a later successful write
-    // must clear it, never race with an out-of-queue failure handler.
-    if (onFailure) return onFailure(error);
-    throw error;
-  }));
-}
+export { saveState };
 
 /**
  * Get the next scheduled backup run time from eventScheduler.

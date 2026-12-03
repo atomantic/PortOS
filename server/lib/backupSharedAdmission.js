@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 import { type as hostOsType, uptime } from 'node:os';
 import { PATHS } from './paths.js';
 import { assertNotRealDataWrite } from './testDataIsolation.js';
+import { isProbeablePid } from './processLiveness.js';
 import { processLiveness, processStartedAt } from './processIdentity.js';
 
 const busy = (message, details = {}) => Object.assign(new Error(message), {
@@ -66,10 +67,10 @@ export function createBackupSharedAdmission(directory, { io = fs, makeId = rando
   // Resolved once per instance: the probe spawns a process and our own start never changes.
   let ownStart;
   const ownProcessStart = () => (ownStart === undefined ? (ownStart = startedAt(process.pid)) : ownStart);
-  const writeOwner = (path, kind) => {
+  const writeOwner = (path, kind, purpose) => {
     const durable = kind === 'snapshot';
     const processStart = ownProcessStart();
-    const owner = { version: 1, id: makeId(), generation, pid: process.pid, kind, startedAt: new Date().toISOString(),
+    const owner = { version: 1, id: makeId(), generation, pid: process.pid, kind, ...(purpose ? { purpose } : {}), startedAt: new Date().toISOString(),
       ...(Number.isFinite(processStart) ? { processStartedAt: processStart } : {}) };
     const fd = io.openSync(join(path, 'owner.json'), 'wx', 0o600);
     try {
@@ -129,14 +130,14 @@ export function createBackupSharedAdmission(directory, { io = fs, makeId = rando
   const assertCutAvailable = () => {
     if (exists(cutPath)) throw cutBusy();
   };
-  const reserveCut = () => {
+  const reserveCut = (purpose) => {
     prepare();
     try { io.mkdirSync(cutPath, { mode: 0o700 }); }
     catch (error) {
       if (error.code !== 'EEXIST') throw error;
       throw cutBusy();
     }
-    return writeOwner(cutPath, 'snapshot');
+    return writeOwner(cutPath, 'snapshot', purpose);
   };
   const publications = () => {
     try { return io.readdirSync(readers).map(name => describe(join(readers, name))); }
@@ -149,6 +150,30 @@ export function createBackupSharedAdmission(directory, { io = fs, makeId = rando
     if (!Number.isFinite(lease.processStartedAt)) return false;
     const current = startedAt(lease.pid);
     return Number.isFinite(current) && current !== lease.processStartedAt;
+  };
+  const deadBackupCut = () => {
+    if (!io.lstatSync(cutPath, { throwIfNoEntry: false })?.isDirectory()) return null;
+    const owner = describe(cutPath);
+    if (owner.kind !== 'snapshot' || owner.purpose !== 'backup' || owner.uncertain || !isProbeablePid(owner.pid)
+      || !owner.generation || !Number.isFinite(Date.parse(owner.startedAt)) || (owner.pid === process.pid && owner.generation === generation)
+      || !/^[a-z0-9-]{1,100}$/i.test(owner.id) || !ownerGone(owner)) return null;
+    return owner;
+  };
+  const retireDeadBackupCut = owner => {
+    // Two recovering processes can inspect the same nonce. Serialize retirement
+    // for that nonce so the slower process can never unlink a replacement cut.
+    const lock = join(directory, `retire-${owner.id}`);
+    assertWrite(directory, 'backup cut retirement');
+    try { io.mkdirSync(lock, { mode: 0o700 }); }
+    catch (error) { if (error.code === 'EEXIST') return false; throw error; }
+    try {
+      if (deadBackupCut()?.id !== owner.id) return false;
+      io.unlinkSync(join(cutPath, 'owner.json'));
+      io.rmdirSync(cutPath);
+      syncDir(directory);
+      console.log('🧹 Retired interrupted backup snapshot cut');
+      return true;
+    } finally { io.rmdirSync(lock); }
   };
   const createdBefore = (path, cutoff) => {
     const stats = io.lstatSync(path, { throwIfNoEntry: false });
@@ -176,7 +201,7 @@ export function createBackupSharedAdmission(directory, { io = fs, makeId = rando
     }
     return reclaimed;
   };
-  return { tryPublication, reserveCut, assertCutAvailable, publications, reclaimDeadPublications, cutPending: () => exists(cutPath),
+  return { deadBackupCut, retireDeadBackupCut, tryPublication, reserveCut, assertCutAvailable, publications, reclaimDeadPublications, cutPending: () => exists(cutPath),
     status: () => ({ cut: exists(cutPath) ? describe(cutPath) : null, publications: publications() }) };
 }
 

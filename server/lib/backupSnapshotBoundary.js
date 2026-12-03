@@ -40,8 +40,17 @@ const busyError = message => Object.assign(new Error(message), { status: 503, co
 
 export const isBackupSnapshotOperation = op => op.kind === 'backup' && !/^restore(?:-db|-recovery)?:/.test(op.resource);
 
-export function assertBackupSnapshotCutAvailable() {
+export async function recoverDeadBackupCut() {
+  const owner = backupSharedAdmission.deadBackupCut();
+  if (!owner) return false;
+  const { recoverDeadBackupReservations } = await import('./backup/interruptedRun.js');
+  await recoverDeadBackupReservations();
+  return backupSharedAdmission.retireDeadBackupCut(owner);
+}
+
+export async function assertBackupSnapshotCutAvailable() {
   if (cutRequested || cutActive) throw busyError('Backup snapshot cut already owned');
+  if (backupSharedAdmission.cutPending()) await recoverDeadBackupCut();
   backupSharedAdmission.assertCutAvailable();
 }
 
@@ -130,6 +139,7 @@ async function withAdmittedBackupAssetPublication(work, timeoutMs) {
   }
   let sharedLease;
   while (!(sharedLease = backupSharedAdmission.tryPublication({ parent: joinsAdmitted ? scope.spawnedBy.sharedLease : null }))) {
+    if (await recoverDeadBackupCut()) continue;
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw publicationTimeoutError();
     await new Promise(resolve => setTimeout(resolve, Math.min(25, remaining)));
@@ -235,12 +245,13 @@ export function runOutsideBackupAssetPublication(work) {
  * admission and rejects: runBackup then marks its incomplete snapshot failed,
  * and maintenance acceptance refuses before publishing its fence.
  */
-export async function acquireBackupSnapshotCut({ timeoutMs = DEFAULT_DRAIN_TIMEOUT_MS } = {}) {
+export async function acquireBackupSnapshotCut({ timeoutMs = DEFAULT_DRAIN_TIMEOUT_MS, purpose } = {}) {
   // A cut requested from inside an admitted workflow would wait on itself for the whole timeout.
   if (publicationScope.getStore()?.active) throw new Error('Backup snapshot cut cannot be acquired inside an asset publication');
   if (cutRequested || cutActive) throw busyError('Backup snapshot cut already owned');
   assertDatabaseAdmission();
-  const sharedCut = backupSharedAdmission.reserveCut();
+  if (backupSharedAdmission.cutPending()) await recoverDeadBackupCut();
+  const sharedCut = backupSharedAdmission.reserveCut(purpose);
   cutRequested = true;
   const deadline = Date.now() + timeoutMs;
   let reclaimed = [];
@@ -249,8 +260,11 @@ export async function acquireBackupSnapshotCut({ timeoutMs = DEFAULT_DRAIN_TIMEO
     // reverse order here so a restore or maintenance cannot race that check,
     // including while the backup is copying or dumping with writers admitted.
     const currentId = maintenance.currentId();
-    if (maintenance.operations().some(op => op.id !== currentId && isBackupSnapshotOperation(op))) {
-      throw busyError('A backup is running. Wait for it to finish before retrying.');
+    const otherBackup = op => op.id !== currentId && isBackupSnapshotOperation(op);
+    if (maintenance.operations().some(otherBackup)) {
+      const { recoverDeadBackupReservations } = await import('./backup/interruptedRun.js');
+      await recoverDeadBackupReservations();
+      if (maintenance.operations().some(otherBackup)) throw busyError('A backup is running. Wait for it to finish before retrying.');
     }
     if (admitted > 0) await awaitDrain(timeoutMs);
     // Reclaim plain leases left by an exited process or a previous boot before draining.

@@ -41,7 +41,7 @@ export async function snapshotProcesses() {
 export async function snapshotMaintenanceProcesses({ platform = process.platform, run = execFileAsync, selfPid = process.pid } = {}) {
   if (platform !== 'win32') return snapshotProcesses();
   const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-    'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine,@{Name="StartedAt";Expression={if ($_.CreationDate) {$_.CreationDate.ToUniversalTime().ToString("o")}}} | ConvertTo-Json -Compress'],
+    "Get-CimInstance Win32_Process -Filter 'ProcessId > 0' | Select-Object ProcessId,ParentProcessId,CommandLine,@{Name='StartedAt';Expression={if ($_.CreationDate) {$_.CreationDate.ToUniversalTime().ToString('o')}}} | ConvertTo-Json -Compress"],
   { timeout: 15000, maxBuffer: 32 * 1024 * 1024 });
   const decoded = JSON.parse(stdout.replace(/^\uFEFF/, ''));
   const records = Array.isArray(decoded) ? decoded : [decoded];

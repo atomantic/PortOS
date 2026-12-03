@@ -209,7 +209,7 @@ export const runBootSequence = ({ io, httpServer, localHttpServer, httpsEnabled,
       recoverInterruptedRuns: async () => {
         const { recoverInterruptedRuns } = await import('./interruptedRunRecovery.js');
         const { recovered } = await recoverInterruptedRuns();
-        if (recovered > 0) reconcileDeadOwnerReservations();
+        if (recovered > 0) await reconcileDeadOwnerReservations();
       },
       backfillOriginInstanceId,
       // Relay any brain record whose current state never reached the sync log

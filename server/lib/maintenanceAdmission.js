@@ -7,7 +7,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { releaseObservedOperations, markObservedOperationsUncertain, reconcileReservations } from './maintenance/reservationTransitions.js';
+import { sameReservation, releaseObservedOperations, markObservedOperationsUncertain, reconcileReservations } from './maintenance/reservationTransitions.js';
 import * as fs from 'node:fs';
 import { z } from './schema/index.js';
 import { dirname } from 'node:path';
@@ -401,6 +401,15 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, asse
   };
   // Cached read-only snapshot for trusted reconcilers (runs on every orphan sweep); releaseOperations re-verifies under the lock.
   const operations = () => readForStatus().operations.map(op => ({ ...op }));
+  // A recovery worker takes responsibility before doing asynchronous work.
+  // Preserve the run timestamp so another crash still identifies the original
+  // backup. Only a worker holding the observed revision may transfer it back.
+  const transferObservedOperation = (expected, pid) => transaction(state => {
+    const op = state.operations.find(row => !row.unsettled && sameReservation(expected, row));
+    if (!op) return null;
+    op.pid = pid;
+    return { ...op };
+  });
   const releaseOperations = expected => transaction(state => releaseObservedOperations(state, expected));
   const markOperationsUncertain = expected => transaction(state => markObservedOperationsUncertain(state, expected));
   const reconcileInactiveReservations = request => {
@@ -420,7 +429,7 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, asse
       throw error('MAINTENANCE_HELD', 'Existing work ownership is no longer current.');
   };
   const { observeIdle, claimReady, getExclusive, transitionExclusive, settleExclusive, issueExecutionCapability } = exclusive;
-  return { deferredUpdate, harnessActions, directory, status, held, agentDiskPressure, assertOpen, admit, tryAdmit, recoverOwned, operations, releaseOperations, markOperationsUncertain, run, currentId, finish, finishResource, withResource, markResourceUnsettled, markCurrentUnsettled, continueSettlement, begin, resume, events,
+  return { deferredUpdate, harnessActions, directory, status, held, agentDiskPressure, assertOpen, admit, tryAdmit, recoverOwned, operations, transferObservedOperation, releaseOperations, markOperationsUncertain, run, currentId, finish, finishResource, withResource, markResourceUnsettled, markCurrentUnsettled, continueSettlement, begin, resume, events,
     observeIdle, claimReady, getExclusive, transitionExclusive, settleExclusive, issueExecutionCapability, reconcileInactiveReservations, isLocallyFinished, assertCurrent };
 }
 

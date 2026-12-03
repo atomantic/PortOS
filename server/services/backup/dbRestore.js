@@ -194,7 +194,7 @@ async function restoreAdmittedDump({ sqlPath, spoolPath, expectedHash, snapshotI
   // capturing the database mid-replay. Only this restore's own cut is released.
   let releaseSnapshotCut;
   try {
-    releaseSnapshotCut = await acquireBackupSnapshotCut();
+    releaseSnapshotCut = await acquireBackupSnapshotCut({ purpose: 'restore-db' });
   } catch (err) {
     if (err.code !== 'BACKUP_SNAPSHOT_BUSY') throw err;
     console.log(`🚫 restore: refused for snapshot ${snapshotId}: ${err.message}`);

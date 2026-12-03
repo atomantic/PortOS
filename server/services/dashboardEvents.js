@@ -1,8 +1,6 @@
-import { EventEmitter } from 'node:events';
+import { dashboardEvents } from '../lib/dashboardEvents.js';
 
-// Resource invalidations only: no personal records or configuration on the wire.
-// Writers emit after persistence; socket.js forwards to authenticated clients.
-export const dashboardEvents = new EventEmitter();
+export { dashboardEvents };
 
 const expiries = new Map();
 

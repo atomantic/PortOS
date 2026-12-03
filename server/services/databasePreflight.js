@@ -144,7 +144,7 @@ export async function acceptDatabaseMaintenance(input) {
   // publications finish first, and a backup that owns the cut is never fenced
   // out mid-snapshot. After the fence exists, new publications refuse on their
   // own, so the cut is released as soon as begin() returns or fails.
-  const releaseSnapshotCut = await acquireBackupSnapshotCut({ timeoutMs: ACCEPT_DRAIN_TIMEOUT_MS }).catch(err => {
+  const releaseSnapshotCut = await acquireBackupSnapshotCut({ purpose: 'maintenance', timeoutMs: ACCEPT_DRAIN_TIMEOUT_MS }).catch(err => {
     throw err.code === 'BACKUP_SNAPSHOT_BUSY' ? busy() : err;
   });
   let operation;

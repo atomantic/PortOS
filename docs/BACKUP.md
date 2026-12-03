@@ -253,8 +253,14 @@ at least 60 seconds, even if `owner.json` is missing or unreadable. PortOS uses
 the directory's birth time, falling back to modification time when the
 filesystem has no birth time.
 
-Uncertain rollback markers and backup or restore cut owners are synced to disk
-and block across reboots. Plain leases with unreadable ownership from the
+When the backup process stops, PortOS settles its identified copy or dump
+processes, reports the interrupted run in backup status, and releases its
+reservation. Startup and the next backup both check for interrupted runs.
+Startup, a new cut, or a waiting publication also retires a cut explicitly
+owned by a dead backup. A partial snapshot remains ineligible for restore.
+
+Restore and database maintenance cuts, legacy cuts without a purpose, and
+uncertain rollback markers stay held across reboots. Plain leases with unreadable ownership from the
 current boot also block. Use the following procedure for remaining blockers.
 
 1. Record the blocking owner's ID, PID, generation, timestamp, and path.

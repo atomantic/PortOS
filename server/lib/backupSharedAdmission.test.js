@@ -34,7 +34,7 @@ const childSource = `
         await writeFile(join(root, 'data', 'metadata.json'), JSON.stringify({ output: process.env.ADMISSION_TEST_VALUE }));
       }, { timeoutMs: Number(process.env.ADMISSION_TEST_TIMEOUT || 5000) });
     } else {
-      const release = await acquireBackupSnapshotCut({ timeoutMs: Number(process.env.ADMISSION_TEST_TIMEOUT || 5000) });
+      const release = await acquireBackupSnapshotCut({ purpose: process.env.ADMISSION_TEST_MODE === 'backup' ? 'backup' : undefined, timeoutMs: Number(process.env.ADMISSION_TEST_TIMEOUT || 5000) });
       process.send({ type: 'entered', reclaimed: release.reclaimedLeases });
       await done;
       release();
@@ -332,6 +332,28 @@ describe('shared snapshot admission between real server and runner processes', (
     expect(writer.messages.some(message => message.type === 'entered')).toBe(false);
     expect(existsSync(join(path, 'data/output.txt'))).toBe(false);
     expect(JSON.parse(await readFile(join(path, 'data/backup-admission/cut/owner.json'), 'utf8'))).toEqual(gate);
+  });
+
+  it('admits a waiting writer after a backup owning the cut exits', async () => {
+    const path = await root();
+    const cut = worker(path, 'backup');
+    await cut.next('entered');
+    const writer = worker(path, 'publication', 'recovered');
+    await writer.next('starting');
+    expect(writer.messages.some(message => message.type === 'entered')).toBe(false);
+    await cut.crash();
+    await writer.next('entered');
+    writer.finish();
+    await writer.next('finished');
+    expect(existsSync(join(path, 'data/backup-admission/cut'))).toBe(false);
+  });
+
+  it.each(['restore', 'restore-db', 'restore-recovery', 'maintenance', undefined])('keeps a dead %s cut held', async purpose => {
+    const path = await root();
+    const admission = createBackupSharedAdmission(join(path, 'data/backup-admission'), { liveness: () => 'dead' });
+    admission.reserveCut(purpose);
+    expect(admission.deadBackupCut()).toBe(null);
+    expect(admission.tryPublication()).toBe(null);
   });
 
   it('refuses a child publication after bounded wait on corrupt cut ownership without changing it', async () => {
