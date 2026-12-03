@@ -14,10 +14,11 @@ const startPath = '/apps';
 const editPath = '/settings/general';
 
 const fixtureModule = `
-  import { createElement as h, useState } from 'react';
+  import { createElement as h, useEffect, useState } from 'react';
   import { createRoot } from 'react-dom/client';
-  import { createBrowserRouter, Link, Outlet, RouterProvider, useLocation, useNavigate } from '/src/lib/router/index.js';
-  import { PaddedMain } from '/src/components/PageShell.jsx';
+  import { createBrowserRouter, Link, Outlet, RouterProvider, useLocation, useNavigate, useScrollRestoration } from '/src/lib/router/index.js';
+  import PageLayout from '/src/components/PageLayout.jsx';
+  import { FullWidthMain, PaddedMain } from '/src/components/PageShell.jsx';
   import UnsavedChangesConfirm from '/src/components/ui/UnsavedChangesConfirm.jsx';
   import useUnsavedChangesGuard from '/src/hooks/useUnsavedChangesGuard.js';
 
@@ -51,8 +52,54 @@ const fixtureModule = `
       }));
   }
 
+  function ScrollContent({ delayed = false, title }) {
+    const [ready, setReady] = useState(!delayed);
+    useEffect(() => {
+      if (!delayed) return;
+      const timer = setTimeout(() => setReady(true), 500);
+      return () => clearTimeout(timer);
+    }, [delayed]);
+    return h('section', { style: { height: ready ? 3000 : 360 } },
+      title && h('h1', null, title),
+      delayed && h('span', { 'data-testid': 'list-state' }, ready ? 'Ready' : 'Loading'),
+      title === 'Document' && h('div', { id: 'document-anchor', style: { marginTop: 1100 } }, 'Anchor target'));
+  }
+
+  function ScrollList() {
+    const { pathname } = useLocation();
+    return h(PageLayout, { className: 'history-layout', header: h('h1', null, pathname) },
+      h(ScrollContent, { delayed: true }));
+  }
+
+  function ScrollFixture() {
+    useScrollRestoration();
+    const { pathname } = useLocation();
+    return h('div', null,
+      h('style', null, [
+        'nav { position: sticky; top: 0; display: flex; gap: 12px; background: white; }',
+        'main[data-shell=padded] { height: 300px; overflow: auto; }',
+        '.history-layout > .overflow-auto { height: 300px; overflow: auto; }',
+      ].join(' ')),
+      h('nav', null,
+        h(Link, { to: '/apps' }, 'List'),
+        h(Link, { to: '/apps/recent', replace: true }, 'Recent tab'),
+        h(Link, { to: '/scroll-detail' }, 'Detail'),
+        h(Link, { to: '/' }, 'Dashboard'),
+        h(Link, { to: '/scroll-document' }, 'Document'),
+        pathname === '/scroll-document' && h('a', { href: '#document-anchor' }, 'Anchor')),
+      h(Outlet));
+  }
+
+  const scrollRoutes = [{ element: h(ScrollFixture), children: [
+    { element: h(FullWidthMain), children: [{ path: '/apps/:tab?', element: h(ScrollList) }] },
+    { element: h(PaddedMain), children: [
+      { path: '/', element: h(ScrollContent, { title: 'Dashboard' }) },
+      { path: '/scroll-detail', element: h(ScrollContent, { title: 'Detail' }) },
+    ] },
+    { path: '/scroll-document', element: h(ScrollContent, { title: 'Document' }) },
+  ] }];
   const Shell = window.showFixtureLayout ? (await import('/src/components/Layout.jsx')).default : Outlet;
-  const router = createBrowserRouter([{ element: h(Shell), children: [
+  const router = createBrowserRouter(window.showFixtureScroll ? scrollRoutes : [{ element: h(Shell), children: [
     { element: h(PaddedMain), children: [
       { path: '/settings/general', element: h(Editor) },
       { path: '*', element: h(FixturePage) },
@@ -61,8 +108,17 @@ const fixtureModule = `
   createRoot(document.getElementById('root')).render(h(RouterProvider, { router }));
 `;
 
-async function loadFixture(page, origin, showLayout = false) {
+async function loadFixture(page, origin, { showLayout, showScroll } = {}) {
   if (showLayout) await page.addInitScript(() => { window.showFixtureLayout = true; });
+  if (showScroll) await page.addInitScript(() => {
+    window.showFixtureScroll = true;
+    window.storageWrites = 0;
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (...args) {
+      window.storageWrites += 1;
+      return setItem.apply(this, args);
+    };
+  });
   const fixtureOrigin = new URL(origin).origin;
   await page.route('**/*', route => {
     const request = route.request();
@@ -95,7 +151,7 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
       createServer,
       chromium,
       launchOptions: { executablePath: chrome },
-      warmup: (page, origin) => loadFixture(page, origin, true),
+      warmup: (page, origin) => loadFixture(page, origin, { showLayout: true }),
       viteConfig: temp => ({
         root,
         configFile: false,
@@ -123,7 +179,7 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
             vite.middlewares.use(startPath, async (_req, res) => {
               res.setHeader('Content-Type', 'text/html');
               res.end(await vite.transformIndexHtml(startPath,
-                '<div id="root"></div><script type="module" src="/navigation-fixture.jsx"></script>'));
+                '<!doctype html><div id="root"></div><script type="module" src="/navigation-fixture.jsx"></script>'));
             });
           },
         }],
@@ -133,10 +189,10 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
   }, BROWSER_FIXTURE_STARTUP_MS);
   afterAll(() => fixture?.close());
 
-  async function withPage(run, { showLayout } = {}) {
+  async function withPage(run, options) {
     const page = await fixture.browser.newPage();
     try {
-      await loadFixture(page, fixture.origin, showLayout);
+      await loadFixture(page, fixture.origin, options);
       await run(page);
     } finally {
       await page.close();
@@ -225,5 +281,105 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
       await page.getByRole('heading', { name: startPath, exact: true }).waitFor();
       expect(page.url()).toBe(new URL(startPath, fixture.origin).href);
     });
+  }, 30000);
+
+  const listBody = '.history-layout > .overflow-auto';
+  const paddedBody = 'main[data-shell=padded]';
+
+  async function expectScroll(page, selector, top) {
+    await page.waitForFunction(({ selector, top }) => {
+      const scroller = selector ? document.querySelector(selector) : document.scrollingElement;
+      return scroller?.scrollTop === top;
+    }, { selector, top }, { timeout: 5000 });
+  }
+
+  async function scrollToAndRecord(scroller, top) {
+    const actual = await scroller.evaluate((element, offset) => {
+      element.scrollTop = offset;
+      return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(element.scrollTop))));
+    }, top);
+    expect(actual).toBe(top);
+  }
+
+  it('restores separate Back and Forward offsets after loading, resets new visits, and preserves a replaced tab', async () => {
+    await withPage(async page => {
+      const ready = page.getByText('Ready', { exact: true });
+      const link = (name) => page.getByRole('link', { name, exact: true });
+      await ready.waitFor();
+      await scrollToAndRecord(page.locator(listBody), 600);
+      await link('Recent tab').click();
+      await page.getByRole('heading', { name: '/apps/recent' }).waitFor();
+      await expectScroll(page, listBody, 600);
+
+      await link('Detail').click();
+      await page.getByRole('heading', { name: 'Detail' }).waitFor();
+      await expectScroll(page, paddedBody, 0);
+      await scrollToAndRecord(page.locator(paddedBody), 420);
+      await page.goBack();
+      await page.getByText('Loading', { exact: true }).waitFor();
+      await ready.waitFor();
+      await expectScroll(page, listBody, 600);
+      await page.goForward();
+      await page.getByRole('heading', { name: 'Detail' }).waitFor();
+      await expectScroll(page, paddedBody, 420);
+
+      await link('List').click();
+      await ready.waitFor();
+      await expectScroll(page, listBody, 0);
+      await link('Detail').click();
+      await page.getByRole('heading', { name: 'Detail' }).waitFor();
+      await expectScroll(page, paddedBody, 0);
+      expect(await page.evaluate(() => window.storageWrites)).toBe(0);
+    }, { showScroll: true });
+  }, 30000);
+
+  it('cancels a pending restore when the user scrolls during the loading window', async () => {
+    await withPage(async page => {
+      const ready = page.getByText('Ready', { exact: true });
+      const scroller = page.locator(listBody);
+      await ready.waitFor();
+      await scrollToAndRecord(scroller, 600);
+      await page.getByRole('link', { name: 'Detail' }).click();
+      await page.getByRole('heading', { name: 'Detail' }).waitFor();
+      await page.goBack();
+      await page.getByText('Loading', { exact: true }).waitFor();
+      await scroller.hover();
+      await page.mouse.wheel(0, -100);
+      await expectScroll(page, listBody, 0);
+      await ready.waitFor();
+      const top = await scroller.evaluate(element => new Promise(resolve => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(element.scrollTop)));
+      }));
+      expect(top).toBe(0);
+    }, { showScroll: true });
+  }, 30000);
+
+  it('restores Dashboard and document offsets and leaves native fragment scrolling in place', async () => {
+    await withPage(async page => {
+      const link = (name) => page.getByRole('link', { name, exact: true });
+      const heading = (name) => page.getByRole('heading', { name, exact: true });
+      expect(await page.evaluate(() => history.scrollRestoration)).toBe('manual');
+      await link('Dashboard').click();
+      await heading('Dashboard').waitFor();
+      await scrollToAndRecord(page.locator(paddedBody), 1500);
+      await link('Document').click();
+      await heading('Document').waitFor();
+      await expectScroll(page, null, 0);
+      await scrollToAndRecord(page.locator('html'), 900);
+      await page.goBack();
+      await heading('Dashboard').waitFor();
+      await expectScroll(page, paddedBody, 1500);
+      await page.goForward();
+      await heading('Document').waitFor();
+      await expectScroll(page, null, 900);
+
+      await link('Anchor').click();
+      await page.waitForURL(url => url.hash === '#document-anchor', { timeout: 5000 });
+      await page.waitForFunction(() => document.scrollingElement.scrollTop > 1100, undefined, { timeout: 5000 });
+      await page.goBack();
+      await expectScroll(page, null, 900);
+      await page.goForward();
+      await page.waitForFunction(() => document.scrollingElement.scrollTop > 1100, undefined, { timeout: 5000 });
+    }, { showScroll: true });
   }, 30000);
 });

@@ -9,6 +9,7 @@
 export { createBrowserRouter, createMemoryRouter } from './router.js';
 export { createRoutesFromElements, MemoryRouter, Navigate, Outlet, Route, RouterProvider, Routes } from './components.jsx';
 export { Link, NavLink } from './links.jsx';
+export { useScrollRestoration } from './useScrollRestoration.js';
 export {
   isRouteErrorResponse,
   useBlocker,

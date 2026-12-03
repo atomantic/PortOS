@@ -66,6 +66,13 @@ function urlFor(origin, to) {
 export function createBrowserHistory() {
   const win = window;
   const globalHistory = win.history;
+  // Restoration mode belongs to each history entry. Fragment entries keep the
+  // browser's native scroll behavior, including when revisiting an anchor.
+  const setScrollRestoration = (hash) => {
+    const mode = hash ? 'auto' : 'manual';
+    if (globalHistory.scrollRestoration !== mode) globalHistory.scrollRestoration = mode;
+  };
+  setScrollRestoration(win.location.hash);
   const origin = win.location.origin !== 'null' ? win.location.origin : win.location.href;
   let action = NavigationType.Pop;
   let listener = null;
@@ -106,6 +113,7 @@ export function createBrowserHistory() {
       location = { ...location, key: createKey() };
       globalHistory.replaceState(historyState(location, nextIndex), '');
     }
+    setScrollRestoration(location.hash);
     index = nextIndex;
     entryIndex = nextEntryIndex;
     length = globalHistory.length;
@@ -136,6 +144,7 @@ export function createBrowserHistory() {
       const url = createPath(location);
       try {
         globalHistory.pushState(historyState(location, index), '', url);
+        setScrollRestoration(location.hash);
         entryIndex = readEntryIndex();
         length = globalHistory.length;
       } catch (error) {
@@ -149,6 +158,7 @@ export function createBrowserHistory() {
       action = NavigationType.Replace;
       index = readIndex() ?? index;
       globalHistory.replaceState(historyState(location, index), '', createPath(location));
+      setScrollRestoration(location.hash);
       entryIndex = readEntryIndex();
       length = globalHistory.length;
     },
