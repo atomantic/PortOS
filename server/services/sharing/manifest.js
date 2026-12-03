@@ -16,7 +16,7 @@
 
 import { randomUUID } from 'crypto';
 import { join } from 'path';
-import { readdir, rename, unlink } from 'fs/promises';
+import { readdir, rename, stat, unlink } from 'fs/promises';
 import { PATHS, atomicWrite, readJSONFile, ensureDir } from '../../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { isPlainObject } from '../../lib/objects.js';
@@ -323,11 +323,37 @@ export async function readManifest(bucketPath, filename) {
   return readJSONFile(join(bucketPath, 'manifests', filename), null, { logError: false });
 }
 
-/** List every manifest filename in a bucket, newest first by ISO-prefixed name. */
-export async function listManifestFilenames(bucketPath) {
+/**
+ * List every manifest filename in a bucket, newest first by ISO-prefixed name.
+ * In lenient mode (default) a missing manifests/ folder and any read failure
+ * yield []. In strict mode only ENOENT yields [] — every other failure is
+ * rethrown so callers can surface a real unreadable state instead of an
+ * empty bucket.
+ */
+export async function listManifestFilenames(bucketPath, { strict = false } = {}) {
   const dir = join(bucketPath, 'manifests');
-  const entries = await readdir(dir).catch(() => []);
+  const entries = await readdir(dir).catch((err) => {
+    if (err?.code === 'ENOENT') return [];
+    if (!strict) return [];
+    throw err;
+  });
   return entries.filter((f) => f.endsWith('.json')).sort().reverse();
+}
+
+/**
+ * Re-order manifest filenames so the most recently changed file comes first.
+ * Subscription/annotation files are rewritten in place, so mtime reflects
+ * their last update; dated one-shot shares keep their real creation time.
+ * Filename is the tiebreak. Files that cannot be stat'ed sort last.
+ */
+export async function sortManifestFilenamesByMtime(bucketPath, filenames) {
+  const dir = join(bucketPath, 'manifests');
+  const withMtime = await Promise.all(filenames.map(async (filename) => {
+    const s = await stat(join(dir, filename)).catch(() => null);
+    return { filename, mtimeMs: s?.mtimeMs ?? -1 };
+  }));
+  withMtime.sort((a, b) => (b.mtimeMs - a.mtimeMs) || (a.filename < b.filename ? 1 : a.filename > b.filename ? -1 : 0));
+  return withMtime.map((x) => x.filename);
 }
 
 /**

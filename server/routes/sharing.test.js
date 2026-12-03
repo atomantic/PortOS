@@ -45,6 +45,7 @@ vi.mock('../services/sharing/subscriptions.js', () => ({
 vi.mock('../services/sharing/manifest.js', () => ({
   listManifestFilenames: vi.fn(),
   readManifest: vi.fn(),
+  sortManifestFilenamesByMtime: vi.fn(),
 }));
 
 import * as buckets from '../services/sharing/buckets.js';
@@ -559,6 +560,7 @@ describe('sharing routes', () => {
     it('returns manifests filtered through readManifest with the filename attached', async () => {
       buckets.getBucket.mockResolvedValue(makeBucket());
       manifest.listManifestFilenames.mockResolvedValue(['a.json', 'b.json', 'c.json']);
+      manifest.sortManifestFilenamesByMtime.mockImplementation(async (_path, files) => files);
       manifest.readManifest
         .mockResolvedValueOnce({ manifestId: 'a', kind: 'series' })
         .mockResolvedValueOnce(null)
@@ -570,19 +572,57 @@ describe('sharing routes', () => {
         { filename: 'a.json', manifestId: 'a', kind: 'series' },
         { filename: 'c.json', manifestId: 'c', kind: 'universe' },
       ]);
-      expect(manifest.listManifestFilenames).toHaveBeenCalledWith('/tmp/bucket-one');
+      expect(manifest.listManifestFilenames).toHaveBeenCalledWith('/tmp/bucket-one', { strict: true });
     });
 
     it('caps at the first 50 filenames before reading', async () => {
       buckets.getBucket.mockResolvedValue(makeBucket());
       const filenames = Array.from({ length: 75 }, (_, i) => `m-${i}.json`);
       manifest.listManifestFilenames.mockResolvedValue(filenames);
+      manifest.sortManifestFilenamesByMtime.mockImplementation(async (_path, files) => files);
       manifest.readManifest.mockImplementation(async (_path, f) => ({ manifestId: f.replace('.json', '') }));
 
       const res = await request(buildApp()).get('/api/sharing/buckets/b1/activity');
       expect(res.status).toBe(200);
       expect(res.body.manifests).toHaveLength(50);
       expect(manifest.readManifest).toHaveBeenCalledTimes(50);
+    });
+
+    it('returns 503 SHARING_BUCKET_UNREADABLE when the manifests folder read fails', async () => {
+      buckets.getBucket.mockResolvedValue(makeBucket());
+      manifest.listManifestFilenames.mockRejectedValue(Object.assign(new Error('denied'), { code: 'EACCES' }));
+
+      const res = await request(buildApp()).get('/api/sharing/buckets/b1/activity');
+      expect(res.status).toBe(503);
+      expect(res.body.code).toBe('SHARING_BUCKET_UNREADABLE');
+      expect(manifest.readManifest).not.toHaveBeenCalled();
+    });
+
+    it('returns an empty list when the manifests folder does not exist', async () => {
+      buckets.getBucket.mockResolvedValue(makeBucket());
+      manifest.listManifestFilenames.mockResolvedValue([]);
+      manifest.sortManifestFilenamesByMtime.mockResolvedValue([]);
+
+      const res = await request(buildApp()).get('/api/sharing/buckets/b1/activity');
+      expect(res.status).toBe(200);
+      expect(res.body.manifests).toEqual([]);
+    });
+
+    it('sorts by recency before capping at 50', async () => {
+      buckets.getBucket.mockResolvedValue(makeBucket());
+      const filenames = Array.from({ length: 60 }, (_, i) => `sub-series-ser-${i}-inst.json`);
+      filenames.push('2026-12-03T00-00-00-000Z-inst-new.json');
+      manifest.listManifestFilenames.mockResolvedValue(filenames);
+      manifest.sortManifestFilenamesByMtime.mockImplementation(async () => [
+        '2026-12-03T00-00-00-000Z-inst-new.json',
+        ...filenames.slice(0, 49),
+      ]);
+      manifest.readManifest.mockImplementation(async (_path, f) => ({ manifestId: f }));
+
+      const res = await request(buildApp()).get('/api/sharing/buckets/b1/activity');
+      expect(res.status).toBe(200);
+      expect(res.body.manifests[0].filename).toBe('2026-12-03T00-00-00-000Z-inst-new.json');
+      expect(res.body.manifests).toHaveLength(50);
     });
   });
 });

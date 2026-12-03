@@ -31,7 +31,7 @@ import { drainInbox } from '../services/sharing/inboxDrain.js';
 import {
   listSubscriptions, subscribe, unsubscribe,
 } from '../services/sharing/subscriptions.js';
-import { listManifestFilenames, readManifest } from '../services/sharing/manifest.js';
+import { listManifestFilenames, readManifest, sortManifestFilenamesByMtime } from '../services/sharing/manifest.js';
 import { bucketCreateSchema, bucketUpdateSchema, sharingExportSchema, subscriptionCreateSchema, retryWatchBodySchema } from '../lib/sharingValidation.js';
 
 const router = Router();
@@ -70,6 +70,7 @@ const SHARING_ERROR_STATUS = {
   SHARING_REVIEW_MERGE_FAILED: 409,
   SHARING_OUTLINE_MERGE_FAILED: 409,
   SHARING_MANIFEST_NOT_FOUND: 404,
+  SHARING_BUCKET_UNREADABLE: 503,
 };
 
 const mapSharingError = (err) => {
@@ -199,7 +200,11 @@ router.delete('/subscriptions/:id', asyncHandler(async (req, res) => {
 /** Recent manifests (max 50, newest first) — both incoming and outgoing land here. */
 router.get('/buckets/:id/activity', asyncHandler(async (req, res) => {
   const bucket = await getBucket(req.params.id).catch(rethrowSharingError);
-  const filenames = (await listManifestFilenames(bucket.path)).slice(0, 50);
+  const filenames0 = await listManifestFilenames(bucket.path, { strict: true }).catch((err) => {
+    throw new ServerError('Bucket manifests folder is unreadable', { status: 503, code: 'SHARING_BUCKET_UNREADABLE' });
+  });
+  const sorted = await sortManifestFilenamesByMtime(bucket.path, filenames0);
+  const filenames = sorted.slice(0, 50);
   const reads = await Promise.all(filenames.map(async (f) => {
     const m = await readManifest(bucket.path, f);
     return m ? { filename: f, ...m } : null;
