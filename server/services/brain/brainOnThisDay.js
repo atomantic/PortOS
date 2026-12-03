@@ -10,6 +10,7 @@
  */
 
 import * as brainStorage from './brainStorage.js';
+import { isLiveBrainRecord } from './storage/liveRecord.js';
 import { getBrainProjections } from './brainSearchIndex.js';
 import { getUserTimezone } from '../userTimezone.js';
 import { stripMarkdownEmphasis } from '../../lib/markdownText.js';
@@ -72,6 +73,7 @@ export function collectOnThisDay({ today, timezone, journals = [], ideas = [], m
   }
 
   for (const memory of memories) {
+    if (!isLiveBrainRecord(memory)) continue;
     // Imported memories carry the original capture time in sourceCreatedAt.
     const date = priorYearLocalDate(memory?.sourceCreatedAt || memory?.createdAt);
     if (!date || !memory.title) continue;
@@ -79,6 +81,7 @@ export function collectOnThisDay({ today, timezone, journals = [], ideas = [], m
   }
 
   for (const idea of ideas) {
+    if (!isLiveBrainRecord(idea)) continue;
     const date = priorYearLocalDate(idea?.createdAt);
     if (!date || !idea.title) continue;
     items.push({ type: 'idea', id: idea.id, date, yearsAgo: currentYear - yearOf(date), title: idea.title, snippet: snippetOf(idea.oneLiner) });

@@ -866,20 +866,36 @@ describe('Brain summary projection index (issue #5438)', () => {
     const summary = await brainStorage.getSummary();
     expect(Object.keys(summary)).toEqual(Object.keys(before));
     expect(Object.keys(summary.counts)).toEqual(Object.keys(before.counts));
+    // Archived records are hidden from the header counts, so only the visible
+    // record of each type is added. Links have no archived state (the Links
+    // tab renders every record), so their archived copy still counts.
     for (const type of Object.keys(fixtures)) {
-      expect(summary.counts[type]).toBe(before.counts[type] + 2);
+      expect(summary.counts[type]).toBe(before.counts[type] + (type === 'links' ? 2 : 1));
     }
     expect(summary.counts.inbox.total).toBe(before.counts.inbox.total + 2);
     expect(summary.counts.inbox.filed).toBe(before.counts.inbox.filed + 2);
-    expect(summary.activeProjects).toBe(before.activeProjects + 2);
-    expect(summary.activeIdeas).toBe(before.activeIdeas + 2);
-    expect(summary.openAdmin).toBe(before.openAdmin + 2);
+    expect(summary.activeProjects).toBe(before.activeProjects + 1);
+    expect(summary.activeIdeas).toBe(before.activeIdeas + 1);
+    expect(summary.openAdmin).toBe(before.openAdmin + 1);
     expect(summary.repos).toBe(before.repos + 2);
     expect(summary).toEqual(expect.objectContaining({
       needsReview: summary.counts.inbox.needs_review,
       lastDailyDigest: before.lastDailyDigest,
       lastWeeklyReview: before.lastWeeklyReview,
     }));
+  });
+
+  it('leaves archived records out of the header counts', async () => {
+    const before = await brainStorage.getSummary();
+    const live = await brainStorage.create('projects', { name: 'Live Header Project', status: 'active' });
+    const archived = await brainStorage.create('projects', { name: 'Archived Header Project', status: 'active' });
+    await brainStorage.update('projects', archived.id, { archived: true });
+
+    const after = await brainStorage.getSummary();
+    expect(after.counts.projects).toBe(before.counts.projects + 1);
+    expect(after.activeProjects).toBe(before.activeProjects + 1);
+    await brainStorage.remove('projects', live.id);
+    await brainStorage.remove('projects', archived.id);
   });
 
   it('serves repeated summary and inbox counts without re-reading record bodies', async () => {

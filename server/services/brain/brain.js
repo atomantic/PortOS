@@ -10,6 +10,7 @@
 
 import * as storage from './brainStorage.js';
 import { brainEvents } from './brainStorage.js';
+import { isLiveBrainRecord } from './storage/liveRecord.js';
 import { getInstanceId } from '../instanceIdentity.js';
 import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
@@ -647,9 +648,9 @@ export async function runDailyDigest(providerOverride, modelOverride) {
 
   // Gather data for digest
   const [activeProjects, openAdmin, allPeople, needsReviewLogs] = await Promise.all([
-    storage.getProjects({ status: 'active' }),
-    storage.getAdminItems({ status: 'open' }),
-    storage.getPeople(),
+    storage.getProjects({ status: 'active' }).then(rows => rows.filter(isLiveBrainRecord)),
+    storage.getAdminItems({ status: 'open' }).then(rows => rows.filter(isLiveBrainRecord)),
+    storage.getPeople().then(rows => rows.filter(isLiveBrainRecord)),
     storage.getInboxLog({ status: 'needs_review' })
   ]);
 
@@ -719,7 +720,7 @@ export async function runWeeklyReview(providerOverride, modelOverride) {
   const recentInboxLogs = allInboxLogs.filter(log => log.capturedAt >= sevenDaysAgo);
 
   // Get active projects
-  const activeProjects = await storage.getProjects({ status: 'active' });
+  const activeProjects = (await storage.getProjects({ status: 'active' })).filter(isLiveBrainRecord);
 
   // Skip AI call when brain has no data (fresh instance)
   if (!recentInboxLogs.length && !activeProjects.length) {

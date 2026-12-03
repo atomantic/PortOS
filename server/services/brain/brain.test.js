@@ -177,6 +177,7 @@ vi.mock('../domainUsage.js', async (importOriginal) => {
 });
 
 import { runPromptThroughProvider } from '../promptRunner.js';
+import { buildPrompt } from '../promptService.js';
 import { recordDomainUsage } from '../domainUsage.js';
 import * as repoCloner from '../repoCloner.js';
 import * as storage from './brainStorage.js';
@@ -1355,6 +1356,35 @@ describe('brain service', () => {
       expect(result.id).toBe('digest-001');
     });
 
+    it('should leave archived projects, admin items and people out of the digest inputs', async () => {
+      storage.getProjects.mockResolvedValue([
+        { id: 'p1', name: 'Live Project', status: 'active' },
+        { id: 'p2', name: 'Archived Project', status: 'active', archived: true },
+      ]);
+      storage.getAdminItems.mockResolvedValue([
+        { id: 'a1', title: 'Live Task', status: 'open' },
+        { id: 'a2', title: 'Archived Task', status: 'open', archived: true },
+      ]);
+      storage.getPeople.mockResolvedValue([
+        { id: 'ppl1', name: 'Alice', followUps: ['call her'] },
+        { id: 'ppl2', name: 'Archived Person', followUps: ['ghost'], archived: true },
+      ]);
+      storage.getInboxLog.mockResolvedValue([]);
+      getProviderById.mockResolvedValue({ id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' });
+      runPromptThroughProvider.mockResolvedValue({ text: JSON.stringify({ digestText: 'ok', topActions: [], stuckThing: 'none', smallWin: 'none' }), runId: 'test-run', model: 'test-model' });
+      storage.createDigest.mockResolvedValue({ id: 'digest-002' });
+
+      await runDailyDigest();
+
+      const vars = buildPrompt.mock.calls.at(-1)[1];
+      expect(vars.activeProjects).toContain('Live Project');
+      expect(vars.activeProjects).not.toContain('Archived Project');
+      expect(vars.openAdmin).toContain('Live Task');
+      expect(vars.openAdmin).not.toContain('Archived Task');
+      expect(vars.peopleFollowUps).toContain('Alice');
+      expect(vars.peopleFollowUps).not.toContain('Archived Person');
+    });
+
     it('should truncate digest text exceeding 150 words', async () => {
       storage.getProjects.mockResolvedValue([]);
       storage.getAdminItems.mockResolvedValue([{ id: 'a1', title: 'Task', status: 'open' }]);
@@ -1438,6 +1468,23 @@ describe('brain service', () => {
   // ===========================================================================
 
   describe('runWeeklyReview', () => {
+    it('should leave archived projects out of the review inputs', async () => {
+      storage.getInboxLog.mockResolvedValue([{ id: 'inbox-003', capturedAt: new Date().toISOString(), status: 'filed' }]);
+      storage.getProjects.mockResolvedValue([
+        { id: 'p1', name: 'Live Project', status: 'active' },
+        { id: 'p2', name: 'Archived Project', status: 'active', archived: true },
+      ]);
+      getProviderById.mockResolvedValue({ id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' });
+      runPromptThroughProvider.mockResolvedValue({ text: JSON.stringify({ reviewText: 'ok', whatHappened: [], biggestOpenLoops: [], suggestedActionsNextWeek: [], recurringTheme: 'none' }), runId: 'test-run', model: 'test-model' });
+      storage.createReview.mockResolvedValue({ id: 'review-002' });
+
+      await runWeeklyReview();
+
+      const vars = buildPrompt.mock.calls.at(-1)[1];
+      expect(vars.activeProjects).toContain('Live Project');
+      expect(vars.activeProjects).not.toContain('Archived Project');
+    });
+
     it('should gather last 7 days data and store review', async () => {
       const recentLog = {
         id: 'inbox-001',
