@@ -24,7 +24,7 @@ import { unlink } from 'fs/promises';
 import { existsSync } from 'fs';
 import { PATHS, atomicWrite, readJSONFile, ensureDir } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
-import { getBucket } from './buckets.js';
+import { getBucket, listBuckets } from './buckets.js';
 import { getSeries } from '../pipeline/series.js';
 import { getUniverse } from '../universeBuilder.js';
 import { exportSeries, exportUniverse } from './exporter.js';
@@ -271,6 +271,40 @@ export async function unsubscribeAllForRecord(recordKind, recordId) {
 }
 
 /**
+ * Remove every subscription matching `predicate` in one state write, cancel
+ * their pending debounces, and wait out any export already running so nothing
+ * writes into a bucket after its subscriptions are gone. Returns the removed rows.
+ */
+async function dropSubscriptions(predicate) {
+  const removed = await queueStateWrite(async () => {
+    const state = await readState();
+    const gone = state.subscriptions.filter(predicate);
+    if (gone.length === 0) return gone;
+    state.subscriptions = state.subscriptions.filter((s) => !predicate(s));
+    await writeState(state);
+    return gone;
+  });
+  for (const sub of removed) {
+    const pending = pendingTimers.get(sub.id);
+    if (pending) {
+      clearTimeout(pending);
+      pendingTimers.delete(sub.id);
+    }
+  }
+  await Promise.all(removed.map((sub) => inFlightExports.get(sub.id)));
+  return removed;
+}
+
+/**
+ * Drop every subscription that points at a bucket. Called when the bucket is
+ * deleted so its subscriptions stop re-exporting into a missing bucket.
+ */
+export async function unsubscribeAllForBucket(bucketId) {
+  const removed = await dropSubscriptions((s) => s.bucketId === bucketId);
+  return { removed: removed.map((s) => s.id) };
+}
+
+/**
  * Re-export every subscription for a given (recordKind, recordId). Called by
  * the recordEvents listener. Debounced per subscription so a flurry of edits
  * coalesces into one export per ~3s window.
@@ -334,6 +368,11 @@ async function loadRecordUpdatedAt(recordKind, recordId) {
  * straight back to the bucket it came from.
  */
 export async function reconcileSubscriptionsOnBoot() {
+  // Subscriptions left behind by a bucket deleted before its cleanup ran can
+  // never export; drop them here so they are not retried on every boot.
+  const registered = new Set((await listBuckets()).map((b) => b.id));
+  const orphans = await dropSubscriptions((s) => !registered.has(s.bucketId));
+  if (orphans.length > 0) console.log(`🧹 sharing.subscriptions: pruned ${orphans.length} subscription${orphans.length === 1 ? '' : 's'} for unregistered buckets`);
   const subscriptions = await listSubscriptions();
   let reexported = 0;
   for (const sub of subscriptions) {
@@ -349,7 +388,7 @@ export async function reconcileSubscriptionsOnBoot() {
     reexported += 1;
   }
   if (reexported > 0) console.log(`🔄 sharing.subscriptions: boot reconcile re-exported ${reexported} stale share${reexported === 1 ? '' : 's'}`);
-  return { checked: subscriptions.length, reexported };
+  return { checked: subscriptions.length, reexported, pruned: orphans.length };
 }
 
 // Track the listener handles we install so __resetForTests can remove just

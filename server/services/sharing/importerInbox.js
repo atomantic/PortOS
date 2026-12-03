@@ -4,6 +4,7 @@ import { UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { EventEmitter } from 'events';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { join } from 'path';
+import { unlink } from 'fs/promises';
 import { PATHS, ensureDir, readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
 import { existsSync } from 'fs';
 import { readManifest, readCursor, forgetProcessed } from './manifest.js';
@@ -35,6 +36,13 @@ async function readInbox(bucketId) {
 async function writeInbox(bucketId, inbox) {
   await ensureDir(join(PATHS.data, 'sharing', 'inbox'));
   await atomicWrite(inboxPath(bucketId), inbox);
+}
+
+/** Delete a removed bucket's inbox file. Serialized with inbox writes; missing file is fine. */
+export function removeBucketInbox(bucketId) {
+  return queueInboxWrite(bucketId, () => unlink(inboxPath(bucketId)).catch((err) => {
+    if (err.code !== 'ENOENT') throw err;
+  }));
 }
 
 const INBOX_MAX = 1000;

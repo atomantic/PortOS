@@ -201,6 +201,64 @@ describe('sharing/subscriptions', () => {
     rmSync(bucket2Path, { recursive: true, force: true });
   });
 
+  it('unsubscribeAllForBucket drops only that bucket\'s subscriptions and stops their re-exports', async () => {
+    const doomed = await buckets.createBucket({ name: 'Doomed', path: tempBucket });
+    const otherPath = mkdtempSync(join(tmpdir(), 'portos-subs-test-bucket-other-'));
+    const other = await buckets.createBucket({ name: 'Other', path: otherPath });
+    const u1 = await universeBuilder.createUniverse({ name: 'U-doomed-1' });
+    const u2 = await universeBuilder.createUniverse({ name: 'U-doomed-2' });
+    const u3 = await universeBuilder.createUniverse({ name: 'U-other' });
+    await subs.subscribe({ bucketId: doomed.id, recordKind: 'universe', recordId: u1.id });
+    await subs.subscribe({ bucketId: doomed.id, recordKind: 'universe', recordId: u2.id });
+    const keep = await subs.subscribe({ bucketId: other.id, recordKind: 'universe', recordId: u3.id });
+
+    const { removed } = await subs.unsubscribeAllForBucket(doomed.id);
+    expect(removed).toHaveLength(2);
+    expect(await subs.listSubscriptions({ bucketId: doomed.id })).toEqual([]);
+    expect(await subs.listSubscriptions({ bucketId: other.id })).toEqual([keep]);
+
+    // Editing a record whose only subscription pointed at the deleted bucket schedules no export.
+    await subs.reexportSubscribedRecord('universe', u1.id);
+    await subs.__settleForTests();
+    expect(await subs.listSubscriptions({ recordId: u1.id })).toEqual([]);
+    rmSync(otherPath, { recursive: true, force: true });
+  });
+
+  it('reconcileSubscriptionsOnBoot prunes subscriptions for unregistered buckets and reports the count', async () => {
+    const bucket = await buckets.createBucket({ name: 'B', path: tempBucket });
+    const u = await universeBuilder.createUniverse({ name: 'U-orphan-boot' });
+    const live = await subs.subscribe({ bucketId: bucket.id, recordKind: 'universe', recordId: u.id });
+    const fs = await import('fs');
+    const path = join(tempData, 'sharing', 'subscriptions.json');
+    const state = JSON.parse(fs.readFileSync(path, 'utf8'));
+    state.subscriptions.push({ ...live, id: 'sub-universe-ghost-bkt-gone', bucketId: 'bkt-gone', recordId: 'ghost' });
+    fs.writeFileSync(path, JSON.stringify(state));
+
+    const result = await subs.reconcileSubscriptionsOnBoot();
+    expect(result.pruned).toBe(1);
+    expect(await subs.listSubscriptions({ bucketId: 'bkt-gone' })).toEqual([]);
+    expect(await subs.listSubscriptions({ bucketId: bucket.id })).toHaveLength(1);
+  });
+
+  it('bucket inbox and cursor files are removed, and removing them twice is a no-op', async () => {
+    const fs = await import('fs');
+    const { removeBucketInbox } = await import('./importerInbox.js');
+    const { removeBucketCursor } = await import('./manifest.js');
+    fs.mkdirSync(join(tempData, 'sharing', 'inbox'), { recursive: true });
+    fs.mkdirSync(join(tempData, 'sharing', 'cursors'), { recursive: true });
+    const inboxFile = join(tempData, 'sharing', 'inbox', 'bkt-x.json');
+    const cursorFile = join(tempData, 'sharing', 'cursors', 'bkt-x.json');
+    fs.writeFileSync(inboxFile, '{"items":[]}');
+    fs.writeFileSync(cursorFile, '{"processedById":{}}');
+
+    await removeBucketInbox('bkt-x');
+    await removeBucketCursor('bkt-x');
+    expect(fs.existsSync(inboxFile)).toBe(false);
+    expect(fs.existsSync(cursorFile)).toBe(false);
+    await expect(removeBucketInbox('bkt-x')).resolves.toBeUndefined();
+    await expect(removeBucketCursor('bkt-x')).resolves.toBeUndefined();
+  });
+
   it('adoptImportedSubscription does not flip a deliberately-subscribed record to adoptedFromImport on re-adopt', async () => {
     const bucket = await buckets.createBucket({ name: 'B', path: tempBucket });
     const u = await universeBuilder.createUniverse({ name: 'U-adopt' });
