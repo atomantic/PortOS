@@ -90,4 +90,20 @@ describe('collectOnThisDay', () => {
     });
     expect(items.map((i) => i.type)).toEqual(['journal', 'memory', 'idea']);
   });
+
+  it('omits archived memories and ideas whose date matches today', () => {
+    const items = collectOnThisDay({
+      today: TODAY,
+      timezone: TZ,
+      memories: [
+        { id: 'm1', title: 'Archived memory', createdAt: '2025-09-01T18:00:00.000Z', archived: true },
+        { id: 'm2', title: 'Live memory', createdAt: '2025-09-01T18:00:00.000Z', archived: false },
+      ],
+      ideas: [
+        { id: 'i1', title: 'Archived idea', createdAt: '2024-09-01T18:00:00.000Z', archived: true },
+        { id: 'i2', title: 'Live idea', createdAt: '2024-09-01T18:00:00.000Z' },
+      ],
+    });
+    expect(items.map((i) => i.id)).toEqual(['m2', 'i2']);
+  });
 });

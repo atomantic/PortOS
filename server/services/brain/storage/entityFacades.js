@@ -509,9 +509,11 @@ export async function getSummary() {
     getInboxLogCounts(),
     loadMeta()
   ]);
+  // Archived records are hidden everywhere else in Brain, so the header counts
+  // exclude them too (summary rows carry the `archived` flag).
   const summaries = Object.fromEntries(types.map((type, i) => [
     type,
-    typeRows[i].map(([, summary]) => summary).filter(Boolean),
+    typeRows[i].map(([, summary]) => summary).filter((summary) => summary && !summary.archived),
   ]));
   const links = linkRows.map(([, summary]) => summary).filter(Boolean);
 

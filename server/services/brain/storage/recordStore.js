@@ -38,6 +38,7 @@ import { createCollectionStore } from '../../../lib/collectionStore.js';
 import { supersedingTimestamp } from '../../../lib/tombstones.js';
 import { getInstanceId } from '../../instanceIdentity.js';
 import * as brainSyncLog from '../brainSyncLog.js';
+import { isLiveBrainRecord, isTombstone } from './liveRecord.js';
 
 const DATA_DIR = PATHS.brain;
 
@@ -100,7 +101,7 @@ export function brainCollectionStores() {
 // federated brain-sync loop). Shape:
 // { _deleted: true, updatedAt, originInstanceId, deletedAt }. The `updatedAt`
 // is the LWW clock; `deletedAt` is the GC clock.
-export const isTombstone = (rec) => !!(rec && rec._deleted);
+export { isTombstone };
 
 // Build the in-place tombstone marker. `updatedAt` is the LWW clock (must be the
 // delete's timestamp); `deletedAt` is the GC clock — equal at birth, kept
@@ -288,11 +289,7 @@ export async function resolveRecordIndex(indexState, type, attempt) {
   return ids.map((id) => [id, resolved.has(id) ? resolved.get(id) : index.get(id)]);
 }
 
-// Live = present, not a tombstone, and not archived. `loadOne` returns null for
-// a missing/corrupt/unparseable record, which `getAll` also drops — so it is
-// not live either.
-const isLiveRecord = (record) => !!record && !isTombstone(record) && !record.archived;
-const liveIdIndex = createRecordIndex(isLiveRecord);
+const liveIdIndex = createRecordIndex(isLiveBrainRecord);
 
 /**
  * Ids of the LIVE records in a store — present, not tombstoned, not archived —
