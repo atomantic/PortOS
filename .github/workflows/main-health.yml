@@ -1,7 +1,8 @@
 # Keeps one open "main is red" issue in step with the CI runs on `main` (#16422).
 #
-# A red push or scheduled run gets one failed-job rerun before opening an issue.
-# Further red runs update the issue, and a conclusive green run closes it.
+# A red push or scheduled run gets one failed-job rerun for a real failure,
+# or up to two for runner-capacity failures, before opening an issue. A
+# conclusive green run closes the issue.
 #
 # This is a `workflow_run` consumer rather than a job in ci.yml because release.yml
 # calls ci.yml, and a called workflow's jobs cannot hold a permission the calling

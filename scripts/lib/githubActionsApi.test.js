@@ -179,6 +179,7 @@ describe('fetchRunJobOutcomes', () => {
       ],
       neverStarted: ['Never ran'],
       succeeded: ['Fine'],
+      unknown: false,
     });
   });
 

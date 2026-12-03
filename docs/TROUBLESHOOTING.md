@@ -367,6 +367,17 @@ The setting keeps the system awake during rendering. You can also use
 `pmset displaysleepnow` after starting a render, or run headless over SSH.
 Update macOS and the MLX runtime if the panic persists.
 
+## GitHub Actions
+
+### CI cancelled with no successor run
+
+If CI Gate says `no runner was acquired`, GitHub never started the listed
+jobs. Main health requests failed-job reruns for the first two attempts on
+`main`. PortOS can request one rerun per published head in a [claim CI wait](COS_GITHUB_CI_WAIT.md).
+For other runs, use **Re-run failed jobs** on the existing Actions run. If the
+run was cancelled midway, inspect the job steps and check for a newer run
+before rerunning. A cancelled job can retain a failed step in its log.
+
 ## Getting Help
 
 - Run `npm run doctor` and note the steps that reproduce the problem.

@@ -155,8 +155,13 @@ red attempt opens an alert with failing jobs, a run link and the merge range
 since the nearest recorded green run. A red attempt updates any existing
 alert immediately. A conclusive green run closes the alert. A green rerun
 with no open alert names the first-attempt failures in its summary.
-Cancellation and capacity-only failures leave the alert unchanged. Bisect
-the reported range with the failing suite if several merges are candidates.
+Cancellation leaves the alert unchanged. Bisect the reported range with the
+failing suite if several merges are candidates.
+
+When the only blocking jobs were cancelled before GitHub assigned a runner,
+CI Gate names those jobs and remains red. `main-health.yml` requests a
+failed-job rerun on attempts 1 and 2 without changing the alert. On attempt 3
+it opens or updates the alert with the runner-capacity reason.
 
 ### Release Dependabot CI after review
 
