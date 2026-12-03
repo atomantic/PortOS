@@ -36,6 +36,8 @@ vi.mock('../services/apiImageVideo.js', () => ({
       itemCount: 0,
     },
   ]),
+  // The full-list form must never be requested; pinned by a test below.
+  listMediaCollections: vi.fn(),
   createMediaCollection: vi.fn(),
   joinMediaCollections: vi.fn(),
   autoOrganizeMediaCollections: vi.fn(),
@@ -141,6 +143,14 @@ describe('MediaCollections', () => {
     await waitFor(() => {
       expect(screen.getByText('Alpha')).toBeInTheDocument();
     });
+  });
+
+  it('loads the summary form and never the full collection list', async () => {
+    const { listMediaCollections, listMediaCollectionSummaries } = await import('../services/apiImageVideo.js');
+    renderPage();
+    await screen.findByText('Alpha');
+    expect(listMediaCollectionSummaries).toHaveBeenCalled();
+    expect(listMediaCollections).not.toHaveBeenCalled();
   });
 
   it('renders a SyncBadge per visible non-synthetic collection row', async () => {

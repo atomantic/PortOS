@@ -1,13 +1,24 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import BulkTargetPicker from './BulkTargetPicker.jsx';
+import { listMediaCollections, listMediaCollectionSummaries } from '../../services/apiImageVideo.js';
 
 vi.mock('../../services/apiImageVideo.js', () => ({
   listMediaCollectionSummaries: vi.fn(),
+  listMediaCollections: vi.fn(),
   createMediaCollection: vi.fn(),
 }));
 
 describe('BulkTargetPicker', () => {
+  it('self-loads summaries with item counts and never the full collection list', async () => {
+    listMediaCollectionSummaries.mockResolvedValueOnce([{ id: 'col-9', name: 'Loaded', itemCount: 7 }]);
+    render(<BulkTargetPicker anchorRef={{ current: document.createElement('button') }} onPick={vi.fn()} onClose={vi.fn()} />);
+
+    expect(await screen.findByRole('button', { name: /Loaded/ })).toHaveTextContent('7');
+    expect(listMediaCollectionSummaries).toHaveBeenCalledWith({}, { silent: true });
+    expect(listMediaCollections).not.toHaveBeenCalled();
+  });
+
   it('renders ListLoadError with retry on failed collections load', async () => {
     const onRetry = vi.fn();
     render(
