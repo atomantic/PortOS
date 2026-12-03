@@ -1,11 +1,13 @@
 // Opt-in query form of GET /api/video-gen/history (#12996). No query keeps the
 // legacy full array; callers that migrated ask for a bounded page and/or the
 // stat-free compact projection instead.
+import { csvIdsParam } from '../../lib/sharedSchemas.js';
 import { z } from '../../lib/schema/index.js';
 import { compactGalleryRecord } from '../mediaAssetIndex/logic.js';
 import { withMediaFileSizes } from '../../lib/mediaFileInfo.js';
 
 const queryShape = {
+  ids: csvIdsParam({ max: 200, maxIdLength: 200 }),
   limit: z.coerce.number().int().min(1).max(200).optional(),
   offset: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
   q: z.string().max(500).default(''),
@@ -42,11 +44,14 @@ const time = value => Date.parse(value) || 0;
  * Always an array, like the legacy list. `limit`/`offset` bound it to one
  * newest-first page; without `limit` it is every matching row in stored order
  * (callers that need every clip, e.g. the timeline editor). Only the returned
- * rows are `stat`ed, and compact rows are never `stat`ed.
+ * rows are `stat`ed. ID lookups keep full rows for provenance; ordinary
+ * compact rows are never `stat`ed.
  */
-export async function listVideoHistoryQuery({ limit, offset = 0, q, hidden, compact }, history) {
+export async function listVideoHistoryQuery({ limit, offset = 0, q, hidden, compact, ids }, history) {
   const tokens = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const requestedIds = ids && new Set(ids);
   const matching = (Array.isArray(history) ? history : []).filter(entry => entry
+    && (!requestedIds || requestedIds.has(entry.id))
     && (hidden === undefined || !!entry.hidden === hidden)
     && (!tokens.length || (text => tokens.every(token => text.includes(token)))(haystack(entry))));
   const paged = limit !== undefined;
@@ -54,6 +59,6 @@ export async function listVideoHistoryQuery({ limit, offset = 0, q, hidden, comp
     ? [...matching].sort((a, b) => time(b.createdAt) - time(a.createdAt) || String(a.id).localeCompare(String(b.id)))
     : matching;
   const rows = paged ? ordered.slice(offset, offset + limit) : ordered;
-  const items = compact ? rows.map(catalogRow) : await withMediaFileSizes(rows, 'video');
+  const items = compact && !requestedIds ? rows.map(catalogRow) : await withMediaFileSizes(rows, 'video');
   return items;
 }

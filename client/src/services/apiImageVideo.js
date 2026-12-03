@@ -7,6 +7,7 @@
  */
 
 import { uploadBody, request, API_BASE, throwApiError } from './apiCore.js';
+import { fetchByIds, normalizeIds } from './apiBatch.js';
 import { openStreamResponse, readStreamFrames } from './streamResponse.js';
 import { filterHardwareCompatibleModels } from '../utils/systemCapabilities.js';
 
@@ -313,6 +314,15 @@ export const listVideoHistory = ({ query, ...options } = {}) => {
   for (const [key, value] of Object.entries(query || {})) if (value !== undefined && value !== '') params.set(key, value);
   const qs = params.toString();
   return request(`/video-gen/history${qs ? `?${qs}` : ''}`, options);
+};
+// Exact history references keep the full records, including stamped licenses.
+export const getVideoHistoryByIds = async (ids, options = {}) => {
+  const unique = normalizeIds(ids);
+  const items = [];
+  for (let offset = 0; offset < unique.length; offset += 200) {
+    items.push(...await fetchByIds('/video-gen/history', unique.slice(offset, offset + 200), options));
+  }
+  return items;
 };
 // ONE history entry by id (#4165) — for a surface that holds only a video-history
 // id and needs the file it actually points at. A history id is not the filename

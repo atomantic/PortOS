@@ -15,6 +15,7 @@ vi.mock('./apiCore.js', async (importOriginal) => ({
 }));
 
 let request;
+let getVideoHistoryByIds;
 let previewLoraInstall;
 let upscaleVideo;
 let getUpscalePlan;
@@ -23,8 +24,23 @@ let upscaleAdapterDownloadUrl;
 beforeEach(async () => {
   vi.resetModules();
   ({ request } = await import('./apiCore.js'));
-  ({ previewLoraInstall, upscaleVideo, getUpscalePlan, upscaleAdapterDownloadUrl } = await import('./apiImageVideo.js'));
+  ({ getVideoHistoryByIds, previewLoraInstall, upscaleVideo, getUpscalePlan, upscaleAdapterDownloadUrl } = await import('./apiImageVideo.js'));
   request.mockReset();
+});
+
+describe('getVideoHistoryByIds', () => {
+  it('deduplicates references before chunking, and skips empty requests', async () => {
+    const options = { silent: true };
+    const ids = Array.from({ length: 201 }, (_, i) => `clip-${i}`);
+    request.mockResolvedValueOnce([{ id: ids[0] }]).mockResolvedValueOnce([{ id: ids[200] }]);
+
+    expect(await getVideoHistoryByIds([' '], options)).toEqual([]);
+    expect(await getVideoHistoryByIds([ids[0], ...ids], options)).toEqual([{ id: ids[0] }, { id: ids[200] }]);
+    expect(request.mock.calls).toEqual([
+      [`/video-gen/history?${new URLSearchParams({ ids: ids.slice(0, 200).join(',') })}`, options],
+      [`/video-gen/history?ids=${ids[200]}`, options],
+    ]);
+  });
 });
 
 describe('previewLoraInstall', () => {

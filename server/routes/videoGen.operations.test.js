@@ -997,6 +997,28 @@ describe('videoGen routes', () => {
       expect(videoGenService.loadHistory).not.toHaveBeenCalled();
       expect((await request(app).get('/api/video-gen/history?limit=999')).status).toBe(400);
     });
+
+    it('returns and measures only requested records, retaining their stamped provenance', async () => {
+      const hit = { id: 'a', filename: 'selected.mp4', provenance: { sources: [{ id: 'model-a', license: 'mit' }] } };
+      videoGenLeaves.readHistorySnapshot.mockResolvedValueOnce([{ id: 'b', filename: 'unrelated.mp4' }, hit]);
+      stat.mockClear().mockResolvedValueOnce({ isFile: () => true, size: 42 });
+
+      const response = await request(app).get('/api/video-gen/history?ids=a,missing');
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual([{ ...hit, fileSizeBytes: 42 }]);
+      expect(stat.mock.calls).toEqual([[expect.stringMatching(/[/\\]selected\.mp4$/)]]);
+    });
+
+    it('accepts 200 requested IDs and rejects 201 before loading history', async () => {
+      videoGenLeaves.readHistorySnapshot.mockResolvedValueOnce([]);
+      const ids = Array.from({ length: 200 }, (_, i) => `clip-${i}`).join(',');
+      const atCap = await request(app).get(`/api/video-gen/history?ids=${ids}`);
+      expect(atCap.status).toBe(200);
+      expect(atCap.body).toEqual([]);
+
+      expect((await request(app).get(`/api/video-gen/history?ids=${ids},extra`)).status).toBe(400);
+      expect(videoGenLeaves.readHistorySnapshot).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('GET /history/:id', () => {

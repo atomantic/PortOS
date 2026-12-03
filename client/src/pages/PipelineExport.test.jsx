@@ -8,9 +8,7 @@ const api = vi.hoisted(() => ({
   updatePipelineSeries: vi.fn(),
   fetchProseExport: vi.fn(),
   downloadBlob: vi.fn(),
-  listMediaCollections: vi.fn(),
-  getGalleryImages: vi.fn(),
-  listVideoHistory: vi.fn(),
+  request: vi.fn(),
 }));
 vi.mock('../services/apiPipeline.js', () => ({
   getPipelineSeries: api.getPipelineSeries,
@@ -19,10 +17,9 @@ vi.mock('../services/apiPipeline.js', () => ({
   PROSE_EXPORT_NO_CONTENT: 'PIPELINE_PROSE_EXPORT_NO_CONTENT',
 }));
 vi.mock('../lib/downloadBlob.js', () => ({ downloadBlob: api.downloadBlob }));
-vi.mock('../services/apiImageVideo.js', () => ({
-  listMediaCollections: api.listMediaCollections,
-  getGalleryImages: api.getGalleryImages,
-  listVideoHistory: api.listVideoHistory,
+vi.mock('../services/apiCore.js', async importOriginal => ({
+  ...(await importOriginal()),
+  request: api.request,
 }));
 vi.mock('../components/ui/Toast');
 
@@ -41,45 +38,71 @@ describe('PipelineExport labels', () => {
   });
 });
 
+const collectionPath = '/media/collections/sc-ser-1';
+const noCollection = () => Object.assign(new Error('Collection not found'), { status: 404 });
+
 describe('PipelineExport attribution rollup', () => {
-  const asset = {
+  const image = {
     filename: 'img-1.png',
-    provenance: { sources: [{ kind: 'model', id: 'model-a', name: 'Example Model', license: 'mit' }] },
+    provenance: { sources: [{ kind: 'model', id: 'model-a', name: 'Example Image Model', license: 'mit' }] },
+  };
+  const video = {
+    id: 'video-1',
+    filename: 'clip.mp4',
+    provenance: { sources: [{ kind: 'model', id: 'model-b', name: 'Example Video Model', license: 'apache-2.0' }] },
   };
 
   beforeEach(() => {
     vi.clearAllMocks();
     api.getPipelineSeries.mockResolvedValue({ id: 'ser-1', name: 'Example Series' });
-    api.listVideoHistory.mockResolvedValue([]);
-    api.getGalleryImages.mockResolvedValue([asset]);
+    api.request.mockImplementation(async path => {
+      if (path === collectionPath) return { items: [{ kind: 'image', ref: image.filename }, { kind: 'video', ref: video.id }] };
+      if (path === '/image-gen/gallery/lookup') return [image];
+      if (path === '/video-gen/history?ids=video-1') return [video];
+      throw new Error(`Unexpected request ${path}`);
+    });
   });
 
   const renderPage = () => render(
-    <MemoryRouter initialEntries={['/pipeline/ser-1/export']}>
-      <Routes><Route path="/pipeline/:seriesId/export" element={<PipelineExport />} /></Routes>
+    <MemoryRouter initialEntries={['/pipeline/series/ser-1/export']}>
+      <Routes><Route path="/pipeline/series/:seriesId/export" element={<PipelineExport />} /></Routes>
     </MemoryRouter>,
   );
 
-  it('shows a load error with Retry when the asset read fails, instead of silently hiding the licenses', async () => {
-    api.listMediaCollections.mockRejectedValueOnce(new Error('Collections unavailable'));
+  it('shows a load error and retries the scoped lookup', async () => {
+    api.request.mockRejectedValueOnce(new Error('Collection unavailable'));
     renderPage();
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load attribution and licenses — Collections unavailable');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load attribution and licenses — Collection unavailable');
     expect(screen.queryByLabelText('Attribution and licenses')).toBeNull();
 
-    api.listMediaCollections.mockResolvedValueOnce([{ id: 'sc-ser-1', items: [{ kind: 'image', ref: 'img-1.png' }] }]);
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
-    expect(await screen.findByLabelText('Attribution and licenses')).toHaveTextContent('Example Model');
+    expect(await screen.findByLabelText('Attribution and licenses')).toHaveTextContent('Example Image Model');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('reads the full video history, not the compact catalog, so stamped video licenses survive the rollup', async () => {
-    api.listMediaCollections.mockResolvedValue([{ id: 'sc-ser-1', items: [{ kind: 'image', ref: 'img-1.png' }] }]);
+  it('requests only the series collection and its referenced media and shows their stamped licenses', async () => {
     renderPage();
 
-    expect(await screen.findByLabelText('Attribution and licenses')).toBeTruthy();
-    expect(api.listVideoHistory).toHaveBeenCalledWith({ silent: true });
+    const rollup = await screen.findByLabelText('Attribution and licenses');
+    expect(rollup).toHaveTextContent(/Example Image Model.*MIT/i);
+    expect(rollup).toHaveTextContent(/Example Video Model.*Apache/i);
+    expect(api.request.mock.calls).toEqual([
+      [collectionPath, { silent: true }],
+      ['/image-gen/gallery/lookup', { silent: true, method: 'POST', body: JSON.stringify({ filenames: [image.filename] }) }],
+      ['/video-gen/history?ids=video-1', { silent: true }],
+    ]);
+  });
+
+  it('shows the empty attribution state when the collection is missing', async () => {
+    api.request.mockRejectedValueOnce(noCollection());
+    renderPage();
+
+    await screen.findByRole('button', { name: /Manuscript/ });
+    expect(screen.queryByLabelText('Attribution and licenses')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(api.request.mock.calls).toEqual([[collectionPath, { silent: true }]]);
   });
 });
 
@@ -87,9 +110,7 @@ describe('PipelineExport downloads', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.getPipelineSeries.mockResolvedValue({ id: 'ser-1', name: 'Example Series' });
-    api.listMediaCollections.mockResolvedValue([]);
-    api.listVideoHistory.mockResolvedValue([]);
-    api.getGalleryImages.mockResolvedValue([]);
+    api.request.mockRejectedValue(noCollection());
   });
 
   const renderPage = () => render(
