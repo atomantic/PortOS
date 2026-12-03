@@ -22,7 +22,7 @@ import { isSafeSnapshotSource } from '../../lib/sharedSchemas.js';
 import { forgetSnapshotSummary, readSnapshotSummaries } from './snapshotIndex.js';
 import { readRehearsalReport } from './rehearsalReport.js';
 import { watchBackupProcess } from './rsync.js';
-import { isOsMetadataFile, isRestorePreservedPath } from './excludes.js';
+import { DUMP_KEY, manifestDataEntries, NATIVE_MANIFEST_PATH_STYLE } from './manifest.js';
 
 // A snapshot mid-assembly is a truncated tree that looks like a finished backup.
 // Two signals guard it, because neither alone is sufficient:
@@ -213,7 +213,6 @@ export async function withSnapshotRead(snapshotDir, snapshotId, operation) {
 export { MACHINE_HOST };
 const LEGACY_SNAPSHOT_SOURCE = '@legacy';
 const SNAPSHOT_ID_PATTERN = /^[\w\-.:T]+$/;
-const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 export const MANIFEST_ABSENT = Symbol('manifest-absent');
 
 /**
@@ -404,7 +403,7 @@ async function readReference(snapshotDir, id, lastState) {
   // Older manifests did not record the verdict. Their dump and legacy store
   // evidence distinguish degraded runs. A file-only run needs a saved success.
   if (manifest.status !== undefined && manifest.status !== 'ok') return null;
-  const hasDump = Object.hasOwn(manifest.files, '../portos-db.sql');
+  const hasDump = Object.hasOwn(manifest.files, DUMP_KEY);
   if (hasDump) {
     const dump = await lstat(join(snapshotDir, 'portos-db.sql')).catch(() => null);
     if (!dump?.isFile() || !dump.size) return null;
@@ -462,13 +461,13 @@ async function isRetentionEligibleSnapshot(snapshotDir, id, requiresDatabase) {
   const manifestRead = await readJSONFileStrict(join(snapshotDir, 'manifest.json'), MANIFEST_ABSENT, { logError: false });
   const manifest = manifestRead.value;
   const legacy = manifest === MANIFEST_ABSENT;
-  const entries = manifestRead.ok && !legacy ? manifestDataEntries(manifest, srcDir, null) : null;
+  const entries = manifestRead.ok && !legacy ? await manifestDataEntries(manifest, srcDir, null) : null;
   if (!manifestRead.ok || (!legacy && !entries)) {
     console.warn(`⚠️ Backup retention: kept snapshot ${id} (manifest unreadable or invalid)`);
     return false;
   }
   if (!requiresDatabase) return true;
-  if (!legacy && !Object.hasOwn(manifest.files, '../portos-db.sql')) return false;
+  if (!legacy && !Object.hasOwn(manifest.files, DUMP_KEY)) return false;
 
   // A recorded hash alone cannot establish that the dump remains available.
   // For pre-manifest snapshots the regular, nonempty dump is the only record.
@@ -479,7 +478,8 @@ async function isRetentionEligibleSnapshot(snapshotDir, id, requiresDatabase) {
     return null;
   });
   if (!dump?.isFile() || dump.size === 0) return false;
-  return legacy || (await legacyDbMetadataDomains(srcDir, [...entries.dataPaths])).length === 0;
+  return legacy || (await legacyDbMetadataDomains(srcDir, [...entries.dataPaths]
+    .filter(([, kind]) => kind !== 'link').map(([name]) => name))).length === 0;
 }
 
 // Keep this run's failed copy for diagnosis. Older failed copies in this
@@ -797,50 +797,6 @@ export async function openSnapshotStream(destPath, snapshotId, { source } = {}) 
   return archive;
 }
 
-export function manifestDataEntries(manifest, srcDir, subdirFilter, isSkippedPath = isRestorePreservedPath) {
-  if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)
-      || !manifest.files || typeof manifest.files !== 'object' || Array.isArray(manifest.files)
-      || !Number.isInteger(manifest.fileCount) || manifest.fileCount < 0
-      || typeof manifest.generatedAt !== 'string' || Number.isNaN(Date.parse(manifest.generatedAt))) {
-    return null;
-  }
-
-  const entries = Object.entries(manifest.files);
-  if (manifest.fileCount !== entries.length) return null;
-
-  const selected = [];
-  const dataPaths = new Set();
-  for (const [entry, expectedHash] of entries) {
-    if (typeof expectedHash !== 'string' || !SHA256_PATTERN.test(expectedHash)) return null;
-    if (entry === '../portos-db.sql') continue;
-
-    // Manifests are portable across supported platforms, so normalize both
-    // separator forms before validating or comparing a literal filter. Validate
-    // before resolving: resolve() would otherwise erase evidence of `..`.
-    const normalized = entry.replaceAll('\\', '/');
-    const segments = normalized.split('/');
-    if (!normalized || normalized.startsWith('/') || /^[A-Za-z]:\//.test(normalized)
-        || segments.some(segment => !segment || segment === '.' || segment === '..')) {
-      return null;
-    }
-
-    const filePath = resolve(srcDir, ...segments);
-    const rel = relative(resolve(srcDir), filePath);
-    if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null;
-    if (dataPaths.has(normalized)) return null;
-    dataPaths.add(normalized);
-
-    // Still recorded in dataPaths (inventory consistency), but never hashed:
-    // Finder may rewrite a hashed metadata file that restore never transfers.
-    if (isSkippedPath(normalized) || isOsMetadataFile(segments.at(-1))) continue;
-    if (!subdirFilter || normalized === subdirFilter || normalized.startsWith(`${subdirFilter}/`)) {
-      selected.push({ filePath, expectedHash });
-    }
-  }
-
-  return { selected, dataPaths };
-}
-
 // These exact paths belonged to historical file→DB imports.
 // Sibling assets and parked .imported evidence remain file-primary recovery data.
 const LEGACY_DB_METADATA = [
@@ -892,8 +848,8 @@ function snapshotCosTaskPath(srcDir, configured) {
 }
 
 export async function legacyDbMetadataDomains(srcDir, paths) {
-  // Manifest paths use native separators; restore inventory uses forward slashes.
-  paths = paths.map(path => path.replaceAll('\\', '/'));
+  // Historical manifests from this host used native separators.
+  if (NATIVE_MANIFEST_PATH_STYLE === 'win32') paths = paths.map(path => path.replaceAll('\\', '/'));
   const domains = new Set(LEGACY_DB_METADATA
     .filter(([, pattern]) => paths.some(path => pattern.test(path)))
     .map(([domain]) => domain));

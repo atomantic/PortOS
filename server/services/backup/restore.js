@@ -4,8 +4,8 @@
  * rsync transfer and post-restore reconciliation.
  */
 
-import { lstat, readdir, rename, stat } from 'fs/promises';
-import { basename, dirname, join, resolve, relative, isAbsolute } from 'path';
+import { lstat, readdir, realpath, rename, stat } from 'fs/promises';
+import { basename, dirname, join, isAbsolute } from 'path';
 import { PATHS, readJSONFileStrict, safeJSONParse, sha256File, sha256Text } from '../../lib/fileUtils.js';
 import { acquireBackupSnapshotCut } from '../../lib/backupSnapshotBoundary.js';
 import { APPLIED_LEDGER_RELPATH, LEGACY_APPLIED_LEDGER_RELPATH } from '../../../scripts/lib/migrationLedger.js';
@@ -21,13 +21,14 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { resetInstanceIdCache } from '../instanceIdentity.js';
 import {
   MANIFEST_ABSENT, assertExplicitSnapshotSourceSafe, assertSnapshotRestorable, legacyDbMetadataDomains,
-  legacyDbMetadataMessage, manifestDataEntries, resolveSnapshotPath, usesFileEscapeHatch, withSnapshotRead,
+  legacyDbMetadataMessage, resolveSnapshotPath, usesFileEscapeHatch, withSnapshotRead,
 } from './snapshots.js';
 import {
   IDENTITY_FILE, OS_METADATA_RSYNC_EXCLUDES, PRIVATE_DIRECTORY_RSYNC_EXCLUDE, RESTORE_CREDENTIAL_FILES,
   RESTORE_CREDENTIAL_RSYNC_EXCLUDES, RESTORE_PRESERVED_RSYNC_EXCLUDES, isIdentityPath,
   isOsMetadataFile, isRestorePreservedPath, restoreScopeIsPreservedFile,
 } from './excludes.js';
+import { hashSnapshotLink, manifestDataEntries, snapshotRelativePath } from './manifest.js';
 import { BACKUP_PROCESS_IDLE_TIMEOUT_MS, runRsync } from './rsync.js';
 import { readCredentialFile, readSnapshotCredentials, scopeTouchesPrivateDirectory, transferWithCredentials } from './restoreCredentials.js';
 import { requireManagedVisitorCredentialRestore } from '../bootHookRegistry.js';
@@ -169,51 +170,51 @@ const snapshotFileIntegrityError = (snapshotId, unmanifestedPath = null) => new 
 );
 
 /**
- * Rebuild the in-scope regular-file inventory the manifest describes.
- * `paths` feed the unmanifested-file check; `largestFileBytes` is free here —
- * the same `stat`s produce it — and sizes the restore's idle-deadline floor
- * (rsync `--checksum` digests only regular files in scope, so the largest one
- * bounds the longest explainable silence between `-ii` heartbeats).
+ * Inventory the entries rsync can transfer. Only regular bytes contribute to
+ * the checksum idle deadline. Historical manifests also hashed readable links.
  */
-async function snapshotScopeInventory(srcDir, subdirFilter, isSkippedPath = isRestorePreservedPath) {
-  const scopePath = subdirFilter
-    ? resolve(srcDir, ...subdirFilter.split('/'))
-    : srcDir;
+async function snapshotScopeInventory(srcDir, subdirFilter, isSkippedPath, tracksLinks) {
+  const paths = new Map();
+  let largestFileBytes = 0;
+  const scopePath = subdirFilter ? join(srcDir, subdirFilter) : srcDir;
   const scopeInfo = await lstat(scopePath).catch(err => {
     if (err?.code === 'ENOENT') return null;
     throw err;
   });
-  if (!scopeInfo) return { paths: [], largestFileBytes: 0 };
+  if (!scopeInfo) return { paths, largestFileBytes };
+  if (subdirFilter) {
+    const root = await realpath(srcDir);
+    const parent = snapshotRelativePath(srcDir, dirname(scopePath));
+    if (await realpath(dirname(scopePath)) !== join(root, parent)) {
+      throw new Error('Snapshot scope crosses a symbolic link');
+    }
+  }
 
   const candidates = scopeInfo.isDirectory()
-    ? (await readdir(scopePath, { recursive: true })).map(entry => join(scopePath, entry))
+    ? (await readdir(scopePath, { recursive: true, withFileTypes: true }))
+      .filter(entry => entry.isFile() || entry.isSymbolicLink())
+      .map(entry => join(entry.parentPath, entry.name))
     : [scopePath];
-  const paths = [];
-  let largestFileBytes = 0;
 
   for (const filePath of candidates) {
-    const info = await stat(filePath).catch(async err => {
-      // Match generateManifest(): dangling links are intentionally outside the
-      // manifest, while readable links to regular files are hashed and tracked.
-      if (err?.code === 'ENOENT') {
-        const entryInfo = await lstat(filePath);
-        if (entryInfo.isSymbolicLink()) return null;
-      }
-      throw err;
-    });
-    if (!info?.isFile()) continue;
-    // OS metadata never reaches rsync (OS_METADATA_RSYNC_EXCLUDES), so it must
-    // not inflate the digest floor either.
-    if (isOsMetadataFile(basename(filePath))) continue;
-    const scopedPath = relative(srcDir, filePath).replaceAll('\\', '/');
-    if (isSkippedPath(scopedPath)) continue;
-    if (info.size > largestFileBytes) largestFileBytes = info.size;
+    const name = snapshotRelativePath(srcDir, filePath);
+    if (!name || name.startsWith('../') || isAbsolute(name)) throw new Error('Snapshot entry escaped the data directory');
+    if (isOsMetadataFile(basename(filePath)) || isSkippedPath(name)) continue;
 
-    const normalized = relative(srcDir, filePath).replaceAll('\\', '/');
-    if (!normalized || normalized.startsWith('../') || isAbsolute(normalized)) {
-      throw new Error('Snapshot entry escaped the data directory');
+    const info = await lstat(filePath);
+    if (info.isSymbolicLink() && tracksLinks) {
+      paths.set(name, 'link');
+      continue;
     }
-    paths.push(normalized);
+    const fileInfo = info.isSymbolicLink()
+      ? await stat(filePath).catch(error => {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+      })
+      : info;
+    if (!fileInfo?.isFile()) continue;
+    paths.set(name, 'file');
+    if (fileInfo.size > largestFileBytes) largestFileBytes = fileInfo.size;
   }
 
   return { paths, largestFileBytes };
@@ -223,7 +224,8 @@ async function assertRestoreStorageCompatible(srcDir, inventory, snapshotId) {
   // Match dumpPostgres: an uninitialized backend still requires PostgreSQL.
   if (usesFileEscapeHatch()) return;
   if (!inventory) throw snapshotFileIntegrityError(snapshotId);
-  const domains = await legacyDbMetadataDomains(srcDir, inventory.paths);
+  const regularPaths = [...inventory.paths].filter(([, kind]) => kind === 'file').map(([name]) => name);
+  const domains = await legacyDbMetadataDomains(srcDir, regularPaths);
   if (domains.length) {
     throw new ServerError(
       legacyDbMetadataMessage(domains),
@@ -254,7 +256,7 @@ async function verifySnapshotFiles(snapshotDir, srcDir, snapshotId, subdirFilter
     // still needs the largest in-scope file. PostgreSQL also needs a complete
     // inventory to reject ignored legacy metadata; only the file escape hatch
     // can retain the old best-effort behavior when inventory fails.
-    const legacyInventory = await snapshotScopeInventory(srcDir, subdirFilter, isSkippedPath).catch(() => null);
+    const legacyInventory = await snapshotScopeInventory(srcDir, subdirFilter, isSkippedPath, false).catch(() => null);
     await assertRestoreStorageCompatible(srcDir, legacyInventory, snapshotId);
     return {
       verification: {
@@ -264,45 +266,43 @@ async function verifySnapshotFiles(snapshotDir, srcDir, snapshotId, subdirFilter
         largestFileBytes: legacyInventory?.largestFileBytes ?? 0,
       },
       restoresCosFiles: legacyInventory
-        ? legacyInventory.paths.some(path => path.startsWith('cos/'))
+        ? [...legacyInventory.paths.keys()].some(path => path.startsWith('cos/'))
         : touchesDirectory(subdirFilter, 'cos'),
     };
   }
 
-  const manifestEntries = manifestDataEntries(manifestRead.value, srcDir, subdirFilter, isSkippedPath);
+  const manifestEntries = await manifestDataEntries(manifestRead.value, srcDir, subdirFilter, isSkippedPath);
   if (!manifestEntries) {
     throw new ServerError(`Snapshot integrity manifest is invalid: ${snapshotId}`, {
       status: 409,
       code: 'BACKUP_MANIFEST_INVALID',
     });
   }
-  const { selected, dataPaths } = manifestEntries;
+  const { selected, dataPaths, tracksLinks } = manifestEntries;
 
   // Hash agreement is insufficient if rsync can also copy files the manifest
-  // never recorded. Rebuild the same regular-file inventory in the selected
+  // never recorded. Rebuild the inventory in the selected
   // scope and reject additions before rsync reads or overwrites anything.
-  const inventory = await snapshotScopeInventory(srcDir, subdirFilter, isSkippedPath)
+  const inventory = await snapshotScopeInventory(srcDir, subdirFilter, isSkippedPath, tracksLinks)
     .catch(() => null);
   if (!inventory) throw snapshotFileIntegrityError(snapshotId);
   await assertRestoreStorageCompatible(srcDir, inventory, snapshotId);
   const { paths: snapshotPaths, largestFileBytes } = inventory;
-  const unmanifested = snapshotPaths.find(entry => !dataPaths.has(entry))
+  const unmanifested = [...snapshotPaths.keys()].find(entry => !dataPaths.has(entry))
     ?? [...credentials.keys()].find(entry => !dataPaths.has(entry));
   if (unmanifested) throw snapshotFileIntegrityError(snapshotId, unmanifested);
 
-  for (const { filePath, expectedHash } of selected) {
-    const name = relative(srcDir, filePath).replaceAll('\\', '/');
+  for (const { name, filePath, expectedHash, kind } of selected) {
     if (RESTORE_CREDENTIAL_FILES.includes(name)) {
       // Verify the exact buffer the private writer will publish.
       const bytes = credentials.get(name);
       if (!bytes || sha256Text(bytes) !== expectedHash) throw snapshotFileIntegrityError(snapshotId);
       continue;
     }
-    const info = await lstat(filePath).catch(() => null);
-    if (!info || (!info.isFile() && !info.isSymbolicLink())) {
+    if (snapshotPaths.get(name) !== (kind === 'link' ? 'link' : 'file')) {
       throw snapshotFileIntegrityError(snapshotId);
     }
-    const actualHash = await sha256File(filePath).catch(() => null);
+    const actualHash = await (kind === 'link' ? hashSnapshotLink(filePath) : sha256File(filePath)).catch(() => null);
     if (!actualHash || actualHash !== expectedHash) {
       throw snapshotFileIntegrityError(snapshotId);
     }
@@ -310,7 +310,7 @@ async function verifySnapshotFiles(snapshotDir, srcDir, snapshotId, subdirFilter
 
   return {
     verification: { status: 'verified', checkedFiles: selected.length, largestFileBytes },
-    restoresCosFiles: snapshotPaths.some(path => path.startsWith('cos/')),
+    restoresCosFiles: [...snapshotPaths.keys()].some(path => path.startsWith('cos/')),
   };
 }
 

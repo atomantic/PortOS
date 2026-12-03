@@ -16,7 +16,7 @@
 import { emitToOperatorsOn } from './socketIo.js';
 import { dashboardEvents } from './dashboardEvents.js';
 import { spawn } from '../lib/childProcess.js';
-import { access, lstat, mkdir, readdir, rm, stat, unlink, writeFile } from 'fs/promises';
+import { access, lstat, mkdir, readdir, readFile, rm, stat, unlink, writeFile } from 'fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join, relative } from 'path';
 import { PATHS, ensureDir, readJSONFile, atomicWrite, sha256File } from '../lib/fileUtils.js';
@@ -42,6 +42,7 @@ import {
   setActiveSnapshotId, usesFileEscapeHatch,
 } from './backup/snapshots.js';
 import { recordSnapshotSummary } from './backup/snapshotIndex.js';
+import { DUMP_KEY, hashSnapshotLink, isNativeManifestPath, NATIVE_MANIFEST_PATH_STYLE } from './backup/manifest.js';
 import {
   copyBackupCredentials, linkBackupFiles, readBackupInventory, readReferenceInventory, reconcileBackupFiles, referenceTypesChanged, runRsync, watchBackupProcess,
 } from './backup/rsync.js';
@@ -106,6 +107,8 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
   let snapshotId = null;
   let snapshotDir;
   let parentMarker;
+  let snapshotIdentity;
+  const reservationToken = `${BACKUP_PROCESS_START_ID}:${permit.id}`;
   let reference;
   const startedAt = new Date().toISOString();
 
@@ -123,6 +126,20 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
       code: 'BACKUP_SNAPSHOT_FINALIZATION_FAILED',
     });
   });
+
+  const snapshotDirectoryMatches = async () => {
+    const current = await lstat(snapshotDir, { bigint: true }).catch(() => null);
+    return current?.isDirectory() && current.dev === snapshotIdentity.dev && current.ino === snapshotIdentity.ino;
+  };
+
+  const destinationChanged = () => new ServerError('Backup destination changed during capture. Reconnect it and run the backup again.', {
+    code: 'BACKUP_DESTINATION_CHANGED',
+  });
+
+  const assertSnapshotDestination = async (marker, expectedToken) => {
+    const token = await readFile(marker, 'utf8').catch(() => null);
+    if (token !== expectedToken || !await snapshotDirectoryMatches()) throw destinationChanged();
+  };
 
   const clearInProgressMarkers = async () => {
     if (snapshotDir) await removeMarker(markerPath(snapshotDir), 'snapshot');
@@ -143,7 +160,9 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     // Persist failure BEFORE removing the incomplete guards. If the marker
     // cannot be written, retain those guards so a partial tree never becomes a
     // restore source. The process lock is independent and is always released.
-    const failureRecorded = snapshotDir
+    // A path left behind after unmount may now be on the system disk. Leave
+    // the reservation on the original volume for recovery when it returns.
+    const failureRecorded = snapshotIdentity && err.code !== 'BACKUP_DESTINATION_CHANGED'
       ? await writeFile(failedMarkerPath(snapshotDir), '').then(() => true, () => false)
       : false;
     // Cleanup errors are already logged by removeMarker. The durable failure
@@ -205,7 +224,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
         throw err;
       });
       if (exists) continue;
-      const reserved = await writeFile(candidateMarker, `${BACKUP_PROCESS_START_ID}:${permit.id}`, { flag: 'wx' }).then(() => true, err => {
+      const reserved = await writeFile(candidateMarker, reservationToken, { flag: 'wx' }).then(() => true, err => {
         if (err.code === 'EEXIST') return false;
         throw err;
       });
@@ -224,6 +243,8 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
       break;
     }
     if (!snapshotDir) throw new Error('Unable to reserve a fresh backup snapshot');
+    snapshotIdentity = await lstat(snapshotDir, { bigint: true });
+    if (!snapshotIdentity.isDirectory()) throw destinationChanged();
     await ensureDir(snapshotDir, { mode: 0o700, bestEffortMode: true });
     // Both rsync and pg_dump carry this snapshot ID in their argv. Record it
     // before either process can start, including for external destinations.
@@ -309,6 +330,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
       const releaseSnapshotCut = await acquireBackupSnapshotCut({ purpose: 'backup' });
       const cutStartedAt = performance.now();
       try {
+        await assertSnapshotDestination(markerPath(snapshotDir), BACKUP_PROCESS_START_ID);
         assetConsistency = { ...backupAssetConsistency(), reclaimedLeases: releaseSnapshotCut.reclaimedLeases ?? 0 };
         await flushPendingUsageWrites().catch(() => {
           throw new ServerError('Usage ledger could not be saved for this backup', { code: 'BACKUP_USAGE_FLUSH_FAILED' });
@@ -338,6 +360,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     const filesChanged = new Set([...bulkChanges, ...changed].map(line => line.slice(line.indexOf(' ') + 1))).size;
     console.log(`💾 Backup rsync complete: ${filesChanged} files changed`);
     const excludedDirs = DEFAULT_EXCLUDES.map(({ path }) => path).filter(path => effectiveExcludes.includes(path));
+    await assertSnapshotDestination(markerPath(snapshotDir), BACKUP_PROCESS_START_ID);
     const manifest = await generateManifest(dataDestDir, join(snapshotDir, 'manifest.json'), pgDumpPath, {
       allowMissingDump: pgResult.status === 'skipped' || pgResult.status === 'failed',
       assetConsistency, cutMs, deltaFiles, startedAt, reference, incrementalReason, pgResult, fileOnly,
@@ -351,6 +374,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     // A backup is not complete while its durable guards still block restore.
     // Keep the reservation guard until success is persisted: if both the
     // status write and failure-marker write fail, it must survive a restart.
+    await assertSnapshotDestination(markerPath(snapshotDir), BACKUP_PROCESS_START_ID);
     await removeMarker(failedMarkerPath(snapshotDir), 'failed');
     await removeMarker(markerPath(snapshotDir), 'snapshot');
 
@@ -378,6 +402,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
       error
     });
 
+    await assertSnapshotDestination(parentMarker, reservationToken);
     await removeMarker(parentMarker, 'reservation');
     // A crash before the reservation clears must still leave the slot due.
     if (status === 'ok') await saveState({ lastSuccessfulRun: lastRun });
@@ -420,6 +445,9 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     dashboardEvents.emit('backup:changed');
     return { ...result, prunedSnapshots: pruned.pruned };
   } catch (err) {
+    if (snapshotIdentity && err.code !== 'BACKUP_DESTINATION_CHANGED' && !await snapshotDirectoryMatches()) {
+      return fail(destinationChanged());
+    }
     // Native filesystem failures include the absolute source or destination.
     return fail(err?.path || err?.dest ? backupFilesystemFailure('filesystem operation', err) : err);
   } finally {
@@ -593,6 +621,7 @@ export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath
   const entries = await readdir(snapshotDataDir, { recursive: true, withFileTypes: true })
     .catch(err => { throw backupFilesystemFailure('manifest data readdir', err); });
   const files = Object.create(null);
+  const links = Object.create(null);
   let hashesReused = 0;
   let filesLinked = 0;
   let filesCopied = 0;
@@ -601,31 +630,29 @@ export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath
     if (item.isDirectory() || isOsMetadataFile(item.name)) continue;
     const filePath = join(item.parentPath, item.name);
     const entry = relative(snapshotDataDir, filePath);
-    const info = await stat(filePath, { bigint: true }).catch(async err => {
-      // rsync --archive preserves links even when their targets are absent or
-      // excluded. Preserve that compatibility, but never skip a missing entry.
-      if (err.code === 'ENOENT') {
-        const entryInfo = await lstat(filePath)
-          .catch(entryErr => { throw backupFilesystemFailure('manifest data lstat', entryErr); });
-        if (entryInfo.isSymbolicLink()) return null;
+    const info = await lstat(filePath, { bigint: true })
+      .catch(err => { throw backupFilesystemFailure('manifest data lstat', err); });
+    if (!info.isFile() && !info.isSymbolicLink()) continue;
+    if (!isNativeManifestPath(entry)) {
+      throw new ServerError('Backup manifest contains an unsupported entry path.', { code: 'BACKUP_MANIFEST_INVALID' });
+    }
+    if (info.isSymbolicLink()) {
+      links[entry] = await hashSnapshotLink(filePath)
+        .catch(err => { throw backupFilesystemFailure('manifest link read', err); });
+      continue;
+    }
+    const prior = reference && info.nlink > 1n && info.ino !== 0n
+      ? await lstat(join(reference.dataDir, entry), { bigint: true }).catch(() => null) : null;
+    if (prior?.isFile() && prior.dev === info.dev && prior.ino === info.ino) {
+      filesLinked++;
+      const hash = reference.manifest.files[entry];
+      if (typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash)) {
+        files[entry] = hash;
+        hashesReused++;
+        continue;
       }
-      throw backupFilesystemFailure('manifest data stat', err);
-    });
-    if (!info?.isFile()) continue;
-    if (item.isFile()) {
-      const prior = reference && info.nlink > 1n && info.ino !== 0n
-        ? await lstat(join(reference.dataDir, entry), { bigint: true }).catch(() => null) : null;
-      if (prior?.isFile() && prior.dev === info.dev && prior.ino === info.ino) {
-        filesLinked++;
-        const hash = reference.manifest.files[entry];
-        if (typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash)) {
-          files[entry] = hash;
-          hashesReused++;
-          continue;
-        }
-      } else {
-        filesCopied++;
-      }
+    } else {
+      filesCopied++;
     }
     files[entry] = await sha256File(filePath)
       .catch(err => { throw backupFilesystemFailure('manifest data hash', err); });
@@ -643,7 +670,7 @@ export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath
       // Parent-relative key: the dump lives one level ABOVE snapshotDataDir
       // (alongside it, not inside it). A future manifest-verify must not assume
       // every key resolves under snapshotDataDir.
-      files['../portos-db.sql'] = await sha256File(pgDumpPath)
+      files[DUMP_KEY] = await sha256File(pgDumpPath)
         .catch(err => { throw backupFilesystemFailure('manifest dump hash', err); });
     }
   }
@@ -658,8 +685,10 @@ export async function generateManifest(snapshotDataDir, manifestPath, pgDumpPath
     ...(pgResult ? { status: restoreWarning ? 'degraded' : backupStatusForPg(pgResult), restoreWarning } : {}),
     incremental: Boolean(reference), incrementalReason: incrementalReason ?? null,
     filesCopied, filesLinked, hashesReused,
+    pathStyle: NATIVE_MANIFEST_PATH_STYLE,
     fileCount: Object.keys(files).length,
     files,
+    links,
     ...(assetConsistency ? { assetConsistency } : {}),
     ...(cutMs != null ? { cutMs } : {}),
     ...(deltaFiles != null ? { deltaFiles } : {}),

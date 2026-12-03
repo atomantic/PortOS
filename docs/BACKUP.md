@@ -37,6 +37,14 @@ both the files and the SQL dump. Older snapshots may sit directly under
 `snapshots/`. On a shared destination, use the source shown in history to
 distinguish snapshots taken at the same time on different machines.
 
+New manifests record the source path style. On POSIX, restore preserves
+literal backslashes in filenames, while Windows manifests use them as
+separators. For older manifests, POSIX restore tries the literal name first.
+New snapshots preserve symlinks as links, including dangling links and links
+to locations outside the snapshot. Backup, restore, and rehearsal check the
+recorded link target text without opening the target. Older manifests
+continue to verify the file contents they recorded.
+
 Each snapshot contains a complete file tree. On a destination that supports
 hard links, unchanged files can share their bytes with this machine’s previous
 healthy snapshot. Deleting a snapshot releases file data only after its last
