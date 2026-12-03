@@ -174,6 +174,7 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       await expect(nextRun()).rejects.toThrow(/rsync exited with code 23/);
+      await expect(listSnapshots(dest)).resolves.toMatchObject([{ failed: true, fileCount: 0 }]);
       const state = await getState();
       expect(state).toMatchObject({ status: 'error' });
       expect(state.error).toContain(join(fixture, 'unreadable.txt'));
@@ -317,6 +318,88 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     }
     for (const [path, digest] of Object.entries(first.manifest.files)) {
       expect(textHash(await native.readFile(join(snapshotDir(dest, first.snapshotId), 'data', path)))).toBe(digest);
+    }
+  });
+
+  authorityBodies.it('reconciles stale entries in read-only staging directories across linking and the cut', async context => {
+    if (process.platform === 'win32' || process.getuid?.() === 0) context.skip('Requires enforced POSIX directory permissions.');
+    const paths = ['after-bulk', 'after-link', 'replace/nested', 'replace'];
+    const mode = async path => (await native.stat(path)).mode & 0o777;
+    for (const path of paths) await native.mkdir(join(source(), path), { recursive: true });
+    const originalFiles = {
+      'after-bulk/stable': 'linked bytes',
+      'after-link/obsolete': 'removed during the cut',
+      'replace/nested/stable': 'old subtree bytes',
+    };
+    for (const [path, bytes] of Object.entries(originalFiles)) {
+      await put(path, bytes);
+      await native.chmod(join(source(), path), 0o444);
+    }
+    for (const path of paths) await native.chmod(join(source(), path), 0o555);
+
+    const stages = new Set();
+    try {
+      const first = await nextRun();
+      const prior = path => stored(dest, first.snapshotId, path);
+      stages.add(prior(''));
+
+      // New since the reference, so the bulk pass has to materialize it.
+      const bulkDir = join(source(), 'after-bulk');
+      await native.chmod(bulkDir, 0o755);
+      await put('after-bulk/obsolete', 'removed before linking');
+      await native.chmod(bulkDir, 0o555);
+      const link = nativeRsync.linkBackupFiles;
+      linkBackupFiles.mockImplementationOnce(async (src, stage, ...args) => {
+        stages.add(join(stage, fixture));
+        const staged = join(stage, fixture, 'after-bulk', 'obsolete');
+        await expect(native.readFile(staged, 'utf8')).resolves.toBe('removed before linking');
+        await native.chmod(bulkDir, 0o755);
+        await native.unlink(join(bulkDir, 'obsolete'));
+        await native.chmod(bulkDir, 0o555);
+        return link(src, stage, ...args);
+      });
+      snapshotCutSeam.wrap = async (acquire, ...args) => {
+        const dir = join(source(), 'after-link');
+        await native.chmod(dir, 0o755);
+        await native.unlink(join(dir, 'obsolete'));
+        await put('after-link/added', 'copied during the cut');
+        await native.chmod(dir, 0o555);
+        const stamp = new Date();
+        await native.utimes(dir, stamp, stamp);
+        for (const path of ['replace', 'replace/nested']) await native.chmod(join(source(), path), 0o755);
+        await native.rm(join(source(), 'replace'), { recursive: true });
+        await put('replace', 'replacement file');
+        return acquire(...args);
+      };
+
+      const second = await nextRun();
+      const current = path => stored(dest, second.snapshotId, path);
+      expect(second).toMatchObject({ status: 'ok', incremental: true });
+      for (const path of ['after-bulk', 'after-link']) {
+        expect(await mode(current(path))).toBe(0o555);
+        await expect(native.access(current(`${path}/obsolete`))).rejects.toMatchObject({ code: 'ENOENT' });
+      }
+      await expect(native.readFile(current('after-link/added'), 'utf8')).resolves.toBe('copied during the cut');
+      expect((await native.stat(current('after-link'))).mtimeMs)
+        .toBe((await native.stat(join(source(), 'after-link'))).mtimeMs);
+      await expect(native.readFile(current('replace'), 'utf8')).resolves.toBe('replacement file');
+      expect(await inode(current('after-bulk/stable'))).toBe(await inode(prior('after-bulk/stable')));
+      for (const path of paths) expect(await mode(prior(path))).toBe(0o555);
+      for (const [path, bytes] of Object.entries(originalFiles)) {
+        await expect(native.readFile(prior(path), 'utf8')).resolves.toBe(bytes);
+        expect(await mode(prior(path))).toBe(0o444);
+      }
+    } finally {
+      for (const root of [source(), ...stages]) {
+        for (const path of paths) {
+          const target = join(root, path);
+          const info = await native.lstat(target).catch(error => {
+            if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+            throw error;
+          });
+          if (info?.isDirectory()) await native.chmod(target, 0o755);
+        }
+      }
     }
   });
 
@@ -476,6 +559,7 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
       await native.unlink(join(source(), 'swap'));
       await native.mkdir(join(source(), 'swap'));
       await put(join('swap', 'child'), 'replacement directory');
+      await native.chmod(join(snapshotData, fixture), 0o555);
       throw Object.assign(new Error('synthetic type drift'), { exitCode: 11 });
     });
     const second = await nextRun();

@@ -6,7 +6,7 @@
 import { spawn } from '../../lib/childProcess.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { lstat as lstatCallback } from 'node:fs';
-import { lstat, readdir, rm, stat, unlink } from 'fs/promises';
+import { chmod, lstat, readdir, rmdir, stat, unlink, utimes } from 'fs/promises';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { BACKUP_CREDENTIAL_RSYNC_FILTERS, isOsMetadataFile, RESTORE_CREDENTIAL_RSYNC_EXCLUDES } from './excludes.js';
 import { createLineReader } from '../../lib/streamLines.js';
@@ -279,6 +279,53 @@ const typeKey = path => path.normalize('NFC').toLowerCase();
 const INVENTORY_BATCH_SIZE = 128;
 const SOURCE_STAT_BATCH_SIZE = 256;
 
+// Filesystem messages can contain private absolute paths.
+export function backupFilesystemFailure(operation, error) {
+  const code = /^E[A-Z0-9]+$/.test(error?.code) ? error.code : 'UNKNOWN';
+  return new Error(`Backup ${operation} failed (${code})`);
+}
+
+async function makeStagingDirectoryWritable(path) {
+  const info = await lstatIfPresent(path);
+  if (info?.isDirectory() && !(info.mode & 0o200)) await chmod(path, info.mode | 0o200);
+}
+
+async function makeStagingDirectoriesWritable(paths) {
+  for (let offset = 0; offset < paths.length; offset += INVENTORY_BATCH_SIZE) {
+    const batch = paths.slice(offset, offset + INVENTORY_BATCH_SIZE);
+    const results = await Promise.allSettled(batch.map(makeStagingDirectoryWritable));
+    const failure = results.find(result => result.status === 'rejected');
+    if (failure) throw failure.reason;
+  }
+}
+
+const stagedEntries = root => readdir(root, { recursive: true, withFileTypes: true });
+const stagedPath = entry => join(entry.parentPath, entry.name);
+
+async function prepareStagingTree(root) {
+  try {
+    const dirs = (await stagedEntries(root)).filter(entry => entry.isDirectory()).map(stagedPath);
+    await makeStagingDirectoriesWritable([root, ...dirs]);
+  } catch (error) {
+    throw backupFilesystemFailure('staging permissions', error);
+  }
+}
+
+export async function removeBackupStagingTree(root) {
+  if (!(await lstat(root)).isDirectory()) {
+    throw Object.assign(new Error('Backup staging root is not a directory'), { code: 'ENOTDIR' });
+  }
+  const entries = await stagedEntries(root);
+  const dirs = entries.filter(entry => entry.isDirectory()).map(stagedPath);
+  await makeStagingDirectoriesWritable([root, ...dirs]);
+  // Recursive rm can chmod files on Windows after an unlink refusal. Remove
+  // entries directly so a file shared with the reference keeps its metadata.
+  const files = entries.filter(entry => !entry.isDirectory()).map(stagedPath);
+  for (const path of files) await unlink(path);
+  for (const dir of dirs.sort((a, b) => b.length - a.length)) await rmdir(dir);
+  await rmdir(root);
+}
+
 export async function readReferenceInventory(dataDir) {
   const entries = (await readdir(dataDir, { recursive: true, withFileTypes: true }))
     .filter(entry => !isOsMetadataFile(entry.name));
@@ -339,14 +386,32 @@ export async function referenceTypesChanged(srcDir, inventory) {
 }
 
 // The only pass allowed to link to the basis starts with private output.
-export function linkBackupFiles(srcDir, destDir, excludeFlags, reference) {
+export async function linkBackupFiles(srcDir, destDir, excludeFlags, reference) {
+  // openrsync can neither unlink through a read-only staged directory nor
+  // reliably apply a directory-only --chmod rule. Archive mode restores
+  // source permissions on surviving directories after reconciliation.
+  await prepareStagingTree(destDir);
   return runRsync(srcDir, destDir, [
     ...excludeFlags, ...RESTORE_CREDENTIAL_RSYNC_EXCLUDES, '-ii', `--link-dest=${reference.dataDir}`, '--delete',
   ], { allowVanishedSources: true });
 }
 
-export function copyBackupCredentials(srcDir, destDir, excludeFlags) {
+export async function refreshPrivateBackup(srcDir, destDir, excludeFlags) {
+  await prepareStagingTree(destDir);
+  return runRsync(srcDir, destDir, [...excludeFlags, '--delete', '--ignore-times'], { allowVanishedSources: true });
+}
+
+export async function copyBackupCredentials(srcDir, destDir, excludeFlags) {
   // Credential restore requires nlink === 1 even on the source snapshot.
+  // Only the root and the private parent can contain existing directories
+  // modified by this pass. The previous passes exclude the credentials.
+  try {
+    const entries = await readdir(destDir, { withFileTypes: true });
+    const parents = entries.filter(entry => entry.isDirectory() && entry.name.toLowerCase() === 'private');
+    await makeStagingDirectoriesWritable([destDir, ...parents.map(stagedPath)]);
+  } catch (error) {
+    throw backupFilesystemFailure('credential staging permissions', error);
+  }
   return runRsync(srcDir, destDir, [...excludeFlags, ...BACKUP_CREDENTIAL_RSYNC_FILTERS], { allowVanishedSources: true });
 }
 
@@ -367,7 +432,7 @@ export async function readBackupInventory(srcDir, destDir, reference) {
     throw Object.assign(new Error('Backup snapshot data directory is unavailable'), { code: 'ENOTDIR' });
   }
   const directories = new Map();
-  const entries = await readdir(destDir, { recursive: true, withFileTypes: true });
+  const entries = await stagedEntries(destDir);
   for (const entry of entries) {
     if (isOsMetadataFile(entry.name)) continue;
     const parent = relative(destDir, entry.parentPath);
@@ -485,6 +550,21 @@ function itemizedPath(name) {
   return Buffer.concat(bytes).toString();
 }
 
+async function restoreScopedDirectoryMetadata(destDir, paths, directoryStats) {
+  try {
+    for (const path of paths) {
+      const target = join(destDir, path);
+      const source = directoryStats.get(path);
+      const staged = await lstatIfPresent(target);
+      if (!source || !staged?.isDirectory()) continue;
+      if (staged.mtimeMs !== source.mtimeMs) await utimes(target, staged.atime, source.mtime);
+      if (staged.mode !== source.mode) await chmod(target, source.mode);
+    }
+  } catch (error) {
+    throw backupFilesystemFailure('scoped directory metadata', error);
+  }
+}
+
 export async function reconcileBackupFiles(srcDir, destDir, excludeFlags, bulkStartedAt, reference, inventory) {
   const queue = [{ path: '', sourcePath: srcDir }];
   const removals = [];
@@ -492,6 +572,8 @@ export async function reconcileBackupFiles(srcDir, destDir, excludeFlags, bulkSt
   const copies = [];
   const metadataUpdates = [];
   const directories = new Set();
+  const directoryStats = new Map();
+  const writeDirectories = new Set();
   const touched = new Set();
   const cutoff = bulkStartedAt - 2000;
   try {
@@ -508,7 +590,9 @@ export async function reconcileBackupFiles(srcDir, destDir, excludeFlags, bulkSt
       const inspected = [];
       for (let offset = 0; offset < batch.length; offset++) {
         const item = batch[offset];
-        const result = inspectBackupEntry(item, stats[offset], destDir, cutoff, reference, inventory);
+        const source = stats[offset];
+        if (source?.isDirectory()) directoryStats.set(item.path, source);
+        const result = inspectBackupEntry(item, source, destDir, cutoff, reference, inventory);
         if (result) inspected.push({ item, result });
       }
       if (!inspected.length) continue;
@@ -524,19 +608,20 @@ export async function reconcileBackupFiles(srcDir, destDir, excludeFlags, bulkSt
         if (transfer === 'directory') directories.add(path);
         if (remove || transfer) {
           const parent = dirname(path);
+          if (remove || transfer !== 'directory') writeDirectories.add(parent);
           if (parent !== '.') directories.add(parent);
         }
       }
     }
+    await makeStagingDirectoriesWritable([...writeDirectories].map(path => join(destDir, path)));
     for (const { path, directory } of removals) {
       const target = join(destDir, path);
-      if (directory) await rm(target, { recursive: true });
+      if (directory) await removeBackupStagingTree(target);
       else await unlink(target);
       touched.add(path.split(sep).join('/'));
     }
   } catch (error) {
-    const code = /^E[A-Z0-9]+$/.test(error?.code) ? error.code : 'UNKNOWN';
-    throw new Error(`Backup delta inventory failed (${code})`);
+    throw backupFilesystemFailure('delta inventory', error);
   }
 
   const flags = [...excludeFlags, '--no-implied-dirs', '--out-format=%i %n'];
@@ -549,11 +634,12 @@ export async function reconcileBackupFiles(srcDir, destDir, excludeFlags, bulkSt
     });
     for (const line of itemized) changed.push(line);
   };
-  // A recursive transfer is safe only for roots that have no remaining
-  // destination entry. The directory-only pass restores parent metadata
-  // after removals and copies without touching unchanged siblings.
+  // A recursive transfer is safe only for roots with no remaining destination entry.
   await transfer(trees, '-r', '--ignore-times');
   await transfer(metadataUpdates, '--checksum');
   await transfer([...copies, ...directories], '--ignore-times');
+  // openrsync itemizes directory updates in a nonrecursive files-from pass
+  // without applying their modes or timestamps. Finalize them after all writes.
+  await restoreScopedDirectoryMetadata(destDir, directories, directoryStats);
   return { changed, deltaFiles: touched.size };
 }
