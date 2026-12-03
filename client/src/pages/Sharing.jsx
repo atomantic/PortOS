@@ -613,14 +613,23 @@ function SharingBuckets({ selectedId }) {
   );
 }
 
-function Inboxlist({ bucket, items, state, error, onRetry, onPromote, onDismiss }) {
+export function Inboxlist({ bucket, items, state, error, onRetry, onPromote, onDismiss }) {
   if (bucket.mode === 'auto-merge') {
-    return (
+    const notice = (
       <div className="p-4 bg-port-card border border-port-border rounded-lg text-sm text-gray-500 flex items-start gap-2">
         <AlertCircle size={14} className="mt-0.5 text-port-accent" />
         <div>
           This bucket is in <strong className="text-white">auto-merge</strong> mode — incoming shares are applied immediately. Switch to <strong className="text-white">inbox</strong> in the Settings tab to require manual review.
         </div>
+      </div>
+    );
+    // Rows that were queued before the switch (or refused while draining) still
+    // need a manual Import or Dismiss; auto-merge never revisits them.
+    if (items.length === 0) return notice;
+    return (
+      <div className="space-y-3">
+        {notice}
+        <InboxRows items={items} onPromote={onPromote} onDismiss={onDismiss} />
       </div>
     );
   }
@@ -636,6 +645,10 @@ function Inboxlist({ bucket, items, state, error, onRetry, onPromote, onDismiss 
       />
     );
   }
+  return <InboxRows items={items} onPromote={onPromote} onDismiss={onDismiss} />;
+}
+
+function InboxRows({ items, onPromote, onDismiss }) {
   return (
     <ul className="space-y-2">
       {items.map((item) => (
