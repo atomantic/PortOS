@@ -233,7 +233,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 // Delegates HTTPS / HTTP-mirror wiring to lib/tailscale-https.js — see there.
 const { dir: CERT_DIR } = certPaths(PATHS.data);
 const { server: httpServer, mirror: localHttpServer, httpsEnabled } =
-  createTailscaleServers(app, { certDir: CERT_DIR });
+  createTailscaleServers(app, { certDir: CERT_DIR, requestTimeout: 0 });
 setHttpsEnabledAtBoot(httpsEnabled);
 
 // Socket.IO with relative path support for Tailscale

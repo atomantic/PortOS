@@ -21,6 +21,7 @@ import { unlink } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
+import { watchBodyIdle } from './http/bodyIdleTimeout.js';
 
 const MAX_PART_HEADER_BYTES = 16 * 1024;
 const MAX_PARTS = 1000;
@@ -59,7 +60,7 @@ export function uploadSingle(fieldName, { limits = {}, fileFilter } = {}) {
   return (req, res, next) => {
     const { err, boundary } = parseBoundary(req);
     if (err) return next(err);
-    streamMultipart(req, boundary, accepted, maxSize, limits.parts ?? MAX_PARTS, fileFilter, (innerErr) => {
+    streamMultipart(req, res, boundary, accepted, maxSize, limits.parts ?? MAX_PARTS, fileFilter, (innerErr) => {
       if (innerErr) return next(innerErr);
       // Back-compat: surface the matched file as req.file for callers that
       // predate the multi-file `req.files` shape.
@@ -80,7 +81,7 @@ export function uploadFields(fieldNames, { limits = {}, fileFilter } = {}) {
   return (req, res, next) => {
     const { err, boundary } = parseBoundary(req);
     if (err) return next(err);
-    streamMultipart(req, boundary, accepted, maxSize, limits.parts ?? MAX_PARTS, fileFilter, next);
+    streamMultipart(req, res, boundary, accepted, maxSize, limits.parts ?? MAX_PARTS, fileFilter, next);
   };
 }
 
@@ -108,7 +109,7 @@ export function optionalUploadFields(fieldNames, opts) {
   };
 }
 
-function streamMultipart(req, boundary, acceptedNames, maxSize, maxParts, fileFilter, next) {
+function streamMultipart(req, res, boundary, acceptedNames, maxSize, maxParts, fileFilter, next) {
   const PART_DELIM = Buffer.from('\r\n--' + boundary);
   const FIRST_DELIM = Buffer.from('--' + boundary);
   const HEADER_END = Buffer.from('\r\n\r\n');
@@ -160,6 +161,7 @@ function streamMultipart(req, boundary, acceptedNames, maxSize, maxParts, fileFi
   const fail = (err) => {
     if (done) return;
     done = true;
+    stopIdle();
     state = STATE_DONE;
     writeStream?.destroy();
     // Also drop any already-finalized files — a fail mid-request must not
@@ -171,6 +173,8 @@ function streamMultipart(req, boundary, acceptedNames, maxSize, maxParts, fileFi
     headerBuf = null;
     textBuf = null;
     req.off('data', onData);
+    // Refusals can complete before the client has sent the entire body.
+    if (req.complete === false && !req.destroyed) res.setHeader('Connection', 'close');
     req.resume();
     next(err);
   };
@@ -185,6 +189,8 @@ function streamMultipart(req, boundary, acceptedNames, maxSize, maxParts, fileFi
       return fail(multipartError('Truncated multipart request — never reached terminal boundary'));
     }
     done = true;
+    stopIdle();
+    req.off('data', onData);
     req.body = body;
     if (Object.keys(fileResults).length) req.files = fileResults;
     next();
@@ -395,7 +401,8 @@ function streamMultipart(req, boundary, acceptedNames, maxSize, maxParts, fileFi
           // Mark clean termination so finish() can distinguish a proper
           // end from a truncated request that hit 'end' mid-stream.
           state = STATE_DONE;
-          return finish();
+          if (endSeen) finish();
+          return;
         }
         if (trailing[0] !== 0x0d || trailing[1] !== 0x0a) {
           return fail(multipartError('Malformed multipart: missing CRLF after boundary'));
@@ -472,11 +479,12 @@ function streamMultipart(req, boundary, acceptedNames, maxSize, maxParts, fileFi
   };
 
   function onData(chunk) {
-    if (done) return;
+    if (done || state === STATE_DONE) return;
     buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
     tick();
   }
 
+  const stopIdle = watchBodyIdle(req, fail);
   req.on('data', onData);
 
   req.on('end', () => {
