@@ -101,6 +101,42 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     await expect(native.readFile(join(source(), 'sample.bin'), 'utf8')).resolves.toBe('synthetic media');
   });
 
+  authorityBodies.it('fully restores POSIX names and the recorded symlink target', async context => {
+    if (process.platform === 'win32') context.skip('Requires POSIX names and symlinks.');
+    // Full restore refreshes runtime owners and writes their files into this
+    // suite's temporary install. Keep them out of the next backup fixture.
+    context.onTestFinished(async () => {
+      for (const name of ['agents', 'database-authority.json', 'voice-timers.json']) {
+        await native.rm(join(testDataRoot(), name), { recursive: true, force: true });
+      }
+    });
+    const records = {
+      'a\\b.txt': 'literal backslash',
+      'a/b.txt': 'nested path',
+      'line\nbreak.txt': 'newline',
+      '-example.txt': 'leading dash',
+    };
+    await native.mkdir(join(source(), 'a'));
+    for (const [name, bytes] of Object.entries(records)) await put(name, bytes);
+    await native.symlink('-example.txt', join(source(), 'alias'));
+
+    const backup = await nextRun();
+    expect(backup).toMatchObject({ status: 'ok', manifest: { pathStyle: 'posix', fileCount: 4 } });
+    expect(backup.manifest.links).toHaveProperty([fixture + '/alias'], textHash('-example.txt'));
+    await native.rm(source(), { recursive: true });
+    await expect(restoreSnapshot(dest, backup.snapshotId, { dryRun: false })).resolves.toMatchObject({
+      verification: { status: 'verified', checkedFiles: 5 },
+    });
+    for (const [name, bytes] of Object.entries(records)) {
+      await expect(native.readFile(join(source(), name), 'utf8')).resolves.toBe(bytes);
+    }
+    await expect(native.readlink(join(source(), 'alias'))).resolves.toBe('-example.txt');
+
+    await native.unlink(stored(dest, backup.snapshotId, 'alias'));
+    await native.symlink('line\nbreak.txt', stored(dest, backup.snapshotId, 'alias'));
+    await expect(restoreSnapshot(dest, backup.snapshotId)).rejects.toMatchObject({ code: 'BACKUP_FILE_INTEGRITY_FAILED' });
+  });
+
   authorityBodies.it('finishes a backup when native rsync loses a source during the bulk copy', async () => {
     await put('a-large.bin', Buffer.alloc(4 * 1024 * 1024, 42));
     await put('z-vanished.txt', 'temporary synthetic file');

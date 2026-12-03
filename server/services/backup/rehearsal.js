@@ -16,11 +16,11 @@ import {
 import { REHEARSAL_DB_MAJOR, prepareRehearsalDb, rehearseDatabase, sweepRehearsalDbs } from './rehearsalDb.js';
 import { presentRehearsalReport, REHEARSAL_ERRORS, saveRehearsalReport, snapshotExclusionsSchema } from './rehearsalReport.js';
 import { runRsync } from './rsync.js';
+import { DUMP_KEY, hashSnapshotLink, manifestDataEntries } from './manifest.js';
 import {
-  assertExplicitSnapshotSourceSafe, assertSnapshotRestorable, manifestDataEntries, resolveSnapshotPath, withSnapshotRead,
+  assertExplicitSnapshotSourceSafe, assertSnapshotRestorable, resolveSnapshotPath, withSnapshotRead,
 } from './snapshots.js';
 
-const DUMP_KEY = '../portos-db.sql';
 const CHECKS = ['manifest', 'assetSample', 'rsyncDryRun', 'dbReplay', 'schemaSmoke'];
 const FILE_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 let active;
@@ -33,9 +33,9 @@ function refuseTarget() {
 
 const overlap = (a, b) => isPathAtOrInsideDir(a, b) || isPathAtOrInsideDir(b, a);
 
-async function openRegularFile(path, root) {
+async function openRegularFile(path, root, { allowLinks = true } = {}) {
   const canonical = await realpath(path);
-  if (!isPathAtOrInsideDir(root, canonical)) throw new Error('File is outside the snapshot');
+  if ((!allowLinks && canonical !== path) || !isPathAtOrInsideDir(root, canonical)) throw new Error('File is outside the snapshot');
   const file = await open(canonical, FILE_FLAGS);
   try {
     const info = await file.stat();
@@ -52,10 +52,16 @@ function failure(code) {
 }
 
 async function verifyAssets(selected, report, dataDir, signal) {
-  for (const { filePath, expectedHash } of selected) {
+  for (const { filePath, expectedHash, kind } of selected) {
     signal.throwIfAborted();
     report.sampledCount += 1;
-    const { file } = await openRegularFile(filePath, dataDir).catch(error => {
+    if (kind === 'link') {
+      const parent = dirname(filePath);
+      if (await realpath(parent) !== parent) failure('asset_unreadable');
+      if (await hashSnapshotLink(filePath) !== expectedHash) failure('asset_checksum_mismatch');
+      continue;
+    }
+    const { file } = await openRegularFile(filePath, dataDir, { allowLinks: kind === 'legacy-file' }).catch(error => {
       if (error.code === 'ENOENT') failure('asset_missing');
       throw error;
     });
@@ -75,7 +81,7 @@ async function readManifest(snapshotDir, dataDir, report, signal) {
   const { file } = await openRegularFile(join(snapshotDir, 'manifest.json'), snapshotDir);
   try {
     const manifest = JSON.parse(await file.readFile({ encoding: 'utf8', signal }));
-    const entries = manifestDataEntries(manifest, dataDir, null, () => false);
+    const entries = await manifestDataEntries(manifest, dataDir, null, () => false);
     if (!entries) failure('manifest_invalid');
     report.totalManifestFiles = entries.dataPaths.size;
     const exclusions = snapshotExclusionsSchema.safeParse(manifest.exclusions);

@@ -628,8 +628,8 @@ describe('restoreSnapshot manifest verification', () => {
   // stats the production walk uses.
   const fakeFileSize = (relativePath, size) => {
     const target = joinPath(snapshotDataDir, relativePath);
-    vi.spyOn(fs, 'stat').mockImplementation(async (candidate, ...args) => {
-      const info = await realFs.stat(candidate, ...args);
+    vi.spyOn(fs, 'lstat').mockImplementation(async (candidate, ...args) => {
+      const info = await realFs.lstat(candidate, ...args);
       if (String(candidate) !== target) return info;
       // A spread would drop fs.Stats' prototype — isFile() et al. live there,
       // not on own properties — so clone onto the same prototype and override

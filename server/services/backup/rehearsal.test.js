@@ -233,6 +233,25 @@ describe('snapshot restore rehearsal', () => {
     },
   );
 
+  it.skipIf(process.platform === 'win32')('checks a recorded symlink by target text, including when both targets have equal bytes', async () => {
+    const manifestPath = join(snapshot, 'manifest.json');
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+    const alias = join(data, 'alias');
+    await symlink('asset-00.txt', alias);
+    await writeFile(manifestPath, JSON.stringify({
+      ...manifest, pathStyle: 'posix', links: { alias: sha('asset-00.txt') },
+    }));
+    await expect(start().completion).resolves.toMatchObject({
+      status: 'passed', sampledCount: 3, checks: { assetSample: 'passed' },
+    });
+
+    await rm(alias);
+    await symlink('asset-01.txt', alias);
+    await expect(start().completion).resolves.toMatchObject({
+      status: 'failed', errors: [expect.objectContaining({ code: 'asset_checksum_mismatch' })],
+    });
+  });
+
   it.skipIf(process.platform === 'win32')('refuses a sampled symlink that would read outside the archive', async () => {
     await rm(join(data, 'asset-00.txt'));
     await symlink(join(mocks.liveData, 'restore-marker.json'), join(data, 'asset-00.txt'));

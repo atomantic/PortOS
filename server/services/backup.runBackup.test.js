@@ -708,8 +708,8 @@ describe('runBackup lifecycle', () => {
     ['snapshot inventory', 'EIO'],
     ['data readdir', 'EIO'],
     ['data readdir', 'EACCES'],
-    ['data stat', 'EIO'],
-    ['data stat', 'ENOENT'],
+    ['data lstat', 'EIO'],
+    ['data lstat', 'ENOENT'],
     ['dump stat', 'EACCES'],
     ['dump stat', 'EIO'],
   ])('fails on %s %s and succeeds after repair', async (operation, code) => {
@@ -726,12 +726,16 @@ describe('runBackup lifecycle', () => {
     const fault = Object.assign(new Error('private filesystem details'), { code });
     const inventoryFault = operation === 'snapshot inventory';
     const expected = `Backup ${inventoryFault ? operation : `manifest ${operation}`} failed (${code})`;
-    const method = inventoryFault || operation === 'data readdir' ? 'readdir' : 'stat';
+    const [, call] = operation.split(' ');
+    const method = inventoryFault ? 'readdir' : call;
     const target = method === 'readdir' ? dataDir
-      : operation === 'data stat' ? entryPath : joinPath(snapshotDir, 'portos-db.sql');
+      : method === 'lstat' ? entryPath : joinPath(snapshotDir, 'portos-db.sql');
     let reads = 0;
     const spy = vi.spyOn(fs, method).mockImplementation((path, ...args) => {
-      if (path === target && (operation !== 'data readdir' || ++reads > 1)) return Promise.reject(fault);
+      if (path === target) {
+        const manifestCall = method === 'lstat' ? args[0]?.bigint : operation !== 'data readdir' || ++reads > 1;
+        if (manifestCall) return Promise.reject(fault);
+      }
       return fsp[method](path, ...args);
     });
     const rejected = expect(pending).rejects.toThrow(expected);
@@ -1012,6 +1016,42 @@ describe('runBackup lifecycle', () => {
     expect(stream).toBeDefined();
     stream.destroy();
   });
+
+  it.each(['marker before capture', 'directory before capture', 'volume before inventory', 'marker before finalization'])(
+    'fails when the destination loses its %s', async scenario => {
+      const fsp = await actualFs();
+      const { getState } = await import('./backup.js');
+      const { atomicWrite } = await import('../lib/fileUtils.js');
+      const actualWrite = (await vi.importActual('../lib/fileUtils.js')).atomicWrite;
+      const io = recordingOperatorIo();
+      const proc = fakeProc();
+      spawn.mockReset().mockReturnValue(proc);
+      const pending = runBackup(destRoot, io);
+      const rejected = expect(pending).rejects.toMatchObject({ code: 'BACKUP_DESTINATION_CHANGED' });
+      await waitFor(() => spawn.mock.calls.length === 1, 'bulk spawn');
+      const snapshotDir = await findSnapshotDir();
+      const marker = joinPath(snapshotDir, '.in-progress');
+      if (scenario === 'directory before capture') {
+        await fsp.rename(snapshotDir, snapshotDir + '-detached');
+        await fsp.cp(snapshotDir + '-detached', snapshotDir, { recursive: true });
+      } else if (scenario === 'volume before inventory') {
+        await fsp.rename(snapshotDir, snapshotDir + '-detached');
+      } else if (scenario === 'marker before capture') {
+        await fsp.writeFile(marker, 'replacement marker');
+      } else {
+        atomicWrite.mockImplementation(async (path, ...args) => {
+          await actualWrite(path, ...args);
+          if (path === joinPath(snapshotDir, 'manifest.json')) await fsp.unlink(marker);
+        });
+      }
+      proc.emit('close', 0);
+      await rejected;
+      expect(reconcileBackupFiles).toHaveBeenCalledTimes(scenario === 'marker before finalization' ? 1 : 0);
+      await expect(getState()).resolves.toMatchObject({ status: 'error' });
+      await expect(fsp.access(joinPath(snapshotDir, '.failed'))).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(io.emit.mock.calls.some(([event]) => event === 'backup:completed')).toBe(false);
+    },
+  );
 
   it.each(['snapshot', 'reservation', 'failed'])('reports %s marker cleanup failure instead of publishing a completed backup', async (marker) => {
     const fsp = await actualFs();

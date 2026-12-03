@@ -523,6 +523,37 @@ describe('restoreSnapshot manifest verification', () => {
     expect(spawn).not.toHaveBeenCalled();
   });
 
+  it.skipIf(process.platform === 'win32')('prefers a literal POSIX name in an untagged manifest', async () => {
+    const literal = await writeSnapshotFile('a\\b.txt', 'literal');
+    const nested = await writeSnapshotFile('a/b.txt', 'nested');
+    await writeManifest({ 'a\\b.txt': literal, 'a/b.txt': nested });
+
+    await expect(finishRestore({ dryRun: true })).resolves.toMatchObject({
+      verification: { status: 'verified', checkedFiles: 2 },
+    });
+  });
+
+  it.each([undefined, 'win32'])('restores Windows separators in a %s manifest', async pathStyle => {
+    const hash = await writeSnapshotFile('a/b.txt', 'nested');
+    await realFs.writeFile(joinPath(snapshotDir, 'manifest.json'), JSON.stringify({
+      generatedAt: '2026-01-01T00:00:00Z', fileCount: 1, pathStyle, files: { 'a\\b.txt': hash },
+    }));
+
+    await expect(finishRestore({ dryRun: true })).resolves.toMatchObject({
+      verification: { status: 'verified', checkedFiles: 1 },
+    });
+  });
+
+  it.each(['posix', 'win32', undefined])('refuses parent components in either spelling for %s manifests', async pathStyle => {
+    for (const name of ['..\\x', 'a\\..\\..\\x', 'a/../x']) {
+      await realFs.writeFile(joinPath(snapshotDir, 'manifest.json'), JSON.stringify({
+        generatedAt: '2026-01-01T00:00:00Z', fileCount: 1, pathStyle, files: { [name]: 'a'.repeat(64) },
+      }));
+      await expect(restoreSnapshot(tmpRoot, 'snap-1')).rejects.toMatchObject({ code: 'BACKUP_MANIFEST_INVALID' });
+    }
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
   it('keeps legacy snapshots explicit and preserves manifest-compatible symlinks', async () => {
     await expect(finishRestore({ dryRun: true })).resolves.toMatchObject({
       verification: { status: 'unverified', reason: 'manifest_absent', checkedFiles: 0 },

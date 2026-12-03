@@ -1343,19 +1343,33 @@ describe('generateManifest', () => {
     expect(manifest.files['../portos-db.sql']).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it('preserves dangling links without dropping hashes for readable link targets', async () => {
+  it.skipIf(process.platform === 'win32')('hashes link targets without opening any linked file', async () => {
     const fsp = await vi.importActual('fs/promises');
+    const { sha256Text } = await import('../lib/fileUtils.js');
     const dataDir = joinPath(tmpRoot, 'data');
+    const external = joinPath(tmpRoot, 'external.txt');
+    const externalLink = joinPath(dataDir, 'external-link');
     await fsp.mkdir(dataDir);
+    await fsp.writeFile(external, 'outside backup data');
     await fsp.writeFile(joinPath(dataDir, 'example.txt'), 'example');
     await fsp.symlink('example.txt', joinPath(dataDir, 'readable-link'));
     await fsp.symlink('excluded.txt', joinPath(dataDir, 'dangling-link'));
+    await fsp.symlink(external, externalLink);
+    fs.readFile.mockImplementation((path, ...args) => {
+      if (path === externalLink || path === external) throw new Error('Outside backup scope');
+      return fsp.readFile(path, ...args);
+    });
     const { generateManifest } = await import('./backup.js');
     const manifest = await generateManifest(dataDir, joinPath(tmpRoot, 'manifest.json'));
-    expect(manifest.fileCount).toBe(2);
-    expect(manifest.files['readable-link']).toBe(manifest.files['example.txt']);
-    expect(manifest.files).not.toHaveProperty('dangling-link');
-    expect((await fsp.lstat(joinPath(dataDir, 'dangling-link'))).isSymbolicLink()).toBe(true);
+    expect(manifest).toMatchObject({
+      pathStyle: 'posix', fileCount: 1, files: { 'example.txt': sha256Text('example') },
+      links: {
+        'readable-link': sha256Text('example.txt'),
+        'dangling-link': sha256Text('excluded.txt'),
+        'external-link': sha256Text(external),
+      },
+    });
+    expect(Object.keys(manifest.files)).toEqual(['example.txt']);
   });
 
   it('records no OS metadata files in a new manifest', async () => {
