@@ -1,6 +1,7 @@
 // Voice stack lifecycle — owns the whisper-server PM2 app and model/binary
 // provisioning. Piper (TTS) is spawned per-request in services/voice/tts.js.
 
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../../lib/runtimeEnv.js';
 import { existsSync } from 'fs';
 import { execFile } from '../../lib/childProcess.js';
 import { promisify } from 'util';
@@ -181,6 +182,7 @@ const waitForWhisper = async (host, port, timeoutMs = 8000) => {
 };
 
 const startWhisperProcess = async (cfg) => {
+  if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
   const whisperBin = await which('whisper-server');
   if (!whisperBin) throw new Error('whisper-server not on PATH — run scripts/setup-voice.sh');
   const modelPath = expandPath(cfg.stt.modelPath);
@@ -231,6 +233,7 @@ const startWhisperProcess = async (cfg) => {
 };
 
 const stopWhisperProcess = async () => {
+  if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
   clearJlistCache();
   const before = await getAppStatusStrict(WHISPER_APP);
   if (!before) {
@@ -432,6 +435,7 @@ const drainModelProvisioning = async () => {
 };
 
 const reconcileVoice = async (cfg, { allowSetup = true } = {}) => {
+  if (!usesInstallSidecars()) return { skipped: 'isolated', reason: ISOLATED_SIDECARS_REASON };
   // Disabled voice or a retired-engine boot can supersede a pending pass.
   pendingModelConfig = null;
   if (!cfg.enabled || !cfg.realtime?.enabled) {

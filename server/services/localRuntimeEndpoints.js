@@ -5,6 +5,7 @@
  * disk; nothing here generates, so it is safe on page load.
  */
 
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
 import { listSlotstreamCachedModels } from '../lib/slotstreamModels.js';
 import { collapseSplashModelAliases, SPLASH_MODEL } from '../lib/splashRuntime.js';
@@ -13,6 +14,7 @@ import {
   LOCAL_RUNTIMES,
   MANAGED_ASSESSMENT_BACKENDS,
   isEndpointRuntime,
+  isInstallSidecarRuntime,
   localRuntimeKind,
 } from '../lib/localProviderRuntime.js';
 import { getSettings } from './settings.js';
@@ -28,6 +30,7 @@ import { listManagedBackendModels } from './localLlm.js';
  * off the shipped default port, so ask the manager rather than probing a stale default.
  */
 export async function runtimeEndpoint(runtime) {
+  if (isInstallSidecarRuntime(runtime) && !usesInstallSidecars()) return null;
   // Endpoint-only accessors: the `get*Status` calls pay for a network probe and a pm2 logs subprocess.
   // Performance page load only to learn a port number.
   const resolver = { llama: getLlamaServerEndpoint, mtplx: getMtplxServerEndpoint, slotstream: getSlotstreamServerEndpoint }[runtime];
@@ -105,6 +108,9 @@ export async function listRuntimeModels(runtime, { durable = true, respectDisabl
     return result;
   }
 
+  if (isInstallSidecarRuntime(runtime) && !usesInstallSidecars()) {
+    return { models: null, error: ISOLATED_SIDECARS_REASON, offline: true, inactive: true };
+  }
   const endpoint = await runtimeEndpoint(runtime);
   if (!endpoint) return { models: null, error: 'no endpoint is configured for this runtime', offline: true, inactive: true };
 

@@ -177,6 +177,16 @@ node scripts/ensure-deps.js
 node scripts/pm2-cli.js restart portos-cos
 ```
 
+### Running a Worktree Server on a Spare Port
+
+Start the worktree API with a spare `PORT` and bind to loopback with
+`HOST=127.0.0.1`. Its status endpoints report the install's sidecars as
+unavailable by default, and CoS task dispatch requires a runner. Set
+`COS_RUNNER_URL` or a browser CDP override to point at a deliberately chosen
+private helper. Use `PORTOS_SHARED_SIDECARS=1` only when the worktree should
+share the live install's runner, browser, and managed speech and model
+processes. See [Port Allocation Guide](./PORTS.md).
+
 ### Worktree Tests Load Stale Workspace Packages
 
 If a managed repository uses npm workspaces and a worktree loads packages from

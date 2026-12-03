@@ -1,5 +1,6 @@
 // Realtime (speech-to-speech) Voice runtime: finds a local Sophon-Realtime Mac install and runs the PortOS sidecar
 // (scripts/ml/sophon/portos_sophon.py) on demand, one process at a time, stopping it after a quiet period.
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../../lib/runtimeEnv.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -89,6 +90,7 @@ const stopCurrent = (reason = 'stop') => {
  * @returns {Promise<{ url: string, token: string }>}
  */
 export const ensureRealtimeSidecar = async (realtime = {}, { persona = '', timezone = 'UTC', launch = spawn } = {}) => {
+  if (!usesInstallSidecars()) throw realtimeError(ISOLATED_SIDECARS_REASON, 503);
   const install = describeInstall(realtime);
   if (!install.installed) {
     const missing = Object.entries(install.parts).filter(([, ok]) => !ok).map(([part]) => part).join(', ');
@@ -161,7 +163,7 @@ export const scheduleRealtimeIdleStop = (ms = IDLE_STOP_MS) => {
   current.idleTimer.unref?.();
 };
 
-export const stopRealtimeSidecar = (reason = 'shutdown') => stopCurrent(reason);
+export const stopRealtimeSidecar = (reason = 'shutdown') => usesInstallSidecars() ? stopCurrent(reason) : Promise.resolve();
 
 export const realtimeStatus = (realtime = {}) => {
   const install = describeInstall(realtime);
@@ -172,5 +174,6 @@ export const realtimeStatus = (realtime = {}) => {
     app: scrubHomePath(install.app),
     models: scrubHomePath(install.models),
     running: Boolean(current),
+    ...(!usesInstallSidecars() && { available: false, reason: ISOLATED_SIDECARS_REASON }),
   };
 };

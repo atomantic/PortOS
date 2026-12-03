@@ -1,3 +1,4 @@
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { createHash } from 'node:crypto';
 import { realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -85,6 +86,7 @@ function createBrowserUpdateReader({
     return [info.dev, info.ino, info.size, info.mtimeMs];
   }));
   return async ({ includePublished = true, includeProof = false } = {}) => {
+    if (!usesInstallSidecars()) return { state: 'unavailable', reason: ISOLATED_SIDECARS_REASON };
     if (platform !== 'darwin') return { state: 'unsupported', reason: 'platform' };
     try {
       const [config, process] = await Promise.all([readConfig({ strict: true }), readProcess()]);

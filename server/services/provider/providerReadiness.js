@@ -19,7 +19,8 @@ import { invalidateModelObservation } from '../modelObservation.js';
  */
 
 import { collapseSplashModelAliases, SPLASH_INKLING_ALIAS, SPLASH_MODEL } from '../../lib/splashRuntime.js';
-import { localRuntimeForProvider } from '../../lib/localProviderRuntime.js';
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../../lib/runtimeEnv.js';
+import { isInstallSidecarRuntime, localRuntimeForProvider } from '../../lib/localProviderRuntime.js';
 import { expandPageToken, getNavPageForPath } from '../../lib/navManifest.js';
 import { bareLocalModelId } from '../../lib/provider/providerModels.js';
 import { probeOpenAiModelsCached, resetOpenAiModelsProbeCache } from '../../lib/openAiModelsProbeCache.js';
@@ -326,10 +327,13 @@ export async function getProviderReadiness(provider, deps = {}) {
 
   // The wrapper's own key: a vLLM container behind `VLLM_API_KEY` 401s an unauthenticated `/v1/models`, which
     // would leave the model check permanently unknown on a healthy stack.
-  const result = await probe(runtime.endpoint, provider?.apiKey || '');
+  const isolated = isInstallSidecarRuntime(runtime.kind) && !usesInstallSidecars();
+  const result = isolated
+    ? { reachable: false, models: null, contextWindows: null, error: ISOLATED_SIDECARS_REASON }
+    : await probe(runtime.endpoint, provider?.apiKey || '');
   // A daemon that answers is installed, whatever PATH says — Ollama's macOS app
   // and LM Studio both serve without putting a CLI on PortOS's PATH.
-  const installation = await readInstallation(runtime.kind);
+  const installation = isolated ? null : await readInstallation(runtime.kind);
   const installed = Boolean(installation) || result.reachable;
 
   // Only worth asking when the daemon is installed and NOT answering: a running server's `/v1/models` is the
@@ -340,7 +344,7 @@ export async function getProviderReadiness(provider, deps = {}) {
 
   // Resolved BEFORE the checks so each unmet one can point at the button that
   // fixes it rather than at a setup doc.
-  const blockedReason = result.reachable ? null : await runtimeSetupBlockedReason(runtime);
+  const blockedReason = isolated ? ISOLATED_SIDECARS_REASON : result.reachable ? null : await runtimeSetupBlockedReason(runtime);
   const setup = describeRuntimeSetup(runtime.kind, { installed, running: result.reachable, weights, blockedReason });
   const standby = runtime.standbyWhenStopped === true
     && installed

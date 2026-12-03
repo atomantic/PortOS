@@ -156,6 +156,8 @@ export const ASSESSABLE_RUNTIMES = Object.freeze(['ollama', 'lmstudio', 'llama',
 export const MANAGED_ASSESSMENT_BACKENDS = Object.freeze(['ollama', 'lmstudio']);
 
 /** True for an assessable runtime reached as a bare OpenAI-compatible endpoint. */
+export const isInstallSidecarRuntime = (id) => ['llama', 'slotstream', 'splash', 'mkserve'].includes(id);
+
 export const isEndpointRuntime = (id) =>
   ASSESSABLE_RUNTIMES.includes(id) && !MANAGED_ASSESSMENT_BACKENDS.includes(id);
 

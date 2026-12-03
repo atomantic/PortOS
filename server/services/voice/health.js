@@ -1,3 +1,4 @@
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../../lib/runtimeEnv.js';
 import { invalidateModelObservation } from '../modelObservation.js';
 // Voice stack health checks — whisper.cpp + LLM provider + (when active) Piper.
 
@@ -6,6 +7,8 @@ import { join } from 'path';
 import { getVoiceConfig, expandPath, voiceHome, PIPER_BIN_NAME } from './config.js';
 import { which } from './bootstrap.js';
 import { resolveLlmEndpoint, authHeaders } from './llm.js';
+import { PORTS } from '../../lib/ports.js';
+import { localEndpointPort } from '../../lib/localEndpoint.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { checkSetup as checkFaceTimeSetup, blockingSetupFailure } from './facetimeBridge.js';
 import { isInstanceFeatureEnabled } from '../instanceFeatures.js';
@@ -37,7 +40,8 @@ export const checkAll = async (cfg) => {
   const llmProvider = voice.llm?.provider || 'lmstudio';
   // Provider is part of the cache key so switching the voice LLM provider in
   // Settings re-probes the new endpoint instead of serving the stale badge.
-  const cacheKey = `${sttEngine}|${voice.tts.engine}|${voice.stt.endpoint}|${llmProvider}`;
+  const isolated = !usesInstallSidecars();
+  const cacheKey = `${isolated}|${sttEngine}|${voice.tts.engine}|${voice.stt.endpoint}|${llmProvider}`;
   if (cache && cache.key === cacheKey && Date.now() - cache.ts < CACHE_TTL_MS) {
     return cache.value;
   }
@@ -46,9 +50,11 @@ export const checkAll = async (cfg) => {
   // (with apiKey when the provider needs auth) so the badge reflects whichever
   // provider drives voice, not just LM Studio.
   const { apiBase, apiKey } = await resolveLlmEndpoint(llmProvider);
-  const probes = [probe(`${apiBase}/models`, authHeaders(apiKey))];
+  const unavailable = { ok: false, state: 'unavailable', error: ISOLATED_SIDECARS_REASON };
+  const usesManagedModelPort = [PORTS.LLAMA_SERVER, PORTS.SLOTSTREAM, PORTS.SPLASH, PORTS.MKSERVE].includes(Number(localEndpointPort(apiBase)));
+  const probes = [isolated && usesManagedModelPort ? unavailable : probe(`${apiBase}/models`, authHeaders(apiKey))];
   const labels = ['llm'];
-  if (sttEngine === 'whisper') {
+  if (sttEngine === 'whisper' && !isolated) {
     probes.unshift(probe(voice.stt.endpoint));
     labels.unshift('whisper');
   }
@@ -68,6 +74,7 @@ export const checkAll = async (cfg) => {
       : { ok: false, state: !hasBin ? 'no binary' : (voiceAsset.state === 'incomplete' ? 'voice incomplete' : 'voice missing') };
   }
 
+  if (isolated) out.whisper = unavailable;
   if (sttEngine === 'web-speech') {
     out['web-speech'] = { ok: true, state: 'browser-native' };
   }

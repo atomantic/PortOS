@@ -126,10 +126,10 @@ router.get('/realtime/status', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const { realtimeStatus } = await import('../services/voice/realtimeRuntime.js');
   const cfg = await getVoiceConfig();
-  const { home, size, parts, installed, running } = realtimeStatus(cfg.realtime);
+  const { home, size, parts, installed, running, available, reason } = realtimeStatus(cfg.realtime);
   const { realtimeInstallStatus } = await import('../services/voice/realtimeInstall.js');
   res.set('Cache-Control', 'no-store').json({ enabled: cfg.realtime?.enabled === true, voiceEnabled: cfg.enabled === true,
-    home, size, parts, installed, running, install: realtimeInstallStatus(cfg.realtime) });
+    home, size, parts, installed, running, available, reason, install: realtimeInstallStatus(cfg.realtime) });
 }));
 
 router.post('/realtime/install', asyncHandler(async (req, res) => {

@@ -1,10 +1,12 @@
 /** Combines Splash readiness on the default loopback endpoint with PortOS process ownership. */
 
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { SPLASH_MODEL, SPLASH_ORIGIN } from '../lib/splashRuntime.js';
 import { probeSplashEndpoint, SPLASH_UNSUPPORTED_REASON, supportsManagedSplash } from './splashManagedRuntime.js';
 import { getSplashManagedState } from './splashServerManager.js';
 
 export async function getSplashRuntimeStatus({ includeLogs = true, ...host } = {}) {
+  if (!usesInstallSidecars()) return { supported: false, endpoint: null, recentLogs: [], state: 'unavailable', reason: ISOLATED_SIDECARS_REASON };
   const supported = await supportsManagedSplash(host);
   const base = { supported, endpoint: `${SPLASH_ORIGIN}/v1` };
   if (!supported) return { ...base, recentLogs: [], state: 'unsupported', reason: SPLASH_UNSUPPORTED_REASON };

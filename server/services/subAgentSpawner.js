@@ -1,3 +1,4 @@
+import { canUseCosRunner } from '../lib/runtimeEnv.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { maintenance, isMaintenanceHold } from '../lib/maintenanceAdmission.js';
 import { isHostShuttingDown } from '../lib/hostShutdown.js';
@@ -236,7 +237,9 @@ async function runInitSpawner() {
     // mode for its lifetime (every agent a child of `portos-server`, dying with it). The socket reconnects forever
     // with capped backoff, so it is the standing authority on whether the runner is there.
   setUseRunner(await isRunnerAvailable());
-  console.log(`🤖 Sub-agent spawner initialized (${useRunner ? 'using CoS Runner' : 'direct mode — CoS Runner not up yet'})`);
+  if (canUseCosRunner()) {
+    console.log(`🤖 Sub-agent spawner initialized (${useRunner ? 'using CoS Runner' : 'direct mode — CoS Runner not up yet'})`);
+  }
 
   initCosRunnerConnection();
 

@@ -15,6 +15,7 @@
  * a PortOS-managed Ollama, so that port is refused.
  */
 
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { randomUUID } from 'crypto';
 import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm } from 'fs/promises';
 import { tmpdir } from 'os';
@@ -162,7 +163,7 @@ const onDemand = createOnDemandDaemon({
   getRelaunchReadyTimeoutMs: () => relaunchReadyTimeoutMs,
   getRelaunchPollMs: () => relaunchPollMs,
 });
-onDemand.registerIdle();
+if (usesInstallSidecars()) onDemand.registerIdle();
 
 /**
  * Reconstructs the launch config from PM2 process args when PortOS restarted
@@ -194,6 +195,7 @@ export const resolveSlotstreamBinary = () =>
   findCommandOnPath('slotstream') || findCommandOnPath(join(slotstreamBinDir(), 'slotstream'));
 
 export async function getSlotstreamServerEndpoint() {
+  if (!usesInstallSidecars()) return null;
   if (!currentConfig) {
     await daemon.readLaunch();
   }
@@ -204,6 +206,10 @@ export async function getSlotstreamServerEndpoint() {
  * Current Slotstream state: binary, process, endpoint, memory plan, cache, logs.
  */
 export async function getSlotstreamServerStatus({ includeLogs } = {}) {
+  if (!usesInstallSidecars()) return {
+    state: 'unavailable', reason: ISOLATED_SIDECARS_REASON, supported: false, installed: false,
+    running: false, managed: false, endpoint: null, config: null, recentLogs: [],
+  };
   const binaryPath = resolveSlotstreamBinary();
   const installed = Boolean(binaryPath);
   const supported = installed || isAppleSilicon();
@@ -322,6 +328,7 @@ async function installPinnedSlotstream({ onProgress = () => {} } = {}) {
  * Share the wake/start slot so an inference request cannot launch it midway.
  */
 export async function uninstallSlotstream() {
+  if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
   return changeSlotstreamInstallation(() => onDemand.runStart(async () => {
     const binary = await slotstreamInstallFile();
     if (!binary) {
@@ -376,6 +383,7 @@ export const startSlotstreamServer = (options = {}) => onDemand.runStart(() => l
  * checkpoint cannot disappear between model selection and launch.
  */
 export const withUnusedSlotstreamCheckpoint = ({ model, modelDir, cacheDir, linked }, remove) => onDemand.runStart(async () => {
+  if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
   const inUse = () => new ServerError('Stop Slotstream before removing a checkpoint it may be serving.', {
     status: 409, code: 'SLOTSTREAM_CHECKPOINT_IN_USE',
   });
@@ -423,6 +431,7 @@ export const withUnusedSlotstreamCheckpoint = ({ model, modelDir, cacheDir, link
  * @param {{port?: number, model?: string, memoryGb?: number, waitMs?: number, onProgress?: (line: string) => void}} options
  */
 async function launchSlotstreamServer(options = {}) {
+  if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
   const { port: requestedPort, model: requestedModel = null, memoryGb = null, waitMs, onProgress = () => {} } = options;
   const port = resolveStartPort(requestedPort ?? DEFAULT_PORT);
   const emit = (line) => { appendLog(line); onProgress(line); };
@@ -485,6 +494,7 @@ async function launchSlotstreamServer(options = {}) {
 
 /** Stop the managed Slotstream process. */
 export async function stopSlotstreamServer() {
+  if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
   return daemon.stop({ label: 'Slotstream' });
 }
 
@@ -529,7 +539,9 @@ async function savedLaunchConfig() {
 export const markSlotstreamUsed = () => onDemand.markUsed();
 
 /** Wait for a just-started server to answer (stops early when PM2 reports it dead); `{ready, reason}`. */
-export const waitForSlotstreamReady = (endpoint) => onDemand.waitForReady(endpoint);
+export const waitForSlotstreamReady = (endpoint) => usesInstallSidecars()
+  ? onDemand.waitForReady(endpoint)
+  : Promise.resolve({ ready: false, reason: ISOLATED_SIDECARS_REASON });
 
 /**
  * Bring Slotstream up if the idle reaper (or the user) stopped it. See
@@ -539,7 +551,9 @@ export const waitForSlotstreamReady = (endpoint) => onDemand.waitForReady(endpoi
  *
  * @returns {Promise<{ready: boolean, reason: string|null}>}
  */
-export const ensureSlotstreamRunning = () => onDemand.ensureRunning();
+export const ensureSlotstreamRunning = () => usesInstallSidecars()
+  ? onDemand.ensureRunning()
+  : Promise.resolve({ ready: false, reason: ISOLATED_SIDECARS_REASON });
 
 export function isSlotstreamProvider(provider) {
   if (!provider || !['api', 'cli', 'tui'].includes(provider.type)) return false;

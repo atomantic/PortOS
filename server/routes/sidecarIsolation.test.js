@@ -1,0 +1,172 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import express from '../lib/http/index.js';
+import { errorMiddleware } from '../lib/errorHandler.js';
+import { closeLoopbackServer, startLoopbackServer } from '../lib/testHelper.js';
+import { ISOLATED_SIDECARS_REASON, RUNNER_ISOLATED_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
+import { cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';
+import { initCosRunnerConnection, getRunnerHealth, isRunnerAvailable, spawnAgentViaRunner } from '../services/cos/cosRunnerClient.js';
+import { getProviderReadiness } from '../services/provider/providerReadiness.js';
+import { spawnAgentForTask } from '../services/agent/agentLifecycle.js';
+import { checkPortosBrowserReady } from '../services/imageGen/geminiWebDriver.js';
+import browserRoutes from './browser.js';
+import jevRoutes from './localLlm/jevRoutes.js';
+import localLlmRuntimeRoutes from './localLlmRuntimes.js';
+import voiceRoutes from './voice.js';
+
+const fake = vi.hoisted(() => ({
+  fetch: vi.fn(),
+  connect: vi.fn(),
+  pm2: vi.fn(),
+  spawn: vi.fn(),
+  updateTask: vi.fn(async () => null),
+}));
+
+vi.mock('../lib/paths.js', async (importOriginal) => {
+  const { lazyTempDataRoot, makePathsProxy } = await import('../lib/mockPathsDataRoot.js');
+  return makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-sidecar-isolation-') });
+});
+vi.mock('../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: fake.fetch }));
+vi.mock('../lib/realtime/nodeClient.js', () => ({ io: fake.connect }));
+vi.mock('../lib/childProcess.js', async (importOriginal) => ({ ...await importOriginal(), spawn: fake.spawn }));
+vi.mock('../services/pm2.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  listProcessesStrict: fake.pm2,
+  getAppStatusStrict: fake.pm2,
+  execPm2: fake.pm2,
+}));
+vi.mock('../services/cos/cosTaskStore.js', async (importOriginal) => ({ ...await importOriginal(), updateTask: fake.updateTask }));
+vi.mock('../services/voice/llm.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  resolveLlmEndpoint: async () => ({ apiBase: 'http://127.0.0.1:5568/v1' }),
+}));
+
+const routeApp = () => {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/browser', browserRoutes);
+  app.use('/api/local-llm', jevRoutes, localLlmRuntimeRoutes);
+  app.use('/api/voice', voiceRoutes);
+  app.use(errorMiddleware);
+  return app;
+};
+
+const realFetch = globalThis.fetch;
+let server;
+let origin;
+const get = async (path) => {
+  const response = await fetch(origin + path, { headers: { Connection: 'close' }, signal: AbortSignal.timeout(3000) })
+    .catch((cause) => { throw new Error(`Could not read ${path}`, { cause }); });
+  return { status: response.status, body: await response.json() };
+};
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  vi.stubEnv('PORT', '55559');
+  vi.stubEnv('PORTOS_SMOKE_BOOT', undefined);
+  vi.stubEnv('PORTOS_SHARED_SIDECARS', undefined);
+  vi.stubEnv('COS_RUNNER_URL', undefined);
+  vi.stubEnv('CDP_HOST', undefined);
+  vi.stubEnv('CDP_PORT', undefined);
+  server = await startLoopbackServer(routeApp());
+  origin = `http://127.0.0.1:${server.address().port}`;
+  vi.stubGlobal('fetch', (url, options) => new URL(url).origin === origin ? realFetch(url, options) : fake.fetch(url, options));
+  fake.connect.mockImplementation(() => ({ on: vi.fn() }));
+});
+
+afterEach(async () => {
+  server?.closeAllConnections();
+  if (server) await closeLoopbackServer(server);
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+afterAll(cleanupTempDataRoots);
+
+describe('install sidecar isolation', () => {
+  it.each([undefined, '1'])('keeps boot runner and every status endpoint off shared sidecars (smoke=%s)', async (smoke) => {
+    vi.stubEnv('PORTOS_SMOKE_BOOT', smoke);
+    initCosRunnerConnection();
+    expect(await isRunnerAvailable()).toBe(false);
+    expect(await getRunnerHealth()).toMatchObject({ available: false, error: RUNNER_ISOLATED_REASON });
+
+    const statuses = await Promise.all([
+      get('/api/browser/health'),
+      get('/api/local-llm/jev/status'),
+      get('/api/local-llm/llama-server/status'),
+      get('/api/local-llm/slotstream/status'),
+      get('/api/local-llm/splash/status'),
+      get('/api/local-llm/mkserve/status'),
+      get('/api/voice/realtime/status'),
+      get('/api/voice/status'),
+    ]);
+    for (const status of statuses) {
+      expect(status.status).toBe(200);
+      expect(JSON.stringify(status.body)).toContain(ISOLATED_SIDECARS_REASON);
+    }
+    expect(await checkPortosBrowserReady()).toEqual({ ok: false, reason: ISOLATED_SIDECARS_REASON });
+    const readiness = await getProviderReadiness({ id: 'mkserve', type: 'api', endpoint: 'http://127.0.0.1:8002/v1' }, { probe: fake.fetch });
+    expect(readiness).toMatchObject({ ready: false, setup: { blockedReason: ISOLATED_SIDECARS_REASON } });
+    expect(fake.connect).not.toHaveBeenCalled();
+    expect(fake.fetch).not.toHaveBeenCalled();
+    expect(fake.pm2).not.toHaveBeenCalled();
+    expect(fake.spawn).not.toHaveBeenCalled();
+  });
+
+  it('refuses agent dispatch before process launch', async () => {
+    await expect(spawnAgentViaRunner({ agentId: 'agent-isolation' })).rejects.toThrow(RUNNER_ISOLATED_REASON);
+    await expect(spawnAgentForTask({ id: 'task-isolation', taskType: 'user' })).resolves.toBeNull();
+    expect(fake.updateTask).toHaveBeenCalledWith('task-isolation', expect.objectContaining({
+      status: 'blocked', metadata: expect.objectContaining({ blockedReason: RUNNER_ISOLATED_REASON }),
+    }), 'user');
+    expect(fake.spawn).not.toHaveBeenCalled();
+    expect(fake.fetch).not.toHaveBeenCalled();
+  });
+
+  it('honors explicit runner and CDP endpoints without contacting defaults', async () => {
+    vi.stubEnv('PORTOS_SHARED_SIDECARS', '0');
+    vi.stubEnv('COS_RUNNER_URL', 'http://127.0.0.1:15558');
+    vi.stubEnv('CDP_PORT', '15556');
+    fake.fetch.mockImplementation(async () => new Response(JSON.stringify({ webSocketDebuggerUrl: 'ws://127.0.0.1:15556' })));
+
+    initCosRunnerConnection();
+    expect(await isRunnerAvailable()).toBe(true);
+    expect(fake.connect).toHaveBeenCalledWith('http://127.0.0.1:15558', expect.anything());
+    const browser = await get('/api/browser/health');
+    expect(browser.body).toMatchObject({ connected: true, cdpPort: 15556 });
+    expect(await checkPortosBrowserReady()).toEqual({ ok: true });
+    expect(fake.fetch.mock.calls.map(([url]) => url)).toEqual([
+      'http://127.0.0.1:15558/health',
+      'http://127.0.0.1:15556/json/version',
+      'http://127.0.0.1:15556/json/version',
+    ]);
+  });
+
+  it.each([
+    ['5555', undefined], ['55559', '1'],
+  ])('uses the default endpoints with PORT=%s and sharing=%s', async (port, override) => {
+    vi.stubEnv('PORT', port);
+    vi.stubEnv('PORTOS_SHARED_SIDECARS', override);
+    fake.fetch.mockImplementation(async () => new Response(JSON.stringify({ status: 'healthy' })));
+
+    expect(await isRunnerAvailable()).toBe(true);
+    expect((await get('/api/browser/health')).body).toMatchObject({ connected: true });
+    expect(fake.fetch.mock.calls.map(([url]) => url)).toEqual([
+      'http://localhost:5558/health', 'http://127.0.0.1:5557/health',
+    ]);
+  });
+
+  it.each([
+    [undefined, undefined, undefined, true],
+    ['5555', undefined, undefined, true],
+    ['5555', '1', undefined, false],
+    ['5555', undefined, '0', false],
+    ['55559', undefined, '1', true],
+    ['55559', '1', '1', true],
+    ['0', undefined, undefined, false],
+  ])('selects install sidecars for PORT=%s smoke=%s override=%s: %s', (port, smoke, override, use) => {
+    vi.stubEnv('PORT', port);
+    vi.stubEnv('PORTOS_SMOKE_BOOT', smoke);
+    vi.stubEnv('PORTOS_SHARED_SIDECARS', override);
+    expect(usesInstallSidecars()).toBe(use);
+  });
+});

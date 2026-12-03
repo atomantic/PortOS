@@ -6,6 +6,7 @@
  * managed as an optional PM2 process (`portos-llama-server`).
  */
 
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { stat } from 'fs/promises';
 import { execFile } from '../lib/childProcess.js';
 import { safeChildProcessOptions } from '../lib/processEnv.js';
@@ -283,6 +284,7 @@ const exitTail = createPm2ExitTail({ appName: LLAMA_APP, execPm2: (...a) => exec
  * default.
  */
 export async function getLlamaServerEndpoint() {
+  if (!usesInstallSidecars()) return null;
   // Reconstructs `currentConfig` from PM2's args as a side effect when PortOS
   // restarted under a still-running daemon — see `readLlamaServerLaunch`.
   if (!llamaLaunchState.currentConfig) await readLlamaServerLaunch();
@@ -293,6 +295,10 @@ export async function getLlamaServerEndpoint() {
  * Returns current status of llama-server (binary availability, running state, config, logs).
  */
 export async function getLlamaServerStatus({ includeLogs } = {}) {
+  if (!usesInstallSidecars()) return {
+    state: 'unavailable', reason: ISOLATED_SIDECARS_REASON, installed: false, running: false,
+    online: false, managed: false, endpoint: null, config: null, recentLogs: [],
+  };
   const binaryPath = resolveLlamaServerBinary();
   const installed = Boolean(binaryPath);
   const plan = getLlamaServerInstallPlan();
@@ -543,6 +549,7 @@ function logLaunchResolution(r, args) {
  * Starts llama-server with the specified model and options under PM2.
  */
 export async function startLlamaServerUnlocked(options = {}) {
+  if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
   const binaryPath = resolveLlamaServerBinary();
   const endpoint = await assertLaunchable(binaryPath, normalizeLaunchOptions(options));
   const resolved = await resolveLaunch(options, binaryPath);
@@ -577,6 +584,7 @@ export async function startLlamaServerUnlocked(options = {}) {
 
 /** Stops the managed llama-server process. */
 export async function stopLlamaServer() {
+  if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
   return daemon.stop({
     label: 'llama-server',
     onStopped: () => {
@@ -603,7 +611,9 @@ export const waitForPortRelease = daemon.waitForPortRelease;
  *
  * @returns {Promise<{ready: boolean, reason: string|null}>}
  */
-const waitForEndpoint = (endpoint) => waitForDaemonReady({
+const waitForEndpoint = (endpoint) => !usesInstallSidecars()
+  ? Promise.resolve({ ready: false, reason: ISOLATED_SIDECARS_REASON })
+  : waitForDaemonReady({
   endpoint,
   label: 'llama-server',
   probe: probeEndpoint,
@@ -635,6 +645,7 @@ export const waitForLlamaServerReady = waitForEndpoint;
  * @returns {Promise<{managed: boolean, config: object|null, readFailed: boolean}>}
  */
 export async function readLlamaServerLaunch() {
+  if (!usesInstallSidecars()) return { managed: false, config: null, readFailed: false };
   return daemon.readLaunch();
 }
 
