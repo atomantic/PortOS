@@ -12,17 +12,19 @@ vi.mock('./buckets.js', () => ({
   ERR_NOT_FOUND: 'SHARING_BUCKET_NOT_FOUND',
   ensureBucketLayout: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock('./manifest.js', () => ({ isManifestPruning: vi.fn(), pruneBucketManifests: vi.fn() }));
+vi.mock('./manifest.js', () => ({ isManifestPruning: vi.fn(), pruneBucketManifests: vi.fn(), removeBucketCursor: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('./importerInbox.js', () => ({ removeBucketInbox: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: vi.fn() }));
-vi.mock('./subscriptions.js', () => ({ reconcileSubscriptionsOnBoot: vi.fn() }));
+vi.mock('./subscriptions.js', () => ({ reconcileSubscriptionsOnBoot: vi.fn(), unsubscribeAllForBucket: vi.fn().mockResolvedValue({ removed: [] }) }));
 
 import { unreadableStoreError } from '../../lib/jsonIo.js';
 import { watchPaths as watch } from '../../lib/fsWatcher.js';
 import { processBacklog, processManifest, handleUnshare, sharingEvents } from './importer.js';
 import { deleteBucket, getBucket, listBuckets, ensureBucketLayout } from './buckets.js';
-import { isManifestPruning, pruneBucketManifests } from './manifest.js';
+import { isManifestPruning, pruneBucketManifests, removeBucketCursor } from './manifest.js';
+import { removeBucketInbox } from './importerInbox.js';
 import { getInstanceId } from '../instanceIdentity.js';
-import { reconcileSubscriptionsOnBoot } from './subscriptions.js';
+import { reconcileSubscriptionsOnBoot, unsubscribeAllForBucket } from './subscriptions.js';
 
 let shutdown;
 function deferred() {
@@ -157,6 +159,14 @@ it.each(['detachWatcher', 'unregisterWatchedBucket', 'shutdownAllWatchers', 'qui
     if (stop === 'unregisterWatchedBucket') expect(deleteBucket).toHaveBeenCalledExactlyOnceWith('bucket-example');
   },
 );
+
+it('unregisterWatchedBucket drops the bucket subscriptions and its inbox and cursor state', async () => {
+  const service = await loadWatcher();
+  await service.unregisterWatchedBucket('bucket-example');
+  expect(unsubscribeAllForBucket).toHaveBeenCalledExactlyOnceWith('bucket-example');
+  expect(removeBucketInbox).toHaveBeenCalledExactlyOnceWith('bucket-example');
+  expect(removeBucketCursor).toHaveBeenCalledExactlyOnceWith('bucket-example');
+});
 
 it('retries immediately after a native watcher error and replaces the failed handle', async () => {
   vi.useFakeTimers();

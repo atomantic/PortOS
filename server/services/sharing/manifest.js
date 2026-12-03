@@ -16,7 +16,7 @@
 
 import { randomUUID } from 'crypto';
 import { join } from 'path';
-import { readdir, rename } from 'fs/promises';
+import { readdir, rename, unlink } from 'fs/promises';
 import { PATHS, atomicWrite, readJSONFile, ensureDir } from '../../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { isPlainObject } from '../../lib/objects.js';
@@ -69,6 +69,13 @@ export async function readCursor(bucketId) {
 export async function writeCursor(bucketId, cursor) {
   await ensureDir(join(PATHS.data, 'sharing', 'cursors'));
   await atomicWrite(cursorPath(bucketId), cursor);
+}
+
+/** Delete a bucket's cursor file once the bucket itself is gone. Missing file is fine. */
+export function removeBucketCursor(bucketId) {
+  return queueCursorWrite(bucketId, () => unlink(cursorPath(bucketId)).catch((err) => {
+    if (err.code !== 'ENOENT') throw err;
+  }));
 }
 
 /**

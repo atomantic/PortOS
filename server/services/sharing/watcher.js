@@ -16,8 +16,9 @@
 import { join, basename, sep } from 'path';
 import { processManifest, processBacklog, handleUnshare, sharingEvents } from './importer.js';
 import { deleteBucket, getBucket, listBuckets, ensureBucketLayout, ERR_NOT_FOUND } from './buckets.js';
-import { isManifestPruning, pruneBucketManifests } from './manifest.js';
-import { reconcileSubscriptionsOnBoot } from './subscriptions.js';
+import { isManifestPruning, pruneBucketManifests, removeBucketCursor } from './manifest.js';
+import { reconcileSubscriptionsOnBoot, unsubscribeAllForBucket } from './subscriptions.js';
+import { removeBucketInbox } from './importerInbox.js';
 import { getInstanceId } from '../instanceIdentity.js';
 import { schedule, cancel } from '../eventScheduler.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
@@ -269,6 +270,9 @@ export function unregisterWatchedBucket(bucketId) {
   return queueLifecycle(async () => {
     await detachWatcherNow(bucketId);
     const removed = await deleteBucket(bucketId);
+    await unsubscribeAllForBucket(bucketId);
+    await removeBucketInbox(bucketId);
+    await removeBucketCursor(bucketId);
     watcherStates.delete(bucketId);
     return removed;
   });
