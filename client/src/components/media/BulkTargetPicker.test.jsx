@@ -3,7 +3,7 @@ import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import BulkTargetPicker from './BulkTargetPicker.jsx';
 
 vi.mock('../../services/apiImageVideo.js', () => ({
-  listMediaCollections: vi.fn(),
+  listMediaCollectionSummaries: vi.fn(),
   createMediaCollection: vi.fn(),
 }));
 
@@ -56,10 +56,10 @@ describe('BulkTargetPicker', () => {
         excludeId="col-1"
         title="Move to…"
         collections={[
-          { id: 'col-1', name: 'Current', items: [] },
-          { id: 'col-2', name: 'Landscapes', items: [{ kind: 'image', ref: 'a.jpg' }] },
-          { id: 'col-3', name: 'Universe: architecture', source: 'auto', items: [] },
-          { id: 'col-4', name: 'Music video: City Lights', source: 'auto', items: [] },
+          { id: 'col-1', name: 'Current', itemCount: 0 },
+          { id: 'col-2', name: 'Landscapes', itemCount: 1 },
+          { id: 'col-3', name: 'Universe: architecture', source: 'auto', itemCount: 0 },
+          { id: 'col-4', name: 'Music video: City Lights', source: 'auto', itemCount: 0 },
         ]}
         onPick={onPick}
         onClose={vi.fn()}

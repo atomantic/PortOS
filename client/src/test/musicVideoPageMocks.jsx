@@ -313,7 +313,7 @@ vi.mock('../components/songs/useMidiNotes.js', () => ({
   default: () => ({ status: 'idle', data: null, error: null, reload: vi.fn() }),
 }));
 vi.mock('../services/apiImageVideo.js', () => ({
-  listMediaCollections: vi.fn(async () => []),
+  listMediaCollectionSummaries: vi.fn(async () => []),
   createMediaCollection: vi.fn(),
   listImageModels: vi.fn(async () => []),
   generateVideo: sharedMedia.generateVideo,

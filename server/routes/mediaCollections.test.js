@@ -234,3 +234,31 @@ describe('mediaCollections routes — GET / pagination', () => {
     expect(res.body.code).toBe('VALIDATION_ERROR');
   });
 });
+
+describe('mediaCollections routes — GET /?view=summary', () => {
+  it('returns rows without items, with counts and a server-side hasMember', async () => {
+    const withMember = await create('Summary has it');
+    const without = await create('Summary lacks it');
+    await api('post', `/${withMember.id}/items`, { kind: 'image', ref: 'summary-a.png' });
+    await api('post', `/${withMember.id}/items`, { kind: 'video', ref: 'summary-vid' });
+    await api('post', `/${without.id}/items`, { kind: 'image', ref: 'summary-b.png' });
+
+    const res = await api('get', '?view=summary&member=image:summary-a.png');
+    expect(res.status).toBe(200);
+    expect(res.body.every((c) => !('items' in c))).toBe(true);
+    const row = res.body.find((c) => c.id === withMember.id);
+    expect(row).toMatchObject({ name: 'Summary has it', itemCount: 2, counts: { image: 1, video: 1 }, hasMember: true });
+    expect(res.body.find((c) => c.id === without.id)).toMatchObject({ itemCount: 1, hasMember: false });
+
+    const noMember = await api('get', '?view=summary');
+    expect(noMember.body.find((c) => c.id === withMember.id)).not.toHaveProperty('hasMember');
+  });
+
+  it('keeps the full form without a view and rejects a malformed member', async () => {
+    const full = await api('get');
+    expect(full.body.some((c) => Array.isArray(c.items))).toBe(true);
+    expect((await api('get', '?view=summary&member=nonsense')).status).toBe(400);
+    expect((await api('get', '?member=image:a.png')).status).toBe(400);
+    expect((await api('get', '?view=bogus')).status).toBe(400);
+  });
+});

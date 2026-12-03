@@ -11,7 +11,7 @@ const api = vi.hoisted(() => ({
   removeMoodBoardItem: vi.fn(),
   // CollectionPickerShell imports these even though the mood-board path injects
   // its own loader/creator — keep them defined so the module resolves.
-  listMediaCollections: vi.fn(async () => []),
+  listMediaCollectionSummaries: vi.fn(async () => []),
   createMediaCollection: vi.fn(),
 }));
 
@@ -22,7 +22,7 @@ vi.mock('../../services/apiMoodBoard.js', () => ({
   removeMoodBoardItem: api.removeMoodBoardItem,
 }));
 vi.mock('../../services/apiImageVideo.js', () => ({
-  listMediaCollections: api.listMediaCollections,
+  listMediaCollectionSummaries: api.listMediaCollectionSummaries,
   createMediaCollection: api.createMediaCollection,
 }));
 vi.mock('../ui/Toast');

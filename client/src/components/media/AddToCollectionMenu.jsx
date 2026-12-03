@@ -3,7 +3,7 @@ import { FolderPlus, Check } from '../icons';
 import toast from '../ui/Toast';
 import CollectionPickerShell from './CollectionPickerShell';
 import CollectionRowLabel from './CollectionRowLabel';
-import { addMediaCollectionItem, removeMediaCollectionItem } from '../../services/apiImageVideo.js';
+import { addMediaCollectionItem, listMediaCollectionSummaries, removeMediaCollectionItem } from '../../services/apiImageVideo.js';
 
 // Self-contained popover button used by MediaCard. The popover is portalled
 // into <body> by CollectionPickerShell with fixed positioning so it escapes
@@ -36,8 +36,11 @@ export default function AddToCollectionMenu({ item, size = 'sm' }) {
     setOpen((prev) => !prev);
   };
 
+  // Summaries with a server-computed `hasMember` for this item: the menu never needs the item lists.
+  const loadItems = useCallback((options) => listMediaCollectionSummaries({ member: itemKey }, options), [itemKey]);
+
   const handleToggleMembership = useCallback(async (collection, updateCollections) => {
-    const inIt = collection.items.some((it) => `${it.kind}:${it.ref}` === itemKey);
+    const inIt = collection.hasMember === true;
     setBusyId(collection.id);
     const updated = inIt
       ? await removeMediaCollectionItem(collection.id, itemKey, { silent: true }).catch((err) => {
@@ -50,12 +53,14 @@ export default function AddToCollectionMenu({ item, size = 'sm' }) {
       });
     setBusyId(null);
     if (!updated) return;
-    updateCollections((prev) => (prev || []).map((c) => (c.id === collection.id ? updated : c)));
+    updateCollections((prev) => (prev || []).map((c) => (c.id === collection.id
+      ? { ...c, hasMember: !inIt, itemCount: updated.items.length }
+      : c)));
     toast.success(inIt ? `Removed from ${collection.name}` : `Added to ${collection.name}`);
   }, [itemKey, itemRef, item.kind]);
 
   const renderItem = (c, { updateCollections }) => {
-    const inIt = c.items.some((it) => `${it.kind}:${it.ref}` === itemKey);
+    const inIt = c.hasMember === true;
     return (
       <button
         type="button"
@@ -80,7 +85,13 @@ export default function AddToCollectionMenu({ item, size = 'sm' }) {
       addError = err;
       return created;
     });
-    addToCollectionsState((prev) => ([...(prev || []), withItem]));
+    addToCollectionsState((prev) => ([...(prev || []), {
+      id: created.id,
+      name: created.name,
+      description: created.description,
+      itemCount: withItem.items?.length ?? 0,
+      hasMember: !addError,
+    }]));
     if (addError) {
       toast.error(`Created "${created.name}" but failed to add: ${addError.message}`);
     } else {
@@ -111,6 +122,7 @@ export default function AddToCollectionMenu({ item, size = 'sm' }) {
         minWidth={180}
         newCollectionPlaceholder="New collection name"
         createTitle="Create and add"
+        loadItems={loadItems}
         renderItem={renderItem}
         onCreated={handleCreated}
       />

@@ -11,13 +11,13 @@ vi.mock('../../hooks/useFilmLookPresets.js', () => ({ default: () => ({ presets:
 vi.mock('./PromptRefineModal', () => ({ default: () => null }));
 vi.mock('./PromptFromMedia', () => ({ PromptFromMediaModal: () => null }));
 const api = vi.hoisted(() => ({
-  listMediaCollections: vi.fn(), createMediaCollection: vi.fn(),
+  listMediaCollectionSummaries: vi.fn(), createMediaCollection: vi.fn(),
   addMediaCollectionItem: vi.fn(), removeMediaCollectionItem: vi.fn(),
   listMoodBoards: vi.fn(), createMoodBoard: vi.fn(),
   addMoodBoardItem: vi.fn(), removeMoodBoardItem: vi.fn(),
 }));
 vi.mock('../../services/apiImageVideo.js', () => ({
-  listMediaCollections: api.listMediaCollections,
+  listMediaCollectionSummaries: api.listMediaCollectionSummaries,
   createMediaCollection: api.createMediaCollection,
   addMediaCollectionItem: api.addMediaCollectionItem,
   removeMediaCollectionItem: api.removeMediaCollectionItem,
@@ -46,7 +46,7 @@ describe('lightbox organization keyboard ownership', () => {
     ['Add to collection', 'Collections', 6], ['Pin to mood board', 'Mood boards', 0],
     ['Pin to mood board', 'Mood boards', 1], ['Pin to mood board', 'Mood boards', 6],
   ])('%s / %s contains focus and Escape with %i records', async (triggerName, dialogName, count) => {
-    api.listMediaCollections.mockResolvedValue(records(count));
+    api.listMediaCollectionSummaries.mockResolvedValue(records(count));
     api.listMoodBoards.mockResolvedValue(records(count));
     const user = userEvent.setup();
     const onClose = vi.fn();
@@ -77,7 +77,7 @@ describe('lightbox organization keyboard ownership', () => {
 
   it('keeps the loading focus target usable, then preserves row focus after a successful action', async () => {
     let resolveList;
-    api.listMediaCollections.mockReturnValue(new Promise((resolve) => { resolveList = resolve; }));
+    api.listMediaCollectionSummaries.mockReturnValue(new Promise((resolve) => { resolveList = resolve; }));
     api.addMediaCollectionItem.mockResolvedValue({ ...records(1)[0], items: [{ kind: item.kind, ref: item.filename }] });
     const user = userEvent.setup();
     render(<MediaLightbox item={item} onClose={vi.fn()} />);

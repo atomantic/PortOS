@@ -18,7 +18,7 @@ import useCollectionBulkActions from '../components/media/useCollectionBulkActio
 import {
   getMediaCollection,
   updateMediaCollection,
-  listMediaCollections,
+  listMediaCollectionSummaries,
   addMediaCollectionItem,
   localizeMediaCollection,
 } from '../services/apiImageVideo.js';
@@ -29,7 +29,7 @@ import usePreviewRoute from '../hooks/usePreviewRoute';
 import { useGalleryPage } from '../hooks/useGalleryPage';
 import useListResource from '../hooks/useListResource';
 
-const loadCollections = () => listMediaCollections({ silent: true });
+const loadCollections = () => listMediaCollectionSummaries({}, { silent: true });
 
 const matchesGalleryRow = (row, item) => row.kind === item.kind
   && (row.kind === 'image' ? row.data.filename === item.filename : row.data.id === item.id);
@@ -86,7 +86,7 @@ function MediaCollectionDetailContent() {
   const isUnsorted = id === UNSORTED_ID;
   const [collection, setCollection] = useState(null);
   // Full collections list — fetched once for the bulk move/copy picker so it
-  // doesn't pay a per-mount listMediaCollections() round-trip when opened.
+  // doesn't pay a per-mount listMediaCollectionSummaries() round-trip when opened.
   // Already loaded for the unsorted view as part of buildUnsortedCollection().
   const collectionsResource = useListResource(loadCollections);
   const {

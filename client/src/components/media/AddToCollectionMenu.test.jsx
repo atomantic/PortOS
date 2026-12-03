@@ -3,14 +3,14 @@ import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import AddToCollectionMenu from './AddToCollectionMenu';
 
 const api = vi.hoisted(() => ({
-  listMediaCollections: vi.fn(),
+  listMediaCollectionSummaries: vi.fn(),
   createMediaCollection: vi.fn(),
   addMediaCollectionItem: vi.fn(),
   removeMediaCollectionItem: vi.fn(),
 }));
 
 vi.mock('../../services/apiImageVideo.js', () => ({
-  listMediaCollections: api.listMediaCollections,
+  listMediaCollectionSummaries: api.listMediaCollectionSummaries,
   createMediaCollection: api.createMediaCollection,
   addMediaCollectionItem: api.addMediaCollectionItem,
   removeMediaCollectionItem: api.removeMediaCollectionItem,
@@ -21,12 +21,12 @@ const item = { kind: 'image', key: 'image:hero.png', filename: 'hero.png' };
 
 // Six collections make the search input available.
 const collections = [
-  { id: 'cd-1', name: 'Creative Director: Zephyr Drift', source: 'auto', items: [], updatedAt: '2026-01-05T00:00:00Z' },
-  { id: 'c-keep', name: 'Keepers', source: 'user', items: [], updatedAt: '2026-01-01T00:00:00Z' },
-  { id: 'cd-2', name: 'Creative Director: Amber Loop', source: 'auto', items: [{ kind: 'image', ref: 'a.png' }], updatedAt: '2026-01-04T00:00:00Z' },
-  { id: 'uc-1', name: 'Universe: Example Universe', source: 'auto', items: [], updatedAt: '2026-01-03T00:00:00Z' },
-  { id: 'c-ref', name: 'Reference Shots', source: 'user', items: [{ kind: 'image', ref: 'b.png' }], updatedAt: '2026-01-02T00:00:00Z' },
-  { id: 'c-wall', name: 'Wallpapers', source: 'user', items: [], updatedAt: '2025-12-31T00:00:00Z' },
+  { id: 'cd-1', name: 'Creative Director: Zephyr Drift', source: 'auto', itemCount: 0, updatedAt: '2026-01-05T00:00:00Z' },
+  { id: 'c-keep', name: 'Keepers', source: 'user', itemCount: 1, hasMember: true, updatedAt: '2026-01-01T00:00:00Z' },
+  { id: 'cd-2', name: 'Creative Director: Amber Loop', source: 'auto', itemCount: 1, updatedAt: '2026-01-04T00:00:00Z' },
+  { id: 'uc-1', name: 'Universe: Example Universe', source: 'auto', itemCount: 0, updatedAt: '2026-01-03T00:00:00Z' },
+  { id: 'c-ref', name: 'Reference Shots', source: 'user', itemCount: 1, updatedAt: '2026-01-02T00:00:00Z' },
+  { id: 'c-wall', name: 'Wallpapers', source: 'user', itemCount: 0, updatedAt: '2025-12-31T00:00:00Z' },
 ];
 
 const openMenu = async () => {
@@ -42,7 +42,43 @@ const rowTitles = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  api.listMediaCollections.mockResolvedValue(collections);
+  api.listMediaCollectionSummaries.mockResolvedValue(collections);
+});
+
+describe('AddToCollectionMenu summary loading and membership', () => {
+  it('requests the summary form scoped to this item and toggles the row in place', async () => {
+    api.addMediaCollectionItem.mockResolvedValue({ id: 'c-wall', name: 'Wallpapers', items: [{ kind: 'image', ref: 'hero.png' }] });
+    api.removeMediaCollectionItem.mockResolvedValue({ id: 'c-keep', name: 'Keepers', items: [] });
+    await openMenu();
+
+    expect(api.listMediaCollectionSummaries).toHaveBeenCalledWith({ member: 'image:hero.png' }, { silent: true });
+    const keepers = screen.getByRole('button', { name: /Keepers/ });
+    const wallpapers = screen.getByRole('button', { name: /Wallpapers/ });
+    expect(keepers).toHaveAttribute('aria-pressed', 'true');
+    expect(wallpapers).toHaveAttribute('aria-pressed', 'false');
+
+    await act(async () => { fireEvent.click(wallpapers); });
+    expect(api.addMediaCollectionItem).toHaveBeenCalledWith('c-wall', { kind: 'image', ref: 'hero.png' }, { silent: true });
+    expect(screen.getByRole('button', { name: /Wallpapers/ })).toHaveAttribute('aria-pressed', 'true');
+
+    await act(async () => { fireEvent.click(keepers); });
+    expect(api.removeMediaCollectionItem).toHaveBeenCalledWith('c-keep', 'image:hero.png', { silent: true });
+    expect(screen.getByRole('button', { name: /Keepers/ })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('shows the load error with Retry, never the empty message, when the read rejects', async () => {
+    api.listMediaCollectionSummaries.mockRejectedValueOnce(new Error('boom'));
+    render(<AddToCollectionMenu item={item} />);
+    fireEvent.click(screen.getByTitle('Add to collection'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load collections — boom');
+    expect(screen.queryByText(/No collections yet/)).not.toBeInTheDocument();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); });
+    expect(await screen.findByRole('button', { name: /Keepers/ })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(api.listMediaCollectionSummaries).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('AddToCollectionMenu row presentation', () => {

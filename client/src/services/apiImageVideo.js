@@ -542,6 +542,12 @@ export const autoOrganizeMediaCollections = (options = {}) => request('/media/co
   ...options,
 });
 export const listMediaCollections = ({ silent = false } = {}) => request('/media/collections', { silent });
+// Collections without their `items` arrays: rows carry `itemCount`/`counts`, and `member`
+// (`<kind>:<ref>`) adds a server-computed `hasMember`. Pickers and indexes use this form.
+export const listMediaCollectionSummaries = ({ member } = {}, options = {}) => request(
+  `/media/collections?view=summary${member ? `&member=${encodeURIComponent(member)}` : ''}`,
+  options,
+);
 export const getMediaCollection = (id, options = {}) => request(`/media/collections/${encodeURIComponent(id)}`, options);
 export const getMediaCollectionPrimary = (id, options = {}) => request(`/media/collections/${encodeURIComponent(id)}/primary`, options);
 export const setMediaCollectionPrimary = (id, instanceId, options = {}) => request(`/media/collections/${encodeURIComponent(id)}/primary`, {

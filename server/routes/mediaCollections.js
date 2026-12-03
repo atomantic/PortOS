@@ -1,6 +1,8 @@
 /**
  *   GET    /api/media/collections                  → Collection[]       (`?limit`/`?offset` switch it to
- *                                                                       `{ items, total, limit, offset }`)
+ *                                                                       `{ items, total, limit, offset }`;
+ *                                                                       `?view=summary` returns rows without `items`,
+ *                                                                       and `&member=<kind>:<ref>` adds `hasMember`)
  *   POST   /api/media/collections                  → Collection         (body: { name, description? })
  *   POST   /api/media/collections/join             → Collection & { removedCollectionIds, keptCollectionIds }
  *                                                  (body: { name, collectionIds, keepOriginals? }; merges into the
@@ -19,11 +21,11 @@
  *   DELETE /api/media/collections/:id/items/:key   → Collection         (key = "<kind>:<ref>")
  */
 
-import { createSchema, patchSchema, itemSchema, localizeSchema } from '../lib/mediaCollectionsValidation.js';
+import { createSchema, patchSchema, itemSchema, localizeSchema, listQuerySchema } from '../lib/mediaCollectionsValidation.js';
 import { Router } from '../lib/http/index.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { cancelOperationSchema } from '../lib/sharedSchemas.js';
-import { emptyQuerySchema, paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
+import { emptyQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError, createServiceErrorMapper } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { mediaCollectionBulkItemsSchema, mediaCollectionJoinSchema, mediaCollectionPrimarySchema } from '../lib/mediaValidation.js';
@@ -44,12 +46,33 @@ const mapServiceError = createServiceErrorMapper(SERVICE_ERROR_STATUS);
 
 const joinSchema = mediaCollectionJoinSchema(svc.NAME_MAX_LENGTH);
 
+// Row for pickers and indexes that need names and counts, not the (potentially thousands of) items.
+const summarize = ({ items = [], ...rest }, member) => {
+  const counts = { image: 0, video: 0 };
+  for (const item of items) counts[item.kind] += 1;
+  return {
+    id: rest.id,
+    name: rest.name,
+    description: rest.description,
+    coverKey: rest.coverKey,
+    universeId: rest.universeId,
+    seriesId: rest.seriesId,
+    source: rest.source,
+    itemCount: items.length,
+    counts,
+    createdAt: rest.createdAt,
+    updatedAt: rest.updatedAt,
+    ...(member ? { hasMember: items.some((item) => svc.itemKey(item) === member) } : {}),
+  };
+};
+
 // Backward-compatible by default: returns the full collections array. When a
 // client passes `limit`/`offset`, the response becomes the bounded
 // `{ items, total, limit, offset }` envelope every paginated PortOS list shares.
 router.get('/', asyncHandler(async (req, res) => {
-  const query = validateRequest(paginationQuerySchema, req.query);
-  const list = await svc.listCollections();
+  const query = validateRequest(listQuerySchema, req.query);
+  const all = await svc.listCollections();
+  const list = query.view === 'summary' ? all.map((c) => summarize(c, query.member)) : all;
   if (!isPaginationRequested(query)) return res.json(list);
   res.json(paginateArray(list, query, { defaultLimit: 50, maxLimit: 500 }));
 }));

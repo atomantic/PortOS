@@ -11,7 +11,7 @@ const mockVerifyImageNow = vi.fn();
 const mockPullMissingMetadata = vi.fn();
 const mockListImageGallery = vi.fn();
 const mockListVideoHistory = vi.fn();
-const mockListMediaCollections = vi.fn();
+const mockListMediaCollectionSummaries = vi.fn();
 const mockGetMediaCollection = vi.fn();
 const mockAddMediaCollectionItem = vi.fn();
 const mockRemoveMediaCollectionItem = vi.fn();
@@ -32,7 +32,7 @@ vi.mock('../services/apiSystem.js', () => ({ getInstances: vi.fn().mockResolvedV
 vi.mock('../services/apiImageVideo', () => ({
   listMediaGalleryPage: async ({ collectionId, limit, offset }) => {
     const [images, videos, collections, collection] = await Promise.all([
-      mockListImageGallery(), mockListVideoHistory(), mockListMediaCollections(), mockGetMediaCollection(),
+      mockListImageGallery(), mockListVideoHistory(), mockListMediaCollectionSummaries(), mockGetMediaCollection(),
     ]);
     const refs = collectionId === 'unsorted' ? collections.flatMap(c => c.items) : collection.items;
     const items = [...images.map(data => ({ kind: 'image', data })), ...videos.map(data => ({ kind: 'video', data }))].filter(row => {
@@ -42,7 +42,7 @@ vi.mock('../services/apiImageVideo', () => ({
     return { items: items.slice(offset, offset + limit), total: items.length, offset, limit };
   },
   listVideoHistory: (...args) => mockListVideoHistory(...args),
-  listMediaCollections: (...args) => mockListMediaCollections(...args),
+  listMediaCollectionSummaries: (...args) => mockListMediaCollectionSummaries(...args),
   getMediaCollection: (...args) => mockGetMediaCollection(...args),
   updateMediaCollection: vi.fn(),
   getMediaCollectionPrimary: (...args) => mockGetMediaCollectionPrimary(...args),
@@ -186,7 +186,7 @@ beforeEach(() => {
   // Default: all three images + video; one real collection that contains IMAGE_A
   mockListImageGallery.mockResolvedValue([IMAGE_A, IMAGE_B]);
   mockListVideoHistory.mockResolvedValue([VIDEO_C]);
-  mockListMediaCollections.mockResolvedValue([REAL_COLLECTION]);
+  mockListMediaCollectionSummaries.mockResolvedValue([REAL_COLLECTION]);
   mockGetMediaCollection.mockResolvedValue(REAL_COLLECTION);
   mockGetMediaCollectionPrimary.mockResolvedValue({
     instanceId: null, machines: [{ instanceId: 'inst-a', name: 'Studio' }], run: null,
@@ -234,7 +234,7 @@ describe('MediaCollectionDetail — Unsorted view', () => {
 
   it('button is disabled when there are no unsorted images', async () => {
     // Make every image belong to the real collection so nothing is unsorted.
-    mockListMediaCollections.mockResolvedValue([
+    mockListMediaCollectionSummaries.mockResolvedValue([
       {
         ...REAL_COLLECTION,
         items: [
@@ -302,7 +302,7 @@ describe('MediaCollectionDetail — Unsorted view', () => {
       ],
     };
     mockPullMissingMetadata.mockResolvedValue({ attempted: 1, recovered: 1 });
-    mockListMediaCollections
+    mockListMediaCollectionSummaries
       .mockResolvedValueOnce([REAL_COLLECTION])   // initial load
       .mockResolvedValue([updatedCollection]);     // refresh after pull
 
@@ -311,9 +311,9 @@ describe('MediaCollectionDetail — Unsorted view', () => {
     await waitFor(() => screen.getByRole('button', { name: /pull missing prompts/i }));
     await user.click(screen.getByRole('button', { name: /pull missing prompts/i }));
 
-    // listMediaCollections should be called a second time (the refresh).
+    // listMediaCollectionSummaries should be called a second time (the refresh).
     await waitFor(() => {
-      expect(mockListMediaCollections.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(mockListMediaCollectionSummaries.mock.calls.length).toBeGreaterThanOrEqual(2);
     });
   });
 });
