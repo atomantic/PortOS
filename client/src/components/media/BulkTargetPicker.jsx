@@ -13,7 +13,7 @@ import CollectionRowLabel from './CollectionRowLabel';
 //   - creating a new collection picks it as the destination
 //
 // `collections` (optional): the parent's already-fetched list, so the shell
-// skips its own listMediaCollections() round-trip. MediaCollectionDetail
+// skips its own listMediaCollectionSummaries() round-trip. MediaCollectionDetail
 // passes this to dedupe the load it already performed.
 
 export default function BulkTargetPicker({
@@ -35,7 +35,7 @@ export default function BulkTargetPicker({
       className="w-full flex items-center gap-2 px-2 py-1.5 text-left text-[12px] text-gray-200 hover:bg-port-border rounded disabled:opacity-50"
     >
       <CollectionRowLabel name={c.name} />
-      <span className="text-[10px] text-gray-500 shrink-0">{c.items?.length ?? 0}</span>
+      <span className="text-[10px] text-gray-500 shrink-0">{c.itemCount ?? 0}</span>
     </button>
   ), [busy, onPick]);
 

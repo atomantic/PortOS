@@ -8,7 +8,7 @@ import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import EmptyState from '../components/EmptyState';
 import toast from '../components/ui/Toast';
 import {
-  listMediaCollections,
+  listMediaCollectionSummaries,
   autoOrganizeMediaCollections,
   createMediaCollection,
   joinMediaCollections,
@@ -77,7 +77,7 @@ export default function MediaCollections() {
     // `silent: true` because this page owns the failure UI below — the shared
     // `request()` toast would fade and leave the banner as the only signal.
     const [cols, mediaSummaries] = await Promise.all([
-      listMediaCollections({ silent: true }).then(
+      listMediaCollectionSummaries({}, { silent: true }).then(
         (list) => (Array.isArray(list) ? list : []),
         (err) => ({ error: err?.message || 'The collections list could not be loaded.' }),
       ),
@@ -225,7 +225,7 @@ export default function MediaCollections() {
     const all = [unsorted, ...collections];
     return all.map((c) => {
       const summary = summaries.find(s => s.id === c.id);
-      const counts = summary?.counts || (c.items || []).reduce((counts, item) => ({ ...counts, [item.kind]: counts[item.kind] + 1 }), { image: 0, video: 0 });
+      const counts = summary?.counts || c.counts || { image: 0, video: 0 };
       // Lift the shared auto-creator prefix ("Creative Director: ") out of the
       // title into its own badge, then middle-truncate what's left — otherwise
       // every auto-generated card renders the same clipped prefix and the
@@ -234,7 +234,7 @@ export default function MediaCollections() {
       return {
         ...c,
         cover: summary?.cover,
-        itemCount: summary?.total ?? (c.items || []).length,
+        itemCount: summary?.total ?? c.itemCount ?? 0,
         counts,
         badge,
         displayTitle: middleTruncate(title, TITLE_MAX_CHARS),

@@ -26,16 +26,18 @@ vi.mock('../hooks/useCancelableDebounce', async (importOriginal) => {
 
 // ── Mock API calls ───────────────────────────────────────────────────────────
 vi.mock('../services/apiImageVideo.js', () => ({
-  listMediaCollections: vi.fn().mockResolvedValue([
-    { id: 'col-1', name: 'Alpha', items: [{ kind: 'image', ref: 'img1.png', addedAt: '2024-01-01' }] },
-    { id: 'col-2', name: 'Beta', items: [] },
+  listMediaCollectionSummaries: vi.fn().mockResolvedValue([
+    { id: 'col-1', name: 'Alpha', itemCount: 1, counts: { image: 1, video: 0 } },
+    { id: 'col-2', name: 'Beta', itemCount: 0 },
     {
       id: 'col-3',
       name: 'Creative Director: Nightly Surreal Landscapes — 2026-08-01',
       description: 'Auto-created for project col-3',
-      items: [],
+      itemCount: 0,
     },
   ]),
+  // The full-list form must never be requested; pinned by a test below.
+  listMediaCollections: vi.fn(),
   createMediaCollection: vi.fn(),
   joinMediaCollections: vi.fn(),
   autoOrganizeMediaCollections: vi.fn(),
@@ -118,7 +120,7 @@ describe('MediaCollections', () => {
   });
 
   it('runs auto-organize once and refreshes the collection list after it settles', async () => {
-    const { autoOrganizeMediaCollections, listMediaCollections } = await import('../services/apiImageVideo.js');
+    const { autoOrganizeMediaCollections, listMediaCollectionSummaries } = await import('../services/apiImageVideo.js');
     let finish;
     autoOrganizeMediaCollections.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     renderPage();
@@ -128,8 +130,8 @@ describe('MediaCollections', () => {
     expect(screen.getByRole('button', { name: 'Organizing…' })).toBeDisabled();
     expect(autoOrganizeMediaCollections).toHaveBeenCalledTimes(1);
 
-    listMediaCollections.mockResolvedValueOnce([
-      { id: 'deck-example', name: 'Deck: Example', items: [{ kind: 'image', ref: 'card.png' }] },
+    listMediaCollectionSummaries.mockResolvedValueOnce([
+      { id: 'deck-example', name: 'Deck: Example', itemCount: 1 },
     ]);
     finish({ added: 1, updatedCollections: 1, missingAssets: 0, failedCollections: 0 });
     expect(await screen.findByText('Example')).toBeInTheDocument();
@@ -141,6 +143,14 @@ describe('MediaCollections', () => {
     await waitFor(() => {
       expect(screen.getByText('Alpha')).toBeInTheDocument();
     });
+  });
+
+  it('loads the summary form and never the full collection list', async () => {
+    const { listMediaCollections, listMediaCollectionSummaries } = await import('../services/apiImageVideo.js');
+    renderPage();
+    await screen.findByText('Alpha');
+    expect(listMediaCollectionSummaries).toHaveBeenCalled();
+    expect(listMediaCollections).not.toHaveBeenCalled();
   });
 
   it('renders a SyncBadge per visible non-synthetic collection row', async () => {
@@ -314,8 +324,8 @@ describe('MediaCollections', () => {
   });
 
   it('shows the onboarding copy on a fresh install, not a hidden-empties notice', async () => {
-    const { listMediaCollections } = await import('../services/apiImageVideo.js');
-    listMediaCollections.mockResolvedValueOnce([]);
+    const { listMediaCollectionSummaries } = await import('../services/apiImageVideo.js');
+    listMediaCollectionSummaries.mockResolvedValueOnce([]);
     mockUnsortedItems = [];
     renderPage();
     expect(await screen.findByText(/No collections yet/)).toBeInTheDocument();
@@ -327,8 +337,8 @@ describe('MediaCollections', () => {
   });
 
   it('gives the fresh-install empty state a call to action that focuses the create field', async () => {
-    const { listMediaCollections } = await import('../services/apiImageVideo.js');
-    listMediaCollections.mockResolvedValueOnce([]);
+    const { listMediaCollectionSummaries } = await import('../services/apiImageVideo.js');
+    listMediaCollectionSummaries.mockResolvedValueOnce([]);
     mockUnsortedItems = [];
     renderPage();
     const cta = await screen.findByRole('button', { name: 'Name your first collection' });
@@ -339,8 +349,8 @@ describe('MediaCollections', () => {
   });
 
   it('reports a failed search as a failed search, not as a fresh install', async () => {
-    const { listMediaCollections } = await import('../services/apiImageVideo.js');
-    listMediaCollections.mockResolvedValueOnce([]);
+    const { listMediaCollectionSummaries } = await import('../services/apiImageVideo.js');
+    listMediaCollectionSummaries.mockResolvedValueOnce([]);
     // Loose media but no collections yet — the exact population the onboarding
     // copy is for. With a query active, that copy would answer the search with
     // "No collections yet" and give no sign a filter was even applied.
@@ -350,8 +360,8 @@ describe('MediaCollections', () => {
   });
 
   it('reports a failed collections fetch instead of claiming there are none', async () => {
-    const { listMediaCollections } = await import('../services/apiImageVideo.js');
-    listMediaCollections.mockRejectedValueOnce(new Error('Server error (500)'));
+    const { listMediaCollectionSummaries } = await import('../services/apiImageVideo.js');
+    listMediaCollectionSummaries.mockRejectedValueOnce(new Error('Server error (500)'));
     renderPage();
     expect(await screen.findByText(/Couldn't load collections/)).toBeInTheDocument();
     expect(screen.getByText('Server error (500)')).toBeInTheDocument();
@@ -364,16 +374,16 @@ describe('MediaCollections', () => {
   });
 
   it('owns the failure UI, so the shared request() toast stays silent', async () => {
-    const { listMediaCollections } = await import('../services/apiImageVideo.js');
-    listMediaCollections.mockRejectedValueOnce(new Error('Server error (500)'));
+    const { listMediaCollectionSummaries } = await import('../services/apiImageVideo.js');
+    listMediaCollectionSummaries.mockRejectedValueOnce(new Error('Server error (500)'));
     renderPage();
     await screen.findByRole('button', { name: 'Retry' });
-    expect(listMediaCollections).toHaveBeenCalledWith({ silent: true });
+    expect(listMediaCollectionSummaries).toHaveBeenCalledWith({}, { silent: true });
   });
 
   it('recovers the grid when Retry succeeds', async () => {
-    const { listMediaCollections } = await import('../services/apiImageVideo.js');
-    listMediaCollections.mockRejectedValueOnce(new Error('Server error (500)'));
+    const { listMediaCollectionSummaries } = await import('../services/apiImageVideo.js');
+    listMediaCollectionSummaries.mockRejectedValueOnce(new Error('Server error (500)'));
     const user = userEvent.setup();
     renderPage('/media/collections?empty=1');
     await user.click(await screen.findByRole('button', { name: 'Retry' }));
@@ -382,7 +392,7 @@ describe('MediaCollections', () => {
   });
 
   it('keeps the last good grid when a later refresh fails', async () => {
-    const { listMediaCollections, deleteMediaCollection } = await import('../services/apiImageVideo.js');
+    const { listMediaCollectionSummaries, deleteMediaCollection } = await import('../services/apiImageVideo.js');
     const user = userEvent.setup();
     renderPage('/media/collections?empty=1');
     await screen.findByText('Alpha');
@@ -390,7 +400,7 @@ describe('MediaCollections', () => {
     // list. If that read fails, the collections already on screen must survive
     // rather than collapsing back into the sentinel and blanking the grid.
     deleteMediaCollection.mockRejectedValueOnce(new Error('Delete failed'));
-    listMediaCollections.mockRejectedValueOnce(new Error('Server error (500)'));
+    listMediaCollectionSummaries.mockRejectedValueOnce(new Error('Server error (500)'));
     // Scope to the Alpha card — every card renders the same delete label, and
     // indexing a match list would silently target whichever row sorted first.
     const alphaCard = screen.getByTitle('Alpha').closest('.bg-port-card');
@@ -410,10 +420,10 @@ describe('MediaCollections', () => {
   });
 
   it('reveals newly unfiled images after deleting their only collection', async () => {
-    const { listMediaCollections, listGalleryCollectionSummaries, deleteMediaCollection } = await import('../services/apiImageVideo.js');
+    const { listMediaCollectionSummaries, listGalleryCollectionSummaries, deleteMediaCollection } = await import('../services/apiImageVideo.js');
     mockUnsortedItems = [];
-    listMediaCollections.mockResolvedValueOnce([
-      { id: 'col-1', name: 'Alpha', items: [{ kind: 'image', ref: 'img1.png' }] },
+    listMediaCollectionSummaries.mockResolvedValueOnce([
+      { id: 'col-1', name: 'Alpha', itemCount: 1 },
     ]);
     listGalleryCollectionSummaries.mockResolvedValueOnce([
       { id: 'unsorted', total: 0, counts: { image: 0, video: 0 }, cover: null },
@@ -438,7 +448,7 @@ describe('MediaCollections', () => {
     expect(unsorted).toHaveAttribute('href', '/media/collections/unsorted');
     await waitFor(() => expect(screen.queryByText('Alpha')).not.toBeInTheDocument());
     expect(within(unsorted.closest('.bg-port-card')).getByText('1')).toBeInTheDocument();
-    expect(listMediaCollections).toHaveBeenCalledTimes(1);
+    expect(listMediaCollectionSummaries).toHaveBeenCalledTimes(1);
   });
 
   it('joins selected collections under the entered name and opens the result', async () => {

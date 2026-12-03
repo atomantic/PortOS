@@ -4,7 +4,7 @@ import { Plus, Search } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';
-import { listMediaCollections, createMediaCollection } from '../../services/apiImageVideo.js';
+import { listMediaCollectionSummaries, createMediaCollection } from '../../services/apiImageVideo.js';
 import usePopoverPosition, { VIEWPORT_PADDING } from '../../hooks/usePopoverPosition.js';
 import useClickOutside from '../../hooks/useClickOutside.js';
 import useFocusTrap from '../../hooks/useFocusTrap.js';
@@ -46,6 +46,7 @@ const DEFAULT_MENU_WIDTH = 260;
 const MENU_GAP = 6;
 const SEARCH_THRESHOLD = 6;
 
+const loadCollectionSummaries = (options) => listMediaCollectionSummaries({}, options);
 const collectionTitle = (record) => splitCollectionName(record.name).title;
 
 export default function CollectionPickerShell({
@@ -74,7 +75,7 @@ export default function CollectionPickerShell({
   // Injectable data source — defaults to the media-collection API so the two
   // collection pickers stay zero-config. `loadItems()` resolves to an array of
   // `{ id, name, ... }`; `createItem({ name })` resolves to the created record.
-  loadItems = listMediaCollections,
+  loadItems = loadCollectionSummaries,
   createItem = createMediaCollection,
   // `(records, query) => records` — filters AND orders the rows. Defaults to the
   // media-collection view; a non-collection data source (mood boards) must pass
@@ -84,6 +85,10 @@ export default function CollectionPickerShell({
   searchPlaceholder = 'Search collections…',
 }) {
   const [collectionsState, setCollectionsState] = useState(collectionsProp ?? null);
+  // A rejected uncontrolled read keeps `collectionsState` null and lands here, so the panel shows
+  // the load error with Retry instead of the empty message ("you have no collections").
+  const [loadError, setLoadError] = useState(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
@@ -129,6 +134,7 @@ export default function CollectionPickerShell({
     if (collectionsProp !== undefined || error) return undefined;
     if (!open) return undefined;
     let cancelled = false;
+    setLoadError(null);
     loadItems({ silent: true }).then(
       (data) => {
         if (cancelled) return;
@@ -138,12 +144,13 @@ export default function CollectionPickerShell({
       },
       (err) => {
         if (cancelled) return;
-        toast.error(err?.message || 'Failed to load list');
-        setCollectionsState([]);
+        setLoadError(err instanceof Error ? err : new Error('Failed to load list'));
       },
     );
     return () => { cancelled = true; };
-  }, [open, collectionsProp, loadItems]);
+  }, [open, collectionsProp, loadItems, loadAttempt]);
+
+  const retryLoad = useCallback(() => setLoadAttempt((n) => n + 1), []);
 
   const filtered = useMemo(() => {
     if (!collectionsState) return null;
@@ -233,9 +240,9 @@ export default function CollectionPickerShell({
         </div>
       )}
       <div className="flex-1 min-h-0 overflow-y-auto">
-        {error ? (
+        {error || loadError ? (
           <div className="p-2">
-            <ListLoadError what="collections" error={error} onRetry={onRetry} />
+            <ListLoadError what="collections" error={error || loadError} onRetry={error ? onRetry : retryLoad} />
           </div>
         ) : (
           <>
