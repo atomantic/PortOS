@@ -42,7 +42,10 @@ const processHandlers = vi.hoisted(() => ({ register: vi.fn((socket) => socket.o
 vi.mock('../sockets/processes.js', () => ({ registerProcessHandlers: processHandlers.register }));
 // logAction appends to the real history file — mock it or this suite writes to data/.
 vi.mock('./history.js', () => ({ logAction: vi.fn(async () => {}) }));
-vi.mock('../lib/errorHandler.js', () => ({ errorEvents: { on: vi.fn((...args) => queueListeners.errors.push(args)) } }));
+vi.mock('../lib/errorHandler.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  errorEvents: { on: vi.fn((...args) => queueListeners.errors.push(args)) },
+}));
 vi.mock('./autoFixer.js', () => ({ handleErrorRecovery: vi.fn() }));
 vi.mock('./pm2Standardizer.js', () => ({ analyzeApp: vi.fn(), createGitBackup: vi.fn(), applyStandardization: vi.fn(), runStandardizeFlow: vi.fn(), standardizeRefusalFor: vi.fn(() => null) }));
 vi.mock('./notifications.js', () => ({ notificationEvents: { on: vi.fn() }, getNotifications: vi.fn(async () => []) }));

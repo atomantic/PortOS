@@ -1,29 +1,61 @@
-import { describe, expect, it } from 'vitest';
-import { ServerError } from './errorHandler.js';
+import { describe, expect, it, vi } from 'vitest';
+import { failValidation, sendErrorResponse } from './errorHandler.js';
 import { quotaBurnConfigUpdateSchema } from './quotaBurnValidation.js';
 import { z } from './schema/index.js';
 import { validateRequest } from './validateRequest.js';
 
 describe('validateRequest', () => {
-  it('returns a 400 with all issues for a large invalid array inside an object', () => {
-    const schema = z.object({ items: z.array(z.string()) });
-    const length = 500_000;
+  it('preserves ordered messages for a few invalid fields', () => {
+    const schema = z.object({ first: z.string(), second: z.number(), third: z.boolean() });
+    expect(() => validateRequest(schema, { first: false, second: false, third: '' }))
+      .toThrow(expect.objectContaining({
+        status: 400,
+        code: 'VALIDATION_ERROR',
+        context: {
+          details: [
+            { path: 'first', message: 'Invalid input: expected string, received boolean' },
+            { path: 'second', message: 'Invalid input: expected number, received boolean' },
+            { path: 'third', message: 'Invalid input: expected boolean, received string' },
+          ],
+        },
+      }));
+  });
 
-    try {
-      validateRequest(schema, { items: Array(length).fill(0) });
-      expect.unreachable('Expected a validation failure');
-    } catch (error) {
-      expect(error).toBeInstanceOf(ServerError);
-      expect(error.status).toBe(400);
-      expect(error.code).toBe('VALIDATION_ERROR');
-      expect(error.context.details).toHaveLength(length);
-      expect(error.context.details[0]).toEqual({
-        path: 'items.0', message: 'Invalid input: expected string, received number',
-      });
-      expect(error.context.details.at(-1)).toEqual({
-        path: 'items.499999', message: 'Invalid input: expected string, received number',
-      });
-    }
+  it('returns the first 100 details and the exact count from a complete parse', () => {
+    const schema = z.tuple([], z.string());
+    expect(() => validateRequest(schema, Array(101).fill(null))).toThrow(expect.objectContaining({
+      status: 400,
+      code: 'VALIDATION_ERROR',
+      context: {
+        details: Array.from({ length: 100 }, (_, index) => ({
+          path: String(index), message: 'Invalid input: expected string, received null',
+        })),
+        issueCount: 101,
+        truncated: true,
+      },
+    }));
+  });
+
+  it('keeps the HTTP envelope bounded for long paths and messages', () => {
+    const name = 'é'.repeat(2_100);
+    const rule = z.string('✸'.repeat(2_100));
+    const schema = z.object({ [name]: z.tuple(Array(12).fill(rule)) });
+    const parsed = schema.safeParse({ [name]: Array(12).fill(false) });
+    expect(parsed.success).toBe(false);
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+
+    sendErrorResponse(res, parsed.error);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    const [body] = res.json.mock.calls[0];
+    expect(body.context).toMatchObject({ issueCount: 12, truncated: true });
+    expect(body.context.details[0].path).toMatch(/…$/);
+    expect(body.context.details[0].message).toMatch(/…$/);
+    expect(Buffer.byteLength(JSON.stringify(body))).toBeLessThan(64 * 1024);
+    expect(() => failValidation(parsed)).toThrow(expect.objectContaining({
+      message: 'Validation failed',
+      context: body.context,
+    }));
   });
 
   it('reports only the executionOptions issue when a quota burn job transform fails', () => {

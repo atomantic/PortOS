@@ -97,10 +97,25 @@ function defaultMessage(issue, input) {
   }
 }
 
+const MAX_ISSUES = 1_000;
+const MAX_MESSAGE_ISSUES = 100;
+const MAX_ERROR_MESSAGE_CHARS = 16_000;
+
 const result = (value, issues = []) => ({ value, issues });
 const halted = ({ issues, aborted }) => aborted || issues.some(issue => !issue.continue);
-function appendIssues(target, key, issues) {
-  for (const entry of issues) target.push({ ...entry, path: [key, ...entry.path] });
+
+function hasIssueRoom(parsed, limit) {
+  if (parsed.issues.length < limit) return true;
+  parsed.truncated = true;
+  return false;
+}
+
+function appendIssues(target, key, child, limit) {
+  for (const entry of child.issues) {
+    if (!hasIssueRoom(target, limit)) break;
+    target.issues.push({ ...entry, path: [key, ...entry.path] });
+  }
+  if (child.truncated) target.truncated = true;
 }
 
 function issue(input, details, params, continuable) {
@@ -174,13 +189,17 @@ function measuredLength(value, check) {
   return count;
 }
 
-function applyChecks(parsed, checks, fallback) {
+function applyChecks(parsed, checks, fallback, limit) {
+  if (parsed.truncated) return parsed;
   for (const check of checks ?? []) {
+    if (!hasIssueRoom(parsed, limit)) break;
     const value = parsed.value;
     const lengthCheck = check.measure === 'length';
     if (lengthCheck && value?.length === undefined) continue;
     if (halted(parsed) && (!lengthCheck || parsed.aborted || parsed.issues.some(entry => entry.continue === false))) continue;
-    const report = details => parsed.issues.push(issue(value, details, check.params ?? fallback, true));
+    const report = details => {
+      if (hasIssueRoom(parsed, limit)) parsed.issues.push(issue(value, details, check.params ?? fallback, true));
+    };
     switch (check.kind) {
       case 'min':
       case 'max':
@@ -234,7 +253,7 @@ function applyChecks(parsed, checks, fallback) {
         if (!sync(check.apply(value))) report({ code: 'custom', path: check.params?.path, ...(check.params?.params ? { params: check.params.params } : {}) });
         break;
       case 'superRefine':
-        sync(check.apply(value, context(parsed)));
+        sync(check.apply(value, context(parsed, limit)));
         break;
       default: throw new Error('Unsupported schema check: ' + check.kind);
     }
@@ -249,11 +268,12 @@ export function sync(value) {
 
 const NEVER = Object.freeze({ status: 'aborted' });
 
-function context(parsed, continuableByDefault = true) {
+function context(parsed, limit, continuableByDefault = true) {
   return {
     value: parsed.value,
     issues: parsed.issues,
     addIssue(entry) {
+      if (!hasIssueRoom(parsed, limit)) return;
       const details = typeof entry === 'string' ? { code: 'custom', message: entry } : entry;
       const { input = parsed.value, continue: continuable, fatal, ...publicDetail } = details;
       parsed.issues.push(issue(input, publicDetail, undefined, continuable ?? (continuableByDefault && !fatal)));
@@ -264,8 +284,8 @@ function context(parsed, continuableByDefault = true) {
 const isObject = input => input !== null && typeof input === 'object' && !Array.isArray(input);
 const isPlain = input => isObject(input)
   && (Object.getPrototypeOf(input) === Object.prototype || Object.getPrototypeOf(input) === null);
-const attach = (target, key, child) => {
-  appendIssues(target.issues, key, child.issues);
+const attach = (target, key, child, limit) => {
+  appendIssues(target, key, child, limit);
   target.value[key] = child.value;
 };
 
@@ -313,16 +333,17 @@ export function finiteValues(schema) {
   return values;
 }
 
-function parseArray(def, input, depth) {
+function parseArray(def, input, depth, limit) {
   if (!Array.isArray(input)) return wrongType(input, 'array', def.params);
   const parsed = result([]);
   for (let index = 0; index < input.length; index += 1) {
-    attach(parsed, index, run(def.element, input[index], depth));
+    if (!hasIssueRoom(parsed, limit)) break;
+    attach(parsed, index, run(def.element, input[index], depth, limit - parsed.issues.length), limit);
   }
   return parsed;
 }
 
-function parseTuple(def, input, depth) {
+function parseTuple(def, input, depth, limit) {
   if (!Array.isArray(input)) return wrongType(input, 'tuple', def.params);
   let min = def.items.length;
   while (min > 0 && optionality(def.items[min - 1], 'in')) min -= 1;
@@ -337,24 +358,25 @@ function parseTuple(def, input, depth) {
   for (let index = 0; index < Math.max(input.length, def.items.length); index += 1) {
     const item = def.items[index] ?? def.rest;
     if (!item) break;
-    const child = run(item, input[index], depth);
+    if (!hasIssueRoom(parsed, limit)) break;
+    const child = run(item, input[index], depth, limit - parsed.issues.length);
     if (index < input.length || child.value !== undefined || (child.issues.length && !optionality(item, 'out'))) {
-      attach(parsed, index, child);
+      attach(parsed, index, child, limit);
     }
   }
   return parsed;
 }
 
-function objectField(parsed, input, key, schema, depth, params) {
+function objectField(parsed, input, key, schema, depth, params, limit) {
   if (key === '__proto__') return;
-  const child = run(schema, input[key], depth);
+  const child = run(schema, input[key], depth, limit - parsed.issues.length);
   const present = key in input;
   const optIn = optionality(schema, 'in');
   const optOut = optionality(schema, 'out');
   if (!present && optOut && optIn === 'optional') return;
   if (child.issues.length) {
     if (optIn && optOut && !present) return;
-    appendIssues(parsed.issues, key, child.issues);
+    appendIssues(parsed, key, child, limit);
   }
   if (!present && !optIn) {
     if (!child.issues.length) {
@@ -367,22 +389,26 @@ function objectField(parsed, input, key, schema, depth, params) {
   }
 }
 
-function parseObject(def, input, depth) {
+function parseObject(def, input, depth, limit) {
   if (!isObject(input)) return wrongType(input, 'object', def.params);
   const parsed = result({});
-  for (const key of Reflect.ownKeys(def.shape)) objectField(parsed, input, key, def.shape[key], depth, def.params);
+  for (const key of Reflect.ownKeys(def.shape)) {
+    if (!hasIssueRoom(parsed, limit)) return parsed;
+    objectField(parsed, input, key, def.shape[key], depth, def.params, limit);
+  }
   if (!def.catchall) return parsed;
   const extra = [];
   for (const key in input) {
     if (Object.hasOwn(def.shape, key)) continue;
+    if (!hasIssueRoom(parsed, limit)) break;
     if (def.catchall.def.type === 'never') extra.push(key);
-    else objectField(parsed, input, key, def.catchall, depth, def.params);
+    else objectField(parsed, input, key, def.catchall, depth, def.params, limit);
   }
-  if (extra.length) parsed.issues.push(issue(input, { code: 'unrecognized_keys', keys: extra }, def.params, true));
+  if (extra.length && hasIssueRoom(parsed, limit)) parsed.issues.push(issue(input, { code: 'unrecognized_keys', keys: extra }, def.params, true));
   return parsed;
 }
 
-function parseRecord(def, input, depth) {
+function parseRecord(def, input, depth, limit) {
   if (!isPlain(input)) return wrongType(input, 'record', def.params);
   const parsed = result({});
   const finite = finiteValues(def.keyType);
@@ -392,25 +418,27 @@ function parseRecord(def, input, depth) {
   const extra = allowed ? keys.filter(key => !allowed.has(key)) : [];
   for (const key of source) {
     if (key === '__proto__' || (allowed && !allowed.has(key))) continue;
+    if (!hasIssueRoom(parsed, limit)) break;
     const matchingKey = finite ? [...finite].find(value => propertyKey(value) === key) : key;
-    let keyResult = run(def.keyType, matchingKey, depth);
+    let keyResult = run(def.keyType, matchingKey, depth, limit);
     if (keyResult.issues.length && !finite && typeof key === 'string' && /^-?\d+(?:\.\d+)?$/.test(key)) {
-      const numeric = run(def.keyType, Number(key), depth);
+      const numeric = run(def.keyType, Number(key), depth, limit);
       if (!numeric.issues.length) keyResult = numeric;
     }
     if (keyResult.issues.length) {
       parsed.issues.push(issue(key, {
         code: 'invalid_key', origin: 'record', issues: publicIssues(keyResult.issues), path: [key],
       }, def.params));
+      if (keyResult.truncated) parsed.truncated = true;
       continue;
     }
     const outKey = propertyKey(keyResult.value);
     if (outKey === '__proto__') continue;
-    const valueResult = run(def.valueType, input[key], depth);
-    appendIssues(parsed.issues, key, valueResult.issues);
+    const valueResult = run(def.valueType, input[key], depth, limit - parsed.issues.length);
+    appendIssues(parsed, key, valueResult, limit);
     if (valueResult.value !== undefined || Object.hasOwn(input, key) || !def.partial) parsed.value[outKey] = valueResult.value;
   }
-  if (extra.length) parsed.issues.push(issue(input, { code: 'unrecognized_keys', keys: extra }, def.params, true));
+  if (extra.length && hasIssueRoom(parsed, limit)) parsed.issues.push(issue(input, { code: 'unrecognized_keys', keys: extra }, def.params, true));
   return parsed;
 }
 
@@ -430,7 +458,7 @@ function discriminatorValues(schema, key) {
 
 const discriminatorMaps = new WeakMap();
 
-function runDiscriminator(def, input, depth) {
+function runDiscriminator(def, input, depth, limit) {
   if (!isObject(input)) return wrongType(input, 'object', def.params);
   let options = discriminatorMaps.get(def);
   if (!options) {
@@ -444,8 +472,8 @@ function runDiscriminator(def, input, depth) {
     discriminatorMaps.set(def, options);
   }
   const selected = options.get(input[def.discriminator]);
-  if (selected) return run(selected, input, depth);
-  if (def.params?.unionFallback) return runUnion(def, input, depth);
+  if (selected) return run(selected, input, depth, limit);
+  if (def.params?.unionFallback) return runUnion(def, input, depth, limit);
   return result(input, [issue(input, {
     code: 'invalid_union',
     errors: [],
@@ -456,10 +484,10 @@ function runDiscriminator(def, input, depth) {
   }, def.params)]);
 }
 
-function runUnion(def, input, depth, candidate, candidateResult) {
+function runUnion(def, input, depth, limit, candidate, candidateResult) {
   const branches = [];
   for (const schema of def.options) {
-    const branch = schema === candidate ? candidateResult : run(schema, input, depth);
+    const branch = schema === candidate ? candidateResult : run(schema, input, depth, limit);
     if (!def.exclusive && !branch.issues.length) return branch;
     branches.push(branch);
   }
@@ -471,22 +499,26 @@ function runUnion(def, input, depth, candidate, candidateResult) {
   if (branches.length === 1) return branches[0];
   const continuable = branches.filter(branch => !halted(branch));
   if (continuable.length === 1) return continuable[0];
-  return result(input, [issue(input, { code: 'invalid_union', errors: branches.map(branch => publicIssues(branch.issues)) }, def.params)]);
+  const parsed = result(input, [issue(input, {
+    code: 'invalid_union', errors: branches.map(branch => publicIssues(branch.issues)),
+  }, def.params)]);
+  if (branches.some(branch => branch.truncated)) parsed.truncated = true;
+  return parsed;
 }
 
-const parseUnion = (def, input, depth) => def.discriminator ? runDiscriminator(def, input, depth) : runUnion(def, input, depth);
+const parseUnion = (def, input, depth, limit) => def.discriminator ? runDiscriminator(def, input, depth, limit) : runUnion(def, input, depth, limit);
 
-function parseJson(def, input, depth) {
+function parseJson(def, input, depth, limit) {
   if (input === null || typeof input === 'string' || typeof input === 'boolean' || Number.isFinite(input)) return result(input);
   // Visit the matching container directly. Keep the union's ordered issues
   // when that branch fails, without visiting its nested values a second time.
   const type = Array.isArray(input) ? 'array' : isPlain(input) ? 'record' : undefined;
-  if (!type) return runUnion(def, input, depth);
+  if (!type) return runUnion(def, input, depth, limit);
   const candidate = def.options.find(option => option.def.type === type);
   const parsed = type === 'array'
-    ? parseArray(candidate.def, input, depth)
-    : parseRecord(candidate.def, input, depth);
-  return parsed.issues.length ? runUnion(def, input, depth, candidate, parsed) : parsed;
+    ? parseArray(candidate.def, input, depth, limit)
+    : parseRecord(candidate.def, input, depth, limit);
+  return parsed.issues.length ? runUnion(def, input, depth, limit, candidate, parsed) : parsed;
 }
 
 function mergeValues(left, right, depth, path = []) {
@@ -507,25 +539,64 @@ function mergeValues(left, right, depth, path = []) {
   throw new Error('Unmergable intersection. Error path: ' + JSON.stringify(path));
 }
 
-function parseIntersection(def, input, depth) {
-  const left = run(def.left, input, depth);
-  const right = run(def.right, input, depth);
+function parseIntersection(def, input, depth, limit) {
+  const left = run(def.left, input, depth, limit);
+  const right = run(def.right, input, depth, limit);
   const remaining = (branch, other) => branch.issues.flatMap(entry => {
     if (entry.code !== 'unrecognized_keys' || entry.path.length || !isObject(other.value)) return [entry];
     const keys = entry.keys.filter(key => !Object.hasOwn(other.value, key));
     return keys.length ? [issue(input, { code: 'unrecognized_keys', keys }, def.params, true)] : [];
   });
   const issues = [...remaining(left, right), ...remaining(right, left)];
-  const combined = { value: input, issues, aborted: left.aborted || right.aborted };
+  const combined = { value: input, issues: issues.slice(0, limit), aborted: left.aborted || right.aborted };
+  if (left.truncated || right.truncated || issues.length > limit) combined.truncated = true;
   if (!halted(combined)) combined.value = mergeValues(left.value, right.value, depth);
   return combined;
 }
 
-export function ZodError(issues) {
-  const message = JSON.stringify(issues, (_key, value) => typeof value === 'bigint' ? value.toString() : value, 2);
-  const error = new Error(message);
+const MESSAGE_LIMIT = Symbol('schema error message limit');
+
+function formatErrorMessage(issues, truncated) {
+  let remaining = MAX_ERROR_MESSAGE_CHARS - 4;
+  const lines = [];
+  for (const entry of issues.slice(0, MAX_MESSAGE_ISSUES)) {
+    let scanRemaining = remaining;
+    let json;
+    try {
+      json = JSON.stringify(entry, (key, value) => {
+        const text = typeof value === 'bigint' ? value.toString() : value;
+        scanRemaining -= key.length + (typeof text === 'string' ? text.length : 0) + 1;
+        if (scanRemaining < 0) throw MESSAGE_LIMIT;
+        return text;
+      }, 2);
+    } catch (error) {
+      if (error !== MESSAGE_LIMIT) throw error;
+      break;
+    }
+    const line = json.replace(/^/gm, '  ');
+    if (line.length + 2 > remaining) break;
+    lines.push(line);
+    remaining -= line.length + 2;
+  }
+  const omitted = truncated || lines.length < issues.length;
+  const rendered = lines.length ? '[\n' + lines.join(',\n') + '\n]' : '[]';
+  return omitted ? rendered + '\nAdditional validation details omitted.' : rendered;
+}
+
+export function ZodError(issues, truncated = false) {
+  const error = new Error();
   Object.setPrototypeOf(error, ZodError.prototype);
-  Object.defineProperties(error, { name: { value: 'ZodError', enumerable: true }, issues: { value: issues } });
+  let message;
+  Object.defineProperties(error, {
+    name: { value: 'ZodError', enumerable: true },
+    issues: { value: issues },
+    ...(truncated && { truncated: { value: true } }),
+    message: {
+      configurable: true,
+      get: () => message ??= formatErrorMessage(issues, truncated),
+      set: value => { message = value; },
+    },
+  });
   return error;
 }
 
@@ -554,14 +625,15 @@ function parseLiteral(def, input, values) {
   return values.includes(input) ? result(input) : result(input, [issue(input, { code: 'invalid_value', values }, def.params)]);
 }
 
-function parsePipe(def, input, depth) {
-  const left = run(def.in, input, depth);
+function parsePipe(def, input, depth, limit) {
+  const left = run(def.in, input, depth, limit);
   if (left.aborted || left.issues.some(error => error.code !== 'unrecognized_keys')) return { ...left, aborted: true };
-  const right = run(def.out, left.value, depth);
-  return { ...right, issues: [...left.issues, ...right.issues] };
+  if (!hasIssueRoom(left, limit)) return left;
+  const right = run(def.out, left.value, depth, limit - left.issues.length);
+  return { ...right, issues: [...left.issues, ...right.issues], truncated: left.truncated || right.truncated };
 }
 
-function parseBase(def, input, depth) {
+function parseBase(def, input, depth, limit) {
   const inner = def.innerType;
   switch (def.type) {
     case 'string': case 'number': case 'boolean': case 'null': return parsePrimitive(def, input);
@@ -569,50 +641,50 @@ function parseBase(def, input, depth) {
     case 'never': return wrongType(input, 'never', def.params);
     case 'enum': return parseLiteral(def, input, Object.values(def.entries));
     case 'literal': return parseLiteral(def, input, def.values);
-    case 'array': return parseArray(def, input, depth);
-    case 'object': return parseObject(def, input, depth);
-    case 'tuple': return parseTuple(def, input, depth);
-    case 'record': return parseRecord(def, input, depth);
-    case 'union': return parseUnion(def, input, depth);
-    case 'intersection': return parseIntersection(def, input, depth);
+    case 'array': return parseArray(def, input, depth, limit);
+    case 'object': return parseObject(def, input, depth, limit);
+    case 'tuple': return parseTuple(def, input, depth, limit);
+    case 'record': return parseRecord(def, input, depth, limit);
+    case 'union': return parseUnion(def, input, depth, limit);
+    case 'intersection': return parseIntersection(def, input, depth, limit);
     case 'optional': {
-      if (input !== undefined) return run(inner, input, depth);
+      if (input !== undefined) return run(inner, input, depth, limit);
       if (optionality(inner, 'in') !== 'defaulted') return result(input);
-      const parsed = run(inner, input, depth);
+      const parsed = run(inner, input, depth, limit);
       return parsed.issues.length ? result(input) : parsed;
     }
-    case 'nullable': return input === null ? result(input) : run(inner, input, depth);
+    case 'nullable': return input === null ? result(input) : run(inner, input, depth, limit);
     case 'nonoptional': {
-      const parsed = run(inner, input, depth);
+      const parsed = run(inner, input, depth, limit);
       if (!parsed.issues.length && parsed.value === undefined) return wrongType(parsed.value, 'nonoptional', def.params);
       return parsed;
     }
     case 'default': {
       if (input === undefined) return result(fallback(def.defaultValue));
-      const parsed = run(inner, input, depth);
+      const parsed = run(inner, input, depth, limit);
       if (parsed.value === undefined) parsed.value = fallback(def.defaultValue);
       return parsed;
     }
-    case 'prefault': return run(inner, input === undefined ? fallback(def.defaultValue) : input, depth);
+    case 'prefault': return run(inner, input === undefined ? fallback(def.defaultValue) : input, depth, limit);
     case 'catch': {
-      const parsed = run(inner, input, depth);
+      const parsed = run(inner, input, depth, limit);
       if (!parsed.issues.length) return parsed;
       const catchValue = typeof def.catchValue === 'function'
         ? sync(def.catchValue({ value: input, input, error: { issues: publicIssues(parsed.issues) } }))
         : def.catchValue;
       return result(catchValue);
     }
-    case 'pipe': return parsePipe(def, input, depth);
+    case 'pipe': return parsePipe(def, input, depth, limit);
     case 'transform': {
       const parsed = result(input);
-      const transformed = sync(def.transform(input, context(parsed, false)));
+      const transformed = sync(def.transform(input, context(parsed, limit, false)));
       if (transformed !== NEVER) parsed.value = transformed;
       if (parsed.issues.length) parsed.aborted = true;
       return parsed;
     }
     case 'lazy': {
       const resolved = def.getter();
-      return def.json ? parseJson(resolved.def, input, depth) : run(resolved, input, depth);
+      return def.json ? parseJson(resolved.def, input, depth, limit) : run(resolved, input, depth, limit);
     }
     case 'custom': return result(input);
     default: throw new Error('Unsupported schema type: ' + def.type);
@@ -623,7 +695,7 @@ function parseBase(def, input, depth) {
 const MAX_PARSE_DEPTH = 1_000;
 const DEPTH_LIMIT = Symbol('schema depth limit');
 
-function run(schema, input, depth) {
+function run(schema, input, depth, limit) {
   if (depth > MAX_PARSE_DEPTH) throw DEPTH_LIMIT;
   const { def } = schema;
   if (def.type === 'array' && Array.isArray(input)) {
@@ -632,18 +704,18 @@ function run(schema, input, depth) {
     for (const check of def.checks ?? []) {
       if (check.measure !== 'length') break;
       if (check.kind === 'min' || check.value < 0 || input.length <= check.value) continue;
-      const parsed = applyChecks(result(input), [check], def.params);
+      const parsed = applyChecks(result(input), [check], def.params, limit);
       return { ...parsed, aborted: true, issues: parsed.issues.map(entry => ({ ...entry, continue: false })) };
     }
   }
-  return applyChecks(parseBase(def, input, depth + 1), def.checks, def.params);
+  return applyChecks(parseBase(def, input, depth + 1, limit), def.checks, def.params, limit);
 }
 
 function parse(schema, input) {
   try {
-    const parsed = run(schema, input, 0);
+    const parsed = run(schema, input, 0, MAX_ISSUES);
     if (!parsed.issues.length) return { success: true, data: parsed.value };
-    return { success: false, error: new ZodError(publicIssues(parsed.issues)) };
+    return { success: false, error: new ZodError(publicIssues(parsed.issues), parsed.truncated) };
   } catch (error) {
     if (error !== DEPTH_LIMIT) throw error;
     return { success: false, error: new ZodError([{ code: 'custom', path: [], message: 'input is nested too deeply' }]) };

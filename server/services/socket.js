@@ -14,7 +14,7 @@ import { fableLoomRunEvents } from './fableLoom/runEvents.js';
 import { cosEvents } from './cos/cosEvents.js';
 import { toAgentListItem } from '../lib/cos/cosAgentListProjection.js';
 import { appsEvents } from './apps.js';
-import { errorEvents, sanitizeContext } from '../lib/errorHandler.js';
+import { errorEvents, sanitizeContext, socketErrorFields } from '../lib/errorHandler.js';
 import { handleErrorRecovery } from './autoFixer.js';
 import { notificationEvents } from './notifications.js';
 import { updateEvents } from './updateChecker.js';
@@ -703,12 +703,10 @@ function setupErrorEventForwarding() {
       ? safeContext
       : sanitizeContext(error.context);
     broadcastToErrors('error:notified', {
-      message: error.message,
-      code: error.code,
+      ...socketErrorFields(error, context),
       severity: error.severity,
       timestamp: error.timestamp,
-      canAutoFix: error.canAutoFix,
-      context
+      canAutoFix: error.canAutoFix
     });
   });
 }

@@ -790,6 +790,32 @@ describe('errorHandler.js', () => {
       expect(res.json).not.toHaveBeenCalled();
     });
 
+    it('omits field details and caps socket context while keeping HTTP details', () => {
+      const res = makeRes();
+      const io = recordingOperatorIo();
+      const listener = vi.fn();
+      errorEvents.on('error', listener);
+      try {
+        const details = [{ path: 'title', message: 'Required' }];
+        sendErrorResponse(res, new ServerError('Validation failed', {
+          status: 400,
+          context: { details, issueCount: 12, truncated: true },
+        }), { io });
+        sendErrorResponse(res, new ServerError('✸'.repeat(1_500), {
+          context: { diagnostic: '✸'.repeat(3_000) },
+        }), { io });
+
+        const [validation, generic] = io.emit.mock.calls
+          .filter(([event]) => event === 'error:occurred').map(([, payload]) => payload);
+        expect(validation.context).toEqual({ issueCount: 12, truncated: true });
+        expect(res.json.mock.calls[0][0].context.details).toEqual(details);
+        expect(generic.context).toEqual({ truncated: true });
+        expect(Buffer.byteLength(JSON.stringify(generic))).toBeLessThan(16 * 1024);
+      } finally {
+        errorEvents.off('error', listener);
+      }
+    });
+
     it('emits the socket event with the sanitized context when io is supplied', () => {
       const res = makeRes();
       const io = recordingOperatorIo();

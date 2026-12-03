@@ -30,6 +30,21 @@ import { randomBytes } from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { decodeEnginePacket, decodeEnginePayload, encodeEnginePacket, encodeEnginePayload, ENGINE_PROTOCOL } from './protocol.js';
 
+function packetDataBytes(data) {
+  return typeof data === 'string' ? Buffer.byteLength(data) : data?.byteLength ?? data?.size ?? 0;
+}
+
+function oversizedPacketBytes(data, dataBytes, limit) {
+  // A text packet includes its Engine.IO packet type byte.
+  const bytes = dataBytes + (typeof data === 'string' ? 1 : 0);
+  return bytes > limit ? bytes : 0;
+}
+
+function logOversizedPacket(conn, event, bytes) {
+  const label = typeof event === 'string' ? JSON.stringify(event.slice(0, 80)) : 'message';
+  console.warn(`⚠️ realtime socket ${conn.id} refused oversized ${label} packet (${bytes} bytes)`);
+}
+
 export const ENGINE_ERRORS = Object.freeze({
   UNKNOWN_TRANSPORT: 0,
   UNKNOWN_SID: 1,
@@ -463,9 +478,14 @@ const createEngineSocket = ({ id, engine, transport, req }) => {
     conn.emit('packetCreate', packet);
     if (conn.readyState === 'closed') return;
     // Empty packets still occupy a queue entry.
-    const dataBytes = typeof packet.data === 'string'
-      ? Buffer.byteLength(packet.data)
-      : packet.data?.byteLength ?? packet.data?.size ?? 0;
+    const dataBytes = packetDataBytes(packet.data);
+    if (type === 'message') {
+      const oversized = oversizedPacketBytes(packet.data, dataBytes, opts.maxHttpBufferSize);
+      if (oversized) {
+        logOversizedPacket(conn, options.event, oversized);
+        return;
+      }
+    }
     const queuedBytes = writeBufferBytes + Math.max(1, dataBytes);
     if (queuedBytes > opts.maxWriteBufferBytes) {
       console.log(`⚠️ realtime socket ${conn.id} write buffer overflow (${writeBufferBytes} bytes queued, ${queuedBytes} bytes attempted)`);
@@ -482,6 +502,20 @@ const createEngineSocket = ({ id, engine, transport, req }) => {
     return conn;
   };
   conn.write = conn.send;
+
+  conn.writeMessages = (messages, options) => {
+    // Validate the whole Socket.IO packet before sending a binary header.
+    // Without all its attachments the client cannot decode the next event.
+    if (messages.length > 1) {
+      for (const message of messages) {
+        const oversized = oversizedPacketBytes(message, packetDataBytes(message), opts.maxHttpBufferSize);
+        if (!oversized) continue;
+        logOversizedPacket(conn, options.event, oversized);
+        return;
+      }
+    }
+    for (const message of messages) conn.write(message, options);
+  };
 
   conn.getAvailableUpgrades = () => (opts.allowUpgrades
     ? (TRANSPORT_UPGRADES[conn.transport.name] || []).filter((name) => opts.transports.includes(name))
