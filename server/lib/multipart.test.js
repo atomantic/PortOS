@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { Readable } from 'stream';
+import { PassThrough, Readable } from 'stream';
+import { once } from 'node:events';
+import { createHash } from 'node:crypto';
 import { createWriteStream } from 'fs';
 import { readFile, stat, unlink } from 'node:fs/promises';
 import { uploadSingle, uploadFields } from './multipart.js';
@@ -235,6 +237,101 @@ describe('multipart parser', () => {
     });
     expect(seen).toEqual([{ fieldname: 'audioFile', mimetype: 'audio/mpeg' }]);
     expect(req.files?.audioFile?.originalname).toBe('song.mp3');
+  });
+
+  it.each(['header', 'preamble'])('enforces the %s byte limit across chunks', async (section) => {
+    const limit = 16 * 1024;
+    const disposition = 'Content-Disposition: form-data; name="field"\r\nX-Note: ';
+    const makeRequest = (size) => {
+      const header = section === 'header' ? disposition.padEnd(size, 'x') : disposition;
+      const preamble = section === 'preamble' ? ' '.repeat(size - 2) + '\r\n' : '';
+      const wire = Buffer.from(`${preamble}--${BOUNDARY}\r\n${header}\r\n\r\nvalue\r\n--${BOUNDARY}--`);
+      const req = Readable.from(function* () {
+        for (let offset = 0; offset < wire.length; offset += 257) {
+          yield wire.subarray(offset, offset + 257);
+        }
+      }());
+      req.headers = { 'content-type': `multipart/form-data; boundary=${BOUNDARY}` };
+      return req;
+    };
+
+    const accepted = makeRequest(limit);
+    await runMiddleware(accepted);
+    expect(accepted.body).toEqual({ field: 'value' });
+    await expect(runMiddleware(makeRequest(limit + 1))).rejects.toMatchObject({
+      status: 400,
+      code: 'INVALID_MULTIPART',
+    });
+  });
+
+  it('counts every part and accepts an explicit route limit', async () => {
+    const fields = Array.from({ length: 1000 }, () => ({ name: 'item', body: '' }));
+    const accepted = makeMultipartReq(fields);
+    await runMiddleware(accepted);
+    expect(accepted.body.item).toHaveLength(1000);
+
+    const parts = [...fields, { name: 'ignoredFile', filename: 'empty.txt', body: '' }];
+    await expect(runMiddleware(makeMultipartReq(parts))).rejects.toMatchObject({
+      status: 400,
+      code: 'INVALID_MULTIPART',
+    });
+
+    const extended = makeMultipartReq(parts);
+    await new Promise((resolve, reject) => {
+      uploadFields(['sourceImage'], { limits: { parts: 1001 } })(extended, {}, (err) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    });
+    expect(extended.body.item).toHaveLength(1000);
+  });
+
+  it('drains the remainder after a multipart limit rejects a part', async () => {
+    const req = new PassThrough();
+    req.headers = { 'content-type': `multipart/form-data; boundary=${BOUNDARY}` };
+    const end = once(req, 'end');
+    const result = new Promise((resolve, reject) => {
+      uploadSingle('sourceImage', { limits: { parts: 1 } })(req, {}, (err) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    });
+    const rejected = expect(result).rejects.toMatchObject({
+      status: 400,
+      code: 'INVALID_MULTIPART',
+    });
+    const delimiter = `--${BOUNDARY}\r\n`;
+    req.write(delimiter + 'Content-Disposition: form-data; name="field"\r\n\r\nvalue' +
+      `\r\n${delimiter}`);
+    await rejected;
+    expect(req.listenerCount('data')).toBe(0);
+    req.end(`done\r\n--${BOUNDARY}--\r\n`);
+    await end;
+  });
+
+  it.each([1, 2, 3, 7, 16, 4096, 65536])('preserves file bytes with %i-byte chunks', async (chunkSize) => {
+    const payload = Buffer.alloc(8192);
+    for (let index = 0; index < payload.length; index++) payload[index] = index % 251;
+    const input = makeMultipartReq([
+      { name: 'sourceImage', filename: 'example.bin', body: payload },
+      { name: 'caption', body: 'A field with emoji 👋' },
+    ]);
+    const wire = input.read();
+    const req = Readable.from(function* () {
+      for (let offset = 0; offset < wire.length; offset += chunkSize) {
+        yield wire.subarray(offset, offset + chunkSize);
+      }
+    }());
+    req.headers = input.headers;
+    await runMiddleware(req);
+    const stream = vi.mocked(createWriteStream).mock.results.at(-1).value;
+    const digest = (chunks) => {
+      const hash = createHash('sha256');
+      for (const chunk of chunks) hash.update(chunk);
+      return hash.digest('hex');
+    };
+    expect(digest(stream._chunks)).toBe(digest([payload]));
+    expect(req.body.caption).toBe('A field with emoji 👋');
   });
 
   it('rejects requests without the multipart Content-Type', async () => {
