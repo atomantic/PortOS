@@ -295,7 +295,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
     const sourceRoot = await lstat(PATHS.data, { bigint: true })
       .catch(err => { throw backupFilesystemFailure('source directory identity', err); });
     const bulkStartedAt = Date.now();
-    const bulkOptions = { allowVanishedSources: true };
+    const bulkOptions = { allowVanishedSources: true, referencePass: Boolean(reference) };
     let bulkChanges;
     let linkingStarted = false;
     const refreshPrivateCopy = () => refreshPrivateBackup(PATHS.data, dataDestDir, excludeFlags);
@@ -312,6 +312,7 @@ async function runAdmittedBackup(destPath, io, { excludePaths, disabledDefaultEx
       // Rebuild once on confirmed drift, clearing any partial shared output
       // first so subsequent archive transfers can only update private inodes.
       if (![11, 23].includes(error.exitCode) || !await dropChangedReference()) throw error;
+      console.log('ℹ️ Backup reference changed type during rsync; rebuilding the staging copy');
       if (linkingStarted) {
         try {
           await removeBackupStagingTree(dataDestDir);

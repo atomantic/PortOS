@@ -207,6 +207,20 @@ describe('BackupWidget snapshots', () => {
     await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith('Download failed: Connection lost'));
   });
 
+  it('shows the exact live entry a restore will replace', async () => {
+    mockRestoreBackup.mockResolvedValueOnce({
+      changedFiles: [],
+      typeConflicts: [{ path: 'example/record', liveType: 'directory', snapshotType: 'file' }],
+    });
+    renderWidget();
+
+    await openRestorePanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Preview changes' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('example/record (directory → file)');
+    expect(screen.getByRole('button', { name: 'Restore and replace entries' })).toBeEnabled();
+  });
+
   it('restores exactly the selective scope accepted by the preview', async () => {
     let finishRestore;
     mockRestoreBackup
