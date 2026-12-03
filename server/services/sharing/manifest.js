@@ -352,13 +352,17 @@ export async function listManifestFilenames(bucketPath, { strict = false } = {})
  */
 export async function sortManifestFilenamesByMtime(bucketPath, filenames) {
   const dir = join(bucketPath, 'manifests');
-  const withMtime = await Promise.all(filenames.map(async (filename) => {
-    const s = await stat(join(dir, filename)).catch((err) => {
-      if (err?.code === 'ENOENT') return null; // file disappeared during the scan
-      throw err;
-    });
-    return { filename, mtimeMs: s?.mtimeMs ?? -1 };
-  }));
+  const withMtime = [];
+  const CONCURRENCY = 32;
+  for (let i = 0; i < filenames.length; i += CONCURRENCY) {
+    const chunk = await Promise.all(filenames.slice(i, i + CONCURRENCY).map(async (filename) => {
+      // Skip entries that cannot be stat'ed (disappeared, symlink loops, perms);
+      // the directory itself is the caller's responsibility (listManifestFilenames).
+      const s = await stat(join(dir, filename)).catch(() => null);
+      return s ? { filename, mtimeMs: s.mtimeMs } : null;
+    }));
+    withMtime.push(...chunk.filter(Boolean));
+  }
   withMtime.sort((a, b) => (b.mtimeMs - a.mtimeMs) || (a.filename < b.filename ? 1 : a.filename > b.filename ? -1 : 0));
   return withMtime.map((x) => x.filename);
 }
