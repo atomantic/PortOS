@@ -186,9 +186,9 @@ describe('DocumentsTab unsaved edits and weight slider', () => {
     const user = userEvent.setup();
     renderTab();
     await user.click(await screen.findByRole('button', { name: /Core Values/ }));
-    const toggle = await screen.findByRole('button', { name: 'Disable for CoS injection' });
+    const toggle = await screen.findByRole('button', { name: 'Disable in Twin prompts' });
     await user.click(toggle);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Disable for CoS injection' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Disable in Twin prompts' })).toBeEnabled());
     expect(toast.success).not.toHaveBeenCalled();
   });
 });

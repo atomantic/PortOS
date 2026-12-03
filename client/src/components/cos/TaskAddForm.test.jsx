@@ -176,6 +176,26 @@ describe('TaskAddForm responsive layout', () => {
     expect(api.addCosTask).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves the Digital Twin out unless the task opts in, then clears the opt-in', async () => {
+    localStorage.clear();
+    api.addCosTask.mockResolvedValue({ id: 'example-task' });
+    const user = userEvent.setup();
+    render(<TaskAddForm providers={[]} apps={[]} onTaskAdded={vi.fn()} />);
+    const description = screen.getByRole('textbox', { name: /Task description/ });
+
+    const toggle = await screen.findByLabelText('Include Digital Twin');
+    expect(toggle).not.toBeChecked();
+    await user.type(description, 'Tune the example config');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(api.addCosTask.mock.calls[0][0].includeDigitalTwin).toBeUndefined();
+
+    await user.click(toggle);
+    await user.type(description, 'Draft a post in my voice');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(api.addCosTask).toHaveBeenLastCalledWith(expect.objectContaining({ includeDigitalTwin: true }), { silent: true });
+    await waitFor(() => expect(screen.getByLabelText('Include Digital Twin')).not.toBeChecked());
+  });
+
   it('defaults the Auto-merge toggle from the app and submits the per-task choice', async () => {
     localStorage.clear();
     api.addCosTask.mockResolvedValue({ id: 'example-task' });

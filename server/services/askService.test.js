@@ -371,7 +371,7 @@ describe('runAsk', () => {
     providers.getActiveProvider.mockResolvedValue(fakeStreamProvider());
     twinMeta.loadMeta.mockResolvedValueOnce({
       documents: [],
-      settings: { autoInjectToCoS: false, includePrivacyContext: true, activePersonaId: 'example' },
+      settings: { includePrivacyContext: true, activePersonaId: 'example' },
       personas: [{ id: 'example', name: 'Example', instructions: 'Favor concrete imagery.' }],
     });
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(buildSSEResponse(['Hello, ', 'world.']));

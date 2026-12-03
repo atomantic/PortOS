@@ -24,14 +24,14 @@ const mounts = [['/api/digital-twin', (await import('./digital-twin/settings.js'
 beforeEach(() => {
   vi.clearAllMocks();
   auth.enabled = false;
-  twin.current = { autoInjectToCoS: true, includePrivacyContext: false, activePersonaId: null, maxContextTokens: 4000 };
+  twin.current = { includePrivacyContext: false, activePersonaId: null, maxContextTokens: 4000 };
   twin.loadMeta.mockImplementation(async () => ({ settings: { ...twin.current } }));
   twin.updateSettings.mockImplementation(async data => Object.assign(twin.current, data));
 });
 
 describe('twin instruction settings behind the default-deny gate (#16114)', () => {
   it('still updates the settings for a local operator and a delegated agent session', async () => {
-    const form = { autoInjectToCoS: false, includePrivacyContext: true, maxContextTokens: 5000 };
+    const form = { includePrivacyContext: true, maxContextTokens: 5000 };
     await expectAuthorizedWorkflows({ auth, mounts, workflows: [
       ['put', '/api/digital-twin/settings', form, twin.updateSettings, 200],
     ] });

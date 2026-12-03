@@ -59,7 +59,7 @@ const TASK_CREATE_PAYLOAD_FIELDS = [
   'prompt', 'description', 'context', 'provider', 'model', 'effort', 'executionOptions', 'app',
   'orchestrationMode', 'orchestrationProfile',
   'useWorktree', 'openPR', 'prCompletion', 'useAutoMerge', 'autoApprovePR', 'adminMerge', 'planOnly', 'reviewLoop', 'reviewers',
-  'approvalRequired', 'isInvestigation', 'noChangeSuccess',
+  'approvalRequired', 'isInvestigation', 'noChangeSuccess', 'includeDigitalTwin',
   // The one create field with an open shape (`cosTaskDiagnosticsSchema` is a
   // passthrough), so it is both the most informative thing to keep and the reason
   // `recordUserAction` redacts credential-shaped keys at all.

@@ -27,7 +27,6 @@
     "questionsAnswered": {}
   },
   "settings": {
-    "autoInjectToCoS": true,
     "maxContextTokens": 4000
   }
 }

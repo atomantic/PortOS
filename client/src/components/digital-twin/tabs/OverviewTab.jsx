@@ -1,5 +1,5 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from '../../../lib/router/index.js';
 import {
   Heart,
@@ -9,7 +9,6 @@ import {
   Download,
   Play,
   Settings,
-  AlertCircle,
   AlertTriangle,
   Target,
   RefreshCw,
@@ -45,8 +44,6 @@ import NextActionBanner from '../NextActionBanner';
 export default function OverviewTab({ status, settings, onRefresh, onSettingsChange }) {
   const navigate = useNavigate();
   const [showSettings, setShowSettings] = useState(false);
-  const settingsRef = useRef(null);
-  const revealSettingsRef = useRef(false);
   const [settingsForm, setSettingsForm] = useState(settings || {});
   const [saving, setSaving] = useState(false);
   const [completeness, setCompleteness] = useState(null);
@@ -72,18 +69,6 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
   useEffect(() => {
     if (!showSettings) setSettingsForm(settings || {});
   }, [settings, showSettings]);
-
-  // The bottom CoS status "Enable" opens a panel far above it; bring it into view.
-  const revealSettings = () => {
-    const panel = settingsRef.current;
-    panel?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-    panel?.querySelector('input[type="checkbox"]')?.focus({ preventScroll: true });
-  };
-  useEffect(() => {
-    if (!showSettings || !revealSettingsRef.current) return;
-    revealSettingsRef.current = false;
-    revealSettings();
-  }, [showSettings]);
 
   useEffect(() => {
     loadCompleteness();
@@ -307,18 +292,9 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
 
         {/* Settings Panel */}
         {showSettings && (
-          <div ref={settingsRef} className="mt-6 pt-6 border-t border-port-border">
+          <div className="mt-6 pt-6 border-t border-port-border">
             <h3 className="text-sm font-medium text-gray-400 mb-4">Settings</h3>
             <div className="space-y-4">
-              <label className="flex items-center gap-3">
-                <input
-                  type="checkbox"
-                  checked={settingsForm.autoInjectToCoS || false}
-                  onChange={(e) => setSettingsForm({ ...settingsForm, autoInjectToCoS: e.target.checked })}
-                  className="w-4 h-4 rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent"
-                />
-                <span className="text-white">Auto-inject soul context into CoS agents</span>
-              </label>
               <label className="flex items-start gap-3">
                 <input
                   type="checkbox"
@@ -330,7 +306,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
                   Inject Privacy Vault identity facts
                   <span className="block text-xs text-gray-500 mt-0.5">
                     Adds vault records you marked &ldquo;share with twin&rdquo; (legal name, contact
-                    details, addresses) plus a one-line org summary to twin &amp; CoS agent prompts.
+                    details, addresses) plus a one-line org summary to twin prompts and to CoS tasks that include the twin.
                     Decrypted only at injection time, never cached. Off by default — sharing PII is
                     opt-in per-field <em>and</em> globally here.
                   </span>
@@ -655,34 +631,11 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
         </div>
       )}
 
-      {/* CoS Integration Status */}
+      {/* CoS integration */}
       <div className="bg-port-card rounded-lg border border-port-border p-4">
-        <div className="flex items-center gap-3">
-          {settings?.autoInjectToCoS ? (
-            <>
-              <CheckCircle className="w-5 h-5 text-port-success" />
-              <span className="text-white">Soul context is being injected into CoS agents</span>
-            </>
-          ) : (
-            <>
-              <AlertCircle className="w-5 h-5 text-port-warning" />
-              <span className="text-white">Soul context injection is disabled</span>
-              <button
-                onClick={() => {
-                  if (showSettings) {
-                    revealSettings();
-                  } else {
-                    revealSettingsRef.current = true;
-                    setShowSettings(true);
-                  }
-                }}
-                className="ml-auto text-sm text-port-accent hover:text-white"
-              >
-                Enable
-              </button>
-            </>
-          )}
-        </div>
+        <p className="text-sm text-gray-400">
+          Chief of Staff agents receive these documents only when a task opts in with <span className="text-white">Include Digital Twin</span> in the task form.
+        </p>
       </div>
     </div>
   );

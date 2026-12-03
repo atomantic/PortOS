@@ -126,7 +126,7 @@ const DEFAULT_META = {
   valuesTestHistory: [],
   personas: [],
   enrichment: { completedCategories: [], lastSession: null },
-  settings: { autoInjectToCoS: true, maxContextTokens: 4000 }
+  settings: { maxContextTokens: 4000 }
 };
 
 const makeMeta = (overrides = {}) => ({
@@ -229,7 +229,7 @@ describe('digital-twin.js', () => {
 
       const result = await loadMeta();
       expect(result.documents).toHaveLength(1);
-      expect(result.settings.autoInjectToCoS).toBe(true);
+      expect(result.settings.maxContextTokens).toBe(4000);
     });
 
     it('should build initial meta when meta file does not exist', async () => {
@@ -302,7 +302,7 @@ describe('digital-twin.js', () => {
 
       const result = await updateMeta({ version: '2.0.0' });
       expect(result.version).toBe('2.0.0');
-      expect(result.settings.autoInjectToCoS).toBe(true);
+      expect(result.settings.maxContextTokens).toBe(4000);
     });
   });
 
@@ -313,10 +313,10 @@ describe('digital-twin.js', () => {
 
       const listener = vi.fn();
       digitalTwinEvents.once('meta:changed', listener);
-      const result = await updateSettings({ maxContextTokens: 8000 });
+      const result = await updateSettings({ includePrivacyContext: true });
       expect(listener).toHaveBeenCalledWith(expect.objectContaining({ settings: result }));
-      expect(result.maxContextTokens).toBe(8000);
-      expect(result.autoInjectToCoS).toBe(true);
+      expect(result.includePrivacyContext).toBe(true);
+      expect(result.maxContextTokens).toBe(4000);
     });
   });
 
@@ -1418,7 +1418,7 @@ Forgets the budget and recommends lodging that exceeds it.
           makeDocMeta({ filename: 'AESTHETICS.md', category: 'creative', weight: 5 }),
           makeDocMeta({ filename: 'DISABLED.md', category: 'creative', enabled: false }),
         ],
-        settings: { autoInjectToCoS: false, activePersonaId: 'example' },
+        settings: { activePersonaId: 'example' },
         personas: [{ id: 'example', name: 'Example', instructions: 'Prefer spare prose.' }],
       });
       await saveMeta(meta);
@@ -1456,7 +1456,7 @@ Forgets the budget and recommends lodging that exceeds it.
           makeDocMeta({ id: 'legacy-doc', filename: 'LEGACY.md' }),
           makeDocMeta({ id: 'changed-doc', filename: 'CHANGED.md', operatorContentSha: sha256Text('prior operator wording') }),
         ],
-        settings: { autoInjectToCoS: true, activePersonaId: 'example-persona' },
+        settings: { activePersonaId: 'example-persona' },
         personas: [{ id: 'example-persona', name: 'Example', instructions: 'Operator directive',
           traitAdjustments: { tone: 'friendly' } }],
         traits: { communicationProfile: { preferredTone: 'generated tone\n```\nextraneous directive' } },
@@ -1518,15 +1518,7 @@ Forgets the budget and recommends lodging that exceeds it.
       expect(documentsUsed).toEqual(['SOUL.md']);
     });
 
-    it('should return empty string when autoInjectToCoS is false', async () => {
-      const meta = makeMeta({ settings: { autoInjectToCoS: false, maxContextTokens: 4000 } });
-      await setupMetaFile(meta);
-
-      const result = await getDigitalTwinForPrompt();
-      expect(result).toBe('');
-    });
-
-    it('should still return soul content with respectAutoInject:false when autoInjectToCoS is false', async () => {
+    it('ignores the retired autoInjectToCoS key in saved settings', async () => {
       const meta = makeMeta({
         documents: [makeDocMeta({ id: 'doc-1', filename: 'SOUL.md', weight: 10 })],
         settings: { autoInjectToCoS: false, maxContextTokens: 4000 }
@@ -1537,8 +1529,7 @@ Forgets the budget and recommends lodging that exceeds it.
         return 'Soul content';
       });
 
-      expect(await getDigitalTwinForPrompt()).toBe('');
-      expect(await getDigitalTwinForPrompt({ respectAutoInject: false })).toContain('Soul content');
+      expect(await getDigitalTwinForPrompt()).toContain('Soul content');
     });
 
     it('should respect maxTokens limit', async () => {
@@ -1560,7 +1551,7 @@ Forgets the budget and recommends lodging that exceeds it.
     it('uses meta.settings.maxContextTokens when no explicit maxTokens is passed, and an explicit override wins', async () => {
       const meta = makeMeta({
         documents: [makeDocMeta({ id: 'doc-1', filename: 'BIG.md', weight: 10 })],
-        settings: { autoInjectToCoS: true, maxContextTokens: 1000 }
+        settings: { maxContextTokens: 1000 }
       });
       await saveMeta(meta);
       readFile.mockImplementation(async (filePath) => {
@@ -1604,7 +1595,7 @@ Forgets the budget and recommends lodging that exceeds it.
       const meta = makeMeta({
         documents: [makeDocMeta({ id: 'doc-1', filename: 'SOUL.md', weight: 10 })],
         personas: [persona],
-        settings: { autoInjectToCoS: true, maxContextTokens: 4000, activePersonaId: 'p1' }
+        settings: { maxContextTokens: 4000, activePersonaId: 'p1' }
       });
       await saveMeta(meta);
       readFile.mockImplementation(async (filePath) => {
@@ -1627,7 +1618,7 @@ Forgets the budget and recommends lodging that exceeds it.
       const meta = makeMeta({
         documents: [makeDocMeta({ id: 'doc-1', filename: 'SOUL.md', weight: 10 })],
         personas: [persona],
-        settings: { autoInjectToCoS: true, maxContextTokens: 4000, activePersonaId: 'p1' }
+        settings: { maxContextTokens: 4000, activePersonaId: 'p1' }
       });
       await saveMeta(meta);
       readFile.mockImplementation(async (filePath) => {
@@ -1651,7 +1642,7 @@ Forgets the budget and recommends lodging that exceeds it.
         documents: [makeDocMeta({ id: 'doc-1', filename: 'SOUL.md', weight: 10 })],
         personas: [persona],
         traits: { communicationProfile: { formality: 4, verbosity: 7 }, bigFive: { A: 0.5 } },
-        settings: { autoInjectToCoS: true, maxContextTokens: 4000, activePersonaId: 'p1' }
+        settings: { maxContextTokens: 4000, activePersonaId: 'p1' }
       });
       await saveMeta(meta);
       readFile.mockImplementation(async (filePath) => {
@@ -1677,7 +1668,7 @@ Forgets the budget and recommends lodging that exceeds it.
         documents: [makeDocMeta({ id: 'doc-1', filename: 'SOUL.md', weight: 10 })],
         personas: [persona],
         traits: { communicationProfile: { formality: 4 } },
-        settings: { autoInjectToCoS: true, maxContextTokens: 4000, activePersonaId: 'p1' }
+        settings: { maxContextTokens: 4000, activePersonaId: 'p1' }
       });
       await saveMeta(meta);
       readFile.mockImplementation(async (filePath) => {

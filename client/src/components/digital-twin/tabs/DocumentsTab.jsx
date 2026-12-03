@@ -303,7 +303,7 @@ export default function DocumentsTab({ onRefresh }) {
                     className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[40px] min-w-[40px] flex items-center justify-center transition-colors disabled:opacity-50 ${
                       selectedDoc.enabled ? 'text-port-success' : 'text-gray-500'
                     }`}
-                    title={selectedDoc.enabled ? 'Disable for CoS injection' : 'Enable for CoS injection'} aria-label={selectedDoc.enabled ? 'Disable for CoS injection' : 'Enable for CoS injection'}
+                    title={selectedDoc.enabled ? 'Disable in Twin prompts' : 'Enable in Twin prompts'} aria-label={selectedDoc.enabled ? 'Disable in Twin prompts' : 'Enable in Twin prompts'}
                   >
                     {selectedDoc.enabled ? <ToggleRight size={20} /> : <ToggleLeft size={20} />}
                   </button>

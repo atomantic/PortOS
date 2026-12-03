@@ -727,15 +727,24 @@ describe('buildAgentPrompt — Memory and Digital Twin context', () => {
   const memorySection = 'Memory reference data: Prefer accessible controls';
   const twinSection = 'Digital twin reference data: Prefer concise labels';
   const injected = [{ id: 'mem-example', version: 2, relevance: 0.8 }];
+  const twinTask = (metadata = {}) => makeTask({ metadata: { includeDigitalTwin: true, ...metadata } });
 
-  it.each(['tui', 'cli'])('includes both references and records memory lineage for %s', async (providerType) => {
+  it.each(['tui', 'cli', 'api'])('leaves the Twin out of a %s task that did not opt in', async (providerType) => {
+    vi.mocked(getMemorySection).mockResolvedValueOnce(memorySection);
+    vi.mocked(getDigitalTwinForPrompt).mockClear();
+    const prompt = await buildAgentPrompt(makeTask(), {}, '/r', null, { providerType });
+    expect(prompt).toContain(memorySection);
+    expect(getDigitalTwinForPrompt).not.toHaveBeenCalled();
+  });
+
+  it.each(['tui', 'cli'])('includes both references and records memory lineage for an opted-in %s task', async (providerType) => {
     vi.mocked(getMemorySection).mockImplementationOnce(async (_task, { onInjected }) => {
       onInjected(injected);
       return memorySection;
     });
     vi.mocked(getDigitalTwinForPrompt).mockResolvedValueOnce(twinSection);
     const promptTrace = {};
-    const prompt = await buildAgentPrompt(makeTask(), {}, '/r', null, { providerType, promptTrace });
+    const prompt = await buildAgentPrompt(twinTask(), {}, '/r', null, { providerType, promptTrace });
 
     expect(prompt).toContain(memorySection);
     expect(prompt).toContain(twinSection);
@@ -743,10 +752,10 @@ describe('buildAgentPrompt — Memory and Digital Twin context', () => {
     expect(promptTrace.injectedMemories).toEqual(injected);
   });
 
-  it('includes memory alone when Twin auto-injection returns an empty section', async () => {
+  it('includes memory alone when the opted-in Twin has no enabled content', async () => {
     vi.mocked(getMemorySection).mockResolvedValueOnce(memorySection);
     vi.mocked(getDigitalTwinForPrompt).mockResolvedValueOnce('');
-    const prompt = await buildAgentPrompt(makeTask(), {}, '/r', null, { providerType: 'tui' });
+    const prompt = await buildAgentPrompt(twinTask(), {}, '/r', null, { providerType: 'tui' });
     expect(prompt).toContain(memorySection);
     expect(prompt).not.toContain('Digital twin reference data');
   });
@@ -754,7 +763,7 @@ describe('buildAgentPrompt — Memory and Digital Twin context', () => {
   it('places both references after attachments in the split user prompt', async () => {
     vi.mocked(getMemorySection).mockResolvedValueOnce(memorySection);
     vi.mocked(getDigitalTwinForPrompt).mockResolvedValueOnce(twinSection);
-    const task = makeTask({ metadata: { attachments: [{ path: '/example/spec.md' }] } });
+    const task = twinTask({ attachments: [{ path: '/example/spec.md' }] });
     const { userPrompt, systemPrompt } = await buildAgentPrompt(task, {}, '/r', null, {
       providerType: 'tui', providerCommand: 'claude', split: true,
     });
@@ -778,7 +787,7 @@ describe('buildAgentPrompt — Memory and Digital Twin context', () => {
       vi.mocked(getMemorySection).mockClear();
       vi.mocked(getDigitalTwinForPrompt).mockClear();
       const promptTrace = { injectedMemories: injected };
-      await buildAgentPrompt(makeTask({ metadata }), {}, '/r', null, { providerType, promptTrace });
+      await buildAgentPrompt(twinTask(metadata), {}, '/r', null, { providerType, promptTrace });
 
       expect(getMemorySection).not.toHaveBeenCalled();
       expect(getDigitalTwinForPrompt).not.toHaveBeenCalled();
@@ -790,7 +799,7 @@ describe('buildAgentPrompt — Memory and Digital Twin context', () => {
     ['Memory', getMemorySection, getDigitalTwinForPrompt, twinSection],
     ['Digital twin context', getDigitalTwinForPrompt, getMemorySection, memorySection],
   ])('omits a failed %s retrieval without changing the rest of the light prompt', async (label, failing, available, section) => {
-    const render = () => buildAgentPrompt(makeTask(), {}, '/r', null, { providerType: 'tui' });
+    const render = () => buildAgentPrompt(twinTask(), {}, '/r', null, { providerType: 'tui' });
     vi.mocked(available).mockResolvedValueOnce(section);
     const baseline = await render();
     vi.mocked(available).mockResolvedValueOnce(section);

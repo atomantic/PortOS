@@ -45,7 +45,7 @@ export const DEFAULT_META = {
   // add-only, so a peer that still has the persona would otherwise re-add it.
   deletedPersonas: [],
   enrichment: { completedCategories: [], lastSession: null },
-  settings: { autoInjectToCoS: true, maxContextTokens: 4000, includePrivacyContext: false }
+  settings: { maxContextTokens: 4000, includePrivacyContext: false }
 };
 
 export async function loadMeta() {

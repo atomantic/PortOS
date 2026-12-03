@@ -71,12 +71,12 @@ describe('getDigitalTwinSnapshot — checksum determinism', () => {
 
   it('omits machine-local meta.settings.includePrivacyContext from the snapshot and checksum', async () => {
     readdirMock.mockResolvedValue([]);
-    const metaWith = (flag) => ({ settings: { autoInjectToCoS: true, includePrivacyContext: flag } });
+    const metaWith = (flag) => ({ settings: { maxContextTokens: 4000, includePrivacyContext: flag } });
     readJSONFileMock.mockImplementation((p) => Promise.resolve(String(p).endsWith('meta.json') ? metaWith(true) : null));
     const on = await getDigitalTwinSnapshot();
     readJSONFileMock.mockImplementation((p) => Promise.resolve(String(p).endsWith('meta.json') ? metaWith(false) : null));
     const off = await getDigitalTwinSnapshot();
-    expect(on.data.meta.settings).toEqual({ autoInjectToCoS: true });
+    expect(on.data.meta.settings).toEqual({ maxContextTokens: 4000 });
     expect(on.checksum).toBe(off.checksum);
   });
 });
