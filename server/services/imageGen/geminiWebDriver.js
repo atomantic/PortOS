@@ -1,51 +1,26 @@
-/**
- * Drives Gemini's "Create image" tool at gemini.google.com in the signed-in
- * PortOS Browser: open a new chat in its own tab, turn on Create image, attach
- * any init/reference images, paste the prompt, send once, wait for the image,
- * and read its bytes with the tab's own sign-in.
- *
- * Mirrors `services/videoGen/geminiWebDriver.js` so both browser-backed Gemini
- * lanes share the same consent, sign-in, retry, and serialization rules:
- *  - Never clicks through Google's upload-consent dialog; leaves the tab open.
- *  - Leaves the tab open on sign-in required, timeout, or download failure.
- *  - Keeps a busy chat open in `session` so transient resends press Retry there.
- */
-import { mkdtemp, readdir, readFile, rm } from 'fs/promises';
+/** Image-specific Gemini Web composer options and full-size download. */
+import { mkdtemp, readFile, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { ServerError } from '../../lib/errorHandler.js';
 import { sleep } from '../../lib/fileCore.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { PORTS } from '../../lib/ports.js';
-import { connectPortosBrowser, loginRequired, serializeBrowserOperation, step } from '../musicVideo/publish/browser.js';
+import { loginRequired, serializeBrowserOperation, step } from '../musicVideo/publish/browser.js';
+import { fail, GEMINI_APP_URL, hasSignInLink, LABEL, RETRIED_MARK, runGeminiWebChat, STEP_TIMEOUT_MS } from '../geminiWebSession.js';
 
-const LABEL = 'Gemini';
-export const GEMINI_APP_URL = 'https://gemini.google.com/app';
-const STEP_TIMEOUT_MS = 30_000;
-const UPLOAD_TIMEOUT_MS = 120_000;
+export { closeGeminiWebSession as closeGeminiWebImageSession, geminiWebKeepsTab as geminiWebImageKeepsTab } from '../geminiWebSession.js';
+
 const RENDER_POLL_MS = 3000;
 const DOWNLOAD_TIMEOUT_MS = 2 * 60 * 1000;
 const HEALTH_TIMEOUT_MS = 3000;
-const CONSENT_TITLE = /Creating content from images and files/i;
 // Gemini answers in the chat when it will not render. Only short answers count.
 const REFUSAL = /\b(limit|can.?t|cannot|couldn.?t|could not|unable|not able|try again|something went wrong|upgrade|reached your|daily limit|policy)\b/i;
 const REFUSAL_MAX_CHARS = 600;
 const REFUSAL_STABLE_POLLS = 3;
-const RETRY_BUTTON = /^(Retry|Try again|Redo|Regenerate)\b/i;
 const RETRY_SETTLE_MS = 60_000;
-const RETRIED_MARK = 'data-portos-retried';
 const IMAGE_TOOL_CHIP = /^Deselect (Images?|Create image|Imagen)/i;
 const MIN_GENERATED_IMAGE_EDGE = 256;
 
-const fail = (code, message, status = 502, context = {}) => new ServerError(message, { status, code, context });
-
-/** The tab should stay open after this failure: the user has something to do or see there. */
-export const geminiWebImageKeepsTab = (err) => [
-  'GEMINI_WEB_CONSENT_REQUIRED',
-  'PUBLISH_LOGIN_REQUIRED',
-  'GEMINI_WEB_TIMEOUT',
-  'GEMINI_WEB_DOWNLOAD_FAILED',
-].includes(err?.code);
 
 /** Non-invasive probe of the PortOS Browser supervisor health endpoint. Never opens a tab. */
 export async function checkPortosBrowserReady({
@@ -65,23 +40,6 @@ export async function checkPortosBrowserReady({
   }
 }
 
-async function hasSignInLink(page) {
-  return Boolean(await page.getByRole('link', { name: /^Sign in$/i }).count().catch(() => 0));
-}
-
-async function openComposer(page) {
-  await page.goto(GEMINI_APP_URL, { waitUntil: 'domcontentloaded', timeout: STEP_TIMEOUT_MS });
-  if (/accounts\.google\./i.test(page.url()) || await hasSignInLink(page)) {
-    throw loginRequired(LABEL, GEMINI_APP_URL);
-  }
-  const editor = page.getByRole('textbox', { name: /Enter a prompt/i });
-  await editor.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS }).catch(async (err) => {
-    if (await hasSignInLink(page)) throw loginRequired(LABEL, GEMINI_APP_URL);
-    throw err;
-  });
-  return editor;
-}
-
 async function enableImageTool(page) {
   const chip = page.getByRole('button', { name: IMAGE_TOOL_CHIP });
   if (await chip.count()) return;
@@ -98,10 +56,6 @@ async function enableImageTool(page) {
   await chip.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
 }
 
-// Sending without the tool would spend the prompt on an ordinary text answer.
-const assertImageToolOn = (page) => page.getByRole('button', { name: IMAGE_TOOL_CHIP })
-  .waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS });
-
 async function chooseAspectIfOffered(page, aspectChoice) {
   if (!aspectChoice) return;
   const button = page.getByRole('button', { name: /^Aspect ratio/i }).first();
@@ -115,33 +69,6 @@ async function chooseAspectIfOffered(page, aspectChoice) {
   } else {
     await page.keyboard.press('Escape').catch(() => {});
   }
-}
-
-async function attachFiles(page, files) {
-  await page.getByRole('button', { name: 'Upload & tools' }).click({ timeout: STEP_TIMEOUT_MS });
-  const chooser = page.waitForEvent('filechooser', { timeout: STEP_TIMEOUT_MS }).then((value) => ({ chooser: value }), (error) => ({ error }));
-  await page.getByRole('menuitem', { name: /^Upload files/ }).filter({ visible: true }).first().click({ timeout: STEP_TIMEOUT_MS });
-  const consent = page.getByRole('dialog').filter({ hasText: CONSENT_TITLE });
-  const picked = await Promise.race([
-    chooser,
-    consent.waitFor({ state: 'visible', timeout: STEP_TIMEOUT_MS }).then(() => ({ consent: true })),
-  ]);
-  if (picked.consent) {
-    throw fail('GEMINI_WEB_CONSENT_REQUIRED', 'Gemini asks you to agree to its upload terms first. Click Agree in the Gemini tab in the PortOS Browser, then render again.', 409);
-  }
-  if (picked.error) throw picked.error;
-  await picked.chooser.setFiles(files);
-}
-
-async function waitForSendReady(page) {
-  const send = page.getByRole('button', { name: 'Send message' });
-  await send.waitFor({ state: 'visible', timeout: UPLOAD_TIMEOUT_MS });
-  const deadline = Date.now() + UPLOAD_TIMEOUT_MS;
-  while (await send.getAttribute('aria-disabled') === 'true') {
-    if (Date.now() > deadline) throw new Error('the attachments did not finish uploading');
-    await sleep(500);
-  }
-  return send;
 }
 
 const readLatestResponse = (page) => page.evaluate(({ mark, minEdge }) => {
@@ -172,17 +99,6 @@ const readLatestResponse = (page) => page.evaluate(({ mark, minEdge }) => {
     finished: Boolean(latest.querySelector('message-actions button')),
   };
 }, { mark: RETRIED_MARK, minEdge: MIN_GENERATED_IMAGE_EDGE });
-
-async function pressRetry(page) {
-  const latest = page.locator('model-response').last();
-  if (!(await latest.count())) return null;
-  const retry = latest.getByRole('button', { name: RETRY_BUTTON }).filter({ visible: true }).first();
-  if (!(await retry.count())) return null;
-  const { text } = await readLatestResponse(page);
-  await latest.evaluate((node, mark) => node.setAttribute(mark, ''), RETRIED_MARK);
-  await retry.click({ timeout: STEP_TIMEOUT_MS });
-  return text ?? '';
-}
 
 async function waitForImage(page, { deadline, signal, onWait, retriedText = null }) {
   let refusal = null;
@@ -242,12 +158,16 @@ async function downloadFullSizeViaButton(page, context) {
   let cdp = null;
   try {
     cdp = await context.newCDPSession(page);
+    const { frameTree } = await cdp.send('Page.getFrameTree');
+    const frameId = frameTree.frame.id;
     let guid = null;
     let completed = false;
     let canceled = false;
-    cdp.on('Browser.downloadWillBegin', (e) => { guid = e.guid; });
+    cdp.on('Browser.downloadWillBegin', (e) => {
+      if (!guid && e.frameId === frameId && /^[a-z0-9-]+$/i.test(e.guid)) guid = e.guid;
+    });
     cdp.on('Browser.downloadProgress', (e) => {
-      if (guid && e.guid !== guid) return;
+      if (!guid || e.guid !== guid) return;
       if (e.state === 'completed') completed = true;
       if (e.state === 'canceled') canceled = true;
     });
@@ -262,9 +182,7 @@ async function downloadFullSizeViaButton(page, context) {
       await sleep(250);
     }
     if (!completed) return null;
-    const files = (await readdir(dlDir)).filter((f) => !f.endsWith('.crdownload') && !f.startsWith('.'));
-    if (!files.length) return null;
-    const bytes = await readFile(join(dlDir, files[0]));
+    const bytes = await readFile(join(dlDir, guid));
     return detectImageFormat(bytes) ? bytes : null;
   } catch {
     return null;
@@ -343,7 +261,13 @@ async function downloadImageBytes(page, context, url) {
     if (!detectImageFormat(bytes)) throw fail('GEMINI_WEB_DOWNLOAD_FAILED', 'Gemini blob did not contain valid image bytes. It is still in the open chat.');
     return bytes;
   }
-  const response = await context.request.get(url, { timeout: DOWNLOAD_TIMEOUT_MS }).catch((err) => {
+  // Do not let a generated response turn the browser's HTTP client into an arbitrary fetcher.
+  const source = URL.parse(url);
+  if (source?.protocol !== 'https:' || source.username || source.password || source.port ||
+      !(/(^|\.)(googleusercontent\.com|gstatic\.com)$/i.test(source.hostname) || source.hostname === 'gemini.google.com')) {
+    throw fail('GEMINI_WEB_DOWNLOAD_FAILED', 'Gemini returned an unexpected image source. The chat is still open in the PortOS Browser.');
+  }
+  const response = await context.request.get(url, { timeout: DOWNLOAD_TIMEOUT_MS, maxRedirects: 0 }).catch((err) => {
     throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not download the image from Gemini (${err.message.split('\n')[0]}). It is still in the open chat.`);
   });
   const type = response.headers()['content-type'] || '';
@@ -351,91 +275,21 @@ async function downloadImageBytes(page, context, url) {
     throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not download the image from Gemini (HTTP ${response.status()}, ${type || 'no type'}). It is still in the open chat.`);
   }
   const bytes = await response.body();
-  if (!type.startsWith('image/') && !detectImageFormat(bytes)) {
+  if (!detectImageFormat(bytes)) {
     throw fail('GEMINI_WEB_DOWNLOAD_FAILED', `Could not download the image from Gemini (HTTP ${response.status()}, ${type || 'no type'}). It is still in the open chat.`);
   }
   return bytes;
 }
 
-/**
- * @param {object} request
- * @param {string} request.prompt sent as written
- * @param {string[]} [request.files] init image first, then reference images
- * @param {string|null} [request.aspectChoice] aspect ratio label if requested
- * @param {number} request.deadline epoch ms for the whole render
- * @param {AbortSignal} [request.signal]
- * @param {(phase: 'open'|'attach'|'send'|'wait'|'fetch') => void} [request.onPhase]
- * @param {object|null} [request.session] held across busy retries so resends press Retry in the same chat
- * @returns {Promise<{ bytes: Buffer, chatUrl: string }>}
- */
-export async function renderOnGeminiWebImage({
-  prompt, files = [], aspectChoice = null, deadline, signal, onPhase, session = null, connect = connectPortosBrowser,
-}) {
-  const reuse = session?.page && !session.page.isClosed?.() ? session : null;
-  if (session && !reuse) await closeGeminiWebImageSession(session);
-  const { browser, context } = reuse || await connect();
-  let page = reuse?.page || null;
-  let keepTab = false;
-  let keepSession = false;
-  let retriedText = null;
-  try {
-    page ||= await context.newPage();
-    const tab = page;
-    await serializeBrowserOperation(async () => {
-      if (signal?.aborted) throw fail('GEMINI_WEB_CANCELED', 'Canceled', 499);
-      if (reuse) {
-        retriedText = await step(LABEL, 'press Retry', () => pressRetry(tab));
-        if (retriedText !== null) {
-          onPhase?.('send');
-          return;
-        }
-        console.log(`🔁 ${LABEL}: the busy answer offers no Retry; opening a new chat`);
-      }
-      onPhase?.('open');
-      const editor = await step(LABEL, 'open a new chat', () => openComposer(tab));
-      await step(LABEL, 'turn on Create image', () => enableImageTool(tab));
-      await step(LABEL, 'choose aspect ratio if offered', () => chooseAspectIfOffered(tab, aspectChoice));
-      if (files.length) {
-        onPhase?.('attach');
-        await step(LABEL, 'attach the input images', () => attachFiles(tab, files));
-      }
-      await step(LABEL, 'enter the prompt', async () => {
-        await editor.click({ timeout: STEP_TIMEOUT_MS });
-        await tab.keyboard.insertText(prompt);
-      });
-      const send = await step(LABEL, 'wait for the uploads', () => waitForSendReady(tab));
-      await step(LABEL, 'check Create image is still on', () => assertImageToolOn(tab));
-      if (signal?.aborted) throw fail('GEMINI_WEB_CANCELED', 'Canceled', 499);
-      onPhase?.('send');
-      await step(LABEL, 'send the prompt', () => send.click({ timeout: STEP_TIMEOUT_MS }));
-    }, { label: LABEL, status: 'Starting a Gemini image', focus: () => tab.bringToFront() });
-
-    onPhase?.('wait');
-    const imageUrl = await waitForImage(page, { deadline, signal, retriedText, onWait: () => onPhase?.('wait') });
-    if (signal?.aborted) throw fail('GEMINI_WEB_CANCELED', 'Canceled', 499);
-    onPhase?.('fetch');
-    const bytes = await downloadImageBytes(page, context, imageUrl);
-    return { bytes, chatUrl: page.url() };
-  } catch (err) {
-    keepTab = geminiWebImageKeepsTab(err);
-    keepSession = Boolean(session) && err?.code === 'GEMINI_WEB_REFUSED';
-    throw err;
-  } finally {
-    if (keepSession) {
-      Object.assign(session, { browser, context, page });
-    } else {
-      if (session) Object.assign(session, { browser: null, context: null, page: null });
-      if (page && !keepTab) await page.close().catch(() => {});
-      await browser.close().catch(() => {});
-    }
-  }
-}
-
-/** Close the chat a session kept open for Retry, once the render needs it no more. */
-export async function closeGeminiWebImageSession(session) {
-  const { browser, page } = session || {};
-  if (!browser && !page) return;
-  Object.assign(session, { browser: null, context: null, page: null });
-  if (page) await page.close().catch(() => {});
-  if (browser) await browser.close().catch(() => {});
+export async function renderOnGeminiWebImage({ aspectChoice = null, ...request }) {
+  const { result: bytes, chatUrl } = await runGeminiWebChat({
+    ...request,
+    tool: { menuItem: 'Create image', chip: IMAGE_TOOL_CHIP, status: 'Starting a Gemini image' },
+    enableTool: enableImageTool,
+    chooseOptions: (page) => step(LABEL, 'choose aspect ratio if offered', () => chooseAspectIfOffered(page, aspectChoice)),
+    readLatestResponse,
+    waitForResult: waitForImage,
+    download: downloadImageBytes,
+  });
+  return { bytes, chatUrl };
 }

@@ -97,6 +97,15 @@ describe('frame Render on control', () => {
     expect(frameRenderTargetOverrides('runway', lastFrameRenderTarget().options)).toEqual({ mode: 'runway', cloudModel: 'gen4_image' });
   });
 
+  it('offers Gemini Web for frame takes without inventing a model override', () => {
+    render(<Harness />);
+    const picker = screen.getByLabelText('Render on');
+    expect(within(picker).getAllByRole('option').some((option) => option.value === 'gemini')).toBe(true);
+    fireEvent.change(picker, { target: { value: 'gemini' } });
+    expect(screen.queryByLabelText('Model')).toBeNull();
+    expect(frameRenderTargetOverrides('gemini', lastFrameRenderTarget().options)).toEqual({ mode: 'gemini' });
+  });
+
   it('leads the fal model list with the edit endpoints while a refine is open', () => {
     render(
       <SceneFrameRenderTarget id="refine-frame" value="fal" options={{}} project={{ imageMode: 'fal' }}

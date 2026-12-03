@@ -1,3 +1,5 @@
+import { writeFile } from 'fs/promises';
+import { join } from 'path';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../lib/fileCore.js', async () => ({
@@ -19,11 +21,12 @@ function fakeGeminiImage({
   toolDisabled = false,
   consent = false,
   retryButton = true,
+  fullSize = false,
   url = 'https://gemini.google.com/app',
   answers = [],
   download = { status: 200, type: 'image/png', bytes: PNG_HEADER },
 } = {}) {
-  const log = { clicks: [], files: null, typed: '', closed: false, front: 0, tabs: 0, gotos: 0 };
+  const log = { clicks: [], files: null, typed: '', closed: false, front: 0, tabs: 0, gotos: 0, fetches: [] };
   let chooserResolve;
   let chooserReject;
   const chooserEvent = new Promise((resolve, reject) => {
@@ -32,6 +35,18 @@ function fakeGeminiImage({
   });
   chooserEvent.catch(() => {});
 
+  let downloadPath;
+  const cdpListeners = {};
+  const cdp = {
+    on: (event, listener) => { cdpListeners[event] = listener; },
+    send: async (method, options) => {
+      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'gemini-frame' } } };
+      if (options?.downloadPath) downloadPath = options.downloadPath;
+      if (options?.behavior === 'default') log.downloadReset = true;
+      return {};
+    },
+    detach: async () => {},
+  };
   const makeControl = (name) => ({
     filter: () => makeControl(name),
     or: () => makeControl(name),
@@ -40,6 +55,7 @@ function fakeGeminiImage({
       if (name === 'dialog' && !consent) await new Promise(() => {});
     },
     count: async () => {
+      if (name === 'full-size') return fullSize ? 1 : 0;
       if (name === 'signin') return signInVisible ? 1 : 0;
       return 0;
     },
@@ -50,6 +66,14 @@ function fakeGeminiImage({
     },
     click: async () => {
       log.clicks.push(name);
+      if (name === 'full-size') {
+        cdpListeners['Browser.downloadWillBegin']({ guid: 'unrelated', frameId: 'another-tab' });
+        await writeFile(join(downloadPath, 'unrelated'), Buffer.from('unrelated'));
+        cdpListeners['Browser.downloadProgress']({ guid: 'unrelated', state: 'completed' });
+        cdpListeners['Browser.downloadWillBegin']({ guid: 'expected', frameId: 'gemini-frame' });
+        await writeFile(join(downloadPath, 'expected'), PNG_HEADER);
+        cdpListeners['Browser.downloadProgress']({ guid: 'expected', state: 'completed' });
+      }
       if (name === 'uploader' && !consent) {
         chooserResolve({
           setFiles: async (files) => { log.files = files; },
@@ -66,7 +90,7 @@ function fakeGeminiImage({
   };
   const latestAnswer = {
     count: async () => 1,
-    getByRole: (role, { name } = {}) => (role === 'button' && name?.test?.('Retry') ? retry : makeControl(String(name))),
+    getByRole: (role, { name } = {}) => (role === 'button' && name?.test?.('Retry') ? retry : makeControl(name?.test?.('Download full size image') ? 'full-size' : String(name))),
     evaluate: async () => {},
   };
 
@@ -97,13 +121,17 @@ function fakeGeminiImage({
 
   const context = {
     newPage: async () => { log.tabs += 1; return page; },
+    ...(fullSize ? { newCDPSession: async () => cdp } : {}),
     request: {
-      get: async () => ({
-        ok: () => download.status === 200,
-        status: () => download.status,
-        headers: () => ({ 'content-type': download.type }),
-        body: async () => download.bytes,
-      }),
+      get: async (url, options) => {
+        log.fetches.push({ url, options });
+        return {
+          ok: () => download.status === 200,
+          status: () => download.status,
+          headers: () => ({ 'content-type': download.type }),
+          body: async () => download.bytes,
+        };
+      },
     },
   };
 
@@ -130,7 +158,7 @@ describe('geminiWebDriver (imageGen)', () => {
   it('enables Create image, attaches files, sends prompt, downloads image, and closes tab', async () => {
     const { log, connect } = fakeGeminiImage({
       answers: [
-        { responded: true, imageUrl: 'https://example.test/img.png', text: '', finished: true },
+        { responded: true, imageUrl: 'https://lh3.googleusercontent.com/img.png', text: '', finished: true },
       ],
     });
     const res = await renderOnGeminiWebImage({
@@ -146,7 +174,32 @@ describe('geminiWebDriver (imageGen)', () => {
     expect(log.clicks).toContain('Send message');
     expect(log.files).toEqual(['/tmp/ref.png']);
     expect(log.typed).toBe('neon city street');
+    expect(log.fetches[0].options.maxRedirects).toBe(0);
     expect(log.closed).toBe(true);
+  });
+
+  it('downloads the full-size file from the Gemini tab, not a concurrent download', async () => {
+    const { log, connect } = fakeGeminiImage({
+      fullSize: true,
+      answers: [{ responded: true, imageUrl: 'https://lh3.googleusercontent.com/preview.png', text: '', finished: true }],
+    });
+    const { bytes } = await renderOnGeminiWebImage({
+      prompt: 'test', deadline: Date.now() + 60_000, connect,
+    });
+    expect(bytes).toEqual(PNG_HEADER);
+    expect(log.fetches).toEqual([]);
+    expect(log.downloadReset).toBe(true);
+  });
+
+  it('does not fetch an image source outside the Gemini download hosts', async () => {
+    const { log, connect } = fakeGeminiImage({
+      answers: [{ responded: true, imageUrl: 'https://example.test/generated.png', text: '', finished: true }],
+    });
+    await expect(renderOnGeminiWebImage({
+      prompt: 'test', deadline: Date.now() + 60_000, connect,
+    })).rejects.toMatchObject({ code: 'GEMINI_WEB_DOWNLOAD_FAILED' });
+    expect(log.fetches).toEqual([]);
+    expect(log.closed).toBe(false);
   });
 
   it('throws PUBLISH_LOGIN_REQUIRED and keeps the tab open when signed out', async () => {
@@ -177,7 +230,7 @@ describe('geminiWebDriver (imageGen)', () => {
       answers: [
         busyAnswer,
         busyAnswer, // read by pressRetry before clicking Retry
-        { responded: true, imageUrl: 'https://example.test/retried.png', text: '', finished: true },
+        { responded: true, imageUrl: 'https://lh3.googleusercontent.com/retried.png', text: '', finished: true },
       ],
     });
     const session = {};
