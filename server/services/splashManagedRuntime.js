@@ -2,6 +2,7 @@
 
 // Storage: regenerable machine-local cache, not app data. `data/cache` is
 // excluded from PortOS backups and these artifacts never federate.
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { constants } from 'fs';
 import { spawn } from '../lib/childProcess.js';
 import { artifactDownloadEnv } from '../lib/processEnv.js';
@@ -195,6 +196,7 @@ async function publishRelease(directory) {
 }
 
 export async function probeSplashEndpoint() {
+  if (!usesInstallSidecars()) return { state: 'unavailable', reason: ISOLATED_SIDECARS_REASON };
   const probe = (path) => fetch(`${SPLASH_ORIGIN}${path}`, {
     redirect: 'error',
     signal: AbortSignal.timeout(1500),

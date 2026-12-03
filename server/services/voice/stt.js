@@ -1,6 +1,7 @@
 // Speech-to-text via whisper.cpp's built-in HTTP server (POST /inference).
 // Docs: https://github.com/ggerganov/whisper.cpp/tree/master/examples/server
 
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../../lib/runtimeEnv.js';
 import { getVoiceConfig } from './config.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 
@@ -24,6 +25,7 @@ const DEFAULT_STT_PROMPT = 'PortOS, Chief of Staff, brain inbox, brain capture, 
  * @returns {Promise<{ text: string, latencyMs: number, words?: Array<{ text: string, startSec: number, endSec: number }> }>}
  */
 export const transcribe = async (audio, opts = {}) => {
+  if (!usesInstallSidecars()) throw new Error(ISOLATED_SIDECARS_REASON);
   const cfg = await getVoiceConfig();
   const endpoint = opts.endpoint || cfg.stt.endpoint;
   // Honor the configured STT language (opts override > settings > 'en').

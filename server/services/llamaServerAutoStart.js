@@ -10,11 +10,14 @@
  * llama process still brings it back.
  */
 
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
+
 const loadSettings = () => import('./settings.js');
 const loadManager = () => import('./llamaServerManager.js');
 
 /** What a boot/toggle start would do: `{ launch }` to start, else `{ skip }`. */
 async function planAutoStart(deps) {
+  if (!usesInstallSidecars()) return { skip: ISOLATED_SIDECARS_REASON };
   const { getSettings } = deps.settings || await loadSettings();
   const llama = (await getSettings())?.localLlm?.llama || {};
   if (llama.autoStart !== true) return { skip: 'disabled' };

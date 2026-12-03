@@ -21,6 +21,7 @@
  * AGENTS.md.
  */
 
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { notifyJevChanged } from './jevEvents.js';
 import { existsSync } from 'node:fs';
 import { homedir, platform } from 'node:os';
@@ -213,6 +214,7 @@ async function isRuntimeReady(pythonPath) {
  * and no download runs. A status refresh never starts the sidecar.
  */
 export async function getJevStatus() {
+  if (!usesInstallSidecars()) return { ...JEV_MODEL, ready: false, resident: false, available: false, reason: ISOLATED_SIDECARS_REASON };
   const files = await findCachedRepoFiles(JEV_MODEL.repository, JEV_REQUIRED_FILES, {
     revision: JEV_MODEL.revision,
   });
@@ -350,6 +352,7 @@ function clearIdleTimer() {
  * with no way to end it is a resource leak with a UI.
  */
 export function stopJevSidecar() {
+  if (!usesInstallSidecars()) return false;
   startGeneration += 1;
   clearIdleTimer();
   const running = sidecar;
@@ -471,6 +474,7 @@ async function startSidecar(generation) {
 }
 
 function ensureSidecar() {
+  if (!usesInstallSidecars()) return Promise.resolve(failure('jev-unavailable', { reason: ISOLATED_SIDECARS_REASON }));
   if (isHostShuttingDown()) return Promise.resolve(failure('jev-start-failed'));
   if (sidecar) { armIdleReaper(); return Promise.resolve({ ok: true }); }
   // Single in-flight start. Cleared in `finally` so a failed start does not

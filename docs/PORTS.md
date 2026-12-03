@@ -28,6 +28,19 @@ mirror through the environment or `.env`. A standalone `node server/index.js`
 may explicitly use `PORT` for a custom listener; these managed maintenance
 commands target the PM2 listener.
 
+The canonical API port uses the install's helpers. A spare `PORT` or
+`PORTOS_SMOKE_BOOT=1` disables shared access to the CoS runner, PortOS Browser,
+Whisper, JEV, llama-server, Splash, mkserve, realtime voice, and Slotstream by
+default. `PORTOS_SHARED_SIDECARS=1` opts into sharing those helpers and
+`PORTOS_SHARED_SIDECARS=0` disables sharing on any API port. Keep the API
+and all helpers private.
+
+An explicit `COS_RUNNER_URL` is used even when sharing is disabled. The
+browser can likewise use an explicit `CDP_HOST` or `CDP_PORT`, or a nondefault
+address in the browser config. When an isolated server has a custom CDP
+address only, browser health reads the CDP listener directly. Managing the
+install's browser process through PM2 requires sharing.
+
 ## PortOS Port Allocations
 
 | Port | Process | Label | Description |

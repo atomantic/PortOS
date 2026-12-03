@@ -4,7 +4,8 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { sleep } from '../../lib/fileCore.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';
-import { PORTS } from '../../lib/ports.js';
+import { ISOLATED_SIDECARS_REASON } from '../../lib/runtimeEnv.js';
+import { getBrowserHealthProbe } from '../browserService.js';
 import { loginRequired, serializeBrowserOperation, step } from '../musicVideo/publish/browser.js';
 import { fail, GEMINI_APP_URL, hasSignInLink, LABEL, RETRIED_MARK, runGeminiWebChat, STEP_TIMEOUT_MS } from '../geminiWebSession.js';
 
@@ -24,13 +25,16 @@ const MIN_GENERATED_IMAGE_EDGE = 256;
 
 /** Non-invasive probe of the PortOS Browser supervisor health endpoint. Never opens a tab. */
 export async function checkPortosBrowserReady({
-  healthUrl = `http://${process.env.CDP_HOST || '127.0.0.1'}:${PORTS.CDP_HEALTH}/health`,
+  healthUrl,
   fetchImpl = fetch,
 } = {}) {
   try {
-    const res = await fetchImpl(healthUrl, { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) });
+    const probe = healthUrl ? { url: healthUrl, supervisor: true } : await getBrowserHealthProbe();
+    if (!probe) return { ok: false, reason: ISOLATED_SIDECARS_REASON };
+    const res = await fetchImpl(probe.url, { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) });
     if (!res.ok) return { ok: false, reason: `PortOS Browser health returned HTTP ${res.status}. Start the PortOS Browser and sign into gemini.google.com.` };
     const body = await res.json().catch(() => null);
+    if (!probe.supervisor && typeof body?.webSocketDebuggerUrl !== 'string') return { ok: false, reason: 'PortOS Browser CDP did not report a debugger endpoint.' };
     if (body?.status && body.status !== 'healthy') {
       return { ok: false, reason: `PortOS Browser is ${body.status}${body.lastError ? `: ${body.lastError}` : ''}.` };
     }

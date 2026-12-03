@@ -1,3 +1,4 @@
+import { canUseCosRunner, RUNNER_ISOLATED_REASON } from '../../lib/runtimeEnv.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 /**
  * CoS Runner Client
@@ -14,7 +15,16 @@ import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { readResponseJson } from '../../lib/readResponseJson.js';
 import { PORTS } from '../../lib/ports.js';
 
-const COS_RUNNER_URL = process.env.COS_RUNNER_URL || `http://localhost:${PORTS.COS}`;
+const runnerUrl = () => process.env.COS_RUNNER_URL || `http://localhost:${PORTS.COS}`;
+
+function requireCosRunner(spawnOutcome) {
+  if (!canUseCosRunner()) throw Object.assign(new Error(RUNNER_ISOLATED_REASON), { status: 503, spawnOutcome });
+}
+
+async function fetchRunner(path, options, timeoutMs) {
+  requireCosRunner();
+  return fetchWithTimeout(`${runnerUrl()}${path}`, options, timeoutMs);
+}
 
 /**
  * Read a runner response body as JSON, tolerating a non-JSON body.
@@ -107,7 +117,7 @@ const createTuiProxy = (sessionId, pid, state, containedAgentId) => {
  * Initialize connection to CoS Runner
  */
 export function initCosRunnerConnection() {
-  if (socket) return;
+  if (socket || !canUseCosRunner()) return;
 
   // Reconnect FOREVER. The runner is a separate PM2 app the user can stop from
   // the Apps page (or that PM2 can hold down through a long restart), and it is
@@ -116,7 +126,7 @@ export function initCosRunnerConnection() {
   // a runner that came back a minute later, leaving this server connected to
   // nothing while `useRunner` still routed every spawn at it. The capped backoff
   // keeps a long outage cheap (one probe every 10s) instead of a 1s hot loop.
-  socket = io(COS_RUNNER_URL, {
+  socket = io(runnerUrl(), {
     reconnection: true,
     reconnectionAttempts: Infinity,
     reconnectionDelay: 1000,
@@ -141,7 +151,7 @@ export function initCosRunnerConnection() {
   };
 
   // One connection-error line per outage, not one per retry. The socket is now
-  // opened unconditionally (issue #4134) so a promotion can happen when the
+  // opened in sidecar-enabled runtimes (issue #4134) so a promotion can happen when the
   // runner comes up later — which means an install whose runner is simply off
   // would otherwise log a `connect_error` every 10s, forever. Reset on connect
   // so the NEXT outage is reported again.
@@ -229,7 +239,7 @@ const ambiguousSpawn = (err) => {
  * did not, which is the ambiguous case above.
  */
 const postSpawn = (path, body) =>
-  fetchWithTimeout(`${COS_RUNNER_URL}${path}`, {
+  fetchRunner(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...body, maintenanceParentId: maintenance.currentId() }),
@@ -307,6 +317,7 @@ const adoptTuiRelay = (live, sessionId, state) => {
  * proxy used by the existing Shell/TUI orchestration.
  */
 export async function spawnTuiSessionViaRunner(options) {
+  requireCosRunner(RUNNER_SPAWN_REFUSED);
   const { onData, onExit, ...requestOptions } = options;
   const sessionId = requestOptions.sessionId || requestOptions.agentId;
   const state = {
@@ -369,7 +380,7 @@ export function onCosRunnerEvent(event, handler) {
  * decide whether they want the boolean or the parsed body.
  */
 const probeRunnerHealth = (timeoutMs) =>
-  fetchWithTimeout(`${COS_RUNNER_URL}/health`, {}, timeoutMs)
+  fetchRunner('/health', {}, timeoutMs)
     .then(response => (response?.ok ? response : null), () => null);
 
 /**
@@ -402,6 +413,7 @@ export async function isRunnerAvailable() {
  * for — disconnects immediately.
  */
 export async function isRunnerReachable() {
+  if (!canUseCosRunner()) return false;
   if (socket) return socket.connected;
   return (await probeRunnerHealth(2000)) !== null;
 }
@@ -410,6 +422,7 @@ export async function isRunnerReachable() {
  * Get runner health status
  */
 export async function getRunnerHealth() {
+  if (!canUseCosRunner()) return { available: false, error: RUNNER_ISOLATED_REASON };
   const response = await probeRunnerHealth(10000);
   if (!response) {
     return { available: false, error: 'Runner not available' };
@@ -422,6 +435,7 @@ export async function getRunnerHealth() {
  * Spawn an agent via the CoS Runner
  */
 export async function spawnAgentViaRunner(options) {
+  requireCosRunner(RUNNER_SPAWN_REFUSED);
   const {
     agentId,
     taskId,
@@ -465,7 +479,8 @@ export async function spawnAgentViaRunner(options) {
 }
 
 async function postScannerRequest(path, input) {
-  const target = new URL(`${COS_RUNNER_URL}${path}`);
+  requireCosRunner();
+  const target = new URL(`${runnerUrl()}${path}`);
   if (target.username || target.password) throw new TypeError('Scanner runner URL credentials are not supported');
   const transport = target.protocol === 'https:' ? https : http;
   const body = JSON.stringify(input);
@@ -496,7 +511,7 @@ export async function requestSecurityScanViaRunner(agentId, { input, stop = fals
   const path = `/agents/${encodeURIComponent(agentId)}/security-scan${stop ? '/stop' : ''}`;
   const response = input
     ? await postScannerRequest(path, input)
-    : await fetchWithTimeout(`${COS_RUNNER_URL}${path}`, { method: stop ? 'POST' : 'GET' }, 15000);
+    : await fetchRunner(path, { method: stop ? 'POST' : 'GET' }, 15000);
   const result = await readRunnerJson(response);
   if (!response.ok) throw Object.assign(new Error(result.error || 'Scanner runner unavailable'), { status: response.status });
   return result;
@@ -506,7 +521,7 @@ export async function requestSecurityScanViaRunner(agentId, { input, stop = fals
  * Get list of active agents from runner
  */
 export async function getActiveAgentsFromRunner({ timeoutMs = 10000 } = {}) {
-  const response = await fetchWithTimeout(`${COS_RUNNER_URL}/agents`, {}, timeoutMs);
+  const response = await fetchRunner('/agents', {}, timeoutMs);
   if (!response.ok) {
     throw new Error('Failed to get agents');
   }
@@ -517,7 +532,7 @@ export async function getActiveAgentsFromRunner({ timeoutMs = 10000 } = {}) {
  * Terminate an agent via the runner (graceful SIGTERM with SIGKILL fallback)
  */
 export async function terminateAgentViaRunner(agentId, { onlyIfPromptUnsubmitted = false } = {}) {
-  const response = await fetchWithTimeout(`${COS_RUNNER_URL}/terminate/${agentId}`, {
+  const response = await fetchRunner(`/terminate/${agentId}`, {
     method: 'POST',
     ...(onlyIfPromptUnsubmitted ? {
       headers: { 'Content-Type': 'application/json' },
@@ -537,7 +552,7 @@ export async function terminateAgentViaRunner(agentId, { onlyIfPromptUnsubmitted
  * Force kill an agent via the runner (immediate SIGKILL)
  */
 export async function killAgentViaRunner(agentId) {
-  const response = await fetchWithTimeout(`${COS_RUNNER_URL}/kill/${agentId}`, {
+  const response = await fetchRunner(`/kill/${agentId}`, {
     method: 'POST'
   }, 30000);
   if (!response.ok) {
@@ -551,7 +566,7 @@ export async function killAgentViaRunner(agentId) {
  * Pause an agent via the runner without emitting normal completion cleanup.
  */
 export async function pauseAgentViaRunner(agentId, reason = null) {
-  const response = await fetchWithTimeout(`${COS_RUNNER_URL}/pause/${agentId}`, {
+  const response = await fetchRunner(`/pause/${agentId}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ reason })
@@ -567,7 +582,7 @@ export async function pauseAgentViaRunner(agentId, reason = null) {
  * Get process stats for an agent
  */
 export async function getAgentStatsFromRunner(agentId) {
-  const response = await fetchWithTimeout(`${COS_RUNNER_URL}/agents/${agentId}/stats`, {}, 10000);
+  const response = await fetchRunner(`/agents/${agentId}/stats`, {}, 10000);
   if (!response.ok) {
     return null;
   }

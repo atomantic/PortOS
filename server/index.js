@@ -17,7 +17,7 @@ import { getBuildId, getStampedIndexHtml } from './lib/buildId.js';
 import { getBuildIdentity } from './lib/buildIdentity.js';
 import { httpCompression } from './lib/httpCompression.js';
 import { PORTS } from './lib/ports.js';
-import { isSmokeBoot } from './lib/runtimeEnv.js';
+import { isSmokeBoot, usesInstallSidecars } from './lib/runtimeEnv.js';
 import { installUpgradeFallback } from './lib/upgradeFallback.js';
 
 import systemHealthRoutes from './routes/systemHealth.js';
@@ -625,6 +625,9 @@ scheduleModuleWarmup(httpServer, async () => {
 // instance/sync/media-queue/DB chain that ends in httpServer.listen(). Not
 // awaited — boot proceeds in the background and any fatal step exits the
 // process itself. See services/bootstrap.js.
+if (!usesInstallSidecars()) {
+  console.log('⏭️ Shared runner, browser, Whisper, JEV, llama-server, Splash, mkserve, realtime voice and Slotstream are disabled by default on this isolated server. Set PORTOS_SHARED_SIDECARS=1 to opt in.');
+}
 runBootSequence({ io, httpServer, localHttpServer, httpsEnabled, port: PORT, host: HOST, spawnerReady });
 
 // Opt-in listener only: restores host configuration without generating tokens.

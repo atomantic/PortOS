@@ -7,6 +7,7 @@
  * federated. A Chrome profile is inherently filesystem-oriented.
  */
 
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { readdir, stat, unlink } from 'fs/promises';
 import { join, basename, dirname, resolve, extname } from 'path';
 import { EventEmitter } from 'events';
@@ -50,6 +51,32 @@ const DEFAULT_CONFIG = {
   userDataDir: DEFAULT_PROFILE_DIR,
   downloadDir: DEFAULT_DOWNLOAD_DIR
 };
+
+function browserCdpAddress(config) {
+  const host = process.env.CDP_HOST || config.cdpHost;
+  const port = Number(process.env.CDP_PORT || config.cdpPort);
+  const connectHost = ['0.0.0.0', '::'].includes(host) ? '127.0.0.1' : host;
+  return { host: connectHost, port, origin: `http://${connectHost === '::1' ? '[::1]' : connectHost}:${port}` };
+}
+
+function canUseBrowserCdp(config) {
+  return usesInstallSidecars() || Boolean(process.env.CDP_HOST || process.env.CDP_PORT)
+    || config.cdpHost !== '127.0.0.1' || config.cdpPort !== PORTS.CDP;
+}
+
+/** Prefer the explicitly configured CDP listener in isolation. */
+export async function getBrowserHealthProbe(config) {
+  config ??= await loadConfig();
+  if (usesInstallSidecars() || config.healthPort !== PORTS.CDP_HEALTH) {
+    return { url: `http://127.0.0.1:${config.healthPort}/health`, supervisor: true };
+  }
+  if (!canUseBrowserCdp(config)) return null;
+  return { url: `${browserCdpAddress(config).origin}/json/version`, supervisor: false };
+}
+
+function assertBrowserAllowed(allowed) {
+  if (!allowed) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'PORTOS_BROWSER_UNAVAILABLE' });
+}
 
 let cachedConfig = null;
 let cachedConfigMtimeMs = null;
@@ -122,10 +149,16 @@ export async function updateConfig(updates) {
 
 export async function getHealthStatus({ strict = false } = {}) {
   const config = await loadConfig();
-  // The supervisor health server always listens on IPv4 loopback; CDP may use IPv6.
-  const healthUrl = `http://127.0.0.1:${config.healthPort}/health`;
-
-  const response = await fetchWithTimeout(healthUrl, {}, HEALTH_TIMEOUT_MS).catch(() => null);
+  const probe = await getBrowserHealthProbe(config);
+  if (!probe) return { connected: false, processRunning: false, status: 'unavailable', error: ISOLATED_SIDECARS_REASON };
+  const response = await fetchWithTimeout(probe.url, {}, HEALTH_TIMEOUT_MS).catch(() => null);
+  if (!probe.supervisor) {
+    const { host, port } = browserCdpAddress(config);
+    const version = response?.ok ? await readResponseJson(response) : null;
+    const connected = typeof version?.webSocketDebuggerUrl === 'string';
+    return { connected, processRunning: connected, cdpHost: host, cdpPort: port, headless: config.headless,
+      ...(connected ? { status: 'healthy' } : { error: 'CDP check unreachable' }) };
+  }
 
   if (!response || !response.ok) {
     // 503 while the supervisor is relaunching still carries the reason. The
@@ -167,6 +200,7 @@ export async function getHealthStatus({ strict = false } = {}) {
 // ---------- PM2 process management ----------
 
 async function pm2Action(action, args) {
+  assertBrowserAllowed(usesInstallSidecars());
   console.log(`🌐 Browser PM2 ${action}: portos-browser`);
   // execPm2 runs `node pm2/bin/pm2` directly. Resolving bare `pm2` through a
   // shell picks up pm2.cmd on Windows, and that cmd.exe hop opens a console
@@ -194,6 +228,7 @@ export async function stopBrowser() {
 }
 
 export async function restartBrowser({ beforeRestart, afterRestart } = {}) {
+  assertBrowserAllowed(usesInstallSidecars());
   return withBrowserMutation(async () => {
     await beforeRestart?.();
     const result = await pm2Action('restart', ['portos-browser']);
@@ -204,6 +239,7 @@ export async function restartBrowser({ beforeRestart, afterRestart } = {}) {
 // ---------- PM2 status (process-level) ----------
 
 export async function getProcessStatus() {
+  if (!usesInstallSidecars()) return { exists: null, status: 'isolated', pm2_id: null, reason: ISOLATED_SIDECARS_REASON };
   // `listProcessesStrict()` returns `null` when the PM2 read itself FAILED (vs
   // `[]` for a successful read with no processes) — the absent-vs-empty
   // contract from issue #968, now the one non-test owner of raw `pm2 jlist`
@@ -239,6 +275,7 @@ export async function getProcessStatus() {
 // ---------- Logs ----------
 
 export async function getRecentLogs(lines = 50) {
+  if (!usesInstallSidecars()) return { stdout: '', stderr: '', reason: ISOLATED_SIDECARS_REASON };
   const { stdout, stderr } = await execPm2(['logs', 'portos-browser', '--nostream', '--lines', String(lines)], {
     timeout: LOGS_TIMEOUT_MS
   }).catch(() => ({ stdout: '', stderr: '' }));
@@ -248,16 +285,10 @@ export async function getRecentLogs(lines = 50) {
 
 // ---------- CDP shared helpers ----------
 
-// Bind-all addresses (0.0.0.0, ::) are not connectable — fall back to IPv4 loopback
-async function getCdpConnectHost() {
-  const config = await loadConfig();
-  const host = (config.cdpHost === '0.0.0.0' || config.cdpHost === '::') ? '127.0.0.1' : config.cdpHost;
-  return { host, port: config.cdpPort };
-}
-
 export async function cdpRequest(path, options = {}) {
-  const { host, port } = await getCdpConnectHost();
-  const url = `http://${host}:${port}${path}`;
+  const config = await loadConfig();
+  assertBrowserAllowed(canUseBrowserCdp(config));
+  const url = `${browserCdpAddress(config).origin}${path}`;
   const { timeout, ...rest } = options;
   return fetchWithTimeout(url, rest, timeout || CDP_DEFAULT_TIMEOUT_MS);
 }
@@ -296,6 +327,7 @@ export function isAuthPage(page) {
 }
 
 export async function evaluateOnPage(page, expression, { timeout = CDP_EVALUATE_TIMEOUT_MS } = {}) {
+  if (!usesInstallSidecars()) assertBrowserAllowed(canUseBrowserCdp(await loadConfig()));
   const wsUrl = page?.webSocketDebuggerUrl;
   if (!wsUrl) return null;
 
@@ -349,6 +381,7 @@ export async function evaluateOnPage(page, expression, { timeout = CDP_EVALUATE_
  * pending. Rejects when the socket cannot open within `commandTimeoutMs`.
  */
 export async function openCdpSession(webSocketDebuggerUrl, { commandTimeoutMs = CDP_DEFAULT_TIMEOUT_MS } = {}) {
+  if (!usesInstallSidecars()) assertBrowserAllowed(canUseBrowserCdp(await loadConfig()));
   if (!webSocketDebuggerUrl) throw new Error('CDP target has no debugger websocket');
   const { default: WebSocket } = await import('ws');
   const ws = new WebSocket(webSocketDebuggerUrl);

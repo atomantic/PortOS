@@ -1,5 +1,6 @@
 // PM2 owns only the copy launched by PortOS. A user-started server is
 // discoverable, but these controls never stop it or replace its files.
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { cpus, release, totalmem } from 'node:os';
 import { PORTS } from '../lib/ports.js';
 import { MKSERVE_CONTEXT, MKSERVE_ORIGIN } from '../lib/mkserveRuntime.js';
@@ -98,6 +99,7 @@ async function probeMkserve() {
 export async function getMkserveRuntimeStatus({ includeLogs = true } = {}) {
   const supported = supportsMkserve();
   const base = { supported, endpoint: ENDPOINT, installed: false, version: null, availableVersion: MKSERVE_VERSION, updateAvailable: false };
+  if (!usesInstallSidecars()) return { ...base, endpoint: null, recentLogs: [], state: 'unavailable', reason: ISOLATED_SIDECARS_REASON };
   if (!supported) return { ...base, recentLogs: [], state: 'unsupported', reason: MKSERVE_UNSUPPORTED_REASON };
   const [installed, process, health] = await Promise.all([readMkserveInstall(), daemon.read(), probeMkserve()]);
   const { app, owned: managed, active } = process;
@@ -122,6 +124,7 @@ export async function getMkserveRuntimeStatus({ includeLogs = true } = {}) {
 }
 
 function runOperation(state, run) {
+  if (!usesInstallSidecars()) throw error(ISOLATED_SIDECARS_REASON, 503, 'SIDECAR_UNAVAILABLE');
   if (!supportsMkserve()) throw error(MKSERVE_UNSUPPORTED_REASON, 400, 'UNSUPPORTED_PLATFORM');
   return daemon.withOperation(state, run);
 }

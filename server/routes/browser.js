@@ -26,6 +26,7 @@ router.get('/', asyncHandler(async (req, res) => {
     connected: status.connected,
     processRunning: status.processRunning,
     status: status.status,
+    ...(status.status === 'unavailable' && { error: status.error }),
     headless: status.headless,
     process: { status: status.process?.status },
     pages: [],

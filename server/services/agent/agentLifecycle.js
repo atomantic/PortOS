@@ -1,3 +1,4 @@
+import { canUseCosRunner, RUNNER_ISOLATED_REASON } from '../../lib/runtimeEnv.js';
 import { resolveSplashHarnessContext } from '../../lib/splashHarnessLaunch.js';
 import { EXECUTION_OPTIONS_ERROR } from '../../lib/executionOptions.js';
 import { PROVIDER_CONFIG_BLOCKED_CATEGORY } from '../../lib/taskBlockCategories.js';
@@ -125,6 +126,7 @@ async function runAgentSpawn(task) {
 async function runAdmittedAgentSpawn(task, permit) {
   const context = createAgentSpawnContext(task);
   try {
+    if (!canUseCosRunner()) return await context.blockAndBail({ reason: RUNNER_ISOLATED_REASON, category: 'runner-isolated' });
     const prepared = await prepareAgentSpawn(task, context);
     if (!prepared) return null;
     permit.identify(context.agentId);

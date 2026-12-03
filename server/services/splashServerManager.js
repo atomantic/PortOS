@@ -1,5 +1,6 @@
 /** Owns user-triggered Splash install/update/start/stop without taking over an external server. */
 
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { isSplashContextWindow, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN } from '../lib/splashRuntime.js';
 import { MANAGED_RUNTIME_APPS } from '../lib/managedRuntimeApps.js';
 import { createBundleDaemon } from '../lib/managedDaemon.js';
@@ -50,6 +51,7 @@ const daemon = createBundleDaemon({
 });
 
 export async function getSplashManagedState({ includeLogs = false } = {}) {
+  if (!usesInstallSidecars()) return { managed: false, recentLogs: [], reason: ISOLATED_SIDECARS_REASON };
   const [version, requestedContextWindow] = await Promise.all([readInstalledSplashVersion(), configuredContextWindow()]);
   const status = version ? await daemon.read(version) : { owned: false };
   const { app, owned, active } = status;
@@ -71,6 +73,7 @@ export async function getSplashManagedState({ includeLogs = false } = {}) {
 }
 
 async function withSplashOperation(state, run) {
+  if (!usesInstallSidecars()) throw fail(ISOLATED_SIDECARS_REASON, 503, 'SIDECAR_UNAVAILABLE');
   if (!await supportsManagedSplash()) throw fail(SPLASH_UNSUPPORTED_REASON, 400, 'SPLASH_UNSUPPORTED');
   return daemon.withOperation(state, run);
 }

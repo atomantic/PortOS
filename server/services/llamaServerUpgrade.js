@@ -1,5 +1,6 @@
 /** Upgrade the llama.cpp binary and restore the managed server and tuning baseline around package changes. */
 
+import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 import { PORTS } from '../lib/ports.js';
 import { getLlamaServerInstallPlan, resolveLlamaServerBinary, updateLlamaServerPackage, upgradePreflight } from './llamaServerInstall.js';
 import {
@@ -53,6 +54,7 @@ async function upgradeFailureResult(message, managedConfig, baseline, updated = 
  * it when its owner starts it again.
  */
 export async function upgradeLlamaServerUnlocked({ onProgress = () => {} } = {}) {
+  if (!usesInstallSidecars()) return { success: false, error: ISOLATED_SIDECARS_REASON };
   const plan = getLlamaServerInstallPlan();
   const binaryPath = resolveLlamaServerBinary();
   const refusal = await upgradePreflight(plan, binaryPath);
