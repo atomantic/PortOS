@@ -58,6 +58,8 @@ with the corresponding defaults in `data.reference/`.
 
 ## Connection Issues
 
+Slow uploads can take longer than five minutes. If an upload reports “Upload stalled,” the server received no body data for two minutes. Check the connection and retry.
+
 ### Cannot Access from Other Devices
 
 Confirm both devices are on the same private Tailscale network and use the host's

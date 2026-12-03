@@ -15,7 +15,8 @@
  * `http.test.js`). There is no urlencoded parser.
  */
 
-import { createHttpError, hasBody, isFinished, onFinished, parseContentType, typeIs } from './protocol.js';
+import { createHttpError, hasBody, isFinished, parseContentType, typeIs } from './protocol.js';
+import { watchBodyIdle } from './bodyIdleTimeout.js';
 
 // Node built-ins come from process.getBuiltinModule (see protocol.js).
 const zlib = process.getBuiltinModule('node:zlib');
@@ -108,14 +109,17 @@ function getDecoder(encoding) {
 
 // --- raw-body ------------------------------------------------------------------
 
-function readStream(stream, { encoding, length, limit }, callback) {
+function readStream(stream, { encoding, length, limit, req }, callback) {
   let complete = false;
   let sync = true;
   let received = 0;
   let decoder = null;
   let buffer;
+  let stopIdle;
 
   const cleanup = () => {
+    stopIdle?.();
+    if (stream !== req) req.off('aborted', onAborted);
     buffer = null;
     stream.removeListener('aborted', onAborted);
     stream.removeListener('data', onData);
@@ -176,6 +180,8 @@ function readStream(stream, { encoding, length, limit }, callback) {
     if (!decoder) return done(createHttpError(415, 'specified encoding unsupported', { encoding, type: 'encoding.unsupported' }));
   }
   buffer = decoder ? '' : [];
+  stopIdle = watchBodyIdle(req, done);
+  if (stream !== req) req.once('aborted', onAborted);
   stream.on('aborted', onAborted);
   stream.on('close', cleanup);
   stream.on('data', onData);
@@ -185,10 +191,10 @@ function readStream(stream, { encoding, length, limit }, callback) {
 }
 
 /** Read a whole stream (raw-body's contract): a Buffer, or a string when `encoding` is set; errors carry raw-body's types. */
-function readRawBody(stream, { encoding = null, length, limit } = {}, callback) {
+function readRawBody(stream, { encoding = null, length, limit, req }, callback) {
   const parsedLimit = parseBytes(limit);
   const parsedLength = length != null && !Number.isNaN(Number(length)) ? Number.parseInt(length, 10) : null;
-  readStream(stream, { encoding, length: parsedLength, limit: parsedLimit }, callback);
+  readStream(stream, { encoding, length: parsedLength, limit: parsedLimit, req }, callback);
 }
 
 // --- body-parser read ------------------------------------------------------------
@@ -207,15 +213,6 @@ function createDecompressionStream(encoding) {
       if (hasZstandardSupport) return zlib.createZstdDecompress();
   }
   throw createHttpError(415, `unsupported content encoding "${encoding}"`, { encoding, type: 'encoding.unsupported' });
-}
-
-function dump(req, callback) {
-  if (isFinished(req)) {
-    callback(null);
-  } else {
-    onFinished(req, callback);
-    req.resume();
-  }
 }
 
 function getCharset(req) {
@@ -273,7 +270,7 @@ function read(req, res, next, parse, options) {
     return;
   }
 
-  readRawBody(stream, { length, encoding: verify ? null : encoding, limit: options.limit }, (error, body) => {
+  readRawBody(stream, { req, length, encoding: verify ? null : encoding, limit: options.limit }, (error, body) => {
     if (error) {
       const wrapped = error.type === 'encoding.unsupported'
         ? createHttpError(415, `unsupported charset "${encoding.toUpperCase()}"`, { charset: encoding.toLowerCase(), type: 'charset.unsupported' })
@@ -282,7 +279,9 @@ function read(req, res, next, parse, options) {
         req.unpipe();
         stream.destroy();
       }
-      dump(req, () => next(createHttpError(400, wrapped)));
+      // A refusal must reach the client even when it has more body to send.
+      if (req.complete === false && !req.destroyed) res.setHeader('Connection', 'close');
+      next(wrapped);
       return;
     }
     if (stream !== req) {

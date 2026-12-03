@@ -491,6 +491,8 @@ export function errorMiddleware(err, req, res, next) {
     console.error(`❌ Server error [${route}]: ${errorMessage(error)}${causeSuffix(error)}`);
     const stack = error.originalStack || error.stack;
     if (stack) console.error(stack);
+  } else if (error.code === 'REQUEST_BODY_IDLE') {
+    console.log(`🚫 Request body idle [${req.method} ${req.route?.path ?? 'body middleware'}] after ${err.received} bytes`);
   } else {
     console.log(`🚫 Server refused [${route}] ${error.status}: ${errorMessage(error)}${causeSuffix(error)}`);
   }

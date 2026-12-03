@@ -35,7 +35,7 @@ export function maybeRedirectToLogin(response, error) {
 const GATEWAY_STATUSES = new Set([502, 503, 504]);
 const bodylessError = (status) => (GATEWAY_STATUSES.has(status)
   ? { error: `No response from the PortOS server (HTTP ${status}) — it may be restarting. Try again in a moment.`, code: 'SERVER_UNREACHABLE' }
-  : { error: `HTTP ${status}` });
+  : {});
 
 // Shared `!response.ok` envelope: parse the server's JSON error body, bounce to
 // /login on session expiry, and throw an Error carrying `.code`/`.status`/
@@ -53,7 +53,7 @@ export async function throwApiError(response) {
   // for any /api request without a valid session. Bounce to /login so the
   // user can re-authenticate; skip if we're already there.
   maybeRedirectToLogin(response, error);
-  const message = error.error || `HTTP ${response.status}`;
+  const message = error.error || (response.status === 408 ? 'Request timed out' : `HTTP ${response.status}`);
   const details = error?.context?.details;
   const notes = Array.isArray(details) ? details.slice(0, 3)
     .map((detail) => (detail?.path ? `${detail.path}: ${detail.message}` : detail?.message))

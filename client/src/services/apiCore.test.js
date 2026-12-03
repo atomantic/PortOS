@@ -102,6 +102,23 @@ describe('throwApiError', () => {
 });
 
 describe('request() error path (now delegating to throwApiError)', () => {
+  it('shows the server message when a multipart upload stalls', async () => {
+    const message = 'Upload stalled: no data received for 2 minutes';
+    fetch.mockResolvedValueOnce(makeResponse({ status: 408, json: { error: message, code: 'REQUEST_BODY_IDLE' } }));
+    const body = uploadBody(new Blob(['test']), 'example.bin');
+    await expect(request('/uploads', { method: 'POST', body })).rejects.toMatchObject({
+      status: 408,
+      code: 'REQUEST_BODY_IDLE',
+      message,
+    });
+    expect(toast.error).toHaveBeenCalledWith(message);
+  });
+
+  it('shows a timeout message when a 408 has no JSON error body', async () => {
+    fetch.mockResolvedValueOnce(makeResponse({ status: 408 }));
+    await expect(request('/uploads')).rejects.toMatchObject({ status: 408, message: 'Request timed out' });
+  });
+
   it('rejects with the same shape throwApiError produces, context included', async () => {
     const context = { retryable: false };
     global.fetch.mockResolvedValue(
