@@ -14,7 +14,7 @@ import { REMOTE_MEDIA_MODULES, isRemoteMediaJob } from './remoteMediaJob.js';
 import { canRequestCancellation, claimTerminalOutcome, createJobHandlers } from './jobLifecycle.js';
 import { isCloudImageJob, isLocalFinishReplay, jobLane } from './limits.js';
 import {
-  dispatchOperations, findJob, isRemoteReconcile, isTopazUpscale, testLifecycleDisposals,
+  dispatchOperations, findJob, isRemoteReconcile, isTopazUpscale, mustDispatchToCancel, testLifecycleDisposals,
   trackOperation, trackTerminalOperation,
 } from './state.js';
 import { wakeWorker, workerState } from './workerSignal.js';
@@ -634,7 +634,7 @@ async function runJobLifecycle(job, markDispatched, permit, finalizeLane, enqueu
       await assertReviewedReferenceDispatch(job, safeParams);
       // Remote recovery must still reach its adapter to cancel an existing render.
       // Local cancellation before dispatch owns no provider process to stop.
-      if (job.cancelRequested && !isRemoteMediaJob(job) && !(isTopazUpscale(job) && job.params?.topazRecovery)) {
+      if (job.cancelRequested && !mustDispatchToCancel(job)) {
         throw new Error('Canceled before provider dispatch');
       }
       // A watchdog can win during the awaited policy/module preparation above.
