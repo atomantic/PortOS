@@ -573,6 +573,7 @@ const createClient = (server, conn, maxAttachmentBytes) => {
   const sockets = new Map();
   const nsps = new Map();
   const pendingNsps = new Set();
+  const deferredPackets = new Map();
   const decoder = createSocketDecoder({
     maxAttachments: server.opts.maxAttachments ?? DEFAULT_MAX_ATTACHMENTS,
     maxAttachmentBytes,
@@ -637,11 +638,26 @@ const createClient = (server, conn, maxAttachmentBytes) => {
   };
 
   const onDecoded = (pkt) => {
-    const socket = nsps.get(pkt.nsp);
-    if (pkt.type === PacketType.CONNECT) {
-      if (!socket && !pendingNsps.has(pkt.nsp)) connect(pkt.nsp, pkt.data);
-    } else if (socket && pkt.type !== PacketType.CONNECT_ERROR) {
-      defer('packet', () => socket._onpacket(pkt));
+    const name = pkt.nsp;
+    const socket = nsps.get(name);
+    const connectPacket = pkt.type === PacketType.CONNECT;
+    const processConnect = () => {
+      if (!nsps.has(name) && !pendingNsps.has(name)) connect(name, pkt.data);
+    };
+    const queued = deferredPackets.get(name) ?? 0;
+    if (connectPacket && !queued) {
+      processConnect();
+    } else if (connectPacket || (socket && pkt.type !== PacketType.CONNECT_ERROR)) {
+      // CONNECT must see the state left by earlier packets, especially DISCONNECT.
+      deferredPackets.set(name, queued + 1);
+      defer('packet', () => {
+        const remaining = deferredPackets.get(name) - 1;
+        if (remaining) deferredPackets.set(name, remaining);
+        else deferredPackets.delete(name);
+        if (conn.readyState !== 'open') return;
+        if (connectPacket) processConnect();
+        else if (socket.connected) socket._onpacket(pkt);
+      });
     } else {
       client.close();
     }

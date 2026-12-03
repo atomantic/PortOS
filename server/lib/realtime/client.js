@@ -99,6 +99,12 @@ export const createRealtimeClient = ({ transportFactories, binaryType }) => {
     const localEmit = socket.emitReserved;
     let anyListeners = [];
     let pendingConnect;
+    let connectTimer;
+    const clearPendingConnect = () => {
+      clearTimeout(connectTimer);
+      connectTimer = undefined;
+      pendingConnect = undefined;
+    };
 
     const dispatch = (event, args) => {
       // Like socket.io-client, catch-all listeners receive the event name first.
@@ -187,7 +193,22 @@ export const createRealtimeClient = ({ transportFactories, binaryType }) => {
         // Auth callbacks can outlive the transport or run more than once.
         if (pendingConnect !== sendConnectPacket || sent) return;
         sent = true;
-        packet({ type: PacketType.CONNECT, data });
+        const attempt = (retry) => {
+          if (manager._timeout !== false) {
+            connectTimer = setTimeout(guard('namespace connect timeout', () => {
+              if (pendingConnect !== sendConnectPacket || manager._readyState !== 'open') return;
+              if (retry) {
+                clearPendingConnect();
+                emitLocal('connect_error', new Error('timeout'));
+              } else {
+                attempt(true);
+              }
+            }), manager._timeout);
+            if (manager.opts.autoUnref) connectTimer.unref?.();
+          }
+          packet({ type: PacketType.CONNECT, data });
+        };
+        attempt(false);
       };
       pendingConnect = sendConnectPacket;
       if (typeof socket.auth === 'function') socket.auth(sendConnectPacket);
@@ -204,7 +225,7 @@ export const createRealtimeClient = ({ transportFactories, binaryType }) => {
     };
 
     function onClose(reason, description) {
-      pendingConnect = undefined;
+      clearPendingConnect();
       socket.connected = false;
       socket.id = undefined;
       emitLocal('disconnect', reason, description);
@@ -235,7 +256,7 @@ export const createRealtimeClient = ({ transportFactories, binaryType }) => {
       if (pkt.nsp !== nsp) return;
       switch (pkt.type) {
         case PacketType.CONNECT:
-          pendingConnect = undefined;
+          clearPendingConnect();
           if (pkt.data?.sid) onConnect(pkt.data.sid);
           else emitLocal('connect_error', new Error('It seems you are trying to reach a Socket.IO server in v2.x with a v3.x client, but they are not compatible (more information here: https://socket.io/docs/v3/migrating-from-2-x-to-3-0/)'));
           break;
@@ -272,7 +293,7 @@ export const createRealtimeClient = ({ transportFactories, binaryType }) => {
     }
 
     socket.destroy = () => {
-      pendingConnect = undefined;
+      clearPendingConnect();
       if (socket.subs) {
         socket.subs.forEach((unsubscribe) => unsubscribe());
         socket.subs = undefined;
