@@ -353,6 +353,7 @@ export default function FableLoomHostedJoin() {
       {/* Transcript Stream */}
       <div
         ref={transcriptScrollRef}
+        data-scroll-restore="off"
         role="log"
         aria-live="polite"
         aria-label="Conversation transcript"

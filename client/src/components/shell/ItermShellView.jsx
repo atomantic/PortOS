@@ -141,7 +141,7 @@ export default function ItermShellView() {
 
       {/* iTerm2 owns the grid: the terminal keeps iTerm2's cols/rows and this
           frame scrolls when it is narrower, instead of resizing iTerm2. */}
-      <div className={`flex-1 min-h-0 bg-port-bg overflow-auto border-2 border-port-warning/60 ${isFullscreen ? '' : 'rounded-lg'}`}>
+      <div data-scroll-restore="off" className={`flex-1 min-h-0 bg-port-bg overflow-auto border-2 border-port-warning/60 ${isFullscreen ? '' : 'rounded-lg'}`}>
         <div ref={terminalRef} data-testid="iterm-terminal" className="inline-block" style={{ padding: '8px' }} />
       </div>
 

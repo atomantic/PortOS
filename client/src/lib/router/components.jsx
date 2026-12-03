@@ -10,6 +10,7 @@ import { joinPaths, matchRoutes } from './matching.js';
 import { LocationContext, RouteContext, RouteErrorContext, RouterContext } from './context.js';
 import { useInRouterContext, useLocation, useNavigate, useResolvedPath, useRouterContext } from './hooks.js';
 import { assertSupportedRoute, createRouter } from './router.js';
+import { useScrollRestoration } from './useScrollRestoration.js';
 
 /** Declares one route inside `<Routes>` or `createRoutesFromElements`; it never renders itself. */
 export function Route() {
@@ -145,6 +146,7 @@ export function RouterProvider({ router, children }) {
   if (useInRouterContext()) throw new Error('You cannot render a router inside another router. You should never have more than one in your app.');
   const [state, setState] = useState(router.state);
   const renderedState = useRef(state);
+  useScrollRestoration(router, state);
   useLayoutEffect(() => router.subscribe((next) => {
     renderedState.current = next;
     startTransition(() => setState(next));

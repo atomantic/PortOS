@@ -14,9 +14,9 @@ const startPath = '/apps';
 const editPath = '/settings/general';
 
 const fixtureModule = `
-  import { createElement as h, useEffect, useState } from 'react';
+  import { createElement as h, useEffect, useLayoutEffect, useRef, useState } from 'react';
   import { createRoot } from 'react-dom/client';
-  import { createBrowserRouter, Link, Outlet, RouterProvider, useLocation, useNavigate, useScrollRestoration } from '/src/lib/router/index.js';
+  import { createBrowserRouter, Link, Outlet, RouterProvider, useLocation, useNavigate } from '/src/lib/router/index.js';
   import PageLayout from '/src/components/PageLayout.jsx';
   import { FullWidthMain, PaddedMain } from '/src/components/PageShell.jsx';
   import UnsavedChangesConfirm from '/src/components/ui/UnsavedChangesConfirm.jsx';
@@ -71,8 +71,42 @@ const fixtureModule = `
       h(ScrollContent, { delayed: true }));
   }
 
+  function GrowingDashboard() {
+    const [stage, setStage] = useState(0);
+    useEffect(() => {
+      const timers = [1100, 1300, 1500].map((delay, i) => setTimeout(() => setStage(i + 1), delay));
+      return () => timers.forEach(clearTimeout);
+    }, []);
+    const height = [100, 1200, 1600, 2000][stage];
+    return h('section', null,
+      h('h1', null, 'Dashboard'),
+      h('span', { 'data-testid': 'dashboard-stage' }, stage),
+      h('div', { style: { height } }),
+      Array.from({ length: 7 }, (_, i) => h('div', { key: i, style: { height: 100 } }, 'Example dashboard widget')),
+      h('div', { style: { height: 250 } }, 'Example dashboard footer'));
+  }
+
+  let visits = 0;
+  function SplitPane() {
+    const log = useRef();
+    const [showLayoutShift, setShowLayoutShift] = useState(false);
+    useLayoutEffect(() => {
+      visits++;
+      log.current.scrollTop = 75;
+      if (visits > 1) setShowLayoutShift(true);
+    }, []);
+    const pane = (name, attrs = {}) => h('div', {
+      style: { height: 200, overflowY: 'auto' }, 'data-testid': name, ...attrs,
+    }, h('div', { style: { height: 1100 } }, name));
+    return h('section', null,
+      h('h1', null, 'Split pane'),
+      pane('Examples list'),
+      showLayoutShift && h('aside', null, 'Later sibling'),
+      pane('Example detail', { 'data-scroll-key': 'detail [example]' }),
+      h('section', { 'data-scroll-restore': 'off' }, pane('Example log', { ref: log, 'data-scroll-key': 'example-log' })));
+  }
+
   function ScrollFixture() {
-    useScrollRestoration();
     const { pathname } = useLocation();
     return h('div', null,
       h('style', null, [
@@ -84,22 +118,54 @@ const fixtureModule = `
         h(Link, { to: '/apps' }, 'List'),
         h(Link, { to: '/apps/recent', replace: true }, 'Recent tab'),
         h(Link, { to: '/scroll-detail' }, 'Detail'),
+        h(Link, { to: '/split-pane' }, 'Split pane'),
         h(Link, { to: '/' }, 'Dashboard'),
+        h(Link, { to: '/dashboard-growing' }, 'Growing Dashboard'),
+        h(Link, { to: '/dashboard-document' }, 'Dashboard document'),
         h(Link, { to: '/scroll-document' }, 'Document'),
         pathname === '/scroll-document' && h('a', { href: '#document-anchor' }, 'Anchor')),
       h(Outlet));
   }
 
   const scrollRoutes = [{ element: h(ScrollFixture), children: [
-    { element: h(FullWidthMain), children: [{ path: '/apps/:tab?', element: h(ScrollList) }] },
+    { element: h(FullWidthMain), children: [
+      { path: '/apps/:tab?', element: h(ScrollList) },
+      { path: '/split-pane', element: h(SplitPane) },
+    ] },
     { element: h(PaddedMain), children: [
       { path: '/', element: h(ScrollContent, { title: 'Dashboard' }) },
+      { path: '/dashboard-growing', element: h(GrowingDashboard) },
       { path: '/scroll-detail', element: h(ScrollContent, { title: 'Detail' }) },
     ] },
     { path: '/scroll-document', element: h(ScrollContent, { title: 'Document' }) },
+    { path: '/dashboard-document', element: h(GrowingDashboard) },
   ] }];
+  async function realPageRoutes() {
+    const [, { default: ChiefOfStaff }, { default: Settings }, { default: Models }] = await Promise.all([
+      import('/src/index.css'),
+      import('/src/pages/ChiefOfStaff.jsx'),
+      import('/src/pages/Settings.jsx'),
+      import('/src/pages/Models.jsx'),
+    ]);
+    function SidebarFixture() {
+      return h('div', { style: { height: '100dvh', display: 'flex', flexDirection: 'column' } },
+        h('nav', { style: { display: 'flex', gap: '1rem' } },
+          h(Link, { to: '/apps' }, 'Return to example apps'),
+          h(Link, { to: '/cos/tasks' }, 'Open example tasks'),
+          h(Link, { to: '/settings/general' }, 'Open example settings'),
+          h(Link, { to: '/models/llms' }, 'Open example LLMs')),
+        h(Outlet));
+    }
+    return [{ element: h(SidebarFixture), children: [{ element: h(FullWidthMain), children: [
+      { path: '/apps', element: h(FixturePage) },
+      { path: '/cos/:tab', element: h(ChiefOfStaff) },
+      { path: '/settings/:tab', element: h(Settings) },
+      { path: '/models/:tab', element: h(Models) },
+    ] }] }];
+  }
+
   const Shell = window.showFixtureLayout ? (await import('/src/components/Layout.jsx')).default : Outlet;
-  const router = createBrowserRouter(window.showFixtureScroll ? scrollRoutes : [{ element: h(Shell), children: [
+  const router = createBrowserRouter(window.showRealPages ? await realPageRoutes() : window.showFixtureScroll ? scrollRoutes : [{ element: h(Shell), children: [
     { element: h(PaddedMain), children: [
       { path: '/settings/general', element: h(Editor) },
       { path: '*', element: h(FixturePage) },
@@ -108,7 +174,27 @@ const fixtureModule = `
   createRoot(document.getElementById('root')).render(h(RouterProvider, { router }));
 `;
 
-async function loadFixture(page, origin, { showLayout, showScroll } = {}) {
+const realPageResponses = {
+  '/cos': { running: false, config: { avatarStyle: 'svg' }, stats: {} },
+  '/cos/tasks': {
+    user: { tasks: Array.from({ length: 24 }, (_, i) => ({
+      id: `task-${i}`, description: `Example task ${i}`, status: 'pending',
+    })) },
+    cos: { tasks: [] },
+  },
+  '/cos/agents': [],
+  '/cos/health': { issues: [] },
+  '/providers': { providers: [] },
+  '/apps': [],
+  '/instances': { peers: [] },
+  '/settings': { timezone: 'UTC' },
+  '/local-llm/status': { ollama: { installed: true, running: true, models: Array.from({ length: 24 }, (_, i) => ({
+    id: `example-model-${i}`, name: `Example model ${i}`,
+  })) } },
+};
+
+async function loadFixture(page, origin, { showLayout, showScroll, showRealPages } = {}) {
+  if (showRealPages) await page.addInitScript(() => { window.showRealPages = true; });
   if (showLayout) await page.addInitScript(() => { window.showFixtureLayout = true; });
   if (showScroll) await page.addInitScript(() => {
     window.showFixtureScroll = true;
@@ -125,7 +211,10 @@ async function loadFixture(page, origin, { showLayout, showScroll } = {}) {
     const url = new URL(request.url());
     if (url.origin !== fixtureOrigin || request.method() !== 'GET') return route.abort();
     if (url.pathname === '/api/notifications') return route.fulfill({ json: { notifications: [], count: 0 } });
-    if (url.pathname.startsWith('/api/')) return route.fulfill({ json: {} });
+    if (url.pathname.startsWith('/api/')) {
+      const endpoint = url.pathname.slice(4);
+      return route.fulfill({ json: showRealPages && Object.hasOwn(realPageResponses, endpoint) ? realPageResponses[endpoint] : {} });
+    }
     if (url.pathname.startsWith('/socket.io/')) return route.abort();
     return route.continue();
   });
@@ -191,6 +280,7 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
 
   async function withPage(run, options) {
     const page = await fixture.browser.newPage();
+    page.setDefaultTimeout(8000);
     try {
       await loadFixture(page, fixture.origin, options);
       await run(page);
@@ -351,6 +441,68 @@ describe.skipIf(!chrome)('browser history with unsaved changes', () => {
         requestAnimationFrame(() => requestAnimationFrame(() => resolve(element.scrollTop)));
       }));
       expect(top).toBe(0);
+    }, { showScroll: true });
+  }, 30000);
+
+  it('restores both page panes after a keyed pane moves, and keeps the log’s own position', async () => {
+    await withPage(async page => {
+      await page.getByRole('link', { name: 'Split pane' }).click();
+      const list = page.getByTestId('Examples list');
+      const detail = page.getByTestId('Example detail');
+      const log = page.getByTestId('Example log');
+      await scrollToAndRecord(list, 425);
+      await scrollToAndRecord(detail, 560);
+      await scrollToAndRecord(log, 310);
+      await page.getByRole('link', { name: 'List', exact: true }).click();
+      await page.getByRole('heading', { name: '/apps', exact: true }).waitFor();
+      await page.goBack();
+      await page.getByText('Later sibling', { exact: true }).waitFor({ timeout: 5000 });
+      await expectScroll(page, '[data-testid="Examples list"]', 425);
+      await expectScroll(page, '[data-testid="Example detail"]', 560);
+      await expectScroll(page, '[data-testid="Example log"]', 75);
+    }, { showScroll: true });
+  }, 30000);
+
+  it('restores real CoS Tasks, General Settings and LLM Library page scrollers on Back', async () => {
+    await withPage(async page => {
+      await page.setViewportSize({ width: 1120, height: 480 });
+      const home = page.getByRole('link', { name: 'Return to example apps' });
+      for (const [linkName, readyText, selector] of [
+        ['Open example tasks', 'Example task 23', '#main-content .overflow-y-auto:has(#tabpanel-tasks)'],
+        ['Open example settings', 'Location', '#main-content .overflow-auto:has(input)'],
+        ['Open example LLMs', 'Example model 23', '#main-content .overflow-auto:has(#llm-management-panel-library)'],
+      ]) {
+        const ready = page.getByText(readyText, { exact: true }).first();
+        const link = page.getByRole('link', { name: linkName });
+        await link.click();
+        await ready.waitFor();
+        await scrollToAndRecord(page.locator(selector), 450);
+        await home.click();
+        await page.getByRole('heading', { name: '/apps', exact: true }).waitFor();
+        await page.goBack();
+        await ready.waitFor();
+        await expectScroll(page, selector, 450);
+        await home.click();
+      }
+    }, { showRealPages: true });
+  }, 30000);
+
+  it.each([
+    ['Growing Dashboard', paddedBody],
+    ['Dashboard document', null],
+  ])('settles the %s at 1,500 through three asynchronous growth steps', async (label, selector) => {
+    await withPage(async page => {
+      const link = name => page.getByRole('link', { name, exact: true });
+      const heightStage = page.getByTestId('dashboard-stage');
+      await link(label).click();
+      await expect.poll(() => heightStage.textContent(), { timeout: 5000 }).toBe('3');
+      const scroller = page.locator(selector ?? 'html');
+      await scrollToAndRecord(scroller, 1500);
+      await link('List').click();
+      await page.getByRole('heading', { name: '/apps', exact: true }).waitFor();
+      await page.goBack();
+      await expect.poll(() => heightStage.textContent(), { timeout: 5000 }).toBe('3');
+      await expectScroll(page, selector, 1500);
     }, { showScroll: true });
   }, 30000);
 

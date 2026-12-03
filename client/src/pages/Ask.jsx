@@ -761,7 +761,7 @@ export default function Ask() {
           </div>
         </div>
 
-        <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 md:px-6 py-4 space-y-3">
+        <div ref={scrollRef} data-scroll-restore="off" className="flex-1 overflow-y-auto px-4 md:px-6 py-4 space-y-3">
           {loadingConv && <div className="text-sm"><BrailleSpinner text="Loading…" /></div>}
           {showEmptyState && (
             <div className="max-w-2xl mx-auto mt-8 text-center text-gray-400 space-y-3">

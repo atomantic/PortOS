@@ -209,7 +209,7 @@ export default function CapabilityTestDrawer({
               <BrailleSpinner className="ml-auto" />
             </div>
             {liveLines.length > 0 && (
-              <div ref={liveRef} className="bg-port-bg p-3 max-h-72 overflow-y-auto">
+              <div ref={liveRef} data-scroll-restore="off" className="bg-port-bg p-3 max-h-72 overflow-y-auto">
                 {liveLines.map((line, i) => (
                   // Lines are append-only and never reordered, so the index is a
                   // stable key here; the model's own text has no id to key on.

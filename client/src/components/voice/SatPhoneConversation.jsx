@@ -55,6 +55,7 @@ export default function SatPhoneConversation({
           <div
             id={conversationId}
             ref={scrollRef}
+            data-scroll-restore="off"
             className="mt-1.5 max-h-28 overflow-y-auto pr-1"
           >
             <div

@@ -816,7 +816,7 @@ export default function BeeperThread({
         </div>
       )}
 
-      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-3 py-3">
+      <div data-scroll-restore="off" className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-3 py-3">
         {hasMore && (
           <div className="pb-2 text-center">
             <button

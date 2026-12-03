@@ -247,6 +247,7 @@ export default function VoiceCallConsole({
 
           <div
             ref={scrollRef}
+            data-scroll-restore="off"
             className="satphone-log-well min-h-48 max-h-96 overflow-y-auto rounded-xl border p-3.5"
           >
             <div

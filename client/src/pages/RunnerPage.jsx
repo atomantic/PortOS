@@ -541,6 +541,7 @@ ${prompt.trim()}`;
         <div className="text-xs text-gray-500">Output:</div>
         <div
           ref={outputRef}
+          data-scroll-restore="off"
           className="bg-port-bg border border-port-border rounded-lg p-3 sm:p-4 h-64 sm:h-80 overflow-auto font-mono text-xs sm:text-sm"
         >
           {output ? (

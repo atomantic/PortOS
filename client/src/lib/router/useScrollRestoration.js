@@ -1,133 +1,206 @@
-// Restore vertical scroll by history entry for PortOS's shared scroll surfaces.
+// Restore the document and nested page scrollers by browser history entry.
 
-import { useContext, useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { shouldIgnoreGlobalKey } from '../a11yKeyboard.js';
-import { LocationContext, RouterContext } from './context.js';
 
 const MAX_ENTRIES = 100;
 const RESTORE_WINDOW_MS = 2000;
+const STABLE_HEIGHT_MS = 250;
+const DOCUMENT_PATH = Symbol('document');
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
-const positionsByRouter = new WeakMap();
+const OPT_OUT = '[data-scroll-restore="off"]';
 
-function rememberPosition(positions, key, surface, top) {
-  const entry = positions.get(key) ?? {};
-  entry[surface] = Math.max(0, top);
+function scrollPath(main, element) {
+  const indexes = [];
+  while (element !== main) {
+    if (element.dataset.scrollKey) return JSON.stringify([element.dataset.scrollKey, ...indexes]);
+    const parent = element.parentElement;
+    indexes.unshift(Array.prototype.indexOf.call(parent.children, element));
+    element = parent;
+  }
+  return JSON.stringify([null, ...indexes]);
+}
+
+function resolveScroller(main, path) {
+  if (path === DOCUMENT_PATH) return document.scrollingElement;
+  if (!main) return null;
+  const [key, ...indexes] = JSON.parse(path);
+  let element = key ? main.querySelector(`[data-scroll-key="${CSS.escape(key)}"]`) : main;
+  for (const index of indexes) element = element?.children[index];
+  return element instanceof HTMLElement && !element.closest(OPT_OUT) && canScroll(element) ? element : null;
+}
+
+function canScroll(element) {
+  return ['auto', 'scroll', 'overlay'].includes(getComputedStyle(element).overflowY);
+}
+
+function remember(positions, key, path, top) {
+  const entry = positions.get(key) ?? new Map();
+  entry.set(path, Math.max(0, top));
   positions.delete(key);
   positions.set(key, entry);
   if (positions.size > MAX_ENTRIES) positions.delete(positions.keys().next().value);
 }
 
-function restoreAfterGrowth(element, scrollTarget, content, top, onFinish) {
-  function stop() {
-    observer.disconnect();
-    childrenObserver.disconnect();
-    clearTimeout(timeout);
-    scrollTarget.removeEventListener('wheel', finish);
-    scrollTarget.removeEventListener('touchmove', finish);
-    scrollTarget.removeEventListener('keydown', onKeyDown);
-  }
-
-  function finish() {
-    stop();
-    onFinish();
-  }
-
-  function onKeyDown(event) {
-    if (!event.defaultPrevented && SCROLL_KEYS.has(event.key) && !shouldIgnoreGlobalKey(event)) finish();
-  }
-
-  function restore() {
-    element.scrollTop = top;
-    if (Math.abs(element.scrollTop - top) < 1) finish();
-  }
-
-  function observeContent() {
-    observer.disconnect();
-    observer.observe(element);
-    if (content !== element) observer.observe(content);
-    for (const child of content.children) observer.observe(child);
-  }
-
-  const observer = new ResizeObserver(restore);
-  // Suspense and loading placeholders can replace the children during restoration.
-  const childrenObserver = new MutationObserver(observeContent);
-  observeContent();
-  childrenObserver.observe(content, { childList: true });
-  scrollTarget.addEventListener('wheel', finish, { passive: true });
-  scrollTarget.addEventListener('touchmove', finish, { passive: true });
-  scrollTarget.addEventListener('keydown', onKeyDown);
-  const timeout = setTimeout(finish, RESTORE_WINDOW_MS);
-  return stop;
+function isScrollbarPress(event) {
+  const element = event.target;
+  if (!(element instanceof HTMLElement)) return false;
+  if (element === document.documentElement) return event.clientX >= element.clientWidth;
+  if (element.scrollHeight <= element.clientHeight || !canScroll(element)) return false;
+  const { left } = element.getBoundingClientRect();
+  const x = event.clientX - left - element.clientLeft;
+  return x < 0 || x >= element.clientWidth;
 }
 
-/** Pass a shell ref, or omit it to restore the document scroller. */
-export function useScrollRestoration(ref, surface = ref ? 'page' : 'document') {
-  const router = useContext(RouterContext)?.router;
-  const { location, navigationType } = useContext(LocationContext) ?? {};
-  const lastLocation = useRef(null);
-
+export function useScrollRestoration(router, { location, historyAction }) {
+  const history = useRef(null);
   useLayoutEffect(() => {
-    // PageLayout also renders standalone, where there is no history to track.
-    if (!router || !location) return;
-    const element = ref ? ref.current : document.scrollingElement;
-    if (!element) return;
+    if (!router.scrollRestoration) return;
+    if (history.current?.router !== router) history.current = { router, positions: new Map() };
 
-    const previous = lastLocation.current;
-    lastLocation.current = location;
-    let positions = positionsByRouter.get(router);
-    if (!positions) {
-      positions = new Map();
-      positionsByRouter.set(router, positions);
-    }
-
-    const scrollTarget = ref ? element : document;
+    const { positions, previous } = history.current;
     const { key, hash, pathname } = location;
+    const elements = new Map();
+    history.current.previous = { location, elements };
+    const pending = new Map();
+    const docScroller = document.scrollingElement;
+    const main = document.getElementById('main-content');
+    const pop = historyAction === 'POP' || previous?.location === location;
     let frame;
-    let capturedTop;
-    let stopRestoring;
-    const saveScroll = () => rememberPosition(positions, key, surface, element.scrollTop);
 
-    // The page-owned body survives pathname-based tab changes. The shared
-    // padded and document surfaces also survive cross-page replacements.
-    const samePageReplace = navigationType === 'REPLACE' && previous
-      && (surface === 'page' || previous.pathname === pathname);
-    let top = 0;
-    if (navigationType === 'POP' || previous === location) {
-      top = positions.get(key)?.[surface] ?? 0;
-    } else if (samePageReplace) {
-      top = positions.get(previous.key)?.[surface] ?? element.scrollTop;
-    }
-
+    // A retained scroll surface needs an explicit reset on a new visit. With
+    // REPLACE, page-owned surfaces survive tab changes, while the shared
+    // document and padded shell preserve their position within the same page.
     if (!hash) {
-      element.scrollTop = top;
-      if (Math.abs(element.scrollTop - top) >= 1) {
-        stopRestoring = restoreAfterGrowth(element, scrollTarget, ref ? element : document.body, top, () => {
-          stopRestoring = undefined;
-          saveScroll();
-        });
+      const saved = pop ? positions.get(key) : null;
+      const retained = new Map(previous?.elements);
+      retained.set(docScroller, DOCUMENT_PATH);
+      for (const [element, previousPath] of retained) {
+        if (!element?.isConnected) continue;
+        const isDocument = element === docScroller;
+        if (!isDocument && (!main?.contains(element) || element.closest(OPT_OUT))) continue;
+        const path = isDocument ? DOCUMENT_PATH : scrollPath(main, element);
+        if (saved?.has(path)) continue;
+        const preserve = historyAction === 'REPLACE' && previous
+          && ((!isDocument && element !== main) || pathname === previous.location.pathname);
+        const top = preserve ? positions.get(previous.location.key)?.get(previousPath) ?? element.scrollTop : 0;
+        if (top > 0) {
+          pending.set(path, { top });
+          // A second navigation can leave this REPLACE before it settles.
+          remember(positions, key, path, top);
+        } else {
+          element.scrollTop = 0;
+        }
+      }
+      for (const [path, top] of saved ?? []) {
+        pending.set(path, { top });
       }
     }
-    if (!stopRestoring) saveScroll();
 
-    const flushScroll = () => {
-      frame = undefined;
-      rememberPosition(positions, key, surface, capturedTop);
-    };
-    const onScroll = () => {
-      // Native fragments can scroll after history commits and before React does.
-      if (stopRestoring || router.state.location !== location) return;
-      // Capture before the next render can shorten or unmount this scroller.
-      capturedTop = element.scrollTop;
-      frame ??= requestAnimationFrame(flushScroll);
-    };
-    scrollTarget.addEventListener('scroll', onScroll, { passive: true });
-    return () => {
-      scrollTarget.removeEventListener('scroll', onScroll);
-      stopRestoring?.();
-      if (frame !== undefined) {
-        cancelAnimationFrame(frame);
-        flushScroll();
+    function record(element, path) {
+      elements.set(element, path);
+      remember(positions, key, path, element.scrollTop);
+    }
+
+    function onScroll(event) {
+      if (router.state.location !== location) return;
+      let element = event.target;
+      let path = DOCUMENT_PATH;
+      if (element === document) {
+        element = docScroller;
+      } else {
+        const currentMain = document.getElementById('main-content');
+        if (!(element instanceof HTMLElement) || !currentMain?.contains(element) || element.closest(OPT_OUT)
+          || element.scrollHeight <= element.clientHeight || !canScroll(element)) return;
+        path = scrollPath(currentMain, element);
       }
+      if (!element) return;
+      const target = pending.get(path);
+      if (!target) {
+        record(element, path);
+      } else if (target.element === element && element.scrollHeight === target.height
+        && element.clientHeight === target.clientHeight && Math.abs(element.scrollTop - target.appliedTop) >= 1) {
+        // Some browsers handle a native scrollbar press outside the DOM. Its
+        // scroll can still be detected when it moves an otherwise stable box.
+        cancelRestore();
+      }
+    }
+
+    function stop() {
+      cancelAnimationFrame(frame);
+      document.removeEventListener('wheel', cancelRestore, true);
+      document.removeEventListener('touchstart', cancelRestore, true);
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+    }
+
+    function cancelRestore() {
+      const currentMain = document.getElementById('main-content');
+      for (const path of pending.keys()) {
+        const element = resolveScroller(currentMain, path);
+        if (element) record(element, path);
+      }
+      pending.clear();
+      stop();
+    }
+
+    function onKeyDown(event) {
+      if (!event.defaultPrevented && SCROLL_KEYS.has(event.key) && !shouldIgnoreGlobalKey(event)) cancelRestore();
+    }
+
+    function onPointerDown(event) {
+      if (isScrollbarPress(event)) cancelRestore();
+    }
+
+    const started = performance.now();
+    function restore(now) {
+      if (router.state.location !== location) {
+        stop();
+        return;
+      }
+      if (now - started >= RESTORE_WINDOW_MS) {
+        cancelRestore();
+        return;
+      }
+      const currentMain = document.getElementById('main-content');
+      for (const [path, target] of pending) {
+        const element = resolveScroller(currentMain, path);
+        if (!element) {
+          target.element = null;
+          continue;
+        }
+        elements.set(element, path);
+        const height = element.scrollHeight;
+        const clientHeight = element.clientHeight;
+        if (element !== target.element || height !== target.height || clientHeight !== target.clientHeight) {
+          Object.assign(target, { element, height, clientHeight, stableSince: now });
+        }
+        const top = Math.min(target.top, Math.max(0, height - clientHeight));
+        if (element.scrollTop > top || Math.abs(element.scrollTop - top) >= 1) element.scrollTop = top;
+        target.appliedTop = element.scrollTop;
+        // Reaching the offset once is insufficient: subsequent layout can
+        // move it again. Clamped or temporarily absent surfaces keep waiting.
+        if (top === target.top && now - target.stableSince >= STABLE_HEIGHT_MS) {
+          pending.delete(path);
+          record(element, path);
+        }
+      }
+      if (pending.size) frame = requestAnimationFrame(restore);
+      else stop();
+    }
+
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    if (pending.size) {
+      document.addEventListener('wheel', cancelRestore, { capture: true, passive: true });
+      document.addEventListener('touchstart', cancelRestore, { capture: true, passive: true });
+      document.addEventListener('keydown', onKeyDown);
+      document.addEventListener('pointerdown', onPointerDown, true);
+      restore(started);
+    }
+
+    return () => {
+      document.removeEventListener('scroll', onScroll, true);
+      stop();
     };
-  }, [location, navigationType, ref, router, surface]);
+  }, [router, location, historyAction]);
 }

@@ -329,6 +329,7 @@ function PortosShellView() {
       <div className={`flex-1 bg-port-bg overflow-hidden ${isFullscreen ? '' : 'rounded-lg border border-port-border'}`}>
         <div
           ref={terminalRef}
+          data-scroll-restore="off"
           className="w-full h-full"
           style={{ padding: '8px' }}
         />
