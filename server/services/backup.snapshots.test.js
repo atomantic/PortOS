@@ -1760,6 +1760,7 @@ describe('getState and saveState', () => {
     filesChanged: 0,
     cutMs: null,
     deltaFiles: null,
+    preCutRecopied: null,
     pgBackup: null,
     restoreWarning: null,
     error: null

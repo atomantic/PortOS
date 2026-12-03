@@ -23,7 +23,7 @@ export const DEFAULT_STATE = {
   lastSnapshotId: null,
   filesChanged: 0,
   cutMs: null,
-  deltaFiles: null,
+  deltaFiles: null, preCutRecopied: null,
   pgBackup: null,
   restoreWarning: null,
   error: null
@@ -59,7 +59,7 @@ export async function saveState(patch, onFailure, shouldWrite) {
 export async function recordInterruptedBackup(op) {
   const updated = await saveState({
     status: 'error', lastRun: op.startedAt, error: INTERRUPTED_BACKUP_ERROR,
-    pgBackup: null, restoreWarning: null, cutMs: null, deltaFiles: null, filesChanged: null, filesCopied: null,
+    pgBackup: null, restoreWarning: null, cutMs: null, deltaFiles: null, preCutRecopied: null, filesChanged: null, filesCopied: null,
     filesLinked: null, hashesReused: null, incremental: null, incrementalReason: null,
   }, undefined, current => !(Date.parse(current.lastRun) >= Date.parse(op.startedAt)));
   if (updated) dashboardEvents.emit('backup:changed');
