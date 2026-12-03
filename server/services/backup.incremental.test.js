@@ -363,6 +363,65 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     await expect(native.access(join(source(), '._media.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  authorityBodies.it('recopies reference-window appends and same-mode chmod files before pausing writes', async context => {
+    if (process.platform === 'win32') context.skip('Requires POSIX file modes and names.');
+    const touched = 'record\\[old]';
+    await put(touched, 'unchanged bytes');
+    await put('neighbor', 'keep linked');
+    await put('journal', 'before');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    vi.setSystemTime(vi.getRealSystemTime() + 2000);
+    const stamp = new Date();
+    snapshotCutSeam.wrap = async (acquire, ...args) => {
+      await native.appendFile(join(source(), 'journal'), ' and during');
+      await native.utimes(join(source(), 'journal'), stamp, stamp);
+      return acquire(...args);
+    };
+    const first = await runBackup(dest, null, { excludePaths: excludes });
+    await native.chmod(join(source(), touched), 0o644);
+    spawn.mockClear();
+    snapshotCutSeam.wrap = async (acquire, ...args) => {
+      const [, argv] = spawn.mock.calls.find(([, flags]) => flags.some(flag => flag.startsWith('--link-dest=')));
+      const stage = argv.at(-1);
+      expect(await inode(join(stage, fixture, touched))).not.toBe(await inode(stored(dest, first.snapshotId, touched)));
+      await expect(native.readFile(join(stage, fixture, 'journal'), 'utf8')).resolves.toBe('before and during');
+      return acquire(...args);
+    };
+    const second = await nextRun();
+    expect(second).toMatchObject({
+      deltaFiles: 0, preCutRecopied: 2, filesLinked: 1, manifest: {
+        preCutRecopied: 2,
+        files: {
+          [fixture + '/' + touched]: textHash('unchanged bytes'),
+          [fixture + '/journal']: textHash('before and during'),
+        },
+      },
+    });
+    await expect(getState()).resolves.toMatchObject({ preCutRecopied: 2 });
+    await expect(inode(stored(dest, second.snapshotId, 'neighbor'))).resolves.toBe(await inode(stored(dest, first.snapshotId, 'neighbor')));
+    snapshotCutSeam.wrap = null;
+    await expect(restoreSnapshot(dest, first.snapshotId, { dryRun: true })).resolves.toMatchObject({ verification: { status: 'verified' } });
+  });
+
+  authorityBodies.it('copies a fully restored subtree before the cut even when its directory identity changed', async context => {
+    context.onTestFinished(async () => {
+      for (const name of ['agents', 'database-authority.json', 'voice-timers.json']) {
+        await native.rm(join(testDataRoot(), name), { recursive: true, force: true });
+      }
+    });
+    await native.mkdir(join(source(), 'nested'));
+    await put('nested/record', 'restored bytes');
+    const first = await nextRun();
+    await native.rm(source(), { recursive: true });
+    await expect(restoreSnapshot(dest, first.snapshotId, { dryRun: false })).resolves.toMatchObject({ verification: { status: 'verified' } });
+    const second = await nextRun({ excludePaths: [...excludes, '/voice-timers.json'] });
+    expect(second).toMatchObject({
+      incremental: true, filesCopied: 1, deltaFiles: 0, preCutRecopied: 1,
+      manifest: { files: { [fixture + '/nested/record']: textHash('restored bytes') } },
+    });
+    await expect(native.readFile(stored(dest, second.snapshotId, 'nested/record'), 'utf8')).resolves.toBe('restored bytes');
+  });
+
   authorityBodies.it('preserves reference bytes and modes through changes, window collisions and delta failure', async () => {
     const firstTime = new Date(Date.now() + 60_000);
     await put('stable', 'stable');
@@ -414,6 +473,8 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     await put(join('dir-to-file', 'old'), 'old child');
     await put('file-to-dir', 'old file');
     await native.symlink('mode', join(source(), 'link'));
+    // Keep the untouched file outside the reference window's clock slack.
+    await new Promise(resolve => setTimeout(resolve, 2100));
     const first = await runBackup(dest, null, { excludePaths: excludes });
     const reference = name => stored(dest, first.snapshotId, name);
     const referenceInode = await inode(reference('mode'));
@@ -826,13 +887,13 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
       return nativeSpawn(bin, args, options);
     });
     const next = await nextRun();
-    expect(next.incrementalReason).toBe('reference_entry_changed_type');
+    expect(next).toMatchObject({ incremental: true, manifest: { referenceTypeConflicts: 2 } });
     await expect(native.readFile(stored(dest, next.snapshotId, 'was-dir'), 'utf8')).resolves.toBe('now-file');
     await expect(native.readFile(stored(dest, next.snapshotId, join('was-file', 'new-child')), 'utf8')).resolves.toBe('new');
     await expect(native.readFile(stored(dest, first.snapshotId, 'was-file'), 'utf8')).resolves.toBe('payload');
   });
 
-  authorityBodies.it('rebuilds a private copy after type drift interrupts linking', async context => {
+  authorityBodies.it('retries linking with a local exclusion after type drift interrupts it', async context => {
     if (process.platform === 'win32') context.skip('Requires POSIX file modes.');
     await put('stable', 'stable');
     await native.chmod(join(source(), 'stable'), 0o644);
@@ -851,7 +912,7 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     });
     const second = await nextRun();
     const current = name => stored(dest, second.snapshotId, name);
-    expect(second).toMatchObject({ status: 'ok', incremental: false, incrementalReason: 'reference_entry_changed_type' });
+    expect(second).toMatchObject({ status: 'ok', incremental: true, manifest: { referenceTypeConflicts: 1 } });
     expect(await inode(current('stable'))).not.toBe(await inode(reference('stable')));
     expect((await native.stat(reference('stable'))).mode & 0o777).toBe(0o644);
     expect((await native.stat(current('stable'))).mode & 0o777).toBe(0o600);
@@ -864,14 +925,18 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     const external = join(dest, 'external', 'file');
     await native.writeFile(external, 'bad');
     await native.utimes(external, old, old);
+    await put('stable', 'keeps its link');
     const path = join(source(), 'dir');
     await native.symlink(join(dest, 'external'), path, 'junction');
     const first = await nextRun();
     await native.unlink(path);
     await native.mkdir(path);
     await put(join('dir', 'file'), 'new');
-    const next = await nextRun();
-    expect(next.incrementalReason).toBe('reference_entry_changed_type');
+    await put(join('dir', 'excluded'), 'must stay excluded');
+    const next = await nextRun({ excludePaths: [...excludes, `/${fixture}/dir/excluded`] });
+    expect(next).toMatchObject({ incremental: true, filesLinked: 1, manifest: { referenceTypeConflicts: 1 } });
+    await expect(inode(stored(dest, next.snapshotId, 'stable'))).resolves.toBe(await inode(stored(dest, first.snapshotId, 'stable')));
+    await expect(native.access(stored(dest, next.snapshotId, 'dir/excluded'))).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(native.readFile(stored(dest, next.snapshotId, join('dir', 'file')), 'utf8')).resolves.toBe('new');
     expect((await native.lstat(stored(dest, first.snapshotId, 'dir'))).isSymbolicLink()).toBe(true);
     await expect(native.readFile(external, 'utf8')).resolves.toBe('bad');

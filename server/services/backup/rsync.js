@@ -192,7 +192,7 @@ function pathWithin(root, path) {
 
 // Backup passes read a live tree even while coordinated publications are paused.
 // Restore and rehearsal keep the strict default for an exact transfer.
-export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVanishedSources = false, signal, collectChanges = true, onItemizedChange, filesFrom, excludeFrom, referencePass = false } = {}) {
+export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVanishedSources = false, signal, collectChanges = true, onItemizedChange, filesFrom, excludeFrom, includeFrom, referencePass = false } = {}) {
   return new Promise((resolve, reject) => {
     // `--itemize-changes` emits only after each file finishes. `--progress` is
     // also supported by macOS's bundled rsync 2.6.9 and emits within a large
@@ -203,7 +203,8 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
     // is a per-file heartbeat, so a caller expecting one very large file may
     // widen the idle deadline via `idleTimeoutMs` (see restoreSnapshot).
     signal?.throwIfAborted();
-    const listFlags = filesFrom || excludeFrom ? ['--from0', filesFrom ? '--files-from=-' : '--exclude-from=-'] : [];
+    const input = filesFrom ?? excludeFrom ?? includeFrom;
+    const listFlags = input ? ['--from0', filesFrom ? '--files-from=-' : excludeFrom ? '--exclude-from=-' : '--include-from=-'] : [];
     const args = ['--archive', '--itemize-changes', '--progress', ...flags, ...listFlags, srcDir + '/', destDir];
     // Keep the diagnostics used to distinguish ENOENT from other I/O errors stable.
     const env = allowVanishedSources ? { ...process.env, LC_ALL: 'C' } : undefined;
@@ -310,9 +311,9 @@ export function runRsync(srcDir, destDir, flags = [], { idleTimeoutMs, allowVani
       reject(new Error(`rsync spawn error (${code})`));
     });
 
-    if (filesFrom || excludeFrom) {
+    if (input) {
       proc.stdin.on('error', error => { fileListError = error; });
-      proc.stdin.end(filesFrom ?? excludeFrom);
+      proc.stdin.end(input);
     }
   });
 }
@@ -327,7 +328,7 @@ function entryType(entry) {
 const typeKey = path => path.normalize('NFC').toLowerCase();
 
 const INVENTORY_BATCH_SIZE = 128;
-const SOURCE_STAT_BATCH_SIZE = 256;
+const SOURCE_STAT_BATCH_SIZE = 2048;
 
 // Filesystem messages can contain private absolute paths.
 export function backupFilesystemFailure(operation, error) {
@@ -410,64 +411,60 @@ export async function readReferenceInventory(dataDir) {
   return inventory;
 }
 
-// openrsync errors on file/directory type changes, and can follow a basis
-// symlink when looking up a child. Compare directory entries in batches,
-// descending only into directories present in both trees (never excluded caches).
-export async function inspectBackupReference(srcDir, reference) {
-  const { inventory, identities } = reference;
-  reference.privateTrees = new Set();
-  reference.beforeLink = new Map();
+// openrsync can reject a type mismatch or resolve a child through a
+// reference symlink. Keep those paths out of both basis passes.
+export async function inspectBackupReference(srcDir, reference, { captureIdentities = true } = {}) {
+  const { inventory, identities, privateTrees = new Set(), typeConflicts = new Set(), beforeLink = new Map() } = reference;
+  Object.assign(reference, { privateTrees, typeConflicts, beforeLink });
   const dirs = [''];
   for (let index = 0; index < dirs.length;) {
     const batch = dirs.slice(index, index + 32);
     index += batch.length;
-    const matches = await Promise.all(batch.map(async dir => {
+    await Promise.all(batch.map(async dir => {
       const source = join(srcDir, dir);
       const info = await lstatIfPresent(source, { bigint: true });
-      if (!info) return true;
-      if (!info.isDirectory()) return false;
-      const id = directoryIdentity(info);
-      reference.beforeLink.set(dir, id);
-      if (requiresPrivateTree(identities, dir, id, info, reference.window[0])) reference.privateTrees.add(dir);
+      if (!info) return;
+      if (!info.isDirectory()) {
+        if (dir) typeConflicts.add(dir);
+        return;
+      }
+      if (captureIdentities) {
+        const id = directoryIdentity(info);
+        beforeLink.set(dir, id);
+        if (requiresPrivateTree(identities, dir, id, info, reference.window[0])) privateTrees.add(dir);
+      }
       const entries = await readdir(source, { withFileTypes: true }).catch(error => {
-        if (dir && error.code === 'ENOENT') return [];
-        if (dir && error.code === 'ENOTDIR') return null;
+        if (dir && ['ENOENT', 'ENOTDIR'].includes(error.code)) return [];
         throw error;
       });
-      if (!entries) return false;
       for (const entry of entries) {
         const path = join(dir, entry.name);
         const type = inventory.get(typeKey(path))?.type;
         if (!type) continue;
-        if (entryType(entry) !== type) return false;
-        if (entry.isDirectory()) dirs.push(path);
+        if (entryType(entry) !== type) typeConflicts.add(path);
+        else if (entry.isDirectory()) dirs.push(path);
       }
-      return true;
     }));
-    if (matches.includes(false)) return 'reference_entry_changed_type';
   }
-  return reference.privateTrees.has('') ? 'source_root_replaced' : null;
+}
+
+const rsyncPath = path => '/' + path.split(sep).join('/').replace(/[\\*?[]/g, char => char === '\\' ? '[\\\\]' : '\\' + char);
+const filterList = patterns => patterns.length ? patterns.join('\0') + '\0' : undefined;
+
+export function referenceExclusions({ typeConflicts, privateTrees }) {
+  return filterList([
+    ...[...typeConflicts].map(rsyncPath),
+    ...[...privateTrees].map(path => path ? rsyncPath(path) : '/*'),
+  ]);
 }
 
 // The only pass allowed to link to the basis starts with private output.
 export async function linkBackupFiles(srcDir, destDir, excludeFlags, reference) {
-  // openrsync can neither unlink through a read-only staged directory nor
-  // reliably apply a directory-only --chmod rule. Archive mode restores
-  // source permissions on surviving directories after reconciliation.
+  // openrsync cannot unlink through read-only staging directories.
   await prepareStagingTree(destDir);
-  // Keep the directory itself in the staging inventory so the cut can
-  // replace it. Its children must never acquire links from the old basis.
-  const patterns = [...reference.privateTrees].map(path =>
-    '/' + path.split(sep).join('/').replace(/[\\*?[]/g, '\\$&') + '/*');
-  const excludeFrom = patterns.length ? patterns.join('\0') + '\0' : undefined;
   return runRsync(srcDir, destDir, [
     ...excludeFlags, ...RESTORE_CREDENTIAL_RSYNC_EXCLUDES, '-ii', `--link-dest=${reference.dataDir}`, '--delete',
-  ], { allowVanishedSources: true, excludeFrom, referencePass: true });
-}
-
-export async function refreshPrivateBackup(srcDir, destDir, excludeFlags) {
-  await prepareStagingTree(destDir);
-  return runRsync(srcDir, destDir, [...excludeFlags, '--delete', '--ignore-times'], { allowVanishedSources: true });
+  ], { allowVanishedSources: true, excludeFrom: referenceExclusions(reference), referencePass: true });
 }
 
 export async function copyBackupCredentials(srcDir, destDir, excludeFlags) {
@@ -492,6 +489,97 @@ const lstatIfPresent = (path, options) => lstat(path, options).catch(error => {
 const changedSince = (info, cutoff) => Math.max(info.mtimeMs, info.ctimeMs) >= cutoff;
 const fileMetadataDiffers = (source, copy) => source.mode !== copy.mode || source.uid !== copy.uid || source.gid !== copy.gid;
 
+// Apply the same exclusions as the bulk passes. A filtered tree scan keeps
+// rsync from resolving an explicit file-list path through a live symlink.
+function privateIncludes(files, trees, protectedDirs) {
+  // Use a single subtree rule where every staged leaf needs a private copy.
+  // This keeps the filter small after a restore or a tree-wide chmod.
+  const paths = [];
+  for (const path of files) {
+    let parent = dirname(path);
+    if (protectedDirs.has(parent)) {
+      paths.push(path);
+      continue;
+    }
+    while (parent !== '.' && !protectedDirs.has(dirname(parent))) parent = dirname(parent);
+    if (parent === '.') return undefined;
+    trees.add(parent);
+  }
+  const patterns = new Set();
+  for (const path of trees) {
+    patterns.add('+ ' + rsyncPath(path));
+    patterns.add('+ ' + rsyncPath(path) + '/**');
+  }
+  for (const path of paths) patterns.add('+ ' + rsyncPath(path));
+  for (const path of [...paths, ...trees]) {
+    for (let parent = dirname(path); parent !== '.'; parent = dirname(parent)) {
+      patterns.add('+ ' + rsyncPath(parent) + '/');
+    }
+  }
+  return filterList([...patterns, '- *']);
+}
+
+export async function copyReferenceSuspects(srcDir, destDir, excludeFlags, reference) {
+  const trees = new Set([...reference.privateTrees, ...reference.typeConflicts]);
+  const [start, end] = reference.window;
+  const files = [];
+  const protectedDirs = new Set();
+  try {
+    const entries = (await walkTree(destDir)).filter(entry => !entry.isDirectory() && !isOsMetadataFile(entry.name));
+    for (let offset = 0; offset < entries.length; offset += INVENTORY_BATCH_SIZE) {
+      const batch = entries.slice(offset, offset + INVENTORY_BATCH_SIZE);
+      const suspects = await Promise.all(batch.map(async entry => {
+        const path = relative(destDir, treeEntryPath(entry));
+        const source = entry.isFile() ? await lstatIfPresent(join(srcDir, path)) : null;
+        if (!source?.isFile()) return { path, recopy: false };
+        const basis = reference.inventory.get(typeKey(path));
+        const recopy = basis?.type === 'file' && (source.ctimeMs >= start
+          || (source.mtimeMs >= start && source.mtimeMs <= end) || fileMetadataDiffers(source, basis));
+        return { path, recopy };
+      }));
+      for (const { path, recopy } of suspects) {
+        if (recopy) files.push(path);
+        else {
+          let parent = dirname(path);
+          while (!protectedDirs.has(parent)) {
+            protectedDirs.add(parent);
+            if (parent === '.') break;
+            parent = dirname(parent);
+          }
+        }
+      }
+    }
+    if (!files.length && !trees.size) return { changed: [], preCutRecopied: 0 };
+    // Unlink first, even on metadata-only changes, so the receiver can never
+    // change the inode shared with an older snapshot.
+    const parents = new Set([...files, ...trees].map(path => join(destDir, dirname(path))));
+    await makeStagingDirectoriesWritable([...parents]);
+    for (let offset = 0; offset < files.length; offset += INVENTORY_BATCH_SIZE) {
+      const results = await Promise.allSettled(
+        files.slice(offset, offset + INVENTORY_BATCH_SIZE).map(path => unlink(join(destDir, path))),
+      );
+      const failure = results.find(result => result.status === 'rejected');
+      if (failure) throw failure.reason;
+    }
+  } catch (error) {
+    throw backupFilesystemFailure('pre-cut copy inventory', error);
+  }
+
+  const recopied = new Set();
+  const changed = await runRsync(srcDir, destDir, [
+    ...excludeFlags, ...RESTORE_CREDENTIAL_RSYNC_EXCLUDES, '--ignore-times',
+  ], {
+    allowVanishedSources: true,
+    includeFrom: trees.has('') ? undefined : privateIncludes(files, trees, protectedDirs),
+  });
+  for (const line of changed) {
+    if (line[1] !== 'f') continue;
+    const path = itemizedPath(line.slice(line.indexOf(' ') + 1)).split('/').join(sep);
+    if (reference.inventory.get(typeKey(path))?.type === 'file') recopied.add(path);
+  }
+  return { changed, preCutRecopied: recopied.size };
+}
+
 // Read the new snapshot's in-scope names while writers are still admitted.
 // Reference metadata was read before the copy so this step needs no per-file
 // destination stats that would displace the recently accessed source metadata.
@@ -506,8 +594,7 @@ export async function readBackupInventory(srcDir, destDir, reference, sourceRoot
     if (isOsMetadataFile(entry.name)) continue;
     const parent = relative(destDir, entry.parentPath);
     const path = join(parent, entry.name);
-    const basis = reference?.inventory.get(typeKey(path));
-    const item = { path, sourcePath: join(srcDir, path), name: entry.name, type: entryType(entry), basis };
+    const item = { path, sourcePath: join(srcDir, path), name: entry.name, type: entryType(entry) };
     const siblings = directories.get(parent);
     if (siblings) siblings.push(item);
     else directories.set(parent, [item]);
@@ -566,16 +653,11 @@ function requiresPrivateTree(records, path, id, source, cutoff) {
   return prior && id ? !sameDirectory(prior, id) : Number(source.ctimeMs) >= cutoff;
 }
 
-async function inspectBackupDirectory(item, source, cutoff, inventory, reference) {
-  const { path, sourcePath, basis } = item;
-  const basisType = basis?.type;
+async function inspectBackupDirectory(item, source, cutoff, inventory) {
+  const { path, sourcePath } = item;
   const id = directoryIdentity(source);
-  if ((basisType && basisType !== 'directory')
-      || requiresPrivateTree(inventory.beforeCut, path, id, source, cutoff)
-      || (reference && requiresPrivateTree(reference.identities, path, id, source, reference.window[0]))
-      || reference?.privateTrees.has(path)) {
-    // A directory move preserves its descendants' times. Replace the whole
-    // staged subtree, including any files resolved through a prior symlink.
+  if (requiresPrivateTree(inventory.beforeCut, path, id, source, cutoff)) {
+    // A directory move preserves its descendants' times.
     return { remove: true, transfer: 'tree' };
   }
   const snapshot = inventory.directories.get(path) ?? [];
@@ -590,50 +672,28 @@ async function inspectBackupDirectory(item, source, cutoff, inventory, reference
   return { children, transfer: path ? 'directory' : null };
 }
 
-async function planBackupFileTransfer(item, source, destDir, recent, inReferenceWindow, reference) {
+async function planBackupFileTransfer(item, source, destDir) {
   const copied = await lstatIfPresent(join(destDir, item.path));
   if (copied?.nlink === 1 && fileMetadataDiffers(source, copied)) {
-    // A checksum preserves the private inode for metadata-only differences
-    // and still copies bytes if a same-size rewrite also changed the mode.
+    // A checksum preserves the private inode for metadata-only changes.
     return { transfer: 'metadata' };
   }
-  let suspectBytes = recent || inReferenceWindow;
-  if (!suspectBytes && reference && source.ctimeMs >= reference.window[0]) {
-    // A backdated replacement can match the reference's size/mtime even
-    // when rsync made a private copy of that basis.
-    const basis = copied?.nlink > 1 ? copied : await lstatIfPresent(join(reference.dataDir, item.path));
-    suspectBytes = basis?.isFile() && basis.size === source.size
-      && Math.floor(basis.mtimeMs / 1000) === Math.floor(source.mtimeMs / 1000);
-  }
-  if (suspectBytes || (copied && fileMetadataDiffers(source, copied))) {
-    return { transfer: 'copy', unlinkFirst: copied?.nlink > 1 };
-  }
-  return null;
+  return { transfer: 'copy', unlinkFirst: copied?.nlink > 1 };
 }
 
-function inspectBackupEntry(item, source, destDir, cutoff, reference, inventory) {
-  const { path, type: previousType, basis } = item;
+function inspectBackupEntry(item, source, destDir, cutoff, inventory) {
+  const { path, type: previousType } = item;
   const type = previousType === 'file' && source?.isFile() ? previousType : source && entryType(source);
   if (!path && type !== 'directory') {
     throw Object.assign(new Error('Backup source directory is unavailable'), { code: 'ENOTDIR' });
   }
   if (!source) return previousType ? { remove: true } : null;
   if (path && type !== previousType) return { remove: Boolean(previousType), transfer: type === 'directory' ? 'tree' : 'copy' };
-  if (type === 'directory') return inspectBackupDirectory(item, source, cutoff, inventory, reference);
-
-  const recent = changedSince(source, cutoff);
-  if (type !== 'file') {
-    return recent ? { transfer: 'copy', unlinkFirst: true } : null;
-  }
-  const inReferenceWindow = reference && source.mtimeMs >= reference.window[0] && source.mtimeMs <= reference.window[1];
-  const possibleBasisMatch = reference && source.ctimeMs >= reference.window[0];
-  // Only linking can preserve earlier metadata. A mismatch with the reference
-  // may still have been resolved in the bulk pass, so inspect the actual copy.
-  const referenceMetadataDiffers = basis?.type === 'file' && fileMetadataDiffers(source, basis);
-  if (recent || inReferenceWindow || possibleBasisMatch || referenceMetadataDiffers) {
-    return planBackupFileTransfer(item, source, destDir, recent, inReferenceWindow, reference);
-  }
-  return null;
+  if (type === 'directory') return inspectBackupDirectory(item, source, cutoff, inventory);
+  if (!changedSince(source, cutoff)) return null;
+  return type === 'file'
+    ? planBackupFileTransfer(item, source, destDir)
+    : { transfer: 'copy', unlinkFirst: true };
 }
 
 function filesFrom(paths) {
@@ -666,7 +726,7 @@ async function restoreScopedDirectoryMetadata(destDir, paths, directoryStats) {
   }
 }
 
-export async function reconcileBackupFiles(srcDir, destDir, excludeFlags, bulkStartedAt, reference, inventory) {
+export async function reconcileBackupFiles(srcDir, destDir, excludeFlags, bulkStartedAt, inventory) {
   const cutStartedAt = Date.now();
   const queue = [{ path: '', sourcePath: srcDir, type: 'directory' }];
   const removals = [];
@@ -694,7 +754,7 @@ export async function reconcileBackupFiles(srcDir, destDir, excludeFlags, bulkSt
         const item = batch[offset];
         const source = stats[offset];
         if (source?.isDirectory()) directoryStats.set(item.path, source);
-        const result = inspectBackupEntry(item, source, destDir, cutoff, reference, inventory);
+        const result = inspectBackupEntry(item, source, destDir, cutoff, inventory);
         if (result) inspected.push({ item, result });
       }
       if (!inspected.length) continue;

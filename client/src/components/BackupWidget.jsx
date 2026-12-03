@@ -490,7 +490,7 @@ const BackupWidget = memo(function BackupWidget() {
       // visible change at the widget's resolution. Avoids redundant re-renders
       // that would re-compute relative-time labels for no visual benefit.
       compare: (prev, next) => prev != null && equalByKeys(prev, next, [
-        'status', 'lastRun', 'nextRun', 'error', 'filesChanged', 'filesCopied', 'filesLinked', 'cutMs', 'deltaFiles', 'destPath',
+        'status', 'lastRun', 'nextRun', 'error', 'filesChanged', 'filesCopied', 'filesLinked', 'cutMs', 'deltaFiles', 'preCutRecopied', 'destPath',
       ]),
     },
   );
@@ -504,6 +504,7 @@ const BackupWidget = memo(function BackupWidget() {
       filesLinked: result.filesLinked,
       cutMs: result.cutMs,
       deltaFiles: result.deltaFiles,
+      preCutRecopied: result.preCutRecopied,
       pgBackup: result.pgBackup,
       error: result.error ?? (result.pgBackup?.status === 'failed' ? `DB dump ${result.pgBackup.reason}` : null),
     }));
@@ -570,6 +571,9 @@ const BackupWidget = memo(function BackupWidget() {
               <div className="text-xs text-gray-400">{formatCount(status.filesCopied)} copied · {formatCount(status.filesLinked)} linked</div>
             ) : status?.filesChanged != null && (
               <div className="text-xs text-gray-600">{pluralize(status.filesChanged, 'file')} changed</div>
+            )}
+            {status?.preCutRecopied > 0 && (
+              <div className="text-xs text-gray-400">{formatCount(status.preCutRecopied)} recopied before pausing writes</div>
             )}
             {status?.cutMs != null && (
               <div className="text-xs text-gray-400">
