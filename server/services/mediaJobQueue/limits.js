@@ -9,8 +9,8 @@
 import { getSettings } from '../settings.js';
 import { formatClockWithZone } from '../../lib/timezone.js';
 import { parseQuotaDeferral, formatDeferral } from '../../lib/imageQuotaSignal.js';
-import { CLOUD_IMAGE_GEN_MODES, CLOUD_VIDEO_GEN_MODES, mediaJobExecutionLane, mediaJobSwimlane } from '../../lib/generationModes.js';
-import { isRemoteMediaJob } from './remoteMediaJob.js';
+import { CLOUD_IMAGE_GEN_MODES, CLOUD_VIDEO_GEN_MODES } from '../../lib/generationModes.js';
+import { isLocalFinishReplay, jobLane, jobSwimlane } from './jobLane.js';
 import { wakeWorker } from './workerSignal.js';
 
 // Cloud-CLI jobs (Codex/Grok/Agy images, Grok videos) run in the parallel cloud
@@ -19,23 +19,9 @@ import { wakeWorker } from './workerSignal.js';
 // provider is its own swim lane (see jobSwimlane) with `codexParallelLimit`
 // slots (settings key `imageGen.codex.parallelLimit`, kept under the codex name
 // for backward compat), so a Codex backlog never holds a Grok render.
-export const isCloudImageJob = (j) =>
-  mediaJobExecutionLane({ kind: j.kind, mode: j.params?.mode }) === 'cloud';
+export const isCloudImageJob = (j) => j.kind === 'image' && jobLane(j) === 'cloud';
 
-export const isLocalFinishReplay = (job) => job.kind === 'image' && job.params?.visualProfile && job.params?.visualProfileSource
-  && !job.params?.remoteMedia?.reconcile && job.params?.remotePeerReservation !== true;
-
-const laneInput = (job) => ({
-  kind: job.kind,
-  mode: job.params?.mode || job.mode,
-  remote: isRemoteMediaJob(job),
-  peerId: job.params?.remoteMedia?.peerId,
-});
-export const jobLane = (job) => isLocalFinishReplay(job) ? 'gpu' : mediaJobExecutionLane(laneInput(job));
-// The unit that owns slots and queue positions: one per cloud provider, one per
-// federated peer, one for this machine's accelerator. Work waits only behind
-// work in its own swim lane.
-export const jobSwimlane = (job) => isLocalFinishReplay(job) ? 'gpu:local' : mediaJobSwimlane(laneInput(job));
+export { isLocalFinishReplay, jobLane, jobSwimlane };
 
 // One install can route to several peers, while each provider remains the
 // authority on its own capacity. This bound prevents corrupted persisted state
