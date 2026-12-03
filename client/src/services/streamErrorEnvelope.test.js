@@ -60,6 +60,20 @@ describe.each(['streamAskTurn', 'streamOpenClawMessage'])('%s validation detail'
     });
   });
 
+  it('reports a lower bound for omitted validation issues', async () => {
+    const context = {
+      details: [{ path: 'question', message: 'required' }],
+      issueCount: 10,
+      issueCountIsLowerBound: true,
+      truncated: true,
+    };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(respond(400, { error: 'Validation failed', code: 'VALIDATION_ERROR', context })));
+    await expect(callers[name]()).rejects.toMatchObject({
+      message: 'Validation failed — question: required; and at least 9 more validation issues',
+      context,
+    });
+  });
+
   it('propagates AbortError', async () => {
     const abort = Object.assign(new Error('aborted'), { name: 'AbortError' });
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(abort));

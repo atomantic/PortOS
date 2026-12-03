@@ -6,7 +6,7 @@
  * function don't load any schema module (#16096). Also home to `validate`, its non-throwing sibling.
  */
 
-import { ServerError } from './errorHandler.js';
+import { ServerError, validationErrorContext } from './errorHandler.js';
 
 /**
  * Validate data against a Zod schema, throwing on failure.
@@ -19,14 +19,10 @@ import { ServerError } from './errorHandler.js';
 export function validateRequest(schema, data) {
   const result = schema.safeParse(data);
   if (result.success) return result.data;
-  const errors = result.error.issues.map(e => ({
-    path: e.path.join('.'),
-    message: e.message
-  }));
   throw new ServerError('Validation failed', {
     status: 400,
     code: 'VALIDATION_ERROR',
-    context: { details: errors }
+    context: validationErrorContext(result.error)
   });
 }
 
@@ -39,11 +35,6 @@ export function validate(schema, data) {
   if (result.success) {
     return { success: true, data: result.data };
   }
-  return {
-    success: false,
-    errors: result.error.issues.map(e => ({
-      path: e.path.join('.'),
-      message: e.message
-    }))
-  };
+  const { details: errors, ...summary } = validationErrorContext(result.error);
+  return { success: false, errors, ...summary };
 }

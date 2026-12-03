@@ -201,9 +201,34 @@ describe('owned realtime server', () => {
     expect(ids.every((id) => /^[A-Za-z0-9_-]{20}$/.test(id))).toBe(true);
   });
 
+  it('rejects an oversized event or attachment and keeps the next event decodable', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { ioServer, url } = await start({ maxHttpBufferSize: 128 });
+    const connected = next(ioServer, 'connection');
+    const socket = client(url);
+    await next(socket, 'connect');
+    const [serverSocket] = await connected;
+    const oversized = vi.fn();
+    socket.on('fixture:text', oversized);
+    socket.on('fixture:binary', oversized);
+    const later = next(socket, 'fixture:later');
+
+    serverSocket.emit('fixture:text', 'é'.repeat(64));
+    ioServer.emit('fixture:binary', Buffer.alloc(129));
+    serverSocket.emit('fixture:later', 'ready');
+
+    expect(await later).toEqual(['ready']);
+    expect(oversized).not.toHaveBeenCalled();
+    expect(socket.connected).toBe(true);
+    expect(warn.mock.calls).toEqual([
+      [expect.stringMatching(/"fixture:text" packet \(14[0-9] bytes\)/)],
+      [expect.stringContaining('"fixture:binary" packet (129 bytes)')],
+    ]);
+  });
+
   it('limits a stalled session by payload bytes and lets the existing client reconnect', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const { ioServer, url } = await start({ maxHttpBufferSize: 1024, maxWriteBufferBytes: 4096 });
+    const { ioServer, url } = await start({ maxHttpBufferSize: 4096, maxWriteBufferBytes: 4096 });
     const firstConnection = next(ioServer, 'connection');
     const socket = client(url, {
       reconnection: true, reconnectionDelay: 10, reconnectionDelayMax: 10, randomizationFactor: 0,

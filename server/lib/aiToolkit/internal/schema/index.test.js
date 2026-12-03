@@ -40,6 +40,29 @@ describe('owned schema parser regressions', () => {
     },
   );
 
+  it('stops at the first 1,000 ordered issues and leaves the remaining fields unread', () => {
+    const item = z.string();
+    const last = vi.fn(() => 0);
+    const fields = { preceding: 0, items: Array(1_000).fill(0), get last() { return last(); } };
+    const schema = z.object({ preceding: item, items: z.array(item), last: item });
+
+    const parsed = schema.safeParse(fields);
+
+    expect(parsed.success).toBe(false);
+    expect(parsed.error.truncated).toBe(true);
+    expect(parsed.error.issues.map(({ path }) => path)).toEqual([
+      ['preceding'], ...Array.from({ length: 999 }, (_, index) => ['items', index]),
+    ]);
+    expect(parsed.error.message).toContain('Additional validation details omitted.');
+    expect(last).not.toHaveBeenCalled();
+  });
+
+  it('preserves fallback behavior when an earlier union choice fills its issue budget', () => {
+    const values = Array(1_001).fill(false);
+    const schema = z.union([z.array(z.string()), z.array(z.boolean())]);
+    expect(schema.safeParse(values)).toEqual({ success: true, data: values });
+  });
+
   it('parses deeply nested JSON up to its depth limit and reports one root issue beyond it', () => {
     const schema = z.strictObject({ literal: z.json() });
     let literal = 'leaf';

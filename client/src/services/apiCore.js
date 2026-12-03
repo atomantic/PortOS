@@ -6,6 +6,7 @@
  */
 
 import toast from '../components/ui/Toast';
+import { formatCount } from '../utils/formatters.js';
 import { trackRequest } from './actionFeedback.js';
 
 export const API_BASE = '/api'; // exported for sub-modules that use fetch() directly
@@ -58,6 +59,14 @@ export async function throwApiError(response) {
   const notes = Array.isArray(details) ? details.slice(0, 3)
     .map((detail) => (detail?.path ? `${detail.path}: ${detail.message}` : detail?.message))
     .filter((note) => typeof note === 'string' && note.trim()) : [];
+  const { issueCount, issueCountIsLowerBound, truncated } = error.context ?? {};
+  if (Number.isSafeInteger(issueCount) && issueCount > notes.length) {
+    const more = issueCount - notes.length;
+    const count = `${issueCountIsLowerBound ? 'at least ' : ''}${formatCount(more)}`;
+    notes.push(`and ${count} more validation ${more === 1 ? 'issue' : 'issues'}`);
+  } else if (truncated) {
+    notes.push('additional validation details omitted');
+  }
   const err = new Error(notes.length ? `${message} — ${notes.join('; ')}` : message);
   err.code = error?.code;
   err.status = response.status;

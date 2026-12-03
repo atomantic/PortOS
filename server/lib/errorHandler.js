@@ -86,15 +86,63 @@ export class ServerError extends Error {
 export const boundedErrorMessage = (error, fallback = 'Request failed', maxChars = 300) =>
   String(error?.message || error || fallback).slice(0, maxChars);
 
+const MAX_VALIDATION_DETAILS = 100;
+const MAX_VALIDATION_DETAIL_BYTES = 48 * 1024;
+const MAX_VALIDATION_FIELD_CHARS = 2_000;
+
+function boundedValidationPath(path) {
+  let joined = '';
+  for (const [index, key] of path.entries()) {
+    const segment = String(key);
+    if (index > 0) joined += '.';
+    const remaining = MAX_VALIDATION_FIELD_CHARS - joined.length;
+    if (segment.length > remaining) return joined + segment.slice(0, remaining) + '…';
+    joined += segment;
+  }
+  return joined;
+}
+
+export function validationErrorContext(error) {
+  const details = [];
+  let bytes = 2; // JSON array delimiters.
+  let shortened = false;
+  for (const { path, message } of error.issues.slice(0, MAX_VALIDATION_DETAILS)) {
+    const detail = {
+      path: boundedValidationPath(path),
+      message: message.length > MAX_VALIDATION_FIELD_CHARS
+        ? message.slice(0, MAX_VALIDATION_FIELD_CHARS) + '…'
+        : message,
+    };
+    const size = Buffer.byteLength(JSON.stringify(detail)) + 1;
+    if (bytes + size > MAX_VALIDATION_DETAIL_BYTES) break;
+    details.push(detail);
+    bytes += size;
+    shortened ||= detail.path.length > MAX_VALIDATION_FIELD_CHARS || detail.message !== message;
+  }
+
+  // Unvisited values might be valid, so the collected count is a lower bound.
+  const issueCount = error.issues.length;
+  const truncated = Boolean(error.truncated || shortened || details.length < issueCount);
+  return {
+    details,
+    ...(issueCount > 3 || truncated ? { issueCount, truncated } : {}),
+    ...(error.truncated && { issueCountIsLowerBound: true }),
+  };
+}
+
 /**
- * Throw the standard validation error for a Zod safeParse() result whose
- * `success` is false.
+ * Throw the standard validation error for a failed safeParse() result.
  */
 export function failValidation(parsed) {
-  throw new ServerError(
-    `Validation failed: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join(', ')}`,
-    { status: 400, code: 'VALIDATION_ERROR' },
-  );
+  const context = validationErrorContext(parsed.error);
+  const message = context.truncated
+    ? 'Validation failed'
+    : 'Validation failed: ' + context.details.map((i) => `${i.path}: ${i.message}`).join(', ');
+  throw new ServerError(message, {
+    status: 400,
+    code: 'VALIDATION_ERROR',
+    ...(context.truncated && { context }),
+  });
 }
 
 /**
@@ -180,8 +228,7 @@ const describeDetailEntry = (entry) => {
  * `(+N more)` count. The `(+N more)` suffix is appended AFTER the char clamp so
  * a long first entry can't hide how much was elided.
  *
- * Logging only — `buildErrorEnvelope`/`sanitizeContext` still carry the full
- * structured `details` in the HTTP response body.
+ * The HTTP response still carries its structured details.
  */
 const summarizeDetails = (details) => {
   if (Array.isArray(details)) {
@@ -335,7 +382,7 @@ export function normalizeError(err) {
     return new ServerError('Validation failed', {
       status: 400,
       code: 'VALIDATION_ERROR',
-      context: { details: err.issues.map(i => ({ path: i.path.join('.'), message: i.message })) }
+      context: validationErrorContext(err)
     });
   }
 
@@ -438,6 +485,28 @@ export function sanitizeContext(context) {
   return sanitize(context);
 }
 
+const MAX_SOCKET_ERROR_CONTEXT_BYTES = 8 * 1024;
+const MAX_SOCKET_ERROR_MESSAGE_CHARS = 1_024;
+
+export function socketErrorFields(error, safeContext) {
+  let context;
+  if (safeContext && typeof safeContext === 'object') {
+    const { details: _details, ...summary } = safeContext;
+    try {
+      context = Buffer.byteLength(JSON.stringify(summary)) <= MAX_SOCKET_ERROR_CONTEXT_BYTES
+        ? summary
+        : { truncated: true };
+    } catch {
+      context = { truncated: true };
+    }
+  }
+  return {
+    message: boundedErrorMessage(error, 'Request failed', MAX_SOCKET_ERROR_MESSAGE_CHARS),
+    code: typeof error.code === 'string' ? error.code.slice(0, 128) : error.code,
+    context,
+  };
+}
+
 /**
  * Emit error event via Socket.IO to alert UI.
  * `precomputedSafeContext` lets callers sanitize once and share with the HTTP
@@ -455,24 +524,21 @@ export function emitErrorEvent(io, error, precomputedSafeContext) {
 
   errorEvents.emit('error', error, safeContext);
 
+  const fields = socketErrorFields(error, safeContext);
   // Display the error to operators.
   emitToOperatorsOn(io, 'error:occurred', {
-    message: error.message,
-    code: error.code,
+    ...fields,
     status: error.status,
     severity: error.severity,
     timestamp: error.timestamp,
-    context: safeContext,
     canAutoFix: error.canAutoFix
   });
 
   // If critical, also emit to system/health channel
   if (error.severity === 'critical') {
     emitToOperatorsOn(io, 'system:critical-error', {
-      message: error.message,
-      code: error.code,
-      timestamp: error.timestamp,
-      context: safeContext
+      ...fields,
+      timestamp: error.timestamp
     });
   }
 }

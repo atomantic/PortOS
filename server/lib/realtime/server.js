@@ -125,7 +125,7 @@ const createAdapter = (nsp) => {
 
   const broadcastPacket = (packet, opts, perSocket) => {
     const flags = opts.flags || {};
-    const packetOpts = { volatile: flags.volatile, compress: flags.compress };
+    const packetOpts = { volatile: flags.volatile, compress: flags.compress, event: packet.data?.[0] };
     packet.nsp = nsp.name;
     const encoded = encodeSocketPacket(packet);
     apply(opts, (socket) => {
@@ -583,12 +583,15 @@ const createClient = (server, conn, maxAttachmentBytes) => {
 
   client.writeToEngine = (encoded, opts = {}) => {
     if (opts.volatile && !conn.transport.writable) return;
-    for (const message of encoded) conn.write(message, opts);
+    conn.writeMessages(encoded, opts);
   };
 
   client.packet = (pkt, opts = {}) => {
     if (conn.readyState !== 'open') return;
-    client.writeToEngine(encodeSocketPacket(pkt), opts);
+    client.writeToEngine(encodeSocketPacket(pkt), {
+      ...opts,
+      event: pkt.type === PacketType.EVENT ? pkt.data[0] : undefined,
+    });
   };
 
   const destroy = () => {
