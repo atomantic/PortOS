@@ -118,7 +118,7 @@ describe('authGate middleware', () => {
     await auth.setPassword({ newPassword: 'correct-horse' });
     const { authGate } = await import('./authGate.js');
 
-    const health = await runGate(authGate, { method: 'GET', path: '/api/system/health', headers: {} });
+    const health = await runGate(authGate, { method: 'GET', path: '/api/system/health', headers: { host: '127.0.0.1:5555' } });
     expect(health.called).toBe(true);
 
     const details = await runGate(authGate, { method: 'GET', path: '/api/system/health/details', headers: {} });
@@ -252,7 +252,8 @@ describe('authGate middleware', () => {
 
     const result = await runGate(authGate, {
       path,
-      headers: { authorization: `Bearer ${PORTOS_API_TOKEN}` },
+      headers: { host: '127.0.0.1:5555', authorization: `Bearer ${PORTOS_API_TOKEN}` },
+      socket: { remoteAddress: '127.0.0.1' },
     });
 
     expect(PORTOS_API_TOKEN).toBeTruthy();
@@ -1190,9 +1191,11 @@ describe('paired peer credential (#8356)', () => {
     const app = await buildApp();
     const headers = await peerHeaders();
 
-    const read = await withHeaders(request(app).get('/api/peer-sync/manifest'), headers);
-    expect(read.status).toBe(200);
-    expect(read.body.auth).toEqual({ enabled: true, authenticated: true, method: 'peer', peerId: 'peer-record' });
+    for (const host of ['portos.tailnet.ts.net:5555', '100.64.0.5:5555']) {
+      const read = await withHeaders(request(app).get('/api/peer-sync/manifest').set('Host', host), headers);
+      expect(read.status, host).toBe(200);
+      expect(read.body.auth).toEqual({ enabled: true, authenticated: true, method: 'peer', peerId: 'peer-record' });
+    }
     expect((await withHeaders(request(app).post('/api/peer-sync/push').send({}), headers)).body.auth.method).toBe('peer');
     // A peer's media and LLM services need only the token, not a stored password.
     expect((await withHeaders(request(app).get('/api/federation/media/v1/status'), headers)).body.auth.method).toBe('peer');
@@ -1483,9 +1486,33 @@ describe('browser-relay guard in both auth modes', () => {
     }
   });
 
-  it('leaves Origin-less native, agent, and peer callers alone', async () => {
-    const result = await gateWith({ host: 'custom-name.example:5555', authorization: 'Bearer example-agent-token' });
-    expect(result.called).toBe(true);
+  it.each([false, true])('checks Host before API, file and loopback status admission (auth enabled: %s)', async (enabled) => {
+    const configuredHost = 'portos.example.com';
+    vi.stubEnv('PORTOS_ALLOWED_HOSTS', configuredHost);
+    try {
+      if (enabled) await enableAuth();
+      const { authGate } = await import('./authGate.js');
+      const protectedPaths = ['/api/settings', '/api/agents', '/data/images/example.png'];
+      const loopbackPaths = ['/api/cos/mind', '/api/cos/mind/runtime', '/api/cos/mind/visibility', '/api/eidoverse/world/status'];
+      for (const method of ['GET', 'HEAD']) {
+        for (const path of [...protectedPaths, ...loopbackPaths]) {
+          const req = { path, method, socket: { remoteAddress: '127.0.0.1' } };
+          const denied = await runGate(authGate, { ...req, headers: { host: 'unlisted.example' } });
+          expect([denied.res.statusCode, denied.res.body?.code], `${method} ${path}`).toEqual([403, 'HOST_NOT_ALLOWED']);
+
+          for (const host of [undefined, '127.0.0.1:5555', 'localhost:5555', 'portos-box:5555', 'portos.tailnet.ts.net', configuredHost]) {
+            const headers = host === undefined ? {} : { host };
+            const allowed = await runGate(authGate, { ...req, headers });
+            const requiresAuth = enabled && protectedPaths.includes(path);
+            expect([allowed.called, allowed.res.statusCode], `${method} ${path} via ${host}`).toEqual(
+              requiresAuth ? [false, 401] : [true, 200],
+            );
+          }
+        }
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('admits an operator-listed custom hostname through PORTOS_ALLOWED_HOSTS', async () => {
@@ -1524,6 +1551,8 @@ describe('browser-relay guard in both auth modes', () => {
     const foreign = { host: '127.0.0.1:5555', origin: 'https://attacker.example' };
     const admitted = (headers) => new Promise((resolve) => allowSocketRequest({ headers }, (_e, ok) => resolve(ok)));
     expect(await admitted(foreign)).toBe(false);
+    const unlistedHost = { host: 'unlisted.example:5555' };
+    expect(await admitted(unlistedHost)).toBe(false);
     expect(await admitted({ host: 'rebind.attacker.example:5555', origin: 'http://rebind.attacker.example:5555' })).toBe(false);
     // Same-origin UI, the Vite dev proxy's loopback pairing, and Origin-less peers.
     expect(await admitted({ host: 'portos.tailnet.ts.net', origin: 'https://portos.tailnet.ts.net' })).toBe(true);
@@ -1532,6 +1561,8 @@ describe('browser-relay guard in both auth modes', () => {
     const err = await new Promise((resolve) => socketAuthGate({ handshake: { headers: foreign } }, resolve));
     expect(err).toBeInstanceOf(Error);
     expect(err.data).toEqual({ code: 'CROSS_ORIGIN_BLOCKED' });
+    const hostError = await new Promise((resolve) => socketAuthGate({ handshake: { headers: unlistedHost } }, resolve));
+    expect(hostError?.data).toEqual({ code: 'HOST_NOT_ALLOWED' });
   });
 });
 

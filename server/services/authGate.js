@@ -117,7 +117,7 @@ export const __testing = { verifyBasicPassword, wakePeer };
 
 const BROWSER_REFUSAL_MESSAGES = {
   CROSS_ORIGIN_BLOCKED: 'Cross-origin request rejected',
-  HOST_NOT_ALLOWED: 'Browser requests must address PortOS by an IP, a local or tailnet name, or a host listed in PORTOS_ALLOWED_HOSTS',
+  HOST_NOT_ALLOWED: 'Requests must address PortOS by an IP, a local or tailnet name, or a host listed in PORTOS_ALLOWED_HOSTS',
 };
 
 const browserRefusalError = (code) => new ServerError(BROWSER_REFUSAL_MESSAGES[code], { status: 403, code });
@@ -164,10 +164,8 @@ export const authGate = async (req, res, next) => {
     req.managedVisitorAuth = await authenticateManagedVisitorRequest(req);
     return next();
   }
-  // Runs FIRST, before the auth-off bypass and isPublicPath: without a password
-  // any web page the user opens could otherwise relay a hidden form POST onto
-  // loopback (where requireHostControl trusts the socket peer), and public
-  // endpoints like /api/auth/logout still mutate state.
+  // Check the Host and browser origin before the auth-off, public-path, and
+  // loopback status exemptions. Managed visitors validate these in their own gate.
   const refusal = browserRequestRefusal(req);
   if (refusal) {
     logSecurityEvent('request.refused', { refused: true, code: refusal, ip: req.ip, method: req.method, path: req.path, origin: req.headers?.origin, host: req.headers?.host });
@@ -353,8 +351,8 @@ const markAuthMethod = (socket, method, peer = null) => {
 };
 
 // engine.io `allowRequest` for the Socket.IO server: refuses the transport
-// handshake itself (polling and websocket) for a foreign or rebindable browser
-// request, before socketAuthGate ever runs.
+// handshake itself (polling and websocket) for an untrusted Host or foreign
+// browser origin, before socketAuthGate ever runs.
 export const allowSocketRequest = (req, callback) => callback(null, browserRequestRefusal(req) === null);
 
 export const socketAuthGate = async (socket, next) => {
