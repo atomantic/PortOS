@@ -40,6 +40,7 @@ vi.mock('./brainStorage.js', () => {
     getSummary: vi.fn(),
     createInboxLog: vi.fn(),
     getInboxLog: vi.fn(),
+    listInboxEntries: vi.fn(),
     getInboxPage: vi.fn(),
     getInboxLogById: vi.fn(),
     getInboxLogCounts: vi.fn(),
@@ -1326,7 +1327,7 @@ describe('brain service', () => {
       storage.getPeople.mockResolvedValue([
         { id: 'ppl1', name: 'Alice', followUps: ['call her'] }
       ]);
-      storage.getInboxLog.mockResolvedValue([]);
+      storage.listInboxEntries.mockResolvedValue([]);
 
       // Mock the AI call (callAI is internal, so we mock the provider)
       const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
@@ -1349,6 +1350,7 @@ describe('brain service', () => {
       expect(storage.getProjects).toHaveBeenCalledWith({ status: 'active' });
       expect(storage.getAdminItems).toHaveBeenCalledWith({ status: 'open' });
       expect(storage.getPeople).toHaveBeenCalled();
+      expect(storage.listInboxEntries).toHaveBeenCalledWith({ status: 'needs_review', limit: 500 });
       expect(storage.createDigest).toHaveBeenCalledWith(expect.objectContaining({
         digestText: 'Today is productive',
         topActions: ['Action 1', 'Action 2']
@@ -1369,7 +1371,7 @@ describe('brain service', () => {
         { id: 'ppl1', name: 'Alice', followUps: ['call her'] },
         { id: 'ppl2', name: 'Archived Person', followUps: ['ghost'], archived: true },
       ]);
-      storage.getInboxLog.mockResolvedValue([]);
+      storage.listInboxEntries.mockResolvedValue([]);
       getProviderById.mockResolvedValue({ id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' });
       runPromptThroughProvider.mockResolvedValue({ text: JSON.stringify({ digestText: 'ok', topActions: [], stuckThing: 'none', smallWin: 'none' }), runId: 'test-run', model: 'test-model' });
       storage.createDigest.mockResolvedValue({ id: 'digest-002' });
@@ -1389,7 +1391,7 @@ describe('brain service', () => {
       storage.getProjects.mockResolvedValue([]);
       storage.getAdminItems.mockResolvedValue([{ id: 'a1', title: 'Task', status: 'open' }]);
       storage.getPeople.mockResolvedValue([]);
-      storage.getInboxLog.mockResolvedValue([]);
+      storage.listInboxEntries.mockResolvedValue([]);
 
       const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
       getProviderById.mockResolvedValue(mockProvider);
@@ -1422,7 +1424,7 @@ describe('brain service', () => {
         { id: 'p2', name: 'Bob', followUps: [] },
         { id: 'p3', name: 'Charlie' } // no followUps field
       ]);
-      storage.getInboxLog.mockResolvedValue([]);
+      storage.listInboxEntries.mockResolvedValue([]);
 
       const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
       getProviderById.mockResolvedValue(mockProvider);
@@ -1451,7 +1453,7 @@ describe('brain service', () => {
       storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
       storage.getAdminItems.mockResolvedValue([]);
       storage.getPeople.mockResolvedValue([]);
-      storage.getInboxLog.mockResolvedValue([]);
+      storage.listInboxEntries.mockResolvedValue([]);
 
       const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
       getProviderById.mockResolvedValue(mockProvider);
@@ -1469,7 +1471,7 @@ describe('brain service', () => {
 
   describe('runWeeklyReview', () => {
     it('should leave archived projects out of the review inputs', async () => {
-      storage.getInboxLog.mockResolvedValue([{ id: 'inbox-003', capturedAt: new Date().toISOString(), status: 'filed' }]);
+      storage.listInboxEntries.mockResolvedValue([{ id: 'inbox-003', capturedAt: new Date().toISOString(), status: 'filed' }]);
       storage.getProjects.mockResolvedValue([
         { id: 'p1', name: 'Live Project', status: 'active' },
         { id: 'p2', name: 'Archived Project', status: 'active', archived: true },
@@ -1485,19 +1487,16 @@ describe('brain service', () => {
       expect(vars.activeProjects).not.toContain('Archived Project');
     });
 
-    it('should gather last 7 days data and store review', async () => {
-      const recentLog = {
-        id: 'inbox-001',
+    it('should gather every capture from the last 7 days and store review', async () => {
+      // 120 captures exceed the route's 100-row page clamp; the review must
+      // still see all of them (#21333).
+      const recentLogs = Array.from({ length: 120 }, (_, i) => ({
+        id: `inbox-${i}`,
         capturedAt: new Date().toISOString(),
         status: 'filed'
-      };
-      const oldLog = {
-        id: 'inbox-002',
-        capturedAt: '2020-01-01T00:00:00.000Z',
-        status: 'filed'
-      };
+      }));
 
-      storage.getInboxLog.mockResolvedValue([recentLog, oldLog]);
+      storage.listInboxEntries.mockResolvedValue(recentLogs);
       storage.getProjects.mockResolvedValue([]);
 
       const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
@@ -1517,7 +1516,9 @@ describe('brain service', () => {
 
       const result = await runWeeklyReview();
 
-      expect(storage.getInboxLog).toHaveBeenCalledWith({ limit: 500 });
+      const [{ since }] = storage.listInboxEntries.mock.calls.at(-1);
+      expect(Math.abs(since - (Date.now() - 7 * 24 * 60 * 60 * 1000))).toBeLessThan(60_000);
+      expect(JSON.parse(buildPrompt.mock.calls.at(-1)[1].inboxLogLast7Days)).toHaveLength(120);
       expect(storage.getProjects).toHaveBeenCalledWith({ status: 'active' });
       expect(storage.createReview).toHaveBeenCalledWith(expect.objectContaining({
         reviewText: 'Good week',
@@ -1527,7 +1528,7 @@ describe('brain service', () => {
     });
 
     it('should truncate review text exceeding 250 words', async () => {
-      storage.getInboxLog.mockResolvedValue([{ id: 'inbox-001', capturedAt: new Date().toISOString(), status: 'filed' }]);
+      storage.listInboxEntries.mockResolvedValue([{ id: 'inbox-001', capturedAt: new Date().toISOString(), status: 'filed' }]);
       storage.getProjects.mockResolvedValue([]);
 
       const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
@@ -1554,7 +1555,7 @@ describe('brain service', () => {
     });
 
     it('should throw when AI returns invalid review format', async () => {
-      storage.getInboxLog.mockResolvedValue([{ id: 'inbox-001', capturedAt: new Date().toISOString(), status: 'filed' }]);
+      storage.listInboxEntries.mockResolvedValue([{ id: 'inbox-001', capturedAt: new Date().toISOString(), status: 'filed' }]);
       storage.getProjects.mockResolvedValue([]);
 
       const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
@@ -1575,7 +1576,7 @@ describe('brain service', () => {
       storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
       storage.getAdminItems.mockResolvedValue([]);
       storage.getPeople.mockResolvedValue([]);
-      storage.getInboxLog.mockResolvedValue([]);
+      storage.listInboxEntries.mockResolvedValue([]);
 
       const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
       getProviderById.mockResolvedValue(mockProvider);
@@ -1602,7 +1603,7 @@ describe('brain service', () => {
       storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
       storage.getAdminItems.mockResolvedValue([]);
       storage.getPeople.mockResolvedValue([]);
-      storage.getInboxLog.mockResolvedValue([]);
+      storage.listInboxEntries.mockResolvedValue([]);
 
       const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
       getProviderById.mockResolvedValue(mockProvider);
@@ -1620,7 +1621,7 @@ describe('brain service', () => {
       storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
       storage.getAdminItems.mockResolvedValue([]);
       storage.getPeople.mockResolvedValue([]);
-      storage.getInboxLog.mockResolvedValue([]);
+      storage.listInboxEntries.mockResolvedValue([]);
 
       const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
       getProviderById.mockResolvedValue(mockProvider);
@@ -1640,7 +1641,7 @@ describe('brain service', () => {
       storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
       storage.getAdminItems.mockResolvedValue([]);
       storage.getPeople.mockResolvedValue([]);
-      storage.getInboxLog.mockResolvedValue([]);
+      storage.listInboxEntries.mockResolvedValue([]);
 
       getProviderById.mockResolvedValue(null);
 
@@ -1651,7 +1652,7 @@ describe('brain service', () => {
       storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
       storage.getAdminItems.mockResolvedValue([]);
       storage.getPeople.mockResolvedValue([]);
-      storage.getInboxLog.mockResolvedValue([]);
+      storage.listInboxEntries.mockResolvedValue([]);
 
       getProviderById.mockResolvedValue({ id: 'lmstudio', enabled: false, type: 'api' });
 
@@ -1662,7 +1663,7 @@ describe('brain service', () => {
       storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
       storage.getAdminItems.mockResolvedValue([]);
       storage.getPeople.mockResolvedValue([]);
-      storage.getInboxLog.mockResolvedValue([]);
+      storage.listInboxEntries.mockResolvedValue([]);
 
       const mockProvider = { id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' };
       getProviderById.mockResolvedValue(mockProvider);
@@ -1693,7 +1694,7 @@ describe('brain service', () => {
       storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
       storage.getAdminItems.mockResolvedValue([]);
       storage.getPeople.mockResolvedValue([]);
-      storage.getInboxLog.mockResolvedValue([]);
+      storage.listInboxEntries.mockResolvedValue([]);
       storage.createDigest.mockImplementation(async (data) => ({ id: 'd1', ...data }));
 
       getProviderById.mockResolvedValue({
@@ -1725,7 +1726,7 @@ describe('brain service', () => {
       storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
       storage.getAdminItems.mockResolvedValue([]);
       storage.getPeople.mockResolvedValue([]);
-      storage.getInboxLog.mockResolvedValue([]);
+      storage.listInboxEntries.mockResolvedValue([]);
       storage.createDigest.mockImplementation(async (data) => ({ id: 'd1', ...data }));
       getProviderById.mockResolvedValue({ id: 'lmstudio', enabled: true, type: 'api', endpoint: 'http://localhost:1234/v1', defaultModel: 'test' });
       runPromptThroughProvider.mockResolvedValue({
@@ -1745,7 +1746,7 @@ describe('brain service', () => {
       storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
       storage.getAdminItems.mockResolvedValue([]);
       storage.getPeople.mockResolvedValue([]);
-      storage.getInboxLog.mockResolvedValue([{ id: 'i1', capturedAt: new Date().toISOString() }]);
+      storage.listInboxEntries.mockResolvedValue([{ id: 'i1', capturedAt: new Date().toISOString() }]);
       getProviderById.mockResolvedValue({ id: 'codex-tui', enabled: true, type: 'cli', command: 'unknown-agent', args: [], defaultModel: 'm' });
 
       await expect(run()).rejects.toMatchObject({ code: 'TOOL_FREE_REQUIRED', message: expect.stringContaining("'codex-tui'") });
@@ -1756,7 +1757,7 @@ describe('brain service', () => {
       storage.getProjects.mockResolvedValue([{ id: 'p1', name: 'Proj', status: 'active' }]);
       storage.getAdminItems.mockResolvedValue([]);
       storage.getPeople.mockResolvedValue([]);
-      storage.getInboxLog.mockResolvedValue([]);
+      storage.listInboxEntries.mockResolvedValue([]);
       storage.createDigest.mockImplementation(async (data) => ({ id: 'd1', ...data }));
 
       const provider = {

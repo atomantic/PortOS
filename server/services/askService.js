@@ -28,7 +28,7 @@ import { isPersistentMindPrivateMemory } from '../lib/memoryQuery.js';
 import { embedSearchQuery } from './embeddings.js';
 import { hybridSearchIngredients } from './catalog/catalogDB.js';
 import { getCatalogType } from '../lib/catalog/catalogTypes.js';
-import { getInboxLog, getProjects, getIdeas } from './brain/brainStorage.js';
+import { listInboxEntries, getProjects, getIdeas } from './brain/brainStorage.js';
 import { getStories } from './autobiography.js';
 import { getGoals } from './identity.js';
 import { getCharacter } from './character.js';
@@ -221,7 +221,7 @@ async function retrieveBrainNotes(question, queryTokens) {
   const [ideasArr, projectsArr, inbox] = await Promise.all([
     getIdeas(),
     getProjects(),
-    getInboxLog({ limit: 200, includeArchived: false }),
+    listInboxEntries({ limit: 200, includeArchived: false }),
   ]);
 
   const candidates = [];

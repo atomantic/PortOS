@@ -3,7 +3,7 @@
 // orchestrator (tools.js) collects them into the shared TOOLS registry.
 
 import { captureThought } from '../../brain/brain.js';
-import { getInboxLog } from '../../brain/brainStorage.js';
+import { getInboxLog, listInboxEntries } from '../../brain/brainStorage.js';
 import { clampLimit } from './shared.js';
 
 // Expanded to cover natural capture verbs — "remember", "note", "save",
@@ -72,7 +72,8 @@ export const BRAIN_TOOLS = [
       const max = clampLimit(limit, 5, 10);
       // Load a reasonable window — the brain inbox is small enough that an
       // in-memory filter is fine and avoids a second storage pass for ranking.
-      const records = await getInboxLog({ limit: 200, includeArchived: false });
+      // listInboxEntries, not the route-clamped getInboxLog, so all 200 load.
+      const records = await listInboxEntries({ limit: 200, includeArchived: false });
       const hits = records
         .filter((r) => !r.archived && (r.capturedText || '').toLowerCase().includes(q))
         .slice(0, max)

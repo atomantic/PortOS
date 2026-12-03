@@ -46,7 +46,8 @@ vi.mock('../services/brain/brain.js', () => ({
 }));
 vi.mock('../services/brain/brainStorage.js', async (importOriginal) => ({
   ...await importOriginal(),
-  getInboxLog: vi.fn(async () => [])
+  getInboxLog: vi.fn(async () => []),
+  listInboxEntries: vi.fn(async () => [])
 }));
 vi.mock('../services/apps.js', () => ({
   getActiveApps: vi.fn(async () => [{ id: 'example-app', name: 'Example App' }]),
