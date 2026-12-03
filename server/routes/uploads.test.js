@@ -73,6 +73,13 @@ describe('uploads routes (#4101)', () => {
     expect(res.body.sizeFormatted).toBe('1.5 KB');
   });
 
+  it.each([255, 300])('clamps long base64 upload names and preserves the extension (%i chars)', async (length) => {
+    const res = await post(buildApp(), `${'a'.repeat(length)}.txt`);
+    expect(res.status).toBe(200);
+    expect(Buffer.byteLength(res.body.filename)).toBeLessThanOrEqual(255);
+    expect(res.body.filename.endsWith('.txt')).toBe(true);
+  });
+
   it('accepts every extension in the shared MIME map, including audio/video/archives', async () => {
     const app = buildApp();
     for (const ext of ['.mp4', '.wav', '.mid', '.zip', '.ico', '.env']) {

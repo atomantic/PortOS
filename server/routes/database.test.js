@@ -48,6 +48,12 @@ vi.mock('../lib/db.js', () => ({
   query: vi.fn(async () => ({ rows: [] })),
 }));
 
+vi.mock('../services/dockerEngine.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  resolveDockerCli: vi.fn(async () => null),
+  probeDocker: vi.fn(async () => ({ installed: false, running: false })),
+}));
+
 // Wrap fs so a test can substitute a dump source that fails mid-stream — the
 // mid-import read error the abort path exists for. Everything else delegates
 // to the real module (the suite writes real temp dumps).

@@ -80,7 +80,11 @@ export async function saveUploadedGalleryImage(base64Data, tempPath) {
   const staging = `${output}.tmp`;
   try {
     const { default: sharp } = await import('sharp');
-    await sharp(input, { limitInputPixels: MAX_GALLERY_UPLOAD_PIXELS }).rotate().png().toFile(staging);
+    try {
+      await sharp(input, { limitInputPixels: MAX_GALLERY_UPLOAD_PIXELS }).rotate().png().toFile(staging);
+    } catch {
+      throw new ServerError('That file could not be read as an image', { status: 400, code: 'UNSUPPORTED_IMAGE' });
+    }
     // Encoding stays outside admission. Publish the final file, metadata, and
     // derived database row together so a backup cannot split those writes.
     return await withBackupAssetPublication(async () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'fs';
+import { mkdtempSync, rmSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import sharp from 'sharp';
@@ -228,6 +228,18 @@ describe('saveUploadedGalleryImage', () => {
     await expect(
       saveUploadedGalleryImage(Buffer.from('definitely not an image').toString('base64')),
     ).rejects.toMatchObject({ status: 400, code: 'UNSUPPORTED_IMAGE' });
+  }));
+
+  it('maps truncated PNG and JPEG decoder failures to 400 and removes staging files', () => fixture.run(async () => {
+    for (const [name, bytes] of [
+      ['truncated.png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13])],
+      ['truncated.jpg', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16])],
+    ]) {
+      const input = join(tmpRoot, name);
+      writeFileSync(input, bytes);
+      await expect(saveUploadedGalleryImage(null, input)).rejects.toMatchObject({ status: 400, code: 'UNSUPPORTED_IMAGE' });
+    }
+    expect(readdirSync(imagesDir).filter((name) => name.endsWith('.tmp'))).toEqual([]);
   }));
 
   it('imports a staged PNG and preserves its generation metadata', () => fixture.run(async () => {

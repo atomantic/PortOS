@@ -70,6 +70,10 @@ describe('domain validation schemas', () => {
       expect(uploadRequestSchema.safeParse({
         data: 'aGVsbG8=',
         filename: `${'a'.repeat(247)}.txt`,
+      }).success).toBe(true);
+      expect(uploadRequestSchema.safeParse({
+        data: 'aGVsbG8=',
+        filename: `${'a'.repeat(1025)}.txt`,
       }).success).toBe(false);
     });
 

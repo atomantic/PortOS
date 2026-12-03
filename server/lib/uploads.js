@@ -65,7 +65,7 @@ export async function importFileToDir(tempPath, originalName, destDir, { extensi
   if (extension && isFfmpegInputExtension(extension)) await assertFileNotMediaManifest(tempPath);
   await ensureDir(destDir);
   const id = randomUUID();
-  const filename = `${id.slice(0, 8)}-${sanitizeFilename(originalName)}`;
+  const filename = storedUploadFilename(id, originalName);
   const dest = join(destDir, filename);
   await copyFileGuarded(tempPath, dest);
   await unlink(tempPath).catch(() => {});
@@ -88,6 +88,15 @@ const MIN_IMAGE_BYTES = 12;
 // POSIX NAME_MAX — the per-component filename limit on ext4/APFS/HFS+. A longer
 // component makes the write fail with ENAMETOOLONG.
 const MAX_FILENAME_BYTES = 255;
+
+function storedUploadFilename(id, originalName) {
+  const safeName = sanitizeFilename(originalName);
+  const suffix = safeName.match(/\.[^.]+$/)?.[0] || '';
+  const stem = suffix ? safeName.slice(0, -suffix.length) : safeName;
+  const prefix = `${id.slice(0, 8)}-`;
+  const maxStemBytes = Math.max(0, MAX_FILENAME_BYTES - Buffer.byteLength(prefix) - Buffer.byteLength(suffix));
+  return `${prefix}${Buffer.from(stem).subarray(0, maxStemBytes).toString()}${suffix}`;
+}
 
 /**
  * Persist a base64-encoded IMAGE into `dir`, deriving the format from the bytes, not the client: decode → size cap → magic-byte sniff → force the detected extension → sanitize + containment guard → write.
@@ -176,7 +185,7 @@ export async function saveBase64Upload(dir, { filename, data }, { allowedExtensi
 
   // Unique uuid prefix avoids collisions; sanitize kills traversal characters.
   const id = randomUUID();
-  const fname = `${id.slice(0, 8)}-${sanitizeFilename(filename)}`;
+  const fname = storedUploadFilename(id, filename);
   const filePath = join(dir, fname);
   // Double-check the path is within the destination dir (defense in depth).
   if (!isPathInsideDir(dir, filePath)) {

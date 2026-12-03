@@ -12,8 +12,8 @@ import { nonEmptyString, nullishString } from './sharedSchemas.js';
 // the JSON shape before the helper receives it.
 const base64FileUploadSchema = z.object({
   data: z.string().trim().min(1, 'data is required (base64)').max(64 * 1024 * 1024),
-  // The upload helper prefixes the sanitized name with a 9-byte UUID marker.
-  filename: z.string().min(1, 'filename is required').max(246),
+  // Stored names are clamped to the filesystem component limit after sanitizing.
+  filename: z.string().min(1, 'filename is required').max(1024),
 });
 
 export const uploadRequestSchema = base64FileUploadSchema;

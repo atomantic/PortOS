@@ -44,13 +44,13 @@ const parseBoundary = (req) => {
     err.status = 400; err.code = 'INVALID_CONTENT_TYPE';
     return { err };
   }
-  const bm = ct.match(/boundary=([^\s;]+)/i);
+  const bm = ct.match(/boundary=(?:"([^"]+)"|([^\s;]+))/i);
   if (!bm) {
     const err = new Error('Missing multipart boundary');
     err.status = 400; err.code = 'INVALID_CONTENT_TYPE';
     return { err };
   }
-  return { boundary: bm[1] };
+  return { boundary: bm[1] || bm[2] };
 };
 
 export function uploadSingle(fieldName, { limits = {}, fileFilter } = {}) {
@@ -207,11 +207,12 @@ function streamMultipart(req, res, boundary, acceptedNames, maxSize, maxParts, f
     textBuf = null;
     const headerStr = headerBlock.toString('utf-8');
     // Negative lookbehind keeps `name=` inside `filename=` from matching.
-    const nameMatch = headerStr.match(/(?<!file)name="([^"]+)"/i);
+    if (!/content-disposition\s*:/i.test(headerStr)) return fail(multipartError('Multipart part missing Content-Disposition header'));
+    const nameMatch = headerStr.match(/(?<!file)name=(?:"([^"]+)"|([!#$%&'*+.^_`|~0-9A-Za-z-]+))/i);
     if (!nameMatch) return fail(multipartError('Multipart part missing Content-Disposition name'));
-    currentName = nameMatch[1];
-    const filenameMatch = headerStr.match(/filename="([^"]*)"/i);
-    currentFilename = filenameMatch?.[1];
+    currentName = nameMatch[1] || nameMatch[2];
+    const filenameMatch = headerStr.match(/filename=(?:"([^"]*)"|([!#$%&'*+.^_`|~0-9A-Za-z-]+))/i);
+    currentFilename = filenameMatch ? (filenameMatch[1] ?? filenameMatch[2]) : null;
 
     if (currentFilename != null && currentFilename !== '') {
       isMatchingFile = acceptedNames.has(currentName);
