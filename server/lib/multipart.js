@@ -22,6 +22,17 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
 
+const MAX_PART_HEADER_BYTES = 16 * 1024;
+const MAX_PARTS = 1000;
+const EMPTY = Buffer.alloc(0);
+
+function multipartError(message) {
+  const err = new Error(message);
+  err.status = 400;
+  err.code = 'INVALID_MULTIPART';
+  return err;
+}
+
 const parseBoundary = (req) => {
   const ct = req.headers['content-type'] || '';
   // Media type is case-insensitive (RFC 2045), but the boundary value is
@@ -48,7 +59,7 @@ export function uploadSingle(fieldName, { limits = {}, fileFilter } = {}) {
   return (req, res, next) => {
     const { err, boundary } = parseBoundary(req);
     if (err) return next(err);
-    streamMultipart(req, boundary, accepted, maxSize, fileFilter, (innerErr) => {
+    streamMultipart(req, boundary, accepted, maxSize, limits.parts ?? MAX_PARTS, fileFilter, (innerErr) => {
       if (innerErr) return next(innerErr);
       // Back-compat: surface the matched file as req.file for callers that
       // predate the multi-file `req.files` shape.
@@ -69,7 +80,7 @@ export function uploadFields(fieldNames, { limits = {}, fileFilter } = {}) {
   return (req, res, next) => {
     const { err, boundary } = parseBoundary(req);
     if (err) return next(err);
-    streamMultipart(req, boundary, accepted, maxSize, fileFilter, next);
+    streamMultipart(req, boundary, accepted, maxSize, limits.parts ?? MAX_PARTS, fileFilter, next);
   };
 }
 
@@ -97,7 +108,7 @@ export function optionalUploadFields(fieldNames, opts) {
   };
 }
 
-function streamMultipart(req, boundary, acceptedNames, maxSize, fileFilter, next) {
+function streamMultipart(req, boundary, acceptedNames, maxSize, maxParts, fileFilter, next) {
   const PART_DELIM = Buffer.from('\r\n--' + boundary);
   const FIRST_DELIM = Buffer.from('--' + boundary);
   const HEADER_END = Buffer.from('\r\n\r\n');
@@ -109,7 +120,12 @@ function streamMultipart(req, boundary, acceptedNames, maxSize, fileFilter, next
   const STATE_DONE = 4;
 
   let state = STATE_PREAMBLE;
-  let buf = Buffer.alloc(0);
+  let buf = EMPTY;
+  let preambleBytes = 0;
+  let partCount = 0;
+  const headerCapacity = MAX_PART_HEADER_BYTES + HEADER_END.length;
+  let headerBuf = null;
+  let headerBytes = 0;
   let done = false;
   let pendingFlush = 0;       // outstanding async ws.end callbacks
   let endSeen = false;        // 'end' event fired but we may still be flushing
@@ -133,6 +149,7 @@ function streamMultipart(req, boundary, acceptedNames, maxSize, fileFilter, next
   let writeStream = null;
   let bytesWritten = 0;
   let textBuf = null;             // Buffer when current part is a text field
+  let textBytes = 0;
 
   const body = {};
   // Map of finalized files keyed by field name. Truncated-request cleanup
@@ -150,7 +167,11 @@ function streamMultipart(req, boundary, acceptedNames, maxSize, fileFilter, next
     for (const f of Object.values(fileResults)) {
       if (f?.path) unlink(f.path).catch(() => {});
     }
-    req.removeAllListeners('data');
+    buf = EMPTY;
+    headerBuf = null;
+    textBuf = null;
+    req.off('data', onData);
+    req.resume();
     next(err);
   };
 
@@ -161,10 +182,7 @@ function streamMultipart(req, boundary, acceptedNames, maxSize, fileFilter, next
     // accepting a partial upload (could matter for a 2GB Apple Health
     // import that gets cut off mid-stream).
     if (state !== STATE_DONE) {
-      const err = new Error('Truncated multipart request — never reached terminal boundary');
-      err.code = 'INVALID_MULTIPART';
-      err.status = 400;
-      return fail(err);
+      return fail(multipartError('Truncated multipart request — never reached terminal boundary'));
     }
     done = true;
     req.body = body;
@@ -184,7 +202,7 @@ function streamMultipart(req, boundary, acceptedNames, maxSize, fileFilter, next
     const headerStr = headerBlock.toString('utf-8');
     // Negative lookbehind keeps `name=` inside `filename=` from matching.
     const nameMatch = headerStr.match(/(?<!file)name="([^"]+)"/i);
-    if (!nameMatch) return fail(new Error('Multipart part missing Content-Disposition name'));
+    if (!nameMatch) return fail(multipartError('Multipart part missing Content-Disposition name'));
     currentName = nameMatch[1];
     const filenameMatch = headerStr.match(/filename="([^"]*)"/i);
     currentFilename = filenameMatch?.[1];
@@ -245,7 +263,8 @@ function streamMultipart(req, boundary, acceptedNames, maxSize, fileFilter, next
       // Non-matching file part: no buffer, no stream — bytes are silently
       // discarded as the body advances past them.
     } else {
-      textBuf = Buffer.alloc(0);
+      textBuf = EMPTY;
+      textBytes = 0;
     }
   };
 
@@ -288,7 +307,15 @@ function streamMultipart(req, boundary, acceptedNames, maxSize, fileFilter, next
         fail(err);
         return false;
       }
-      textBuf = Buffer.concat([textBuf, chunk]);
+      const required = textBytes + chunk.length;
+      if (required > textBuf.length) {
+        const capacity = Math.min(TEXT_FIELD_TOTAL_CAP, Math.max(required, textBuf.length * 2));
+        const expanded = Buffer.allocUnsafe(capacity);
+        textBuf.copy(expanded, 0, 0, textBytes);
+        textBuf = expanded;
+      }
+      chunk.copy(textBuf, textBytes);
+      textBytes = required;
     }
     return true;
   };
@@ -319,11 +346,9 @@ function streamMultipart(req, boundary, acceptedNames, maxSize, fileFilter, next
           // If 'end' arrived while we were still flushing, finalize now.
           if (endSeen && pendingFlush === 0 && !done) finish();
         });
-      } else {
-        cb();
       }
     } else if (textBuf != null) {
-      const value = textBuf.toString('utf-8');
+      const value = textBuf.toString('utf-8', 0, textBytes);
       if (Object.hasOwn(body, currentName)) {
         if (Array.isArray(body[currentName])) body[currentName].push(value);
         else body[currentName] = [body[currentName], value];
@@ -331,9 +356,6 @@ function streamMultipart(req, boundary, acceptedNames, maxSize, fileFilter, next
         body[currentName] = value;
       }
       textBuf = null;
-      cb();
-    } else {
-      cb();
     }
   };
 
@@ -348,11 +370,16 @@ function streamMultipart(req, boundary, acceptedNames, maxSize, fileFilter, next
 
     while (true) {
       if (state === STATE_PREAMBLE) {
-        const idx = buf.indexOf(FIRST_DELIM);
+        const scanLength = MAX_PART_HEADER_BYTES - preambleBytes + FIRST_DELIM.length;
+        const idx = buf.subarray(0, scanLength).indexOf(FIRST_DELIM);
         if (idx === -1) {
-          // Need more bytes; drop everything past the last possible boundary start.
+          if (buf.length >= scanLength) return fail(multipartError('Multipart preamble too large'));
+          // Count discarded bytes separately from the possible partial delimiter.
           const safe = buf.length - (FIRST_DELIM.length - 1);
-          if (safe > 0) buf = buf.slice(safe);
+          if (safe > 0) {
+            preambleBytes += safe;
+            buf = Buffer.from(buf.subarray(safe));
+          }
           return;
         }
         buf = buf.slice(idx + FIRST_DELIM.length);
@@ -364,16 +391,17 @@ function streamMultipart(req, boundary, acceptedNames, maxSize, fileFilter, next
         if (buf.length < 2) return;
         const trailing = buf.slice(0, 2);
         if (trailing[0] === 0x2d && trailing[1] === 0x2d) { // `--`
-          buf = Buffer.alloc(0);
+          buf = EMPTY;
           // Mark clean termination so finish() can distinguish a proper
           // end from a truncated request that hit 'end' mid-stream.
           state = STATE_DONE;
           return finish();
         }
         if (trailing[0] !== 0x0d || trailing[1] !== 0x0a) {
-          const err = new Error('Malformed multipart: missing CRLF after boundary');
-          err.status = 400; err.code = 'INVALID_MULTIPART';
-          return fail(err);
+          return fail(multipartError('Malformed multipart: missing CRLF after boundary'));
+        }
+        if (++partCount > maxParts) {
+          return fail(multipartError(`Too many multipart parts (max ${maxParts})`));
         }
         buf = buf.slice(2);
         state = STATE_HEADERS;
@@ -381,11 +409,29 @@ function streamMultipart(req, boundary, acceptedNames, maxSize, fileFilter, next
       }
 
       if (state === STATE_HEADERS) {
-        const hEnd = buf.indexOf(HEADER_END);
-        if (hEnd === -1) return; // wait for more bytes
-        const headers = buf.slice(0, hEnd);
-        buf = buf.slice(hEnd + HEADER_END.length);
-        startPart(headers);
+        const incoming = buf.subarray(0, headerCapacity - headerBytes);
+        const previousBytes = headerBytes;
+        let scan = incoming;
+        if (headerBuf) {
+          incoming.copy(headerBuf, previousBytes);
+          scan = headerBuf.subarray(0, previousBytes + incoming.length);
+        }
+        // Rescan only the seam and the newly arrived bytes.
+        const hEnd = scan.indexOf(HEADER_END, Math.max(0, previousBytes - HEADER_END.length + 1));
+        if (hEnd === -1) {
+          if (scan.length === headerCapacity) return fail(multipartError('Multipart part headers too large'));
+          if (!headerBuf && incoming.length) {
+            headerBuf = Buffer.allocUnsafe(headerCapacity);
+            incoming.copy(headerBuf);
+          }
+          headerBytes = scan.length;
+          buf = EMPTY;
+          return;
+        }
+        buf = buf.subarray(hEnd + HEADER_END.length - previousBytes);
+        headerBuf = null;
+        headerBytes = 0;
+        startPart(scan.subarray(0, hEnd));
         if (done) return;
         state = STATE_BODY;
         continue;
@@ -399,7 +445,7 @@ function streamMultipart(req, boundary, acceptedNames, maxSize, fileFilter, next
           const safe = buf.length - (PART_DELIM.length - 1);
           if (safe > 0) {
             if (!writePartChunk(buf.slice(0, safe))) return;
-            buf = buf.slice(safe);
+            buf = Buffer.from(buf.subarray(safe));
           }
           return;
         }
@@ -409,23 +455,29 @@ function streamMultipart(req, boundary, acceptedNames, maxSize, fileFilter, next
         state = STATE_AFTER_BOUNDARY;
         // endPart may still be async (file flush) — pause the request,
         // resume after the flush completes.
-        req.pause();
-        endPart(() => {
-          req.resume();
-          tick(); // process anything already buffered
-        });
-        return;
+        if (isMatchingFile) {
+          req.pause();
+          endPart(() => {
+            req.resume();
+            tick(); // process anything already buffered
+          });
+          return;
+        }
+        endPart();
+        continue;
       }
 
       return; // unknown state
     }
   };
 
-  req.on('data', (chunk) => {
+  function onData(chunk) {
     if (done) return;
-    buf = Buffer.concat([buf, chunk]);
+    buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
     tick();
-  });
+  }
+
+  req.on('data', onData);
 
   req.on('end', () => {
     if (done) return;
