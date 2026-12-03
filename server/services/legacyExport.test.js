@@ -346,10 +346,11 @@ describe('buildLegacyPdf', () => {
     expect(Buffer.from(bytes.slice(0, 5)).toString('latin1')).toBe('%PDF-');
   });
 
-  it('does not throw on non-ASCII glyphs (VO₂, em-dash, smart quotes, ⚠️)', async () => {
+  it('prepares WinAnsi text while retaining legacy emoji stripping', async () => {
     const contentFiles = [{ name: 'identity/profile.md', data: Buffer.from('# Health\n\n- **VO₂ max**: 52 — “great” … ⚠️') }];
-    const { bytes } = await buildLegacyPdf(contentFiles, {});
-    expect(bytes.length).toBeGreaterThan(0);
+    const { bytes, textSubstitutions } = await buildLegacyPdf(contentFiles, {});
+    expect(summarizePdf(bytes).pages.at(-1).runs.at(-1)).toContain('"- VO2 max: 52 — “great” …"');
+    expect(textSubstitutions).toEqual({ total: 1, characters: [{ character: '₂', count: 1 }] });
   });
 
   it('strips control bytes WinAnsi cannot encode (NUL, VT, ESC, DEL, C1) instead of printing them', async () => {
@@ -366,9 +367,9 @@ describe('buildLegacyPdf', () => {
 });
 
 describe('buildLegacyPdf — rendered parity', () => {
-  // Recorded from @cantoo/pdf-lib before the owned writer replaced it (#20675):
-  // headings, bullets, quotes, wrapped and hard-broken lines, pagination and
-  // the WinAnsi fallbacks, drawn from the same Markdown the bundle ships.
+  // Originally recorded from @cantoo/pdf-lib (#20675) and updated for shared
+  // WinAnsi preparation (#21299). Exercises headings, bullets, quotes, wrapping
+  // and pagination with the same Markdown the bundle ships.
   it('matches the recorded layout of the rendered portrait', async () => {
     const { files } = buildBundleFiles(sampleData());
     const longLine = Array.from({ length: 40 }, (_, i) => `Waypoint ${i + 1}: AVATAR “Yonder” — To Ta Te.`).join(' ');

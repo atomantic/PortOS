@@ -26,6 +26,7 @@ vi.mock('../services/apiImageVideo.js', () => ({
 }));
 vi.mock('../components/ui/Toast');
 
+import toast from '../components/ui/Toast';
 import PipelineExport, { TRIM_SIZE_LABELS, FONT_LABELS } from './PipelineExport.jsx';
 import { TRIM_SIZES, INTERIOR_FONTS } from '../lib/proseExportSettings.js';
 
@@ -96,6 +97,25 @@ describe('PipelineExport downloads', () => {
       <Routes><Route path="/pipeline/:seriesId/export" element={<PipelineExport />} /></Routes>
     </MemoryRouter>,
   );
+
+  it('warns only when the PDF reports substitutions', async () => {
+    const blob = new Blob(['PDF']);
+    const filename = 'example-series.pdf';
+    api.fetchProseExport.mockResolvedValueOnce({ blob, filename, textSubstitutions: { total: 0, characters: [] } });
+    renderPage();
+    const button = await screen.findByRole('button', { name: /Print Interior/ });
+    await userEvent.click(button);
+    await vi.waitFor(() => expect(api.downloadBlob).toHaveBeenCalledWith(blob, filename));
+    expect(toast.warning).not.toHaveBeenCalled();
+
+    api.fetchProseExport.mockResolvedValueOnce({
+      blob, filename, textSubstitutions: { total: 2, characters: [{ character: 'ř', count: 1 }, { character: '→', count: 1 }] },
+    });
+    await userEvent.click(button);
+    await vi.waitFor(() => expect(toast.warning).toHaveBeenCalledWith(
+      '2 characters could not be printed exactly in the PDF (for example ř, →)',
+    ));
+  });
 
   it('saves each successful download under the server filename', async () => {
     const blob = new Blob(['# Book']);

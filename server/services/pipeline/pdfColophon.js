@@ -11,9 +11,9 @@ const MARGIN = 72;
  * below the page edge. `rgb` is passed in so the PDF writer stays deferred.
  * `indent` prefixes every wrapped line of an entry.
  *
- * @returns {{ line: (text: string, style?: object) => void, gap: (points: number) => void }}
+ * `prepare` collects substitutions in the entries actually rendered.
  */
-export function startColophon(pdf, { rgb, pageSize: [pageW, pageH], top }) {
+export function startColophon(pdf, { rgb, prepare, pageSize: [pageW, pageH], top }) {
   const font = pdf.embedStandardFont('Helvetica');
   const fontBold = pdf.embedStandardFont('Helvetica-Bold');
   let page = pdf.addPage([pageW, pageH]);
@@ -23,7 +23,7 @@ export function startColophon(pdf, { rgb, pageSize: [pageW, pageH], top }) {
     line(text, { size = 11, bold = false, color = rgb(0.2, 0.2, 0.2), indent = '' } = {}) {
       const face = bold ? fontBold : font;
       const maxWidth = pageW - 2 * MARGIN - face.widthOfTextAtSize(indent, size);
-      for (const wrapped of wrapToWidth(text, face, size, maxWidth)) {
+      for (const wrapped of wrapToWidth(prepare(text), face, size, maxWidth)) {
         if (cursor < MARGIN) {
           page = pdf.addPage([pageW, pageH]);
           cursor = pageH - MARGIN - size;

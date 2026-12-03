@@ -3,9 +3,9 @@
  *
  * Every whitespace run (spaces, tabs, line breaks) separates words and prints
  * as at most one space, so no line break reaches `drawText`. Text with no words
- * wraps to a single empty line. Pure given the font's `widthOfTextAtSize`.
+ * wraps to a single empty line. `firstLineInset` reserves space when a hard break starts the first line.
  */
-export function wrapToWidth(text, font, size, maxWidth) {
+export function wrapToWidth(text, font, size, maxWidth, firstLineInset = 0) {
   const words = text.split(/\s+/).filter(Boolean);
   if (words.length === 0) return [''];
   const lines = [];
@@ -17,11 +17,12 @@ export function wrapToWidth(text, font, size, maxWidth) {
       continue;
     }
     if (current) lines.push(current);
-    // The word itself overflows — hard-break it character by character.
+    // Hard-break oversized words, allowing for any inset on the first line.
     if (font.widthOfTextAtSize(word, size) > maxWidth) {
       let chunk = '';
       for (const ch of word) {
-        if (font.widthOfTextAtSize(chunk + ch, size) > maxWidth && chunk) {
+        const available = lines.length ? maxWidth : maxWidth - firstLineInset;
+        if (chunk && font.widthOfTextAtSize(chunk + ch, size) > available) {
           lines.push(chunk);
           chunk = ch;
         } else {

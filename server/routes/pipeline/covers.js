@@ -23,6 +23,7 @@ import {
   renderVolumeCover,
   renderVolumeBackCover,
 } from '../../services/pipeline/visualStages.js';
+import { sendExportDownload } from '../../lib/pdfDownload.js';
 import { buildComicPdf } from '../../services/pipeline/comicPdf.js';
 import { buildVolumePdf } from '../../services/pipeline/volumePdf.js';
 import { mapServiceError } from './shared.js';
@@ -82,13 +83,10 @@ router.get('/series/:id/seasons/:seasonId/volume.pdf', asyncHandler(async (req, 
   const query = validateRequest(pipelinePdfQuerySchema, req.query);
   const size = query.size;
   const includeColophon = query.colophon !== 'skip';
-  const { bytes, filename } = await buildVolumePdf(req.params.id, req.params.seasonId, {
+  const result = await buildVolumePdf(req.params.id, req.params.seasonId, {
     size, includeColophon,
   }).catch((err) => { throw mapServiceError(err); });
-  res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-  res.setHeader('Content-Length', String(bytes.length));
-  res.end(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+  sendExportDownload(res, result);
 }));
 
 // Generate front + back cover-art concepts for one comic issue via the LLM.
@@ -139,15 +137,10 @@ router.get('/issues/:id/comic.pdf', asyncHandler(async (req, res) => {
   const includeCover = query.cover !== 'skip';
   const includeBackCover = query.backCover !== 'skip';
   const includeColophon = query.colophon !== 'skip';
-  const { bytes, filename } = await buildComicPdf(req.params.id, {
+  const result = await buildComicPdf(req.params.id, {
     size, includeCover, includeBackCover, includeColophon,
   }).catch((err) => { throw mapServiceError(err); });
-  res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-  res.setHeader('Content-Length', String(bytes.length));
-  // Zero-copy aliasing: Buffer shares the Uint8Array's ArrayBuffer instead of
-  // duplicating tens of MB for a multi-page PDF.
-  res.end(Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+  sendExportDownload(res, result);
 }));
 
 export default router;

@@ -31,9 +31,6 @@ export const ERR_NO_RENDERED_ISSUES = 'PIPELINE_VOLUME_PDF_NO_RENDERED_ISSUES';
 const READ_OPTS = { subject: 'volume page image' };
 const EMBED_OPTS = { unsupportedCode: 'PIPELINE_VOLUME_PDF_UNSUPPORTED_IMAGE' };
 
-/**
- * @returns {{ bytes: Uint8Array, pageCount: number, filename: string, issueManifest: Array }}
- */
 export async function buildVolumePdf(seriesId, seasonId, opts = {}) {
   const season = await getSeason(seriesId, seasonId);
   const series = await getSeries(seriesId);
@@ -115,6 +112,8 @@ export async function buildVolumePdf(seriesId, seasonId, opts = {}) {
 
   // Loaded here, not at module top: only an export pays for the PDF writer (#16558).
   const { createPdf, rgb } = await import('../../lib/pdfWriter.js');
+  const { createWinAnsiTextPreparation } = await import('../../lib/pdfStandardFonts.js');
+  const { prepare, summarize } = createWinAnsiTextPreparation();
   const pdf = createPdf();
   const volTitle = season.title || `Volume ${season.number || 1}`;
   pdf.setTitle(`${series.name || 'Untitled'} — ${volTitle}`.trim());
@@ -143,7 +142,7 @@ export async function buildVolumePdf(seriesId, seasonId, opts = {}) {
   }
 
   if (includeColophon) {
-    const colophon = startColophon(pdf, { rgb, pageSize: [pageW, pageH], top: 96 });
+    const colophon = startColophon(pdf, { rgb, prepare, pageSize: [pageW, pageH], top: 96 });
     colophon.line(series.name || 'Untitled Series', { size: 22, bold: true, color: rgb(0, 0, 0) });
     colophon.line(`Volume ${season.number || 1} — ${season.title || ''}`.trim(), { size: 14, bold: true });
     colophon.gap(12);
@@ -173,6 +172,7 @@ export async function buildVolumePdf(seriesId, seasonId, opts = {}) {
     pageCount,
     filename: buildVolumePdfFilename(series, season),
     issueManifest,
+    textSubstitutions: summarize(),
   };
 }
 

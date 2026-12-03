@@ -17,6 +17,16 @@ describe('fetchProseExport', () => {
     expect(await blob.text()).toBe('# Book');
   });
 
+  it('reads Unicode examples from the binary response header', async () => {
+    const report = { total: 2, characters: [{ character: 'ř', count: 1 }, { character: '→', count: 1 }] };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('PDF bytes', {
+      headers: { 'X-PDF-Text-Substitutions': encodeURIComponent(JSON.stringify(report)) },
+    })));
+    const { blob, textSubstitutions } = await fetchProseExport('s', 'pdf');
+    expect(await blob.text()).toBe('PDF bytes');
+    expect(textSubstitutions).toEqual(report);
+  });
+
   it('keeps semicolons and parentheses inside a quoted filename', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('x', {
       status: 200,

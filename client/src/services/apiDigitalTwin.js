@@ -3,6 +3,7 @@
  */
 
 import { request } from './apiCore.js';
+import { readExportDownload } from './apiDownload.js';
 
 // Digital Twin - Status & Summary
 export const getDigitalTwinStatus = (options) => request('/digital-twin', options);
@@ -94,13 +95,15 @@ export const polishAvatarBio = (providerId, model, length = 'persona', options =
 // `GET /api/legacy-export/preview` + `POST /api/legacy-export`. The preview is
 // cheap enough to call on page load; the bundle build streams a zip attachment.
 export const getLegacyExportPreview = (options) => request('/legacy-export/preview', options);
-export const downloadLegacyExport = ({ sections = null, includePdf = false } = {}, options = {}) =>
-  request('/legacy-export', {
+export const downloadLegacyExport = async ({ sections = null, includePdf = false } = {}, options = {}) => {
+  const response = await request('/legacy-export', {
     method: 'POST',
     body: JSON.stringify({ ...(sections ? { sections } : {}), ...(includePdf ? { includePdf } : {}) }),
-    responseType: 'arraybuffer',
     ...options,
+    responseType: 'response',
   });
+  return readExportDownload(response, `legacy-export-${new Date().toISOString().slice(0, 10)}.zip`);
+};
 
 // Digital Twin - Settings
 export const getDigitalTwinSettings = (options) => request('/digital-twin/settings', options);

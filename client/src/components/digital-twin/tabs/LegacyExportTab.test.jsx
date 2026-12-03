@@ -52,7 +52,7 @@ describe('LegacyExportTab', () => {
   });
 
   it('sends no section filter when all present sections are selected', async () => {
-    downloadLegacyExport.mockResolvedValue(new ArrayBuffer(8));
+    downloadLegacyExport.mockResolvedValue({ blob: new Blob(['ZIP']), filename: 'legacy-export.zip' });
     const user = userEvent.setup();
     render(<LegacyExportTab />);
     await screen.findByText('Identity & Values');
@@ -88,7 +88,7 @@ describe('LegacyExportTab', () => {
   });
 
   it('sends the explicit subset when only some sections are selected', async () => {
-    downloadLegacyExport.mockResolvedValue(new ArrayBuffer(8));
+    downloadLegacyExport.mockResolvedValue({ blob: new Blob(['ZIP']), filename: 'legacy-export.zip' });
     const user = userEvent.setup();
     render(<LegacyExportTab />);
     await screen.findByText('Goals & Milestones');

@@ -60,6 +60,68 @@ export function encodeWinAnsi(text) {
   return Uint8Array.from(codes);
 }
 
+const WIN_ANSI_SUBSTITUTES = new Map(Object.entries({
+  '‑': '-', '‒': '-', '−': '-',
+  '→': '->', '←': '<-', '↔': '<->', '⇒': '=>', '⇐': '<=', '⇔': '<=>',
+  '′': "'", '″': '"', '‴': "'''", '‵': "'", '‶': '"',
+  '≤': '<=', '≥': '>=', '≠': '!=', '₂': '2',
+  'Ł': 'L', 'ł': 'l', 'Đ': 'D', 'đ': 'd', 'Ħ': 'H', 'ħ': 'h',
+  'ı': 'i', 'Ŋ': 'N', 'ŋ': 'n', 'Ŧ': 'T', 'ŧ': 't', 'Ə': 'E', 'ə': 'e',
+}));
+const TYPOGRAPHIC_SPACE = /[\u2000-\u200A\u202F\u205F]/u;
+const ZERO_WIDTH = /[\u200B-\u200D\u2060\uFEFF]|\p{Variation_Selector}/u;
+// Keep the controls pdfWriter handles as layout, including for direct draws.
+const TEXT_LAYOUT_CONTROL = /[\b\t\n\v\f\r\u0085\u2028\u2029]/u;
+const isEncodable = (ch) => CODE_FOR_CODE_POINT.has(ch.codePointAt(0));
+
+function substituteWinAnsi(ch) {
+  if (TYPOGRAPHIC_SPACE.test(ch)) return ' ';
+  const mapped = WIN_ANSI_SUBSTITUTES.get(ch);
+  if (mapped) return mapped;
+  if (/^\p{L}$/u.test(ch)) {
+    const base = ch.normalize('NFD').replace(/\p{M}/gu, '');
+    if (/^\p{L}$/u.test(base) && isEncodable(base)) return base;
+  }
+  return '?';
+}
+
+/** Prepare rendered PDF text and count each changed code point after NFC normalization. */
+export function prepareWinAnsiText(text) {
+  let prepared = '';
+  const substitutions = new Map();
+  for (const ch of String(text).normalize('NFC')) {
+    if (ZERO_WIDTH.test(ch)) continue;
+    if (isEncodable(ch) || TEXT_LAYOUT_CONTROL.test(ch)) {
+      prepared += ch;
+      continue;
+    }
+    prepared += substituteWinAnsi(ch);
+    substitutions.set(ch, (substitutions.get(ch) ?? 0) + 1);
+  }
+  return { text: prepared, substitutions };
+}
+
+/** Collect substitutions for one export, with a bounded set of examples for the download. */
+export function createWinAnsiTextPreparation() {
+  let total = 0;
+  const examples = new Map();
+  return {
+    prepare(raw) {
+      const { text, substitutions } = prepareWinAnsiText(raw);
+      for (const [character, count] of substitutions) {
+        total += count;
+        if (examples.size < 10 || examples.has(character)) {
+          examples.set(character, (examples.get(character) ?? 0) + count);
+        }
+      }
+      return text;
+    },
+    summarize() {
+      return { total, characters: Array.from(examples, ([character, count]) => ({ character, count })) };
+    },
+  };
+}
+
 let vendoredMetrics = null;
 const fontCache = new Map();
 
