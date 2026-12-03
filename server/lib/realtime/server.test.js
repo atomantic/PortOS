@@ -168,6 +168,96 @@ describe('owned realtime server', () => {
     },
   );
 
+  it.each([0, 150])('reconnects after a same-POST disconnect with %i ms admission', async (delay) => {
+    const { ioServer, url } = await start();
+    const namespace = ioServer.of('/side');
+    const engineOpened = next(ioServer.engine, 'connection');
+    let admissionStartedAt;
+    let admittedAt;
+    namespace.use((_socket, done) => {
+      admissionStartedAt = performance.now();
+      const admit = () => {
+        admittedAt = performance.now();
+        done();
+      };
+      if (delay) setTimeout(admit, delay);
+      else admit();
+    });
+    const root = client(url, { transports: ['polling'] });
+    await next(root, 'connect');
+    const [serverEngine] = await engineOpened;
+    const socket = root.io.socket('/side');
+    cleanups.push(() => socket.disconnect());
+    await next(socket, 'connect');
+    const previousId = socket.id;
+    const engine = root.io.engine;
+    if (!engine.transport.writable) await next(engine, 'drain');
+    const send = vi.spyOn(engine.transport, 'send');
+    const reconnect = next(socket, 'connect');
+    const startedAt = performance.now();
+    // Hold the polling writer so both frames are decoded from a single POST.
+    engine.transport.writable = false;
+    socket.disconnect().connect();
+    engine.transport.writable = true;
+    engine.flush();
+    expect(send.mock.calls[0][0].map(({ data }) => data)).toEqual(['1/side,', '0/side,']);
+    await reconnect;
+
+    expect(admissionStartedAt - startedAt).toBeLessThan(100);
+    expect(performance.now() - (delay ? admittedAt : startedAt)).toBeLessThan(100);
+    expect(socket.id).not.toBe(previousId);
+    expect([...namespace.sockets.keys()]).toEqual([socket.id]);
+    expect(root.io.engine.id).toBe(serverEngine.id);
+    expect(root.connected).toBe(true);
+  });
+
+  it('re-sends just once when a namespace handshake receives no reply', async () => {
+    const { ioServer, url } = await start();
+    const namespace = ioServer.of('/silent');
+    const admission = vi.fn();
+    namespace.use(admission);
+    const engineOpened = next(ioServer.engine, 'connection');
+    const root = client(url);
+    await next(root, 'connect');
+    const [engine] = await engineOpened;
+    const received = vi.fn();
+    engine.on('data', received);
+    root.io.timeout(50);
+
+    const socket = root.io.socket('/silent');
+    cleanups.push(() => socket.disconnect());
+    const [error] = await next(socket, 'connect_error');
+    expect(error).toEqual(new Error('timeout'));
+    expect(received.mock.calls).toEqual([['0/silent,'], ['0/silent,']]);
+    expect(admission).toHaveBeenCalledTimes(1);
+    expect(namespace.sockets.size).toBe(0);
+    expect(root.connected).toBe(true);
+
+    // A late handshake response can still establish the single pending socket.
+    const opened = next(socket, 'connect');
+    admission.mock.calls[0][1]();
+    await opened;
+    expect([...namespace.sockets.keys()]).toEqual([socket.id]);
+  });
+
+  it('replaces a pending auth callback when disconnect and connect share a tick', async () => {
+    const { ioServer, url } = await start();
+    const namespace = ioServer.of('/side');
+    const root = client(url);
+    await next(root, 'connect');
+    const auth = vi.fn();
+    const socket = root.io.socket('/side', { auth });
+    cleanups.push(() => socket.disconnect());
+    const previous = auth.mock.calls[0][0];
+    const opened = next(socket, 'connect');
+
+    socket.disconnect().connect();
+    previous({ session: 'old' });
+    auth.mock.calls[1][0]({ session: 'new' });
+    await opened;
+    expect(namespace.sockets.get(socket.id).handshake.auth).toEqual({ session: 'new' });
+  });
+
   it('retries a refused namespace on the existing transport after auth changes', async () => {
     const { ioServer, url } = await start();
     ioServer.of('/protected').use((socket, done) => {
