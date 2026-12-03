@@ -37,8 +37,28 @@ async function waitForFile(file) {
   }
 }
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
-// Fields after the last ')': index 1 is ppid, index 3 is the session id.
-const stat = pid => readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').at(-1).split(' ');
+function stat(pid) {
+  // Field 3 (state) follows the final ')' of comm. Field 22 is start time in clock ticks.
+  const fields = readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').at(-1).split(' ');
+  return { pid, state: fields[0], ppid: Number(fields[1]), session: Number(fields[3]), startTime: fields[19] };
+}
+
+function remainingProcess(original, readStat = stat) {
+  try {
+    const current = readStat(original.pid);
+    return current.startTime === original.startTime ? current : null;
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ESRCH') return null;
+    throw error;
+  }
+}
+
+it('distinguishes PID reuse from an original process that changed parent or became a zombie', () => {
+  const original = { pid: 42, startTime: '1234', ppid: 41, state: 'S' };
+  const reparented = { ...original, ppid: 1, state: 'Z' };
+  expect(remainingProcess(original, () => reparented)).toEqual(reparented);
+  expect(remainingProcess(original, () => ({ ...reparented, startTime: '5678' }))).toBeNull();
+});
 
 function launch(run, command, args, options = {}) {
   const prepared = prepareWindowsAgentLaunch(run.id, command, args, { cwd: dir(run), env: process.env, ...options });
@@ -76,8 +96,8 @@ setTimeout(() => process.exit(3), 20000).unref();`);
       await vi.waitFor(() => expect(alive(started.pid)).toBe(false), { timeout: 5000 });
       const grandchild = Number(await readFile(ready, 'utf8'));
       // The detached session escaped its parent, not the subreaper.
-      expect(Number(stat(grandchild)[1])).toBe(child.pid);
-      expect(stat(grandchild)[3]).not.toBe(stat(child.pid)[3]);
+      expect(stat(grandchild).ppid).toBe(child.pid);
+      expect(stat(grandchild).session).not.toBe(stat(child.pid).session);
       await expect(readWindowsAgentSettlement(agent)).rejects.toMatchObject({ code: 'WINDOWS_AGENT_PROCESS_UNVERIFIED', reason: 'receipt-missing' });
       expect(() => prepareWindowsAgentLaunch(agent.id, process.execPath, [], { cwd: root, env: process.env })).toThrow();
       await writeFile(childRelease, 'release');
@@ -90,19 +110,24 @@ setTimeout(() => process.exit(3), 20000).unref();`);
   it('cancels the tracked tree through the supervisor, escalating past a SIGTERM-ignoring descendant, and spares a neighbor', async () => {
     await reserveWindowsAgentProcess(agent);
     const ready = join(root, 'child-ready');
-    const descendant = `process.on('SIGTERM', () => {}); require('node:fs').writeFileSync(${JSON.stringify(ready)}, String(process.pid)); setInterval(() => {}, 1000);`;
+    const descendant = `const fs = require('node:fs'), ready = ${JSON.stringify(ready)};
+process.on('SIGTERM', () => {});
+fs.writeFileSync(ready + '.pending', String(process.pid));
+fs.renameSync(ready + '.pending', ready);
+setInterval(() => {}, 1000);`;
     const rootScript = `require('node:child_process').spawn('setsid', [process.execPath, '-e', ${JSON.stringify(descendant)}], { stdio: 'ignore' }).unref(); setInterval(() => {}, 1000);`;
     const { child, closed } = launch(agent, process.execPath, ['-e', rootScript]);
     const neighbor = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { stdio: 'ignore' });
     const neighborClosed = once(neighbor, 'close');
     try {
       await waitForFile(ready);
-      const grandchild = Number(await readFile(ready, 'utf8'));
+      const grandchild = stat(Number(await readFile(ready, 'utf8')));
+      const originalNeighbor = stat(neighbor.pid);
       // A forced stop still reaches the supervisor as a cancellation request.
       killProcessTree(child, 'SIGKILL');
       expect((await closed)[0]).toBe(143);
-      expect(alive(grandchild)).toBe(false);
-      expect(alive(neighbor.pid)).toBe(true);
+      expect(remainingProcess(grandchild)).toBeNull();
+      expect(remainingProcess(originalNeighbor)).toMatchObject({ state: expect.not.stringMatching(/^[ZX]$/) });
       expect(await readWindowsAgentSettlement(agent)).toMatchObject({ active: 0, exitCode: 143 });
     } finally { killProcessTree(child); neighbor.kill(); await Promise.all([closed, neighborClosed]); }
   }, 30000);
