@@ -29,6 +29,13 @@ vi.mock('../services/sharing/importer.js', () => ({
   processBacklog: vi.fn(),
 }));
 
+// The drain reads the real inbox through these; stub the disk-backed pair and
+// keep a real emitter so `inbox-updated` can be observed.
+vi.mock('../services/sharing/importerInbox.js', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { listInbox: vi.fn(), promoteInboxItem: vi.fn(), sharingEvents: new EventEmitter() };
+});
+
 vi.mock('../services/sharing/subscriptions.js', () => ({
   listSubscriptions: vi.fn(),
   subscribe: vi.fn(),
@@ -44,6 +51,7 @@ import * as buckets from '../services/sharing/buckets.js';
 import * as watcher from '../services/sharing/watcher.js';
 import * as exporter from '../services/sharing/exporter.js';
 import * as importer from '../services/sharing/importer.js';
+import * as inboxService from '../services/sharing/importerInbox.js';
 import * as subs from '../services/sharing/subscriptions.js';
 import * as manifest from '../services/sharing/manifest.js';
 import { SHARING_SCHEMA_VERSION } from '../services/sharing/version.js';
@@ -212,6 +220,54 @@ describe('sharing routes', () => {
       expect(res.status).toBe(200);
       expect(res.body.bucket.name).toBe('Renamed');
       expect(buckets.updateBucket).toHaveBeenCalledWith('b1', { name: 'Renamed' });
+    });
+
+    describe('mode switch drains the inbox', () => {
+      const rows = [{ manifestId: 'm-ok' }, { manifestId: 'm-pending' }];
+      let queue;
+      let updates;
+
+      beforeEach(() => {
+        queue = [...rows];
+        updates = [];
+        inboxService.sharingEvents.removeAllListeners();
+        inboxService.sharingEvents.on('inbox-updated', (e) => updates.push(e));
+        inboxService.listInbox.mockImplementation(async () => [...queue]);
+        inboxService.promoteInboxItem.mockImplementation(async (bucketId, id) => {
+          if (id === 'm-pending') throw makeServiceError('still syncing', 'SHARING_RECORDS_PENDING');
+          queue = queue.filter((r) => r.manifestId !== id);
+          inboxService.sharingEvents.emit('inbox-updated', { bucketId });
+          return { promoted: true };
+        });
+      });
+
+      it('applies importable rows, keeps refused ones, and emits inbox-updated on inbox -> auto-merge', async () => {
+        buckets.getBucket.mockResolvedValue(makeBucket({ mode: 'inbox' }));
+        buckets.updateBucket.mockResolvedValue(makeBucket({ mode: 'auto-merge' }));
+        const res = await request(buildApp()).put('/api/sharing/buckets/b1').send({ mode: 'auto-merge' });
+        expect(res.status).toBe(200);
+        expect(res.body.bucket.mode).toBe('auto-merge');
+        expect(inboxService.promoteInboxItem.mock.calls.map((c) => c[1])).toEqual(['m-ok', 'm-pending']);
+        expect(queue.map((r) => r.manifestId)).toEqual(['m-pending']);
+        expect(updates).toEqual([{ bucketId: 'b1' }]);
+      });
+
+      it('leaves the inbox alone for auto-merge -> inbox', async () => {
+        buckets.getBucket.mockResolvedValue(makeBucket({ mode: 'auto-merge' }));
+        buckets.updateBucket.mockResolvedValue(makeBucket({ mode: 'inbox' }));
+        const res = await request(buildApp()).put('/api/sharing/buckets/b1').send({ mode: 'inbox' });
+        expect(res.status).toBe(200);
+        expect(inboxService.listInbox).not.toHaveBeenCalled();
+        expect(inboxService.promoteInboxItem).not.toHaveBeenCalled();
+      });
+
+      it('leaves the inbox alone for a rename-only update', async () => {
+        buckets.updateBucket.mockResolvedValue(makeBucket({ name: 'Renamed' }));
+        const res = await request(buildApp()).put('/api/sharing/buckets/b1').send({ name: 'Renamed' });
+        expect(res.status).toBe(200);
+        expect(inboxService.listInbox).not.toHaveBeenCalled();
+        expect(inboxService.promoteInboxItem).not.toHaveBeenCalled();
+      });
     });
 
     it('rejects an unknown mode', async () => {

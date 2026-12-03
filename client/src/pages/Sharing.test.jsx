@@ -28,7 +28,7 @@ vi.mock('../services/apiSyncReview.js', () => ({
   listConflicts: vi.fn(),
 }));
 
-import Sharing, { SECTIONS, isLiveSubscription } from './Sharing';
+import Sharing, { SECTIONS, isLiveSubscription, Inboxlist } from './Sharing';
 import { expectPageNavTabs } from '../test/pageNavTabAssertions.js';
 import { expectNoDanglingAriaRefs } from '../test/ariaRefAssertions.js';
 import { deleteShareBucket, getShareBucket, listShareBuckets, listShareInbox, listShareActivity, retryShareBucketWatch } from '../services/apiSharing.js';
@@ -356,5 +356,27 @@ describe('Sharing accessibility semantics (#17714)', () => {
     listShareInbox.mockReturnValue(new Promise(() => {}));
     renderAt('/sharing/buckets/b1?tab=inbox');
     expect(await screen.findByRole('status', { name: 'Loading inbox' })).toHaveAttribute('aria-busy', 'true');
+  });
+});
+
+describe('Inboxlist in auto-merge mode', () => {
+  const bucket = { id: 'b1', mode: 'auto-merge' };
+  const item = { manifestId: 'm1', source: 'Peer', kind: 'series', receivedAt: '2026-05-18T11:00:00Z' };
+  const renderList = (items) => render(
+    <Inboxlist bucket={bucket} items={items} state="ready" error={null} onRetry={vi.fn()} onPromote={vi.fn()} onDismiss={vi.fn()} />,
+  );
+
+  it('shows only the notice when nothing is queued', () => {
+    renderList([]);
+    expect(screen.getByText(/applied immediately/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Import/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Dismiss/ })).toBeNull();
+  });
+
+  it('keeps the notice and offers Import and Dismiss for stranded rows', () => {
+    renderList([item]);
+    expect(screen.getByText(/applied immediately/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Import/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Dismiss/ })).toBeTruthy();
   });
 });

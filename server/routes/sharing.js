@@ -27,6 +27,7 @@ import { exportByKind } from '../services/sharing/exporter.js';
 import {
   listInbox, promoteInboxItem, dismissInboxItem, processBacklog,
 } from '../services/sharing/importer.js';
+import { drainInbox } from '../services/sharing/inboxDrain.js';
 import {
   listSubscriptions, subscribe, unsubscribe,
 } from '../services/sharing/subscriptions.js';
@@ -119,7 +120,12 @@ router.post('/buckets', asyncHandler(async (req, res) => {
 
 router.put('/buckets/:id', asyncHandler(async (req, res) => {
   const patch = validateRequest(bucketUpdateSchema, req.body || {});
+  // Only an inbox -> auto-merge switch strands queued rows (the importer marks
+  // inbox-mode manifests processed), so only that transition drains the inbox.
+  const switchingToAutoMerge = patch.mode === 'auto-merge'
+    && (await getBucket(req.params.id).catch(rethrowSharingError))?.mode === 'inbox';
   const bucket = await updateBucket(req.params.id, patch).catch(rethrowSharingError);
+  if (switchingToAutoMerge) await drainInbox(bucket.id);
   res.json({ bucket: await hydrateBucket(bucket) });
 }));
 
