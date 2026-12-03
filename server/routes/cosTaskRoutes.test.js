@@ -45,8 +45,6 @@ vi.mock('../services/cos/cosTaskStore.js', () => ({
   updateTask: vi.fn(),
   getAllTasks: vi.fn(),
   getTaskView: vi.fn(),
-  getUserTasks: vi.fn(),
-  getCosTasks: vi.fn(),
   getTaskById: vi.fn(),
   findTaskWithSource: vi.fn(),
   deleteTask: vi.fn(),
@@ -77,7 +75,9 @@ vi.mock('../services/instances.js', () => ({ getAssignableInstances: vi.fn() }))
 vi.mock('../services/managedAppRepositories.js', () => ({ resolveManagedAppIssueTarget: vi.fn() }));
 vi.mock('../services/goalFidelityCalibration.js', () => ({ reportGoalFidelityFalsePositive: vi.fn() }));
 
-import { addTask, approveTask, deleteTask, findTaskWithSource, getAllTasks, getCosTasks, getTaskById, getTaskView, getUserTasks, updateTask } from '../services/cos/cosTaskStore.js';
+import { addTask, approveTask, deleteTask, findTaskWithSource, getAllTasks, getTaskById, getTaskView, updateTask } from '../services/cos/cosTaskStore.js';
+import { applyTaskListSave } from '../services/cos/cosTaskRepository.js';
+import { getTaskView as readTaskView } from '../services/cos/cosTaskViews.js';
 import { forceSpawnTask } from '../services/cos/cos.js';
 import { getAgents } from '../services/cos/cosAgentLifecycle.js';
 import { getAssignableInstances } from '../services/instances.js';
@@ -187,6 +187,53 @@ describe('GET /api/cos/tasks/:id', () => {
     const list = await request(buildApp()).get('/api/cos/tasks/user');
     expect(list.status).toBe(200);
     expect(findTaskWithSource).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Daily Briefing task routes', () => {
+  it('returns every open task and at most ten recent completions from each source', async () => {
+    const metadata = {
+      app: 'example-app',
+      createdAt: '2025-01-01T00:00:00.000Z',
+      updatedAt: '2025-01-02T00:00:00.000Z',
+      prompt: 'x'.repeat(36_000),
+    };
+    const app = buildApp();
+    for (const type of ['user', 'internal']) {
+      const open = ['pending', 'in_progress', 'challenged', 'blocked'].map(status => ({
+        id: `task-${type}-${status}`, status, priority: 'MEDIUM', description: `Example ${status} task`, section: status,
+      }));
+      // Completion order deliberately differs from task ID and insertion order.
+      const completed = Array.from({ length: 25 }, (_, index) => ({
+        id: `task-${type}-${25 - index}`,
+        status: 'completed',
+        description: `Example completed task ${index}`,
+        completedAt: new Date(Date.UTC(2025, 0, index + 3)).toISOString(),
+      }));
+      const rows = [
+        ...open.map(task => ({ ...task, metadata })),
+        ...completed.map(({ completedAt, ...task }) => ({ ...task, metadata: { ...metadata, completedAt } })),
+      ];
+      await applyTaskListSave(type, {
+        expectedVersions: { [type]: 0 },
+        upserts: rows.map((task, position) => ({ task, position })),
+        deletes: [],
+      });
+      getTaskView.mockImplementationOnce(readTaskView);
+      const res = await request(app).get(`/api/cos/tasks/${type}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({
+        type,
+        tasks: open.map(task => ({
+          ...task, app: metadata.app, createdAt: metadata.createdAt, updatedAt: metadata.updatedAt,
+        })),
+        completedCount: 25,
+        recentCompleted: completed.slice(-10).reverse().map(({ status, ...task }) => task),
+      });
+      expect(Buffer.byteLength(JSON.stringify(res.body))).toBeLessThan(20_000);
+      expect(getTaskView).toHaveBeenLastCalledWith({ kind: 'briefing', source: type });
+    }
   });
 });
 
@@ -710,20 +757,6 @@ describe('GET /api/cos/tasks — bounded view routing (#9677)', () => {
     expect(getAllTasks).not.toHaveBeenCalled();
     expect(res.body.user).toMatchObject({ completedCount: 40, completedNextCursor: 'user/09' });
     expect(res.body.user.grouped.in_progress.map(t => t.id)).toEqual(['user/1']);
-  });
-
-  it.each([['user', 'user'], ['internal', 'cos']])('/tasks/%s serves bounded completed history (#12997)', async (route, key) => {
-    const views = {
-      user: { ...open(), completedCount: 40, completedNextCursor: 'user-cursor' },
-      cos: { ...empty, type: 'internal', completedCount: 3, completedNextCursor: 'cos-cursor' },
-    };
-    getTaskView.mockResolvedValue(views);
-    const res = await request(buildApp()).get(`/api/cos/tasks/${route}`);
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual(views[key]);
-    expect(getTaskView).toHaveBeenCalledWith({ kind: 'bare' });
-    expect(getUserTasks).not.toHaveBeenCalled();
-    expect(getCosTasks).not.toHaveBeenCalled();
   });
 
   it('queue view summarizes the derived lists and forwards the selected id', async () => {

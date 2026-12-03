@@ -1,4 +1,5 @@
 /** Read CoS task lists, bounded queue views, and individual tasks from either source. */
+import { completionStamp } from '../../lib/cos/cosTaskRows.js';
 import { groupTasksByStatus, getAutoApprovedTasks, getAwaitingApprovalTasks } from '../../lib/taskParser.js';
 import { countCompletedTasks, getStoredTask, pageCompletedTasks } from './cosTaskRepository.js';
 import { TASK_SOURCES, findTaskInFile, readTaskFile, readTaskSnapshot } from './cosTaskWorkingSet.js';
@@ -95,6 +96,24 @@ async function readBareView() {
   return { user, cos };
 }
 
+/** Compact agent view. The working set already retains the newest completed tasks. */
+async function readBriefingView(type) {
+  const { open, completed } = snapshotPartitions(await readTaskSnapshot(type));
+  const tasks = open.map(({ id, status, priority, description, section, metadata }) => ({
+    id, status, priority, description, section,
+    app: metadataText(metadata?.app),
+    createdAt: metadataText(metadata?.createdAt),
+    updatedAt: metadataText(metadata?.updatedAt),
+  }));
+  const recentCompleted = completed
+    .toSorted((a, b) => completionStamp(b) - completionStamp(a) || b.id.localeCompare(a.id))
+    .slice(0, 10)
+    .map(({ id, description, metadata }) => ({ id, description, completedAt: metadataText(metadata?.completedAt) }));
+  return { type, tasks, completedCount: await countCompletedTasks(type), recentCompleted };
+}
+
+const metadataText = (value) => typeof value === 'string' ? value : null;
+
 /** One page of completed history from ONE source, newest id first. */
 async function readCompletedView({ source, cursor, limit }) {
   return pageCompleted(source === 'internal' ? 'internal' : 'user', { cursor, limit });
@@ -122,6 +141,7 @@ async function readWindowView({ offset, limit }) {
  * Read-only, bounded task view for the HTTP layer. `kind`:
  *   - 'queue'     { selected? } open tasks (+ the selected historical one) + completedCount
  *   - 'bare'      open tasks + first completed page (+ completedCount/completedNextCursor)
+ *   - 'briefing'  { source } one source's compact open queue and recent completions
  *   - 'completed' { source, cursor?, limit } one source's page → { items, total, nextCursor }
  *   - 'window'    { offset, limit } legacy slice of the working set → { user, cos, totals }
  * Sources come back unsettled for the spawn window; `getAllTasks()` stays the raw
@@ -130,6 +150,7 @@ async function readWindowView({ offset, limit }) {
 export async function getTaskView({ kind, ...options }) {
   if (kind === 'queue') return readQueueView(options.selected);
   if (kind === 'bare') return readBareView();
+  if (kind === 'briefing') return readBriefingView(options.source);
   if (kind === 'completed') return readCompletedView(options);
   if (kind === 'window') return readWindowView(options);
   throw new Error(`Unknown task view: ${kind}`);
