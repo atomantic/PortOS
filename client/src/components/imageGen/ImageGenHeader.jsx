@@ -17,6 +17,7 @@ const CONNECTED_MODE_LABELS = {
   [IMAGE_GEN_MODE.RUNWAY]: 'Runway',
   [IMAGE_GEN_MODE.HIGGSFIELD]: 'Higgsfield',
   [IMAGE_GEN_MODE.GOOGLE]: 'Google',
+  [IMAGE_GEN_MODE.GEMINI]: 'Gemini Web',
 };
 
 export default function ImageGenHeader({ status, backends, remix, actions }) {

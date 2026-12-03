@@ -14,9 +14,9 @@ import {
 
 describe('generation mode alphabets', () => {
   it('derives immutable image mode lists from the shared discriminator', () => {
-    expect(IMAGE_GEN_MODES).toEqual(['external', 'local', 'codex', 'grok', 'agy', 'fal', 'runway', 'higgsfield', 'google']);
-    expect(CLOUD_IMAGE_GEN_MODES).toEqual(['codex', 'grok', 'agy', 'fal', 'runway', 'higgsfield', 'google']);
-    expect(QUEUEABLE_IMAGE_MODES).toEqual(['local', 'codex', 'grok', 'agy', 'fal', 'runway', 'higgsfield', 'google']);
+    expect(IMAGE_GEN_MODES).toEqual(['external', 'local', 'codex', 'grok', 'agy', 'fal', 'runway', 'gemini', 'higgsfield', 'google']);
+    expect(CLOUD_IMAGE_GEN_MODES).toEqual(['codex', 'grok', 'agy', 'fal', 'runway', 'gemini', 'higgsfield', 'google']);
+    expect(QUEUEABLE_IMAGE_MODES).toEqual(['local', 'codex', 'grok', 'agy', 'fal', 'runway', 'gemini', 'higgsfield', 'google']);
     expect([
       IMAGE_GEN_MODE,
       IMAGE_GEN_MODES,

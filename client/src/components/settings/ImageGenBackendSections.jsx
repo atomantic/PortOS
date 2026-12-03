@@ -32,6 +32,7 @@ const BACKEND_TILES = [
   { mode: IMAGE_GEN_MODE.FAL, icon: Sparkles, label: 'fal.ai', blurb: "Hosted image and reference-edit models through fal.ai's API. Billed per image to your fal.ai account.", enabledKey: 'falEnabled' },
   { mode: IMAGE_GEN_MODE.HIGGSFIELD, icon: Cloud, label: 'Higgsfield', blurb: "Hosted Soul, Qwen Image, Ideogram and Z-Image models through Higgsfield's API. Billed to your Higgsfield account.", enabledKey: 'higgsfieldEnabled' },
   { mode: IMAGE_GEN_MODE.GOOGLE, icon: Cloud, label: 'Google', blurb: 'Nano Banana (Gemini image) and Imagen 4 through your Google Cloud project. Billed to your Google Cloud account.', enabledKey: 'googleEnabled' },
+  { mode: IMAGE_GEN_MODE.GEMINI, icon: Sparkles, label: 'Gemini Web', blurb: 'Create image through gemini.google.com in the signed-in PortOS Browser. Uses your signed-in Google plan.', enabledKey: 'geminiEnabled' },
 ];
 
 // fal.ai / reactor.inc video keys (#6213/#6214) — write-only since #8997:
