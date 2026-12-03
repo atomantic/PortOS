@@ -66,6 +66,7 @@ vi.mock('../prWatcher.js', () => ({ readPendingMergePrs: vi.fn().mockReturnValue
 vi.mock('../worktreeManager.js', () => ({ listWorktrees: vi.fn().mockResolvedValue([]) }));
 vi.mock('../branchReconcile.js', () => ({
   listRemoteHeads: vi.fn().mockResolvedValue(new Map()),
+  hasDirtySupersededCheckout: vi.fn().mockResolvedValue(false),
   cleanupMerged: vi.fn().mockResolvedValue({ cleaned: [] }),
   driveToMerge: (pr, { mergeHandoff = false } = {}) => `merge ${pr} from the repo root once CI is green (handoff ${mergeHandoff ? 'on' : 'off'})`,
 }));
@@ -126,7 +127,7 @@ import { lstat } from 'node:fs/promises';
 import { assertAutomaticRetirementAllowed, readMergedDelivery, retireInventoriedCheckout } from '../heldCheckoutRecovery.js';
 import { addTask, getAllTasks } from '../cos/cosTaskStore.js';
 import { listWorktrees } from '../worktreeManager.js';
-import { listRemoteHeads, cleanupMerged } from '../branchReconcile.js';
+import { listRemoteHeads, cleanupMerged, hasDirtySupersededCheckout } from '../branchReconcile.js';
 import { hasBranchMergeEvidence } from '../git/branchEvidence.js';
 import { resolveForgeForRepo } from '../forgeAuth.js';
 import { findPullRequestForBranch, execGh, getPullRequestState } from '../github/github.js';
@@ -1868,6 +1869,25 @@ describe('verifyAgentRepoState — divergent runs', () => {
     expect(context).toContain('Only after independently confirming delivery through the forge (this exact PR/MR reports MERGED), request branch-reconcile');
     expect(context).toContain('/api/cos/schedule/trigger');
     expect(context).not.toMatch(/merge admission|releasing admission|release admission/);
+  });
+
+  it('reports a reverified dirty superseded checkout and resumes recovery after the evidence changes', async () => {
+    existsSync.mockReturnValue(true);
+    localBranch(true);
+    listWorktrees.mockResolvedValue([{ ...RELEASE, branch: `refs/heads/${BRANCH}` }]);
+    findPullRequestForBranch.mockResolvedValue({ status: 'found', url: 'https://github.com/example/repo/pull/1', detail: 'MERGED' });
+    hasDirtySupersededCheckout.mockResolvedValueOnce(true);
+
+    expect(await run()).toMatchObject({ verified: false, skipReason: 'worktree-dirty', issues: [],
+      observed: { delivery: 'superseded' }, recoveryTaskId: null });
+    expect(hasDirtySupersededCheckout).toHaveBeenCalledWith('/repo', 'main', RELEASE);
+    expect(recordBranchReconcileCheckout).toHaveBeenLastCalledWith('demo-app', { ...RELEASE,
+      reason: 'worktree-dirty', delivery: 'superseded' });
+    expect(addTask).not.toHaveBeenCalled();
+    expect(retireInventoriedCheckout).not.toHaveBeenCalled();
+
+    expect(await run()).toMatchObject({ recoveryTaskId: 'task-recovery-1' });
+    expect(addTask).toHaveBeenCalledOnce();
   });
 
   it('files ONE recovery task for a leftover worktree and branch after a merged PR', async () => {

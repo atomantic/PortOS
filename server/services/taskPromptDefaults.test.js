@@ -784,10 +784,11 @@ describe('taskPromptDefaults integrity snapshot', () => {
   // retyped so the two consumers can't drift on vocabulary.
   it('branch-reconcile routes each fan-out sub-agent by its own branch\'s dispatch labels and leaves superseded cleanup to the deterministic pass', () => {
     const current = DEFAULT_TASK_PROMPTS['branch-reconcile'];
-    expect(PROMPT_VERSIONS['branch-reconcile']).toBe(14);
+    expect(PROMPT_VERSIONS['branch-reconcile']).toBe(15);
     expect(current).toContain('focused changed-behavior tests');
     expect(current).toContain('focused results never attest unrun suites');
-    expect(current).toContain('the deterministic pass removes the superseded branch and checkout cleanly');
+    expect(current).toContain('Deterministic cleanup handles eligible merged checkouts and clean superseded checkouts.');
+    expect(current).toContain('Report a dirty checkout as superseded delivery with cleanup held (worktree-dirty).');
     expect(current).not.toContain('REVIEW_RETIREMENT');
     expect(current).not.toContain('a verdict alone does not authorize removal');
     expect(current).toContain('Base movement alone does not require a rebase or another CI run');

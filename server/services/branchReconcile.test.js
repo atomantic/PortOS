@@ -1907,8 +1907,8 @@ describe('reconcile — cached SUPERSEDED verdicts (#3842)', () => {
     expect(wt.deleteCompletedLocalBranch).toHaveBeenCalledWith('/repo', BRANCH, RETIRE_HEAD, expect.objectContaining({ onRetired: expect.any(Function) }));
   });
 
-  // Verified-superseded branches are backed up before removal and their work
-  // has already been replaced on the default branch. They must not be held back
+  // Verified-superseded work has already been replaced on the default branch.
+  // Eligible clean checkouts must not be held back
   // by the human claim idle window, but explicit locks and active agents still hold.
   it('reaps a verified-superseded claim worktree even when inside the claim idle window', async () => {
     const CLAIM = 'claim/issue-5769';
@@ -2408,8 +2408,9 @@ describe('desiredEndState', () => {
     expect(instruction).toContain('SUPERSEDED');
     expect(instruction).toContain('still needed');
     expect(instruction).toMatch(/[\\/]repo[\\/]data[\\/]cos[\\/]branch-reconcile-verdicts\.json/);
-    expect(instruction).toContain('without waiting for another scheduled run');
-    expect(instruction).toContain('ledger inside the abandoned worktree is invisible');
+    expect(instruction).toContain('retires an eligible branch and clean checkout');
+    expect(instruction).toContain('cleanup held (worktree-dirty)');
+    expect(instruction).toContain('only at the absolute ledger path');
     // Ordering: the gate precedes any instruction to commit/rebase/resolve.
     const gateAt = instruction.indexOf('still needed');
     for (const later of ['/do:pr', 'resolve all conflicts', 'commit it on this branch']) {

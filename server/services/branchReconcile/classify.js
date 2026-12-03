@@ -339,8 +339,8 @@ export function describeIdleReconcilePark(skipped = [], heldLive = [], { wip = [
     add(entry, cause);
   }
   for (const entry of detachedWorktrees) add(entry, entry.reason || 'detached-worktree-held');
-  for (const entry of superseded) add(entry, entry.holdReason || 'superseded-branch-held');
   for (const entry of wip) add(entry, wipParkCause(entry));
+  for (const entry of superseded) add({ ...entry, delivery: 'superseded' }, entry.holdReason || 'superseded-branch-held');
   for (const entry of heldLive) if (!holds.has(entry.branch || entry.path)) add(entry, entry.liveOwnerReason || 'live-owner');
   for (const entry of gated) add(entry, entry.openPr?.isDraft ? 'draft-review-required' : 'action-disabled');
   // Marker cleanup is distinct from successful local branch retirement.
@@ -356,7 +356,7 @@ export function describeIdleReconcilePark(skipped = [], heldLive = [], { wip = [
   }
   if (worktreeInventory === null) add({}, 'worktree-inventory-unavailable', 'worktree-inventory-unavailable');
   const entries = [...holds.values()];
-  const heldBackMerged = skipped.filter(s => !s.detached && s.reason?.startsWith('worktree-'));
+  const heldBackMerged = skipped.filter(s => !s.detached && s.reason?.startsWith('worktree-') && holds.get(s.branch)?.delivery !== 'superseded');
   const skipCauses = {};
   for (const entry of entries) skipCauses[entry.cause] = (Object.hasOwn(skipCauses, entry.cause) ? skipCauses[entry.cause] : 0) + 1;
   const counts = entries.length ? {
@@ -387,6 +387,7 @@ export function describeIdleReconcilePark(skipped = [], heldLive = [], { wip = [
       ...(entry.managed !== undefined && { managed: entry.managed }),
       ...(entry.archiveLimit && { archiveLimit: entry.archiveLimit }),
       ...(entry.prUrl && { prUrl: entry.prUrl }),
+      ...(entry.delivery === 'superseded' && { delivery: entry.delivery }),
       ...(entry.taskId && { taskId: entry.taskId }),
       ...((entry.nextAction || HOLD_NEXT_ACTIONS[entry.cause]) && { nextAction: entry.nextAction || HOLD_NEXT_ACTIONS[entry.cause] }),
       reason: entry.cause,

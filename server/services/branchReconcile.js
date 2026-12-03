@@ -34,6 +34,7 @@ import { getOriginInfo } from '../lib/gitRemote.js';
 import { githubRepoSpec, githubApiHost } from '../lib/workTracker.js';
 import { safeJSONParse, PATHS } from '../lib/fileUtils.js';
 import { PROTECTED_BRANCHES } from '../lib/gitArgs.js';
+import { sameCheckoutPath } from '../lib/pathContainment.js';
 import { readVerdictLedger, partitionSuperseded } from './supersededLedger.js';
 import { claimCheckoutOwnerReason } from '../lib/claimContinuation.js';
 import { readClaimOwnershipAgents } from './cos/cosClaimOwnership.js';
@@ -554,7 +555,7 @@ export async function gatherBranchState(repoPath, { defaultBranch, activeAgentId
 
 /**
  * Full Tier-1 reconcile: gather → classify → clean up merged work.
- * Superseded work is retained unless its separate backup-and-retire path is opted into.
+ * Superseded work is retained unless its separate clean-checkout retirement path is opted into.
  * Returns the in-flight set (branches needing an agent) for the scheduler to dispatch.
  *
  * @param {string} [repoPath=PATHS.root]
@@ -685,7 +686,7 @@ async function reconcileBranches(repoPath = PATHS.root, { cleanup = true, reapSu
   const { actionable: inFlight, superseded } = await applySupersededLedger(repoPath, allInFlight, defaultBranch);
   // A cached superseded verdict avoids repeated analysis but does not prove
   // the branch merged. Retain it by default; an explicit caller opt-in uses the
-  // backup-first retirement path and the same owner/holder gates as merged work.
+  // clean-checkout retirement path and the same owner/holder gates as merged work.
   const supersededReap = reapSuperseded
     ? await reapSupersededBranches(repoPath, defaultBranch, superseded, { activeAgentIds, claimOwners, appId })
     : { reaped: [], held: superseded, skipped: superseded.map((b) => ({ branch: b.branch, reason: 'reap-superseded-disabled' })) };
@@ -774,8 +775,8 @@ export function retireMergedCheckouts(repoPath, opts) {
  * @param {string} defaultBranch
  * @returns {Promise<{ actionable: object[], superseded: object[] }>}
  */
-async function applySupersededLedger(repoPath, inFlight, defaultBranch) {
-  const entries = await readVerdictLedger().catch(() => []);
+async function applySupersededLedger(repoPath, inFlight, defaultBranch, entries = null) {
+  entries ??= await readVerdictLedger().catch(() => []);
   if (!entries.length || !inFlight.length) return { actionable: inFlight, superseded: [] };
 
   // Only the SHAs belonging to entries that could still match are probed, so a
@@ -794,4 +795,22 @@ async function applySupersededLedger(repoPath, inFlight, defaultBranch) {
   return partitionSuperseded(
     inFlight, entries, (e) => (e.replacedBy || []).every((s) => reachable.has(s)), { repoPath }
   );
+}
+
+/** Recheck a supersession hold for the exact checkout assigned to an audit.
+ * The ledger describes delivery, while the live dirty-path evidence requires
+ * retention. Neither is authority to remove the checkout. */
+export async function hasDirtySupersededCheckout(repoPath, defaultBranch, { branch, path, head }) {
+  if (!defaultBranch || branch === defaultBranch || !path) return false;
+  const entries = (await readVerdictLedger()).filter(entry => entry.repoPath === repoPath
+    && entry.branch === branch);
+  if (entries.at(-1)?.tip !== head) return false;
+  const dirtyPaths = await worktreeDirtyPaths(path);
+  if (!dirtyPaths?.length) return false;
+  const { collisionPaths } = await gatherDivergence(repoPath, head, defaultBranch, dirtyPaths);
+  const { superseded } = await applySupersededLedger(repoPath, [{ branch, tip: head, dirtyPaths, collisionPaths }], defaultBranch, entries);
+  if (!superseded.length) return false;
+  const holders = await listWorktrees(repoPath);
+  return holders.some(tree => tree.branch === `refs/heads/${branch}` && tree.head === head
+    && !tree.locked && !tree.prunable && sameCheckoutPath(tree.path, path));
 }

@@ -279,13 +279,13 @@ describe('formatSupersededForPrompt', () => {
 
   // The reap is PortOS's own deterministic step now (reapSupersededBranches), so
   // a branch reaching this block is one the reap could not take. Handing the
-  // coordinator a copy-pasteable `worktree remove` would race that step and skip
-  // the backup it is gated on.
+  // coordinator a copy-pasteable `worktree remove` would race its safety gates.
   it('never hands the agent removal commands to run', () => {
     const out = formatSupersededForPrompt([{ ...branch(), verdict: entry() }]);
     expect(out).not.toMatch(/git worktree remove/);
     expect(out).not.toMatch(/git branch -D/);
-    expect(out).toMatch(/PortOS reaps/i);
+    expect(out).toContain('eligible verified-superseded branches with clean checkouts');
+    expect(out).toContain('A dirty checkout is retained as worktree-dirty.');
   });
 });
 

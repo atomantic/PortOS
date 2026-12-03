@@ -9,7 +9,7 @@
  * permutations there, and a case here only for a new outcome or boundary.
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { mkdtemp, mkdir, rm, writeFile, appendFile, unlink, utimes } from 'fs/promises';
+import { mkdtemp, mkdir, rm, readFile, writeFile, appendFile, unlink, utimes } from 'fs/promises';
 import { existsSync, realpathSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -25,7 +25,7 @@ vi.mock('../lib/paths.js', async importOriginal => makePathsProxy(await importOr
 afterAll(cleanupTempDataRoots);
 
 const { injected, freshInjection } = vi.hoisted(() => {
-  const fresh = () => ({ statusPath: null, beforeRemove: new Map(), owners: [], policies: [], app: null, schedule: { tasks: {}, executions: {} }, forge: {}, occupied: new Set(), unprobed: new Set(), gitSpawns: [], gitInFlight: new Set() });
+  const fresh = () => ({ statusPath: null, beforeRemove: new Map(), owners: [], policies: [], app: null, schedule: { tasks: {}, executions: {} }, forge: {}, verdicts: [], occupied: new Set(), unprobed: new Set(), gitSpawns: [], gitInFlight: new Set() });
   return { injected: fresh(), freshInjection: fresh };
 });
 vi.mock('../lib/execGit.js', async (importOriginal) => {
@@ -104,10 +104,10 @@ vi.mock('../lib/processCwdProbe.js', () => {
 // real CoS data directory.
 vi.mock('./supersededLedger.js', async (importOriginal) => ({
   ...await importOriginal(),
-  readVerdictLedger: async () => [],
+  readVerdictLedger: async () => injected.verdicts,
 }));
 
-const { reconcile, cleanupMerged, reapSupersededBranches, gatherBranchState } = await import('./branchReconcile.js');
+const { reconcile, cleanupMerged, reapSupersededBranches, gatherBranchState, hasDirtySupersededCheckout } = await import('./branchReconcile.js');
 const { reapMergedWorktrees } = await import('./worktreeManager.js');
 
 // A reconcile pass is dozens of sequential real-Git spawns plus fixture setup, all
@@ -281,6 +281,40 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('branch-reconcile worktree ownership (re
     expect((await execGit(['status', '--porcelain'], dirty)).stdout).toContain('unfinished.txt');
     expect((await execGit(['rev-parse', 'HEAD'], unmerged)).stdout.trim()).toBe(unmergedHead);
     expect(await branches()).toEqual(expect.arrayContaining(['fix/dirty-merged', 'fix/unmerged']));
+  });
+
+  it('retains a dirty superseded ancestor and rechecks the assigned checkout against the verdict', async () => {
+    const branch = 'claim/issue-42';
+    const feature = 'example.txt';
+    await writeFile(join(repo, feature), 'original\n');
+    await execGit(['add', feature], repo);
+    await execGit(['commit', '-m', 'Add example'], repo);
+    const path = await addTree(join(repo, '.claude', 'worktrees', 'claim-issue-42'), branch);
+    const head = (await execGit(['rev-parse', 'HEAD'], path)).stdout.trim();
+    await writeFile(join(path, feature), 'abandoned approach\n');
+    await writeFile(join(repo, feature), 'shipped approach\n');
+    await execGit(['commit', '-am', 'Replace example'], repo);
+    const shippedHead = (await execGit(['rev-parse', 'HEAD'], repo)).stdout.trim();
+    injected.forge[branch] = { head: shippedHead };
+    const verdict = { repoPath: repo, branch, tip: head, verdict: 'SUPERSEDED',
+      dirtyPaths: [feature], collisionPaths: [feature], replacedBy: [shippedHead] };
+    injected.verdicts = [verdict];
+
+    const result = await reconcile(repo, { reapSuperseded: true, activeAgentIds: new Set() });
+    expect(result.inFlight).toEqual([]);
+    expect(result.reapedSuperseded).toEqual([]);
+    expect(result.superseded).toEqual([expect.objectContaining({ branch, tip: head, holdReason: 'worktree-dirty' })]);
+    expect((await execGit(['rev-parse', branch], repo)).stdout.trim()).toBe(head);
+    expect(await readFile(join(path, feature), 'utf8')).toBe('abandoned approach\n');
+
+    const release = { branch, path, head };
+    expect(await hasDirtySupersededCheckout(repo, 'main', release)).toBe(true);
+    expect(await hasDirtySupersededCheckout(repo, 'main', { ...release, head: shippedHead })).toBe(false);
+    injected.verdicts = [{ ...verdict, replacedBy: ['a'.repeat(40)] }];
+    expect(await hasDirtySupersededCheckout(repo, 'main', release)).toBe(false);
+    injected.verdicts = [verdict];
+    await writeFile(join(path, 'new.txt'), 'new local work\n');
+    expect(await hasDirtySupersededCheckout(repo, 'main', release)).toBe(false);
   });
 
   // A superseded verdict is never permission on its own: the head it was
