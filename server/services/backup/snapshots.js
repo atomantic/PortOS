@@ -23,6 +23,7 @@ import { isSafeSnapshotSource } from '../../lib/sharedSchemas.js';
 import { forgetSnapshotSummary, readSnapshotSummaries } from './snapshotIndex.js';
 import { readRehearsalReport } from './rehearsalReport.js';
 import { backupFilesystemFailure, prepareBackupTreeRemoval, watchBackupProcess } from './rsync.js';
+import { readDirectoryIdentities } from './directoryIdentity.js';
 import { DUMP_KEY, manifestDataEntries, NATIVE_MANIFEST_PATH_STYLE } from './manifest.js';
 
 // A snapshot mid-assembly is a truncated tree that looks like a finished backup.
@@ -482,7 +483,8 @@ async function readReference(snapshotDir, id, lastState) {
   const startDay = Number.isFinite(idDay) ? Math.min(idDay, endDay) : endDay;
   const window = Number.isFinite(start) && Number.isFinite(finish) && start <= finish
     ? [start - 2000, finish + 2000] : [startDay, endDay + 86400000 - 1];
-  return { id, dataDir, manifest, window };
+  const identities = await readDirectoryIdentities(snapshotDir, manifest);
+  return { id, dataDir, manifest, window, identities };
 }
 
 // Hold the same read lease as restore/download through the last manifest hash.

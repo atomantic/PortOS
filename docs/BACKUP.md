@@ -55,6 +55,13 @@ hard link is gone. Restore and download work from any retained snapshot.
 The dashboard Backup widget shows how many regular files were copied and linked.
 The manifest records the number of checksums reused from linked files, plus the
 reason for a full copy when the drive or snapshot history prevents linking.
+The `directory-identities.json` sidecar records source device and inode numbers
+beside the manifest. A directory moved onto an existing name receives a fresh
+subtree even when every file has the same size and modification time as its
+predecessor. Older snapshots without the sidecar can still supply a reference
+and can be restored. When the source filesystem provides no usable inode,
+the manifest records `identity: "unavailable"` and recently changed directories
+receive fresh copies. Missing identity records also trigger a subtree copy.
 A path that changes between a file, directory, or symlink triggers a full
 copy for that run. Files modified during the reference backup’s time window
 receive fresh copies. The five protected records (`settings.json`,

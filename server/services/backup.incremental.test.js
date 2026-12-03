@@ -4,12 +4,13 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, vi } from 'vitest';
 import * as fs from 'fs/promises';
 import { spawn } from '../lib/childProcess.js';
 import { deleteSnapshot, getState, listSnapshots, openSnapshotStream, restoreSnapshot, runBackup } from './backup.js';
 import { RESTORE_CREDENTIAL_FILES } from './backup/excludes.js';
+import * as identities from './backup/directoryIdentity.js';
 import { snapshotDeletionPath } from './backup/snapshots.js';
 import { copyBackupCredentials, linkBackupFiles, reconcileBackupFiles } from './backup/rsync.js';
 
@@ -322,6 +323,135 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     }
   });
 
+  authorityBodies.it('captures directory swaps and rotations across linking and later backups', async () => {
+    const special = process.platform === 'win32' ? 'alternate' : 'other*[1]';
+    for (const [dir, bytes] of [['current', 'aaa'], [special, 'bbb'], ['incoming', 'ccc']]) {
+      await native.mkdir(join(source(), dir, 'nested'), { recursive: true });
+      await put(join(dir, 'nested', 'same'), bytes);
+      await put(join(dir, 'nested', bytes), bytes);
+    }
+    await put('unrelated', 'fixed');
+    const rename = (from, to) => native.rename(join(source(), from), join(source(), to));
+    const swap = async () => {
+      await rename('current', 'holding');
+      await rename(special, 'current');
+      await rename('holding', special);
+    };
+    const snapshots = [];
+    async function verify() {
+      const result = await nextRun();
+      expect(result.status).toBe('ok');
+      // Compare every name and digest, including disappeared and added paths.
+      const tree = {};
+      for (const entry of await native.readdir(source(), { recursive: true, withFileTypes: true })) {
+        if (!entry.isFile()) continue;
+        const path = join(entry.parentPath, entry.name);
+        tree[relative(testDataRoot(), path)] = textHash(await native.readFile(path));
+      }
+      expect(result.manifest.files).toEqual(tree);
+      snapshots.push(result);
+      for (const { snapshotId, manifest } of snapshots) {
+        for (const [path, digest] of Object.entries(manifest.files)) {
+          expect(textHash(await native.readFile(join(snapshotDir(dest, snapshotId), 'data', path)))).toBe(digest);
+        }
+      }
+      expect(await inode(stored(dest, result.snapshotId, 'unrelated')))
+        .toBe(await inode(stored(dest, snapshots[0].snapshotId, 'unrelated')));
+    }
+    await verify();
+    // Read the stage immediately after linking, before the cut can repair it.
+    await swap();
+    linkBackupFiles.mockImplementationOnce(async (...args) => {
+      const changes = await nativeRsync.linkBackupFiles(...args);
+      await expect(native.access(join(args[1], fixture, 'current', 'nested', 'same')))
+        .rejects.toMatchObject({ code: 'ENOENT' });
+      return changes;
+    });
+    await verify();
+    snapshotCutSeam.wrap = async (acquire, ...args) => {
+      snapshotCutSeam.wrap = null;
+      await swap();
+      await rename('incoming', 'rotated');
+      await rename('current', 'incoming');
+      await rename('rotated', 'current');
+      // Match the fixture's synthetic clock for namespace additions.
+      await native.utimes(source(), new Date(), new Date());
+      return acquire(...args);
+    };
+    await verify();
+    linkBackupFiles.mockImplementationOnce(async (...args) => {
+      const changes = await nativeRsync.linkBackupFiles(...args);
+      await swap();
+      await rename('incoming', 'new-name');
+      await native.utimes(source(), new Date(), new Date());
+      return changes;
+    });
+    await verify();
+    await verify();
+  });
+
+  authorityBodies.it('captures backdated regular-file replacement across backups and after linking', async () => {
+    vi.useRealTimers();
+    await put('file', 'one');
+    await put('incoming', 'two');
+    const run = () => runBackup(dest, null, { excludePaths: excludes });
+    const first = await run();
+    await native.rename(join(source(), 'incoming'), join(source(), 'file'));
+    const second = await run();
+    snapshotCutSeam.wrap = async (acquire, ...args) => {
+      await put('replacement', 'tri');
+      await native.rename(join(source(), 'replacement'), join(source(), 'file'));
+      return acquire(...args);
+    };
+    const third = await run();
+    for (const [snapshot, bytes] of [[first, 'one'], [second, 'two'], [third, 'tri']]) {
+      expect(snapshot.manifest.files[join(fixture, 'file')]).toBe(textHash(bytes));
+      await expect(native.readFile(stored(dest, snapshot.snapshotId, 'file'), 'utf8')).resolves.toBe(bytes);
+    }
+  });
+
+  authorityBodies.it('falls back to a fresh subtree when a filesystem supplies no directory inode', async () => {
+    vi.useRealTimers();
+    const dir = join(source(), 'tree');
+    await native.mkdir(dir);
+    await put('tree/file', 'old');
+    const identify = identities.directoryIdentity;
+    vi.spyOn(identities, 'directoryIdentity').mockImplementation(info =>
+      identify(info?.isDirectory() ? { ino: 0n, isDirectory: () => true } : info));
+    const run = () => runBackup(dest, null, { excludePaths: excludes });
+    const first = await run();
+    expect(first.manifest.identity).toBe('unavailable');
+    await put('tree/file', 'new');
+    await native.utimes(dir, old, old);
+    const next = await run();
+    expect(next.manifest.identity).toBe('unavailable');
+    expect(next.manifest.files[join(fixture, 'tree', 'file')]).toBe(textHash('new'));
+    await expect(native.readFile(stored(dest, first.snapshotId, 'tree/file'), 'utf8')).resolves.toBe('old');
+  });
+
+  authorityBodies.it('captures a native atomic directory exchange before the cut', async context => {
+    if (process.platform !== 'darwin') context.skip('Uses the macOS renamex_np exchange operation.');
+    for (const [dir, bytes] of [['left', 'one'], ['right', 'two']]) {
+      await native.mkdir(join(source(), dir));
+      await put(join(dir, 'same'), bytes);
+    }
+    const first = await nextRun();
+    snapshotCutSeam.wrap = async (acquire, ...args) => {
+      execFileSync('python3', ['-c',
+        'import ctypes, os, sys; lib = ctypes.CDLL(None, use_errno=True); '
+        + 'assert lib.renamex_np(os.fsencode(sys.argv[1]), os.fsencode(sys.argv[2]), 2) == 0, ctypes.get_errno()',
+        join(source(), 'left'), join(source(), 'right')]);
+      return acquire(...args);
+    };
+    const next = await nextRun();
+    for (const [dir, before, after] of [['left', 'one', 'two'], ['right', 'two', 'one']]) {
+      const name = join(dir, 'same');
+      expect(next.manifest.files[join(fixture, name)]).toBe(textHash(after));
+      await expect(native.readFile(stored(dest, next.snapshotId, name), 'utf8')).resolves.toBe(after);
+      await expect(native.readFile(stored(dest, first.snapshotId, name), 'utf8')).resolves.toBe(before);
+    }
+  });
+
   authorityBodies.it('reconciles stale entries in read-only staging directories across linking and the cut', async context => {
     if (process.platform === 'win32' || process.getuid?.() === 0) context.skip('Requires enforced POSIX directory permissions.');
     const paths = ['after-bulk', 'after-link', 'replace/nested', 'replace'];
@@ -495,12 +625,17 @@ describe.skipIf(!rsyncAvailable)('incremental snapshots', () => {
     const first = await nextRun();
     const path = join(snapshotDir(dest, first.snapshotId), 'manifest.json');
     const legacy = JSON.parse(await native.readFile(path, 'utf8'));
+    await native.unlink(join(snapshotDir(dest, first.snapshotId), 'directory-identities.json'));
+    delete legacy.identity;
     delete legacy.startedAt;
     delete legacy.finishedAt;
     delete legacy.status;
     const afterMidnight = new Date(+noon + 13 * 3600_000);
     legacy.generatedAt = afterMidnight.toISOString();
     vi.setSystemTime(afterMidnight);
+    await native.writeFile(path, JSON.stringify(legacy));
+    await expect(restoreSnapshot(dest, first.snapshotId, { dryRun: true, subdirFilter: join(fixture, 'valid') }))
+      .resolves.toMatchObject({ verification: { status: 'verified' } });
     delete legacy.files[join(fixture, 'missing')];
     legacy.files[join(fixture, 'invalid')] = 'incomplete digest';
     await native.writeFile(path, JSON.stringify(legacy));
