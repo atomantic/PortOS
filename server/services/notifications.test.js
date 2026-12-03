@@ -25,6 +25,7 @@ import {
   replaceByMetadata,
   removeNotification,
   removeByMetadata,
+  completeNotificationActions,
   markAsRead,
   markAllAsRead,
   clearAll,
@@ -117,6 +118,18 @@ describe('notifications', () => {
       notificationEvents.off('added', added)
       notificationEvents.off('removed', removed)
     }
+  })
+
+  it('keeps a completed source obligation as read history without projecting an action', async () => {
+    await completeNotificationActions(note => note.id === 'n2')
+    const saved = atomicWrite.mock.lastCall[1]
+    invalidateCache()
+    readJSONFile.mockResolvedValue(saved)
+    const notes = await getNotifications({ includeHidden: true })
+    expect(notes.find(note => note.id === 'n2')).toMatchObject({ read: true, actionCompleted: true })
+    expect(notes.map(adaptNotification).filter(Boolean).map(item => item.id)).toEqual(['memory:mem-1'])
+    await expect(completeNotificationActions(note => note.id === 'n2')).resolves.toEqual([])
+    expect(atomicWrite).toHaveBeenCalledOnce()
   })
 
   it('keeps a canonical obligation through read and clear, but removes it on domain completion', async () => {

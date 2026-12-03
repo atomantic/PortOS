@@ -235,9 +235,9 @@ export default function ActionDetailDrawer({
             onClose();
           }} />
         )}
-        {item.source !== 'feedback' && (operations.length > 0 || item.drillTo || item.triageOperations?.length > 0) && (
+        {((item.source !== 'feedback' && (operations.length > 0 || item.drillTo)) || item.triageOperations?.length > 0) && (
           <footer className="pt-4 border-t border-port-border space-y-3">
-            {operations.length > 0 && (
+            {item.source !== 'feedback' && operations.length > 0 && (
               <section className="flex flex-wrap gap-2">
                 {operations.map((operation) => (
                   <button

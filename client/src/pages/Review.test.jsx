@@ -334,6 +334,25 @@ describe('GitHub alerts in central Actions', () => {
 // paint, so the query resolves before the overflow-measuring passive effects
 // that reveal the other cards' toggles have flushed.
 describe('Review queue-card actions', () => {
+  it.each([false, true])('marks a music video notification done, including from its details (%s)', async (openDetails) => {
+    const item = {
+      id: 'music-video:example:run', source: 'music-video', sourceLabel: 'Music Video',
+      title: 'Music video needs you', summary: 'Waiting for review', required: true,
+      occurrence: null, revision: '2026-09-20T10:00:00.000Z', operations: [],
+      triageOperations: [{ id: 'mark-done', label: 'Mark done', available: true }],
+    };
+    if (openDetails) routerState.actionId = item.id;
+    getReviewQueue.mockResolvedValueOnce({ partial: false, items: [item], sources: {} });
+    render(<Review />);
+    const controls = openDetails ? within(await screen.findByRole('dialog', { name: item.title })) : screen;
+    fireEvent.click(await controls.findByRole('button', { name: 'Mark done' }));
+    await waitFor(() => expect(triageReviewQueueItem).toHaveBeenCalledWith(item.id, {
+      operation: 'mark-done', observed: { occurrence: null, revision: item.revision },
+    }));
+    expect(resolveReviewQueueItem).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByText(item.title)).not.toBeInTheDocument());
+  });
+
   it('queues an app-scoped investigation without resolving the alert', async () => {
     const investigation = { app: 'example-app', description: 'Fix process failure', prompt: 'Inspect example-worker logs and verify recovery.' };
     getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [{

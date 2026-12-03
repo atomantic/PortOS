@@ -51,9 +51,16 @@ export const deliverySchema = z.object({ id: z.string().min(1).max(500) });
 
 export const triageQueueSchema = z.object({
   id: z.string().min(1).max(500),
-  operation: z.enum(['snooze', 'unsnooze', 'dismiss']),
+  operation: z.enum(['snooze', 'unsnooze', 'dismiss', 'mark-done']),
   snoozedUntil: instantSchema.optional(),
+  observed: z.object({
+    occurrence: z.union([z.string().max(500), z.number()]).nullable(),
+    revision: z.union([z.string().max(500), z.number()]).nullable(),
+  }).optional(),
 }).superRefine((value, context) => {
+  if ((value.operation === 'mark-done') !== (value.observed !== undefined)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['observed'], message: 'observed is required only for mark-done' });
+  }
   if (value.operation === 'snooze' && !value.snoozedUntil) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['snoozedUntil'], message: 'snoozedUntil is required for the snooze operation' });
   }

@@ -245,6 +245,19 @@ export function QueueTriageControls({ item, onTriage, disabled = false }) {
           Unsnooze
         </button>
       )}
+      {hasOperation('mark-done') && (
+        <button
+          type="button"
+          onClick={() => onTriage(item, 'mark-done', {
+            observed: { occurrence: item.occurrence ?? null, revision: item.revision ?? null },
+          })}
+          disabled={disabled}
+          className="inline-flex min-h-[44px] items-center gap-1 rounded-md border border-port-success/30 bg-port-success/10 px-2 py-1 text-xs font-medium text-port-success hover:bg-port-success/20 disabled:opacity-40"
+          title="Clear this notification without changing the underlying item"
+        >
+          <Check size={14} /> Mark done
+        </button>
+      )}
       {hasOperation('dismiss') && (
         <button
           type="button"
