@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import { Image as ImageIcon, Film, Cpu, X, Trash2, RotateCw, Zap, Pencil } from '../icons';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import { isCloudCliMode, IMAGE_GEN_MODE, CODEX_IMAGEGEN_DEFAULT_EFFORT, modeLabel, isCloudVideoMode } from '../../lib/imageGenBackends';
+import { mediaJobLane } from '../../lib/imageGenModes';
 import { ANTIGRAVITY_CONFIGURED_DEFAULT } from '../../utils/providerModels';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
@@ -206,8 +207,10 @@ export default function JobRow({ job, snapshotRequestedAt, onCancel, onRetry, on
   // Delete only on terminal rows — live jobs go through Cancel.
   const canDelete = (job.status === 'failed' || job.status === 'canceled' || job.status === 'completed')
     && !job.result?.topazUncertain && typeof onDelete === 'function';
-  // Run-now is codex-only — GPU jobs serialize on the single MLX runtime.
-  const isQueuedCloud = job.status === 'queued' && job.kind === 'image' && isCloudCliMode(job.params?.mode);
+  // Run-now is cloud-only — GPU jobs serialize on the single MLX runtime. A
+  // local finish replay keeps its cloud mode but is projected on the GPU lane.
+  const isQueuedCloud = job.status === 'queued' && job.kind === 'image' && isCloudCliMode(job.params?.mode)
+    && mediaJobLane(job) === 'cloud';
   const canRunNow = isQueuedCloud && typeof onRunNow === 'function';
   // Inline edit form for retry-with-overrides.
   const [editing, setEditing] = useState(false);

@@ -180,6 +180,22 @@ it('updates the GPU hold from the socket and bypasses just the selected local jo
   await waitFor(() => expect(screen.queryByText(/Manual GPU reservation/)).toBeNull());
 });
 
+it('treats a cloud-mode finish replay projected on the GPU lane as a GPU job', async () => {
+  const user = userEvent.setup();
+  listQueueMediaJobs.mockResolvedValue([
+    { id: 'finish-replay', kind: 'image', status: 'queued', executionLane: 'gpu', params: { mode: 'codex' } },
+    { id: 'plain-codex', kind: 'image', status: 'queued', executionLane: 'cloud', params: { mode: 'codex' } },
+  ]);
+  getGpuQuietHours.mockResolvedValue({ reservation: { reserved: true, reason: 'Manual GPU reservation' } });
+  render(<MemoryRouter><MediaJobsQueue kind="image" /></MemoryRouter>);
+  await screen.findByText(/Manual GPU reservation/);
+  const allow = await screen.findAllByRole('button', { name: 'Allow this job' });
+  expect(allow).toHaveLength(1);
+  await user.click(allow[0]);
+  expect(bypassMediaJobGpuQuietHours).toHaveBeenCalledWith('finish-replay', { silent: true });
+  expect(screen.getAllByRole('button', { name: /Run now/i })).toHaveLength(1);
+});
+
 it('requests an attachment from the completed Topaz download link', async () => {
   const user = userEvent.setup();
   listQueueMediaJobs.mockResolvedValue([{

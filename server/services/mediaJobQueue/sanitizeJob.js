@@ -3,7 +3,7 @@ import { sanitizeContinuation } from '../../lib/videoContinuationProvenance.js';
 import { effectiveJobPrompt } from '../../lib/federatedMediaWire.js';
 import { videoHoldSchema } from './videoHolds.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
-import { mediaJobExecutionLane } from '../../lib/generationModes.js';
+import { jobLane } from './jobLane.js';
 import { videoExecutionSchema, videoSegmentExecutionsSchema, videoSegmentReplayReceiptSchema } from './videoExecution.js';
 
 // Public projection of a media job. Keep worker-only paths and subprocess
@@ -147,7 +147,7 @@ export function sanitizeJob(job) {
     // never re-derive a stale backend list of its own. `renderer` above stays
     // exactly what it was (routed vs not); this is the finer local-GPU vs
     // cloud-provider split it cannot express.
-    executionLane: mediaJobExecutionLane({ kind: job.kind, mode: job.params?.mode, remote: routed }),
+    executionLane: jobLane(job),
     owner: job.owner,
     status: job.status,
     // This flag describes an in-flight request. Archived terminal jobs can

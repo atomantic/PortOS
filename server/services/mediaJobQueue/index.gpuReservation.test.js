@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { tempDataDir, importFresh, mediaJobQueue, stubs, imageGenEvents, waitFor, persistedJobs } from './index.test.fixture.js';
 import { writeFileSync } from 'node:fs';
+import { sanitizeJob } from './sanitizeJob.js';
 import { join } from 'node:path';
 import { request } from '../../lib/testHelper.js';
 import { hostControlApp, REMOTE_ADDRESS } from '../../routes/hostControlTestHarness.js';
@@ -18,6 +19,31 @@ async function systemApi(address = '127.0.0.1') {
 }
 
 describe('media GPU reservation', () => {
+  it('keeps a retried Codex film-finish on the GPU lane: parked by the reservation, projected as gpu, refused by run-now', async () => {
+    const api = await systemApi();
+    const { isCloudImageJob } = await import('./limits.js');
+    stubs.generateImageCodex.mockImplementation(async () => ({}));
+    stubs.finishVisualProfile.mockRejectedValueOnce(new Error('Browser unavailable'));
+    const { jobId } = await enqueue({ mode: 'codex', visualProfile: { version: 1 } });
+    await waitFor(() => stubs.generateImageCodex.mock.calls.length === 1);
+    imageGenEvents.emit('completed', { generationId: jobId, filename: 'example-source.png' });
+    await waitFor(() => mediaJobQueue.getJob(jobId).status === 'failed');
+    const reservedUntil = new Date(Date.now() + 60_000).toISOString();
+    expect((await api.post(`${quietHoursPath}/reserve`).send({ reservedUntil })).status).toBe(200);
+
+    const retry = await enqueue(mediaJobQueue.getJob(jobId).params);
+    const queued = mediaJobQueue.getJob(retry.jobId);
+    expect(queued.status).toBe('queued');
+    expect(sanitizeJob(queued).executionLane).toBe('gpu');
+    expect(isCloudImageJob(queued)).toBe(false);
+    expect(mediaJobQueue.runJobNow(retry.jobId)).toMatchObject({ ok: false, code: 'NOT_CODEX' });
+    expect(mediaJobQueue.getJob(retry.jobId).status).toBe('queued');
+
+    const plain = await enqueue({ mode: 'codex' });
+    expect(sanitizeJob(mediaJobQueue.getJob(plain.jobId)).executionLane).toBe('cloud');
+    expect(isCloudImageJob(mediaJobQueue.getJob(plain.jobId))).toBe(true);
+  });
+
   it('allows active work to finish, parks later GPU and inbound peer work, and resumes once via the operator API', async () => {
     const api = await systemApi();
     const live = await enqueue();
