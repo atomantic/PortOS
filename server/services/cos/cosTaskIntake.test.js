@@ -57,6 +57,7 @@ const METADATA_SAMPLES = {
   useAutoMerge: true,
   autoApprovePR: true,
   adminMerge: true,
+  includeDigitalTwin: true,
   simplify: true,
   worktreeChangesExpected: false,
   reviewLoop: true,

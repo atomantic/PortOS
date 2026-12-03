@@ -203,7 +203,7 @@ describe('Digital Twin workflows exclude Privacy Vault facts (#19027)', () => {
     const meta = await loadMeta();
     await saveMeta({
       ...meta,
-      settings: { ...meta.settings, autoInjectToCoS: false, includePrivacyContext: true },
+      settings: { ...meta.settings, includePrivacyContext: true },
       enrichment: {
         ...meta.enrichment,
         questionsAnswered: { [category]: questionCount },

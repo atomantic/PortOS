@@ -467,6 +467,18 @@ function TaskCompletionFields({ form }) {
             Enhance
           </span>
         </label>
+        <label htmlFor="task-include-digital-twin" className="flex items-center gap-2 cursor-pointer select-none whitespace-nowrap py-1">
+          <input
+            id="task-include-digital-twin"
+            type="checkbox"
+            checked={state.includeDigitalTwin}
+            onChange={(event) => setField('includeDigitalTwin', event.target.checked)}
+            className="w-4 h-4 rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent focus:ring-offset-0"
+          />
+          <span className="text-sm text-gray-400" title="Add your Digital Twin documents to the agent prompt, for tasks written or decided in your own voice and taste.">
+            Include Digital Twin
+          </span>
+        </label>
         {planOnlyTrackerStatus !== 'unsupported' && (
           <label htmlFor="task-plan-only" className="flex items-center gap-2 cursor-pointer select-none whitespace-nowrap py-1">
             <input
@@ -747,6 +759,7 @@ export default function TaskAddFormView({ form, compact = false, queueFirst = fa
           {state.planOnly && ` · Issue: ${state.issueTarget}`}
           {state.createJiraTicket && !state.planOnly && ' · JIRA ticket'}
           {state.enhancePrompt && ' · Enhance prompt'}
+          {state.includeDigitalTwin && ' · Digital Twin'}
           {state.addToTop && ' · Queue at top'}
         </p>
         <TaskTemplates form={form} />

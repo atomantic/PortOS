@@ -89,7 +89,6 @@ export async function getActiveTwinBriefing({ creative = false } = {}) {
   const content = await getDigitalTwinForPrompt({
     maxTokens: ACTIVE_TWIN_BRIEFING_TOKENS - (creative ? CREATIVE_HEADER_TOKENS : 0),
     personaId: 'active',
-    respectAutoInject: false, // This CoS setting does not gate product workflows.
     includePrivacyContext: false,
     preferCreativeDocuments: creative,
   }).catch(() => {
@@ -111,19 +110,14 @@ export async function withCreativeTwinBriefing(prompt) {
  * not every enabled document.
  */
 export async function getDigitalTwinContextWithDocs(options = {}) {
-  // respectAutoInject: the autoInjectToCoS setting gates CoS agent injection
-  // only. User-triggered twin workflows (test suites, dynamic test generation,
-  // enrichment) pass false so they keep seeing the twin when it is unchecked.
+  // Callers decide whether the twin belongs in their prompt; CoS agents get it
+  // only when their task opted in (task.metadata.includeDigitalTwin).
   const {
-    maxTokens: requestedMaxTokens, personaId, respectAutoInject = true, includePrivacyContext = true, preferCreativeDocuments = false
+    maxTokens: requestedMaxTokens, personaId, includePrivacyContext = true, preferCreativeDocuments = false
   } = options;
   const meta = await loadMeta();
   // Explicit caller override wins; otherwise the saved Digital Twin setting governs.
   const maxTokens = requestedMaxTokens ?? meta.settings?.maxContextTokens ?? 4000;
-
-  if (respectAutoInject && !meta.settings.autoInjectToCoS) {
-    return { content: '', documentsUsed: [] };
-  }
 
   const maxChars = Math.max(0, maxTokens * 4 - frameOverhead);
   // The active persona takes the first share of the token budget. When

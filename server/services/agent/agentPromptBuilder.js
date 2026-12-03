@@ -181,8 +181,9 @@ export function renderClaimDependencyStatus(prompt, dependencies) {
  *
  * - **Light** (`tui` / `cli`): minimal prompt — task description, attached
  *   context, screenshot paths, worktree/jira/pipeline coordinates, and the
- *   completion-workflow contract, plus eligible Memory and Digital Twin
- *   context. Native agents load repository instructions and tools themselves.
+ *   completion-workflow contract, plus eligible Memory and, when the task
+ *   opted in, Digital Twin context. Native agents load repository instructions
+ *   and tools themselves.
  * - **Full** (`api`): kitchen-sink prompt with memory + AGENTS.md + digital
  *   twin + tools + skills + planning + git hygiene. The leading
  *   "# Chief of Staff Agent Briefing" header is dropped from both modes.
@@ -391,9 +392,14 @@ async function loadPersonalContext(task, config) {
       onInjected: (injected) => { injectedMemories = injected; },
     })
       .catch(err => { console.log(`⚠️ Memory retrieval failed: ${err.message}`); return null; }),
-    // Empty when the Digital Twin 'auto-inject into CoS' setting is off. Omitting maxTokens lets the saved twin setting apply.
-    getDigitalTwinForPrompt({ ...(twinMaxTokens ? { maxTokens: twinMaxTokens } : {}), personaId: 'active' })
-      .catch(err => { console.log(`⚠️ Digital twin context retrieval failed: ${err.message}`); return null; }),
+    // The twin's identity documents are written to make a model emulate the
+    // operator, and they are not ranked against the task the way memories are,
+    // so only a task that asked for them gets them. Omitting maxTokens lets the
+    // saved twin setting apply.
+    task.metadata?.includeDigitalTwin === true
+      ? getDigitalTwinForPrompt({ ...(twinMaxTokens ? { maxTokens: twinMaxTokens } : {}), personaId: 'active' })
+        .catch(err => { console.log(`⚠️ Digital twin context retrieval failed: ${err.message}`); return null; })
+      : null,
   ]);
   return { memorySection, injectedMemories, digitalTwinSection };
 }

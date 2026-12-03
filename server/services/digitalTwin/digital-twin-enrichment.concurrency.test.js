@@ -172,7 +172,7 @@ describe('persona and settings metadata write failures (#17597)', () => {
     ['update persona', id => updatePersona(id, { name: 'Updated persona' })],
     ['delete persona', id => deletePersona(id)],
     ['clear active persona', () => setActivePersona(null)],
-    ['update settings', () => updateSettings({ autoInjectToCoS: false })],
+    ['update settings', () => updateSettings({ maxContextTokens: 5000 })],
   ])('preserves the cached and persisted metadata on %s', async (_name, write) => {
     const { id } = await createPersona({ name: 'Example persona', instructions: 'Example instructions' });
     await setActivePersona(id);

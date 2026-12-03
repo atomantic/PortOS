@@ -31,7 +31,7 @@ const TRUTHY_KEYS = ['context', 'model', 'provider', 'effort', 'app', 'autopilot
   'investigationFingerprint', 'approvalReason', 'slashdoCommand', 'slashdoArgs', 'workTracker', 'jiraTicketId', 'jiraTicketUrl'];
 // Persist only `true`; `false` is not written because absent already means the default.
 const TRUE_ONLY_KEYS = ['autonomousJob', 'voiceDispatch', 'isRecovery', 'isInvestigation', 'claimFlow',
-  'discardWorktree', 'noCodeOutput', 'claimServerCheckout'];
+  'discardWorktree', 'noCodeOutput', 'claimServerCheckout', 'includeDigitalTwin'];
 // Persist both `true` and `false` so users can explicitly override defaults. The string forms
 // ('false' on rows stored before #16407 and peers on older versions) are handled by
 // isTruthyMeta/isFalsyMeta; undefined means "use app defaults".

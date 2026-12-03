@@ -171,6 +171,8 @@ export function createTaskAddFormState({ initialDraft, defaultApp = '', apps, qu
     },
     addToTop: false,
     enhancePrompt: false,
+    // The operator's identity documents reach the agent only when this is ticked.
+    includeDigitalTwin: false,
     isEnhancing: false,
     useWorktree: true,
     whenDone: 'leave-uncommitted',
@@ -745,6 +747,7 @@ export default function useTaskAddForm({
       whenDone: state.planOnly || state.useWorktree ? undefined : state.whenDone,
       openPR: state.planOnly ? false : state.useWorktree && state.openPR,
       simplify: state.planOnly ? false : state.simplify,
+      includeDigitalTwin: state.includeDigitalTwin || undefined,
       ...(state.planOnly
         ? { worktreeChangesExpected: false }
         : state.worktreeChangesExpected !== undefined ? { worktreeChangesExpected: state.worktreeChangesExpected } : {}),
@@ -779,6 +782,7 @@ export default function useTaskAddForm({
       type: 'patch',
       patch: {
         newTask: { ...state.newTask, description: '' },
+        includeDigitalTwin: false,
         slashdoCommand: state.planOnly ? 'plan-task' : '',
         worktreeChangesExpected: state.planOnly ? false : undefined,
         screenshots: [],

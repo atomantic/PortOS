@@ -1528,7 +1528,7 @@ describe('discardWorktree (reasoning-only) completion contract', () => {
       vi.mocked(getDigitalTwinForPrompt).mockRejectedValueOnce(new Error('twin unavailable'));
       const log = vi.spyOn(console, 'log').mockImplementation(() => {});
       try {
-        const prompt = await buildAgentPrompt(makeTask(), {
+        const prompt = await buildAgentPrompt(makeTask({ metadata: { includeDigitalTwin: true } }), {
           memory: { maxContextTokens: 0 },
           digitalTwin: { maxContextTokens: 0 },
           soul: { maxContextTokens: 1200 },
@@ -1544,11 +1544,11 @@ describe('discardWorktree (reasoning-only) completion contract', () => {
       }
     });
 
-    it('a non-CD api task renders memory, digital-twin, and onboard-tools sections', async () => {
+    it('a non-CD api task that opted into the Twin renders memory, digital-twin, and onboard-tools sections', async () => {
       vi.mocked(getMemorySection).mockClear().mockResolvedValue('## Memory Context\nNONCD_MEMORY_SENTINEL');
       vi.mocked(getDigitalTwinForPrompt).mockClear().mockResolvedValue('## Digital Twin\nNONCD_TWIN_SENTINEL');
       vi.mocked(getToolsSummaryForPrompt).mockClear().mockResolvedValue('## Available Tools\nNONCD_TOOLS_SENTINEL');
-      const prompt = await buildAgentPrompt(makeTask(), {}, '/r', null, { providerType: 'api' });
+      const prompt = await buildAgentPrompt(makeTask({ metadata: { includeDigitalTwin: true } }), {}, '/r', null, { providerType: 'api' });
       expect(getMemorySection).toHaveBeenCalled();
       expect(getDigitalTwinForPrompt).toHaveBeenCalled();
       expect(getToolsSummaryForPrompt).toHaveBeenCalled();

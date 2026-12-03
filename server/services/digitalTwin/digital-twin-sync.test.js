@@ -543,10 +543,10 @@ describe('mergeMeta', () => {
   });
 
   it('fills missing settings keys but keeps local values', () => {
-    const local = { settings: { autoInjectToCoS: false } };
-    const remote = { settings: { autoInjectToCoS: true, maxContextTokens: 4000 } };
+    const local = { settings: { maxContextTokens: 8000 } };
+    const remote = { settings: { maxContextTokens: 4000, activePersonaId: null } };
     const { merged } = mergeMeta(local, remote);
-    expect(merged.settings).toEqual({ autoInjectToCoS: false, maxContextTokens: 4000 });
+    expect(merged.settings).toEqual({ maxContextTokens: 8000, activePersonaId: null });
   });
 
   it('takes remote wholesale when local meta is absent', () => {

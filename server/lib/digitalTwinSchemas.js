@@ -169,8 +169,9 @@ export const enrichmentProgressSchema = z.object({
 }).passthrough();
 
 // Digital Twin settings schema
+// The former `autoInjectToCoS` key is retired: a CoS task opts into the twin
+// itself (`includeDigitalTwin`), and z.object strips the key from saved meta.
 export const digitalTwinSettingsSchema = z.object({
-  autoInjectToCoS: z.boolean().default(true),
   maxContextTokens: z.number().int().min(1000).max(100000).default(4000),
   // Global gate for injecting Privacy Vault identity facts into twin/CoS prompts
   // (issue #2147). Default false — PII sharing is opt-in twice (this global
@@ -324,7 +325,7 @@ export const digitalTwinMetaSchema = z.object({
   adversarialTestHistory: z.array(adversarialTestHistoryEntrySchema).default([]),
   multiTurnTestHistory: z.array(multiTurnTestHistoryEntrySchema).default([]),
   enrichment: enrichmentProgressSchema.default({ completedCategories: [], lastSession: null }),
-  settings: digitalTwinSettingsSchema.default({ autoInjectToCoS: true, maxContextTokens: 4000, includePrivacyContext: false }),
+  settings: digitalTwinSettingsSchema.default({ maxContextTokens: 4000, includePrivacyContext: false }),
   personas: z.array(personaSchema).default([]),
   deletedPersonas: z.array(deletedPersonaSchema).default([]),
   traits: traitsSchema.optional(),

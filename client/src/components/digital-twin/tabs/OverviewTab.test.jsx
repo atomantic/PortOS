@@ -51,7 +51,7 @@ describe('OverviewTab settings', () => {
 
   it.each([1000, 4321, 100000])('blocks invalid token counts and saves %i unchanged', async (tokens) => {
     renderTab();
-    fireEvent.click(await screen.findByRole('button', { name: 'Enable' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
     const input = screen.getByRole('spinbutton', { name: 'Max context tokens' });
     const save = screen.getByRole('button', { name: 'Save Settings' });
 
@@ -130,53 +130,21 @@ describe('OverviewTab completeness failure', () => {
   });
 });
 
-describe('OverviewTab CoS status Enable', () => {
+describe('OverviewTab CoS integration', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getDigitalTwinTraits.mockResolvedValue({ traits: { openness: 0.5 } });
-    getDigitalTwinConfidence.mockResolvedValue({ confidence: { overall: 0.5 } });
+    getDigitalTwinTraits.mockResolvedValue({ traits: {} });
+    getDigitalTwinConfidence.mockResolvedValue({ confidence: {} });
     getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
     getDigitalTwinCompleteness.mockResolvedValue(null);
-    getProviders.mockResolvedValue({ providers: [{ id: 'example', enabled: true }] });
+    getProviders.mockResolvedValue({ providers: [] });
   });
 
-  it('opens the Settings panel, scrolls it into view and focuses its first checkbox', async () => {
-    const scrollIntoView = vi.fn();
-    const original = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = scrollIntoView;
-    try {
-      renderTab();
-      fireEvent.click(await screen.findByRole('button', { name: 'Enable' }));
-      const checkbox = await screen.findByLabelText('Auto-inject soul context into CoS agents');
-      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'center' }));
-      expect(scrollIntoView.mock.contexts[0]).toBe(checkbox.closest('div.border-t'));
-      expect(document.activeElement).toBe(checkbox);
-    } finally {
-      Element.prototype.scrollIntoView = original;
-    }
-  });
-});
-
-describe('OverviewTab CoS status Enable with Settings already open', () => {
-  it('still scrolls the open Settings panel into view', async () => {
-    vi.clearAllMocks();
-    getDigitalTwinTraits.mockResolvedValue({ traits: { openness: 0.5 } });
-    getDigitalTwinConfidence.mockResolvedValue({ confidence: { overall: 0.5 } });
-    getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
-    getDigitalTwinCompleteness.mockResolvedValue(null);
-    getProviders.mockResolvedValue({ providers: [{ id: 'example', enabled: true }] });
-    const scrollIntoView = vi.fn();
-    const original = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = scrollIntoView;
-    try {
-      renderTab();
-      const enable = await screen.findByRole('button', { name: 'Enable' });
-      fireEvent.click(enable);
-      await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(1));
-      fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
-      expect(scrollIntoView).toHaveBeenCalledTimes(2);
-    } finally {
-      Element.prototype.scrollIntoView = original;
-    }
+  it('names the per-task opt-in and offers no global CoS injection switch', async () => {
+    renderTab();
+    expect(await screen.findByText('Include Digital Twin')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.queryByLabelText(/inject soul context/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Enable' })).toBeNull();
   });
 });

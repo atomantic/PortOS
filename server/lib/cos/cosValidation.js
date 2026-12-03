@@ -270,6 +270,9 @@ export const createCosTaskSchema = z.object({
   // Absent inherits the app's `autoApprovePR` / `adminMerge` (resolveAutoApprovePR / resolveAdminMerge).
   autoApprovePR: optionalBoolInputSchema,
   adminMerge: optionalBoolInputSchema,
+  // Explicit opt-in to the operator's Digital Twin documents in the agent
+  // prompt. Absent means no twin context.
+  includeDigitalTwin: optionalBoolInputSchema,
   simplify: z.preprocess(
     v => v === 'true' ? true : v === 'false' ? false : v,
     z.boolean().optional()
