@@ -1,6 +1,6 @@
 import { Suspense, useEffect } from 'react';
 import { isPublicGuestRoute } from './lib/publicGuestRoutes';
-import { Routes, Route, Navigate, useLocation, useParams, useScrollRestoration } from './lib/router/index.js';
+import { Routes, Route, Navigate, useLocation, useParams } from './lib/router/index.js';
 import Layout from './components/Layout';
 import { FullWidthMain, PaddedMain } from './components/PageShell';
 import { getSettings, updateSettings } from './services/apiAppShell.js';
@@ -245,7 +245,6 @@ function useTimezoneBootstrap(enabled = true) {
 
 export default function App() {
   const { pathname } = useLocation();
-  useScrollRestoration();
   const isHostedAudienceRoute = isPublicGuestRoute(pathname);
   useTimezoneBootstrap(!isHostedAudienceRoute);
   const documentTitle = useDocumentTitle(!isHostedAudienceRoute);

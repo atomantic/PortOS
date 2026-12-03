@@ -328,6 +328,7 @@ function LoopCard({ loop, onAction, expandedId, onToggle }) {
             </div>
             <div
               ref={outputRef}
+              data-scroll-restore="off"
               className="px-4 py-2 max-h-64 overflow-y-auto bg-port-bg/50 font-mono text-xs leading-relaxed"
             >
               {liveOutput.length === 0 ? (

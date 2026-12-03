@@ -252,7 +252,7 @@ function PlayTranscript({ loom, series, playback, turn }) {
     -1,
   );
   return (
-    <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-4">
+    <div ref={scrollRef} data-scroll-restore="off" className="flex-1 overflow-y-auto p-4 space-y-4">
       {transcript.map((turn, i) => {
         if (turn.role === 'scene') {
           if (i === latestSceneTurnIndex) return null;

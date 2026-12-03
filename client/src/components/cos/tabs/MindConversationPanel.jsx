@@ -51,7 +51,7 @@ export default function MindConversationPanel({
         </label>
       </header>
 
-      <div ref={messageListRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-5 sm:px-5" aria-label="Persistent mind conversation">
+      <div ref={messageListRef} data-scroll-restore="off" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-5 sm:px-5" aria-label="Persistent mind conversation">
         {loading && events === null ? (
           <div className="flex h-full items-center justify-center"><BrailleSpinner text="Loading mind history" /></div>
         ) : conversationItems.length === 0 && !loadError ? (

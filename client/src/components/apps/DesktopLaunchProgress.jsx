@@ -71,6 +71,7 @@ export default function DesktopLaunchProgress({ appId, processName, online, rela
 
       <div
         ref={scrollRef}
+        data-scroll-restore="off"
         className="m-4 mt-2 p-3 bg-port-bg border border-port-border rounded-lg font-mono text-xs h-48 overflow-y-auto"
       >
         <ProcessLogLines logs={logs} status={status} statusDetail={statusDetail} onRetry={retry} />

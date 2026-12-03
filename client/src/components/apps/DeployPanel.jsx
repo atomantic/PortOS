@@ -248,6 +248,7 @@ export default function DeployPanel({ appId, appName }) {
 
           <div
             ref={outputRef}
+            data-scroll-restore="off"
             className="always-dark flex-1 overflow-auto p-4 font-mono text-xs leading-relaxed bg-black/40"
           >
             {output.map((line, i) => (

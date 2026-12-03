@@ -35,7 +35,7 @@ const assertSupportedRoutes = (routes) => {
  * `element`, `errorElement`, `children`) are what `<RouterProvider>` renders;
  * a router built for `<MemoryRouter>` has none and renders its children.
  */
-export function createRouter({ history, routes = null }) {
+export function createRouter({ history, routes = null, scrollRestoration = false }) {
   if (routes) assertSupportedRoutes(routes);
   let state = { historyAction: history.action, location: history.location, blockers: new Map() };
   const subscribers = new Set();
@@ -139,6 +139,7 @@ export function createRouter({ history, routes = null }) {
   const unlisten = history.listen(handlePop);
   return {
     routes,
+    scrollRestoration,
     get state() { return state; },
     dispose() {
       unlisten();
@@ -168,7 +169,7 @@ export function createRouter({ history, routes = null }) {
 
 /** A router over `window.history` that renders `routes` through `<RouterProvider>`. */
 export function createBrowserRouter(routes) {
-  return createRouter({ history: createBrowserHistory(), routes });
+  return createRouter({ history: createBrowserHistory(), routes, scrollRestoration: true });
 }
 
 /** A router over an in-memory history, for tests: `initialEntries` are paths or `{ pathname, search, hash, state }`. */

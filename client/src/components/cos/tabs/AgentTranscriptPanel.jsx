@@ -32,7 +32,7 @@ export default function AgentTranscriptPanel({ agent, completed, inactive, remot
   const canTeach = completed && !remote && Boolean(appId) && agent.status === 'completed';
 
   return (
-    <div ref={outputPanelRef} className="border-t border-port-border bg-port-bg/50 p-3 min-w-0 overflow-y-auto max-h-dvh-cap [--dvh-cap:60dvh]">
+    <div ref={outputPanelRef} data-scroll-restore="off" className="border-t border-port-border bg-port-bg/50 p-3 min-w-0 overflow-y-auto max-h-dvh-cap [--dvh-cap:60dvh]">
       {taskSummary && (
         <div className="mt-2 bg-port-bg/50 border border-port-border/50 rounded p-2.5">
           <div className="text-[11px] text-gray-500 mb-1 flex items-center gap-1">

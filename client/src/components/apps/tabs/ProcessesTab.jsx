@@ -268,6 +268,7 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
             </div>
             <div
               ref={logsRef}
+              data-scroll-restore="off"
               className="h-[32rem] overflow-auto p-3 font-mono text-xs"
             >
               <ProcessLogLines logs={logs} status={status} statusDetail={statusDetail} onRetry={retry} showTimestamps />
@@ -331,6 +332,7 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
           </div>
           <div
             ref={fullscreenLogsRef}
+            data-scroll-restore="off"
             className="flex-1 overflow-auto p-4 font-mono text-sm"
           >
             <ProcessLogLines logs={logs} status={status} statusDetail={statusDetail} onRetry={retry} showTimestamps timestampGap="mr-3" />
