@@ -31,7 +31,7 @@ import {
  * @param {string} [args.detail] - the investigator's diagnosis, free text.
  * @param {string} [args.evidence] - what proves the objective was delivered.
  * @param {string} [args.taskId] - the task whose runs were misjudged.
- * @returns {Promise<{stamped: boolean, gap: string, runs: number, reason?: string}>}
+ * @returns {Promise<{stamped: boolean, gap: string, runs: number, failed?: number, reason?: string}>}
  */
 export async function reportGoalFidelityFalsePositive({ gap, detail, evidence, taskId } = {}) {
   const resolvedGap = normalizeGoalFidelityContextGap(gap);
@@ -49,24 +49,30 @@ export async function reportGoalFidelityFalsePositive({ gap, detail, evidence, t
   if (!taskId) {
     return report({ stamped: false, gap: resolvedGap, runs: 0, reason: 'the report named no task, so there is no run to mark' });
   }
-  const runs = await stampOverturnedRuns(taskId, resolvedGap);
-  return report(runs
-    ? { stamped: true, gap: resolvedGap, runs }
-    : { stamped: false, gap: resolvedGap, runs: 0, reason: `no retained run of task ${taskId} carries a fix-first or rethink verdict` });
+  const { runs, failed, lookupFailed } = await stampOverturnedRuns(taskId, resolvedGap);
+  if (runs) return report({ stamped: true, gap: resolvedGap, runs, ...(failed ? { failed } : {}) });
+  const reason = lookupFailed
+    ? `the runs of task ${taskId} could not be read, so nothing was marked`
+    : failed
+      ? `${failed} run(s) of task ${taskId} carry a finding but could not be marked`
+      : `no retained run of task ${taskId} carries a fix-first or rethink verdict`;
+  return report({ stamped: false, gap: resolvedGap, runs: 0, ...(failed ? { failed } : {}), reason });
 }
 
 /**
  * Mark every retained run (live or archived) for the reported task without rewriting the
  * reviewer's verdict. Best-effort per run: a stale record must not fail the report.
- * @returns {Promise<number>} how many runs were stamped
+ * @returns {Promise<{runs: number, failed: number, lookupFailed: boolean}>}
  */
 async function stampOverturnedRuns(taskId, gap) {
+  let lookupFailed = false;
   const agents = await getAgentsWithArchive({ taskIds: [taskId] }).catch((err) => {
     console.error(`❌ goal-fidelity report: could not resolve runs for ${taskId}: ${err.message}`);
+    lookupFailed = true;
     return [];
   });
   const matches = agents.filter(agent => ['fix-first', 'rethink'].includes(agent.result?.goalFidelity?.verdict));
-  if (!matches.length) return 0;
+  if (!matches.length) return { runs: 0, failed: 0, lookupFailed };
   const at = new Date().toISOString();
   const stamp = (agent) => {
     const result = isPlainObject(agent.result) ? agent.result : {};
@@ -88,7 +94,8 @@ async function stampOverturnedRuns(taskId, gap) {
     console.error(`❌ goal-fidelity report: could not stamp a run of ${taskId}: ${err.message}`);
     return false;
   })));
-  return results.filter(Boolean).length;
+  const runs = results.filter(Boolean).length;
+  return { runs, failed: results.length - runs, lookupFailed };
 }
 
 /** Log what happened, then hand the result back unchanged. Counts only: the prose is untrusted. */

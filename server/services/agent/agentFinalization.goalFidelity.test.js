@@ -743,7 +743,7 @@ describe('finalizeAgent — goal-fidelity gate', () => {
       });
     });
 
-    it('records a follow-up task on a successful run without raising a Review Hub alert', async () => {
+    it('records a follow-up task on a successful run', async () => {
       runGoalFidelityFollowUpMock.mockResolvedValue({
         ran: true,
         task: { id: 'cos-9', approvalRequired: true, duplicate: false },
@@ -753,7 +753,7 @@ describe('finalizeAgent — goal-fidelity gate', () => {
       expect(completion().goalFidelity.followUp).toMatchObject({ taskId: 'cos-9', taskApprovalRequired: true });
     });
 
-      it('hands investigators the selected issue objective and the commits actually reviewed', async () => {
+    it('hands investigators the selected issue objective and the commits actually reviewed', async () => {
       const head = 'a'.repeat(40);
       const base = 'b'.repeat(40);
       execGit.mockImplementation(async args => ({ stdout: args[0] === 'rev-parse' && args[1] === 'HEAD' ? head : 'claim/issue-42', exitCode: 0 }));

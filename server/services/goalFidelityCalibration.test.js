@@ -105,12 +105,15 @@ describe('reportGoalFidelityFalsePositive', () => {
       { id: 'b', taskId: 'task-7', result: { goalFidelity: { verdict: 'fix-first' } } },
     ]);
     updateAgent.mockRejectedValueOnce(new Error('state locked')).mockResolvedValueOnce({});
-    expect(await reportGoalFidelityFalsePositive(REPORT)).toMatchObject({ stamped: true, runs: 1 });
+    expect(await reportGoalFidelityFalsePositive(REPORT)).toMatchObject({ stamped: true, runs: 1, failed: 1 });
   });
 
-  it('answers when the run lookup fails', async () => {
+  it('keeps a failed lookup and a failed write distinct from an empty match set', async () => {
     getAgentsWithArchive.mockRejectedValue(new Error('EACCES'));
-    expect(await reportGoalFidelityFalsePositive(REPORT)).toMatchObject({ stamped: false, runs: 0 });
+    expect((await reportGoalFidelityFalsePositive(REPORT)).reason).toMatch(/could not be read/);
+    getAgentsWithArchive.mockResolvedValue([{ id: 'a', taskId: 'task-7', result: { goalFidelity: { verdict: 'rethink' } } }]);
+    updateAgent.mockRejectedValue(new Error('state locked'));
+    expect(await reportGoalFidelityFalsePositive(REPORT)).toMatchObject({ stamped: false, failed: 1, reason: expect.stringContaining('could not be marked') });
   });
 
   // The report block emits a curl whose fields are all `<…>` placeholders; an
