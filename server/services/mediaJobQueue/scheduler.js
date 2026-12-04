@@ -75,6 +75,13 @@ function holdForHeavyClaim(job, hold) {
   console.log(`⏳ media-job [${job.id.slice(0, 8)}] ${hold.message.charAt(0).toLowerCase()}${hold.message.slice(1)}`);
 }
 
+// The claim no longer blocks this job; announce the reason it falls back to.
+function clearHeavyClaimHold(job) {
+  if (!job.heavyClaimHold) return;
+  delete job.heavyClaimHold;
+  if (job.status === 'queued') broadcastSse(ensureSseEntry(job.id), { type: 'status', message: job.statusMsg || 'Queued' });
+}
+
 /**
  * How many jobs like `job` run at once here — the slot count of the swim lane
  * `jobSwimlane` would route it to.
@@ -193,10 +200,16 @@ async function requeueRefusedJob(job, releasesAtDispatch) {
 }
 
 // Starting a job leaves the worker free to fill other lanes.
-function startLaneJob(job, { lane, planWakeAt, heavyClaimHold = null }, enqueueJob) {
+// `heavyClaimHold` is the drain pass's cached read; a direct start reads it here.
+function startLaneJob(job, { lane, planWakeAt, heavyClaimHold = lane === 'gpu' ? readHeavyClaimHold() : null }, enqueueJob) {
   // The one promotion boundary every dispatch path crosses, so the shutdown
   // latch holds here even for a caller that raced past its own check.
-  if (workerState.quiesced || heldForGpuReservation(job, lane)) return false;
+  if (workerState.quiesced) return false;
+  if (heldForGpuReservation(job, lane)) {
+    // Quiet hours, not the claim, now keep this job waiting.
+    clearHeavyClaimHold(job);
+    return false;
+  }
   if (lane === 'gpu' && heavyClaimHold) {
     holdForHeavyClaim(job, heavyClaimHold);
     planWakeAt?.(Date.now() + HEAVY_CLAIM_RECHECK_MS);
@@ -479,7 +492,7 @@ async function drainLoop(enqueueJob) {
     const heavyClaimHold = laneSlots.gpu > 0 && candidates.some((job) => job.status === 'queued' && jobLane(job) === 'gpu')
       ? readHeavyClaimHold() : null;
     // A job no longer held by the claim waits only for its lane; drop the stale reason.
-    if (!heavyClaimHold) for (const job of candidates) delete job.heavyClaimHold;
+    if (!heavyClaimHold) candidates.forEach(clearHeavyClaimHold);
     // Worded after the scan, so reading the user's zone never delays dispatch.
     const waits = [];
     const expired = [];
