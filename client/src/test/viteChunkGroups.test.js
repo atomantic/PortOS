@@ -91,8 +91,15 @@ const assertRouteClosures = (outDir, preloads) => {
   expect(files.length).toBeLessThanOrEqual(3 * lazy.size);
   // Under HTTP/1.1 each file a route loads costs a request (largest: ~190).
   const extraFiles = (entry) => [...closure(entry)].filter((file) => !initial.has(file)).length;
+  const lazyBytes = (entry) =>
+    [...closure(entry)].filter((file) => !initial.has(file)).reduce((sum, file) => sum + sizes.get(file), 0);
   const widest = Math.max(...[...lazy].map(extraFiles));
   expect(widest).toBeLessThanOrEqual(250);
+  // A small page with no media/provider UI must not inherit unrelated chunks via
+  // a merged helper (Security measured 15 KB; the old merge rule made it 263 KB, #21585).
+  const security = files.find((file) => file.startsWith('Security-') && lazy.has(file));
+  expect(security, 'Security').toBeDefined();
+  expect(lazyBytes(security)).toBeLessThan(60_000);
   expect(files.some(file => file.startsWith('vendor-charts-'))).toBe(false);
   expect(reachCount('vendor-three-')).toBeLessThanOrEqual(30);
   expect(reachCount('vendor-term-')).toBeLessThanOrEqual(3);
@@ -154,8 +161,8 @@ describe('vite chunk groups', () => {
     });
     // Pin the specific field the regression dropped: without it, this
     // assertion is silently vacuous (both sides simply lack the key).
-    const shared = groups.find((g) => g.name === 'app-shared');
-    expect(shared.includeDependenciesRecursively).toBe(false);
+    const initial = groups.find((g) => g.name === 'app-initial');
+    expect(initial.includeDependenciesRecursively).toBe(false);
   });
 
   it('preserves module execution order when a group opts out of recursive capture', () => {
@@ -222,18 +229,13 @@ describe('vite chunk groups', () => {
 
   // Cold boot is HTTP/1.1 (six connections per origin). Shared helpers must
   // coalesce, and the lazy vendor chunks must stay out of index.html (#17620).
-  it('sets a shared-app size floor and ranks vendor groups above app groups', () => {
+  it('ranks vendor groups above app-initial and has no shared-app merge group', () => {
     const resolved = viteConfig({ command: 'build', mode: 'production' });
     const { minSize, groups } = resolved.build.rolldownOptions.output.codeSplitting;
     expect(minSize).toBe(15_000);
     const initial = groups.find((group) => group.name === 'app-initial');
-    const shared = groups.find((group) => group.name === 'app-shared');
     expect(initial.tags).toEqual(['$initial']);
-    expect(shared.minShareCount).toBe(2);
-    expect(shared.minSize).toBe(15_000);
-    expect(shared.entriesAware).toBe(true);
-    expect(shared.entriesAwareMergeThreshold).toBe(3_000);
-    expect(shared.priority).toBeLessThan(initial.priority);
+    expect(groups.some((group) => group.name === 'app-shared')).toBe(false);
     // Rolldown reads priority as an unsigned 32-bit number: a negative value
     // wraps near 2^32 and outranks every other group (#20751).
     for (const group of groups) {
@@ -280,7 +282,7 @@ describe('vite chunk groups', () => {
       }
       const jsFiles = readdirSync(join(outDir, 'assets')).filter((name) => name.endsWith('.js'));
       // A group that captures nothing, or loses every module to another group,
-      // emits no chunk. `entriesAware` groups suffix their name with `~…`.
+      // emits no chunk. Groups may suffix their name with `~…`.
       const emptyGroups = CHUNK_GROUPS.map((group) => group.name)
         .filter((name) => !jsFiles.some((file) => file.startsWith(`${name}-`) || file.startsWith(`${name}~`)));
       expect(emptyGroups).toEqual([]);
