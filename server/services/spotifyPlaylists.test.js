@@ -109,6 +109,25 @@ describe('syncSpotifyPlaylists', () => {
     expect(mocks.fetchWithTimeout).toHaveBeenCalledTimes(2);
   });
 
+  it('explains a followed playlist 403 without losing its previous tracks or blocking a successful playlist', async () => {
+    const followed = { ...playlist, id: 'followed', name: 'Followed playlist' };
+    const retained = normalizeSpotifyPlaylist(followed, [normalizeSpotifyTrack(trackItem)]);
+    mocks.readJSONFile.mockResolvedValue({ playlists: [retained] });
+    mocks.fetchWithTimeout.mockReset()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ total: 2, items: [playlist, followed] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ total: 1, items: [trackItem] }) })
+      .mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: { message: 'Forbidden' } }) });
+
+    const result = await syncSpotifyPlaylists();
+
+    expect(result).toMatchObject({ ok: false, scanned: 2, failed: 1, playlistCount: 2, trackCount: 2 });
+    expect(result.warnings).toEqual([expect.stringMatching(/Followed playlist: Spotify denied access to these tracks \(403\).*own or collaborate/)]);
+    expect(mocks.writeSecureJson).toHaveBeenCalledWith('/tmp/spotify/playlists.json', expect.objectContaining({
+      playlists: [expect.objectContaining({ id: playlist.id }), retained],
+      warnings: result.warnings,
+    }));
+  });
+
   it('retries rate-limited playlist item requests before recording a failure', async () => {
     mocks.fetchWithTimeout
       .mockReset()

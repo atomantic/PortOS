@@ -100,7 +100,10 @@ async function fetchJson(url, accessToken) {
     }
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(`Spotify API returned ${response.status}${payload?.error?.message ? `: ${payload.error.message}` : ''}`);
+      throw Object.assign(
+        new Error(`Spotify API returned ${response.status}${payload?.error?.message ? `: ${payload.error.message}` : ''}`),
+        { spotifyStatus: response.status },
+      );
     }
     return payload;
   }
@@ -123,7 +126,12 @@ async function fetchPages(path, accessToken) {
 }
 
 async function fetchPlaylist(playlist, accessToken) {
-  const items = await fetchPages(`/playlists/${encodeURIComponent(playlist.id)}/items`, accessToken);
+  const items = await fetchPages(`/playlists/${encodeURIComponent(playlist.id)}/items`, accessToken).catch((error) => {
+    if (error?.spotifyStatus !== 403) throw error;
+    // Spotify lists followed playlists too, but its items endpoint restricts
+    // the track list to playlists this account owns or collaborates on.
+    throw new Error('Spotify denied access to these tracks (403). Spotify only exposes tracks for playlists you own or collaborate on.', { cause: error });
+  });
   const tracks = items.map(normalizeSpotifyTrack).filter(Boolean);
   return normalizeSpotifyPlaylist(playlist, tracks);
 }
