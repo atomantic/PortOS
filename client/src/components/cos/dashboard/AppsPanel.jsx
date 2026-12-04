@@ -3,6 +3,7 @@ import { Link } from '../../../lib/router/index.js';
 import { Boxes } from '../../icons';
 import ListLoadError from '../../ui/ListLoadError';
 import { useProcessSnapshot } from '../../../hooks/useProcessSnapshot';
+import { useTimeTick } from '../../../hooks/useTimeTick.js';
 import { formatBytes, formatDurationMs } from '../../../utils/formatters';
 import DashboardPanel, { PanelEmpty } from './DashboardPanel';
 
@@ -32,6 +33,9 @@ function appHealth(processes, overallStatus) {
  * status it had when the app list was read.
  */
 export default function AppsPanel({ apps, appsStatus, onReadApps }) {
+  // PM2 reports uptime as a duration at read time, and the snapshot push skips
+  // uptime-only changes, so rows keep a start time and age it on this tick.
+  useTimeTick(60_000);
   const snapshot = useProcessSnapshot();
   const rows = useMemo(() => {
     const live = new Map((snapshot.data || []).map(proc => [proc.name, proc]));
@@ -45,9 +49,10 @@ export default function AppsPanel({ apps, appsStatus, onReadApps }) {
         const health = appHealth(processes, app.overallStatus);
         const cpu = processes.reduce((sum, proc) => sum + (Number(proc.cpu) || 0), 0);
         const memory = processes.reduce((sum, proc) => sum + (Number(proc.memory) || 0), 0);
-        const uptimes = processes.map(proc => proc.uptime).filter(Number.isFinite);
+        const readAt = Date.now();
+        const startedAt = processes.map(proc => proc.uptime).filter(Number.isFinite).map(uptime => readAt - uptime);
         const restarts = processes.reduce((sum, proc) => sum + (Number(proc.restarts) || 0), 0);
-        return { app, health, cpu, memory, uptime: uptimes.length ? Math.min(...uptimes) : null, restarts, running: processes.length > 0 };
+        return { app, health, cpu, memory, startedAt: startedAt.length ? Math.max(...startedAt) : null, restarts, running: processes.length > 0 };
       })
       .sort((a, b) => HEALTH[a.health].rank - HEALTH[b.health].rank || a.app.name.localeCompare(b.app.name));
   }, [apps, snapshot.data]);
@@ -56,7 +61,8 @@ export default function AppsPanel({ apps, appsStatus, onReadApps }) {
   const shown = rows.filter(row => row.health !== 'stopped');
   const stopped = rows.length - shown.length;
   const healthy = rows.filter(row => row.health === 'ok').length;
-  const troubled = rows.some(row => row.health === 'down' || row.health === 'partial');
+  // Anything shown that is not healthy is worth a look, an unreadable status included.
+  const troubled = shown.some(row => row.health !== 'ok');
   const meta = rows.length ? [`${healthy} up`, troubled && `${shown.length - healthy} need a look`, stopped && `${stopped} stopped`].filter(Boolean).join(' · ') : undefined;
 
   return (
@@ -79,7 +85,7 @@ export default function AppsPanel({ apps, appsStatus, onReadApps }) {
             <tr><th>App</th><th>CPU</th><th>Memory</th><th>Uptime</th></tr>
           </thead>
           <tbody className="divide-y divide-port-border/50 font-mono">
-            {shown.map(({ app, health, cpu, memory, uptime, restarts, running }) => (
+            {shown.map(({ app, health, cpu, memory, startedAt, restarts, running }) => (
               <tr key={app.id} className="hover:bg-port-accent/5">
                 <td className="py-1.5 pl-3 pr-2">
                   <Link to={`/apps/${app.id}`} className="flex min-w-0 items-center gap-2 text-port-text hover:text-port-accent">
@@ -94,7 +100,7 @@ export default function AppsPanel({ apps, appsStatus, onReadApps }) {
                   className={`w-14 py-1.5 pl-2 pr-3 text-right tabular-nums ${restarts > 0 && health !== 'ok' ? 'text-port-warning' : 'text-port-text-muted'}`}
                   title={restarts ? `${restarts} restart${restarts === 1 ? '' : 's'}` : undefined}
                 >
-                  {uptime != null ? formatDurationMs(uptime).split(' ')[0] : HEALTH[health].label}
+                  {startedAt != null ? formatDurationMs(Math.max(0, Date.now() - startedAt)).split(' ')[0] : HEALTH[health].label}
                 </td>
               </tr>
             ))}

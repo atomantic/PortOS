@@ -174,7 +174,7 @@ describe('Chief of Staff dashboard', () => {
     expect(call.getByRole('link', { name: 'Set up voice' })).toHaveAttribute('href', '/voice/call');
   });
 
-  it('lists troubled apps first from the live PM2 snapshot and counts stopped ones', async () => {
+  it('lists troubled apps first from the live PM2 snapshot, flags unreadable ones and counts stopped ones', async () => {
     processes.data = [
       { name: 'web', status: 'online', cpu: 4, memory: 1024 * 1024 * 50, uptime: 3_600_000, restarts: 0 },
       { name: 'worker', status: 'errored', cpu: 0, memory: 0, uptime: null, restarts: 7 },
@@ -187,6 +187,7 @@ describe('Chief of Staff dashboard', () => {
         { id: 'app-c', name: 'Charlie', overallStatus: 'stopped', pm2ProcessNames: ['idle'], pm2Status: { idle: { name: 'idle', status: 'stopped' } } },
         { id: 'app-d', name: 'Delta', overallStatus: 'n/a' },
         { id: 'app-e', name: 'Echo', overallStatus: 'online', archived: true, pm2ProcessNames: ['web'] },
+        { id: 'app-f', name: 'Foxtrot', overallStatus: 'unknown', pm2ProcessNames: ['remote'] },
       ],
     });
     await renderDashboard(cos);
@@ -194,11 +195,25 @@ describe('Chief of Staff dashboard', () => {
 
     const names = apps.getAllByRole('row').map(row => row.textContent).filter(text => /Alpha|Bravo/.test(text));
     expect(names[0]).toMatch(/Bravo.*Errored/);
-    expect(names[1]).toMatch(/Alpha.*Online.*4%.*50 MB/);
+    expect(names[1]).toMatch(/Alpha.*Online.*4%.*50 MB.*1h/);
+    // An app whose status could not be read is shown and counted as needing a look.
+    expect(apps.getByRole('link', { name: /Foxtrot.*Status unknown/ })).toBeInTheDocument();
+    expect(panel('Managed apps')).toHaveTextContent('1 up · 2 need a look · 1 stopped');
     expect(apps.queryByText('Charlie')).not.toBeInTheDocument();
     expect(apps.queryByText('Delta')).not.toBeInTheDocument();
     expect(apps.queryByText('Echo')).not.toBeInTheDocument();
     expect(apps.getByRole('link', { name: '1 stopped app' })).toHaveAttribute('href', '/apps');
+  });
+
+  it('treats an app whose status could not be read as needing a look even when nothing errored', async () => {
+    processes.data = [{ name: 'web', status: 'online', cpu: 1, memory: 1024, uptime: 60_000, restarts: 0 }];
+    await renderDashboard(makeCos({
+      apps: [
+        { id: 'app-a', name: 'Alpha', overallStatus: 'online', pm2ProcessNames: ['web'] },
+        { id: 'app-f', name: 'Foxtrot', overallStatus: 'unknown', pm2ProcessNames: ['remote'] },
+      ],
+    }));
+    expect(panel('Managed apps')).toHaveTextContent('1 up · 1 need a look');
   });
 
   it('shows what the mind thought, newest first, and takes pushed thoughts without bookkeeping', async () => {
