@@ -766,9 +766,10 @@ async function removalBranchHold({ sourceWorkspace, branchName, mergeTarget, exp
  * head matter.
  */
 function removalGate({ sourceWorkspace, branchName, tree, detached, ownershipHold, mergeTarget, dirtPolicy }) {
+  // Content is read last: removal discards what the status read found.
   const expect = detached
-    ? { detached: true, head: true, ownerHold: true, dirtPolicy, reasons: { unmerged: 'detached-head-unpublished' } }
-    : { head: true, ownerHold: true, policy: true, protectedBranch: true, dirtPolicy, reasons: { unmerged: 'merge-evidence-unavailable' } };
+    ? { detached: true, head: true, ownerHold: true, dirtPolicy, contentLast: true, reasons: { unmerged: 'detached-head-unpublished' } }
+    : { head: true, ownerHold: true, policy: true, protectedBranch: true, dirtPolicy, contentLast: true, reasons: { unmerged: 'merge-evidence-unavailable' } };
   const readers = {
     ownerHold: async () => (await ownershipHold()) || false,
     policyHold: async () => (await import('../branchCompletionPolicy.js'))

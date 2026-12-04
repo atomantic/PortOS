@@ -749,6 +749,11 @@ function reasonFact(facts, name, unreadable) {
  *    only while the holder is still at `expect.mergedHead` (any case);
  * 10. merge evidence (`facts.mergeEvidence`), unless `expect.merge === false`.
  *
+ * `expect.contentLast` swaps 9 and 10 for a caller that may discard what it
+ * reads: the status is then the last read before Git mutates, so an edit made
+ * while merge evidence is read cannot pass on an earlier clean answer. The
+ * others keep 9 first, so a dirty checkout costs no merge read.
+ *
  * Side effects a caller needs at one of these steps (a sentinel to delete before
  * the status read, a lock to drop) belong in its fact reader, never here.
  *
@@ -800,17 +805,22 @@ export function decideCheckoutRemoval({ tree, holder, expect = {}, facts }) {
     if (ownership) return holdOn(ownership);
   }
   if (expect.backup) return reasonFact(facts, 'backup', 'backup-unverified') ?? { admit: true };
-  if (facts.dirty === undefined) return { need: 'dirty' };
-  if (facts.dirty === null) return hold('statusUnavailable');
-  if (facts.dirty) {
+  const content = () => {
+    if (facts.dirty === undefined) return { need: 'dirty' };
+    if (facts.dirty === null) return hold('statusUnavailable');
+    if (!facts.dirty) return null;
     const policy = expect.dirtPolicy ?? 'hold';
     const atMergedHead = policy === 'allow-at-merged-head' && Boolean(expect.mergedHead)
       && holder.head?.toLowerCase() === String(expect.mergedHead).toLowerCase();
-    if (policy !== 'allow' && !atMergedHead) return hold('dirty');
-  }
-  if (expect.merge === false) return { admit: true };
-  if (facts.mergeEvidence === undefined) return { need: 'mergeEvidence' };
-  return facts.mergeEvidence ? { admit: true } : hold('unmerged');
+    return policy === 'allow' || atMergedHead ? null : hold('dirty');
+  };
+  const merged = () => {
+    if (expect.merge === false) return null;
+    if (facts.mergeEvidence === undefined) return { need: 'mergeEvidence' };
+    return facts.mergeEvidence ? null : hold('unmerged');
+  };
+  const [first, second] = expect.contentLast ? [merged, content] : [content, merged];
+  return first() ?? second() ?? { admit: true };
 }
 
 /** The merged-worktree sweeps' removal gates, shared by the reaper and the external cleanup. */

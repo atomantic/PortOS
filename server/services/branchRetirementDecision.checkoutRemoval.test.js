@@ -4,7 +4,7 @@
  * fail and every later gate failing too. The reason must be that first gate's,
  * the facts read must be exactly the enabled gates up to it, and an admission
  * needs merge evidence unless the caller turned that gate off or a backup
- * stands in for it. The call sites' own suites pin which gates each one uses.
+ * stands in for it. `contentLast` moves the status read after merge evidence. The call sites' own suites pin which gates each one uses.
  */
 import { describe, it, expect } from 'vitest';
 import { CHECKOUT_REMOVAL_REASONS, decideCheckoutRemoval } from './branchRetirementDecision.js';
@@ -66,8 +66,9 @@ function* callerShapes() {
         yield { gates, expect: { ...base, backup: true }, tail: [{ name: 'backup', fact: 'backup', pass: false,
           fail: [['backup-changed', 'backup-changed'], [null, 'backup-unverified']] }] };
         for (const dirtPolicy of ['hold', 'allow', 'allow-at-merged-head']) {
-          for (const merge of [true, false]) {
-            yield { gates, expect: { ...base, dirtPolicy, merge, mergedHead: HEAD }, tail: merge ? CONTENT : CONTENT.slice(0, 1) };
+          for (const contentLast of [false, true]) {
+            yield { gates, expect: { ...base, dirtPolicy, contentLast, merge: false, mergedHead: HEAD }, tail: CONTENT.slice(0, 1) };
+            yield { gates, expect: { ...base, dirtPolicy, contentLast, merge: true, mergedHead: HEAD }, tail: contentLast ? [...CONTENT].reverse() : CONTENT };
           }
         }
       }
