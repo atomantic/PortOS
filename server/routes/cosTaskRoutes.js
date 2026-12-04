@@ -647,11 +647,10 @@ router.post('/tasks/:id/challenge/resolve', asyncHandler(async (req, res) => {
 
 // POST /api/cos/goal-fidelity/false-positive - A follow-up investigator reports that
 // a goal-fidelity finding was WRONG: the objective was delivered and the reviewer
-// misjudged it. Queues a calibration task against PortOS's own repo to close the
-// context gap that produced the misjudgement, deduped on the gap so many reports
-// of one blind spot fold into one fix. Never 4xx on a report it cannot act on —
+// misjudged it. Stamps `overturned` (gap, time) on the judged run(s), live or
+// archived, and queues nothing (#21612). Never 4xx on a report it cannot act on —
 // the refusal reason rides in the body, because the reporting agent's job is to
-// say what it found, not to retry a queue decision it does not own.
+// say what it found, not to retry a decision it does not own.
 router.post('/goal-fidelity/false-positive', asyncHandler(async (req, res) => {
   const report = validateRequest(goalFidelityFalsePositiveSchema, req.body);
   const result = await reportGoalFidelityFalsePositive(report);

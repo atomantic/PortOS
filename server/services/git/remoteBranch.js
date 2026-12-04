@@ -19,14 +19,18 @@ export const REMOTE_STATE_UNAVAILABLE = 'remote branch state unavailable';
 export const REMOTE_HEAD_CHANGED = 'remote branch head changed';
 export const REMOTE_DELETE_FAILED = 'remote branch deletion failed or is unverified';
 
-const remoteGitOptions = timeout => ({ ignoreExitCode: true, timeout, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
+function originGit(repo, { timeout, env, config = [] }) {
+  const prefix = config.flatMap(entry => ['-c', entry]);
+  const options = { ignoreExitCode: true, timeout, env: { ...process.env, ...env, GIT_TERMINAL_PROMPT: '0' } };
+  return args => execGit([...prefix, ...args], repo, options).catch(() => null);
+}
 
 /** `origin`'s single endpoint when fetch and push each list exactly one
  * identical URL, otherwise null. */
-async function originEndpoint(repo, gitOpts) {
+async function originEndpoint(git) {
   const [fetches, pushes] = await Promise.all([
-    execGit(['remote', 'get-url', '--all', 'origin'], repo, gitOpts).catch(() => null),
-    execGit(['remote', 'get-url', '--push', '--all', 'origin'], repo, gitOpts).catch(() => null),
+    git(['remote', 'get-url', '--all', 'origin']),
+    git(['remote', 'get-url', '--push', '--all', 'origin']),
   ]);
   if (fetches?.exitCode !== 0 || pushes?.exitCode !== 0) return null;
   const fetchUrls = fetches.stdout.trim().split(/\r?\n/).filter(Boolean);
@@ -40,8 +44,11 @@ async function originEndpoint(repo, gitOpts) {
  *   `unavailable` covers a failed read and any answer other than one exact line.
  */
 export async function readOriginBranchHead(repo, branch, { timeout = 5000 } = {}) {
-  const ref = `refs/heads/${branch}`;
-  const listed = await execGit(['ls-remote', '--heads', '--', 'origin', ref], repo, remoteGitOptions(timeout)).catch(() => null);
+  return readBranchHead(originGit(repo, { timeout }), `refs/heads/${branch}`);
+}
+
+async function readBranchHead(git, ref) {
+  const listed = await git(['ls-remote', '--heads', '--', 'origin', ref]);
   if (listed?.exitCode !== 0) return { state: 'unavailable' };
   const lines = listed.stdout.trim().split(/\r?\n/).filter(Boolean);
   if (!lines.length) return { state: 'absent' };
@@ -62,25 +69,26 @@ export async function readOriginBranchHead(repo, branch, { timeout = 5000 } = {}
  * @param {number} [options.timeout=5000] - Per-Git-call limit
  * @param {string} [options.endpoint] - Endpoint the caller already read evidence from;
  *   `origin` must still resolve to it
+ * @param {object} [options.env] - Environment overrides for every Git call (prompts remain disabled)
+ * @param {string[]} [options.config] - Git configuration entries in key=value form
  * @returns {Promise<string|null>} null when deleted or already gone, otherwise why nothing was deleted
  */
-export async function deleteRemoteBranchAtHead(repo, branch, expectedHead, { hold = async () => null, timeout = 5000, endpoint = null } = {}) {
+export async function deleteRemoteBranchAtHead(repo, branch, expectedHead, { hold = async () => null, timeout = 5000, endpoint = null, env, config } = {}) {
   if (typeof branch !== 'string' || !branch || branch === 'HEAD' || PROTECTED_BRANCHES.includes(branch)) return 'protected branch';
   if (!FULL_SHA.test(expectedHead || '')) return 'expected remote head unavailable';
-  const gitOpts = remoteGitOptions(timeout);
+  const git = originGit(repo, { timeout, env, config });
   const ref = `refs/heads/${branch}`;
-  const valid = await execGit(['check-ref-format', ref], repo, gitOpts).catch(() => null);
+  const valid = await git(['check-ref-format', ref]);
   if (valid?.exitCode !== 0) return 'invalid branch name';
-  const target = await originEndpoint(repo, gitOpts);
+  const target = await originEndpoint(git);
   if (!target || (endpoint && target !== endpoint)) return REMOTE_TARGET_UNVERIFIED;
-  const observed = await readOriginBranchHead(repo, branch, { timeout });
+  const observed = await readBranchHead(git, ref);
   if (observed.state === 'absent') return null;
   if (observed.state !== 'present') return REMOTE_STATE_UNAVAILABLE;
   if (observed.head !== expectedHead) return REMOTE_HEAD_CHANGED;
   const reason = await hold();
   if (reason) return reason;
-  if (await originEndpoint(repo, gitOpts) !== target) return REMOTE_TARGET_UNVERIFIED;
-  const deletion = await execGit(['push', '--no-follow-tags', `--force-with-lease=${ref}:${expectedHead}`, '--', 'origin', `:${ref}`], repo, gitOpts)
-    .catch(() => null);
+  if (await originEndpoint(git) !== target) return REMOTE_TARGET_UNVERIFIED;
+  const deletion = await git(['push', '--no-follow-tags', `--force-with-lease=${ref}:${expectedHead}`, '--', 'origin', `:${ref}`]);
   return deletion?.exitCode === 0 ? null : REMOTE_DELETE_FAILED;
 }

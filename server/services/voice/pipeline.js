@@ -655,7 +655,7 @@ const executeTurnLlmLoop = async ({
       const iterStart = Date.now();
       let firstDeltaAt = null;
       let deltaChars = 0;
-      tlog(`llm.start iter=${iter + 1}/${maxIterations} provider=${cfg.llm.provider || 'lmstudio'} model=${cfg.llm.model} tools=${toolSpecs?.length || 0} msgs=${messages.length}`);
+      tlog(`llm.start iter=${iter + 1}/${maxIterations} provider=${cfg.llm.provider} model=${cfg.llm.model} tools=${toolSpecs?.length || 0} msgs=${messages.length}`);
       const llm = await streamChat(messages, {
         provider: cfg.llm.provider,
         model: cfg.llm.model,
@@ -825,17 +825,20 @@ const withAttachedImages = async ({ userText, cfg, state, emit, signal, hasHostC
  * @param {AbortSignal} [args.signal]
  * @param {boolean} [args.speak=true]  false = text only: no TTS, the reply is returned for another voice to say
  *   (the realtime speech-to-speech voice speaks the result of a task it delegated).
+ * @param {string} [args.turnId]     the caller's id for this turn, so its own error events can name it too
  * @returns {Promise<{ transcript: string, reply: string, userContent?: string }>} userContent is
  *   the message sent to the model when images were added to it.
  */
-export const runTurn = async ({ audio, text, mimeType, source, history = [], emit: emitEvent, signal, state, systemContext = null, hasHostControl, speak = true }) => {
+export const runTurn = async ({ audio, text, mimeType, source, history = [], emit: emitEvent, signal, state, systemContext = null, hasHostControl, speak = true, turnId = shortId() }) => {
   // The on-air Voice Call channel's agent: global settings plus that channel's overrides.
   const cfg = await getAgentVoiceConfig();
   if (signal?.aborted) return { transcript: '', reply: '' };
 
   const turnStart = Date.now();
-  const turnId = shortId();
-  const emit = (event, data) => emitEvent(event, event === 'voice:idle' ? { ...data, turnId } : data);
+  // Every event of this turn carries its id, TTS audio and cancel included, so
+  // the browser admits a turn's output by id instead of inferring turn
+  // boundaries from event order. The field is additive for older clients.
+  const emit = (event, data) => emitEvent(event, { ...data, turnId });
   const elapsed = () => Date.now() - turnStart;
   // The Voice Call timing debug toggle (state.timingDebug) mirrors each stage line to the client's
   // Transmission log; the server console keeps the same lines either way.
@@ -949,10 +952,7 @@ export const runTurn = async ({ audio, text, mimeType, source, history = [], emi
   if (confirmationPrompt && !signal?.aborted) {
     tlog(`confirm.prompt chars=${confirmationPrompt.length}`);
     if (speak) {
-      await emitSyntheticReply({
-        reply: confirmationPrompt, signal, recentTts: state?.recentTts,
-        emit: (event, data) => emit(event, event.startsWith('voice:llm:') ? { ...data, turnId } : data),
-      });
+      await emitSyntheticReply({ reply: confirmationPrompt, signal, recentTts: state?.recentTts, emit });
     }
     return { transcript: userText, reply: confirmationPrompt, ...imagesAdded };
   }

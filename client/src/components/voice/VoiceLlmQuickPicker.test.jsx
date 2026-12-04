@@ -69,6 +69,14 @@ describe('VoiceLlmQuickPicker', () => {
     expect(mocks.preloadVoiceLlm).toHaveBeenCalledWith({ silent: true });
   });
 
+  it('cannot save before the saved config has loaded', async () => {
+    renderPicker({ model: 'auto' });
+    const modelSelect = await screen.findByRole('combobox', { name: 'Voice LLM model' });
+    expect(modelSelect).toBeDisabled();
+    fireEvent.change(modelSelect, { target: { value: 'auto' } });
+    expect(mocks.updateVoiceConfig).not.toHaveBeenCalled();
+  });
+
   it('keeps a saved pick when loading the new model fails', async () => {
     mocks.preloadVoiceLlm.mockRejectedValue(new Error('model server offline'));
     const onSaved = vi.fn();

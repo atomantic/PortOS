@@ -87,6 +87,29 @@ describe('runTurn tool execution', () => {
     expect(answer.reply).toBe('Found one note.');
   });
 
+  it('stamps every event of a spoken turn with the turn id, TTS audio included', async () => {
+    mocks.transcribe.mockResolvedValue({ text: 'check the example status', latencyMs: 3 });
+    mocks.streamChat.mockImplementationOnce(async (_messages, { onModelLoading }) => {
+      onModelLoading({ model: 'test-model' });
+      return completion('', [toolCall('time_now', '{}')]);
+    }).mockImplementationOnce(async (_messages, { onDelta }) => {
+      onDelta('It is noon. Anything else?');
+      return completion('It is noon. Anything else?');
+    });
+    mocks.dispatchTool.mockResolvedValue({ ok: true, time: '12:00' });
+    const events = [];
+    await runTurn({ audio: Buffer.alloc(8), mimeType: 'audio/wav', state: { timingDebug: true }, turnId: 'turn-1',
+      signal: new AbortController().signal, emit: (event, payload) => events.push({ event, payload }) });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(new Set(events.map(({ event }) => event))).toEqual(new Set([
+      'voice:timing', 'voice:transcript', 'voice:llm:loading', 'voice:tool', 'voice:llm:delta', 'voice:tts:audio',
+      'voice:llm:done', 'voice:idle',
+    ]));
+    expect(events.filter(({ event }) => event === 'voice:tts:audio')).toHaveLength(2);
+    expect(events.filter(({ payload }) => payload.turnId !== 'turn-1')).toEqual([]);
+  });
+
   it('reports length exhaustion instead of blaming otherwise enabled tools', async () => {
     mocks.streamChat.mockResolvedValue({ ...completion(''), finishReason: 'length' });
     const events = [];
@@ -122,12 +145,12 @@ describe('runTurn tool execution', () => {
     const signal = new AbortController().signal;
     const hasHostControl = () => true;
     const events = [];
-    const turn = runTurn({ text: 'open the example', state, signal, hasHostControl,
+    const turn = runTurn({ text: 'open the example', state, signal, hasHostControl, turnId: 'turn-1',
       emit: (event, payload) => events.push({ event, payload }) });
 
     await vi.waitFor(() => expect(state.uiWaiters).toHaveLength(1));
     expect(mocks.dispatchTool).toHaveBeenCalledTimes(1);
-    expect(events).toContainEqual({ event: 'voice:navigate', payload: { path: '/example' } });
+    expect(events).toContainEqual({ event: 'voice:navigate', payload: { path: '/example', turnId: 'turn-1' } });
     const refreshed = { title: 'Example page', elements: [{ kind: 'button', label: 'Save example' }] };
     state.ui = refreshed;
     for (const waiter of [...state.uiWaiters]) waiter(refreshed);
@@ -161,7 +184,7 @@ describe('runTurn tool execution', () => {
       return { ok: true, time: '12:00' };
     });
     const events = [];
-    await runTurn({ text: 'restart the example', state: {}, hasHostControl: () => false,
+    await runTurn({ text: 'restart the example', state: {}, hasHostControl: () => false, turnId: 'turn-1',
       emit: (event, payload) => events.push({ event, payload }) });
 
     expect(mocks.dispatchTool.mock.calls.map(([name]) => name)).toEqual(['pm2_restart', 'time_now']);
@@ -172,7 +195,7 @@ describe('runTurn tool execution', () => {
       { ok: true, time: '12:00' },
     ]);
     expect(events).toContainEqual({ event: 'voice:error', payload: {
-      stage: 'tool', code: 'HOST_CONTROL_FORBIDDEN', message: 'Operator authority required',
+      stage: 'tool', code: 'HOST_CONTROL_FORBIDDEN', message: 'Operator authority required', turnId: 'turn-1',
     } });
     expect(events.filter(({ event }) => event === 'voice:tool')).toHaveLength(3);
   });
@@ -188,14 +211,14 @@ describe('runTurn tool execution', () => {
     const signal = new AbortController().signal;
     const emit = vi.fn();
 
-    await expect(runTurn({ text: 'What is on my calendar today?', state: {}, signal, emit }))
+    await expect(runTurn({ text: 'What is on my calendar today?', state: {}, signal, emit, turnId: 'turn-1' }))
       .rejects.toThrow('Model connection failed');
     expect(mocks.streamChat).toHaveBeenCalledTimes(2);
     expect(mocks.synthesize).toHaveBeenCalledExactlyOnceWith('First sentence.', { signal: expect.any(AbortSignal) });
     expect(mocks.synthesize.mock.calls[0][1].signal.aborted).toBe(true);
     expect(signal.aborted).toBe(false);
     expect(emit.mock.calls.filter(([event]) => event === 'voice:tts:cancel'))
-      .toEqual([['voice:tts:cancel', { reason: 'error' }]]);
+      .toEqual([['voice:tts:cancel', { reason: 'error', turnId: 'turn-1' }]]);
 
     // The synthesizer may finish after abort if it hasn't observed the signal yet.
     audio.resolve({ wav: Buffer.alloc(8), latencyMs: 7 });
@@ -223,11 +246,11 @@ describe('runTurn tool execution', () => {
     });
     const emit = vi.fn();
 
-    await expect(runTurn({ text: 'Check the example', state: {}, emit }))
+    const turnId = 'turn-1';
+    await expect(runTurn({ text: 'Check the example', state: {}, emit, turnId }))
       .resolves.toEqual({ transcript: 'Check the example', reply });
-    expect(emit).toHaveBeenCalledWith('voice:error', { stage: 'tts', message: 'Synthesis unavailable' });
+    expect(emit).toHaveBeenCalledWith('voice:error', { stage: 'tts', message: 'Synthesis unavailable', turnId });
     expect(emit).not.toHaveBeenCalledWith('voice:tts:audio', expect.objectContaining({ sentence: failingSentence }));
-    const [, { turnId }] = emit.mock.calls.find(([event]) => event === 'voice:transcript');
     expect(emit).toHaveBeenCalledWith('voice:llm:delta', { turnId, delta: reply });
     expect(emit).toHaveBeenCalledWith('voice:llm:done', expect.objectContaining({ text: reply }));
     expect(emit).toHaveBeenLastCalledWith('voice:idle', { turnId, reason: 'turn-complete' });
@@ -258,17 +281,17 @@ describe('runTurn dictation routing', () => {
       segments: [{ text: 'Earlier entry' }, segment], updatedAt: '2026-01-02T12:00:00Z' });
     const state = { dictation: { enabled: true, date: null } };
     const events = [];
-    const result = await runTurn({ text: '  Example journal entry  ', source: 'voice', state, hasHostControl: async () => true,
+    const result = await runTurn({ text: '  Example journal entry  ', source: 'voice', state, hasHostControl: async () => true, turnId: 'turn-1',
       emit: (event, payload) => events.push({ event, payload }) });
 
     expect(result).toEqual({ transcript: '  Example journal entry  ', reply: '' });
     expect(mocks.appendJournal).toHaveBeenCalledWith('2026-01-02', 'Example journal entry', { source: 'voice' });
     expect(state.dictation.date).toBe('2026-01-02');
-    expect(events).toContainEqual({ event: 'voice:dictation', payload: { enabled: true, date: '2026-01-02' } });
+    expect(events).toContainEqual({ event: 'voice:dictation', payload: { enabled: true, date: '2026-01-02', turnId: 'turn-1' } });
     expect(events).toContainEqual({ event: 'voice:dailyLog:appended', payload: {
-      date: '2026-01-02', text: 'Example journal entry', segment, segmentCount: 2, updatedAt: '2026-01-02T12:00:00Z',
+      date: '2026-01-02', text: 'Example journal entry', segment, segmentCount: 2, updatedAt: '2026-01-02T12:00:00Z', turnId: 'turn-1',
     } });
-    expect(events.at(-1)).toEqual({ event: 'voice:idle', payload: { reason: 'dictation-appended', turnId: expect.any(String) } });
+    expect(events.at(-1)).toEqual({ event: 'voice:idle', payload: { reason: 'dictation-appended', turnId: 'turn-1' } });
     expect(mocks.streamChat).not.toHaveBeenCalled();
     expect(mocks.synthesize).not.toHaveBeenCalled();
   });
@@ -300,14 +323,15 @@ describe('runTurn dictation routing', () => {
     mocks.transcribe.mockResolvedValue({ text: 'stop dictation', latencyMs: 3 });
     const state = { dictation: { enabled: true, date: '2026-01-01' } };
     const events = [];
-    await expect(runTurn({ audio: Buffer.alloc(8), mimeType: 'audio/wav', state,
+    await expect(runTurn({ audio: Buffer.alloc(8), mimeType: 'audio/wav', state, turnId: 'turn-1',
       emit: (event, payload) => events.push({ event, payload }) }))
       .resolves.toEqual({ transcript: 'stop dictation', reply: 'Dictation off.' });
     expect(state.dictation).toEqual({ enabled: false, date: null });
     expect(events.map(({ event }) => event)).toEqual([
       'voice:transcript', 'voice:dictation', 'voice:tts:audio', 'voice:llm:delta', 'voice:llm:done', 'voice:idle',
     ]);
-    expect(events[2].payload).toEqual({ sentence: 'Dictation off.', wav: Buffer.alloc(8), latencyMs: 7 });
+    expect(events[2].payload).toEqual({ sentence: 'Dictation off.', wav: Buffer.alloc(8), latencyMs: 7, turnId: 'turn-1' });
+    expect(events.every(({ payload }) => payload.turnId === 'turn-1')).toBe(true);
     expect(mocks.appendJournal).not.toHaveBeenCalled();
     expect(mocks.streamChat).not.toHaveBeenCalled();
   });
@@ -317,15 +341,16 @@ describe('runTurn dictation routing', () => {
     const emit = vi.fn();
     mocks.synthesize.mockRejectedValueOnce(new Error('Synthesis unavailable'));
 
-    await expect(runTurn({ text: 'stop dictation', source: 'voice', state, emit }))
+    const turnId = 'turn-1';
+    await expect(runTurn({ text: 'stop dictation', source: 'voice', state, emit, turnId }))
       .resolves.toEqual({ transcript: 'stop dictation', reply: 'Dictation off.' });
     expect(state.dictation).toEqual({ enabled: false, date: null });
     expect(emit.mock.calls.slice(1)).toEqual([
-      ['voice:dictation', { enabled: false }],
-      ['voice:error', { stage: 'tts', message: 'Synthesis unavailable' }],
-      ['voice:llm:delta', { delta: 'Dictation off.' }],
-      ['voice:llm:done', { text: 'Dictation off.' }],
-      ['voice:idle', { reason: 'turn-complete', turnId: expect.any(String) }],
+      ['voice:dictation', { enabled: false, turnId }],
+      ['voice:error', { stage: 'tts', message: 'Synthesis unavailable', turnId }],
+      ['voice:llm:delta', { delta: 'Dictation off.', turnId }],
+      ['voice:llm:done', { text: 'Dictation off.', turnId }],
+      ['voice:idle', { reason: 'turn-complete', turnId }],
     ]);
   });
 
@@ -400,17 +425,18 @@ describe('runTurn dictation routing', () => {
     await runTurn({
       text: 'change theme to blueprint day and minimize the transceiver',
       state,
+      turnId: 'turn-1',
       signal: new AbortController().signal,
       emit: (event, payload) => events.push({ event, payload }),
     });
 
     expect(events).toContainEqual({
       event: 'voice:theme',
-      payload: { themeId: 'blueprint-ops-day', family: 'blueprint', mode: 'day' },
+      payload: { themeId: 'blueprint-ops-day', family: 'blueprint', mode: 'day', turnId: 'turn-1' },
     });
     expect(events).toContainEqual({
       event: 'voice:transceiver',
-      payload: { action: 'minimize' },
+      payload: { action: 'minimize', turnId: 'turn-1' },
     });
     expect(state.uiWaiters).toBeUndefined();
   });

@@ -15,7 +15,7 @@ import { voiceLlmResidencyBadge } from './voiceLlmResidencyBadge';
  * `children` (the scope chips) under its heading.
  */
 export default function VoiceLlmQuickPicker({
-  provider = 'lmstudio',
+  provider,
   model = 'auto',
   onSaved,
   onSave,
@@ -29,7 +29,8 @@ export default function VoiceLlmQuickPicker({
   const [saving, setSaving] = useState(false);
 
   const saveLlm = async ({ provider: nextProvider, model: nextModel }) => {
-    if (saving) return;
+    // Before the saved config arrives there is no provider to show, so nothing may be saved over it.
+    if (saving || !provider) return;
     setSaving(true);
     try {
       const choice = { provider: nextProvider, model: nextModel };
@@ -84,7 +85,7 @@ export default function VoiceLlmQuickPicker({
         apiProviders={apiProviders}
         refreshing={refreshing}
         onRefreshModels={refreshModels}
-        disabled={saving}
+        disabled={saving || !provider}
         onChange={saveLlm}
         // The server already saved provider + model; reload so the new provider is listed.
         onSetupComplete={(next) => {
