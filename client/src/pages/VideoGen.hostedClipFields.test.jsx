@@ -33,3 +33,22 @@ it('offers a catalogued fal model’s lengths and submits the legacy field for a
   await waitFor(() => expect(state.generateVideo).toHaveBeenCalled());
   expect(state.generateVideo.mock.calls[0][0]).toMatchObject({ backend: 'fal', falModelId: 'example/custom-video', falDuration: '7' });
 });
+
+it('counts a capped fal model’s prompt and gates Generate on the same string the server checks', async () => {
+  const local = videoGenModel('local-model');
+  resetVideoGenMockState();
+  state.getVideoGenModelContext.mockResolvedValue(videoGenModelContext([local]));
+  state.getVideoGenStatus.mockResolvedValue(videoGenStatus([local], { falEnabled: true }));
+  state.generateVideo.mockResolvedValue({ jobId: 'job-1' });
+  await renderVideoGenPage();
+  fireEvent.click(await screen.findByRole('button', { name: 'fal.ai' }));
+  fireEvent.change(await screen.findByLabelText('fal.ai model'), { target: { value: 'fal-ai/minimax/hailuo-02/standard/text-to-video' } });
+
+  const field = screen.getByLabelText('Prompt');
+  fireEvent.change(field, { target: { value: 'x'.repeat(2001) } });
+  expect(await screen.findByText('2,001 / 2,000 characters')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Add to queue/ })).toBeDisabled();
+  fireEvent.change(field, { target: { value: 'x'.repeat(2000) } });
+  expect(await screen.findByText('2,000 / 2,000 characters')).toBeInTheDocument();
+  await findEnabledByRole('button', { name: /Add to queue/ });
+});

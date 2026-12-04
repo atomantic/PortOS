@@ -515,6 +515,11 @@ export const falPromptExpansionAddition = (mode) => (mode ? {
  * master soundtrack (Music Video) or silent-by-default clips; a caller asks for
  * provider audio explicitly.
  */
+/** The prompt fal receives: a fold-model's negative prompt rides along as an "Avoid:" clause. Both inputs are already trimmed. */
+export function falFoldedPrompt(model, text, avoid) {
+  return model?.negativePrompt === 'fold' && avoid ? `${text}\nAvoid: ${avoid}` : text;
+}
+
 export function buildFalVideoRequest({
   modelId, prompt = '', negativePrompt = '', seconds, audioSec, aspectRatio, width, height, resolution,
   imageUrl = null, videoUrl = null, endImageUrl = null, referenceImageUrls = [], audioUrl = null, referenceAudioUrls = [],
@@ -570,7 +575,7 @@ export function buildFalVideoRequest({
     if (model.prompt === 'required' && !text) throw refuse(`${model.label} needs a prompt`);
     // No native field: fold the negative prompt into the prompt as an "Avoid:"
     // clause — the same fallback grok.js uses for a provider without one.
-    const folded = model.negativePrompt === 'fold' && avoid ? `${text}\nAvoid: ${avoid}` : text;
+    const folded = falFoldedPrompt(model, text, avoid);
     // fal refuses an over-cap prompt only after the job is queued, so it is refused
     // here, before anything is paid for. It is never shortened (AGENTS.md, #11317).
     if (model.promptMaxChars && folded.length > model.promptMaxChars) {

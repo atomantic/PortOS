@@ -10,6 +10,8 @@ import { useMemo } from 'react';
 import { REACTOR_MAX_PROMPT_LENGTH } from '../lib/reactorVideoClip.js';
 import { videoGenEnqueuePolicy } from '../lib/videoGenEnqueuePolicy.js';
 import { styledVideoPrompt } from '../lib/buildVideoGenPayload.js';
+import { hostedVideoClipOptions } from '../lib/hostedVideoClipOptions.js';
+import { falFoldedPrompt } from '../lib/falVideoModels.js';
 import { peerModelRequiresInput } from '../lib/federatedMediaReadiness.js';
 
 /**
@@ -27,6 +29,7 @@ export function useVideoGenSubmitGates({
   const { sourceImageFile, sourceImageUpload, lastImageFile, lastImageUpload } = frames;
   const { runwayModel, runwaySpecial, runwayPerformance, runwayInputs } = runway;
   const { higgsfieldModel } = higgsfield;
+  const { falModel } = form.fal;
 
   // Conditioning the selected peer model cannot take. The server refuses a job
   // holding any of it (MEDIA_PROVIDER_INPUT_UNSUPPORTED) rather than silently
@@ -100,14 +103,19 @@ export function useVideoGenSubmitGates({
   // number the user can watch while writing.
   // Runway caps the prompt per model; the server refuses an over-cap prompt
   // with its count rather than shortening it.
-  const promptCap = isReactor ? REACTOR_MAX_PROMPT_LENGTH : isRunway ? runwayModel?.promptMaxChars ?? null : isHiggsfield ? higgsfieldModel.promptMax : null;
-  const promptCapLabel = isReactor ? 'Reactor' : isHiggsfield ? higgsfieldModel.label : 'Runway';
-  const submittedPromptLength = useMemo(
-    () => (promptCap != null
-      ? styledVideoPrompt(prompt, { negativePrompt, stylePreset, selectedUniverse }).length
-      : prompt.length),
-    [promptCap, prompt, negativePrompt, stylePreset, selectedUniverse],
-  );
+  // fal and Higgsfield caps come from the same catalog reading the server enforces.
+  const hostedBackend = isFal ? 'fal' : isRunway ? 'runway' : isHiggsfield ? 'higgsfield' : null;
+  const hostedModel = isFal ? falModel : isRunway ? runwayModel : isHiggsfield ? higgsfieldModel : null;
+  const hostedCap = hostedBackend && hostedModel ? hostedVideoClipOptions(hostedBackend, hostedModel.id, { mode })?.promptMaxChars ?? null : null;
+  const promptCap = isReactor ? REACTOR_MAX_PROMPT_LENGTH : hostedCap;
+  const promptCapLabel = isReactor ? 'Reactor' : hostedModel?.label ?? 'Runway';
+  const submittedPromptLength = useMemo(() => {
+    if (promptCap == null) return prompt.length;
+    const styled = styledVideoPrompt(prompt, { negativePrompt, stylePreset, selectedUniverse });
+    // fal's submission carries no negativePrompt field, so nothing is folded client-side; the
+    // server's fold applies the same function to whatever it is sent.
+    return (isFal ? falFoldedPrompt(falModel, styled.trim(), '') : styled).length;
+  }, [promptCap, prompt, negativePrompt, stylePreset, selectedUniverse, isFal, falModel]);
   const promptOverLimit = !runwayPerformance && promptCap != null && submittedPromptLength > promptCap;
 
   // Budget the AI enhancer writes inside. It's the backend cap MINUS the style

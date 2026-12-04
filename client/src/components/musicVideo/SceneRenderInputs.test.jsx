@@ -135,6 +135,16 @@ describe('music-driven shot on a reference model', () => {
   });
 });
 
+describe('SceneRenderInputs prompt cap', () => {
+  it('counts a Higgsfield shot against its model cap, and shows nothing for Google', () => {
+    const request = shotCardRenderRequest({ scene: scene({ prompt: 'x'.repeat(2600) }), settings: { backend: 'higgsfield', higgsfieldModelId: 'kling-video/v3.0/pro' } });
+    expect(request.maxChars).toBe(2500);
+    render(<SceneRenderInputs id="card" request={request} onChange={vi.fn()} />);
+    expect(screen.getByText(/2,600/)).toBeTruthy();
+    expect(shotCardRenderRequest({ scene: scene(), settings: { backend: 'google' } }).maxChars).toBeNull();
+  });
+});
+
 describe('SceneRenderInputs', () => {
   it('shows the exact prompt and reports a toggle', () => {
     const onChange = vi.fn();

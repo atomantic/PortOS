@@ -1,5 +1,6 @@
 import { getHiggsfieldVideoModel, HIGGSFIELD_DEFAULT_VIDEO_MODEL } from '../../../../server/lib/higgsfieldVideoModels.js';
 import { falHearsAudioReference, falPromptExpansionAddition, falPromptExpansionMode, getFalVideoModel } from '../../lib/falVideoModels.js';
+import { hostedVideoClipOptions } from '../../lib/hostedVideoClipOptions.js';
 import { falSceneTake, runwaySceneTake } from '../../lib/musicVideoShotTiming.js';
 import { sceneActiveEndImageId } from '../../../../server/lib/musicVideo/musicVideoEndFrame.js';
 import { getRunwayVideoModel } from '../../lib/runwayVideoModels.js';
@@ -14,6 +15,12 @@ import SentPromptPanel from '../media/SentPromptPanel';
 import ModelInputPreview from '../media/ModelInputPreview';
 import useModelInputPreview from '../../hooks/useModelInputPreview.js';
 import { previewVideoPrompt } from '../../services/apiImageVideo.js';
+
+// The shot's provider+model cap: fal, Runway and Higgsfield publish one; Google and the rest do not.
+function hostedPromptMaxChars(settings, falModel, runwayModel) {
+  const modelId = { fal: falModel?.id, runway: runwayModel?.id, higgsfield: settings.higgsfieldModelId || HIGGSFIELD_DEFAULT_VIDEO_MODEL }[settings.backend];
+  return modelId ? hostedVideoClipOptions(settings.backend, modelId)?.promptMaxChars ?? null : null;
+}
 
 const clock = (sec) => {
   const whole = Math.max(0, sec || 0);
@@ -113,7 +120,7 @@ export function shotCardRenderRequest({
     prompt,
     promptAdditions,
     promptUsed: falModel?.prompt !== 'none',
-    maxChars: falModel?.promptMaxChars ?? runwayModel?.promptMaxChars ?? null,
+    maxChars: hostedPromptMaxChars(settings, falModel, runwayModel),
     endFrame,
     songAudio,
     wholeLine,

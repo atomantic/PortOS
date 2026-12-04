@@ -10,7 +10,7 @@ function clipOptions(model, rule, resolutions, defaultResolution = null, hasAudi
   const lengths = durationLengths(rule);
   const defaultSec = rule?.defaultSec ?? null;
   return {
-    model, lengths, defaultSec, resolutions, defaultResolution, hasAudioSwitch,
+    model, promptMaxChars: model.promptMaxChars ?? model.promptMax ?? null, lengths, defaultSec, resolutions, defaultResolution, hasAudioSwitch,
     coerceSeconds: (seconds) => coverOrLongest(rule, seconds),
     resolveResolution: (requested) => matchResolution(resolutions, defaultResolution, requested),
   };
