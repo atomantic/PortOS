@@ -24,6 +24,9 @@ const MUXED_BYTES = 'the-muxed-episode';
 let cdProject;
 const updateProjectCalls = [];
 const addCollectionItemMock = vi.fn();
+const createTimelineProjectMock = vi.fn();
+const getTimelineProjectMock = vi.fn();
+let renderJobStatus = { status: 'running' };
 let issue;
 let ffmpegWritesOutput = false;
 
@@ -45,11 +48,11 @@ vi.mock('./orchestrator.js', () => ({
 }));
 
 vi.mock('../videoTimeline/local.js', () => ({
-  createProject: async () => ({ id: 'timeline-1' }),
+  createProject: (...a) => createTimelineProjectMock(...a),
   updateProject: async () => {},
   renderProject: async () => ({ jobId: FINAL_ENTRY.id }),
-  getProject: async () => null,
-  getRenderJobStatus: () => ({ status: 'running' }),
+  getProject: (...a) => getTimelineProjectMock(...a),
+  getRenderJobStatus: () => renderJobStatus,
 }));
 
 vi.mock('../videoGen/history.js', () => ({ loadHistory: async () => [FINAL_ENTRY] }));
@@ -105,6 +108,11 @@ beforeEach(async () => {
   updateProjectCalls.length = 0;
   addCollectionItemMock.mockReset();
   addCollectionItemMock.mockResolvedValue(undefined);
+  createTimelineProjectMock.mockReset();
+  createTimelineProjectMock.mockResolvedValue({ id: 'timeline-1' });
+  getTimelineProjectMock.mockReset();
+  getTimelineProjectMock.mockResolvedValue(null);
+  renderJobStatus = { status: 'running' };
   ffmpegWritesOutput = false;
   cdProject = {
     id: 'cd-1',
@@ -176,4 +184,40 @@ it('keeps the recorded video and final-cut settlement behind an active backup cu
   expect(cdProject).toMatchObject({ finalVideoId: FINAL_ENTRY.id, status: 'complete' });
   expect(await readFile(join(VIDEOS_DIR, FINAL_ENTRY.filename), 'utf8')).toBe(MUXED_BYTES);
   expect(await readdir(VIDEOS_DIR)).toEqual([FINAL_ENTRY.filename]);
+});
+
+describe('runStitch — timeline reuse, failure handling, and audio modes', () => {
+  it('reuses an existing persisted timeline project without creating a duplicate', async () => {
+    cdProject.timelineProjectId = 'timeline-existing';
+    getTimelineProjectMock.mockResolvedValueOnce({ id: 'timeline-existing' });
+    ffmpegWritesOutput = true;
+
+    await runStitch('cd-1');
+
+    expect(getTimelineProjectMock).toHaveBeenCalledWith('timeline-existing');
+    expect(createTimelineProjectMock).not.toHaveBeenCalled();
+    expect(updateProjectCalls.some(patch => 'timelineProjectId' in patch)).toBe(false);
+    expect(updateProjectCalls.at(-1)).toMatchObject({ finalVideoId: FINAL_ENTRY.id, status: 'complete' });
+  });
+
+  it('fast-fails the stitch when the timeline render reports an error', async () => {
+    renderJobStatus = { status: 'error', error: 'encoder crashed' };
+
+    await runStitch('cd-1');
+
+    expect(updateProjectCalls.at(-1)).toEqual({ status: 'failed', failureReason: 'encoder crashed' });
+    expect(addCollectionItemMock).not.toHaveBeenCalled();
+  });
+
+  it('preserves clip audio untouched in per-clip mode with no VO lines and in generated mode with no rendered cues', async () => {
+    issue = { stages: { audio: { audioMode: 'per-clip', lines: [], music: { trackFilename: 'stale.wav' } } } };
+    await runStitch('cd-1');
+    expect(updateProjectCalls.at(-1)).toMatchObject({ finalVideoId: FINAL_ENTRY.id, status: 'complete' });
+    expect(await readFile(join(VIDEOS_DIR, FINAL_ENTRY.filename), 'utf8')).toBe(EPISODE_BYTES);
+
+    issue = { stages: { audio: { audioMode: 'generated', cues: [{ id: 'c1' }], lines: [] } } };
+    await runStitch('cd-1');
+    expect(updateProjectCalls.at(-1)).toMatchObject({ finalVideoId: FINAL_ENTRY.id, status: 'complete' });
+    expect(await readFile(join(VIDEOS_DIR, FINAL_ENTRY.filename), 'utf8')).toBe(EPISODE_BYTES);
+  });
 });
