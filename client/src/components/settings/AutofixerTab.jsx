@@ -12,10 +12,19 @@ const readForm = (settings) => ({
   providerId: settings.autofixer?.providerId || '',
   model: settings.autofixer?.model || '',
 });
-// An unset provider stays unset: the picker shows the Claude Code default without pinning it.
-const writeForm = ({ autoPromote, verifyCommand, providerId, model }) => ({
-  autofixer: { autoPromote, verifyCommand, ...(providerId ? { providerId, model } : {}) },
-});
+// Only what the user changed is sent, so a stale tab cannot put back a toggle another tab turned off.
+// Provider and model travel together, and an unset provider stays unset (the picker shows the Claude
+// Code default without pinning it).
+const writeForm = (values, saved) => {
+  const autofixer = {};
+  if (values.autoPromote !== saved.autoPromote) autofixer.autoPromote = values.autoPromote;
+  if (values.verifyCommand !== saved.verifyCommand) autofixer.verifyCommand = values.verifyCommand;
+  if (values.providerId && (values.providerId !== saved.providerId || values.model !== saved.model)) {
+    autofixer.providerId = values.providerId;
+    autofixer.model = values.model;
+  }
+  return { autofixer };
+};
 
 /**
  * Settings tab for the PortOS Autofixer — picks which configured CLI provider

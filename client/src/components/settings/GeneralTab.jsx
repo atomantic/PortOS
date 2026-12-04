@@ -56,16 +56,17 @@ export function GeneralTab() {
   // Timezone and location save independently (`fields` moves one section's values to the saved
   // snapshot), so an unsaved edit in the other section stays dirty. A failed read keeps the form
   // unsaveable rather than showing an empty baseline.
-  const { values, saved, set, state, loadError, retry, save, isSaving, saveError, saveErrorScope, discard, guard: routeGuard } = useSettingsSlice({
+  const { values, saved, set, state, loadError, retry, save, isSaving, saveErrorFor, clearSaveError, discard, guard: routeGuard } = useSettingsSlice({
     read: readForm,
     guardUnsaved: true,
   });
   const { timezone, lat, lon } = values;
-  const setTimezone = (value) => set('timezone', value);
-  const setLat = (value) => set('lat', value);
-  const setLon = (value) => set('lon', value);
-  const timezoneError = saveErrorScope === 'timezone' ? saveError : '';
-  const locationError = saveErrorScope === 'location' ? saveError : '';
+  // Editing a rejected input retires that section's error.
+  const setTimezone = (value) => { set('timezone', value); clearSaveError('timezone'); };
+  const setLat = (value) => { set('lat', value); clearSaveError('location'); };
+  const setLon = (value) => { set('lon', value); clearSaveError('location'); };
+  const timezoneError = saveErrorFor('timezone');
+  const locationError = saveErrorFor('location');
   const detectedTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const allTimezones = useMemo(() => Intl.supportedValuesOf?.('timeZone') ?? [], []);
   const timezoneDirty = timezone !== saved.timezone;

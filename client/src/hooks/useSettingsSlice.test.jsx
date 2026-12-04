@@ -122,8 +122,8 @@ describe('useSettingsSlice', () => {
     act(() => result.current.set('name', ''));
     await act(async () => { await result.current.save({ scope: 'widget' }); });
     expect(updateSettings).not.toHaveBeenCalled();
-    expect(result.current.saveError).toBe('Name is required.');
-    expect(result.current.saveErrorScope).toBe('widget');
+    expect(result.current.saveErrorFor('widget')).toBe('Name is required.');
+    expect(result.current.saveError).toBeNull();
     expect(result.current.isDirty).toBe(true);
     expect(toast.error).toHaveBeenCalledWith('Name is required.');
   });
@@ -200,5 +200,36 @@ describe('useSettingsSlice', () => {
     act(() => { result.current.set('one', 'x'); result.current.set('two', 'y'); });
     act(() => result.current.discard(['one']));
     expect(result.current.values).toEqual({ one: '1', two: 'y' });
+  });
+
+  it('keeps each scope\'s failure apart and lets an edit retire only its own', async () => {
+    getSettings.mockResolvedValue({});
+    updateSettings.mockRejectedValue(new Error('rejected'));
+    const { result } = render({ read: () => ({ one: '1', two: '2' }) });
+    await waitFor(() => expect(result.current.state).toBe('ready'));
+    await act(async () => {
+      await result.current.save({ scope: 'one', patch: { one: 1 } });
+      await result.current.save({ scope: 'two', patch: { two: 2 } });
+    });
+    expect(result.current.saveErrorFor('one')).toBe('rejected');
+    expect(result.current.saveErrorFor('two')).toBe('rejected');
+    act(() => result.current.clearSaveError('one'));
+    expect(result.current.saveErrorFor('one')).toBeNull();
+    expect(result.current.saveErrorFor('two')).toBe('rejected');
+    // A retry clears its own scope's stale failure before the request settles.
+    updateSettings.mockResolvedValue({});
+    await act(async () => { await result.current.save({ scope: 'two', patch: { two: 2 } }); });
+    expect(result.current.saveErrorFor('two')).toBeNull();
+  });
+
+  it('hands write the saved snapshot so a patch can carry only what changed', async () => {
+    getSettings.mockResolvedValue({ widget: { name: 'a' } });
+    updateSettings.mockResolvedValue({});
+    const diffWrite = vi.fn((values, saved) => (values.name === saved.name ? {} : { widget: { name: values.name } }));
+    const { result } = render({ write: diffWrite });
+    await waitFor(() => expect(result.current.state).toBe('ready'));
+    act(() => result.current.set('name', 'b'));
+    await act(async () => { await result.current.save(); });
+    expect(diffWrite).toHaveBeenCalledWith({ name: 'b' }, { name: 'a' });
   });
 });

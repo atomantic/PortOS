@@ -68,7 +68,7 @@ describe('Autofixer promotion settings', () => {
     expect(updateSettings).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Save Autofixer settings'));
     await waitFor(() => expect(updateSettings).toHaveBeenCalledWith(
-      { autofixer: { autoPromote: false, verifyCommand: '', providerId: 'codex', model: 'gpt-x' } },
+      { autofixer: { providerId: 'codex', model: 'gpt-x' } },
       { silent: true },
     ));
   });
@@ -81,7 +81,7 @@ describe('Autofixer promotion settings', () => {
     fireEvent.change(screen.getByLabelText('Verify command'), { target: { value: 'npm test' } });
     fireEvent.click(screen.getByText('Save Autofixer settings'));
     await waitFor(() => expect(updateSettings).toHaveBeenCalledWith(
-      { autofixer: { autoPromote: false, verifyCommand: 'npm test' } },
+      { autofixer: { verifyCommand: 'npm test' } },
       { silent: true },
     ));
   });

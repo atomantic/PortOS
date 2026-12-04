@@ -16,12 +16,13 @@ import useSettingsForm from './useSettingsForm.js';
 import useUnsavedChangesGuard from './useUnsavedChangesGuard.js';
 
 const pick = (object, keys) => Object.fromEntries(keys.map((key) => [key, object?.[key]]));
+const without = (object, key) => Object.fromEntries(Object.entries(object).filter(([name]) => name !== key));
 const asError = (err) => (err instanceof Error ? err : new Error('Request failed'));
 const fetchSettings = () => getSettings({ silent: true });
 
 /**
  * Options (callbacks may be inline; the latest render's are used):
- * - `read(raw)` / `write(values)`: see above. `write` may be omitted when every `save` passes its own
+ * - `read(raw)` / `write(values, saved)`: see above; `saved` is the snapshot, for a patch of only what changed. `write` may be omitted when every `save` passes its own
  *   `patch`, and may throw to refuse a save (validation): the message becomes `saveError` and a toast,
  *   and the form stays dirty.
  * - `slicePath`: save through the atomic slice PATCH (`patchSettingsSlice(slicePath, write(values))`)
@@ -43,7 +44,8 @@ const fetchSettings = () => getSettings({ silent: true });
  * flight (saves in different scopes may overlap: `saving` is true for any, `isSaving(scope)` for one).
  * `fields` limits which values join the saved snapshot (a tab whose sections save separately); `patch`
  * (an object, or a function of the values that may throw like `write`) replaces `write(values)`;
- * `scope` is echoed as `saveErrorScope` so a section can show only its own error; `successMessage`,
+ * `scope` keys the failure so a section reads only its own (`saveErrorFor(scope)`, retired by
+ * `clearSaveError(scope)`; `saveError` is the unscoped one); `successMessage`,
  * `failureLabel` and `normalize` override the hook-level options for this save. `discard(fields?)`
  * returns the form, or just those fields, to the saved snapshot.
  */
@@ -57,9 +59,9 @@ export default function useSettingsSlice({
   const [state, setState] = useState('loading');
   const [loadError, setLoadError] = useState(null);
   const [attempt, setAttempt] = useState(0);
-  // Scopes with a save in flight, and the latest failure with the scope it belongs to.
+  // Scopes with a save in flight, and each scope's unresolved failure message (the unscoped save is `''`).
   const [savingScopes, setSavingScopes] = useState([]);
-  const [failure, setFailure] = useState(null);
+  const [failures, setFailures] = useState({});
 
   // Latest-render snapshot so callbacks stay stable and `save` sees the current form, never a closure.
   const latest = useRef({});
@@ -94,16 +96,16 @@ export default function useSettingsSlice({
     setAttempt((n) => n + 1);
   }, []);
 
-  const save = useCallback(async ({ patch, fields, scope = null, successMessage: successOverride, failureLabel, normalize } = {}) => {
+  const save = useCallback(async ({ patch, fields, scope = '', successMessage: successOverride, failureLabel, normalize } = {}) => {
     const current = latest.current;
     if (current.state !== 'ready' || inFlight.current.has(scope)) return false;
     const submitted = current.values;
     // A ref, not state, so two clicks in one tick cannot both pass the check above.
     inFlight.current.add(scope);
     setSavingScopes([...inFlight.current]);
-    setFailure((previous) => (previous?.scope === scope ? null : previous));
+    setFailures((previous) => without(previous, scope));
     const fail = (err, text) => {
-      setFailure({ message: err?.message || 'Failed to save settings', scope });
+      setFailures((previous) => ({ ...previous, [scope]: err?.message || 'Failed to save settings' }));
       toast.error(text);
       return false;
     };
@@ -113,7 +115,7 @@ export default function useSettingsSlice({
     };
     let body;
     try {
-      body = typeof patch === 'function' ? patch(submitted) : (patch ?? current.write(submitted));
+      body = typeof patch === 'function' ? patch(submitted, current.saved) : (patch ?? current.write(submitted, current.saved));
     } catch (err) {
       // A refusal from `write`, not a request failure: its own text is the whole message.
       release();
@@ -146,12 +148,13 @@ export default function useSettingsSlice({
   const guard = useUnsavedChangesGuard(guardUnsaved && isDirty);
 
   const saving = savingScopes.length > 0;
-  const isSaving = useCallback((scope) => savingScopes.includes(scope), [savingScopes]);
-  const saveError = failure?.message ?? null;
-  const saveErrorScope = failure?.scope ?? null;
+  const isSaving = useCallback((scope = '') => savingScopes.includes(scope), [savingScopes]);
+  const saveErrorFor = useCallback((scope = '') => failures[scope] ?? null, [failures]);
+  // Editing the rejected input retires its error; the next save would replace it anyway.
+  const clearSaveError = useCallback((scope = '') => setFailures((previous) => without(previous, scope)), []);
 
   return useMemo(() => ({
-    values, saved, isDirty, set, state, loadError, retry, save, saving, isSaving, saveError, saveErrorScope,
+    values, saved, isDirty, set, state, loadError, retry, save, saving, isSaving, saveError: saveErrorFor(), saveErrorFor, clearSaveError,
     discard, guard, markFieldsSaved,
-  }), [values, saved, isDirty, set, state, loadError, retry, save, saving, isSaving, saveError, saveErrorScope, discard, guard, markFieldsSaved]);
+  }), [values, saved, isDirty, set, state, loadError, retry, save, saving, isSaving, saveErrorFor, clearSaveError, discard, guard, markFieldsSaved]);
 }
