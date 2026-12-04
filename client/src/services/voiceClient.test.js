@@ -261,6 +261,11 @@ describe('voice playback cancellation', () => {
     voiceClient.interrupt();
     emitTtsAudio('legacy frame after barge-in');
     expect(audio.decodeCalls).toBe(1);
+
+    // A server older still sends its transcript without an id; it opens the turn too.
+    trigger('voice:transcript', { text: 'untagged request' });
+    emitTtsAudio('reply to the untagged transcript');
+    await vi.waitFor(() => expect(audio.decodeCalls).toBe(2));
   });
 
   it.each([

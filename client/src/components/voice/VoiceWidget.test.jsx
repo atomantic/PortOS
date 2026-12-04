@@ -735,6 +735,26 @@ describe('VoiceWidget async lifecycle', () => {
     expect(voiceClientMock.sendText).toHaveBeenCalledWith('newer question');
   });
 
+  it('drops a pending typed fast-path lookup once a hands-free utterance is submitted', async () => {
+    mocks.getVoiceConfig.mockResolvedValue({ ...ENABLED_CONFIG, llm: { fastPath: { enabled: true } } });
+    let resolveTyped;
+    mocks.resolveTurn.mockReturnValueOnce(new Promise((r) => { resolveTyped = r; }));
+    const ui = within(await renderWidget());
+    fireEvent.click(ui.getByRole('button', { name: 'Start hands-free listening' }));
+    await settle();
+    const [{ onSubmit }] = mocks.startContinuous.mock.calls.at(-1);
+
+    fireEvent.change(ui.getByLabelText('Message to the voice assistant'), { target: { value: 'typed question' } });
+    fireEvent.click(ui.getByRole('button', { name: 'Send text' }));
+    await settle();
+    act(() => onSubmit({ submitted: true, peak: 0.5 }));
+
+    await act(async () => { resolveTyped({ tier: 'nano', reply: 'stale fast reply' }); });
+    expect(mocks.speakSynthesized).not.toHaveBeenCalled();
+    expect(mocks.interrupt).not.toHaveBeenCalled();
+    expect(voiceClientMock.sendText).not.toHaveBeenCalled();
+  });
+
   it('shows a failed turn\'s error when the server names a turn the widget has not seen yet', async () => {
     const widget = await renderWidget();
     const ui = within(widget);

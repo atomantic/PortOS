@@ -442,6 +442,9 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
             setStage('handsfree');
             return;
           }
+          // The submitted utterance is the user's newest turn (voiceContinuousVad
+          // already named it), so a typed fast-path lookup still pending is stale.
+          turnGenerationRef.current += 1;
           warnIfQuiet(peak);
         },
       }).catch((err) => {

@@ -375,6 +375,16 @@ describe('voice:text turn recovery', () => {
     else expect(turnId).toMatch(/^[0-9a-f]{8}$/);
   });
 
+  it('tags a refused text request\'s error with its turn id', async () => {
+    const socket = makeFakeSocket();
+    registerVoiceHandlers(socket);
+    await socket.fire('voice:text', { text: 'x'.repeat(4001), turnId: 'c-too-long' });
+    expect(runTurn).not.toHaveBeenCalled();
+    expect(socket.emitted).toContainEqual({
+      event: 'voice:error', payload: { turnId: 'c-too-long', stage: 'text', message: 'text too long (4001 > 4000 chars)' },
+    });
+  });
+
   it('sanitizes UI index elements to bounded DOM-index fields', async () => {
     const socket = makeFakeSocket();
     registerVoiceHandlers(socket);
@@ -1421,6 +1431,18 @@ describe('realtime speech-to-speech voice call', () => {
 
     expect(runTurn).not.toHaveBeenCalled();
     expect(socket.emitted).toContainEqual({ event: 'voice:idle', payload: { reason: 'realtime-active' } });
+  });
+
+  it('tags a refused request\'s idle and error with the turn id the browser named it', async () => {
+    openRealtimeCall.mockResolvedValue(makeSession());
+    const socket = makeLocalSocket();
+    registerVoiceHandlers(socket);
+    await socket.fire('voice:realtime:start');
+
+    await socket.fire('voice:text', { text: 'what time is it', turnId: 'c-refused' });
+
+    expect(socket.emitted).toContainEqual({ event: 'voice:idle', payload: { turnId: 'c-refused', reason: 'realtime-active' } });
+    expect(socket.emitted).toContainEqual({ event: 'voice:error', payload: expect.objectContaining({ turnId: 'c-refused', code: 'REALTIME_ACTIVE' }) });
   });
 
   it.each([

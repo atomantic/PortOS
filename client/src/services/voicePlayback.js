@@ -6,7 +6,7 @@ import { subscribeVisibility } from '../hooks/useVisibilityEvent.js';
 import { getVoiceAudioContext, resumeVoiceContext } from './voiceAudioContext.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage.js';
 import { markVoiceTiming } from './voiceTimingDebug.js';
-import { beginClientVoiceTurn, claimVoiceTurnEvent, getVoiceTurn } from './voiceTurn.js';
+import { beginClientVoiceTurn, beginUntaggedServerVoiceTurn, claimVoiceTurnEvent, getVoiceTurn } from './voiceTurn.js';
 import { ECHO_WINDOW_MS, MIN_TOKENS_FOR_ECHO_CHECK, MIN_SHARED_TRIGRAMS, tokenize, trigramsOf } from '../../../server/lib/voiceEcho.js';
 
 let outputGain = null;
@@ -567,9 +567,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 }
 
 // A turn's transcript is its first event, so it names the turn even when the
-// widget is not listening. An older server's audio frames carry no id and play
-// as part of the turn named here.
-socket.on('voice:transcript', (data) => { claimVoiceTurnEvent(data?.turnId); });
+// widget is not listening. This listener is registered before the widget's, so
+// the widget sees the turn it opened. An older server's transcript and audio
+// frames carry no id: its transcript still opens the turn its frames play in.
+socket.on('voice:transcript', (data) => {
+  if (data?.turnId) claimVoiceTurnEvent(data.turnId);
+  else beginUntaggedServerVoiceTurn();
+});
 
 const playPreviewAudio = (arrayBuffer) => enqueuePlay(arrayBuffer);
 

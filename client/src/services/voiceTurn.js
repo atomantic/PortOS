@@ -61,6 +61,13 @@ export const submitClientVoiceTurn = () => {
   return currentTurn.turnId;
 };
 
+/** An older server's transcript carries no id: it still starts the turn its untagged events belong to. */
+export const beginUntaggedServerVoiceTurn = () => {
+  retire(currentTurn?.turnId);
+  currentTurn = { turnId: null, startedBy: 'server' };
+  return currentTurn;
+};
+
 /**
  * Match a server event's `turnId` to the current turn. A new id becomes the
  * current turn. Returns the current record when the event belongs to it, or

@@ -22,8 +22,10 @@ const MAX_TEXT_LEN = 4000;
 // The browser names the turns it submits so it can retire one before any of its
 // events arrive. The id lands in logs and events, so only a short token is kept.
 const CLIENT_TURN_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const requestedTurnId = (payload) => (
-  typeof payload?.turnId === 'string' && CLIENT_TURN_ID_RE.test(payload.turnId) ? payload.turnId : undefined
+// `{ turnId }` for a valid requested id, else `{}`: spread into the request's
+// own refusals so the browser can tell a stale refusal from the current one.
+const requestedTurn = (payload) => (
+  typeof payload?.turnId === 'string' && CLIENT_TURN_ID_RE.test(payload.turnId) ? { turnId: payload.turnId } : {}
 );
 
 export const createTurnHandlers = (socket, { isRealtimeActive }) => {
@@ -105,64 +107,66 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
 
   // A realtime call owns the conversation: drop regular pipeline turns while
   // the realtime call is live or starting so both voices don't answer at once.
-  const realtimeOwnsTurn = (stage) => {
+  const realtimeOwnsTurn = (stage, turn) => {
     if (!isRealtimeActive()) return false;
-    socket.emit('voice:idle', { reason: 'realtime-active' });
-    socket.emit('voice:error', { stage, code: 'REALTIME_ACTIVE', message: 'A realtime call is live. Hang up the realtime call to use the regular voice.' });
+    socket.emit('voice:idle', { ...turn, reason: 'realtime-active' });
+    socket.emit('voice:error', { ...turn, stage, code: 'REALTIME_ACTIVE', message: 'A realtime call is live. Hang up the realtime call to use the regular voice.' });
     return true;
   };
 
   // Gate voice:turn / voice:text on the Settings voice.enabled toggle so
   // disabled clients can't run the LLM/TTS pipeline either.
-  const ensureEnabled = async (stage) => {
+  const ensureEnabled = async (stage, turn = {}) => {
     const cfg = await getVoiceConfig();
     if (cfg.enabled) return true;
-    socket.emit('voice:error', { stage, message: 'voice mode disabled' });
+    socket.emit('voice:error', { ...turn, stage, message: 'voice mode disabled' });
     return false;
   };
 
   const onTurn = async (payload = {}) => {
-    if (!(await ensureEnabled('turn'))) return;
-    if (realtimeOwnsTurn('turn')) return;
+    const turn = requestedTurn(payload);
+    if (!(await ensureEnabled('turn', turn))) return;
+    if (realtimeOwnsTurn('turn', turn)) return;
     const { audio, mimeType: rawMime } = payload && typeof payload === 'object' ? payload : {};
     if (!audio) {
-      socket.emit('voice:error', { stage: 'turn', message: 'audio is required' });
+      socket.emit('voice:error', { ...turn, stage: 'turn', message: 'audio is required' });
       return;
     }
     const size = audioByteLength(audio);
     if (!size) {
-      socket.emit('voice:error', { stage: 'turn', message: 'audio is empty or unrecognized' });
+      socket.emit('voice:error', { ...turn, stage: 'turn', message: 'audio is empty or unrecognized' });
       return;
     }
     if (size > MAX_AUDIO_BYTES) {
-      socket.emit('voice:error', { stage: 'turn', message: `audio too large (${size} > ${MAX_AUDIO_BYTES} bytes)` });
+      socket.emit('voice:error', { ...turn, stage: 'turn', message: `audio too large (${size} > ${MAX_AUDIO_BYTES} bytes)` });
       return;
     }
     // Normalize mimeType — reject anything that isn't a plain string to keep
     // downstream HTTP multipart stable.
     const mimeType = typeof rawMime === 'string' && rawMime.length <= 64 ? rawMime : 'audio/wav';
-    await runTurnWithState({ audio: audioBuffer(audio), mimeType, errorStage: 'turn', clientTurnId: requestedTurnId(payload) });
+    await runTurnWithState({ audio: audioBuffer(audio), mimeType, errorStage: 'turn', clientTurnId: turn.turnId });
   };
 
   const onText = async (payload = {}) => {
-    if (!(await ensureEnabled('text'))) return;
-    if (realtimeOwnsTurn('text')) return;
+    const turn = requestedTurn(payload);
+    if (!(await ensureEnabled('text', turn))) return;
+    if (realtimeOwnsTurn('text', turn)) return;
     const raw = payload?.text;
     if (typeof raw !== 'string' && typeof raw !== 'number') {
-      socket.emit('voice:error', { stage: 'text', message: 'text is required' });
+      socket.emit('voice:error', { ...turn, stage: 'text', message: 'text is required' });
       return;
     }
     const text = String(raw).trim();
     if (!text) {
-      socket.emit('voice:error', { stage: 'text', message: 'text is required' });
+      socket.emit('voice:error', { ...turn, stage: 'text', message: 'text is required' });
       return;
     }
     if (text.length > MAX_TEXT_LEN) {
-      socket.emit('voice:error', { stage: 'text', message: `text too long (${text.length} > ${MAX_TEXT_LEN} chars)` });
+      socket.emit('voice:error', { ...turn, stage: 'text', message: `text too long (${text.length} > ${MAX_TEXT_LEN} chars)` });
       return;
     }
     const source = payload?.source === 'voice' || payload?.source === 'text' ? payload.source : undefined;
-    await runTurnWithState({ text, source, errorStage: 'text', clientTurnId: requestedTurnId(payload) });
+    await runTurnWithState({ text, source, errorStage: 'text', clientTurnId: turn.turnId });
   };
 
   const onInterrupt = () => {
