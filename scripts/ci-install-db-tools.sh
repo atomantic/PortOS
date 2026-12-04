@@ -17,7 +17,7 @@ set -euo pipefail
 
 INCLUDE_POSTGRES="${INCLUDE_POSTGRES-true}"
 ROOT="${APT_ROOT:-}"
-PRIMARY_BUDGET="${APT_PRIMARY_BUDGET_SECONDS:-45}"
+PRIMARY_BUDGET="${APT_PRIMARY_BUDGET_SECONDS:-15}"
 TOTAL_BUDGET="${APT_TOTAL_BUDGET_SECONDS:-390}"
 # The HTTP archive can trickle while the same index is reachable over HTTPS.
 OFFICIAL_ARCHIVE='https://archive.ubuntu.com/ubuntu/'

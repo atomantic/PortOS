@@ -11,6 +11,7 @@ describe('checkout-owned server Vite caches with shared dependencies', () => {
   it('keeps CI artifact-cache restores pointed at the owned test cache roots', () => {
     const jobs = readCiJobs();
     const shardSuffix = '-${{ matrix.shard }}of${{ strategy.job-total }}';
+    const browserShardSuffix = '-${{ matrix.shard }}of${{ needs.impact.outputs.browser_shard_count }}';
     const serverKey = "vitest-server-${{ runner.os }}-${{ hashFiles('server/package-lock.json') }}-${{ hashFiles('server/vitest.config.js', 'server/vitest.config.db.js', 'scripts/vitestCiPool.js') }}";
     const fallbacks = [
       "vitest-server-${{ runner.os }}-${{ hashFiles('server/package-lock.json') }}-",
@@ -18,7 +19,7 @@ describe('checkout-owned server Vite caches with shared dependencies', () => {
     ];
     for (const prefix of fallbacks) expect(serverKey.startsWith(prefix)).toBe(true);
     for (const [id, suffix] of [
-      ['server', shardSuffix], ['database', ''], ['browser', `-browser${shardSuffix}`],
+      ['server', shardSuffix], ['database', ''], ['browser', `-browser${browserShardSuffix}`],
       ['windows-server', '-1of1'], ['macos-native', '-macos-native'],
     ]) {
       const caches = vitestCacheSteps(jobs[id]);

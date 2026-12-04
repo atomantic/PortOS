@@ -183,15 +183,18 @@ export function emitGitHubPlan(plan, { gatedBaseSha } = {}) {
   writeStepOutput('plan', JSON.stringify(output));
   // Separate outputs because `strategy.matrix` needs a bare JSON array: each
   // leaf job's matrix is `fromJSON(needs.impact.outputs.<suite>_shards)`.
+  const browserShardCount = plan.browserShardCount ?? Math.max(1, ...plan.shards.browser);
   writeStepOutput('server_shards', JSON.stringify(plan.shards.server));
   writeStepOutput('client_shards', JSON.stringify(plan.shards.client));
   writeStepOutput('browser_shards', JSON.stringify(plan.shards.browser));
+  writeStepOutput('browser_shard_count', String(browserShardCount));
   writeStepSummary(formatPlanSummary(output, plan.shards, gatedBaseSha));
   console.log(JSON.stringify({
     ...output,
     server_shards: plan.shards.server,
     client_shards: plan.shards.client,
     browser_shards: plan.shards.browser,
+    browser_shard_count: browserShardCount,
     changed_files: plan.changedFiles,
   }, null, 2));
 }

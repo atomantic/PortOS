@@ -71,7 +71,7 @@ describe('trusted CI test-memo cache reuse', () => {
     ['client', FULL_SUITE_SHARDS.client],
     ['browser', FULL_SUITE_SHARDS.browser],
   ])('restores and merges each full-run %s shard lineage once', (family, count) => {
-    const mergeBrowserShards = `env.PORTOS_BROWSER_TEST_PROFILE == 'smoke' && (strategy.job-total != ${count} || steps.browser-memo-donors.outputs.shards != '[]') && '${count}' || '0'`;
+    const mergeBrowserShards = `env.PORTOS_BROWSER_TEST_PROFILE == 'smoke' && (needs.impact.outputs.browser_shard_count != '${count}' || steps.browser-memo-donors.outputs.shards != '[]') && '${count}' || '0'`;
     const mergeExpression = family === 'browser'
       ? mergeBrowserShards
       : `fromJSON(needs.impact.outputs.plan).${family}_mode == 'full' && '0' || '${count}'`;
@@ -96,10 +96,11 @@ describe('trusted CI test-memo cache reuse', () => {
     }
     const initial = initialRestore(job, family);
     const context = { 'runner.os': 'Linux', 'runner.arch': 'X64', 'github.run_id': 123 };
+    const countKey = family === 'browser' ? 'needs.impact.outputs.browser_shard_count' : 'strategy.job-total';
     const fullKeys = Array.from({ length: count }, (_, index) => expand(restoreKey(initial), {
-      ...context, 'matrix.shard': index + 1, 'strategy.job-total': count,
+      ...context, 'matrix.shard': index + 1, [countKey]: count,
     }));
-    const scopedContext = { ...context, 'matrix.shard': 1, 'strategy.job-total': 1 };
+    const scopedContext = { ...context, 'matrix.shard': 1, [countKey]: 1 };
     const scopedKey = expand(restoreKey(initial), scopedContext);
 
     const prefixes = fullKeys.map((_, index) => {
@@ -128,7 +129,7 @@ describe('trusted CI test-memo cache reuse', () => {
 
     const additionalKeys = (matched = '') => fullKeys.filter((_, index) => !matched.startsWith(prefixes[index]));
     for (const [index, exact] of fullKeys.entries()) {
-      const fullContext = { ...context, 'matrix.shard': index + 1, 'strategy.job-total': count };
+      const fullContext = { ...context, 'matrix.shard': index + 1, [countKey]: count };
       const matched = restoreFrom(initial, fullKeys, fullContext);
       expect(matched).toBe(exact);
       expect(additionalKeys(matched)).toEqual(fullKeys.filter(key => key !== exact));
@@ -165,16 +166,16 @@ describe('trusted CI test-memo cache reuse', () => {
     const job = jobs.browser;
     const invocation = step(job, 'Restore the test memo');
     const count = FULL_SUITE_SHARDS.browser;
-    expect(invocation).toContain(`partition-only: \${{ strategy.job-total == ${count} }}\n`);
+    expect(invocation).toContain(`partition-only: \${{ needs.impact.outputs.browser_shard_count == '${count}' }}\n`);
     expect(invocation).toContain("merge-partitions: ${{ steps.browser-memo-donors.outputs.shards || '[]' }}");
     const selectDonors = step(job, 'Select browser memo donors');
-    expect(selectDonors).toContain(`if: env.PORTOS_BROWSER_TEST_PROFILE == 'smoke' && strategy.job-total == ${count}`);
+    expect(selectDonors).toContain(`if: env.PORTOS_BROWSER_TEST_PROFILE == 'smoke' && needs.impact.outputs.browser_shard_count == '${count}'`);
     expect(selectDonors).toContain("const files = browserTestProfileFiles('smoke', JSON.parse(process.env.BROWSER_FILES));");
     expect(selectDonors).toContain('const donors = browserSmokeMemoDonors(files, Number(process.env.BROWSER_SHARD_INDEX));');
     const restore = initialRestore(job, 'browser', { partitionOnly: true });
     const context = {
       'runner.os': 'Linux', 'runner.arch': 'X64', 'github.run_id': 123,
-      'strategy.job-total': count,
+      'needs.impact.outputs.browser_shard_count': count,
     };
     const savedKeys = Array.from({ length: count }, (_, i) =>
       expand(restoreKey(restore), { ...context, 'matrix.shard': i + 1 }));
