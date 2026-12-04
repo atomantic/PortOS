@@ -40,6 +40,10 @@ import { escapeRegExp } from './textUtils.js';
 
 export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/system/gpu-quiet-hours',
+  // Workbench retains private idea snapshots, provider choices and exact prompts.
+  'GET /api/brain/workbench/providers',
+  'GET /api/brain/workbench/drafts',
+  'GET /api/brain/workbench/drafts/:draftId',
   // Live camera and microphone feeds (#11272) and host device enumeration (#19025).
   'GET /api/media/video',
   'GET /api/media/audio',

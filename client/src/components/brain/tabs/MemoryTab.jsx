@@ -42,6 +42,7 @@ import toast from '../../ui/Toast';
 import Banner from '../../ui/Banner';
 import { FormField } from '../../ui/FormField';
 import ConversationViewer from '../ConversationViewer';
+import { DevelopIdeaButton } from '../IdeaWorkbench';
 import MemoryImagePreview from '../MemoryImagePreview';
 
 import {
@@ -821,6 +822,9 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
                 </div>
                 <p className="text-sm text-yellow-400 mt-1">{record.oneLiner}</p>
                 {record.notes && <p className="text-sm text-gray-400 mt-1">{record.notes}</p>}
+                <div className="mt-2">
+                  <DevelopIdeaButton idea={record} onQueued={id => navigate(`/brain/ideas?view=workbench&draft=${encodeURIComponent(id)}`)} />
+                </div>
               </>
             )}
 

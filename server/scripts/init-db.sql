@@ -71,6 +71,30 @@ CREATE TABLE IF NOT EXISTS brain_memory_links (
       memory_id UUID NOT NULL
     );
 
+CREATE TABLE IF NOT EXISTS brain_idea_drafts (
+      id UUID PRIMARY KEY,
+      instance_id TEXT NOT NULL,
+      idea_id TEXT NOT NULL,
+      version INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'ready', 'failed', 'kept', 'parked', 'superseded')),
+      request JSONB NOT NULL,
+      parent_id UUID REFERENCES brain_idea_drafts(id),
+      feedback TEXT,
+      output TEXT,
+      sent_prompt TEXT,
+      attempted_day DATE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (instance_id, idea_id, version),
+      UNIQUE (instance_id, attempted_day)
+    );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_brain_idea_drafts_active ON brain_idea_drafts (instance_id, idea_id)
+      WHERE status IN ('queued', 'running', 'ready', 'failed');
+
+CREATE INDEX IF NOT EXISTS idx_brain_idea_drafts_queue ON brain_idea_drafts (instance_id, status, created_at, id);
+
 ALTER TABLE memory_links ADD COLUMN IF NOT EXISTS id UUID NOT NULL DEFAULT gen_random_uuid();
 
 ALTER TABLE memory_links ADD COLUMN IF NOT EXISTS link_type VARCHAR(32) NOT NULL DEFAULT 'related';

@@ -38,6 +38,7 @@ describe('periodic checks', () => {
     const periods = {
       'brain-schedule-check': 60_000,
       'brain-source-watch-check': 60_000,
+      'brain-idea-workbench-check': 60_000,
       'activity-digest-check': 60_000,
       'twin-enrichment-check': 3_600_000,
       'update-check': 1_800_000,

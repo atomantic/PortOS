@@ -231,5 +231,16 @@ export function startBrainScheduler() {
         .catch(err => console.error(`❌ Source watch scheduler failed: ${err.code ?? err.name}`));
     },
   });
+  schedule({
+    id: 'brain-idea-workbench-check',
+    type: 'interval',
+    intervalMs: CHECK_INTERVAL_MS,
+    metadata: { source: 'brainScheduler' },
+    handler: () => {
+      void import('./ideaWorkbench.js')
+        .then(({ checkIdeaWorkbench }) => checkIdeaWorkbench())
+        .catch(err => console.error(`❌ Idea Workbench scheduler failed: ${err.code ?? err.name}`));
+    },
+  });
   console.log('🧠 Scheduler: Brain scheduler started');
 }
