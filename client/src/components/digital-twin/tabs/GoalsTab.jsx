@@ -1,44 +1,17 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect, useCallback } from 'react';
-import {Target, Plus, Trash2, Check, ChevronDown, ChevronUp,
-  Heart, DollarSign, Lightbulb, Users, Flame,
-  Clock, AlertTriangle, Activity, Milestone} from '../../icons';
+import { Link } from '../../../lib/router/index.js';
+import { Target, Plus, Check, Clock, AlertTriangle, Activity, ChevronRight } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
-import InlineConfirmRow from '../../ui/InlineConfirmRow';
-import { FormField } from '../../ui/FormField';
 import {
   getGoals,
   getLongevity,
   setBirthDate,
   deriveLongevity,
-  createGoal,
-  updateGoal,
-  deleteGoal,
-  addGoalMilestone,
-  completeGoalMilestone,
 } from '../../../services/apiGoals.js';
-import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
-import { formatDateNumeric } from '../../../utils/formatters';
 import LoadFailedState from '../../ui/LoadFailedState';
+import { CATEGORY_CONFIG, HORIZON_OPTIONS, GOALS_NEW_PATH, goalDetailPath } from '../../goals/goalConstants';
 import { urgencyColor } from './urgencyColor';
-
-const CATEGORY_CONFIG = {
-  creative: { label: 'Creative', icon: Lightbulb, color: 'text-purple-400', bg: 'bg-purple-500/20' },
-  family: { label: 'Family', icon: Users, color: 'text-pink-400', bg: 'bg-pink-500/20' },
-  health: { label: 'Health', icon: Heart, color: 'text-green-400', bg: 'bg-green-500/20' },
-  financial: { label: 'Financial', icon: DollarSign, color: 'text-yellow-400', bg: 'bg-yellow-500/20' },
-  legacy: { label: 'Legacy', icon: Flame, color: 'text-orange-400', bg: 'bg-orange-500/20' },
-  mastery: { label: 'Mastery', icon: Target, color: 'text-blue-400', bg: 'bg-blue-500/20' }
-};
-
-const HORIZON_OPTIONS = [
-  { value: '1-year', label: '1 Year' },
-  { value: '3-year', label: '3 Years' },
-  { value: '5-year', label: '5 Years' },
-  { value: '10-year', label: '10 Years' },
-  { value: '20-year', label: '20 Years' },
-  { value: 'lifetime', label: 'Lifetime' }
-];
 
 function urgencyLabel(urgency) {
   if (urgency == null) return 'Unknown';
@@ -47,23 +20,21 @@ function urgencyLabel(urgency) {
   return 'Low';
 }
 
+const horizonLabel = (horizon) => HORIZON_OPTIONS.find(h => h.value === horizon)?.label;
+const categoryOf = (goal) => CATEGORY_CONFIG[goal.category] || CATEGORY_CONFIG.mastery;
+
+// The twin tab owns the longevity view (birth date, derived life expectancy, genome
+// markers). Goals themselves are created and edited only on the Goals page, so this
+// tab lists them read-only and links each one there (#21588).
 export default function GoalsTab({ onRefresh }) {
   const [goalsData, setGoalsData] = useState(null);
   const [longevity, setLongevity] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [expandedGoal, setExpandedGoal] = useState(null);
-  const [showNewGoal, setShowNewGoal] = useState(false);
   const [showBirthDate, setShowBirthDate] = useState(false);
-  const [newGoal, setNewGoal] = useState({ title: '', description: '', horizon: '5-year', category: 'mastery' });
   const [birthDateInput, setBirthDateInput] = useState('');
-  const [newMilestone, setNewMilestone] = useState({ title: '', targetDate: '' });
   const [derivingLongevity, setDerivingLongevity] = useState(false);
   const [savingBirthDate, setSavingBirthDate] = useState(false);
-  const [creatingGoal, setCreatingGoal] = useState(false);
-  const [addingMilestoneFor, setAddingMilestoneFor] = useState(null);
-  const [mutatingGoalId, setMutatingGoalId] = useState(null);
-  const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
   const loadData = useCallback(async () => {
     const [goalsResult, longevityResult] = await Promise.allSettled([
@@ -109,69 +80,6 @@ export default function GoalsTab({ onRefresh }) {
       setDerivingLongevity(false);
     }
   };
-
-  const handleCreateGoal = async () => {
-    if (!newGoal.title.trim() || creatingGoal) return;
-    setCreatingGoal(true);
-    try {
-      await createGoal(newGoal);
-      setNewGoal({ title: '', description: '', horizon: '5-year', category: 'mastery' });
-      setShowNewGoal(false);
-      await loadData();
-      onRefresh?.();
-    } catch {
-      // failure toast shown by the request helper
-    } finally {
-      setCreatingGoal(false);
-    }
-  };
-
-  // One in-flight mutation per goal: status, milestone-complete and delete share it.
-  const mutateGoal = async (goalId, fn) => {
-    if (mutatingGoalId) return;
-    setMutatingGoalId(goalId);
-    try {
-      await fn();
-    } catch {
-      // failure toast shown by the request helper
-    } finally {
-      setMutatingGoalId(null);
-    }
-  };
-
-  const handleUpdateGoalStatus = (goalId, status) => mutateGoal(goalId, async () => {
-    await updateGoal(goalId, { status });
-    await loadData();
-  });
-
-  const handleDeleteGoal = (goalId) => mutateGoal(goalId, async () => {
-    await deleteGoal(goalId);
-    setExpandedGoal(null);
-    await loadData();
-    onRefresh?.();
-  });
-
-  const handleAddMilestone = async (goalId) => {
-    if (!newMilestone.title.trim() || addingMilestoneFor) return;
-    setAddingMilestoneFor(goalId);
-    try {
-      await addGoalMilestone(goalId, {
-        title: newMilestone.title,
-        ...(newMilestone.targetDate ? { targetDate: newMilestone.targetDate } : {})
-      });
-      setNewMilestone({ title: '', targetDate: '' });
-      await loadData();
-    } catch {
-      // failure toast shown by the request helper
-    } finally {
-      setAddingMilestoneFor(null);
-    }
-  };
-
-  const handleCompleteMilestone = (goalId, milestoneId) => mutateGoal(goalId, async () => {
-    await completeGoalMilestone(goalId, milestoneId);
-    await loadData();
-  });
 
   if (loading) {
     return (
@@ -314,7 +222,7 @@ export default function GoalsTab({ onRefresh }) {
         )}
       </div>
 
-      {/* Goals Section */}
+      {/* Goals Section: read-only, each row opens the goal on the Goals page */}
       <div className="bg-port-card border border-port-border rounded-lg p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div className="flex items-center gap-2">
@@ -323,118 +231,51 @@ export default function GoalsTab({ onRefresh }) {
               Goals ({activeGoals.length} active)
             </h3>
           </div>
-          <button
-            onClick={() => setShowNewGoal(!showNewGoal)}
+          <Link
+            to={GOALS_NEW_PATH}
             className="flex items-center gap-1.5 px-3 py-1.5 min-h-[40px] pointer-coarse:min-h-11 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80"
           >
             <Plus className="w-4 h-4" />
             Add Goal
-          </button>
+          </Link>
         </div>
 
-        {/* New Goal Form */}
-        {showNewGoal && (
-          <div className="bg-port-bg border border-port-border rounded-lg p-4 mb-4 space-y-3">
-            <FormField label="Goal title" labelClassName="block text-xs text-gray-500 mb-1">
-              <input
-                type="text"
-                value={newGoal.title}
-                onChange={e => setNewGoal({ ...newGoal, title: e.target.value })}
-                placeholder="Goal title..."
-                className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-sm text-white placeholder-gray-500"
-              />
-            </FormField>
-            <FormField label="Description" labelClassName="block text-xs text-gray-500 mb-1">
-              <textarea
-                value={newGoal.description}
-                onChange={e => setNewGoal({ ...newGoal, description: e.target.value })}
-                placeholder="Description (optional)..."
-                rows={2}
-                className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-sm text-white placeholder-gray-500 resize-none"
-              />
-            </FormField>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <FormField className="min-w-0" label="Horizon" labelClassName="block text-xs text-gray-500 mb-1">
-                <select
-                  value={newGoal.horizon}
-                  onChange={e => setNewGoal({ ...newGoal, horizon: e.target.value })}
-                  className="w-full bg-port-card border border-port-border rounded px-3 py-1.5 text-sm text-white"
-                >
-                  {HORIZON_OPTIONS.map(h => (
-                    <option key={h.value} value={h.value}>{h.label}</option>
-                  ))}
-                </select>
-              </FormField>
-              <FormField className="min-w-0" label="Category" labelClassName="block text-xs text-gray-500 mb-1">
-                <select
-                  value={newGoal.category}
-                  onChange={e => setNewGoal({ ...newGoal, category: e.target.value })}
-                  className="w-full bg-port-card border border-port-border rounded px-3 py-1.5 text-sm text-white"
-                >
-                  {Object.entries(CATEGORY_CONFIG).map(([key, cfg]) => (
-                    <option key={key} value={key}>{cfg.label}</option>
-                  ))}
-                </select>
-              </FormField>
-            </div>
-            <div className="flex gap-2">
-              <button
-                onClick={handleCreateGoal}
-                disabled={!newGoal.title.trim() || creatingGoal}
-                className="px-4 py-1.5 min-h-[40px] pointer-coarse:min-h-11 text-sm rounded bg-port-accent text-white hover:bg-port-accent/80 disabled:opacity-50"
-              >
-                Create
-              </button>
-              <button
-                onClick={() => setShowNewGoal(false)}
-                className="px-4 py-1.5 min-h-[40px] pointer-coarse:min-h-11 text-sm rounded bg-port-border text-gray-300 hover:bg-gray-600"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Active Goals */}
         {activeGoals.length === 0 ? (
           <p className="text-sm text-gray-500 py-4 text-center">
             No goals yet. Add your first goal to start tracking with mortality-aware urgency scoring.
           </p>
         ) : (
-          <div className="space-y-2">
+          <ul className="space-y-2">
             {activeGoals.map(goal => {
-              const cat = CATEGORY_CONFIG[goal.category] || CATEGORY_CONFIG.mastery;
+              const cat = categoryOf(goal);
               const CatIcon = cat.icon;
-              const isExpanded = expandedGoal === goal.id;
-              const completedMs = goal.milestones?.filter(m => m.completedAt) || [];
+              const completedMs = goal.milestones?.filter(m => m.completedAt).length || 0;
               const totalMs = goal.milestones?.length || 0;
 
               return (
-                <div key={goal.id} className="bg-port-bg border border-port-border rounded-lg">
-                  <button
-                    onClick={() => setExpandedGoal(isExpanded ? null : goal.id)}
-                    className="w-full flex items-center gap-3 p-3 text-left"
+                <li key={goal.id}>
+                  <Link
+                    to={goalDetailPath(goal.id)}
+                    className="flex items-center gap-3 p-3 bg-port-bg border border-port-border rounded-lg hover:border-port-accent/50"
                   >
-                    <div className={`p-1.5 rounded ${cat.bg}`}>
+                    <div className={`p-1.5 rounded shrink-0 ${cat.bg}`}>
                       <CatIcon className={`w-4 h-4 ${cat.color}`} />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
                         <span className="text-sm font-medium text-white truncate">{goal.title}</span>
-                        <span className="text-xs text-gray-500 shrink-0">
-                          {HORIZON_OPTIONS.find(h => h.value === goal.horizon)?.label}
-                        </span>
+                        <span className="text-xs text-gray-500 shrink-0">{horizonLabel(goal.horizon)}</span>
                       </div>
                       {totalMs > 0 && (
                         <div className="flex items-center gap-1 mt-0.5">
                           <ProgressBar
-                            percent={totalMs > 0 ? (completedMs.length / totalMs) * 100 : 0}
+                            percent={(completedMs / totalMs) * 100}
                             label={`${goal.title} milestone progress`}
-                            valueText={`${completedMs.length} of ${totalMs} milestones`}
+                            valueText={`${completedMs} of ${totalMs} milestones`}
                             track="border"
                             className="min-w-16 max-w-16"
                           />
-                          <span className="text-xs text-gray-500">{completedMs.length}/{totalMs}</span>
+                          <span className="text-xs text-gray-500">{completedMs}/{totalMs}</span>
                         </div>
                       )}
                     </div>
@@ -445,132 +286,13 @@ export default function GoalsTab({ onRefresh }) {
                           <span className="text-xs font-medium">{urgencyLabel(goal.urgency)}</span>
                         </div>
                       )}
-                      {isExpanded ? <ChevronUp className="w-4 h-4 text-gray-500" /> : <ChevronDown className="w-4 h-4 text-gray-500" />}
+                      <ChevronRight className="w-4 h-4 text-gray-500" />
                     </div>
-                  </button>
-
-                  {isExpanded && (
-                    <div className="px-3 pb-3 space-y-3 border-t border-port-border pt-3">
-                      {goal.description && (
-                        <p className="text-sm text-gray-400">{goal.description}</p>
-                      )}
-
-                      <div className="flex flex-wrap gap-2 text-xs text-gray-500">
-                        <span className={`px-2 py-0.5 rounded ${cat.bg} ${cat.color}`}>{cat.label}</span>
-                        {goal.urgency != null && (
-                          <span className={`px-2 py-0.5 rounded bg-gray-700 ${urgencyColor(goal.urgency)}`}>
-                            Urgency: {Math.round(goal.urgency * 100)}%
-                          </span>
-                        )}
-                        <span className="px-2 py-0.5 rounded bg-gray-700 text-gray-400">
-                          Created {formatDateNumeric(goal.createdAt)}
-                        </span>
-                      </div>
-
-                      {/* Milestones */}
-                      <div>
-                        <div className="flex items-center gap-1 mb-2">
-                          <Milestone className="w-3.5 h-3.5 text-gray-500" />
-                          <span className="text-xs font-medium text-gray-400">Milestones</span>
-                        </div>
-                        {goal.milestones?.length > 0 ? (
-                          <div className="space-y-1">
-                            {goal.milestones.map(ms => (
-                              <div key={ms.id} className="flex items-center gap-2 text-sm">
-                                <button
-                                  onClick={() => !ms.completedAt && handleCompleteMilestone(goal.id, ms.id)}
-                                  disabled={mutatingGoalId === goal.id}
-                                  aria-label={ms.completedAt ? `${ms.title} — completed` : `Mark ${ms.title} complete`}
-                                  className="group min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0"
-                                >
-                                  <span
-                                    className={`w-4 h-4 rounded border flex items-center justify-center ${
-                                      ms.completedAt
-                                        ? 'bg-port-success/20 border-port-success text-port-success'
-                                        : 'border-gray-600 group-hover:border-port-accent'
-                                    }`}
-                                  >
-                                    {ms.completedAt && <Check className="w-3 h-3" />}
-                                  </span>
-                                </button>
-                                <span className={`min-w-0 break-words ${ms.completedAt ? 'text-gray-500 line-through' : 'text-gray-300'}`}>
-                                  {ms.title}
-                                </span>
-                                {ms.targetDate && (
-                                  <span className="text-xs text-gray-600 ml-auto">
-                                    {formatDateNumeric(ms.targetDate)}
-                                  </span>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <p className="text-xs text-gray-600">No milestones yet</p>
-                        )}
-
-                        {/* Add milestone */}
-                        <div className="flex flex-col sm:flex-row gap-2 mt-2">
-                          <input
-                            type="text"
-                            value={newMilestone.title}
-                            onChange={e => setNewMilestone({ ...newMilestone, title: e.target.value })}
-                            placeholder="Add milestone..."
-                            aria-label={`New milestone title for ${goal.title}`}
-                            className="min-w-0 flex-1 bg-port-card border border-port-border rounded px-2 py-1 min-h-[40px] pointer-coarse:min-h-11 text-xs text-white placeholder-gray-600"
-                            onKeyDown={e => e.key === 'Enter' && handleAddMilestone(goal.id)}
-                          />
-                          <input
-                            type="date"
-                            value={newMilestone.targetDate}
-                            onChange={e => setNewMilestone({ ...newMilestone, targetDate: e.target.value })}
-                            aria-label={`New milestone target date for ${goal.title}`}
-                            className="bg-port-card border border-port-border rounded px-2 py-1 min-h-[40px] pointer-coarse:min-h-11 text-xs text-white w-full sm:w-36"
-                          />
-                          <button
-                            onClick={() => handleAddMilestone(goal.id)}
-                            disabled={!newMilestone.title.trim() || addingMilestoneFor === goal.id}
-                            className="px-3 py-1 min-h-[40px] pointer-coarse:min-h-11 text-xs rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 disabled:opacity-50"
-                          >
-                            Add
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Actions */}
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        <button
-                          onClick={() => handleUpdateGoalStatus(goal.id, 'completed')}
-                          disabled={mutatingGoalId === goal.id}
-                          className="flex items-center gap-1 px-3 py-1 min-h-[40px] pointer-coarse:min-h-11 text-xs rounded bg-port-success/20 text-port-success hover:bg-port-success/30 disabled:opacity-50"
-                        >
-                          <Check className="w-3 h-3" />
-                          Complete
-                        </button>
-                        <button
-                          onClick={() => requestDelete(goal.id)}
-                          disabled={mutatingGoalId === goal.id}
-                          className="flex items-center gap-1 px-3 py-1 min-h-[40px] pointer-coarse:min-h-11 text-xs rounded bg-port-error/20 text-port-error hover:bg-port-error/30 disabled:opacity-50"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                          Delete
-                        </button>
-                      </div>
-
-                      {isConfirming(goal.id) && (
-                        <InlineConfirmRow
-                          question="Delete this goal? This cannot be undone."
-                          confirmTitle="Confirm delete"
-                          cancelTitle="Cancel delete"
-                          onConfirm={() => confirmDelete(() => handleDeleteGoal(goal.id))}
-                          onCancel={cancelDelete}
-                        />
-                      )}
-                    </div>
-                  )}
-                </div>
+                  </Link>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
       </div>
 
@@ -581,21 +303,21 @@ export default function GoalsTab({ onRefresh }) {
             <Check className="w-4 h-4 text-port-success" />
             Completed ({completedGoals.length})
           </h3>
-          <div className="space-y-1">
+          <ul className="space-y-1">
             {completedGoals.map(goal => {
-              const cat = CATEGORY_CONFIG[goal.category] || CATEGORY_CONFIG.mastery;
+              const cat = categoryOf(goal);
               const CatIcon = cat.icon;
               return (
-                <div key={goal.id} className="flex items-center gap-2 py-1.5 text-sm">
-                  <CatIcon className={`w-4 h-4 ${cat.color} opacity-50`} />
-                  <span className="text-gray-500 line-through">{goal.title}</span>
-                  <span className="text-xs text-gray-600 ml-auto">
-                    {HORIZON_OPTIONS.find(h => h.value === goal.horizon)?.label}
-                  </span>
-                </div>
+                <li key={goal.id}>
+                  <Link to={goalDetailPath(goal.id)} className="flex items-center gap-2 py-1.5 text-sm hover:text-gray-300">
+                    <CatIcon className={`w-4 h-4 ${cat.color} opacity-50`} />
+                    <span className="text-gray-500 line-through">{goal.title}</span>
+                    <span className="text-xs text-gray-600 ml-auto">{horizonLabel(goal.horizon)}</span>
+                  </Link>
+                </li>
               );
             })}
-          </div>
+          </ul>
         </div>
       )}
 

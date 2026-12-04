@@ -1,20 +1,34 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiGoals.js', () => ({
   getGoals: vi.fn(),
   getLongevity: vi.fn(),
   deriveLongevity: vi.fn(),
-  createGoal: vi.fn(),
-  updateGoal: vi.fn(),
-  deleteGoal: vi.fn(),
   setBirthDate: vi.fn(),
-  addGoalMilestone: vi.fn(),
-  completeGoalMilestone: vi.fn(),
 }));
 
-import { getGoals, getLongevity, deriveLongevity, createGoal, updateGoal } from '../../../services/apiGoals.js';
+import { getGoals, getLongevity, deriveLongevity, setBirthDate } from '../../../services/apiGoals.js';
 import GoalsTab from './GoalsTab.jsx';
+
+function LocationProbe() {
+  const { pathname, search } = useLocation();
+  return <span data-testid="location">{pathname + search}</span>;
+}
+
+const renderTab = () => render(
+  <MemoryRouter initialEntries={['/digital-twin/goals']}>
+    <Routes>
+      <Route path="/digital-twin/goals" element={<GoalsTab />} />
+      <Route path="/goals/list" element={<span>goals list</span>} />
+      <Route path="/goals/list/:goalId" element={<span>goal detail</span>} />
+    </Routes>
+    <LocationProbe />
+  </MemoryRouter>,
+);
+
+const currentLocation = () => screen.getByTestId('location').textContent;
 
 describe('GoalsTab', () => {
   beforeEach(() => {
@@ -26,7 +40,7 @@ describe('GoalsTab', () => {
   it('re-enables longevity derivation after the request fails', async () => {
     deriveLongevity.mockRejectedValueOnce(new Error('derive unavailable'));
 
-    render(<GoalsTab />);
+    renderTab();
     const derive = await screen.findByRole('button', { name: 'Re-derive' });
 
     await act(async () => { fireEvent.click(derive); });
@@ -37,7 +51,7 @@ describe('GoalsTab', () => {
 
   it('distinguishes a failed goals read from a successful empty response', async () => {
     getGoals.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ goals: [] });
-    render(<GoalsTab />);
+    renderTab();
 
     expect(await screen.findByText('Could not load goals.')).toBeInTheDocument();
     expect(screen.queryByText(/No goals yet/)).not.toBeInTheDocument();
@@ -46,41 +60,39 @@ describe('GoalsTab', () => {
     expect(await screen.findByText(/No goals yet/)).toBeInTheDocument();
   });
 
-  it('keeps the new-goal draft when create fails, and submits once while in flight', async () => {
-    let reject;
-    createGoal.mockReturnValueOnce(new Promise((_, rej) => { reject = rej; }));
-    render(<GoalsTab />);
-    fireEvent.click(await screen.findByRole('button', { name: /Add Goal/ }));
-    fireEvent.change(screen.getByLabelText('Goal title'), { target: { value: 'Learn piano' } });
-    const create = screen.getByRole('button', { name: 'Create' });
+  it('the longevity card still loads and saves a birth date', async () => {
+    getGoals.mockResolvedValueOnce({ goals: [] }).mockResolvedValue({ birthDate: '1990-01-01', goals: [] });
+    setBirthDate.mockResolvedValueOnce({});
+    renderTab();
 
-    fireEvent.click(create);
-    fireEvent.click(create);
-    expect(createGoal).toHaveBeenCalledTimes(1);
-    expect(create).toBeDisabled();
+    const input = await screen.findByLabelText('Birth date');
+    fireEvent.change(input, { target: { value: '1990-01-01' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
 
-    await act(async () => { reject(new Error('offline')); });
-    expect(screen.getByLabelText('Goal title')).toHaveValue('Learn piano');
-    expect(create).toBeEnabled();
+    expect(setBirthDate).toHaveBeenCalledWith('1990-01-01');
+    expect(await screen.findByRole('button', { name: 'Re-derive' })).toBeInTheDocument();
   });
 
-  it('guards goal status updates against double-submit and swallows a rejection', async () => {
+  it('rows link to the goal detail on the Goals page and offer no editing', async () => {
     getGoals.mockResolvedValue({
       birthDate: '1990-01-01',
-      goals: [{ id: 'g1', title: 'Ship it', category: 'mastery', horizon: '5-year', status: 'active', milestones: [] }],
+      goals: [{ id: 'g1', title: 'Ship it', category: 'health', horizon: '5-year', status: 'active', urgency: 0.8, milestones: [{ id: 'm1', completedAt: '2026-01-01' }, { id: 'm2' }] }],
     });
-    let reject;
-    updateGoal.mockReturnValueOnce(new Promise((_, rej) => { reject = rej; }));
-    render(<GoalsTab />);
-    fireEvent.click(await screen.findByText('Ship it'));
-    const complete = await screen.findByRole('button', { name: /Complete/ });
+    renderTab();
 
-    fireEvent.click(complete);
-    fireEvent.click(complete);
-    expect(updateGoal).toHaveBeenCalledTimes(1);
-    expect(complete).toBeDisabled();
+    const row = await screen.findByRole('link', { name: /Ship it/ });
+    expect(row).toHaveTextContent('5 Years');
+    expect(row).toHaveTextContent('Urgent');
+    expect(row).toHaveTextContent('1/2');
+    expect(screen.queryByRole('button', { name: /Complete|Delete/ })).not.toBeInTheDocument();
 
-    await act(async () => { reject(new Error('offline')); });
-    expect(complete).toBeEnabled();
+    fireEvent.click(row);
+    expect(currentLocation()).toBe('/goals/list/g1');
+  });
+
+  it('the add link opens the Goals page ready to create', async () => {
+    renderTab();
+    fireEvent.click(await screen.findByRole('link', { name: /Add Goal/ }));
+    expect(currentLocation()).toBe('/goals/list?new=1');
   });
 });

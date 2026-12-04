@@ -1,6 +1,6 @@
 import ProgressBar from '../ui/ProgressBar.jsx';
 import { useState, useMemo, useCallback } from 'react';
-import { useNavigate } from '../../lib/router/index.js';
+import { useNavigate, useSearchParams } from '../../lib/router/index.js';
 import {
   ChevronRight, ChevronDown, Plus, GripVertical, Search, Tag, Link2, Crown, Star, Wand2, AlertTriangle, Minus, Circle
 } from '../icons';
@@ -9,7 +9,7 @@ import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, useSensor, useS
 import { createFreeDroppableKeyboardCoordinates, keyboardAwareCollisionDetection } from '../../lib/dndKeyboardCoordinates';
 import { updateGoal } from '../../services/apiGoals.js';
 import GoalDetailPanel, { CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, DEFAULT_NEW_GOAL } from './GoalDetailPanel';
-import { GOALS_LIST_PATH, goalDetailPath } from './goalConstants';
+import { GOALS_LIST_PATH, NEW_GOAL_PARAM, goalDetailPath } from './goalConstants';
 import OrganizePanel from './OrganizePanel';
 import { useGoalOrganize, useGoalCreate } from '../../hooks/useGoalOrganize';
 import EmptyState from '../EmptyState';
@@ -224,7 +224,8 @@ function RootDropZone() {
 export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
   const [collapsedIds, setCollapsedIds] = useState(() => new Set());
   const [searchQuery, setSearchQuery] = useState('');
-  const [showNewGoal, setShowNewGoal] = useState(false);
+  const [searchParams] = useSearchParams();
+  const [showNewGoal, setShowNewGoal] = useState(() => searchParams.get(NEW_GOAL_PARAM) === '1');
   const [newGoal, setNewGoal] = useState({ ...DEFAULT_NEW_GOAL });
   const [quickAdd, setQuickAdd] = useState('');
   const { isCreating, createGoal, quickAddGoal } = useGoalCreate(onRefresh);

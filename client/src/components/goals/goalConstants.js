@@ -8,6 +8,10 @@ import {
 export const GOALS_LIST_PATH = '/goals/list';
 export const GOALS_TREE_PATH = '/goals/tree';
 export const goalDetailPath = (goalId) => `${GOALS_LIST_PATH}/${encodeURIComponent(goalId)}`;
+// Opens the list with its new-goal form already open, so other surfaces (the Digital
+// Twin's Goals tab) can offer "add goal" without carrying their own editor.
+export const NEW_GOAL_PARAM = 'new';
+export const GOALS_NEW_PATH = `${GOALS_LIST_PATH}?${NEW_GOAL_PARAM}=1`;
 export const goalTreeDetailPath = (goalId) => `${GOALS_TREE_PATH}/${encodeURIComponent(goalId)}`;
 
 export const CATEGORY_CONFIG = {
