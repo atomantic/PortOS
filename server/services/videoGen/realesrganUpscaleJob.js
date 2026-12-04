@@ -193,7 +193,7 @@ async function enhanceFrames({ jobId, entry, ffmpeg, invocation, workDir, frames
     videoGenEvents.emit('progress', {
       generationId: jobId,
       progress: 0.1 + 0.8 * (done / frames.length),
-      status: `Real-ESRGAN: ${done}/${frames.length} frames`,
+      message: `Real-ESRGAN: ${done}/${frames.length} frames`,
     });
     videoGenEvents.emit('activity', { generationId: jobId });
   }
@@ -246,7 +246,7 @@ export async function runVideoUpscale({
 
     await rm(workDir, { recursive: true, force: true });
     await mkdir(join(workDir, 'frames'), { recursive: true });
-    videoGenEvents.emit('progress', { generationId: jobId, progress: 0.02, status: 'Reading frames…' });
+    videoGenEvents.emit('progress', { generationId: jobId, progress: 0.02, message: 'Reading frames…' });
     // Every decoded frame, in order, with no rate conversion: the frame list IS
     // the source's cadence, and its length is the deliverable's frame count.
     await runStep(entry, {
@@ -269,7 +269,7 @@ export async function runVideoUpscale({
       code: 'UPSCALE_ENCODE_FAILED',
     });
 
-    videoGenEvents.emit('progress', { generationId: jobId, progress: 0.92, status: 'Restoring the source audio…' });
+    videoGenEvents.emit('progress', { generationId: jobId, progress: 0.92, message: 'Restoring the source audio…' });
     const newId = randomUUID();
     const newFilename = `${newId}.mp4`;
     const deliverablePath = join(PATHS.videos, newFilename);

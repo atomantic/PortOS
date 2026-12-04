@@ -21,6 +21,7 @@
 import { unlink } from 'fs/promises';
 import { join, resolve as pathResolve, sep as PATH_SEP } from 'path';
 import { PATHS, readJSONFileStrict, atomicWrite, sleep } from '../../lib/fileUtils.js';
+import { safeUnder } from '../../lib/pathContainment.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { holdsBackupAssetPublication, runOutsideBackupAssetPublication, withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -335,12 +336,28 @@ export async function announceTerminalTransition(job, onDurable = () => {}) {
   runOutsideBackupAssetPublication(() => mediaJobEvents.emit(job.status, job));
 }
 
+// Staged erase mask PNGs live under data/videos/.erase-staging/<uuid>.png.
+// Confine deletion via safeUnder so tampered params cannot unlink outside staging.
+async function safeUnlinkEraseMask(maskFilename) {
+  if (maskFilename === undefined || maskFilename === null || maskFilename === '') return;
+  const stagingDir = join(PATHS.videos, '.erase-staging');
+  const maskPath = safeUnder(stagingDir, maskFilename);
+  if (!maskPath) {
+    console.log(`⚠️ mediaJobQueue refused to unlink erase mask outside ${stagingDir}: ${maskFilename}`);
+    return;
+  }
+  await unlink(maskPath).catch(() => {});
+}
+
 // Staged multipart inputs a job owns under data/uploads. safeUnlinkUpload
 // constrains each delete to PATHS.uploads, so a corrupted path never removes a
 // file the job merely referenced. audioFilePath is the same kind of upload.
 export async function releaseStagedUploads(params) {
-  await Promise.all([params?.uploadedTempPath, params?.audioFilePath, ...normalizeTempPaths(params?.uploadedTempPaths)]
-    .map(path => safeUnlinkUpload(path)));
+  await Promise.all([
+    ...[params?.uploadedTempPath, params?.audioFilePath, ...normalizeTempPaths(params?.uploadedTempPaths)]
+      .map(path => safeUnlinkUpload(path)),
+    safeUnlinkEraseMask(params?.maskFilename),
+  ]);
 }
 
 // Restore one snapshot row and collect the terminal SSE frames for queue init.
