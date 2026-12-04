@@ -117,3 +117,33 @@ it('retains the remote when the local ref cannot be resolved or changes during d
   expect(await git(['ls-remote', '--heads', 'origin', 'refs/heads/finished'])).toBe(`${head}\trefs/heads/finished`);
   expect(await git(['rev-parse', 'refs/heads/finished'])).toBe(newer);
 });
+
+it('leases a remote-only delete on the head it observed and reports an absent branch', async () => {
+  expect(await deleteBranch(sandbox.repo, 'finished', { remote: true })).toEqual({
+    branch: 'finished', results: { remote: 'deleted' },
+  });
+  expect(await git(['ls-remote', '--heads', 'origin', 'refs/heads/finished'])).toBe('');
+  expect(await deleteBranch(sandbox.repo, 'finished', { remote: true })).toEqual({
+    branch: 'finished', results: { remote: 'not found' },
+  });
+});
+
+it('keeps a remote branch that moved past the caller-pushed head', async () => {
+  const newer = await git(['commit-tree', 'HEAD^{tree}', '-p', head, '-m', 'new remote work']);
+  await git(['push', 'origin', `${newer}:refs/heads/finished`]);
+  expect(await deleteBranch(sandbox.repo, 'finished', { remote: true, expectedRemoteHead: head })).toEqual({
+    branch: 'finished', results: { remote: 'failed: remote branch head changed' },
+  });
+  expect(await git(['ls-remote', '--heads', 'origin', 'refs/heads/finished'])).toBe(`${newer}\trefs/heads/finished`);
+  expect(await deleteBranch(sandbox.repo, 'finished', { remote: true, expectedRemoteHead: newer })).toEqual({
+    branch: 'finished', results: { remote: 'deleted' },
+  });
+});
+
+it('accepts a caller-pushed remote head only for a remote-only delete', async () => {
+  await expect(deleteBranch(sandbox.repo, 'finished', { local: true, remote: true, expectedRemoteHead: head }))
+    .rejects.toMatchObject({ code: 'INVALID_BRANCH_DELETION' });
+  await expect(deleteBranch(sandbox.repo, 'finished', { remote: true, expectedRemoteHead: head.slice(0, 12) }))
+    .rejects.toMatchObject({ code: 'INVALID_BRANCH_DELETION' });
+  expect(await git(['ls-remote', '--heads', 'origin', 'refs/heads/finished'])).toBe(`${head}\trefs/heads/finished`);
+});

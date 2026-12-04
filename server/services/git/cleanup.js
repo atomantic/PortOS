@@ -8,6 +8,7 @@ import { requireMergedBranchCleanup } from '../bootHookRegistry.js';
 import { withCheckoutMutation, SEQUENCER_STATE } from './checkoutMutation.js';
 import { getBranch, getDefaultBranch, getRepoBranches, getStatusPorcelain } from './status.js';
 import { fetchOrigin } from './fetch.js';
+import { deleteRemoteBranchAtHead, readOriginBranchHead, REMOTE_DELETE_FAILED, REMOTE_HEAD_CHANGED } from './remoteBranch.js';
 import {
   readBranchLineage,
   readBranchAgeMs,
@@ -41,15 +42,23 @@ export async function getWorktreeBranches(dir) {
  * @param {boolean} options.local - Delete local branch
  * @param {boolean} options.remote - Delete remote branch
  * @param {string} [options.expectedHead] - Exact caller-observed local ref (local-only operation)
+ * @param {string} [options.expectedRemoteHead] - Exact head the caller pushed; the remote branch is
+ *   deleted only while it still points there (remote-only operation). Without it the head
+ *   observed at deletion time is the lease.
  * @param {Set<string>} options.excludeBranches - Additional branches to protect (e.g., active agent branches)
  */
 export async function deleteBranch(dir, branchName, options = {}) {
   return withCheckoutMutation(dir, () => deleteBranchAdmitted(dir, branchName, options));
 }
 
-async function deleteBranchAdmitted(dir, branchName, { local = false, remote = false, excludeBranches, expectedHead = null } = {}) {
-  if (expectedHead && (!local || remote || !/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/.test(expectedHead))) {
+const FULL_SHA = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
+
+async function deleteBranchAdmitted(dir, branchName, { local = false, remote = false, excludeBranches, expectedHead = null, expectedRemoteHead = null } = {}) {
+  if (expectedHead && (!local || remote || !FULL_SHA.test(expectedHead))) {
     throw new ServerError('Expected head requires a valid local-only deletion', { status: 400, code: 'INVALID_BRANCH_DELETION' });
+  }
+  if (expectedRemoteHead && (local || !remote || !FULL_SHA.test(expectedRemoteHead))) {
+    throw new ServerError('Expected remote head requires a valid remote-only deletion', { status: 400, code: 'INVALID_BRANCH_DELETION' });
   }
   const { baseBranch } = await getRepoBranches(dir);
   const protectedSet = new Set(PROTECTED_BRANCHES);
@@ -77,12 +86,9 @@ async function deleteBranchAdmitted(dir, branchName, { local = false, remote = f
     throw new Error(`Cannot delete branch in active use by an agent: ${branchName}`);
   }
 
-  const opts = { ignoreExitCode: true };
   const localResult = local ? await deletePinnedLocalBranch(dir, branchName, expectedHead) : null;
   // A local owner/ref refusal retains the whole branch, including its remote.
   const localRefused = localResult && localResult.exitCode !== 0 && !localResult.notFound;
-  const remoteResult = remote && !localRefused
-    ? await execGitSafe(['push', 'origin', '--delete', branchName], dir, opts) : null;
 
   const results = {};
   if (localResult) {
@@ -90,16 +96,23 @@ async function deleteBranchAdmitted(dir, branchName, { local = false, remote = f
       ? 'deleted'
       : localResult.stderr?.includes('not found') ? 'not found' : `failed: ${localResult.stderr?.trim()}`;
   }
-  if (remote && localRefused) results.remote = 'retained: local branch deletion refused';
-  if (remoteResult) {
-    results.remote = remoteResult.exitCode === 0
-      ? 'deleted'
-      : remoteResult.stderr?.includes('not found') || remoteResult.stderr?.includes('does not exist')
-        ? 'not found'
-        : `failed: ${remoteResult.stderr?.trim()}`;
+  if (remote) {
+    results.remote = localRefused
+      ? 'retained: local branch deletion refused'
+      : await deleteObservedRemoteBranch(dir, branchName, expectedRemoteHead);
   }
 
   return { branch: branchName, results };
+}
+
+/** Remote deletion is atomic against one observation: the caller's pushed head,
+ * or else the head read here, becomes the lease. */
+async function deleteObservedRemoteBranch(dir, branch, expectedRemoteHead) {
+  const observed = await readOriginBranchHead(dir, branch);
+  if (observed.state === 'absent') return 'not found';
+  if (observed.state !== 'present') return 'failed: remote branch state unavailable';
+  const reason = await deleteRemoteBranchAtHead(dir, branch, expectedRemoteHead || observed.head);
+  return reason ? `failed: ${reason}` : 'deleted';
 }
 
 /** Operator-selected ref removal shares the existing receiver's holder check and
@@ -292,8 +305,9 @@ const worktreeHoldReason = (reason) => WORKTREE_HOLD_REASONS[reason] || reason |
 
 async function prepareRemoteRetirement(dir, defaultBranch) {
   // A remote name resolves differently for fetch and push (and can change
-  // while cleanup awaits). Require one identical endpoint and use its captured
-  // URL for every read/write. Equivalent-looking aliases need explicit review.
+  // while cleanup awaits). Require one identical endpoint and read merge
+  // evidence through its captured URL; the delete addresses `origin` by name
+  // and refuses unless it still resolves to this endpoint (remoteBranch.js).
   const [fetchUrls, pushUrls] = await Promise.all([
     execGitSafe(['remote', 'get-url', '--all', 'origin'], dir),
     execGitSafe(['remote', 'get-url', '--push', '--all', 'origin'], dir),
@@ -370,10 +384,10 @@ async function retireMergedRemoteHead(dir, name, context, { excludeBranches } = 
     const match = /^([a-f0-9]{40}(?:[a-f0-9]{24})?)\t(.+)$/.exec(head.stdout.trim());
     if (head.exitCode !== 0 || !match || match[2] !== ref) return { reason: 'head unavailable or already removed' };
     if (!await hasBranchMergeEvidence(dir, match[1], context.targetSha)) return { reason: 'current head is not merged' };
-    const finalHold = await hold(match[1]);
-    if (finalHold) return { reason: finalHold };
-    const removed = await execGitSafe(['push', `--force-with-lease=${ref}:${match[1]}`, '--', context.remoteUrl, `:${ref}`], dir, { ignoreExitCode: true });
-    return removed.exitCode === 0 ? { deleted: true } : { reason: 'head changed or deletion failed', failed: true };
+    const reason = await deleteRemoteBranchAtHead(dir, name, match[1], { endpoint: context.remoteUrl, hold: () => hold(match[1]) });
+    if (!reason) return { deleted: true };
+    return reason === REMOTE_HEAD_CHANGED || reason === REMOTE_DELETE_FAILED
+      ? { reason: 'head changed or deletion failed', failed: true } : { reason };
   });
 }
 

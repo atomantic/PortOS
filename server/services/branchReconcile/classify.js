@@ -241,8 +241,9 @@ export function isAbandonedClaimWorktree({ path, locked, worktreeDirty = false, 
 /** Newline-separated git stdout → trimmed non-empty lines. */
 export const gitLines = (stdout) => (stdout || '').split('\n').map((l) => l.trim()).filter(Boolean);
 
-// The only remote branch-reconcile acts on. `deleteBranch(…, { remote: true })`
-// hardcodes `git push origin --delete`, so a branch tracking anything else is
+// The only remote branch-reconcile acts on. Every remote-branch delete goes
+// through `deleteRemoteBranchAtHead` (services/git/remoteBranch.js), which
+// addresses `origin` by name only, so a branch tracking anything else is
 // reported rather than reaped — there is no code path that could delete it
 // correctly, and guessing one is how you delete the wrong ref.
 export const RECONCILED_REMOTE = 'origin';

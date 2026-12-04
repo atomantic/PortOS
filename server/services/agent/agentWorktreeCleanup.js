@@ -13,6 +13,7 @@ import { getDefaultBranch, getRepoBranches } from '../git/status.js';
 import { push } from '../git/sync.js';
 import { createPR, generatePRDescription, requestCopilotReview, suggestPRTitle } from '../git/prs.js';
 import { deleteBranch } from '../git/cleanup.js';
+import { deleteRemoteBranchAtHead, readOriginBranchHead, REMOTE_STATE_UNAVAILABLE } from '../git/remoteBranch.js';
 import { hasBranchMergeEvidence, isAncestorOfOriginDefault } from '../git/branchEvidence.js';
 import { decideCheckoutRemoval, decideWith } from '../branchRetirementDecision.js';
 import { resolveForgeForRepo } from '../forgeAuth.js';
@@ -29,7 +30,7 @@ import { parsePullRequestUrl } from '../../lib/gitForge.js';
 import { PR_COMPLETIONS, resolvePrCompletion, PR_COMPLETION_VALUES, PR_CREATION, PR_MISSING_CATEGORY, leavesPrForHuman, prClaimWasVerified } from '../../lib/prDisposition.js';
 import { DEFAULT_REVIEWER, DEFAULT_REVIEWERS, DEFAULT_REVIEW_STOP_MODE, normalizeReviewers } from '../../lib/reviewerConfig.js';
 import { findPullRequestForBranch } from '../github/github.js';
-import { findValidCheckoutCaptures, isGitCommitSha, readCompletedCheckoutIdentity } from '../completedCheckoutEvidence.js';
+import { findValidCheckoutCaptures, readCompletedCheckoutIdentity } from '../completedCheckoutEvidence.js';
 import { withClaimOwnershipLock, readClaimOwnershipAgents as readClaimOwnershipStateAgents } from '../cos/cosClaimOwnershipState.js';
 import { lockfileDeliverable, recordTaskResumePointer, resolveTaskResumePatch, runtimeResumePatch } from './agentResumePointers.js';
 import { spawnReviewLoopFollowUp } from './agentFollowUpSpawning.js';
@@ -230,7 +231,7 @@ async function worktreeCleanupContext(agentId, options) {
 
 function reconcileClaimRemoteBranch({ sourceWorkspace, branch, head, merged, ownerHold, remoteOpts }) {
   return merged
-    ? deleteClaimRemoteBranch(sourceWorkspace, branch, head, ownerHold, remoteOpts)
+    ? deleteRemoteBranchAtHead(sourceWorkspace, branch, head, { hold: ownerHold, timeout: remoteOpts.timeout })
     : retainedClaimRemoteBranch(sourceWorkspace, branch, remoteOpts);
 }
 
@@ -395,45 +396,9 @@ async function cleanupClaimBranchWorktrees(agentId, { sourceWorkspace, claimBran
 // A stand-down or missing capture never authorizes remote deletion, but a
 // surviving (or unreadable) remote must remain visible as unfinished cleanup.
 async function retainedClaimRemoteBranch(repo, branch, opts = {}) {
-  const ref = `refs/heads/${branch}`;
-  const timeout = opts.timeout ?? 5000;
-  const remote = await execGit(['ls-remote', '--heads', '--', 'origin', ref], repo,
-    { ignoreExitCode: true, timeout, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }).catch(() => null);
-  if (remote?.exitCode !== 0) return 'remote branch state unavailable';
-  const lines = remote.stdout.trim().split('\n').filter(Boolean);
-  if (!lines.length) return null;
-  const [head, actualRef, ...extra] = lines[0].split('\t');
-  if (lines.length !== 1 || !isGitCommitSha(head) || actualRef !== ref || extra.length) return 'remote branch state unavailable';
-  return 'remote branch retained';
-}
-
-async function claimRemoteTarget(repo, opts) {
-  const [origin, pushes] = await Promise.all([
-    execGit(['remote', 'get-url', 'origin'], repo, opts).catch(() => null),
-    execGit(['remote', 'get-url', '--push', '--all', 'origin'], repo, opts).catch(() => null),
-  ]);
-  const urls = pushes?.stdout?.trim().split('\n').filter(Boolean) || [];
-  return origin?.exitCode === 0 && pushes?.exitCode === 0 && urls.length === 1 && urls[0] === origin.stdout.trim() ? urls[0] : null;
-}
-
-// Use the remote name after checking its target: passing an expanded URL back
-// to Git can apply an insteadOf rewrite a second time and reach another repo.
-async function deleteClaimRemoteBranch(repo, branch, head, ownerHold, opts = {}) {
-  const timeout = opts.timeout ?? 5000;
-  const gitOpts = { ignoreExitCode: true, timeout, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } };
-  const target = await claimRemoteTarget(repo, gitOpts);
-  if (!target) return 'remote target unverified';
-  const ref = `refs/heads/${branch}`;
-  const remote = await execGit(['ls-remote', '--heads', '--', 'origin', ref], repo, gitOpts).catch(() => null);
-  if (remote?.exitCode !== 0) return 'remote branch state unavailable';
-  const lines = remote.stdout.trim().split('\n').filter(Boolean);
-  if (!lines.length) return null;
-  if (lines.length !== 1 || lines[0] !== `${head}\t${ref}`) return 'remote branch head changed';
-  const reason = await ownerHold();
-  if (reason) return reason;
-  if (await claimRemoteTarget(repo, gitOpts) !== target) return 'remote target unverified';
-  const deletion = await execGit(['push', '--no-follow-tags', `--force-with-lease=${ref}:${head}`, '--', 'origin', `:${ref}`], repo, gitOpts).catch(() => null);
-  return deletion?.exitCode === 0 ? null : 'remote branch deletion failed or is unverified';
+  const remote = await readOriginBranchHead(repo, branch, opts);
+  if (remote.state === 'absent') return null;
+  return remote.state === 'present' ? 'remote branch retained' : REMOTE_STATE_UNAVAILABLE;
 }
 
 async function probeWorktreePr(context, success) {
@@ -642,18 +607,20 @@ async function openWorktreePullRequest(context) {
   return completeOpenedPullRequest(context, prResult);
 }
 
-async function handlePrCreationFailure({ agentId, sourceWorkspace, worktreeBranch, warnings, originalTask }, prResult, targetBranch) {
+async function handlePrCreationFailure({ agentId, sourceWorkspace, worktreeBranch, worktreePath, warnings, originalTask }, prResult, targetBranch) {
   const reason = prResult?.error || 'unknown error (createPR returned null or threw)';
 
   // "No commits between X and Y" means the agent made no code changes.
   // Clean up the worktree silently — nothing to review or merge.
-  // Also delete the remote branch (it was pushed before PR creation).
+  // Also delete the remote branch it pushed before PR creation, leased on the
+  // head it pushed: a branch that moved since is someone's work and is kept.
   if (reason.includes('No commits between')) {
     emitLog('info', `🌳 No commits on ${worktreeBranch} vs ${targetBranch} — agent made no changes, cleaning up`, { agentId });
-    await deleteBranch(sourceWorkspace, worktreeBranch, { remote: true }).catch(err => {
-      emitLog('warn', `🌳 Remote branch delete failed for ${worktreeBranch}: ${err.message}`, { agentId });
-      warnings.push(`Remote branch delete failed for ${worktreeBranch}: ${err.message}`);
-    });
+    const remoteKept = await deletePushedEmptyBranch(sourceWorkspace, worktreePath, worktreeBranch);
+    if (remoteKept) {
+      emitLog('warn', `🌳 Remote branch ${worktreeBranch} kept: ${remoteKept}`, { agentId, branchName: worktreeBranch });
+      warnings.push(`Remote branch ${worktreeBranch} kept: ${remoteKept}`);
+    }
     const { removeWorktree } = await import('../worktreeManager.js');
     const result = await removeWorktree(agentId, sourceWorkspace, worktreeBranch, { merge: false, ...lockfileDeliverable(originalTask) }).catch(err => {
       emitLog('warn', `🌳 Worktree cleanup failed for ${agentId}: ${err.message}`, { agentId });
@@ -672,6 +639,19 @@ async function handlePrCreationFailure({ agentId, sourceWorkspace, worktreeBranc
   emitLog('error', `🌳 PR creation failed for ${worktreeBranch}${authHint}: ${reason}`, { agentId, branchName: worktreeBranch, cli: prResult?.cli, account: prResult?.account, owner: prResult?.owner, host: prResult?.host });
   warnings.push(`PR creation failed for branch ${worktreeBranch}: ${reason}. Worktree preserved for manual PR creation.`);
   return warnings;
+}
+
+/** Delete origin's copy of a branch whose PR found no commits, only at the head
+ * this worktree pushed. Returns why the remote branch was kept, or null. */
+async function deletePushedEmptyBranch(sourceWorkspace, worktreePath, branch) {
+  const pushed = await execGit(['rev-parse', '--verify', `refs/heads/${branch}^{commit}`], worktreePath, { ignoreExitCode: true })
+    .catch(() => null);
+  const head = pushed?.exitCode === 0 ? pushed.stdout.trim() : '';
+  if (!head) return 'pushed head unavailable';
+  const deleted = await deleteBranch(sourceWorkspace, branch, { remote: true, expectedRemoteHead: head })
+    .catch(err => ({ results: { remote: `failed: ${err.message}` } }));
+  const outcome = deleted?.results?.remote;
+  return outcome === 'deleted' || outcome === 'not found' ? null : outcome || 'remote deletion unverified';
 }
 
 async function completeOpenedPullRequest(context, prResult) {
@@ -925,15 +905,14 @@ async function handoffFollowUpAfterRelease(context, prUrl, overrides, failureKin
  *     reconcile reaper and `removeWorktree` already use — so a copy the agent
  *     amended or rebased after pushing (patch-equivalent, not an ancestor) still
  *     counts as landed, and an unresolvable object fails closed.
- *   - The delete is lease-protected against the SHA this clone last pushed: one
- *     round trip that asserts and deletes atomically, refused as "stale info" if
- *     origin has since moved. Nothing is deleted on stale knowledge.
+ *   - The delete goes through `deleteRemoteBranchAtHead`, leased on the SHA this
+ *     clone last pushed: refused as "head changed" if origin has since moved or
+ *     the tracking ref is stale. Nothing is deleted on stale knowledge.
  * Never adds a warning: a warning is what spawns cleanup's own merge-recovery
  * task, and a copy that could not be deleted is exactly what the audit exists
  * to catch on its own.
  */
 async function deleteMergedRemoteCopy(agentId, sourceWorkspace, branchName) {
-  const remoteRef = `refs/heads/${branchName}`;
   const tracked = await execGit(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branchName}`], sourceWorkspace, { ignoreExitCode: true })
     .catch(() => null);
   const pushedSha = tracked?.exitCode === 0 ? tracked.stdout.trim() : '';
@@ -943,13 +922,11 @@ async function deleteMergedRemoteCopy(agentId, sourceWorkspace, branchName) {
     emitLog('warn', `🌳 origin/${branchName} (${pushedSha.slice(0, 7)}) has no established merge evidence in the checkout that received the branch — left in place for the repo-state audit`, { agentId, branchName });
     return;
   }
-  const pushed = await execGit(['push', `--force-with-lease=${remoteRef}:${pushedSha}`, 'origin', `:${remoteRef}`], sourceWorkspace, { ignoreExitCode: true })
-    .catch(err => ({ exitCode: 1, stderr: err.message }));
-  if (pushed.exitCode === 0) {
+  const why = await deleteRemoteBranchAtHead(sourceWorkspace, branchName, pushedSha).catch(err => `deletion failed: ${err.message}`);
+  if (!why) {
     emitLog('info', `🌳 ${agentId} pushed ${branchName} but cleanup merged it locally — deleted the remote copy`, { agentId, branchName });
     return;
   }
-  const why = String(pushed.stderr || '').trim().split('\n').pop() || `exit ${pushed.exitCode}`;
   emitLog('warn', `🌳 Could not delete origin/${branchName} after merging it locally (${why}) — left for the repo-state audit`, { agentId, branchName });
 }
 
