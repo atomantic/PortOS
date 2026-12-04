@@ -14,7 +14,7 @@
  *     `HOST_CONTROL_SOCKET_EVENTS` / `HOST_CONTROL_SOCKET_EXEMPT_EVENTS` /
  *     `HOST_CONTROL_SOCKET_PREFIXES` stops matching a live registered event.
  */
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   HOST_CONTROL_SOCKET_EVENTS,
@@ -291,6 +291,32 @@ function discoverDefaultNamespaceRegistrarModules() {
     });
   }
 
+  // Follow relative imports/re-exports staying inside `server/sockets/` so
+  // split protocol modules (e.g. `sockets/voice/*.js`) are reached and scanned
+  // for `socket.on` / `socket.once` listeners alongside their entry registrar.
+  const socketsRoot = join(SERVER_ROOT, 'sockets');
+  const isWithinSockets = (filePath) => {
+    const rel = relative(socketsRoot, filePath);
+    return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+  };
+  const queue = [...modules].filter(isWithinSockets);
+  for (const filePath of queue) {
+    const { program: modProgram } = parseStrictRuntimeAst(filePath, readText(filePath));
+    for (const stmt of modProgram.body) {
+      const sourcePath = (stmt.type === 'ImportDeclaration'
+        || stmt.type === 'ExportNamedDeclaration'
+        || stmt.type === 'ExportAllDeclaration')
+        ? stmt.source?.value
+        : null;
+      if (!sourcePath?.startsWith('.')) continue;
+      const target = resolve(dirname(filePath), sourcePath);
+      if (isWithinSockets(target) && !modules.has(target)) {
+        modules.add(target);
+        queue.push(target);
+      }
+    }
+  }
+
   return [...modules].sort();
 }
 
@@ -316,7 +342,7 @@ const inventory = () => (cachedInventory ??= collectRegisteredInboundEvents());
 describe('Socket.IO host-control coverage (#21402)', () => {
   it('reaches every non-dedicated module under server/sockets/ via SOCKET_HANDLER_REGISTRARS', () => {
     const { modules } = inventory();
-    const reachedRel = new Set(modules.map((filePath) => relative(SERVER_ROOT, filePath)));
+    const reachedRel = new Set(modules.map((filePath) => relative(SERVER_ROOT, filePath).replaceAll('\\', '/')));
     const socketFiles = trackedFiles(join(SERVER_ROOT, 'sockets'), ['*.js'])
       .filter((file) => !file.endsWith('.test.js'))
       .map((file) => `sockets/${file}`);
