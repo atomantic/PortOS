@@ -173,4 +173,47 @@ describe('derived Digital Twin peer sync', () => {
     expect(await readJSON(CHRONOTYPE_FILE)).toEqual(cleared.chronotype);
     expect(await readJSON(LONGEVITY_FILE)).toEqual(cleared.longevity);
   });
+
+  it('propagates observedClearedAt for observed taste and chronotype in both directions without resurrecting stale prose', async () => {
+    const tasteFile = join(PATHS.digitalTwin, 'taste-observed.json');
+    const chronoFile = join(PATHS.digitalTwin, 'chronotype-observed.json');
+    const stalePeer = {
+      tasteObserved: {
+        source: 'observed',
+        derivedAt: earlier,
+        windows: { month: { listen: { total: 9 }, watch: { total: 0 } } },
+        interpretation: { text: 'Stale interpretation', generatedAt: earlier },
+      },
+      chronotypeObserved: { source: 'observed', derivedAt: earlier, sampleSize: 14, observedType: 'evening' },
+    };
+    const cleared = {
+      tasteObserved: {
+        source: 'observed',
+        derivedAt: later,
+        observedClearedAt: later,
+        windows: { month: { listen: { total: 0 }, watch: { total: 0 } } },
+      },
+      chronotypeObserved: {
+        source: 'observed',
+        derivedAt: later,
+        observedClearedAt: later,
+        sampleSize: 0,
+        observedType: null,
+      },
+    };
+
+    // Deleting machine pulls the stale peer: erasure survives.
+    await writeFile(tasteFile, JSON.stringify(cleared.tasteObserved));
+    await writeFile(chronoFile, JSON.stringify(cleared.chronotypeObserved));
+    await expect(applyDigitalTwinRemote(stalePeer)).resolves.toEqual({ applied: false, count: 0 });
+    expect(await readJSON(tasteFile)).toEqual(cleared.tasteObserved);
+    expect(await readJSON(chronoFile)).toEqual(cleared.chronotypeObserved);
+
+    // Stale peer pulls the erased snapshot: erasure clears populated rollups and prose.
+    await writeFile(tasteFile, JSON.stringify(stalePeer.tasteObserved));
+    await writeFile(chronoFile, JSON.stringify(stalePeer.chronotypeObserved));
+    await expect(applyDigitalTwinRemote(cleared)).resolves.toEqual({ applied: true, count: 2 });
+    expect(await readJSON(tasteFile)).toEqual(cleared.tasteObserved);
+    expect(await readJSON(chronoFile)).toEqual(cleared.chronotypeObserved);
+  });
 });

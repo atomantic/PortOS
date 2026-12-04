@@ -65,7 +65,7 @@ import { atomicWrite, readJSONFile, PATHS, unreadableStoreError } from '../../li
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
 import { canonicalStringify, isPlainObject } from '../../lib/objects.js';
 import { normalizeTombstones, mergeTombstones, isTombstoned, pruneTombstones, tombstonesEqual } from '../../lib/tombstones.js';
-import { compareNewerWins } from '../../lib/lwwTimestamp.js';
+import { compareNewerWins, parseTsMs } from '../../lib/lwwTimestamp.js';
 import { queueAutobiographyStoriesWrite } from '../autobiographyFileQueues.js';
 
 const DIR = PATHS.digitalTwin;
@@ -162,23 +162,43 @@ function chronotypeObservedHasSignal(rec) {
 
 // LWW on `timestampField`, EXCEPT a record with signal always beats an empty
 // one regardless of recency — so an idle/fresh peer's empty rollup can't
-// overwrite a populated record. When both sides have signal (or both are
-// empty) it degrades to plain LWW.
-function signalAwareLWW(local, remote, hasSignal, timestampField) {
+// overwrite a populated record. An explicit erasure stamp (`clearedField`, e.g.
+// `geneticsClearedAt` or `observedClearedAt`) newer than the counterpart's
+// derivation beats signal so peers converge on erasure instead of resurrecting
+// stale evidence. When both sides have signal (or both are empty) it degrades
+// to plain LWW.
+function signalAwareLWW(local, remote, hasSignal, timestampField, clearedField = 'geneticsClearedAt') {
   if (!isPlainObject(remote)) return { merged: local, changed: false };
   if (!isPlainObject(local)) return { merged: remote, changed: true };
-  // An explicit genetics erasure newer than the counterpart's derivation beats
-  // signal; absent the stamp the idle-peer protection below is unchanged.
   const clearedBeats = (cleared, other) =>
-    Boolean(cleared.geneticsClearedAt) && compareNewerWins(cleared.geneticsClearedAt, other[timestampField]);
-  if (clearedBeats(remote, local)) return { merged: remote, changed: true };
-  if (clearedBeats(local, remote)) return { merged: local, changed: false };
+    Boolean(cleared[clearedField]) && compareNewerWins(cleared[clearedField], other[timestampField]);
+  const remoteCleared = clearedBeats(remote, local);
+  const localCleared = clearedBeats(local, remote);
+  if (remoteCleared && !localCleared) return { merged: remote, changed: true };
+  if (localCleared && !remoteCleared) return { merged: local, changed: false };
+  if (remoteCleared && localCleared) {
+    return compareNewerWins(remote[clearedField], local[clearedField])
+      ? { merged: remote, changed: true }
+      : { merged: local, changed: false };
+  }
   const localHasSignal = hasSignal(local);
   const remoteHasSignal = hasSignal(remote);
   const remoteWins = localHasSignal === remoteHasSignal
     ? compareNewerWins(remote[timestampField], local[timestampField])
     : remoteHasSignal;
   return remoteWins ? { merged: remote, changed: true } : { merged: local, changed: false };
+}
+
+function validTimestamp(value) {
+  return parseTsMs(value) !== null ? value : null;
+}
+
+function newestObservedClearedAt(local, remote) {
+  const localStamp = validTimestamp(local?.observedClearedAt);
+  const remoteStamp = validTimestamp(remote?.observedClearedAt);
+  if (!localStamp) return remoteStamp;
+  if (!remoteStamp) return localStamp;
+  return compareNewerWins(remoteStamp, localStamp) ? remoteStamp : localStamp;
 }
 
 const hasEntries = (value) => isPlainObject(value) && Object.keys(value).length > 0;
@@ -208,34 +228,65 @@ function mergeLongevity(local, remote, defaultBaseline) {
 
 /**
  * Merge observed taste evidence (#2156). The rollup BODY is signal-aware LWW on
- * `derivedAt` (newest observation wins, but a populated record always beats an
- * empty one — see signalAwareLWW), and the AI `interpretation` block is the one
- * piece of EXPLICIT user-triggered content on the record, preserved separately:
- * whichever side carries the newest interpretation (by its own `generatedAt`)
- * is kept regardless of which body won. Without that, an unattended LLM-free
- * recompute on another peer (newer `derivedAt`, no interpretation) would
- * silently drop the user's interpretation cross-machine.
+ * `derivedAt` (newest observation wins, populated beats empty, and a newer
+ * `observedClearedAt` beats stale pre-erasure data). The AI `interpretation`
+ * block is preserved separately across normal recomputes, EXCEPT any
+ * interpretation generated at or before `observedClearedAt` is suppressed so
+ * stale prose cannot resurrect after erasure.
  */
 export function mergeTasteObserved(local, remote) {
-  const { merged, changed } = signalAwareLWW(local, remote, tasteObservedHasSignal, 'derivedAt');
-  const li = isPlainObject(local) && isPlainObject(local.interpretation) ? local.interpretation : null;
-  const ri = isPlainObject(remote) && isPlainObject(remote.interpretation) ? remote.interpretation : null;
-  const newest = (ri?.generatedAt || '') > (li?.generatedAt || '') ? ri : li;
-  if (!newest) return { merged, changed };
-  const surviving = isPlainObject(merged) ? merged.interpretation : null;
+  if (!isPlainObject(remote)) return { merged: local, changed: false };
+  const base = signalAwareLWW(local, remote, tasteObservedHasSignal, 'derivedAt', 'observedClearedAt');
+  let merged = base.merged;
+  let changed = base.changed;
+
+  const clearedAt = newestObservedClearedAt(local, remote);
+  if (clearedAt && merged?.observedClearedAt !== clearedAt && compareNewerWins(clearedAt, merged?.observedClearedAt)) {
+    merged = { ...merged, observedClearedAt: clearedAt };
+    changed = true;
+  }
+
+  const allowedInterpretation = (rec) => {
+    const interp = isPlainObject(rec) && isPlainObject(rec.interpretation) ? rec.interpretation : null;
+    if (!interp) return null;
+    if (clearedAt && !compareNewerWins(interp.generatedAt, clearedAt)) return null;
+    return interp;
+  };
+  const li = allowedInterpretation(local);
+  const ri = allowedInterpretation(remote);
+  const newest = li && ri
+    ? (compareNewerWins(ri.generatedAt, li.generatedAt) ? ri : li)
+    : (ri || li);
+
+  const surviving = isPlainObject(merged) && isPlainObject(merged.interpretation) ? merged.interpretation : null;
+  if (!newest) {
+    if (surviving) {
+      const { interpretation: _dropped, ...rest } = merged;
+      return { merged: rest, changed: true };
+    }
+    return { merged, changed };
+  }
   if (surviving === newest) return { merged, changed };
-  // Only overlay when the newest interpretation is strictly newer than whatever
-  // survived on the winning body (or the body has none).
-  if ((surviving?.generatedAt || '') >= newest.generatedAt) return { merged, changed };
+  if (surviving && !compareNewerWins(newest.generatedAt, surviving.generatedAt)
+      && (!clearedAt || compareNewerWins(surviving.generatedAt, clearedAt))) {
+    return { merged, changed };
+  }
   return { merged: { ...merged, interpretation: newest }, changed: true };
 }
 
 /**
  * Merge observed chronotype evidence (#2156): signal-aware LWW on `derivedAt`
- * so an idle peer's empty histogram can't overwrite a populated one.
+ * with `observedClearedAt` precedence so idle peers can't clobber populated
+ * histograms and stale peers can't resurrect erased activity.
  */
 export function mergeChronotypeObserved(local, remote) {
-  return signalAwareLWW(local, remote, chronotypeObservedHasSignal, 'derivedAt');
+  if (!isPlainObject(remote)) return { merged: local, changed: false };
+  const base = signalAwareLWW(local, remote, chronotypeObservedHasSignal, 'derivedAt', 'observedClearedAt');
+  const clearedAt = newestObservedClearedAt(local, remote);
+  if (clearedAt && base.merged?.observedClearedAt !== clearedAt && compareNewerWins(clearedAt, base.merged?.observedClearedAt)) {
+    return { merged: { ...base.merged, observedClearedAt: clearedAt }, changed: true };
+  }
+  return base;
 }
 
 const TASTE_STATUS_RANK = { pending: 0, in_progress: 1, completed: 2 };
@@ -1045,6 +1096,14 @@ async function applyTasteObserved(remote) {
   return (await applyTasteObservedMerge((local) => mergeTasteObserved(local, remote))) ? 1 : 0;
 }
 
+// chronotype-observed.json is also written by twinEnrichment; merge inside its
+// queue so peer sync cannot race a local aggregate or erasure stamp.
+async function applyChronotypeObserved(remote) {
+  if (remote === undefined || remote === null) return 0;
+  const { applyChronotypeObservedMerge } = await import('../twinEnrichment.js');
+  return (await applyChronotypeObservedMerge((local) => mergeChronotypeObserved(local, remote))) ? 1 : 0;
+}
+
 // feedbackLoop keeps a never-invalidated cache and a write queue; merging through
 // it keeps a later local submit from overwriting synced entries.
 async function applyFeedback(remoteFeedback) {
@@ -1107,7 +1166,7 @@ export async function applyDigitalTwinRemote(remoteData) {
   // Observed evidence (Phase 7): regenerated derived records — body is LWW on
   // derivedAt; taste also preserves the newest user-triggered AI interpretation.
   count += await applyTasteObserved(remoteData.tasteObserved);
-  count += await applyMerge(CHRONOTYPE_OBSERVED_FILE, remoteData.chronotypeObserved, mergeChronotypeObserved, { mode: 0o600, dirMode: 0o700 });
+  count += await applyChronotypeObserved(remoteData.chronotypeObserved);
   const { loadMeta, withMetaLock } = await import('./digital-twin-meta.js');
   // The meta lock (inside the backup lease, the order document writes use) keeps
   // a local edit from landing between the stamp comparison and the body write,

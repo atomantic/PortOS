@@ -79,6 +79,12 @@ vi.mock('../services/humanActivity.js', () => ({
   listSourceCounts: vi.fn(async () => [{ source: 'location', eventCount: 4, earliestAt: null, latestAt: null }]),
 }));
 vi.mock('../services/spotifyAuth.js', () => ({ clearAuth: vi.fn(async () => ({ cleared: true })) }));
+vi.mock('../services/twinEnrichment.js', () => ({
+  aggregateTwinEvidence: vi.fn(async () => ({ derivedAt: '2026-07-10T00:00:00.000Z' })),
+}));
+vi.mock('../services/tribe.js', () => ({
+  deleteAutoTouchpoints: vi.fn(async () => ({ touchpoints: 0, auditRows: 0 })),
+}));
 
 import { importSpotifyHistory } from '../services/spotifyImport.js';
 import { importTakeoutLocationHistory } from '../services/takeoutLocationImport.js';
@@ -88,6 +94,8 @@ import { importBrowserHistory } from '../services/browserHistoryImport.js';
 import { importGmailMbox } from '../services/gmailMboxImport.js';
 import * as humanActivity from '../services/humanActivity.js';
 import * as spotifyAuth from '../services/spotifyAuth.js';
+import * as twinEnrichment from '../services/twinEnrichment.js';
+import * as tribe from '../services/tribe.js';
 import timelineRoutes from './timeline.js';
 
 function makeApp() {
@@ -531,15 +539,46 @@ describe('timeline erase routes (#12987)', () => {
     expect(r.status).toBe(200);
     expect(r.body).toEqual({ deleted: 4 });
     expect(humanActivity.eraseEvents).toHaveBeenCalledWith({ source: 'location', from: '2026-01-01T00:00:00.000Z' });
+    expect(twinEnrichment.aggregateTwinEvidence).not.toHaveBeenCalled();
+    expect(tribe.deleteAutoTouchpoints).not.toHaveBeenCalled();
   });
 
-  it('clears Spotify local stores only after an unbounded Spotify erasure', async () => {
+  it('clears Spotify local stores only after an unbounded Spotify erasure and refreshes twin evidence', async () => {
     await request(app).delete('/api/timeline/events?source=spotify');
     expect(spotifyAuth.clearAuth).toHaveBeenCalledTimes(1);
+    expect(twinEnrichment.aggregateTwinEvidence).toHaveBeenCalledWith({ erased: true });
+    expect(tribe.deleteAutoTouchpoints).not.toHaveBeenCalled();
 
     await request(app).delete('/api/timeline/events?source=spotify&kind=media.listen');
     await request(app).delete('/api/timeline/events?source=spotify&from=2026-01-01T00:00:00.000Z');
     expect(spotifyAuth.clearAuth).toHaveBeenCalledTimes(1);
+    expect(twinEnrichment.aggregateTwinEvidence).toHaveBeenCalledTimes(3);
+  });
+
+  it('refreshes twin evidence with erased flag when erasing youtube', async () => {
+    const r = await request(app).delete('/api/timeline/events?source=youtube');
+    expect(r.status).toBe(200);
+    expect(twinEnrichment.aggregateTwinEvidence).toHaveBeenCalledWith({ erased: true });
+    expect(tribe.deleteAutoTouchpoints).not.toHaveBeenCalled();
+  });
+
+  it.each(['calendar', 'gmail', 'outlook', 'teams', 'imessage', 'signal'])(
+    'cascades %s erasure into tribe auto-touchpoints (with range) and twin evidence',
+    async (source) => {
+      const from = '2026-07-01T00:00:00.000Z';
+      const to = '2026-07-08T00:00:00.000Z';
+      const r = await request(app).delete(`/api/timeline/events?${new URLSearchParams({ source, from, to })}`);
+      expect(r.status).toBe(200);
+      expect(twinEnrichment.aggregateTwinEvidence).toHaveBeenCalledWith({ erased: true });
+      expect(tribe.deleteAutoTouchpoints).toHaveBeenCalledWith({ source, from, to });
+    },
+  );
+
+  it('skips twin evidence refresh on message.received-only erasure while still removing matching touchpoints', async () => {
+    const r = await request(app).delete('/api/timeline/events?source=gmail&kind=message.received');
+    expect(r.status).toBe(200);
+    expect(twinEnrichment.aggregateTwinEvidence).not.toHaveBeenCalled();
+    expect(tribe.deleteAutoTouchpoints).toHaveBeenCalledWith({ source: 'gmail' });
   });
 
   it('rejects a missing or empty source without deleting', async () => {

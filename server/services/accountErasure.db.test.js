@@ -269,6 +269,68 @@ describe.skipIf(!runDb)('derived-data erasure (#12984)', () => {
     expect(await count('SELECT COUNT(*) AS n FROM beeper_sync_cursors WHERE account_id = $1 AND chat_id = $2', [BEEPER_ACCOUNT, 'example-chat-b'])).toBe(1);
   });
 
+  it('source + date-range erasure removes matching auto-logged touchpoints and audit snapshots while keeping manual and out-of-range rows', async () => {
+    const personId = personIds[0];
+    const inRangeGmail = await tribe.autoCreateTouchpoint(personId, {
+      happenedAt: '2026-08-05T12:00:00Z',
+      channel: 'gmail',
+      summary: 'In-range Gmail thread',
+      source: 'message',
+      dedupeKey: `msg:src-${nonce}:t-in:2026-08-05`,
+    });
+    const outRangeGmail = await tribe.autoCreateTouchpoint(personId, {
+      happenedAt: '2026-08-20T12:00:00Z',
+      channel: 'gmail',
+      summary: 'Out-of-range Gmail thread',
+      source: 'message',
+      dedupeKey: `msg:src-${nonce}:t-out:2026-08-20`,
+    });
+    const otherProvider = await tribe.autoCreateTouchpoint(personId, {
+      happenedAt: '2026-08-05T12:00:00Z',
+      channel: 'outlook',
+      summary: 'In-range Outlook thread',
+      source: 'message',
+      dedupeKey: `msg:src-${nonce}:t-outlook:2026-08-05`,
+    });
+    const manualTouchpoint = await tribe.createTouchpoint(personId, {
+      happenedAt: '2026-08-05T12:00:00Z',
+      channel: 'gmail',
+      summary: 'Hand-logged note',
+      source: 'user',
+    });
+    const manualMessageSource = await tribe.createTouchpoint(personId, {
+      happenedAt: '2026-08-05T12:00:00Z',
+      channel: 'gmail',
+      summary: 'Hand-logged message note',
+      source: 'message',
+    });
+    const allIds = [inRangeGmail.id, outRangeGmail.id, otherProvider.id, manualTouchpoint.id, manualMessageSource.id];
+    await query(
+      `INSERT INTO record_audit (table_name, record_id, action, row_snapshot)
+       SELECT 'tribe_touchpoints', id::text, 'tombstone', to_jsonb(t) FROM tribe_touchpoints t
+       WHERE id = ANY($1::uuid[])`,
+      [allIds],
+    );
+
+    try {
+      const result = await tribe.deleteAutoTouchpoints({
+        source: 'gmail',
+        from: '2026-08-01T00:00:00Z',
+        to: '2026-08-10T00:00:00Z',
+      });
+      expect(result.touchpoints).toBe(1);
+      expect(result.auditRows).toBeGreaterThanOrEqual(1);
+      expect(await count('SELECT COUNT(*) AS n FROM tribe_touchpoints WHERE id = $1', [inRangeGmail.id])).toBe(0);
+      expect(await count(`SELECT COUNT(*) AS n FROM record_audit WHERE table_name = 'tribe_touchpoints' AND record_id = $1`, [inRangeGmail.id])).toBe(0);
+      expect(await count('SELECT COUNT(*) AS n FROM tribe_touchpoints WHERE id = ANY($1::uuid[])', [
+        [outRangeGmail.id, otherProvider.id, manualTouchpoint.id, manualMessageSource.id],
+      ])).toBe(4);
+    } finally {
+      await query('DELETE FROM tribe_touchpoints WHERE id = ANY($1::uuid[])', [allIds]).catch(() => {});
+      await query(`DELETE FROM record_audit WHERE table_name = 'tribe_touchpoints' AND record_id = ANY($1::text[])`, [allIds]).catch(() => {});
+    }
+  });
+
   it('empty selectors delete nothing', async () => {
     expect(await humanActivity.deleteEvents({})).toEqual({ deleted: 0 });
     expect(await humanActivity.deleteEvents({ source: SOURCES[0] })).toEqual({ deleted: 0 });

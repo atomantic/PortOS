@@ -80,6 +80,36 @@ router.get('/sources', asyncHandler(async (req, res) => {
   res.json({ sources: await humanActivity.listSourceCounts() });
 }));
 
+// Sources and kinds that feed data/digital-twin/{taste,chronotype}-observed.json
+// (twinEnrichment.js). Erasing them refreshes the rollups, clears stale LLM
+// interpretation prose, and stamps observedClearedAt so older peers cannot
+// resurrect erased evidence.
+const EVIDENCE_KINDS = new Set(['media.listen', 'media.watch', 'message.sent', 'calendar.event']);
+const EVIDENCE_SOURCES = new Set([
+  'spotify', 'youtube', 'calendar', 'gmail', 'outlook', 'teams', 'message', 'imessage', 'signal', 'discord', 'whatsapp',
+]);
+
+// Sources whose syncs also auto-log rows in tribe_touchpoints (and record_audit).
+const TOUCHPOINT_SOURCES = new Map([
+  ['calendar', new Set(['calendar.event'])],
+  ['gmail', new Set(['message.sent', 'message.received'])],
+  ['outlook', new Set(['message.sent', 'message.received'])],
+  ['teams', new Set(['message.sent', 'message.received'])],
+  ['imessage', new Set(['message.sent', 'message.received'])],
+  ['signal', new Set(['message.sent', 'message.received'])],
+]);
+
+function affectsTwinEvidence({ source, kind }) {
+  if (kind) return EVIDENCE_KINDS.has(kind);
+  return EVIDENCE_SOURCES.has(source);
+}
+
+function affectsTouchpoints({ source, kind }) {
+  const kinds = TOUCHPOINT_SOURCES.get(source);
+  if (!kinds) return false;
+  return !kind || kinds.has(kind);
+}
+
 // Erase one source's events (optionally a kind / from–to range). `source` is
 // required; there is no way to wipe every source in one call.
 router.delete('/events', asyncHandler(async (req, res) => {
@@ -87,6 +117,19 @@ router.delete('/events', asyncHandler(async (req, res) => {
   const result = await humanActivity.eraseEvents(filters);
   if (filters.source === 'spotify' && !filters.kind && !filters.from && !filters.to) {
     await spotifyAuth.clearAuth();
+  }
+  // Lazy imports keep twinEnrichment and tribe off timeline's boot closure.
+  if (affectsTwinEvidence(filters)) {
+    const { aggregateTwinEvidence } = await import('../services/twinEnrichment.js');
+    await aggregateTwinEvidence({ erased: true });
+  }
+  if (affectsTouchpoints(filters)) {
+    const { deleteAutoTouchpoints } = await import('../services/tribe.js');
+    await deleteAutoTouchpoints({
+      source: filters.source,
+      ...(filters.from ? { from: filters.from } : {}),
+      ...(filters.to ? { to: filters.to } : {}),
+    });
   }
   res.json(result);
 }));

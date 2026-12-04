@@ -9,6 +9,7 @@ import { beforeEach, describe, it, expect, vi } from 'vitest';
 const ioState = vi.hoisted(() => ({
   files: new Map(),
   provider: null,
+  dbRows: [],
 }));
 
 vi.mock('../lib/fileUtils.js', () => ({
@@ -18,6 +19,19 @@ vi.mock('../lib/fileUtils.js', () => ({
   atomicWrite: vi.fn(async (p, value) => {
     ioState.files.set(p, structuredClone(value));
   }),
+}));
+vi.mock('../lib/db.js', () => ({
+  ensureSchema: vi.fn(async () => {}),
+  query: vi.fn(async (_sql, params) => {
+    const [sinceIso, kinds] = params || [];
+    const rows = ioState.dbRows.filter((row) =>
+      row.happened_at >= sinceIso && (!Array.isArray(kinds) || kinds.includes(row.kind)),
+    );
+    return { rows };
+  }),
+}));
+vi.mock('./userTimezone.js', () => ({
+  getUserTimezone: vi.fn(async () => 'UTC'),
 }));
 vi.mock('./provider/providers.js', () => ({
   getProviderById: vi.fn(async () => ioState.provider),
@@ -45,6 +59,7 @@ import {
   compareChronotype,
   buildConsumptionBrief,
   buildInterpretationPrompt,
+  aggregateTwinEvidence,
   interpretConsumption,
 } from './twinEnrichment.js';
 
@@ -449,5 +464,98 @@ describe('interpretConsumption — provider pinning and tool-free refusal', () =
     expect(caught).toMatchObject({ status: 422, code: 'PROVIDER_MODE_NOT_PERMITTED' });
     expect(runPromptThroughProvider).not.toHaveBeenCalled();
     expect(atomicWrite).not.toHaveBeenCalled();
+  });
+});
+
+describe('aggregateTwinEvidence — erasure cascade', () => {
+  const TASTE_PATH = '/tw/taste-observed.json';
+  const CHRONO_PATH = '/tw/chronotype-observed.json';
+  const eraseNow = Date.parse('2026-07-10T12:00:00.000Z');
+  const laterNow = Date.parse('2026-07-11T12:00:00.000Z');
+  const priorInterpretation = {
+    text: 'My listening leans toward synthwave.',
+    provider: 'example-provider',
+    providerName: 'Example Provider',
+    model: 'example-model',
+    usedFallback: false,
+    generatedAt: '2026-07-05T00:00:00.000Z',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    ioState.files.clear();
+    ioState.dbRows = [];
+  });
+
+  it('refreshes taste and chronotype evidence, clears stale interpretation, and stamps observedClearedAt on erasure', async () => {
+    ioState.files.set(TASTE_PATH, {
+      source: 'observed',
+      derivedAt: '2026-07-05T00:00:00.000Z',
+      windows: { month: { listen: { total: 12 }, watch: { total: 0 } } },
+      interpretation: priorInterpretation,
+    });
+    ioState.files.set(CHRONO_PATH, {
+      source: 'observed',
+      derivedAt: '2026-07-05T00:00:00.000Z',
+      sampleSize: 12,
+      observedType: 'evening',
+    });
+
+    await aggregateTwinEvidence({ now: eraseNow, erased: true });
+
+    const taste = ioState.files.get(TASTE_PATH);
+    const chronotype = ioState.files.get(CHRONO_PATH);
+    expect(taste.derivedAt).toBe('2026-07-10T12:00:00.000Z');
+    expect(taste.observedClearedAt).toBe('2026-07-10T12:00:00.000Z');
+    expect(taste.interpretation).toBeUndefined();
+    expect(taste.windows.month.listen.total).toBe(0);
+    expect(taste.windows.month.watch.total).toBe(0);
+    expect(chronotype.derivedAt).toBe('2026-07-10T12:00:00.000Z');
+    expect(chronotype.observedClearedAt).toBe('2026-07-10T12:00:00.000Z');
+    expect(chronotype.sampleSize).toBe(0);
+    expect(chronotype.observedType).toBeNull();
+  });
+
+  it('clears stale interpretation on partial erasure while keeping remaining media evidence', async () => {
+    ioState.files.set(TASTE_PATH, {
+      source: 'observed',
+      derivedAt: '2026-07-05T00:00:00.000Z',
+      interpretation: priorInterpretation,
+    });
+    ioState.dbRows = [
+      {
+        kind: 'media.watch',
+        source: 'youtube',
+        happened_at: '2026-07-09T20:00:00.000Z',
+        title: 'Example Video',
+        summary: 'Example Channel',
+        dedupe_key: 'yt:v1:2026-07-09',
+        metadata: { videoId: 'v1', channel: 'Example Channel' },
+      },
+    ];
+
+    await aggregateTwinEvidence({ now: eraseNow, erased: true });
+
+    const taste = ioState.files.get(TASTE_PATH);
+    expect(taste.observedClearedAt).toBe('2026-07-10T12:00:00.000Z');
+    expect(taste.interpretation).toBeUndefined();
+    expect(taste.windows.month.listen.total).toBe(0);
+    expect(taste.windows.month.watch.total).toBe(1);
+  });
+
+  it('preserves observedClearedAt and post-erasure interpretation across subsequent normal recomputes', async () => {
+    await aggregateTwinEvidence({ now: eraseNow, erased: true });
+    ioState.files.set(TASTE_PATH, {
+      ...ioState.files.get(TASTE_PATH),
+      interpretation: { ...priorInterpretation, generatedAt: '2026-07-10T18:00:00.000Z', text: 'Fresh reflection.' },
+    });
+
+    await aggregateTwinEvidence({ now: laterNow });
+
+    const taste = ioState.files.get(TASTE_PATH);
+    const chronotype = ioState.files.get(CHRONO_PATH);
+    expect(taste.observedClearedAt).toBe('2026-07-10T12:00:00.000Z');
+    expect(taste.interpretation?.text).toBe('Fresh reflection.');
+    expect(chronotype.observedClearedAt).toBe('2026-07-10T12:00:00.000Z');
   });
 });

@@ -140,10 +140,6 @@ export const JSON_WRITEBACK_EXCEPTIONS = [
     "reason": "No failed-read write-back: updateTool returns on null; registerTool is an explicit complete replacement."
   },
   {
-    "key": "twinEnrichment.js :: CHRONOTYPE_OBSERVED_FILE",
-    "reason": "Authoritative rebuild: activity rows rebuild the complete chronotype histogram without retaining previous fields."
-  },
-  {
     "key": "usage/usageBackfill.js :: correction . metadataPath",
     "reason": "No failed-read write-back: null metadata skips this correction, preserving bytes for repair and retry."
   },
