@@ -10,7 +10,7 @@ import { isHumanClaimWorktree, worktreeAgentId, worktreeOwnershipReason } from '
 import { githubRepoSpec } from '../../lib/workTracker.js';
 import {
   MERGED_OWNERSHIP_HOLDS, STALE_CLAIM_IDLE_MS, SHIPPED_CLAIM_IDLE_MS, claimIssueOfBranch,
-  decideBranchRetirement, decideDetachedRetirement, recoveryWorktreeReason, supersededPolicyHold,
+  decideBranchRetirement, decideCheckoutRemoval, decideDetachedRetirement, decideWith, recoveryWorktreeReason, supersededPolicyHold,
 } from '../branchRetirementDecision.js';
 import { readClaimIssueReservation, readRepoClaimIssueReservation } from '../claimIssueReservation.js';
 import { readClaimOwnershipAgents, withClaimOwnershipLock } from '../cos/cosClaimOwnership.js';
@@ -421,6 +421,9 @@ async function admitBranchRetirement(repoPath, b, { activeAgentIds, staleClaimId
   }
 }
 
+/** The claim registry a pass was handed, re-read fresh when it can be; null when unreadable. */
+const readOwnerAgents = async claimOwners => (claimOwners?.readAgents ? claimOwners.readAgents().catch(() => null) : claimOwners?.agents);
+
 /**
  * Removal and branch deletion, in the same ownership section as admission. Agent
  * registration and checkout content change without that lock, so removal
@@ -429,31 +432,33 @@ async function admitBranchRetirement(repoPath, b, { activeAgentIds, staleClaimId
 async function finishBranchRetirement(repoPath, { b, expectedHead, readPolicyHold, mergeTarget, label, requireCleanWorktree, claimOwners, mergedRetirement, claimCompletion, appId }) {
   let removal = null;
   if (b.worktreePath) {
-    const verifyRemoval = async (holder, worktrees) => {
-      if (!holder || holder.branch !== `refs/heads/${b.branch}` || holder.head !== expectedHead) return 'worktree-holder-changed';
-      if (claimOwners !== undefined) {
-        const agents = claimOwners?.readAgents ? await claimOwners.readAgents().catch(() => null) : claimOwners?.agents;
-        const reason = claimCheckoutOwnerReason({ branchName: b.branch, holderPath: b.worktreePath, sourceWorkspace: repoPath, agents });
-        if (reason) return reason;
-      }
-      const policyHold = await readPolicyHold(expectedHead);
-      if (policyHold) return policyHold;
-      // A forge-merged exact head cannot un-merge, and the holder check above
-      // pins that head; only a run receipt can be superseded by a later owner.
-      if (mergedRetirement && isHumanClaimWorktree(worktreeAgentId(b.worktreePath)) && claimCompletion !== 'forge-merged') {
+    // A forge-merged exact head cannot un-merge, and the holder check pins that
+    // head; only a run receipt can be superseded by a later owner.
+    const receipt = mergedRetirement && isHumanClaimWorktree(worktreeAgentId(b.worktreePath)) && claimCompletion !== 'forge-merged';
+    const verifyRemoval = async (holder, worktrees) => (await decideWith(facts => decideCheckoutRemoval({
+      tree: { path: b.worktreePath, branch: `refs/heads/${b.branch}`, head: expectedHead }, holder, facts,
+      expect: {
+        head: true,
+        ...(claimOwners !== undefined && { claimOwner: { branchName: b.branch, holderPath: b.worktreePath, sourceWorkspace: repoPath } }),
+        policy: true, receipt,
+        dirtPolicy: requireCleanWorktree ? 'hold' : 'allow',
+        merge: Boolean(mergedRetirement),
+        reasons: { unmerged: 'not-merged-on-recheck' },
+      },
+    }), {
+      agents: () => readOwnerAgents(claimOwners),
+      policyHold: () => readPolicyHold(expectedHead),
+      receipt: async () => {
         const { readBranchCompletionPolicies } = await import('../branchCompletionPolicy.js');
         const { hasCompletedCheckoutEvidence } = await import('../completedCheckoutEvidence.js');
         const records = await readBranchCompletionPolicies({ repairIndex: false }).catch(() => null);
-        if (!records || !await hasCompletedCheckoutEvidence(records, {
+        return Boolean(records) && hasCompletedCheckoutEvidence(records, {
           repoPath, branch: b.branch, path: b.worktreePath, head: expectedHead, worktrees,
-        })) return 'claim-completion-unverified';
-      }
-      const dirtyPaths = await worktreeDirtyPaths(b.worktreePath);
-      if (dirtyPaths === null) return 'worktree-status-unavailable';
-      if (requireCleanWorktree && dirtyPaths.length) return 'worktree-dirty';
-      if (mergedRetirement && !await hasBranchMergeEvidence(repoPath, expectedHead, mergeTarget).catch(() => false)) return 'not-merged-on-recheck';
-      return null;
-    };
+        });
+      },
+      dirty: () => isWorktreeDirty(b.worktreePath),
+      mergeEvidence: () => hasBranchMergeEvidence(repoPath, expectedHead, mergeTarget).catch(() => false),
+    })).hold?.reason ?? null;
     // Merge evidence does not cover ignored local content; removal checks it separately.
     removal = await forceRemoveWorktreeDir(repoPath, b.worktreePath, { label, log: 'all', verifyRemoval });
     // The branch is still checked out by a surviving worktree: deleting it would
@@ -465,7 +470,7 @@ async function finishBranchRetirement(repoPath, { b, expectedHead, readPolicyHol
   const latestPolicyHold = await readPolicyHold(expectedHead);
   if (latestPolicyHold) return { ok: false, reason: latestPolicyHold };
   if (claimOwners !== undefined) {
-    const agents = claimOwners?.readAgents ? await claimOwners.readAgents().catch(() => null) : claimOwners?.agents;
+    const agents = await readOwnerAgents(claimOwners);
     const reason = claimCheckoutOwnerReason({ branchName: b.branch, holderPath: b.worktreePath, sourceWorkspace: repoPath, agents });
     if (reason) return { ok: false, reason };
   }
@@ -620,28 +625,29 @@ export async function reapDetachedWorktrees(repoPath, defaultBranch, detached, {
     // Re-verify at action time against what the tree holds NOW: its HEAD may have
     // been switched to a branch or an unmerged commit since the gather.
     if (!await isStillDetachedOnMerged(repoPath, tree.path, defaultBranch)) continue;
-    const verifyRemoval = async (holder) => {
-      if (!holder || holder.branch) return 'worktree-holder-changed';
-      if (claimOwners !== undefined) {
-        const agents = claimOwners?.readAgents ? await claimOwners.readAgents().catch(() => null) : claimOwners?.agents;
+    // The fresh registration must stay detached at the head this pass observed.
+    const verifyRemoval = async (current, holder) => (await decideWith(facts => decideCheckoutRemoval({
+      tree: current, holder, facts,
+      expect: {
+        detached: true, head: true,
         // Detached HEAD has no claim branch, but a run may occupy its directory.
-        const reason = claimCheckoutOwnerReason({ branchName: 'HEAD', holderPath: tree.path, sourceWorkspace: repoPath, agents });
-        if (reason) return reason;
-      }
-      const dirty = await isWorktreeDirty(tree.path);
-      if (dirty === null) return 'worktree-status-unavailable';
-      if (dirty) return 'worktree-dirty';
-      return await isStillDetachedOnMerged(repoPath, tree.path, defaultBranch) ? null : 'worktree-head-changed';
-    };
+        ...(claimOwners !== undefined && { claimOwner: { branchName: 'HEAD', holderPath: tree.path, sourceWorkspace: repoPath } }),
+        reasons: { unmerged: 'worktree-head-changed' },
+      },
+    }), {
+      agents: () => readOwnerAgents(claimOwners),
+      dirty: () => isWorktreeDirty(tree.path),
+      mergeEvidence: () => isStillDetachedOnMerged(repoPath, tree.path, defaultBranch),
+    })).hold?.reason ?? null;
     // One ownership section: a bind lands before the owner read or after removal.
     const removal = await withClaimOwnershipLock(async () => {
       const current = (await listWorktrees(repoPath).catch(() => null))?.find(holder => holder.path === tree.path);
       if (!current || current.head !== tree.head || current.branch) return { removed: false, reason: 'worktree-holder-changed' };
-      const initialHold = await verifyRemoval(current);
+      const initialHold = await verifyRemoval(current, current);
       if (initialHold) return { removed: false, reason: initialHold };
       const removed = await forceRemoveWorktreeDir(repoPath, tree.path, {
         label: '🔀 branch-reconcile: remove detached worktree', log: 'all',
-        verifyRemoval: async holder => (holder && holder.head !== current.head ? 'worktree-holder-changed' : verifyRemoval(holder)),
+        verifyRemoval: holder => verifyRemoval(current, holder),
       });
       if (!removed.removed) return removed;
       await recordDetachedRetirement(repoPath, appId, { path: tree.path, head: tree.head });

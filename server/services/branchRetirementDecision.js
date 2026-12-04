@@ -12,6 +12,11 @@
  * permutation of holder, head, merge, dirt, lock and owner can be tested without
  * building a repository.
  *
+ * Admission is one check; the other is the guard every remover hands
+ * `forceRemoveWorktreeDir`, re-run at Git's mutation boundary. All of those
+ * guards decide through `decideCheckoutRemoval`, so a hold reason or an ordering
+ * fix lands in one place (#21499).
+ *
  * A fact that is `undefined` has not been read yet. `null` is a failed read and
  * always holds: an unreadable answer never reads as clean, merged or unowned.
  */
@@ -703,13 +708,118 @@ export function decideMergedWorktreeReap({ tree, defaultBranch, currentBranch, w
   return { admit: { branch, disposable: facts.dirty } };
 }
 
+/** The hold reasons `decideCheckoutRemoval` reports for its own gates; a caller may rename them. */
+export const CHECKOUT_REMOVAL_REASONS = Object.freeze({
+  holderChanged: 'worktree-holder-changed',
+  notInInventory: 'release-not-in-inventory',
+  receipt: 'claim-completion-unverified',
+  statusUnavailable: 'worktree-status-unavailable',
+  dirty: 'worktree-dirty',
+  unmerged: 'unmerged',
+});
+
+/** A fact that is the caller's own hold reason: false passes, a reason holds, a failed read holds. */
+function reasonFact(facts, name, unreadable) {
+  if (facts[name] === undefined) return { need: name };
+  if (facts[name] === null) return holdOn(unreadable);
+  return facts[name] ? holdOn(facts[name]) : null;
+}
+
+/**
+ * Whether the guard `forceRemoveWorktreeDir` runs at Git's mutation boundary
+ * (`verifyRemoval`) lets Git delete one checkout, asked with the fresh holder.
+ * Every checkout remover shares this one gate order (#21499); what differs
+ * between them is an explicit input, never a reordered copy. Gates, in order:
+ *
+ * 1. the holder is still the scanned registration: listed, the same branch (or,
+ *    with `expect.detached`, still detached), and the same head with `expect.head`;
+ * 2. `expect.inventory`: the release is still in the inventory (`facts.inventoryCurrent`);
+ * 3. owners: the registered claim owners (`expect.claimOwner`, read from
+ *    `facts.agents`), then the caller's composite owner reason (`expect.ownerHold`);
+ * 4. `expect.policy`: the completion-policy hold (`facts.policyHold`; its reader
+ *    names an unreadable policy as a reason, so null is no hold);
+ * 5. `expect.protectedBranch`: the branch itself may not go (`facts.protectedBranch`);
+ * 6. `expect.receipt`: completion evidence for this exact checkout (`facts.receipt`);
+ * 7. `expect.ownershipRoots`: the protection gate with the holder's lock and
+ *    fresh liveness (`facts.activeAgentIds`);
+ * 8. `expect.backup`: a backup that still describes the checkout exactly
+ *    (`facts.backup`) stands in for gates 9 and 10;
+ * 9. content: an unreadable status always holds; dirt holds under `dirtPolicy`
+ *    `'hold'`, passes under `'allow'`, and under `'allow-at-merged-head'` passes
+ *    only while the holder is still at `expect.mergedHead` (any case);
+ * 10. merge evidence (`facts.mergeEvidence`), unless `expect.merge === false`.
+ *
+ * Side effects a caller needs at one of these steps (a sentinel to delete before
+ * the status read, a lock to drop) belong in its fact reader, never here.
+ *
+ * @param {object} input
+ * @param {{ path?: string, branch?: string|null, head?: string }} input.tree - the scanned registration
+ * @param {{ branch?: string, head?: string, locked?: boolean, detached?: boolean }|null} input.holder - the fresh one
+ * @param {object} [input.expect] - the caller's gates, as listed above, plus `reasons` (renames of `CHECKOUT_REMOVAL_REASONS`)
+ * @param {object} input.facts
+ * @returns {{ need: string } | { hold: { reason: string } } | { admit: true }}
+ */
+export function decideCheckoutRemoval({ tree, holder, expect = {}, facts }) {
+  const reasons = { ...CHECKOUT_REMOVAL_REASONS, ...expect.reasons };
+  const hold = key => holdOn(reasons[key]);
+  if (!holder) return hold('holderChanged');
+  const sameRegistration = expect.detached
+    ? !holder.branch && Boolean(holder.detached)
+    : shortBranch(holder.branch) === shortBranch(tree.branch);
+  if (!sameRegistration || (expect.head && holder.head !== tree.head)) return hold('holderChanged');
+  if (expect.inventory) {
+    if (facts.inventoryCurrent === undefined) return { need: 'inventoryCurrent' };
+    if (!facts.inventoryCurrent) return hold('notInInventory');
+  }
+  if (expect.claimOwner) {
+    if (facts.agents === undefined) return { need: 'agents' };
+    const owner = claimCheckoutOwnerReason({ ...expect.claimOwner, agents: facts.agents });
+    if (owner) return holdOn(owner);
+  }
+  if (expect.ownerHold) {
+    const owner = reasonFact(facts, 'ownerHold', 'claim-ownership-unreadable');
+    if (owner) return owner;
+  }
+  if (expect.policy) {
+    if (facts.policyHold === undefined) return { need: 'policyHold' };
+    if (facts.policyHold) return holdOn(facts.policyHold);
+  }
+  if (expect.protectedBranch) {
+    const branch = reasonFact(facts, 'protectedBranch', 'protected-branch-unverified');
+    if (branch) return branch;
+  }
+  if (expect.receipt) {
+    if (facts.receipt === undefined) return { need: 'receipt' };
+    if (!facts.receipt) return hold('receipt');
+  }
+  if (expect.ownershipRoots) {
+    if (facts.activeAgentIds === undefined) return { need: 'activeAgentIds' };
+    const ownership = worktreeOwnershipReason({
+      path: tree.path, locked: holder.locked, activeAgentIds: facts.activeAgentIds, roots: expect.ownershipRoots, requireKnownLiveness: true,
+    });
+    if (ownership) return holdOn(ownership);
+  }
+  if (expect.backup) return reasonFact(facts, 'backup', 'backup-unverified') ?? { admit: true };
+  if (facts.dirty === undefined) return { need: 'dirty' };
+  if (facts.dirty === null) return hold('statusUnavailable');
+  if (facts.dirty) {
+    const policy = expect.dirtPolicy ?? 'hold';
+    const atMergedHead = policy === 'allow-at-merged-head' && Boolean(expect.mergedHead)
+      && holder.head?.toLowerCase() === String(expect.mergedHead).toLowerCase();
+    if (policy !== 'allow' && !atMergedHead) return hold('dirty');
+  }
+  if (expect.merge === false) return { admit: true };
+  if (facts.mergeEvidence === undefined) return { need: 'mergeEvidence' };
+  return facts.mergeEvidence ? { admit: true } : hold('unmerged');
+}
+
 /**
  * The early reaper's recheck inside its ownership section, asked once on
- * entry and again by the removal (`verifyRemoval`) with the fresh holder.
- * Gates, in order: the holder still holds the branch, registered claim owners,
- * completion policy, the protection gate with the holder's lock and fresh
- * liveness, fresh content (dirt is disposable only while the holder is still at
- * the head whose PR merged), then merge evidence.
+ * entry and again by the removal (`verifyRemoval`) with the fresh holder:
+ * `decideCheckoutRemoval` with the holder pinned to the scanned branch, the
+ * registered claim owners, completion policy, the protection gate under the
+ * reaper's managed roots, dirt disposable only while the holder is still at the
+ * head whose PR merged, then merge evidence.
  *
  * @param {object} input
  * @param {{ path: string, branch: string, head: string }} input.tree - the scanned registration
@@ -723,25 +833,15 @@ export function decideMergedWorktreeReap({ tree, defaultBranch, currentBranch, w
  * @returns {{ need: string } | { hold: { reason: string } } | { admit: true }}
  */
 export function decideMergedWorktreeRemoval({ tree, holder, sourceWorkspace, disposable, worktreesDir, claudeTreesRoot, roots = reapRoots(worktreesDir, claudeTreesRoot), facts }) {
-  if (!holder || holder.branch !== tree.branch) return holdOn('worktree-holder-changed');
-  const branchName = shortBranch(tree.branch);
-  if (facts.agents === undefined) return { need: 'agents' };
-  const owner = claimCheckoutOwnerReason({ branchName, holderPath: tree.path, sourceWorkspace, agents: facts.agents });
-  if (owner) return holdOn(owner);
-  if (facts.policyHold === undefined) return { need: 'policyHold' };
-  if (facts.policyHold) return holdOn(facts.policyHold);
-  if (facts.activeAgentIds === undefined) return { need: 'activeAgentIds' };
-  const ownership = worktreeOwnershipReason({
-    path: tree.path, locked: holder.locked, activeAgentIds: facts.activeAgentIds, roots, requireKnownLiveness: true,
-  });
-  if (ownership) return holdOn(ownership);
-  if (facts.dirty === undefined) return { need: 'dirty' };
-  if (facts.dirty === null) return holdOn('worktree-status-unavailable');
-  const atMergedHead = disposable && holder.head?.toLowerCase() === tree.head?.toLowerCase();
-  if (facts.dirty && !atMergedHead) return holdOn('worktree-dirty');
-  if (facts.mergeEvidence === undefined) return { need: 'mergeEvidence' };
-  return facts.mergeEvidence ? { admit: true } : holdOn('unmerged');
+  return decideCheckoutRemoval({ tree, holder, facts, expect: mergedRemovalExpect({ tree, sourceWorkspace, disposable, roots }) });
 }
+
+/** The merged-worktree sweeps' removal gates, shared by the reaper and the external cleanup. */
+const mergedRemovalExpect = ({ tree, sourceWorkspace, disposable, roots }) => ({
+  claimOwner: { branchName: shortBranch(tree.branch), holderPath: tree.path, sourceWorkspace },
+  policy: true, ownershipRoots: roots,
+  dirtPolicy: 'allow-at-merged-head', mergedHead: disposable ? tree.head : null,
+});
 
 /**
  * Whether the scheduled cleanup (`cleanupExternalRepoWorktrees`) may take one
@@ -827,9 +927,10 @@ export function decideExternalWorktreeCleanup({ path, worktreesDir, activeAgentI
  * @param {object} input.facts - as `decideMergedWorktreeRemoval`
  */
 export function decideExternalWorktreeRemoval({ tree, path, holder, repoPath, disposable, worktreesDir, facts }) {
-  if (holder && holder.head !== tree.head) return holdOn('worktree-holder-changed');
-  return decideMergedWorktreeRemoval({
-    tree: { ...tree, path }, holder, sourceWorkspace: repoPath, disposable, roots: [{ path: worktreesDir, requireAgentId: true }], facts,
+  const scanned = { ...tree, path };
+  return decideCheckoutRemoval({
+    tree: scanned, holder, facts,
+    expect: { head: true, ...mergedRemovalExpect({ tree: scanned, sourceWorkspace: repoPath, disposable, roots: [{ path: worktreesDir, requireAgentId: true }] }) },
   });
 }
 

@@ -1,8 +1,7 @@
 import { ServerError } from '../lib/errorHandler.js';
 import { getAppById } from './apps.js';
-import { getActiveAgentIds } from './agent/agentState.js';
-import { readClaimOwnershipAgents } from './cos/cosClaimOwnership.js';
-import { reconcile, buildActiveOwnerIds, describeIdleReconcilePark } from './branchReconcile.js';
+import { readReconcileOwnership } from './reconcileOwnership.js';
+import { reconcile, describeIdleReconcilePark } from './branchReconcile.js';
 import { recordBranchReconcileOutcome, getBranchReconcileInventory } from './branchReconcileOutcome.js';
 import { cosEvents } from './cos/cosEvents.js';
 
@@ -10,12 +9,13 @@ import { cosEvents } from './cos/cosEvents.js';
 export async function refreshBranchReconcileInventory(appId) {
   const app = await getAppById(appId);
   if (!app?.repoPath) throw new ServerError('Managed repository not found', { status: 404, code: 'NOT_FOUND' });
-  const agents = await readClaimOwnershipAgents();
-  if (!Array.isArray(agents)) throw new ServerError('Repository ownership state unavailable', { status: 503 });
+  // An evidence refresh reports pending-merge branches as scanned, not as held.
+  const { activeAgentIds, claimOwners, ownersError } = await readReconcileOwnership(app);
+  if (!claimOwners) throw ownersError ?? new ServerError('Repository ownership state unavailable', { status: 503 });
   const result = await reconcile(app.repoPath, {
     appId, cleanup: false, reapSuperseded: false, reapRemotes: false,
-    activeAgentIds: buildActiveOwnerIds(new Set(getActiveAgentIds()), agents),
-    claimOwners: { agents, readAgents: readClaimOwnershipAgents },
+    activeAgentIds,
+    claimOwners,
     forgeAccount: app.forgeAccount || null,
   });
   // An unreadable scan must not replace the last inventory with a false zero.

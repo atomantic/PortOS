@@ -27,7 +27,7 @@ import { lstat, readlink, stat, symlink, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execGit } from '../lib/execGit.js';
 import { PROTECTED_BRANCHES } from '../lib/gitArgs.js';
-import { decideHeldCheckoutRetirement, decideSupersededCheckoutRetirement, decideInventoriedBranchRetirement, decideMergedCheckoutOwner, decideMergedDelivery, decidePendingMergeReceipt, decideWith } from './branchRetirementDecision.js';
+import { decideCheckoutRemoval, decideHeldCheckoutRetirement, decideSupersededCheckoutRetirement, decideInventoriedBranchRetirement, decideMergedCheckoutOwner, decideMergedDelivery, decidePendingMergeReceipt, decideWith } from './branchRetirementDecision.js';
 import { listWorktrees, forceRemoveWorktreeDir, deleteCompletedLocalBranch, classifyWorktreeDirt } from './worktreeManager.js';
 import { getDefaultBranch, getStatusPorcelain } from './git/status.js';
 import { hasBranchMergeEvidence } from './git/branchEvidence.js';
@@ -82,11 +82,6 @@ const DELIVERED = new Set(['exact', 'contained']);
  * commit is already on the default branch (ancestry or patch-equivalent). */
 const isMergedHead = (repoPath, head, defaultBranch, deliveredHead) => (deliveredHead && String(head).toLowerCase() === deliveredHead)
   || hasBranchMergeEvidence(repoPath, head, defaultBranch).catch(() => false);
-
-/** Only a PR merged at the exact head makes uncommitted and untracked files
- * disposable; work contained in a later merged head must be clean. */
-const isDisposable = (head, porcelain, disposableHead) => classifyWorktreeDirt(porcelain).clean
-  || Boolean(disposableHead && String(head).toLowerCase() === disposableHead);
 
 /** Whether a checkout is a merged delivery this service retires: its PR merged
  * at exactly `head`, or its work is merged and nothing is uncommitted. Null when
@@ -220,18 +215,25 @@ async function removeHeldCheckout({ repoPath, release, tree, branch, defaultBran
     const unlocked = await execGit(['worktree', 'unlock', tree.path], repoPath).then(() => true, () => false);
     if (!unlocked) return { ok: false, reason: 'worktree-unlock-failed' };
   }
-  const verifyRemoval = async (holder) => {
-    if (!holder || holder.head !== tree.head || shortBranch(holder.branch) !== branch) return 'worktree-holder-changed';
-    if (opts.inventoryCurrent && !await opts.inventoryCurrent()) return 'release-not-in-inventory';
-    // Nothing is removed unless the backup still describes the checkout exactly.
-    if (opts.supersededBackup) return await opts.supersededBackup.verify(tree) ?? ownerReason({ repoPath, path: tree.path, branch, readAgents });
-    const [porcelain, merged] = await Promise.all([
-      getStatusPorcelain(tree.path).catch(() => null), isMergedHead(repoPath, tree.head, defaultBranch, deliveredHead),
-    ]);
-    if (porcelain === null || !isDisposable(tree.head, porcelain, disposableHead)) return 'worktree-dirty';
-    if (!merged) return 'not-merged-on-recheck';
-    return ownerReason({ repoPath, path: tree.path, branch, readAgents });
-  };
+  // Nothing is removed unless the backup (when one stands in for merge evidence
+  // and content) still describes the checkout exactly.
+  const verifyRemoval = async (holder) => (await decideWith(facts => decideCheckoutRemoval({
+    tree, holder, facts,
+    expect: {
+      head: true, inventory: Boolean(opts.inventoryCurrent), ownerHold: true, backup: Boolean(opts.supersededBackup),
+      dirtPolicy: 'allow-at-merged-head', mergedHead: disposableHead,
+      reasons: { statusUnavailable: 'worktree-dirty', unmerged: 'not-merged-on-recheck' },
+    },
+  }), {
+    inventoryCurrent: () => opts.inventoryCurrent(),
+    ownerHold: async () => (await ownerReason({ repoPath, path: tree.path, branch, readAgents })) || false,
+    backup: async () => (await opts.supersededBackup.verify(tree)) || false,
+    dirty: async () => {
+      const porcelain = await getStatusPorcelain(tree.path).catch(() => null);
+      return porcelain === null ? null : !classifyWorktreeDirt(porcelain).clean;
+    },
+    mergeEvidence: () => isMergedHead(repoPath, tree.head, defaultBranch, deliveredHead),
+  })).hold?.reason ?? null;
   const removedLinks = [];
   let linksPrepared = false;
   const removal = await forceRemoveWorktreeDir(repoPath, tree.path, {

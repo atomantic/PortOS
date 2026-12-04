@@ -32,7 +32,7 @@ import { reviewerConfigMetadata, SWARM_COUNT_MIN, ISSUE_AUTHOR_FILTERS, RELEASE_
 import { resolveClaimReviewerConfig } from '../../lib/reviewerConfig.js';
 import { emitLog } from './cosEvents.js';
 import { DEFAULT_ISSUE_MIN_AGE_MINUTES } from '../../lib/issueClaimEvidence.js';
-import { getActiveApps, getAppById } from '../apps.js';
+import { getActiveApps } from '../apps.js';
 import { getCodeReviewDefaults } from '../codeReview.js';
 import { preflightClaimReviewers } from '../claimReviewerPreflight.js';
 import { NON_ACTIONABLE_ISSUE_LABELS } from '../perpetualWork.js';
@@ -452,23 +452,6 @@ const isReviewHeldOpen = (branch) => Boolean(branch.openPr) && !branch.openPr.is
   && !branch.worktreeDirty && !branch.worktreeStatusUnavailable;
 
 /**
- * A saved receipt already owns its PR. Wake that exact local successor before
- * reading owners again; conflict recovery may have persisted a new owner.
- * @returns {Promise<Set<string>|null|undefined>} undefined when the app holds no
- *   receipt (reconcile gets no hint), null when the app record is unreadable
- */
-async function readPendingMergeBranches(app, metadata) {
-  if (!app.pendingMergePrs?.length) return undefined;
-  const { nudgeLocalPendingMergePrs, readPendingMergePrs } = await import('../prWatcher.js');
-  const nudged = metadata.autoMerge !== false
-    ? await nudgeLocalPendingMergePrs(app.id).catch(() => ({ ok: false, reason: 'pending-merge-nudge-unavailable' }))
-    : { ok: true };
-  const current = await getAppById(app.id).catch(() => null);
-  if (!nudged?.ok) emitLog('warn', `branch-reconcile pending merge held for ${app.name}: ${nudged?.reason || 'unavailable'}`, { appId: app.id });
-  return current ? new Set(readPendingMergePrs(current).map(entry => entry.prBranch)) : null;
-}
-
-/**
  * Retire merged local work held for completion review when cleanup is enabled. The inventory is persisted
  * first so each release binds to the exact row it names. Returns the retired
  * rows and the attempted retirements that stayed held.
@@ -580,25 +563,22 @@ const buildReconcileAssignment = (app, origin, actionable, actions) => (origin ?
  */
 export async function resolveBranchReconcileBlock(app, taskType, metadata, taskSchedule) {
   if (taskType !== 'branch-reconcile') return { skip: false, block: '' };
-  const { reconcile, filterActionable, limitBranchesForAgent, formatInFlightForPrompt, actionableSignature, describeIdleReconcilePark, buildActiveOwnerIds } = await import('../branchReconcile.js');
+  const { reconcile, filterActionable, limitBranchesForAgent, formatInFlightForPrompt, actionableSignature, describeIdleReconcilePark } = await import('../branchReconcile.js');
   const { formatSupersededForPrompt } = await import('../supersededLedger.js');
   const { recordBranchReconcileOutcome } = await import('../branchReconcileOutcome.js');
-  const { getActiveAgentIds } = await import('../agent/agentState.js');
-  const { readClaimOwnershipAgents } = await import('./cosClaimOwnership.js');
-  const pendingMergeBranches = await readPendingMergeBranches(app, metadata);
-  const liveAgents = await readClaimOwnershipAgents().catch((err) => {
-    emitLog('warn', `branch-reconcile skipped for ${app.name}: active agent state unreadable (${err.message})`, { appId: app.id, analysisType: taskType });
-    return null;
-  });
-  if (!Array.isArray(liveAgents)) {
-    await taskSchedule.parkPerpetual(taskType, app.id, { reason: 'owner-state-unavailable' });
-    return { skip: true };
-  }
+  const { readReconcileOwnership } = await import('../reconcileOwnership.js');
+  // A saved receipt already owns its PR: its exact local successor is woken
+  // before the owners are read, since conflict recovery may persist a new owner.
   // Claim worktrees use a branch-shaped directory name, not the `agent-*` id
   // stored on the run, so the live records' workspace basenames join the
   // ownership set — and a run that cut its own claim tree keeps the source repo
   // as its workspace, so its registered branch bindings are passed as well.
-  const activeAgentIds = buildActiveOwnerIds(new Set(getActiveAgentIds()), liveAgents);
+  const { pendingMergeBranches, activeAgentIds, claimOwners, ownersError } = await readReconcileOwnership(app, { nudge: metadata.autoMerge !== false, rereadApp: true });
+  if (ownersError) emitLog('warn', `branch-reconcile skipped for ${app.name}: active agent state unreadable (${ownersError.message})`, { appId: app.id, analysisType: taskType });
+  if (!claimOwners) {
+    await taskSchedule.parkPerpetual(taskType, app.id, { reason: 'owner-state-unavailable' });
+    return { skip: true };
+  }
   // Action toggles were merged (global → per-app override) + value-constrained
   // by sanitizeTaskMetadata into `metadata`; each is ON unless explicitly false.
   const actions = {
@@ -616,7 +596,7 @@ export async function resolveBranchReconcileBlock(app, taskType, metadata, taskS
     reapSuperseded: actions.cleanupMerged !== false && metadata.reapSuperseded !== false,
     ...(pendingMergeBranches !== undefined && { pendingMergeBranches }),
     activeAgentIds,
-    claimOwners: { agents: liveAgents, readAgents: readClaimOwnershipAgents },
+    claimOwners,
     // The app's gh account pin, so a repo owned by another GitHub account is
     // polled with a credential that can see it (#7540).
     forgeAccount: app.forgeAccount || null
