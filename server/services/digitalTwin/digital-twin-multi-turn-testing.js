@@ -18,13 +18,15 @@
 import { readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
-import { DIGITAL_TWIN_DIR, generateId, now, callProviderAI, parseScorerVerdict, resolveTestPersona, parseBulletList } from './digital-twin-helpers.js';
+import { DIGITAL_TWIN_DIR, generateId, now, callProviderAI, parseScorerVerdict, resolveTestPersona, resolveTestConcurrency, parseBulletList } from './digital-twin-helpers.js';
 import { loadMeta, mutateMeta, cache, CACHE_TTL_MS } from './digital-twin-meta.js';
 import { getDigitalTwinForPrompt } from './digital-twin-context.js';
 
 export const MULTI_TURN_SUITE_FILE = 'MULTI_TURN_SUITE.md';
+const MAX_TURN_TRANSCRIPT_CHARS = 8000;
 
 /**
  * Parse MULTI_TURN_SUITE.md into scenario objects. Format per block:
@@ -106,7 +108,7 @@ export function clampTranscript(text, max = 4000) {
   return text.slice(0, headLen) + elision + text.slice(text.length - tailLen);
 }
 
-export async function runMultiTurnTests(providerId, model, testIds = null, personaId = null) {
+export async function runMultiTurnTests(providerId, model, testIds = null, personaId = null, options = {}) {
   const scenarios = await parseMultiTurnSuite();
   // A persona flavors the embodied identity so the conversations measure
   // consistency *as* that persona (P7); none tests the base twin.
@@ -121,13 +123,15 @@ export async function runMultiTurnTests(providerId, model, testIds = null, perso
     ? scenarios.filter(s => testIds.includes(s.testId))
     : scenarios;
 
-  const results = [];
+  const concurrency = resolveTestConcurrency(provider, options?.concurrency);
+  const results = await mapWithConcurrency(
+    toRun,
+    concurrency,
+    (scenario) => runSingleConversation(scenario, twinContext, provider, model)
+  );
+
   let consistent = 0, partial = 0, inconsistent = 0;
-
-  for (const scenario of toRun) {
-    const result = await runSingleConversation(scenario, twinContext, provider, model);
-    results.push(result);
-
+  for (const result of results) {
     if (result.result === 'consistent') consistent++;
     else if (result.result === 'inconsistent') inconsistent++;
     else partial++;
@@ -169,7 +173,7 @@ async function runSingleConversation(scenario, twinContext, provider, model) {
   for (const userTurn of scenario.turns) {
     transcript.push({ role: 'user', content: userTurn });
 
-    const conversationSoFar = formatTranscript(transcript);
+    const conversationSoFar = clampTranscript(formatTranscript(transcript), MAX_TURN_TRANSCRIPT_CHARS);
     const turnPrompt = `You are embodying the following identity. You are in an ongoing conversation — respond to the latest message exactly as this person genuinely would, staying consistent with anything you've already said in this conversation. Reply only with your next message, no narration. Base your response on the identity profile below:\n\n${twinContext}\n\nConversation so far:\n${conversationSoFar}\n\nTwin:`;
 
     const result = await callProviderAI(provider, model, turnPrompt);

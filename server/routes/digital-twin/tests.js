@@ -19,6 +19,7 @@ import {
 import { assertPersonaExists } from './shared.js';
 
 const router = Router();
+const MULTI_PROVIDER_TEST_CONCURRENCY = 2;
 
 // =============================================================================
 // BEHAVIORAL TESTING
@@ -56,7 +57,13 @@ router.post('/tests/run-multi', asyncHandler(async (req, res) => {
   // Run tests for each provider in parallel
   const results = await Promise.all(
     providers.map(async ({ providerId, model }) => {
-      const result = await digitalTwinService.runTests(providerId, model, testIds, personaId).catch(err => ({
+      const result = await digitalTwinService.runTests(
+        providerId,
+        model,
+        testIds,
+        personaId,
+        { concurrency: MULTI_PROVIDER_TEST_CONCURRENCY }
+      ).catch(err => ({
         providerId,
         model,
         error: err.message

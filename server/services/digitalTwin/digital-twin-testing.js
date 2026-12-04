@@ -1,9 +1,10 @@
 import { readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
-import { DIGITAL_TWIN_DIR, generateId, now, callProviderAI, parseScorerVerdict, resolveTestPersona } from './digital-twin-helpers.js';
+import { DIGITAL_TWIN_DIR, generateId, now, callProviderAI, parseScorerVerdict, resolveTestPersona, resolveTestConcurrency } from './digital-twin-helpers.js';
 import { loadMeta, mutateMeta, cache, CACHE_TTL_MS } from './digital-twin-meta.js';
 import { getDigitalTwinContextWithDocs } from './digital-twin-context.js';
 
@@ -40,7 +41,7 @@ export async function parseTestSuite() {
   return tests;
 }
 
-export async function runTests(providerId, model, testIds = null, personaId = null) {
+export async function runTests(providerId, model, testIds = null, personaId = null, options = {}) {
   const tests = await parseTestSuite();
   // When a persona is selected the embodied context is flavored with that
   // persona's instructions, so the suite measures how the twin behaves *as*
@@ -56,13 +57,15 @@ export async function runTests(providerId, model, testIds = null, personaId = nu
     ? tests.filter(t => testIds.includes(t.testId))
     : tests;
 
-  const results = [];
+  const concurrency = resolveTestConcurrency(provider, options?.concurrency);
+  const results = await mapWithConcurrency(
+    testsToRun,
+    concurrency,
+    (test) => runSingleTest(test, soulContext, provider, model)
+  );
+
   let passed = 0, failed = 0, partial = 0;
-
-  for (const test of testsToRun) {
-    const result = await runSingleTest(test, soulContext, providerId, model);
-    results.push(result);
-
+  for (const result of results) {
     if (result.result === 'passed') passed++;
     else if (result.result === 'failed') failed++;
     else if (result.result === 'partial') partial++;
@@ -97,9 +100,7 @@ export async function runTests(providerId, model, testIds = null, personaId = nu
   };
 }
 
-async function runSingleTest(test, soulContext, providerId, model) {
-  const provider = await getProviderById(providerId);
-
+async function runSingleTest(test, soulContext, provider, model) {
   // Combine system prompt with user prompt for callProviderAI (single-message interface)
   const combinedPrompt = `You are embodying the following identity. Respond as this person would, based on the soul document below:\n\n${soulContext}\n\nUser: ${test.prompt}`;
 
@@ -111,7 +112,7 @@ async function runSingleTest(test, soulContext, providerId, model) {
   const response = result.text || '';
 
   // Score the response
-  const scoring = await scoreTestResponse(test, response, providerId, model);
+  const scoring = await scoreTestResponse(test, response, provider, model);
 
   return {
     testId: test.testId,
@@ -125,7 +126,7 @@ async function runSingleTest(test, soulContext, providerId, model) {
   };
 }
 
-async function scoreTestResponse(test, response, providerId, model) {
+async function scoreTestResponse(test, response, provider, model) {
   // Use AI to score the response
   const prompt = await buildPrompt('soul-test-scorer', {
     testName: test.testName,
@@ -146,7 +147,6 @@ async function scoreTestResponse(test, response, providerId, model) {
     };
   }
 
-  const provider = await getProviderById(providerId);
   const result = await callProviderAI(provider, model, prompt);
 
   if (!result.error && result.text) {

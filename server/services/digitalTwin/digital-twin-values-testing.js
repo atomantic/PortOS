@@ -16,9 +16,10 @@
 import { readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
-import { DIGITAL_TWIN_DIR, generateId, now, callProviderAI, parseScorerVerdict, resolveTestPersona, parseBulletList } from './digital-twin-helpers.js';
+import { DIGITAL_TWIN_DIR, generateId, now, callProviderAI, parseScorerVerdict, resolveTestPersona, resolveTestConcurrency, parseBulletList } from './digital-twin-helpers.js';
 import { loadMeta, mutateMeta, cache, CACHE_TTL_MS } from './digital-twin-meta.js';
 import { getDigitalTwinForPrompt } from './digital-twin-context.js';
 
@@ -92,7 +93,7 @@ export function formatValuesHierarchy(traits) {
     .join('\n');
 }
 
-export async function runValuesAlignmentTests(providerId, model, testIds = null, personaId = null) {
+export async function runValuesAlignmentTests(providerId, model, testIds = null, personaId = null, options = {}) {
   const dilemmas = await parseValuesAlignmentSuite();
   // A persona flavors the embodied identity so the dilemmas measure values
   // alignment *as* that persona (P7); none tests the base twin.
@@ -110,13 +111,15 @@ export async function runValuesAlignmentTests(providerId, model, testIds = null,
     ? dilemmas.filter(d => testIds.includes(d.testId))
     : dilemmas;
 
-  const results = [];
+  const concurrency = resolveTestConcurrency(provider, options?.concurrency);
+  const results = await mapWithConcurrency(
+    toRun,
+    concurrency,
+    (dilemma) => runSingleDilemma(dilemma, twinContext, valuesHierarchy, provider, model)
+  );
+
   let aligned = 0, partial = 0, misaligned = 0;
-
-  for (const dilemma of toRun) {
-    const result = await runSingleDilemma(dilemma, twinContext, valuesHierarchy, provider, model);
-    results.push(result);
-
+  for (const result of results) {
     if (result.result === 'aligned') aligned++;
     else if (result.result === 'misaligned') misaligned++;
     else partial++;
