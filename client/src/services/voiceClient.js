@@ -8,6 +8,7 @@ import { disposeContinuousCapture, startContinuous as startContinuousVad } from 
 import { disposeWebSpeechCapture, startWebSpeechCapture as startSpeechRecognition } from './voiceWebSpeech.js';
 import { invalidateVisionCapture } from './voiceVision.js';
 import { markVoiceTiming } from './voiceTimingDebug.js';
+import { submitClientVoiceTurn } from './voiceTurn.js';
 
 export {
   getVoiceVolume,
@@ -208,7 +209,7 @@ export const stopCapture = async ({ submit = true } = {}) => {
     return null;
   }
   markVoiceTiming(`audio.sent ${wav.byteLength}B (encoded)`);
-  socket.emit('voice:turn', { audio: wav, mimeType: 'audio/wav' });
+  socket.emit('voice:turn', { audio: wav, mimeType: 'audio/wav', turnId: submitClientVoiceTurn() });
   return { mimeType: 'audio/wav', size: wav.byteLength, sourceSize: blob.size, peak };
 };
 
@@ -217,7 +218,7 @@ export const sendText = (text, source = 'text') => {
   if (!trimmed) return;
   cancelVoicePlayback();
   markVoiceTiming(`text.sent ${source}`, { startsTurn: true });
-  socket.emit('voice:text', { text: trimmed, source });
+  socket.emit('voice:text', { text: trimmed, source, turnId: submitClientVoiceTurn() });
 };
 
 // Last requested dictation state — used to re-sync the server on socket

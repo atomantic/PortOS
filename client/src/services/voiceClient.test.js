@@ -146,9 +146,19 @@ const trigger = (event, payload) => {
   for (const handler of listeners.get(event) || []) handler(payload);
 };
 
-const emitTtsAudio = (sentence) => trigger('voice:tts:audio', {
+// Turn records are module state, so every test names its turns afresh.
+let turnSeq = 0;
+const nextTurnId = () => `turn-${++turnSeq}`;
+const startServerTurn = (turnId = nextTurnId()) => {
+  trigger('voice:transcript', { turnId, text: 'example request' });
+  return turnId;
+};
+
+// A frame with no turnId is what an older server sends.
+const emitTtsAudio = (sentence, turnId) => trigger('voice:tts:audio', {
   sentence,
   wav: new ArrayBuffer(8),
+  ...(turnId && { turnId }),
 });
 
 describe('voice playback cancellation', () => {
@@ -162,7 +172,8 @@ describe('voice playback cancellation', () => {
   });
 
   beforeEach(() => {
-    trigger('voice:tts:cancel');
+    // Leaves no turn current and nothing playing, as after a barge-in.
+    voiceClient.interrupt();
     audio.decodeCalls = 0;
     audio.decodeImpl = () => Promise.resolve({});
     audio.sources.length = 0;
@@ -184,13 +195,13 @@ describe('voice playback cancellation', () => {
   });
 
   it('stops active and queued audio when a provider timeout is signaled', async () => {
-    trigger('voice:transcript');
-    emitTtsAudio('first sentence');
-    emitTtsAudio('second sentence');
+    const turnId = startServerTurn();
+    emitTtsAudio('first sentence', turnId);
+    emitTtsAudio('second sentence', turnId);
     await vi.waitFor(() => expect(audio.sources).toHaveLength(1));
 
     const activeSource = audio.sources[0];
-    trigger('voice:tts:cancel');
+    trigger('voice:tts:cancel', { turnId, reason: 'timeout' });
 
     expect(activeSource.stop).toHaveBeenCalledTimes(1);
     await expect(voiceClient.whenPlaybackDrained()).resolves.toBe(true);
@@ -206,30 +217,118 @@ describe('voice playback cancellation', () => {
     let resolveDecode;
     audio.decodeImpl = () => new Promise((resolve) => { resolveDecode = resolve; });
 
-    trigger('voice:transcript');
-    emitTtsAudio('late sentence');
+    const turnId = startServerTurn();
+    emitTtsAudio('late sentence', turnId);
     await vi.waitFor(() => expect(audio.decodeCalls).toBe(1));
 
-    trigger('voice:tts:cancel');
+    trigger('voice:tts:cancel', { turnId, reason: 'timeout' });
     resolveDecode({});
     await vi.waitFor(() => expect(voiceClient.whenPlaybackDrained()).resolves.toBe(true));
 
     expect(audio.sources).toHaveLength(0);
   });
 
-  it('drops canceled-turn frames until the next transcript starts a turn', async () => {
-    trigger('voice:tts:cancel');
-    emitTtsAudio('stale sentence');
+  it('drops a cancelled turn\'s frames until a new turn id arrives', async () => {
+    const cancelled = startServerTurn();
+    trigger('voice:tts:cancel', { turnId: cancelled, reason: 'timeout' });
+    emitTtsAudio('stale sentence', cancelled);
     await Promise.resolve();
     expect(audio.decodeCalls).toBe(0);
 
-    trigger('voice:idle');
-    emitTtsAudio('still stale after server idle');
+    trigger('voice:idle', { turnId: cancelled, reason: 'turn-complete' });
+    emitTtsAudio('still stale after server idle', cancelled);
     expect(audio.decodeCalls).toBe(0);
 
-    trigger('voice:transcript');
-    emitTtsAudio('fresh sentence');
+    // Audio names its own turn, so it plays even before the transcript is seen.
+    emitTtsAudio('fresh sentence', nextTurnId());
     await vi.waitFor(() => expect(audio.sources).toHaveLength(1));
+  });
+
+  it('plays an older server\'s frames without a turnId as part of the current turn', async () => {
+    emitTtsAudio('no turn yet');
+    expect(audio.decodeCalls).toBe(0);
+
+    startServerTurn();
+    emitTtsAudio('legacy sentence');
+    await vi.waitFor(() => expect(audio.sources).toHaveLength(1));
+
+    trigger('voice:tts:cancel', { reason: 'timeout' });
+    emitTtsAudio('legacy frame after its cancel');
+    expect(audio.decodeCalls).toBe(1);
+
+    // A barge-in leaves no named turn, so a legacy frame waits for the next transcript.
+    startServerTurn();
+    voiceClient.interrupt();
+    emitTtsAudio('legacy frame after barge-in');
+    expect(audio.decodeCalls).toBe(1);
+
+    // A server older still sends its transcript without an id; it opens the turn too.
+    trigger('voice:transcript', { text: 'untagged request' });
+    emitTtsAudio('reply to the untagged transcript');
+    await vi.waitFor(() => expect(audio.decodeCalls).toBe(2));
+  });
+
+  it.each([
+    ['the user barges in before turn B starts', true],
+    ['turn B starts without a barge-in', false],
+  ])('never plays turn A audio delivered after turn B\'s transcript when %s', async (_case, bargeIn) => {
+    const turnA = startServerTurn();
+    emitTtsAudio('turn A first sentence', turnA);
+    await vi.waitFor(() => expect(audio.sources).toHaveLength(1));
+    if (bargeIn) {
+      voiceClient.sendText('a new question');
+      // Frames of the replaced turn still in flight are dropped at once.
+      emitTtsAudio('turn A in flight', turnA);
+      expect(audio.decodeCalls).toBe(1);
+    }
+
+    const turnB = startServerTurn();
+    // Turn A's remaining events arrive late, in any order.
+    trigger('voice:tts:cancel', { turnId: turnA, reason: 'error' });
+    emitTtsAudio('turn A late sentence', turnA);
+    trigger('voice:transcript', { turnId: turnA, text: 'turn A transcript again' });
+    emitTtsAudio('turn A after its replayed transcript', turnA);
+    expect(audio.decodeCalls).toBe(1);
+
+    emitTtsAudio('turn B sentence', turnB);
+    await vi.waitFor(() => expect(audio.decodeCalls).toBe(2));
+    if (!bargeIn) {
+      // Turn A's late cancel did not silence the turn that replaced it.
+      expect(audio.sources[0].stop).not.toHaveBeenCalled();
+      audio.sources[0].onended();
+    }
+    await vi.waitFor(() => expect(audio.sources).toHaveLength(2));
+    audio.sources[1].onended();
+    await expect(voiceClient.whenPlaybackDrained()).resolves.toBe(true);
+  });
+
+  it('names each submitted turn and drops a replaced request\'s events even when none had arrived', async () => {
+    voiceClient.sendText('first question');
+    const [, first] = socket.emit.mock.calls.find(([event]) => event === 'voice:text');
+    expect(first.turnId).toEqual(expect.any(String));
+    // The user barges in before any event of the first request arrived.
+    voiceClient.interrupt();
+    trigger('voice:transcript', { turnId: first.turnId, text: 'first question' });
+    emitTtsAudio('reply to the replaced request', first.turnId);
+    expect(audio.decodeCalls).toBe(0);
+
+    socket.emit.mockClear();
+    voiceClient.sendText('second question');
+    const [, second] = socket.emit.mock.calls.find(([event]) => event === 'voice:text');
+    expect(second.turnId).not.toBe(first.turnId);
+    emitTtsAudio('reply to the second request', second.turnId);
+    await vi.waitFor(() => expect(audio.sources).toHaveLength(1));
+  });
+
+  it('stops the current turn\'s remaining audio when another tab takes over voice output', async () => {
+    const turnId = startServerTurn();
+    emitTtsAudio('first sentence', turnId);
+    await vi.waitFor(() => expect(audio.sources).toHaveLength(1));
+    trigger('voice:output:primary');
+    trigger('voice:output:detached');
+    expect(audio.sources[0].stop).toHaveBeenCalledTimes(1);
+    emitTtsAudio('second sentence', turnId);
+    expect(audio.decodeCalls).toBe(1);
   });
 
   it('plays proactive speech after cancellation and ownership detach without admitting server chunks', async () => {
@@ -265,7 +364,10 @@ describe('voice playback cancellation', () => {
     await expect(voiceClient.whenPlaybackDrained()).resolves.toBe(true);
   });
 
-  it('reopens server admission for a synthetic reply and drops a superseded fetch', async () => {
+  it('supersedes an older synthetic fetch without admitting the replaced turn\'s frames', async () => {
+    const replaced = startServerTurn();
+    // The fast path interrupts before it speaks a local reply.
+    voiceClient.interrupt();
     let resolveOldWav;
     const oldWav = new Promise((resolve) => { resolveOldWav = resolve; });
     vi.spyOn(globalThis, 'fetch')
@@ -274,7 +376,10 @@ describe('voice playback cancellation', () => {
     const oldReply = voiceClient.speakSynthesized('old reply');
     await expect(voiceClient.speakSynthesized('new reply')).resolves.toBe(true);
     expect(audio.sources).toHaveLength(1);
-    emitTtsAudio('admitted without transcript');
+    emitTtsAudio('replaced turn frame', replaced);
+    emitTtsAudio('legacy frame with no turn named');
+    expect(audio.decodeCalls).toBe(1);
+    emitTtsAudio('next server turn', nextTurnId());
     await vi.waitFor(() => expect(audio.decodeCalls).toBe(2));
     resolveOldWav(new ArrayBuffer(8));
     await expect(oldReply).resolves.toBe(false);
@@ -285,16 +390,16 @@ describe('voice playback cancellation', () => {
     await expect(voiceClient.whenPlaybackDrained()).resolves.toBe(true);
   });
 
-  it('cancels a pending synthetic fetch even when a transcript reopens admission', async () => {
+  it('cancels a pending synthetic fetch even when a new server turn begins', async () => {
     let resolveResponse;
     vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => new Promise((resolve) => { resolveResponse = resolve; }));
     const reply = voiceClient.speakSynthesized('pending reply');
     voiceClient.interrupt();
-    trigger('voice:transcript');
+    const turnId = startServerTurn();
     resolveResponse({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
     await expect(reply).resolves.toBe(false);
     expect(audio.decodeCalls).toBe(0);
-    emitTtsAudio('fresh server reply');
+    emitTtsAudio('fresh server reply', turnId);
     await vi.waitFor(() => expect(audio.sources).toHaveLength(1));
   });
 
@@ -342,8 +447,7 @@ describe('voice playback cancellation', () => {
     const prepare = vi.fn(() => animation);
     const unbind = voiceClient.bindVoiceOutputVisualizer(prepare);
     try {
-      trigger('voice:transcript');
-      emitTtsAudio('assistant audio');
+      emitTtsAudio('assistant audio', startServerTurn());
       await vi.waitFor(() => expect(prepare).toHaveBeenCalledTimes(1));
       expect(audio.sources).toHaveLength(0);
       voiceClient.interrupt();
@@ -364,8 +468,8 @@ describe('voice playback cancellation', () => {
     vi.spyOn(performance, 'now').mockImplementation(() => now);
     const routeFinal = vi.fn();
     voiceClient.startWebSpeechCapture({ routeFinal });
-    trigger('voice:transcript');
-    emitTtsAudio('spoken response');
+    const turnId = startServerTurn();
+    emitTtsAudio('spoken response', turnId);
     await vi.waitFor(() => expect(audio.sources).toHaveLength(1));
     recognizeFinal('wait');
     expect(routeFinal).not.toHaveBeenCalled();
@@ -378,16 +482,18 @@ describe('voice playback cancellation', () => {
     recognizeFinal('wait');
     expect(routeFinal).toHaveBeenCalledTimes(1);
 
-    emitTtsAudio('another response');
+    emitTtsAudio('another response', turnId);
     await vi.waitFor(() => expect(audio.sources).toHaveLength(2));
     audio.sources[1].onended();
-    trigger('voice:tts:cancel');
+    trigger('voice:tts:cancel', { turnId, reason: 'error' });
     recognizeFinal('stop');
     expect(routeFinal).toHaveBeenLastCalledWith('stop');
     expect(routeFinal).toHaveBeenCalledTimes(2);
   });
 
-  it('does not arm an echo tail for proactive audio while server admission remains canceled', async () => {
+  it('arms the echo tail after proactive audio too, while no turn is current', async () => {
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
     const routeFinal = vi.fn();
     voiceClient.startWebSpeechCapture({ routeFinal });
     trigger('voice:speak', { sentence: 'proactive alert', wav: new ArrayBuffer(8) });
@@ -396,6 +502,10 @@ describe('voice playback cancellation', () => {
     expect(routeFinal).not.toHaveBeenCalled();
     audio.sources[0].onended();
     await voiceClient.whenPlaybackDrained();
+    now = 1699;
+    recognizeFinal('wait');
+    expect(routeFinal).not.toHaveBeenCalled();
+    now = 1700;
     recognizeFinal('wait');
     expect(routeFinal).toHaveBeenCalledWith('wait');
   });

@@ -30,6 +30,7 @@ import { updateVoiceConfig } from '../../services/apiVoice';
 import { saveAvatarChannels } from '../../services/apiVoiceAvatar';
 import toast from '../ui/Toast';
 import { REALTIME_ACTIVE_EVENT, isRealtimeCallActive } from '../../services/voiceRealtime';
+import { beginClientVoiceTurn } from '../../services/voiceTurn';
 import {
   VISIBILITY_EVENT,
   VISUAL_MODE_EVENT,
@@ -49,6 +50,7 @@ import {
   playRadioCue,
 } from '../../lib/voiceTransceiverSfx';
 import { isPushToTalkKey } from '../../lib/a11yKeyboard';
+import { ACTIVE_STAGES, settleStage } from './voiceStage';
 import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage';
 
 // Peak below this (0..1) is usually whisper's [BLANK_AUDIO] territory.
@@ -65,10 +67,6 @@ const STAGE = {
   thinking: { icon: Brain, label: 'Thinking…', tone: 'text-port-warning' },
   speaking: { icon: Volume2, label: 'Speaking (talk to interrupt)', tone: 'text-port-success' },
 };
-
-// Stages where the mic is live and/or the user is mid-utterance — do not
-// overwrite these when a server event would otherwise demote them.
-const ACTIVE_STAGES = new Set(['listening', 'capturing', 'handsfree']);
 
 const MAX_HISTORY = 50;
 
@@ -103,7 +101,16 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
   const activeLlmModel = llmOverride?.model || llm?.model || 'auto';
   const activeTtsRate = ttsRateOverride ?? tts?.rate ?? 1;
   const ttsRateDisabledReason = useTtsRateSupport(tts?.engine, Boolean(enabled));
+  // Advances whenever the user starts or abandons a turn, so an in-flight
+  // fast-path lookup knows it was superseded.
   const turnGenerationRef = useRef(0);
+  // The user started a turn: retire the current server turn at once, so its
+  // late events and audio are dropped, and supersede any pending fast path.
+  const startClientTurn = useCallback(() => {
+    beginClientVoiceTurn();
+    turnGenerationRef.current += 1;
+    return turnGenerationRef.current;
+  }, []);
   const [stage, setStage] = useState('idle');
   const [history, setHistory] = useState([]);
   const [collapsed, setCollapsed] = useState(false);
@@ -275,7 +282,6 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
     pendingImagesRef: images.pendingRef,
     disposedRef,
     turnGenerationRef,
-    activeStages: ACTIVE_STAGES,
     navigate,
     applyVoiceTheme,
     applyVoiceTransceiverAction,
@@ -292,7 +298,6 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
     turnGenerationRef,
     handleStartRef,
     handleStopRef,
-    activeStages: ACTIVE_STAGES,
     appendHistory,
     appendAssistantDelta,
     clearHistory,
@@ -305,7 +310,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
   // `useWebSpeech` so a mid-capture engine switch cannot strand a live mic)
   // and drop queued TTS once mic teardown settles.
   const handleCancel = useCallback(async ({ updateUi = true } = {}) => {
-    turnGenerationRef.current += 1;
+    startClientTurn();
     if (isWebSpeechCapturing()) stopWebSpeechCapture();
     if (updateUi && !disposedRef.current) setInterimTranscript('');
     const stops = [];
@@ -314,7 +319,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
     if (stops.length) await Promise.all(stops);
     interrupt();
     if (updateUi && !disposedRef.current) setStage('idle');
-  }, []);
+  }, [startClientTurn]);
 
   // Serialize teardown through `cancelInFlightRef` so any engage that lands
   // while a previous stop/hide/disengage/unmount is releasing tracks waits.
@@ -409,7 +414,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
         },
         routeFinal: async (text) => {
           if (disposedRef.current) return;
-          const generation = ++turnGenerationRef.current;
+          const generation = startClientTurn();
           const handled = fastPathRef.current?.enabled ? await runFastPath(text) : false;
           if (!disposedRef.current && generation === turnGenerationRef.current && !handled) sendText(text, 'voice');
         },
@@ -439,6 +444,9 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
             setStage('handsfree');
             return;
           }
+          // The submitted utterance is the user's newest turn (voiceContinuousVad
+          // already named it), so a typed fast-path lookup still pending is stale.
+          turnGenerationRef.current += 1;
           warnIfQuiet(peak);
         },
       }).catch((err) => {
@@ -455,7 +463,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
       toast.error(`Mic: ${err.message}`);
       setStage('idle');
     });
-  }, [enabled, handsFree, useWebSpeech, sttLanguage, appendHistory, runFastPath, fastPathRef]);
+  }, [enabled, handsFree, useWebSpeech, sttLanguage, appendHistory, runFastPath, fastPathRef, startClientTurn]);
 
   const handleStop = useCallback(async () => {
     if (disposedRef.current) return;
@@ -507,20 +515,16 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
   }, [trackCancel]);
 
   const handleClear = useCallback(() => {
-    turnGenerationRef.current += 1;
+    startClientTurn();
     resetConversation();
     clearHistory();
-  }, [clearHistory]);
+  }, [clearHistory, startClientTurn]);
 
   const handleInterrupt = useCallback(() => {
-    turnGenerationRef.current += 1;
+    startClientTurn();
     interrupt();
-    setStage((current) => (
-      ACTIVE_STAGES.has(current)
-        ? current
-        : (isWebSpeechCapturing() ? 'listening' : isContinuous() ? 'handsfree' : 'idle')
-    ));
-  }, []);
+    setStage(settleStage);
+  }, [startClientTurn]);
 
   const handleSend = useCallback(async () => {
     const text = draft.trim();
@@ -530,11 +534,11 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
     appendHistory({ role: 'user', text });
     setDraft('');
     setStage('thinking');
-    const generation = ++turnGenerationRef.current;
+    const generation = startClientTurn();
     const handled = fastPathRef.current?.enabled ? await runFastPath(text) : false;
     if (disposedRef.current || generation !== turnGenerationRef.current || handled) return;
     sendText(text);
-  }, [draft, appendHistory, runFastPath, fastPathRef]);
+  }, [draft, appendHistory, runFastPath, fastPathRef, startClientTurn]);
 
   const toggleCapture = useCallback(() => {
     if (cancelInFlightRef.current) return;
@@ -711,7 +715,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
 
   const endCall = useCallback(({ pauseAvatar = true } = {}) => {
     if (pauseAvatar) setAvatarIdlePaused(true);
-    turnGenerationRef.current += 1;
+    startClientTurn();
     engageSeqRef.current += 1;
     pendingEngageRef.current = false;
     // Stop even a pending permission request or an unsent push-to-talk turn.
@@ -721,7 +725,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
     interrupt();
     setInterimTranscript('');
     setStage('idle');
-  }, []);
+  }, [startClientTurn]);
 
   // A realtime call takes over the microphone and the conversation: stop this
   // widget's listening and speech when one starts, so the regular pipeline does

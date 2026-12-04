@@ -68,6 +68,7 @@ async function runWithPending(pending, utterance = 'confirm') {
     history: [],
     emit,
     state,
+    turnId: 'turn-1',
   });
   return { events, result, state };
 }
@@ -83,7 +84,7 @@ describe('runTurn — confirmation-gate replay dispatches by pending.tool (#5907
 
     const click = events.find((e) => e.event === 'voice:ui:click');
     expect(click).toBeTruthy();
-    expect(click.payload).toEqual({ target: { label: 'Send' } });
+    expect(click.payload).toEqual({ target: { label: 'Send' }, turnId: 'turn-1' });
     expect(events.some((e) => e.event === 'voice:ui:fill')).toBe(false);
     expect(events.some((e) => e.event === 'voice:ui:check')).toBe(false);
     // Consumed up front regardless of branch outcome.
@@ -103,6 +104,7 @@ describe('runTurn — confirmation-gate replay dispatches by pending.tool (#5907
     expect(fill.payload).toEqual({
       target: { label: 'Additional context for the agent' },
       value: 'stop what you are doing',
+      turnId: 'turn-1',
     });
     expect(events.some((e) => e.event === 'voice:ui:click')).toBe(false);
   });
@@ -117,7 +119,7 @@ describe('runTurn — confirmation-gate replay dispatches by pending.tool (#5907
 
     const check = events.find((e) => e.event === 'voice:ui:check');
     expect(check).toBeTruthy();
-    expect(check.payload).toEqual({ target: { label: 'Auto-publish' }, checked: true });
+    expect(check.payload).toEqual({ target: { label: 'Auto-publish' }, checked: true, turnId: 'turn-1' });
     expect(events.some((e) => e.event === 'voice:ui:click')).toBe(false);
   });
 
