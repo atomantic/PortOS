@@ -365,3 +365,58 @@ it('still refuses a dollar cap for an uncurated fal model or an unpriced backend
   expect(await enqueueFal({ modelId: 'fal-ai/example/uncurated' })).toBeNull();
   expect(state.project.videoExecution.blocker).toMatch(/unknown cost/);
 });
+
+it('reports the highest-precedence blocker without later checks overwriting earlier ones', async () => {
+  falProject();
+  const clipCost = (await getVideoExecutionPreview('example-video')).choices.costEstimateUsd;
+
+  // 1. Settings drift beats clip limit, retry limit, and dollar cap.
+  await startVideoExecution('example-video', await startInput({ maxClips: 1, maxRetries: 0, spendCapUsd: clipCost }));
+  const first = await reserveVideoAttempt('example-video', { kind: 'clip', key: 'scene:opening', sceneId: 'opening', workRevision: 0, costUsd: clipCost });
+  await settleVideoAttempt('example-video', first.id, { status: 'failed' });
+  state.project.userStory = 'A revised story after Start.';
+  expect(await reserveVideoAttempt('example-video', { kind: 'clip', key: 'scene:opening', sceneId: 'opening', workRevision: 0, costUsd: clipCost })).toBeNull();
+  expect(state.project.videoExecution.blocker).toMatch(/Production settings changed/);
+
+  // 2. Clip limit beats shot retry limit and dollar cap.
+  await startVideoExecution('example-video', await startInput({ maxClips: 1, maxRetries: 0, spendCapUsd: clipCost }));
+  expect(await reserveVideoAttempt('example-video', { kind: 'clip', key: 'scene:opening', sceneId: 'opening', workRevision: 0, costUsd: clipCost })).toBeNull();
+  expect(state.project.videoExecution.blocker).toMatch(/clip limit is exhausted/);
+
+  // 3. Shot retry limit beats dollar cap when clip budget remains.
+  await startVideoExecution('example-video', await startInput({ maxClips: 3, maxRetries: 0, spendCapUsd: clipCost }));
+  expect(await reserveVideoAttempt('example-video', { kind: 'clip', key: 'scene:opening', sceneId: 'opening', workRevision: 0, costUsd: clipCost })).toBeNull();
+  expect(state.project.videoExecution.blocker).toMatch(/retry limit for this shot/);
+
+  // 4. Audio job limit beats unknown-cost dollar cap.
+  await startVideoExecution('example-video', await startInput({ maxClips: 3, maxRetries: 0, maxAudioJobs: 1, spendCapUsd: clipCost * 2 }));
+  state.project.videoExecution.attempts.push({ id: 'prior-audio', kind: 'audio', key: 'audio:bed', status: 'failed' });
+  expect(await reserveVideoAttempt('example-video', { kind: 'audio', key: 'audio:bed' })).toBeNull();
+  expect(state.project.videoExecution.blocker).toMatch(/audio job limit is exhausted/);
+
+  // 5. Overall agent-call limit beats planner replan limit.
+  await startVideoExecution('example-video', await startInput({ maxAgentCalls: 1, maxReplans: 0 }));
+  const plan = await reserveVideoAttempt('example-video', { kind: 'plan', key: 'plan:project' });
+  await settleVideoAttempt('example-video', plan.id, { status: 'failed' });
+  expect(await reserveVideoAttempt('example-video', { kind: 'plan', key: 'plan:project' })).toBeNull();
+  expect(state.project.videoExecution.blocker).toMatch(/agent-call limit is exhausted/);
+});
+
+it('rejects a standing video route once before local model lookup and blocks stale scene dispatch', async () => {
+  state.project.renderBackend = { video: { mode: 'local' } };
+  state.settings = { imageGen: { local: { pythonPath: '/fake/python' } } };
+  hasConfiguredMediaRoute.mockResolvedValueOnce(true);
+  const preview = await getVideoExecutionPreview('example-video');
+  expect(preview.canStart).toBe(false);
+  expect(preview.blockers).toEqual([expect.stringContaining('standing video route')]);
+  expect(hasConfiguredMediaRoute).toHaveBeenCalledTimes(1);
+  expect(resolveVideoModelSelection).not.toHaveBeenCalled();
+
+  state.project.renderBackend = { video: { mode: 'reactor' } };
+  state.settings = { videoGen: { reactor: { apiKey: 'example-key' } } };
+  await startVideoExecution('example-video', await startInput());
+  const queued = await enqueue();
+  state.project.treatment.scenes[0].workRevision = 1;
+  await expect(assertVideoAttemptDispatch('example-video', queued.attemptId, { jobId: queued.jobId }))
+    .rejects.toMatchObject({ code: 'VIDEO_DISPATCH_BLOCKED' });
+});
