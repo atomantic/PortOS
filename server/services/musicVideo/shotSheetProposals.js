@@ -5,6 +5,7 @@
  * general prompt so the still can be built from the sheet. Nothing here saves. The director reviews each shot and the
  * accepted ones go through the ordinary scene update.
  */
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creativeLatitude.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { toolFreeOneShotRefusal } from '../../lib/provider/providerVendors.js';
@@ -59,8 +60,10 @@ export async function proposeShotSheet(id, input, { hasHostControl = false } = {
     ...(readsPrompts ? [{ id: 'shot-sheet-options', label: 'Option lists', text: JSON.stringify(Object.fromEntries(['view', 'location', 'timeOfDay', 'light', 'emotion'].map((field) => [field, shotSheetOptions(project, field)]))) }] : []),
     { id: 'shot-sheet-shots', label: 'Shots', text: JSON.stringify(rows.map(shotInput)) },
     ...(input.instruction?.trim() ? [{ id: 'shot-sheet-direction', label: 'Director’s note', text: input.instruction.trim() }] : []),
+    CREATIVE_LATITUDE_ADDITION,
   ];
-  const sentPrompt = additions.map(({ label, text }) => `${label}:\n${text}`).join('\n\n');
+  // The hub stamps creative sources too; stamping here keeps the preview byte-identical to what is sent.
+  const sentPrompt = withCreativeLatitude(additions.filter((a) => a !== CREATIVE_LATITUDE_ADDITION).map(({ label, text }) => `${label}:\n${text}`).join('\n\n'));
   if (input.preview) return { sentPrompt, promptAdditions: additions, shots: [] };
   const { provider, selectedModel } = await deps.resolve({ providerId: input.providerId, model: input.model || undefined });
   if (!provider || provider.id !== input.providerId || provider.enabled === false) throw new ServerError('The selected provider is unavailable.', { status: 400, code: 'NO_PROVIDER' });

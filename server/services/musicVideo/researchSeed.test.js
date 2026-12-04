@@ -31,6 +31,7 @@ vi.mock('./cameos.js', () => ({
 
 const { deps, startCameoResearch, startSceneResearch } = await import('./researchSeed.js');
 const { musicVideoEvents } = await import('./events.js');
+const { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } = await import('../../lib/creativeLatitude.js');
 
 const photo = (width, height) => sharp({ create: { width, height, channels: 3, background: '#886644' } }).jpeg().toBuffer();
 const answer = (images) => JSON.stringify({ images });
@@ -50,6 +51,18 @@ const settle = (matches = () => true) => new Promise((resolve) => {
 });
 
 describe('Research and seed prompt', () => {
+  // Catches the preview omitting the creative-latitude clause the hub stamps onto the sent prompt (#21498).
+  it('previews the same prompt it sends, with the creative-latitude chip', async () => {
+    const preview = await startSceneResearch('mv-1', 's1', { subject: 'a rare dog', providerId: 'cli', preview: true }, { hasHostControl: true });
+    deps.run = vi.fn(async () => ({ text: answer([]) }));
+    const done = settle();
+    await startSceneResearch('mv-1', 's1', { subject: 'a rare dog', providerId: 'cli' }, { hasHostControl: true });
+    await done;
+    const sent = deps.run.mock.calls[0][0].prompt;
+    expect(sent).toBe(preview.sentPrompt);
+    expect(withCreativeLatitude(sent)).toBe(sent);
+    expect(preview.promptAdditions).toContainEqual(CREATIVE_LATITUDE_ADDITION);
+  });
   // Uniquely catches dropping the stopping rule: an agent on a rare subject then
   // hunts and self-verifies until the run is killed, losing its whole answer.
   it('bounds the agent and leaves checking the links to PortOS', async () => {
@@ -88,7 +101,7 @@ describe('Research and seed imports', () => {
     expect(deps.fetchImage).not.toHaveBeenCalledWith('file:///etc/passwd', expect.anything());
     expect(deps.fetchImage).not.toHaveBeenCalledWith('https://example.com/three.jpg', expect.anything());
     // The agent sees only the director's subject plus PortOS's fixed instructions.
-    expect(deps.run.mock.calls[0][0].prompt).toMatch(/^Search the web for real photographs of: Example Breed\n/);
+    expect(deps.run.mock.calls[0][0].prompt).toMatch(/---\n\nSearch the web for real photographs of: Example Breed\n/);
   });
 
   // Uniquely catches a non-repository scratch cwd, which `codex exec` refuses before it searches anything.
