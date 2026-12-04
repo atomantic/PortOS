@@ -422,6 +422,12 @@ export const retireBranchReconcileCheckout = ({ appId, path, head, branch = null
   ...options
 });
 
+// Back up, then retire, a dirty held checkout whose uncommitted edits a SUPERSEDED verdict covers.
+export const retireSupersededBranchReconcileCheckout = ({ appId, path, head, branch = null, locked, lockReason = null }, options = {}) => request('/cos/schedule/branch-reconcile/checkouts/retire-superseded', {
+  method: 'POST',
+  body: JSON.stringify({ appId, path, head, branch, locked, lockReason }),
+  ...options
+});
 
 // Autonomous Jobs
 export const getCosJobs = (options = {}) => request('/cos/jobs', options);

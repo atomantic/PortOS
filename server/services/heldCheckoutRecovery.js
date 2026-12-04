@@ -15,6 +15,10 @@
  * age, an absent process or its prose never establish release: a changed lock,
  * HEAD or branch is an ownership change and refuses. Live owners and manual
  * handoffs always keep the checkout.
+ *
+ * One exception is a person's explicit `retireSupersededCheckout`: a dirty
+ * checkout whose edits a fresh SUPERSEDED verdict covers is backed up first
+ * (#21425), then removed through the same ownership, lock and head gates.
  */
 
 import { readLocalBranchPresence } from './repoCleanupObservation.js';
@@ -23,12 +27,14 @@ import { lstat, readlink, stat, symlink, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execGit } from '../lib/execGit.js';
 import { PROTECTED_BRANCHES } from '../lib/gitArgs.js';
-import { decideHeldCheckoutRetirement, decideInventoriedBranchRetirement, decideMergedCheckoutOwner, decideMergedDelivery, decidePendingMergeReceipt, decideWith } from './branchRetirementDecision.js';
+import { decideHeldCheckoutRetirement, decideSupersededCheckoutRetirement, decideInventoriedBranchRetirement, decideMergedCheckoutOwner, decideMergedDelivery, decidePendingMergeReceipt, decideWith } from './branchRetirementDecision.js';
 import { listWorktrees, forceRemoveWorktreeDir, deleteCompletedLocalBranch, classifyWorktreeDirt } from './worktreeManager.js';
 import { getDefaultBranch, getStatusPorcelain } from './git/status.js';
 import { hasBranchMergeEvidence } from './git/branchEvidence.js';
 import { resolveForgeForRepo } from './forgeAuth.js';
 import { withClaimOwnershipLock, readClaimOwnershipAgents } from './cos/cosClaimOwnership.js';
+import { readCheckoutSnapshot, writeCheckoutBackup } from './supersededCheckoutBackup.js';
+import { readVerdictLedger } from './supersededLedger.js';
 
 const FULL_OBJECT_ID = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/;
 const shortBranch = (ref) => (ref ? String(ref).replace(/^refs\/heads\//, '') : null);
@@ -217,6 +223,8 @@ async function removeHeldCheckout({ repoPath, release, tree, branch, defaultBran
   const verifyRemoval = async (holder) => {
     if (!holder || holder.head !== tree.head || shortBranch(holder.branch) !== branch) return 'worktree-holder-changed';
     if (opts.inventoryCurrent && !await opts.inventoryCurrent()) return 'release-not-in-inventory';
+    // Nothing is removed unless the backup still describes the checkout exactly.
+    if (opts.supersededBackup) return await opts.supersededBackup.verify(tree) ?? ownerReason({ repoPath, path: tree.path, branch, readAgents });
     const [porcelain, merged] = await Promise.all([
       getStatusPorcelain(tree.path).catch(() => null), isMergedHead(repoPath, tree.head, defaultBranch, deliveredHead),
     ]);
@@ -261,6 +269,65 @@ async function removeHeldCheckout({ repoPath, release, tree, branch, defaultBran
   return { ok: true, branchDeleted: true };
 }
 
+/** The live SUPERSEDED verdict for this exact checkout, or null: recorded at
+ * `release.head`, its replacing commits still on the default branch, and its
+ * recorded dirty paths still the checkout's dirty paths. */
+async function readSupersededVerdict(repoPath, defaultBranch, release) {
+  const { hasDirtySupersededCheckout } = await import('./branchReconcile.js');
+  if (!await hasDirtySupersededCheckout(repoPath, defaultBranch, release).catch(() => false)) return null;
+  return (await readVerdictLedger()).filter(entry => entry.repoPath === repoPath && entry.branch === release.branch).at(-1) ?? null;
+}
+
+/**
+ * Back up, then remove, one dirty checkout whose uncommitted edits a SUPERSEDED
+ * verdict covers. Only a person's click reaches this; automatic cleanup keeps
+ * such a checkout. The backup is written inside the ownership section, and
+ * removal re-proves at Git's mutation boundary that the verdict, head and
+ * every captured byte are unchanged.
+ *
+ * @returns {Promise<{ ok: true, branchDeleted: boolean, archiveDir: string, branchRetainedReason?: string } | { ok: false, reason: string }>}
+ */
+async function retireSupersededCheckout({ repoPath, release }, opts = {}) {
+  const { readAgents = readClaimOwnershipAgents } = opts;
+  const branch = release.branch ?? null;
+  if (branch && PROTECTED_BRANCHES.includes(branch)) return { ok: false, reason: 'protected-branch' };
+  const defaultBranch = await getDefaultBranch(repoPath, { allowRemote: false, strict: true }).catch(() => null);
+  if (!defaultBranch) return { ok: false, reason: 'default-branch-unavailable' };
+  if (branch === defaultBranch) return { ok: false, reason: 'protected-branch' };
+  const refuse = reason => ({ ok: false, reason });
+  return withClaimOwnershipLock(async () => {
+    if (opts.inventoryCurrent && !await opts.inventoryCurrent()) return refuse('release-not-in-inventory');
+    await opts.beforeMutation?.();
+    const step = await decideWith(facts => decideSupersededCheckoutRetirement({ repoPath, release, facts }), {
+      trees: () => listWorktrees(repoPath).catch(() => null),
+      samePhysical: (_facts, { path }) => samePhysicalCheckout(path, release.path),
+      supersededVerdict: async () => Boolean(await readSupersededVerdict(repoPath, defaultBranch, release)),
+      ...ownerReaders({ repoPath, branch, readAgents }),
+    });
+    if (step.hold) return refuse(step.hold.reason);
+    const verdict = await readSupersededVerdict(repoPath, defaultBranch, release);
+    if (!verdict) return refuse('superseded-verdict-invalid');
+    const snapshot = await readCheckoutSnapshot(release.path);
+    if (!snapshot.ok) return refuse(snapshot.reason);
+    const { archiveDir } = await writeCheckoutBackup(snapshot, { appId: opts.appId, branch, head: release.head, path: release.path, verdict })
+      .catch(error => { console.log(`⚠️ superseded-checkout backup failed for ${release.path}: ${error.message}`); return {}; });
+    if (!archiveDir) return refuse('backup-failed');
+    // The backup holds the working copy; this ref keeps the branch's own commits
+    // reachable once the branch is deleted, so the restore command always resolves.
+    const kept = await execGit(['update-ref', `refs/portos/superseded/${release.head}`, release.head], repoPath, { ignoreExitCode: true }).catch(() => null);
+    if (kept?.exitCode !== 0) return refuse('recovery-ref-failed');
+    const verify = async () => {
+      const current = await readCheckoutSnapshot(release.path);
+      if (!current.ok || current.fingerprint !== snapshot.fingerprint) return 'worktree-changed-since-backup';
+      return await readSupersededVerdict(repoPath, defaultBranch, release) ? null : 'superseded-verdict-invalid';
+    };
+    console.log(`🗄️ superseded checkout backed up to ${archiveDir}; retiring ${release.path}`);
+    const result = await removeHeldCheckout({ repoPath, release, tree: step.admit.tree, branch, defaultBranch, deliveredHead: null, disposableHead: null },
+      { ...opts, supersededBackup: { verify } });
+    return result.ok ? { ...result, archiveDir } : result;
+  });
+}
+
 const sameRelease = (entry, release) => entry.path === release.path && entry.head === release.head
   && (entry.branch ?? null) === (release.branch ?? null) && Boolean(entry.locked) === release.locked
   && (entry.lockReason ?? null) === (release.lockReason ?? null);
@@ -301,7 +368,7 @@ export async function retirePendingMergeCheckout({ repoPath, release, prUrl, exp
  * The release must name that row exactly, so it binds to evidence the operator
  * saw. A merged checkout is removed with its branch; anything else stays.
  */
-export async function retireInventoriedCheckout({ appId, release }, opts = {}) {
+export async function retireInventoriedCheckout({ appId, release, superseded = false }, opts = {}) {
   const [{ getAppById }, outcomes] = await Promise.all([import('./apps.js'), import('./branchReconcileOutcome.js')]);
   const app = await getAppById(appId);
   if (!app?.repoPath) return { ok: false, reason: 'app-not-found' };
@@ -309,7 +376,9 @@ export async function retireInventoriedCheckout({ appId, release }, opts = {}) {
   release = bindInventoriedRelease(await outcomes.getBranchReconcileOutcome(appId), release);
   if (!release) return { ok: false, reason: 'release-not-in-inventory' };
   const inventoryCurrent = async () => (await outcomes.getBranchReconcileOutcome(appId))?.remaining?.some(entry => sameRelease(entry, release)) === true;
-  const result = await retireHeldCheckout({ repoPath: app.repoPath, release }, { ...opts, inventoryCurrent });
+  const result = superseded
+    ? await retireSupersededCheckout({ repoPath: app.repoPath, release }, { ...opts, appId, inventoryCurrent })
+    : await retireHeldCheckout({ repoPath: app.repoPath, release }, { ...opts, inventoryCurrent });
   if (!result.ok && result.reason === 'checkout-not-found') {
     await outcomes.getBranchReconcileInventory(appId);
     return { ok: false, reason: 'inventory-refresh-required' };
@@ -317,6 +386,7 @@ export async function retireInventoriedCheckout({ appId, release }, opts = {}) {
   if (result.ok) {
     await outcomes.recordHeldCheckoutRetirement(appId, {
       path: release.path, branch: release.branch ?? null, head: release.head, branchDeleted: result.branchDeleted,
+      ...(result.archiveDir && { archiveDir: result.archiveDir }),
       ...(!release.branch && { checkoutOnly: true }),
     });
   }

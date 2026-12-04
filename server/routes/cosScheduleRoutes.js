@@ -288,17 +288,30 @@ router.post('/schedule/branch-reconcile/refresh', asyncHandler(async (req, res) 
   res.json(await refreshBranchReconcileInventory(appId));
 }));
 
+const refuseRetirement = result => {
+  throw new ServerError(`Checkout kept: ${result.reason}`, {
+    status: result.reason === 'app-not-found' ? 404 : 409, code: 'CHECKOUT_RETIREMENT_REFUSED', context: { reason: result.reason },
+  });
+};
+
 // POST /api/cos/schedule/branch-reconcile/checkouts/retire - single-step retirement of
 // one held checkout from the last branch-reconcile inventory (#12002, #16016)
 router.post('/schedule/branch-reconcile/checkouts/retire', asyncHandler(async (req, res) => {
   const { appId, ...release } = validateRequest(heldCheckoutRetireBodySchema, req.body);
   const { retireInventoriedCheckout } = await import('../services/heldCheckoutRecovery.js');
   const result = await retireInventoriedCheckout({ appId, release });
-  if (!result.ok) {
-    throw new ServerError(`Checkout kept: ${result.reason}`, {
-      status: result.reason === 'app-not-found' ? 404 : 409, code: 'CHECKOUT_RETIREMENT_REFUSED', context: { reason: result.reason },
-    });
-  }
+  if (!result.ok) refuseRetirement(result);
+  res.json(result);
+}));
+
+// POST /api/cos/schedule/branch-reconcile/checkouts/retire-superseded - a person's
+// explicit "Back up and retire" of a dirty checkout whose edits a fresh SUPERSEDED
+// verdict covers (#21425). The backup is written before removal.
+router.post('/schedule/branch-reconcile/checkouts/retire-superseded', asyncHandler(async (req, res) => {
+  const { appId, ...release } = validateRequest(heldCheckoutRetireBodySchema, req.body);
+  const { retireInventoriedCheckout } = await import('../services/heldCheckoutRecovery.js');
+  const result = await retireInventoriedCheckout({ appId, release, superseded: true });
+  if (!result.ok) refuseRetirement(result);
   res.json(result);
 }));
 

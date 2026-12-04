@@ -3,8 +3,10 @@ import { act, render, screen, fireEvent, waitFor, within } from '@testing-librar
 
 const retire = vi.hoisted(() => vi.fn());
 const refresh = vi.hoisted(() => vi.fn());
+const retireSuperseded = vi.hoisted(() => vi.fn());
 vi.mock('../../../../services/apiAgents.js', () => ({
   retireBranchReconcileCheckout: retire,
+  retireSupersededBranchReconcileCheckout: retireSuperseded,
   refreshBranchReconcileInventory: refresh,
 }));
 
@@ -24,7 +26,49 @@ function open() {
 }
 
 describe('BranchReconcileOutcome checkout retirement', () => {
-  beforeEach(() => { retire.mockReset(); refresh.mockReset(); });
+  beforeEach(() => { retire.mockReset(); refresh.mockReset(); retireSuperseded.mockReset(); });
+
+  describe('superseded dirty checkout (#21425)', () => {
+    const superseded = {
+      path: '/example/superseded', branch: 'fix/superseded', head: 'b'.repeat(40), locked: false, lockReason: null,
+      reason: 'worktree-dirty', delivery: 'superseded',
+      supersededVerdict: { replacedBy: ['c'.repeat(40)], replacedByNote: 'server/example.js was rewritten on the default branch' },
+    };
+    const view = row => {
+      render(<BranchReconcileOutcome outcomes={{ 'app-1': { status: 'incomplete', observedAt: '2026-10-01T00:00:00Z', remaining: [row] } }} apps={[{ id: 'app-1', name: 'Example App' }]} />);
+      fireEvent.click(screen.getByText(/Example App · Incomplete · 1 remaining/));
+    };
+
+    it('shows the verdict and sends the exact release to the back-up-and-retire action only after confirmation', async () => {
+      retireSuperseded.mockResolvedValue({ ok: true, branchDeleted: true, archiveDir: '/example/backup' });
+      view(superseded);
+      expect(screen.getByText(/Replaced by: c{40}/)).toBeInTheDocument();
+      expect(screen.getByText('server/example.js was rewritten on the default branch')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Retire checkout…' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Back up and retire…' }));
+      expect(retireSuperseded).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Yes, back up and retire' }));
+      await waitFor(() => expect(retireSuperseded).toHaveBeenCalledWith(
+        { appId: 'app-1', path: superseded.path, head: superseded.head, branch: superseded.branch, locked: false, lockReason: null }, { silent: true }));
+      expect(retire).not.toHaveBeenCalled();
+      await waitFor(() => expect(screen.queryByText('fix/superseded: worktree-dirty')).toBeNull());
+    });
+
+    it('keeps the row and shows the refusal when the server refuses', async () => {
+      retireSuperseded.mockRejectedValue(new Error('Checkout kept: worktree-changed-since-backup'));
+      view(superseded);
+      fireEvent.click(screen.getByRole('button', { name: 'Back up and retire…' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Yes, back up and retire' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('worktree-changed-since-backup');
+      expect(screen.getByText('fix/superseded: worktree-dirty')).toBeInTheDocument();
+    });
+
+    it('offers only the ordinary retirement to a dirty checkout without a verdict', () => {
+      view({ ...superseded, delivery: undefined, supersededVerdict: undefined });
+      expect(screen.getByRole('button', { name: 'Retire checkout…' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Back up and retire/ })).toBeNull();
+    });
+  });
 
   it('shows the retained branch reason, delivery blockers and pull request together', () => {
     const nextAction = 'The original owner task is missing. Failed checks: CI Gate (FAILURE).';

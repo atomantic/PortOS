@@ -445,6 +445,33 @@ export function decideMergedCheckoutOwner({ repoPath, path, branch, facts }) {
 }
 
 /**
+ * The fresh registration must match the release: listed, the same physical
+ * checkout when the spelling differs, not the primary/bare/prunable entry, and
+ * the same head, branch and lock (a change is an ownership change).
+ */
+function matchRelease({ release, facts }) {
+  if (facts.trees === undefined) return { need: 'trees' };
+  if (!facts.trees?.length) return holdOn('worktree-ownership-unreadable');
+  const index = facts.trees.findIndex(tree => resolve(tree.path) === resolve(release.path));
+  if (index === -1) return holdOn('checkout-not-found');
+  const listed = facts.trees[index];
+  // Lexical equality alone can collapse '..' across a symlink. Different
+  // spellings must also resolve to the same existing filesystem checkout.
+  if (listed.path !== release.path) {
+    if (facts.samePhysical === undefined) return { need: 'samePhysical', path: listed.path };
+    if (!facts.samePhysical) return holdOn('checkout-identity-changed');
+  }
+  if (index === 0 || listed.bare) return holdOn('checkout-primary');
+  if (listed.prunable) return holdOn('worktree-prunable');
+  if (listed.head !== release.head) return holdOn('checkout-head-changed');
+  if (shortBranch(listed.branch) !== (release.branch ?? null)) return holdOn('checkout-branch-changed');
+  if (Boolean(listed.locked) !== release.locked || (listed.lockReason ?? null) !== (release.lockReason ?? null)) return holdOn('checkout-lock-changed');
+  // Carry the persisted release spelling through removal and its record.
+  const tree = { ...listed, path: release.path };
+  return { tree };
+}
+
+/**
  * Admission for removing one inventoried checkout under a scoped release,
  * evaluated inside the claim-ownership section after the inventory still names
  * the release. Gates, in order:
@@ -472,25 +499,9 @@ export function decideMergedCheckoutOwner({ repoPath, path, branch, facts }) {
  * @returns {{ need: string, path?: string } | { hold: { reason: string } } | { admit: { tree: object } }}
  */
 export function decideHeldCheckoutRetirement({ repoPath, release, deliveredHead = null, disposableHead = null, facts }) {
-  if (facts.trees === undefined) return { need: 'trees' };
-  if (!facts.trees?.length) return holdOn('worktree-ownership-unreadable');
-  const index = facts.trees.findIndex(tree => resolve(tree.path) === resolve(release.path));
-  if (index === -1) return holdOn('checkout-not-found');
-  const listed = facts.trees[index];
-  // Lexical equality alone can collapse '..' across a symlink. Different
-  // spellings must also resolve to the same existing filesystem checkout.
-  if (listed.path !== release.path) {
-    if (facts.samePhysical === undefined) return { need: 'samePhysical', path: listed.path };
-    if (!facts.samePhysical) return holdOn('checkout-identity-changed');
-  }
-  if (index === 0 || listed.bare) return holdOn('checkout-primary');
-  if (listed.prunable) return holdOn('worktree-prunable');
-  if (listed.head !== release.head) return holdOn('checkout-head-changed');
-  if (shortBranch(listed.branch) !== (release.branch ?? null)) return holdOn('checkout-branch-changed');
-  if (Boolean(listed.locked) !== release.locked || (listed.lockReason ?? null) !== (release.lockReason ?? null)) return holdOn('checkout-lock-changed');
-  // Carry the persisted release spelling through removal and its record.
-  const tree = { ...listed, path: release.path };
-
+  const matched = matchRelease({ release, facts });
+  if (!matched.tree) return matched;
+  const { tree } = matched;
   const head = String(tree.head).toLowerCase();
   if (!(deliveredHead && head === deliveredHead)) {
     if (facts.mergeEvidence === undefined) return { need: 'mergeEvidence' };
@@ -504,6 +515,28 @@ export function decideHeldCheckoutRetirement({ repoPath, release, deliveredHead 
   const owner = decideMergedCheckoutOwner({ repoPath, path: tree.path, branch: release.branch ?? null, facts });
   if (!owner.admit) return owner;
   return { admit: { tree } };
+}
+
+/**
+ * Admission for a person's explicit "back up and retire" of a dirty checkout
+ * whose uncommitted edits a SUPERSEDED verdict covers (#21425). Same identity,
+ * lock-free and owner gates as `decideHeldCheckoutRetirement`; merge evidence
+ * and cleanliness are replaced by the fresh verdict (`facts.supersededVerdict`:
+ * valid at this exact head against the checkout's current dirty paths). A
+ * locked checkout is never unlocked here.
+ *
+ * @returns {{ need: string, path?: string } | { hold: { reason: string } } | { admit: { tree: object } }}
+ */
+export function decideSupersededCheckoutRetirement({ repoPath, release, facts }) {
+  if (!release.branch) return holdOn('superseded-verdict-missing');
+  if (release.locked) return holdOn('worktree-locked');
+  const matched = matchRelease({ release, facts });
+  if (!matched.tree) return matched;
+  const { tree } = matched;
+  if (facts.supersededVerdict === undefined) return { need: 'supersededVerdict' };
+  if (!facts.supersededVerdict) return holdOn('superseded-verdict-invalid');
+  const owner = decideMergedCheckoutOwner({ repoPath, path: tree.path, branch: release.branch, facts });
+  return owner.admit ? { admit: { tree } } : owner;
 }
 
 /**

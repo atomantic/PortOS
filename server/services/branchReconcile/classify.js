@@ -310,6 +310,13 @@ export function partitionRemoteOrphans(remoteHeads, localBranches, { defaultBran
     .sort((a, b) => a.branch.localeCompare(b.branch));
 }
 
+// Display copy of a ledger verdict: the replacing commits and the note, bounded.
+// It describes the hold; retirement re-reads the ledger and never trusts this row.
+const supersededVerdictDisplay = ({ replacedBy, replacedByNote }) => ({
+  replacedBy: (Array.isArray(replacedBy) ? replacedBy : []).filter(sha => typeof sha === 'string').slice(0, 10),
+  replacedByNote: typeof replacedByNote === 'string' ? replacedByNote.slice(0, 300) : null,
+});
+
 const HOLD_NEXT_ACTIONS = {
   'review-owner-ambiguous': 'Resolve competing or unverified execution owners before resuming the original review workflow.',
   'review-task-missing': 'The original owner task is missing. Restore its trusted task record before resuming review; do not recreate its budgets or infer its policy from PR text.',
@@ -388,6 +395,7 @@ export function describeIdleReconcilePark(skipped = [], heldLive = [], { wip = [
       ...(entry.archiveLimit && { archiveLimit: entry.archiveLimit }),
       ...(entry.prUrl && { prUrl: entry.prUrl }),
       ...(entry.delivery === 'superseded' && { delivery: entry.delivery }),
+      ...(entry.delivery === 'superseded' && entry.verdict && { supersededVerdict: supersededVerdictDisplay(entry.verdict) }),
       ...(entry.taskId && { taskId: entry.taskId }),
       ...((entry.nextAction || HOLD_NEXT_ACTIONS[entry.cause]) && { nextAction: entry.nextAction || HOLD_NEXT_ACTIONS[entry.cause] }),
       reason: entry.cause,
