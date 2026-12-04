@@ -342,6 +342,8 @@ async function runGrokVideo(job, jobId, bin, args, {
   try {
     launched = runner.launch(job, {
       bin, args, cwd: scratchDir, stdin: useStdin ? fullPrompt : null,
+      // From exit on, the delivered clip is committed rather than canceled.
+      releaseOnExit: true,
       onStdout: () => {
         emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.RENDER, 'Running…');
         // Feed the mediaJobQueue's idle watchdog — grok narrates while working,
@@ -357,9 +359,6 @@ async function runGrokVideo(job, jobId, bin, args, {
   }
   const { proc, exited } = launched;
   const exit = await exited;
-  // From exit on, the delivered clip is committed rather than canceled. A
-  // failed spawn keeps its cancel handle until the failure settles.
-  if (!exit.spawnError) runner.release(jobId, proc);
   const publication = {};
   try {
     const failure = cliExitFailure(exit, { bin, provider: 'Grok video' });

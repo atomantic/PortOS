@@ -705,3 +705,14 @@ it('settles a failed spawn as canceled when the cancel lands during its cleanup'
   await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
   expect(failed.mock.calls[0][0]).toMatchObject({ generationId: jobId, error: 'Canceled' });
 });
+
+it('refuses a cancel issued right after a successful close, and delivers the clip', async () => {
+  const completed = vi.fn();
+  videoGenEvents.on('completed', completed);
+  const { jobId } = await grok.generateVideo({ prompt: 'synthetic motion' });
+  await writeFile(stagingPathFor(jobId), MP4_BYTES);
+  spawnCalls[0].child.exitCode = 0;
+  spawnCalls[0].child.emit('close', 0, null);
+  expect(grok.cancel(jobId)).toBe(false);
+  await vi.waitFor(() => expect(completed).toHaveBeenCalledTimes(1));
+});

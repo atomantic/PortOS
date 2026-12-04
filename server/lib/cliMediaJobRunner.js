@@ -10,8 +10,8 @@
  * `preparations.take()`; a launched job is flagged `canceled` and its child
  * terminated (SIGTERM, SIGKILL after 5 s on POSIX; a tree kill on Windows,
  * where a `.cmd` wrapper can own the real provider process). An adapter that
- * calls `release(jobId, proc)` after exit stops further cancels from reaching
- * that job: from then on the exited child's output is committed.
+ * calls `release(jobId, proc)` (or launches with `releaseOnExit`) stops further
+ * cancels from reaching that job: from then on the exited child's output is committed.
  */
 
 import { open, stat } from 'fs/promises';
@@ -99,6 +99,10 @@ export function createCliMediaJobRunner({
     ...(failedPayload ? { failedPayload: (jobId, reason, proc) => failedPayload(jobId, reason, proc, jobs.get(jobId)) } : {}),
   });
 
+  const release = (jobId, proc) => {
+    if (activeProcs.get(jobId) === proc) activeProcs.delete(jobId);
+  };
+
   // Scratch settlement stays owned by the current maintenance operation so the
   // queue cannot release admission while the directory is still being removed.
   const removeScratchDirectory = async (scratchDir, extraCleanup) => {
@@ -120,8 +124,10 @@ export function createCliMediaJobRunner({
    * Spawn `bin args` in `cwd` for `job`. `exited` resolves once with
    * `{ spawnError }` for a child that never started, or with
    * `{ code, signal, setupError, processError, stdoutTail, stderrTail }` on close.
+   * `releaseOnExit` releases the cancel handle synchronously in the close
+   * handler, so no cancel can land between exit and the adapter's settlement.
    */
-  function launch(job, { bin, args, cwd, env, stdin, onStdout, onStderr }) {
+  function launch(job, { bin, args, cwd, env, stdin, onStdout, onStderr, releaseOnExit = false }) {
     const jobId = job.id;
     // Resolve path-shaped overrides against the server cwd before switching
     // to `cwd`. Bare executable names still use PATH.
@@ -139,6 +145,7 @@ export function createCliMediaJobRunner({
       let timer;
       let setupError;
       let processError;
+      let spawnFailed = false;
       proc.on('error', (err) => {
         processError = err;
         // An error on a live child can be a failed signal, so keep its cancel
@@ -146,11 +153,14 @@ export function createCliMediaJobRunner({
         // live process to wait for.
         if (!proc.pid) {
           clearTimeout(timer);
+          spawnFailed = true;
           resolveExit({ spawnError: err });
         }
       });
       proc.once('close', (code, signal) => {
         clearTimeout(timer);
+        // A failed spawn keeps its cancel handle until its failure settles.
+        if (releaseOnExit && !spawnFailed) release(jobId, proc);
         resolveExit({ code, signal, setupError, processError, stdoutTail, stderrTail });
       });
 
@@ -193,8 +203,6 @@ export function createCliMediaJobRunner({
     attachSseClient: (jobId, res) => attachSseClient(jobs, jobId, res),
     cancel, cancelAll, finalizeJobFailure, removeScratchDirectory, launch,
     /** Stop cancels from reaching `jobId` once its exited child's output is being committed. */
-    release: (jobId, proc) => {
-      if (activeProcs.get(jobId) === proc) activeProcs.delete(jobId);
-    },
+    release,
   };
 }
