@@ -20,7 +20,8 @@ const peerCallSitePaths = () => {
   const found = [];
   for (const file of [...walk(join(SERVER_ROOT, 'services')), ...walk(join(SERVER_ROOT, 'lib'))]) {
     const source = readText(file);
-    if (!/import[^;]*\b(?:peerFetch|peerStreamRequest)\b[^;]*from/.test(source)) continue;
+    // Anchored to a statement start so prose ("a module that imports it … `peerFetch`") does not count.
+    if (!/^import[^;]*\b(?:peerFetch|peerStreamRequest)\b[^;]*from/m.test(source)) continue;
     const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
     for (const match of code.matchAll(/(?<=['`}])\/(?:api|data)\/[^'`\s?]*/g)) {
       const literal = match[0].replace(/\/\$\{[^}]*\}/g, '/x').split('${')[0];
