@@ -94,7 +94,6 @@ import {
   setPeerSchemaGap,
   probePeer,
   probeAllPeers,
-  queryPeer,
   handleAnnounce,
   redactPeerForWire,
   sanitizePeerForClient,
@@ -1635,85 +1634,6 @@ describe('instances.js', () => {
 
       // Only 3 fetch calls for p1 (health, apps, sync), not 6
       expect(fetch).toHaveBeenCalledTimes(3);
-    });
-  });
-
-  // --- Query Proxy ---
-
-  describe('queryPeer', () => {
-    it('should proxy request to peer and return data', async () => {
-      const peers = [{ id: 'peer-1', address: '10.0.0.1', port: 5555 }];
-      readJSONFile.mockResolvedValue({ self: null, peers });
-
-      const mockData = { apps: ['app1'] };
-      fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve(mockData) });
-
-      const result = await queryPeer('peer-1', '/api/apps');
-
-      expect(result).toEqual({ success: true, data: mockData });
-      expect(fetch).toHaveBeenCalledWith(
-        'http://10.0.0.1:5555/api/apps',
-        expect.objectContaining({ signal: expect.any(AbortSignal), maxBytes: 64 * 1024 * 1024 })
-      );
-    });
-
-    it('should return error for non-existent peer', async () => {
-      readJSONFile.mockResolvedValue({ self: null, peers: [] });
-
-      const result = await queryPeer('missing', '/api/apps');
-
-      expect(result).toEqual({ error: 'Peer not found', status: 404 });
-      expect(fetch).not.toHaveBeenCalled();
-    });
-
-    it.each([401, 403, 404, 500])('reports upstream HTTP %i as a gateway failure', async (status) => {
-      readJSONFile.mockResolvedValue({ self: null, peers: [{ id: 'peer-1', address: '10.0.0.1', port: 5555 }] });
-      const response = new Response(JSON.stringify({ error: 'Remote error detail' }), { status });
-      fetch.mockResolvedValue(response);
-
-      await expect(queryPeer('peer-1', '/api/apps')).resolves.toEqual({
-        error: `Peer query failed (upstream HTTP ${status})`,
-        status: 502,
-      });
-      expect(response.bodyUsed).toBe(true);
-    });
-
-    it('should return error when fetch fails', async () => {
-      const peers = [{ id: 'peer-1', address: '10.0.0.1', port: 5555 }];
-      readJSONFile.mockResolvedValue({ self: null, peers });
-
-      fetch.mockRejectedValue(new Error('Connection refused'));
-
-      const result = await queryPeer('peer-1', '/api/apps');
-
-      expect(result).toEqual({ error: 'Failed to query peer: Connection refused' });
-    });
-  });
-
-  describe('queryPeer federation-surface allowlist', () => {
-    beforeEach(() => {
-      readJSONFile.mockResolvedValue({ self: null, peers: [{ id: 'peer-1', address: '10.0.0.1', port: 5555 }] });
-      fetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({}) });
-    });
-
-    it.each([
-      '/api/settings', '/api/commands/execute', '/api/peer-sync/push', '/api/apps/../settings',
-      'https://example.test/api/apps', '//example.test/api/apps', '/api/apps/%2e%2e/settings',
-      '/api/apps%2fx', 'api/apps', '/api/apps\\..\\settings', '/api/apps#x', '/api/apps\t/x',
-      'http://user:pw@example.test/api/apps', '/api/settings?next=/api/apps', '/api/brain/sync/../../settings',
-    ])('refuses %j before any network call', async (p) => {
-      const result = await queryPeer('peer-1', p);
-      expect(result).toMatchObject({ status: 400 });
-      expect(fetch).not.toHaveBeenCalled();
-    });
-
-    it('proxies allowlisted paths and forwards the query on the peer origin', async () => {
-      await queryPeer('peer-1', '/api/brain/reconcile/snapshot');
-      await queryPeer('peer-1', '/api/apps?x=1&y=/../z');
-      expect(fetch.mock.calls.map(c => c[0])).toEqual([
-        'http://10.0.0.1:5555/api/brain/reconcile/snapshot',
-        'http://10.0.0.1:5555/api/apps?x=1&y=/../z',
-      ]);
     });
   });
 

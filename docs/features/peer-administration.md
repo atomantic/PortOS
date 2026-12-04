@@ -77,8 +77,9 @@ does not interrupt work already running; the receiver reconciles that operation.
 ## Protocol and recovery
 
 Planning endpoints retain their original behavior under
-`/api/federation/admin/v1/{preflight,plans,receipt,execute}`. Planning `execute`
-always refuses; upgrading never turns a temporary plan into queued work.
+`/api/federation/admin/v1/{preflight,plans}`. A plan is a preview that is never
+queued; upgrading never turns a temporary plan into queued work. The planning
+`receipt` and `execute` endpoints had no sender in any release and were removed.
 
 Separate execution POST endpoints are
 `/api/federation/admin/v1/execution/{preflight,dispatch,status}`. Every endpoint

@@ -12,7 +12,6 @@ vi.mock('../services/sharing/peerSync.js', () => ({
   forcePushRecord: vi.fn(),
   getRecordPayloadForPeer: vi.fn(),
   pullRecordFromPeer: vi.fn(),
-  syncNowForPeer: vi.fn(),
   buildMediaLibraryManifest: vi.fn(),
   buildCosHistoryManifest: vi.fn(),
   buildCosTasksPayload: vi.fn(),
@@ -1031,34 +1030,6 @@ describe('peer-sync routes', () => {
       expect((await request(buildApp()).post('/api/peer-sync/pull-record').send({ peerId: 'p', recordKind: 'issue', recordId: 'i' })).status).toBe(400);
       expect((await request(buildApp()).post('/api/peer-sync/pull-record').send({ recordKind: 'universe', recordId: 'u1' })).status).toBe(400);
       expect(svc.pullRecordFromPeer).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('POST /api/peer-sync/sync-now', () => {
-    it('200 with {ok:true} for a valid peerId', async () => {
-      svc.syncNowForPeer.mockResolvedValue({ ok: true });
-      const res = await request(buildApp())
-        .post('/api/peer-sync/sync-now')
-        .send({ peerId: 'peer-a' });
-      expect(res.status).toBe(200);
-      expect(svc.syncNowForPeer).toHaveBeenCalledWith('peer-a');
-    });
-
-    it('200 with {ok:false} when peer has no instanceId', async () => {
-      svc.syncNowForPeer.mockResolvedValue({ ok: false });
-      const res = await request(buildApp())
-        .post('/api/peer-sync/sync-now')
-        .send({ peerId: 'ghost-peer' });
-      expect(res.status).toBe(200);
-      expect(res.body.ok).toBe(false);
-    });
-
-    it('400 when peerId is missing', async () => {
-      const res = await request(buildApp())
-        .post('/api/peer-sync/sync-now')
-        .send({});
-      expect(res.status).toBe(400);
-      expect(svc.syncNowForPeer).not.toHaveBeenCalled();
     });
   });
 

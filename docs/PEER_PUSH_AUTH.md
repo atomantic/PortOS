@@ -81,7 +81,7 @@ the list does not admit.
 | POST | `/api/peer-media/delete` | Remote media delete (also needs this install's media-delete capability for the peer) |
 | POST | `/api/peer-media/copy` | Verify a local gallery file. A request with a digest may fetch missing bytes from the authenticated caller only, with the media-delete grant. |
 | POST | `/api/peer-media/release` | Trash a redundant copy and stream from a verified primary, with the media-delete grant. Collection moves also require matching SHA-256 digests. |
-| POST | `/api/federation/admin/v1/{preflight,plans,receipt,execute,execution/preflight,execution/dispatch,execution/status}` | Peer administration (`planning-v1` and receiver-granted `execution-v1`; each requires a current pair identity and host-local action grant) |
+| POST | `/api/federation/admin/v1/{preflight,plans,execution/preflight,execution/dispatch,execution/status}` | Peer administration (`planning-v1` and receiver-granted `execution-v1`; each requires a current pair identity and host-local action grant) |
 | any | `/api/federation/media/v1/*` | Federated media provider |
 | GET | `/api/providers/fleet-host` | Fleet LLM host discovery |
 | POST | `/api/providers/fleet-host/key` | Fleet LLM host key |
@@ -99,8 +99,7 @@ check to the verified peer's registered identity; requests without scoped peer
 authentication retain the self-asserted instance header for compatibility.
 Brain and memory reads also preserve verified operator/agent sessions and genuine
 local connections when the password is off. Scoped peers always use their peer
-category grant, including on a local connection. The generic `GET /api/instances/peers/:id/query` proxy reaches only
-these paths on a paired peer.
+category grant, including on a local connection.
 
 `POST /api/instances/peers/pair-secret` is a separate Basic-auth bootstrap, not
 part of `PEER_API_SURFACE`: it accepts only a verified instance password, binds
@@ -186,7 +185,7 @@ Existing host-issued operator session tokens also work.
 ## Peer administration extension
 
 [Peer administration](features/peer-administration.md) provides both bounded planning
-(`planning-v1` under `/api/federation/admin/v1/{preflight,plans,receipt,execute}`)
+(`planning-v1` under `/api/federation/admin/v1/{preflight,plans}`)
 and separate receiver-granted execution (`execution-v1` under
 `/api/federation/admin/v1/execution/{preflight,dispatch,status}`).
 Every endpoint independently requires a current pair identity plus an expiring,

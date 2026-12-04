@@ -1,8 +1,8 @@
 /**
  * Instances Service
  *
- * Manages PortOS peer orchestration — peer registration, health probing,
- * query proxying, and reciprocal sync. This install's own federation identity
+ * Manages PortOS peer orchestration — peer registration, health probing
+ * and reciprocal sync. This install's own federation identity
  * (instanceId/name) and the data/instances.json file I/O + mutex live in
  * services/instanceIdentity.js; the registry modules share that persistence boundary.
  * Data persists to data/instances.json.
@@ -24,6 +24,5 @@ export {
   BACKOFF_TIERS_MS, PEER_WAKE_RATE_LIMIT_MS, __resetPeersSeenOnlineForTests, __resetPeerWakesForTests,
   connectPeer, handleAnnounce, probeAllPeers, probePeer, wakePeerProbe,
 } from './instances/peerProbing.js';
-export { queryPeer } from './instances/peerQuery.js';
 export { startPolling, stopPolling } from './instances/peerPolling.js';
 export { applyReciprocalSync, enqueueReciprocalSync, requestReciprocalSync } from './instances/peerReciprocalSync.js';

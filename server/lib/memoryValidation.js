@@ -194,13 +194,6 @@ export const memorySyncDeletedIdsSchema = z.array(z.object({
   id: z.string().guid(), deletedAt: instantSchema
 })).max(1000);
 
-// Sync request body schema
-export const memorySyncSchema = z.object({
-  memories: z.array(syncMemoryItemSchema).max(1000),
-  deletedIds: memorySyncDeletedIdsSchema.optional(),
-  schemaVersion: z.number().int().nonnegative().optional()
-});
-
 // History is local. The wire version is an explicit receiver capability.
 export const memoryVersionQuerySchema = z.object({
   version: z.coerce.number().int().positive().optional()

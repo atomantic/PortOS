@@ -69,10 +69,6 @@ export const announceSchema = z.object({
   host: z.string().optional().nullable()
 });
 
-export const querySchema = z.object({
-  path: z.string().startsWith('/api/', 'Path must start with /api/')
-});
-
 // Reciprocal sync request from a peer: it enabled `syncCategories` toward us
 // and asks us to mirror them so the sync is bidirectional. instanceId is the
 // announcing peer's identity (matched against our peer record).

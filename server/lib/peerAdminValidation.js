@@ -51,7 +51,6 @@ export const peerAdminPlanSchema = z.object({
   grantId: uuid,
   intent: peerAdminIntentSchema,
 }).strict();
-export const peerAdminReceiptSchema = z.object({ requestId: uuid }).strict();
 export const peerAdminRemotePlanSchema = z.object({ peerId, intent: peerAdminIntentSchema }).strict();
 
 // Independent confirmation: planning records never authorize execution.

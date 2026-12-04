@@ -35,7 +35,7 @@ export const OPERATOR_SCRIPT_CALLER_FILES = Object.freeze([
 
 export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
   // Routes a peer call site names are derived by `serverPeerApiPaths.js` and must not be listed here.
-  // What remains is a call whose path is built at run time, or an entry pending #21517.
+  // What remains is a call whose path is built at run time; the comment names that call site.
   peer: Object.freeze([
     // server/services/federatedMedia/inputAssets.js: the executor lends a `requestJson(path)` callback that stages
     // conditioning assets, so the path reaches `peerFetch` through an injected function the scan cannot follow.
@@ -44,14 +44,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     // server/services/syncOrchestrator.js fetchHostedInventory: builds `/api/sync/${category}/${kind}-inventory`
     // with `category` from a run-time list, so the scan cannot tell this literal from the `:category` sibling.
     '/api/sync/mediaCollections/image-inventory',
-    // No call site in this tree; retirement or reclassification is tracked in #21517.
-    'POST /api/federation/admin/v1/execute',
-    'POST /api/federation/admin/v1/receipt',
-    '/api/instances/peers/:id/query',
-    'POST /api/memory/sync',
-    '/api/peer-sync/sync-now',
-    'GET /api/sync',
-    '/api/sync/:category/apply',
   ]),
   'companion-app': Object.freeze([
     '/api/auth/whoami',

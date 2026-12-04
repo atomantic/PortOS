@@ -36,7 +36,7 @@
  */
 
 import { Router } from '../lib/http/index.js';
-import { syncCategoryParamSchema, tombstoneSweepBodySchema, syncApplyBodySchema } from '../lib/dataSyncValidation.js';
+import { syncCategoryParamSchema, tombstoneSweepBodySchema } from '../lib/dataSyncValidation.js';
 import * as dataSync from '../services/dataSync.js';
 import { sweepTombstones, getSweepStatus } from '../services/sharing/tombstoneGc.js';
 import { authorizePeerPull } from '../services/sharing/peerPullAuthorization.js';
@@ -159,27 +159,6 @@ router.get('/:category/snapshot', asyncHandler(async (req, res) => {
   const snapshot = await dataSync.getSnapshot(category, { forPeerId: forPeerOf(req), slots: slotsOf(req) });
   if (!snapshot) throw new ServerError('Category not found', { status: 404 });
   res.json(snapshot);
-}));
-
-// POST /api/sync/:category/apply — apply remote data with merge.
-// Forwards `portosMeta` to `applyRemote` so the schema-version gate fires for
-// this transport too. Without the forward, a caller hitting this REST path
-// (manual debug, future client transport) would silently bypass the gate
-// because `applyRemote` defaults the option object to `{}` and the gate
-// reads `options.portosMeta` — absent → comparator skips the ahead check.
-router.post('/:category/apply', asyncHandler(async (req, res) => {
-  const category = validateRequest(syncCategoryParamSchema, req.params.category);
-  const { data, portosMeta } = validateRequest(syncApplyBodySchema, req.body ?? {});
-  // `z.unknown()` accepts falsy-but-present payloads (0, false, ''); only
-  // reject genuinely missing/null so we don't 400 a valid empty-ish snapshot.
-  if (data == null) throw new ServerError('Missing data field', { status: 400 });
-  const result = await dataSync.applyRemote(category, data, { portosMeta });
-  res.json(result);
-}));
-
-// GET /api/sync/categories — list supported sync categories
-router.get('/', asyncHandler(async (req, res) => {
-  res.json({ categories: dataSync.getSupportedCategories() });
 }));
 
 export default router;

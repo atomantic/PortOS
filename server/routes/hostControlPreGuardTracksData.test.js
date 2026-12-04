@@ -23,7 +23,7 @@ const effects = vi.hoisted(() => ({
   archive: vi.fn(async () => ({ archived: true })),
   signalSetup: vi.fn(async () => ({ ok: true })),
   signalSync: vi.fn(async () => ({ ok: true })),
-  applyRemote: vi.fn(async () => ({ applied: true })),
+  sweepTombstones: vi.fn(async () => ({ removed: 0 })),
 }));
 vi.mock('../services/auth.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -60,8 +60,8 @@ vi.mock('../services/games/index.js', () => ({ publishGameArtwork: effects.publi
 vi.mock('../services/dataManager.js', () => ({ archiveCategory: effects.archive }));
 vi.mock('../lib/pythonSetup.js', () => ({}));
 vi.mock('../services/signalSync.js', () => ({ checkSetup: effects.signalSetup, runSync: effects.signalSync }));
-vi.mock('../services/dataSync.js', () => ({ applyRemote: effects.applyRemote }));
-vi.mock('../services/sharing/tombstoneGc.js', () => ({ TOMBSTONE_GRACE_MS: 24 * 60 * 60 * 1000 }));
+vi.mock('../services/dataSync.js', () => ({}));
+vi.mock('../services/sharing/tombstoneGc.js', () => ({ TOMBSTONE_GRACE_MS: 24 * 60 * 60 * 1000, sweepTombstones: effects.sweepTombstones }));
 vi.mock('../services/sharing/peerPullAuthorization.js', () => ({}));
 
 
@@ -76,7 +76,7 @@ const workflows = [
   ['post', '/api/data/health/archive', { daysToKeep: 365 }, effects.archive, 200],
   ['post', '/api/signal/sync', {}, effects.signalSync, 200],
   setupCheck,
-  ['post', '/api/sync/digitalTwin/apply', { data: {} }, effects.applyRemote, 200],
+  ['post', '/api/sync/tombstones/sweep', {}, effects.sweepTombstones, 200],
 ];
 
 const mounts = [

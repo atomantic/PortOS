@@ -67,7 +67,7 @@ export const PEER_API_SURFACE = Object.freeze([
   // Peer administration (planning-v1 and receiver-granted execution-v1). Each exact
   // endpoint independently verifies the current paired identity and a host-local
   // action grant; never general host control.
-  ...['preflight', 'plans', 'receipt', 'execute', 'execution/preflight', 'execution/dispatch', 'execution/status'].map(endpoint => ({
+  ...['preflight', 'plans', 'execution/preflight', 'execution/dispatch', 'execution/status'].map(endpoint => ({
     path: `/api/federation/admin/v1/${endpoint}`, methods: Object.freeze(['POST']),
   })),
   // Peer-facing provider APIs; each applies its own per-peer admission.
