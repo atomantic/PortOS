@@ -408,6 +408,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/services/{task,autonomous,branch,claim,review,worktree,merge,release,swarm,investigation,workItems,humanAction,deepAudit,auditFindings,perpetualWork}*',
       'client/src/pages/{ChiefOfStaff,Agents,AgentsPage,FeatureAgent,Review,PersistentMind}*',
       'client/src/components/cos/!(tabs)',
+      'client/src/components/cos/dashboard/**',
       'client/src/components/cos/tabs/!(Gsd*)',
       'client/src/components/cos/tabs/*/**',
       'client/src/components/{agents,feature-agents,review}/**',
