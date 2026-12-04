@@ -10,6 +10,7 @@ import { mergeVoiceSourceCards } from '../../../lib/voiceSourceRoutes.js';
 import { voiceRealtimeCutSchema, voiceRealtimeInterruptSchema } from '../../lib/socketValidation.js';
 import { HOST_CONTROL_FORBIDDEN_MESSAGE, socketHasCurrentHostControl } from '../../services/authGate.js';
 import { getVoiceConfig } from '../../services/voice/config.js';
+import { runSocketTurn } from './runSocketTurn.js';
 import { MAX_CALL_FRAME_BYTES, audioBuffer, audioByteLength } from './audioFrames.js';
 
 // Pipeline events a delegated turn may send the tab: tool side effects
@@ -42,27 +43,27 @@ export const createRealtimeHandlers = (socket, { state, pushHistory }) => {
     const signal = realtimeCtrl?.signal;
     if (!signal || signal.aborted) return { text: '' };
     let sourceCards = [];
-    const { runTurn } = await import('../../services/voice/pipeline.js');
-    const { reply } = await runTurn({
-      text: task,
-      source: 'delegate',
-      history: state.history,
-      state,
-      speak: false,
+    const result = await runSocketTurn({
       signal,
-      hasHostControl: () => socketHasCurrentHostControl(socket),
-      emit: (event, data) => {
-        if (signal.aborted) return;
+      history: state.history,
+      pushHistory,
+      userText: task,
+      mapEmit: (event, data) => {
         if (event === 'voice:tool') {
           sourceCards = mergeVoiceSourceCards(sourceCards, data.sourceCards || []);
         }
         if (!DELEGATE_DROPPED.test(event)) socket.emit(event, data);
       },
+      runTurnArgs: {
+        text: task,
+        source: 'delegate',
+        state,
+        speak: false,
+        hasHostControl: () => socketHasCurrentHostControl(socket),
+      },
     });
-    if (signal.aborted) return { text: '' };
-    pushHistory('user', task);
-    pushHistory('assistant', reply);
-    return { text: reply, sourceCards };
+    if (!result) return { text: '' };
+    return { text: result.reply, sourceCards };
   };
 
   const onStart = async () => {

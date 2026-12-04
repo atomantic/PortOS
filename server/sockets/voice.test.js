@@ -1067,6 +1067,111 @@ describe('voice:capture socket handlers (meeting capture)', () => {
   });
 });
 
+describe('call turn memory and transcript', () => {
+  const FRAME_SAMPLES = 320;
+  const loudFrame = () => {
+    const frame = new Int16Array(FRAME_SAMPLES);
+    for (let i = 0; i < FRAME_SAMPLES; i += 1) frame[i] = Math.round(Math.sin(i / 8) * 20000);
+    return frame;
+  };
+  const silentFrame = () => new Int16Array(FRAME_SAMPLES);
+  const flushMicrotasks = () => new Promise((resolve) => setImmediate(resolve));
+  const speakUtterance = async (socket) => {
+    for (let i = 0; i < 14; i += 1) socket.fire('voice:call:audio', { pcm: loudFrame() });
+    for (let i = 0; i < 36; i += 1) socket.fire('voice:call:audio', { pcm: silentFrame() });
+    await flushMicrotasks();
+  };
+  const startListeningCall = async (socket, appendJournal = vi.fn(async () => ({}))) => {
+    await socket.fire('voice:call:attach');
+    __setCallSessionDeps({
+      probe: vi.fn(async () => ({ state: 'connected' })),
+      call: vi.fn(async () => ({ state: 'dialing' })),
+      hangup: vi.fn(async () => ({ state: 'ended' })),
+      appendJournal,
+      enqueueMindMessage: vi.fn(async () => ({})),
+    });
+    await startCall();
+    await pollCall();
+    expect(getCallState().state).toBe('listening');
+  };
+
+  beforeEach(() => {
+    __resetCallSession();
+    runTurn.mockReset();
+    runTurn.mockImplementation(async () => ({}));
+  });
+  afterEach(() => {
+    __resetCallSession();
+    runTurn.mockReset();
+    runTurn.mockImplementation(async () => ({}));
+  });
+
+  it('feeds a call its own earlier turns, records the whole reply, and forgets them when the call ends', async () => {
+    const appendJournal = vi.fn(async () => ({}));
+    const socket = makeFakeSocket();
+    registerVoiceHandlers(socket);
+    await startListeningCall(socket, appendJournal);
+
+    const histories = [];
+    runTurn.mockImplementation(async ({ history, emit }) => {
+      histories.push(history.map((m) => ({ ...m })));
+      ['One.', 'Two.', 'Three.'].forEach((sentence) => emit('voice:tts:audio', { sentence }));
+      emit('voice:transcript', { text: 'caller words' });
+      return { transcript: 'caller words', reply: 'One. Two. Three.' };
+    });
+    await speakUtterance(socket);
+    await speakUtterance(socket);
+
+    expect(histories[0]).toEqual([]);
+    expect(histories[1]).toEqual([
+      { role: 'user', content: 'caller words' },
+      { role: 'assistant', content: 'One. Two. Three.' },
+    ]);
+
+    await socket.fire('voice:call:hangup');
+    await flushMicrotasks();
+    expect(JSON.stringify(appendJournal.mock.calls)).toContain('One. Two. Three.');
+
+    // A new call starts from empty memory.
+    await startListeningCall(socket);
+    await speakUtterance(socket);
+    expect(histories[2]).toEqual([]);
+  });
+
+  it('does not write call turns into the widget history or record an aborted call turn', async () => {
+    const socket = makeFakeSocket();
+    registerVoiceHandlers(socket);
+    await startListeningCall(socket);
+
+    let release;
+    let signal;
+    runTurn.mockImplementationOnce(({ signal: s }) => {
+      signal = s;
+      return new Promise((resolve) => { release = resolve; });
+    });
+    await speakUtterance(socket);
+    socket.fire('voice:call:audio', { pcm: loudFrame() }); // barge-in
+    await flushMicrotasks();
+    expect(signal.aborted).toBe(true);
+    release({ transcript: 'cut off', reply: 'never recorded' });
+    await flushMicrotasks();
+    expect(getCallState().turns).toBe(0);
+
+    const histories = [];
+    runTurn.mockImplementation(async ({ history }) => {
+      histories.push(history.map((m) => ({ ...m })));
+      return { transcript: 'next', reply: 'ok' };
+    });
+    await speakUtterance(socket);
+    await speakUtterance(socket);
+    // The aborted turn left nothing; only the completed first turn is remembered.
+    expect(histories[1]).toEqual([
+      { role: 'user', content: 'next' },
+      { role: 'assistant', content: 'ok' },
+    ]);
+  });
+});
+
 describe('voice:call:audio frame alignment', () => {
   // ~20 ms of 16 kHz mono, matching the call-host page's frame size.
   const FRAME_SAMPLES = 320;
