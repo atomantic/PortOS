@@ -16,7 +16,7 @@ const CHIP = 'rounded border border-port-border bg-port-bg/85 px-2 py-0.5 font-m
 /** The active channel's still portrait: what the call will show, without starting the avatar runtime. */
 function StandbyPortrait({ channel, dimmed }) {
   return (
-    <div className="relative aspect-[4/5] w-20 shrink-0 overflow-hidden rounded-xl border border-port-border bg-port-bg cos-wide:w-full">
+    <div className="relative aspect-[4/5] w-20 shrink-0 overflow-hidden rounded-xl border border-port-border bg-port-bg cos-wide:w-full [@media(max-height:500px)]:hidden">
       <AvatarPortrait
         filename={channel?.avatar}
         alt={channel?.label ? `Channel ${channel.index + 1}, ${channel.label}` : 'Chief of Staff'}
@@ -34,7 +34,9 @@ function StandbyPortrait({ channel, dimmed }) {
 
 /**
  * The dashboard's call with CoS, in the rail the avatar panel holds on the
- * other tabs. Standby shows the active channel's portrait; Start call hosts
+ * other tabs. Stacked above the cards (below `cos-wide`) it is height-bounded
+ * and drops the portrait on short viewports, so a landscape phone keeps the
+ * dashboard in view. Standby shows the active channel's portrait; Start call hosts
  * the voice console here, which loads the voice model and the avatar runtime,
  * so opening the dashboard never does. Hanging up or leaving the dashboard
  * returns the call to the floating handset's standby.
@@ -50,7 +52,7 @@ export default function CallRail() {
     <aside
       aria-labelledby="cos-call-rail-title"
       className={`flex min-h-0 min-w-0 flex-col gap-3 border-b border-port-border bg-gradient-to-b from-port-card/80 to-port-card/40 p-3 cos-wide:h-full cos-wide:border-b-0 cos-wide:border-r cos-wide:px-4 cos-wide:py-4 ${
-        live ? 'max-h-[60vh] overflow-y-auto cos-wide:max-h-none [&_.satphone-log-well]:max-h-72 cos-wide:[&_.satphone-log-well]:max-h-none' : 'cos-wide:overflow-y-auto'
+        live ? 'max-h-[60vh] overflow-y-auto cos-wide:max-h-none [&_.satphone-log-well]:max-h-72 cos-wide:[&_.satphone-log-well]:max-h-none' : 'max-h-[40vh] overflow-y-auto cos-wide:max-h-none'
       }`}
     >
       <header className="flex min-h-11 shrink-0 items-center gap-2">
@@ -86,7 +88,7 @@ export default function CallRail() {
             {enabled ? (
               <>
                 <p className="text-sm text-port-text">Talk to your Chief of Staff about the queue, agents and apps on this screen.</p>
-                <p className="text-xs text-port-text-muted">Starting the call loads the voice model and the avatar video on this machine.</p>
+                <p className="text-xs text-port-text-muted [@media(max-height:500px)]:hidden">Starting the call loads the voice model and the avatar video on this machine.</p>
                 <button
                   type="button"
                   onClick={() => setOnCall(true)}
