@@ -75,6 +75,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/image-gen/setup/flux2-status',
   'GET /api/image-gen/setup/flux2-install',
   'GET /api/video-gen/status',
+  'GET /api/video-gen/runway-creative/status',
   'GET /api/video-gen/setup/runtime-status',
   'GET /api/video-gen/setup/runtime-install',
   // Reattaches to an operator's download, including its live file names and logs.

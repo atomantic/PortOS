@@ -1,0 +1,136 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link } from '../lib/router/index.js';
+import { safeReadJsonSession, safeWriteJsonSession } from '../lib/safeStorage.js';
+import {
+  runwayCreativeStatus, runwayCreativeConnect, runwayCreativeCallback, runwayCreativeDisconnect,
+  runwayCreativeModels, runwayCreativeGenerate, runwayCreativeTask, runwayCreativeImport,
+} from '../services/apiRunwayCreative.js';
+
+const OPTIONS = { silent: true };
+const TASK_KEY = 'portos-runway-creative-task';
+const button = 'rounded border border-port-border px-3 py-2 text-sm disabled:opacity-50';
+const field = 'w-full rounded border border-port-border bg-port-bg px-3 py-2';
+
+export default function RunwayCreative() {
+  const [connected, setConnected] = useState(null);
+  const [models, setModels] = useState(null);
+  const [kind, setKind] = useState('video');
+  const [model, setModel] = useState('');
+  const [prompt, setPrompt] = useState('');
+  const [task, setTask] = useState(() => safeReadJsonSession(TASK_KEY));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const pending = useRef(false);
+  const initial = useRef(null);
+
+  const applyTask = (value) => {
+    setTask(value);
+    safeWriteJsonSession(TASK_KEY, value);
+  };
+
+  useEffect(() => {
+    let current = true;
+    if (!initial.current) {
+      const currentUrl = new URL(window.location.href);
+      const code = currentUrl.searchParams.get('code');
+      const state = currentUrl.searchParams.get('state');
+      const refused = currentUrl.searchParams.has('error');
+      if (code || state || refused) window.history.replaceState(window.history.state, '', currentUrl.pathname);
+      initial.current = Promise.resolve().then(() => {
+        if (refused) throw new Error('Runway sign-in was not completed. Choose Connect to try again.');
+        return code && state ? runwayCreativeCallback({ code, state, origin: currentUrl.origin }, OPTIONS) : runwayCreativeStatus(OPTIONS);
+      });
+    }
+    initial.current.then(
+      (status) => { if (current) setConnected(status.connected); },
+      (err) => { if (current) { setConnected(false); setError(err.message); } },
+    );
+    return () => { current = false; };
+  }, []);
+
+  async function act(action) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError(null);
+    try { await action(); }
+    catch (err) {
+      if (err.code === 'RUNWAY_CREATIVE_RECONNECT') { setConnected(false); setModels(null); }
+      setError(err.message);
+    }
+    finally { pending.current = false; setBusy(false); }
+  }
+
+  const choices = models?.[kind] ?? [];
+  const selected = choices.some(({ id }) => id === model) ? model : choices[0]?.id ?? '';
+  const connect = () => act(async () => {
+    const { authorizationUrl } = await runwayCreativeConnect({ origin: window.location.origin }, OPTIONS);
+    const url = new URL(authorizationUrl);
+    if (url.origin !== 'https://mcp.runwayml.com' || url.pathname !== '/authorize') throw new Error('Runway returned an unexpected sign-in address.');
+    window.location.assign(url.href);
+  });
+  const generate = (event) => {
+    event.preventDefault();
+    if (!connected || !selected || !prompt.trim() || task?.status === 'running') return;
+    void act(async () => {
+      const result = await runwayCreativeGenerate({ kind, model: selected, prompt }, OPTIONS);
+      applyTask({ id: result.id, kind: result.kind, status: 'running' });
+    });
+  };
+
+  return (
+    <section className="mx-auto flex max-w-3xl flex-col gap-4">
+      <div>
+        <h2 className="text-xl font-semibold">Runway Creative</h2>
+        <p className="text-sm text-port-muted">Generate a still or a five-second landscape clip with your Runway workspace credits. This never uses the separate Runway Dev balance. Every generation here uses Credits Mode.</p>
+      </div>
+      {error && <p role="alert" className="text-sm text-port-error">{error}</p>}
+      {connected === null && <p role="status">Checking Runway connection…</p>}
+      {connected === false && <div><button type="button" disabled={busy} className={button} onClick={connect}>Connect Runway Creative</button></div>}
+      {connected === true && (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" disabled={busy} className={button} onClick={() => act(async () => { setModels((await runwayCreativeModels(OPTIONS)).models); })}>{models ? 'Refresh models' : 'Check connection and load models'}</button>
+            <button type="button" disabled={busy} className={button} onClick={() => act(async () => { await runwayCreativeDisconnect(OPTIONS); setConnected(false); setModels(null); })}>Disconnect</button>
+          </div>
+          {models && (
+            <form onSubmit={generate} className="flex flex-col gap-3">
+              <label className="space-y-1" htmlFor="runway-creative-kind">Output
+                <select id="runway-creative-kind" className={field} value={kind} onChange={(event) => { setKind(event.target.value); setModel(''); }}>
+                  <option value="video">Video (5 seconds, 16:9)</option>
+                  <option value="image">Image</option>
+                </select>
+              </label>
+              <label className="space-y-1" htmlFor="runway-creative-model">Model
+                <select id="runway-creative-model" className={field} value={selected} onChange={(event) => setModel(event.target.value)}>
+                  {!choices.length && <option value="">No compatible models returned</option>}
+                  {choices.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                </select>
+              </label>
+              <label className="space-y-1" htmlFor="runway-creative-prompt">Prompt
+                <textarea id="runway-creative-prompt" rows={4} maxLength={1000} className={field} value={prompt} onChange={(event) => setPrompt(event.target.value)} />
+              </label>
+              <div><button type="submit" className={button} disabled={busy || task?.status === 'running' || !selected || !prompt.trim()}>Generate with Runway credits</button></div>
+            </form>
+          )}
+          {task && (
+            <div className="flex flex-wrap items-center gap-2" aria-live="polite">
+              <p>{task.status === 'running' ? 'Submitted to Runway.' : task.status === 'ready' ? 'Ready to import.' : task.status === 'imported' ? 'Saved to Media History.' : 'Runway reported a failed generation.'}</p>
+              {task.status === 'running' && <button type="button" className={button} disabled={busy} onClick={() => act(async () => {
+                const { status } = await runwayCreativeTask({ id: task.id, kind: task.kind }, OPTIONS);
+                applyTask({ ...task, status });
+              })}>Check status</button>}
+              {task.status === 'ready' && <button type="button" className={button} disabled={busy} onClick={() => act(async () => {
+                const { key } = await runwayCreativeImport({ id: task.id, kind: task.kind }, OPTIONS);
+                applyTask({ ...task, key, status: 'imported' });
+              })}>Save to Media History</button>}
+              {task.status === 'imported' && <Link className="underline" to={`/media/history?preview=${encodeURIComponent(task.key)}`}>Open result</Link>}
+              {task.status === 'running' && <a className="underline" href="https://app.runwayml.com/" target="_blank" rel="noreferrer">Open Runway</a>}
+              {task.status !== 'running' && <button type="button" className={button} disabled={busy} onClick={() => applyTask(null)}>Clear result</button>}
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

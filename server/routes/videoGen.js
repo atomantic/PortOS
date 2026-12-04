@@ -22,6 +22,7 @@ import history from './videoGenHistory.js';
 import upscale from './videoGenUpscale.js';
 import erase from './videoGenErase.js';
 import render from './videoGenRender.js';
+import runwayCreative from './runwayCreative.js';
 
 const router = Router();
 
@@ -175,6 +176,7 @@ router.get('/model-context', asyncHandler(async (_req, res) => {
   res.json(await videoModelContext());
 }));
 
+router.use('/runway-creative', runwayCreative);
 router.use(downloads);
 router.use(render);
 router.use(history);
