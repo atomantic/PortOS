@@ -78,7 +78,7 @@ describe('FeatureProviderPicker', () => {
     fireEvent.change(picker, { target: { value: 'codex' } });
     expect(onChange).toHaveBeenCalledWith({ providerId: 'codex', model: 'm2' });
     expect(api.getSettings).not.toHaveBeenCalled();
-    expect(api.updateSettings).not.toHaveBeenCalled();
+    expect(api.patchSettingsSlice).not.toHaveBeenCalled();
     // The parent owns the value: without a new `value` the selection does not move.
     expect(picker).toHaveValue('claude-code');
   });
@@ -86,12 +86,12 @@ describe('FeatureProviderPicker', () => {
   it('does not show Codex as selected when it is the only eligible Autofixer provider and nothing is pinned', async () => {
     api.getProviders.mockResolvedValue({ providers: [{ id: 'codex', name: 'Codex', type: 'cli', defaultModel: 'm2', autofixerEligible: true }] });
     api.getSettings.mockResolvedValue({ autofixer: {} });
-    api.updateSettings.mockResolvedValue({});
+    api.patchSettingsSlice.mockResolvedValue({});
     render(<MemoryRouter><FeatureProviderPicker featureKey="autofixer" /></MemoryRouter>);
     const picker = (await screen.findByRole('option', { name: /Codex/ })).closest('select');
     expect(picker).toHaveValue('');
     fireEvent.change(picker, { target: { value: 'codex' } });
-    await waitFor(() => expect(api.updateSettings).toHaveBeenCalledWith({ autofixer: { providerId: 'codex', model: 'm2' } }));
+    await waitFor(() => expect(api.patchSettingsSlice).toHaveBeenCalledWith('autofixer', { providerId: 'codex', model: 'm2' }));
   });
 
   it('in controlled mode leaves an unset Autofixer pin to the Claude Code default and an ineligible pin unselected', async () => {
