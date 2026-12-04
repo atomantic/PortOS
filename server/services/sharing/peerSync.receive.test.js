@@ -23,7 +23,7 @@ import {
 import { findPeerSubscription } from './peerSubscriptions.js';
 import { diffAssetManifestAgainstLocal, buildAssetManifest, collectCollectionAssetReferences } from './peerSyncAssets.js';
 import { getPeers } from '../instances.js';
-import { getUniverse, mergeUniversesFromSync, listUniverses } from '../universeBuilder.js';
+import { getUniverse, mergeUniversesFromSync } from '../universeBuilder.js';
 import { getSeries, mergeSeriesFromSync } from '../pipeline/series.js';
 import { listIssues, listIssuesForSeries, mergeIssuesFromSync } from '../pipeline/issues.js';
 import { mergeReviewFromSync } from '../pipeline/manuscriptReview.js';
