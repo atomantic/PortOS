@@ -1,6 +1,6 @@
 # Client conventions (`client/src/`)
 
-Root instructions also apply.
+Root instructions also apply. Client routing (`client/src/lib/router/`) and icons (`client/src/components/icons/`) are CI-enforced owned modules.
 
 ## UI conventions
 
@@ -26,7 +26,7 @@ Root instructions also apply.
 - Claim Space with `useKeyCapture` and centralize global-key guards in `shouldIgnoreGlobalKey`. Spread `noPointerFocusSurfaceProps` on key-owning surfaces.
 - **Never `autoFocus` a control revealed by key-submit.** Keep focus on the submitting control and ignore repeated Enter events.
 - Use `lib/safeStorage.js` for Web Storage.
-- **Push, don't poll.** Fetch once, then update from Socket.IO events (`useSocketSubscription`, the media-job hooks) and apply your own mutation's response immediately. Declare missing server events in `server/lib/socketEventContracts.js` ([exceptions](../../docs/UX_DESIGN_GUIDE.md#realtime-updates-not-polling)).
+- **Push, don't poll.** Fetch once, then update from realtime events (`server/lib/realtime/`, `useSocketSubscription`, media-job hooks) and apply your own mutation's response immediately. Declare missing server events in `server/lib/socketEventContracts.js` ([exceptions](../../docs/UX_DESIGN_GUIDE.md#realtime-updates-not-polling)).
 - Use `useAutoRefetch` with `enabled` for sanctioned polling. Use `immediate: false` if another effect owns the first fetch. Document local-only timers.
 - Keep timer and `fetch` names free of local bindings.
 - Discard stale async effect responses on identity change ([pattern](../../.claude/skills/portos-socket-ui/SKILL.md)).

@@ -2,10 +2,10 @@
 
 How per-install optional features (`post`, `datadog`, `jira`, the `comms`
 integrations, …) are declared, resolved, gated in navigation, grouped under one
-toggle, and kept in sync with the background work they arm. The rules here are
-the long form of the "Optional features gate navigation, not routes" paragraph
-in the root `AGENTS.md`; the `portos-add-page` skill covers the nav-manifest
-entry itself.
+toggle, and kept in sync with the background work they arm. The rules here
+expand on the navigation gating and background-work toggle guidance in
+[.claude/skills/portos-add-page/SKILL.md](../.claude/skills/portos-add-page/SKILL.md),
+which covers the `NAV_COMMANDS` entry itself.
 
 ## Registry and resolution
 
@@ -30,7 +30,7 @@ show hidden pages until a reload.
 Destination icons live in `NAV_PRESENTATION` in
 `client/src/lib/navPresentation.js`. The same registry supplies icons for
 section tabs and saved Pinned and Recent rows. Its projection
-excludes local hub and studio views from the sidebar. `feature`, `section` and `label` from `NAV_COMMANDS`. Tests keep each icon keyed
+excludes local hub and studio views from the sidebar, while sidebar rows inherit `feature`, `section` and `label` from `NAV_COMMANDS`. Tests keep each icon keyed
 to a live manifest path and check that feature tags and section gates refer to
 registered features and sections.
 

@@ -1,6 +1,6 @@
 # API Reference
 
-PortOS exposes a REST API on port 5555 and WebSocket events via Socket.IO.
+PortOS exposes a REST API (`server/lib/http/`) on port 5555 and WebSocket/polling events via the owned Socket.IO-compatible realtime layer (`server/lib/realtime/`).
 
 ## Base URL
 
@@ -20,13 +20,13 @@ See [API and MCP tools](./API_TOOL_CONTRACT.md) for semantic tool discovery,
 context scope, calls and caller authority.
 
 - `GET /api/api-docs/catalog.json` — searchable metadata for every mounted HTTP operation.
-- `GET /api/api-docs/events.json` — searchable Socket.IO event inventory.
-- `GET /api/api-docs/asyncapi.json` — AsyncAPI 3 for the Socket.IO transport.
+- `GET /api/api-docs/events.json` — searchable realtime event inventory.
+- `GET /api/api-docs/asyncapi.json` — AsyncAPI 3 for the realtime transport.
 - `GET /api/api-docs/tools.min.json` — the minimized semantic tool resource: only the operations annotated `x-portos-tool`, flattened to provider-neutral tool records with an HTTP binding. Sized for an agent to read whole, unlike the full internal document.
 
 Inferred entries are marked `generated` until a runtime-backed payload contract exists; detailed entries are marked `modeled`. Both inventories are derived from source on first use (`server/lib/apiRouteGraph.js`, `server/lib/socketEventInventory.js`), so there is no checked-in manifest or regeneration step.
 
-When adding an HTTP route, keep its request Zod schema in a reusable server library and register the detailed documentation in `server/lib/apiOperationContracts.js`; the route and OpenAPI consume the same schema object. Add an `x-portos-tool` annotation to that contract entry to publish the operation as an agent-callable tool in `tools.min.json`, and declare the codes its error responses really throw in `x-portos-error-codes` — the HTTP status alone does not identify the code, since `errorHandler` prefers an explicit `err.code` over the status map. Socket payload schemas follow the same pattern in `server/lib/socketEventContracts.js`. The live HTTP and Socket.IO source inventories guarantee coverage; these registries add richer contracts incrementally.
+When adding an HTTP route, keep its request schema (`server/lib/schema/`) in a reusable server library and register the detailed documentation in `server/lib/apiOperationContracts.js`; the route and OpenAPI consume the same schema object. Add an `x-portos-tool` annotation to that contract entry to publish the operation as an agent-callable tool in `tools.min.json`, and declare the codes its error responses really throw in `x-portos-error-codes` — the HTTP status alone does not identify the code, since `errorHandler` prefers an explicit `err.code` over the status map. Realtime payload schemas follow the same pattern in `server/lib/socketEventContracts.js`. The live HTTP and realtime source inventories guarantee coverage; these registries add richer contracts incrementally.
 
 Building a native companion client? See [COMPANION_APP_API.md](./COMPANION_APP_API.md) — the stable, pre-auth-discoverable contract (discovery/identity, HTTP Basic auth vs. operator sessions, instance management, palette actions, daily-log, POST progress, and the iCloud-sync precedent) that the PortDeck app consumes. Basic auth alone does not grant peer management or host control — those need an operator session obtained via `POST /api/auth/login`, same as this section's [Security Model](#security-model) describes for host control below.
 
@@ -36,7 +36,7 @@ PortOS can execute host commands and read private files. Keep administration, AP
 
 Instance password authentication is off by default. When enabled it normally gates `/api/*` and `/data/*`. Sign in with `POST /api/auth/login` for an operator session. PortOS-spawned agents use their delegated `PORTOS_API_TOKEN` as a Bearer credential. An HTTP Basic or scoped peer credential does not grant operator authority.
 
-Host-control operations include API writes, commands, sensitive reads declared by `HOST_CONTROL_GET_ROUTES` and corresponding Socket.IO events. They require an operator session or, with authentication off, a genuine local connection. Other callers receive `403 HOST_CONTROL_FORBIDDEN`. Public auth and health routes, peer federation, the managed visitor broker and opt-in exposed APIs have their own admission rules. For remote operator work over the private network, set an instance password and sign in. See the [host-control security model](../PRD.md#host-control-security-model).
+Host-control operations include API writes, commands, sensitive reads declared by `HOST_CONTROL_GET_ROUTES` and corresponding realtime events. They require an operator session or, with authentication off, a genuine local connection. Other callers receive `403 HOST_CONTROL_FORBIDDEN`. Public auth and health routes, peer federation, the managed visitor broker and opt-in exposed APIs have their own admission rules. For remote operator work over the private network, set an instance password and sign in. See the [host-control security model](../PRD.md#host-control-security-model).
 
 ## Federated peer-probe contract
 
@@ -121,7 +121,7 @@ agent-tool resource advertises):
 | 503 | `SERVICE_UNAVAILABLE` | A dependency is not available |
 | 504 | `GATEWAY_TIMEOUT` | A service PortOS called did not answer in time |
 
-Zod request validation (`validateRequest`) answers `400` with
+Request schema validation (`server/lib/schema/`, `validateRequest`) answers `400` with
 `VALIDATION_ERROR` and the field errors in `context.details`. Domain routes may
 also set their own code (for example `MERGE_METHOD_NOT_ALLOWED`) on top of the
 status — branch on the status first, and treat an unfamiliar `code` as a

@@ -1,11 +1,11 @@
 # Server conventions (`server/`)
 
-Root instructions also apply.
+Root instructions also apply. HTTP routing (`server/lib/http/`), schema validation (`server/lib/schema/`), and realtime transport (`server/lib/realtime/`) are CI-enforced owned modules.
 
 ## Validation and schema parity
 
-- **Schema parity**: a new sanitizer, `createXxx` or payload field needs its Zod schema.
-- Validate JSON mutation bodies with their domain Zod schema and `validateRequest`. Use `schema.partial()` for partial updates and shared fragments from `lib/sharedSchemas.js`. Keep the raw/multipart allowance shrinking.
+- **Schema parity**: a new sanitizer, `createXxx` or payload field needs its `server/lib/schema/` (`z`) schema.
+- Validate JSON mutation bodies with their domain schema (`server/lib/schema/`) and `validateRequest`. Use `schema.partial()` for partial updates and shared fragments from `lib/sharedSchemas.js`. Keep the raw/multipart allowance shrinking.
 - Validate the entire query on every method. Shared shapes live in `lib/queryValidation.js`.
 
 ## Offering models vs running them
@@ -25,7 +25,7 @@ Root instructions also apply.
 
 - Catch async timer rejections. Log and continue unless the callback owns the failure verdict.
 - Await async calls, catch them or use `void` when the callee owns rejections.
-- Catch async Socket.IO handler rejections.
+- Catch async realtime (`server/lib/realtime/`) handler rejections.
 - Attach child listeners before awaiting anything.
 
 ## Tests and peer fan-out
