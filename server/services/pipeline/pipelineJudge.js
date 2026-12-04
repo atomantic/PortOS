@@ -27,10 +27,12 @@
  * error surfaces.
  */
 
+import { clampScore } from './scoreClamps.js';
 import { join } from 'path';
 import { contentHash } from './contentHash.js';
 import { assertValidIssueId } from '../../lib/pipelineIds.js';
-import { PATHS, atomicWrite, ensureDir, tryReadFile, safeJSONParse } from '../../lib/fileUtils.js';
+import { PATHS, atomicWrite, ensureDir } from '../../lib/fileUtils.js';
+import { readSnapshotObject, getIssueSnapshotWithStale } from './snapshotFile.js';
 import { runStagedLLM, resolveStageContext, resolveJudgeForStage } from '../stageRunner.js';
 import { manuscriptContentBudgetChars, estimateTokens } from '../../lib/contextBudget.js';
 import { computeSlopPenalty } from '../../lib/editorial/slopScore.js';
@@ -101,11 +103,6 @@ export function pickJudgeContent(issue, stageId) {
 
 // ---------- composite math ----------
 
-const clampScore = (v, fallback = 0) => {
-  const n = Number(v);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.max(0, Math.min(10, Math.round(n * 100) / 100));
-};
 
 /**
  * The composite quality score: judge overall minus the deterministic slop
@@ -160,15 +157,7 @@ export function sanitizeJudge(parsed) {
 
 // ---------- storage ----------
 
-async function loadSnapshot(issueId) {
-  const content = await tryReadFile(snapshotPath(issueId));
-  if (content === null) return null;
-  const parsed = safeJSONParse(content, null, { allowArray: false, logError: true, context: snapshotPath(issueId) });
-  // `allowArray: false` only rejects a root array — a bare JSON scalar
-  // (corrupted snapshot) still parses, and callers spread this into a
-  // response object, so guard for a genuine object here.
-  return parsed && typeof parsed === 'object' ? parsed : null;
-}
+const loadSnapshot = (issueId) => readSnapshotObject(snapshotPath(issueId));
 
 async function saveSnapshot(snapshot) {
   await ensureDir(judgeDir());
@@ -349,13 +338,8 @@ export async function judgeIssue(issueId, {
  * Load one issue's stored judge score with a `stale` flag. Returns null when
  * never judged.
  */
-export async function getIssueJudge(issueId) {
-  assertValidIssueId(issueId);
-  const snap = await loadSnapshot(issueId);
-  if (!snap) return null;
-  const issue = await getIssue(issueId).catch(() => null);
-  return { ...snap, stale: isSnapshotStale(snap, issue) };
-}
+export const getIssueJudge = (issueId) =>
+  getIssueSnapshotWithStale(issueId, { load: loadSnapshot, isStale: isSnapshotStale });
 
 /**
  * Aggregate every judged issue in a series for the Editorial Roadmap's quality

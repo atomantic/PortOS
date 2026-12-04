@@ -1,5 +1,6 @@
 // Scores foundation dimensions, validates judge output and checks verdict staleness.
 
+import { clampScore } from './scoreClamps.js';
 import { SERIES_AUTOPILOT_DEFAULTS } from '../../lib/seriesAutopilotDefaults.js';
 import { trimTo } from '../../lib/textUtils.js';
 
@@ -37,11 +38,6 @@ const SUMMARY_MAX = 600;
 
 // ---------- weighted composite math ----------
 
-const clampScore = (v, fallback = 0) => {
-  const n = Number(v);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.max(0, Math.min(10, Math.round(n * 100) / 100));
-};
 
 /**
  * The weighted [0,10] composite — Σ dimension.score × weight. A missing/invalid

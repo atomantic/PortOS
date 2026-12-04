@@ -18,6 +18,7 @@
  * Errors bubble (no try/catch) — the route owns the request boundary.
  */
 
+import { clampNum } from './scoreClamps.js';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { contentHash } from './contentHash.js';
@@ -61,11 +62,6 @@ const REWRITE_OUTPUT_RESERVE_TOKENS = 6_000;
 const ANALYSIS_OUTPUT_RESERVE_TOKENS = 3_000;
 
 const nowIso = () => new Date().toISOString();
-const clampNum = (v, min, max, fallback = 0) => {
-  const n = Number(v);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.max(min, Math.min(max, Math.round(n)));
-};
 
 const rewritesDir = () => join(PATHS.data, 'pipeline-pov-rewrites');
 const docPath = (issueId) => join(rewritesDir(), `${issueId}.json`);
