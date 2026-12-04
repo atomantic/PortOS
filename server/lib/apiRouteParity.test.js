@@ -190,8 +190,12 @@ describe('client ↔ server API route parity', () => {
   it('reports a peer route as uncalled once its last call site is deleted (peer-extractor bypass probe)', () => {
     const file = 'server/services/syncOrchestrator.js';
     const source = readFileSync(path.join(REPO_ROOT, file), 'utf8');
-    const callSite = /fetchPeer\(peer, `\/api\/catalog\/sync\?[^`]*`\)/;
-    expect(source).toMatch(callSite);
+    // The issue's acceptance criterion pins the real call site, so this edits the live module rather than a fixture
+    // (the scanner's fixture coverage lives in serverPeerApiPaths.test.js). If the request moves or gains a caller
+    // elsewhere, update the pattern or the file: the failure says which assertion no longer holds.
+    const callSite = /fetchPeer\(peer, `\/api\/catalog\/sync\?[^`]*`\)/g;
+    expect(source.match(callSite)?.length, 'catalog sync call sites in syncOrchestrator.js').toBeGreaterThan(0);
+    expect(peerCallSites.filter((site) => site.path === '/api/catalog/sync').map((site) => site.file)).toEqual([file]);
     const rescanned = scanServerPeerApiPaths({ sources: { [file]: source.replace(callSite, 'null') } });
     const callSites = [...peerCallSites.filter((site) => site.file !== file), ...rescanned];
     // The rest of the module's call sites still resolve, so only the deleted caller's route goes uncalled.

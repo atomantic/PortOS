@@ -25,7 +25,8 @@ import { readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { trackedFiles } from '../../lib/trackedFiles.js';
 
-/** The transports every peer request goes through (`peerHttpClient.js`): `[urlArgIndex, optionsArgIndex]`. */
+/** The transports every peer request goes through, by their export name: `[urlArgIndex, optionsArgIndex]`. */
+const TRANSPORT_MODULE = 'server/lib/peerHttpClient.js';
 const ROOT_TRANSPORTS = new Map([['peerFetch', [0, 1]], ['peerStreamRequest', [0, 1]]]);
 
 const SERVER_SOURCE = /^server\/.+\.js$/;
@@ -100,7 +101,9 @@ function createModule(file, source) {
   const program = parse(source, { sourceType: 'module', errorRecovery: true }).program;
   const { parents, calls, functions } = indexAst(program);
   const imports = new Map();
-  const exported = new Set();
+  // Local binding → the names other modules import it by (`export { send as requestPeer }`).
+  const exported = new Map();
+  const exportAs = (local, publicName = local) => exported.set(local, (exported.get(local) ?? new Set()).add(publicName));
   // `export { name as alias } from './x.js'`: alias → where it comes from, so a barrel's importers count.
   const reexports = new Map();
   for (const statement of program.body) {
@@ -113,13 +116,13 @@ function createModule(file, source) {
     }
     if (statement.type === 'ExportNamedDeclaration') {
       const declaration = statement.declaration;
-      if (declaration?.id?.name) exported.add(declaration.id.name);
-      for (const declarator of declaration?.declarations ?? []) for (const name of declaredNames(declarator.id)) exported.add(name);
+      if (declaration?.id?.name) exportAs(declaration.id.name);
+      for (const declarator of declaration?.declarations ?? []) for (const name of declaredNames(declarator.id)) exportAs(name);
       for (const specifier of statement.specifiers) {
         if (specifier.type !== 'ExportSpecifier') continue;
         const exportedName = specifier.exported.name ?? specifier.exported.value;
         if (statement.source) reexports.set(exportedName, { source: statement.source.value, imported: specifier.local.name });
-        else exported.add(specifier.local.name);
+        else exportAs(specifier.local.name, exportedName);
       }
     }
   }
@@ -152,6 +155,8 @@ function lookup(name, node, module) {
         if (declaration?.type !== 'VariableDeclaration') continue;
         for (const declarator of declaration.declarations) {
           if (!declaredNames(declarator.id).includes(name)) continue;
+          const dynamicImport = dynamicImportBinding(declarator, name);
+          if (dynamicImport) return dynamicImport;
           if (declaration.kind !== 'const' || declarator.id.type !== 'Identifier' || !declarator.init) return null;
           if (isFunction(declarator.init)) return { kind: 'function', fn: declarator.init };
           return { kind: 'const', init: declarator.init };
@@ -160,6 +165,17 @@ function lookup(name, node, module) {
     }
   }
   return null;
+}
+
+/** `const { peerFetch: send } = await import('../lib/peerHttpClient.js')` binds `send` to that module's export. */
+function dynamicImportBinding(declarator, name) {
+  const init = declarator.init?.type === 'AwaitExpression' ? declarator.init.argument : declarator.init;
+  const source = init?.type === 'ImportExpression' ? init.source
+    : init?.type === 'CallExpression' && init.callee.type === 'Import' ? init.arguments[0] : null;
+  if (source?.type !== 'StringLiteral' || declarator.id.type !== 'ObjectPattern') return null;
+  const property = declarator.id.properties.find((prop) => prop.type === 'ObjectProperty' && declaredNames(prop.value).includes(name));
+  const imported = property && !property.computed ? (property.key.name ?? property.key.value) : null;
+  return imported ? { kind: 'import', source: source.value, imported } : null;
 }
 
 /** Return-value expressions of a helper: its expression body, or every `return` that belongs to it. */
@@ -183,6 +199,12 @@ function returnExpressions(fn) {
   visit(fn.body);
   return results.length ? results : null;
 }
+
+/** An HTTP method literal upper-cased, a wrapper parameter marker kept for its callers, anything else unknown. */
+const normalizeMethod = (value) => {
+  if (/^[A-Za-z]+$/.test(value)) return value.toUpperCase();
+  return /^\{p\d+:\d+\}$/.test(value) ? value : null;
+};
 
 const unwrapFreeze = (node) => (node?.type === 'CallExpression'
   && node.callee.type === 'MemberExpression' && node.callee.object.name === 'Object' && node.callee.property.name === 'freeze'
@@ -262,11 +284,11 @@ function createFolder(modules) {
         const object = node.object.type === 'Identifier' ? lookup(node.object.name, node, module) : null;
         const map = object?.kind === 'const' ? unwrapFreeze(object.init) : null;
         if (map?.type !== 'ObjectExpression') return [DYNAMIC];
-        const key = node.computed
-          ? (node.property.type === 'StringLiteral' ? node.property.value : null)
-          : node.property.name;
+        // A key that folds to literals selects those entries; an unknown key could be any of them.
+        const keys = node.computed ? foldString(node.property, module, depth + 1) : [node.property.name];
+        const known = keys.every((key) => !key.includes('{'));
         const values = map.properties.filter((property) => property.type === 'ObjectProperty'
-          && (key === null || propertyKey(property) === key));
+          && (!known || keys.includes(propertyKey(property))));
         return values.length ? unique(values.flatMap((property) => foldString(property.value, module, depth + 1))) : [DYNAMIC];
       }
       case 'CallExpression': {
@@ -322,8 +344,7 @@ function createFolder(modules) {
       if (property.type === 'SpreadElement') {
         methods = unique(methods.flatMap((current) => foldMethod(property.argument, module, current, depth + 1)));
       } else if (property.type === 'ObjectProperty' && propertyKey(property) === 'method') {
-        methods = unique(foldString(property.value, module, depth + 1)
-          .map((value) => (/^[A-Za-z]+$/.test(value) ? value.toUpperCase() : null)));
+        methods = unique(foldString(property.value, module, depth + 1).map(normalizeMethod));
       } else if (property.type !== 'ObjectProperty') {
         methods = [null];
       }
@@ -332,16 +353,28 @@ function createFolder(modules) {
   }
 
   const METHOD_MARKER = /^\{m(\d+):(\d+)\|(.*)\}$/;
+  const VALUE_MARKER = /^\{p(\d+):(\d+)\}$/;
 
-  /** Substitute a wrapper's options-parameter method markers with what its call site passes. */
+  /**
+   * Substitute a wrapper's method markers with what its call site passes: an options parameter spread into the
+   * request options (`{m…}`), or a parameter that is itself the `method` value (`{p…}`).
+   */
   function substituteMethods(methods, fn, args, module, depth) {
     const fnId = String(fnIds.get(fn));
     return unique(methods.flatMap((method) => {
-      const match = typeof method === 'string' && METHOD_MARKER.exec(method);
-      if (!match || match[1] !== fnId) return [method];
-      const fallback = match[3] === 'null' ? null : match[3];
-      const arg = args[Number(match[2])];
-      return arg ? foldMethod(arg, module, fallback, depth + 1) : [fallback];
+      const options = typeof method === 'string' && METHOD_MARKER.exec(method);
+      if (options?.[1] === fnId) {
+        const fallback = options[3] === 'null' ? null : options[3];
+        const arg = args[Number(options[2])];
+        return arg ? foldMethod(arg, module, fallback, depth + 1) : [fallback];
+      }
+      const value = typeof method === 'string' && VALUE_MARKER.exec(method);
+      if (value?.[1] === fnId) {
+        // An omitted `method` leaves fetch on its GET default.
+        const arg = args[Number(value[2])];
+        return arg ? foldString(arg, module, depth + 1).map(normalizeMethod) : ['GET'];
+      }
+      return [method];
     }));
   }
 
@@ -355,12 +388,18 @@ const resolveImport = (fromFile, specifier) => {
   return resolved.endsWith('.js') ? resolved : `${resolved}.js`;
 };
 
-/** The callee identifier a call targets: `fn(`, `deps.fn(` or `(deps.fn || fn)(`. */
-function calleeNames(callee) {
-  if (callee.type === 'Identifier') return [callee.name];
-  if (callee.type === 'MemberExpression' && !callee.computed) return [callee.property.name];
-  if (callee.type === 'LogicalExpression') return [...calleeNames(callee.left), ...calleeNames(callee.right)];
-  return [];
+/**
+ * The transport a call reaches, by export name, or null. The callee must be an unshadowed binding imported from
+ * `peerHttpClient.js` (under any alias, statically or by a destructured `await import()`), or a dependency
+ * fallback such as `(deps.peerFetch || peerFetch)(` with one side that is.
+ */
+function transportOf(callee, module) {
+  if (callee.type === 'LogicalExpression') return transportOf(callee.left, module) ?? transportOf(callee.right, module);
+  if (callee.type !== 'Identifier') return null;
+  const binding = lookup(callee.name, callee, module);
+  const entry = binding ? (binding.kind === 'import' ? binding : null) : module.imports.get(callee.name);
+  return entry && resolveImport(module.file, entry.source) === TRANSPORT_MODULE && ROOT_TRANSPORTS.has(entry.imported)
+    ? entry.imported : null;
 }
 
 /** Source text of the module-level statement that contains a call. */
@@ -398,7 +437,7 @@ export function scanServerPeerApiPaths({ repoRoot, sources } = {}) {
   const queue = [];
   for (const module of modules.values()) {
     for (const call of module.calls) {
-      const target = calleeNames(call.callee).find((name) => ROOT_TRANSPORTS.has(name));
+      const target = transportOf(call.callee, module);
       if (target) queue.push({ module, call, indexes: ROOT_TRANSPORTS.get(target), via: [] });
     }
   }
@@ -422,26 +461,29 @@ export function scanServerPeerApiPaths({ repoRoot, sources } = {}) {
     return names.some((name) => listed.has(name));
   };
   const findImporters = (owner, name) => {
-    const providers = new Map([[owner.file, name]]);
-    const importers = [];
+    // `file#name` pairs that export the wrapper: its own public names, then barrels that re-export one of them.
+    const providers = new Set([...owner.exported.get(name)].map((publicName) => `${owner.file}#${publicName}`));
+    const providedNames = () => [...providers].map((key) => key.slice(key.indexOf('#') + 1));
+    const provides = (file, entry) => providers.has(`${resolveImport(file, entry.source)}#${entry.imported}`);
     for (let grew = true; grew;) {
       grew = false;
       for (const file of texts.keys()) {
-        if (file === owner.file || !mentionsImport(file, [...providers.values()])) continue;
+        if (file === owner.file || !mentionsImport(file, providedNames())) continue;
         const candidate = parsed(file);
         for (const [alias, entry] of candidate.reexports) {
-          if (!providers.has(file) && providers.get(resolveImport(file, entry.source)) === entry.imported) {
-            providers.set(file, alias);
+          if (!providers.has(`${file}#${alias}`) && provides(file, entry)) {
+            providers.add(`${file}#${alias}`);
             grew = true;
           }
         }
       }
     }
+    const importers = [];
     for (const file of texts.keys()) {
-      if (file === owner.file || !mentionsImport(file, [...providers.values()])) continue;
+      if (file === owner.file || !mentionsImport(file, providedNames())) continue;
       const candidate = parsed(file);
       for (const [localName, entry] of candidate.imports) {
-        if (providers.get(resolveImport(file, entry.source)) === entry.imported) importers.push({ module: candidate, localName });
+        if (provides(file, entry)) importers.push({ module: candidate, localName });
       }
     }
     return importers;

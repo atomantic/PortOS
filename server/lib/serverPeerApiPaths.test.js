@@ -80,6 +80,45 @@ describe('scanServerPeerApiPaths', () => {
     ]);
   });
 
+  it('counts only calls bound to the peerHttpClient transport, under any alias', () => {
+    expect(keys({
+      'server/services/probe.js': [
+        "import { peerFetch as send } from '../lib/peerHttpClient.js';",
+        "import { peerFetch } from './unrelated.js';",
+        "export const aliased = (base) => send(`${base}/api/probe/aliased`);",
+        "export const fallback = (deps, base) => (deps.peerFetch || send)(`${base}/api/probe/fallback`);",
+        "export const unrelated = (base) => peerFetch(`${base}/api/probe/unrelated`);",
+      ].join('\n'),
+      'server/services/shadow.js': [
+        IMPORT,
+        "export const shadowed = (peerFetch, base) => peerFetch(`${base}/api/probe/shadowed`);",
+        'export async function lazy(base) {',
+        "  const { peerFetch: dial } = await import('../lib/peerHttpClient.js');",
+        '  return dial(`${base}/api/probe/lazy`);',
+        '}',
+      ].join('\n'),
+    })).toEqual(['GET /api/probe/aliased', 'GET /api/probe/fallback', 'GET /api/probe/lazy']);
+  });
+
+  it('resolves a method a wrapper forwards as a parameter, and a map entry chosen by a constant key', () => {
+    expect(keys({
+      'server/services/probe.js': [
+        IMPORT,
+        "const ENDPOINTS = Object.freeze({ plan: '/api/probe/plans', status: '/api/probe/status' });",
+        'const send = (base, path, method) => peerFetch(`${base}${path}`, { method });',
+        "export const create = (base) => send(base, '/api/probe/items', 'POST');",
+        "export const read = (base) => { const key = 'status'; return peerFetch(`${base}${ENDPOINTS[key]}`); };",
+      ].join('\n'),
+    })).toEqual(['POST /api/probe/items', 'GET /api/probe/status']);
+  });
+
+  it('follows a wrapper exported under another name', () => {
+    expect(keys({
+      'server/services/transport.js': [IMPORT, 'const send = (url) => peerFetch(url);', 'export { send as requestPeer };'].join('\n'),
+      'server/services/caller.js': "import { requestPeer } from './transport.js'; export const go = (base) => requestPeer(`${base}/api/probe/renamed`);",
+    })).toEqual(['GET /api/probe/renamed']);
+  });
+
   it('reports nothing for a path supplied at run time, a comment or a non-API mount', () => {
     expect(scan({
       'server/services/probe.js': [
