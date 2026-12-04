@@ -29,6 +29,7 @@ describe('runStreamingCommand', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/exit 1: .*ollama not installed/);
+    expect(result).toMatchObject({ code: 1, signal: null });
   });
 
   it('resolves rather than rejecting when the binary does not exist', async () => {
@@ -37,6 +38,7 @@ describe('runStreamingCommand', () => {
     const result = await runStreamingCommand('portos-no-such-binary-xyz', ['--version']);
     expect(result.success).toBe(false);
     expect(result.error).toBeTruthy();
+    expect(result.errno).toBe('ENOENT');
   });
 
   it('kills a command the caller cancels, without waiting for its timeout', async () => {
@@ -53,6 +55,38 @@ describe('runStreamingCommand', () => {
     );
 
     expect(result).toEqual({ success: false, error: 'cancelled' });
+  }, 20_000);
+
+  it.skipIf(process.platform === 'win32')('with abortGraceMs, lets an aborted command handle SIGTERM before it closes', async () => {
+    const controller = new AbortController();
+    const lines = [];
+    const result = await runStreamingCommand(
+      NODE, ['-e', 'process.on("SIGTERM", () => { console.log("cleaned up"); process.exit(0); }); console.log("ready"); setInterval(() => {}, 1000)'],
+      (line) => { lines.push(line); if (line === 'ready') controller.abort(); },
+      { signal: controller.signal, timeoutMs: 10_000, processGroup: true, abortGraceMs: 5_000 },
+    );
+    expect(result).toEqual({ success: false, error: 'cancelled' });
+    expect(lines).toContain('cleaned up');
+  }, 20_000);
+
+  it.skipIf(process.platform === 'win32')('with abortGraceMs, stays cancelling until a descendant that closed its stdio is gone', async () => {
+    const controller = new AbortController();
+    let descendant;
+    // The descendant ignores SIGTERM, says so, then closes its output: only the escalation's SIGKILL can stop it.
+    const inner = 'process.on("SIGTERM", () => {}); process.stdout.write("ready\\n", () => require("node:fs").closeSync(1)); setInterval(() => {}, 1000)';
+    const script = [
+      'const { spawn } = require("node:child_process");',
+      `const child = spawn(process.execPath, ["-e", ${JSON.stringify(inner)}], { stdio: ["ignore", "pipe", "ignore"] });`,
+      'child.stdout.once("data", () => console.log(child.pid));',
+      'process.on("SIGTERM", () => process.exit(0));',
+      'setInterval(() => {}, 1000);',
+    ].join(' ');
+    const result = await runStreamingCommand(NODE, ['-e', script],
+      (line) => { descendant = Number(line); controller.abort(); },
+      { signal: controller.signal, timeoutMs: 20_000, processGroup: true, abortGraceMs: 500 });
+    expect(result).toEqual({ success: false, error: 'cancelled' });
+    expect(descendant).toBeGreaterThan(0);
+    expect(isProcessAlive(descendant)).toBe(false);
   }, 20_000);
 
   it('does not spawn an aborted command and waits for a running command to close on abort', async () => {

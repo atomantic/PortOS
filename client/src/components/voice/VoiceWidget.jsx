@@ -11,6 +11,7 @@ import { useVoiceSocketEvents } from './useVoiceSocketEvents';
 import { useAvatarRuntime } from './useAvatarRuntime';
 import { activeChannelOf, useAvatarLibrary } from './useAvatarLibrary';
 import { useVoiceUiSync } from './useVoiceUiSync';
+import { useTtsRateSupport } from './useTtsRateSupport';
 import { applyChannelPersonality, hasChannelPersona } from '../../../../server/lib/voiceChannels.js';
 import { resolveThemeSelection } from '../../../../server/lib/voiceUiCommands.js';
 import { useSidebarContext } from '../SidebarContext';
@@ -99,6 +100,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
   const activeLlmProvider = llmOverride?.provider || llm?.provider || 'lmstudio';
   const activeLlmModel = llmOverride?.model || llm?.model || 'auto';
   const activeTtsRate = ttsRateOverride ?? tts?.rate ?? 1;
+  const ttsRateDisabledReason = useTtsRateSupport(tts?.engine, Boolean(enabled));
   // Advances whenever the user starts or abandons a turn, so an in-flight
   // fast-path lookup knows it was superseded.
   const turnGenerationRef = useRef(0);
@@ -779,6 +781,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
     onToggleMute: handleToggleMute,
     ttsRate: activeTtsRate,
     onTtsRateChange: handleTtsRateChange,
+    ttsRateDisabledReason,
     signalLevel: level,
     signalSpectrum: spectrum,
     visionEnabled,

@@ -2,18 +2,16 @@
  * Inline HF_TOKEN entry for any gated HuggingFace image model (FLUX.1-dev,
  * FLUX.2-klein, etc.). Replaces the static "export HF_TOKEN=… before running
  * PortOS" instruction with a paste-and-save form that stores the token in
- * settings.json (which the local-image worker reads when spawning mflux /
- * flux2_macos.py).
- *
- * Single-user app behind Tailscale — see AGENTS.md security model — so a
- * plaintext settings entry is the appropriate trade-off vs. a separate
- * keystore.
+ * the private key store (which the local-image worker reads when spawning mflux /
+ * flux2_macos.py). Saves through the one credential setter,
+ * PUT /api/settings/credentials/huggingface, so it follows the same rules as
+ * Settings > Credentials.
  */
 
 import { useState } from 'react';
 import { ExternalLink, Key, Loader2 } from '../icons';
 import toast from '../ui/Toast';
-import apiCore from '../../services/apiCore';
+import { saveHfToken } from '../../services/apiImageVideo.js';
 
 /**
  * Where a resolved token came from, phrased for the user — keyed by the `source`
@@ -71,9 +69,9 @@ export default function HfTokenBanner({ modelLabel, licenseUrl, models, onSaved 
     const trimmed = token.trim();
     if (!trimmed) return;
     setSaving(true);
-    // apiCore.post toasts the error itself on non-2xx; swallow the throw so
-    // we leave saving=false either way and don't double-toast.
-    const result = await apiCore.post('/image-gen/setup/hf-token', { token: trimmed }).catch(() => null);
+    // The request toasts the error itself on non-2xx (e.g. a token that is not `hf_…`);
+    // swallow the throw so we leave saving=false either way and don't double-toast.
+    const result = await saveHfToken(trimmed).catch(() => null);
     setSaving(false);
     if (!result?.ok) return;
     setToken('');

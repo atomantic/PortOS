@@ -77,8 +77,17 @@ async function previewVideo(params) {
       const { validateReactorRequest } = await import('./videoGen/reactor.js');
       return sentPromptRecord({ sentPrompt: validateReactorRequest(params).prompt, carried: carriedPromptAdditions(params) });
     }
-    case VIDEO_GEN_MODE.GEMINI:
-      return sentPromptRecord({ sentPrompt: params.prompt, carried: carriedPromptAdditions(params) });
+    case VIDEO_GEN_MODE.GEMINI: {
+      const { geminiWebVideoSentPrompt } = await import('./videoGen/geminiWeb.js');
+      const refining = Boolean(params.refinement);
+      return geminiWebVideoSentPrompt({
+        prompt: params.prompt,
+        hasImage: !refining && Boolean(params.sourceImagePath),
+        hasEndImage: !refining && Boolean(params.lastImagePath),
+        castReferences: params.castReferences ?? [],
+        promptAdditions: params.promptAdditions,
+      }).record;
+    }
     default: {
       const { localVideoSentPrompt } = await import('./videoGen/generateVideo.js');
       const context = { ...params, loraFilenames: params.loras?.map((lora) => lora.filename) };

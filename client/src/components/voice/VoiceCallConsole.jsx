@@ -100,7 +100,7 @@ export default function VoiceCallConsole({
   stage, history, scrollRef, interimTranscript, capturing, handsFree, canChangeMicMode,
   hotkey, draft, onDraft, onSend, onMic, onMode, onInterrupt, onEnd, onClear, avatarIdlePaused,
   agentName, voiceLabel, llmProvider, llmModel, onLlmSaved, agentDefaults, volume = 0.85, muted = false, onVolumeChange, onToggleMute,
-  ttsRate = 1, onTtsRateChange, signalLevel = 0, signalSpectrum = null, visionEnabled = false, onToggleVision, images,
+  ttsRate = 1, onTtsRateChange, ttsRateDisabledReason, signalLevel = 0, signalSpectrum = null, visionEnabled = false, onToggleVision, images,
   layout = 'page',
 }) {
   // `dock` stacks the handset over the log for a page that shows the call
@@ -170,6 +170,7 @@ export default function VoiceCallConsole({
       onToggleMute={onToggleMute}
       ttsRate={ttsRate}
       onTtsRateChange={onTtsRateChange}
+      ttsRateDisabledReason={ttsRateDisabledReason}
       signalLevel={signalLevel}
       signalSpectrum={signalSpectrum}
       visionEnabled={visionEnabled}

@@ -1775,7 +1775,7 @@ describe('autopilot clears the gates it was granted on its own', () => {
     await service.startAutonomousVideo({ prompt: 'p', tools: ['image:local'], ...GRANT[0] }, GRANT[1]);
     await vi.waitFor(() => expect(doubles.startProduction).toHaveBeenCalledOnce());
     const project = store.get('mv-auto');
-    expect(doubles.alignLyrics).toHaveBeenCalledWith('mv-auto');
+    expect(doubles.alignLyrics).toHaveBeenCalledWith('mv-auto', { isCancelled: expect.any(Function) });
     expect(project.lyricCues[0].words[0]).toMatchObject({ startSec: 0.9, conf: 'matched' });
     expect(project.lyricCues[1]).toMatchObject({ startSec: 4, endSec: 20, words: [{ w: 'neon', conf: 'interpolated' }, { w: 'home' }] });
     expect(project.productionReview.alignmentReview.reviewer).toMatchObject({ kind: 'autopilot', runId: runOf().id });
@@ -1894,6 +1894,25 @@ describe('autopilot clears the gates it was granted on its own', () => {
     expect(runOf().error).toContain('Every lyric line needs bounded, positive-duration word timings');
     expect(doubles.verifyAlignment).not.toHaveBeenCalled();
     expect(doubles.startProduction).not.toHaveBeenCalled();
+  });
+
+  it('ends an in-flight alignment (vocal separation) when the run is canceled', async () => {
+    let ended = null;
+    doubles.alignLyrics = stub('align', (id, { isCancelled }) => new Promise((resolve, reject) => {
+      const timer = setInterval(() => {
+        if (isCancelled()) { clearInterval(timer); ended = 'canceled'; reject(Object.assign(new Error('cancelled'), { canceled: true })); }
+      }, 5);
+    }));
+    service.__setAutonomousDepsForTests(doubles);
+    analyzed({
+      lyricCues: [{ id: 'c1', text: 'rain on glass', startSec: null, endSec: null }],
+      productionReview: { draft: { ...GUIDE, lyricsMode: 'vocal', timingStatus: 'provisional', storyboard: [shot] } },
+    });
+    await service.startAutonomousVideo({ prompt: 'p', tools: ['image:local'], ...GRANT[0] }, GRANT[1]);
+    await vi.waitFor(() => expect(doubles.alignLyrics).toHaveBeenCalledOnce());
+    await service.cancelAutonomousVideo('mv-auto');
+    await vi.waitFor(() => expect(ended).toBe('canceled'));
+    expect(runOf().output.alignmentError ?? null).toBeNull();
   });
 
   it('keeps holding on a failed alignment until the timings change, then verifies a re-alignment by hand', async () => {

@@ -5,15 +5,14 @@
  * pins). Reads and writes the shared `useSettingsForm` the Media drawer owns.
  */
 
-import { useState } from 'react';
-import { Save, Image as ImageIcon, Cloud, Cpu, AlertTriangle, Sparkles, Terminal, Check, Trash2, SlidersHorizontal } from '../icons';
+import { Link } from '../../lib/router/index.js';
+import { Image as ImageIcon, Cloud, Cpu, AlertTriangle, Sparkles, Terminal, Check, KeyRound, SlidersHorizontal } from '../icons';
 import FormField from '../ui/FormField';
 import BrailleSpinner from '../BrailleSpinner';
 import RunwayModelSelect from '../imageGen/RunwayModelSelect';
 import FalModelSelect from '../imageGen/FalModelSelect';
 import HiggsfieldModelSelect from '../imageGen/HiggsfieldModelSelect';
 import GoogleModelSelect from '../imageGen/GoogleModelSelect';
-import KeyFileButton from './KeyFileButton';
 import {
   IMAGE_GEN_MODE, IMAGE_PIN_MODES, RENDER_TARGET_BACKEND_AUTO, RENDER_TARGET_OPTIONS, VIDEO_RENDER_MODES, modeLabel,
   normalizeRenderPinValue, supportsCloudModelOverride,
@@ -35,42 +34,38 @@ const BACKEND_TILES = [
   { mode: IMAGE_GEN_MODE.GEMINI, icon: Sparkles, label: 'Gemini Web', blurb: 'Create image through gemini.google.com in the signed-in PortOS Browser. Uses your signed-in Google plan.', enabledKey: 'geminiEnabled' },
 ];
 
-// fal.ai / reactor.inc video keys (#6213/#6214) — write-only since #8997:
-// the raw key never appears in a settings GET. Presence + source come from
-// the shared credential inventory; saves/clears go through the write-only
-// credential setter, never through the Media save.
+// Hosted-provider keys (fal.ai, reactor.inc, Runway, Higgsfield, Google Cloud) are
+// entered once, in Settings > Credentials (#21638). The drawer shows each key's status
+// (presence + source from the shared credential inventory, never a value) and a link.
 const VIDEO_KEY_ROWS = [
   {
-    id: 'fal', label: 'fal.ai API key', placeholder: 'fal-key-...', envLabel: 'FAL_KEY',
-    hint: 'Enables the fal.ai queue video backend on the Video Gen page and in FableLoom, and the fal.ai image backend (fal.ai tab). Get a key at fal.ai/dashboard/keys, or set the FAL_KEY environment variable instead.',
+    id: 'fal', label: 'fal.ai API key', envLabel: 'FAL_KEY',
+    hint: 'Enables the fal.ai queue video backend on the Video Gen page and in FableLoom, and the fal.ai image backend (fal.ai tab).',
     missing: 'No fal.ai key configured — the fal.ai video and image backends will be unavailable.',
   },
   {
-    id: 'reactor', label: 'reactor.inc API key', placeholder: 'reactor-key-...', envLabel: 'REACTOR_API_KEY',
-    hint: 'Enables the reactor.inc fast-h3 video backend on the Video Gen page and in FableLoom, or set the REACTOR_API_KEY environment variable instead.',
+    id: 'reactor', label: 'reactor.inc API key', envLabel: 'REACTOR_API_KEY',
+    hint: 'Enables the reactor.inc fast-h3 video backend on the Video Gen page and in FableLoom.',
     missing: 'No reactor.inc key configured — the reactor.inc video backend will be unavailable.',
   },
   {
-    id: 'runway', label: 'Runway API key', placeholder: 'key_...', envLabel: 'RUNWAYML_API_SECRET',
-    hint: 'Enables the Runway video backend on the Video Gen page and in Music Video shots. Get a key at dev.runwayml.com, or set the RUNWAYML_API_SECRET environment variable instead.',
+    id: 'runway', label: 'Runway API key', envLabel: 'RUNWAYML_API_SECRET',
+    hint: 'Enables the Runway video backend on the Video Gen page and in Music Video shots.',
     missing: 'No Runway key configured — the Runway video backend will be unavailable.',
   },
   {
-    id: 'higgsfield', label: 'Higgsfield API key', placeholder: 'KEY_ID:KEY_SECRET', envLabel: 'HIGGSFIELD_API_KEY',
-    hint: 'Enables the Higgsfield video backend (Seedance, Kling, Wan) on the Video Gen page and the Higgsfield image backend (Higgsfield tab). Create a key at console.higgsfield.ai and paste it as KEY_ID:KEY_SECRET, or set the HIGGSFIELD_API_KEY environment variable instead.',
+    id: 'higgsfield', label: 'Higgsfield API key', envLabel: 'HIGGSFIELD_API_KEY',
+    hint: 'Enables the Higgsfield video backend (Seedance, Kling, Wan) on the Video Gen page and the Higgsfield image backend (Higgsfield tab).',
     missing: 'No Higgsfield key configured — the Higgsfield video and image backends will be unavailable.',
   },
   {
-    id: 'google-cloud', label: 'Google Cloud (Agent Platform) credential', placeholder: 'API key, or paste the service account JSON', envLabel: 'GOOGLE_CLOUD_API_KEY', keyFile: '.json',
-    hint: 'Enables the Google video backend (Veo) on the Video Gen page and the Google image backend (Google tab). Paste an Agent Platform API key, or open (or paste) the JSON key file of a service account with the Agent Platform User (roles/aiplatform.user) role. Set the project and region on the Google tab. Or set the GOOGLE_CLOUD_API_KEY environment variable instead.',
+    id: 'google-cloud', label: 'Google Cloud (Agent Platform) credential', envLabel: 'GOOGLE_CLOUD_API_KEY',
+    hint: 'Enables the Google video backend (Veo) on the Video Gen page and the Google image backend (Google tab). Set the project and region on the Google tab.',
     missing: 'No Google credential configured — the Google video and image backends will be unavailable.',
   },
 ];
 
-function VideoKeyRow({ row, spec, busy, onSave, onClear }) {
-  const [input, setInput] = useState('');
-  const [loadedFile, setLoadedFile] = useState(null);
-  const save = () => onSave(spec.id, input).then((ok) => { if (ok) { setInput(''); setLoadedFile(null); } });
+function VideoKeyRow({ row, spec }) {
   return (
     <div className="space-y-2 border border-port-border rounded-lg p-3">
       <div className="text-sm text-gray-300">
@@ -94,51 +89,18 @@ function VideoKeyRow({ row, spec, busy, onSave, onClear }) {
           <span>{spec.missing}</span>
         </div>
       )}
-      <div className="flex flex-col sm:flex-row gap-2 items-end">
-        <FormField label={row?.source === 'settings' ? 'Replace stored key' : 'Paste a key'} labelClassName="block text-xs font-medium text-gray-400 mb-1" className="flex-1 w-full">
-          <input
-            id={`${spec.id}-api-key`}
-            type="password"
-            value={input}
-            onChange={(e) => { setInput(e.target.value); setLoadedFile(null); }}
-            onKeyDown={(e) => { if (e.key === 'Enter') save(); }}
-            disabled={busy !== null}
-            placeholder={spec.placeholder}
-            autoComplete="off"
-            className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
-          />
-        </FormField>
-        {spec.keyFile && (
-          <KeyFileButton id={`${spec.id}-key-file`} accept={spec.keyFile} disabled={busy !== null}
-            onLoad={(text, name) => { setInput(text); setLoadedFile(name); }} />
-        )}
-        <button
-          type="button"
-          onClick={save}
-          disabled={busy !== null || !input.trim()}
-          className="whitespace-nowrap inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-port-accent text-white text-sm font-medium hover:bg-port-accent/80 disabled:opacity-50 min-h-[40px]"
-        >
-          {busy === `${spec.id}-saving` ? <BrailleSpinner /> : <Save size={14} />}
-          Save key
-        </button>
-      </div>
-      {loadedFile && input && <p role="status" className="text-xs text-gray-400">Loaded {loadedFile}. Save key to store it.</p>}
-      {row?.source === 'settings' && (
-        <button
-          type="button"
-          onClick={() => onClear(spec.id)}
-          disabled={busy !== null}
-          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-port-border text-gray-300 text-xs font-medium hover:bg-port-error/20 hover:text-port-error disabled:opacity-50"
-        >
-          {busy === `${spec.id}-clearing` ? <BrailleSpinner /> : <Trash2 size={12} />}
-          Clear stored key
-        </button>
-      )}
+      <Link
+        to="/settings/credentials"
+        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-port-border text-gray-300 text-xs font-medium hover:border-port-accent hover:text-white pointer-coarse:min-h-11"
+      >
+        <KeyRound size={12} />
+        {row?.configured ? 'Manage in Settings → Credentials' : 'Add in Settings → Credentials'}
+      </Link>
     </div>
   );
 }
 
-export default function ImageGenBackendSections({ mediaTab, form, credentials }) {
+export default function ImageGenBackendSections({ mediaTab, form, credentialRows }) {
   const { values, set } = form;
   const { mode, renderDefaults, videoGenMode, videoGenDisplaySleep } = values;
   const tiles = BACKEND_TILES.filter((tile) => !tile.enabledKey || values[tile.enabledKey]);
@@ -223,7 +185,7 @@ export default function ImageGenBackendSections({ mediaTab, form, credentials })
           </span>
         </label>
         {VIDEO_KEY_ROWS.map((spec) => (
-          <VideoKeyRow key={spec.id} spec={spec} row={credentials.rows[spec.id]} busy={credentials.busy} onSave={credentials.save} onClear={credentials.clear} />
+          <VideoKeyRow key={spec.id} spec={spec} row={credentialRows[spec.id]} />
         ))}
         <div className="space-y-3">
           {RENDER_TARGET_OPTIONS.filter(option => !option.retired).map(({ id, label, video }) => {

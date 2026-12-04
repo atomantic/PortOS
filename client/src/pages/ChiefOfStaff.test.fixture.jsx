@@ -43,6 +43,10 @@ const api = vi.hoisted(() => ({
   // AgentsTab, reached by the mobile-select navigation test below.
   getCosCompletedAgents: vi.fn(),
   getCosPendingAgentFeedback: vi.fn(),
+  // RunEventsTab, reached by the direct tab-navigation test.
+  getRunEventStats: vi.fn(),
+  getRunEventProjections: vi.fn(),
+  getRunReconciliation: vi.fn(),
 }));
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -93,6 +97,9 @@ vi.mock('../services/apiAgents.js', () => ({
   getCosPopularTemplates: api.getCosPopularTemplates,
   getCosCompletedAgents: api.getCosCompletedAgents,
   getCosPendingAgentFeedback: api.getCosPendingAgentFeedback,
+  getRunEventStats: api.getRunEventStats,
+  getRunEventProjections: api.getRunEventProjections,
+  getRunReconciliation: api.getRunReconciliation,
 }));
 
 vi.mock('../services/apiProviders.js', () => ({
@@ -260,6 +267,9 @@ function installChiefOfStaffHooks() {
     api.getRiggedAvatars.mockResolvedValue({ records: [] });
     api.getCosCompletedAgents.mockResolvedValue({ items: [], total: 0, nextCursor: null });
     api.getCosPendingAgentFeedback.mockResolvedValue({ agents: [], count: null });
+    api.getRunEventStats.mockResolvedValue(null);
+    api.getRunEventProjections.mockResolvedValue([]);
+    api.getRunReconciliation.mockResolvedValue(null);
     localLlm.getLocalLlmStatus.mockResolvedValue({ ollama: { models: [] }, lmstudio: { models: [] } });
     localLlm.getToolUseModels.mockResolvedValue({ models: [] });
   });

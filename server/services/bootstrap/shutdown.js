@@ -14,6 +14,7 @@ import { activeAgents, dispatchingAgentIds } from '../agent/agentState.js';
 import { flushSettingsLedger } from '../settings.js';
 import { drainJevSidecarStops, stopJevSidecar } from '../jev.js';
 import { stopAvatarForShutdown } from '../voice/avatarRuntime.js';
+import { cancelAllRuntimeInstalls } from '../../lib/runtimeInstallJob.js';
 import { stopRealtimeSidecar } from '../voice/realtimeRuntime.js';
 import mediaService from '../mediaService.js';
 import { stopBeeperSocket } from '../beeper/beeperSocket.js';
@@ -84,6 +85,9 @@ const HTTP_DRAIN_WINDOW_MS = 5000;
 // Bound on stopping peer sync and settling its in-flight pushes before the DB
 // pool closes.
 const PEER_SYNC_STOP_GRACE_MS = 1000;
+
+// Covers an install step's SIGTERM-to-SIGKILL escalation (1s) plus settling.
+const RUNTIME_INSTALL_CANCEL_GRACE_MS = 2000;
 
 // A shutdown at or above this logs one numbers-only line naming where the time
 // went (#12853). A step's loop lag is time the event loop could not run timers —
@@ -207,10 +211,10 @@ export const registerShutdownHandlers = ({ io, httpServer, localHttpServer }, {
         .catch((err) => logBootstrapFailure('❌ AvatarForcing shutdown failed', err)),
       Promise.resolve().then(stopRealtimeSidecar)
         .catch((err) => logBootstrapFailure('❌ Realtime voice shutdown failed', err)),
-      import('../voice/qwen3TtsInstall.js').then(({ cancelQwen3Install }) => cancelQwen3Install())
-        .catch((err) => logBootstrapFailure('❌ Qwen3-TTS install shutdown failed', err)),
-      import('../voice/realtimeInstall.js').then(({ cancelRealtimeInstall }) => cancelRealtimeInstall())
-        .catch((err) => logBootstrapFailure('❌ Realtime voice install shutdown failed', err)),
+      // Bounded: a step that cannot be aborted (llama.cpp's own installer) must not hold teardown.
+      withGrace('Runtime install cancel', RUNTIME_INSTALL_CANCEL_GRACE_MS, ({ finish, finishWithError }) => {
+        cancelAllRuntimeInstalls().then(() => finish(), (err) => finishWithError('❌ Runtime install shutdown failed', err));
+      }),
       Promise.resolve().then(() => mediaService.stopAll())
         .catch((err) => logBootstrapFailure('❌ Media capture shutdown failed', err)),
     ]);

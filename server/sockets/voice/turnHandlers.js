@@ -13,6 +13,7 @@ import {
   registerVoiceOutputCandidate,
   releaseVoiceOutput,
 } from '../../services/voice/voiceOutput.js';
+import { runSocketTurn } from './runSocketTurn.js';
 import { MAX_AUDIO_BYTES, MAX_SCREENSHOT_BYTES, audioBuffer, audioByteLength } from './audioFrames.js';
 
 // Cap by messages (each user utterance + assistant reply is ~2). 24 → ~12 turns.
@@ -62,47 +63,32 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
   };
 
   const runTurnWithState = async ({ audio, mimeType, text, source, errorStage, clientTurnId }) => {
-    state.ctrl?.abort();
-    state.ctrl = new AbortController();
-    const { signal } = state.ctrl;
     // Named before the turn runs so this handler's own error and idle for a
     // failed turn carry the same id as the turn's events.
     const turnId = clientTurnId || randomUUID().slice(0, 8);
-
-    const emit = (event, data) => {
-      if (signal.aborted) return;
-      socket.emit(event, data);
-    };
-
-    try {
-      const { runTurn } = await import('../../services/voice/pipeline.js');
-      const { transcript, reply, userContent } = await runTurn({
-        audio, mimeType, text, source, history: state.history, emit, signal, state, turnId,
+    await runSocketTurn({
+      owner: state,
+      history: state.history,
+      pushHistory,
+      mapEmit: (event, data) => socket.emit(event, data),
+      runTurnArgs: {
+        audio, mimeType, text, source, state, turnId,
         hasHostControl: () => socketHasCurrentHostControl(socket),
-      });
-      // Don't persist transcript/reply when the turn was aborted or superseded
-      // by a newer turn — the user interrupted, and that output shouldn't
-      // re-enter context on the next turn.
-      if (signal.aborted || state.ctrl?.signal !== signal) return;
-      // Skip history push while dictating — the transcripts aren't part of
-      // the conversation with the CoS, just raw journal content. An exception:
-      // the stop-dictation reply IS a normal assistant turn, push both sides.
-      if (!state.dictation.enabled || reply) {
-        // userContent carries the descriptions of any images shown this turn,
-        // so later turns can still talk about them.
-        pushHistory('user', userContent || transcript);
-        pushHistory('assistant', reply);
-      }
-    } catch (err) {
-      if (signal.aborted) return;
-      if (err.code === 'HOST_CONTROL_FORBIDDEN') {
-        socket.emit('voice:error', { turnId, stage: errorStage, code: err.code, message: err.message });
-      } else {
-        console.error(`🎙️  ${errorStage} failed: ${err.message}`);
-        socket.emit('voice:error', { turnId, stage: errorStage, message: err.message });
-      }
-      socket.emit('voice:idle', { turnId, reason: 'error' });
-    }
+      },
+      // Skip history while dictating — the transcripts aren't part of the
+      // conversation with the CoS, just raw journal content. An exception:
+      // the stop-dictation reply IS a normal assistant turn, record both sides.
+      shouldRecord: ({ reply }) => !state.dictation.enabled || Boolean(reply),
+      onError: (err) => {
+        if (err.code === 'HOST_CONTROL_FORBIDDEN') {
+          socket.emit('voice:error', { turnId, stage: errorStage, code: err.code, message: err.message });
+        } else {
+          console.error(`🎙️  ${errorStage} failed: ${err.message}`);
+          socket.emit('voice:error', { turnId, stage: errorStage, message: err.message });
+        }
+        socket.emit('voice:idle', { turnId, reason: 'error' });
+      },
+    });
   };
 
   // A realtime call owns the conversation: drop regular pipeline turns while

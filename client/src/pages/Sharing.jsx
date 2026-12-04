@@ -26,6 +26,7 @@ import useDrawerTab from '../hooks/useDrawerTab';
 import FolderPicker from '../components/FolderPicker';
 import ToggleSwitch from '../components/ToggleSwitch';
 import DuplicatesTab from '../components/sharing/DuplicatesTab';
+import SharingProfileForm from '../components/sharing/SharingProfileForm.jsx';
 import ConflictsTab from '../components/sharing/ConflictsTab';
 import BucketWatchWarning from '../components/sharing/BucketWatchWarning.jsx';
 import { useSocketEvent } from '../hooks/useSocketEvent';
@@ -40,7 +41,6 @@ import {
   dismissShareInboxItem,
   listShareActivity,
 } from '../services/apiSharing.js';
-import { getSettings, updateSettings } from '../services/apiSystem.js';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
@@ -149,10 +149,6 @@ function SharingBuckets({ selectedId }) {
   }, []);
   const { items: buckets, state: bucketsState, error: bucketsError, retry: retryBuckets, setItems: setBuckets } = useListResource(fetchBuckets, { retainOnRetry: true });
   const loading = bucketsState === 'loading';
-  // 'loading' | 'ready' | 'error'. The display-name editor is seeded from these
-  // settings and its Save replaces them, so it stays locked until the read succeeds.
-  const [settingsState, setSettingsState] = useState('loading');
-  const [settingsError, setSettingsError] = useState(null);
   const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [creating, setCreating] = useState(false);
@@ -160,12 +156,6 @@ function SharingBuckets({ selectedId }) {
   // deep-linkable and history-safe; a stale/invalid value degrades to Inbox.
   const [activeTab, setActiveTab] = useDrawerTab('tab', 'inbox', BUCKET_TAB_IDS);
 
-  // Display name + bio settings — used as the source attribution on outgoing shares.
-  const [sharingDisplayName, setSharingDisplayName] = useState('');
-  const [sharingBio, setSharingBio] = useState('');
-  const [savedDisplayName, setSavedDisplayName] = useState('');
-  const [savedBio, setSavedBio] = useState('');
-  const [savingDisplayName, setSavingDisplayName] = useState(false);
 
   // Inbox + activity for the selected bucket. A failed read stays distinct from
   // an empty bucket (error row + Retry, never "No pending imports.").
@@ -189,25 +179,6 @@ function SharingBuckets({ selectedId }) {
       navigate(`/sharing/buckets/${encodeURIComponent(buckets[0].id)}`, { replace: true });
     }
   }, [bucketsState]);
-
-  const loadSettings = useCallback(() => {
-    setSettingsState('loading');
-    return getSettings({ silent: true })
-      .then((settings) => {
-        const display = settings?.sharingDisplayName || '';
-        const bio = settings?.sharingBio || '';
-        setSharingDisplayName(display);
-        setSharingBio(bio);
-        setSavedDisplayName(display);
-        setSavedBio(bio);
-        setSettingsState('ready');
-      })
-      .catch((err) => {
-        setSettingsError(err instanceof Error ? err : new Error('Request failed'));
-        setSettingsState('error');
-      });
-  }, []);
-  useEffect(() => { loadSettings(); }, [loadSettings]);
 
   useSocketEvent('sharing:watcher:changed', ({ bucketId, watch }) => {
     pendingWatchChanges.current?.set(bucketId, watch);
@@ -278,23 +249,6 @@ function SharingBuckets({ selectedId }) {
     toast.success(`Bucket "${result.bucket.name}" now ${nextMode}`);
   };
 
-  const handleSaveDisplayName = async () => {
-    setSavingDisplayName(true);
-    const patch = {
-      sharingDisplayName: sharingDisplayName.trim(),
-      sharingBio: sharingBio.trim(),
-    };
-    const merged = await updateSettings(patch, { silent: true }).catch((err) => {
-      toast.error(err.message || 'Failed to save');
-      return null;
-    });
-    setSavingDisplayName(false);
-    if (!merged) return;
-    setSavedDisplayName(patch.sharingDisplayName);
-    setSavedBio(patch.sharingBio);
-    toast.success('Saved');
-  };
-
   const handlePromote = async (bucketId, manifestId) => {
     const result = await promoteShareInboxItem(bucketId, manifestId, { silent: true }).catch((err) => {
       toast.error(err.message || 'Promote failed');
@@ -318,7 +272,6 @@ function SharingBuckets({ selectedId }) {
   const selected = buckets.find((b) => b.id === selectedId) || null;
   // A bucketId in the URL that isn't in the loaded list (removed / bad deep link).
   const bucketNotFound = !!selectedId && bucketsState === 'ready' && !selected;
-  const displayNameDirty = sharingDisplayName !== savedDisplayName || sharingBio !== savedBio;
 
   return (
     <SharingHeader active="buckets">
@@ -357,40 +310,7 @@ function SharingBuckets({ selectedId }) {
         <p className="text-xs text-gray-500 mb-3">
           This name is stamped as the <em>source</em> on every share you send. Recipients see it as attribution. Each bucket can override this with its own name.
         </p>
-        {settingsState === 'error' && (
-          <ListLoadError what="your display name" error={settingsError} onRetry={loadSettings} className="mb-3" />
-        )}
-        <div className="grid grid-cols-1 md:grid-cols-[1fr_2fr_auto] gap-3 items-start">
-          <input
-            type="text"
-            aria-label="Your display name"
-            value={sharingDisplayName}
-            onChange={(e) => setSharingDisplayName(e.target.value)}
-            disabled={settingsState !== 'ready'}
-            placeholder="Display name (e.g. atomantic)"
-            maxLength={120}
-            className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm"
-          />
-          <input
-            type="text"
-            aria-label="Your bio / contact note"
-            value={sharingBio}
-            onChange={(e) => setSharingBio(e.target.value)}
-            disabled={settingsState !== 'ready'}
-            placeholder="Optional bio / contact note (visible to recipients)"
-            maxLength={2000}
-            className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm"
-          />
-          <button
-            type="button"
-            onClick={handleSaveDisplayName}
-            disabled={!displayNameDirty || savingDisplayName || settingsState !== 'ready'}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded bg-port-accent text-white text-sm disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {savingDisplayName ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-            Save
-          </button>
-        </div>
+        <SharingProfileForm />
       </div>
 
       {showAdd && (

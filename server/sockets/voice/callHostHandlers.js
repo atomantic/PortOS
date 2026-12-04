@@ -27,6 +27,7 @@ import {
 } from '../../services/voice/callSession.js';
 import { getCaptureHost, isCaptureActive } from '../../services/voice/captureSession.js';
 import { synthesizeAgentSpeech } from '../../services/voice/channelAgent.js';
+import { runSocketTurn } from './runSocketTurn.js';
 import { vadEndpointerOptions } from './audioFrames.js';
 
 // Attempts allowed at the same call opening line before it is given up on.
@@ -34,9 +35,18 @@ import { vadEndpointerOptions } from './audioFrames.js';
 // timer, so this is what keeps a dead TTS provider from being hammered for the
 // whole call.
 const OPENING_LINE_MAX_ATTEMPTS = 3;
+// Same cap as the widget's history: ~12 turns of messages.
+const HISTORY_MESSAGES = 24;
 
 export const createCallHostHandlers = (socket, { state, startHostWhenEnabled, cancelHostStartup }) => {
-  const call = { endpointer: null, endpointerOptions: undefined, busy: false, ctrl: null, openingLine: '', openingLineFailures: 0 };
+  const call = { endpointer: null, endpointerOptions: undefined, busy: false, ctrl: null, openingLine: '', openingLineFailures: 0, history: [], historyStartedAt: null };
+
+  // The call's own conversation memory, kept apart from the widget's
+  // state.history so call turns never leak into it (and vice versa).
+  const pushCallHistory = (role, content) => {
+    if (!content) return;
+    call.history = [...call.history, { role, content }].slice(-HISTORY_MESSAGES);
+  };
 
   // Speak the line the caller was rung to hear, once, as soon as the far end
   // picks up. Without this a mind-placed call connects to silence and the user
@@ -75,6 +85,14 @@ export const createCallHostHandlers = (socket, { state, startHostWhenEnabled, ca
 
   const emitCallState = (snapshot) => {
     socket.emit('voice:call:state', snapshot);
+    // A new call (different start) or a finished one starts from empty memory.
+    if (snapshot?.active === false || (snapshot?.startedAt ?? null) !== call.historyStartedAt) {
+      // A turn still in flight belongs to the previous call: abort it so it
+      // cannot land in the next call's history or transcript.
+      call.ctrl?.abort();
+      call.history = [];
+      call.historyStartedAt = snapshot?.active === false ? null : (snapshot?.startedAt ?? null);
+    }
     // A call just started (placed, or answered): prefill the persona and tool
     // prompt while it rings so the caller's first turn starts from the cache.
     if (snapshot?.state === 'dialing' || snapshot?.state === 'connected') {
@@ -90,41 +108,43 @@ export const createCallHostHandlers = (socket, { state, startHostWhenEnabled, ca
   const runCallUtterance = async (utterance) => {
     call.busy = true;
     markSpeaking();
-    call.ctrl?.abort();
-    call.ctrl = new AbortController();
-    const { signal } = call.ctrl;
-    let spoken = '';
+    // Held until the turn completes: a barge-in that aborts it must leave
+    // nothing in the transcript, including the caller's own words.
+    let callerText = '';
     try {
-      const { runTurn } = await import('../../services/voice/pipeline.js');
-      await runTurn({
-        audio: pcmToWavBuffer(pcmToFloat(utterance.pcm), { sampleRate: CALL_AUDIO_SAMPLE_RATE }),
-        mimeType: 'audio/wav',
-        history: state.history,
-        state,
-        signal,
-        // A mind-placed call carries the mind's own briefing, so the voice on
-        // the phone continues that conversation instead of answering cold.
-        systemContext: getCallContext(),
-        hasHostControl: () => socketHasCurrentHostControl(socket),
+      await runSocketTurn({
+        owner: call,
+        history: call.history,
+        pushHistory: pushCallHistory,
         // The pipeline speaks the widget's event vocabulary; only the audio is
         // re-addressed, so persona, tools, and the confirm gate are unchanged.
-        emit: (event, data) => {
-          if (signal.aborted) return;
+        mapEmit: (event, data) => {
           if (event === 'voice:tts:audio') {
-            spoken = data?.sentence || spoken;
             socket.emit('voice:call:tts', data);
             return;
           }
-          if (event === 'voice:transcript' && data?.text) recordTurn('caller', data.text);
+          if (event === 'voice:transcript' && data?.text) callerText = data.text;
           socket.emit(event, data);
         },
+        runTurnArgs: () => ({
+          audio: pcmToWavBuffer(pcmToFloat(utterance.pcm), { sampleRate: CALL_AUDIO_SAMPLE_RATE }),
+          mimeType: 'audio/wav',
+          state,
+          // A mind-placed call carries the mind's own briefing, so the voice on
+          // the phone continues that conversation instead of answering cold.
+          systemContext: getCallContext(),
+          hasHostControl: () => socketHasCurrentHostControl(socket),
+        }),
+        // The transcript gets the whole reply, not the last spoken sentence.
+        onComplete: ({ reply }) => {
+          if (callerText) recordTurn('caller', callerText);
+          if (reply) recordTurn('assistant', reply);
+        },
+        onError: (err) => {
+          console.error(`📞 call turn failed: ${err.message}`);
+          socket.emit('voice:error', { stage: 'call', message: err.message });
+        },
       });
-      if (signal.aborted) return;
-      if (spoken) recordTurn('assistant', spoken);
-    } catch (err) {
-      if (signal.aborted) return;
-      console.error(`📞 call turn failed: ${err.message}`);
-      socket.emit('voice:error', { stage: 'call', message: err.message });
     } finally {
       call.busy = false;
       markListening();

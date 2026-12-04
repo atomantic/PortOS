@@ -796,6 +796,8 @@ const devArtifactsPath = (id) => `/music-video/${encodeURIComponent(id)}/dev-art
 // The served file (sandboxed HTML, Markdown as text, media). `version` null = current.
 export const musicVideoDevArtifactFileUrl = (id, artifactId, version = null) =>
   `/api/music-video/${encodeURIComponent(id)}/dev-artifacts/${encodeURIComponent(artifactId)}/file${version ? `?version=${encodeURIComponent(version)}` : ''}`;
+// `{ available, reason }`: whether this PortOS host can print sheets to PDF.
+export const getMusicVideoPdfExportAvailability = (options = {}) => request('/music-video/pdf-export/availability', options);
 // The HTML sheet printed to a PDF: `{ blob, filename }` with the server's file name; `version` null = current.
 export const downloadMusicVideoDevArtifactPdf = async (id, artifactId, version = null, options = {}) => {
   const response = await request(`/music-video/${encodeURIComponent(id)}/dev-artifacts/${encodeURIComponent(artifactId)}/pdf${version ? `?version=${encodeURIComponent(version)}` : ''}`, { ...options, responseType: 'response' });

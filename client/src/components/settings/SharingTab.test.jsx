@@ -48,7 +48,8 @@ it('blocks settings edits after a failed read and restores the saved settings on
   expect(screen.queryByText(/instance password is required/i)).not.toBeInTheDocument();
 
   fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
-  expect(await screen.findByLabelText('Display name')).toHaveValue('Example instance');
+  // The profile form mounts after the tab's Retry and loads its own settings.
+  await waitFor(() => expect(screen.getByLabelText('Display name')).toHaveValue('Example instance'));
   expect(strictToggle()).toBeChecked();
   expect(updateSettings).not.toHaveBeenCalled();
 });
@@ -347,6 +348,7 @@ describe('SharingTab — a failed candidate fetch is not an empty catalog', () =
 
     renderSharing();
     const imagePicker = within(await screen.findByRole('group', { name: 'Allowed image models' }));
+    const settingsReads = getSettings.mock.calls.length;
     const error = await imagePicker.findByRole('alert');
     expect(error).toHaveTextContent('Could not load local image models');
     expect(imagePicker.getByLabelText(/img-a/)).toBeChecked();
@@ -355,7 +357,7 @@ describe('SharingTab — a failed candidate fetch is not an empty catalog', () =
     fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
     expect(await imagePicker.findByLabelText('Example image model')).toBeChecked();
     expect(imagePicker.queryByRole('alert')).not.toBeInTheDocument();
-    expect(getSettings).toHaveBeenCalledTimes(1);
+    expect(getSettings).toHaveBeenCalledTimes(settingsReads);
   });
 
   it('still reports a genuinely empty catalog as empty', async () => {

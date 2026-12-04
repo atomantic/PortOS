@@ -7,6 +7,7 @@ import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';
+import SharingProfileForm from '../sharing/SharingProfileForm.jsx';
 import { getAuthStatus } from '../../services/apiAuth.js';
 import { getMediaShareCandidates, getSettings, updateSettings } from '../../services/apiSystem.js';
 import { listMusicEngines } from '../../services/apiMusic.js';
@@ -62,7 +63,6 @@ function modelReady(engine, model) {
   return true;
 }
 
-const PROFILE_INITIAL = { displayName: '', bio: '' };
 const PROVIDER_INITIAL = { enabled: false, maxQueuedJobs: 2, models: [], visualModels: { image: [], video: [] } };
 // Model selections are a set: order and duplicates are not a change.
 const PROVIDER_COMPARATORS = {
@@ -74,11 +74,6 @@ export function SharingTab() {
   const [loading, setLoading] = useState(true);
   const [settingsAttempt, setSettingsAttempt] = useState(0);
   const [loadError, setLoadError] = useState(null);
-  const { values: profile, isDirty: dirty, set: setProfileField, load: loadProfile, markSaved: markProfileSaved } = useSettingsForm(PROFILE_INITIAL);
-  const { displayName, bio } = profile;
-  const setDisplayName = (value) => setProfileField('displayName', value);
-  const setBio = (value) => setProfileField('bio', value);
-  const [saving, setSaving] = useState(false);
   const [strictPull, setStrictPull] = useState(false);
   const [strictPullSaving, setStrictPullSaving] = useState(false);
   // No mount-time copy of the whole `federation` slice is kept: this tab owns
@@ -130,9 +125,6 @@ export function SharingTab() {
     ])
       .then(([settings, auth]) => {
         if (!active) return;
-        const display = settings?.sharingDisplayName || '';
-        const b = settings?.sharingBio || '';
-        loadProfile({ displayName: display, bio: b });
         const federation = isRecord(settings?.federation) ? settings.federation : {};
         setStrictPull(federation.strictPullAuthorization === true);
         setAuthEnabled(auth?.enabled === true);
@@ -152,23 +144,10 @@ export function SharingTab() {
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [loadProfile, loadProvider, settingsAttempt]);
+  }, [loadProvider, settingsAttempt]);
 
   const loadInitial = () => setSettingsAttempt((attempt) => attempt + 1);
   const loadVisualCandidates = () => setVisualAttempt((attempt) => attempt + 1);
-
-  const handleSave = async () => {
-    setSaving(true);
-    const patch = {
-      sharingDisplayName: displayName.trim(),
-      sharingBio: bio.trim(),
-    };
-    const merged = await updateSettings(patch).catch(() => null);
-    setSaving(false);
-    if (!merged) return;
-    markProfileSaved({ displayName: patch.sharingDisplayName, bio: patch.sharingBio }, profile);
-    toast.success('Saved');
-  };
 
   const handleStrictPullToggle = async (next) => {
     setStrictPullSaving(true);
@@ -288,43 +267,7 @@ export function SharingTab() {
           This display name is stamped as the <em>source</em> on every share you send through the Sharing page.
           Recipients see it as attribution. Each bucket can override this with its own display name + bio.
         </p>
-        <div className="space-y-3">
-          <div>
-            <label htmlFor="sharing-display-name" className="block text-xs uppercase tracking-wider text-gray-500 mb-1">Display name</label>
-            <input
-              id="sharing-display-name"
-              type="text"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="Display name (e.g. atomantic)"
-              maxLength={120}
-              className="w-full sm:max-w-md px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm"
-            />
-          </div>
-          <div>
-            <label htmlFor="sharing-bio" className="block text-xs uppercase tracking-wider text-gray-500 mb-1">Bio (optional)</label>
-            <textarea
-              id="sharing-bio"
-              value={bio}
-              onChange={(e) => setBio(e.target.value)}
-              placeholder="Optional bio / contact note (visible to recipients)"
-              maxLength={2000}
-              rows={3}
-              className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm resize-y"
-            />
-          </div>
-          <div>
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={!dirty || saving}
-              className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-              {saving ? 'Saving...' : 'Save'}
-            </button>
-          </div>
-        </div>
+        <SharingProfileForm />
       </div>
 
       <div className="bg-port-card border border-port-border rounded-lg p-4 sm:p-6">

@@ -11,7 +11,6 @@ vi.mock('./tts-qwen3.js', () => ({ synthesizeQwen3: vi.fn(), listQwen3Voices: vi
 vi.mock('./piper-voices.js', () => ({ findPiperVoice: vi.fn() }));
 vi.mock('./profiles.js', () => ({ getProfileForSynthesis: vi.fn(), profileArtifactDirectory: id => `/voice-profiles/${id}` }));
 vi.mock('./bootstrap.js', () => ({ which: vi.fn() }));
-vi.mock('../../lib/processEnv.js', () => ({ whichFirst: vi.fn().mockResolvedValue(null) }));
 
 const { getVoiceConfig } = await import('./config.js');
 const { synthesizePiper } = await import('./tts-piper.js');
@@ -66,10 +65,33 @@ describe('profile-aware TTS', () => {
 
     expect(synthesizeQwen3).toHaveBeenCalledWith(
       'A stable character line.',
-      expect.objectContaining({ voice: 'warm-narrator', rate: 1.7 }),
+      expect.objectContaining({ voice: 'warm-narrator', rate: 1 }),
       undefined,
     );
     expect(result.engine).toBe('qwen3-tts');
+  });
+
+  it('synthesizes Qwen3-TTS at rate 1 whatever the configured rate, and passes the configured preset', async () => {
+    getProfileForSynthesis.mockResolvedValue(null);
+    getVoiceConfig.mockResolvedValue({ tts: { ...CONFIG.tts, engine: 'qwen3-tts', rate: 1.3, qwen3: { voice: 'clear-baritone' } } });
+    synthesizeQwen3.mockResolvedValue({ wav: Buffer.from('w'), latencyMs: 1, modelRevision: 'm' });
+    await synthesize('Line.');
+    expect(synthesizeQwen3).toHaveBeenCalledWith('Line.', expect.objectContaining({ rate: 1, voice: 'clear-baritone' }), undefined);
+    await synthesize('Line.', { rate: 2 });
+    expect(synthesizeQwen3).toHaveBeenLastCalledWith('Line.', expect.objectContaining({ rate: 1 }), undefined);
+  });
+
+  it('passes the configured rate through for Piper', async () => {
+    getProfileForSynthesis.mockResolvedValue(null);
+    getVoiceConfig.mockResolvedValue({ tts: { ...CONFIG.tts, rate: 1.3 } });
+    await synthesize('Line.');
+    expect(synthesizePiper).toHaveBeenCalledWith('Line.', expect.objectContaining({ rate: 1.3 }), undefined);
+  });
+
+  it('publishes the rate capability per engine', async () => {
+    const engines = await listVoiceEngines();
+    expect(engines.find((e) => e.id === 'qwen3-tts').capabilities.rate).toBe(false);
+    expect(engines.find((e) => e.id === 'piper').capabilities.rate).toBe(true);
   });
 
   it('refuses retired presets and profiles without silently replacing their voice', async () => {

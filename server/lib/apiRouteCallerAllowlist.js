@@ -197,6 +197,9 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'GET /api/music/supercollider/renders/:jobId/audio',
   ]),
   'legacy-client-compat': Object.freeze([
+    // Pre-#21638 clients save the Hugging Face token here; current ones use PUT /api/settings/credentials/huggingface. Remove next release.
+    'POST /api/image-gen/setup/hf-token',
+    'DELETE /api/image-gen/setup/hf-token',
     // CoS Health in older client builds requests standalone learning insights (before #19849).
     'GET /api/cos/learning',
     // The pre-#20591 Mind memory editor receives a read-only conflict across a server upgrade.
