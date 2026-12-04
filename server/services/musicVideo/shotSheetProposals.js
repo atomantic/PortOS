@@ -66,7 +66,7 @@ export async function proposeShotSheet(id, input, { hasHostControl = false } = {
   const sentPrompt = withCreativeLatitude(additions.filter((a) => a !== CREATIVE_LATITUDE_ADDITION).map(({ label, text }) => `${label}:\n${text}`).join('\n\n'));
   if (input.preview) return { sentPrompt, promptAdditions: additions, shots: [] };
   const { provider, selectedModel } = await deps.resolve({ providerId: input.providerId, model: input.model || undefined });
-  if (!provider || provider.id !== input.providerId || provider.enabled === false) throw new ServerError('The selected provider is unavailable.', { status: 400, code: 'NO_PROVIDER' });
+  if (!provider) throw new ServerError('The selected provider is unavailable.', { status: 400, code: 'NO_PROVIDER' });
   const refusal = toolFreeOneShotRefusal(provider, hasHostControl);
   if (refusal) throw new ServerError(refusal.message, { status: refusal.status, code: refusal.code });
   const result = await deps.run({ provider, model: selectedModel, effort: input.effort || undefined,

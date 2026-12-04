@@ -181,10 +181,12 @@ async function runLlmNode(board, panelId, node, { correction = null, batch } = {
   const systemNode = upstreamNode(recipe, node.id, 'system');
   const correcting = correction ? correctionText(correction) : '';
 
-  const { provider, selectedModel } = await deps.resolveProvider({ providerId: node.settings.providerId || null, model: node.settings.model || null });
+  // A batch canceled mid-resolve stops quietly, even when the resolver refused the provider.
+  const resolved = await deps.resolveProvider({ providerId: node.settings.providerId || null, model: node.settings.model || null })
+    .catch((err) => { if (batch?.status === 'canceling') return null; throw err; });
   if (batch?.status === 'canceling') return board;
+  const { provider, selectedModel } = resolved;
   if (!provider) throw refuse('No AI provider is set up; pick one in the node settings.', 'NO_PROVIDER', 503);
-  if (provider.enabled === false) throw refuse(`Provider "${provider.name || provider.id}" is disabled; enable it in Settings › Providers first.`, 'PROVIDER_DISABLED');
 
   // The system prompt leads the one text the model reads; both blocks are
   // listed beside the user's words so Show full prompt names each.

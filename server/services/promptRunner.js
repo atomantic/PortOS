@@ -16,6 +16,7 @@ import { isCreativeRunSource, withCreativeLatitude } from '../lib/creativeLatitu
 import { ServerError } from '../lib/errorHandler.js';
 import { isVisionCapableCliProvider } from '../lib/localModelHeuristics.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
+import { PROVIDERS_PAGE_BREADCRUMB, PROVIDERS_PAGE_PATH } from '../lib/navManifest.js';
 import { isMoaProvider, isMoaProviderId } from '../lib/provider/providerTypes.js';
 import { getActiveProvider, getProviderById } from './provider/providers.js';
 import { recoverProviderFailure } from './promptRunner/fallbackPolicy.js';
@@ -30,29 +31,45 @@ export { providerHonorsModelOverride } from './promptRunner/providerExecution.js
 export { coerceResponseToSchema, normalizeResponseSchema } from './promptRunner/schemaRepair.js';
 
 /**
- * Resolve `{provider, selectedModel}` for an LLM caller. Prefers `providerId`; any
- * `getProviderById` failure falls through to `getActiveProvider` (whose errors still propagate).
- * Returns `{provider: null, selectedModel: null}` when neither resolves, so callers throw their own
- * typed error.
+ * Resolve `{provider, selectedModel}` for an LLM caller, enforcing the user's choice:
+ * - `providerId` given → that provider, never a substitute. A missing record throws
+ *   `PROVIDER_NOT_FOUND` (409); a switched-off one throws `PROVIDER_DISABLED` (409).
+ * - `providerId` absent → the active provider (the documented default), also refused when disabled.
+ * - Neither resolves → `{provider: null, selectedModel: null}` so callers throw their own
+ *   "no provider" error via `assertProvider`.
+ * Registry read failures propagate rather than collapsing into "not found".
  * @param {object} args
- * @param {string} [rawArgs.providerId]
+ * @param {string} [args.providerId]
  * @param {string} [args.model]
  * @returns {Promise<{ provider: object|null, selectedModel: string|null }>}
  */
 export async function resolveProviderAndModel({ providerId, model } = {}) {
   // An MoA preset id resolves to its virtual record (lib/moaConfig.js), which
-  // runPromptThroughProvider dispatches to the MoA runner. Unlike an unknown
-  // preset id, an INVALID stored preset throws: falling through to the active
-  // provider would silently run a selection on a different model.
+  // runPromptThroughProvider dispatches to the MoA runner. An INVALID stored
+  // preset throws; an unknown one is a missing choice like any other id.
   if (isMoaProviderId(providerId)) {
     const { resolveMoaProvider } = await import('./moaPresets.js');
     const moa = await resolveMoaProvider(providerId);
     if (moa) return { provider: moa, selectedModel: moa.defaultModel };
   }
-  let provider = providerId && !isMoaProviderId(providerId) ? await getProviderById(providerId).catch(() => null) : null;
-  if (!provider) provider = await getActiveProvider();
+  const provider = !providerId ? await getActiveProvider()
+    : isMoaProviderId(providerId) ? null : await getProviderById(providerId);
+  if (providerId && !provider) {
+    throw new ServerError(
+      `AI provider "${providerId}" no longer exists. Choose another provider, or add it in ${PROVIDERS_PAGE_BREADCRUMB} (${PROVIDERS_PAGE_PATH}).`,
+      { status: 409, code: 'PROVIDER_NOT_FOUND', context: { providerId } },
+    );
+  }
+  if (provider?.enabled === false) {
+    const name = provider.name || provider.id;
+    const why = provider.unavailableReason ? ` (${provider.unavailableReason})` : '';
+    throw new ServerError(
+      `AI provider "${name}" is disabled${why}. Enable it in ${PROVIDERS_PAGE_BREADCRUMB} (${PROVIDERS_PAGE_PATH}), or choose another provider.`,
+      { status: 409, code: 'PROVIDER_DISABLED', context: { providerId: provider.id } },
+    );
+  }
   const selectedModel = provider ? resolveEffectiveModel(provider, model) : null;
-  return { provider, selectedModel };
+  return { provider: provider || null, selectedModel };
 }
 
 /**

@@ -372,6 +372,13 @@ export async function refineWorldPrompts({
       code: "NO_API_PROVIDER",
       status: 503,
     });
+    // resolveAPIProvider does not enforce `enabled`; resolveProviderAndModel (below) does.
+    if (provider.enabled === false) {
+      throw new ServerError(
+        `Provider "${provider.name || provider.id}" is disabled — enable it in ${PROVIDERS_PAGE_BREADCRUMB} first`,
+        { status: 400, code: "PROVIDER_DISABLED" },
+      );
+    }
     selectedModel = resolveEffectiveModel(provider, model);
   } else {
     ({ provider, selectedModel } = await resolveProviderAndModel({ providerId, model }));
@@ -381,12 +388,6 @@ export async function refineWorldPrompts({
     code: "NO_PROVIDER",
     status: 400,
   });
-  if (provider.enabled === false) {
-    throw new ServerError(
-      `Provider "${provider.name || provider.id}" is disabled — enable it in ${PROVIDERS_PAGE_BREADCRUMB} first`,
-      { status: 400, code: "PROVIDER_DISABLED" },
-    );
-  }
 
   if (!selectedModel && provider.type === "api") {
     throw new ServerError("Model is required for universe refinement", {

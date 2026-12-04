@@ -41,9 +41,9 @@ beforeEach(() => {
 });
 
 describe('MoA through runPromptThroughProvider', () => {
-  it('resolves moa:<id> to its virtual record and an unknown one to the active provider', async () => {
+  it('resolves moa:<id> to its virtual record and refuses an unknown one rather than running the active provider', async () => {
     expect(await resolveProviderAndModel({ providerId: 'moa:council' })).toMatchObject({ provider: { id: 'moa:council', type: 'moa' }, selectedModel: 'agg-big' });
-    expect((await resolveProviderAndModel({ providerId: 'moa:gone' })).provider.id).toBe('active');
+    await expect(resolveProviderAndModel({ providerId: 'moa:gone' })).rejects.toMatchObject({ status: 409, code: 'PROVIDER_NOT_FOUND' });
   });
 
   it('runs each member as its own bounded completion run and returns the aggregator answer', async () => {

@@ -24,6 +24,7 @@ let enqueue;
 let emitted;
 let batchEvents;
 let onBatchEvent;
+let resolveProvider;
 
 beforeEach(() => {
   runPrompt = vi.fn(async () => ({ text: '  A wide pencil frame of gym doors  ' }));
@@ -32,8 +33,9 @@ beforeEach(() => {
   emitted = [];
   batchEvents = [];
   onBatchEvent = null;
+  resolveProvider = vi.fn(async () => ({ provider, selectedModel: 'example-model' }));
   __setDepsForTests({
-    resolveProvider: async () => ({ provider, selectedModel: 'example-model' }),
+    resolveProvider,
     runPrompt,
     getSettings: async () => ({}),
     imageParams: async (_settings, route, common) => ({ ...common, mode: route.mode }),
@@ -492,6 +494,36 @@ describe('storyboard panel maker', () => {
     expect(gym.make?.nodes?.['node-writer']).toBeUndefined();
     expect((await api('get', `/${id}/make-empty`)).body.batch).toBeNull();
     expect((await api('post', cancelPath, { runId })).status).toBe(404);
+  });
+
+  it('cancels quietly when the provider resolver refuses while the batch is canceling', async () => {
+    const { id } = await boardWithPanel({ action: 'Doors' });
+    const beatId = (await api('get', `/${id}`)).body.beats[0].id;
+    await api('post', `/${id}/beats/${beatId}/panels`, { action: 'Hallway' });
+
+    const reached = Promise.withResolvers();
+    const answer = Promise.withResolvers();
+    let hold = false;
+    runPrompt.mockImplementationOnce(async () => { hold = true; return { text: 'Doors frame' }; });
+    resolveProvider.mockImplementation(async () => {
+      if (!hold) return { provider, selectedModel: 'example-model' };
+      reached.resolve();
+      return answer.promise;
+    });
+    const log = vi.spyOn(console, 'log');
+    const finished = Promise.withResolvers();
+    onBatchEvent = (event) => { if (event.status === 'done' || event.status === 'canceled') finished.resolve(event); };
+    const { runId } = (await api('post', `/${id}/make-empty`, {})).body.batch;
+    await reached.promise;
+    expect((await api('post', `/${id}/make-empty/cancel`, { runId })).status).toBe(202);
+    answer.reject(Object.assign(new Error('AI provider "Example" is disabled'), { code: 'PROVIDER_DISABLED' }));
+
+    expect(await finished.promise).toMatchObject({ runId, status: 'canceled', done: 1, failed: 0 });
+    expect(runPrompt).toHaveBeenCalledTimes(1);
+    // Before the canceling check ran first, the refusal surfaced as a skipped-panel failure.
+    const logged = log.mock.calls.flat().join('\n');
+    log.mockRestore();
+    expect(logged).not.toContain('skipped');
   });
 
   it('stops between frame enqueues and settles the node using only submitted frames', async () => {

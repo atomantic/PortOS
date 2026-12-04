@@ -58,7 +58,7 @@ export async function proposeStory(id, input, { hasHostControl = false } = {}) {
   const sentPrompt = withCreativeLatitude(additions.slice(1).map(({ label, text }) => `${label}:\n${text}`).join('\n\n'));
   if (input.preview) return { ...context, sentPrompt, promptAdditions: additions };
   const { provider, selectedModel } = await deps.resolve({ providerId: input.providerId, model: input.model || undefined });
-  if (!provider || provider.id !== input.providerId || provider.enabled === false) throw new ServerError('The selected provider is unavailable.', { status: 400, code: 'NO_PROVIDER' });
+  if (!provider) throw new ServerError('The selected provider is unavailable.', { status: 400, code: 'NO_PROVIDER' });
   const refusal = toolFreeOneShotRefusal(provider, hasHostControl);
   if (refusal) throw new ServerError(refusal.message, { status: refusal.status, code: refusal.code });
   const result = await deps.run({ provider, model: selectedModel, effort: input.effort || undefined,
@@ -180,7 +180,7 @@ export async function proposeArtGuides(id, input, { hasHostControl = false } = {
   const sentPrompt = withCreativeLatitude(additions.slice(1).map(({ label, text }) => `${label}:\n${text}`).join('\n\n'));
   if (input.preview) return { current, sentPrompt, promptAdditions: additions };
   const { provider, selectedModel } = await deps.resolve({ providerId: input.providerId, model: input.model || undefined });
-  if (!provider || provider.id !== input.providerId || provider.enabled === false) throw new ServerError('The selected provider is unavailable.', { status: 400, code: 'NO_PROVIDER' });
+  if (!provider) throw new ServerError('The selected provider is unavailable.', { status: 400, code: 'NO_PROVIDER' });
   const refusal = toolFreeOneShotRefusal(provider, hasHostControl);
   if (refusal) throw new ServerError(refusal.message, { status: refusal.status, code: refusal.code });
   const result = await deps.run({ provider, model: selectedModel, effort: input.effort || undefined,

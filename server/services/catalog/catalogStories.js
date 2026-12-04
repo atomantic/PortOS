@@ -143,7 +143,6 @@ export async function draftStoryMember({ type, universeId = '', storyKind = '', 
 
   const { provider, selectedModel } = await deps.resolveProvider({ providerId: providerId || null, model: model || null });
   if (!provider) throw refuse('No AI provider is set up; pick one first.', 'NO_PROVIDER', 503);
-  if (provider.enabled === false) throw refuse(`Provider "${provider.name || provider.id}" is disabled; enable it in Settings › Providers first.`, 'PROVIDER_DISABLED');
 
   const instructions = storyDraftInstructions(type);
   const universeText = universe && [`Name: ${universe.name}`, universe.logline && `Logline: ${universe.logline}`, universe.premise && `Premise: ${universe.premise}`].filter(Boolean).join('\n');

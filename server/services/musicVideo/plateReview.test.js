@@ -86,7 +86,10 @@ describe('plate evidence admission', () => {
     expect(runner.resolveProviderAndModel).not.toHaveBeenCalled();
     runner.resolveProviderAndModel.mockResolvedValue({ provider: api, selectedModel: 'pinned-model' });
     expect(await resolvePlateReviewer({ providerId: api.id, model: 'pinned-model' })).toMatchObject({ model: 'pinned-model' });
-    await expect(resolvePlateReviewer({ providerId: 'missing', model: 'pinned-model' })).rejects.toThrow('selected plate reviewer is unavailable');
+    // A missing explicit reviewer is refused by the resolver itself, never swapped for another provider.
+    runner.resolveProviderAndModel.mockRejectedValueOnce(Object.assign(new Error('AI provider "missing" no longer exists'), { code: 'PROVIDER_NOT_FOUND' }));
+    await expect(resolvePlateReviewer({ providerId: 'missing', model: 'pinned-model' })).rejects.toThrow('"missing" no longer exists');
+    await expect(resolvePlateReviewer({ providerId: api.id, model: 'other-model' })).rejects.toThrow('selected plate reviewer is unavailable');
     runner.resolveProviderAndModel.mockResolvedValue({ provider: { id: 'cli', type: 'cli', enabled: true }, selectedModel: 'm' });
     await expect(resolvePlateReviewer({ providerId: 'cli' })).rejects.toThrow(/No enabled vision reviewer/);
     providers.getAllProviders.mockResolvedValue({ activeProvider: 'cli', providers: [{ id: 'cli', type: 'cli' }, { ...api, enabled: false }] });

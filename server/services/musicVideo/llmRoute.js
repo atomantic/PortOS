@@ -88,6 +88,7 @@ function describe({ provider, selectedModel, effort, source, requestedProviderId
  * @returns {Promise<{ provider: object|null, selectedModel: string|null, route: object|null }>}
  *   `route` carries the effective providerId/model/effort (clamped)/transport/source.
  *   `provider: null` when nothing resolves, so the caller throws its own typed error.
+ * @throws {ServerError} PROVIDER_DISABLED when a pin (or the active fallback) names a provider the user switched off.
  */
 export async function resolveMusicVideoLlm({ providerId, model, effort, automation = null, stage = null, authoring = null } = {}) {
   // Lazy: promptRunner drags the whole provider runtime, and callers that import this file for
@@ -103,8 +104,14 @@ export async function resolveMusicVideoLlm({ providerId, model, effort, automati
 
   let requestedProviderId = null;
   for (const pin of pins) {
-    const { provider, selectedModel } = await resolveProviderAndModel({ providerId: pin.providerId, model: pin.model || undefined });
-    if (provider?.id === pin.providerId) {
+    // A pin naming a provider this install no longer has steps down to the next
+    // layer (the route records it as `requestedProviderId` so the page shows the
+    // swap). A pin the user switched off is refused (PROVIDER_DISABLED propagates):
+    // it was a choice, and running around it would ignore that choice.
+    const resolved = await resolveProviderAndModel({ providerId: pin.providerId, model: pin.model || undefined })
+      .catch((err) => { if (err?.code === 'PROVIDER_NOT_FOUND') return null; throw err; });
+    if (resolved?.provider) {
+      const { provider, selectedModel } = resolved;
       return { provider, selectedModel, route: describe({ provider, selectedModel, effort: pin.effort, source: pin.source, requestedProviderId }) };
     }
     requestedProviderId ||= pin.providerId;

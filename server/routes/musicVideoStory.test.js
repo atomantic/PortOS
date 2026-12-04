@@ -11,6 +11,11 @@ vi.mock('../services/settings.js', async () => {
   const { EventEmitter } = await import('node:events');
   return { getSettings: vi.fn(async () => ({})), settingsEvents: new EventEmitter() };
 });
+// The real resolver (loaded with vi.importActual where a test needs it) reads this registry.
+const registry = vi.hoisted(() => ({ byId: vi.fn(async () => null) }));
+vi.mock('../services/provider/providers.js', async (importOriginal) => ({
+  ...await importOriginal(), getProviderById: registry.byId, getActiveProvider: vi.fn(async () => null),
+}));
 vi.mock('../services/sharing/recordEvents.js', () => ({
   emitRecordUpdated: vi.fn(), emitRecordDeleted: vi.fn(), autoSubscribeRecordToAllPeers: vi.fn(async () => {}),
 }));
@@ -80,9 +85,21 @@ describe('Music Video story review and apply', () => {
     expect(run).toHaveBeenCalledWith(expect.objectContaining({ provider, model: 'chosen-model', effort: 'high',
       executionOptions: { serviceTier: 'fast' }, allowFallback: false, toolFree: true }));
     expect(await projects.getProject(id)).toEqual(before);
-    resolve.mockResolvedValueOnce({ provider: { id: 'different-provider', enabled: true }, selectedModel: 'other' });
-    expect((await request(app).post(`${path(id)}/propose`).send(input)).status).toBe(400);
+    // The real resolver refuses a disabled or missing choice with a 409 naming it, never substituting another provider.
+    const { resolveProviderAndModel } = await vi.importActual('../services/promptRunner.js');
+    __setStoryDepsForTests({ resolve: resolveProviderAndModel, run });
+    registry.byId.mockResolvedValueOnce({ id: 'test-route', name: 'Example Route', type: 'api', enabled: false });
+    const disabled = await request(app).post(`${path(id)}/propose`).send(input);
+    expect(disabled.status).toBe(409);
+    expect(disabled.body).toMatchObject({ code: 'PROVIDER_DISABLED' });
+    expect(disabled.body.error).toContain('"Example Route"');
+    registry.byId.mockResolvedValueOnce(null);
+    const missing = await request(app).post(`${path(id)}/propose`).send(input);
+    expect(missing.status).toBe(409);
+    expect(missing.body).toMatchObject({ code: 'PROVIDER_NOT_FOUND' });
+    expect(missing.body.error).toContain('"test-route"');
     expect(run).toHaveBeenCalledTimes(1);
+    __setStoryDepsForTests({ resolve, run });
     run.mockResolvedValueOnce({ text: '{"reply":"unfinished", "proposal":{"beats":[{"extra":"invalid"}]}}' });
     expect((await request(app).post(`${path(id)}/propose`).send(input)).status).toBe(502);
     expect(await projects.getProject(id)).toEqual(before);

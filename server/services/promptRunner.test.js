@@ -31,6 +31,8 @@ vi.mock('./runner.js', () => ({
 // (file-write directive + screen-scrape fallback), so the central handler
 // just forwards result.text. Tests drive the cleaned text directly via the
 // mock's onComplete payload.
+// No MoA preset store: every preset id is unknown.
+vi.mock('./moaPresets.js', () => ({ resolveMoaProvider: vi.fn(async () => null) }));
 vi.mock('./tuiPromptRunner.js', () => ({
   executeTuiRun: vi.fn(),
 }));
@@ -2577,19 +2579,43 @@ describe('resolveProviderAndModel', () => {
     expect(out.selectedModel).toBe('m-override');
   });
 
-  it('falls back to getActiveProvider when providerId lookup throws', async () => {
-    providers.getProviderById.mockRejectedValue(new Error('stale id'));
+  it('propagates a registry read failure instead of substituting the active provider', async () => {
+    providers.getProviderById.mockRejectedValue(new Error('registry unreadable'));
     providers.getActiveProvider.mockResolvedValue({ id: 'active-1', type: 'api', defaultModel: 'm-default' });
-    const out = await resolveProviderAndModel({ providerId: 'p-stale' });
-    expect(out.provider?.id).toBe('active-1');
-    expect(out.selectedModel).toBe('m-default');
+    await expect(resolveProviderAndModel({ providerId: 'p-1' })).rejects.toThrow('registry unreadable');
+    expect(providers.getActiveProvider).not.toHaveBeenCalled();
   });
 
-  it('falls back to getActiveProvider when providerId resolves to null', async () => {
+  it('refuses an unknown chosen id with PROVIDER_NOT_FOUND naming it, never the active provider', async () => {
     providers.getProviderById.mockResolvedValue(null);
     providers.getActiveProvider.mockResolvedValue({ id: 'active-1', type: 'api', defaultModel: 'm-default' });
-    const out = await resolveProviderAndModel({ providerId: 'p-missing' });
-    expect(out.provider?.id).toBe('active-1');
+    const err = await resolveProviderAndModel({ providerId: 'p-missing' }).catch((e) => e);
+    expect(err).toMatchObject({ status: 409, code: 'PROVIDER_NOT_FOUND' });
+    expect(err.message).toContain('"p-missing"');
+    expect(err.message).toContain('/ai/presets');
+    expect(providers.getActiveProvider).not.toHaveBeenCalled();
+  });
+
+  it('refuses a disabled chosen provider with PROVIDER_DISABLED naming it and where to enable it', async () => {
+    providers.getProviderById.mockResolvedValue({ id: 'p-1', name: 'Example API', type: 'api', enabled: false });
+    providers.getActiveProvider.mockResolvedValue({ id: 'active-1', type: 'api', defaultModel: 'm-default' });
+    const err = await resolveProviderAndModel({ providerId: 'p-1' }).catch((e) => e);
+    expect(err).toMatchObject({ status: 409, code: 'PROVIDER_DISABLED' });
+    expect(err.message).toContain('"Example API"');
+    expect(err.message).toContain('Models → Providers (/ai/presets)');
+    expect(providers.getActiveProvider).not.toHaveBeenCalled();
+  });
+
+  it('refuses an unknown MoA preset id with PROVIDER_NOT_FOUND, never the active provider', async () => {
+    providers.getActiveProvider.mockResolvedValue({ id: 'active-1', type: 'api', defaultModel: 'm-default' });
+    await expect(resolveProviderAndModel({ providerId: 'moa:example-missing-preset' })).rejects.toMatchObject({ code: 'PROVIDER_NOT_FOUND' });
+    expect(providers.getActiveProvider).not.toHaveBeenCalled();
+    expect(providers.getProviderById).not.toHaveBeenCalled();
+  });
+
+  it('refuses a disabled active provider when no id is chosen', async () => {
+    providers.getActiveProvider.mockResolvedValue({ id: 'active-1', type: 'api', enabled: false });
+    await expect(resolveProviderAndModel({})).rejects.toMatchObject({ code: 'PROVIDER_DISABLED' });
   });
 
   it('skips getProviderById entirely when no providerId is given', async () => {

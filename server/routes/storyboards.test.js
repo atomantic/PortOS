@@ -7,6 +7,11 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/m
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-storyboards-') }));
 afterAll(cleanupTempDataRoots);
+// The plot extract runs the real provider resolver against this registry.
+const registry = vi.hoisted(() => ({ byId: vi.fn(async () => null) }));
+vi.mock('../services/provider/providers.js', async (importOriginal) => ({
+  ...await importOriginal(), getProviderById: registry.byId, getActiveProvider: vi.fn(async () => null),
+}));
 
 const { default: routes } = await import('./storyboards.js');
 
@@ -192,5 +197,21 @@ describe('storyboards list pagination (#17475)', () => {
       const res = await api('get', `/?${bad}`);
       expect(res.status, bad).toBe(400);
     }
+  });
+
+  it('refuses beat extraction on a disabled or missing chosen provider with a 409 naming it', async () => {
+    const { body: { id } } = await api('post', '/', { name: 'Example Plot Story' });
+    const extract = () => api('post', `/${id}/beats/extract`, { plot: 'A dancer finds the gym open.', providerId: 'example-api' });
+    registry.byId.mockResolvedValueOnce({ id: 'example-api', name: 'Example API', type: 'api', enabled: false });
+    const disabled = await extract();
+    expect(disabled.status).toBe(409);
+    expect(disabled.body).toMatchObject({ code: 'PROVIDER_DISABLED' });
+    expect(disabled.body.error).toContain('"Example API"');
+    registry.byId.mockResolvedValueOnce(null);
+    const missing = await extract();
+    expect(missing.status).toBe(409);
+    expect(missing.body).toMatchObject({ code: 'PROVIDER_NOT_FOUND' });
+    expect(missing.body.error).toContain('"example-api"');
+    expect((await api('delete', `/${id}`)).status).toBeLessThan(300);
   });
 });
