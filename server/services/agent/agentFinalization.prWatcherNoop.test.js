@@ -3,12 +3,6 @@
  * target before a PR watcher can pass without new checkout commits.
  */
 
-// The goal-fidelity gate reaches a local model at completion; pinned off here.
-vi.mock('../codeReview.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getGoalFidelityConfig: vi.fn(async () => null),
-}));
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../git/status.js', () => ({

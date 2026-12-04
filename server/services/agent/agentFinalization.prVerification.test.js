@@ -89,7 +89,6 @@ beforeEach(() => {
   // default yields none, so a test opts in by setting `summaryText`.
   extractFinalSummary.mockImplementation(() => summaryText);
   committedDuringRun.mockResolvedValue(true);
-  completeAgentMock.mockResolvedValue(undefined);
   resolveFailedTaskUpdateMock.mockImplementation(async (_task, analysis) => ({
     status: 'pending',
     metadata: { lastErrorCategory: analysis?.category || null },

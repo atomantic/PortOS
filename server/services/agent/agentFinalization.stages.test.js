@@ -121,7 +121,6 @@ function baseInput(overrides = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  completeAgentMock.mockResolvedValue({ completedAt: '2026-11-20T00:00:00.000Z', result: {} });
   committedDuringRunMock.mockResolvedValue(true);
   resolveFailedTaskDecisionMock.mockReturnValue({ status: 'pending' });
   resolveFailedTaskUpdateMock.mockResolvedValue({ status: 'pending', metadata: {} });

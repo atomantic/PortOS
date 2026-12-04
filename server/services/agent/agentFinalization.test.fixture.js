@@ -27,7 +27,8 @@ const handles = vi.hoisted(() => ({
   getAgentRecord: vi.fn(async () => null),
   getAgents: vi.fn(async () => []),
   updateAgent: vi.fn(async () => null),
-  completeAgent: vi.fn(async () => null),
+  // undefined (not null): the finalizer destructures the result with a default, which null bypasses.
+  completeAgent: vi.fn(async () => undefined),
   updateTask: vi.fn(async () => ({})),
   getTaskById: vi.fn(async () => null),
   getAllTasks: vi.fn(async () => ({ user: { tasks: [] }, cos: { tasks: [] } })),
