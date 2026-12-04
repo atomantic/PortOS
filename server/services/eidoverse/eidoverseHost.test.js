@@ -2,6 +2,7 @@ import { once } from 'node:events';
 import { createServer, request as httpRequest } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
+import { DEV_PROXY_CLIENT_ADDRESS_HEADER, HOST_CONTROL_FORBIDDEN_MESSAGE } from '../../../lib/portosAuthCore.js';
 import { PORTS } from '../../lib/ports.js';
 import { createEidoverseHost } from './eidoverseHost.js';
 
@@ -167,6 +168,45 @@ describe('Eidoverse host bridge admission', () => {
     expect((await rawRequest(port, '/main.js', headers)).status).toBe(200);
     expect(await upgradeStatus(port, '/ws', headers)).toBe(101);
     await vi.waitFor(() => expect(reached).toEqual(['/main.js', '/ws']));
+  });
+
+  it('refuses remote callers on password-free :5563 bridge HTTP and WebSocket requests', async () => {
+    auth.enabled = false;
+    const { reached, upstreamPort } = await listenRecordingUpstream();
+    const port = await startBridge(upstreamPort);
+    const remoteHeaders = { [DEV_PROXY_CLIENT_ADDRESS_HEADER]: '192.0.2.10' };
+
+    for (const path of PATHS) {
+      const res = await rawRequest(port, path, remoteHeaders);
+      expect(res.status, path).toBe(403);
+      expect(res.body, path).toBe(HOST_CONTROL_FORBIDDEN_MESSAGE);
+    }
+    for (const path of UPGRADES) {
+      expect(await upgradeStatus(port, path, remoteHeaders), path).toBe(403);
+    }
+    expect(reached).toEqual([]);
+  });
+
+  it.each([false, true])('refuses originless cross-site requests on :5563 while preserving same-site bridge embeds (auth enabled: %s)', async (enabled) => {
+    auth.enabled = enabled;
+    const { reached, upstreamPort } = await listenRecordingUpstream();
+    const port = await startBridge(upstreamPort);
+    const baseHeaders = enabled ? { cookie: 'portos_auth_5555=operator-session' } : {};
+
+    const crossSite = { ...baseHeaders, 'sec-fetch-site': 'cross-site' };
+    for (const path of ['/', '/logout', '/embed-config']) {
+      const res = await rawRequest(port, path, crossSite);
+      expect(res.status, path).toBe(403);
+      expect(res.body, path).toBe(HOST_CONTROL_FORBIDDEN_MESSAGE);
+    }
+    expect(await upgradeStatus(port, '/ws', crossSite)).toBe(403);
+    expect(reached).toEqual([]);
+
+    // Same-site iframe embeds from :5555 to :5563 carry Sec-Fetch-Site: same-site without Origin.
+    const sameSite = { ...baseHeaders, 'sec-fetch-site': 'same-site' };
+    expect((await rawRequest(port, '/main.js', sameSite)).status).toBe(200);
+    expect((await rawRequest(port, '/embed-config', sameSite)).status).toBe(200);
+    await vi.waitFor(() => expect(reached).toEqual(['/main.js']));
   });
 });
 

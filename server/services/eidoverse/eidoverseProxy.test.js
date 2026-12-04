@@ -6,6 +6,9 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { Server as SocketIoServer } from '../../lib/realtime/server.js';
 import { io as SocketIoClient } from '../../lib/realtime/nodeClient.js';
 import { installUpgradeFallback } from '../../lib/upgradeFallback.js';
+import { DEV_PROXY_CLIENT_ADDRESS_HEADER, HOST_CONTROL_FORBIDDEN_MESSAGE } from '../../../lib/portosAuthCore.js';
+import { markRemoteServer } from '../../lib/requestOrigin.js';
+import { createTailcatIngressServer } from '../tailcatIngress.js';
 import { EIDOVERSE_ROOT_EXACT_PATHS } from '../../lib/eidoverseProxyRoutes.js';
 import { registerSessionRevocation } from '../../sessionRevocation.js';
 import {
@@ -205,11 +208,130 @@ describe('main-server eidoverse admission', () => {
     const req = {
       method: 'GET',
       url: '/eidoverse-host/',
+      socket: { remoteAddress: '127.0.0.1' },
       headers: { host: 'localhost:5555', cookie: 'portos_auth_5555=operator-session' },
     };
     expect((await authorizeEidoverseProxyRequest(req)).refusal).toBeNull();
     req.headers.host = 'unlisted.example';
     expect((await authorizeEidoverseProxyRequest(req)).refusal?.status).toBe(403);
+  });
+
+  it('refuses remote non-loopback and dev-proxy-forwarded remote callers on password-free installs', async () => {
+    auth.enabled = false;
+    for (const remoteAddress of ['192.0.2.10', '198.51.100.20', '::ffff:192.0.2.10', undefined]) {
+      const result = await authorizeEidoverseProxyRequest({
+        method: 'GET',
+        url: '/eidoverse-host/',
+        socket: { remoteAddress },
+        headers: { host: 'localhost:5555' },
+      });
+      expect(result.refusal).toEqual({
+        status: 403,
+        reason: 'Forbidden',
+        message: HOST_CONTROL_FORBIDDEN_MESSAGE,
+      });
+    }
+
+    const { reached, upstreamPort } = await listenRecordingUpstream();
+    const port = await mountApp({ active: true, upstreamPort });
+    const devProxyRemote = { [DEV_PROXY_CLIENT_ADDRESS_HEADER]: '192.0.2.10' };
+    for (const path of ['/eidoverse-host/', '/version', '/upload']) {
+      const res = await rawGet(port, path, devProxyRemote);
+      expect(res.status, path).toBe(403);
+      expect(res.body, path).toBe(HOST_CONTROL_FORBIDDEN_MESSAGE);
+    }
+    for (const path of ['/ws', '/eidoverse-host/ws']) {
+      expect(await upgradeStatus(port, path, devProxyRemote), path).toBe(403);
+    }
+    expect(reached).toEqual([]);
+  });
+
+  it('refuses Tailcat remote ingress HTTP and WebSocket requests on password-free installs while admitting authenticated sessions when auth is enabled', async () => {
+    const { reached, upstreamPort } = await listenRecordingUpstream();
+    const app = express();
+    app.use(createEidoverseExpressMiddleware({
+      isActive: () => true,
+      targetHost: '127.0.0.1',
+      targetPort: upstreamPort,
+      getProtocol: () => 'http',
+    }));
+    const { server } = createTailcatIngressServer(app, { httpsEnabled: false });
+    mountEidoverseWebSocket(server, {
+      isActive: () => true,
+      targetHost: '127.0.0.1',
+      targetPort: upstreamPort,
+      getProtocol: () => 'http',
+    });
+    markRemoteServer(server);
+    const port = await listen(server);
+
+    auth.enabled = false;
+    for (const path of ['/eidoverse-host/', '/version', '/upload']) {
+      const res = await rawGet(port, path, {});
+      expect(res.status, path).toBe(403);
+      expect(res.body, path).toBe(HOST_CONTROL_FORBIDDEN_MESSAGE);
+    }
+    for (const path of ['/ws', '/eidoverse-host/ws']) {
+      expect(await upgradeStatus(port, path), path).toBe(403);
+    }
+    expect(reached).toEqual([]);
+
+    auth.enabled = true;
+    const operatorHeaders = { authorization: 'Bearer operator-session', origin: `http://127.0.0.1:${port}` };
+    expect((await rawGet(port, '/eidoverse-host/main.js', operatorHeaders)).status).toBe(200);
+    expect(await upgradeStatus(port, '/ws', operatorHeaders)).toBe(101);
+    await vi.waitFor(() => expect(reached).toEqual(['/main.js', '/ws']));
+  });
+
+  it.each([false, true])('refuses originless cross-site and same-site owner requests on the same-origin mount (auth enabled: %s) while preserving same-origin and none', async (enabled) => {
+    auth.enabled = enabled;
+    const { reached, upstreamPort } = await listenRecordingUpstream();
+    const port = await mountApp({ active: true, upstreamPort });
+    const baseHeaders = enabled ? { cookie: 'portos_auth_5555=operator-session' } : {};
+
+    for (const site of ['cross-site', 'same-site']) {
+      const blocked = { ...baseHeaders, 'sec-fetch-site': site };
+      for (const path of ['/eidoverse-host/', '/version', '/logout', '/embed-config']) {
+        const res = await rawGet(port, path, blocked);
+        expect(res.status, `${site} ${path}`).toBe(403);
+        expect(res.body, `${site} ${path}`).toBe(HOST_CONTROL_FORBIDDEN_MESSAGE);
+      }
+      for (const path of ['/ws', '/eidoverse-host/ws']) {
+        expect(await upgradeStatus(port, path, blocked), `${site} ${path}`).toBe(403);
+      }
+    }
+    expect(reached).toEqual([]);
+
+    for (const site of ['same-origin', 'none']) {
+      const allowed = { ...baseHeaders, 'sec-fetch-site': site };
+      expect((await rawGet(port, '/eidoverse-host/main.js', allowed)).status, site).toBe(200);
+    }
+    await vi.waitFor(() => expect(reached).toEqual(['/main.js', '/main.js']));
+  });
+
+  it.each([false, true])('refuses originless cross-site but preserves same-site owner embeds in bridge mode (auth enabled: %s)', async (enabled) => {
+    auth.enabled = enabled;
+    const baseReq = {
+      method: 'GET',
+      url: '/',
+      socket: { remoteAddress: '127.0.0.1' },
+      headers: {
+        host: 'localhost:5563',
+        ...(enabled ? { cookie: 'portos_auth_5555=operator-session' } : {}),
+      },
+    };
+    expect((await authorizeEidoverseProxyRequest(
+      { ...baseReq, headers: { ...baseReq.headers, 'sec-fetch-site': 'cross-site' } },
+      { embedMode: 'bridge' },
+    )).refusal).toEqual({
+      status: 403,
+      reason: 'Forbidden',
+      message: HOST_CONTROL_FORBIDDEN_MESSAGE,
+    });
+    expect((await authorizeEidoverseProxyRequest(
+      { ...baseReq, headers: { ...baseReq.headers, 'sec-fetch-site': 'same-site' } },
+      { embedMode: 'bridge' },
+    )).refusal).toBeNull();
   });
 
   it.each(REFUSED_CREDENTIALS)('refuses every HTTP and WebSocket entry point given %s when a password is set', async (_label, headers) => {

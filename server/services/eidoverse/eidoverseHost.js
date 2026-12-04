@@ -95,6 +95,7 @@ export function createEidoverseHost({
       req,
       clientSocket,
       head,
+      embedMode: 'bridge',
       targetHost,
       targetPort,
       protocol: protocol(),

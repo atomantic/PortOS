@@ -29,6 +29,9 @@ import { eidoversePeerId } from '../../lib/eidoverseWorldSignals.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { eidoverseVisitChat, getEidoverseGuestDescriptor, leaveEidoversePeer, listEidoverseDestinations, receiveEidoverseChat, receiveEidoverseLeave, visitEidoversePeer } from './eidoverseTravel.js';
 import { authGate } from '../authGate.js';
+import { HOST_CONTROL_FORBIDDEN_MESSAGE } from '../../../lib/portosAuthCore.js';
+import { markRemoteServer } from '../../lib/requestOrigin.js';
+import { createTailcatIngressServer } from '../tailcatIngress.js';
 import { createEidoverseExpressMiddleware, mountEidoverseWebSocket } from './eidoverseProxy.js';
 import { instanceEvents } from '../instanceEvents.js';
 import { EIDOVERSE_MANAGED_PREFIX } from '../../lib/eidoverseWorldDesign.js';
@@ -414,5 +417,72 @@ describe('federated guest renderer admission', () => {
     const closed = once(socket, 'close');
     await vi.advanceTimersByTimeAsync(30 * 60 * 1000 + 1);
     await closed;
+  });
+
+  it('refuses a remote caller that drops portos_eidoverse_guest on a password-free install while keeping valid guest tickets working', async () => {
+    const requests = [];
+    const upstream = createServer((req, res) => {
+      requests.push(req.url);
+      res.end('sequencer');
+    });
+    const sequencer = new WebSocketServer({ server: upstream });
+    open.push(sequencer, upstream);
+    upstream.listen(0, '127.0.0.1');
+    await once(upstream, 'listening');
+
+    const proxy = { isActive: () => true, targetPort: upstream.address().port, getProtocol: () => 'http' };
+    const app = express();
+    app.use(authGate);
+    app.use(createEidoverseExpressMiddleware(proxy));
+    app.use('/api/eidoverse/travel', router);
+    app.use(errorMiddleware);
+
+    const { server: remoteHost } = createTailcatIngressServer(app, { httpsEnabled: false });
+    mountEidoverseWebSocket(remoteHost, proxy);
+    markRemoteServer(remoteHost);
+    open.push(remoteHost);
+    remoteHost.listen(0, '127.0.0.1');
+    await once(remoteHost, 'listening');
+
+    auth.enabled = false;
+    const remotePort = remoteHost.address().port;
+    const remoteUrl = `http://127.0.0.1:${remotePort}`;
+    const ticket = await admit();
+    const { status, setCookie } = await enter(remoteUrl, ticket);
+    expect(status).toBe(200);
+    const cookie = setCookie.split(';')[0];
+
+    // Valid guest ticket still gets read-only HTTP and guest WebSocket admission over remote ingress.
+    expect(await get(remoteUrl, '/eidoverse-host/main.js', cookie)).toBe(200);
+    expect((await fetch(`${remoteUrl}/eidoverse-host/upload`, { method: 'POST', headers: { cookie } })).status).toBe(403);
+    const guestSocket = await openSocket(remotePort, cookie, { origin: remoteUrl });
+    expect(guestSocket).toBeInstanceOf(WebSocket);
+
+    // Dropping the guest cookie must return 403 Forbidden rather than escalating to owner access.
+    for (const path of ['/eidoverse-host/', '/eidoverse-host/upload', '/version', '/logout']) {
+      const res = await fetch(`${remoteUrl}${path}`);
+      expect(res.status, path).toBe(403);
+      expect(await res.text(), path).toBe(HOST_CONTROL_FORBIDDEN_MESSAGE);
+    }
+    expect(await openSocket(remotePort, '', { origin: remoteUrl })).toBe(403);
+    expect(await openSocket(remotePort, '', { origin: remoteUrl }, '/eidoverse-host/ws')).toBe(403);
+    expect(requests).toEqual(['/main.js']);
+
+    await receiveEidoverseLeave('origin-instance', { sessionId: ticket });
+  });
+
+  it.each([false, true])('refuses originless Sec-Fetch-Site: cross-site owner requests in both auth modes (password enabled: %s)', async (enabled) => {
+    const { url, requests } = await startHost();
+    auth.enabled = enabled;
+    const headers = {
+      'sec-fetch-site': 'cross-site',
+      ...(enabled ? { cookie: 'portos_auth=operator-session' } : {}),
+    };
+    for (const path of ['/eidoverse-host/', '/version', '/logout']) {
+      const res = await fetch(`${url}${path}`, { headers });
+      expect(res.status, path).toBe(403);
+      expect(await res.text(), path).toBe(HOST_CONTROL_FORBIDDEN_MESSAGE);
+    }
+    expect(requests).toEqual([]);
   });
 });
