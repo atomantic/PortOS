@@ -407,6 +407,32 @@ describe('syncOrchestrator', () => {
       expect(result.memory.memorySeq).toBe('200');
     });
 
+    it('advances the memory cursor past a page holding an invalid row and logs the skip', async () => {
+      let memoryPages = 0;
+      mockFetch.mockImplementation(async (url) => {
+        if (url.includes('/api/memory/sync')) {
+          memoryPages += 1;
+          return { ok: true, json: async () => ({ memories: [{ id: `m${memoryPages}` }, { type: 'bogus' }], maxSequence: String(memoryPages * 10), hasMore: memoryPages < 2 }) };
+        }
+        return { ok: true, json: async () => ({}) };
+      });
+      applyMemoryChanges.mockResolvedValue({ inserted: 1, updated: 0, skipped: 1, invalid: 1 });
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+      let lines;
+      const result = await syncWithPeer(mockPeer).finally(() => {
+        lines = log.mock.calls.map(([line]) => String(line));
+        log.mockRestore();
+      });
+
+      expect(applyMemoryChanges).toHaveBeenCalledTimes(2);
+      expect(result.memory).toMatchObject({ memorySeq: '20', totalApplied: 2 });
+      const skips = lines.filter((line) => line.includes('invalid row'));
+      expect(skips).toHaveLength(2);
+      expect(skips[0]).toContain(mockPeer.name);
+      expect(skips[0]).toContain('skipped 1 invalid');
+    });
+
     it('handles pagination loop with hasMore=true', async () => {
       // First brain batch: hasMore=true
       mockFetch
