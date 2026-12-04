@@ -17,6 +17,7 @@ import CoSAvatarOrbitControls from './CoSAvatarOrbitControls';
 import CoSBackgroundCamera from './CoSBackgroundCamera';
 import CoSCanvasGuard from './CoSCanvasGuard';
 import CoSInvalidateOnStateChange from './CoSInvalidateOnStateChange';
+import CoSLoadingPlaceholder from './CoSLoadingPlaceholder';
 import { withInPlaceClips } from '../../utils/animationClips';
 import { fitModelToHeight } from '../../utils/modelFit';
 import { graphMotionSettings } from '../graph3d/GraphScene';
@@ -284,14 +285,6 @@ function MissingModelHint({ background = false }) {
   );
 }
 
-function LoadingPlaceholder({ background = false }) {
-  return (
-    <div className={`${background ? 'relative w-full h-full min-h-full' : 'relative w-full aspect-[5/6]'} flex items-center justify-center`}>
-      <div className="text-xs text-gray-500 animate-pulse">loading…</div>
-    </div>
-  );
-}
-
 export default function MuseCoSAvatar({ state, speaking, background = false }) {
   // null = checking, true = GLB present, false = missing
   const [modelPresent, setModelPresent] = useState(null);
@@ -309,7 +302,7 @@ export default function MuseCoSAvatar({ state, speaking, background = false }) {
     return () => { cancelled = true; };
   }, []);
 
-  if (modelPresent === null) return <LoadingPlaceholder background={background} />;
+  if (modelPresent === null) return <CoSLoadingPlaceholder background={background} />;
   if (!modelPresent) return <MissingModelHint background={background} />;
 
   return (

@@ -12,7 +12,7 @@ import MakingOfExportPanel from '../MakingOfExportPanel.jsx';
 import MakingOfPostCard from '../MakingOfPostCard.jsx';
 import useMakingOfXDrafts from '../useMakingOfXDrafts.js';
 import { shotNumbers as numberShots } from '../ShotStepper.jsx';
-import { videoPosterForJob } from '../../../lib/creativeDirectorPreview.js';
+import { itemMediaHref, itemMediaThumb } from '../makingOfMedia.js';
 import { IMAGE_ACCEPT, readFileAsBase64, validateImageFile } from '../../../utils/fileUpload.js';
 import { formatCount, formatDateTime } from '../../../utils/formatters.js';
 import { uploadGalleryImage } from '../../../services/apiSystem.js';
@@ -51,18 +51,6 @@ const ROLE_TONE = {
   final: 'success',
   lesson: 'accent',
 };
-
-function itemThumbUrl(item) {
-  if (!item?.assetId) return null;
-  if (item.kind === 'video') return videoPosterForJob(item.assetId);
-  return `/data/images/${encodeURIComponent(item.assetId)}`;
-}
-
-function itemDownloadUrl(item) {
-  if (!item?.assetId) return null;
-  if (item.kind === 'video') return `/api/video-gen/history/${encodeURIComponent(item.assetId)}/file`;
-  return `/data/images/${encodeURIComponent(item.assetId)}`;
-}
 
 /**
  * Post-publish Making-Of management workspace for a Music Video project.
@@ -429,8 +417,8 @@ export default function MakingOfStage({ board }) {
         ) : (
           <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {filteredItems.map((item) => {
-              const thumb = itemThumbUrl(item);
-              const href = itemDownloadUrl(item);
+              const thumb = itemMediaThumb(item);
+              const href = itemMediaHref(item);
               const previewKey = item.assetId ? `${item.kind === 'video' ? 'video' : 'image'}:${item.assetId}` : null;
               const shotNum = item.sceneId ? shotNumbers.get(item.sceneId) : null;
               const linkedPosts = postTitlesByItemId.get(item.id) || [];

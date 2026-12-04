@@ -10,6 +10,7 @@ import CoSAvatarOrbitControls from './CoSAvatarOrbitControls';
 import CoSBackgroundCamera from './CoSBackgroundCamera';
 import CoSCanvasGuard from './CoSCanvasGuard';
 import CoSInvalidateOnStateChange from './CoSInvalidateOnStateChange';
+import CoSLoadingPlaceholder from './CoSLoadingPlaceholder';
 import { resolvePlaybackClip } from '../../hooks/useAvatarCapabilities';
 import { fitModelToHeight } from '../../utils/modelFit';
 import { graphMotionSettings } from '../graph3d/GraphScene';
@@ -149,14 +150,6 @@ function MissingModelHint({ background = false, bundled = false }) {
   );
 }
 
-function LoadingPlaceholder({ background = false }) {
-  return (
-    <div className={`${background ? 'relative w-full h-full min-h-full' : 'relative w-full aspect-[5/6]'} flex items-center justify-center`}>
-      <div className="text-xs text-gray-500 animate-pulse">loading…</div>
-    </div>
-  );
-}
-
 // `variant` is wired by the per-character style wrappers (MiniCharMaleC, etc.)
 // or a `rigged-<modelId>` spelling for an animated record (ChiefOfStaff passes
 // that record's coverage so playback falls back to a present clip).
@@ -174,7 +167,7 @@ export default function MiniCharacterCoSAvatar({ state, speaking, background = f
   }, [url]);
 
   const bundled = BUNDLED_VARIANTS.has(variant);
-  if (modelPresent === null) return <LoadingPlaceholder background={background} />;
+  if (modelPresent === null) return <CoSLoadingPlaceholder background={background} />;
   if (!modelPresent) return <MissingModelHint background={background} bundled={bundled} />;
 
   return (

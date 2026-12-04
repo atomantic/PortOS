@@ -22,6 +22,7 @@ import toast from '../components/ui/Toast';
 import { ArcRoadmapChart } from '../components/pipeline/ArcCanvas';
 import ReaderPanelView from '../components/pipeline/ReaderPanelView';
 import ComparativeRankView from '../components/pipeline/ComparativeRankView';
+import { scoreTone } from '../components/pipeline/scoreTone';
 import TabPills from '../components/ui/TabPills';
 import ListLoadError from '../components/ui/ListLoadError';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -77,13 +78,6 @@ function SectionRow({ section, index }) {
   );
 }
 
-const qualityTone = (v) => {
-  if (v == null) return 'text-gray-400 border-port-border';
-  if (v >= 7) return 'text-port-success border-port-success/40';
-  if (v >= 5) return 'text-port-warning border-port-warning/40';
-  return 'text-port-error border-port-error/40';
-};
-
 function IssueRow({ entry, quality, onAnalyze, analyzing }) {
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState(null);
@@ -116,7 +110,7 @@ function IssueRow({ entry, quality, onAnalyze, analyzing }) {
         </button>
         {quality && quality.judged ? (
           <span
-            className={`text-[10px] font-bold rounded border px-1.5 py-0.5 shrink-0 ${qualityTone(quality.qualityScore)} ${quality.stale ? 'opacity-60' : ''}`}
+            className={`text-[10px] font-bold rounded border px-1.5 py-0.5 shrink-0 ${scoreTone(quality.qualityScore)} ${quality.stale ? 'opacity-60' : ''}`}
             title={`Quality judge${quality.stale ? ' (stale)' : ''}: overall ${quality.overall} − slop ${quality.slopPenalty}${quality.oneLineVerdict ? `\n${quality.oneLineVerdict}` : ''}`}
           >
             Q{quality.qualityScore?.toFixed(1)}

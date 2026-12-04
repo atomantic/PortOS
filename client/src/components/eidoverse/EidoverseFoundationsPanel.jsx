@@ -10,6 +10,7 @@ import {
   withdrawEidoverseFoundation,
 } from '../../services/apiSystem.js';
 import { formatDateShort, timeAgo } from '../../utils/formatters';
+import { parseJsonObject } from './parseJsonObject';
 
 /**
  * The promote surface for Eidoverse world foundations (#7455).
@@ -77,24 +78,6 @@ const DERIVED_ID_SUFFIX = '-derived';
 
 /** Comma-separated authoring input as the array the disclosure schema wants. */
 const splitList = (value) => value.split(',').map((entry) => entry.trim()).filter(Boolean);
-
-/**
- * Parse one JSON textarea. Returns a `{ value }` OR an `{ error }` — never a
- * bare `null`, because `null` and `{}` are both legitimate parses and
- * collapsing "did not parse" into one of them would submit the wrong body.
- */
-function parseJsonObject(text, label) {
-  const trimmed = text.trim();
-  if (!trimmed) return { value: {} };
-  let parsed;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch (reason) {
-    return { error: `${label} is not valid JSON: ${reason.message}` };
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { error: `${label} must be a JSON object.` };
-  return { value: parsed };
-}
 
 /**
  * A new local id for a draft built on a peer's foundation. Keeping the

@@ -34,8 +34,10 @@
 //
 // The parser is forgiving and NEVER throws: an unknown piece token, a bad
 // header, or an over-long row collects a message into `errors[]` and the rest
-// of the chart still parses. Keep this module pure (no React, no imports) —
+// of the chart still parses. Keep this module pure (no React; its only import is the pure `scoreNotation.js`) —
 // it's unit-tested in a node env and barrelled.
+
+import { parseTimeSignature } from './scoreNotation.js';
 
 // --- Kit -------------------------------------------------------------------
 // One entry per kit piece, in TOP-TO-BOTTOM sheet order (cymbals above drums
@@ -227,15 +229,6 @@ export const DEFAULT_DRUM_TEMPO = 90;
 // build a 1600-cell bar.
 export const SUBDIVISION_MIN = 1;
 export const SUBDIVISION_MAX = 12;
-
-const parseTimeSignature = (raw) => {
-  const m = /^\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*$/.exec(raw || '');
-  if (!m) return null;
-  const beats = Number(m[1]);
-  const beatValue = Number(m[2]);
-  if (!beats || !beatValue) return null;
-  return { beats, beatValue };
-};
 
 // Header `kit:` value → an ordered piece-id list, or null when nothing in it
 // resolves (so the caller keeps the default KIT_PIECES order rather than an

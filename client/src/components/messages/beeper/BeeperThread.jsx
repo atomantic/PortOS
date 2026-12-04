@@ -4,6 +4,7 @@ import {
 } from '../../icons';
 import NetworkLogo, { networkLabel } from './BeeperNetworkLogo';
 import BeeperAttachment from './BeeperAttachment';
+import BeeperAvatar from './BeeperAvatar';
 import BeeperPersonPicker from './BeeperPersonPicker';
 import BeeperCreatePersonForm from './BeeperCreatePersonForm';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
@@ -113,27 +114,6 @@ const dayLabel = (iso) => {
 
 const clockTime = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
 
-const initials = (name) => String(name || '?')
-  .replace(/^[#+@]/, '')
-  .split(/\s+/)
-  .slice(0, 2)
-  .map((word) => word[0])
-  .filter(Boolean)
-  .join('')
-  .toUpperCase() || '?';
-
-function Avatar({ name, size = 40 }) {
-  return (
-    <div
-      className="flex shrink-0 items-center justify-center rounded-full bg-port-border font-medium text-gray-300"
-      style={{ width: size, height: size, fontSize: size * 0.34 }}
-      aria-hidden="true"
-    >
-      {initials(name)}
-    </div>
-  );
-}
-
 /**
  * A participant row with the inline "Link to Tribe person" action from #34.
  * Three shapes in one control, all local to this row's own `mode` state:
@@ -191,7 +171,7 @@ function ParticipantRow({
   if (showPicker) {
     return (
       <li className="flex flex-wrap items-center gap-2 py-1 text-xs text-gray-300">
-        <Avatar name={participant.displayName || participant.handle} size={22} />
+        <BeeperAvatar name={participant.displayName || participant.handle} size={22} />
         <span className="min-w-0 flex-1 truncate">{name}</span>
         <BeeperPersonPicker
           id={pickerId}
@@ -218,7 +198,7 @@ function ParticipantRow({
 
   return (
     <li className="flex items-center gap-2 py-1 text-xs text-gray-300">
-      <Avatar name={participant.displayName || participant.handle} size={22} />
+      <BeeperAvatar name={participant.displayName || participant.handle} size={22} />
       <span className="min-w-0 flex-1 truncate">{name}</span>
       {participant.tribePersonName ? (
         <button
@@ -680,7 +660,7 @@ export default function BeeperThread({
         >
           <ArrowLeft size={16} />
         </button>
-        <Avatar name={conversation.title} size={28} />
+        <BeeperAvatar name={conversation.title} size={28} />
         <div className="min-w-0">
           <p className="flex items-center gap-1 text-sm text-white">
             <span className="truncate">{conversation.title || 'Untitled conversation'}</span>
@@ -873,7 +853,7 @@ export default function BeeperThread({
                 data-direction={out ? 'out' : 'in'}
                 className={`flex items-end gap-2 ${out ? 'justify-end' : 'justify-start'}`}
               >
-                {!out && <Avatar name={name} size={26} />}
+                {!out && <BeeperAvatar name={name} size={26} />}
                 <div className={`max-w-[75%] rounded-2xl px-3 py-2 text-sm text-gray-100 ${out ? 'bg-port-accent/25' : 'bg-port-card'}`}>
                   {!out && <p className="mb-0.5 text-[11px] font-medium text-port-accent">{name}</p>}
                   {message.unsentAt ? (

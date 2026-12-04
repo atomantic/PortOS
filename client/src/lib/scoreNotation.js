@@ -143,7 +143,7 @@ export const parsePitch = (str) => {
 // block still renders (treble, C major, 4/4).
 const DEFAULT_HEADER = { clef: 'treble', key: 'C', beats: 4, beatValue: 4, tempo: null };
 
-const parseTimeSignature = (raw) => {
+export const parseTimeSignature = (raw) => {
   const m = /^\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*$/.exec(raw || '');
   if (!m) return null;
   const beats = Number(m[1]);

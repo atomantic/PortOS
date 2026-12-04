@@ -18,7 +18,7 @@
 // and the key tables / duration model from `scoreNotation.js` — no new DSP or
 // notation library.
 
-import { frequencyToNote } from './pitchDetect.js';
+import { frequencyToNote, median } from './pitchDetect.js';
 import { DURATIONS, durationBeats, keySignature } from './scoreNotation.js';
 
 // === Tunables ==========================================================
@@ -42,15 +42,6 @@ const MIN_REST_MS = 90;
 const QUANTIZE_CODES = ['w', 'h', 'q', 'e', 's'];
 
 // === Stage 1: segment the pitch track ==================================
-
-// Median of a numeric array (the robust center of a segment's frequencies —
-// immune to the lone octave-jump outliers a mean would smear in).
-const median = (values) => {
-  if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-};
 
 // Semitone distance between two frequencies (|Δ| in equal-tempered semitones).
 const semitoneGap = (a, b) => Math.abs(12 * Math.log2(a / b));
