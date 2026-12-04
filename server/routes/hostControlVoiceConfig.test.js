@@ -127,7 +127,7 @@ const configBody = {
 beforeEach(() => {
   vi.clearAllMocks();
   auth.enabled = false;
-  voiceConfig.getVoiceConfig.mockResolvedValue(storedVoice);
+  voiceConfig.getVoiceConfig.mockResolvedValue({ ...storedVoice, enabled: false });
   voiceConfig.updateVoiceConfig.mockImplementation(async patch => ({ ...storedVoice, ...patch, saved: true }));
 });
 
