@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveDbTestFiles } from './lib/dbTestFiles.js';
-import { emitGitHubPlan, githubPlanOutput } from './lib/ciPlanOutput.js';
+import { CLIENT_FANOUT_TEST_FILES, emitGitHubPlan, githubPlanOutput } from './lib/ciPlanOutput.js';
 import { buildCiTestPlan, isGeneratedSnapshotPush } from './ci-test-plan.js';
+import { serverShardSlice } from './lib/testMemoRunner.js';
 import {
   getAlwaysRunTests,
   DOCKER_CONTAINMENT_LIVE_ENTRIES,
@@ -1245,6 +1246,76 @@ describe('workspace-scoped featureDirectory matching (#17895)', () => {
     });
     expect(githubPlanOutput(plan).client_mode).toBe('skip');
   });
+});
+
+it('emits stepped 2-shard client matrices for 4–7 browser suites and 6 shards for 8+ or >400 files without dropping coverage (#21379)', () => {
+  const source = 'client/src/components/settings/SettingsPanel.jsx';
+  const browserSuites = Array.from({ length: 8 }, (_, i) => `client/src/components/settings/s${i}.browser.test.js`);
+  const unitTests = Array.from({ length: CLIENT_FANOUT_TEST_FILES }, (_, i) => `client/src/components/settings/u${String(i).padStart(3, '0')}.test.jsx`);
+  const trackedFiles = [source, ...browserSuites, ...unitTests];
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  const emit = (plan) => {
+    emitGitHubPlan(plan);
+    return JSON.parse(log.mock.calls.at(-1)[0]);
+  };
+  try {
+    // 3 browser suites via related reach stay on [1].
+    const three = buildCiTestPlan([source], {
+      trackedFiles: [source, ...browserSuites.slice(0, 3)],
+      clientBrowserReach: { selected: 3, suites: browserSuites.slice(0, 3) },
+    });
+    expect(emit(three).client_shards).toEqual([1]);
+
+    // 4 and 7 browser suites with <= 400 files emit [1, 2] and cover every selected test.
+    for (const browserCount of [4, 7]) {
+      const selected = [...browserSuites.slice(0, browserCount), ...unitTests.slice(0, 6)];
+      const plan = buildCiTestPlan(selected, { trackedFiles });
+      expect(emit(plan).client_shards, `${browserCount} browser suites`).toEqual([1, 2]);
+      const covered = plan.shards.client.flatMap((index) => serverShardSlice(plan.client.files, {
+        repoRoot: REPO_ROOT, scope: 'client', index, count: plan.shards.client.length,
+      }));
+      expect(covered.sort(), `${browserCount} browser suites coverage`).toEqual([...selected].sort());
+    }
+
+    // Related mode reaching 7 browser suites at <= 400 client reach emits [1, 2].
+    const relatedSeven = buildCiTestPlan([source], {
+      trackedFiles: [source, ...browserSuites.slice(0, 2)],
+      clientReach: { selected: CLIENT_FANOUT_TEST_FILES, rows: [] },
+      clientBrowserReach: { selected: 7, suites: browserSuites.slice(0, 7) },
+    });
+    expect(emit(relatedSeven).client_shards).toEqual([1, 2]);
+
+    // 8 browser suites emit [1..6], and > 400 files/reach with 4–7 browser suites also emit [1..6].
+    const relatedEight = buildCiTestPlan([source], {
+      trackedFiles: [source, ...browserSuites.slice(0, 2)],
+      clientReach: { selected: 20, rows: [] },
+      clientBrowserReach: { selected: 8, suites: browserSuites },
+    });
+    expect(emit(relatedEight).client_shards).toEqual([1, 2, 3, 4, 5, 6]);
+
+    const overFiles = buildCiTestPlan([source], {
+      trackedFiles: [source, ...browserSuites.slice(0, 4), ...unitTests.slice(0, CLIENT_FANOUT_TEST_FILES - 3)],
+    });
+    expect(overFiles.full).toBe(false);
+    expect(overFiles.client.files).toHaveLength(CLIENT_FANOUT_TEST_FILES + 1);
+    expect(emit(overFiles).client_shards).toEqual([1, 2, 3, 4, 5, 6]);
+    const coveredOver = overFiles.shards.client.flatMap((index) => serverShardSlice(overFiles.client.files, {
+      repoRoot: REPO_ROOT, scope: 'client', index, count: overFiles.shards.client.length,
+    }));
+    expect(coveredOver.sort()).toEqual([...overFiles.client.files].sort());
+
+    const overReach = buildCiTestPlan([source], {
+      trackedFiles: [source, ...browserSuites.slice(0, 4)],
+      clientReach: { selected: CLIENT_FANOUT_TEST_FILES + 1, rows: [] },
+      clientBrowserReach: { selected: 4, suites: browserSuites.slice(0, 4) },
+    });
+    expect(emit(overReach).client_shards).toEqual([1, 2, 3, 4, 5, 6]);
+
+    // Scoped client plans keep merge-shards: 6 so full-run memo lineages continue to merge.
+    expect(readCiJobs().client).toContain("merge-shards: ${{ fromJSON(needs.impact.outputs.plan).client_mode == 'full' && '0' || '6' }}");
+  } finally {
+    log.mockRestore();
+  }
 });
 
 it('keeps real native launch, prompt, ownership and filesystem proof in the registry', () => {
