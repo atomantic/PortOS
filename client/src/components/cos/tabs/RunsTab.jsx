@@ -13,7 +13,7 @@ import {
 } from '../../../services/apiRuns.js';
 import { TABS } from '../constants';
 import { agentPath, taskPath } from '../crossLinks.js';
-import { subscribeSocketEvent, subscribeSocketReconcile } from '../../../hooks/useSocketEvent';
+import { useSocketResource } from '../../../hooks/useSocketResource';
 import { formatTime, formatRuntime, formatBytes, formatDateTime } from '../../../utils/formatters';
 import BrailleSpinner from '../../BrailleSpinner';
 import Banner from '../../ui/Banner';
@@ -21,10 +21,11 @@ import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
 import ListLoadError from '../../ui/ListLoadError';
-import useListResource from '../../../hooks/useListResource';
 import ProcessLogModal from '../../ui/ProcessLogModal';
 import { copyToClipboard } from '../../../lib/clipboard';
 
+const RUN_EVENTS = ['system:activity'];
+const NO_RUNS = [];
 const CLEAR_FAILED = Symbol('clear failed runs');
 const runEventsPath = TABS.find(({ id }) => id === 'run-events').to;
 
@@ -49,93 +50,34 @@ export default function RunsTab() {
   // The failed run whose system logs are open in the log modal, or null.
   const [logModalRun, setLogModalRun] = useState(null);
 
-  // Server total behind the newest-100 page, for the "newest N of total" note.
-  const [totalRuns, setTotalRuns] = useState(null);
-  // A deep-linked run outside the loaded page: { status: 'loading'|'ready'|'missing', run }.
-  const [pinned, setPinned] = useState(null);
-  // The totals are a side effect of the fetcher, which useListResource cannot
-  // drop with the rows: only the newest read (and no read that predates a local
-  // delete, which also bumps totalGen) may write them.
-  const totalGen = useRef(0);
+  // Newest-100 page plus the server total behind it, for the "newest N of total" note.
   const fetchRuns = useCallback(
-    () => {
-      const gen = ++totalGen.current;
-      return getRuns(100, 0, sourceFilter, { silent: true }).then(data => {
-      if (gen === totalGen.current) {
-        setTotalRuns({ source: sourceFilter, total: Number.isFinite(data?.total) ? data.total : null });
-      }
-      return data?.runs || [];
-      });
-    },
+    () => getRuns(100, 0, sourceFilter, { silent: true }).then(data => ({
+      runs: data?.runs || [],
+      total: Number.isFinite(data?.total) ? data.total : null,
+    })),
     [sourceFilter]
   );
-  // A confirmed local delete lowers the server total by `count`; null when the
-  // count is unknown for this source filter, which hides the note until a re-read.
-  const adjustTotal = (count) => {
-    totalGen.current += 1;
-    setTotalRuns(prev => (prev && count !== null && prev.total !== null
-      ? { ...prev, total: Math.max(0, prev.total - count) }
-      : null));
-  };
-  const { items: runs, state: runsState, error: runsError, retry: loadRuns, setItems: setRuns } = useListResource(fetchRuns);
-  const loading = runsState === 'loading';
-
   // Run lifecycle transitions (an AI run starting or ending, a CoS agent
   // finishing, the post-listen boot close of runs a previous process left
   // open, #16557) arrive as `system:activity` invalidations. The server
   // coalesces a burst into one frame naming only its last source, so every
-  // frame re-reads the page in place; a reconnect re-reads frames missed while
-  // offline. A frame that lands while the list is loading, or while a re-read
-  // is running, is held and read once that settles (that read may have seen
-  // the record before the change), so a burst costs at most one follow-up read.
-  // A failed re-read keeps the last successful rows on screen.
-  // Set below; the socket-driven re-read calls it so one handler covers both.
-  const refreshPinnedRef = useRef(null);
-  const runsReady = useRef(false);
-  runsReady.current = runsState === 'ready';
-  const refreshGeneration = useRef(0);
-  const refreshInFlight = useRef(false);
-  const refreshPending = useRef(false);
-  const refreshRuns = useCallback(() => {
-    refreshPinnedRef.current?.();
-    if (!runsReady.current || refreshInFlight.current) {
-      refreshPending.current = true;
-      return;
-    }
-    refreshPending.current = false;
-    const current = ++refreshGeneration.current;
-    refreshInFlight.current = true;
-    const settle = (list) => {
-      if (current !== refreshGeneration.current) return;
-      refreshInFlight.current = false;
-      if (list && runsReady.current) setRuns(list);
-      if (refreshPending.current) refreshRuns();
-    };
-    fetchRuns().then(settle, () => settle(null));
-  }, [fetchRuns, setRuns]);
-  // A confirmed delete must not be undone by a re-read that started before it:
-  // drop that read and, if one was running, start a fresh one after the delete.
-  const supersedeRefresh = () => {
-    const wasInFlight = refreshInFlight.current;
-    refreshGeneration.current += 1;
-    refreshInFlight.current = false;
-    if (wasInFlight) refreshRuns();
-  };
-  useEffect(() => {
-    if (runsState !== 'ready' || !refreshPending.current) return;
-    refreshPending.current = false;
-    refreshRuns();
-  }, [runsState, refreshRuns]);
-  useEffect(() => {
-    const stopSystemActivity = subscribeSocketEvent('system:activity', refreshRuns);
-    const stopReconcile = subscribeSocketReconcile(refreshRuns);
-    return () => {
-      refreshGeneration.current += 1;
-      refreshInFlight.current = false;
-      stopSystemActivity();
-      stopReconcile();
-    };
-  }, [refreshRuns]);
+  // frame re-reads the page in place; reconnect re-reads frames missed while
+  // offline. A failed re-read keeps the last successful rows on screen.
+  const { data: runsData, loading: runsLoading, error: runsError, refetch: loadRuns, updateData: updateRuns } = useSocketResource(
+    fetchRuns, { events: RUN_EVENTS, resourceKey: sourceFilter }
+  );
+  const runs = runsData?.runs ?? NO_RUNS;
+  const totalRuns = runsData?.total ?? null;
+  const loading = runsLoading && !runsData;
+  const listReady = Boolean(runsData);
+  // A confirmed local delete lowers the server total by `count`; null when the
+  // count is unknown for this source filter, which hides the note until a re-read.
+  // updateRuns also retires any re-read that started before the delete.
+  const removeRuns = (keep, count) => updateRuns(prev => prev && {
+    runs: prev.runs.filter(keep),
+    total: count !== null && prev.total !== null ? Math.max(0, prev.total - count) : null,
+  });
 
   // Filter runs by source and status
   const filteredRuns = runs.filter(run => {
@@ -154,11 +96,9 @@ export default function RunsTab() {
   const handleDelete = async (id) => {
     const deleted = await deleteRun(id).catch(() => null);
     if (!deleted && deleted !== undefined) return;
-    supersedeRefresh();
-    adjustTotal(1);
-    setRuns(prev => prev.filter(run => run.id !== id));
+    removeRuns(run => run.id !== id, 1);
     if (expandedId === id) setExpandedId(null);
-    if (pinRef.current?.run?.id === id) dropPin();
+    if (pinned?.run?.id === id) dropPin();
   };
 
   const handleStop = async (id) => {
@@ -230,85 +170,44 @@ export default function RunsTab() {
 
   // A link can name a run older than the newest-100 page. Resolve it by id (one
   // GET, only on this miss) and pin it above the list; a 404 shows a notice, any
-  // other failure a retryable error. Every pinned read (first lookup and the
-  // re-reads below) takes a generation from pinGen and applies only while it is
-  // still the newest, so a changed selection, a delete or a later read drops it;
-  // pinTarget is the id in play, which also keeps one miss to one read.
-  const pinTarget = useRef(null);
-  const pinGen = useRef(0);
-  const pinRef = useRef(null);
-  pinRef.current = pinned;
-  const [pinRetry, setPinRetry] = useState(0);
-  // At most one pinned read in flight plus one follow-up, like the list refresh:
-  // a burst of invalidations must not keep superseding the read that would land.
-  const pinFlight = useRef(false);
-  const pinPending = useRef(false);
-  const pinFlightToken = useRef(0);
-  const dropPin = useCallback(() => {
-    pinGen.current += 1;
-    setPinned(null);
-  }, []);
-  const readPinned = useCallback((id) => {
-    const initial = !(pinRef.current?.status === 'ready' && pinRef.current.run.id === id);
-    const gen = ++pinGen.current;
-    return getRun(id, { silent: true }).then(
-      (run) => {
-        if (gen !== pinGen.current) return;
-        if (!run?.id) { if (initial) setPinned({ status: 'missing', run: null }); return; }
-        setPinned({ status: 'ready', run });
-        if (initial) expandRun(run.id);
-      },
-      (err) => {
-        if (gen !== pinGen.current) return;
-        if (err?.status === 404) setPinned({ status: 'missing', run: null });
-        else if (initial) setPinned({ status: 'error', run: null, message: err?.message || 'request failed' });
+  // other failure a retryable error. The read is keyed by the linked id, so a
+  // changed selection retires the pin and the read in flight for the previous one.
+  const [dismissedPin, setDismissedPin] = useState(null);
+  const pinExpanded = useRef(null);
+  const needsPin = Boolean(deepLinkRunId) && listReady && dismissedPin !== deepLinkRunId
+    && deepLinkOpened.current !== deepLinkRunId && !runs.some(run => run.id === deepLinkRunId);
+  const fetchPinned = useCallback(
+    () => getRun(deepLinkRunId, { silent: true }).then(
+      run => ({ run: run?.id ? run : null }),
+      err => {
+        if (err?.status === 404) return { run: null };
+        throw err;
       }
-    );
-  }, [expandRun]);
-  const startPinnedRead = useCallback((id) => {
-    pinFlight.current = true;
-    const token = pinFlightToken.current;
-    readPinned(id).finally(() => {
-      if (token !== pinFlightToken.current) return;
-      pinFlight.current = false;
-      if (!pinPending.current) return;
-      pinPending.current = false;
-      if (pinTarget.current && pinRef.current) startPinnedRead(pinTarget.current);
-    });
-  }, [readPinned]);
-  // Any change of the ?run= selection (including clearing it) retires the pin
-  // and the read in flight for the previous one.
-  useEffect(() => () => {
-    dropPin();
-    deepLinkOpened.current = null;
-    pinTarget.current = null;
-    pinFlight.current = false;
-    pinPending.current = false;
-    pinFlightToken.current += 1;
-  }, [deepLinkRunId, dropPin]);
+    ),
+    [deepLinkRunId]
+  );
+  // Lifecycle invalidations and a Stop reach the pinned run too, so it cannot
+  // keep showing Running after it ended.
+  const { data: pinData, loading: pinLoading, error: pinError, refetch: refreshPinned } = useSocketResource(
+    fetchPinned, { events: RUN_EVENTS, resourceKey: deepLinkRunId, enabled: needsPin }
+  );
+  let pinned = null;
+  if (needsPin) {
+    if (pinData) pinned = pinData.run ? { status: 'ready', run: pinData.run } : { status: 'missing' };
+    else if (pinError) pinned = { status: 'error', message: pinError.message || 'request failed' };
+    else if (pinLoading) pinned = { status: 'loading' };
+  }
+  const dropPin = () => setDismissedPin(deepLinkRunId);
   useEffect(() => {
-    if (!deepLinkRunId || pinTarget.current === deepLinkRunId || deepLinkOpened.current === deepLinkRunId || runsState !== 'ready') return;
-    if (runs.some(run => run.id === deepLinkRunId)) return;
-    pinTarget.current = deepLinkRunId;
-    setPinned({ status: 'loading', run: null });
-    startPinnedRead(deepLinkRunId);
-  }, [deepLinkRunId, runsState, runs, startPinnedRead, pinRetry]);
-  const retryPinned = () => {
-    pinTarget.current = null;
-    setPinRetry(n => n + 1);
-  };
-
-  // Lifecycle invalidations and a Stop reach the pinned run too: re-read it by
-  // id (newest read wins) so it cannot keep showing Running after it ended.
-  const refreshPinned = useCallback(() => {
-    if (!pinTarget.current || !pinRef.current) return Promise.resolve();
-    if (pinFlight.current) {
-      pinPending.current = true;
-      return Promise.resolve();
-    }
-    return startPinnedRead(pinTarget.current);
-  }, [startPinnedRead]);
-  refreshPinnedRef.current = refreshPinned;
+    if (pinned?.status !== 'ready' || pinExpanded.current === pinned.run.id) return;
+    pinExpanded.current = pinned.run.id;
+    expandRun(pinned.run.id);
+  }, [pinned, expandRun]);
+  // Any change of the ?run= selection re-arms both open-once markers.
+  useEffect(() => () => {
+    deepLinkOpened.current = null;
+    pinExpanded.current = null;
+  }, [deepLinkRunId]);
 
   const handleResume = async (run) => {
     const details = await loadRunDetails(run.id);
@@ -364,12 +263,10 @@ export default function RunsTab() {
   const handleClearFailed = async () => {
     const result = await deleteFailedRuns().catch(() => null);
     if (result !== null) {
-      supersedeRefresh();
       // deletedCount spans every source, so it only adjusts the unfiltered total.
-      adjustTotal(sourceFilter === 'all' && Number.isFinite(result?.deletedCount) ? result.deletedCount : null);
-      setRuns(prev => prev.filter(r => r.success !== false));
-      if (pinRef.current?.run?.success === false) dropPin();
-      else if (pinRef.current?.status === 'loading') refreshPinned();
+      removeRuns(r => r.success !== false, sourceFilter === 'all' && Number.isFinite(result?.deletedCount) ? result.deletedCount : null);
+      if (pinned?.run?.success === false) dropPin();
+      else if (pinned?.status === 'loading') refreshPinned();
     }
   };
 
@@ -710,8 +607,8 @@ export default function RunsTab() {
         ))}
       </div>
 
-      {totalRuns?.source === sourceFilter && totalRuns.total > runs.length && (
-        <p className="text-xs text-gray-500">Showing the newest {runs.length} of {totalRuns.total} runs</p>
+      {totalRuns > runs.length && (
+        <p className="text-xs text-gray-500">Showing the newest {runs.length} of {totalRuns} runs</p>
       )}
       {pinned?.status === 'missing' && (
         <Banner tone="info" size="md" srLabel={false} role="note">Run not found or deleted.</Banner>
@@ -719,7 +616,7 @@ export default function RunsTab() {
       {pinned?.status === 'error' && (
         <Banner tone="error" size="md" srLabel={false} role="alert">
           Could not load run {deepLinkRunId} — {pinned.message}{' '}
-          <button type="button" onClick={retryPinned} className="min-h-11 underline">Retry</button>
+          <button type="button" onClick={refreshPinned} className="min-h-11 underline">Retry</button>
         </Banner>
       )}
       {pinned?.status === 'ready' && !runs.some(run => run.id === pinned.run.id) && (
@@ -730,7 +627,7 @@ export default function RunsTab() {
 
       {/* Runs List */}
       <div className="bg-port-card border border-port-border rounded-lg sm:rounded-xl overflow-hidden">
-        {runsState === 'error' ? (
+        {runsError && !runsData ? (
           <ListLoadError what="runs" error={runsError} onRetry={loadRuns} className="m-3" />
         ) : filteredRuns.length === 0 ? (
           <div className="text-center py-12 text-gray-500">

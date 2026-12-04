@@ -93,6 +93,8 @@ describe('RunsTab ?run= deep link', () => {
     let finishLoad;
     api.getRuns.mockReturnValueOnce(new Promise((resolve) => { finishLoad = resolve; }));
     renderTab('/cos/runs');
+    // Let the first read start (the shared hook defers it one microtask) so the frame lands during it.
+    await act(async () => {});
     await act(async () => { socket.fire('system:activity', { seq: 1, source: 'llm', phase: 'cancellation' }); });
     expect(api.getRuns).toHaveBeenCalledTimes(1);
 
@@ -122,8 +124,11 @@ describe('RunsTab ?run= deep link', () => {
     expect(await screen.findByText('first prompt')).toBeInTheDocument();
     let finishFirst;
     api.getRuns.mockReturnValueOnce(new Promise((resolve) => { finishFirst = resolve; }));
+    // The first frame starts the re-read; the rest arrive while it is in flight.
+    await act(async () => { socket.fire('system:activity', { seq: 1, source: 'llm', phase: 'start' }); });
+    expect(api.getRuns).toHaveBeenCalledTimes(2);
     await act(async () => {
-      for (let seq = 1; seq <= 4; seq++) socket.fire('system:activity', { seq, source: 'llm', phase: 'start' });
+      for (let seq = 2; seq <= 4; seq++) socket.fire('system:activity', { seq, source: 'llm', phase: 'start' });
     });
     expect(api.getRuns).toHaveBeenCalledTimes(2);
     api.getRuns.mockResolvedValue({ runs: [RUNS[1]] });
