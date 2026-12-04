@@ -22,16 +22,23 @@ export const memoryTypeEnum = z.enum([
   'context'
 ]);
 
+// Field bounds every stored memory must meet, shared by the create schema, the
+// federation row schema and the extractor that writes model output (#21536).
+export const MEMORY_CONTENT_MAX_LENGTH = 10240;
+export const MEMORY_CATEGORY_MAX_LENGTH = 100;
+export const MEMORY_TAG_MAX_LENGTH = 50;
+export const MEMORY_MAX_TAGS = 20;
+
 // Memory status enum
 export const memoryStatusEnum = z.enum(['active', 'archived', 'expired', 'pending_approval']);
 
 // Core memory schema for creation
 export const memoryCreateSchema = z.object({
   type: memoryTypeEnum,
-  content: z.string().min(1).max(10240),
+  content: z.string().min(1).max(MEMORY_CONTENT_MAX_LENGTH),
   summary: z.string().max(500).optional(),
-  category: z.string().min(1).max(100).optional().default('other'),
-  tags: z.array(z.string().max(50)).max(20).optional().default([]),
+  category: z.string().min(1).max(MEMORY_CATEGORY_MAX_LENGTH).optional().default('other'),
+  tags: z.array(z.string().max(MEMORY_TAG_MAX_LENGTH)).max(MEMORY_MAX_TAGS).optional().default([]),
   confidence: z.number().min(0).max(1).optional().default(0.8),
   importance: z.number().min(0).max(1).optional().default(0.5),
   relatedMemories: z.array(z.string().guid()).optional().default([]),
@@ -152,9 +159,9 @@ const pgText = (schema) => schema.refine((value) => !value.includes('\0'), 'Text
 // overflows one, failing the upsert the same way.
 const vectorComponent = z.number().refine((value) => Number.isFinite(Math.fround(value)), 'Embedding values must fit in single precision');
 
-// Locally extracted memories take their tags from free text without a count
-// cap, so the wire cap sits well above the 20 a created memory allows: it
-// bounds a peer's payload without dropping a legitimate row.
+// The wire cap sits above the MEMORY_MAX_TAGS a locally written memory allows,
+// so a row an older install stored with more tags still federates while a
+// peer's payload stays bounded.
 const SYNC_MEMORY_MAX_TAGS = 100;
 
 // One memory row from a federation peer. The peer may be a compromised machine
@@ -163,10 +170,10 @@ const SYNC_MEMORY_MAX_TAGS = 100;
 export const syncMemoryItemSchema = z.object({
   id: z.string().guid(),
   type: memoryTypeEnum,
-  content: pgText(z.string().min(1).max(10240)),
+  content: pgText(z.string().min(1).max(MEMORY_CONTENT_MAX_LENGTH)),
   summary: pgText(z.string().max(500)).nullable().optional(),
-  category: pgText(z.string().max(100)).nullable().optional(),
-  tags: z.array(pgText(z.string().max(50))).max(SYNC_MEMORY_MAX_TAGS).optional().default([]),
+  category: pgText(z.string().max(MEMORY_CATEGORY_MAX_LENGTH)).nullable().optional(),
+  tags: z.array(pgText(z.string().max(MEMORY_TAG_MAX_LENGTH))).max(SYNC_MEMORY_MAX_TAGS).optional().default([]),
   embedding: z.array(vectorComponent).length(EMBEDDING_DIM).nullable().optional(),
   embeddingModel: pgText(z.string().max(200)).nullable().optional(),
   confidence: z.number().min(0).max(1).nullable().optional(),

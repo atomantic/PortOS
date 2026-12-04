@@ -12,6 +12,9 @@ import * as notifications from '../notifications.js';
 import { classifyMemories, getConfig } from './memoryClassifier.js';
 import { getDomainAutonomyMode } from '../cos/cosState.js';
 import { getDomainBudgetStatus, recordDomainUsage } from '../domainUsage.js';
+import {
+  memoryTypeEnum, MEMORY_CONTENT_MAX_LENGTH, MEMORY_CATEGORY_MAX_LENGTH, MEMORY_TAG_MAX_LENGTH, MEMORY_MAX_TAGS
+} from '../../lib/memoryValidation.js';
 
 const DEDUP_SIMILARITY_THRESHOLD = 0.82;
 
@@ -125,6 +128,45 @@ function isImplementationDetail(content) {
   if (/\b(?:monorepo|middleware|route\s+handler|service\s+layer)\b/i.test(lower)) return true;
 
   return false;
+}
+
+// PostgreSQL text refuses NUL, and a federation peer skips a row carrying one. A
+// lone surrogate becomes U+FFFD here, as UTF-8 storage would, so tags that store
+// alike also dedupe alike.
+const cleanString = value => (typeof value === 'string' ? value.toWellFormed().replaceAll('\0', '').trim() : '');
+
+// Cut well-formed text at `max` UTF-16 units, backing off one unit rather than
+// splitting a surrogate pair, so the result stays a prefix of the input.
+function truncateText(text, max) {
+  if (text.length <= max) return text;
+  const end = /[\uD800-\uDBFF]/.test(text[max - 1]) ? max - 1 : max;
+  return text.slice(0, end).trim();
+}
+
+/**
+ * Bound one extracted memory to the fields a stored memory may hold, so every
+ * row this extractor writes also passes a peer's `syncMemoryItemSchema` (#21536).
+ * Both the `<MEMORY>` block parser and the LLM classifier hand over free-form
+ * type, tag and content values. Returns null when no content remains.
+ */
+function normalizeExtractedMemory(memory) {
+  const content = truncateText(cleanString(memory.content), MEMORY_CONTENT_MAX_LENGTH);
+  if (!content) return null;
+  const type = cleanString(memory.type).toLowerCase();
+  const category = truncateText(cleanString(memory.category), MEMORY_CATEGORY_MAX_LENGTH);
+  const tags = [...new Set((Array.isArray(memory.tags) ? memory.tags : [])
+    .map(cleanString)
+    .filter(tag => tag && tag.length <= MEMORY_TAG_MAX_LENGTH))].slice(0, MEMORY_MAX_TAGS);
+  // A non-numeric confidence becomes 0, below every storage threshold.
+  const confidence = Number.isFinite(memory.confidence) ? Math.min(1, Math.max(0, memory.confidence)) : 0;
+  return {
+    ...memory,
+    type: memoryTypeEnum.options.includes(type) ? type : 'observation',
+    category: category || 'other',
+    content,
+    tags,
+    confidence,
+  };
 }
 
 const normalizeText = s => (s || '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -288,8 +330,8 @@ export async function extractAndStoreMemories(agentId, taskId, output, task = nu
     allMemories.push(...patterns);
   }
 
-  // Deduplicate
-  const unique = deduplicateMemories(allMemories);
+  // Bound, then deduplicate
+  const unique = deduplicateMemories(allMemories.map(normalizeExtractedMemory).filter(Boolean));
 
   // Filter by confidence — only high-quality memories pass through
   const highConfidence = unique.filter(m => m.confidence >= 0.85);
