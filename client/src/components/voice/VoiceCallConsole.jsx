@@ -101,7 +101,11 @@ export default function VoiceCallConsole({
   hotkey, draft, onDraft, onSend, onMic, onMode, onInterrupt, onEnd, onClear, avatarIdlePaused,
   agentName, voiceLabel, llmProvider, llmModel, onLlmSaved, agentDefaults, volume = 0.85, muted = false, onVolumeChange, onToggleMute,
   ttsRate = 1, onTtsRateChange, signalLevel = 0, signalSpectrum = null, visionEnabled = false, onToggleVision, images,
+  layout = 'page',
 }) {
+  // `dock` stacks the handset over the log for a page that shows the call
+  // beside other work; station settings stay on the Voice Call page.
+  const dock = layout === 'dock';
   const [stationTab, setStationTab] = useState(() => {
     const saved = safeReadStorage(TAB_KEY);
     return saved === 'none' ? null : TABS.includes(saved) ? saved : 'video';
@@ -136,6 +140,153 @@ export default function VoiceCallConsole({
     if (history.length) onClear?.();
   };
 
+  const handset = (
+    <SatPhoneHandset
+      variant="page"
+      stage={stage}
+      capturing={capturing}
+      handsFree={handsFree}
+      canChangeMicMode={canChangeMicMode}
+      hotkey={hotkey}
+      draft={draft}
+      onDraft={onDraft}
+      onSend={onSend}
+      onMic={onMic}
+      onMode={onMode}
+      onInterrupt={onInterrupt}
+      onEnd={onEnd}
+      avatarIdlePaused={avatarIdlePaused}
+      agentName={agentName}
+      voiceLabel={voiceLabel}
+      llmProvider={llmProvider}
+      llmModel={llmModel}
+      llmResidency={llmResidency}
+      onLlmSaved={onLlmSaved}
+      avatarData={data}
+      runningAvatar={runningAvatar}
+      volume={volume}
+      muted={muted}
+      onVolumeChange={onVolumeChange}
+      onToggleMute={onToggleMute}
+      ttsRate={ttsRate}
+      onTtsRateChange={onTtsRateChange}
+      signalLevel={signalLevel}
+      signalSpectrum={signalSpectrum}
+      visionEnabled={visionEnabled}
+      onToggleVision={onToggleVision}
+      onOpenBrain={dock ? undefined : openBrainTab}
+      brainExpanded={!dock && stationTab === 'brain'}
+      brainControlsId="station-panel-brain"
+      onTuneChannel={dock ? undefined : tuneChannel}
+      images={images}
+    />
+  );
+  // Transmission log (the composer lives on the handset).
+  const log = (
+    <section className="flex min-w-0 flex-col gap-3 rounded-2xl border border-port-border bg-port-card p-3.5 text-port-text sm:p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <Radio size={15} aria-hidden="true" className="shrink-0 text-port-accent" />
+          <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-port-text">
+            Transmission log
+          </h2>
+          {history.length > 0 && (
+            <span className="rounded border border-port-border bg-port-bg px-1.5 py-0.5 font-mono text-[10px] text-port-text-muted">
+              {history.length}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={timing.toggle}
+            aria-pressed={timing.enabled}
+            title={timing.enabled ? 'Hide stage timings' : 'Show stage timings'}
+            aria-label="Stage timings"
+            className={`satphone-key inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border px-2.5 ${
+              timing.enabled ? 'border-port-accent text-port-accent' : 'text-port-text-muted hover:text-port-text'
+            }`}
+          >
+            <Timer size={14} aria-hidden="true" />
+          </button>
+          {hasRows && onClear && (
+            <button
+              type="button"
+              onClick={clearLog}
+              title="Clear transmission log"
+              aria-label="Clear transmission log"
+              className="satphone-key inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border px-2.5 text-port-text-muted hover:text-port-error-text"
+            >
+              <Trash2 size={14} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div
+        ref={scrollRef}
+        data-scroll-restore="off"
+        className={`satphone-log-well overflow-y-auto rounded-xl border p-3.5 ${dock ? 'min-h-32 max-h-72' : 'min-h-48 max-h-96'}`}
+      >
+        <div
+          role="log"
+          aria-live="polite"
+          aria-label="Transmission log"
+          className="space-y-2.5 break-words font-mono text-xs leading-relaxed sm:text-sm"
+        >
+          {!hasRows && !interimTranscript && (
+            <p className="text-port-text-muted">
+              Channel quiet. Press TALK or type on the handset.
+            </p>
+          )}
+          {rows.map(({ turn, timing: line }, i) => (line ? (
+            <p key={i} className="text-[10px] leading-snug text-port-text-muted sm:text-[11px]">
+              <span className="tabular-nums">{formatClockTime(line.at, { milliseconds: true })}</span>
+              {' '}
+              <span className="tabular-nums text-port-accent">{line.ms === null ? '' : `+${line.ms}ms`}</span>
+              {' '}
+              <span className="uppercase">{line.source === 'server' ? 'srv' : 'app'}</span>
+              {' '}
+              {line.label}
+            </p>
+          ) : (
+            <div key={i} className={turn.role === 'user' ? 'opacity-80' : ''}>
+              <span
+                className={`mr-2 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                  turn.role === 'user'
+                    ? 'bg-port-accent-2/15 text-port-accent-2-text'
+                    : 'bg-port-accent/15 text-port-accent-text'
+                }`}
+              >
+                {turn.role === 'user' ? 'You' : 'Agent'}
+              </span>
+              <VoiceTurnContent turn={turn} />
+            </div>
+          )))}
+        </div>
+        {interimTranscript && (
+          <p aria-hidden="true" className="mt-2 font-mono text-xs italic opacity-70">
+            <span className="mr-2 rounded bg-port-accent-2/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-port-accent-2-text">
+              You…
+            </span>
+            {interimTranscript}
+          </p>
+        )}
+      </div>
+
+    </section>
+  );
+
+  if (dock) {
+    return (
+      <section data-voice-widget aria-label="PortOS call console" className="flex min-w-0 flex-col gap-3">
+        {handset}
+        {log}
+      </section>
+    );
+  }
+
   return (
     <section
       data-voice-widget
@@ -144,45 +295,7 @@ export default function VoiceCallConsole({
     >
       {/* Left column: Hero Video-Enabled Satellite Phone Handset */}
       <div className="mx-auto w-full max-w-[23.5rem] lg:mx-0">
-        <SatPhoneHandset
-          variant="page"
-          stage={stage}
-          capturing={capturing}
-          handsFree={handsFree}
-          canChangeMicMode={canChangeMicMode}
-          hotkey={hotkey}
-          draft={draft}
-          onDraft={onDraft}
-          onSend={onSend}
-          onMic={onMic}
-          onMode={onMode}
-          onInterrupt={onInterrupt}
-          onEnd={onEnd}
-          avatarIdlePaused={avatarIdlePaused}
-          agentName={agentName}
-          voiceLabel={voiceLabel}
-          llmProvider={llmProvider}
-          llmModel={llmModel}
-          llmResidency={llmResidency}
-          onLlmSaved={onLlmSaved}
-          avatarData={data}
-          runningAvatar={runningAvatar}
-          volume={volume}
-          muted={muted}
-          onVolumeChange={onVolumeChange}
-          onToggleMute={onToggleMute}
-          ttsRate={ttsRate}
-          onTtsRateChange={onTtsRateChange}
-          signalLevel={signalLevel}
-          signalSpectrum={signalSpectrum}
-          visionEnabled={visionEnabled}
-          onToggleVision={onToggleVision}
-          onOpenBrain={openBrainTab}
-          brainExpanded={stationTab === 'brain'}
-          brainControlsId="station-panel-brain"
-          onTuneChannel={tuneChannel}
-          images={images}
-        />
+        {handset}
       </div>
 
       {/* Right column: station settings tabs + transmission log */}
@@ -203,100 +316,7 @@ export default function VoiceCallConsole({
           onRefetchAvatar={refetch}
         />
 
-        {/* Transmission log (the composer lives on the handset) */}
-        <section className="flex min-w-0 flex-col gap-3 rounded-2xl border border-port-border bg-port-card p-3.5 text-port-text sm:p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Radio size={15} aria-hidden="true" className="shrink-0 text-port-accent" />
-              <h2 className="font-mono text-xs font-semibold uppercase tracking-[0.14em] text-port-text">
-                Transmission log
-              </h2>
-              {history.length > 0 && (
-                <span className="rounded border border-port-border bg-port-bg px-1.5 py-0.5 font-mono text-[10px] text-port-text-muted">
-                  {history.length}
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={timing.toggle}
-                aria-pressed={timing.enabled}
-                title={timing.enabled ? 'Hide stage timings' : 'Show stage timings'}
-                aria-label="Stage timings"
-                className={`satphone-key inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border px-2.5 ${
-                  timing.enabled ? 'border-port-accent text-port-accent' : 'text-port-text-muted hover:text-port-text'
-                }`}
-              >
-                <Timer size={14} aria-hidden="true" />
-              </button>
-              {hasRows && onClear && (
-                <button
-                  type="button"
-                  onClick={clearLog}
-                  title="Clear transmission log"
-                  aria-label="Clear transmission log"
-                  className="satphone-key inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border px-2.5 text-port-text-muted hover:text-port-error-text"
-                >
-                  <Trash2 size={14} aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div
-            ref={scrollRef}
-            data-scroll-restore="off"
-            className="satphone-log-well min-h-48 max-h-96 overflow-y-auto rounded-xl border p-3.5"
-          >
-            <div
-              role="log"
-              aria-live="polite"
-              aria-label="Transmission log"
-              className="space-y-2.5 break-words font-mono text-xs leading-relaxed sm:text-sm"
-            >
-              {!hasRows && !interimTranscript && (
-                <p className="text-port-text-muted">
-                  Channel quiet. Press TALK or type on the handset.
-                </p>
-              )}
-              {rows.map(({ turn, timing: line }, i) => (line ? (
-                <p key={i} className="text-[10px] leading-snug text-port-text-muted sm:text-[11px]">
-                  <span className="tabular-nums">{formatClockTime(line.at, { milliseconds: true })}</span>
-                  {' '}
-                  <span className="tabular-nums text-port-accent">{line.ms === null ? '' : `+${line.ms}ms`}</span>
-                  {' '}
-                  <span className="uppercase">{line.source === 'server' ? 'srv' : 'app'}</span>
-                  {' '}
-                  {line.label}
-                </p>
-              ) : (
-                <div key={i} className={turn.role === 'user' ? 'opacity-80' : ''}>
-                  <span
-                    className={`mr-2 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                      turn.role === 'user'
-                        ? 'bg-port-accent-2/15 text-port-accent-2-text'
-                        : 'bg-port-accent/15 text-port-accent-text'
-                    }`}
-                  >
-                    {turn.role === 'user' ? 'You' : 'Agent'}
-                  </span>
-                  <VoiceTurnContent turn={turn} />
-                </div>
-              )))}
-            </div>
-            {interimTranscript && (
-              <p aria-hidden="true" className="mt-2 font-mono text-xs italic opacity-70">
-                <span className="mr-2 rounded bg-port-accent-2/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-port-accent-2-text">
-                  You…
-                </span>
-                {interimTranscript}
-              </p>
-            )}
-          </div>
-
-        </section>
+        {log}
       </div>
     </section>
   );

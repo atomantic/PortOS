@@ -7,8 +7,6 @@ import {
   getCosPendingAgentFeedback,
   getCosCompletedAgents,
   getCosLearningDurations,
-  killCosAgent,
-  pauseCosAgent,
   deleteCosAgent,
   hydrateCosAgentDescription,
   resumeCosAgent,
@@ -19,6 +17,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import AgentCard from './AgentCard';
 import ResumeAgentModal from './ResumeAgentModal';
 import RelaunchAgentModal from './RelaunchAgentModal';
+import useAgentRunControls from '../useAgentRunControls';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 import useMounted from '../../../hooks/useMounted';
 import { usePagedCollection } from '../../../hooks/usePagedCollection';
@@ -117,19 +116,7 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
     return () => { active = false; };
   }, []);
 
-  const handleKill = async (agentId) => {
-    const result = await killCosAgent(agentId, { silent: true }).catch(err => { toast.error(err.message); return null; });
-    if (!result) return;
-    toast.success('Agent force killed');
-    refresh();
-  };
-
-  const handlePause = async (agentId) => {
-    const result = await pauseCosAgent(agentId, 'Paused from CoS agent list', { silent: true }).catch(err => { toast.error(err.message); return null; });
-    if (!result) return;
-    toast.success('Agent paused');
-    refresh();
-  };
+  const { kill: handleKill, pause: handlePause } = useAgentRunControls(refresh);
 
   const handleDelete = useCallback(async (agentId) => {
     const result = await deleteCosAgent(agentId, { silent: true }).catch(err => { toast.error(err.message); return null; });

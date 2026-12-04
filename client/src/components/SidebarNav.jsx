@@ -35,7 +35,7 @@ import VoiceToggleButton from './voice/VoiceToggleButton';
 const SECTION_PRESENTATION = {
   Brain: { icon: Brain, defaultTo: '/brain/inbox' },
   Calendar: { icon: CalendarDays, defaultTo: '/calendar/agenda' },
-  'Chief of Staff': { icon: Crown, defaultTo: '/cos/tasks' },
+  'Chief of Staff': { icon: Crown, defaultTo: '/cos/dashboard' },
   Comms: { icon: MessagesSquare, defaultTo: '/messages/inbox' },
   Create: { icon: Sparkles, defaultTo: '/media' },
   'Dev Tools': { icon: Terminal },

@@ -13,7 +13,8 @@ import {
   ChartGantt,
   Play,
   ScrollText,
-  MessageCircle
+  MessageCircle,
+  Gauge
 } from '../icons';
 import { isProviderReviewer, normalizeReviewerSlug, REVIEWER_VALUES } from '../../lib/reviewerPins';
 import { AVATAR_STYLE_LABELS } from '../../lib/avatarStyles';
@@ -27,6 +28,7 @@ import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.
 // Icon per tab id. The manifest (`tabGroup: 'cos'`) owns id/label/order — this
 // file owns only how each tab looks. Throws at import time on drift.
 const TAB_PRESENTATION = {
+  dashboard: { icon: Gauge },
   briefing: { icon: Newspaper },
   tasks: { icon: FileText },
   agents: { icon: Cpu },

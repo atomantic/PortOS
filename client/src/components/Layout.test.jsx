@@ -180,12 +180,12 @@ describe('Layout — manifest-derived sidebar structure', () => {
     await renderLayout();
 
     const cos = screen.getByRole('link', { name: /^Chief of Staff/ });
-    expect(cos).toHaveAttribute('href', '/cos/tasks');
+    expect(cos).toHaveAttribute('href', '/cos/dashboard');
     expect(fireEvent.click(cos, { metaKey: true })).toBe(true);
     expect(screen.getByTestId('current-path')).toHaveTextContent('/brain/inbox');
     expect(cos).toHaveTextContent(/^Chief of Staff$/);
     fireEvent.click(cos);
-    expect(screen.getByTestId('current-path')).toHaveTextContent('/cos/tasks');
+    expect(screen.getByTestId('current-path')).toHaveTextContent('/cos/dashboard');
   });
 
 

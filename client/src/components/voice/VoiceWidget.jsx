@@ -81,7 +81,7 @@ const warnIfQuiet = (peak) => {
 // its `voice:config:changed` subscription and hands the result down as
 // `config`. `claimHeld` returns, once, what happened while this chunk was
 // still loading: `{ start, dictation }`.
-export default function VoiceWidget({ config, claimHeld, consoleHost }) {
+export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLayout = 'page' }) {
   // Read at capture start so a settings change applies to the next turn without rebinding the mic.
   const vadRef = useRef(config.vad);
   vadRef.current = config.vad;
@@ -786,6 +786,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost }) {
     return createPortal(
       <VoiceCallConsole
         {...sharedSurfaceProps}
+        layout={consoleLayout}
         agentDefaults={{ personality: globalPersonality }}
       />,
       consoleHost,

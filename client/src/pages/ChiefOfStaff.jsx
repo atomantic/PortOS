@@ -19,6 +19,9 @@ import CosAgentPanel, { CosStatusPlaceholder } from '../components/cos/CosAgentP
 import CosStatsCards from '../components/cos/CosStatsCards';
 import useCosPageData from '../components/cos/useCosPageData';
 
+// The landing view: every panel reuses the tabs' own cards and the page's
+// shared snapshot, so it adds layout rather than another data owner.
+const DashboardTab = lazy(() => import('../components/cos/tabs/DashboardTab'));
 const AgentsTab = lazy(() => import('../components/cos/tabs/AgentsTab'));
 
 // Task editing is not needed to view agents, so keep its forms and drag/drop
@@ -70,7 +73,7 @@ export default function ChiefOfStaff() {
   const [searchParams] = useSearchParams();
   const selectedTask = searchParams.get('task') || undefined;
   const navigate = useNavigate();
-  const routeTab = useValidTab(TABS, 'tasks');
+  const routeTab = useValidTab(TABS, 'dashboard');
   const requestedView = TABS.find(({ to }) => to === pathname.replace(/\/$/, ''))?.id;
   const activeTab = parentByView.get(requestedView) === routeTab ? requestedView : routeTab;
   const primaryTab = parentByView.get(activeTab) || activeTab;
@@ -110,7 +113,7 @@ export default function ChiefOfStaff() {
   // when the param failed validation and fell back.
   useEffect(() => {
     if (tab && tab !== routeTab) {
-      navigate('/cos/tasks', { replace: true });
+      navigate('/cos/dashboard', { replace: true });
     }
   }, [tab, routeTab, navigate]);
 
@@ -198,7 +201,7 @@ export default function ChiefOfStaff() {
           role="tabpanel"
           id={`tabpanel-${primaryTab}`}
           aria-labelledby={`tab-${primaryTab}`}
-          className={activeTab === 'mind' ? 'flex min-h-0 flex-col xl:flex-1' : undefined}
+          className={activeTab === 'mind' ? 'flex min-h-0 flex-col xl:flex-1' : activeTab === 'dashboard' ? 'flex flex-1 flex-col' : undefined}
         >
           {localViews.length > 0 && (
             <nav aria-label={`${primaryView.label} views`} className="mb-3 flex flex-wrap gap-2">
@@ -215,6 +218,11 @@ export default function ChiefOfStaff() {
                 </Link>
               ))}
             </nav>
+          )}
+          {activeTab === 'dashboard' && (
+            <Suspense fallback={<TabLoadFallback label="dashboard" />}>
+              <DashboardTab cos={cos} />
+            </Suspense>
           )}
           {activeTab === 'briefing' && (
             <Suspense fallback={<TabLoadFallback label="briefing" />}>

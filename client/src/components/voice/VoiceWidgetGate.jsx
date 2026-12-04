@@ -35,7 +35,29 @@ const DISABLED_CONFIG = {
 const VoiceEnabledContext = createContext(false);
 const VoiceConsoleContext = createContext(null);
 
-export const useVoiceConsole = () => useContext(VoiceConsoleContext);
+/**
+ * A ref callback that hosts the call console inside the element it is attached
+ * to. `layout` is `page` (the Voice Call station: handset beside station
+ * settings and the log) or `dock` (handset over the log, for a page that shows
+ * the call beside other work). One host at a time: detaching clears the host
+ * only if it is still this element, so a page that mounts its own host in the
+ * same commit keeps it.
+ */
+export const useVoiceConsole = (layout = 'page') => {
+  const setHost = useContext(VoiceConsoleContext);
+  const elementRef = useRef(null);
+  return useCallback((element) => {
+    if (!setHost) return;
+    if (element) {
+      elementRef.current = element;
+      setHost({ element, layout });
+      return;
+    }
+    const detached = elementRef.current;
+    elementRef.current = null;
+    setHost((current) => (current?.element === detached ? null : current));
+  }, [setHost, layout]);
+};
 
 /** Whether voice mode is on. False until the gate's config read answers. */
 export const useVoiceEnabled = () => useContext(VoiceEnabledContext);
@@ -233,7 +255,7 @@ export default function VoiceWidgetGate({ children }) {
       <VoiceConsoleContext.Provider value={setConsoleHost}>
         {children}
       </VoiceConsoleContext.Provider>
-      {Widget && <Widget config={config} claimHeld={claimHeld} consoleHost={consoleHost} />}
+      {Widget && <Widget config={config} claimHeld={claimHeld} consoleHost={consoleHost?.element ?? null} consoleLayout={consoleHost?.layout} />}
     </VoiceEnabledContext.Provider>
   );
 }

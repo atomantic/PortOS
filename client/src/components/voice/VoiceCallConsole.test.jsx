@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   startRealtimeCall: vi.fn(),
   socketHandlers: new Map(),
   socketEmit: vi.fn(),
+  handsetProps: null,
 }));
 
 vi.mock('../../services/socket', () => ({
@@ -39,7 +40,10 @@ vi.mock('../../hooks/useVoiceLlmResidency', () => ({
   default: () => null,
 }));
 vi.mock('./SatPhoneHandset', () => ({
-  default: () => <div data-testid="satphone-handset" />,
+  default: (props) => {
+    mocks.handsetProps = props;
+    return <div data-testid="satphone-handset" />;
+  },
 }));
 vi.mock('./AvatarRuntimeSettings', () => ({
   default: () => <div data-testid="avatar-runtime-settings" />,
@@ -133,5 +137,28 @@ describe('VoiceCallConsole', () => {
     fireEvent.click(toggle);
     expect(mocks.socketEmit).toHaveBeenLastCalledWith('voice:debug:timing', { enabled: false });
     expect(log).not.toHaveTextContent('stt.done');
+  });
+
+  it('docks the handset over the log without the station settings, which stay on the Voice Call page', () => {
+    renderConsole({ layout: 'dock', history: [{ role: 'agent', text: 'Queue is clear.', at: 1 }] });
+
+    expect(screen.getByRole('region', { name: 'PortOS call console' })).toBeInTheDocument();
+    expect(screen.getByTestId('satphone-handset')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Station settings' })).toBeNull();
+    expect(screen.queryByTestId('avatar-runtime-settings')).toBeNull();
+    // The handset's brain and channel-tune shortcuts open station panels, so a
+    // docked handset offers neither rather than a control that does nothing.
+    expect(mocks.handsetProps.onOpenBrain).toBeUndefined();
+    expect(mocks.handsetProps.onTuneChannel).toBeUndefined();
+    expect(mocks.handsetProps.brainExpanded).toBe(false);
+    expect(screen.getByRole('log', { name: 'Transmission log' })).toHaveTextContent('Queue is clear.');
+  });
+
+  it('keeps the station settings beside the handset on the page layout', () => {
+    renderConsole();
+
+    expect(screen.getByRole('group', { name: 'Station settings' })).toBeInTheDocument();
+    expect(typeof mocks.handsetProps.onOpenBrain).toBe('function');
+    expect(typeof mocks.handsetProps.onTuneChannel).toBe('function');
   });
 });
