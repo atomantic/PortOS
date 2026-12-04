@@ -738,6 +738,10 @@ export async function evaluateTasks(options) {
 
   // Unblock tasks whose orphan-retry cooldown has expired
   await unblockExpiredCooldowns(userTaskData, cosTaskData);
+  // A pinned user claim is moot once its issue closes, however it was shipped.
+  const { settleClosedBlockedUserClaims } = await import('./cosBlockedImprovementTasks.js');
+  await settleClosedBlockedUserClaims(userTaskData).catch(err =>
+    emitLog('warn', `Blocked user claim settlement deferred: ${err.message}`));
 
   // Count running agents and available slots (global + per-project)
   const runningAgentEntries = Object.values(state.agents).filter(a => a.status === 'running');
