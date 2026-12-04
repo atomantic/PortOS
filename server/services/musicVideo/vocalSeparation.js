@@ -19,18 +19,16 @@
  */
 
 import { walkTree } from '../../lib/walkTree.js';
-import { randomUUID } from 'crypto';
 import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { isAppleSilicon } from '../../lib/platform.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { shortId } from '../../lib/fileUtils.js';
-import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay } from '../../lib/sseUtils.js';
 import { runStreamingCommand } from '../../lib/streamingSpawn.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { ensureDemucsRuntime } from './demucsRuntime.js';
+import { createProjectJobRunner } from './projectJobRunner.js';
 import { getProject } from './projects.js';
 
 const SEPARATE_TIMEOUT_MS = 60 * 60 * 1000;
@@ -83,25 +81,20 @@ function createDemucsProgress(passes = DEMUCS_PASSES) {
 const audioSourceKey = (project) => `${project?.trackId ?? ''}\u0000${project?.uploadedAudioFilename ?? ''}`;
 const stemName = (project) => `${String(project?.name || 'music-video').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'music-video'}-vocals.wav`;
 
-// jobId -> job; projectId -> running jobId
-const separationJobs = new Map();
 const activeByProject = trackedRenderMap('vocal-separation', { noun: 'vocal separation', link: (projectId) => `/music-video/${encodeURIComponent(projectId)}` });
+const runner = createProjectJobRunner({
+  label: 'Vocal separation',
+  onBusy: 'reuse',
+  active: activeByProject,
+  onError: (err, job) => console.error(`❌ Vocal separation ${shortId(job.id)} failed: ${err?.message || err}`),
+});
 
-export const attachVocalSeparationSseClient = (jobId, res) => attachSse(separationJobs, jobId, res);
+export const attachVocalSeparationSseClient = runner.attachClient;
 
 /** The project's running separation job id, or null. */
-export function getActiveVocalSeparationJobId(projectId) {
-  const jobId = activeByProject.get(projectId);
-  return jobId && separationJobs.get(jobId) && !separationJobs.get(jobId).settled ? jobId : null;
-}
+export const getActiveVocalSeparationJobId = runner.activeJobId;
 
-export function cancelVocalSeparation(jobId) {
-  const job = separationJobs.get(jobId);
-  if (!job) return false;
-  if (job.settled) return CANCEL_ALREADY_TERMINAL;
-  job.abort.abort(canceledRun());
-  return true;
-}
+export const cancelVocalSeparation = runner.cancel;
 
 const canceledRun = () => Object.assign(new Error('cancelled'), { canceled: true });
 
@@ -121,29 +114,19 @@ export async function startVocalSeparation(projectId, { deps = {}, onProgress = 
   };
   const project = await d.getProject(projectId);
   if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
-  const running = activeByProject.get(projectId);
-  if (running && separationJobs.get(running) && !separationJobs.get(running).settled) {
-    return { jobId: running, reused: true };
-  }
+  const running = getActiveVocalSeparationJobId(projectId);
+  if (running) return { jobId: running, reused: true };
   const audioPath = await d.resolveMaster(project);
-  // Source resolution yields; an alignment and a standalone click may race.
-  const raced = getActiveVocalSeparationJobId(projectId);
-  if (raced) return { jobId: raced, reused: true };
-  const jobId = randomUUID();
-  const job = { id: jobId, clients: [], settled: false, abort: new AbortController(), observers: new Set(onProgress ? [onProgress] : []) };
-  separationJobs.set(jobId, job);
-  activeByProject.set(projectId, jobId);
-  console.log(`🎙️ Vocal separation ${shortId(jobId)} started for ${projectId}`);
-
-  job.completion = (async () => {
+  // Source resolution yields; an alignment and a standalone click may race, and the runner reuses the winner.
+  return runner.start(projectId, async ({ jobId, signal, job, broadcast }) => {
+    console.log(`🎙️ Vocal separation ${shortId(jobId)} started for ${projectId}`);
     let outDir = null;
     const progress = (frame) => {
-      broadcastSse(job, { type: 'progress', ...frame });
+      broadcast({ type: 'progress', ...frame });
       for (const observer of job.observers) {
         try { observer(frame); } catch (err) { console.error(`❌ Vocal separation progress observer failed: ${err.message}`); }
       }
     };
-    const { signal } = job.abort;
     const checkCancel = () => { if (signal.aborted || isCancelled?.()) throw canceledRun(); };
     try {
       progress({ stage: 'preparing' });
@@ -191,33 +174,17 @@ export async function startVocalSeparation(projectId, { deps = {}, onProgress = 
       progress({ stage: 'attaching', percent: 100 });
       const updated = await d.attachVocalStem(projectId, { tempPath: vocals, originalName: stemName(project), sourcePath: audioPath });
       console.log(`✅ Vocal separation ${shortId(jobId)} attached ${updated?.vocalStemFilename} to ${projectId}`);
-      broadcastSse(job, { type: 'complete', project: updated });
       return { project: updated };
-    } catch (err) {
-      if (err?.canceled || err?.name === 'AbortError' || signal.aborted) {
-        console.log(`🛑 Vocal separation ${shortId(jobId)} cancelled`);
-        broadcastSse(job, { type: 'canceled' });
-        return { error: canceledRun() };
-      } else {
-        console.error(`❌ Vocal separation ${shortId(jobId)} failed: ${err?.message || err}`);
-        broadcastSse(job, { type: 'error', error: err?.message || String(err), ...(err?.code ? { code: err.code } : {}) });
-      }
-      return { error: err };
     } finally {
-      job.settled = true;
-      if (activeByProject.get(projectId) === jobId) activeByProject.delete(projectId);
       if (outDir) await rm(outDir, { recursive: true, force: true }).catch(() => {});
-      closeJobAfterDelay(separationJobs, jobId);
     }
-  })();
-
-  return { jobId };
+  }, { fields: { observers: new Set(onProgress ? [onProgress] : []) } });
 }
 
 /** Await the existing separation job; consent is checked by the alignment caller. */
 export async function separateProjectVocals(projectId, { onProgress = () => {}, isCancelled = () => false, deps } = {}) {
   const { jobId, reused } = await startVocalSeparation(projectId, { onProgress, isCancelled, deps });
-  const job = separationJobs.get(jobId);
+  const job = runner.jobs.get(jobId);
   if (reused) job.observers.add(onProgress);
   let cancelTimer;
   try {
@@ -231,8 +198,8 @@ export async function separateProjectVocals(projectId, { onProgress = () => {}, 
         }, 1000);
       }),
     ]);
-    if (result.error) throw result.error;
-    return result.project;
+    if (result.error) throw result.canceled ? canceledRun() : result.error;
+    return result.value.project;
   } finally {
     clearInterval(cancelTimer);
     job.observers.delete(onProgress);
