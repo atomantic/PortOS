@@ -1,5 +1,6 @@
 /**
- * Zod schemas for the PATCH /api/settings slices: media generation, render defaults, local LLM, auto-update, series autopilot and music.
+ * Zod schemas for the settings slices: media generation, render defaults, local LLM, auto-update, series autopilot, music and the plain top-level settings.
+ * The slice tables that assemble them for the two write primitives live in settingsSlices.js.
  *
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */

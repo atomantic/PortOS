@@ -187,11 +187,11 @@ const derivedSlicePartialSchemas = Object.fromEntries(
 
 export const settingsSlicePartialSchemas = Object.freeze({ ...derivedSlicePartialSchemas, ...explicitSlicePartialSchemas });
 
-/** Whether `key` is a top-level settings key some validator table owns — the PUT refuses any other. */
 const KNOWN_SETTINGS_ROOTS = new Set([
   ...SETTINGS_SLICE_VALIDATORS.map(([path]) => path.split('.')[0]),
   ...Object.keys(settingsSlicePartialSchemas).map((path) => path.split('.')[0]),
 ]);
+/** Whether `key` is a top-level settings key some validator table owns — the PUT refuses any other. */
 export const isKnownSettingsRoot = (key) => KNOWN_SETTINGS_ROOTS.has(key);
 
 
