@@ -9,6 +9,37 @@ Manage servers in **Models → Runtimes** and enable presets in **AI Providers**
 | NVIDIA H200 or Blackwell, Linux or WSL2 | [SGLang](#sglang-on-hopper-or-blackwell) | `http://127.0.0.1:18021/v1` |
 | Hardware supported by llama.cpp | [llama-server](#speculative-decoding-in-llama-server) with compatible base and draft GGUFs | Use the configured runtime port |
 
+## Pick a model by job
+
+| Job | Start with | Why |
+| --- | --- | --- |
+| Repository work on a supported Apple Silicon Mac | **Inkling 2 Mini via Splash + Claude Code** | PortOS's managed coding setup. Ollama's native MLX build or MTPLX are alternatives; the Splash endpoint serves text, not vision. |
+| Voice Call brain | **Gemma 4 26B via Ollama** | PortOS's local Voice tool-and-chat test passed 24 of 24 cases over two runs. This is the language model, not the Piper voice or a realtime speech-to-speech model. |
+| Everyday chat and light image analysis on tighter memory | **Gemma 4 E4B** | Smaller than the 26B voice pick. Use Qwen2.5 7B Instruct for the existing CPU-only Persistent Mind setup. |
+| Compact structured output | **Granite 4.2 8B** | A distinct reason to keep another small model: constrained output and document-grounded work. |
+| OCR and translation | **GLM-OCR** / **TranslateGemma 4B** | Use a specialist for extraction or translation rather than installing another large general model. |
+
+The recommended catalog is for new installs, not an inventory. Retiring a
+suggestion does not remove downloaded models or switch saved providers, and
+older cross-backend IDs remain recognized.
+
+### Qwen4 35B-A3B: benchmark before switching
+
+[Unsloth's Qwen4 guide](https://unsloth.ai/docs/models/qwen4) documents text-only MLX and a llama.cpp route that requires
+[Qwen4 support from #33626](https://github.com/ggml-org/llama.cpp/pull/33626). The [GGUF weights](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF)
+are split: one file has the model plus the MTP head and another has the Engram
+lookup table. A runtime needs to load both; vision also needs a projector.
+The 1M native context is not a practical default on every machine.
+
+Start a controlled trial with 32K context on a high-memory Mac; on a 24 GiB
+GPU start with Unsloth's suggested `UD-IQ4_XS` and leave room for runtime
+buffers and KV cache (offload the Engram table if needed). Compare against
+Inkling/Splash on the same repository tasks with the same harness, context,
+and tool permissions. Measure passing patches, tool round-trip reliability,
+wall-clock time and peak memory rather than decode speed alone. Validate
+the exact split build and backend before offering a one-click install in
+the PortOS Ollama or LM Studio catalog.
+
 ## MTPLX on Apple Silicon
 
 1. On **Models → Runtimes → Local Runtime Servers**, install MTPLX. PortOS uses its private environment under `data/tools/mtplx`.
