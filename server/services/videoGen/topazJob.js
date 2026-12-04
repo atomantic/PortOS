@@ -24,6 +24,13 @@ import { ServerError } from '../../lib/errorHandler.js';
 
 const safeError = message => Object.assign(new Error(message), { safeTopaz: true });
 const TOPAZ_TRANSFER_TIMEOUT_MS = 10 * 60 * 1000;
+const TOPAZ_POLL_INTERVAL_MS = 5000;
+const TOPAZ_DEFAULT_RENDER_TIMEOUT_MS = 30 * 60 * 1000;
+const TOPAZ_CANCEL_TIMEOUT_MS = 2 * 60 * 1000;
+const resolveTopazRenderTimeoutMs = () => {
+  const n = Number(process.env.TOPAZ_RENDER_TIMEOUT_MS);
+  return Number.isFinite(n) && n > 0 ? n : TOPAZ_DEFAULT_RENDER_TIMEOUT_MS;
+};
 const active = new Map();
 const admitting = new Set();
 const safeSignedUrl = value => {
@@ -165,7 +172,13 @@ async function uploadParts(urls, path, size, signal, jobId) {
 const TOPAZ_MAX_STATUS_RETRIES = 2;
 const isTransientStatusError = error => error?.code === 'TOPAZ_UNAVAILABLE'
   || (error?.code === 'TOPAZ_REQUEST_FAILED' && (error.upstreamStatus === 429 || error.upstreamStatus >= 500));
-const wait = () => new Promise(resolve => setTimeout(resolve, 5000));
+// Wakes early when `signal` aborts so local cancellation does not sit through the poll sleep.
+const wait = (ms, signal) => new Promise(resolve => {
+  if (signal?.aborted) { resolve(); return; }
+  const done = () => { clearTimeout(timer); signal?.removeEventListener('abort', done); resolve(); };
+  const timer = setTimeout(done, ms);
+  signal?.addEventListener('abort', done, { once: true });
+});
 const positiveInteger = value => Number.isSafeInteger(value) && value > 0;
 const positiveNumber = value => Number.isFinite(value) && value > 0;
 const isSha256 = value => /^[a-f0-9]{64}$/.test(value || '');
@@ -352,10 +365,25 @@ export async function runVideoUpscale(params) {
       await receipt(jobId, 'processing');
       phase = 'processing';
     }
+    const renderTimeoutMs = resolveTopazRenderTimeoutMs();
+    const renderDeadline = Date.now() + renderTimeoutMs;
+    let cancelDeadline = null;
     let statusFailures = 0;
+    const pollWait = () => {
+      if (entry.cancelRequested && cancelDeadline === null) return null;
+      const activeDeadline = entry.cancelRequested ? cancelDeadline : renderDeadline;
+      const remaining = activeDeadline - Date.now();
+      if (remaining <= 0) return null;
+      // Do not pass the already-aborted signal once canceling, or the cancel-poll loop will busy-spin.
+      return wait(Math.min(TOPAZ_POLL_INTERVAL_MS, remaining), entry.cancelRequested ? null : entry.abort.signal);
+    };
     for (;;) {
       if (entry.cancelRequested) {
+        cancelDeadline ??= Date.now() + TOPAZ_CANCEL_TIMEOUT_MS;
+        if (Date.now() >= cancelDeadline) throw safeError(`Topaz cancellation timed out after ${Math.round(TOPAZ_CANCEL_TIMEOUT_MS / 1000)}s.`);
         await topazRequest(`/video/${requestId}`, { method: 'DELETE', key }).catch(() => null);
+      } else if (Date.now() >= renderDeadline) {
+        throw safeError(`Topaz processing timed out after ${Math.round(renderTimeoutMs / 1000)}s.`);
       }
       try {
         status = await topazRequest(`/video/${requestId}/status`, { key });
@@ -364,7 +392,7 @@ export async function runVideoUpscale(params) {
         if (entry.cancelRequested || !isTransientStatusError(error) || ++statusFailures > TOPAZ_MAX_STATUS_RETRIES) throw error;
         videoGenEvents.emit('activity', { generationId: jobId });
         videoGenEvents.emit('progress', { generationId: jobId, progress: 0, message: 'Topaz: status check failed, retrying' });
-        await wait();
+        await pollWait();
         continue;
       }
       if (status.status === 'canceled') { confirmedCancel = true; providerTerminal = true; throw safeError('Topaz confirmed cancellation.'); }
@@ -375,7 +403,7 @@ export async function runVideoUpscale(params) {
       if (!['accepted', 'initializing', 'preprocessing', 'processing', 'postprocessing', 'canceling'].includes(status.status)) throw safeError('Topaz returned an unknown request state.');
       videoGenEvents.emit('activity', { generationId: jobId });
       videoGenEvents.emit('progress', { generationId: jobId, progress: Number.isFinite(status.progress) ? Math.max(0, Math.min(1, status.progress / 100)) : 0, message: `Topaz: ${status.status}` });
-      await wait();
+      await pollWait();
     }
     await transfer(status.download?.url, { signal: entry.abort.signal }, async (response, signal) => {
       await pipeline(Readable.fromWeb(response.body), activityStream(jobId), createWriteStream(downloadPath), { signal });
