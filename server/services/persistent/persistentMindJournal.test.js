@@ -78,6 +78,48 @@ describe('journal extraction refuses what it cannot ground', () => {
     expect(stored[0]).toMatchObject({ status: 'active', source: { sequences: [12] } });
   });
 
+  it('costs only the offending operation when a statement is too long or a sequence is mistyped', async () => {
+    const ok = (n) => ({ op: 'append', kind: 'decision', statement: `Decision number ${n}.`, sourceSequences: [12] });
+    const { extract } = answering(JSON.stringify({
+      operations: [ok(1), ok(2), ok(3), ok(4), { op: 'append', kind: 'risk', statement: 'x'.repeat(401), sourceSequences: [12] }],
+    }), JSON.stringify({
+      operations: [ok(5), { op: 'append', kind: 'risk', statement: 'String sequence.', sourceSequences: ['12'] }],
+    }));
+    const first = await extractPersistentMindJournal({ mindId: MIND, events: [event(12, 'Hi.')], range: RANGE, extract });
+    expect(first).toMatchObject({ ok: true });
+    expect(first.applied).toHaveLength(4);
+    expect(first.rejected).toEqual([{ index: 4, op: 'append', reason: 'statement-too-long' }]);
+    const second = await extractPersistentMindJournal({ mindId: MIND, events: [event(12, 'Hi.')], range: RANGE, extract });
+    expect(second.applied).toHaveLength(1);
+    expect(second.rejected).toEqual([{ index: 1, op: 'append', reason: 'invalid-source-sequence' }]);
+    expect(await readPersistentMindJournal(MIND)).toHaveLength(5);
+  });
+
+  it('rejects a blank statement or an over-long targetId alone', async () => {
+    const { extract } = answering(JSON.stringify({ operations: [
+      { op: 'append', kind: 'decision', statement: 'Keep me.', sourceSequences: [12] },
+      { op: 'append', kind: 'decision', statement: '   ', sourceSequences: [12] },
+      { op: 'resolve', targetId: 't'.repeat(200), sourceSequences: [12] },
+    ] }));
+    const result = await extractPersistentMindJournal({ mindId: MIND, events: [event(12, 'Hi.')], range: RANGE, extract });
+    expect(result.applied).toHaveLength(1);
+    expect(result.rejected).toEqual([
+      { index: 1, op: 'append', reason: 'statement-empty' },
+      { index: 2, op: 'resolve', reason: 'unknown-target' },
+    ]);
+  });
+
+  it('still fails the whole parse on an unknown key or op', async () => {
+    for (const bad of [
+      { op: 'append', kind: 'decision', statement: 'A.', sourceSequences: [12], extra: 1 },
+      { op: 'delete', targetId: 'x', sourceSequences: [12] },
+    ]) {
+      const { extract } = answering(JSON.stringify({ operations: [bad] }), JSON.stringify({ operations: [bad] }));
+      const result = await extractPersistentMindJournal({ mindId: MIND, events: [event(12, 'Hi.')], range: RANGE, extract });
+      expect(result).toMatchObject({ attempted: true, ok: false });
+    }
+  });
+
   it('writes nothing at all when the batch is empty', async () => {
     const { extract } = answering(JSON.stringify({ operations: [] }));
     await extractPersistentMindJournal({ mindId: MIND, events: [event(11, 'Morning.')], range: RANGE, extract });

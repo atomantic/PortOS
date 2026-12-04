@@ -447,6 +447,7 @@ export async function preparePersistentMindContext({
           isCallDenial: isPersistentMindCallDenial,
         });
         if (extraction.attempted) journal = await readPersistentMindJournal(mindId);
+        if (extraction.rejected?.length) console.log(`⚠️ Persistent mind journal rejected ${extraction.rejected.length} operation(s): ${extraction.rejected.map((r) => `#${r.index} ${r.op} ${r.reason}`).join(', ')}`);
         if (extraction.error) console.error(`❌ Persistent mind journal extraction failed: ${extraction.error}`);
       }
       if (!coverageGap && typeof summarize === 'function' && (forceSummary || !alreadyAttempted)) {
