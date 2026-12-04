@@ -37,6 +37,7 @@ import {
 } from '../../lib/imageGenBackends';
 import useLocalImageRuntime from '../../hooks/useLocalImageRuntime';
 import { resolveCleanersFromConfig } from '../../lib/imageCleaners';
+import { resolveDefaultImageMode } from '../../../../server/lib/imageGenCapabilities.js';
 import ImageGenBackendSections from './ImageGenBackendSections';
 import ImageGenProviderSections, { PARALLEL_FALLBACK, clampParallel } from './ImageGenProviderSections';
 import ImageGenServiceSections from './ImageGenServiceSections';
@@ -177,7 +178,7 @@ const mediaFormFromSettings = (s) => {
     [IMAGE_GEN_MODE.HIGGSFIELD, hf], [IMAGE_GEN_MODE.GOOGLE, vx], [IMAGE_GEN_MODE.GEMINI, gw],
   ].map(([m, config]) => [m, resolveCleanersFromConfig(config, m)]));
   const values = {
-    mode: ig.mode || IMAGE_GEN_MODE.EXTERNAL,
+    mode: resolveDefaultImageMode({ imageGen: ig }),
     sdapiUrl: normalizeUrl(ig.external?.sdapiUrl || ig.sdapiUrl),
     pythonPath: ig.local?.pythonPath || '',
     localModelId: ig.local?.modelId || '',
