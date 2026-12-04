@@ -12,7 +12,7 @@ import { emptyQuerySchema, voiceEngineQuerySchema } from '../lib/queryValidation
 
 import { Router } from '../lib/http/index.js';
 import voiceAvatarRoutes from './voiceAvatar.js';
-import { TTS_ENGINE_CONFIG_KEYS } from '../lib/voiceEngines.js';
+import { voiceConfigChangedPayload } from '../lib/voiceClientConfig.js';
 import {
   voicePiperFetchBodySchema,
   facetimeActionSchema,
@@ -104,20 +104,7 @@ router.put('/config', asyncHandler(async (req, res) => {
   if (next.enabled && next.tts?.retiredEngine && !reconciliation?.skipped && !reconciliation?.error && !reconciliation?.setupRequired) {
     next = await updateVoiceConfig({ tts: { retiredEngine: null } });
   }
-  emitToOperatorsOn(req.app.get('io'), 'voice:config:changed', {
-    enabled: next.enabled,
-    sttEngine: next.stt?.engine,
-    sttLanguage: next.stt?.language,
-    ttsEngine: next.tts?.engine,
-    ttsVoice: next.tts?.[TTS_ENGINE_CONFIG_KEYS[next.tts?.engine] ?? next.tts?.engine]?.voice,
-    ttsRate: next.tts?.rate,
-    hotkey: next.hotkey,
-    vad: { endOfSpeechMs: next.vad?.endOfSpeechMs, minUtteranceMs: next.vad?.minUtteranceMs },
-    fastPath: next.llm?.fastPath || null,
-    personality: next.llm?.usePersonality === false ? null : (next.llm?.personality || null),
-    llmProvider: next.llm?.provider,
-    llmModel: next.llm?.model,
-  });
+  emitToOperatorsOn(req.app.get('io'), 'voice:config:changed', voiceConfigChangedPayload(next));
   res.json({ config: next, reconciliation });
 }));
 

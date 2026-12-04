@@ -127,7 +127,7 @@ describe('runTurn — images shown to the voice agent', () => {
     expect(userMessage.content).toBe('thoughts?');
     expect(result.userContent).toBeUndefined();
     expect(h.chips.find((c) => c.status === 'error')).toMatchObject({ id: 'img_2', error: 'model offline' });
-    expect(h.chips.at(-1)).toEqual({ id: 'img_2', status: 'removed' });
+    expect(h.chips.at(-1)).toEqual({ id: 'img_2', status: 'removed', turnId: expect.any(String) });
   });
 
   it('re-sends an unchanged screen when its earlier frame was removed before a turn', async () => {

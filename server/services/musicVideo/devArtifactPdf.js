@@ -14,7 +14,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { PREVIEW_PAGE_CSP } from '../../lib/generatedPreviewSandbox.js';
+import { PREVIEW_PAGE_CSP, previewIsolationPlan } from '../../lib/generatedPreviewSandbox.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { resolveDevArtifactDownload } from './devArtifactService.js';
 
@@ -57,6 +57,19 @@ const injectPrintStyle = `(() => {
     img.addEventListener('error', done, { once: true });
   })))).then(() => true);
 })()`;
+
+/**
+ * Whether this host can print: the export runs only in the OS-jailed preview
+ * browser, so a host without Seatbelt or bubblewrap (Windows) refuses every
+ * export. Resolves `{ available, reason }`; `reason` names the missing jail.
+ * Read from the host, never inferred from the visiting browser's OS.
+ */
+export async function devArtifactPdfAvailability() {
+  const { readPreviewIsolationSupport } = await import('../htmlComposition/ownedBrowser.js');
+  const plan = previewIsolationPlan({ ...(await readPreviewIsolationSupport()), executable: 'chrome', profileDir: 'profile', isolation: 'required' });
+  return plan.supported ? { available: true, reason: null }
+    : { available: false, reason: `PDF export runs in the sandboxed preview browser. ${plan.reason}` };
+}
 
 /** A download name from the artifact title: letters, digits, dashes; never empty. */
 export function devArtifactPdfFilename(artifact, version) {

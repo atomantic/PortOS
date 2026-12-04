@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { WandSparkles, Loader2, Activity, Mic, BadgeCheck, Play } from '../../icons';
 import useAsyncAction from '../../../hooks/useAsyncAction';
-import { listVoiceEngines, listVoiceProfiles, promoteVoicePreset, renderVoiceProfileBenchmark, createVoiceDesignCandidate, createClonedVoiceCandidate, promoteVoiceProfile, deleteVoiceProfile } from '../../../services/apiVoice';
+import { listVoiceProfiles, promoteVoicePreset, renderVoiceProfileBenchmark, createVoiceDesignCandidate, createClonedVoiceCandidate, promoteVoiceProfile, deleteVoiceProfile } from '../../../services/apiVoice';
 import { prepareProfilePlayback } from '../../../services/voiceProfileBenchmark';
 import VoiceFineTuningPanel from '../../voice/VoiceFineTuningPanel';
 import TabPills from '../../ui/TabPills';
@@ -23,7 +23,6 @@ export default function VoiceProfileSection({ universeId, entry, disabled }) {
   const [profiles, setProfiles] = useState([]);
   const [loading, setLoading] = useState(Boolean(universeId));
   const [loadError, setLoadError] = useState(null);
-  const [_engineCapability, setEngineCapability] = useState(null);
   const [activeTab, setActiveTab] = useDrawerTab(`voiceLab-${entry?.id}`, 'overview', VOICE_LAB_TAB_IDS);
 
   // Voice Design form state
@@ -78,21 +77,6 @@ export default function VoiceProfileSection({ universeId, entry, disabled }) {
       });
     return () => { cancelled = true; };
   }, [universeId, entry?.id]);
-
-  useEffect(() => {
-    if (!universeId) return undefined;
-    let cancelled = false;
-    listVoiceEngines({ silent: true })
-      .then((result) => {
-        if (cancelled) return;
-        const engine = entry?.voiceId?.split(':')[0] || 'qwen3-tts';
-        setEngineCapability((result?.engines || []).find((item) => item.id === engine) || null);
-      })
-      .catch(() => {
-        if (!cancelled) setEngineCapability(null);
-      });
-    return () => { cancelled = true; };
-  }, [universeId, entry?.voiceId]);
 
   const [promotePreset, promotingPreset] = useAsyncAction(async () => {
     loadGeneration.current += 1;

@@ -30,7 +30,6 @@ import {
   updateTool,
   getToolsList,
   getCredentialInventory,
-  saveCredential,
 } from '../../services/apiSystem.js';
 import {
   isLocalImageConfigured, imageGenReadiness, IMAGE_GEN_MODE, isPlausibleFalEndpointId, higgsfieldImageFamily, googleImageFamily, LOCAL_IMAGEGEN_DEFAULT_MODEL,
@@ -38,10 +37,10 @@ import {
 } from '../../lib/imageGenBackends';
 import useLocalImageRuntime from '../../hooks/useLocalImageRuntime';
 import { resolveCleanersFromConfig } from '../../lib/imageCleaners';
+import { resolveDefaultImageMode } from '../../../../server/lib/imageGenCapabilities.js';
 import ImageGenBackendSections from './ImageGenBackendSections';
 import ImageGenProviderSections, { PARALLEL_FALLBACK, clampParallel } from './ImageGenProviderSections';
 import ImageGenServiceSections from './ImageGenServiceSections';
-import { failureMessage } from '../messages/failureMessage';
 
 const SDAPI_TOOL_ID = 'sdapi';
 const CODEX_TOOL_ID = 'codex-imagegen';
@@ -179,7 +178,7 @@ const mediaFormFromSettings = (s) => {
     [IMAGE_GEN_MODE.HIGGSFIELD, hf], [IMAGE_GEN_MODE.GOOGLE, vx], [IMAGE_GEN_MODE.GEMINI, gw],
   ].map(([m, config]) => [m, resolveCleanersFromConfig(config, m)]));
   const values = {
-    mode: ig.mode || IMAGE_GEN_MODE.EXTERNAL,
+    mode: resolveDefaultImageMode({ imageGen: ig }),
     sdapiUrl: normalizeUrl(ig.external?.sdapiUrl || ig.sdapiUrl),
     pythonPath: ig.local?.pythonPath || '',
     localModelId: ig.local?.modelId || '',
@@ -392,17 +391,10 @@ export function ImageGenTab() {
   const [grokToolRegistered, setGrokToolRegistered] = useState(false);
   const [agyToolRegistered, setAgyToolRegistered] = useState(false);
 
-  // fal.ai / reactor.inc video keys (#6213/#6214) — write-only since #8997:
-  // the raw key never appears in a settings GET (privateKeyStore.js hydrates
-  // it server-side, but redactExternalTokens strips it back out). The client
-  // reads only presence + source from the shared credential inventory
-  // (GET /api/settings/credentials, same one CredentialsTab renders) and
-  // saves/clears through the write-only PUT /api/settings/credentials/:id
-  // setter — never through the slice PATCHes this tab otherwise uses.
+  // Hosted-provider keys (fal.ai, reactor.inc, Runway, Higgsfield, Google Cloud) are write-only
+  // and entered in Settings > Credentials (#21638). This tab reads only presence + source from
+  // the shared credential inventory (GET /api/settings/credentials) to show their status.
   const [credentialRows, setCredentialRows] = useState({ fal: null, reactor: null, runway: null, higgsfield: null, 'google-cloud': null });
-  // One busy flag for both keys since only one save/clear can be in flight
-  // from this panel at a time; the value names which button is spinning.
-  const [videoCredentialBusy, setVideoCredentialBusy] = useState(null);
 
   const refreshCredentialRows = useCallback(() => {
     getCredentialInventory({ silent: true })
@@ -420,31 +412,6 @@ export function ImageGenTab() {
   }, []);
 
   useEffect(() => { refreshCredentialRows(); }, [refreshCredentialRows]);
-
-  // Resolves true when the key was stored — the row clears its own input then.
-  const saveVideoCredential = async (id, value) => {
-    const trimmed = value.trim();
-    if (!trimmed) return false;
-    setVideoCredentialBusy(`${id}-saving`);
-    let failure = null;
-    const row = await saveCredential(id, trimmed, { silent: true }).catch((error) => { failure = error; return null; });
-    setVideoCredentialBusy(null);
-    // The server's message names why (e.g. a character that cannot go in a header).
-    if (!row) { toast.error(failure?.context?.details?.[0]?.message || 'Failed to save key'); return false; }
-    setCredentialRows((previous) => ({ ...previous, [id]: row }));
-    toast.success('Key saved privately.');
-    return true;
-  };
-
-  const clearVideoCredential = async (id) => {
-    setVideoCredentialBusy(`${id}-clearing`);
-    let failure = null;
-    const row = await saveCredential(id, '', { silent: true }).catch((err) => { failure = err; return null; });
-    setVideoCredentialBusy(null);
-    if (!row) { toast.error(failureMessage('Could not clear the saved key', failure)); return; }
-    setCredentialRows((previous) => ({ ...previous, [id]: row }));
-    toast.success('Saved key cleared. External credentials may still apply.');
-  };
 
   const { load } = form;
   useEffect(() => {
@@ -620,11 +587,10 @@ export function ImageGenTab() {
         <ImageGenBackendSections
           mediaTab={mediaTab}
           form={form}
-          credentials={{ rows: credentialRows, busy: videoCredentialBusy, save: saveVideoCredential, clear: clearVideoCredential }}
+          credentialRows={credentialRows}
         />
         <ImageGenProviderSections
           mediaTab={mediaTab}
-          setMediaTab={setMediaTab}
           form={form}
           parallelBounds={parallelBounds}
           runwayCredential={credentialRows.runway}

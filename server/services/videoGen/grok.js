@@ -10,9 +10,9 @@
  * source image (i2v from the gallery or an upload), step 1 is skipped and
  * `image_to_video` runs on it directly.
  *
- * Mirrors the imageGen/grok.js provider's lifecycle (scratch cleanup,
- * signature sniff, tree-kill on cancel — see that module's authority note)
- * and hands the harvested file to the shared
+ * Runs on the shared CLI media core (`lib/cliMediaJobRunner.js`: spawn,
+ * output tails, timeout, exit classification, tree-kill on cancel — see
+ * imageGen/grok.js for the authority note) and hands the harvested file to the shared
  * `finalizeGeneratedVideo` helper so streaming optimization, thumbnailing,
  * the history entry, and the completed events all match local renders.
  *
@@ -21,18 +21,15 @@
  * disabled/missing-binary up front; this module assumes it's enabled.
  */
 
-import { createCancelRegistry, createMediaJobPreparation } from '../../lib/mediaJobPreparation.js';
+import { cliExitFailure, createCliMediaJobRunner, harvestStagedFile } from '../../lib/cliMediaJobRunner.js';
 import { storyboardGuidanceMeta } from './storyboardGuidance.js';
-import { spawn } from '../../lib/childProcess.js';
-import { mkdir, open, stat } from 'fs/promises';
-import { basename, isAbsolute, join, resolve as pathResolve, sep } from 'path';
+import { mkdir, stat } from 'fs/promises';
+import { basename, join } from 'path';
 import { tmpdir } from 'os';
 import { randomUUID } from 'crypto';
 import { atomicWrite, ensureDir, PATHS, copyFileGuarded, unlinkGuarded, rmGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { attachSseClient as attachSse, closeJobAfterDelay, createJobFailureFinalizer } from '../../lib/sseUtils.js';
-import { killWithEscalation } from '../../lib/killWithEscalation.js';
-import { killProcessTree, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
+import { closeJobAfterDelay } from '../../lib/sseUtils.js';
 import { ensureGrokHeadlessArgs, prepareGrokPromptFile } from '../../lib/grok.js';
 import { videoGenEvents } from './events.js';
 import { discardUnpublishedVideo, finalizeGeneratedVideo, emitCloudRenderStatus, CLOUD_RENDER_PHASE } from './generateVideoHelpers.js';
@@ -42,7 +39,6 @@ import { noImageReason, deriveAspectRatio, configuredAspectRatio } from '../imag
 import { detectGrokCatalog } from '../imageGen/grokCatalog.js';
 import { grokVideoBillableUnits, grokVideoResolution, resolveGrokDuration } from '../../lib/grokVideoClip.js';
 import { isLowResVideo } from '../../lib/videoResolution.js';
-import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 import { probeVideoDuration, probeVideoStreamInfo } from '../../lib/ffmpeg.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { finishedImageAdmission } from '../../lib/backupPublicationWait.js';
@@ -72,39 +68,13 @@ let harvestTimeoutMs = DEFAULT_HARVEST_TIMEOUT_MS;
 
 // Per-job state — keyed by jobId (cloud lane allows parallel renders). Same
 // client shape as videoGen/local.js so attachSseClient/broadcastSse work.
-const jobs = new Map();
-const activeProcs = new Map();
-const activeJobs = new Map();
-
-export const getActiveJob = () => {
-  const entries = [...activeJobs.values()];
-  return entries.length ? entries[entries.length - 1] : null;
-};
-
-export const attachSseClient = (jobId, res) => attachSse(jobs, jobId, res);
-
-const sigtermWithEscalation = (id, proc) => {
-  if (process.platform === 'win32') {
-    // prepareCliSpawn wraps a .cmd shim in cmd.exe on Windows — taskkill /T
-    // the whole tree so the real grok child dies too (mirrors imageGen/grok.js).
-    killProcessTree(proc);
-    return;
-  }
-  killWithEscalation(proc, { label: 'grok video child', delayMs: 5000, stillRunning: () => activeProcs.get(id) === proc });
-};
-
-const preparations = createMediaJobPreparation();
-
-export const { cancel, cancelAll } = createCancelRegistry({
-  name: 'videoGen/grok',
-  preparations,
-  activeRequests: activeProcs,
-  stop: (proc, jobId) => {
-    const job = jobs.get(jobId);
-    if (job) job.canceled = true;
-    sigtermWithEscalation(jobId, proc);
-  },
+const runner = createCliMediaJobRunner({
+  name: 'videoGen/grok', processLabel: 'grok video', label: 'grok video generation',
+  events: videoGenEvents, timeoutMs: GROK_VIDEO_TIMEOUT_MS,
 });
+const { jobs, activeJobs, preparations, finalizeJobFailure } = runner;
+
+export const { getActiveJob, attachSseClient, cancel, cancelAll } = runner;
 
 // MP4/QuickTime signature: a top-level `ftyp` box at byte offset 4. Grok is
 // directed to save MP4; anything else (webm, text error, truncated file) is
@@ -368,141 +338,93 @@ async function runGrokVideo(job, jobId, bin, args, {
     await cleanup();
     return finalizeJobFailure.canceled(job, jobId);
   }
-  // Resolve a path-shaped grokPath against the PortOS cwd before the child's
-  // cwd moves to the scratch dir; bare names stay bare for PATH lookup.
-  const resolvedBin = (!isAbsolute(bin) && (bin.includes('/') || bin.includes(sep))) ? pathResolve(bin) : bin;
-  const { command: spawnBin, args: spawnArgs } = prepareCliSpawn(resolvedBin, args);
-  // Pin PWD to the spawn cwd — see withSpawnCwdEnv (#3193). grok reads
-  // process.cwd(), so this is defensive rather than a live fix; it keeps every
-  // scratch-dir spawn telling the child one consistent story about where it is.
-  const proc = spawn(spawnBin, spawnArgs, { cwd: scratchDir, env: withSpawnCwdEnv(process.env, scratchDir), shell: false, stdio: [useStdin ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
-  activeProcs.set(jobId, proc);
-
-  if (useStdin) {
-    proc.stdin.on('error', () => {});
-    proc.stdin.write(fullPrompt);
-    proc.stdin.end();
+  let launched;
+  try {
+    launched = runner.launch(job, {
+      bin, args, cwd: scratchDir, stdin: useStdin ? fullPrompt : null,
+      // From exit on, the delivered clip is committed rather than canceled.
+      releaseOnExit: true,
+      onStdout: () => {
+        emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.RENDER, 'Running…');
+        // Feed the mediaJobQueue's idle watchdog — grok narrates while working,
+        // so a genuinely wedged child stops emitting and still trips the 20-min
+        // idle cap, while a long-but-active image_to_video render doesn't.
+        videoGenEvents.emit('activity', { generationId: jobId });
+      },
+      onStderr: () => videoGenEvents.emit('activity', { generationId: jobId }),
+    });
+  } catch (err) {
+    await cleanup();
+    return finalizeJobFailure(job, jobId, null, `Failed to spawn ${bin}: ${err?.message || err}`);
   }
-
-  let stdoutTail = '';
-  const STDOUT_TAIL_BYTES = 8 * 1024;
-  let stderrTail = '';
-  const STDERR_TAIL_BYTES = 32 * 1024;
-  const timeoutTimer = setTimeout(() => {
-    if (activeProcs.get(jobId) === proc) {
-      console.log(`⏱️ grok video timed out after ${GROK_VIDEO_TIMEOUT_MS}ms [${jobId.slice(0, 8)}]`);
-      sigtermWithEscalation(jobId, proc);
-    }
-  }, GROK_VIDEO_TIMEOUT_MS);
-
-  let terminalStarted = false;
+  const { proc, exited } = launched;
+  const exit = await exited;
   const publication = {};
-  let processError;
-  proc.on('error', (err) => {
-    if (terminalStarted) return;
-    processError = err;
-    // A failed kill/send can report error while the child is still alive.
-    // Keep its cancel handle (including SIGKILL escalation) until close.
-    if (proc.pid) return;
-    terminalStarted = true;
-    clearTimeout(timeoutTimer);
-    cleanup().then(() => {
+  try {
+    const failure = cliExitFailure(exit, { bin, provider: 'Grok video' });
+    if (job.canceled || failure) {
+      await cleanup();
+      // Rechecked after cleanup: a failed spawn still accepts a cancel meanwhile.
       if (job.canceled) return finalizeJobFailure.canceled(job, jobId, proc);
-      finalizeJobFailure(job, jobId, proc, `Failed to spawn ${bin}: ${err.message}`);
-    }).catch(retainOwnership);
-  });
-
-  proc.stdout.on('data', (chunk) => {
-    stdoutTail += chunk.toString();
-    if (stdoutTail.length > STDOUT_TAIL_BYTES) stdoutTail = stdoutTail.slice(-STDOUT_TAIL_BYTES);
-    emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.RENDER, 'Running…');
-    // Feed the mediaJobQueue's idle watchdog — grok narrates while working,
-    // so a genuinely wedged child stops emitting and still trips the 20-min
-    // idle cap, while a long-but-active image_to_video render doesn't.
-    videoGenEvents.emit('activity', { generationId: jobId });
-  });
-
-  proc.stderr.on('data', (chunk) => {
-    const text = chunk.toString();
-    stderrTail += text;
-    if (stderrTail.length > STDERR_TAIL_BYTES) stderrTail = stderrTail.slice(-STDERR_TAIL_BYTES);
-    videoGenEvents.emit('activity', { generationId: jobId });
-  });
-
-  proc.on('close', async (code, signal) => {
-    if (terminalStarted) return;
-    terminalStarted = true;
-    clearTimeout(timeoutTimer);
-    if (activeProcs.get(jobId) === proc) activeProcs.delete(jobId);
-    try {
-      if (job.canceled) {
-        await cleanup();
-        return finalizeJobFailure.canceled(job, jobId, proc);
-      }
-      if (code !== 0 || processError) {
-        const reason = processError?.message || (signal ? `Killed by signal ${signal}` : `Exit code ${code}`);
-        const tail = stderrTail.trim().split('\n').slice(-6).join('\n');
-        await cleanup();
-        return finalizeJobFailure(job, jobId, proc, `Grok video generation failed: ${reason}\n${tail}`);
-      }
-      const harvested = await harvestStagedVideo(stagingPath, harvestTimeoutMs);
-      if (!harvested.found) {
-        await cleanup();
-        const prefix = harvested.invalid ? 'Grok wrote a non-MP4 file at the directed path. ' : '';
-        return finalizeJobFailure(job, jobId, proc, `${prefix}${noVideoReason(stdoutTail)}`);
-      }
-      await copyFileGuarded(stagingPath, outputPath);
-      // grok's agent picks its own image_to_video arguments (see grokVideoClip.js),
-      // so record what it actually delivered — length, size and frame rate — and
-      // flag a clip that came back short or under the 720p it was asked for.
-      // Each axis is independently nullable, so an unreadable frame rate never
-      // costs the measured length the usage ledger bills.
-      const [stream, deliveredSec] = await Promise.all([
-        probeVideoStreamInfo(outputPath).catch(() => ({})),
-        probeVideoDuration(outputPath).catch(() => null),
-      ]);
-      if (Number.isFinite(deliveredSec)) {
-        meta.deliveredSec = Math.round(deliveredSec * 100) / 100;
-        if (deliveredSec < meta.duration - 1) console.warn(`⚠️ grok delivered ${meta.deliveredSec}s for a ${meta.duration}s request [${jobId.slice(0, 8)}]`);
-      }
-      if (stream.width && stream.height) {
-        Object.assign(meta, { width: stream.width, height: stream.height });
-        if (meta.resolution === '720p' && isLowResVideo(stream)) console.warn(`⚠️ grok delivered ${stream.width}x${stream.height} for a 720p request [${jobId.slice(0, 8)}]`);
-      }
-      if (stream.fps) meta.fps = stream.fps;
-      const numFrames = stream.frameCount || (stream.fps && Number.isFinite(deliveredSec) ? Math.round(deliveredSec * stream.fps) : null);
-      if (numFrames) meta.numFrames = numFrames;
-      try {
-        const units = grokVideoBillableUnits({
-          requestedSeconds: meta.duration,
-          deliveredSeconds: Number.isFinite(deliveredSec) ? deliveredSec : null,
-          hasSourceImage: meta.mode === 'image',
-          referenceImages: meta.castReferenceFiles?.length || 0,
-        });
-        const { recordGrokVideoUsage } = await import('../grokMediaUsage.js');
-        await recordGrokVideoUsage({ jobId, createdAt: meta.createdAt, ...units });
-      } catch (usageErr) {
-        console.error(`❌ Failed to record Grok video usage [${jobId.slice(0, 8)}]: ${usageErr.message}`);
-      }
-      if (meta.storyboardGuidance) await keepFirstFrame(scratchDir, jobId, meta);
-      // Removing the scratch directory also removes the harvested staging file.
-      await cleanup();
-      activeJobs.delete(jobId);
-      // Shared finalizer: faststart optimization, thumbnail, history entry,
-      // SSE complete + videoGenEvents 'completed' — identical to local
-      // renders so every downstream consumer (history grid, media index,
-      // completion hooks) sees the same contract.
-      await finalizeGeneratedVideo({ job, jobId, outputPath, filename, meta, actualSeed: null, mutateHistory: mutateVideoHistory, publication });
-      closeJobAfterDelay(jobs, jobId);
-    } catch (err) {
-      await cleanup();
-      if (!publication.committed) await discardUnpublishedVideo({ jobId, outputPath }).catch(retainOwnership);
-      retainOwnership(err);
-      // A dispatch failure can follow a durable commit; preserve its bytes and
-      // still surface a terminal failure past the completion idempotence guard.
-      finalizeJobFailure(job, jobId, proc, `Grok video post-exit handler failed: ${err?.message || err}`, { force: true });
+      return finalizeJobFailure(job, jobId, proc, failure);
     }
-  });
+    const harvested = await harvestStagedFile(stagingPath, harvestTimeoutMs, isMp4Header);
+    if (!harvested.found) {
+      await cleanup();
+      const prefix = harvested.invalid ? 'Grok wrote a non-MP4 file at the directed path. ' : '';
+      return finalizeJobFailure(job, jobId, proc, `${prefix}${noVideoReason(exit.stdoutTail)}`);
+    }
+    await copyFileGuarded(stagingPath, outputPath);
+    // grok's agent picks its own image_to_video arguments (see grokVideoClip.js),
+    // so record what it actually delivered — length, size and frame rate — and
+    // flag a clip that came back short or under the 720p it was asked for.
+    // Each axis is independently nullable, so an unreadable frame rate never
+    // costs the measured length the usage ledger bills.
+    const [stream, deliveredSec] = await Promise.all([
+      probeVideoStreamInfo(outputPath).catch(() => ({})),
+      probeVideoDuration(outputPath).catch(() => null),
+    ]);
+    if (Number.isFinite(deliveredSec)) {
+      meta.deliveredSec = Math.round(deliveredSec * 100) / 100;
+      if (deliveredSec < meta.duration - 1) console.warn(`⚠️ grok delivered ${meta.deliveredSec}s for a ${meta.duration}s request [${jobId.slice(0, 8)}]`);
+    }
+    if (stream.width && stream.height) {
+      Object.assign(meta, { width: stream.width, height: stream.height });
+      if (meta.resolution === '720p' && isLowResVideo(stream)) console.warn(`⚠️ grok delivered ${stream.width}x${stream.height} for a 720p request [${jobId.slice(0, 8)}]`);
+    }
+    if (stream.fps) meta.fps = stream.fps;
+    const numFrames = stream.frameCount || (stream.fps && Number.isFinite(deliveredSec) ? Math.round(deliveredSec * stream.fps) : null);
+    if (numFrames) meta.numFrames = numFrames;
+    try {
+      const units = grokVideoBillableUnits({
+        requestedSeconds: meta.duration,
+        deliveredSeconds: Number.isFinite(deliveredSec) ? deliveredSec : null,
+        hasSourceImage: meta.mode === 'image',
+        referenceImages: meta.castReferenceFiles?.length || 0,
+      });
+      const { recordGrokVideoUsage } = await import('../grokMediaUsage.js');
+      await recordGrokVideoUsage({ jobId, createdAt: meta.createdAt, ...units });
+    } catch (usageErr) {
+      console.error(`❌ Failed to record Grok video usage [${jobId.slice(0, 8)}]: ${usageErr.message}`);
+    }
+    if (meta.storyboardGuidance) await keepFirstFrame(scratchDir, jobId, meta);
+    // Removing the scratch directory also removes the harvested staging file.
+    await cleanup();
+    activeJobs.delete(jobId);
+    // Shared finalizer: faststart optimization, thumbnail, history entry,
+    // SSE complete + videoGenEvents 'completed' — identical to local
+    // renders so every downstream consumer (history grid, media index,
+    // completion hooks) sees the same contract.
+    await finalizeGeneratedVideo({ job, jobId, outputPath, filename, meta, actualSeed: null, mutateHistory: mutateVideoHistory, publication });
+    closeJobAfterDelay(jobs, jobId);
+  } catch (err) {
+    await cleanup();
+    if (!publication.committed) await discardUnpublishedVideo({ jobId, outputPath }).catch(retainOwnership);
+    retainOwnership(err);
+    // A dispatch failure can follow a durable commit; preserve its bytes and
+    // still surface a terminal failure past the completion idempotence guard.
+    finalizeJobFailure(job, jobId, proc, `Grok video post-exit handler failed: ${err?.message || err}`, { force: true });
+  }
 }
 
 /**
@@ -549,42 +471,8 @@ function noVideoReason(stdoutTail = '') {
     .replace('the image tool may be unavailable', 'the image_to_video tool may be unavailable');
 }
 
-const finalizeJobFailure = createJobFailureFinalizer({
-  emitCanceledFrame: true,
-  jobs,
-  activeJobs,
-  activeSlots: activeProcs,
-  label: 'grok video generation',
-  events: videoGenEvents,
-});
-
-// Poll for the directed MP4 until it exists non-empty with an `ftyp` header,
-// or timeoutMs elapses. { found, invalid } mirrors the image harvest —
-// `invalid` means a non-empty file appeared that never matched MP4.
-async function harvestStagedVideo(stagingPath, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  let sawInvalid = false;
-  while (Date.now() < deadline) {
-    const s = await stat(stagingPath).catch(() => null);
-    if (s && s.size > 0) {
-      const head = Buffer.alloc(12);
-      const fh = await open(stagingPath, 'r').catch(() => null);
-      if (fh) {
-        const { bytesRead } = await fh.read(head, 0, 12, 0).catch(() => ({ bytesRead: 0 }));
-        await fh.close().catch(() => {});
-        if (isMp4Header(head.subarray(0, bytesRead))) return { found: true, invalid: false };
-        sawInvalid = true;
-      }
-    }
-    const remainingMs = Math.max(1, deadline - Date.now());
-    await new Promise((r) => setTimeout(r, Math.min(250, remainingMs)));
-  }
-  return { found: false, invalid: sawInvalid };
-}
-
 // Test-only handles (mirrors imageGen/grok.js's carve-out).
 export const _internals = {
-  harvestStagedVideo,
   isMp4Header,
   setHarvestTimeoutForTests: (timeoutMs = DEFAULT_HARVEST_TIMEOUT_MS) => {
     harvestTimeoutMs = Number.isFinite(timeoutMs) && timeoutMs > 0

@@ -3,7 +3,7 @@
 // Keeps the ~35 KB CSS-variable palette tables in `portosThemes.js` out of the
 // cold-load bundle until a non-default uncached theme or ThemeSwitcher needs them.
 
-import { LEGACY_THEME_ALIASES } from '../../../server/lib/voiceUiCommands.js';
+import { LEGACY_THEME_ALIASES } from '../../../server/lib/voiceThemeAliases.js';
 
 export { LEGACY_THEME_ALIASES };
 export const DEFAULT_THEME_ID = 'kestrel-neon';

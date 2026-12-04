@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import DraftNumber from '../ui/DraftNumber';
-import useSettingsForm from '../../hooks/useSettingsForm';
+import useSettingsSlice from '../../hooks/useSettingsSlice';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import { Save, Loader2, Users, ShieldCheck, Network } from '../icons';
-import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';
+import SharingProfileForm from '../sharing/SharingProfileForm.jsx';
 import { getAuthStatus } from '../../services/apiAuth.js';
-import { getMediaShareCandidates, getSettings, updateSettings } from '../../services/apiSystem.js';
+import { getMediaShareCandidates, getSettings } from '../../services/apiSystem.js';
 import { listMusicEngines } from '../../services/apiMusic.js';
-import { failureMessage } from '../messages/failureMessage';
 
 // Engine health probes may spawn local Python checks on a cold cache, so this
 // loads independently of the sharing controls.
@@ -62,37 +62,77 @@ function modelReady(engine, model) {
   return true;
 }
 
-const PROFILE_INITIAL = { displayName: '', bio: '' };
-const PROVIDER_INITIAL = { enabled: false, maxQueuedJobs: 2, models: [], visualModels: { image: [], video: [] } };
-// Model selections are a set: order and duplicates are not a change.
-const PROVIDER_COMPARATORS = {
+const FORM_INITIAL = {
+  strictPull: false, authEnabled: false, mediaProvider: {},
+  enabled: false, maxQueuedJobs: 2, models: [], visualModels: { image: [], video: [] },
+};
+// Model selections are a set: order and duplicates are not a change. The strict-pull toggle and the
+// auth probe are not part of the provider form: the toggle saves on its own and the probe is read-only.
+const ALWAYS_EQUAL = () => true;
+const FORM_COMPARATORS = {
+  strictPull: ALWAYS_EQUAL,
+  authEnabled: ALWAYS_EQUAL,
+  mediaProvider: ALWAYS_EQUAL,
   models: (a, b) => stableModels(a) === stableModels(b),
   visualModels: (a, b) => VISUAL_KINDS.every(({ kind }) => stableModels(a[kind]) === stableModels(b[kind])),
 };
+const PROVIDER_FIELDS = ['enabled', 'maxQueuedJobs', 'models', 'visualModels', 'mediaProvider'];
+
+// Settings plus the auth probe: a failed auth read is not a load failure (the password gate then reads as off).
+const loadSharing = () => Promise.all([
+  getSettings({ silent: true }),
+  getAuthStatus({ silent: true }).catch(() => ({ enabled: false })),
+]).then(([settings, auth]) => ({ settings, auth }));
+
+const readForm = ({ settings, auth }) => {
+  const federation = isRecord(settings?.federation) ? settings.federation : {};
+  const provider = isRecord(federation.mediaProvider) ? federation.mediaProvider : {};
+  return {
+    strictPull: federation.strictPullAuthorization === true,
+    authEnabled: auth?.enabled === true,
+    // The rest of the stored `mediaProvider` rides along so a save never drops keys this tab doesn't edit.
+    mediaProvider: provider,
+    enabled: provider.enabled === true,
+    maxQueuedJobs: Number.isInteger(provider.maxQueuedJobs) ? provider.maxQueuedJobs : 2,
+    models: normalizeSelectedModels(provider.audioModels),
+    visualModels: Object.fromEntries(VISUAL_KINDS.map(({ kind, field }) => [kind, normalizeSelectedModels(provider[field])])),
+  };
+};
+
+// The `mediaProvider` the form would save, or a thrown refusal. /api/settings merges the `federation`
+// slice per sub-key (#4703), so a write carrying `mediaProvider` alone cannot clear the `mediaRouting`
+// the Instances page owns.
+function buildMediaProvider({ mediaProvider, enabled, maxQueuedJobs, models, visualModels, authEnabled }) {
+  if (enabled && !authEnabled) throw new Error('Enable an instance password before sharing media capacity');
+  const visualSelections = Object.fromEntries(VISUAL_KINDS.map(({ kind }) =>
+    [kind, normalizeSelectedModels(visualModels[kind])]));
+  const totalSelected = models.length + VISUAL_KINDS.reduce((sum, { kind }) => sum + visualSelections[kind].length, 0);
+  if (enabled && totalSelected === 0) throw new Error('Select at least one model to share');
+  return {
+    ...mediaProvider,
+    enabled,
+    maxQueuedJobs: Math.max(1, Math.min(20, Number(maxQueuedJobs) || 1)),
+    audioModels: normalizeSelectedModels(models),
+    ...Object.fromEntries(VISUAL_KINDS.map(({ kind, field }) => [field, visualSelections[kind]])),
+  };
+}
 
 export function SharingTab() {
-  const [loading, setLoading] = useState(true);
-  const [settingsAttempt, setSettingsAttempt] = useState(0);
-  const [loadError, setLoadError] = useState(null);
-  const { values: profile, isDirty: dirty, set: setProfileField, load: loadProfile, markSaved: markProfileSaved } = useSettingsForm(PROFILE_INITIAL);
-  const { displayName, bio } = profile;
-  const setDisplayName = (value) => setProfileField('displayName', value);
-  const setBio = (value) => setProfileField('bio', value);
-  const [saving, setSaving] = useState(false);
-  const [strictPull, setStrictPull] = useState(false);
-  const [strictPullSaving, setStrictPullSaving] = useState(false);
-  // No mount-time copy of the whole `federation` slice is kept: this tab owns
-  // only `mediaProvider` and `strictPullAuthorization`, and patches those
-  // sub-keys alone (the server merges the slice per sub-key, #4703).
-  const [authEnabled, setAuthEnabled] = useState(false);
+  const { values, isDirty, set, state, loadError, retry, save, saving, isSaving, discard, guard } = useSettingsSlice({
+    read: readForm,
+    load: loadSharing,
+    initial: FORM_INITIAL,
+    comparators: FORM_COMPARATORS,
+    guardUnsaved: true,
+  });
+  const { strictPull, authEnabled, enabled: providerEnabled, maxQueuedJobs: providerMaxQueuedJobs, models: providerModels, visualModels: providerVisualModels } = values;
   const { items: musicEngines, state: musicEnginesState, error: musicEnginesError, retry: retryMusicEngines } = useListResource(fetchMusicEngines);
-  const [providerSettings, setProviderSettings] = useState({});
-  const { values: providerForm, isDirty: providerDirty, set: setProviderField, load: loadProvider, markSaved: markProviderSaved } = useSettingsForm(PROVIDER_INITIAL, { comparators: PROVIDER_COMPARATORS });
-  const { enabled: providerEnabled, maxQueuedJobs: providerMaxQueuedJobs, models: providerModels, visualModels: providerVisualModels } = providerForm;
-  const setProviderEnabled = (value) => setProviderField('enabled', value);
-  const setProviderMaxQueuedJobs = (value) => setProviderField('maxQueuedJobs', value);
-  const setProviderModels = (update) => setProviderField('models', update);
-  const setProviderVisualModels = (update) => setProviderField('visualModels', update);
+  const strictPullSaving = isSaving('strict-pull');
+  const providerSaving = isSaving('provider');
+  const setProviderEnabled = (value) => set('enabled', value);
+  const setProviderMaxQueuedJobs = (value) => set('maxQueuedJobs', value);
+  const setProviderModels = (update) => set('models', update);
+  const setProviderVisualModels = (update) => set('visualModels', update);
   // `undefined` per kind = still loading; `null` = the candidate list could not be fetched, which is NOT the
   // same as a genuinely empty local catalog — reporting "no models installed"
   // for a transient API failure would send the user hunting for a model they
@@ -100,7 +140,6 @@ export function SharingTab() {
   const [visualCandidates, setVisualCandidates] = useState({ image: undefined, video: undefined });
   const [visualAttempt, setVisualAttempt] = useState(0);
   const [retryingVisualCandidates, setRetryingVisualCandidates] = useState(false);
-  const [providerSaving, setProviderSaving] = useState(false);
 
   // Readiness inspection can touch the model cache, so keep it off the
   // critical path for the other controls.
@@ -120,72 +159,16 @@ export function SharingTab() {
     return () => { active = false; };
   }, [visualAttempt]);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setLoadError(null);
-    Promise.all([
-      getSettings({ silent: true }),
-      getAuthStatus({ silent: true }).catch(() => ({ enabled: false })),
-    ])
-      .then(([settings, auth]) => {
-        if (!active) return;
-        const display = settings?.sharingDisplayName || '';
-        const b = settings?.sharingBio || '';
-        loadProfile({ displayName: display, bio: b });
-        const federation = isRecord(settings?.federation) ? settings.federation : {};
-        setStrictPull(federation.strictPullAuthorization === true);
-        setAuthEnabled(auth?.enabled === true);
-        const provider = isRecord(federation.mediaProvider) ? federation.mediaProvider : {};
-        const enabled = provider.enabled === true;
-        const maxQueuedJobs = Number.isInteger(provider.maxQueuedJobs) ? provider.maxQueuedJobs : 2;
-        const models = normalizeSelectedModels(provider.audioModels);
-        const visual = Object.fromEntries(VISUAL_KINDS.map(({ kind, field }) =>
-          [kind, normalizeSelectedModels(provider[field])]));
-        setProviderSettings(provider);
-        loadProvider({ enabled, maxQueuedJobs, models, visualModels: visual });
-      })
-      .catch((err) => {
-        if (active) setLoadError(err instanceof Error ? err : new Error('Request failed'));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => { active = false; };
-  }, [loadProfile, loadProvider, settingsAttempt]);
-
-  const loadInitial = () => setSettingsAttempt((attempt) => attempt + 1);
   const loadVisualCandidates = () => setVisualAttempt((attempt) => attempt + 1);
 
-  const handleSave = async () => {
-    setSaving(true);
-    const patch = {
-      sharingDisplayName: displayName.trim(),
-      sharingBio: bio.trim(),
-    };
-    const merged = await updateSettings(patch).catch(() => null);
-    setSaving(false);
-    if (!merged) return;
-    markProfileSaved({ displayName: patch.sharingDisplayName, bio: patch.sharingBio }, profile);
-    toast.success('Saved');
-  };
-
-  const handleStrictPullToggle = async (next) => {
-    setStrictPullSaving(true);
-    // Same reachability precheck as the provider save below.
-    let readFailure = null;
-    const fresh = await getSettings({ silent: true }).catch((err) => { readFailure = err; return null; });
-    if (fresh === null) {
-      setStrictPullSaving(false);
-      toast.error(failureMessage('Could not read current settings — not saved', readFailure));
-      return;
-    }
-    const merged = await updateSettings({ federation: { strictPullAuthorization: next } }).catch(() => null);
-    setStrictPullSaving(false);
-    if (!merged) return;
-    setStrictPull(next);
-    toast.success(next ? 'Strict pull authorization on' : 'Strict pull authorization off');
-  };
+  const handleStrictPullToggle = (next) => save({
+    scope: 'strict-pull',
+    fields: ['strictPull'],
+    patch: { federation: { strictPullAuthorization: next } },
+    normalize: (submitted) => ({ ...submitted, strictPull: next }),
+    successMessage: next ? 'Strict pull authorization on' : 'Strict pull authorization off',
+    failureLabel: 'Could not save strict pull authorization',
+  });
 
   const toggleProviderModel = (engine, modelId, checked) => {
     const selected = { engine, modelId };
@@ -221,64 +204,36 @@ export function SharingTab() {
     }));
   };
 
-  const handleProviderSave = async () => {
-    if (providerEnabled && !authEnabled) {
-      toast.error('Enable an instance password before sharing media capacity');
-      return;
-    }
-    const visualSelections = Object.fromEntries(VISUAL_KINDS.map(({ kind }) =>
-      [kind, normalizeSelectedModels(providerVisualModels[kind])]));
-    const totalSelected = providerModels.length
-      + VISUAL_KINDS.reduce((sum, { kind }) => sum + visualSelections[kind].length, 0);
-    if (providerEnabled && totalSelected === 0) {
-      toast.error('Select at least one model to share');
-      return;
-    }
-    const maxQueuedJobs = Math.max(1, Math.min(20, Number(providerMaxQueuedJobs) || 1));
-    const mediaProvider = {
-      ...providerSettings,
-      enabled: providerEnabled,
-      maxQueuedJobs,
-      audioModels: normalizeSelectedModels(providerModels),
-      ...Object.fromEntries(VISUAL_KINDS.map(({ kind, field }) => [field, visualSelections[kind]])),
-    };
-    setProviderSaving(true);
-    // /api/settings merges the `federation` slice per sub-key (#4703), so this
-    // write carries `mediaProvider` alone and can no longer clear the
-    // `mediaRouting` the Instances page owns.
-    //
-    // The read stays as a reachability precheck: without it an unreachable
-    // server would surface only as a generic save failure, and the user would
-    // not know their earlier edits were never loaded. A failed read aborts.
-    let readFailure = null;
-    const fresh = await getSettings({ silent: true }).catch((err) => { readFailure = err; return null; });
-    if (fresh === null) {
-      setProviderSaving(false);
-      toast.error(failureMessage('Could not read current settings — provider not saved', readFailure));
-      return;
-    }
-    let failure = null;
-    const merged = await updateSettings({ federation: { mediaProvider } }, { silent: true }).catch((err) => { failure = err; return null; });
-    setProviderSaving(false);
-    if (!merged) {
-      toast.error(failureMessage('Could not save media provider settings', failure));
-      return;
-    }
-    setProviderSettings(mediaProvider);
-    markProviderSaved({
-      enabled: providerEnabled,
-      maxQueuedJobs,
-      models: mediaProvider.audioModels,
-      visualModels: visualSelections,
-    }, providerForm);
-    toast.success(providerEnabled ? 'Media provider enabled' : 'Media provider disabled');
-  };
+  const handleProviderSave = () => save({
+    scope: 'provider',
+    fields: PROVIDER_FIELDS,
+    patch: (submitted) => ({ federation: { mediaProvider: buildMediaProvider(submitted) } }),
+    normalize: (submitted) => {
+      const mediaProvider = buildMediaProvider(submitted);
+      return {
+        ...submitted,
+        mediaProvider,
+        maxQueuedJobs: mediaProvider.maxQueuedJobs,
+        models: mediaProvider.audioModels,
+        visualModels: Object.fromEntries(VISUAL_KINDS.map(({ kind, field }) => [kind, mediaProvider[field]])),
+      };
+    },
+    successMessage: (body) => (body.federation.mediaProvider.enabled ? 'Media provider enabled' : 'Media provider disabled'),
+    failureLabel: 'Could not save media provider settings',
+  });
 
-  if (loading) return <BrailleSpinner />;
-  if (loadError) return <ListLoadError what="sharing settings" error={loadError} onRetry={loadInitial} />;
+  if (state === 'loading') return <BrailleSpinner />;
+  if (state === 'load-failed') return <ListLoadError what="sharing settings" error={loadError} onRetry={retry} />;
 
   return (
     <div className="space-y-6">
+      <UnsavedChangesConfirm
+        guard={guard}
+        when={!providerSaving}
+        question="Discard your unsaved Sharing settings?"
+        label="Discard unsaved Sharing settings"
+        onDiscard={() => { discard(); guard.proceed(); }}
+      />
       <div className="bg-port-card border border-port-border rounded-lg p-4 sm:p-6">
         <div className="flex items-center gap-2 mb-2">
           <Users size={16} className="text-port-accent" />
@@ -288,43 +243,7 @@ export function SharingTab() {
           This display name is stamped as the <em>source</em> on every share you send through the Sharing page.
           Recipients see it as attribution. Each bucket can override this with its own display name + bio.
         </p>
-        <div className="space-y-3">
-          <div>
-            <label htmlFor="sharing-display-name" className="block text-xs uppercase tracking-wider text-gray-500 mb-1">Display name</label>
-            <input
-              id="sharing-display-name"
-              type="text"
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="Display name (e.g. atomantic)"
-              maxLength={120}
-              className="w-full sm:max-w-md px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm"
-            />
-          </div>
-          <div>
-            <label htmlFor="sharing-bio" className="block text-xs uppercase tracking-wider text-gray-500 mb-1">Bio (optional)</label>
-            <textarea
-              id="sharing-bio"
-              value={bio}
-              onChange={(e) => setBio(e.target.value)}
-              placeholder="Optional bio / contact note (visible to recipients)"
-              maxLength={2000}
-              rows={3}
-              className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm resize-y"
-            />
-          </div>
-          <div>
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={!dirty || saving}
-              className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-              {saving ? 'Saving...' : 'Save'}
-            </button>
-          </div>
-        </div>
+        <SharingProfileForm />
       </div>
 
       <div className="bg-port-card border border-port-border rounded-lg p-4 sm:p-6">
@@ -344,7 +263,7 @@ export function SharingTab() {
             id="federation-strict-pull"
             type="checkbox"
             checked={strictPull}
-            disabled={strictPullSaving || providerSaving}
+            disabled={saving}
             onChange={(e) => handleStrictPullToggle(e.target.checked)}
             className="mt-1 h-4 w-4 accent-port-accent disabled:opacity-40"
           />
@@ -382,7 +301,7 @@ export function SharingTab() {
               id="federated-media-enabled"
               type="checkbox"
               checked={providerEnabled}
-              disabled={providerSaving || strictPullSaving || (!authEnabled && !providerEnabled)}
+              disabled={saving || (!authEnabled && !providerEnabled)}
               onChange={(event) => setProviderEnabled(event.target.checked)}
               className="mt-1 h-4 w-4 accent-port-accent disabled:opacity-40"
             />
@@ -399,7 +318,7 @@ export function SharingTab() {
                   id="federated-media-max-queued"
                   type="number"
                   {...field}
-                  disabled={providerSaving || strictPullSaving}
+                  disabled={saving}
                   className="w-28 px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm disabled:opacity-40"
                 />
               )}
@@ -413,7 +332,7 @@ export function SharingTab() {
             <button
               type="button"
               onClick={() => setAllModels(true)}
-              disabled={providerSaving || strictPullSaving}
+              disabled={saving}
               className="inline-flex items-center min-h-[40px] px-3 py-2 bg-port-card border border-port-border hover:bg-port-border text-gray-200 rounded-lg text-sm transition-colors disabled:opacity-40"
             >
               Enable all
@@ -421,7 +340,7 @@ export function SharingTab() {
             <button
               type="button"
               onClick={() => setAllModels(false)}
-              disabled={providerSaving || strictPullSaving}
+              disabled={saving}
               className="inline-flex items-center min-h-[40px] px-3 py-2 bg-port-card border border-port-border hover:bg-port-border text-gray-200 rounded-lg text-sm transition-colors disabled:opacity-40"
             >
               Disable all
@@ -453,7 +372,7 @@ export function SharingTab() {
                               id={inputId}
                               type="checkbox"
                               checked={checked}
-                              disabled={providerSaving || strictPullSaving || (!ready && !checked)}
+                              disabled={saving || (!ready && !checked)}
                               onChange={(event) => toggleProviderModel(engine.id, model.id, event.target.checked)}
                               className="mt-0.5 h-4 w-4 accent-port-accent disabled:opacity-40"
                             />
@@ -507,7 +426,7 @@ export function SharingTab() {
                           // An already-shared model stays togglable even when it
                           // reports not-ready, or a model that broke after being
                           // shared could never be un-shared.
-                          disabled={providerSaving || strictPullSaving || (!candidate.ready && !checked)}
+                          disabled={saving || (!candidate.ready && !checked)}
                           onChange={(event) => toggleVisualModel(kind, candidate, event.target.checked)}
                           className="mt-0.5 h-4 w-4 accent-port-accent disabled:opacity-40"
                         />
@@ -527,7 +446,7 @@ export function SharingTab() {
           <button
             type="button"
             onClick={handleProviderSave}
-            disabled={!providerDirty || providerSaving || strictPullSaving
+            disabled={!isDirty || saving
               || (providerEnabled && (!authEnabled || (providerModels.length === 0
                 && VISUAL_KINDS.every(({ kind }) => providerVisualModels[kind].length === 0))))}
             className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed"

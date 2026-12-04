@@ -150,6 +150,21 @@ async function resolveNoChangeObservation({
     });
 }
 
+// Positive evidence the run changed something: the forge holds a change request for its branch, or the branch holds
+// (or may hold: an unreadable count is not proof of none) commits. A reported no-change result is refused on this.
+function observationShowsChange(observation) {
+  switch (observation?.outcome) {
+    case PR_OBSERVATION.VERIFIED_CLAIM:
+    case PR_OBSERVATION.INVALID_TRAILER:
+    case PR_OBSERVATION.INVALID_DISPOSITION:
+      return true;
+    case PR_OBSERVATION.MISSING_PR:
+      return observation.commitsAhead !== 0;
+    default:
+      return false;
+  }
+}
+
 /**
  * Project the primary observation (and the auxiliary no-change proof, when one
  * was taken) onto the four answers finalize actually needs. One place decides
@@ -167,6 +182,7 @@ async function resolveNoChangeObservation({
  *     and create the PR.
  */
 function resolvePrEvidence({ primaryObservation, noChangeObservation }) {
+  const changeEvidenced = [primaryObservation, noChangeObservation].some(observationShowsChange);
   const primary = PR_OBSERVATION_POLICY[primaryObservation.outcome];
   const provenEmpty = (observation) => observation?.outcome === PR_OBSERVATION.EMPTY_BRANCH;
   const evidence = !primary.namesBranch && provenEmpty(noChangeObservation)
@@ -178,6 +194,7 @@ function resolvePrEvidence({ primaryObservation, noChangeObservation }) {
     completionOk: primary.completionOk,
     completionVerdict: prVerdictFromObservation(primaryObservation),
     branchProvenEmpty: provenEmpty(primaryObservation) || provenEmpty(noChangeObservation),
+    changeEvidenced,
     emptyBranchInconclusiveEvidence: noChangeObservation ? prVerdictFromObservation(noChangeObservation) : null,
     // The branch the surviving evidence names, for the operator-facing log line.
     evidenceBranch: evidence.branch || noChangeObservation?.branch || null,
@@ -398,7 +415,7 @@ export async function resolveForgeOutcome(ctx) {
   });
   logPrimaryCheckoutDrift(agentId, task, drift);
   // The run's outcome is one pure resolution over the evidence (see
-  // resolveAgentFinalVerdict for the drift > PR > fidelity > hook > reported
+  // resolveAgentFinalVerdict for the drift > PR > hook > reported
   // ladder). Fidelity and the output hook are themselves gated on an earlier
   // layer's answer, so each stage below re-resolves with the evidence gathered
   // so far rather than amending a shared accumulator.
@@ -415,13 +432,14 @@ export async function resolveForgeOutcome(ctx) {
   logPrCompletionVerdict({ agentId, task, prEvidence, primaryPrObservation });
 
   const retirementCompletion = isCleanupOnlyRecovery(task) ? await verifyCleanupCompletion(task) : null;
-  const { fidelity, fidelityDowngrade } = await reviewGoalFidelity({
+  const { fidelity } = await reviewGoalFidelity({
     agentId, task, workspacePath, startedAt: runStartedAt, deliveredVerdict,
     claimDisposition: reported.claimDisposition, retirementCompletion,
     executionReport: reported.reportedCompletion?.summary,
   });
-  const judgedVerdict = resolveAgentFinalVerdict({ ...verdictEvidence, fidelityReview: fidelity.review });
-  await followUpAgentGoalFidelity({ agentId, task, fidelity, fidelityDowngrade });
+  // The review is a note (#21612): the judged verdict is the delivered one.
+  const judgedVerdict = deliveredVerdict;
+  await followUpAgentGoalFidelity({ agentId, task, fidelity });
 
   return {
     reportedTaskOutcome: reported.reportedTaskOutcome,

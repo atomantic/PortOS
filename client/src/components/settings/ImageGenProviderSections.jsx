@@ -60,7 +60,7 @@ const INPUT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-3
 const SECTION_CLASS = 'bg-port-card border border-port-border rounded-xl p-6 space-y-4';
 const FIELD_LABEL_CLASS = 'block text-xs font-medium text-gray-400 mb-1';
 
-export default function ImageGenProviderSections({ mediaTab, setMediaTab, form, parallelBounds = PARALLEL_FALLBACK, falCredential, higgsfieldCredential, googleCredential, runwayCredential, localRuntime, onStatusRecheck }) {
+export default function ImageGenProviderSections({ mediaTab, form, parallelBounds = PARALLEL_FALLBACK, falCredential, higgsfieldCredential, googleCredential, runwayCredential, localRuntime, onStatusRecheck }) {
   const { values, set } = form;
   const {
     mode, sdapiUrl, pythonPath, localModelId, localVideoModelId, codexEnabled, codexModel, agyEnabled,
@@ -326,7 +326,6 @@ export default function ImageGenProviderSections({ mediaTab, setMediaTab, form, 
           parallelBounds={parallelBounds}
           toggleProvider={toggleProvider}
           credential={falCredential}
-          onOpenDefaults={() => setMediaTab('defaults')}
         />
       )}
 
@@ -336,7 +335,6 @@ export default function ImageGenProviderSections({ mediaTab, setMediaTab, form, 
           parallelBounds={parallelBounds}
           toggleProvider={toggleProvider}
           credential={higgsfieldCredential}
-          onOpenDefaults={() => setMediaTab('defaults')}
         />
       )}
 
@@ -346,7 +344,6 @@ export default function ImageGenProviderSections({ mediaTab, setMediaTab, form, 
           parallelBounds={parallelBounds}
           toggleProvider={toggleProvider}
           credential={googleCredential}
-          onOpenDefaults={() => setMediaTab('defaults')}
         />
       )}
 
@@ -666,7 +663,7 @@ function RunwaySection({ form, parallelBounds, toggleProvider, credential }) {
   );
 }
 
-function FalSection({ form, parallelBounds, toggleProvider, credential, onOpenDefaults }) {
+function FalSection({ form, parallelBounds, toggleProvider, credential }) {
   const { values, set } = form;
   const { falEnabled, falModel, falImageParallelLimit, falVideoParallelLimit } = values;
   const falCatalog = useFalImageCatalog();
@@ -684,14 +681,13 @@ function FalSection({ form, parallelBounds, toggleProvider, credential, onOpenDe
         an estimated cost; other listed models are priced by fal.ai.
       </p>
       {/* Key presence comes from the shared credential inventory — the key
-          itself is write-only and lives on the Defaults tab with the fal.ai
-          video key it is shared with. */}
+          itself is write-only and lives in Settings > Credentials, shared with
+          the fal.ai video key. */}
       <ProviderCredentialBanner
         credential={credential}
         checking="Checking fal.ai key"
         configured="fal.ai API key configured (shared with the fal.ai video backend)"
-        missing="No fal.ai API key — set it under the Defaults tab (fal.ai API key, shared with Video Gen) first."
-        onOpenDefaults={onOpenDefaults}
+        missing="No fal.ai API key — add it in Settings → Credentials (shared with Video Gen) first."
       />
       <label className="flex items-center gap-3 cursor-pointer">
         <input type="checkbox" checked={falEnabled} onChange={toggleProvider('falEnabled', IMAGE_GEN_MODE.FAL)} className="rounded" />
@@ -738,7 +734,7 @@ function FalSection({ form, parallelBounds, toggleProvider, credential, onOpenDe
   );
 }
 
-function HiggsfieldSection({ form, parallelBounds, toggleProvider, credential, onOpenDefaults }) {
+function HiggsfieldSection({ form, parallelBounds, toggleProvider, credential }) {
   const { values, set } = form;
   const { higgsfieldEnabled, higgsfieldModel, higgsfieldImageParallelLimit, higgsfieldVideoParallelLimit } = values;
 
@@ -754,8 +750,7 @@ function HiggsfieldSection({ form, parallelBounds, toggleProvider, credential, o
         credential={credential}
         checking="Checking Higgsfield key"
         configured="Higgsfield API key configured (shared with the Higgsfield video backend)"
-        missing="No Higgsfield API key — set it under the Defaults tab (Higgsfield API key, shared with Video Gen) first."
-        onOpenDefaults={onOpenDefaults}
+        missing="No Higgsfield API key — add it in Settings → Credentials (shared with Video Gen) first."
       />
       <label className="flex items-center gap-3 cursor-pointer">
         <input type="checkbox" checked={higgsfieldEnabled} onChange={toggleProvider('higgsfieldEnabled', IMAGE_GEN_MODE.HIGGSFIELD)} className="rounded" />
@@ -795,7 +790,7 @@ function HiggsfieldSection({ form, parallelBounds, toggleProvider, credential, o
   );
 }
 
-function GoogleSection({ form, parallelBounds, toggleProvider, credential, onOpenDefaults }) {
+function GoogleSection({ form, parallelBounds, toggleProvider, credential }) {
   const { set } = form;
   const { googleEnabled, googleModel, googleProjectId, googleLocation, googleImageParallelLimit, googleVideoParallelLimit } = form.values;
 
@@ -810,8 +805,7 @@ function GoogleSection({ form, parallelBounds, toggleProvider, credential, onOpe
         credential={credential}
         checking="Checking Google credential"
         configured="Google credential configured (shared with the Google video backend)"
-        missing="No Google credential — paste an API key or service account JSON under the Defaults tab first."
-        onOpenDefaults={onOpenDefaults}
+        missing="No Google credential — add an API key or service account JSON in Settings → Credentials first."
       />
       <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),20rem))]">
         <FormField label="Google Cloud project" labelClassName={FIELD_LABEL_CLASS}>
@@ -929,7 +923,7 @@ function ProviderSection({ title, icon: Icon = Sparkles, children }) {
   );
 }
 
-function ProviderCredentialBanner({ credential, checking, configured, missing, onOpenDefaults }) {
+function ProviderCredentialBanner({ credential, checking, configured, missing }) {
   if (credential == null) {
     return <div className="text-xs text-gray-500"><BrailleSpinner text={checking} /></div>;
   }
@@ -945,11 +939,9 @@ function ProviderCredentialBanner({ credential, checking, configured, missing, o
     <div className="flex flex-wrap items-center gap-2 text-xs text-port-warning">
       <AlertTriangle size={14} />
       <span>{missing}</span>
-      {onOpenDefaults && (
-        <button type="button" onClick={onOpenDefaults} className="text-port-accent hover:underline">
-          Open Defaults
-        </button>
-      )}
+      <Link to="/settings/credentials" className="text-port-accent hover:underline">
+        Open Credentials
+      </Link>
     </div>
   );
 }

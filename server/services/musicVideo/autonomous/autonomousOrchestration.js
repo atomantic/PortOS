@@ -210,6 +210,10 @@ function repairLyricWordTimings(cues, durationSec) {
 }
 
 
+// runId → the controller of the run's in-flight alignment, so a stop or cancel ends a long vocal separation.
+const alignControllers = new Map();
+export const abortAlignment = (runId) => alignControllers.get(runId)?.abort();
+
 /**
  * Align the vocal to the lyric sheet and time the lines alignment skipped —
  * the timings the storyboard gate needs. Returns the alignment error, if any,
@@ -220,7 +224,17 @@ function repairLyricWordTimings(cues, durationSec) {
 export async function alignRunLyrics(projectId, run) {
   if (run.brief.instrumental || !(await getProject(projectId))?.lyricCues?.some((c) => cueText(c))) return null;
   let alignError = null;
-  await deps.alignLyrics(projectId).catch((err) => { alignError = err.message; });
+  const controller = new AbortController();
+  alignControllers.set(run.id, controller);
+  try {
+    await deps.alignLyrics(projectId, { isCancelled: () => controller.signal.aborted });
+  } catch (err) {
+    // Stopped or canceled mid-alignment: the run is already released, so record nothing.
+    if (err?.canceled) return null;
+    alignError = err.message;
+  } finally {
+    alignControllers.delete(run.id);
+  }
   await mutateProjectRecord(projectId, (current) => {
     const { cues, repaired } = repairLyricWordTimings(current.lyricCues || [], current.audioAnalysis?.durationSec);
     return { project: repaired ? { ...current, lyricCues: cues } : current };

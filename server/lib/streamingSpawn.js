@@ -10,25 +10,50 @@
 import { spawn } from './childProcess.js';
 import { safeChildProcessEnv, safeChildProcessOptions } from './processEnv.js';
 import { createLineReader, createOutputTail } from './streamLines.js';
-import { killProcessTree } from './bufferedSpawn.js';
+import { basename } from 'node:path';
+import { killProcessTree, terminateWithEscalation } from './bufferedSpawn.js';
 import { trackDetachedGroup } from './credentialBootstrap.js';
 
 /** How often `isCancelled` is asked: a second is under human perception for "I closed it and it stopped" and costs nothing against a command running minutes or hours. */
 const CANCEL_POLL_MS = 1_000;
 
+/** Past the SIGKILL escalation, how long a cancelled group may take to disappear before the caller is released anyway. */
+const GROUP_EXIT_SLACK_MS = 1_000;
+const GROUP_EXIT_POLL_MS = 50;
+
+/** Resolve true once no process remains in the group (`kill(-pid, 0)` reports ESRCH), or false at the deadline. */
+function waitForGroupExit(pid, deadlineMs) {
+  const until = Date.now() + deadlineMs;
+  return new Promise((resolve) => {
+    const poll = () => {
+      try {
+        process.kill(-pid, 0);
+      } catch (err) {
+        if (err.code === 'ESRCH') return resolve(true);
+      }
+      if (Date.now() >= until) return resolve(false);
+      setTimeout(poll, GROUP_EXIT_POLL_MS);
+    };
+    poll();
+  });
+}
+
 /**
  * @param {string} cmd
  * @param {string[]} args
  * @param {(line: string) => void} [onLine] - called once per non-empty line
- * @param {{timeoutMs?: number, cwd?: string, env?: object, spawnImpl?: Function, splitRe?: RegExp, isCancelled?: () => boolean, signal?: AbortSignal, processGroup?: boolean, inheritEnv?: boolean, waitForCloseOnTimeout?: boolean}} [options]
+ * @param {{timeoutMs?: number, cwd?: string, env?: object, spawnImpl?: Function, splitRe?: RegExp, isCancelled?: () => boolean, signal?: AbortSignal, processGroup?: boolean, inheritEnv?: boolean, waitForCloseOnTimeout?: boolean, abortGraceMs?: number}} [options]
   *   `timeoutMs: 0` (default) means no timeout. `splitRe` goes to the line readers (pass `/[\r\n]+/` for a progress bar redrawing one line with a bare `\r`, else a multi-GB download goes silent). `isCancelled` is polled while running (see CANCEL_POLL_MS).
   *   An unset `env` inherits this process's environment, but `docker compose` substitutes `${VAR}` refs from ITS caller's env before the project's `.env`, so a compose target reusing a name PortOS sets (`PORT`, see `services/vllmQwenManager.js#startVllmQwenProject`)
   *   is silently remapped: audit a new target's variable names against `lib/ports.js`. `processGroup` spawns detached and signals the whole group on timeout/cancel, for a credential-bootstrap WRAPPER supervising the real harness (pass `needsProcessGroup(wrapped)`; a per-pid SIGKILL would leave it running, #7496); off by default.
  *   `inheritEnv: false` uses exactly the caller's projected environment. A caller holding a resource claim can set
  *   `waitForCloseOnTimeout` to wait for child settlement and receive a typed timeout verdict.
- * @returns {Promise<{success: boolean, error?: string, timedOut?: boolean}>}
+ *   `abortGraceMs` stops an aborted child with SIGTERM and escalates to SIGKILL after that grace (Git removes its lock files on SIGTERM); 0 (default) sends SIGKILL at once.
+ *   With `processGroup`, the cancelled result waits until the whole group has exited.
+ * @returns {Promise<{success: boolean, error?: string, timedOut?: boolean, code?: number|null, signal?: string|null, errno?: string}>}
+ *   A failed exit carries its `code` and `signal`, a spawn error its `errno` (`ENOENT`), for callers that log bounded diagnostics instead of tool output.
  */
-export function runStreamingCommand(cmd, args, onLine, { timeoutMs = 0, cwd, env, spawnImpl = spawn, splitRe, isCancelled, signal, processGroup = false, inheritEnv = true, waitForCloseOnTimeout = false } = {}) {
+export function runStreamingCommand(cmd, args, onLine, { timeoutMs = 0, cwd, env, spawnImpl = spawn, splitRe, isCancelled, signal, processGroup = false, inheritEnv = true, waitForCloseOnTimeout = false, abortGraceMs = 0 } = {}) {
   if (signal?.aborted) return Promise.resolve({ success: false, error: 'cancelled' });
   return new Promise((resolve) => {
     const child = spawnImpl(cmd, args, safeChildProcessOptions({
@@ -82,7 +107,16 @@ export function runStreamingCommand(cmd, args, onLine, { timeoutMs = 0, cwd, env
       }, CANCEL_POLL_MS)
       : null;
     // Keep the caller's operation reserved until the cancelled process closes.
-    const abort = () => killProcessTree(child, 'SIGKILL', { processGroup });
+    let escalating = false;
+    let cancelEscalation = null;
+    const abort = () => {
+      if (abortGraceMs <= 0) return killProcessTree(child, 'SIGKILL', { processGroup });
+      if (escalating) return;
+      escalating = true;
+      // Not cancelled on close: a group can outlive its leader. It is cancelled once the group is gone, so the
+      // SIGKILL can never reach a reused group id.
+      cancelEscalation = terminateWithEscalation(child, { graceMs: abortGraceMs, label: basename(String(cmd)), processGroup });
+    };
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) abort();
 
@@ -93,16 +127,24 @@ export function runStreamingCommand(cmd, args, onLine, { timeoutMs = 0, cwd, env
 
     child.stdout?.on('data', stdoutReader.push);
     child.stderr?.on('data', stderrReader.push);
-    child.on('error', (err) => finish({ success: false, error: err.message }));
+    child.on('error', (err) => finish({ success: false, error: err.message, errno: err.code }));
     // 'close' rather than 'exit': 'exit' can fire with stdio still buffered, dropping the lines the failure message needs.
-    child.on('close', (code) => {
+    child.on('close', (code, exitSignal = null) => {
       stdoutReader.flush();
       stderrReader.flush();
-      if (signal?.aborted) return finish({ success: false, error: 'cancelled' });
+      if (signal?.aborted) {
+        // A graceful stop keeps the caller reserved until the whole group is gone: a descendant that closed its
+        // stdio can outlive the leader through the SIGTERM grace, until the escalation's SIGKILL.
+        if (!escalating || !processGroup || !child.pid || process.platform === 'win32') return finish({ success: false, error: 'cancelled' });
+        return waitForGroupExit(child.pid, abortGraceMs + GROUP_EXIT_SLACK_MS).then((gone) => {
+          if (gone) cancelEscalation?.();
+          finish({ success: false, error: 'cancelled' });
+        });
+      }
       if (timedOut) return finish({ success: false, timedOut: true, error: `timed out after ${Math.round(timeoutMs / 1000)}s` });
       if (code === 0) return finish({ success: true });
       const detail = tail.text();
-      finish({ success: false, error: detail ? `exit ${code}: ${detail}` : `exited with code ${code}` });
+      finish({ success: false, code, signal: exitSignal, error: detail ? `exit ${code}: ${detail}` : `exited with code ${code}` });
     });
   });
 }

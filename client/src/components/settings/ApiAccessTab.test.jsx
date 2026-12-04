@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
 
 vi.mock('../../services/apiSystem', () => ({
   getSettings: vi.fn(),
@@ -13,6 +13,7 @@ vi.mock('../ui/Toast');
 vi.mock('../../lib/clipboard', () => ({ copyToClipboard: vi.fn() }));
 
 import { getApiCatalog, getSettings, updateSettings, getOpenApiSpec } from '../../services/apiSystem';
+import toast from '../ui/Toast';
 import { ApiAccessTab } from './ApiAccessTab';
 
 beforeEach(() => {
@@ -58,7 +59,7 @@ describe('ApiAccessTab', () => {
     getSettings.mockRejectedValueOnce(new Error('temporarily offline'));
     render(<MemoryRouter><ApiAccessTab /></MemoryRouter>);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load API access settings');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load API access settings — temporarily offline');
     const expectNoWritableControls = () => {
       for (const control of [...screen.queryAllByRole('checkbox'), ...screen.queryAllByRole('combobox')]) {
         expect(control).toBeDisabled();
@@ -315,5 +316,42 @@ describe('ApiAccessTab', () => {
     });
     expect(updateSettings.mock.calls[0][0].agentContext.scopes).toEqual(['navigation', 'workspaces', 'brain']);
     await act(async () => { resolveSave({}); });
+  });
+
+  it('parks navigation attempted during an auto-save and completes it once the save settles', async () => {
+    getSettings.mockResolvedValue({ apiAccess: { voice: { exposed: false, requireAuth: false } } });
+    let resolveSave;
+    updateSettings.mockReturnValue(new Promise((res) => { resolveSave = res; }));
+    const router = createMemoryRouter([
+      { path: '/settings/api-access', element: <ApiAccessTab /> },
+      { path: '/elsewhere', element: <div>Elsewhere</div> },
+    ], { initialEntries: ['/settings/api-access'] });
+    render(<RouterProvider router={router} />);
+    fireEvent.click((await screen.findAllByLabelText(/Expose on the network/i))[0]);
+    await act(async () => { await router.navigate('/elsewhere'); });
+    // The save is pending, so the move waits: no confirm is offered for a draft about to settle clean.
+    expect(screen.queryByText('Elsewhere')).not.toBeInTheDocument();
+    expect(screen.queryByText('Discard your unsaved API access changes?')).not.toBeInTheDocument();
+    await act(async () => { resolveSave({}); });
+    expect(await screen.findByText('Elsewhere')).toBeInTheDocument();
+  });
+
+  it('resumes a navigation parked during an auto-save when the save fails and the control rolls back', async () => {
+    getSettings.mockResolvedValue({ apiAccess: { voice: { exposed: false, requireAuth: false } } });
+    let rejectSave;
+    updateSettings.mockReturnValue(new Promise((_, reject) => { rejectSave = reject; }));
+    const router = createMemoryRouter([
+      { path: '/settings/api-access', element: <ApiAccessTab /> },
+      { path: '/elsewhere', element: <div>Elsewhere</div> },
+    ], { initialEntries: ['/settings/api-access'] });
+    render(<RouterProvider router={router} />);
+    fireEvent.click((await screen.findAllByLabelText(/Expose on the network/i))[0]);
+    await act(async () => { await router.navigate('/elsewhere'); });
+    expect(screen.queryByText('Elsewhere')).not.toBeInTheDocument();
+    expect(screen.queryByText('Discard your unsaved API access changes?')).not.toBeInTheDocument();
+    await act(async () => { rejectSave(new Error('boom')); });
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('boom'));
+    // Rolled back to the saved value, so the draft is clean and the parked move completes.
+    expect(await screen.findByText('Elsewhere')).toBeInTheDocument();
   });
 });

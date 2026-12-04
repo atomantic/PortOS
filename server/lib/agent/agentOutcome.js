@@ -140,7 +140,7 @@ export function isTaskDeliveryComplete(agent) {
     && ['completed', 'no-action-needed'].includes(outcome?.status);
 }
 
-export function resolveTaskOutcome({ reported, success, validationPassed, branchProvenEmpty, noChangeAllowed, noCommitDeclared = false }) {
+export function resolveTaskOutcome({ reported, success, validationPassed, branchProvenEmpty, noChangeAllowed, noCommitDeclared = false, acceptNoChangeReport = false }) {
   if (reported && ['blocked', 'incomplete'].includes(reported.status)) return reported;
   if (!success) return { status: 'incomplete', reason: 'Delivery checks did not pass.' };
   // Legacy learning criteria include commit probes that are not delivery gates (an audit may save its report without a
@@ -149,10 +149,12 @@ export function resolveTaskOutcome({ reported, success, validationPassed, branch
     ? { status: 'incomplete', reason: 'Delivery checks did not pass.' } : null;
   if (branchProvenEmpty && noChangeAllowed) return { status: 'no-action-needed', reason: 'The permitted no-change result was verified against the repository.' };
   // Coordinators and other no-commit shapes leave validation null on purpose (the exit code judged the run), so a
-  // reported no-action is their delivery contract. A committing task must not take this branch: its null means the
-  // no-op was never checked against the repository.
+  // reported no-action is their delivery contract. `acceptNoChangeReport` extends that to a committing task whose ONLY
+  // shortfall is the absence of a commit, which agrees with "nothing needed doing"; the caller withholds it when the
+  // server holds evidence of a change (an opened PR, commits on the branch). Otherwise a committing task's null means
+  // the no-op was never checked against the repository.
   if (reported?.status === 'no-action-needed' && validationPassed !== true) {
-    if (noCommitDeclared && validationPassed == null) return reported;
+    if (validationPassed == null && (noCommitDeclared || acceptNoChangeReport)) return reported;
     return { status: 'incomplete', reason: 'The reported no-action-needed result was not verified.' };
   }
   if (reported) return reported;

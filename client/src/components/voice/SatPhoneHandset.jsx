@@ -54,6 +54,7 @@ export default function SatPhoneHandset({
   onToggleMute,
   ttsRate = 1,
   onTtsRateChange,
+  ttsRateDisabledReason,
   signalLevel = 0,
   signalSpectrum = null,
   visionEnabled = false,
@@ -194,6 +195,7 @@ export default function SatPhoneHandset({
           onToggleMute={onToggleMute}
           ttsRate={ttsRate}
           onTtsRateChange={onTtsRateChange}
+          ttsRateDisabledReason={ttsRateDisabledReason}
           visionEnabled={visionEnabled}
           onToggleVision={onToggleVision}
           onInterrupt={onInterrupt}

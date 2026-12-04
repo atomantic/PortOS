@@ -1,5 +1,6 @@
 // Voice turn, dictation, UI accessibility, vision, and proactive output logic.
 
+import { randomUUID } from 'node:crypto';
 import { MAX_UI_TEXT_CHARS, truncateOnWordBoundary } from '../../lib/voice/uiTextLimits.js';
 import { socketHasCurrentHostControl } from '../../services/authGate.js';
 import { isIsoDate } from '../../services/brain/brainJournal.js';
@@ -12,12 +13,21 @@ import {
   registerVoiceOutputCandidate,
   releaseVoiceOutput,
 } from '../../services/voice/voiceOutput.js';
+import { runSocketTurn } from './runSocketTurn.js';
 import { MAX_AUDIO_BYTES, MAX_SCREENSHOT_BYTES, audioBuffer, audioByteLength } from './audioFrames.js';
 
 // Cap by messages (each user utterance + assistant reply is ~2). 24 → ~12 turns.
 const HISTORY_MESSAGES = 24;
 // Text utterances are short; 4 KB covers any realistic spoken turn and rejects prompt-stuffing.
 const MAX_TEXT_LEN = 4000;
+// The browser names the turns it submits so it can retire one before any of its
+// events arrive. The id lands in logs and events, so only a short token is kept.
+const CLIENT_TURN_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+// `{ turnId }` for a valid requested id, else `{}`: spread into the request's
+// own refusals so the browser can tell a stale refusal from the current one.
+const requestedTurn = (payload) => (
+  typeof payload?.turnId === 'string' && CLIENT_TURN_ID_RE.test(payload.turnId) ? { turnId: payload.turnId } : {}
+);
 
 export const createTurnHandlers = (socket, { isRealtimeActive }) => {
   const state = {
@@ -52,107 +62,97 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
     }
   };
 
-  const runTurnWithState = async ({ audio, mimeType, text, source, errorStage }) => {
-    state.ctrl?.abort();
-    state.ctrl = new AbortController();
-    const { signal } = state.ctrl;
-
-    const emit = (event, data) => {
-      if (signal.aborted) return;
-      socket.emit(event, data);
-    };
-
-    try {
-      const { runTurn } = await import('../../services/voice/pipeline.js');
-      const { transcript, reply, userContent } = await runTurn({
-        audio, mimeType, text, source, history: state.history, emit, signal, state,
+  const runTurnWithState = async ({ audio, mimeType, text, source, errorStage, clientTurnId }) => {
+    // Named before the turn runs so this handler's own error and idle for a
+    // failed turn carry the same id as the turn's events.
+    const turnId = clientTurnId || randomUUID().slice(0, 8);
+    await runSocketTurn({
+      owner: state,
+      history: state.history,
+      pushHistory,
+      mapEmit: (event, data) => socket.emit(event, data),
+      runTurnArgs: {
+        audio, mimeType, text, source, state, turnId,
         hasHostControl: () => socketHasCurrentHostControl(socket),
-      });
-      // Don't persist transcript/reply when the turn was aborted or superseded
-      // by a newer turn — the user interrupted, and that output shouldn't
-      // re-enter context on the next turn.
-      if (signal.aborted || state.ctrl?.signal !== signal) return;
-      // Skip history push while dictating — the transcripts aren't part of
-      // the conversation with the CoS, just raw journal content. An exception:
-      // the stop-dictation reply IS a normal assistant turn, push both sides.
-      if (!state.dictation.enabled || reply) {
-        // userContent carries the descriptions of any images shown this turn,
-        // so later turns can still talk about them.
-        pushHistory('user', userContent || transcript);
-        pushHistory('assistant', reply);
-      }
-    } catch (err) {
-      if (signal.aborted) return;
-      if (err.code === 'HOST_CONTROL_FORBIDDEN') {
-        socket.emit('voice:error', { stage: errorStage, code: err.code, message: err.message });
-      } else {
-        console.error(`🎙️  ${errorStage} failed: ${err.message}`);
-        socket.emit('voice:error', { stage: errorStage, message: err.message });
-      }
-      socket.emit('voice:idle', { reason: 'error' });
-    }
+      },
+      // Skip history while dictating — the transcripts aren't part of the
+      // conversation with the CoS, just raw journal content. An exception:
+      // the stop-dictation reply IS a normal assistant turn, record both sides.
+      shouldRecord: ({ reply }) => !state.dictation.enabled || Boolean(reply),
+      onError: (err) => {
+        if (err.code === 'HOST_CONTROL_FORBIDDEN') {
+          socket.emit('voice:error', { turnId, stage: errorStage, code: err.code, message: err.message });
+        } else {
+          console.error(`🎙️  ${errorStage} failed: ${err.message}`);
+          socket.emit('voice:error', { turnId, stage: errorStage, message: err.message });
+        }
+        socket.emit('voice:idle', { turnId, reason: 'error' });
+      },
+    });
   };
 
   // A realtime call owns the conversation: drop regular pipeline turns while
   // the realtime call is live or starting so both voices don't answer at once.
-  const realtimeOwnsTurn = (stage) => {
+  const realtimeOwnsTurn = (stage, turn) => {
     if (!isRealtimeActive()) return false;
-    socket.emit('voice:idle', { reason: 'realtime-active' });
-    socket.emit('voice:error', { stage, code: 'REALTIME_ACTIVE', message: 'A realtime call is live. Hang up the realtime call to use the regular voice.' });
+    socket.emit('voice:idle', { ...turn, reason: 'realtime-active' });
+    socket.emit('voice:error', { ...turn, stage, code: 'REALTIME_ACTIVE', message: 'A realtime call is live. Hang up the realtime call to use the regular voice.' });
     return true;
   };
 
   // Gate voice:turn / voice:text on the Settings voice.enabled toggle so
   // disabled clients can't run the LLM/TTS pipeline either.
-  const ensureEnabled = async (stage) => {
+  const ensureEnabled = async (stage, turn = {}) => {
     const cfg = await getVoiceConfig();
     if (cfg.enabled) return true;
-    socket.emit('voice:error', { stage, message: 'voice mode disabled' });
+    socket.emit('voice:error', { ...turn, stage, message: 'voice mode disabled' });
     return false;
   };
 
   const onTurn = async (payload = {}) => {
-    if (!(await ensureEnabled('turn'))) return;
-    if (realtimeOwnsTurn('turn')) return;
+    const turn = requestedTurn(payload);
+    if (!(await ensureEnabled('turn', turn))) return;
+    if (realtimeOwnsTurn('turn', turn)) return;
     const { audio, mimeType: rawMime } = payload && typeof payload === 'object' ? payload : {};
     if (!audio) {
-      socket.emit('voice:error', { stage: 'turn', message: 'audio is required' });
+      socket.emit('voice:error', { ...turn, stage: 'turn', message: 'audio is required' });
       return;
     }
     const size = audioByteLength(audio);
     if (!size) {
-      socket.emit('voice:error', { stage: 'turn', message: 'audio is empty or unrecognized' });
+      socket.emit('voice:error', { ...turn, stage: 'turn', message: 'audio is empty or unrecognized' });
       return;
     }
     if (size > MAX_AUDIO_BYTES) {
-      socket.emit('voice:error', { stage: 'turn', message: `audio too large (${size} > ${MAX_AUDIO_BYTES} bytes)` });
+      socket.emit('voice:error', { ...turn, stage: 'turn', message: `audio too large (${size} > ${MAX_AUDIO_BYTES} bytes)` });
       return;
     }
     // Normalize mimeType — reject anything that isn't a plain string to keep
     // downstream HTTP multipart stable.
     const mimeType = typeof rawMime === 'string' && rawMime.length <= 64 ? rawMime : 'audio/wav';
-    await runTurnWithState({ audio: audioBuffer(audio), mimeType, errorStage: 'turn' });
+    await runTurnWithState({ audio: audioBuffer(audio), mimeType, errorStage: 'turn', clientTurnId: turn.turnId });
   };
 
   const onText = async (payload = {}) => {
-    if (!(await ensureEnabled('text'))) return;
-    if (realtimeOwnsTurn('text')) return;
+    const turn = requestedTurn(payload);
+    if (!(await ensureEnabled('text', turn))) return;
+    if (realtimeOwnsTurn('text', turn)) return;
     const raw = payload?.text;
     if (typeof raw !== 'string' && typeof raw !== 'number') {
-      socket.emit('voice:error', { stage: 'text', message: 'text is required' });
+      socket.emit('voice:error', { ...turn, stage: 'text', message: 'text is required' });
       return;
     }
     const text = String(raw).trim();
     if (!text) {
-      socket.emit('voice:error', { stage: 'text', message: 'text is required' });
+      socket.emit('voice:error', { ...turn, stage: 'text', message: 'text is required' });
       return;
     }
     if (text.length > MAX_TEXT_LEN) {
-      socket.emit('voice:error', { stage: 'text', message: `text too long (${text.length} > ${MAX_TEXT_LEN} chars)` });
+      socket.emit('voice:error', { ...turn, stage: 'text', message: `text too long (${text.length} > ${MAX_TEXT_LEN} chars)` });
       return;
     }
     const source = payload?.source === 'voice' || payload?.source === 'text' ? payload.source : undefined;
-    await runTurnWithState({ text, source, errorStage: 'text' });
+    await runTurnWithState({ text, source, errorStage: 'text', clientTurnId: turn.turnId });
   };
 
   const onInterrupt = () => {

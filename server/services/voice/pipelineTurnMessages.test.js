@@ -54,8 +54,8 @@ describe('runTurn — turn message assembly', () => {
     streamChatMock.mockClear();
     const emit = vi.fn();
     try {
-      await expect(runTurn({ text, emit })).resolves.toEqual({ transcript: text, reply: expected });
-      expect(emit).toHaveBeenCalledWith('voice:llm:done', { text: expected });
+      await expect(runTurn({ text, emit, turnId: 'turn-1' })).resolves.toEqual({ transcript: text, reply: expected });
+      expect(emit).toHaveBeenCalledWith('voice:llm:done', { text: expected, turnId: 'turn-1' });
       expect(streamChatMock).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();

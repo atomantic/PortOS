@@ -1,18 +1,16 @@
-import { useState } from 'react';
-import { Check, Save, X } from '../icons';
+import { useEffect, useState } from 'react';
+import { Check, Plus, Save, X } from '../icons';
 import { sortByLabel } from '../../lib/sortByLabel.js';
-import { updateCosJob } from '../../services/apiAgents.js';
-import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
-import { parseCronToRecurrence } from '../../utils/cronHelpers';
 import toast from '../ui/Toast';
 import FormField from '../ui/FormField';
 import { ScheduleFields } from './JobScheduleFields';
-import AgentJobProviderFields, { hasRunnableAgentProvider } from './AgentJobProviderFields';
+import AgentJobProviderFields from './AgentJobProviderFields';
 import { AGENT_OPTIONS, agentOptionButtonClass } from './constants';
 import TaskDataInputs from './TaskDataInputs';
-import { JobFormFieldsEditor, JobFormValueInputs, missingRequiredJobFormFields } from './JobFormFields';
-import { BRIEFING_CONFIG_OPTIONS, JOB_TYPE_OPTIONS, isAgentJobType, normalizeJobPayload } from './jobCardConfig';
+import { JobFormFieldsEditor, JobFormValueInputs } from './JobFormFields';
+import { blankJobForm, jobToFormValues, jobFormPayload, validateJobForm } from './jobForm';
+import { BRIEFING_CONFIG_OPTIONS, JOB_TYPE_OPTIONS, isAgentJobType } from './jobCardConfig';
 
 function BriefingConfig({ config, onChange }) {
   return (
@@ -78,82 +76,47 @@ export function TaskMetadataFields({ data, onChange }) {
   );
 }
 
-function createEditData(job, { fixedAppId, fixedType, showTaskMetadata }) {
-  const base = {
-    name: job.name,
-    description: job.description,
-    type: fixedType || job.type || 'agent',
-    scheduleMode: job.cronExpression || job.cronSchedule ? 'cron' : 'interval',
-    interval: job.interval,
-    scheduledTime: job.scheduledTime || '',
-    weekdaysOnly: !!job.weekdaysOnly,
-    scheduleAnchor: job.scheduleAnchor ?? null,
-    cronExpression: job.cronExpression || '',
-    cronSchedule: job.cronSchedule || (job.cronExpression ? parseCronToRecurrence(job.cronExpression) : null),
-    priority: job.priority,
-    autonomyLevel: job.autonomyLevel,
-    promptTemplate: job.promptTemplate || '',
-    appId: fixedAppId || job.appId || '',
-    providerId: job.providerId || '',
-    model: job.model || '',
-    effort: job.effort || '',
-    ...(job.executionOptions !== undefined ? { executionOptions: job.executionOptions } : {}),
-    dataInputs: job.dataInputs || [],
-    formFields: job.formFields || [],
-    formValues: job.formValues || {},
-    taskMetadata: showTaskMetadata
-      ? { useWorktree: false, openPR: false, simplify: false, ...(job.taskMetadata || {}) }
-      : job.taskMetadata || {}
-  };
-  // Always initialize shell fields so switching type to 'shell' during editing works
-  base.command = job.command || '';
-  if (job.id === 'job-daily-briefing') {
-    base.config = { dailyJoke: false, dailyQuote: false, dailyImage: false, ...job.config };
-  }
-  return base;
-}
-
+/**
+ * The form for a scheduled job: `mode="edit"` edits `job`, `mode="create"` starts from blank defaults.
+ * `initialValues` overlays a surface's defaults; `lockedFields` names form keys (e.g. `appId`, `type`) the
+ * surface fixes, so their value is taken from `initialValues` and never from the form. `onSubmit(payload)`
+ * resolves truthy on success (`onDraftChange(values)` reports every edit so a surface can keep a draft); the form owns validation, the duplicate-submit guard and the error toast.
+ */
 export default function JobEditForm({
-  job, apps, providers, activeProviderId, timezone, validateEdit, fixedAppId, fixedType,
-  showTaskMetadata, dataInputCatalog, onCancel, onSaved
+  mode = 'edit', job = null, initialValues, lockedFields = [], apps = [], providers, activeProviderId, timezone,
+  showTaskMetadata = false, showCategory = false, appPickerDisabled = false, dataInputCatalog,
+  submitLabel, onSubmit, onCancel, onSaved, onDraftChange
 }) {
-  const [editData, setEditData] = useState(() => createEditData(job, { fixedAppId, fixedType, showTaskMetadata }));
+  const isCreate = mode === 'create';
+  const [initial] = useState(() => (job
+    ? { ...jobToFormValues(job, { showTaskMetadata }), ...initialValues }
+    : blankJobForm(initialValues)));
+  const [editData, setEditData] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  // Lets a create surface keep the draft across closing and reopening the form.
+  useEffect(() => { onDraftChange?.(editData); }, [editData]);
   const isAgent = isAgentJobType(editData.type);
-  const isScript = job.type === 'script';
-  const hasFixedApp = Boolean(fixedAppId);
+  const isScript = job?.type === 'script';
+  const typeLocked = lockedFields.includes('type');
+  const appLocked = lockedFields.includes('appId');
 
-  const [save, saving] = useAsyncAction(async payload => updateCosJob(job.id, payload, { silent: true }));
   const handleSave = useSingleFlight(async () => {
-    if (validateEdit && !validateEdit(editData)) return;
-    const providerResolutionKnown = Boolean(editData.providerId || activeProviderId || providers?.length);
-    if (isAgent && providerResolutionKnown
-      && !hasRunnableAgentProvider(providers, editData.providerId, activeProviderId)) {
-      toast.error('Select a CLI/TUI provider before saving an agent job');
+    const error = validateJobForm(editData, { providers, activeProviderId });
+    if (error) {
+      toast.error(error);
       return;
     }
-    // The API schema deliberately accepts a half-filled configuration form (a
-    // job is routinely saved before it is aimed), so the "required" marker is
-    // only real if the form that collects the values enforces it.
-    const missingFields = missingRequiredJobFormFields(editData.formFields, editData.formValues);
-    if (missingFields.length) {
-      toast.error(`Fill in ${missingFields.map(field => field.label || field.key).join(', ')}`);
-      return;
-    }
-    const constrained = {
-      ...editData,
-      ...(hasFixedApp ? { appId: fixedAppId } : {}),
-      ...(fixedType ? { type: fixedType } : {})
-    };
-    const payload = normalizeJobPayload(constrained);
-    const result = await save(payload);
-    if (!result) return;
-    toast.success('Job updated');
-    onSaved();
+    const locked = Object.fromEntries(lockedFields.map(key => [key, initial[key]]));
+    setSaving(true);
+    const result = await onSubmit(jobFormPayload(editData, locked))
+      .catch(err => { toast.error(err.message); return null; })
+      .finally(() => setSaving(false));
+    if (result) onSaved?.(result);
   });
 
   return (
     <fieldset disabled={saving} className="min-w-0 space-y-3">
-      <FormField label="Job name" labelClassName="block text-xs text-gray-400 mb-1">
+      <FormField label={isCreate ? 'Job name *' : 'Job name'} labelClassName="block text-xs text-gray-400 mb-1">
         <input
           type="text"
           value={editData.name}
@@ -174,8 +137,8 @@ export default function JobEditForm({
           className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm"
         />
       </FormField>
-      <div className="flex gap-3">
-        {fixedType ? (
+      <div className="flex flex-wrap gap-3">
+        {typeLocked ? (
           <span className="px-3 py-2 bg-port-bg border border-port-border rounded-lg text-gray-400 text-sm">AI Agent</span>
         ) : (
           <select
@@ -189,15 +152,26 @@ export default function JobEditForm({
             {isScript && <option value="script">Script Handler</option>}
           </select>
         )}
+        {showCategory && (
+          <FormField label="Category" className="min-w-0 flex-1 sm:flex-none" labelClassName="block text-xs text-gray-400 mb-1">
+            <input
+              type="text"
+              value={editData.category}
+              onChange={e => setEditData(d => ({ ...d, category: e.target.value }))}
+              className="w-full sm:w-40 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm"
+            />
+          </FormField>
+        )}
       </div>
       <ScheduleFields data={editData} timezone={timezone} onChange={(key, val) => setEditData(d => ({ ...d, [key]: val }))} />
-      {isAgent && !hasFixedApp && (
+      {isAgent && !appLocked && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-gray-400">App scope:</span>
           <select
             aria-label="App scope"
             value={editData.appId || ''}
             onChange={e => setEditData(d => ({ ...d, appId: e.target.value }))}
+            disabled={appPickerDisabled}
             className="px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm"
           >
             <option value="">Global (PortOS)</option>
@@ -220,7 +194,7 @@ export default function JobEditForm({
           onChange={dataInputs => setEditData(d => ({ ...d, dataInputs }))}
         />
       )}
-      {isAgent && !job.portosOnly && (
+      {isAgent && !job?.portosOnly && (
         <JobFormFieldsEditor
           fields={editData.formFields}
           onChange={formFields => setEditData(d => ({ ...d, formFields }))}
@@ -262,7 +236,7 @@ export default function JobEditForm({
           value={editData.promptTemplate}
           onChange={e => setEditData(d => ({ ...d, promptTemplate: e.target.value }))}
           className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm font-mono h-40"
-          placeholder="Prompt template for the agent"
+          placeholder="Prompt template for the agent *"
         />
       )}
       <div className="flex justify-end gap-2">
@@ -278,7 +252,7 @@ export default function JobEditForm({
           onClick={handleSave}
           className="flex items-center gap-1 px-3 py-1.5 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-50"
         >
-          <Save size={14} /> Save
+          {isCreate ? <Plus size={14} /> : <Save size={14} />} {submitLabel || (isCreate ? 'Create' : 'Save')}
         </button>
       </div>
     </fieldset>

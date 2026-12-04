@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
 import { awaitEnabled } from '../../test/enabledBarrier.js';
 
 vi.mock('../../services/apiAuth.js', () => ({
@@ -48,7 +48,8 @@ it('blocks settings edits after a failed read and restores the saved settings on
   expect(screen.queryByText(/instance password is required/i)).not.toBeInTheDocument();
 
   fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
-  expect(await screen.findByLabelText('Display name')).toHaveValue('Example instance');
+  // The profile form mounts after the tab's Retry and loads its own settings.
+  await waitFor(() => expect(screen.getByLabelText('Display name')).toHaveValue('Example instance'));
   expect(strictToggle()).toBeChecked();
   expect(updateSettings).not.toHaveBeenCalled();
 });
@@ -189,7 +190,7 @@ describe('SharingTab — federation pull authorization (#3659)', () => {
     fireEvent.click(strictToggle());
     await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({
       federation: { strictPullAuthorization: true },
-    }));
+    }, { silent: true }));
     await waitFor(() => expect(strictToggle().checked).toBe(true));
   });
 
@@ -347,6 +348,7 @@ describe('SharingTab — a failed candidate fetch is not an empty catalog', () =
 
     renderSharing();
     const imagePicker = within(await screen.findByRole('group', { name: 'Allowed image models' }));
+    const settingsReads = getSettings.mock.calls.length;
     const error = await imagePicker.findByRole('alert');
     expect(error).toHaveTextContent('Could not load local image models');
     expect(imagePicker.getByLabelText(/img-a/)).toBeChecked();
@@ -355,7 +357,7 @@ describe('SharingTab — a failed candidate fetch is not an empty catalog', () =
     fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
     expect(await imagePicker.findByLabelText('Example image model')).toBeChecked();
     expect(imagePicker.queryByRole('alert')).not.toBeInTheDocument();
-    expect(getSettings).toHaveBeenCalledTimes(1);
+    expect(getSettings).toHaveBeenCalledTimes(settingsReads);
   });
 
   it('still reports a genuinely empty catalog as empty', async () => {
@@ -372,7 +374,7 @@ describe('SharingTab — a failed candidate fetch is not an empty catalog', () =
 });
 
 describe('SharingTab — an absent federation slice is not a failed read', () => {
-  it('aborts a provider save only when the read actually failed', async () => {
+  it('keeps the provider form dirty and reports the error when the save fails', async () => {
     getMediaShareCandidates.mockResolvedValue({ image: [], video: [] });
     getAuthStatus.mockResolvedValue({ enabled: true });
     getSettings.mockResolvedValueOnce({
@@ -384,17 +386,16 @@ describe('SharingTab — an absent federation slice is not a failed read', () =>
         },
       },
     });
+    updateSettings.mockRejectedValueOnce(new Error('offline'));
 
     renderSharing();
     const toggle = await screen.findByLabelText(/Accept media generation jobs/i);
-
-    getSettings.mockRejectedValueOnce(new Error('offline'));
     fireEvent.click(toggle);
     fireEvent.click(screen.getByRole('button', { name: 'Save provider' }));
 
     await waitFor(() => expect(toast.error)
-      .toHaveBeenCalledWith('Could not read current settings — provider not saved: offline Check the connection and try again.'));
-    expect(updateSettings).not.toHaveBeenCalled();
+      .toHaveBeenCalledWith('Could not save media provider settings: offline Check the connection and try again.'));
+    expect(screen.getByRole('button', { name: 'Save provider' })).toBeEnabled();
   });
 
   it('shows an error row with Retry when the music engine catalog fails, not the "not available" copy', async () => {
@@ -408,5 +409,21 @@ describe('SharingTab — an absent federation slice is not a failed read', () =>
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Example Engine')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('SharingTab — unsaved changes', () => {
+  it('asks before navigating away with an unsaved provider edit and discards on confirm', async () => {
+    getAuthStatus.mockResolvedValue({ enabled: true });
+    const router = createMemoryRouter([
+      { path: '/settings/sharing', element: <SharingTab /> },
+      { path: '/elsewhere', element: <div>Elsewhere</div> },
+    ], { initialEntries: ['/settings/sharing'] });
+    render(<RouterProvider router={router} />);
+    fireEvent.click(await screen.findByLabelText(/Accept media generation jobs/i));
+    await act(async () => { await router.navigate('/elsewhere'); });
+    expect(screen.getByText('Discard your unsaved Sharing settings?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await screen.findByText('Elsewhere');
   });
 });

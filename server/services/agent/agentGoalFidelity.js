@@ -5,15 +5,13 @@ import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { execGit } from '../../lib/execGit.js';
 import { safeJSONParse, } from '../../lib/fileUtils.js';
-import { cosEvents, emitLog } from '../cos/cosEvents.js';
+import { emitLog } from '../cos/cosEvents.js';
 import { getAgentsWithArchive } from '../cos/cosAgentHistory.js';
 import { getAgentRecord, } from '../cos/cosAgentLifecycle.js';
 import { runWindowDiff } from '../../lib/gitCommitProbe.js';
 import {
-  GOAL_FIDELITY_HOLD_EVENT,
   formatGoalFidelitySummary,
   goalFidelityDiffBudget,
-  goalFidelityHoldsRun,
   goalFidelityLogMarker,
   mergeOutcomeObjective,
   isForgeRemediationTestFixDiff,
@@ -287,7 +285,7 @@ export async function evaluateGoalFidelity({ task, workspacePath, startedAt, exe
   };
 }
 
-export async function followUpAgentGoalFidelity({ agentId, task, fidelity, fidelityDowngrade }) {
+export async function followUpAgentGoalFidelity({ agentId, task, fidelity }) {
   // A finding that lives only in this run's record dies with the agent card
   // nobody opened. When the user has configured it, the follow-up files the
   // finding on the project's own tracker and/or queues the run that fixes it.
@@ -322,14 +320,6 @@ export async function followUpAgentGoalFidelity({ agentId, task, fidelity, fidel
       };
     }
   }
-
-  if (fidelityDowngrade && !fidelity.review.followUp?.taskId) {
-    // The Review Hub bridges this into a review alert when no follow-up task
-    // exists. A queued (or deduplicated) CoS investigation already carries the
-    // same finding, including when it is waiting for approval, so a second
-    // dismissible alert only asks the user to triage the same work twice.
-    cosEvents.emit(GOAL_FIDELITY_HOLD_EVENT, { agentId, taskId: task?.id, review: fidelity.review });
-  }
 }
 
 // #5994: the run shipped — but did it ship what was asked? Runs only on a run
@@ -349,12 +339,11 @@ export async function reviewGoalFidelity({ agentId, task, workspacePath, started
     ? await evaluateGoalFidelity({ task, workspacePath, startedAt, executionReport })
       .catch(err => noFidelityVerdict(err.message))
     : { verdict: null, review: null, error: null };
-  const fidelityDowngrade = goalFidelityHoldsRun(fidelity.review);
   const { elapsedMs = Math.round(performance.now() - started), inputChars = 0, outputTokens } = fidelity.metrics || {};
   const outputMetric = outputTokens === undefined ? '' : `, ${outputTokens} output tokens`;
   const logMetrics = `(${elapsedMs}ms, ${inputChars} input chars${outputMetric})`;
   if (fidelity.verdict) {
-    emitLog(fidelityDowngrade ? 'warn' : 'info', `${goalFidelityLogMarker(fidelity.review)} ${formatGoalFidelitySummary(fidelity.review)} for ${agentId} ${logMetrics}`, {
+    emitLog('info', `${goalFidelityLogMarker(fidelity.review)} ${formatGoalFidelitySummary(fidelity.review)} for ${agentId} ${logMetrics}`, {
       agentId, taskId: task?.id, verdict: fidelity.verdict
     });
   } else if (fidelity.skipped) {
@@ -362,5 +351,5 @@ export async function reviewGoalFidelity({ agentId, task, workspacePath, started
   } else if (fidelity.error) {
     emitLog('warn', `Goal-fidelity review returned no verdict for ${agentId} ${logMetrics}: ${fidelity.error}`, { agentId, taskId: task?.id });
   }
-  return { fidelity, fidelityDowngrade };
+  return { fidelity };
 }

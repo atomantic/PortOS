@@ -841,18 +841,18 @@ describe('GET /api/cos/tasks — bounded view routing (#9677)', () => {
   });
 });
 
-// The agent-facing half of the calibration loop (`lib/goalFidelityCalibration.js`).
+// The agent-facing false-positive report (`lib/goalFidelityCalibration.js`).
 // A follow-up investigator that overturned a fidelity finding POSTs here; the
 // route's whole job is to keep the gap vocabulary honest and to never turn a
-// queue decision into an error the reporting agent would try to recover from.
+// refusal into an error the reporting agent would try to recover from.
 describe('POST /api/cos/goal-fidelity/false-positive', () => {
   const post = (body) => request(buildApp()).post('/api/cos/goal-fidelity/false-positive').send(body);
 
-  it('passes a well-formed report through and answers with what was queued', async () => {
-    reportGoalFidelityFalsePositive.mockResolvedValue({ queued: true, gap: 'rubric-gap', taskId: 'calib-1' });
+  it('passes a well-formed report through and answers with what was stamped', async () => {
+    reportGoalFidelityFalsePositive.mockResolvedValue({ stamped: true, gap: 'rubric-gap', runs: 1 });
     const res = await post({ gap: 'rubric-gap', detail: 'A supporting change read as unrequested.', taskId: 'task-7' });
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ queued: true, taskId: 'calib-1' });
+    expect(res.body).toMatchObject({ stamped: true, runs: 1 });
     expect(reportGoalFidelityFalsePositive).toHaveBeenCalledWith(
       expect.objectContaining({ gap: 'rubric-gap', taskId: 'task-7' }),
     );
@@ -863,7 +863,7 @@ describe('POST /api/cos/goal-fidelity/false-positive', () => {
   // `other` with the prose diagnosis intact. Rejecting here would throw the
   // expensive part away over a word.
   it('accepts a gap outside the vocabulary and lets the service fold it', async () => {
-    reportGoalFidelityFalsePositive.mockResolvedValue({ queued: true, gap: 'other', taskId: 'calib-1' });
+    reportGoalFidelityFalsePositive.mockResolvedValue({ stamped: true, gap: 'other', runs: 1 });
     const res = await post({ gap: 'the-model-was-confused', detail: 'the cap was already on main' });
     expect(res.status).toBe(200);
     expect(reportGoalFidelityFalsePositive).toHaveBeenCalledWith(
@@ -877,13 +877,13 @@ describe('POST /api/cos/goal-fidelity/false-positive', () => {
   });
 
   // A refusal is an outcome, not an error: the reporting agent cannot fix a
-  // disabled gate or an open circuit breaker, and a 4xx would send it into a
-  // retry loop over a decision it does not own.
-  it('answers 200 with the reason when the calibration was not queued', async () => {
-    reportGoalFidelityFalsePositive.mockResolvedValue({ queued: false, gap: 'other', reason: 'the goal-fidelity gate is disabled on this install' });
+  // run that is no longer retained, and a 4xx would send it into a
+  // retry loop over a state it does not own.
+  it('answers 200 with the reason when nothing was stamped', async () => {
+    reportGoalFidelityFalsePositive.mockResolvedValue({ stamped: false, gap: 'other', runs: 0, reason: 'no retained run of task t carries a verdict' });
     const res = await post({ gap: 'other' });
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ queued: false, reason: expect.stringContaining('disabled') });
+    expect(res.body).toMatchObject({ stamped: false, reason: expect.stringContaining('no retained run') });
   });
 });
 

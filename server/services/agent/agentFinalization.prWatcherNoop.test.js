@@ -248,13 +248,23 @@ describe('finalizeAgent — PR watcher forge completion', () => {
     ['the credential resolves for a different host', () => resolveForgeForRepoMock.mockResolvedValue({ cli: 'gh', host: 'github.com' }), {}],
     ['the target count reaches the polling cap', () => {}, { task: watcherTask(targetNumbers(PR_WATCHER_LIST_LIMIT)) }],
     ['the dispatched repository host was not captured', () => {}, { task: { ...watcherTask(), metadata: { analysisType: 'pr-watcher', prWatcherTargets: { repoFullName: REPO, prNumbers: [7] } } } }],
-    ['no targets were stamped at dispatch', () => {}, { task: { ...watcherTask(), metadata: { analysisType: 'pr-watcher' } } }],
-    ['the task is another type', () => {}, { task: { ...watcherTask(), metadata: { ...watcherTask().metadata, analysisType: 'code-quality' } } }],
   ])('keeps the no-op incomplete when %s', async (_name, arrange, overrides) => {
     arrange();
     await finalize(overrides);
     expect(completion()).toMatchObject({ success: false, taskOutcome: { status: 'incomplete' } });
     expect(completion().validationPassed).not.toBe(true);
+    expect(execGhMock).not.toHaveBeenCalled();
+  });
+
+  // Without stamped targets (or for another type) there is no forge check to fail: the report stands against the
+  // empty commit probe, and the learning record carries no failed validation (#21625).
+  it.each([
+    ['no targets were stamped at dispatch', { ...watcherTask(), metadata: { analysisType: 'pr-watcher' } }],
+    ['the task is another type', { ...watcherTask(), metadata: { ...watcherTask().metadata, analysisType: 'code-quality' } }],
+  ])('accepts the no-op without forge checks when %s', async (_name, task) => {
+    await finalize({ task });
+    expect(completion()).toMatchObject({ success: true, taskOutcome: { status: 'no-action-needed' } });
+    expect(completion().validationPassed).toBeNull();
     expect(execGhMock).not.toHaveBeenCalled();
   });
 });

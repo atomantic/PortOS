@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { AlertTriangle, Play, ChevronDown, ChevronUp, Clock, ToggleLeft, ToggleRight, Edit3 } from '../icons';
 import toast from '../ui/Toast';
-import { acknowledgeCosJobIncident } from '../../services/apiAgents.js';
+import { acknowledgeCosJobIncident, updateCosJob } from '../../services/apiAgents.js';
 import { timeAgo, timeUntil } from '../../utils/formatters';
 import { describeCron, describeRecurrence, JOB_INTERVAL_OPTIONS as INTERVAL_OPTIONS } from '../../utils/cronHelpers';
 import { triggerButtonClass } from './tabs/schedule/scheduleConstants';
@@ -164,7 +164,6 @@ export default function JobCard({
   onTrigger,
   onDelete,
   onUpdate,
-  validateEdit = null,
   fixedAppId = null,
   fixedType = null,
   showTaskMetadata = false,
@@ -279,13 +278,17 @@ export default function JobCard({
               providers={providers}
               activeProviderId={activeProviderId}
               timezone={timezone}
-              validateEdit={validateEdit}
-              fixedAppId={appConstraint}
-              fixedType={fixedType}
+              initialValues={{
+                ...(appConstraint ? { appId: appConstraint } : {}),
+                ...(fixedType ? { type: fixedType } : {})
+              }}
+              lockedFields={[...(appConstraint ? ['appId'] : []), ...(fixedType ? ['type'] : [])]}
+              onSubmit={payload => updateCosJob(job.id, payload, { silent: true })}
               showTaskMetadata={showTaskMetadata}
               dataInputCatalog={dataInputCatalog}
               onCancel={() => setEditing(false)}
               onSaved={() => {
+                toast.success('Job updated');
                 setEditing(false);
                 onUpdate();
               }}

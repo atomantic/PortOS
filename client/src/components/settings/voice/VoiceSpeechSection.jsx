@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Play } from '../../icons';
 import toast from '../../ui/Toast';
 import BrailleSpinner from '../../BrailleSpinner';
+import { ttsRateDisabledReason } from '../../../lib/ttsEngineRate';
 import { listVoices, listVoiceEngines, testTts, fetchPiperVoice } from '../../../services/apiVoice';
 import { playWav, webSpeechSupported } from '../../../services/voiceClient';
 import { formatVoiceLabel } from '../../../lib/voiceLabel';
@@ -39,6 +40,7 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
   ));
   // Display registry aliases without turning a saved engine into a form edit.
   const engine = engineMeta?.id || configuredEngine;
+  const rateDisabledReason = ttsRateDisabledReason(ttsEngines, configuredEngine);
   const currentEngine = cfg?.tts?.engine ? engine : undefined;
   // Piper download callbacks resolve long after the click; they must see the
   // engine/mount state at resolve time, not the closure from the click.
@@ -219,8 +221,8 @@ export default function VoiceSpeechSection({ cfg, patch, inputCls, onRegisterRet
 
       {!guided && <DraftNumber min={0.5} max={2} value={cfg.tts.rate ?? 1.0} onCommit={(rate) => patch('tts.rate', rate)}>
         {(field) => (
-          <FormField label="Speech rate" hint="0.5 = slow, 1.0 = normal, 2.0 = fast">
-            <input type="number" step="0.1" className={inputCls} {...field} />
+          <FormField label="Speech rate" hint={rateDisabledReason || '0.5 = slow, 1.0 = normal, 2.0 = fast'}>
+            <input type="number" step="0.1" className={inputCls} disabled={Boolean(rateDisabledReason)} {...field} />
           </FormField>
         )}
       </DraftNumber>}

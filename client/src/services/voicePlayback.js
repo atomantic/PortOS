@@ -6,6 +6,7 @@ import { subscribeVisibility } from '../hooks/useVisibilityEvent.js';
 import { getVoiceAudioContext, resumeVoiceContext } from './voiceAudioContext.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage.js';
 import { markVoiceTiming } from './voiceTimingDebug.js';
+import { beginClientVoiceTurn, beginUntaggedServerVoiceTurn, claimVoiceTurnEvent, getVoiceTurn } from './voiceTurn.js';
 import { ECHO_WINDOW_MS, MIN_TOKENS_FOR_ECHO_CHECK, MIN_SHARED_TRIGRAMS, tokenize, trigramsOf } from '../../../server/lib/voiceEcho.js';
 
 let outputGain = null;
@@ -108,9 +109,11 @@ export const getVoiceOutputSpectrum = (bars = 12) => {
   return out;
 };
 
-// One owner for shared playback. Server-turn admission is independent of the
-// two invalidation lifetimes: cancellation retires decode/queue work AND
-// pending synthesis fetches; a new synthetic reply retires only older fetches.
+// One owner for shared playback. Server-turn audio is admitted by turn id
+// (voiceTurn.js), independently of the two invalidation lifetimes: stopping
+// retires decode/queue work AND pending synthesis fetches; a new synthetic
+// reply retires only older fetches. `stoppedTurn` is the turn whose remaining
+// audio was cancelled without the user starting a new turn.
 const playback = {
   queue: Promise.resolve(),
   decoding: new Set(),
@@ -119,7 +122,7 @@ const playback = {
   startedAt: 0,
   depth: 0,
   echoTailUntil: 0,
-  acceptsServerTurnAudio: true,
+  stoppedTurn: null,
   decodeGeneration: 0,
   synthesisGeneration: 0,
 };
@@ -166,7 +169,7 @@ export function prepareVoicePlayback() {
   try { ensureCtx(); } catch { /* Native audio unavailable; don't block the typed turn. */ }
 }
 
-export const cancelVoicePlayback = () => {
+const stopPlayback = () => {
   playback.decodeGeneration += 1;
   playback.animation?.stop();
   playback.animation = null;
@@ -178,24 +181,22 @@ export const cancelVoicePlayback = () => {
   playback.queue = Promise.resolve();
   playback.depth = 0;
   playback.echoTailUntil = 0;
-  // Any chunks still in-flight from the cancelled turn must not be played —
-  // they'll arrive asynchronously after we've torn down local playback.
-  playback.acceptsServerTurnAudio = false;
   // Supersede any fast-path synthesized reply whose fetch is still in flight.
   playback.synthesisGeneration += 1;
 };
 
-// A transcript reopens server audio without invalidating any pending work.
-const beginServerTurnAudio = () => {
-  playback.acceptsServerTurnAudio = true;
+// The current turn's remaining audio stops; its later frames are dropped too.
+const stopCurrentTurnAudio = () => {
+  stopPlayback();
+  playback.stoppedTurn = getVoiceTurn();
 };
 
-// Client-side replies have no transcript. Reopen admission and supersede older
-// synthesis fetches, while preserving already-decoding/queued playback.
-const beginSynthesizedReply = () => {
-  const generation = ++playback.synthesisGeneration;
-  playback.acceptsServerTurnAudio = true;
-  return generation;
+// Barge-in: the user started a new turn. Silence playback and retire the
+// current turn, so its frames still in flight are dropped before the server's
+// cancel arrives.
+export const cancelVoicePlayback = () => {
+  stopPlayback();
+  beginClientVoiceTurn();
 };
 
 // Only Voice Call registers a visualizer. It gets assistant output WAV, never mic audio.
@@ -238,7 +239,9 @@ async function playDecodedVoice(buffer, bytes, ctx, generation, animate) {
   playback.animation = null;
   playback.source = null;
   playback.depth -= 1;
-  if (playback.depth === 0 && playback.acceptsServerTurnAudio) {
+  // Any speech that finished playing can still be heard by the mic as the room
+  // decays, whichever turn or proactive line it belonged to.
+  if (playback.depth === 0) {
     playback.echoTailUntil = performance.now() + TTS_ECHO_TAIL_MS;
   }
 }
@@ -414,8 +417,11 @@ const toExactArrayBuffer = (wav) => {
   return null;
 };
 
-const playServerTurnAudio = ({ sentence, wav }) => {
-  if (!playback.acceptsServerTurnAudio) return; // stale chunk from a cancelled turn — drop it
+const playServerTurnAudio = ({ sentence, wav, turnId }) => {
+  // A frame plays only for the current turn: one from a retired turn, or from a
+  // turn whose audio was stopped, is dropped whatever order it arrives in.
+  const turn = claimVoiceTurnEvent(turnId);
+  if (!turn || turn === playback.stoppedTurn) return;
   markVoiceTiming(`tts.recv ${sentence?.length ?? 0}c`);
   rememberTtsSentence(sentence);
   const ab = toExactArrayBuffer(wav);
@@ -427,8 +433,11 @@ socket.on('voice:tts:audio', playServerTurnAudio);
 
 // A provider timeout can happen after earlier sentences were already emitted.
 // Clear those browser-side frames too, so recovery does not leave the stale
-// reply speaking over the next turn.
-socket.on('voice:tts:cancel', () => cancelVoicePlayback());
+// reply speaking over the next turn. A late cancel for a retired turn must not
+// silence the turn that replaced it.
+socket.on('voice:tts:cancel', (data) => {
+  if (claimVoiceTurnEvent(data?.turnId)) stopCurrentTurnAudio();
+});
 
 // Proactive CoS speech. Server-pushed lines (alerts/briefings/reminders) come
 // in on a separate channel so the client can render a distinct visual cue;
@@ -437,8 +446,8 @@ socket.on('voice:tts:cancel', () => cancelVoicePlayback());
 // turns so mic barge-in (voice:interrupt → cancelVoicePlayback) cancels proactive
 // audio for free.
 //
-// Proactive events bypass server-turn admission without reopening it. A
-// canceled turn must not silence later reminders while awaiting a transcript.
+// Proactive events are not part of any turn and bypass turn admission, so a
+// cancelled turn never silences later reminders.
 const proactiveListeners = new Set();
 const playProactiveAudio = ({ sentence, wav, priority, source, ts }) => {
   rememberTtsSentence(sentence);
@@ -511,10 +520,11 @@ socket.on('voice:output:detached', () => {
   // Another tab just took over proactive output. Drain any proactive audio
   // still playing/queued here so the handoff is clean — otherwise this tab
   // keeps speaking a briefing while the new primary starts the next one and
-  // both talk at once, breaking the single-recipient contract. Cancellation
-  // closes server-turn admission; playProactiveAudio bypasses it, so a future
-  // proactive line still plays if this tab later reclaims output.
-  cancelVoicePlayback();
+  // both talk at once, breaking the single-recipient contract. The current
+  // turn's remaining audio stops with it; playProactiveAudio bypasses turn
+  // admission, so a future proactive line still plays if this tab later
+  // reclaims output.
+  stopCurrentTurnAudio();
 });
 // A disconnect ends this socket's ownership — the server released it and, on
 // reconnect, this tab gets a fresh socket with no claim (it only re-announces
@@ -556,10 +566,14 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   joinVoiceOutput();
 }
 
-// voice:transcript marks the start of a new turn's outputs — any pending
-// rejection from a previous cancellation should be lifted now so this turn's
-// TTS chunks actually play.
-socket.on('voice:transcript', beginServerTurnAudio);
+// A turn's transcript is its first event, so it names the turn even when the
+// widget is not listening. This listener is registered before the widget's, so
+// the widget sees the turn it opened. An older server's transcript and audio
+// frames carry no id: its transcript still opens the turn its frames play in.
+socket.on('voice:transcript', (data) => {
+  if (data?.turnId) claimVoiceTurnEvent(data.turnId);
+  else beginUntaggedServerVoiceTurn();
+});
 
 const playPreviewAudio = (arrayBuffer) => enqueuePlay(arrayBuffer);
 
@@ -574,7 +588,8 @@ export const playWav = (arrayBuffer) => playPreviewAudio(arrayBuffer);
 export const speakSynthesized = async (text, { engine, voice, rate, signal, animate = false } = {}) => {
   const clean = (text || '').trim();
   if (!clean) return false;
-  const gen = beginSynthesizedReply();
+  // Supersede older synthesis fetches while preserving already-decoding/queued playback.
+  const gen = ++playback.synthesisGeneration;
   rememberTtsSentence(clean);
   const body = { text: clean };
   if (engine) body.engine = engine;

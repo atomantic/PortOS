@@ -7,6 +7,23 @@ import { getProviders } from '../services/apiProviders.js';
 import { getSettings, updateSettings } from '../services/apiSystem.js';
 import { filterSelectableModels } from '../utils/providerModels';
 
+// The saved provider pin resolved against the offered providers. The Autofixer
+// never shows a provider it will not run: an ineligible pin stays unselected, and
+// with no pin only its runtime default (`fallbackId`) is shown, so any other
+// eligible provider remains an explicit choice even when it is the only one.
+function resolveSelection(providers, cfg, { autofixer, fallbackId }) {
+  const saved = providers.find((x) => x.id === cfg.providerId);
+  const fallback = providers.find((x) => x.id === fallbackId);
+  const resolved = autofixer && cfg.providerId
+    ? saved
+    : saved || fallback || (autofixer ? undefined : providers[0]);
+  const offered = resolved ? filterSelectableModels(resolved.models || [resolved.defaultModel]) : [];
+  return {
+    providerId: resolved?.id || '',
+    model: cfg.model && offered.includes(cfg.model) ? cfg.model : (resolved?.defaultModel || ''),
+  };
+}
+
 /**
  * Reusable provider+model picker for per-feature AI assignment. Reads/writes
  * `settings[featureKey] = { providerId, model }` and restricts the provider
@@ -17,12 +34,17 @@ import { filterSelectableModels } from '../utils/providerModels';
  * Persists on every change (optimistic, rolls back on failure) so there's no
  * separate Save button — matches the inline-picker pattern in
  * StagePromptModelPicker.
+ *
+ * Controlled mode (`onChange` given): the picker neither reads nor writes
+ * settings. The selection comes from `value` (`{ providerId, model }`, empty
+ * strings when nothing is saved) and every change goes to `onChange`, so a
+ * form that already has a Save button saves the pick with its other fields.
  */
-export default function FeatureProviderPicker({ featureKey, fallbackId = 'claude-code', hint = null }) {
+export default function FeatureProviderPicker({ featureKey, fallbackId = 'claude-code', hint = null, value, onChange }) {
   const autofixer = featureKey === 'autofixer';
+  const controlled = typeof onChange === 'function';
   const [providers, setProviders] = useState([]);
-  const [providerId, setProviderId] = useState('');
-  const [model, setModel] = useState('');
+  const [selection, setSelection] = useState({ providerId: '', model: '' });
   const [loaded, setLoaded] = useState(false);
   // A failed read must not resolve to "no providers" (and a fallback selection)
   // — the picker fails into an error row with Retry instead.
@@ -36,29 +58,28 @@ export default function FeatureProviderPicker({ featureKey, fallbackId = 'claude
     setLoadError(null);
     Promise.all([
       getProviders({ silent: true }),
-      getSettings({ silent: true }),
+      controlled ? null : getSettings({ silent: true }),
     ]).then(([p, settings]) => {
       if (cancelled) return;
       const cli = (p?.providers || []).filter((x) =>
         autofixer ? x.autofixerEligible === true : x.type === 'cli' && x.enabled !== false);
       setProviders(cli);
-
-      const cfg = settings?.[featureKey] || {};
-      // Leave an ineligible saved Autofixer pin unselected so the replacement
-      // remains an explicit choice even when only one provider is available.
-      const saved = cli.find((x) => x.id === cfg.providerId);
-      const resolved = autofixer && cfg.providerId
-        ? saved
-        : saved || cli.find((x) => x.id === fallbackId) || cli[0];
-      const offered = resolved ? filterSelectableModels(resolved.models || [resolved.defaultModel]) : [];
-      setProviderId(resolved?.id || '');
-      setModel(cfg.model && offered.includes(cfg.model) ? cfg.model : (resolved?.defaultModel || ''));
+      if (!controlled) setSelection(resolveSelection(cli, settings?.[featureKey] || {}, { autofixer, fallbackId }));
       setLoaded(true);
     }).catch((err) => {
       if (!cancelled) setLoadError(err instanceof Error ? err : new Error('Request failed'));
     });
     return () => { cancelled = true; };
-  }, [featureKey, fallbackId, attempt, autofixer]);
+  }, [featureKey, fallbackId, attempt, autofixer, controlled]);
+
+  const valueProviderId = value?.providerId || '';
+  const valueModel = value?.model || '';
+  const { providerId, model } = useMemo(
+    () => (controlled
+      ? resolveSelection(providers, { providerId: valueProviderId, model: valueModel }, { autofixer, fallbackId })
+      : selection),
+    [controlled, providers, valueProviderId, valueModel, autofixer, fallbackId, selection],
+  );
 
   const availableModels = useMemo(() => {
     const p = providers.find((pr) => pr.id === providerId);
@@ -66,17 +87,19 @@ export default function FeatureProviderPicker({ featureKey, fallbackId = 'claude
   }, [providers, providerId]);
 
   const persist = async (nextProviderId, nextModel) => {
+    if (controlled) {
+      onChange({ providerId: nextProviderId, model: nextModel });
+      return;
+    }
     const prev = { providerId, model };
-    setProviderId(nextProviderId);
-    setModel(nextModel);
+    setSelection({ providerId: nextProviderId, model: nextModel });
     setSaving(true);
     // updateSettings toasts its own error; pass a custom catch that just rolls
     // back local state (no second toast).
     const merged = await updateSettings({ [featureKey]: { providerId: nextProviderId, model: nextModel } }).catch(() => null);
     setSaving(false);
     if (!merged) {
-      setProviderId(prev.providerId);
-      setModel(prev.model);
+      setSelection(prev);
       return;
     }
     toast.success('Saved');

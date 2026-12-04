@@ -19,7 +19,7 @@ const {
   updateVoiceConfig: vi.fn(),
 }));
 
-vi.mock('node:os', () => ({ release: () => '25.0.0' }));
+vi.mock('node:os', async importOriginal => ({ ...await importOriginal(), release: () => '25.0.0' }));
 vi.mock('node:fs/promises', () => ({ readFile: readMarker, rm: rmMock }));
 vi.mock('../../lib/hostShutdown.js', () => ({ isHostShuttingDown }));
 vi.mock('../socketIo.js', () => ({ emitToOperators }));
@@ -114,6 +114,9 @@ it('refuses unsupported platforms, missing installs, stale bundles, and idle can
   const unsupported = await import('./avatarRuntime.js');
   await expect(unsupported.getAvatarStatus()).resolves.toMatchObject({ supported: false, installed: false, updateAvailable: false });
   await expect(unsupported.manageAvatar('start')).rejects.toMatchObject({ status: 400, message: expect.stringContaining('Apple Silicon') });
+  isHostShuttingDown.mockReturnValue(true);
+  await expect(unsupported.manageAvatar('install')).rejects.toMatchObject({ status: 503, message: 'PortOS is shutting down.' });
+  isHostShuttingDown.mockReturnValue(false);
 
   vi.resetModules();
   vi.stubGlobal('process', Object.create(process, {

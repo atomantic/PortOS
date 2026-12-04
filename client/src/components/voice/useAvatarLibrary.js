@@ -100,7 +100,7 @@ export function channelLlm(channel, globalProvider, globalModel) {
   const own = channel?.agent?.provider;
   return own
     ? { provider: own, model: channel.agent.model || 'auto', own: true }
-    : { provider: globalProvider || 'lmstudio', model: globalModel || 'auto', own: false };
+    : { provider: globalProvider, model: globalModel || 'auto', own: false };
 }
 
 export function formatChannelLlmLabel(provider, model, { autoFormat = 'parens' } = {}) {

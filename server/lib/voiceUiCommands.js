@@ -5,10 +5,15 @@
  * transceiver requests resolve identically everywhere with zero DOM or Node dependencies.
  */
 
-export const DEFAULT_VOICE_THEME_ID = 'kestrel-neon';
+import {
+  DEFAULT_VOICE_THEME_ID,
+  LEGACY_THEME_ALIASES,
+  VOICE_THEME_FAMILIES,
+  VOICE_THEME_MODES,
+} from './voiceThemeAliases.js';
 
-export const VOICE_THEME_FAMILIES = Object.freeze(['classic', 'glass', 'terminal', 'blueprint', 'kestrel']);
-export const VOICE_THEME_MODES = Object.freeze(['day', 'night']);
+// Re-exported so existing importers keep one import path for the voice theme vocabulary.
+export { DEFAULT_VOICE_THEME_ID, LEGACY_THEME_ALIASES, VOICE_THEME_FAMILIES, VOICE_THEME_MODES };
 
 export const VOICE_THEME_CATALOG = Object.freeze([
   Object.freeze({ id: 'classic-midnight', label: 'Classic Midnight', family: 'classic', mode: 'night' }),
@@ -37,18 +42,6 @@ export const VOICE_TRANSCEIVER_ACTIONS = Object.freeze([
 ]);
 
 const THEME_BY_ID = new Map(VOICE_THEME_CATALOG.map((entry) => [entry.id, entry]));
-
-export const LEGACY_THEME_ALIASES = Object.freeze({
-  midnight: 'classic-midnight',
-  phosphor: 'black-ice-terminal',
-  ember: 'blueprint-ops',
-  arctic: 'lumen-glass',
-  synthwave: 'black-ice-terminal',
-  'pastel-dawn': 'lumen-glass-day',
-  'pastel-paper': 'classic-noon',
-  'pastel-void': 'classic-midnight',
-  'pastel-submarine': 'lumen-glass',
-});
 
 // Named theme phrases that imply a specific theme (and default mode unless a mode
 // word like "day"/"night" explicitly overrides it).

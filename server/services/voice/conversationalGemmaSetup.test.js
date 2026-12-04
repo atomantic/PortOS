@@ -314,7 +314,7 @@ describe('conversationalGemmaSetup', () => {
     it('does not publish an install marker or start the checkpoint download when the probe fails', async () => {
       const run = runCommand.getMockImplementation();
       runCommand.mockImplementation(async (bin, args, options) => {
-        if (args.includes('--help')) throw new Error(options.errorMessage);
+        if (args.includes('--help')) throw new Error(options.message);
         await run(bin, args, options);
       });
 
