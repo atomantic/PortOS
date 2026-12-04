@@ -7,8 +7,10 @@
  * basename, so the watch survives an inode swap. Every native handle always
  * carries an 'error' listener: on Windows, deleting a watched directory emits
  * EPERM and an unlistened handle error is an uncaught exception that exits the
- * server. Omitted by design: globs, polling, symlink following, depth limits,
- * directory events and dynamic add/unwatch.
+ * server. Every native notification is also emitted as 'raw' (eventType, path)
+ * before basename filtering and classification, so a caller can tell a live
+ * native stream from a classification miss. Omitted by design: globs, polling,
+ * symlink following, depth limits, directory events and dynamic add/unwatch.
  */
 
 import { walkTree } from './walkTree.js';
@@ -144,9 +146,11 @@ export function watchPaths(targets, options = {}) {
 
   const attach = (dir, recursive, accept) => {
     if (closed) return;
-    const handle = fsWatch(dir, { persistent, recursive }, (_event, filename) => {
+    const handle = fsWatch(dir, { persistent, recursive }, (eventType, filename) => {
       if (filename == null) return;
       const path = join(dir, filename.toString());
+      // A throwing 'raw' listener must not escape the native callback.
+      try { if (!closed) emitter.emit('raw', eventType, path); } catch (err) { fail(err); }
       if (accept(path)) onFsEvent(path);
     });
     handle.on('error', fail);

@@ -1,6 +1,7 @@
 import { once } from 'node:events';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer as createTcpServer } from 'node:net';
+import { watch } from 'node:fs';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -31,6 +32,41 @@ const open = async (url, options = {}) => {
   cleanups.push(() => client.terminate());
   await once(client, 'open');
   return client;
+};
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// The cert watcher debounces 500 ms before reloading; one write per window.
+const RELOAD_WINDOW = 800;
+
+// Write a cert-dir file until the ingress reloads its secure context. A
+// separate observer on the same directory names the failing stage without
+// exposing paths or PEM bodies: no native notification at all, or a native
+// notification that the reload path did not turn into setSecureContext. The
+// readiness handshake retries its write: the native stream (FSEvents on macOS)
+// goes live asynchronously, and a write before then is never delivered. Once
+// the stream is proven live, a rotation gets exactly one write.
+const reloadAfter = async (stage, certDir, reloaded, name, body, { retry, deadline }) => {
+  const native = [];
+  const observer = watch(certDir, (_type, filename) => native.push(String(filename)));
+  observer.on('error', () => {});
+  try {
+    const start = Date.now();
+    let written = 0;
+    while (reloaded.mock.calls.length === 0) {
+      if (Date.now() - start > deadline) {
+        throw new Error(`cert ${stage}: ${native.includes(name)
+          ? `native ${name} event delivered; watchCertReload did not call setSecureContext`
+          : `no native ${name} event delivered for the cert directory`}`);
+      }
+      if (written === 0 || (retry && Date.now() - written >= RELOAD_WINDOW)) {
+        await writeFile(join(certDir, name), body);
+        written = Date.now();
+      }
+      await pause(25);
+    }
+  } finally {
+    observer.close();
+  }
 };
 
 const echo = async (client) => {
@@ -95,8 +131,11 @@ it.each([false, true])('bridges and replaces a managed ingress with isolated tea
   // Normal certificate verification is enabled; rotation must affect new handshakes.
   if (httpsEnabled) {
     const reloaded = vi.spyOn(ingress, 'setSecureContext');
-    await writeFile(join(certDir, 'cert.pem'), rotatedCert);
-    await vi.waitFor(() => expect(reloaded).toHaveBeenCalled(), { timeout: 3000 });
+    // Readiness: rewriting the unchanged key reloads the same context.
+    await reloadAfter('readiness', certDir, reloaded, 'key.pem', key, { retry: true, deadline: 4000 });
+    reloaded.mockClear();
+    await reloadAfter('rotation', certDir, reloaded, 'cert.pem', rotatedCert, { retry: false, deadline: 3000 });
+    expect(String(reloaded.mock.calls.at(-1)[0].cert)).toBe(String(rotatedCert));
     const rotated = await open(`${wsBase}/remote-desktop/ws?token=${await tokenOf()}`, tls);
     expect(rotated._socket.getPeerCertificate().serialNumber).toBe('02');
     await echo(rotated);
