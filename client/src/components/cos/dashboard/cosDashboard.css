@@ -7,9 +7,13 @@
  * column is its own flex stack, so a long panel only lengthens its own
  * column and the page scrolls, never a neighbour's row.
  *
- *   narrow   one column, in order of urgency: decisions, agents, queue, mind, apps
+ * The columns are placed, never reordered: their DOM order (needs, work,
+ * queue) is the keyboard and screen-reader order, so it is also the visual
+ * order at every width.
+ *
+ *   narrow   one stack: decisions, apps, agents, mind, queue
  *   medium   decisions over apps beside agents, mind and the queue
- *   wide     agents over mind | queue | decisions over apps
+ *   wide     decisions over apps | agents over mind | queue
  */
 .cos-dashboard {
   container-type: inline-size;
@@ -34,19 +38,13 @@
   grid-template-columns: repeat(auto-fit, minmax(6.25rem, 1fr));
 }
 
-.cos-dashboard__grid {
+.cos-dashboard__grid,
+.cos-dashboard__col {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+  min-width: 0;
 }
-
-/* One column: the column wrappers step aside so each panel takes its own place in the urgency order. */
-.cos-dashboard__col { display: contents; }
-.cos-dashboard__grid [data-area="decisions"] { order: 1; }
-.cos-dashboard__grid [data-area="agents"] { order: 2; }
-.cos-dashboard__grid [data-area="queue"] { order: 3; }
-.cos-dashboard__grid [data-area="mind"] { order: 4; }
-.cos-dashboard__grid [data-area="apps"] { order: 5; }
 
 @container (width >= 44rem) {
   .cos-dashboard__grid {
@@ -61,23 +59,15 @@
       "needs queue";
   }
 
-  .cos-dashboard__col {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-    min-width: 0;
-  }
-
+  .cos-dashboard__col[data-col="needs"] { grid-area: needs; }
   .cos-dashboard__col[data-col="work"] { grid-area: work; }
   .cos-dashboard__col[data-col="queue"] { grid-area: queue; }
-  .cos-dashboard__col[data-col="needs"] { grid-area: needs; }
-  .cos-dashboard__grid [data-area] { order: 0; }
 }
 
 @container (width >= 64rem) {
   .cos-dashboard__grid {
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr);
     grid-template-rows: auto;
-    grid-template-areas: "work queue needs";
+    grid-template-areas: "needs work queue";
   }
 }
