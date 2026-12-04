@@ -10,7 +10,7 @@ export function useTtsRateSupport(engineId, enabled) {
     let active = true;
     listVoiceEngines({ silent: true })
       .then((data) => { if (active) setEngines(Array.isArray(data?.engines) ? data.engines : []); })
-      .catch(() => { if (active) setEngines([]); });
+      .catch(() => { /* Registry unreachable: the control stays enabled and the server still forces rate 1.0. */ });
     return () => { active = false; };
   }, [enabled]);
   return ttsRateDisabledReason(engines, engineId || 'piper');

@@ -1,6 +1,4 @@
-// Whether a TTS engine can change speech speed, read from the `capabilities.rate` flag that
-// /api/voice/engines publishes. Used to disable speed controls with a reason instead of letting a
-// non-1.0 rate fail every sentence.
+// Whether a TTS engine can change speech speed, from the `capabilities.rate` flag of /api/voice/engines.
 
 export const TTS_RATE_UNSUPPORTED_REASON = 'This voice engine cannot change speech speed.';
 
