@@ -1299,4 +1299,19 @@ describe('planTestMemo and recordTestMemo', () => {
       rmSync(full.dir, { recursive: true, force: true });
     }
   });
+
+  it('keeps server/lib/realtime/server.test.js and client/src/test/biomePlugins.test.js memoizable', () => {
+    const disk = createDiskFs(repoRootDir, nodeFs, nodePath);
+    const tracked = listRepositoryFiles(repoRootDir);
+    const serverSuite = 'server/lib/realtime/server.test.js';
+    const clientSuite = 'client/src/test/biomePlugins.test.js';
+    const serverFloor = computeTestMemoKeys([serverSuite], {
+      fs: disk, workspace: 'server', env: {}, listFiles: () => tracked,
+    }).get(serverSuite).floor;
+    expect(serverFloor, serverFloor.reason).toMatchObject({ memoizable: true, key: expect.any(String), reasons: [] });
+    const clientFloor = computeTestMemoKeys([clientSuite], {
+      fs: disk, workspace: 'client', env: {}, listFiles: () => tracked,
+    }).get(clientSuite).floor;
+    expect(clientFloor, clientFloor.reason).toMatchObject({ memoizable: true, key: expect.any(String), reasons: [] });
+  });
 });
