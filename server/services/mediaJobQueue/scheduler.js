@@ -22,6 +22,7 @@ import { ensureSseEntry, broadcastTerminalSse, replaceSseEntry, recomputeQueuePo
 import { decideOwnershipRelease, OWNERSHIP_RELEASE } from './recoverySettlement.js';
 import { runJob } from './execution.js';
 import { gpuReservationActive, gpuReservationEvents } from '../gpuReservation.js';
+import { heavyJobClaimEvents, readHeavyLocalJobHolder } from '../../lib/heavyJobClaim.js';
 import { loadMediaRuntimeModule } from '../bootHookRegistry.js';
 import { getUserTimezone } from '../userTimezone.js';
 
@@ -33,6 +34,43 @@ const PRE_START_CANCEL = 'Canceled before provider start';
 export { wakeWorker };
 
 export const MEDIA_QUEUE_SHUTTING_DOWN = 'MEDIA_QUEUE_SHUTTING_DOWN';
+
+// A GPU-lane job waits while another workload (Image-to-3D, an assessment, an
+// HTML Pages bench...) holds the machine-wide accelerator claim. A release in
+// this process wakes the worker at once. A claim file written by another
+// process (a worktree server, a CLI) has no push signal, so a held pass
+// re-reads it on this bounded timer, and only while the hold lasts.
+export const HEAVY_CLAIM_RECHECK_MS = 30_000;
+// Set when a kickoff lost the race to a claimant the pre-dispatch read did not
+// see (a recovering trainer has no claim file). Holds the lane until a local
+// release or the next recheck, so a requeued job cannot spin on refusals.
+const heavyClaimBackoff = { until: 0 };
+const onHeavyClaimReleased = () => {
+  heavyClaimBackoff.until = 0;
+  wakeWorker();
+};
+
+// The accelerator hold for this pass, or null when the GPU lane is free to dispatch.
+function readHeavyClaimHold() {
+  let holder = null;
+  try {
+    holder = readHeavyLocalJobHolder();
+  } catch (err) {
+    // Unreadable claim state is not a known holder: the kickoff's own claim
+    // still refuses a busy accelerator, and that refusal requeues the job.
+    console.log(`⚠️ media-job accelerator claim unreadable, dispatching without a hold: ${err.message}`);
+  }
+  if (holder) return { message: `Waiting for ${holder.kind} to finish` };
+  return heavyClaimBackoff.until > Date.now() ? { message: 'Waiting for the local accelerator to free up' } : null;
+}
+
+// Transient (never persisted): the queued job's reason, announced once per change.
+function holdForHeavyClaim(job, hold) {
+  if (job.heavyClaimHold?.message === hold.message) return;
+  job.heavyClaimHold = hold;
+  broadcastSse(ensureSseEntry(job.id), { type: 'status', message: hold.message });
+  console.log(`⏳ media-job [${job.id.slice(0, 8)}] ${hold.message.charAt(0).toLowerCase()}${hold.message.slice(1)}`);
+}
 
 /**
  * How many jobs like `job` run at once here — the slot count of the swim lane
@@ -62,12 +100,14 @@ export function startWorker(enqueueJob) {
   };
   admissionEvents.on('changed', onMaintenanceChanged);
   gpuReservationEvents.on('changed', wakeWorker);
+  heavyJobClaimEvents.on('released', onHeavyClaimReleased);
   // Detach from awaiting so init can return; the loop runs until shutdown quiesces it.
   workerState.operation = drainLoop(enqueueJob).catch((err) => {
     console.error(`❌ mediaJobQueue worker crashed: ${err.message}`, err.stack || '');
   }).finally(() => {
     admissionEvents.off('changed', onMaintenanceChanged);
     gpuReservationEvents.off('changed', wakeWorker);
+    heavyJobClaimEvents.off('released', onHeavyClaimReleased);
     workerState.started = false;
   });
 }
@@ -112,11 +152,51 @@ function requeueRetainedReservation(entry) {
 const heldForGpuReservation = (job, lane) => lane === 'gpu'
   && job.params?.bypassGpuQuietHours !== true && gpuReservationActive();
 
+// The kickoff refused because another workload took the accelerator after
+// this job was promoted. Nothing ran, so the job returns to the front of its
+// lane instead of failing. Returns false when it must settle instead.
+async function requeueRefusedJob(job) {
+  // No provider process started; the settlement below may treat it so.
+  job.providerInvoked = false;
+  if (job.cancelRequested) {
+    await releaseStagedUploads(job.params);
+    throw new ServerError(PRE_START_CANCEL);
+  }
+  if (job.params?.reviewedReferenceSnapshot) {
+    // Dispatch claimed the snapshot (reserved → invoked) for a render that
+    // never started; return it so the next dispatch can claim it again.
+    const { markSnapshotState, withReviewedSnapshotLock } = await loadMediaRuntimeModule('reviewedReference');
+    try {
+      await withReviewedSnapshotLock(() => markSnapshotState(job.params.reviewedReferenceSnapshot, 'reserved'));
+    } catch (err) {
+      await releaseStagedUploads(job.params);
+      throw err;
+    }
+  }
+  setRunningJob(null);
+  job.status = 'queued';
+  job.startedAt = undefined;
+  job.statusMsg = '';
+  queue.unshift(job);
+  heavyClaimBackoff.until = Date.now() + HEAVY_CLAIM_RECHECK_MS;
+  recomputeQueuePositions();
+  broadcastSse(ensureSseEntry(job.id), { type: 'queued', position: job.position });
+  console.log(`🔁 media-job [${job.id.slice(0, 8)}] ${job.kind} refused by a busy accelerator — requeued at the front of its lane`);
+  persist().catch((e) => console.error(`❌ media-job [${job.id.slice(0, 8)}] mediaJobQueue persist on requeue failed: ${e.message}`));
+  wakeWorker();
+  return true;
+}
+
 // Starting a job leaves the worker free to fill other lanes.
-function startLaneJob(job, { lane, planWakeAt }, enqueueJob) {
+function startLaneJob(job, { lane, planWakeAt, heavyClaimHold = null }, enqueueJob) {
   // The one promotion boundary every dispatch path crosses, so the shutdown
   // latch holds here even for a caller that raced past its own check.
   if (workerState.quiesced || heldForGpuReservation(job, lane)) return false;
+  if (lane === 'gpu' && heavyClaimHold) {
+    holdForHeavyClaim(job, heavyClaimHold);
+    planWakeAt?.(Date.now() + HEAVY_CLAIM_RECHECK_MS);
+    return false;
+  }
   // If the job isn't in the queue, it was already promoted (e.g. by a parallel
   // runJobNow). Skip — promoting again would double-start the job and corrupt
   // the lane (push it onto cloudRunning/running twice). Silently splice(-1)
@@ -154,6 +234,7 @@ function startLaneJob(job, { lane, planWakeAt }, enqueueJob) {
     }
   }
   delete job.peerHold;
+  delete job.heavyClaimHold;
   const permit = maintenance.tryAdmit('media', job.id, { reconnect: isRemoteReconcile(job) });
   if (!permit) return false;
   queue.splice(idx, 1);
@@ -213,6 +294,7 @@ function startLaneJob(job, { lane, planWakeAt }, enqueueJob) {
   let lifecycleEvidence = null;
   trackOperation(dispatchOperations, new Promise((resolve) => { markRunning = resolve; }));
   trackOperation(laneOperations, permit.run(async () => {
+    let requeued = false;
     try {
       await persist();
       // Cancellation can win while the running snapshot is blocked.
@@ -224,6 +306,7 @@ function startLaneJob(job, { lane, planWakeAt }, enqueueJob) {
       markRunning();
       lifecycleEvidence = await lifecycle;
       if (workerState.resettingForTests) return;
+      if (lifecycleEvidence?.heavyClaimRefused) requeued = await requeueRefusedJob(job);
     } catch (err) {
       markRunning();
       // runJob threw before its own terminal handlers ran (e.g. PYTHON
@@ -244,6 +327,10 @@ function startLaneJob(job, { lane, planWakeAt }, enqueueJob) {
         });
         await trackTerminalOperation(persistTerminalTransition(job));
       }
+    }
+    if (requeued) {
+      await permit.finish();
+      return;
     }
     await finalizeLane();
     // A shutdown deadline bounds its caller, not the lifetime of this write.
@@ -379,6 +466,9 @@ async function drainLoop(enqueueJob) {
       return swimSlots.get(key) ?? limit;
     };
     for (const active of runningJobs()) swimSlots.set(jobSwimlane(active), freeSwimSlots(active) - 1);
+    // Read the accelerator claim once per pass, and only when GPU work could start.
+    const heavyClaimHold = laneSlots.gpu > 0 && candidates.some((job) => job.status === 'queued' && jobLane(job) === 'gpu')
+      ? readHeavyClaimHold() : null;
     // Worded after the scan, so reading the user's zone never delays dispatch.
     const waits = [];
     const expired = [];
@@ -418,7 +508,7 @@ async function drainLoop(enqueueJob) {
       }
       const lane = jobLane(job);
       const free = freeSwimSlots(job);
-      if (laneSlots[lane] <= 0 || free <= 0 || !startLaneJob(job, { lane, planWakeAt }, enqueueJob)) {
+      if (laneSlots[lane] <= 0 || free <= 0 || !startLaneJob(job, { lane, planWakeAt, heavyClaimHold }, enqueueJob)) {
         planWakeAt(jobStopBy(job));
         continue;
       }

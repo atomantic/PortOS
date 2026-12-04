@@ -17,3 +17,7 @@ In **System Resources → Overview → Media capacity**, reserve the local GPU t
 New local GPU jobs, including jobs already accepted from peers, wait in the media queue. Running jobs finish normally. **Resume now** ends the manual reservation and skips the recurring window currently in effect. **Allow this job** in the Render Queue grants a single queued render an exception while keeping GPU jobs serialized. The reservation governs PortOS media queue renders. Local LLM daemons and benchmarks are outside that queue.
 
 The operator API is `GET/PUT /api/system/gpu-quiet-hours` and `POST /api/system/gpu-quiet-hours/reserve` or `/resume`. Use `POST /api/media-jobs/:id/bypass-gpu-quiet-hours` for a queued render. Peers see current availability and the expected eligible time through the federated media status endpoint. The scheduling settings stay on the host.
+
+## Waiting for the local accelerator
+
+Image-to-3D, local-model assessments, the agent benchmark, coding trials and HTML Pages benches take the machine-wide accelerator claim outside the media queue. While one of them holds it, queued local GPU jobs stay queued. The Render Queue shows the reason, for example "Waiting for image-to-3D generation to finish". Cloud and peer jobs keep running. A release in this server starts the next job at once. A claim held by another process, such as a worktree server or a CLI, is checked again every 30 seconds. If another workload takes the accelerator just as a job starts, that job goes back to the front of the queue instead of failing. Its staged uploads are kept.

@@ -163,7 +163,10 @@ export function sanitizeJob(job) {
     // A queued remote job held behind an unsettled earlier job to its peer.
     ...(job.status === 'queued' && job.peerHold
       ? { peerHold: { reason: job.peerHold.reason, blockingJobId: job.peerHold.blockingJobId } } : {}),
-    statusMsg: job.status === 'queued' && job.peerHold ? 'Waiting for peer to settle an earlier job' : job.statusMsg,
+    statusMsg: job.status !== 'queued' ? job.statusMsg
+      : job.peerHold ? 'Waiting for peer to settle an earlier job'
+        // Transient: a GPU-lane job waiting on another workload's accelerator claim.
+        : job.heavyClaimHold?.message ?? job.statusMsg,
     etaMs: job.etaMs,
     error: job.error,
     result: safeResult,

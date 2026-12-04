@@ -9,10 +9,16 @@
  * in-process flag: PortOS worktrees and restarted server processes share the
  * same machine, and must therefore see the same owner. A dead process is
  * reclaimed on the next acquisition, so a crash cannot wedge local rendering.
+ *
+ * `readHeavyLocalJobHolder()` reports the live holder without acquiring, and
+ * `heavyJobClaimEvents` emits `released` when a claim this process holds is
+ * released. A claim held by another process has no push signal: a waiter
+ * re-reads the holder on its own bounded timer.
  */
 
 import { isPidPossiblyAlive as isPidAlive } from './processLiveness.js';
 import { randomUUID } from 'crypto';
+import { EventEmitter } from 'events';
 import { link, mkdir, open, readFile, readdir, unlink } from 'fs/promises';
 import { constants, existsSync, readFileSync, realpathSync, unlinkSync } from 'fs';
 import { dirname, join, resolve } from 'path';
@@ -21,6 +27,8 @@ import { maintenance } from './maintenanceAdmission.js';
 
 export const HEAVY_LOCAL_JOB_CLAIM_PATH = join(PATHS.data, 'heavy-local-job.claim.json');
 export const HEAVY_LOCAL_JOB_STALE_MS = 24 * 60 * 60 * 1000;
+
+export const heavyJobClaimEvents = new EventEmitter();
 
 const heldClaims = new Map();
 const locallyCompletedClaims = new Map();
@@ -327,7 +335,12 @@ function createClaimHandle(ctx) {
       heldClaims.delete(claimPath);
       releasePromise = (async () => {
         const unlockRelease = await lockMutation(claimPath);
-        try { await releaseUnderLock(childSettled); } finally { unlockRelease(); }
+        try { await releaseUnderLock(childSettled); } finally {
+          unlockRelease();
+          // A failed cleanup leaves at most a locally-completed token, which
+          // readHeavyLocalJobHolder already treats as free; waiters re-read.
+          heavyJobClaimEvents.emit('released', publicHolder(ours));
+        }
         await permit?.finish();
       })();
       return releasePromise;
@@ -397,6 +410,29 @@ async function resolveExistingClaim({ claimPath, now, pidIsAlive, unlinkClaim })
     retryMs: 250,
     onDeadline: () => ({ ok: false, holder: publicHolder(holder), stale, message: holderMessage(holder, { stale }), release: async () => {} }),
   };
+}
+
+/**
+ * The live holder of the accelerator claim, or null when it is free. Never
+ * acquires. Synchronous: the file is tiny, and the media queue reads it inside
+ * a dispatch pass that must not yield. Applies the acquisition rules: a dead PID or a token this process
+ * already finished is free; a claim past the safety ceiling still holds and
+ * is flagged `stale`. Trainer survivors without a claim file are not
+ * detected here; acquisition still refuses them.
+ */
+export function readHeavyLocalJobHolder({
+  claimPath = HEAVY_LOCAL_JOB_CLAIM_PATH, pidIsAlive = isPidAlive, now = () => Date.now(),
+} = {}) {
+  let raw;
+  try { raw = readFileSync(claimPath, 'utf8'); } catch (err) {
+    if (err?.code === 'ENOENT') return null;
+    throw err;
+  }
+  const holder = parseHolder(raw);
+  if (!holder) return null;
+  if (holder.pid === process.pid && holder.token && locallyCompletedClaims.get(claimPath) === holder.token) return null;
+  if (!pidIsAlive(holder.pid)) return null;
+  return { ...publicHolder(holder), stale: now() - holder.startedAt > HEAVY_LOCAL_JOB_STALE_MS };
 }
 
 const abortedClaim = () => ({
