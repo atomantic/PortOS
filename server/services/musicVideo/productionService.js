@@ -118,9 +118,9 @@ const releaseSection = (projectId, revisionId, sceneId) => deps.releaseRevisionS
 export async function assertReviewerEligible(input) {
   const { resolveProviderAndModel } = await import('../promptRunner.js');
   const { provider, selectedModel } = await resolveProviderAndModel(input || {});
-  if (!provider || provider.enabled === false) throw new ServerError('No enabled AI provider is available for production review; select a tool-free reviewer provider', { status: 422, code: 'PRODUCTION_REVIEWER_UNAVAILABLE' });
+  if (!provider) throw new ServerError('No enabled AI provider is available for production review; select a tool-free reviewer provider', { status: 422, code: 'PRODUCTION_REVIEWER_UNAVAILABLE' });
   if (!isToolFreeOneShotProvider(provider)) throw new ServerError(`Production reviewer "${provider.name || provider.id}" is not tool-free; select a tool-free reviewer provider and model`, { status: 422, code: 'PRODUCTION_REVIEWER_UNAVAILABLE' });
-  if ((input?.providerId && provider.id !== input.providerId) || (input?.model && selectedModel !== input.model)) throw new ServerError('The selected production reviewer is unavailable', { status: 409, code: 'PRODUCTION_REVIEWER_UNAVAILABLE' });
+  if (input?.model && selectedModel !== input.model) throw new ServerError('The selected production reviewer is unavailable', { status: 409, code: 'PRODUCTION_REVIEWER_UNAVAILABLE' });
 }
 
 const defaults = {
@@ -141,7 +141,7 @@ const defaults = {
     if (!input?.providerId || !input?.model) throw new ServerError('Select a code-authoring provider and model', { status: 422, code: 'PRODUCTION_AUTHORING_REQUIRED' });
     const { resolveProviderAndModel } = await import('../promptRunner.js');
     const { provider, selectedModel } = await resolveProviderAndModel(input);
-    if (!provider || provider.id !== input?.providerId || provider.enabled === false || !selectedModel || selectedModel !== input?.model) throw new ServerError('The selected code-authoring provider/model is unavailable', { status: 409, code: 'PRODUCTION_AUTHORING_UNAVAILABLE' });
+    if (!selectedModel || selectedModel !== input.model) throw new ServerError('The selected code-authoring provider/model is unavailable', { status: 409, code: 'PRODUCTION_AUTHORING_UNAVAILABLE' });
     if (!isAuthoringOneShotProvider(provider)) throw new ServerError('Choose an API, a tool-free headless CLI, or a read-only-sandboxed codex CLI for code authoring', { status: 422, code: 'PRODUCTION_AUTHORING_UNAVAILABLE' });
     return { providerId: provider.id, model: selectedModel, ...(input.effort ? { effort: input.effort } : {}), costUsd: isFreeProvider(provider) ? 0 : null };
   },

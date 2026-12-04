@@ -4,7 +4,8 @@ import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
-const state = vi.hoisted(() => ({ get: vi.fn(), media: vi.fn(), enqueue: vi.fn(), writable: vi.fn(), run: vi.fn(), room: vi.fn(), mode: 'codex' }));
+const state = vi.hoisted(() => ({ get: vi.fn(), media: vi.fn(), enqueue: vi.fn(), writable: vi.fn(), run: vi.fn(), room: vi.fn(), mode: 'codex',
+  resolve: vi.fn(), providerById: vi.fn() }));
 vi.mock('../services/catalogDB/ingredients.js', () => ({ getIngredient: state.get }));
 vi.mock('../services/catalogDB/media.js', () => ({ listMediaForIngredient: state.media }));
 vi.mock('../services/catalogDB/identityAccess.js', () => ({ assertCatalogIdentityWritable: state.writable }));
@@ -21,9 +22,10 @@ vi.mock('../services/universeBuilder/crud.js', () => ({ getUniverse: vi.fn(), ge
 vi.mock('../services/imageGen/regen.js', () => ({ readImageDimensions: async () => ({ width: 832, height: 1216 }) }));
 vi.mock('../services/mediaJobQueue/index.js', () => ({ enqueueJob: state.enqueue, assertMediaQueueRoom: state.room }));
 vi.mock('../services/promptRunner.js', () => ({
-  resolveProviderAndModel: async () => ({ provider: { id: 'example-api', enabled: true }, selectedModel: 'example-model' }),
-  assertProvider: () => {}, runPromptThroughProvider: state.run,
+  resolveProviderAndModel: state.resolve, assertProvider: () => {}, runPromptThroughProvider: state.run,
 }));
+// The real resolver (loaded with vi.importActual) reads this registry.
+vi.mock('../services/provider/providers.js', () => ({ getProviderById: state.providerById, getActiveProvider: vi.fn(async () => null) }));
 vi.mock('../lib/pathSafety.js', async original => ({
   ...await original(), resolveImageInputPath: path => `/tmp/example-media/${basename(path)}`,
 }));
@@ -37,6 +39,7 @@ const params = () => state.enqueue.mock.calls.map(([job]) => job.params);
 
 beforeEach(() => {
   vi.clearAllMocks(); state.mode = 'codex';
+  state.resolve.mockResolvedValue({ provider: { id: 'example-api', enabled: true }, selectedModel: 'example-model' });
   state.writable.mockResolvedValue('cast');
   state.get.mockResolvedValue({ id: 'cast', name: 'Example performer', type: 'character', payload: {
     age: '27', physicalDescription: 'shoulder-length brown hair, wool coat', visualIdentity: 'the old face',
@@ -160,6 +163,23 @@ describe('Casting design rounds', () => {
     expect(state.run.mock.calls[0][0].prompt).toContain('Ordinary until the light hits her.');
     state.run.mockResolvedValue({ text: JSON.stringify({ lines: ['Only one.'] }) });
     expect((await post('spread', body)).status).toBe(502);
+  });
+
+  it('refuses a disabled or missing chosen provider with a 409 naming it, through the real resolver', async () => {
+    const { resolveProviderAndModel } = await vi.importActual('../services/promptRunner.js');
+    state.resolve.mockImplementation(resolveProviderAndModel);
+    const body = { idea: 'Ordinary until the light hits her.', count: 2, providerId: 'example-api' };
+    state.providerById.mockResolvedValue({ id: 'example-api', name: 'Example API', type: 'api', enabled: false });
+    const disabled = await post('spread', body);
+    expect(disabled.status).toBe(409);
+    expect(disabled.body).toMatchObject({ code: 'PROVIDER_DISABLED' });
+    expect(disabled.body.error).toContain('"Example API"');
+    state.providerById.mockResolvedValue(null);
+    const missing = await post('spread', body);
+    expect(missing.status).toBe(409);
+    expect(missing.body).toMatchObject({ code: 'PROVIDER_NOT_FOUND' });
+    expect(missing.body.error).toContain('"example-api"');
+    expect(state.run).not.toHaveBeenCalled();
   });
 
   it('refuses locked records, unknown ages and malformed rounds before queueing', async () => {

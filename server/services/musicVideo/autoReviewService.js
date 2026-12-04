@@ -137,13 +137,11 @@ async function callReviewer(run, prompt, screenshots, projectId) {
   const { resolveProviderAndModel, runPromptThroughProvider, assertVisionRunUsedImages } = await import('../promptRunner.js');
   const { provider, selectedModel } = await resolveProviderAndModel(run.reviewer);
   if (!provider) throw new Error('No AI provider is configured');
-  if (provider.enabled === false) throw new Error(`Provider "${provider.name || provider.id}" is disabled`);
   const used = { providerId: provider.id, model: selectedModel || null };
   let beforeExecute;
   if (run.productionRunId) {
     if (!isToolFreeOneShotProvider(provider)) throw new Error('Production review requires a tool-free provider');
-    if ((run.reviewer.providerId && provider.id !== run.reviewer.providerId)
-      || (run.reviewer.model && selectedModel !== run.reviewer.model)) throw new Error('The selected production reviewer is unavailable');
+    if (run.reviewer.model && selectedModel !== run.reviewer.model) throw new Error('The selected production reviewer is unavailable');
     const { assertProductionContinuation, chargeProductionReview } = await import('./productionService.js');
     let charge = null;
     beforeExecute = async () => {

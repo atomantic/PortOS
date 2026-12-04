@@ -42,12 +42,11 @@ export async function updateTreatment(id, patch) {
 async function refineWithAi(project, draft, { providerId, model, effort }) {
   if (draft.shotDirections.length > MAX_SHOTS_FOR_AI) return { draft, reason: 'too-many-shots', used: null, route: null };
   // Request pin > the brief's treatment pin > its direction LLM > an eligible TUI provider > the active one (llmRoute.js).
-  const { provider, selectedModel, route } = await resolveMusicVideoLlm({ providerId, model, effort, automation: project.automation, stage: 'treatment' }).catch((err) => {
+  const { provider, selectedModel, route, failure } = await resolveMusicVideoLlm({ providerId, model, effort, automation: project.automation, stage: 'treatment' }).catch((err) => {
     console.warn(`⚠️ Music Video treatment: provider resolution failed for ${project.id}: ${err.message}`);
-    return { provider: null, selectedModel: null, route: null };
+    return { provider: null, selectedModel: null, route: null, failure: err?.code === 'PROVIDER_DISABLED' ? 'provider-disabled' : 'no-provider' };
   });
-  if (!provider) return { draft, reason: 'no-provider', used: null, route: null };
-  if (provider.enabled === false) return { draft, reason: 'provider-disabled', used: null, route };
+  if (!provider) return { draft, reason: failure || 'no-provider', used: null, route: null };
   const used = { providerId: provider.id, model: selectedModel || null };
   let text;
   try {

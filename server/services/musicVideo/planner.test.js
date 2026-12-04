@@ -566,7 +566,8 @@ Here is my answer:
   it('skips prompt-seeding when the resolved provider is disabled', async () => {
     getProject.mockResolvedValue(makeProject());
     addProjectScenes.mockResolvedValue(freshProjectResult());
-    resolveProviderAndModel.mockResolvedValue({ provider: { id: 'p1', enabled: false }, selectedModel: 'gpt' });
+    // The resolver refuses a disabled provider (PROVIDER_DISABLED); the planner degrades to plain scenes.
+    resolveProviderAndModel.mockRejectedValue(Object.assign(new Error('AI provider "p1" is disabled'), { code: 'PROVIDER_DISABLED' }));
 
     const result = await planProject('mv-1');
 

@@ -85,7 +85,7 @@ export async function resolvePlateReviewer(reviewer = {}) {
     selectedModel = provider ? resolveEffectiveModel(provider, reviewer.model) : null;
   }
   if (!provider || provider.enabled === false || !canReviewImages(provider)) throw new Error('No enabled vision reviewer is configured. Choose Codex, Claude Code, Grok or a vision API provider for image inspection.');
-  if ((reviewer?.providerId && provider.id !== reviewer.providerId) || (reviewer?.model && selectedModel !== reviewer.model)) throw new Error('The selected plate reviewer is unavailable');
+  if (reviewer?.model && selectedModel !== reviewer.model) throw new Error('The selected plate reviewer is unavailable');
   selectedModel = await resolveOllamaVisionModel(provider, selectedModel, Boolean(reviewer.model));
   return { provider, model: selectedModel, costUsd: isFreeProvider(provider) ? 0 : null };
 }

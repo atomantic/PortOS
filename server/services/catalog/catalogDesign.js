@@ -65,7 +65,6 @@ export async function spreadCatalogDesign(id, input, { preview = false } = {}) {
   const { resolveProviderAndModel, assertProvider } = await import('../promptRunner.js');
   const { provider, selectedModel } = await resolveProviderAndModel({ providerId: input.providerId, model: input.model });
   assertProvider(provider, { message: 'Choose an available AI provider', status: 400, code: 'NO_PROVIDER' });
-  if (provider.enabled === false) throw new ServerError('Selected provider is disabled', { status: 400 });
   const result = await runCreativeRefinement({ provider, model: selectedModel, effort: input.effort, prompt: sentPrompt, source: 'catalog-design', allowFallback: false });
   const lines = extractJson(result.text || '', { shapePredicate: (v) => Array.isArray(v?.lines) }).value?.lines;
   if (!lines || lines.length !== input.count || lines.some((l) => typeof l !== 'string' || !l.trim() || l.length > DESIGN_LINE_MAX)) {

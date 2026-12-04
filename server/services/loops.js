@@ -98,10 +98,11 @@ async function executeIteration(loopId) {
 
     loopEvents.emit('iteration:start', { id, iteration: iterationNum, timestamp: Date.now() });
 
-    let { provider } = await resolveProviderAndModel({ providerId: loop.providerId })
-      .catch(() => ({ provider: null }));
+    // A missing or disabled chosen provider refuses with a message naming it; keep that message.
+    let { provider, error } = await resolveProviderAndModel({ providerId: loop.providerId })
+      .catch((err) => ({ provider: null, error: err }));
     if (!provider) {
-      const msg = 'No AI provider available';
+      const msg = error?.message || 'No AI provider available';
       active.running = false;
       loopEvents.emit('iteration:error', { id, iteration: iterationNum, error: msg, timestamp: Date.now() });
       console.error(`❌ Loop ${id}: ${msg}`);

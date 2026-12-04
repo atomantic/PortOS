@@ -321,12 +321,11 @@ async function tryProposeScenePrompts(project, shots, { providerId, model, effor
   }
 
   // Request pin > the brief's shot-plan pin > its direction LLM > an eligible TUI provider > the active one (llmRoute.js).
-  const { provider, selectedModel, route } = await resolveMusicVideoLlm({ providerId, model, effort, automation: project.automation, stage: 'plan' }).catch((err) => {
+  const { provider, selectedModel, route, failure } = await resolveMusicVideoLlm({ providerId, model, effort, automation: project.automation, stage: 'plan' }).catch((err) => {
     console.warn(`⚠️ Music Video plan: provider resolution failed for ${project.id}: ${err.message}`);
-    return { provider: null, selectedModel: null, route: null };
+    return { provider: null, selectedModel: null, route: null, failure: err?.code === 'PROVIDER_DISABLED' ? 'provider-disabled' : 'no-provider' };
   });
-  if (!provider) return { seeded: null, reason: 'no-provider' };
-  if (provider.enabled === false) return { seeded: null, reason: 'provider-disabled' };
+  if (!provider) return { seeded: null, reason: failure || 'no-provider' };
 
   let text;
   try {

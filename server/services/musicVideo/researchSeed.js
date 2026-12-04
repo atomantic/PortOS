@@ -137,7 +137,7 @@ async function importCandidate({ imageUrl, pageUrl }, signal) {
 
 async function resolveResearchProvider({ providerId, model }, hasHostControl) {
   const { provider, selectedModel } = await deps.resolve({ providerId, model: model || undefined });
-  if (!provider || provider.id !== providerId || provider.enabled === false) {
+  if (!provider) {
     throw new ServerError('The selected provider is unavailable.', { status: 400, code: 'NO_PROVIDER' });
   }
   // A direct API run is a bare chat completion with no search tool: it could only guess URLs.

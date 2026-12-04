@@ -32,7 +32,6 @@ export async function converseCreativeRefinement({ context, draft, messages, pro
   const { resolveProviderAndModel, assertProvider } = await import('./promptRunner.js');
   const { provider, selectedModel } = await resolveProviderAndModel({ providerId, model });
   assertProvider(provider, { message: 'Choose an available AI provider', status: 400, code: 'NO_PROVIDER' });
-  if (provider.enabled === false) throw new ServerError('Selected provider is disabled', { status: 400 });
   const sentPrompt = composeCreativeRefinement({ context, draft, messages });
   const result = await runCreativeRefinement({ provider, model: selectedModel, effort, prompt: sentPrompt, source: 'creative-refinement', allowFallback: false });
   let parsed;

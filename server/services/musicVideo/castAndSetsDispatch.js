@@ -201,9 +201,9 @@ export async function runDirection(projectId, expected, { providerId, model, eff
   const stage = project.castAndSets;
   const { board, moodImages, track } = await loadContext(project);
   // Request pin > the brief's Cast & Sets pin > its direction LLM > an eligible TUI provider > the active one (llmRoute.js).
-  const { provider, selectedModel, route } = await castAndSetsDeps.resolveProvider({ providerId, model, effort, automation: project.automation, stage: 'castAndSets' }).catch(() => ({ provider: null }));
-  if (!provider) return fail(projectId, expected, 'No AI provider is available for the creative direction');
-  if (provider.enabled === false) return fail(projectId, expected, `The ${provider.name || provider.id} provider is disabled`);
+  const { provider, selectedModel, route, error } = await castAndSetsDeps.resolveProvider({ providerId, model, effort, automation: project.automation, stage: 'castAndSets' }).catch((err) => ({ provider: null, error: err }));
+  // A disabled pinned provider (PROVIDER_DISABLED) keeps its own message, which names it and where to enable it.
+  if (!provider) return fail(projectId, expected, error?.code === 'PROVIDER_DISABLED' ? error.message : 'No AI provider is available for the creative direction');
   const previous = stage?.direction || null;
   // A revision keeps the medium it was directed in; a fresh pass resolves it
   // from the project's policy and tools, so a saved direction is never

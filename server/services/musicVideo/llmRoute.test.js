@@ -12,9 +12,11 @@ vi.mock('../provider/providers.js', () => ({
   getActiveProvider: vi.fn(async () => registry.active),
 }));
 vi.mock('../promptRunner.js', () => ({
-  // Like the real helper: a known id resolves, anything else falls back to the active provider.
+  // Like the real helper: a chosen id resolves or refuses (never substitutes); no id means the active provider.
   resolveProviderAndModel: vi.fn(async ({ providerId, model } = {}) => {
-    const provider = registry.providers.find((p) => p.id === providerId) || registry.active;
+    const provider = providerId ? registry.providers.find((p) => p.id === providerId) : registry.active;
+    if (providerId && !provider) throw Object.assign(new Error(`AI provider "${providerId}" no longer exists`), { code: 'PROVIDER_NOT_FOUND' });
+    if (provider?.enabled === false) throw Object.assign(new Error(`AI provider "${provider.id}" is disabled`), { code: 'PROVIDER_DISABLED' });
     return { provider, selectedModel: model || provider?.defaultModel || null };
   }),
 }));
@@ -85,6 +87,13 @@ describe('resolveMusicVideoLlm', () => {
     registry.active = registry.providers[0];
     const { route } = await resolveMusicVideoLlm({ automation: { llm: { providerId: 'deleted-provider' } } });
     expect(route).toMatchObject({ providerId: 'tui-1', source: 'tui-preferred', requestedProviderId: 'deleted-provider' });
+  });
+
+  it('refuses a pin the user switched off instead of running around it', async () => {
+    registry.providers = [api('cloud'), api('off', { enabled: false }), tui('tui-1')];
+    registry.active = registry.providers[0];
+    await expect(resolveMusicVideoLlm({ automation: { llm: { providerId: 'off' } } })).rejects.toMatchObject({ code: 'PROVIDER_DISABLED' });
+    await expect(resolveMusicVideoLlm({ providerId: 'off' })).rejects.toMatchObject({ code: 'PROVIDER_DISABLED' });
   });
 
   it('routes a stage to its own pin over the direction pin, and falls back to the direction pin for an unpinned stage', async () => {
