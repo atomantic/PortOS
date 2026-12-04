@@ -357,3 +357,40 @@ describe('sharing/manifest', () => {
     expect(f4).toBe('sub-universe-uni-1-___.json');
   });
 });
+
+describe('sharing/manifest activity ordering', () => {
+  let tempRoot2;
+  beforeEach(() => { tempRoot2 = mkdtempSync(join(tmpdir(), 'portos-manifest-act-')); });
+  afterEach(() => { if (tempRoot2) rmSync(tempRoot2, { recursive: true, force: true }); });
+
+  it('strict mode rethrows non-ENOENT read failures', async () => {
+    // An existing bucket with no manifests/ folder yet returns [].
+    await expect(manifest.listManifestFilenames(tempRoot2, { strict: true })).resolves.toEqual([]);
+    // A bogus manifests path (a file, not a directory) makes readdir fail ENOTDIR.
+    writeFileSync(join(tempRoot2, 'manifests'), '{}');
+    await expect(manifest.listManifestFilenames(tempRoot2, { strict: true })).rejects.toMatchObject({ code: 'ENOTDIR' });
+    await expect(manifest.listManifestFilenames(tempRoot2, { strict: false })).resolves.toEqual([]);
+    // A missing bucket root is not an empty list.
+    await expect(manifest.listManifestFilenames(join(tempRoot2, 'gone'), { strict: true })).rejects.toThrow();
+  });
+
+  it('sortManifestFilenamesByMtime orders by mtime desc with filename tiebreak', async () => {
+    const dir = join(tempRoot2, 'manifests');
+    mkdirSync(dir, { recursive: true });
+    const files = [
+      'sub-series-ser-1-inst.json',
+      'sub-series-ser-2-inst.json',
+      '2026-12-03T10-00-00-000Z-inst-a.json',
+    ];
+    for (const f of files) writeFileSync(join(dir, f), '{}');
+    const past = new Date('2026-11-01T00:00:00Z');
+    const { utimesSync } = await import('fs');
+    utimesSync(join(dir, files[0]), past, past);
+    utimesSync(join(dir, files[1]), past, past);
+    utimesSync(join(dir, files[2]), new Date(), new Date());
+    const sorted = await manifest.sortManifestFilenamesByMtime(tempRoot2, files);
+    expect(sorted[0]).toBe(files[2]);
+    // Same mtime: filename descending is the tiebreak.
+    expect(sorted.slice(1)).toEqual([files[1], files[0]]);
+  });
+});
