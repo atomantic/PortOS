@@ -8,7 +8,7 @@ vi.mock('../moodBoard/index.js', () => ({ getBoard: (...a) => getBoard(...a) }))
 const getCharacterStyleReferenceImage = vi.fn();
 vi.mock('./characterStyles.js', () => ({ getCharacterStyleReferenceImage: (...a) => getCharacterStyleReferenceImage(...a) }));
 
-const { withStyleSnapshots } = await import('./styleSnapshots.js');
+const { withStyleSnapshots, prefetchStyleSnapshotResources, applyStyleSnapshots } = await import('./styleSnapshots.js');
 
 const UNIVERSE = { name: 'Example universe', styleNotes: 'Ink silhouettes', influences: { embrace: ['noir'], avoid: ['neon'] } };
 const BOARD = { name: 'Painted style', description: 'Watercolor', items: [{ type: 'text', text: 'Loose brush strokes' }] };
@@ -101,6 +101,19 @@ describe('withStyleSnapshots (#9105)', () => {
     const out = await withStyleSnapshots({ concept: { characterStyleId: 'claudia-slopcore' } });
     expect(out.concept.subjects).toHaveLength(1);
     expect(out.visualSpec).toBeUndefined();
+  });
+
+  it('prefetches resources outside a lock and applies snapshots synchronously against the latest locked project', async () => {
+    getUniverse.mockResolvedValue({ ...UNIVERSE, styleNotes: 'x'.repeat(4000), visualProfile: naturalUniverseVisualProfile() });
+    const unchangedPatch = { concept: { universeId: 'u1', style: 'Edited' } };
+    // Prefetch without an existing project must not throw before the lock checks whether the snapshot is actually needed.
+    const resources = await prefetchStyleSnapshotResources(unchangedPatch);
+    const unchangedCurrent = { concept: { universeId: 'u1', universeStyle: 'kept', style: 'Concurrent' } };
+    expect(applyStyleSnapshots(unchangedPatch, unchangedCurrent, resources)).toBe(unchangedPatch);
+
+    // When the locked project changed universeId meanwhile, the same prefetched universe is validated and refused.
+    const changedCurrent = { concept: { universeId: 'u-other', universeStyle: 'other' } };
+    expect(() => applyStyleSnapshots(unchangedPatch, changedCurrent, resources)).toThrow(/Universe style has/);
   });
 });
 

@@ -269,6 +269,173 @@ describe('track metadata and lyrics auto-reading on create and update', () => {
     });
     expect(updated.concept.style).toBeUndefined();
   });
+
+  it('preserves concurrent concept edits landing while updateProject({ trackId }) fetches track metadata', async () => {
+    const initialSubject = { id: 'subj-1', kind: 'character', name: 'Ada', role: 'protagonist' };
+    const concurrentSubject = { id: 'subj-2', kind: 'character', name: 'Ben', role: 'supporting' };
+    const project = await projects.createProject({
+      name: 'Concurrent track swap',
+      concept: { style: 'Initial grain', subjects: [initialSubject] },
+    });
+
+    let entered;
+    let releaseTrack;
+    const trackReached = new Promise((resolve) => { entered = resolve; });
+    const trackResult = new Promise((resolve) => { releaseTrack = resolve; });
+    getTrack.mockImplementationOnce(async () => {
+      entered();
+      return trackResult;
+    });
+
+    const pending = projects.updateProject(project.id, { trackId: 'track-2' });
+    await trackReached;
+    try {
+      await projects.updateProject(project.id, {
+        concept: {
+          style: 'Concurrent watercolor',
+          subjects: [initialSubject, concurrentSubject],
+        },
+      });
+    } finally {
+      releaseTrack({
+        id: 'track-2',
+        title: 'Morning Sun',
+        lyrics: 'Golden light breaks through',
+        concept: 'Dawn over the horizon',
+        prompt: 'Indie synth pulse',
+      });
+    }
+
+    const updated = await pending;
+    const stored = await projects.getProject(project.id);
+    for (const record of [updated, stored]) {
+      expect(record.trackId).toBe('track-2');
+      expect(record.lyricCues.map((cue) => cue.text)).toEqual(['Golden light breaks through']);
+      expect(record.concept).toMatchObject({
+        style: 'Concurrent watercolor',
+        prompt: 'Dawn over the horizon',
+        songStyle: 'Indie synth pulse',
+        subjects: [initialSubject, concurrentSubject],
+      });
+    }
+
+    // A concurrent concept.prompt edit landing before the lock is also respected instead of overwritten by track.concept.
+    const second = await projects.createProject({ name: 'Concurrent prompt edit', concept: { style: 'Base' } });
+    let enteredSecond;
+    let releaseSecond;
+    const secondReached = new Promise((resolve) => { enteredSecond = resolve; });
+    const secondTrack = new Promise((resolve) => { releaseSecond = resolve; });
+    getTrack.mockImplementationOnce(async () => {
+      enteredSecond();
+      return secondTrack;
+    });
+
+    const pendingSecond = projects.updateProject(second.id, { trackId: 'track-3' });
+    await secondReached;
+    try {
+      await projects.updateProject(second.id, { concept: { prompt: 'Director authored prompt', style: 'Noir' } });
+    } finally {
+      releaseSecond({ id: 'track-3', concept: 'Track default prompt', prompt: 'Ambient drone' });
+    }
+
+    const updatedSecond = await pendingSecond;
+    expect(updatedSecond.concept).toMatchObject({
+      prompt: 'Director authored prompt',
+      style: 'Noir',
+      songStyle: 'Ambient drone',
+    });
+  });
+
+  it('preserves concurrent concept and reference edits landing while updateProject({ concept: { characterStyleId } }) fetches style data', async () => {
+    const lead = { id: 'subj-1', kind: 'character', name: 'Ada', role: 'protagonist' };
+    const added = { id: 'subj-2', kind: 'character', name: 'Ben', role: 'supporting' };
+    const initialRef = { id: 'ref-1', imageId: 'r1.png', role: 'mood', label: 'Mood 1' };
+    const addedRef = { id: 'ref-2', imageId: 'r2.png', role: 'set', label: 'Harbor' };
+    const project = await projects.createProject({
+      name: 'Concurrent character style',
+      concept: { style: 'Initial look', subjects: [lead] },
+      visualSpec: { references: [initialRef] },
+    });
+
+    let entered;
+    let releaseSettings;
+    const settingsReached = new Promise((resolve) => { entered = resolve; });
+    const settingsResult = new Promise((resolve) => { releaseSettings = resolve; });
+    getSettings.mockImplementationOnce(async () => {
+      entered();
+      return settingsResult;
+    });
+
+    const pending = projects.updateProject(project.id, { concept: { characterStyleId: 'claudia-slopcore' } });
+    await settingsReached;
+    try {
+      await projects.updateProject(project.id, {
+        concept: { style: 'Concurrent risograph', subjects: [lead, added] },
+        visualSpec: { references: [initialRef, addedRef] },
+      });
+    } finally {
+      releaseSettings({
+        musicVideoCharacterStyles: {
+          'claudia-slopcore': { referenceImageId: 'sheet.png' },
+        },
+      });
+    }
+
+    const updated = await pending;
+    const stored = await projects.getProject(project.id);
+    for (const record of [updated, stored]) {
+      expect(record.concept.style).toBe('Concurrent risograph');
+      expect(record.concept.characterStyleId).toBe('claudia-slopcore');
+      expect(record.concept.characterStyle).toContain('clay-orange streak');
+      expect(record.concept.subjects.map((subject) => [subject.id, subject.role])).toEqual([
+        ['mvc-style-claudia-slopcore', 'protagonist'],
+        ['subj-1', 'supporting'],
+        ['subj-2', 'supporting'],
+      ]);
+      expect(record.visualSpec.references.map((ref) => [ref.id, ref.imageId])).toEqual([
+        ['ref-1', 'r1.png'],
+        ['ref-2', 'r2.png'],
+        ['mvr-style-claudia-slopcore', 'sheet.png'],
+      ]);
+    }
+  });
+
+  it('preserves concurrent concept edits landing while updateProjectForEdit fetches external data', async () => {
+    const lead = { id: 'subj-1', kind: 'character', name: 'Ada', role: 'protagonist' };
+    const added = { id: 'subj-2', kind: 'character', name: 'Ben', role: 'supporting' };
+    const project = await projects.createProject({
+      name: 'Concurrent edit tab style',
+      concept: { style: 'Initial look', subjects: [lead] },
+    });
+
+    let entered;
+    let releaseSettings;
+    const settingsReached = new Promise((resolve) => { entered = resolve; });
+    const settingsResult = new Promise((resolve) => { releaseSettings = resolve; });
+    getSettings.mockImplementationOnce(async () => {
+      entered();
+      return settingsResult;
+    });
+
+    const pending = projects.updateProjectForEdit(project.id, { concept: { characterStyleId: 'claudia-slopcore' } });
+    await settingsReached;
+    try {
+      await projects.updateProject(project.id, {
+        concept: { style: 'Concurrent edit style', subjects: [lead, added] },
+      });
+    } finally {
+      releaseSettings({});
+    }
+
+    const { before, after } = await pending;
+    expect(before.concept.style).toBe('Concurrent edit style');
+    expect(after.concept.style).toBe('Concurrent edit style');
+    expect(after.concept.subjects.map((subject) => [subject.id, subject.role])).toEqual([
+      ['mvc-style-claudia-slopcore', 'protagonist'],
+      ['subj-1', 'supporting'],
+      ['subj-2', 'supporting'],
+    ]);
+  });
 });
 
 
