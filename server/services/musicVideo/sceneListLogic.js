@@ -8,7 +8,6 @@ import { isPerformanceScene, planShotSplit, shotSplitLimit } from '../../lib/mus
 import { absorbSceneTakes, ensureSceneTakes, keepCodeClipWithItsClip, TAKE_SLOT } from './takes.js';
 import { normalizeFilmLook } from '../../lib/filmLook.js';
 import { normalizeTemplateEffects } from '../../lib/musicVideo/musicVideoTemplateEffects.js';
-import { isEndFrameImageEffect } from '../../lib/musicVideo/musicVideoImageEffects.js';
 import { stillMoveForCamera } from '../../lib/cameraMovements.js';
 import { MUSIC_VIDEO_EDGED_WIPES, sceneWipe, varyWipes } from '../../lib/musicVideo/musicVideoWipes.js';
 import { anchorShotsToSungLyrics, carryStoryboardApproval, dropStaleStoryboardRows } from './productionReview.js';
@@ -16,6 +15,7 @@ import { cuesSungWithin, lyricAnchorOnset, lyricWordCuts, sungLyricTextWithin } 
 import { normalizeShotSheet } from '../../lib/musicVideo/musicVideoShotSheet.js';
 import { coldOpenScenes, isPreMusicShot, normalizePreMusic, songScenes, timedSongScenes } from '../../lib/musicVideo/musicVideoColdOpen.js';
 import { fillSceneFromCameo, findMusicVideoCameo, cameoStillFor } from '../../lib/musicVideo/musicVideoCameos.js';
+import { SCENE_SHOT_EDIT_FIELDS, replanCarry, splitSeedInput, splitSeedPatch } from '../../lib/musicVideo/sceneFieldRules.js';
 import { touchProjectRecord } from './projectRecordUpdate.js';
 
 /** safeParse a scene payload, throwing a 400 ServerError with field detail on failure. */
@@ -192,43 +192,7 @@ function markDirectionStale(prior, next) {
 
 // What a shot replaced by a new plan keeps from the one it takes the place of: its id, picked media and finish.
 function carryOver(prior, fresh) {
-  return markDirectionStale(prior, {
-    ...fresh,
-    sceneId: prior.sceneId,
-    referenceImageId: prior.referenceImageId ?? null,
-    videoHistoryId: prior.videoHistoryId ?? null,
-    ...(prior.setReference ? { setReference: prior.setReference } : {}),
-    ...(prior.omittedCatalogSubjectIds?.length ? { omittedCatalogSubjectIds: prior.omittedCatalogSubjectIds } : {}),
-    // The director's own plan: a planner never sees it, so it can't recreate it.
-    ...(prior.shotSheet ? { shotSheet: prior.shotSheet } : {}),
-    ...(prior.endImageId ? { endImageId: prior.endImageId } : {}),
-    ...(prior.endFramePrompt ? { endFramePrompt: prior.endFramePrompt } : {}),
-    ...(prior.endFrameOff ? { endFrameOff: true } : {}),
-    ...(prior.frameFit ? { frameFit: prior.frameFit } : {}),
-    ...(prior.speedFps ? { speedFps: prior.speedFps } : {}),
-    ...(prior.offsetFrames ? { offsetFrames: prior.offsetFrames } : {}),
-    ...(prior.clipLengthSec ? { clipLengthSec: prior.clipLengthSec } : {}),
-    ...(prior.sourceTake ? { sourceTake: prior.sourceTake } : {}),
-    ...(prior.clipModelId ? { clipModelId: prior.clipModelId } : {}),
-    ...(prior.reverse ? { reverse: true } : {}),
-    ...(prior.holdLastFrame ? { holdLastFrame: true } : {}),
-    ...(prior.filmLook ? { filmLook: prior.filmLook } : {}),
-    ...(prior.templateEffects ? { templateEffects: prior.templateEffects } : {}),
-    ...(prior.transitionIn ? { transitionIn: prior.transitionIn } : {}),
-    ...(prior.transitionOut ? { transitionOut: prior.transitionOut } : {}),
-    ...(prior.wipeIn ? { wipeIn: prior.wipeIn } : {}),
-    ...(prior.wipeOut ? { wipeOut: prior.wipeOut } : {}),
-    ...(prior.glitches?.length ? { glitches: prior.glitches } : {}),
-    ...(prior.cutEffect ? { cutEffect: prior.cutEffect } : {}),
-    // A still playing an image effect stays one: the effect is the shot's picture.
-    ...(prior.imageEffect && prior.visualLayer === 'still' ? { visualLayer: 'still', imageEffect: prior.imageEffect,
-      ...(prior.imageEffectSec ? { imageEffectSec: prior.imageEffectSec } : {}) } : {}),
-    ...(prior.imageTreatments?.length ? { imageTreatments: prior.imageTreatments } : {}),
-    ...(prior.photoSequence ? { photoSequence: prior.photoSequence, ...(prior.visualLayer === 'still' ? { visualLayer: 'still' } : {}) } : {}),
-    takes: prior.takes || [],
-    ...(prior.direction ? { direction: prior.direction } : {}),
-    ...(prior.cameoId ? { cameoId: prior.cameoId, ...(prior.cameoVariantId ? { cameoVariantId: prior.cameoVariantId } : {}), ...(prior.cameoLabel ? { cameoLabel: prior.cameoLabel } : {}) } : {}),
-  });
+  return markDirectionStale(prior, { ...fresh, ...replanCarry(prior) });
 }
 
 /**
@@ -320,14 +284,6 @@ export function applyStoryboardShotSync(project, plan) {
     removed: [...removing],
   };
 }
-
-// Scene fields a director edits within an approved shot (its span, wording, selected
-// takes, and whether it plays as a clip or its still with an image effect) without
-// adding a shot or lyric the storyboard approval did not cover.
-const SCENE_SHOT_EDIT_FIELDS = ['startSec', 'endSec', 'beatAligned', 'beatNeedsReview', 'pacingCut', 'label', 'prompt', 'framePrompt', 'visualIntent',
-  'referenceImageId', 'videoHistoryId', 'endImageId', 'endFrameOff', 'codeClip', 'frameFit', 'speedFps', 'offsetFrames', 'clipLengthSec', 'clipModelId', 'reverse', 'holdLastFrame', 'filmLook', 'templateEffects', 'transitionIn', 'transitionOut', 'wipeIn', 'wipeOut', 'glitches', 'cutEffect',
-  'visualLayer', 'stillMove', 'imageEffect', 'imageEffectSec', 'photoSequence', 'imageTreatments', 'frameReferenceIds', 'clipReferenceIds', 'omittedCatalogSubjectIds', 'researchReferences', 'setReference', 'characterVariant', 'panelId', 'panelRev', 'panelArt', 'preMusic', 'clipSound', 'coverage', 'sourceTake', 'lyricAnchor',
-  'cameoId', 'cameoVariantId', 'cameoLabel', 'shotSheet'];
 
 /**
  * A shot linked to another roster cameo (or variant) trades the still it
@@ -579,43 +535,11 @@ export function applySceneSplit(project, sceneId, plannedPieces, { preserveClip 
     }
     const fresh = buildScene({
       ...parseSceneOrThrow(musicVideoSceneCreateSchema, {
-        sectionLabel: scene.sectionLabel ?? null,
-        prompt: scene.prompt ?? '',
-        framePrompt: scene.framePrompt ?? null,
-        beatAligned: scene.beatAligned ?? false,
-        ...(scene.pacingCut ? { pacingCut: true } : {}),
-        loop: scene.loop ?? false,
-        sectionIndex: scene.sectionIndex ?? null,
-        visualIntent: scene.visualIntent ?? null,
-        visualLayer: scene.visualLayer ?? 'footage',
-        cardText: scene.cardText ?? null,
-        cardColor: scene.cardColor ?? null,
-        textZone: scene.textZone ?? null,
-        imageEffect: scene.imageEffect ?? null,
-        imageEffectSec: scene.imageEffectSec ?? null,
-        ...(scene.stillMove ? { stillMove: scene.stillMove } : {}),
-        ...(scene.filmLook ? { filmLook: scene.filmLook } : {}),
-        ...(scene.photoSequence ? { photoSequence: scene.photoSequence } : {}),
-        ...(scene.imageTreatments?.length ? { imageTreatments: scene.imageTreatments } : {}),
-        shotMode: scene.shotMode ?? 'cutaway',
-        performanceSpeaker: scene.performanceSpeaker ?? null,
-        performanceStyle: scene.performanceStyle ?? null,
-        ...(scene.coverage === 'sequence' ? { coverage: 'sequence' } : {}),
-        ...(scene.setReference ? { setReference: scene.setReference } : {}),
-        ...(scene.omittedCatalogSubjectIds?.length ? { omittedCatalogSubjectIds: scene.omittedCatalogSubjectIds } : {}),
-        ...(scene.camera ? { camera: scene.camera } : {}),
-        ...(scene.panelId ? { panelId: scene.panelId, panelRev: scene.panelRev ?? null, panelArt: scene.panelArt ?? null } : {}),
+        ...splitSeedInput(scene),
         ...timing,
       }),
     }, { order: 0 });
-    const seeded = {
-      ...fresh,
-      ...(scene.direction ? { direction: structuredClone(scene.direction) } : {}),
-      ...(needsBeat ? { beatNeedsReview: true } : {}),
-      referenceImageId: scene.referenceImageId ?? null,
-      ...(scene.visualLayer === 'still' && isEndFrameImageEffect(scene.imageEffect) && scene.endImageId
-        ? { endImageId: scene.endImageId, ...(scene.endFrameOff === true ? { endFrameOff: true } : {}) } : {}),
-    };
+    const seeded = { ...fresh, ...splitSeedPatch(scene, { needsBeat }) };
     return { ...seeded, takes: ensureSceneTakes(seeded, now, 'manual') };
   });
 

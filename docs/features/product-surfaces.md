@@ -74,7 +74,7 @@ Submit tasks, manage durable autonomous agents, schedule recurring automations, 
 | **Fleet LLM Setup** | `/ai/fleet` | Connect this install to a dedicated model server on a PortOS peer. Configure providers to send requests directly to that host. | [Dedicated LLM Host](./fleet-llm-host.md) |
 | **Prompt Manager** | `/prompts` | Reusable prompt template library, variable substitution engine, prompt versioning, and auto-upgrade migrations. | [Prompt Manager](./prompt-manager.md) |
 | **Runs & Run Events Ledger** | `/cos/runs`, `/cos/runs/events` | Comprehensive ledger of past and in-flight AI runs, lifecycle event replay, and orphaned process recovery. | — |
-| **Code Reviewers** | `/models/code-reviewers` | Configure reviewer chains, model settings, and when a review stops. Enable goal-fidelity review to check whether completed agent work meets the original task and route confirmed gaps for follow-up. | [Chief of Staff](./chief-of-staff.md) |
+| **Code Reviewers** | `/models/code-reviewers` | Configure reviewer chains, model settings, and when a review stops. Enable goal-fidelity review to add a note to each eligible successful agent run saying whether its diff meets the original task; the note never changes the run's outcome, and an optional follow-up can file an issue or queue an investigation for a finding. | [Chief of Staff](./chief-of-staff.md) |
 
 ---
 

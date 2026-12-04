@@ -23,12 +23,14 @@ import { resolveDeliveryRecoveryUpdate } from './agentDeliveryRecovery.js';
 import { stampBlockedClaimIssue } from '../blockedClaimIssue.js';
 
 const COMMIT_PROBE_UNAVAILABLE = Symbol('commit-probe-unavailable');
+// The probe counted and found no commit: an observation, not a verdict. Only a reported `no-action-needed` agrees with it.
+const NO_COMMIT_IN_RUN = Symbol('no-commit-in-run');
 
 // The standalone learning verdict retains its boolean/null contract. Finalization
 // also needs the cause of a miss to resolve a reported delivery.
 export async function evaluateSuccessCriteria(input) {
   const criterion = await evaluateCriterion(input);
-  return criterion === COMMIT_PROBE_UNAVAILABLE ? false : criterion;
+  return criterion === COMMIT_PROBE_UNAVAILABLE || criterion === NO_COMMIT_IN_RUN ? false : criterion;
 }
 
 /**
@@ -160,7 +162,9 @@ async function evaluateCriterion({ agentId = null, task, terminatedByUser, works
   // No usable run window means no way to attribute a commit to THIS run — the
   // sentinel, not a false verdict (#3637).
   if (!Number.isFinite(startedAt)) return null;
-  return (await committedDuringRun(workspacePath, startedAt)) ?? COMMIT_PROBE_UNAVAILABLE;
+  const committed = await committedDuringRun(workspacePath, startedAt);
+  if (committed === true) return true;
+  return committed === false ? NO_COMMIT_IN_RUN : COMMIT_PROBE_UNAVAILABLE;
 }
 
 /**
@@ -251,7 +255,7 @@ async function resolveCompletionTaskUpdate({
 
 function resolveSettledTaskOutcome({
   task, executionSuccess, verdict, validationPassed,
-  reportedTaskOutcome, retirementCompletion, branchProvenEmpty,
+  reportedTaskOutcome, retirementCompletion, branchProvenEmpty, acceptNoChangeReport = false,
 }) {
   const runtimeCompletionMissing = task.metadata?.runtimeVerification?.status === 'resumed'
     && !reportedTaskOutcome && validationPassed !== true;
@@ -267,6 +271,7 @@ function resolveSettledTaskOutcome({
     branchProvenEmpty,
     noChangeAllowed: permitsNoChangeCompletion(task),
     noCommitDeclared: declaresNoCommitCriterion(task),
+    acceptNoChangeReport,
   });
   if (verdict.success && executionSuccess && validationPassed !== false && taskOutcome?.recovery?.mode === 'cleanup') {
     taskOutcome = { status: 'completed', ...(taskOutcome.reason ? { reason: taskOutcome.reason } : {}) };
@@ -288,7 +293,7 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
   const {
     reportedTaskOutcome, forgeVerifiable, mergedReviewFollowUp, claimDisposition,
     deliveryHeld, executionInterruption, prEvidence, verdictEvidence, retirementCompletion,
-    fidelity, judgedVerdict,
+    judgedVerdict,
   } = forgeOutcome;
   const branchProvenEmpty = prEvidence.branchProvenEmpty;
 
@@ -337,7 +342,6 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
   // so the side-effecting resolveFailedTaskUpdate below runs exactly once.
   const verdict = resolveAgentFinalVerdict({
     ...verdictEvidence,
-    fidelityReview: fidelity.review,
     hookResult,
     failureIsTerminal: (analysis) => isPrivateSecurityTask(task)
       || resolveFailedTaskDecision(preHookTask, analysis, { agentId }).status === 'blocked',
@@ -388,6 +392,16 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
 
   let validationPassed = criterion;
   let validationFailure = null;
+  // A reported no-change result is accepted when the commit probe's "none" (or an undeclared criterion) is the only thing
+  // against it and the server holds no evidence of a change. The learning record then carries the agent's report, not a
+  // failed probe verdict. Contrary evidence still fails it: a branch with commits or a PR (`changeEvidenced`), an
+  // unverifiable claim disposition, and a PR watcher's stamped targets (its forge check is its delivery gate). An
+  // interactive task declares no criterion at all, so its null is not an observation.
+  const acceptNoChangeReport = verdict.success && reportedTaskOutcome?.status === 'no-action-needed'
+    && prEvidence.changeEvidenced !== true && claimDisposition?.status !== 'unverified'
+    && !(resolveTaskHookType(preHookTask) === 'pr-watcher' && preHookTask.metadata?.prWatcherTargets)
+    && (criterion === NO_COMMIT_IN_RUN || (criterion === null && (task.taskType || 'user') !== 'user'));
+  if (criterion === NO_COMMIT_IN_RUN) validationPassed = acceptNoChangeReport ? null : false;
   if (criterion === COMMIT_PROBE_UNAVAILABLE) {
     validationPassed = false;
     if (forgeVerifiable && verdict.success && reportedTaskOutcome?.status === 'completed') {
@@ -403,6 +417,7 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
   let taskOutcome = resolveSettledTaskOutcome({
     task, executionSuccess, verdict, validationPassed,
     reportedTaskOutcome: validationFailure || reportedTaskOutcome, retirementCompletion, branchProvenEmpty,
+    acceptNoChangeReport,
   });
   const outcomeHeld = ['blocked', 'incomplete'].includes(taskOutcome?.status);
   const deliverySuccess = verdict.success && !outcomeHeld;

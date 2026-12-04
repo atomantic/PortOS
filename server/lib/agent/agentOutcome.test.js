@@ -121,6 +121,27 @@ describe('resolveTaskOutcome', () => {
   });
 });
 
+describe('resolveTaskOutcome acceptNoChangeReport (#21625)', () => {
+  const noAction = { status: 'no-action-needed', reason: 'Already current.' };
+
+  it('accepts a reported no-action the caller cleared, whether validation is null', () => {
+    expect(resolveTaskOutcome({ reported: noAction, success: true, validationPassed: null, acceptNoChangeReport: true })).toEqual(noAction);
+  });
+
+  it('never accepts it over a failed delivery check or a failed run', () => {
+    expect(resolveTaskOutcome({ reported: noAction, success: true, validationPassed: false, acceptNoChangeReport: true }))
+      .toEqual({ status: 'incomplete', reason: 'Delivery checks did not pass.' });
+    expect(resolveTaskOutcome({ reported: noAction, success: false, validationPassed: null, acceptNoChangeReport: true }))
+      .toEqual({ status: 'incomplete', reason: 'Delivery checks did not pass.' });
+  });
+
+  it('leaves a reported completion untouched by the flag', () => {
+    const completed = { status: 'completed', reason: 'Done.' };
+    expect(resolveTaskOutcome({ reported: completed, success: true, validationPassed: false, acceptNoChangeReport: true }))
+      .toEqual({ status: 'incomplete', reason: 'Delivery checks did not pass.' });
+  });
+});
+
 describe('isTaskDeliveryComplete', () => {
   it('requires successful execution and a settled delivery outcome', () => {
     const result = { success: true, validationPassed: true, taskOutcome: { status: 'completed', reason: 'Work delivered.' } };

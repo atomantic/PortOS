@@ -1,45 +1,28 @@
 /**
- * Goal-fidelity calibration — queue the fix for a detector that was wrong.
+ * Goal-fidelity false-positive report — stamp the run, queue nothing.
  *
  * When the follow-up investigator (`goalFidelityFollowUp.js`) finds the objective WAS
- * delivered, this turns "the detector was wrong, and here is what it could not see" into a
- * task against PortOS's own repo. `lib/goalFidelityCalibration.js` owns the vocabulary,
- * dedup identity and task body; this owns the settings read, the queue write and refusals.
+ * delivered, it reports the finding as overturned. The report only marks the judged run(s)
+ * `goalFidelity.overturned` so the agent card shows it and the finding is not investigated
+ * twice (`overturnedInvestigatedFinding`). It never queues a task (#21612): a calibration
+ * loop that edited the reviewer's rubric per overturned finding did not make it more
+ * accurate. `lib/goalFidelityCalibration.js` owns the gap vocabulary and the report block.
  *
- *  - Queued against PORTOS, never the app whose run produced the finding
- *    (`fileInvestigationTask` defaults to PortOS when no `app` is passed): the judge is
- *    PortOS code, and a PortOS prompt fix in a managed app's queue can't be done.
- *  - Gated on the GATE, not the outward follow-up switches (`fileIssue` / `queueTask`):
- *    a report is one local queue entry from an explicit false-positive report, and a
- *    second opt-in would discard the most valuable signal. Gate off is still a refusal:
- *    with no reviewer there are no verdicts to contest.
- *  - Nothing here can fail a run or request beyond its own result.
+ * Nothing here can fail a run or request beyond its own result.
  */
 
-import { updateTask } from './cos/cosTaskStore.js';
-import { getAgents, updateAgent } from './cos/cosAgentLifecycle.js';
-import { getSettings } from './settings.js';
-import { fileInvestigationTask } from './investigationTaskProducer.js';
-import { SUPERVISED_INVESTIGATION_DELIVERY, investigationOutcome } from '../lib/investigationTasks.js';
+import { getAgentsWithArchive } from './cos/cosAgentHistory.js';
+import { updateAgent } from './cos/cosAgentLifecycle.js';
+import { getAgentDir, loadAgentIndex, writeArchivedAgentMetadata } from './cos/cosAgentIndex.js';
 import { isPlainObject } from '../lib/objects.js';
 import {
   GOAL_FIDELITY_CONTEXT_GAPS,
-  buildGoalFidelityCalibrationTask,
-  formatGoalFidelityCalibrationSummary,
-  goalFidelityCalibrationFingerprint,
   goalFidelityReportIsSubstantive,
   normalizeGoalFidelityContextGap,
 } from '../lib/goalFidelityCalibration.js';
 
 /**
- * Is the goal-fidelity gate configured at all? Reads the RAW `enabled` flag, not
- * `resolveGoalFidelityConfig` (which also needs a callable backend): by the time a report
- * arrives the run was already judged, and swapping local models must not drop it.
- */
-const gateEnabled = (codeReview) => codeReview?.goalFidelity?.enabled !== false;
-
-/**
- * Record an overturned goal-fidelity finding and queue the calibration.
+ * Record an overturned goal-fidelity finding on the runs it judged.
  *
  * @param {Object} args
  * @param {string} args.gap - which context the reviewer was missing
@@ -47,117 +30,76 @@ const gateEnabled = (codeReview) => codeReview?.goalFidelity?.enabled !== false;
  *   refusal is no recognized gap AND no filled-in prose (the unrun template).
  * @param {string} [args.detail] - the investigator's diagnosis, free text.
  * @param {string} [args.evidence] - what proves the objective was delivered.
- * @param {string} [args.fingerprint] - the overturned finding's key, provenance only; the
- *   dedup key is derived from the gap so a caller cannot choose or collide with it.
- * @param {string} [args.taskId] - the task whose run was misjudged; a repeat report for
- *   the same gap unions its run id in (`unionAffectedRun`).
- * @param {string} [args.verdict] - the verdict that was overturned, for the body.
- * @returns {Promise<{queued: boolean, gap: string, fingerprint: string,
- *   taskId?: string, approvalRequired?: boolean, duplicate?: boolean,
- *   reason?: string}>}
+ * @param {string} [args.taskId] - the task whose runs were misjudged.
+ * @returns {Promise<{stamped: boolean, gap: string, runs: number, failed?: number, reason?: string}>}
  */
-export async function reportGoalFidelityFalsePositive({ gap, detail, evidence, fingerprint, taskId, verdict } = {}) {
+export async function reportGoalFidelityFalsePositive({ gap, detail, evidence, taskId } = {}) {
   const resolvedGap = normalizeGoalFidelityContextGap(gap);
-  const calibrationFingerprint = goalFidelityCalibrationFingerprint(resolvedGap);
   // The report block hands the agent a `curl` full of `<…>` placeholders; running it
-  // verbatim would queue an `other` calibration whose diagnosis is the template. Refused
+  // verbatim would stamp an `other` overturn whose diagnosis is the template. Refused
   // with an actionable reason rather than 400'd, since the caller is an agent.
   if (!goalFidelityReportIsSubstantive({ gap, detail, evidence })) {
     return report({
-      queued: false,
+      stamped: false,
       gap: resolvedGap,
-      fingerprint: calibrationFingerprint,
+      runs: 0,
       reason: `the report was still the unfilled template — send a gap from ${GOAL_FIDELITY_CONTEXT_GAPS.join('/')}, and say in 'detail' what the reviewer could not see`,
     });
   }
-  const settings = await getSettings().catch(() => null);
-  if (!gateEnabled(settings?.codeReview)) {
-    return report({
-      queued: false,
-      gap: resolvedGap,
-      fingerprint: calibrationFingerprint,
-      reason: 'the goal-fidelity gate is disabled on this install, so no review could have produced this finding',
-    });
+  if (!taskId) {
+    return report({ stamped: false, gap: resolvedGap, runs: 0, reason: 'the report named no task, so there is no run to mark' });
   }
-
-  const description = buildGoalFidelityCalibrationTask({
-    gap: resolvedGap,
-    detail,
-    evidence,
-    findingFingerprint: fingerprint,
-    taskId,
-    verdict,
-  });
-  const filed = await fileInvestigationTask({
-    fingerprint: calibrationFingerprint,
-    description,
-    affectedTasks: taskId ? [taskId] : [],
-    priority: 'MEDIUM',
-    context: `Auto-generated from an overturned goal-fidelity finding (${resolvedGap})`,
-    // SUPERVISED, not unattended merge-on-green: this task edits the judge itself (objective
-    // assembly, diff window, rubric), and the cheapest "fix" for a false positive is to stop
-    // the gate holding runs, which would pass CI and silently disarm it.
-  }, { delivery: SUPERVISED_INVESTIGATION_DELIVERY });
-
-  const outcome = investigationOutcome(filed, { subject: 'the calibration task' });
-  if (outcome.duplicate) await unionAffectedRun(filed.task, taskId);
-  if (outcome.queued) await stampOverturnedRuns(taskId, resolvedGap, outcome.taskId);
-  return report({ gap: resolvedGap, fingerprint: calibrationFingerprint, ...outcome });
+  const { runs, failed, lookupFailed } = await stampOverturnedRuns(taskId, resolvedGap);
+  if (runs) return report({ stamped: true, gap: resolvedGap, runs, ...(failed ? { failed } : {}) });
+  const reason = lookupFailed
+    ? `the runs of task ${taskId} could not be read, so nothing was marked`
+    : failed
+      ? `${failed} run(s) of task ${taskId} carry a finding but could not be marked`
+      : `no retained run of task ${taskId} carries a fix-first or rethink verdict`;
+  return report({ stamped: false, gap: resolvedGap, runs: 0, ...(failed ? { failed } : {}), reason });
 }
 
 /**
- * Mark every retained run for the reported task without rewriting the reviewer's verdict.
- * Best-effort: the calibration already exists, so a stale run record must not fail the report.
+ * Mark every retained run (live or archived) for the reported task without rewriting the
+ * reviewer's verdict. Best-effort per run: a stale record must not fail the report.
+ * @returns {Promise<{runs: number, failed: number, lookupFailed: boolean}>}
  */
-async function stampOverturnedRuns(taskId, gap, calibrationTaskId) {
-  if (!taskId || !calibrationTaskId) return;
-  const agents = await getAgents().catch((err) => {
-    console.error(`❌ goal-fidelity calibration: could not resolve runs for ${taskId}: ${err.message}`);
+async function stampOverturnedRuns(taskId, gap) {
+  let lookupFailed = false;
+  const agents = await getAgentsWithArchive({ taskIds: [taskId] }).catch((err) => {
+    console.error(`❌ goal-fidelity report: could not resolve runs for ${taskId}: ${err.message}`);
+    lookupFailed = true;
     return [];
   });
-  const matches = agents.filter(agent => (
-    agent.taskId === taskId || agent.metadata?.taskId === taskId
-  ) && ['fix-first', 'rethink'].includes(agent.result?.goalFidelity?.verdict));
+  const matches = agents.filter(agent => ['fix-first', 'rethink'].includes(agent.result?.goalFidelity?.verdict));
+  if (!matches.length) return { runs: 0, failed: 0, lookupFailed };
   const at = new Date().toISOString();
-  await Promise.all(matches.map((agent) => {
+  const stamp = (agent) => {
     const result = isPlainObject(agent.result) ? agent.result : {};
     const goalFidelity = isPlainObject(result.goalFidelity) ? result.goalFidelity : {};
-    return updateAgent(agent.id, {
-      result: {
-        ...result,
-        goalFidelity: {
-          ...goalFidelity,
-          overturned: { gap, calibrationTaskId, at },
-        },
-      },
-    }).catch((err) => {
-      console.error(`❌ goal-fidelity calibration: could not stamp run ${agent.id}: ${err.message}`);
-    });
-  }));
+    return { ...result, goalFidelity: { ...goalFidelity, overturned: { gap, at } } };
+  };
+  const results = await Promise.all(matches.map(async (agent) => {
+    // `updateAgent` returns null for a run that already left live state; it mirrors a
+    // live update into the archive itself, so only the archive-only case writes here.
+    const live = await updateAgent(agent.id, { result: stamp(agent) });
+    if (live) return true;
+    // Resolved only for an archive-only run, inside the per-run error boundary, so an
+    // unreadable index cannot stop live runs from being stamped.
+    const date = (await loadAgentIndex()).get(agent.id);
+    if (!date) return false;
+    await writeArchivedAgentMetadata(getAgentDir(agent.id, date), { ...agent, result: stamp(agent) });
+    return true;
+  }).map(p => p.catch((err) => {
+    console.error(`❌ goal-fidelity report: could not stamp a run of ${taskId}: ${err.message}`);
+    return false;
+  })));
+  const runs = results.filter(Boolean).length;
+  return { runs, failed: results.length - runs, lookupFailed };
 }
 
-/**
- * Fold a repeat report's run into the calibration already tracking this gap: `addTask`'s
- * dedup returns the survivor untouched, so without this only the FIRST misjudged run is
- * named and a recurring blind spot looks like a one-off. Metadata AND a body line (the
- * body is what the agent reads). Best-effort.
- */
-async function unionAffectedRun(task, taskId) {
-  const affected = Array.isArray(task?.metadata?.affectedTasks) ? task.metadata.affectedTasks : [];
-  if (!taskId || !task?.id || affected.includes(taskId)) return;
-  await updateTask(task.id, {
-    description: `${task.description}\n- Also misjudged task \`${taskId}\` (same context gap).`,
-    metadata: { affectedTasks: [...affected, taskId] },
-  }, 'internal').catch((err) => {
-    console.error(`❌ goal-fidelity calibration: could not union ${taskId} into ${task.id}: ${err.message}`);
-  });
-}
-
-/**
- * Log what happened, then hand the result back unchanged. Counts and identifiers only:
- * the report's prose derives from an untrusted diff and belongs in the task body.
- */
+/** Log what happened, then hand the result back unchanged. Counts only: the prose is untrusted. */
 function report(result) {
-  console.log(`${result.queued ? '🎯' : '⚠️'} ${formatGoalFidelityCalibrationSummary(result)}`);
+  console.log(`${result.stamped ? '🎯' : '⚠️'} Goal-fidelity false-positive report (${result.gap}): ${result.stamped ? `${result.runs} run(s) marked overturned` : `not recorded (${result.reason})`}`);
   return result;
 }
