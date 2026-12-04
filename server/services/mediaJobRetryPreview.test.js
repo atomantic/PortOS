@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { previewRetryModelInput } from './mediaJobRetryPreview.js';
 import { googleVideoSentPrompt } from './videoGen/google.js';
 import { higgsfieldVideoSentPrompt } from './videoGen/higgsfield.js';
+import { geminiWebVideoSentPrompt } from './videoGen/geminiWeb.js';
 
 vi.mock('./loras.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -52,6 +53,36 @@ it('shows retry reference basenames grouped by role and omits absent inputs', as
       { filename: 'song.wav', status: 'included', source: 'Source audio' },
     ],
   });
+});
+
+it('uses Gemini render prompt builder for retry previews with start and end frame guides', async () => {
+  const params = {
+    mode: 'gemini', prompt: 'A fox runs', sourceImagePath: '/gallery/start.png', lastImagePath: '/gallery/end.png',
+    castReferences: [{ path: '/gallery/fox.png' }, { path: '/gallery/forest.png' }],
+  };
+  const expected = geminiWebVideoSentPrompt({
+    prompt: params.prompt, hasImage: true, hasEndImage: true, castReferences: params.castReferences,
+  }).record;
+
+  const preview = await previewRetryModelInput('video', params);
+  expect(preview.sentPrompt).toBe(expected.sentPrompt);
+  expect(preview.promptAdditions).toContainEqual(expect.objectContaining({ id: 'gemini-frame-guide' }));
+});
+
+it('keeps Gemini retry previews free of frame guides without an end frame or during refinement', async () => {
+  const prompt = 'A fox runs';
+  const withoutEndFrame = await previewRetryModelInput('video', {
+    mode: 'gemini', prompt, sourceImagePath: '/gallery/start.png',
+  });
+  expect(withoutEndFrame.sentPrompt).toBe(prompt);
+  expect(withoutEndFrame.promptAdditions ?? []).not.toContainEqual(expect.objectContaining({ id: 'gemini-frame-guide' }));
+
+  const refining = await previewRetryModelInput('video', {
+    mode: 'gemini', prompt, sourceImagePath: '/gallery/start.png', lastImagePath: '/gallery/end.png',
+    refinement: { sourceId: 'example-source' },
+  });
+  expect(refining.sentPrompt).toBe(prompt);
+  expect(refining.promptAdditions ?? []).not.toContainEqual(expect.objectContaining({ id: 'gemini-frame-guide' }));
 });
 
 it('shows each local chunk with LoRA triggers and falls back to the main prompt for empty or missing beats', async () => {
