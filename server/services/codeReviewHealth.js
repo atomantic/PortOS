@@ -3,7 +3,7 @@
 import { commandExists } from '../lib/commandExists.js'
 import { EXECUTION_OPTIONS_ERROR, codexSpeedProbeFailureMessage } from '../lib/executionOptions.js'
 import { isCliReviewer, isProviderReviewer, isReviewer, REVIEWER_ALIASES, REVIEWER_VALUES, reviewerCliBinary } from '../lib/reviewerConfig.js'
-import { activeReviewerGroupIndex, isReviewerConfigFault, reviewFailureDiagnostics } from '../lib/reviewerHealth.js'
+import { activeReviewerGroupIndex, isReviewerConfigFault, isReviewInputRefusalCode, reviewFailureDiagnostics } from '../lib/reviewerHealth.js'
 import { getSettings, updateSettingsWith } from './settings.js'
 import { getProviderReviewCapability, isLocalLlmReviewer, isTimeoutFailure, reviewProbeFields } from './codeReviewTransport.js'
 
@@ -53,7 +53,7 @@ export async function reportReviewerFailure(reviewer, error, now = Date.now()) {
   const isLocalObservation = isLocalLlmReviewer(reviewer) && explicitReason === 'provider_error'
 
   // Input limits are not provider health, quota, or configuration failures.
-  if (['REVIEW_CONTEXT_CAPACITY', 'REVIEW_BUDGET_EXHAUSTED', 'REVIEW_INCOMPLETE', 'REVIEW_BATCH_FAILED'].includes(code)
+  if ((isReviewInputRefusalCode(code) || ['REVIEW_BUDGET_EXHAUSTED', 'REVIEW_INCOMPLETE', 'REVIEW_BATCH_FAILED'].includes(code))
       && !isQuota && !isConfigFault && !isExplicitUnavailable) return false
 
   const isProvider = isProviderReviewer(reviewer)

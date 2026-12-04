@@ -8,6 +8,7 @@
 
 import { createHash } from 'node:crypto';
 import { EXECUTION_OPTIONS_ERROR, codexSpeedProbeFailureMessage, codexSpeedProbeStage } from './executionOptions.js';
+import { REVIEW_INPUT_OVER_LIMIT, isReviewInputRefusalCode } from './reviewerHealth.js';
 
 // A conservative transport bound, not a claim about any model's token window.
 // A file that cannot fit stays explicitly unreviewed; its contents are never cut.
@@ -124,7 +125,7 @@ export async function runCodeReviewBatches({ diff, headSha = null, budgetMs, max
     const result = await Promise.resolve().then(() => runBatch(input, remainingMs, budget, siblingScope(batch.files, files)))
       .catch(() => ({ ok: false, code: 'REVIEW_BATCH_FAILED', error: 'A review batch failed before returning a verdict; review coverage is incomplete.' }));
     identity = { ...identity, ...Object.fromEntries(['backend', 'model', 'effort', 'effortUnsupported'].filter(key => result[key] !== undefined).map(key => [key, result[key]])) };
-    const capacity = isReviewContextCapacityFailure(result) || result.code === 'REVIEW_CONTEXT_CAPACITY';
+    const capacity = isReviewContextCapacityFailure(result) || isReviewInputRefusalCode(result.code);
     batches.push({ files: batch.files.map(file => file.id), diffSha256: digest(input), outcome: result.ok ? result.verdict : capacity ? 'context_capacity' : 'inconclusive', attempted: true, ...(result.diagnostics ? { diagnostics: result.diagnostics } : {}) });
     if (capacity && batch.files.length > 1) {
       const middle = Math.ceil(batch.files.length / 2);
@@ -132,7 +133,9 @@ export async function runCodeReviewBatches({ diff, headSha = null, budgetMs, max
       continue;
     }
     if (!result.ok) {
-      failure ||= capacity ? reviewContextCapacityFailure() : {
+      // A counted refusal keeps its token count and window; a vendor refusal is summarized.
+      failure ||= result.code === REVIEW_INPUT_OVER_LIMIT ? { code: result.code, error: result.error }
+        : capacity ? reviewContextCapacityFailure() : {
         code: result.code || 'REVIEW_BATCH_FAILED', error: result.error, diagnostics: result.diagnostics,
         ...(result.code === EXECUTION_OPTIONS_ERROR && codexSpeedProbeFailureMessage(result.probeFailure) ? {
           probeFailure: result.probeFailure,

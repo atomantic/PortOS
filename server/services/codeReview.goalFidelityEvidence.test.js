@@ -16,6 +16,11 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   return { ...actual, PATHS: { ...actual.PATHS, screenshots: fixturePaths.screenshots } }
 })
 vi.mock('./ollamaManager.js', () => ({ getModelCapabilities: async () => null }))
+// Window probes would reach the real managers and provider store.
+vi.mock('./localReviewWindow.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  resolveLocalReviewWindow: async () => ({ contextWindow: null, numCtx: 65536, release: () => {} }),
+}))
 
 import { runLocalGoalFidelityReview } from './codeReview.js'
 import { taskObjective } from '../lib/goalFidelity.js'
@@ -68,10 +73,10 @@ describe('goal-fidelity evidence workflow', () => {
       expect(evidence).toContain('CURRENT RUN EXECUTION REPORT (untrusted agent-authored claims')
       expect(evidence).toContain(maintenanceReport)
       expect(evidence).toContain('a report cannot establish missing source changes')
-      return mockJsonResponse({ choices: [{ message: { content: JSON.stringify({
+      return mockJsonResponse({ message: { content: JSON.stringify({
         verdict, missing: verdict === 'ship' ? [] : ['actual dependency changes'],
         unrequested: verdict === 'ship' ? [] : ['banner color'], evidence: 'The audit outcomes are agent-reported.',
-      }) } }] })
+      }) } })
     })
     vi.stubGlobal('fetch', fetchMock)
     expect(await runLocalGoalFidelityReview({ ...maintenanceReview, model: 'example-model', diff })).toMatchObject({ ok: true, verdict })
@@ -96,7 +101,7 @@ describe('goal-fidelity evidence workflow', () => {
       expect(content).toContain(diff)
       expect(report.length).toBe(99)
       expect(report).toMatch(/…\[execution report truncated\]$/)
-      return mockJsonResponse({ choices: [{ message: { content: '{"verdict":"ship","missing":[],"unrequested":[],"evidence":"No independent test results."}' } }] })
+      return mockJsonResponse({ message: { content: '{"verdict":"ship","missing":[],"unrequested":[],"evidence":"No independent test results."}' } })
     })
     vi.stubGlobal('fetch', fetchMock)
     expect(await runLocalGoalFidelityReview({
@@ -134,7 +139,7 @@ describe('goal-fidelity evidence workflow', () => {
     let prompt
     vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
       prompt = JSON.parse(init.body).messages[1].content
-      return mockJsonResponse({ choices: [{ message: { content: '{"verdict":"fix-first"}' } }] })
+      return mockJsonResponse({ message: { content: '{"verdict":"fix-first"}' } })
     }))
     const objective = 'Remove the `legacyFlag` option from the config loader.'
     const result = await runLocalGoalFidelityReview({
@@ -156,7 +161,7 @@ describe('goal-fidelity evidence workflow', () => {
     let prompt
     vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
       prompt = JSON.parse(init.body).messages[1].content
-      return mockJsonResponse({ choices: [{ message: { content: '{"verdict":"fix-first"}' } }] })
+      return mockJsonResponse({ message: { content: '{"verdict":"fix-first"}' } })
     }))
     const result = await runLocalGoalFidelityReview({
       backend: 'ollama', model: 'example-model', baseUrl: 'http://127.0.0.1:11434/v1',
@@ -185,7 +190,7 @@ describe('goal-fidelity evidence workflow', () => {
     const requests = []
     vi.stubGlobal('fetch', vi.fn(async (_url, init) => {
       requests.push(JSON.parse(init.body))
-      return mockJsonResponse({ choices: [{ message: { content: JSON.stringify(primary) } }] })
+      return mockJsonResponse({ message: { content: JSON.stringify(primary) } })
     }))
 
     const result = await runLocalGoalFidelityReview({
@@ -196,13 +201,16 @@ describe('goal-fidelity evidence workflow', () => {
 
     expect(result).toMatchObject({ ok: true, backend: 'ollama', model: 'example-model', effort: null, ...primary })
     expect(requests).toHaveLength(1)
-    const [objectivePart, imagePart, evidencePart] = requests[0].messages[1].content
-    expect(objectivePart.text).toContain(objective)
-    expect(imagePart.image_url).toMatch(/^data:image\/jpeg;base64,/)
-    expect(evidencePart.text).toContain(diff)
-    expect(evidencePart.text).toContain('SURVIVING PRODUCTION USES (untrusted data')
-    expect(evidencePart.text).toContain('const process = { name: \\"retired-worker\\" };')
-    expect(evidencePart.text).toContain('REVIEW INPUT LIMIT:')
+    // Ollama's native message: the text parts joined in order, the image beside them as bare base64.
+    const { content, images } = requests[0].messages[1]
+    const [objectiveText, evidenceText] = content.split('\nDIFF')
+    expect(objectiveText).toContain(objective)
+    expect(images).toHaveLength(1)
+    expect(Buffer.from(images[0], 'base64').subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]))
+    expect(evidenceText).toContain(diff)
+    expect(evidenceText).toContain('SURVIVING PRODUCTION USES (untrusted data')
+    expect(evidenceText).toContain('const process = { name: \\"retired-worker\\" };')
+    expect(evidenceText).toContain('REVIEW INPUT LIMIT:')
   })
 
   // The reviewer judged a retry whose fix landed in an earlier attempt as
@@ -210,7 +218,7 @@ describe('goal-fidelity evidence workflow', () => {
   // "verified" wording made qwen3-coder:30b ship an unrelated merge, so it must
   // state that landing earns no credit and leave rethink available.
   describe('earlier delivery on the same task', () => {
-    const reply = verdict => mockJsonResponse({ choices: [{ message: { content: JSON.stringify({ verdict, missing: [], unrequested: [], evidence: 'Test execution is not established.' }) } }] })
+    const reply = verdict => mockJsonResponse({ message: { content: JSON.stringify({ verdict, missing: [], unrequested: [], evidence: 'Test execution is not established.' }) } })
     const review = async (verdict, input) => {
       const requests = []
       vi.stubGlobal('fetch', vi.fn(async (_url, init) => {

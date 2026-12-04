@@ -114,6 +114,17 @@ async function getModelCapabilities(name, requestOptions = {}) {
 }
 
 /**
+ * A model's trained context length (`model_info["<arch>.context_length"]`) from
+ * /api/show, or `null` when the probe failed or the daemon reported none. Cached
+ * with the other details.
+ * @param {string} name
+ * @returns {Promise<number|null>}
+ */
+async function getModelContextLength(name, requestOptions = {}) {
+  return (await getModelDetails(name, requestOptions)).contextLength
+}
+
+/**
  * A model's `model_info` layout keys and runner (`mlx` or null) from /api/show, cached with the other details.
  * @param {string} name
  * @returns {Promise<{ modelInfo: object|null, runner: string|null }>}
@@ -378,6 +389,7 @@ export {
   getLoadedModels,
   getLoadedModelsAt,
   getModelCapabilities,
+  getModelContextLength,
   getModelLayout,
   getStatus,
   unloadModel,

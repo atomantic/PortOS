@@ -165,6 +165,8 @@ async function getLoadedModelsAt(baseUrl, { timeout } = {}) {
         quantization: model.quantization,
         state: model.state,
         maxContextLength: model.max_context_length,
+        // The window the model is actually loaded with, when the server reports it.
+        ...(Number.isFinite(model.loaded_context_length) ? { loadedContextLength: model.loaded_context_length } : {}),
         ownedBy: model.publisher
         })),
       error: null

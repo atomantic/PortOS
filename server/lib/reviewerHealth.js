@@ -22,6 +22,16 @@ export const REVIEWER_CONFIG_FAULT_CODES = Object.freeze([
 export const isReviewerConfigFault = code => REVIEWER_CONFIG_FAULT_CODES.includes(code);
 
 /**
+ * `review-input-over-limit`: the transport counted the prompt against the
+ * reviewer's resolved context window and did not send it. Like an explicit
+ * context-capacity refusal it is input-specific, never transient: retrying the
+ * same input cannot succeed and the reviewer's health is unaffected, so the
+ * batcher splits the input and the pipeline falls through or reports it.
+ */
+export const REVIEW_INPUT_OVER_LIMIT = 'REVIEW_INPUT_OVER_LIMIT';
+export const isReviewInputRefusalCode = code => code === 'REVIEW_CONTEXT_CAPACITY' || code === REVIEW_INPUT_OVER_LIMIT;
+
+/**
  * Classify only an explicit OpenCode access refusal, never a generic 403 or a
  * transport failure. The caller projects these fields from structured CLI
  * output; response bodies, headers and paths are not health evidence.

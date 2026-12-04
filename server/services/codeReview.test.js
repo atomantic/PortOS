@@ -23,11 +23,23 @@ vi.mock('./settings.js', () => ({
 // Same one-liner stub for the two backend managers — `getCodeReviewDefaults`
 // + `pickCodeReviewDefaults` don't touch them, only `runLocalCodeReview`
 // does, and those tests stub `global.fetch` directly.
-vi.mock('./lmStudioManager.js', () => ({ getBaseUrl: () => 'http://localhost:1234' }))
+// Window probes (`localReviewWindow.js`) read the managers too: each test sets
+// the window its backend reports; `null` is "the manager could not say".
+const unknownWindows = { lmstudio: null, mtplx: null, ollamaTrained: null, ollamaResident: null, ollamaRecord: null,
+  ollamaRegistration: async () => () => {} }
+const mockedWindows = { ...unknownWindows }
+beforeEach(() => { Object.assign(mockedWindows, unknownWindows) })
+vi.mock('./lmStudioManager.js', () => ({
+  getBaseUrl: () => 'http://localhost:1234',
+  getLoadedModelsAt: async () => ({ models: mockedWindows.lmstudio ? [{ id: 'm', maxContextLength: mockedWindows.lmstudio }] : [], error: null }),
+}))
 // MTPLX's endpoint is resolved through a DYNAMIC import in the SUT (its manager
 // drags in the managed-daemon/PM2 graph), and it reports the OpenAI `/v1` root
 // rather than the host root — both halves of what the reviewer has to tolerate.
-vi.mock('./mtplxServerManager.js', () => ({ getMtplxServerEndpoint: () => Promise.resolve('http://127.0.0.1:8000/v1') }))
+vi.mock('./mtplxServerManager.js', () => ({
+  getMtplxServerEndpoint: () => Promise.resolve('http://127.0.0.1:8000/v1'),
+  getMtplxContextWindow: async () => mockedWindows.mtplx,
+}))
 // Ollama's per-model `/api/show` capability probe, which the reviewer now
 // consults BEFORE attaching `reasoning_effort`. Default `null` = "probe could
 // not answer", the sentinel that keeps a test on the reactive 400-retry path;
@@ -36,6 +48,17 @@ const mockedOllamaCapabilities = { current: null }
 vi.mock('./ollamaManager.js', () => ({
   getBaseUrl: () => 'http://localhost:11434',
   getModelCapabilities: () => Promise.resolve(mockedOllamaCapabilities.current),
+  getModelContextLength: async () => mockedWindows.ollamaTrained,
+  getResidentModelContext: async () => mockedWindows.ollamaResident,
+  beginOllamaWorkAfterReload: () => mockedWindows.ollamaRegistration(),
+  getInFlightOllamaWorkCount: () => 1,
+  unloadModel: async () => ({ unloaded: false }),
+}))
+// The claim bridge has no toolkit instance, so the reviewer reads the `ollama`
+// provider record (its `numCtx`) through the toolkit's provider store; keep that
+// read off disk.
+vi.mock('../lib/aiToolkit/providers.js', () => ({
+  createProviderService: () => ({ getProviderById: async (id) => (id === 'ollama' ? mockedWindows.ollamaRecord : null) }),
 }))
 // Reviewer-CLI-installed probe: stub the shared execFile-based helper so the
 // test controls per-binary results without touching the real PATH.
@@ -50,6 +73,9 @@ vi.mock('./provider/providerStatus.js', () => ({
 import { markProviderUsageLimit } from './provider/providerStatus.js'
 
 import { mockJsonResponse, mockTextResponse } from '../lib/testHelper.js'
+const localReply = (url, content) => mockJsonResponse(String(url).endsWith('/api/chat')
+  ? { message: { role: 'assistant', content }, done: true, done_reason: 'stop' }
+  : { choices: [{ message: { content } }] })
 import {
   isLocalLlmReviewer,
   pickCodeReviewDefaults,
@@ -77,6 +103,8 @@ import { codeReviewSettingsSchema } from '../lib/cos/cosValidation.js'
 import { MODEL_SELECTABLE_REVIEWERS, EFFORT_SELECTABLE_REVIEWERS } from '../lib/reviewerConfig.js'
 import { taskObjective } from '../lib/goalFidelity.js'
 import { updateSettingsWith } from './settings.js'
+import { getAIToolkitInstance } from '../lib/aiToolkitState.js'
+import { estimateReviewPromptTokens } from './localReviewWindow.js'
 
 // Preserve the real transport for the explicitly requested local-model evaluation.
 const nativeFetch = global.fetch
@@ -892,9 +920,10 @@ describe('codeReview helpers', () => {
 
   describe('runLocalCodeReview', () => {
     beforeEach(() => {
-      // Default fetch mock — chat-completions success with a static body. Each
-      // test that wants a different shape replaces this in its own setup.
-      global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({ choices: [{ message: { content: 'No findings.' } }] }))
+      // Default fetch mock — a successful static reply in each wire's shape
+      // (Ollama's native `/api/chat`, else OpenAI chat-completions). Each test
+      // that wants a different shape replaces this in its own setup.
+      global.fetch = vi.fn(async url => localReply(url, 'No findings.'))
     })
 
     it('rejects unsupported reviewer backends', async () => {
@@ -1168,9 +1197,10 @@ describe('codeReview helpers', () => {
       expect(result.error).toContain('2 KiB (2048 bytes) diff')
     })
 
-    it('omits reasoning_effort entirely when no effort is pinned — absent is the only spelling of the model default', async () => {
+    it('omits the effort entirely when none is pinned — absent is the only spelling of the model default', async () => {
       await runLocalCodeReview({ backend: 'ollama', model: 'codellama', diff: 'd' })
       const body = JSON.parse(global.fetch.mock.calls[0][1].body)
+      expect('think' in body).toBe(false)
       expect('reasoning_effort' in body).toBe(false)
     })
 
@@ -1184,15 +1214,15 @@ describe('codeReview helpers', () => {
       // `xhigh`/`ultra` are vendor-CLI tiers; an OpenAI-shaped backend rejects them.
       const r = await runLocalCodeReview({ backend: 'ollama', model: 'm', diff: 'd', effort: 'ultra' })
       const body = JSON.parse(global.fetch.mock.calls[0][1].body)
-      expect('reasoning_effort' in body).toBe(false)
+      expect('think' in body).toBe(false)
       expect(r.effort).toBeNull()
     })
-    it('posts to the backend chat-completions endpoint and returns the response content', async () => {
+    it('posts to the backend native chat endpoint and returns the response content', async () => {
       const r = await runLocalCodeReview({ backend: 'ollama', model: 'codellama', diff: 'diff --git a b' })
       expect(r).toMatchObject({ ok: true, backend: 'ollama', model: 'codellama', effort: null, verdict: 'clean', findings: 'No findings.' })
       expect(global.fetch).toHaveBeenCalledTimes(1)
       const [url, init] = global.fetch.mock.calls[0]
-      expect(url).toMatch(/\/v1\/chat\/completions$/)
+      expect(url).toMatch(/\/api\/chat$/)
       // Default Ollama base url; assert it's hitting the right host so a
       // future rename of the env-var fallback doesn't silently flip backends.
       expect(url).toMatch(/11434/)
@@ -1228,7 +1258,7 @@ describe('codeReview helpers', () => {
       ['verdict_findings_mismatch', JSON.stringify({ verdict: 'findings', findings: [] })],
       ['invalid_json', 'No findings.\nBut a blocking defect remains.'],
     ])('rejects malformed output with bounded %s diagnostics', async (reason, content) => {
-      global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({ choices: [{ finish_reason: 'length', message: { content } }] }))
+      global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({ done_reason: 'length', message: { content } }))
       const result = await runLocalCodeReview({ backend: 'ollama', model: 'm', diff: 'example diff' })
       expect(result).toMatchObject({ ok: false, code: 'MALFORMED_REVIEW', diagnostics: {
         reason, finishReason: 'length', responseLengthChars: Math.min(content.length, 20001), responseLengthCapped: content.length > 20001,
@@ -1240,7 +1270,7 @@ describe('codeReview helpers', () => {
     })
 
     it.each([undefined, 'synthetic-private-finish-metadata', { secret: 'synthetic-secret' }])('keeps missing and unrecognized finish metadata unknown: %j', async finish_reason => {
-      global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({ choices: [{ finish_reason, message: { content: 'malformed' } }] }))
+      global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({ done_reason: finish_reason, message: { content: 'malformed' } }))
       expect(await runLocalCodeReview({ backend: 'ollama', model: 'm', diff: 'example diff' }))
         .toMatchObject({ ok: false, diagnostics: { reason: 'invalid_json', finishReason: 'unknown', responseLengthChars: 9, responseLengthCapped: false } })
     })
@@ -1248,8 +1278,8 @@ describe('codeReview helpers', () => {
     it.each(['blocking', 'recommended'])('keeps %s findings unresolved rather than clean', async (severity) => {
       const finding = { severity, location: 'example.js:12', outcome: 'Overlapping saves lose edits.', fix: 'Serialize writes before reading.' }
       global.fetch = vi.fn()
-        .mockResolvedValueOnce(mockJsonResponse({ choices: [{ message: { content: JSON.stringify({ verdict: 'clean', findings: [] }) } }] }))
-        .mockResolvedValueOnce(mockJsonResponse({ choices: [{ message: { content: JSON.stringify({ verdict: 'findings', findings: [finding] }) } }] }))
+        .mockResolvedValueOnce(mockJsonResponse({ message: { content: JSON.stringify({ verdict: 'clean', findings: [] }) } }))
+        .mockResolvedValueOnce(mockJsonResponse({ message: { content: JSON.stringify({ verdict: 'findings', findings: [finding] }) } }))
       expect(await runLocalCodeReview({ backend: 'ollama', model: 'm', diff: 'example diff' }))
         .toMatchObject({ ok: true, verdict: 'clean', findings: 'No findings.' })
       expect(await runLocalCodeReview({ backend: 'ollama', model: 'm', diff: 'example diff' }))
@@ -1258,7 +1288,7 @@ describe('codeReview helpers', () => {
 
     it('preserves every complete finding when the reviewer reports more than five', async () => {
       const findings = Array.from({ length: 6 }, (_, i) => ({ severity: 'recommended', location: `example.js:${i + 1}`, outcome: 'A verified convention is violated.', fix: 'Restore the documented contract.' }))
-      global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({ choices: [{ message: { content: JSON.stringify({ verdict: 'findings', findings }) } }] }))
+      global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({ message: { content: JSON.stringify({ verdict: 'findings', findings }) } }))
       const result = await runLocalCodeReview({ backend: 'ollama', model: 'm', diff: 'example diff' })
       expect(result).toMatchObject({ ok: true, verdict: 'findings' })
       for (const finding of findings) expect(result.findings).toContain(finding.location)
@@ -1271,7 +1301,7 @@ describe('codeReview helpers', () => {
         diff: 'diff --git a b',
         baseUrl: 'http://127.0.0.1:11434/v1',
       })
-      expect(global.fetch.mock.calls[0][0]).toBe('http://127.0.0.1:11434/v1/chat/completions')
+      expect(global.fetch.mock.calls[0][0]).toBe('http://127.0.0.1:11434/api/chat')
     })
 
     it('keeps prompt-injection text in the untrusted user diff while the system message forbids obeying it', async () => {
@@ -1309,6 +1339,117 @@ describe('codeReview helpers', () => {
       expect(lines.slice(0, -1)).not.toContain(fence)
     })
 
+    // #21511: Ollama's `/v1` cannot carry a window and keeps only the tail of an
+    // over-window prompt, dropping the system instructions first.
+    describe('context window', () => {
+      const reviewDiff = (kib) => `diff --git a/a.js b/a.js\n+${'x'.repeat(kib * 1024)}\n`
+
+      it('sends an Ollama review to native /api/chat with the configured num_ctx from the claim bridge', async () => {
+        // The claim bridge runs without server bootstrap: no toolkit instance.
+        expect(getAIToolkitInstance()).toBeNull()
+        mockedWindows.ollamaRecord = { id: 'ollama', endpoint: 'http://localhost:11434/v1', numCtx: 16384, modelNumCtx: { 'big-ctx': 65536 } }
+        await runLocalCodeReview({ backend: 'ollama', model: 'codellama', diff: 'diff --git a b' })
+        await runLocalCodeReview({ backend: 'ollama', model: 'big-ctx', diff: 'diff --git a b' })
+        const [[url, init], [, perModel]] = global.fetch.mock.calls
+        expect(url).toBe('http://localhost:11434/api/chat')
+        expect(JSON.parse(init.body)).toMatchObject({ model: 'codellama', stream: false, options: { num_ctx: 16384, temperature: 0.2 } })
+        expect(JSON.parse(perModel.body).options.num_ctx).toBe(65536)
+      })
+
+      it('keeps a resident model at its window, else sizes num_ctx to the prompt within the trained length', async () => {
+        mockedWindows.ollamaResident = 32768
+        await runLocalCodeReview({ backend: 'ollama', model: 'm', diff: reviewDiff(1) })
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body).options.num_ctx).toBe(32768)
+
+        mockedWindows.ollamaResident = null
+        mockedWindows.ollamaTrained = 131072
+        await runLocalCodeReview({ backend: 'ollama', model: 'm', diff: reviewDiff(40) })
+        const sized = JSON.parse(global.fetch.mock.calls[1][1].body).options.num_ctx
+        // ~10K diff tokens plus the system prompt and the reply reserve, never the daemon default.
+        expect(sized).toBeGreaterThan(18000)
+        expect(sized).toBeLessThan(131072)
+        expect(sized % 1024).toBe(0)
+      })
+
+      it.each([
+        ['ollama', () => { mockedWindows.ollamaRecord = { id: 'ollama', endpoint: 'http://localhost:11434', numCtx: 4096 } }],
+        ['ollama', () => { mockedWindows.ollamaTrained = 4096 }],
+        ['lmstudio', () => { mockedWindows.lmstudio = 4096 }],
+        ['mtplx', () => { mockedWindows.mtplx = 4096 }],
+      ])('refuses a %s prompt over the resolved window without any fetch', async (backend, setWindow) => {
+        setWindow()
+        const result = await runLocalCodeReview({ backend, model: 'm', diff: reviewDiff(20) })
+        expect(global.fetch).not.toHaveBeenCalled()
+        expect(result).toMatchObject({ ok: false, code: 'REVIEW_INPUT_OVER_LIMIT', coverage: { complete: false, remainingFiles: [0] } })
+        expect(result.error).toMatch(/^review-input-over-limit: the \w+ review prompt is ~\d+ tokens, over the 4096-token context window of m/)
+        // An input-specific refusal is not reviewer health.
+        expect(await reportReviewerFailure(backend, result)).toBe(false)
+      })
+
+      it('discards an Ollama reply whose evaluated prompt filled the window, since the daemon truncates silently', async () => {
+        mockedWindows.ollamaResident = 8192
+        global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({ message: { content: 'No findings.' }, done: true, prompt_eval_count: 8190 }))
+        const result = await runLocalCodeReview({ backend: 'ollama', model: 'm', diff: reviewDiff(1) })
+        expect(global.fetch).toHaveBeenCalledTimes(1)
+        expect(result).toMatchObject({ ok: false, code: 'REVIEW_INPUT_OVER_LIMIT' })
+        expect(result).not.toHaveProperty('verdict')
+        expect(result.error).toMatch(/may have been truncated/)
+      })
+
+      it('checks truncation against the trained length when a configured num_ctx exceeds it', async () => {
+        mockedWindows.ollamaRecord = { id: 'ollama', endpoint: 'http://localhost:11434/v1', numCtx: 65536 }
+        mockedWindows.ollamaTrained = 8192
+        global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({ message: { content: 'No findings.' }, done: true, prompt_eval_count: 8190 }))
+        const result = await runLocalCodeReview({ backend: 'ollama', model: 'm', diff: reviewDiff(1) })
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body).options.num_ctx).toBe(65536)
+        expect(result).toMatchObject({ ok: false, code: 'REVIEW_INPUT_OVER_LIMIT' })
+        expect(result.error).toMatch(/8192-token context window/)
+      })
+
+      it('ends the review unsent when Ollama runner registration outlives the budget, and releases it when it lands', async () => {
+        const release = vi.fn()
+        mockedWindows.ollamaRegistration = () => new Promise(resolve => setTimeout(() => resolve(release), 300))
+        mockedWindows.ollamaRecord = { id: 'ollama', endpoint: 'http://localhost:11434/v1', numCtx: 16384 }
+        const startedAt = Date.now()
+        const result = await runLocalCodeReview({ backend: 'ollama', model: 'm', diff: 'diff --git a b', timeoutMs: 100 })
+        expect(Date.now() - startedAt).toBeLessThan(300)
+        // Unregistered, the request would bypass runner coordination: nothing is sent.
+        expect(global.fetch).not.toHaveBeenCalled()
+        expect(result).toMatchObject({ ok: false, code: 'REVIEW_BATCH_FAILED' })
+        expect(result).not.toHaveProperty('verdict')
+        expect(release).not.toHaveBeenCalled()
+        await new Promise(resolve => setTimeout(resolve, 350))
+        expect(release).toHaveBeenCalledTimes(1)
+      })
+
+      it('counts message framing and attached images toward the window', () => {
+        const text = [{ role: 'user', content: 'x'.repeat(4000) }]
+        const withImage = [{ role: 'user', content: [{ type: 'text', text: 'x'.repeat(4000) }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA' } }] }]
+        expect(estimateReviewPromptTokens(text)).toBeGreaterThan(1000)
+        expect(estimateReviewPromptTokens(withImage)).toBeGreaterThan(estimateReviewPromptTokens(text) + 1000)
+      })
+
+      it('splits an over-window batch at file boundaries and reviews the files that fit', async () => {
+        mockedWindows.lmstudio = 4096
+        const diff = ['a.js', 'b.js'].map(name => `diff --git a/${name} b/${name}\n+${'x'.repeat(9 * 1024)}\n`).join('')
+        const result = await runLocalCodeReview({ backend: 'lmstudio', model: 'm', diff })
+        expect(result).toMatchObject({ ok: true, verdict: 'clean', coverage: { complete: true, reviewedFiles: [0, 1] } })
+        expect(global.fetch).toHaveBeenCalledTimes(2)
+      })
+
+      it('keeps LM Studio and MTPLX on /v1/chat/completions within their windows', async () => {
+        mockedWindows.lmstudio = 32768
+        mockedWindows.mtplx = 32768
+        await runLocalCodeReview({ backend: 'lmstudio', model: 'm', diff: reviewDiff(1) })
+        await runLocalCodeReview({ backend: 'mtplx', model: 'm', diff: reviewDiff(1) })
+        expect(global.fetch.mock.calls.map(([url]) => url)).toEqual([
+          'http://localhost:1234/v1/chat/completions',
+          'http://127.0.0.1:8000/v1/chat/completions',
+        ])
+        for (const [, init] of global.fetch.mock.calls) expect(JSON.parse(init.body)).not.toHaveProperty('options')
+      })
+    })
+
     it('surfaces a non-2xx HTTP error with the status code', async () => {
       global.fetch = vi.fn().mockResolvedValue(mockTextResponse('boom', { ok: false, status: 500 }))
       const r = await runLocalCodeReview({ backend: 'lmstudio', model: 'm', diff: 'x' })
@@ -1324,7 +1465,7 @@ describe('codeReview helpers', () => {
     })
 
     it('flags an empty model response so the agent never silently records "no findings"', async () => {
-      global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({ choices: [{ message: { content: '' } }] }))
+      global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({ message: { content: '' } }))
       const r = await runLocalCodeReview({ backend: 'ollama', model: 'm', diff: 'x' })
       expect(r.ok).toBe(false)
       expect(r.error).toMatch(/no content/)
@@ -1343,9 +1484,7 @@ describe('codeReview helpers', () => {
     const objective = 'Add a retry to the uploader'
 
     beforeEach(() => {
-      global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({
-        choices: [{ message: { content: '{"verdict":"rethink","missing":["the retry"],"unrequested":["a logging refactor"],"evidence":"no tests run"}' } }],
-      }))
+      global.fetch = vi.fn(async url => localReply(url, '{"verdict":"rethink","missing":["the retry"],"unrequested":["a logging refactor"],"evidence":"no tests run"}'))
     })
 
     it('sends the objective as the requirement and the diff as untrusted evidence, and returns a validated verdict', async () => {
@@ -1425,9 +1564,9 @@ describe('codeReview helpers', () => {
           && evidence.includes('running.promise')
           && evidence.includes('probe.ok')
         return mockJsonResponse({
-          choices: [{ message: { content: JSON.stringify(rubricRecognizesShape && diffShowsShape
+          message: { content: JSON.stringify(rubricRecognizesShape && diffShowsShape
             ? { verdict: 'ship', missing: [], unrequested: [], evidence: 'the in-flight regression test proves the shared slot is available to unrelated work' }
-            : { verdict: 'rethink', missing: ['non-local inference remains blocked'], unrequested: [], evidence: 'the supporting release was misread' }) } }],
+            : { verdict: 'rethink', missing: ['non-local inference remains blocked'], unrequested: [], evidence: 'the supporting release was misread' }) },
         })
       })
 
@@ -1467,9 +1606,9 @@ describe('codeReview helpers', () => {
           && rubric.includes('a missing model id, price, preset entry, or required migration remains missing')
         const hasPricing = evidence.includes('inputPricePerMTok')
         return mockJsonResponse({
-          choices: [{ message: { content: JSON.stringify(recognizes && hasPricing
+          message: { content: JSON.stringify(recognizes && hasPricing
             ? { verdict: 'ship', missing: [], unrequested: [], evidence: 'pricing is sourced and unpublished benchmarks are correctly left null' }
-            : { verdict: 'fix-first', missing: ['published pricing'], unrequested: [], evidence: 'pricing absent' }) } }],
+            : { verdict: 'fix-first', missing: ['published pricing'], unrequested: [], evidence: 'pricing absent' }) },
         })
       })
 
@@ -1499,9 +1638,9 @@ describe('codeReview helpers', () => {
           && rubric.includes('an entry with no `key`')
         const hasKey = request.messages[1].content.includes('+    key:')
         return mockJsonResponse({
-          choices: [{ message: { content: JSON.stringify(recognizes && hasKey
+          message: { content: JSON.stringify(recognizes && hasKey
             ? { verdict: 'ship', missing: [], unrequested: [], evidence: 'entry carries its added key' }
-            : { verdict: 'fix-first', missing: ['key field'], unrequested: [], evidence: 'no key' }) } }],
+            : { verdict: 'fix-first', missing: ['key field'], unrequested: [], evidence: 'no key' }) },
         })
       })
 
@@ -1532,9 +1671,9 @@ describe('codeReview helpers', () => {
         const recognizes = rubric.includes("resuming is an execution step to continue the prior agent's work")
           && rubric.includes('Do not report missing "agent resume behavior"')
         return mockJsonResponse({
-          choices: [{ message: { content: JSON.stringify(recognizes
+          message: { content: JSON.stringify(recognizes
             ? { verdict: 'ship', missing: [], unrequested: [], evidence: 'catalog entry added' }
-            : { verdict: 'rethink', missing: ['agent resume behavior'], unrequested: [], evidence: 'no resume code' }) } }],
+            : { verdict: 'rethink', missing: ['agent resume behavior'], unrequested: [], evidence: 'no resume code' }) },
         })
       })
 
@@ -1571,9 +1710,9 @@ describe('codeReview helpers', () => {
           && evidence.includes('&& !hasSchemaGap')
           && evidence.includes('lastChecksum === checksumRes.checksum')
         return mockJsonResponse({
-          choices: [{ message: { content: JSON.stringify(recognizesScopedRetry && diffShowsScopedRetry
+          message: { content: JSON.stringify(recognizesScopedRetry && diffShowsScopedRetry
             ? { verdict: 'ship', missing: [], unrequested: [], evidence: 'the saved category gap retries the unchanged snapshot through the current schemaVersions gate and clears on successful apply' }
-            : { verdict: 'rethink', missing: ['a scoped retry for the saved schema gap'], unrequested: ['an unconditional checksum bypass'], evidence: 'this diff retries unchanged categories without limiting the retry to a saved gap' }) } }],
+            : { verdict: 'rethink', missing: ['a scoped retry for the saved schema gap'], unrequested: ['an unconditional checksum bypass'], evidence: 'this diff retries unchanged categories without limiting the retry to a saved gap' }) },
         })
       })
 
@@ -1678,9 +1817,9 @@ describe('codeReview helpers', () => {
         const removedFromFormerPosition = evidence.indexOf(removedFormatSection) > evidence.indexOf('aria-labelledby="ca-brief-heading"')
         const isMatchedMove = rubricRecognizesNarrowMove && addedAtRequestedPosition && removedFromFormerPosition
         return mockJsonResponse({
-          choices: [{ message: { content: JSON.stringify(isMatchedMove
+          message: { content: JSON.stringify(isMatchedMove
             ? { verdict: 'ship', missing: [], unrequested: [], evidence: 'The diff shows the section before Brief, but no test or check result was supplied.' }
-            : { verdict: 'fix-first', missing: [], unrequested: ['a duplicate Format section'], evidence: 'The old Format section remains after the new copy is inserted.' }) } }],
+            : { verdict: 'fix-first', missing: [], unrequested: ['a duplicate Format section'], evidence: 'The old Format section remains after the new copy is inserted.' }) },
         })
       })
 
@@ -1733,9 +1872,9 @@ describe('codeReview helpers', () => {
           && rubric.includes('a helper with no added JSX consumer')
         const hasJsxConsumer = evidence.includes('].map(([key, Icon, label])') && evidence.includes('to={sendLinks[key]}')
         return mockJsonResponse({
-          choices: [{ message: { content: JSON.stringify(rubricCreditsMappedLinks && hasJsxConsumer
+          message: { content: JSON.stringify(rubricCreditsMappedLinks && hasJsxConsumer
             ? { verdict: 'ship', missing: [], unrequested: [], evidence: 'Mapped Link buttons render all three destinations; a unit test covers the helper.' }
-            : { verdict: 'fix-first', missing: ['rendered send buttons'], unrequested: [], evidence: 'Only a helper was added.' }) } }],
+            : { verdict: 'fix-first', missing: ['rendered send buttons'], unrequested: [], evidence: 'Only a helper was added.' }) },
         })
       })
 
@@ -1763,9 +1902,9 @@ describe('codeReview helpers', () => {
         const creditsPromptFix = request.messages[0].content.includes('the prompt text IS the production behavior')
           && request.messages[0].content.includes('a prompt edit with no version bump')
         const hasBump = request.messages[1].content.includes('"do-release": 18')
-        return mockJsonResponse({ choices: [{ message: { content: JSON.stringify(creditsPromptFix && hasBump
+        return mockJsonResponse({ message: { content: JSON.stringify(creditsPromptFix && hasBump
           ? { verdict: 'ship', missing: [], unrequested: [], evidence: 'Prompt section and version bump deliver the behavior fix.' }
-          : { verdict: 'fix-first', missing: ['runtime code'], unrequested: ['prWatcher change'], evidence: 'No runtime change.' }) } }] })
+          : { verdict: 'fix-first', missing: ['runtime code'], unrequested: ['prWatcher change'], evidence: 'No runtime change.' }) } })
       })
       const full = await runLocalGoalFidelityReview({ backend: 'ollama', model: 'example-model', objective, diff: promptDiff })
       const noBump = await runLocalGoalFidelityReview({ backend: 'ollama', model: 'example-model', objective, diff: promptDiff.replace('"do-release": 18', '"do-release": 17') })
@@ -1786,10 +1925,10 @@ describe('codeReview helpers', () => {
         expect(messages[0].content).toContain('Return fix-first or rethink for these incomplete shapes, never ship')
         expect(messages[0].content).toContain('Added expectations cannot substitute for or override contradictory production code')
         expect(messages[0].content).toContain('not proof that tests were run or passed')
-        return mockJsonResponse({ choices: [{ message: { content: JSON.stringify({
+        return mockJsonResponse({ message: { content: JSON.stringify({
           verdict, missing: verdict === 'ship' ? [] : ['complete production manifest removal'],
           unrequested: [], evidence: 'Registry regression assertions are present only in cases carrying the test diff.',
-        }) } }] })
+        }) } })
       })
       const result = await runLocalGoalFidelityReview({ backend: 'ollama', model: 'example-model', objective: processManifestCase.objective, diff })
       expect(result).toMatchObject({ ok: true, verdict })
@@ -1941,7 +2080,7 @@ describe('codeReview helpers', () => {
     const removalObjective = 'Remove retired-worker from expected processes'
     const shipVerdict = { verdict: 'ship', missing: [], unrequested: [], evidence: 'Assertions are present.' }
     const rejection = { verdict: 'fix-first', missing: ['runtime.js retains retired-worker in processes'], unrequested: [], evidence: 'The surviving runtime entry contradicts the requested removal.' }
-    const completion = verdict => mockJsonResponse({ choices: [{ message: { content: JSON.stringify(verdict) } }] })
+    const completion = verdict => mockJsonResponse({ message: { content: JSON.stringify(verdict) } })
 
     const survivingBlock = content => content.match(/SURVIVING PRODUCTION USES[^\n]*\n(`+)json\n([\s\S]*?)\n\1\n/)?.[2]
 
@@ -2005,7 +2144,7 @@ describe('codeReview helpers', () => {
 
     it('reports an error instead of a verdict when the model answers with prose', async () => {
       global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({
-        choices: [{ message: { content: 'Looks fine to me!' } }],
+        message: { content: 'Looks fine to me!' },
       }))
       const result = await runLocalGoalFidelityReview({ backend: 'ollama', model: 'example-model', objective, diff: 'diff' })
       expect(result.ok).toBe(false)
@@ -2036,7 +2175,7 @@ describe('codeReview helpers', () => {
   describe('runLocalClaimCommentReview', () => {
     beforeEach(() => {
       global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({
-        choices: [{ message: { content: '{"claimant":"alice","suspicious":true}' } }],
+        message: { content: '{"claimant":"alice","suspicious":true}' },
       }))
     })
 
@@ -2090,7 +2229,7 @@ describe('codeReview helpers', () => {
 
     it('fails closed on malformed or invalid model output', async () => {
       for (const content of ['not json', '{"claimant":42,"suspicious":false}']) {
-        global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({ choices: [{ message: { content } }] }))
+        global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({ message: { content } }))
         const result = await runLocalClaimCommentReview({
           backend: 'ollama', model: 'example-model', comments: [{ login: 'alice', type: 'User', body: 'Taking this' }],
         })
@@ -2121,21 +2260,20 @@ describe('codeReview helpers', () => {
   })
 
   describe('reasoning_effort downgrade for backends that reject thinking', () => {
-    // Real ollama 400 body shape (server/services/codeReview.js's regex
-    // matches on the message text, not the JSON envelope).
-    const thinkingRejectedBody = JSON.stringify({
-      error: { message: '"m" does not support thinking', type: 'invalid_request_error' },
-    })
+    // Real native `/api/chat` 400 body shape (the transport's regex matches
+    // on the message text, not the JSON envelope). Ollama's native `think`
+    // carries the effort the `/v1` layer would derive from `reasoning_effort`.
+    const thinkingRejectedBody = JSON.stringify({ error: '"m" does not support thinking' })
 
     // Default happy response; tests asserting the retry sequence override it.
     beforeEach(() => {
-      global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({ choices: [{ message: { content: 'No findings.' } }] }))
+      global.fetch = vi.fn(async url => localReply(url, 'No findings.'))
     })
 
-    it('retries without reasoning_effort when the backend rejects thinking', async () => {
+    it('retries without the effort when the backend rejects thinking', async () => {
       global.fetch = vi.fn()
         .mockResolvedValueOnce(mockTextResponse(thinkingRejectedBody, { ok: false, status: 400 }))
-        .mockResolvedValueOnce(mockJsonResponse({ choices: [{ message: { content: 'No findings.' } }] }))
+        .mockResolvedValueOnce(mockJsonResponse({ message: { content: 'No findings.' } }))
 
       const log = vi.spyOn(console, 'log').mockImplementation(() => {})
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -2143,7 +2281,7 @@ describe('codeReview helpers', () => {
 
       expect(global.fetch).toHaveBeenCalledTimes(2)
       const secondBody = JSON.parse(global.fetch.mock.calls[1][1].body)
-      expect('reasoning_effort' in secondBody).toBe(false)
+      expect('think' in secondBody).toBe(false)
       expect(r).toMatchObject({ ok: true, effort: null, effortUnsupported: true, findings: 'No findings.' })
       // A model without a thinking mode is a capability the call adapts to, not a fault: stdout.
       expect(log).toHaveBeenCalledWith(expect.stringContaining('nonthinking-model ignores reasoning_effort'))
@@ -2163,22 +2301,22 @@ describe('codeReview helpers', () => {
     it('caches the downgrade for the same backend+model across sequential calls', async () => {
       global.fetch = vi.fn()
         .mockResolvedValueOnce(mockTextResponse(thinkingRejectedBody, { ok: false, status: 400 }))
-        .mockResolvedValueOnce(mockJsonResponse({ choices: [{ message: { content: 'No findings.' } }] }))
-        .mockResolvedValueOnce(mockJsonResponse({ choices: [{ message: { content: 'No findings.' } }] }))
+        .mockResolvedValueOnce(mockJsonResponse({ message: { content: 'No findings.' } }))
+        .mockResolvedValueOnce(mockJsonResponse({ message: { content: 'No findings.' } }))
 
       await runLocalCodeReview({ backend: 'ollama', model: 'cached-model', diff: 'd1', effort: 'low' })
       const second = await runLocalCodeReview({ backend: 'ollama', model: 'cached-model', diff: 'd2', effort: 'low' })
 
       expect(global.fetch).toHaveBeenCalledTimes(3)
       const thirdBody = JSON.parse(global.fetch.mock.calls[2][1].body)
-      expect('reasoning_effort' in thirdBody).toBe(false)
+      expect('think' in thirdBody).toBe(false)
       expect(second).toMatchObject({ ok: true, effort: null, effortUnsupported: true })
     })
 
     it('runLocalClaimCommentReview benefits from the same retry-and-downgrade', async () => {
       global.fetch = vi.fn()
         .mockResolvedValueOnce(mockTextResponse(thinkingRejectedBody, { ok: false, status: 400 }))
-        .mockResolvedValueOnce(mockJsonResponse({ choices: [{ message: { content: '{"claimant":null,"suspicious":false}' } }] }))
+        .mockResolvedValueOnce(mockJsonResponse({ message: { content: '{"claimant":null,"suspicious":false}' } }))
 
       const r = await runLocalClaimCommentReview({
         backend: 'ollama',
@@ -2189,11 +2327,11 @@ describe('codeReview helpers', () => {
 
       expect(global.fetch).toHaveBeenCalledTimes(2)
       const secondBody = JSON.parse(global.fetch.mock.calls[1][1].body)
-      expect('reasoning_effort' in secondBody).toBe(false)
+      expect('think' in secondBody).toBe(false)
       expect(r).toMatchObject({ ok: true, claimant: null, suspicious: false, effort: null, effortUnsupported: true })
     })
 
-    it('omits reasoning_effort on the FIRST request when /api/show reports no thinking capability', async () => {
+    it('omits the effort on the FIRST request when /api/show reports no thinking capability', async () => {
       // The reactive retry alone re-uploads the whole diff on every fresh
       // process (a claim run spawns one `node` per review call), so the
       // capability probe has to prevent the doomed request, not just recover.
@@ -2202,17 +2340,17 @@ describe('codeReview helpers', () => {
       const r = await runLocalCodeReview({ backend: 'ollama', model: 'probed-nonthinking', diff: 'd', effort: 'low' })
 
       expect(global.fetch).toHaveBeenCalledTimes(1)
-      expect('reasoning_effort' in JSON.parse(global.fetch.mock.calls[0][1].body)).toBe(false)
+      expect('think' in JSON.parse(global.fetch.mock.calls[0][1].body)).toBe(false)
       expect(r).toMatchObject({ ok: true, effort: null, effortUnsupported: true })
     })
 
-    it('still sends reasoning_effort when /api/show reports the thinking capability', async () => {
+    it('still sends the effort as think when /api/show reports the thinking capability', async () => {
       mockedOllamaCapabilities.current = ['completion', 'tools', 'thinking']
 
       const r = await runLocalCodeReview({ backend: 'ollama', model: 'probed-thinking', diff: 'd', effort: 'low' })
 
       expect(global.fetch).toHaveBeenCalledTimes(1)
-      expect(JSON.parse(global.fetch.mock.calls[0][1].body).reasoning_effort).toBe('low')
+      expect(JSON.parse(global.fetch.mock.calls[0][1].body).think).toBe('low')
       expect(r).toMatchObject({ ok: true, effort: 'low' })
       expect('effortUnsupported' in r).toBe(false)
     })
@@ -2225,7 +2363,7 @@ describe('codeReview helpers', () => {
 
       const r = await runLocalCodeReview({ backend: 'ollama', model: 'no-caps-reported', diff: 'd', effort: 'low' })
 
-      expect(JSON.parse(global.fetch.mock.calls[0][1].body).reasoning_effort).toBe('low')
+      expect(JSON.parse(global.fetch.mock.calls[0][1].body).think).toBe('low')
       expect(r).toMatchObject({ ok: true, effort: 'low' })
     })
 
@@ -2233,7 +2371,7 @@ describe('codeReview helpers', () => {
       mockedOllamaCapabilities.current = null
       global.fetch = vi.fn()
         .mockResolvedValueOnce(mockTextResponse(thinkingRejectedBody, { ok: false, status: 400 }))
-        .mockResolvedValueOnce(mockJsonResponse({ choices: [{ message: { content: 'No findings.' } }] }))
+        .mockResolvedValueOnce(mockJsonResponse({ message: { content: 'No findings.' } }))
 
       const r = await runLocalCodeReview({ backend: 'ollama', model: 'unprobeable', diff: 'd', effort: 'low' })
 
@@ -2249,7 +2387,7 @@ describe('codeReview helpers', () => {
 
       const r = await runLocalCodeReview({ backend: 'ollama', model: 'unpinned', diff: 'd' })
 
-      expect('reasoning_effort' in JSON.parse(global.fetch.mock.calls[0][1].body)).toBe(false)
+      expect('think' in JSON.parse(global.fetch.mock.calls[0][1].body)).toBe(false)
       expect(r).toMatchObject({ ok: true, effort: null })
       expect('effortUnsupported' in r).toBe(false)
     })
