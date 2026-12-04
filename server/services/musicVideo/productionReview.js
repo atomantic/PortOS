@@ -468,7 +468,7 @@ function shotSourceProblems(project, review, draft, scenes, documentShots, stale
   }
   if (draft.storyboard?.some(shot => !shot.sceneId)) problems.push(problem('shot-unbound', 'Bind every draft shot to a real Board scene.'));
   if (staleRows.length) problems.push(problem('stale-rows', `Remove ${staleRows.length} storyboard row${staleRows.length === 1 ? '' : 's'} left from deleted shots.`));
-  if (new Set((draft.storyboard || []).map(s => s.sceneId)).size !== draft.storyboard?.length) problems.push(problem('shot-duplicate-scene', 'Each storyboard shot must bind to its own Board scene.'));
+  if (new Set((draft.storyboard || []).map(s => s.sceneId)).size !== (draft.storyboard || []).length) problems.push(problem('shot-duplicate-scene', 'Each storyboard shot must bind to its own Board scene.'));
   return problems;
 }
 
