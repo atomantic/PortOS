@@ -1,4 +1,4 @@
-import { it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // Git/filesystem are synthetic in this suite; real durable admission has its own boundary tests.
 import { basename, join } from 'node:path';
 import {
@@ -1012,4 +1012,53 @@ it('falls back to merge-on-green when the forge refuses the immediate merge and 
   expect(deps.queuePendingMerge).toHaveBeenCalledWith(app.id, expect.objectContaining({ prUrl, prBranch: QUALITY_SNAPSHOT_BRANCH }));
   expect(spawnedGuard(deps)).toBe(false);
   expect(deps.rm).toHaveBeenCalledWith(worktreePath, { recursive: true, force: true });
+});
+
+describe('audit publish interval', () => {
+  const NOW = Date.parse('2026-12-04T12:00:00Z');
+  const hour = 60 * 60 * 1000;
+  const minIntervalMs = 6 * hour;
+  // The default branch holds a one-row snapshot whose last commit is `ageMs` old.
+  const logAt = (ageMs, { filePresent = true } = {}) => vi.fn(async (args) => {
+    if (args[0] === 'log') return { exitCode: 0, stdout: `${Math.floor((NOW - ageMs) / 1000)}\n`, stderr: '' };
+    if (args[0] === 'show' && filePresent && String(args[1]).startsWith('origin/main:')) {
+      return { exitCode: 0, stdout: canonical(), stderr: '' };
+    }
+    if (args[0] === 'show' || args[0] === 'rev-parse') return missingShow;
+    return { exitCode: 0, stdout: '', stderr: '' };
+  });
+  // Two rows locally vs one published, so a publish that proceeds has changes.
+  const run = (execGit, extra = {}) => {
+    const deps = testDeps({
+      git: gitDouble({ execGit }), now: () => NOW,
+      buildQualitySnapshot: vi.fn(async () => {
+        const built = snapshot(2);
+        built.measurements[1].assessedAt = '2026-09-11T10:00:00Z';
+        return built;
+      }), ...extra,
+    });
+    return publishAppQualitySnapshot(app, deps).then(result => ({ result, deps }));
+  };
+
+  it('skips inside the window without a worktree or PR', async () => {
+    const { result, deps } = await run(logAt(hour), { minIntervalMs });
+    expect(result).toMatchObject({ published: false, reason: 'recently-published' });
+    expect(deps.addWorktree).not.toHaveBeenCalled();
+    expect(deps.git.createPR).not.toHaveBeenCalled();
+  });
+
+  it('publishes after the window', async () => {
+    const { deps } = await run(logAt(7 * hour), { minIntervalMs });
+    expect(deps.git.createPR).toHaveBeenCalled();
+  });
+
+  it('publishes inside the window when no interval is passed', async () => {
+    const { deps } = await run(logAt(60 * 1000));
+    expect(deps.git.createPR).toHaveBeenCalled();
+  });
+
+  it('publishes when the snapshot was recently deleted', async () => {
+    const { deps } = await run(logAt(hour, { filePresent: false }), { minIntervalMs });
+    expect(deps.git.createPR).toHaveBeenCalled();
+  });
 });

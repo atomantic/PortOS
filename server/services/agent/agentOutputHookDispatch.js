@@ -272,8 +272,8 @@ async function publishAppSnapshotFileAfterAudit(appId) {
     const { getAppById } = await import('../apps.js');
     const app = await getAppById(appId);
     if (app?.publishQualitySnapshot !== true) return;
-    const { publishAppQualitySnapshot } = await import('../appQualitySnapshotFile.js');
-    await publishAppQualitySnapshot(app);
+    const { publishAppQualitySnapshot, AUDIT_SNAPSHOT_MIN_INTERVAL_MS } = await import('../appQualitySnapshotFile.js');
+    await publishAppQualitySnapshot(app, { minIntervalMs: AUDIT_SNAPSHOT_MIN_INTERVAL_MS });
   } catch (err) {
     emitLog('error', `❌ Quality snapshot publish failed for app ${appId}: ${err.message}`, { appId });
   }
