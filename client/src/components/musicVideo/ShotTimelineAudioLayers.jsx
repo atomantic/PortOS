@@ -3,6 +3,7 @@ import { AudioLines, Crosshair, Trash2, Volume2, VolumeX, X } from '../icons';
 import { formatTimecode } from '../../utils/formatters.js';
 import { clipSoundSummary, songClipSound } from '../../../../server/lib/musicVideo/musicVideoClipSound.js';
 import { clipReversed, clipSpeedRate } from '../../lib/musicVideoLayers.js';
+import { AUDIO_LAYER_MIN_SPAN_SEC, audioLayerTrim } from '../../../../server/lib/musicVideo/musicVideoAudioLayerTrim.js';
 
 // A dragged layer is pulled onto a beat, lyric line or the song's start within this many pixels.
 const SNAP_PX = 6;
@@ -19,7 +20,6 @@ export const AUDIO_LAYER_ROW_H = 'h-8 pointer-coarse:h-12';
 export const AUDIO_LAYER_ACCEPT = 'audio/*,.mp3,.wav,.m4a,.ogg,.flac';
 
 const roundMs = (t) => Math.round(t * 1000) / 1000;
-const layerSpanSec = (layer) => (layer.durationSec > 0 ? layer.durationSec : 1);
 
 /** `t` pulled onto the nearest snap point within `tolerance` seconds, or left as is. */
 export function snapLayerStart(t, snapPoints, tolerance) {
@@ -37,63 +37,131 @@ export function snapLayerStart(t, snapPoints, tolerance) {
  * frame with the arrow keys (Shift: a second), and tapped to open its controls
  * (`onSelect(id, toggle)`: a tap toggles them, a drag keeps them open).
  * `onMove(id, startSec)` saves a move; without it the block only selects.
+ *
+ * With `onTrim(id, { startSec, inSec, outSec })` each end of the block is a
+ * handle: dragging the start trims (or restores) the file's opening and keeps
+ * the rest where it sounds, dragging the end trims (or restores) its tail, as
+ * far as the file goes. While a layer is selected or trimmed live, a dashed
+ * outline shows the whole file, so how far an edge can come back out is visible.
  */
-export function TimelineAudioLayerRow({ layer, pxPerSec, durationSec, snapPoints, selected, onSelect, onMove }) {
+export function TimelineAudioLayerRow({ layer, pxPerSec, durationSec, snapPoints, selected, onSelect, onMove, onTrim = null }) {
   const [drag, setDrag] = useState(null);
   const pointer = useRef(null);
-  const startSec = drag ? drag.t : layer.startSec;
-  const width = Math.max(LAYER_MIN_PX, layerSpanSec(layer) * pxPerSec);
+  const fileSec = layer.durationSec > 0 ? layer.durationSec : null;
+  const trim = audioLayerTrim(layer);
+  const view = drag || { startSec: layer.startSec, inSec: trim.inSec, outSec: trim.outSec };
+  const viewEnd = view.outSec ?? fileSec ?? view.inSec + 1;
+  const spanSec = viewEnd - view.inSec;
+  const width = Math.max(LAYER_MIN_PX, spanSec * pxPerSec);
   const maxStart = Math.max(0, durationSec - 0.05);
-  // A saved move arrives as the layer's new start; the dragged position holds until then.
-  useEffect(() => { setDrag((current) => (current?.saving ? null : current)); }, [layer.startSec]);
-  const onPointerDown = (event) => {
+  // A saved move or trim arrives as the layer's new fields; the dragged view holds until then.
+  useEffect(() => { setDrag((current) => (current?.saving ? null : current)); }, [layer.startSec, layer.inSec, layer.outSec]);
+
+  // Where a drag of `d` seconds puts the layer: the whole block (`move`), its start edge (`in`) or its end edge (`out`).
+  const dragTo = (mode, d) => {
+    const tolerance = SNAP_PX / pxPerSec;
+    if (mode === 'move') {
+      const snap = snapLayerStart(Math.min(maxStart, layer.startSec + d), snapPoints, tolerance);
+      return { startSec: snap.t, inSec: trim.inSec, outSec: trim.outSec, snapped: snap.snapped };
+    }
+    const end = trim.outSec ?? fileSec ?? trim.inSec + 1;
+    if (mode === 'in') {
+      // The opening can come back to the file's start, but not before the song's.
+      const low = Math.max(0, trim.inSec - layer.startSec);
+      const high = Math.max(low, end - AUDIO_LAYER_MIN_SPAN_SEC);
+      const clampIn = (v) => Math.min(high, Math.max(low, v));
+      const snap = snapLayerStart(layer.startSec + clampIn(trim.inSec + d) - trim.inSec, snapPoints, tolerance);
+      const inSec = roundMs(clampIn(trim.inSec + snap.t - layer.startSec));
+      return { startSec: roundMs(layer.startSec + inSec - trim.inSec), inSec, outSec: trim.outSec, snapped: snap.snapped };
+    }
+    const clampEnd = (v) => Math.min(fileSec ?? Infinity, Math.max(trim.inSec + AUDIO_LAYER_MIN_SPAN_SEC, v));
+    const snap = snapLayerStart(layer.startSec + clampEnd(end + d) - trim.inSec, snapPoints, tolerance);
+    const outSec = roundMs(clampEnd(trim.inSec + snap.t - layer.startSec));
+    return { startSec: layer.startSec, inSec: trim.inSec, outSec: fileSec != null && outSec >= fileSec - 1e-3 ? null : outSec, snapped: snap.snapped };
+  };
+  const unchanged = (next) => Math.abs(next.startSec - layer.startSec) < 1e-4 && Math.abs(next.inSec - trim.inSec) < 1e-4 && next.outSec === trim.outSec;
+  const save = (mode, next) => {
+    if (mode === 'move') return onMove(layer.id, next.startSec);
+    return onTrim(layer.id, { startSec: next.startSec, inSec: next.inSec || null, outSec: next.outSec });
+  };
+
+  const onPointerDown = (mode) => (event) => {
     if (event.button != null && event.button !== 0) return;
+    event.stopPropagation();
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    pointer.current = { pointerId: event.pointerId, startX: event.clientX, moved: false };
+    pointer.current = { mode, pointerId: event.pointerId, startX: event.clientX, moved: false };
   };
   const onPointerMove = (event) => {
     const p = pointer.current;
-    if (!p || p.pointerId !== event.pointerId || !onMove) return;
+    if (!p || p.pointerId !== event.pointerId || !(p.mode === 'move' ? onMove : onTrim)) return;
     const dx = event.clientX - p.startX;
     if (!p.moved && Math.abs(dx) < DRAG_PX) return;
     p.moved = true;
-    const next = snapLayerStart(Math.min(maxStart, layer.startSec + dx / pxPerSec), snapPoints, SNAP_PX / pxPerSec);
-    setDrag(next);
+    setDrag(dragTo(p.mode, dx / pxPerSec));
   };
   const onPointerUp = (event, cancelled = false) => {
     const p = pointer.current;
     if (!p || p.pointerId !== event.pointerId) return;
     pointer.current = null;
     if (!p.moved) { if (!cancelled) onSelect(layer.id); return; }
-    if (cancelled || !drag || Math.abs(drag.t - layer.startSec) < 1e-4) { setDrag(null); return; }
+    if (cancelled || !drag || unchanged(drag)) { setDrag(null); return; }
     setDrag({ ...drag, saving: true });
     onSelect(layer.id, false);
-    Promise.resolve(onMove(layer.id, drag.t)).catch(() => {}).finally(() => setDrag((current) => (current?.saving ? null : current)));
+    Promise.resolve(save(p.mode, drag)).catch(() => {}).finally(() => setDrag((current) => (current?.saving ? null : current)));
   };
-  const onKeyDown = (event) => {
+  const pointerProps = (mode) => ({
+    onPointerDown: onPointerDown(mode), onPointerMove, onPointerUp, onPointerCancel: (event) => onPointerUp(event, true),
+  });
+  const onKeyDown = (mode) => (event) => {
     const dir = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
     if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(layer.id); return; }
-    if (!dir || !onMove) return;
+    if (!dir || !(mode === 'move' ? onMove : onTrim)) return;
     event.preventDefault();
-    onMove(layer.id, roundMs(Math.min(maxStart, Math.max(0, layer.startSec + dir * (event.shiftKey ? 1 : 1 / 24)))));
+    const step = dir * (event.shiftKey ? 1 : 1 / 24);
+    if (mode === 'move') { onMove(layer.id, roundMs(Math.min(maxStart, Math.max(0, layer.startSec + step)))); return; }
+    // A nudge moves the edge by the step exactly, not onto a snap point.
+    const next = dragTo(mode, step);
+    if (!unchanged(next)) save(mode, next);
   };
+
   const name = layer.label || 'Audio';
+  const left = view.startSec * pxPerSec;
+  const trimming = drag && !drag.saving && (drag.inSec !== trim.inSec || drag.outSec !== trim.outSec);
+  const handleCls = 'absolute inset-y-1 z-20 w-2 cursor-ew-resize touch-none rounded-sm bg-port-accent/70 opacity-70 hover:opacity-100 focus:outline-none focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-port-accent pointer-coarse:w-4';
   return (
-    <div role="slider" tabIndex={0} aria-orientation="horizontal" data-layer-id={layer.id}
-      aria-label={`Audio layer ${name}${layer.muted ? ' (muted)' : ''}`}
-      aria-valuemin={0} aria-valuemax={roundMs(maxStart)} aria-valuenow={roundMs(startSec)} aria-valuetext={formatTimecode(startSec)}
-      title={`${name} · starts ${formatTimecode(startSec)} · ${layerSpanSec(layer).toFixed(2)}s${onMove ? ' · drag to move' : ''}`}
-      onPointerDown={onPointerDown} onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp} onPointerCancel={(event) => onPointerUp(event, true)} onKeyDown={onKeyDown}
-      className={`absolute inset-y-1 flex items-center gap-1 overflow-hidden rounded-sm border px-1 text-[10px] leading-4 touch-none select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent ${onMove ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} ${drag?.snapped ? 'border-port-success' : selected ? 'z-10 border-port-accent ring-2 ring-port-accent' : 'border-port-accent/60'} ${layer.muted ? 'bg-port-border/40 text-port-text-muted opacity-60' : 'bg-port-accent/20 text-port-text'}`}
-      style={{ left: startSec * pxPerSec, width }}>
-      {width >= LABEL_MIN_PX && (
+    <>
+      {fileSec != null && (selected || trimming) && (
+        <div aria-hidden="true" data-testid={`audio-layer-file-${layer.id}`}
+          className="pointer-events-none absolute inset-y-1 rounded-sm border border-dashed border-port-accent/50"
+          style={{ left: (view.startSec - view.inSec) * pxPerSec, width: fileSec * pxPerSec }} />
+      )}
+      <div role="slider" tabIndex={0} aria-orientation="horizontal" data-layer-id={layer.id}
+        aria-label={`Audio layer ${name}${layer.muted ? ' (muted)' : ''}`}
+        aria-valuemin={0} aria-valuemax={roundMs(maxStart)} aria-valuenow={roundMs(view.startSec)} aria-valuetext={formatTimecode(view.startSec)}
+        title={`${name} · starts ${formatTimecode(view.startSec)} · ${spanSec.toFixed(2)}s${onMove ? ' · drag to move' : ''}${onTrim ? ', drag an end to trim' : ''}`}
+        {...pointerProps('move')} onKeyDown={onKeyDown('move')}
+        className={`absolute inset-y-1 flex items-center gap-1 overflow-hidden rounded-sm border px-1 text-[10px] leading-4 touch-none select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-port-accent ${onMove ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'} ${drag?.snapped ? 'border-port-success' : selected ? 'z-10 border-port-accent ring-2 ring-port-accent' : 'border-port-accent/60'} ${layer.muted ? 'bg-port-border/40 text-port-text-muted opacity-60' : 'bg-port-accent/20 text-port-text'}`}
+        style={{ left, width }}>
+        {width >= LABEL_MIN_PX && (
+          <>
+            {layer.muted ? <VolumeX size={11} className="shrink-0" aria-hidden="true" /> : <AudioLines size={11} className="shrink-0" aria-hidden="true" />}
+            <span className="truncate">{name}</span>
+          </>
+        )}
+      </div>
+      {onTrim && (
         <>
-          {layer.muted ? <VolumeX size={11} className="shrink-0" aria-hidden="true" /> : <AudioLines size={11} className="shrink-0" aria-hidden="true" />}
-          <span className="truncate">{name}</span>
+          <div role="slider" tabIndex={0} aria-orientation="horizontal" aria-label={`Trim the start of ${name}`}
+            aria-valuemin={0} aria-valuemax={roundMs(viewEnd - AUDIO_LAYER_MIN_SPAN_SEC)} aria-valuenow={roundMs(view.inSec)}
+            aria-valuetext={`${view.inSec.toFixed(2)}s into the file`} title="Drag to trim the start"
+            {...pointerProps('in')} onKeyDown={onKeyDown('in')} className={handleCls} style={{ left }} />
+          <div role="slider" tabIndex={0} aria-orientation="horizontal" aria-label={`Trim the end of ${name}`}
+            aria-valuemin={roundMs(view.inSec + AUDIO_LAYER_MIN_SPAN_SEC)} aria-valuemax={fileSec != null ? roundMs(fileSec) : undefined} aria-valuenow={roundMs(viewEnd)}
+            aria-valuetext={view.outSec == null ? 'the end of the file' : `${viewEnd.toFixed(2)}s into the file`} title="Drag to trim the end"
+            {...pointerProps('out')} onKeyDown={onKeyDown('out')} className={`${handleCls} -translate-x-full`} style={{ left: left + width }} />
         </>
       )}
-    </div>
+    </>
   );
 }
 
@@ -102,7 +170,8 @@ const buttonCls = 'flex min-h-[44px] items-center gap-1 rounded border border-po
 
 /**
  * The selected audio layer's controls: its name, where it starts, its level
- * (0–200% of the file), mute, move it to the playhead, and remove it. Each
+ * (0–200% of the file), mute, move it to the playhead, undo a trim (Full
+ * length), and remove it. Each
  * change saves through `onChange(patch)`; a slider saves once let go.
  */
 export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove, onClose }) {
@@ -114,6 +183,8 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove
   useEffect(() => { setLabel(layer.label); }, [layer.label]);
   useEffect(() => { setStart(String(layer.startSec)); }, [layer.startSec]);
   const id = `mv-audio-layer-${layer.id}`;
+  const trim = audioLayerTrim(layer);
+  const trimmed = trim.inSec > 0 || trim.outSec != null;
   const commitVolume = () => { if (volume !== layer.volume) onChange({ volume }); };
   const commitLabel = () => {
     const next = label.trim();
@@ -152,6 +223,13 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove
         title="Start this layer where the playhead is">
         <Crosshair size={13} aria-hidden="true" /> Move to playhead
       </button>
+      {trimmed && (
+        // The opening comes back before the start, so what was heard stays where it was.
+        <button type="button" className={buttonCls} title="Play the whole file again"
+          onClick={() => onChange({ inSec: null, outSec: null, startSec: roundMs(Math.max(0, layer.startSec - trim.inSec)) })}>
+          <AudioLines size={13} aria-hidden="true" /> Full length
+        </button>
+      )}
       {confirmRemove ? (
         <span className="flex items-center gap-1">
           <button type="button" className={`${buttonCls} border-port-error text-port-error`} onClick={onRemove}>

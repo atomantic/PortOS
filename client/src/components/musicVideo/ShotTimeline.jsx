@@ -388,7 +388,8 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
             <div key={layer.id} role="group" aria-label={`Audio layer: ${layer.label || 'Audio'}`} className={`${ROW_CLS} ${AUDIO_LAYER_ROW_H}`}>
               <TimelineAudioLayerRow layer={layer} pxPerSec={pxPerSec} durationSec={durationSec} snapPoints={snapPoints}
                 selected={layer.id === audioLayerId} onSelect={(id, toggle = true) => setAudioLayerId((current) => (toggle && current === id ? null : id))}
-                onMove={onEditAudioLayers ? (id, startSec) => editLayer(id, { startSec }) : null} />
+                onMove={onEditAudioLayers ? (id, startSec) => editLayer(id, { startSec }) : null}
+                onTrim={onEditAudioLayers ? (id, patch) => editLayer(id, patch) : null} />
             </div>
           ))}
           {clipSoundRow.length > 0 && (
