@@ -12,14 +12,11 @@
  * Tailscale/cert state. Shared snapshot readers keep observer and HTTP failure
  * semantics identical; timestamps alone never trigger an invalidation.
  */
+import { createDemandObserver, createJsonSignature } from '../lib/demandObserver.js';
 import { cancelPendingReadiness, noteReadinessChanged, readinessSubscribers as subscribers } from './readinessSignal.js';
 
 // Writers import the leaf directly; these re-exports keep the observer's API whole.
 
-const previous = new Map();
-let observerTimer = null;
-let observing = false;
-let generation = 0;
 let stopWatchers = null;
 
 const READERS = {
@@ -30,56 +27,32 @@ export const READINESS_OBSERVE_MS = 20_000;
 
 // Clock fields must not turn an unchanged observer sample into an invalidation.
 // Resource usage is real telemetry and remains part of health change detection.
-function signature(snapshot) {
-  return JSON.stringify(snapshot, (key, value) =>
-    ['timestamp', 'checkedAt', 'responseTime', 'uptime', 'uptimeFormatted'].includes(key) ? undefined : value);
-}
+const domainSignature = createJsonSignature([
+  'timestamp', 'checkedAt', 'responseTime', 'uptime', 'uptimeFormatted',
+]);
 
-async function observe() {
-  if (observing || !subscribers.size) return;
-  observing = true;
-  const started = generation;
-  try {
-    await Promise.all(Object.entries(READERS).map(async ([domain, read]) => {
+const observer = createDemandObserver({
+  intervalMs: READINESS_OBSERVE_MS,
+  subscribers,
+  probe: async () => Object.fromEntries(await Promise.all(
+    Object.entries(READERS).map(async ([domain, read]) => [
+      domain,
       // Failure is a distinct state, never an empty or healthy snapshot.
-      const value = await read().then(signature, () => 'probe-unavailable');
-      if (started !== generation || !subscribers.size) return;
-      if (previous.has(domain) && previous.get(domain) !== value) noteReadinessChanged(domain);
-      previous.set(domain, value);
-    }));
-  } finally {
-    observing = false;
-    // A new subscriber may have arrived while an old generation was draining.
-    if (subscribers.size && !observerTimer) scheduleObservation();
-  }
-}
-
-function scheduleObservation() {
-  observerTimer = setTimeout(() => {
-    observerTimer = null;
-    observe().catch(err => console.error(`❌ Readiness observation failed: ${err.message}`));
-  }, READINESS_OBSERVE_MS);
-  observerTimer.unref?.();
-}
-
-function stopObservation() {
-  generation += 1;
-  clearTimeout(observerTimer);
-  observerTimer = null;
-  cancelPendingReadiness();
-  previous.clear();
-}
+      await read().then(domainSignature, () => 'probe-unavailable'),
+    ]),
+  )),
+  signature: createJsonSignature([]),
+  onChange({ value, previousValue }) {
+    for (const domain of Object.keys(READERS)) {
+      if (previousValue && previousValue[domain] !== value[domain]) noteReadinessChanged(domain);
+    }
+  },
+  onStop: cancelPendingReadiness,
+});
 
 export function registerReadinessSocket(socket) {
-  const release = () => {
-    subscribers.delete(socket);
-    if (!subscribers.size) stopObservation();
-  };
-  socket.on('readiness:subscribe', () => {
-    const first = subscribers.size === 0;
-    subscribers.add(socket);
-    if (first) observe().catch(err => console.error(`❌ Readiness observation failed: ${err.message}`));
-  });
+  const release = () => observer.unsubscribe(socket);
+  socket.on('readiness:subscribe', () => observer.subscribe(socket, { fresh: true }));
   socket.on('readiness:unsubscribe', release);
   socket.on('disconnect', release);
 }
@@ -115,8 +88,7 @@ export async function armReadinessWatchers() {
 }
 
 export function __resetReadinessForTests() {
-  subscribers.clear();
-  stopObservation();
+  observer.reset();
   stopWatchers?.();
   stopWatchers = null;
 }
