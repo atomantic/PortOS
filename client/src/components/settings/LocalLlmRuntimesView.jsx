@@ -18,6 +18,7 @@ import {
   cancelMtplxModelPull,
   removeMtplxModel,
   saveSplashContextWindow,
+  saveSplashModel,
   downloadSlotstreamModel,
   cancelSlotstreamModelDownload,
   removeSlotstreamModel,
@@ -231,6 +232,15 @@ export default function LocalLlmRuntimesView({ view } = {}) {
       return result;
     },
     'Saved Splash context for its next start',
+  );
+  const updateSplashModel = (model) => runAction(
+    'runtime-model-splash',
+    async () => {
+      const result = await saveSplashModel(model);
+      mergeRuntimeStatus('splash', result);
+      return result;
+    },
+    'Saved Splash model for its next start',
   );
 
   // === Unified runtime-server controls ======================================
@@ -537,6 +547,7 @@ export default function LocalLlmRuntimesView({ view } = {}) {
           onRefresh={() => loadRuntime(selectedRuntime)}
           onAction={runtimeAction}
           onSaveContext={updateSplashContext}
+          onSaveModel={updateSplashModel}
         />
       )}
 

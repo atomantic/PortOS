@@ -98,7 +98,7 @@ function bundleRow(status, action) {
     onInstall: canChangeInstall && !status.installed ? action('install') : null,
     onRepair: canChangeInstall && status.repairRecommended && !updateAvailable ? action('repair') : null,
     onUpgrade: canChangeInstall && updateAvailable ? action('upgrade') : null,
-    onStart: idle && status.installed && !occupied && status.canStart !== false ? action('start') : null,
+    onStart: idle && status.installed && !occupied && status.canStart !== false && status.selectedModelPrepared !== false ? action('start') : null,
     onUninstall: idle && !occupied && status.canUninstall ? action('uninstall') : null,
     onStop: idle && status.managed === true && occupied ? action('stop') : null,
   };
@@ -259,7 +259,7 @@ export const LOCAL_RUNTIME_DESCRIPTORS = {
     copy: {
       uninstallDetail: 'Removes the PortOS-managed Splash runtime files. Downloaded models and provider presets are kept for reinstall. Existing providers for this server will not work until a server is available again.',
       requirement: 'Requires macOS 26.4 or later and an Apple M3 or newer.',
-      download: 'First setup downloads about 17 GB for Inkling 2 Mini and its DFlash drafter. Leave additional room for the prepared cache.',
+      download: 'Downloads the Splash runtime (about 120 MB) and the model chosen above with its DFlash drafter. Other prepared models keep their cache. Leave additional room for the prepared cache.',
       provider: 'When it is ready, enable an existing Splash preset under AI Providers.',
     },
     toRow: bundleRow,

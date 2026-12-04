@@ -572,7 +572,8 @@
       "apiKey": "",
       "splashBacked": true,
       "models": [
-        "inkling2-mini"
+        "inkling2-mini",
+        "qwen4-35b-a3b"
       ],
       "defaultModel": "inkling2-mini",
       "timeout": 900000,
@@ -593,7 +594,8 @@
       "apiKey": "",
       "splashBacked": true,
       "models": [
-        "inkling2-mini"
+        "inkling2-mini",
+        "qwen4-35b-a3b"
       ],
       "defaultModel": "inkling2-mini",
       "timeout": 900000,
@@ -659,7 +661,8 @@
       "endpoint": "http://127.0.0.1:8001/v1",
       "splashBacked": true,
       "models": [
-        "inkling2-mini"
+        "inkling2-mini",
+        "qwen4-35b-a3b"
       ],
       "defaultModel": "inkling2-mini",
       "timeout": 900000,
@@ -1311,7 +1314,8 @@
       "apiKey": "",
       "splashBacked": true,
       "models": [
-        "inkling2-mini"
+        "inkling2-mini",
+        "qwen4-35b-a3b"
       ],
       "defaultModel": "inkling2-mini",
       "timeout": 600000,

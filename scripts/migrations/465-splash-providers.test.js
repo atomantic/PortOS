@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import migration from './465-splash-providers.js';
 import equalizeCliTimeouts from './475-equalize-cli-provider-timeouts.js';
+import offerSplashQwen4 from './481-offer-splash-qwen4.js';
 
 it('seeds disabled Splash routes exactly like a fresh install without replacing the active or customized routes', async () => {
   const rootDir = await mkdtemp(join(tmpdir(), 'portos-splash-migration-'));
@@ -17,6 +18,8 @@ it('seeds disabled Splash routes exactly like a fresh install without replacing 
     // 465 remains a frozen historical seed; existing installs then receive the
     // current CLI/TUI timeout through migration 475.
     await equalizeCliTimeouts.up({ rootDir });
+    // Migration 481 then offers the Qwen4 served id on the Splash presets.
+    await offerSplashQwen4.up({ rootDir });
     const data = JSON.parse(await readFile(providerPath, 'utf8'));
     const { providers: seed } = JSON.parse(await readFile(new URL('../../data.reference/providers.json', import.meta.url), 'utf8'));
     expect(data).toMatchObject({

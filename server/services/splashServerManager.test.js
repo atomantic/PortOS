@@ -50,7 +50,7 @@ vi.mock('./splashManagedRuntime.js', async (original) => ({
   probeSplashEndpoint: mocks.probe,
 }));
 
-import { getSplashManagedState, installSplashRuntime, saveSplashContextWindow, SPLASH_APP, startSplashServer, stopSplashServer, uninstallSplashRuntime } from './splashServerManager.js';
+import { getSplashManagedState, installSplashRuntime, saveSplashContextWindow, saveSplashModel, SPLASH_APP, startSplashServer, stopSplashServer, uninstallSplashRuntime } from './splashServerManager.js';
 import { SPLASH_VERSION, splashRoot } from './splashManagedRuntime.js';
 import { getSplashRuntimeStatus } from './splashRuntimeStatus.js';
 
@@ -157,8 +157,8 @@ it('installs the verified bundle and checkpoint, starts only from cache, and sto
   const progress = vi.fn();
   await expect(installSplashRuntime({ onProgress: progress })).resolves.toMatchObject({ success: true });
   expect(mocks.download).toHaveBeenCalledWith(expect.objectContaining({
-    url: expect.stringMatching(/^https:\/\/github\.com\/incoai\/splash\/releases\/download\/1\.7\.2\//),
-    expectedSha256: '40a1e6d585ed8f51b2f2e17c331e7d9533a1b666e1e6e418ddd623bdd3a29e2b',
+    url: expect.stringMatching(/^https:\/\/github\.com\/incoai\/splash\/releases\/download\/1\.7\.6\//),
+    expectedSha256: 'c46573ebf623a2a7e54c9a1a8b676783bdca6a9ff013a47cf26743f75ef93765',
   }));
   expect(progress.mock.calls.flat()).toContain('Downloading Inkling 2 Mini drafter: 50%');
   expect(progress.mock.calls.flat().join('\n')).not.toContain('unexpected URL');
@@ -287,13 +287,18 @@ it('keeps install/update mutually exclusive with another install or start, even 
 
 it('refuses an install the volume cannot hold before downloading, counting model bytes already cached', async () => {
   const home = join(splashRoot(), 'home');
-  await mkdir(home, { recursive: true });
-  await writeFile(join(home, 'cached-blob'), 'x'.repeat(8192));
+  const hub = join(home, '.cache', 'huggingface', 'hub');
+  await mkdir(join(hub, 'models--unsloth--Inkling-2-Mini-GGUF'), { recursive: true });
+  await mkdir(join(hub, 'models--unsloth--Qwen4-35B-A3B-GGUF'), { recursive: true });
+  await writeFile(join(hub, 'models--unsloth--Inkling-2-Mini-GGUF', 'cached-blob'), 'x'.repeat(8192));
+  await writeFile(join(hub, 'models--unsloth--Qwen4-35B-A3B-GGUF', 'other-model-blob'), 'x'.repeat(65536));
   mocks.preflight.mockResolvedValue({ verdict: 'insufficient', freeBytes: 1 });
   await expect(installSplashRuntime()).rejects.toMatchObject({ code: 'DISK_INSUFFICIENT' });
   const { destPath, expectedBytes } = mocks.preflight.mock.calls[0][0];
   expect(destPath).toBe(home);
+  // Only this model's cache counts: another prepared model's bytes stay on disk.
   expect(expectedBytes).toBeLessThan(17e9);
+  expect(expectedBytes).toBeGreaterThan(17e9 - 65536);
   expect(mocks.download).not.toHaveBeenCalled();
   expect(mocks.command).not.toHaveBeenCalled();
 });
@@ -343,4 +348,48 @@ it('uninstalls a stopped Splash release but keeps the private model cache and se
   expect(await readFile(cacheFile, 'utf8')).toBe('weights');
   expect(mocks.settings).toEqual(settings);
   expect(mocks.pm2Command).not.toHaveBeenCalled();
+});
+
+it('prepares a chosen reviewed model beside the cached default, serves it on Start and refuses unlisted or unprepared models', async () => {
+  await installSplashRuntime();
+  await expect(getSplashManagedState()).resolves.toMatchObject({
+    selectedModel: 'inkling2-mini', preparedModels: ['inkling2-mini'], selectedModelPrepared: true,
+  });
+  await expect(saveSplashModel('example/unlisted-model')).rejects.toMatchObject({ code: 'SPLASH_INVALID_MODEL' });
+  expect(mocks.settings.localLlm.splash?.model).toBeUndefined();
+
+  await expect(saveSplashModel('qwen4-35b-a3b')).resolves.toMatchObject({
+    selectedModel: 'qwen4-35b-a3b', preparedModels: ['inkling2-mini'], selectedModelPrepared: false,
+  });
+  await expect(startSplashServer()).rejects.toMatchObject({ code: 'SPLASH_MODEL_NOT_PREPARED' });
+  expect(mocks.pm2Command).not.toHaveBeenCalled();
+
+  mocks.command.mockClear();
+  mocks.download.mockClear();
+  await expect(installSplashRuntime()).resolves.toMatchObject({ message: expect.stringContaining('Qwen4-35B-A3B') });
+  expect(mocks.download).not.toHaveBeenCalled();
+  const prepare = mocks.command.mock.calls.find(([, args]) => args.includes('prepare'))[1];
+  expect(prepare).toEqual(expect.arrayContaining([
+    '--model', 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M', '--revision', '85a51187d937d87d799be9a10fa30732ee31432c',
+  ]));
+  expect(prepare).not.toContain('remove');
+  await expect(getSplashManagedState()).resolves.toMatchObject({
+    preparedModels: ['inkling2-mini', 'qwen4-35b-a3b'], selectedModelPrepared: true,
+  });
+
+  mocks.probe.mockResolvedValue({ state: 'external', model: 'qwen4-35b-a3b' });
+  await expect(startSplashServer()).resolves.toMatchObject({ message: 'Splash is ready with Qwen4-35B-A3B.' });
+  const launch = mocks.pm2Command.mock.calls[0][0];
+  expect(launch[launch.indexOf('--served-model-name') + 1]).toBe('qwen4-35b-a3b');
+  expect(launch[launch.indexOf('--model') + 1]).toBe('unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M');
+  await expect(saveSplashModel('inkling2-mini')).rejects.toThrow('Stop Splash before choosing another model');
+});
+
+it('keeps the default model prepared for a release installed before PortOS recorded prepared models', async () => {
+  const old = '1.7.2';
+  await stageFakeRelease(join(splashRoot(), `runtime-${old}`));
+  await writeFile(join(splashRoot(), 'active-version'), old);
+  await expect(getSplashManagedState()).resolves.toMatchObject({
+    version: old, updateAvailable: true, preparedModels: ['inkling2-mini'], selectedModelPrepared: true,
+  });
 });

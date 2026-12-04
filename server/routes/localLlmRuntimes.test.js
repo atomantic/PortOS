@@ -66,6 +66,7 @@ vi.mock('../services/splashRuntimeStatus.js', () => ({ getSplashRuntimeStatus: v
 vi.mock('../services/splashServerManager.js', () => ({
   installSplashRuntime: vi.fn(),
   saveSplashContextWindow: vi.fn(),
+  saveSplashModel: vi.fn(),
   startSplashServer: vi.fn(),
   stopSplashServer: vi.fn(),
   uninstallSplashRuntime: vi.fn(),
@@ -760,6 +761,21 @@ it('validates and saves the Splash context only while the runtime is idle', asyn
   expect(response.status).toBe(200);
   expect(response.body).toEqual(result);
   expect(splash.saveSplashContextWindow).toHaveBeenCalledExactlyOnceWith(contextWindow);
+});
+
+it('saves only a reviewed Splash model choice', async () => {
+  const { put } = makeApp();
+  const save = (model) => put('splash/model', { model });
+  expect((await save('example/unlisted-model')).status).toBe(400);
+  expect((await put('splash/model', { model: 'qwen4-35b-a3b', extra: true })).status).toBe(400);
+  expect(splash.saveSplashModel).not.toHaveBeenCalled();
+
+  const result = { selectedModel: 'qwen4-35b-a3b', preparedModels: ['inkling2-mini'], selectedModelPrepared: false };
+  splash.saveSplashModel.mockResolvedValue(result);
+  const response = await save('qwen4-35b-a3b');
+  expect(response.status).toBe(200);
+  expect(response.body).toEqual(result);
+  expect(splash.saveSplashModel).toHaveBeenCalledExactlyOnceWith('qwen4-35b-a3b');
 });
 
 it('save-startup excludes every on-demand runtime from the boot dump', async () => {

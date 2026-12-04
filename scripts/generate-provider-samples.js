@@ -62,7 +62,7 @@ import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { materializeRoute } from '../server/lib/provider/providerRouteRecipes.js';
 import { LOCAL_RUNTIME_MARKER_KEYS } from '../server/lib/aiToolkit/internal/localRuntimeMarkers.js';
 import { MKSERVE_MODEL, MKSERVE_ORIGIN } from '../server/lib/mkserveRuntime.js';
-import { SPLASH_MODEL, SPLASH_ORIGIN } from '../server/lib/splashRuntime.js';
+import { SPLASH_MODEL, SPLASH_MODELS, SPLASH_ORIGIN } from '../server/lib/splashRuntime.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(HERE, '..');
@@ -75,7 +75,7 @@ const SPLASH_SEED = {
     definitionId: 'splash',
     transports: { openai: { baseUrl: `${SPLASH_ORIGIN}/v1` }, anthropic: { baseUrl: SPLASH_ORIGIN } },
   },
-  overrides: { enabled: false, models: [SPLASH_MODEL], defaultModel: SPLASH_MODEL, timeout: 600000 },
+  overrides: { enabled: false, models: SPLASH_MODELS.map(({ id }) => id), defaultModel: SPLASH_MODEL, timeout: 600000 },
 };
 
 const MKSERVE_SEED = {

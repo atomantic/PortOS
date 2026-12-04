@@ -8,7 +8,7 @@ import { recipeIds } from './setupRecipes.js';
 import { z } from './schema/index.js';
 import { HHMM_STRICT_RE } from './timezone.js';
 import { deepMerge, isPlainObject, POLLUTING_KEYS } from './objects.js';
-import { isSplashContextWindow } from './splashRuntime.js';
+import { isSplashContextWindow, splashModelById } from './splashRuntime.js';
 import {
   AUTO_UPDATE_CHANNELS, AUTO_UPDATE_MIN_INTERVAL_HOURS_MIN, AUTO_UPDATE_MIN_INTERVAL_HOURS_MAX,
   cloudModelIdString, GOOGLE_CREDENTIAL_MAX_LENGTH
@@ -375,6 +375,7 @@ const llamaSavedLaunchSchema = z.object({
 export const localLlmSettingsSchema = z.object({
   splash: z.object({
     contextWindow: z.number().refine(isSplashContextWindow).optional(),
+    model: z.string().refine((id) => splashModelById(id) !== null).optional(),
     apiPresetOffered: z.boolean().optional(),
   }).strict().optional(),
   ollama: z.object({ disabled: z.boolean().optional() }).strict().optional(),

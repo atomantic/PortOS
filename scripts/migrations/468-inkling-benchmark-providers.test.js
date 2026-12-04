@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import migration from './468-inkling-benchmark-providers.js';
 import equalizeCliTimeouts from './475-equalize-cli-provider-timeouts.js';
+import offerSplashQwen4 from './481-offer-splash-qwen4.js';
 
 it('adds each missing Inkling preset with fresh-install defaults and preserves a customized preset', async () => {
   const rootDir = await mkdtemp(join(tmpdir(), 'portos-inkling-providers-'));
@@ -18,6 +19,8 @@ it('adds each missing Inkling preset with fresh-install defaults and preserves a
     // Keep 468's historical preset literals unchanged; current CLI/TUI
     // defaults are applied by the later upgrade migration.
     await equalizeCliTimeouts.up({ rootDir });
+    // Migration 481 then offers the Qwen4 served id on the Splash presets.
+    await offerSplashQwen4.up({ rootDir });
     const data = JSON.parse(await readFile(path, 'utf8'));
     expect(data.activeProvider).toBe('ollama');
     for (const id of ids) {
