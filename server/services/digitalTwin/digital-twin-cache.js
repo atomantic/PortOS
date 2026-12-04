@@ -5,7 +5,6 @@ export const metaMutex = createMutex();
 
 export const cache = {
   meta: { data: null, timestamp: 0 },
-  documents: { data: null, timestamp: 0 },
   tests: { data: null, timestamp: 0 },
   valuesTests: { data: null, timestamp: 0 },
   adversarialTests: { data: null, timestamp: 0 },

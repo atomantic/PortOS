@@ -1,5 +1,4 @@
 import { readFile, stat } from 'fs/promises';
-import { existsSync } from 'fs';
 import { join } from 'path';
 import { DIGITAL_TWIN_DIR } from './digital-twin-helpers.js';
 import { docContentCache } from './digital-twin-cache.js';
@@ -15,14 +14,33 @@ import { getPrivacyTwinContext } from '../privacy/privacyTwinContext.js';
 // change, so cache their contents keyed by path + mtime and only re-read when
 // the file actually changes on disk. A cheap fs.stat gates the expensive read.
 
-async function readTwinDoc(filePath) {
+/**
+ * Read a digital twin markdown document with mtime-keyed caching.
+ * Stores `{ mtimeMs, content, sha256 }` in `docContentCache` so repeated reads
+ * and operator-attestation checks avoid redundant disk I/O and hashing.
+ * Returns `{ mtimeMs, content, sha256 }` or `null` on ENOENT.
+ */
+export async function readTwinDoc(filePath) {
   const cache = docContentCache;
-  const { mtimeMs } = await stat(filePath);
+  let mtimeMs;
+  try {
+    ({ mtimeMs } = await stat(filePath));
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  }
   const cached = cache.get(filePath);
-  if (cached && cached.mtimeMs === mtimeMs) return cached.content;
-  const content = await readFile(filePath, 'utf-8');
-  cache.set(filePath, { mtimeMs, content });
-  return content;
+  if (cached && typeof mtimeMs === 'number' && cached.mtimeMs === mtimeMs) return cached;
+  let content;
+  try {
+    content = await readFile(filePath, 'utf-8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  }
+  const entry = { mtimeMs, content, sha256: sha256Text(content) };
+  if (typeof mtimeMs === 'number') cache.set(filePath, entry);
+  return entry;
 }
 
 /**
@@ -159,12 +177,16 @@ export async function getDigitalTwinContextWithDocs(options = {}) {
     }
   }
 
-  for (const doc of docs) {
-    const filePath = join(DIGITAL_TWIN_DIR, doc.filename);
-    if (!existsSync(filePath)) continue;
+  const docEntries = await Promise.all(
+    docs.map(doc => readTwinDoc(join(DIGITAL_TWIN_DIR, doc.filename)))
+  );
 
-    const content = await readTwinDoc(filePath);
+  for (let i = 0; i < docs.length; i++) {
+    const entry = docEntries[i];
+    if (!entry) continue;
+    const { content, sha256 } = entry;
     if (!content.trim()) continue;
+    const doc = docs[i];
     const separator = '\n\n---\n\n';
     const remaining = maxChars - usedChars;
     const truncated = content.length + separator.length > remaining;
@@ -172,7 +194,7 @@ export async function getDigitalTwinContextWithDocs(options = {}) {
 
     const suffix = '\n\n[Truncated due to token limit]\n';
     const block = truncated ? content.slice(0, remaining - suffix.length) + suffix : content + separator;
-    if (doc.operatorContentSha && doc.operatorContentSha === sha256Text(content)) operatorContext += block;
+    if (doc.operatorContentSha && doc.operatorContentSha === sha256) operatorContext += block;
     else reference += block;
     documentsUsed.push(doc.filename);
     usedChars += block.length;

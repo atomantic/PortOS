@@ -1,5 +1,3 @@
-import { readFile } from 'fs/promises';
-import { existsSync } from 'fs';
 import { join } from 'path';
 import { getStories } from '../autobiography.js';
 import { getGenomeSummary } from '../genome.js';
@@ -11,6 +9,7 @@ import { getAllAccounts as getAllSocialAccounts } from '../socialAccounts.js';
 import { DIGITAL_TWIN_DIR, now } from './digital-twin-helpers.js';
 import { loadMeta } from './digital-twin-meta.js';
 import { getTraits } from './digital-twin-analysis.js';
+import { readTwinDoc } from './digital-twin-context.js';
 import { estimateTokens } from '../../lib/contextBudget.js';
 import { getUserTimezone } from '../userTimezone.js';
 
@@ -48,10 +47,8 @@ export async function exportDigitalTwin(format, documentIds = null, includeDisab
   // every doc is needed regardless, so there is no reason to serialize the reads.
   const documentsWithContent = (await Promise.all(
     docs.map(async doc => {
-      const filePath = join(DIGITAL_TWIN_DIR, doc.filename);
-      if (!existsSync(filePath)) return null;
-      const content = await readFile(filePath, 'utf-8');
-      return { ...doc, content };
+      const entry = await readTwinDoc(join(DIGITAL_TWIN_DIR, doc.filename));
+      return entry ? { ...doc, content: entry.content } : null;
     })
   )).filter(Boolean);
 
