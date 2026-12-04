@@ -18,4 +18,3 @@ export default function BeeperAvatar({ name, size = 40 }) {
     </div>
   );
 }
-

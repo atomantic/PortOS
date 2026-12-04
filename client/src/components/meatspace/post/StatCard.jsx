@@ -10,4 +10,3 @@ export default function StatCard({ label, value, suffix, valueClass = 'text-whit
     </div>
   );
 }
-
