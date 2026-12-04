@@ -82,11 +82,24 @@ describe('CoS template routes', () => {
     expect(await userTemplates()).toEqual(before);
   });
 
-  it('answers 400 when updating or deleting an unknown template and when deleting a built-in', async () => {
-    expect((await api('put', '/user-missing', { name: 'Fail' })).status).toBe(400);
-    expect((await api('delete', '/user-missing')).status).toBe(400);
+  it('answers 404 when updating or deleting an unknown template and 403 when updating or deleting a built-in', async () => {
+    const missingPut = await api('put', '/user-missing', { name: 'Fail' });
+    expect(missingPut.status).toBe(404);
+    expect(missingPut.body.code).toBe('NOT_FOUND');
+
+    const missingDelete = await api('delete', '/user-missing');
+    expect(missingDelete.status).toBe(404);
+    expect(missingDelete.body.code).toBe('NOT_FOUND');
+
     const builtin = (await listed()).find((t) => t.isBuiltin);
-    expect((await api('delete', `/${builtin.id}`)).status).toBe(400);
+    const builtinPut = await api('put', `/${builtin.id}`, { name: 'Mutated' });
+    expect(builtinPut.status).toBe(403);
+    expect(builtinPut.body.code).toBe('BUILTIN_IMMUTABLE');
+
+    const builtinDelete = await api('delete', `/${builtin.id}`);
+    expect(builtinDelete.status).toBe(403);
+    expect(builtinDelete.body.code).toBe('BUILTIN_IMMUTABLE');
+
     expect((await listed()).map((t) => t.id)).toContain(builtin.id);
   });
 });

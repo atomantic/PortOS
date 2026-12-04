@@ -202,7 +202,7 @@ router.get('/tasks', asyncHandler(async (req, res) => {
     };
     return res.json({ user: queueSource(tasks.user), cos: queueSource(projectImprovementQueuePauses(tasks.cos)) });
   }
-  if (!isPaginationRequested(req.query)) {
+  if (!isPaginationRequested(query)) {
     if (query.view === 'full') {
       const [allTasks, agents] = await Promise.all([getAllTasks(), agentsPromise]);
       return res.json(settleView(allTasks, runningAgentsByTaskId(agents)));
@@ -214,7 +214,7 @@ router.get('/tasks', asyncHandler(async (req, res) => {
     const [view, agents] = await Promise.all([getTaskView({ kind: 'bare' }), agentsPromise]);
     return res.json(settleView(view, runningAgentsByTaskId(agents)));
   }
-  const { limit, offset } = parsePagination(req.query, { defaultLimit: 50, maxLimit: 500 });
+  const { limit, offset } = parsePagination(query, { defaultLimit: 50, maxLimit: 500 });
   const [view, agents] = await Promise.all([getTaskView({ kind: 'window', offset, limit }), agentsPromise]);
   const runningAgents = runningAgentsByTaskId(agents);
   const { totals } = view;
@@ -590,7 +590,10 @@ router.post('/tasks/:id/approve', asyncHandler(async (req, res) => {
 
   const result = await approveTask(id);
   if (result?.error) {
-    throw new ServerError(result.error, { status: 400, code: 'BAD_REQUEST' });
+    const status = result.code === 'NOT_FOUND' ? 404
+      : result.code === 'APPROVAL_NOT_REQUIRED' ? 409
+      : 400;
+    throw new ServerError(result.error, { status, code: result.code || 'BAD_REQUEST' });
   }
 
   await recordCommittedTaskAction({

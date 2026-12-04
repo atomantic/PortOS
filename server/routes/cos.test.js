@@ -508,12 +508,22 @@ describe('CoS Routes', () => {
       expect(approveTask).toHaveBeenCalledWith('sys-001');
     });
 
-    it('should return 400 if task does not require approval', async () => {
-      approveTask.mockResolvedValue({ error: 'Task does not require approval' });
+    it('should return 404 if task is not found', async () => {
+      approveTask.mockResolvedValue({ error: 'Task not found', code: 'NOT_FOUND' });
+
+      const response = await request(app).post('/api/cos/tasks/missing-001/approve');
+
+      expect(response.status).toBe(404);
+      expect(response.body.code).toBe('NOT_FOUND');
+    });
+
+    it('should return 409 if task does not require approval', async () => {
+      approveTask.mockResolvedValue({ error: 'Task does not require approval', code: 'APPROVAL_NOT_REQUIRED' });
 
       const response = await request(app).post('/api/cos/tasks/task-001/approve');
 
-      expect(response.status).toBe(400);
+      expect(response.status).toBe(409);
+      expect(response.body.code).toBe('APPROVAL_NOT_REQUIRED');
     });
   });
 

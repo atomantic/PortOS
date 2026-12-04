@@ -10,6 +10,7 @@ import { CODEX_SPEED_PROBE_FAILURES, CODEX_SPEED_PROBE_STAGES } from '../executi
 import { executionOptionsSchema } from '../aiToolkit/internal/executionOptionsValidation.js';
 import { PREFETCHED_ISSUE_CONTEXT_MAX_CHARS } from '../../../lib/issueContext.js';
 import { z } from '../schema/index.js';
+import { paginationQuerySchema } from '../queryValidation.js';
 import { MALFORMED_REVIEW_REASONS, REVIEW_FINISH_REASONS, MAX_REVIEW_RESPONSE_LENGTH, CLI_REVIEW_PHASES, CLI_REVIEW_METRICS } from '../reviewerHealth.js';
 import { emptyToUndefined, emptyToNull, providerRefFieldSchema, providerRefSchema } from '../zodCompat.js';
 import { MIN_INTERVAL_MS, MAX_INTERVAL_MS, isValidLoopInterval } from '../loopInterval.js';
@@ -1107,7 +1108,7 @@ export const jiraTicketTaskSchema = z.object({
   ticketKey: z.string().trim().regex(/^[A-Za-z][A-Za-z0-9]*-\d+$/, 'Invalid JIRA ticket key'),
 });
 
-export const cosTaskListQuerySchema = z.object({
+export const cosTaskListQuerySchema = paginationQuerySchema.extend({
   view: z.enum(['queue', 'completed', 'full']).optional(),
   source: z.enum(['user', 'internal']).default('user'),
   selected: z.string().max(512).optional(),

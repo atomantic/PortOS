@@ -273,8 +273,24 @@ describe('taskTemplates service', () => {
     });
   });
 
+  describe('updateTemplate', () => {
+    it('returns BUILTIN_IMMUTABLE for built-in templates and NOT_FOUND for unknown templates', async () => {
+      readJSONFile.mockResolvedValue({ userTemplates: [], usage: {}, lastUpdated: null });
+
+      expect(await updateTemplate('builtin-do-plan-task', { name: 'Changed' })).toEqual({
+        error: 'Cannot modify built-in templates',
+        code: 'BUILTIN_IMMUTABLE'
+      });
+      expect(await updateTemplate('user-missing', { name: 'Changed' })).toEqual({
+        error: 'Template not found',
+        code: 'NOT_FOUND'
+      });
+      expect(writeFile).not.toHaveBeenCalled();
+    });
+  });
+
   describe('deleteTemplate', () => {
-    it('returns error for built-in templates', async () => {
+    it('returns BUILTIN_IMMUTABLE for built-in templates and NOT_FOUND for unknown templates', async () => {
       readJSONFile.mockResolvedValue({
         userTemplates: [],
         usage: {},
@@ -283,7 +299,14 @@ describe('taskTemplates service', () => {
 
       const result = await deleteTemplate('builtin-do-plan-task');
 
-      expect(result.error).toBe('Cannot delete built-in templates');
+      expect(result).toEqual({
+        error: 'Cannot delete built-in templates',
+        code: 'BUILTIN_IMMUTABLE'
+      });
+      expect(await deleteTemplate('user-missing')).toEqual({
+        error: 'Template not found',
+        code: 'NOT_FOUND'
+      });
       expect(writeFile).not.toHaveBeenCalled();
     });
 
