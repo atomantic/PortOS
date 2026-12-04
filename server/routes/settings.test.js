@@ -2068,11 +2068,18 @@ describe('Settings routes — atomic partial saves (#11045)', () => {
     expect(persisted().location).toEqual({ lat: null, lon: null });
   });
 
-  it('keeps a stored videoGen backend key when a PUT carries that backend without it', async () => {
-    fs.writeFileSync(settingsFile, JSON.stringify({ videoGen: { fal: { parallelLimit: 1 } } }));
+  it('clears a nested field sent as null the same way as a top-level one', async () => {
+    fs.writeFileSync(settingsFile, JSON.stringify({ messages: { triage: { providerId: 'example-cli', futureField: 'stored' }, voiceMode: true } }));
     actual.__resetSettingsCache();
-    expect((await request(buildApp()).put('/api/settings').send({ videoGen: { fal: { parallelLimit: 2 } } })).status).toBe(200);
-    expect(persisted().videoGen.fal.parallelLimit).toBe(2);
+    const response = await request(buildApp()).put('/api/settings').send({ messages: { triage: { providerId: 'example-cli', futureField: null } } });
+    expect(response.status).toBe(200);
+    expect(persisted().messages).toEqual({ triage: { providerId: 'example-cli' }, voiceMode: true });
+  });
+
+  it('refuses a voice write the dedicated Voice schema would refuse', async () => {
+    const response = await request(buildApp()).put('/api/settings').send({ voice: { tts: { rate: 99 } } });
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('VALIDATION_ERROR');
   });
 
   it('runs the Beeper arming reconcile for a slice PATCH exactly as for a PUT', async () => {

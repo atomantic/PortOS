@@ -475,10 +475,6 @@ export const timezoneSettingSchema = z.string().trim().min(1).max(64).refine(isV
 // Theme ids are owned by the client theme catalog; the server only bounds the value.
 export const themeSettingSchema = z.string().trim().min(1).max(64);
 
-// `settings.voice`: the Voice page's root. Its fields have their own writer and validation (`services/voice/config.js`);
-// the generic write only proves the root is an object, so a null or scalar can no longer reset it.
-export const voiceSettingsSchema = z.object({}).passthrough();
-
 // `settings.mortalloom`: the iCloud store the MortalLoom import reads. `lastImportAt`
 // is stamped by the Settings tab after an import, so a save of only `enabled`/`path`
 // must leave it alone and a clear travels as null.
@@ -506,14 +502,20 @@ export const messagesSettingsSchema = z.object({
  * fields the schema strips survive. A field the caller sent as `null` that the
  * schema does not keep (`parsed` has no value for it) is an explicit clear: it
  * becomes `undefined`, which the slice merge treats as "remove this key". A schema
- * that accepts null (a nullable field) keeps the null as its stored value.
+ * that accepts null (a nullable field) keeps the null as its stored value. The
+ * rule applies at every depth of a submitted object, so a nested pin cleared with
+ * null is removed the same way a top-level key is.
  */
+const clearNulledKeys = (raw, parsed, normalized) => {
+  for (const [key, value] of Object.entries(raw)) {
+    const parsedChild = isPlainObject(parsed) ? parsed[key] : undefined;
+    if (value === null && parsedChild === undefined) normalized[key] = undefined;
+    else if (isPlainObject(value) && isPlainObject(parsedChild) && isPlainObject(normalized[key])) clearNulledKeys(value, parsedChild, normalized[key]);
+  }
+};
 export const overlayParsedSlice = (raw, parsed) => {
   const normalized = deepMerge(raw, parsed);
-  if (!isPlainObject(raw) || !isPlainObject(normalized)) return normalized;
-  for (const [key, value] of Object.entries(raw)) {
-    if (value === null && (!isPlainObject(parsed) || parsed[key] === undefined)) normalized[key] = undefined;
-  }
+  if (isPlainObject(raw) && isPlainObject(normalized)) clearNulledKeys(raw, parsed, normalized);
   return normalized;
 };
 

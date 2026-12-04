@@ -13,9 +13,10 @@ import {
   localLlmSettingsSchema, autoUpdateSettingsSchema, autofixerSettingsSchema, featureProviderConfigSchema, creativeDirectorSettingsSchema, musicSettingsSchema,
   seriesAutopilotSettingsSchema, imageGenGrokSettingsSchema, imageGenAgySettingsSchema, imageGenFalSettingsSchema, imageGenRunwaySettingsSchema,
   imageGenHiggsfieldSettingsSchema, imageGenGoogleSettingsSchema, imageGenGeminiSettingsSchema, renderDefaultsSettingsSchema, videoGenSettingsSchema,
-  onboardingSettingsSchema, timezoneSettingSchema, themeSettingSchema, mortalloomSettingsSchema, messagesSettingsSchema, voiceSettingsSchema, overlayParsedSlice,
+  onboardingSettingsSchema, timezoneSettingSchema, themeSettingSchema, mortalloomSettingsSchema, messagesSettingsSchema, overlayParsedSlice,
   googlePlacementFields, renderFormSettingsSchema,
 } from './settingsValidation.js';
+import { voiceConfigPatchSchema } from './voiceValidation.js';
 import { codeReviewSettingsSchema, orchestrationProfilesSettingsSchema } from './cos/cosValidation.js';
 import { imessageConfigSchema, signalConfigSchema, beeperSettingsSchema, beeperSavedScopesSchema, spotifyConfigSchema, youtubeConfigSchema } from './mediaValidation.js';
 import { pipelineEditorialChecksSettingsSchema } from './pipelineValidation.js';
@@ -101,7 +102,8 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['theme', themeSettingSchema],
   ['mortalloom', mortalloomSettingsSchema],
   ['messages', messagesSettingsSchema],
-  ['voice', voiceSettingsSchema],
+  // The Voice page's root is validated field by field with the schema of its dedicated writer (PUT /api/voice/config).
+  ['voice', voiceConfigPatchSchema],
 ];
 
 
@@ -197,8 +199,20 @@ export const isKnownSettingsRoot = (key) => KNOWN_SETTINGS_ROOTS.has(key);
 
 // Check raw JSON before Zod can strip a dangerous key. Arrays can contain
 // nested objects too; none may smuggle prototype-related property names.
-const hasPollutingKey = (value) => value !== null && typeof value === 'object'
-  && Object.entries(value).some(([key, child]) => POLLUTING_KEYS.has(key) || hasPollutingKey(child));
+// An explicit stack, not recursion: a deeply nested body must reach the
+// validator as a 400, not exhaust the call stack first.
+const hasPollutingKey = (value) => {
+  const pending = [value];
+  while (pending.length) {
+    const current = pending.pop();
+    if (current === null || typeof current !== 'object') continue;
+    for (const [key, child] of Object.entries(current)) {
+      if (POLLUTING_KEYS.has(key)) return true;
+      pending.push(child);
+    }
+  }
+  return false;
+};
 
 export const settingsSlicePatchSchema = z.preprocess((value, ctx) => {
   if (hasPollutingKey(value)) {

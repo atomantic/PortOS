@@ -94,7 +94,7 @@ describe('ApiAccessTab', () => {
     fireEvent.click(screen.getByLabelText('Allow semantic PortOS reads'));
     await waitFor(() => expect(patchSettingsSlice).toHaveBeenLastCalledWith(
       'agentContext',
-      { ...saved.agentContext, actions: { ...saved.agentContext.actions, browserVaultFill: false, readPortos: false } },
+      { actions: { ...saved.agentContext.actions, browserVaultFill: false, readPortos: false } },
       { silent: true },
     ));
   });
@@ -226,16 +226,11 @@ describe('ApiAccessTab', () => {
     expect(screen.getByLabelText('Allow private Eidoverse world management').checked).toBe(false);
   });
 
-  it('persists the complete agent-context opt-in configuration', async () => {
+  it('sends only the changed agent-context setting; the server resolves the defaults', async () => {
     getSettings.mockResolvedValue({});
     await renderTab();
     fireEvent.click(screen.getByLabelText('Enable local MCP context'));
-    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('agentContext', {
-      enabled: true,
-      profile: 'metadata',
-      scopes: ['navigation', 'workspaces'],
-      actions: { readPortos: false, writePortos: false, callToolRecipes: false, manageEidoverse: false, visitEidoversePeers: false, browserVaultFill: false },
-    }, { silent: true }));
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('agentContext', { enabled: true }, { silent: true }));
   });
 
   it('persists semantic MCP grants independently of context scopes', async () => {
@@ -250,9 +245,6 @@ describe('ApiAccessTab', () => {
     await renderTab();
     fireEvent.click(screen.getByLabelText('Allow semantic PortOS reads'));
     await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('agentContext', {
-      enabled: true,
-      profile: 'metadata',
-      scopes: ['navigation'],
       actions: { readPortos: true, writePortos: false, callToolRecipes: false, manageEidoverse: false, visitEidoversePeers: false, browserVaultFill: false },
     }, { silent: true }));
   });
@@ -262,9 +254,6 @@ describe('ApiAccessTab', () => {
     await renderTab();
     fireEvent.click(screen.getByLabelText('Allow private Eidoverse world management'));
     await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('agentContext', {
-      enabled: false,
-      profile: 'metadata',
-      scopes: ['navigation', 'workspaces'],
       actions: { readPortos: false, writePortos: false, callToolRecipes: false, manageEidoverse: true, visitEidoversePeers: false, browserVaultFill: false },
     }, { silent: true }));
   });
@@ -275,9 +264,6 @@ describe('ApiAccessTab', () => {
     expect(screen.getByLabelText('Allow website login fill').checked).toBe(false);
     fireEvent.click(screen.getByLabelText('Allow website login fill'));
     await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('agentContext', {
-      enabled: false,
-      profile: 'metadata',
-      scopes: ['navigation', 'workspaces'],
       actions: { readPortos: false, writePortos: false, callToolRecipes: false, manageEidoverse: false, visitEidoversePeers: false, browserVaultFill: true },
     }, { silent: true }));
   });
@@ -287,9 +273,6 @@ describe('ApiAccessTab', () => {
     await renderTab();
     fireEvent.click(screen.getByLabelText('Allow saved read recipes'));
     await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('agentContext', {
-      enabled: false,
-      profile: 'metadata',
-      scopes: ['navigation', 'workspaces'],
       actions: { readPortos: false, writePortos: false, callToolRecipes: true, manageEidoverse: false, visitEidoversePeers: false, browserVaultFill: false },
     }, { silent: true }));
   });

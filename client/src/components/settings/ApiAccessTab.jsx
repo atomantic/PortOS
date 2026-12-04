@@ -128,9 +128,9 @@ export function ApiAccessTab() {
     setAgentContext(next);
     setSavingId('agent-context');
     try {
-      // The saved record is the complete effective opt-in (defaults included), not
-      // just the changed key, so a first enable persists every grant explicitly.
-      await patchSettingsSlice('agentContext', next, { silent: true });
+      // Only the changed setting is sent; the server fills absent fields with its
+      // defaults when it resolves the config (resolveAgentContextConfig).
+      await patchSettingsSlice('agentContext', partial, { silent: true });
     } catch (err) {
       setAgentContext(prev);
       toast.error(`Failed to save: ${err.message}`);
