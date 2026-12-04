@@ -44,22 +44,39 @@ export function benchmarkCandidates(report) {
 }
 
 /** Generations one benchmark of `count` models runs: the discarded warm-up plus the measured runs. */
-export const benchmarkGenerations = (count, profile) => count * ((profile?.runs || 0) + (profile?.warmupRuns || 0));
+export const benchmarkGenerations = (count, profile, runs = profile?.runs) => count * ((runs || 0) + (profile?.warmupRuns || 0));
+
+/** Coefficient of variation at or above which a reading is flagged as noisy (server `NOISY_CV`). */
+export const NOISY_CV = 0.1;
 
 /** The backend-defaults record for a model: what the benchmark writes and the comparison axes read. */
 const defaultsRecord = (report, model) => (report?.assessments || [])
   .find((a) => a?.backend === model.backend && a?.modelId === model.modelId && !a?.tuningKey) || null;
 
+// `spread` names the run-to-run statistics a repeated benchmark records. When present, the cell
+// shows their median (robust to one slow run) with the standard deviation; older records without
+// them fall back to the mean in `field`.
 const COLUMNS = [
-  { id: 'decode', label: 'Decode tok/s', field: 'meanTokensPerSecond', better: 'higher', rate: true },
-  { id: 'prefill', label: 'Prefill tok/s', field: 'meanPromptTokensPerSecond', better: 'higher', rate: true },
-  { id: 'ttft', label: 'First token', field: 'meanTtftMs', better: 'lower', unit: ' ms' },
+  { id: 'decode', label: 'Decode tok/s', field: 'meanTokensPerSecond', spread: 'tokensPerSecond', better: 'higher', rate: true },
+  { id: 'prefill', label: 'Prefill tok/s', field: 'meanPromptTokensPerSecond', spread: 'promptTokensPerSecond', better: 'higher', rate: true },
+  { id: 'ttft', label: 'First token', field: 'meanTtftMs', spread: 'ttftMs', better: 'lower', unit: ' ms' },
 ];
 
 const numberOrNull = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 
-function BenchmarkConsentModal({ models, profile, runtimeLabelFor, starting, onCancel, onConfirm }) {
-  const generations = benchmarkGenerations(models.length, profile);
+/** The value a column compares: the spread median when the record has one, else the stored mean. */
+export const columnValue = (perf, col) => numberOrNull(perf?.spread?.[col.spread]?.median) ?? numberOrNull(perf?.[col.field]);
+
+/** Whether a record was measured with the current benchmark prompt (`workload` was added with it). */
+const evidenceLabel = (record) => {
+  if (record.profile !== 'benchmark') return 'Context sweep';
+  const runs = numberOrNull(record.benchmark?.runs);
+  const base = `Benchmark${runs ? ` · ${runs} runs` : ''}`;
+  return record.benchmark?.workload ? base : `${base} · older prompt`;
+};
+
+function BenchmarkConsentModal({ models, profile, runs, runtimeLabelFor, starting, onCancel, onConfirm }) {
+  const generations = benchmarkGenerations(models.length, profile, runs);
   return (
     <Modal open onClose={onCancel} size="sm" ariaLabel="Benchmark local models side by side" closeOnEsc={!starting} closeOnBackdrop={!starting}>
       <div className="bg-port-card border border-port-border rounded-lg p-5 space-y-4">
@@ -76,8 +93,9 @@ function BenchmarkConsentModal({ models, profile, runtimeLabelFor, starting, onC
         </ul>
         <p className="text-sm text-gray-400">
           PortOS will run <span className="text-gray-200">{generations}</span> generations in total: per model,{' '}
-          {profile.warmupRuns} discarded warm-up then {profile.runs} measured runs of {formatCount(profile.maxTokens)} output
-          tokens on a {formatContextTokens(profile.contextTokens)}-token prompt, at backend defaults.
+          {profile.warmupRuns} discarded warm-up then {runs} measured runs of up to {formatCount(profile.maxTokens)} output
+          tokens of code generation on a {formatContextTokens(profile.contextTokens)}-token prompt, at backend defaults. Every
+          run gets a unique prompt so a prefix cache cannot make later runs look faster.
         </p>
         <p className="text-xs text-gray-500">
           Models run one at a time on the shared measurement queue. A runtime PortOS tuned earlier is restarted on its
@@ -101,7 +119,7 @@ function SideBySideTable({ models, report, runtimeLabelFor }) {
   const records = models.map((m) => ({ model: m, record: defaultsRecord(report, m) }));
   // Best per column among measured values only; one measured model has nothing to beat.
   const best = Object.fromEntries(COLUMNS.map((col) => {
-    const values = records.map(({ record }) => numberOrNull(record?.performance?.[col.field])).filter((v) => v !== null);
+    const values = records.map(({ record }) => columnValue(record?.performance, col)).filter((v) => v !== null);
     return [col.id, values.length >= 2 ? (col.better === 'higher' ? Math.max(...values) : Math.min(...values)) : null];
   }));
   return (
@@ -122,12 +140,23 @@ function SideBySideTable({ models, report, runtimeLabelFor }) {
               <tr key={keyOf(model)} className="border-t border-port-border align-top">
                 <td className="p-2 text-gray-300 break-all"><span className="text-gray-500">{runtimeLabelFor(model.backend)} · </span><span className="font-mono">{model.modelId}</span></td>
                 {COLUMNS.map((col) => {
-                  const value = numberOrNull(perf[col.field]);
+                  const value = columnValue(perf, col);
                   if (value === null) return <td key={col.id} className="p-2 text-gray-500">{record ? 'Not reported' : 'Not measured'}</td>;
                   const estimated = col.rate && perf.tokensEstimated === true;
+                  const digits = { maximumFractionDigits: col.rate ? 1 : 0 };
+                  const spread = perf.spread?.[col.spread] || null;
+                  const noisy = numberOrNull(spread?.cv) !== null && spread.cv >= NOISY_CV;
                   return (
                     <td key={col.id} className={`p-2 ${value === best[col.id] ? 'text-emerald-400 font-semibold' : 'text-gray-200'}`}>
-                      {estimated ? '~' : ''}{formatCount(value, { maximumFractionDigits: col.rate ? 1 : 0 })}{col.unit || ''}
+                      {estimated ? '~' : ''}{formatCount(value, digits)}{col.unit || ''}
+                      {spread && (
+                        <span
+                          className={`block text-[10px] font-normal ${noisy ? 'text-port-warning' : 'text-gray-500'}`}
+                          title={`Median of ${spread.n} runs. Range ${formatCount(spread.min, digits)}–${formatCount(spread.max, digits)}${col.unit || ''}, mean ${formatCount(spread.mean, digits)}.`}
+                        >
+                          ± {formatCount(spread.stddev, digits)} · n={spread.n}{noisy ? ` · noisy (${Math.round(spread.cv * 100)}% CV)` : ''}
+                        </span>
+                      )}
                     </td>
                   );
                 })}
@@ -135,7 +164,7 @@ function SideBySideTable({ models, report, runtimeLabelFor }) {
                 <td className="p-2 text-gray-500">
                   {record ? (
                     <>
-                      {record.profile === 'benchmark' ? 'Benchmark' : 'Context sweep'} · {timeAgo(record.assessedAt, 'date not recorded')}
+                      {evidenceLabel(record)} · {timeAgo(record.assessedAt, 'date not recorded')}
                       {record.staleness?.stale && (
                         <span className="flex items-center gap-1 text-port-warning" title={record.staleness.description || undefined}><History size={9} /> stale</span>
                       )}
@@ -162,6 +191,9 @@ export default function LocalBenchmarkPanel({ report, runtimeLabelFor, disabled,
   const [showConsent, setShowConsent] = useState(false);
   const candidates = useMemo(() => benchmarkCandidates(report), [report]);
   const profile = report?.benchmarkProfile || null;
+  const runOptions = profile?.runOptions?.length ? profile.runOptions : (profile ? [profile.runs] : []);
+  const [pickedRuns, setPickedRuns] = useState(null);
+  const runs = runOptions.includes(pickedRuns) ? pickedRuns : profile?.runs;
 
   const selectedKeys = useMemo(() => new Set((searchParams.get('benchModels') || '').split(',').filter(Boolean)
     .map(decodeLocalModelAssessmentKey).filter(Boolean).map(keyOf)), [searchParams]);
@@ -176,7 +208,7 @@ export default function LocalBenchmarkPanel({ report, runtimeLabelFor, disabled,
     : [...selected, model]);
 
   const [start, starting] = useAsyncAction(async () => {
-    const next = await startLocalLlmAssessmentBenchmark({ models: selected.map(({ backend, modelId }) => ({ backend, modelId })) }, { silent: true });
+    const next = await startLocalLlmAssessmentBenchmark({ models: selected.map(({ backend, modelId }) => ({ backend, modelId })), runs }, { silent: true });
     setShowConsent(false);
     toast.success(`Benchmark started — ${next.total} model${next.total === 1 ? '' : 's'} queued`);
     return next;
@@ -192,7 +224,7 @@ export default function LocalBenchmarkPanel({ report, runtimeLabelFor, disabled,
         <h3 className="text-sm font-medium text-white">Side-by-side benchmark</h3>
         <p className="text-[11px] text-gray-500">
           Run the same warm benchmark on several local models or runtimes, then compare them in one table.
-          {profile && <> Each model gets {profile.warmupRuns} discarded warm-up and {profile.runs} measured runs of {formatCount(profile.maxTokens)} output tokens on a {formatContextTokens(profile.contextTokens)}-token prompt.</>}
+          {profile && <> Each model gets {profile.warmupRuns} discarded warm-up and {runs} measured runs of up to {formatCount(profile.maxTokens)} output tokens of code generation on a {formatContextTokens(profile.contextTokens)}-token prompt. Cells show the median with its standard deviation; more runs give a steadier reading.</>}
         </p>
       </div>
 
@@ -219,6 +251,19 @@ export default function LocalBenchmarkPanel({ report, runtimeLabelFor, disabled,
       )}
 
       <div className="flex items-center gap-2 flex-wrap">
+        {runOptions.length > 1 && (
+          <label className="flex items-center gap-1.5 text-[11px] text-gray-400">
+            Measured runs
+            <select
+              value={runs}
+              onChange={(e) => setPickedRuns(Number(e.target.value))}
+              disabled={starting}
+              className="min-h-8 rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-gray-200"
+            >
+              {runOptions.map((n) => <option key={n} value={n}>{n} per model</option>)}
+            </select>
+          </label>
+        )}
         <button
           onClick={() => setShowConsent(true)}
           disabled={disabled || starting || tooFew || tooMany || !profile}
@@ -242,6 +287,7 @@ export default function LocalBenchmarkPanel({ report, runtimeLabelFor, disabled,
         <BenchmarkConsentModal
           models={selected}
           profile={profile}
+          runs={runs}
           runtimeLabelFor={runtimeLabelFor}
           starting={starting}
           onCancel={() => setShowConsent(false)}

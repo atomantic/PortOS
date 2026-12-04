@@ -28,10 +28,12 @@
  * import it without an import cycle through `localLlm.js`.
  */
 
+import { randomUUID } from 'crypto';
 import {
   ASSESSMENT_INTENTS,
   BENCHMARK_PROFILE,
   benchmarkContexts,
+  benchmarkRunCount,
   buildThroughputReport,
   classifyFitVerdict,
   classifySampleFailure,
@@ -102,10 +104,11 @@ export const DEFAULT_CONTEXT_TOKENS = [512, 4096, 16384];
 // measurement (see lib/localModelAssessment.js).
 const CHARS_PER_TOKEN = 4;
 
-// Fixed output budget: the point is prefill + decode at a context, comparable across models. Long
-// enough that a thinking model's reasoning and a multi-token-prediction runtime's draft acceptance
-// average over many decode steps rather than a handful (#17430).
-const SAMPLE_MAX_TOKENS = BENCHMARK_PROFILE.maxTokens;
+// Fixed output budget for a context-sweep sample: the point is prefill + decode at a context,
+// comparable across models. Long enough that a thinking model's reasoning and a multi-token-prediction
+// runtime's draft acceptance average over many decode steps rather than a handful (#17430). A
+// benchmark run uses `BENCHMARK_PROFILE.maxTokens` instead.
+const SAMPLE_MAX_TOKENS = 256;
 
 // One short generation before the measured samples. A runtime's first request pays one-off costs
 // (weights paging in, kernel compilation, a speculative-decoding draft head warming up) that are not
@@ -122,6 +125,16 @@ const SAMPLE_TIMEOUT_MS = 120000;
 const SAMPLE_SYSTEM_PROMPT =
   'You are being benchmarked. Answer the final question in one short sentence. Do not summarize the reference text.';
 
+// The benchmark workload (`BENCHMARK_PROFILE.workload`): a long code answer, so every run decodes
+// close to the full output budget instead of stopping after a one-line reply.
+const BENCHMARK_SYSTEM_PROMPT =
+  'You are being benchmarked. Follow the final instruction. Do not summarize the reference text.';
+const BENCHMARK_TASK = [
+  'Ignoring every reference item above, write a complete JavaScript ES module that implements an LRU cache class',
+  'with get, set, has, delete, clear, a size getter, an optional maximum age per entry and an onEvict callback.',
+  'Add a JSDoc comment to every method, then a short usage example. Output only the code.',
+].join(' ');
+
 // Generated filler. Distinct numbered lines keep a prefix cache from making a long prompt look cheap.
 function buildFillerPrompt(contextTokens) {
   const targetChars = Math.max(0, Math.round(contextTokens * CHARS_PER_TOKEN));
@@ -135,10 +148,21 @@ function buildFillerPrompt(contextTokens) {
   return lines.join('');
 }
 
-/** The prompt for one sample: filler to fill the context, then a trivial question. */
-export function buildSamplePrompt(contextTokens) {
+/**
+ * The prompt for one sample: a unique run marker, filler to fill the context, then the question.
+ *
+ * The marker comes first so no two samples share a prompt prefix. Without it a runtime's prefix
+ * cache served every repeated benchmark run after the first (and each larger context-sweep sample
+ * from the smaller one before it), so later runs reported cached prefill rates and near-zero
+ * first-token times that averaged into figures no cold request would reach.
+ *
+ * @param {number} contextTokens
+ * @param {{ runId?: string, benchmark?: boolean }} [options]
+ */
+export function buildSamplePrompt(contextTokens, { runId = randomUUID(), benchmark = false } = {}) {
   const filler = buildFillerPrompt(contextTokens);
-  return `${filler}\nIgnoring every reference item above, what is 2 + 2? Answer with the number only.`;
+  const task = benchmark ? BENCHMARK_TASK : 'Ignoring every reference item above, what is 2 + 2? Answer with the number only.';
+  return `Measurement run ${runId}.\n${filler}\n${task}`;
 }
 
 // Runtime endpoint/key/model resolution lives in `localRuntimeEndpoints.js`; re-exported so existing importers keep one path.
@@ -243,6 +267,8 @@ function describeVerdict(verdict, samples) {
  * @param {number[]} [options.contextTokens] nominal context sizes to sample
  * @param {'benchmark'|null} [options.profile] `'benchmark'` runs `BENCHMARK_PROFILE` instead
  *   (repeated warm runs at one context) and ignores `contextTokens`
+ * @param {number} [options.benchmarkRuns] measured runs for a benchmark, one of
+ *   `BENCHMARK_PROFILE.runOptions`; anything else falls back to the profile default
  * @param {object} [options.tuning] launch/runtime knobs (`lib/localModelTuning.js`). Launch knobs apply
  *   where PortOS starts the daemon (llama.cpp); the rest are recorded. The tuning is part of the
  *   record's identity: a second tuning is a NEW record.
@@ -253,7 +279,7 @@ function describeVerdict(verdict, samples) {
  *   Frames carry `backend` + `modelId` to tell this run from unrelated installs on the same event.
  * @returns {Promise<object>} the persisted assessment record
  */
-export async function runAssessment({ backend, modelId, contextTokens = DEFAULT_CONTEXT_TOKENS, profile = null, tuning, resetTuning = false, signal, onProgress, claimTimeoutMs = 0 } = {}) {
+export async function runAssessment({ backend, modelId, contextTokens = DEFAULT_CONTEXT_TOKENS, profile = null, benchmarkRuns, tuning, resetTuning = false, signal, onProgress, claimTimeoutMs = 0 } = {}) {
   // Refused before the heavy-job claim: an embedding-only model answers every sample with a 400
   // and each one raises an investigation task. Covers the direct run route.
   if (isEmbeddingModel(modelId)) {
@@ -266,7 +292,7 @@ export async function runAssessment({ backend, modelId, contextTokens = DEFAULT_
   // each size once, so its list is deduped.
   const benchmark = profile === 'benchmark';
   const contexts = benchmark
-    ? benchmarkContexts()
+    ? benchmarkContexts(benchmarkRuns)
     : [...new Set(contextTokens)].filter((n) => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
   // A broken progress consumer must never abort a measurement.
   const emit = (frame) => {
@@ -530,11 +556,11 @@ async function measureModel({ backend, modelId, contexts, benchmark = false, tun
   // stream opens — an unconfigured provider. Catch that into the same result
   // shape so one bad backend records a failed sample instead of aborting the
   // whole assessment with no evidence at all.
-  const generate = (prompt, maxTokens, timeoutMs) => {
+  const generate = (prompt, maxTokens, timeoutMs, systemPrompt = SAMPLE_SYSTEM_PROMPT) => {
     const shared = {
       modelId,
       prompt,
-      systemPrompt: SAMPLE_SYSTEM_PROMPT,
+      systemPrompt,
       temperature: 0,
       maxTokens,
       timeoutMs,
@@ -571,7 +597,9 @@ async function measureModel({ backend, modelId, contexts, benchmark = false, tun
       contextTokens: context,
       message: `${modelId}: sample ${samples.length + 1}/${contexts.length} at ${context.toLocaleString('en-US')} tokens of context…`,
     });
-    const result = await generate(buildSamplePrompt(context), SAMPLE_MAX_TOKENS, SAMPLE_TIMEOUT_MS);
+    const result = benchmark
+      ? await generate(buildSamplePrompt(context, { benchmark: true }), BENCHMARK_PROFILE.maxTokens, SAMPLE_TIMEOUT_MS, BENCHMARK_SYSTEM_PROMPT)
+      : await generate(buildSamplePrompt(context), SAMPLE_MAX_TOKENS, SAMPLE_TIMEOUT_MS);
 
     const sample = toSample(context, result);
     samples.push(sample);
@@ -623,7 +651,8 @@ async function measureModel({ backend, modelId, contexts, benchmark = false, tun
     // `benchmark` = the fixed side-by-side profile (repeated warm runs at one context);
     // `context-sweep` = one sample per context size. Both feed the comparison axes.
     profile: benchmark ? 'benchmark' : 'context-sweep',
-    benchmark: benchmark ? { ...BENCHMARK_PROFILE } : null,
+    // `runs` is what this record measured, which a user may have raised above the default.
+    benchmark: benchmark ? { ...BENCHMARK_PROFILE, runs: benchmarkRunCount(contexts.length) } : null,
     assessedAt: new Date().toISOString(),
     environment,
     verdict,

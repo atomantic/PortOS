@@ -418,9 +418,13 @@ export const localLlmAssessmentSweepSchema = z.object({
   path: ['modelId'],
 });
 // Side-by-side benchmark: the user's picked models, each under the fixed `BENCHMARK_PROFILE`.
-// Only the model list travels; prompt size, run count and output budget are server-fixed so the
-// generations the consent gate names are the ones that run. The cap bounds one click's work.
+// The model list and a run count from `runOptions` travel; prompt size and output budget are
+// server-fixed so the generations the consent gate names are the ones that run. The caps bound
+// one click's work.
 export const localLlmAssessmentBenchmarkSchema = z.object({
+  runs: z.number().int().refine((runs) => BENCHMARK_PROFILE.runOptions.includes(runs), {
+    message: `runs must be one of ${BENCHMARK_PROFILE.runOptions.join(', ')}`,
+  }).optional(),
   models: z.array(z.object({ backend: localLlmRuntimeSchema, modelId: localLlmModelIdSchema }))
     .min(BENCHMARK_PROFILE.minModels).max(BENCHMARK_PROFILE.maxModels)
     .refine((models) => new Set(models.map((m) => `${m.backend}:${m.modelId}`)).size === models.length, {

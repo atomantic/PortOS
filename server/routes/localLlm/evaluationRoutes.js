@@ -103,10 +103,11 @@ router.post('/assessments/sweep', asyncHandler(async (req, res) => {
 // models and generation count first. Results persist as ordinary assessments, so
 // they feed the Models › Comparison measured axes.
 router.post('/assessments/benchmark', asyncHandler(async (req, res) => {
-  const { models } = validateRequest(localLlmAssessmentBenchmarkSchema, req.body)
+  const { models, runs } = validateRequest(localLlmAssessmentBenchmarkSchema, req.body)
   const io = req.app.get('io')
   const status = await startSweep({
     models,
+    benchmarkRuns: runs,
     onProgress: (frame) => emitToOperatorsOn(io, 'localLlm:progress', frame),
     onChange: (state) => emitToOperatorsOn(io, 'localLlm:sweep:changed', state),
   })

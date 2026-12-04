@@ -21,6 +21,9 @@ import {
   sampleHidesReasoning,
   BENCHMARK_PROFILE,
   benchmarkContexts,
+  benchmarkRunCount,
+  NOISY_CV,
+  spreadOf,
   localPerformanceFromAssessments,
   selectBenchmarkTargets,
 } from './localModelAssessment.js';
@@ -910,6 +913,30 @@ describe('side-by-side benchmark profile', () => {
     const perf = summarizePerformance([warm(60, 900, 400), warm(54, 880, 420), warm(57, 910, 410)]);
     expect(perf.meanTokensPerSecond).toBe(57);
     expect(perf.contextDegradation).toBeNull();
+  });
+
+  it('runs an offered run count and falls back to the default for any other', () => {
+    expect(benchmarkContexts(10)).toHaveLength(10);
+    expect(benchmarkContexts(5).every((n) => n === BENCHMARK_PROFILE.contextTokens)).toBe(true);
+    expect(benchmarkRunCount(7)).toBe(BENCHMARK_PROFILE.runs);
+    expect(benchmarkRunCount(undefined)).toBe(BENCHMARK_PROFILE.runs);
+  });
+
+  it('reports run-to-run spread for repeated runs at one context', () => {
+    const perf = summarizePerformance([warm(60, 900, 400), warm(54, 880, 420), warm(57, 910, 410), warm(20, 300, 2000)]);
+    // The median keeps one slow run from dragging the headline the way the mean does.
+    expect(perf.spread.tokensPerSecond).toMatchObject({ n: 4, median: 55.5, mean: 47.75, min: 20, max: 60 });
+    expect(perf.spread.tokensPerSecond.stddev).toBe(18.66);
+    expect(perf.spread.tokensPerSecond.cv).toBeGreaterThan(NOISY_CV);
+    expect(perf.spread.ttftMs.median).toBe(415);
+  });
+
+  it('has no spread for a context sweep or a single run', () => {
+    const sweep = summarizePerformance([okSample(512, 400, 300), okSample(4096, 380, 600)]);
+    expect(sweep.spread.charsPerSecond).toBeUndefined();
+    expect(spreadOf([okSample(512, 400, 300), okSample(4096, 380, 600)], 'ttftMs')).toBeNull();
+    expect(spreadOf([warm(60, 900, 400)], 'tokensPerSecond')).toBeNull();
+    expect(spreadOf([warm(60, 900, 400), { ...warm(50, 900, 400), ok: false }], 'tokensPerSecond')).toBeNull();
   });
 
   it('collapses repeated runs into one throughput point per context', () => {
