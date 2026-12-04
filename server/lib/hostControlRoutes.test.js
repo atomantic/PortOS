@@ -96,6 +96,8 @@ describe('isHostControlRoute (#16018)', () => {
       '/api/update/software',
       '/api/update/node-runtime',
       '/api/docker-containment/status',
+      '/api/eidoverse/travel/destinations',
+      '/api/eidoverse/world/status',
       '/api/remote-desktop/status',
       '/api/privacy/broker-cases/example-case/evidence',
       '/api/privacy/optout/digest',
