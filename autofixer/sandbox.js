@@ -475,16 +475,6 @@ function parseDiffPaths(diff) {
   return { ok: true, files: Array.from(paths) };
 }
 
-/**
- * Parse the `diff --git`, `+++`/`---`, and `rename`/`copy` headers of a
- * unified diff (unquoting git C-quoted paths) to the set of touched paths
- * (excluding /dev/null). Fails closed (returns []) if any header is malformed.
- */
-export function extractDiffPaths(diff) {
-  const parsed = parseDiffPaths(diff);
-  return parsed.ok ? parsed.files : [];
-}
-
 // Secret markers that must never be introduced INTO a source file by the agent.
 // This is the backstop against "Read a credential file / /proc/self/environ,
 // then write it into an allowed source file and promote it." Applied to added

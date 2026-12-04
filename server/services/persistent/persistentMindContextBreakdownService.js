@@ -21,8 +21,6 @@ function warnPinOnce(providerId, model, window) {
   console.log(`ℹ️ Mind context pin differs from advertised window: provider=${providerId} model=${model || 'default'} numCtx=${window.pinnedWindow} advertised=${window.advertisedWindow}`);
 }
 
-export const __resetContextPinWarningsForTests = () => warnedPins.clear();
-
 export async function readPersistentMindContextBreakdown({ preview, provider, profile, capabilities }) {
   const model = profile?.model || provider?.defaultModel || null;
   const [{ describePersistentMindToolCost, readPersistentMindRecipeCatalog }, history] = await Promise.all([

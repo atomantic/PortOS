@@ -15,7 +15,7 @@ import useMusicVideoPublishing from './useMusicVideoPublishing.js';
 import useMusicVideoModelSettings from './useMusicVideoModelSettings.js';
 
 // Word-anchored shots follow their words on the server when lyric timing changes (#14820), so take their new spans.
-export const wordAnchoredShots = (project) => ((project?.scenes || []).some((scene) => scene.lyricAnchor)
+const wordAnchoredShots = (project) => ((project?.scenes || []).some((scene) => scene.lyricAnchor)
   ? { scenes: project.scenes, productionReview: project.productionReview, lyricAnchorSync: project.lyricAnchorSync ?? null } : {});
 
 /**

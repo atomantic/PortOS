@@ -122,7 +122,7 @@ function accuracySpeedScore(recomputed, refMs) {
  * n-back, withholding a press is a
  * deliberate "no-match" answer — n-back computes its own signal-detection metrics.
  */
-export function answeredMetrics(recomputed) {
+function answeredMetrics(recomputed) {
   const list = Array.isArray(recomputed) ? recomputed : [];
   const totalCount = list.length;
   const answered = list.filter(q => q?.answered != null);

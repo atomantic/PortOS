@@ -23,7 +23,7 @@ import { pluralize } from '../../lib/textUtils';
  */
 
 /** The pure verdict per cell, exported so the page test can pin it without rendering. */
-export function matrixCellState(harness, service, compatibility) {
+function matrixCellState(harness, service, compatibility) {
   if (!(compatibility?.[harness.id] || []).includes(service.slug)) return { state: 'incompatible', reason: null };
   if (harness.enabled === false) return { state: 'blocked', reason: `${harness.label} is switched off` };
   if (service.enabled === false) return { state: 'blocked', reason: `${service.label} is switched off` };

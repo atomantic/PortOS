@@ -1,7 +1,7 @@
 // The composition manifest the editor round-trips. Mode switches spread the
 // stored manifest so scenes, takes, text cues, and generated section functions
 // stay put.
-export const EMPTY_COMPOSITION = {
+const EMPTY_COMPOSITION = {
   version: 1, mode: 'concat', textCues: [], style: { color: '#ffffff', font: 'sans' }, posterSec: null,
 };
 

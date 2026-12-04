@@ -73,7 +73,6 @@ export function hairPoint(phi, v, sway = [0, 0, 0]) {
   const lag = hang * hang;
   return [WH(y) * s + sway[0] * lag, y + sway[1] * lag, d * c + sway[2] * lag];
 }
-export const hairV = (y) => clamp((HAIR.top - y) / (HAIR.top - HAIR.bottom));
 
 /** Solids for the head and hair in frame H2 (origin at the head centre). */
 export const HEAD_SCALE = 1.06;

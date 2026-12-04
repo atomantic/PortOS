@@ -18,7 +18,6 @@ import {
   runVerifyCommand,
   validateProposedDiff,
   scanDiffForSecrets,
-  extractDiffPaths,
 } from './sandbox.js';
 
 describe('sanitizeChildEnv — credential stripping', () => {
@@ -636,7 +635,11 @@ describe('scanDiffForSecrets', () => {
   });
 });
 
-describe('extractDiffPaths', () => {
+// Header parsing is exercised through the production entry point; a diff that
+// fails to parse yields no files.
+const extractDiffPaths = (diff) => validateProposedDiff(diff).files;
+
+describe('diff header path parsing', () => {
   it('collects paths from git and unified headers, excluding /dev/null', () => {
     const diff = `diff --git a/new.js b/new.js
 new file mode 100644

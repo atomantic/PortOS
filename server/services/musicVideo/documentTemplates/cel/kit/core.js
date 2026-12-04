@@ -95,4 +95,3 @@ export function track(keys, t) {
 
 export const hex = (value) => { const n = parseInt(value.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
 export const rgb = (c, alpha = 1) => (alpha >= 1 ? `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})` : `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${alpha})`);
-export const mixHex = (a, b, k) => rgb(mix(hex(a), hex(b), k));

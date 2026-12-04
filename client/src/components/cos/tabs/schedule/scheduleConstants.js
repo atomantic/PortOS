@@ -93,7 +93,7 @@ export function stagePublicReviewPosture(stage) {
 // The optional final stage is deliberately defined as a complete posture, not
 // just a display label. The server sanitizes and reasserts the same contract;
 // this copy lets the schedule UI add it without manufacturing a weaker stage.
-export const PR_REVIEWER_ACTIONS_STAGE_DEFAULTS = Object.freeze({
+const PR_REVIEWER_ACTIONS_STAGE_DEFAULTS = Object.freeze({
   name: 'Code Review & Validated Actions',
   role: 'actions',
   promptKey: 'pr-reviewer-review',
