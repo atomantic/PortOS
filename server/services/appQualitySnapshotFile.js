@@ -240,12 +240,15 @@ async function publishNow(app, deps) {
 
   const base = await repoBase(app, git);
   if (base.skip) return base.skip;
-  if (deps.minIntervalMs && await publishedRecently(git, app, base.defaultBranch, deps.minIntervalMs, deps.now?.())) {
-    return skipped(app, 'recently-published');
-  }
   const onDefault = await readPublishedGitSnapshot(git, app.repoPath, `origin/${base.defaultBranch}`);
   if (REWRITE_BLOCKED.has(onDefault.status)) return untouched(app, onDefault.status);
   if (onDefault.status === 'repository-mismatch') return skipped(app, 'repository-mismatch');
+  // A last commit that deleted the file must not start a cooldown: only an
+  // existing snapshot on the default branch tip counts as recently published.
+  if (deps.minIntervalMs && onDefault.status !== 'absent'
+    && await publishedRecently(git, app, base.defaultBranch, deps.minIntervalMs, deps.now?.())) {
+    return skipped(app, 'recently-published');
+  }
   const merged = mergeWithPublished(snapshot, onDefault);
   const invalid = invalidSnapshot(app, merged);
   if (invalid) return invalid;
