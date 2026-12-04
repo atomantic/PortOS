@@ -17,6 +17,14 @@ import { importGmailMbox } from '../services/gmailMboxImport.js';
 
 const router = Router();
 
+// Every timeline endpoint carries or ingests sensitive personal history (GPS,
+// addresses, browser URLs, correspondents) — keep responses out of shared and
+// persistent browser caches.
+router.use((_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
+
 // Bulk-export uploads (Spotify extended history, Google Takeout location
 // history) are ZIPs of JSON arrays bounded by the account lifetime — 200MB
 // comfortably covers years of history. Both accept the same ZIP-or-JSON shape.
@@ -72,7 +80,7 @@ router.get('/day', asyncHandler(async (req, res) => {
 // Search the local event store with optional UTC start (inclusive) and end (exclusive).
 router.get('/search', asyncHandler(async (req, res) => {
   const filters = validateRequest(timelineSearchQuerySchema, req.query);
-  res.set('Cache-Control', 'private, no-store').json(await humanActivity.searchEvents(filters));
+  res.json(await humanActivity.searchEvents(filters));
 }));
 
 // Per-source counts and date range — what "Manage imported data" shows before a delete.
