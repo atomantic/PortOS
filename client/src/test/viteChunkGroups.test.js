@@ -43,10 +43,11 @@ const isInstalled = (name) => {
 const groupNamed = (name) => CHUNK_GROUPS.find((group) => group.name === name);
 
 // Static import graph of the emitted chunks. A lazy entry is the target of a
-// dynamic `import("./x.js")` or of a `__vite__mapDeps` list; its closure is
-// every chunk reachable through static `from"./x.js"` / `import"./x.js"`.
-// This is what a route downloads before it can run, which the modulepreload
-// tags in index.html do not show (#18630).
+// dynamic `import()`; its closure is every chunk reachable through static
+// `from"./x.js"` / `import"./x.js"`. This is what a route downloads before it
+// can run, which the modulepreload tags in index.html do not show (#18630).
+// The minifier quotes dynamic specifiers with backticks. A `__vite__mapDeps`
+// list names an entry's dependencies too, so it does not identify entries.
 const staticClosures = (outDir) => {
   const assets = join(outDir, 'assets');
   const files = readdirSync(assets).filter((name) => name.endsWith('.js'));
@@ -58,11 +59,8 @@ const staticClosures = (outDir) => {
     const code = readFileSync(join(assets, file), 'utf8');
     sizes.set(file, statSync(join(assets, file)).size);
     const targets = (re) => [...code.matchAll(re)].map((m) => m[1]).filter((name) => known.has(name));
-    edges.set(file, new Set(targets(/(?:\bfrom\s*|\bimport\s*)["']\.\/([^"']+\.js)["']/g)));
-    for (const name of targets(/import\(\s*["']\.\/([^"']+\.js)["']\s*\)/g)) lazy.add(name);
-    for (const list of code.matchAll(/__vite__mapDeps=[^[]*\[([^\]]*)\]/g)) {
-      for (const dep of list[1].matchAll(/assets\/([^"']+\.js)/g)) if (known.has(dep[1])) lazy.add(dep[1]);
-    }
+    edges.set(file, new Set(targets(/(?:\bfrom\s*|\bimport\s*)["'`]\.\/([^"'`]+\.js)["'`]/g)));
+    for (const name of targets(/import\(\s*["'`]\.\/([^"'`]+\.js)["'`]\s*\)/g)) lazy.add(name);
   }
   const closure = (entry) => {
     const seen = new Set();
@@ -84,8 +82,19 @@ const assertRouteClosures = (outDir, preloads) => {
   for (const href of preloads) for (const file of closure(href.split('/').pop())) initial.add(file);
   const reaches = (set, prefix) => [...set].some((file) => file.startsWith(prefix));
   const reachCount = (prefix) => [...lazy].filter((entry) => reaches(closure(entry), prefix)).length;
+  expect(lazy.size).toBeGreaterThan(0);
+  // The file count grows with the lazy surface: each entry, plus one shared
+  // chunk per distinct set of entries using a helper (`entriesAware`). Merging
+  // to cut the count widens closures (a 6 KB merge threshold doubled
+  // Dashboard's bytes), so the budget is per entry; a split into one chunk per
+  // module blows through it (#21535). At 400 entries the build emits ~2.5 each.
+  expect(files.length).toBeLessThanOrEqual(3 * lazy.size);
+  // Under HTTP/1.1 each file a route loads costs a request (largest: ~190).
+  const extraFiles = (entry) => [...closure(entry)].filter((file) => !initial.has(file)).length;
+  const widest = Math.max(...[...lazy].map(extraFiles));
+  expect(widest).toBeLessThanOrEqual(250);
   expect(files.some(file => file.startsWith('vendor-charts-'))).toBe(false);
-  expect(reachCount('vendor-three-')).toBeLessThanOrEqual(40);
+  expect(reachCount('vendor-three-')).toBeLessThanOrEqual(30);
   expect(reachCount('vendor-term-')).toBeLessThanOrEqual(3);
   for (const route of ['Dashboard-', 'Settings-', 'NotFound-']) {
     const entry = files.find((file) => file.startsWith(route) && lazy.has(file));
@@ -270,7 +279,6 @@ describe('vite chunk groups', () => {
         if (bytes < 2048) expect(name, name).toMatch(/^(?:rolldown-runtime|preload-helper|client)-/);
       }
       const jsFiles = readdirSync(join(outDir, 'assets')).filter((name) => name.endsWith('.js'));
-      expect(jsFiles.length).toBeLessThanOrEqual(1000);
       // A group that captures nothing, or loses every module to another group,
       // emits no chunk. `entriesAware` groups suffix their name with `~…`.
       const emptyGroups = CHUNK_GROUPS.map((group) => group.name)
