@@ -6,7 +6,6 @@ import { synthesizePiper, listPiperVoices } from './tts-piper.js';
 import { synthesizeQwen3, listQwen3Voices } from './tts-qwen3.js';
 import { findPiperVoice } from './piper-voices.js';
 import { getProfileForSynthesis, profileArtifactDirectory } from './profiles.js';
-import { whichFirst } from '../../lib/processEnv.js';
 import { ServerError } from '../../lib/errorHandler.js';
 
 import { TTS_ENGINE_IDS, TTS_ENGINE_REGISTRY, VALID_ENGINES } from '../../lib/voiceEngines.js';
@@ -17,29 +16,7 @@ export { VALID_ENGINES } from '../../lib/voiceEngines.js';
 // new catalog entry uses the canonical engine name.
 export const normalizeVoiceEngine = (engine) => engine === 'qwen3' ? 'qwen3-tts' : engine;
 
-let voiceTransformProbe = null;
-
-const probeVoiceTransforms = () => {
-  if (!voiceTransformProbe) {
-    voiceTransformProbe = whichFirst('rubberband').then((rubberband) => ({
-      rubberband: Boolean(rubberband),
-    }));
-  }
-  return voiceTransformProbe;
-};
-
-export const listVoiceEngines = async () => {
-  const transforms = await probeVoiceTransforms();
-  const unavailableControls = transforms.rubberband
-    ? 'Rubber Band is installed, but PortOS has no approved formant-preserving adapter yet. Pitch and formant controls remain disabled until that adapter is enabled.'
-    : 'Install Rubber Band to enable a future formant-preserving transform. Pitch and formant controls remain disabled rather than approximated by sample-rate changes.';
-  return TTS_ENGINE_IDS.map((id) => ({
-    id,
-    ...TTS_ENGINE_REGISTRY[id],
-    unavailableControls: id === 'auk' ? 'Pitch edits run in Voice Studio; formant controls are unavailable.' : unavailableControls,
-    transformProbe: transforms,
-  }));
-};
+export const listVoiceEngines = async () => TTS_ENGINE_IDS.map((id) => ({ id, ...TTS_ENGINE_REGISTRY[id] }));
 
 // Normalize `engine` against the allowlist so an invalid value can't silently
 // produce Piper audio while the response reports `engine: 'elevenlabs'`.
@@ -89,6 +66,9 @@ export const synthesize = async (text, opts = {}) => {
     ttsCfg = { ...ttsCfg, rate: Math.min(4, Math.max(0.25, opts.rate)) };
   }
 
+  // An engine that cannot change speed (Qwen3-TTS) rejects any rate but 1.0.
+  if (!TTS_ENGINE_REGISTRY[engine].capabilities.rate) ttsCfg = { ...ttsCfg, rate: 1 };
+
   let synthOpts = { ...opts, rate: ttsCfg.rate };
 
   if (profile) {
@@ -132,6 +112,8 @@ export const synthesize = async (text, opts = {}) => {
   }
 
   const voice = profileVoice || opts.voice;
+  // Qwen3 resolves the configured preset to its delivery instruction.
+  if (engine === 'qwen3-tts') synthOpts = { ...synthOpts, voice: voice || cfg.tts.qwen3?.voice };
   if (voice) {
     if (engine === 'piper') {
       const catalog = findPiperVoice(voice);

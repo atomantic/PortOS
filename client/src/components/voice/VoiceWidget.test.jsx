@@ -122,6 +122,7 @@ vi.mock('../../services/apiPalette', () => ({ getPaletteManifest: vi.fn(async ()
 vi.mock('../../services/apiPipeline', () => ({ listPipelineTtsVoices: vi.fn(async () => ({ voices: [] })) }));
 vi.mock('../../services/apiVoice', () => ({
   getVoiceConfig: mocks.getVoiceConfig,
+  listVoiceEngines: vi.fn(async () => ({ engines: [] })),
   updateVoiceConfig: vi.fn(async (patch) => ({ config: patch })),
   getVoiceLlmResidency: vi.fn(async () => ({ state: 'unloaded', runtime: 'lmstudio', model: 'qwen3:14b' })),
   preloadVoiceLlm: vi.fn(async () => ({ preloading: true })),
@@ -172,7 +173,7 @@ import VoiceToggleButton from './VoiceToggleButton';
 import SidebarContext from '../SidebarContext';
 import * as voiceClientMock from '../../services/voiceClient';
 import { changeVoiceAvatar, fetchVoiceAvatar, saveAvatarChannels } from '../../services/apiVoiceAvatar';
-import { updateVoiceConfig, preloadVoiceLlm } from '../../services/apiVoice';
+import { updateVoiceConfig, preloadVoiceLlm, listVoiceEngines } from '../../services/apiVoice';
 import { ENGAGE_EVENT, DISENGAGE_EVENT } from '../../services/voiceVisibility';
 import { REALTIME_ACTIVE_EVENT } from '../../services/voiceRealtime';
 
@@ -1027,6 +1028,18 @@ describe('VoiceWidget sat-phone visual mode & bottom-left placement', () => {
     await act(async () => { completeSave(); });
     expect(mocks.speakSynthesized).toHaveBeenCalledExactlyOnceWith(reply, expect.any(Object));
     expect(voiceClientMock.sendText).not.toHaveBeenCalled();
+  });
+
+  it('disables the speech speed control with a reason when the engine cannot change rate', async () => {
+    mocks.getVoiceConfig.mockResolvedValue({ ...ENABLED_CONFIG, tts: { ...ENABLED_CONFIG.tts, engine: 'qwen3-tts' } });
+    listVoiceEngines.mockResolvedValue({ engines: [{ id: 'qwen3-tts', aliases: ['qwen3'], capabilities: { rate: false } }] });
+    const ui = within(await renderWidget());
+    fireEvent.click(ui.getByRole('button', { name: /Open voice brain settings/ }));
+    const speedBtn = await ui.findByRole('button', { name: /Speech speed unavailable/ });
+    expect(speedBtn).toBeDisabled();
+    expect(speedBtn).toHaveAttribute('title', 'This voice engine cannot change speech speed.');
+    fireEvent.click(speedBtn);
+    expect(updateVoiceConfig).not.toHaveBeenCalled();
   });
 
   it('shows a toast and restores the saved speech speed after a failed update', async () => {
