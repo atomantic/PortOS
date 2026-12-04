@@ -44,7 +44,8 @@ async function previewVideo(params) {
   switch (mode) {
     case VIDEO_GEN_MODE.GROK: {
       const { grokVideoSentPrompt } = await import('./videoGen/grok.js');
-      return grokVideoSentPrompt(params).record;
+      const { detectGrokCatalog } = await import('./imageGen/grokCatalog.js');
+      return grokVideoSentPrompt({ ...params, catalog: await detectGrokCatalog({ bin: params.grokPath }) }).record;
     }
     case VIDEO_GEN_MODE.FAL: {
       const { falVideoSentPrompt } = await import('./videoGen/fal.js');

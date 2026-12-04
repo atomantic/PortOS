@@ -5,6 +5,11 @@ import { request } from '../lib/testHelper.js';
 import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
 import { validateVideoRetryParams } from '../services/videoGen/prepareParams.js';
 
+// The CLI probe is mocked: tests never depend on a local grok binary.
+vi.mock('../services/imageGen/grokCatalog.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, detectGrokCatalog: vi.fn(async () => actual.GROK_CATALOGS.legacy) };
+});
 vi.mock('../services/settings.js', async importOriginal => ({
   ...await importOriginal(),
   getSettings: vi.fn(async () => ({ imageGen: { higgsfield: { enabled: true } } })),
@@ -302,6 +307,7 @@ describe('mediaJobs routes', () => {
 
   it('previews the Grok video wrapper and the same saved starting frame the retry passes to the worker', async () => {
     const { grokVideoSentPrompt } = await import('../services/videoGen/grok.js');
+    const { GROK_CATALOGS } = await import('../services/imageGen/grokCatalog.js');
     const params = { mode: 'grok', prompt: 'a fox', duration: 6, sourceImagePath: '/example/start.png' };
     jobStore.set('shot', { id: 'shot', kind: 'video', status: 'failed', params });
     const app = makeApp();
@@ -315,7 +321,7 @@ describe('mediaJobs routes', () => {
     const [queued] = stubs.enqueueJob.mock.lastCall;
     expect(queued.params.prompt).toBe(overrides.params.prompt);
     expect(preview.body).toEqual({
-      ...grokVideoSentPrompt(queued.params).record,
+      ...grokVideoSentPrompt({ ...queued.params, catalog: GROK_CATALOGS.legacy }).record,
       referenceImages: [{ filename: 'start.png', status: 'included', source: 'Start frame' }],
     });
     expect(preview.body.sentPrompt).toContain('look up');

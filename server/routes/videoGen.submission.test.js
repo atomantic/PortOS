@@ -580,6 +580,7 @@ describe('videoGen routes', () => {
     it('previews the Grok shot prompt and cast inputs that the queued render sends', async () => {
       const { getSettings } = await import('../services/settings.js');
       const { grokVideoSentPrompt } = await import('../services/videoGen/grok.js');
+      const { GROK_CATALOGS } = await import('../services/imageGen/grokCatalog.js');
       const scene = { sceneId: 's1', startSec: 0, endSec: 6, prompt: 'A person waves', camera: { move: 'slow-dolly-in' } };
       const project = { id: 'mv-1', scenes: [scene] };
       const refs = [{ path: '/mock/inputs/person.png', label: 'Person · young' }];
@@ -599,7 +600,7 @@ describe('videoGen routes', () => {
       const submitted = await request(app).post('/api/video-gen/').send(body);
       expect(submitted.status).toBe(200);
       const params = mediaJobQueue.enqueueJob.mock.calls[0][0].params;
-      expect(preview.body.sentPrompt).toBe(grokVideoSentPrompt(params).record.sentPrompt);
+      expect(preview.body.sentPrompt).toBe(grokVideoSentPrompt({ ...params, catalog: GROK_CATALOGS.legacy }).record.sentPrompt);
       expect(params.castReferences).toEqual(refs);
     });
 
