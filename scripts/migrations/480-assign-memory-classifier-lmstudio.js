@@ -1,0 +1,42 @@
+/**
+ * Assign the memory classifier to LM Studio for installs that relied on the retired hidden default.
+ *
+ * Until now an unassigned memory classifier POSTed straight to LM Studio with the model from `data/memory-classifier-config.json` (default `gptoss-20b`). That path is deleted: with no assignment the classifier is skipped and the extractor's pattern fallback runs. To keep an install that used the old default classifying, assign `settings.memoryClassifier` to the install's enabled `lmstudio` provider with the legacy model.
+ *
+ * Gates on its inputs — no `settings.memoryClassifier.providerId`, a legacy config that did not disable classification (absent file or `enabled !== false`), and an enabled `lmstudio` provider record. Anything else is left unassigned. The legacy config file is never modified, so `fallbackToPatterns` and the other keys stay readable. Writes only `settings.json`, which is an install's own store and ships no seed.
+ */
+
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { writeJsonAtomic } from './_lib.js';
+
+const LEGACY_DEFAULT_MODEL = 'gptoss-20b';
+
+const readJsonOrAbsent = async (path) => {
+  const raw = await readFile(path, 'utf8').catch(error => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  return raw === null ? null : JSON.parse(raw);
+};
+
+export default {
+  async up({ rootDir }) {
+    const dataDir = join(rootDir, 'data');
+    const settingsPath = join(dataDir, 'settings.json');
+    const settings = await readJsonOrAbsent(settingsPath);
+    if (settings?.memoryClassifier?.providerId) return { assigned: false, reason: 'already-assigned' };
+
+    const legacy = await readJsonOrAbsent(join(dataDir, 'memory-classifier-config.json'));
+    if (legacy?.enabled === false) return { assigned: false, reason: 'legacy-disabled' };
+
+    const providers = await readJsonOrAbsent(join(dataDir, 'providers.json'));
+    const lmStudio = providers?.providers?.lmstudio;
+    if (!lmStudio || lmStudio.enabled === false) return { assigned: false, reason: 'no-lmstudio-provider' };
+
+    const model = typeof legacy?.model === 'string' && legacy.model.trim() ? legacy.model.trim() : LEGACY_DEFAULT_MODEL;
+    await writeJsonAtomic(settingsPath, { ...(settings || {}), memoryClassifier: { ...(settings?.memoryClassifier || {}), providerId: 'lmstudio', model } });
+    console.log(`🧠 Memory classifier: assigned to LM Studio (${model}) — the unassigned LM Studio default was retired; change it in Settings → AI assignments`);
+    return { assigned: true };
+  },
+};

@@ -2,7 +2,7 @@
  * Memory Classifier Service
  *
  * Uses an LLM to intelligently evaluate agent output and extract useful memories.
- * Falls back to pattern-based extraction if LLM is unavailable.
+ * Falls back to pattern-based extraction if no classifier is assigned or the call cannot be made.
  */
 
 import { existsSync } from 'fs';
@@ -11,8 +11,6 @@ import { getStageTemplate } from '../promptService.js';
 import { atomicWrite, ensureDir, readJSONFileStrict, unreadableStoreError, PATHS } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { extractJson } from '../../lib/jsonExtract.js';
-import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
-import { readResponseJson } from '../../lib/readResponseJson.js';
 import { getMemories } from './memoryBackend.js';
 import { isPersistentMindPrivateMemory } from '../../lib/memoryQuery.js';
 import { isToolFreeOneShotProvider } from '../../lib/provider/providerVendors.js';
@@ -23,8 +21,6 @@ import { evaluateSecretEndpoint } from '../../lib/aiToolkit/endpointGuard.js';
 import { findCommandOnPath } from '../../lib/processEnv.js';
 import { applyCredentialBootstrap } from '../../lib/credentialBootstrap.js';
 
-const MODEL_LIST_TIMEOUT_MS = 5000;
-const MODEL_LOAD_TIMEOUT_MS = 120000;
 const HEALTH_CHECK_TIMEOUT_MS = 5000;
 
 const MEMORY_CONFIG_FILE = join(PATHS.data, 'memory-classifier-config.json');
@@ -32,11 +28,7 @@ const MEMORY_CONFIG_FILE = join(PATHS.data, 'memory-classifier-config.json');
 // Default configuration
 const DEFAULT_CONFIG = {
   enabled: true,
-  provider: 'lmstudio',
-  endpoint: process.env.LM_STUDIO_URL ? `${process.env.LM_STUDIO_URL.replace(/\/+$/, '').replace(/\/v1$/, '')}/v1/chat/completions` : 'http://localhost:1234/v1/chat/completions',
-  model: 'gptoss-20b',
   timeout: 60000,
-  maxOutputLength: 10000,
   fallbackToPatterns: true
 };
 
@@ -62,15 +54,12 @@ async function loadConfig() {
   return configCache;
 }
 
+// The only classifier is the one assigned in Settings → AI assignments. An
+// unassigned install runs the extractor's pattern fallback with no model call.
 async function resolveClassifier() {
   const [config, { memoryClassifier }] = await Promise.all([loadConfig(), getSettings()]);
   const providerId = memoryClassifier?.providerId || null;
-  return {
-    config,
-    providerId,
-    model: providerId ? memoryClassifier?.model : config.model,
-    disabled: providerId ? providerId === 'none' : !config.enabled,
-  };
+  return { config, providerId, model: memoryClassifier?.model, disabled: providerId === 'none' };
 }
 
 async function resolveToolFreeProvider(providerId) {
@@ -151,7 +140,7 @@ async function loadExistingMemorySummary(appId) {
 /**
  * Build the classification prompt
  */
-async function buildClassificationPrompt(task, agentOutput, config) {
+async function buildClassificationPrompt(task, agentOutput) {
   // Try to load the template
   const template = await getStageTemplate('memory-evaluate').catch(() => null);
 
@@ -169,7 +158,7 @@ async function buildClassificationPrompt(task, agentOutput, config) {
     taskDescription: task.description || 'No description',
     taskStatus: task.status || 'completed',
     appName: task.metadata?.app || 'PortOS',
-    agentOutput: agentOutput.substring(0, config.maxOutputLength || 10000),
+    agentOutput: agentOutput,
     existingMemories: existingMemories || 'No existing memories yet.'
   };
 
@@ -192,7 +181,7 @@ function buildFallbackPrompt(task, agentOutput, existingMemories = '') {
 
 Task: ${task.description || 'Unknown task'}
 Output:
-${agentOutput.substring(0, 8000)}
+${agentOutput}
 ${existingSection}
 Return JSON with memories array. Each memory should have:
 - type: preference|decision|learning
@@ -213,109 +202,6 @@ DO NOT include:
 Most outputs should produce ZERO memories. Only extract when you observe something genuinely revealing about the user's values, preferences, or work patterns that is NOT already stored.
 
 Return: {"memories": [...], "rejected": [...]}`;
-}
-
-/**
- * Derive the LM Studio base URL from the chat/completions endpoint
- */
-function getBaseUrl(endpoint) {
-  return endpoint.replace(/\/v1\/chat\/completions\/?$/, '').replace(/\/+$/, '');
-}
-
-/**
- * Ensure an LLM model is loaded in LM Studio. If none is loaded, discover
- * downloaded LLM models via `/api/v0/models` and auto-load one via
- * `/api/v1/models/load`. Prefers the configured model when available,
- * otherwise falls back to any downloaded LLM.
- *
- * @returns {Promise<string|null>} The id of a loaded LLM model, or null
- */
-async function ensureLLMModelLoaded(config) {
-  const baseUrl = getBaseUrl(config.endpoint);
-
-  const listResponse = await fetchWithTimeout(`${baseUrl}/api/v0/models`, {
-    method: 'GET'
-  }, MODEL_LIST_TIMEOUT_MS).catch(() => null);
-
-  if (!listResponse?.ok) return null;
-
-  const payload = await readResponseJson(listResponse);
-  const allModels = payload?.data || [];
-  const llmModels = allModels.filter(m => m.type === 'llm');
-
-  if (llmModels.length === 0) {
-    console.warn('⚠️ No LLM models downloaded in LM Studio — download one in the Discover tab');
-    return null;
-  }
-
-  // If any LLM is already loaded, prefer the configured one; otherwise use any loaded LLM
-  const loaded = llmModels.filter(m => m.state === 'loaded');
-  if (loaded.length > 0) {
-    const match = loaded.find(m => m.id === config.model || m.id.includes(config.model));
-    return (match || loaded[0]).id;
-  }
-
-  // Need to load one — prefer configured model, else first available
-  const preferred = llmModels.find(m => m.id === config.model || m.id.includes(config.model))
-    || llmModels[0];
-
-  console.log(`📦 Auto-loading LLM model: ${preferred.id}`);
-
-  const loadResponse = await fetchWithTimeout(`${baseUrl}/api/v1/models/load`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: preferred.id })
-  }, MODEL_LOAD_TIMEOUT_MS).catch(err => ({ ok: false, _err: err.message }));
-
-  if (!loadResponse.ok) {
-    const errText = loadResponse._err || await loadResponse.text?.().catch(() => 'unknown error') || 'unknown error';
-    console.error(`❌ Failed to auto-load LLM model ${preferred.id}: ${errText}`);
-    return null;
-  }
-
-  console.log(`✅ LLM model loaded: ${preferred.id}`);
-  return preferred.id;
-}
-
-/**
- * Call LM Studio API for classification
- */
-async function callLLM(prompt, config) {
-  // Make sure a model is loaded before sending the request — LM Studio returns
-  // 400 "No models loaded" otherwise.
-  const loadedModel = await ensureLLMModelLoaded(config);
-  const modelToUse = loadedModel || config.model;
-
-  const response = await fetchWithTimeout(config.endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer lm-studio`
-    },
-    body: JSON.stringify({
-      model: modelToUse,
-      messages: [
-        {
-          role: 'system',
-          content: 'You are a memory classification assistant. Return only valid JSON.'
-        },
-        {
-          role: 'user',
-          content: prompt
-        }
-      ],
-      temperature: 0.1,
-      max_tokens: 2000
-    })
-  }, config.timeout);
-
-  if (!response.ok) {
-    const error = await response.text().catch(() => 'Unknown error');
-    throw new Error(`LLM API error ${response.status}: ${error}`);
-  }
-
-  const data = await readResponseJson(response);
-  return data.choices?.[0]?.message?.content || '';
 }
 
 /**
@@ -400,16 +286,25 @@ export async function classifyMemories(task, agentOutput) {
     return { memories: [], rejected: [], usedLLM: false, skipped: 'classifier-disabled' };
   }
 
-  const provider = providerId ? await resolveToolFreeProvider(providerId) : null;
-  if (providerId ? !provider : !(await isLegacyAvailable(config))) {
+  if (!providerId) {
+    return { memories: [], rejected: [], usedLLM: false, skipped: 'classifier-unassigned' };
+  }
+
+  const provider = await resolveToolFreeProvider(providerId);
+  if (!provider) {
     return { memories: [], rejected: [], usedLLM: false, skipped: 'classifier-unavailable' };
   }
 
-  const prompt = await buildClassificationPrompt(task, agentOutput, config);
-  const llmResponse = await (provider
-    ? callAssignedClassifier(provider, model, prompt, config.timeout)
-    : callLLM(prompt, config)
-  ).catch(() => {
+  const prompt = await buildClassificationPrompt(task, agentOutput);
+  // The prompt is sent whole or not at all: count it against the assigned
+  // model's window and skip rather than cut the agent's closing summary.
+  const { completionContextRefusal } = await import('../chatCompletionExchange.js');
+  if (completionContextRefusal(provider, model || provider.defaultModel || null, prompt)) {
+    console.log(`📏 Memory classifier skipped: ${agentOutput.length}-char output does not fit the assigned model's context window`);
+    return { memories: [], rejected: [], usedLLM: false, skipped: 'output-over-limit', fallbackAvailable: config.fallbackToPatterns };
+  }
+
+  const llmResponse = await callAssignedClassifier(provider, model, prompt, config.timeout).catch(() => {
     console.log('⚠️ LLM classification request failed');
     return null;
   });
@@ -457,21 +352,11 @@ async function callAssignedClassifier(provider, model, prompt, timeout) {
   return text;
 }
 
-async function isLegacyAvailable(config) {
-  const response = await fetchWithTimeout(
-    config.endpoint.replace('/chat/completions', '/models'),
-    { method: 'GET' },
-    HEALTH_CHECK_TIMEOUT_MS
-  ).catch(() => null);
-
-  return response?.ok === true;
-}
-
 /** Check reachability without submitting any agent output or starting inference. */
 export async function getClassifierAvailability() {
-  const { config, providerId, model, disabled } = await resolveClassifier();
+  const { providerId, model, disabled } = await resolveClassifier();
   if (disabled) return { available: false, disabled: true };
-  if (!providerId) return { available: await isLegacyAvailable(config), disabled: false };
+  if (!providerId) return { available: false, disabled: false };
 
   const provider = await resolveToolFreeProvider(providerId);
   if (!provider) return { available: false, disabled: false };
