@@ -191,7 +191,9 @@ Use {portosApiUrl} as the base URL for the paths below. Supply the authenticated
 2. Get the app's JIRA config: jira.instanceId and jira.projectKey
 3. Call GET /api/jira/instances/:instanceId/my-sprint-tickets/:projectKey to get tickets assigned to me in current sprint
 4. For each ticket, evaluate what needs to be done next:
-   a) Needs clarification or better requirements? Create a Review Hub todo via POST /api/review/todo with title "[TICKET-KEY] Needs clarification" and description listing the questions b) Blocked or needs discussion? Create a Review Hub todo with title "[TICKET-KEY] Blocked" and description explaining the blockers c) Well-defined and ready to work? Mark it as a candidate for implementation
+   a) Needs clarification or better requirements? Create a Review Hub todo via POST /api/review/todo with title "[TICKET-KEY] Needs clarification" and description listing the questions
+   b) Blocked or needs discussion? Create a Review Hub todo with title "[TICKET-KEY] Blocked" and description explaining the blockers
+   c) Well-defined and ready to work? Mark it as a candidate for implementation
 5. Prioritize tickets marked as HIGH or Blocker
 
 Send triage questions and blockers to the Review Hub. Use the ticket comment in Phase 2 to link the PR or MR.

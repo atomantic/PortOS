@@ -76,7 +76,7 @@ describe('scheduled task prompt catalog', () => {
         if (/^\s*```/.test(line)) fenced = !fenced;
         const next = lines[i + 1];
         if (fenced || next === undefined) return;
-        if (line.trim().length >= 40 && /[\w,]$/.test(line) && /^\s*[a-z]/.test(next)) {
+        if (line.trim().length >= 40 && /[\w,]$/.test(line) && /^\s*[a-z]/.test(next) && !/^\s*[a-z][.)]\s/.test(next)) {
           wrapped.push(`${key}: …${line.slice(-30)}⏎${next.trim().slice(0, 30)}`);
         }
       });
