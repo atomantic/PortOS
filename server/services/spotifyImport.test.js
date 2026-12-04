@@ -6,7 +6,6 @@ import {
   spotifyRecordToCandidate,
   spotifyActivityCandidates,
   summarizeSpotifyCandidates,
-  parseSpotifyJsonText,
 } from './spotifyImport.js';
 
 // A representative extended-history record (Spotify's 2023+ export shape).
@@ -189,18 +188,3 @@ describe('summarizeSpotifyCandidates', () => {
   });
 });
 
-describe('parseSpotifyJsonText', () => {
-  it('parses a top-level array', () => {
-    expect(parseSpotifyJsonText(JSON.stringify([extendedRecord]))).toHaveLength(1);
-  });
-  it('unwraps an { items: [...] } shape', () => {
-    expect(parseSpotifyJsonText(JSON.stringify({ items: [extendedRecord] }))).toHaveLength(1);
-  });
-  it('returns [] for a non-array/object shape', () => {
-    expect(parseSpotifyJsonText('42')).toEqual([]);
-    expect(parseSpotifyJsonText('{"foo":1}')).toEqual([]);
-  });
-  it('throws on malformed JSON', () => {
-    expect(() => parseSpotifyJsonText('{not json')).toThrow();
-  });
-});

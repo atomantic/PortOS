@@ -16,12 +16,11 @@
  */
 
 import { execFileSync } from 'child_process';
-import { realpathSync } from 'fs';
 import { dirname, isAbsolute, join, sep } from 'path';
 import { fileURLToPath } from 'url';
 import { PORTS } from '../server/lib/ports.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
-import { importPm2, PM2_BIN } from './lib/pm2Resolve.js';
+import { importPm2, normalizePath, PM2_BIN, withTimeout } from './lib/pm2Resolve.js';
 import { redactPaths } from './pm2-daemon-refresh.js';
 
 const ROOT_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -31,16 +30,6 @@ const AUTOFIXER = 'portos-autofixer';
 const COS = 'portos-cos';
 const UI = 'portos-ui';
 const DASHBOARD_PORT = String(PORTS.AUTOFIXER_UI);
-
-const normalizePath = (path) => {
-  let resolved = path;
-  try {
-    resolved = realpathSync(path);
-  } catch {
-    // Checkout moved or removed since launch — compare the literal spelling.
-  }
-  return process.platform === 'win32' || process.platform === 'darwin' ? resolved.toLowerCase() : resolved;
-};
 
 const isInside = (child, root) => {
   const c = normalizePath(child);
@@ -62,16 +51,6 @@ function runsFrom({ name, pm2_env: env }, root) {
   return normalizePath(env.pm_cwd) === normalizePath(root) && isInside(env.pm_exec_path, root);
 }
 const isOnlineHere = (proc, root) => proc.pm2_env?.status === 'online' && runsFrom(proc, root);
-
-const withTimeout = (promise, ms, label) => {
-  let timer;
-  return Promise.race([
-    promise.finally(() => clearTimeout(timer)),
-    new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
-    }),
-  ]);
-};
 
 export async function listPm2Processes() {
   const pm2 = await importPm2();

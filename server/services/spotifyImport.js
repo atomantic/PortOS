@@ -23,6 +23,7 @@
  * parsing is deterministic and LLM-free.
  */
 import { readFile } from 'fs/promises';
+import { parseHistoryJsonText } from '../lib/activityImportParsing.js';
 import { collectZipEntries, isZipUpload } from '../lib/zipStream.js';
 import { shortSummary, recordEvents } from './humanActivity.js';
 
@@ -157,16 +158,6 @@ export function summarizeSpotifyCandidates(candidates = []) {
   };
 }
 
-// Parse the text of a single Spotify history JSON file into a record array.
-// Tolerates a top-level array (the normal shape) and a `{ items: [...] }`
-// wrapper; anything else yields []. Throws only on malformed JSON.
-export function parseSpotifyJsonText(text) {
-  const parsed = JSON.parse(text);
-  if (Array.isArray(parsed)) return parsed;
-  if (Array.isArray(parsed?.items)) return parsed.items;
-  return [];
-}
-
 // ---------------------------------------------------------------------------
 // File ingestion (ZIP or single JSON) → records.
 // ---------------------------------------------------------------------------
@@ -187,13 +178,13 @@ export async function readSpotifyRecords(file) {
     await collectZipEntries(file.path, {
       match: isHistoryJsonEntry,
       onMatch: (buf) => {
-        for (const r of parseSpotifyJsonText(buf.toString('utf-8'))) records.push(r);
+        for (const r of parseHistoryJsonText(buf.toString('utf-8'))) records.push(r);
       },
     });
     return records;
   }
   const text = await readFile(file.path, 'utf-8');
-  return parseSpotifyJsonText(text);
+  return parseHistoryJsonText(text);
 }
 
 // End-to-end import seam: read the file → map → (preview | record). Returns

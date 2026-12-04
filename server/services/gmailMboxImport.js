@@ -36,6 +36,7 @@ import { createHash } from 'crypto';
 import { homedir } from 'os';
 import path from 'path';
 
+import { resolveInstantIso } from '../lib/activityImportParsing.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { scrubHomePath } from '../lib/homePath.js';
 import { cleanMessageId } from '../lib/emailMessageId.js';
@@ -172,15 +173,6 @@ export function parseGmailLabels(value) {
   return String(value).split(',').map((l) => l.trim()).filter(Boolean);
 }
 
-// Resolve an RFC-2822 `Date` header to a UTC ISO string, or null if unparseable.
-// V8's Date parses RFC-2822 dates (`Mon, 15 Jan 2024 18:30:45 -0800`) with their
-// explicit offset, so no OS-timezone ambiguity to correct for.
-export function resolveMboxInstant(value) {
-  if (!value) return null;
-  const d = new Date(String(value).trim());
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
-}
-
 // Classify a message as 'sent' or 'received'. Gmail Takeout stamps outbound mail
 // with the `Sent` label in `X-Gmail-Labels`; an explicit `selfEmails` match on
 // the From address is authoritative when provided (covers exports where the
@@ -198,7 +190,7 @@ export function gmailDirection(labels, fromEmail, selfEmails = []) {
 // header metadata + a short recipient/sender summary are kept — never the body.
 export function mboxMessageToCandidate(headerLines, { selfEmails = [] } = {}) {
   const headers = parseHeaderLines(headerLines);
-  const happenedAt = resolveMboxInstant(headerValue(headers, 'date'));
+  const happenedAt = resolveInstantIso(headerValue(headers, 'date'));
   if (!happenedAt) return null;
 
   const messageId = cleanMessageId(headerValue(headers, 'message-id'));

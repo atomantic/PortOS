@@ -29,6 +29,7 @@
  * the first exact timestamp. Parsing is deterministic and LLM-free.
  */
 import { readFile } from 'fs/promises';
+import { parseHistoryJsonText, resolveInstantIso } from '../lib/activityImportParsing.js';
 import { collectZipEntries, isZipUpload } from '../lib/zipStream.js';
 import { youtubeVideoIdFromUrl } from '../lib/youtubeUrl.js';
 import { shortSummary, recordEvents, localDayKey } from './humanActivity.js';
@@ -43,15 +44,6 @@ import { getUserTimezone } from './userTimezone.js';
 // Video-id extraction is the canonical rule in `lib/youtubeUrl.js` — re-exported
 // here so the importer's long-standing public surface keeps working (#6014).
 export { youtubeVideoIdFromUrl };
-
-// Resolve a Takeout watch timestamp to a UTC ISO string, or null if unparseable.
-// Takeout's `time` is ISO-8601 with a `Z` (or an explicit offset), so a plain
-// Date parse is correct — no OS-timezone ambiguity to correct for.
-export function resolveYoutubeInstant(value) {
-  if (!value) return null;
-  const d = new Date(String(value).trim());
-  return Number.isNaN(d.getTime()) ? null : d.toISOString();
-}
 
 // Strip Takeout's localized action prefix from a title. English exports prefix
 // "Watched " (videos) / "Viewed " (some ads); other locales differ. We only strip
@@ -70,7 +62,7 @@ export function stripWatchedPrefix(title) {
 // local-day dedupe bucket so a watch near local midnight keys to the right day.
 export function takeoutWatchRecordToCandidate(record, timezone) {
   if (!record || typeof record !== 'object') return null;
-  const happenedAt = resolveYoutubeInstant(record.time);
+  const happenedAt = resolveInstantIso(record.time);
   if (!happenedAt) return null;
   const videoId = youtubeVideoIdFromUrl(record.titleUrl);
   if (!videoId) return null;
@@ -139,16 +131,6 @@ export function summarizeYoutubeCandidates(candidates = []) {
   };
 }
 
-// Parse the text of a single Takeout watch-history JSON file into a record array.
-// Tolerates a top-level array (the normal shape) and an `{ items: [...] }`
-// wrapper; anything else yields []. Throws only on malformed JSON.
-export function parseYoutubeJsonText(text) {
-  const parsed = JSON.parse(text);
-  if (Array.isArray(parsed)) return parsed;
-  if (Array.isArray(parsed?.items)) return parsed.items;
-  return [];
-}
-
 // ---------------------------------------------------------------------------
 // File ingestion (ZIP or single JSON) → records.
 // ---------------------------------------------------------------------------
@@ -171,13 +153,13 @@ export async function readYoutubeRecords(file) {
     await collectZipEntries(file.path, {
       match: isWatchHistoryJsonEntry,
       onMatch: (buf) => {
-        for (const r of parseYoutubeJsonText(buf.toString('utf-8'))) records.push(r);
+        for (const r of parseHistoryJsonText(buf.toString('utf-8'))) records.push(r);
       },
     });
     return records;
   }
   const text = await readFile(file.path, 'utf-8');
-  return parseYoutubeJsonText(text);
+  return parseHistoryJsonText(text);
 }
 
 // End-to-end import seam: read the file → map → (preview | record). Returns

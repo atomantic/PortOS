@@ -7,7 +7,7 @@ import { PATHS } from '../lib/paths.js';
 import { createDatabaseMaintenanceJournal } from '../lib/databaseMaintenanceJournal.js';
 import { isTestRunner } from '../lib/runtimeEnv.js';
 import { isDisposableRoot } from '../lib/dataRoot.js';
-import { runDatabaseTransfer } from './databaseMaintenanceTransfer.js';
+import { runDatabaseTransfer, syncPath } from './databaseMaintenanceTransfer.js';
 import { readRecordedProducers } from './databaseMaintenanceProducers.js';
 import { restartMaintenanceProducer } from './pm2.js';
 import { snapshotProcesses, spawnDatabaseMaintenanceWorker } from '../lib/detachedSpawn.js';
@@ -20,12 +20,6 @@ const refused = (reason) => Object.assign(
   new Error(`Database cutover refused: ${reason}. Maintenance remains fenced.`),
   { code: 'DATABASE_CUTOVER' },
 );
-
-function syncPath(path) {
-  if (process.platform === 'win32') return;
-  const fd = openSync(path, 'r');
-  try { fsyncSync(fd); } finally { closeSync(fd); }
-}
 
 const ROUTING_VARIABLES = ['PGHOST', 'PGHOSTADDR', 'PGPORT', 'PGUSER', 'PGDATABASE', 'PGSERVICE', 'PGSERVICEFILE',
   'PGOPTIONS', 'PGMODE', 'PORTOS_NATIVE_PGPORT', 'PGPORT_DOCKER'];

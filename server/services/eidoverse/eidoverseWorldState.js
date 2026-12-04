@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { atomicWrite, dataPath, ensureDir, readJSONFile } from '../../lib/fileUtils.js';
-import { normalizeEidoverseLabelAliases } from '../../lib/eidoverseWorldLabels.js';
+import { normalizeEidoverseLabelAliases, safeWorldText as safeText } from '../../lib/eidoverseWorldLabels.js';
 import {
   EIDOVERSE_ASSET_SLOTS_BY_DISTRICT,
   EIDOVERSE_ASSET_RECIPE_VERSION,
@@ -83,15 +83,10 @@ const DEFAULT_STATE = {
 
 const stateLock = createMutex();
 
+export { safeText };
 export const clone = (value) => structuredClone(value);
 export function shortHash(value) {
   return createHash('sha256').update(String(value)).digest('hex').slice(0, 12);
-}
-
-export function safeText(value, fallback = '', max = 160) {
-  if (typeof value !== 'string') return fallback;
-  const clean = value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim();
-  return clean ? clean.slice(0, max) : fallback;
 }
 
 function validWorldName(value, fallback = DEFAULT_WORLD) {

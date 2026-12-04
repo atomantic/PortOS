@@ -48,7 +48,6 @@ import {
   parseHeaderLines,
   headerValue,
   parseGmailLabels,
-  resolveMboxInstant,
   gmailDirection,
   mboxMessageToCandidate,
   createMboxLineReader,
@@ -132,16 +131,6 @@ describe('gmailMboxImport — pure helpers', () => {
     });
     it('returns [] for empty input', () => {
       expect(parseGmailLabels('')).toEqual([]);
-    });
-  });
-
-  describe('resolveMboxInstant', () => {
-    it('parses an RFC-2822 date with explicit offset', () => {
-      expect(resolveMboxInstant('Mon, 15 Jan 2024 18:30:45 -0800')).toBe('2024-01-16T02:30:45.000Z');
-    });
-    it('returns null for an unparseable date', () => {
-      expect(resolveMboxInstant('not a date')).toBeNull();
-      expect(resolveMboxInstant('')).toBeNull();
     });
   });
 

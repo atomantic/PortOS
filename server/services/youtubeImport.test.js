@@ -1,12 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
   youtubeVideoIdFromUrl,
-  resolveYoutubeInstant,
   stripWatchedPrefix,
   takeoutWatchRecordToCandidate,
   youtubeWatchActivityCandidates,
   summarizeYoutubeCandidates,
-  parseYoutubeJsonText,
 } from './youtubeImport.js';
 
 const TZ = 'America/New_York';
@@ -38,17 +36,6 @@ describe('youtubeVideoIdFromUrl', () => {
     expect(youtubeVideoIdFromUrl('https://www.youtube.com/feed/history')).toBeNull();
     expect(youtubeVideoIdFromUrl('')).toBeNull();
     expect(youtubeVideoIdFromUrl(null)).toBeNull();
-  });
-});
-
-describe('resolveYoutubeInstant', () => {
-  it('passes ISO-8601 timestamps through', () => {
-    expect(resolveYoutubeInstant('2024-01-05T18:30:00Z')).toBe('2024-01-05T18:30:00.000Z');
-  });
-  it('returns null for empty/unparseable values', () => {
-    expect(resolveYoutubeInstant('')).toBeNull();
-    expect(resolveYoutubeInstant(null)).toBeNull();
-    expect(resolveYoutubeInstant('not a date')).toBeNull();
   });
 });
 
@@ -152,18 +139,3 @@ describe('summarizeYoutubeCandidates', () => {
   });
 });
 
-describe('parseYoutubeJsonText', () => {
-  it('parses a top-level array', () => {
-    expect(parseYoutubeJsonText(JSON.stringify([watchRecord]))).toHaveLength(1);
-  });
-  it('unwraps an { items: [...] } shape', () => {
-    expect(parseYoutubeJsonText(JSON.stringify({ items: [watchRecord] }))).toHaveLength(1);
-  });
-  it('returns [] for a non-array/object shape', () => {
-    expect(parseYoutubeJsonText('42')).toEqual([]);
-    expect(parseYoutubeJsonText('{"foo":1}')).toEqual([]);
-  });
-  it('throws on malformed JSON', () => {
-    expect(() => parseYoutubeJsonText('{not json')).toThrow();
-  });
-});

@@ -20,7 +20,7 @@ const DUMP_COMPLETE = '-- PostgreSQL database dump complete';
 const TAIL_BYTES = 4096;
 const TARGET_PROBE_TIMEOUT_MS = 10_000;
 
-function syncPath(path) {
+export function syncPath(path) {
   if (process.platform === 'win32') return;
   const fd = openSync(path, 'r');
   try { fsyncSync(fd); } finally { closeSync(fd); }
