@@ -53,22 +53,26 @@ const store = new Map();
 const storeFault = { failOnList: false, failWrites: false };
 let writeTail = Promise.resolve();
 const clone = (v) => JSON.parse(JSON.stringify(v));
-const mutateMock = (id, transform) => {
-  const run = writeTail.then(async () => {
-    if (!store.has(id)) throw Object.assign(new Error('Project not found'), { status: 404 });
-    if (storeFault.failWrites) throw new Error('store write failed');
-    const current = clone(store.get(id));
-    const out = transform(current);
-    store.set(id, clone(out.project));
-    return out;
-  });
+const mutateUnqueued = async (id, transform) => {
+  if (!store.has(id)) throw Object.assign(new Error('Project not found'), { status: 404 });
+  if (storeFault.failWrites) throw new Error('store write failed');
+  const current = clone(store.get(id));
+  const out = transform(current);
+  store.set(id, clone(out.project));
+  return out;
+};
+const withWriteTail = (work) => {
+  const run = writeTail.then(work);
   writeTail = run.catch(() => {});
   return run;
 };
+const mutateMock = (id, transform) => withWriteTail(() => mutateUnqueued(id, transform));
 vi.mock('./projects.js', () => ({
   getProject: async (id) => (store.has(id) ? clone(store.get(id)) : null),
+  getStoredProjectRecord: async (id) => (store.has(id) ? clone(store.get(id)) : null),
   listProjects: async () => [...store.values()].map(clone),
   mutateProjectRecord: (...args) => mutateMock(...args),
+  withProjectMediaMutation: (work) => withWriteTail(() => work({ mutateProjectRecord: mutateUnqueued })),
   appendSceneTakes: async (id, sceneId, inputs) => {
     const { appendSceneTakes: append } = await import('./takes.js');
     const outcome = await mutateMock(id, current => append(current, sceneId, inputs), {

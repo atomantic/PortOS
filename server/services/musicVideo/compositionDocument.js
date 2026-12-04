@@ -37,7 +37,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { isPathInsideDir } from '../../lib/pathSafety.js';
 import { readZipArchive, unsafeZipEntryName } from '../../lib/zipArchive.js';
 import { createZip } from '../../lib/zipWriter.js';
-import { listProjects, mutateProjectRecord } from './projects.js';
+import { getStoredProjectRecord, listProjects, withProjectMediaMutation } from './projects.js';
 import { requireProject } from './requireProject.js';
 import { assertDocumentMediaPolicy } from './documentMediaPolicy.js';
 import { validateRequest } from '../../lib/validateRequest.js';
@@ -195,43 +195,91 @@ async function storeVersionNow(projectId, inputFiles, source, { draft = false, v
   };
   if (revisionNote) document.revisionNotes = [...revisionNotes, { ...revisionNote, directory: document.directory, createdAt: document.updatedAt }];
   else if (revisionNotes.length) document.revisionNotes = revisionNotes;
-  let outcome;
+  if (owner) {
+    let outcome;
+    try {
+      outcome = await withBackupAssetPublication(() => owner.publish(document, verifyCurrent));
+    } catch (error) {
+      await rm(finalDir, { recursive: true, force: true }).catch(() => {});
+      throw error;
+    }
+    return { project: outcome.project, document };
+  }
+  // The version folder is already in place; the row that first names it and
+  // any prune of superseded folders share one backup lease (#9982, #21367).
+  const outcome = await mutateDocumentAndPrune(projectId, (current) => {
+    verifyCurrent(current);
+    if (current.mediaMode !== initial.mediaMode) throw refuse('Media mode changed during import', 'COMPOSITION_DRAFT_STALE', 409);
+    const composition = normalizeComposition({ ...(current.composition || {}), ...(!draft ? { mode: 'document' } : {}) });
+    const project = { ...current, ...(importedMarks && { marks: importedMarks }), composition: { ...composition, [draft ? 'documentDraft' : 'document']: document }, updatedAt: document.updatedAt };
+    return { project };
+  }, {
+    warnOnPruneError: true,
+    onError: async ({ entered }) => {
+      // Never delete a folder whose row already committed (e.g. post-commit
+      // presentation failure) or whose commit state cannot be verified.
+      if (!entered || !(await isStoredDocumentReferenced(projectId, document.directory))) {
+        await rm(finalDir, { recursive: true, force: true }).catch(() => {});
+      }
+    },
+  });
+  console.log(`🧩 Music Video composition document ${versionId} stored for ${projectId.slice(0, 11)} (${files.length} files, ${source.kind})`);
+  return { project: outcome.project, document };
+}
+
+function projectDocumentDirectories(project) {
+  return [project?.composition?.document, project?.composition?.documentDraft]
+    .filter(Boolean)
+    .flatMap((document) => [document.directory, ...(document.revisionNotes || []).map(({ directory }) => directory)]);
+}
+
+async function isStoredDocumentReferenced(projectId, directory) {
   try {
-    // The version folder is already in place; the row that first names it
-    // commits under a backup lease (#9982). Pruning removes only folders no
-    // row names any more, so it needs none.
-    outcome = await withBackupAssetPublication(() => owner ? owner.publish(document, verifyCurrent) : mutateProjectRecord(projectId, (current) => {
-      verifyCurrent(current);
-      if (current.mediaMode !== initial.mediaMode) throw refuse('Media mode changed during import', 'COMPOSITION_DRAFT_STALE', 409);
-      const composition = normalizeComposition({ ...(current.composition || {}), ...(!draft ? { mode: 'document' } : {}) });
-      const project = { ...current, ...(importedMarks && { marks: importedMarks }), composition: { ...composition, [draft ? 'documentDraft' : 'document']: document }, updatedAt: document.updatedAt };
-      return { project };
+    const stored = await getStoredProjectRecord(projectId, { includeDeleted: true });
+    return Boolean(stored && projectDocumentDirectories(stored).includes(directory));
+  } catch {
+    return true;
+  }
+}
+
+async function mutateDocumentAndPrune(projectId, transform, { warnOnPruneError = false, onError = null } = {}) {
+  let entered = false;
+  try {
+    return await withBackupAssetPublication(() => withProjectMediaMutation(async ({ mutateProjectRecord: mutateAdmitted }) => {
+      entered = true;
+      try {
+        const outcome = await mutateAdmitted(projectId, transform);
+        if (warnOnPruneError) {
+          await pruneDocumentVersions(projectId).catch((err) => {
+            console.warn(`⚠️ Music Video composition document prune failed for ${projectId.slice(0, 11)}: ${err.message}`);
+          });
+        } else {
+          await pruneDocumentVersions(projectId);
+        }
+        return outcome;
+      } catch (error) {
+        if (onError) await onError({ entered: true });
+        throw error;
+      }
     }));
   } catch (error) {
-    await rm(finalDir, { recursive: true, force: true }).catch(() => {});
+    if (!entered && onError) await onError({ entered: false });
     throw error;
   }
-  if (owner) return { project: outcome.project, document };
-  console.log(`🧩 Music Video composition document ${versionId} stored for ${projectId.slice(0, 11)} (${files.length} files, ${source.kind})`);
-  await pruneDocumentVersions(projectId).catch((err) => {
-    console.warn(`⚠️ Music Video composition document prune failed for ${projectId.slice(0, 11)}: ${err.message}`);
-  });
-  return { project: outcome.project, document };
 }
 
 /**
  * Remove this project's version folders that no project (live or tombstoned —
  * a clone may share one) points at. Hidden `.partial` leftovers go too.
+ * Caller holds `withBackupAssetPublication` and `withProjectMediaMutation`.
  */
 async function pruneDocumentVersions(projectId) {
   assertProjectId(projectId);
   const root = projectDocumentRoot(projectId);
   const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
   if (!entries.length) return 0;
-  const referenced = new Set((await listProjects({ includeDeleted: true }))
-    .flatMap((project) => [project.composition?.document, project.composition?.documentDraft])
-    .filter(Boolean)
-    .flatMap((document) => [document.directory, ...(document.revisionNotes || []).map(({ directory }) => directory)]));
+  const referenced = new Set((await listProjects({ stored: true, includeDeleted: true }))
+    .flatMap(projectDocumentDirectories));
   let removed = 0;
   const staleBefore = Date.now() - 60 * 60 * 1000;
   for (const entry of entries) {
@@ -444,7 +492,7 @@ export function upgradeDocumentEngine(projectId, directory) {
 /** Select exactly the candidate the director reviewed. */
 export function acceptGeneratedDocument(projectId, directory, { verifyCurrent = () => {} } = {}) {
   return serializeProject(projectId, async () => {
-    const outcome = await mutateProjectRecord(projectId, (current) => {
+    const outcome = await mutateDocumentAndPrune(projectId, (current) => {
       const draft = current.composition?.documentDraft;
       if (!draft || draft.directory !== directory || draft.source?.kind !== 'generated') {
         throw refuse('The composition candidate changed — review the latest version', 'COMPOSITION_DRAFT_STALE', 409);
@@ -453,7 +501,6 @@ export function acceptGeneratedDocument(projectId, directory, { verifyCurrent = 
       const { documentDraft: _ignored, ...composition } = current.composition;
       return { project: { ...current, composition: { ...composition, mode: 'document', document: draft }, updatedAt: new Date().toISOString() } };
     });
-    await pruneDocumentVersions(projectId);
     return { project: outcome.project, document: outcome.project.composition.document };
   });
 }
@@ -461,14 +508,13 @@ export function acceptGeneratedDocument(projectId, directory, { verifyCurrent = 
 /** Discard a candidate without replacing the active document. */
 export function discardGeneratedDocument(projectId, directory) {
   return serializeProject(projectId, async () => {
-    const outcome = await mutateProjectRecord(projectId, (current) => {
+    const outcome = await mutateDocumentAndPrune(projectId, (current) => {
       if (current.composition?.documentDraft?.directory !== directory) {
         throw refuse('The composition candidate changed', 'COMPOSITION_DRAFT_STALE', 409);
       }
       const { documentDraft: _ignored, ...composition } = current.composition;
       return { project: { ...current, composition, updatedAt: new Date().toISOString() } };
     });
-    await pruneDocumentVersions(projectId);
     return { project: outcome.project };
   });
 }
@@ -519,14 +565,11 @@ export async function resolveDocumentFile(project, relPath) {
 export function detachDocument(projectId) {
   assertProjectId(projectId);
   return serializeProject(projectId, async () => {
-    const outcome = await mutateProjectRecord(projectId, (current) => {
+    const outcome = await mutateDocumentAndPrune(projectId, (current) => {
       if (!current.composition?.document) return { project: current };
       const { document: _removed, ...composition } = current.composition;
       return { project: { ...current, composition, updatedAt: new Date().toISOString() } };
-    });
-    await pruneDocumentVersions(projectId).catch((err) => {
-      console.warn(`⚠️ Music Video composition document prune failed for ${projectId.slice(0, 11)}: ${err.message}`);
-    });
+    }, { warnOnPruneError: true });
     return { project: outcome.project };
   });
 }
