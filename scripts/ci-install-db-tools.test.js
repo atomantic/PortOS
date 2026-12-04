@@ -248,9 +248,11 @@ describe.skipIf(process.platform === 'win32')('CI DB tool installation', () => {
   it('recovers from a stalled runner mirror through the official archive, keeping signing', () => {
     const result = run('slowRunner', 'cold');
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain('APT index refresh exceeded the 45s runner mirror budget');
+    expect(result.stdout).toContain('APT index refresh exceeded the 15s runner mirror budget');
     expect(result.stdout).toContain('switching to https://archive.ubuntu.com/ubuntu/');
     expect(result.sources).toBe(RUNNER_SOURCES.replace('http://azure.archive.ubuntu.com/ubuntu/', 'https://archive.ubuntu.com/ubuntu/'));
+    expect(result.sources).toContain('Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg');
+    expect(result.rawCalls.some((call) => call.includes('-o Acquire::ForceHash=sha256') && call.includes('--print-uris'))).toBe(true);
     expect(result.calls).toEqual([
       'apt-get update --error-on=any',
       'apt-get update --error-on=any',
@@ -258,16 +260,18 @@ describe.skipIf(process.platform === 'win32')('CI DB tool installation', () => {
       'apt-get install -y --no-install-recommends --download-only postgresql-client-17 ffmpeg',
       INSTALL_FROM_CACHE,
     ]);
-    // The primary stall spends 45s of fake time, leaving 345s of the one
+    // The primary stall spends 15s of fake time, leaving 375s of the one
     // total deadline for all fallback commands (no per-command reset).
-    expect(result.budgets).toEqual([45, 345, 345, 345]);
+    expect(result.budgets).toEqual([15, 375, 375, 375]);
     expect(result.githubPath).toBe('/usr/lib/postgresql/17/bin\n');
 
-    // Mirror failover also works with Ubuntu-only source filtering.
-    const browser = run('slowRunner', 'cold', { includePostgres: false });
+    // Mirror failover also works with Ubuntu-only source filtering and warm signed-index cache verification.
+    const browser = run('slowRunner', 'warm', { includePostgres: false });
     expect(browser.status, browser.stderr).toBe(0);
     expect(browser.sourceparts).toEqual([['ubuntu.sources'], ['ubuntu.sources']]);
-    expect(browser.budgets).toEqual([45, 345, 345, 345]);
+    expect(browser.budgets).toEqual([15, 375, 375]);
+    expect(browser.checksumCalls).toBe(1);
+    expect(browser.downloaded).toEqual([]);
   });
 
   it('reports a failed index refresh before resolving packages or reading cached bytes', () => {
@@ -306,7 +310,7 @@ describe.skipIf(process.platform === 'win32')('CI DB tool installation', () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('::error title=CI tool installation failed::');
     expect(result.stderr).toContain('within 390s');
-    expect(result.budgets).toEqual([45, 345]);
+    expect(result.budgets).toEqual([15, 375]);
     expect(result.calls).not.toContain(INSTALL_FROM_CACHE);
     expect(result.githubPath).toBe('');
   });
@@ -316,7 +320,7 @@ describe.skipIf(process.platform === 'win32')('CI DB tool installation', () => {
     expect(cold.status, cold.stderr).toBe(0);
     expect(cold.downloaded).toEqual([`download ${PACKAGE_FILE}`, `download ${COMPANION_FILE}`]);
     expect(cold.checksumCalls).toBe(0);
-    expect(cold.budgets).toEqual([45, 45, 45]);
+    expect(cold.budgets).toEqual([15, 15, 15]);
     expect(cold.stageCalls).toEqual(['stage 2 files']);
     expect(cold.cachedPackage).toBe(PACKAGE_BYTES);
     expect(cold.cachedPartial).toBe(false);
@@ -334,7 +338,7 @@ describe.skipIf(process.platform === 'win32')('CI DB tool installation', () => {
       'apt-get update --error-on=any',
       'apt-get --print-uris install -y --no-install-recommends postgresql-client-17 ffmpeg',
     ]);
-    expect(warm.budgets).toEqual([45, 45]);
+    expect(warm.budgets).toEqual([15, 15]);
     expect(warm.pgdg).toContain('[signed-by=');
   });
 

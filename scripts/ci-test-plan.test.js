@@ -24,7 +24,8 @@ import { collectPlanInputs, collectSuperColliderLiveInputs } from './lib/ciPlanI
 import { staticImportClosure } from '../server/lib/staticImportGraph.js';
 import { readCiJobs } from './lib/ciWorkflowJobs.js';
 import { workflowJobs } from './lib/workflowJobs.js';
-import { BROWSER_SUITES } from './lib/browserSuites.js';
+import { BROWSER_SUITES, browserShardSlice } from './lib/browserSuites.js';
+import { browserTestProfileFiles, BROWSER_FIDELITY_ONLY_FILES } from './lib/browserTestProfiles.js';
 
 // Capture the planner's stderr so a spawn adds nothing to the run's output; a
 // failing spawn still reports it on the thrown error.
@@ -591,11 +592,12 @@ it('projects transitive browser consumers through the planner CLI without replac
     expect(related.server_files).not.toContain(deferredSuite);
     expect(browsers(related)).toEqual([staticSuite, deferredSuite]);
     expect(related.browser_shards).toEqual([1, 2]);
+    expect(related.browser_shard_count).toBe(2);
     expect(related.suite_reasons.browser).toBe('2 cross-workspace browser suite(s) selected');
     expect(browsers(plan([leaf, staticSuite]))).toEqual([staticSuite, deferredSuite]);
     expect(browsers(plan([unrelated]))).toEqual([]);
     expect(browsers(plan(['docs/README.md']))).toEqual([]);
-    expect(plan([staticSuite])).toMatchObject({ browser: true, browser_files: [staticSuite], browser_shards: [1] });
+    expect(plan([staticSuite])).toMatchObject({ browser: true, browser_files: [staticSuite], browser_shards: [1], browser_shard_count: 1 });
     expect(browsers(plan([], true))).toEqual([staticSuite, deferredSuite, independentSuite]);
 
     // Inconclusive discovery widens only the affected registered suite while
@@ -734,6 +736,58 @@ describe('cross-workspace browser suites (#10312)', () => {
     const plan = buildCiTestPlan([BROWSER_SUITES[0]], { trackedFiles: BROWSER_SUITES });
 
     expect(plan.browserFiles).toEqual([BROWSER_SUITES[0]]);
+  });
+
+  it('omits empty browser shards while preserving browser_shard_count partition identity and full suite coverage', () => {
+    // Seven suites that leave shards 3, 4, and 6 empty under smoke (and 3, 4 under full).
+    const seven = BROWSER_SUITES.slice(0, 7);
+    for (const [browserProfile, expectedShards] of [
+      ['smoke', [1, 2, 5, 7]],
+      ['full', [1, 2, 5, 6, 7]],
+    ]) {
+      const plan = buildCiTestPlan(seven, { trackedFiles: BROWSER_SUITES, browserProfile });
+      expect(plan.browserShardCount, browserProfile).toBe(7);
+      expect(plan.shards.browser, browserProfile).toEqual(expectedShards);
+      const activeFiles = browserTestProfileFiles(browserProfile, plan.browserFiles);
+      const covered = plan.shards.browser.flatMap((index) => {
+        const slice = browserShardSlice(activeFiles, { index, count: plan.browserShardCount }, browserProfile);
+        expect(slice.length, `${browserProfile} shard ${index}`).toBeGreaterThan(0);
+        return slice;
+      });
+      expect(covered.sort(), browserProfile).toEqual([...activeFiles].sort());
+    }
+
+    // Four suites leaving shard 1 empty under the four-shard partition keep count 4.
+    const four = BROWSER_SUITES.slice(0, 4);
+    const fourPlan = buildCiTestPlan(four, { trackedFiles: BROWSER_SUITES });
+    expect(fourPlan.browserShardCount).toBe(4);
+    expect(fourPlan.shards.browser).toEqual([2, 3, 4]);
+    expect(fourPlan.shards.browser.flatMap((index) => browserShardSlice(fourPlan.browserFiles, { index, count: 4 }, 'smoke')).sort())
+      .toEqual([...four].sort());
+
+    // Two suites that share shard 1 in full profile split across shards 1 and 2 in smoke.
+    const two = BROWSER_SUITES.slice(0, 2);
+    const twoFull = buildCiTestPlan(two, { trackedFiles: BROWSER_SUITES, browserProfile: 'full' });
+    expect(twoFull.browserShardCount).toBe(2);
+    expect(twoFull.shards.browser).toEqual([1]);
+    const twoSmoke = buildCiTestPlan(two, { trackedFiles: BROWSER_SUITES, browserProfile: 'smoke' });
+    expect(twoSmoke.browserShardCount).toBe(2);
+    expect(twoSmoke.shards.browser).toEqual([1, 2]);
+
+    // A fidelity-only suite alone still keeps [1]/1 so the browser job records deferred-only output.
+    const fidelityOnly = BROWSER_FIDELITY_ONLY_FILES[0];
+    const deferredPlan = buildCiTestPlan([fidelityOnly], { trackedFiles: BROWSER_SUITES, browserProfile: 'smoke' });
+    expect(deferredPlan.browserShardCount).toBe(1);
+    expect(deferredPlan.shards.browser).toEqual([1]);
+
+    // When paired with a smoke suite on shard 1, smoke omits shard 2 while full keeps both.
+    const paired = [BROWSER_SUITES[0], fidelityOnly];
+    const pairedSmoke = buildCiTestPlan(paired, { trackedFiles: BROWSER_SUITES, browserProfile: 'smoke' });
+    expect(pairedSmoke.browserShardCount).toBe(2);
+    expect(pairedSmoke.shards.browser).toEqual([1]);
+    const pairedFull = buildCiTestPlan(paired, { trackedFiles: BROWSER_SUITES, browserProfile: 'full' });
+    expect(pairedFull.browserShardCount).toBe(2);
+    expect(pairedFull.shards.browser).toEqual([1, 2]);
   });
 });
 
@@ -907,7 +961,7 @@ describe('path-gated single-purpose jobs', () => {
     }
     // Every other impact output stays a declared, separately emitted value.
     const impactOutputs = [...workflowJobs(ci).impact.matchAll(/^ {6}(\w+): \$\{\{/gm)].map(([, name]) => name);
-    expect(impactOutputs).toEqual(['plan', 'server_shards', 'client_shards', 'browser_shards', 'db_image']);
+    expect(impactOutputs).toEqual(['plan', 'server_shards', 'client_shards', 'browser_shards', 'browser_shard_count', 'db_image']);
     for (const [, name] of ci.matchAll(/needs\.impact\.outputs\.(\w+)/g)) expect(impactOutputs, name).toContain(name);
   });
 

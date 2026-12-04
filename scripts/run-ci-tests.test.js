@@ -986,13 +986,14 @@ describe('ci.yml shard wiring', () => {
     const start = body.indexOf('- name: Run cross-workspace browser suites');
     expect(start).toBeGreaterThan(0);
     const step = body.slice(start, body.indexOf('- name:', start + 1));
+    expect(body).toContain('name: Browser suites (${{ matrix.shard }}/${{ needs.impact.outputs.browser_shard_count }})');
     expect(body).toContain('shard: ${{ fromJSON(needs.impact.outputs.browser_shards) }}');
     expect(body).toContain('fail-fast: false');
     expect(step).toContain('CI_TEST_MODE: files');
-    expect(step).toContain('CI_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}');
+    expect(step).toContain('CI_SHARD: ${{ matrix.shard }}/${{ needs.impact.outputs.browser_shard_count }}');
     expect(step).toContain('PORTOS_CI_BROWSER_OWNER: browser');
-    expect(body).toContain('-browser-${{ matrix.shard }}of${{ strategy.job-total }}');
-    expect(body).toContain('name: animatic-capture-diagnostics-${{ matrix.shard }}of${{ strategy.job-total }}');
+    expect(body).toContain('-browser-${{ matrix.shard }}of${{ needs.impact.outputs.browser_shard_count }}');
+    expect(body).toContain('name: animatic-capture-diagnostics-${{ matrix.shard }}of${{ needs.impact.outputs.browser_shard_count }}');
     expect(step).toContain('CI_TEST_FILES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).browser_files) }}');
     expect(step).toContain("PORTOS_REQUIRE_BROWSER_SUITES: '1'");
     // The client workspace must be installed before the suites bundle it.
@@ -1041,7 +1042,7 @@ describe('ci.yml shard wiring', () => {
     expect(start).toBeGreaterThan(0);
     const step = body.slice(start, body.indexOf('- name:', start + 1));
     expect(step).toContain('if: failure()');
-    expect(step).toContain('name: template-parity-diagnostics-${{ matrix.shard }}of${{ strategy.job-total }}');
+    expect(step).toContain('name: template-parity-diagnostics-${{ matrix.shard }}of${{ needs.impact.outputs.browser_shard_count }}');
     for (const file of ['native.png', 'engine.png', 'parity.json']) {
       expect(step).toContain('${{ runner.temp }}/portos-ci-diagnostics/portos-vitest-*/template-parity/case-*/' + file);
     }

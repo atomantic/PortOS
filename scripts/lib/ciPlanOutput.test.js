@@ -14,7 +14,8 @@ import {
 } from './ciPlanOutput.js';
 import { TRACKED } from '../fixtures/ciPlanTrackedFiles.js';
 import { buildCiTestPlan } from '../ci-test-plan.js';
-import { BROWSER_SUITES } from './browserSuites.js';
+import { BROWSER_SUITES, browserShardSlice } from './browserSuites.js';
+import { browserTestProfileFiles } from './browserTestProfiles.js';
 import { WINDOWS_CONTRACT_TESTS } from './ciPlanRules.js';
 
 it('fans a test-only client plan out once it names four real-Chromium suites (#17616)', () => {
@@ -56,13 +57,19 @@ describe('CI plan shard selection', () => {
   });
 
   it.each([
-    [0, [1]], [1, [1]], [2, [1, 2]], [3, [1, 2]],
-    [4, [1, 2, 3, 4]], [6, [1, 2, 3, 4]], [7, [1, 2, 3, 4, 5, 6, 7]],
-  ])('chooses browser runners for %i selected suites without widening coverage', (suiteCount, shards) => {
+    [0, 1, [1]], [1, 1, [1]], [2, 2, [1, 2]], [3, 2, [1, 2]],
+    [4, 4, [2, 3, 4]], [6, 4, [2, 3, 4]], [7, 7, [1, 2, 5, 7]],
+  ])('chooses non-empty browser runners for %i selected suites while keeping partition count %i', (suiteCount, shardCount, shards) => {
     const browserFiles = BROWSER_SUITES.slice(0, suiteCount);
     const plan = buildCiTestPlan(browserFiles, { trackedFiles: [...TRACKED, ...BROWSER_SUITES] });
     expect(plan.browserFiles).toEqual([...browserFiles].sort());
+    expect(plan.browserShardCount).toBe(shardCount);
     expect(plan.shards.browser).toEqual(shards);
+    if (suiteCount > 0) {
+      const active = browserTestProfileFiles('smoke', plan.browserFiles);
+      const covered = plan.shards.browser.flatMap((index) => browserShardSlice(active, { index, count: shardCount }, 'smoke'));
+      expect(covered.sort()).toEqual([...active].sort());
+    }
   });
 
   describe('scoped fan-out instead of a full plan (#11871)', () => {
@@ -193,11 +200,12 @@ it('writes the plan, the shard matrices and the step summary through the GitHub 
     emitGitHubPlan(plan, { gatedBaseSha: 'a'.repeat(40) });
     const lines = readFileSync(env.GITHUB_OUTPUT, 'utf8').trim().split('\n');
     const outputs = Object.fromEntries(lines.map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]));
-    expect(Object.keys(outputs)).toEqual(['plan', 'server_shards', 'client_shards', 'browser_shards']);
+    expect(Object.keys(outputs)).toEqual(['plan', 'server_shards', 'client_shards', 'browser_shards', 'browser_shard_count']);
     expect(JSON.parse(outputs.plan)).toEqual(githubPlanOutput(plan));
     expect(JSON.parse(outputs.plan)).toMatchObject({ full: false, lint_files: [], browser: false, browser_files: [] });
     expect(JSON.parse(outputs.server_shards)).toEqual(plan.shards.server);
     expect(JSON.parse(outputs.browser_shards)).toEqual([1]);
+    expect(outputs.browser_shard_count).toBe('1');
     const summary = readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8');
     expect(summary).toBe(`${formatPlanSummary(githubPlanOutput(plan), plan.shards, 'a'.repeat(40))}\n`);
     expect(summary).toMatch(/^### CI impact plan\n\n- Reason: `documentation-only change`\n/);
