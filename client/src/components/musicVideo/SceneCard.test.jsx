@@ -55,8 +55,7 @@ it('holds Render while clip references are saving or failed and releases it afte
   ] } };
   function Harness() {
     const [scene, setScene] = useState({ sceneId: 's1', prompt: 'Rider turns', startSec: 0, endSec: 4, referenceImageId: 'frame.png', takes: [] });
-    return <SceneCard scene={scene} project={project} index={0} expanded lipSyncBackend="grok" falVideoSettings={{ backend: 'grok' }}
-      onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} onSave={onSave} />;
+    return <SceneCard scene={scene} project={project} position={{ index: 0 }} expanded media={{ lipSyncBackend: "grok", falVideoSettings: { backend: 'grok' } }} actions={{ onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave }}/>;
   }
   render(<Harness />);
   show('Clip');
@@ -79,8 +78,7 @@ it('holds a clip render after a failed cast-guide read and offers Retry', () => 
   const project = { id: 'mv-1', concept: { subjects: [{ id: 'kit', kind: 'character', name: 'Kit', ingredientId: 'cat-chr-kit' }] }, visualSpec: { references: [] } };
   const scene = { sceneId: 's1', prompt: 'Kit turns', startSec: 0, endSec: 4, referenceImageId: 'frame.png', takes: [], characterVariant: { ingredientId: 'cat-chr-kit' } };
   const onReload = vi.fn();
-  const card = (castMedia) => <SceneCard scene={scene} project={project} castMedia={castMedia} onReloadCastMedia={onReload} index={0} expanded lipSyncBackend="grok"
-    falVideoSettings={{ backend: 'grok' }} onEditLocal={vi.fn()} onSave={vi.fn()} />;
+  const card = (castMedia) => <SceneCard scene={scene} project={project} media={{ castMedia: castMedia, lipSyncBackend: "grok", falVideoSettings: { backend: 'grok' } }} actions={{ onReloadCastMedia: onReload, onEditLocal: vi.fn(), onSave: vi.fn() }} position={{ index: 0 }} expanded/>;
   const { rerender } = render(card({ 'cat-chr-kit': null }));
   show('Clip');
   expect(screen.getByRole('button', { name: 'Render' }).disabled).toBe(true);
@@ -100,8 +98,7 @@ it('also waits for clip-reference edits before starting a storyboard-to-clip ren
   ] } };
   function Harness() {
     const [scene, setScene] = useState({ sceneId: 's1', panelId: 'panel-1', panelArt: 'panel.png', prompt: 'Rider turns', startSec: 0, endSec: 4, takes: [] });
-    return <SceneCard scene={scene} project={project} index={0} expanded lipSyncBackend="grok" falVideoSettings={{ backend: 'grok' }}
-      onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} onSave={onSave} onGenerateFrame={vi.fn()} />;
+    return <SceneCard scene={scene} project={project} position={{ index: 0 }} expanded media={{ lipSyncBackend: "grok", falVideoSettings: { backend: 'grok' } }} actions={{ onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave, onGenerateFrame: vi.fn() }}/>;
   }
   render(<Harness />);
   const clip = screen.getByRole('group', { name: 'Clip references' });
@@ -115,8 +112,7 @@ it('also waits for clip-reference edits before starting a storyboard-to-clip ren
 
 it('previews the Grok shot with the duration and frame the card will submit', async () => {
   const scene = { sceneId: 's1', startSec: 0, endSec: 8, prompt: 'A person waves', referenceImageId: 'still.png', takes: [] };
-  render(<SceneCard scene={scene} project={{ id: 'mv-1', scenes: [scene] }} index={0} expanded
-    lipSyncBackend="grok" falVideoSettings={{ backend: 'grok', grokDuration: 6 }} onEditLocal={vi.fn()} onSave={vi.fn()} />);
+  render(<SceneCard scene={scene} project={{ id: 'mv-1', scenes: [scene] }} position={{ index: 0 }} expanded media={{ lipSyncBackend: "grok", falVideoSettings: { backend: 'grok', grokDuration: 6 } }} actions={{ onEditLocal: vi.fn(), onSave: vi.fn() }}/>);
   await waitFor(() => expect(previewVideoPrompt).toHaveBeenCalledWith(expect.objectContaining({
     backend: 'grok', prompt: 'A person waves', sourceImageFile: 'still.png', grokDuration: 10,
     musicVideo: { projectId: 'mv-1', sceneId: 's1', compose: true, promptAsTyped: true, songAudio: false },
@@ -127,8 +123,7 @@ it('holds the video prompt preview until the clip view shows (#16314)', async ()
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
   const bare = { sceneId: 's1', startSec: 0, endSec: 8, prompt: 'A person waves', takes: [] };
-  const props = { project: { id: 'mv-1', scenes: [bare] }, index: 0, expanded: true,
-    lipSyncBackend: 'grok', falVideoSettings: { backend: 'grok', grokDuration: 6 }, onEditLocal: vi.fn(), onSave: vi.fn() };
+  const props = { project: { id: 'mv-1', scenes: [bare] }, position: { index: 0 }, expanded: true, media: { lipSyncBackend: 'grok', falVideoSettings: { backend: 'grok', grokDuration: 6 } }, actions: { onEditLocal: vi.fn(), onSave: vi.fn() } };
   const { rerender } = render(<SceneCard scene={bare} {...props} />);
   // The shot opens on its frames; a still arriving there builds the Grok preview request but the clip panel is hidden.
   rerender(<SceneCard scene={{ ...bare, referenceImageId: 'still.png' }} {...props} />);
@@ -143,16 +138,16 @@ it('holds the video prompt preview until the clip view shows (#16314)', async ()
 describe('code shot (#10297)', () => {
   it('offers no frame or clip generation for a code shot in a layered composition', () => {
     const scene = { sceneId: 's1', visualLayer: 'code', startSec: 0, endSec: 5, takes: [] };
-    const { rerender } = render(<SceneCard scene={scene} index={0} layered onEditLocal={() => {}} onSave={() => {}} />);
+    const { rerender } = render(<SceneCard scene={scene} position={{ index: 0 }} composition={{ layered: true }} actions={{ onEditLocal: () => {}, onSave: () => {} }}/>);
     expect(screen.getByTestId('code-shot-note').textContent).toMatch(/needs no frame or clip/);
     // A composed render has no code to run, so it says the shot will be black there.
     expect(screen.getByTestId('code-shot-note').textContent).toMatch(/composed render shows it as a black frame/);
     expect(screen.queryByRole('button', { name: 'Generate frame' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Render' })).toBeNull();
-    rerender(<SceneCard scene={scene} index={0} layered documentComposition onEditLocal={() => {}} onSave={() => {}} />);
+    rerender(<SceneCard scene={scene} position={{ index: 0 }} composition={{ layered: true, documentComposition: true }} actions={{ onEditLocal: () => {}, onSave: () => {} }}/>);
     expect(screen.getByTestId('code-shot-note').textContent).not.toMatch(/black frame/);
     // A plain render plays footage, so the generation controls come back.
-    rerender(<SceneCard scene={scene} index={0} layered={false} onEditLocal={() => {}} onSave={() => {}} />);
+    rerender(<SceneCard scene={scene} position={{ index: 0 }} composition={{ layered: false }} actions={{ onEditLocal: () => {}, onSave: () => {} }}/>);
     expect(screen.queryByTestId('code-shot-note')).toBeNull();
     expect(screen.getByRole('button', { name: 'Generate frame' })).toBeTruthy();
   });
@@ -164,8 +159,7 @@ describe('performance speaker save boundary', () => {
     const onSave = vi.fn(() => new Promise((resolve) => { settle = resolve; }));
     function Harness() {
       const [scene, setScene] = useState({ sceneId: 's1', shotMode: 'performance', startSec: 0, endSec: 5, referenceImageId: 'frame.png', takes: [] });
-      return <SceneCard scene={scene} index={0} lipSyncBackend="fal" songDurationSec={30}
-        onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} onSave={onSave} />;
+      return <SceneCard scene={scene} position={{ index: 0 }} media={{ lipSyncBackend: "fal" }} composition={{ songDurationSec: 30 }} actions={{ onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave }}/>;
     }
     render(<Harness />);
     const input = screen.getByLabelText('Speaker / singer');
@@ -189,8 +183,7 @@ describe('music-driven performance', () => {
     const onSave = vi.fn();
     function Harness() {
       const [scene, setScene] = useState({ sceneId: 's1', shotMode: 'cutaway', startSec: 10, endSec: 13.5, referenceImageId: 'frame.png', takes: [] });
-      return <SceneCard scene={scene} index={0} lipSyncBackend="fal" songDurationSec={60} falVideoSettings={{}}
-        onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} onSave={onSave} />;
+      return <SceneCard scene={scene} position={{ index: 0 }} media={{ lipSyncBackend: "fal", falVideoSettings: {} }} composition={{ songDurationSec: 60 }} actions={{ onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave }}/>;
     }
     render(<Harness />);
     // The header reads the shot's precise run time, then where it sits in the song.
@@ -212,9 +205,7 @@ describe('music-driven performance', () => {
 describe('failed video retry behind the speaker save gate (#11040)', () => {
   function Harness({ onSave, onGenerateVideo, onGenerateFrame = vi.fn(), lastFailure }) {
     const [scene, setScene] = useState({ sceneId: 's1', shotMode: 'performance', startSec: 0, endSec: 5, referenceImageId: 'frame.png', takes: [], lastFailure });
-    return <SceneCard scene={scene} index={0} lipSyncBackend="fal" songDurationSec={30}
-      onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} onSave={onSave}
-      onGenerateVideo={onGenerateVideo} onGenerateFrame={onGenerateFrame} />;
+    return <SceneCard scene={scene} position={{ index: 0 }} media={{ lipSyncBackend: "fal" }} composition={{ songDurationSec: 30 }} actions={{ onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave, onGenerateVideo: onGenerateVideo, onGenerateFrame: onGenerateFrame }}/>;
   }
   const videoFailure = { lane: 'video', error: 'Example failure', at: '2026-10-05T00:00:00.000Z' };
 
@@ -265,14 +256,14 @@ describe('persisted render failure chip (#10154)', () => {
   it('shows "Frame failed: <reason>" with a Retry that re-runs the failed lane, and hides while retrying', () => {
     const onGenerateFrame = vi.fn();
     const onGenerateVideo = vi.fn();
-    const props = { index: 0, onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateFrame, onGenerateVideo };
+    const props = { position: { index: 0 }, actions: { onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateFrame: onGenerateFrame, onGenerateVideo: onGenerateVideo } };
     const { rerender } = render(<SceneCard scene={failedScene('image')} {...props} />);
     expect(screen.getByText(/Frame failed: CUDA out of memory/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(onGenerateFrame).toHaveBeenCalledWith(expect.objectContaining({ sceneId: 's1' }));
     expect(onGenerateVideo).not.toHaveBeenCalled();
 
-    rerender(<SceneCard scene={failedScene('image')} generatingFrame {...props} />);
+    rerender(<SceneCard scene={failedScene('image')} media={{ generatingFrame: true }} {...props}/>);
     expect(screen.queryByText(/Frame failed/)).toBeNull();
 
     rerender(<SceneCard scene={failedScene('video')} {...props} />);
@@ -285,7 +276,7 @@ describe('persisted render failure chip (#10154)', () => {
 describe('planned camera move (#10589)', () => {
   function Harness({ initial, onSave, documentComposition = false }) {
     const [scene, setScene] = useState(initial);
-    return <SceneCard scene={scene} index={0} layered documentComposition={documentComposition} onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} onSave={onSave} />;
+    return <SceneCard scene={scene} position={{ index: 0 }} composition={{ layered: true, documentComposition: documentComposition }} actions={{ onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave }}/>;
   }
 
   it('picks a catalog move, its speed and beat, and clears it', () => {
@@ -352,7 +343,7 @@ describe('planned camera move (#10589)', () => {
     fireEvent.blur(reason);
     expect(onSave).toHaveBeenLastCalledWith('s1', { camera: { move: 'locked-off', reason: 'the dancer fills the frame' } });
     unmount();
-    render(<SceneCard scene={{ sceneId: 's2', visualLayer: 'card', startSec: 0, endSec: 5, takes: [] }} index={0} layered onEditLocal={() => {}} onSave={() => {}} />);
+    render(<SceneCard scene={{ sceneId: 's2', visualLayer: 'card', startSec: 0, endSec: 5, takes: [] }} position={{ index: 0 }} composition={{ layered: true }} actions={{ onEditLocal: () => {}, onSave: () => {} }}/>);
     expect(screen.queryByLabelText('Camera')).toBeNull();
   });
 });
@@ -362,10 +353,10 @@ describe('lyric type per shot (#10583)', () => {
     const onSave = vi.fn();
     const scene = { sceneId: 's1', startSec: 0, endSec: 5, takes: [], textZone: 'upper-right' };
     const composed = { composition: { mode: 'composed', textCues: [] }, lyricCues: [{ text: 'a sung line', startSec: 1, endSec: 3 }] };
-    const { rerender } = render(<SceneCard scene={scene} index={0} layered project={{ composition: { mode: 'composed', textCues: [] } }} onEditLocal={() => {}} onSave={onSave} />);
+    const { rerender } = render(<SceneCard scene={scene} position={{ index: 0 }} composition={{ layered: true }} project={{ composition: { mode: 'composed', textCues: [] } }} actions={{ onEditLocal: () => {}, onSave: onSave }}/>);
     // A composed render with no timed lyrics draws none, so there is nothing to place.
     expect(screen.queryByLabelText('Lyrics')).toBeNull();
-    rerender(<SceneCard scene={scene} index={0} layered project={composed} onEditLocal={() => {}} onSave={onSave} />);
+    rerender(<SceneCard scene={scene} position={{ index: 0 }} composition={{ layered: true }} project={composed} actions={{ onEditLocal: () => {}, onSave: onSave }}/>);
     expect(screen.getByLabelText('Lyrics').value).toBe('upper-right');
     for (const [label, value] of [['Bottom', 'lower'], ['Bottom right', 'lower-right'], ['Top left', 'upper-left']]) {
       expect(screen.getByRole('option', { name: label }).value).toBe(value);
@@ -377,7 +368,7 @@ describe('lyric type per shot (#10583)', () => {
     expect(onSave.mock.calls).toEqual([['s1', { textZone: 'lower' }], ['s1', { textZone: 'lower-right' }], ['s1', { textZone: 'upper-left' }],
       ['s1', { lyricRole: 'stamp' }], ['s1', { lyricSize: 'small' }], ['s1', { textZone: null }]]);
     // A composition document always draws the lyric type.
-    rerender(<SceneCard scene={scene} index={0} layered documentComposition onEditLocal={() => {}} onSave={onSave} />);
+    rerender(<SceneCard scene={scene} position={{ index: 0 }} composition={{ layered: true, documentComposition: true }} actions={{ onEditLocal: () => {}, onSave: onSave }}/>);
     expect(screen.getByLabelText('Lyrics')).toBeTruthy();
   });
 });
@@ -386,16 +377,16 @@ describe('move buttons (#10785)', () => {
   const scene = { sceneId: 's1', startSec: 0, endSec: 5, takes: [] };
   it('disables Move earlier/later on a document composition and explains why', () => {
     const onMove = vi.fn();
-    const props = { scene, index: 1, isLast: false, onMove, onEditLocal: () => {}, onSave: () => {} };
+    const props = { scene, position: { index: 1, isLast: false }, actions: { onMove: onMove, onEditLocal: () => {}, onSave: () => {} } };
     const { rerender } = render(<SceneCard {...props} />);
     expect(screen.getByRole('button', { name: /Move earlier/ }).disabled).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: /Move later/ }));
     expect(onMove).toHaveBeenCalledWith(1, 1);
     // A Board-sourced document project still reorders; only a manifest-owned one is locked.
-    rerender(<SceneCard {...props} documentComposition />);
+    rerender(<SceneCard {...props} composition={{ ...props.composition, documentComposition: true }}/>);
     expect(screen.getByRole('button', { name: /Move earlier/ }).disabled).toBe(false);
     expect(screen.queryByText(/comes from the composition document/)).toBeNull();
-    rerender(<SceneCard {...props} documentComposition manifestOwnsShots />);
+    rerender(<SceneCard {...props} composition={{ ...props.composition, documentComposition: true, manifestOwnsShots: true }}/>);
     expect(screen.getByRole('button', { name: /Move earlier/ }).disabled).toBe(true);
     expect(screen.getByRole('button', { name: /Move later/ }).disabled).toBe(true);
     expect(screen.getByText(/comes from the composition document/)).toBeTruthy();
@@ -403,7 +394,7 @@ describe('move buttons (#10785)', () => {
 
   it('deletes the shot only after the confirm', () => {
     const onDelete = vi.fn();
-    render(<SceneCard scene={scene} index={0} onDelete={onDelete} onEditLocal={() => {}} onSave={() => {}} />);
+    render(<SceneCard scene={scene} position={{ index: 0 }} actions={{ onDelete: onDelete, onEditLocal: () => {}, onSave: () => {} }}/>);
     fireEvent.click(screen.getByRole('button', { name: /Delete shot/ }));
     expect(onDelete).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: /Delete shot/ }));
@@ -413,28 +404,28 @@ describe('move buttons (#10785)', () => {
 
 describe('Merge with next (#10810)', () => {
   const scene = { sceneId: 's1', startSec: 0, endSec: 4, takes: [] };
-  const props = { index: 0, expanded: true, onEditLocal: vi.fn(), onSave: vi.fn() };
+  const props = { position: { index: 0 }, expanded: true, actions: { onEditLocal: vi.fn(), onSave: vi.fn() } };
 
   it('merges into the next scene, disables past the backend limit, and hides when last or when the manifest owns the shots', () => {
     const onMergeNext = vi.fn();
-    const { rerender } = render(<SceneCard scene={scene} {...props} onMergeNext={onMergeNext} nextEndSec={8} lipSyncBackend="grok" />);
+    const { rerender } = render(<SceneCard scene={scene} {...props} actions={{ ...props.actions, onMergeNext: onMergeNext }} position={{ ...props.position, nextEndSec: 8 }} media={{ ...props.media, lipSyncBackend: "grok" }}/>);
     fireEvent.click(screen.getByRole('button', { name: /Merge with next/ }));
     expect(onMergeNext).toHaveBeenCalledWith('s1', 'grok');
-    rerender(<SceneCard scene={scene} {...props} onMergeNext={onMergeNext} nextEndSec={19} lipSyncBackend="grok" />);
+    rerender(<SceneCard scene={scene} {...props} actions={{ ...props.actions, onMergeNext: onMergeNext }} position={{ ...props.position, nextEndSec: 19 }} media={{ ...props.media, lipSyncBackend: "grok" }}/>);
     const tooLong = screen.getByRole('button', { name: /Merge with next/ });
     expect(tooLong).toBeDisabled();
     expect(tooLong.title).toMatch(/would run 19\.00s/);
-    rerender(<SceneCard scene={scene} {...props} onMergeNext={onMergeNext} nextEndSec={8} isLast />);
+    rerender(<SceneCard scene={scene} {...props} actions={{ ...props.actions, onMergeNext: onMergeNext }} position={{ ...props.position, nextEndSec: 8, isLast: true }}/>);
     expect(screen.queryByRole('button', { name: /Merge with next/ })).toBeNull();
-    rerender(<SceneCard scene={scene} {...props} onMergeNext={onMergeNext} nextEndSec={8} manifestOwnsShots />);
+    rerender(<SceneCard scene={scene} {...props} actions={{ ...props.actions, onMergeNext: onMergeNext }} position={{ ...props.position, nextEndSec: 8 }} composition={{ ...props.composition, manifestOwnsShots: true }}/>);
     expect(screen.queryByRole('button', { name: /Merge with next/ })).toBeNull();
-    rerender(<SceneCard scene={scene} {...props} onMergeNext={onMergeNext} nextEndSec={8} documentComposition />);
+    rerender(<SceneCard scene={scene} {...props} actions={{ ...props.actions, onMergeNext: onMergeNext }} position={{ ...props.position, nextEndSec: 8 }} composition={{ ...props.composition, documentComposition: true }}/>);
     expect(screen.getByRole('button', { name: /Merge with next/ })).toBeTruthy();
   });
 
   // Uniquely catches split and merge going back inside the Clip tab, where a photo has neither.
   it('offers split and merge on a photo, whichever tab is showing', () => {
-    render(<SceneCard scene={{ ...scene, visualLayer: 'still' }} {...props} layered onSplit={vi.fn()} onMergeNext={vi.fn()} onMergePrevious={vi.fn()} index={1} prevStartSec={0} nextEndSec={8} />);
+    render(<SceneCard scene={{ ...scene, visualLayer: 'still' }} {...props} composition={{ ...props.composition, layered: true }} actions={{ ...props.actions, onSplit: vi.fn(), onMergeNext: vi.fn(), onMergePrevious: vi.fn() }} position={{ ...props.position, index: 1, prevStartSec: 0, nextEndSec: 8 }}/>);
     const group = screen.getByTestId('shot-group-timing');
     for (const name of [/Split shot/, /Merge over previous/, /Merge with next/]) expect(within(group).getByRole('button', { name })).toBeEnabled();
   });
@@ -442,7 +433,7 @@ describe('Merge with next (#10810)', () => {
   // Uniquely catches the slider offering cuts that leave less than the server's minimum piece at fractional boundaries.
   it('keeps both split slider endpoints inside a fractionally timed shot', () => {
     const onSplit = vi.fn();
-    render(<SceneCard scene={{ ...scene, startSec: 0.04, endSec: 0.96 }} {...props} onSplit={onSplit} />);
+    render(<SceneCard scene={{ ...scene, startSec: 0.04, endSec: 0.96 }} {...props} actions={{ ...props.actions, onSplit: onSplit }}/>);
     fireEvent.click(screen.getByRole('button', { name: 'Split shot' }));
     let slider = screen.getByRole('slider', { name: 'Split at' });
     expect(slider.min).toBe('0.2');
@@ -461,7 +452,7 @@ describe('Merge with next (#10810)', () => {
   it('moves the cut after the shot when its duration or end is edited', async () => {
     const onMoveEnd = vi.fn(() => Promise.resolve());
     const onMoveStart = vi.fn(() => Promise.resolve());
-    render(<SceneCard scene={{ ...scene, startSec: 1, endSec: 3 }} {...props} onMoveEnd={onMoveEnd} onMoveStart={onMoveStart} nextEndSec={6} />);
+    render(<SceneCard scene={{ ...scene, startSec: 1, endSec: 3 }} {...props} actions={{ ...props.actions, onMoveEnd: onMoveEnd, onMoveStart: onMoveStart }} position={{ ...props.position, nextEndSec: 6 }}/>);
     const duration = screen.getByLabelText('Duration');
     expect(duration.value).toBe('2');
     expect(screen.getByTestId('shot-duration-note').textContent).toMatch(/48 fr · .* the next shot starts here/);
@@ -488,31 +479,31 @@ describe('Merge with next (#10810)', () => {
 // Uniquely catches Merge over previous showing on the first shot, past the backend limit, or calling with the wrong shot.
 describe('Merge over previous', () => {
   const scene = { sceneId: 's2', startSec: 4, endSec: 8, takes: [] };
-  const props = { index: 1, expanded: true, onEditLocal: vi.fn(), onSave: vi.fn() };
+  const props = { position: { index: 1 }, expanded: true, actions: { onEditLocal: vi.fn(), onSave: vi.fn() } };
 
   it('merges this shot over the previous one, disables past the backend limit, and hides when first or when the manifest owns the shots', () => {
     const onMergePrevious = vi.fn();
-    const { rerender } = render(<SceneCard scene={scene} {...props} onMergePrevious={onMergePrevious} prevStartSec={0} lipSyncBackend="grok" />);
+    const { rerender } = render(<SceneCard scene={scene} {...props} actions={{ ...props.actions, onMergePrevious: onMergePrevious }} position={{ ...props.position, prevStartSec: 0 }} media={{ ...props.media, lipSyncBackend: "grok" }}/>);
     fireEvent.click(screen.getByRole('button', { name: 'Merge over previous' }));
     expect(onMergePrevious).toHaveBeenCalledWith('s2', 'grok');
-    rerender(<SceneCard scene={{ ...scene, endSec: 19 }} {...props} onMergePrevious={onMergePrevious} prevStartSec={0} lipSyncBackend="grok" />);
+    rerender(<SceneCard scene={{ ...scene, endSec: 19 }} {...props} actions={{ ...props.actions, onMergePrevious: onMergePrevious }} position={{ ...props.position, prevStartSec: 0 }} media={{ ...props.media, lipSyncBackend: "grok" }}/>);
     expect(screen.getByRole('button', { name: 'Merge over previous' })).toBeDisabled();
-    rerender(<SceneCard scene={scene} {...props} index={0} onMergePrevious={onMergePrevious} prevStartSec={0} />);
+    rerender(<SceneCard scene={scene} {...props} actions={{ ...props.actions, onMergePrevious: onMergePrevious }} position={{ ...props.position, index: 0, prevStartSec: 0 }}/>);
     expect(screen.queryByRole('button', { name: 'Merge over previous' })).toBeNull();
-    rerender(<SceneCard scene={scene} {...props} onMergePrevious={onMergePrevious} prevStartSec={0} manifestOwnsShots />);
+    rerender(<SceneCard scene={scene} {...props} actions={{ ...props.actions, onMergePrevious: onMergePrevious }} position={{ ...props.position, prevStartSec: 0 }} composition={{ ...props.composition, manifestOwnsShots: true }}/>);
     expect(screen.queryByRole('button', { name: 'Merge over previous' })).toBeNull();
-    rerender(<SceneCard scene={scene} {...props} onMergePrevious={onMergePrevious} prevStartSec={0} documentComposition />);
+    rerender(<SceneCard scene={scene} {...props} actions={{ ...props.actions, onMergePrevious: onMergePrevious }} position={{ ...props.position, prevStartSec: 0 }} composition={{ ...props.composition, documentComposition: true }}/>);
     expect(screen.getByRole('button', { name: 'Merge over previous' })).toBeTruthy();
   });
 });
 
 describe('scene timing and provider presentation (#11046)', () => {
   const scene = { sceneId: 'timing', startSec: 10, endSec: 12, referenceImageId: 'frame.png', takes: [] };
-  const props = { index: 0, expanded: true, onEditLocal: vi.fn(), onSave: vi.fn() };
+  const props = { position: { index: 0 }, expanded: true, actions: { onEditLocal: vi.fn(), onSave: vi.fn() } };
 
   it('shows the supported song window, edit offset and saved resolution cost, including a zero offset and unknown song duration', () => {
     const performance = { ...scene, shotMode: 'performance' };
-    const { rerender } = render(<SceneCard {...props} scene={performance} lipSyncBackend="fal" songDurationSec={30} />);
+    const { rerender } = render(<SceneCard {...props} scene={performance} media={{ ...props.media, lipSyncBackend: "fal" }} composition={{ ...props.composition, songDurationSec: 30 }}/>);
     const plan = () => screen.getByTestId('performance-plan').textContent;
     expect(plan()).toContain('Lip-sync via fal.ai MiniMax H3 lip-sync (minimax/h3-max/lip-sync/image-to-video)');
     expect(plan()).toContain('song 0:08–0:13');
@@ -521,21 +512,20 @@ describe('scene timing and provider presentation (#11046)', () => {
     // A tiered lip-sync model offers draft and final, each at its own tier and price (#16136).
     expect(screen.getByTestId('render-draft').textContent).toMatch(/^Render draft480P · \$\d/);
     expect(screen.getByTestId('render-final').textContent).toMatch(/^Render final2K · \$\d/);
-    rerender(<SceneCard {...props} scene={{ ...performance, startSec: 0, endSec: 6 }} lipSyncBackend="fal"
-      falVideoSettings={{ falLipSyncResolution: '768P' }} songDurationSec={null} />);
+    rerender(<SceneCard {...props} scene={{ ...performance, startSec: 0, endSec: 6 }} media={{ ...props.media, lipSyncBackend: "fal", falVideoSettings: { falLipSyncResolution: '768P' } }} composition={{ ...props.composition, songDurationSec: null }}/>);
     expect(plan()).toContain('song 0:00–0:06');
     expect(plan()).not.toContain('shot starts');
     expect(plan()).toContain('est. $0.48 (6s at 768P)');
     expect(screen.getByRole('button', { name: /^Render final/ }).disabled).toBe(false);
-    rerender(<SceneCard {...props} scene={{ ...performance, startSec: 0, endSec: 6 }} lipSyncBackend="fal" />);
+    rerender(<SceneCard {...props} scene={{ ...performance, startSec: 0, endSec: 6 }} media={{ ...props.media, lipSyncBackend: "fal" }}/>);
     expect(screen.getByRole('button', { name: /^Render final/ }).disabled).toBe(false);
-    rerender(<SceneCard {...props} scene={performance} lipSyncBackend="fal" songDurationSec={11} />);
+    rerender(<SceneCard {...props} scene={performance} media={{ ...props.media, lipSyncBackend: "fal" }} composition={{ ...props.composition, songDurationSec: 11 }}/>);
     expect(screen.getByText('The performance shot runs past the end of the song.')).toBeTruthy();
     expect(screen.getByRole('button', { name: /^Render final/ }).disabled).toBe(true);
   });
 
   it('blocks unsupported performance generation and keeps the blocker on the generation control', () => {
-    render(<SceneCard {...props} scene={{ ...scene, shotMode: 'performance' }} lipSyncBackend="grok" />);
+    render(<SceneCard {...props} scene={{ ...scene, shotMode: 'performance' }} media={{ ...props.media, lipSyncBackend: "grok" }}/>);
     const blocker = screen.getByText(/Grok video is cutaway-only/);
     expect(blocker.closest('[role="alert"]')).toBeTruthy();
     expect(screen.queryByTestId('performance-plan')).toBeNull();
@@ -545,31 +535,31 @@ describe('scene timing and provider presentation (#11046)', () => {
   });
 
   it('shows the fal cutaway model and cost, preserves unknown model pricing, and distinguishes layer from render mode', () => {
-    const { rerender } = render(<SceneCard {...props} scene={scene} lipSyncBackend="fal" />);
+    const { rerender } = render(<SceneCard {...props} scene={scene} media={{ ...props.media, lipSyncBackend: "fal" }}/>);
     expect(screen.getByTestId('fal-cutaway-plan').textContent).toContain('fal.ai renders a 6s clip on MiniMax Hailuo-02 Standard (image)');
     expect(screen.getByTestId('fal-cutaway-plan').textContent).toContain('est. $0.27 (6s at 768P)');
-    rerender(<SceneCard {...props} scene={scene} lipSyncBackend="fal" falVideoSettings={{ falModelId: 'example/unpriced' }} />);
+    rerender(<SceneCard {...props} scene={scene} media={{ ...props.media, lipSyncBackend: "fal", falVideoSettings: { falModelId: 'example/unpriced' } }}/>);
     expect(screen.getByTestId('fal-cutaway-plan').textContent).toContain('fal.ai renders a clip on example/unpriced');
     expect(screen.getByTestId('fal-cutaway-plan').textContent).toContain('cost unknown — billed to your fal.ai account');
-    rerender(<SceneCard {...props} scene={{ ...scene, visualLayer: 'still', shotMode: 'performance' }} lipSyncBackend="fal" layered />);
+    rerender(<SceneCard {...props} scene={{ ...scene, visualLayer: 'still', shotMode: 'performance' }} media={{ ...props.media, lipSyncBackend: "fal" }} composition={{ ...props.composition, layered: true }}/>);
     expect(screen.queryByTestId('fal-cutaway-plan')).toBeNull();
     expect(screen.queryByTestId('performance-plan')).toBeNull();
-    rerender(<SceneCard {...props} scene={{ ...scene, visualLayer: 'still', shotMode: 'performance' }} lipSyncBackend="fal" />);
+    rerender(<SceneCard {...props} scene={{ ...scene, visualLayer: 'still', shotMode: 'performance' }} media={{ ...props.media, lipSyncBackend: "fal" }}/>);
     expect(screen.queryByTestId('fal-cutaway-plan')).toBeNull();
     expect(screen.getByRole('button', { name: 'Render' }).disabled).toBe(false);
   });
 
   it('warns about uncovered Grok time and splits with the original scene/backend arguments only beyond the epsilon', () => {
     const onSplit = vi.fn();
-    const { rerender } = render(<SceneCard {...props} scene={{ ...scene, startSec: 0, endSec: 18 }} lipSyncBackend="grok" onSplit={onSplit} />);
+    const { rerender } = render(<SceneCard {...props} scene={{ ...scene, startSec: 0, endSec: 18 }} media={{ ...props.media, lipSyncBackend: "grok" }} actions={{ ...props.actions, onSplit: onSplit }}/>);
     expect(screen.getByText(/Grok renders a 15s clip for this 18.0s cutaway/).textContent).toContain('3.0s uncovered; split the scene rather than loop it');
     fireEvent.click(screen.getByRole('button', { name: 'Split on lyric boundaries' }));
     expect(onSplit).toHaveBeenCalledWith('timing', 'grok');
-    rerender(<SceneCard {...props} scene={{ ...scene, startSec: 0, endSec: GROK_MAX + 1e-6 }} lipSyncBackend="grok" onSplit={onSplit} />);
+    rerender(<SceneCard {...props} scene={{ ...scene, startSec: 0, endSec: GROK_MAX + 1e-6 }} media={{ ...props.media, lipSyncBackend: "grok" }} actions={{ ...props.actions, onSplit: onSplit }}/>);
     expect(screen.queryByRole('button', { name: 'Split on lyric boundaries' })).toBeNull();
-    rerender(<SceneCard {...props} scene={{ ...scene, startSec: 0, endSec: GROK_MAX + 2e-6 }} lipSyncBackend="grok" onSplit={onSplit} />);
+    rerender(<SceneCard {...props} scene={{ ...scene, startSec: 0, endSec: GROK_MAX + 2e-6 }} media={{ ...props.media, lipSyncBackend: "grok" }} actions={{ ...props.actions, onSplit: onSplit }}/>);
     expect(screen.getByRole('button', { name: 'Split on lyric boundaries' })).toBeTruthy();
-    rerender(<SceneCard {...props} scene={{ ...scene, endSec: null }} lipSyncBackend="grok" onSplit={onSplit} />);
+    rerender(<SceneCard {...props} scene={{ ...scene, endSec: null }} media={{ ...props.media, lipSyncBackend: "grok" }} actions={{ ...props.actions, onSplit: onSplit }}/>);
     expect(screen.queryByText(/Grok renders/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Split on lyric boundaries' })).toBeNull();
   });
@@ -577,14 +567,14 @@ describe('scene timing and provider presentation (#11046)', () => {
   it('merges at the provider limit including its epsilon, requires the next span for bounded providers, and preserves default-backend arguments', () => {
     const onMergeNext = vi.fn();
     const current = { ...scene, startSec: 0, endSec: 4 };
-    const { rerender } = render(<SceneCard {...props} scene={current} lipSyncBackend="grok" nextEndSec={GROK_MAX + 1e-6} onMergeNext={onMergeNext} />);
+    const { rerender } = render(<SceneCard {...props} scene={current} media={{ ...props.media, lipSyncBackend: "grok" }} position={{ ...props.position, nextEndSec: GROK_MAX + 1e-6 }} actions={{ ...props.actions, onMergeNext: onMergeNext }}/>);
     fireEvent.click(screen.getByRole('button', { name: 'Merge with next' }));
     expect(onMergeNext).toHaveBeenLastCalledWith('timing', 'grok');
-    rerender(<SceneCard {...props} scene={current} lipSyncBackend="grok" nextEndSec={GROK_MAX + 2e-6} onMergeNext={onMergeNext} />);
+    rerender(<SceneCard {...props} scene={current} media={{ ...props.media, lipSyncBackend: "grok" }} position={{ ...props.position, nextEndSec: GROK_MAX + 2e-6 }} actions={{ ...props.actions, onMergeNext: onMergeNext }}/>);
     expect(screen.getByRole('button', { name: 'Merge with next' })).toBeDisabled();
-    rerender(<SceneCard {...props} scene={current} lipSyncBackend="grok" onMergeNext={onMergeNext} />);
+    rerender(<SceneCard {...props} scene={current} media={{ ...props.media, lipSyncBackend: "grok" }} actions={{ ...props.actions, onMergeNext: onMergeNext }}/>);
     expect(screen.getByRole('button', { name: 'Merge with next' })).toBeDisabled();
-    rerender(<SceneCard {...props} scene={current} onMergeNext={onMergeNext} />);
+    rerender(<SceneCard {...props} scene={current} actions={{ ...props.actions, onMergeNext: onMergeNext }}/>);
     fireEvent.click(screen.getByRole('button', { name: 'Merge with next' }));
     expect(onMergeNext).toHaveBeenLastCalledWith('timing', null);
   });
@@ -595,8 +585,7 @@ describe('Render', () => {
     const scene = { sceneId: 's1', prompt: 'She spins the reel', referenceImageId: 'still.png', videoHistoryId: 'clip-1', startSec: 0, endSec: 4, takes: [] };
     const onGenerateVideo = vi.fn();
     const onGenerateFrame = vi.fn();
-    render(<SceneCard scene={scene} index={0} expanded onEditLocal={() => {}} onSave={() => {}} onGenerateVideo={onGenerateVideo}
-      onGenerateFrame={onGenerateFrame} onPlacePoolItem={vi.fn()} falVideoSettings={{ backend: 'local' }} />);
+    render(<SceneCard scene={scene} position={{ index: 0 }} expanded actions={{ onEditLocal: () => {}, onSave: () => {}, onGenerateVideo: onGenerateVideo, onGenerateFrame: onGenerateFrame, onPlacePoolItem: vi.fn() }} media={{ falVideoSettings: { backend: 'local' } }}/>);
     expect(screen.queryByTestId('render-refusal')).toBeNull();
     expect(screen.queryByRole('button', { name: /unlock|lock video/i })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Render again' }));
@@ -615,7 +604,7 @@ describe('motion prompt from the storyboard panel', () => {
     const onGenerateVideo = vi.fn();
     const onSave = vi.fn();
     const card = (shot) => (
-        <SceneCard scene={shot} index={0} expanded project={{ id: 'mv-example', scenes: [shot] }} onEditLocal={() => {}} onSave={onSave} onGenerateVideo={onGenerateVideo} falVideoSettings={{ backend: 'local' }} />
+        <SceneCard scene={shot} position={{ index: 0 }} expanded project={{ id: 'mv-example', scenes: [shot] }} actions={{ onEditLocal: () => {}, onSave: onSave, onGenerateVideo: onGenerateVideo }} media={{ falVideoSettings: { backend: 'local' } }}/>
     );
     const { rerender } = render(card(scene));
     const box = screen.getAllByLabelText('Clip prompt').find((el) => el.value);
@@ -643,8 +632,7 @@ describe('clip from the storyboard panel', () => {
     const onGenerateVideo = vi.fn();
     const onGenerateFrame = vi.fn();
     render(
-        <SceneCard scene={scene} index={0} expanded project={{ id: 'mv-example', scenes: [scene] }} onEditLocal={() => {}} onSave={() => {}} onGenerateVideo={onGenerateVideo} onGenerateFrame={onGenerateFrame}
-          lipSyncBackend="grok" falVideoSettings={{ backend: 'grok' }} />
+        <SceneCard scene={scene} position={{ index: 0 }} expanded project={{ id: 'mv-example', scenes: [scene] }} actions={{ onEditLocal: () => {}, onSave: () => {}, onGenerateVideo: onGenerateVideo, onGenerateFrame: onGenerateFrame }} media={{ lipSyncBackend: "grok", falVideoSettings: { backend: 'grok' } }}/>
     );
     expect(screen.queryByRole('button', { name: 'Render' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Clip from storyboard' }));
@@ -662,8 +650,7 @@ describe('start and end frames', () => {
       takes: [{ takeId: 't1', kind: 'image', assetId: 'start.png', status: 'selected' }, { takeId: 't2', kind: 'endImage', assetId: 'end.png', status: 'selected' }] };
     const onGenerateFrame = vi.fn();
     const onGenerateEndFrame = vi.fn();
-    render(<SceneCard scene={scene} index={0} expanded onEditLocal={() => {}} onSave={() => {}} onGenerateFrame={onGenerateFrame} onGenerateEndFrame={onGenerateEndFrame}
-      onPlacePoolItem={() => {}} falVideoSettings={{ backend: 'local' }} />);
+    render(<SceneCard scene={scene} position={{ index: 0 }} expanded actions={{ onEditLocal: () => {}, onSave: () => {}, onGenerateFrame: onGenerateFrame, onGenerateEndFrame: onGenerateEndFrame, onPlacePoolItem: () => {} }} media={{ falVideoSettings: { backend: 'local' } }}/>);
     show('Frames');
     const pair = screen.getByRole('group', { name: 'Start and end frames' });
     expect(within(pair).getByLabelText('Start frame prompt')).toBeTruthy();
@@ -715,8 +702,7 @@ describe('frame Render on', () => {
   // Uniquely catches a frame render ignoring the shot's image service, or that pick becoming the clip's Render on.
   it('sends the picked image service with the frame, and the next card opens on it', () => {
     const onGenerateFrame = vi.fn();
-    const first = render(<SceneCard scene={scene} index={0} expanded project={project} onEditLocal={() => {}} onSave={() => {}}
-      onGenerateFrame={onGenerateFrame} falVideoSettings={{ backend: 'local' }} />);
+    const first = render(<SceneCard scene={scene} position={{ index: 0 }} expanded project={project} actions={{ onEditLocal: () => {}, onSave: () => {}, onGenerateFrame: onGenerateFrame }} media={{ falVideoSettings: { backend: 'local' } }}/>);
     show('Still');
     const still = screen.getByRole('region', { name: 'Still' });
     expect(within(still).getByLabelText('Render on').textContent).toContain('Project setting · Grok');
@@ -731,8 +717,7 @@ describe('frame Render on', () => {
     expect(clipRenderOn().value).toBe('');
     first.unmount();
 
-    render(<SceneCard scene={{ ...scene, sceneId: 's2' }} index={1} expanded project={{ ...project, scenes: [{ ...scene, sceneId: 's2' }] }}
-      onEditLocal={() => {}} onSave={() => {}} onGenerateFrame={vi.fn()} falVideoSettings={{ backend: 'local' }} />);
+    render(<SceneCard scene={{ ...scene, sceneId: 's2' }} position={{ index: 1 }} expanded project={{ ...project, scenes: [{ ...scene, sceneId: 's2' }] }} actions={{ onEditLocal: () => {}, onSave: () => {}, onGenerateFrame: vi.fn() }} media={{ falVideoSettings: { backend: 'local' } }}/>);
     show('Still');
     const next = screen.getByRole('region', { name: 'Still' });
     expect(within(next).getByLabelText('Render on').value).toBe('codex');
@@ -744,8 +729,7 @@ describe('frame Render on', () => {
     const failed = { ...scene, panelId: 'p1', panelArt: 'panel.png', referenceImageId: null,
       lastFailure: { lane: 'image', error: 'render failed', at: '2026-10-05T00:00:00.000Z' } };
     const onGenerateFrame = vi.fn();
-    render(<SceneCard scene={failed} index={0} expanded project={{ ...project, scenes: [failed] }} onEditLocal={() => {}} onSave={() => {}}
-      onGenerateFrame={onGenerateFrame} lipSyncBackend="grok" falVideoSettings={{ backend: 'grok' }} />);
+    render(<SceneCard scene={failed} position={{ index: 0 }} expanded project={{ ...project, scenes: [failed] }} actions={{ onEditLocal: () => {}, onSave: () => {}, onGenerateFrame: onGenerateFrame }} media={{ lipSyncBackend: "grok", falVideoSettings: { backend: 'grok' } }}/>);
     show('Still');
     fireEvent.change(within(screen.getByRole('region', { name: 'Still' })).getByLabelText('Render on'), { target: { value: 'grok' } });
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -764,18 +748,18 @@ describe('Render on remembers the last pick', () => {
     const scene = { sceneId: 's1', prompt: 'She turns away', referenceImageId: 'start.png', startSec: 0, endSec: 4,
       takes: [{ takeId: 't1', kind: 'image', assetId: 'start.png', status: 'selected' }] };
     const saved = { backend: 'fal' };
-    const first = render(<SceneCard scene={scene} index={0} expanded onEditLocal={() => {}} onSave={() => {}} falVideoSettings={saved} />);
+    const first = render(<SceneCard scene={scene} position={{ index: 0 }} expanded actions={{ onEditLocal: () => {}, onSave: () => {} }} media={{ falVideoSettings: saved }}/>);
     expect(clipRenderOn().value).toBe('');
     fireEvent.change(clipRenderOn(), { target: { value: 'local' } });
     first.unmount();
 
-    const second = render(<SceneCard scene={{ ...scene, sceneId: 's2' }} index={1} expanded onEditLocal={() => {}} onSave={() => {}} falVideoSettings={saved} />);
+    const second = render(<SceneCard scene={{ ...scene, sceneId: 's2' }} position={{ index: 1 }} expanded actions={{ onEditLocal: () => {}, onSave: () => {} }} media={{ falVideoSettings: saved }}/>);
     expect(clipRenderOn().value).toBe('local');
     fireEvent.change(clipRenderOn(), { target: { value: 'grok' } });
     second.unmount();
 
     // Grok renders cutaways only, so a lip-synced shot opens on the project setting.
-    render(<SceneCard scene={{ ...scene, sceneId: 's3', shotMode: 'performance' }} index={2} expanded onEditLocal={() => {}} onSave={() => {}} falVideoSettings={saved} />);
+    render(<SceneCard scene={{ ...scene, sceneId: 's3', shotMode: 'performance' }} position={{ index: 2 }} expanded actions={{ onEditLocal: () => {}, onSave: () => {} }} media={{ falVideoSettings: saved }}/>);
     expect(clipRenderOn().value).toBe('');
   });
 });
@@ -787,7 +771,7 @@ describe('frame fit for an off-shape clip', () => {
     const scene = { sceneId: 's1', prompt: 'Memory footage', referenceImageId: 'still.png', videoHistoryId: 'clip-1', startSec: 0, endSec: 4, takes: [] };
     const onSave = vi.fn();
     const onEditLocal = vi.fn();
-    const { container } = render(<SceneCard scene={scene} index={0} expanded onEditLocal={onEditLocal} onSave={onSave} />);
+    const { container } = render(<SceneCard scene={scene} position={{ index: 0 }} expanded actions={{ onEditLocal: onEditLocal, onSave: onSave }}/>);
     const video = container.querySelector('video');
     const load = (width, height) => {
       Object.defineProperty(video, 'duration', { value: 4, configurable: true });
@@ -811,7 +795,7 @@ describe('low-res clip', () => {
   // no sign on the shot that it will be soft at 1080p (#14491).
   it('flags a clip under 720p and stays quiet for a 720p one', () => {
     const scene = { sceneId: 's1', prompt: 'Memory footage', referenceImageId: 'still.png', videoHistoryId: 'clip-1', startSec: 0, endSec: 4, takes: [] };
-    const { container } = render(<SceneCard scene={scene} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()} />);
+    const { container } = render(<SceneCard scene={scene} position={{ index: 0 }} expanded actions={{ onEditLocal: vi.fn(), onSave: vi.fn() }}/>);
     const video = container.querySelector('video');
     const load = (width, height) => {
       Object.defineProperty(video, 'duration', { value: 4, configurable: true });
@@ -843,8 +827,7 @@ describe('clip playback and coverage', () => {
     const onSave = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     function Harness() {
       const [current, setCurrent] = useState(scene);
-      return <SceneCard scene={current} project={{ id: 'mv-1', scenes: [current] }} index={0} expanded
-        onEditLocal={(_id, patch) => setCurrent((value) => ({ ...value, ...patch }))} onSave={onSave} />;
+      return <SceneCard scene={current} project={{ id: 'mv-1', scenes: [current] }} position={{ index: 0 }} expanded actions={{ onEditLocal: (_id, patch) => setCurrent((value) => ({ ...value, ...patch })), onSave: onSave }}/>;
     }
     render(<Harness />);
     fireEvent.click(screen.getByLabelText(/Hold last frame/));
@@ -857,8 +840,7 @@ describe('clip playback and coverage', () => {
   it('blocks preparation while a cut move is pending', async () => {
     let finish;
     const onMoveEnd = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
-    render(<SceneCard scene={scene} project={{ id: 'mv-1', scenes: [scene] }} index={0} expanded isLast
-      onEditLocal={vi.fn()} onSave={vi.fn()} onMoveEnd={onMoveEnd} />);
+    render(<SceneCard scene={scene} project={{ id: 'mv-1', scenes: [scene] }} expanded position={{ index: 0, isLast: true }} actions={{ onEditLocal: vi.fn(), onSave: vi.fn(), onMoveEnd: onMoveEnd }}/>);
     fireEvent.click(screen.getByRole('button', { name: 'One frame shorter' }));
     expect(screen.getByRole('button', { name: 'Prepare clip with music' }).disabled).toBe(true);
     await act(async () => finish(true));
@@ -869,8 +851,7 @@ describe('clip playback and coverage', () => {
     const onSave = vi.fn();
     function Harness() {
       const [current, setCurrent] = useState(scene);
-      return <SceneCard scene={current} index={0} expanded
-        onEditLocal={(_id, patch) => setCurrent((value) => ({ ...value, ...patch }))} onSave={onSave} />;
+      return <SceneCard scene={current} position={{ index: 0 }} expanded actions={{ onEditLocal: (_id, patch) => setCurrent((value) => ({ ...value, ...patch })), onSave: onSave }}/>;
     }
     const { container } = render(<Harness />);
     metadata(container.querySelector('video'), 4);
@@ -889,7 +870,7 @@ describe('clip playback and coverage', () => {
     const trimmed = { ...scene, startSec: 0, endSec: 3, loop: true, takes: [
       { kind: 'video', assetId: 'clip-1', shotInstruction: { shotMode: 'performance', edit: { inSec: 2, outSec: 4 } } },
     ] };
-    const props = { index: 0, expanded: true, lipSyncBackend: 'fal', songDurationSec: 30, onEditLocal: vi.fn(), onSave: vi.fn() };
+    const props = { position: { index: 0 }, expanded: true, media: { lipSyncBackend: 'fal' }, composition: { songDurationSec: 30 }, actions: { onEditLocal: vi.fn(), onSave: vi.fn() } };
     const { container, rerender } = render(<SceneCard {...props} scene={trimmed} />);
     metadata(container.querySelector('video'), 4);
     rerender(<SceneCard {...props} scene={{ ...trimmed, shotMode: 'performance' }} />);
@@ -903,7 +884,7 @@ describe('clip playback and coverage', () => {
   it('measures adjusted playback, retains it while hidden, invalidates a replacement, and trims the shot', () => {
     const onSave = vi.fn();
     const onEditLocal = vi.fn();
-    const props = { index: 0, expanded: true, layered: true, onSave, onEditLocal };
+    const props = { position: { index: 0 }, expanded: true, composition: { layered: true }, actions: { onSave: onSave, onEditLocal: onEditLocal } };
     const adjusted = { ...scene, speedFps: 8, offsetFrames: 12 };
     const { container, rerender } = render(<SceneCard {...props} scene={adjusted} />);
     expect(coverage()).toBeNull();
@@ -933,7 +914,7 @@ describe('clip playback and coverage', () => {
   // or a reversed shot being offered a loop the renderer cannot use.
   it('warns only beyond the tolerance, preserves legacy looping, and treats reverse as one pass', () => {
     const onSave = vi.fn();
-    const props = { index: 0, expanded: true, onSave, onEditLocal: vi.fn() };
+    const props = { position: { index: 0 }, expanded: true, actions: { onSave: onSave, onEditLocal: vi.fn() } };
     const bounded = { ...scene, startSec: 0, endSec: 4.25 };
     const { container, rerender } = render(<SceneCard {...props} scene={bounded} />);
     metadata(container.querySelector('video'), 4);
@@ -957,7 +938,7 @@ describe('clip playback and coverage', () => {
   it('keeps the resolved container and fallback, and pauses before opening the clip lightbox', () => {
     useVideoFileSrc.mockReturnValue({ src: '/data/videos/imported.webm' });
     const onOpenPreview = vi.fn();
-    const props = { scene, index: 1, expanded: true, onEditLocal: vi.fn(), onSave: vi.fn(), onOpenPreview };
+    const props = { scene, position: { index: 1 }, expanded: true, actions: { onEditLocal: vi.fn(), onSave: vi.fn(), onOpenPreview: onOpenPreview } };
     const { container, rerender } = render(<SceneCard {...props} />);
     const video = container.querySelector('video');
     expect(video.getAttribute('src')).toBe('/data/videos/imported.webm');
@@ -979,7 +960,7 @@ describe('clip playback and coverage', () => {
   // take/render work after the preview moves out of SceneCard.
   it('trims the source at the chosen frame and preserves every busy gate', async () => {
     const onTrimClip = vi.fn();
-    const props = { scene, index: 0, expanded: true, onEditLocal: vi.fn(), onSave: vi.fn(), onTrimClip };
+    const props = { scene, position: { index: 0 }, expanded: true, actions: { onEditLocal: vi.fn(), onSave: vi.fn(), onTrimClip: onTrimClip } };
     const { container, rerender } = render(<SceneCard {...props} />);
     const video = container.querySelector('video');
     vi.spyOn(video, 'pause').mockImplementation(() => {});
@@ -988,9 +969,9 @@ describe('clip playback and coverage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Start clip here' }));
     expect(onTrimClip).toHaveBeenCalledWith(scene, { startSec: 1 / 24 });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Start clip here' })).toBeEnabled());
-    rerender(<SceneCard {...props} takeBusy />);
+    rerender(<SceneCard {...props} takes={{ ...props.takes, busy: true }}/>);
     expect(screen.getByRole('button', { name: 'Next frame' })).toBeDisabled();
-    rerender(<SceneCard {...props} generatingVideo />);
+    rerender(<SceneCard {...props} media={{ ...props.media, generatingVideo: true }}/>);
     expect(screen.getByRole('button', { name: 'Next frame' })).toBeDisabled();
     rerender(<SceneCard {...props} />);
     expect(screen.getByRole('button', { name: 'Next frame' })).toBeEnabled();
@@ -1005,8 +986,7 @@ describe('Sent to the model', () => {
     previewVideoPrompt.mockResolvedValueOnce(preview('Slow pan'))
       .mockImplementationOnce(() => new Promise((resolve) => { finishRefresh = resolve; }))
       .mockResolvedValueOnce(preview('New prompt composition'));
-    const card = (updatedAt, shot = scene) => <SceneCard scene={shot} project={{ id: 'mv-1', updatedAt, scenes: [shot] }}
-      index={0} expanded lipSyncBackend="grok" falVideoSettings={{ backend: 'grok' }} onEditLocal={vi.fn()} onSave={vi.fn()} />;
+    const card = (updatedAt, shot = scene) => <SceneCard scene={shot} project={{ id: 'mv-1', updatedAt, scenes: [shot] }} position={{ index: 0 }} expanded media={{ lipSyncBackend: "grok", falVideoSettings: { backend: 'grok' } }} actions={{ onEditLocal: vi.fn(), onSave: vi.fn() }}/>;
     const { rerender } = render(card('before'));
     const panel = screen.getByTestId('render-inputs');
     const inputs = within(panel);
@@ -1038,8 +1018,7 @@ describe('Sent to the model', () => {
       takes: [{ takeId: 't1', kind: 'image', assetId: 'start.png', status: 'selected' }] };
     const onGenerateVideo = vi.fn();
     const models = [{ id: 'ltx25_example', name: 'LTX-2.5 Example', runtime: 'ltx25', supportedModes: ['image', 'a2v'] }];
-    render(<SceneCard scene={scene} index={0} expanded onEditLocal={() => {}} onSave={() => {}} onGenerateVideo={onGenerateVideo}
-      videoModels={models} falVideoSettings={{ backend: 'local', modelId: 'ltx25_example' }} />);
+    render(<SceneCard scene={scene} position={{ index: 0 }} expanded actions={{ onEditLocal: () => {}, onSave: () => {}, onGenerateVideo: onGenerateVideo }} media={{ videoModels: models, falVideoSettings: { backend: 'local', modelId: 'ltx25_example' } }}/>);
     const inputs = screen.getByTestId('render-inputs');
     expect(within(inputs).getByText('She shakes her head')).toBeTruthy();
     fireEvent.click(within(inputs).getByLabelText('Song audio'));
@@ -1050,8 +1029,7 @@ describe('Sent to the model', () => {
   it.each(['fal', 'runway'])('sends silent cutaways on %s without changing the project audio default', (backend) => {
     const scene = { sceneId: 's1', prompt: 'A boat turns', referenceImageId: 'start.png', startSec: 0, endSec: 4, takes: [] };
     const onGenerateVideo = vi.fn();
-    render(<SceneCard scene={scene} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()} onGenerateVideo={onGenerateVideo}
-      falVideoSettings={{ backend, generationMode: 'suppliedAudio' }} />);
+    render(<SceneCard scene={scene} position={{ index: 0 }} expanded actions={{ onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateVideo: onGenerateVideo }} media={{ falVideoSettings: { backend, generationMode: 'suppliedAudio' } }}/>);
     expect(screen.getByLabelText('Song audio')).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Render' }));
     expect(onGenerateVideo).toHaveBeenCalledWith(scene, expect.objectContaining({ card: expect.objectContaining({ songAudio: false }) }));
@@ -1060,8 +1038,7 @@ describe('Sent to the model', () => {
   it('does not silently discard Local song audio when the selected model is unavailable', () => {
     const scene = { sceneId: 's1', prompt: 'A boat turns', referenceImageId: 'start.png', startSec: 0, endSec: 4, takes: [] };
     const onGenerateVideo = vi.fn();
-    render(<SceneCard scene={scene} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()} onGenerateVideo={onGenerateVideo}
-      falVideoSettings={{ backend: 'local', modelId: 'missing-model', generationMode: 'suppliedAudio' }} />);
+    render(<SceneCard scene={scene} position={{ index: 0 }} expanded actions={{ onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateVideo: onGenerateVideo }} media={{ falVideoSettings: { backend: 'local', modelId: 'missing-model', generationMode: 'suppliedAudio' } }}/>);
     expect(screen.getByLabelText('Song audio')).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Render' }));
     expect(onGenerateVideo.mock.calls[0][1].card).not.toHaveProperty('songAudio');
@@ -1076,8 +1053,7 @@ describe('Whole sung line', () => {
       takes: [{ takeId: 't1', kind: 'image', assetId: 'start.png', status: 'selected' }] };
     const project = { id: 'p1', lyricCues: [{ text: 'the whole line', startSec: 39.2, endSec: 45.6 }] };
     const onGenerateVideo = vi.fn();
-    render(<SceneCard scene={scene} project={project} index={0} expanded onEditLocal={() => {}} onSave={() => {}} onGenerateVideo={onGenerateVideo}
-      lipSyncBackend="fal" songDurationSec={60} falVideoSettings={{ backend: 'fal' }} />);
+    render(<SceneCard scene={scene} project={project} position={{ index: 0 }} expanded actions={{ onEditLocal: () => {}, onSave: () => {}, onGenerateVideo: onGenerateVideo }} media={{ lipSyncBackend: "fal", falVideoSettings: { backend: 'fal' } }} composition={{ songDurationSec: 60 }}/>);
     expect(clipRenderOn().textContent).toContain('Project setting · fal.ai · MiniMax H3 Max lip-sync');
     expect(clipRenderOn().textContent).not.toContain('Hailuo');
     const plan = () => screen.getByTestId('performance-plan').textContent;
@@ -1097,7 +1073,7 @@ describe('VHS glitch transitions', () => {
     const onSave = vi.fn();
     function Harness() {
       const [scene, setScene] = useState({ sceneId: 's1', startSec: 0, endSec: 4, takes: [] });
-      return <SceneCard scene={scene} index={0} onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} onSave={onSave} />;
+      return <SceneCard scene={scene} position={{ index: 0 }} actions={{ onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave }}/>;
     }
     render(<Harness />);
     const out = screen.getByLabelText('Effect out');
@@ -1116,7 +1092,7 @@ describe('VHS glitch transitions', () => {
     const onVaryWipes = vi.fn(async () => {});
     function Harness() {
       const [scene, setScene] = useState({ sceneId: 's1', startSec: 0, endSec: 4, takes: [], transitionOut: 'vhs-glitch' });
-      return <SceneCard scene={scene} index={0} onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} onSave={onSave} onVaryWipes={onVaryWipes} />;
+      return <SceneCard scene={scene} position={{ index: 0 }} actions={{ onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave, onVaryWipes: onVaryWipes }}/>;
     }
     render(<Harness />);
     const out = screen.getByLabelText('Effect out');
@@ -1145,7 +1121,7 @@ describe('In-shot glitches', () => {
     const onSave = vi.fn();
     function Harness() {
       const [scene, setScene] = useState({ sceneId: 's1', startSec: 10, endSec: 14, takes: [] });
-      return <SceneCard scene={scene} index={0} onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} onSave={onSave} />;
+      return <SceneCard scene={scene} position={{ index: 0 }} actions={{ onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave }}/>;
     }
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: /Add effect/ }));
@@ -1166,7 +1142,7 @@ describe('In-shot glitches', () => {
     const onSave = vi.fn();
     function Harness() {
       const [scene, setScene] = useState({ sceneId: 's1', startSec: 0, endSec: 12, takes: [], glitches: [{ atSec: 1, style: 'gate-jump' }] });
-      return <SceneCard scene={scene} index={0} onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} onSave={onSave} />;
+      return <SceneCard scene={scene} position={{ index: 0 }} actions={{ onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave }}/>;
     }
     render(<Harness />);
     const strength = screen.getByLabelText(/Effect 1 strength/);
@@ -1192,7 +1168,7 @@ describe('In-shot glitches', () => {
 
   it('adds the home-movie events: a half-strength gate jump through the shot and one soft leak, no shutter', () => {
     const onSave = vi.fn();
-    render(<SceneCard scene={{ sceneId: 's1', startSec: 0, endSec: 12, takes: [] }} index={0} onEditLocal={() => {}} onSave={onSave} />);
+    render(<SceneCard scene={{ sceneId: 's1', startSec: 0, endSec: 12, takes: [] }} position={{ index: 0 }} actions={{ onEditLocal: () => {}, onSave: onSave }}/>);
     fireEvent.click(screen.getByRole('button', { name: /Home-movie events/ }));
     const { glitches } = onSave.mock.lastCall[1];
     expect(glitches).toEqual([
@@ -1208,7 +1184,7 @@ describe('image effect picker', () => {
     const onSave = vi.fn();
     function Harness({ layered = true }) {
       const [scene, setScene] = useState({ sceneId: 's1', startSec: 0, endSec: 4, referenceImageId: 'burger.png', takes: [] });
-      return <SceneCard scene={scene} index={0} layered={layered} onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} onSave={onSave} />;
+      return <SceneCard scene={scene} position={{ index: 0 }} composition={{ layered: layered }} actions={{ onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave }}/>;
     }
     const { unmount } = render(<Harness />);
     const picture = screen.getByLabelText('Picture');
@@ -1231,7 +1207,7 @@ describe('a still picture in the clip column', () => {
     const onSave = vi.fn();
     function Harness() {
       const [scene, setScene] = useState({ sceneId: 's1', startSec: 0, endSec: 3, referenceImageId: 'start.png', videoHistoryId: 'clip-1', takes: [] });
-      return <SceneCard scene={scene} index={0} layered onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} onSave={onSave} />;
+      return <SceneCard scene={scene} position={{ index: 0 }} composition={{ layered: true }} actions={{ onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave }}/>;
     }
     const { container } = render(<Harness />);
     expect(container.querySelector('section[aria-label="Render"] video')).toBeTruthy();
@@ -1255,8 +1231,7 @@ describe('a still picture in the clip column', () => {
         sceneId: 's1', startSec: 0, endSec: 3, visualLayer: 'still', imageEffect: 'end-flash',
         referenceImageId: 'start.png', endImageId: 'end.png', endFramePrompt: 'Door shut', takes: [],
       });
-      return <SceneCard scene={scene} index={0} layered onGenerateEndFrame={() => {}}
-        onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} onSave={onSave} />;
+      return <SceneCard scene={scene} position={{ index: 0 }} composition={{ layered: true }} actions={{ onGenerateEndFrame: () => {}, onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave }}/>;
     }
     const { unmount } = render(<Harness />);
     expect(screen.queryByRole('checkbox', { name: 'Use end frame' })).toBeNull();
@@ -1275,8 +1250,7 @@ describe('a still picture in the clip column', () => {
     expect(screen.getByRole('textbox', { name: 'End frame prompt' }).value).toBe('Door shut');
     unmount();
 
-    render(<SceneCard scene={{ sceneId: 's1', startSec: 0, endSec: 3, visualLayer: 'still', imageEffect: 'flash-develop', referenceImageId: 'start.png', endImageId: 'end.png', takes: [] }}
-      index={0} layered onGenerateEndFrame={() => {}} onEditLocal={() => {}} onSave={() => {}} />);
+    render(<SceneCard scene={{ sceneId: 's1', startSec: 0, endSec: 3, visualLayer: 'still', imageEffect: 'flash-develop', referenceImageId: 'start.png', endImageId: 'end.png', takes: [] }} position={{ index: 0 }} composition={{ layered: true }} actions={{ onGenerateEndFrame: () => {}, onEditLocal: () => {}, onSave: () => {} }}/>);
     fireEvent.click(screen.getByRole('button', { name: 'Still' }));
     expect(screen.queryByRole('checkbox', { name: 'Use end frame' })).toBeNull();
   });
@@ -1286,8 +1260,7 @@ describe('a still picture in the clip column', () => {
     const onSave = vi.fn();
     function Harness() {
       const [scene, setScene] = useState({ sceneId: 's1', startSec: 0, endSec: 3, visualLayer: 'still', referenceImageId: 'start.png', takes: [] });
-      return <SceneCard scene={scene} index={0} layered onGenerateEndFrame={() => {}}
-        onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} onSave={onSave} />;
+      return <SceneCard scene={scene} position={{ index: 0 }} composition={{ layered: true }} actions={{ onGenerateEndFrame: () => {}, onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave }}/>;
     }
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Still' }));
@@ -1303,7 +1276,7 @@ describe('a still picture in the clip column', () => {
 describe('clip speed and offset by hand', () => {
   function Harness({ initial, onSave }) {
     const [scene, setScene] = useState(initial);
-    return <SceneCard scene={scene} index={0} expanded onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} onSave={onSave} />;
+    return <SceneCard scene={scene} position={{ index: 0 }} expanded actions={{ onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave }}/>;
   }
 
   // Uniquely catches the steppers saving something other than whole fps/frames, a zero not clearing,
@@ -1335,7 +1308,7 @@ describe('clip speed and offset by hand', () => {
 
   it('remains editable for a video with a legacy lock', async () => {
     render(
-        <SceneCard scene={{ sceneId: 's1', videoHistoryId: 'clip-1', startSec: 0, endSec: 4, speedFps: 2, takes: [] }} index={0} expanded onEditLocal={() => {}} onSave={() => {}} />
+        <SceneCard scene={{ sceneId: 's1', videoHistoryId: 'clip-1', startSec: 0, endSec: 4, speedFps: 2, takes: [] }} position={{ index: 0 }} expanded actions={{ onEditLocal: () => {}, onSave: () => {} }}/>
     );
     expect(screen.getByRole('button', { name: 'Play the clip one fps faster' }).disabled).toBe(false);
     expect(screen.getByLabelText('Speed').value).toBe('2');
@@ -1347,7 +1320,7 @@ describe('clip speed and offset by hand', () => {
 describe('How a shot hands over to the next', () => {
   function Harness({ initial = {}, project = null, isLast = false, onSave }) {
     const [scene, setScene] = useState({ sceneId: 's1', startSec: 0, endSec: 4, takes: [], ...initial });
-    return <SceneCard scene={scene} index={0} isLast={isLast} project={project} onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} onSave={onSave} />;
+    return <SceneCard scene={scene} position={{ index: 0, isLast: isLast }} project={project} actions={{ onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave }}/>;
   }
 
   it('picks an effect with defaults, changes its settings and keeps them on Cut', () => {
@@ -1389,7 +1362,7 @@ describe('finalizing a shot\'s takes', () => {
   // Uniquely catches the take in use reading like any other, and Reject unused firing without its confirm.
   it('badges the take in use, and rejects the unused ones after one confirm', () => {
     const onRejectUnusedTakes = vi.fn();
-    render(<SceneCard scene={scene} index={0} expanded onEditLocal={() => {}} onSave={() => {}} onRejectUnusedTakes={onRejectUnusedTakes} />);
+    render(<SceneCard scene={scene} position={{ index: 0 }} expanded actions={{ onEditLocal: () => {}, onSave: () => {}, onRejectUnusedTakes: onRejectUnusedTakes }}/>);
     expect(screen.getAllByText('In use').length).toBeGreaterThanOrEqual(2);
     fireEvent.click(screen.getByRole('button', { name: 'Reject unused (2)' }));
     expect(onRejectUnusedTakes).not.toHaveBeenCalled();
@@ -1400,8 +1373,7 @@ describe('finalizing a shot\'s takes', () => {
   });
 
   it('offers nothing when every take is in use or rejected', () => {
-    render(<SceneCard scene={{ ...scene, takes: scene.takes.filter((t) => ['t1', 't3', 't5'].includes(t.takeId)) }} index={0} expanded
-      onEditLocal={() => {}} onSave={() => {}} onRejectUnusedTakes={vi.fn()} />);
+    render(<SceneCard scene={{ ...scene, takes: scene.takes.filter((t) => ['t1', 't3', 't5'].includes(t.takeId)) }} position={{ index: 0 }} expanded actions={{ onEditLocal: () => {}, onSave: () => {}, onRejectUnusedTakes: vi.fn() }}/>);
     expect(screen.queryByRole('button', { name: /Reject unused/ })).toBeNull();
   });
 });
@@ -1412,7 +1384,7 @@ describe('reverse a shot\'s clip', () => {
     const onSave = vi.fn();
     function Harness({ initial }) {
       const [scene, setScene] = useState(initial);
-      return <SceneCard scene={scene} index={0} expanded onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} onSave={onSave} />;
+      return <SceneCard scene={scene} position={{ index: 0 }} expanded actions={{ onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave }}/>;
     }
     const { unmount } = render(<Harness initial={{ sceneId: 's1', videoHistoryId: 'clip-1', startSec: 0, endSec: 4, takes: [] }} />);
     fireEvent.click(screen.getByLabelText(/^Reverse/));
@@ -1431,7 +1403,7 @@ describe('shot timing in frames', () => {
   // Uniquely catches the shot's times shown without the 24 fps frame numbers the director counts in.
   it('shows frame numbers beside the header times and the Start and End fields', () => {
     const scene = { sceneId: 's1', startSec: 50.25, endSec: 52.125, takes: [] };
-    render(<SceneCard scene={scene} index={0} onEditLocal={() => {}} onSave={() => {}} />);
+    render(<SceneCard scene={scene} position={{ index: 0 }} actions={{ onEditLocal: () => {}, onSave: () => {} }}/>);
     expect(screen.getByText(/1\.88s · .* · fr 1206–1251/)).toBeTruthy();
     expect(screen.getByText('fr 1206')).toBeTruthy();
     expect(screen.getByText('fr 1251')).toBeTruthy();
@@ -1443,7 +1415,7 @@ describe('shot editor groups', () => {
   it('names what each group sets, with the cold open sound before the song and clip sound in it', async () => {
     // On a phone the groups start closed, each header naming what it sets.
     vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false });
-    const props = { index: 0, expanded: true, onEditLocal: () => {}, onSave: () => {} };
+    const props = { position: { index: 0 }, expanded: true, actions: { onEditLocal: () => {}, onSave: () => {} } };
     const header = (testId) => screen.getByTestId(testId).querySelector('button').textContent;
     const { unmount } = render(<SceneCard {...props} scene={{ sceneId: 's1', preMusic: { durationSec: 3 }, takes: [], transitionOut: 'vhs-tracking' }} />);
     await act(async () => {});
@@ -1468,9 +1440,7 @@ it('passes the selected LTX character references and prompt labels from the shot
   ] } };
   const models = [{ id: 'ltx25_example', name: 'LTX 2.5', runtime: 'ltx25', supportedModes: ['image', 'a2v'] }];
   const onGenerateVideo = vi.fn();
-  render(<SceneCard scene={scene} project={project} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()}
-    onGenerateVideo={onGenerateVideo} videoModels={models}
-    falVideoSettings={{ backend: 'local', modelId: 'ltx25_example' }} />);
+  render(<SceneCard scene={scene} project={project} position={{ index: 0 }} expanded actions={{ onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateVideo: onGenerateVideo }} media={{ videoModels: models, falVideoSettings: { backend: 'local', modelId: 'ltx25_example' } }}/>);
   show('Clip');
   expect(screen.getByLabelText(/Use LTX reference images/)).toBeChecked();
   fireEvent.click(screen.getByRole('button', { name: 'Show full prompt' }));
@@ -1496,8 +1466,7 @@ describe('LTX reference box default', () => {
   const renderCard = (over) => {
     const scene = { sceneId: 's1', prompt: 'The rider turns', referenceImageId: 'start.png', startSec: 0, endSec: 6, takes: [], ...over };
     const onGenerateVideo = vi.fn();
-    render(<SceneCard scene={scene} project={project(scene)} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()}
-      onGenerateVideo={onGenerateVideo} videoModels={models} falVideoSettings={{ backend: 'local', modelId: 'ltx25_example', generationMode: 'suppliedAudio' }} />);
+    render(<SceneCard scene={scene} project={project(scene)} position={{ index: 0 }} expanded actions={{ onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateVideo: onGenerateVideo }} media={{ videoModels: models, falVideoSettings: { backend: 'local', modelId: 'ltx25_example', generationMode: 'suppliedAudio' } }}/>);
     show('Clip');
     return onGenerateVideo;
   };
@@ -1545,8 +1514,7 @@ describe('project LTX 2.5 References mode on the shot card (#15482)', () => {
       { id: 'rider', imageId: 'rider.png', role: 'character', label: 'Rider', condition: true },
     ] } };
     const onGenerateVideo = vi.fn();
-    render(<SceneCard scene={scene} project={project} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()}
-      onGenerateVideo={onGenerateVideo} videoModels={models} falVideoSettings={settings} />);
+    render(<SceneCard scene={scene} project={project} position={{ index: 0 }} expanded actions={{ onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateVideo: onGenerateVideo }} media={{ videoModels: models, falVideoSettings: settings }}/>);
     show('Clip');
     return onGenerateVideo;
   };
@@ -1597,8 +1565,7 @@ it('leaves the expected clip references empty for a frame-only Higgsfield render
     references: [{ id: 'lead', imageId: 'lead.png', role: 'character', condition: true }],
   } };
   const onGenerateVideo = vi.fn();
-  render(<SceneCard scene={scene} project={project} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()}
-    onGenerateVideo={onGenerateVideo} falVideoSettings={{ backend: 'higgsfield' }} />);
+  render(<SceneCard scene={scene} project={project} position={{ index: 0 }} expanded actions={{ onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateVideo: onGenerateVideo }} media={{ falVideoSettings: { backend: 'higgsfield' } }}/>);
   show('Clip');
   fireEvent.click(screen.getByRole('checkbox', { name: /tick for plain image-to-video/ }));
   fireEvent.click(screen.getByRole('button', { name: /^Render(?: draft)?$/i }));
@@ -1612,8 +1579,7 @@ it('does not offer LTX references for a storyboard clip that cannot carry them',
     { id: 'rider', imageId: 'rider.png', role: 'character', label: 'Rider', condition: true },
   ] } };
   const models = [{ id: 'ltx25_example', name: 'LTX 2.5', runtime: 'ltx25', supportedModes: ['image'] }];
-  render(<SceneCard scene={scene} project={project} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()}
-    onGenerateFrame={vi.fn()} videoModels={models} falVideoSettings={{ backend: 'local', modelId: 'ltx25_example' }} />);
+  render(<SceneCard scene={scene} project={project} position={{ index: 0 }} expanded actions={{ onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateFrame: vi.fn() }} media={{ videoModels: models, falVideoSettings: { backend: 'local', modelId: 'ltx25_example' } }}/>);
   expect(screen.getByRole('button', { name: 'Clip from storyboard' })).toBeTruthy();
   expect(screen.queryByLabelText(/Use LTX reference images/)).toBeNull();
   expect(screen.getByText(/Generate the storyboard frame first to use LTX reference images/)).toBeTruthy();
@@ -1627,9 +1593,7 @@ it.each([[1, 25], [2, 49], [3, 73], [4, 97]])('renders a %ss local clip without 
   ] } };
   const model = { id: 'ltx25_mlx_q8', name: 'LTX 2.5', runtime: 'ltx25', frameStride: 8, supportedModes: ['image'] };
   const onGenerateVideo = vi.fn();
-  render(<SceneCard scene={scene} project={project} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()}
-    onGenerateVideo={onGenerateVideo} videoModels={[model]}
-    falVideoSettings={{ backend: 'local', modelId: model.id, generationMode: 'ltxReferences' }} />);
+  render(<SceneCard scene={scene} project={project} position={{ index: 0 }} expanded actions={{ onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateVideo: onGenerateVideo }} media={{ videoModels: [model], falVideoSettings: { backend: 'local', modelId: model.id, generationMode: 'ltxReferences' } }}/>);
   show('Clip');
   expect(clipRenderOn().value).toBe('');
   const length = screen.getByLabelText('Clip length');
@@ -1655,9 +1619,7 @@ it('shows the effective LTX reference clip length and refuses an empty motion pr
   ] } };
   const models = [{ id: 'ltx25_example', name: 'LTX 2.5', runtime: 'ltx25', frameStride: 8, supportedModes: ['image'] }];
   const onGenerateVideo = vi.fn();
-  render(<SceneCard scene={scene} project={project} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()}
-    onGenerateVideo={onGenerateVideo} videoModels={models}
-    falVideoSettings={{ backend: 'local', modelId: 'ltx25_example' }} />);
+  render(<SceneCard scene={scene} project={project} position={{ index: 0 }} expanded actions={{ onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateVideo: onGenerateVideo }} media={{ videoModels: models, falVideoSettings: { backend: 'local', modelId: 'ltx25_example' } }}/>);
   show('Clip');
   fireEvent.change(clipRenderOn(), { target: { value: 'local' } });
   fireEvent.click(screen.getByLabelText(/Use LTX reference images/));
@@ -1675,8 +1637,7 @@ it('explains why a greybox shot cannot use LTX reference images', () => {
   const scene = { sceneId: 's1', prompt: 'The rider turns', referenceImageId: 'start.png',
     setReference: { greyboxShotId: 'greybox-1' }, startSec: 0, endSec: 4, takes: [] };
   const models = [{ id: 'ltx25_example', name: 'LTX 2.5', runtime: 'ltx25', supportedModes: ['image'] }];
-  render(<SceneCard scene={scene} project={{ id: 'p', scenes: [scene] }} index={0} expanded
-    onEditLocal={vi.fn()} onSave={vi.fn()} videoModels={models} falVideoSettings={{ backend: 'local', modelId: 'ltx25_example' }} />);
+  render(<SceneCard scene={scene} project={{ id: 'p', scenes: [scene] }} position={{ index: 0 }} expanded actions={{ onEditLocal: vi.fn(), onSave: vi.fn() }} media={{ videoModels: models, falVideoSettings: { backend: 'local', modelId: 'ltx25_example' } }}/>);
   show('Clip');
   expect(screen.getByLabelText(/Use LTX reference images/)).toBeDisabled();
   expect(screen.getByText(/Clear the greybox reference to use LTX reference images/)).toBeTruthy();
@@ -1687,9 +1648,7 @@ it('lets a document shot opt out of the video look and return to inheritance', a
   const onSave = vi.fn();
   function Harness() {
     const [scene, setScene] = useState({ sceneId: 's1', startSec: 0, endSec: 5, visualLayer: 'code', takes: [] });
-    return <SceneCard scene={scene} index={0} expanded layered documentComposition
-      project={{ id: 'mv-document', composition: { mode: 'document' }, filmLook: { preset: 'vhs' }, scenes: [scene] }}
-      onEditLocal={(_id, patch) => setScene(current => ({ ...current, ...patch }))} onSave={onSave} />;
+    return <SceneCard scene={scene} position={{ index: 0 }} expanded composition={{ layered: true, documentComposition: true }} project={{ id: 'mv-document', composition: { mode: 'document' }, filmLook: { preset: 'vhs' }, scenes: [scene] }} actions={{ onEditLocal: (_id, patch) => setScene(current => ({ ...current, ...patch })), onSave: onSave }}/>;
   }
   render(<Harness />);
   fireEvent.change(screen.getByLabelText('Film look'), { target: { value: 'none' } });
@@ -1709,7 +1668,7 @@ it('opens the selected shot take in the upscale drawer with its saved defaults a
     plan: { targetResolution: '1440p', estimatedCostUsd: 0.49, runtime: { installed: true }, target: { width: 2560, height: 1440 } },
   } : {});
   upscaleVideo.mockResolvedValueOnce({ job: { jobId: 'test-upscale', status: 'queued' } });
-  const props = { project, scene, index: 0, expanded: true, onUpscaleQueued, onEditLocal: vi.fn(), onSave: vi.fn() };
+  const props = { project, scene, position: { index: 0 }, expanded: true, actions: { onUpscaleQueued: onUpscaleQueued, onEditLocal: vi.fn(), onSave: vi.fn() } };
   const { rerender } = render(<SceneCard {...props} />);
   show('Clip');
   fireEvent.click(screen.getByRole('button', { name: 'Upscale' }));
@@ -1722,7 +1681,7 @@ it('opens the selected shot take in the upscale drawer with its saved defaults a
   expect(upscaleVideo).toHaveBeenCalledWith('draft-clip', {
     method: 'fal-seedvr2', targetResolution: '1440p', musicVideoProjectId: 'mv-example', sceneId: 's1', silent: true,
   });
-  rerender(<SceneCard {...props} upscaleJobs={[{ key: 'upscale', running: true, progress: 0.5 }]} />);
+  rerender(<SceneCard {...props} media={{ ...props.media, upscaleJobs: [{ key: 'upscale', running: true, progress: 0.5 }] }}/>);
   expect(screen.getByRole('progressbar', { name: 'Upscale render progress' })).toHaveAttribute('aria-valuenow', '50');
   expect(screen.getByRole('button', { name: 'Upscale' })).toBeDisabled();
 });
@@ -1734,7 +1693,7 @@ it('shows an inline Upscale clip button inside the low-res clip warning and open
   getUpscalePlan.mockImplementation(async (_id, method) => method === 'fal-seedvr2' ? {
     plan: { targetResolution: '1080p', estimatedCostUsd: 0.25, runtime: { installed: true }, target: { width: 1872, height: 1088 } },
   } : {});
-  const { container } = render(<SceneCard project={project} scene={scene} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()} />);
+  const { container } = render(<SceneCard project={project} scene={scene} position={{ index: 0 }} expanded actions={{ onEditLocal: vi.fn(), onSave: vi.fn() }}/>);
   show('Clip');
   const video = container.querySelector('video');
   Object.defineProperty(video, 'duration', { configurable: true, value: 5 });
@@ -1751,7 +1710,7 @@ it('opens the Video Erase drawer from the Erase object button on the Clip tab', 
   const scene = { sceneId: 's1', prompt: 'A boat turns', startSec: 0, endSec: 4, videoHistoryId: 'clip-erase', takes: [] };
   const project = { id: 'mv-example', scenes: [scene] };
   getVideoHistoryItem.mockResolvedValue({ id: 'clip-erase', filename: 'clip-erase.mp4', width: 1264, height: 720, fps: 24 });
-  render(<SceneCard project={project} scene={scene} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()} />);
+  render(<SceneCard project={project} scene={scene} position={{ index: 0 }} expanded actions={{ onEditLocal: vi.fn(), onSave: vi.fn() }}/>);
   show('Clip');
   fireEvent.click(screen.getByRole('button', { name: 'Erase object' }));
   expect(await screen.findByRole('button', { name: 'Start VOID erase' })).toBeInTheDocument();
@@ -1763,16 +1722,16 @@ describe('clip renders in flight', () => {
   it('keeps Render open while clips render and shows each as a placeholder take', () => {
     const scene = { sceneId: 's1', prompt: 'A boat turns', referenceImageId: 'start.png', startSec: 0, endSec: 4, takes: [] };
     const onGenerateVideo = vi.fn();
-    const props = { scene, index: 0, expanded: true, onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateVideo, falVideoSettings: { backend: 'grok' }, generatingVideo: true };
-    const { rerender } = render(<SceneCard {...props} videoJobs={[
+    const props = { scene, position: { index: 0 }, expanded: true, actions: { onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateVideo: onGenerateVideo }, media: { falVideoSettings: { backend: 'grok' }, generatingVideo: true } };
+    const { rerender } = render(<SceneCard {...props} media={{ ...props.media, videoJobs: [
       { key: 'r1', jobId: 'job-local', label: 'local', running: true, progress: 0.25 },
       { key: 'r2', jobId: 'job-grok', label: 'grok', running: false, progress: null },
-    ]} />);
+    ] }}/>);
     const placeholders = screen.getAllByTestId('pending-take').map((tile) => tile.textContent);
     expect(placeholders).toEqual(['Rendering local…25%', 'Rendering grok…Queued']);
     fireEvent.click(screen.getByRole('button', { name: 'Render again' }));
     expect(onGenerateVideo).toHaveBeenCalledTimes(1);
-    rerender(<SceneCard {...props} videoJobs={[{ key: 'r3', jobId: null, label: 'grok', running: false, progress: null }]} />);
+    rerender(<SceneCard {...props} media={{ ...props.media, videoJobs: [{ key: 'r3', jobId: null, label: 'grok', running: false, progress: null }] }}/>);
     expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
   });
 
@@ -1780,10 +1739,10 @@ describe('clip renders in flight', () => {
   // still on its way (no queue job yet) offering a Cancel that has nothing to cancel.
   it('cancels a clip waiting to resend from the shot header', async () => {
     const scene = { sceneId: 's1', prompt: 'A boat turns', referenceImageId: 'start.png', startSec: 0, endSec: 4, takes: [] };
-    render(<SceneCard scene={scene} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()} falVideoSettings={{ backend: 'grok' }} generatingVideo videoJobs={[
+    render(<SceneCard scene={scene} position={{ index: 0 }} expanded actions={{ onEditLocal: vi.fn(), onSave: vi.fn() }} media={{ falVideoSettings: { backend: 'grok' }, generatingVideo: true, videoJobs: [
       { key: 'r1', jobId: 'job-busy', label: 'gemini', running: true, progress: 0.03, retry: { attempt: 2, of: 4, inMs: 90_000, reason: 'busy' } },
       { key: 'r2', jobId: null, label: 'grok', running: false, progress: null },
-    ]} />);
+    ] }}/>);
     expect(screen.getAllByTestId('scene-render-progress')[0].textContent).toContain('busy · retry 2/4 in 2 min');
     expect(screen.getAllByRole('button', { name: 'Cancel video (gemini) render' })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel video (gemini) render' }));
@@ -1800,8 +1759,7 @@ describe('shot details', () => {
     const project = { id: 'mv-1', cameras: [{ id: 'snap', name: 'Snapshot camera', kind: 'in-world' }], concept: { subjects: [{ kind: 'character', name: 'Ada' }] } };
     function Harness() {
       const [scene, setScene] = useState({ sceneId: 's1', startSec: 0, endSec: 4, prompt: 'they laugh', takes: [], shotSheet: { emotion: 'Playful' } });
-      return <SceneCard scene={scene} project={{ ...project, scenes: [scene] }} index={0} expanded
-        onEditLocal={(_id, patch) => setScene((current) => ({ ...current, ...patch }))} onSave={onSave} />;
+      return <SceneCard scene={scene} project={{ ...project, scenes: [scene] }} position={{ index: 0 }} expanded actions={{ onEditLocal: (_id, patch) => setScene((current) => ({ ...current, ...patch })), onSave: onSave }}/>;
     }
     render(<Harness />);
     const group = screen.getByTestId('shot-group-details');
@@ -1821,8 +1779,7 @@ describe('shot prompt save-on-blur', () => {
   const base = { sceneId: 's1', startSec: 0, endSec: 4, prompt: 'old prompt', takes: [] };
   function Harness({ initial, onSave }) {
     const [scene, setScene] = useState(initial);
-    return <SceneCard scene={scene} project={{ id: 'mv-1', scenes: [scene] }} index={0} expanded
-      falVideoSettings={{ backend: 'local' }} onEditLocal={(_id, patch) => setScene((c) => ({ ...c, ...patch }))} onSave={onSave} />;
+    return <SceneCard scene={scene} project={{ id: 'mv-1', scenes: [scene] }} position={{ index: 0 }} expanded media={{ falVideoSettings: { backend: 'local' } }} actions={{ onEditLocal: (_id, patch) => setScene((c) => ({ ...c, ...patch })), onSave: onSave }}/>;
   }
   const renderCard = (scene, onSave) => render(<Harness initial={scene} onSave={onSave} />);
 
@@ -1830,7 +1787,7 @@ describe('shot prompt save-on-blur', () => {
     const onSave = vi.fn();
     const { rerender } = renderCard(base, onSave);
     const newer = { ...base, prompt: 'newer prompt' };
-    rerender(<SceneCard scene={newer} project={{ id: 'mv-1', scenes: [newer] }} index={0} expanded falVideoSettings={{ backend: 'local' }} onEditLocal={vi.fn()} onSave={onSave} />);
+    rerender(<SceneCard scene={newer} project={{ id: 'mv-1', scenes: [newer] }} position={{ index: 0 }} expanded media={{ falVideoSettings: { backend: 'local' } }} actions={{ onEditLocal: vi.fn(), onSave: onSave }}/>);
     const box = screen.getAllByLabelText(/shot prompt|clip prompt/i).find((el) => el.tagName === 'TEXTAREA');
     fireEvent.focus(box);
     fireEvent.blur(box);
@@ -1853,7 +1810,7 @@ it('saves the shared Done marker and rolls back failed saves without losing othe
   const onSave = vi.fn(() => new Promise(resolve => { settle = resolve; }));
   function Harness({ locked = false }) {
     const [scene, setScene] = useState({ sceneId: 's1', label: 'Shot 1', startSec: 0, endSec: 3, takes: [], shotSheet: { location: 'Park', checked: false } });
-    return <SceneCard scene={scene} index={0} locked={locked} onEditLocal={(_id, patch) => setScene(current => ({ ...current, ...patch }))} onSave={onSave} onSetDone={(id, checked) => onSave(id, { shotSheet: { ...scene.shotSheet, checked } }).then(saved => { if (saved) setScene(current => ({ ...current, shotSheet: { ...current.shotSheet, checked } })); return saved; })} />;
+    return <SceneCard scene={scene} position={{ index: 0 }} locked={locked} actions={{ onEditLocal: (_id, patch) => setScene(current => ({ ...current, ...patch })), onSave: onSave, onSetDone: (id, checked) => onSave(id, { shotSheet: { ...scene.shotSheet, checked } }).then(saved => { if (saved) setScene(current => ({ ...current, shotSheet: { ...current.shotSheet, checked } })); return saved; }) }}/>;
   }
   const { rerender } = render(<Harness />);
   fireEvent.click(screen.getByRole('checkbox', { name: 'Done' }));
@@ -1884,8 +1841,7 @@ describe('Render draft and Render final', () => {
 
   it('offers both tiers with their prices on a tiered hosted model and sends the one picked', () => {
     const onGenerateVideo = vi.fn();
-    render(<SceneCard scene={scene} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()} onGenerateVideo={onGenerateVideo}
-      lipSyncBackend="fal" falVideoSettings={{ backend: 'fal', falModelId: 'bytedance/seedance-2.5/image-to-video' }} />);
+    render(<SceneCard scene={scene} position={{ index: 0 }} expanded actions={{ onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateVideo: onGenerateVideo }} media={{ lipSyncBackend: "fal", falVideoSettings: { backend: 'fal', falModelId: 'bytedance/seedance-2.5/image-to-video' } }}/>);
     const draft = screen.getByTestId('render-draft');
     const final = screen.getByTestId('render-final');
     expect(draft.textContent).toContain('480p');
@@ -1904,7 +1860,7 @@ describe('Render draft and Render final', () => {
     const fal = { lipSyncBackend: 'fal', falVideoSettings: { backend: 'fal', falModelId: 'bytedance/seedance-2.5/image-to-video' } };
     const failed = (tier) => ({ ...scene, lastFailure: { lane: 'video', error: 'boom', at: '2026-10-05T00:00:00.000Z', ...(tier ? { tier } : {}) } });
     const onGenerateVideo = vi.fn();
-    const renderCard = (sceneProp, extra) => render(<SceneCard scene={sceneProp} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()} onGenerateVideo={onGenerateVideo} {...extra} />);
+    const renderCard = (sceneProp, media) => render(<SceneCard scene={sceneProp} position={{ index: 0 }} expanded media={media} actions={{ onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateVideo: onGenerateVideo }}/>);
     const first = renderCard(failed('final'), fal);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(onGenerateVideo).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ tier: 'final' }));
@@ -1920,8 +1876,7 @@ describe('Render draft and Render final', () => {
 
   it('keeps the single Render on a local model', () => {
     const onGenerateVideo = vi.fn();
-    render(<SceneCard scene={scene} index={0} expanded onEditLocal={vi.fn()} onSave={vi.fn()} onGenerateVideo={onGenerateVideo}
-      lipSyncBackend="local" falVideoSettings={{ backend: 'local' }} />);
+    render(<SceneCard scene={scene} position={{ index: 0 }} expanded actions={{ onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateVideo: onGenerateVideo }} media={{ lipSyncBackend: "local", falVideoSettings: { backend: 'local' } }}/>);
     expect(screen.queryByTestId('render-draft')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Render again' }));
     expect(onGenerateVideo.mock.calls[0][1]).not.toHaveProperty('tier');
@@ -1946,8 +1901,7 @@ it('edits a catalog shot plan and opens either reference picker inside Cast & Se
     visualSpec: { references: [{ id: 'test-lamp', imageId: 'lamp.png', role: 'prop', label: 'Lamp image' }] },
   };
   const catalog = { checkin: { shotReferenceSubjects: { s1: { frameMode: 'Picked', clipMode: 'Picked', subjects: [] } } } };
-  render(<SceneCard scene={scene} project={project} catalog={catalog} falVideoSettings={{ backend: 'grok' }}
-    onEditLocal={onEditLocal} onSave={onSave} />);
+  render(<SceneCard scene={scene} project={project} catalog={catalog} media={{ falVideoSettings: { backend: 'grok' } }} actions={{ onEditLocal: onEditLocal, onSave: onSave }}/>);
   const card = within(screen.getByRole('region', { name: 'Cast and sets for this shot' }));
   fireEvent.click(card.getByRole('button', { name: 'Edit cast, location & objects' }));
   fireEvent.click(card.getByRole('button', { name: 'Remove Kit from cast' }));

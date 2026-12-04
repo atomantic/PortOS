@@ -78,10 +78,12 @@ describe.skipIf(!chrome)('shot card body stays laid out under a short-clip notic
                 });
                 return h('main', { style: { width: '1100px', maxWidth: '100%', padding: '16px', boxSizing: 'border-box' } },
                   h(SceneCard, {
-                    scene, index: 0, expanded: true, project: { id: 'mv-example', scenes: [scene] },
-                    onGenerateEndFrame: () => {}, onGenerateVideo: () => {},
-                    onEditLocal: (_id, patch) => setScene(current => ({ ...current, ...patch })),
-                    onSave: () => {},
+                    scene, position: { index: 0 }, expanded: true, project: { id: 'mv-example', scenes: [scene] },
+                    actions: {
+                      onGenerateEndFrame: () => {}, onGenerateVideo: () => {},
+                      onEditLocal: (_id, patch) => setScene(current => ({ ...current, ...patch })),
+                      onSave: () => {},
+                    },
                   }));
               }
               createRoot(document.getElementById('root')).render(h(Fixture));
