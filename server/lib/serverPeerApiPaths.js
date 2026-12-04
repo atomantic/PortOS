@@ -196,9 +196,11 @@ const propertyKey = (property) => {
 function createFolder(modules) {
   const fnIds = new Map();
   const fnModules = new Map();
+  const fnById = [];
   for (const module of modules.values()) {
     for (const fn of module.functions) {
-      fnIds.set(fn, fnIds.size);
+      fnIds.set(fn, fnById.length);
+      fnById.push(fn);
       fnModules.set(fn, module);
     }
   }
@@ -343,7 +345,7 @@ function createFolder(modules) {
     }));
   }
 
-  return { fnIds, fnModules, foldString, foldMethod, substitute, substituteMethods };
+  return { fnIds, fnById, fnModules, foldString, foldMethod, substitute, substituteMethods };
 }
 
 /** The repo-relative module file an import specifier names, or null for a package import. */
@@ -466,10 +468,10 @@ export function scanServerPeerApiPaths({ repoRoot, sources } = {}) {
       if (typeof value !== 'string') continue;
       for (const match of value.matchAll(/\{[pm](\d+):\d+/g)) markerFns.add(Number(match[1]));
     }
-    const wrapper = [...folder.fnIds].find(([fn, id]) => markerFns.has(id) && functionName(fn, folder.fnModules.get(fn).parents));
+    const fn = [...markerFns].sort((a, b) => a - b).map((id) => folder.fnById[id])
+      .find((candidate) => functionName(candidate, folder.fnModules.get(candidate).parents));
     let followed = false;
-    if (wrapper && via.length < MAX_DEPTH) {
-      const [fn] = wrapper;
+    if (fn && via.length < MAX_DEPTH) {
       const owner = folder.fnModules.get(fn);
       const name = functionName(fn, owner.parents);
       const key = [{ module, call }, ...via].map((frame) => `${frame.module.file}@${frame.call.start}`).join('>');
@@ -480,7 +482,7 @@ export function scanServerPeerApiPaths({ repoRoot, sources } = {}) {
       if (owner.exported.has(name)) {
         callers.push(...importersOf(owner, name));
         // Newly parsed modules need function ids; existing ids keep their values because modules only append.
-        if (folder.fnModules.size !== [...modules.values()].reduce((sum, m) => sum + m.functions.length, 0)) folder = createFolder(modules);
+        if (folder.fnById.length !== [...modules.values()].reduce((sum, m) => sum + m.functions.length, 0)) folder = createFolder(modules);
       }
       for (const { module: callerModule, localName } of callers) {
         for (const callerCall of callerModule.calls) {
@@ -500,6 +502,7 @@ export function scanServerPeerApiPaths({ repoRoot, sources } = {}) {
     const site = frames.findLast((frame) => frame.call.arguments.some((arg) => arg.type === 'StringLiteral' || arg.type === 'TemplateLiteral'))
       ?? frames.find((frame) => topLevelText(frame).includes('/api/'))
       ?? frames.at(-1);
+    const line = site.module.source.slice(0, site.call.start).split('\n').length;
     for (const value of paths) {
       const text = value.replace(PARAM_MARKER, DYNAMIC);
       const at = text.indexOf('/api/');
@@ -509,7 +512,6 @@ export function scanServerPeerApiPaths({ repoRoot, sources } = {}) {
         .replace(/\/+$/, '');
       for (const method of methods) {
         const resolved = typeof method === 'string' && !method.startsWith('{') ? method : null;
-        const line = site.module.source.slice(0, site.call.start).split('\n').length;
         const key = `${resolved} ${path} ${site.module.file}:${line}`;
         if (seen.has(key)) continue;
         seen.add(key);
