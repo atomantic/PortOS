@@ -61,6 +61,7 @@ function bounded(deadline, probe) {
  * completes after the deadline is released at once instead of being leaked.
  */
 function beginOllamaRunBy(deadline, provider, model) {
+  if (deadline <= Date.now()) return Promise.resolve(null)
   return new Promise((resolve) => {
     let settled = false
     const timer = setTimeout(() => { settled = true; resolve(null) }, Math.max(0, deadline - Date.now()))
@@ -91,7 +92,7 @@ function beginOllamaRunBy(deadline, provider, model) {
  *    trained length. Sending no `num_ctx` would load the daemon default and drop the prompt's start.
  */
 async function resolveOllamaWindow({ baseUrl, model, promptTokens, deadline, loadOllamaProvider }) {
-  const manager = await import('./ollamaManager.js').catch(() => null)
+  const manager = await bounded(deadline, () => import('./ollamaManager.js'))
   const managed = Boolean(manager) && isSameOllamaDaemon(baseUrl, await bounded(deadline, () => manager.getBaseUrl()))
   // The `ollama` provider record carries the hub's `numCtx` / `modelNumCtx`, which
   // describe the daemon at its own endpoint only.
@@ -100,8 +101,11 @@ async function resolveOllamaWindow({ baseUrl, model, promptTokens, deadline, loa
   let provider = { ...(sameDaemon ? record : {}), id: 'ollama', endpoint: `${baseUrl}/v1` }
   let release = noop
   if (managed) {
+    // Sending without the registration would bypass the runner coordination and
+    // the resident-window reconciliation, so a missed deadline ends the review.
     const run = await beginOllamaRunBy(deadline, provider, model)
-    if (run) ({ provider, release } = run)
+    if (!run) return { contextWindow: null, numCtx: null, release, unavailable: 'Ollama did not register the review run before the window-probe deadline.' }
+    ;({ provider, release } = run)
   }
   // Every probe below is bounded and answers `null` on failure, so `release` is always handed back.
   const trained = managed ? positive(await bounded(deadline, (signal, timeout) => manager.getModelContextLength(model, { signal, timeout }))) : null
@@ -116,7 +120,7 @@ async function resolveOllamaWindow({ baseUrl, model, promptTokens, deadline, loa
 
 /** LM Studio: the loaded model's window (or its maximum when the server reports no loaded size). */
 async function resolveLmStudioWindow({ baseUrl, model, deadline }) {
-  const manager = await import('./lmStudioManager.js').catch(() => null)
+  const manager = await bounded(deadline, () => import('./lmStudioManager.js'))
   if (!manager) return null
   const loaded = await bounded(deadline, (_signal, timeout) => manager.getLoadedModelsAt(baseUrl, { timeout }))
   const hit = Array.isArray(loaded?.models) ? loaded.models.find(entry => entry?.id === model) : null
@@ -125,7 +129,7 @@ async function resolveLmStudioWindow({ baseUrl, model, deadline }) {
 
 /** MTPLX: the `--context-window` the managed server runs with, when the reviewer targets it. */
 async function resolveMtplxWindow({ baseUrl, deadline }) {
-  const manager = await import('./mtplxServerManager.js').catch(() => null)
+  const manager = await bounded(deadline, () => import('./mtplxServerManager.js'))
   if (!manager) return null
   const endpoint = await bounded(deadline, () => manager.getMtplxServerEndpoint())
   if (!endpoint || stripV1(endpoint) !== stripV1(baseUrl)) return null
@@ -135,8 +139,9 @@ async function resolveMtplxWindow({ baseUrl, deadline }) {
 /**
  * @param {{ backend: 'ollama'|'lmstudio'|'mtplx', baseUrl: string, model: string, promptTokens: number,
  *   timeoutMs?: number, loadOllamaProvider?: () => Promise<object|null> }} args — `baseUrl` is the host root (no `/v1`)
- * @returns {Promise<{ contextWindow: number|null, numCtx: number|null, release: () => void }>}
+ * @returns {Promise<{ contextWindow: number|null, numCtx: number|null, release: () => void, unavailable?: string }>}
  *   `release` must be called once the request settles (it ends Ollama's in-flight registration).
+ *   `unavailable` names why the request must not be sent at all.
  */
 export async function resolveLocalReviewWindow({ backend, baseUrl, model, promptTokens, timeoutMs = WINDOW_PROBE_TIMEOUT_MS, loadOllamaProvider = null }) {
   // One absolute deadline for every probe and the runner registration together.

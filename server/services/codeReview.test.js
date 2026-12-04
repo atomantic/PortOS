@@ -1396,17 +1396,30 @@ describe('codeReview helpers', () => {
         expect(result.error).toMatch(/may have been truncated/)
       })
 
-      it('does not let a slow Ollama runner registration outlive the review budget, and releases it when it lands', async () => {
+      it('checks truncation against the trained length when a configured num_ctx exceeds it', async () => {
+        mockedWindows.ollamaRecord = { id: 'ollama', endpoint: 'http://localhost:11434/v1', numCtx: 65536 }
+        mockedWindows.ollamaTrained = 8192
+        global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({ message: { content: 'No findings.' }, done: true, prompt_eval_count: 8190 }))
+        const result = await runLocalCodeReview({ backend: 'ollama', model: 'm', diff: reviewDiff(1) })
+        expect(JSON.parse(global.fetch.mock.calls[0][1].body).options.num_ctx).toBe(65536)
+        expect(result).toMatchObject({ ok: false, code: 'REVIEW_INPUT_OVER_LIMIT' })
+        expect(result.error).toMatch(/8192-token context window/)
+      })
+
+      it('ends the review unsent when Ollama runner registration outlives the budget, and releases it when it lands', async () => {
         const release = vi.fn()
         mockedWindows.ollamaRegistration = () => new Promise(resolve => setTimeout(() => resolve(release), 300))
         mockedWindows.ollamaRecord = { id: 'ollama', endpoint: 'http://localhost:11434/v1', numCtx: 16384 }
         const startedAt = Date.now()
         const result = await runLocalCodeReview({ backend: 'ollama', model: 'm', diff: 'diff --git a b', timeoutMs: 100 })
         expect(Date.now() - startedAt).toBeLessThan(300)
+        // Unregistered, the request would bypass runner coordination: nothing is sent.
+        expect(global.fetch).not.toHaveBeenCalled()
+        expect(result).toMatchObject({ ok: false, code: 'REVIEW_BATCH_FAILED' })
+        expect(result).not.toHaveProperty('verdict')
         expect(release).not.toHaveBeenCalled()
         await new Promise(resolve => setTimeout(resolve, 350))
         expect(release).toHaveBeenCalledTimes(1)
-        expect(result.code).not.toBe('REVIEW_INPUT_OVER_LIMIT')
       })
 
       it('counts message framing and attached images toward the window', () => {

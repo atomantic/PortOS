@@ -536,6 +536,7 @@ export async function runReviewerCompletion({ backend, model: pinnedModel, messa
   const window = await resolveLocalReviewWindow({ backend, baseUrl, model, promptTokens, timeoutMs: windowProbeMs,
     loadOllamaProvider: () => loadReviewProvider('provider:ollama') })
   try {
+    if (window.unavailable) return { ok: false, backend, model, code: 'REVIEW_BATCH_FAILED', error: `${backend} review not sent: ${window.unavailable}` }
     return await sendLocalReview({ backend, baseUrl, model, messages, numCtx: window.numCtx, contextWindow: window.contextWindow, promptTokens, effort, timeoutMs, diffSizeBytes, reviewBudget })
   } finally {
     window.release()
@@ -606,12 +607,14 @@ async function sendLocalReview({ backend, baseUrl, model, messages, numCtx, cont
   // Backstop for an estimate that ran short: Ollama truncates an over-window
   // prompt to the window and still answers, so a prompt that filled it is
   // treated as cut rather than judged — the verdict may lack its instructions.
+  // The effective window: a configured `num_ctx` past the trained length is capped by the daemon.
+  const servedWindow = contextWindow ?? numCtx
   const evaluatedTokens = backend === 'ollama' ? Number(data?.prompt_eval_count) : NaN
-  if (numCtx && evaluatedTokens >= numCtx - OLLAMA_TRUNCATION_MARGIN_TOKENS) {
-    console.log(`📏 ${backend} review discarded: ${evaluatedTokens} evaluated prompt tokens filled ${model}'s ${numCtx}-token window`)
+  if (servedWindow && evaluatedTokens >= servedWindow - OLLAMA_TRUNCATION_MARGIN_TOKENS) {
+    console.log(`📏 ${backend} review discarded: ${evaluatedTokens} evaluated prompt tokens filled ${model}'s ${servedWindow}-token window`)
     return {
-      ok: false, backend, model, code: REVIEW_INPUT_OVER_LIMIT, promptTokens: evaluatedTokens, contextWindow: numCtx,
-      error: `review-input-over-limit: the ${backend} review prompt filled the ${numCtx}-token context window of ${model} (${evaluatedTokens} tokens evaluated), so it may have been truncated; its reply was discarded.`,
+      ok: false, backend, model, code: REVIEW_INPUT_OVER_LIMIT, promptTokens: evaluatedTokens, contextWindow: servedWindow,
+      error: `review-input-over-limit: the ${backend} review prompt filled the ${servedWindow}-token context window of ${model} (${evaluatedTokens} tokens evaluated), so it may have been truncated; its reply was discarded.`,
     }
   }
   const { content, finishReason } = chatReply(backend, data)
