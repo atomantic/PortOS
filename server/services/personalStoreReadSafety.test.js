@@ -126,6 +126,7 @@ const cases = [
   ['POST sessions', () => join(PATHS.meatspace, 'post-sessions.json'), () => saveStoredPostSession({ id: 'example-run', date: '2026-01-02' })],
   ['POST training', () => join(PATHS.meatspace, 'post-training-log.json'), () => saveStoredTrainingRun({ id: 'example-run', localDay: '2026-01-02', attempts: [{ id: 'example-attempt', skill: 'memory' }] })],
   ['taste evidence', () => join(PATHS.digitalTwin, 'taste-observed.json'), () => aggregateTwinEvidence()],
+  ['chronotype evidence', () => join(PATHS.digitalTwin, 'chronotype-observed.json'), () => aggregateTwinEvidence()],
 ];
 
 beforeEach(async () => {

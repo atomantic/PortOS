@@ -41,10 +41,12 @@ import { fenceBlock, UNTRUSTED_REFERENCE_NOTICE } from '../lib/promptFencing.js'
 const DIR = PATHS.digitalTwin;
 const TASTE_OBSERVED_FILE = join(DIR, 'taste-observed.json');
 
-// One queue for every taste-observed.json read-modify-write (local aggregate,
-// interpretation, peer-sync merge). Held only around read+write — never across
-// DB fetches or provider calls.
+// One queue per observed-evidence file for every read-modify-write (local
+// aggregate, interpretation, peer-sync merge). Held only around read+write —
+// never across DB fetches or provider calls.
 const queueTasteObservedWrite = createFileWriteQueue();
+const queueChronotypeObservedWrite = createFileWriteQueue();
+const CHRONOTYPE_OBSERVED_FILE = join(DIR, 'chronotype-observed.json');
 
 /** Peer-sync entry: run `mergeFn(local) -> { merged, changed }` inside the queue. */
 export function applyTasteObservedMerge(mergeFn) {
@@ -57,7 +59,18 @@ export function applyTasteObservedMerge(mergeFn) {
     return true;
   });
 }
-const CHRONOTYPE_OBSERVED_FILE = join(DIR, 'chronotype-observed.json');
+
+/** Peer-sync entry for chronotype-observed.json, serialized with local aggregates. */
+export function applyChronotypeObservedMerge(mergeFn) {
+  return queueChronotypeObservedWrite(async () => {
+    const local = await readJSONFile(CHRONOTYPE_OBSERVED_FILE, null, { strict: true });
+    const { merged, changed } = mergeFn(local);
+    if (!changed) return false;
+    await ensureDir(DIR, { mode: 0o700 });
+    await atomicWrite(CHRONOTYPE_OBSERVED_FILE, merged, { mode: 0o600, dirMode: 0o700 });
+    return true;
+  });
+}
 
 // How far back each rollup window reaches, in days.
 const WEEK_DAYS = 7;
@@ -368,8 +381,8 @@ export async function getTasteEvidence() {
 }
 
 export async function getChronotypeEvidence() {
-  // Authoritative rebuild: aggregation replaces this histogram from activity rows; no prior fields are retained.
-  return readJSONFile(CHRONOTYPE_OBSERVED_FILE, null);
+  // Retains observedClearedAt across routine recomputes so stale peers cannot resurrect erased evidence.
+  return readJSONFile(CHRONOTYPE_OBSERVED_FILE, null, { strict: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -379,12 +392,13 @@ export async function getChronotypeEvidence() {
 /**
  * Recompute both observed-evidence records from the activity timeline and
  * persist them under `data/digital-twin/`. Deterministic and provider-free.
- * Returns a small summary for logging / the API response. The stored records
- * preserve any prior `interpretation` block (an LLM narrative is only added by
- * `interpretConsumption`, and a plain recompute must not wipe it — the evidence
- * numbers refreshed, but the last interpretation is still the user's).
+ * Returns a small summary for logging / the API response. Normal recomputes
+ * preserve any prior `interpretation` block and `observedClearedAt` watermark;
+ * passing `{ erased: true }` after user-initiated timeline erasure drops stale
+ * `interpretation` prose and stamps `observedClearedAt` on both files so older
+ * peers cannot resurrect erased evidence.
  */
-export async function aggregateTwinEvidence({ now = Date.now() } = {}) {
+export async function aggregateTwinEvidence({ now = Date.now(), erased = false } = {}) {
   const timezone = await getUserTimezone();
   const derivedAt = new Date(now).toISOString();
 
@@ -403,12 +417,16 @@ export async function aggregateTwinEvidence({ now = Date.now() } = {}) {
     },
   };
   await queueTasteObservedWrite(async () => {
-    // Preserve a prior AI interpretation across LLM-free recomputes (read inside the queue).
+    // Normal recomputes keep prior AI interpretation and observedClearedAt.
+    // Erasure clears stale interpretation prose and stamps observedClearedAt.
     const priorTaste = await getTasteEvidence();
+    const observedClearedAt = erased ? derivedAt : priorTaste?.observedClearedAt;
+    const keepInterpretation = !erased && Boolean(priorTaste?.interpretation);
     await ensureDir(DIR, { mode: 0o700 });
     await atomicWrite(TASTE_OBSERVED_FILE, {
       ...taste,
-      ...(priorTaste?.interpretation ? { interpretation: priorTaste.interpretation } : {}),
+      ...(observedClearedAt ? { observedClearedAt } : {}),
+      ...(keepInterpretation ? { interpretation: priorTaste.interpretation } : {}),
     }, { mode: 0o600, dirMode: 0o700 });
   });
 
@@ -435,7 +453,15 @@ export async function aggregateTwinEvidence({ now = Date.now() } = {}) {
       overall: peakHour(histogram, 'total'),
     },
   };
-  await atomicWrite(CHRONOTYPE_OBSERVED_FILE, chronotype, { mode: 0o600, dirMode: 0o700 });
+  await queueChronotypeObservedWrite(async () => {
+    const priorChronotype = await getChronotypeEvidence();
+    const observedClearedAt = erased ? derivedAt : priorChronotype?.observedClearedAt;
+    await ensureDir(DIR, { mode: 0o700 });
+    await atomicWrite(CHRONOTYPE_OBSERVED_FILE, {
+      ...chronotype,
+      ...(observedClearedAt ? { observedClearedAt } : {}),
+    }, { mode: 0o600, dirMode: 0o700 });
+  });
 
   console.log(`🧭 Twin evidence aggregated: ${monthMedia.length} media / ${chronoEvents.length} activity event(s), observed chronotype ${observed.type || 'n/a'}`);
   return {

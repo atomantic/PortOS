@@ -104,10 +104,55 @@ describe('mergeTasteObserved (#2156 — preserve user AI interpretation across L
     const remote = body('2026-07-01T00:00:00Z');
     expect(mergeTasteObserved(local, remote).changed).toBe(false);
   });
+
+  it('prevents an older populated remote and its interpretation from resurrecting erased evidence', () => {
+    const clearedLocal = empty('2026-07-10T00:00:00Z', { observedClearedAt: '2026-07-10T00:00:00Z' });
+    const staleRemote = withSignal('2026-07-05T00:00:00Z', {
+      interpretation: interp('2026-07-06T00:00:00Z', 'stale prose'),
+    });
+    const { merged, changed } = mergeTasteObserved(clearedLocal, staleRemote);
+    expect(changed).toBe(false);
+    expect(merged).toEqual(clearedLocal);
+    expect(merged.interpretation).toBeUndefined();
+  });
+
+  it('propagates a remote observedClearedAt erasure over older local evidence and interpretation', () => {
+    const staleLocal = withSignal('2026-07-05T00:00:00Z', {
+      interpretation: interp('2026-07-06T00:00:00Z', 'stale prose'),
+    });
+    const clearedRemote = empty('2026-07-10T00:00:00Z', { observedClearedAt: '2026-07-10T00:00:00Z' });
+    const { merged, changed } = mergeTasteObserved(staleLocal, clearedRemote);
+    expect(changed).toBe(true);
+    expect(merged).toEqual(clearedRemote);
+    expect(merged.interpretation).toBeUndefined();
+  });
+
+  it('suppresses a pre-erasure interpretation even when a post-erasure rollup body wins, while allowing post-erasure interpretations', () => {
+    const clearedRemote = empty('2026-07-10T00:00:00Z', { observedClearedAt: '2026-07-10T00:00:00Z' });
+    const newerBodyStaleInterp = withSignal('2026-07-12T00:00:00Z', {
+      interpretation: interp('2026-07-06T00:00:00Z', 'pre-erasure prose'),
+    });
+    const stripped = mergeTasteObserved(newerBodyStaleInterp, clearedRemote);
+    expect(stripped.changed).toBe(true);
+    expect(stripped.merged.derivedAt).toBe('2026-07-12T00:00:00Z');
+    expect(stripped.merged.observedClearedAt).toBe('2026-07-10T00:00:00Z');
+    expect(stripped.merged.interpretation).toBeUndefined();
+
+    const postErasure = withSignal('2026-07-12T00:00:00Z', {
+      interpretation: interp('2026-07-12T01:00:00Z', 'fresh prose'),
+    });
+    const kept = mergeTasteObserved(clearedRemote, postErasure);
+    expect(kept.changed).toBe(true);
+    expect(kept.merged.derivedAt).toBe('2026-07-12T00:00:00Z');
+    expect(kept.merged.observedClearedAt).toBe('2026-07-10T00:00:00Z');
+    expect(kept.merged.interpretation?.text).toBe('fresh prose');
+  });
 });
 
 describe('mergeChronotypeObserved (#2156 — signal-aware LWW)', () => {
-  const rec = (derivedAt, sampleSize, observedType) => ({ source: 'observed', derivedAt, sampleSize, observedType });
+  const rec = (derivedAt, sampleSize, observedType, extra = {}) => ({
+    source: 'observed', derivedAt, sampleSize, observedType, ...extra,
+  });
   it('LWW on derivedAt when both sides have activity', () => {
     const local = rec('2026-07-01T00:00:00Z', 40, 'morning');
     const remote = rec('2026-07-05T00:00:00Z', 60, 'evening');
@@ -117,6 +162,17 @@ describe('mergeChronotypeObserved (#2156 — signal-aware LWW)', () => {
     const local = rec('2026-07-01T00:00:00Z', 40, 'morning');
     const remoteEmpty = rec('2026-07-09T00:00:00Z', 0, null);
     expect(mergeChronotypeObserved(local, remoteEmpty).merged.observedType).toBe('morning');
+  });
+  it('honors observedClearedAt in both directions and allows newer post-erasure observations', () => {
+    const stale = rec('2026-07-01T00:00:00Z', 40, 'morning');
+    const cleared = rec('2026-07-10T00:00:00Z', 0, null, { observedClearedAt: '2026-07-10T00:00:00Z' });
+    expect(mergeChronotypeObserved(cleared, stale)).toEqual({ merged: cleared, changed: false });
+    expect(mergeChronotypeObserved(stale, cleared)).toEqual({ merged: cleared, changed: true });
+
+    const postErasure = rec('2026-07-12T00:00:00Z', 15, 'evening');
+    const resynced = mergeChronotypeObserved(cleared, postErasure);
+    expect(resynced.changed).toBe(true);
+    expect(resynced.merged).toEqual({ ...postErasure, observedClearedAt: '2026-07-10T00:00:00Z' });
   });
 });
 

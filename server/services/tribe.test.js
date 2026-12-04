@@ -623,3 +623,57 @@ it('scopes calendar subcalendar touchpoint erasure to accountId and source=calen
   expect(params).toEqual(['acct-1', ['cal-off'], ['evt-legacy']]);
   expect(transactionQuery).toHaveBeenNthCalledWith(2, expect.stringContaining('DELETE FROM record_audit'), [['tp-1', 'tp-2']]);
 });
+
+describe('tribe service — deleteAutoTouchpoints source + range selection', () => {
+  beforeEach(() => {
+    withTransaction.mockReset();
+  });
+
+  it.each(['calendar', 'imessage', 'signal'])('deletes auto-logged %s touchpoints and audit rows in range while preserving manual rows', async (source) => {
+    const transactionQuery = vi.fn()
+      .mockResolvedValueOnce({ rows: [{ id: 'tp-auto' }] })
+      .mockResolvedValueOnce({ rowCount: 2 });
+    withTransaction.mockImplementationOnce((work) => work({ query: transactionQuery }));
+
+    const result = await deleteAutoTouchpoints({
+      source,
+      from: '2026-07-01T00:00:00Z',
+      to: '2026-07-08T00:00:00Z',
+    });
+
+    expect(result).toEqual({ touchpoints: 1, auditRows: 2 });
+    const [sql, params] = transactionQuery.mock.calls[0];
+    expect(sql).toContain('(source = $1 AND dedupe_key IS NOT NULL) AND happened_at >= $2 AND happened_at < $3');
+    expect(params).toEqual([source, '2026-07-01T00:00:00.000Z', '2026-07-08T00:00:00.000Z']);
+    expect(transactionQuery).toHaveBeenNthCalledWith(2, expect.stringContaining('DELETE FROM record_audit'), [['tp-auto']]);
+  });
+
+  it.each(['gmail', 'outlook', 'teams'])('scopes %s auto-touchpoint erasure to message sync rows by channel and optional range', async (source) => {
+    const transactionQuery = vi.fn()
+      .mockResolvedValueOnce({ rows: [{ id: 'tp-msg' }] })
+      .mockResolvedValueOnce({ rowCount: 1 });
+    withTransaction.mockImplementationOnce((work) => work({ query: transactionQuery }));
+
+    const result = await deleteAutoTouchpoints({ source, from: '2026-07-01T00:00:00Z' });
+
+    expect(result).toEqual({ touchpoints: 1, auditRows: 1 });
+    const [sql, params] = transactionQuery.mock.calls[0];
+    expect(sql).toContain("(source = 'message' AND dedupe_key LIKE 'msg:%' AND LOWER(channel) = $1) AND happened_at >= $2");
+    expect(params).toEqual([source, '2026-07-01T00:00:00.000Z']);
+    expect(transactionQuery).toHaveBeenNthCalledWith(2, expect.stringContaining('DELETE FROM record_audit'), [['tp-msg']]);
+  });
+
+  it('refuses manual/unsupported sources, date-only wipes, and invalid timestamps', async () => {
+    for (const selector of [
+      { source: 'user' },
+      { source: 'location' },
+      { source: 'spotify' },
+      { from: '2026-07-01T00:00:00Z', to: '2026-07-08T00:00:00Z' },
+      { source: 'gmail', from: 'not-a-date' },
+      { source: 'calendar', to: 'not-a-date' },
+    ]) {
+      expect(await deleteAutoTouchpoints(selector)).toEqual({ touchpoints: 0, auditRows: 0 });
+    }
+    expect(withTransaction).not.toHaveBeenCalled();
+  });
+});

@@ -542,6 +542,9 @@ export async function listTouchpoints(personId, limit = 50) {
 
 const escapeLike = (value) => String(value).replace(/[\\%_]/g, (ch) => `\\${ch}`);
 
+const DIRECT_TOUCHPOINT_SOURCES = new Set(['calendar', 'imessage', 'signal']);
+const MESSAGE_TOUCHPOINT_SOURCES = new Set(['gmail', 'outlook', 'teams']);
+
 /**
  * Erase the touchpoints a synced source wrote, plus their `record_audit`
  * snapshots (which would otherwise keep the subject/title for the 30-day Tribe
@@ -557,9 +560,24 @@ const escapeLike = (value) => String(value).replace(/[\\%_]/g, (ch) => `\\${ch}`
  *   - `signalConversationId` / `beeperConversationId`: exact source-scoped
  *     conversation metadata; opaque ids
  *     never become wildcard or prefix expressions.
+ *   - `source` (optional `from` inclusive / `to` exclusive range): auto-logged
+ *     touchpoints for a timeline source (`calendar`, `gmail`, `outlook`, `teams`,
+ *     `imessage`, `signal`), preserving manual touchpoints (`dedupe_key IS NULL`
+ *     or `source = 'user'`).
  * Returns counts only. An empty selector deletes nothing.
  */
-export async function deleteAutoTouchpoints({ accountId, subcalendarIds, calendarEventIds, dedupePrefix, signalConversationId, beeperConversationId, client } = {}) {
+export async function deleteAutoTouchpoints({
+  accountId,
+  subcalendarIds,
+  calendarEventIds,
+  dedupePrefix,
+  signalConversationId,
+  beeperConversationId,
+  source,
+  from,
+  to,
+  client,
+} = {}) {
   const hasAccount = accountId != null && String(accountId).length > 0;
   const hasCalendarFilter = subcalendarIds !== undefined || calendarEventIds !== undefined;
   const subcalendars = normalizeFilterIds(subcalendarIds);
@@ -595,11 +613,40 @@ export async function deleteAutoTouchpoints({ accountId, subcalendarIds, calenda
     params.push(String(beeperConversationId));
     clauses.push(`(source = 'message' AND metadata->>'conversationId' = $${params.length})`);
   }
+  if (source != null && String(source).length > 0) {
+    const normalizedSource = String(source).trim().toLowerCase();
+    if (DIRECT_TOUCHPOINT_SOURCES.has(normalizedSource)) {
+      params.push(normalizedSource);
+      clauses.push(`(source = $${params.length} AND dedupe_key IS NOT NULL)`);
+    } else if (MESSAGE_TOUCHPOINT_SOURCES.has(normalizedSource)) {
+      params.push(normalizedSource);
+      clauses.push(`(source = 'message' AND dedupe_key LIKE 'msg:%' AND LOWER(channel) = $${params.length})`);
+    }
+  }
   if (clauses.length === 0) return { touchpoints: 0, auditRows: 0 };
+
+  const rangeClauses = [];
+  if (from != null && String(from).length > 0) {
+    const parsedFrom = isoDateTime(from);
+    if (!parsedFrom) return { touchpoints: 0, auditRows: 0 };
+    params.push(parsedFrom);
+    rangeClauses.push(`happened_at >= $${params.length}`);
+  }
+  if (to != null && String(to).length > 0) {
+    const parsedTo = isoDateTime(to);
+    if (!parsedTo) return { touchpoints: 0, auditRows: 0 };
+    params.push(parsedTo);
+    rangeClauses.push(`happened_at < $${params.length}`);
+  }
+
+  const selectorSql = clauses.length === 1 ? clauses[0] : `(${clauses.join(' OR ')})`;
+  const whereSql = rangeClauses.length > 0
+    ? `${selectorSql} AND ${rangeClauses.join(' AND ')}`
+    : selectorSql;
   if (!client) await ensureReady();
   const remove = async (client) => {
     const removed = await client.query(
-      `DELETE FROM tribe_touchpoints WHERE ${clauses.join(' OR ')} RETURNING id`,
+      `DELETE FROM tribe_touchpoints WHERE ${whereSql} RETURNING id`,
       params,
     );
     const ids = removed.rows.map((row) => String(row.id));
