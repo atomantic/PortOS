@@ -345,7 +345,7 @@ export async function runVideoErase(request) {
     const { segment, falModelId } = plan;
     let uploadVideoPath = sourcePath;
     if (segment.isPartial) {
-      videoGenEvents.emit('progress', { generationId: jobId, progress: 0.05, status: 'Extracting selected clip window…' });
+      videoGenEvents.emit('progress', { generationId: jobId, progress: 0.05, message: 'Extracting selected clip window…' });
       const segPath = join(tmpdir(), `portos-erase-seg-${jobId}.mp4`);
       scratch.push(segPath);
       const extracted = await extractSegmentVideo(sourcePath, segPath, {
@@ -362,7 +362,7 @@ export async function runVideoErase(request) {
 
     let maskVideoUrl = null;
     if (hasMask) {
-      videoGenEvents.emit('progress', { generationId: jobId, progress: 0.1, status: 'Rendering mask video…' });
+      videoGenEvents.emit('progress', { generationId: jobId, progress: 0.1, message: 'Rendering mask video…' });
       const maskVideoPath = join(tmpdir(), `portos-erase-mask-${jobId}.mp4`);
       scratch.push(maskVideoPath);
       const renderedMask = await renderMaskVideo(stagedMaskPath, maskVideoPath, {
@@ -390,7 +390,7 @@ export async function runVideoErase(request) {
     }
 
     console.log(`🧹 Erasing video [${historyId.slice(0, 8)}] on ${falModelId} (${segment.startSec}s–${segment.endSec}s, ${segment.frameCount}f)`);
-    videoGenEvents.emit('progress', { generationId: jobId, progress: 0.15, status: 'Uploading clip to fal.ai…' });
+    videoGenEvents.emit('progress', { generationId: jobId, progress: 0.15, message: 'Uploading clip to fal.ai…' });
     videoGenEvents.emit('activity', { generationId: jobId });
 
     const videoBytes = await readFile(uploadVideoPath, { signal: entry.controller.signal });
@@ -441,7 +441,7 @@ export async function runVideoErase(request) {
       onPoll: () => videoGenEvents.emit('activity', { generationId: jobId }),
       onStatus: (status) => {
         const label = status === 'IN_QUEUE' ? `Queued on fal.ai ${providerName}…` : `Erasing on fal.ai ${providerName}…`;
-        videoGenEvents.emit('progress', { generationId: jobId, progress: status === 'IN_QUEUE' ? 0.25 : 0.55, status: label });
+        videoGenEvents.emit('progress', { generationId: jobId, progress: status === 'IN_QUEUE' ? 0.25 : 0.55, message: label });
       },
     });
     if (completion.outcome === 'canceled') {
@@ -451,7 +451,7 @@ export async function runVideoErase(request) {
       throw new ServerError(completion.reason || `fal.ai ${providerName} failed`, { status: 502, code: 'FAL_ERASE_FAILED' });
     }
 
-    videoGenEvents.emit('progress', { generationId: jobId, progress: 0.82, status: 'Downloading erased clip…' });
+    videoGenEvents.emit('progress', { generationId: jobId, progress: 0.82, message: 'Downloading erased clip…' });
     const deadline = Date.now() + FAL_ERASE_DOWNLOAD_TIMEOUT_MS;
     const payload = await readCompletedFalResult(receipt.response_url, {
       apiKey,
@@ -475,7 +475,7 @@ export async function runVideoErase(request) {
     scratch.push(rawPath);
     await writeFile(rawPath, Buffer.from(rawBytes));
 
-    videoGenEvents.emit('progress', { generationId: jobId, progress: 0.9, status: 'Compositing and finalizing clip…' });
+    videoGenEvents.emit('progress', { generationId: jobId, progress: 0.9, message: 'Compositing and finalizing clip…' });
     const newId = randomUUID();
     const newFilename = `${newId}.mp4`;
     const deliverablePath = join(PATHS.videos, newFilename);

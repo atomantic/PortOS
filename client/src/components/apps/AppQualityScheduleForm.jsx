@@ -26,6 +26,12 @@ const PREVIEW_DEBOUNCE_MS = 300;
 
 const selectClass = 'block w-full bg-port-bg border border-port-border rounded p-2';
 
+const clampChecksPerDay = (options, selectedCount) => (
+  options?.checksPerDay != null && options.checksPerDay < Math.ceil(selectedCount / 7)
+    ? { ...options, checksPerDay: null }
+    : options
+);
+
 /**
  * Schedule every applicable quality check for one app in a single form.
  *
@@ -62,12 +68,13 @@ export default function AppQualityScheduleForm({ app }) {
   // The response already carries the plan for the form it seeds, so the preview
   // effect is told to skip its next run.
   const seedForm = response => {
+    const nextSelected = response.selectedTaskTypes ?? response.plan.slots.map(slot => slot.taskType);
     untouched.current = true;
     setData(response);
     setHasSaved(Boolean(response.hasExistingSchedule));
-    setSelected(response.selectedTaskTypes ?? response.plan.slots.map(slot => slot.taskType));
+    setSelected(nextSelected);
     setModes(response.selectedFileIssuesByType ?? Object.fromEntries(response.plan.slots.map(slot => [slot.taskType, slot.fileIssues])));
-    setOptions(response.plan.options);
+    setOptions(clampChecksPerDay(response.plan.options, nextSelected.length));
   };
 
   useEffect(() => {
@@ -161,9 +168,13 @@ export default function AppQualityScheduleForm({ app }) {
   if (!data || !selected || !options) return <p className="text-sm text-gray-400" role="status">Loading the weekly quality schedule…</p>;
 
   const { plan, checks, capabilities, scanned, complete, busySources, claimTaskTypes = [] } = data;
-  const toggle = taskType => setSelected(previous => previous.includes(taskType)
-    ? previous.filter(type => type !== taskType)
-    : [...previous, taskType]);
+  const toggle = taskType => {
+    const nextSelected = selected.includes(taskType)
+      ? selected.filter(type => type !== taskType)
+      : [...selected, taskType];
+    setSelected(nextSelected);
+    setOptions(previous => clampChecksPerDay(previous, nextSelected.length));
+  };
   const setOption = (key, value) => setOptions(previous => ({ ...previous, [key]: value }));
   const setMode = (taskType, fileIssues) => setModes(previous => ({ ...previous, [taskType]: fileIssues }));
   // The window cannot wrap past midnight, so moving one end past the other

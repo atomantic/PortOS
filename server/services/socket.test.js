@@ -2199,3 +2199,52 @@ describe('command stream and peer relay authorization (#19353)', () => {
     expect(socket.disconnect).toHaveBeenCalledWith(true);
   });
 });
+
+describe('fleet-host:subscribe host-control boundary (#21402)', () => {
+  let io;
+  const connectedSocket = ({ local = false, headers = {} } = {}) => {
+    const socket = makeSocket();
+    socket.data.portosLocalConnection = local;
+    socket.handshake.headers = headers;
+    socket.use = (fn) => { socket.middleware = fn; };
+    socket.runEvent = async (event) => {
+      const next = vi.fn();
+      await socket.middleware([event], next);
+      return next;
+    };
+    io.connect(socket);
+    return socket;
+  };
+
+  beforeEach(() => {
+    io = makeIo();
+    initSocket(io);
+    vi.mocked(isAuthEnabled).mockResolvedValue(false);
+    vi.mocked(verifyRequestSession).mockResolvedValue(false);
+  });
+
+  afterEach(() => {
+    authEvents.removeAllListeners('sessions:revoked-all');
+    vi.mocked(isAuthEnabled).mockResolvedValue(false);
+    vi.mocked(verifyRequestSession).mockResolvedValue(false);
+  });
+
+  it('refuses remote password-free fleet-host:subscribe with HOST_CONTROL_FORBIDDEN and leaves unsubscribe open', async () => {
+    const remote = connectedSocket();
+    const next = await remote.runEvent('fleet-host:subscribe');
+    expect(next).not.toHaveBeenCalled();
+    expect(remote.emitted).toContainEqual(['fleet-host:subscribe:error', expect.objectContaining({ code: 'HOST_CONTROL_FORBIDDEN' })]);
+    expect(await remote.runEvent('fleet-host:unsubscribe')).toHaveBeenCalledExactlyOnceWith();
+  });
+
+  it('allows local password-free and authenticated operator fleet-host subscriptions', async () => {
+    const local = connectedSocket({ local: true });
+    expect(await local.runEvent('fleet-host:subscribe')).toHaveBeenCalledExactlyOnceWith();
+
+    vi.mocked(isAuthEnabled).mockResolvedValue(true);
+    const headers = { authorization: 'Bearer example-agent-session' };
+    vi.mocked(verifyRequestSession).mockImplementation(async (request) => request.headers === headers);
+    const operator = connectedSocket({ headers });
+    expect(await operator.runEvent('fleet-host:subscribe')).toHaveBeenCalledExactlyOnceWith();
+  });
+});

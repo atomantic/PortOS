@@ -234,4 +234,58 @@ describe('AppQualityScheduleForm', () => {
     await screen.findByRole('heading', { name: 'Weekly quality schedule' });
     expect(screen.queryByRole('button', { name: 'Reset to defaults' })).not.toBeInTheDocument();
   });
+
+  it('clears checksPerDay to null when selecting an 8th check raises the floor above 1', async () => {
+    const eightChecks = Array.from({ length: 8 }, (_, index) => ({
+      taskType: `check-${index + 1}`,
+      label: `Check ${index + 1}`,
+      applicable: true,
+      reason: null,
+    }));
+    const sevenSelected = eightChecks.slice(0, 7).map(check => check.taskType);
+    getAppQualitySchedule.mockResolvedValueOnce(response({
+      checks: eightChecks,
+      selectedTaskTypes: sevenSelected,
+    }));
+    renderForm();
+    await screen.findByRole('heading', { name: 'Weekly quality schedule' });
+
+    const checksPerDaySelect = screen.getByLabelText('Checks per day');
+    fireEvent.change(checksPerDaySelect, { target: { value: '1' } });
+    expect(checksPerDaySelect).toHaveValue('1');
+
+    fireEvent.click(screen.getByLabelText('Check 8'));
+    expect(checksPerDaySelect).toHaveValue('');
+
+    await waitFor(() => {
+      const last = previewAppQualitySchedule.mock.calls.at(-1)?.[1];
+      expect(last?.taskTypes).toHaveLength(8);
+      expect(last?.checksPerDay).toBeNull();
+    });
+
+    fireEvent.click(await findEnabledByRole('button', { name: /Apply schedule/ }));
+    await waitFor(() => expect(applyAppQualitySchedule).toHaveBeenCalled());
+    expect(applyAppQualitySchedule.mock.calls[0][1].checksPerDay).toBeNull();
+  });
+
+  it('clears checksPerDay to null on seed when saved checks exceed the seeded floor', async () => {
+    const eightChecks = Array.from({ length: 8 }, (_, index) => ({
+      taskType: `check-${index + 1}`,
+      label: `Check ${index + 1}`,
+      applicable: true,
+      reason: null,
+    }));
+    getAppQualitySchedule.mockResolvedValueOnce(response({
+      checks: eightChecks,
+      selectedTaskTypes: eightChecks.map(check => check.taskType),
+      plan: { ...response().plan, checksPerDay: 2, options: { ...OPTIONS, checksPerDay: 1 } },
+    }));
+    renderForm();
+    await screen.findByRole('heading', { name: 'Weekly quality schedule' });
+
+    expect(screen.getByLabelText('Checks per day')).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: /Apply schedule/ }));
+    await waitFor(() => expect(applyAppQualitySchedule).toHaveBeenCalled());
+    expect(applyAppQualitySchedule.mock.calls[0][1].checksPerDay).toBeNull();
+  });
 });

@@ -54,6 +54,50 @@ describe('DeployPanel', () => {
     expect(socket.emit).not.toHaveBeenCalledWith('app:deploy', expect.anything());
   });
 
+  it('exposes dialog semantics and traps Tab/Shift+Tab inside the portaled options and confirm popovers', () => {
+    const options = renderPanel();
+    options.focus();
+    fireEvent.click(options);
+
+    const optionsDialog = screen.getByRole('dialog', { name: 'Deploy options' });
+    const ios = within(optionsDialog).getByRole('checkbox', { name: 'iOS' });
+    const deployFromOptions = within(optionsDialog).getByRole('button', { name: 'Deploy' });
+    expect(ios).toHaveFocus();
+
+    fireEvent.keyDown(ios, { key: 'Tab', shiftKey: true });
+    expect(deployFromOptions).toHaveFocus();
+
+    fireEvent.keyDown(deployFromOptions, { key: 'Tab' });
+    expect(ios).toHaveFocus();
+
+    fireEvent.keyDown(ios, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(options).toHaveFocus();
+
+    const deployTrigger = screen.getByRole('button', { name: 'Deploy', exact: true });
+    deployTrigger.focus();
+    fireEvent.click(deployTrigger);
+
+    const confirmDialog = screen.getByRole('dialog', { name: 'Confirm deploy Example App' });
+    const confirmGroup = within(confirmDialog).getByRole('group', { name: /Deploy Example App/ });
+    const confirmBtn = within(confirmDialog).getByRole('button', { name: 'Confirm deploy' });
+    const cancelBtn = within(confirmDialog).getByRole('button', { name: 'Cancel' });
+    expect(confirmGroup).toHaveFocus();
+
+    fireEvent.keyDown(confirmGroup, { key: 'Tab', shiftKey: true });
+    expect(cancelBtn).toHaveFocus();
+
+    fireEvent.keyDown(cancelBtn, { key: 'Tab' });
+    expect(confirmBtn).toHaveFocus();
+
+    fireEvent.keyDown(confirmBtn, { key: 'Tab', shiftKey: true });
+    expect(cancelBtn).toHaveFocus();
+
+    fireEvent.click(cancelBtn);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(deployTrigger).toHaveFocus();
+  });
+
   it('dispatches only after confirming the app and its flags, then reopens live output in one click', () => {
     const options = renderPanel();
     fireEvent.click(options);

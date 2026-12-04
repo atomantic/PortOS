@@ -549,10 +549,10 @@ export default function PullRequestsTab({ appId, appName }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h3 className="text-lg font-semibold text-white">
+        <h2 className="text-lg font-semibold text-white">
           {forgeLabel} PRs / MRs
           {data?.fullName && <span className="ml-2 text-xs font-mono text-gray-500">{data.fullName}</span>}
-        </h3>
+        </h2>
         {total > 0 && (
           <span className="text-xs text-gray-500">
             {filteredPullRequests.length === total ? `${total} open` : `${filteredPullRequests.length} of ${total} open`}

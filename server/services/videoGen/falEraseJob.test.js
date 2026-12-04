@@ -54,6 +54,8 @@ vi.mock('../../lib/ffmpeg.js', async (importOriginal) => ({
 
 const { PATHS } = await import('../../lib/paths.js');
 const { videoGenEvents } = await import('./events.js');
+const { makeGenDispatcher, ensureSseEntry, resetSseForTests } = await import('../mediaJobQueue/sse.js');
+const { createJobHandlers } = await import('../mediaJobQueue/jobLifecycle.js');
 const { runVideoErase, cancel } = await import('./falEraseJob.js');
 
 const SOURCE_ID = '22222222-3333-4444-8555-666666666666';
@@ -69,6 +71,7 @@ const BASE_ITEM = {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  resetSseForTests();
   await mkdir(PATHS.videos, { recursive: true });
   await mkdir(PATHS.videoThumbnails, { recursive: true });
   await writeFile(join(PATHS.videos, `${SOURCE_ID}.mp4`), Buffer.from('source-mp4'));
@@ -341,5 +344,84 @@ describe('falEraseJob cancel contract and lifecycle', () => {
       videoGenEvents.off('failed', failed);
       errorLog.mockRestore();
     }
+  });
+
+  it('forwards phase messages through makeGenDispatcher into job.statusMsg and SSE frames', async () => {
+    const stagingDir = join(PATHS.videos, '.erase-staging');
+    await mkdir(stagingDir, { recursive: true });
+    await writeFile(join(stagingDir, 'phase-mask.png'), Buffer.from('fake-mask'));
+    mocks.extractSegmentVideo.mockImplementationOnce(async (_src, outPath) => {
+      await writeFile(outPath, Buffer.from('seg-mp4'));
+      return { ok: true };
+    });
+    mocks.renderMaskVideo.mockImplementationOnce(async (_mask, outPath) => {
+      await writeFile(outPath, Buffer.from('mask-mp4'));
+      return { ok: true };
+    });
+    mocks.hostFalDataUri.mockResolvedValue('https://fal.media/example-erase-input.mp4');
+    mocks.submitFalRequest.mockResolvedValue({
+      request_id: 'fal-erase-phases',
+      status_url: 'https://queue.fal.run/status/erase-phases',
+      response_url: 'https://queue.fal.run/response/erase-phases',
+      cancel_url: 'https://queue.fal.run/cancel/erase-phases',
+    });
+    mocks.awaitFalCompletion.mockImplementationOnce(async ({ entry, onStatus }) => {
+      onStatus?.('IN_QUEUE');
+      onStatus?.('IN_PROGRESS');
+      entry.remoteTerminal = true;
+      return { outcome: 'completed' };
+    });
+    mocks.readCompletedFalResult
+      .mockResolvedValueOnce({ video: { url: 'https://fal.media/example-erase-output.mp4' } })
+      .mockResolvedValueOnce(Buffer.from('erased-mp4').buffer);
+    mocks.finalizeEraseOutput.mockImplementationOnce(async ({ outPath }) => {
+      await writeFile(outPath, Buffer.from('final-erased-mp4'));
+      return { ok: true };
+    });
+    mocks.mutateVideoHistory.mockImplementationOnce(async (fn) => fn([]));
+
+    const jobId = 'job-erase-phases';
+    const job = { id: jobId, kind: 'video-erase', status: 'running', progress: 0, statusMsg: 'Starting' };
+    const sseEntry = ensureSseEntry(jobId);
+    const sseFrames = [];
+    sseEntry.clients.push({ write: (chunk) => sseFrames.push(JSON.parse(chunk.slice(6))), end: () => {} });
+    const statusMsgs = [];
+    const handlers = createJobHandlers(job, {
+      sseEntry, permit: {}, terminate: async () => {}, enqueueJob: vi.fn(), stopWatchdog: () => {},
+    });
+    const trackedHandlers = {
+      ...handlers,
+      progress: (payload) => {
+        handlers.progress(payload);
+        statusMsgs.push(job.statusMsg);
+      },
+    };
+    const dispatcher = makeGenDispatcher(videoGenEvents, job, trackedHandlers, 'Erasing');
+    dispatcher.attach();
+    try {
+      await runVideoErase({
+        jobId,
+        historyId: SOURCE_ID,
+        eraseMethod: 'fal-void',
+        maskFilename: 'phase-mask.png',
+        startSec: 0,
+        endSec: 2,
+      });
+    } finally {
+      dispatcher.detach();
+    }
+
+    const expectedMessages = [
+      'Extracting selected clip window…',
+      'Rendering mask video…',
+      'Uploading clip to fal.ai…',
+      'Queued on fal.ai VOID Video Inpainting…',
+      'Erasing on fal.ai VOID Video Inpainting…',
+      'Downloading erased clip…',
+      'Compositing and finalizing clip…',
+    ];
+    expect(statusMsgs).toEqual(expectedMessages);
+    expect(job.statusMsg).toBe('Compositing and finalizing clip…');
+    expect(sseFrames.map((f) => f.message)).toEqual(expectedMessages);
   });
 });

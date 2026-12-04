@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useNavigate } from '../../../lib/router/index.js';
 import { FolderOpen, Gamepad2, Terminal, Code, RefreshCw, Wrench, Archive, ArchiveRestore, Download, Tag, AlertTriangle, Rocket, Camera, Image, Sparkles, Trash2, Smartphone, Clapperboard, X, Loader2 } from '../../icons';
 import toast from '../../ui/Toast';
@@ -41,6 +41,7 @@ export default function OverviewTab({ app, onRefresh }) {
   const [deleting, setDeleting] = useState(false);
   const [installingScripts, setInstallingScripts] = useState(false);
   const [detectingIcon, setDetectingIcon] = useState(false);
+  const removeBtnRef = useRef(null);
 
   const onComplete = useMemo(() => () => onRefresh(), [onRefresh]);
   // Scoped to this app: the shared hook otherwise reports whichever operation
@@ -190,14 +191,14 @@ export default function OverviewTab({ app, onRefresh }) {
       {/* Details Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-6">
         <div>
-          <div className="text-xs text-gray-500 uppercase tracking-wide mb-2">Repository Path</div>
+          <h2 className="text-xs text-gray-500 uppercase tracking-wide mb-2">Repository Path</h2>
           <div className="flex items-start gap-2">
             <FolderOpen size={16} className="text-yellow-400 shrink-0 mt-0.5" />
             <code className="text-sm text-gray-300 font-mono break-all">{app.repoPath}</code>
           </div>
         </div>
         <div>
-          <div className="text-xs text-gray-500 uppercase tracking-wide mb-2">Editor Command</div>
+          <h2 className="text-xs text-gray-500 uppercase tracking-wide mb-2">Editor Command</h2>
           <div className="flex items-center gap-2">
             <Code size={16} className="text-blue-400 shrink-0" />
             <code className="text-sm text-gray-300 font-mono">{app.editorCommand || 'code .'}</code>
@@ -261,7 +262,7 @@ export default function OverviewTab({ app, onRefresh }) {
       {/* Start Commands */}
       {app.startCommands?.length > 0 && (
         <div>
-          <div className="text-xs text-gray-500 uppercase tracking-wide mb-2">Start Commands</div>
+          <h2 className="text-xs text-gray-500 uppercase tracking-wide mb-2">Start Commands</h2>
           <div className="bg-port-card border border-port-border rounded-lg p-3">
             {app.startCommands.map((cmd, i) => (
               <div key={i} className="flex items-start gap-2 py-1">
@@ -288,7 +289,7 @@ export default function OverviewTab({ app, onRefresh }) {
       {/* PM2 Processes Status */}
       {app.pm2Status && Object.keys(app.pm2Status).length > 0 && (
         <div>
-          <div className="text-xs text-gray-500 uppercase tracking-wide mb-2">PM2 Processes</div>
+          <h2 className="text-xs text-gray-500 uppercase tracking-wide mb-2">PM2 Processes</h2>
           <div className="flex flex-wrap gap-2">
             {Object.values(app.pm2Status).map((proc, i) => {
               const processConfig = app.processes?.find(p => p.name === proc.name);
@@ -438,13 +439,14 @@ export default function OverviewTab({ app, onRefresh }) {
         <div className="border-t border-port-border pt-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-medium text-white">PortOS registration</h3>
+              <h2 className="text-sm font-medium text-white">PortOS registration</h2>
               <p className="text-xs text-gray-500 mt-1">
                 Remove PortOS&apos;s record of this app without deleting its repository from disk.
               </p>
             </div>
             {!confirmingDelete && (
               <button
+                ref={removeBtnRef}
                 onClick={() => setConfirmingDelete(true)}
                 disabled={deleting}
                 className="self-start sm:self-auto px-3 py-1.5 bg-port-error/10 text-port-error hover:bg-port-error/20 rounded-lg text-xs flex items-center gap-1 disabled:opacity-50"
@@ -458,6 +460,7 @@ export default function OverviewTab({ app, onRefresh }) {
             <InlineConfirmRow
               className="mt-3"
               autoFocus
+              returnFocusRef={removeBtnRef}
               aria-label={`Confirm removal of ${app.name} from PortOS`}
               question={`Remove ${app.name} from PortOS? Its repository will stay on disk.`}
               confirmText={deleting ? 'Removing…' : 'Remove'}

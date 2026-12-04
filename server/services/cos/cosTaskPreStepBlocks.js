@@ -869,7 +869,7 @@ export async function resolveRepoSyncBlock(app, taskType, metadata) {
  */
 export async function resolveIssueReconcileBlock(app, taskType, metadata, taskSchedule) {
   if (taskType !== 'issue-reconcile') return { skip: false, block: '' };
-  const { reconcile, releaseAbandonedClaims, zombieSignature, formatZombiesForPrompt } = await import('../issueReconcile.js');
+  const { reconcile, releaseAbandonedClaims, releaseClosedClaims, zombieSignature, formatZombiesForPrompt } = await import('../issueReconcile.js');
   const autoClose = metadata.autoClose !== false;
   // Routing mirrors resolveAppWorkTracker: JIRA is NEVER auto-selected from the
   // git host — it needs explicit per-app config.
@@ -898,6 +898,17 @@ export async function resolveIssueReconcileBlock(app, taskType, metadata, taskSc
   });
   if (releasedCount) {
     emitLog('info', `🔓 issue-reconcile ${app.name}: released ${releasedCount} abandoned claim(s) back to the queue`, { appId: app.id, analysisType: taskType });
+  }
+  // Closed issues still labeled `in-progress` (their claim PR merged) would be skipped by the
+  // claim queue if reopened, so drop the marker. Label only; failures retry next pass.
+  const releasedClosed = await releaseClosedClaims(result.closed, {
+    forge: result.forge, repoSpec: result.repoSpec, fullName: result.fullName, repoPath: app.repoPath,
+  }).catch((err) => {
+    emitLog('warn', `issue-reconcile could not release closed claims for ${app.name}: ${err.message}`, { appId: app.id });
+    return 0;
+  });
+  if (releasedClosed) {
+    emitLog('info', `🔓 issue-reconcile ${app.name}: removed \`in-progress\` from ${releasedClosed} closed issue(s)`, { appId: app.id, analysisType: taskType });
   }
   // Also deterministic, also no model needed: an issue labeled `blocked` on a
   // genuine dependency (`Blocked by #N` convention — portos-file-issue skill)

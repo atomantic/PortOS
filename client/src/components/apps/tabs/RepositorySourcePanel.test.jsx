@@ -631,3 +631,150 @@ describe('PortOS self-update restart handoff', () => {
   expect(addCosTask).toHaveBeenCalledWith(expect.objectContaining({ app: 'app-example', provider: 'example-cli', model: 'example-model', useWorktree: false, openPR: false, workflow: 'app-checkout-recovery', prompt: expect.stringMatching(/including untracked files and the index[\s\S]*never an acceptable resting place[\s\S]*empty stash list/) }), { silent: true });
   expect(useAppOperation().startUpdate).not.toHaveBeenCalled();
  });
+
+describe('RepositorySourcePanel request-generation guard', () => {
+  const deferred = () => {
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+
+  const currentStatusFor = (label) => ({
+    kind: 'managed-app',
+    updateAvailable: false,
+    updatePullsAll: true,
+    updateRestartsApp: true,
+    sources: [
+      source({
+        id: 'primary',
+        label,
+        branch: 'main',
+        head: '3'.repeat(40),
+        origin: {
+          fullName: 'anima-research/example-app',
+          isUpstream: true,
+          isFork: false,
+        },
+        localVsOrigin: { ahead: 0, behind: 0, state: 'current' },
+      }),
+    ],
+  });
+
+  it('ignores a slower earlier response and error when a newer refreshKey check finishes first', async () => {
+    const slowInitial = deferred();
+    const fastRefresh = deferred();
+    getAppRepositorySources
+      .mockReturnValueOnce(slowInitial.promise)
+      .mockReturnValueOnce(fastRefresh.promise);
+
+    const { rerender } = render(
+      <RepositorySourcePanel appId="app-example" appName="Example App" refreshKey={0} />,
+    );
+    expect(screen.getByText('Checking repository sources')).toBeInTheDocument();
+
+    rerender(<RepositorySourcePanel appId="app-example" appName="Example App" refreshKey={1} />);
+
+    await act(async () => {
+      fastRefresh.resolve(currentStatusFor('Example App'));
+    });
+
+    const primary = screen.getByTestId('repository-source-primary');
+    expect(primary).toHaveTextContent('Current');
+    expect(screen.getByRole('button', { name: 'Check sources' })).toBeEnabled();
+
+    await act(async () => {
+      slowInitial.resolve(canonicalStatus());
+    });
+
+    expect(screen.getByTestId('repository-source-primary')).toHaveTextContent('Current');
+    expect(screen.queryByText('Checkout 1 behind')).not.toBeInTheDocument();
+
+    // A stale rejection arriving after a newer refresh succeeded must not render an error alert.
+    const slowFailing = deferred();
+    const fastRecovery = deferred();
+    getAppRepositorySources
+      .mockReturnValueOnce(slowFailing.promise)
+      .mockReturnValueOnce(fastRecovery.promise);
+
+    rerender(<RepositorySourcePanel appId="app-example" appName="Example App" refreshKey={2} />);
+    rerender(<RepositorySourcePanel appId="app-example" appName="Example App" refreshKey={3} />);
+
+    await act(async () => {
+      fastRecovery.resolve(currentStatusFor('Example App'));
+    });
+    expect(screen.getByTestId('repository-source-primary')).toHaveTextContent('Current');
+
+    await act(async () => {
+      slowFailing.reject(new Error('stale network timeout'));
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByTestId('repository-source-primary')).toHaveTextContent('Current');
+  });
+
+  it('does not prematurely clear refreshing when a superseded request resolves while a newer refresh is in flight', async () => {
+    const req1 = deferred();
+    const req2 = deferred();
+    getAppRepositorySources
+      .mockResolvedValueOnce(canonicalStatus())
+      .mockReturnValueOnce(req1.promise)
+      .mockReturnValueOnce(req2.promise);
+
+    const { rerender } = render(
+      <RepositorySourcePanel appId="app-example" appName="Example App" refreshKey={0} />,
+    );
+    expect(await screen.findByText('Checkout 1 behind')).toBeInTheDocument();
+
+    rerender(<RepositorySourcePanel appId="app-example" appName="Example App" refreshKey={1} />);
+    rerender(<RepositorySourcePanel appId="app-example" appName="Example App" refreshKey={2} />);
+
+    expect(screen.getByRole('button', { name: 'Checking...' })).toBeDisabled();
+
+    // Superseded req 1 resolves before req 2; refreshing stays true and stale payload is ignored.
+    await act(async () => {
+      req1.resolve(currentStatusFor('Stale App'));
+    });
+
+    expect(screen.getByRole('button', { name: 'Checking...' })).toBeDisabled();
+    expect(screen.queryByText('Stale App')).not.toBeInTheDocument();
+    expect(screen.getByTestId('repository-source-primary')).toHaveTextContent('Checkout 1 behind');
+
+    await act(async () => {
+      req2.resolve(currentStatusFor('Fresh App'));
+    });
+
+    expect(screen.getByRole('button', { name: 'Check sources' })).toBeEnabled();
+    expect(screen.getByTestId('repository-source-primary')).toHaveTextContent('Fresh App');
+    expect(screen.getByTestId('repository-source-primary')).toHaveTextContent('Current');
+  });
+
+  it('drops an in-flight response from a previous appId when appId changes', async () => {
+    const appARequest = deferred();
+    const appBRequest = deferred();
+    getAppRepositorySources
+      .mockReturnValueOnce(appARequest.promise)
+      .mockReturnValueOnce(appBRequest.promise);
+
+    const { rerender } = render(
+      <RepositorySourcePanel appId="app-a" appName="App A" />,
+    );
+
+    rerender(<RepositorySourcePanel appId="app-b" appName="App B" />);
+
+    await act(async () => {
+      appBRequest.resolve(currentStatusFor('App B'));
+    });
+    expect(screen.getByTestId('repository-source-primary')).toHaveTextContent('App B');
+    expect(screen.getByTestId('repository-source-primary')).toHaveTextContent('Current');
+
+    await act(async () => {
+      appARequest.resolve(canonicalStatus());
+    });
+    expect(screen.getByTestId('repository-source-primary')).toHaveTextContent('App B');
+    expect(screen.queryByText('Example App')).not.toBeInTheDocument();
+    expect(screen.queryByText('Checkout 1 behind')).not.toBeInTheDocument();
+  });
+});

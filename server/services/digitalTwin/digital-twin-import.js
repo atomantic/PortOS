@@ -2,7 +2,9 @@ import { getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
 import { safeJSONParse } from '../../lib/fileUtils.js';
 import { extractJson } from '../../lib/jsonExtract.js';
+import { trimContextToBudget } from '../../lib/contextBudget.js';
 import { callProviderAI, now } from './digital-twin-helpers.js';
+import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
 import { digitalTwinEvents, loadMeta } from './digital-twin-meta.js';
 import { createDocument, updateDocument } from './digital-twin-documents.js';
 import {
@@ -496,8 +498,9 @@ export function getImportSources() {
 export async function analyzeAssessment(content, providerId, model) {
   console.log(`🧪 [${now()}] Assessment analysis: provider=${providerId}, model=${model}, content=${content.length} chars`);
 
-  // 1. Load twin context
-  const twinContent = await getAllTwinContent();
+  // 1. Load bounded twin context and cap pasted assessment before LLM call
+  const twinContent = await getAllTwinContent({ maxChars: MAX_TWIN_CONTENT_CHARS });
+  const boundedContent = trimContextToBudget(content, MAX_ANALYSIS_INPUT_CHARS);
   const meta = await loadMeta();
   const currentTraits = meta.traits || {};
   const confidenceBefore = meta.confidence?.overall || 0;
@@ -506,7 +509,7 @@ export async function analyzeAssessment(content, providerId, model) {
   const analysisPrompt = await buildPrompt('twin-interview-analyze', {
     twinContent: twinContent || 'No existing twin documents yet.',
     currentTraits: JSON.stringify(currentTraits, null, 2) || '{}',
-    pastedContent: content
+    pastedContent: boundedContent
   }).catch(() => null);
 
   if (!analysisPrompt) {

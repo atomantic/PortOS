@@ -174,10 +174,10 @@ export default function IssueFilterToolbar({ filters, forgeLabel, fullName, load
 
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <h3 className="text-lg font-semibold text-white">
+      <h2 className="text-lg font-semibold text-white">
         {forgeLabel} Issues
         {fullName && <span className="ml-2 text-xs font-mono text-gray-500">{fullName}</span>}
-      </h3>
+      </h2>
       {total > 0 && (
         <span className="text-xs text-gray-500">
           {issues.length === total ? `${total} open` : `${issues.length} of ${total} open`}

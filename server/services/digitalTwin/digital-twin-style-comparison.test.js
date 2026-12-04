@@ -13,6 +13,7 @@ import { getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
 import { callProviderAI } from './digital-twin-helpers.js';
 import { getAllTwinContent } from './digital-twin-analysis.js';
+import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
 
 const LONG_TRANSCRIPT = 'So, um, I was thinking about this, you know, the whole thing kind of just, like, came together. '.repeat(3);
 
@@ -91,8 +92,28 @@ describe('compareSpokenWrittenStyle', () => {
 
   it('falls back to twin documents when no written samples are provided', async () => {
     const r = await compareSpokenWrittenStyle({ spokenTranscript: LONG_TRANSCRIPT, providerId: 'p1', model: 'm' });
-    expect(getAllTwinContent).toHaveBeenCalled();
+    expect(getAllTwinContent).toHaveBeenCalledWith({ maxChars: MAX_TWIN_CONTENT_CHARS });
     expect(r.writtenSource).toBe('documents');
+  });
+
+  it('trims oversized spoken transcript and combined written samples before calling the model', async () => {
+    const hugeTranscript = 'Spoken sentence with casual phrasing.\n'.repeat(1_300);
+    const hugeSamples = Array.from({ length: 4 }, (_, i) => `Written sample ${i + 1} line.\n`.repeat(700));
+    expect(hugeTranscript.length).toBeGreaterThan(MAX_ANALYSIS_INPUT_CHARS);
+    expect(hugeSamples.join('\n').length).toBeGreaterThan(MAX_ANALYSIS_INPUT_CHARS);
+
+    await compareSpokenWrittenStyle({
+      spokenTranscript: hugeTranscript,
+      writtenSamples: hugeSamples,
+      providerId: 'p1',
+      model: 'm'
+    });
+
+    const [, promptVars] = buildPrompt.mock.calls[0];
+    expect(promptVars.spokenTranscript.length).toBeLessThanOrEqual(MAX_ANALYSIS_INPUT_CHARS);
+    expect(promptVars.spokenTranscript).toContain('[context trimmed to fit the model window]');
+    expect(promptVars.writtenSamples.length).toBeLessThanOrEqual(MAX_ANALYSIS_INPUT_CHARS);
+    expect(promptVars.writtenSamples).toContain('[context trimmed to fit the model window]');
   });
 
   it('errors when no written samples and document content is too thin', async () => {

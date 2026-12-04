@@ -50,7 +50,7 @@ export default function SlashDoPanel({ appId, appName, appType }) {
 
   return (
     <div>
-      <div className="text-xs text-gray-500 uppercase tracking-wide mb-2">Agent Operations</div>
+      <h2 className="text-xs text-gray-500 uppercase tracking-wide mb-2">Agent Operations</h2>
       <div className="mb-3 max-w-3xl">
         <ProviderModelSelector
           {...picker.selectorProps}

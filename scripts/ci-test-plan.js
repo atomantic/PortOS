@@ -9,7 +9,8 @@
 
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { resolveDbTestFiles } from './lib/dbTestFiles.js';
-import { BROWSER_SUITES } from './lib/browserSuites.js';
+import { BROWSER_SUITES, browserShardSlice } from './lib/browserSuites.js';
+import { browserTestProfileFiles } from './lib/browserTestProfiles.js';
 import { formatReachSummary, isClientBrowserSuite } from './lib/importReach.js';
 import { guardRunnerFor, isGuardCheck } from './lib/guardScanners.js';
 import {
@@ -152,6 +153,7 @@ function buildSuitePlan(changedFiles, {
   clientBrowserReach = null,
   forceFull = false,
   forceFullReason = 'full CI requested',
+  browserProfile,
   appRouteOnly = false,
   // Changed source path → tracked test files naming its basename (see
   // sourceReferencePattern). Covers every changed source, not only python
@@ -175,20 +177,21 @@ function buildSuitePlan(changedFiles, {
   const changed = uniqueSorted(changedFiles.filter(Boolean));
   const trackedSet = new Set(trackedFiles);
 
+  const effectiveBrowserProfile = browserProfile ?? (forceFull ? 'full' : 'smoke');
   const { earlyPlan, relevant } = selectEarlySuitePlan(changed, trackedSet, {
-    forceFull, forceFullReason, appRouteOnly, dependencyChanges,
+    forceFull, forceFullReason, appRouteOnly, dependencyChanges, browserProfile: effectiveBrowserProfile,
   });
   if (earlyPlan) return earlyPlan;
 
   const { executable, fixtureTests, unknown, missingFixtureOwners } = classifyNonExecutableChanges(relevant, trackedSet);
   if (unknown.length > 0) {
-    return fullPlan(changed, `unclassified changed file: ${unknown[0]}`, { appRouteOnly, trackedSet });
+    return fullPlan(changed, `unclassified changed file: ${unknown[0]}`, { appRouteOnly, trackedSet, browserProfile: effectiveBrowserProfile });
   }
   if (missingFixtureOwners.length > 0) {
-    return fullPlan(changed, `fixture owner not tracked: ${missingFixtureOwners[0]}`, { appRouteOnly, trackedSet });
+    return fullPlan(changed, `fixture owner not tracked: ${missingFixtureOwners[0]}`, { appRouteOnly, trackedSet, browserProfile: effectiveBrowserProfile });
   }
   if (executable.length > MAX_CHANGED_CODE_FILES) {
-    return fullPlan(changed, `wide change (${executable.length} executable files)`, { appRouteOnly, trackedSet, windowsRelevant: false });
+    return fullPlan(changed, `wide change (${executable.length} executable files)`, { appRouteOnly, trackedSet, windowsRelevant: false, browserProfile: effectiveBrowserProfile });
   }
 
   // `changed` includes deleted paths (diff-filter ACMRD), but a deleted test
@@ -197,7 +200,7 @@ function buildSuitePlan(changedFiles, {
   const directTests = executable.filter(isTestFile).filter((path) => trackedSet.has(path));
   const { jsSources, pythonSources, serverSources, clientSources, serverSeeds, unscopedReason } =
     classifySources(executable, trackedSet, clientDependencies);
-  if (unscopedReason) return fullPlan(changed, unscopedReason, { appRouteOnly, trackedSet });
+  if (unscopedReason) return fullPlan(changed, unscopedReason, { appRouteOnly, trackedSet, browserProfile: effectiveBrowserProfile });
 
   const hasServerSource = serverSources.length > 0;
   const hasClientSource = clientSources.length > 0;
@@ -209,7 +212,7 @@ function buildSuitePlan(changedFiles, {
     serverFeatures, clientFeatures, pythonSources, jsSources, clientTestDependencies, pathContractTests,
   });
   if (missingPythonContract) {
-    return fullPlan(changed, `python script with no parsing contract: ${missingPythonContract}`, { appRouteOnly, trackedSet });
+    return fullPlan(changed, `python script with no parsing contract: ${missingPythonContract}`, { appRouteOnly, trackedSet, browserProfile: effectiveBrowserProfile });
   }
 
   const server = buildRunnerSelection(serverFiles, serverSources);
@@ -249,16 +252,16 @@ function buildSuitePlan(changedFiles, {
     smoke: hasServerSource || hasServerSeed,
     windows,
     windowsFiles: windows ? windowsContractTests(trackedSet) : [],
-  }, { appRouteOnly, serverReach, clientReach, clientBrowserReach });
+  }, { appRouteOnly, serverReach, clientReach, clientBrowserReach, browserProfile: effectiveBrowserProfile });
 }
 
 function selectEarlySuitePlan(changed, trackedSet, {
-  forceFull, forceFullReason, appRouteOnly, dependencyChanges,
+  forceFull, forceFullReason, appRouteOnly, dependencyChanges, browserProfile,
 }) {
   // Full validation widens the primary jobs; Windows still proves only its
   // supported native boundary, including scheduled and release validation.
   if (forceFull) {
-    return { earlyPlan: fullPlan(changed, forceFullReason, { appRouteOnly, trackedSet, windowsRelevant: true }) };
+    return { earlyPlan: fullPlan(changed, forceFullReason, { appRouteOnly, trackedSet, windowsRelevant: true, browserProfile }) };
   }
 
   // App.jsx or the first trigger determines the reason; Windows considers all
@@ -272,7 +275,7 @@ function selectEarlySuitePlan(changed, trackedSet, {
       ? 'client composition root changed: client/src/App.jsx'
       : `${fullTrigger.reason}: ${fullTrigger.path}`;
     const windowsRelevant = fullTriggers.some((trigger) => trigger.windowsRelevant);
-    return { earlyPlan: fullPlan(changed, reason, { appRouteOnly, trackedSet, windowsRelevant, windowsNote }) };
+    return { earlyPlan: fullPlan(changed, reason, { appRouteOnly, trackedSet, windowsRelevant, windowsNote, browserProfile }) };
   }
 
   const relevant = changed.filter((path) => !isDocumentationOnly(path) && !isGeneratedData(path));
@@ -299,7 +302,7 @@ function selectEarlySuitePlan(changed, trackedSet, {
     windows: false,
     windowsFiles: [],
   };
-  return { earlyPlan: finishPlan(plan, { appRouteOnly }) };
+  return { earlyPlan: finishPlan(plan, { appRouteOnly, browserProfile }) };
 }
 
 function classifyNonExecutableChanges(relevant, trackedSet) {
@@ -464,13 +467,23 @@ const finishPlan = (plan, options = {}) => {
   const browserShardCount = browserSuitesSelected >= FULL_SUITE_SHARDS.browser ? FULL_SUITE_SHARDS.browser
     : browserSuitesSelected >= 4 ? 4
       : browserSuitesSelected > 1 ? 2 : 1;
+  const browserProfile = options.browserProfile ?? (options.forceFull ? 'full' : 'smoke');
+  const activeBrowserFiles = browserTestProfileFiles(browserProfile, plan.browserFiles);
+  // Filter out empty browser shards while preserving `browserShardCount` so
+  // CI_SHARD (<index>/<browserShardCount>) and memo partition keys stay stable.
+  const activeBrowserShards = browserSuitesSelected === 0
+    ? [1]
+    : shardIndexes('full', browserShardCount).filter((index) => (
+      browserShardSlice(activeBrowserFiles, { index, count: browserShardCount }, browserProfile).length > 0
+    ));
   const shards = {
     server: linuxShards('server'),
     client: linuxShards('client'),
-    browser: shardIndexes('full', browserShardCount),
+    browser: activeBrowserShards.length > 0 ? activeBrowserShards : [1],
   };
   return {
     ...plan,
+    browserShardCount,
     slashdo: needsSlashdoSubmodule(plan),
     suiteReasons: suiteReasonsFor({ ...plan, shards, reachSelected, browserSuites }, options),
     shards,
@@ -517,6 +530,7 @@ function main() {
     && (!Array.isArray(changedFilesOverride) || changedFilesOverride.some((path) => typeof path !== 'string'))) {
     throw new Error('CI_CHANGED_FILES must be a JSON array of repository-relative path strings.');
   }
+  const browserProfile = process.env.PORTOS_BROWSER_TEST_PROFILE || undefined;
   const gatedBaseSha = process.env.CI_GATED_BASE_SHA || undefined;
   const predecessorGreenSha = process.env.CI_PREDECESSOR_GREEN_SHA || undefined;
   const {
@@ -534,6 +548,7 @@ function main() {
     trackedFiles,
     forceFull,
     forceFullReason,
+    browserProfile,
     releaseVersionChanged,
     appRouteOnly: isRouteOnlyAppDiff(appDiff),
     pathContractTests,

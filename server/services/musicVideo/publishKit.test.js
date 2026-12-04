@@ -1001,3 +1001,91 @@ it.each(['before commit', 'after commit'])('reconciles files after a kit record 
     await maintenance.finishResource('render:music-video-publish-kit', id);
   }
 });
+
+it.each(['before commit', 'after commit'])('reconciles a captured frame when record mutation fails %s', async (failure) => {
+  const { id } = await projects.createProject({ name: 'Example Frame Capture Failure' });
+  await mkdir(PATHS.videos, { recursive: true });
+  await mkdir(PATHS.videoThumbnails, { recursive: true });
+  await writeFile(join(PATHS.videos, 'frame-capture-master.mp4'), 'synthetic master');
+  await saveHistory([{ id: 'frame-capture-render', filename: 'frame-capture-master.mp4', durationSec: 10 }]);
+  const mutateRecord = projects.mutateProjectRecord;
+  await mutateRecord(id, current => ({ project: { ...current, renderHistoryId: 'frame-capture-render' } }));
+  const find = vi.spyOn(ffmpegService, 'findFfmpeg').mockResolvedValue('example-ffmpeg');
+  let capturedPath = null;
+  const encode = vi.spyOn(ffmpegService, 'runFfmpegProcess').mockImplementation(async ({ args }) => {
+    capturedPath = args.at(-1);
+    await writeFile(capturedPath, 'synthetic png');
+    return { ok: true };
+  });
+  const mutate = vi.spyOn(projects, 'mutateProjectRecord').mockImplementationOnce(async (projectId, transform) => {
+    if (failure === 'after commit') await mutateRecord(projectId, transform);
+    else transform(await projects.getProject(projectId));
+    throw new Error('Synthetic post-commit presentation failure');
+  });
+  try {
+    await expect(kit.capturePublishKitFrame(id, 2)).rejects.toThrow('Synthetic post-commit presentation failure');
+    expect(capturedPath).toBeTruthy();
+    const project = await projects.getProject(id);
+    if (failure === 'after commit') {
+      expect(project.publishKit.frames).toHaveLength(1);
+      expect(existsSync(capturedPath)).toBe(true);
+    } else {
+      expect(project.publishKit?.frames ?? []).toEqual([]);
+      expect(existsSync(capturedPath)).toBe(false);
+    }
+  } finally {
+    mutate.mockRestore();
+    encode.mockRestore();
+    find.mockRestore();
+  }
+});
+
+it('defers releaseKitFiles during a backup snapshot cut, serializes with project media mutations, and retains live and tombstoned references', async () => {
+  const { acquireBackupSnapshotCut, _backupSnapshotWaitersForTests } = await import('../../lib/backupSnapshotBoundary.js');
+  await mkdir(PATHS.videoThumbnails, { recursive: true });
+  const live = await projects.createProject({ name: 'Live Project' });
+  const tombstoned = await projects.createProject({ name: 'Tombstoned Project' });
+  const liveFile = `live-frame-${live.id.slice(3, 11)}.png`;
+  const tombFile = `tomb-frame-${tombstoned.id.slice(3, 11)}.png`;
+  const orphanFile = `orphan-frame-${live.id.slice(3, 11)}.png`;
+  const racedFile = `raced-frame-${live.id.slice(3, 11)}.png`;
+  for (const name of [liveFile, tombFile, orphanFile, racedFile]) {
+    await writeFile(join(PATHS.videoThumbnails, name), 'synthetic png');
+  }
+  await projects.mutateProjectRecord(live.id, current => ({ project: { ...current, publishKit: { frames: [liveFile] } } }));
+  await projects.mutateProjectRecord(tombstoned.id, current => ({ project: { ...current, publishKit: { frames: [tombFile] } } }));
+  await projects.deleteProject(tombstoned.id);
+
+  const releaseCut = await acquireBackupSnapshotCut();
+  let pending;
+  try {
+    pending = kit.releaseKitFiles([liveFile, tombFile, orphanFile]);
+    await vi.waitFor(() => expect(_backupSnapshotWaitersForTests().publications).toBeGreaterThanOrEqual(1));
+    expect(existsSync(join(PATHS.videoThumbnails, orphanFile))).toBe(true);
+  } finally {
+    releaseCut();
+  }
+  await pending;
+  expect(existsSync(join(PATHS.videoThumbnails, orphanFile))).toBe(false);
+  expect(existsSync(join(PATHS.videoThumbnails, liveFile))).toBe(true);
+  expect(existsSync(join(PATHS.videoThumbnails, tombFile))).toBe(true);
+
+  let releaseMutation;
+  const mutationHeld = new Promise(resolve => { releaseMutation = resolve; });
+  let entered;
+  const mutationEntered = new Promise(resolve => { entered = resolve; });
+  const writer = projects.withProjectMediaMutation(async ({ mutateProjectRecord }) => {
+    entered();
+    await mutationHeld;
+    await mutateProjectRecord(live.id, current => ({
+      project: { ...current, publishKit: { ...current.publishKit, frames: [...current.publishKit.frames, racedFile] } },
+    }));
+  });
+  await mutationEntered;
+  const racedRelease = kit.releaseKitFiles([racedFile]);
+  await new Promise(resolve => setImmediate(resolve));
+  expect(existsSync(join(PATHS.videoThumbnails, racedFile))).toBe(true);
+  releaseMutation();
+  await Promise.all([writer, racedRelease]);
+  expect(existsSync(join(PATHS.videoThumbnails, racedFile))).toBe(true);
+});

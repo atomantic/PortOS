@@ -21,8 +21,9 @@
  *
  * A narrower stuck state is handled WITHOUT the coordinator: an ABANDONED issue —
  * `in-progress`, held by a non-owner (a human volunteer), nothing shipped,
- * untouched for FOREIGN_CLAIM_STALE_DAYS. `releaseAbandonedClaims` is the one
- * write this module performs, and it also releases an expired RESERVATION.
+ * untouched for FOREIGN_CLAIM_STALE_DAYS. `releaseAbandonedClaims` is the main
+ * write this module performs, and it also releases an expired RESERVATION. A CLOSED issue
+ * still carrying `in-progress` is unlabeled by `releaseClosedClaims` (label only).
  *
  * A RESERVATION is an `in-progress` issue with NO assignee: a `/do:next --swarm`
  * run labels its later-wave issues before any worker claims them, and every real
@@ -376,7 +377,7 @@ async function getGithubState(repoSpec, fullName, apiHost = null) {
     return null;
   });
 
-  const [issuesRaw, mergedPrs, openRaw] = await Promise.all([
+  const [issuesRaw, mergedPrs, openRaw, closedRaw] = await Promise.all([
     ghList(['issue', 'list', '--repo', repoSpec, '--state', 'open',
       '--label', IN_PROGRESS_LABEL, '--limit', String(GH_LIST_LIMIT),
       '--json', 'number,title,labels,assignees,url,updatedAt,createdAt,author'], 'gh issue list'),
@@ -384,6 +385,9 @@ async function getGithubState(repoSpec, fullName, apiHost = null) {
     ghList(['pr', 'list', '--repo', repoSpec, '--state', 'open',
       '--limit', String(GH_LIST_LIMIT),
       '--json', 'number,headRefName,body'], 'gh pr list --state open'),
+    ghList(['issue', 'list', '--repo', repoSpec, '--state', 'closed',
+      '--label', IN_PROGRESS_LABEL, '--limit', String(GH_LIST_LIMIT),
+      '--json', 'number,title,labels,assignees,url,updatedAt,createdAt'], 'gh issue list --state closed'),
   ]);
 
   const inProgressRaw = safeJSONParse(issuesRaw, null);
@@ -394,6 +398,10 @@ async function getGithubState(repoSpec, fullName, apiHost = null) {
   const openPrs = safeJSONParse(openRaw, null);
   if (!mergedPrs || !Array.isArray(openPrs)) return null;
   if (!claimListsAreComplete(inProgressRaw, openPrs, GH_LIST_LIMIT)) return null;
+  // Closed claims are a separate, best-effort read: a failure leaves `closedClaims` null
+  // (skip the closed release) without failing the open zombie/reservation scan.
+  const closedParsed = safeJSONParse(closedRaw, null);
+  const closedClaims = Array.isArray(closedParsed) ? closedParsed.map(normalizeGithubIssue) : null;
 
   const trust = await createGithubActorTrust({ runGh: execGh, host: apiHost, repoFullName: fullName });
   const trustedIssues = [];
@@ -418,6 +426,7 @@ async function getGithubState(repoSpec, fullName, apiHost = null) {
     ownerLogin: trust.currentUser,
     ...mergedHistory,
     openPrs,
+    closedClaims,
   };
 }
 
@@ -484,13 +493,16 @@ async function listGitlabMergedWindow(repoPath) {
 async function getGitlabState(repoPath, fullName) {
   // MR state is selected by PRESENCE flags (`--merged`, `--closed`, `--all`; default open),
   // never `--state <x>`, which exits non-zero. See lib/glabArgs.js.
-  const [issues, merged, open] = await Promise.all([
+  const [issues, merged, open, closed] = await Promise.all([
     // Defaults to OPEN issues; --label filters to in-progress.
     execGlabJson(['issue', 'list', '--label', IN_PROGRESS_LABEL,
       '--per-page', String(GL_PER_PAGE)], repoPath),
     listGitlabMergedWindow(repoPath),
     // Opened is the default; `--opened` is deprecated.
     execGlabJson(['mr', 'list',
+      '--per-page', String(GL_PER_PAGE)], repoPath),
+    // Closed issues still carrying the claim label; a failed read leaves them unreleased this pass.
+    execGlabJson(['issue', 'list', '--closed', '--label', IN_PROGRESS_LABEL,
       '--per-page', String(GL_PER_PAGE)], repoPath),
   ]);
 
@@ -504,6 +516,7 @@ async function getGitlabState(repoPath, fullName) {
   const mergedPrs = merged.rows.map(normalizeGitlabMr);
   const openPrs = open.rows.map(normalizeGitlabMr);
   if (!claimListsAreComplete(inProgress, openPrs, GL_PER_PAGE)) return null;
+  const closedClaims = closed.rows ? closed.rows.map(normalizeGitlabIssue) : null;
   const mergedHistory = await resolveMergedHistory(
     inProgress, mergedPrs, GL_PER_PAGE,
     merged.orderedByUpdate ? mergedWindowCoverage(mergedPrs, GL_MERGE_STAMP_LAG_MS) : Infinity, fullName,
@@ -522,6 +535,7 @@ async function getGitlabState(repoPath, fullName) {
     ownerLogin: null,
     ...mergedHistory,
     openPrs,
+    closedClaims,
   };
 }
 
@@ -660,6 +674,8 @@ export async function gatherIssueState(repoPath, { activeAgentIssueNums = new Se
     repoSpec: state.repoSpec ?? null,
     ownerLogin: state.ownerLogin ?? null,
     issues,
+    // Null = unreadable (skip the closed release); [] = readable and nothing to release.
+    closedClaims: state.closedClaims ?? null,
   };
 }
 
@@ -698,6 +714,8 @@ export async function reconcile(repoPath = PATHS.root, { activeAgentIssueNums = 
     reserved: reserved.filter((c) => !isClaimStale(c.staleDays)),
     stalled: classified.filter((c) => c.state === 'STALLED'),
     live: classified.filter((c) => c.state === 'LIVE'),
+    // Null when the closed read failed; `releaseClosedClaims` treats that as a skip.
+    closed: gathered.closedClaims,
   };
 }
 
@@ -752,6 +770,40 @@ export async function releaseAbandonedClaims(abandoned, { forge, repoSpec, fullN
       .catch((err) => {
         console.log(`⏭️ issue-reconcile: released #${number} in ${fullName} but could not comment: ${err.message}`);
       });
+  }
+  return released;
+}
+
+/**
+ * Release the `in-progress` label on CLOSED issues. A closed issue's claim is over (its PR
+ * merged or it was closed by hand), so the label only misleads the claim queue into skipping
+ * a reopened issue. Label only: no assignee change, no comment, never a close or reopen.
+ * `closed` null means the closed read failed, so nothing is released this pass.
+ *
+ * @param {object[]|null} closed - issues from `reconcile().closed`
+ * @param {{ forge:string, repoSpec:string|null, fullName:string, repoPath?:string }} ctx
+ * @returns {Promise<number>} how many issues were actually released
+ */
+export async function releaseClosedClaims(closed, { forge, repoSpec, fullName, repoPath }) {
+  if (!Array.isArray(closed) || !closed.length) return 0;
+  let released = 0;
+  for (const issue of closed) {
+    const number = String(issue.number);
+    let ok = false;
+    if (forge === 'github' && repoSpec) {
+      ok = await execGh(['issue', 'edit', number, '--repo', repoSpec, '--remove-label', IN_PROGRESS_LABEL])
+        .then(() => true)
+        .catch((err) => {
+          console.error(`❌ issue-reconcile: could not release closed #${number} in ${fullName}: ${err.message}`);
+          return false;
+        });
+    } else if (forge === 'gitlab' && repoPath) {
+      ok = (await execGlab(['issue', 'update', number, '--unlabel', IN_PROGRESS_LABEL], repoPath)) !== null;
+      if (!ok) console.error(`❌ issue-reconcile: could not release closed #${number} in ${fullName}`);
+    }
+    if (!ok) continue;
+    released += 1;
+    console.log(`🔓 issue-reconcile released closed #${number} in ${fullName}: removed stale \`${IN_PROGRESS_LABEL}\` label`);
   }
   return released;
 }

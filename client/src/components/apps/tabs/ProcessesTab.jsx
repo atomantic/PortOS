@@ -224,7 +224,7 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
           <section aria-labelledby={logsHeadingId} className="min-w-0 rounded-xl border border-port-border bg-port-bg">
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-port-border">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 id={logsHeadingId} className="text-xs text-gray-400 wrap-anywhere">Live logs for {expandedProcess}</h3>
+                <h2 id={logsHeadingId} className="text-xs text-gray-400 wrap-anywhere">Live logs for {expandedProcess}</h2>
                 <LogStreamBadge status={status} />
               </div>
               <div className="flex flex-wrap items-center gap-2">

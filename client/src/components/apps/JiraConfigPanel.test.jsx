@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import JiraConfigPanel from './JiraConfigPanel';
@@ -107,6 +108,171 @@ describe('JiraConfigPanel', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
       expect(await screen.findByText(/No active sprint on this board/)).toBeInTheDocument();
+    });
+
+    it('supports keyboard navigation, selection, Escape dismiss, and clear on the Project combobox', async () => {
+      const user = userEvent.setup();
+      api.getJiraProjects.mockResolvedValue([
+        { key: 'ALPHA', name: 'Alpha Platform' },
+        { key: 'BETA', name: 'Beta Services' },
+        { key: 'GAMMA', name: 'Gamma Tools' },
+      ]);
+      renderApp({});
+
+      const projectInput = await screen.findByRole('combobox', { name: 'Project Key' });
+      expect(projectInput).toHaveAttribute('aria-autocomplete', 'list');
+      expect(projectInput).toHaveAttribute('aria-expanded', 'false');
+      expect(projectInput).not.toHaveAttribute('aria-controls');
+      expect(projectInput).not.toHaveAttribute('aria-activedescendant');
+
+      await user.click(projectInput);
+      const listbox = screen.getByRole('listbox', { name: 'JIRA project options' });
+      expect(projectInput).toHaveAttribute('aria-expanded', 'true');
+      expect(projectInput).toHaveAttribute('aria-controls', listbox.id);
+
+      const options = within(listbox).getAllByRole('option');
+      expect(options).toHaveLength(3);
+      expect(options[0]).toHaveAttribute('aria-selected', 'true');
+      expect(projectInput).toHaveAttribute('aria-activedescendant', options[0].id);
+
+      await user.keyboard('{ArrowDown}{ArrowDown}{ArrowUp}');
+      expect(options[1]).toHaveAttribute('aria-selected', 'true');
+      expect(projectInput).toHaveAttribute('aria-activedescendant', options[1].id);
+
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(projectInput).toHaveAttribute('aria-expanded', 'false');
+      expect(projectInput).not.toHaveAttribute('aria-activedescendant');
+
+      await user.keyboard('{ArrowDown}');
+      const reopenedOptions = within(screen.getByRole('listbox', { name: 'JIRA project options' })).getAllByRole('option');
+      expect(projectInput).toHaveAttribute('aria-activedescendant', reopenedOptions[0].id);
+      await user.keyboard('{ArrowDown}{Enter}');
+
+      expect(projectInput).toHaveValue('BETA - Beta Services');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(api.updateApp).not.toHaveBeenCalled();
+
+      const clearBtn = screen.getByRole('button', { name: 'Clear JIRA project' });
+      expect(clearBtn.textContent).toBe('');
+      expect(clearBtn.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+      expect(clearBtn.className).toContain('pointer-coarse:min-h-11');
+      expect(clearBtn.className).toContain('pointer-coarse:min-w-11');
+
+      await user.click(clearBtn);
+      expect(projectInput).toHaveValue('');
+    });
+
+    it('selects a Project by mouse click and handles blur/refocus without timer races', async () => {
+      const user = userEvent.setup();
+      api.getJiraProjects.mockResolvedValue([
+        { key: 'ALPHA', name: 'Alpha Platform' },
+        { key: 'BETA', name: 'Beta Services' },
+      ]);
+      renderApp({});
+
+      const projectInput = await screen.findByRole('combobox', { name: 'Project Key' });
+      await user.click(projectInput);
+      expect(screen.getByRole('listbox', { name: 'JIRA project options' })).toBeInTheDocument();
+
+      // Blur to another field then immediately refocus — no delayed timer should close the reopened list.
+      await user.tab();
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      await user.click(projectInput);
+      expect(screen.getByRole('listbox', { name: 'JIRA project options' })).toBeInTheDocument();
+      await new Promise(resolve => setTimeout(resolve, 200));
+      expect(screen.getByRole('listbox', { name: 'JIRA project options' })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('option', { name: /BETA/ }));
+      expect(projectInput).toHaveValue('BETA - Beta Services');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+      // Empty filter renders a status message without a listbox or dangling aria-controls.
+      await user.click(projectInput);
+      await user.type(projectInput, 'NOPE');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(projectInput).not.toHaveAttribute('aria-controls');
+      expect(screen.getByRole('status')).toHaveTextContent('No matching projects');
+    });
+
+    it('supports keyboard and mouse selection on the Epic combobox without blur races', async () => {
+      const user = userEvent.setup();
+      api.getJiraProjects.mockResolvedValue([{ key: 'PROJ', name: 'Project' }]);
+      api.searchJiraEpics.mockResolvedValue([
+        { key: 'PROJ-10', summary: 'Auth migration' },
+        { key: 'PROJ-20', summary: 'Auth token refresh' },
+      ]);
+      api.getJiraIssue.mockResolvedValue({ key: 'PROJ-20', summary: 'Auth token refresh', issueType: 'Epic' });
+      renderApp({ projectKey: 'PROJ' });
+
+      const epicInput = await screen.findByRole('combobox', { name: 'Epic Key' });
+      expect(epicInput).toHaveAttribute('aria-autocomplete', 'list');
+      expect(epicInput).toHaveAttribute('aria-expanded', 'false');
+
+      await user.click(epicInput);
+      await user.type(epicInput, 'Auth');
+
+      const listbox = await screen.findByRole('listbox', { name: 'JIRA epic options' });
+      expect(epicInput).toHaveAttribute('aria-expanded', 'true');
+      expect(epicInput).toHaveAttribute('aria-controls', listbox.id);
+      const options = within(listbox).getAllByRole('option');
+      expect(options[0]).toHaveAttribute('aria-selected', 'true');
+      expect(epicInput).toHaveAttribute('aria-activedescendant', options[0].id);
+
+      // Blur then immediately refocus — reopened list stays open past the old 150ms delay.
+      await user.tab();
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      await user.click(epicInput);
+      expect(screen.getByRole('listbox', { name: 'JIRA epic options' })).toBeInTheDocument();
+      await new Promise(resolve => setTimeout(resolve, 200));
+      expect(screen.getByRole('listbox', { name: 'JIRA epic options' })).toBeInTheDocument();
+
+      // Escape closes, ArrowDown reopens, ArrowDown + Enter selects without submitting.
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+      expect(epicInput).toHaveValue('PROJ-20');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(api.updateApp).not.toHaveBeenCalled();
+
+      // Mouse click selection also works.
+      await user.clear(epicInput);
+      await user.type(epicInput, 'Auth');
+      const option = await screen.findByRole('option', { name: /PROJ-10/ });
+      await user.click(option);
+      expect(epicInput).toHaveValue('PROJ-10');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    });
+
+    it('announces epicValidation states via a role="status" live region', async () => {
+      const user = userEvent.setup();
+      api.getJiraProjects.mockResolvedValue([{ key: 'PROJ', name: 'Project' }]);
+      api.getJiraIssue
+        .mockResolvedValueOnce({ key: 'PROJ-100', summary: 'Platform Epic', issueType: 'Epic' })
+        .mockResolvedValueOnce({ key: 'PROJ-101', summary: 'Just a Task', issueType: 'Task' })
+        .mockRejectedValueOnce(new Error('404'));
+      renderApp({ projectKey: 'PROJ' });
+
+      const epicInput = await screen.findByRole('combobox', { name: 'Epic Key' });
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+      await user.type(epicInput, 'PROJ-100');
+      expect(screen.getByRole('status')).toHaveTextContent('Checking epic…');
+      await waitFor(() => {
+        expect(screen.getByRole('status')).toHaveTextContent('PROJ-100 · Platform Epic');
+      });
+
+      await user.clear(epicInput);
+      await user.type(epicInput, 'PROJ-101');
+      await waitFor(() => {
+        expect(screen.getByRole('status')).toHaveTextContent('PROJ-101 is a Task, not an Epic');
+      });
+
+      await user.clear(epicInput);
+      await user.type(epicInput, 'PROJ-999');
+      await waitFor(() => {
+        expect(screen.getByRole('status')).toHaveTextContent("PROJ-999 doesn't resolve on this instance");
+      });
     });
   });
 });

@@ -22,15 +22,16 @@ vi.mock('../../lib/maintenanceAdmission.js', () => ({ maintenance: { markCurrent
 vi.mock('../../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('sharing-copy-test-') }));
 vi.mock('./projects.js', () => ({
   getProject: vi.fn(async () => state.project),
-  listProjects: async () => [state.project],
+  listProjects: vi.fn(async () => [state.project]),
   mutateProjectRecord: async (_id, transform) => { if (state.saveError) throw state.saveError; const out = transform(state.project); state.project = out.project; return out; },
+  withProjectMediaMutation: async fn => fn({ mutateProjectRecord: async (_id, transform) => { const out = transform(state.project); state.project = out.project; return out; } }),
 }));
 vi.mock('../videoGen/history.js', () => ({ getHistoryItem: async id => ({ id, filename: `${id}.mp4` }) }));
 vi.mock('../mediaJobQueue/index.js', () => ({
   listJobs: () => state.jobs,
   enqueueJob: vi.fn(async job => { state.jobs.push({ ...job, id: 'queued-example', status: 'queued' }); return { jobId: 'queued-example', status: 'queued' }; }),
 }));
-vi.mock('../../lib/backupSnapshotBoundary.js', () => ({ withBackupAssetPublication: async fn => fn() }));
+vi.mock('../../lib/backupSnapshotBoundary.js', () => ({ holdsBackupAssetPublication: () => false, withBackupAssetPublication: async fn => fn() }));
 vi.mock('../../lib/ffmpeg.js', async original => {
   const actual = await original();
   return { ...actual,

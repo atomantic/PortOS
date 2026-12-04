@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../../lib/router/index.js';
 import DocumentsTab from './DocumentsTab';
 
 vi.mock('../../../services/apiApps.js', () => ({
@@ -75,14 +75,16 @@ describe('DocumentsTab', () => {
     expect(screen.queryByText('Failed to load document')).not.toBeInTheDocument();
   });
 
-  it('retries a failed document load and recovers the same document', async () => {
+  it('retries a failed document load inside an alert and recovers the same document', async () => {
     getAppDocument
       .mockRejectedValueOnce(new Error('temporary failure'))
       .mockResolvedValueOnce({ filename: 'ARCHITECTURE.md', content: '# Recovered' });
 
     renderTab('/apps/app-1/documents?doc=ARCHITECTURE.md');
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Failed to load document');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByRole('heading', { name: 'Recovered' })).toBeInTheDocument();
     expect(requestedPaths()).toEqual(['ARCHITECTURE.md', 'ARCHITECTURE.md']);
@@ -103,23 +105,26 @@ describe('DocumentsTab', () => {
     expect(getAppDocument).not.toHaveBeenCalled();
   });
 
-  it('reports a failed listing instead of claiming the repo has no documents', async () => {
+  it('reports a failed listing inside an alert instead of claiming the repo has no documents', async () => {
     getAppDocuments.mockRejectedValue(new Error('boom'));
 
     renderTab();
 
-    expect(await screen.findByText(/Could not load the document list/)).toBeInTheDocument();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/Could not load the document list/);
     expect(screen.queryByText('No documents found')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
-  it('asks before another document drops unsaved edits', async () => {
+  it('asks before another document drops unsaved edits and moves focus to the confirm prompt', async () => {
     renderTab();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('heading', { level: 2, name: 'Documents' })).toBeInTheDocument();
     const editor = screen.getByRole('textbox', { name: 'Document content' });
     fireEvent.change(editor, { target: { value: 'typed text' } });
 
     fireEvent.click(screen.getByRole('button', { name: /README\.md/ }));
+    expect(screen.getByRole('group', { name: 'Confirm discarding unsaved changes to ARCHITECTURE.md' })).toHaveFocus();
     expect(editor).toHaveValue('typed text');
     fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
     expect(requestedPaths()).not.toContain('README.md');
@@ -169,5 +174,74 @@ describe('DocumentsTab', () => {
     await act(async () => { finish({ hash: 'abc1234' }); });
     expect(screen.getByRole('heading', { name: 'README.md' })).toBeInTheDocument();
     expect(screen.queryByText('Saved text')).not.toBeInTheDocument();
+  });
+
+  it('clears loading state and allows Create mode when ?doc= clears mid-fetch', async () => {
+    let resolveDoc;
+    getAppDocument.mockReturnValue(new Promise(resolve => { resolveDoc = resolve; }));
+
+    const router = createMemoryRouter(
+      [{ path: '/apps/app-1/documents', element: <DocumentsTab appId="app-1" repoPath="/repo/example" /> }],
+      { initialEntries: ['/apps/app-1/documents', '/apps/app-1/documents?doc=ARCHITECTURE.md'] }
+    );
+    render(<RouterProvider router={router} />);
+
+    expect(await screen.findByText('Loading document')).toBeInTheDocument();
+
+    await act(async () => { await router.navigate(-1); });
+
+    await waitFor(() => {
+      expect(screen.queryByText('Loading document')).not.toBeInTheDocument();
+    });
+    expect(screen.getByText('Select a document to view')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /AGENTS\.md/ }));
+    expect(screen.getByText('Editing AGENTS.md')).toBeInTheDocument();
+
+    await act(async () => { resolveDoc({ filename: 'ARCHITECTURE.md', content: '# Stale' }); });
+    expect(screen.getByText('Editing AGENTS.md')).toBeInTheDocument();
+    expect(screen.queryByText('Stale')).not.toBeInTheDocument();
+  });
+
+  it('discards out-of-order fetchDocuments responses', async () => {
+    let resolveSecond;
+    let resolveThird;
+    getAppDocuments
+      .mockResolvedValueOnce(listing)
+      .mockImplementationOnce(() => new Promise(resolve => { resolveSecond = resolve; }))
+      .mockImplementationOnce(() => new Promise(resolve => { resolveThird = resolve; }));
+
+    renderTab('/apps/app-1/documents?doc=ARCHITECTURE.md');
+    await screen.findByRole('button', { name: /ARCHITECTURE\.md/ });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    await act(async () => {
+      resolveThird({ documents: [{ filename: 'NEW.md', exists: true }], docs: [], hasPlanning: false });
+    });
+    expect(screen.getByRole('button', { name: /NEW\.md/ })).toBeInTheDocument();
+
+    await act(async () => {
+      resolveSecond({ documents: [{ filename: 'STALE.md', exists: true }], docs: [], hasPlanning: false });
+    });
+    expect(screen.getByRole('button', { name: /NEW\.md/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /STALE\.md/ })).not.toBeInTheDocument();
+  });
+
+  it('skips auto-selecting firstExisting while Create mode is active', async () => {
+    getAppDocuments
+      .mockResolvedValueOnce({ documents: [{ filename: 'AGENTS.md', exists: false }], docs: [], hasPlanning: false })
+      .mockResolvedValueOnce(listing);
+
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: /Create AGENTS\.md/ }));
+    expect(screen.getByText('Editing AGENTS.md')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await screen.findByRole('button', { name: /ARCHITECTURE\.md/ });
+
+    expect(screen.getByText('Editing AGENTS.md')).toBeInTheDocument();
+    expect(getAppDocument).not.toHaveBeenCalled();
   });
 });

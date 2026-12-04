@@ -8,11 +8,11 @@ import { PATHS, ensureDir } from '../../lib/fileUtils.js';
 import { safeUnder, findFfmpeg, probeVideoDuration, probeVideoStreamInfo } from '../../lib/ffmpeg.js';
 import { safeChildProcessEnv } from '../../lib/processEnv.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
-import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
+import { holdsBackupAssetPublication, withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { createRevisionCache } from '../../lib/fileRevisionCache.js';
-import { getProject, listProjects, mutateProjectRecord } from './projects.js';
+import { getProject, listProjects, mutateProjectRecord, withProjectMediaMutation } from './projects.js';
 import { requireProject } from './requireProject.js';
 import { getHistoryItem } from '../videoGen/history.js';
 import { videoGenEvents } from '../videoGen/events.js';
@@ -254,14 +254,15 @@ export async function runSharingCopy({ jobId, sharingProjectId, renderHistoryId,
       // An exclusive hard link publishes atomically without overwriting an existing file.
       await link(encoded, destination);
       output = destination;
+      let previous = source.project.publishKit?.sharingCopy?.filename;
       await mutateProjectRecord(sharingProjectId, current => {
         if (current.renderHistoryId !== renderHistoryId) throw fail('The final render changed during export');
+        previous = current.publishKit?.sharingCopy?.filename;
         return { project: { ...current, publishKit: { ...current.publishKit, sharingCopy: result } } };
       });
       published = true;
+      if (previous && previous !== filename) await releaseUnusedSharingCopy(previous).catch(err => cleanupFailed(jobId, err));
     });
-    const previous = source.project.publishKit?.sharingCopy?.filename;
-    if (previous && previous !== filename) await releaseUnusedSharingCopy(previous).catch(err => cleanupFailed(jobId, err));
   } catch (err) {
     error = err.message || 'Sharing export failed';
   } finally {
@@ -285,13 +286,16 @@ function cleanupFailed(jobId, error) {
 
 async function releaseUnusedSharingCopy(filename) {
   if (!/^music-video-sharing-[0-9a-f-]{36}\.mp4$/i.test(filename)) return;
-  const projects = await listProjects();
-  if (projects.some(project => project.publishKit?.sharingCopy?.filename === filename)) return;
-  const path = await ownedVideo(filename).catch(error => {
-    if (error.code === 'SHARING_COPY_UNAVAILABLE') return null;
-    throw error;
+  const run = () => withProjectMediaMutation(async () => {
+    const projects = await listProjects({ stored: true, includeDeleted: true });
+    if (projects.some(project => project.publishKit?.sharingCopy?.filename === filename)) return;
+    const path = await ownedVideo(filename).catch(error => {
+      if (error.code === 'SHARING_COPY_UNAVAILABLE') return null;
+      throw error;
+    });
+    if (path) await unlink(path);
   });
-  if (path) await withBackupAssetPublication(() => unlink(path));
+  await (holdsBackupAssetPublication() ? run() : withBackupAssetPublication(run));
 }
 
 /** Boot reconciliation removes only this job's unpublished output, never a saved copy. */

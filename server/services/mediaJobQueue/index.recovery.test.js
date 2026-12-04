@@ -930,4 +930,85 @@ describe('mediaJobQueue', () => {
       } finally { errorSpy.mockRestore(); }
     });
   });
+
+  describe('erase-staging mask cleanup', () => {
+    it('canceling a queued masked video-erase job unlinks its staged mask PNG without touching files outside staging', async () => {
+      const videosDir = join(tempDataDir, 'videos');
+      const stagingDir = join(videosDir, '.erase-staging');
+      mkdirSync(stagingDir, { recursive: true });
+      const stagedMask = join(stagingDir, 'queued-mask.png');
+      const outsideFile = join(videosDir, 'keep-outside.png');
+      writeFileSync(stagedMask, 'mask-bytes');
+      writeFileSync(outsideFile, 'keep-bytes');
+
+      await mediaJobQueue.enqueueJob({ kind: 'video-erase', params: { mode: 'fal', prompt: 'holder' } });
+      await waitFor(() => stubs.runVideoErase.mock.calls.length === 1);
+      const queued = await mediaJobQueue.enqueueJob({
+        kind: 'video-erase',
+        params: { mode: 'fal', prompt: 'masked erase', maskFilename: 'queued-mask.png' },
+      });
+      const traversal = await mediaJobQueue.enqueueJob({
+        kind: 'video-erase',
+        params: { mode: 'fal', prompt: 'traversal', maskFilename: '../keep-outside.png' },
+      });
+      expect(mediaJobQueue.getJob(queued.jobId).status).toBe('queued');
+
+      await expect(mediaJobQueue.cancelJob(queued.jobId)).resolves.toMatchObject({ ok: true, status: 'canceled' });
+      await expect(mediaJobQueue.cancelJob(traversal.jobId)).resolves.toMatchObject({ ok: true, status: 'canceled' });
+      await waitFor(() => !existsSync(stagedMask));
+      expect(existsSync(outsideFile)).toBe(true);
+    });
+
+    it('pre-dispatch failure of a masked video-erase job unlinks its staged mask PNG', async () => {
+      const stagingDir = join(tempDataDir, 'videos', '.erase-staging');
+      mkdirSync(stagingDir, { recursive: true });
+      const stagedMask = join(stagingDir, 'predispatch-mask.png');
+      writeFileSync(stagedMask, 'mask-bytes');
+
+      const { assertMusicVideoSceneReview } = await import('../musicVideo/productionReviewService.js');
+      assertMusicVideoSceneReview
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('scene review required'));
+
+      const { jobId } = await mediaJobQueue.enqueueJob({
+        kind: 'video-erase',
+        params: { mode: 'fal', maskFilename: 'predispatch-mask.png', musicVideo: { projectId: 'mv-1', sceneId: 'mvs-1' } },
+      });
+      await waitFor(() => mediaJobQueue.getJob(jobId)?.status === 'failed');
+      expect(stubs.runVideoErase).not.toHaveBeenCalled();
+      expect(existsSync(stagedMask)).toBe(false);
+    });
+
+    it('boot recovery cleans up staged mask PNG of an interrupted running video-erase job without touching outside files', async () => {
+      const videosDir = join(tempDataDir, 'videos');
+      const stagingDir = join(videosDir, '.erase-staging');
+      mkdirSync(stagingDir, { recursive: true });
+      const interruptedMask = join(stagingDir, 'interrupted-mask.png');
+      const queuedMask = join(stagingDir, 'still-queued-mask.png');
+      const outsideFile = join(videosDir, 'outside-boot.png');
+      writeFileSync(interruptedMask, 'mask-bytes');
+      writeFileSync(queuedMask, 'queued-mask-bytes');
+      writeFileSync(outsideFile, 'keep-bytes');
+
+      const runningId = '00000000-0000-4000-8000-000000000e01';
+      const traversalId = '00000000-0000-4000-8000-000000000e02';
+      const queuedId = '00000000-0000-4000-8000-000000000e03';
+      writeFileSync(join(tempDataDir, 'media-jobs.json'), JSON.stringify({
+        jobs: [
+          { id: runningId, kind: 'video-erase', status: 'running', params: { mode: 'fal', maskFilename: 'interrupted-mask.png' } },
+          { id: traversalId, kind: 'video-erase', status: 'running', params: { mode: 'fal', maskFilename: '../outside-boot.png' } },
+          { id: queuedId, kind: 'video-erase', status: 'queued', params: { mode: 'fal', maskFilename: 'still-queued-mask.png' } },
+        ],
+      }));
+
+      await importFresh();
+      await mediaJobQueue.initMediaJobQueue();
+
+      expect(mediaJobQueue.getJob(runningId)).toMatchObject({ status: 'failed', error: 'interrupted by restart' });
+      expect(mediaJobQueue.getJob(traversalId)).toMatchObject({ status: 'failed', error: 'interrupted by restart' });
+      await waitFor(() => !existsSync(interruptedMask));
+      expect(existsSync(outsideFile)).toBe(true);
+      expect(existsSync(queuedMask)).toBe(true);
+    });
+  });
 });

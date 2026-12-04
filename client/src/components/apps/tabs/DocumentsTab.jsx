@@ -26,6 +26,8 @@ export default function DocumentsTab({ appId, repoPath }) {
   // reload-safe (client/src/AGENTS.md). A search param rather than a route
   // segment because a document path is itself multi-segment (`docs/a/b.md`).
   const [searchParams, setSearchParams] = useSearchParams();
+  const setSearchParamsRef = useRef(setSearchParams);
+  setSearchParamsRef.current = setSearchParams;
   const selectedDoc = searchParams.get('doc');
   const selectedDocRef = useRef(selectedDoc);
   selectedDocRef.current = selectedDoc;
@@ -38,6 +40,9 @@ export default function DocumentsTab({ appId, repoPath }) {
   const [docReloadNonce, setDocReloadNonce] = useState(0);
   // The document being created — never in the URL, since it doesn't exist yet.
   const [creating, setCreating] = useState(null);
+  const creatingRef = useRef(creating);
+  creatingRef.current = creating;
+  const fetchGenRef = useRef(0);
   const [editing, setEditing] = useState(false);
   const [editContent, setEditContent] = useState('');
   const [saving, setSaving] = useState(false);
@@ -55,12 +60,12 @@ export default function DocumentsTab({ appId, repoPath }) {
   const selectDoc = useCallback((filename) => {
     setCreating(null);
     setEditing(false);
-    setSearchParams(prev => {
+    setSearchParamsRef.current(prev => {
       const next = new URLSearchParams(prev);
       next.set('doc', filename);
       return next;
     }, { replace: true });
-  }, [setSearchParams]);
+  }, []);
 
   // Load whatever the URL points at, so a deep link, a sidebar click, and the
   // browser Back button all take the same path.
@@ -71,6 +76,7 @@ export default function DocumentsTab({ appId, repoPath }) {
     setCreating(null);
     if (!selectedDoc) {
       setDocContent(null);
+      setLoadingDoc(false);
       return undefined;
     }
     let cancelled = false;
@@ -86,8 +92,10 @@ export default function DocumentsTab({ appId, repoPath }) {
   }, [appId, selectedDoc, docReloadNonce]);
 
   const fetchDocuments = useCallback(async () => {
+    const gen = ++fetchGenRef.current;
     setLoading(true);
     const data = await getAppDocuments(appId, { silent: true }).catch(() => null);
+    if (gen !== fetchGenRef.current) return;
     setLoading(false);
 
     // A failed refresh keeps the list already on screen rather than blanking it.
@@ -105,7 +113,7 @@ export default function DocumentsTab({ appId, repoPath }) {
 
     // Auto-select the first root document, falling back to the docs/ tree
     const firstExisting = (data.documents || []).find(d => d.exists)?.filename || (data.docs || [])[0];
-    if (firstExisting && !selectedDocRef.current) {
+    if (firstExisting && !selectedDocRef.current && !creatingRef.current) {
       selectDoc(firstExisting);
     }
   }, [appId, selectDoc]);
@@ -174,6 +182,7 @@ export default function DocumentsTab({ appId, repoPath }) {
 
   useEffect(() => {
     fetchDocuments();
+    return () => { fetchGenRef.current += 1; };
   }, [fetchDocuments]);
 
   // docs/ entries grouped by their containing directory, preserving the sorted
@@ -206,7 +215,7 @@ export default function DocumentsTab({ appId, repoPath }) {
     <div className="max-w-5xl space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="text-lg font-semibold text-white">Documents</h3>
+          <h2 className="text-lg font-semibold text-white">Documents</h2>
           <p className="text-sm text-gray-500">
             Markdown from {repoPath ? repoPath.split('/').pop() : 'repo'}
             {docs.length > 0 && <span className="ml-2">· {docs.length} in docs/</span>}
@@ -222,8 +231,8 @@ export default function DocumentsTab({ appId, repoPath }) {
       </div>
 
       {listFailed && (
-        <div className="bg-port-card border border-port-error/40 rounded-lg p-3 flex items-center gap-2 text-sm text-port-error">
-          <AlertTriangle size={16} />
+        <div role="alert" className="bg-port-card border border-port-error/40 rounded-lg p-3 flex items-center gap-2 text-sm text-port-error">
+          <AlertTriangle size={16} aria-hidden="true" />
           <span>
             Could not load the document list{documents.length > 0 ? ' — showing the last known list' : ''}.
           </span>
@@ -328,6 +337,8 @@ export default function DocumentsTab({ appId, repoPath }) {
               <div className="space-y-3">
                 {pendingPick && (
                   <InlineConfirmRow
+                    autoFocus
+                    aria-label={`Confirm discarding unsaved changes to ${activeDoc}`}
                     question={`Discard your unsaved changes to ${activeDoc}?`}
                     confirmText="Discard"
                     cancelText="Keep editing"
@@ -386,7 +397,7 @@ export default function DocumentsTab({ appId, repoPath }) {
                   : <p className="text-gray-500 text-sm italic">This document is empty.</p>}
               </div>
             ) : selectedDoc ? (
-              <div className="flex items-center gap-3 text-sm text-gray-400">
+              <div role="alert" className="flex items-center gap-3 text-sm text-gray-400">
                 <p>Failed to load document</p>
                 <button
                   onClick={() => setDocReloadNonce(value => value + 1)}

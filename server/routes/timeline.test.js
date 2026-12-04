@@ -60,6 +60,17 @@ vi.mock('../services/browserHistoryImport.js', () => ({
   })),
 }));
 
+vi.mock('../services/youtubeImport.js', () => ({
+  importYoutubeHistory: vi.fn(async (file, opts) => ({
+    dryRun: Boolean(opts?.dryRun),
+    parsed: 3,
+    mapped: 2,
+    recorded: opts?.dryRun ? 0 : 2,
+    skipped: opts?.dryRun ? 0 : 1,
+    summary: { watches: 2, uniqueVideos: 2, from: null, to: null, topChannels: [] },
+  })),
+}));
+
 vi.mock('../services/gmailMboxImport.js', () => ({
   importGmailMbox: vi.fn(async (opts) => ({
     dryRun: Boolean(opts?.dryRun),
@@ -598,6 +609,42 @@ describe('timeline erase routes (#12987)', () => {
       const erased = await request(app).delete(`/api/timeline/events?${new URLSearchParams({ source })}`);
       expect(erased.status).toBe(200);
       expect(humanActivity.eraseEvents).toHaveBeenLastCalledWith({ source });
+    }
+  });
+});
+
+describe('timeline Cache-Control headers (#21375)', () => {
+  let app;
+  beforeEach(() => { app = makeApp(); vi.clearAllMocks(); });
+
+  it.each([
+    ['GET /day', () => request(app).get('/api/timeline/day')],
+    ['GET /search', () => request(app).get('/api/timeline/search?q=query')],
+    ['GET /sources', () => request(app).get('/api/timeline/sources')],
+    ['DELETE /events', () => request(app).delete('/api/timeline/events?source=location')],
+    ['POST /import/gmail (preview)', () => request(app).post('/api/timeline/import/gmail').send({ path: '/data/all.mbox', preview: true })],
+    ['POST /import/gmail (commit)', () => request(app).post('/api/timeline/import/gmail').send({ path: '/data/all.mbox', preview: false })],
+  ])('%s returns Cache-Control: private, no-store', async (_label, send) => {
+    const res = await send();
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('private, no-store');
+  });
+
+  it.each([
+    ['spotify', 'history.json', 'application/json', '[]'],
+    ['takeout-location', '2021_MARCH.json', 'application/json', '{}'],
+    ['discord', 'package.zip', 'application/zip', 'PK...'],
+    ['whatsapp', 'chat.txt', 'text/plain', '[2024-01-15, 6:30:45 PM] Alice: hi\n'],
+    ['browser', 'History.json', 'application/json', '{"Browser History":[]}'],
+    ['youtube', 'watch-history.json', 'application/json', '[]'],
+  ])('POST /import/%s returns Cache-Control: private, no-store on preview and commit', async (importer, filename, contentType, content) => {
+    for (const preview of ['true', 'false']) {
+      const { boundary, body } = multipart({ preview }, { filename, contentType, content });
+      const res = await request(app).post(`/api/timeline/import/${importer}`)
+        .set('content-type', `multipart/form-data; boundary=${boundary}`)
+        .send(body);
+      expect(res.status).toBe(200);
+      expect(res.headers['cache-control']).toBe('private, no-store');
     }
   });
 });
