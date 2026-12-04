@@ -189,7 +189,7 @@ export default function JobsTab() {
               dataInputCatalog={dataInputCatalog}
               onToggle={toggle}
               onTrigger={trigger}
-              triggering={triggering === job.id}
+              triggering={triggering.has(job.id)}
               onDelete={remove}
               onUpdate={fetchJobs}
             />

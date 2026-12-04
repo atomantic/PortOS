@@ -97,7 +97,8 @@ export function validateJobForm(form, { providers, activeProviderId, providerRes
   }
   // The API schema deliberately accepts a half-filled configuration form (a job is routinely saved before
   // it is aimed), so "required" is only real if the form that collects the values enforces it.
-  const missing = missingRequiredJobFormFields(form.formFields, form.formValues);
+  // Only agent jobs expose the configuration form, so a shell job cannot be blocked by a stale agent field.
+  const missing = agent ? missingRequiredJobFormFields(form.formFields, form.formValues) : [];
   if (missing.length) return `Fill in ${missing.map(field => field.label || field.key).join(', ')}`;
   return null;
 }

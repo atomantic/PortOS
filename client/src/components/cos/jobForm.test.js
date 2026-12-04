@@ -46,3 +46,10 @@ describe('jobFormPayload', () => {
     expect(payload).toMatchObject({ appId: 'app-1', type: 'agent', command: null });
   });
 });
+
+describe('validateJobForm shell jobs', () => {
+  it('ignores a stale required agent field once the job is a shell job', () => {
+    const form = valid({ type: 'shell', command: 'ls', formFields: [{ key: 't', label: 'T', required: true }], formValues: {} });
+    expect(validateJobForm(form, ctx)).toBeNull();
+  });
+});

@@ -95,6 +95,7 @@ export default function CustomTasksSection({ appId, appName, providerCatalog, ac
       {showCreate && (
         <div className="bg-port-card border border-port-accent/50 rounded-lg p-4 max-w-4xl">
           <JobEditForm
+            key={appId}
             mode="create"
             showTaskMetadata
             initialValues={appTaskDefaults(appId)}
@@ -139,7 +140,7 @@ export default function CustomTasksSection({ appId, appName, providerCatalog, ac
               fixedAppId={appId}
               fixedType="agent"
               showTaskMetadata
-              triggering={triggering === job.id}
+              triggering={triggering.has(job.id)}
             />
           ))}
         </div>

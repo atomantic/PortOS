@@ -5,13 +5,14 @@
  * `onStats({ total, enabled })` receives the count deltas a surface keeps in a header; `refresh` re-reads the list.
  */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import toast from '../ui/Toast';
 import { toggleCosJob, triggerCosJob, deleteCosJob } from '../../services/apiAgents.js';
 
 export function useJobActions({ jobs, setJobs, refresh, onStats, noun = 'Job' }) {
-  // The job whose trigger is in flight, so its card can disable Run now.
-  const [triggering, setTriggering] = useState(null);
+  // Ids whose trigger is in flight, so each card can disable Run now. The ref drops a repeat before state catches up.
+  const [triggering, setTriggering] = useState(() => new Set());
+  const inFlight = useRef(new Set());
 
   const toggle = async (jobId) => {
     const result = await toggleCosJob(jobId, { silent: true }).catch(err => {
@@ -28,8 +29,10 @@ export function useJobActions({ jobs, setJobs, refresh, onStats, noun = 'Job' })
 
   // `runOptions` carries the card's ad-hoc run configuration; the values apply to this run only.
   const trigger = async (jobId, runOptions) => {
+    if (inFlight.current.has(jobId)) return;
+    inFlight.current.add(jobId);
     const toastId = toast.loading('Triggering job...');
-    setTriggering(jobId);
+    setTriggering(new Set(inFlight.current));
     try {
       const result = await triggerCosJob(jobId, { ...runOptions, silent: true });
       const message = result.type === 'shell' || result.type === 'script'
@@ -43,8 +46,9 @@ export function useJobActions({ jobs, setJobs, refresh, onStats, noun = 'Job' })
       if (!err.toasted) toast.error(err.message);
       if (err.code === 'JOB_EXECUTION_FAILED') refresh();
     } finally {
-      // Another job may have been triggered while this one was in flight.
-      setTriggering(prev => (prev === jobId ? null : prev));
+      // Clear only this job's entry; others may still be in flight.
+      inFlight.current.delete(jobId);
+      setTriggering(new Set(inFlight.current));
     }
   };
 

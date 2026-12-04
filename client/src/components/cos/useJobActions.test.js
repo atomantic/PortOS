@@ -38,7 +38,20 @@ describe('useJobActions', () => {
     await act(() => result.current.trigger('j1', {}));
     expect(toast.error).toHaveBeenCalledWith('boom 500');
     expect(refresh).toHaveBeenCalled();
-    expect(result.current.triggering).toBeNull();
+    expect(result.current.triggering.size).toBe(0);
+  });
+
+  it('drops a repeat trigger for a job whose request is still pending', async () => {
+    let finish;
+    triggerCosJob.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const { result } = setup();
+    let first;
+    act(() => { first = result.current.trigger('j1', {}); });
+    await act(() => result.current.trigger('j1', {}));
+    expect(triggerCosJob).toHaveBeenCalledTimes(1);
+    expect(result.current.triggering.has('j1')).toBe(true);
+    await act(async () => { finish({ started: true }); await first; });
+    expect(result.current.triggering.has('j1')).toBe(false);
   });
 
   it('delete removes the row and counts it out', async () => {

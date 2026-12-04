@@ -151,13 +151,14 @@ export default function JobEditForm({
           </select>
         )}
         {showCategory && (
-          <input
-            type="text"
-            aria-label="Category"
-            value={editData.category}
-            onChange={e => setEditData(d => ({ ...d, category: e.target.value }))}
-            className="w-full sm:w-40 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm"
-          />
+          <FormField label="Category" className="min-w-0 flex-1 sm:flex-none" labelClassName="block text-xs text-gray-400 mb-1">
+            <input
+              type="text"
+              value={editData.category}
+              onChange={e => setEditData(d => ({ ...d, category: e.target.value }))}
+              className="w-full sm:w-40 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm"
+            />
+          </FormField>
         )}
       </div>
       <ScheduleFields data={editData} timezone={timezone} onChange={(key, val) => setEditData(d => ({ ...d, [key]: val }))} />
