@@ -18,7 +18,7 @@ describe('voice client config projection', () => {
       vad: { endOfSpeechMs: 800, minUtteranceMs: 300 },
       stt: { engine: 'whisper', language: 'en' },
       llm: { provider: 'ollama', model: 'example-model:7b', fastPath: { enabled: true }, personality: { name: 'Example' } },
-      tts: { engine: 'qwen3-tts', voice: 'example-voice', rate: 1.1 },
+      tts: { engine: 'qwen3-tts', voice: 'example-voice', rate: 1.1, qwen3: { voice: 'example-voice' } },
     });
   });
 

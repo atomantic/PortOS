@@ -25,7 +25,13 @@ export const projectVoiceClientConfig = (config) => {
       fastPath: llm?.fastPath || null,
       personality: llm?.usePersonality === false ? null : (llm?.personality || null),
     },
-    tts: { engine, voice: ttsKey ? tts?.[ttsKey]?.voice : undefined, rate: tts?.rate },
+    // The engine-keyed voice is the shape the bootstrap carried before `voice`
+    // was resolved here; a tab still running that client reads it.
+    // TODO(remove with the flat event fields below).
+    tts: {
+      engine, voice: ttsKey ? tts?.[ttsKey]?.voice : undefined, rate: tts?.rate,
+      ...(ttsKey && { [ttsKey]: { voice: tts?.[ttsKey]?.voice } }),
+    },
   };
 };
 

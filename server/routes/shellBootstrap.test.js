@@ -73,7 +73,7 @@ it('gates the private snapshot and projects only the fields needed to boot the s
       vad: {},
       stt: { engine: 'whisper' },
       llm: { provider: 'ollama', model: 'example-model:7b', fastPath: null, personality: null },
-      tts: { engine: 'qwen3-tts', voice: 'example-voice', rate: 1 },
+      tts: { engine: 'qwen3-tts', voice: 'example-voice', rate: 1, qwen3: { voice: 'example-voice' } },
     },
     maintenance: { state: 'normal', blockerCount: 0 },
     passwordRisk: { enabled: true, revision: 'protected' },
