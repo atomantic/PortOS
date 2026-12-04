@@ -3,6 +3,7 @@
 import { musicVideoMediaMode } from '../../../lib/musicVideo/musicVideoMediaPolicy.js';
 import {
   alignmentBasisMatches,
+  anchorShotsToSungLyrics,
   carryProductionApprovals,
   nameShots,
   productionAlignmentBasis,
@@ -352,23 +353,9 @@ export async function settleLyricTiming(projectId, run) {
   await record('approve', notes);
 }
 
-/** Anchor every storyboard shot to the lyric lines it overlaps (the "Review lyric anchors" chore). */
+/** Anchor every storyboard shot to the lyric lines sung over its scene (the "Review lyric anchors" chore). */
 export async function anchorStoryboardLyrics(projectId) {
-  await mutateProjectRecord(projectId, (current) => {
-    const draft = current.productionReview?.draft;
-    if (!draft?.storyboard?.length || draft.storyboardSource === 'document') return { project: current };
-    const cues = (current.lyricCues || []).filter((c) => cueText(c));
-    let changed = false;
-    const storyboard = draft.storyboard.map((shot) => {
-      const scene = current.scenes?.find((s) => s.sceneId === shot.sceneId);
-      if (!scene) return shot;
-      const ids = cues.filter((c) => c.startSec < scene.endSec && c.endSec > scene.startSec).map((c) => c.id);
-      if (ids.length === (shot.lyricCueIds || []).length && ids.every((id) => shot.lyricCueIds.includes(id))) return shot;
-      changed = true;
-      return { ...shot, lyricCueIds: ids };
-    });
-    return { project: changed ? { ...current, productionReview: { ...current.productionReview, draft: { ...draft, storyboard } } } : current };
-  });
+  await mutateProjectRecord(projectId, (current) => ({ project: anchorShotsToSungLyrics(current) }));
 }
 
 const STORYBOARD_FIELDS = ['action', 'staging', 'camera', 'transition'];
