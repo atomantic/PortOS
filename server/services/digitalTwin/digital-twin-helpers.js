@@ -1,10 +1,29 @@
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { existsSync } from 'fs';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
+import { isLoopbackEndpoint } from '../../lib/localEndpoint.js';
+import { hasLocalRuntimeMarker } from '../../lib/aiToolkit/internal/localRuntimeMarkers.js';
+import { isOllamaBackedProvider } from '../../lib/aiToolkit/internal/ollamaBacked.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
 import { clearTombstone, tombstoneTimestamp, supersedingTimestamp } from '../../lib/tombstones.js';
 
 export const DIGITAL_TWIN_DIR = PATHS.digitalTwin;
+export const REMOTE_TEST_CONCURRENCY = 4;
+
+/**
+ * Concurrency cap for running independent Digital Twin test items against
+ * `provider`: single-flight (1) for local inference endpoints/runtimes so we
+ * do not queue-thrash a local server, and bounded parallelism (default 4, or a
+ * caller-supplied lower cap such as 2 under multi-provider runs) for remote
+ * providers.
+ */
+export function resolveTestConcurrency(provider, maxConcurrency = REMOTE_TEST_CONCURRENCY) {
+  if (isLoopbackEndpoint(provider?.endpoint) || isOllamaBackedProvider(provider) || hasLocalRuntimeMarker(provider)) {
+    return 1;
+  }
+  const requested = Number(maxConcurrency ?? REMOTE_TEST_CONCURRENCY);
+  return Number.isFinite(requested) ? Math.max(1, Math.floor(requested)) : REMOTE_TEST_CONCURRENCY;
+}
 
 export function generateId() {
   return uuidv4();

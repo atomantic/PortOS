@@ -289,6 +289,8 @@ describe('Digital Twin Routes', () => {
       expect(res.status).toBe(200);
       expect(res.body).toHaveLength(2);
       expect(io.emit.mock.calls[0][1].requestId).toBeUndefined();
+      expect(digitalTwinService.runTests).toHaveBeenCalledWith('p1', 'fast', undefined, undefined, { concurrency: 2 });
+      expect(digitalTwinService.runTests).toHaveBeenCalledWith('p2', 'slow', undefined, undefined, { concurrency: 2 });
     });
 
     it('400s on an over-long requestId', async () => {
