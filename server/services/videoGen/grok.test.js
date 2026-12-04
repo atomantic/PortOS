@@ -93,6 +93,11 @@ vi.mock('../../lib/ffmpeg.js', async () => {
 const { recordGrokVideoUsage } = vi.hoisted(() => ({ recordGrokVideoUsage: vi.fn(async () => {}) }));
 vi.mock('../grokMediaUsage.js', () => ({ recordGrokVideoUsage }));
 
+// The CLI probe is mocked: tests choose the tool catalog and never depend on a local grok binary.
+const catalogProbe = vi.hoisted(() => ({ detect: vi.fn() }));
+vi.mock('../imageGen/grokCatalog.js', async (importOriginal) => ({ ...await importOriginal(), detectGrokCatalog: catalogProbe.detect }));
+const { GROK_CATALOGS } = await import('../imageGen/grokCatalog.js');
+
 const grok = await import('./grok.js');
 const { videoGenEvents } = await import('./events.js');
 const { loadHistory } = await import('./history.js');
@@ -129,6 +134,7 @@ const MP4_BYTES = Buffer.concat([
 
 beforeEach(async () => {
   spawnCalls.length = 0;
+  catalogProbe.detect.mockReset().mockResolvedValue(GROK_CATALOGS.legacy);
   videoGenEvents.removeAllListeners();
   grok._internals.setHarvestTimeoutForTests(10);
   await rm(TEST_ROOT, { recursive: true, force: true }).catch(() => {});
@@ -143,6 +149,39 @@ afterEach(async () => {
   vi.useRealTimers();
   grok._internals.setHarvestTimeoutForTests();
   await rm(TEST_ROOT, { recursive: true, force: true }).catch(() => {});
+});
+
+describe('videoGen/grok — unified CLI tool catalog (#21493)', () => {
+  beforeEach(() => { catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.unified); });
+
+  it('builds the storyboard first frame with GenerateImage reference_image_paths, never image_edit', async () => {
+    const panel = join(TEST_ROOT, 'panel.png');
+    const cast = join(TEST_ROOT, 'cast.png');
+    await writeFile(panel, 'synthetic storyboard');
+    await writeFile(cast, 'synthetic cast');
+    await grok.generateVideo({ prompt: 'she laces her skates', guidanceImagePath: panel, referenceImagePaths: [cast] });
+    const prompt = promptOf();
+    expect(prompt).toContain('GenerateImage tool to generate one photographic first frame');
+    expect(prompt).toContain('`reference_image_paths` array');
+    expect(prompt).not.toContain('image_edit');
+    expect(prompt).not.toContain('image_gen');
+    await closeChild();
+  });
+
+  it('generates the text-mode base image with GenerateImage and maps unsupported ratios', async () => {
+    await grok.generateVideo({ prompt: 'a fox running', aspectRatio: '3:2' });
+    const prompt = promptOf();
+    expect(prompt).toContain('GenerateImage tool to generate one base image');
+    expect(prompt).toContain('aspect_ratio "4:3"');
+    expect(prompt).not.toMatch(/"(3:2|2:3)"/);
+    await closeChild();
+  });
+
+  it('fails fast without spawning when the CLI version cannot be identified', async () => {
+    catalogProbe.detect.mockRejectedValue(Object.assign(new Error('Could not identify the Grok CLI version'), { code: 'GROK_CLI_UNIDENTIFIED' }));
+    await expect(grok.generateVideo({ prompt: 'a fox running' })).rejects.toMatchObject({ code: 'GROK_CLI_UNIDENTIFIED' });
+    expect(spawnCalls).toHaveLength(0);
+  });
 });
 
 describe('videoGen/grok — generateVideo', () => {
@@ -225,7 +264,7 @@ describe('videoGen/grok — generateVideo', () => {
   });
 
   it('sends a layout-only start frame as the first image so its people can take the cast likeness', () => {
-    const { fullPrompt: prompt } = grok.grokVideoSentPrompt({ prompt: 'she rides', sourceImagePath: SOURCE_FRAME, duration: 6,
+    const { fullPrompt: prompt } = grok.grokVideoSentPrompt({ catalog: GROK_CATALOGS.legacy, prompt: 'she rides', sourceImagePath: SOURCE_FRAME, duration: 6,
       startFrameLayout: true,
       castReferences: [{ path: '/abs/rider.png', label: 'Rider — sheet' }, { path: '/abs/bike.png', label: 'Bike', role: 'prop' }] });
     expect(prompt).toContain('Do not set first_frame.');
@@ -237,7 +276,7 @@ describe('videoGen/grok — generateVideo', () => {
   });
 
   it('describes a selected prop as a prop rather than a person', () => {
-    const { fullPrompt: prompt } = grok.grokVideoSentPrompt({ prompt: 'she rides', sourceImagePath: SOURCE_FRAME, duration: 6,
+    const { fullPrompt: prompt } = grok.grokVideoSentPrompt({ catalog: GROK_CATALOGS.legacy, prompt: 'she rides', sourceImagePath: SOURCE_FRAME, duration: 6,
       castReferences: [{ path: '/abs/rider.png', label: 'Rider' }, { path: '/abs/bike.png', label: 'Bike', role: 'prop' }] });
     expect(prompt).toContain('<IMAGE_1> shows how Rider looks; <IMAGE_2> is the prop reference for Bike.');
     expect(prompt).toContain('Use each reference only for its named subject');

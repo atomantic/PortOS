@@ -5,7 +5,9 @@ import { getSettings } from '../settings.js';
 import { falVideoSentPrompt } from './fal.js';
 import { grokVideoSentPrompt } from './grok.js';
 import { previewVideoPrompt } from './promptPreview.js';
+import { detectGrokCatalog, GROK_CATALOGS } from '../imageGen/grokCatalog.js';
 
+vi.mock('../imageGen/grokCatalog.js', async (importOriginal) => ({ ...(await importOriginal()), detectGrokCatalog: vi.fn() }));
 vi.mock('../settings.js', () => ({ getSettings: vi.fn() }));
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => ({
   ...(await importOriginal()), resolveGalleryImage: vi.fn(),
@@ -25,6 +27,7 @@ beforeEach(() => {
     videoGen: { fal: { apiKey: 'example-key' } },
   });
   resolveGalleryImage.mockReturnValue(null);
+  detectGrokCatalog.mockResolvedValue(GROK_CATALOGS.legacy);
 });
 
 describe('previewVideoPrompt', () => {
@@ -43,7 +46,7 @@ describe('previewVideoPrompt', () => {
       previewUploads: ['sourceImage', 'referenceImage1'], referenceLabel1: 'the figure - profile',
     });
     const { record } = grokVideoSentPrompt({
-      prompt, negativePrompt, promptAdditions: [style], duration: 6, aspectRatio: '16:9', width: 720, height: 1280,
+      catalog: GROK_CATALOGS.legacy, prompt, negativePrompt, promptAdditions: [style], duration: 6, aspectRatio: '16:9', width: 720, height: 1280,
       sourceImagePath: '/example/staged-first.png', castReferences: [{ path: '/example/staged-ref.png', label: 'the figure - profile' }],
     });
     expect(result).toEqual({ backend: 'grok', ...record });
@@ -54,11 +57,18 @@ describe('previewVideoPrompt', () => {
   it('previews missing Grok gallery assets as storyboard guidance with render-equivalent roles', async () => {
     const result = await previewVideoPrompt({ backend: 'grok', prompt, ...guidance });
     const { record } = grokVideoSentPrompt({
-      prompt, aspectRatio: '16:9', guidanceImagePath: '/example/panel.png', referenceImagePaths: ['/example/cast.png', '/example/set.png'],
+      catalog: GROK_CATALOGS.legacy, prompt, aspectRatio: '16:9', guidanceImagePath: '/example/panel.png', referenceImagePaths: ['/example/cast.png', '/example/set.png'],
     });
     expect(result).toEqual({ backend: 'grok', ...record });
     expect(result.promptAdditions).toContainEqual(expect.objectContaining({ id: 'storyboard-guidance' }));
     expect(result.sentPrompt).toContain('image_edit');
+  });
+
+  it('previews the unified CLI catalog the render would use (#21493)', async () => {
+    detectGrokCatalog.mockResolvedValue(GROK_CATALOGS.unified);
+    const result = await previewVideoPrompt({ backend: 'grok', prompt, ...guidance });
+    expect(result.sentPrompt).toContain('GenerateImage');
+    expect(result.sentPrompt).not.toContain('image_edit');
   });
 
   it('uses the default fal guidance model and passes the panel and reference count to the render builder', async () => {

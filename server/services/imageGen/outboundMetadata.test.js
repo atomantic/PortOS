@@ -44,6 +44,11 @@ vi.mock('../../lib/childProcess.js', async (importOriginal) => {
 });
 
 const googleImage = await import('./google.js');
+// The CLI probe is mocked: the test never depends on a local grok binary.
+vi.mock('./grokCatalog.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, detectGrokCatalog: vi.fn(async () => actual.GROK_CATALOGS.legacy) };
+});
 const grokImage = await import('./grok.js');
 const agyImage = await import('./agy.js');
 const codexImage = await import('./codex.js');

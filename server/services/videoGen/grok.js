@@ -4,7 +4,7 @@
  * Grok has no text-to-video tool: its `image_to_video` animates a source
  * image (durations 6/10/15 s). So the flow, following grok's bundled
  * `game-animation-frames` skill, is image-first — one headless agent turn
- * that (1) generates a base image with `image_gen` when the caller didn't
+ * that (1) generates a base image with the catalog's image tool when the caller didn't
  * supply one, then (2) animates it with `image_to_video`, saving the MP4 to
  * a directed scratch path PortOS harvests. When the caller supplies a
  * source image (i2v from the gallery or an upload), step 1 is skipped and
@@ -38,7 +38,8 @@ import { videoGenEvents } from './events.js';
 import { discardUnpublishedVideo, finalizeGeneratedVideo, emitCloudRenderStatus, CLOUD_RENDER_PHASE } from './generateVideoHelpers.js';
 import { mutateVideoHistory } from './history.js';
 import { cliPromptImageName, stageCliPromptImages } from '../imageGen/inputImages.js';
-import { noImageReason, deriveAspectRatio, GROK_ASPECT_RATIOS } from '../imageGen/grok.js';
+import { noImageReason, deriveAspectRatio, configuredAspectRatio } from '../imageGen/grok.js';
+import { detectGrokCatalog } from '../imageGen/grokCatalog.js';
 import { grokVideoBillableUnits, grokVideoResolution, resolveGrokDuration } from '../../lib/grokVideoClip.js';
 import { isLowResVideo } from '../../lib/videoResolution.js';
 import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
@@ -127,9 +128,10 @@ const isMp4Header = (buf) =>
 // organizes output, not host authority; HTTP generation is operator-gated.
 //
 // A storyboard-guided render (`guidanceImagePath`) never animates the panel:
-// image_edit builds a photographic first frame from the panel (layout only) and
-// the references (the look), saved as first-frame.png, which image_to_video then
-// animates. grok's image_gen takes no image, so the panel routes to image_edit.
+// the catalog's edit tool (image_edit, or the unified CLI's GenerateImage) builds a
+// photographic first frame from the panel (layout only) and the references (the look),
+// saved as first-frame.png, which image_to_video then animates. Legacy image_gen takes
+// no image, so the panel routes to image_edit there (#21493).
 //
 // A source frame with `castReferences` (a Music Video shot's character sheets)
 // goes to reference_to_video instead: the frame is pinned as `first_frame` and
@@ -139,7 +141,7 @@ const isMp4Header = (buf) =>
 // clip takes its place and blocking but may replace its people with the cast.
 function buildGrokVideoPrompt({
   prompt, negativePrompt, aspectRatio, duration, resolution = null, sourceImagePath,
-  guidanceImagePath = null, referenceImagePaths = [], castReferences = [], startFrameLayout = false,
+  guidanceImagePath = null, referenceImagePaths = [], castReferences = [], startFrameLayout = false, catalog,
 }) {
   const avoid = negativePrompt?.trim() ? `\nAvoid: ${negativePrompt.trim()}` : '';
   const ratio = aspectRatio ? `\nUse aspect_ratio "${aspectRatio}" for the ${guidanceImagePath ? 'first frame' : 'base image'}.` : '';
@@ -147,8 +149,8 @@ function buildGrokVideoPrompt({
   if (guidanceImagePath) {
     const images = [guidanceImagePath, ...referenceImagePaths];
     steps = [
-      `First, use your built-in image_edit tool to generate one photographic first frame and save it as ${FIRST_FRAME_NAME}.`,
-      `Pass these ${images.length === 1 ? 'image' : `${images.length} images`} to the tool's \`image\` array, in this order: ${images.join(', ')}`,
+      `First, use your built-in ${catalog.editTool} tool to generate one photographic first frame and save it as ${FIRST_FRAME_NAME}.`,
+      `Pass these ${images.length === 1 ? 'image' : `${images.length} images`} to the tool's \`${catalog.referenceParam}\` array, in this order: ${images.join(', ')}`,
       storyboardGuidanceText({ guidance: guidanceImagePath, references: referenceImagePaths }),
       `Shot prompt: ${prompt.trim()}${avoid}${ratio}`,
       `Then use your built-in image_to_video tool to animate ${FIRST_FRAME_NAME} (never the storyboard panel) for ${duration} seconds, using the shot prompt as the motion description.`,
@@ -174,7 +176,7 @@ function buildGrokVideoPrompt({
   } else if (sourceImagePath) {
     steps = `Use your built-in image_to_video tool to animate the source image at ${sourceImagePath} for ${duration} seconds.\nMotion/direction prompt: ${prompt.trim()}${avoid}`;
   } else {
-    steps = `First, use your built-in image_gen tool to generate one base image for this prompt and save it as base.png:\n${prompt.trim()}${avoid}${ratio}\nThen use your built-in image_to_video tool to animate base.png for ${duration} seconds, using the same prompt as the motion description.`;
+    steps = `First, use your built-in ${catalog.generateTool} tool to generate one base image for this prompt and save it as base.png:\n${prompt.trim()}${avoid}${ratio}\nThen use your built-in image_to_video tool to animate base.png for ${duration} seconds, using the same prompt as the motion description.`;
   }
   // The tool defaults to 480p unless asked, so name the resolution the request needs (#14491).
   const tool = sourceImagePath && castReferences.length && !guidanceImagePath ? 'reference_to_video' : 'image_to_video';
@@ -225,11 +227,10 @@ function grokVideoImagePaths({ sourceImagePath, guidanceImagePath, referenceImag
  */
 export function grokVideoSentPrompt({
   prompt = '', negativePrompt, aspectRatio, width, height, duration, sourceImagePath = null, promptAdditions = [],
-  guidanceImagePath = null, referenceImagePaths = [], castReferences = [], startFrameLayout = false,
+  guidanceImagePath = null, referenceImagePaths = [], castReferences = [], startFrameLayout = false, catalog,
 }) {
   const effectiveDuration = resolveGrokDuration(duration);
-  const configured = GROK_ASPECT_RATIOS.includes(aspectRatio) ? aspectRatio : null;
-  const effectiveRatio = deriveAspectRatio(width, height) || configured;
+  const effectiveRatio = deriveAspectRatio(width, height, catalog) || configuredAspectRatio(aspectRatio, catalog);
   const resolution = grokVideoResolution(width, height);
   const [firstImage, ...references] = grokVideoImagePaths({
     sourceImagePath, guidanceImagePath, referenceImagePaths, castReferences,
@@ -240,7 +241,7 @@ export function grokVideoSentPrompt({
   } : {};
   const buildWith = (text) => buildGrokVideoPrompt({
     prompt: text, negativePrompt, aspectRatio: effectiveRatio, duration: effectiveDuration, resolution,
-    ...guidanceInputs, ...sourceInputs, startFrameLayout,
+    ...guidanceInputs, ...sourceInputs, startFrameLayout, catalog,
   });
   const fullPrompt = buildWith(prompt);
   const guidance = guidanceImagePath
@@ -265,6 +266,8 @@ async function generateVideoPrepared({
   guidanceImagePath = null, referenceImagePaths = [],
   castReferences = [], startFrameLayout = false,
 }) {
+  // Fail fast, before any scratch dir or agent turn, when the CLI's tool catalog is unknown.
+  const catalog = await detectGrokCatalog({ bin: grokPath });
   await ensureDir(PATHS.videos);
 
   // Wall-clock render timing (#5878). finalizeGeneratedVideo reads this off the
@@ -297,7 +300,7 @@ async function generateVideoPrepared({
 
   const { fullPrompt, effectiveRatio, effectiveDuration, resolution, record: sentRecord } = grokVideoSentPrompt({
     prompt, negativePrompt, aspectRatio, width, height, duration, sourceImagePath, promptAdditions,
-    guidanceImagePath, referenceImagePaths, castReferences, startFrameLayout,
+    guidanceImagePath, referenceImagePaths, castReferences, startFrameLayout, catalog,
   });
 
   const bin = grokPath || DEFAULT_BIN;
@@ -553,7 +556,7 @@ function noVideoReason(stdoutTail = '') {
   return reason
     .replace('Grok returned no image', 'Grok returned no video')
     .replace('Grok did not produce an image at the directed path', 'Grok did not produce a video at the directed path')
-    .replace('the image_gen tool may be unavailable', 'the image_to_video tool may be unavailable');
+    .replace('the image tool may be unavailable', 'the image_to_video tool may be unavailable');
 }
 
 const finalizeJobFailure = createJobFailureFinalizer({

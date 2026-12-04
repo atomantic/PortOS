@@ -17,6 +17,7 @@ import { RUNWAY_FORM_REFERENCE_LABEL } from '../../lib/runwayVideoModels.js';
 import { hostedReferenceInputsError, referenceImageUploadsError, resolveRequestedVideoBackend } from './prepareParams.js';
 import { VIDEO_GEN_LOCAL_ONLY_FIELD_NAMES, PREVIEW_UPLOAD_FIELDS, videoReferenceImageSlots } from './requestFields.js';
 import { grokVideoSentPrompt } from './grok.js';
+import { detectGrokCatalog } from '../imageGen/grokCatalog.js';
 import { musicVideoFrameGenSize } from '../../lib/musicVideo/musicVideoAspect.js';
 import { resolveStoryboardGuidanceInputs, storyboardGuidanceRequestError } from './storyboardGuidance.js';
 import { falVideoSentPrompt } from './fal.js';
@@ -116,7 +117,8 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
     // The size submission gives an unsized shot (prepareParams), so the preview names the same resolution.
     const grokSize = body.width == null && body.height == null && shotProject
       ? musicVideoFrameGenSize(shotProject) : { width: body.width, height: body.height };
-    return { backend, ...grokVideoSentPrompt({ startFrameLayout,
+    const catalog = await detectGrokCatalog({ bin: settings.imageGen?.grok?.grokPath });
+    return { backend, ...grokVideoSentPrompt({ startFrameLayout, catalog,
       prompt, negativePrompt: body.negativePrompt,
       aspectRatio: settings.imageGen?.grok?.aspectRatio, ...grokSize,
       duration: body.grokDuration, sourceImagePath, promptAdditions, castReferences, ...guidance,

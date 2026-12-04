@@ -2,8 +2,9 @@
  * Image Gen — xAI Grok Build CLI provider.
  *
  * Routes image generation through the user's locally-installed `grok` CLI
- * (Grok Build). Grok ships built-in media tools — `image_gen` (text → image)
- * and `image_edit` (source image + instruction → image) — guided by its
+ * (Grok Build). Grok ships built-in media tools — the unified CLI's
+ * `GenerateImage` (reference images via `reference_image_paths`) or the older
+ * `image_gen` + `image_edit` pair, see `grokCatalog.js` — guided by its
  * bundled `imagine` skill, and runs them against the user's logged-in Grok
  * session. No XAI_API_KEY required.
  *
@@ -39,8 +40,9 @@ import { buildNoImageReason } from './noImageReason.js';
 import { noFabricationClause } from './fabricationGuard.js';
 import { ensureGrokHeadlessArgs, prepareGrokPromptFile } from '../../lib/grok.js';
 import {
-  IMAGE_GEN_MODE, describeFidelity, grokImageTool, nearestAspectRatio, visualReferenceRole,
+  IMAGE_GEN_MODE, describeFidelity, nearestAspectRatio, visualReferenceRole,
 } from './modes.js';
+import { detectGrokCatalog, grokImageToolFor } from './grokCatalog.js';
 import { GROK_ASPECT_RATIOS } from '../../lib/imageGenCapabilities.js';
 import { cliPromptImageNames, resolveInputImages, stageCliPromptImages } from './inputImages.js';
 import { CLI_IMAGE_INPUT_PROVENANCE } from '../../lib/imageInputProvenance.js';
@@ -72,10 +74,19 @@ let harvestTimeoutMs = DEFAULT_HARVEST_TIMEOUT_MS;
 // so `videoGen/grok.js` and the render paths keep importing it from here.
 export { GROK_ASPECT_RATIOS };
 
-// Map a width/height pair to the closest supported grok aspect ratio, or null
-// when dimensions are absent/invalid (the tool then uses its own default).
+// Map a width/height pair to the closest aspect ratio the CLI's catalog accepts,
+// or null when dimensions are absent/invalid (the tool then uses its own default).
 // The mapping itself is shared with agy — see nearestAspectRatio in modes.js.
-export const deriveAspectRatio = (width, height) => nearestAspectRatio(width, height, GROK_ASPECT_RATIOS);
+export const deriveAspectRatio = (width, height, catalog) => nearestAspectRatio(width, height, catalog.aspectRatios);
+
+// A saved default ratio (Settings offers the superset) the catalog's tool rejects maps to the
+// nearest one it accepts; anything unknown is dropped so a hand-edited settings.json can't inject text.
+export function configuredAspectRatio(aspectRatio, catalog) {
+  if (!GROK_ASPECT_RATIOS.includes(aspectRatio)) return null;
+  if (catalog.aspectRatios.includes(aspectRatio)) return aspectRatio;
+  const [w, h] = aspectRatio.split(':');
+  return nearestAspectRatio(w, h, catalog.aspectRatios);
+}
 
 const runner = createCliImageJobRunner({
   mode: IMAGE_GEN_MODE.GROK, provider: 'Grok', logName: 'grok', defaultBin: DEFAULT_BIN, timeoutMs: GROK_TIMEOUT_MS,
@@ -94,46 +105,47 @@ export async function checkConnection({ grokPath } = {}) {
 // we can when the directed output file never landed — surfacing the model's
 // own words (content declines, tool-failure notes) instead of a fixed guess.
 const GROK_NO_IMAGE_HINT =
-  'Grok returned no image — the image_gen tool may be unavailable on your Grok plan, or the model declined. Check the Enable Grok Imagegen toggle in Media Gen Settings → Grok CLI.';
+  'Grok returned no image — the image tool may be unavailable on your Grok plan, or the model declined. Check the Enable Grok Imagegen toggle in Media Gen Settings → Grok CLI.';
 export const noImageReason = (stdoutTail = '') => buildNoImageReason(stdoutTail, {
   hint: GROK_NO_IMAGE_HINT,
   describe: (said) => `Grok did not produce an image at the directed path. Grok said: "${said}"`,
 });
 
-// Build the single-turn agent prompt that triggers image_gen (or image_edit
-// whenever the render carries any input image) and directs the output to a
-// PortOS-chosen path. Grok is a general coding agent, so the prompt is explicit
-// about the tool, the save path, and staying out of everything else.
+// Build the single-turn agent prompt that triggers the catalog's image tool and
+// directs the output to a PortOS-chosen path. Grok is a general coding agent, so
+// the prompt is explicit about the tool, the save path, and staying out of
+// everything else.
 //
-// grok's `image_gen` has NO image parameter at all, so reference images route
-// to `image_edit` too — its `image` parameter is an ARRAY of references (probed
-// 2026-08-09: "Reference image(s) to condition the edit on"), which is exactly
-// how PortOS's reference slots are fed. The init image, when present, leads the
-// array and is the one the fidelity phrase describes.
+// Any input image routes to the catalog's edit tool: legacy `image_gen` has NO
+// image parameter, so references go to `image_edit`'s `image` ARRAY; the unified
+// `GenerateImage` takes them in `reference_image_paths` (#21493). Either way the
+// init image, when present, leads the array and is the one the fidelity phrase
+// describes.
 export function buildGrokPrompt({
   prompt, negativePrompt, aspectRatio,
-  inputImages, initImageStrength,
+  inputImages, initImageStrength, catalog,
 }) {
   const { initPath: initImagePath, referencePaths: referenceImagePaths } = cliPromptImageNames(inputImages);
   const refCount = referenceImagePaths.length;
   const refList = referenceImagePaths.join(', ');
   const refNoun = refCount === 1 ? 'this reference image' : `these ${refCount} reference images`;
   const inOrder = refCount > 1 ? ', in this order,' : '';
-  const toolName = grokImageTool(Boolean(initImagePath || refCount));
+  const toolName = grokImageToolFor(catalog, Boolean(initImagePath || refCount));
+  const param = catalog.referenceParam;
 
   // One clause per line, assembled in the order grok reads them: what to call,
   // what to pass it, then what to draw.
   const lines = [];
   if (initImagePath) {
-    lines.push(`Use your built-in image_edit tool to transform the source image at ${initImagePath} — ${describeFidelity(initImageStrength)}. Pass that source image FIRST in the tool's \`image\` array.`);
+    lines.push(`Use your built-in ${toolName} tool to transform the source image at ${initImagePath} — ${describeFidelity(initImageStrength)}. Pass that source image FIRST in the tool's \`${param}\` array.`);
     if (refCount) {
-      lines.push(`Also pass ${refNoun} to the tool's \`image\` array after it${inOrder} as ${visualReferenceRole(refCount)}: ${refList}`);
+      lines.push(`Also pass ${refNoun} to the tool's \`${param}\` array after it${inOrder} as ${visualReferenceRole(refCount)}: ${refList}`);
     }
   } else if (refCount) {
-    lines.push(`Use your built-in image_edit tool to generate exactly one image conditioned on ${refNoun}.`);
-    lines.push(`Pass ${refCount === 1 ? 'it' : 'them'} to the tool's \`image\` array${inOrder} as ${visualReferenceRole(refCount)}: ${refList}`);
+    lines.push(`Use your built-in ${toolName} tool to generate exactly one image conditioned on ${refNoun}.`);
+    lines.push(`Pass ${refCount === 1 ? 'it' : 'them'} to the tool's \`${param}\` array${inOrder} as ${visualReferenceRole(refCount)}: ${refList}`);
   } else {
-    lines.push('Use your built-in image_gen tool to generate exactly one image.');
+    lines.push(`Use your built-in ${toolName} tool to generate exactly one image.`);
   }
   // An edit reads as an instruction ON the source image; everything else is a
   // description OF the image to make.
@@ -150,17 +162,15 @@ export function buildGrokPrompt({
  * The exact message grok receives and the record of what PortOS added to the
  * user's prompt (#11317). Shared by the render and the compose preview.
  */
-export function grokSentPrompt({ prompt = '', negativePrompt, width, height, aspectRatio, inputImages, initImageStrength, promptAdditions = [] }) {
+export function grokSentPrompt({ prompt = '', negativePrompt, width, height, aspectRatio, inputImages, initImageStrength, promptAdditions = [], catalog }) {
   // Caller dimensions win (mapped to the closest supported ratio); the saved
   // per-provider default applies when no dimensions were sent; otherwise the
   // tool's own default. Validate the saved value against the known ratios so
   // a hand-edited settings.json can't inject arbitrary prompt text.
-  const derived = deriveAspectRatio(width, height);
-  const configured = GROK_ASPECT_RATIOS.includes(aspectRatio) ? aspectRatio : null;
-  const effectiveRatio = derived || configured;
+  const effectiveRatio = deriveAspectRatio(width, height, catalog) || configuredAspectRatio(aspectRatio, catalog);
 
   const buildWith = (text) => buildGrokPrompt({
-    prompt: text, negativePrompt, aspectRatio: effectiveRatio, inputImages, initImageStrength,
+    prompt: text, negativePrompt, aspectRatio: effectiveRatio, inputImages, initImageStrength, catalog,
   });
   const fullPrompt = buildWith(prompt);
   return {
@@ -187,6 +197,8 @@ async function generateImagePrepared({
   // The ingestion instant `renderTimingFields` measures from — the queue calls
   // generateImage the moment it picks this job up. See lib/renderTiming.js.
   const renderStartedAtMs = Date.now();
+  // Fail fast, before any scratch dir or agent turn, when the CLI's tool catalog is unknown.
+  const catalog = await detectGrokCatalog({ bin: grokPath });
   await ensureDir(PATHS.images);
 
   // Re-anchors every path to the allowed input roots (so no caller can point
@@ -224,7 +236,7 @@ async function generateImagePrepared({
   }
 
   const { fullPrompt, effectiveRatio, record: sentRecord } = grokSentPrompt({
-    prompt, negativePrompt, width, height, aspectRatio, inputImages, initImageStrength, promptAdditions,
+    prompt, negativePrompt, width, height, aspectRatio, inputImages, initImageStrength, promptAdditions, catalog,
   });
 
   // No model arg — grok's image tools run on xAI's fixed image backend and
@@ -254,7 +266,7 @@ async function generateImagePrepared({
         cleanup: () => cleanup({ throwOnError: true }),
         stdin: useStdin ? fullPrompt : undefined,
         discover: ({ stdoutTail }) => runner.discoverStagedImage({
-          stagingPath, harvestTimeoutMs, scratchDir, toolName: grokImageTool(inputImages.paths.length > 0),
+          stagingPath, harvestTimeoutMs, scratchDir, toolName: grokImageToolFor(catalog, inputImages.paths.length > 0),
           noImageReason, stdoutTail,
         }),
       };
@@ -280,6 +292,7 @@ async function generateImagePrepared({
 export const _internals = {
   harvestStagedImage,
   deriveAspectRatio,
+  configuredAspectRatio,
   buildGrokPrompt,
   setHarvestTimeoutForTests: (timeoutMs = DEFAULT_HARVEST_TIMEOUT_MS) => {
     harvestTimeoutMs = Number.isFinite(timeoutMs) && timeoutMs > 0

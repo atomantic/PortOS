@@ -103,6 +103,17 @@ describe('Grok media recovery', () => {
     expect(imagineEventsFromGrokSession({ chatText: anonymous, sessionId: 'chat', day: '2026-10-01' })).toHaveLength(2);
   });
 
+  it('bills the unified GenerateImage tool with its reference_image_paths as input images (#21493)', () => {
+    const chatText = JSON.stringify({ tool_calls: [
+      { name: 'GenerateImage', arguments: { reference_image_paths: ['a.png', 'b.png'] } },
+      { name: 'GenerateImage' },
+    ] });
+    expect(imagineEventsFromGrokSession({ chatText, sessionId: 'unified', day: '2026-10-01' })).toEqual([
+      expect.objectContaining({ images: 1, inputImages: 2 }),
+      expect.objectContaining({ images: 1, inputImages: 0 }),
+    ]);
+  });
+
   it.each([null, '', '  ', 0, -1, 'invalid'])('uses estimated requested duration without positive delivery evidence (%s)', deliveredSec => {
     expect(videoHistoryUsageEvents({
       id: 'clip', modelId: 'grok', mode: 'image', duration: 10, deliveredSec, createdAt: '2026-10-03T00:00:00.000Z',

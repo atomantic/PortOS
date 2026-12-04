@@ -86,6 +86,11 @@ vi.mock('../../lib/maintenanceAdmission.js', async importOriginal => ({
 const { recordGrokImageUsage } = vi.hoisted(() => ({ recordGrokImageUsage: vi.fn(async () => {}) }));
 vi.mock('../grokMediaUsage.js', () => ({ recordGrokImageUsage }));
 
+// The CLI probe is mocked: tests choose the tool catalog and never depend on a local grok binary.
+const catalogProbe = vi.hoisted(() => ({ detect: vi.fn() }));
+vi.mock('./grokCatalog.js', async (importOriginal) => ({ ...await importOriginal(), detectGrokCatalog: catalogProbe.detect }));
+const { GROK_CATALOGS } = await import('./grokCatalog.js');
+
 const grok = await import('./grok.js');
 const { imageGenEvents } = await import('../imageGenEvents.js');
 const { spawn } = await import('../../lib/childProcess.js');
@@ -108,6 +113,7 @@ const closeChild = async (i = 0, code = 1) => {
 
 beforeEach(async () => {
   spawnCalls.length = 0;
+  catalogProbe.detect.mockReset().mockResolvedValue(GROK_CATALOGS.legacy);
   imageGenEvents.removeAllListeners();
   grok._internals.setHarvestTimeoutForTests(10);
   await rm(TEST_ROOT, { recursive: true, force: true }).catch(() => {});
@@ -137,17 +143,17 @@ describe('grok provider — deriveAspectRatio', () => {
   });
 
   it('maps common dimension pairs to the closest supported ratio', () => {
-    expect(grok.deriveAspectRatio(1024, 1024)).toBe('1:1');
-    expect(grok.deriveAspectRatio(1920, 1080)).toBe('16:9');
-    expect(grok.deriveAspectRatio(1080, 1920)).toBe('9:16');
-    expect(grok.deriveAspectRatio(1024, 1536)).toBe('2:3');
-    expect(grok.deriveAspectRatio(1536, 1024)).toBe('3:2');
+    expect(grok.deriveAspectRatio(1024, 1024, GROK_CATALOGS.legacy)).toBe('1:1');
+    expect(grok.deriveAspectRatio(1920, 1080, GROK_CATALOGS.legacy)).toBe('16:9');
+    expect(grok.deriveAspectRatio(1080, 1920, GROK_CATALOGS.legacy)).toBe('9:16');
+    expect(grok.deriveAspectRatio(1024, 1536, GROK_CATALOGS.legacy)).toBe('2:3');
+    expect(grok.deriveAspectRatio(1536, 1024, GROK_CATALOGS.legacy)).toBe('3:2');
   });
 
   it('returns null for absent or invalid dimensions', () => {
-    expect(grok.deriveAspectRatio(undefined, undefined)).toBe(null);
-    expect(grok.deriveAspectRatio(0, 512)).toBe(null);
-    expect(grok.deriveAspectRatio('nope', 512)).toBe(null);
+    expect(grok.deriveAspectRatio(undefined, undefined, GROK_CATALOGS.legacy)).toBe(null);
+    expect(grok.deriveAspectRatio(0, 512, GROK_CATALOGS.legacy)).toBe(null);
+    expect(grok.deriveAspectRatio('nope', 512, GROK_CATALOGS.legacy)).toBe(null);
   });
 });
 
@@ -293,6 +299,71 @@ describe('grok provider — generateImage', () => {
     expect(spawnCalls.length).toBe(2);
     await closeChild(0);
     await closeChild(1);
+  });
+});
+
+describe('grok provider — unified CLI tool catalog (#21493)', () => {
+  beforeEach(() => { catalogProbe.detect.mockResolvedValue(GROK_CATALOGS.unified); });
+
+  it('sends reference images through GenerateImage reference_image_paths, never image_edit', async () => {
+    await mkdir(FAKE_IMAGES_DIR, { recursive: true });
+    await writeFile(join(FAKE_IMAGES_DIR, 'ref-a.png'), 'fake');
+    await writeFile(join(FAKE_IMAGES_DIR, 'ref-b.png'), 'fake');
+    await grok.generateImage({ prompt: 'a fox', referenceImagePaths: ['ref-a.png', 'ref-b.png'] });
+    const prompt = promptOf();
+    expect(prompt).toContain('GenerateImage');
+    expect(prompt).toContain('`reference_image_paths` array');
+    expect(prompt).toContain('input-1.png, input-2.png');
+    expect(prompt).not.toContain('image_edit');
+    expect(prompt).not.toContain('`image` array');
+    await closeChild();
+  });
+
+  it('keeps the init image first with its fidelity phrase', async () => {
+    await mkdir(FAKE_IMAGES_DIR, { recursive: true });
+    await writeFile(join(FAKE_IMAGES_DIR, 'proof.png'), 'fake');
+    await writeFile(join(FAKE_IMAGES_DIR, 'ref-a.png'), 'fake');
+    await grok.generateImage({ prompt: 'cover art', initImagePath: 'proof.png', initImageStrength: 0.2, referenceImagePaths: ['ref-a.png'] });
+    const prompt = promptOf();
+    expect(prompt).toMatch(/GenerateImage tool to transform the source image at input-1\.png.*preserve composition/is);
+    expect(prompt).toMatch(/FIRST in the tool's `reference_image_paths` array/);
+    expect(prompt).toMatch(/after it.*input-2\.png/s);
+    expect(prompt).not.toContain('image_edit');
+    await closeChild();
+  });
+
+  it('names GenerateImage for text-to-image too', async () => {
+    await grok.generateImage({ prompt: 'a fox' });
+    const prompt = promptOf();
+    expect(prompt).toContain('GenerateImage');
+    expect(prompt).not.toContain('image_gen');
+    expect(prompt).not.toContain('image_edit');
+    await closeChild();
+  });
+
+  it('never requests 3:2 or 2:3: dimensions and saved defaults map to the nearest supported ratio', async () => {
+    await grok.generateImage({ prompt: 'a fox', width: 1536, height: 1024 });
+    expect(promptOf(0)).toContain('aspect_ratio "4:3"');
+    await grok.generateImage({ prompt: 'a fox', width: 1024, height: 1536 });
+    expect(promptOf(1)).toContain('aspect_ratio "3:4"');
+    await grok.generateImage({ prompt: 'a fox', aspectRatio: '3:2' });
+    expect(promptOf(2)).toContain('aspect_ratio "4:3"');
+    await grok.generateImage({ prompt: 'a fox', aspectRatio: '2:3' });
+    expect(promptOf(3)).toContain('aspect_ratio "3:4"');
+    for (let i = 0; i < 4; i += 1) expect(promptOf(i)).not.toMatch(/"(3:2|2:3)"/);
+    for (let i = 0; i < 4; i += 1) await closeChild(i);
+  });
+
+  it('fails fast without spawning when the CLI version cannot be identified', async () => {
+    catalogProbe.detect.mockRejectedValue(Object.assign(new Error('Could not identify the Grok CLI version'), { code: 'GROK_CLI_UNIDENTIFIED' }));
+    await expect(grok.generateImage({ prompt: 'a fox' })).rejects.toMatchObject({ code: 'GROK_CLI_UNIDENTIFIED' });
+    expect(spawnCalls).toHaveLength(0);
+  });
+
+  it('probes the configured binary', async () => {
+    await grok.generateImage({ prompt: 'a fox', grokPath: '/opt/custom/grok' });
+    expect(catalogProbe.detect).toHaveBeenCalledWith({ bin: '/opt/custom/grok' });
+    await closeChild();
   });
 });
 
