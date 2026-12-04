@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const config = vi.hoisted(() => ({ value: { autoApproveInvestigations: true } }));
-vi.mock('./cos/cosState.js', () => ({ getConfig: vi.fn(async () => config.value) }));
+const agentsState = vi.hoisted(() => ({ value: { trusted: true, agents: {} } }));
+vi.mock('./cos/cosState.js', () => ({
+  getConfig: vi.fn(async () => config.value),
+  readAgentsStateForSafetyCheck: vi.fn(async () => agentsState.value),
+}));
 const producer = vi.hoisted(() => ({
   tasks: [],
   fileInvestigationTask: vi.fn(async () => ({ task: { id: 'task-inv' }, approvalRequired: false, loopReason: null })),
@@ -26,6 +30,7 @@ describe('failure-park investigation', () => {
     vi.clearAllMocks();
     config.value = { autoApproveInvestigations: true };
     producer.tasks = [];
+    agentsState.value = { trusted: true, agents: {} };
   });
 
   it('files an investigation bound to the exact park when auto-approve is on', async () => {
@@ -58,9 +63,32 @@ describe('failure-park investigation', () => {
     metadata: { isInvestigation: true, scheduleFailurePark: { taskType: 'pr-watcher', appId: 'app-1', parkedAt }, ...overrides },
   });
 
-  it('unparks only the park it was filed for once the investigation completes', async () => {
+  const run = (id, completedAt, taskOutcome, success = true) =>
+    ({ [id]: { id, taskId: 'task-inv', status: 'completed', completedAt, result: { success, taskOutcome } } });
+
+  it('unparks only the park it was filed for once the investigation delivers a fix', async () => {
+    agentsState.value.agents = {
+      ...run('agent-1', '2026-01-02T00:00:00.000Z', { status: 'blocked', reason: 'fixture' }, false),
+      ...run('agent-2', '2026-01-03T00:00:00.000Z', { status: 'completed', reason: 'fixture' }),
+    };
     expect(await unparkAfterFailureParkInvestigation(investigation())).toBe(true);
     expect(clearTaskTypeFailurePark).toHaveBeenCalledExactlyOnceWith('pr-watcher', 'app-1', { expectedParkedAt: parkedAt });
+  });
+
+  it.each([
+    ['a diagnosis without a change', run('agent-1', '2026-01-02T00:00:00.000Z', { status: 'no-action-needed', reason: 'fixture' })],
+    ['a blocked finding', run('agent-1', '2026-01-02T00:00:00.000Z', { status: 'blocked', reason: 'fixture' }, false)],
+    ['ticked complete by hand with no run', {}],
+  ])('keeps the park when the investigation completed with %s', async (_label, agents) => {
+    agentsState.value.agents = agents;
+    expect(await unparkAfterFailureParkInvestigation(investigation())).toBe(false);
+    expect(clearTaskTypeFailurePark).not.toHaveBeenCalled();
+  });
+
+  it('keeps the park when the agent records cannot be trusted', async () => {
+    agentsState.value = { trusted: false, agents: run('agent-1', '2026-01-02T00:00:00.000Z', { status: 'completed', reason: 'fixture' }) };
+    expect(await unparkAfterFailureParkInvestigation(investigation())).toBe(false);
+    expect(clearTaskTypeFailurePark).not.toHaveBeenCalled();
   });
 
   it.each([

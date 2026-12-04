@@ -4,9 +4,12 @@
  * repeated failure, and unpark that exact park once the investigation completes
  * so the schedule resumes on the fix.
  *
- * The park itself stays the brake. Completion releases only the park the
- * investigation was filed for; a re-park after that files a same-fingerprint
- * investigation, which the shared approval policy holds for the user.
+ * The park itself stays the brake. Only a verified repair releases it: the
+ * investigation's own run must report a delivered change (`taskOutcome.status`
+ * `completed`). A diagnosis, a no-change result or a hand-ticked task leaves the
+ * park and its notification for the user's Unpark. A release covers only the
+ * park the investigation was filed for; a re-park after that files a
+ * same-fingerprint investigation, which the shared approval policy holds.
  */
 
 import { emitLog } from './cos/cosEvents.js';
@@ -39,10 +42,10 @@ function describePark(taskType, appId, record) {
 The \`${taskType}\` scheduled task (${scope}) failed ${record.consecutiveFailures} times in a row and auto-parked at ${record.failureParkedAt} (last error category: ${category}). It will not run again until it is unparked.
 
 ## What to do
-No approval needed — this investigation runs unattended. Read this task type's recent agent runs and their recorded outcomes to find why they kept failing. Fix a demonstrated code defect with a regression test through the normal PR gate. If the cause is configuration, external state or transient, say so in your summary and do not invent a code change. Do NOT unpark the task by hand.
+No approval needed — this investigation runs unattended. Read this task type's recent agent runs and their recorded outcomes to find why they kept failing. Fix a demonstrated code defect with a regression test through the normal PR gate. If the cause is configuration, external state or transient, finish without a change and say in your summary what the user must do. Do NOT unpark the task by hand.
 
 ## What unblocks
-Completing this investigation unparks \`${taskType}\` (${appId || 'global'}) so it resumes on its schedule. If it parks again for the same cause, the next investigation waits for the user.`;
+A delivered fix unparks \`${taskType}\` (${appId || 'global'}) so it resumes on its schedule. A finding without a change leaves it parked for the user. If it parks again for the same cause, the next investigation waits for the user.`;
 }
 
 /**
@@ -83,14 +86,32 @@ export async function fileFailureParkInvestigation(taskType, appId, record) {
 }
 
 /**
+ * Did the investigation's latest completed run deliver a verified change? A
+ * no-change or blocked outcome is a diagnosis, not a repair. Pure.
+ */
+export function investigationDeliveredFix(task, agents) {
+  const runs = Object.values(agents || {}).filter(agent => agent?.taskId === task?.id && agent.status === 'completed');
+  const latest = runs.sort((a, b) => String(a.completedAt || '').localeCompare(String(b.completedAt || ''))).at(-1);
+  return latest?.result?.success === true && latest.result.taskOutcome?.status === 'completed';
+}
+
+/**
  * Unpark the scheduled task a just-completed failure-park investigation was
- * filed for. Releases only that park: a newer park is left alone. Never throws.
+ * filed for, when its run delivered a fix. Releases only that park: a newer
+ * park is left alone. Never throws.
  */
 export async function unparkAfterFailureParkInvestigation(task) {
   try {
     const park = failureParkOf(task);
     if (!park || task.status !== 'completed' || !isInvestigationTask(task)
       || task.metadata?.resolution === 'auto-expired') return false;
+    const { readAgentsStateForSafetyCheck } = await import('./cos/cosState.js');
+    const state = await readAgentsStateForSafetyCheck().catch(() => null);
+    if (!state?.trusted || !investigationDeliveredFix(task, state.agents)) {
+      emitLog('info', `⏸️ Investigation ${task.id} completed without a delivered fix — ${park.taskType} stays parked for the user`,
+        { taskType: park.taskType, appId: park.appId, taskId: task.id }, '📅 TaskSchedule');
+      return false;
+    }
     const { clearTaskTypeFailurePark } = await import('./taskScheduleBackoff.js');
     const cleared = await clearTaskTypeFailurePark(park.taskType, park.appId, { expectedParkedAt: park.parkedAt });
     if (cleared) {
