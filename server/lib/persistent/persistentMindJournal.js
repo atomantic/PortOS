@@ -140,14 +140,14 @@ export const persistentMindJournalOperationsSchema = z.object({
     }).strict(),
     z.object({
       op: z.literal('supersede'),
-      targetId: z.string().trim().min(1),
+      targetId: z.string().trim(),
       kind: z.enum(PERSISTENT_MIND_JOURNAL_KINDS).optional(),
       statement,
       sourceSequences,
     }).strict(),
     z.object({
       op: z.literal('resolve'),
-      targetId: z.string().trim().min(1),
+      targetId: z.string().trim(),
       resolution: z.string().trim().optional(),
       sourceSequences,
     }).strict(),
