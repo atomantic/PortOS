@@ -365,8 +365,10 @@ describe('human-reviewed Music Video workflow', () => {
     await store.updateProject(project.id, { lyricCues: [{ id: 'line-a', text: 'Example', startSec: 1, endSec: 2, words: [{ w: 'Example', startSec: 1, endSec: 1, conf: 'interpolated' }] }] });
     await save(draft);
     expect((await approve('storyboard')).status).toBe(409);
+    // The instrumental exception waives the lyrics the song data holds, unaligned words included.
     await save({ ...draft, lyricsMode: 'instrumental' });
-    expect((await approve('storyboard')).status).toBe(409);
+    const waived = await read();
+    expect(waived.body.readiness.storyboard.problems).toEqual([]);
     await store.updateProject(project.id, { lyricCues: [] });
     await save({ ...draft, storyboard: draft.storyboard.map(s => ({ ...s, lyricCueIds: [] })) });
     expect((await approve('storyboard')).status).toBe(409);

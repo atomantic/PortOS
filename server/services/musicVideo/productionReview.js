@@ -409,7 +409,7 @@ const problemFields = items => {
  * else on the storyboard (change requests, the art and lyric-timing approvals, anchor and field
  * review) is approval state, which the director sees as advice and unattended runs still wait on.
  */
-const TECHNICAL_PROBLEM_CODES = new Set(['song-unanalyzed', 'lyrics-missing', 'instrumental-has-lyrics', 'word-timings', 'manifest-stale',
+const TECHNICAL_PROBLEM_CODES = new Set(['song-unanalyzed', 'lyrics-missing', 'word-timings', 'manifest-stale',
   'document-shot-ids', 'shot-unbound', 'stale-rows', 'shot-duplicate-scene', 'no-shots', 'coverage', 'shot-timing', 'anchor-word-untimed']);
 const feedbackProblems = (review, stage) => unresolvedFeedback(review, stage).map(f => problem('feedback', `Resolve ${stage} feedback for ${f.target}: ${f.text}`));
 
@@ -441,10 +441,11 @@ function artDirectionProblems(project, review, draft) {
   return problems;
 }
 
-// Lyric timing: an instrumental has no sung lines; a song with lyrics needs them imported, aligned
-// to the current master, and every line's words bounded inside the song.
+// Lyric timing: the instrumental exception is the director's choice to cut without lyrics, so it
+// waives the lyric requirement even when the song data holds words; a song with lyrics needs them
+// imported, aligned to the current master, and every line's words bounded inside the song.
 function lyricTimingProblems(review, draft, cues, duration, alignmentVerified) {
-  if (draft.lyricsMode === 'instrumental') return cues.length ? [problem('instrumental-has-lyrics', 'This song has lyrics. Remove the instrumental exception or correct the song data.')] : [];
+  if (draft.lyricsMode === 'instrumental') return [];
   const problems = [];
   if (!cues.length) problems.push(problem('lyrics-missing', 'Import lyrics and align them to the current vocal; missing lyrics are not an instrumental.'));
   if (draft.timingStatus !== 'verified' || !alignmentVerified) problems.push(problem('alignment-unverified', ALIGNMENT_UNVERIFIED_PROBLEM));
@@ -523,6 +524,7 @@ function wordAnchorProblem(shot, cues, documentShots) {
  * never a problem: the user may keep or pick any take.
  */
 function shotProblems(project, draft, scenes, { documentShots, cues, duration }) {
+  const instrumental = draft.lyricsMode === 'instrumental';
   const problems = [];
   const incompleteShots = [];
   const lyricAnchors = [];
@@ -537,7 +539,9 @@ function shotProblems(project, draft, scenes, { documentShots, cues, duration })
       problems.push(problem(timingMissing ? 'shot-timing' : 'shot-incomplete', `Complete timing, action, staging, camera and transition for ${scene.label || 'each shot'}.`, scene.sceneId));
       incompleteShots.push({ sceneId: scene.sceneId, missing });
     }
-    // A shot anchors every line sung over it, counted from the line's first sung word (lib/musicVideo/musicVideoLyricAnchors.js).
+    // An instrumental cut anchors no lyrics. Otherwise a shot anchors every line sung over it, counted
+    // from the line's first sung word (lib/musicVideo/musicVideoLyricAnchors.js).
+    if (instrumental) continue;
     const sung = cuesSungWithin(cues, scene.startSec, scene.endSec);
     if (sung.some(c => !shot?.lyricCueIds?.includes(c.id))
       || shot?.lyricCueIds?.some(id => !cues.some(c => c.id === id))) {
@@ -580,7 +584,8 @@ export function productionReadiness(project) {
   if (!artApproved) boardProblems.push(problem('art-unapproved', 'Review and approve the current art direction first.'));
   const duration = project.audioAnalysis?.durationSec;
   if (!(duration > 0)) boardProblems.push(problem('song-unanalyzed', 'Analyze the current master song.'));
-  const cues = (project.lyricCues || []).filter(c => text(c.text));
+  // An instrumental cut ignores any lyric lines the song data holds: no timing, anchors or word cuts to check.
+  const cues = draft.lyricsMode === 'instrumental' ? [] : (project.lyricCues || []).filter(c => text(c.text));
   boardProblems.push(...lyricTimingProblems(review, draft, cues, duration, alignmentVerified));
   const documentShots = draft.storyboardSource === 'document';
   // Each row left from a deleted shot, by its span and action, so the checklist can name it and remove them all.

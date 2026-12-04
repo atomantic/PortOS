@@ -115,7 +115,7 @@ function feedbackItem(project, stage, readiness, { optional = false } = {}) {
 const STORYBOARD_PROBLEM_GROUPS = [
   // A document storyboard needs a manifest from its current build; its message mentions timing, so it is matched first.
   { id: 'manifest', label: 'Document shot manifest', codes: ['manifest-stale'], action: { label: 'Import the shot manifest', anchor: 'mv-review-planning' } },
-  { id: 'lyrics', label: 'Lyrics', codes: ['lyrics-missing', 'instrumental-has-lyrics'], action: { label: 'Import lyrics', stage: 'setup', anchor: 'mv-lyrics-import' } },
+  { id: 'lyrics', label: 'Lyrics', codes: ['lyrics-missing'], action: { label: 'Import lyrics', stage: 'setup', anchor: 'mv-lyrics-import' } },
   // The per-shot count lines ("3 shots missing timing, …") mention timing too; they belong to Shot details.
   { id: 'timing', label: 'Lyric timing', codes: ['alignment-unverified', 'word-timings', 'song-unanalyzed', 'anchor-word-untimed'], action: { label: 'Verify timing', stage: 'setup', anchor: 'mv-lyric-timing' } },
   { id: 'coverage', label: 'Shot coverage', codes: ['coverage', 'no-shots'], action: { label: 'Open the treatment', stage: 'produce', anchor: 'mv-board-treatment' } },
