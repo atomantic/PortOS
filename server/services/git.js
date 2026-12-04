@@ -3,6 +3,7 @@
 export { resolveForgeForRepo, resolveForgeTokenEnv } from './forgeAuth.js';
 export { execGit, execGitSafe } from '../lib/execGit.js';
 export { parseStatus, extractAgentSummary } from '../lib/gitOutputParsers.js';
+export { isAncestorOfOriginDefault } from './git/branchEvidence.js';
 export {
   parseGitRemote,
   parseGitHubOwnerFromRemote,

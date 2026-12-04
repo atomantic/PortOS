@@ -22,7 +22,7 @@ export async function readPendingMergeBranches(app, { nudge = false, rereadApp =
   if (!app) return null;
   const prWatcher = await import('./prWatcher.js');
   const { readPendingMergePrs } = prWatcher;
-  if (!readPendingMergePrs(app).length) return undefined;
+  if (!readPendingMergePrs(app)?.length) return undefined;
   const nudged = nudge
     ? await prWatcher.nudgeLocalPendingMergePrs(app.id).catch(() => ({ ok: false, reason: 'pending-merge-nudge-unavailable' }))
     : { ok: true };
