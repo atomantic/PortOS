@@ -336,3 +336,96 @@ describe('Gemini web video lane', () => {
     expect((await loadHistory()).find((item) => item.id === 'job-8')).toBeUndefined();
   });
 });
+
+// The lane's observable contract: the SSE frames a subscriber sees and the
+// lifecycle events the queue settles on. Captured from the lane's own
+// pre-#21622 lifecycle; the hosted video runner must reproduce them exactly.
+describe('Gemini web video lane — frame sequence', () => {
+  const record = (jobId) => {
+    const frames = [];
+    const res = { writeHead: vi.fn(), write: (msg) => frames.push(JSON.parse(msg.slice(6))), end: vi.fn(), req: { on: vi.fn() } };
+    expect(gemini.attachSseClient(jobId, res)).toBe(true);
+    const events = [];
+    for (const name of ['status', 'progress', 'completed', 'failed']) {
+      videoGenEvents.on(name, (payload) => { if (payload.generationId === jobId) events.push(name === 'failed' ? `${name}:${payload.error}` : name); });
+    }
+    return { frames, events };
+  };
+  const strip = (frames) => frames.map(({ type, message, phase, error, code }) =>
+    Object.fromEntries(Object.entries({ type, message, phase, error, code }).filter(([, v]) => v !== undefined)));
+  const later = () => new Promise((resolve) => setImmediate(resolve));
+
+  it('success', async () => {
+    renderOnGeminiWeb.mockImplementation(async ({ outputPath, onPhase }) => {
+      await later();
+      for (const phase of ['open', 'attach', 'send', 'wait', 'fetch']) onPhase(phase);
+      await writeFile(outputPath, 'clip');
+      return { chatUrl: 'https://gemini.google.com/app/example' };
+    });
+    const done = finished('seq-success');
+    await gemini.generateVideo({ jobId: 'seq-success', prompt: 'x' });
+    const seen = record('seq-success');
+    await done;
+    expect(strip(seen.frames)).toEqual([
+      { type: 'status', message: 'Waiting for the PortOS Browser…', phase: 'submit' },
+      { type: 'status', message: 'Opening Gemini in the PortOS Browser…', phase: 'submit' },
+      { type: 'status', message: 'Uploading the media and references…', phase: 'submit' },
+      { type: 'status', message: 'Sending the prompt to Gemini…', phase: 'submit' },
+      { type: 'status', message: 'Gemini is rendering…', phase: 'render' },
+      { type: 'status', message: 'Downloading video…', phase: 'fetch' },
+      { type: 'complete' },
+    ]);
+    expect(seen.events).toEqual([
+      'progress', 'status', 'progress', 'status', 'progress', 'status', 'progress', 'status', 'progress', 'status', 'completed',
+    ]);
+  });
+
+  it('provider failure', async () => {
+    renderOnGeminiWeb.mockImplementation(async ({ onPhase }) => {
+      await later();
+      onPhase('open');
+      throw refused('Gemini did not render this clip: you reached your limit');
+    });
+    const done = finished('seq-failure');
+    await gemini.generateVideo({ jobId: 'seq-failure', prompt: 'x' });
+    const seen = record('seq-failure');
+    await done;
+    expect(strip(seen.frames)).toEqual([
+      { type: 'status', message: 'Waiting for the PortOS Browser…', phase: 'submit' },
+      { type: 'status', message: 'Opening Gemini in the PortOS Browser…', phase: 'submit' },
+      { type: 'error', error: 'Gemini did not render this clip: you reached your limit' },
+    ]);
+    expect(seen.events).toEqual(['progress', 'status', 'failed:Gemini did not render this clip: you reached your limit']);
+  });
+
+  it('refused input', async () => {
+    const done = finished('seq-refused');
+    await gemini.generateVideo({ jobId: 'seq-refused', prompt: 'x', sourceImagePath: join(TEST_ROOT, 'elsewhere.png') });
+    const seen = record('seq-refused');
+    await done;
+    // The refusal carries no error code on the wire.
+    expect(strip(seen.frames).at(-1)).toEqual(
+      { type: 'error', error: 'A start frame or reference for this render is unavailable or outside the allowed image roots: elsewhere.png' },
+    );
+    expect(renderOnGeminiWeb).not.toHaveBeenCalled();
+  });
+
+  it('cancel', async () => {
+    renderOnGeminiWeb.mockImplementation(({ onPhase, signal }) => new Promise((_, reject) => {
+      setImmediate(() => onPhase('open'));
+      signal.addEventListener('abort', () => reject(new Error('Canceled')));
+    }));
+    const done = finished('seq-cancel');
+    await gemini.generateVideo({ jobId: 'seq-cancel', prompt: 'x' });
+    const seen = record('seq-cancel');
+    await vi.waitFor(() => expect(seen.frames).toHaveLength(2));
+    expect(gemini.cancel('seq-cancel')).toBe(true);
+    await done;
+    expect(strip(seen.frames)).toEqual([
+      { type: 'status', message: 'Waiting for the PortOS Browser…', phase: 'submit' },
+      { type: 'status', message: 'Opening Gemini in the PortOS Browser…', phase: 'submit' },
+      { type: 'error', error: 'Canceled' },
+    ]);
+    expect(seen.events).toEqual(['progress', 'status', 'failed:Canceled']);
+  });
+});
