@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Bot } from '../icons';
 import toast from '../ui/Toast';
-import { getSettings, updateSettings } from '../../services/apiSystem.js';
+import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import {
   federatedMediaModelsForPeer,
   peerMediaProviderConfig,
@@ -147,8 +147,9 @@ export default function UnattendedRenderRouting({ peers, renderPanel = (panel) =
     const base = isRecord(fresh.federation) ? fresh.federation : {};
     const baseRouting = isRecord(base.mediaRouting) ? base.mediaRouting : routing;
     const nextRouting = { ...baseRouting, [kind]: route };
-    const outcome = await updateSettings(
-      { federation: { mediaRouting: nextRouting } },
+    const outcome = await patchSettingsSlice(
+      'federation',
+      { mediaRouting: nextRouting },
       { silent: true },
     ).then((merged) => ({ merged }), (error) => ({ error }));
     setSaving(false);

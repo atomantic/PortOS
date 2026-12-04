@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { getSettings, updateSettings } from '../../../services/apiSystem.js';
+import { getSettings, patchSettingsSlice } from '../../../services/apiSystem.js';
 
 export const BEEPER_DEFAULT_BASE_URL = 'http://127.0.0.1:23373';
 
@@ -110,7 +110,7 @@ export function useBeeperSettings() {
       sendReadReceipts: form.sendReadReceipts === true,
     };
     setSaving(true);
-    const settings = await updateSettings({ beeper: next }).catch(() => null);
+    const settings = await patchSettingsSlice('beeper', next).catch(() => null);
     setSaving(false);
     if (!settings) return false;
     setForm(next);

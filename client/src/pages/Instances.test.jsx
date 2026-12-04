@@ -11,6 +11,7 @@ import {
   syncPeer as apiSyncPeer,
   probePeer,
   updateSettings,
+  patchSettingsSlice,
 } from '../services/apiSystem.js';
 import { getBrainParityReports } from '../services/apiBrain.js';
 import { listPeerSubscriptions as apiListPeerSubscriptions } from '../services/apiPeerSync.js';
@@ -38,6 +39,7 @@ vi.mock('../services/apiSystem.js', () => ({
   getInstances: vi.fn(),
   getSettings: vi.fn().mockResolvedValue({}),
   updateSettings: vi.fn(),
+  patchSettingsSlice: vi.fn(),
   updateSelfInstance: vi.fn(),
   addPeer: vi.fn(),
   addTailcatPeer: vi.fn(),
@@ -753,10 +755,10 @@ describe('Instances page connection drawers', () => {
     fireEvent.click(screen.getByRole('button', { name: /render routing needs attention/ }));
     const select = screen.getByLabelText('Image');
     expect(select).toBeEnabled();
-    updateSettings.mockImplementation(async (patch) => patch);
+    patchSettingsSlice.mockImplementation(async (slice, partial) => ({ [slice]: partial }));
     getSettings.mockResolvedValue({ federation: { mediaRouting: { image: { peerId: peer.id, engine: 'comfy', modelId: 'old-model' } } } });
     fireEvent.change(select, { target: { value: '' } });
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({ federation: { mediaRouting: { image: null } } }, { silent: true }));
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('federation', { mediaRouting: { image: null } }, { silent: true }));
     fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
     expect(screen.queryByRole('button', { name: /render routing needs attention/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add your first peer' }));

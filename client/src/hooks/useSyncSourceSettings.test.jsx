@@ -2,11 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
 const getSettings = vi.fn();
-const updateSettings = vi.fn();
+const patchSettingsSlice = vi.fn();
 
 vi.mock('../services/apiSystem.js', () => ({
   getSettings: (...args) => getSettings(...args),
-  updateSettings: (...args) => updateSettings(...args),
+  patchSettingsSlice: (...args) => patchSettingsSlice(...args),
 }));
 
 import { useSyncSourceSettings } from './useSyncSourceSettings.js';
@@ -16,7 +16,7 @@ const options = { domain: 'signal', defaultInterval: 60, getStatus };
 
 beforeEach(() => {
   getSettings.mockReset();
-  updateSettings.mockReset();
+  patchSettingsSlice.mockReset();
   getStatus.mockReset();
 });
 
@@ -45,7 +45,7 @@ describe('useSyncSourceSettings', () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.loadError).toBe(true);
     await act(async () => expect(await result.current.save()).toBe(false));
-    expect(updateSettings).not.toHaveBeenCalled();
+    expect(patchSettingsSlice).not.toHaveBeenCalled();
 
     getSettings.mockResolvedValue({ signal: { enabled: true, intervalMinutes: 90 } });
     act(() => result.current.retry());
@@ -58,7 +58,7 @@ describe('useSyncSourceSettings', () => {
   it('clamps and persists the changed source settings', async () => {
     getSettings.mockResolvedValue({});
     getStatus.mockResolvedValue(null);
-    updateSettings.mockResolvedValue({ signal: { enabled: true, intervalMinutes: 1440 } });
+    patchSettingsSlice.mockResolvedValue({ signal: { enabled: true, intervalMinutes: 1440 } });
     const { result } = renderHook(() => useSyncSourceSettings(options));
 
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -70,7 +70,7 @@ describe('useSyncSourceSettings', () => {
 
     await act(async () => expect(await result.current.save()).toBe(true));
 
-    expect(updateSettings).toHaveBeenCalledWith({ signal: { enabled: true, intervalMinutes: 1440 } });
+    expect(patchSettingsSlice).toHaveBeenCalledWith('signal', { enabled: true, intervalMinutes: 1440 });
     expect(result.current.intervalMinutes).toBe(1440);
     expect(result.current.dirty).toBe(false);
   });
@@ -78,7 +78,7 @@ describe('useSyncSourceSettings', () => {
   it('keeps edits dirty when saving fails', async () => {
     getSettings.mockResolvedValue({});
     getStatus.mockResolvedValue(null);
-    updateSettings.mockRejectedValue(new Error('offline'));
+    patchSettingsSlice.mockRejectedValue(new Error('offline'));
     const { result } = renderHook(() => useSyncSourceSettings(options));
 
     await waitFor(() => expect(result.current.loading).toBe(false));

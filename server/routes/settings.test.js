@@ -510,7 +510,7 @@ describe('Settings routes — instance feature participation', () => {
 
     // false -> undefined (clearing explicit opt-out can re-enable auto-detection)
     vi.clearAllMocks();
-    res = await request(app).put('/api/settings').send({ instanceFeatures: {} });
+    res = await request(app).put('/api/settings').send({ instanceFeatures: { iterm: {} } });
     expect(res.status).toBe(200);
     expect(reconcileItermBridge).toHaveBeenCalledWith({ reason: 'feature-toggle' });
 
@@ -550,7 +550,7 @@ describe('Settings routes — instance feature participation', () => {
     // true -> undefined (clearing explicit opt-in falls back to defaultEnabled: false).
     store = { instanceFeatures: { 'docker-containment': { enabled: true } } };
     vi.clearAllMocks();
-    res = await request(app).put('/api/settings').send({ instanceFeatures: {} });
+    res = await request(app).put('/api/settings').send({ instanceFeatures: { 'docker-containment': {} } });
     expect(res.status).toBe(200);
     expect(reconcileDockerContainment).toHaveBeenCalledWith({ enabled: false, reason: 'feature-toggle' });
   });
@@ -1951,13 +1951,15 @@ describe('Settings routes — atomic partial saves (#11045)', () => {
     const app = buildApp();
     expect((await patch(app, 'music.chiptune', { providerId: 'example-provider', model: 'example-model' })).status).toBe(200);
     expect((await patch(app, 'music.designer', { describeTemplate: 'Example revised' })).status).toBe(200);
-    expect((await request(app).put('/api/settings').send({ timezone: 'America/Los_Angeles', loraTraining: { captionModel: 42, defaults: { steps: 1 }, futureKey: true } })).status).toBe(200);
+    expect((await request(app).put('/api/settings').send({ timezone: 'America/Los_Angeles' })).status).toBe(200);
+    // The retired slice has no validator, so a PUT can no longer rewrite it.
+    expect((await request(app).put('/api/settings').send({ loraTraining: { captionModel: 42 } })).status).toBe(400);
     expect(persisted()).toMatchObject({
       music: {
         designer: { describeTemplate: 'Example revised', lyricsTemplate: 'Example lyrics' },
         chiptune: { publishSubdir: 'game/assets/music', providerId: 'example-provider', model: 'example-model' },
       },
-      loraTraining: { captionModel: 42, defaults: { steps: 1 }, futureKey: true },
+      loraTraining: { displaySleep: false, segmentation: false, defaults: { steps: 1200 } },
     });
   });
 
@@ -2030,10 +2032,117 @@ describe('Settings routes — atomic partial saves (#11045)', () => {
     expect(persisted().imageGen).toEqual({ local: { pythonPath: '' } });
   });
 
-  it('keeps legacy PUT slice replacement semantics', async () => {
+  it('merges a PUT object slice one level into the stored slice', async () => {
+    fs.writeFileSync(settingsFile, JSON.stringify({ localLlm: { ollama: { disabled: true }, mtplx: { idleMinutes: 9, keepLoaded: true } } }));
+    actual.__resetSettingsCache();
     const response = await request(buildApp()).put('/api/settings').send({ localLlm: { mtplx: { idleMinutes: 5 } } });
     expect(response.status).toBe(200);
-    expect(persisted().localLlm).toEqual({ mtplx: { idleMinutes: 5 } });
+    // Sibling sub-slice kept; the carried sub-slice replaces its stored value (one level).
+    expect(persisted().localLlm).toEqual({ ollama: { disabled: true }, mtplx: { idleMinutes: 5 } });
+  });
+
+  // #21641: both write primitives merge an object slice one level, through one validator table.
+  const SLICE_MERGE_CASES = [
+    ['apiAccess', { voice: { exposed: true } }, { sdapi: { exposed: false } }],
+    ['autoUpdate', { enabled: true, minIntervalHours: 12 }, { enabled: false }],
+    ['autofixer', { autoPromote: false, verifyCommand: 'npm test' }, { autoPromote: true }],
+    ['backup', { destPath: '/example-backups', retentionCount: 3 }, { enabled: false }],
+    ['beeper', { enabled: true, intervalMinutes: 5 }, { enabled: false }],
+    ['calendarSync', { providerId: 'example-cli', model: 'example-model' }, { model: 'other-model' }],
+    ['embeddings', { provider: 'ollama', model: 'example-model' }, { model: 'other-model' }],
+    ['federation', { strictPullAuthorization: true, futureKey: 'kept' }, { strictPullAuthorization: false }],
+    ['imessage', { enabled: true, intervalMinutes: 10 }, { enabled: false }],
+    ['messages', { voiceMode: true, replyTemplate: 'Example template' }, { voiceMode: false }],
+    ['mortalloom', { enabled: true, path: '/example/store', lastImportAt: '2026-01-01T00:00:00.000Z' }, { enabled: false }],
+    ['signal', { enabled: true, intervalMinutes: 10 }, { enabled: false }],
+    ['spotify', { enabled: true, intervalMinutes: 10 }, { enabled: false }],
+    ['videoGen', { displaySleep: true, mode: 'auto' }, { displaySleep: false }],
+    ['voice', { stt: { endpoint: 'https://example.com/stt' }, tts: { rate: 1 } }, { tts: { rate: 2 } }],
+    ['youtube', { enabled: true, intervalMinutes: 10 }, { enabled: false }],
+  ];
+
+  it.each(SLICE_MERGE_CASES)('a PUT carrying one field of %s leaves its other stored fields intact', async (key, stored, sent) => {
+    fs.writeFileSync(settingsFile, JSON.stringify({ [key]: stored }));
+    actual.__resetSettingsCache();
+    const response = await request(buildApp()).put('/api/settings').send({ [key]: sent });
+    expect(response.status).toBe(200);
+    expect(persisted()[key]).toEqual({ ...stored, ...sent });
+  });
+
+  it('the merge cases cover a PUT slice from the validator table, and every table root is a known PUT key', async () => {
+    const { SETTINGS_SLICE_VALIDATORS, isKnownSettingsRoot } = await import('../lib/settingsSlices.js');
+    for (const [path] of SETTINGS_SLICE_VALIDATORS) expect(isKnownSettingsRoot(path.split('.')[0])).toBe(true);
+    expect(SLICE_MERGE_CASES.every(([key]) => isKnownSettingsRoot(key))).toBe(true);
+  });
+
+  it('refuses a PUT carrying a top-level key no validator owns, without writing', async () => {
+    const before = fs.readFileSync(settingsFile, 'utf8');
+    const response = await request(buildApp()).put('/api/settings').send({ timezone: 'America/Denver', notASetting: { a: 1 } });
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('VALIDATION_ERROR');
+    expect(response.body.error).toContain('notASetting');
+    expect(fs.readFileSync(settingsFile, 'utf8')).toBe(before);
+  });
+
+  it('still tolerates the keys a PUT strips rather than stores', async () => {
+    const response = await request(buildApp()).put('/api/settings').send({ timezone: 'America/Denver', secrets: { auth: { enabled: false } }, catalogUserTypes: [] });
+    expect(response.status).toBe(200);
+    expect(persisted().secrets).toEqual({ example: 'private-placeholder' });
+  });
+
+  it('validates the merged slice, not only the fields the request carries', async () => {
+    fs.writeFileSync(settingsFile, JSON.stringify({ location: { lat: 10, lon: 20 } }));
+    actual.__resetSettingsCache();
+    const response = await request(buildApp()).put('/api/settings').send({ location: { lat: null } });
+    expect(response.status).toBe(400);
+    expect(persisted().location).toEqual({ lat: 10, lon: 20 });
+  });
+
+  it.each(['put', 'patch'])('a %s that sends null clears a field the schema treats as unset, and keeps null where the schema allows it', async (method) => {
+    fs.writeFileSync(settingsFile, JSON.stringify({
+      codeReview: { reviewerApplies: true, claudeModel: 'example-model' },
+      location: { lat: 10, lon: 20 },
+    }));
+    actual.__resetSettingsCache();
+    const app = buildApp();
+    const send = (slice, partial) => method === 'put'
+      ? request(app).put('/api/settings').send({ [slice]: partial })
+      : patch(app, slice, partial);
+    expect((await send('codeReview', { claudeModel: null })).status).toBe(200);
+    expect(persisted().codeReview).toEqual({ reviewerApplies: true });
+    expect((await send('location', { lat: null, lon: null })).status).toBe(200);
+    expect(persisted().location).toEqual({ lat: null, lon: null });
+  });
+
+  it('clears a nested field sent as null the same way as a top-level one', async () => {
+    fs.writeFileSync(settingsFile, JSON.stringify({ messages: { triage: { providerId: 'example-cli', futureField: 'stored' }, voiceMode: true } }));
+    actual.__resetSettingsCache();
+    const response = await request(buildApp()).put('/api/settings').send({ messages: { triage: { providerId: 'example-cli', futureField: null } } });
+    expect(response.status).toBe(200);
+    expect(persisted().messages).toEqual({ triage: { providerId: 'example-cli' }, voiceMode: true });
+  });
+
+  it('clears a null inside a nested object the schema does not recognise, and keeps a legacy long template editable', async () => {
+    fs.writeFileSync(settingsFile, JSON.stringify({ messages: { replyTemplate: 'x'.repeat(30_000), future: { flag: true, keep: 1 } } }));
+    actual.__resetSettingsCache();
+    const response = await request(buildApp()).put('/api/settings').send({ messages: { voiceMode: true, future: { flag: null, keep: 1 } } });
+    expect(response.status).toBe(200);
+    expect(persisted().messages.future).toEqual({ keep: 1 });
+    expect(persisted().messages.voiceMode).toBe(true);
+    expect(persisted().messages.replyTemplate).toHaveLength(30_000);
+  });
+
+  it('refuses a voice write the dedicated Voice schema would refuse', async () => {
+    const response = await request(buildApp()).put('/api/settings').send({ voice: { tts: { rate: 99 } } });
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('runs the Beeper arming reconcile for a slice PATCH exactly as for a PUT', async () => {
+    fs.writeFileSync(settingsFile, JSON.stringify({ beeper: { enabled: false, intervalMinutes: 5 } }));
+    actual.__resetSettingsCache();
+    expect((await patch(buildApp(), 'beeper', { enabled: true })).status).toBe(200);
+    expect(reconcileBeeperIngestion).toHaveBeenCalledWith({ reason: 'sync-toggle' });
   });
 });
 
@@ -2140,7 +2249,8 @@ describe('autofixer settings operator authority', () => {
     expect(store.autofixer).toEqual({ ...original, verifyCommand: 'echo example-verification', autoPromote: true });
     const cleared = await request(app).put('/api/settings').send({ autofixer: { verifyCommand: '', autoPromote: false } });
     expect(cleared.status).toBe(200);
-    expect(store.autofixer).toStrictEqual({ ...original, verifyCommand: undefined });
+    const { verifyCommand: _cleared, ...withoutVerifyCommand } = original;
+    expect(store.autofixer).toStrictEqual(withoutVerifyCommand);
     expect(cleared.body.autofixer).not.toHaveProperty('verifyCommand');
   });
 

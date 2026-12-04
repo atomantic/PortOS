@@ -158,7 +158,7 @@ describe('geminiWebDriver (imageGen)', () => {
   it('enables Create image, attaches files, sends prompt, downloads image, and closes tab', async () => {
     const { log, connect } = fakeGeminiImage({
       answers: [
-        { responded: true, imageUrl: 'https://lh3.googleusercontent.com/img.png', text: '', finished: true },
+        { responded: true, mediaUrl: 'https://lh3.googleusercontent.com/img.png', text: '', finished: true },
       ],
     });
     const res = await renderOnGeminiWebImage({
@@ -181,7 +181,7 @@ describe('geminiWebDriver (imageGen)', () => {
   it('downloads the full-size file from the Gemini tab, not a concurrent download', async () => {
     const { log, connect } = fakeGeminiImage({
       fullSize: true,
-      answers: [{ responded: true, imageUrl: 'https://lh3.googleusercontent.com/preview.png', text: '', finished: true }],
+      answers: [{ responded: true, mediaUrl: 'https://lh3.googleusercontent.com/preview.png', text: '', finished: true }],
     });
     const { bytes } = await renderOnGeminiWebImage({
       prompt: 'test', deadline: Date.now() + 60_000, connect,
@@ -193,7 +193,7 @@ describe('geminiWebDriver (imageGen)', () => {
 
   it('does not fetch an image source outside the Gemini download hosts', async () => {
     const { log, connect } = fakeGeminiImage({
-      answers: [{ responded: true, imageUrl: 'https://example.test/generated.png', text: '', finished: true }],
+      answers: [{ responded: true, mediaUrl: 'https://example.test/generated.png', text: '', finished: true }],
     });
     await expect(renderOnGeminiWebImage({
       prompt: 'test', deadline: Date.now() + 60_000, connect,
@@ -225,12 +225,12 @@ describe('geminiWebDriver (imageGen)', () => {
   });
 
   it('keeps the chat session open on refusal so a retry presses Retry instead of opening a new chat', async () => {
-    const busyAnswer = { responded: true, imageUrl: null, text: 'I am unable to generate that right now, try again later.', finished: true };
+    const busyAnswer = { responded: true, mediaUrl: null, text: 'I am unable to generate that right now, try again later.', finished: true };
     const { log, connect } = fakeGeminiImage({
       answers: [
         busyAnswer,
         busyAnswer, // read by pressRetry before clicking Retry
-        { responded: true, imageUrl: 'https://lh3.googleusercontent.com/retried.png', text: '', finished: true },
+        { responded: true, mediaUrl: 'https://lh3.googleusercontent.com/retried.png', text: '', finished: true },
       ],
     });
     const session = {};
@@ -260,7 +260,7 @@ describe('geminiWebDriver (imageGen)', () => {
     const dataUrl = `data:image/png;base64,${PNG_HEADER.toString('base64')}`;
     const { log, connect } = fakeGeminiImage({
       answers: [
-        { responded: true, imageUrl: 'blob:https://gemini.google.com/revoked-id', text: '', finished: true },
+        { responded: true, mediaUrl: 'blob:https://gemini.google.com/revoked-id', text: '', finished: true },
         dataUrl, // returned by readDecodedImageFromDom
       ],
     });
@@ -271,5 +271,36 @@ describe('geminiWebDriver (imageGen)', () => {
     });
     expect(res.bytes.equals(PNG_HEADER)).toBe(true);
     expect(log.closed).toBe(true);
+  });
+
+  // The image lane's wait rules, now served by the shared driver's loop (#21622).
+  it.each([
+    ['a finished answer without a picture', { responded: true, mediaUrl: null, text: 'Here is a  description\nof the scene.', finished: true },
+      { code: 'GEMINI_WEB_NO_IMAGE', message: 'Gemini finished without returning an image: "Here is a description of the scene.".' }],
+    ['a policy refusal', { responded: true, mediaUrl: null, text: 'That request goes against my policy.', finished: true },
+      { code: 'GEMINI_WEB_REFUSED', message: 'Gemini did not render this image: That request goes against my policy.' }],
+  ])('fails on %s', async (_label, answer, expected) => {
+    const { log, connect } = fakeGeminiImage({ answers: [answer] });
+    await expect(renderOnGeminiWebImage({ prompt: 'test', deadline: Date.now() + 60_000, connect })).rejects.toMatchObject(expected);
+    expect(log.fetches).toEqual([]);
+  });
+
+  it('gives an unfinished answer a poll to swap in its full-size picture', async () => {
+    const { log, connect } = fakeGeminiImage({
+      answers: [
+        { responded: true, mediaUrl: 'https://lh3.googleusercontent.com/preview.png', text: '', finished: false },
+        { responded: true, mediaUrl: 'https://lh3.googleusercontent.com/full.png', text: '', finished: false },
+      ],
+    });
+    await renderOnGeminiWebImage({ prompt: 'test', deadline: Date.now() + 60_000, connect });
+    expect(log.fetches.map((fetch) => fetch.url)).toEqual(['https://lh3.googleusercontent.com/full.png']);
+  });
+
+  it('times out naming an image', async () => {
+    const { connect } = fakeGeminiImage({ answers: [{ responded: true, mediaUrl: null, text: 'Working on it', finished: false }] });
+    await expect(renderOnGeminiWebImage({ prompt: 'test', deadline: Date.now() - 1, connect })).rejects.toMatchObject({
+      code: 'GEMINI_WEB_TIMEOUT',
+      message: 'Gemini did not deliver an image in time. The chat is still open in the PortOS Browser, so it may yet finish there.',
+    });
   });
 });

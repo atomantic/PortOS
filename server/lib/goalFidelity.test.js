@@ -3,7 +3,6 @@ import {
   GOAL_FIDELITY_VERDICTS,
   MAX_OBJECTIVE_CHARS,
   formatGoalFidelitySummary,
-  goalFidelityHoldsRun,
   goalFidelityLogMarker,
   mergeOutcomeObjective,
   mergeOutcomeReview,
@@ -117,15 +116,6 @@ describe('normalizeGoalFidelityVerdict', () => {
     expect(normalizeGoalFidelityVerdict(['ship'])).toBeNull();
     expect(normalizeGoalFidelityVerdict({ verdict: 'looks good to me' })).toBeNull();
     expect(normalizeGoalFidelityVerdict({ missing: [] })).toBeNull();
-  });
-});
-
-describe('goalFidelityHoldsRun', () => {
-  it('holds only on rethink', () => {
-    expect(goalFidelityHoldsRun({ verdict: 'rethink' })).toBe(true);
-    expect(goalFidelityHoldsRun({ verdict: 'fix-first' })).toBe(false);
-    expect(goalFidelityHoldsRun({ verdict: 'ship' })).toBe(false);
-    expect(goalFidelityHoldsRun(null)).toBe(false);
   });
 });
 

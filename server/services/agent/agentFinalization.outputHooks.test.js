@@ -16,7 +16,6 @@ vi.mock('../../lib/fileUtils.js', async importOriginal => {
   return { ...actual, tryReadFile: vi.fn(actual.tryReadFile) };
 });
 import { tryReadFile } from '../../lib/fileUtils.js';
-vi.mock('../../lib/gitCommitProbe.js', () => ({ committedDuringRun: vi.fn(async () => false) }));
 vi.mock('../appQuality.js', () => ({ recordAuditQuality: vi.fn(async () => true) }));
 import { recordAuditQuality } from '../appQuality.js';
 // Hoisted doubles rather than static imports: the audit path reaches both modules
@@ -25,36 +24,31 @@ const appsRegistry = vi.hoisted(() => ({ getAppById: vi.fn(async () => null) }))
 vi.mock('../apps.js', () => appsRegistry);
 const snapshotFile = vi.hoisted(() => ({ AUDIT_SNAPSHOT_MIN_INTERVAL_MS: 21600000, publishAppQualitySnapshot: vi.fn(async () => ({ published: true, hash: 'abc1234' })) }));
 vi.mock('../appQualitySnapshotFile.js', () => snapshotFile);
-// The goal-fidelity gate (#5994) reaches a local model at completion. Pinned OFF
-// here so these tests exercise the path they are about without depending on the
-// developer's own reviewer settings — and so a machine that HAS a local reviewer
-// configured never has its suite dispatch a real review request.
-vi.mock('../codeReview.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getGoalFidelityConfig: vi.fn(async () => null),
-}));
 
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'path';
 
-vi.mock('../cos/cosAgentLifecycle.js', () => ({
-  getAgent: vi.fn(),
-  getAgentRecord: vi.fn(async () => null),
-  updateAgent: vi.fn(),
-  completeAgent: vi.fn(),
-}));
-
-vi.mock('../taskTypeHooks.js', () => ({
-  getTaskOutputHook: vi.fn(),
-  getTaskOutputPayloadPredicate: vi.fn(async () => null),
-  declaresNoCommitCriterion: vi.fn(() => false),
-  isClaimFlowDispatch: vi.fn(() => false),
-  isProgrammaticIoTaskType: vi.fn(() => true),
-  resolveTaskHookType: vi.fn(task => task?.metadata?.analysisType || null),
-}));
-
-import { getAgent, getAgentRecord, updateAgent, completeAgent } from '../cos/cosAgentLifecycle.js';
-import { declaresNoCommitCriterion, getTaskOutputHook, isProgrammaticIoTaskType } from '../taskTypeHooks.js';
+// Shared finalize-path mocks (the goal-fidelity gate is pinned OFF there).
+import {
+  addTask,
+  completeAgent,
+  completeAgentRun,
+  declaresNoCommitCriterion,
+  emitLog,
+  getAgent,
+  getAgentRecord,
+  getTaskById,
+  getTaskOutputHook,
+  getTaskOutputPayloadPredicate,
+  isClaimFlowDispatch,
+  isProgrammaticIoTaskType,
+  processAgentCompletion,
+  resolveFailedTaskUpdate,
+  resolveTaskHookType,
+  resolveTypeFailureSignal,
+  updateAgent,
+  updateTask,
+} from './agentFinalization.test.fixture.js';
 import {
   finalizeAgent,
   retireDeadAgent,
@@ -62,35 +56,37 @@ import {
 import { dispatchRecoveredTaskOutputHook, dispatchTaskOutputHookOnce } from './agentOutputHookDispatch.js';
 
 
-vi.mock('../cos/cosTaskStore.js', () => ({
-  updateTask: vi.fn(async () => ({})),
-  getTaskById: vi.fn(async () => null),
-  getAllTasks: vi.fn(async () => ({ user: { tasks: [] }, cos: { tasks: [] } })),
-  addTask: vi.fn(async () => ({ id: 'investigation-test' })),
-}));
 vi.mock('../investigationTaskProducer.js', () => ({
   investigationCircuitOpen: vi.fn(() => false),
   noteInvestigationFiled: vi.fn(),
   readAllTasksFlat: vi.fn(async () => []),
   recentInvestigationCreations: vi.fn(() => []),
 }));
-vi.mock('./agentErrorAnalysis.js', async importOriginal => {
-  const actual = await importOriginal();
-  return { ...actual, resolveFailedTaskUpdate: vi.fn(actual.resolveFailedTaskUpdate) };
-});
-vi.mock('./agentRunTracking.js', () => ({ completeAgentRun: vi.fn(async () => null) }));
-vi.mock('./agentCompletion.js', () => ({ processAgentCompletion: vi.fn(async () => null) }));
-vi.mock('../cos/cosEvents.js', () => ({ emitLog: vi.fn(), cosEvents: { emit: vi.fn(), on: vi.fn() } }));
-import { emitLog } from '../cos/cosEvents.js';
 vi.mock('../taskSchedule.js', () => ({
   recordTaskTypeFailure: vi.fn(async () => null),
   recordTaskTypeSuccess: vi.fn(async () => null),
   recordRecommendedAudits: vi.fn(async () => null),
 }));
-import { updateTask, addTask, getTaskById } from '../cos/cosTaskStore.js';
-import { completeAgentRun } from './agentRunTracking.js';
-import { processAgentCompletion } from './agentCompletion.js';
-import { MAX_TASK_RETRIES, resolveFailedTaskUpdate } from './agentErrorAnalysis.js';
+import { MAX_TASK_RETRIES } from './agentErrorAnalysis.js';
+
+// The real failure-update resolver backs the shared handle in this suite.
+const { resolveFailedTaskUpdate: actualResolveFailedTaskUpdate, resolveTypeFailureSignal: actualResolveTypeFailureSignal } = await vi.importActual('./agentErrorAnalysis.js');
+const applyDefaults = () => {
+  // These resolve `undefined` here (not the shared null): the finalizer destructures
+  // completeAgent's result with a default, which only applies to undefined.
+  getAgent.mockImplementation(() => undefined);
+  updateAgent.mockImplementation(() => undefined);
+  completeAgent.mockImplementation(() => undefined);
+  getTaskOutputHook.mockImplementation(() => undefined);
+  getTaskOutputPayloadPredicate.mockResolvedValue(null);
+  isClaimFlowDispatch.mockReturnValue(false);
+  isProgrammaticIoTaskType.mockReturnValue(true);
+  resolveTaskHookType.mockImplementation(task => task?.metadata?.analysisType || null);
+  resolveFailedTaskUpdate.mockImplementation(actualResolveFailedTaskUpdate);
+  resolveTypeFailureSignal.mockImplementation(actualResolveTypeFailureSignal);
+};
+// File-level so every test, nested or not, starts from the same baseline.
+beforeEach(applyDefaults);
 
 const TASK = {
   id: 'sys-example',

@@ -4,7 +4,7 @@ import { invalidateModelObservation } from '../modelObservation.js';
 
 import { existsSync } from 'fs';
 import { join } from 'path';
-import { getVoiceConfig, expandPath, voiceHome, PIPER_BIN_NAME } from './config.js';
+import { getVoiceConfig, expandPath, voiceHome, PIPER_BIN_NAME, DEFAULT_VOICE_BACKEND } from './config.js';
 import { which } from './bootstrap.js';
 import { resolveLlmEndpoint, authHeaders } from './llm.js';
 import { PORTS } from '../../lib/ports.js';
@@ -37,7 +37,7 @@ const probe = async (url, headers = {}) => {
 export const checkAll = async (cfg) => {
   const voice = cfg || await getVoiceConfig();
   const sttEngine = voice.stt?.engine || 'whisper';
-  const llmProvider = voice.llm?.provider || 'lmstudio';
+  const llmProvider = voice.llm?.provider || DEFAULT_VOICE_BACKEND;
   // Provider is part of the cache key so switching the voice LLM provider in
   // Settings re-probes the new endpoint instead of serving the stale badge.
   const isolated = !usesInstallSidecars();

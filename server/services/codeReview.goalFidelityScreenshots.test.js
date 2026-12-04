@@ -22,6 +22,9 @@ vi.mock('./localReviewWindow.js', async (importOriginal) => ({
   resolveLocalReviewWindow: async () => ({ contextWindow: null, numCtx: 32768, release: () => {} }),
 }))
 
+// Isolate capability discovery from the fetch stub that models chat requests.
+vi.mock('./ollamaManager.js', () => ({ getModelCapabilities: async () => ['completion', 'thinking'] }))
+
 import { taskObjective } from '../lib/goalFidelity.js'
 import { runLocalGoalFidelityReview } from './codeReview.js'
 

@@ -24,19 +24,10 @@ import { isTruthyMeta } from './metadataFlags.js';
  * - `fix-first` — it mostly delivers it, but something named is missing or unrequested.
  * - `rethink`   — it does something other than what was asked.
  *
- * Only `rethink` gates a run (see `goalFidelityHoldsRun`); `fix-first` is advisory, since holding
- * every partially-complete run would stall the queue.
+ * A verdict is a note on the run and never changes its outcome (#21612): the reviewer sees only the
+ * objective and the diff, and its findings did not hold up against follow-up investigation.
  */
 export const GOAL_FIDELITY_VERDICTS = Object.freeze(['ship', 'fix-first', 'rethink']);
-
-/** The verdict that downgrades an otherwise-successful run to needs-attention. */
-export const GOAL_FIDELITY_HOLD_VERDICT = 'rethink';
-
-/** `errorAnalysis.category` for a run held by this gate. */
-export const GOAL_FIDELITY_CATEGORY = 'goal-fidelity-rethink';
-
-/** cosEvents topic the Review Hub bridges into a review alert. */
-export const GOAL_FIDELITY_HOLD_EVENT = 'agent:goal-fidelity-hold';
 
 /**
  * Hard caps on what crosses into the reviewer's context: an oversized request to a fixed-window
@@ -162,16 +153,11 @@ export function normalizeGoalFidelityVerdict(parsed) {
   };
 }
 
-/** Does this verdict hold an otherwise-successful run? */
-export function goalFidelityHoldsRun(review) {
-  return review?.verdict === GOAL_FIDELITY_HOLD_VERDICT;
-}
-
 /**
  * Marker for the one-line verdict log; the checkmark is only for `ship` so `fix-first` does not read as "all good".
  */
 export function goalFidelityLogMarker(review) {
-  if (goalFidelityHoldsRun(review)) return '🎯';
+  if (review?.verdict === 'rethink') return '🎯';
   if (review?.verdict === 'ship') return '✅';
   return '🧩';
 }

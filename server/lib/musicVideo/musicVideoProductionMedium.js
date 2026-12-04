@@ -48,6 +48,10 @@ export const rendersIntercut = (project) => project?.composition?.cutting === 'i
  * `performanceSceneIds` keeps its captured frames (lip-sync lives at its own
  * song time). `leadSec` is the cold open ahead of the song in the file.
  *
+ * A negative `leadSec` is a file that starts that far into the song (a draft
+ * excerpt): frames keep the song's pairing, so a first frame that pairs with
+ * one before the file is left unheld.
+ *
  * Returns `{ parts, exemptSceneIds }`: `parts` tile `[0, totalFrames)` as
  * `{ startFrame, endFrame, held }`, merged where neighbours agree.
  */
@@ -66,20 +70,30 @@ export function steppedHoldPlan(sections, { performanceSceneIds = [], fps = 24, 
     spans.push({ startFrame, endFrame, held: !isPerformance });
   }
   spans.sort((a, b) => a.startFrame - b.startFrame);
-  const parts = [];
-  let cursor = 0;
-  const push = (startFrame, endFrame, held) => {
+  const merge = (list, startFrame, endFrame, held) => {
     if (endFrame <= startFrame) return;
-    const last = parts[parts.length - 1];
+    const last = list[list.length - 1];
     if (last && last.held === held && last.endFrame === startFrame) last.endFrame = endFrame;
-    else parts.push({ startFrame, endFrame, held });
+    else list.push({ startFrame, endFrame, held });
   };
+  // Tiled on the song's clock from the first span, so a held run that began
+  // before the file keeps its true start.
+  const song = [];
+  let cursor = Math.min(0, spans[0]?.startFrame ?? 0);
   for (const span of spans) {
     const startFrame = Math.max(cursor, span.startFrame);
-    push(cursor, startFrame, false);
-    push(startFrame, Math.max(startFrame, span.endFrame), span.held);
+    merge(song, cursor, startFrame, false);
+    merge(song, startFrame, Math.max(startFrame, span.endFrame), span.held);
     cursor = Math.max(cursor, span.endFrame);
   }
-  if (Number.isFinite(totalFrames)) push(cursor, totalFrames, false);
+  if (Number.isFinite(totalFrames)) merge(song, cursor, totalFrames, false);
+  const parts = [];
+  for (const { startFrame, endFrame, held } of song) {
+    if (startFrame >= 0) { merge(parts, startFrame, endFrame, held); continue; }
+    // Held pairs start on even offsets from the run's start.
+    const paired = held ? -startFrame % 2 : 0;
+    merge(parts, 0, Math.min(paired, endFrame), false);
+    merge(parts, paired, endFrame, held);
+  }
   return { parts, exemptSceneIds: [...exempt] };
 }

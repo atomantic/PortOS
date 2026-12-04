@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 const api = vi.hoisted(() => ({
   getSettings: vi.fn(),
-  updateSettings: vi.fn(),
+  patchSettingsSlice: vi.fn(),
   getBeeperStatus: vi.fn(),
   checkBeeperConnection: vi.fn(),
   startBeeperOAuth: vi.fn(),
@@ -14,7 +14,7 @@ const api = vi.hoisted(() => ({
 }));
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }));
 
-vi.mock('../../../services/apiSystem.js', () => ({ getSettings: api.getSettings, updateSettings: api.updateSettings }));
+vi.mock('../../../services/apiSystem.js', () => ({ getSettings: api.getSettings, patchSettingsSlice: api.patchSettingsSlice }));
 vi.mock('../../../services/apiBeeper.js', () => ({
   getBeeperStatus: api.getBeeperStatus,
   checkBeeperConnection: api.checkBeeperConnection,
@@ -419,7 +419,7 @@ describe('BeeperSettingsPanel — inline errors are announced', () => {
 describe('BeeperSettingsPanel — settings', () => {
   it('saves the complete settings slice and disables Save until dirty', async () => {
     api.getBeeperStatus.mockResolvedValue({ tokenConfigured: false, reachable: null, accounts: [] });
-    api.updateSettings.mockResolvedValue({
+    api.patchSettingsSlice.mockResolvedValue({
       beeper: {
         enabled: true, intervalMinutes: 5, baseUrl: 'http://127.0.0.1:23373', attachmentBudgetGb: 5, allowNonLoopbackBaseUrl: false,
       },
@@ -434,10 +434,8 @@ describe('BeeperSettingsPanel — settings', () => {
     expect(saveButton).not.toBeDisabled();
 
     fireEvent.click(saveButton);
-    await waitFor(() => expect(api.updateSettings).toHaveBeenCalledWith({
-      beeper: {
-        enabled: true, intervalMinutes: 5, baseUrl: 'http://127.0.0.1:23373', attachmentBudgetGb: 5, allowNonLoopbackBaseUrl: false, sendReadReceipts: false,
-      },
+    await waitFor(() => expect(api.patchSettingsSlice).toHaveBeenCalledWith('beeper', {
+      enabled: true, intervalMinutes: 5, baseUrl: 'http://127.0.0.1:23373', attachmentBudgetGb: 5, allowNonLoopbackBaseUrl: false, sendReadReceipts: false,
     }));
     expect(toast.success).toHaveBeenCalled();
   });
@@ -446,7 +444,7 @@ describe('BeeperSettingsPanel — settings', () => {
   // text — it has to be an explicit, separate checkbox flip.
   it('carries the non-loopback opt-in as its own explicit field', async () => {
     api.getBeeperStatus.mockResolvedValue({ tokenConfigured: false, reachable: null, accounts: [] });
-    api.updateSettings.mockResolvedValue({
+    api.patchSettingsSlice.mockResolvedValue({
       beeper: {
         enabled: false, intervalMinutes: 5, baseUrl: 'http://127.0.0.1:23373', attachmentBudgetGb: 5, allowNonLoopbackBaseUrl: true,
       },
@@ -459,10 +457,8 @@ describe('BeeperSettingsPanel — settings', () => {
     fireEvent.click(checkbox);
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(api.updateSettings).toHaveBeenCalledWith({
-      beeper: {
-        enabled: false, intervalMinutes: 5, baseUrl: 'http://127.0.0.1:23373', attachmentBudgetGb: 5, allowNonLoopbackBaseUrl: true, sendReadReceipts: false,
-      },
+    await waitFor(() => expect(api.patchSettingsSlice).toHaveBeenCalledWith('beeper', {
+      enabled: false, intervalMinutes: 5, baseUrl: 'http://127.0.0.1:23373', attachmentBudgetGb: 5, allowNonLoopbackBaseUrl: true, sendReadReceipts: false,
     }));
   });
 
@@ -470,7 +466,7 @@ describe('BeeperSettingsPanel — settings', () => {
   // explicit consent step; cancelling the step changes nothing.
   it('keeps read receipts off until the consent modal is confirmed, then saves the opt-in', async () => {
     api.getBeeperStatus.mockResolvedValue({ tokenConfigured: false, reachable: null, accounts: [] });
-    api.updateSettings.mockResolvedValue({ beeper: {} });
+    api.patchSettingsSlice.mockResolvedValue({ beeper: {} });
     await renderPanel();
 
     const checkbox = await screen.findByLabelText(/Send read receipts to Beeper/);
@@ -490,9 +486,7 @@ describe('BeeperSettingsPanel — settings', () => {
     expect(checkbox).toBeChecked();
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.updateSettings).toHaveBeenCalledWith({
-      beeper: expect.objectContaining({ sendReadReceipts: true }),
-    }));
+    await waitFor(() => expect(api.patchSettingsSlice).toHaveBeenCalledWith('beeper', expect.objectContaining({ sendReadReceipts: true })));
   });
 
   it('turns read receipts off immediately without a consent step', async () => {

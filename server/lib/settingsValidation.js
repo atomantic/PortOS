@@ -1,5 +1,7 @@
 /**
- * Zod schemas for the PATCH /api/settings slices: media generation, render defaults, local LLM, auto-update, series autopilot and music.
+ * Zod schemas for the settings slices: media, render, local LLM, music and the plain top-level settings.
+ *
+ * The tables that assemble them for the two write primitives live in settingsSlices.js.
  *
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
@@ -7,14 +9,14 @@
 import { recipeIds } from './setupRecipes.js';
 import { z } from './schema/index.js';
 import { HHMM_STRICT_RE } from './timezone.js';
-import { deepMerge, isPlainObject, POLLUTING_KEYS } from './objects.js';
+import { deepMerge, isPlainObject } from './objects.js';
 import { isSplashContextWindow, splashModelById } from './splashRuntime.js';
 import {
   AUTO_UPDATE_CHANNELS, AUTO_UPDATE_MIN_INTERVAL_HOURS_MIN, AUTO_UPDATE_MIN_INTERVAL_HOURS_MAX,
   cloudModelIdString, GOOGLE_CREDENTIAL_MAX_LENGTH
 } from './sharedSchemas.js';
 import { isValidCronExpression } from './cronValidation.js';
-import { providerRefSchema, emptyToUndefined, emptyToNull, partialWithoutDefaults } from './zodCompat.js';
+import { providerRefSchema, emptyToUndefined, emptyToNull } from './zodCompat.js';
 import { EFFORT_LEVELS } from './provider/providerModels.js';
 import { isGitHubRepoUrl } from './repoUrl.js';
 import { RENDER_TARGET_BACKEND_AUTO, RENDER_TARGETS } from './renderTargets.js';
@@ -26,7 +28,6 @@ import { isPlausibleFalEndpointId } from './falImageModels.js';
 import { HIGGSFIELD_IMAGE_MODEL_IDS } from './higgsfieldImageModels.js';
 import { GOOGLE_IMAGE_MODEL_IDS } from './googleImageModels.js';
 import { MAX_IMAGE_EDGE } from './imageLimits.js';
-import { pipelineEditorialChecksSettingsSchema } from './pipelineValidation.js';
 
 const gpuReservationTime = z.string().datetime({ offset: true });
 export const gpuQuietHoursScheduleSchema = z.object({
@@ -208,7 +209,7 @@ export const renderDefaultsSettingsSchema = z.object(
 
 // '' is stored, not dropped, so a cleared field falls back (the service account's
 // project or express mode; the default region) instead of keeping the old value.
-const googlePlacementFields = {
+export const googlePlacementFields = {
   projectId: z.union([z.literal(''), z.string().trim().regex(GOOGLE_PROJECT_ID_PATTERN, 'Not a Google Cloud project id')]).optional(),
   location: z.union([z.literal(''), z.string().trim().regex(GOOGLE_LOCATION_PATTERN, 'Not a Google Cloud region')]).optional(),
 };
@@ -426,7 +427,7 @@ const renderFormNumberSchema = z.union([
   z.number().finite(),
   z.string().max(30).refine((value) => value === '' || Number.isFinite(Number(value)), 'Must be numeric or empty'),
 ]);
-const renderFormSettingsSchema = z.object({
+export const renderFormSettingsSchema = z.object({
   mode: z.enum(IMAGE_GEN_MODES).optional(),
   modelId: z.string().max(300).nullable().optional(),
   cloudModel: z.string().max(300).nullable().optional(),
@@ -440,72 +441,6 @@ const renderFormSettingsSchema = z.object({
   negativePrompt: z.string().max(4000).optional(),
   extraStyle: z.string().max(4000).optional(),
 }).strict();
-
-export const settingsSlicePartialSchemas = Object.freeze({
-  ...Object.fromEntries(Object.entries(localLlmSettingsSchema.shape)
-    .map(([runtime, schema]) => [`localLlm.${runtime}`, schema.unwrap()])),
-  // The Media settings drawer (ImageGenTab) saves field-by-field through these
-  // so a sibling panel's later patch (VideoGen's LocalSetupPanel writing
-  // `imageGen.local.pythonPath`) survives a drawer save. Cleared strings travel
-  // as '' (every reader falls back on a blank); the two pins that readers
-  // coerce with `||` accept null so an un-pin needs no sentinel string.
-  imageGen: z.object({
-    mode: z.enum(IMAGE_GEN_MODES).optional(),
-    // Legacy flat field, kept populated beside `imageGen.external.sdapiUrl`.
-    sdapiUrl: z.string().max(500).optional(),
-  }).strict(),
-  'imageGen.external': z.object({
-    sdapiUrl: z.string().max(500).optional(),
-    cleanC2PA: z.boolean().optional(),
-    denoise: z.boolean().optional(),
-  }).strict(),
-  'imageGen.local': z.object({
-    pythonPath: z.string().max(500).nullable().optional(),
-    modelId: z.string().max(300).nullable().optional(),
-    cleanC2PA: z.boolean().optional(),
-    denoise: z.boolean().optional(),
-  }).strict(),
-  'imageGen.codex': z.object({
-    enabled: z.boolean().optional(),
-    codexPath: z.string().max(500).optional(),
-    model: z.string().max(300).optional(),
-    effort: z.string().max(40).optional(),
-    parallelLimit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional(),
-    cleanC2PA: z.boolean().optional(),
-    denoise: z.boolean().optional(),
-  }).strict(),
-  'imageGen.grok': imageGenGrokSettingsSchema.strict(),
-  'imageGen.agy': imageGenAgySettingsSchema.strict(),
-  'imageGen.fal': imageGenFalSettingsSchema.strict(),
-  'imageGen.runway': imageGenRunwaySettingsSchema.strict(),
-  'imageGen.higgsfield': imageGenHiggsfieldSettingsSchema.strict(),
-  'imageGen.google': imageGenGoogleSettingsSchema.strict(),
-  'imageGen.gemini': imageGenGeminiSettingsSchema.strict(),
-  // Keep accepting the retired inbound API's settings slice from older clients.
-  'imageGen.expose': z.object({ a1111: z.boolean().optional() }).strict(),
-  renderDefaults: renderDefaultsSettingsSchema,
-  videoGen: videoGenSettingsSchema.pick({
-    mode: true, defaultModelId: true, displaySleep: true,
-    grok: true, gemini: true, fal: true, runway: true, reactor: true, higgsfield: true, google: true,
-  }).partial().strict(),
-  'videoGen.grok': z.object({ parallelLimit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() }).strict(),
-  'videoGen.gemini': z.object({ parallelLimit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() }).strict(),
-  'videoGen.fal': z.object({ parallelLimit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() }).strict(),
-  'videoGen.runway': z.object({ parallelLimit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() }).strict(),
-  'videoGen.higgsfield': z.object({ parallelLimit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() }).strict(),
-  // The credential is write-only through PUT /api/settings/credentials/google, never this slice.
-  'videoGen.google': z.object({ ...googlePlacementFields, parallelLimit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() }).strict(),
-  'videoGen.reactor': z.object({ parallelLimit: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() }).strict(),
-  pipeline: z.object({ imageGen: renderFormSettingsSchema.nullable().optional() }).strict(),
-  writersRoom: z.object({ imageGen: renderFormSettingsSchema.nullable().optional() }).strict(),
-  seriesAutopilot: partialWithoutDefaults(seriesAutopilotSettingsSchema),
-  pipelineEditorialChecks: pipelineEditorialChecksSettingsSchema.partial(),
-  autoUpdate: autoUpdateSettingsSchema,
-  // The Chiptune panel and the Music Designer each own one sub-slice, so a save
-  // from either cannot drop the other's prefs or a template saved elsewhere.
-  'music.chiptune': musicSettingsSchema.shape.chiptune.unwrap().strict(),
-  'music.designer': musicSettingsSchema.shape.designer.unwrap().strict(),
-});
 
 const recipePreferenceSchema = z.object({
   decision: z.enum(['interested', 'remind_later', 'not_interested', 'reopen']).optional(),
@@ -526,29 +461,66 @@ export const onboardingPresentationRequestSchema = z.object({}).strict();
 
 export const settingsPutSchema = z.custom(isPlainObject, 'Expected a settings object').default({});
 
-// Check raw JSON before Zod can strip a dangerous key. Arrays can contain
-// nested objects too; none may smuggle prototype-related property names.
-const hasPollutingKey = (value) => value !== null && typeof value === 'object'
-  && Object.entries(value).some(([key, child]) => POLLUTING_KEYS.has(key) || hasPollutingKey(child));
+// Top-level settings that had no validator before the PUT began refusing keys it
+// cannot validate. All are tolerant of unknown fields: the stored slice may carry
+// fields a newer build wrote, and `overlayParsedSlice` keeps them on a save.
+const isValidTimeZone = (zone) => {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+};
+export const timezoneSettingSchema = z.string().trim().min(1).max(64).refine(isValidTimeZone, 'Not a valid IANA time zone');
+// Theme ids are owned by the client theme catalog; the server only bounds the value.
+export const themeSettingSchema = z.string().trim().min(1).max(64);
 
-export const settingsSlicePatchSchema = z.preprocess((value, ctx) => {
-  if (hasPollutingKey(value)) {
-    ctx.addIssue({ code: 'custom', message: 'Prototype-related keys are forbidden' });
+// `settings.mortalloom`: the iCloud store the MortalLoom import reads. `lastImportAt`
+// is stamped by the Settings tab after an import, so a save of only `enabled`/`path`
+// must leave it alone and a clear travels as null.
+export const mortalloomSettingsSchema = z.object({
+  enabled: z.boolean().optional(),
+  path: z.string().max(1000).optional(),
+  lastImportAt: z.string().datetime({ offset: true }).nullable().optional(),
+});
+
+// `settings.messages`: the Messages tab's triage/reply pins and templates.
+const messagePinSchema = z.object({
+  providerId: z.preprocess(emptyToUndefined, providerRefSchema.nullable().optional()),
+  model: z.string().max(300).nullable().optional(),
+});
+export const messagesSettingsSchema = z.object({
+  triage: messagePinSchema.optional(),
+  reply: messagePinSchema.optional(),
+  // Uncapped: templates a prior release accepted at any length must not turn an unrelated edit into a 400.
+  replyTemplate: z.string().optional(),
+  forwardTemplate: z.string().optional(),
+  voiceMode: z.boolean().optional(),
+});
+
+/**
+ * Overlay a schema's parsed result on the submitted slice so forward-compatible
+ * fields the schema strips survive. A field the caller sent as `null` that the
+ * schema does not keep (`parsed` has no value for it) is an explicit clear: it
+ * becomes `undefined`, which the slice merge treats as "remove this key". A schema
+ * that accepts null (a nullable field) keeps the null as its stored value. The
+ * rule applies at every depth of a submitted object, so a nested pin cleared with
+ * null is removed the same way a top-level key is.
+ */
+const clearNulledKeys = (raw, parsed, normalized) => {
+  for (const [key, value] of Object.entries(raw)) {
+    const parsedChild = isPlainObject(parsed) ? parsed[key] : undefined;
+    if (value === null && parsedChild === undefined) normalized[key] = undefined;
+    // An object the schema strips entirely (a forward-compatible field) is still walked: a null inside it is a clear too.
+    else if (isPlainObject(value) && isPlainObject(normalized[key])) clearNulledKeys(value, parsedChild, normalized[key]);
   }
-  return value;
-}, z.object({
-  slicePath: z.enum(Object.keys(settingsSlicePartialSchemas)),
-  partial: z.record(z.unknown()),
-}).strict().transform(({ slicePath, partial }, ctx) => {
-  const result = settingsSlicePartialSchemas[slicePath].safeParse(partial);
-  if (!result.success) {
-    for (const issue of result.error.issues) {
-      ctx.addIssue({ ...issue, path: ['partial', ...issue.path] });
-    }
-    return z.NEVER;
-  }
-  return { slicePath, partial: deepMerge(partial, result.data) };
-}));
+};
+export const overlayParsedSlice = (raw, parsed) => {
+  const normalized = deepMerge(raw, parsed);
+  if (isPlainObject(raw) && isPlainObject(normalized)) clearNulledKeys(raw, parsed, normalized);
+  return normalized;
+};
 
 export const aiAssignmentUpdateSchema = z.object({
   providerId: z.string().trim().max(128).nullable().optional(),

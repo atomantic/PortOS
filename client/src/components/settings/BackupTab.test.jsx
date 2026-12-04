@@ -3,7 +3,7 @@ import { render, cleanup, screen, fireEvent, waitFor, act, within } from '@testi
 
 vi.mock('../../services/apiSystem.js', () => ({
   getSettings: vi.fn(),
-  updateSettings: vi.fn(),
+  patchSettingsSlice: vi.fn(),
   getBackupStatus: vi.fn(),
   triggerBackup: vi.fn(),
   getBackupSnapshots: vi.fn(),
@@ -25,7 +25,7 @@ vi.mock('../ui/Toast');
 
 import {
   getSettings,
-  updateSettings,
+  patchSettingsSlice,
   getBackupStatus,
   triggerBackup,
   getBackupSnapshots,
@@ -203,7 +203,7 @@ describe('BackupTab', () => {
     it('reloads history after a save that keeps the same destination', async () => {
       getBackupSnapshots.mockResolvedValueOnce([{ id: 'snap-before-save' }])
         .mockResolvedValueOnce([{ id: 'snap-after-save' }]);
-      updateSettings.mockResolvedValue({});
+      patchSettingsSlice.mockResolvedValue({});
       await renderTab();
       fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
       expect(await screen.findByText('snap-after-save')).toBeInTheDocument();
@@ -213,7 +213,7 @@ describe('BackupTab', () => {
       let finishOld;
       getBackupSnapshots.mockReturnValueOnce(new Promise(resolve => { finishOld = resolve; }))
         .mockResolvedValueOnce([{ id: 'snap-new-destination' }]);
-      updateSettings.mockResolvedValue({});
+      patchSettingsSlice.mockResolvedValue({});
       await renderTab({ openSnapshots: false });
       fireEvent.click(screen.getByRole('button', { name: /^Snapshot history/i }));
       fireEvent.change(screen.getByLabelText(/Destination Path/i), { target: { value: '/new-dest' } });
@@ -228,7 +228,7 @@ describe('BackupTab', () => {
       getBackupSnapshots.mockResolvedValue([{ id: 'snap-old' }]);
       let finishPreview;
       restoreDatabase.mockReturnValue(new Promise(resolve => { finishPreview = resolve; }));
-      updateSettings.mockResolvedValue({});
+      patchSettingsSlice.mockResolvedValue({});
       await renderTab();
       fireEvent.click(screen.getByRole('button', { name: 'Restore DB' }));
       fireEvent.change(screen.getByLabelText(/Destination Path/i), { target: { value: '/new-dest' } });
@@ -273,7 +273,7 @@ describe('BackupTab', () => {
 
   describe('settings save flow', () => {
     it('persists the destination path and toasts success', async () => {
-      updateSettings.mockResolvedValue({});
+      patchSettingsSlice.mockResolvedValue({});
       await renderTab();
 
       const input = screen.getByLabelText(/Destination Path/i);
@@ -283,21 +283,19 @@ describe('BackupTab', () => {
         fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
       });
 
-      expect(updateSettings).toHaveBeenCalledWith({
-        backup: {
-          destPath: '/new/dest',
-          enabled: false,
-          cronExpression: '0 2 * * *',
-          retentionCount: null,
-          excludePaths: [],
-          disabledDefaultExcludes: [],
-        },
+      expect(patchSettingsSlice).toHaveBeenCalledWith('backup', {
+        destPath: '/new/dest',
+        enabled: false,
+        cronExpression: '0 2 * * *',
+        retentionCount: null,
+        excludePaths: [],
+        disabledDefaultExcludes: [],
       }, { silent: true });
       expect(toast.success).toHaveBeenCalledWith('Settings saved');
     });
 
     it('toasts an error when the save fails', async () => {
-      updateSettings.mockRejectedValue(new Error('disk full'));
+      patchSettingsSlice.mockRejectedValue(new Error('disk full'));
       await renderTab();
 
       await act(async () => {
@@ -313,7 +311,7 @@ describe('BackupTab', () => {
       getSettings.mockResolvedValue({
         backup: { destPath: '/backups', enabled: false, cronExpression: '0 2 * * *', retentionCount: 30, excludePaths: [], disabledDefaultExcludes: [] },
       });
-      updateSettings.mockResolvedValue({});
+      patchSettingsSlice.mockResolvedValue({});
       await renderTab({ openExclusions: false, openSnapshots: false });
 
       const input = screen.getByLabelText(/Retention \(snapshots kept on this machine\)/i);
@@ -324,8 +322,9 @@ describe('BackupTab', () => {
         fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
       });
 
-      expect(updateSettings).toHaveBeenCalledWith(
-        { backup: expect.objectContaining({ retentionCount: 14 }) },
+      expect(patchSettingsSlice).toHaveBeenCalledWith(
+        'backup',
+        expect.objectContaining({ retentionCount: 14 }),
         { silent: true }
       );
     });
@@ -359,7 +358,7 @@ describe('BackupTab', () => {
       getSettings.mockResolvedValue({
         backup: { destPath: '/backups', enabled: false, cronExpression: '0 2 * * *', retentionCount: 30, excludePaths: [], disabledDefaultExcludes: [] },
       });
-      updateSettings.mockResolvedValue({});
+      patchSettingsSlice.mockResolvedValue({});
       await renderTab({ openExclusions: false, openSnapshots: false });
 
       const input = screen.getByLabelText(/Retention \(snapshots kept on this machine\)/i);
@@ -372,8 +371,9 @@ describe('BackupTab', () => {
         fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
       });
 
-      expect(updateSettings).toHaveBeenCalledWith(
-        { backup: expect.objectContaining({ retentionCount: null }) },
+      expect(patchSettingsSlice).toHaveBeenCalledWith(
+        'backup',
+        expect.objectContaining({ retentionCount: null }),
         { silent: true }
       );
     });
@@ -930,7 +930,7 @@ describe('BackupTab', () => {
 
     it('re-enables Run Backup Now once the edited destination is saved', async () => {
       getSettings.mockResolvedValue({ backup: { destPath: '/backups', enabled: false, cronExpression: '0 2 * * *', excludePaths: [], disabledDefaultExcludes: [], retentionCount: null } });
-      updateSettings.mockResolvedValue({});
+      patchSettingsSlice.mockResolvedValue({});
       await renderTab();
 
       fireEvent.change(screen.getByLabelText(/Destination Path/i), { target: { value: '/backups/edited' } });
@@ -953,7 +953,7 @@ describe('BackupTab', () => {
       // invariant is "disable while dirty *or* a save is in flight" — the
       // pending save (not dirtiness) is what must keep the action locked here.
       let resolveSave;
-      updateSettings.mockReturnValue(new Promise((res) => { resolveSave = res; }));
+      patchSettingsSlice.mockReturnValue(new Promise((res) => { resolveSave = res; }));
       await renderTab();
 
       // Clean + saved → enabled at rest.
@@ -979,7 +979,7 @@ describe('BackupTab', () => {
     it('explains that a first destination save is in flight', async () => {
       getSettings.mockResolvedValue({ backup: { destPath: '', enabled: false, cronExpression: '0 2 * * *', excludePaths: [], disabledDefaultExcludes: [], retentionCount: null } });
       let resolveSave;
-      updateSettings.mockReturnValue(new Promise((resolve) => { resolveSave = resolve; }));
+      patchSettingsSlice.mockReturnValue(new Promise((resolve) => { resolveSave = resolve; }));
       await renderTab();
 
       fireEvent.change(screen.getByLabelText(/Destination Path/i), { target: { value: '/backups' } });
@@ -994,7 +994,7 @@ describe('BackupTab', () => {
 
     it('explains that clearing a saved destination is in flight', async () => {
       let resolveSave;
-      updateSettings.mockReturnValue(new Promise((resolve) => { resolveSave = resolve; }));
+      patchSettingsSlice.mockReturnValue(new Promise((resolve) => { resolveSave = resolve; }));
       await renderTab();
 
       fireEvent.change(screen.getByLabelText(/Destination Path/i), { target: { value: '' } });
@@ -1020,7 +1020,7 @@ describe('BackupTab', () => {
     });
 
     it('disables Run Backup Now while the cron schedule is edited-but-unsaved', async () => {
-      updateSettings.mockResolvedValue({});
+      patchSettingsSlice.mockResolvedValue({});
       await renderTab();
 
       fireEvent.change(screen.getByLabelText(/Schedule \(cron\)/i), { target: { value: '30 3 * * *' } });
@@ -1041,7 +1041,7 @@ describe('BackupTab', () => {
     ];
 
     it('surfaces an unsaved-changes hint next to Save and clears it on save', async () => {
-      updateSettings.mockResolvedValue({});
+      patchSettingsSlice.mockResolvedValue({});
       await renderTab();
       expect(screen.queryByText(/Unsaved changes/i)).toBeNull();
 
@@ -1174,7 +1174,7 @@ describe('BackupTab', () => {
       const backup = { destPath: '/backups', enabled: false, cronExpression: '0 2 * * *', retentionCount: null, excludePaths: custom, disabledDefaultExcludes: [checkpointPath, '/cache'] };
       getSettings.mockResolvedValue({ backup });
       getBackupStatus.mockResolvedValue({ defaultExcludes: [EXCLUDES[0], { path: checkpointPath, reason: 'Intermediate LoRA checkpoints', overridable: true }] });
-      updateSettings.mockImplementation(async payload => { getSettings.mockResolvedValue(payload); return {}; });
+      patchSettingsSlice.mockImplementation(async (_slice, partial) => { getSettings.mockResolvedValue({ backup: partial }); return {}; });
       await renderTab();
 
       expect(screen.getByText(/Additional rules still apply/)).toBeTruthy();
@@ -1199,7 +1199,7 @@ describe('BackupTab', () => {
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Save$/ })); });
       // Anchored on the way in (#7241): `loras/**` is a path, not a wildcard-led
       // any-depth pattern, so it becomes `/loras/**`.
-      expect(updateSettings).toHaveBeenLastCalledWith({ backup: { ...backup, disabledDefaultExcludes: ['/cache', checkpointPath], excludePaths: [...custom, '/loras/**'] } }, { silent: true });
+      expect(patchSettingsSlice).toHaveBeenLastCalledWith('backup', { ...backup, disabledDefaultExcludes: ['/cache', checkpointPath], excludePaths: [...custom, '/loras/**'] }, { silent: true });
       expect(toast.error).not.toHaveBeenCalled();
 
       cleanup();
@@ -1233,7 +1233,7 @@ describe('BackupTab', () => {
     it('keeps the configure-first reason during an empty no-op save', async () => {
       getSettings.mockResolvedValue({ backup: { destPath: '', enabled: false, cronExpression: '0 2 * * *', excludePaths: [], disabledDefaultExcludes: [], retentionCount: null } });
       let resolveSave;
-      updateSettings.mockReturnValue(new Promise((resolve) => { resolveSave = resolve; }));
+      patchSettingsSlice.mockReturnValue(new Promise((resolve) => { resolveSave = resolve; }));
       await renderTab();
 
       fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
@@ -1387,7 +1387,7 @@ describe('BackupTab', () => {
       getSettings.mockResolvedValue({
         backup: { destPath: '/example-backups', enabled: true, cronExpression: '0 0 * * *', retentionCount: null, excludePaths: [], disabledDefaultExcludes: [] }
       });
-      updateSettings.mockResolvedValue({});
+      patchSettingsSlice.mockResolvedValue({});
       await renderTab();
 
       fireEvent.change(screen.getByPlaceholderText('/repos/'), { target: { value: 'scratch/' } });
@@ -1396,8 +1396,9 @@ describe('BackupTab', () => {
 
       // Anchored on the way in (#7241): an unanchored `scratch/` would match every
       // scratch/ at any depth under data/, not the one the user meant.
-      expect(updateSettings).toHaveBeenCalledWith(
-        { backup: expect.objectContaining({ enabled: true, cronExpression: '0 0 * * *', excludePaths: ['/scratch/'] }) },
+      expect(patchSettingsSlice).toHaveBeenCalledWith(
+        'backup',
+        expect.objectContaining({ enabled: true, cronExpression: '0 0 * * *', excludePaths: ['/scratch/'] }),
         { silent: true }
       );
     });

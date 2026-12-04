@@ -311,7 +311,7 @@ async function queueFollowUpTask({ task, review, fingerprint, context, issue }) 
     context: `Auto-generated from a goal-fidelity ${review?.verdict} verdict`,
     ...(task?.metadata?.app ? { app: task.metadata.app } : {}),
   });
-  // One reading of the producer's return, shared with the calibration producer: a HELD task is not a queued one,
+  // One reading of the producer's return, shared with the investigation-task producers: a HELD task is not a queued one,
     // and a duplicate fold is a usable outcome rather than a failure.
   return investigationOutcome(filed, { subject: 'the follow-up task' });
 }

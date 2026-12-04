@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getSettings, updateSettings } from '../services/apiSystem.js';
+import { getSettings, patchSettingsSlice } from '../services/apiSystem.js';
 
 const clampInterval = (value, defaultInterval) => Math.max(1, Math.min(1440, Math.floor(Number(value) || defaultInterval)));
 
@@ -68,7 +68,7 @@ export function useSyncSourceSettings({ domain, defaultInterval, getStatus }) {
     if (loading || loadError) return false;
     const nextInterval = clampInterval(intervalMinutes, defaultInterval);
     setSaving(true);
-    const settings = await updateSettings({ [domain]: { enabled, intervalMinutes: nextInterval } }).catch(() => null);
+    const settings = await patchSettingsSlice(domain, { enabled, intervalMinutes: nextInterval }).catch(() => null);
     setSaving(false);
     if (!settings) return false;
     setIntervalMinutes(nextInterval);

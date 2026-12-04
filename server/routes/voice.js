@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { emitToOperatorsOn } from '../services/socketIo.js';
 import * as callSession from '../services/voice/callSession.js';
 import { voiceObservation } from '../services/localModelObservations.js';
@@ -12,12 +13,13 @@ import { emptyQuerySchema, voiceEngineQuerySchema } from '../lib/queryValidation
 
 import { Router } from '../lib/http/index.js';
 import voiceAvatarRoutes from './voiceAvatar.js';
-import { TTS_ENGINE_CONFIG_KEYS } from '../lib/voiceEngines.js';
+import { voiceConfigChangedPayload } from '../lib/voiceClientConfig.js';
 import {
   voicePiperFetchBodySchema,
   facetimeActionSchema,
   voiceLlmPreloadSchema,
   voiceConfigPatchSchema,
+  voiceConfigQuerySchema,
   voiceProfileListSchema,
   promotePresetProfileSchema,
   voiceDesignCandidateSchema,
@@ -81,6 +83,12 @@ const stripLegacyTrigger = (body) => {
   return rest;
 };
 
+const reconcileRelevant = (c) => [c?.enabled, c?.stt, c?.tts?.engine, c?.tts?.piper, c?.realtime?.enabled];
+// An unknown predecessor counts as changed. A reconcile that failed leaves the
+// runtime out of step with the saved config, so the next save retries it.
+let reconcileFailed = false;
+const reconcileRelevantChanged = (a, b) => reconcileFailed || !a || !isDeepStrictEqual(reconcileRelevant(a), reconcileRelevant(b));
+
 // GET /api/voice/config — current merged voice settings
 router.get('/config', asyncHandler(async (_req, res) => {
   res.json(await getVoiceConfig());
@@ -95,29 +103,25 @@ router.put('/config', asyncHandler(async (req, res) => {
       { status: 400, code: 'VALIDATION_ERROR' },
     );
   }
-  let next = await updateVoiceConfig(parsed.data);
+  const { reconcile: reconcileMode } = validateRequest(voiceConfigQuerySchema, req.query);
+  const setup = reconcileMode === 'setup';
+  let before;
+  let next = await updateVoiceConfig(parsed.data, { onPrevious: (current) => { before = current; } });
   invalidateHealthCache();
   // Reconcile starts/stops whisper-server under PM2 and can run the setup
   // script, so it is host work (#13055); hostControlRouteGate (#16018) admits
   // only a caller with host control to this write.
-  const reconciliation = await reconcile(next).catch((err) => ({ error: err.message }));
+  // Small controls (speech rate, model quick-pick) must not start provisioning
+  // or model warm-ups: reconcile only when a key it acts on changed, and only
+  // Save & Reconcile (?reconcile=setup) may install or pull anything.
+  const reconciliation = setup || reconcileRelevantChanged(before, next)
+    ? await reconcile(next, setup ? undefined : { allowSetup: false, provisionMissing: false }).catch((err) => ({ error: err.message }))
+    : { skipped: 'unchanged' };
+  if (!reconciliation.skipped || reconciliation.skipped !== 'unchanged') reconcileFailed = Boolean(reconciliation.error);
   if (next.enabled && next.tts?.retiredEngine && !reconciliation?.skipped && !reconciliation?.error && !reconciliation?.setupRequired) {
     next = await updateVoiceConfig({ tts: { retiredEngine: null } });
   }
-  emitToOperatorsOn(req.app.get('io'), 'voice:config:changed', {
-    enabled: next.enabled,
-    sttEngine: next.stt?.engine,
-    sttLanguage: next.stt?.language,
-    ttsEngine: next.tts?.engine,
-    ttsVoice: next.tts?.[TTS_ENGINE_CONFIG_KEYS[next.tts?.engine] ?? next.tts?.engine]?.voice,
-    ttsRate: next.tts?.rate,
-    hotkey: next.hotkey,
-    vad: { endOfSpeechMs: next.vad?.endOfSpeechMs, minUtteranceMs: next.vad?.minUtteranceMs },
-    fastPath: next.llm?.fastPath || null,
-    personality: next.llm?.usePersonality === false ? null : (next.llm?.personality || null),
-    llmProvider: next.llm?.provider,
-    llmModel: next.llm?.model,
-  });
+  emitToOperatorsOn(req.app.get('io'), 'voice:config:changed', voiceConfigChangedPayload(next));
   res.json({ config: next, reconciliation });
 }));
 

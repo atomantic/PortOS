@@ -56,8 +56,8 @@ import { getProject as getMusicVideoProject } from '../musicVideo/projects.js';
 import { getUniverseRenderPin, getUniverseVisualProfile } from '../universeBuilder/crud.js';
 import { getImageModels, isEditOnly } from '../../lib/mediaModels.js';
 import { hardwareUnavailableReason, isHardwareCompatible } from '../../lib/systemCapabilities.js';
-import { usesFlux3, usesMossSwift, usesMinimaxH3Image } from '../../lib/imageRuntimeRemedies.js';
-import { isFlux2, usesDiffusersRunner } from '../../lib/runners.js';
+import { usesTorchVenv } from '../../lib/imageRuntimeRemedies.js';
+import { imageRuntimeFor } from './isolatedRuntimes.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { QUICK_EDIT_PREFIX, QUICK_EDIT_PREFIX_WITH_REFERENCES } from '../../lib/quickEditPrompt.js';
 import { IMAGE_REFERENCE_REQUEST_LIMIT } from '../../lib/imageGenCapabilities.js';
@@ -596,7 +596,7 @@ export async function prepareGenerateParams({ data, files, referenceImageFields,
       referenceImageStrengths: data.referenceStrengths,
     };
     // FableLoom preserves its own init-image refusal for MOSS before compilation.
-    if (!data.fableLoom || !usesMossSwift(localModel)) {
+    if (!data.fableLoom || !imageRuntimeFor(localModel)?.fableLoomInitRefusal) {
       assertLocalImageModelInputs(localModel, localInputs, {
         hasInitImage: Boolean(initInputCount), referenceCount: referenceImageCount,
       });
@@ -674,7 +674,7 @@ export function resolveLocalImageModel(settings, params, modelCandidates = null)
       { status: 400, code: 'IMAGE_GEN_EDIT_IMAGE_REQUIRED' },
     );
   }
-  if (selectedModel && !usesFlux3(selectedModel) && !usesMinimaxH3Image(selectedModel) && !usesMossSwift(selectedModel) && !isFlux2(selectedModel) && !usesDiffusersRunner(selectedModel) && !pythonPath) {
+  if (selectedModel && !imageRuntimeFor(selectedModel) && !usesTorchVenv(selectedModel) && !pythonPath) {
     throw new ServerError(
       'Local image generation is not configured (settings.imageGen.local.pythonPath is missing).',
       { status: 400, code: 'IMAGE_GEN_NOT_CONFIGURED' },

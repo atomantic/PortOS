@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 const fixture = vi.hoisted(() => ({ dir: null }));
 vi.mock('./compositionRender.js', () => ({
   removeCompositionScratch: vi.fn(async () => {}),
-  renderTypographyOverlays: vi.fn(async ({ fps, width, height, cues }) => {
+  renderTypographyOverlays: vi.fn(async ({ fps, width, height, cues, window }) => {
     // An alpha graphic whose slide and fade visibly change on every source frame.
     const frames = fps;
     const bytes = Buffer.alloc(width * height * 4 * frames);
@@ -21,7 +21,8 @@ vi.mock('./compositionRender.js', () => ({
     const encoded = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${width}x${height}`,
       '-r', String(fps), '-i', 'pipe:0', '-c:v', 'qtrle', '-pix_fmt', 'argb', '-y', path], { input: bytes });
     expect(encoded.status).toBe(0);
-    return [{ path, startSec: cues[0].startSec, durationSec: 1 }];
+    // As the capture does, a window clips the card's capture to start inside it.
+    return [{ path, startSec: window ? Math.max(cues[0].startSec, window.startFrame / fps) : cues[0].startSec, durationSec: 1 }];
   }),
 }));
 const { applyTitleCardFinish } = await import('./titleCardFinish.js');
@@ -59,6 +60,20 @@ it.skipIf(!hasFfmpeg)('lays a full-rate card after the hold, between the cold op
   for (let i = 24; i < 47; i++) expect(Math.abs(sum(frames[i + 1]) - sum(frames[i]))).toBeGreaterThan(1000);
   expect(run(['-i', path, '-map', '0:a', '-c:a', 'copy', '-f', 'adts', '-']).equals(audioBefore)).toBe(true);
   expect(removeCompositionScratch).toHaveBeenCalledWith('steady-title-finish');
+}, 30000);
+
+// Uniquely proves a draft excerpt's card is placed on the excerpt's clock, not the song's (#21616).
+it.skipIf(!hasFfmpeg)('draws a windowed card from the frame the file starts on', async () => {
+  const path = join(fixture.dir, 'window.mp4');
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=black:s=64x64:r=24:d=1', '-f', 'lavfi', '-i', 'sine=d=1',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', '-y', path]);
+  const project = { titleCard: { enabled: true, title: 'Song', steady: true, startSec: 0, endSec: 1 } };
+  // The file is song frames 12..36: the card, captured from song 0.5s, shows from its first frame.
+  const window = { startFrame: 12, endFrame: 36 };
+  expect(await applyTitleCardFinish({ project, path, jobId: 'window', width: 64, height: 64, fps: 24, songSec: 2, window, ffmpeg: 'ffmpeg' })).toBe(true);
+  expect(renderTypographyOverlays).toHaveBeenLastCalledWith(expect.objectContaining({ window }));
+  const raw = execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', path, '-map', '0:v', '-f', 'rawvideo', '-pix_fmt', 'gray', '-']);
+  expect(raw.subarray(0, 4096).reduce((a, b) => a + b, 0)).toBeGreaterThan(1000);
 }, 30000);
 
 it('leaves the cut untouched when the card has no song window', async () => {

@@ -213,17 +213,16 @@ describe('GET /api/settings — external token redaction', () => {
     expect(res.body.imageGen?.hfToken).toBeUndefined();
   });
 
-  it('preserves a persisted civitai.apiKey when a PUT replaces civitai without it', async () => {
-    await seedSettings({ civitai: { apiKey: 'civ_keepme', autoDownload: true } });
+  it('refuses a PUT of civitai (its only writer is the LoRA auth route) and leaves the stored key alone', async () => {
+    await seedSettings({ civitai: { apiKey: 'civ_keepme' } });
     const app = await buildApp();
     const res = await request(app)
       .put('/api/settings')
-      .send({ civitai: { autoDownload: false } });
-    expect(res.status).toBe(200);
-    const persisted = readSettingsFile();
-    expect(persisted.civitai?.apiKey).toBeUndefined();
-    expect(readPrivateKeys().civitai).toBe('civ_keepme');
-    expect(persisted.civitai?.autoDownload).toBe(false);
+      .send({ civitai: { apiKey: 'civ_replaced' } });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('VALIDATION_ERROR');
+    // Nothing was written, so the seeded value is exactly as it was.
+    expect(readSettingsFile().civitai?.apiKey).toBe('civ_keepme');
   });
 
   it('leaves a persisted token untouched when the PUT omits its parent entirely', async () => {

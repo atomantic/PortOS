@@ -71,10 +71,6 @@ const SELF_MANAGED_LOCAL_IMAGE_MODEL_IDS = new Set([
 
 export const isSelfManagedLocalImageModelId = (modelId) => SELF_MANAGED_LOCAL_IMAGE_MODEL_IDS.has(modelId);
 
-export const usesFlux3 = (model) => imageRuntimeFor(model) === IMAGE_RUNTIME.FLUX3;
-
-export const usesMinimaxH3Image = (model) => imageRuntimeFor(model) === IMAGE_RUNTIME.MINIMAX_H3_IMAGE;
-
 export const usesMossSwift = (model) => imageRuntimeFor(model) === IMAGE_RUNTIME.MOSS_SWIFT;
 
 export const usesTorchVenv = (model) => imageRuntimeFor(model) === IMAGE_RUNTIME.TORCH_VENV;

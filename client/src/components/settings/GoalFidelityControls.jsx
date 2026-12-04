@@ -9,8 +9,8 @@ import {
 // values: the settings schema is a `z.enum` over the server's list, so an option
 // the picker offered but the enum omitted would 400 the whole save — and the
 // parity test guarding that mirror only covers the picker if the picker renders
-// from it. `fix-first` is the reason to widen: it never downgrades a run, so an
-// issue is the only thing that carries those findings past the run record.
+// from it. `fix-first` is the reason to widen: a verdict never changes a run's
+// outcome, so a follow-up is the only thing that carries those findings past the run record.
 const FOLLOW_UP_TRIGGER_LABELS = {
   rethink: 'Only “rethink” — the run built the wrong thing',
   'any-finding': 'Any finding — also the advisory “fix-first”',
@@ -68,7 +68,7 @@ export default function GoalFidelityControls({ value, modelOptions, disabled = f
         <span>
           <span className="text-sm text-white">Check finished runs against the task objective</span>
           <span className="block text-xs text-gray-500">
-            Compares the shipped diff with the task objective. A rethink verdict marks the run as needing attention.
+            Compares the shipped diff with the task objective and adds a note to the run. Findings that match the trigger below can also file an issue, queue an investigation, or both, according to the actions you enable. The note never changes whether the run succeeded.
           </span>
         </span>
       </label>
@@ -127,7 +127,7 @@ export default function GoalFidelityControls({ value, modelOptions, disabled = f
             onChange={(e) => patch({ effort: e.target.value || null })}
             className="w-full px-2 py-1 text-xs bg-port-bg border border-port-border rounded text-white disabled:opacity-50"
           >
-            <option value="">Model’s own default</option>
+            <option value="">{backend === 'ollama' ? 'Without thinking' : 'Model’s own default'}</option>
             {LOCAL_LLM_EFFORT_LEVELS.map((level) => (
               <option key={level} value={level}>{level}</option>
             ))}

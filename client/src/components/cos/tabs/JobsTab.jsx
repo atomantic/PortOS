@@ -1,63 +1,26 @@
 import { cardRecordLabels } from '../cardRecordLabels';
-import { sortByLabel } from '../../../lib/sortByLabel.js';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Plus, RefreshCw } from '../../icons';
 import toast from '../../ui/Toast';
 import { getApps } from '../../../services/apiApps.js';
-import { getCosJobs, createCosJob, toggleCosJob, triggerCosJob, deleteCosJob } from '../../../services/apiAgents.js';
+import { getCosJobs, createCosJob } from '../../../services/apiAgents.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import { formatCount, formatDateTime } from '../../../utils/formatters';
-import AgentJobProviderFields, { hasRunnableAgentProvider } from '../AgentJobProviderFields';
 import { filterRunnableProviders } from '../../../utils/providerSelection';
-import FormField from '../../ui/FormField';
-import JobCard, {
-  JOB_TYPE_OPTIONS,
-  isAgentJobType,
-  normalizeJobPayload
-} from '../JobCard';
-import { ScheduleFields } from '../JobScheduleFields';
+import JobCard from '../JobCard';
+import JobEditForm from '../JobEditForm';
+import { useJobActions } from '../useJobActions';
 import useUserTimezone from '../../../hooks/useUserTimezone.js';
-import TaskDataInputs from '../TaskDataInputs';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import { useSocketSubscription } from '../../../hooks/useSocketSubscription';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
-import { useSingleFlight } from '../../../hooks/useSingleFlight';
 
 const fetchApps = () => getApps({ silent: true }).then(data => data?.apps || data || []);
-
-// Blank create-form state — shared by the initial useState and the post-create
-// reset so the two can't drift (a field added to one but not the other would
-// silently carry the previous job's value into the next).
-const INITIAL_JOB = {
-  name: '',
-  description: '',
-  category: 'custom',
-  type: 'agent',
-  scheduleMode: 'interval',
-  interval: 'daily',
-  scheduledTime: '',
-  scheduleAnchor: null,
-  weekdaysOnly: false,
-  cronExpression: '',
-  cronSchedule: null,
-  priority: 'MEDIUM',
-  autonomyLevel: 'manager',
-  promptTemplate: '',
-  command: '',
-  appId: '',
-  providerId: '',
-  model: '',
-  effort: '',
-  dataInputs: [],
-  enabled: false
-};
 
 export default function JobsTab() {
   const timezone = useUserTimezone();
   const [jobs, setJobs] = useState([]);
-  // The job whose trigger is in flight, so its card can disable Run now.
-  const [triggering, setTriggering] = useState(null);
   const { items: apps, state: appsState, error: appsError, retry: retryApps } = useListResource(fetchApps);
   const [rawProviders, setRawProviders] = useState([]);
   const [activeProviderId, setActiveProviderId] = useState('');
@@ -66,7 +29,8 @@ export default function JobsTab() {
   const [jobsError, setJobsError] = useState(null);
   const jobsRequest = useRef(0);
   const [showCreate, setShowCreate] = useState(false);
-  const [newJob, setNewJob] = useState(INITIAL_JOB);
+  // Held here so closing and reopening the create form keeps a half-written draft; cleared after a create.
+  const [draft, setDraft] = useState(null);
   const [dataInputCatalog, setDataInputCatalog] = useState([]);
 
   const fetchJobs = useCallback(async () => {
@@ -111,94 +75,21 @@ export default function JobsTab() {
     [rawProviders, jobs]
   );
 
-  const handleCreate = useSingleFlight(async () => {
-    if (!newJob.name.trim()) {
-      toast.error('Name is required');
-      return;
-    }
-    if (newJob.type === 'shell' && !newJob.command.trim()) {
-      toast.error('Command is required for shell jobs');
-      return;
-    }
-    if (newJob.type !== 'shell' && !newJob.promptTemplate.trim()) {
-      toast.error('Prompt template is required for AI jobs');
-      return;
-    }
-    const providerResolutionKnown = Boolean(newJob.providerId || activeProviderId || providers.length);
-    if (isAgentJobType(newJob.type) && providerResolutionKnown
-      && !hasRunnableAgentProvider(providers, newJob.providerId, activeProviderId)) {
-      toast.error('Select a CLI/TUI provider before saving an agent job');
-      return;
-    }
-    if (newJob.scheduleMode === 'cron' && !newJob.cronSchedule && (!newJob.cronExpression?.trim() || newJob.cronExpression.trim().split(/\s+/).length !== 5)) {
-      toast.error('A valid recurrence or 5-field cron expression is required for cron scheduling');
-      return;
-    }
-
-    const created = await createCosJob(normalizeJobPayload(newJob), { silent: true }).catch(err => {
-      toast.error(err.message);
-      return null;
-    });
-    if (!created) return;
-    toast.success('Job created');
-    setNewJob(INITIAL_JOB);
-    setShowCreate(false);
-    fetchJobs();
-  });
-
-  const handleToggle = async (jobId) => {
-    const result = await toggleCosJob(jobId, { silent: true }).catch(err => {
-      toast.error(err.message);
-      return null;
-    });
-    if (result) {
-      toast.success(result.job.enabled ? 'Job enabled' : 'Job disabled');
-      // Merge over the listed row so the server-derived `hasGate`/`nextRunAt`
-      // survive; only the enabled tally in the header stats needs adjusting.
-      const delta = (result.job.enabled ? 1 : 0) - (jobs.find(job => job.id === result.job.id)?.enabled ? 1 : 0);
-      setJobs(prev => prev.map(job => (job.id === result.job.id ? { ...job, ...result.job } : job)));
-      setStats(prev => prev && { ...prev, enabled: Math.max(0, (prev.enabled || 0) + delta) });
-    }
-  };
-
-  // `runOptions` carries the card's ad-hoc run configuration, when the job
-  // declares one — the values apply to this run only and are not saved.
-  const handleTrigger = async (jobId, runOptions) => {
-    const toastId = toast.loading('Triggering job...');
-    // Held so the card can disable its own button while its trigger is pending.
-    setTriggering(jobId);
-    try {
-      const result = await triggerCosJob(jobId, { ...runOptions, silent: true });
-      const message = result.type === 'shell' || result.type === 'script'
-        ? 'Job executed successfully'
-        : result.started ? 'Job started — agent launching' : 'Job triggered — task queued';
-      toast.success(result.duplicate ? result.reason || 'An equivalent task is already queued' : message, { id: toastId });
-      fetchJobs();
-    } catch (err) {
-      toast.dismiss(toastId);
-      // Leave the ID unset so the shared toast layer can deduplicate socket errors.
-      if (!err.toasted) toast.error(err.message);
-      if (err.code === 'JOB_EXECUTION_FAILED') fetchJobs();
-    } finally {
-      // Another job may have been triggered while this one was in flight.
-      setTriggering(prev => (prev === jobId ? null : prev));
-    }
-  };
-
-  const handleDelete = async (jobId) => {
-    const result = await deleteCosJob(jobId, { silent: true }).catch(err => {
-      toast.error(err.message);
-      return null;
-    });
-    if (!result) return;
-    toast.success('Job deleted');
-    const removed = jobs.find(job => job.id === jobId);
-    setJobs(prev => prev.filter(job => job.id !== jobId));
+  const adjustStats = useCallback(({ total, enabled }) => {
     setStats(prev => prev && {
       ...prev,
-      total: Math.max(0, (prev.total || 0) - 1),
-      enabled: Math.max(0, (prev.enabled || 0) - (removed?.enabled ? 1 : 0)),
+      total: Math.max(0, (prev.total || 0) + total),
+      enabled: Math.max(0, (prev.enabled || 0) + enabled)
     });
+  }, []);
+  const { toggle, trigger, remove, triggering } = useJobActions({
+    jobs, setJobs, refresh: fetchJobs, onStats: adjustStats
+  });
+
+  const handleCreate = async (payload) => {
+    const created = await createCosJob(payload, { silent: true });
+    if (created) toast.success('Job created');
+    return created;
   };
 
   const jobLabels = cardRecordLabels(jobs.map(job => [job.id, job.name?.trim() || job.id]));
@@ -259,114 +150,22 @@ export default function JobsTab() {
 
       {showCreate && (
         <div className="bg-port-card border border-port-accent/50 rounded-lg p-4">
-          <div className="space-y-3">
-            <div className="flex flex-wrap gap-3">
-              <FormField label="Job name *" className="w-full sm:flex-1" labelClassName="block text-xs text-gray-400 mb-1">
-                <input
-                  type="text"
-                  value={newJob.name}
-                  onChange={e => setNewJob(j => ({ ...j, name: e.target.value }))}
-                  className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm"
-                />
-              </FormField>
-              <FormField label="Type" labelClassName="block text-xs text-gray-400 mb-1">
-                <select
-                  value={newJob.type}
-                  onChange={e => setNewJob(j => ({ ...j, type: e.target.value }))}
-                  className="px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm"
-                >
-                  {JOB_TYPE_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
-                </select>
-              </FormField>
-              <FormField label="Category" className="min-w-0 flex-1 sm:flex-none" labelClassName="block text-xs text-gray-400 mb-1">
-                <input
-                  type="text"
-                  value={newJob.category}
-                  onChange={e => setNewJob(j => ({ ...j, category: e.target.value }))}
-                  className="w-full sm:w-40 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm"
-                />
-              </FormField>
-            </div>
-            <FormField
-              label="Card summary"
-              hint="Shown beneath the task name on its card."
-              labelClassName="block text-xs text-gray-400 mb-1"
-            >
-              <input
-                type="text"
-                placeholder="One-line summary (optional)"
-                value={newJob.description}
-                onChange={e => setNewJob(j => ({ ...j, description: e.target.value }))}
-                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm"
-              />
-            </FormField>
-            <ScheduleFields data={newJob} timezone={timezone} onChange={(key, val) => setNewJob(j => ({ ...j, [key]: val }))} />
-            {isAgentJobType(newJob.type) && (
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-gray-400">App scope:</span>
-                <select
-                  aria-label="App scope"
-                  value={newJob.appId || ''}
-                  onChange={e => setNewJob(j => ({ ...j, appId: e.target.value }))}
-                  disabled={appsState === 'error'}
-                  className="px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm"
-                >
-                  <option value="">Global (PortOS)</option>
-                  {sortByLabel(apps).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
-                </select>
-              </div>
-            )}
-            {isAgentJobType(newJob.type) && (
-              <AgentJobProviderFields
-                data={newJob}
-                providers={providers}
-                activeProviderId={activeProviderId}
-                onChange={patch => setNewJob(j => ({ ...j, ...patch }))}
-              />
-            )}
-            {isAgentJobType(newJob.type) && (
-              <TaskDataInputs
-                catalog={dataInputCatalog}
-                value={newJob.dataInputs}
-                onChange={dataInputs => setNewJob(j => ({ ...j, dataInputs }))}
-              />
-            )}
-            {newJob.type === 'shell' ? (
-              <>
-                <textarea
-                  aria-label="Shell command"
-                  placeholder="Shell command *"
-                  value={newJob.command}
-                  onChange={e => setNewJob(j => ({ ...j, command: e.target.value }))}
-                  className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm font-mono h-20"
-                />
-                <span className="text-xs text-gray-500">Output and exit code are logged on the job card.</span>
-              </>
-            ) : (
-              <textarea
-                aria-label="Prompt template"
-                placeholder="Prompt template for the agent *"
-                value={newJob.promptTemplate}
-                onChange={e => setNewJob(j => ({ ...j, promptTemplate: e.target.value }))}
-                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm font-mono h-32"
-              />
-            )}
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setShowCreate(false)}
-                className="px-3 py-1.5 text-sm text-gray-400 hover:text-white transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleCreate}
-                className="flex items-center gap-1 px-3 py-1.5 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors"
-              >
-                <Plus size={14} />
-                Create Job
-              </button>
-            </div>
-          </div>
+          <JobEditForm
+            mode="create"
+            initialValues={draft || undefined}
+            onDraftChange={setDraft}
+            showCategory
+            apps={apps}
+            appPickerDisabled={appsState === 'error'}
+            providers={providers}
+            activeProviderId={activeProviderId}
+            timezone={timezone}
+            dataInputCatalog={dataInputCatalog}
+            submitLabel="Create Job"
+            onSubmit={handleCreate}
+            onSaved={() => { setShowCreate(false); setDraft(null); fetchJobs(); }}
+            onCancel={() => setShowCreate(false)}
+          />
         </div>
       )}
 
@@ -392,10 +191,10 @@ export default function JobsTab() {
               activeProviderId={activeProviderId}
               timezone={timezone}
               dataInputCatalog={dataInputCatalog}
-              onToggle={handleToggle}
-              onTrigger={handleTrigger}
-              triggering={triggering === job.id}
-              onDelete={handleDelete}
+              onToggle={toggle}
+              onTrigger={trigger}
+              triggering={triggering.has(job.id)}
+              onDelete={remove}
               onUpdate={fetchJobs}
             />
           ))}

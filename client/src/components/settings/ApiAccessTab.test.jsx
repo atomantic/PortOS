@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
 
 vi.mock('../../services/apiSystem', () => ({
   getSettings: vi.fn(),
-  updateSettings: vi.fn(),
+  patchSettingsSlice: vi.fn(),
   getOpenApiSpec: vi.fn(),
   getApiCatalog: vi.fn(),
 }));
@@ -12,7 +12,8 @@ vi.mock('../ui/Toast');
 // copyToClipboard is unused in these tests but imported by the component.
 vi.mock('../../lib/clipboard', () => ({ copyToClipboard: vi.fn() }));
 
-import { getApiCatalog, getSettings, updateSettings, getOpenApiSpec } from '../../services/apiSystem';
+import { getApiCatalog, getSettings, patchSettingsSlice, getOpenApiSpec } from '../../services/apiSystem';
+import toast from '../ui/Toast';
 import { ApiAccessTab } from './ApiAccessTab';
 
 beforeEach(() => {
@@ -26,7 +27,7 @@ beforeEach(() => {
       },
     ],
   });
-  updateSettings.mockResolvedValue({});
+  patchSettingsSlice.mockResolvedValue({});
 });
 
 const renderTab = async () => {
@@ -58,12 +59,12 @@ describe('ApiAccessTab', () => {
     getSettings.mockRejectedValueOnce(new Error('temporarily offline'));
     render(<MemoryRouter><ApiAccessTab /></MemoryRouter>);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load API access settings');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load API access settings — temporarily offline');
     const expectNoWritableControls = () => {
       for (const control of [...screen.queryAllByRole('checkbox'), ...screen.queryAllByRole('combobox')]) {
         expect(control).toBeDisabled();
       }
-      expect(updateSettings).not.toHaveBeenCalled();
+      expect(patchSettingsSlice).not.toHaveBeenCalled();
     };
     expectNoWritableControls();
     getSettings.mockReturnValueOnce(new Promise((resolve) => { resolveRetry = resolve; }));
@@ -85,14 +86,18 @@ describe('ApiAccessTab', () => {
     expect(screen.getByLabelText('Allow semantic PortOS updates')).toBeChecked();
 
     fireEvent.click(exposure);
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({
-      apiAccess: { ...saved.apiAccess, voice: { ...saved.apiAccess.voice, exposed: false } },
-    }, { silent: true }));
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith(
+      'apiAccess',
+      { voice: { ...saved.apiAccess.voice, exposed: false } },
+      { silent: true },
+    ));
     await waitFor(() => expect(screen.getByLabelText('Enable local MCP context')).toBeEnabled());
     fireEvent.click(screen.getByLabelText('Allow semantic PortOS reads'));
-    await waitFor(() => expect(updateSettings).toHaveBeenLastCalledWith({
-      agentContext: { ...saved.agentContext, actions: { ...saved.agentContext.actions, browserVaultFill: false, readPortos: false } },
-    }, { silent: true }));
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenLastCalledWith(
+      'agentContext',
+      { actions: { ...saved.agentContext.actions, browserVaultFill: false, readPortos: false } },
+      { silent: true },
+    ));
   });
 
   it('renders voice exposure settings while hiding retired SDAPI controls', async () => {
@@ -122,17 +127,18 @@ describe('ApiAccessTab', () => {
     // Toggle voice's "Expose on the network" on.
     fireEvent.click(screen.getByLabelText('Expose on the network'));
 
-    await waitFor(() => expect(updateSettings).toHaveBeenCalled());
-    const sentBody = updateSettings.mock.calls[0][0];
-    // sdapi's flags must be included verbatim, not dropped.
-    expect(sentBody.apiAccess.sdapi).toEqual({ exposed: true, requireAuth: true });
-    expect(sentBody.apiAccess.voice.exposed).toBe(true);
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalled());
+    const [slice, sent] = patchSettingsSlice.mock.calls[0];
+    // Only voice's entry is sent; the server merge keeps sdapi's persisted flags.
+    expect(slice).toBe('apiAccess');
+    expect(Object.keys(sent)).toEqual(['voice']);
+    expect(sent.voice.exposed).toBe(true);
   });
 
   it('CONTRACT: disables ALL toggles while a save is in flight (serialize saves)', async () => {
     getSettings.mockResolvedValue({ apiAccess: { voice: { exposed: true, requireAuth: false } } });
     let resolveSave;
-    updateSettings.mockReturnValue(new Promise((res) => { resolveSave = res; }));
+    patchSettingsSlice.mockReturnValue(new Promise((res) => { resolveSave = res; }));
     await renderTab();
 
     const exposure = screen.getByLabelText('Expose on the network');
@@ -155,11 +161,11 @@ describe('ApiAccessTab', () => {
 
   it('reverts optimistic state when the save fails', async () => {
     getSettings.mockResolvedValue({ apiAccess: { voice: { exposed: false, requireAuth: false } } });
-    updateSettings.mockRejectedValue(new Error('boom'));
+    patchSettingsSlice.mockRejectedValue(new Error('boom'));
     await renderTab();
     const exposeToggles = screen.getAllByLabelText(/Expose on the network/i);
     fireEvent.click(exposeToggles[0]);
-    await waitFor(() => expect(updateSettings).toHaveBeenCalled());
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalled());
     // After the rejection, voice expose should revert to unchecked.
     await waitFor(() => {
       const toggles = screen.getAllByLabelText(/Expose on the network/i);
@@ -184,11 +190,11 @@ describe('ApiAccessTab', () => {
     await renderTab();
     expect(screen.getByLabelText('Expose on the network').checked).toBe(true);
     fireEvent.click(screen.getByLabelText('Require auth (password)'));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalled());
-    expect(updateSettings.mock.calls[0][0].apiAccess).toMatchObject({
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalled());
+    expect(patchSettingsSlice.mock.calls[0][1]).toMatchObject({
       voice: { exposed: true, requireAuth: true },
     });
-    expect(updateSettings.mock.calls[0][0].apiAccess['voice-display']).toBeUndefined();
+    expect(patchSettingsSlice.mock.calls[0][1]['voice-display']).toBeUndefined();
   });
 
   it('distinguishes a failed catalog load from an empty registry and supports retry', async () => {
@@ -222,18 +228,11 @@ describe('ApiAccessTab', () => {
     expect(screen.getByLabelText('Allow private Eidoverse world management').checked).toBe(false);
   });
 
-  it('persists the complete agent-context opt-in configuration', async () => {
+  it('sends only the changed agent-context setting; the server resolves the defaults', async () => {
     getSettings.mockResolvedValue({});
     await renderTab();
     fireEvent.click(screen.getByLabelText('Enable local MCP context'));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({
-      agentContext: {
-        enabled: true,
-        profile: 'metadata',
-        scopes: ['navigation', 'workspaces'],
-        actions: { readPortos: false, writePortos: false, callToolRecipes: false, manageEidoverse: false, visitEidoversePeers: false, browserVaultFill: false },
-      },
-    }, { silent: true }));
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('agentContext', { enabled: true }, { silent: true }));
   });
 
   it('persists semantic MCP grants independently of context scopes', async () => {
@@ -247,13 +246,8 @@ describe('ApiAccessTab', () => {
     });
     await renderTab();
     fireEvent.click(screen.getByLabelText('Allow semantic PortOS reads'));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({
-      agentContext: {
-        enabled: true,
-        profile: 'metadata',
-        scopes: ['navigation'],
-        actions: { readPortos: true, writePortos: false, callToolRecipes: false, manageEidoverse: false, visitEidoversePeers: false, browserVaultFill: false },
-      },
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('agentContext', {
+      actions: { readPortos: true, writePortos: false, callToolRecipes: false, manageEidoverse: false, visitEidoversePeers: false, browserVaultFill: false },
     }, { silent: true }));
   });
 
@@ -261,13 +255,8 @@ describe('ApiAccessTab', () => {
     getSettings.mockResolvedValue({});
     await renderTab();
     fireEvent.click(screen.getByLabelText('Allow private Eidoverse world management'));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({
-      agentContext: {
-        enabled: false,
-        profile: 'metadata',
-        scopes: ['navigation', 'workspaces'],
-        actions: { readPortos: false, writePortos: false, callToolRecipes: false, manageEidoverse: true, visitEidoversePeers: false, browserVaultFill: false },
-      },
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('agentContext', {
+      actions: { readPortos: false, writePortos: false, callToolRecipes: false, manageEidoverse: true, visitEidoversePeers: false, browserVaultFill: false },
     }, { silent: true }));
   });
 
@@ -276,13 +265,8 @@ describe('ApiAccessTab', () => {
     await renderTab();
     expect(screen.getByLabelText('Allow website login fill').checked).toBe(false);
     fireEvent.click(screen.getByLabelText('Allow website login fill'));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({
-      agentContext: {
-        enabled: false,
-        profile: 'metadata',
-        scopes: ['navigation', 'workspaces'],
-        actions: { readPortos: false, writePortos: false, callToolRecipes: false, manageEidoverse: false, visitEidoversePeers: false, browserVaultFill: true },
-      },
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('agentContext', {
+      actions: { readPortos: false, writePortos: false, callToolRecipes: false, manageEidoverse: false, visitEidoversePeers: false, browserVaultFill: true },
     }, { silent: true }));
   });
 
@@ -290,13 +274,8 @@ describe('ApiAccessTab', () => {
     getSettings.mockResolvedValue({});
     await renderTab();
     fireEvent.click(screen.getByLabelText('Allow saved read recipes'));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({
-      agentContext: {
-        enabled: false,
-        profile: 'metadata',
-        scopes: ['navigation', 'workspaces'],
-        actions: { readPortos: false, writePortos: false, callToolRecipes: true, manageEidoverse: false, visitEidoversePeers: false, browserVaultFill: false },
-      },
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('agentContext', {
+      actions: { readPortos: false, writePortos: false, callToolRecipes: true, manageEidoverse: false, visitEidoversePeers: false, browserVaultFill: false },
     }, { silent: true }));
   });
 
@@ -305,7 +284,7 @@ describe('ApiAccessTab', () => {
       agentContext: { enabled: true, profile: 'metadata', scopes: ['navigation', 'workspaces'] },
     });
     let resolveSave;
-    updateSettings.mockReturnValue(new Promise((resolve) => { resolveSave = resolve; }));
+    patchSettingsSlice.mockReturnValue(new Promise((resolve) => { resolveSave = resolve; }));
     await renderTab();
     fireEvent.click(screen.getByLabelText('Brain'));
 
@@ -313,7 +292,44 @@ describe('ApiAccessTab', () => {
       expect(screen.getAllByLabelText(/Expose on the network/i)[0].disabled).toBe(true);
       expect(screen.getByLabelText('Disclosure profile').disabled).toBe(true);
     });
-    expect(updateSettings.mock.calls[0][0].agentContext.scopes).toEqual(['navigation', 'workspaces', 'brain']);
+    expect(patchSettingsSlice.mock.calls[0][1].scopes).toEqual(['navigation', 'workspaces', 'brain']);
     await act(async () => { resolveSave({}); });
+  });
+
+  it('parks navigation attempted during an auto-save and completes it once the save settles', async () => {
+    getSettings.mockResolvedValue({ apiAccess: { voice: { exposed: false, requireAuth: false } } });
+    let resolveSave;
+    patchSettingsSlice.mockReturnValue(new Promise((res) => { resolveSave = res; }));
+    const router = createMemoryRouter([
+      { path: '/settings/api-access', element: <ApiAccessTab /> },
+      { path: '/elsewhere', element: <div>Elsewhere</div> },
+    ], { initialEntries: ['/settings/api-access'] });
+    render(<RouterProvider router={router} />);
+    fireEvent.click((await screen.findAllByLabelText(/Expose on the network/i))[0]);
+    await act(async () => { await router.navigate('/elsewhere'); });
+    // The save is pending, so the move waits: no confirm is offered for a draft about to settle clean.
+    expect(screen.queryByText('Elsewhere')).not.toBeInTheDocument();
+    expect(screen.queryByText('Discard your unsaved API access changes?')).not.toBeInTheDocument();
+    await act(async () => { resolveSave({}); });
+    expect(await screen.findByText('Elsewhere')).toBeInTheDocument();
+  });
+
+  it('resumes a navigation parked during an auto-save when the save fails and the control rolls back', async () => {
+    getSettings.mockResolvedValue({ apiAccess: { voice: { exposed: false, requireAuth: false } } });
+    let rejectSave;
+    patchSettingsSlice.mockReturnValue(new Promise((_, reject) => { rejectSave = reject; }));
+    const router = createMemoryRouter([
+      { path: '/settings/api-access', element: <ApiAccessTab /> },
+      { path: '/elsewhere', element: <div>Elsewhere</div> },
+    ], { initialEntries: ['/settings/api-access'] });
+    render(<RouterProvider router={router} />);
+    fireEvent.click((await screen.findAllByLabelText(/Expose on the network/i))[0]);
+    await act(async () => { await router.navigate('/elsewhere'); });
+    expect(screen.queryByText('Elsewhere')).not.toBeInTheDocument();
+    expect(screen.queryByText('Discard your unsaved API access changes?')).not.toBeInTheDocument();
+    await act(async () => { rejectSave(new Error('boom')); });
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('boom'));
+    // Rolled back to the saved value, so the draft is clean and the parked move completes.
+    expect(await screen.findByText('Elsewhere')).toBeInTheDocument();
   });
 });

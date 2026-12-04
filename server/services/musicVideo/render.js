@@ -226,9 +226,11 @@ const runFootageEncode = ({ job, ffmpeg, graph, totalDuration, onProgress }) => 
 });
 
 // The footage concat: one ffmpeg encode, then the passes that work on its finished cut.
+// Only a project outside the composed style reaches it (composedPipeline renders that one),
+// so the graph has no frame grid and no composition grade.
 async function footagePipeline(project, { jobId, outputPath }) {
-  const { ffmpeg, audioPath, composed, clips, coldOpen, audioDurationSec, soundBed, aspect } = await planMusicVideoRender(project);
-  const { args, totalDuration, canonW, canonH, fps, sections } = buildMusicVideoFfmpegArgs(clips, audioPath, outputPath, { audioDurationSec, frameGrid: composed, soundBed, grade: composed ? project.composition?.grade : null, beats: project.audioAnalysis?.beats, aspect });
+  const { ffmpeg, audioPath, clips, coldOpen, audioDurationSec, soundBed, aspect } = await planMusicVideoRender(project);
+  const { args, totalDuration, canonW, canonH, fps, sections } = buildMusicVideoFfmpegArgs(clips, audioPath, outputPath, { audioDurationSec, soundBed, beats: project.audioAnalysis?.beats, aspect });
   // A footage render with a film look re-encodes its finished cut through the look after ffmpeg.
   const finishing = filmLookFinishNeeded(project);
   const encodeTop = finishing ? 0.5 : 1;
@@ -341,7 +343,8 @@ async function renderAdmittedMusicVideo(projectId, options, permit, variant = nu
 // caller's logBootstrapFailure rather than reporting zero recovered.
 // Post-encode passes write `<partial>.look.mp4`, `.outro*.mp4`, `.hold.mp4`,
 // `.segments.txt`, ... beside the partial; an interrupted pass leaves them behind.
-async function sweepPartialSiblings(partial) {
+// A draft excerpt's passes name theirs the same way.
+export async function sweepPartialSiblings(partial) {
   const names = await readdir(PATHS.videos).catch(() => []);
   await Promise.all(names.filter((name) => name.startsWith(`${partial}.`))
     .map((name) => unlink(join(PATHS.videos, name)).catch(() => {})));

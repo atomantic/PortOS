@@ -319,10 +319,11 @@ describe('voice:text turn recovery', () => {
     if (allowed) {
       expect(socket.emitted.some(({ event }) => event === 'voice:error')).toBe(false);
     } else {
+      const { turnId } = runTurn.mock.calls.at(-1)[0];
       expect(socket.emitted).toContainEqual({
-        event: 'voice:error', payload: { stage: 'text', code: 'HOST_CONTROL_FORBIDDEN', message: 'Host control required' },
+        event: 'voice:error', payload: { turnId, stage: 'text', code: 'HOST_CONTROL_FORBIDDEN', message: 'Host control required' },
       });
-      expect(socket.emitted).toContainEqual({ event: 'voice:idle', payload: { reason: 'error' } });
+      expect(socket.emitted).toContainEqual({ event: 'voice:idle', payload: { turnId, reason: 'error' } });
     }
   });
 
@@ -336,13 +337,16 @@ describe('voice:text turn recovery', () => {
     socket.fire('voice:text', { text: 'hello' });
     await vi.waitFor(() => expect(socket.emitted.filter((e) => e.event === 'voice:idle')).toHaveLength(1));
 
+    // The failed turn's own error and idle carry the id the turn ran under.
+    const { turnId } = runTurn.mock.calls.at(-1)[0];
+    expect(turnId).toEqual(expect.any(String));
     expect(socket.emitted.filter((e) => e.event === 'voice:error')).toEqual([{
       event: 'voice:error',
-      payload: { stage: 'text', message: 'Voice LLM request timed out' },
+      payload: { turnId, stage: 'text', message: 'Voice LLM request timed out' },
     }]);
     expect(socket.emitted.filter((e) => e.event === 'voice:idle')).toEqual([{
       event: 'voice:idle',
-      payload: { reason: 'error' },
+      payload: { turnId, reason: 'error' },
     }]);
   });
 
@@ -356,6 +360,29 @@ describe('voice:text turn recovery', () => {
     registerVoiceHandlers(socket);
     await socket.fire('voice:text', { text: 'hello', source: inputSource });
     expect(runTurn).toHaveBeenCalledWith(expect.objectContaining({ source: expectedSource }));
+  });
+
+  it.each([
+    ['runs a turn under the id the browser named it', 'c-example_1', 'c-example_1'],
+    ['names a turn itself when the requested id is not a short token', 'bad id\n[injected]', undefined],
+    ['names a turn itself when no id was requested', undefined, undefined],
+  ])('%s', async (_case, requested, expected) => {
+    const socket = makeFakeSocket();
+    registerVoiceHandlers(socket);
+    await socket.fire('voice:text', { text: 'hello', ...(requested !== undefined && { turnId: requested }) });
+    const { turnId } = runTurn.mock.calls.at(-1)[0];
+    if (expected) expect(turnId).toBe(expected);
+    else expect(turnId).toMatch(/^[0-9a-f]{8}$/);
+  });
+
+  it('tags a refused text request\'s error with its turn id', async () => {
+    const socket = makeFakeSocket();
+    registerVoiceHandlers(socket);
+    await socket.fire('voice:text', { text: 'x'.repeat(4001), turnId: 'c-too-long' });
+    expect(runTurn).not.toHaveBeenCalled();
+    expect(socket.emitted).toContainEqual({
+      event: 'voice:error', payload: { turnId: 'c-too-long', stage: 'text', message: 'text too long (4001 > 4000 chars)' },
+    });
   });
 
   it('sanitizes UI index elements to bounded DOM-index fields', async () => {
@@ -1555,6 +1582,18 @@ describe('realtime speech-to-speech voice call', () => {
 
     expect(runTurn).not.toHaveBeenCalled();
     expect(socket.emitted).toContainEqual({ event: 'voice:idle', payload: { reason: 'realtime-active' } });
+  });
+
+  it('tags a refused request\'s idle and error with the turn id the browser named it', async () => {
+    openRealtimeCall.mockResolvedValue(makeSession());
+    const socket = makeLocalSocket();
+    registerVoiceHandlers(socket);
+    await socket.fire('voice:realtime:start');
+
+    await socket.fire('voice:text', { text: 'what time is it', turnId: 'c-refused' });
+
+    expect(socket.emitted).toContainEqual({ event: 'voice:idle', payload: { turnId: 'c-refused', reason: 'realtime-active' } });
+    expect(socket.emitted).toContainEqual({ event: 'voice:error', payload: expect.objectContaining({ turnId: 'c-refused', code: 'REALTIME_ACTIVE' }) });
   });
 
   it.each([

@@ -7,7 +7,7 @@
  */
 
 import { isFlux2 } from './runners.js';
-import { usesFlux3, usesMinimaxH3Image, usesMossSwift } from './imageRuntimeRemedies.js';
+import { IMAGE_RUNTIME } from './imageRuntimeRemedies.js';
 
 export const DEFAULT_LOCAL_IMAGE_DIMENSION = 1024;
 
@@ -29,12 +29,28 @@ const ALIGNED_BOUNDS = Object.freeze({ min: 256, max: 1024, step: 16 });
 const isQwenImage21 = (model) => model?.pipelineClass === 'QwenImage21Pipeline';
 const isQuantizedFlux2 = (model) => isFlux2(model) && (model.quantization || 'sdnq') !== 'none';
 
-// A catalog `maxReferenceImages` replaces the default, but never raises a limit
-// the rules below enforce.
-const maxReferencesFor = (model) => {
-  if (usesMossSwift(model)) return 0;
-  const ruleCap = usesFlux3(model) ? FLUX3_MAX_REFERENCES
-    : usesMinimaxH3Image(model) ? MINIMAX_H3_IMAGE_MAX_REFERENCES : null;
+// The client shares these rules without loading the server's runtime adapters.
+const isolatedInputRules = new Map([
+  [IMAGE_RUNTIME.FLUX3, {
+    problem: flux3Problem,
+    limits: { maxReferences: FLUX3_MAX_REFERENCES, fixedReferenceStrength: true, resolutionBounds: ALIGNED_BOUNDS, quantize: false },
+    supportsNegativePrompt: false,
+  }],
+  [IMAGE_RUNTIME.MINIMAX_H3_IMAGE, {
+    problem: minimaxH3ImageProblem,
+    limits: { maxReferences: MINIMAX_H3_IMAGE_MAX_REFERENCES, fixedReferenceStrength: true, maxAspect: MINIMAX_H3_IMAGE_MAX_ASPECT, lockedSteps: MINIMAX_H3_IMAGE_STEPS },
+    supportsNegativePrompt: false,
+  }],
+  [IMAGE_RUNTIME.MOSS_SWIFT, {
+    problem: mossProblem,
+    limits: { maxReferences: 0, resolutionBounds: ALIGNED_BOUNDS, maxSteps: MOSS_MAX_STEPS, maxGuidance: MOSS_MAX_GUIDANCE, quantize: false },
+    supportsNegativePrompt: true,
+  }],
+]);
+
+// A catalog cap may lower the runner's limit. Without a runner limit, the
+// catalog cap replaces the family default.
+const maxReferencesFor = (model, ruleCap) => {
   const declared = model?.maxReferenceImages;
   if (Number.isInteger(declared)) return Math.max(0, Math.min(declared, ruleCap ?? declared));
   if (ruleCap != null) return ruleCap;
@@ -48,28 +64,26 @@ const maxReferencesFor = (model) => {
  * restricted and no reference slot is offered.
  */
 export function localImageInputLimits(model) {
-  const flux3 = usesFlux3(model);
-  const minimax = usesMinimaxH3Image(model);
-  const moss = usesMossSwift(model);
-  const takesNoInitOrLora = flux3 || minimax || moss;
-  const initImage = !takesNoInitOrLora && model?.supportsImg2Img !== false;
-  const loras = !takesNoInitOrLora && model?.supportsLoras !== false;
+  const rules = isolatedInputRules.get(model?.runner);
+  const initImage = !rules && model?.supportsImg2Img !== false;
+  const loras = !rules && model?.supportsLoras !== false;
   return {
     initImage,
-    maxReferences: maxReferencesFor(model),
     sharedInputCap: isQwenImage21(model) ? QWEN_IMAGE_21_MAX_INPUTS : null,
     referencesWithInitImage: initImage && !isFlux2(model),
     referencesWithLoras: loras && !isQuantizedFlux2(model),
     loras,
-    negativePrompt: !flux3 && !minimax && model?.supportsNegativePrompt !== false,
-    fixedReferenceStrength: flux3 || minimax,
-    resolutionBounds: flux3 || moss ? ALIGNED_BOUNDS : null,
-    maxAspect: minimax ? MINIMAX_H3_IMAGE_MAX_ASPECT : null,
-    lockedSteps: minimax ? MINIMAX_H3_IMAGE_STEPS : null,
-    maxSteps: moss ? MOSS_MAX_STEPS : null,
-    maxGuidance: moss ? MOSS_MAX_GUIDANCE : null,
+    negativePrompt: rules?.supportsNegativePrompt !== false && model?.supportsNegativePrompt !== false,
+    fixedReferenceStrength: false,
+    resolutionBounds: null,
+    maxAspect: null,
+    lockedSteps: null,
+    maxSteps: null,
+    maxGuidance: null,
     // False where the weights fix the quantization, so no setting is offered or sent.
-    quantize: !flux3 && !moss,
+    quantize: true,
+    ...rules?.limits,
+    maxReferences: maxReferencesFor(model, rules?.limits.maxReferences),
   };
 }
 
@@ -149,9 +163,8 @@ function flux2Problem(model, { hasInitImage = false, referenceCount = 0, loraCou
  * `hasInitImage`, `referenceCount` and `loraCount`.
  */
 export function localImageInputProblem(model, inputs = {}) {
-  if (usesFlux3(model)) return flux3Problem(inputs);
-  if (usesMinimaxH3Image(model)) return minimaxH3ImageProblem(inputs);
-  if (usesMossSwift(model)) return mossProblem(inputs);
+  const rules = isolatedInputRules.get(model?.runner);
+  if (rules) return rules.problem(inputs);
   return isFlux2(model) ? flux2Problem(model, inputs) : null;
 }
 

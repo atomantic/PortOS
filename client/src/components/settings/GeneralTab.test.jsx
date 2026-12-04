@@ -8,13 +8,14 @@ vi.mock('./MaintenancePanel.jsx', () => ({ default: () => null }));
 vi.mock('../../services/apiSystem.js', () => ({
   getSettings: vi.fn(),
   updateSettings: vi.fn(),
+  patchSettingsSlice: vi.fn(),
 }));
 vi.mock('../ui/Toast');
 vi.mock('../ThemePickerPanel', () => ({
   default: () => <div>Theme picker</div>,
 }));
 
-import { getSettings, updateSettings } from '../../services/apiSystem.js';
+import { getSettings, patchSettingsSlice, updateSettings } from '../../services/apiSystem.js';
 import { GeneralTab } from './GeneralTab';
 
 const SETTINGS = {
@@ -55,6 +56,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   getSettings.mockResolvedValue(SETTINGS);
   updateSettings.mockResolvedValue({});
+  patchSettingsSlice.mockResolvedValue({});
 });
 
 describe('GeneralTab unsaved changes', () => {
@@ -212,8 +214,9 @@ describe('GeneralTab unsaved changes', () => {
     await act(async () => {
       fireEvent.click(within(locationCard()).getByRole('button', { name: 'Save' }));
     });
-    expect(updateSettings).toHaveBeenLastCalledWith(
-      { location: { lat: 40.7128, lon: SETTINGS.location.lon } },
+    expect(patchSettingsSlice).toHaveBeenLastCalledWith(
+      'location',
+      { lat: 40.7128, lon: SETTINGS.location.lon },
       { silent: true },
     );
     expect(screen.queryByText('Unsaved changes')).toBeNull();
@@ -222,9 +225,8 @@ describe('GeneralTab unsaved changes', () => {
   it('locks each section during its save without hiding another section\'s discard prompt', async () => {
     const timezoneSave = deferred();
     const locationSave = deferred();
-    updateSettings
-      .mockReturnValueOnce(timezoneSave.promise)
-      .mockReturnValueOnce(locationSave.promise);
+    updateSettings.mockReturnValueOnce(timezoneSave.promise);
+    patchSettingsSlice.mockReturnValueOnce(locationSave.promise);
     const router = await renderTab();
     const timezoneInput = screen.getByLabelText('Timezone (IANA)');
     const latitudeInput = screen.getByLabelText('Latitude (-90 to 90)');
@@ -293,7 +295,7 @@ describe('GeneralTab unsaved changes', () => {
   });
 
   it('keeps a failed location save dirty and guarded', async () => {
-    updateSettings.mockRejectedValueOnce(new Error('location offline'));
+    patchSettingsSlice.mockRejectedValueOnce(new Error('location offline'));
     const router = await renderTab();
     fireEvent.change(screen.getByLabelText('Longitude (-180 to 180)'), {
       target: { value: '-74.006' },
@@ -307,5 +309,21 @@ describe('GeneralTab unsaved changes', () => {
 
     await navigate(router, '/settings/security');
     expect(screen.getByText(CONFIRM)).toBeInTheDocument();
+  });
+
+  it('keeps each section\'s save error apart and retires it when that section is edited', async () => {
+    updateSettings.mockRejectedValueOnce(new Error('timezone offline'));
+    patchSettingsSlice.mockRejectedValueOnce(new Error('location offline'));
+    await renderTab();
+    fireEvent.change(screen.getByLabelText('Timezone (IANA)'), { target: { value: 'America/New_York' } });
+    fireEvent.change(screen.getByLabelText('Longitude (-180 to 180)'), { target: { value: '-74.006' } });
+    await act(async () => { fireEvent.click(within(timezoneCard()).getByRole('button', { name: 'Save' })); });
+    await act(async () => { fireEvent.click(within(locationCard()).getByRole('button', { name: 'Save' })); });
+    expect(within(timezoneCard()).getByRole('alert')).toHaveTextContent('timezone offline');
+    expect(within(locationCard()).getByRole('alert')).toHaveTextContent('location offline');
+
+    fireEvent.change(screen.getByLabelText('Timezone (IANA)'), { target: { value: 'Europe/Paris' } });
+    expect(within(timezoneCard()).queryByRole('alert')).toBeNull();
+    expect(within(locationCard()).getByRole('alert')).toHaveTextContent('location offline');
   });
 });

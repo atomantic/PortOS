@@ -70,6 +70,7 @@ vi.mock('../lib/mediaModels.js', async (importOriginal) => ({
 
 vi.mock('../lib/hfCache.js', () => ({
   inspectModelCache: vi.fn(async (repo) => ({ cached: state.cachedRepos.has(repo) })),
+  verifyCachedRepoFiles: vi.fn(async (repo) => ({ status: state.cachedRepos.has(repo) ? 'ok' : 'missing' })),
   findCachedRepoFiles: vi.fn(async (repo, files) => (
     state.cachedRepos.has(repo) ? files.map((file) => `/cached/${file}`) : null
   )),
@@ -674,6 +675,26 @@ describe('federated media provider — image/video kinds', () => {
     state.mossStatus = { readiness: 'ready' };
     status = await getFederatedMediaProviderStatus(imageConfig(), { kinds: ['image'] });
     expect(status.capabilities[0]).toMatchObject({ ready: true, runtimeReady: true, inputAssets: null });
+  });
+
+  it.each([
+    ['flux3-klein-q4', 'flux3'],
+    ['minimax-h3-image-bf16', 'minimax-h3-image'],
+    ['moss-image-sft-bf16', 'moss-swift'],
+  ])('routes a peer request for %s without configured legacy Python', async (modelId, runner) => {
+    const selection = { engine: 'local', modelId };
+    const providerConfig = { ...imageConfig(), imageModels: [selection] };
+    state.settings = { federation: { mediaProvider: providerConfig } };
+    state.mossStatus = { readiness: 'ready' };
+    state.imageModels = [{ id: modelId, runner, repo: 'example/model', revision: 'pinned', repoFiles: ['weights.safetensors'] }];
+    state.cachedRepos = new Set(['example/model']);
+
+    await expect(submitFederatedMediaJob({
+      callerId: 'peer-example', config: providerConfig, input: { ...imageInput(), ...selection }, idempotencyKey: 'isolated-image',
+    })).resolves.toMatchObject({ job: { status: 'queued', kind: 'image' } });
+    expect(enqueueJob).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'image', params: expect.objectContaining({ modelId, pythonPath: null }),
+    }));
   });
 
   it('keeps other capabilities available when a native cache probe fails', async () => {

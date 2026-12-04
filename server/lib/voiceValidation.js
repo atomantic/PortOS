@@ -74,6 +74,10 @@ export const voiceAvatarFilenameParamsSchema = z.object({ filename: mediaFilenam
 export const facetimeActionSchema = z.object({}).strict();
 export const voiceLlmPreloadSchema = z.object({}).strict();
 
+// `?reconcile=setup` is the Settings → Voice Save & Reconcile opt-in to
+// installing assets and warming models; every other save never provisions.
+export const voiceConfigQuerySchema = z.object({ reconcile: z.literal('setup').optional() }).strict();
+
 export const voiceConfigPatchSchema = z.object({
   enabled: z.boolean().optional(),
   hotkey: z.string().max(32).optional(),
