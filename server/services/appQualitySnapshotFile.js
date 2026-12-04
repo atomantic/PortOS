@@ -37,6 +37,9 @@ import {
 
 export { APP_QUALITY_SNAPSHOT_FILENAME, APP_QUALITY_SNAPSHOT_MAX_BYTES };
 export const QUALITY_SNAPSHOT_BRANCH = 'portos/quality-snapshot';
+// Audit-triggered publishes are limited to one per app per window; a skipped
+// publish loses nothing because the next one rebuilds from all measurements.
+export const AUDIT_SNAPSHOT_MIN_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 const snapshotPath = (repoPath, filename = APP_QUALITY_SNAPSHOT_FILENAME) => join(repoPath, filename);
 // 'future-categories' is readable (known rows are used) but was written by a
@@ -209,6 +212,23 @@ function invalidSnapshot(app, result) {
   return null;
 }
 
+// True when the snapshot file's last commit on the remote default branch is
+// newer than `minIntervalMs`. A missing file or unreadable time means "publish".
+async function publishedRecently(git, app, defaultBranch, minIntervalMs, now = Date.now()) {
+  let result;
+  try {
+    result = await git.execGit(
+      ['log', '-1', '--format=%ct', `origin/${defaultBranch}`, '--', APP_QUALITY_SNAPSHOT_FILENAME],
+      app.repoPath, { ignoreExitCode: true });
+  } catch {
+    return false;
+  }
+  if (!result || result.exitCode !== 0) return false;
+  const seconds = Number.parseInt(String(result.stdout || '').trim(), 10);
+  if (!Number.isFinite(seconds)) return false;
+  return now - seconds * 1000 < minIntervalMs;
+}
+
 async function publishNow(app, deps) {
   const git = deps.git || await import('./git.js');
   // Evidence is resolved before any remote check so a repo that is not a
@@ -220,6 +240,9 @@ async function publishNow(app, deps) {
 
   const base = await repoBase(app, git);
   if (base.skip) return base.skip;
+  if (deps.minIntervalMs && await publishedRecently(git, app, base.defaultBranch, deps.minIntervalMs, deps.now?.())) {
+    return skipped(app, 'recently-published');
+  }
   const onDefault = await readPublishedGitSnapshot(git, app.repoPath, `origin/${base.defaultBranch}`);
   if (REWRITE_BLOCKED.has(onDefault.status)) return untouched(app, onDefault.status);
   if (onDefault.status === 'repository-mismatch') return skipped(app, 'repository-mismatch');

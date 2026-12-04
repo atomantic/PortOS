@@ -1,4 +1,4 @@
-import { it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // Git/filesystem are synthetic in this suite; real durable admission has its own boundary tests.
 import { basename, join } from 'node:path';
 import {
@@ -1012,4 +1012,37 @@ it('falls back to merge-on-green when the forge refuses the immediate merge and 
   expect(deps.queuePendingMerge).toHaveBeenCalledWith(app.id, expect.objectContaining({ prUrl, prBranch: QUALITY_SNAPSHOT_BRANCH }));
   expect(spawnedGuard(deps)).toBe(false);
   expect(deps.rm).toHaveBeenCalledWith(worktreePath, { recursive: true, force: true });
+});
+
+describe('audit publish interval', () => {
+  const NOW = Date.parse('2026-12-04T12:00:00Z');
+  const logAt = (ageMs, exitCode = 0) => vi.fn(async (args) => {
+    if (args[0] === 'log') return { exitCode, stdout: `${Math.floor((NOW - ageMs) / 1000)}\n`, stderr: '' };
+    if (args[0] === 'show' || args[0] === 'rev-parse') return missingShow;
+    return { exitCode: 0, stdout: '', stderr: '' };
+  });
+  const run = (execGit, extra = {}) => {
+    const deps = testDeps({ git: gitDouble({ execGit }), now: () => NOW, ...extra });
+    return publishAppQualitySnapshot(app, deps).then(result => ({ result, deps }));
+  };
+  const hour = 60 * 60 * 1000;
+  const minIntervalMs = 6 * hour;
+
+  it('skips inside the window without a worktree or PR', async () => {
+    const { result, deps } = await run(logAt(hour), { minIntervalMs });
+    expect(result).toMatchObject({ published: false, reason: 'recently-published' });
+    expect(deps.addWorktree).not.toHaveBeenCalled();
+    expect(deps.git.createPR).not.toHaveBeenCalled();
+  });
+
+  it('publishes after the window', async () => {
+    const { result, deps } = await run(logAt(7 * hour), { minIntervalMs });
+    expect(result.reason).not.toBe('recently-published');
+    expect(deps.git.createPR).toHaveBeenCalled();
+  });
+
+  it('always publishes when no interval is passed', async () => {
+    const { deps } = await run(logAt(60 * 1000));
+    expect(deps.git.createPR).toHaveBeenCalled();
+  });
 });
