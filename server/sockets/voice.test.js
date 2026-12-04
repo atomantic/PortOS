@@ -362,6 +362,19 @@ describe('voice:text turn recovery', () => {
     expect(runTurn).toHaveBeenCalledWith(expect.objectContaining({ source: expectedSource }));
   });
 
+  it.each([
+    ['runs a turn under the id the browser named it', 'c-example_1', 'c-example_1'],
+    ['names a turn itself when the requested id is not a short token', 'bad id\n[injected]', undefined],
+    ['names a turn itself when no id was requested', undefined, undefined],
+  ])('%s', async (_case, requested, expected) => {
+    const socket = makeFakeSocket();
+    registerVoiceHandlers(socket);
+    await socket.fire('voice:text', { text: 'hello', ...(requested !== undefined && { turnId: requested }) });
+    const { turnId } = runTurn.mock.calls.at(-1)[0];
+    if (expected) expect(turnId).toBe(expected);
+    else expect(turnId).toMatch(/^[0-9a-f]{8}$/);
+  });
+
   it('sanitizes UI index elements to bounded DOM-index fields', async () => {
     const socket = makeFakeSocket();
     registerVoiceHandlers(socket);

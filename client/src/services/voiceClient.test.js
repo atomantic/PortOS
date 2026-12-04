@@ -297,6 +297,24 @@ describe('voice playback cancellation', () => {
     await expect(voiceClient.whenPlaybackDrained()).resolves.toBe(true);
   });
 
+  it('names each submitted turn and drops a replaced request\'s events even when none had arrived', async () => {
+    voiceClient.sendText('first question');
+    const [, first] = socket.emit.mock.calls.find(([event]) => event === 'voice:text');
+    expect(first.turnId).toEqual(expect.any(String));
+    // The user barges in before any event of the first request arrived.
+    voiceClient.interrupt();
+    trigger('voice:transcript', { turnId: first.turnId, text: 'first question' });
+    emitTtsAudio('reply to the replaced request', first.turnId);
+    expect(audio.decodeCalls).toBe(0);
+
+    socket.emit.mockClear();
+    voiceClient.sendText('second question');
+    const [, second] = socket.emit.mock.calls.find(([event]) => event === 'voice:text');
+    expect(second.turnId).not.toBe(first.turnId);
+    emitTtsAudio('reply to the second request', second.turnId);
+    await vi.waitFor(() => expect(audio.sources).toHaveLength(1));
+  });
+
   it('stops the current turn\'s remaining audio when another tab takes over voice output', async () => {
     const turnId = startServerTurn();
     emitTtsAudio('first sentence', turnId);

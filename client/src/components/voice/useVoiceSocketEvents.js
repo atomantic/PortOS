@@ -63,6 +63,10 @@ export function useVoiceSocketEvents({
     // retired turn, or one without an id while the user's new turn waits for its id.
     const currentTurnOf = (d) => (isLive() ? claimVoiceTurnEvent(d?.turnId) : null);
 
+    // A tool's UI action from a turn the user already replaced must not run;
+    // an action without an id is not tied to a turn and always runs.
+    const isRetiredTurnEvent = (d) => Boolean(d?.turnId) && !currentTurnOf(d);
+
     // Source-card state for a server-named turn; reset whenever the turn changes.
     const sourceTurnOf = (turn) => {
       if (!turn?.turnId) return null;
@@ -153,13 +157,15 @@ export function useVoiceSocketEvents({
         setStage(currentRestStage());
       }),
       onVoiceEvent('voice:navigate', (d) => {
+        if (isRetiredTurnEvent(d)) return;
         if (d?.path && typeof d.path === 'string') navigate(d.path);
       }),
       onVoiceEvent('voice:theme', (d) => {
+        if (isRetiredTurnEvent(d)) return;
         if (d && typeof d === 'object') applyVoiceThemeRef.current?.(d);
       }),
       onVoiceEvent('voice:transceiver', (d) => {
-        if (!d?.action) return;
+        if (!d?.action || isRetiredTurnEvent(d)) return;
         applyVoiceTransceiverRef.current?.(d).catch((error) => {
           if (isLive() && !error?.toasted) toast.error('Could not apply the transceiver action.');
         });
@@ -184,19 +190,19 @@ export function useVoiceSocketEvents({
           toast(`📓 +"${preview}"`);
         }
       }),
-      onVoiceEvent('voice:ui:click', (d) => runUiAction(
+      onVoiceEvent('voice:ui:click', (d) => isRetiredTurnEvent(d) || runUiAction(
         doClick(d?.target),
         `Voice: couldn't click "${d?.target?.label || d?.target?.ref}"`,
       )),
-      onVoiceEvent('voice:ui:fill', (d) => runUiAction(
+      onVoiceEvent('voice:ui:fill', (d) => isRetiredTurnEvent(d) || runUiAction(
         doFill(d?.target, d?.value),
         `Voice: couldn't fill "${d?.target?.label || d?.target?.ref}"`,
       )),
-      onVoiceEvent('voice:ui:select', (d) => runUiAction(
+      onVoiceEvent('voice:ui:select', (d) => isRetiredTurnEvent(d) || runUiAction(
         doSelect(d?.target, d?.option),
         `Voice: couldn't select "${d?.option}" on "${d?.target?.label}"`,
       )),
-      onVoiceEvent('voice:ui:check', (d) => runUiAction(
+      onVoiceEvent('voice:ui:check', (d) => isRetiredTurnEvent(d) || runUiAction(
         doSetCheckbox(d?.target, d?.checked),
         `Voice: couldn't toggle "${d?.target?.label}"`,
       )),

@@ -19,6 +19,12 @@ import { MAX_AUDIO_BYTES, MAX_SCREENSHOT_BYTES, audioBuffer, audioByteLength } f
 const HISTORY_MESSAGES = 24;
 // Text utterances are short; 4 KB covers any realistic spoken turn and rejects prompt-stuffing.
 const MAX_TEXT_LEN = 4000;
+// The browser names the turns it submits so it can retire one before any of its
+// events arrive. The id lands in logs and events, so only a short token is kept.
+const CLIENT_TURN_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const requestedTurnId = (payload) => (
+  typeof payload?.turnId === 'string' && CLIENT_TURN_ID_RE.test(payload.turnId) ? payload.turnId : undefined
+);
 
 export const createTurnHandlers = (socket, { isRealtimeActive }) => {
   const state = {
@@ -53,13 +59,13 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
     }
   };
 
-  const runTurnWithState = async ({ audio, mimeType, text, source, errorStage }) => {
+  const runTurnWithState = async ({ audio, mimeType, text, source, errorStage, clientTurnId }) => {
     state.ctrl?.abort();
     state.ctrl = new AbortController();
     const { signal } = state.ctrl;
     // Named before the turn runs so this handler's own error and idle for a
     // failed turn carry the same id as the turn's events.
-    const turnId = randomUUID().slice(0, 8);
+    const turnId = clientTurnId || randomUUID().slice(0, 8);
 
     const emit = (event, data) => {
       if (signal.aborted) return;
@@ -135,7 +141,7 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
     // Normalize mimeType — reject anything that isn't a plain string to keep
     // downstream HTTP multipart stable.
     const mimeType = typeof rawMime === 'string' && rawMime.length <= 64 ? rawMime : 'audio/wav';
-    await runTurnWithState({ audio: audioBuffer(audio), mimeType, errorStage: 'turn' });
+    await runTurnWithState({ audio: audioBuffer(audio), mimeType, errorStage: 'turn', clientTurnId: requestedTurnId(payload) });
   };
 
   const onText = async (payload = {}) => {
@@ -156,7 +162,7 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
       return;
     }
     const source = payload?.source === 'voice' || payload?.source === 'text' ? payload.source : undefined;
-    await runTurnWithState({ text, source, errorStage: 'text' });
+    await runTurnWithState({ text, source, errorStage: 'text', clientTurnId: requestedTurnId(payload) });
   };
 
   const onInterrupt = () => {

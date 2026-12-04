@@ -175,6 +175,7 @@ import { changeVoiceAvatar, fetchVoiceAvatar, saveAvatarChannels } from '../../s
 import { updateVoiceConfig, preloadVoiceLlm } from '../../services/apiVoice';
 import { ENGAGE_EVENT, DISENGAGE_EVENT } from '../../services/voiceVisibility';
 import { REALTIME_ACTIVE_EVENT } from '../../services/voiceRealtime';
+import { submitClientVoiceTurn } from '../../services/voiceTurn';
 
 const HIDDEN_KEY = 'portos.voice.hidden';
 const VISUAL_MODE_KEY = 'portos.voice.visualMode';
@@ -695,6 +696,43 @@ describe('VoiceWidget async lifecycle', () => {
     await settle();
     expect(ui.getByRole('log')).toHaveTextContent('Fresh answer');
     expect(ui.getByText('Standby', { selector: '[role="status"]' })).toBeInTheDocument();
+  });
+
+  it('ignores a replaced request\'s first events and UI actions while the newer typed turn resolves locally', async () => {
+    mocks.getVoiceConfig.mockResolvedValue({ ...ENABLED_CONFIG, llm: { fastPath: { enabled: true } } });
+    let resolveFastPath;
+    mocks.resolveTurn.mockReturnValueOnce(new Promise((r) => { resolveFastPath = r; }));
+    const Location = () => <output aria-label="Current location">{useLocation().pathname}</output>;
+    localStorage.setItem(HIDDEN_KEY, '0');
+    render(<><VoiceWidgetGate><VoiceToggleButton /></VoiceWidgetGate><Location /></>);
+    const widget = await screen.findByRole('complementary', { name: 'Voice assistant' });
+    expandWidget(widget);
+    await settle();
+    const ui = within(widget);
+    const receive = (event, data) => act(() => mocks.events.get(event)?.(data));
+
+    // An earlier request was submitted; none of its events has arrived yet.
+    const earlier = submitClientVoiceTurn();
+    fireEvent.change(ui.getByLabelText('Message to the voice assistant'), { target: { value: 'newer question' } });
+    fireEvent.click(ui.getByRole('button', { name: 'Send text' }));
+    await settle();
+
+    receive('voice:transcript', { turnId: earlier, text: 'earlier question', source: 'voice' });
+    receive('voice:navigate', { turnId: earlier, path: '/replaced-turn-page' });
+    receive('voice:llm:delta', { turnId: earlier, delta: 'Stale reply' });
+    receive('voice:idle', { turnId: earlier, reason: 'turn-complete' });
+    await settle();
+    expect(screen.getByLabelText('Current location')).not.toHaveTextContent('/replaced-turn-page');
+    expect(ui.getByRole('log')).not.toHaveTextContent('Stale reply');
+    expect(ui.getByRole('log')).not.toHaveTextContent('earlier question');
+    expect(ui.getByText('Thinking', { selector: '[role="status"]' })).toBeInTheDocument();
+
+    // A navigation that is not part of any turn still applies.
+    receive('voice:navigate', { path: '/untied-page' });
+    await settle();
+    expect(screen.getByLabelText('Current location')).toHaveTextContent('/untied-page');
+    await act(async () => { resolveFastPath({ tier: 'server' }); });
+    expect(voiceClientMock.sendText).toHaveBeenCalledWith('newer question');
   });
 
   it('shows a failed turn\'s error when the server names a turn the widget has not seen yet', async () => {
