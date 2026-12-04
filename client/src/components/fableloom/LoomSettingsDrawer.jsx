@@ -27,6 +27,7 @@ import BackendChipStrip from '../media/BackendChipStrip';
 import ProviderModelSelector from '../ProviderModelSelector';
 import { FormField } from '../ui/FormField.jsx';
 import ListLoadError from '../ui/ListLoadError';
+import { modelOptions } from './loomModelOptions';
 import toast from '../ui/Toast';
 import useProviderModels from '../../hooks/useProviderModels';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
@@ -60,16 +61,6 @@ const VIDEO_RENDER_BACKENDS = [
   { id: 'reactor', label: 'Reactor.inc', icon: Cloud },
   { id: 'runway', label: 'Runway', icon: Cloud },
 ];
-
-const modelOptions = (models, selected) => {
-  const options = (Array.isArray(models) ? models : [])
-    .filter((model) => model?.id)
-    .map((model) => ({ id: model.id, label: model.name || model.id }));
-  if (selected && !options.some((option) => option.id === selected)) {
-    return [{ id: selected, label: `${selected} (unavailable)` }, ...options];
-  }
-  return options;
-};
 
 const fetchImageModels = () => listImageModels({ silent: true });
 const fetchVideoModels = () => listVideoModels({ silent: true });

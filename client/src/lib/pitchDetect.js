@@ -203,7 +203,7 @@ export const detectFrequency = (frame, opts = {}) => {
 // Median of a short numeric array (odd or even length). Used to smooth the
 // per-frame pitch — the median kills the lone octave-jump outliers that raw
 // frame-by-frame vocal detection produces, where a mean would smear them in.
-const median = (values) => {
+export const median = (values) => {
   if (!values.length) return null;
   const sorted = [...values].sort((a, b) => a - b);
   const mid = sorted.length >> 1;

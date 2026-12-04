@@ -20,6 +20,7 @@ import {
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import { formatDateNumeric } from '../../../utils/formatters';
 import LoadFailedState from '../../ui/LoadFailedState';
+import { urgencyColor } from './urgencyColor';
 
 const CATEGORY_CONFIG = {
   creative: { label: 'Creative', icon: Lightbulb, color: 'text-purple-400', bg: 'bg-purple-500/20' },
@@ -38,13 +39,6 @@ const HORIZON_OPTIONS = [
   { value: '20-year', label: '20 Years' },
   { value: 'lifetime', label: 'Lifetime' }
 ];
-
-function urgencyColor(urgency) {
-  if (urgency == null) return 'text-gray-500';
-  if (urgency >= 0.7) return 'text-port-error';
-  if (urgency >= 0.4) return 'text-port-warning';
-  return 'text-port-success';
-}
 
 function urgencyLabel(urgency) {
   if (urgency == null) return 'Unknown';

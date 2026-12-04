@@ -7,6 +7,7 @@ import {
 } from '../../icons';
 import NetworkLogo, { networkLabel } from './BeeperNetworkLogo';
 import BeeperThread from './BeeperThread';
+import BeeperAvatar from './BeeperAvatar';
 import BeeperNewConversation from './BeeperNewConversation';
 import ConnectionStatusDot from '../../ui/ConnectionStatusDot';
 import toast from '../../ui/Toast';
@@ -147,27 +148,6 @@ const isRecentActivity = (iso) => {
   return Number.isFinite(ts) && Date.now() - ts < RECENT_ACTIVITY_WINDOW_MS;
 };
 
-const initials = (name) => String(name || '?')
-  .replace(/^[#+@]/, '')
-  .split(/\s+/)
-  .slice(0, 2)
-  .map((word) => word[0])
-  .filter(Boolean)
-  .join('')
-  .toUpperCase() || '?';
-
-function Avatar({ name, size = 40 }) {
-  return (
-    <div
-      className="flex shrink-0 items-center justify-center rounded-full bg-port-border font-medium text-gray-300"
-      style={{ width: size, height: size, fontSize: size * 0.34 }}
-      aria-hidden="true"
-    >
-      {initials(name)}
-    </div>
-  );
-}
-
 /**
  * The list header's sweep-visibility strip (#80): "Syncing… N of M accounts"
  * while a sweep runs, "Last synced HH:MM" once one has finished, and nothing
@@ -291,7 +271,7 @@ function PinnedGrid({ conversations, unified, onSelect }) {
           className="relative flex flex-col items-center gap-1 pt-1"
         >
           <span className="relative">
-            <Avatar name={conversation.title} size={48} />
+            <BeeperAvatar name={conversation.title} size={48} />
             {conversation.unreadCount > 0 && (
               <span className="absolute -right-1 -top-1 z-10 min-w-4 rounded-full bg-port-accent px-1 text-center text-[10px] font-semibold text-port-bg ring-2 ring-port-bg">
                 {conversation.unreadCount > 99 ? '99+' : conversation.unreadCount}
@@ -343,7 +323,7 @@ function ConversationRow({ conversation, unified, selected, onSelect }) {
       className={`flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-port-card ${selected ? 'bg-port-card' : ''}`}
     >
       <span className="relative shrink-0">
-        <Avatar name={conversation.title} />
+        <BeeperAvatar name={conversation.title} />
         {/* THE conditional rule from #9: badge only when the list spans networks. */}
         {unified && (
           <span data-testid="network-badge" className="absolute -bottom-0.5 -right-0.5 rounded-full ring-2 ring-port-bg">

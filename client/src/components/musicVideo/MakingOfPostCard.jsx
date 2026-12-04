@@ -8,7 +8,7 @@ import Pill from '../ui/Pill.jsx';
 import toast from '../ui/Toast.jsx';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { formatCount, formatDateTime } from '../../utils/formatters.js';
-import { videoPosterForJob } from '../../lib/creativeDirectorPreview.js';
+import { itemMediaHref, itemMediaThumb } from './makingOfMedia.js';
 import {
   MAKING_OF_ITEM_ROLE_LABELS,
   MAKING_OF_POST_PLATFORMS,
@@ -35,18 +35,6 @@ const STATUS_TONE = {
   staged: 'accent',
   posted: 'success',
 };
-
-function itemMediaThumb(item) {
-  if (!item?.assetId) return null;
-  if (item.kind === 'video') return videoPosterForJob(item.assetId);
-  return `/data/images/${encodeURIComponent(item.assetId)}`;
-}
-
-function itemMediaHref(item) {
-  if (!item?.assetId) return null;
-  if (item.kind === 'video') return `/api/video-gen/history/${encodeURIComponent(item.assetId)}/file`;
-  return `/data/images/${encodeURIComponent(item.assetId)}`;
-}
 
 function summaryRows(summary) {
   return Object.entries(summary || {})

@@ -1,6 +1,7 @@
 import { Cloud, Cpu, Layers, Loader2, Sparkles } from '../icons';
 import BackendChipStrip from '../media/BackendChipStrip';
 import ListLoadError from '../ui/ListLoadError';
+import { modelOptions } from './loomModelOptions';
 import { FABLELOOM_RENDER_FORMATS } from '../../../../server/lib/fableLoomProduction.js';
 
 const IMAGE_BACKENDS = [
@@ -18,16 +19,6 @@ const VIDEO_BACKENDS = [
   { id: 'grok', label: 'Grok', icon: Cloud },
 ];
 
-
-const modelOptions = (models, selected) => {
-  const options = (Array.isArray(models) ? models : [])
-    .filter((model) => model?.id)
-    .map((model) => ({ id: model.id, label: model.name || model.id }));
-  if (selected && !options.some((option) => option.id === selected)) {
-    return [{ id: selected, label: `${selected} (unavailable)` }, ...options];
-  }
-  return options;
-};
 
 export default function LoomRenderFormatControls({
   mode, assetScope, image, video, effort, setEffort, renderFormat, saveRenderFormat, savingRenderFormat,
