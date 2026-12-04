@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { MAX_PERSISTED_RUNS, trimRuns, mirrorStatus, mirrorTimestamp, buildProjectRecord, applyProjectPatch, applyTreatment, applyPlan, applyPlanStepUpdate, applySceneUpdate, appendRun, applyRunUpdate, mergeProjectRecord, startingImageFilename, normalizeModelOverrides, normalizeRenderBackend, resolveStagePin } from './projectsLogic.js';
+import { MAX_PERSISTED_RUNS, trimRuns, mirrorStatus, mirrorTimestamp, buildProjectRecord, applyProjectPatch, applyTreatment, applyPlan, applyPlanStepUpdate, applySceneUpdate, appendRun, applyRunUpdate, mergeProjectRecord, startingImageFilename, normalizeModelOverrides, normalizeRenderBackend, resolveStagePin, invalidateVideoCuts } from './projectsLogic.js';
 import { sanitizeProjectForSync } from '../../lib/projectStoreKit.js';
 
 const VALID_TREATMENT = {
@@ -575,6 +575,74 @@ describe('applyPlan', () => {
     first.plan.steps[0].status = 'failed';
     const revised = applyPlan(first, VALID_PLAN);
     expect(revised.plan.steps[0].status).toBe('pending');
+  });
+  it('enforces Video plan tool and clip-bound rules and invalidates transitive dependents while clearing cuts', () => {
+    const video = {
+      id: 'cd-video', status: 'paused', workspace: 'video', aspectRatio: '16:9',
+      videoWorkRevision: 1,
+      videoRoughCut: { videoId: 'rough-1', filename: 'rough.mp4' },
+      videoFinalCut: { videoId: 'final-1', filename: 'final.mp4' },
+      finalVideoId: 'final-1',
+    };
+    expect(() => applyPlan(video, {
+      productionRevision: 1,
+      steps: [{ stepId: 'bad-tool', toolName: 'pipeline_createSeries', args: {} }],
+    })).toThrow(expect.objectContaining({ code: 'VIDEO_PLAN_TOOL_UNSUPPORTED' }));
+    expect(() => applyPlan(video, {
+      productionRevision: 1,
+      steps: [{ stepId: 'bad-bounds', toolName: 'media_enqueueVideoJob', args: { params: { prompt: 'A calm shore', durationSeconds: 12 } } }],
+    })).toThrow(expect.objectContaining({ code: 'VIDEO_PLAN_CLIP_BOUNDS' }));
+
+    const baseSteps = [
+      { stepId: 's1', toolName: 'media_enqueueVideoJob', args: { params: { prompt: 'Opening shot', durationSeconds: 5 } }, dependsOn: [] },
+      { stepId: 's2', toolName: 'media_enqueueVideoJob', args: { params: { prompt: 'Middle shot', durationSeconds: 5 } }, dependsOn: ['s1'] },
+      { stepId: 's3', toolName: 'media_enqueueVideoJob', args: { params: { prompt: 'Closing shot', durationSeconds: 5 } }, dependsOn: ['s2'] },
+      { stepId: 'ind', toolName: 'media_enqueueVideoJob', args: { params: { prompt: 'Independent shot', durationSeconds: 5 } }, dependsOn: [] },
+    ];
+    const withDonePlan = {
+      ...video,
+      plan: {
+        steps: baseSteps.map((s) => ({ ...s, status: 'done', result: { jobId: `job-${s.stepId}` } })),
+        replanRounds: 0,
+      },
+    };
+    const next = applyPlan(withDonePlan, {
+      productionRevision: 1,
+      steps: baseSteps.map((s) => (s.stepId === 's1'
+        ? { ...s, args: { params: { prompt: 'Revised opening shot', durationSeconds: 5 } } }
+        : s)),
+    });
+    expect(next.plan.steps.map((s) => [s.stepId, s.status])).toEqual([
+      ['s1', 'pending'],
+      ['s2', 'pending'],
+      ['s3', 'pending'],
+      ['ind', 'done'],
+    ]);
+    expect(next.videoWorkRevision).toBe(2);
+    expect(next.videoRoughCut).toBeNull();
+    expect(next.videoFinalCut).toBeNull();
+    expect(next.finalVideoId).toBeNull();
+    expect(next.videoCutHistory.map((c) => c.videoId)).toEqual(['rough-1', 'final-1']);
+  });
+});
+
+describe('invalidateVideoCuts', () => {
+  it('retains deduplicated rough/final cuts in history and clears active cut pointers', () => {
+    const patch = invalidateVideoCuts({
+      videoCutHistory: [{ videoId: 'old-1', filename: 'old.mp4' }],
+      videoRoughCut: { videoId: 'cut-1', filename: 'cut-1.mp4' },
+      videoFinalCut: { videoId: 'cut-1', filename: 'cut-1.mp4' },
+      finalVideoId: 'cut-1',
+    });
+    expect(patch).toEqual({
+      videoCutHistory: [
+        { videoId: 'old-1', filename: 'old.mp4' },
+        { videoId: 'cut-1', filename: 'cut-1.mp4' },
+      ],
+      videoRoughCut: null,
+      videoFinalCut: null,
+      finalVideoId: null,
+    });
   });
 });
 

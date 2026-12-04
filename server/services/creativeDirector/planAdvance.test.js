@@ -491,6 +491,46 @@ describe('advanceAfterPlanStepSettled — executor', () => {
     await advanceAfterPlanStepSettled('cd-1');
     expect(mockDispatch).not.toHaveBeenCalled();
   });
+
+  it('settles dry-run and unobservable long-running steps via the unified completion tail', async () => {
+    const read = makeStore(planProject([
+      step('preview', { toolName: 'pipeline_createSeries' }),
+      step('untracked', { toolName: 'pipeline_generateStage', dependsOn: ['preview'] }),
+    ]));
+    mockDispatch
+      .mockResolvedValueOnce({ ok: true, mode: 'dry-run', planned: true })
+      .mockResolvedValueOnce({ ok: true, mode: 'execute', longRunning: true, result: { id: 'bg-1', noise: 'omitted' } });
+    await advanceAfterPlanStepSettled('cd-1');
+    const p = read();
+    expect(p.status).toBe('complete');
+    expect(p.plan.steps[0]).toMatchObject({ status: 'done', result: { planned: true } });
+    expect(p.plan.steps[1]).toMatchObject({ status: 'done', result: { id: 'bg-1' } });
+    // Non-video plan step updates omit expectedProductionRevision.
+    for (const [, , patch] of mockUpdatePlanStep.mock.calls) {
+      expect('expectedProductionRevision' in patch).toBe(false);
+    }
+  });
+
+  it('threads expectedProductionRevision into every Video plan step update', async () => {
+    const review = await import('./videoReview.js');
+    const gate = vi.spyOn(review, 'videoReviewAllowsDispatch').mockResolvedValue(true);
+    try {
+      makeStore(planProject(
+        [step('clip-1', { toolName: 'media_enqueueVideoJob', args: { params: { prompt: 'Calm water', durationSeconds: 5 } } })],
+        { workspace: 'video', videoWorkRevision: 4 },
+      ));
+      mockDispatch.mockResolvedValueOnce({ ok: false, threw: true, error: 'renderer offline' });
+      await advanceAfterPlanStepSettled('cd-1');
+      expect(mockUpdatePlanStep).toHaveBeenCalledWith('cd-1', 'clip-1', expect.objectContaining({
+        expectedProductionRevision: 4, status: 'running',
+      }));
+      expect(mockUpdatePlanStep).toHaveBeenCalledWith('cd-1', 'clip-1', expect.objectContaining({
+        expectedProductionRevision: 4, status: 'failed',
+      }));
+    } finally {
+      gate.mockRestore();
+    }
+  });
 });
 
 // ---- CD → Autopilot bridge (CDO Phase 3, #2185) ----------------------------

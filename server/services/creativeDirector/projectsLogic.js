@@ -35,7 +35,7 @@ import { isStr } from '../../lib/textUtils.js';
 // "inherit the global AI Assignment"). Additive: the whole record round-trips
 // through the JSONB `data` column verbatim in sanitizeProjectForSync, so this
 // needs no schema-version bump.
-export const MODEL_OVERRIDE_STAGES = ['treatment', 'plan', 'evaluation'];
+const MODEL_OVERRIDE_STAGES = ['treatment', 'plan', 'evaluation'];
 
 export function normalizeModelOverrides(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
@@ -59,7 +59,7 @@ export function normalizeModelOverrides(raw) {
 // non-empty `mode` are kept, and the whole field normalizes to `null` when nothing
 // is pinned — so an unpinned project stores exactly what it stored pre-#3135 and
 // the enqueue-time forcing step has one falsy check instead of three.
-export const RENDER_BACKEND_KINDS = ['image', 'video'];
+const RENDER_BACKEND_KINDS = ['image', 'video'];
 
 export function normalizeRenderBackend(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -410,6 +410,16 @@ function releasePeerRunState(project) {
   return released;
 }
 
+/** Preserve rendered cuts in history and clear active cut pointers on invalidation. */
+export function invalidateVideoCuts(project) {
+  return {
+    videoCutHistory: retainVideoCuts(project),
+    videoRoughCut: null,
+    videoFinalCut: null,
+    finalVideoId: null,
+  };
+}
+
 /** Merge a project metadata patch, validating status. Returns the next record. */
 export function applyProjectPatch(project, patch) {
   if (patch.status && !PROJECT_STATUSES.includes(patch.status)) {
@@ -427,10 +437,7 @@ export function applyProjectPatch(project, patch) {
   const next = { ...project, ...patch, updatedAt: new Date().toISOString() };
   if (project.workspace === 'video' && 'voiceOverLines' in patch && !isDeepStrictEqual(project.voiceOverLines || [], next.voiceOverLines)) {
     next.videoWorkRevision = (project.videoWorkRevision || 0) + 1;
-    next.videoCutHistory = retainVideoCuts(project);
-    next.videoRoughCut = null;
-    next.videoFinalCut = null;
-    next.finalVideoId = null;
+    Object.assign(next, invalidateVideoCuts(project));
     if (project.status === 'complete') next.status = 'paused';
   }
   // A local status change (start, resume, pause, a step this machine ran) takes
@@ -456,10 +463,7 @@ export function applyProjectPatch(project, patch) {
     next.treatment = { ...project.treatment, artifact: { ...project.treatment.artifact, stale: true },
       scenes: project.treatment.scenes.map(scene => ({ ...scene, workRevision: (scene.workRevision || 0) + 1 })) };
     next.videoWorkRevision = (project.videoWorkRevision || 0) + 1;
-    next.videoCutHistory = retainVideoCuts(project);
-    next.videoRoughCut = null;
-    next.videoFinalCut = null;
-    next.finalVideoId = null;
+    Object.assign(next, invalidateVideoCuts(project));
   }
   return next;
 }
@@ -533,7 +537,7 @@ export function applyTreatment(project, treatmentInput, sourceRevisions) {
     ...(project.workspace === 'video' && project.plan?.steps ? {
       plan: retireVideoPlan(project.plan),
     } : {}),
-    ...(project.workspace === 'video' ? { videoCutHistory: retainVideoCuts(project), videoRoughCut: null, videoFinalCut: null, finalVideoId: null } : {}),
+    ...(project.workspace === 'video' ? invalidateVideoCuts(project) : {}),
     status: nextStatus,
     updatedAt: new Date().toISOString(),
   };
@@ -551,6 +555,64 @@ export function applyTreatment(project, treatmentInput, sourceRevisions) {
  * gate reads it. Flips a draft/planning project to `rendering` so the advance
  * loop starts executing; preserves paused/failed (a human parked it).
  */
+function validateVideoPlanSteps(project, steps) {
+  if (steps.some((step) => step.toolName !== 'media_enqueueVideoJob')) {
+    throw new ServerError('Video production plans support bounded media_enqueueVideoJob steps. Use the saved reference and audio choices for other media.', { status: 400, code: 'VIDEO_PLAN_TOOL_UNSUPPORTED' });
+  }
+  for (const step of steps) {
+    const params = step.args?.params || {};
+    if (!Number.isFinite(params.durationSeconds) || params.durationSeconds < 1 || params.durationSeconds > 10
+        || Number(params.chunks || 1) !== 1 || Number(params.batchSize || 1) !== 1) {
+      throw new ServerError('Each Video plan step must render one clip with durationSeconds between 1 and 10.', { status: 400, code: 'VIDEO_PLAN_CLIP_BOUNDS' });
+    }
+    validateVideoShot(project, { sceneId: step.stepId, prompt: String(params.prompt || ''), negativePrompt: params.negativePrompt, durationSeconds: params.durationSeconds }, false);
+  }
+}
+
+function computeInvalidatedPlanStepIds(project, steps, prevById) {
+  const invalidated = new Set();
+  const artifactStale = Boolean(project.treatment?.artifact?.stale);
+  for (const step of steps) {
+    const prior = prevById.get(step.stepId);
+    if (!prior || artifactStale || !isDeepStrictEqual([prior.toolName, prior.args, prior.dependsOn || []], [step.toolName, step.args, step.dependsOn || []])) {
+      invalidated.add(step.stepId);
+    }
+  }
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const step of steps) {
+      if (!invalidated.has(step.stepId) && step.dependsOn?.some((id) => invalidated.has(id))) {
+        invalidated.add(step.stepId);
+        changed = true;
+      }
+    }
+  }
+  return invalidated;
+}
+
+function normalizePlanStep(step, prior, { isVideo, isInvalidated }) {
+  const dependsOn = Array.isArray(step.dependsOn) ? step.dependsOn : [];
+  // Preserve a step the prior plan already finished successfully — a re-plan
+  // must not re-run a completed render or re-issue a created record.
+  if (prior && !isInvalidated && PLAN_STEP_TERMINAL_SUCCESS.has(prior.status)) {
+    return {
+      ...step,
+      status: prior.status,
+      result: prior.result ?? null,
+      retryCount: prior.retryCount ?? 0,
+      dependsOn,
+    };
+  }
+  return {
+    ...step,
+    status: isVideo ? 'pending' : step.status || 'pending',
+    retryCount: isVideo ? 0 : step.retryCount ?? 0,
+    result: isVideo ? null : step.result ?? null,
+    dependsOn,
+  };
+}
+
 export function applyPlan(project, planInput) {
   assertPlannedSourceRevision(project, planInput);
   const parsed = creativeDirectorPlanSchema.safeParse(planInput);
@@ -560,69 +622,44 @@ export function applyPlan(project, planInput) {
       { status: 400, code: 'VALIDATION_ERROR' },
     );
   }
-  if (project.workspace === 'video' && parsed.data.steps.some(step => step.toolName !== 'media_enqueueVideoJob')) {
-    throw new ServerError('Video production plans support bounded media_enqueueVideoJob steps. Use the saved reference and audio choices for other media.', { status: 400, code: 'VIDEO_PLAN_TOOL_UNSUPPORTED' });
-  }
-  if (project.workspace === 'video') {
-    for (const step of parsed.data.steps) {
-      const params = step.args?.params || {};
-      if (!Number.isFinite(params.durationSeconds) || params.durationSeconds < 1 || params.durationSeconds > 10
-          || Number(params.chunks || 1) !== 1 || Number(params.batchSize || 1) !== 1) {
-        throw new ServerError('Each Video plan step must render one clip with durationSeconds between 1 and 10.', { status: 400, code: 'VIDEO_PLAN_CLIP_BOUNDS' });
-      }
-      validateVideoShot(project, { sceneId: step.stepId, prompt: String(params.prompt || ''), negativePrompt: params.negativePrompt, durationSeconds: params.durationSeconds }, false);
-    }
-  }
+  const isVideo = project.workspace === 'video';
+  if (isVideo) validateVideoPlanSteps(project, parsed.data.steps);
   const prevSteps = Array.isArray(project.plan?.steps) ? project.plan.steps : [];
   const prevById = new Map(prevSteps.map((s) => [s.stepId, s]));
-  const invalidated = new Set();
-  if (project.workspace === 'video') {
-    for (const step of parsed.data.steps) {
-      const prior = prevById.get(step.stepId);
-      if (!prior || project.treatment?.artifact?.stale || !isDeepStrictEqual([prior.toolName, prior.args, prior.dependsOn || []], [step.toolName, step.args, step.dependsOn || []])) invalidated.add(step.stepId);
-    }
-    let changed = true;
-    while (changed) {
-      changed = false;
-      for (const step of parsed.data.steps) if (!invalidated.has(step.stepId) && step.dependsOn?.some(id => invalidated.has(id))) {
-        invalidated.add(step.stepId);
-        changed = true;
-      }
-    }
-  }
-  const steps = parsed.data.steps.map((s) => {
-    const prior = prevById.get(s.stepId);
-    // Preserve a step the prior plan already finished successfully — a re-plan
-    // must not re-run a completed render or re-issue a created record.
-    if (prior && !invalidated.has(s.stepId) && PLAN_STEP_TERMINAL_SUCCESS.has(prior.status)) {
-      return {
-        ...s,
-        status: prior.status,
-        result: prior.result ?? null,
-        retryCount: prior.retryCount ?? 0,
-        dependsOn: Array.isArray(s.dependsOn) ? s.dependsOn : [],
-      };
-    }
-    return {
-      ...s,
-      status: project.workspace === 'video' ? 'pending' : s.status || 'pending',
-      retryCount: project.workspace === 'video' ? 0 : s.retryCount ?? 0,
-      result: project.workspace === 'video' ? null : s.result ?? null,
-      dependsOn: Array.isArray(s.dependsOn) ? s.dependsOn : [],
-    };
-  });
+  const invalidated = isVideo ? computeInvalidatedPlanStepIds(project, parsed.data.steps, prevById) : new Set();
+  const steps = parsed.data.steps.map((s) => normalizePlanStep(s, prevById.get(s.stepId), {
+    isVideo,
+    isInvalidated: invalidated.has(s.stepId),
+  }));
+  const now = new Date().toISOString();
   const replanRounds = project.plan ? (project.plan.replanRounds || 0) + 1 : 0;
   // Like treatment saves, an inert Video plan must remain editable so missing
   // attachments can be repaired. Saving a plan is not production approval.
-  const nextStatus = (project.workspace === 'video' || project.status === 'paused' || project.status === 'failed')
+  const nextStatus = (isVideo || project.status === 'paused' || project.status === 'failed')
     ? project.status
     : 'rendering';
+  const videoRevision = project.videoWorkRevision || 0;
+  const plan = {
+    steps,
+    replanRounds,
+    ...(parsed.data.sourceContextRevision ? { sourceContextRevision: parsed.data.sourceContextRevision } : {}),
+    updatedAt: now,
+  };
+  if (isVideo) {
+    plan.submittedProductionRevision = videoRevision;
+    if (project.plan) {
+      const priorHistory = project.plan.history || [];
+      plan.history = project.plan.steps
+        ? [...priorHistory, { steps: structuredClone(prevSteps), updatedAt: project.plan.updatedAt }]
+        : [...priorHistory];
+    }
+  }
   return {
     ...project,
-    ...(project.workspace === 'video' ? { videoCutHistory: retainVideoCuts(project), videoWorkRevision: (project.videoWorkRevision || 0) + 1, videoRoughCut: null, videoFinalCut: null, finalVideoId: null } : {}),
-    plan: { steps, replanRounds, ...(project.workspace === 'video' ? { submittedProductionRevision: project.videoWorkRevision || 0 } : {}), ...(project.workspace === 'video' && project.plan ? { history: [...(project.plan.history || []), ...(project.plan.steps ? [{ steps: structuredClone(prevSteps), updatedAt: project.plan.updatedAt }] : [])] } : {}), ...(parsed.data.sourceContextRevision ? { sourceContextRevision: parsed.data.sourceContextRevision } : {}), updatedAt: new Date().toISOString() },
+    ...(isVideo ? { ...invalidateVideoCuts(project), videoWorkRevision: videoRevision + 1 } : {}),
+    plan,
     status: nextStatus,
-    updatedAt: new Date().toISOString(),
+    updatedAt: now,
   };
 }
 
@@ -704,7 +741,7 @@ export function applySceneUpdate(project, sceneId, patch) {
     ...project,
     treatment,
     ...(creativeEdit && project.plan?.steps ? { plan: retireVideoPlan(project.plan) } : {}),
-    ...((creativeEdit || audioEdit) ? { status: 'paused', videoWorkRevision: (project.videoWorkRevision || 0) + 1, videoCutHistory: retainVideoCuts(project), videoRoughCut: null, videoFinalCut: null, finalVideoId: null } : {}),
+    ...((creativeEdit || audioEdit) ? { status: 'paused', videoWorkRevision: (project.videoWorkRevision || 0) + 1, ...invalidateVideoCuts(project) } : {}),
     updatedAt: new Date().toISOString(),
   };
   return { project: next, updated };
