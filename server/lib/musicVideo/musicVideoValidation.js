@@ -792,7 +792,8 @@ export const musicVideoCastAndSetsDirectionEditSchema = z.object({
     owner: castSetsText(120).optional(),
     description: castSetsText(1000).min(1),
   }).strict()).max(6).optional(),
-  // Every catalog-linked supporting character (up to the per-video subject limit) plus 4 invented ones.
+  // Every supporting character (CAST_SETS_LIMITS.cast, 24, in all); 28 also admits a
+  // direction saved under the old split of 24 linked plus 4 invented.
   cast: z.array(z.object({
     id: z.string().min(1).max(64),
     remove: z.literal(true).optional(),

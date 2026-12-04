@@ -1817,7 +1817,7 @@ it('keeps catalog-linked cast and places as fixed casting, conditioned on their 
   expect(refs('set:roof')).toBeUndefined();
 });
 
-// #14069: five catalog-linked supporting characters, more than the invented-cast allowance.
+// #14069: five catalog-linked supporting characters alongside invented ones.
 const FIXED_SUPPORTING = ['Anika', 'Boris', 'Cyrus', 'Delia', 'Elio'];
 const fixedCastProject = (extra = {}) => {
   // Casting images the plan conditions each linked character's sheet on.
@@ -1929,19 +1929,19 @@ it.each([
   expect(jobs.at(-1).params.referenceImagePaths).toHaveLength(2);
 });
 
-it('keeps a catalog-conditioned sheet for every fixed supporting character through regeneration and approval, with invented cast still bounded (#14069)', async () => {
+it('keeps a catalog-conditioned sheet for every fixed supporting character through regeneration and approval, and every invented one under the one total (#14069)', async () => {
   runPrompt.mockResolvedValue({ text: fixedCastAnswer() });
   const project = await fixedCastProject();
   await service.startCastAndSets(project.id);
   await runTo(project.id, 'review');
   const prompt = runPrompt.mock.calls[0][0].prompt;
   for (const name of FIXED_SUPPORTING) expect(prompt).toContain(`- character: ${name} — ${name} from the catalog`);
-  expect(prompt).toMatch(/- cast: the RECURRING supporting characters[^\n]*every character FIXED CASTING lists[^\n]*plus at most 4 more/);
-  expect(prompt).not.toMatch(/- cast:[^\n]*, at most 4;/);
+  expect(prompt).toMatch(/- cast: the RECURRING supporting characters[^\n]*every character FIXED CASTING lists[^\n]*at most 24 supporting characters in all/);
+  expect(prompt).not.toMatch(/at most 4 more|- cast:[^\n]*, at most 4;/);
 
   let saved = await current(project.id);
-  // All five fixed (the omitted one from its catalog record), four invented, never the protagonist.
-  expect(saved.castAndSets.direction.cast.map((c) => c.name)).toEqual(['Anika', 'Boris', 'Cyrus', 'Delia', 'Gusta', 'Halden', 'Ivory', 'Jolie', 'Elio']);
+  // All five fixed (the omitted one from its catalog record), all five invented, never the protagonist.
+  expect(saved.castAndSets.direction.cast.map((c) => c.name)).toEqual(['Anika', 'Boris', 'Cyrus', 'Delia', 'Gusta', 'Halden', 'Ivory', 'Jolie', 'Kitto', 'Elio']);
   expect(saved.castAndSets.direction.cast.at(-1)).toMatchObject({ id: 'elio', role: 'band member', description: 'Elio from the catalog' });
   const job = (key) => jobs.findLast((j) => keyOf(j) === key);
   const refs = (key) => job(key).params.referenceImagePaths?.map((p) => p.split(/[\\/]/).pop());
@@ -1951,7 +1951,8 @@ it('keeps a catalog-conditioned sheet for every fixed supporting character throu
     expect(job(key).params.prompt).toContain(`ONE consistent person, ${name}`);
   }
   expect(refs('cast:gusta')).toBeUndefined();
-  expect(jobs.map(keyOf)).not.toContain('cast:kitto');
+  expect(jobs.map(keyOf)).toContain('cast:kitto');
+  expect(refs('cast:kitto')).toBeUndefined();
 
   // A revision whose answer clears the cast keeps every fixed character's entry and sheet.
   runPrompt.mockResolvedValue({ text: JSON.stringify({ ...DIRECTION, cast: [] }) });
@@ -2036,7 +2037,7 @@ it('refuses a budget that cannot cover the fixed cast sheets before queueing any
   const saved = await current(project.id);
   expect(jobs).toHaveLength(0);
   expect(saved.castAndSets.status).toBe('failed');
-  expect(saved.productionRuns[0].stopReason || saved.productionRuns[0].reason || saved.castAndSets.stopReason || saved.castAndSets.reason).toMatch(/needs \d+ images, 9 of them supporting cast sheets/);
+  expect(saved.productionRuns[0].stopReason || saved.productionRuns[0].reason || saved.castAndSets.stopReason || saved.castAndSets.reason).toMatch(/needs \d+ images, 10 of them supporting cast sheets/);
   // The selected identities stay in the direction for a resume with a higher limit.
   expect(saved.castAndSets.direction.cast.filter((c) => FIXED_SUPPORTING.includes(c.name))).toHaveLength(5);
 });
