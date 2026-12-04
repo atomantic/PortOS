@@ -418,6 +418,20 @@ it('confines an untrusted Claude image read while preserving configured authenti
   await flushMicrotasks();
 });
 
+it.each([
+  ['claude', { id: 'claude-code', command: 'claude' }, '--dangerously-skip-permissions'],
+  ['codex', { id: 'codex', command: 'codex' }, '--dangerously-bypass-approvals-and-sandbox'],
+])('strips a saved %s approval bypass from a tool-free image read', async (_name, base, bypass) => {
+  const child = makeChild();
+  spawn.mockReturnValueOnce(child);
+  await executeCliRun({ runId: 'bypass-image', provider: { ...base, type: 'cli', args: [bypass] },
+    prompt: 'Inspect this image', workspacePath: TEST_WORKSPACE, screenshots: ['frame.png'], toolFree: true });
+  expect(spawn.mock.calls[0][1]).not.toContain(bypass);
+  child.stdout.emit('data', Buffer.from('A staged image'));
+  child.emit('close', 0);
+  await flushMicrotasks();
+});
+
 describe('executeCliRun execution ownership', () => {
   it('persists the server identity before spawn and the child identity before terminal metadata', async () => {
     let metadata = { id: 'owned-run', endTime: null };

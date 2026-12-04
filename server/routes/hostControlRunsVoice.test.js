@@ -40,7 +40,10 @@ vi.mock('../services/provider/providers.js', () => ({
   getActiveProvider: vi.fn(async () => ({ id: 'example-cli', type: 'cli', enabled: true })),
   getProviderById: vi.fn(), getAllProviders: vi.fn(),
 }));
-vi.mock('../services/visionCli.js', () => ({ describeImageViaCli: vi.fn() }));
+vi.mock('../services/promptRunner.js', () => ({
+  runPromptThroughProvider: vi.fn(),
+  assertVisionRunUsedImages: vi.fn((_result, provider) => provider),
+}));
 vi.mock('../services/brain/brain.js', () => ({
   captureThought: vi.fn(async () => ({ inboxLog: { id: 'example-inbox' } }))
 }));
@@ -100,7 +103,7 @@ import { captureThought } from '../services/brain/brain.js';
 import { generateImage } from '../services/imageGen/index.js';
 import { snapshotOnRepoSwitch } from '../services/workspaceContext.js';
 import { getProviderById } from '../services/provider/providers.js';
-import { describeImageViaCli } from '../services/visionCli.js';
+import { runPromptThroughProvider } from '../services/promptRunner.js';
 
 const runner = {
   createRun: vi.fn(), executeCliRun: vi.fn(), executeTuiRun: vi.fn(), executeApiRun: vi.fn(),
@@ -246,8 +249,8 @@ describe('voice screenshot description authority', () => {
   ])('requires host control for CLI vision ($caller)', async ({ address, enabled, allowed }) => {
     auth.enabled = enabled;
     auth.session = enabled;
-    getProviderById.mockResolvedValue({ id: 'example-cli', type: 'cli', defaultModel: 'example-vision' });
-    describeImageViaCli.mockResolvedValue({ text: 'An example chart.' });
+    getProviderById.mockResolvedValue({ id: 'example-cli', type: 'cli', command: 'claude', defaultModel: 'example-vision' });
+    runPromptThroughProvider.mockResolvedValue({ text: 'An example chart.' });
     streamChat.mockResolvedValue(responseFor('ui_describe_visually', { question: 'What is on the chart?' }));
     const socket = await socketFor(address);
     socket.emit.mockImplementation((event, payload) => {
@@ -258,7 +261,7 @@ describe('voice screenshot description authority', () => {
 
     await socket.fire('voice:text', { text: 'Describe this chart' });
 
-    expect(describeImageViaCli).toHaveBeenCalledTimes(allowed ? 1 : 0);
+    expect(runPromptThroughProvider).toHaveBeenCalledTimes(allowed ? 1 : 0);
     if (allowed) {
       expect(socket.emit).toHaveBeenCalledWith('voice:tool', expect.objectContaining({
         name: 'ui_describe_visually', result: expect.objectContaining({ ok: true, content: 'An example chart.' }),

@@ -1,35 +1,24 @@
 /**
- * Vision via CLI providers (codex / claude-code with vision).
+ * CLI vision invocation building (codex / claude-code with vision).
  *
- * The API vision path (`describeImageDataUrlDetailed` in `visionTest.js`) POSTs a base64
- * `image_url` block. CLI providers read a prompt from stdin and an image from a FILE, so
- * this module decodes the data URL to a temp PNG, attaches it the way each CLI expects,
- * spawns the provider, and returns the same `{ text, finishReason, usage, reasoning }`
- * shape so vision callers consume either provider type uniformly.
+ * CLI providers read a prompt from stdin and images from FILES. This module stages the
+ * images and builds the per-provider argv; it never spawns. Every CLI vision run goes
+ * through `runner.js` (via `runPromptThroughProvider` with `screenshots`), which applies the
+ * hub's `toolFree` image-read posture (#15576).
  *
  * Attachment conventions (mirrors `imageGen/codex.js` for codex):
  *   - codex:  `codex exec -i <file> '<prompt>'`.
- *   - others (claude-code): the image is written into a fresh temp dir that becomes the
- *     spawn cwd, and the stdin prompt references it by basename.
- *
- * CLI providers don't report `finish_reason` / usage / reasoning, so those come back
- * null/''; an empty CLI reply is reported as a plain refusal, not a token-budget guess.
+ *   - others (claude-code): the images are written into a fresh temp dir that becomes the
+ *     spawn cwd, and the stdin prompt references them by basename.
  */
 
-import { resolveSplashHarnessContext } from '../lib/splashHarnessLaunch.js';
-import { spawn } from '../lib/childProcess.js';
-import { writeFile, rm, mkdtemp, copyFile } from 'fs/promises';
+import { rm, mkdtemp, copyFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { extname, join } from 'path';
-import { buildCliArgs, prepareCliPrompt } from '../lib/cliProviderArgs.js';
+import { buildCliArgs } from '../lib/cliProviderArgs.js';
 import { resolveCliModel, isCodexProvider, buildCodexStartupArgs, buildEffortArgs } from '../lib/provider/providerModels.js';
-import { extractCodexAssistant, extractCodexAssistantTail } from '../lib/codexAssistantExtract.js';
-import { killProcessTree, guardChildStdin, deliverChildStdin } from '../lib/bufferedSpawn.js';
-import { buildCliChildEnv } from '../lib/cliChildEnv.js';
-import { resolveCliSpawn, needsProcessGroup, trackDetachedGroup } from '../lib/credentialBootstrap.js';
 
-const CLI_VISION_TIMEOUT_MS = 120000;
 const IMAGE_BASENAME = 'vision-input.png';
 
 // Codex matches on id OR command basename (shared isCodexProvider) so a renamed or
@@ -123,160 +112,4 @@ export async function prepareCliVisionRun({ provider, imagePaths, prompt, model,
     invocation: buildCliVisionInvocation(provider, model, dir, prompt, { imageNames, effort }),
     cleanup: () => rm(dir, { recursive: true, force: true }),
   };
-}
-
-/**
- * Run a vision prompt against a CLI provider and resolve with the model's text in the
- * API-compatible diagnostic shape. `spawnImpl` is injectable for tests.
- *
- * @param {object} opts
- * @param {object} opts.provider — a CLI-type provider object
- * @param {string} opts.dataUrl  — base64 image data URL
- * @param {string} opts.prompt   — what to ask about the image
- * @param {string} [opts.model]  — model override (defaults to provider.defaultModel)
- * @param {string} [opts.effort] — reasoning-effort override for capable CLIs
- * @param {number} [opts.timeout]
- * @param {Function} [opts.spawnImpl] — child_process.spawn replacement (tests)
- * @returns {Promise<{ text:string, finishReason:null, usage:null, reasoning:string }>}
- */
-export async function describeImageViaCli({
-  provider, dataUrl, prompt, model, effort, timeout = CLI_VISION_TIMEOUT_MS, spawnImpl = spawn,
-}) {
-  const visionModel = model || provider?.defaultModel || null;
-  const bytes = decodeImageDataUrl(dataUrl);
-
-  // Fresh per-call temp dir so concurrent caption runs never collide on the
-  // image file, and cleanup is a single recursive rm.
-  const dir = await mkdtemp(join(tmpdir(), 'portos-vision-'));
-  // Grok's Windows prompt-file temp (no-op elsewhere); cleaned in the finally.
-  let cleanupPromptFile = () => {};
-  try {
-    await writeFile(join(dir, IMAGE_BASENAME), bytes);
-    const invocation = buildCliVisionInvocation(provider, visionModel, dir, prompt, { effort });
-    const text = await runCliVisionSpawn({
-      provider, model: visionModel, invocation, timeout, spawnImpl,
-      setCleanup: (fn) => { cleanupPromptFile = fn; },
-    });
-    return { text, finishReason: null, usage: null, reasoning: '' };
-  } finally {
-    cleanupPromptFile();
-    await rm(dir, { recursive: true, force: true }).catch(() => {});
-  }
-}
-
-/**
- * Same spawn + diagnostic shape as {@link describeImageViaCli}, but the images are
- * already on disk. Copies them into a fresh temp dir as `vision-1.ext`… so concurrent
- * calls can't collide.
- *
- * @param {object} opts
- * @param {object} opts.provider
- * @param {string[]} opts.imagePaths — absolute paths the caller already validated
- * @param {string} opts.prompt
- * @param {string} [opts.model]
- * @param {string} [opts.effort]
- * @param {number} [opts.timeout]
- * @param {Function} [opts.spawnImpl]
- * @returns {Promise<{ text:string, finishReason:null, usage:null, reasoning:string }>}
- */
-export async function describeImagesFromPaths({
-  provider, imagePaths, prompt, model, effort, timeout = CLI_VISION_TIMEOUT_MS, spawnImpl = spawn, beforeExecute,
-}) {
-  const visionModel = model || provider?.defaultModel || null;
-  const prepared = await prepareCliVisionRun({ provider, imagePaths, prompt, model: visionModel, effort });
-  let cleanupPromptFile = () => {};
-  try {
-    const text = await runCliVisionSpawn({
-      provider, model: visionModel, invocation: prepared.invocation, timeout, spawnImpl,
-      beforeExecute,
-      setCleanup: (fn) => { cleanupPromptFile = fn; },
-    });
-    return { text, finishReason: null, usage: null, reasoning: '' };
-  } finally {
-    cleanupPromptFile();
-    await prepared.cleanup().catch(() => {});
-  }
-}
-
-// Shared spawn for the two public CLI-vision entry points. `setCleanup` receives
-// the prompt-file cleanup from prepareCliPrompt (Grok-on-Windows temp file).
-async function runCliVisionSpawn({ provider, model, invocation, timeout, spawnImpl, setCleanup, beforeExecute }) {
-  const { command, args, stdin, cwd } = invocation;
-  // Prompt delivery per provider: antigravity as the --print VALUE (agy doesn't read
-  // stdin); grok via --prompt-file /dev/stdin (POSIX) / temp file (Windows); others stdin.
-  const { args: deliveredArgs, useStdin: writePromptToStdin, cleanup } = prepareCliPrompt(command, args, stdin, { cwd });
-  setCleanup?.(cleanup);
-
-  // Shared composition (provider.envVars + OpenCode models map + PWD pin + CLAUDECODE
-  // strip), see buildCliChildEnv. The PWD pin is load-bearing: the non-codex branch tells
-  // the CLI the image is "in the current directory", and OpenCode resolves its project
-  // root from PWD, so a stale value hides vision-input.png and loosens the CLI into the
-  // PortOS checkout. The OpenCode declared-models map also keeps the injected `--model`
-  // from being rejected by an Ollama-backed provider. No `guard`: vision is a one-shot
-  // describe, not an agent.
-  const childEnv = buildCliChildEnv({ provider: await resolveSplashHarnessContext(provider, model), model, cwd });
-
-  // npm-installed CLI providers are .cmd/.bat shims on Windows; resolve+wrap (cmd.exe /c)
-  // instead of enabling a shell. Critical here: the codex branch puts the free-text
-  // `prompt` directly into `args`, and shell:true + an args array does NOT escape
-  // arguments (DEP0190), so a prompt with spaces would mis-split or shell-inject. The
-  // cmd.exe wrapper relies on Node's non-shell argv escaping. Resolved against `childEnv`
-  // so a provider PATH override is honored. `resolveCliSpawn` also applies the
-  // credential-bootstrap wrap (credentialBootstrap.js), AFTER prepareCliPrompt, which
-  // keys prompt-delivery off the harness's own command, not the bootstrap CLI's.
-  const { command: spawnCommand, args: spawnArgs, wrapped } = resolveCliSpawn(provider, command, deliveredArgs, childEnv);
-  // A bootstrap-wrapped child is the WRAPPER supervising the harness, so both kills below
-  // must signal the whole process group. False for every unwrapped provider.
-  const processGroup = needsProcessGroup(wrapped);
-  if (beforeExecute) await beforeExecute();
-
-  const text = await new Promise((resolve, reject) => {
-    const child = spawnImpl(spawnCommand, spawnArgs, {
-      cwd,
-      env: childEnv,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      detached: processGroup,
-    });
-    // Remember the detached group so the graceful-shutdown sweep can reach it: detaching
-    // moved this child out of the server's process group and would otherwise orphan it.
-    trackDetachedGroup(child, processGroup);
-    let out = '';
-    let err = '';
-    let killTimer = null;
-    // On timeout, SIGTERM the child AND reject now rather than wait on `close`: a wedged
-    // CLI that ignores SIGTERM never emits `close`, hanging the promise and leaking the
-    // temp dir (cleaned in `finally`). Escalate to SIGKILL on a short grace timer.
-    const timer = timeout > 0 ? setTimeout(() => {
-      if (!child.killed) killProcessTree(child, 'SIGTERM', { processGroup });
-      killTimer = setTimeout(() => { if (child.exitCode === null && child.signalCode === null) killProcessTree(child, 'SIGKILL', { processGroup }); }, 5000);
-      killTimer?.unref?.();
-      reject(new Error(`${command} vision call timed out after ${timeout}ms`));
-    }, timeout) : null;
-    timer?.unref?.();
-    const clearTimers = () => { if (timer) clearTimeout(timer); if (killTimer) clearTimeout(killTimer); };
-
-    child.on('error', (e) => { clearTimers(); reject(new Error(`Failed to spawn ${command}: ${e.message}`)); });
-    child.stdout?.on('data', (d) => { out += d.toString(); });
-    child.stderr?.on('data', (d) => { err += d.toString(); });
-    child.on('close', (code) => {
-      clearTimers();
-      // `codex exec` prints the whole session transcript to stdout; carve out the
-      // assistant reply so captioning doesn't persist the transcript. Newer Codex emits
-      // the reply AFTER the `tokens used` footer (extractCodexAssistantTail), older ones
-      // before it (extractCodexAssistant); try tail first, both no-ops for non-codex.
-      if (code === 0) return resolve((extractCodexAssistantTail(out) ?? extractCodexAssistant(out)).trim());
-      const tail = err.trim().split('\n').slice(-4).join('\n');
-      reject(new Error(`${command} vision call exited ${code}${tail ? `: ${tail}` : ''}`));
-    });
-
-    // Guard the pipe before writing: a CLI that exits before reading stdin emits EPIPE,
-    // and an unlistened stream 'error' crashes the server. See guardChildStdin.
-    guardChildStdin(child);
-
-    // When grok is delivered via a Windows temp file the prompt is already on
-    // disk (writePromptToStdin=false) — just close stdin.
-    deliverChildStdin(child, writePromptToStdin ? stdin : null, `${command} vision call`);
-  });
-
-  return text;
 }

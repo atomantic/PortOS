@@ -20,7 +20,7 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { isVisionCapableCliProvider } from '../../lib/localModelHeuristics.js';
+import { canShowImagesToolFree } from '../../lib/imageReviewProviders.js';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
 
 export {
@@ -29,7 +29,7 @@ export {
 } from './orchestratorReviewPrompts.js';
 export { ORCHESTRATOR_ART_FIELDS, parseOrchestratorVerdict } from './orchestratorReviewVerdict.js';
 
-const canSeeImages = (provider) => provider?.type === 'api' || isVisionCapableCliProvider(provider);
+const canSeeImages = (provider) => provider?.type === 'api' || canShowImagesToolFree(provider);
 
 /**
  * Ask the orchestrator one review. Images ride along only when its provider can
@@ -46,14 +46,12 @@ export async function askOrchestrator({ orchestrator, prompt, images = [], sourc
   const effort = orchestrator?.effort || undefined;
   const visual = images.length > 0 && canSeeImages(provider);
   const route = { providerId: provider.id, model: selectedModel || null, ...(effort ? { effort } : {}) };
-  if (visual && provider.type !== 'api') {
-    const { describeImagesFromPaths } = await import('../visionCli.js');
-    const result = await describeImagesFromPaths({ provider, imagePaths: images, prompt, model: selectedModel, effort, timeout: provider.timeout || 300_000 });
-    return { text: result.text, route, visual };
-  }
+  // Images shown to a CLI reviewer run `toolFree`: no approval bypass, only the image-read tool.
+  const cliVision = visual && provider.type !== 'api';
   const result = await runPromptThroughProvider({
     provider, model: selectedModel, ...(effort ? { effort } : {}), prompt, source,
-    ...(visual ? { screenshots: images } : {}), allowFallback: false,
+    ...(visual ? { screenshots: images } : {}), ...(cliVision ? { toolFree: true, timeout: provider.timeout || 300_000 } : {}),
+    allowFallback: false,
   });
   if (visual) assertVisionRunUsedImages(result, provider);
   return { text: result.text || '', route: { ...route, model: result.model || route.model }, visual };

@@ -5,14 +5,16 @@
  * and verifying the model can correctly interpret them.
  */
 
-import { readFile, readdir } from 'fs/promises';
-import { extname } from 'path';
+import { readFile, readdir, writeFile, rm, mkdtemp } from 'fs/promises';
+import { tmpdir } from 'os';
+import { extname, join } from 'path';
 import { getProviderById } from './provider/providers.js';
 import { PATHS, resolveScreenshot } from '../lib/fileUtils.js';
 import { describeFrameStats, isDegenerateFrame } from '../lib/imageFrameStats.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { ServerError } from '../lib/errorHandler.js';
-import { describeImageViaCli } from './visionCli.js';
+import { decodeImageDataUrl } from './visionCli.js';
+import { canShowImagesToolFree } from '../lib/imageReviewProviders.js';
 import { assertSecretEndpoint, evaluateSecretEndpoint } from '../lib/aiToolkit/endpointGuard.js';
 
 const SCREENSHOTS_DIR = PATHS.screenshots;
@@ -272,6 +274,29 @@ function extractReasoning(message) {
   return inline ? inline[1].trim() : '';
 }
 
+// A CLI provider reads the image from a file, so stage the data URL as one and run it through
+// the hub: `toolFree` strips approval bypasses and opens only the image-read tool (a vendor with
+// no such posture is refused), and the run is recorded. No fallback: the caller named this provider.
+async function describeImageViaHub({ provider, dataUrl, prompt, model }) {
+  const bytes = decodeImageDataUrl(dataUrl);
+  const dir = await mkdtemp(join(tmpdir(), 'portos-vision-'));
+  try {
+    const imagePath = join(dir, 'vision-input.png');
+    await writeFile(imagePath, bytes);
+    const { runPromptThroughProvider, assertVisionRunUsedImages } = await import('./promptRunner.js');
+    const result = await runPromptThroughProvider({
+      provider, model: model || provider.defaultModel || undefined, prompt, screenshots: [imagePath],
+      source: 'vision-describe', toolFree: true, allowFallback: false,
+      // Honor the provider's configured timeout: a caption/crop run can outlast the default.
+      ...(provider.timeout ? { timeout: provider.timeout } : {}),
+    });
+    assertVisionRunUsedImages(result, provider);
+    return { text: (result.text || '').trim(), finishReason: null, usage: null, reasoning: '' };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 /**
  * Like {@link describeImageDataUrl} but returns the model's text alongside the
  * diagnostics that explain a blank reply — `finishReason` ('length' = cut off
@@ -296,12 +321,13 @@ export async function describeImageDataUrlDetailed({ dataUrl, prompt, providerId
         status: 403, code: 'HOST_CONTROL_FORBIDDEN',
       });
     }
-    return describeImageViaCli({
+    if (!canShowImagesToolFree(provider)) {
+      throw new ServerError(`Provider '${providerId}' has no tool-free image-read mode, so it cannot caption images.`, {
+        status: 400, code: 'NOT_VISION_CAPABLE',
+      });
+    }
+    return describeImageViaHub({
       provider, dataUrl, prompt: prompt || 'Describe what you see in this image.', model,
-      // Honor the provider's configured timeout (seeded codex/claude CLI
-      // providers allow 300s/900s) — a vision caption/crop run can outlast the
-      // CLI path's 120s default. Falls back to that default when unset.
-      ...(provider.timeout ? { timeout: provider.timeout } : {}),
     });
   }
   if (provider.type !== 'api') throw new Error(`Provider '${providerId}' is not an API provider (type: ${provider.type})`);

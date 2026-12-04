@@ -11,10 +11,6 @@ vi.mock('./promptRunner.js', () => ({
   assertVisionRunUsedImages: vi.fn((_result, provider) => provider),
 }));
 
-vi.mock('./visionCli.js', () => ({
-  describeImagesFromPaths: vi.fn(),
-}));
-
 vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -53,7 +49,6 @@ vi.mock('fs', async (importOriginal) => {
 
 const providers = await import('./provider/providers.js');
 const promptRunner = await import('./promptRunner.js');
-const visionCli = await import('./visionCli.js');
 const fileUtils = await import('../lib/fileUtils.js');
 const ffmpeg = await import('../lib/ffmpeg.js');
 const history = await import('./videoGen/history.js');
@@ -189,7 +184,7 @@ describe('promptFromMedia', () => {
     promptRunner.runPromptThroughProvider.mockResolvedValue({ text: JSON_BOTH, model: 'preferred-model', provider });
     const result = await promptFromMedia({ sourceKind: 'image', filename: 'still.png', targets: ['image'], providerId: provider.id, model: 'preferred-model' });
     expect(promptRunner.runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({ provider, model: 'preferred-model', screenshots: ['/mock/images/still.png'] }));
-    expect(visionCli.describeImagesFromPaths).not.toHaveBeenCalled();
+    expect(promptRunner.runPromptThroughProvider.mock.calls[0][0].toolFree).toBeUndefined();
     expect(result.providerId).toBe(provider.id);
     expect(result.imagePrompt).toContain('wizard');
   });
@@ -226,7 +221,7 @@ describe('promptFromMedia', () => {
 
   it('samples gallery-video frames and uses the CLI vision path for Codex', async () => {
     providers.getProviderById.mockResolvedValue(CLI_PROVIDER);
-    visionCli.describeImagesFromPaths.mockResolvedValue({ text: JSON_BOTH });
+    promptRunner.runPromptThroughProvider.mockResolvedValue({ text: JSON_BOTH, provider: CLI_PROVIDER });
 
     const result = await promptFromMedia({
       sourceKind: 'video',
@@ -238,16 +233,19 @@ describe('promptFromMedia', () => {
     });
 
     expect(ffmpeg.extractEvaluationFrames).toHaveBeenCalled();
-    expect(visionCli.describeImagesFromPaths).toHaveBeenCalledWith(expect.objectContaining({
+    // CLI vision rides the hub: tool-free image read, no fallback, recorded under a source.
+    expect(promptRunner.runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({
       provider: CLI_PROVIDER,
       model: 'gpt-5',
       effort: 'medium',
-      imagePaths: [
+      toolFree: true,
+      allowFallback: false,
+      source: 'media-prompt-from-media',
+      screenshots: [
         join('/mock/video-thumbnails', 'pfm-vid-f1.jpg'),
         join('/mock/video-thumbnails', 'pfm-vid-f2.jpg'),
       ],
     }));
-    expect(promptRunner.runPromptThroughProvider).not.toHaveBeenCalled();
     expect(result.videoPrompt).toContain('dollies');
     expect(result.imagePrompt).toBeUndefined();
     expect(result.mediaKind).toBe('video');
@@ -256,7 +254,7 @@ describe('promptFromMedia', () => {
 
   it('samples an uploaded gallery video by its upload history id', async () => {
     providers.getProviderById.mockResolvedValue(CLI_PROVIDER);
-    visionCli.describeImagesFromPaths.mockResolvedValue({ text: JSON_BOTH });
+    promptRunner.runPromptThroughProvider.mockResolvedValue({ text: JSON_BOTH, provider: CLI_PROVIDER });
     history.loadHistory.mockResolvedValue([
       { id: 'upload-ab12cd34', filename: 'upload-ab12cd34.mp4' },
     ]);
@@ -278,7 +276,7 @@ describe('promptFromMedia', () => {
 
   it('resolves a gallery video by FILENAME when no videoId is given (mood-board item — #4188)', async () => {
     providers.getProviderById.mockResolvedValue(CLI_PROVIDER);
-    visionCli.describeImagesFromPaths.mockResolvedValue({ text: JSON_BOTH });
+    promptRunner.runPromptThroughProvider.mockResolvedValue({ text: JSON_BOTH, provider: CLI_PROVIDER });
 
     const result = await promptFromMedia({
       sourceKind: 'video',
@@ -325,6 +323,13 @@ describe('promptFromMedia', () => {
       targets: ['image'],
       providerId: 'opencode',
     })).rejects.toMatchObject({ code: 'NOT_VISION_CAPABLE', status: 400 });
+  });
+
+  it('refuses an agy CLI (no tool-free image-read mode) without running it', async () => {
+    providers.getProviderById.mockResolvedValue({ id: 'agy', name: 'Antigravity', type: 'cli', command: 'agy', args: ['--print', '--dangerously-skip-permissions'], enabled: true });
+    await expect(promptFromMedia({ sourceKind: 'image', filename: 'still.png', targets: ['image'], providerId: 'agy' }))
+      .rejects.toMatchObject({ code: 'NOT_VISION_CAPABLE', status: 400 });
+    expect(promptRunner.runPromptThroughProvider).not.toHaveBeenCalled();
   });
 
   it('404s a missing provider instead of silently swapping', async () => {

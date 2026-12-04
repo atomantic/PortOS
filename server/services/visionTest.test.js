@@ -6,10 +6,11 @@ vi.mock('./provider/providers.js', () => ({
   getProviderById: vi.fn()
 }));
 
-// Mock the CLI vision path so the CLI-dispatch branch is asserted without
-// spawning a real child process.
-vi.mock('./visionCli.js', () => ({
-  describeImageViaCli: vi.fn(),
+// Mock the hub so the CLI-dispatch branch is asserted without spawning a
+// real child process.
+vi.mock('./promptRunner.js', () => ({
+  runPromptThroughProvider: vi.fn(),
+  assertVisionRunUsedImages: vi.fn((_result, provider) => provider),
 }));
 
 // Mock the shared managed-runtime wake (issue #8104) so this suite's fixtures
@@ -22,7 +23,10 @@ vi.mock('./provider/providerExecutionReadiness.js', () => ({
 // Mock fs/promises for image loading and directory listing
 vi.mock('fs/promises', () => ({
   readFile: vi.fn(),
-  readdir: vi.fn()
+  readdir: vi.fn(),
+  writeFile: vi.fn(() => Promise.resolve()),
+  mkdtemp: vi.fn(() => Promise.resolve('/mock/tmp/portos-vision-x')),
+  rm: vi.fn(() => Promise.resolve()),
 }));
 
 // Mock the fileUtils path-safety layer. `resolveScreenshot` is the basename
@@ -36,7 +40,7 @@ vi.mock('../lib/fileUtils.js', () => ({
 
 // Import mocked modules
 import { getProviderById } from './provider/providers.js';
-import { describeImageViaCli } from './visionCli.js';
+import { runPromptThroughProvider } from './promptRunner.js';
 import { readFile, readdir } from 'fs/promises';
 import { resolveScreenshot } from '../lib/fileUtils.js';
 import { ensureManagedRuntimeReady } from './provider/providerExecutionReadiness.js';
@@ -355,13 +359,15 @@ describe('Vision Test Service', () => {
 
     it('delegates a CLI provider to the CLI vision path (not the API call)', async () => {
       getProviderById.mockResolvedValue({ id: 'codex', type: 'cli', command: 'codex', defaultModel: 'gpt-5' });
-      describeImageViaCli.mockResolvedValue({ text: 'a portrait', finishReason: null, usage: null, reasoning: '' });
+      runPromptThroughProvider.mockResolvedValue({ text: 'a portrait' });
       const out = await describeImageDataUrlDetailed({
         dataUrl: DATA_URL, prompt: 'caption', providerId: 'codex', hasHostControl: async () => true,
       });
       expect(out.text).toBe('a portrait');
-      expect(describeImageViaCli).toHaveBeenCalledWith(expect.objectContaining({
-        provider: expect.objectContaining({ id: 'codex' }), dataUrl: DATA_URL, prompt: 'caption',
+      // Through the hub: tool-free image read, a recorded source, no provider fallback.
+      expect(runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({
+        provider: expect.objectContaining({ id: 'codex' }), prompt: 'caption', toolFree: true, allowFallback: false,
+        source: 'vision-describe', screenshots: [expect.stringContaining('vision-input.png')],
       }));
       expect(global.fetch).not.toHaveBeenCalled();
     });
@@ -371,7 +377,15 @@ describe('Vision Test Service', () => {
       await expect(describeImageDataUrlDetailed({
         dataUrl: DATA_URL, prompt: 'caption', providerId: 'codex', hasHostControl,
       })).rejects.toMatchObject({ status: 403, code: 'HOST_CONTROL_FORBIDDEN' });
-      expect(describeImageViaCli).not.toHaveBeenCalled();
+      expect(runPromptThroughProvider).not.toHaveBeenCalled();
+    });
+
+    it('refuses an agy CLI (no tool-free image-read mode) without running it', async () => {
+      getProviderById.mockResolvedValue({ id: 'agy', type: 'cli', command: 'agy', args: ['--print', '--dangerously-skip-permissions'] });
+      await expect(describeImageDataUrlDetailed({
+        dataUrl: DATA_URL, prompt: 'caption', providerId: 'agy', hasHostControl: async () => true,
+      })).rejects.toMatchObject({ status: 400, code: 'NOT_VISION_CAPABLE' });
+      expect(runPromptThroughProvider).not.toHaveBeenCalled();
     });
 
     it('still rejects a non-api / non-cli provider (e.g. tui)', async () => {
@@ -382,11 +396,11 @@ describe('Vision Test Service', () => {
 
     it('forwards the CLI provider timeout to the CLI vision path', async () => {
       getProviderById.mockResolvedValue({ id: 'codex', type: 'cli', command: 'codex', timeout: 300000 });
-      describeImageViaCli.mockResolvedValue({ text: 'ok', finishReason: null, usage: null, reasoning: '' });
+      runPromptThroughProvider.mockResolvedValue({ text: 'ok' });
       await describeImageDataUrlDetailed({
         dataUrl: DATA_URL, prompt: 'caption', providerId: 'codex', hasHostControl: () => true,
       });
-      expect(describeImageViaCli).toHaveBeenCalledWith(expect.objectContaining({ timeout: 300000 }));
+      expect(runPromptThroughProvider).toHaveBeenCalledWith(expect.objectContaining({ timeout: 300000 }));
     });
 
     // Issue #8104: before this fix, the vision path only recognized Ollama on
