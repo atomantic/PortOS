@@ -796,6 +796,12 @@ const devArtifactsPath = (id) => `/music-video/${encodeURIComponent(id)}/dev-art
 // The served file (sandboxed HTML, Markdown as text, media). `version` null = current.
 export const musicVideoDevArtifactFileUrl = (id, artifactId, version = null) =>
   `/api/music-video/${encodeURIComponent(id)}/dev-artifacts/${encodeURIComponent(artifactId)}/file${version ? `?version=${encodeURIComponent(version)}` : ''}`;
+// The HTML sheet printed to a PDF: `{ blob, filename }` with the server's file name; `version` null = current.
+export const downloadMusicVideoDevArtifactPdf = async (id, artifactId, version = null, options = {}) => {
+  const response = await request(`/music-video/${encodeURIComponent(id)}/dev-artifacts/${encodeURIComponent(artifactId)}/pdf${version ? `?version=${encodeURIComponent(version)}` : ''}`, { ...options, responseType: 'response' });
+  const filename = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') || '')?.[1] || 'cast-and-sets.pdf';
+  return { blob: await response.blob(), filename };
+};
 // `fields`: { kind, title } for a new artifact, or { artifactId } for a new version.
 export const uploadMusicVideoDevArtifact = (id, file, fields = {}, options = {}) => {
   const body = new FormData();

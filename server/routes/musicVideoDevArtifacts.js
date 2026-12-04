@@ -19,6 +19,8 @@ import {
 import { uploadSingle } from '../lib/multipart.js';
 import { listDevArtifacts, getDevArtifact, importDevArtifact, resolveDevArtifactDownload, addNote as addDevArtifactNote, setNoteResolved as setDevArtifactNoteResolved, reviewArtifact as reviewDevArtifact, removeDevArtifact } from '../services/musicVideo/devArtifactService.js';
 import { devArtifactTypeFor } from '../services/musicVideo/devArtifacts.js';
+import { renderDevArtifactPdf } from '../services/musicVideo/devArtifactPdf.js';
+import { sendExportDownload } from '../lib/pdfDownload.js';
 
 const router = Router();
 
@@ -80,6 +82,15 @@ router.get('/:id/dev-artifacts/:artifactId/file', asyncHandler(async (req, res) 
   // Markdown is shown as text (a browser would otherwise download it).
   res.type(mimeType === 'text/markdown' ? 'text/plain; charset=utf-8' : (isHtml ? 'text/html; charset=utf-8' : mimeType));
   res.sendFile(path, { dotfiles: 'deny' });
+}));
+
+// The HTML sheet printed to a shareable PDF (Cast & Sets sheet, catalog guide,
+// any imported HTML); `version` picks a saved version, else the current one.
+router.get('/:id/dev-artifacts/:artifactId/pdf', asyncHandler(async (req, res) => {
+  const { version } = validateRequest(musicVideoDevArtifactFileQuerySchema, req.query || {});
+  const { bytes, filename } = await renderDevArtifactPdf(req.params.id, req.params.artifactId, version ?? null);
+  res.setHeader('Cache-Control', 'private, no-store');
+  sendExportDownload(res, { bytes, filename });
 }));
 
 router.post('/:id/dev-artifacts/:artifactId/notes', asyncHandler(async (req, res) => {

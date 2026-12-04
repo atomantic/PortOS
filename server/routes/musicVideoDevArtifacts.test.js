@@ -17,6 +17,31 @@ import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/m
 const ROOT = () => lazyTempDataRoot('mv-dev-artifact-route-test-');
 vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
 vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
+// The PDF export's browser: records the page it was handed and the print call,
+// and streams back a stand-in PDF in two chunks (the real print is covered by
+// devArtifactPdf.browser.test.js).
+const printed = [];
+vi.mock('../services/htmlComposition/browser.js', async () => {
+  const { readFile } = await import('fs/promises');
+  return {
+    openComposition: vi.fn(async (directory, options) => {
+      const job = { html: await readFile(join(ROOT(), directory, 'index.html'), 'utf8'), options, calls: [], closed: false };
+      printed.push(job);
+      const chunks = ['%PDF-1.7\n', '%%EOF\n'];
+      return {
+        evaluate: vi.fn(async () => true),
+        send: vi.fn(async (method, params) => {
+          job.calls.push([method, params]);
+          if (method === 'Page.printToPDF') return { stream: 'pdf-stream' };
+          if (method === 'IO.read') { const data = chunks.shift(); return { data: Buffer.from(data).toString('base64'), base64Encoded: true, eof: !chunks.length }; }
+          return {};
+        }),
+        check: () => {},
+        close: vi.fn(async () => { job.closed = true; }),
+      };
+    }),
+  };
+});
 
 const { default: musicVideoRoutes } = await import('./musicVideo.js');
 const projects = await import('../services/musicVideo/projects.js');
@@ -45,6 +70,7 @@ let project;
 beforeEach(async () => {
   rmSync(join(ROOT(), 'music-video-projects.json'), { force: true });
   rmSync(join(ROOT(), 'music-video'), { recursive: true, force: true });
+  printed.length = 0;
   project = await projects.createProject({ name: 'Example Video' });
 });
 afterAll(cleanupTempDataRoots);
@@ -173,5 +199,36 @@ describe('music-video development artifacts', () => {
     }));
     const res = await request(app).get(`/api/music-video/${project.id}/dev-artifacts/${artifact.id}/file`);
     expect(res.status).toBe(404);
+  });
+
+  it('exports an HTML sheet version as a PDF from the jailed browser and refuses other files', async () => {
+    const title = 'Cast & Sets — Example Video';
+    const { body: { artifact } } = await upload(project.id, { fields: { kind: 'cast-sets', title } });
+    await upload(project.id, { body: SHEET_V2, fields: { artifactId: artifact.id, title } });
+
+    const res = await request(app).get(`/api/music-video/${project.id}/dev-artifacts/${artifact.id}/pdf?version=1`);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('application/pdf');
+    expect(res.headers['content-disposition']).toBe('attachment; filename="Cast-and-Sets-Example-Video-v1.pdf"');
+    expect(res.text).toBe('%PDF-1.7\n%%EOF\n');
+    // The version asked for, in the sandboxed owned browser, printed with its own colors; scratch removed.
+    expect(printed).toHaveLength(1);
+    expect(printed[0].html).toBe(SHEET_V1);
+    expect(printed[0].options).toMatchObject({ ownedBrowser: true, isolation: 'required', lockLoopback: true });
+    expect(printed[0].calls.find(([m]) => m === 'Page.printToPDF')[1]).toMatchObject({ printBackground: true, transferMode: 'ReturnAsStream' });
+    expect(printed[0].calls.at(-1)).toEqual(['IO.close', { handle: 'pdf-stream' }]);
+    expect(printed[0].closed).toBe(true);
+    expect(readdirSync(join(ROOT(), 'music-video-pdf'))).toEqual([]);
+
+    // Current version when none is named.
+    expect((await request(app).get(`/api/music-video/${project.id}/dev-artifacts/${artifact.id}/pdf`)).status).toBe(200);
+    expect(printed[1].html).toBe(SHEET_V2);
+
+    const { body: { artifact: notes } } = await upload(project.id, { name: 'notes.md', body: '# Notes', type: 'text/markdown', fields: { kind: 'other', title: 'Notes' } });
+    const refused = await request(app).get(`/api/music-video/${project.id}/dev-artifacts/${notes.id}/pdf`);
+    expect(refused.status).toBe(400);
+    expect(refused.body.code).toBe('DEV_ARTIFACT_PDF_UNSUPPORTED');
+    expect((await request(app).get(`/api/music-video/${project.id}/dev-artifacts/${artifact.id}/pdf?version=1&version=2`)).status).toBe(400);
+    expect(printed).toHaveLength(2);
   });
 });

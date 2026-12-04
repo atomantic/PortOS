@@ -1,6 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import DevArtifactsPanel from './DevArtifactsPanel.jsx';
+import { currentCastSetsSheet } from './stages/CastSetsStage.jsx';
+
+const api = vi.hoisted(() => ({ downloadMusicVideoDevArtifactPdf: vi.fn() }));
+vi.mock('../../services/apiMusicVideo.js', async (importOriginal) => ({ ...(await importOriginal()), ...api }));
+const saved = vi.hoisted(() => ({ downloadBlob: vi.fn() }));
+vi.mock('../../lib/downloadBlob.js', () => saved);
 
 const sheet = { id: 'mvd-sheet', kind: 'cast-sets', title: 'Cast & Sets — Example', version: 3, status: 'pending', mimeType: 'text/html', updatedAt: '2026-01-01T00:00:00Z' };
 const other = { id: 'mvd-other', kind: 'treatment', title: 'Treatment', version: 1, status: 'pending', mimeType: 'text/html', updatedAt: '2026-01-02T00:00:00Z' };
@@ -18,5 +24,27 @@ describe('DevArtifactsPanel review badge', () => {
     const project = { id: 'mv-example', devArtifacts: [sheet], castAndSets: { status: 'review', artifactId: sheet.id } };
     render(<DevArtifactsPanel project={project} busy={false} onOpen={vi.fn()} />);
     expect(screen.getByRole('button', { name: /Open Cast & Sets/ }).textContent).toContain('Pending review');
+  });
+});
+
+describe('DevArtifactsPanel PDF export', () => {
+  const image = { id: 'mvd-still', kind: 'other', title: 'Still', version: 1, status: 'pending', mimeType: 'image/png', updatedAt: '2026-01-03T00:00:00Z' };
+
+  it('saves the shown version of an HTML sheet as the PDF the server named, and offers none for an image', async () => {
+    const blob = new Blob(['%PDF-']);
+    api.downloadMusicVideoDevArtifactPdf.mockResolvedValueOnce({ blob, filename: 'Cast-and-Sets-Example-v3.pdf' });
+    const project = { id: 'mv-example', devArtifacts: [sheet, image] };
+    render(<DevArtifactsPanel project={project} busy={false} onOpen={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: /Export PDF: Still/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Export PDF: Cast & Sets — Example v3' }));
+    await waitFor(() => expect(saved.downloadBlob).toHaveBeenCalledWith(blob, 'Cast-and-Sets-Example-v3.pdf'));
+    expect(api.downloadMusicVideoDevArtifactPdf).toHaveBeenCalledWith('mv-example', 'mvd-sheet', 3, { silent: true });
+  });
+
+  it('exports the sheet the Cast & Sets stage names, only when it is a live HTML file', () => {
+    expect(currentCastSetsSheet({ devArtifacts: [sheet, other], castAndSets: { artifactId: sheet.id } })).toBe(sheet);
+    expect(currentCastSetsSheet({ devArtifacts: [{ ...sheet, deleted: true }], castAndSets: { artifactId: sheet.id } })).toBeNull();
+    expect(currentCastSetsSheet({ devArtifacts: [image], castAndSets: { artifactId: image.id } })).toBeNull();
+    expect(currentCastSetsSheet({ devArtifacts: [sheet] })).toBeNull();
   });
 });

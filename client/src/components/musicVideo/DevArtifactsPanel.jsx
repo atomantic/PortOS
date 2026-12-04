@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { FileText, Film, Image as ImageIcon, LayoutGrid, Users, Upload, FolderOpen, Check } from '../icons';
 import Pill from '../ui/Pill.jsx';
 import VideoArtifactThumbnail from './VideoArtifactThumbnail.jsx';
+import DevArtifactPdfButton from './DevArtifactPdfButton.jsx';
 import FilePickerButton from '../ui/FilePickerButton.jsx';
 import { timeAgo } from '../../utils/formatters.js';
 import { musicVideoDevArtifactFileUrl } from '../../services/apiMusicVideo.js';
@@ -40,7 +41,7 @@ const ACCEPT = '.html,.htm,.md,.mp4,.png,.jpg,.jpeg';
  * only its own sheets); without `onUpload` the import control is left out.
  * With `onUseAsGuide(artifactId)` each usable sheet or image gets a
  * "Use as visual guide" action; `guideId` marks the one already chosen. `id`
- * makes the panel a scroll target.
+ * makes the panel a scroll target. An HTML sheet can be exported as a PDF.
  */
 export default function DevArtifactsPanel({
   id = undefined, project, busy, onOpen, onUpload = null, onUseAsGuide = null, guideId = null, kinds = null, title = 'Development',
@@ -101,6 +102,7 @@ export default function DevArtifactsPanel({
                   <Pill size="xs" tone={status.tone}>{status.label}</Pill>
                   <span className="text-[11px] text-port-text-muted hidden sm:inline">{timeAgo(artifact.updatedAt)}</span>
                 </button>
+                {artifact.mimeType === 'text/html' && <DevArtifactPdfButton projectId={project.id} artifact={artifact} className="mb-1 mr-1" />}
                 {onUseAsGuide && (!artifact.mimeType || GUIDE_MIME_TYPES.includes(artifact.mimeType)) && (artifact.id === guideId
                   ? <Pill size="xs" tone="success"><Check size={11} className="inline" aria-hidden="true" /> Visual guide</Pill>
                   : (
