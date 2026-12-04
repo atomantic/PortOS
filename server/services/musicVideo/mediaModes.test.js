@@ -75,7 +75,12 @@ vi.mock('./projects.js', async (original) => {
 vi.mock('../../lib/paths.js', async (original) => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('mv-media-policy-') }));
 vi.mock('./devArtifactStore.js', async (original) => {
   const store = await original();
-  return { ...store, writeDevArtifactFile: vi.fn(store.writeDevArtifactFile) };
+  return {
+    ...store,
+    stageDevArtifactFile: vi.fn(store.stageDevArtifactFile),
+    publishDevArtifactFile: vi.fn(store.publishDevArtifactFile),
+    writeDevArtifactFile: vi.fn(store.writeDevArtifactFile),
+  };
 });
 const projects = await import('./projects.js');
 const filmActions = await import('./projectFilmActions.js');
@@ -165,17 +170,17 @@ it('refuses a guide upload when the media mode narrows before its record commit 
   const project = await projects.createProject({ name: 'Concurrent guide', mediaMode: 'code-images' });
   const tempPath = join(PATHS.data, 'uploaded-guide.png');
   await writeFile(tempPath, Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-  let storedFile;
-  store.writeDevArtifactFile.mockImplementationOnce(async (input) => {
-    const written = await original.writeDevArtifactFile(input);
-    storedFile = store.resolveDevArtifactFile(written.file);
+  let stagedFile;
+  store.stageDevArtifactFile.mockImplementationOnce(async (input) => {
+    const staged = await original.stageDevArtifactFile(input);
+    stagedFile = staged.stagedPath;
     await projects.updateProject(project.id, { mediaMode: 'code-only' });
-    return written;
+    return staged;
   });
   await expect(importDevArtifact(project.id, { tempPath, originalName: 'guide.png', kind: 'cast-sets' }))
     .rejects.toMatchObject({ code: 'DEV_ARTIFACT_CONFLICT' });
   expect((await projects.getProject(project.id)).devArtifacts || []).toEqual([]);
-  await expect(stat(storedFile)).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(stat(stagedFile)).rejects.toMatchObject({ code: 'ENOENT' });
   await expect(stat(tempPath)).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
@@ -188,11 +193,11 @@ it('drains development artifact bytes and their project record before a backup c
   let finishFile;
   const atFile = new Promise(resolve => { reachFile = resolve; });
   const fileGate = new Promise(resolve => { finishFile = resolve; });
-  store.writeDevArtifactFile.mockImplementationOnce(async input => {
-    const written = await original.writeDevArtifactFile(input);
+  store.publishDevArtifactFile.mockImplementationOnce(async (...args) => {
+    const published = await original.publishDevArtifactFile(...args);
     reachFile();
     await fileGate;
-    return written;
+    return published;
   });
   const saving = saveGeneratedDevArtifact(project.id, {
     kind: 'storyboard', title: 'Example', html: '<svg>example</svg>',

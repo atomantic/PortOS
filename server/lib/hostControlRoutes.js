@@ -186,6 +186,9 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/update/software',
   'GET /api/update/node-runtime',
   'GET /api/docker-containment/status',
+  // Spawns bun/pm2 probes and fans out credentialed peer probes (#21365).
+  'GET /api/eidoverse/travel/destinations',
+  'GET /api/eidoverse/world/status',
 ]);
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);

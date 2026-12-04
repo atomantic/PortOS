@@ -4,6 +4,7 @@ import {
   normalizeTransition,
   isSubframeTransition,
   hostnameOf,
+  sanitizeHistoryUrl,
   historyVisitToCandidate,
   extractHistoryRecords,
   browserHistoryCandidates,
@@ -85,6 +86,76 @@ describe('hostnameOf', () => {
   });
 });
 
+describe('sanitizeHistoryUrl', () => {
+  it('strips basic-auth credentials and fragments', () => {
+    expect(sanitizeHistoryUrl('https://alice:hunter2@example.com/app#access_token=xyz')).toBe('https://example.com/app');
+    expect(sanitizeHistoryUrl('https://alice@example.com/app#section')).toBe('https://example.com/app');
+    expect(sanitizeHistoryUrl('https://example.com/app#')).toBe('https://example.com/app');
+  });
+
+  it('drops isSecretKey query params and auth/signature/session keys while preserving benign params', () => {
+    const sensitiveParams = [
+      'access_token=abc',
+      'api_key=k123',
+      'password=pw',
+      'refresh_token=rt',
+      'client_secret=cs',
+      'code=oauthcode',
+      'state=csrfstate',
+      'sig=s1',
+      'signature=s2',
+      'X-Amz-Signature=amzsig',
+      'X-Amz-Security-Token=amzsec',
+      'X-Goog-Signature=googsig',
+      'session=sess1',
+      'session_id=sess2',
+      'sid=sid1',
+      'auth=a1',
+      'jwt=j1',
+      'nonce=n1',
+      'reset=r1',
+    ];
+    const url = `https://example.com/callback?q=portos&${sensitiveParams.join('&')}&v=2`;
+    expect(sanitizeHistoryUrl(url)).toBe('https://example.com/callback?q=portos&v=2');
+  });
+
+  it('drops query params with token-shaped values even under benign keys', () => {
+    const tokenValues = [
+      'sk-abcdefghijklmnopqrstuvwx',
+      'ghp_abcdefghijklmnopqrstuv',
+      'xoxb-1234567890-abcdefghij',
+      'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcdef123456',
+      'AKIAIOSFODNN7EXAMPLE',
+      'Bearer abcdef1234567890abcdef',
+      'a1'.repeat(30),
+    ];
+    for (const value of tokenValues) {
+      const url = `https://example.com/search?q=${encodeURIComponent(value)}&v=1`;
+      expect(sanitizeHistoryUrl(url), value).toBe('https://example.com/search?v=1');
+    }
+  });
+
+  it('preserves benign query params including 40-char git SHAs and non-secret lookalikes', () => {
+    const sha = 'a'.repeat(40);
+    const url = `https://example.com/items?q=hello%20world&v=42&commit=${sha}&author=ada&zipcode=10001&design=dark&sidebar=open`;
+    expect(sanitizeHistoryUrl(url)).toBe(url);
+  });
+
+  it('drops only the sensitive entry when a benign key appears multiple times', () => {
+    const url = 'https://example.com/items?tag=keep&tag=ghp_abcdefghijklmnopqrstuv';
+    expect(sanitizeHistoryUrl(url)).toBe('https://example.com/items?tag=keep');
+  });
+
+  it('returns null for non-http(s) or unparseable URLs', () => {
+    expect(sanitizeHistoryUrl(null)).toBeNull();
+    expect(sanitizeHistoryUrl('')).toBeNull();
+    expect(sanitizeHistoryUrl('not a url')).toBeNull();
+    expect(sanitizeHistoryUrl('chrome://newtab/')).toBeNull();
+    expect(sanitizeHistoryUrl('about:blank')).toBeNull();
+    expect(sanitizeHistoryUrl('file:///Users/me/secret.pdf')).toBeNull();
+  });
+});
+
 describe('historyVisitToCandidate', () => {
   it('maps a normal visit to a web.visit candidate', () => {
     const c = historyVisitToCandidate(historyFile['Browser History'][0]);
@@ -123,6 +194,21 @@ describe('historyVisitToCandidate', () => {
     const first = historyVisitToCandidate(rec1);
     const second = historyVisitToCandidate(rec2);
     expect(first.dedupeKey).toMatch(/^browser:[a-f0-9]{24}$/);
+    expect(first.dedupeKey).toBe(second.dedupeKey);
+  });
+  it('sanitizes credentials, fragments, sensitive keys, and token-shaped values and dedupes on sanitized URL', () => {
+    const rec1 = {
+      url: 'https://user:pass@example.com/watch?v=dQw4&q=search&access_token=abc&code=123&X-Amz-Signature=sig1&leak=ghp_abcdefghijklmnopqrstuv#access_token=frag',
+      time_usec: 1614624300000000,
+    };
+    const rec2 = {
+      url: 'https://example.com/watch?v=dQw4&q=search&session=different#other',
+      time_usec: 1614624300000000,
+    };
+    const first = historyVisitToCandidate(rec1);
+    const second = historyVisitToCandidate(rec2);
+    expect(first.url).toBe('https://example.com/watch?v=dQw4&q=search');
+    expect(second.url).toBe('https://example.com/watch?v=dQw4&q=search');
     expect(first.dedupeKey).toBe(second.dedupeKey);
   });
 });

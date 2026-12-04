@@ -328,7 +328,8 @@ export const LOCAL_LLM_CATALOG = [
     key: 'gemma4-e4b',
     name: 'Gemma 4 E4B',
     category: 'lightweight',
-    recommendedFor: ['lightweight', 'general', 'vision', 'reasoning'],
+    recommendedFor: ['lightweight', 'general', 'vision', 'reasoning', 'chat'],
+    featured: { label: 'Smaller everyday model', description: 'Choose this for chat and light vision work when Gemma 4 26B is too large. It is not the measured Voice Call default.' },
     params: 'E4B',
     size: '6.6 GB',
     family: 'gemma',
@@ -426,20 +427,6 @@ export const LOCAL_LLM_CATALOG = [
     lmstudio: 'lmstudio-community/granite-4.2-8b-GGUF'
   },
   {
-    key: 'ministral-3-8b',
-    name: 'Ministral 3 8B Instruct',
-    category: 'general',
-    recommendedFor: ['general', 'vision', 'multilingual'],
-    params: '8B',
-    size: '6.0 GB',
-    family: 'ministral',
-    description: "Mistral's edge instruct model — vision, tools, and a 256K context, with no thinking phase to wait through. (A separate Ministral 3 Reasoning build exists if you want one.)",
-    capabilities: ['chat', 'tools', 'vision', 'multilingual'],
-    context: 262144,
-    ollama: 'ministral-3:8b',
-    lmstudio: 'lmstudio-community/Ministral-3-8B-Instruct-2512-GGUF'
-  },
-  {
     key: 'qwen3.5-9b',
     name: 'Qwen3.5 9B',
     category: 'general',
@@ -468,35 +455,6 @@ export const LOCAL_LLM_CATALOG = [
     lmstudio: 'lmstudio-community/gemma-4-12B-it-GGUF'
   },
   {
-    key: 'ministral-3-14b',
-    name: 'Ministral 3 14B Instruct',
-    category: 'general',
-    recommendedFor: ['general', 'reasoning', 'vision'],
-    params: '14B',
-    size: '9.1 GB',
-    family: 'ministral',
-    description: 'The largest Ministral 3 — more headroom for reasoning and general work while staying laptop-friendly.',
-    capabilities: ['chat', 'reasoning', 'tools', 'vision'],
-    context: 262144,
-    ollama: 'ministral-3:14b',
-    lmstudio: 'lmstudio-community/Ministral-3-14B-Instruct-2512-GGUF'
-  },
-  {
-    key: 'mistral-small-24b',
-    name: 'Mistral Small 3.2 24B',
-    category: 'general',
-    recommendedFor: ['general', 'coding', 'vision', 'multilingual'],
-    params: '24B',
-    size: '15 GB',
-    family: 'mistral',
-    description: 'Mistral AI\'s 24B instruct model with vision support, tools, and a 128K context window — strong for local agents, coding, and multi-file tasks.',
-    capabilities: ['chat', 'code', 'tools', 'vision', 'multilingual'],
-    context: 131072,
-    ollama: 'mistral-small3.2:24b',
-    ollamaAliases: ['mistral-small:24b'],
-    lmstudio: 'lmstudio-community/Mistral-Small-3.2-24B-Instruct-2506-GGUF'
-  },
-  {
     key: 'gpt-oss-20b',
     benchmarkModel: 'gpt-oss-20b',
     name: 'GPT-OSS 20B',
@@ -509,21 +467,6 @@ export const LOCAL_LLM_CATALOG = [
     capabilities: ['chat', 'reasoning', 'tools'],
     ollama: 'gpt-oss:20b',
     lmstudio: 'lmstudio-community/gpt-oss-20b-GGUF'
-  },
-  {
-    key: 'magistral-small-24b',
-    name: 'Magistral Small 24B',
-    category: 'reasoning',
-    recommendedFor: ['reasoning', 'multilingual'],
-    params: '24B',
-    size: '14 GB',
-    family: 'magistral',
-    description: "Mistral AI's open-weights reasoning model with explicit thinking mode, tools, and strong multilingual capabilities for complex multi-step reasoning.",
-    repository: 'mistralai/Magistral-Small-2509',
-    capabilities: ['chat', 'reasoning', 'tools', 'multilingual'],
-    context: 40960,
-    ollama: 'magistral:24b',
-    lmstudio: 'lmstudio-community/Magistral-Small-2509-GGUF'
   },
   {
     key: 'gemma3-27b-it',
@@ -619,11 +562,12 @@ export const LOCAL_LLM_CATALOG = [
     name: 'Inkling 2 Mini',
     category: 'general',
     recommendedFor: ['general', 'coding', 'reasoning', 'vision'],
+    featured: { label: 'Coding pick on supported Macs', description: 'Use Claude Code + Splash for coding, or this GGUF on a compatible runtime. The model supports 1M tokens; usable context depends on memory and the runtime.' },
     params: '26.4B / 5.4B effective active',
     size: '19 GB',
     family: 'inkling',
     description: 'Thinking Machines’ looped MoE: the middle layers run three times per token, giving ~5.4B effective active parameters, with a 1M context, vision, tools and adjustable thinking effort. Apache-2.0.',
-    note: 'Use an up-to-date runtime with Inkling 2 GGUF support. Cap output tokens for long reasoning runs.',
+    note: 'Use an up-to-date runtime with Inkling 2 GGUF support. Start at a context size that leaves memory for other apps.',
     repository: 'thinkingmachines/Inkling-2-Mini',
     capabilities: ['chat', 'code', 'reasoning', 'tools', 'vision'],
     context: 1048576,
@@ -640,11 +584,12 @@ export const LOCAL_LLM_CATALOG = [
     name: 'Inkling 2 Mini MLX',
     category: 'general',
     recommendedFor: ['general', 'coding', 'reasoning', 'vision'],
+    featured: { label: 'Coding pick · Ollama on Apple Silicon', description: 'Use this native build if you want Inkling in Ollama on a 32 GB+ Mac. For Claude Code, prefer Splash where supported.' },
     params: '26.4B / 5.4B effective active',
     size: '20 GB',
     family: 'inkling',
     description: 'The Apple-Silicon-native build of Inkling 2 Mini from the Ollama library (NVFP4 weights on Ollama’s MLX engine), with a 1M context, vision, tools and adjustable thinking effort. Apache-2.0.',
-    note: 'Vendor card: cap output tokens and agent turns, since long reasoning loops can occur.',
+    note: 'Start at a context size that leaves memory for other apps.',
     repository: 'thinkingmachines/Inkling-2-Mini',
     capabilities: ['chat', 'code', 'reasoning', 'tools', 'vision'],
     context: 1048576,
@@ -657,25 +602,11 @@ export const LOCAL_LLM_CATALOG = [
     benchmarkModel: 'inkling-2-mini'
   },
   {
-    key: 'qwen3.6-27b',
-    name: 'Qwen3.6 27B',
-    category: 'general',
-    recommendedFor: ['general', 'coding', 'reasoning', 'vision', 'multilingual'],
-    params: '27B',
-    size: '18 GB',
-    family: 'qwen',
-    description: "Alibaba's dense 27B multimodal model with native vision, tools, thinking preservation, and a 262K context window — strong general, coding, and reasoning capability.",
-    repository: 'Qwen/Qwen3.6-27B',
-    capabilities: ['chat', 'code', 'reasoning', 'tools', 'vision', 'multilingual'],
-    context: 262144,
-    ollama: 'qwen3.6:27b',
-    lmstudio: 'lmstudio-community/Qwen3.6-27B-GGUF'
-  },
-  {
     key: 'gemma4-26b-a4b',
     name: 'Gemma 4 26B-A4B',
     category: 'general',
-    recommendedFor: ['general', 'vision'],
+    recommendedFor: ['general', 'vision', 'chat'],
+    featured: { label: 'Voice Call pick', description: 'The Ollama build had the best balance of reply latency and tool reliability in PortOS Voice tests. Choose it when there is room for the model and context.' },
     params: '26B / 4B active',
     size: '18 GB',
     family: 'gemma',
@@ -742,20 +673,6 @@ export const LOCAL_LLM_CATALOG = [
     lmstudio: 'lmstudio-community/Olmo-3.1-32B-Instruct-GGUF'
   },
   {
-    key: 'qwen3-32b',
-    name: 'Qwen3 32B',
-    category: 'reasoning',
-    recommendedFor: ['reasoning', 'general', 'multilingual'],
-    params: '32B',
-    size: '20 GB',
-    family: 'qwen',
-    description: "Alibaba's dense 32B model with dual-mode reasoning (thinking and non-thinking), tools, and strong multilingual capabilities across 100+ languages.",
-    capabilities: ['chat', 'reasoning', 'tools', 'multilingual'],
-    context: 131072,
-    ollama: 'qwen3:32b',
-    lmstudio: 'lmstudio-community/Qwen3-32B-GGUF'
-  },
-  {
     key: 'deepseek-r1-8b',
     name: 'DeepSeek-R1-0528 Qwen3 8B',
     category: 'reasoning',
@@ -774,20 +691,6 @@ export const LOCAL_LLM_CATALOG = [
     lmstudio: 'lmstudio-community/DeepSeek-R1-0528-Qwen3-8B-GGUF'
   },
   {
-    key: 'deepseek-r1-14b',
-    name: 'DeepSeek-R1 14B',
-    category: 'reasoning',
-    recommendedFor: ['reasoning'],
-    params: '14B',
-    size: '9.0 GB',
-    family: 'deepseek',
-    description: "DeepSeek's open reasoning model distilled into a 14B Qwen architecture — deeper chain-of-thought thinking for math, logic, and complex problem-solving.",
-    capabilities: ['chat', 'reasoning'],
-    context: 131072,
-    ollama: 'deepseek-r1:14b',
-    lmstudio: 'lmstudio-community/DeepSeek-R1-Distill-Qwen-14B-GGUF'
-  },
-  {
     key: 'nemotron-cascade-2-30b-a3b',
     name: 'Nemotron Cascade 2 30B-A3B',
     category: 'reasoning',
@@ -802,48 +705,6 @@ export const LOCAL_LLM_CATALOG = [
     ollama: 'nemotron-cascade-2:30b-a3b-q4_K_M',
     ollamaAliases: ['nemotron-cascade-2', 'nemotron-cascade-2:30b', 'nemotron-cascade-2:30b-a3b'],
     lmstudio: 'bartowski/nvidia_Nemotron-Cascade-2-30B-A3B-GGUF'
-  },
-  {
-    key: 'deepseek-r1-70b',
-    name: 'DeepSeek-R1 70B',
-    category: 'reasoning',
-    recommendedFor: ['reasoning'],
-    params: '70B',
-    size: '43 GB',
-    family: 'deepseek',
-    description: "DeepSeek's open reasoning model distilled into a 70B Llama architecture — flagship chain-of-thought reasoning for high-memory workstations.",
-    capabilities: ['chat', 'reasoning'],
-    context: 131072,
-    ollama: 'deepseek-r1:70b',
-    lmstudio: 'lmstudio-community/DeepSeek-R1-Distill-Llama-70B-GGUF'
-  },
-  {
-    key: 'phi-4-14b',
-    name: 'Phi-4 14B',
-    category: 'reasoning',
-    recommendedFor: ['reasoning', 'general'],
-    params: '14B',
-    size: '9.1 GB',
-    family: 'phi',
-    description: "Microsoft's 14B open model with strong reasoning, math, and synthetic data quality — fits easily on 16GB machines.",
-    capabilities: ['chat', 'reasoning', 'tools'],
-    context: 16384,
-    ollama: 'phi4',
-    lmstudio: 'lmstudio-community/phi-4-GGUF'
-  },
-  {
-    key: 'phi-4-reasoning-14b',
-    name: 'Phi-4 Reasoning 14B',
-    category: 'reasoning',
-    recommendedFor: ['reasoning'],
-    params: '14B',
-    size: '11 GB',
-    family: 'phi',
-    description: "Microsoft's 14B open-weight reasoning model — specialized chain-of-thought thinking for complex math, logic, and multi-step reasoning.",
-    capabilities: ['chat', 'reasoning'],
-    context: 32768,
-    ollama: 'phi4-reasoning:14b',
-    lmstudio: 'lmstudio-community/Phi-4-reasoning-GGUF'
   },
   {
     key: 'gemma4-31b',
@@ -875,36 +736,6 @@ export const LOCAL_LLM_CATALOG = [
     lmstudio: 'lmstudio-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF'
   },
   {
-    key: 'llama3.3-70b',
-    name: 'Llama 3.3 70B',
-    category: 'general',
-    recommendedFor: ['general', 'reasoning', 'multilingual'],
-    params: '70B',
-    size: '43 GB',
-    family: 'llama',
-    description: "Meta's flagship 70B model with a 128K context window — offers performance comparable to Llama 3.1 405B for high-memory machines.",
-    capabilities: ['chat', 'tools', 'multilingual'],
-    context: 131072,
-    ollama: 'llama3.3',
-    ollamaAliases: ['llama3.3:70b'],
-    lmstudio: 'lmstudio-community/Llama-3.3-70B-Instruct-GGUF'
-  },
-  {
-    key: 'llama4-scout-17b',
-    name: 'Llama 4 Scout',
-    category: 'general',
-    recommendedFor: ['general', 'vision', 'multilingual'],
-    params: '109B / 17B active',
-    size: '68 GB',
-    family: 'llama',
-    description: "Meta's 16-expert model for long multilingual documents and images. The full 10M-token context needs substantially more memory than the weights alone.",
-    capabilities: ['chat', 'tools', 'vision', 'multilingual'],
-    context: 10485760,
-    ollama: 'llama4:scout',
-    ollamaAliases: ['llama4', 'llama4:16x17b', 'llama4:17b-scout-16e-instruct-q4_K_M'],
-    lmstudio: 'lmstudio-community/Llama-4-Scout-17B-16E-Instruct-GGUF'
-  },
-  {
     key: 'gpt-oss-120b',
     name: 'GPT-OSS 120B',
     category: 'reasoning',
@@ -917,22 +748,6 @@ export const LOCAL_LLM_CATALOG = [
     context: 131072,
     ollama: 'gpt-oss:120b',
     lmstudio: 'lmstudio-community/gpt-oss-120b-GGUF'
-  },
-  {
-    key: 'nemotron-3-super-120b',
-    name: 'Nemotron 3 Super 120B-A12B',
-    category: 'reasoning',
-    recommendedFor: ['reasoning', 'coding'],
-    params: '120B / 12B active',
-    size: '68 GB',
-    family: 'nemotron',
-    description: "NVIDIA's flagship open hybrid Mamba-Transformer agentic MoE with a 1M-token context — deep chain-of-thought thinking, tools, and coding with 12B active parameters for high-memory workstations.",
-    repository: 'nvidia/Nemotron-3-Super-120B-A12B',
-    capabilities: ['chat', 'reasoning', 'code', 'tools'],
-    context: 1048576,
-    ollama: 'nemotron-3-super',
-    lmstudio: 'unsloth/NVIDIA-Nemotron-3-Super-120B-A12B-GGUF',
-    lmstudioAliases: ['ggml-org/Nemotron-3-Super-120B-GGUF']
   },
   {
     key: 'nemotron-3.5-super-120b',
@@ -975,14 +790,10 @@ export const LOCAL_LLM_CATALOG = [
     name: 'Qwen3-Coder 30B',
     category: 'coding',
     recommendedFor: ['coding', 'general'],
-    featured: {
-      label: 'Best coding agent',
-      description: 'Measured local CoS pick: Ollama + OpenCode TUI. Confirm the local performance record before changing the default on another machine.'
-    },
     params: '30B / 3.3B active',
     size: '19 GB',
     family: 'qwen',
-    description: 'Qwen\'s agentic coding model for repository work, tool calling, and multi-step software-engineering tasks. The audit made this the primary coding/TUI recommendation on the current Apple Silicon profile.',
+    description: 'Qwen\'s agentic coding model for repository work, tool calling, and multi-step software-engineering tasks. A proven alternative for Ollama + OpenCode.',
     capabilities: ['chat', 'code', 'tools'],
     context: 262144,
     repository: 'Qwen/Qwen3-Coder-30B-A3B-Instruct',
@@ -1003,49 +814,6 @@ export const LOCAL_LLM_CATALOG = [
     context: 131072,
     ollama: 'qwen2.5-coder:7b',
     lmstudio: 'lmstudio-community/Qwen2.5-Coder-7B-Instruct-GGUF'
-  },
-  {
-    key: 'qwen2.5-coder-14b',
-    name: 'Qwen2.5-Coder 14B',
-    category: 'coding',
-    recommendedFor: ['coding', 'reasoning'],
-    params: '14B',
-    size: '9.0 GB',
-    family: 'qwen',
-    description: "Alibaba's 14B open coding model — high-quality code generation, debugging, and multi-file context handling for 16GB+ hardware.",
-    capabilities: ['chat', 'code', 'tools'],
-    context: 131072,
-    ollama: 'qwen2.5-coder:14b',
-    lmstudio: 'lmstudio-community/Qwen2.5-Coder-14B-Instruct-GGUF'
-  },
-  {
-    key: 'qwen2.5-coder-32b',
-    benchmarkModel: 'qwen2.5-coder-instruct-32b',
-    name: 'Qwen2.5-Coder 32B',
-    category: 'coding',
-    recommendedFor: ['coding', 'reasoning'],
-    params: '32B',
-    size: '20 GB',
-    family: 'qwen',
-    description: "Alibaba's 32B open coding model — state-of-the-art code generation, repository-level editing, and agentic tool use for 32GB+ hardware.",
-    capabilities: ['chat', 'code', 'tools'],
-    context: 131072,
-    ollama: 'qwen2.5-coder:32b',
-    lmstudio: 'lmstudio-community/Qwen2.5-Coder-32B-Instruct-GGUF'
-  },
-  {
-    key: 'codestral-22b',
-    name: 'Codestral 22B',
-    category: 'coding',
-    recommendedFor: ['coding'],
-    params: '22B',
-    size: '13 GB',
-    family: 'codestral',
-    description: "Mistral AI's 22B code model supporting over 80 programming languages, tuned for code completion and generation.",
-    capabilities: ['chat', 'code', 'tools'],
-    context: 32768,
-    ollama: 'codestral',
-    lmstudio: 'lmstudio-community/Codestral-22B-v0.1-GGUF'
   },
   {
     key: 'ornith-1.5-9b',
@@ -1077,20 +845,6 @@ export const LOCAL_LLM_CATALOG = [
     ollamaAliases: ['mimo-v2.6', 'mimo-v2.6:latest'],
     lmstudio: 'bartowski/MiMo-V2.6-Distill-Qwen-9B-GGUF',
     lmstudioAliases: ['ggml-org/MiMo-V2.6-Distill-Qwen-9B-GGUF']
-  },
-  {
-    key: 'devstral-small-2-24b',
-    benchmarkModel: 'devstral-small-2-24b',
-    name: 'Devstral Small 2 24B',
-    category: 'coding',
-    recommendedFor: ['coding', 'vision'],
-    params: '24B',
-    size: '15 GB',
-    family: 'devstral',
-    description: 'Mistral\'s agentic coding model for repo navigation, multi-file edits, and software-engineering agents — vision and a ~384K context.',
-    capabilities: ['chat', 'code', 'tools', 'vision'],
-    ollama: 'devstral-small-2:24b',
-    lmstudio: 'unsloth/Devstral-Small-2-24B-Instruct-2512-GGUF'
   },
   {
     key: 'north-mini-code-1.0',
@@ -1162,7 +916,7 @@ export const LOCAL_LLM_CATALOG = [
     params: '35B / 3B active',
     size: '24 GB',
     family: 'qwen',
-    description: 'Current Qwen coding MoE with agentic coding, repository reasoning, vision, and tool-use upgrades over Qwen3.5.',
+    description: 'Previous-generation Qwen coding MoE with agentic coding, repository reasoning, vision, and tool-use upgrades over Qwen3.5.',
     capabilities: ['chat', 'code', 'tools', 'vision'],
     context: 262144,
     ollama: 'qwen3.6:35b',
@@ -1303,20 +1057,6 @@ export const LOCAL_LLM_CATALOG = [
     description: 'MLX vision-language model for image analysis on Apple Silicon.',
     capabilities: ['chat', 'vision'],
     lmstudio: 'lmstudio-community/GLM-4.6V-Flash-MLX-4bit'
-  },
-  {
-    key: 'qwen3-vl-30b-a3b',
-    name: 'Qwen3-VL 30B-A3B (vision)',
-    category: 'vision',
-    recommendedFor: ['vision'],
-    params: '30B / 3B active',
-    size: '20 GB',
-    family: 'qwen',
-    description: 'Larger Qwen3-VL MoE for the most detailed image captions — best on high-memory machines, and only 3B active so it stays responsive.',
-    capabilities: ['chat', 'tools', 'vision'],
-    context: 262144,
-    ollama: 'qwen3-vl:30b',
-    lmstudio: 'lmstudio-community/Qwen3-VL-30B-A3B-Instruct-GGUF'
   },
   {
     key: 'glm-ocr',
@@ -1469,6 +1209,28 @@ export const LOCAL_LLM_CATALOG = [
 // and `lmstudio-community/CodeLlama-7b-Instruct-GGUF` 404 as of this refresh,
 // so LLaVA 1.5 and Code Llama are omitted rather than mapped to a broken repo).
 export const RETIRED_MODEL_MAPPINGS = [
+  // Overlapping general and multimodal models; Gemma 4 and current Qwen cover these roles.
+  { ollama: 'ministral-3:8b', lmstudio: 'lmstudio-community/Ministral-3-8B-Instruct-2512-GGUF' },
+  { ollama: 'ministral-3:14b', lmstudio: 'lmstudio-community/Ministral-3-14B-Instruct-2512-GGUF' },
+  { ollama: 'mistral-small3.2:24b', ollamaAliases: ['mistral-small:24b'], lmstudio: 'lmstudio-community/Mistral-Small-3.2-24B-Instruct-2506-GGUF' },
+  { ollama: 'qwen3.6:27b', lmstudio: 'lmstudio-community/Qwen3.6-27B-GGUF' },
+  { ollama: 'qwen3:32b', lmstudio: 'lmstudio-community/Qwen3-32B-GGUF' },
+  { ollama: 'llama3.3', ollamaAliases: ['llama3.3:70b'], lmstudio: 'lmstudio-community/Llama-3.3-70B-Instruct-GGUF' },
+  { ollama: 'llama4:scout', ollamaAliases: ['llama4', 'llama4:16x17b', 'llama4:17b-scout-16e-instruct-q4_K_M'], lmstudio: 'lmstudio-community/Llama-4-Scout-17B-16E-Instruct-GGUF' },
+  { ollama: 'qwen3-vl:30b', lmstudio: 'lmstudio-community/Qwen3-VL-30B-A3B-Instruct-GGUF' },
+  // Older reasoning models; keep the compact R1 8B and current reasoning choices.
+  { ollama: 'magistral:24b', lmstudio: 'lmstudio-community/Magistral-Small-2509-GGUF' },
+  { ollama: 'deepseek-r1:14b', lmstudio: 'lmstudio-community/DeepSeek-R1-Distill-Qwen-14B-GGUF' },
+  { ollama: 'deepseek-r1:70b', lmstudio: 'lmstudio-community/DeepSeek-R1-Distill-Llama-70B-GGUF' },
+  { ollama: 'phi4', lmstudio: 'lmstudio-community/phi-4-GGUF' },
+  { ollama: 'phi4-reasoning:14b', lmstudio: 'lmstudio-community/Phi-4-reasoning-GGUF' },
+  { ollama: 'nemotron-3-super', lmstudio: 'unsloth/NVIDIA-Nemotron-3-Super-120B-A12B-GGUF', lmstudioAliases: ['ggml-org/Nemotron-3-Super-120B-GGUF'] },
+  // Older mid-size coding choices; keep Qwen2.5-Coder 7B for smaller hosts.
+  { ollama: 'qwen2.5-coder:14b', lmstudio: 'lmstudio-community/Qwen2.5-Coder-14B-Instruct-GGUF' },
+  { benchmarkModel: 'qwen2.5-coder-instruct-32b', ollama: 'qwen2.5-coder:32b', lmstudio: 'lmstudio-community/Qwen2.5-Coder-32B-Instruct-GGUF' },
+  { ollama: 'codestral', lmstudio: 'lmstudio-community/Codestral-22B-v0.1-GGUF' },
+  { benchmarkModel: 'devstral-small-2-24b', ollama: 'devstral-small-2:24b', lmstudio: 'unsloth/Devstral-Small-2-24B-Instruct-2512-GGUF' },
+
   // Preserve installed-model migration without recommending an unreviewed publisher.
   {
     key: 'nex-n2-mini',

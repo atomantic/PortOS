@@ -14,8 +14,16 @@ import {
   stripEidoverseHostPrefix,
 } from '../../lib/eidoverseProxyRoutes.js';
 import { EIDOVERSE_GUEST_COOKIE_NAME } from '../../lib/eidoverseGuestCookie.js';
-import { browserRequestRefusal, isSessionCookieName, parseCookie } from '../../../lib/portosAuthCore.js';
+import {
+  browserRequestRefusal,
+  HOST_CONTROL_FORBIDDEN_MESSAGE,
+  isLocalConnection,
+  isOriginlessCrossSiteBrowserRequest,
+  isSessionCookieName,
+  parseCookie,
+} from '../../../lib/portosAuthCore.js';
 import { PORTS } from '../../lib/ports.js';
+import { isRemoteRequest } from '../../lib/requestOrigin.js';
 import { logSecurityEvent } from '../../lib/securityAuditLog.js';
 import { markUpgradeClaimed } from '../../lib/upgradeFallback.js';
 import { EIDOVERSE_PORT } from '../../lib/eidoversePort.js';
@@ -109,51 +117,77 @@ const usableHostHeader = (raw) => {
 const ADMITTED = Object.freeze({ refusal: null, guest: false, sessionId: null });
 const refused = (status, reason, message) => ({ refusal: { status, reason, message }, guest: false, sessionId: null });
 
+// Owner admission refuses originless cross-site browser requests everywhere,
+// and refuses originless same-site requests on the same-origin :5555 mount
+// while preserving cross-port same-site embeds on the :5563 bridge.
+const isOwnerOriginlessCrossSite = (req, embedMode) => {
+  if (!isOriginlessCrossSiteBrowserRequest(req)) return false;
+  return embedMode !== 'bridge' || req.headers?.['sec-fetch-site'] === 'cross-site';
+};
+
+const logEidoverseRefusal = (req, code) => {
+  logSecurityEvent('eidoverse.refused', {
+    refused: true,
+    code,
+    ip: req.socket?.remoteAddress,
+    method: req.method,
+    path: requestPathname(req.url),
+    origin: req.headers?.origin,
+    host: req.headers?.host,
+  });
+};
+
 /**
  * The one admission decision for every Eidoverse HTTP and WebSocket entry point
  * (:5555, its loopback mirror, the Tailcat ingress, and the :5563 bridge). The
  * sequencer joins by name with no token, so reaching it IS owner authority over
  * the world: PortOS must decide before any byte is proxied.
  *
- * The browser guard runs in both auth modes. With a password set, only an
- * operator/agent session or a live federated guest ticket is admitted; peer
- * credentials and Basic are never consulted. Fails closed on an unreadable
- * session store or peer registry.
+ * The browser guard runs in both auth modes. Password-free owner acceptance is
+ * machine-local only (never non-loopback, Tailcat remote ingress, or originless
+ * cross-site browser requests). With a password set, only an operator/agent
+ * session or a live federated guest ticket is admitted; peer credentials and
+ * Basic are never consulted. Fails closed on an unreadable session store or
+ * peer registry.
  *
  * `guest: true` marks admission that must end with the guest's session.
  */
-export const authorizeEidoverseProxyRequest = async (req) => {
+export const authorizeEidoverseProxyRequest = async (req, { embedMode = 'same-origin' } = {}) => {
   const browserRefusal = browserRequestRefusal(req);
   if (browserRefusal) {
-    logSecurityEvent('eidoverse.refused', {
-      refused: true,
-      code: browserRefusal,
-      ip: req.socket?.remoteAddress,
-      method: req.method,
-      path: requestPathname(req.url),
-      origin: req.headers?.origin,
-      host: req.headers?.host,
-    });
+    logEidoverseRefusal(req, browserRefusal);
     return refused(403, 'Forbidden', 'Cross-origin or untrusted-host browser request rejected.');
   }
+  const ownerOriginlessCrossSite = isOwnerOriginlessCrossSite(req, embedMode);
   try {
     // Deferred so suites that only reach the proxy don't load the settings store.
     const authModule = await import('../auth.js');
     const guestTicket = parseCookie(req.headers?.cookie, EIDOVERSE_GUEST_COOKIE_NAME);
     const authEnabled = await authModule.isAuthEnabled();
-    if (!authEnabled && !guestTicket) return ADMITTED;
+    if (!authEnabled && !guestTicket) {
+      const localConnection = !isRemoteRequest(req) && isLocalConnection(req.socket?.remoteAddress, req.headers);
+      if (localConnection && !ownerOriginlessCrossSite) return ADMITTED;
+      logEidoverseRefusal(req, ownerOriginlessCrossSite ? 'CROSS_SITE_BLOCKED' : 'HOST_CONTROL_FORBIDDEN');
+      return refused(403, 'Forbidden', HOST_CONTROL_FORBIDDEN_MESSAGE);
+    }
     const session = Object.hasOwn(authModule, 'verifyRequestSessionIdentity')
       ? await authModule.verifyRequestSessionIdentity(req)
       : ((await authModule.verifyRequestSession(req)) ? { sessionId: null } : null);
     if (session) {
+      if (ownerOriginlessCrossSite) {
+        logEidoverseRefusal(req, 'CROSS_SITE_BLOCKED');
+        return refused(403, 'Forbidden', HOST_CONTROL_FORBIDDEN_MESSAGE);
+      }
       return { refusal: null, guest: false, sessionId: session.sessionId ?? null };
     }
     // Deferred: travel reaches this module again through the host bridge, and
     // only a request that presents a guest ticket needs its session table.
     if (guestTicket) {
       const { getEidoverseGuestSession } = await import('./eidoverseTravel.js');
-      const session = await getEidoverseGuestSession(req);
-      if (session?.identity) return { refusal: null, guest: true, guestIdentity: session.identity, sessionId: null };
+      const guestSession = await getEidoverseGuestSession(req);
+      if (guestSession?.identity) {
+        return { refusal: null, guest: true, guestIdentity: guestSession.identity, sessionId: null };
+      }
     }
   } catch (error) {
     console.error(`❌ Eidoverse admission check failed: ${error.message}`);
@@ -185,7 +219,7 @@ const guestReadAllowed = ({ req, pathOverride }) => {
 
 /** Gate + terminate/proxy one HTTP request (see handleEidoverseHttp for options). */
 export const handleGatedEidoverseHttp = async (options) => {
-  const admission = await authorizeEidoverseProxyRequest(options.req);
+  const admission = await authorizeEidoverseProxyRequest(options.req, { embedMode: options.embedMode });
   if (stopRefusedHttp(options.res, admission)) return;
   if (admission.guest && !guestReadAllowed(options)) {
     writePlainText(options.res, 403, 'Visitor access is read-only.', { 'cache-control': 'no-store' });
@@ -225,7 +259,7 @@ export const closeEidoverseProxySocketsForSessions = (sessionIds) => {
 
 /** Gate + proxy one WebSocket upgrade (see proxyUpgradeToEidoverse for options). */
 export const handleGatedEidoverseUpgrade = async (options) => {
-  const { req, clientSocket } = options;
+  const { req, clientSocket, embedMode } = options;
   // Before the first await: Node has detached its own listeners, so a reset
   // during admission would otherwise be an uncaught 'error'.
   markUpgradeClaimed(clientSocket);
@@ -234,7 +268,7 @@ export const handleGatedEidoverseUpgrade = async (options) => {
   pendingUpgrades.add(pending);
   let admission;
   try {
-    admission = await authorizeEidoverseProxyRequest(req);
+    admission = await authorizeEidoverseProxyRequest(req, { embedMode });
     if (clientSocket.destroyed) return;
     if (!admission.refusal && (pending.revokedAll || (admission.sessionId && pending.revokedSessions.has(admission.sessionId)))) {
       admission = refused(401, 'Unauthorized', 'Session revoked.');
@@ -491,6 +525,7 @@ export function mountEidoverseWebSocket(httpServer, {
       req,
       clientSocket,
       head,
+      embedMode: 'same-origin',
       targetHost,
       targetPort,
       protocol,

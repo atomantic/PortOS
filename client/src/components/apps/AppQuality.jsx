@@ -11,7 +11,7 @@ import { formatDateShort } from '../../utils/formatters';
 import { publishAppQualitySnapshot } from '../../services/apiApps';
 import toast from '../ui/Toast';
 import InfoTooltip from '../ui/InfoTooltip';
-import { QUALITY_HEALTHY_THRESHOLD, QUALITY_SCORE_BANDS } from '../../../../server/lib/auditDomains.js';
+import { QUALITY_HEALTHY_THRESHOLD, QUALITY_TARGET_MAX, QUALITY_SCORE_BANDS } from '../../../../server/lib/auditDomains.js';
 import OverflowMenu from '../ui/OverflowMenu';
 import Drawer from '../Drawer';
 import useDrawerTab from '../../hooks/useDrawerTab';
@@ -141,11 +141,11 @@ export default function AppQuality({ app, detail = false }) {
               </h3>
               <div className="min-w-0 text-xs text-gray-400">
                 <p className="flex flex-wrap items-center gap-1.5">
-                  {score != null && score >= QUALITY_HEALTHY_THRESHOLD && <span className="rounded-full border border-port-success/40 bg-port-success/10 px-2 py-0.5 font-medium text-port-success">Target met ({QUALITY_HEALTHY_THRESHOLD}+)</span>}
+                  {score != null && score >= QUALITY_HEALTHY_THRESHOLD && <span className="rounded-full border border-port-success/40 bg-port-success/10 px-2 py-0.5 font-medium text-port-success">Target met ({QUALITY_HEALTHY_THRESHOLD}–{QUALITY_TARGET_MAX})</span>}
                   <InfoTooltip label="How the quality score works" placement="below" align="start" width={320}>
-                    <p>Equal-weight mean of the category scores. Each category uses its newest qualifying run from the last 30 days rather than a rolling average across older runs. Qualifying assessments have broad coverage, medium or high confidence, and a slice score (using the verified post-fix score when an audit-and-fix run delivers a merged fix).</p>
+                    <p>Equal-weight mean of the category scores. Each category uses its newest qualifying run from the last 30 days rather than a rolling average across older runs. Qualifying assessments have broad coverage, medium or high confidence, and a slice score (using the verified post-fix score, capped at {QUALITY_HEALTHY_THRESHOLD} until an independent re-audit, when an audit-and-fix run delivers a merged fix).</p>
                     <p className="mt-1.5">Each run rates the whole slice it deep-reviewed using the severity, prevalence, and reach of verified defects. {QUALITY_SCORE_BANDS.map(([band, meaning]) => `${band} ${meaning}`).join(' · ')}.</p>
-                    <p className="mt-1.5">The target is {QUALITY_HEALTHY_THRESHOLD}–95. A clean slice with zero material findings scores 90–95. Extra hardening or micro-optimizations to chase 100 are unnecessary.</p>
+                    <p className="mt-1.5">The target is {QUALITY_HEALTHY_THRESHOLD}–{QUALITY_TARGET_MAX}. A clean slice with zero material findings scores 90–{QUALITY_TARGET_MAX}. Verified over-engineering deducts points; extra hardening or micro-optimizations to chase 100 are unnecessary.</p>
                     {federation && <p className="mt-1.5">Unified scores include eligible peer and release snapshot runs. A strictly newer peer or snapshot run can lead over an older local slice, and a newer local slice replaces older imported scores. Offline peers do not contribute.</p>}
                     {score == null && !hasAssessments && <p className="mt-1.5">Maintenance tasks only supply a score when they return a valid quality report. Earlier runs are not scored retroactively.</p>}
                   </InfoTooltip>

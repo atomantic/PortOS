@@ -187,9 +187,9 @@ instanceEvents.on('peers:updated', (peers) => {
 
 /** A bearer admission ticket grants only this visitor renderer identity. */
 export async function getEidoverseGuestDescriptor(ticket) {
-  await requireAvailable();
   const session = liveGuestSession(ticket);
   if (!session) throw fail('This guest invitation has expired.', 404);
+  await requireAvailable();
   if (!isEnabledPeer(await getPeers(), session.peerId)) throw fail('The originating peer is no longer enabled.', 403);
   const host = await ensureEidoverseHost();
   return { identity: session.identity, host, expiresAt: session.expiresAt };

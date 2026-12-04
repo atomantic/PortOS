@@ -23,7 +23,7 @@ vi.mock('../lib/fileUtils.js', () => ({
 vi.mock('../lib/db.js', () => ({ ensureSchema: async () => {}, query: async () => ({ rows: [] }) }));
 vi.mock('./userTimezone.js', () => ({ getUserTimezone: async () => 'UTC' }));
 vi.mock('./provider/providers.js', () => ({
-  getProviderById: async () => ({ id: 'p', name: 'P', enabled: true, defaultModel: 'm' }),
+  getProviderById: async () => ({ id: 'p', name: 'P', type: 'api', enabled: true, defaultModel: 'm' }),
 }));
 vi.mock('./promptRunner.js', () => ({
   runPromptThroughProvider: async () => {

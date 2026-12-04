@@ -416,7 +416,7 @@ describe('local LLM playground routes', () => {
         expect.objectContaining({ id: 'nemotron-cascade-2:30b-a3b-q4_K_M', category: 'reasoning' }),
         expect.objectContaining({ id: 'translategemma:4b', category: 'multilingual' }),
       ]));
-      expect(laptop.body.models.some((m) => m.key === 'ripple-preview-65b' || m.key === 'llama4-scout-17b'))
+      expect(laptop.body.models.some((m) => m.key === 'ripple-preview-65b' || m.key === 'ornith-1.5-122b-a10b'))
         .toBe(false);
 
       memory.mockReturnValue(96 * 1024 ** 3);
@@ -424,11 +424,26 @@ describe('local LLM playground routes', () => {
       expect(workstation.status).toBe(200);
       expect(workstation.body.models).toEqual(expect.arrayContaining([
         expect.objectContaining({ id: 'ripple-preview:65b-q4_K_M', category: 'coding' }),
-        expect.objectContaining({ id: 'llama4:scout', size: '68 GB', params: '109B / 17B active' }),
+        expect.objectContaining({ id: 'ornith-1.5:122b', size: '77 GB' }),
       ]));
     } finally {
       memory.mockRestore();
     }
+  });
+
+  it('GET /catalog recommends Gemma for voice and leaves a retired install out of suggestions', async () => {
+    captureSystemCapabilities.mockReturnValueOnce({ platform: 'darwin', arch: 'arm64', appleSilicon: true, totalMemoryGb: 64 });
+    listModels.mockResolvedValueOnce([{ id: 'ministral-3:8b' }, { id: 'gemma4:26b' }]);
+
+    const res = await request(makeApp()).get('/api/local-llm/catalog?backend=ollama');
+    expect(res.status).toBe(200);
+    expect(res.body.models).toContainEqual(expect.objectContaining({
+      id: 'gemma4:26b',
+      installed: true,
+      featured: expect.objectContaining({ label: 'Voice Call pick' }),
+      recommendedFor: expect.arrayContaining(['chat']),
+    }));
+    expect(res.body.models.some((m) => m.id === 'ministral-3:8b')).toBe(false);
   });
 
   it('GET /catalog exposes the managed security classifier separately from chat models', async () => {

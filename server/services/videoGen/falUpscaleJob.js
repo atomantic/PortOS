@@ -89,12 +89,12 @@ export async function enqueueFalSeedvr2Upscale(historyId, {
 }
 
 /** Cancel an in-flight fal.ai SeedVR2 upscale job locally and remotely. */
-export async function cancel(jobId) {
+export function cancel(jobId) {
   const entry = activeUpscales.get(jobId);
   if (!entry) return false;
   entry.aborted = true;
   entry.controller.abort();
-  await cancelFalRequest(entry);
+  void cancelFalRequest(entry);
   return true;
 }
 
@@ -108,15 +108,7 @@ export async function runVideoUpscale(request) {
     musicVideo = null,
   } = request;
 
-  const settings = await getSettings();
-  const apiKey = resolveFalApiKey(settings);
-  if (!apiKey) {
-    const error = 'Configure FAL_KEY in Settings → Credentials to use fal.ai SeedVR2 upscaling.';
-    videoGenEvents.emit('failed', { generationId: jobId, error });
-    return null;
-  }
-
-  const entry = createFalRequestEntry(apiKey);
+  const entry = createFalRequestEntry(null);
   activeUpscales.set(jobId, entry);
   const renderStartedAtMs = Date.now();
   const scratch = [];
@@ -124,11 +116,29 @@ export async function runVideoUpscale(request) {
   let result = null;
   let failureReason = null;
 
+  const assertNotAborted = () => {
+    if (entry.aborted) throw new ServerError('Upscale canceled', { status: 499, code: 'UPSCALE_CANCELED' });
+  };
+
   try {
+    const settings = await getSettings();
+    assertNotAborted();
+    const apiKey = resolveFalApiKey(settings);
+    if (!apiKey) {
+      throw new ServerError('Configure FAL_KEY in Settings → Credentials to use fal.ai SeedVR2 upscaling.', {
+        status: 400,
+        code: 'FAL_KEY_MISSING',
+      });
+    }
+    entry.apiKey = apiKey;
+
     const { item, sourcePath } = await resolveQueuedUpscaleSource(historyId, sourceFilename);
+    assertNotAborted();
 
     const sourceStream = await probeVideoStreamInfo(sourcePath);
-    const sourceBytes = await readFile(sourcePath);
+    assertNotAborted();
+    const sourceBytes = await readFile(sourcePath, { signal: entry.controller.signal });
+    assertNotAborted();
     const dataUri = `data:video/mp4;base64,${sourceBytes.toString('base64')}`;
 
     console.log(`🔍 Upscaling video [${historyId.slice(0, 8)}] on fal-seedvr2 → ${targetResolution}`);
@@ -141,6 +151,7 @@ export async function runVideoUpscale(request) {
       fileName: `upscale-${historyId.slice(0, 8)}`,
       signal: entry.controller.signal,
     });
+    assertNotAborted();
 
     const receipt = await submitFalRequest({
       apiKey,
@@ -151,8 +162,10 @@ export async function runVideoUpscale(request) {
         target_resolution: targetResolution,
         noise_scale: FAL_SEEDVR2_NOISE_SCALE,
       },
+      signal: entry.controller.signal,
     });
     entry.cancelUrl = receipt.cancel_url;
+    assertNotAborted();
 
     const completion = await awaitFalCompletion({
       entry,
@@ -245,6 +258,9 @@ export async function runVideoUpscale(request) {
     });
   } catch (err) {
     await removeOwnedUpscaleFile(jobId, unpublishedPath);
+    if (entry.cancelPromise || (entry.cancelUrl && !entry.remoteTerminal)) {
+      await cancelFalRequest(entry);
+    }
     const reason = entry.aborted ? 'Canceled while running' : (err?.message || 'Upscale failed');
     if (entry.aborted) console.log(`🛑 Video upscale canceled [${jobId.slice(0, 8)}]`);
     else console.error(`❌ Video upscale failed [${jobId.slice(0, 8)}]: ${reason}`);

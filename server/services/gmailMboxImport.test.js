@@ -1,4 +1,47 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs';
+import { tmpdir, homedir } from 'os';
+import path from 'path';
+import { Readable } from 'stream';
+
+const state = vi.hoisted(() => ({
+  fakeHome: '',
+  readdirError: null,
+  readStreamError: null,
+}));
+
+vi.mock('os', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    homedir: () => state.fakeHome || actual.homedir(),
+  };
+});
+
+vi.mock('fs/promises', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    readdir: (...args) => (state.readdirError ? Promise.reject(state.readdirError) : actual.readdir(...args)),
+  };
+});
+
+vi.mock('fs', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    createReadStream: (...args) => {
+      if (!state.readStreamError) return actual.createReadStream(...args);
+      const err = state.readStreamError;
+      return new Readable({
+        read() {
+          this.destroy(err);
+        },
+      });
+    },
+  };
+});
+
 import {
   decodeMimeWords,
   parseAddressList,
@@ -10,6 +53,8 @@ import {
   mboxMessageToCandidate,
   createMboxLineReader,
   parseMboxText,
+  resolveMboxFiles,
+  importGmailMbox,
 } from './gmailMboxImport.js';
 import { cleanMessageId } from '../lib/emailMessageId.js';
 import { gmailConversationThreadKey } from '../lib/gmailThreadKey.js';
@@ -268,5 +313,68 @@ describe('gmailMboxImport — mbox stream state machine', () => {
       'From b Tue Jan 16 00:00:00 2024', // preceded by non-blank "body" → NOT a split
     ].join('\n');
     expect(parseMboxText(text, {})).toHaveLength(1);
+  });
+});
+
+describe('gmailMboxImport — home path scrubbing on errors', () => {
+  beforeAll(() => {
+    state.fakeHome = mkdtempSync(path.join(tmpdir(), 'gmail-mbox-home-'));
+  });
+
+  afterEach(() => {
+    state.readdirError = null;
+    state.readStreamError = null;
+  });
+
+  afterAll(() => {
+    if (state.fakeHome) rmSync(state.fakeHome, { recursive: true, force: true });
+    state.fakeHome = '';
+  });
+
+  it('scrubs os.homedir() from missing ~/... path errors', async () => {
+    const err = await resolveMboxFiles('~/missing/Takeout/All mail.mbox').catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toContain('~/missing/Takeout/All mail.mbox');
+    expect(err.message).not.toContain(homedir());
+  });
+
+  it('scrubs os.homedir() from empty ~/... directory errors', async () => {
+    mkdirSync(path.join(state.fakeHome, 'empty-mail'), { recursive: true });
+    const err = await resolveMboxFiles('~/empty-mail').catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.message).toContain('~/empty-mail');
+    expect(err.message).not.toContain(homedir());
+  });
+
+  it('scrubs os.homedir() from readdir filesystem errors', async () => {
+    const dir = path.join(state.fakeHome, 'locked-mail');
+    mkdirSync(dir, { recursive: true });
+    state.readdirError = Object.assign(
+      new Error(`EACCES: permission denied, scandir '${dir}'`),
+      { code: 'EACCES', syscall: 'scandir', path: dir },
+    );
+
+    const err = await resolveMboxFiles('~/locked-mail').catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.code).toBe('EACCES');
+    expect(err.message).toContain('~/locked-mail');
+    expect(err.message).not.toContain(homedir());
+    expect(err.path).toBe('~/locked-mail');
+  });
+
+  it('scrubs os.homedir() from createReadStream filesystem errors', async () => {
+    const mboxFile = path.join(state.fakeHome, 'unreadable.mbox');
+    writeFileSync(mboxFile, '');
+    state.readStreamError = Object.assign(
+      new Error(`EACCES: permission denied, open '${mboxFile}'`),
+      { code: 'EACCES', syscall: 'open', path: mboxFile },
+    );
+
+    const err = await importGmailMbox({ path: '~/unreadable.mbox', dryRun: true }).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err.code).toBe('EACCES');
+    expect(err.message).toContain('~/unreadable.mbox');
+    expect(err.message).not.toContain(homedir());
+    expect(err.path).toBe('~/unreadable.mbox');
   });
 });

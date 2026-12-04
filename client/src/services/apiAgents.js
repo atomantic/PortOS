@@ -358,7 +358,7 @@ export const listCosWeeklyDigests = () => request('/cos/digest/list');
 export const getCosWeekProgress = () => request('/cos/digest/progress');
 export const generateCosDigest = (weekId = null) => request('/cos/digest/generate', {
   method: 'POST',
-  body: JSON.stringify({ weekId })
+  body: JSON.stringify(weekId ? { weekId } : {})
 });
 
 // Activity

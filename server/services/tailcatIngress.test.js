@@ -1,9 +1,23 @@
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { afterEach, expect, it, vi } from 'vitest';
+import express from '../lib/http/index.js';
 vi.mock('../lib/ports.js', () => ({ PORTS: { TAILCAT_INGRESS: 0 } }));
+const auth = vi.hoisted(() => ({ enabled: false }));
+vi.mock('./auth.js', () => ({
+  isAuthEnabled: async () => auth.enabled,
+  verifyRequestSession: async () => null,
+  verifyRequestSessionIdentity: async () => null,
+}));
+import { HOST_CONTROL_FORBIDDEN_MESSAGE } from '../../lib/portosAuthCore.js';
 import { configureTailcatIngress, createTailcatIngressServer, ensureTailcatIngress, stopTailcatIngress } from './tailcatIngress.js';
+import { createEidoverseExpressMiddleware } from './eidoverse/eidoverseProxy.js';
 import { isRemoteRequest } from '../lib/requestOrigin.js';
 
-afterEach(() => stopTailcatIngress());
+afterEach(() => {
+  auth.enabled = false;
+  stopTailcatIngress();
+});
 
 it('refuses a plaintext fallback when the main API is using HTTPS', () => {
   expect(() => createTailcatIngressServer(() => {}, { httpsEnabled: true }))
@@ -62,4 +76,36 @@ it('marks the handshake requests Socket.IO intercepts before the app handler', a
     client.on('error', reject);
   });
   expect(JSON.parse(upgrade.slice(upgrade.indexOf('\r\n\r\n') + 4))).toEqual({ remote: true });
+});
+
+it('refuses Eidoverse proxy HTTP requests over Tailcat ingress on password-free installs', async () => {
+  const reached = [];
+  const upstream = createServer((req, res) => {
+    reached.push(req.url);
+    res.end('sequencer');
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  try {
+    const app = express();
+    app.use(createEidoverseExpressMiddleware({
+      isActive: () => true,
+      targetHost: '127.0.0.1',
+      targetPort: upstream.address().port,
+      getProtocol: () => 'http',
+    }));
+    const io = { attach: vi.fn() };
+    configureTailcatIngress({ app, io, httpsEnabled: false });
+    await ensureTailcatIngress();
+    const { port } = io.attach.mock.calls[0][0].address();
+
+    for (const path of ['/eidoverse-host/', '/version']) {
+      const response = await fetch(`http://127.0.0.1:${port}${path}`);
+      expect(response.status, path).toBe(403);
+      expect(await response.text(), path).toBe(HOST_CONTROL_FORBIDDEN_MESSAGE);
+    }
+    expect(reached).toEqual([]);
+  } finally {
+    await new Promise((resolve) => upstream.close(resolve));
+  }
 });

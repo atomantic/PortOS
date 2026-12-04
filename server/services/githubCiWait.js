@@ -1,7 +1,9 @@
 /**
  * A published claim awaiting GitHub is not a failed agent attempt. Keep the
- * original task and pinned PRs, then release only delivery. Only a verified
- * runner-capacity failure can request a bounded rerun.
+ * original task and pinned PRs, then release only delivery. A verified
+ * runner-capacity failure can request one bounded rerun, and a head GitHub
+ * never started a workflow run for gets a bounded retrigger: first update the
+ * PR branch from its base, and only then close and reopen the PR.
  */
 import { CI_GATE_NAMES, classifyRunJobs, isCapacityOnly } from '../../scripts/lib/githubActionsApi.js';
 import { githubCiCheckpoint } from '../lib/agent/agentOutcome.js';
@@ -24,6 +26,11 @@ import { readPullRequest, readRequiredCheckNames } from './prView.js';
 
 const POLL_MS = 5 * 60_000;
 const MAX_WAIT_MS = 6 * 60 * 60_000;
+// The agent already waited out GitHub's registration window before parking.
+// Give a dropped event this much more time before touching the PR, and give
+// each retrigger step this long to start a run before trying the next one.
+const MISSING_RUN_GRACE_MS = 15 * 60_000;
+const RETRIGGER_SETTLE_MS = 15 * 60_000;
 const iso = time => new Date(time).toISOString();
 
 function belongsToRepo(target, repoSpec) {
@@ -64,6 +71,7 @@ export async function prepareGithubCiWait(task, outcome, agentId, now = Date.now
     taskOutcome: { ...outcome, recovery: checkpoint },
     githubCiWait: { sourceAgentId: agentId, sourceStartedAt: agent.startedAt, instanceId, expiresAt,
       ...(prior?.capacityReruns && { capacityReruns: prior.capacityReruns }),
+      ...(prior?.missingRunRetriggers && { missingRunRetriggers: prior.missingRunRetriggers }),
     },
     blockedCategory: TASK_BLOCKED_WAIT_CATEGORY, blockedAt: iso(now),
     blockedReason: 'Waiting for GitHub checks on published PRs. No agent retries are spent while waiting.',
@@ -123,8 +131,37 @@ async function inspectCapacityFailure(failedChecks, { branch, head }, opts, prio
   } };
 }
 
+/**
+ * GitHub can drop a `pull_request` event (an Actions incident), leaving a head
+ * with no workflow run and nothing to rerun. Escalate one step per head:
+ * update the branch from its base (a new head fires `synchronize`), and only if
+ * that is impossible or still starts nothing, close and reopen the PR (fires
+ * `reopened` without changing the head). Each step runs at most once per head.
+ */
+async function inspectMissingRuns({ number, head }, opts, { prior, waitStartedAt, now }) {
+  if (now - waitStartedAt < MISSING_RUN_GRACE_MS || prior?.step === 'reopen') return { state: 'waiting' };
+  if (prior && prior.ok !== false && now - Date.parse(prior.at) < RETRIGGER_SETTLE_MS) return { state: 'waiting' };
+  const [host, owner, repo] = opts.repoSpec.split('/');
+  const { cwd, env } = await resolveForgeExecOptions(opts.repoPath, opts);
+  const { execGh } = await import('./github/github.js');
+  const api = (path, args = []) => execGh(['api', '--hostname', host, `repos/${owner}/${repo}/${path}`, ...args],
+    opts.timeoutMs, { cwd, env, backoffKey: opts.repoSpec });
+  const runs = safeJSONParse(await api(`actions/runs?head_sha=${head}&per_page=1`), null);
+  // An unreadable answer or any run at all (queued included) is not a dropped event.
+  if (!Number.isSafeInteger(runs?.total_count) || runs.total_count !== 0) return { state: 'waiting' };
+  const step = prior ? 'reopen' : 'update-branch';
+  const reason = `GitHub never started a workflow run for PR #${number} at ${head.slice(0, 12)}.`;
+  const request = step === 'update-branch'
+    ? () => api(`pulls/${number}/update-branch`, ['--method', 'PUT', '-f', `expected_head_sha=${head}`])
+    : async () => {
+      await api(`pulls/${number}`, ['--method', 'PATCH', '-f', 'state=closed']);
+      await api(`pulls/${number}`, ['--method', 'PATCH', '-f', 'state=open']);
+    };
+  return { state: 'waiting', reason, retrigger: { head, step, request } };
+}
+
 /** A result only wakes delivery; the normal claim merge and cleanup gates still apply. */
-async function observeDelivery({ prUrl, head, branch }, { repoPath, repoSpec, forgeAccount }, prior) {
+async function observeDelivery({ prUrl, head, branch }, { repoPath, repoSpec, forgeAccount }, prior, missing) {
   const opts = { repoPath, repoSpec, forgeAccount, timeoutMs: 8000 };
   const view = await readPullRequest(prUrl,
     'number,state,headRefOid,headRefName,isCrossRepository,isDraft,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup',
@@ -142,7 +179,11 @@ async function observeDelivery({ prUrl, head, branch }, { repoPath, repoSpec, fo
   const clean = view.mergeStateStatus === 'CLEAN';
   // An advisory run can finish before required CI attaches. Require a
   // forge-identified required check even when the merge state is CLEAN.
-  if (rollup.length === 0 || (checks !== 'failed' && !clean && view.reviewDecision !== 'REVIEW_REQUIRED')) return { state: 'waiting' };
+  if (rollup.length === 0) {
+    return missing ? inspectMissingRuns({ number: view.number, head }, opts, missing).catch(() => ({ state: 'waiting' }))
+      : { state: 'waiting' };
+  }
+  if (checks !== 'failed' && !clean && view.reviewDecision !== 'REVIEW_REQUIRED') return { state: 'waiting' };
   const required = await readRequiredCheckNames(view.number, head, opts).catch(() => null);
   if (!required?.size) return { state: 'waiting' };
   const requiredChecks = observed.filter(check => required.has(checkName(check)));
@@ -156,7 +197,7 @@ async function observeDelivery({ prUrl, head, branch }, { repoPath, repoSpec, fo
   return { state: ready ? 'settled' : 'waiting' };
 }
 
-async function checkDelivery(task, checkpoint, wait) {
+async function checkDelivery(task, checkpoint, wait, now) {
   const agent = await getAgentRecord(wait.sourceAgentId).catch(() => null);
   const sourceWorkspace = agent?.metadata?.sourceWorkspace || agent?.metadata?.workspacePath;
   if (agent?.taskId !== task.id || agent.startedAt !== wait.sourceStartedAt || !sourceWorkspace) return { state: 'waiting' };
@@ -170,11 +211,13 @@ async function checkDelivery(task, checkpoint, wait) {
   // back to another login if its app or repository can no longer be resolved.
   if (appId && (!appOrigin || appOrigin.toLowerCase() !== repoSpec.toLowerCase())) return { state: 'waiting' };
   const opts = { repoPath, repoSpec, forgeAccount: app?.forgeAccount || null };
+  const waitStartedAt = Date.parse(wait.expiresAt) - MAX_WAIT_MS;
   let waiting = null;
   for (const target of checkpoint.targets) {
-    const observation = await observeDelivery(target, opts, wait.capacityReruns?.[target.head]);
+    const observation = await observeDelivery(target, opts, wait.capacityReruns?.[target.head],
+      { prior: wait.missingRunRetriggers?.[target.head], waitStartedAt, now });
     if (observation.state === 'actionable') return observation;
-    if (observation.state === 'waiting' && (!waiting || observation.retry)) waiting = observation;
+    if (observation.state === 'waiting' && (!waiting || observation.retry || (observation.retrigger && !waiting.retry))) waiting = observation;
   }
   return waiting || { state: 'settled' };
 }
@@ -188,7 +231,7 @@ export async function advanceGithubCiWait(task, taskType, now = Date.now()) {
   const checkpoint = githubCiCheckpoint(meta.taskOutcome?.recovery);
   const expiry = Date.parse(wait?.expiresAt);
   const observation = checkpoint && Number.isFinite(expiry)
-    ? await checkDelivery(task, checkpoint, wait) : { state: 'waiting' };
+    ? await checkDelivery(task, checkpoint, wait, now) : { state: 'waiting' };
   const save = (state, metadata) => updateTask(task.id, { metadata }, taskType, {
     expectedStatus: 'blocked',
     expectedTask: { metadata: state },
@@ -209,13 +252,14 @@ export async function advanceGithubCiWait(task, taskType, now = Date.now()) {
   if (expired) {
     await save(meta, {
       blockedCategory: 'task-recovery-exhausted', cooldownUntil: undefined,
-      blockedReason: `GitHub checks did not settle in the recovery window. ${wait.capacityReruns ? `${meta.blockedReason} ` : ''}The published PRs and worktrees are retained; verify GitHub CI before resuming delivery.`,
+      blockedReason: `GitHub checks did not settle in the recovery window. ${wait.capacityReruns || wait.missingRunRetriggers ? `${meta.blockedReason} ` : ''}The published PRs and worktrees are retained; verify GitHub CI before resuming delivery.`,
     });
     return false;
   }
 
   const cooldownUntil = iso(Math.min(expiry, now + POLL_MS));
-  const { retry, reason } = observation;
+  const { retry, retrigger, reason } = observation;
+  if (retrigger) return requestRetrigger({ save, meta, wait, cooldownUntil, now, reason }, retrigger);
   if (!retry) {
     await save(meta, { cooldownUntil });
     return false;
@@ -229,5 +273,22 @@ export async function advanceGithubCiWait(task, taskType, now = Date.now()) {
   const requested = await retry.request().catch(() => false);
   await save(reserved.metadata, { blockedReason: `${reason} ${requested
     ? 'Requested a failed-job rerun.' : 'The assigned GitHub account could not request a failed-job rerun.'}` });
+  return false;
+}
+
+/** Reserve the step before calling GitHub, exactly as the capacity rerun does. */
+async function requestRetrigger({ save, meta, wait, cooldownUntil, now, reason }, { head, step, request }) {
+  const marker = { step, at: iso(now) };
+  const reserved = await save(meta, { cooldownUntil, blockedReason: reason,
+    githubCiWait: { ...wait, missingRunRetriggers: { ...wait.missingRunRetriggers, [head]: marker } },
+  });
+  if (reserved?.status !== 'blocked') return false;
+  const ok = await request().then(() => true, () => false);
+  const action = step === 'update-branch' ? 'updating the PR branch from its base' : 'closing and reopening the PR';
+  const latest = reserved.metadata.githubCiWait;
+  await save(reserved.metadata, {
+    blockedReason: `${reason} ${ok ? `Retriggered CI by ${action}.` : `Could not retrigger CI by ${action}.`}`,
+    ...(!ok && { githubCiWait: { ...latest, missingRunRetriggers: { ...latest.missingRunRetriggers, [head]: { ...marker, ok: false } } } }),
+  });
   return false;
 }

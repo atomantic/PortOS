@@ -305,6 +305,17 @@ describe('CoS Learning Routes', () => {
       expect(response.status).toBe(200);
       expect(weeklyDigest.generateWeeklyDigest).toHaveBeenCalledWith(null);
     });
+
+    it('should generate for current week if weekId is null', async () => {
+      weeklyDigest.generateWeeklyDigest.mockResolvedValue({ weekId: '2026-W14' });
+
+      const response = await request(app)
+        .post('/api/cos/digest/generate')
+        .send({ weekId: null });
+
+      expect(response.status).toBe(200);
+      expect(weeklyDigest.generateWeeklyDigest).toHaveBeenCalledWith(null);
+    });
   });
 
 });

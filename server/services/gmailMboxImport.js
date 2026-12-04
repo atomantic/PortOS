@@ -37,6 +37,7 @@ import { homedir } from 'os';
 import path from 'path';
 
 import { ServerError } from '../lib/errorHandler.js';
+import { scrubHomePath } from '../lib/homePath.js';
 import { cleanMessageId } from '../lib/emailMessageId.js';
 import { gmailApiThreadIdFromThrid, gmailConversationThreadKey } from '../lib/gmailThreadKey.js';
 import { shortSummary, recordEvents, listLegacyGmailThreadKeys, retireLegacyGmailDuplicates } from './humanActivity.js';
@@ -343,19 +344,33 @@ function expandHome(p) {
   return s;
 }
 
+function scrubFsError(err) {
+  if (err instanceof ServerError) {
+    err.message = scrubHomePath(err.message);
+    throw err;
+  }
+  const scrubbed = new Error(scrubHomePath(err?.message || String(err)));
+  if (err?.code) scrubbed.code = err.code;
+  if (err?.errno !== undefined) scrubbed.errno = err.errno;
+  if (err?.syscall) scrubbed.syscall = err.syscall;
+  if (typeof err?.path === 'string') scrubbed.path = scrubHomePath(err.path);
+  throw scrubbed;
+}
+
 // Resolve the user-supplied path to a concrete list of mbox files. A directory
 // (e.g. the extracted `Takeout/Mail/` folder) contributes every `*.mbox` inside
 // it; a single file is taken as-is (Gmail's export is one big `.mbox`, but we
 // don't force the extension so a renamed file still works).
 export async function resolveMboxFiles(inputPath) {
   const resolved = path.resolve(expandHome(inputPath));
+  const safeResolved = scrubHomePath(resolved);
   const st = await stat(resolved).catch(() => null);
-  if (!st) throw new ServerError(`No file or folder found at ${resolved}`, { status: 400, code: 'BAD_REQUEST' });
+  if (!st) throw new ServerError(`No file or folder found at ${safeResolved}`, { status: 400, code: 'BAD_REQUEST' });
   if (st.isDirectory()) {
-    const entries = await readdir(resolved);
+    const entries = await readdir(resolved).catch(scrubFsError);
     const mboxes = entries.filter((e) => /\.mbox$/i.test(e)).sort().map((e) => path.join(resolved, e));
     if (mboxes.length === 0) {
-      throw new ServerError(`No .mbox files found in ${resolved}`, { status: 400, code: 'BAD_REQUEST' });
+      throw new ServerError(`No .mbox files found in ${safeResolved}`, { status: 400, code: 'BAD_REQUEST' });
     }
     return mboxes;
   }
@@ -387,13 +402,17 @@ async function streamMboxFile(filePath, { dryRun, selfEmails, agg }) {
     }
   });
 
-  const rl = createInterface({ input: createReadStream(filePath, { encoding: 'utf-8' }), crlfDelay: Infinity });
-  for await (const line of rl) {
-    reader.push(line);
-    if (!dryRun && batch.length >= FLUSH_BATCH) {
-      agg.recorded += (await recordEvents(batch)).recorded;
-      batch = [];
+  try {
+    const rl = createInterface({ input: createReadStream(filePath, { encoding: 'utf-8' }), crlfDelay: Infinity });
+    for await (const line of rl) {
+      reader.push(line);
+      if (!dryRun && batch.length >= FLUSH_BATCH) {
+        agg.recorded += (await recordEvents(batch)).recorded;
+        batch = [];
+      }
     }
+  } catch (err) {
+    scrubFsError(err);
   }
   reader.end();
   if (!dryRun && batch.length > 0) {

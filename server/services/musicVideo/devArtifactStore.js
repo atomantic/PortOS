@@ -22,12 +22,15 @@
  * an arbitrary file.
  */
 
-import { copyFile, mkdir, stat, unlink, writeFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join, resolve } from 'path';
+import { randomUUID } from 'crypto';
+import { constants } from 'fs';
+import { open, stat } from 'fs/promises';
+import { dirname, join, resolve } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
-import { PATHS } from '../../lib/fileUtils.js';
+import { copyFileGuarded, ensureDir, syncDirectory, unlinkGuarded, writeFileGuarded } from '../../lib/fileCore.js';
+import { moveWithoutReplace } from '../../lib/noReplaceMove.js';
 import { isPathInsideDir } from '../../lib/pathSafety.js';
+import { PATHS } from '../../lib/paths.js';
 
 // A project/artifact id is used as a path segment; nothing else may be.
 const SEGMENT = /^[A-Za-z0-9_-]{1,100}$/;
@@ -57,30 +60,87 @@ export function resolveDevArtifactFile(relativePath) {
   return isPathInsideDir(devArtifactRoot(), abs) ? abs : null;
 }
 
-async function ensureParent(abs) {
-  await mkdir(resolve(abs, '..'), { recursive: true });
+async function syncFile(filePath) {
+  // Windows FlushFileBuffers requires a writable handle; POSIX allows fsync on O_RDONLY
+  // (including read-only source copies preserved by copyFile).
+  const handle = await open(filePath, process.platform === 'win32' ? 'r+' : 'r');
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
 }
 
 /**
- * Store one version's bytes. `source` is either `{ buffer }` (generated) or
- * `{ tempPath }` (an upload the caller removes). Returns `{ file, bytes }`.
+ * Stage version bytes to a unique, fsynced temp file on the same filesystem
+ * as the final immutable path so `publishDevArtifactFile` can link it into
+ * place without holding a record lock during I/O. Returns `{ stagedPath, bytes }`.
  */
-export async function writeDevArtifactFile({ projectId, artifactId, version, ext, buffer = null, tempPath = null }) {
+export async function stageDevArtifactFile({ projectId, buffer = null, tempPath = null }) {
+  assertSegment(projectId, 'project id');
+  if (buffer == null && !tempPath) {
+    throw new ServerError('Artifact file source is required', { status: 400, code: 'VALIDATION_ERROR' });
+  }
+  const stagingDir = join(devArtifactRoot(), projectId, 'dev');
+  await ensureDir(stagingDir);
+  const stagedPath = join(stagingDir, `.stage-${process.pid}-${randomUUID()}.tmp`);
+  try {
+    if (buffer != null) {
+      await writeFileGuarded(stagedPath, buffer, { flag: 'wx', flush: true });
+    } else {
+      await copyFileGuarded(tempPath, stagedPath, constants.COPYFILE_EXCL);
+      await syncFile(stagedPath);
+    }
+    const { size } = await stat(stagedPath);
+    return { stagedPath, bytes: size };
+  } catch (err) {
+    await unlinkGuarded(stagedPath).catch(() => {});
+    throw err;
+  }
+}
+
+/**
+ * Atomically publish a staged file to its immutable `v<N>.<ext>` path without
+ * replacing an existing file (fails with `MOVE_DEST_EXISTS`, cause `EEXIST`).
+ */
+export async function publishDevArtifactFile(stagedPath, { projectId, artifactId, version, ext }) {
   const file = devArtifactRelativePath(projectId, artifactId, version, ext);
   const abs = resolveDevArtifactFile(file);
   if (!abs) throw new ServerError('Invalid artifact path', { status: 400, code: 'VALIDATION_ERROR' });
-  // Versions are immutable: a leftover file from a write whose record update
-  // never landed is replaced, but a version the record already names is not
-  // reachable here because the version number always advances.
-  await ensureParent(abs);
-  if (buffer) await writeFile(abs, buffer);
-  else await copyFile(tempPath, abs);
-  const { size } = await stat(abs);
-  return { file, bytes: size };
+  const parentDir = dirname(abs);
+  await ensureDir(parentDir);
+  await moveWithoutReplace(stagedPath, abs);
+  await syncDirectory(parentDir);
+  return { file, abs };
 }
 
-/** Remove a file written for a version whose record update failed. */
+/** Remove a staging temp file that was not published. */
+export async function discardStagedDevArtifactFile(stagedPath) {
+  if (typeof stagedPath !== 'string' || !stagedPath || stagedPath.includes('\0')) return;
+  const abs = resolve(stagedPath);
+  if (isPathInsideDir(devArtifactRoot(), abs)) await unlinkGuarded(abs).catch(() => {});
+}
+
+/**
+ * Store one version's bytes atomically without replacing an existing version file.
+ * `source` is either `{ buffer }` (generated) or `{ tempPath }` (an upload the
+ * caller removes). Returns `{ file, bytes }`.
+ */
+export async function writeDevArtifactFile({ projectId, artifactId, version, ext, buffer = null, tempPath = null }) {
+  const file = devArtifactRelativePath(projectId, artifactId, version, ext);
+  if (!resolveDevArtifactFile(file)) throw new ServerError('Invalid artifact path', { status: 400, code: 'VALIDATION_ERROR' });
+  const { stagedPath, bytes } = await stageDevArtifactFile({ projectId, buffer, tempPath });
+  try {
+    const published = await publishDevArtifactFile(stagedPath, { projectId, artifactId, version, ext });
+    return { file: published.file, bytes };
+  } catch (err) {
+    await discardStagedDevArtifactFile(stagedPath);
+    throw err;
+  }
+}
+
+/** Remove an uncommitted version file exclusively created by this write. */
 export async function discardDevArtifactFile(file) {
   const abs = resolveDevArtifactFile(file);
-  if (abs && existsSync(abs)) await unlink(abs).catch(() => {});
+  if (abs) await unlinkGuarded(abs).catch(() => {});
 }
