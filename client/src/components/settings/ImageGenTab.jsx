@@ -529,7 +529,7 @@ export function ImageGenTab() {
       await syncImageTools(next);
       return next;
     },
-    normalize: (_submitted, next) => next,
+    normalizeResult: (_normalized, next) => next,
     successMessage: 'Image gen settings saved',
     failureLabel: 'Failed to save settings',
     guardUnsaved: true,

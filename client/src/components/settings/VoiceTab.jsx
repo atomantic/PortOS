@@ -152,9 +152,11 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
       };
     },
     // The response is the reconciled config the server actually saved.
-    normalize: (_submitted, response) => response.config,
+    normalizeResult: (_normalized, response) => response.config,
     failureLabel: 'Failed to save voice settings',
     guardUnsaved: true,
+    // Edits made only in the guided setup live in `guideDraft`, outside this form.
+    guardDirty: guideChanges.current.size > 0,
   });
   const savedFacetime = savedConfig?.facetime || {};
   const savedTts = savedConfig?.tts;
@@ -178,8 +180,20 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
         onFailed: (err) => setSetupError(`Could not set up Voice: ${err.message}`),
       } : {}),
       successMessage: (_body, _submitted, r) => reconciliationOutcome(r.reconciliation || {}, enable).success ?? null,
-      onSaved: (r) => {
+      onSaved: (r, { submitted }) => {
         if (enable) {
+          // The save acknowledged whole top-level sections, but the guide sent only some paths in them.
+          // A section that already held unsaved advanced edits keeps those edits, with the guided
+          // values applied on top; the saved baseline stays the server's config.
+          const readField = (keys) => keys.reduce((current, key) => current?.[key], r.config);
+          for (const key of new Set(guided.map(([path]) => path.split('.')[0]))) {
+            if (JSON.stringify(submitted[key]) === JSON.stringify(savedConfig[key])) continue;
+            const merged = guided.reduce((draft, [path]) => {
+              const keys = path.split('.');
+              return keys[0] === key ? patchVoiceDraft(draft, keys, readField(keys)) : draft;
+            }, submitted);
+            patch(key, (current) => (JSON.stringify(current) === JSON.stringify(r.config[key]) ? merged[key] : current));
+          }
           setGuideDraft(r.config);
           guideChanges.current.clear();
         }
@@ -221,29 +235,36 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
   const patchShown = guided ? patchGuide : patch;
   const speech = <VoiceSpeechSection cfg={ready ? shownCfg : null} patch={patchShown} inputCls={inputCls} onRegisterRetryVoices={registerRetryVoices} guided={guided} piperNeedsInstall={piperNeedsInstall} />;
   const brain = <VoiceLlmSection cfg={ready ? shownCfg : null} patch={patchShown} inputCls={inputCls} traitsSyncRef={traitsSyncRef} guided={guided} disabled={saving} />;
-  const openGuide = () => {
-    setSetupError('');
+  const clearGuideDraft = () => {
     setGuideDraft(null);
     guideChanges.current.clear();
+  };
+  const openGuide = () => {
+    setSetupError('');
+    clearGuideDraft();
     setGuided(true);
   };
+  // Discarding drops both the advanced form's edits and the guided setup's.
+  const unsavedConfirm = (
+    <UnsavedChangesConfirm
+      guard={guard}
+      when={!saving}
+      question="Discard your unsaved voice settings?"
+      label="Discard unsaved voice settings"
+      onDiscard={() => { discard(); clearGuideDraft(); guard.proceed(); }}
+    />
+  );
 
   if (guided) {
     if (!ready) return <BrailleSpinner text="Loading voice settings" />;
-    return <VoiceSetupGuide cfg={shownCfg} installPiper={piperNeedsInstall} patch={patchGuide} saving={saving} speech={speech} brain={brain}
+    return <>{unsavedConfirm}<VoiceSetupGuide cfg={shownCfg} installPiper={piperNeedsInstall} patch={patchGuide} saving={saving} speech={speech} brain={brain}
       error={setupError} testing={testing} onTest={handleTest} ttsDirty={ttsDirty} onOpenCall={onOpenCall}
-      onClose={onCloseGuide || (() => setGuided(false))} onSave={() => saveVoice({ enable: true })} />;
+      onClose={() => { clearGuideDraft(); (onCloseGuide || (() => setGuided(false)))(); }} onSave={() => saveVoice({ enable: true })} /></>;
   }
 
   return (
     <>
-      <UnsavedChangesConfirm
-        guard={guard}
-        when={!saving}
-        question="Discard your unsaved voice settings?"
-        label="Discard unsaved voice settings"
-        onDiscard={() => { discard(); guard.proceed(); }}
-      />
+      {unsavedConfirm}
       {!ready && <BrailleSpinner text="Loading voice settings" />}
       {/* Mount background-fetching sections on initial mount in the same tree position
           so listVoiceEngines, getProviders, and nanoAvailability run in parallel with

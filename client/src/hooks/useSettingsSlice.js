@@ -33,15 +33,20 @@ const fetchSettings = () => getSettings({ silent: true });
  * - `load()`: replaces the default `getSettings` read when the tab also needs another request;
  *   its result is what `read` receives. Failure of either is a load failure. `onLoaded(raw)` runs after a
  *   successful load, for state the tab keeps beside the form (status, option lists).
- * - `send(body)`: replaces the settings write for a slice that has its own endpoint; its result reaches
- *   `normalize(values, result)`, `successMessage(body, values, result)` and `onSaved`.
- * - `normalize(values)`: the values the server will report back (trimmed, clamped); a successful save
- *   adopts them into fields the user has not edited since submitting.
+ * - `normalize(values)`: the values the server will report back (trimmed, clamped), computed before the
+ *   request (a throw refuses the save); a successful save adopts them into fields the user has not
+ *   edited since submitting.
+ * - `send(body)`: replaces the settings write for a slice that has its own endpoint. Its result reaches
+ *   `normalizeResult(normalized, result)` (the values the server actually saved, e.g. its reconciled
+ *   config), `successMessage(body, values, result)` and `onSaved`. These run after the write has
+ *   committed, so a throw in any of them is logged and never turns a saved write into a failure.
  * - `initial`: values to render before the first load lands (default `{}`); gate controls on `state`.
  * - `comparators`: forwarded to `useSettingsForm`. Pass a stable object.
  * - `successMessage`: toast text for a save, a string or `(patch, values) => string` (`null` for no toast,
  *   e.g. a toggle that saves as it flips); `failureLabel` is the action phrase in the failure toast ("Could not save …").
- * - `guardUnsaved`: park router navigation and tab close behind a confirm while dirty. `guard` is
+
+ * - `guardUnsaved`: park router navigation and tab close behind a confirm while dirty (or while `guardDirty`
+ *   is true, for a draft the tab keeps outside this form). `guard` is
  *   what `<UnsavedChangesConfirm guard={guard} />` renders from. `guardScopePath` is the path prefix the tab
  *   owns, for one whose in-page views change the pathname (see `useUnsavedChangesGuard`).
  *
@@ -60,8 +65,8 @@ const fetchSettings = () => getSettings({ silent: true });
  * returns the form, or just those fields, to the saved snapshot.
  */
 export default function useSettingsSlice({
-  read, write, slicePath, send, load = fetchSettings, onLoaded, normalize, initial = {}, comparators,
-  successMessage = 'Settings saved', failureLabel = 'Could not save settings', guardUnsaved = false, guardScopePath,
+  read, write, slicePath, send, load = fetchSettings, onLoaded, normalize, normalizeResult, initial = {}, comparators,
+  successMessage = 'Settings saved', failureLabel = 'Could not save settings', guardUnsaved = false, guardScopePath, guardDirty = false,
 }) {
   const form = useSettingsForm(initial, { comparators });
   const { values, saved, isDirty, set, markSaved, markFieldsSaved } = form;
@@ -76,7 +81,7 @@ export default function useSettingsSlice({
   // Latest-render snapshot so callbacks stay stable and `save` sees the current form, never a closure.
   const latest = useRef({});
   const inFlight = useRef(new Map());
-  latest.current = { read, write, load, onLoaded, send, normalize, values, saved, state, successMessage, failureLabel, slicePath };
+  latest.current = { read, write, load, onLoaded, send, normalize, normalizeResult, values, saved, state, successMessage, failureLabel, slicePath };
 
   // Each attempt owns its own `active` flag: a slow response from an earlier attempt resolves after the
   // cleanup ran and is dropped, so it cannot overwrite what a newer attempt (or an edit) put there.
@@ -117,9 +122,10 @@ export default function useSettingsSlice({
     inFlight.current.set(scope, fields ?? null);
     setSavingScopes([...inFlight.current.keys()]);
     setFailures((previous) => without(previous, scope));
+    // `failureLabel: null` silences the toast; the error is still recorded and reported to `onFailed`.
     const fail = (err, text) => {
       setFailures((previous) => ({ ...previous, [scope]: err?.message || 'Failed to save settings' }));
-      if (text) toast.error(text);
+      if (failureLabel !== null) toast.error(text);
       onFailed?.(err);
       return false;
     };
@@ -127,37 +133,44 @@ export default function useSettingsSlice({
       inFlight.current.delete(scope);
       setSavingScopes([...inFlight.current.keys()]);
     };
-    // A refusal from `write` / `patch` happens before any request: its own text is the whole message.
+    // Everything that can throw before the request runs first, so a refusal or a bad normalizer leaves
+    // both the server and the form baseline untouched. A refusal is not a request failure: its own text
+    // is the whole message.
     let body;
+    let normalized;
     try {
       body = typeof patch === 'function' ? patch(submitted, current.saved) : (patch ?? current.write(submitted, current.saved));
+      const normalizer = normalize ?? current.normalize;
+      normalized = normalizer ? normalizer(submitted) : submitted;
     } catch (err) {
       release();
       return fail(err, err?.message || 'Invalid settings');
     }
+    let result;
     try {
-      let result;
       if (current.send) result = await current.send(body);
       else if (current.slicePath) result = await patchSettingsSlice(current.slicePath, body, { silent: true });
       else result = await updateSettings(body, { silent: true });
-      // The server has the change now. A normalizer that fails must not report a failed save, so the
-      // form's baseline falls back to what was submitted.
-      let normalized = submitted;
-      try {
-        const normalizer = normalize ?? current.normalize;
-        if (normalizer) normalized = normalizer(submitted, result);
-      } catch (err) {
-        console.log(`⚠️ Settings normalizer failed after a successful save: ${err?.message || err}`);
-      }
-      if (fields) markFieldsSaved(pick(normalized, fields), pick(submitted, fields));
-      else markSaved(normalized, submitted);
-      const message = successOverride === undefined ? current.successMessage : successOverride;
-      const text = typeof message === 'function' ? message(body, submitted, result) : message;
-      if (text) toast.success(text);
-      onSaved?.(result, { body, submitted });
-      return true;
     } catch (err) {
-      return fail(err, failureLabel === null ? null : failureMessage(failureLabel ?? current.failureLabel, err));
+      release();
+      return fail(err, failureMessage(failureLabel ?? current.failureLabel, err));
+    }
+    // The write has committed: nothing below may report this save as failed.
+    const settle = (step, fallback) => {
+      try { return step(); } catch (err) {
+        console.log(`⚠️ Settings save follow-up failed after the write committed: ${err?.message || err}`);
+        return fallback;
+      }
+    };
+    try {
+      const adopted = current.normalizeResult ? settle(() => current.normalizeResult(normalized, result), normalized) : normalized;
+      if (fields) markFieldsSaved(pick(adopted, fields), pick(submitted, fields));
+      else markSaved(adopted, submitted);
+      const message = successOverride === undefined ? current.successMessage : successOverride;
+      const text = typeof message === 'function' ? settle(() => message(body, submitted, result), null) : message;
+      if (text) toast.success(text);
+      settle(() => onSaved?.(result, { body, submitted }));
+      return true;
     } finally {
       release();
     }
@@ -170,7 +183,7 @@ export default function useSettingsSlice({
     else fields.forEach((key) => set(key, snapshot[key]));
   }, [loadForm, set]);
 
-  const guard = useUnsavedChangesGuard(guardUnsaved && isDirty, { scopePath: guardScopePath });
+  const guard = useUnsavedChangesGuard(guardUnsaved && (isDirty || guardDirty), { scopePath: guardScopePath });
 
   const saving = savingScopes.length > 0;
   const isSaving = useCallback((scope = '') => savingScopes.includes(scope), [savingScopes]);
