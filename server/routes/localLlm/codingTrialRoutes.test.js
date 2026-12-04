@@ -83,13 +83,14 @@ describe('POST /api/local-llm/coding-trials', () => {
     const { app, emit } = makeApp();
     const res = await request(app)
       .post('/api/local-llm/coding-trials')
-      .send({ presets: ['alpha-preset', 'beta-preset'] });
+      .send({ presets: ['alpha-preset', 'beta-preset'], passes: 3 });
 
     expect(res.status).toBe(202);
     expect(res.body).toEqual(run);
     expect(startCodingTrials).toHaveBeenCalledExactlyOnceWith(
       ['alpha-preset', 'beta-preset'],
       expect.any(Function),
+      { passes: 3 },
     );
     expect(emit).toHaveBeenCalledExactlyOnceWith('localLlm:coding-trials:changed', snapshot);
   });
