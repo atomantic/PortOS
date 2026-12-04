@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { emitToOperatorsOn } from '../services/socketIo.js';
 import * as callSession from '../services/voice/callSession.js';
 import { voiceObservation } from '../services/localModelObservations.js';
@@ -18,6 +19,7 @@ import {
   facetimeActionSchema,
   voiceLlmPreloadSchema,
   voiceConfigPatchSchema,
+  voiceConfigQuerySchema,
   voiceProfileListSchema,
   promotePresetProfileSchema,
   voiceDesignCandidateSchema,
@@ -81,6 +83,9 @@ const stripLegacyTrigger = (body) => {
   return rest;
 };
 
+const reconcileRelevant = (c) => [c?.enabled, c?.stt, c?.tts?.engine, c?.tts?.piper, c?.realtime?.enabled];
+const reconcileRelevantChanged = (a, b) => !isDeepStrictEqual(reconcileRelevant(a), reconcileRelevant(b));
+
 // GET /api/voice/config — current merged voice settings
 router.get('/config', asyncHandler(async (_req, res) => {
   res.json(await getVoiceConfig());
@@ -95,12 +100,20 @@ router.put('/config', asyncHandler(async (req, res) => {
       { status: 400, code: 'VALIDATION_ERROR' },
     );
   }
+  const { reconcile: reconcileMode } = validateRequest(voiceConfigQuerySchema, req.query);
+  const setup = reconcileMode === 'setup';
+  const before = await getVoiceConfig();
   let next = await updateVoiceConfig(parsed.data);
   invalidateHealthCache();
   // Reconcile starts/stops whisper-server under PM2 and can run the setup
   // script, so it is host work (#13055); hostControlRouteGate (#16018) admits
   // only a caller with host control to this write.
-  const reconciliation = await reconcile(next).catch((err) => ({ error: err.message }));
+  // Small controls (speech rate, model quick-pick) must not start provisioning
+  // or model warm-ups: reconcile only when a key it acts on changed, and only
+  // Save & Reconcile (?reconcile=setup) may install or pull anything.
+  const reconciliation = setup || reconcileRelevantChanged(before, next)
+    ? await reconcile(next, setup ? undefined : { allowSetup: false, provisionMissing: false }).catch((err) => ({ error: err.message }))
+    : { skipped: 'unchanged' };
   if (next.enabled && next.tts?.retiredEngine && !reconciliation?.skipped && !reconciliation?.error && !reconciliation?.setupRequired) {
     next = await updateVoiceConfig({ tts: { retiredEngine: null } });
   }

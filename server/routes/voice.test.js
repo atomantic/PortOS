@@ -470,6 +470,42 @@ describe('Voice Routes', () => {
       expect(health.invalidateHealthCache).toHaveBeenCalled();
     });
 
+    it('does not reconcile when only the speech rate or model changed', async () => {
+      config.getVoiceConfig.mockResolvedValue(DEFAULT_CFG);
+      config.updateVoiceConfig.mockResolvedValue({ ...DEFAULT_CFG, tts: { ...DEFAULT_CFG.tts, rate: 1.2 }, llm: { model: 'm' } });
+      bootstrap.reconcile.mockClear();
+      const emit = vi.fn();
+      const res = await request(buildApp({ io: recordingOperatorIo(emit) })).put('/api/voice/config').send({ tts: { rate: 1.2 } });
+      expect(res.status).toBe(200);
+      expect(res.body.reconciliation).toEqual({ skipped: 'unchanged' });
+      expect(bootstrap.reconcile).not.toHaveBeenCalled();
+      expect(emit).toHaveBeenLastCalledWith('voice:config:changed', expect.objectContaining({ ttsRate: 1.2 }));
+    });
+
+    it('reconciles an stt change without setup', async () => {
+      config.getVoiceConfig.mockResolvedValue(DEFAULT_CFG);
+      const next = { ...DEFAULT_CFG, stt: { ...DEFAULT_CFG.stt, engine: 'whisper' } };
+      config.updateVoiceConfig.mockResolvedValue(next);
+      bootstrap.reconcile.mockResolvedValue({ setupRequired: 'whisper' });
+      const res = await request(buildApp()).put('/api/voice/config').send({ stt: { engine: 'whisper' } });
+      expect(bootstrap.reconcile).toHaveBeenCalledWith(next, { allowSetup: false, provisionMissing: false });
+      expect(res.body.reconciliation).toEqual({ setupRequired: 'whisper' });
+    });
+
+    it('reconciles with setup allowed on ?reconcile=setup even when nothing changed', async () => {
+      config.getVoiceConfig.mockResolvedValue(DEFAULT_CFG);
+      config.updateVoiceConfig.mockResolvedValue(DEFAULT_CFG);
+      bootstrap.reconcile.mockResolvedValue({ skipped: 'web-speech' });
+      const res = await request(buildApp()).put('/api/voice/config?reconcile=setup').send({});
+      expect(res.status).toBe(200);
+      expect(bootstrap.reconcile).toHaveBeenCalledWith(DEFAULT_CFG, undefined);
+    });
+
+    it('rejects an unknown reconcile mode', async () => {
+      const res = await request(buildApp()).put('/api/voice/config?reconcile=yes').send({});
+      expect(res.status).toBe(400);
+    });
+
     it('accepts a valid llm.fastPath patch (fast-resolution cascade)', async () => {
       config.updateVoiceConfig.mockResolvedValue({ ...DEFAULT_CFG });
       bootstrap.reconcile.mockResolvedValue({ skipped: true });
@@ -575,6 +611,7 @@ describe('Voice Routes', () => {
       [true, 'whisper-server not on PATH'],
       [false, 'PM2 could not confirm that portos-whisper stopped. Check PM2 logs for portos-whisper and retry.'],
     ])('reports reconciliation failure after saving enabled=%s', async (enabled, error) => {
+      config.getVoiceConfig.mockResolvedValue({ ...DEFAULT_CFG, enabled: !enabled });
       config.updateVoiceConfig.mockReset().mockResolvedValue({ ...DEFAULT_CFG, enabled });
       bootstrap.reconcile.mockRejectedValue(new Error(error));
 

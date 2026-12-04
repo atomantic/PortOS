@@ -434,7 +434,7 @@ const drainModelProvisioning = async () => {
   }
 };
 
-const reconcileVoice = async (cfg, { allowSetup = true } = {}) => {
+const reconcileVoice = async (cfg, { allowSetup = true, provisionMissing = true } = {}) => {
   if (!usesInstallSidecars()) return { skipped: 'isolated', reason: ISOLATED_SIDECARS_REASON };
   // Disabled voice or a retired-engine boot can supersede a pending pass.
   pendingModelConfig = null;
@@ -516,6 +516,10 @@ const reconcileVoice = async (cfg, { allowSetup = true } = {}) => {
   // Web Speech STT runs entirely in the browser — stop any leftover whisper
   // instance and skip STT provisioning. Piper voice provisioning still runs.
   if (webSpeech) {
+    if (piperMissing && !provisionMissing) {
+      await stopWhisperProcess();
+      return { skipped: 'web-speech', setupRequired: 'piper' };
+    }
     if (piperMissing) await runSetupScript(cfg);
     else await adoptReceipts();
     await stopWhisperProcess();
@@ -523,6 +527,14 @@ const reconcileVoice = async (cfg, { allowSetup = true } = {}) => {
   }
 
   const sttMissing = !bins.whisper || !models.sttModel || coremlMissing;
+  // A config edit (not Save & Reconcile) never installs anything: report what
+  // is absent and leave the recognizer as it is.
+  if (!provisionMissing && sttMissing) {
+    return { setupRequired: piperMissing ? 'whisper,piper' : 'whisper' };
+  }
+  if (piperMissing && !provisionMissing) {
+    return { ...await startWhisperProcess(cfg), setupRequired: 'piper' };
+  }
   if (piperMissing || sttMissing) await runSetupScript(cfg);
   else await adoptReceipts();
 
