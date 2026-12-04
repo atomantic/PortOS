@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { Film, Image as ImageIcon, Star } from '../icons';
 import MediaImage from '../MediaImage';
+import MediaPendingDeleteNotice from './MediaPendingDeleteNotice';
 
 /**
  * Pure full-bleed media tile for gallery grids — hides all card metadata and
@@ -16,6 +17,10 @@ function MediaGalleryTile({
   disabled = false,
   starred = false,
   onToggleStar,
+  // A delete queued on the owning peer stays visible here, with its cancel
+  // control, because the tile hides the card row that normally carries it.
+  onCancelPendingDelete,
+  pendingPeerName = null,
   aspectClass = 'aspect-square',
 }) {
   const { kind, prompt, previewUrl, thumbnailUrl, downloadUrl } = item;
@@ -44,7 +49,7 @@ function MediaGalleryTile({
             fallbackVideoSrc={videoPreviewUrl}
             assetSrc={isVideo ? videoPreviewUrl : previewUrl}
             alt={prompt || (isVideo ? 'Generated video thumbnail' : 'Generated image')}
-            className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+            className={`w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.02] ${item.pendingDelete ? 'opacity-50' : ''}`}
             loading="lazy"
           />
         ) : (
@@ -53,6 +58,14 @@ function MediaGalleryTile({
           </div>
         )}
       </button>
+
+      {item.pendingDelete && (
+        // Centered, so it clears the corner controls (selection, star, cover, video badge);
+        // the opaque backing keeps the warning tint legible over photography.
+        <div className="absolute inset-x-1 top-1/2 -translate-y-1/2 rounded port-media-overlay-strong">
+          <MediaPendingDeleteNotice item={item} peerName={pendingPeerName} onCancel={onCancelPendingDelete} />
+        </div>
+      )}
 
       {selectionLabel != null && (
         <div className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-port-accent text-white text-[10px] font-bold flex items-center justify-center pointer-events-none">

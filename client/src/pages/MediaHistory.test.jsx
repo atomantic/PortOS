@@ -411,6 +411,24 @@ describe('remote video delete', () => {
     expect(screen.getByText('Clip one')).toBeInTheDocument();
   });
 
+  it('keeps the pending-delete status and cancel on a Gallery tile', async () => {
+    rows[0].data.pendingDelete = { peerId: 'rec-peer', queuedAt: '2026-01-02T00:00:00.000Z' };
+    deleteApi.cancelVideoPendingDelete.mockResolvedValue({ ok: true, cancelled: true });
+    localStorage.setItem('portos:mediaHistoryGalleryView', '1');
+    try {
+      open();
+      expect((await screen.findByText('Delete pending on Example Peer')).closest('[role="status"]')).not.toBeNull();
+      // The tile, not the (mocked) card, carries the notice.
+      expect(screen.queryByRole('button', { name: 'Delete v1.mp4' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel pending delete' }));
+      await waitFor(() => expect(screen.queryByText(/^Delete pending on/)).toBeNull());
+      expect(deleteApi.cancelVideoPendingDelete).toHaveBeenCalledWith('v1', { silent: true });
+      expect(screen.getByRole('button', { name: 'Clip one' })).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem('portos:mediaHistoryGalleryView');
+    }
+  });
+
   it('drops a row a holder already deleted while its origin is still pending', async () => {
     deleteApi.deleteVideoHistoryItem.mockResolvedValue({
       ok: true, status: 'pending', pendingDelete: { peerId: 'rec-peer', queuedAt: '2026-01-02T00:00:00.000Z' },

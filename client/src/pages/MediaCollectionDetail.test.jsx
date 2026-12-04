@@ -754,6 +754,31 @@ describe('MediaCollectionDetail — bulkMoveOrCopy move/remove failures', () => 
     expect(screen.getByText('hosted-on-peer.png')).toBeInTheDocument();
   });
 
+  it('keeps the pending-delete status and cancel on a Gallery tile', async () => {
+    localStorage.setItem('portos:mediaCollectionGalleryView', '1');
+    mockListImageGallery.mockResolvedValue([]);
+    mockListVideoHistory.mockResolvedValue([]);
+    mockGetMediaCollection.mockResolvedValue({
+      ...REAL_COLLECTION,
+      items: [{
+        kind: 'image', ref: 'hosted-on-peer.png', location: 'remote', hostPeerId: 'peer-1', hostPeerName: 'Studio Mac',
+        pendingDelete: { peerId: 'peer-1', queuedAt: '2026-05-01T00:00:00.000Z' },
+      }],
+    });
+    mockCancelImagePendingDelete.mockResolvedValueOnce({});
+    try {
+      renderReal();
+      expect((await screen.findByText('Delete pending on Studio Mac')).closest('[role="status"]')).not.toBeNull();
+      expect(screen.getByRole('button', { name: 'Gallery', pressed: true })).toBeInTheDocument();
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel pending delete' }));
+      await waitFor(() => expect(screen.queryByText(/^Delete pending on/)).toBeNull());
+      expect(mockCancelImagePendingDelete).toHaveBeenCalledWith('hosted-on-peer.png', { silent: true });
+      expect(screen.getByRole('button', { name: 'Gallery', pressed: true })).toBeInTheDocument();
+    } finally {
+      localStorage.removeItem('portos:mediaCollectionGalleryView');
+    }
+  });
+
   it('removes a hosted image stub after the peer confirms deletion', async () => {
     mockListImageGallery.mockResolvedValue([]);
     mockListVideoHistory.mockResolvedValue([]);

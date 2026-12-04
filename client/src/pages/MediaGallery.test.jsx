@@ -10,6 +10,8 @@ const {
   getVideoHistoryItem,
   listImageVariants,
   deleteImage,
+  cancelImagePendingDelete,
+  toast,
 } = vi.hoisted(() => ({
   fetchPage: vi.fn(),
   listMediaCollections: vi.fn(),
@@ -18,6 +20,8 @@ const {
   getVideoHistoryItem: vi.fn(),
   listImageVariants: vi.fn(),
   deleteImage: vi.fn(),
+  cancelImagePendingDelete: vi.fn(),
+  toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }),
 }));
 
 vi.mock('../services/apiImageVideo', () => ({
@@ -29,16 +33,23 @@ vi.mock('../services/apiImageVideo', () => ({
   deleteImage,
   deleteVideoHistoryItem: vi.fn(),
   cancelVideoPendingDelete: vi.fn(),
-  cancelImagePendingDelete: vi.fn(),
+  cancelImagePendingDelete,
 }));
-vi.mock('../services/apiSystem.js', () => ({ getInstances: vi.fn(async () => ({ peers: [] })) }));
+vi.mock('../services/apiSystem.js', () => ({ getInstances: vi.fn(async () => ({ peers: [{ id: 'rec-peer', name: 'Example Peer' }] })) }));
+vi.mock('../services/apiMediaUsage.js', () => ({ getMediaUsages: vi.fn(async () => ({ items: {} })) }));
+vi.mock('../components/ui/Toast', () => ({ default: toast }));
 vi.mock('../hooks/useMediaCompletionRefresh', () => ({ useMediaCompletionRefresh: () => {} }));
 vi.mock('../hooks/useMediaAnnotations', () => ({
   useMediaAnnotations: () => ({ annotations: {}, updateAnnotation: saveAnnotation, getCardProps: () => ({}) }),
 }));
 vi.mock('../hooks/useMediaPreviewActions', () => ({ default: () => ({}) }));
 vi.mock('../components/media/MediaPreview', () => ({
-  default: ({ preview }) => (preview ? <div role="dialog">{preview.prompt}</div> : null),
+  default: ({ preview, onDelete }) => (preview ? (
+    <div role="dialog">
+      {preview.prompt}
+      <button type="button" onClick={() => onDelete(preview)}>Delete from preview</button>
+    </div>
+  ) : null),
 }));
 vi.mock('../components/media/MediaHistoryGrid', () => ({
   default: ({ items, gridClassName, gap, estimateExtra, children }) => (
@@ -120,5 +131,26 @@ describe('<MediaGallery>', () => {
     expect(compactBtn).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('gallery-grid')).toHaveAttribute('data-gap', '6');
     expect(localStorage.getItem('portos:mediaGalleryDensity')).toBe('compact');
+  });
+
+  it('shows a queued peer delete on its tile and cancels it without leaving Gallery', async () => {
+    deleteImage.mockResolvedValue({
+      ok: true, status: 'pending', pendingDelete: { peerId: 'rec-peer', queuedAt: '2026-01-03T00:00:00.000Z' }, peerName: 'Example Peer',
+    });
+    cancelImagePendingDelete.mockResolvedValue({ ok: true, cancelled: true });
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Sunrise over iron skyline' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete from preview' }));
+
+    expect((await screen.findByText('Delete pending on Example Peer')).closest('[role="status"]')).not.toBeNull();
+    expect(deleteImage).toHaveBeenCalledWith('shot-1.png', { silent: true, force: false });
+    expect(toast).toHaveBeenCalledWith('Delete pending until Example Peer is reachable');
+    // Only the queued row carries the notice.
+    expect(screen.getAllByRole('button', { name: 'Cancel pending delete' })).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel pending delete' }));
+    await waitFor(() => expect(screen.queryByText(/^Delete pending on/)).toBeNull());
+    expect(cancelImagePendingDelete).toHaveBeenCalledWith('shot-1.png', { silent: true });
+    expect(screen.getByRole('button', { name: 'Sunrise over iron skyline' })).toBeInTheDocument();
   });
 });

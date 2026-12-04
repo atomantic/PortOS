@@ -115,7 +115,7 @@ export default function MediaGallery() {
     refresh();
   }, [setItems, page.setTotal, refresh]);
 
-  const { deleteItem: handleDelete } = useMediaDelete({
+  const { deleteItem: handleDelete, cancelPendingDelete, pendingPeerNames } = useMediaDelete({
     rows: items,
     onPending: useCallback((item, pendingDelete) => setItems((all) => all.map((entry) => {
       if (entry.key !== item.key) return entry;
@@ -272,6 +272,8 @@ export default function MediaGallery() {
                 onPreview={setPreview}
                 starred={getCardProps(it.key).starred}
                 onToggleStar={toggleStar}
+                onCancelPendingDelete={cancelPendingDelete}
+                pendingPeerName={it.pendingDelete?.peerId ? pendingPeerNames[it.pendingDelete.peerId] : null}
               />
             )}
           </MediaHistoryGrid>

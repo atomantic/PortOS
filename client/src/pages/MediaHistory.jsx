@@ -496,6 +496,8 @@ export default function MediaHistory() {
                     disabled={(stitchMode && it.kind !== 'video') || (verifyMode && it.kind !== 'image')}
                     starred={getCardProps(it.key).starred}
                     onToggleStar={!selectionActive ? toggleStar : undefined}
+                    onCancelPendingDelete={!selectionActive ? cancelPendingDelete : undefined}
+                    pendingPeerName={it.pendingDelete?.peerId ? pendingPeerNames[it.pendingDelete.peerId] : null}
                   />
                 );
               }

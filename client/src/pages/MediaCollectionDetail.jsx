@@ -529,6 +529,8 @@ function MediaCollectionDetailContent() {
                     selected={isSelected}
                     starred={getCardProps(key).starred}
                     onToggleStar={!selectMode ? toggleStar : undefined}
+                    onCancelPendingDelete={!selectMode ? cancelPendingDelete : undefined}
+                    pendingPeerName={pendingPeerName}
                   />
                 ) : (
                   <MediaCard
