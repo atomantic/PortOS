@@ -4,7 +4,7 @@ import { basename, join, relative, resolve, sep } from 'node:path';
 import { IMAGE_GEN_MODE } from '../../lib/generationModes.js';
 import { asFableLoomRenderSettings, inspectEpisodeProductionOrder } from '../../lib/fableLoomProduction.js';
 import { isFlux2, loraCompatKey, usesDiffusersRunner } from '../../lib/runners.js';
-import { usesMossSwift } from '../../lib/imageRuntimeRemedies.js';
+import { imageRuntimeFor } from './isolatedRuntimes.js';
 import { PATHS, sha256File } from '../../lib/fileUtils.js';
 import { assertLocalImageModelInputs } from '../../lib/localImageModelInputs.js';
 import { sanitizeVisualConditioning } from '../../lib/fableLoomPlayback.js';
@@ -56,7 +56,7 @@ function resolveFableLoomBackend(params, mode, settings) {
     && !localModelSupportsReferences(selected)) {
     throw new ServerError('This local model cannot use the requested reference images.', { status: 400, code: 'FABLELOOM_REFERENCE_UNSUPPORTED' });
   }
-  if (selected && params.initImagePath && (usesMossSwift(selected)
+  if (selected && params.initImagePath && (imageRuntimeFor(selected)?.fableLoomInitRefusal
     || (process.platform === 'win32' && !isFlux2(selected) && !usesDiffusersRunner(selected)))) {
     throw new ServerError('This local runtime cannot use the requested init image. Choose a compatible model.', { status: 400, code: 'FABLELOOM_INIT_UNSUPPORTED' });
   }

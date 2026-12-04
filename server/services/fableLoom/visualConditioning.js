@@ -19,7 +19,7 @@ import {
 import { resolveFableLoomProtagonistPresence } from '../../lib/fableLoomPlayback.js';
 import { IMAGE_GEN_PROVIDER_CAPABILITIES, maxInputImages } from '../../lib/imageGenCapabilities.js';
 import { CLOUD_IMAGE_GEN_MODES } from '../../lib/generationModes.js';
-import { usesFlux3, usesMinimaxH3Image } from '../../lib/imageRuntimeRemedies.js';
+import { imageRuntimeFor } from '../imageGen/isolatedRuntimes.js';
 import { localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { isFlux2 } from '../../lib/runners.js';
 import { buildFableLoomVisualPrompts } from '../../lib/fableLoomVisualPrompts.js';
@@ -455,7 +455,7 @@ export function fableLoomImageCapabilities({ mode, model = null, inputBudget = 4
   const appliesNoStrength = cloudEdit || (mode === 'local' && !localFlux2);
   return Object.freeze({
     version: 1, kind: 'image', backend: mode, modelId: model?.id || null,
-    ...(mode === 'local' && (usesFlux3(model) || usesMinimaxH3Image(model)) ? { supportsNegativePrompt: false } : {}),
+    ...(mode === 'local' && imageRuntimeFor(model)?.supportsNegativePrompt === false ? { supportsNegativePrompt: false } : {}),
     ...(appliesNoStrength ? { appliesReferenceStrength: false } : {}),
     modelRevision: model?.revision || null,
     referenceRoles: takesReferences
