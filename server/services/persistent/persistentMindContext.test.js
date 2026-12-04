@@ -445,6 +445,20 @@ describe('persistent mind rollups', () => {
     expect(context.journalActiveCount).toBe(1);
   });
 
+  it('records the valid operations when a sibling statement is over-long, before sealing', async () => {
+    mock.history = [event(1), event(2), event(3)];
+    const extractJournal = vi.fn(async () => JSON.stringify({ operations: [
+      { op: 'append', kind: 'commitment', statement: 'I owe a migration plan.', sourceSequences: [1] },
+      { op: 'append', kind: 'risk', statement: 'y'.repeat(401), sourceSequences: [1] },
+    ] }));
+    const summarize = vi.fn(async () => 'Sealed.');
+    const context = await preparePersistentMindContext({ recentEventLimit: 1, summarize, extractJournal });
+    expect(summarize).toHaveBeenCalledWith(expect.objectContaining({
+      journal: [expect.objectContaining({ statement: 'I owe a migration plan.' })],
+    }));
+    expect(context.journalActiveCount).toBe(1);
+  });
+
   it('seals the range anyway when journal extraction fails', async () => {
     mock.history = [event(1), event(2), event(3)];
     const extractJournal = vi.fn(async () => 'not json');

@@ -115,10 +115,14 @@ export function isStoredPersistentMindJournalEvent(value) {
 // cost that statement, not the four well-grounded ones beside it in the same
 // answer. The reducer rejects it, and nothing unsourced can reach the store
 // because `persistentMindJournalEventSchema` does require a sequence.
-const sourceSequences = z.array(z.number().int().nonnegative())
-  .max(PERSISTENT_MIND_JOURNAL_LIMITS.maxSourceSequences);
+//
+// The same holds for every per-field LIMIT (statement and resolution length,
+// sequence type and count): the wire checks shape only, and
+// `applyPersistentMindJournalOperations` rejects the one offending operation.
+// Model text is never truncated; the stored schema keeps every bound.
+const sourceSequences = z.array(z.unknown());
 
-const statement = z.string().trim().min(1).max(PERSISTENT_MIND_JOURNAL_LIMITS.maxStatementChars);
+const statement = z.string().trim().min(1);
 
 /**
  * The CLOSED contract the extraction model answers in. `.strict()` on every
@@ -144,7 +148,7 @@ export const persistentMindJournalOperationsSchema = z.object({
     z.object({
       op: z.literal('resolve'),
       targetId: z.string().trim().min(1).max(160),
-      resolution: z.string().trim().max(PERSISTENT_MIND_JOURNAL_LIMITS.maxResolutionChars).optional(),
+      resolution: z.string().trim().optional(),
       sourceSequences,
     }).strict(),
   ])).max(PERSISTENT_MIND_JOURNAL_LIMITS.maxOperationsPerExtraction),
@@ -201,6 +205,23 @@ export function applyPersistentMindJournalOperations({
   const reject = (index, op, reason) => rejected.push({ index, op: op?.op || 'unknown', reason });
 
   operations.forEach((operation, index) => {
+    const cited = Array.isArray(operation.sourceSequences) ? operation.sourceSequences : [];
+    if (cited.some((value) => !Number.isSafeInteger(value) || value < 0)) {
+      reject(index, operation, 'invalid-source-sequence');
+      return;
+    }
+    if (cited.length > PERSISTENT_MIND_JOURNAL_LIMITS.maxSourceSequences) {
+      reject(index, operation, 'too-many-source-sequences');
+      return;
+    }
+    if (typeof operation.statement === 'string' && operation.statement.trim().length > PERSISTENT_MIND_JOURNAL_LIMITS.maxStatementChars) {
+      reject(index, operation, 'statement-too-long');
+      return;
+    }
+    if (typeof operation.resolution === 'string' && operation.resolution.trim().length > PERSISTENT_MIND_JOURNAL_LIMITS.maxResolutionChars) {
+      reject(index, operation, 'resolution-too-long');
+      return;
+    }
     const sequences = groundedSequences(operation.sourceSequences, range, allowedSourceSequences);
     if (sequences.length === 0) {
       reject(index, operation, 'unsourced');
