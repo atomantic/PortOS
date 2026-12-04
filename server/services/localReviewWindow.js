@@ -13,7 +13,7 @@ import { withAbortTimeout, awaitWithAbort } from '../lib/abortTimeout.js'
 
 // A review reply is one bounded JSON verdict (`MAX_REVIEW_RESPONSE_LENGTH`, ~5K
 // tokens) plus any thinking. A prompt-sized Ollama window leaves this much room.
-export const OLLAMA_REVIEW_OUTPUT_RESERVE_TOKENS = 8192
+const OLLAMA_REVIEW_OUTPUT_RESERVE_TOKENS = 8192
 const WINDOW_ROUNDING_TOKENS = 1024
 const WINDOW_PROBE_TIMEOUT_MS = 5_000
 

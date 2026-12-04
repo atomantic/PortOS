@@ -25,9 +25,10 @@ import { getAIToolkitInstance } from '../lib/aiToolkitState.js'
 // `/v1/chat/completions`; their servers apply the loaded model's window and
 // return an error instead of dropping input. Ollama (`:11434`) goes to native
 // `/api/chat`: its `/v1` cannot carry `num_ctx` and silently keeps only the tail
-// of an over-window prompt — the system instructions first (#21511). Resolve through each manager's live
-// endpoint accessor so a runtime `updateConfig({ baseUrl })` from the local-LLM
-// tab — or an MTPLX daemon relaunched on another port — takes effect here too;
+// of an over-window prompt — the system instructions first (#21511).
+// Resolve through each manager's live endpoint accessor so a runtime
+// `updateConfig({ baseUrl })` from the local-LLM tab — or an MTPLX daemon
+// relaunched on another port — takes effect here too;
 // otherwise the catalog UI and the reviewer would silently desync when a user
 // relocates their install.
 //
