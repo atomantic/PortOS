@@ -76,6 +76,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.media.pages.gallery', path: '/html-pages/gallery', label: 'HTML Pages Gallery', section: 'Create' },
   { id: 'nav.media.annotate', path: '/media/annotate', label: 'Annotate', section: 'Create', tabGroup: 'media', tabId: 'annotate', previousPaths: ['/annotate', '/annotate/:mediaKey'] },
   { id: 'nav.media.timeline', path: '/media/timeline', label: 'Timeline', section: 'Create', tabGroup: 'media', tabId: 'timeline' },
+  { id: 'nav.media.gallery', path: '/media/gallery', label: 'Media Gallery', section: 'Create', tabGroup: 'media', tabId: 'gallery', tabLabel: 'Gallery' },
   { id: 'nav.media.history', path: '/media/history', label: 'Media History', section: 'Create', tabGroup: 'media', tabId: 'history', tabLabel: 'History', previousPaths: ['/media-history'] },
   { id: 'nav.media.collections', path: '/media/collections', label: 'Collections', section: 'Create', tabGroup: 'media', tabId: 'collections' },
   { id: 'nav.create.code-animation', path: '/code-animation', label: 'Code Animation', section: 'Create', parentPath: '/media' },

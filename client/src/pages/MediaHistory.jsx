@@ -9,10 +9,11 @@ import InfiniteScrollFooter from '../components/ui/InfiniteScrollFooter';
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Link, useNavigate } from '../lib/router/index.js';
-import { Combine, Image as ImageIcon, Film, Search, X, ShieldCheck, HardDrive } from '../components/icons';
+import { Combine, Image as ImageIcon, Film, Search, X, ShieldCheck, HardDrive, LayoutGrid } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import toast from '../components/ui/Toast';
 import MediaCard from '../components/media/MediaCard';
+import MediaGalleryTile from '../components/media/MediaGalleryTile';
 import MediaHistoryGrid from '../components/media/MediaHistoryGrid';
 import MediaPreview from '../components/media/MediaPreview';
 import VideoUpscaleDrawer from '../components/media/VideoUpscaleDrawer';
@@ -39,6 +40,9 @@ import {
   stitchVideos,
   makeVideoVertical,
 } from '../services/apiImageVideo.js';
+import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
+
+const HISTORY_GALLERY_KEY = 'portos:mediaHistoryGalleryView';
 
 // Match the binary thresholds used by the Media History size badges.
 const VIDEO_SIZE_FILTERS = [
@@ -60,6 +64,14 @@ export default function MediaHistory() {
   const [videoSizeOverBytes, setVideoSizeOverBytes] = useState('');
   const [stitchMode, setStitchMode] = useState(false);
   const [showHosting, setShowHosting] = useState(false);
+  const [galleryView, setGalleryView] = useState(() => safeReadStorage(HISTORY_GALLERY_KEY) === '1');
+  const toggleGalleryView = useCallback(() => {
+    setGalleryView((prev) => {
+      const next = !prev;
+      safeWriteStorage(HISTORY_GALLERY_KEY, next ? '1' : '0');
+      return next;
+    });
+  }, []);
   const [selected, setSelected] = useState([]); // video ids
   const [stitching, setStitching] = useState(false);
   // Stitch job ids still running server-side; the toast waits for the job's own
@@ -369,6 +381,19 @@ export default function MediaHistory() {
           </button>
           <button
             type="button"
+            aria-pressed={galleryView}
+            onClick={toggleGalleryView}
+            title={galleryView ? 'Show card metadata and actions' : 'Hide metadata and show full-bleed thumbnail grid'}
+            className={`flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs rounded border ${
+              galleryView
+                ? 'bg-port-accent/20 border-port-accent text-port-accent'
+                : 'border-port-border text-gray-300 hover:text-white hover:bg-port-border/50'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" /> Gallery
+          </button>
+          <button
+            type="button"
             aria-expanded={showHosting}
             onClick={() => setShowHosting((v) => !v)}
             className={`flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs rounded border ${
@@ -436,7 +461,12 @@ export default function MediaHistory() {
         </div>
       ) : (
         <>
-          <MediaHistoryGrid items={items}>
+          <MediaHistoryGrid
+            items={items}
+            gridClassName={galleryView ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8' : undefined}
+            gap={galleryView ? 6 : undefined}
+            estimateExtra={galleryView ? 0 : undefined}
+          >
             {(it) => {
               const inStitch = stitchMode && it.kind === 'video';
               const stitchIdx = inStitch ? selected.indexOf(it.id) : -1;
@@ -454,6 +484,21 @@ export default function MediaHistory() {
                   ? () => toggleSelectVerify(it.filename)
                   : undefined;
               const selectionActive = stitchMode || verifyMode;
+              if (galleryView) {
+                return (
+                  <MediaGalleryTile
+                    key={it.key}
+                    item={it}
+                    onPreview={selectionActive ? undefined : setPreview}
+                    onClick={cardClick}
+                    selectionLabel={selectionLabel}
+                    selected={isSelected}
+                    disabled={(stitchMode && it.kind !== 'video') || (verifyMode && it.kind !== 'image')}
+                    starred={getCardProps(it.key).starred}
+                    onToggleStar={!selectionActive ? toggleStar : undefined}
+                  />
+                );
+              }
               return (
                 <MediaCard
                   key={it.key}

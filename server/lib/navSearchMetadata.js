@@ -34,6 +34,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.media.pages.gallery': { aliases: ['html-pages-gallery', 'html-gallery'], keywords: ['gallery', 'pages', 'prompt', 'plan', 'copy prompt', 'html'] },
   'nav.media.annotate': { aliases: ['annotate', 'media-annotate', 'sketch', 'draw-over', 'markup'], keywords: ['annotation', 'sketch', 'draw', 'markup', 'scribble', 'label', 'canvas', 'overlay', 'stroke'] },
   'nav.media.timeline': { aliases: ['timeline', 'video-timeline', 'editor'], keywords: ['edit', 'trim', 'composite', 'stitch', 'cut', 'compose'] },
+  'nav.media.gallery': { aliases: ['media-gallery', 'gallery', 'image-gallery', 'visual-gallery'], keywords: ['gallery', 'grid', 'thumbnails', 'wall', 'images', 'videos', 'clean'] },
   'nav.media.history': { aliases: ['media-history', 'video-history'], keywords: ['videos', 'gallery', 'stitch'] },
   'nav.media.collections': { aliases: ['collections', 'media-collections', 'stacks', 'projects'], keywords: ['bucket', 'group', 'project', 'album', 'organize'] },
   'nav.create.code-animation': { aliases: ['code-animation', 'codeanimation', 'code-video', 'procedural-animation', 'animation-prompt'], keywords: ['animation', 'canvas', 'webgl', 'procedural', 'no assets', 'llm prompt', 'motion graphics', 'universe style', 'mood board', 'audio reactive', 'record video', 'html animation'] },
