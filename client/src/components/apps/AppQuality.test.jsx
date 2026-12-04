@@ -328,3 +328,24 @@ describe('AppQuality audit scope summary', () => {
     expect(screen.queryByText('src/core/**')).not.toBeInTheDocument();
   });
 });
+
+it('renders a visible alert with inline Retry when quality is unavailable', async () => {
+  const onRefresh = vi.fn();
+  render(<MemoryRouter><AppQuality app={{ id: 'example', quality: { unavailable: true, categories: [] } }} detail onRefresh={onRefresh} /></MemoryRouter>);
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent(/unavailable/i);
+  fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+  expect(onRefresh).toHaveBeenCalledTimes(1);
+});
+
+it('uses wrap-safe status header, narrow-viewport category grid, and coarse-pointer tile targets', async () => {
+  const app = { id: 'example', quality: { score: 80, categories: [
+    { id: 'security', label: 'Security', score: 80, coverage: 'broad', confidence: 'high' },
+  ] } };
+  render(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
+  const statusRegion = await screen.findByRole('region', { name: 'Quality status' });
+  expect(statusRegion.firstElementChild).toHaveClass('flex-wrap');
+  const categoryList = screen.getByRole('list', { name: 'Categories' });
+  expect(categoryList).toHaveClass('grid-cols-1', 'min-[380px]:grid-cols-2');
+  expect(tile('Security')).toHaveClass('pointer-coarse:min-h-11');
+});

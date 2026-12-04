@@ -345,7 +345,7 @@ function AppDetail() {
       case 'processes':
         return <ProcessesTab appId={app.id} pm2ProcessNames={app.pm2ProcessNames} />;
       case 'quality':
-        return <QualityTab app={app} />;
+        return <QualityTab app={app} onRefresh={refetch} />;
       case 'references':
         return <ReferencesTab appId={appId} appName={app.name} />;
       case 'submodules':
@@ -368,7 +368,7 @@ function AppDetail() {
               <Link
                 to="/apps"
                 aria-label="Back to Apps"
-                className="flex items-center justify-center shrink-0 min-h-8 min-w-8 text-gray-400 hover:text-white transition-colors rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-port-accent"
+                className="flex items-center justify-center shrink-0 min-h-8 min-w-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-400 hover:text-white transition-colors rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-port-accent"
               >
                 <ArrowLeft size={20} />
               </Link>
@@ -391,7 +391,7 @@ function AppDetail() {
                 onClick={() => setEditing(true)}
                 aria-label="Edit app"
                 title="Edit app"
-                className="shrink-0 min-h-8 min-w-8 px-2 py-1 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 transition-colors rounded-lg border border-port-border flex items-center justify-center gap-1"
+                className="shrink-0 min-h-8 min-w-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-2 py-1 bg-port-accent/20 text-port-accent hover:bg-port-accent/30 transition-colors rounded-lg border border-port-border flex items-center justify-center gap-1"
               >
                 <Pencil size={14} />
                 <span className="hidden sm:inline text-xs">Edit</span>
@@ -461,7 +461,7 @@ function AppDetail() {
                   <button
                     key="https"
                     onClick={() => openExternalUrl(https)}
-                    className="px-2 py-1 bg-port-accent/20 text-port-accent enabled:hover:bg-port-accent/30 transition-colors flex items-center gap-1"
+                    className="px-2 py-1 pointer-coarse:min-h-11 pointer-coarse:rounded-lg pointer-coarse:border pointer-coarse:border-port-border bg-port-accent/20 text-port-accent enabled:hover:bg-port-accent/30 transition-colors flex items-center gap-1"
                   >
                     <ExternalLink size={14} />
                     <span className="text-xs">Launch (HTTPS)</span>
@@ -473,7 +473,7 @@ function AppDetail() {
                   <button
                     key="http"
                     onClick={() => openExternalUrl(http)}
-                    className={`px-2 py-1 transition-colors flex items-center gap-1 ${
+                    className={`px-2 py-1 pointer-coarse:min-h-11 pointer-coarse:rounded-lg pointer-coarse:border pointer-coarse:border-port-border transition-colors flex items-center gap-1 ${
                       httpIsSecondary
                         ? 'bg-port-border/30 text-gray-300 enabled:hover:bg-port-border/50'
                         : 'bg-port-accent/20 text-port-accent enabled:hover:bg-port-accent/30'
@@ -489,7 +489,7 @@ function AppDetail() {
                   <button
                     key="dev"
                     onClick={() => openExternalUrl(dev)}
-                    className="px-2 py-1 bg-port-warning/20 text-port-warning enabled:hover:bg-port-warning/30 transition-colors flex items-center gap-1"
+                    className="px-2 py-1 pointer-coarse:min-h-11 pointer-coarse:rounded-lg pointer-coarse:border pointer-coarse:border-port-border bg-port-warning/20 text-port-warning enabled:hover:bg-port-warning/30 transition-colors flex items-center gap-1"
                   >
                     <ExternalLink size={14} />
                     <span className="text-xs">Dev UI</span>
@@ -498,7 +498,7 @@ function AppDetail() {
               }
               if (launchButtons.length === 0) return null;
               return (
-                <div className="inline-flex rounded-lg overflow-hidden border border-port-border divide-x divide-port-border">
+                <div className="inline-flex flex-wrap rounded-lg overflow-hidden border border-port-border divide-x divide-port-border pointer-coarse:overflow-visible pointer-coarse:border-0 pointer-coarse:divide-x-0 pointer-coarse:gap-2">
                   {launchButtons}
                 </div>
               );
@@ -507,7 +507,7 @@ function AppDetail() {
               <button
                 onClick={handleNativeLaunch}
                 disabled={nativeLaunchLoading}
-                className="px-2 py-1 bg-port-success/20 text-port-success enabled:hover:bg-port-success/30 transition-colors rounded-lg border border-port-border flex items-center gap-1 disabled:opacity-50"
+                className="px-2 py-1 pointer-coarse:min-h-11 bg-port-success/20 text-port-success enabled:hover:bg-port-success/30 transition-colors rounded-lg border border-port-border flex items-center gap-1 disabled:opacity-50"
                 aria-label={`Launch ${app.nativeLaunch.label} for ${app.name}`}
                 aria-busy={nativeLaunchLoading}
               >
@@ -520,7 +520,7 @@ function AppDetail() {
                 onClick={handleBuild}
                 disabled={buildLoading}
                 aria-busy={buildLoading}
-                className="px-2 py-1 bg-port-warning/20 text-port-warning enabled:hover:bg-port-warning/30 transition-colors rounded-lg border border-port-border flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-2 py-1 pointer-coarse:min-h-11 bg-port-warning/20 text-port-warning enabled:hover:bg-port-warning/30 transition-colors rounded-lg border border-port-border flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
                 aria-label={`${buildLoading ? 'Building' : 'Build'} production UI: ${app.buildCommand}`}
               >
                 {buildLoading ? (

@@ -15,10 +15,30 @@ it('loads shared filters, displays category evidence, and recovers after a faile
   expect(getAppQualityHistory).toHaveBeenCalledWith('portos-default', '30');
   getAppQualityHistory.mockRejectedValueOnce(new Error('offline'));
   fireEvent.change(screen.getByLabelText('Period'), { target: { value: '365' } });
-  expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded');
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Quality history could not be loaded.');
+  expect(alert).not.toHaveTextContent('Use Refresh history');
+  // Prior chart data stays visible across the failed period switch for the same app.
+  expect(screen.getByText('40/100')).toBeInTheDocument();
   expect(screen.getByRole('status')).toHaveTextContent('qualityDays=365&qualityCategory=security&tab=overview');
   getAppQualityHistory.mockResolvedValueOnce({ points: [] });
-  fireEvent.click(screen.getByRole('button', { name: 'Refresh history' }));
+  const retryButton = screen.getByRole('button', { name: 'Retry' });
+  expect(retryButton).toHaveClass('border', 'pointer-coarse:min-h-11');
+  fireEvent.click(retryButton);
+  await waitFor(() => expect(screen.getByText(/No scored assessments/)).toBeInTheDocument());
+});
+
+it('resets prior chart data when appId changes', async () => {
+  getAppQualityHistory.mockResolvedValueOnce({ totalCategories: 25, points: [{ date: '2026-09-10', score: 80, ratedCategories: 2, categories: {} }] });
+  const { rerender } = render(<MemoryRouter><AppQualityHistory appId="app-1" /></MemoryRouter>);
+  expect(await screen.findByText('80/100')).toBeInTheDocument();
+
+  let resolveSecond;
+  getAppQualityHistory.mockImplementationOnce(() => new Promise(resolve => { resolveSecond = resolve; }));
+  rerender(<MemoryRouter><AppQualityHistory appId="app-2" /></MemoryRouter>);
+  expect(screen.queryByText('80/100')).not.toBeInTheDocument();
+  expect(screen.getByRole('status')).toHaveTextContent('Loading quality history');
+  resolveSecond({ points: [] });
   await waitFor(() => expect(screen.getByText(/No scored assessments/)).toBeInTheDocument());
 });
 
