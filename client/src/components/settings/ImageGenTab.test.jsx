@@ -174,6 +174,18 @@ describe('ImageGenTab grouped tabs', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
+  it('confirms the save and clears the form once the slices land, without waiting on the tool registry', async () => {
+    const registry = Promise.withResolvers();
+    registerTool.mockReturnValue(registry.promise);
+    updateTool.mockReturnValue(registry.promise);
+    await renderTab(['/media/image?mediaTab=runway']);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Enable Runway Imagegen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Image gen settings saved'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled());
+    await act(async () => { registry.resolve({}); });
+  });
+
   it('asks before navigating away with an unsaved edit and discards on confirm', async () => {
     const router = createMemoryRouter([
       { path: '/media/image', element: <ImageGenTab /> },

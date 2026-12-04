@@ -526,7 +526,6 @@ export function ImageGenTab() {
     },
     send: async ({ next, patches }) => {
       for (const [slicePath, partial] of patches) await patchSettingsSlice(slicePath, partial, { silent: true });
-      await syncImageTools(next);
       return next;
     },
     normalizeResult: (_normalized, next) => next,
@@ -539,7 +538,9 @@ export function ImageGenTab() {
   // drawer's first render so the verdict is ready when the Local tab opens.
   const localRuntime = useLocalImageRuntime(values.localModelId || LOCAL_IMAGEGEN_DEFAULT_MODEL);
 
-  const handleSave = () => save();
+  // The settings are persisted once the slices land; the tool registry sync follows on its own and
+  // reports each failure itself, so a slow registry never holds the form dirty.
+  const handleSave = () => save({ onSaved: (next) => { void syncImageTools(next); } });
   const form = { values, saved, isDirty, set };
 
   if (state === 'loading') return <BrailleSpinner text="Loading image gen settings" />;

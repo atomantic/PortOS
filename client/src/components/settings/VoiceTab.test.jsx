@@ -752,4 +752,23 @@ describe('VoiceTab fast-path and footer refresh', () => {
     expect(voiceApi.updateVoiceConfig.mock.calls[0][0].llm.systemPrompt).toBe('unsaved prompt');
   });
 
+  it('adopts another session\'s change to an untouched section when guided setup saves', async () => {
+    getProviders.mockResolvedValue({ providers: [{ id: 'lmstudio', name: 'LM Studio', type: 'api', models: ['test-brain'] }] });
+    voiceApi.updateVoiceConfig.mockImplementationOnce(async (next) => ({
+      config: { ...structuredClone(config), hotkey: 'F8', ...next, llm: { ...config.llm, ...next.llm } }, reconciliation: { skipped: true },
+    }));
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    await screen.findByLabelText('System prompt');
+    fireEvent.click(screen.getByRole('button', { name: 'Open guided setup' }));
+    const guide = await screen.findByRole('region', { name: 'Guided Voice setup' });
+    await within(guide).findByRole('option', { name: 'test-brain' });
+    fireEvent.change(within(guide).getByLabelText('LLM model'), { target: { value: 'test-brain' } });
+    await act(async () => fireEvent.click(within(guide).getByRole('button', { name: 'Enable Voice' })));
+    fireEvent.click(within(guide).getByRole('button', { name: 'Advanced settings' }));
+    await screen.findByLabelText('System prompt');
+    voiceApi.updateVoiceConfig.mockClear();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Save/ })));
+    expect(voiceApi.updateVoiceConfig.mock.calls[0][0].hotkey).toBe('F8');
+  });
+
 });

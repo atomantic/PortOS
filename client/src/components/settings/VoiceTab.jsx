@@ -54,6 +54,8 @@ function patchVoiceDraft(draft, [key, ...rest], value) {
   return { ...draft, [key]: rest.length ? patchVoiceDraft(draft?.[key], rest, value) : value };
 }
 
+const pickKeys = (object, keys) => Object.fromEntries(keys.map((key) => [key, object?.[key]]));
+
 // What the server's reconcile step reports back after a save: the toast to show, and for guided setup
 // the inline message when setup did not finish.
 function reconciliationOutcome(rec, enable) {
@@ -136,7 +138,7 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
   // The voice config has its own endpoint and answers a save with the reconciled config, so the hook
   // reads and writes through it. A failed config shows a retryable error row while the independent
   // startup probe is silent.
-  const { values: cfg, saved: savedConfig, set: patch, state, loadError: configError, retry: loadConfig, save, saving, discard, guard } = useSettingsSlice({
+  const { values: cfg, saved: savedConfig, set: patch, state, loadError: configError, retry: loadConfig, save, saving, discard, guard, markFieldsSaved } = useSettingsSlice({
     read: (config) => config,
     initial: null,
     load: () => {
@@ -182,12 +184,17 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
       successMessage: (_body, _submitted, r) => reconciliationOutcome(r.reconciliation || {}, enable).success ?? null,
       onSaved: (r, { submitted }) => {
         if (enable) {
-          // The save acknowledged whole top-level sections, but the guide sent only some paths in them.
-          // A section that already held unsaved advanced edits keeps those edits, with the guided
-          // values applied on top; the saved baseline stays the server's config.
+          // The server answers with its whole reconciled config. Sections with no unsaved edit adopt it
+          // (so another session's change to an untouched section is not overwritten by the next
+          // Advanced save). A guided section that already held unsaved advanced edits keeps them, with
+          // the guided values on top; the saved baseline is the server's config either way.
           const readField = (keys) => keys.reduce((current, key) => current?.[key], r.config);
-          for (const key of new Set(guided.map(([path]) => path.split('.')[0]))) {
-            if (JSON.stringify(submitted[key]) === JSON.stringify(savedConfig[key])) continue;
+          const guidedSections = new Set(guided.map(([path]) => path.split('.')[0]));
+          const untouched = (key) => JSON.stringify(submitted[key]) === JSON.stringify(savedConfig[key]);
+          const adopted = Object.keys(r.config).filter((key) => !guidedSections.has(key) && untouched(key));
+          markFieldsSaved(pickKeys(r.config, adopted), pickKeys(submitted, adopted));
+          for (const key of guidedSections) {
+            if (untouched(key)) continue;
             const merged = guided.reduce((draft, [path]) => {
               const keys = path.split('.');
               return keys[0] === key ? patchVoiceDraft(draft, keys, readField(keys)) : draft;
