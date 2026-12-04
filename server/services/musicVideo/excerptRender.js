@@ -58,6 +58,7 @@ import { musicVideoDependencyChanges } from '../../lib/musicVideo/musicVideoDepe
 import { excerptRangeFits } from '../../lib/musicVideo/musicVideoExcerptRange.js';
 import { admittedRenderMap } from '../renderActivity.js';
 import { assertRenderCleanupIdle } from './renderCleanupActivity.js';
+import { projectFrameHold } from './frameHold.js';
 
 const jobs = new Map();
 const projectExcerptRenders = admittedRenderMap('music-video-excerpt', { noun: 'music video draft render', link: (key) => `/music-video/${encodeURIComponent(key)}` });
@@ -191,14 +192,16 @@ const windowSections = (sections, startSec, endSec, { layer = true } = {}) => se
  * excerpt can't be clobbered. The output filename is recorded now so a restart
  * mid-encode can delete the partial, and the mark names this instance so a
  * synced peer's boot recovery can't demote it (#9010). `revisionId` (#8987)
- * links the render to an open selective revision in the same write.
+ * links the render to an open selective revision in the same write. The
+ * dependencies cover `shown` (default: the sections from `startSec`): the
+ * pictures the draft shows, when they reach back before its first frame.
  */
-async function markExcerptRendering({ projectId, performanceProject, project, startSec, endSec, sections, filename, revisionId, pilotEvidence = null, verifyCurrent = null, fade = false }) {
+async function markExcerptRendering({ projectId, performanceProject, project, startSec, endSec, sections, filename, revisionId, pilotEvidence = null, verifyCurrent = null, fade = false, shown = { sections, startSec } }) {
   const renderingOn = await ensureInstanceId();
   await verifyCurrent?.(await getProject(projectId));
   const { excerpt } = await mutateProjectRecord(projectId, (current) => {
     if (pilotEvidence && musicVideoDependencyChanges(current, pilotEvidence).length) throw new ServerError('The selected pilot changed before rendering', { status: 409, code: 'COMPOSITION_DRAFT_STALE' });
-    const started = startExcerptOnProject(current, { startSec, endSec, sections, performanceProject, dependencies: pilotEvidence || captureMusicVideoEvidence(project, { sceneIds: sections.map((section) => section.sceneId), startSec, endSec }), partialFilename: filename, renderingOn, aspect: musicVideoAspect(project), fade });
+    const started = startExcerptOnProject(current, { startSec, endSec, sections, performanceProject, dependencies: pilotEvidence || captureMusicVideoEvidence(project, { sceneIds: shown.sections.map((section) => section.sceneId), startSec: shown.startSec, endSec }), partialFilename: filename, renderingOn, aspect: musicVideoAspect(project), fade });
     return revisionId ? { ...started, project: markRevisionRendering(started.project, revisionId, started.excerpt.id) } : started;
   });
   return excerpt.id;
@@ -290,12 +293,19 @@ async function launchComposedExcerpt({ projectId, stored, project, startSec, end
   await ensureDir(PATHS.videoThumbnails);
   const filename = excerptFilename(projectId);
   const outputPath = join(PATHS.videos, filename);
-  // The file holds the window's frames: a shot with none of them is not in the draft.
-  const sections = windowSections(plan.sections, touched.startFrame / plan.fps, touched.endFrame / plan.fps);
-  const excerptId = await markExcerptRendering({ projectId, performanceProject: stored, project, startSec, endSec: endClamped, sections, filename, revisionId, pilotEvidence, verifyCurrent });
-  const job = startExcerptJob({ projectId, excerptId, totalDuration: endClamped - startSec, handOff });
+  // The file holds the window's frames, so the record's bounds and sections are
+  // those frames on song time: a shot with none of them is not in the draft.
+  const fromSec = touched.startFrame / plan.fps;
+  const toSec = touched.endFrame / plan.fps;
+  const sections = windowSections(plan.sections, fromSec, toSec);
+  // A stepped hold can show the frame before the window as the first one (its
+  // pair), so the evidence reaches back one frame: a change to that shot stales the draft.
+  const shownFromSec = projectFrameHold(project) && touched.startFrame > 0 ? (touched.startFrame - 1) / plan.fps : fromSec;
+  const shown = { sections: windowSections(plan.sections, shownFromSec, toSec), startSec: shownFromSec };
+  const excerptId = await markExcerptRendering({ projectId, performanceProject: stored, project, startSec: fromSec, endSec: toSec, sections, filename, revisionId, pilotEvidence, verifyCurrent, shown });
+  const job = startExcerptJob({ projectId, excerptId, totalDuration: toSec - fromSec, handOff });
   const { id: jobId } = job;
-  console.log(`🎬 Rendering composed music-video excerpt [${jobId.slice(4, 12)}]: project=${projectId.slice(0, 8)} range=[${startSec.toFixed(2)},${endClamped.toFixed(2)}]s segments=${touched.segments.length}`);
+  console.log(`🎬 Rendering composed music-video excerpt [${jobId.slice(4, 12)}]: project=${projectId.slice(0, 8)} range=[${fromSec.toFixed(2)},${toSec.toFixed(2)}]s segments=${touched.segments.length}`);
   driveExcerptJob({
     job, label: 'composed', filename, outputPath,
     work: (signal) => cutSegmentWindow(plan, outputPath, { startSec, endSec: endClamped, jobId, signal,

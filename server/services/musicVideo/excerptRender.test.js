@@ -447,6 +447,23 @@ describe('composed excerpt from shot segments (#21616)', () => {
     expect(applyFrameHold.mock.invocationCallOrder[0]).toBeLessThan(applyTitleCardFinish.mock.invocationCallOrder[0]);
   });
 
+  it('tracks the shot a stepped hold carries into the first frame as a dependency', async () => {
+    const scenes = ['a', 'b', 'c'].map((sceneId, index) => ({ sceneId, order: index, startSec: index, endSec: index + 1, visualLayer: 'card' }));
+    const shownScenes = (record) => [...new Set(record.dependencies.references.map((ref) => ref.sceneId).filter(Boolean))].sort();
+    for (const [productionMedium, expected] of [['stepped', ['a', 'b']], [undefined, ['b']]]) {
+      const id = `composed-excerpt-carried-${productionMedium}`;
+      primeComposed(id, { scenes, productionMedium });
+      // Song frame 24 opens shot b; held, it may pair with frame 23, shot a's last.
+      const { jobId, excerptId } = await startExcerptRender(id, { startSec: 1, endSec: 2 });
+      expect(excerpt(id, excerptId).sections.map((section) => section.sceneId)).toEqual(['b']);
+      expect(shownScenes(excerpt(id, excerptId))).toEqual(expected);
+      await shotsStarted();
+      cancelExcerptRender(jobId);
+      await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
+      seg.render = null;
+    }
+  });
+
   it('settles a failed stitch as an error that names it, with the output removed', async () => {
     const id = 'composed-excerpt-fail';
     primeComposed(id);
@@ -466,6 +483,8 @@ describe('composed excerpt from shot segments (#21616)', () => {
     primeComposed(id);
     // 0.99s rounds to song frame 24, shot b's first: shot a has no frame in the draft.
     const { jobId, excerptId } = await startExcerptRender(id, { startSec: 0.99, endSec: 2.5 });
+    // The record's bounds are the frames the file holds, so file time 0 is song time 1.
+    expect(excerpt(id, excerptId)).toMatchObject({ startSec: 1, endSec: 2.5 });
     expect(excerpt(id, excerptId).sections.map((section) => section.sceneId)).toEqual(['b', 'c']);
     expect(excerpt(id, excerptId).sections[0]).toMatchObject({ startSec: 1, endSec: 2 });
     await shotsStarted();
