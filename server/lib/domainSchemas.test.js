@@ -414,6 +414,15 @@ describe('domain validation schemas', () => {
     });
   });
 
+  it('accepts a bounded list of exact GitHub usernames, never a supplied repository binding', () => {
+    expect(appUpdateSchema.parse({ prReviewerAuthors: [' @Octocat ', 'octocat', 'another-user'], prReviewerAuthorPolicy: {} }))
+      .toEqual({ prReviewerAuthors: ['octocat', 'another-user'] });
+    expect(appUpdateSchema.parse({ prReviewerAuthors: [] })).toEqual({ prReviewerAuthors: [] });
+    for (const value of ['org/team', '*', 'a--b', 'user[bot]', 'a;gh']) {
+      expect(appUpdateSchema.safeParse({ prReviewerAuthors: [value] }).success).toBe(false);
+    }
+  });
+
   describe('appSchema', () => {
     it('should validate a minimal app', () => {
       const app = {

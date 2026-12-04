@@ -649,3 +649,17 @@ describe('EditAppDrawer failed reads', () => {
     expect(await screen.findByLabelText('DataDog Instance')).toHaveValue('dd1');
   });
 });
+
+
+it('adds and clears an app’s watched external PR authors from Workflow', async () => {
+  renderDrawer({ app: { ...APP, prReviewerAuthorPolicy: { repository: 'github.com/example/repo', logins: ['octocat'] } } });
+  await openTab('Workflow');
+  const input = screen.getByRole('textbox', { name: 'Watch PRs from these GitHub users' });
+  expect(input).toHaveValue('octocat');
+  fireEvent.change(input, { target: { value: 'octocat, another-user' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+  await waitFor(() => expect(updateApp).toHaveBeenLastCalledWith(APP.id, expect.objectContaining({ prReviewerAuthors: ['octocat', 'another-user'] }), { silent: true }));
+  fireEvent.change(input, { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+  await waitFor(() => expect(updateApp).toHaveBeenLastCalledWith(APP.id, expect.objectContaining({ prReviewerAuthors: [] }), { silent: true }));
+});

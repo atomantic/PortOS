@@ -94,6 +94,8 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
     // Both default off for every app, PortOS included.
     autoApprovePR: resolveAutoApprovePR(app),
     adminMerge: resolveAdminMerge(app),
+    prReviewerAuthors: Array.isArray(app.prReviewerAuthorPolicy?.logins) ? app.prReviewerAuthorPolicy.logins.join(', ') : '',
+    prReviewerAuthorsTouched: false,
     defaultUseWorktree: app.defaultUseWorktree || app.defaultOpenPR || false,
     // Unset means ON server-side, so an app that has never been saved shows checked.
     verifyRepoStateOnCompletion: app.verifyRepoStateOnCompletion !== false,
@@ -345,6 +347,7 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
       useAutoMerge: formData.useAutoMerge,
       autoApprovePR: formData.autoApprovePR,
       adminMerge: formData.adminMerge,
+      ...(formData.prReviewerAuthorsTouched ? { prReviewerAuthors: formData.prReviewerAuthors.split(/[,\s]+/).filter(Boolean) } : {}),
       verifyRepoStateOnCompletion: formData.verifyRepoStateOnCompletion,
       publishQualitySnapshot: formData.publishQualitySnapshot,
       skillDiscovery: formData.skillDiscovery,
@@ -837,6 +840,21 @@ export default function EditAppDrawer({ app, onClose, onSave }) {
               <p className="ml-6 text-xs text-gray-500">
                 After required CI is green on the verified head, agents merge with <code>gh pr merge --admin</code> when a review requirement is the only blocker. This bypasses branch protection for that rule; it never applies to failing or pending checks. The task form can change both options per run.
               </p>
+              <div>
+                <label htmlFor="edit-app-pr-reviewer-authors" className="mb-1 block text-sm text-white">Watch PRs from these GitHub users</label>
+                <input
+                  id="edit-app-pr-reviewer-authors"
+                  type="text"
+                  value={formData.prReviewerAuthors}
+                  onChange={e => setFormData(prev => ({ ...prev, prReviewerAuthors: e.target.value, prReviewerAuthorsTouched: true }))}
+                  placeholder="octocat, another-user"
+                  aria-describedby="edit-app-pr-reviewer-authors-help"
+                  className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden"
+                />
+                <p id="edit-app-pr-reviewer-authors-help" className="mt-1 text-xs text-gray-500">
+                  The external PR reviewer can review these authors without an assigned issue, for this GitHub repository only. Security screening, code review and required CI still apply. Leave blank to clear the list.
+                </p>
+              </div>
               <label htmlFor="edit-app-verify-repo-state" className="flex items-center gap-2 cursor-pointer">
                 <input
                   id="edit-app-verify-repo-state"

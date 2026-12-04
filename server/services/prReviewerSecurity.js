@@ -15,6 +15,7 @@ import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { createGithubActorTrust } from './forgeActorTrust.js';
 import { getOriginInfo } from '../lib/gitRemote.js';
 import { githubApiHost, githubRepoSpec } from '../lib/workTracker.js';
+import { isListedPrReviewerAuthor } from '../lib/prReviewerAuthors.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import {
   MODEL_ABUSE_GUARD,
@@ -291,7 +292,8 @@ async function readExternalOpenPullRequests(app, forgeExec) {
   const readIssue = issueReader(runGh, hostname, repoFullName);
   const prs = await mapWithConcurrency(externalPrs, ELIGIBILITY_LOOKUP_CONCURRENCY, async (pr) => {
     const { facts, linkedIssues, inputComplete } = await resolveEligibilityFacts(pr, repoFullName, readIssue);
-    return { ...pr, eligibilityFacts: facts, linkedIssues, inputComplete };
+    const operatorListedAuthor = isListedPrReviewerAuthor(app, hostname, repoFullName, pr.authorLogin);
+    return { ...pr, eligibilityFacts: { ...facts, ...(operatorListedAuthor ? { operatorListedAuthor } : {}) }, linkedIssues, inputComplete };
   });
 
   return {

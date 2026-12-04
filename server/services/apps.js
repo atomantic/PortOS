@@ -15,7 +15,10 @@ import { SELF_IMPROVEMENT_TASK_TYPES } from './taskScheduleRegistry.js';
 import { sanitizeTaskMetadata } from '../lib/cos/cosTaskMetadata.js';
 import { isPlainObject, ownRecord, POLLUTING_KEYS } from '../lib/objects.js';
 import { createMutex } from '../lib/asyncMutex.js';
-import { resolveAppWorkTracker } from '../lib/workTracker.js';
+import { githubApiHost, githubRepoSpec, resolveAppWorkTracker } from '../lib/workTracker.js';
+import { getOriginInfo } from '../lib/gitRemote.js';
+import { prReviewerRepositoryKey } from '../lib/prReviewerAuthors.js';
+import { ServerError } from '../lib/errorHandler.js';
 import { PORTS } from '../lib/ports.js';
 import { getHttpsEnabledAtBoot } from '../lib/httpsState.js';
 import { certPaths } from '../../lib/certPaths.js';
@@ -117,11 +120,11 @@ const CACHE_TTL_MS = 2000; // Cache for 2 seconds to reduce file reads during ra
  * Load apps registry from disk (with caching).
  * Ensures the PortOS baseline app always exists.
  */
-async function loadApps() {
+async function loadApps({ fresh = false } = {}) {
   const now = Date.now();
 
   // Return cached data if still valid
-  if (appsCache && (now - cacheTimestamp) < CACHE_TTL_MS) {
+  if (!fresh && appsCache && (now - cacheTimestamp) < CACHE_TTL_MS) {
     return appsCache;
   }
 
@@ -304,8 +307,8 @@ export async function getActiveApps() {
 /**
  * Get app by ID (injects id from key)
  */
-export async function getAppById(id) {
-  const data = await loadApps();
+export async function getAppById(id, options) {
+  const data = await loadApps(options);
   const app = ownRecord(data?.apps, id);
   return app ? { id, ...app } : null;
 }
@@ -315,6 +318,15 @@ export async function getAppById(id) {
  */
 export function createApp(appData) {
   return withAppsWrite(() => createAppUnlocked(appData));
+}
+
+async function bindPrReviewerAuthorPolicy(repoPath, logins) {
+  if (logins.length === 0) return null;
+  const origin = await getOriginInfo(repoPath).catch(() => null);
+  if (!githubRepoSpec(origin)) {
+    throw new ServerError('A GitHub origin is required to watch PR authors', { status: 422, code: 'PR_REVIEWER_ORIGIN_REQUIRED' });
+  }
+  return { repository: prReviewerRepositoryKey(githubApiHost(origin.host), origin.fullName), logins };
 }
 
 async function createAppUnlocked(appData) {
@@ -367,6 +379,8 @@ async function createAppUnlocked(appData) {
     ...(typeof appData.useAutoMerge === 'boolean' ? { useAutoMerge: appData.useAutoMerge } : {}),
     ...(typeof appData.autoApprovePR === 'boolean' ? { autoApprovePR: appData.autoApprovePR } : {}),
     ...(typeof appData.adminMerge === 'boolean' ? { adminMerge: appData.adminMerge } : {}),
+    ...(appData.prReviewerAuthors?.length
+      ? { prReviewerAuthorPolicy: await bindPrReviewerAuthorPolicy(appData.repoPath, appData.prReviewerAuthors) } : {}),
     ...(appData.skillDiscovery === true ? { skillDiscovery: true } : {}),
     ...(typeof appData.verifyRepoStateOnCompletion === 'boolean'
       ? { verifyRepoStateOnCompletion: appData.verifyRepoStateOnCompletion }
@@ -418,7 +432,10 @@ async function updateAppUnlocked(id, updates) {
   }
 
   // Remove id and uiUrl from updates if present (id is key, uiUrl is derived)
-  const { id: _id, uiUrl: _uiUrl, ...cleanUpdates } = updates;
+  const { id: _id, uiUrl: _uiUrl, prReviewerAuthors, ...cleanUpdates } = updates;
+  if (prReviewerAuthors !== undefined) {
+    cleanUpdates.prReviewerAuthorPolicy = await bindPrReviewerAuthorPolicy(cleanUpdates.repoPath ?? existing.repoPath, prReviewerAuthors);
+  }
   // Feature overrides are a partial map: changing one app feature must not
   // erase the other per-app choices that are already persisted.
   const featureOverrides = isPlainObject(cleanUpdates.featureOverrides)

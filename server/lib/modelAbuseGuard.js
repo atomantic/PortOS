@@ -275,7 +275,8 @@ export function linkedIssueIntentFingerprint(issues) {
  * validated shape. Unknown is deliberately false: a missing facts object is
  * not approval. `maintainerTargeted` is set only by the pr-reviewer preflight
  * for a per-PR "Review this PR" request and waives the linked-issue
- * prerequisite; it is never inferred from PR text. `intentFingerprint` pins the
+ * prerequisite. `operatorListedAuthor` means the app policy admits the author
+ * on this repository; neither fact comes from PR text. `intentFingerprint` pins the
  * screened issue text the gate judged the diff against.
  */
 export function normalizeEligibilityFacts(value) {
@@ -286,6 +287,8 @@ export function normalizeEligibilityFacts(value) {
     openerAssignedIssueNumbers: normalizeIssueNumbers(facts.openerAssignedIssueNumbers),
     issueLookupComplete: facts.issueLookupComplete === true,
     maintainerTargeted: facts.maintainerTargeted === true,
+    // Only a live operator policy may set this; not repository content.
+    ...(facts.operatorListedAuthor === true ? { operatorListedAuthor: true } : {}),
     intentFingerprint: isSha256Hex(facts.intentFingerprint) ? facts.intentFingerprint.toLowerCase() : null,
   };
 }
@@ -294,11 +297,12 @@ export function normalizeEligibilityFacts(value) {
  * Whether the linked-open-issue prerequisite is waived for this PR. The
  * server sets `maintainerTargeted` only for an explicit "Review this PR"
  * request: that prerequisite bounds UNATTENDED spend on unsolicited PRs, and
- * the request is the maintainer spending it. Both the eligibility gate and the
+ * the request or repo allowlist is the maintainer choosing to spend it. Both the eligibility gate and the
  * pre-action recheck read the waiver from here so they cannot disagree.
  */
 export function issuePrerequisiteWaived(facts) {
-  return normalizeEligibilityFacts(facts).maintainerTargeted;
+  const normalized = normalizeEligibilityFacts(facts);
+  return normalized.maintainerTargeted || (normalized.operatorListedAuthor === true && normalized.issueLookupComplete);
 }
 
 const blockingFinding = (category, reason) => ({
