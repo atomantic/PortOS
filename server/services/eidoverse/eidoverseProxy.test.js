@@ -17,6 +17,7 @@ import {
   closeEidoverseProxySocketsForSessions,
   createEidoverseExpressMiddleware,
   embedParentOrigin,
+  handleGatedEidoverseHttp,
   mountEidoverseWebSocket,
   stripEidoverseHostPrefix,
   isEidoverseRootProxyPath,
@@ -57,7 +58,8 @@ vi.mock('../auth.js', async () => {
     verifyPassword: async (password) => password === 'instance-password',
   };
 });
-vi.mock('./eidoverseTravel.js', () => ({ getEidoverseGuestSession: async () => null }));
+const guest = vi.hoisted(() => ({ session: null }));
+vi.mock('./eidoverseTravel.js', () => ({ getEidoverseGuestSession: async () => guest.session }));
 
 const servers = [];
 const webSocketServers = [];
@@ -79,8 +81,8 @@ const closeServer = (server) => new Promise((resolve, reject) => {
   server.close((error) => (error ? reject(error) : resolve()));
 });
 
-const rawGet = (port, path, headers) => new Promise((settle, reject) => {
-  const probe = httpRequest({ host: '127.0.0.1', port, path, headers }, (response) => {
+const rawRequest = (port, method, path, headers) => new Promise((settle, reject) => {
+  const probe = httpRequest({ host: '127.0.0.1', port, method, path, headers }, (response) => {
     let body = '';
     response.setEncoding('utf8');
     response.on('data', (chunk) => { body += chunk; });
@@ -89,6 +91,8 @@ const rawGet = (port, path, headers) => new Promise((settle, reject) => {
   probe.once('error', reject);
   probe.end();
 });
+
+const rawGet = (port, path, headers) => rawRequest(port, 'GET', path, headers);
 
 /** 101 when the upgrade is admitted, else the HTTP refusal status. */
 const upgradeStatus = (port, path, headers = {}) => new Promise((settle, reject) => {
@@ -133,6 +137,7 @@ const OPERATOR_CREDENTIALS = [
 afterEach(async () => {
   auth.enabled = false;
   auth.readable = true;
+  guest.session = null;
   webSocketClients.splice(0).forEach((client) => client.terminate());
   await Promise.all(webSocketServers.splice(0).map((server) => new Promise((resolve) => server.close(resolve))));
   while (ioServers.length > 0) {
@@ -504,6 +509,72 @@ describe('main-server eidoverse reverse-proxy', () => {
     const root = await rawGet(port, '/embed-config', { host: '127.0.0.1:15555' });
     expect(root.status).toBe(200);
     expect(JSON.parse(root.body)).toEqual({ parentOrigin: 'http://127.0.0.1:15555' });
+  });
+
+  it('terminates canonicalized /host and /embed-config variants in PortOS without forwarding upstream', async () => {
+    const upstreamRequests = [];
+    const upstreamPort = await listen(createServer((req, res) => {
+      upstreamRequests.push(req.url);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ path: req.url }));
+    }));
+    const sameOriginPort = await mountApp({ active: true, upstreamPort });
+    const bridgePort = await listen(createServer((req, res) => {
+      handleGatedEidoverseHttp({
+        req,
+        res,
+        protocol: 'http',
+        embedMode: 'bridge',
+        targetHost: '127.0.0.1',
+        targetPort: upstreamPort,
+      }).catch(() => res.destroy());
+    }));
+
+    for (const [port, prefix] of [[sameOriginPort, '/eidoverse-host'], [bridgePort, '']]) {
+      for (const path of ['/./host', '/%68ost', '/./embed-config', '/a/../embed-config', '/a/%2f..%2fembed-config']) {
+        const getRes = await rawRequest(port, 'GET', `${prefix}${path}`, { host: '127.0.0.1:15555' });
+        expect(getRes.status, `GET ${prefix}${path}`).toBe(200);
+        const postRes = await rawRequest(port, 'POST', `${prefix}${path}`, { host: '127.0.0.1:15555' });
+        expect(postRes.status, `POST ${prefix}${path}`).toBe(405);
+      }
+    }
+    expect(upstreamRequests).toEqual([]);
+
+    const canonicalForwarded = await rawGet(sameOriginPort, '/eidoverse-host/a/..//version?v=1');
+    expect(canonicalForwarded.status).toBe(200);
+    expect(JSON.parse(canonicalForwarded.body)).toEqual({ path: '/version?v=1' });
+  });
+
+  it('blocks canonicalized, encoded, case-variant, subpath, and malformed guest read paths with 403', async () => {
+    auth.enabled = true;
+    guest.session = { identity: { world: 'example-world', name: 'guest-example', avatar: 'vrm' } };
+    const { reached, upstreamPort } = await listenRecordingUpstream();
+    const sameOriginPort = await mountApp({ active: true, upstreamPort });
+    const bridgePort = await listen(createServer((req, res) => {
+      handleGatedEidoverseHttp({
+        req,
+        res,
+        protocol: 'http',
+        embedMode: 'bridge',
+        targetHost: '127.0.0.1',
+        targetPort: upstreamPort,
+      }).catch(() => res.destroy());
+    }));
+    const headers = { cookie: 'portos_eidoverse_guest=guest-ticket' };
+
+    for (const path of ['/a/..//logout', '/%6cogout', '/Logout', '/auth/sub', '/seat-profile/sub', '/upload/sub', '/%E0']) {
+      expect((await rawGet(sameOriginPort, `/eidoverse-host${path}`, headers)).status, `same-origin ${path}`).toBe(403);
+      expect((await rawGet(bridgePort, path, headers)).status, `bridge ${path}`).toBe(403);
+    }
+    expect(reached).toEqual([]);
+
+    for (const path of ['/eidoverse-host/main.js', '/library/foo.glb', '/version']) {
+      expect((await rawGet(sameOriginPort, path, headers)).status, path).toBe(200);
+    }
+    for (const path of ['/embed-config', '/host']) {
+      expect((await rawGet(sameOriginPort, path, headers)).status, path).toBe(200);
+    }
+    expect(reached).toEqual(['/main.js', '/library/foo.glb', '/version']);
   });
 
   it('upgrades root /ws to the sequencer while active', async () => {
