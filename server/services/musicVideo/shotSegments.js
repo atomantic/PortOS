@@ -462,13 +462,13 @@ const SEGMENT_ATTEMPTS = 2;
 
 /**
  * Render every missing segment of `plan` (`concurrency` at a time). `onProgress`
- * reports the share of frames ready, counting cached ones as done.
+ * reports the share of frames ready, counting cached ones as done. `segments`
+ * (default: all, the outro included) renders just those, as a draft excerpt does.
  */
-export async function renderMissingSegments(plan, { signal, onProgress, concurrency = segmentConcurrency() } = {}) {
+export async function renderMissingSegments(plan, { signal, onProgress, concurrency = segmentConcurrency(), segments: all = [...plan.segments, ...(plan.outro ? [plan.outro] : [])] } = {}) {
   // The video's look is listed even when every one of its shots was cached already.
   const videoLook = videoLookSegments(plan).find((s) => s.look)?.look;
   if (videoLook) await rememberFilmLook(plan.dir, videoLook);
-  const all = [...plan.segments, ...(plan.outro ? [plan.outro] : [])];
   const total = all.reduce((sum, s) => sum + s.frames, 0) || 1;
   const done = new Map(all.map((s) => [s, existsSync(s.path) ? 1 : 0]));
   const report = () => onProgress?.([...done].reduce((sum, [s, f]) => sum + s.frames * f, 0) / total);
@@ -511,9 +511,10 @@ export async function renderMissingSegments(plan, { signal, onProgress, concurre
  * Join the cached segments by stream copy and lay the song (with any sound
  * bed) under them once, silence under the outro, into `outputPath`. Resolves
  * `{ durationSec, songSec, leadSec }`. `segments` (default: all, in order) joins a
- * leading run of them instead, with the song under just that part.
+ * run of them instead, with the song under just that part: `fromSec` is the song
+ * time the run's first song segment plays at (0 for a leading run).
  */
-export async function stitchSegments(plan, outputPath, { signal, segments = [...plan.segments, ...(plan.outro ? [plan.outro] : [])] } = {}) {
+export async function stitchSegments(plan, outputPath, { signal, segments = [...plan.segments, ...(plan.outro ? [plan.outro] : [])], fromSec = 0 } = {}) {
   const parts = segments.map((s) => s.path);
   const missing = parts.filter((p) => !existsSync(p));
   if (missing.length) throw new ServerError('A shot segment went missing before stitching — render again', { status: 409, code: 'SHOT_SEGMENT_MISSING' });
@@ -533,14 +534,15 @@ export async function stitchSegments(plan, outputPath, { signal, segments = [...
     const inputs = ['-i', silent, '-i', plan.audioPath];
     let master = '[1:a]';
     // The bed under the song and any shot's own clip sound over it, on song time.
-    const voices = (plan.voices || []).filter((v) => v.startSec < songSec);
-    const mix = buildSongAudioMix({ mainLabel: '[1:a]', soundBed: plan.soundBed, voices, firstInputIdx: 2, durationSec: songSec, outLabel: '[mixa]' });
+    const songEndSec = fromSec + songSec;
+    const voices = (plan.voices || []).filter((v) => v.startSec < songEndSec);
+    const mix = buildSongAudioMix({ mainLabel: '[1:a]', soundBed: plan.soundBed, voices, firstInputIdx: 2, durationSec: songEndSec, outLabel: '[mixa]' });
     if (mix) {
       inputs.push(...mix.inputs);
       filters.push(...mix.filters);
       master = '[mixa]';
     }
-    const songAudio = `${master}atrim=end=${songSec},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo`;
+    const songAudio = `${master}atrim=${fromSec > 0 ? `start=${fromSec}:` : ''}end=${songEndSec},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo`;
     if (leadSec > 0) {
       // The cold open's own sound plays first, then the song from its first note.
       const coldIdx = inputs.filter((arg) => arg === '-i').length;

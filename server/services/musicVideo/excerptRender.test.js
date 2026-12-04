@@ -17,13 +17,12 @@ const h = vi.hoisted(() => {
     return proc;
   };
   const store = new Map();
-  const overlays = { resolve: null };
-  return { procs, spawn, store, overlays };
+  return { procs, spawn, store };
 });
 
 vi.mock('../../lib/childProcess.js', () => ({ spawn: h.spawn, execFile: vi.fn(), exec: vi.fn() }));
 vi.mock('../../lib/processEnv.js', () => ({ safeChildProcessOptions: (options) => ({ ...options, env: {} }) }));
-vi.mock('fs/promises', () => ({ unlink: vi.fn(async () => {}) }));
+vi.mock('fs/promises', () => ({ unlink: vi.fn(async () => {}), rm: vi.fn(async () => {}) }));
 vi.mock('../../lib/fileUtils.js', () => ({
   ensureDir: vi.fn(async () => {}),
   PATHS: { videos: '/test/videos', videoThumbnails: '/test/thumbnails' },
@@ -62,21 +61,33 @@ vi.mock('./filmLookFinish.js', () => ({
     options.signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
   }),
 }));
-vi.mock('./compositionRender.js', () => ({
-  removeCompositionScratch: vi.fn(async () => {}),
-  renderTypographyOverlays: vi.fn(({ signal }) => new Promise((resolve, reject) => {
-    h.overlays.resolve = resolve;
-    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+// A composed excerpt is cut from the shot segments (#21616): the shot work is
+// held open until a case resolves it or the excerpt's abort signal fires.
+const seg = vi.hoisted(() => ({ plan: null, render: null }));
+vi.mock('./shotSegments.js', () => ({
+  planShotSegments: vi.fn(async (project) => ({ ...seg.plan, project })),
+  renderMissingSegments: vi.fn((plan, { signal }) => new Promise((resolve, reject) => {
+    seg.render = { resolve, signal };
+    signal.addEventListener('abort', () => reject(Object.assign(new Error('Render cancelled'), { code: 'CANCELED' })), { once: true });
   })),
+  stitchSegments: vi.fn(async () => ({ durationSec: 1, songSec: 1, leadSec: 0 })),
 }));
+vi.mock('../../lib/ffmpeg.js', async (importOriginal) => ({ ...(await importOriginal()), runFfmpegProcess: vi.fn(async () => ({ ok: true })) }));
+vi.mock('./frameHold.js', () => ({
+  projectFrameHold: (project) => (project?.productionMedium === 'stepped' ? { performanceSceneIds: [] } : null),
+  applyFrameHold: vi.fn(async () => ({ held: true })),
+}));
+vi.mock('./titleCardFinish.js', () => ({ applyTitleCardFinish: vi.fn(async () => true) }));
 
 import { startExcerptRender, cancelExcerptRender } from './excerptRender.js';
 import { unlink } from 'fs/promises';
 import { broadcastSse } from '../../lib/sseUtils.js';
-import { buildTypographyDocument } from './composition.js';
 import { planMusicVideoRender, buildMusicVideoFfmpegArgs, excerptBoundaryTimes } from './render.js';
 import { encodeFileContactSheetAtTimes } from '../htmlComposition/encode.js';
-import { renderTypographyOverlays, removeCompositionScratch } from './compositionRender.js';
+import { planShotSegments, renderMissingSegments, stitchSegments } from './shotSegments.js';
+import { runFfmpegProcess } from '../../lib/ffmpeg.js';
+import { applyFrameHold } from './frameHold.js';
+import { applyTitleCardFinish } from './titleCardFinish.js';
 import { musicVideoEvents } from './events.js';
 import { listActiveRenders } from '../renderActivity.js';
 
@@ -238,75 +249,6 @@ describe('excerpt render cancellation', () => {
     expect(excerpt(id, excerptId).status).toBe('canceled');
   });
 
-  it('retires a completed excerpt after settled overlay scratch cleanup fails', async () => {
-    const { maintenance } = await import('../../lib/maintenanceAdmission.js');
-    const id = 'excerpt-scratch-failure';
-    prime(id, { mode: 'composed', textCues: [{ id: 'cue', text: 'Test', startSec: 0, endSec: 2 }], style: {} });
-    removeCompositionScratch.mockRejectedValueOnce(new Error('Synthetic scratch removal failure'));
-    const { jobId, excerptId } = await startExcerptRender(id, { startSec: 0, endSec: 2 });
-    h.overlays.resolve([]);
-    await vi.waitFor(() => expect(h.procs).toHaveLength(1));
-    lastProc().emit('spawn');
-    lastProc().emit('close', 0, null);
-    await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
-    expect(terminalFrames(jobId)[0].type).toBe('complete');
-    expect(excerpt(id, excerptId).status).toBe('complete');
-    const update = maintenance.deferredUpdate.request();
-    try { expect(maintenance.deferredUpdate.acquire(update.id)).toBe(true); }
-    finally { maintenance.deferredUpdate.finish(update.id, false); }
-  });
-
-  it('aborts overlay capture without spawning and releases scratch and the excerpt slot', async () => {
-    const id = 'excerpt-capture';
-    prime(id, { mode: 'composed', textCues: [{ id: 'cue', text: 'Test', startSec: 0, endSec: 2 }], style: {} });
-    const { jobId, excerptId } = await startExcerptRender(id, { startSec: 0, endSec: 2 });
-    expect(h.procs).toHaveLength(0);
-    expect(cancelExcerptRender(jobId)).toBe(true);
-    await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
-    expect(cancelExcerptRender(jobId)).toEqual({ ok: false, code: 'ALREADY_TERMINAL' });
-    expect(excerpt(id, excerptId).status).toBe('canceled');
-    expect(removeCompositionScratch).toHaveBeenCalledExactlyOnceWith(jobId);
-    expect(h.procs).toHaveLength(0);
-    const again = await startExcerptRender(id, { startSec: 0, endSec: 2 });
-    expect(again.jobId).not.toBe(jobId);
-    cancelExcerptRender(again.jobId);
-    await vi.waitFor(() => expect(terminalFrames(again.jobId)).toHaveLength(1));
-  });
-});
-
-
-describe('excerpt typography parity (#10703)', () => {
-  it.each([['HUD counters', 'pop', 'Menlo'], [undefined, 'fade', 'Georgia']])('preserves treatment %s, song-time clipping and contact-sheet cues', async (graphicLanguage, template, font) => {
-    const id = `typography-${template}`;
-    prime(id, { mode: 'composed', style: { font: 'serif', graphicLanguage: 'HUD' }, textCues: [
-      { id: 'before', text: 'Before', startSec: 0, endSec: 1 },
-      { id: 'inside', text: 'Inside', startSec: 1.5, endSec: 2.5 },
-      { id: 'after', text: 'After', startSec: 3, endSec: 4 },
-    ] });
-    h.store.get(id).treatment = { brief: { graphicLanguage } };
-    const clips = [{ sceneId: 'card', layer: 'card', cardText: 'Count' }];
-    const sections = [{ sceneId: 'card', layer: 'card', startSec: 0, endSec: 4 }];
-    planMusicVideoRender.mockResolvedValueOnce({ ffmpeg: 'ffmpeg', audioPath: '/test/song.wav', clips, composed: true, audioDurationSec: 4, soundBed: null });
-    buildMusicVideoFfmpegArgs.mockReturnValueOnce({ args: [], totalDuration: 4, canonW: 64, canonH: 64, fps: 24, sections });
-    const { jobId } = await startExcerptRender(id, { startSec: 1, endSec: 3 });
-    const options = renderTypographyOverlays.mock.calls[0][0];
-    expect(options.cues).toEqual([
-      expect.objectContaining({ id: 'card-card', template, startSec: 1, endSec: 4 }),
-      expect.objectContaining({ id: 'inside', startSec: 1.5, endSec: 2.5 }),
-    ]);
-    expect(options).toMatchObject({ durationSec: 3, style: { font: 'serif', graphicLanguage } });
-    expect(buildTypographyDocument(options)).toContain(font);
-    h.overlays.resolve([]);
-    await vi.waitFor(() => expect(h.procs).toHaveLength(1));
-    lastProc().emit('spawn');
-    lastProc().emit('close', 0, null);
-    await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
-    expect(excerptBoundaryTimes).toHaveBeenCalledWith(sections, [
-      expect.objectContaining({ id: 'card-card', template, startSec: 0, endSec: 4 }),
-      expect.objectContaining({ id: 'inside', startSec: 1.5, endSec: 2.5 }),
-    ], 1, 3, { fps: 24 });
-    expect(encodeFileContactSheetAtTimes).toHaveBeenCalledWith(expect.any(String), expect.any(String), [0], { width: 64, height: 64, fps: 24 });
-  });
 });
 
 describe('excerpt range', () => {
@@ -321,28 +263,6 @@ describe('excerpt range', () => {
   });
 });
 
-
-describe('composed steady title excerpts', () => {
-  it.each([true, false])('draws a card exactly once with steady=%s', async (steady) => {
-    const id = `excerpt-steady-${steady}`;
-    prime(id, { mode: 'composed' });
-    Object.assign(h.store.get(id), { filmLook: { preset: 'vhs' }, titleCard: { enabled: true, title: 'Song', style: 'mtv', steady, startSec: 0, endSec: 4 } });
-    const { jobId } = await startExcerptRender(id, { startSec: 1, endSec: 2 });
-    if (steady) expect(renderTypographyOverlays).not.toHaveBeenCalled();
-    else {
-      expect(renderTypographyOverlays.mock.calls[0][0].cues).toEqual([expect.objectContaining({ titleCard: expect.objectContaining({ title: 'Song' }) })]);
-      h.overlays.resolve([]);
-      await vi.waitFor(() => expect(h.procs).toHaveLength(1));
-    }
-    lastProc().emit('close', 0, null);
-    await vi.waitFor(() => expect(look.calls).toHaveLength(1));
-    expect(look.calls[0]).toMatchObject({ offsetSec: 1, titleCardUntilSec: 4 });
-    expect(look.calls[0].titleCard?.title ?? null).toBe(steady ? 'Song' : null);
-    look.resolve(true);
-    await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
-    expect(terminalFrames(jobId)[0].type).toBe('complete');
-  });
-});
 
 describe('film look finishing pass on a footage excerpt', () => {
   const primeLook = (id) => h.store.set(id, { id, name: 'Test', scenes: [], excerpts: [], composition: null, filmLook: { preset: 'super8', grain: 0.5 } });
@@ -418,5 +338,128 @@ describe('excerpt setup failure after the rendering mark (#11777)', () => {
     expect(h.store.get(id).revisions[0].status).toBe('rendering');
     lastProc().emit('close', 1, null);
     await vi.waitFor(() => expect(terminalFrames(retry.jobId)).toHaveLength(1));
+  });
+});
+
+describe('composed excerpt from shot segments (#21616)', () => {
+  // Three one-second shots at 24 fps; the window [1.25, 1.75) lies inside shot b.
+  const shot = (sceneId, index) => ({ index, sceneId, layer: 'footage', startSec: index, endSec: index + 1, frames: 24, path: `/cache/${sceneId}.mp4` });
+  const primeComposed = (id, over = {}) => {
+    prime(id, { mode: 'composed' });
+    Object.assign(h.store.get(id), over);
+    seg.plan = {
+      ffmpeg: 'ffmpeg', fps: 24, width: 64, height: 64, totalDuration: 3, songSec: 3, outro: null, deferredTitleCard: null,
+      segments: [shot('a', 0), shot('b', 1), shot('c', 2)],
+      sections: ['a', 'b', 'c'].map((sceneId, index) => ({ sceneId, layer: 'footage', startSec: index, endSec: index + 1 })),
+      cues: [{ id: 'cue', startSec: 1.5, endSec: 2.5 }],
+    };
+  };
+  const shotsStarted = () => vi.waitFor(() => expect(seg.render).not.toBeNull());
+  beforeEach(() => { seg.render = null; });
+
+  it("renders the window's shots into the segment cache and cuts it from them, never through the single graph", async () => {
+    const { maintenance } = await import('../../lib/maintenanceAdmission.js');
+    const id = 'composed-excerpt';
+    // A video-wide look is drawn into each segment, so no whole-window look pass follows.
+    primeComposed(id, { filmLook: { preset: 'vhs' } });
+    const { jobId, excerptId } = await startExcerptRender(id, { startSec: 1.25, endSec: 1.75 });
+    const output = join('/test/videos', excerpt(id, excerptId).partialFilename);
+    expect(planShotSegments).toHaveBeenCalledWith(expect.objectContaining({ id }), { draft: true });
+    expect(excerpt(id, excerptId)).toMatchObject({ status: 'rendering', sections: [{ sceneId: 'b', layer: 'footage', startSec: 1.25, endSec: 1.75 }] });
+    await shotsStarted();
+    const plan = renderMissingSegments.mock.calls[0][0];
+    expect(renderMissingSegments.mock.calls[0][1].segments.map((s) => s.sceneId)).toEqual(['b']);
+    seg.render.resolve(0);
+    await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
+    expect(terminalFrames(jobId)[0].type).toBe('complete');
+    // Only shot b is stitched, with the song from its first frame (1s) under it.
+    expect(stitchSegments).toHaveBeenCalledExactlyOnceWith(plan, `${output}.stitched.mp4`, expect.objectContaining({ fromSec: 1, segments: [plan.segments[1]] }));
+    // Then trimmed to the window's frames, picture and audio together.
+    const cut = runFfmpegProcess.mock.calls[0][0].args;
+    expect(cut[cut.indexOf('-filter_complex') + 1]).toBe('[0:v]trim=start_frame=6:end_frame=18,setpts=PTS-STARTPTS[v];[0:a]atrim=start=0.25:end=0.75,asetpts=PTS-STARTPTS[a]');
+    expect(cut.at(-1)).toBe(output);
+    expect(buildMusicVideoFfmpegArgs).not.toHaveBeenCalled();
+    expect(planMusicVideoRender).not.toHaveBeenCalled();
+    expect(h.procs).toHaveLength(0);
+    expect(look.calls).toHaveLength(0);
+    expect(excerptBoundaryTimes).toHaveBeenCalledWith(plan.sections, plan.cues, 1.25, 1.75, { fps: 24 });
+    expect(encodeFileContactSheetAtTimes).toHaveBeenCalledWith(output, expect.any(String), [0], { width: 64, height: 64, fps: 24 });
+    expect(excerpt(id, excerptId)).toMatchObject({ status: 'complete', filename: excerpt(id, excerptId).filename, width: 64, height: 64, partialFilename: null });
+    // The settled job holds no maintenance admission.
+    const update = maintenance.deferredUpdate.request();
+    try { expect(maintenance.deferredUpdate.acquire(update.id)).toBe(true); }
+    finally { maintenance.deferredUpdate.finish(update.id, false); }
+  });
+
+  it('cancels mid-shot: the shot work is aborted, nothing is stitched, the output goes and the slot frees', async () => {
+    const id = 'composed-excerpt-cancel';
+    primeComposed(id);
+    const { jobId, excerptId } = await startExcerptRender(id, { startSec: 0.5, endSec: 2.5 });
+    const partialFilename = excerpt(id, excerptId).partialFilename;
+    await shotsStarted();
+    expect(renderMissingSegments.mock.calls[0][1].segments.map((s) => s.sceneId)).toEqual(['a', 'b', 'c']);
+    expect(cancelExcerptRender(jobId)).toBe(true);
+    expect(seg.render.signal.aborted).toBe(true);
+    await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
+    expect(terminalFrames(jobId)).toEqual([{ type: 'canceled', error: 'Render cancelled' }]);
+    expect(excerpt(id, excerptId)).toMatchObject({ status: 'canceled', filename: null, partialFilename: null, jobId: null, renderingOn: null, error: null });
+    expect(unlink.mock.calls).toEqual([[join('/test/videos', partialFilename)]]);
+    expect(stitchSegments).not.toHaveBeenCalled();
+    expect(cancelExcerptRender(jobId)).toEqual({ ok: false, code: 'ALREADY_TERMINAL' });
+    seg.render = null;
+    const again = await startExcerptRender(id, { startSec: 0.5, endSec: 2.5 });
+    await shotsStarted();
+    cancelExcerptRender(again.jobId);
+    await vi.waitFor(() => expect(terminalFrames(again.jobId)).toHaveLength(1));
+  });
+
+  it('honors a cancel that lands as the shots finish: nothing is stitched or published', async () => {
+    const id = 'composed-excerpt-cancel-race';
+    primeComposed(id);
+    const { jobId, excerptId } = await startExcerptRender(id, { startSec: 1, endSec: 2 });
+    await shotsStarted();
+    seg.render.resolve(0);
+    expect(cancelExcerptRender(jobId)).toBe(true);
+    await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
+    expect(excerpt(id, excerptId).status).toBe('canceled');
+    expect(stitchSegments).not.toHaveBeenCalled();
+  });
+
+  it('holds the stepped frames and draws the deferred title card over the window, on song time', async () => {
+    const id = 'composed-excerpt-finish';
+    primeComposed(id, { productionMedium: 'stepped' });
+    seg.plan.deferredTitleCard = { enabled: true, steady: true };
+    const { jobId, excerptId } = await startExcerptRender(id, { startSec: 1.25, endSec: 1.75 });
+    const output = join('/test/videos', excerpt(id, excerptId).partialFilename);
+    await shotsStarted();
+    seg.render.resolve(0);
+    await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
+    expect(terminalFrames(jobId)[0].type).toBe('complete');
+    // The file starts 1.25s into the song.
+    expect(applyFrameHold).toHaveBeenCalledWith(expect.objectContaining({ path: output, sections: seg.plan.sections, leadSec: -1.25 }));
+    expect(applyTitleCardFinish).toHaveBeenCalledWith(expect.objectContaining({ path: output, songSec: 3, window: { startFrame: 30, endFrame: 42 } }));
+    expect(applyFrameHold.mock.invocationCallOrder[0]).toBeLessThan(applyTitleCardFinish.mock.invocationCallOrder[0]);
+  });
+
+  it('settles a failed stitch as an error that names it, with the output removed', async () => {
+    const id = 'composed-excerpt-fail';
+    primeComposed(id);
+    stitchSegments.mockRejectedValueOnce(new Error('A shot segment went missing before stitching — render again'));
+    const { jobId, excerptId } = await startExcerptRender(id, { startSec: 1, endSec: 2 });
+    const partialFilename = excerpt(id, excerptId).partialFilename;
+    await shotsStarted();
+    seg.render.resolve(0);
+    await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
+    expect(terminalFrames(jobId)).toEqual([{ type: 'error', error: 'Composed excerpt failed: A shot segment went missing before stitching — render again' }]);
+    expect(excerpt(id, excerptId)).toMatchObject({ status: 'error', filename: null, partialFilename: null });
+    expect(unlink).toHaveBeenCalledWith(join('/test/videos', partialFilename));
+  });
+
+  it('refuses a range past the frame-rounded render before any record is made', async () => {
+    const id = 'composed-excerpt-range';
+    primeComposed(id);
+    await expect(startExcerptRender(id, { startSec: 1, endSec: 3.1 })).rejects.toMatchObject({ code: 'INVALID_EXCERPT_RANGE' });
+    expect(h.store.get(id).excerpts).toEqual([]);
+    expect(renderMissingSegments).not.toHaveBeenCalled();
   });
 });
