@@ -110,7 +110,7 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
   const [dismissed, setDismissed] = useState([]);
   const [expanded, setExpanded] = useState({});
   const navigate = useNavigate();
-  const { approvingTaskId, reconcileButton, approveTask: handleApproveTask, runReconcile: handleRunReconcile, unblockTask: handleUnblockTask } = useInsightActions({ onTaskUnblocked, onRefresh });
+  const { isApproving, reconcileButton, approveTask: handleApproveTask, runReconcile: handleRunReconcile, unblockTask: handleUnblockTask } = useInsightActions({ onTaskUnblocked, onRefresh });
 
   const handleDismiss = (type) => {
     setDismissed(prev => [...prev, type]);
@@ -165,7 +165,7 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
   const singleLeftoverApp = leftoverApps.length === 1 ? leftoverApps[0] : null;
   const expandsLeftoverApps = leftoverApps.length > 1;
   const expandsInPlace = hasBlockedTasks || expandsLeftoverApps;
-  const primaryButton = approvalTask && approvingTaskId === approvalTask.id
+  const primaryButton = approvalTask && isApproving(approvalTask.id)
     ? { label: 'Approving…', disabled: true }
     : singleLeftoverApp ? reconcileButton(singleLeftoverApp)
       : expandsLeftoverApps ? { label: isExpanded ? 'Collapse' : `View ${leftoverApps.length} Apps`, disabled: false }

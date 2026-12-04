@@ -22,7 +22,7 @@ function RecordRow({ children }) {
  */
 export default function DecisionsPanel({ insights, insightsFailed, onRetryInsights, onTaskUnblocked, onRefresh }) {
   const navigate = useNavigate();
-  const { approvingTaskId, reconcileButton, approveTask, runReconcile, unblockTask } = useInsightActions({ onTaskUnblocked, onRefresh });
+  const { isApproving, reconcileButton, approveTask, runReconcile, unblockTask } = useInsightActions({ onTaskUnblocked, onRefresh });
   const decisions = Array.isArray(insights) ? insights.filter(insight => !QUEUE_ECHO_TYPES.has(insight.type)) : null;
   const urgent = decisions?.some(insight => insight.priority === 'critical' || insight.priority === 'high');
 
@@ -88,11 +88,11 @@ export default function DecisionsPanel({ insights, insightsFailed, onRetryInsigh
                         <button
                           type="button"
                           onClick={() => approveTask(task)}
-                          disabled={approvingTaskId === task.id}
+                          disabled={isApproving(task.id)}
                           className={`${ROW_BUTTON} border-port-success/40 bg-port-success/15 text-port-success hover:bg-port-success/25`}
                         >
                           <Check size={12} aria-hidden="true" />
-                          {approvingTaskId === task.id ? 'Approving…' : 'Approve'}
+                          {isApproving(task.id) ? 'Approving…' : 'Approve'}
                         </button>
                       </RecordRow>
                     ))}

@@ -17,12 +17,14 @@ const HEALTH = {
 
 // An app is only healthy when every declared process is online and none is in
 // a crash loop; `overallStatus` alone reads "online" when any one process is.
-// A process PM2 is restarting is a failure, never an intentional stop. The app
-// list's `unknown` (PM2 unreadable when the list was read) yields to a live read.
+// A process PM2 is restarting is a failure, never an intentional stop. Only a
+// `degraded` app list read (its PM2 home was unreadable) is unknown, and a live
+// read settles it; the server's `unknown` for an all-errored app is still a
+// confirmed failure.
 const isRestarting = (proc) => Boolean(proc.restartEvidence) || proc.status === 'waiting restart';
 
-function appHealth(processes, overallStatus, { live = false } = {}) {
-  if (overallStatus === 'unknown' && !live) return 'unknown';
+function appHealth(processes, overallStatus, { live = false, degraded = false } = {}) {
+  if (degraded && !live) return 'unknown';
   if (!processes.length) return overallStatus === 'online' ? 'ok' : 'stopped';
   if (processes.some(proc => proc.status === 'errored' || proc.restartEvidence?.kind === 'errored')) return 'down';
   const online = processes.filter(proc => proc.status === 'online');
@@ -37,31 +39,43 @@ function appHealth(processes, overallStatus, { live = false } = {}) {
  * default PM2 home's pushed snapshot; an app on its own PM2 home shows the
  * status it had when the app list was read.
  */
+/** Processes by name, each with the start time its read-time uptime implies. */
+function withStartTimes(processes) {
+  const readAt = Date.now();
+  return new Map(processes.filter(proc => proc?.name).map(proc => [
+    proc.name,
+    Number.isFinite(proc.uptime) ? { ...proc, startedAt: readAt - proc.uptime } : proc,
+  ]));
+}
+
 export default function AppsPanel({ apps, appsStatus, onReadApps }) {
   // PM2 reports uptime as a duration at read time, and the snapshot push skips
   // uptime-only changes, so rows keep a start time and age it on this tick.
   useTimeTick(60_000);
   const snapshot = useProcessSnapshot();
+  // A read default-home snapshot is authoritative: a declared process it lacks
+  // is gone, not whatever the app list cached when it was read. Each source's
+  // uptimes are anchored to when that source was read, so a push from one
+  // never restarts the other's clock.
+  const live = useMemo(() => (Array.isArray(snapshot.data) ? withStartTimes(snapshot.data) : null), [snapshot.data]);
+  const cached = useMemo(() => new Map(apps.map(app => [app.id, withStartTimes(Object.entries(app.pm2Status || {}).map(([name, proc]) => ({ ...proc, name })))])), [apps]);
   const rows = useMemo(() => {
-    // A read default-home snapshot is authoritative: a declared process it
-    // lacks is gone, not whatever the app list cached when it was read.
-    const live = Array.isArray(snapshot.data) ? new Map(snapshot.data.map(proc => [proc.name, proc])) : null;
     return apps
       .filter(app => !app.archived && app.overallStatus && app.overallStatus !== 'n/a')
       .map(app => {
         const names = app.pm2ProcessNames || [];
         const fromLive = Boolean(live) && !app.pm2Home;
-        const processes = names.map(name => (fromLive ? live.get(name) : app.pm2Status?.[name]) || { name, status: 'not_found' });
-        const health = appHealth(processes, app.overallStatus, { live: fromLive });
+        const source = fromLive ? live : cached.get(app.id);
+        const processes = names.map(name => source?.get(name) || { name, status: 'not_found' });
+        const health = appHealth(processes, app.overallStatus, { live: fromLive, degraded: Boolean(app.degraded) });
         const cpu = processes.reduce((sum, proc) => sum + (Number(proc.cpu) || 0), 0);
         const memory = processes.reduce((sum, proc) => sum + (Number(proc.memory) || 0), 0);
-        const readAt = Date.now();
-        const startedAt = processes.map(proc => proc.uptime).filter(Number.isFinite).map(uptime => readAt - uptime);
+        const startedAt = processes.map(proc => proc.startedAt).filter(Number.isFinite);
         const restarts = processes.reduce((sum, proc) => sum + (Number(proc.restarts) || 0), 0);
         return { app, health, cpu, memory, startedAt: startedAt.length ? Math.max(...startedAt) : null, restarts, running: processes.some(proc => proc.status === 'online') };
       })
       .sort((a, b) => HEALTH[a.health].rank - HEALTH[b.health].rank || a.app.name.localeCompare(b.app.name));
-  }, [apps, snapshot.data]);
+  }, [apps, live, cached]);
   // A stopped app is usually one the operator is not running today, not a
   // fault: it gets a count, and the rows stay for what is up or in trouble.
   const shown = rows.filter(row => row.health !== 'stopped');
