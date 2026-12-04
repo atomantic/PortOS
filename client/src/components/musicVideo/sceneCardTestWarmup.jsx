@@ -8,7 +8,7 @@ import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import SceneCard from './SceneCard.jsx';
 
 export async function warmSceneCard() {
-  render(<SceneCard scene={{ sceneId: 'warm', startSec: 0, endSec: 4, takes: [], videoHistoryId: 'warm-clip' }} position={{ index: 0 }} expanded actions={{ onEditLocal: () => {}, onSave: () => {} }}/>);
+  render(<SceneCard scene={{ sceneId: 'warm', startSec: 0, endSec: 4, takes: [], videoHistoryId: 'warm-clip' }} position={{ index: 0 }} actions={{ onEditLocal: () => {}, onSave: () => {} }}/>);
   await waitFor(() => expect(screen.queryByText('Loading shot settings…')).toBeNull(), { timeout: 20000 });
   cleanup();
 }

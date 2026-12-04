@@ -97,7 +97,7 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
                     { kind: 'video', assetId: 'alternate', takeId: 'alternate-take' },
                   ] } : { takes: [] }) });
                 const card = h('main', { style: { width: width + 'px', maxWidth: '100%', padding: params.has('drawer') ? '0' : '8px', boxSizing: 'border-box' } },
-                  h(SceneCard, { scene, project: params.has('refine') || params.has('compare') ? { id: 'test-project', scenes: [scene] } : undefined, position: { index: 0 }, expanded: true, media: { videoModels: models },
+                  h(SceneCard, { scene, project: params.has('refine') || params.has('compare') ? { id: 'test-project', scenes: [scene] } : undefined, position: { index: 0 }, media: { videoModels: models },
                     ...(params.has('compare') ? { composition: { songAudioUrl: '/data/music/fixture.wav', aspect: '1:1' } } : {}),
                     actions: {
                       onSelectTake: (target, take) => (window.takeSelections ||= []).push([target.videoHistoryId, take.takeId]),
