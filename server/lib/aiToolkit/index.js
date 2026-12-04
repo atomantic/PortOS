@@ -136,10 +136,7 @@ export function createAIToolkit(config) {
       statusFile,
       defaultFallbackPriority,
       prerequisitesMet,
-      getFallbackChain,
-      onStatusChange: (eventData) => {
-        emit?.('provider:status:changed', eventData);
-      }
+      getFallbackChain
     });
 
     providerStatusService.init().catch(err => {
