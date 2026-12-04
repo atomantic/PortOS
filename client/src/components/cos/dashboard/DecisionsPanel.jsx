@@ -1,5 +1,6 @@
 import { useNavigate } from '../../../lib/router/index.js';
 import { AlertCircle, Check, ChevronRight, GitBranch, Play, Scale, Unlock } from '../../icons';
+import ListLoadError from '../../ui/ListLoadError';
 import ProvenanceChip from '../../ui/ProvenanceChip';
 import { INSIGHT_ICONS, INSIGHT_PRIORITY_STYLES, insightProvenance, formatBranchSummary } from '../ActionableInsightsBanner';
 import useInsightActions from '../useInsightActions';
@@ -19,7 +20,7 @@ function RecordRow({ children }) {
  * tab's banner shows only the top one. Approvals, unblocks and per-app
  * reconciles act in place; other insights open the surface that resolves them.
  */
-export default function DecisionsPanel({ insights, onTaskUnblocked, onRefresh }) {
+export default function DecisionsPanel({ insights, insightsFailed, onRetryInsights, onTaskUnblocked, onRefresh }) {
   const navigate = useNavigate();
   const { approvingTaskId, reconcileButton, approveTask, runReconcile, unblockTask } = useInsightActions({ onTaskUnblocked, onRefresh });
   const decisions = Array.isArray(insights) ? insights.filter(insight => !QUEUE_ECHO_TYPES.has(insight.type)) : null;
@@ -36,7 +37,9 @@ export default function DecisionsPanel({ insights, onTaskUnblocked, onRefresh })
       tone={urgent ? 'warning' : 'accent'}
       bodyClassName="p-2"
     >
-      {decisions === null && <PanelEmpty>Checking what needs you…</PanelEmpty>}
+      {decisions === null && (insightsFailed
+        ? <ListLoadError what="decisions" onRetry={onRetryInsights} className="m-1" />
+        : <PanelEmpty>Checking what needs you…</PanelEmpty>)}
       {decisions?.length === 0 && <PanelEmpty>Nothing is waiting on you.</PanelEmpty>}
       {decisions?.length > 0 && (
         <ul className="flex flex-col gap-2">

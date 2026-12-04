@@ -38,21 +38,21 @@ export default function AppsPanel({ apps, appsStatus, onReadApps }) {
   useTimeTick(60_000);
   const snapshot = useProcessSnapshot();
   const rows = useMemo(() => {
-    const live = new Map((snapshot.data || []).map(proc => [proc.name, proc]));
+    // A read default-home snapshot is authoritative: a declared process it
+    // lacks is gone, not whatever the app list cached when it was read.
+    const live = Array.isArray(snapshot.data) ? new Map(snapshot.data.map(proc => [proc.name, proc])) : null;
     return apps
       .filter(app => !app.archived && app.overallStatus && app.overallStatus !== 'n/a')
       .map(app => {
         const names = app.pm2ProcessNames || [];
-        const processes = names
-          .map(name => (!app.pm2Home && live.get(name)) || app.pm2Status?.[name])
-          .filter(proc => proc && proc.status !== 'not_found');
+        const processes = names.map(name => (live && !app.pm2Home ? live.get(name) : app.pm2Status?.[name]) || { name, status: 'not_found' });
         const health = appHealth(processes, app.overallStatus);
         const cpu = processes.reduce((sum, proc) => sum + (Number(proc.cpu) || 0), 0);
         const memory = processes.reduce((sum, proc) => sum + (Number(proc.memory) || 0), 0);
         const readAt = Date.now();
         const startedAt = processes.map(proc => proc.uptime).filter(Number.isFinite).map(uptime => readAt - uptime);
         const restarts = processes.reduce((sum, proc) => sum + (Number(proc.restarts) || 0), 0);
-        return { app, health, cpu, memory, startedAt: startedAt.length ? Math.max(...startedAt) : null, restarts, running: processes.length > 0 };
+        return { app, health, cpu, memory, startedAt: startedAt.length ? Math.max(...startedAt) : null, restarts, running: processes.some(proc => proc.status === 'online') };
       })
       .sort((a, b) => HEALTH[a.health].rank - HEALTH[b.health].rank || a.app.name.localeCompare(b.app.name));
   }, [apps, snapshot.data]);
@@ -62,7 +62,7 @@ export default function AppsPanel({ apps, appsStatus, onReadApps }) {
   const stopped = rows.length - shown.length;
   const healthy = rows.filter(row => row.health === 'ok').length;
   // Anything shown that is not healthy is worth a look, an unreadable status included.
-  const troubled = shown.some(row => row.health !== 'ok');
+  const troubled = shown.some(row => row.health !== 'ok') || Boolean(snapshot.error);
   const meta = rows.length ? [`${healthy} up`, troubled && `${shown.length - healthy} need a look`, stopped && `${stopped} stopped`].filter(Boolean).join(' · ') : undefined;
 
   return (
@@ -77,6 +77,9 @@ export default function AppsPanel({ apps, appsStatus, onReadApps }) {
       toLabel="Apps"
     >
       {appsStatus === 'error' && <ListLoadError what="apps" onRetry={onReadApps} className="m-2" />}
+      {snapshot.error && appsStatus === 'ready' && (
+        <ListLoadError what="live PM2 status" error={snapshot.error} onRetry={snapshot.refetch} className="m-2" />
+      )}
       {appsStatus === 'loading' && <PanelEmpty>Loading apps…</PanelEmpty>}
       {appsStatus !== 'loading' && appsStatus !== 'error' && rows.length === 0 && <PanelEmpty>No PM2-managed apps.</PanelEmpty>}
       {shown.length > 0 && (

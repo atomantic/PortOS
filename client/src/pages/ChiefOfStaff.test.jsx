@@ -823,3 +823,20 @@ describe('ChiefOfStaff tab switches', () => {
     expect(screen.getAllByText('40%').length).toBeGreaterThan(0);
   });
 });
+
+describe('ChiefOfStaff dashboard decisions', () => {
+  it('reports a failed insights read as a failure and recovers on retry', async () => {
+    api.getCosActionableInsights
+      .mockRejectedValueOnce(new Error('insights offline'))
+      .mockResolvedValue({ insights: [{ type: 'briefing', priority: 'low', icon: 'FileText', title: 'Briefing is ready', action: { label: 'Read', route: '/cos/briefing' } }] });
+    await renderSettledAt('dashboard');
+    const decisions = await screen.findByRole('region', { name: /^Decisions/ });
+    const alert = await within(decisions).findByRole('alert');
+    expect(alert).toHaveTextContent('Could not load decisions');
+    expect(within(decisions).queryByText('Checking what needs you…')).not.toBeInTheDocument();
+
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await within(decisions).findByText('Briefing is ready')).toBeInTheDocument();
+    expect(within(decisions).queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
