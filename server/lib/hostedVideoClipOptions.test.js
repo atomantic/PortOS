@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  FAL_VIDEO_MODELS, coerceFalVideoSeconds, falVideoLengths, falVideoResolutions, resolveFalVideoResolution,
+  FAL_VIDEO_MODELS, buildFalVideoRequest, falFoldedPrompt, coerceFalVideoSeconds, falVideoLengths, falVideoResolutions, resolveFalVideoResolution,
 } from './falVideoModels.js';
 import {
   RUNWAY_VIDEO_MODELS, coerceRunwayVideoSeconds, resolveRunwayVideoResolution, runwayVideoLengths, runwayVideoResolutions,
@@ -82,4 +82,28 @@ it('distinguishes uncatalogued endpoints from catalogued source-audio models', (
   const options = hostedVideoClipOptions('fal', model.id);
   expect(options.lengths).toEqual([]);
   expect(options.coerceSeconds(10)).toBeNull();
+});
+
+it('reports the prompt cap a catalog publishes, and null where there is none', () => {
+  const falCapped = FAL_VIDEO_MODELS.find((row) => row.promptMaxChars);
+  expect(hostedVideoClipOptions('fal', falCapped.id).promptMaxChars).toBe(falCapped.promptMaxChars);
+  const runwayCapped = RUNWAY_VIDEO_MODELS.find((row) => row.promptMaxChars);
+  expect(hostedVideoClipOptions('runway', runwayCapped.id).promptMaxChars).toBe(runwayCapped.promptMaxChars);
+  const higgsCapped = HIGGSFIELD_VIDEO_MODELS.find((row) => row.promptMax);
+  expect(hostedVideoClipOptions('higgsfield', higgsCapped.id).promptMaxChars).toBe(higgsCapped.promptMax);
+  const higgsUncapped = HIGGSFIELD_VIDEO_MODELS.find((row) => !row.promptMax);
+  expect(hostedVideoClipOptions('higgsfield', higgsUncapped.id).promptMaxChars).toBeNull();
+  expect(hostedVideoClipOptions('google', GOOGLE_VIDEO_MODELS[0].id).promptMaxChars).toBeNull();
+});
+
+it('accepts a folded fal prompt at exactly the cap and refuses one character more', () => {
+  const model = FAL_VIDEO_MODELS.find((row) => row.promptMaxChars && row.negativePrompt === 'fold' && row.kind !== 'v2v' && row.prompt !== 'none');
+  const avoid = 'blur';
+  const clause = `\nAvoid: ${avoid}`;
+  const text = 'x'.repeat(model.promptMaxChars - clause.length);
+  expect(falFoldedPrompt(model, text, avoid).length).toBe(model.promptMaxChars);
+  const base = { modelId: model.id, negativePrompt: avoid };
+  const build = (prompt) => buildFalVideoRequest({ ...base, prompt, ...(model.image?.required ? { imageUrl: 'https://example.com/a.png' } : {}) });
+  expect(build(text).body.prompt.length).toBe(model.promptMaxChars);
+  expect(() => build(`${text}x`)).toThrow(/Avoid:/);
 });
