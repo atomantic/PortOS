@@ -343,7 +343,8 @@ async function renderAdmittedMusicVideo(projectId, options, permit, variant = nu
 // caller's logBootstrapFailure rather than reporting zero recovered.
 // Post-encode passes write `<partial>.look.mp4`, `.outro*.mp4`, `.hold.mp4`,
 // `.segments.txt`, ... beside the partial; an interrupted pass leaves them behind.
-async function sweepPartialSiblings(partial) {
+// A draft excerpt's passes name theirs the same way.
+export async function sweepPartialSiblings(partial) {
   const names = await readdir(PATHS.videos).catch(() => []);
   await Promise.all(names.filter((name) => name.startsWith(`${partial}.`))
     .map((name) => unlink(join(PATHS.videos, name)).catch(() => {})));

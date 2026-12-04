@@ -45,4 +45,19 @@ describe('steppedHoldPlan', () => {
       { startFrame: 144, endFrame: 168, held: false },
     ]);
   });
+
+  // Uniquely catches a draft excerpt restarting the pairing at its own first frame.
+  it("keeps the song's pairing in a file that starts inside a held run", () => {
+    // 31 frames in: the first frame pairs with song frame 30, before the file.
+    expect(steppedHoldPlan(sections, { fps: 24, leadSec: -31 / 24, totalFrames: 24 }).parts).toEqual([
+      { startFrame: 0, endFrame: 1, held: false },
+      { startFrame: 1, endFrame: 24, held: true },
+    ]);
+    expect(steppedHoldPlan(sections, { fps: 24, leadSec: -30 / 24, totalFrames: 24 }).parts).toEqual([{ startFrame: 0, endFrame: 24, held: true }]);
+    // A performance run that began before the file is copied as before.
+    expect(steppedHoldPlan(sections, { performanceSceneIds: ['perf'], fps: 24, leadSec: -49 / 24, totalFrames: 48 }).parts).toEqual([
+      { startFrame: 0, endFrame: 23, held: false },
+      { startFrame: 23, endFrame: 48, held: true },
+    ]);
+  });
 });

@@ -435,8 +435,14 @@ describe('composed excerpt from shot segments (#21616)', () => {
     seg.render.resolve(0);
     await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
     expect(terminalFrames(jobId)[0].type).toBe('complete');
-    // The file starts 1.25s into the song.
-    expect(applyFrameHold).toHaveBeenCalledWith(expect.objectContaining({ path: output, sections: seg.plan.sections, leadSec: -1.25 }));
+    // The hold runs over the window and the frame before it (song frame 29), on
+    // the song's clock, so the first frame pairs as in the final; that frame is cut off after.
+    const cuts = runFfmpegProcess.mock.calls.map(([{ args }]) => ({ from: args[args.indexOf('-i') + 1], graph: args[args.indexOf('-filter_complex') + 1], to: args.at(-1) }));
+    expect(cuts).toEqual([
+      { from: `${output}.stitched.mp4`, graph: expect.stringContaining('trim=start_frame=5:end_frame=18'), to: `${output}.lead.mp4` },
+      { from: `${output}.lead.mp4`, graph: expect.stringContaining('trim=start_frame=1:end_frame=13'), to: output },
+    ]);
+    expect(applyFrameHold).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ path: `${output}.lead.mp4`, sections: seg.plan.sections, leadSec: -29 / 24 }));
     expect(applyTitleCardFinish).toHaveBeenCalledWith(expect.objectContaining({ path: output, songSec: 3, window: { startFrame: 30, endFrame: 42 } }));
     expect(applyFrameHold.mock.invocationCallOrder[0]).toBeLessThan(applyTitleCardFinish.mock.invocationCallOrder[0]);
   });
@@ -453,6 +459,19 @@ describe('composed excerpt from shot segments (#21616)', () => {
     expect(terminalFrames(jobId)).toEqual([{ type: 'error', error: 'Composed excerpt failed: A shot segment went missing before stitching — render again' }]);
     expect(excerpt(id, excerptId)).toMatchObject({ status: 'error', filename: null, partialFilename: null });
     expect(unlink).toHaveBeenCalledWith(join('/test/videos', partialFilename));
+  });
+
+  it('records only the shots whose frames the draft holds', async () => {
+    const id = 'composed-excerpt-sections';
+    primeComposed(id);
+    // 0.99s rounds to song frame 24, shot b's first: shot a has no frame in the draft.
+    const { jobId, excerptId } = await startExcerptRender(id, { startSec: 0.99, endSec: 2.5 });
+    expect(excerpt(id, excerptId).sections.map((section) => section.sceneId)).toEqual(['b', 'c']);
+    expect(excerpt(id, excerptId).sections[0]).toMatchObject({ startSec: 1, endSec: 2 });
+    await shotsStarted();
+    expect(renderMissingSegments.mock.calls[0][1].segments.map((s) => s.sceneId)).toEqual(['b', 'c']);
+    cancelExcerptRender(jobId);
+    await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
   });
 
   it('refuses a range past the frame-rounded render before any record is made', async () => {

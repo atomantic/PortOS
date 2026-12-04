@@ -32,6 +32,7 @@ vi.mock('./filmLookFinish.js', () => ({ applyFilmLookFinish: vi.fn(async () => t
 const { planShotSegments, renderMissingSegments, stitchSegments } = await import('./shotSegments.js');
 const { cutSegmentWindow, segmentWindow } = await import('./segmentWindow.js');
 const { applyFilmLookFinish } = await import('./filmLookFinish.js');
+const { applyFrameHold } = await import('./frameHold.js');
 
 afterAll(cleanupTempDataRoots);
 
@@ -43,6 +44,10 @@ const level = (path, start, duration) => {
   const report = spawnSync('ffmpeg', ['-hide_banner', '-ss', String(start), '-t', String(duration), '-i', path, '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' });
   return Number(/mean_volume: (-?[0-9.]+) dB/.exec(report.stderr)?.[1] ?? -200);
 };
+
+// Each frame's mean luma, in order.
+const lumas = (path) => execFileSync('ffprobe', ['-v', 'error', '-f', 'lavfi', '-i', `movie=${path},signalstats`,
+  '-show_entries', 'frame_tags=lavfi.signalstats.YAVG', '-of', 'csv=p=0']).toString().trim().split(/\r?\n/).map(Number);
 
 const footage = (sceneId, path) => ({
   sceneId, videoPath: path, width: 320, height: 180, fps: 24, duration: 1, sourceSec: 2, inSec: 0, outSec: 1, loop: false, frameFit: 'fill',
@@ -69,6 +74,8 @@ beforeAll(() => {
   fixture.audioPath = join(media, 'song.wav');
   run(['-f', 'lavfi', '-i', 'aevalsrc=if(gte(t\\,1.5)\\,0.5*sin(2*PI*440*t)\\,0):s=48000:d=3', '-y', fixture.audioPath]);
   fixture.clips = ['a', 'b', 'c'].map((name) => footage(name, join(media, `${name}.mp4`)));
+  // Every frame a different grey, so a frame shown one too early or late is measurable.
+  run(['-f', 'lavfi', '-i', "color=c=gray:s=320x180:r=24,format=yuv420p,geq=lum='16+mod(N*9\\,200)':cb=128:cr=128", '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', join(media, 'ramp.mp4')]);
 });
 
 describe('segmentWindow', () => {
@@ -121,6 +128,30 @@ describe.skipIf(!hasFfmpeg)('cutSegmentWindow', () => {
     const report = spawnSync('ffmpeg', ['-hide_banner', '-i', out, '-i', whole, '-lavfi', lavfi, '-f', 'null', '-'], { encoding: 'utf8' });
     const average = /average:([0-9.inf]+)/.exec(`${report.stderr}`)?.[1];
     expect(average === 'inf' || Number(average) > 35).toBe(true);
+  }, 60000);
+
+  it("pairs a stepped window's frames as the final does when it starts on the second frame of a pair", async () => {
+    const saved = fixture.clips;
+    fixture.clips = [footage('a', join(ROOT(), 'fixture', 'ramp.mp4')), saved[1], saved[2]];
+    try {
+      const stepped = { ...project('mv-window-stepped-test'), productionMedium: 'stepped' };
+      const plan = await planShotSegments(stepped);
+      const out = join(ROOT(), 'stepped-excerpt.mp4');
+      // Song frames 7..16: frame 7 shows frame 6 in the final, which is before the window.
+      await cutSegmentWindow(plan, out, { startSec: 7 / 24, endSec: 17 / 24, jobId: 'job-stepped' });
+      expect(probe(out, 'stream=nb_read_frames')).toContain('10');
+      await renderMissingSegments(plan, { concurrency: 2 });
+      const whole = join(ROOT(), 'stepped-final.mp4');
+      await stitchSegments(plan, whole);
+      await applyFrameHold({ path: whole, sections: plan.sections, leadSec: 0, ffmpeg: 'ffmpeg', performanceSceneIds: [] });
+      const final = lumas(whole).slice(7, 17);
+      // Held: the final shows each source frame twice, starting from song frame 6.
+      expect(final[0]).toBeLessThan(final[1] - 4);
+      expect(Math.abs(final[1] - final[2])).toBeLessThan(2);
+      lumas(out).forEach((luma, i) => expect(Math.abs(luma - final[i])).toBeLessThan(2));
+    } finally {
+      fixture.clips = saved;
+    }
   }, 60000);
 
   it('leaves no partial segment in the cache when cancelled mid-shot', async () => {

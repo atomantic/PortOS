@@ -43,7 +43,7 @@ import { filterGraphViaFile } from '../../lib/ffmpegFilterGraph.js';
 import { encodeFileContactSheetAtTimes } from '../htmlComposition/encode.js';
 import { getProject, listProjects, mutateProjectRecord } from './projects.js';
 import { requireProject } from './requireProject.js';
-import { planMusicVideoRender, buildMusicVideoFfmpegArgs, excerptBoundaryTimes, isLocalRenderMark, resolveMasterAudioPath } from './render.js';
+import { planMusicVideoRender, buildMusicVideoFfmpegArgs, excerptBoundaryTimes, isLocalRenderMark, resolveMasterAudioPath, sweepPartialSiblings } from './render.js';
 import { SOCIAL_VIDEO_ARGS } from './socialCuts.js';
 import { writeCodeProofSheet } from './codeRender.js';
 import { SEEKED_RENDERERS, resolveSeekedInputs, seekedRendererFor } from './seekedRenderers.js';
@@ -290,7 +290,8 @@ async function launchComposedExcerpt({ projectId, stored, project, startSec, end
   await ensureDir(PATHS.videoThumbnails);
   const filename = excerptFilename(projectId);
   const outputPath = join(PATHS.videos, filename);
-  const sections = windowSections(plan.sections, startSec, endClamped);
+  // The file holds the window's frames: a shot with none of them is not in the draft.
+  const sections = windowSections(plan.sections, touched.startFrame / plan.fps, touched.endFrame / plan.fps);
   const excerptId = await markExcerptRendering({ projectId, performanceProject: stored, project, startSec, endSec: endClamped, sections, filename, revisionId, pilotEvidence, verifyCurrent });
   const job = startExcerptJob({ projectId, excerptId, totalDuration: endClamped - startSec, handOff });
   const { id: jobId } = job;
@@ -588,6 +589,8 @@ export async function recoverStuckMusicVideoExcerpts() {
     for (const { partialFilename } of outcome.demoted) {
       if (typeof partialFilename !== 'string' || !partialFilename) continue;
       await unlinkUnder(PATHS.videos, partialFilename);
+      // A composed draft's stitch, lead and finishing passes write beside it.
+      await sweepPartialSiblings(partialFilename);
       await unlinkUnder(PATHS.videoThumbnails, sheetFilenameFor(partialFilename));
     }
   }
