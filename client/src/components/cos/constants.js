@@ -440,7 +440,7 @@ export const BRANCHES_PER_AGENT_OPTIONS = [1, 2, 3, 4, 5, 6].map((value) => ({
 }));
 
 // error-log-triage run caps (taskMetadata integers). Values and defaults mirror
-// ERROR_LOG_TRIAGE_LIMITS in server/lib/cos/cosValidation.js; the server drops a
+// ERROR_LOG_TRIAGE_LIMITS in server/lib/cos/cosTaskMetadata.js; the server drops a
 // value outside them.
 export const LOG_TRIAGE_TASK_TYPES = new Set(['error-log-triage']);
 export const LOG_TRIAGE_CAPS = [

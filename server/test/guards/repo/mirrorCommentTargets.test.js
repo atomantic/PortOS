@@ -10,6 +10,15 @@ const IN_RE = new RegExp(`mirror(?:s|ed|ing)?\\s+\`?([A-Za-z_$][\\w$]*)\`?\\s+in
 const HASH_RE = new RegExp(`${PATH}#([A-Za-z_$][\\w$]*)`, 'g');
 const isTest = (f) => /(^|\/)(test|tests|__tests__)\/|\.(test|spec)\.[jt]sx?$/.test(f);
 
+// A declaration, export specifier or object/class member, not a bare mention.
+const definesSymbol = (source, id) => {
+  const e = id.replace(/\$/g, '\\$');
+  return new RegExp(
+    `(?:\\b(?:function\\*?|const|let|var|class)\\s+${e}(?![\\w$]))|(?:export\\s*\\{[^}]*(?<![\\w$])${e}(?![\\w$])[^}]*\\})|(?:^\\s*(?:async\\s+|static\\s+|get\\s+|set\\s+)*${e}\\s*(?:\\(|[:=]))`,
+    'm',
+  ).test(source);
+};
+
 describe('mirror comment targets', () => {
   it('every "mirrors X in <path>" pointer names a tracked file that defines X', () => {
     const files = trackedFiles(REPO_ROOT, [':(glob)**/*.js', ':(glob)**/*.jsx']).filter((f) => !isTest(f));
@@ -21,23 +30,33 @@ describe('mirror comment targets', () => {
     const resolvePath = (p) => {
       if (unverifiable(p)) return null;
       if (all.has(p)) return [p];
+      if (p.startsWith('.')) return null; // relative to the commenting file; not resolved here
       const hits = [...all].filter((f) => f.endsWith(`/${p}`));
       return hits.length > 1 ? null : hits;
     };
     const problems = [];
     for (const file of files) {
-      const lines = readText(join(REPO_ROOT, file)).split('\n');
-      lines.forEach((line, i) => {
-        if (!/^\s*(\/\/|\/?\*)/.test(line) && !/\/\/|\/\*/.test(line)) return;
+      // Comment text only (a `//` tail or a block-comment line), with
+      // consecutive comment lines joined so a wrapped pointer still matches.
+      const chunks = [];
+      let prev = -2;
+      readText(join(REPO_ROOT, file)).split('\n').forEach((raw, i) => {
+        const m = raw.match(/^\s*(?:\/\*+|\*\/?|\/\/+)\s?(.*)$/) || raw.match(/\s\/\/+\s?(.*)$/) || raw.match(/\/\*+\s?(.*?)(?:\*\/)?\s*$/);
+        if (!m) return;
+        if (prev === i - 1 && chunks.length) chunks[chunks.length - 1].text += ` ${m[1].trim()}`;
+        else chunks.push({ line: i + 1, text: m[1].trim() });
+        prev = i;
+      });
+      chunks.forEach(({ line: lineNo, text: line }) => {
         const refs = [];
         for (const m of line.matchAll(IN_RE)) refs.push([m[1], m[2]]);
         for (const m of line.matchAll(HASH_RE)) refs.push([m[2], m[1]]);
         for (const [id, path] of refs) {
           const targets = resolvePath(path);
           if (targets === null) continue;
-          if (!targets.length) problems.push(`${file}:${i + 1} ${path} resolves to no tracked file`);
-          else if (!targets.some((t) => new RegExp(`(?<![\\w$])${id.replace(/\$/g, '\\$')}(?![\\w$])`).test(readText(join(REPO_ROOT, t))))) {
-            problems.push(`${file}:${i + 1} ${path} does not define ${id}`);
+          if (!targets.length) problems.push(`${file}:${lineNo} ${path} resolves to no tracked file`);
+          else if (!targets.some((t) => definesSymbol(readText(join(REPO_ROOT, t)), id))) {
+            problems.push(`${file}:${lineNo} ${path} does not define ${id}`);
           }
         }
       });

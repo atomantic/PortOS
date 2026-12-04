@@ -3,7 +3,7 @@
 import { HHMM_STRICT_RE } from './timezone.js';
 
 
-// Shape constraints shared with routes/dashboardLayouts.js#layoutSchema.
+// Shape constraints shared with lib/dashboardLayoutsValidation.js#layoutSchema.
 // Exported so routes build their Zod schema from the same source; edits
 // here automatically flow to the API boundary.
 export const ID_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;

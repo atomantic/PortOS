@@ -9,7 +9,7 @@
  * Extracted so the service keeps only seed data + CRUD while the validation vocabulary lives with the
  * other *Validation lib modules.
  *
- * The bounds are shared with routes/rounds.js#roundInputSchema (via the
+ * The bounds are shared with lib/roundsRouteValidation.js#roundInputSchema (via the
  * service's re-exports) — sanitize-on-read and validate-at-the-boundary agree
  * by construction. The rhythm-shape and layer id vocabularies mirror
  * client/src/lib/songCraft.js; unknown ids are accepted (free-text fallback)
@@ -27,7 +27,7 @@ import { TEMPO_MIN, TEMPO_MAX, PARTNERS_MAX, SCORE_PARTS_MAX } from './roundsBou
 // Tempo and part-count bounds live in roundsBounds.js (a browser-safe leaf); re-exported here for the service and routes.
 export { TEMPO_MIN, TEMPO_MAX, PARTNERS_MAX, SCORE_PARTS_MAX };
 
-// --- Shape bounds (shared with routes/rounds.js#roundInputSchema) -------------
+// --- Shape bounds (shared with lib/roundsRouteValidation.js#roundInputSchema) -------------
 export const TITLE_MAX_LENGTH = 200;
 export const ARTIST_MAX_LENGTH = 200;
 export const KEY_MAX_LENGTH = 24;

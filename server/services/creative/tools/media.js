@@ -206,7 +206,7 @@ async function configureMusicJob(params, ctx, project) {
  * overriding whatever `mode` the planner LLM authored.
  *
  * Backend dispatch in the media job queue is purely `job.params.mode`-driven
- * (`mediaJobQueue/index.js#getGenModuleForJob`). The planner writes these params
+ * (`mediaJobQueue/execution.js#getGenModuleForJob`). The planner writes these params
  * freehand and — before #3135 — never set `mode` at all, so every plan-driven
  * render silently landed on local diffusion regardless of the user's intent. A
  * creative commission can now pin the backend per commission
