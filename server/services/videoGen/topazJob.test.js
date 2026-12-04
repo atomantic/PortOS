@@ -416,6 +416,138 @@ describe('Topaz job boundary', () => {
     });
   });
 
+  describe('poll deadlines and abort-aware wait', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllEnvs();
+    });
+
+    it('exits stalled processing at the default 30-minute deadline, persists uncertain state, and releases the worker', async () => {
+      const { params } = await queued();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const { promise: polled, resolve: onPolled } = Promise.withResolvers();
+      const base = fetch;
+      vi.stubGlobal('fetch', vi.fn(async (url, opts = {}) => {
+        if (!String(url).endsWith('/status')) return base(url, opts);
+        onPolled();
+        return response({ status: 'processing', progress: 42 });
+      }));
+      const failed = vi.fn();
+      videoGenEvents.once('failed', failed);
+      const running = runVideoUpscale(params);
+      await polled;
+      await vi.advanceTimersByTimeAsync(30 * 60 * 1000 - 1000);
+      expect(failed).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(running).resolves.toBeNull();
+      expect(failed).toHaveBeenCalledExactlyOnceWith({
+        generationId: jobId, error: 'Topaz processing timed out after 1800s.', remoteCancellationConfirmed: false,
+      });
+      expect(state.result).toMatchObject({ topazUncertain: true, topazRequestId: requestId });
+      expect(cancel(jobId)).toBe(false);
+      state.related = [{ ...state.job, result: state.result }];
+      expect(() => assertNoPendingTopaz(sourceId)).toThrow(/uncertain outcome/);
+      await expect(stat(topazPreparedPath(params.preparedId))).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
+    it('honors TOPAZ_RENDER_TIMEOUT_MS override and clamps the final poll sleep to the exact deadline', async () => {
+      vi.stubEnv('TOPAZ_RENDER_TIMEOUT_MS', '12000');
+      const { params } = await queued();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const { promise: polled, resolve: onPolled } = Promise.withResolvers();
+      const base = fetch;
+      vi.stubGlobal('fetch', vi.fn(async (url, opts = {}) => {
+        if (!String(url).endsWith('/status')) return base(url, opts);
+        onPolled();
+        return response({ status: 'processing', progress: 15 });
+      }));
+      const failed = vi.fn();
+      videoGenEvents.once('failed', failed);
+      const running = runVideoUpscale(params);
+      await polled;
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(failed).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(running).resolves.toBeNull();
+      expect(failed).toHaveBeenCalledExactlyOnceWith({
+        generationId: jobId, error: 'Topaz processing timed out after 12s.', remoteCancellationConfirmed: false,
+      });
+      expect(state.result).toMatchObject({ topazUncertain: true, topazRequestId: requestId });
+      expect(cancel(jobId)).toBe(false);
+    });
+
+    it('exits stalled canceling at the 2-minute cancel deadline without busy-spinning and persists uncertain state', async () => {
+      const { params } = await queued();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const { promise: sleeping, resolve: onSleeping } = Promise.withResolvers();
+      const { promise: sawCanceling, resolve: onCanceling } = Promise.withResolvers();
+      let cancelingStarted = false;
+      let cancelingPolls = 0;
+      const base = fetch;
+      vi.stubGlobal('fetch', vi.fn(async (url, opts = {}) => {
+        if (opts.method === 'DELETE') return response({});
+        if (!String(url).endsWith('/status')) return base(url, opts);
+        if (cancelingStarted) {
+          cancelingPolls += 1;
+          onCanceling();
+          return response({ status: 'canceling' });
+        }
+        return response({ status: 'processing', progress: 10 });
+      }));
+      videoGenEvents.once('progress', onSleeping);
+      const failed = vi.fn();
+      videoGenEvents.once('failed', failed);
+      const running = runVideoUpscale(params);
+      await sleeping;
+      cancelingStarted = true;
+      expect(cancel(jobId)).toBe(true);
+      await sawCanceling;
+      await vi.advanceTimersByTimeAsync(2 * 60 * 1000 - 1000);
+      expect(failed).not.toHaveBeenCalled();
+      // 2 minutes at 5s intervals ≈ 24 polls (not a busy-spin).
+      expect(cancelingPolls).toBeGreaterThanOrEqual(20);
+      expect(cancelingPolls).toBeLessThanOrEqual(30);
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(running).resolves.toBeNull();
+      expect(failed).toHaveBeenCalledOnce();
+      expect(failed.mock.calls[0][0]).toMatchObject({
+        generationId: jobId, remoteCancellationConfirmed: false,
+      });
+      expect(failed.mock.calls[0][0].error).toMatch(/unconfirmed/);
+      expect(state.result).toMatchObject({ topazUncertain: true, topazRequestId: requestId });
+      expect(cancel(jobId)).toBe(false);
+      await expect(stat(topazPreparedPath(params.preparedId))).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
+    it('wakes immediately during the 5s poll sleep when cancel() aborts entry.abort.signal', async () => {
+      const { params } = await queued();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const { promise: sleeping, resolve: onSleeping } = Promise.withResolvers();
+      let sawDelete = false;
+      const base = fetch;
+      vi.stubGlobal('fetch', vi.fn(async (url, opts = {}) => {
+        if (opts.method === 'DELETE') { sawDelete = true; return response({}); }
+        if (!String(url).endsWith('/status')) return base(url, opts);
+        return response({ status: sawDelete ? 'canceled' : 'processing', progress: 25 });
+      }));
+      videoGenEvents.once('progress', onSleeping);
+      const failed = vi.fn();
+      videoGenEvents.once('failed', failed);
+      const running = runVideoUpscale(params);
+      await sleeping;
+      // Without advancing timers at all, cancel() must wake wait() immediately.
+      expect(cancel(jobId)).toBe(true);
+      await expect(running).resolves.toBeNull();
+      expect(sawDelete).toBe(true);
+      expect(failed).toHaveBeenCalledExactlyOnceWith({
+        generationId: jobId, error: 'Topaz confirmed cancellation.', remoteCancellationConfirmed: true,
+      });
+      expect(state.result).toMatchObject({ topazUncertain: false, topazRequestId: requestId });
+      expect(cancel(jobId)).toBe(false);
+      await expect(stat(topazPreparedPath(params.preparedId))).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+  });
+
   it('rejects unexpected provider geometry without publishing a result', async () => {
     const { params } = await queued();
     state.invalidOutput = true;
