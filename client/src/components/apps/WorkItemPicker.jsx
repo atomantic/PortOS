@@ -1,4 +1,4 @@
-import { useState, useCallback, useId, useRef } from 'react';
+import { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { Loader2, RefreshCw } from '../icons';
 import { ISSUE_AUTHOR_FILTER_OPTIONS } from '../cos/constants';
 import { WORK_TRACKER_LABELS, workItemNoun } from './constants';
@@ -69,6 +69,10 @@ export default function WorkItemPicker({ appId, target, onChange }) {
   // resolve after a newer one, overwriting the picker with a stale item list.
   const requestIdRef = useRef(0);
 
+  useEffect(() => () => {
+    requestIdRef.current += 1;
+  }, []);
+
   const loadWork = useCallback(async (filter) => {
     const requestId = ++requestIdRef.current;
     setLoading(true);
@@ -102,13 +106,15 @@ export default function WorkItemPicker({ appId, target, onChange }) {
   };
 
   const chooseAuto = () => {
+    requestIdRef.current += 1;
     setPickSpecific(false);
+    setLoading(false);
     onChange({ mode: 'auto', target: '', issueAuthorFilter: authorFilter });
   };
 
   const changeFilter = (value) => {
     setAuthorFilter(value);
-    setWork(null);
+    setWork(prev => (prev ? { ...prev, items: [] } : null));
     loadWork(value);
   };
 
