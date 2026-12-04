@@ -128,7 +128,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   auth.enabled = false;
   voiceConfig.getVoiceConfig.mockResolvedValue(storedVoice);
-  voiceConfig.updateVoiceConfig.mockImplementation(async patch => ({ ...storedVoice, ...patch, saved: true }));
+  voiceConfig.updateVoiceConfig.mockImplementation(async (patch, { onPrevious } = {}) => { onPrevious?.({ ...storedVoice, enabled: false }); return ({ ...storedVoice, ...patch, saved: true }); });
 });
 
 describe('voice config behind the default-deny gate (#10990, #13055, #16114)', () => {

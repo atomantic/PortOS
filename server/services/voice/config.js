@@ -223,9 +223,13 @@ export const getVoiceConfig = async () => {
 
 export const invalidateVoiceConfigCache = () => { cachedConfig = null; };
 
-export const updateVoiceConfig = async (patch) => {
+// `onPrevious(current)` runs inside the settings write lock with the exact
+// config this patch replaces, so callers can diff against the true predecessor
+// even when saves overlap.
+export const updateVoiceConfig = async (patch, { onPrevious } = {}) => {
   const { voice } = await updateSettingsWith((settings) => {
     const current = deepMerge(VOICE_DEFAULTS, stripRetiredKeys(settings.voice));
+    onPrevious?.(current);
     const next = deepMerge(current, stripRetiredKeys(patch));
     next.tts = migrateRetiredTtsConfig(next.tts);
     if (next.tts.retiredEngine === null) delete next.tts.retiredEngine;

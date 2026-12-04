@@ -165,7 +165,7 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
         ...cfg,
         llm: { ...cfg.llm, personality: { ...cfg.llm.personality, traits: pendingTraits } },
       };
-      const r = await updateVoiceConfig(enable ? setupPatch() : edited, { silent: true });
+      const r = await updateVoiceConfig(enable ? setupPatch() : edited, { silent: true, setup: true });
       const previousSaved = savedConfig.current;
       savedConfig.current = r.config;
       // Guided setup sends only edited fields. Do not save or erase pending

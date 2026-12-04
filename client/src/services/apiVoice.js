@@ -17,7 +17,9 @@ export const cancelQwen3RuntimeInstall = (options) => api.post('/voice/qwen3/ins
 export const installVoiceRealtime = (options) => api.post('/voice/realtime/install', {}, options);
 export const cancelVoiceRealtimeInstall = (options) => api.post('/voice/realtime/install/cancel', {}, options);
 export const getVoiceConfig = (options) => singleFlightRead('/voice/config', () => api.get('/voice/config', options), options);
-export const updateVoiceConfig = (patch, options) => api.put('/voice/config', patch, options);
+// `setup: true` (Settings → Voice Save & Reconcile) lets the server install
+// assets and warm models; any other save only reconciles what is already present.
+export const updateVoiceConfig = (patch, { setup = false, ...options } = {}) => api.put(`/voice/config${setup ? '?reconcile=setup' : ''}`, patch, options);
 export const listVoices = (engine, options) => api.get(`/voice/voices${engine ? `?engine=${engine}` : ''}`, options);
 export const fetchPiperVoice = (voice, options) => api.post('/voice/piper/fetch', { voice }, options);
 
