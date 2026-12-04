@@ -29,6 +29,5 @@ export const makeFakeChild = ChildProcess => {
 };
 
 // Entries in `dir` whose name starts with `prefix`: the adapter's scratch dirs.
-export const scratchEntries = (dir, prefix) => {
-  try { return readdirSync(dir).filter(name => name.startsWith(prefix)); } catch { return []; }
-};
+// A read error propagates so an unreadable directory can never pass as "clean".
+export const scratchEntries = (dir, prefix) => readdirSync(dir).filter(name => name.startsWith(prefix));

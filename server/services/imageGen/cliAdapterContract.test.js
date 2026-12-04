@@ -115,7 +115,8 @@ afterEach(async () => {
 describe.each(ADAPTERS)('$name CLI image adapter — shared job lifecycle', ({ name, adapter, scratchPrefix, binParam, nullByteReason }) => {
   const scratch = () => scratchEntries(FAKE_TMP_DIR, scratchPrefix);
   const promptFileIn = (args = []) => {
-    const path = args[args.indexOf('--prompt-file') + 1];
+    const flag = args.indexOf('--prompt-file');
+    const path = flag === -1 ? null : args[flag + 1];
     return path && path !== '/dev/stdin' ? path : null;
   };
 
