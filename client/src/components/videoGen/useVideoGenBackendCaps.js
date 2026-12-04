@@ -32,17 +32,27 @@ const unsetClip = (backend) => Object.fromEntries(Object.entries(UNSET_PICK)
   .filter(([option]) => hostedClipField(backend, option)));
 const unsetClips = () => Object.fromEntries(HOSTED_CLIP_BACKENDS.map((backend) => [backend, unsetClip(backend)]));
 
+// fal's free-text model id may name a silent model, so its audio switch starts
+// over with the model; Higgsfield and Veo keep the user's audio choice.
+const MODEL_RESETS_AUDIO = new Set(['fal']);
+
+// A newly picked model's options: its own default length and size.
+const newModelClip = (backend, current) => ({
+  ...unsetClip(backend),
+  ...('generateAudio' in current && !MODEL_RESETS_AUDIO.has(backend) ? { generateAudio: current.generateAudio } : {}),
+});
+
 /**
  * Each hosted provider's clip picks, `{ [backend]: { modelId, duration, … } }`.
- * Picking another model starts its length, size and audio over (each model has
- * its own); restoring a job keeps the options it rendered with.
+ * Picking another model starts its length and size over (each model has its
+ * own); restoring a job keeps the options it rendered with.
  */
 function useHostedClips() {
   const [clips, setClips] = useState(unsetClips);
   const patchClip = useCallback((backend, patch, { restore = false } = {}) => setClips((prev) => {
     const current = prev[backend];
     const newModel = !restore && patch.modelId !== undefined && patch.modelId !== current.modelId;
-    return { ...prev, [backend]: { ...(newModel ? unsetClip(backend) : current), ...patch } };
+    return { ...prev, [backend]: { ...(newModel ? newModelClip(backend, current) : current), ...patch } };
   }), []);
   const setters = useMemo(() => Object.fromEntries(HOSTED_CLIP_BACKENDS.map((backend) => [backend, (patch) => patchClip(backend, patch)])), [patchClip]);
   // A resumed job's options, as the form holds them.

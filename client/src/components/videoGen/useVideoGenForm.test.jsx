@@ -119,7 +119,29 @@ describe('useVideoGenForm', () => {
     act(() => result.current.setHiggsfieldClip({ resolution: '720p' }));
     expect(result.current.higgsfieldClip.duration).toBe('10');
     act(() => result.current.setHiggsfieldClip({ modelId: 'bytedance/seedance-2.5' }));
-    expect(result.current.higgsfieldClip).toEqual({ modelId: 'bytedance/seedance-2.5', duration: '', resolution: '', generateAudio: false });
+    expect(result.current.higgsfieldClip).toEqual({ modelId: 'bytedance/seedance-2.5', duration: '', resolution: '', generateAudio: true });
+  });
+
+  it('keeps Veo provider audio across a model switch, so the next render still asks for it', () => {
+    const { result, rerender } = render();
+    rerender({ models: MODELS, modelContext: MODEL_CONTEXT, availableLoras: [], googleEnabled: true });
+    act(() => result.current.applyResumedParams({
+      mode: 'google', videoMode: 'text', modelId: 'veo-3.1-generate-001', duration: 8, resolution: '1080p', generateAudio: true, prompt: 'a fox',
+    }));
+    act(() => result.current.setGoogleClip({ modelId: 'veo-3.0-generate-001' }));
+    expect(result.current.googleClip).toEqual({ modelId: 'veo-3.0-generate-001', duration: '', resolution: '', generateAudio: true });
+    const payload = result.current.buildGeneratePayload();
+    expect(payload).toMatchObject({ backend: 'google', googleModelId: 'veo-3.0-generate-001', googleGenerateAudio: true });
+    expect(payload).not.toHaveProperty('googleDuration');
+    expect(payload).not.toHaveProperty('googleResolution');
+  });
+
+  it('turns fal provider audio off with a model switch', () => {
+    const { result, rerender } = render();
+    rerender({ models: MODELS, modelContext: MODEL_CONTEXT, availableLoras: [], falEnabled: true });
+    act(() => result.current.applyResumedParams({ mode: 'fal', modelId: 'fal-ai/example-video', prompt: 'a fox', duration: 6, resolution: '720p', generateAudio: true }));
+    act(() => result.current.setFalClip({ modelId: 'fal-ai/other-video' }));
+    expect(result.current.falClip).toEqual({ modelId: 'fal-ai/other-video', duration: '', resolution: '', generateAudio: false });
   });
 
   it('restores a resumed local warm batch size', async () => {
