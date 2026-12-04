@@ -138,6 +138,44 @@ describe('YouTube thumbnail', () => {
     await thumbs.removeYoutubeThumbnailTest(id, frame);
     expect(existsSync(join(PATHS.videoThumbnails, frame))).toBe(true);
   });
+
+  it('defers thumbnail clear and test variant removal until a backup snapshot cut finishes', async () => {
+    const { acquireBackupSnapshotCut, _backupSnapshotWaitersForTests } = await import('../../lib/backupSnapshotBoundary.js');
+    const { id, frame } = await projectWithFrame();
+    await thumbs.composeProjectYoutubeThumbnail(id, { source: { kind: 'thumbnail', filename: frame }, title: 'Variant' });
+    await thumbs.addYoutubeThumbnailTest(id);
+    const variantFile = (await kitOf(id)).youtubeThumbnailTests[0].filename;
+    await thumbs.composeProjectYoutubeThumbnail(id, { source: { kind: 'thumbnail', filename: frame }, title: 'Current' });
+    const currentFile = (await kitOf(id)).youtubeThumbnail.filename;
+
+    const releaseClearCut = await acquireBackupSnapshotCut();
+    let clearing;
+    try {
+      clearing = thumbs.clearProjectYoutubeThumbnail(id);
+      await vi.waitFor(() => expect(_backupSnapshotWaitersForTests().publications).toBeGreaterThanOrEqual(1));
+      expect((await kitOf(id)).youtubeThumbnail?.filename).toBe(currentFile);
+      expect(existsSync(join(PATHS.videoThumbnails, currentFile))).toBe(true);
+    } finally {
+      releaseClearCut();
+    }
+    await clearing;
+    expect((await kitOf(id)).youtubeThumbnail).toBeUndefined();
+    expect(existsSync(join(PATHS.videoThumbnails, currentFile))).toBe(false);
+
+    const releaseRemoveCut = await acquireBackupSnapshotCut();
+    let removing;
+    try {
+      removing = thumbs.removeYoutubeThumbnailTest(id, variantFile);
+      await vi.waitFor(() => expect(_backupSnapshotWaitersForTests().publications).toBeGreaterThanOrEqual(1));
+      expect((await kitOf(id)).youtubeThumbnailTests.map(t => t.filename)).toEqual([variantFile]);
+      expect(existsSync(join(PATHS.videoThumbnails, variantFile))).toBe(true);
+    } finally {
+      releaseRemoveCut();
+    }
+    await removing;
+    expect((await kitOf(id)).youtubeThumbnailTests).toEqual([]);
+    expect(existsSync(join(PATHS.videoThumbnails, variantFile))).toBe(false);
+  });
 });
 
 describe('painting the title with the image model', () => {
