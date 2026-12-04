@@ -85,6 +85,8 @@ const applyDefaults = () => {
   resolveFailedTaskUpdate.mockImplementation(actualResolveFailedTaskUpdate);
   resolveTypeFailureSignal.mockImplementation(actualResolveTypeFailureSignal);
 };
+// File-level so every test, nested or not, starts from the same baseline.
+beforeEach(applyDefaults);
 
 const TASK = {
   id: 'sys-example',
@@ -102,7 +104,6 @@ describe('recovery output-hook dispatch (#3182)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    applyDefaults();
     persistedAgent = {
       id: 'agent-example',
       status: 'running',
@@ -1401,7 +1402,6 @@ it('finishes extended Deep with an honest partial summary through ordinary compl
 describe('permanent output-hook rejection (#6124)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    applyDefaults();
     getAgent.mockResolvedValue({ id: 'agent-rejected', metadata: {} });
     updateAgent.mockResolvedValue(null);
     getTaskOutputHook.mockResolvedValue(async () => ({
