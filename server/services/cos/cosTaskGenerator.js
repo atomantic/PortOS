@@ -742,6 +742,12 @@ export async function evaluateTasks(options) {
   const { settleClosedBlockedUserClaims } = await import('./cosBlockedImprovementTasks.js');
   await settleClosedBlockedUserClaims(userTaskData).catch(err =>
     emitLog('warn', `Blocked user claim settlement deferred: ${err.message}`));
+  // A cleanup recovery whose checkout and branch are already gone has nothing left to do.
+  const [{ settleGoneCleanupRecoveries }, { getAppById }] = await Promise.all([
+    import('./cosBlockedCleanupRecovery.js'), import('../apps.js'),
+  ]);
+  await settleGoneCleanupRecoveries(cosTaskData.grouped?.blocked, getAppById).catch(err =>
+    emitLog('warn', `Blocked cleanup recovery settlement deferred: ${err.message}`));
 
   // Count running agents and available slots (global + per-project)
   const runningAgentEntries = Object.values(state.agents).filter(a => a.status === 'running');
