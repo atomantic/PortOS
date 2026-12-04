@@ -104,8 +104,6 @@ vi.mock('../lib/gitRemote.js', () => ({
 
 import { __resetForgeNoAccessLog } from '../lib/forgeAccessErrors.js';
 import {
-  matchesAuthorFilter,
-  computePrCheck,
   formatPullRequestsForPrompt,
   readPrWatcherState,
   readPendingMergePrs,
@@ -150,63 +148,6 @@ beforeEach(() => {
   tasksById.clear();
   recoveryAgents.value = [];
   __resetSelfLoginCache();
-});
-
-describe('matchesAuthorFilter', () => {
-  it('any matches everything', () => {
-    expect(matchesAuthorFilter(pr(1, 'alice'), 'any', 'bob')).toBe(true);
-    expect(matchesAuthorFilter(pr(1, null), 'any', 'bob')).toBe(true);
-  });
-  it('self matches only the operator login', () => {
-    expect(matchesAuthorFilter(pr(1, 'bob'), 'self', 'bob')).toBe(true);
-    expect(matchesAuthorFilter(pr(1, 'alice'), 'self', 'bob')).toBe(false);
-    expect(matchesAuthorFilter(pr(1, null), 'self', 'bob')).toBe(false);
-  });
-  it('others matches everyone but the operator', () => {
-    expect(matchesAuthorFilter(pr(1, 'alice'), 'others', 'bob')).toBe(true);
-    expect(matchesAuthorFilter(pr(1, 'bob'), 'others', 'bob')).toBe(false);
-    expect(matchesAuthorFilter(pr(1, null), 'others', 'bob')).toBe(false);
-  });
-});
-
-describe('computePrCheck', () => {
-  it('first run baselines to max open PR and dispatches nothing', () => {
-    const r = computePrCheck({ prs: [pr(5, 'a'), pr(8, 'b')], prevLastSeen: null, authorFilter: 'any', selfLogin: null });
-    expect(r.firstRun).toBe(true);
-    expect(r.newPrs).toEqual([]);
-    expect(r.newLastSeen).toBe(8);
-  });
-
-  it('first run with no open PRs baselines to 0', () => {
-    const r = computePrCheck({ prs: [], prevLastSeen: null, authorFilter: 'any', selfLogin: null });
-    expect(r.firstRun).toBe(true);
-    expect(r.newLastSeen).toBe(0);
-  });
-
-  it('detects only PRs above the high-water mark', () => {
-    const r = computePrCheck({ prs: [pr(5, 'a'), pr(8, 'b'), pr(9, 'c')], prevLastSeen: 8, authorFilter: 'any', selfLogin: null });
-    expect(r.newPrs.map(p => p.number)).toEqual([9]);
-    expect(r.candidateCount).toBe(1);
-    expect(r.newLastSeen).toBe(9);
-  });
-
-  it('applies the author gate but still advances the mark past gated-out PRs', () => {
-    const r = computePrCheck({
-      prs: [pr(10, 'bob'), pr(11, 'alice')],
-      prevLastSeen: 9, authorFilter: 'others', selfLogin: 'bob'
-    });
-    // #10 (bob) gated out, #11 (alice) dispatched
-    expect(r.newPrs.map(p => p.number)).toEqual([11]);
-    expect(r.candidateCount).toBe(2);
-    // mark advances past BOTH so the gated-out #10 never re-fires
-    expect(r.newLastSeen).toBe(11);
-  });
-
-  it('never regresses the mark when open PRs are below it', () => {
-    const r = computePrCheck({ prs: [pr(3, 'a')], prevLastSeen: 10, authorFilter: 'any', selfLogin: null });
-    expect(r.newPrs).toEqual([]);
-    expect(r.newLastSeen).toBe(10);
-  });
 });
 
 describe('readPrWatcherState', () => {

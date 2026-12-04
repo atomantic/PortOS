@@ -647,14 +647,6 @@ export function pasteToSession(sessionId, text, { label = 'paste' } = {}) {
 }
 
 /**
- * When input was last written to this session (human or internal writer), or
- * `null`. Unlike a socket-bound check, recency expires once nobody interacts.
- */
-export function getLastInputAt(sessionId) {
-  return shellSessions.get(sessionId)?.lastInputAt || null;
-}
-
-/**
  * Resize a shell session
  */
 export function resizeSession(sessionId, cols, rows) {
@@ -704,9 +696,3 @@ export function detachSocketSessions(socket) {
   return count;
 }
 
-/**
- * Get session count
- */
-export function getSessionCount() {
-  return shellSessions.size;
-}

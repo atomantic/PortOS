@@ -68,11 +68,6 @@ const facade = createPgFileFacade({
   }),
 });
 
-/** Active backend name, or null before first call (diagnostics/tests). */
-export function getCatalogUserTypesBackendName() {
-  return facade.getBackendName();
-}
-
 /** Reset cached backend selection — test seam only. */
 export function _resetCatalogUserTypesBackend() {
   facade.reset();
