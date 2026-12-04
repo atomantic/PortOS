@@ -53,21 +53,13 @@ export {
 };
 
 // The provider-side image tool each cloud CLI is directed to call. Single source for the
-// prompt builders, the fabrication guard and the usage card. Grok has two, picked by
-// whether the render has any input image.
+// prompt builders, the fabrication guard and the usage card. Grok's name here is the legacy
+// label; the tool a render actually calls comes from the probed catalog (`grokCatalog.js`).
 export const IMAGE_TOOL_NAMES = Object.freeze({
   [IMAGE_GEN_MODE.AGY]: 'generate_image',
   [IMAGE_GEN_MODE.GROK]: 'image_gen',
   [IMAGE_GEN_MODE.CODEX]: 'image_gen',
 });
-
-/**
- * Grok's tool depends on the direction: anything with an input image goes to
- * `image_edit`. Grok's `image_gen` schema has NO image parameter at all (probed
- * 2026-08-09), so a reference-only render must route to `image_edit` too — its
- * `image` parameter is an array of references, not a single source.
- */
-export const grokImageTool = (hasInputImage) => (hasInputImage ? 'image_edit' : IMAGE_TOOL_NAMES[IMAGE_GEN_MODE.GROK]);
 
 /**
  * The clause every cloud-CLI prompt uses to say what a reference image is FOR.

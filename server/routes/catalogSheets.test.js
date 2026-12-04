@@ -44,6 +44,11 @@ vi.mock('../services/universeBuilder.js', () => ({
   updateUniverse: (...args) => mocks.updateUniverse(...args),
 }));
 vi.mock('../services/moodBoard/db.js', () => ({ getBoard: (...args) => mocks.getBoard(...args) }));
+// The CLI probe is mocked: tests never depend on a local grok binary.
+vi.mock('../services/imageGen/grokCatalog.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, detectGrokCatalog: vi.fn(async () => actual.GROK_CATALOGS.legacy) };
+});
 vi.mock('../services/settings.js', () => ({ getSettings: (...args) => mocks.getSettings(...args) }));
 vi.mock('../services/mediaJobQueue/index.js', () => ({
   enqueueJob: (...args) => mocks.enqueueJob(...args),
@@ -107,7 +112,8 @@ async function expectBackendPreview(preview, params) {
     const { [params.mode === 'runway' ? 'runwayImageSentPrompt' : params.mode + 'SentPrompt']: builder } = await backends[params.mode]();
     const { join } = await import('node:path');
     const { tmpdir } = await import('node:os');
-    record = builder({ ...params, inputImages, modelId: params.model,
+    const { GROK_CATALOGS } = await import('../services/imageGen/grokCatalog.js');
+    record = builder({ ...params, inputImages, modelId: params.model, catalog: GROK_CATALOGS.legacy,
       stagingPath: join(tmpdir(), `portos-${params.mode}-<job>`, 'output.png') }).record;
   }
   expect(preview).toMatchObject(record);

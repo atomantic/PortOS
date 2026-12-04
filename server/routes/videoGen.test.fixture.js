@@ -6,6 +6,11 @@ import videoGenRoutes from './videoGen.js';
 
 const updateVideoPoster = vi.hoisted(() => vi.fn());
 
+// The CLI probe is mocked: tests never depend on a local grok binary.
+vi.mock('../services/imageGen/grokCatalog.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, detectGrokCatalog: vi.fn(async () => actual.GROK_CATALOGS.legacy) };
+});
 vi.mock('../services/videoGen/poster.js', () => ({ updateVideoPoster, createSharingCopy: vi.fn() }));
 
 const compiledVisual = vi.hoisted(() => ({

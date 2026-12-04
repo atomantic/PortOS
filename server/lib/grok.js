@@ -108,7 +108,7 @@ export const GROK_BUILTIN_TOOLS = Object.freeze([
   'kill_command_or_subagent', 'todo_write', 'get_command_or_subagent_output',
   'scheduler_create', 'scheduler_delete', 'scheduler_list', 'monitor',
   'search_tool', 'use_tool', 'workflow', 'enter_plan_mode', 'exit_plan_mode',
-  'ask_user_question', 'send_feedback', 'image_gen', 'image_edit',
+  'ask_user_question', 'send_feedback', 'image_gen', 'image_edit', 'GenerateImage',
   'image_to_video', 'reference_to_video', 'write',
   'web_search', 'web_fetch', 'x_search', 'task', 'wait_tasks', 'lsp',
 ]);

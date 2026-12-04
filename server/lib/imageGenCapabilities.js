@@ -60,9 +60,12 @@ export const AGY_IMAGEGEN_IMAGE_MODEL = 'imagen-3.0-generate-002';
 // knob: a run naming no ratio renders at the tool's '1:1' default regardless of requested pixels.
 export const AGY_ASPECT_RATIOS = Object.freeze(['1:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9']);
 
-// Aspect ratios grok's image_gen/image_edit tools accept; PortOS width/height map to the closest, and
+// Aspect ratios grok's legacy image_gen/image_edit tools accept; PortOS width/height map to the closest, and
 // `imageGen.grok.aspectRatio` applies when the caller sent no dimensions.
 export const GROK_ASPECT_RATIOS = Object.freeze(['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3']);
+// The unified CLI's GenerateImage tool (grok 2.x) drops 3:2 and 2:3; PortOS maps those to the nearest
+// of these, so a ratio the tool rejects is never sent. GROK_ASPECT_RATIOS stays the superset Settings offers.
+export const GROK_UNIFIED_ASPECT_RATIOS = Object.freeze(['1:1', '16:9', '9:16', '4:3', '3:4']);
 
 /**
  * Pure per-provider capability flags, keyed by `IMAGE_GEN_MODE`; spread into `CLOUD_PROVIDER_SPECS`
@@ -86,7 +89,7 @@ export const IMAGE_GEN_PROVIDER_CAPABILITIES = Object.freeze({
   [IMAGE_GEN_MODE.GROK]: Object.freeze({
     // Grok's image tools run on xAI's fixed image backend — no model knob.
     supportsModelOverride: false,
-    // `image_edit.image` is a string[] with no declared maximum.
+    // `image_edit.image` / `GenerateImage.reference_image_paths` are string[]s with no declared maximum.
     maxInputImages: null,
     promptRequiredWithInputImage: false,
   }),

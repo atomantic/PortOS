@@ -22,7 +22,8 @@ import {
   GROK_LONG_CONTEXT_PROMPT_TOKENS,
 } from '../lib/modelPricing.js';
 
-const IMAGINE_IMAGE_TOOLS = new Set(['image_gen', 'image_edit']);
+// callName lowercases, so the unified CLI's GenerateImage matches as 'generateimage' (#21493).
+const IMAGINE_IMAGE_TOOLS = new Set(['image_gen', 'image_edit', 'generateimage']);
 const IMAGINE_VIDEO_TOOLS = new Set(['image_to_video']);
 
 export function grokTurnRepairId(sessionId, key) {
@@ -77,7 +78,7 @@ function toolCallsFrom(entry) {
 }
 
 function inputImageCount(args) {
-  const images = args.image || args.images || args.input_images || args.reference_images;
+  const images = args.image || args.images || args.input_images || args.reference_images || args.reference_image_paths;
   if (Array.isArray(images)) return images.length;
   if (typeof images === 'string' && images) return 1;
   if (args.image_path || args.init_image) return 1;

@@ -21,6 +21,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { prepareGenerateParams, quickEditCompositionDigest, resolveLocalImageModel, selectLocalImageModelFromSettings } from './prepareParams.js';
 import { codexSentPrompt } from './codex.js';
 import { grokSentPrompt } from './grok.js';
+import { detectGrokCatalog } from './grokCatalog.js';
 import { agySentPrompt } from './agy.js';
 import { falImageSentPrompt } from './fal.js';
 import { assertRunwayImagePromptLength, runwayImageSentPrompt } from './runway.js';
@@ -124,8 +125,9 @@ export async function previewPreparedImagePrompt({ params, mode = params.mode, s
     return { ...envelope, ...codexSentPrompt({ ...common, inputImages: previewInputImages(mode, params) }).record };
   }
   if (mode === IMAGE_GEN_MODE.GROK) {
+    const catalog = await detectGrokCatalog({ bin: settings?.imageGen?.grok?.grokPath });
     return { ...envelope, ...grokSentPrompt({
-      ...common, aspectRatio: params.aspectRatio ?? cloud?.providerParams.aspectRatio,
+      ...common, catalog, aspectRatio: params.aspectRatio ?? cloud?.providerParams.aspectRatio,
       inputImages: previewInputImages(mode, params),
     }).record };
   }
