@@ -13,7 +13,7 @@ const api = vi.hoisted(() => ({
   getSpotifyPlaylists: vi.fn(),
   syncSpotifyPlaylists: vi.fn(),
 }));
-const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
+const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), warning: vi.fn(), error: vi.fn() }));
 vi.mock('../../../services/apiSystem.js', () => ({ getSettings: api.getSettings, updateSettings: api.updateSettings }));
 vi.mock('../../../services/apiSpotify.js', () => ({
   getSpotifyStatus: api.getSpotifyStatus,
@@ -176,6 +176,48 @@ describe('SpotifyTab load errors and disconnect (#17971)', () => {
     expect(toast.error).toHaveBeenCalledWith(error);
     expect(screen.getByText('Saved mix')).toBeInTheDocument();
     expect(api.getSpotifyPlaylists).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([1, 0])('shows persistent playlist details when %d playlists refresh', async (refreshed) => {
+    const warning = 'Followed Mix: Spotify denied access to these tracks (403).';
+    api.getSpotifyStatus.mockResolvedValue({ state: {}, auth: { hasTokens: true, scope: 'playlist-read-private' } });
+    api.getSpotifyPlaylists.mockResolvedValueOnce({ snapshot: null }).mockResolvedValueOnce({
+      snapshot: { playlists: refreshed ? [{ id: 'p1', name: 'Refreshed Mix', tracks: [] }] : [], warnings: [warning] },
+    });
+    api.syncSpotifyPlaylists.mockResolvedValueOnce({ ok: false, playlistCount: refreshed, scanned: refreshed + 1, failed: 1, warnings: [warning] });
+    render(<MemoryRouter><SpotifyTab /></MemoryRouter>);
+    const sync = await screen.findByRole('button', { name: 'Sync playlists' });
+    await act(async () => { fireEvent.click(sync); });
+
+    expect(await screen.findByText('Sync details: 1 playlist could not be refreshed')).toBeInTheDocument();
+    expect(screen.getByText(warning)).toBeInTheDocument();
+    if (refreshed) {
+      expect(screen.getByText('Refreshed Mix')).toBeInTheDocument();
+      expect(toast.warning).toHaveBeenCalledWith('Refreshed 1 of 2 playlists. See sync details below.');
+      expect(toast.error).not.toHaveBeenCalled();
+    } else {
+      expect(toast.error).toHaveBeenCalledWith('No playlists could be refreshed. See sync details below.');
+    }
+  });
+
+  it('keeps the actual reconnect start error visible instead of asking for saved credentials again', async () => {
+    const message = 'Could not create the authorization session.';
+    api.getSpotifyStatus.mockResolvedValue({ state: {}, auth: { hasTokens: true, hasCredentials: true } });
+    api.getSpotifyAuthUrl.mockRejectedValueOnce(new Error(message));
+    render(<MemoryRouter><SpotifyTab /></MemoryRouter>);
+    const reconnect = await screen.findByRole('button', { name: 'Reconnect' });
+    await act(async () => { fireEvent.click(reconnect); });
+    expect(toast.error).toHaveBeenCalledWith(message);
+    expect(screen.getByText(message)).toBeInTheDocument();
+    expect(reconnect).toBeEnabled();
+    expect(screen.getByText('Connected')).toBeInTheDocument();
+  });
+
+  it('keeps a callback error on the page after consuming its URL flag', async () => {
+    render(<MemoryRouter initialEntries={['/brain/spotify?oauthError=Authorization%20session%20expired']}><SpotifyTab /></MemoryRouter>);
+    const message = 'Spotify connect failed: Authorization session expired';
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith(message);
   });
 
   it('requires confirmation before clearing Spotify auth', async () => {

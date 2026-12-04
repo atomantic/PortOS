@@ -34,6 +34,7 @@ export function SpotifyTab() {
   const [savingCreds, setSavingCreds] = useState(false);
 
   const [connecting, setConnecting] = useState(false);
+  const [connectError, setConnectError] = useState(null);
   const [syncing, setSyncing] = useState(false);
   const [playlists, setPlaylists] = useState(null);
   const [playlistsLoading, setPlaylistsLoading] = useState(false);
@@ -59,12 +60,15 @@ export function SpotifyTab() {
   // Surface the OAuth callback outcome (the browser redirect lands back here).
   useEffect(() => {
     if (searchParams.get('oauthConnected')) {
+      setConnectError(null);
       toast.success('Spotify connected');
       loadStatus();
       searchParams.delete('oauthConnected');
       setSearchParams(searchParams, { replace: true });
     } else if (searchParams.get('oauthError')) {
-      toast.error(`Spotify connect failed: ${searchParams.get('oauthError')}`);
+      const message = `Spotify connect failed: ${searchParams.get('oauthError')}`;
+      setConnectError(message);
+      toast.error(message);
       searchParams.delete('oauthError');
       setSearchParams(searchParams, { replace: true });
     }
@@ -94,12 +98,17 @@ export function SpotifyTab() {
 
   const handleConnect = async () => {
     setConnecting(true);
-    const result = await getSpotifyAuthUrl({ silent: true }).catch(() => null);
-    setConnecting(false);
-    if (result?.url) {
+    setConnectError(null);
+    try {
+      const result = await getSpotifyAuthUrl({ silent: true });
+      if (!result?.url) throw new Error('PortOS did not receive a Spotify authorization URL. Try connecting again.');
       window.location.href = result.url;
-    } else {
-      toast.error('Save your Spotify credentials first');
+    } catch (error) {
+      const message = error?.message || 'Could not start Spotify authorization. Try connecting again.';
+      setConnectError(message);
+      toast.error(message);
+    } finally {
+      setConnecting(false);
     }
   };
 
@@ -143,8 +152,13 @@ export function SpotifyTab() {
       toast.error(result.error);
     } else if (result?.playlistCount !== undefined) {
       await loadPlaylists();
-      if (result.ok) toast.success(`Synced ${result.playlistCount} playlist(s) and ${result.trackCount} track(s)`);
-      else toast.error(`Playlist sync completed with ${result.failed || 0} warning(s)`);
+      if (result.ok) {
+        toast.success(`Synced ${result.playlistCount} playlist(s) and ${result.trackCount} track(s)`);
+      } else {
+        const refreshed = Math.max(0, (result.scanned ?? 0) - (result.failed ?? 0));
+        if (refreshed > 0) toast.warning(`Refreshed ${refreshed} of ${result.scanned} playlists. See sync details below.`);
+        else toast.error('No playlists could be refreshed. See sync details below.');
+      }
     } else {
       toast.error(result?.needsAuth ? 'Connect Spotify first' : (result?.error || 'Playlist sync failed'));
     }
@@ -261,6 +275,7 @@ export function SpotifyTab() {
               </button>
             )}
           </div>
+          {connectError && <p role="status" className="break-words text-sm text-port-error">{connectError}</p>}
           {!auth?.hasCredentials && <p className="text-xs text-gray-500">Save your client ID and secret above to enable Connect Spotify.</p>}
           {confirmDisconnect && (
             <InlineConfirmRow
@@ -390,13 +405,19 @@ export function SpotifyTab() {
           </div>
         )}
 
+        {!playlistsLoading && playlists?.warnings?.length > 0 && (
+          <details className="mb-4 rounded border border-port-warning/30 bg-port-warning/10 p-3 text-sm text-port-warning">
+            <summary className="cursor-pointer">Sync details: {playlists.warnings.length} {playlists.warnings.length === 1 ? 'playlist' : 'playlists'} could not be refreshed</summary>
+            <p className="mt-2 text-xs">Previously saved tracks for these playlists were kept when available.</p>
+            <p className="mt-2 whitespace-pre-line break-words text-xs">{playlists.warnings.join('\n')}</p>
+          </details>
+        )}
         {playlistsLoading ? <BrailleSpinner /> : storedPlaylists.length > 0 ? (
           <>
             <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-gray-500">
               <span>{storedPlaylists.length} playlist(s)</span>
               <span>{playlistTrackCount} track reference(s)</span>
               {playlists.syncedAt && <span>Last synced {formatDateTime(playlists.syncedAt)}</span>}
-              {playlists.warnings?.length > 0 && <span className="text-port-warning">{playlists.warnings.length} incomplete</span>}
             </div>
             <label htmlFor="spotify-playlist-search" className="sr-only">Search playlists and tracks</label>
             <div className="relative mb-4 max-w-md">
@@ -418,9 +439,6 @@ export function SpotifyTab() {
               </div>
             ) : (
               <p className="rounded border border-dashed border-port-border p-6 text-center text-sm text-gray-500">No playlists or tracks match that search.</p>
-            )}
-            {playlists.warnings?.length > 0 && (
-              <p className="mt-4 text-xs text-port-warning">Some playlists could not be refreshed; retained references are marked by the last successful sync.</p>
             )}
           </>
         ) : playlistsError ? (
