@@ -99,7 +99,7 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
   useEffect(() => { setLlmOverride(null); }, [llm?.provider, llm?.model]);
   const [ttsRateOverride, setTtsRateOverride] = useState(null);
   useEffect(() => { setTtsRateOverride(null); }, [tts?.rate]);
-  const activeLlmProvider = llmOverride?.provider || llm?.provider || 'lmstudio';
+  const activeLlmProvider = llmOverride?.provider || llm?.provider;
   const activeLlmModel = llmOverride?.model || llm?.model || 'auto';
   const activeTtsRate = ttsRateOverride ?? tts?.rate ?? 1;
   const ttsRateDisabledReason = useTtsRateSupport(tts?.engine, Boolean(enabled));
