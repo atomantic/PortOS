@@ -251,15 +251,12 @@ async function deliverVideoAssemblyCut(projectId, project, entry, contentRevisio
 }
 
 async function pauseFailedAssembly(session, error) {
-  const { retainVideoCuts } = await import('../../lib/creativeDirectorVideoReview.js');
+  const { invalidateVideoCuts } = await import('./projectsLogic.js');
   await session.mutateIfCurrent(current => ({
     ...current,
     status: 'paused',
     failureReason: `${error.message} Review Artifacts, Timeline, or production settings, then Resume.`,
-    videoCutHistory: retainVideoCuts(current),
-    videoRoughCut: null,
-    videoFinalCut: null,
-    finalVideoId: null,
+    ...invalidateVideoCuts(current),
     videoExecution: { ...current.videoExecution, assembly: null },
     updatedAt: new Date().toISOString(),
   }));
