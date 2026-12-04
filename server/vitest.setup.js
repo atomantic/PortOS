@@ -10,10 +10,20 @@
  * `vi.mock('./instances.js', () => ({ getPeers: vi.fn(), … }))` for per-test control.
  */
 
-import { vi, afterAll, afterEach } from 'vitest';
+import { vi, afterAll, afterEach, inject } from 'vitest';
+import { dirname } from 'node:path';
+import { observeMemoReads } from './test/memoReadObserver.js';
 import { mockNoPeers } from './lib/mockPathsDataRoot.js';
 import { drainDetachedWrites } from './lib/fileWriteQueue.js';
 import './test/admissionSetup.js';
+
+// Registered first so Vitest's reverse-order afterAll hooks finish the record
+// after the suite's own cleanup reads. Nested non-recording runs have no deps.
+const readDirectory = inject('memoReadDirectory');
+const worker = globalThis.__vitest_worker__;
+if (readDirectory && worker.dependencies) {
+  afterAll(observeMemoReads(readDirectory, dirname(worker.config.root), worker));
+}
 
 // A per-file environment override must not silently bypass registry isolation.
 // The configured node environment owns cleanup even for skipped/failed imports.

@@ -16,8 +16,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   CLIENT_BROWSER_SHARD_OWNERS, LOCAL_PRUNE_INTERVAL_MS, MEMO_UNRECORDED_LINE_LIMIT, VITEST_PROJECT_NAMES,
   listRepositoryFiles, clearVitestDependencies, createToolVersionResolver, fileResultsFromReport, findVitestDependenciesFile, memoSummaryLine, memoUnrecordedLines, passedTestFiles, planTestMemo, prepareMemoRun, pruneTestMemo, readVitestDependencies,
-  SERVER_HEAVY_SHARD_OWNERS, recordTestMemo, seedVitestDependencies, serverShardSlice, vitestDependenciesPath, vitestShardHashInput, vitestShardRange, vitestShardSlice, writeSelectionFile,
+  SERVER_HEAVY_SHARD_OWNERS, recordTestMemo as recordObservedTestMemo, seedVitestDependencies, serverShardSlice, vitestDependenciesPath, vitestShardHashInput, vitestShardRange, vitestShardSlice, writeSelectionFile,
 } from './testMemoRunner.js';
+import { readMemoReads } from './testMemo/readCoverage.js';
 import { EXCLUSIVE_CAPTURE_TESTS, EXCLUSIVE_TESTS, vitestCaptureProjects } from '../vitestCiPool.js';
 import { computeTestMemoKeys } from './testMemo/analyzer.js';
 import { createDiskFs } from './testMemo.js';
@@ -28,6 +29,12 @@ import { browserProfileAcceptedVerdicts, browserTestProfileArgs } from './browse
 import { BROWSER_SUITES, browserShardSlice } from './browserSuites.js';
 import { getAlwaysRunTests } from './ciPlanRules.js';
 import { listWorkspaceTests, toRepoPath } from './workspaceTests.js';
+
+// Synthetic green run results include a worker record of zero repository reads.
+function recordTestMemo(options) {
+  const reads = new Map(options.passed.map(test => [test, { files: [], directories: [] }]));
+  return recordObservedTestMemo({ reads, ...options });
+}
 
 const FILES = {
   'server/vitest.config.js': 'export default {};\n',
@@ -674,6 +681,59 @@ describe('planTestMemo and recordTestMemo', () => {
         expect(recordTestMemo({ scope: 'server', repoRoot: root, memoDir, plan: warm, passed: [test], dependencies: new Map([[test, [test]]]), source: 'ci' }).written).toBe(0);
       }
     }
+  });
+
+  it('refuses unkeyed runtime reads while recording keyed directories, temporary inputs and whole mocks', () => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'memo-read-probe-')));
+    memoDir = mkdtempSync(join(tmpdir(), 'memo-read-records-'));
+    const use = helper => `import { inventory } from './${helper}.js'; it('lists', async () => expect(await inventory()).toContain('value.txt'));`;
+    const imports = "import { readdir } from 'node:fs/promises'; import { dirname, resolve, join } from 'node:path'; import { fileURLToPath } from 'node:url';";
+    const rootFromModule = "resolve(dirname(fileURLToPath(import.meta.url)), '../..')";
+    writeRepo(root, {
+      ...FILES,
+      'client/src/value.txt': 'tracked',
+      'server/lib/escaping.js': `${imports} const DEFAULT_ROOT = ${rootFromModule}; const directory = root => join(root, 'client', 'src'); export function inventory({ repoRoot = DEFAULT_ROOT } = {}) { return readdir(directory(repoRoot)); }`,
+      'server/lib/keyed.js': `${imports} const ROOT = ${rootFromModule}; export function inventory() { return readdir(join(ROOT, 'client/src')); }`,
+      'server/lib/escaping.test.js': use('escaping'),
+      'server/lib/keyed.test.js': use('keyed'),
+      'server/lib/temporary.test.js': "import { readdirSync } from 'node:fs'; import { tmpdir } from 'node:os'; it('lists', () => expect(readdirSync(tmpdir())).toBeInstanceOf(Array));",
+      'server/lib/whole.test.js': "vi.mock('node:fs', () => ({ readFile: vi.fn() })); it('works', () => {});",
+      'server/lib/partial.test.js': "vi.mock('node:fs', async original => ({ ...await original(), readFile: vi.fn() })); it('works', () => {});",
+      'server/test/memoReadObserver.js': readFileSync(join(repoRootDir, 'server/test/memoReadObserver.js'), 'utf8'),
+      'server/vitest.setup.js': "import { dirname } from 'node:path'; import { observeMemoReads } from './test/memoReadObserver.js'; const worker = globalThis.__vitest_worker__; afterAll(observeMemoReads(process.env.PORTOS_TEST_MEMO_SERVED_DIR, dirname(worker.config.root), worker));",
+      'server/vitest.config.js': "export default { cacheDir: '.cache/vitest', test: { globals: true, setupFiles: ['./vitest.setup.js'], maxWorkers: 1 } };",
+    });
+    execFileSync('git', ['init', '-q'], { cwd: root });
+    execFileSync('git', ['add', '.'], { cwd: root });
+    const names = ['escaping', 'keyed', 'temporary', 'whole', 'partial'];
+    const files = names.map(name => `server/lib/${name}.test.js`);
+    const prepared = plan({ repoFiles: files, listTests: () => files.map(file => file.slice(7)) });
+    const run = spawnSync(process.execPath, [join(repoRootDir, 'server/node_modules/vitest/vitest.mjs'),
+      'run', ...files.map(file => file.slice(7)), '--experimental.recordDependencies'], {
+      cwd: join(root, 'server'), encoding: 'utf8', timeout: 60000,
+      env: { ...process.env, PORTOS_CI_TEST_SELECTION: '', PORTOS_TEST_MEMO_SERVED_DIR: memoDir },
+    });
+    expect(run.status, run.stdout + run.stderr).toBe(0);
+    const dependencies = readVitestDependencies(findVitestDependenciesFile(root, 'server'), 'server');
+    const reads = readMemoReads(memoDir);
+    expect(reads.get(files[0]).directories).toContain('client/src');
+    expect(reads.get(files[1]).directories).toContain('client/src');
+    expect(reads.get(files[0]).files).not.toContain('server/lib/escaping.js');
+    // A missing observer record is a safe exception only for the wholesale mock.
+    reads.delete(files[3]);
+    reads.delete(files[4]);
+    const options = { scope: 'server', repoRoot: root, memoDir, plan: prepared, passed: files, dependencies, reads };
+    const { unrecorded } = recordObservedTestMemo(options);
+    expect(unrecorded.map(({ test }) => test)).toEqual([files[0], files[4]]);
+    expect(unrecorded[0].reason).toContain('read outside key: client/src');
+    expect(unrecorded[1].reason).toContain('missing worker read record');
+    for (const file of [files[1], files[2], files[3]]) expect(readMemoRecord(memoDir, 'server', file)).toBeTruthy();
+    const recordTemporary = observation => recordObservedTestMemo({ ...options, passed: [files[2]],
+      reads: new Map(observation ? [[files[2], observation]] : []) });
+    expect(recordTemporary(null).written).toBe(0);
+    expect(recordTemporary({ files: ['client/src/value.txt'], directories: [] }).unrecorded[0].reason).toContain('read outside key: client/src/value.txt');
+    writeRepo(root, { 'untracked/input.txt': 'temporary', '.git/info/exclude': '/ignored/\n', 'ignored/input.txt': 'ignored' });
+    expect(recordTemporary({ files: ['untracked/input.txt', 'ignored/input.txt'], directories: ['untracked', 'ignored'] }).written).toBe(2);
   });
 
   // The #16424 probe: real Vitest records what each test loaded, the record

@@ -431,6 +431,7 @@ function factsFor(a, rel) {
     lazyModules: new Set(), // modules only reached through a literal import(): followed for selection only where no current record vouches (`recordedReach`)
     dataModules: new Set(), // side modules only read as data (as text, or listed by a directory read); never spawned, required or run as a worker
     edgeTargets: new Set(), // every file a literal relative import, require or mock-import names, JS or not
+    directoryInputs: new Set(),
     dataTrees: [], // directories past the limit that are keyed from the repository listing (`dataTree`)
     handedProblems: new Set(),
     handedDirs: [], // existing directories this file gives to a tool; inputs of a real-browser test (`gather`)
@@ -655,6 +656,7 @@ function addDir(r, dirRel, walk, guessed = false, open = false, via = null, filt
   // all known. Not a guessed one: the variable segment may leave the prefix (`join(HERE, p)` called
   // with '../../client/x.js'), and under the limit that guess was only ever an approximation.
   if (files === null) { if (walk || guessed) resolved.oversized.push(dirRel || '<repo root>'); else r.oversizedData.push(dirRel); return; }
+  if (filter === null) resolved.directoryInputs.add(dirRel || '.');
   for (const file of files) {
     if (filter !== null && !filter(posix.basename(file))) continue;
     addFile(r, file, { data: !walk });
@@ -706,6 +708,7 @@ function addHandedDir(a, dir, own, into, servedFiles = null) {
   if (data === null) return `directory input too large: ${dir}`;
   foldDataTree(into, dir, data);
   if (servedFiles) into.servedRoots?.add(dir);
+  else into.directoryInputs?.add(dir);
   return null;
 }
 
@@ -740,6 +743,7 @@ function gather(a, roots, { walk, testRel = null, stop = null, followMockOnly = 
     packageVersions: new Map(),
     dataPackages: new Map(),
     trees: new Set(), // directories keyed whole (`dataTree`) or by what a recorded run served (`servedTree`)
+    directoryInputs: new Set(),
     servedRoots: new Set(), // the handed directories keyed by `servedTree`
     tools: new Set(),
     unresolvedEdges: [],
@@ -805,11 +809,12 @@ function gather(a, roots, { walk, testRel = null, stop = null, followMockOnly = 
   if (testRel !== null && g.members.has(testRel) && reachesChrome(a, roots, walk)) addBrowserInputs(a, g, testRel, served);
   for (const [name, version] of g.dataPackages) if (!g.packageVersions.has(name)) g.packageVersions.set(name, version);
   const { members, inputs, absent, packageVersions: packages, tools, trees, servedRoots, unresolvedEdges, unresolvedInputs, hasOpenReads, never, git, gitFixture, gitRefusal, gitMember } = g;
-  return { members, inputs, absent, packages, tools, trees, servedRoots, unresolvedEdges, unresolvedInputs, hasOpenReads, never, git, gitFixture, gitRefusal, gitMember };
+  return { members, inputs, absent, packages, tools, trees, directoryInputs: g.directoryInputs, servedRoots, unresolvedEdges, unresolvedInputs, hasOpenReads, never, git, gitFixture, gitRefusal, gitMember };
 }
 
 /** Fold one closure member's own facts into the gathering `g`. */
 function foldMember(a, g, rel, f, testRel, nestedConfigPolicy = false) {
+  for (const dir of f.directoryInputs) g.directoryInputs.add(dir);
   for (const input of f.inputs) g.inputs.add(input);
   for (const tool of f.tools) g.tools.add(tool);
   const ownsTrees = testRel === null || gitRuleApplies(rel, testRel);
@@ -846,6 +851,7 @@ function foldMember(a, g, rel, f, testRel, nestedConfigPolicy = false) {
   for (const dir of ownsTrees ? f.dataTrees : []) {
     const data = dataTree(a, dir);
     if (data === null) { g.unresolvedInputs.push(`${rel}: directory input too large: ${dir}`); continue; }
+    g.directoryInputs.add(dir);
     foldDataTree(g, dir, data);
   }
   if (f.never) g.never = true;
@@ -990,18 +996,20 @@ function walkWorkspaceBase(a, roots, setupStops) {
   const stop = new Set([...WORKSPACE_SELECTION_MODULES, ...setupStops]);
   const files = new Set();
   const packageVersions = new Map();
+  const directoryInputs = new Set();
   const unresolved = [];
   for (const root of roots) {
     if (stop.has(root)) continue;
     if (a.fs.kind(root) !== 'file') { unresolved.push(`missing workspace input ${root}`); continue; }
     if (!JS_EXT.test(root)) { files.add(root); continue; }
     const closure = closureOf(a, root, null, stop, { followMockOnly: false });
+    for (const dir of closure.directoryInputs) directoryInputs.add(dir);
     for (const rel of closure.members) files.add(rel);
     for (const rel of closure.inputs) files.add(rel);
     for (const [name, version] of closure.packages) packageVersions.set(name, version);
     unresolved.push(...closure.unresolvedEdges, ...closure.unresolvedInputs);
   }
-  return { files, packages: packageVersions, unresolved };
+  return { files, directoryInputs, packages: packageVersions, unresolved };
 }
 
 /** Why a test is not memoizable, in order; `declared` when the first reasons are a decision someone wrote down. */
@@ -1020,7 +1028,7 @@ function verdictReasons(testRel, gathered, extra, baseClosure, requireEdges) {
   return { reasons, declared };
 }
 
-function verdict(a, testRel, gathered, extra, baseClosure, { requireEdges }) {
+function verdict(a, testRel, gathered, extra, baseClosure, { requireEdges, readCoverage }) {
   const { reasons, declared } = verdictReasons(testRel, gathered, extra, baseClosure, requireEdges);
   if (reasons.length) return { key: null, memoizable: false, reason: reasons[0], reasons, declared };
   const lines = [...extra.lines];
@@ -1052,6 +1060,7 @@ function verdict(a, testRel, gathered, extra, baseClosure, { requireEdges }) {
   }
   const keyWith = (head) => sha256([...head, ...lines].join('\n'));
   return {
+    ...(readCoverage ? { files, directories: new Set([...baseClosure.directoryInputs, ...gathered.directoryInputs]) } : {}),
     key: keyWith(a.environmentLines),
     acceptedKeys: a.acceptedEnvironments.map(({ label, lines: head }) => ({ label, key: keyWith(head) })),
     memoizable: true,
@@ -1154,9 +1163,9 @@ function recordedReach(a, testRel, record) {
  *
  * @returns {{ floor: Verdict, recorded: Verdict|null, closure: Set<string>, inputs: Set<string>, edgesResolved: boolean, hasOpenReads: boolean, narrowed: object|null }}
  */
-function analyzeTest(a, testRel, { baseClosure, recorded = null, digests = null, served = null }) {
+function analyzeTest(a, testRel, { baseClosure, recorded = null, digests = null, served = null, readCoverage = false }) {
   const fixtures = fixtureInputs(a, testRel);
-  const recordedVerdict = recorded === null ? null : recordedKeyVerdict(a, testRel, recorded, fixtures, baseClosure, served);
+  const recordedVerdict = recorded === null ? null : recordedKeyVerdict(a, testRel, recorded, fixtures, baseClosure, served, readCoverage);
   const narrowed = recordedVerdict?.memoizable && Array.isArray(digests) && digests.length === recorded.length
     ? recordedReach(a, testRel, { modules: recorded, digests, served })
     : null;
@@ -1164,7 +1173,7 @@ function analyzeTest(a, testRel, { baseClosure, recorded = null, digests = null,
   let floor = null;
   const walked = () => (closure ??= closureOf(a, testRel));
   return {
-    get floor() { return (floor ??= verdict(a, testRel, walked(), fixtures, baseClosure, { requireEdges: true })); },
+    get floor() { return (floor ??= verdict(a, testRel, walked(), fixtures, baseClosure, { requireEdges: true, readCoverage })); },
     recorded: recordedVerdict,
     get closure() { return walked().members; },
     get inputs() { return walked().inputs; },
@@ -1174,14 +1183,14 @@ function analyzeTest(a, testRel, { baseClosure, recorded = null, digests = null,
   };
 }
 
-function recordedKeyVerdict(a, testRel, recorded, fixtures, baseClosure, served) {
+function recordedKeyVerdict(a, testRel, recorded, fixtures, baseClosure, served, readCoverage) {
   const outside = recorded.find(outsideRepository);
   if (outside !== undefined) return { key: null, memoizable: false, reason: `loaded a module outside the repository: ${outside}`, reasons: [] };
   const gathered = gather(a, new Set([testRel, ...recorded]), { walk: false, testRel, served });
   // A record missing a setup entry (a per-file environment pragma, a
   // Vitest that stopped recording them) keeps the full static base.
   const base = baseClosure.recorded?.entries.every((rel) => gathered.members.has(rel)) ? baseClosure.recorded : baseClosure;
-  return verdict(a, testRel, gathered, fixtures, base, { requireEdges: false });
+  return verdict(a, testRel, gathered, fixtures, base, { requireEdges: false, readCoverage });
 }
 
 /**

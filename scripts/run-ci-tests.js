@@ -13,6 +13,7 @@ import {
   clearVitestDependencies, createToolVersionResolver, currentCommit, findVitestDependenciesFile,
   memoSummaryLine, memoUnrecordedLines, passedTestFiles, planTestMemo, prepareMemoRun, pruneTestMemo, readVitestDependencies, recordTestMemo, seedVitestDependencies, sliceTestCandidates, writeSelectionFile,
 } from './lib/testMemoRunner.js';
+import { readMemoReads } from './lib/testMemo/readCoverage.js';
 import { loadFactsCache, saveFactsCache } from './lib/testMemo/factsCache.js';
 import { hasMemoEntries, memoDirs, resolveMemoDir } from './lib/testMemoStore.js';
 import { SERVED_FILES_ENV, readServedFiles } from './lib/browserServedFiles.js';
@@ -269,6 +270,7 @@ async function executeTestPasses(passes, {
     process.env[SERVED_FILES_ENV] = servedDir;
   }
   let served = new Map();
+  let reads;
   const passed = [];
   let interrupted = false;
   let status = 0;
@@ -305,11 +307,12 @@ async function executeTestPasses(passes, {
   } finally {
     delete process.env[SERVED_FILES_ENV];
     if (servedDir) {
+      if (scope === 'server') reads = readMemoReads(servedDir);
       served = readServedFiles(servedDir, repoRoot);
       rmSync(servedDir, { recursive: true, force: true });
     }
   }
-  return { status, passed, served };
+  return { status, passed, served, reads };
 }
 
 export function shouldPublishTestMemo({ memoDir, readOnlyMemo, status, written = 0, pruned = null, factsStats = null }) {
@@ -319,7 +322,7 @@ export function shouldPublishTestMemo({ memoDir, readOnlyMemo, status, written =
   return written > 0 || prunedAny || coldFactsSeeded;
 }
 
-function finalizeTestMemo({ scope, plan, memoDir, readOnlyMemo }, { status, passed, served }) {
+function finalizeTestMemo({ scope, plan, memoDir, readOnlyMemo }, { status, passed, served, reads }) {
   // A run that may save its store bounds it first (the cache save follows a green step).
   const pruneMemo = () => {
     if (!memoDir || readOnlyMemo) return null;
@@ -341,7 +344,7 @@ function finalizeTestMemo({ scope, plan, memoDir, readOnlyMemo }, { status, pass
     const recorded = recordTestMemo({
       scope, repoRoot, memoDir, plan, passed: [...new Set(passed)],
       dependencies: readVitestDependencies(findVitestDependenciesFile(repoRoot, scope), scope),
-      served,
+      served, reads,
       source: process.env.CI ? 'ci' : 'local', commit: currentCommit(repoRoot),
     });
     written = recorded.written;

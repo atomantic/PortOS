@@ -15,6 +15,11 @@ tracked membership include that membership as an input. Dirty and newly
 added relevant files change the key. Unknown subprocesses, unbounded paths
 and live-service or machine-local inputs fail closed.
 
+The server runner records a verdict only when its key covers every tracked
+repository file the test read. A directory listing with tracked descendants
+must fall within a keyed directory input. The memo reports the first
+uncovered path and runs the test again when selected.
+
 Always-run guards execute when the plan requires them. Use
 `// test-memo: never` near the input boundary for tests that require live
 inputs the detector cannot capture. Smoke/full and browser project entries
