@@ -57,7 +57,7 @@ vi.mock('./agentPrVerification.js', async (importOriginal) => {
   };
 });
 
-const reviewGoalFidelityMock = vi.fn(async () => ({ fidelity: { review: null }, fidelityDowngrade: null }));
+const reviewGoalFidelityMock = vi.fn(async () => ({ fidelity: { review: null } }));
 const followUpAgentGoalFidelityMock = vi.fn(async () => null);
 vi.mock('./agentGoalFidelity.js', () => ({
   reviewGoalFidelity: (...args) => reviewGoalFidelityMock(...args),
@@ -158,7 +158,7 @@ beforeEach(() => {
   completeAgentMock.mockResolvedValue({ completedAt: '2026-11-20T00:00:00.000Z', result: {} });
   updateTaskMock.mockResolvedValue({});
   observePrClaimMock.mockResolvedValue(prObservation(PR_OBSERVATION.SKIPPED));
-  reviewGoalFidelityMock.mockResolvedValue({ fidelity: { review: null }, fidelityDowngrade: null });
+  reviewGoalFidelityMock.mockResolvedValue({ fidelity: { review: null } });
   dispatchTaskOutputHookOnceMock.mockResolvedValue({ ran: false });
   committedDuringRunMock.mockResolvedValue(true);
   detectPrimaryCheckoutDriftMock.mockResolvedValue({ drifted: false });

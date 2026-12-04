@@ -31,9 +31,9 @@ import { fenceBlock, UNTRUSTED_CONTENT_NOTICE } from './promptFencing.js';
 /**
  * Which verdicts trigger a follow-up.
  *
- * - `rethink`     — only the verdict that already holds the run (default; can't bury a tracker).
- * - `any-finding` — `rethink` OR `fix-first`; `fix-first` does not downgrade a run (see
- *                   `goalFidelityHoldsRun`), so an issue is the only thing carrying it past the run record.
+ * - `rethink`     — only the verdict most likely to need attention (default; can't bury a tracker).
+ * - `any-finding` — `rethink` OR `fix-first`; a verdict never changes the run's outcome, so an
+ *                   issue is the only thing carrying a finding past the run record.
  *
  * `ship` never triggers a follow-up.
  */
@@ -137,13 +137,13 @@ export function isGoalFidelityInvestigation(task) {
  * The overturn stamp on the finding a goal-fidelity investigation is about, or
  * `null` while that finding stands.
  *
- * Once the finding is disproved (`goalFidelity.overturned`, stamped by the calibration report), the
+ * Once the finding is disproved (`goalFidelity.overturned`, stamped by the false-positive report), the
  * investigation's deliverable is that verdict; grading any incidental diff against the embedded
  * objective would re-raise it. Only the LATEST judged run counts, so a newer unoverturned finding
  * keeps its investigation judged.
  *
  * @param {{ task: object, agents: object[] }} args
- * @returns {{ gap: string, calibrationTaskId: string, at: string }|null}
+ * @returns {{ gap: string, at: string, calibrationTaskId?: string }|null}
  */
 export function overturnedInvestigatedFinding({ task, agents }) {
   if (!isGoalFidelityInvestigation(task) || !Array.isArray(agents)) return null;

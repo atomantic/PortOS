@@ -415,13 +415,14 @@ export async function resolveForgeOutcome(ctx) {
   logPrCompletionVerdict({ agentId, task, prEvidence, primaryPrObservation });
 
   const retirementCompletion = isCleanupOnlyRecovery(task) ? await verifyCleanupCompletion(task) : null;
-  const { fidelity, fidelityDowngrade } = await reviewGoalFidelity({
+  const { fidelity } = await reviewGoalFidelity({
     agentId, task, workspacePath, startedAt: runStartedAt, deliveredVerdict,
     claimDisposition: reported.claimDisposition, retirementCompletion,
     executionReport: reported.reportedCompletion?.summary,
   });
-  const judgedVerdict = resolveAgentFinalVerdict({ ...verdictEvidence, fidelityReview: fidelity.review });
-  await followUpAgentGoalFidelity({ agentId, task, fidelity, fidelityDowngrade });
+  // The review is a note (#21612): the judged verdict is the delivered one.
+  const judgedVerdict = deliveredVerdict;
+  await followUpAgentGoalFidelity({ agentId, task, fidelity });
 
   return {
     reportedTaskOutcome: reported.reportedTaskOutcome,

@@ -5,10 +5,11 @@
  * commits exist, a change request was opened, the diff is decent code. None of
  * them can prove it is the change that was ASKED for, because no reviewer ever
  * sees the request. This gate re-reads the accumulated run-window diff against
- * the task's own objective and holds a run whose verdict is `rethink`.
+ * the task's own objective and records the verdict as a note on the run; a verdict never
+ * changes the run's outcome (#21612).
  *
  * The failure mode being pinned: a clean, reviewed, green run that quietly
- * shipped something else — and, on the other side, a gate so eager it holds a
+ * shipped something else — and, on the other side, a review so eager it fails a
  * run because a local model was down.
  */
 
@@ -134,7 +135,6 @@ import { cosEvents, emitLog } from '../cos/cosEvents.js';
 import { completeAgentRun } from './agentRunTracking.js';
 import { resolveFailedTaskUpdate } from './agentErrorAnalysis.js';
 import { declaresNoCommitCriterion, getTaskOutputHook, isProgrammaticIoTaskType, resolveTaskHookType } from '../taskTypeHooks.js';
-import { GOAL_FIDELITY_CATEGORY, GOAL_FIDELITY_HOLD_EVENT } from '../../lib/goalFidelity.js';
 import { resolveRepoForgeTarget } from '../../lib/workTracker.js';
 
 const verdict = (overrides = {}) => ({
@@ -299,11 +299,11 @@ describe('finalizeAgent — goal-fidelity gate', () => {
     });
 
     // The detector stays armed: an earlier merge is evidence, never a pass.
-    it('still holds the run when the reviewer answers rethink with that evidence', async () => {
+    it('still records the rethink verdict when the reviewer answers it with that evidence', async () => {
       priorTaskDeliveryMock.mockResolvedValueOnce(earlier);
       runLocalGoalFidelityReviewMock.mockResolvedValueOnce(verdict({ verdict: 'rethink', missing: ['the requested fix'] }));
       await finalize({ task: retryTask });
-      expect(completion()).toMatchObject({ success: false, goalFidelity: { verdict: 'rethink' } });
+      expect(completion()).toMatchObject({ success: true, goalFidelity: { verdict: 'rethink' } });
     });
 
     it('does not look on a first attempt', async () => {
@@ -460,7 +460,7 @@ describe('finalizeAgent — goal-fidelity gate', () => {
       ]);
       await finalize({ task });
       expect(runLocalGoalFidelityReviewMock).toHaveBeenCalledTimes(1);
-      expect(completion()).toMatchObject({ success: false, goalFidelity: { verdict: 'rethink' } });
+      expect(completion()).toMatchObject({ success: true, goalFidelity: { verdict: 'rethink' } });
     });
   });
 
@@ -489,7 +489,7 @@ describe('finalizeAgent — goal-fidelity gate', () => {
       runWindowDiffMock.mockResolvedValue({ diff: diffOf('server/lib/toon.js'), base: 'abc', truncated: false, reason: null });
       await finalize({ task, outputBuffer: 'Merged 10 PRs.' });
       expect(runLocalGoalFidelityReviewMock).toHaveBeenCalled();
-      expect(completion()).toMatchObject({ success: false, completionReason: GOAL_FIDELITY_CATEGORY });
+      expect(completion()).toMatchObject({ success: true });
     });
 
     it('still judges a test-only diff from a non-pr-watcher task', async () => {
@@ -510,7 +510,6 @@ describe('finalizeAgent — goal-fidelity gate', () => {
     expect(completion().goalFidelity).toBeUndefined();
     expect(runWindowDiffMock).not.toHaveBeenCalled();
     expect(runLocalGoalFidelityReviewMock).not.toHaveBeenCalled();
-    expect(cosEvents.emit).not.toHaveBeenCalledWith(GOAL_FIDELITY_HOLD_EVENT, expect.anything());
     expect(updateTaskMock).toHaveBeenCalledWith('task-1', expect.objectContaining({ status: 'completed' }), 'internal');
   });
 
@@ -532,7 +531,6 @@ describe('finalizeAgent — goal-fidelity gate', () => {
     expect(runLocalGoalFidelityReviewMock).not.toHaveBeenCalled();
     expect(completion()).toMatchObject({ success: true });
     expect(completion().goalFidelity).toBeUndefined();
-    expect(cosEvents.emit).not.toHaveBeenCalledWith(GOAL_FIDELITY_HOLD_EVENT, expect.anything());
   });
 
   it.each([0, 1, undefined])('still judges single-issue claims with swarmCount %s', async swarmCount => {
@@ -544,13 +542,13 @@ describe('finalizeAgent — goal-fidelity gate', () => {
     expect(completion().goalFidelity).toMatchObject({ verdict: 'ship' });
   });
 
-  it('resolves GitLab requirements for a manually marked claim and still holds unrelated work', async () => {
+  it('resolves GitLab requirements for a manually marked claim and records the verdict for unrelated work', async () => {
     resolveForgeForRepo.mockResolvedValue({ cli: 'glab' });
     execGlab.mockResolvedValue(JSON.stringify({ iid: 42, title: 'Retry opening', description: 'Retry synthesis failures.' }));
     runLocalGoalFidelityReviewMock.mockResolvedValue(verdict({ verdict: 'rethink', missing: ['Retry synthesis failures'] }));
     await finalize({ task: { id: 'task-1', description: 'Claim and ship', metadata: { claimFlow: true } } });
     expect(runLocalGoalFidelityReviewMock.mock.calls[0][0].objective).toContain('Retry synthesis failures.');
-    expect(completion().completionReason).toBe(GOAL_FIDELITY_CATEGORY);
+    expect(completion().success).toBe(true);
   });
 
   it.each(['no branch', 'missing body', 'wrong issue', 'oversized body', 'forge unavailable', 'credentials unavailable'])(
@@ -591,29 +589,22 @@ describe('finalizeAgent — goal-fidelity gate', () => {
     expect(result.goalFidelity.missing).toEqual(['the retry backoff']);
   });
 
-  it('holds a rethink verdict as needs-attention and raises it for the human', async () => {
+  it('records a rethink verdict as a note and leaves the run a success (#21612)', async () => {
     runLocalGoalFidelityReviewMock.mockResolvedValue(verdict({
       verdict: 'rethink',
       missing: ['the retry'],
       unrequested: ['an unrelated logging refactor'],
     }));
-    const finalized = await finalize({ runId: 'fidelity-held-run', prExpected: true });
-    expect(finalized).toMatchObject({ success: false, cleanupEvidence: { ok: true } });
-    expect(completeAgentRun).toHaveBeenCalledWith('fidelity-held-run', 'done', 0, 1000,
-      expect.objectContaining({ category: GOAL_FIDELITY_CATEGORY }), false, expect.objectContaining({ executionSuccess: true }));
+    const finalized = await finalize({ runId: 'fidelity-note-run', prExpected: true });
+    expect(finalized).toMatchObject({ success: true, cleanupEvidence: { ok: true } });
 
     const result = completion();
-    expect(result.success).toBe(false);
-    expect(result.completionReason).toBe(GOAL_FIDELITY_CATEGORY);
-    expect(result.errorAnalysis.category).toBe(GOAL_FIDELITY_CATEGORY);
-    expect(result.error).toContain('stated objective');
-    expect(result.errorAnalysis.suggestedFix).toContain('the retry');
-    expect(updateTaskMock).not.toHaveBeenCalledWith('task-1', expect.objectContaining({ status: 'completed' }), 'internal');
-    expect(cosEvents.emit).toHaveBeenCalledWith(GOAL_FIDELITY_HOLD_EVENT, expect.objectContaining({
-      agentId: 'agent-1',
-      taskId: 'task-1',
-      review: expect.objectContaining({ verdict: 'rethink' }),
-    }));
+    expect(result.success).toBe(true);
+    expect(result.completionReason).not.toBe('goal-fidelity-rethink');
+    expect(result.errorAnalysis).toBeFalsy();
+    expect(result.goalFidelity).toMatchObject({ verdict: 'rethink', missing: ['the retry'] });
+    expect(updateTaskMock).toHaveBeenCalledWith('task-1', expect.objectContaining({ status: 'completed' }), 'internal');
+    expect(emitLog).toHaveBeenCalledWith('info', expect.stringContaining('rethink'), expect.any(Object));
   });
 
   it('preserves a drift diagnosis over a missing PR and skips fidelity', async () => {
@@ -674,7 +665,6 @@ describe('finalizeAgent — goal-fidelity gate', () => {
     expect(result.goalFidelity).toEqual(reason
       ? { notJudged: true, reason, checkedAt: expect.any(String) }
       : undefined);
-    expect(cosEvents.emit).not.toHaveBeenCalledWith(GOAL_FIDELITY_HOLD_EVENT, expect.anything());
     expect(runGoalFidelityFollowUpMock).not.toHaveBeenCalled();
     expect(reportReviewerFailure).toHaveBeenCalledTimes(reason === 'reviewer-error' ? 1 : 0);
   });
@@ -735,7 +725,6 @@ describe('finalizeAgent — goal-fidelity gate', () => {
       await finalize({ task: { id: 'task-1', taskType: 'internal', description: 'Add a retry', metadata: { prCompletion } } });
       expect(runGoalFidelityFollowUpMock).not.toHaveBeenCalled();
       expect(completion().goalFidelity.verdict).toBe('rethink');
-      expect(cosEvents.emit).toHaveBeenCalledWith(GOAL_FIDELITY_HOLD_EVENT, expect.anything());
     });
 
     it('hands the follow-up the review, and records what it did on the run', async () => {
@@ -754,18 +743,17 @@ describe('finalizeAgent — goal-fidelity gate', () => {
       });
     });
 
-    it('does not raise a separate hold alert when a follow-up task carries the finding', async () => {
+    it('records a follow-up task on a successful run without raising a Review Hub alert', async () => {
       runGoalFidelityFollowUpMock.mockResolvedValue({
         ran: true,
         task: { id: 'cos-9', approvalRequired: true, duplicate: false },
       });
       await finalize();
-      expect(completion().success).toBe(false);
+      expect(completion().success).toBe(true);
       expect(completion().goalFidelity.followUp).toMatchObject({ taskId: 'cos-9', taskApprovalRequired: true });
-      expect(cosEvents.emit).not.toHaveBeenCalledWith(GOAL_FIDELITY_HOLD_EVENT, expect.anything());
     });
 
-    it('hands investigators the selected issue objective and the commits actually reviewed', async () => {
+      it('hands investigators the selected issue objective and the commits actually reviewed', async () => {
       const head = 'a'.repeat(40);
       const base = 'b'.repeat(40);
       execGit.mockImplementation(async args => ({ stdout: args[0] === 'rev-parse' && args[1] === 'HEAD' ? head : 'claim/issue-42', exitCode: 0 }));
@@ -828,8 +816,7 @@ describe('finalizeAgent — goal-fidelity gate', () => {
     it('a throwing follow-up does not change the run verdict', async () => {
       runGoalFidelityFollowUpMock.mockRejectedValue(new Error('forge exploded'));
       await finalize();
-      // Still held by the rethink verdict — and held for THAT reason, not the throw.
-      expect(completion()).toMatchObject({ success: false, completionReason: GOAL_FIDELITY_CATEGORY });
+      expect(completion()).toMatchObject({ success: true });
       expect(completion().goalFidelity.followUp).toBeUndefined();
     });
 
@@ -847,7 +834,6 @@ describe('finalizeAgent — goal-fidelity gate', () => {
       runLocalGoalFidelityReviewMock.mockResolvedValue(verdict({ verdict: 'fix-first' }));
       await finalize();
       expect(runGoalFidelityFollowUpMock).toHaveBeenCalled();
-      // fix-first is advisory — it records a finding without holding the run.
       expect(completion().success).toBe(true);
     });
   });
@@ -878,7 +864,6 @@ describe('finalizeAgent — goal-fidelity gate', () => {
       expect(completion()).toMatchObject({ success: true });
       expect(completion().goalFidelity).toMatchObject({ verdict: 'ship', source: 'forge-outcome' });
       expect(completion().goalFidelity.model).toBeUndefined();
-      expect(cosEvents.emit).not.toHaveBeenCalledWith(GOAL_FIDELITY_HOLD_EVENT, expect.anything());
     });
 
     it.each([
