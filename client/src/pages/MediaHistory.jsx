@@ -10,7 +10,7 @@
  */
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Link, useLocation, useNavigate } from '../lib/router/index.js';
+import { Link, useNavigate } from '../lib/router/index.js';
 import { Combine, Image as ImageIcon, Film, Search, X, ShieldCheck, HardDrive, LayoutGrid } from '../components/icons';
 import MediaBatchImport from '../components/media/MediaBatchImport';
 import InfiniteScrollFooter from '../components/ui/InfiniteScrollFooter';
@@ -77,16 +77,17 @@ const FILTERS = [
 ];
 
 
-export default function MediaHistory() {
+export default function MediaHistory({ galleryRoute = false }) {
   const navigate = useNavigate();
-  const isGalleryRoute = useLocation().pathname.endsWith('/gallery');
+  const isGalleryRoute = galleryRoute;
+  const pageLabel = isGalleryRoute ? 'media gallery' : 'media history';
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [videoSizeOverBytes, setVideoSizeOverBytes] = useState('');
   const [stitchMode, setStitchMode] = useState(false);
   const [showHosting, setShowHosting] = useState(false);
   // The /media/gallery route opens in gallery view; /media/history restores the
-  // stored preference. App.jsx keys the two routes apart so each remounts.
+  // stored preference. App.jsx passes `galleryRoute` and keys the two routes apart so each remounts.
   const [galleryView, setGalleryView] = useState(() => isGalleryRoute || safeReadStorage(HISTORY_GALLERY_KEY) === '1');
   const [collectionId, setCollectionId] = useState('');
   const [densityId, setDensityId] = useState(readInitialDensity);
@@ -311,7 +312,7 @@ export default function MediaHistory() {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              aria-label="Search media history"
+              aria-label={`Search ${pageLabel}`}
               placeholder="Search prompt, model, character, place…"
               className="w-full pl-7 pr-7 py-1 bg-port-bg border border-port-border rounded text-xs text-white placeholder-gray-500 focus:outline-none focus:border-port-accent"
             />
@@ -525,9 +526,9 @@ export default function MediaHistory() {
       }} />}
 
       {loading && items.length === 0 ? (
-        <PageSkeleton header="none" label="Loading media history" layout="grid" cards={galleryView ? 18 : 10} gridColsClass={galleryView ? density.gridClassName : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'} />
+        <PageSkeleton header="none" label={`Loading ${pageLabel}`} layout="grid" cards={galleryView ? 18 : 10} gridColsClass={galleryView ? density.gridClassName : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'} />
       ) : items.length === 0 && page.error ? (
-        <ListLoadError what="media history" error={{ message: page.error }} onRetry={page.retry} />
+        <ListLoadError what={pageLabel} error={{ message: page.error }} onRetry={page.retry} />
       ) : items.length === 0 ? (
         <div className="bg-port-card border border-port-border rounded-xl p-8 text-center text-gray-500 text-sm">
           {query.trim()
