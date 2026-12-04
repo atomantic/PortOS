@@ -232,4 +232,35 @@ describe('useSettingsSlice', () => {
     await act(async () => { await result.current.save(); });
     expect(diffWrite).toHaveBeenCalledWith({ name: 'b' }, { name: 'a' });
   });
+
+  it('refuses a save whose fields overlap one already in flight', async () => {
+    getSettings.mockResolvedValue({});
+    const pending = deferred();
+    updateSettings.mockReturnValueOnce(pending.promise).mockResolvedValue({});
+    const { result } = render({ read: () => ({ one: '1', two: '2' }) });
+    await waitFor(() => expect(result.current.state).toBe('ready'));
+    let first;
+    let overlapping;
+    let whole;
+    await act(async () => {
+      first = result.current.save({ scope: 'a', fields: ['one', 'two'], patch: { x: 1 } });
+      overlapping = await result.current.save({ scope: 'b', fields: ['two'], patch: { x: 2 } });
+      whole = await result.current.save({ scope: 'c', patch: { x: 3 } });
+    });
+    expect(overlapping).toBe(false);
+    expect(whole).toBe(false);
+    await act(async () => { pending.resolve({}); await first; });
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing when normalize throws, leaving the form dirty', async () => {
+    getSettings.mockResolvedValue({ widget: { name: 'a' } });
+    const { result } = render({ normalize: () => { throw new Error('cannot normalize'); } });
+    await waitFor(() => expect(result.current.state).toBe('ready'));
+    act(() => result.current.set('name', 'b'));
+    await act(async () => { await result.current.save(); });
+    expect(updateSettings).not.toHaveBeenCalled();
+    expect(result.current.isDirty).toBe(true);
+    expect(result.current.saveError).toBe('cannot normalize');
+  });
 });

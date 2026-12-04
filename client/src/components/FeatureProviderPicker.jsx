@@ -7,14 +7,16 @@ import { getProviders } from '../services/apiProviders.js';
 import { getSettings, updateSettings } from '../services/apiSystem.js';
 import { filterSelectableModels } from '../utils/providerModels';
 
-// The saved provider pin resolved against the offered providers. An ineligible
-// saved Autofixer pin stays unselected so the replacement remains an explicit
-// choice even when only one provider is available.
+// The saved provider pin resolved against the offered providers. The Autofixer
+// never shows a provider it will not run: an ineligible pin stays unselected, and
+// with no pin only its runtime default (`fallbackId`) is shown, so any other
+// eligible provider remains an explicit choice even when it is the only one.
 function resolveSelection(providers, cfg, { autofixer, fallbackId }) {
   const saved = providers.find((x) => x.id === cfg.providerId);
+  const fallback = providers.find((x) => x.id === fallbackId);
   const resolved = autofixer && cfg.providerId
     ? saved
-    : saved || providers.find((x) => x.id === fallbackId) || providers[0];
+    : saved || fallback || (autofixer ? undefined : providers[0]);
   const offered = resolved ? filterSelectableModels(resolved.models || [resolved.defaultModel]) : [];
   return {
     providerId: resolved?.id || '',

@@ -17,6 +17,9 @@ import useUnsavedChangesGuard from './useUnsavedChangesGuard.js';
 
 const pick = (object, keys) => Object.fromEntries(keys.map((key) => [key, object?.[key]]));
 const without = (object, key) => Object.fromEntries(Object.entries(object).filter(([name]) => name !== key));
+// Two saves conflict when they share a scope or a field; a save with no `fields` covers the whole form.
+const conflicts = (inFlight, scope, fields) => [...inFlight].some(([otherScope, otherFields]) => otherScope === scope
+  || !fields || !otherFields || fields.some((field) => otherFields.includes(field)));
 const asError = (err) => (err instanceof Error ? err : new Error('Request failed'));
 const fetchSettings = () => getSettings({ silent: true });
 
@@ -41,7 +44,9 @@ const fetchSettings = () => getSettings({ silent: true });
  * `save({ patch, fields, scope, successMessage, failureLabel, normalize })` resolves `true` on success
  * and `false` when refused or failed. It is refused until a load has succeeded, so defaults shown after
  * a failed read can never be written over stored settings, and while a save with the same `scope` is in
- * flight (saves in different scopes may overlap: `saving` is true for any, `isSaving(scope)` for one).
+ * flight, or whose `fields` overlap another in-flight save's (a save with no `fields` covers the whole
+ * form). Saves in different scopes over different fields may overlap: `saving` is true for any,
+ * `isSaving(scope)` for one.
  * `fields` limits which values join the saved snapshot (a tab whose sections save separately); `patch`
  * (an object, or a function of the values that may throw like `write`) replaces `write(values)`;
  * `scope` keys the failure so a section reads only its own (`saveErrorFor(scope)`, retired by
@@ -65,7 +70,7 @@ export default function useSettingsSlice({
 
   // Latest-render snapshot so callbacks stay stable and `save` sees the current form, never a closure.
   const latest = useRef({});
-  const inFlight = useRef(new Set());
+  const inFlight = useRef(new Map());
   latest.current = { read, write, load, normalize, values, saved, state, successMessage, failureLabel, slicePath };
 
   // Each attempt owns its own `active` flag: a slow response from an earlier attempt resolves after the
@@ -98,11 +103,11 @@ export default function useSettingsSlice({
 
   const save = useCallback(async ({ patch, fields, scope = '', successMessage: successOverride, failureLabel, normalize } = {}) => {
     const current = latest.current;
-    if (current.state !== 'ready' || inFlight.current.has(scope)) return false;
+    if (current.state !== 'ready' || conflicts(inFlight.current, scope, fields)) return false;
     const submitted = current.values;
     // A ref, not state, so two clicks in one tick cannot both pass the check above.
-    inFlight.current.add(scope);
-    setSavingScopes([...inFlight.current]);
+    inFlight.current.set(scope, fields ?? null);
+    setSavingScopes([...inFlight.current.keys()]);
     setFailures((previous) => without(previous, scope));
     const fail = (err, text) => {
       setFailures((previous) => ({ ...previous, [scope]: err?.message || 'Failed to save settings' }));
@@ -111,11 +116,16 @@ export default function useSettingsSlice({
     };
     const release = () => {
       inFlight.current.delete(scope);
-      setSavingScopes([...inFlight.current]);
+      setSavingScopes([...inFlight.current.keys()]);
     };
+    // Everything that can throw before the request runs first, so a refusal or a bad normalizer leaves
+    // both the server and the form baseline untouched.
     let body;
+    let normalized;
     try {
       body = typeof patch === 'function' ? patch(submitted, current.saved) : (patch ?? current.write(submitted, current.saved));
+      const normalizer = normalize ?? current.normalize;
+      normalized = normalizer ? normalizer(submitted) : submitted;
     } catch (err) {
       // A refusal from `write`, not a request failure: its own text is the whole message.
       release();
@@ -124,8 +134,6 @@ export default function useSettingsSlice({
     try {
       if (current.slicePath) await patchSettingsSlice(current.slicePath, body, { silent: true });
       else await updateSettings(body, { silent: true });
-      const normalizer = normalize ?? current.normalize;
-      const normalized = normalizer ? normalizer(submitted) : submitted;
       if (fields) markFieldsSaved(pick(normalized, fields), pick(submitted, fields));
       else markSaved(normalized, submitted);
       const message = successOverride ?? current.successMessage;
