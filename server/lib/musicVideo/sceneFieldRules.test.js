@@ -10,6 +10,10 @@ describe('shot field table (#21614)', () => {
     expect(missing, `add re-plan, split and approval rules for: ${missing.join(', ')}`).toEqual([]);
   });
 
+  it('has an entry for every runtime shot key', () => {
+    expect(SCENE_RUNTIME_KEYS.filter((key) => !(key in SCENE_FIELD_RULES))).toEqual([]);
+  });
+
   it('names no key the schema and the runtime shot lack', () => {
     const known = new Set([...schemaKeys, ...SCENE_RUNTIME_KEYS]);
     expect(Object.keys(SCENE_FIELD_RULES).filter((key) => !known.has(key))).toEqual([]);
@@ -21,6 +25,11 @@ describe('shot field table (#21614)', () => {
       for (const [side, value, plain] of [['replan', replan, ['keep', 'fresh']], ['split', split, ['copy', 'drop', 'timing']]]) {
         if (typeof value === 'function') continue;
         if (plain.includes(value)) continue;
+        const copyWith = /^copy-with:(.+)$/.exec(value)?.[1];
+        if (copyWith) {
+          expect(SCENE_FIELD_RULES[copyWith]?.split, `${key}.split = ${value}`).toBe('copy');
+          continue;
+        }
         const target = /^with:(.+)$/.exec(value)?.[1];
         expect(target && typeof SCENE_FIELD_RULES[target]?.[side] === 'function', `${key}.${side} = ${value}`).toBe(true);
       }

@@ -10,7 +10,8 @@
  *            'fresh' take the planner's value (the old shot's is dropped)
  *            'with:<key>' carried (or not) by <key>'s function rule
  *            fn(prior) -> patch merged over the planner's shot
- *  - split:  'copy'  goes through the create schema and buildScene onto each cut piece
+ *  - split:  'copy-with:<key>' like 'copy', but only while <key> is set
+ *            'copy'  goes through the create schema and buildScene onto each cut piece
  *                    (only when set), so the piece starts from the shot's values
  *            'drop'  the piece starts from buildScene defaults
  *            'timing' the split plan sets it per piece
@@ -68,8 +69,8 @@ export const SCENE_FIELD_RULES = {
   performanceSpeaker: rule('fresh', 'copy', false),
   performanceStyle: rule('fresh', 'copy', false),
   panelId: rule('fresh', 'copy', true),
-  panelRev: rule('fresh', 'copy', true),
-  panelArt: rule('fresh', 'copy', true),
+  panelRev: rule('fresh', 'copy-with:panelId', true),
+  panelArt: rule('fresh', 'copy-with:panelId', true),
 
   frameReferenceIds: rule('fresh', 'drop', true),
   clipReferenceIds: rule('fresh', 'drop', true),
@@ -145,7 +146,9 @@ export function replanCarry(prior) {
 export function splitSeedInput(scene) {
   const input = {};
   for (const [key, { split }] of Object.entries(SCENE_FIELD_RULES)) {
-    if (split === 'copy' && scene[key] != null) input[key] = scene[key];
+    if (scene[key] == null) continue;
+    const gate = typeof split === 'string' ? /^copy-with:(.+)$/.exec(split)?.[1] : null;
+    if (split === 'copy' || (gate && scene[gate] != null)) input[key] = scene[key];
   }
   return input;
 }

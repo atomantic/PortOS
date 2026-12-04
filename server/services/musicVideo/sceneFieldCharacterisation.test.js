@@ -66,26 +66,30 @@ describe('shot field survival (#21614 characterisation)', () => {
   afterEach(() => { vi.useRealTimers(); });
 
   it('re-plan of a fully set still shot', () => {
-    const project = projectWith([fullShot()]);
+    const project = projectWith([fullShot({ preMusic: undefined })]);
     const { scenes } = replaceScenes(project, [{ startSec: 0, endSec: 8, prompt: 'planner prompt', label: 'Planned', frameReferenceIds: ['plan-ref'], clipReferenceIds: ['plan-clip'], researchReferences: [], clipSound: { volume: 0.5 }, shotMode: 'cutaway' }]);
+    expect(scenes[0].sceneId).toBe('mvs-prior');
     expect(stable(scenes)).toMatchSnapshot();
   });
 
   it('re-plan of a fully set footage shot', () => {
-    const project = projectWith([fullShot({ visualLayer: 'footage' })]);
+    const project = projectWith([fullShot({ preMusic: undefined, visualLayer: 'footage' })]);
     const { scenes } = replaceScenes(project, [{ startSec: 0, endSec: 8, prompt: 'planner prompt' }]);
+    expect(scenes[0].sceneId).toBe('mvs-prior');
     expect(stable(scenes)).toMatchSnapshot();
   });
 
   it('re-plan of a still with a photo sequence but no image effect', () => {
-    const project = projectWith([fullShot({ imageEffect: undefined, imageEffectSec: undefined })]);
+    const project = projectWith([fullShot({ preMusic: undefined, imageEffect: undefined, imageEffectSec: undefined })]);
     const { scenes } = replaceScenes(project, [{ startSec: 0, endSec: 8, prompt: 'planner prompt' }]);
+    expect(scenes[0].sceneId).toBe('mvs-prior');
     expect(stable(scenes)).toMatchSnapshot();
   });
 
   it('re-plan of a cold-open shot', () => {
     const project = projectWith([fullShot({ startSec: null, endSec: null })]);
     const { scenes } = replaceScenes(project, [{ prompt: 'planner', preMusic: { durationSec: 4 }, panelId: 'panel-example-1' }]);
+    expect(scenes[0].sceneId).toBe('mvs-prior');
     expect(stable(scenes)).toMatchSnapshot();
   });
 
