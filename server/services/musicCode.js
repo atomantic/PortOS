@@ -17,6 +17,7 @@
  * press in the same request (AI Provider Usage Policy: no cold bootstrap).
  */
 
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../lib/creativeLatitude.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { trimTo } from '../lib/textUtils.js';
 import { wavDurationMs } from '../lib/wavAudioFile.js';
@@ -115,9 +116,10 @@ function buildMusicCodePrompt({ language = 'strudel', current, ...input } = {}) 
  */
 export function previewMusicCodePrompt(input = {}) {
   const language = PROMPT_BUILDERS[input.language] ? input.language : 'strudel';
-  const sentPrompt = buildMusicCodePrompt({ ...input, language });
+  const sentPrompt = withCreativeLatitude(buildMusicCodePrompt({ ...input, language }));
   const rules = buildMusicCodePrompt({ language }).replace(briefSections({}), '');
   const promptAdditions = [
+    [CREATIVE_LATITUDE_ADDITION.id, CREATIVE_LATITUDE_ADDITION.label, CREATIVE_LATITUDE_ADDITION.text],
     ['code-rules', `${LANGUAGE_LABELS[language]} writing rules`, rules],
     ['animation-script', 'Animation script', trimTo(input.scene, MAX_SCENE)],
     ['length', 'Length', input.durationSec ? `${input.durationSec} seconds` : ''],
@@ -149,7 +151,7 @@ export async function writeMusicCode({ language = 'strudel', providerId, model, 
     provider,
     model: selectedModel ?? undefined,
     effort,
-    prompt: buildMusicCodePrompt({ ...brief, language }),
+    prompt: withCreativeLatitude(buildMusicCodePrompt({ ...brief, language })),
     source: 'music-code',
   });
 

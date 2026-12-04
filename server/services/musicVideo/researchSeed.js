@@ -16,6 +16,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creativeLatitude.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { execGit } from '../../lib/execGit.js';
 import { extractJson } from '../../lib/jsonExtract.js';
@@ -167,7 +168,7 @@ async function researchSubjectImages({ subject, count = RESEARCH_SEED_DEFAULT_CO
     });
     result = await runCancellablePrompt(deps.run, {
       provider, model: selectedModel, effort: effort || undefined, executionOptions,
-      prompt: researchSeedPrompt(subject, count), source: 'music-video-research-seed', allowFallback: false, cwd, timeout: RUN_TIMEOUT_MS,
+      prompt: withCreativeLatitude(researchSeedPrompt(subject, count)), source: 'music-video-research-seed', allowFallback: false, cwd, timeout: RUN_TIMEOUT_MS,
     }, signal);
   } finally {
     await rm(cwd, { recursive: true, force: true }).catch(() => {});
@@ -208,9 +209,10 @@ const emit = (payload) => musicVideoEvents.emit('research-seed', payload);
 async function startResearch({ projectId, target, what, room, limit, input, hasHostControl, save }) {
   const subject = input.subject.trim();
   const count = Math.min(input.count || RESEARCH_SEED_DEFAULT_COUNT, Math.max(room, 0));
-  const sentPrompt = researchSeedPrompt(subject, count || RESEARCH_SEED_DEFAULT_COUNT);
+  const bare = researchSeedPrompt(subject, count || RESEARCH_SEED_DEFAULT_COUNT);
+  const sentPrompt = withCreativeLatitude(bare);
   // Everything after the subject line is PortOS's own instruction block (#11317).
-  const promptAdditions = [{ id: 'research-seed-instructions', label: 'Research instructions', text: sentPrompt.split('\n').slice(2).join('\n') }];
+  const promptAdditions = [{ id: 'research-seed-instructions', label: 'Research instructions', text: bare.split('\n').slice(2).join('\n') }, CREATIVE_LATITUDE_ADDITION];
   if (input.preview) return { status: 'preview', sentPrompt, promptAdditions };
   if (count < 1) throw new ServerError(`This ${what} already has ${limit} photos. Remove one first.`, { status: 409, code: 'RESEARCH_FULL' });
   const id = target.sceneId ?? target.cameoId;

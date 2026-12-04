@@ -7,6 +7,7 @@
  */
 import { ServerError } from '../../lib/errorHandler.js';
 import { extractJson } from '../../lib/jsonExtract.js';
+import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creativeLatitude.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { toolFreeOneShotRefusal } from '../../lib/provider/providerVendors.js';
 import { previzCutPatchSchema, previzProposalPartSchemas } from '../../lib/musicVideo/musicVideoStoryValidation.js';
@@ -145,8 +146,9 @@ function readProposal(text, { world, worldId, cast, objects, vehicles: currentVe
 export async function proposePrevizEdit(id, input, { hasHostControl = false } = {}) {
   const project = await requireProject(id);
   const context = await previzContext(project);
-  const additions = [...context.additions, promptAddition('previz-request', 'Director’s request', input.instruction)];
-  const sentPrompt = additions.map(({ label, text }) => `${label}:\n${text}`).join('\n\n');
+  const additions = [...context.additions, promptAddition('previz-request', 'Director’s request', input.instruction), CREATIVE_LATITUDE_ADDITION];
+  // The hub stamps creative sources too; stamping here keeps the preview byte-identical to what is sent.
+  const sentPrompt = withCreativeLatitude(additions.filter((a) => a !== CREATIVE_LATITUDE_ADDITION).map(({ label, text }) => `${label}:\n${text}`).join('\n\n'));
   if (input.preview) return { sentPrompt, promptAdditions: additions, proposal: {}, summary: '', dropped: [] };
   const { provider, selectedModel } = await deps.resolve({ providerId: input.providerId, model: input.model || undefined });
   if (!provider || provider.id !== input.providerId || provider.enabled === false) throw new ServerError('The selected provider is unavailable.', { status: 400, code: 'NO_PROVIDER' });

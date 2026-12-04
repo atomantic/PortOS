@@ -6,6 +6,7 @@ const project = {
   scenes: [{ sceneId: 'a', label: 'Shot 1', startSec: 0, endSec: 2, framePrompt: 'Frame A', prompt: 'Motion A', shotSheet: { emotion: 'Scared' } }, { sceneId: 'b', label: 'Shot 2', startSec: 2, endSec: 4 }],
 };
 vi.mock('./requireProject.js', () => ({ requireProject: vi.fn(async () => project) }));
+const { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } = await import('../../lib/creativeLatitude.js');
 const { proposeShotSheet, __setShotSheetDepsForTests } = await import('./shotSheetProposals.js');
 const { shotSheetProposeSchema } = await import('../../lib/musicVideo/musicVideoStoryValidation.js');
 const { mergeShotSheetBackfill } = await import('../../lib/musicVideo/musicVideoShotSheet.js');
@@ -17,6 +18,16 @@ const base = { providerId: 'prov', sceneIds: ['a'] };
 beforeEach(() => { vi.clearAllMocks(); __setShotSheetDepsForTests({ resolve: async () => ({ provider, selectedModel: 'm' }), run }); });
 
 describe('proposeShotSheet', () => {
+  // Catches the preview omitting the creative-latitude clause the hub stamps onto the sent prompt (#21498).
+  it('previews the same prompt it sends, with the creative-latitude chip', async () => {
+    const preview = await proposeShotSheet('p', { ...base, direction: 'to-prompts', preview: true });
+    run.mockResolvedValue({ text: JSON.stringify({ shots: [] }) });
+    await proposeShotSheet('p', { ...base, direction: 'to-prompts' });
+    const sent = run.mock.calls[0][0].prompt;
+    expect(sent).toBe(preview.sentPrompt);
+    expect(withCreativeLatitude(sent)).toBe(sent);
+    expect(preview.promptAdditions).toContainEqual(CREATIVE_LATITUDE_ADDITION);
+  });
   // Catches the visible prompt preview actually calling a provider, or hiding what it would send (#11315).
   it('previews what would be sent without calling the provider', async () => {
     const result = await proposeShotSheet('p', { ...base, direction: 'to-prompts', preview: true, instruction: 'Darker' });

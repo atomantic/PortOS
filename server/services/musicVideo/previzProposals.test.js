@@ -12,6 +12,7 @@ const project = {
   previz: { worldId: 'world-1', cuts: [{ id: 'c1', sceneId: 'a', placeSubjectId: 'street', holderSubjectId: 'k' }], tracks: [] },
 };
 vi.mock('./requireProject.js', () => ({ requireProject: vi.fn(async () => project) }));
+const { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } = await import('../../lib/creativeLatitude.js');
 const { proposePrevizEdit, __setPrevizProposalDepsForTests } = await import('./previzProposals.js');
 
 const provider = { id: 'prov', enabled: true, type: 'api' };
@@ -24,6 +25,16 @@ beforeEach(() => {
 });
 
 describe('proposePrevizEdit', () => {
+  // Catches the preview omitting the creative-latitude clause the hub stamps onto the sent prompt (#21498).
+  it('previews the same prompt it sends, with the creative-latitude chip', async () => {
+    const preview = await proposePrevizEdit('p', { ...base, preview: true });
+    run.mockResolvedValue({ text: '{}' });
+    await proposePrevizEdit('p', base);
+    const sent = run.mock.calls[0][0].prompt;
+    expect(sent).toBe(preview.sentPrompt);
+    expect(withCreativeLatitude(sent)).toBe(sent);
+    expect(preview.promptAdditions).toContainEqual(CREATIVE_LATITUDE_ADDITION);
+  });
   // Catches the "Show full prompt" preview calling a provider, or hiding the world, cuts or request it would send (#11315).
   it('previews the exact prompt without calling the provider', async () => {
     const result = await proposePrevizEdit('p', { ...base, preview: true });
