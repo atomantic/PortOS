@@ -136,6 +136,23 @@ describe('CoS Schedule Routes', () => {
     expect(recovery.retireInventoriedCheckout).not.toHaveBeenCalled();
   });
 
+  it('routes the explicit back-up-and-retire action to the superseded path and relays its refusal reason', async () => {
+    const tuple = { path: '/synthetic/checkout', head: 'a'.repeat(40), branch: 'claim/42', locked: false, lockReason: null };
+    recovery.retireInventoriedCheckout.mockClear();
+    recovery.retireInventoriedCheckout.mockResolvedValue({ ok: true, branchDeleted: true, archiveDir: '/synthetic/backup' });
+    const ok = await request(app).post('/api/cos/schedule/branch-reconcile/checkouts/retire-superseded').send({ appId: 'app-1', ...tuple });
+    expect(ok.status).toBe(200);
+    expect(recovery.retireInventoriedCheckout).toHaveBeenCalledWith({ appId: 'app-1', release: tuple, superseded: true });
+    recovery.retireInventoriedCheckout.mockClear();
+    expect((await request(app).post('/api/cos/schedule/branch-reconcile/checkouts/retire-superseded').send({ appId: 'app-1', ...tuple, head: 'nope' })).status).toBe(400);
+    expect(recovery.retireInventoriedCheckout).not.toHaveBeenCalled();
+    recovery.retireInventoriedCheckout.mockResolvedValue({ ok: false, reason: 'superseded-verdict-invalid' });
+    app.use(errorMiddleware);
+    const refused = await request(app).post('/api/cos/schedule/branch-reconcile/checkouts/retire-superseded').send({ appId: 'app-1', ...tuple });
+    expect(refused.status).toBe(409);
+    expect(refused.body.context).toEqual({ reason: 'superseded-verdict-invalid' });
+  });
+
   it('no longer exposes the digest-bound review endpoint', async () => {
     const response = await request(app).post('/api/cos/schedule/branch-reconcile/checkouts/review').send({ appId: 'app-1' });
     expect(response.status).toBe(404);

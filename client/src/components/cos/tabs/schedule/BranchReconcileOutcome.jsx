@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { formatCount, formatDateTime } from '../../../../utils/formatters';
-import { retireBranchReconcileCheckout, refreshBranchReconcileInventory } from '../../../../services/apiAgents.js';
+import { retireBranchReconcileCheckout, retireSupersededBranchReconcileCheckout, refreshBranchReconcileInventory } from '../../../../services/apiAgents.js';
 import useMounted from '../../../../hooks/useMounted';
 import { isHttpUrl } from '../../../../utils/urlNormalize';
 
@@ -9,6 +9,9 @@ const STATUS_LABELS = { drained: 'No remaining work in last scan', incomplete: '
 // Only a post-cleanup inventory row carries the exact checkout (path, HEAD and
 // lock) a scoped release must name; branch-only holds have nothing to release.
 const isInventoriedCheckout = entry => Boolean(!entry.checkoutMissing && entry.path && entry.head && typeof entry.locked === 'boolean');
+// A held checkout whose uncommitted edits a SUPERSEDED verdict covers (#21425).
+// The row only describes it; the server re-proves the verdict before removal.
+const isSupersededHold = entry => entry.delivery === 'superseded' && Boolean(entry.supersededVerdict) && Boolean(entry.branch) && entry.locked === false;
 const checkoutKey = (appId, entry) => `${appId}\0${entry.path}\0${entry.head}`;
 const NONE = new Set();
 
@@ -23,21 +26,34 @@ function InventoryEntry({ appId, entry, onRetired }) {
       {entry.head && <p className="break-all">HEAD: {entry.head}</p>}
       {entry.locked && <p>Lock: {entry.lockReason || 'No reason recorded'}</p>}
       {entry.managed === false && <p>Outside managed worktree roots</p>}
-      {appId !== 'null' && isInventoriedCheckout(entry) && <RetireCheckout key={JSON.stringify([appId, entry.path, entry.head, entry.branch, entry.locked, entry.lockReason, entry.reason])} appId={appId} entry={entry} onRetired={onRetired} />}
+      {isSupersededHold(entry) && <SupersededVerdict verdict={entry.supersededVerdict} />}
+      {appId !== 'null' && isInventoriedCheckout(entry) && (isSupersededHold(entry)
+        ? <RetireCheckout superseded key={JSON.stringify([appId, entry.path, entry.head, entry.branch, entry.locked, entry.lockReason, entry.reason, 'superseded'])} appId={appId} entry={entry} onRetired={onRetired} />
+        : <RetireCheckout key={JSON.stringify([appId, entry.path, entry.head, entry.branch, entry.locked, entry.lockReason, entry.reason])} appId={appId} entry={entry} onRetired={onRetired} />)}
     </li>
+  );
+}
+
+function SupersededVerdict({ verdict }) {
+  return (
+    <div className="rounded border border-port-border p-2">
+      <p className="text-gray-300">Superseded: its uncommitted edits were verified as replaced on the default branch.</p>
+      {verdict.replacedBy?.length > 0 && <p className="break-all">Replaced by: {verdict.replacedBy.join(', ')}</p>}
+      {verdict.replacedByNote && <p className="break-words">{verdict.replacedByNote}</p>}
+    </div>
   );
 }
 
 // The confirmation IS the scoped release: it names this row's path, HEAD,
 // branch and lock text, and the server refuses if any of them changed since.
-function RetireCheckout({ appId, entry, onRetired }) {
+function RetireCheckout({ appId, entry, onRetired, superseded = false }) {
   const [state, setState] = useState('idle');
   const [error, setError] = useState(null);
   const release = { appId, path: entry.path, head: entry.head, branch: entry.branch ?? null, locked: entry.locked, lockReason: entry.lockReason ?? null };
   const retire = async () => {
     setState('pending');
     setError(null);
-    const result = await retireBranchReconcileCheckout(release, { silent: true }).catch(err => {
+    const result = await (superseded ? retireSupersededBranchReconcileCheckout : retireBranchReconcileCheckout)(release, { silent: true }).catch(err => {
       setError(err?.message || 'Checkout retirement failed');
       return null;
     });
@@ -50,22 +66,26 @@ function RetireCheckout({ appId, entry, onRetired }) {
   if (state === 'idle') {
     return (
       <div className="pt-1">
-        <button type="button" className="rounded border border-port-border px-2 py-1 text-port-accent hover:border-port-accent" onClick={() => setState('confirming')}>Retire checkout…</button>
+        <button type="button" className="rounded border border-port-border px-2 py-1 text-port-accent hover:border-port-accent" onClick={() => setState('confirming')}>{superseded ? 'Back up and retire…' : 'Retire checkout…'}</button>
         {error && <p role="alert" className="text-port-error break-words">{error}</p>}
       </div>
     );
   }
   return (
     <div className="mt-1 space-y-1 rounded border border-port-warning/50 p-2">
-      <p className="text-gray-300">
+      {superseded ? (
+        <p className="text-gray-300">
+          Back up and retire this superseded checkout? Its uncommitted tracked changes and untracked files are saved to a restorable backup first, then the checkout and branch {entry.branch} are removed. Git-ignored files are discarded. A changed HEAD, edit or verdict, a lock or a live owner keeps everything in place.
+        </p>
+      ) : <p className="text-gray-300">
         Retire this exact merged checkout{entry.locked ? ' and its lock' : ''}?
         {entry.branch ? ` The checkout and branch ${entry.branch} are removed in place.` : ' The checkout is removed in place.'} No checkout archive is created. Uncommitted and untracked files go with it only when its PR merged at this exact HEAD; otherwise a dirty checkout stays in place, as does unmerged work. A changed lock, HEAD or a live owner also keeps everything in place.
-      </p>
+      </p>}
       {error && <p role="alert" className="break-words text-port-error">{error}</p>}
       <div className="flex gap-2">
         <button type="button" className="rounded border border-port-border px-2 py-1" disabled={state === 'pending'} onClick={() => setState('idle')}>Cancel</button>
         <button type="button" className="rounded bg-port-error/80 px-2 py-1 text-white disabled:opacity-50" disabled={state === 'pending'} onClick={retire}>
-          {state === 'pending' ? 'Retiring…' : 'Yes, retire checkout'}
+          {state === 'pending' ? 'Retiring…' : superseded ? 'Yes, back up and retire' : 'Yes, retire checkout'}
         </button>
       </div>
     </div>

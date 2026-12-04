@@ -3005,6 +3005,15 @@ describe('describeIdleReconcilePark', () => {
     expect(describeIdleReconcilePark()).toMatchObject({ reason: 'no-in-flight-branches' });
   });
 
+  it('shows a held superseded checkout\'s verdict (replacing commits and note) in the persisted inventory row', () => {
+    const verdict = { verdict: 'SUPERSEDED', replacedBy: ['c'.repeat(40)], replacedByNote: 'n'.repeat(400), was: 'internal', tip: 'b'.repeat(40) };
+    const [row] = describeIdleReconcilePark([], [], { superseded: [{
+      branch: 'claim/issue-1', worktreePath: '/example/claim-1', tip: 'b'.repeat(40), holdReason: 'worktree-dirty', verdict,
+    }] }).remaining;
+    expect(row).toMatchObject({ delivery: 'superseded', reason: 'worktree-dirty' });
+    expect(row.supersededVerdict).toEqual({ replacedBy: ['c'.repeat(40)], replacedByNote: 'n'.repeat(300) });
+  });
+
   it('names merged branches held back, with the count and the earliest lift', () => {
     // The regression this exists for: four merged claim branches queued behind a
     // grace window used to persist as 'no-in-flight-branches' / zero counts, so
