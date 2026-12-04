@@ -190,7 +190,7 @@ export default function SunoMcpPanel({ title, prompt, lyrics, disabled = false }
                 })}>Use source lyrics</button>
                 {lyricsChoice === 'source' && <button type="button" className={GHOST_BTN} disabled={busy} onClick={() => setLyricsChoice('designer')}>Use designer lyrics instead</button>}
                 {lyricsChoice === 'source' && <details className="break-words text-sm text-gray-400">
-                  <summary>Source lyrics sent to Suno</summary><pre className="whitespace-pre-wrap">{sourceLyrics}</pre>
+                  <summary>Source lyrics sent to Suno</summary><pre className="whitespace-pre-wrap break-words">{sourceLyrics}</pre>
                 </details>}
               </div>
             )}
