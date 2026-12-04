@@ -22,4 +22,21 @@ describe('AsyncAPI spec', () => {
       expect(Object.keys(channel.parameters || {}).sort()).toEqual([...new Set(names)].sort());
     }
   });
+
+  it('omits comment/TCP/transport false positives and publishes both directions for bidirectional realtime voice events', async () => {
+    const spec = await buildAsyncApiSpec({ baseUrl: 'http://example.com', version: '1.2.3' });
+    const addresses = new Set(Object.values(spec.channels).map((channel) => channel.address));
+    for (const bogus of ['literal', 'close', 'end', 'timeout', 'error', 'connect', 'connect_error', 'disconnect']) {
+      expect(addresses.has(bogus), bogus).toBe(false);
+    }
+    for (const name of ['voice:realtime:audio', 'voice:realtime:interrupt']) {
+      const messages = Object.values(spec.components.messages).filter((message) => message.name === name);
+      expect(messages, name).toHaveLength(2);
+      for (const message of messages) {
+        expect(message['x-portos-contract-status']).toBe('modeled');
+        expect(message.payload).toMatchObject({ type: 'object' });
+      }
+      expect(new Set(messages.map((message) => message.title)).size).toBe(2);
+    }
+  });
 });

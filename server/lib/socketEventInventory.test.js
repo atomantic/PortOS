@@ -40,6 +40,7 @@ const EXTERNAL_CONSUMER_EVENTS = [
 ];
 const TRACKED_UNLISTENED_EVENTS = [
   'calendar:sync:failed', 'calendar:sync:started',
+  'error:occurred', // broadcast-to-all duplicate skipped by useErrorNotifications in favor of error:notified
   'messages:sync:auth-required', 'messages:sync:failed', 'messages:sync:started',
   'provider:error',
 ];
@@ -115,17 +116,101 @@ describe('Socket.IO event inventory', () => {
     expect(inventory.events.every((event) => !('sources' in event) && !('line' in event))).toBe(true);
   });
 
-  it('classifies client lifecycle listeners and excludes the isolated runner tree', async () => {
+  it('excludes transport lifecycle hooks, raw net.Socket events, comments, realtime transport and isolated runner trees', async () => {
     const root = makeTempRoot('portos-socket-file-');
     write(root, 'server/sockets/empty.js', 'export default {};');
     write(root, 'server/cos-runner/isolated.js', `socket.emit('runner:internal');`);
-    write(root, 'client/src/socket.js', `socket.on('connect', handler); socket.emit('shell:start', {});`);
+    write(root, 'server/lib/realtime/engineServer.js', `socket.on('error', noop); socket.once('close', noop);`);
+    write(root, 'server/lib/connectivity.js', `
+      socket.once('connect', done);
+      socket.once('timeout', done);
+      socket.once('end', done);
+      socket.once('close', done);
+      socket.once('error', done);
+    `);
+    write(root, 'client/src/socket.js', `
+      // greps for socket.emit('literal')
+      /* socket.on('comment:ghost', handler) */
+      socket.on('connect', handler);
+      socket.on('connect_error', handler);
+      socket.on('disconnect', handler);
+      socket.on('shell:output', handler);
+      socket.emit('shell:start', {});
+    `);
     expect(await scanSocketEventFile(join(root, 'client/src/socket.js'), root)).toEqual([
-      { event: 'connect', direction: 'server-to-client' },
+      { event: 'shell:output', direction: 'server-to-client' },
       { event: 'shell:start', direction: 'client-to-server' },
     ]);
-    expect((await buildSocketEventInventory({ repoRoot: root })).events.map((event) => event.event))
-      .not.toContain('runner:internal');
+    const names = (await buildSocketEventInventory({ repoRoot: root })).events.map((event) => event.event);
+    expect(names).toEqual(['shell:output', 'shell:start']);
+  });
+
+  it('recognizes broadcastToSet, subscribers.broadcast, bindSubscriber, SIMPLE_BRIDGES, modelObservation, loops, maps and voice emit callbacks', async () => {
+    const root = makeTempRoot('portos-socket-patterns-');
+    write(root, 'server/services/socket/simpleBridges.js', `
+      export const SIMPLE_BRIDGES = [
+        { emitter: ev, event: 'updated', channel: 'bridge:alpha' },
+        { emitter: ev, event: 'status', channel: 'bridge:beta', payload: noPayload },
+      ];
+    `);
+    write(root, 'server/services/socket/subscribers.js', `
+      export function registerDefaultSubscribers(socket, registry) {
+        bindSubscriber(socket, 'media-jobs', registry, 'media-jobs');
+      }
+    `);
+    write(root, 'server/services/modelObservation.js', `
+      export function registerModelObservationSocket(socket) {
+        register('loaded-models');
+      }
+    `);
+    write(root, 'server/services/socket/bridges.js', `
+      const ITEM_EVENTS = ['created', 'deleted'];
+      const RECORD_MAP = { a: 'record:alpha', b: 'record:beta' };
+      const TUPLE_CHANNELS = [['src', 'tuple:one'], ['src2', 'tuple:two']];
+      const CONST_EVENT = 'const:emitted';
+      const pending = new Set();
+      pending.add(flag ? 'queued:one' : 'queued:two');
+      const queued = [...pending];
+      for (const socket of sockets) {
+        for (const ev of queued) socket.emit(ev, {});
+      }
+      broadcastToSet(set, 'set:broadcast', {});
+      subscribers.broadcast('topic', 'topic:push', {});
+      emitToOperators(CONST_EVENT);
+      const channel = RECORD_MAP[kind];
+      if (channel) emitToOperators(channel, {});
+      for (const event of ITEM_EVENTS) {
+        ev.on(event, (d) => subscribers.broadcast('topic', \`item:\${event}\`, d));
+      }
+      for (const [src, target] of TUPLE_CHANNELS) {
+        ev.on(src, (d) => broadcastToCos(target, d));
+      }
+      for (const [emitter, prefix] of [[img, 'img'], [vid, 'vid']]) {
+        for (const step of ['started', 'done']) {
+          emitter.on(step, (d) => emitToOperators(\`\${prefix}:\${step}\`, d));
+        }
+      }
+    `);
+    write(root, 'server/services/voice/realtimeSession.js', `
+      emit('voice:realtime:audio', { pcm });
+      emit('voice:realtime:interrupt', { replyId: null });
+    `);
+    write(root, 'client/src/empty.js', 'export default {};');
+    const { events } = await buildSocketEventInventory({ repoRoot: root });
+    const byName = Object.fromEntries(events.map((e) => [e.event, e]));
+    for (const serverEvent of [
+      'bridge:alpha', 'bridge:beta', 'media-jobs:subscribed', 'media-jobs:unsubscribed',
+      'loaded-models:changed', 'queued:one', 'queued:two', 'set:broadcast', 'topic:push',
+      'const:emitted', 'record:alpha', 'record:beta', 'item:created', 'item:deleted',
+      'tuple:one', 'tuple:two', 'img:started', 'img:done', 'vid:started', 'vid:done',
+      'voice:realtime:audio', 'voice:realtime:interrupt',
+    ]) {
+      expect(byName[serverEvent], serverEvent).toMatchObject({ directions: ['server-to-client'], serverEmitted: true });
+    }
+    for (const clientEvent of ['media-jobs:subscribe', 'media-jobs:unsubscribe', 'loaded-models:subscribe', 'loaded-models:unsubscribe']) {
+      expect(byName[clientEvent], clientEvent).toMatchObject({ directions: ['client-to-server'], serverEmitted: false });
+    }
+    expect(byName['item:{event}']).toBeUndefined();
   });
 
   it('derives a unique current inventory with representative lifecycle events', async () => {

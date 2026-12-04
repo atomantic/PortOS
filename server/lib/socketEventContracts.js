@@ -28,6 +28,7 @@ import {
   shellStopSchema,
   standardizeStartSchema,
   voiceRealtimeCutSchema,
+  voiceRealtimeInterruptSchema,
 } from './socketValidation.js';
 
 const input = (schema, summary) => Object.freeze({
@@ -152,22 +153,41 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
       },
     },
   },
-  'voice:realtime:audio': {
-    direction: 'server-to-client',
-    summary: 'Streamed 24 kHz mono PCM16 reply audio chunk from the realtime voice sidecar.',
-    payloadSchema: {
-      type: 'object', required: ['pcm', 'sampleRate', 'replyId'], additionalProperties: false,
-      properties: { pcm: { type: 'string', format: 'binary' }, sampleRate: { type: 'integer' }, replyId: { type: ['string', 'null'] } },
-    },
-  },
-  'voice:realtime:interrupt': {
-    direction: 'server-to-client',
-    summary: 'User barged in; client drops the buffered audio of that reply (all reply audio when replyId is null).',
-    payloadSchema: {
-      type: 'object', required: ['replyId'], additionalProperties: false,
-      properties: { replyId: { type: ['string', 'null'] } },
-    },
-  },
+  'voice:realtime:audio': Object.freeze({
+    'client-to-server': Object.freeze({
+      direction: 'client-to-server',
+      summary: 'Streamed 16 kHz mono PCM16 microphone audio frame from the browser to the realtime voice sidecar, with optional speaker playback reference.',
+      payloadSchema: {
+        type: 'object', required: ['pcm'], additionalProperties: false,
+        properties: {
+          pcm: { type: 'string', format: 'binary' },
+          far: { type: 'string', format: 'binary' },
+        },
+      },
+    }),
+    'server-to-client': Object.freeze({
+      direction: 'server-to-client',
+      summary: 'Streamed 24 kHz mono PCM16 reply audio chunk from the realtime voice sidecar.',
+      payloadSchema: {
+        type: 'object', required: ['pcm', 'sampleRate', 'replyId'], additionalProperties: false,
+        properties: { pcm: { type: 'string', format: 'binary' }, sampleRate: { type: 'integer' }, replyId: { type: ['string', 'null'] } },
+      },
+    }),
+  }),
+  'voice:realtime:interrupt': Object.freeze({
+    'client-to-server': input(
+      voiceRealtimeInterruptSchema,
+      'Client interrupted the active realtime voice reply, optionally reporting which reply was playing and how many seconds were heard.',
+    ),
+    'server-to-client': Object.freeze({
+      direction: 'server-to-client',
+      summary: 'User barged in; client drops the buffered audio of that reply (all reply audio when replyId is null).',
+      payloadSchema: {
+        type: 'object', required: ['replyId'], additionalProperties: false,
+        properties: { replyId: { type: ['string', 'null'] } },
+      },
+    }),
+  }),
   'voice:realtime:onset': {
     direction: 'server-to-client',
     summary: 'User started speaking after the realtime voice finished generating this reply; the client stops it if it is still playing.',
@@ -1116,7 +1136,18 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
   'standardize:start': input(standardizeStartSchema, 'Start streamed PM2 standardization for a repository.'),
 });
 
+const SOCKET_DIRECTIONS = new Set(['client-to-server', 'server-to-client']);
+
+export const socketEventContractDirections = (entry) => {
+  if (!entry || typeof entry !== 'object') return [];
+  if (typeof entry.direction === 'string') return [entry.direction];
+  return Object.keys(entry).filter((dir) => SOCKET_DIRECTIONS.has(dir) && entry[dir]?.direction === dir);
+};
+
 export const socketEventContract = (event, direction) => {
-  const contract = SOCKET_EVENT_CONTRACTS[event];
-  return contract?.direction === direction ? contract : null;
+  const entry = SOCKET_EVENT_CONTRACTS[event];
+  if (!entry) return null;
+  if (typeof entry.direction === 'string') return entry.direction === direction ? entry : null;
+  const directed = SOCKET_DIRECTIONS.has(direction) ? entry[direction] : null;
+  return directed?.direction === direction ? directed : null;
 };
