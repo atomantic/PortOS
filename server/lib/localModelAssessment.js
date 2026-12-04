@@ -229,6 +229,12 @@ export function summarizePerformance(samples) {
     // otherwise report run-to-run noise as falloff.
     contextDegradation:
       distinctContexts(trend) >= 2 && fastest > 0 ? Number(Math.min(1, atLongest / fastest).toFixed(3)) : null,
+    // Run-to-run spread for repeated runs at one context (a benchmark); `null` for a context sweep.
+    spread: {
+      tokensPerSecond: spreadOf(samples, 'tokensPerSecond'),
+      promptTokensPerSecond: spreadOf(samples, 'promptTokensPerSecond'),
+      ttftMs: spreadOf(samples, 'ttftMs'),
+    },
   };
 }
 
@@ -722,10 +728,53 @@ export function summarizeSweepScopes({ assessments, unassessed } = {}) {
  * client, so the count the consent gate names is the count that runs.
  */
 // `minModels`/`maxModels` bound one request; they ride on the report so the picker cannot drift from the schema.
-export const BENCHMARK_PROFILE = Object.freeze({ contextTokens: 4096, runs: 3, maxTokens: 256, warmupRuns: 1, minModels: 2, maxModels: 8 });
+/**
+ * The fixed side-by-side benchmark. `runs` is the default measured run count and `runOptions` the
+ * counts a user may pick instead: three runs cannot show whether a runtime is steady, ten can.
+ * `workload` versions the prompt. `code-generation-v1` asks for a long code answer so every run
+ * decodes close to the full `maxTokens` budget (the earlier one-word answer stopped after a few dozen
+ * tokens, so its decode rate was mostly request overhead), and code is the workload where
+ * speculative-decoding runtimes differ most. A record without `workload` used the older prompt.
+ */
+export const BENCHMARK_PROFILE = Object.freeze({
+  contextTokens: 4096, runs: 3, runOptions: Object.freeze([3, 5, 10]), maxTokens: 512, warmupRuns: 1,
+  minModels: 2, maxModels: 8, workload: 'code-generation-v1',
+});
+
+/** A requested run count, or the profile default when it is not one of the offered counts. */
+export const benchmarkRunCount = (runs) => (BENCHMARK_PROFILE.runOptions.includes(runs) ? runs : BENCHMARK_PROFILE.runs);
 
 /** The repeated context list one benchmark measurement samples. */
-export const benchmarkContexts = () => Array.from({ length: BENCHMARK_PROFILE.runs }, () => BENCHMARK_PROFILE.contextTokens);
+export const benchmarkContexts = (runs) => Array.from({ length: benchmarkRunCount(runs) }, () => BENCHMARK_PROFILE.contextTokens);
+
+/** Spread below this coefficient of variation reads as steady; at or above it, as noisy. */
+export const NOISY_CV = 0.1;
+
+/**
+ * Run-to-run spread of one field across successful samples taken at the SAME context, `null` when
+ * fewer than two such samples measured it. Samples at different contexts differ by design (that is
+ * the degradation trend), so a context sweep has no spread to report. `stddev` is the sample
+ * standard deviation and `cv` is `stddev / mean`.
+ */
+export function spreadOf(samples, field) {
+  const ok = okSamples(samples).filter((s) => isMeasured(s[field]));
+  if (ok.length < 2 || new Set(ok.map((s) => s.contextTokens)).size !== 1) return null;
+  const values = ok.map((s) => s[field]).sort((a, b) => a - b);
+  const n = values.length;
+  const mean = values.reduce((sum, v) => sum + v, 0) / n;
+  const stddev = Math.sqrt(values.reduce((sum, v) => sum + (v - mean) ** 2, 0) / (n - 1));
+  const median = n % 2 ? values[(n - 1) / 2] : (values[n / 2 - 1] + values[n / 2]) / 2;
+  const round = (v) => Number(v.toFixed(2));
+  return {
+    n,
+    median: round(median),
+    mean: round(mean),
+    stddev: round(stddev),
+    cv: mean > 0 ? Number((stddev / mean).toFixed(3)) : null,
+    min: round(values[0]),
+    max: round(values[n - 1]),
+  };
+}
 
 /**
  * Resolve the models a user picked for a side-by-side benchmark into sweep targets.

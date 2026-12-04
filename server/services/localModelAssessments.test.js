@@ -187,6 +187,18 @@ describe('buildSamplePrompt', () => {
     expect(svc.buildSamplePrompt(512).trimEnd()).toMatch(/what is 2 \+ 2\?/i);
   });
 
+  it('starts every prompt with a unique run marker so repeated runs cannot hit a prefix cache', () => {
+    const first = svc.buildSamplePrompt(4096, { benchmark: true });
+    const second = svc.buildSamplePrompt(4096, { benchmark: true });
+    expect(first).not.toBe(second);
+    expect(first.slice(0, 20)).not.toBe(second.slice(0, 20));
+    expect(svc.buildSamplePrompt(512, { runId: 'fixed' })).toMatch(/^Measurement run fixed\./);
+  });
+
+  it('ends a benchmark prompt with a long code-generation task', () => {
+    expect(svc.buildSamplePrompt(4096, { benchmark: true }).trimEnd()).toMatch(/LRU cache class[\s\S]*Output only the code\.$/);
+  });
+
   it('uses distinct filler lines so a prefix cache cannot fake a cheap long prompt', () => {
     const prompt = svc.buildSamplePrompt(1024);
     expect(prompt).toContain('Reference item 1:');

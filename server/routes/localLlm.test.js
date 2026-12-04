@@ -1134,7 +1134,7 @@ describe('measured assessments wiring', () => {
     expect(res.status).toBe(409);
   });
 
-  // Only the model list travels: the profile is server-fixed so the gate's count is what runs.
+  // Only the model list and run count travel: the rest of the profile is server-fixed so the gate's count is what runs.
   it('POST /assessments/benchmark queues exactly the picked models on the sweep queue', async () => {
     startSweep.mockResolvedValueOnce({ status: 'running', mode: 'benchmark', total: 2 });
     const models = [{ backend: 'ollama', modelId: 'example-mlx' }, { backend: 'mtplx', modelId: 'example-mtp' }];
@@ -1143,6 +1143,15 @@ describe('measured assessments wiring', () => {
     expect(res.body).toMatchObject({ mode: 'benchmark', total: 2 });
     expect(startSweep).toHaveBeenCalledWith(expect.objectContaining({ models }));
     expect(startSweep.mock.calls[0][0]).not.toHaveProperty('contextTokens');
+  });
+
+  it('POST /assessments/benchmark forwards an offered run count and refuses any other', async () => {
+    startSweep.mockResolvedValueOnce({ status: 'running', mode: 'benchmark', total: 2 });
+    const models = [{ backend: 'ollama', modelId: 'example-mlx' }, { backend: 'mtplx', modelId: 'example-mtp' }];
+    expect((await request(makeApp()).post('/api/local-llm/assessments/benchmark').send({ models, runs: 10 })).status).toBe(200);
+    expect(startSweep).toHaveBeenCalledWith(expect.objectContaining({ models, benchmarkRuns: 10 }));
+    expect((await request(makeApp()).post('/api/local-llm/assessments/benchmark').send({ models, runs: 50 })).status).toBe(400);
+    expect(startSweep).toHaveBeenCalledTimes(1);
   });
 
   it('POST /assessments/benchmark refuses one model, a duplicate pick, or a service refusal', async () => {

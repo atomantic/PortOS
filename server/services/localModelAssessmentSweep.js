@@ -208,7 +208,7 @@ export function __resetSweep() {
 // It mutates the `run` it was handed, NOT the module-level `sweep`: a cancelled
 // queue is replaceable the moment it is cancelled, and a loop still winding down
 // its last model must not write its results into the sweep that succeeded it.
-async function runSweepLoop(run, targets, contextTokens, emit, profile = null) {
+async function runSweepLoop(run, targets, contextTokens, emit, profile = null, benchmarkRuns = undefined) {
   // A tuning sweep asks each variant to be the COMPLETE tuning, while a model
   // sweep applies each model's recorded tuning. In both cases the launch line
   // is made explicit before the measurement, and `beginSweep` captured what
@@ -253,6 +253,7 @@ async function runSweepLoop(run, targets, contextTokens, emit, profile = null) {
       modelId: target.modelId,
       contextTokens,
       profile,
+      benchmarkRuns,
       tuning: target.tuning,
       resetTuning,
       signal: run.controller.signal,
@@ -321,13 +322,14 @@ async function runSweepLoop(run, targets, contextTokens, emit, profile = null) {
  *   of measuring it under the tuning it already carries
  * @param {Array<{backend:string, modelId:string}>|null} [options.models] a side-by-side
  *   benchmark of exactly these models, each run under `BENCHMARK_PROFILE` at backend defaults
+ * @param {number} [options.benchmarkRuns] measured runs per benchmark model (`BENCHMARK_PROFILE.runOptions`)
  * @param {number[]} [options.contextTokens] passed through to each measurement
  * @param {(frame: object) => void} [options.onProgress] forwarded to the socket
  * @param {(state: object) => void} [options.onChange] public queue snapshots on state changes
  * @returns {Promise<object>} the initial snapshot, or `{ rejected }` when a
  *   sweep is already running or the request covers nothing
  */
-export async function startSweep({ scope = 'unmeasured', backend, modelId, tunings = false, models = null, contextTokens, onProgress, onChange } = {}) {
+export async function startSweep({ scope = 'unmeasured', backend, modelId, tunings = false, models = null, benchmarkRuns, contextTokens, onProgress, onChange } = {}) {
   if (sweep?.status === 'running' || startingSweep) return { ...snapshot(), rejected: 'a sweep is already running' };
   // A CANCELLED sweep is not finished with the machine: its last measurement is
   // still aborting and it may have a launch configuration to put back. Starting
@@ -344,7 +346,7 @@ export async function startSweep({ scope = 'unmeasured', backend, modelId, tunin
   let handedOff = false;
   try {
     permit = maintenance.admit('heavy-job', 'local-model-assessment-sweep');
-    return await permit.run(() => beginSweep({ scope, backend, modelId, tunings, models, contextTokens, onProgress, onChange,
+    return await permit.run(() => beginSweep({ scope, backend, modelId, tunings, models, benchmarkRuns, contextTokens, onProgress, onChange,
       permit, handOff: () => { handedOff = true; } }));
   } finally {
     startingSweep = false;
@@ -352,7 +354,7 @@ export async function startSweep({ scope = 'unmeasured', backend, modelId, tunin
   }
 }
 
-async function beginSweep({ scope, backend, modelId, tunings, models, contextTokens, onProgress, onChange, permit, handOff }) {
+async function beginSweep({ scope, backend, modelId, tunings, models, benchmarkRuns, contextTokens, onProgress, onChange, permit, handOff }) {
   const resolvedScope = SWEEP_SCOPES.includes(scope) ? scope : 'unmeasured';
   const named = backend && modelId ? { backend, modelId } : null;
   const benchmark = Array.isArray(models);
@@ -500,7 +502,7 @@ async function beginSweep({ scope, backend, modelId, tunings, models, contextTok
   // Detached on purpose: the caller is an HTTP handler that must return now.
   handOff();
   // A benchmark's contexts come from `BENCHMARK_PROFILE` inside `runAssessment`.
-  runSweepLoop(run, targets, contextTokens, emit, benchmark ? 'benchmark' : null)
+  runSweepLoop(run, targets, contextTokens, emit, benchmark ? 'benchmark' : null, benchmark ? benchmarkRuns : undefined)
     .catch((err) => {
       run.error = err?.message || 'sweep failed';
       console.error(`❌ Local LLM: assessment sweep failed: ${run.error}`);
