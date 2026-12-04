@@ -139,7 +139,7 @@ export async function generateImage(params) {
 async function generateAdmittedImage(params) {
   const s = await getSettings();
   const requestedMode = params?.mode;
-  const mode = requestedMode || cfg(s).mode || DEFAULT_MODE;
+  const mode = requestedMode || resolveDefaultImageMode(s);
   // The external backend uses `cfgScale`, while local mflux reads `guidance`.
   // Map cfgScale to guidance when the caller didn't explicitly set guidance.
   const normalized = { ...params };
