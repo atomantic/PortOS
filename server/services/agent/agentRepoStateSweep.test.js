@@ -2,8 +2,9 @@
 import { execFileSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { execGit } from '../../lib/execGit.js';
+import { completionReplayDelayMs } from './agentRepoStateSweep.js';
 import { registerGitAgent, useAgentGitSandbox } from './agentGit.testFixtures.js';
 
 const fixture = useAgentGitSandbox();
@@ -62,4 +63,51 @@ it('keeps an unmerged checkout pending and settles its task after published inte
   } finally {
     vi.useRealTimers();
   }
+});
+
+describe('completion replay schedule', () => {
+  const DAY = 86_400_000;
+  // Walks the schedule the way the sweep does: each attempt waits the delay for its count and elapsed time.
+  const simulate = ({ resetOnDay } = {}) => {
+    let t = 0;
+    let attempts = 0;
+    let unchanged = 0;
+    const gaps = [];
+    for (;;) {
+      attempts += 1;
+      const delay = completionReplayDelayMs(attempts, attempts === 1 ? 0 : t);
+      gaps.push({ at: t, delay });
+      // The sweep counts an unchanged attempt only when the wait that scheduled it was a full day.
+      const settleable = gaps.length > 1 && gaps.at(-2).delay === DAY;
+      if (resetOnDay !== undefined && t >= resetOnDay * DAY && t < (resetOnDay + 1) * DAY) unchanged = 0;
+      else if (settleable) unchanged += 1;
+      if (unchanged === 14 || attempts > 1000) return { t, attempts, gaps };
+      t += delay;
+    }
+  };
+
+  it('follows elapsed days, not attempt count', () => {
+    const { gaps } = simulate();
+    const gapAtDay = day => Math.max(...gaps.filter(g => Math.floor(g.at / DAY) === day).map(g => g.delay));
+    expect(gapAtDay(0)).toBeLessThanOrEqual(30 * 60_000);
+    expect(gapAtDay(1)).toBeLessThanOrEqual(3_600_000);
+    expect(gapAtDay(2)).toBeLessThanOrEqual(7_200_000);
+    expect(gaps.filter(g => g.at >= 7 * DAY).every(g => g.delay === DAY)).toBe(true);
+  });
+
+  it('settles between day 20 and 22 in fewer than 130 attempts', () => {
+    const { t, attempts } = simulate();
+    expect(t).toBeGreaterThanOrEqual(20 * DAY);
+    expect(t).toBeLessThanOrEqual(22 * DAY);
+    expect(attempts).toBeLessThan(130);
+  });
+
+  it('is not settled early when the reasons change on day 10', () => {
+    expect(simulate({ resetOnDay: 10 }).t).toBeGreaterThan(simulate().t);
+  });
+
+  it('computes a delay for a stored record with 200 attempts and no replayStartedAt', () => {
+    expect(completionReplayDelayMs(200, 30 * DAY)).toBe(DAY);
+    expect(completionReplayDelayMs(200, Number.NaN)).toBeLessThanOrEqual(DAY);
+  });
 });

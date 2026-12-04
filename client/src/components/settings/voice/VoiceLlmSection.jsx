@@ -41,7 +41,7 @@ export default function VoiceLlmSection({ cfg, patch, inputCls, traitsSyncRef, g
 
   // The saved provider/model always render even when the registry no longer
   // lists them (VoiceLlmFields), so the select never drops the user's choice.
-  const llmProvider = cfg.llm.provider || 'lmstudio';
+  const llmProvider = cfg.llm.provider;
   const llmModel = cfg.llm.model || 'auto';
   const llmVisionModel = cfg.llm.visionModel || 'auto';
   const selectedProvider = apiProviders.find((p) => p.id === llmProvider);
@@ -92,7 +92,7 @@ export default function VoiceLlmSection({ cfg, patch, inputCls, traitsSyncRef, g
           refreshing={refreshingModels}
           onRefreshModels={handleRefreshModels}
           onChange={setBrain}
-          disabled={disabled}
+          disabled={disabled || !llmProvider}
           onSetupComplete={({ provider: nextProvider, model: nextModel }) => setBrain({ provider: nextProvider, model: nextModel })}
           providerLabel="LLM provider"
           modelLabel="LLM model"

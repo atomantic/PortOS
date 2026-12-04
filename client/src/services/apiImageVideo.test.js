@@ -167,3 +167,29 @@ describe('image-gen setup fetch wrappers', () => {
     }
   });
 });
+
+describe('credential writes go through the one setter (#21638)', () => {
+  it('saves and clears the Hugging Face token via PUT /settings/credentials/huggingface', async () => {
+    request.mockResolvedValue({ id: 'huggingface', configured: true, source: 'env' });
+    const { saveHfToken, clearHfToken } = await import('./apiImageVideo.js');
+
+    expect(await saveHfToken('hf_example')).toEqual({ ok: true, hfTokenPresent: true, source: 'env' });
+    expect(await clearHfToken()).toMatchObject({ ok: true, hfTokenPresent: true });
+    expect(request.mock.calls.map(([path, init]) => [path, init.method, init.body])).toEqual([
+      ['/settings/credentials/huggingface', 'PUT', JSON.stringify({ value: 'hf_example' })],
+      ['/settings/credentials/huggingface', 'PUT', JSON.stringify({ value: '' })],
+    ]);
+  });
+
+  it('maps the Civitai credential row back to the { hasKey, source } shape', async () => {
+    const { setCivitaiAuth, clearCivitaiAuth } = await import('./apiImageVideo.js');
+    request.mockResolvedValueOnce({ id: 'civitai', configured: true, source: 'settings' });
+    expect(await setCivitaiAuth('example-key', { silent: true })).toEqual({ hasKey: true, source: 'settings' });
+    request.mockResolvedValueOnce({ id: 'civitai', configured: true, source: 'env-file' });
+    expect(await clearCivitaiAuth({ silent: true })).toEqual({ hasKey: true, source: 'env' });
+    request.mockResolvedValueOnce({ id: 'civitai', configured: false, source: 'none' });
+    expect(await clearCivitaiAuth()).toEqual({ hasKey: false, source: 'none' });
+    expect(request.mock.calls[0][0]).toBe('/settings/credentials/civitai');
+    expect(request.mock.calls[0][1]).toMatchObject({ method: 'PUT', silent: true });
+  });
+});

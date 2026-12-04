@@ -10,6 +10,8 @@
 // Storage: per-socket memory only. Attachments are regenerable and end with
 // the tab.
 
+import { DEFAULT_VOICE_BACKEND } from './config.js';
+
 export const MAX_PENDING_IMAGES = 4;
 export const MAX_IMAGE_DESCRIPTION_CHARS = 4000;
 export const IMAGE_SOURCES = new Set(['upload', 'tab']);
@@ -196,7 +198,7 @@ export const appendImageBlocks = (userText, blocks) => (
  * default, as before.
  */
 export const resolveVoiceVisionTarget = async (cfg, { listVisionModels } = {}) => {
-  const providerId = cfg?.llm?.provider || 'lmstudio';
+  const providerId = cfg?.llm?.provider || DEFAULT_VOICE_BACKEND;
   const explicit = cfg?.llm?.visionModel;
   if (typeof explicit === 'string' && explicit && explicit !== 'auto') return { providerId, model: explicit };
   const list = listVisionModels || (await import('../localLlm.js')).listVisionModels;

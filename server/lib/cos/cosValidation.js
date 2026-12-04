@@ -420,8 +420,8 @@ export const resolveChallengeSchema = z.object({
 // the objective was delivered and the reviewer misjudged it
 // (`lib/goalFidelityCalibration.js`).
 //
-// Every field is a BOUNDED STRING, including `gap`, which is the one field that
-// changes behaviour (the queued calibration dedupes on it). Deliberately not the
+// Every field is a BOUNDED STRING, including `gap`, which is recorded on the
+// stamped run. Deliberately not the
 // `GOAL_FIDELITY_CONTEXT_GAPS` enum: `normalizeGoalFidelityContextGap` is the
 // single gate, and it folds an unrecognized gap onto `other` rather than
 // dropping the report. Rejecting here instead would throw away the prose
@@ -430,9 +430,7 @@ export const resolveChallengeSchema = z.object({
 // closure of the 283 suites this file is reached from to re-check what the
 // normalizer already checks.
 //
-// `fingerprint` / `taskId` / `verdict` are provenance the server never trusts as
-// identity: the dedup key is derived from the gap, and the verdict is restated
-// in the task body as text with nothing branching on it.
+// `fingerprint` / `verdict` are provenance only; nothing branches on them.
 export const goalFidelityFalsePositiveSchema = z.object({
   gap: z.string().trim().min(1).max(60),
   detail: z.string().trim().max(5000).optional(),

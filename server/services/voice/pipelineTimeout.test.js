@@ -52,6 +52,7 @@ describe('runTurn LLM timeout recovery', () => {
       emit: (event, payload) => events.push({ event, payload }),
       signal,
       state: {},
+      turnId: 'turn-1',
     });
 
     await expect(turn).rejects.toThrow('Voice LLM request timed out');
@@ -59,7 +60,7 @@ describe('runTurn LLM timeout recovery', () => {
     expect(signal.aborted).toBe(false);
     expect(events.filter(({ event }) => event === 'voice:tts:cancel')).toEqual([{
       event: 'voice:tts:cancel',
-      payload: { reason: 'timeout' },
+      payload: { reason: 'timeout', turnId: 'turn-1' },
     }]);
     expect(events.some(({ event }) => event === 'voice:tts:audio')).toBe(false);
   });

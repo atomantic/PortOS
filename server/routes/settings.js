@@ -1,4 +1,4 @@
-import { PRIVATE_CREDENTIALS, putCredential } from '../services/privateKeyStore.js';
+import { saveCredential } from '../services/credentialWriter.js';
 import { Router } from '../lib/http/index.js';
 import {
   settingsPutSchema, onboardingDecisionSchema, onboardingRecipeSchema, onboardingPresentationRequestSchema, onboardingAcknowledgmentSchema, recoveryCoverageSchema,
@@ -237,11 +237,7 @@ router.get('/credentials', asyncHandler(async (_req, res) => {
 router.put('/credentials/:id', asyncHandler(async (req, res) => {
   const { id } = validateRequest(privateCredentialParamsSchema, req.params);
   const { value } = validateRequest(privateCredentialInputSchemaFor(id), req.body);
-  const entry = PRIVATE_CREDENTIALS.find(item => item.id === id);
-  await updateSettingsWith(current => {
-    putCredential(current, entry, value);
-    return current;
-  });
+  await saveCredential(id, value);
   const inventory = await getCredentialInventory();
   res.json(inventory.credentials.find(item => item.id === id));
 }));

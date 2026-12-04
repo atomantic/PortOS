@@ -47,7 +47,7 @@ export default function CodeReviewHelp() {
       <Section title="Follow-up">
         <p>Follow-up is a second check after a run ships. It compares the accumulated diff with the task objective: what is missing, what was never requested, and whether the work was verified. It is not the code-quality review.</p>
         <p>It runs on a local model, either the one you pick or whichever local reviewer the chain already uses. Leaving it on does nothing until a local model is available.</p>
-        <p>A rethink verdict means the run built the wrong thing and the run needs attention. Fix-first is advisory. Act on which verdicts chooses whether follow-up actions also fire for that advisory result.</p>
+        <p>A rethink verdict means the reviewer thinks the run built the wrong thing. Every verdict is a note on the run and never changes whether it succeeded. Act on which verdicts chooses whether follow-up actions also fire for fix-first.</p>
         <p>File an issue writes the finding to the tracker the project uses (GitHub, GitLab, or JIRA). A key in the issue body reuses the existing issue for that finding, including after it was closed. A tracker PortOS cannot read refuses the filing instead of risking a duplicate.</p>
         <p>Queue an agent adds a CoS task that claims the issue, or works the finding directly when no issue was filed. The agent checks the finding first. When the objective was already delivered, it reports the context the reviewer missed instead of shipping a change. Repeated findings share one queued task.</p>
       </Section>

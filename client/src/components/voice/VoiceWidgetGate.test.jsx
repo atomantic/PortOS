@@ -11,9 +11,20 @@ const ENABLED_CONFIG = {
   enabled: true,
   hotkey: 'Space',
   stt: { engine: 'whisper', language: 'en' },
-  llm: { fastPath: null },
-  tts: { engine: 'piper', piper: { voice: 'example-voice' }, rate: 1 },
+  llm: { provider: 'ollama', model: 'example-model:7b', fastPath: null },
+  tts: { engine: 'piper', voice: 'example-voice', rate: 1 },
 };
+
+// What the server sends on `voice:config:changed`: the full projection, never a patch.
+const projection = ({ stt, llm, tts, ...top } = {}) => ({
+  enabled: true,
+  hotkey: 'Space',
+  vad: {},
+  stt: { engine: 'whisper', language: 'en', ...stt },
+  llm: { provider: 'ollama', model: 'example-model:7b', fastPath: null, personality: null, ...llm },
+  tts: { engine: 'piper', voice: 'example-voice', rate: 1, ...tts },
+  ...top,
+});
 
 const mocks = vi.hoisted(() => {
   const toast = vi.fn();
@@ -112,6 +123,7 @@ vi.mock('../../services/browserLlm', () => ({ warmNano: vi.fn() }));
 vi.mock('../../services/apiPalette', () => ({ getPaletteManifest: vi.fn() }));
 vi.mock('../../services/apiVoice', () => ({
   getVoiceConfig: mocks.getVoiceConfig,
+  listVoiceEngines: vi.fn(async () => ({ engines: [] })),
   updateVoiceConfig: vi.fn(async (patch) => ({ config: patch })),
   getVoiceLlmResidency: vi.fn(async () => ({ state: 'unknown' })),
   preloadVoiceLlm: vi.fn(async () => ({ preloading: true })),
@@ -218,7 +230,7 @@ describe('VoiceWidgetGate — voice stays out of the page until it is on', () =>
     await settle();
     expect(mocks.loadWidget).not.toHaveBeenCalled();
 
-    act(() => emitSocket('voice:config:changed', { enabled: true }));
+    act(() => emitSocket('voice:config:changed', projection({ enabled: true })));
 
     expect(await screen.findByRole('button', { name: WIDGET_MIC })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: DISENGAGE })).toBeInTheDocument();
@@ -241,7 +253,7 @@ describe('VoiceWidgetGate — voice stays out of the page until it is on', () =>
     const before = warmNano.mock.calls.length;
     expect(before).toBeGreaterThan(0);
 
-    act(() => emitSocket('voice:config:changed', { personality: { name: 'Second' } }));
+    act(() => emitSocket('voice:config:changed', projection({ llm: { fastPath: { enabled: true, browserLlm: true }, personality: { name: 'Second' } } })));
     await settle();
     expect(warmNano.mock.calls.length).toBeGreaterThan(before);
   });
@@ -330,9 +342,9 @@ describe('VoiceWidgetGate — a start requested before the chunk resolves', () =
     }
 
     // Nothing left to replay: a later config change must not start it again.
-    act(() => emitSocket('voice:config:changed', { hotkey: 'KeyV' }));
-    act(() => emitSocket('voice:config:changed', { enabled: false }));
-    act(() => emitSocket('voice:config:changed', { enabled: true }));
+    act(() => emitSocket('voice:config:changed', projection({ hotkey: 'KeyV' })));
+    act(() => emitSocket('voice:config:changed', projection({ enabled: false })));
+    act(() => emitSocket('voice:config:changed', projection({ enabled: true })));
     await settle();
     expect(mocks.startContinuous).toHaveBeenCalledOnce();
   });
@@ -352,9 +364,9 @@ describe('VoiceWidgetGate — a start requested before the chunk resolves', () =
     const chunk = await renderWhileLoading();
 
     fireEvent.click(screen.getByRole('button', { name: ENGAGE }));
-    act(() => emitSocket('voice:config:changed', { enabled: false }));
+    act(() => emitSocket('voice:config:changed', projection({ enabled: false })));
     await chunk.release();
-    act(() => emitSocket('voice:config:changed', { enabled: true }));
+    act(() => emitSocket('voice:config:changed', projection({ enabled: true })));
     await settle();
 
     expect(screen.getByRole('button', { name: DISENGAGE })).toBeInTheDocument();
@@ -591,9 +603,9 @@ describe('VoiceWidgetGate — once the widget is listening', () => {
     await waitFor(() => expect(mocks.startContinuous).toHaveBeenCalledOnce());
 
     // The widget heard that press itself; the gate has nothing to replay.
-    act(() => emitSocket('voice:config:changed', { hotkey: 'KeyV' }));
-    act(() => emitSocket('voice:config:changed', { enabled: false }));
-    act(() => emitSocket('voice:config:changed', { enabled: true }));
+    act(() => emitSocket('voice:config:changed', projection({ hotkey: 'KeyV' })));
+    act(() => emitSocket('voice:config:changed', projection({ enabled: false })));
+    act(() => emitSocket('voice:config:changed', projection({ enabled: true })));
     await settle();
     expect(mocks.startContinuous).toHaveBeenCalledOnce();
   });
@@ -616,7 +628,7 @@ describe('VoiceWidgetGate — once the widget is listening', () => {
     localStorage.setItem(HIDDEN_KEY, '0');
     const { unmount } = renderGate({ strict });
 
-    act(() => emitSocket('voice:config:changed', { enabled: false }));
+    act(() => emitSocket('voice:config:changed', projection({ enabled: false })));
     await act(async () => resolveConfig({ enabled: true }));
 
     expect(screen.queryByRole('button', { name: 'Open voice controls' })).toBeNull();
@@ -626,20 +638,22 @@ describe('VoiceWidgetGate — once the widget is listening', () => {
     unmount();
   });
 
-  it('preserves event hotkey and engines while hydrating untouched language and personality', async () => {
+  it('keeps every event field over a read that lands after it', async () => {
     let resolveConfig;
     mocks.getVoiceConfig.mockReturnValueOnce(new Promise((resolve) => { resolveConfig = resolve; }));
     localStorage.setItem(HIDDEN_KEY, '0');
     const { unmount } = renderGate();
     const fastPath = { enabled: true, triggers: false, nano: false };
-    act(() => emitSocket('voice:config:changed', {
-      enabled: true, hotkey: 'KeyV', sttEngine: 'web-speech', fastPath,
-      ttsEngine: 'kokoro', ttsVoice: 'new-voice', ttsRate: 1.2,
-    }));
+    act(() => emitSocket('voice:config:changed', projection({
+      hotkey: 'KeyV',
+      stt: { engine: 'web-speech', language: 'fr' },
+      llm: { fastPath, personality: { name: 'Example' } },
+      tts: { engine: 'kokoro', voice: 'new-voice', rate: 1.2 },
+    })));
     await act(async () => resolveConfig({
       enabled: false, hotkey: 'Space', stt: { engine: 'whisper', language: 'fr' },
-      llm: { fastPath: null, personality: { name: 'Example' } },
-      tts: { engine: 'piper', piper: { voice: 'old-voice' }, rate: 1 },
+      llm: { fastPath: null, personality: null },
+      tts: { engine: 'piper', voice: 'old-voice', rate: 1 },
     }));
     await screen.findByRole('button', { name: 'Start listening' });
 
@@ -664,8 +678,8 @@ describe('VoiceWidgetGate — once the widget is listening', () => {
       enabled: true,
       hotkey: 'Space',
       stt: { engine: 'web-speech', language: 'en' },
-      llm: { fastPath: { enabled: true } },
-      tts: { engine: 'qwen3-tts', qwen3: { voice: 'warm-narrator' }, rate: 1.1 },
+      llm: { provider: 'ollama', model: 'example-model:7b', fastPath: { enabled: true } },
+      tts: { engine: 'qwen3-tts', voice: 'warm-narrator', rate: 1.1 },
     });
     const chunk = deferWidgetChunk();
     localStorage.setItem(HIDDEN_KEY, '0');
@@ -697,11 +711,11 @@ describe('VoiceWidgetGate — once the widget is listening', () => {
       engine: 'qwen3-tts', voice: 'warm-narrator', rate: 1.1, animate: true,
     });
 
-    act(() => emitSocket('voice:config:changed', {
-      ttsEngine: 'qwen3-tts',
-      ttsVoice: 'expressive-alto',
-      ttsRate: 1.25,
-    }));
+    act(() => emitSocket('voice:config:changed', projection({
+      stt: { engine: 'web-speech' },
+      llm: { fastPath: { enabled: true } },
+      tts: { engine: 'qwen3-tts', voice: 'expressive-alto', rate: 1.25 },
+    })));
     await act(async () => capture.routeFinal('second utterance'));
     expect(mocks.speakSynthesized).toHaveBeenLastCalledWith('Example reply', {
       engine: 'qwen3-tts', voice: 'expressive-alto', rate: 1.25, animate: true,
@@ -709,7 +723,7 @@ describe('VoiceWidgetGate — once the widget is listening', () => {
     unmount();
   });
 
-  it('hydrates untouched hotkey and engines after a partial settings event', async () => {
+  it('ignores a flat-only event from an older server and keeps the read', async () => {
     let resolveConfig;
     mocks.getVoiceConfig.mockReturnValueOnce(new Promise((resolve) => { resolveConfig = resolve; }));
     localStorage.setItem(HIDDEN_KEY, '0');
@@ -723,9 +737,9 @@ describe('VoiceWidgetGate — once the widget is listening', () => {
 
     fireEvent.keyDown(window, { code: 'KeyB' });
     const capture = mocks.startWebSpeechCapture.mock.calls[0][0];
-    expect(capture.language).toBe('de');
+    expect(capture.language).toBe('en');
     await act(async () => capture.routeFinal('example utterance'));
-    expect(mocks.resolveTurn).not.toHaveBeenCalled();
+    expect(mocks.resolveTurn).toHaveBeenCalled();
     expect(mocks.getVoiceConfig).toHaveBeenCalledOnce();
     unmount();
   });

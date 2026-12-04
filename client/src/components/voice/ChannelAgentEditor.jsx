@@ -94,7 +94,7 @@ export default function ChannelAgentEditor({ number, agent: savedAgent = {}, def
     if (trait && !traits.includes(trait)) save({ traits: [...traits, trait].slice(0, TRAIT_MAX) });
   };
   const tuned = countChannelAgentOverrides(agent) > 0;
-  const brainDefault = formatChannelLlmLabel(defaults.provider || 'lmstudio', defaults.model);
+  const brainDefault = formatChannelLlmLabel(defaults.provider, defaults.model) || 'loading';
 
   return (
     <div role="group" aria-label={`Agent for channel ${number}`} className="flex min-w-0 flex-col gap-3 rounded-lg border border-port-border bg-port-card p-2.5">
@@ -121,7 +121,7 @@ export default function ChannelAgentEditor({ number, agent: savedAgent = {}, def
           <ChoiceChip pressed={!ownLlm} onClick={() => save({ provider: null })} title="Use the global voice LLM">
             {`Default (${brainDefault})`}
           </ChoiceChip>
-          <ChoiceChip pressed={ownLlm} onClick={ownLlm ? undefined : () => save({ provider: defaults.provider || 'lmstudio', model: defaults.model || 'auto' })} title="Pick an LLM for this channel">
+          <ChoiceChip pressed={ownLlm} onClick={ownLlm || !defaults.provider ? undefined : () => save({ provider: defaults.provider, model: defaults.model || 'auto' })} title="Pick an LLM for this channel">
             Own LLM
           </ChoiceChip>
         </div>

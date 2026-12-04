@@ -173,3 +173,20 @@ export const cloudPromptRequired = (mode, hasInputImage) => {
   if (!caps) return false;
   return !hasInputImage || caps.promptRequiredWithInputImage === true;
 };
+
+// Cloud CLI backends in the order an unset install prefers them (#21639).
+const UNSET_MODE_CLI_PREFERENCE = Object.freeze([IMAGE_GEN_MODE.CODEX, IMAGE_GEN_MODE.GROK, IMAGE_GEN_MODE.AGY]);
+
+/**
+ * The image backend an install uses when it stores no `imageGen.mode` (#21639). Reads stored
+ * settings only (no process/network probe) so server and client agree: stored mode, else
+ * external when an SD API URL is stored, else local when a python runtime is configured,
+ * else the first enabled of codex/grok/agy, else external.
+ */
+export function resolveDefaultImageMode(settings) {
+  const ig = settings?.imageGen || {};
+  if (ig.mode) return ig.mode;
+  if (ig.external?.sdapiUrl || ig.sdapiUrl) return IMAGE_GEN_MODE.EXTERNAL;
+  if (ig.local?.pythonPath) return IMAGE_GEN_MODE.LOCAL;
+  return UNSET_MODE_CLI_PREFERENCE.find((m) => ig[m]?.enabled === true) || IMAGE_GEN_MODE.EXTERNAL;
+}

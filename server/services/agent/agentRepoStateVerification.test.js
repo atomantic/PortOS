@@ -2702,7 +2702,8 @@ describe('durable completion replay', () => {
   it.each(['absent', 'unreadable-task', 'present-path', 'present-branch', 'registered'])('only abandons with a readable missing task and no local artifacts: %s', async mode => {
     const row = archived();
     row.result = { success: false };
-    row.metadata.completionCleanup = { status: 'pending', replayAttempts: 340, unchangedDailyAttempts: 13 };
+    row.metadata.completionCleanup = { status: 'pending', replayAttempts: 115, unchangedDailyAttempts: 13,
+      replayStartedAt: new Date(Date.now() - 21 * 86_400_000).toISOString() };
     row.metadata.repoStateVerification.reasons = ['task-unavailable'];
     persistAudit(row);
     getTaskById.mockResolvedValue(null);
@@ -2764,7 +2765,8 @@ describe('durable completion replay', () => {
 
   it('resets the daily counter when the hold reason changes', async () => {
     const row = archived();
-    row.metadata.completionCleanup = { status: 'pending', replayAttempts: 340, unchangedDailyAttempts: 13 };
+    row.metadata.completionCleanup = { status: 'pending', replayAttempts: 115, unchangedDailyAttempts: 13,
+      replayStartedAt: new Date(Date.now() - 21 * 86_400_000).toISOString() };
     row.metadata.repoStateVerification.reasons = ['remote-branch-present'];
     persistAudit(row);
     getTaskById.mockResolvedValue(task());
@@ -2906,9 +2908,12 @@ describe('durable completion replay', () => {
     expect(replayAgentCompletionCleanup).not.toHaveBeenCalled();
   });
 
-  it.each([[undefined, 60_000], [9, 30 * 60_000], [48, 60 * 60_000], [340, 24 * 60 * 60_000]])('backs off replay attempt after %s prior attempts by %i ms', async (replayAttempts, delay) => {
+  it.each([[undefined, 0, 60_000], [9, 0, 30 * 60_000], [60, 1, 60 * 60_000], [200, 6, 24 * 60 * 60_000]])('backs off replay attempt after %s prior attempts, %s days in, by %i ms', async (replayAttempts, daysIn, delay) => {
     const prior = archived();
-    if (replayAttempts !== undefined) prior.metadata.completionCleanup = { replayAttempts };
+    if (replayAttempts !== undefined) {
+      prior.metadata.completionCleanup = { replayAttempts,
+        replayStartedAt: new Date(Date.now() - daysIn * 86_400_000 - 1_000).toISOString() };
+    }
     readBranchCompletionPolicies.mockResolvedValue([prior]);
     getTaskById.mockResolvedValue(task());
     await sweepRepoStateVerifications();

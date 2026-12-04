@@ -2262,6 +2262,10 @@
      },
      "toggle": {
       "type": "boolean"
+     },
+     "turnId": {
+      "type": "string",
+      "description": "The voice turn that asked for the switch."
      }
     }
    }
@@ -2295,6 +2299,10 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 6
+     },
+     "turnId": {
+      "type": "string",
+      "description": "The voice turn that asked for the action."
      }
     }
    }

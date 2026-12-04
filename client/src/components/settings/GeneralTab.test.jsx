@@ -310,4 +310,20 @@ describe('GeneralTab unsaved changes', () => {
     await navigate(router, '/settings/security');
     expect(screen.getByText(CONFIRM)).toBeInTheDocument();
   });
+
+  it('keeps each section\'s save error apart and retires it when that section is edited', async () => {
+    updateSettings.mockRejectedValueOnce(new Error('timezone offline'));
+    patchSettingsSlice.mockRejectedValueOnce(new Error('location offline'));
+    await renderTab();
+    fireEvent.change(screen.getByLabelText('Timezone (IANA)'), { target: { value: 'America/New_York' } });
+    fireEvent.change(screen.getByLabelText('Longitude (-180 to 180)'), { target: { value: '-74.006' } });
+    await act(async () => { fireEvent.click(within(timezoneCard()).getByRole('button', { name: 'Save' })); });
+    await act(async () => { fireEvent.click(within(locationCard()).getByRole('button', { name: 'Save' })); });
+    expect(within(timezoneCard()).getByRole('alert')).toHaveTextContent('timezone offline');
+    expect(within(locationCard()).getByRole('alert')).toHaveTextContent('location offline');
+
+    fireEvent.change(screen.getByLabelText('Timezone (IANA)'), { target: { value: 'Europe/Paris' } });
+    expect(within(timezoneCard()).queryByRole('alert')).toBeNull();
+    expect(within(locationCard()).getByRole('alert')).toHaveTextContent('location offline');
+  });
 });

@@ -21,9 +21,9 @@ import {
 } from './qwen3TtsRuntime.js';
 
 const QWEN3_DEFAULT_PRESETS = Object.freeze([
-  { id: 'qwen3-tts:warm-narrator', voice: 'warm-narrator', name: 'Warm Narrator (1.7B Design)', label: 'Warm Narrator (1.7B Design)', gender: 'neutral', language: 'en' },
-  { id: 'qwen3-tts:expressive-alto', voice: 'expressive-alto', name: 'Expressive Alto (1.7B Design)', label: 'Expressive Alto (1.7B Design)', gender: 'female', language: 'en' },
-  { id: 'qwen3-tts:clear-baritone', voice: 'clear-baritone', name: 'Clear Baritone (1.7B Design)', label: 'Clear Baritone (1.7B Design)', gender: 'male', language: 'en' },
+  { id: 'qwen3-tts:warm-narrator', instructions: 'A warm, calm, friendly narrator with a steady, soothing pace and a gentle, even tone.', voice: 'warm-narrator', name: 'Warm Narrator (1.7B Design)', label: 'Warm Narrator (1.7B Design)', gender: 'neutral', language: 'en' },
+  { id: 'qwen3-tts:expressive-alto', instructions: 'An expressive adult female alto voice with a rich low register, vivid emotion and dynamic intonation.', voice: 'expressive-alto', name: 'Expressive Alto (1.7B Design)', label: 'Expressive Alto (1.7B Design)', gender: 'female', language: 'en' },
+  { id: 'qwen3-tts:clear-baritone', instructions: 'A clear, confident adult male baritone with a deep resonant tone and crisp, precise articulation.', voice: 'clear-baritone', name: 'Clear Baritone (1.7B Design)', label: 'Clear Baritone (1.7B Design)', gender: 'male', language: 'en' },
 ]);
 
 /**
@@ -51,7 +51,12 @@ export async function synthesizeQwen3(text, opts = {}, signal) {
     });
   }
 
-  const mode = opts.mode || (opts.referenceAudio ? 'clone' : (opts.instructions ? 'design' : 'synthesize'));
+  // A preset's own delivery instruction applies only when nothing more specific (profile
+  // instructions, clone or checkpoint) supplies one; otherwise every preset sounds alike.
+  const explicitMode = Boolean(opts.mode || opts.referenceAudio);
+  const instructions = opts.instructions
+    || (explicitMode ? undefined : QWEN3_DEFAULT_PRESETS.find((p) => p.voice === opts.voice)?.instructions);
+  const mode = opts.mode || (opts.referenceAudio ? 'clone' : (instructions ? 'design' : 'synthesize'));
   const fineTuned = mode === 'fine-tuned';
   if (fineTuned && (!opts.checkpointPath || !opts.modelId)) {
     throw new ServerError('Fine-tuned Qwen3-TTS voice has no promoted checkpoint', {
@@ -87,7 +92,7 @@ export async function synthesizeQwen3(text, opts = {}, signal) {
   // Keep synthesis text and prompts out of operating-system process listings.
   const input = JSON.stringify({
     text,
-    instructions: opts.instructions || undefined,
+    instructions: instructions || undefined,
     reference_transcript: opts.referenceTranscript || undefined,
   });
   const t0 = performance.now();
@@ -163,5 +168,5 @@ export async function synthesizeQwen3(text, opts = {}, signal) {
  * List available voice presets and archetypes for Qwen3-TTS.
  */
 export async function listQwen3Voices() {
-  return [...QWEN3_DEFAULT_PRESETS];
+  return QWEN3_DEFAULT_PRESETS.map(({ instructions: _instructions, ...preset }) => preset);
 }

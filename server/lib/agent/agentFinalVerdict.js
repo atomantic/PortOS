@@ -2,22 +2,21 @@
  * Agent final verdict (#9645)
  *
  * `resolveAgentFinalVerdict` — the completion outcome `finalizeAgent` persists, as one pure function
- * of its evidence: the drift > PR > goal-fidelity > output-hook > reported precedence ladder, returned
+ * of its evidence: the drift > PR > output-hook > reported precedence ladder, returned
  * as a frozen `{ source, success, errorAnalysis, error, completionReason }`. A permanent hook
  * rejection escalates an already-failed run only through the caller's pure `failureIsTerminal`
  * predicate, so the side-effecting retry resolution runs once.
  *
  * The completion outcome `finalizeAgent` (services/agent/agentFinalization.js)
  * persists, as one pure function of the evidence it gathered: the agent's
- * reported result, primary-checkout drift, the PR claim check, the goal-fidelity
- * review, and the programmatic-I/O output hook. Kept out of the finalization
+ * reported result, primary-checkout drift, the PR claim check, and the
+ * programmatic-I/O output hook (a goal-fidelity review is a note and never an input, #21612). Kept out of the finalization
  * module so the precedence ladder can be read — and tested — without the
  * agent-state graph that module drags in.
  */
 
 import { PR_MISSING_CATEGORY } from '../prDisposition.js';
 import { PRIMARY_CHECKOUT_MUTATED_ESCALATION, PRIMARY_CHECKOUT_MUTATED_REASON } from '../primaryCheckoutGuard.js';
-import { GOAL_FIDELITY_CATEGORY, formatGoalFidelitySummary, goalFidelityHoldsRun } from '../goalFidelity.js';
 
 /**
  * The `errorAnalysis` shape for a detected branch-jack. `actionable` because a
@@ -55,23 +54,9 @@ function prVerificationAnalysis(verdict) {
   };
 }
 
-/** `errorAnalysis` for a run held by the goal-fidelity gate. */
-function goalFidelityAnalysis(review) {
-  const named = [...(review.missing || []), ...(review.unrequested || [])];
-  return {
-    category: GOAL_FIDELITY_CATEGORY,
-    message: `${formatGoalFidelitySummary(review)} — the diff does not deliver the task's stated objective`,
-    actionable: false,
-    origin: 'goal-fidelity-review',
-    suggestedFix: named.length
-      ? `Re-read the task against the change and reconcile: ${named.slice(0, 3).join('; ')}.`
-      : 'Re-read the task against the change: the review found the work does something other than what was asked.',
-  };
-}
-
 /**
  * The run's outcome as one pure function of the evidence finalize gathered.
- * Diagnoses apply in a fixed priority — drift > PR > fidelity > hook > the
+ * Diagnoses apply in a fixed priority — drift > PR > hook > the
  * originally reported error — and each later layer can only replace a verdict
  * it is eligible to replace:
  *
@@ -80,8 +65,6 @@ function goalFidelityAnalysis(review) {
  *     the branch-jack is on the record via finalize's warn log either way.
  *   - PR replaces any non-drift verdict when the forge could not confirm the
  *     promised change request — a concrete delivery failure.
- *   - FIDELITY can only hold a run that is still a success; re-judging a failed
- *     run against its objective would trade a real cause for a symptom.
  *   - HOOK rejection fails a successful run outright. On an already-failed run
  *     it takes over only when the rejection is PERMANENT (#6124), the run named
  *     no other cause (an `unknown` category), and the prior failure would not
@@ -90,8 +73,8 @@ function goalFidelityAnalysis(review) {
  *     non-escalating rejection of an otherwise-undowngraded failure surfaces the
  *     original analysis on the card.
  *
- * Callers gate evidence gathering on an earlier layer's answer (fidelity runs
- * only on a delivered success; the hook is told the judged outcome), so they
+ * Callers gate evidence gathering on an earlier layer's answer (the hook is told
+ * the judged outcome), so they
  * call this with the evidence collected so far and omit the rest — an omitted
  * layer simply does not apply. Returns a frozen verdict; nothing downstream may
  * amend it.
@@ -100,7 +83,7 @@ function goalFidelityAnalysis(review) {
  * @param {(errorAnalysis: object) => boolean} [p.failureIsTerminal] whether a
  *   failure with this analysis would block the task. Consulted only when a
  *   permanent hook rejection lands on an already-failed run; must be pure.
- * @returns {Readonly<{source: 'reported'|'drift'|'pr'|'fidelity'|'hook', success: boolean, errorAnalysis: object|null|undefined, error: string|undefined, completionReason: string|undefined}>}
+ * @returns {Readonly<{source: 'reported'|'drift'|'pr'|'hook', success: boolean, errorAnalysis: object|null|undefined, error: string|undefined, completionReason: string|undefined}>}
  */
 export function resolveAgentFinalVerdict({
   reportedSuccess,
@@ -110,7 +93,6 @@ export function resolveAgentFinalVerdict({
   terminatedByUser = false,
   drift = null,
   prEvidence,
-  fidelityReview = null,
   hookResult = null,
   failureIsTerminal = () => false,
 }) {
@@ -140,18 +122,7 @@ export function resolveAgentFinalVerdict({
       }
       : { source: 'reported', success: Boolean(reportedSuccess), errorAnalysis, error, completionReason };
 
-  const fidelityAnalysis = delivered.success && goalFidelityHoldsRun(fidelityReview)
-    ? goalFidelityAnalysis(fidelityReview)
-    : null;
-  const judged = fidelityAnalysis
-    ? {
-      source: 'fidelity',
-      success: false,
-      errorAnalysis: fidelityAnalysis,
-      error: fidelityAnalysis.message,
-      completionReason: GOAL_FIDELITY_CATEGORY,
-    }
-    : delivered;
+  const judged = delivered;
 
   const hookOutcome = hookResult?.outcome;
   const hookRejected = !terminatedByUser && Boolean(hookResult?.ran) && hookOutcome?.accepted === false;

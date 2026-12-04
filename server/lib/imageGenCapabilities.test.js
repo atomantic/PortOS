@@ -1,3 +1,4 @@
+import { resolveDefaultImageMode } from './imageGenCapabilities.js';
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { dirname, resolve } from 'path';
@@ -53,5 +54,21 @@ describe('shipped image-gen defaults stay in the seeded catalogs', () => {
     const registry = loadMediaModels();
     expect(registry.image.some((model) => model.id === LOCAL_IMAGEGEN_DEFAULT_MODEL)).toBe(true);
     expect(LOCAL_IMAGEGEN_DEFAULT_MODEL).toBe('qwen-image-2.1');
+  });
+});
+
+describe('resolveDefaultImageMode (#21639)', () => {
+  const seed = { imageGen: { agy: { enabled: true }, grok: { enabled: true }, codex: { enabled: true } } };
+  it.each([
+    ['seed settings', seed, 'codex'],
+    ['stored mode wins', { imageGen: { ...seed.imageGen, mode: 'agy', external: { sdapiUrl: 'http://x' } } }, 'agy'],
+    ['stored URL', { imageGen: { ...seed.imageGen, external: { sdapiUrl: 'http://x' } } }, 'external'],
+    ['legacy flat URL', { imageGen: { ...seed.imageGen, sdapiUrl: 'http://x' } }, 'external'],
+    ['local runtime', { imageGen: { ...seed.imageGen, local: { pythonPath: '/py' } } }, 'local'],
+    ['grok only', { imageGen: { grok: { enabled: true }, agy: { enabled: true } } }, 'grok'],
+    ['all disabled', { imageGen: { codex: { enabled: false } } }, 'external'],
+    ['no settings', undefined, 'external'],
+  ])('%s', (_n, settings, expected) => {
+    expect(resolveDefaultImageMode(settings)).toBe(expected);
   });
 });

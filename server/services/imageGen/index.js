@@ -33,6 +33,7 @@ import {
 } from './modes.js';
 import { resolveCloudProviderConfig } from './cloudProviderConfig.js';
 import { IMAGE_RUNTIME_READINESS } from '../../lib/imageRuntimeRemedies.js';
+import { resolveDefaultImageMode } from '../../lib/imageGenCapabilities.js';
 
 // Cloud-CLI provider modules keyed by mode, so the shared gate in
 // checkConnection/generateImage dispatches without a per-provider branch.
@@ -53,7 +54,6 @@ const CLOUD_PROVIDERS = {
 // tool-spec enums. Defined in `./modes.js` to avoid a circular import with
 // the provider modules above.
 export { IMAGE_GEN_MODE, IMAGE_GEN_MODES, CLOUD_IMAGE_GEN_MODES };
-const DEFAULT_MODE = IMAGE_GEN_MODE.EXTERNAL;
 
 const cfg = (s) => s?.imageGen || {};
 const sdapiUrl = (s) => cfg(s).external?.sdapiUrl || cfg(s).sdapiUrl || null;
@@ -100,12 +100,12 @@ export { resolveImageCleaners };
 
 export async function getMode() {
   const s = await getSettings();
-  return cfg(s).mode || DEFAULT_MODE;
+  return resolveDefaultImageMode(s);
 }
 
 export async function checkConnection({ mode: modeOverride, modelId: modelIdOverride } = {}) {
   const s = await getSettings();
-  const mode = modeOverride || cfg(s).mode || DEFAULT_MODE;
+  const mode = modeOverride || resolveDefaultImageMode(s);
   if (mode === IMAGE_GEN_MODE.LOCAL) {
     return checkLocalConnection(s, modelIdOverride);
   }
@@ -139,7 +139,7 @@ export async function generateImage(params) {
 async function generateAdmittedImage(params) {
   const s = await getSettings();
   const requestedMode = params?.mode;
-  const mode = requestedMode || cfg(s).mode || DEFAULT_MODE;
+  const mode = requestedMode || resolveDefaultImageMode(s);
   // The external backend uses `cfgScale`, while local mflux reads `guidance`.
   // Map cfgScale to guidance when the caller didn't explicitly set guidance.
   const normalized = { ...params };
