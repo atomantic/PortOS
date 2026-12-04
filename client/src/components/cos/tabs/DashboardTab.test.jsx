@@ -4,6 +4,7 @@ import { MemoryRouter } from '../../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
   getCosLearningDurations: vi.fn(),
+  getCosTodayActivity: vi.fn(),
   getPersistentMind: vi.fn(),
   approveCosTask: vi.fn(),
   updateCosTask: vi.fn(),
@@ -94,6 +95,7 @@ describe('Chief of Staff dashboard', () => {
     processes.data = [];
     processes.error = null;
     api.getCosLearningDurations.mockResolvedValue({});
+    api.getCosTodayActivity.mockResolvedValue({ isRunning: true, isPaused: false, stats: { completed: 0, succeeded: 0, failed: 0, running: 0, successRate: 0 }, time: { combined: '0m' }, accomplishments: [] });
     api.getPersistentMind.mockResolvedValue({ events: [], state: { status: 'idle', enabled: true }, identity: { name: null } });
     api.approveCosTask.mockResolvedValue({ success: true });
     api.updateCosTask.mockResolvedValue({ success: true });
@@ -164,7 +166,7 @@ describe('Chief of Staff dashboard', () => {
   it('mounts the panels in reading order, what needs the operator first, so focus follows what the eye sees', async () => {
     const { container } = await renderDashboard(makeCos());
     const order = [...container.querySelectorAll('section[data-area]')].map(section => section.dataset.area);
-    expect(order).toEqual(['decisions', 'apps', 'agents', 'mind', 'queue']);
+    expect(order).toEqual(['decisions', 'apps', 'agents', 'mind', 'queue', 'today']);
   });
 
   it('withholds the stats and daemon controls until the status is read, offering a retry when it failed', async () => {
@@ -407,5 +409,44 @@ describe('Chief of Staff dashboard', () => {
     });
     expect(mind.getAllByRole('listitem')[0]).toHaveTextContent('Saved: prefers short answers');
     expect(mind.queryByText('woke')).not.toBeInTheDocument();
+  });
+
+  it('summarizes today and lists its accomplishments, re-reading when an agent completes', async () => {
+    api.getCosTodayActivity.mockResolvedValue({
+      isRunning: true, isPaused: false,
+      stats: { completed: 3, succeeded: 2, failed: 1, running: 1, successRate: 67 },
+      time: { combined: '1h 5m' },
+      accomplishments: [{ description: 'Fix the example parser', taskType: 'user', duration: 180000 }],
+    });
+    await renderDashboard(makeCos());
+    const today = within(panel('Today'));
+
+    expect(today.getByText('2 success / 1 failed')).toBeInTheDocument();
+    expect(today.getByText('67%')).toBeInTheDocument();
+    expect(today.getByText('1h 5m')).toBeInTheDocument();
+    expect(today.getByText('Active')).toBeInTheDocument();
+    expect(today.getByRole('list', { name: 'Accomplishments' })).toHaveTextContent('Fix the example parser');
+    expect(today.getByText('3m')).toBeInTheDocument();
+
+    const reads = api.getCosTodayActivity.mock.calls.length;
+    await act(async () => { socketStub.receive('cos:agent:completed', { agentId: 'agent-x' }); });
+    expect(api.getCosTodayActivity.mock.calls.length).toBeGreaterThan(reads);
+  });
+
+  it('says nothing was completed yet when the day is empty', async () => {
+    await renderDashboard(makeCos());
+    expect(within(panel('Today')).getByText('No tasks completed today yet.')).toBeInTheDocument();
+  });
+
+  it('shows a failed activity read as an error with a retry, never as an empty day', async () => {
+    api.getCosTodayActivity.mockRejectedValueOnce(new Error('Offline'));
+    await renderDashboard(makeCos());
+    const today = within(panel('Today'));
+
+    expect(today.getByRole('alert')).toHaveTextContent("Could not load today's activity");
+    expect(today.queryByText('No tasks completed today yet.')).not.toBeInTheDocument();
+    await act(async () => fireEvent.click(today.getByRole('button', { name: 'Retry' })));
+    expect(await today.findByText('No tasks completed today yet.')).toBeInTheDocument();
+    expect(today.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

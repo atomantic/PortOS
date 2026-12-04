@@ -480,11 +480,12 @@ describe('resolveNavCommand — fuzzy matching', () => {
     expect(hit?.command?.id).toBe('nav.create.universe-builder');
   });
 
-  it('resolves bare "health" to /cos/health (CoS owns the alias; meatspace keeps meatspace-health)', () => {
-    // The CoS Health page is the canonical destination for "take me to health"
-    // per the page's move into the Chief of Staff sidebar group. MeatSpace's
-    // health tab is still reachable via the explicit `meatspace-health` alias.
-    expect(resolveNavCommand('health')?.path).toBe('/cos/health');
+  it('resolves bare "health" to System Resources (the retired CoS Health tab lives on there; meatspace keeps meatspace-health)', () => {
+    // The CoS Health tab was retired (#21492); its supervisor checks moved to
+    // System Resources → Overview. MeatSpace's health tab is still reachable
+    // via the explicit `meatspace-health` alias.
+    expect(resolveNavCommand('health')?.path).toBe('/system-resources/overview');
+    expect(resolveNavCommand('cos-health')?.path).toBe('/system-resources/overview');
     expect(resolveNavCommand('meatspace-health')?.path).toBe('/meatspace/health');
   });
 
@@ -495,8 +496,8 @@ describe('resolveNavCommand — fuzzy matching', () => {
     // candidate so the user reaches the more specific page.
     expect(resolveNavCommand('take me to meatspace health')?.path).toBe('/meatspace/health');
     expect(resolveNavCommand('meatspace health')?.path).toBe('/meatspace/health');
-    // The bare "health" input still resolves to CoS Health (exact alias tier).
-    expect(resolveNavCommand('take me to health')?.path).toBe('/cos/health');
+    // The bare "health" input still resolves to System Resources (exact alias tier).
+    expect(resolveNavCommand('take me to health')?.path).toBe('/system-resources/overview');
   });
 
   it('resolves "pipeline" to the new Create Pipeline page (not CoS Workflow)', () => {

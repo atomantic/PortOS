@@ -1,9 +1,8 @@
-import { forceCosEvaluate, forceHealthCheck, pauseCos, resumeCos, startCos, stopCos, updateCosConfig } from '../../services/apiAgents.js';
+import { forceCosEvaluate, pauseCos, resumeCos, startCos, stopCos, updateCosConfig } from '../../services/apiAgents.js';
 import toast from '../ui/Toast';
-import { summarizeHealthIssues } from './constants';
 
-export default function useCosDaemonActions({ avatar, fetchData, applyStatus, applyHealth, markHealthUnavailable, healthObservationRef }) {
-  const { currentAgentState, setAgentState, setStatusMessage, setSpeakingFor } = avatar;
+export default function useCosDaemonActions({ avatar, fetchData, applyStatus }) {
+  const { setAgentState, setStatusMessage, setSpeakingFor } = avatar;
 
   // Update avatar style via server config
   const setAvatarStyle = async (style) => {
@@ -81,32 +80,5 @@ export default function useCosDaemonActions({ avatar, fetchData, applyStatus, ap
     }
   };
 
-  const handleHealthCheck = async () => {
-    setAgentState('investigating');
-    setStatusMessage("Running system health check...");
-    const speakingGeneration = setSpeakingFor();
-    const healthObservation = healthObservationRef.current;
-    const result = await forceHealthCheck({ silent: true }).catch(err => {
-      toast.error(err.message);
-      return null;
-    });
-    setSpeakingFor(0, speakingGeneration);
-    if (Array.isArray(result?.issues)) {
-      const checkedHealth = applyHealth({ lastCheck: result.metrics?.timestamp, issues: result.issues }, { merge: true });
-      // The Health route does not load the Tasks-only insights banner.
-      toast.success('Health check complete');
-      if (checkedHealth.issues.length > 0) {
-        setStatusMessage(summarizeHealthIssues(checkedHealth.issues));
-      } else {
-        // Sleeping only when the daemon is not running; an idle running one is Thinking.
-        setAgentState(currentAgentState());
-        setStatusMessage("Health check passed - all systems OK");
-      }
-    } else {
-      markHealthUnavailable(healthObservation);
-      if (healthObservation === healthObservationRef.current) setStatusMessage('System health unavailable');
-    }
-  };
-
-  return { setAvatarStyle, handleStart, handleStop, handlePause, handleResume, handleForceEvaluate, handleHealthCheck };
+  return { setAvatarStyle, handleStart, handleStop, handlePause, handleResume, handleForceEvaluate };
 }

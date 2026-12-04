@@ -88,8 +88,8 @@ export default function CosStatsCards({ cos, variant }) {
   // The Issues tile is the only place the UI admits CoS found something wrong,
   // so it has to click through to the detail. Without that, a warning-level
   // health issue parked the avatar on "Investigating" with Active 0, no agent
-  // to open, and the offending message reachable only by guessing at the Health
-  // tab. `title` surfaces the same summary on hover/touch-and-hold.
+  // to open, and the offending message reachable only by guessing at System
+  // Resources. `title` surfaces the same summary on hover/touch-and-hold.
   const healthIssues = health?.issues || [];
 
   return (
@@ -120,7 +120,7 @@ export default function CosStatsCards({ cos, variant }) {
         title={healthError ? 'Health unavailable — view last results and retry'
           : !healthLoaded ? 'Health not observed yet — view system health'
             : summarizeHealthIssues(healthIssues) || 'No issues detected — view system health'}
-        onClick={() => navigate('/cos/health')}
+        onClick={() => navigate('/system-resources/overview')}
         icon={<AlertCircle className={iconSize} />}
         {...sizeProp}
       />

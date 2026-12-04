@@ -98,7 +98,7 @@ router.get('/actionable-insights', asyncHandler(async (req, res) => {
       icon: 'AlertTriangle',
       title: 'CoS health unavailable',
       description: 'Could not observe system health. Open Health and run a check to retry.',
-      action: { label: 'Check Health', route: '/cos/health' }
+      action: { label: 'Check Health', route: '/system-resources/overview' }
     });
   } else if (healthIssues.length > 0) {
     // `type`, not `severity` — runHealthCheck stamps issues `error`/`warning`
@@ -114,7 +114,7 @@ router.get('/actionable-insights', asyncHandler(async (req, res) => {
       // Lead with the error when there is one — otherwise a red `critical`
       // banner can describe an unrelated warning that merely sorted first.
       description: (criticalIssues[0] || healthIssues[0])?.message || 'System health issue detected',
-      action: { label: 'Check Health', route: '/cos/health' },
+      action: { label: 'Check Health', route: '/system-resources/overview' },
       count: healthIssues.length
     });
   }

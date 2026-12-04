@@ -29,6 +29,7 @@ vi.mock('../hooks/useSystemResourceReport.js', () => ({
 }));
 vi.mock('../components/system-resources/MediaCapacityPanel.jsx', () => ({ default: () => null }));
 vi.mock('../components/system-resources/BuildStampPanel.jsx', () => ({ default: () => null }));
+vi.mock('../components/system-resources/SupervisorPanel.jsx', () => ({ default: () => null }));
 import SystemHealthPage from './SystemHealthPage';
 import CapabilityMap from './CapabilityMap';
 

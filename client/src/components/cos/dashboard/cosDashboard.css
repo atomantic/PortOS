@@ -11,9 +11,9 @@
  * queue) is the keyboard and screen-reader order, so it is also the visual
  * order at every width.
  *
- *   narrow   one stack: decisions, apps, agents, mind, queue
- *   medium   decisions over apps beside agents, mind and the queue
- *   wide     decisions over apps | agents over mind | queue
+ *   narrow   one stack: decisions, apps, agents, mind, queue, today
+ *   medium   decisions over apps beside agents, mind, the queue and today
+ *   wide     decisions over apps | agents over mind | queue over today
  */
 .cos-dashboard {
   container-type: inline-size;

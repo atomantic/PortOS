@@ -17,6 +17,7 @@ import StoragePanel from '../components/system-resources/StoragePanel.jsx';
 import QueuesPanel from '../components/system-resources/QueuesPanel.jsx';
 import MediaCapacityPanel from '../components/system-resources/MediaCapacityPanel.jsx';
 import BuildStampPanel from '../components/system-resources/BuildStampPanel.jsx';
+import SupervisorPanel from '../components/system-resources/SupervisorPanel.jsx';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
@@ -323,6 +324,8 @@ function SystemHealthOverview() {
             <Link to="/devtools/processes" className="text-port-accent hover:text-port-accent/80">All processes →</Link>
           </div>
         </section>
+
+        <SupervisorPanel />
 
         <section className="bg-port-card border border-port-border rounded-xl p-4">
           <div className="flex items-center justify-between mb-3 gap-3">
