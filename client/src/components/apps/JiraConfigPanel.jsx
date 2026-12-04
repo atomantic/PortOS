@@ -1,6 +1,7 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Save, Loader2 } from '../icons';
+import { Save, Loader2, X } from '../icons';
+import useClickOutside from '../../hooks/useClickOutside';
 import {
   getJiraInstances,
   getJiraProjects,
@@ -21,6 +22,107 @@ import { INPUT_CLASS } from './constants';
 const EPIC_KEY_RE = /^[A-Za-z][A-Za-z0-9]*-\d+$/;
 
 const EMPTY = Object.freeze([]);
+const PROJECT_LISTBOX_ID = 'app-jira-project-listbox';
+const EPIC_LISTBOX_ID = 'app-jira-epic-listbox';
+const projectOptionId = (key) => `app-jira-project-option-${key}`;
+const epicOptionId = (key) => `app-jira-epic-option-${key}`;
+
+/**
+ * Shared WAI-ARIA combobox interaction state (matching EntityCombobox.jsx):
+ * ArrowDown/ArrowUp/Enter/Escape navigation, active-option scroll-into-view,
+ * container blur containment, and click-outside dismissal without blur timers.
+ */
+function useCombobox({ items, open, setOpen, onSelect, onOpen, onClose, hasEmptyState = false }) {
+  const wrapRef = useRef(null);
+  const listboxRef = useRef(null);
+  const activeOptionRef = useRef(null);
+  const [activeIdx, setActiveIdx] = useState(0);
+
+  const close = useCallback(() => {
+    setOpen(false);
+    onClose?.();
+  }, [setOpen, onClose]);
+
+  useClickOutside(wrapRef, open, close);
+
+  // Reset on result change so Enter never activates a stale option.
+  useEffect(() => { setActiveIdx(0); }, [items]);
+
+  const listOpen = open && items.length > 0;
+  const popoverOpen = listOpen || (open && hasEmptyState);
+  const clampedIdx = listOpen ? Math.min(activeIdx, items.length - 1) : -1;
+
+  useLayoutEffect(() => {
+    const listbox = listboxRef.current;
+    const option = activeOptionRef.current;
+    if (!listOpen || !listbox || !option) return;
+
+    // Scroll only the listbox: scrollIntoView can also move the outer page.
+    const viewportTop = listbox.getBoundingClientRect().top + listbox.clientTop;
+    const viewportBottom = viewportTop + listbox.clientHeight;
+    const rect = option.getBoundingClientRect();
+    const delta = rect.top < viewportTop
+      ? rect.top - viewportTop
+      : Math.max(0, rect.bottom - viewportBottom);
+    if (delta && typeof listbox.scrollTo === 'function') {
+      listbox.scrollTo({ top: listbox.scrollTop + delta, behavior: 'instant' });
+    }
+  }, [listOpen, clampedIdx, items]);
+
+  const onKeyDown = (e) => {
+    if (!popoverOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      if (items.length === 0 && !hasEmptyState) return;
+      setOpen(true);
+      setActiveIdx(0);
+      onOpen?.();
+      e.preventDefault();
+      return;
+    }
+    if (!popoverOpen) return;
+    if (e.key === 'Escape') {
+      close();
+      e.preventDefault();
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      if (items.length > 0) setActiveIdx(i => Math.min(items.length - 1, i + 1));
+      e.preventDefault();
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      if (items.length > 0) setActiveIdx(i => Math.max(0, i - 1));
+      e.preventDefault();
+      return;
+    }
+    if (e.key === 'Enter') {
+      if (listOpen && items[clampedIdx]) {
+        onSelect(items[clampedIdx]);
+        close();
+        e.preventDefault();
+      } else if (hasEmptyState) {
+        // Keep Enter from submitting the form while an empty search popover is open.
+        e.preventDefault();
+      }
+    }
+  };
+
+  const onContainerBlur = (e) => {
+    if (open && !e.currentTarget.contains(e.relatedTarget)) close();
+  };
+
+  return {
+    wrapRef,
+    listboxRef,
+    activeOptionRef,
+    activeIdx: clampedIdx,
+    setActiveIdx,
+    listOpen,
+    popoverOpen,
+    close,
+    onKeyDown,
+    onContainerBlur,
+  };
+}
 
 const fetchJiraInstances = () => getJiraInstances({ silent: true })
   .then(data => (data?.instances ? Object.values(data.instances) : []));
@@ -162,8 +264,35 @@ export default function JiraConfigPanel({ app, onSaved }) {
       ...prev, instanceId, projectKey: '', boardId: '',
       assignee: prev.assignee || instances.find(i => i.id === instanceId)?.email || '',
     }));
-  const selectProject = (projectKey) =>
-    setForm(prev => ({ ...prev, projectKey, boardId: '' }));
+  const selectProject = useCallback(
+    (projectKey) => setForm(prev => ({ ...prev, projectKey, boardId: '' })),
+    []
+  );
+  const clearProjectSearch = useCallback(() => setProjectSearch(''), []);
+
+  const projectCombo = useCombobox({
+    items: filteredProjects,
+    open: projectDropdownOpen,
+    setOpen: setProjectDropdownOpen,
+    onSelect: (proj) => selectProject(proj.key),
+    onOpen: clearProjectSearch,
+    onClose: clearProjectSearch,
+    hasEmptyState: true,
+  });
+  const activeProjectOptionId = projectCombo.listOpen && filteredProjects[projectCombo.activeIdx]
+    ? projectOptionId(filteredProjects[projectCombo.activeIdx].key)
+    : undefined;
+
+  const epicCombo = useCombobox({
+    items: epicResults,
+    open: epicDropdownOpen,
+    setOpen: setEpicDropdownOpen,
+    onSelect: (ep) => setForm(prev => ({ ...prev, epicKey: ep.key })),
+    hasEmptyState: false,
+  });
+  const activeEpicOptionId = epicCombo.listOpen && epicResults[epicCombo.activeIdx]
+    ? epicOptionId(epicResults[epicCombo.activeIdx].key)
+    : undefined;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -235,63 +364,107 @@ export default function JiraConfigPanel({ app, onSaved }) {
               </select>
             </div>
 
-            <div className="relative">
+            <div>
               <label htmlFor="app-jira-project" className="block text-sm text-gray-400 mb-1">Project Key</label>
               {loadingProjects ? (
                 <div className="text-xs text-gray-500">Loading projects...</div>
               ) : projects.length > 0 ? (
-                <div>
-                  <input
-                    id="app-jira-project"
-                    type="text"
-                    value={projectDropdownOpen ? projectSearch : (
-                      form.projectKey ? `${form.projectKey} - ${selectedProjectName}` : ''
+                <div
+                  ref={projectCombo.wrapRef}
+                  className="relative"
+                  onBlur={projectCombo.onContainerBlur}
+                >
+                  <div className="relative">
+                    <input
+                      id="app-jira-project"
+                      type="text"
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-expanded={projectCombo.popoverOpen}
+                      aria-controls={projectCombo.listOpen ? PROJECT_LISTBOX_ID : undefined}
+                      aria-activedescendant={activeProjectOptionId}
+                      autoComplete="off"
+                      value={projectDropdownOpen ? projectSearch : (
+                        form.projectKey ? `${form.projectKey} - ${selectedProjectName}` : ''
+                      )}
+                      onChange={e => {
+                        setProjectSearch(e.target.value);
+                        if (!projectDropdownOpen) setProjectDropdownOpen(true);
+                      }}
+                      onFocus={() => {
+                        setProjectDropdownOpen(true);
+                        setProjectSearch('');
+                      }}
+                      onClick={() => {
+                        if (!projectDropdownOpen) {
+                          setProjectDropdownOpen(true);
+                          setProjectSearch('');
+                        }
+                      }}
+                      onKeyDown={projectCombo.onKeyDown}
+                      className={`${INPUT_CLASS}${form.projectKey && !projectDropdownOpen ? ' pr-9' : ''}`}
+                      placeholder="Search projects..."
+                    />
+                    {form.projectKey && !projectDropdownOpen && (
+                      <button
+                        type="button"
+                        onClick={() => selectProject('')}
+                        aria-label="Clear JIRA project"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center justify-center p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 hover:text-white rounded"
+                      >
+                        <X size={14} aria-hidden="true" />
+                      </button>
                     )}
-                    onChange={e => {
-                      setProjectSearch(e.target.value);
-                      if (!projectDropdownOpen) setProjectDropdownOpen(true);
-                    }}
-                    onFocus={() => {
-                      setProjectDropdownOpen(true);
-                      setProjectSearch('');
-                    }}
-                    onBlur={() => setTimeout(() => setProjectDropdownOpen(false), 150)}
-                    className={INPUT_CLASS}
-                    placeholder="Search projects..."
-                  />
-                  {form.projectKey && !projectDropdownOpen && (
-                    <button
-                      type="button"
-                      onClick={() => selectProject('')}
-                      aria-label="Clear JIRA project"
-                      className="absolute right-2 top-8 text-gray-500 hover:text-white text-sm"
+                  </div>
+                  {projectCombo.listOpen && (
+                    <div
+                      ref={projectCombo.listboxRef}
+                      id={PROJECT_LISTBOX_ID}
+                      role="listbox"
+                      // Chrome can otherwise make the scroll container a sequential tab stop.
+                      tabIndex={-1}
+                      aria-label="JIRA project options"
+                      // Keep focus on the input so clicking an option doesn't blur-close first.
+                      onMouseDown={e => e.preventDefault()}
+                      className="absolute z-50 w-full mt-1 bg-port-bg border border-port-border rounded-lg max-h-48 overflow-auto shadow-lg"
                     >
-                      x
-                    </button>
-                  )}
-                  {projectDropdownOpen && (
-                    <div className="absolute z-50 w-full mt-1 bg-port-bg border border-port-border rounded-lg max-h-48 overflow-auto shadow-lg">
-                      {filteredProjects.map(proj => (
+                      {filteredProjects.map((proj, i) => (
                         <button
                           key={proj.key}
+                          id={projectOptionId(proj.key)}
+                          ref={i === projectCombo.activeIdx ? projectCombo.activeOptionRef : null}
                           type="button"
-                          onMouseDown={e => {
-                            e.preventDefault();
+                          role="option"
+                          aria-selected={i === projectCombo.activeIdx}
+                          tabIndex={-1}
+                          onMouseDown={e => e.preventDefault()}
+                          onClick={() => {
                             selectProject(proj.key);
-                            setProjectDropdownOpen(false);
-                            setProjectSearch('');
+                            projectCombo.close();
                           }}
-                          className={`w-full text-left px-3 py-2 text-sm hover:bg-port-accent/20 ${
-                            form.projectKey === proj.key ? 'bg-port-accent/10 text-port-accent' : 'text-white'
+                          onMouseEnter={() => projectCombo.setActiveIdx(i)}
+                          className={`w-full text-left px-3 py-2 text-sm ${
+                            i === projectCombo.activeIdx
+                              ? `bg-port-accent/20 ${form.projectKey === proj.key ? 'text-port-accent' : 'text-white'}`
+                              : form.projectKey === proj.key
+                                ? 'bg-port-accent/10 text-port-accent hover:bg-port-accent/20'
+                                : 'text-white hover:bg-port-accent/20'
                           }`}
                         >
                           <span className="font-mono">{proj.key}</span>
                           <span className="text-gray-400 ml-2">{proj.name}</span>
                         </button>
                       ))}
-                      {filteredProjects.length === 0 && (
-                        <div className="px-3 py-2 text-sm text-gray-500">No matching projects</div>
-                      )}
+                    </div>
+                  )}
+                  {projectDropdownOpen && filteredProjects.length === 0 && (
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      onMouseDown={e => e.preventDefault()}
+                      className="absolute z-50 w-full mt-1 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-gray-500 shadow-lg"
+                    >
+                      No matching projects
                     </div>
                   )}
                 </div>
@@ -401,43 +574,82 @@ export default function JiraConfigPanel({ app, onSaved }) {
               />
             </div>
 
-            <div className="relative">
+            <div>
               <label htmlFor="app-jira-epic" className="block text-sm text-gray-400 mb-1">Epic Key</label>
-              <input
-                id="app-jira-epic"
-                type="text"
-                value={form.epicKey}
-                onChange={e => setForm({ ...form, epicKey: e.target.value })}
-                onFocus={() => setEpicDropdownOpen(true)}
-                onBlur={() => setTimeout(() => setEpicDropdownOpen(false), 150)}
-                className={INPUT_CLASS}
-                placeholder="e.g. PROJ-100, or type a name to search"
-              />
-              {epicDropdownOpen && epicResults.length > 0 && (
-                <div className="absolute z-50 w-full mt-1 bg-port-bg border border-port-border rounded-lg max-h-48 overflow-auto shadow-lg">
-                  {epicResults.map(ep => (
-                    <button
-                      key={ep.key}
-                      type="button"
-                      onMouseDown={e => {
-                        e.preventDefault();
-                        setForm({ ...form, epicKey: ep.key });
-                        setEpicDropdownOpen(false);
-                      }}
-                      className="w-full text-left px-3 py-2 text-sm hover:bg-port-accent/20 text-white"
-                    >
-                      <span className="font-mono">{ep.key}</span>
-                      <span className="text-gray-400 ml-2">{ep.summary}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
+              <div
+                ref={epicCombo.wrapRef}
+                className="relative"
+                onBlur={epicCombo.onContainerBlur}
+              >
+                <input
+                  id="app-jira-epic"
+                  type="text"
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded={epicCombo.listOpen}
+                  aria-controls={epicCombo.listOpen ? EPIC_LISTBOX_ID : undefined}
+                  aria-activedescendant={activeEpicOptionId}
+                  autoComplete="off"
+                  value={form.epicKey}
+                  onChange={e => {
+                    const epicKey = e.target.value;
+                    setForm(prev => ({ ...prev, epicKey }));
+                    if (!epicDropdownOpen) setEpicDropdownOpen(true);
+                  }}
+                  onFocus={() => setEpicDropdownOpen(true)}
+                  onClick={() => {
+                    if (!epicDropdownOpen) setEpicDropdownOpen(true);
+                  }}
+                  onKeyDown={epicCombo.onKeyDown}
+                  className={INPUT_CLASS}
+                  placeholder="e.g. PROJ-100, or type a name to search"
+                />
+                {epicCombo.listOpen && (
+                  <div
+                    ref={epicCombo.listboxRef}
+                    id={EPIC_LISTBOX_ID}
+                    role="listbox"
+                    tabIndex={-1}
+                    aria-label="JIRA epic options"
+                    onMouseDown={e => e.preventDefault()}
+                    className="absolute z-50 w-full mt-1 bg-port-bg border border-port-border rounded-lg max-h-48 overflow-auto shadow-lg"
+                  >
+                    {epicResults.map((ep, i) => (
+                      <button
+                        key={ep.key}
+                        id={epicOptionId(ep.key)}
+                        ref={i === epicCombo.activeIdx ? epicCombo.activeOptionRef : null}
+                        type="button"
+                        role="option"
+                        aria-selected={i === epicCombo.activeIdx}
+                        tabIndex={-1}
+                        onMouseDown={e => e.preventDefault()}
+                        onClick={() => {
+                          setForm(prev => ({ ...prev, epicKey: ep.key }));
+                          epicCombo.close();
+                        }}
+                        onMouseEnter={() => epicCombo.setActiveIdx(i)}
+                        className={`w-full text-left px-3 py-2 text-sm text-white ${
+                          i === epicCombo.activeIdx ? 'bg-port-accent/20' : 'hover:bg-port-accent/20'
+                        }`}
+                      >
+                        <span className="font-mono">{ep.key}</span>
+                        <span className="text-gray-400 ml-2">{ep.summary}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               {epicValidation.state !== 'idle' && (
-                <p className={`text-xs mt-1 ${
-                  epicValidation.state === 'ok' ? 'text-port-success'
-                    : epicValidation.state === 'checking' ? 'text-gray-500'
-                      : 'text-port-warning'
-                }`}>
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className={`text-xs mt-1 ${
+                    epicValidation.state === 'ok' ? 'text-port-success'
+                      : epicValidation.state === 'checking' ? 'text-gray-500'
+                        : 'text-port-warning'
+                  }`}
+                >
                   {epicValidation.state === 'checking' && 'Checking epic…'}
                   {epicValidation.state === 'ok' && `✓ ${epicValidation.issue.key} · ${epicValidation.issue.summary}`}
                   {epicValidation.state === 'wrongtype' && `⚠ ${epicValidation.issue.key} is a ${epicValidation.issue.issueType}, not an Epic`}
