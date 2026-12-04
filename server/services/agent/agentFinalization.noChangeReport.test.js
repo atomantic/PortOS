@@ -84,10 +84,6 @@ vi.mock('./agentSummaryExtraction.js', () => ({ extractFinalSummary: vi.fn(() =>
 
 import { finalizeAgent } from './agentFinalization.js';
 import { committedDuringRun } from '../../lib/gitCommitProbe.js';
-import { PR_WATCHER_LIST_LIMIT } from '../prWatcherCompletion.js';
-
-import { finalizeAgent } from './agentFinalization.js';
-import { committedDuringRun } from '../../lib/gitCommitProbe.js';
 import { findPullRequestForBranch } from '../github/github.js';
 
 const WORKSPACE = '/example/worktree';
