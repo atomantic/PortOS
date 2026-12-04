@@ -102,6 +102,16 @@ describe('memoryClassifier', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('honors a legacy enabled:false opt-out when nothing is assigned, but not over an assignment', async () => {
+    await classifier.updateConfig({ enabled: false });
+    getSettings.mockResolvedValue({});
+    await expect(classifier.classifyMemories(task, output)).resolves.toMatchObject({ skipped: 'classifier-disabled' });
+    await expect(classifier.getClassifierAvailability()).resolves.toEqual({ available: false, disabled: true });
+    getSettings.mockResolvedValue({ memoryClassifier: { providerId: 'lmstudio', model: 'example-model' } });
+    respondWith('{"memories":[],"rejected":[]}');
+    await expect(classifier.classifyMemories(task, output)).resolves.toMatchObject({ usedLLM: true });
+  });
+
   it('skips when the assignment is none', async () => {
     getSettings.mockResolvedValue({ memoryClassifier: { providerId: 'none' } });
     await expect(classifier.classifyMemories(task, output)).resolves.toMatchObject({ skipped: 'classifier-disabled' });

@@ -55,11 +55,12 @@ async function loadConfig() {
 }
 
 // The only classifier is the one assigned in Settings → AI assignments. An
-// unassigned install runs the extractor's pattern fallback with no model call.
+// unassigned install runs the extractor's pattern fallback with no model call;
+// a legacy `enabled: false` still reads as an explicit opt-out.
 async function resolveClassifier() {
   const [config, { memoryClassifier }] = await Promise.all([loadConfig(), getSettings()]);
   const providerId = memoryClassifier?.providerId || null;
-  return { config, providerId, model: memoryClassifier?.model, disabled: providerId === 'none' };
+  return { config, providerId, model: memoryClassifier?.model, disabled: providerId ? providerId === 'none' : config.enabled === false };
 }
 
 async function resolveToolFreeProvider(providerId) {

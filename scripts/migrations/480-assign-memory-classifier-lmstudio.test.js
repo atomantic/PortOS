@@ -10,15 +10,17 @@ describe('migration 480 — assign the memory classifier to LM Studio', () => {
   const file = (name) => join(rootDir, 'data', name);
   const write = (name, value) => writeFileSync(file(name), JSON.stringify(value));
   const settings = () => JSON.parse(readFileSync(file('settings.json'), 'utf8'));
-  const withLmStudio = (extra = {}) => write('providers.json', { providers: { lmstudio: { id: 'lmstudio', type: 'api', enabled: true, ...extra } } });
+  const withLmStudio = (extra = {}) => write('providers.json', { providers: { lmstudio: { id: 'lmstudio', type: 'api', enabled: true, endpoint: 'http://localhost:1234/v1', ...extra } } });
 
   beforeEach(() => {
     rootDir = mkdtempSync(join(tmpdir(), 'migration-480-'));
     mkdirSync(join(rootDir, 'data'), { recursive: true });
+    vi.stubEnv('LM_STUDIO_URL', '');
     vi.spyOn(console, 'log').mockImplementation(() => {});
   });
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     rmSync(rootDir, { recursive: true, force: true });
   });
 
@@ -62,6 +64,21 @@ describe('migration 480 — assign the memory classifier to LM Studio', () => {
     withLmStudio({ enabled: false });
     await expect(migration.up({ rootDir })).resolves.toMatchObject({ assigned: false });
     expect(settings()).toEqual({});
+  });
+
+  it('leaves the classifier unassigned when the provider targets a different instance than the legacy path', async () => {
+    write('settings.json', {});
+    withLmStudio({ endpoint: 'http://192.0.2.20:1234/v1' });
+    await expect(migration.up({ rootDir })).resolves.toMatchObject({ assigned: false, reason: 'endpoint-mismatch' });
+    write('memory-classifier-config.json', { endpoint: 'http://192.0.2.20:1234/v1/chat/completions' });
+    await expect(migration.up({ rootDir })).resolves.toEqual({ assigned: true });
+  });
+
+  it('honors LM_STUDIO_URL as the legacy target', async () => {
+    write('settings.json', {});
+    withLmStudio({ endpoint: 'http://192.0.2.30:1234/v1' });
+    vi.stubEnv('LM_STUDIO_URL', 'http://192.0.2.30:1234/v1/');
+    await expect(migration.up({ rootDir })).resolves.toEqual({ assigned: true });
   });
 
   it('respects a legacy config that disabled classification', async () => {
