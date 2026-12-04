@@ -1,15 +1,19 @@
-import MediaBatchImport from '../components/media/MediaBatchImport';
-import InfiniteScrollFooter from '../components/ui/InfiniteScrollFooter';
 /**
  * Media History — unified timeline of generated images + videos with filter
  * chips, ffmpeg stitching (videos only), Remix for images and videos,
  * Send-to-Video for images, and "continue from last frame" piping back
  * into Video Gen.
+ *
+ * Also serves /media/gallery: the same list with the Gallery view on, shown as
+ * a full-bleed tile grid with the History-only tools (stitch, verify, hosting,
+ * import, jobs queue) hidden so the viewport is dedicated to browsing.
  */
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Link, useNavigate } from '../lib/router/index.js';
 import { Combine, Image as ImageIcon, Film, Search, X, ShieldCheck, HardDrive, LayoutGrid } from '../components/icons';
+import MediaBatchImport from '../components/media/MediaBatchImport';
+import InfiniteScrollFooter from '../components/ui/InfiniteScrollFooter';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import toast from '../components/ui/Toast';
 import MediaCard from '../components/media/MediaCard';
@@ -22,6 +26,7 @@ import FavoritesFilterChip from '../components/media/FavoritesFilterChip';
 import RatingFilterChips from '../components/media/RatingFilterChips';
 import BatchVerificationBar from '../components/media/BatchVerificationBar';
 import CollectionPrimaryControl, { SHARED_MEDIA_ID } from '../components/media/CollectionPrimaryControl';
+import useListResource from '../hooks/useListResource';
 import useBatchImageVerification from '../hooks/useBatchImageVerification';
 import { DEFAULT_VERIFICATION_PROFILE } from '../lib/imageVerificationProfiles';
 import { normalizeImage, normalizeMediaRow, normalizeVideo } from '../components/media/normalize';
@@ -39,10 +44,25 @@ import { getMediaJob } from '../services/apiMediaJobs';
 import {
   stitchVideos,
   makeVideoVertical,
+  listMediaCollections,
 } from '../services/apiImageVideo.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 
 const HISTORY_GALLERY_KEY = 'portos:mediaHistoryGalleryView';
+const DENSITY_STORAGE_KEY = 'portos:mediaGalleryDensity';
+
+const DENSITIES = [
+  { id: 'compact', label: 'S', title: 'Compact tiles (more per row)', gridClassName: 'grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8', gap: 6 },
+  { id: 'medium', label: 'M', title: 'Medium tiles', gridClassName: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6', gap: 8 },
+  { id: 'large', label: 'L', title: 'Large tiles', gridClassName: 'grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4', gap: 10 },
+];
+
+const loadCollections = () => listMediaCollections({ silent: true });
+
+function readInitialDensity() {
+  const saved = safeReadStorage(DENSITY_STORAGE_KEY);
+  return DENSITIES.some((d) => d.id === saved) ? saved : 'medium';
+}
 
 // Match the binary thresholds used by the Media History size badges.
 const VIDEO_SIZE_FILTERS = [
@@ -57,21 +77,32 @@ const FILTERS = [
 ];
 
 
-export default function MediaHistory() {
+export default function MediaHistory({ galleryRoute = false }) {
   const navigate = useNavigate();
+  const isGalleryRoute = galleryRoute;
+  const pageLabel = isGalleryRoute ? 'media gallery' : 'media history';
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [videoSizeOverBytes, setVideoSizeOverBytes] = useState('');
   const [stitchMode, setStitchMode] = useState(false);
   const [showHosting, setShowHosting] = useState(false);
-  const [galleryView, setGalleryView] = useState(() => safeReadStorage(HISTORY_GALLERY_KEY) === '1');
-  const toggleGalleryView = useCallback(() => {
-    setGalleryView((prev) => {
-      const next = !prev;
-      safeWriteStorage(HISTORY_GALLERY_KEY, next ? '1' : '0');
-      return next;
-    });
+  // The /media/gallery route opens in gallery view; /media/history restores the
+  // stored preference. App.jsx passes `galleryRoute` and keys the two routes apart so each remounts.
+  const [galleryView, setGalleryView] = useState(() => isGalleryRoute || safeReadStorage(HISTORY_GALLERY_KEY) === '1');
+  const [collectionId, setCollectionId] = useState('');
+  const [densityId, setDensityId] = useState(readInitialDensity);
+  const density = DENSITIES.find((d) => d.id === densityId) || DENSITIES[1];
+  const handleDensityChange = useCallback((id) => {
+    setDensityId(id);
+    safeWriteStorage(DENSITY_STORAGE_KEY, id);
   }, []);
+  const collectionsResource = useListResource(loadCollections);
+  const collections = useMemo(
+    () => [...collectionsResource.items].sort((a, b) => (a.name || '').localeCompare(b.name || '')),
+    [collectionsResource.items],
+  );
+  // History-only tools are hidden in the full-bleed Gallery-route view.
+  const showTools = !(isGalleryRoute && galleryView);
   const [selected, setSelected] = useState([]); // video ids
   const [stitching, setStitching] = useState(false);
   // Stitch job ids still running server-side; the toast waits for the job's own
@@ -95,7 +126,7 @@ export default function MediaHistory() {
   // generator, never for the whole page. Search and counts stay server-side
   // over the full metadata.
   const page = useGalleryPage({
-    kind: filter, q: query, starred: favoritesOnly, localOnly: localOnly || undefined,
+    kind: filter, q: query, collectionId: collectionId || undefined, starred: favoritesOnly, localOnly: localOnly || undefined,
     rating: ratingFilter || undefined, videoSizeOverBytes: videoSizeOverBytes ? Number(videoSizeOverBytes) : undefined,
     summary: true, hidden: false, compact: true,
   }, { media: true, preserveLoadedOnRefresh: true, revision: annotationRevision, paused: (favoritesOnly || !!ratingFilter) && annotationSaves > 0 });
@@ -130,6 +161,19 @@ export default function MediaHistory() {
     verification.cancel();
     setVerifyMode(false);
   };
+
+  const toggleGalleryView = useCallback(() => {
+    const next = !galleryView;
+    // The Gallery route's toggle is session-local; only History owns the stored preference.
+    if (!isGalleryRoute) safeWriteStorage(HISTORY_GALLERY_KEY, next ? '1' : '0');
+    setGalleryView(next);
+    if (next && isGalleryRoute) {
+      // The tools that own these modes are about to be hidden.
+      setStitchMode(false);
+      setSelected([]);
+      if (verifyMode) handleCancelVerify();
+    }
+  }, [galleryView, isGalleryRoute, verifyMode, handleCancelVerify]);
 
   const visibleImages = useMemo(() => items.filter((it) => it.kind === 'image' && it.filename), [items]);
 
@@ -269,7 +313,7 @@ export default function MediaHistory() {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              aria-label="Search media history"
+              aria-label={`Search ${pageLabel}`}
               placeholder="Search prompt, model, character, place…"
               className="w-full pl-7 pr-7 py-1 bg-port-bg border border-port-border rounded text-xs text-white placeholder-gray-500 focus:outline-none focus:border-port-accent"
             />
@@ -284,6 +328,19 @@ export default function MediaHistory() {
               </button>
             )}
           </div>
+          {collections.length > 0 && (
+            <select
+              aria-label="Filter by collection"
+              value={collectionId}
+              onChange={(e) => setCollectionId(e.target.value)}
+              className="min-h-[44px] pointer-fine:sm:min-h-0 max-w-[220px] rounded-lg border border-port-border bg-port-card px-2.5 py-1 text-xs text-port-text truncate"
+            >
+              <option value="">All media</option>
+              {collections.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          )}
         </div>
         <div className="flex items-center gap-1 flex-wrap text-xs">
           {FILTERS.map((f) => (
@@ -337,6 +394,26 @@ export default function MediaHistory() {
             <option value="">Any video size</option>
             {VIDEO_SIZE_FILTERS.map(([bytes, label]) => <option key={bytes} value={bytes}>Over {label}</option>)}
           </select>
+          {galleryView && (
+            <div role="group" aria-label="Grid density" className="inline-flex items-center rounded-lg border border-port-border overflow-hidden">
+              {DENSITIES.map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  aria-pressed={densityId === d.id}
+                  title={d.title}
+                  onClick={() => handleDensityChange(d.id)}
+                  className={`min-h-[44px] min-w-[36px] pointer-fine:sm:min-h-0 pointer-fine:sm:min-w-[28px] px-2 py-1 text-xs font-medium transition-colors ${
+                    densityId === d.id
+                      ? 'bg-port-accent/25 text-port-accent'
+                      : 'bg-port-card text-gray-400 hover:text-white hover:bg-port-border/50'
+                  }`}
+                >
+                  {d.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-1">
           <Link to="/media/image" className="flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs text-gray-300 hover:text-white border border-port-border rounded hover:bg-port-border/50">
@@ -345,6 +422,8 @@ export default function MediaHistory() {
           <Link to="/media/video" className="flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs text-gray-300 hover:text-white border border-port-border rounded hover:bg-port-border/50">
             <Film className="w-3.5 h-3.5" /> Video
           </Link>
+          {showTools && (
+            <>
           <button
             type="button"
             aria-pressed={verifyMode}
@@ -379,6 +458,8 @@ export default function MediaHistory() {
           >
             <Combine className="w-3.5 h-3.5" /> {stitchMode ? `Cancel (${selected.length})` : 'Stitch'}
           </button>
+            </>
+          )}
           <button
             type="button"
             aria-pressed={galleryView}
@@ -392,6 +473,8 @@ export default function MediaHistory() {
           >
             <LayoutGrid className="w-3.5 h-3.5" /> Gallery
           </button>
+          {showTools && (
+            <>
           <button
             type="button"
             aria-expanded={showHosting}
@@ -414,12 +497,14 @@ export default function MediaHistory() {
               {stitching ? 'Stitching…' : `Stitch ${selected.length}`}
             </button>
           )}
+            </>
+          )}
         </div>
       </div>
 
-      {showHosting && <CollectionPrimaryControl collectionId={SHARED_MEDIA_ID} oneShot />}
+      {showTools && showHosting && <CollectionPrimaryControl collectionId={SHARED_MEDIA_ID} oneShot />}
 
-      {verifyMode && (
+      {showTools && verifyMode && (
         <BatchVerificationBar
           selectedCount={selectedVerify.length}
           totalImages={visibleImages.length}
@@ -434,21 +519,23 @@ export default function MediaHistory() {
         />
       )}
 
-      <MediaBatchImport onImported={item => {
-        if ((filter === 'all' || filter === item.kind) && !query && !favoritesOnly && !ratingFilter && !videoSizeOverBytes) {
+      {showTools && <MediaBatchImport onImported={item => {
+        if ((filter === 'all' || filter === item.kind) && !query && !collectionId && !favoritesOnly && !ratingFilter && !videoSizeOverBytes) {
           page.setItems(previous => [item, ...previous.filter(row => !(row.kind === item.kind && row.data.filename === item.data.filename))]);
         }
         refresh();
-      }} />
+      }} />}
 
       {loading && items.length === 0 ? (
-        <PageSkeleton header="none" label="Loading media history" layout="grid" cards={10} gridColsClass="grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5" />
+        <PageSkeleton header="none" label="Loading media" layout="grid" cards={galleryView ? 18 : 10} gridColsClass={galleryView ? density.gridClassName : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'} />
       ) : items.length === 0 && page.error ? (
-        <ListLoadError what="media history" error={{ message: page.error }} onRetry={page.retry} />
+        <ListLoadError what={pageLabel} error={{ message: page.error }} onRetry={page.retry} />
       ) : items.length === 0 ? (
         <div className="bg-port-card border border-port-border rounded-xl p-8 text-center text-gray-500 text-sm">
           {query.trim()
             ? <>No matches for <span className="text-gray-300">"{query}"</span>. <button type="button" onClick={() => setQuery('')} className="text-port-accent hover:underline">Clear search</button></>
+            : collectionId
+              ? 'No matching media in this collection.'
             : videoSizeOverBytes
               ? 'No videos on this machine match this size filter.'
               : localOnly
@@ -463,8 +550,8 @@ export default function MediaHistory() {
         <>
           <MediaHistoryGrid
             items={items}
-            gridClassName={galleryView ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8' : undefined}
-            gap={galleryView ? 6 : undefined}
+            gridClassName={galleryView ? density.gridClassName : undefined}
+            gap={galleryView ? density.gap : undefined}
             estimateExtra={galleryView ? 0 : undefined}
           >
             {(it) => {
@@ -561,7 +648,7 @@ export default function MediaHistory() {
         onClose={() => setUpscaleItem(null)}
         onUpscaled={handleUpscaled}
       />
-      <MediaJobsQueue kind="video-upscale" />
+      {showTools && <MediaJobsQueue kind="video-upscale" />}
     </div>
   );
 }

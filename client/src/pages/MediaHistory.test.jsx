@@ -13,10 +13,11 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter } from '../lib/router/index.js';
 
 const { fetchPage, deleteImage, saveAnnotation, getGalleryImages, getVideoHistoryItem, listImageVariants, stitchVideos, toast, socketHandlers } = vi.hoisted(() => ({ stitchVideos: vi.fn(), toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }), socketHandlers: new Map(), fetchPage: vi.fn(), deleteImage: vi.fn(), saveAnnotation: vi.fn(), getGalleryImages: vi.fn(), getVideoHistoryItem: vi.fn(), listImageVariants: vi.fn() }));
-const primaryApi = vi.hoisted(() => ({ getMediaCollectionPrimary: vi.fn(), setMediaCollectionPrimary: vi.fn() }));
+const primaryApi = vi.hoisted(() => ({ listMediaCollections: vi.fn(), getMediaCollectionPrimary: vi.fn(), setMediaCollectionPrimary: vi.fn() }));
 const deleteApi = vi.hoisted(() => ({ deleteVideoHistoryItem: vi.fn(), cancelVideoPendingDelete: vi.fn(), cancelImagePendingDelete: vi.fn(), getInstances: vi.fn() }));
 vi.mock('../services/apiImageVideo', () => ({
   listMediaGalleryPage: fetchPage,
+  listMediaCollections: primaryApi.listMediaCollections,
   getGalleryImages,
   getVideoHistoryItem,
   listImageVariants,
@@ -37,15 +38,17 @@ vi.mock('../hooks/useMediaAnnotations', () => ({ useMediaAnnotations: () => ({ a
 vi.mock('../hooks/useMediaPreviewActions', () => ({ default: () => ({}) }));
 vi.mock('../components/media/VideoUpscaleDrawer', () => ({ default: () => null }));
 vi.mock('../components/media/MediaJobsQueue', () => ({ default: () => null }));
-vi.mock('../components/media/MediaPreview', () => ({ default: ({ preview }) => preview ? <div role="dialog">{preview.prompt}{preview.detailError && ' [details unavailable]'}</div> : null }));
+vi.mock('../components/media/MediaPreview', () => ({ default: ({ preview, onDelete }) => preview ? <div role="dialog">{preview.prompt}{preview.detailError && ' [details unavailable]'}<button type="button" onClick={() => onDelete(preview)}>Delete from preview</button></div> : null }));
 vi.mock('../components/media/MediaCard', () => ({ default: ({ item, onDelete, onToggleStar, onPreview, onClick, onCancelPendingDelete, pendingPeerName }) => <div>{onClick && <button type="button" onClick={() => onClick(item)}>Pick {item.filename}</button>}<button type="button" onClick={() => onPreview(item)}>{item.prompt}</button><button type="button" onClick={() => onToggleStar(item)}>Favorite {item.filename}</button><button type="button" onClick={() => onDelete(item)}>Delete {item.filename}</button>{item.pendingDelete && <button type="button" onClick={() => onCancelPendingDelete(item)}>Cancel {item.filename} pending on {pendingPeerName}</button>}</div> }));
-vi.mock('../components/media/MediaHistoryGrid', () => ({ default: ({ items, children }) => <div>{items.map(children)}</div> }));
+vi.mock('../components/media/MediaHistoryGrid', () => ({ default: ({ items, gap, estimateExtra, children }) => <div data-testid="grid" data-gap={gap} data-estimate-extra={estimateExtra}>{items.map(children)}</div> }));
 import MediaHistory from './MediaHistory';
 
 let rows;
 beforeEach(() => {
   vi.resetAllMocks();
   jobsApi.getMediaJob.mockResolvedValue({ status: 'queued' });
+  primaryApi.listMediaCollections.mockResolvedValue([{ id: 'col-1', name: 'Test Collection' }]);
+  localStorage.clear();
   saveAnnotation.mockResolvedValue({ ok: true });
   rows = Array.from({ length: 61 }, (_, n) => ({ kind: 'image', data: { filename: `${n}.png`, prompt: `Picture ${n}`, createdAt: '2026-01-01' } }));
   fetchPage.mockImplementation(async ({ limit = 60, offset = 0, q = '', filename }) => {
@@ -60,7 +63,7 @@ beforeEach(() => {
   listImageVariants.mockImplementation(async () => ({ items: [] }));
   deleteImage.mockImplementation(async filename => { rows = rows.filter(row => row.data.filename !== filename); return { ok: true }; });
 });
-const open = (url = '/media/history') => render(<MemoryRouter initialEntries={[url]}><MediaHistory /></MemoryRouter>);
+const open = (url = '/media/history', props = {}) => render(<MemoryRouter initialEntries={[url]}><MediaHistory {...props} /></MemoryRouter>);
 
 describe('batch image verification', () => {
   it('sends the selected provider and model to every image in the batch', async () => {
@@ -512,5 +515,81 @@ describe('remote image delete', () => {
     await waitFor(() => expect(screen.queryByText('Their fox')).toBeNull());
     expect(toast).toHaveBeenCalledWith('Owner unknown: hidden on this machine only, nothing was deleted');
     expect(screen.getByText('Other cat')).toBeInTheDocument();
+  });
+});
+
+describe('gallery route and view', () => {
+  const GALLERY_ROUTE = '/media/gallery';
+
+  it('opens in a full-bleed tile grid on /media/gallery without History-only tools, and tiles open the preview', async () => {
+    rows = rows.slice(0, 2);
+    open(GALLERY_ROUTE, { galleryRoute: true });
+    const tile = await screen.findByRole('button', { name: 'Picture 0' });
+    expect(screen.getByTestId('grid')).toHaveAttribute('data-estimate-extra', '0');
+    for (const name of ['Stitch', 'Verify Images', 'Hosting']) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.queryByText(/import/i)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Gallery', pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'On this machine' })).toBeInTheDocument();
+    fireEvent.click(tile);
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Picture 0');
+  });
+
+  it('restores the stored preference on /media/history and keeps History tools there', async () => {
+    rows = rows.slice(0, 2);
+    open();
+    await screen.findByRole('button', { name: 'Picture 0' });
+    expect(screen.getByRole('button', { name: 'Gallery', pressed: false })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stitch' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Grid density' })).toBeNull();
+  });
+
+  it('reads the stored gallery preference on /media/history while keeping History tools', async () => {
+    rows = rows.slice(0, 2);
+    localStorage.setItem('portos:mediaHistoryGalleryView', '1');
+    open();
+    await screen.findByRole('button', { name: 'Picture 0' });
+    expect(screen.getByRole('button', { name: 'Gallery', pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Grid density' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stitch' })).toBeInTheDocument();
+  });
+
+  it('does not overwrite the History view preference when toggling on the Gallery route', async () => {
+    rows = rows.slice(0, 2);
+    localStorage.setItem('portos:mediaHistoryGalleryView', '1');
+    open('/media/gallery', { galleryRoute: true });
+    await screen.findByRole('button', { name: 'Picture 0' });
+    fireEvent.click(screen.getByRole('button', { name: 'Gallery', pressed: true }));
+    expect(await screen.findByRole('button', { name: 'Stitch' })).toBeInTheDocument();
+    expect(localStorage.getItem('portos:mediaHistoryGalleryView')).toBe('1');
+  });
+
+  it('queues a peer delete from the Gallery-route preview, shows it on the tile and cancels it', async () => {
+    rows = [{ kind: 'image', data: { filename: 'a.png', prompt: 'Picture A', createdAt: '2026-01-01' } }];
+    deleteApi.getInstances.mockResolvedValue({ peers: [{ id: 'rec-peer', name: 'Example Peer' }] });
+    deleteImage.mockResolvedValue({ ok: true, status: 'pending', pendingDelete: { peerId: 'rec-peer', queuedAt: '2026-01-03T00:00:00.000Z' }, peerName: 'Example Peer' });
+    deleteApi.cancelImagePendingDelete.mockResolvedValue({ ok: true, cancelled: true });
+    open('/media/gallery', { galleryRoute: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Picture A' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete from preview' }));
+    expect((await screen.findByText('Delete pending on Example Peer')).closest('[role="status"]')).not.toBeNull();
+    expect(deleteImage).toHaveBeenCalledWith('a.png', { silent: true, force: false });
+    expect(toast).toHaveBeenCalledWith('Delete pending until Example Peer is reachable');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel pending delete' }));
+    await waitFor(() => expect(screen.queryByText(/^Delete pending on/)).toBeNull());
+    expect(deleteApi.cancelImagePendingDelete).toHaveBeenCalledWith('a.png', { silent: true });
+  });
+
+  it('offers density and the collection filter in gallery view on History, and persists density', async () => {
+    rows = rows.slice(0, 2);
+    open();
+    await screen.findByRole('button', { name: 'Picture 0' });
+    fireEvent.click(screen.getByRole('button', { name: 'Gallery', pressed: false }));
+    fireEvent.click(await screen.findByRole('button', { name: 'S' }));
+    expect(screen.getByRole('button', { name: 'S' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('grid')).toHaveAttribute('data-gap', '6');
+    expect(localStorage.getItem('portos:mediaGalleryDensity')).toBe('compact');
+
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Filter by collection' }), { target: { value: 'col-1' } });
+    await waitFor(() => expect(fetchPage).toHaveBeenCalledWith(expect.objectContaining({ collectionId: 'col-1' }), expect.any(Object)));
   });
 });
