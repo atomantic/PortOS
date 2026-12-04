@@ -386,6 +386,18 @@ describe('extractAndStoreMemories', () => {
     });
   });
 
+  it('dedupes a lone-surrogate tag with the U+FFFD it stores as before applying the tag cap', async () => {
+    const distinct = Array.from({ length: 20 }, (_, i) => `tag-${i}`);
+    classifyMemories.mockResolvedValue({
+      usedLLM: true,
+      memories: [{ ...preference('Written summaries before meetings', 0.9), tags: ['\uD83D', '\uFFFD', ...distinct] }],
+    });
+
+    await extractAndStoreMemories(agentId, taskId, output, task);
+
+    expect(createMemory.mock.calls[0][0].tags).toEqual(['\uFFFD', ...distinct.slice(0, 19)]);
+  });
+
   it('emits both extraction events and creates approval notifications only for unnotified memories', async () => {
     const first = preference('Written summaries before meetings', 0.8);
     const second = preference('One owner for each follow-up', 0.8);

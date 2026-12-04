@@ -130,8 +130,10 @@ function isImplementationDetail(content) {
   return false;
 }
 
-// PostgreSQL text refuses NUL, and a federation peer skips a row carrying one.
-const cleanString = value => (typeof value === 'string' ? value.replaceAll('\0', '').trim() : '');
+// PostgreSQL text refuses NUL, and a federation peer skips a row carrying one. A
+// lone surrogate becomes U+FFFD here, as UTF-8 storage would, so tags that store
+// alike also dedupe alike.
+const cleanString = value => (typeof value === 'string' ? value.toWellFormed().replaceAll('\0', '').trim() : '');
 
 // Cut at `max` UTF-16 units; a pair split by the cut becomes U+FFFD, as `normalizePgString` repairs it.
 const truncateText = (text, max) => text.slice(0, max).toWellFormed().trim();
