@@ -10,7 +10,7 @@ import { BIOME_BIN, SERVER_LINT_ARGS } from '../../run-ci-lint.js';
 const repoRoot = join(import.meta.dirname, '..', '..', '..');
 const copyServerLintConfig = (root) => {
   const serverPlugins = readdirSync(join(repoRoot, 'server')).filter((file) => file.endsWith('.grit'));
-  for (const file of ['biome.jsonc', 'lint-no-raw-pm2-jlist.grit', 'server/biome.jsonc',
+  for (const file of ['biome.jsonc', 'biome.rules.jsonc', 'lint-no-raw-pm2-jlist.grit', 'server/biome.jsonc',
     ...serverPlugins.map((file) => `server/${file}`)]) {
     cpSync(join(repoRoot, file), join(root, file));
   }

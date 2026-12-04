@@ -216,6 +216,7 @@ exit 0
 
   it('Linux start dispatches systemctl and prints no brew hint when it fails', () => {
     writeStub(join(root, 'bin'), 'pg_isready', '#!/bin/sh\nexit 2\n');
+    writeStub(join(root, 'bin'), 'sleep', '#!/bin/sh\nexit 0\n');
 
     const result = run('start', { ...NATIVE_CHILD, PGDATA: join(root, 'missing') });
 

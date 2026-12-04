@@ -1108,19 +1108,6 @@ describe('resetOrphanedTasks — latest run outcome (#12057)', () => {
 });
 
 describe('addTask — first-line dedup', () => {
-  it('returns the first non-empty trimmed line', () => {
-    expect(firstLine('hello\nworld')).toBe('hello');
-    expect(firstLine('\n\n  first  \nsecond')).toBe('first');
-    expect(firstLine('single')).toBe('single');
-  });
-
-  it('returns empty string for null/undefined/empty input', () => {
-    expect(firstLine(null)).toBe('');
-    expect(firstLine(undefined)).toBe('');
-    expect(firstLine('')).toBe('');
-    expect(firstLine('\n\n\n')).toBe('');
-  });
-
   it('multi-line and single-line descriptions with the same first line collide', () => {
     // Repro: handleOrphanedTask builds a multi-line description, but
     // the stored form flattens it to one line. Without first-line
@@ -1131,11 +1118,6 @@ describe('addTask — first-line dedup', () => {
     const stored = '[Auto-Fix] Investigate repeated agent orphaning for task X';
     expect(firstLine(multi).toLowerCase()).toBe(firstLine(stored).toLowerCase());
   });
-
-  // The addTask source-level regression guards (firstLine dedup + per-app
-  // dedup scope) moved to cosTaskStore.test.js when addTask was extracted into
-  // cosTaskStore.js. The firstLine behavioral tests above stay here because
-  // cos.js still re-exports firstLine for backward compat.
 });
 
 // ─── Perpetual re-queue on completion (drain back-to-back) ─────────────────

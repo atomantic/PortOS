@@ -131,6 +131,7 @@ describe('CI lint runner', () => {
     expect(touchesServer(['server/services/a.js', 'docs/x.md'])).toBe(true);
     expect(touchesServer(['server/biome.jsonc'])).toBe(true);
     expect(touchesServer(['biome.jsonc'])).toBe(true);
+    expect(touchesServer(['biome.rules.jsonc'])).toBe(true);
     expect(touchesServer(['lint-no-raw-pm2-jlist.grit'])).toBe(true);
     expect(touchesServer(['server/lint-glab-list-flags.grit'])).toBe(true);
     expect(touchesServer(['autofixer/runner.cjs'])).toBe(true);

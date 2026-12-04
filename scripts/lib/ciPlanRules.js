@@ -81,7 +81,7 @@ const FULL_TRIGGER_RULES = [
   // so a change there is as load-bearing as a change to the config itself. The
   // server and repo-root rules also have fixture coverage in the server suite.
   // The Windows job runs no lint.
-  { re: /^(?:(?:client\/|server\/)?biome\.jsonc|client\/[^/]+\.grit|(?:server\/)?lint-[^/]+\.grit)$/, reason: 'lint configuration changed', windowsRelevant: false },
+  { re: /^(?:biome\.rules\.jsonc|(?:client\/|server\/)?biome\.jsonc|client\/[^/]+\.grit|(?:server\/)?lint-[^/]+\.grit)$/, reason: 'lint configuration changed', windowsRelevant: false },
   // Client-only: the Windows job builds no client bundle. The owned React plugin
   // shapes every client build and test transform, and its refresh runtime is
   // read by path, so no import edge would select the suites that check it.

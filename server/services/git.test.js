@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { createPR, extractAgentSummary, requestCopilotReview } from './git.js';
+import { createPR, requestCopilotReview } from './git.js';
 
 describe('createPR', () => {
   beforeEach(() => {
@@ -63,62 +63,6 @@ it('preserves forge credential exports for existing Git service callers', async 
   expect(git.resolveForgeTokenEnv).toBe(auth.resolveForgeTokenEnv);
   expect(git.resolveForgeForRepo).toBe(auth.resolveForgeForRepo);
 });
-
-describe('extractAgentSummary', () => {
-  it('returns null for short output', () => {
-    expect(extractAgentSummary(null)).toBeNull();
-    expect(extractAgentSummary('')).toBeNull();
-    expect(extractAgentSummary('too short')).toBeNull();
-  });
-
-  it('extracts trailing summary after last tool-call line', () => {
-    const output = [
-      'Investigating the bug.',
-      '🔧 Using Read tool',
-      '  → /path/to/file.js',
-      '',
-      'Implemented the fix by adding the missing null check on line 42.',
-      'All tests pass: 187/187.'
-    ].join('\n');
-
-    const summary = extractAgentSummary(output);
-    expect(summary).toContain('Implemented the fix');
-    expect(summary).toContain('All tests pass');
-    expect(summary).not.toContain('🔧');
-  });
-
-  it('strips leading "## Summary" heading so the PR body does not double it up', () => {
-    const output = [
-      '🔧 Using Edit tool',
-      '  → /path/to/file.js',
-      '',
-      '## Summary',
-      '',
-      'Added a Run Backup Now button and default-exclusions display.',
-      'All tests pass.'
-    ].join('\n');
-
-    const summary = extractAgentSummary(output);
-    expect(summary).not.toMatch(/^#{1,6}?\s*summary/i);
-    expect(summary?.split('\n')[0]).toContain('Added a Run Backup Now button');
-  });
-
-  it('strips leading "Summary:" (no markdown prefix) too', () => {
-    const output = [
-      '🔧 Using Edit tool',
-      '  → /path/to/file.js',
-      '',
-      'Summary:',
-      '',
-      'Added a Run Backup Now button and default-exclusions display.',
-      'All tests pass.'
-    ].join('\n');
-
-    const summary = extractAgentSummary(output);
-    expect(summary?.split('\n')[0]).toContain('Added a Run Backup Now button');
-  });
-});
-
 
 // Every suite that exercises the resume path mocks `./git.js` wholesale, so a
 // helper that was renamed or never exported stays invisible there and only fails

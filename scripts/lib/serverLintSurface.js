@@ -9,4 +9,4 @@
  * those tests replace with a stub.
  */
 
-export const SERVER_LINT_RE = /^(?:(?:server|autofixer)\/(?!node_modules\/).*\.[cm]?js|(?:scripts\/(?!node_modules\/)|lib\/(?!slashdo\/)|browser\/).*\.[cm]?js|ecosystem\.config\.cjs|(?:server\/)?(?:biome\.jsonc|lint-[^/]+\.grit))$/i;
+export const SERVER_LINT_RE = /^(?:(?:server|autofixer)\/(?!node_modules\/).*\.[cm]?js|(?:scripts\/(?!node_modules\/)|lib\/(?!slashdo\/)|browser\/).*\.[cm]?js|ecosystem\.config\.cjs|biome\.rules\.jsonc|(?:server\/)?(?:biome\.jsonc|lint-[^/]+\.grit))$/i;
