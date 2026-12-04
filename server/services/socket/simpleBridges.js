@@ -1,0 +1,107 @@
+/**
+ * Declarative 1:1 emitter → operator Socket.IO bridges.
+ */
+import { aiStatusEvents } from '../aiStatusEvents.js';
+import { catalogEvents } from '../catalog/catalogEvents.js';
+import { catalogIdentityEvents } from '../catalogIdentity/events.js';
+import { eidoverseWorldEvents } from '../eidoverse/eidoverseWorldEvents.js';
+import { githubNotificationEvents } from '../github/githubNotificationEvents.js';
+import { importerEvents } from '../importerEvents.js';
+import { jevEvents } from '../jevEvents.js';
+import { layaMlxEvents } from '../layaMlxEvents.js';
+import { meatspaceEvents } from '../meatspace/meatspaceEvents.js';
+import { modelLifecycleEvents } from '../modelLifecycleEvents.js';
+import { musicVideoEvents } from '../musicVideo/events.js';
+import { nativeUsageEvents } from '../nativeUsageEvents.js';
+import { providerQuotaEvents } from '../provider/providerQuotaEvents.js';
+import { settingsEvents } from '../settings.js';
+import { emitToOperators } from '../socketIo.js';
+import { updateEvents } from '../updateChecker.js';
+import { usageBackfillEvents } from '../usage/usageBackfillEvents.js';
+import { callStateEvents } from '../voice/callSession.js';
+import { fineTuningEvents } from '../voice/fineTuningEvents.js';
+import { writersRoomEvents } from '../writersRoomEvents.js';
+
+const noPayload = () => ({});
+
+// 1:1 emitter → Socket.IO bridges. `payload` maps the event args to the frame;
+// omitted means forward the first argument unchanged.
+export const SIMPLE_BRIDGES = [
+  { emitter: modelLifecycleEvents, event: 'image-to-3d:changed', channel: 'image-to-3d:changed' },
+  { emitter: modelLifecycleEvents, event: 'blender-model:changed', channel: 'blender-model:changed' },
+  { emitter: modelLifecycleEvents, event: 'threejs-model:changed', channel: 'threejs-model:changed' },
+  { emitter: modelLifecycleEvents, event: 'html-page-run:changed', channel: 'html-page-run:changed' },
+  { emitter: meatspaceEvents, event: 'death-clock:changed', channel: 'meatspace:death-clock:changed' },
+  { emitter: meatspaceEvents, event: 'changed', channel: 'meatspace:changed' },
+  { emitter: usageBackfillEvents, event: 'updated', channel: 'usage-backfill:updated', payload: noPayload },
+  { emitter: nativeUsageEvents, event: 'updated', channel: 'usage:native-history-updated', payload: noPayload },
+  { emitter: eidoverseWorldEvents, event: 'updated', channel: 'eidoverse:projection', payload: noPayload },
+  { emitter: jevEvents, event: 'status', channel: 'jev:status', payload: noPayload },
+  { emitter: jevEvents, event: 'stats', channel: 'jev:stats', payload: noPayload },
+  { emitter: jevEvents, event: 'heads', channel: 'jev:heads', payload: noPayload },
+  { emitter: layaMlxEvents, event: 'updated', channel: 'laya:status', payload: noPayload },
+  { emitter: providerQuotaEvents, event: 'updated', channel: 'provider-quota:updated', payload: noPayload },
+  { emitter: settingsEvents, event: 'usage:fleet-billing-updated', channel: 'usage:fleet-billing-updated', payload: noPayload },
+  { emitter: updateEvents, event: 'update:available', channel: 'portos:update:available' },
+  { emitter: updateEvents, event: 'update:checked', channel: 'portos:update:checked' },
+  // Importer analyze-phase stage progress; each frame carries a `runId` so the
+  // client ignores stragglers from a prior run.
+  { emitter: importerEvents, event: 'progress', channel: 'importer:progress' },
+  { emitter: catalogEvents, event: 'progress', channel: 'catalog:extract:progress' },
+  { emitter: catalogEvents, event: 'primitive-changed', channel: 'catalog:primitive-changed' },
+  // An Environments photoreal (Blender) render started, finished or failed.
+  { emitter: catalogEvents, event: 'photoreal', channel: 'catalog:photoreal' },
+  // Previz work in flight (greybox drafts, AI proposals); carries the whole snapshot.
+  { emitter: catalogEvents, event: 'previz-jobs', channel: 'catalog:previz-jobs' },
+  { emitter: catalogEvents, event: 'photoreal-scene', channel: 'catalog:photoreal-scene' },
+  // A record's media rows changed (an image added, removed or re-roled).
+  { emitter: catalogEvents, event: 'assets-changed', channel: 'catalog:assets-changed' },
+  { emitter: catalogIdentityEvents, event: 'changed', channel: 'catalog:identity-changed' },
+  // A GitHub notification inbox sync, triage or action changed stored rows.
+  { emitter: githubNotificationEvents, event: 'changed', channel: 'github:notifications:changed' },
+  { emitter: aiStatusEvents, event: 'status', channel: 'ai:status' },
+  // The call-host tab already gets `voice:call:state` from its own socket
+  // handler (server/sockets/voice.js); this fans it out to every OTHER tab.
+  { emitter: callStateEvents, event: 'state', channel: 'voice:call:state' },
+  // A Voice Lab fine-tuning run changed status, sealed a checkpoint, or
+  // advanced (throttled) — the Fine-Tuning tab applies the job frame (#10400).
+  { emitter: fineTuningEvents, event: 'updated', channel: 'voice:fine-tune:updated' },
+  // A storyboard render filed durably by writersRoomSceneImageHook (#1363).
+  { emitter: writersRoomEvents, event: 'scene-image', channel: 'writers-room:scene-image' },
+  // Scene reference frame / i2v clip filed durably by the music-video hooks
+  // (#1760), an opt-in auto-review run advancing (#8988), and a server-owned
+  // production run advancing (#9066) — all without a client refetch.
+  { emitter: musicVideoEvents, event: 'scene-image', channel: 'music-video:scene-image' },
+  { emitter: musicVideoEvents, event: 'scene-video', channel: 'music-video:scene-video' },
+  // A scene render failed (or its recorded failure cleared) — #10154.
+  { emitter: musicVideoEvents, event: 'scene-failure', channel: 'music-video:scene-failure' },
+  // Research and seed for a shot or cameo started, imported its photos, or found none (#14822).
+  { emitter: musicVideoEvents, event: 'research-seed', channel: 'music-video:research-seed' },
+  { emitter: musicVideoEvents, event: 'auto-review', channel: 'music-video:auto-review' },
+  { emitter: musicVideoEvents, event: 'production', channel: 'music-video:production' },
+  // A fully-autonomous run (prompt → lyrics → Suno song → video) advancing.
+  { emitter: musicVideoEvents, event: 'autonomous', channel: 'music-video:autonomous' },
+  { emitter: musicVideoEvents, event: 'song-revision', channel: 'music-video:song-revision' },
+  // The Cast & Sets check-in advancing, and a development artifact changing.
+  { emitter: musicVideoEvents, event: 'cast-and-sets', channel: 'music-video:cast-and-sets' },
+  { emitter: musicVideoEvents, event: 'dev-artifact', channel: 'music-video:dev-artifact' },
+  // A publish draft's tab was filled, closed by hand, or discarded.
+  { emitter: musicVideoEvents, event: 'publish-draft', channel: 'music-video:publish-draft' },
+  // A Making-Of X thread draft was queued, filled, closed, discarded, or posted.
+  { emitter: musicVideoEvents, event: 'making-of-draft', channel: 'music-video:making-of-draft' },
+  // The release cover art was composed, or its source image was queued or failed.
+  { emitter: musicVideoEvents, event: 'cover-art', channel: 'music-video:cover-art' },
+  // A shot's cached render segment rendering, rendered, or failed (shotSegments.js).
+  { emitter: musicVideoEvents, event: 'render-cleanup', channel: 'music-video:render-cleanup' },
+  // A paid render reached a project's spend ledger, or a spend adjustment changed (#16506).
+  { emitter: musicVideoEvents, event: 'render-spend', channel: 'music-video:render-spend' },
+  { emitter: musicVideoEvents, event: 'shot-render', channel: 'music-video:shot-render' },
+  // A Blender film job (sync, shot render, cut) advancing, or the film's state changing outside a job.
+  { emitter: musicVideoEvents, event: 'blender', channel: 'music-video:blender' },
+];
+
+export function setupSimpleBridges() {
+  for (const { emitter, event, channel, payload } of SIMPLE_BRIDGES) {
+    emitter.on(event, (...args) => emitToOperators(channel, payload ? payload(...args) : args[0]));
+  }
+}

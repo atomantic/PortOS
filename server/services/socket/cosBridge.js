@@ -1,0 +1,144 @@
+/**
+ * Chief of Staff, dashboard invalidation, settings policy, and Mind visibility
+ * Socket.IO bridges.
+ */
+import { toAgentListItem } from '../../lib/cos/cosAgentListProjection.js';
+import { runEventLogEvents } from '../agent/agentRunEventLog.js';
+import { cosEvents } from '../cos/cosEvents.js';
+import { dashboardEvents } from '../dashboardEvents.js';
+import { settingsEvents } from '../settings.js';
+import { emitToOperators } from '../socketIo.js';
+
+export const PEER_COS_EVENTS = new Set([
+  'cos:agent:spawned',
+  'cos:agent:updated',
+  'cos:agent:output',
+  'cos:agent:completed',
+]);
+
+function projectCompactTaskChange(data) {
+  const completedChanged = data?.task?.status === 'completed'
+    || data?.previousStatus === 'completed'
+    || ['deleted', 'peer-merged'].includes(data?.action);
+  // Activity changes carry only a task ID and an ephemeral boolean. Forward
+  // this bounded patch to compact subscribers so an in-flight preflight can
+  // change sections immediately, without exposing task content.
+  const activity = data?.activityOnly === 'preflight'
+    && typeof data.task?.id === 'string'
+    && typeof data.task?.preflightActive === 'boolean'
+    ? { task: { id: data.task.id, preflightActive: data.task.preflightActive } }
+    : {};
+  return { invalidated: true, ...(completedChanged ? { completedChanged: true } : {}), ...activity };
+}
+
+export function setupCosBridge(subscribers) {
+  const broadcastToCos = (event, data) => {
+    if (PEER_COS_EVENTS.has(event)) subscribers.broadcast('peerCos', event, data);
+    if (event !== 'cos:tasks:changed') {
+      subscribers.broadcast('cos', event, data);
+      return;
+    }
+    const compactPayload = projectCompactTaskChange(data);
+    subscribers.broadcastEach('cos', (socket) => {
+      socket.emit(event, socket.cosTaskLists === 'invalidate' ? compactPayload : data);
+    });
+  };
+
+  // Environment changes need no Mind turn. Coalesce bursts into one bounded,
+  // payload-free invalidation and send it only to existing CoS subscribers.
+  let mindVisibilityTimer = null;
+  const invalidateMindVisibility = () => {
+    if (!subscribers.size('cos') || mindVisibilityTimer) return;
+    mindVisibilityTimer = setTimeout(() => {
+      mindVisibilityTimer = null;
+      broadcastToCos('cos:mind:visibility', { invalidated: true });
+    }, 250);
+    mindVisibilityTimer.unref?.();
+  };
+
+  runEventLogEvents.on('mind:event', (event) => broadcastToCos('cos:mind:event', event));
+
+  // Dashboard invalidations deliberately omit decisions, prompts and settings.
+  for (const event of ['goals:changed', 'backup:changed']) {
+    dashboardEvents.on(event, () => emitToOperators(event, {}));
+  }
+  for (const event of ['cos:schedule:changed', 'cos:decisions:changed', 'cos:day:changed', 'cos:insights:changed']) {
+    dashboardEvents.on(event, () => broadcastToCos(event, {}));
+  }
+
+  let memoryModels;
+  settingsEvents.on('settings:updated', (settings) => {
+    const nextMemoryModels = JSON.stringify([
+      settings?.memoryClassifier?.providerId, settings?.memoryClassifier?.model,
+      settings?.embeddings?.provider, settings?.embeddings?.model,
+    ]);
+    if (nextMemoryModels !== memoryModels) {
+      memoryModels = nextMemoryModels;
+      emitToOperators('memory:models:changed', {});
+    }
+    emitToOperators('backup:changed', {});
+    emitToOperators('jev:policy', {});
+  });
+  // A failed restore also invalidates policy: clients must show the strict
+  // read failure instead of continuing to offer stale safety settings.
+  settingsEvents.on('settings:invalidated', () => {
+    memoryModels = undefined;
+    emitToOperators('memory:models:changed', {});
+    emitToOperators('jev:policy', {});
+  });
+
+  for (const [source, target] of [
+    ['scheduler:scheduled', 'cos:scheduler:changed'],
+    ['scheduler:ran', 'cos:scheduler:changed'],
+    ['scheduler:cancelled', 'cos:scheduler:changed'],
+    ['agents:changed', 'cos:agents:changed'],
+    ['storage:changed', 'cos:storage:changed'],
+    ['learning:changed', 'cos:learning:changed'],
+  ]) {
+    cosEvents.on(source, (data) => {
+      broadcastToCos(target, target === 'cos:scheduler:changed' && typeof data?.id === 'string' ? { id: data.id } : {});
+      if (target === 'cos:scheduler:changed' && data?.id === 'backup-daily') {
+        emitToOperators('backup:changed', {});
+      }
+    });
+  }
+
+  // Status, log, task, maintenance, agent, memory, health, feature-agent & schedule passthroughs
+  for (const event of [
+    'goals:changed', 'status', 'config:changed', 'status:paused', 'status:resumed',
+    'log', 'tasks:changed', 'maintenance:updated',
+    'agent:output', 'agent:feedback', 'reviewer-verdict:recorded',
+    'memory:created', 'memory:updated', 'memory:deleted', 'memory:extracted', 'memory:approval-needed',
+    'health:check', 'feature-agent:status', 'feature-agent:run-complete',
+    'schedule:on-demand-empty', 'schedule:on-demand-handled',
+  ]) {
+    cosEvents.on(event, (data) => broadcastToCos(`cos:${event}`, data));
+  }
+
+  cosEvents.on('jobs:incidents-changed', (data) => broadcastToCos('cos:jobs:incidents-changed', { jobId: data?.jobId }));
+
+  // Agent events carry a whole agent RECORD, and every consumer — the CoS
+  // agents list, the task-update hook, the peer relay — treats it as a list
+  // row. Project HERE rather than at emit time so server-side `cosEvents`
+  // listeners still receive the full record without shipping pasted prompts.
+  for (const event of ['agent:spawned', 'agent:updated', 'agent:completed']) {
+    cosEvents.on(event, (data) => broadcastToCos(`cos:${event}`, toAgentListItem(data)));
+  }
+
+  cosEvents.on('persistent-mind:status', (data) => broadcastToCos('cos:mind:status', data));
+
+  // Approval/rejection also changes the active collection. Use the existing
+  // identity invalidation rather than forwarding the full approved record.
+  for (const event of ['memory:approved', 'memory:rejected']) {
+    cosEvents.on(event, ({ id }) => broadcastToCos('cos:memory:updated', { id }));
+  }
+
+  for (const event of [
+    'config:changed', 'status', 'status:paused', 'status:resumed',
+    'agent:spawned', 'agent:updated', 'agent:completed', 'health:check', 'health:critical',
+  ]) {
+    cosEvents.on(event, invalidateMindVisibility);
+  }
+
+  return { broadcastToCos, invalidateMindVisibility };
+}
