@@ -1,16 +1,12 @@
 import MaintenancePanel from './MaintenancePanel.jsx';
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useMemo } from 'react';
 import { Clock3, MapPin, Palette, Save } from '../icons';
-import toast from '../ui/Toast';
 import FormField from '../ui/FormField';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import BrailleSpinner from '../BrailleSpinner';
 import ListLoadError from '../ui/ListLoadError';
 import ThemePickerPanel from '../ThemePickerPanel';
-import useSettingsForm from '../../hooks/useSettingsForm';
-import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
-import { getSettings, updateSettings } from '../../services/apiSystem.js';
-import { failureMessage } from '../messages/failureMessage';
+import useSettingsSlice from '../../hooks/useSettingsSlice';
 
 // Coordinate inputs are free text so a partially-typed "-" or "37." isn't
 // clobbered mid-edit; parse + range-check only on save. Both blank = clear.
@@ -23,162 +19,97 @@ const parseCoord = (v) => {
   return Number.isFinite(n) ? n : NaN; // NaN signals "non-empty but not a number"
 };
 
-const GENERAL_INITIAL = { timezone: '', lat: '', lon: '' };
+const readForm = (settings) => ({
+  timezone: settings?.timezone || '',
+  lat: settings?.location?.lat != null ? String(settings.location.lat) : '',
+  lon: settings?.location?.lon != null ? String(settings.location.lon) : '',
+});
+
+// Both-or-neither: weather needs a full pair, and a half-set pair would silently mix a custom value
+// with the tool's default coordinate. Throws the refusal text; `{ lat: null, lon: null }` clears.
+function parseLocation({ lat, lon }) {
+  if (isBlank(lat) !== isBlank(lon)) throw new Error('Enter both latitude and longitude, or clear both.');
+  const parsedLat = parseCoord(lat);
+  const parsedLon = parseCoord(lon);
+  if (Number.isNaN(parsedLat) || Number.isNaN(parsedLon)) throw new Error('Latitude and longitude must be numbers.');
+  if (parsedLat !== null && (parsedLat < -90 || parsedLat > 90)) throw new Error('Latitude must be between -90 and 90.');
+  if (parsedLon !== null && (parsedLon < -180 || parsedLon > 180)) throw new Error('Longitude must be between -180 and 180.');
+  return { lat: parsedLat, lon: parsedLon };
+}
+
+function validateTimezone(timezone, allTimezones) {
+  if (!timezone) throw new Error('Timezone is required.');
+  let isValid;
+  if (allTimezones.length > 0) {
+    isValid = allTimezones.includes(timezone);
+  } else {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: timezone });
+      isValid = true;
+    } catch { isValid = false; }
+  }
+  if (!isValid) throw new Error('Invalid timezone. Please select a valid IANA timezone.');
+  return timezone;
+}
 
 export function GeneralTab() {
-  const [loading, setLoading] = useState(true);
-  // Timezone and location save independently; `markFieldsSaved` moves one
-  // section's fields at a time. Failed reads keep the empty baseline hidden.
-  const { values, saved, isDirty: dirty, set, load, markFieldsSaved } = useSettingsForm(GENERAL_INITIAL);
+  // Timezone and location save independently (`fields` moves one section's values to the saved
+  // snapshot), so an unsaved edit in the other section stays dirty. A failed read keeps the form
+  // unsaveable rather than showing an empty baseline.
+  const { values, saved, set, state, loadError, retry, save, isSaving, saveError, saveErrorScope, discard, guard: routeGuard } = useSettingsSlice({
+    read: readForm,
+    guardUnsaved: true,
+  });
   const { timezone, lat, lon } = values;
   const setTimezone = (value) => set('timezone', value);
   const setLat = (value) => set('lat', value);
   const setLon = (value) => set('lon', value);
-  const [saving, setSaving] = useState(false);
-  const [timezoneError, setTimezoneError] = useState('');
-  const [savingLocation, setSavingLocation] = useState(false);
-  const [locationError, setLocationError] = useState('');
+  const timezoneError = saveErrorScope === 'timezone' ? saveError : '';
+  const locationError = saveErrorScope === 'location' ? saveError : '';
   const detectedTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const allTimezones = useMemo(() => Intl.supportedValuesOf?.('timeZone') ?? [], []);
   const timezoneDirty = timezone !== saved.timezone;
   const locationDirty = lat !== saved.lat || lon !== saved.lon;
-  const hasDiscardableChanges = (timezoneDirty && !saving)
-    || (locationDirty && !savingLocation);
-  const routeGuard = useUnsavedChangesGuard(dirty);
-  const loadGeneration = useRef(0);
+  const savingTimezone = isSaving('timezone');
+  const savingLocation = isSaving('location');
+  const hasDiscardableChanges = (timezoneDirty && !savingTimezone) || (locationDirty && !savingLocation);
 
-  const [loadError, setLoadError] = useState(null);
-  const loadSettings = useCallback(async () => {
-    const generation = ++loadGeneration.current;
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const settings = await getSettings({ silent: true });
-      if (generation === loadGeneration.current) {
-        const nextTimezone = settings?.timezone || '';
-        const nextLat = settings?.location?.lat != null ? String(settings.location.lat) : '';
-        const nextLon = settings?.location?.lon != null ? String(settings.location.lon) : '';
-        load({ timezone: nextTimezone, lat: nextLat, lon: nextLon });
-      }
-    } catch (err) {
-      if (generation === loadGeneration.current) {
-        setLoadError(err);
-        toast.error(failureMessage('Could not load general settings', err));
-      }
-    } finally {
-      if (generation === loadGeneration.current) setLoading(false);
-    }
-  }, [load]);
+  const handleSaveLocation = () => save({
+    scope: 'location',
+    fields: ['lat', 'lon'],
+    patch: (submitted) => {
+      const { lat: parsedLat, lon: parsedLon } = parseLocation(submitted);
+      return { location: { lat: parsedLat, lon: parsedLon } };
+    },
+    normalize: (submitted) => {
+      const { lat: parsedLat, lon: parsedLon } = parseLocation(submitted);
+      return { ...submitted, lat: parsedLat === null ? '' : String(parsedLat), lon: parsedLon === null ? '' : String(parsedLon) };
+    },
+    successMessage: (body) => (body.location.lat === null ? 'Location cleared' : `Location set to ${body.location.lat}, ${body.location.lon}`),
+    failureLabel: 'Could not save location',
+  });
 
-  useEffect(() => {
-    loadSettings();
-    return () => { loadGeneration.current += 1; };
-  }, [loadSettings]);
-
-  const handleSaveLocation = async () => {
-    const submittedLat = lat;
-    const submittedLon = lon;
-    // Both-or-neither: weather needs a full pair, and a half-set pair would
-    // silently mix a custom value with the tool's default coordinate.
-    if (isBlank(lat) !== isBlank(lon)) {
-      const message = 'Enter both latitude and longitude, or clear both.';
-      setLocationError(message);
-      toast.error(message);
-      return;
-    }
-    const parsedLat = parseCoord(lat);
-    const parsedLon = parseCoord(lon);
-    if (Number.isNaN(parsedLat) || Number.isNaN(parsedLon)) {
-      const message = 'Latitude and longitude must be numbers.';
-      setLocationError(message);
-      toast.error(message);
-      return;
-    }
-    if (parsedLat !== null && (parsedLat < -90 || parsedLat > 90)) {
-      const message = 'Latitude must be between -90 and 90.';
-      setLocationError(message);
-      toast.error(message);
-      return;
-    }
-    if (parsedLon !== null && (parsedLon < -180 || parsedLon > 180)) {
-      const message = 'Longitude must be between -180 and 180.';
-      setLocationError(message);
-      toast.error(message);
-      return;
-    }
-    setLocationError('');
-    setSavingLocation(true);
-    try {
-      await updateSettings({ location: { lat: parsedLat, lon: parsedLon } }, { silent: true });
-      const nextLat = parsedLat === null ? '' : String(parsedLat);
-      const nextLon = parsedLon === null ? '' : String(parsedLon);
-      markFieldsSaved({ lat: nextLat, lon: nextLon }, { lat: submittedLat, lon: submittedLon });
-      toast.success(parsedLat === null ? 'Location cleared' : `Location set to ${parsedLat}, ${parsedLon}`);
-    } catch (err) {
-      const message = err.message || 'Failed to save location';
-      setLocationError(message);
-      toast.error(message);
-    } finally {
-      setSavingLocation(false);
-    }
-  };
-
-  const handleSave = async (tz) => {
-    const submittedTimezone = timezone;
+  // `tz` is the explicit pick (the detected-timezone button); otherwise the field's own text.
+  const handleSave = (tz) => {
     const tzToSave = tz || detectedTz;
-    if (!tzToSave) {
-      const message = 'Timezone is required.';
-      setTimezoneError(message);
-      toast.error(message);
-      return;
-    }
-
-    // Validate timezone string
-    let isValid;
-    if (allTimezones.length > 0) {
-      isValid = allTimezones.includes(tzToSave);
-    } else {
-      try {
-        new Intl.DateTimeFormat('en-US', { timeZone: tzToSave });
-        isValid = true;
-      } catch { isValid = false; }
-    }
-    if (!isValid) {
-      const message = 'Invalid timezone. Please select a valid IANA timezone.';
-      setTimezoneError(message);
-      toast.error(message);
-      return;
-    }
-
-    setTimezoneError('');
-    setSaving(true);
-    try {
-      await updateSettings({ timezone: tzToSave }, { silent: true });
-      markFieldsSaved({ timezone: tzToSave }, { timezone: submittedTimezone });
-      toast.success(`Timezone set to ${tzToSave}`);
-    } catch (err) {
-      const message = err.message || 'Failed to save timezone';
-      setTimezoneError(message);
-      toast.error(message);
-    } finally {
-      setSaving(false);
-    }
+    return save({
+      scope: 'timezone',
+      fields: ['timezone'],
+      patch: () => ({ timezone: validateTimezone(tzToSave, allTimezones) }),
+      normalize: (submitted) => ({ ...submitted, timezone: tzToSave }),
+      successMessage: `Timezone set to ${tzToSave}`,
+      failureLabel: 'Could not save timezone',
+    });
   };
 
   const discardAndExit = () => {
-    // A stale /settings/:tab URL can fall back to General on both sides of the
-    // navigation, preserving this component instance. Reset the sections that
-    // are not actively being persisted before releasing the parked route.
-    if (!saving) setTimezone(saved.timezone);
-    if (!savingLocation) {
-      setLat(saved.lat);
-      setLon(saved.lon);
-    }
+    // A section whose save is still in flight keeps its submitted values: the save settles them.
+    discard([...(savingTimezone ? [] : ['timezone']), ...(savingLocation ? [] : ['lat', 'lon'])]);
     routeGuard.proceed();
   };
 
-  if (loading) return <BrailleSpinner />;
-  if (loadError) return <ListLoadError what="general settings" error={loadError} onRetry={loadSettings} retrying={loading} />;
+  if (state === 'loading') return <BrailleSpinner />;
+  if (state === 'load-failed') return <ListLoadError what="general settings" error={loadError} onRetry={retry} />;
 
   return (
     <section
@@ -213,22 +144,19 @@ export function GeneralTab() {
             id="timezone-input"
             type="text"
             value={timezone}
-            onChange={e => {
-              setTimezone(e.target.value);
-              if (timezoneError) setTimezoneError('');
-            }}
-            disabled={saving}
+            onChange={e => setTimezone(e.target.value)}
+            disabled={savingTimezone}
             placeholder={detectedTz}
             className="w-full sm:flex-1 sm:max-w-xs min-w-0 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm disabled:opacity-50"
             list="tz-list"
           />
           <button
             onClick={() => handleSave(timezone)}
-            disabled={saving}
+            disabled={savingTimezone}
             className="inline-flex items-center justify-center min-h-[40px] px-4 py-2 bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded-lg text-sm transition-colors disabled:opacity-50 whitespace-nowrap"
           >
             <Save size={14} className="inline mr-1" />
-            {saving ? 'Saving...' : 'Save'}
+            {savingTimezone ? 'Saving...' : 'Save'}
           </button>
           {timezoneDirty && (
             <span
@@ -242,7 +170,7 @@ export function GeneralTab() {
           {!timezone && (
             <button
               onClick={() => handleSave(detectedTz)}
-              disabled={saving}
+              disabled={savingTimezone}
               className="inline-flex items-center justify-center min-h-[40px] px-3 py-2 text-sm text-gray-400 hover:text-white transition-colors truncate"
               title={`Use detected: ${detectedTz}`}
             >
@@ -287,10 +215,7 @@ export function GeneralTab() {
               type="text"
               inputMode="decimal"
               value={lat}
-              onChange={e => {
-                setLat(e.target.value);
-                if (locationError) setLocationError('');
-              }}
+              onChange={e => setLat(e.target.value)}
               disabled={savingLocation}
               placeholder="37.7749"
               className="w-full min-w-0 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm disabled:opacity-50"
@@ -306,10 +231,7 @@ export function GeneralTab() {
               type="text"
               inputMode="decimal"
               value={lon}
-              onChange={e => {
-                setLon(e.target.value);
-                if (locationError) setLocationError('');
-              }}
+              onChange={e => setLon(e.target.value)}
               disabled={savingLocation}
               placeholder="-122.4194"
               className="w-full min-w-0 px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm disabled:opacity-50"

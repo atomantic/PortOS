@@ -62,4 +62,34 @@ describe('FeatureProviderPicker', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('settings 500');
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
+
+  it('in controlled mode reports the pick to onChange and never reads or writes settings', async () => {
+    api.getProviders.mockResolvedValue({
+      providers: [
+        { id: 'claude-code', name: 'Claude Code', type: 'cli', models: ['m1'], defaultModel: 'm1', autofixerEligible: true },
+        { id: 'codex', name: 'Codex', type: 'cli', defaultModel: 'm2', autofixerEligible: true },
+      ],
+    });
+    const onChange = vi.fn();
+    render(<MemoryRouter><FeatureProviderPicker featureKey="autofixer" value={{ providerId: 'claude-code', model: 'm1' }} onChange={onChange} /></MemoryRouter>);
+
+    const picker = (await screen.findByRole('option', { name: /Codex/ })).closest('select');
+    expect(picker).toHaveValue('claude-code');
+    fireEvent.change(picker, { target: { value: 'codex' } });
+    expect(onChange).toHaveBeenCalledWith({ providerId: 'codex', model: 'm2' });
+    expect(api.getSettings).not.toHaveBeenCalled();
+    expect(api.updateSettings).not.toHaveBeenCalled();
+    // The parent owns the value: without a new `value` the selection does not move.
+    expect(picker).toHaveValue('claude-code');
+  });
+
+  it('in controlled mode leaves an unset Autofixer pin to the Claude Code default and an ineligible pin unselected', async () => {
+    const providers = [{ id: 'claude-code', name: 'Claude Code', type: 'cli', models: ['m1'], defaultModel: 'm1', autofixerEligible: true }];
+    api.getProviders.mockResolvedValue({ providers });
+    const { unmount } = render(<MemoryRouter><FeatureProviderPicker featureKey="autofixer" value={{ providerId: '', model: '' }} onChange={vi.fn()} /></MemoryRouter>);
+    expect((await screen.findByRole('option', { name: /Claude Code/ })).closest('select')).toHaveValue('claude-code');
+    unmount();
+    render(<MemoryRouter><FeatureProviderPicker featureKey="autofixer" value={{ providerId: 'gemini', model: '' }} onChange={vi.fn()} /></MemoryRouter>);
+    expect((await screen.findByRole('option', { name: /Claude Code/ })).closest('select')).toHaveValue('');
+  });
 });
