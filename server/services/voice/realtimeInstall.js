@@ -1,19 +1,18 @@
 // PortOS-owned provisioning for the fixed Sophon Mac runtime and model revisions.
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { access, lstat, mkdir, readFile } from 'node:fs/promises';
-import { homedir, release, totalmem } from 'node:os';
+import { access, readFile } from 'node:fs/promises';
+import { release, totalmem } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { assessDownloadPreflight, assertDownloadFits } from '../../lib/downloadPreflight.js';
 import { atomicWrite, sha256File } from '../../lib/fileCore.js';
-import { isHostShuttingDown } from '../../lib/hostShutdown.js';
+import { ensureLockedVenv } from '../../lib/lockedPythonEnv.js';
 import { PATHS } from '../../lib/paths.js';
 import { isAppleSilicon } from '../../lib/platform.js';
-import { spawn } from '../../lib/childProcess.js';
-import { artifactDownloadEnv } from '../../lib/processEnv.js';
-import { runStreamingCommand } from '../../lib/streamingSpawn.js';
-import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
+import {
+  createRuntimeInstallJob, ensureInstallDirectory, lstatOptional, runInstallStep, scrubbedInstallEnv,
+} from '../../lib/runtimeInstallJob.js';
 import { installPinnedAppleUv } from '../mkserveRuntimeInstall.js';
 import { parseHfDownloadLine } from '../hfDownload.js';
 import { emitToOperators } from '../socketIo.js';
@@ -26,11 +25,20 @@ const GiB = 1024 ** 3;
 const MINUTE = 60_000;
 const sha256Bytes = bytes => createHash('sha256').update(bytes).digest('hex');
 const SOURCE_URL = 'https://raw.githubusercontent.com/adventists-ai/sophon-realtime/';
-const failure = (message, status = 409) => new ServerError(message, { status, code: 'VOICE_REALTIME_INSTALL' });
+const ERROR_CODE = 'VOICE_REALTIME_INSTALL';
+const failure = (message, status = 409) => new ServerError(message, { status, code: ERROR_CODE });
 
-let active = null;
-let last = null;
-const emit = () => emitToOperators('voice:realtime:install-changed');
+const job = createRuntimeInstallJob({
+  name: 'Sophon', errorCode: ERROR_CODE, onProgress: () => emitToOperators('voice:realtime:install-changed'),
+});
+// The client reads these phase spellings.
+const PHASES = { idle: 'idle', running: 'installing', succeeded: 'ready', failed: 'failed', cancelled: 'canceled' };
+const SETTLED_DETAIL = {
+  succeeded: () => 'Sophon is installed. Enable realtime calls when you’re ready.',
+  cancelled: () => 'Install canceled. Retry to resume.',
+  failed: error => (error instanceof ServerError ? error.message : 'Sophon installation failed. Check the install path and retry.'),
+};
+const sameTarget = (context, install) => context?.home === install.home && context?.size === install.size;
 
 function availability(model, { apple = isAppleSilicon(), darwin = Number.parseInt(release(), 10), memory = totalmem() } = {}) {
   if (!apple || darwin < 23) return 'Installing Sophon requires an Apple Silicon Mac with macOS 14 or later.';
@@ -40,36 +48,23 @@ function availability(model, { apple = isAppleSilicon(), darwin = Number.parseIn
 
 function installStatus(install, host) {
   const reason = availability(SOPHON_MODELS[install.size], host);
-  const sameTarget = last?.home === install.home && last?.size === install.size;
-  return { supported: !reason, reason, busy: Boolean(active), phase: sameTarget ? last.phase : 'idle',
-    detail: sameTarget ? last.detail : '', percent: sameTarget ? last.percent : null };
+  const { state, detail, percent, error, context, busy } = job.status();
+  const target = sameTarget(context, install);
+  return { supported: !reason, reason, busy, phase: target ? PHASES[state] : 'idle',
+    detail: target ? SETTLED_DETAIL[state]?.(error) ?? detail : '', percent: target ? percent : null };
 }
 
-const lstatOptional = (path) => lstat(path).catch(error => {
-  if (error.code === 'ENOENT') return null;
-  throw error;
-});
-
-async function ensureDirectory(path) {
-  await mkdir(path, { recursive: true, mode: 0o700 });
-  if (!(await lstat(path)).isDirectory()) throw failure('The install path contains a symbolic link or non-directory.');
-}
+const ensureDirectory = path => ensureInstallDirectory(path, () => failure('The install path contains a symbolic link or non-directory.'));
 
 export function sophonDownloadArgs(model, destination) {
   return ['-I', '-u', HF_HELPER, '--repo', model.repo, '--revision', model.revision, '--local-dir', destination,
     ...model.files.flatMap(file => ['--only', file])];
 }
 
-async function run(bin, args, { signal, cwd, environment, timeoutMs = 30 * MINUTE, onLine, message }) {
-  const env = withSpawnCwdEnv({ HOME: homedir(), PATH: '/usr/bin:/bin:/usr/sbin:/sbin', PYTHONNOUSERSITE: '1',
-    ...artifactDownloadEnv(), ...environment, HF_HUB_DISABLE_IMPLICIT_TOKEN: '1', HF_ENDPOINT: 'https://huggingface.co' }, cwd);
-  const result = await runStreamingCommand(bin, args, onLine, {
-    cwd, signal, timeoutMs, processGroup: true,
-    spawnImpl: (file, argv, options) => spawn(file, argv, { ...options, env }),
-  });
-  signal.throwIfAborted();
-  if (!result.success) throw failure(message, 502);
-}
+const run = (bin, args, { environment, message, ...options }) => runInstallStep(bin, args, {
+  ...options, message, fail: text => failure(text, 502),
+  env: scrubbedInstallEnv({ ...environment, HF_HUB_DISABLE_IMPLICIT_TOKEN: '1', HF_ENDPOINT: 'https://huggingface.co' }),
+});
 
 async function installPython(install, work, options, report) {
   const venv = dirname(dirname(install.python));
@@ -87,12 +82,11 @@ async function installPython(install, work, options, report) {
   if (install.parts.python && (await lstatOptional(ready))?.isFile() && await readFile(ready, 'utf8') === lockDigest) return;
   await atomicWrite(managedVenv, 'PortOS');
   const uv = await installPinnedAppleUv(work, detail => report(detail), signal);
-  report('Preparing isolated Python…');
-  await run(uv, ['--no-config', 'venv', '--python', 'cpython-3.12-macos-aarch64-none', '--managed-python',
-    '--allow-existing', venv], { ...options, message: 'Could not prepare the isolated Python environment.' });
-  report('Installing verified Python wheels…');
-  await run(uv, ['--no-config', 'pip', 'sync', '--python', install.python, '--require-hashes',
-    '--only-binary', ':all:', WHEEL_LOCK], { ...options, message: 'Could not install the verified Sophon dependencies.' });
+  await ensureLockedVenv({
+    uv, dir: venv, interpreter: install.python, python: 'cpython-3.12-macos-aarch64-none', venvFlags: ['--allow-existing'],
+    lockFile: WHEEL_LOCK, signal, report, cwd: options.cwd, env: scrubbedInstallEnv(options.environment),
+    fail: message => failure(message, 502), messages: { sync: 'Could not install the verified Sophon dependencies.' },
+  });
   await access(install.python, constants.X_OK);
   await atomicWrite(ready, lockDigest);
 }
@@ -168,39 +162,25 @@ async function provision(install, { signal, report }) {
 }
 
 export function startRealtimeInstall(realtime, { perform = provision, host } = {}) {
-  if (isHostShuttingDown()) throw failure('PortOS is shutting down.', 503);
   const install = describeInstall(realtime);
   if (!isAbsolute(install.home) || dirname(install.home) === install.home) throw failure('Choose an absolute Sophon install directory.', 400);
-  if (active) {
-    if (active.home === install.home && active.size === install.size) return installStatus(install, host);
+  const current = job.status();
+  if (current.busy) {
+    if (sameTarget(current.context, install)) return installStatus(install, host);
     throw failure('Another Sophon install is already running.');
   }
   if (install.installed) return installStatus(install, host);
   const reason = availability(SOPHON_MODELS[install.size], host);
   if (reason) throw failure(reason, 400);
-  const controller = new AbortController();
-  const { signal } = controller;
-  active = { home: install.home, size: install.size, controller };
-  const publish = (phase, detail, percent = null) => {
-    last = { home: install.home, size: install.size, phase, detail, percent };
-    emit();
-  };
-  publish('installing', 'Preparing Sophon installation…');
-  const finish = (phase, detail) => { active = null; publish(phase, detail); };
-  active.done = Promise.resolve().then(() => perform(install, { signal, report: (detail, percent) => publish('installing', detail, percent) }))
-    .then(() => {
-      signal.throwIfAborted();
-      finish('ready', 'Sophon is installed. Enable realtime calls when you’re ready.');
-    })
-    .catch(error => finish(signal.aborted ? 'canceled' : 'failed', signal.aborted ? 'Install canceled. Retry to resume.'
-      : error instanceof ServerError ? error.message : 'Sophon installation failed. Check the install path and retry.'));
+  job.start({
+    context: { home: install.home, size: install.size }, detail: 'Preparing Sophon installation…',
+    steps: ({ signal, report }) => perform(install, { signal, report }),
+  });
   return installStatus(install, host);
 }
 
 export const realtimeInstallStatus = (realtime) => installStatus(describeInstall(realtime));
 
 export function cancelRealtimeInstall() {
-  const job = active;
-  job?.controller.abort();
-  return job?.done;
+  return job.cancel();
 }

@@ -15,17 +15,15 @@
 
 import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { spawn } from '../../lib/childProcess.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { atomicWrite, sha256File } from '../../lib/fileCore.js';
+import { ensureLockedVenv } from '../../lib/lockedPythonEnv.js';
 import { isAppleSilicon } from '../../lib/platform.js';
 import { PATHS } from '../../lib/paths.js';
 import { PORTS } from '../../lib/ports.js';
-import { artifactDownloadEnv } from '../../lib/processEnv.js';
 import { LOCK_PROFILES } from '../../lib/pythonLockProfiles.js';
-import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
+import { createRuntimeInstallJob, runInstallStep, scrubbedInstallEnv } from '../../lib/runtimeInstallJob.js';
 import { resolveSpecModelPath } from '../../lib/specDecodePresets.js';
-import { runStreamingCommand } from '../../lib/streamingSpawn.js';
 import { CONVERSATIONAL_GEMMA } from '../../lib/voiceModelCatalog.js';
 import { getHfToken } from '../hfToken.js';
 import { emitToOperators } from '../socketIo.js';
@@ -51,19 +49,29 @@ const ACTIVE_PHASES = new Set([
   'starting',
 ]);
 
-let job = null;
-let state = {
-  phase: 'idle',
-  detail: '',
-  percent: null,
-  error: '',
-  accessStatus: null,
-};
+const IDLE_STATE = { phase: 'idle', detail: '', percent: null, error: '', accessStatus: null };
+let state = IDLE_STATE;
 
 function publish(patch) {
   state = { ...state, ...patch };
   emitToOperators('voice:conversationalGemma:changed');
 }
+
+const CANCELLED = { phase: 'idle', detail: 'Setup cancelled.', percent: null, error: '' };
+// The pipeline publishes its own phases, including `ready` and an access-check `failed`;
+// the job adds reported progress and settles a cancelled or thrown run.
+const job = createRuntimeInstallJob({
+  name: 'Conversational Gemma',
+  errorCode: 'CONVERSATIONAL_GEMMA_SETUP_FAILED',
+  onProgress: ({ state: outcome, error, detail, percent }) => {
+    if (outcome === 'running' && detail) publish({ detail, percent });
+    if (outcome === 'cancelled') publish(CANCELLED);
+    if (outcome === 'failed') {
+      const message = error?.message || 'Conversational Gemma setup failed.';
+      publish({ phase: 'failed', detail: message, error: message, percent: null });
+    }
+  },
+});
 
 async function readGgufStat() {
   const stats = await stat(resolveSpecModelPath(CONVERSATIONAL_GEMMA.localGgufPath)).catch(() => null);
@@ -94,31 +102,16 @@ export async function getConversationalGemmaSetupStatus(deps = {}) {
   };
 }
 
-async function runCmd(cmd, args, { cwd, env, signal, onLine, timeoutMs = 60 * 60_000, errorMessage }) {
-  const result = await runStreamingCommand(cmd, args, onLine, {
-    signal,
-    timeoutMs,
-    processGroup: true,
-    cwd,
-    spawnImpl: (file, argv, options) => spawn(file, argv, { ...options, env: withSpawnCwdEnv(env, cwd) }),
-  });
-  signal.throwIfAborted();
-  if (!result.success) {
-    throw new ServerError(errorMessage || `Command failed (${result.code ?? 'signal'}).`, {
-      status: 500,
-      code: 'CONVERSATIONAL_GEMMA_SETUP_FAILED',
-    });
-  }
-}
+const setupFailure = message => new ServerError(message, { status: 500, code: 'CONVERSATIONAL_GEMMA_SETUP_FAILED' });
+const runCmd = (cmd, args, options) => runInstallStep(cmd, args, { timeoutMs: 60 * 60_000, ...options, fail: setupFailure });
 
 async function ensureConverterEnvironment(signal, deps) {
   const root = deps.converterRoot || CONVERTER_ROOT;
   const command = deps.runCommand || runCmd;
-  const env = {
-    ...artifactDownloadEnv(),
+  const env = scrubbedInstallEnv({
     UV_CACHE_DIR: join(root, 'uv-cache'),
     UV_PYTHON_INSTALL_DIR: join(root, 'python'),
-  };
+  });
   const venv = join(root, 'venv');
   const python = join(venv, 'bin', 'python3');
   const llamaRepo = join(root, 'llama.cpp');
@@ -149,24 +142,24 @@ async function ensureConverterEnvironment(signal, deps) {
     await command('/usr/bin/tar', [
       '-xzf', archive, '-C', llamaRepo, '--strip-components', '1', '--no-same-owner', '--no-same-permissions',
       ...['convert_hf_to_gguf.py', 'conversion', 'gguf-py'].map((entry) => `llama.cpp-${LLAMA_CPP_COMMIT}/${entry}`),
-    ], { cwd: root, env, signal, errorMessage: 'Could not unpack the verified llama.cpp converter.' });
+    ], { cwd: root, env, signal, message: 'Could not unpack the verified llama.cpp converter.' });
 
     const uv = await runtime.installPinnedAppleUv(root, emit, signal);
-    publish({ phase: 'preparing-converter', detail: 'Installing verified GGUF conversion dependencies…', percent: 8 });
-    await command(uv, [
-      '--no-config', 'venv', '--python', 'cpython-3.12-macos-aarch64-none', '--managed-python', venv,
-    ], { cwd: root, env, signal, errorMessage: 'Could not create isolated Python environment for GGUF conversion.' });
-    await command(uv, [
-      '--no-config', 'pip', 'sync', '--python', python, '--require-hashes', '--only-binary', ':all:',
-      '--default-index', 'https://pypi.org/simple', CONVERTER_LOCK,
-    ], { cwd: root, env, signal, errorMessage: 'Could not install the verified Python conversion dependencies.' });
+    await ensureLockedVenv({
+      uv, dir: venv, interpreter: python, python: 'cpython-3.12-macos-aarch64-none', lockFile: CONVERTER_LOCK, signal, cwd: root, env,
+      run: command, report: detail => publish({ phase: 'preparing-converter', detail, percent: 8 }),
+      messages: {
+        venv: 'Could not create isolated Python environment for GGUF conversion.',
+        sync: 'Could not install the verified Python conversion dependencies.',
+      },
+    });
   }
 
   publish({ phase: 'preparing-converter', detail: 'Checking the llama.cpp GGUF converter…', percent: 9 });
   try {
     await command(python, ['-B', convertScript, '--help'], {
       cwd: root, env: { ...env, HF_HUB_OFFLINE: '1' }, signal, timeoutMs: 60_000,
-      errorMessage: 'The llama.cpp converter failed its readiness check. Retry setup.',
+      message: 'The llama.cpp converter failed its readiness check. Retry setup.',
     });
   } catch (error) {
     if (installed === expected && !signal.aborted) await rm(marker, { force: true });
@@ -259,7 +252,7 @@ async function runSetupPipeline(signal, deps = {}) {
         env: { ...env, HF_TOKEN: token },
         signal,
         timeoutMs: 2 * 60 * 60_000,
-        errorMessage: 'Failed to download or convert Conversational Gemma 4 31B to Q8_0 GGUF.',
+        message: 'Failed to download or convert Conversational Gemma 4 31B to Q8_0 GGUF.',
         onLine: (line) => {
           try {
             const parsed = JSON.parse(line);
@@ -321,44 +314,27 @@ export async function startConversationalGemmaSetup(deps = {}) {
       code: 'CONVERSATIONAL_GEMMA_UNSUPPORTED',
     });
   }
-  if (job) {
+  if (job.status().busy) {
     throw new ServerError('Conversational Gemma setup is already in progress.', {
       status: 409,
       code: 'CONVERSATIONAL_GEMMA_SETUP_BUSY',
     });
   }
-  const controller = new AbortController();
-  const current = { controller };
-  job = current;
+  job.start({ steps: deps.perform || (({ signal }) => runSetupPipeline(signal, deps)) });
   publish({ phase: 'checking-access', detail: 'Preparing llama.cpp + Conversational Gemma 4 31B…', percent: 0, error: '', accessStatus: null });
 
-  const run = runSetupPipeline(controller.signal, deps).catch((err) => {
-    if (controller.signal.aborted) {
-      publish({ phase: 'idle', detail: 'Setup cancelled.', percent: null, error: '' });
-      return;
-    }
-    const message = err?.message || 'Conversational Gemma setup failed.';
-    publish({ phase: 'failed', detail: message, error: message, percent: null });
-  }).finally(() => {
-    if (job === current) job = null;
-  });
-
-  if (deps.awaitCompletion) await run;
+  if (deps.awaitCompletion) await job.settled();
   return getConversationalGemmaSetupStatus(deps);
 }
 
 export async function cancelConversationalGemmaSetup(deps = {}) {
-  if (!job) {
-    publish({ phase: 'idle', detail: '', percent: null, error: '' });
-    return getConversationalGemmaSetupStatus(deps);
-  }
-  job.controller.abort();
-  publish({ phase: 'idle', detail: 'Setup cancelled.', percent: null, error: '' });
+  // llama.cpp's own install step is not abortable, so the response does not wait for the run to stop.
+  void job.cancel();
+  publish(job.status().busy ? CANCELLED : { phase: 'idle', detail: '', percent: null, error: '' });
   return getConversationalGemmaSetupStatus(deps);
 }
 
 export function _resetConversationalGemmaSetupForTests() {
-  job?.controller.abort();
-  job = null;
-  state = { phase: 'idle', detail: '', percent: null, error: '', accessStatus: null };
+  job.resetForTests();
+  state = IDLE_STATE;
 }

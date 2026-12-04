@@ -4,6 +4,7 @@ import { release } from 'node:os';
 import { avatarBundle, avatarFilesPresent, avatarMarker, avatarPython, avatarRoot, installAvatar } from './avatarInstall.js';
 import { DEFAULT_PORTRAIT_KEY, avatarError, openAvatarWorker } from './avatarWorker.js';
 import { isHostShuttingDown } from '../../lib/hostShutdown.js';
+import { createRuntimeInstallJob } from '../../lib/runtimeInstallJob.js';
 import { emitToOperators } from '../socketIo.js';
 import { getVoiceConfig, updateVoiceConfig } from './config.js';
 
@@ -11,7 +12,6 @@ const supported = process.platform === 'darwin' && process.arch === 'arm64' && N
 let phase = 'stopped';
 let detail = '';
 let worker;
-let installer;
 let busy = false;
 
 async function installation() {
@@ -44,18 +44,21 @@ function assertAvatarCanLaunch() {
   if (isHostShuttingDown()) throw avatarError('PortOS is shutting down.', 503);
 }
 
-function install() {
-  assertAvatarCanLaunch();
-  installer = new AbortController();
-  const { signal } = installer;
-  publish('installing', 'Preparing model install…');
-  installAvatar({ signal, progress: message => publish('installing', message) }).then(
-    () => publish('stopped', 'Model installed. Start it when you’re ready.'),
-    error => publish(signal.aborted ? 'stopped' : 'failed', signal.aborted ? 'Installation canceled.' :
-      error.code === 'MKSERVE_INSTALL_FAILED' ? 'Could not prepare the pinned Python installer. Check your connection and retry.' :
-        error.constructor === Error && !error.code ? error.message : 'Installation failed. Check disk space and network access.'),
-  ).finally(() => { installer = undefined; });
-}
+// The install shares `phase` with the worker: a settled install leaves it `stopped` or `failed`.
+const installFailure = error => (error.code === 'MKSERVE_INSTALL_FAILED' ? 'Could not prepare the pinned Python installer. Check your connection and retry.'
+  : error.constructor === Error && !error.code ? error.message : 'Installation failed. Check disk space and network access.');
+const SETTLED = {
+  running: ({ detail }) => ['installing', detail],
+  succeeded: () => ['stopped', 'Model installed. Start it when you’re ready.'],
+  cancelled: () => ['stopped', 'Installation canceled.'],
+  failed: ({ error }) => ['failed', installFailure(error)],
+};
+const installJob = createRuntimeInstallJob({
+  name: 'AvatarForcing', errorCode: 'VOICE_AVATAR',
+  steps: ({ signal, report }) => installAvatar({ signal, progress: report }),
+  onProgress: status => publish(...SETTLED[status.state](status)),
+});
+const installing = () => installJob.status().busy;
 
 function stopWorker() {
   if (!worker || phase === 'stopping') return;
@@ -64,7 +67,7 @@ function stopWorker() {
 }
 
 export function stopAvatarForShutdown() {
-  installer?.abort();
+  void installJob.cancel();
   stopWorker();
 }
 
@@ -85,11 +88,11 @@ export async function manageAvatar(action) {
   if (!supported) throw avatarError('AvatarForcing requires Apple Silicon and macOS 26 or later.', 400);
   if (busy) throw avatarError('Another avatar action is in progress.');
   if (action === 'cancel') {
-    if (!installer || phase !== 'installing') throw avatarError('No avatar installation is in progress.');
-    installer.abort();
+    if (!installing()) throw avatarError('No avatar installation is in progress.');
+    void installJob.cancel();
     return getAvatarStatus();
   }
-  if (installer) throw avatarError('Wait for the avatar installation to finish.');
+  if (installing()) throw avatarError('Wait for the avatar installation to finish.');
   busy = true;
   try {
     if (action === 'stop') {
@@ -104,7 +107,7 @@ export async function manageAvatar(action) {
     } else {
       if (worker) throw avatarError('Stop AvatarForcing before making this change.');
       const bundle = await installation();
-      if (action === 'install' || action === 'update') install();
+      if (action === 'install' || action === 'update') installJob.start({ detail: 'Preparing model install…' });
       else if (action === 'start') {
         if (!bundle) throw avatarError('Install AvatarForcing before starting it.');
         if (bundle !== await avatarBundle()) throw avatarError('Update AvatarForcing before starting it.');

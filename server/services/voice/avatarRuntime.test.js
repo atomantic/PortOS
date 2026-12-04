@@ -19,7 +19,7 @@ const {
   updateVoiceConfig: vi.fn(),
 }));
 
-vi.mock('node:os', () => ({ release: () => '25.0.0' }));
+vi.mock('node:os', async importOriginal => ({ ...await importOriginal(), release: () => '25.0.0' }));
 vi.mock('node:fs/promises', () => ({ readFile: readMarker, rm: rmMock }));
 vi.mock('../../lib/hostShutdown.js', () => ({ isHostShuttingDown }));
 vi.mock('../socketIo.js', () => ({ emitToOperators }));

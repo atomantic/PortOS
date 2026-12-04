@@ -29,6 +29,7 @@ describe('runStreamingCommand', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/exit 1: .*ollama not installed/);
+    expect(result).toMatchObject({ code: 1, signal: null });
   });
 
   it('resolves rather than rejecting when the binary does not exist', async () => {
@@ -37,6 +38,7 @@ describe('runStreamingCommand', () => {
     const result = await runStreamingCommand('portos-no-such-binary-xyz', ['--version']);
     expect(result.success).toBe(false);
     expect(result.error).toBeTruthy();
+    expect(result.errno).toBe('ENOENT');
   });
 
   it('kills a command the caller cancels, without waiting for its timeout', async () => {
@@ -53,6 +55,18 @@ describe('runStreamingCommand', () => {
     );
 
     expect(result).toEqual({ success: false, error: 'cancelled' });
+  }, 20_000);
+
+  it.skipIf(process.platform === 'win32')('with abortGraceMs, lets an aborted command handle SIGTERM before it closes', async () => {
+    const controller = new AbortController();
+    const lines = [];
+    const result = await runStreamingCommand(
+      NODE, ['-e', 'process.on("SIGTERM", () => { console.log("cleaned up"); process.exit(0); }); console.log("ready"); setInterval(() => {}, 1000)'],
+      (line) => { lines.push(line); if (line === 'ready') controller.abort(); },
+      { signal: controller.signal, timeoutMs: 10_000, processGroup: true, abortGraceMs: 5_000 },
+    );
+    expect(result).toEqual({ success: false, error: 'cancelled' });
+    expect(lines).toContain('cleaned up');
   }, 20_000);
 
   it('does not spawn an aborted command and waits for a running command to close on abort', async () => {

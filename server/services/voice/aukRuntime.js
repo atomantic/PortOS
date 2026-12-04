@@ -6,11 +6,10 @@ import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { spawn } from '../../lib/childProcess.js';
 import { awaitWithAbort } from '../../lib/abortTimeout.js';
-import { terminateWithEscalation } from '../../lib/bufferedSpawn.js';
-import { trackDetachedGroup } from '../../lib/credentialBootstrap.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../../lib/processEnv.js';
 import { installLockedRuntime, resolvePatchedUv } from '../../lib/pythonSetup.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { awaitKillableStep, createRuntimeInstallJob, runInstallStep } from '../../lib/runtimeInstallJob.js';
 import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 import { PATHS } from '../../lib/paths.js';
 import { chunkRawText } from '../../lib/catalog/catalogChunking.js';
@@ -32,7 +31,6 @@ const python = join(root, '.venv', 'bin', 'python');
 const incompleteSetup = join(root, '.setup-incomplete');
 const setupJobs = trackedRenderMap('voice-auk-setup', { noun: 'AuK voice setup', link: () => '/voices' });
 const supported = () => isAppleSilicon();
-let setup = { state: 'idle', stage: null, error: null };
 let worker = null;
 let pending = null;
 let idleTimer = null;
@@ -44,37 +42,34 @@ const required = ['.venv/bin/python', 'ckpts/AuK-Flash/config.yaml', 'ckpts/mlx/
 
 const haveArtifacts = async () => (await Promise.all(required.map(file => present(join(root, file))))).every(Boolean);
 
+// The route passes the notifier with each start.
+let notifySetup = () => {};
+const setupJob = createRuntimeInstallJob({ name: 'AuK', onProgress: () => notifySetup() });
+// The client reads these state spellings; `stage` is the last reported stage.
+const SETUP_VIEW = {
+  idle: () => ({ state: 'idle', stage: null, error: null }),
+  running: ({ detail }) => ({ state: 'running', stage: detail, error: null }),
+  succeeded: () => ({ state: 'complete', stage: 'Ready', error: null }),
+  cancelled: () => ({ state: 'canceled', stage: 'Setup canceled', error: null }),
+  failed: ({ detail, error }) => ({ state: 'failed', stage: detail, error: error instanceof ServerError
+    ? error.message : 'AuK setup failed. Check network access, free disk space, and retry.' }),
+};
+const setupView = () => {
+  const status = setupJob.status();
+  return SETUP_VIEW[status.state](status);
+};
+const setupRunning = () => setupJob.status().busy;
+
 export async function getAukStatus() {
   const ready = supported() && await haveArtifacts() && !(await present(incompleteSetup));
-  return { supported: supported(), ready, loaded: Boolean(worker), busy: Boolean(pending), ...setup };
+  return { supported: supported(), ready, loaded: Boolean(worker), busy: Boolean(pending), ...setupView() };
 }
 
-function runSetupCommand(command, args, cwd, signal) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, safeChildProcessOptions({
-      cwd, env: withSpawnCwdEnv(withoutServerSecretsEnv(process.env), cwd), stdio: 'ignore', detached: true,
-    }));
-    trackDetachedGroup(child, true);
-    let failure;
-    let cancelEscalation;
-    child.on('error', error => { failure = error; });
-    child.once('close', (code, exitSignal) => {
-      clearTimeout(timer);
-      cancelEscalation?.();
-      signal.removeEventListener('abort', stop);
-      if (failure) reject(failure);
-      else if (code === 0) resolve();
-      else reject(Object.assign(new Error('AuK setup command failed'), { code, signal: exitSignal }));
-    });
-    // Give Git time to remove its lock files on SIGTERM, then force-stop the
-    // process group if it is still running.
-    const stop = () => {
-      cancelEscalation ??= terminateWithEscalation(child, { graceMs: 1000, label: 'AuK setup command', processGroup: true });
-    };
-    const timer = setTimeout(stop, INSTALL_TIMEOUT_MS);
-    signal.addEventListener('abort', stop, { once: true });
-  });
-}
+// Git keeps the server's PATH and credentials helpers; server secrets stay out.
+const setupCommand = (command, args, cwd, signal) => runInstallStep(command, args, {
+  signal, cwd, env: withoutServerSecretsEnv(process.env), timeoutMs: INSTALL_TIMEOUT_MS,
+  fail: (_message, result) => Object.assign(new Error('AuK setup command failed'), { code: result.code ?? result.errno, signal: result.signal }),
+});
 
 // Log the stage and bounded diagnostic codes. Child output, command arguments
 // and exception messages may contain private paths or authenticated URLs.
@@ -85,127 +80,91 @@ function setupFailureDetail(error) {
   return error instanceof ServerError ? `status ${error.status}` : 'unexpected error';
 }
 
-export function startAukSetup(notify = () => {}) {
-  if (!supported()) throw new ServerError('AuK local setup requires Apple Silicon macOS.', { status: 409 });
-  if (setup.state === 'running' || pending) throw new ServerError('AuK is busy.', { status: 409 });
-  if (worker) unloadAuk();
-  const controller = new AbortController();
-  const { signal } = controller;
-  let notifyFailed = false;
-  const logNotifyFailure = () => {
-    if (notifyFailed) return;
-    notifyFailed = true;
-    console.error('❌ AuK setup status notification failed.');
-  };
-  const publish = () => {
-    try { Promise.resolve(notify()).catch(logNotifyFailure); }
-    catch { logNotifyFailure(); }
-  };
-  setup = { state: 'running', stage: 'Preparing isolated runtime', error: null };
-  const reportStage = label => {
-    signal.throwIfAborted();
-    setup = { ...setup, stage: label };
-    publish();
-    signal.throwIfAborted();
-  };
+async function installAuk({ signal, report }) {
   const stage = (label, command, args, cwd = root) => {
-    reportStage(label);
-    return runSetupCommand(command, args, cwd, signal);
+    report(label);
+    return setupCommand(command, args, cwd, signal);
   };
-  const install = async () => {
+  // The private uv bootstrap is shared by several installers. Stop this
+  // caller's wait on cancel; the bootstrap may still serve another caller.
+  const resolved = await awaitWithAbort(resolvePatchedUv(() => {}), signal);
+  if (!resolved.ok) throw new ServerError(`${resolved.reason} Then retry AuK setup.`, { status: 503 });
+  const uv = resolved.uv;
+  await mkdir(root, { recursive: true });
+  if (!(await present(join(root, '.git')))) {
+    // An interrupted clone must leave the runtime retryable and preserve
+    // any weights already present in the runtime root.
     signal.throwIfAborted();
-    // The private uv bootstrap is shared by several installers. Stop this
-    // caller's wait on cancel; the bootstrap may still serve another caller.
-    const resolved = await awaitWithAbort(resolvePatchedUv(() => {}), signal);
-    if (!resolved.ok) throw new ServerError(`${resolved.reason} Then retry AuK setup.`, { status: 503 });
-    const uv = resolved.uv;
-    await mkdir(root, { recursive: true });
-    if (!(await present(join(root, '.git')))) {
-      // An interrupted clone must leave the runtime retryable and preserve
-      // any weights already present in the runtime root.
-      signal.throwIfAborted();
-      const checkout = await mkdtemp(join(root, '.setup-'));
-      try {
-        await stage('Downloading AuK source', 'git', ['clone', '--no-checkout', '--depth', '1', '--branch', 'feat/mlx-apple-silicon',
-          'https://github.com/Tencent-Hunyuan/AuK.git', checkout], homedir());
-        signal.throwIfAborted();
-        await rename(join(checkout, '.git'), join(root, '.git'));
-      } finally {
-        await rm(checkout, { recursive: true, force: true });
-      }
-    }
-    await stage('Pinning compatible AuK backend', 'git', ['fetch', '--depth', '1', 'origin', AUK_REVISION]);
-    signal.throwIfAborted();
-    // A repair can leave the old weights in place while replacing code and
-    // dependencies. File presence alone cannot prove that runtime is usable.
-    await writeFile(incompleteSetup, '');
-    await stage('Checking out compatible backend', 'git', ['checkout', '--detach', AUK_REVISION]);
-    // Always rebuilt: the lock is the whole environment, so a reused venv could keep
-    // stale or unverified packages (including one older than the lock's CPython floor).
-    await stage('Creating Python environment', uv, ['venv', '--clear', '--python', AUK_PYTHON, join(root, '.venv')]);
-    reportStage('Installing MLX dependencies');
-    // Hash-pinned closure first, then the pinned checkout itself editable with no
-    // resolution and its (locked) build backend: nothing unpinned is fetched.
-    const locked = installLockedRuntime(python, 'auk-mlx', () => {}, {
-      verifiedUv: uv, processGroup: true, env: withSpawnCwdEnv(withoutServerSecretsEnv(process.env), root),
-      sourceInstalls: [['install', '--no-deps', '--no-build-isolation', '-e', root]],
-    });
-    signal.addEventListener('abort', locked.kill, { once: true });
-    const timer = setTimeout(locked.kill, INSTALL_TIMEOUT_MS);
+    const checkout = await mkdtemp(join(root, '.setup-'));
     try {
-      const installed = await locked.promise;
-      if (!installed.ok) throw Object.assign(new Error('Dependency installation failed'), { code: installed.code });
+      await stage('Downloading AuK source', 'git', ['clone', '--no-checkout', '--depth', '1', '--branch', 'feat/mlx-apple-silicon',
+        'https://github.com/Tencent-Hunyuan/AuK.git', checkout], homedir());
+      await rename(join(checkout, '.git'), join(root, '.git'));
     } finally {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', locked.kill);
+      await rm(checkout, { recursive: true, force: true });
     }
-    for (const { repo, directory, revision } of AUK_WEIGHT_SOURCES) {
-      await stage(`Downloading ${directory} weights`, python, ['-c',
-        'from huggingface_hub import snapshot_download; import json, sys; from pathlib import Path; '
-        + 'repo, dest, rev = sys.argv[1], Path(sys.argv[2]), sys.argv[3]; '
-        + 'snapshot_download(repo_id=repo, revision=rev, local_dir=str(dest)); '
-        + '(dest / "portos-source.json").write_text(json.dumps({"sourceRepo": repo, "sourceRevision": rev, "prunable": False}))',
-        repo, join(root, 'ckpts', directory), revision]);
-    }
-    for (const args of [
-      ['vae', 'ckpts/AuK-Flash/vae.safetensors', 'ckpts/mlx/vae.safetensors'],
-      ['dit', 'ckpts/AuK-Flash/auk_flash.safetensors', 'ckpts/mlx/dit_flash.safetensors'],
-      ['thinker', 'ckpts/Qwen2.5-Omni-3B', 'ckpts/mlx/thinker'],
-    ]) await stage(`Converting ${args[0]} for Apple Silicon`, python, ['-m', 'auk_mlx.convert', ...args]);
-    reportStage('Verifying installed runtime');
-    if (!await haveArtifacts()) throw new Error('Required model artifacts are missing');
-    signal.throwIfAborted();
-    await rm(incompleteSetup, { force: true });
-  };
-  const job = { controller, done: null };
-  setupJobs.set('auk', job);
-  const canceled = { state: 'canceled', stage: 'Setup canceled', error: null };
-  const finish = status => {
-    setup = status;
-    setupJobs.delete('auk');
-    publish();
-  };
-  job.done = Promise.resolve().then(install).then(() => {
-    finish(signal.aborted ? canceled : { state: 'complete', stage: 'Ready', error: null });
-  }, error => {
-    if (signal.aborted) {
-      finish(canceled);
-      return;
-    }
-    console.error(`❌ AuK setup failed during ${setup.stage}: ${setupFailureDetail(error)}.`);
-    finish({ state: 'failed', stage: setup.stage, error: error instanceof ServerError
-      ? error.message : 'AuK setup failed. Check network access, free disk space, and retry.' });
-  }).catch(() => console.error('❌ AuK setup completion failed.'));
-  publish();
-  return { ...setup };
+  }
+  await stage('Pinning compatible AuK backend', 'git', ['fetch', '--depth', '1', 'origin', AUK_REVISION]);
+  // A repair can leave the old weights in place while replacing code and
+  // dependencies. File presence alone cannot prove that runtime is usable.
+  await writeFile(incompleteSetup, '');
+  await stage('Checking out compatible backend', 'git', ['checkout', '--detach', AUK_REVISION]);
+  // Always rebuilt: the lock is the whole environment, so a reused venv could keep
+  // stale or unverified packages (including one older than the lock's CPython floor).
+  await stage('Creating Python environment', uv, ['venv', '--clear', '--python', AUK_PYTHON, join(root, '.venv')]);
+  report('Installing MLX dependencies');
+  signal.throwIfAborted();
+  // Hash-pinned closure first, then the pinned checkout itself editable with no
+  // resolution and its (locked) build backend: nothing unpinned is fetched.
+  // `installLockedRuntime` owns the locked sync here because it also installs that checkout.
+  const installed = await awaitKillableStep(installLockedRuntime(python, 'auk-mlx', () => {}, {
+    verifiedUv: uv, processGroup: true, env: withSpawnCwdEnv(withoutServerSecretsEnv(process.env), root),
+    sourceInstalls: [['install', '--no-deps', '--no-build-isolation', '-e', root]],
+  }), signal, INSTALL_TIMEOUT_MS);
+  if (!installed.ok) throw Object.assign(new Error('Dependency installation failed'), { code: installed.code });
+  for (const { repo, directory, revision } of AUK_WEIGHT_SOURCES) {
+    await stage(`Downloading ${directory} weights`, python, ['-c',
+      'from huggingface_hub import snapshot_download; import json, sys; from pathlib import Path; '
+      + 'repo, dest, rev = sys.argv[1], Path(sys.argv[2]), sys.argv[3]; '
+      + 'snapshot_download(repo_id=repo, revision=rev, local_dir=str(dest)); '
+      + '(dest / "portos-source.json").write_text(json.dumps({"sourceRepo": repo, "sourceRevision": rev, "prunable": False}))',
+      repo, join(root, 'ckpts', directory), revision]);
+  }
+  for (const args of [
+    ['vae', 'ckpts/AuK-Flash/vae.safetensors', 'ckpts/mlx/vae.safetensors'],
+    ['dit', 'ckpts/AuK-Flash/auk_flash.safetensors', 'ckpts/mlx/dit_flash.safetensors'],
+    ['thinker', 'ckpts/Qwen2.5-Omni-3B', 'ckpts/mlx/thinker'],
+  ]) await stage(`Converting ${args[0]} for Apple Silicon`, python, ['-m', 'auk_mlx.convert', ...args]);
+  report('Verifying installed runtime');
+  if (!await haveArtifacts()) throw new Error('Required model artifacts are missing');
+  signal.throwIfAborted();
+  await rm(incompleteSetup, { force: true });
+}
+
+export function startAukSetup(notify = () => {}, { perform = installAuk } = {}) {
+  if (!supported()) throw new ServerError('AuK local setup requires Apple Silicon macOS.', { status: 409 });
+  if (setupRunning() || pending) throw new ServerError('AuK is busy.', { status: 409 });
+  if (worker) unloadAuk();
+  notifySetup = notify;
+  setupJob.start({
+    detail: 'Preparing isolated runtime',
+    steps: async ({ signal, report }) => {
+      setupJobs.set('auk', true);
+      try {
+        await perform({ signal, report });
+      } catch (error) {
+        if (!signal.aborted) console.error(`❌ AuK setup failed during ${setupJob.status().detail}: ${setupFailureDetail(error)}.`);
+        throw error;
+      } finally {
+        setupJobs.delete('auk');
+      }
+    },
+  });
+  return setupView();
 }
 
 export async function cancelAukSetup() {
-  const job = setupJobs.get('auk');
-  if (job) {
-    job.controller.abort();
-    await job.done;
-  }
+  await setupJob.cancel();
   return getAukStatus();
 }
 
@@ -249,11 +208,11 @@ function ensureWorker() {
 }
 
 export async function synthesizeAuk(text, opts = {}, signal) {
-  if (pending || setup.state === 'running') throw new ServerError('AuK is busy. Wait for the current operation.', { status: 409 });
+  if (pending || setupRunning()) throw new ServerError('AuK is busy. Wait for the current operation.', { status: 409 });
   if (!(await getAukStatus()).ready) throw new ServerError('Set up AuK in Voice Studio before generating speech.', { status: 503 });
   if (signal?.aborted) throw new ServerError('Voice render canceled.', { status: 409 });
   // Reserve after the asynchronous readiness check as well.
-  if (pending || setup.state === 'running') throw new ServerError('AuK is busy.', { status: 409 });
+  if (pending || setupRunning()) throw new ServerError('AuK is busy.', { status: 409 });
   const rate = opts.rate || 1;
   const duration = value => Math.max(2, Math.max(value.trim().split(/\s+/).length,
     (value.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu) || []).length / 2) / (2.5 * rate));
