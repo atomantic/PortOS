@@ -91,7 +91,8 @@ export function buildOllamaNativeChatBody({ model, messageContent, provider, gen
 
 /**
  * One parsed native stream frame as the OpenAI chunk shape the runner reads
- * (`choices[0].delta.{content,thinking}` + `finish_reason`). A frame carrying
+ * (`choices[0].delta.{content,thinking}` + `finish_reason`), with the terminal
+ * frame's `prompt_eval_count`/`eval_count` as an OpenAI `usage` block. A frame carrying
  * `error` throws so the run finalizes as a stream error instead of a silent,
  * empty success.
  *
@@ -105,5 +106,12 @@ export function ollamaNativeFrameToChunk(frame) {
   if (typeof message.content === 'string' && message.content) delta.content = message.content;
   if (typeof message.thinking === 'string' && message.thinking) delta.thinking = message.thinking;
   const finishReason = frame?.done === true ? (frame.done_reason || 'stop') : null;
-  return { choices: [{ delta, ...(finishReason ? { finish_reason: finishReason } : {}) }] };
+  const count = (value) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined);
+  const usage = frame?.done === true && (count(frame.prompt_eval_count) !== undefined || count(frame.eval_count) !== undefined)
+    ? { prompt_tokens: count(frame.prompt_eval_count), completion_tokens: count(frame.eval_count) }
+    : null;
+  return {
+    choices: [{ delta, ...(finishReason ? { finish_reason: finishReason } : {}) }],
+    ...(usage ? { usage } : {}),
+  };
 }

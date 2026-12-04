@@ -16,6 +16,7 @@ import {
   normalizeUsage,
   normalizeRuntimeTiming,
   parseOllamaStreamFrame,
+  isTerminalStreamFrame,
   parseStreamFrame,
   resolvePartialOutput,
   streamOpenAiChat,
@@ -57,17 +58,17 @@ describe('toOllamaMessages', () => {
 describe('parseStreamFrame — deltas', () => {
   it('parses an OpenAI-style content delta', () => {
     const line = 'data: {"choices":[{"delta":{"content":"Hi"}}]}';
-    expect(parseStreamFrame(line)).toEqual({ content: 'Hi', reasoning: '', usage: null });
+    expect(parseStreamFrame(line)).toEqual({ content: 'Hi', reasoning: '', usage: null, finishReason: null, toolCalls: null });
   });
 
   it('parses a reasoning delta', () => {
     const line = 'data: {"choices":[{"delta":{"reasoning":"thinking"}}]}';
-    expect(parseStreamFrame(line)).toEqual({ content: '', reasoning: 'thinking', usage: null });
+    expect(parseStreamFrame(line)).toEqual({ content: '', reasoning: 'thinking', usage: null, finishReason: null, toolCalls: null });
   });
 
   it('normalizes llama.cpp reasoning_content deltas', () => {
     const line = 'data: {"choices":[{"delta":{"reasoning_content":"thinking"}}]}';
-    expect(parseStreamFrame(line)).toEqual({ content: '', reasoning: 'thinking', usage: null });
+    expect(parseStreamFrame(line)).toEqual({ content: '', reasoning: 'thinking', usage: null, finishReason: null, toolCalls: null });
   });
 
   it('skips non-data lines and the [DONE]/✅ sentinels', () => {
@@ -82,7 +83,7 @@ describe('parseStreamFrame — deltas', () => {
   });
 
   it('tolerates a frame with no delta', () => {
-    expect(parseStreamFrame('data: {"choices":[{}]}')).toEqual({ content: '', reasoning: '', usage: null });
+    expect(parseStreamFrame('data: {"choices":[{}]}')).toEqual({ content: '', reasoning: '', usage: null, finishReason: null, toolCalls: null });
   });
 
   it('preserves llama.cpp timing blocks from the terminal frame', () => {
@@ -302,13 +303,35 @@ describe('parseStreamFrame', () => {
   it('carries the usage block off the terminal frame (which has no choices)', () => {
     const line = 'data: {"choices":[],"usage":{"completion_tokens":42,"prompt_tokens":900}}';
     expect(parseStreamFrame(line)).toEqual({
-      content: '', reasoning: '', usage: { completion_tokens: 42, prompt_tokens: 900 },
+      content: '', reasoning: '', usage: { completion_tokens: 42, prompt_tokens: 900 }, finishReason: null, toolCalls: null,
     });
+  });
+
+  it('carries the finish reason and raw tool-call fragments', () => {
+    const toolCalls = [{ index: 0, id: 'call_1', function: { name: 'lookup', arguments: '{"q":' } }];
+    expect(parseStreamFrame(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: toolCalls } }] })}`))
+      .toMatchObject({ content: '', toolCalls, finishReason: null });
+    expect(parseStreamFrame('data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}'))
+      .toMatchObject({ finishReason: 'tool_calls', toolCalls: null });
+  });
+
+  it('accepts a data line without the optional space and recognizes both end sentinels', () => {
+    expect(parseStreamFrame('data:{"choices":[{"delta":{"content":"tight"}}]}')).toMatchObject({ content: 'tight' });
+    expect(isTerminalStreamFrame('data: [DONE]\r')).toBe(true);
+    expect(isTerminalStreamFrame('data:[DONE]')).toBe(true);
+    expect(isTerminalStreamFrame('data: ✅')).toBe(true);
+    expect(isTerminalStreamFrame('data: {"choices":[]}')).toBe(false);
+  });
+
+  it('reports a malformed frame to an onMalformed listener and still skips it', () => {
+    const onMalformed = vi.fn();
+    expect(parseStreamFrame('data: {not json\r', { onMalformed })).toBeNull();
+    expect(onMalformed).toHaveBeenCalledWith('{not json');
   });
 
   it('reports usage null on an ordinary delta frame', () => {
     const line = 'data: {"choices":[{"delta":{"content":"Hi"}}]}';
-    expect(parseStreamFrame(line)).toEqual({ content: 'Hi', reasoning: '', usage: null });
+    expect(parseStreamFrame(line)).toEqual({ content: 'Hi', reasoning: '', usage: null, finishReason: null, toolCalls: null });
   });
 });
 
