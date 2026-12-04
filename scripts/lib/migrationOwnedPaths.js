@@ -42,7 +42,7 @@ export const MIGRATION_OWNED_PATHS = new Set([
 /**
  * `data.reference/` files that describe the shipped tree rather than seed an install: `prompts/shipped-hashes.json` is read in place by the prompt reconciler.
  */
-export const REFERENCE_ONLY_PATHS = new Set([
+const REFERENCE_ONLY_PATHS = new Set([
   'prompts/shipped-hashes.json',
 ]);
 

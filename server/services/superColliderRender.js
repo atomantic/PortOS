@@ -329,7 +329,7 @@ export async function renderSuperColliderSource({
 }
 
 /** The public projection of a preview record (no source text: the client already holds it). */
-export function presentSuperColliderPreview(preview) {
+function presentSuperColliderPreview(preview) {
   const { source: _source, ...rest } = preview;
   return { ...rest, audioUrl: `/api/music/supercollider/renders/${encodeURIComponent(preview.jobId)}/audio` };
 }

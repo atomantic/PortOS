@@ -410,7 +410,7 @@ async function probeFlux2Venv(pipelineClass) {
 // newer pipeline landed report "already installed" while the per-model verdict
 // (which probes that model's own `pipelineClass`) said unavailable — the user
 // saw an Install button that answered "nothing to do".
-export const FLUX2_VERIFY_PIPELINE_CLASSES = Object.freeze(['Flux2KleinPipeline', 'QwenImage21Pipeline']);
+const FLUX2_VERIFY_PIPELINE_CLASSES = Object.freeze(['Flux2KleinPipeline', 'QwenImage21Pipeline']);
 
 // Whether re-running the installer would be a no-op: every class the verify
 // stage checks imports, plus the one the caller's selected model needs.

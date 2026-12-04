@@ -97,7 +97,7 @@ export function levenshtein(a, b) {
 // Default thresholds for `nameSimilaritySignals` — mirrored by the registry
 // check's configSchema defaults so the helper is usable standalone with sensible
 // behavior and the UI knobs map 1:1 onto these option keys.
-export const DEFAULT_SIGNAL_OPTS = Object.freeze({
+const DEFAULT_SIGNAL_OPTS = Object.freeze({
   minEditDistance: 1, // flag pairs within this Levenshtein distance (0 disables)
   flagSameLength: true,
   vowelSkeletonCollision: true,

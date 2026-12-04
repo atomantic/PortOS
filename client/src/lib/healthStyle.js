@@ -4,7 +4,7 @@
 
 import { AlertTriangle, CheckCircle, XCircle } from '../components/icons';
 
-export const DEFAULT_HEALTH_THRESHOLDS = {
+const DEFAULT_HEALTH_THRESHOLDS = {
   memoryWarn: 85,
   memoryCritical: 95,
   diskWarn: 90,

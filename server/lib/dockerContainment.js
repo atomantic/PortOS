@@ -59,7 +59,7 @@ export const DOCKER_CONTAINMENT_NODE_IMAGES = Object.freeze({
 export const DOCKER_CONTAINMENT_DEFAULT_NODE_MAJOR = 24;
 
 /** Registry hosts the install phase may always reach; settings and the repo's `.npmrc` add more. */
-export const DOCKER_CONTAINMENT_DEFAULT_EGRESS_HOSTS = Object.freeze(['registry.npmjs.org', 'registry.yarnpkg.com']);
+const DOCKER_CONTAINMENT_DEFAULT_EGRESS_HOSTS = Object.freeze(['registry.npmjs.org', 'registry.yarnpkg.com']);
 
 export const DOCKER_CONTAINMENT_DEFAULT_LIMITS = Object.freeze({
   cpus: 2,

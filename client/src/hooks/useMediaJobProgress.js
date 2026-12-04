@@ -11,7 +11,8 @@ import { usePreviousSync } from './usePrevious.js';
 import useMounted from './useMounted';
 
 // Event names are built as `${prefix}:<phase>` below; naming the audio set here
-// keeps them greppable for the socket event inventory's client-listener check.
+// keeps them greppable for the socket event inventory's client-listener check
+// (server/lib/socketEventInventory.js scans client source for literal names).
 export const MEDIA_JOB_EVENT_NAMES = {
   audio: ['audio-gen:started', 'audio-gen:progress', 'audio-gen:completed', 'audio-gen:failed'],
 };

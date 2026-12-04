@@ -3,7 +3,7 @@
 //
 // `buildGenerationPromptSeed` composes complete visual descriptions and tags for catalog image
 // generation.
-export const GENERATION_VISUAL_KEYS = [
+const GENERATION_VISUAL_KEYS = [
   'physicalDescription', 'visualNotes', 'visualIdentity',
   'silhouetteNotes', 'postureNotes', 'specialTraits',
   'description', 'summary',

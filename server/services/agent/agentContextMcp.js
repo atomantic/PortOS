@@ -23,7 +23,7 @@ import {
   readCosToolRecipeCatalog,
 } from '../cos/cosToolRegistry.js';
 
-export const AGENT_CONTEXT_EXCLUSIONS = Object.freeze([
+const AGENT_CONTEXT_EXCLUSIONS = Object.freeze([
   'Privacy Vault and encrypted privacy records',
   'credentials, secrets, tokens, and authentication material',
   'federation peers, network topology, and machine identity',

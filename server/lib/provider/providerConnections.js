@@ -40,18 +40,6 @@ import { isNonBlankStr } from '../textUtils.js';
  *     operation, not generic URL trimming.
  */
 
-/** Why a provider record cannot be mapped into the graph and stays a legacy route. */
-export const CONNECTION_ISOLATION_REASONS = Object.freeze([
-  'unknown-harness',
-  'unknown-endpoint',
-  'dynamic-config',
-  'external-harness-config',
-  'unparsable-harness-config',
-  'foreign-namespace-config',
-  'redacted-credential',
-  'sibling-configuration-mismatch',
-]);
-
 /** Wire protocols a connection transport can speak. */
 export const CONNECTION_PROTOCOLS = Object.freeze(['anthropic', 'openai', 'native']);
 

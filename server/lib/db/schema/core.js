@@ -30,7 +30,7 @@ export const memorySearchDdl = [
 ];
 
 // Local history also captures current-row replacements arriving through federation.
-export const memoryReviewDdl = [
+const memoryReviewDdl = [
     `ALTER TABLE memories ADD COLUMN IF NOT EXISTS last_review JSONB`,
     `ALTER TABLE memories ADD COLUMN IF NOT EXISTS review_origin JSONB`,
     `CREATE INDEX IF NOT EXISTS idx_memories_mind_reflection ON memories (source_agent_id, created_at, id) WHERE status = 'active' AND source_agent_id IS NOT NULL`,
@@ -99,7 +99,7 @@ END$$`,
 // Existing installs already have the trigger; replacing its function at boot
 // upgrades the memory clock without rebuilding tables or rewriting records.
 // The trigger itself is created once, by init-db.base.sql.
-export const memoryTimestampDdl = [
+const memoryTimestampDdl = [
     `CREATE OR REPLACE FUNCTION update_memory_timestamp()
 RETURNS TRIGGER AS $$
 DECLARE

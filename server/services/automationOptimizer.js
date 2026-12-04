@@ -349,10 +349,3 @@ export async function dismissOptimizerRun(runId) {
   return presentRun(await findRun(runId));
 }
 
-/** Runs for the UI, without internal patches. */
-export async function listOptimizerRuns() {
-  const store = await loadStore();
-  return store.runs.map(presentRun);
-}
-
-export const AUTOMATION_OPTIMIZER_CHANGED_EVENT = CHANGED_EVENT;

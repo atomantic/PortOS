@@ -16,7 +16,7 @@ import { peerFetch } from '../lib/peerHttpClient.js';
 import { peerBaseUrl } from '../lib/peerUrl.js';
 import { readResponseJson } from '../lib/readResponseJson.js';
 
-export const DEFAULT_FEDERATED_MEDIA_PEER_CONFIG = Object.freeze({
+const DEFAULT_FEDERATED_MEDIA_PEER_CONFIG = Object.freeze({
   enabled: false,
   audioModels: Object.freeze([]),
   imageModels: Object.freeze([]),

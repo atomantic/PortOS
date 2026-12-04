@@ -45,7 +45,7 @@ export const TEXT_ZONES = Object.freeze(['lower-left', 'upper-right', 'upper', '
 export const LYRIC_SIZE_SCALE = Object.freeze({ small: 0.8, large: 1.25 });
 
 export const DEFAULT_PALETTE = Object.freeze({ fill: '#f3ead7', ink: '#141217', accent: '#ff5a1f', strike: '#ff2a2a' });
-export const DEFAULT_FONTS = Object.freeze({ display: '"MV Archivo", "Arial Black", Impact, sans-serif', mono: '"MV Mono", Menlo, monospace' });
+const DEFAULT_FONTS = Object.freeze({ display: '"MV Archivo", "Arial Black", Impact, sans-serif', mono: '"MV Mono", Menlo, monospace' });
 
 // Section kinds (lyricMarkers.js) and delivery directions that pick a role.
 const HOOK_SECTIONS = new Set(['chorus', 'hook', 'refrain', 'post-chorus', 'drop']);

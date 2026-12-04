@@ -49,7 +49,7 @@ const LIST_LIMIT = 200;
 export const NOTIFICATION_VIEWS = Object.freeze(['needs-you', 'suspect', 'handled', 'all']);
 // GitHub's floor between notification polls when it sends no X-Poll-Interval.
 const MIN_POLL_SECONDS = 60;
-export const NOTIFICATION_ACTIONS = Object.freeze(['read', 'done', 'reopen', 'mute', 'unsubscribe', 'resubscribe']);
+const NOTIFICATION_ACTIONS = Object.freeze(['read', 'done', 'reopen', 'mute', 'unsubscribe', 'resubscribe']);
 
 // method + path suffix + fields for each operator action; the state it leaves
 // the stored row in. Thread ids are digits-only (validated at the route).

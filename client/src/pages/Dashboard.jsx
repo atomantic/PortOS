@@ -27,8 +27,6 @@ import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 
 const APP_EVENTS = ['apps:changed'];
 
-export const isAppsLoading = (appsReadSettled) => !appsReadSettled;
-
 // Optional dashboardState streams, fetched only when a visible widget `needs`
 // one. Health (the header status) and the Daily Driver read (it records the
 // first-visit-of-day signal, #2666) are always fetched; apps has its own error
