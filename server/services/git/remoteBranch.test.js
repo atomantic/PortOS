@@ -54,6 +54,22 @@ describe('deleteRemoteBranchAtHead', () => {
     expect(calls('push')[0][0]).toEqual(['push', '--no-follow-tags', `--force-with-lease=${ref}:${head}`, '--', 'origin', `:${ref}`]);
   });
 
+  it('passes Git configuration and environment to every branch cleanup command', async () => {
+    const config = ['core.abbrev=12', 'core.askPass='];
+    const env = { PORTOS_TEST_REMOTE_BRANCH: 'fixture', GIT_TERMINAL_PROMPT: '1' };
+    expect(await deleteRemoteBranchAtHead(sandbox.repo, branch, head, { env, config })).toBeNull();
+    expect(remoteRef()).toBe('');
+    const verbs = execGit.mock.calls.map(([args, cwd, options]) => {
+      expect(args.slice(0, 4)).toEqual(['-c', config[0], '-c', config[1]]);
+      expect(cwd).toBe(sandbox.repo);
+      expect(options.env).toMatchObject({ PORTOS_TEST_REMOTE_BRANCH: 'fixture', GIT_TERMINAL_PROMPT: '0' });
+      expect(options.env.PATH).toBe(process.env.PATH);
+      return args[4];
+    });
+    expect(verbs).toContain('ls-remote');
+    expect(verbs).toContain('push');
+  });
+
   it('keeps a branch that moved before the call, without pushing', async () => {
     const newer = await advanceRemote();
     execGit.mockClear();
