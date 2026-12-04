@@ -54,6 +54,27 @@ describe('storyboard readiness after verified lyric timing', () => {
   });
 });
 
+describe('the instrumental exception', () => {
+  // Uniquely catches the instrumental exception being refused because the song data holds lyric lines.
+  it('waives lyrics, timing and anchors even when the song data has unaligned lyrics, and the storyboard approves', () => {
+    const vocal = project({ words: [], draftShots: [{ sceneId: 's2', lyricCueIds: ['c1'], action: 'Film spills', staging: 'Wide', camera: 'Locked off', transition: 'Cut' }] });
+    const draft = { ...vocal.productionReview.draft, lyricsMode: 'instrumental', timingStatus: 'provisional', cast: 'The director',
+      environments: 'Edit room', visualLanguage: 'Analog grain', motionLanguage: 'Slow push-ins', guideArtifactId: 'g1' };
+    const ready = { ...vocal, devArtifacts: [{ id: 'g1', mimeType: 'image/png', file: 'guide.png', version: 1 }],
+      productionReview: { ...vocal.productionReview, alignmentBasis: null, draft } };
+    const art = approveProductionStage(ready, { stage: 'art', basis: productionReadiness(ready).basis.art });
+    const before = productionReadiness(art);
+    expect(before.alignment.status).toBe('instrumental');
+    expect(before.storyboard.problems).toEqual([]);
+    expect(before.storyboard.lyricAnchors).toEqual([]);
+    const approved = approveProductionStage(art, { stage: 'storyboard', basis: before.basis.storyboard });
+    expect(productionReadiness(approved).storyboard.approved).toBe(true);
+    // The same project as a vocal cut still needs its lyrics aligned and verified.
+    const asVocal = { ...art, productionReview: { ...art.productionReview, draft: { ...draft, lyricsMode: 'vocal' } } };
+    expect(productionReadiness(asVocal).storyboard.problems.some((p) => WORD_PROBLEM.test(p))).toBe(true);
+  });
+});
+
 describe('approving a Board storyboard of derived shots', () => {
   it('writes the derived rows into the draft and stays approved on that revision', () => {
     const planned = project();
