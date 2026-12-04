@@ -231,46 +231,6 @@ async function waitingReason(pr, requiredCheckOptions) {
 }
 
 /**
- * Does this PR match the author gate? Pure — exported for tests.
- *   'any'    → always
- *   'self'   → PR author === selfLogin
- *   'others' → PR author !== selfLogin (and author is known)
- */
-export function matchesAuthorFilter(pr, authorFilter, selfLogin) {
-  if (authorFilter === 'any') return true;
-  const author = pr.authorLogin;
-  if (authorFilter === 'self') return Boolean(author) && author === selfLogin;
-  if (authorFilter === 'others') return Boolean(author) && author !== selfLogin;
-  return true;
-}
-
-/**
- * Compute the new-PR set and the next high-water mark from a list of open PRs.
- * Pure — no I/O — so the dispatch decision is unit-testable without gh.
- *
- * @returns {{ firstRun: boolean, newPrs: object[], newLastSeen: number, candidateCount: number }}
- *   - firstRun: prevLastSeen was unset → baseline only, never dispatch.
- *   - newPrs: PRs above the mark that also pass the author gate.
- *   - newLastSeen: high-water mark to persist (max of prev mark and every open
- *     PR number we evaluated, so gated-out PRs don't get re-evaluated forever).
- *   - candidateCount: PRs above the mark before the author gate (for logging).
- */
-export function computePrCheck({ prs, prevLastSeen, authorFilter, selfLogin }) {
-  const maxOpen = prs.reduce((m, p) => Math.max(m, p.number), 0);
-
-  if (prevLastSeen === null || prevLastSeen === undefined) {
-    return { firstRun: true, newPrs: [], newLastSeen: maxOpen, candidateCount: 0 };
-  }
-
-  const candidates = prs.filter((p) => p.number > prevLastSeen);
-  const newPrs = candidates.filter((p) => matchesAuthorFilter(p, authorFilter, selfLogin));
-  // Advance past every open PR we've now evaluated — including gated-out ones —
-  // so a fixed author gate doesn't re-surface the same PRs each tick.
-  const newLastSeen = Math.max(prevLastSeen, maxOpen);
-  return { firstRun: false, newPrs, newLastSeen, candidateCount: candidates.length };
-}
-
-/**
  * Read the persisted watcher state off an app record (tolerant of absence).
  */
 export function readPrWatcherState(app) {

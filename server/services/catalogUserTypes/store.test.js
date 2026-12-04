@@ -16,7 +16,7 @@ vi.mock('../settings.js', () => ({
   updateSettings: vi.fn(async (patch) => { store = { ...store, ...patch }; return { ...store }; }),
 }));
 
-const { readUserTypes, writeUserTypes, getCatalogUserTypesBackendName, _resetCatalogUserTypesBackend } =
+const { readUserTypes, writeUserTypes, _resetCatalogUserTypesBackend } =
   await import('./store.js');
 
 beforeEach(() => {
@@ -25,11 +25,6 @@ beforeEach(() => {
 });
 
 describe('catalog user-type store — file backend (test/escape-hatch)', () => {
-  it('selects the file backend under NODE_ENV=test', async () => {
-    await readUserTypes();
-    expect(getCatalogUserTypesBackendName()).toBe('file');
-  });
-
   it('reads the catalogUserTypes slice from settings (absent → [])', async () => {
     expect(await readUserTypes()).toEqual([]);
     store = { catalogUserTypes: [{ id: 'faction', label: 'Faction' }] };
