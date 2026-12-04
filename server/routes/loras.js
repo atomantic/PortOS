@@ -22,7 +22,7 @@ import {
 import { Router } from '../lib/http/index.js';
 import { paginationQuerySchema, isPaginationRequested, paginateArray, parsePagination } from '../lib/queryValidation.js';
 import { asyncHandler } from '../lib/errorHandler.js';
-import { deepMerge, isPlainObject } from '../lib/objects.js';
+import { saveCredential } from '../services/credentialWriter.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
   deleteLora,
@@ -38,7 +38,7 @@ import { probeLoraEffect } from '../services/loraEffectProbe.js';
 import { getSuggestions, searchLorasInFamily } from '../services/civitaiSuggestions.js';
 import { getVideoSuggestions, searchVideoLoras } from '../services/videoLoraSuggestions.js';
 import { findLorasByCharacter } from '../services/characterLoraResolver.js';
-import { getSettings, updateSettingsWith } from '../services/settings.js';
+import { getSettings } from '../services/settings.js';
 import { openSseStream } from '../lib/sseDownload.js';
 
 const router = Router();
@@ -111,27 +111,17 @@ router.get('/auth/civitai', asyncHandler(async (_req, res) => {
   });
 }));
 
+// POST/DELETE below are legacy (#21638): the UI now writes
+// `PUT /api/settings/credentials/civitai`. Kept for one release by calling the same
+// server function; remove in the next release.
 router.post('/auth/civitai', asyncHandler(async (req, res) => {
   const { apiKey } = validateRequest(authPostSchema, req.body);
-  // Shared deepMerge so future civitai sub-fields don't get clobbered by
-  // updateSettings' shallow-merge contract (see lib/objects.js). Runs inside the
-  // settings write queue so a concurrent save can't clobber it with a stale base.
-  await updateSettingsWith((current) => deepMerge(current, { civitai: { apiKey: apiKey.trim() } }));
+  await saveCredential('civitai', apiKey.trim());
   res.json({ hasKey: true, source: 'settings' });
 }));
 
 router.delete('/auth/civitai', asyncHandler(async (_req, res) => {
-  await updateSettingsWith((current) => {
-    const next = { ...current };
-    // typeof === 'object' is true for arrays — guard explicitly so a
-    // legacy/malformed `civitai: ['x']` value doesn't get spread into
-    // `{ '0': 'x', apiKey: undefined }`.
-    if (isPlainObject(next.civitai)) {
-      const { apiKey: _omit, ...rest } = next.civitai;
-      next.civitai = rest;
-    }
-    return next;
-  });
+  await saveCredential('civitai', '');
   // The env var (if set) still wins after a delete — surface that so the
   // UI can explain "you cleared the saved key but CIVITAI_API_KEY is still
   // active in the shell environment."

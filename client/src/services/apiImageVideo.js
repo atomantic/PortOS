@@ -7,6 +7,7 @@
  */
 
 import { uploadBody, request, API_BASE, throwApiError } from './apiCore.js';
+import { saveCredential } from './apiSystem.js';
 import { fetchByIds, normalizeIds } from './apiBatch.js';
 import { openStreamResponse, readStreamFrames } from './streamResponse.js';
 import { filterHardwareCompatibleModels } from '../utils/systemCapabilities.js';
@@ -168,11 +169,12 @@ export const rerenderWithAnnotations = (filename, { strength, steps, prompt } = 
 // Silent — callers own their own error UI. `signal` lets a page cancel a stale
 // probe on unmount / model switch.
 export const getHfTokenStatus = ({ signal } = {}) => request('/image-gen/setup/hf-token-status', { silent: true, signal });
-export const saveHfToken = (token) => request('/image-gen/setup/hf-token', {
-  method: 'POST',
-  body: JSON.stringify({ token }),
-});
-export const clearHfToken = () => request('/image-gen/setup/hf-token', { method: 'DELETE' });
+// The Hugging Face token is written through the one credential setter
+// (PUT /api/settings/credentials/huggingface, #21638); `ok` / `hfTokenPresent` keep
+// the shape the callers read. `configured` stays true when an env / CLI token remains.
+const hfTokenResult = (row) => ({ ok: true, hfTokenPresent: !!row.configured, source: row.source });
+export const saveHfToken = (token, options) => saveCredential('huggingface', token, options).then(hfTokenResult);
+export const clearHfToken = (options) => saveCredential('huggingface', '', options).then(hfTokenResult);
 
 // FLUX.2 setup probe (weights/deps present for the selected model?). Silent so a
 // stale poll doesn't toast; `signal` cancels it on model switch / unmount.
@@ -792,12 +794,14 @@ export const searchVideoLoras = ({ family = 'all', query = '', author = '', curs
 // Civitai auth — read/save/clear the API key. The key never round-trips back
 // to the client; the GET only returns `{ hasKey, source }`.
 export const getCivitaiAuth = (options) => request('/loras/auth/civitai', options);
-export const setCivitaiAuth = (apiKey, options = {}) => request('/loras/auth/civitai', {
-  method: 'POST',
-  body: JSON.stringify({ apiKey }),
-  ...options,
+// Civitai writes go through the one credential setter (#21638); the row is mapped back
+// to the `{ hasKey, source }` shape `getCivitaiAuth` returns.
+const civitaiAuthResult = (row) => ({
+  hasKey: !!row.configured,
+  source: !row.configured ? 'none' : (row.source === 'settings' ? 'settings' : 'env'),
 });
-export const clearCivitaiAuth = (options = {}) => request('/loras/auth/civitai', { method: 'DELETE', ...options });
+export const setCivitaiAuth = (apiKey, options) => saveCredential('civitai', apiKey, options).then(civitaiAuthResult);
+export const clearCivitaiAuth = (options) => saveCredential('civitai', '', options).then(civitaiAuthResult);
 export const deleteLoraFull = (filename, options = {}) => request(`/loras/${encodeURIComponent(filename)}`, { method: 'DELETE', ...options });
 // Adapter-effect diagnostic (#4872) — measures whether a LoRA actually changes
 // anything before a long render commits to it. POST because it spawns the probe

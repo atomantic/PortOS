@@ -100,7 +100,7 @@ export default function CivitaiAuthModal({ pendingUrl, message, auth, onClose, o
         <a href="https://civitai.com/user/account" target="_blank" rel="noopener noreferrer" className="text-port-accent hover:underline">
           civitai.com/user/account
         </a>{' '}
-        → API Keys. PortOS stores it in <code className="bg-port-bg px-1 rounded">data/settings.json</code>.
+        → API Keys. PortOS stores it privately on this install.
       </p>
 
       <form onSubmit={handleSave} className="space-y-2">

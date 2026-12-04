@@ -36,6 +36,9 @@ vi.mock('../services/prWatcher.js', () => ({ clearPendingMergeAssessmentHolds })
 // In-memory settings store backing the mocked service.
 let store = {};
 
+const telegramInit = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('../services/telegram.js', () => ({ init: telegramInit }));
+
 vi.mock('../services/userActions.js', () => ({ recordUserAction: vi.fn(async () => ({ id: 'evt' })) }));
 
 vi.mock('../services/settings.js', async () => {
@@ -1548,6 +1551,49 @@ it.each([
     expect(JSON.stringify(store)).not.toContain('abc');
   }
   expect((await request(app).put(`/api/settings/credentials/${id}`).send({ value: goodKey })).status).toBe(200);
+});
+
+describe('PUT /api/settings/credentials/:id per-credential rules (#21638)', () => {
+  beforeEach(() => { store = {}; telegramInit.mockClear(); });
+
+  it('refuses a Hugging Face token without the hf_ format, accepts one, and still clears with an empty value', async () => {
+    const app = buildApp();
+    const bad = await request(app).put('/api/settings/credentials/huggingface').send({ value: 'example-not-hf' });
+    expect(bad.status).toBe(400);
+    expect(JSON.stringify(bad.body)).toContain('Token must look like `hf_…`');
+    expect(JSON.stringify(bad.body)).not.toContain('example-not-hf');
+    expect(store.imageGen?.hfToken).toBeUndefined();
+    expect((await request(app).put('/api/settings/credentials/huggingface').send({ value: 'hf_exampleToken123' })).status).toBe(200);
+    expect(store.imageGen.hfToken).toBe('hf_exampleToken123');
+    expect((await request(app).put('/api/settings/credentials/huggingface').send({ value: '' })).status).toBe(200);
+    expect(store.imageGen.hfToken).toBe('');
+  });
+
+  it('applies the Civitai length rule', async () => {
+    const res = await request(buildApp()).put('/api/settings/credentials/civitai').send({ value: 'x'.repeat(257) });
+    expect(res.status).toBe(400);
+    expect(store.civitai?.apiKey).toBeUndefined();
+  });
+
+  it('starts the Telegram bot on save and stops it on clear without a restart', async () => {
+    const app = buildApp();
+    expect((await request(app).put('/api/settings/credentials/telegram').send({ value: '123:example-token' })).status).toBe(200);
+    expect(store.secrets.telegram.token).toBe('123:example-token');
+    expect(telegramInit).toHaveBeenCalledExactlyOnceWith(false);
+    telegramInit.mockClear();
+    expect((await request(app).put('/api/settings/credentials/telegram').send({ value: '' })).status).toBe(200);
+    expect(store.secrets.telegram.token).toBe('');
+    expect(telegramInit).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it('refuses a Telegram token while the MCP bridge is active', async () => {
+    store = { telegram: { method: 'mcp-bridge' } };
+    const res = await request(buildApp()).put('/api/settings/credentials/telegram').send({ value: '123:example-token' });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe('TELEGRAM_METHOD_MISMATCH');
+    expect(store.secrets?.telegram?.token).toBeUndefined();
+    expect(telegramInit).not.toHaveBeenCalled();
+  });
 });
 
 it('still accepts a Google service account JSON credential, whitespace and all', async () => {

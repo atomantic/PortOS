@@ -13,7 +13,6 @@ vi.mock('../../services/apiSystem.js', () => ({
   updateTool: vi.fn(),
   getToolsList: vi.fn(),
   getCredentialInventory: vi.fn(),
-  saveCredential: vi.fn(),
 }));
 vi.mock('../../services/apiImageVideo.js', () => ({
   getVideoGenModelContext: vi.fn(),
@@ -121,6 +120,24 @@ beforeEach(() => {
 });
 
 describe('ImageGenTab grouped tabs', () => {
+  // #21638: Settings > Credentials is the one editor for the hosted keys.
+  it('shows status and a Credentials link for the hosted keys, with no key input', async () => {
+    getCredentialInventory.mockResolvedValue({
+      headline: '', credentials: [
+        { id: 'fal', label: 'fal.ai', configured: true, source: 'settings', editable: true },
+        { id: 'runway', label: 'Runway', configured: false, source: 'none', editable: true },
+      ],
+    });
+    await renderTab(['/media/image?mediaTab=defaults']);
+    expect(await screen.findByText(/Key configured \(stored privately on this install\)/)).toBeTruthy();
+    expect(screen.getByText(/No Runway key configured/)).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: /Settings → Credentials/ }).length).toBe(5);
+    for (const id of ['fal', 'reactor', 'runway', 'higgsfield', 'google-cloud']) {
+      expect(document.getElementById(`${id}-api-key`)).toBeNull();
+    }
+    expect(document.querySelector('input[type="password"]')).toBeNull();
+  });
+
   it.each(['settings', 'tools'])('shows a retryable %s load failure before offering editable defaults', async (failedRead) => {
     const read = failedRead === 'settings' ? getSettings : getToolsList;
     read.mockRejectedValueOnce(new Error('offline'));
@@ -867,13 +884,12 @@ describe('ImageGenTab — fal.ai section', () => {
     expect(screen.getByLabelText(/Default model/i).value).toBe(LIVE_FAL_MODEL.id);
   });
 
-  it('points at the shared fal.ai key when none is configured', async () => {
+  it('points at Settings > Credentials for the shared fal.ai key when none is configured', async () => {
     await renderTab();
     fireEvent.click(screen.getByRole('tab', { name: /fal\.ai/i }));
-    expect(await screen.findByText(/No fal\.ai API key — set it under the Defaults tab/i)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Open Defaults/i }));
-    expect(screen.getByRole('tab', { name: /Defaults/i }).getAttribute('aria-selected')).toBe('true');
-    expect(document.getElementById('fal-api-key')).toBeTruthy();
+    expect(await screen.findByText(/No fal\.ai API key — add it in Settings/i)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open Credentials' }).getAttribute('href')).toBe('/settings/credentials');
+    expect(document.getElementById('fal-api-key')).toBeNull();
   });
 
   it('saves the enable toggle and a catalog model under imageGen.fal, and adds a backend tile', async () => {
