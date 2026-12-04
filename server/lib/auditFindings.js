@@ -41,9 +41,24 @@ export function parseAuditFindings(summary) {
   return auditFindingsSchema.safeParse(safeJSONParse(lines[0].slice(PREFIX.length), null)).data || null;
 }
 
+const CHECKPOINT_PREFIX = '.agent-audit-findings-';
+const CHECKPOINT_SUFFIX = '.json';
+const AGENT_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
+
 export function auditFindingsCheckpointPath(workspacePath, agentId) {
-  return workspacePath && /^[a-zA-Z0-9_-]+$/.test(agentId || '')
-    ? join(workspacePath, `.agent-audit-findings-${agentId}.json`) : null;
+  return workspacePath && AGENT_ID_PATTERN.test(agentId || '')
+    ? join(workspacePath, `${CHECKPOINT_PREFIX}${agentId}${CHECKPOINT_SUFFIX}`) : null;
+}
+
+/**
+ * The agent id encoded in an audit-findings checkpoint filename: the inverse of
+ * `auditFindingsCheckpointPath`, returning `null` when the name is not a valid checkpoint.
+ */
+export function auditFindingsCheckpointAgentId(name) {
+  if (typeof name !== 'string') return null;
+  if (!name.startsWith(CHECKPOINT_PREFIX) || !name.endsWith(CHECKPOINT_SUFFIX)) return null;
+  const agentId = name.slice(CHECKPOINT_PREFIX.length, -CHECKPOINT_SUFFIX.length);
+  return AGENT_ID_PATTERN.test(agentId) ? agentId : null;
 }
 
 export function auditFindingsInstructions(agentId) {

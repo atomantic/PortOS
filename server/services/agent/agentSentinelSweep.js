@@ -1,5 +1,5 @@
 /**
- * Stale `.agent-done-*` sentinel sweep.
+ * Stale `.agent-done-*` sentinel and `.agent-audit-findings-*.json` checkpoint sweep.
  *
  * A run that reaches an outcome deletes its own sentinel through
  * `removeCompletionSentinel` (agentCompletionCleanup.js), including the recovery
@@ -24,6 +24,7 @@ import { readdir, stat } from 'fs/promises';
 import { join } from 'path';
 
 import { doneSentinelAgentId } from '../../lib/agent/agentSentinel.js';
+import { auditFindingsCheckpointAgentId } from '../../lib/auditFindings.js';
 import { execGit } from '../../lib/execGit.js';
 import { HOUR, rmGuarded } from '../../lib/fileUtils.js';
 
@@ -49,7 +50,7 @@ export async function sweepStaleDoneSentinels(dirs, protectedAgentIds) {
     if (!entries) continue;
 
     for (const entry of entries) {
-      const agentId = doneSentinelAgentId(entry);
+      const agentId = doneSentinelAgentId(entry) ?? auditFindingsCheckpointAgentId(entry);
       if (agentId === null) continue;
       if (agentId && protectedAgentIds.has(agentId)) continue;
 

@@ -1002,3 +1002,37 @@ describe('completion sentinel removal never targets the unscoped sentinel', () =
     await rm(workspace, { recursive: true, force: true });
   });
 });
+
+describe('audit findings checkpoint cleanup', () => {
+  it('deletes both .agent-done-<id> and .agent-audit-findings-<id>.json when audit is complete', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'completion-audit-done-'));
+    await writeFile(join(workspace, '.agent-done-agent-audit-1'), '{"summary":"done"}');
+    await writeFile(join(workspace, '.agent-audit-findings-agent-audit-1.json'), '{"version":1,"findings":[]}');
+
+    await removeCompletionSentinel({
+      agentId: 'agent-audit-1',
+      task: { metadata: { auditDispositionVersion: '1' } },
+      agentState: { metadata: { workspacePath: workspace, auditFindings: { status: 'complete' } } },
+    });
+
+    await expect(readFile(join(workspace, '.agent-done-agent-audit-1'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readFile(join(workspace, '.agent-audit-findings-agent-audit-1.json'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await rm(workspace, { recursive: true, force: true });
+  });
+
+  it('retains both .agent-done-<id> and .agent-audit-findings-<id>.json while audit evidence is pending', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'completion-audit-pending-'));
+    await writeFile(join(workspace, '.agent-done-agent-audit-2'), '{"summary":"incomplete"}');
+    await writeFile(join(workspace, '.agent-audit-findings-agent-audit-2.json'), '{"version":1,"findings":[]}');
+
+    await removeCompletionSentinel({
+      agentId: 'agent-audit-2',
+      task: { metadata: { auditDispositionVersion: '1' } },
+      agentState: { metadata: { workspacePath: workspace, auditFindings: { status: 'incomplete' } } },
+    });
+
+    expect(await readFile(join(workspace, '.agent-done-agent-audit-2'), 'utf8')).toContain('incomplete');
+    expect(await readFile(join(workspace, '.agent-audit-findings-agent-audit-2.json'), 'utf8')).toContain('"findings":[]');
+    await rm(workspace, { recursive: true, force: true });
+  });
+});
