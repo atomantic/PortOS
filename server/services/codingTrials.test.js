@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CODING_TRIALS_FIXTURES } from './codingTrialFixtures.js';
-import { scoreCodingTrialFixture } from './codingTrials.js';
+import { codingTrialSchedule, scoreCodingTrialFixture } from './codingTrials.js';
 
 const fixture = CODING_TRIALS_FIXTURES[0];
 let root;
@@ -74,5 +74,15 @@ describe('patch-scored coding trials', () => {
     const verify = vi.fn();
     await expect(score(edit, verify, async () => false)).rejects.toMatchObject({ code: 'CONTAINMENT_UNAVAILABLE' });
     expect(verify).not.toHaveBeenCalled();
+  });
+});
+
+describe('repeated coding trial passes', () => {
+  it('runs every fixture once per pass, pass by pass', () => {
+    const schedule = codingTrialSchedule(CODING_TRIALS_FIXTURES, 3);
+    expect(schedule).toHaveLength(CODING_TRIALS_FIXTURES.length * 3);
+    expect(schedule.map(({ fixture, pass }) => `${pass}:${fixture.id}`).slice(0, CODING_TRIALS_FIXTURES.length + 1))
+      .toEqual([...CODING_TRIALS_FIXTURES.map((f) => `1:${f.id}`), `2:${CODING_TRIALS_FIXTURES[0].id}`]);
+    expect(codingTrialSchedule(CODING_TRIALS_FIXTURES, 1).every(({ pass }) => pass === 1)).toBe(true);
   });
 });

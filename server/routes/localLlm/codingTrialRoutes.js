@@ -15,10 +15,10 @@ router.get('/coding-trials', asyncHandler(async (_req, res) => {
 }));
 
 router.post('/coding-trials', asyncHandler(async (req, res) => {
-  const { presets } = validateRequest(codingTrialStartSchema, req.body);
+  const { presets, passes } = validateRequest(codingTrialStartSchema, req.body);
   const { startCodingTrials } = await service();
   const io = req.app.get('io');
-  const run = await startCodingTrials(presets, (snapshot) => emitToOperatorsOn(io, 'localLlm:coding-trials:changed', snapshot));
+  const run = await startCodingTrials(presets, (snapshot) => emitToOperatorsOn(io, 'localLlm:coding-trials:changed', snapshot), { passes });
   res.status(202).json(run);
 }));
 
