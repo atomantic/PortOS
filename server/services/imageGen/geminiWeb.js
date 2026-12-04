@@ -19,8 +19,9 @@ import {
   geminiWebImagePromptText,
 } from '../../lib/geminiWebImage.js';
 import { carriedPromptAdditions, promptAddition, sentPromptRecord } from '../../lib/modelInput.js';
-import { formatRetryWait, isTransientProviderError, runWithTransientRetry, TRANSIENT_RETRY_DELAYS_MS } from '../../lib/provider/providerTransientRetry.js';
+import { formatRetryWait, runWithTransientRetry, TRANSIENT_RETRY_DELAYS_MS } from '../../lib/provider/providerTransientRetry.js';
 import { broadcastSse } from '../../lib/sseUtils.js';
+import { busyExhaustedMessage, isGeminiBusyRefusal } from '../geminiWebSession.js';
 import { imageGenEvents } from '../imageGenEvents.js';
 import { cloudPromptRequired } from './cloudProviderConfig.js';
 import {
@@ -49,15 +50,6 @@ const PHASE_STATUS = Object.freeze({
   wait: { progress: 0.55, message: 'Gemini is rendering image…' },
   fetch: { progress: 0.92, message: 'Downloading image from Gemini…' },
 });
-
-const isBusyRefusal = (err) => err?.code === 'GEMINI_WEB_REFUSED' && isTransientProviderError(err);
-
-function busyExhaustedMessage(err) {
-  const retries = err?.transientRetriesExhausted;
-  if (!retries || !isBusyRefusal(err)) return err?.message || String(err);
-  const minutes = Math.round(TRANSIENT_RETRY_DELAYS_MS.slice(0, retries).reduce((sum, ms) => sum + ms, 0) / 60_000);
-  return `${err.message} (still busy after ${retries} retries over ${minutes} min; tap Retry to try again)`;
-}
 
 /** Non-invasive probe: confirms the PortOS Browser supervisor is healthy. Never renders. */
 export async function checkConnection() {
@@ -171,7 +163,7 @@ async function runGeminiWebImage({
       },
     }), {
       signal,
-      isTransient: isBusyRefusal,
+      isTransient: isGeminiBusyRefusal,
       onRetryWait: (wait) => {
         const message = `Gemini is busy. Trying again in ${formatRetryWait(wait.remainingMs)} (retry ${wait.retry} of ${wait.retries})…`;
         if (wait.remainingMs === TRANSIENT_RETRY_DELAYS_MS[wait.retry - 1]) {

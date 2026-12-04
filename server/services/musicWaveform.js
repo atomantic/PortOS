@@ -43,6 +43,7 @@ import {
 import { spectrogramPixels } from '../lib/spectrogramImage.js';
 import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';
 import * as tracks from './tracks/index.js';
+import { requireTrack } from './tracks/requireTrack.js';
 import { publishMusicTake } from './musicTakePublication.js';
 
 const WAVEFORM_ENGINE = 'waveform';
@@ -328,12 +329,6 @@ export async function drawWaveSketch({
   console.log(`🎨 Painted canvas via ${provider.id}/${ranModel || 'default'} (${stats.strokes} strokes, ${stats.keyframes} keyframes, ${sketch.durationSec}s, ${passages.length} passages, ${reviewed} reviewed)`);
   return { sketch, llm: { provider: lastRun?.provider?.id || provider.id, model: ranModel }, passages: passages.length, reviewed };
 }
-
-const requireTrack = async (trackId) => {
-  const track = await tracks.getTrack(trackId);
-  if (!track) throw new ServerError('Track not found', { status: 404, code: 'NOT_FOUND' });
-  return track;
-};
 
 /**
  * Paint (or, with `revise`, repaint the track's stored painting) and persist

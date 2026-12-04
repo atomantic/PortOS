@@ -15,13 +15,14 @@
  * size and samples match one of the model's earlier builds is copied from it.
  */
 import { randomUUID } from 'node:crypto';
-import { copyFile, lstat, mkdir, readFile, rename, rm } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { atomicWrite } from '../../lib/fileCore.js';
 import { assertInsideWithoutSymlinks } from '../blenderWorkspace/containment.js';
 import { runBlenderModelDriver } from './driver.js';
 import { BLENDER_MODEL_BAKE_IMAGES, BLENDER_MODEL_BAKE_UV_OVERLAP_MAX } from './bakePlan.js';
 import { cancelJob, ownerOf, registry } from './jobs.js';
+import { readJson } from './shared.js';
 import { blenderModelBuildDir, blenderModelWorkspaceDir } from './workspace.js';
 
 const IMAGE_NAMES = Object.keys(BLENDER_MODEL_BAKE_IMAGES);
@@ -31,12 +32,6 @@ const BAKE_DEVICE = process.env.PORTOS_BLENDER_BAKE_DEVICE === 'cpu' ? 'cpu' : '
 
 export const blenderModelBakeDir = (id, buildId) => join(blenderModelBuildDir(id, buildId), 'bake');
 const setDir = (id, buildId, setId) => join(blenderModelBakeDir(id, buildId), setId);
-
-const readJson = async (path) => {
-  const text = await readFile(path, 'utf8').catch(() => null);
-  if (text === null) return null;
-  try { return JSON.parse(text); } catch { return null; }
-};
 
 /** The three images of a set folder with their size on disk (null: missing) and brightest byte (from bake.json). */
 async function inspectImages(dir, manifest) {

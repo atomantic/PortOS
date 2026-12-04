@@ -16,6 +16,18 @@ const ALLOWED_TABLES = new Set(['threejs_models', 'image_to_3d_models']);
 
 export const rowToModel = (row) => row?.data ?? null;
 
+const MAX_RUNS = 30;
+
+/** A record keeps its newest runs only. */
+export const trimRuns = (runs) => runs.slice(-MAX_RUNS);
+
+/** `runs` with the run for `operationId` patched, trimmed to the newest `MAX_RUNS`. */
+export function updateRun(runs, operationId, patch) {
+  return trimRuns((Array.isArray(runs) ? runs : []).map((run) => (
+    run.operationId === operationId ? { ...run, ...patch } : run
+  )));
+}
+
 export function createJsonRowStore({ table, label, changedEvent, emitter = modelLifecycleEvents }) {
   if (!ALLOWED_TABLES.has(table)) throw new Error(`Unknown model table: ${table}`);
 

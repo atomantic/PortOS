@@ -20,13 +20,12 @@ import { GENERAL_FAMILY_ID } from '../../lib/threejsModelFamilies.js';
 import { resolveCliEffort } from '../../lib/provider/providerModels.js';
 import { getProviderById } from '../provider/providers.js';
 import { buildThreejsGenerationPrompt } from './prompt.js';
+import { trimRuns, updateRun } from '../modelStore.js';
 import * as store from './db.js';
 
-const MAX_RUNS = 30;
 const SUPPORTED_PROVIDER_TYPES = new Set(['api', 'cli', 'tui']);
 const activeOperations = new Set();
 
-const trimRuns = (runs) => runs.slice(-MAX_RUNS);
 const cleanError = (error) => String(error?.message || error || 'Generation failed').slice(0, 2_000);
 
 async function resolveProvider(providerId) {
@@ -41,12 +40,6 @@ async function resolveProvider(providerId) {
     });
   }
   return provider;
-}
-
-function updateRun(runs, operationId, patch) {
-  return trimRuns((Array.isArray(runs) ? runs : []).map((run) => (
-    run.operationId === operationId ? { ...run, ...patch } : run
-  )));
 }
 
 async function failGeneration(id, operationId, error) {

@@ -51,6 +51,7 @@ import { trimTo } from '../../lib/textUtils.js';
 import { moodBoardItemCaption } from '../../lib/moodBoardStyleContext.js';
 import { CAST_SETS_DEFINITION_LIMITS, normalizeDefinitions } from './castAndSetsDefinitions.js';
 import { CAST_SETS_LIMITS, HEIGHT, SHORT, TEXT } from './castAndSetsDirectionLimits.js';
+import { fmtTime } from './castAndSetsTime.js';
 
 export { CAST_SETS_IMAGE_ROLES, CAST_SETS_LIMITS } from './castAndSetsDirectionLimits.js';
 export { mergeCastAndSetsDirection } from './castAndSetsDirectionMerge.js';
@@ -102,11 +103,6 @@ export function castAndSetsMedium(project) {
 export const castAndSetsAllowsImages = (project) => musicVideoGenerationAllowance(project).image;
 
 // ---- context ---------------------------------------------------------------
-
-const fmtTime = (sec) => {
-  const s = Math.max(0, Number(sec) || 0);
-  return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-};
 
 /** The lyric sheet as the model should read it: section headers and delivery directions inline. */
 export function lyricSheetText(project) {

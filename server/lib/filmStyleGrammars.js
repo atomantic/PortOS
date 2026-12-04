@@ -17,20 +17,13 @@
  * Pure leaf: data + renderer, no I/O. The record contract lives in
  * `filmStyleGrammarValidation.js`.
  */
+import { deepFreeze } from './deepFreeze.js';
 import { ServerError } from './errorHandler.js';
 import { trimTo } from './textUtils.js';
 import { FILM_STYLE_PARTS, filmStyleIdSchema, filmStylePartsSchema } from './filmStyleGrammarValidation.js';
 
 /** Upper bound for one rendered grammar prompt section, in characters. */
 export const FILM_STYLE_PROMPT_MAX_CHARS = 2500;
-
-const deepFreeze = (value) => {
-  if (value && typeof value === 'object') {
-    Object.values(value).forEach(deepFreeze);
-    Object.freeze(value);
-  }
-  return value;
-};
 
 export const FILM_STYLE_GRAMMARS = deepFreeze([
   {

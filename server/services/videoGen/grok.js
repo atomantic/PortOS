@@ -21,7 +21,7 @@
  * disabled/missing-binary up front; this module assumes it's enabled.
  */
 
-import { createMediaJobPreparation } from '../../lib/mediaJobPreparation.js';
+import { createCancelRegistry, createMediaJobPreparation } from '../../lib/mediaJobPreparation.js';
 import { storyboardGuidanceMeta } from './storyboardGuidance.js';
 import { spawn } from '../../lib/childProcess.js';
 import { mkdir, open, stat } from 'fs/promises';
@@ -95,26 +95,16 @@ const sigtermWithEscalation = (id, proc) => {
 
 const preparations = createMediaJobPreparation();
 
-export const cancel = (jobId) => {
-  if (!jobId) {
-    throw new Error("videoGen/grok.cancel requires a jobId — use cancelAll() to terminate every in-flight render");
-  }
-  const pending = preparations.cancel(jobId);
-  if (pending) return pending;
-  const proc = activeProcs.get(jobId);
-  if (!proc) return false;
-  const job = jobs.get(jobId);
-  if (job) job.canceled = true;
-  sigtermWithEscalation(jobId, proc);
-  return true;
-};
-
-export const cancelAll = () => {
-  const ids = [...preparations.ids(), ...activeProcs.keys()];
-  if (ids.length === 0) return false;
-  for (const id of ids) cancel(id);
-  return true;
-};
+export const { cancel, cancelAll } = createCancelRegistry({
+  name: 'videoGen/grok',
+  preparations,
+  activeRequests: activeProcs,
+  stop: (proc, jobId) => {
+    const job = jobs.get(jobId);
+    if (job) job.canceled = true;
+    sigtermWithEscalation(jobId, proc);
+  },
+});
 
 // MP4/QuickTime signature: a top-level `ftyp` box at byte offset 4. Grok is
 // directed to save MP4; anything else (webm, text error, truncated file) is

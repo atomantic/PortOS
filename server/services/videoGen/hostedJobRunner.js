@@ -19,7 +19,7 @@ import { CLOUD_RENDER_PHASE, discardUnpublishedVideo, emitCloudRenderStatus, fin
 import { mutateVideoHistory } from './history.js';
 
 // Only the queue's own staged copies are removed; a gallery pick is never touched.
-const isStagedUpload = (path) => {
+export const isStagedUpload = (path) => {
   const rel = relative(PATHS.uploads, resolve(path));
   return !!rel && !rel.startsWith('..') && !isAbsolute(rel);
 };

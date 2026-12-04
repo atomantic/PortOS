@@ -13,20 +13,11 @@
 import { randomUUID } from 'node:crypto';
 import { blenderRefusal } from '../blenderWorkspace/containment.js';
 import { newestCompleteBuild, readBuildReport } from './review.js';
+import { notFound, requireModel } from './shared.js';
 import * as store from './store.js';
-import { assertBlenderModelId } from './workspace.js';
 
 const MAX_CAMERAS = 32;
 const MAX_DIFFERENCES = 200;
-
-const notFound = (message) => blenderRefusal(message, 'NOT_FOUND', 404);
-
-async function requireModel(id) {
-  assertBlenderModelId(id);
-  const model = await store.getModel(id);
-  if (!model) throw notFound('Blender model not found');
-  return model;
-}
 
 function requireReference(model, referenceId) {
   // The overall sheet's slot exists on every model, stored or not.

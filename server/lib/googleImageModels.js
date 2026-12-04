@@ -101,7 +101,7 @@ export function googleImagePriceLabel(family) {
 const refuse = (message) => Object.assign(new Error(message), { status: 400, code: 'GOOGLE_IMAGE_INPUT_INVALID' });
 
 /** The prompt text the model receives: the user's words plus a folded "Avoid:" clause. */
-function googleImagePromptText(prompt = '', negativePrompt = '') {
+export function googleImagePromptText(prompt = '', negativePrompt = '') {
   const negative = typeof negativePrompt === 'string' ? negativePrompt.trim() : '';
   const base = String(prompt ?? '').trim();
   return negative ? `${base}\nAvoid: ${negative}` : base;
