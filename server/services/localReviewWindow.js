@@ -3,13 +3,14 @@
  * transport can count its prompt against it before sending.
  *
  * Runs inside the claim bridge without server bootstrap: managers load lazily, every probe
- * is bounded, and a manager that cannot load or answer leaves the window unknown. An
+ * shares one bounded deadline, and a manager that cannot load or answer leaves the window unknown. An
  * unknown window is never a refusal (the same rule as `completionContextRefusal`).
  */
 
 import { isSameOllamaDaemon, managedOllamaContextLength } from '../lib/ollamaContext.js'
 import { ollamaBaseFromProvider, withModelNumCtx } from '../lib/aiToolkit/internal/ollamaBacked.js'
 import { withAbortTimeout, awaitWithAbort } from '../lib/abortTimeout.js'
+import { estimateTokens } from '../lib/contextBudget.js'
 
 // A review reply is one bounded JSON verdict (`MAX_REVIEW_RESPONSE_LENGTH`, ~5K
 // tokens) plus any thinking. A prompt-sized Ollama window leaves this much room.
@@ -24,10 +25,59 @@ const positive = (value) => {
 }
 const stripV1 = (url) => String(url || '').replace(/\/+$/, '').replace(/\/v\d+$/i, '')
 
-/** Run one probe within `timeoutMs`; a failure (a missing manager export included) or timeout answers `null`. */
-function bounded(timeoutMs, probe) {
-  return withAbortTimeout(timeoutMs, signal => awaitWithAbort(Promise.resolve().then(() => probe(signal)), signal))
+// Chat-template framing per message (role markers, separators) and a conservative
+// allowance per attached image: the shared estimator counts text only.
+const MESSAGE_FRAMING_TOKENS = 16
+const IMAGE_TOKEN_ALLOWANCE = 2048
+
+/**
+ * A conservative prompt-token count for chat `messages`: the shared text estimator
+ * plus per-message framing and a fixed allowance per image part.
+ */
+export function estimateReviewPromptTokens(messages) {
+  let tokens = 0
+  for (const message of messages || []) {
+    const parts = Array.isArray(message?.content) ? message.content : [{ type: 'text', text: message?.content }]
+    const text = parts.filter(part => part?.type === 'text').map(part => part.text ?? '').join('\n')
+    tokens += estimateTokens(text) + MESSAGE_FRAMING_TOKENS
+      + parts.filter(part => part?.type === 'image_url').length * IMAGE_TOKEN_ALLOWANCE
+  }
+  return tokens
+}
+
+/**
+ * Run one probe within what is left of `deadline`; a failure (a missing manager export included)
+ * or timeout answers `null`.
+ */
+function bounded(deadline, probe) {
+  const remainingMs = deadline - Date.now()
+  if (remainingMs <= 0) return Promise.resolve(null)
+  return withAbortTimeout(remainingMs, signal => awaitWithAbort(Promise.resolve().then(() => probe(signal, remainingMs)), signal))
     .catch(() => null)
+}
+
+/**
+ * `beginOllamaRun` within `deadline`. Its registration has no abort, so one that
+ * completes after the deadline is released at once instead of being leaked.
+ */
+function beginOllamaRunBy(deadline, provider, model) {
+  return new Promise((resolve) => {
+    let settled = false
+    const timer = setTimeout(() => { settled = true; resolve(null) }, Math.max(0, deadline - Date.now()))
+    import('./ollamaRunWindow.js')
+      .then(({ beginOllamaRun }) => beginOllamaRun(provider, model))
+      .then((run) => {
+        if (settled) return run.release()
+        settled = true
+        clearTimeout(timer)
+        resolve(run)
+      }, () => {
+        if (settled) return run.release()
+        settled = true
+        clearTimeout(timer)
+        resolve(null)
+      })
+  })
 }
 
 /**
@@ -40,48 +90,46 @@ function bounded(timeoutMs, probe) {
  * 3. Otherwise a window sized to this prompt plus the reply reserve, capped at the model's
  *    trained length. Sending no `num_ctx` would load the daemon default and drop the prompt's start.
  */
-async function resolveOllamaWindow({ baseUrl, model, promptTokens, timeoutMs, loadOllamaProvider }) {
+async function resolveOllamaWindow({ baseUrl, model, promptTokens, deadline, loadOllamaProvider }) {
   const manager = await import('./ollamaManager.js').catch(() => null)
-  const managed = Boolean(manager) && isSameOllamaDaemon(baseUrl, await bounded(timeoutMs, () => manager.getBaseUrl()))
+  const managed = Boolean(manager) && isSameOllamaDaemon(baseUrl, await bounded(deadline, () => manager.getBaseUrl()))
   // The `ollama` provider record carries the hub's `numCtx` / `modelNumCtx`, which
   // describe the daemon at its own endpoint only.
-  const record = loadOllamaProvider ? await bounded(timeoutMs, () => loadOllamaProvider()) : null
+  const record = loadOllamaProvider ? await bounded(deadline, () => loadOllamaProvider()) : null
   const sameDaemon = record && isSameOllamaDaemon(ollamaBaseFromProvider(record), baseUrl)
   let provider = { ...(sameDaemon ? record : {}), id: 'ollama', endpoint: `${baseUrl}/v1` }
   let release = noop
   if (managed) {
-    const run = await import('./ollamaRunWindow.js')
-      .then(({ beginOllamaRun }) => beginOllamaRun(provider, model))
-      .catch(() => null)
+    const run = await beginOllamaRunBy(deadline, provider, model)
     if (run) ({ provider, release } = run)
   }
   // Every probe below is bounded and answers `null` on failure, so `release` is always handed back.
-  const trained = managed ? positive(await bounded(timeoutMs, signal => manager.getModelContextLength(model, { signal, timeout: timeoutMs }))) : null
+  const trained = managed ? positive(await bounded(deadline, (signal, timeout) => manager.getModelContextLength(model, { signal, timeout }))) : null
   const cap = (n) => (trained ? Math.min(n, trained) : n)
   const configured = positive(withModelNumCtx(provider, model)?.numCtx) ?? managedOllamaContextLength(provider)
   if (configured) return { contextWindow: cap(configured), numCtx: configured, release }
-  const resident = managed ? positive(await bounded(timeoutMs, () => manager.getResidentModelContext(model))) : null
+  const resident = managed ? positive(await bounded(deadline, () => manager.getResidentModelContext(model))) : null
   if (resident) return { contextWindow: resident, numCtx: resident, release }
   const needed = Math.ceil((promptTokens + OLLAMA_REVIEW_OUTPUT_RESERVE_TOKENS) / WINDOW_ROUNDING_TOKENS) * WINDOW_ROUNDING_TOKENS
   return { contextWindow: trained, numCtx: cap(needed), release }
 }
 
 /** LM Studio: the loaded model's window (or its maximum when the server reports no loaded size). */
-async function resolveLmStudioWindow({ baseUrl, model, timeoutMs }) {
+async function resolveLmStudioWindow({ baseUrl, model, deadline }) {
   const manager = await import('./lmStudioManager.js').catch(() => null)
   if (!manager) return null
-  const loaded = await bounded(timeoutMs, () => manager.getLoadedModelsAt(baseUrl, { timeout: timeoutMs }))
+  const loaded = await bounded(deadline, (_signal, timeout) => manager.getLoadedModelsAt(baseUrl, { timeout }))
   const hit = Array.isArray(loaded?.models) ? loaded.models.find(entry => entry?.id === model) : null
   return positive(hit?.loadedContextLength) ?? positive(hit?.maxContextLength)
 }
 
 /** MTPLX: the `--context-window` the managed server runs with, when the reviewer targets it. */
-async function resolveMtplxWindow({ baseUrl, timeoutMs }) {
+async function resolveMtplxWindow({ baseUrl, deadline }) {
   const manager = await import('./mtplxServerManager.js').catch(() => null)
   if (!manager) return null
-  const endpoint = await bounded(timeoutMs, () => manager.getMtplxServerEndpoint())
+  const endpoint = await bounded(deadline, () => manager.getMtplxServerEndpoint())
   if (!endpoint || stripV1(endpoint) !== stripV1(baseUrl)) return null
-  return positive(await bounded(timeoutMs, () => manager.getMtplxContextWindow()))
+  return positive(await bounded(deadline, () => manager.getMtplxContextWindow()))
 }
 
 /**
@@ -91,10 +139,11 @@ async function resolveMtplxWindow({ baseUrl, timeoutMs }) {
  *   `release` must be called once the request settles (it ends Ollama's in-flight registration).
  */
 export async function resolveLocalReviewWindow({ backend, baseUrl, model, promptTokens, timeoutMs = WINDOW_PROBE_TIMEOUT_MS, loadOllamaProvider = null }) {
-  const probeMs = Math.max(1, Math.min(WINDOW_PROBE_TIMEOUT_MS, timeoutMs))
-  if (backend === 'ollama') return resolveOllamaWindow({ baseUrl, model, promptTokens, timeoutMs: probeMs, loadOllamaProvider })
+  // One absolute deadline for every probe and the runner registration together.
+  const deadline = Date.now() + Math.max(1, Math.min(WINDOW_PROBE_TIMEOUT_MS, timeoutMs))
+  if (backend === 'ollama') return resolveOllamaWindow({ baseUrl, model, promptTokens, deadline, loadOllamaProvider })
   const contextWindow = backend === 'lmstudio'
-    ? await resolveLmStudioWindow({ baseUrl, model, timeoutMs: probeMs })
-    : backend === 'mtplx' ? await resolveMtplxWindow({ baseUrl, timeoutMs: probeMs }) : null
+    ? await resolveLmStudioWindow({ baseUrl, model, deadline })
+    : backend === 'mtplx' ? await resolveMtplxWindow({ baseUrl, deadline }) : null
   return { contextWindow, numCtx: null, release: noop }
 }

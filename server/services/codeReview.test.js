@@ -25,7 +25,8 @@ vi.mock('./settings.js', () => ({
 // does, and those tests stub `global.fetch` directly.
 // Window probes (`localReviewWindow.js`) read the managers too: each test sets
 // the window its backend reports; `null` is "the manager could not say".
-const unknownWindows = { lmstudio: null, mtplx: null, ollamaTrained: null, ollamaResident: null, ollamaRecord: null }
+const unknownWindows = { lmstudio: null, mtplx: null, ollamaTrained: null, ollamaResident: null, ollamaRecord: null,
+  ollamaRegistration: async () => () => {} }
 const mockedWindows = { ...unknownWindows }
 beforeEach(() => { Object.assign(mockedWindows, unknownWindows) })
 vi.mock('./lmStudioManager.js', () => ({
@@ -49,7 +50,7 @@ vi.mock('./ollamaManager.js', () => ({
   getModelCapabilities: () => Promise.resolve(mockedOllamaCapabilities.current),
   getModelContextLength: async () => mockedWindows.ollamaTrained,
   getResidentModelContext: async () => mockedWindows.ollamaResident,
-  beginOllamaWorkAfterReload: async () => () => {},
+  beginOllamaWorkAfterReload: () => mockedWindows.ollamaRegistration(),
   getInFlightOllamaWorkCount: () => 1,
   unloadModel: async () => ({ unloaded: false }),
 }))
@@ -103,6 +104,7 @@ import { MODEL_SELECTABLE_REVIEWERS, EFFORT_SELECTABLE_REVIEWERS } from '../lib/
 import { taskObjective } from '../lib/goalFidelity.js'
 import { updateSettingsWith } from './settings.js'
 import { getAIToolkitInstance } from '../lib/aiToolkitState.js'
+import { estimateReviewPromptTokens } from './localReviewWindow.js'
 
 // Preserve the real transport for the explicitly requested local-model evaluation.
 const nativeFetch = global.fetch
@@ -1382,6 +1384,36 @@ describe('codeReview helpers', () => {
         expect(result.error).toMatch(/^review-input-over-limit: the \w+ review prompt is ~\d+ tokens, over the 4096-token context window of m/)
         // An input-specific refusal is not reviewer health.
         expect(await reportReviewerFailure(backend, result)).toBe(false)
+      })
+
+      it('discards an Ollama reply whose evaluated prompt filled the window, since the daemon truncates silently', async () => {
+        mockedWindows.ollamaResident = 8192
+        global.fetch = vi.fn().mockResolvedValue(mockJsonResponse({ message: { content: 'No findings.' }, done: true, prompt_eval_count: 8190 }))
+        const result = await runLocalCodeReview({ backend: 'ollama', model: 'm', diff: reviewDiff(1) })
+        expect(global.fetch).toHaveBeenCalledTimes(1)
+        expect(result).toMatchObject({ ok: false, code: 'REVIEW_INPUT_OVER_LIMIT' })
+        expect(result).not.toHaveProperty('verdict')
+        expect(result.error).toMatch(/may have been truncated/)
+      })
+
+      it('does not let a slow Ollama runner registration outlive the review budget, and releases it when it lands', async () => {
+        const release = vi.fn()
+        mockedWindows.ollamaRegistration = () => new Promise(resolve => setTimeout(() => resolve(release), 300))
+        mockedWindows.ollamaRecord = { id: 'ollama', endpoint: 'http://localhost:11434/v1', numCtx: 16384 }
+        const startedAt = Date.now()
+        const result = await runLocalCodeReview({ backend: 'ollama', model: 'm', diff: 'diff --git a b', timeoutMs: 100 })
+        expect(Date.now() - startedAt).toBeLessThan(300)
+        expect(release).not.toHaveBeenCalled()
+        await new Promise(resolve => setTimeout(resolve, 350))
+        expect(release).toHaveBeenCalledTimes(1)
+        expect(result.code).not.toBe('REVIEW_INPUT_OVER_LIMIT')
+      })
+
+      it('counts message framing and attached images toward the window', () => {
+        const text = [{ role: 'user', content: 'x'.repeat(4000) }]
+        const withImage = [{ role: 'user', content: [{ type: 'text', text: 'x'.repeat(4000) }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA' } }] }]
+        expect(estimateReviewPromptTokens(text)).toBeGreaterThan(1000)
+        expect(estimateReviewPromptTokens(withImage)).toBeGreaterThan(estimateReviewPromptTokens(text) + 1000)
       })
 
       it('splits an over-window batch at file boundaries and reviews the files that fit', async () => {

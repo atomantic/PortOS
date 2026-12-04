@@ -12,9 +12,8 @@ import { normalizeOpenAiBaseUrl } from '../lib/localProviderRuntime.js'
 import { LOCAL_LLM_REVIEWERS, isProviderReviewer, normalizeReviewerEffort } from '../lib/reviewerConfig.js'
 import { CODE_REVIEWERS_PAGE_BREADCRUMB } from '../lib/navManifest.js'
 import { reviewerCommandPermissionFailureCode, normalizeReviewFinishReason, reviewFailureDiagnostics, REVIEW_INPUT_OVER_LIMIT } from '../lib/reviewerHealth.js'
-import { estimateTokens } from '../lib/contextBudget.js'
 import { toOllamaMessages } from '../lib/openAiChatStream.js'
-import { resolveLocalReviewWindow } from './localReviewWindow.js'
+import { estimateReviewPromptTokens, resolveLocalReviewWindow } from './localReviewWindow.js'
 import { listProviders, getProviderById } from './provider/providers.js'
 import { safeJSONLParse } from '../lib/jsonIo.js'
 import { PUBLIC_REVIEW_GATE_EXECUTION_PROFILE } from '../lib/agent/agentExecutionProfiles.js'
@@ -212,6 +211,10 @@ function chatRequest(backend, baseUrl, { model, messages, numCtx }, effortForReq
     },
   }
 }
+
+// Ollama keeps the tail of an over-window prompt (a few tokens short of the
+// window); an evaluated count within this margin of `num_ctx` reads as truncated.
+const OLLAMA_TRUNCATION_MARGIN_TOKENS = 32
 
 // Native Ollama replies carry `message` and `done_reason` at top level.
 function chatReply(backend, data) {
@@ -529,11 +532,7 @@ export async function runReviewerCompletion({ backend, model: pinnedModel, messa
 
   const windowProbeMs = reviewBudget ? reviewBudget.deadline - Date.now() : timeoutMs
   if (windowProbeMs <= 0) return { ok: false, backend, model, code: 'REVIEW_BUDGET_EXHAUSTED', error: 'The configured review budget is exhausted.' }
-  // Text only: a goal-fidelity message may carry image parts, whose cost the
-  // shared estimator cannot know, so the count is a floor for those prompts.
-  const promptTokens = estimateTokens(messages.map(message => (Array.isArray(message.content)
-    ? message.content.filter(part => part?.type === 'text').map(part => part.text).join('\n')
-    : message.content)).join('\n\n'))
+  const promptTokens = estimateReviewPromptTokens(messages)
   const window = await resolveLocalReviewWindow({ backend, baseUrl, model, promptTokens, timeoutMs: windowProbeMs,
     loadOllamaProvider: () => loadReviewProvider('provider:ollama') })
   try {
@@ -603,6 +602,17 @@ async function sendLocalReview({ backend, baseUrl, model, messages, numCtx, cont
   }
   if (data?._nonJson !== undefined) {
     return { ok: false, backend, model, error: `${backend} returned a non-JSON response: ${data._nonJson.slice(0, 300)}` }
+  }
+  // Backstop for an estimate that ran short: Ollama truncates an over-window
+  // prompt to the window and still answers, so a prompt that filled it is
+  // treated as cut rather than judged — the verdict may lack its instructions.
+  const evaluatedTokens = backend === 'ollama' ? Number(data?.prompt_eval_count) : NaN
+  if (numCtx && evaluatedTokens >= numCtx - OLLAMA_TRUNCATION_MARGIN_TOKENS) {
+    console.log(`📏 ${backend} review discarded: ${evaluatedTokens} evaluated prompt tokens filled ${model}'s ${numCtx}-token window`)
+    return {
+      ok: false, backend, model, code: REVIEW_INPUT_OVER_LIMIT, promptTokens: evaluatedTokens, contextWindow: numCtx,
+      error: `review-input-over-limit: the ${backend} review prompt filled the ${numCtx}-token context window of ${model} (${evaluatedTokens} tokens evaluated), so it may have been truncated; its reply was discarded.`,
+    }
   }
   const { content, finishReason } = chatReply(backend, data)
   if (!content || typeof content !== 'string') {

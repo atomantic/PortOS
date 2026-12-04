@@ -17,7 +17,8 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
 })
 vi.mock('./ollamaManager.js', () => ({ getModelCapabilities: async () => null }))
 // Window probes would reach the real managers and provider store.
-vi.mock('./localReviewWindow.js', () => ({
+vi.mock('./localReviewWindow.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   resolveLocalReviewWindow: async () => ({ contextWindow: null, numCtx: 65536, release: () => {} }),
 }))
 
