@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Loader2, Save, ShieldCheck, ShieldAlert, RefreshCw } from '../icons';
 import toast from '../ui/Toast';
-import SettingsLoadError from '../ui/SettingsLoadError';
+import ListLoadError from '../ui/ListLoadError';
 import UnreadableSyncStateNotice from '../ui/UnreadableSyncStateNotice';
 import BrailleSpinner from '../BrailleSpinner';
 import { formatDateTime } from '../../utils/formatters';
@@ -53,7 +53,7 @@ export default function LocalMessageSyncSettings({
 
   return (
     <div className="space-y-6">
-      {loadError && <SettingsLoadError onRetry={retry} />}
+      {loadError && <ListLoadError what="saved settings (the values shown are not your saved configuration)" onRetry={retry} />}
       <UnreadableSyncStateNotice status={status} />
       <div className="bg-port-card border border-port-border rounded-lg p-4 sm:p-6">
         <div className="flex items-center gap-2 mb-2">

@@ -30,7 +30,6 @@ import useChartColors from '../../../hooks/useChartColors.js';
 import { timeAgo, formatDateShort } from '../../../utils/formatters';
 import { filterGenerationModels } from '../../../utils/localModelHeuristics.js';
 import ProviderModelSelector from '../../ProviderModelSelector';
-import SettingsLoadError from '../../ui/SettingsLoadError';
 import ListLoadError from '../../ui/ListLoadError';
 import useProviderList from '../../../hooks/useProviderList';
 
@@ -480,7 +479,7 @@ export default function PersonalityTab() {
       {showOptions && (
         <div className="bg-port-card rounded-lg border border-port-border p-4 space-y-4">
           <h3 className="font-semibold text-white">Options</h3>
-          {settingsError && <SettingsLoadError onRetry={loadData} />}
+          {settingsError && <ListLoadError what="saved settings (the values shown are not your saved configuration)" onRetry={loadData} />}
           {providersResource.state === 'error' && (
             <ListLoadError what="AI providers" error={providersResource.error} onRetry={providersResource.retry} />
           )}
@@ -624,7 +623,7 @@ export default function PersonalityTab() {
       )}
 
       {/* History */}
-      {historyError && <SettingsLoadError onRetry={loadData}>Failed to load run history. Retry to see past runs.</SettingsLoadError>}
+      {historyError && <ListLoadError what="run history (retry to see past runs)" onRetry={loadData} />}
       {history.length > 0 && (
         <div className="bg-port-card rounded-lg border border-port-border p-4">
           <div className="flex items-center justify-between mb-1">

@@ -14,6 +14,8 @@ import {
   writeTransceiverSfx,
 } from '../../lib/voiceTransceiverSfx';
 import ListLoadError from '../ui/ListLoadError';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useSettingsSlice from '../../hooks/useSettingsSlice';
 import useMounted from '../../hooks/useMounted';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures';
 import VoiceFaceTimeSection from './voice/VoiceFaceTimeSection';
@@ -52,28 +54,36 @@ function patchVoiceDraft(draft, [key, ...rest], value) {
   return { ...draft, [key]: rest.length ? patchVoiceDraft(draft?.[key], rest, value) : value };
 }
 
+// What the server's reconcile step reports back after a save: the toast to show, and for guided setup
+// the inline message when setup did not finish.
+function reconciliationOutcome(rec, enable) {
+  if (enable && (rec.error || rec.setupRequired)) {
+    return { setupError: rec.error
+      ? `Settings saved, but setup failed: ${rec.error}`
+      : `Setup still needs ${rec.setupRequired}. Retry setup to finish installing it.` };
+  }
+  if (rec.error) return { error: `Saved, but reconcile failed: ${rec.error}` };
+  if (rec.skipped === 'web-speech') return { success: 'Voice settings saved — using Web Speech API for STT' };
+  if (rec.skipped === true) return { success: 'Voice settings saved (disabled)' };
+  if (rec.stopped) return { success: 'Voice settings saved — whisper stopped' };
+  if (rec.host) return { success: `Voice settings saved — whisper up on ${rec.host}:${rec.port}` };
+  return { success: 'Voice settings saved' };
+}
+
 export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall, onCloseGuide } = {}) {
   const { isFeatureEnabled } = useInstanceFeatures();
   const [guided, setGuided] = useState(startGuided);
   const [guideDraft, setGuideDraft] = useState(null);
-  const savedConfig = useRef(null);
   const guideChanges = useRef(new Map());
   const [setupError, setSetupError] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [cfg, setCfg] = useState(null);
-  const [configError, setConfigError] = useState(null);
   const mountedRef = useMounted();
   const [status, setStatus] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const statusProbeRef = useRef(null);
-  const [savedTts, setSavedTts] = useState(null);
   const ttsHintId = useId();
   const [testing, setTesting] = useState(false);
   const [widgetHidden, setWidgetHidden] = useState(readVoiceHidden);
   const [transceiverSfx, setTransceiverSfx] = useState(readTransceiverSfx);
-  // Persisted identity the server's /facetime/* routes actually use; form inputs may be ahead of it.
-  const [savedFacetime, setSavedFacetime] = useState(null);
   const retryVoicesRef = useRef(null);
   const traitsSyncRef = useRef(null);
 
@@ -123,91 +133,62 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
     return probeStatus(false);
   };
 
-  // A failed config shows a retryable error row while the independent startup probe is silent.
-  const loadConfig = useCallback(() => {
-    setLoading(true);
-    setConfigError(null);
-    probeStatus(true);
-    return getVoiceConfig({ silent: true })
-      .then((config) => {
-        if (!mountedRef.current) return;
-        savedConfig.current = config;
-        setCfg(config);
-        setSavedFacetime(config?.facetime || {});
-        setSavedTts(config?.tts);
-      })
-      .catch((err) => { if (mountedRef.current) setConfigError(err instanceof Error ? err : new Error('Request failed')); })
-      .finally(() => { if (mountedRef.current) setLoading(false); });
-  }, [mountedRef, probeStatus]);
-
-  useEffect(() => {
-    loadConfig();
-  }, [loadConfig]);
-
-  const patch = useCallback((path, value) => {
-    const keys = path.split('.');
-    setCfg((prev) => patchVoiceDraft(prev, keys, value));
-  }, []);
-
-  const patchGuide = (path, value) => {
-    guideChanges.current.set(path, value);
-    setGuideDraft((prev) => patchVoiceDraft(prev || savedConfig.current, path.split('.'), value));
-  };
-
-  const saveVoice = async ({ enable = false } = {}) => {
-    setSaving(true);
-    setSetupError('');
-    try {
-      const fields = [...guideChanges.current, ['enabled', true]];
-      const setupPatch = () => fields.reduce((current, [path, value]) => patchVoiceDraft(current, path.split('.'), value), {});
+  // The voice config has its own endpoint and answers a save with the reconciled config, so the hook
+  // reads and writes through it. A failed config shows a retryable error row while the independent
+  // startup probe is silent.
+  const { values: cfg, saved: savedConfig, set: patch, state, loadError: configError, retry: loadConfig, save, saving, discard, guard } = useSettingsSlice({
+    read: (config) => config,
+    initial: null,
+    load: () => {
+      probeStatus(true);
+      return getVoiceConfig({ silent: true });
+    },
+    send: (body) => updateVoiceConfig(body, { silent: true }),
+    write: () => {
       const pendingTraits = traitsSyncRef.current?.readPending();
-      const edited = pendingTraits === null || pendingTraits === undefined ? cfg : {
+      return pendingTraits === null || pendingTraits === undefined ? cfg : {
         ...cfg,
         llm: { ...cfg.llm, personality: { ...cfg.llm.personality, traits: pendingTraits } },
       };
-      const r = await updateVoiceConfig(enable ? setupPatch() : edited, { silent: true });
-      const previousSaved = savedConfig.current;
-      savedConfig.current = r.config;
-      // Guided setup sends only edited fields. Do not save or erase pending
-      // edits in the advanced form when doing an explicit setup/repair.
-      if (enable) {
-        const readField = (keys) => keys.reduce((current, key) => current?.[key], r.config);
-        setCfg((prev) => prev === previousSaved ? r.config : fields.reduce((draft, [path]) => {
-          const keys = path.split('.');
-          return patchVoiceDraft(draft, keys, readField(keys));
-        }, prev));
-        setGuideDraft(r.config);
-        guideChanges.current.clear();
-      } else {
-        setCfg(r.config);
-      }
-      setSavedFacetime(r.config?.facetime || {});
-      setSavedTts(r.config?.tts);
-      traitsSyncRef.current?.clear();
-      const rec = r.reconciliation || {};
-      if (enable && (rec.error || rec.setupRequired)) {
-        setSetupError(rec.error
-          ? `Settings saved, but setup failed: ${rec.error}`
-          : `Setup still needs ${rec.setupRequired}. Retry setup to finish installing it.`);
-      } else if (rec.error) {
-        toast.error(`Saved, but reconcile failed: ${rec.error}`, { duration: 12000 });
-      } else if (rec.skipped === 'web-speech') {
-        toast.success('Voice settings saved — using Web Speech API for STT');
-      } else if (rec.skipped === true) {
-        toast.success('Voice settings saved (disabled)');
-      } else if (rec.stopped) {
-        toast.success('Voice settings saved — whisper stopped');
-      } else if (rec.host) {
-        toast.success(`Voice settings saved — whisper up on ${rec.host}:${rec.port}`);
-      } else {
-        toast.success('Voice settings saved');
-      }
-    } catch (err) {
-      if (enable) setSetupError(`Could not set up Voice: ${err.message}`);
-      else toast.error(`Failed to save voice settings: ${err.message}`);
-    } finally {
-      setSaving(false);
-    }
+    },
+    // The response is the reconciled config the server actually saved.
+    normalize: (_submitted, response) => response.config,
+    failureLabel: 'Failed to save voice settings',
+    guardUnsaved: true,
+  });
+  const savedFacetime = savedConfig?.facetime || {};
+  const savedTts = savedConfig?.tts;
+
+  const patchGuide = (path, value) => {
+    guideChanges.current.set(path, value);
+    setGuideDraft((prev) => patchVoiceDraft(prev || savedConfig, path.split('.'), value));
+  };
+
+  const saveVoice = async ({ enable = false } = {}) => {
+    setSetupError('');
+    // Guided setup sends only the fields the guide edited (plus `enabled`); only those top-level
+    // sections join the saved snapshot, so pending edits in the advanced form stay dirty.
+    const guided = [...guideChanges.current, ['enabled', true]];
+    const guidedPatch = () => guided.reduce((current, [path, value]) => patchVoiceDraft(current, path.split('.'), value), {});
+    await save({
+      ...(enable ? {
+        patch: guidedPatch,
+        fields: [...new Set(guided.map(([path]) => path.split('.')[0]))],
+        failureLabel: null,
+        onFailed: (err) => setSetupError(`Could not set up Voice: ${err.message}`),
+      } : {}),
+      successMessage: (_body, _submitted, r) => reconciliationOutcome(r.reconciliation || {}, enable).success ?? null,
+      onSaved: (r) => {
+        if (enable) {
+          setGuideDraft(r.config);
+          guideChanges.current.clear();
+        }
+        traitsSyncRef.current?.clear();
+        const outcome = reconciliationOutcome(r.reconciliation || {}, enable);
+        if (outcome.setupError) setSetupError(outcome.setupError);
+        else if (outcome.error) toast.error(outcome.error, { duration: 12000 });
+      },
+    });
     // A probe started before the save can contain pre-reconcile status.
     await statusProbeRef.current;
     await refreshStatus();
@@ -226,11 +207,11 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
     await refreshStatus();
   };
 
-  if (!loading && !cfg) return <ListLoadError what="voice settings" error={configError} onRetry={loadConfig} />;
+  if (state === 'load-failed') return <ListLoadError what="voice settings" error={configError} onRetry={loadConfig} />;
 
-  const ready = !loading && Boolean(cfg);
+  const ready = state === 'ready';
   const sttEngine = cfg?.stt?.engine || 'whisper';
-  const shownCfg = guided ? (guideDraft || savedConfig.current) : cfg;
+  const shownCfg = guided ? (guideDraft || savedConfig) : cfg;
   const ttsEngine = shownCfg?.tts?.engine || 'piper';
   const ttsDirty = JSON.stringify(shownCfg?.tts) !== JSON.stringify(savedTts);
   const piperNeedsInstall = ttsEngine === 'piper' && (
@@ -256,6 +237,13 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
 
   return (
     <>
+      <UnsavedChangesConfirm
+        guard={guard}
+        when={!saving}
+        question="Discard your unsaved voice settings?"
+        label="Discard unsaved voice settings"
+        onDiscard={() => { discard(); guard.proceed(); }}
+      />
       {!ready && <BrailleSpinner text="Loading voice settings" />}
       {/* Mount background-fetching sections on initial mount in the same tree position
           so listVoiceEngines, getProviders, and nanoAvailability run in parallel with

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
 
 const LIVE_FAL_MODEL = { id: 'example-models/illustration/v2', label: 'Illustration v2' };
 
@@ -162,6 +162,30 @@ describe('ImageGenTab grouped tabs', () => {
     fireEvent.change(screen.getByLabelText('Resolution'), { target: { value: '1080p' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('imageGen.runway', expect.objectContaining({ enabled: true, model: 'gen4_image_turbo', resolution: '1080p' }), expect.anything()));
+  });
+
+  it('keeps the form dirty and reports the error when a slice save fails', async () => {
+    patchSettingsSlice.mockRejectedValueOnce(new Error('write refused'));
+    await renderTab(['/media/image?mediaTab=runway']);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Enable Runway Imagegen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('write refused')));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+
+  it('asks before navigating away with an unsaved edit and discards on confirm', async () => {
+    const router = createMemoryRouter([
+      { path: '/media/image', element: <ImageGenTab /> },
+      { path: '/elsewhere', element: <div>Elsewhere</div> },
+    ], { initialEntries: ['/media/image?mediaTab=runway'] });
+    render(<RouterProvider router={router} />);
+    await waitFor(() => expect(screen.getByRole('tablist')).toBeTruthy());
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Enable Runway Imagegen' }));
+    await act(async () => { await router.navigate('/elsewhere'); });
+    expect(screen.getByText('Discard your unsaved image generation settings?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await screen.findByText('Elsewhere');
   });
 
   it.each([undefined, { min: 1, max: Number.MAX_SAFE_INTEGER, default: 1 }])(

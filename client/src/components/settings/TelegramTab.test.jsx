@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
+import toast from '../ui/Toast';
 import TelegramTab from './TelegramTab';
 import {
   deleteTelegramConfig,
@@ -36,7 +38,7 @@ afterEach(cleanup);
 describe('Telegram forwarding settings', () => {
   it('documents every manual bot command', async () => {
     getTelegramStatus.mockResolvedValue({ connected: false });
-    render(<TelegramTab />);
+    render(<TelegramTab />, { wrapper: MemoryRouter });
 
     expect(await screen.findByText(/Self-hosted polling bot with \/status, \/goals, \/checkin, \/agents, \/help commands/)).toBeInTheDocument();
   });
@@ -44,7 +46,7 @@ describe('Telegram forwarding settings', () => {
   it('shows an inline retry instead of the configuration form when settings fail to load', async () => {
     getSettings.mockRejectedValueOnce(new Error('Network unavailable'));
     getTelegramStatus.mockResolvedValue({ connected: false });
-    render(<TelegramTab />);
+    render(<TelegramTab />, { wrapper: MemoryRouter });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load Telegram settings — Network unavailable');
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
@@ -59,7 +61,7 @@ describe('Telegram forwarding settings', () => {
       connected: true, forwardTypes: ['unknown_saved_type'], availableForwardTypes: choices
     });
     updateTelegramMethod.mockResolvedValue({ connected: true, method: 'mcp-bridge' });
-    render(<TelegramTab />);
+    render(<TelegramTab />, { wrapper: MemoryRouter });
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Health Issues' }));
     await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Autopilot Paused' })).toBeEnabled());
     fireEvent.click(screen.getByRole('checkbox', { name: 'Autopilot Paused' }));
@@ -82,7 +84,7 @@ describe('Telegram forwarding settings', () => {
   it.each(['missing', 'failed'])('shows unavailable choices without saving when status is %s', async mode => {
     if (mode === 'failed') getTelegramStatus.mockRejectedValue(new Error('Unavailable'));
     else getTelegramStatus.mockResolvedValue({ connected: true, forwardTypes: ['unknown_saved_type'] });
-    render(<TelegramTab />);
+    render(<TelegramTab />, { wrapper: MemoryRouter });
     expect(await screen.findByText(/Notification choices unavailable/)).toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(updateTelegramForwardTypes).not.toHaveBeenCalled();
@@ -90,7 +92,7 @@ describe('Telegram forwarding settings', () => {
 
   it('distinguishes an empty catalog from unavailable choices', async () => {
     getTelegramStatus.mockResolvedValue({ connected: true, availableForwardTypes: [] });
-    render(<TelegramTab />);
+    render(<TelegramTab />, { wrapper: MemoryRouter });
     expect(await screen.findByText('When all are unchecked, all types are forwarded')).toBeInTheDocument();
     expect(screen.queryByText(/Notification choices unavailable/)).not.toBeInTheDocument();
     expect(updateTelegramForwardTypes).not.toHaveBeenCalled();
@@ -110,7 +112,7 @@ describe('Telegram mutations', () => {
   it('serializes forwarding changes and rolls back a rejected update', async () => {
     const request = Promise.withResolvers();
     updateTelegramForwardTypes.mockReturnValueOnce(request.promise);
-    render(<TelegramTab />);
+    render(<TelegramTab />, { wrapper: MemoryRouter });
     const health = await screen.findByRole('checkbox', { name: 'Health Issues' });
     const autopilot = screen.getByRole('checkbox', { name: 'Autopilot Paused' });
 
@@ -135,7 +137,7 @@ describe('Telegram mutations', () => {
     const request = Promise.withResolvers();
     updateTelegramConfig.mockReturnValueOnce(request.promise);
     testTelegram.mockResolvedValue({});
-    render(<TelegramTab />);
+    render(<TelegramTab />, { wrapper: MemoryRouter });
     const sendTest = await screen.findByRole('button', { name: 'Send Test' });
     const token = screen.getByLabelText('Bot Token');
     const chatId = screen.getByLabelText('Chat ID');
@@ -165,10 +167,41 @@ describe('Telegram mutations', () => {
     await waitFor(() => expect(sendTest).toBeEnabled());
   });
 
+  it('does not offer Save without a token, even with an edited chat ID', async () => {
+    getTelegramStatus.mockResolvedValue({ connected: false, hasToken: false, hasChatId: false, availableForwardTypes: choices });
+    render(<TelegramTab />, { wrapper: MemoryRouter });
+    fireEvent.change(await screen.findByLabelText('Chat ID'), { target: { value: '789' } });
+    expect(screen.getByRole('button', { name: /^Save/ })).toBeDisabled();
+    expect(updateTelegramConfig).not.toHaveBeenCalled();
+  });
+
+  it('keeps the form dirty and reports the error when configuring fails', async () => {
+    updateTelegramConfig.mockRejectedValueOnce(new Error('bad token'));
+    render(<TelegramTab />, { wrapper: MemoryRouter });
+    fireEvent.change(await screen.findByLabelText('Chat ID'), { target: { value: '456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Test' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('bad token')));
+    expect(screen.getByRole('button', { name: 'Send Test' })).toBeDisabled();
+    expect(screen.getByLabelText('Chat ID')).toHaveValue('456');
+  });
+
+  it('asks before navigating away with an unsaved edit and discards on confirm', async () => {
+    const router = createMemoryRouter([
+      { path: '/settings/telegram', element: <TelegramTab /> },
+      { path: '/elsewhere', element: <div>Elsewhere</div> },
+    ], { initialEntries: ['/settings/telegram'] });
+    render(<RouterProvider router={router} />);
+    fireEvent.change(await screen.findByLabelText('Chat ID'), { target: { value: '456' } });
+    await act(async () => { await router.navigate('/elsewhere'); });
+    expect(screen.getByText('Discard your unsaved Telegram settings?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await screen.findByText('Elsewhere');
+  });
+
   it('lets the user cancel disconnect and waits for confirmed deletion', async () => {
     const request = Promise.withResolvers();
     deleteTelegramConfig.mockReturnValueOnce(request.promise);
-    render(<TelegramTab />);
+    render(<TelegramTab />, { wrapper: MemoryRouter });
     const sendTest = await screen.findByRole('button', { name: 'Send Test' });
     const openConfirmation = () => fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
 

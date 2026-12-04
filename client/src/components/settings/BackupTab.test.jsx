@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, cleanup, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
 
 vi.mock('../../services/apiSystem.js', () => ({
   getSettings: vi.fn(),
@@ -50,7 +51,7 @@ beforeEach(() => {
 // Render and wait for the loading spinner to clear (the Save button only
 // appears post-load).
 const renderTab = async ({ openExclusions = true, openSnapshots = true, initialHistoryOpen = false } = {}) => {
-  render(<BackupTab initialHistoryOpen={initialHistoryOpen} />);
+  render(<BackupTab initialHistoryOpen={initialHistoryOpen} />, { wrapper: MemoryRouter });
   await waitFor(() => expect(screen.getByRole('button', { name: /^Save$/i })).toBeTruthy());
   if (openExclusions) {
     fireEvent.click(screen.getByRole('button', { name: /^Exclusions/i }));
@@ -296,6 +297,19 @@ describe('BackupTab', () => {
       expect(toast.success).toHaveBeenCalledWith('Settings saved');
     });
 
+    it('asks before navigating away with an unsaved edit and discards on confirm', async () => {
+      const router = createMemoryRouter([
+        { path: '/settings/backup', element: <BackupTab /> },
+        { path: '/elsewhere', element: <div>Elsewhere</div> },
+      ], { initialEntries: ['/settings/backup'] });
+      render(<RouterProvider router={router} />);
+      fireEvent.change(await screen.findByLabelText(/Destination Path/i), { target: { value: '/new/dest' } });
+      await act(async () => { await router.navigate('/elsewhere'); });
+      expect(screen.getByText('Discard your unsaved backup settings?')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      await screen.findByText('Elsewhere');
+    });
+
     it('toasts an error when the save fails', async () => {
       updateSettings.mockRejectedValue(new Error('disk full'));
       await renderTab();
@@ -304,7 +318,7 @@ describe('BackupTab', () => {
         fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
       });
 
-      expect(toast.error).toHaveBeenCalledWith('disk full');
+      expect(toast.error).toHaveBeenCalledWith('Failed to save settings: disk full Check the connection and try again.');
     });
   });
 
@@ -382,8 +396,8 @@ describe('BackupTab', () => {
       getSettings.mockResolvedValue({
         backup: { destPath: '/backups', enabled: false, cronExpression: '0 2 * * *', excludePaths: [], disabledDefaultExcludes: [] },
       });
-      render(<BackupTab />);
-      await waitFor(() => expect(screen.getByText(/Failed to load backup settings/i)).toBeTruthy());
+      render(<BackupTab />, { wrapper: MemoryRouter });
+      await waitFor(() => expect(screen.getByText(/Could not load backup settings/i)).toBeTruthy());
       getSettings.mockResolvedValue({ backup: { destPath: '/backups', enabled: false, cronExpression: '0 2 * * *', excludePaths: [], disabledDefaultExcludes: [], retentionCount: null } });
       fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
       expect(await screen.findByRole('button', { name: /^Save$/i })).toBeInTheDocument();
@@ -1406,8 +1420,8 @@ describe('BackupTab', () => {
     // nothing can be saved over a live schedule.
     it('refuses to render the form when the response carries no resolved schedule', async () => {
       getSettings.mockResolvedValue({ backup: { destPath: '/example-backups' } });
-      render(<BackupTab />);
-      await waitFor(() => expect(screen.getByText(/Failed to load backup settings/i)).toBeTruthy());
+      render(<BackupTab />, { wrapper: MemoryRouter });
+      await waitFor(() => expect(screen.getByText(/Could not load backup settings/i)).toBeTruthy());
       expect(screen.queryByRole('button', { name: /^Save$/i })).toBeNull();
     });
 
@@ -1415,8 +1429,8 @@ describe('BackupTab', () => {
       getSettings.mockResolvedValue({
         backup: { destPath: '/example-backups', enabled: true, cronExpression: 2 },
       });
-      render(<BackupTab />);
-      await waitFor(() => expect(screen.getByText(/Failed to load backup settings/i)).toBeTruthy());
+      render(<BackupTab />, { wrapper: MemoryRouter });
+      await waitFor(() => expect(screen.getByText(/Could not load backup settings/i)).toBeTruthy());
       expect(screen.queryByRole('button', { name: /^Save$/i })).toBeNull();
     });
   });

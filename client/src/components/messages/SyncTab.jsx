@@ -3,7 +3,7 @@ import { MESSAGE_COMPOSE_PATTERN_DEFAULTS, MESSAGE_SELECTOR_DEFAULTS, isValidCom
 import { RefreshCw, AlertCircle, CheckCircle2, Settings, Globe, Mail, MailOpen, Trash2, TestTube } from '../icons';
 import toast from '../ui/Toast';
 import { FormField } from '../ui/FormField';
-import SettingsLoadError from '../ui/SettingsLoadError';
+import ListLoadError from '../ui/ListLoadError';
 import QueueInvestigationButton from '../ui/QueueInvestigationButton';
 import { formatCount, formatDateTime } from '../../utils/formatters';
 import { buildSelectorTestFailureTask } from '../../lib/selectorTestFailureTask';
@@ -313,9 +313,7 @@ export default function SyncTab({ accounts, onRefresh, accountsUnavailable = fal
         </p>
         <div className="space-y-4">
           {selectorsState === 'error' && (
-            <SettingsLoadError onRetry={fetchSelectors}>
-              Failed to load saved selectors. The values shown are the built-in defaults, so editing is disabled.
-            </SettingsLoadError>
+            <ListLoadError what="saved selectors (the values shown are the built-in defaults, so editing is disabled)" onRetry={fetchSelectors} />
           )}
           {Object.entries(MESSAGE_SELECTOR_DEFAULTS).map(([provider, defaults]) => {
             const saved = rawSelectors[provider] ?? EMPTY_OVERRIDES;

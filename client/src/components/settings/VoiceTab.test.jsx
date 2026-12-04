@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
 import VoiceTab from './VoiceTab';
 import { getProviders } from '../../services/apiProviders';
 import { nanoAvailability } from '../../services/browserLlm';
@@ -692,6 +692,30 @@ describe('VoiceTab fast-path and footer refresh', () => {
     fireEvent.click(sfx);
     expect(sfx).toBeChecked();
     expect(localStorage.getItem('portos.voice.sfx')).toBe('1');
+  });
+
+  it('keeps the form dirty and reports the error when a save fails', async () => {
+    voiceApi.updateVoiceConfig.mockRejectedValueOnce(new Error('disk full'));
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    const hotkey = await screen.findByLabelText(/Hotkey/i);
+    fireEvent.change(hotkey, { target: { value: 'F9' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save voice settings: disk full Check the connection and try again.'));
+    expect(screen.getByLabelText(/Hotkey/i)).toHaveValue('F9');
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('asks before navigating away with an unsaved edit and discards on confirm', async () => {
+    const router = createMemoryRouter([
+      { path: '/settings/voice', element: <VoiceTab /> },
+      { path: '/elsewhere', element: <div>Elsewhere</div> },
+    ], { initialEntries: ['/settings/voice'] });
+    render(<RouterProvider router={router} />);
+    fireEvent.change(await screen.findByLabelText(/Hotkey/i), { target: { value: 'F9' } });
+    await act(async () => { await router.navigate('/elsewhere'); });
+    expect(screen.getByText('Discard your unsaved voice settings?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await screen.findByText('Elsewhere');
   });
 
 });

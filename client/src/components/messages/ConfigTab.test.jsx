@@ -201,7 +201,7 @@ describe('Messages prompt template settings', () => {
     api.getSettings.mockRejectedValueOnce(new Error('Synthetic settings failure'));
     renderConfig();
 
-    expect(await screen.findByText(/Failed to load saved message settings/)).toBeInTheDocument();
+    expect(await screen.findByText(/Could not load saved message settings/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Reply Template')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Save Config/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Disabled' })).toBeDisabled();
@@ -209,7 +209,7 @@ describe('Messages prompt template settings', () => {
     api.getSettings.mockResolvedValueOnce({ messages: { replyTemplate: 'Stored reply' } });
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByLabelText('Reply Template')).toHaveValue('Stored reply');
-    expect(screen.queryByText(/Failed to load saved message settings/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Could not load saved message settings/)).not.toBeInTheDocument();
     expect(api.updateSettings).not.toHaveBeenCalled();
   });
 });

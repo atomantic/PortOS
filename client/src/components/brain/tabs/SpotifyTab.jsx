@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import SettingsLoadError from '../../ui/SettingsLoadError';
 import ListLoadError from '../../ui/ListLoadError';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import UnreadableSyncStateNotice from '../../ui/UnreadableSyncStateNotice';
@@ -181,7 +180,7 @@ export function SpotifyTab() {
 
   return (
     <div className="space-y-6">
-      {loadError && <SettingsLoadError onRetry={retry} />}
+      {loadError && <ListLoadError what="saved settings (the values shown are not your saved configuration)" onRetry={retry} />}
       {statusError && <ListLoadError what="Spotify status" error={statusError} onRetry={loadStatus} />}
       <UnreadableSyncStateNotice status={status} />
       <div className="bg-port-card border border-port-border rounded-lg p-4 sm:p-6">
