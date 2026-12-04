@@ -159,7 +159,7 @@ export const generateTestsInputSchema = z.object({
 
 // Writing sample analysis input
 export const writingAnalysisInputSchema = z.object({
-  samples: z.array(z.string().min(10)).min(1).max(10),
+  samples: z.array(z.string().min(10).max(20000)).min(1).max(10),
   providerId: z.string().min(1),
   model: z.string().min(1)
 });
@@ -256,7 +256,7 @@ export const importDataInputSchema = z.object({
 
 // Analyze assessment input
 export const analyzeAssessmentInputSchema = z.object({
-  content: z.string().min(50, 'Assessment must be at least 50 characters'),
+  content: z.string().min(50, 'Assessment must be at least 50 characters').max(100000),
   providerId: z.string().min(1),
   model: z.string().min(1)
 });

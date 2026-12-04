@@ -4,11 +4,18 @@ import { join } from 'path';
 import { getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';
+import { trimContextToBudget } from '../../lib/contextBudget.js';
 import { DIGITAL_TWIN_DIR, callProviderAI, } from './digital-twin-helpers.js';
 import { loadMeta, mutateMeta, digitalTwinEvents } from './digital-twin-meta.js';
 import { getDocuments } from './digital-twin-documents.js';
 import { getDigitalTwinForPrompt } from './digital-twin-context.js';
-import { ENRICHMENT_CATEGORIES } from './digital-twin-constants.js';
+import {
+  ENRICHMENT_CATEGORIES,
+  MAX_TWIN_CONTENT_CHARS,
+  MAX_ANALYSIS_INPUT_CHARS,
+} from './digital-twin-constants.js';
+
+const TWIN_CONTENT_SEPARATOR = '\n\n---\n\n';
 
 // Required sections for a complete digital twin
 const REQUIRED_SECTIONS = [
@@ -245,7 +252,10 @@ export async function analyzeWritingSamples(samples, providerId, model) {
     return { error: 'No writing samples provided' };
   }
 
-  const combinedSamples = samples.map((s, i) => `--- Sample ${i + 1} ---\n${s}`).join('\n\n');
+  const combinedSamples = trimContextToBudget(
+    samples.map((s, i) => `--- Sample ${i + 1} ---\n${s}`).join('\n\n'),
+    MAX_ANALYSIS_INPUT_CHARS
+  );
 
   const prompt = await buildPrompt('soul-writing-analyzer', {
     samples: combinedSamples
@@ -299,22 +309,49 @@ function parseWritingAnalysis(response, promptToStrip = '') {
 // =============================================================================
 
 /**
- * Get all twin content for analysis (excludes behavioral tests)
+ * Get enabled non-behavioral twin document content ordered by weight (desc)
+ * then priority (asc). When `maxChars` is provided, stops reading once the
+ * budget is exceeded and trims via `trimContextToBudget`.
  */
-export async function getAllTwinContent() {
+export async function getAllTwinContent(options = {}) {
+  const maxChars = options?.maxChars;
   const meta = await loadMeta();
   const enabledDocs = meta.documents
     .filter(d => d.enabled && d.category !== 'behavioral')
-    .filter(d => existsSync(join(DIGITAL_TWIN_DIR, d.filename)));
+    .filter(d => existsSync(join(DIGITAL_TWIN_DIR, d.filename)))
+    .sort((a, b) => {
+      const weightA = a.weight || 5;
+      const weightB = b.weight || 5;
+      if (weightB !== weightA) return weightB - weightA;
+      return (a.priority ?? 0) - (b.priority ?? 0);
+    });
 
-  const contents = await Promise.all(
-    enabledDocs.map(async doc => {
-      const content = await readFile(join(DIGITAL_TWIN_DIR, doc.filename), 'utf-8');
-      return `## ${doc.title} (${doc.filename})\n\n${content}`;
-    })
-  );
+  const hasBudget = typeof maxChars === 'number' && Number.isFinite(maxChars);
+  if (!hasBudget) {
+    const contents = await Promise.all(
+      enabledDocs.map(async doc => {
+        const content = await readFile(join(DIGITAL_TWIN_DIR, doc.filename), 'utf-8');
+        return `## ${doc.title} (${doc.filename})\n\n${content}`;
+      })
+    );
+    return contents.join(TWIN_CONTENT_SEPARATOR);
+  }
 
-  return contents.join('\n\n---\n\n');
+  const cap = Math.max(0, Math.floor(maxChars));
+  if (cap === 0) return '';
+
+  const chunks = [];
+  let totalLen = 0;
+  for (const doc of enabledDocs) {
+    const content = await readFile(join(DIGITAL_TWIN_DIR, doc.filename), 'utf-8');
+    const block = `## ${doc.title} (${doc.filename})\n\n${content}`;
+    const sepLen = chunks.length > 0 ? TWIN_CONTENT_SEPARATOR.length : 0;
+    chunks.push(block);
+    totalLen += sepLen + block.length;
+    if (totalLen > cap) break;
+  }
+
+  return trimContextToBudget(chunks.join(TWIN_CONTENT_SEPARATOR), cap);
 }
 
 /**
@@ -379,7 +416,7 @@ export async function analyzeTraits(providerId, model, forceReanalyze = false) {
     }
   }
 
-  const twinContent = await getAllTwinContent();
+  const twinContent = await getAllTwinContent({ maxChars: MAX_TWIN_CONTENT_CHARS });
   if (!twinContent || twinContent.length < 100) {
     return { error: 'Not enough digital twin content to analyze. Add more documents first.' };
   }
@@ -458,28 +495,28 @@ export async function getConfidence() {
  * Calculate confidence scores for all personality dimensions
  */
 export async function calculateConfidence(providerId, model) {
-  const twinContent = await getAllTwinContent();
   const meta = await loadMeta();
   const currentTraits = meta.traits || {};
 
-  // If no provider specified, do local calculation
+  // If no provider specified, do local heuristic calculation on full unbounded content
   if (!providerId || !model) {
-    return calculateLocalConfidence(twinContent, currentTraits);
+    return calculateLocalConfidence(await getAllTwinContent(), currentTraits);
   }
 
+  const twinContent = await getAllTwinContent({ maxChars: MAX_TWIN_CONTENT_CHARS });
   const prompt = await buildPrompt('twin-confidence-analyzer', {
     twinContent,
     currentTraits: JSON.stringify(currentTraits, null, 2)
   }).catch(() => null);
 
   if (!prompt) {
-    // Fall back to local calculation
-    return calculateLocalConfidence(twinContent, currentTraits);
+    // Fall back to local calculation on full unbounded content
+    return calculateLocalConfidence(await getAllTwinContent(), currentTraits);
   }
 
   const provider = await getProviderById(providerId);
   if (!provider || !provider.enabled) {
-    return calculateLocalConfidence(twinContent, currentTraits);
+    return calculateLocalConfidence(await getAllTwinContent(), currentTraits);
   }
 
   const result = await callProviderAI(provider, model, prompt);
@@ -499,8 +536,8 @@ export async function calculateConfidence(providerId, model) {
     }
   }
 
-  // Fall back to local calculation
-  return calculateLocalConfidence(twinContent, currentTraits);
+  // Fall back to local calculation on full unbounded content
+  return calculateLocalConfidence(await getAllTwinContent(), currentTraits);
 }
 
 function parseConfidenceResponse(response, promptToStrip = '') {

@@ -11,7 +11,9 @@ import {
   digitalTwinSettingsSchema,
   testHistoryEntrySchema,
   valuesTestHistoryEntrySchema,
-  importDataInputSchema
+  importDataInputSchema,
+  writingAnalysisInputSchema,
+  analyzeAssessmentInputSchema
 } from './digitalTwinValidation.js';
 
 describe('digitalTwinMetaSchema', () => {
@@ -238,5 +240,19 @@ describe('importDataInputSchema source enum', () => {
   });
   it('rejects the unbuilt lastfm source at the route boundary', () => {
     expect(importDataInputSchema.safeParse({ ...base, source: 'lastfm' }).success).toBe(false);
+  });
+});
+
+describe('LLM analysis input max-length bounds (#21399)', () => {
+  const picker = { providerId: 'example-provider', model: 'example-model' };
+
+  it('caps each writing sample at 20,000 characters', () => {
+    expect(writingAnalysisInputSchema.safeParse({ ...picker, samples: ['a'.repeat(20_000)] }).success).toBe(true);
+    expect(writingAnalysisInputSchema.safeParse({ ...picker, samples: ['a'.repeat(20_001)] }).success).toBe(false);
+  });
+
+  it('caps pasted assessment content at 100,000 characters', () => {
+    expect(analyzeAssessmentInputSchema.safeParse({ ...picker, content: 'a'.repeat(100_000) }).success).toBe(true);
+    expect(analyzeAssessmentInputSchema.safeParse({ ...picker, content: 'a'.repeat(100_001) }).success).toBe(false);
   });
 });

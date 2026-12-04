@@ -17,8 +17,10 @@
 import { getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';
+import { trimContextToBudget } from '../../lib/contextBudget.js';
 import { callProviderAI } from './digital-twin-helpers.js';
 import { getAllTwinContent } from './digital-twin-analysis.js';
+import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
 
 const MIN_TRANSCRIPT_CHARS = 100;
 
@@ -45,7 +47,7 @@ export async function compareSpokenWrittenStyle({ spokenTranscript, writtenSampl
   let writtenSource = 'provided';
 
   if (written.length === 0) {
-    const twinContent = await getAllTwinContent();
+    const twinContent = await getAllTwinContent({ maxChars: MAX_TWIN_CONTENT_CHARS });
     if (!twinContent || twinContent.trim().length < MIN_TRANSCRIPT_CHARS) {
       return {
         error: 'No written samples provided and not enough twin document content to compare against. Paste a writing sample or add documents first.'
@@ -55,12 +57,17 @@ export async function compareSpokenWrittenStyle({ spokenTranscript, writtenSampl
     writtenSource = 'documents';
   }
 
-  const combinedWritten = written
-    .map((s, i) => `--- Written Sample ${i + 1} ---\n${s}`)
-    .join('\n\n');
+  const combinedWritten = writtenSource === 'documents'
+    ? trimContextToBudget(written[0], MAX_TWIN_CONTENT_CHARS)
+    : trimContextToBudget(
+        written.map((s, i) => `--- Written Sample ${i + 1} ---\n${s}`).join('\n\n'),
+        MAX_ANALYSIS_INPUT_CHARS
+      );
+
+  const boundedSpoken = trimContextToBudget(spokenTranscript.trim(), MAX_ANALYSIS_INPUT_CHARS);
 
   const prompt = await buildPrompt('twin-spoken-written-compare', {
-    spokenTranscript: spokenTranscript.trim(),
+    spokenTranscript: boundedSpoken,
     writtenSamples: combinedWritten
   }).catch(() => null);
 
