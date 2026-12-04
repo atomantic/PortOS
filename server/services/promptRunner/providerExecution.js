@@ -86,6 +86,8 @@ export async function executeProviderRunOnce({
   provider,
   prompt,
   source,
+  sourceId,
+  label,
   model,
   effort = null,
   executionOptions,
@@ -182,6 +184,8 @@ export async function executeProviderRunOnce({
     model: effectiveModel,
     prompt,
     source,
+    ...(sourceId ? { sourceId } : {}),
+    ...(label ? { label } : {}),
     workspacePath: effectiveCwd,
     effort,
     requestCapabilities,
@@ -212,6 +216,13 @@ export async function executeProviderRunOnce({
       providerName: effectiveProvider.name,
     }).catch(() => { /* best-effort; metadata patch is not load-bearing */ });
   }
+
+  // The toolkit's createRun persists neither timeout nor the fallback's effort, so record what
+  // this attempt enforces; /runs then matches execution for the primary and a proactive swap.
+  await patchRunMetadata(runId, {
+    timeout: timeoutOverride ?? effectiveProvider?.timeout ?? DEFAULT_TIMEOUT_MS,
+    effort: effectiveEffort,
+  }).catch(() => { /* best-effort; metadata patch is not load-bearing */ });
 
   if (executionAttribution) await patchRunMetadata(runId, { executionOptions: executionAttribution });
 

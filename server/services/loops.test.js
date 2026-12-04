@@ -507,10 +507,14 @@ describe('loops.js', () => {
       });
       const loop = await createLoop({ prompt: 'fallback test', interval: '30s', timeout: 4321, runImmediately: false });
       tryReadFile.mockResolvedValue(JSON.stringify(atomicWrite.mock.calls[0][1]));
+      const done = [];
+      loopEvents.on('iteration:complete', (e) => done.push(e));
       await triggerLoop(loop.id);
-      await flushAsync();
+      await flushAsync(200);
+      loopEvents.removeAllListeners('iteration:complete');
       expect(mockCreateRun).not.toHaveBeenCalled();
-      expect(mockRunPrompt.mock.calls[0][0]).toMatchObject({ timeout: 4321, source: 'loop' });
+      expect(mockRunPrompt.mock.calls[0][0]).toMatchObject({ timeout: 4321, source: 'loop', sourceId: loop.id });
+      expect(done[0]).toMatchObject({ provider: 'Fallback', model: 'fb' });
     });
 
     it('stops the run when the loop was stopped before onRunCreated fired', async () => {

@@ -440,7 +440,7 @@ async function executeStagePrompt({ stage, label, prompt, options }) {
   // INSIDE runPromptThroughProvider; wrapping here would deadlock against the inner one.
   const runResult2 = await runPromptThroughProvider({
     provider, model: effectiveModel, prompt, source: options.source || 'staged-llm',
-    timeout: effectiveTimeout ?? provider.timeout ?? DEFAULT_TIMEOUT_MS,
+    timeout: effectiveTimeout,
     maxTokens: options.maxTokens,
     callerPolicy: options.callerPolicy,
     effort: effectiveEffort,

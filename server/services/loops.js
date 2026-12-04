@@ -176,10 +176,9 @@ async function executeIteration(loopId) {
     const startedAt = Date.now();
     runPromptThroughProvider({
       provider,
-      // A proactive fallback may pin a model that belongs only to the selected
-      // fallback provider. Thread that pin through the pre-created run path so
-      // execution uses the same model that createRun recorded.
-      prompt: loop.prompt, source: 'loop',
+      // The hub owns run creation and proactive-fallback model/effort selection.
+      prompt: loop.prompt, source: 'loop', sourceId: id,
+      label: `Loop: ${loop.name} #${iterationNum}`,
       onData, timeout: loop.timeout || DEFAULT_TIMEOUT_MS,
       // The hub creates the record; surface its id so cancellation can find it.
       // A stop issued during admission (before this fires) must still end the run.
