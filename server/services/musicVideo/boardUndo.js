@@ -5,7 +5,7 @@
  * Kept in memory rather than on the stored project record so board snapshots
  * never bloat the Postgres JSONB row or trigger peer sync. Snapshots capture
  * only the board fields a structural edit can change (`scenes`, `songRevision`,
- * and `productionReview` shot locks/approvals), leaving large review history
+ * and `productionReview` shot approvals), leaving large review history
  * untouched.
  */
 
@@ -22,8 +22,8 @@ function snapshotForUndo(project, label) {
     songRevision: project?.songRevision !== undefined ? structuredClone(project.songRevision) : undefined,
     hasApprovals: Boolean(productionReview && Object.hasOwn(productionReview, 'approvals')),
     approvals: productionReview?.approvals !== undefined ? structuredClone(productionReview.approvals) : undefined,
-    hasShotLocks: Boolean(productionReview && Object.hasOwn(productionReview, 'shotLocks')),
-    shotLocks: productionReview?.shotLocks !== undefined ? structuredClone(productionReview.shotLocks) : undefined,
+    hasShotApprovals: Boolean(productionReview && Object.hasOwn(productionReview, 'shotApprovals')),
+    shotApprovals: productionReview?.shotApprovals !== undefined ? structuredClone(productionReview.shotApprovals) : undefined,
   };
 }
 
@@ -67,12 +67,12 @@ export function applyBoardUndoEntry(current, entry) {
   const next = { ...current, scenes: structuredClone(entry.scenes) };
   if (entry.hasSongRevision) next.songRevision = structuredClone(entry.songRevision);
   else delete next.songRevision;
-  if (entry.hasApprovals || entry.hasShotLocks || current.productionReview) {
+  if (entry.hasApprovals || entry.hasShotApprovals || current.productionReview) {
     const productionReview = { ...(current.productionReview || {}) };
     if (entry.hasApprovals) productionReview.approvals = structuredClone(entry.approvals);
     else delete productionReview.approvals;
-    if (entry.hasShotLocks) productionReview.shotLocks = structuredClone(entry.shotLocks);
-    else delete productionReview.shotLocks;
+    if (entry.hasShotApprovals) productionReview.shotApprovals = structuredClone(entry.shotApprovals);
+    else delete productionReview.shotApprovals;
     next.productionReview = productionReview;
   }
   return next;
