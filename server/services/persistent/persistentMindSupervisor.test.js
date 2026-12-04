@@ -1986,6 +1986,24 @@ it('does not auto-resume pauses that are not usage-limit autopauses', async () =
         activeTurn: null,
       });
     });
+
+    it('logs a refused provider call at info and an ordinary interruption at warn', async () => {
+      const { emitLog } = await import('../cos/cosEvents.js');
+      vi.mocked(emitLog).mockClear();
+      await drainDeniedTurn(buildPersistentMindCallDenial({
+        reason: 'Daily allowance exhausted', status: 'waiting', disposition: 'reset-wait',
+      }));
+      expect(vi.mocked(emitLog)).toHaveBeenCalledWith('info', expect.stringContaining('refused a further provider call: Daily allowance exhausted'), expect.anything());
+
+      vi.mocked(emitLog).mockClear();
+      await supervisor.enqueuePersistentMindMessage({ id: 'message-fault', text: 'Think again.' });
+      await supervisor.registerPersistentMindTurnAdapter({
+        prepare: echoProfileAdapter(),
+        run: vi.fn(async () => { throw new Error('provider exploded'); }),
+      });
+      await supervisor.drainPersistentMind();
+      expect(vi.mocked(emitLog)).toHaveBeenCalledWith('warn', expect.stringContaining('interrupted: provider exploded'), expect.anything());
+    });
   });
 
 describe('usage-limit retry time', () => {
@@ -2047,6 +2065,22 @@ describe('usage-limit retry time', () => {
       expect(logged).toContain('[REDACTED]');
       expect(logged).not.toContain(secret);
       expect(logged.length).toBe('⚠️ Persistent mind turn degraded: '.length + 300);
+    });
+
+    it('logs an unselected profile on stdout instead of stderr', async () => {
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      await supervisor.registerPersistentMindTurnAdapter({
+        prepare: vi.fn(async () => ({ ok: false, error: 'Persistent mind profile requires a provider and model' })),
+        run: vi.fn(),
+      });
+      await supervisor.startPersistentMind();
+      await supervisor.enqueuePersistentMindMessage({ id: 'msg-unselected', text: 'No provider yet' });
+      await supervisor.drainPersistentMind();
+
+      expect(mock.root.persistentMind.status).toBe('degraded');
+      expect(logSpy).toHaveBeenCalledWith('⏭️ Persistent mind turn parked: Persistent mind profile requires a provider and model');
+      expect(warnSpy.mock.calls.filter(([msg]) => typeof msg === 'string' && msg.includes('turn degraded'))).toHaveLength(0);
+      logSpy.mockRestore();
     });
 
     it('does not log when a turn is parked as waiting or paused', async () => {

@@ -16,6 +16,7 @@ import { DEFAULT_EIDOVERSE_WORLDS_REPO, normalizeEidoverseWorldsRepo } from '../
 import { loadLateBoundService } from '../lib/lateBoundServices.js';
 import { getSettingsWithStatus, updateSettingsWith } from './settings.js';
 import { recordUserAction } from './userActions.js';
+import { logEidoverseStartupDeferred } from '../lib/eidoverseStartupLog.js';
 
 // Runtime resolution for the feature registry in
 // server/lib/instanceFeatureRegistry.js. Instance features are local to one
@@ -255,7 +256,7 @@ export async function updateInstanceFeature(featureId, enabled) {
     // saved even if the external runtime needs repair; never install here.
     const { reconcileEidoverseRuntime } = await loadLateBoundService('eidoverseRuntime');
     await reconcileEidoverseRuntime()
-      .catch((error) => console.error(`⚠️ Eidoverse startup deferred: ${error.message}`));
+      .catch((error) => logEidoverseStartupDeferred(error));
   }
 
   const detected = await detectFeatureConfiguration();
