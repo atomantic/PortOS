@@ -209,12 +209,12 @@ export async function enqueueFalVideoErase(historyId, {
 }
 
 /** Cancel an in-flight fal.ai video erase job locally and remotely. */
-export async function cancel(jobId) {
+export function cancel(jobId) {
   const entry = activeErases.get(jobId);
   if (!entry) return false;
   entry.aborted = true;
   entry.controller.abort();
-  await cancelFalRequest(entry);
+  void cancelFalRequest(entry);
   return true;
 }
 
@@ -297,16 +297,7 @@ export async function runVideoErase(request) {
   } = request;
 
   const stagedMaskPath = maskFilename ? safeUnder(eraseStagingDir(), maskFilename) : null;
-  const settings = await getSettings();
-  const apiKey = resolveFalApiKey(settings);
-  if (!apiKey) {
-    if (stagedMaskPath) await removeOwnedUpscaleFile(jobId, stagedMaskPath);
-    const error = 'Configure FAL_KEY in Settings → Credentials to use fal.ai video object removal.';
-    videoGenEvents.emit('failed', { generationId: jobId, error });
-    return null;
-  }
-
-  const entry = createFalRequestEntry(apiKey);
+  const entry = createFalRequestEntry(null);
   activeErases.set(jobId, entry);
   const renderStartedAtMs = Date.now();
   const scratch = [];
@@ -315,9 +306,26 @@ export async function runVideoErase(request) {
   let result = null;
   let failureReason = null;
 
+  const assertNotAborted = () => {
+    if (entry.aborted) throw new ServerError('Erase canceled', { status: 499, code: 'ERASE_CANCELED' });
+  };
+
   try {
+    const settings = await getSettings();
+    assertNotAborted();
+    const apiKey = resolveFalApiKey(settings);
+    if (!apiKey) {
+      throw new ServerError('Configure FAL_KEY in Settings → Credentials to use fal.ai video object removal.', {
+        status: 400,
+        code: 'FAL_KEY_MISSING',
+      });
+    }
+    entry.apiKey = apiKey;
+
     const { item, sourcePath } = await resolveEraseSource(historyId, sourceFilename);
+    assertNotAborted();
     const source = await probeEraseSource(sourcePath);
+    assertNotAborted();
     const hasMask = Boolean(stagedMaskPath && existsSync(stagedMaskPath));
     const hasKeypoints = Array.isArray(keypoints) && keypoints.length > 0;
     const plan = buildFalErasePlan({
@@ -345,6 +353,7 @@ export async function runVideoErase(request) {
         frameCount: segment.frameCount,
         signal: entry.controller.signal,
       });
+      assertNotAborted();
       if (!extracted.ok) {
         throw new ServerError(`Failed to extract clip window: ${extracted.reason}`, { status: 500, code: 'ERASE_EXTRACT_FAILED' });
       }
@@ -365,29 +374,34 @@ export async function runVideoErase(request) {
         invert: eraseMethod === 'fal-void',
         signal: entry.controller.signal,
       });
+      assertNotAborted();
       if (!renderedMask.ok) {
         throw new ServerError(`Failed to render mask video: ${renderedMask.reason}`, { status: 500, code: 'ERASE_MASK_FAILED' });
       }
-      const maskBytes = await readFile(maskVideoPath);
+      const maskBytes = await readFile(maskVideoPath, { signal: entry.controller.signal });
+      assertNotAborted();
       maskVideoUrl = await hostFalDataUri({
         apiKey,
         dataUri: `data:video/mp4;base64,${maskBytes.toString('base64')}`,
         fileName: `erase-mask-${historyId.slice(0, 8)}`,
         signal: entry.controller.signal,
       });
+      assertNotAborted();
     }
 
     console.log(`🧹 Erasing video [${historyId.slice(0, 8)}] on ${falModelId} (${segment.startSec}s–${segment.endSec}s, ${segment.frameCount}f)`);
     videoGenEvents.emit('progress', { generationId: jobId, progress: 0.15, status: 'Uploading clip to fal.ai…' });
     videoGenEvents.emit('activity', { generationId: jobId });
 
-    const videoBytes = await readFile(uploadVideoPath);
+    const videoBytes = await readFile(uploadVideoPath, { signal: entry.controller.signal });
+    assertNotAborted();
     const videoUrl = await hostFalDataUri({
       apiKey,
       dataUri: `data:video/mp4;base64,${videoBytes.toString('base64')}`,
       fileName: `erase-src-${historyId.slice(0, 8)}`,
       signal: entry.controller.signal,
     });
+    assertNotAborted();
 
     const falBody = eraseMethod === 'fal-bria'
       ? {
@@ -412,8 +426,10 @@ export async function runVideoErase(request) {
       apiKey,
       modelId: falModelId,
       body: falBody,
+      signal: entry.controller.signal,
     });
     entry.cancelUrl = receipt.cancel_url;
+    assertNotAborted();
 
     const providerName = eraseMethod === 'fal-bria' ? 'Bria Video Eraser' : 'VOID Video Inpainting';
     const completion = await awaitFalCompletion({
@@ -511,6 +527,9 @@ export async function runVideoErase(request) {
     });
   } catch (err) {
     await removeOwnedUpscaleFile(jobId, unpublishedPath);
+    if (entry.cancelPromise || (entry.cancelUrl && !entry.remoteTerminal)) {
+      await cancelFalRequest(entry);
+    }
     const reason = entry.aborted ? 'Canceled while running' : (err?.message || 'Video erase failed');
     if (entry.aborted) console.log(`🛑 Video erase canceled [${jobId.slice(0, 8)}]`);
     else console.error(`❌ Video erase failed [${jobId.slice(0, 8)}]: ${reason}`);
