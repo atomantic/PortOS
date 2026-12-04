@@ -216,12 +216,19 @@ vi.mock('./github/github.js', () => ({
   getPullRequestState: (...args) => getPullRequestStateMock(...args)
 }));
 
-// `deleteMergedRemoteCopy` reads the remote-tracking ref and runs its
-// lease-protected delete through execGit directly (git.js has no helper for
-// either). Defaults to a non-zero exit — the answer that leaves everything alone.
+// `deleteMergedRemoteCopy` and the no-commits path read local refs through
+// execGit directly. Defaults to a non-zero exit — the answer that leaves
+// everything alone.
 const execGitMock = vi.fn().mockResolvedValue({ exitCode: 128, stdout: '', stderr: '' });
 vi.mock('../lib/execGit.js', () => ({
   execGit: (...args) => execGitMock(...args)
+}));
+// The leased remote delete itself is exercised against real Git in
+// git/remoteBranch.test.js; here only what cleanup hands it matters.
+const deleteRemoteBranchAtHeadMock = vi.fn().mockResolvedValue('remote branch state unavailable');
+vi.mock('./git/remoteBranch.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  deleteRemoteBranchAtHead: (...args) => deleteRemoteBranchAtHeadMock(...args)
 }));
 
 // The `if-missing` safety net asks finalize's own PR-claim check whether
@@ -461,17 +468,53 @@ describe('cleanupAgentWorktree - PR-creation path', () => {
     expect(removeWorktree).not.toHaveBeenCalled();
   });
 
-  it('should silently clean up worktree when createPR fails with "No commits between"', async () => {
-    git.push.mockResolvedValue(undefined);
-    git.createPR.mockResolvedValue({ success: false, error: 'GraphQL: No commits between main and cos/task-abc123 (createPullRequest)' });
+  describe('createPR fails with "No commits between"', () => {
+    const PUSHED = '2'.repeat(40);
+    const noCommits = () => {
+      git.push.mockResolvedValue(undefined);
+      git.createPR.mockResolvedValue({ success: false, error: 'GraphQL: No commits between main and cos/task-abc123 (createPullRequest)' });
+    };
+    const pushedHead = (stdout) => execGitMock.mockResolvedValueOnce({ exitCode: stdout ? 0 : 128, stdout, stderr: '' });
+    afterEach(() => execGitMock.mockReset().mockResolvedValue({ exitCode: 128, stdout: '', stderr: '' }));
 
-    const warnings = await cleanupAgentWorktree('agent-1', true, { prCreation: 'always', description: 'Test task' });
+    it('silently cleans up the worktree and deletes the remote branch at the head it pushed', async () => {
+      noCommits();
+      pushedHead(`${PUSHED}\n`);
+      git.deleteBranch.mockResolvedValueOnce({ branch: 'cos/task-abc123', results: { remote: 'deleted' } });
 
-    expect(git.createPR).toHaveBeenCalled();
-    // Agent made no changes — delete remote branch and clean up silently without a warning
-    expect(git.deleteBranch).toHaveBeenCalledWith('/mock/workspace', 'cos/task-abc123', { remote: true });
-    expect(removeWorktree).toHaveBeenCalledWith('agent-1', '/mock/workspace', 'cos/task-abc123', { merge: false });
-    expect(warnings).toHaveLength(0);
+      const warnings = await cleanupAgentWorktree('agent-1', true, { prCreation: 'always', description: 'Test task' });
+
+      expect(git.createPR).toHaveBeenCalled();
+      expect(execGitMock).toHaveBeenCalledWith(['rev-parse', '--verify', 'refs/heads/cos/task-abc123^{commit}'],
+        '/mock/root/data/cos/worktrees/agent-1', { ignoreExitCode: true });
+      // Agent made no changes — delete remote branch and clean up silently without a warning
+      expect(git.deleteBranch).toHaveBeenCalledWith('/mock/workspace', 'cos/task-abc123', { remote: true, expectedRemoteHead: PUSHED });
+      expect(removeWorktree).toHaveBeenCalledWith('agent-1', '/mock/workspace', 'cos/task-abc123', { merge: false });
+      expect(warnings).toHaveLength(0);
+    });
+
+    it('keeps a remote branch that moved after the agent pushed and reports it', async () => {
+      noCommits();
+      pushedHead(`${PUSHED}\n`);
+      git.deleteBranch.mockResolvedValueOnce({ branch: 'cos/task-abc123', results: { remote: 'failed: remote branch head changed' } });
+
+      const warnings = await cleanupAgentWorktree('agent-1', true, { prCreation: 'always', description: 'Test task' });
+
+      expect(git.deleteBranch).toHaveBeenCalledWith('/mock/workspace', 'cos/task-abc123', { remote: true, expectedRemoteHead: PUSHED });
+      expect(warnings).toEqual(['Remote branch cos/task-abc123 kept: failed: remote branch head changed']);
+      // The empty local worktree still goes; only origin's moved branch survives.
+      expect(removeWorktree).toHaveBeenCalledWith('agent-1', '/mock/workspace', 'cos/task-abc123', { merge: false });
+    });
+
+    it('never deletes the remote branch without the pushed head to lease on', async () => {
+      noCommits();
+      pushedHead('');
+
+      const warnings = await cleanupAgentWorktree('agent-1', true, { prCreation: 'always', description: 'Test task' });
+
+      expect(git.deleteBranch).not.toHaveBeenCalled();
+      expect(warnings).toEqual(['Remote branch cos/task-abc123 kept: pushed head unavailable']);
+    });
   });
 
   it('should use auto-merge path when prCreation is never (success)', async () => {
@@ -2579,7 +2622,6 @@ describe('cleanupAgentWorktree - remote copy of a locally merged branch', () => 
   // never touches the network), only when the pushed tip is already merged, and
   // lease-protected so a copy origin moved past is refused rather than deleted.
   const BRANCH = 'cos/task-abc123';
-  const REF = `refs/heads/${BRANCH}`;
   const SHA = 'a'.repeat(40);
   const mergedLocally = () => removeWorktree.mockResolvedValue({ merged: true, removed: true, uncommittedSaved: false, warnings: [] });
   const tracking = (sha) => ({ exitCode: sha ? 0 : 1, stdout: sha ? `${sha}\n` : '', stderr: '' });
@@ -2589,6 +2631,7 @@ describe('cleanupAgentWorktree - remote copy of a locally merged branch', () => 
     // `clearAllMocks` drains calls, not once-queues — reset both mocks so a test
     // that stops early can never hand its leftover answers to the next one.
     execGitMock.mockReset().mockResolvedValue({ exitCode: 128, stdout: '', stderr: '' });
+    deleteRemoteBranchAtHeadMock.mockReset().mockResolvedValue(null);
     git.hasBranchMergeEvidence.mockReset().mockResolvedValue(false);
     getAgent.mockResolvedValue(mockWorktreeAgent());
   });
@@ -2596,14 +2639,14 @@ describe('cleanupAgentWorktree - remote copy of a locally merged branch', () => 
 
   it('deletes origin\'s copy, lease-protected, when the pushed tip is already merged', async () => {
     mergedLocally();
-    execGitMock
-      .mockResolvedValueOnce(tracking(SHA))
-      .mockResolvedValueOnce({ exitCode: 0, stdout: '', stderr: '' });
+    execGitMock.mockResolvedValueOnce(tracking(SHA));
     git.hasBranchMergeEvidence.mockResolvedValueOnce(true);
     const warnings = await cleanupAgentWorktree('agent-1', true, {});
     expect(execGitMock).toHaveBeenNthCalledWith(1, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${BRANCH}`], '/mock/workspace', { ignoreExitCode: true });
     expect(git.hasBranchMergeEvidence).toHaveBeenCalledWith('/mock/workspace', SHA, 'HEAD');
-    expect(execGitMock).toHaveBeenNthCalledWith(2, ['push', `--force-with-lease=${REF}:${SHA}`, 'origin', `:${REF}`], '/mock/workspace', { ignoreExitCode: true });
+    // The tracking-ref SHA is the lease: a stale ref is refused as a moved head.
+    expect(deleteRemoteBranchAtHeadMock).toHaveBeenCalledTimes(1);
+    expect(deleteRemoteBranchAtHeadMock).toHaveBeenCalledWith('/mock/workspace', BRANCH, SHA);
     // A clean finish, not a cleanup issue — no warning, so no recovery task.
     expect(warnings).toEqual([]);
   });
@@ -2614,6 +2657,7 @@ describe('cleanupAgentWorktree - remote copy of a locally merged branch', () => 
     await cleanupAgentWorktree('agent-1', true, {});
     expect(execGitMock).toHaveBeenCalledTimes(1);
     expect(git.hasBranchMergeEvidence).not.toHaveBeenCalled();
+    expect(deleteRemoteBranchAtHeadMock).not.toHaveBeenCalled();
   });
 
   it('leaves the copy alone when the pushed tip is not merged into the checkout', async () => {
@@ -2622,6 +2666,7 @@ describe('cleanupAgentWorktree - remote copy of a locally merged branch', () => 
     git.hasBranchMergeEvidence.mockResolvedValueOnce(false);
     const warnings = await cleanupAgentWorktree('agent-1', true, {});
     expect(execGitMock).toHaveBeenCalledTimes(1);
+    expect(deleteRemoteBranchAtHeadMock).not.toHaveBeenCalled();
     expect(warnings).toEqual([]);
   });
 
@@ -2629,18 +2674,17 @@ describe('cleanupAgentWorktree - remote copy of a locally merged branch', () => 
     removeWorktree.mockResolvedValue({ merged: false, removed: true, uncommittedSaved: false, warnings: [] });
     await cleanupAgentWorktree('agent-1', true, { skipMerge: true });
     expect(execGitMock).not.toHaveBeenCalled();
+    expect(deleteRemoteBranchAtHeadMock).not.toHaveBeenCalled();
   });
 
   it('a refused delete is not a cleanup warning — the repo-state audit reports what is left', async () => {
     mergedLocally();
-    execGitMock
-      .mockResolvedValueOnce(tracking(SHA))
-      .mockResolvedValueOnce({ exitCode: 1, stdout: '', stderr: ` ! [rejected] ${BRANCH} (stale info)` });
+    execGitMock.mockResolvedValueOnce(tracking(SHA));
+    deleteRemoteBranchAtHeadMock.mockResolvedValueOnce('remote branch head changed');
     git.hasBranchMergeEvidence.mockResolvedValueOnce(true);
     const warnings = await cleanupAgentWorktree('agent-1', true, {});
     // The delete was attempted and refused — the silence is deliberate, not a skip.
-    expect(execGitMock).toHaveBeenCalledTimes(2);
-    expect(execGitMock.mock.calls[1][0][0]).toBe('push');
+    expect(deleteRemoteBranchAtHeadMock).toHaveBeenCalledTimes(1);
     expect(warnings).toEqual([]);
   });
 
@@ -2648,9 +2692,8 @@ describe('cleanupAgentWorktree - remote copy of a locally merged branch', () => 
     // Every await in the helper carries its own catch; drop one and a spawn
     // failure rejects the whole cleanup, losing its warnings and the follow-up.
     mergedLocally();
-    execGitMock
-      .mockResolvedValueOnce(tracking(SHA))
-      .mockRejectedValueOnce(new Error('spawn git ENOENT'));
+    execGitMock.mockResolvedValueOnce(tracking(SHA));
+    deleteRemoteBranchAtHeadMock.mockRejectedValueOnce(new Error('spawn git ENOENT'));
     git.hasBranchMergeEvidence.mockResolvedValueOnce(true);
     await expect(cleanupAgentWorktree('agent-1', true, {})).resolves.toEqual([]);
   });

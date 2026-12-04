@@ -21,6 +21,10 @@ registerMergedBranchCleanup(cleanupMerged);
 const HEAD = 'a'.repeat(40);
 const REMOTE = 'https://example.com/team/repo.git';
 const ok = (stdout = '') => ({ stdout, stderr: '', exitCode: 0 });
+// The delete addresses `origin` by name after confirming it still resolves to
+// the endpoint the merge evidence was read from (services/git/remoteBranch.js).
+const leasedDelete = branch => ['push', '--no-follow-tags', `--force-with-lease=refs/heads/${branch}:${HEAD}`, '--', 'origin', `:refs/heads/${branch}`];
+const remoteGitOptions = expect.objectContaining({ ignoreExitCode: true, env: expect.objectContaining({ GIT_TERMINAL_PROMPT: '0' }) });
 let local, remote, fetchFailed, moved, held, fetchEndpoints, pushEndpoints;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -49,7 +53,7 @@ describe('delete merged branches', () => {
     const result = await deleteMergedBranches('/repo');
     expect(result.deleted).toEqual([{ name: 'feature/done', local: 'deleted', remote: 'deleted' }]);
     expect(cleanupMerged).toHaveBeenCalledWith('/repo', HEAD, [{ branch: 'feature/done' }], { activeAgentIds: null, appId: 'app-1', forgeAccount: 'example-account' });
-    expect(execGit).toHaveBeenCalledWith(['push', `--force-with-lease=refs/heads/feature/done:${HEAD}`, '--', REMOTE, ':refs/heads/feature/done'], '/repo', { ignoreExitCode: true });
+    expect(execGit).toHaveBeenCalledWith(leasedDelete('feature/done'), '/repo', remoteGitOptions);
     expect(readBranchCompletionHold).toHaveBeenCalledWith({ repoPath: '/repo', branch: 'feature/done', tip: HEAD, retirement: true });
   });
   it('limits local and remote retirement to selected branches without weakening owner/protected holds', async () => {
@@ -128,13 +132,15 @@ describe('delete merged branches', () => {
     expect(cleanupMerged).not.toHaveBeenCalled();
     expect(execGit.mock.calls.some(([args]) => ['fetch', 'push'].includes(args[0]))).toBe(false);
   });
-  it('keeps reads, merge proof and writes bound when origin changes during retirement', async () => {
+  it('keeps reads and merge proof bound and refuses the write when origin changes during retirement', async () => {
     cleanupMerged.mockImplementation(async (_dir, _target, [{ branch }]) => {
       fetchEndpoints = pushEndpoints = ['https://example.com/other/repo.git'];
       return { cleaned: [branch], skipped: [] };
     });
     const result = await deleteMergedBranches('/repo');
-    expect(result.deleted[0].remote).toBe('deleted');
+    expect(result.deleted[0]).toEqual({ name: 'feature/done', local: 'deleted', remote: null });
+    expect(result.skipped).toEqual(['feature/done (remote: remote target unverified)']);
+    expect(execGit.mock.calls.some(([args]) => args[0] === 'push')).toBe(false);
     for (const [args] of execGit.mock.calls.filter(([args]) => ['fetch', 'ls-remote', 'push'].includes(args[0]))) {
       expect(args).toContain(REMOTE);
       expect(args).not.toContain('origin');
@@ -151,7 +157,7 @@ describe('selected remote retirement', () => {
     expect(cleanupMerged).not.toHaveBeenCalled();
     const pushes = execGit.mock.calls.filter(([args]) => args[0] === 'push');
     expect(pushes).toHaveLength(1);
-    expect(pushes[0][0]).toEqual(['push', `--force-with-lease=refs/heads/feature/done:${HEAD}`, '--', REMOTE, ':refs/heads/feature/done']);
+    expect(pushes[0][0]).toEqual(leasedDelete('feature/done'));
   });
   it.each(['local ref', 'tracking alias', 'holder', 'unknown holders'])('retains a recovery ref with %s', async kind => {
     const exec = execGit.getMockImplementation();
