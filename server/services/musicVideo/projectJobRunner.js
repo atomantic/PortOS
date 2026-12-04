@@ -29,13 +29,13 @@ const TERMINAL = Symbol('project-job-terminal');
 
 /**
  * What `work` returns when it needs control of the terminal frame: the frame
- * itself (`null` when `work` already broadcast it), an optional `beforeFrame`
- * hook that runs after the slot is released and before the frame, and `retain`
+ * itself (`null` when `work` already broadcast it; then pass the job's final `status`),
+ * an optional `beforeFrame` hook that runs after the slot is released and before the frame, and `retain`
  * for a job whose record outlives the replay window (the module then deletes it
  * from `runner.jobs`). Without it, whatever `work` returns becomes the fields of
  * the `complete` frame.
  */
-export const terminal = (frame, { beforeFrame = null, retain = false } = {}) => ({ [TERMINAL]: true, frame, beforeFrame, retain });
+export const terminal = (frame, { beforeFrame = null, retain = false, status = null } = {}) => ({ [TERMINAL]: true, frame, beforeFrame, retain, status });
 
 const STATUS_OF_FRAME = { complete: 'complete', canceled: 'canceled', error: 'error' };
 
@@ -99,8 +99,8 @@ export function createProjectJobRunner({
     if (active.get(projectId) === jobId && !jobs.has(jobId)) release(projectId);
   };
 
-  const settle = async (job, projectId, { frame, beforeFrame, retain }, cleanup) => {
-    job.status = STATUS_OF_FRAME[frame?.type] || job.status;
+  const settle = async (job, projectId, { frame, beforeFrame, retain, status }, cleanup) => {
+    job.status = STATUS_OF_FRAME[frame?.type] || status || job.status;
     job.settled = true;
     if (active.get(projectId) === job.id) release(projectId);
     // A failing cleanup, listener or dead client must not strand the frame or the close.

@@ -22,7 +22,7 @@ export async function startLyricVerify(projectId) {
   const racedAlignJobId = getReservedLyricAlignJobId(projectId);
   if (racedAlignJobId) throw alignBusy(racedAlignJobId);
   // A start that raced this one resolves to the running job.
-  return runner.start(projectId, async ({ signal, broadcast }) => {
+  return runner.start(projectId, async ({ signal, broadcast, job }) => {
     broadcast({ type: 'progress', stage: 'preparing' });
     const result = await verifyLyricSheet(project, stem, { signal, isCancelled: () => signal.aborted, onProgress: frame => broadcast({ type: 'progress', ...frame }) });
     if (signal.aborted) throw canceled();
@@ -31,12 +31,13 @@ export async function startLyricVerify(projectId) {
       throw new ServerError('The song or lyrics changed during the check. Run it again.', { status: 409, code: 'LYRIC_VERIFY_CHANGED' });
     }
     if (signal.aborted) throw canceled();
+    // Past the last cancel check: a cancel is refused while the cues are saved.
+    job.committing = true;
     const misplaced = new Set((result.misplacedCues || []).map(cue => cue.cueId));
     let saved = fresh;
     if (misplaced.size) {
       const outcome = await mutateProjectRecord(projectId, current => {
         if (fingerprint(current) !== fingerprint(project)) throw new ServerError('The song or lyrics changed during the check. Run it again.', { status: 409, code: 'LYRIC_VERIFY_CHANGED' });
-        if (signal.aborted) throw canceled();
         return { project: { ...current,
           lyricCues: current.lyricCues.map(cue => misplaced.has(cue.id) ? { ...cue, suspect: true } : cue),
           ...(current.productionReview?.draft ? { productionReview: { ...current.productionReview,

@@ -170,12 +170,13 @@ describe('terminal frames', () => {
     const { jobId } = runner.start('p', async ({ broadcast }) => {
       await gate.promise;
       broadcast({ type: 'complete', extra: 1 });
-      return terminal(null);
+      return terminal(null, { status: 'complete' });
     });
     const seen = frames(runner.jobs.get(jobId));
     gate.resolve();
     await settled(runner, jobId);
     expect(seen).toEqual([{ type: 'complete', extra: 1 }]);
+    expect(runner.jobs.get(jobId)).toMatchObject({ status: 'complete', settled: true });
   });
 
   it('survives a throwing hook and a dead client, and still closes', async () => {

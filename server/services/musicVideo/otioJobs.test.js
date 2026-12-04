@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 
 const state = vi.hoisted(() => ({ plan: null, writeOtioPackage: null, signalSeen: false }));
@@ -17,6 +20,20 @@ const stream = () => {
 };
 // The job makes a real temp dir before it writes, so wait on what the test asserts.
 const settle = (ready = () => true) => vi.waitFor(() => expect(Boolean(ready())).toBe(true));
+
+// Finished exports keep their temp dir until the download expires; give them a test-owned root.
+const realTmp = { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP };
+let testTmp;
+beforeAll(() => {
+  testTmp = mkdtempSync(join(tmpdir(), 'otio-jobs-test-'));
+  Object.assign(process.env, { TMPDIR: testTmp, TMP: testTmp, TEMP: testTmp });
+});
+afterAll(() => {
+  for (const [key, value] of Object.entries(realTmp)) {
+    if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  }
+  rmSync(testTmp, { recursive: true, force: true });
+});
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
