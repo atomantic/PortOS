@@ -17,7 +17,7 @@ import { isLoopbackEndpoint, isPrivateNetworkEndpoint } from './localEndpoint.js
 import { LOCAL_RUNTIME_LABELS, LOCAL_RUNTIME_MANAGE_URLS } from './modelPinMembership.js';
 import { opencodeLocalBaseUrl } from './opencodeLocalProviders.js';
 import { PORTS } from './ports.js';
-import { SPLASH_MODEL, SPLASH_ORIGIN } from './splashRuntime.js';
+import { recommendedSplashContext, SPLASH_MODEL, SPLASH_ORIGIN } from './splashRuntime.js';
 
 /** Flagship local model PortOS currently recommends on capable hardware. */
 export const LATEST_RECOMMENDED_LOCAL_MODEL = Object.freeze({
@@ -68,14 +68,6 @@ export function describeMachineSpecs(capabilities, { chipModel = null } = {}) {
   }
   if (memory !== null) parts.push(`${Math.round(memory)} GB RAM`);
   return parts.join(' · ');
-}
-
-/** Recommended Splash context window (must be in `SPLASH_CONTEXT_WINDOWS`) scaled to Apple Silicon memory. */
-function appleSplashContextTarget(totalMemoryGb) {
-  if (totalMemoryGb >= 128) return 1_000_000;
-  if (totalMemoryGb >= 64) return 524_288;
-  if (totalMemoryGb >= 48) return 262_144;
-  return 65_536;
 }
 
 /** Recommended MTPLX context window for Inkling 2 Mini scaled to Apple Silicon unified memory. */
@@ -299,7 +291,7 @@ export function recommendLocalModelSetup(capabilities, { splashSupported = false
   // 1. Apple Silicon with >= 32 GB unified memory -> Inkling 2 Mini.
   if (platform === 'darwin' && caps.appleSilicon === true && memory !== null && memory >= 32) {
     if (splashSupported) {
-      const contextTarget = appleSplashContextTarget(memory);
+      const contextTarget = recommendedSplashContext(memory);
       return Object.freeze({
         id: 'apple-splash-inkling-2-mini',
         machine,

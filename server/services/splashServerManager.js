@@ -1,7 +1,8 @@
 /** Owns user-triggered Splash install/update/start/stop without taking over an external server. */
 
+import os from 'node:os';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
-import { isSplashContextWindow, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN } from '../lib/splashRuntime.js';
+import { isSplashContextWindow, recommendedSplashContext, SPLASH_CONTEXT, SPLASH_MODEL, SPLASH_ORIGIN } from '../lib/splashRuntime.js';
 import { MANAGED_RUNTIME_APPS } from '../lib/managedRuntimeApps.js';
 import { createBundleDaemon } from '../lib/managedDaemon.js';
 import { ServerError } from '../lib/errorHandler.js';
@@ -25,7 +26,8 @@ async function configuredContextWindow({ forStart = false } = {}) {
   const { settings, corrupt } = await readSettingsStrict();
   if (corrupt && forStart) throw fail('Splash context settings could not be read.', 503, 'SPLASH_SETTINGS_UNAVAILABLE');
   const value = settings?.localLlm?.splash?.contextWindow;
-  return isSplashContextWindow(value) ? value : SPLASH_CONTEXT;
+  // Nothing saved: serve the window this machine's memory supports, not the 64K floor (the same table guided setup recommends).
+  return isSplashContextWindow(value) ? value : recommendedSplashContext(os.totalmem() / 2 ** 30);
 }
 
 function matchesLaunch(processInfo, version) {

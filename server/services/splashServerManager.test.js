@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
+import os, { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -95,6 +95,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.unstubAllEnvs();
+  vi.mocked(os.totalmem).mockRestore?.();
   await rm(mocks.data, { recursive: true, force: true });
 });
 
@@ -142,7 +143,13 @@ it('tails the verified Splash process and caps the log lines and line length', a
   expect(mocks.pm2Command).not.toHaveBeenCalled();
 });
 
+it.each([[16, 65536], [48, 262144], [64, 524288], [128, 1000000]])('serves the %i GB memory-scaled context window when none is saved', async (memoryGb, expected) => {
+  vi.spyOn(os, 'totalmem').mockReturnValue(memoryGb * 2 ** 30);
+  await expect(getSplashManagedState()).resolves.toMatchObject({ requestedContextWindow: expected });
+});
+
 it('installs the verified bundle and checkpoint, starts only from cache, and stops only the owned PM2 instance', async () => {
+  vi.spyOn(os, 'totalmem').mockReturnValue(16 * 2 ** 30);
   await expect(getSplashManagedState()).resolves.toMatchObject({ installed: false, managed: false, requestedContextWindow: 65536 });
   await expect(startSplashServer()).rejects.toMatchObject({ code: 'SPLASH_NOT_INSTALLED' });
   expect(mocks.pm2Command).not.toHaveBeenCalled();
