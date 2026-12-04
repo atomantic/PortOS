@@ -133,12 +133,8 @@ function isImplementationDetail(content) {
 // PostgreSQL text refuses NUL, and a federation peer skips a row carrying one.
 const cleanString = value => (typeof value === 'string' ? value.replaceAll('\0', '').trim() : '');
 
-// Cut at `max` UTF-16 units without leaving half of a surrogate pair behind.
-function truncateText(text, max) {
-  if (text.length <= max) return text;
-  const cut = text.slice(0, max);
-  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut;
-}
+// Cut at `max` UTF-16 units; a pair split by the cut becomes U+FFFD, as `normalizePgString` repairs it.
+const truncateText = (text, max) => text.slice(0, max).toWellFormed().trim();
 
 /**
  * Bound one extracted memory to the fields a stored memory may hold, so every
@@ -147,10 +143,10 @@ function truncateText(text, max) {
  * type, tag and content values. Returns null when no content remains.
  */
 function normalizeExtractedMemory(memory) {
-  const content = truncateText(cleanString(memory.content), MEMORY_CONTENT_MAX_LENGTH).trim();
+  const content = truncateText(cleanString(memory.content), MEMORY_CONTENT_MAX_LENGTH);
   if (!content) return null;
   const type = cleanString(memory.type).toLowerCase();
-  const category = truncateText(cleanString(memory.category), MEMORY_CATEGORY_MAX_LENGTH).trim();
+  const category = truncateText(cleanString(memory.category), MEMORY_CATEGORY_MAX_LENGTH);
   const tags = [...new Set((Array.isArray(memory.tags) ? memory.tags : [])
     .map(cleanString)
     .filter(tag => tag && tag.length <= MEMORY_TAG_MAX_LENGTH))].slice(0, MEMORY_MAX_TAGS);
