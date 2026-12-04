@@ -26,13 +26,66 @@ function CandidateName({ candidate }) {
   );
 }
 
+const median = (values) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
+
+/**
+ * One row per fixture across repeated passes: how many attempts passed, the median attempt time
+ * and each attempt's verdict in pass order. A run from before passes existed has one attempt each.
+ */
+export function groupTrialAttempts(attempts) {
+  const byFixture = new Map();
+  for (const attempt of attempts) {
+    if (!byFixture.has(attempt.id)) byFixture.set(attempt.id, { id: attempt.id, label: attempt.label, attempts: [] });
+    byFixture.get(attempt.id).attempts.push(attempt);
+  }
+  return [...byFixture.values()].map((row) => ({
+    ...row,
+    passed: row.attempts.filter((attempt) => attempt.verdict === 'pass').length,
+    medianMs: median(row.attempts.map((attempt) => attempt.elapsedMs)),
+  }));
+}
+
+function FixtureResults({ fixtures }) {
+  return (
+    <ul className="space-y-1 text-xs text-gray-400">
+      {fixtures.map((fixture) => (
+        <li key={`${fixture.id}-${fixture.pass ?? 1}`}>
+          <span className={fixture.verdict === 'pass' ? 'text-green-400' : 'text-gray-300'}>{fixture.label} · {verdicts[fixture.verdict]}</span>
+          <span> · {formatDurationMs(fixture.elapsedMs)} · Warm/cold {fixture.warmStatus}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function RepeatedFixtureResults({ fixtures }) {
+  return (
+    <ul className="space-y-1 text-xs text-gray-400">
+      {groupTrialAttempts(fixtures).map((row) => (
+        <li key={row.id}>
+          <span className={row.passed === row.attempts.length ? 'text-green-400' : row.passed ? 'text-amber-300' : 'text-gray-300'}>
+            {row.label} · {formatCount(row.passed)}/{formatCount(row.attempts.length)} passed
+          </span>
+          <span> · median {formatDurationMs(row.medianMs)}</span>
+          <span className="block text-gray-500">{row.attempts.map((attempt) => verdicts[attempt.verdict]).join(' · ')}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function RunComparison({ run }) {
+  const passes = run.passes ?? 1;
   return (
     <article className="@container rounded-xl border border-port-border bg-port-card p-4 space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 className="font-medium text-gray-200">{formatDateTime(run.startedAt)}</h3>
         <p className="text-xs text-gray-400">
-          Suite {run.suiteVersion} · {formatDurationMs(run.timeoutMs)} budget per fixture · {run.status}
+          Suite {run.suiteVersion} · {passes > 1 ? `${formatCount(passes)} passes · ` : ''}{formatDurationMs(run.timeoutMs)} budget per fixture · {run.status}
         </p>
       </div>
       {run.error && <p role="status" className="text-sm text-amber-300">{run.error}</p>}
@@ -42,16 +95,10 @@ function RunComparison({ run }) {
             <CandidateName candidate={candidate} />
             <p className="text-sm text-gray-300 tabular-nums">
               <span className="text-lg font-semibold text-white">{formatCount(candidate.passed)} / {formatCount(candidate.total)} passed</span>
+              {passes > 1 && candidate.total > 0 && <span> ({Math.round((candidate.passed / candidate.total) * 100)}%)</span>}
               {' · '}{formatDurationMs(candidate.elapsedMs)}
             </p>
-            <ul className="space-y-1 text-xs text-gray-400">
-              {candidate.fixtures.map((fixture) => (
-                <li key={fixture.id}>
-                  <span className={fixture.verdict === 'pass' ? 'text-green-400' : 'text-gray-300'}>{fixture.label} · {verdicts[fixture.verdict]}</span>
-                  <span> · {formatDurationMs(fixture.elapsedMs)} · Warm/cold {fixture.warmStatus}</span>
-                </li>
-              ))}
-            </ul>
+            {passes > 1 ? <RepeatedFixtureResults fixtures={candidate.fixtures} /> : <FixtureResults fixtures={candidate.fixtures} />}
           </div>
         ))}
       </div>
@@ -63,6 +110,7 @@ export default function CodingTrialsPanel({ disabled }) {
   const [report, setReport] = useState(null);
   const [active, setActive] = useState(null);
   const [selection, setSelection] = useState([]);
+  const [passes, setPasses] = useState(1);
   const [loadError, setLoadError] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [pending, setPending] = useState(false);
@@ -135,7 +183,7 @@ export default function CodingTrialsPanel({ disabled }) {
       <section className="rounded-xl border border-port-border bg-port-card p-4 space-y-3" aria-label="Start a coding trial">
         <h2 className="font-semibold text-gray-200">Compare local coding presets</h2>
         <p className="text-sm text-gray-400">
-          Choose at least two presets. Each gets the same {formatCount(report.fixtures.length)} fixtures and {formatDurationMs(report.timeoutMs)} per fixture. Runs execute in selection order, with patches scored in Docker.
+          Choose at least two presets. Each gets the same {formatCount(report.fixtures.length)} fixtures and {formatDurationMs(report.timeoutMs)} per fixture. Runs execute in selection order, with patches scored in Docker. An agent that passes once can fail the next time, so more passes give a pass rate instead of a single result; each pass reruns every fixture.
         </p>
         {report.unavailable && <p className="text-sm text-amber-300">{report.unavailable}</p>}
         {report.candidates.length < 2 && (
@@ -161,13 +209,24 @@ export default function CodingTrialsPanel({ disabled }) {
           {report.fixtures.map((item) => <p key={item.id} className="mt-2">{item.label} · {item.prompt}</p>)}
         </details>
         <div className="flex flex-wrap items-center gap-3">
+          {(report.passOptions?.length ?? 0) > 1 && (
+            <label className="flex items-center gap-2 text-sm text-gray-400">
+              Passes
+              <select value={passes} disabled={busy || disabled} onChange={(e) => setPasses(Number(e.target.value))}
+                className="min-h-11 rounded border border-port-border bg-port-bg px-2 py-2 text-sm text-gray-200">
+                {report.passOptions.map((n) => (
+                  <option key={n} value={n}>{n} · {formatCount(n * report.fixtures.length)} attempts per preset</option>
+                ))}
+              </select>
+            </label>
+          )}
           <button className={buttonClass} disabled={busy || disabled || selected.length < 2 || Boolean(report.unavailable)}
-            onClick={() => changeRun(() => startCodingTrials(selected, { silent: true }))}>Run coding trials</button>
+            onClick={() => changeRun(() => startCodingTrials(selected, { silent: true }, report.passOptions?.includes(passes) ? passes : 1))}>Run coding trials</button>
           {running(active) && (
             <button className={buttonClass} disabled={pending || active.status === 'cancelling'}
               onClick={() => changeRun(() => cancelCodingTrials(active.id, { silent: true }))}>Cancel run</button>
           )}
-          {running(active) && <p role="status" className="text-sm text-gray-300">{active.status === 'cancelling' ? 'Cancelling…' : current && fixture ? `${current.model} · ${fixture.label} · ${active.current.phase === 'verifying' ? 'Verifying patch' : 'Running harness'}` : 'Preparing fixtures…'}</p>}
+          {running(active) && <p role="status" className="text-sm text-gray-300">{active.status === 'cancelling' ? 'Cancelling…' : current && fixture ? `${current.model} · ${fixture.label}${(active.passes ?? 1) > 1 ? ` · pass ${active.current.pass}/${active.passes}` : ''} · ${active.current.phase === 'verifying' ? 'Verifying patch' : 'Running harness'}` : 'Preparing fixtures…'}</p>}
         </div>
         {actionError && <p role="alert" className="text-sm text-amber-300">{actionError.message} {actionError.code === 'CONTAINMENT_UNAVAILABLE' && <Link className="underline" to="/settings/features">Docker containment settings</Link>}</p>}
         {loadError && <ListLoadError what="coding trials" error={loadError} onRetry={load} />}

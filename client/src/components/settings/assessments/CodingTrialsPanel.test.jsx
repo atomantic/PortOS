@@ -2,7 +2,7 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import { beforeEach, expect, it, vi } from 'vitest';
-import CodingTrialsPanel from './CodingTrialsPanel.jsx';
+import CodingTrialsPanel, { groupTrialAttempts } from './CodingTrialsPanel.jsx';
 import { cancelCodingTrials, getCodingTrials, startCodingTrials } from '../../../services/apiLocalLlm.js';
 
 const { listeners } = vi.hoisted(() => ({ listeners: new Map() }));
@@ -43,7 +43,7 @@ it('starts two presets in selection order, shows live grading, and cancels the e
   expect(start).toBeDisabled();
   await user.click(options[0]);
   await user.click(start);
-  expect(startCodingTrials).toHaveBeenCalledWith(['claude-ollama', 'llama'], { silent: true });
+  expect(startCodingTrials).toHaveBeenCalledWith(['claude-ollama', 'llama'], { silent: true }, 1);
 
   await act(() => listeners.get('localLlm:coding-trials:changed')(active));
   expect(screen.getByRole('status')).toHaveTextContent('Verifying patch');
@@ -79,4 +79,48 @@ it('retains a terminal save error when history reloads without that run', async 
   }));
   expect(getCodingTrials).toHaveBeenCalledTimes(2);
   expect(screen.getByText('The coding trial could not save its results.')).toBeInTheDocument();
+});
+
+it('runs the picked number of passes and reports each fixture as a pass rate', async () => {
+  getCodingTrials.mockResolvedValue({
+    candidates, fixtures, timeoutMs: 300000, suiteVersion: 1, active: null, passOptions: [1, 3, 5],
+    runs: [{
+      ...active, id: 'repeated', status: 'complete', current: null, passes: 3,
+      candidates: [{
+        ...active.candidates[0], passed: 4, total: 6, elapsedMs: 9000,
+        fixtures: [
+          { ...fixtures[0], pass: 1, verdict: 'pass', elapsedMs: 1000, warmStatus: 'not observed' },
+          { ...fixtures[1], pass: 1, verdict: 'wrong_patch', elapsedMs: 2000, warmStatus: 'not observed' },
+          { ...fixtures[0], pass: 2, verdict: 'pass', elapsedMs: 3000, warmStatus: 'not observed' },
+          { ...fixtures[1], pass: 2, verdict: 'pass', elapsedMs: 1000, warmStatus: 'not observed' },
+          { ...fixtures[0], pass: 3, verdict: 'pass', elapsedMs: 1000, warmStatus: 'not observed' },
+          { ...fixtures[1], pass: 3, verdict: 'timeout', elapsedMs: 1000, warmStatus: 'not observed' },
+        ],
+      }, active.candidates[1]],
+    }],
+  });
+  startCodingTrials.mockResolvedValue({ ...active, current: null, passes: 5 });
+  const user = userEvent.setup();
+  render(<MemoryRouter><CodingTrialsPanel /></MemoryRouter>);
+  const options = await screen.findAllByRole('checkbox');
+  expect(screen.getByText(/3 passes/)).toBeInTheDocument();
+  expect(screen.getByText('4 / 6 passed')).toBeInTheDocument();
+  expect(screen.getByText('(67%)')).toBeInTheDocument();
+  expect(screen.getByText('Cart totals · 3/3 passed')).toBeInTheDocument();
+  expect(screen.getByText('Event router · 1/3 passed')).toBeInTheDocument();
+  expect(screen.getByText('Checks failed · Pass · Timed out')).toBeInTheDocument();
+
+  await user.selectOptions(screen.getByLabelText('Passes'), '5');
+  await user.click(options[0]);
+  await user.click(options[1]);
+  await user.click(screen.getByRole('button', { name: 'Run coding trials' }));
+  expect(startCodingTrials).toHaveBeenCalledWith(['llama', 'claude-ollama'], { silent: true }, 5);
+});
+
+it('groups attempts by fixture with the median attempt time', () => {
+  expect(groupTrialAttempts([
+    { id: 'a', label: 'A', verdict: 'pass', elapsedMs: 10 },
+    { id: 'a', label: 'A', verdict: 'no_edit', elapsedMs: 30 },
+    { id: 'a', label: 'A', verdict: 'pass', elapsedMs: 20 },
+  ])).toEqual([expect.objectContaining({ id: 'a', passed: 2, medianMs: 20 })]);
 });

@@ -7,6 +7,7 @@ import {
   DOCKER_CONTAINMENT_DEFAULT_NODE_MAJOR, DOCKER_CONTAINMENT_FEATURE_ID, DOCKER_CONTAINMENT_PATHS, DOCKER_CONTAINMENT_SETTINGS_KEY,
 } from '../lib/dockerContainment.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { CODING_TRIAL_PASS_OPTIONS } from '../lib/codingTrialValidation.js';
 import { PATHS, atomicWrite } from '../lib/fileUtils.js';
 import { claimHeavyLocalJob } from '../lib/heavyJobClaim.js';
 import { CONTAINMENT_UNAVAILABLE, getDockerContainmentStatus, runContained } from './dockerContainment.js';
@@ -24,6 +25,13 @@ export const CODING_TRIAL_TIMEOUT_MS = 5 * 60_000;
 
 let active = null;
 let preparing = false;
+
+/**
+ * The attempts one candidate makes: every fixture once per pass, pass by pass, so a slow first
+ * request (weights paging in) lands on pass 1 of the first fixture rather than on every attempt of it.
+ */
+export const codingTrialSchedule = (fixtures, passes) =>
+  Array.from({ length: passes }, (_, index) => fixtures.map((fixture) => ({ fixture, pass: index + 1 }))).flat();
 
 async function readHistory() {
   const raw = await readFile(runFile(), 'utf8').catch((error) => {
@@ -58,6 +66,7 @@ export async function getCodingTrials() {
     active: active ? structuredClone(active.run) : null,
     suiteVersion: CODING_TRIALS_SUITE_VERSION,
     timeoutMs: CODING_TRIAL_TIMEOUT_MS,
+    passOptions: CODING_TRIAL_PASS_OPTIONS,
     fixtures: CODING_TRIALS_FIXTURES.map((fixture) => ({ id: fixture.id, label: fixture.label, prompt: codingTrialPrompt(fixture) })),
   };
 }
@@ -113,9 +122,9 @@ async function execute(current, candidates, settings, claim) {
   try {
     for (const [index, candidate] of candidates.entries()) {
       const row = run.candidates[index];
-      for (const fixture of CODING_TRIALS_FIXTURES) {
+      for (const { fixture, pass } of codingTrialSchedule(CODING_TRIALS_FIXTURES, run.passes)) {
         if (signal.aborted) break;
-        run.current = { candidateId: candidate.id, fixtureId: fixture.id, phase: 'coding' };
+        run.current = { candidateId: candidate.id, fixtureId: fixture.id, pass, phase: 'coding' };
         notify(current);
         const root = await realpath(await mkdtemp('/private/tmp/portos-coding-trial-'));
         const start = performance.now();
@@ -129,7 +138,7 @@ async function execute(current, candidates, settings, claim) {
           });
           if (signal.aborted) break;
           const elapsedMs = Math.round(performance.now() - start);
-          row.fixtures.push({ id: fixture.id, label: fixture.label, verdict, elapsedMs, warmStatus: 'not observed' });
+          row.fixtures.push({ id: fixture.id, label: fixture.label, pass, verdict, elapsedMs, warmStatus: 'not observed' });
           row.elapsedMs += elapsedMs;
           if (verdict === 'pass') row.passed += 1;
           notify(current);
@@ -170,7 +179,8 @@ async function execute(current, candidates, settings, claim) {
   }
 }
 
-export async function startCodingTrials(ids, onChange) {
+export async function startCodingTrials(ids, onChange, { passes = 1 } = {}) {
+  const passCount = CODING_TRIAL_PASS_OPTIONS.includes(passes) ? passes : 1;
   if (active || preparing) throw new ServerError('A coding trial is already in progress.', { status: 409, code: 'CODING_TRIAL_BUSY' });
   preparing = true;
   try {
@@ -193,10 +203,10 @@ export async function startCodingTrials(ids, onChange) {
     const claim = await claimHeavyLocalJob({ kind: 'coding-trials', id });
     if (!claim.ok) throw new ServerError('The local accelerator is already in use.', { status: 409, code: 'CODING_TRIAL_BUSY' });
     const run = {
-      id, suiteVersion: CODING_TRIALS_SUITE_VERSION, timeoutMs: CODING_TRIAL_TIMEOUT_MS,
+      id, suiteVersion: CODING_TRIALS_SUITE_VERSION, timeoutMs: CODING_TRIAL_TIMEOUT_MS, passes: passCount,
       startedAt: new Date().toISOString(), finishedAt: null, status: 'running', current: null, error: null, errorCode: null,
       candidates: candidates.map((candidate) => ({
-        ...publicTrialCandidate(candidate), passed: 0, total: CODING_TRIALS_FIXTURES.length, elapsedMs: 0, fixtures: [],
+        ...publicTrialCandidate(candidate), passed: 0, total: CODING_TRIALS_FIXTURES.length * passCount, elapsedMs: 0, fixtures: [],
       })),
     };
     const current = { run, controller: new AbortController(), onChange };
