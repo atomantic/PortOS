@@ -390,3 +390,39 @@ it('does not show completed runs in current view, but displays running runs', as
   expect(screen.queryByText(/completed · 2\/2 steps/)).not.toBeInTheDocument();
   expect(screen.queryByText(/maintenance sequence complete/)).not.toBeInTheDocument();
 });
+
+it('hides Retry while loading, shows it as a bordered button on load error, and styles runner actions for touch', async () => {
+  let rejectLoad;
+  getMaintenanceRuns.mockImplementationOnce(() => new Promise((_, reject) => { rejectLoad = reject; }));
+  render(<MemoryRouter><AppQualityRunner app={app} /></MemoryRouter>);
+  expect(screen.getByText('Loading runner status…')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  await act(async () => {});
+
+  await act(async () => rejectLoad(new Error('Offline')));
+  const retryButton = await screen.findByRole('button', { name: 'Retry' });
+  expect(retryButton).toHaveClass('border', 'pointer-coarse:min-h-11');
+
+  const archivedButton = screen.getByRole('button', { name: /View archived runs/ });
+  expect(archivedButton).toHaveClass('border', 'pointer-coarse:min-h-11');
+
+  getMaintenanceRuns.mockResolvedValueOnce({ runs: [
+    { id: 'run-stop', appId: app.id, status: 'stopped', steps: [] },
+    { id: 'run-active', appId: app.id, status: 'running', steps: [] },
+  ] });
+  fireEvent.click(retryButton);
+  expect(await screen.findByRole('button', { name: 'Archive run history' })).toHaveClass('border', 'pointer-coarse:min-h-11');
+  expect(screen.getByRole('button', { name: 'Stop remaining checks' })).toHaveClass('border', 'pointer-coarse:min-h-11');
+});
+
+it('shows an inline reason beside the disabled Run CTA when unavailable or unconfigured', async () => {
+  const { rerender } = render(<MemoryRouter><AppQualityRunner app={{ id: 'app-1', quality: { unavailable: true, categories: [{ id: 'security', label: 'Security', score: null }] } }} /></MemoryRouter>);
+  await waitFor(() => expect(screen.queryByText('Loading runner status…')).not.toBeInTheDocument());
+  expect(screen.getByRole('button', { name: 'Run now' })).toBeDisabled();
+  expect(screen.getByText(/Quality data is unavailable/)).toBeInTheDocument();
+
+  useProviderModels.mockReturnValueOnce({ providers: [], selectedProviderId: '', selectedModel: '', availableModels: [], loading: false });
+  rerender(<MemoryRouter><AppQualityRunner app={app} /></MemoryRouter>);
+  expect(screen.getByRole('button', { name: 'Run 2 checks now' })).toBeDisabled();
+  expect(screen.getByText(/Select a provider and model/)).toBeInTheDocument();
+});

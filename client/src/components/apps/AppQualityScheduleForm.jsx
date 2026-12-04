@@ -58,6 +58,13 @@ export default function AppQualityScheduleForm({ app }) {
   // Apply gates on it: the grid and the button label read the LAST plan, so
   // applying mid-debounce would write a selection the user never saw previewed.
   const [planStale, setPlanStale] = useState(false);
+  // True only while a re-plan (debounce or preview request) is actively running.
+  const [replanning, setReplanning] = useState(false);
+  // True when the latest preview attempt failed, keeping planStale true without
+  // falsely claiming a re-plan is still in flight.
+  const [previewFailed, setPreviewFailed] = useState(false);
+  // Bumping this re-runs the preview effect to retry a failed re-plan.
+  const [previewToken, setPreviewToken] = useState(0);
   // The initial GET already carries the plan for the untouched form, so the
   // first run of the preview effect has nothing to ask for.
   const untouched = useRef(true);
@@ -90,6 +97,8 @@ export default function AppQualityScheduleForm({ app }) {
     setHasSaved(false);
     setError('');
     setPlanStale(false);
+    setReplanning(false);
+    setPreviewFailed(false);
     untouched.current = true;
     revision.current += 1;
     getAppQualitySchedule(app.id)
@@ -113,6 +122,9 @@ export default function AppQualityScheduleForm({ app }) {
     if (untouched.current) { untouched.current = false; return undefined; }
     const mine = ++revision.current;
     setPlanStale(true);
+    setReplanning(true);
+    setPreviewFailed(false);
+    setError('');
     const timer = setTimeout(() => {
       previewAppQualitySchedule(app.id, body())
         .then(response => {
@@ -120,6 +132,8 @@ export default function AppQualityScheduleForm({ app }) {
           setData(response);
           setError('');
           setPlanStale(false);
+          setReplanning(false);
+          setPreviewFailed(false);
         })
         .catch(err => {
           if (mine !== revision.current) return;
@@ -127,13 +141,15 @@ export default function AppQualityScheduleForm({ app }) {
           // Still stale — the shown plan does not describe the form, and Apply
           // must stay shut rather than write something never previewed.
           setPlanStale(true);
+          setReplanning(false);
+          setPreviewFailed(true);
         });
     }, PREVIEW_DEBOUNCE_MS);
     return () => clearTimeout(timer);
     // `data` is deliberately NOT a dependency — this effect writes it, so
     // depending on it would re-plan forever. `body` closes over every field the
     // plan actually reads.
-  }, [app.id, selected, options, body]);
+  }, [app.id, selected, options, body, previewToken]);
 
   const apply = async () => {
     setBusy(true);
@@ -156,6 +172,8 @@ export default function AppQualityScheduleForm({ app }) {
     if (result?.failure) return toast.error(result.failure.message || 'Could not load the default schedule');
     setError('');
     setPlanStale(false);
+    setReplanning(false);
+    setPreviewFailed(false);
     seedForm(result);
   };
 
@@ -163,7 +181,7 @@ export default function AppQualityScheduleForm({ app }) {
     <h4 className="sr-only">Weekly quality schedule</h4>
     <p role="alert" className="text-sm text-port-error">{error}</p>
     <button type="button" onClick={() => { setError(''); setReloadToken(token => token + 1); }}
-      className="mt-2 text-xs text-port-accent hover:underline">Try again</button>
+      className="mt-2 px-2.5 py-1 pointer-coarse:min-h-11 rounded border border-port-border text-xs text-port-accent hover:border-port-accent">Try again</button>
   </section>;
   if (!data || !selected || !options) return <p className="text-sm text-gray-400" role="status">Loading the weekly quality schedule…</p>;
 
@@ -270,7 +288,20 @@ export default function AppQualityScheduleForm({ app }) {
       </div>
 
       {plan.warnings.map(warning => <p key={warning} className="text-xs text-port-warning">{warning}</p>)}
-      {error && <p role="alert" className="text-sm text-port-error">{error}</p>}
+      {error && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-sm text-port-error">{error}</p>
+          {previewFailed && (
+            <button
+              type="button"
+              onClick={() => { setError(''); setPreviewFailed(false); setPreviewToken(token => token + 1); }}
+              className="px-2.5 py-1 pointer-coarse:min-h-11 rounded border border-port-border text-xs text-port-accent hover:border-port-accent"
+            >
+              Retry preview
+            </button>
+          )}
+        </div>
+      )}
 
       <details className="text-xs text-gray-400">
         <summary className="cursor-pointer text-port-accent">Checks ({selected.length} of {checks.length} selected)</summary>
@@ -327,12 +358,12 @@ export default function AppQualityScheduleForm({ app }) {
       </p>}
 
       <div className="flex flex-wrap items-center gap-3">
-        <button type="button" onClick={apply} disabled={busy || planStale || !plan.slots.length}
-          className="px-3 py-2 rounded bg-port-accent text-port-bg text-sm font-medium disabled:opacity-50">
-          {busy ? 'Applying…' : planStale ? 'Re-planning…' : `Apply schedule (${plan.slots.length} check${plan.slots.length === 1 ? '' : 's'}${plan.claim ? ' + claim job' : ''})`}
+        <button type="button" onClick={apply} disabled={busy || replanning || planStale || !plan.slots.length}
+          className="px-3 py-2 pointer-coarse:min-h-11 rounded bg-port-accent text-port-bg text-sm font-medium disabled:opacity-50">
+          {busy ? 'Applying…' : replanning ? 'Re-planning…' : `Apply schedule (${plan.slots.length} check${plan.slots.length === 1 ? '' : 's'}${plan.claim ? ' + claim job' : ''})`}
         </button>
         {hasSaved && <button type="button" onClick={resetToDefaults} disabled={busy}
-          className="px-3 py-2 rounded border border-port-border text-sm disabled:opacity-50">Reset to defaults</button>}
+          className="px-3 py-2 pointer-coarse:min-h-11 rounded border border-port-border text-sm disabled:opacity-50">Reset to defaults</button>}
         <Link to="/cos/schedule" className="text-xs text-port-accent hover:underline">Review on the Schedule page</Link>
       </div>
       <p className="text-xs text-gray-500">

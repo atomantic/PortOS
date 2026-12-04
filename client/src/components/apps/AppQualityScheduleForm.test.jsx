@@ -144,16 +144,24 @@ describe('AppQualityScheduleForm', () => {
     expect(screen.getByRole('button', { name: /Apply schedule/ })).toBeEnabled();
   });
 
-  it('keeps the last good plan on screen when a re-plan fails, and says so', async () => {
+  it('keeps the last good plan on screen when a re-plan fails, offers Retry preview, and recovers', async () => {
     renderForm();
     await screen.findByRole('heading', { name: 'Weekly quality schedule' });
-    previewAppQualitySchedule.mockRejectedValue(new Error('Server unreachable'));
+    previewAppQualitySchedule.mockRejectedValueOnce(new Error('Server unreachable'));
     fireEvent.change(screen.getByLabelText('Earliest hour'), { target: { value: '5' } });
     expect(await screen.findByRole('alert')).toHaveTextContent('Server unreachable');
-    // The week the user was looking at is still there — and Apply stays shut,
-    // because the form no longer describes it.
+    // The week the user was looking at is still there — Apply stays shut,
+    // no longer falsely claiming a re-plan is active, and Retry preview is offered.
     expect(screen.getByRole('table')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Re-planning/ })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Re-planning/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Apply schedule/ })).toBeDisabled();
+
+    previewAppQualitySchedule.mockResolvedValueOnce(response({
+      plan: { ...response().plan, options: { ...OPTIONS, windowStartHour: 5 } },
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry preview' }));
+    await findEnabledByRole('button', { name: /Apply schedule/ });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('sends a per-check delivery override', async () => {
