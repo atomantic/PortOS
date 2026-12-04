@@ -4,6 +4,13 @@
 
 import { z } from './schema/index.js';
 import { DEPLOY_FLAGS } from './appDeployFlags.js';
+import {
+  MAX_LOG_PROCESS_NAME_LENGTH,
+  logProcessNameForError,
+  resolveSocketErrorChannel
+} from './socketAccessPolicy.js';
+
+export { logProcessNameForError };
 
 // =============================================================================
 // SOCKET EVENT SCHEMAS
@@ -23,7 +30,6 @@ export const standardizeStartSchema = z.object({
   overwriteEcosystem: z.boolean().optional()
 });
 
-const MAX_LOG_PROCESS_NAME_LENGTH = 200;
 const logProcessNameSchema = z.string().min(1, 'processName is required').max(MAX_LOG_PROCESS_NAME_LENGTH);
 
 // logs:subscribe — process name and optional line count. `appId` is optional and
@@ -165,28 +171,11 @@ export const appDeployCompleteSchema = appDeployCancelSchema.extend({
 // VALIDATION HELPER
 // =============================================================================
 
-const optionalString = (v) => (typeof v === 'string' ? v : undefined);
-
-export function logProcessNameForError(processName) {
-  return typeof processName === 'string' && processName.length <= MAX_LOG_PROCESS_NAME_LENGTH ? processName : '';
-}
-
-// Domain error channels the client actually subscribes to. Each builder returns
-// [channel, payload-extras]; `error`/`message`/`code`/`details` are shared.
-const DOMAIN_ERROR_CHANNELS = [
-  ['shell:', 'shell:error', (d) => ({ sessionId: optionalString(d?.sessionId) })],
-  ['iterm:', 'iterm:error', (d) => ({ id: optionalString(d?.id) })],
-  ['logs:', 'logs:error', (d) => ({ processName: logProcessNameForError(d?.processName) })],
-  ['detect:start', 'detect:complete', () => ({ success: false })],
-  ['standardize:start', 'standardize:complete', () => ({ success: false })],
-  ['app:', null, (d) => ({ appId: optionalString(d?.appId) })]
-];
-
 /**
  * Validate socket event data against a Zod schema.
  * On failure emits the validation error on the event's domain error channel
- * (the one its client hook listens to; `${event}:error` otherwise) and returns
- * null. Returns the parsed (and defaulted) data on success.
+ * (resolved via `resolveSocketErrorChannel` in `socketAccessPolicy.js`) and
+ * returns null. Returns the parsed (and defaulted) data on success.
  */
 export function validateSocketData(schema, data, socket, event) {
   const result = schema.safeParse(data);
@@ -195,10 +184,9 @@ export function validateSocketData(schema, data, socket, event) {
     path: i.path.join('.'),
     message: i.message
   }));
-  const route = DOMAIN_ERROR_CHANNELS.find(([prefix]) => event.startsWith(prefix));
-  const channel = route?.[1] ?? `${event}:error`;
+  const [channel, extras] = resolveSocketErrorChannel(event, data);
   socket.emit(channel, {
-    ...(route ? route[2](data) : {}),
+    ...extras,
     error: details[0]?.message || 'Validation failed',
     message: 'Validation failed',
     code: 'VALIDATION_ERROR',

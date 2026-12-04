@@ -50,9 +50,12 @@ import { callStateEvents } from './voice/callSession.js';
 import { codeAnimationEvents, emitCodeAnimationChanged as emitCodeAnimationChangedToBus } from './codeAnimation/events.js';
 import {
   validateSocketData,
-  errorRecoverSchema,
-  logProcessNameForError
+  errorRecoverSchema
 } from '../lib/socketValidation.js';
+import {
+  isHostControlSocketEvent,
+  resolveSocketErrorChannel
+} from '../lib/socketAccessPolicy.js';
 import { registerEidoverseTravelHandlers } from '../sockets/eidoverseTravel.js';
 import { registerVoiceHandlers } from '../sockets/voice.js';
 import { registerProcessHandlers } from '../sockets/processes.js';
@@ -144,55 +147,17 @@ function registerSubscriber(socket, namespace, set) {
 // other event disconnects the peer relay, even on a password-free install.
 const PEER_RELAY_ALLOWED_EVENTS = new Set(['cos:subscribe', 'cos:unsubscribe', 'peer:sync:subscribe', 'peer:sync:unsubscribe']);
 
-// Events that execute on the host — an interactive PTY, keystrokes into the
-// user's live iTerm2 sessions, or git/npm/PM2/deploy runs in a managed app's
-// directory. They need the same operator authority as the HTTP
-// requireHostControl routes (#8226): on a password-free install a remote
-// LAN/tailnet socket is refused (#8708). Every `shell:*` and `iterm:*` event
-// is included by prefix, as is every `generated-preview:*` event except `close`
-// (open launches a headless browser/ffmpeg, command can record into the
-// gallery). Command and log subscriptions stream host output.
-// `error:recover` queues a recovery agent that runs shell commands (#8716).
-// Detection can bootstrap a PM2 daemon while inspecting an app-specific home.
-// Voice host slots, realtime calls, dictation, and proactive output require operator authority.
-// The HTTP twin of this set is isHostControlRoute in lib/hostControlRoutes.js.
-const HOST_CONTROL_SOCKET_EVENTS = new Set([
-  'app:update', 'app:standardize', 'app:deploy', 'app:deploy:cancel', 'standardize:start', 'detect:start', 'error:recover', 'logs:subscribe',
-  'agent-processes:subscribe', 'processes:subscribe', 'command:subscribe', 'codex-account:subscribe', 'voice-readiness:subscribe',
-  'voice:call:attach', 'voice:call:audio', 'voice:call:hangup', 'voice:capture:start', 'voice:dictation:set',
-  'voice:output:available', 'voice:output:claim',
-  'voice:realtime:start', 'voice:realtime:audio', 'voice:realtime:interrupt', 'voice:realtime:cut',
-]);
-const HOST_CONTROL_SOCKET_PREFIXES = ['shell:', 'iterm:', 'generated-preview:'];
-// Closing only stops work, so a refused socket can always tear down its own preview.
-const HOST_CONTROL_SOCKET_EXEMPT_EVENTS = new Set(['generated-preview:close']);
-const isHostControlSocketEvent = (event) => typeof event === 'string'
-  && !HOST_CONTROL_SOCKET_EXEMPT_EVENTS.has(event)
-  && (HOST_CONTROL_SOCKET_EVENTS.has(event) || HOST_CONTROL_SOCKET_PREFIXES.some((prefix) => event.startsWith(prefix)));
-
 // A refusal goes out on the error event the event's own client already
-// listens on, so the waiting UI settles instead of hanging.
+// listens on (resolved by lib/socketAccessPolicy.js), so the waiting UI settles
+// instead of hanging.
 const hostControlRefusal = (event, payload) => {
-  const refusal = { code: 'HOST_CONTROL_FORBIDDEN', error: HOST_CONTROL_FORBIDDEN_MESSAGE, message: HOST_CONTROL_FORBIDDEN_MESSAGE };
-  if (event.startsWith('shell:')) return ['shell:error', { ...refusal, sessionId: payload?.sessionId }];
-  if (event.startsWith('iterm:')) return ['iterm:error', { ...refusal, id: payload?.id }];
-  if (event.startsWith('generated-preview:')) {
-    return ['generated-preview:error', { ...refusal, requestId: payload?.requestId, sessionId: payload?.sessionId }];
-  }
-  if (event.startsWith('voice:realtime:')) {
-    return ['voice:realtime:state', { active: false, ...refusal }];
-  }
-  if (event.startsWith('voice:')) {
-    const stage = event.startsWith('voice:call:') ? 'call' : event.startsWith('voice:capture:') ? 'capture' : 'voice';
-    return ['voice:error', { stage, ...refusal }];
-  }
-  if (event === 'standardize:start') return ['standardize:complete', { success: false, ...refusal }];
-  if (event === 'detect:start') return ['detect:complete', { success: false, ...refusal }];
-  if (event === 'logs:subscribe') return ['logs:error', { ...refusal, processName: logProcessNameForError(payload?.processName) }];
-  if (event === 'agent-processes:subscribe') return ['agent-processes:error', refusal];
-  if (event === 'processes:subscribe') return ['processes:error', refusal];
-  if (event === 'command:subscribe') return ['command:error', refusal];
-  return [`${event}:error`, { ...refusal, appId: payload?.appId }];
+  const [channel, extras] = resolveSocketErrorChannel(event, payload);
+  return [channel, {
+    ...extras,
+    code: 'HOST_CONTROL_FORBIDDEN',
+    error: HOST_CONTROL_FORBIDDEN_MESSAGE,
+    message: HOST_CONTROL_FORBIDDEN_MESSAGE,
+  }];
 };
 
 function registerAuthHandlers(socket, _io) {
@@ -309,12 +274,12 @@ function registerLifecycleHandlers(socket, _io) {
 // stays out of the boot closure. One shared promise keeps handler order per socket.
 let fleetHostNotify = null;
 const loadFleetHostNotify = () => (fleetHostNotify ??= import('./fleetHostNotify.js'));
-const onFleetHost = (socket, event, method) => socket.on(event, () => {
+const invokeFleetHost = (socket, method) => () => {
   loadFleetHostNotify().then(mod => mod[method](socket)).catch(err => console.error(`❌ Fleet host socket handler failed: ${err.message}`));
-});
+};
 function registerFleetHostSocket(socket) {
-  onFleetHost(socket, 'fleet-host:subscribe', 'subscribeFleetHostSocket');
-  onFleetHost(socket, 'fleet-host:unsubscribe', 'releaseFleetHostSocket');
+  socket.on('fleet-host:subscribe', invokeFleetHost(socket, 'subscribeFleetHostSocket'));
+  socket.on('fleet-host:unsubscribe', invokeFleetHost(socket, 'releaseFleetHostSocket'));
   // A socket that never subscribed must not load the observer just to disconnect.
   socket.on('disconnect', () => { if (fleetHostNotify) fleetHostNotify.then(mod => mod.releaseFleetHostSocket(socket)).catch(() => {}); });
 }
