@@ -164,7 +164,8 @@ export default function MediaHistory({ galleryRoute = false }) {
 
   const toggleGalleryView = useCallback(() => {
     const next = !galleryView;
-    safeWriteStorage(HISTORY_GALLERY_KEY, next ? '1' : '0');
+    // The Gallery route's toggle is session-local; only History owns the stored preference.
+    if (!isGalleryRoute) safeWriteStorage(HISTORY_GALLERY_KEY, next ? '1' : '0');
     setGalleryView(next);
     if (next && isGalleryRoute) {
       // The tools that own these modes are about to be hidden.

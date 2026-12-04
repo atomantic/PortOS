@@ -553,6 +553,16 @@ describe('gallery route and view', () => {
     expect(screen.getByRole('button', { name: 'Stitch' })).toBeInTheDocument();
   });
 
+  it('does not overwrite the History view preference when toggling on the Gallery route', async () => {
+    rows = rows.slice(0, 2);
+    localStorage.setItem('portos:mediaHistoryGalleryView', '1');
+    open('/media/gallery', { galleryRoute: true });
+    await screen.findByRole('button', { name: 'Picture 0' });
+    fireEvent.click(screen.getByRole('button', { name: 'Gallery', pressed: true }));
+    expect(await screen.findByRole('button', { name: 'Stitch' })).toBeInTheDocument();
+    expect(localStorage.getItem('portos:mediaHistoryGalleryView')).toBe('1');
+  });
+
   it('queues a peer delete from the Gallery-route preview, shows it on the tile and cancels it', async () => {
     rows = [{ kind: 'image', data: { filename: 'a.png', prompt: 'Picture A', createdAt: '2026-01-01' } }];
     deleteApi.getInstances.mockResolvedValue({ peers: [{ id: 'rec-peer', name: 'Example Peer' }] });
