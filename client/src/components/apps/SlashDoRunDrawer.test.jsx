@@ -274,6 +274,58 @@ describe('SlashDoRunDrawer', () => {
     expect(api.getAppWorkItems).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps auto mode active and Queue enabled when switching Pick to Auto while work items are pending', async () => {
+    let resolveWork;
+    api.getAppWorkItems.mockImplementationOnce(() => new Promise((resolve) => { resolveWork = resolve; }));
+    const onQueued = vi.fn();
+    renderDrawer({ onQueued });
+
+    await userEvent.click(screen.getByRole('radio', { name: /Pick a specific/ }));
+    const queueBtn = screen.getByRole('button', { name: /Queue \/do:next/ });
+    expect(queueBtn).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('radio', { name: /Let the agent decide/ }));
+    expect(queueBtn).toBeEnabled();
+
+    resolveWork({
+      tracker: 'github',
+      issueAuthorFilter: 'self',
+      items: [{ ref: '7', title: 'Fix the thing' }],
+      count: 1,
+      reason: 'actionable-issues',
+      transient: false
+    });
+
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Let the agent decide/ })).toBeChecked());
+    expect(queueBtn).toBeEnabled();
+
+    await userEvent.click(queueBtn);
+    await waitFor(() => expect(onQueued).toHaveBeenCalled());
+    const [, , settings] = api.createSlashdoTask.mock.calls.at(-1);
+    expect(settings.target).toBeUndefined();
+  });
+
+  it('keeps the Author filter mounted while reloading and after a fetch error', async () => {
+    renderDrawer();
+
+    await userEvent.click(screen.getByRole('radio', { name: /Pick a specific/ }));
+    await waitFor(() => expect(screen.getByText('Fix the thing')).toBeInTheDocument());
+    expect(screen.getByLabelText('Author filter')).toHaveValue('self');
+
+    let rejectReload;
+    api.getAppWorkItems.mockImplementationOnce(() => new Promise((_, reject) => { rejectReload = reject; }));
+
+    await userEvent.selectOptions(screen.getByLabelText('Author filter'), 'any');
+    expect(screen.getByLabelText('Author filter')).toBeInTheDocument();
+    expect(screen.getByLabelText('Author filter')).toHaveValue('any');
+    expect(screen.queryByText('Fix the thing')).not.toBeInTheDocument();
+
+    rejectReload(new Error('network down'));
+    await waitFor(() => expect(screen.getByText('network down')).toBeInTheDocument());
+    expect(screen.getByLabelText('Author filter')).toBeInTheDocument();
+    expect(screen.getByLabelText('Author filter')).toHaveValue('any');
+  });
+
   it('allows selecting merge-on-green, hides reviewer picker, and sends prCompletion', async () => {
     const onQueued = vi.fn();
     renderDrawer({ onQueued });
