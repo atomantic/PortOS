@@ -5,6 +5,7 @@ import { callProviderAI } from './digital-twin-helpers.js';
 import { digitalTwinEvents, loadMeta } from './digital-twin-meta.js';
 import { createDocument, updateDocument } from './digital-twin-documents.js';
 import { calculateConfidence, getAllTwinContent, getGapRecommendations, updateTraits } from './digital-twin-analysis.js';
+import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
 import { analyzeAssessment, analyzeImportedData } from './digital-twin-import.js';
 
 vi.mock('../provider/providers.js', () => ({ getProviderById: vi.fn() }));
@@ -178,5 +179,23 @@ describe('analyzeAssessment', () => {
     expect(getGapRecommendations).toHaveBeenCalledAfter(calculateConfidence);
     expect(returnedGaps).toEqual(gaps);
     expect(digitalTwinEvents.emit).toHaveBeenCalledWith('interview:analyzed', { analysisResult });
+  });
+
+  it('bounds twinContent and pastedContent before invoking the LLM provider', async () => {
+    loadMeta.mockResolvedValue({ documents: [], confidence: { overall: 0.4 } });
+    getAllTwinContent.mockResolvedValue('Bounded twin context');
+    callProviderAI.mockResolvedValue({ text: JSON.stringify({ summary: 'Bounded analysis.' }) });
+    calculateConfidence.mockResolvedValue({ confidence: { overall: 0.5 } });
+    getGapRecommendations.mockResolvedValue([]);
+
+    const oversizedAssessment = 'Line of assessment evidence.\n'.repeat(3_000);
+    expect(oversizedAssessment.length).toBeGreaterThan(MAX_ANALYSIS_INPUT_CHARS);
+
+    await analyzeAssessment(oversizedAssessment, providerId, model);
+
+    expect(getAllTwinContent).toHaveBeenCalledWith({ maxChars: MAX_TWIN_CONTENT_CHARS });
+    const [, promptVars] = buildPrompt.mock.calls[0];
+    expect(promptVars.pastedContent.length).toBeLessThanOrEqual(MAX_ANALYSIS_INPUT_CHARS);
+    expect(promptVars.pastedContent).toContain('[context trimmed to fit the model window]');
   });
 });

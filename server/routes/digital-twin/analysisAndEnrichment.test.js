@@ -30,7 +30,7 @@ vi.mock('../../services/digitalTwin/digital-twin.js', () => ({
 
 const base = '/api/digital-twin';
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 app.use(base, analysisRoutes, enrichmentRoutes);
 app.use(errorMiddleware);
 
@@ -151,6 +151,18 @@ describe('Digital Twin analysis and enrichment routes', () => {
 
   it.each(mutations)('$method $path rejects invalid inputs before calling the service', async ({ method, path, service, invalid }) => {
     const response = await request(app)[method](base + path).send(invalid);
+    expect(response.status).toBe(400);
+    expect(response.body.code).toBe('VALIDATION_ERROR');
+    expect(service).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { path: '/analyze-writing', service: twin.analyzeWritingSamples, body: { samples: ['x'.repeat(20_001)], ...picker } },
+    { path: '/interview/analyze', service: twin.analyzeAssessment, body: { content: 'x'.repeat(100_001), ...picker } },
+    { path: '/style/spoken-written', service: twin.compareSpokenWrittenStyle, body: { spokenTranscript: 'x'.repeat(50_001), ...picker } },
+    { path: '/style/spoken-written', service: twin.compareSpokenWrittenStyle, body: { ...spokenStyle, writtenSamples: ['x'.repeat(20_001)] } },
+  ])('POST $path rejects oversized payloads with HTTP 400 before calling the service', async ({ path, service, body }) => {
+    const response = await request(app).post(base + path).send(body);
     expect(response.status).toBe(400);
     expect(response.body.code).toBe('VALIDATION_ERROR');
     expect(service).not.toHaveBeenCalled();
