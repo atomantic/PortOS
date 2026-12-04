@@ -5,6 +5,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import Modal, { useEscLayer } from '../ui/Modal';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import usePopoverPosition from '../../hooks/usePopoverPosition';
+import useFocusTrap from '../../hooks/useFocusTrap';
 import { useAppDeploy } from './useAppDeploy';
 
 const FLAG_OPTIONS = [
@@ -48,6 +49,8 @@ export default function DeployPanel({ appId, appName }) {
   });
 
   const isPositioned = Boolean(style);
+
+  useFocusTrap(Boolean(activePopover && isPositioned), popoverRef);
 
   useEscLayer(Boolean(activePopover), () => {
     if (popoverRef.current?.contains(document.activeElement)) {
@@ -165,7 +168,17 @@ export default function DeployPanel({ appId, appName }) {
         <div
           ref={popoverRef}
           id={popoverId}
+          role="dialog"
+          aria-label={activePopover === 'options' ? 'Deploy options' : `Confirm deploy ${appName}`}
           style={style ?? { visibility: 'hidden' }}
+          onKeyDown={(e) => {
+            // InlineConfirmRow focuses its tabIndex={-1} group container on open; wrap Shift+Tab from it to the last control.
+            if (e.key === 'Tab' && e.shiftKey && e.target === popoverRef.current?.firstElementChild && e.target.getAttribute('tabindex') === '-1') {
+              e.preventDefault();
+              const buttons = popoverRef.current.querySelectorAll('button:not([disabled])');
+              buttons[buttons.length - 1]?.focus();
+            }
+          }}
           className="fixed z-50 max-w-[calc(100vw-1rem)] overflow-auto rounded-lg border border-port-border bg-port-card shadow-xl"
         >
           {activePopover === 'options' ? (

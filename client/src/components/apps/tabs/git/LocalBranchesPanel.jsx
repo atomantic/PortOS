@@ -1,6 +1,7 @@
 import { GitBranch, RefreshCw, Upload, ArrowUpDown, Check, Trash2, GitMerge, Loader2 } from '../../../icons';
 import ListLoadError from '../../../ui/ListLoadError';
 import { iconBtnCls, touchBtnCls } from './gitButtonClasses';
+import { useRowConfirmFocus } from './useRowConfirmFocus';
 
 function LocalBranchRow({ branch, actions }) {
   const {
@@ -8,22 +9,30 @@ function LocalBranchRow({ branch, actions }) {
     cleaningUp, mergedDeleteConfirm, setMergedDeleteConfirm,
     handleCheckout, handlePush, handleSync, handleMerge, handleCleanupMerged,
   } = actions;
+  const { triggerRef: mergeTriggerRef, confirmRef: mergeConfirmRef } = useRowConfirmFocus(
+    mergeConfirm === branch.name,
+    mergeConfirm,
+  );
+  const { triggerRef: deleteTriggerRef, confirmRef: deleteConfirmRef } = useRowConfirmFocus(
+    mergedDeleteConfirm === branch.name,
+    mergedDeleteConfirm,
+  );
   return (
     <div
       className={`flex flex-wrap items-center justify-between gap-y-1 py-2 px-2 rounded-lg ${branch.current ? 'bg-port-accent/10 border border-port-accent/30' : 'hover:bg-port-bg'}`}
     >
       <div className="flex items-center gap-2 min-w-0 flex-1">
         {branch.current ? (
-          <Check size={14} className="text-port-accent shrink-0" />
+          <Check size={14} className="text-port-accent shrink-0" aria-hidden="true" />
         ) : (
-          <GitBranch size={14} className="text-gray-500 shrink-0" />
+          <GitBranch size={14} className="text-gray-500 shrink-0" aria-hidden="true" />
         )}
         <span className={`text-sm truncate ${branch.current ? 'text-port-accent font-medium' : 'text-gray-300'}`}>
           {branch.name}
         </span>
         {branch.merged && (
           <span className="flex items-center gap-1 text-xs text-port-success px-1.5 py-0.5 bg-port-success/10 rounded shrink-0">
-            <GitMerge size={10} />
+            <GitMerge size={10} aria-hidden="true" />
             merged
           </span>
         )}
@@ -32,7 +41,7 @@ function LocalBranchRow({ branch, actions }) {
             className="flex items-center gap-1 text-xs text-gray-400 px-1.5 py-0.5 bg-gray-500/10 rounded shrink-0"
             title="Checked out in a worktree"
           >
-            <GitBranch size={10} />
+            <GitBranch size={10} aria-hidden="true" />
             worktree
           </span>
         )}
@@ -50,12 +59,13 @@ function LocalBranchRow({ branch, actions }) {
             onClick={() => handleCheckout(branch.name)}
             disabled={checkingOut === branch.name}
             className={`${iconBtnCls} text-gray-400 hover:text-white hover:bg-port-bg rounded disabled:opacity-50`}
-            title="Checkout"
+            title={`Checkout ${branch.name}`}
+            aria-label={`Checkout ${branch.name}`}
           >
             {checkingOut === branch.name ? (
-              <RefreshCw size={14} className="animate-spin" />
+              <RefreshCw size={14} className="animate-spin" aria-hidden="true" />
             ) : (
-              <Check size={14} />
+              <Check size={14} aria-hidden="true" />
             )}
           </button>
         )}
@@ -64,12 +74,13 @@ function LocalBranchRow({ branch, actions }) {
             onClick={() => handlePush(branch.name)}
             disabled={pushing === branch.name}
             className={`${iconBtnCls} text-gray-400 hover:text-port-success hover:bg-port-bg rounded disabled:opacity-50`}
-            title="Push"
+            title={`Push ${branch.name}`}
+            aria-label={`Push ${branch.name}`}
           >
             {pushing === branch.name ? (
-              <RefreshCw size={14} className="animate-spin" />
+              <RefreshCw size={14} className="animate-spin" aria-hidden="true" />
             ) : (
-              <Upload size={14} />
+              <Upload size={14} aria-hidden="true" />
             )}
           </button>
         )}
@@ -78,24 +89,31 @@ function LocalBranchRow({ branch, actions }) {
             onClick={() => handleSync(branch.name)}
             disabled={syncing === branch.name}
             className={`${iconBtnCls} text-gray-400 hover:text-port-accent hover:bg-port-bg rounded disabled:opacity-50`}
-            title="Sync (pull & push)"
+            title={`Sync ${branch.name} (pull & push)`}
+            aria-label={`Sync ${branch.name}`}
           >
             {syncing === branch.name ? (
-              <RefreshCw size={14} className="animate-spin" />
+              <RefreshCw size={14} className="animate-spin" aria-hidden="true" />
             ) : (
-              <ArrowUpDown size={14} />
+              <ArrowUpDown size={14} aria-hidden="true" />
             )}
           </button>
         )}
         {!branch.current && (
           mergeConfirm === branch.name ? (
-            <div className="flex flex-wrap items-center gap-1">
+            <div
+              ref={mergeConfirmRef}
+              role="group"
+              tabIndex={-1}
+              aria-label={`Confirm merge of ${branch.name} into current branch`}
+              className="flex flex-wrap items-center gap-1 focus:outline-hidden focus:ring-2 focus:ring-port-accent rounded"
+            >
               <button
                 onClick={() => handleMerge(branch.name)}
                 disabled={merging === branch.name}
                 className={`px-2 py-1 ${touchBtnCls} text-xs bg-port-accent/20 text-port-accent rounded hover:bg-port-accent/30 disabled:opacity-50 inline-flex items-center gap-1`}
               >
-                {merging === branch.name ? <Loader2 size={12} className="animate-spin" /> : null}
+                {merging === branch.name ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : null}
                 {merging === branch.name ? 'Merging...' : 'Confirm'}
               </button>
               <button
@@ -107,24 +125,32 @@ function LocalBranchRow({ branch, actions }) {
             </div>
           ) : (
             <button
+              ref={mergeTriggerRef}
               onClick={() => setMergeConfirm(branch.name)}
               className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${iconBtnCls} text-gray-400 hover:text-port-accent hover:bg-port-bg rounded`}
-              title={`Merge ${branch.name} into current branch`} aria-label={`Merge ${branch.name} into current branch`}
+              title={`Merge ${branch.name} into current branch`}
+              aria-label={`Merge ${branch.name} into current branch`}
             >
-              <GitMerge size={14} />
+              <GitMerge size={14} aria-hidden="true" />
             </button>
           )
         )}
         {branch.merged && !branch.current && !branch.isDefault && (
           mergedDeleteConfirm === branch.name ? (
-            <div className="flex flex-wrap items-center gap-1">
+            <div
+              ref={deleteConfirmRef}
+              role="group"
+              tabIndex={-1}
+              aria-label={`Confirm delete ${branch.name}`}
+              className="flex flex-wrap items-center gap-1 focus:outline-hidden focus:ring-2 focus:ring-port-accent rounded"
+            >
               <button
                 onClick={() => handleCleanupMerged(branch.name)}
                 disabled={!!cleaningUp}
                 title={`Deletes ${branch.name} locally and on the remote${branch.worktree ? ', with its worktree, unless it still has uncommitted or unmerged work or is in use' : ''}`}
                 className={`px-2 py-1 ${touchBtnCls} text-xs bg-port-error/20 text-port-error rounded hover:bg-port-error/30 disabled:opacity-50 inline-flex items-center gap-1`}
               >
-                {cleaningUp === branch.name ? <Loader2 size={12} className="animate-spin" /> : null}
+                {cleaningUp === branch.name ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : null}
                 {cleaningUp === branch.name ? 'Deleting...' : branch.worktree ? 'Delete branch + worktree' : 'Delete branch'}
               </button>
               <button
@@ -136,12 +162,14 @@ function LocalBranchRow({ branch, actions }) {
             </div>
           ) : (
             <button
+              ref={deleteTriggerRef}
               onClick={() => setMergedDeleteConfirm(branch.name)}
               disabled={!!cleaningUp}
               className={`pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${iconBtnCls} text-gray-400 hover:text-port-error hover:bg-port-bg rounded disabled:opacity-50`}
-              title={`Delete ${branch.name}${branch.worktree ? ' and its worktree' : ''}`} aria-label={`Delete ${branch.name}${branch.worktree ? ' and its worktree' : ''}`}
+              title={`Delete ${branch.name}${branch.worktree ? ' and its worktree' : ''}`}
+              aria-label={`Delete ${branch.name}${branch.worktree ? ' and its worktree' : ''}`}
             >
-              {cleaningUp === branch.name ? <RefreshCw size={14} className="animate-spin" /> : <Trash2 size={14} />}
+              {cleaningUp === branch.name ? <RefreshCw size={14} className="animate-spin" aria-hidden="true" /> : <Trash2 size={14} aria-hidden="true" />}
             </button>
           )
         )}
@@ -180,7 +208,7 @@ export default function LocalBranchesPanel({ appId, branches, branchesError, loa
               title="Queue a branch-reconcile agent to merge, push, or retire this app's leftover branches"
               className={`flex items-center gap-1 text-xs ${touchBtnCls} text-port-accent hover:text-white disabled:opacity-50`}
             >
-              <GitMerge size={12} />
+              <GitMerge size={12} aria-hidden="true" />
               {reconciling ? 'Queuing...' : 'Reconcile'}
             </button>
           )}
@@ -191,7 +219,7 @@ export default function LocalBranchesPanel({ appId, branches, branchesError, loa
               title={localCleanupTitle}
               className={`flex items-center gap-1 text-xs ${touchBtnCls} text-port-warning hover:text-port-error disabled:opacity-50`}
             >
-              <Trash2 size={12} />
+              <Trash2 size={12} aria-hidden="true" />
               {cleaningUp === true ? 'Cleaning...' : `Clean ${localMergedCount} merged`}
             </button>
           )}

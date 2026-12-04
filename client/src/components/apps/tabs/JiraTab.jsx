@@ -43,7 +43,7 @@ export default function JiraTab({ app, onRefresh }) {
   return (
     <div className="space-y-6">
       <div>
-        <div className="text-xs text-gray-500 uppercase tracking-wide mb-2">JIRA Configuration</div>
+        <h2 className="text-xs text-gray-500 uppercase tracking-wide mb-2">JIRA Configuration</h2>
         {/* Re-seed the form when the underlying record actually changes.
             AppDetailView refetches `app` on every `apps:changed` socket event
             (a peer sync, a second browser tab, the Edit App drawer saving), and
@@ -57,22 +57,22 @@ export default function JiraTab({ app, onRefresh }) {
 
       {configured && (
         <div>
-          <div className="text-xs text-gray-500 uppercase tracking-wide mb-2">My Sprint Tickets</div>
+          <h2 className="text-xs text-gray-500 uppercase tracking-wide mb-2">My Sprint Tickets</h2>
           {loading ? (
             <div className="flex items-center gap-2 px-3 py-2 text-sm text-gray-400">
               <BrailleSpinner text="" />
               <span>Loading tickets...</span>
             </div>
           ) : error ? (
-            <div className="flex flex-wrap items-center gap-3 px-3 py-2 bg-port-card border border-port-error/30 rounded-lg max-w-5xl">
-              <AlertTriangle size={16} className="text-port-error shrink-0" />
+            <div role="alert" className="flex flex-wrap items-center gap-3 px-3 py-2 bg-port-card border border-port-error/30 rounded-lg max-w-5xl">
+              <AlertTriangle size={16} className="text-port-error shrink-0" aria-hidden="true" />
               <span className="text-sm text-gray-300 min-w-0">Couldn&apos;t load sprint tickets — {error}</span>
               <button
                 onClick={loadSprintTickets}
                 className="px-3 py-1.5 bg-port-border hover:bg-port-border/80 text-white rounded-lg text-xs flex items-center gap-1"
                 aria-label={`Retry loading sprint tickets for ${app.name}`}
               >
-                <RefreshCw size={14} /> Retry
+                <RefreshCw size={14} aria-hidden="true" /> Retry
               </button>
             </div>
           ) : tickets?.length > 0 ? (
