@@ -1,69 +1,28 @@
 /**
- * Ledger writes for an accepted Grok Imagine image or video.
- *
- * Counts go in usage.json and are priced at read time. A repair id written in
- * the same save keeps the historical backfill from adding the job again.
- * Provider lookup prefers the configured Grok CLI so the row sits with the
- * token usage the interactive scan already attributes there, and falls back
- * to the id `grok` when this install has no Grok provider.
+ * Ledger writes for an accepted Grok Imagine image or video. Shared behavior
+ * lives in usage/mediaUsageLedger.js; this binds it to the Grok family and
+ * adds the video rows.
  */
 
-import { familyForProvider } from '../lib/provider/providerFamilies.js';
 import {
   GROK_IMAGINE_IMAGE_MODEL,
   GROK_IMAGINE_VIDEO_MODEL,
 } from '../lib/modelPricing.js';
+import { createMediaUsageRecorder, dayKey } from './usage/mediaUsageLedger.js';
 
-function dayKey(iso) {
-  const ms = Date.parse(iso || '');
-  const when = Number.isFinite(ms) ? new Date(ms) : new Date();
-  return when.toISOString().slice(0, 10);
-}
+const recorder = createMediaUsageRecorder({
+  family: 'grok',
+  fallbackProviderId: 'grok',
+  label: 'Grok',
+  imageModel: GROK_IMAGINE_IMAGE_MODEL,
+});
 
-async function grokUsageProviderId() {
-  try {
-    const { listProviders } = await import('./provider/providers.js');
-    const list = await listProviders();
-    return grokUsageProviderIdFromList(list);
-  } catch (err) {
-    console.error(`❌ Grok usage provider lookup failed: ${err.message}`);
-    return 'grok';
-  }
-}
+export const grokUsageProviderIdFromList = recorder.providerIdFromList;
 
-/** CLI, then TUI, then any Grok family record, else the id `grok`. */
-export function grokUsageProviderIdFromList(providers) {
-  const grok = (providers || []).filter((provider) => (
-    provider && provider.enabled !== false && familyForProvider(provider) === 'grok'
-  ));
-  const preferred = grok.find((provider) => provider.type === 'cli')
-    || grok.find((provider) => provider.type === 'tui')
-    || grok[0];
-  return preferred?.id || 'grok';
-}
-
-async function record(day, record, repairId) {
-  const { addDatedUsage } = await import('./usage/usage.js');
-  await addDatedUsage(day, record, { repairId, flush: true });
-}
-
-/**
- * One accepted gallery image. `inputImages` is the init image plus references
- * that were actually passed to the tool.
- */
 export async function recordGrokImageUsage({
   jobId, createdAt, inputImages = 0, providerId = null, repairId = null,
 } = {}) {
-  if (!jobId) return;
-  const id = repairId || `gallery:${jobId}`;
-  await record(dayKey(createdAt), {
-    providerId: providerId || await grokUsageProviderId(),
-    model: GROK_IMAGINE_IMAGE_MODEL,
-    messages: 0,
-    images: 1,
-    inputImages: Math.max(0, inputImages || 0),
-    source: 'measured',
-  }, id);
+  return recorder.recordImageUsage({ jobId, createdAt, inputImages, providerId, repairId });
 }
 
 /**
@@ -74,9 +33,9 @@ export async function recordGrokVideoUsage({
   jobId, createdAt, videoSeconds = 0, images = 0, inputImages = 0, providerId = null,
 } = {}) {
   if (!jobId) return;
-  const resolved = providerId || await grokUsageProviderId();
+  const resolved = providerId || await recorder.resolveProviderId();
   const day = dayKey(createdAt);
-  await record(day, {
+  await recorder.record(day, {
     providerId: resolved,
     model: GROK_IMAGINE_VIDEO_MODEL,
     messages: 0,
@@ -85,7 +44,7 @@ export async function recordGrokVideoUsage({
     source: 'measured',
   }, `video:${jobId}`);
   if (images > 0) {
-    await record(day, {
+    await recorder.record(day, {
       providerId: resolved,
       model: GROK_IMAGINE_IMAGE_MODEL,
       messages: 0,

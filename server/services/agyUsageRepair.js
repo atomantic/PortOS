@@ -6,27 +6,10 @@
  */
 
 import { AGY_IMAGEGEN_IMAGE_MODEL } from '../lib/imageGenCapabilities.js';
-
-function dayFromIso(iso) {
-  const ms = Date.parse(iso || '');
-  if (!Number.isFinite(ms)) return null;
-  return new Date(ms).toISOString().slice(0, 10);
-}
+import { galleryImageUsageEvent as buildGalleryEvent } from './usage/galleryUsageRepair.js';
 
 export function galleryAgyImageUsageEvent(meta) {
-  if (!meta || meta.mode !== 'agy' || !meta.id) return null;
-  const day = dayFromIso(meta.createdAt);
-  if (!day) return null;
-  const refs = Array.isArray(meta.referenceImageFilenames) ? meta.referenceImageFilenames.length : 0;
-  return {
-    id: `gallery:${meta.id}`,
-    day,
-    model: meta.imageModel || AGY_IMAGEGEN_IMAGE_MODEL,
-    images: 1,
-    inputImages: (meta.initImageFilename ? 1 : 0) + refs,
-    videoSeconds: 0,
-    source: 'measured',
-  };
+  return buildGalleryEvent(meta, { family: 'agy', imageModel: AGY_IMAGEGEN_IMAGE_MODEL, metaModel: true });
 }
 
 /**
