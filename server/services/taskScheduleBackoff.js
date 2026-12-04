@@ -19,7 +19,8 @@ const FAILURE_LEDGER_FIELDS = [
   'lastFailureAt',
   'lastErrorCategory',
   'failureParkedAt',
-  'failureParkReason'
+  'failureParkReason',
+  'failureParkFixCommit'
 ];
 
 export function computeFailureBackoffMs(consecutiveFailures, baseMs = FAILURE_BACKOFF_BASE_MS, capMs = FAILURE_BACKOFF_CAP_MS) {
@@ -166,6 +167,19 @@ export async function recordTaskTypeSuccess(taskType, appId = null, { notAfter =
   emitLog('info', `Task type ${taskType}${appId ? ` (app ${appId})` : ''} succeeded — failure ledger reset`, { taskType, appId }, '📅 TaskSchedule');
   if (wasParked) await publishTaskTypeFailureUnpark(taskType, appId);
   return true;
+}
+
+/**
+ * Record the delivered fix for exactly one park, so the park can be released
+ * once the running process contains it. Returns false when that park is gone.
+ */
+export async function recordTaskTypeFailureParkFix(taskType, appId, { parkedAt, fixCommit }) {
+  return updateSchedule(async (schedule) => {
+    const record = resolveExecutionRecord(schedule, taskType, appId);
+    if (!record?.failureParkedAt || record.failureParkedAt !== parkedAt) return { result: false, changed: false };
+    record.failureParkFixCommit = fixCommit;
+    return { result: true, changed: true };
+  });
 }
 
 /**

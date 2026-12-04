@@ -4,15 +4,21 @@
  * repeated failure, and unpark that exact park once the investigation completes
  * so the schedule resumes on the fix.
  *
- * The park itself stays the brake. Only a verified repair releases it: the
- * investigation's own run must report a delivered change (`taskOutcome.status`
- * `completed`). A diagnosis, a no-change result or a hand-ticked task leaves the
- * park and its notification for the user's Unpark. A release covers only the
- * park the investigation was filed for; a re-park after that files a
- * same-fingerprint investigation, which the shared approval policy holds.
+ * The park itself stays the brake. Only a verified, running repair releases
+ * it. The investigation's own run must report a delivered change
+ * (`taskOutcome.status` `completed`); a diagnosis, a no-change result or a
+ * hand-ticked task leaves the park and its notification for the user's Unpark.
+ * A delivered fix merges before the investigation completes, so the fetched
+ * default branch at completion contains it: that commit is recorded on the park
+ * and the park is released once the running process's boot commit contains it.
+ * A release covers only the park the investigation was filed for; a re-park
+ * files a same-fingerprint investigation, which the shared approval policy holds.
  */
 
 import { emitLog } from './cos/cosEvents.js';
+import { execGit } from '../lib/execGit.js';
+import { PATHS } from '../lib/fileUtils.js';
+import { getBootCommit } from './installState.js';
 import { investigationFingerprint, isInvestigationTask } from '../lib/investigationTasks.js';
 
 export const FAILURE_PARK_INVESTIGATION_CATEGORY = 'schedule-failure-park';
@@ -45,7 +51,7 @@ The \`${taskType}\` scheduled task (${scope}) failed ${record.consecutiveFailure
 No approval needed — this investigation runs unattended. Read this task type's recent agent runs and their recorded outcomes to find why they kept failing. Fix a demonstrated code defect with a regression test through the normal PR gate. If the cause is configuration, external state or transient, finish without a change and say in your summary what the user must do. Do NOT unpark the task by hand.
 
 ## What unblocks
-A delivered fix unparks \`${taskType}\` (${appId || 'global'}) so it resumes on its schedule. A finding without a change leaves it parked for the user. If it parks again for the same cause, the next investigation waits for the user.`;
+A delivered fix unparks \`${taskType}\` (${appId || 'global'}) once this install runs it, so it resumes on its schedule. A finding without a change leaves it parked for the user. If it parks again for the same cause, the next investigation waits for the user.`;
 }
 
 /**
@@ -95,10 +101,41 @@ export function investigationDeliveredFix(task, agents) {
   return latest?.result?.success === true && latest.result.taskOutcome?.status === 'completed';
 }
 
+const SHA = /^[a-f0-9]{40}$/;
+
+async function containsCommit(ancestor, descendant) {
+  if (!SHA.test(ancestor || '') || !SHA.test(descendant || '')) return false;
+  const result = await execGit(['merge-base', '--is-ancestor', ancestor, descendant], PATHS.root, { ignoreExitCode: true });
+  return result.exitCode === 0;
+}
+
+/** The fetched default-branch commit, or null when it cannot be read. */
+async function fetchedDefaultBranchCommit() {
+  const head = await execGit(['rev-parse', '--abbrev-ref', 'origin/HEAD'], PATHS.root, { ignoreExitCode: true });
+  const ref = head.exitCode === 0 ? head.stdout.trim() : '';
+  if (!/^origin\/[\w./-]+$/.test(ref)) return null;
+  await execGit(['fetch', '--', 'origin', ref.slice('origin/'.length)], PATHS.root);
+  const target = await execGit(['rev-parse', '--verify', `refs/remotes/${ref}^{commit}`], PATHS.root);
+  const sha = target.stdout.trim();
+  return SHA.test(sha) ? sha : null;
+}
+
+/** Release a fix-pending park once the running boot commit contains its fix. */
+async function releaseIfRunning(park, fixCommit) {
+  if (!await containsCommit(fixCommit, getBootCommit())) return false;
+  const { clearTaskTypeFailurePark } = await import('./taskScheduleBackoff.js');
+  const cleared = await clearTaskTypeFailurePark(park.taskType, park.appId, { expectedParkedAt: park.parkedAt });
+  if (cleared) {
+    emitLog('info', `▶️ Unparked ${park.taskType}${park.appId ? ` (app ${park.appId})` : ''} — its investigated fix is running`,
+      { taskType: park.taskType, appId: park.appId }, '📅 TaskSchedule');
+  }
+  return cleared;
+}
+
 /**
- * Unpark the scheduled task a just-completed failure-park investigation was
- * filed for, when its run delivered a fix. Releases only that park: a newer
- * park is left alone. Never throws.
+ * Record the fix for the park a just-completed failure-park investigation was
+ * filed for, when its run delivered one, and release the park if this process
+ * already runs it. Never throws.
  */
 export async function unparkAfterFailureParkInvestigation(task) {
   try {
@@ -112,15 +149,40 @@ export async function unparkAfterFailureParkInvestigation(task) {
         { taskType: park.taskType, appId: park.appId, taskId: task.id }, '📅 TaskSchedule');
       return false;
     }
-    const { clearTaskTypeFailurePark } = await import('./taskScheduleBackoff.js');
-    const cleared = await clearTaskTypeFailurePark(park.taskType, park.appId, { expectedParkedAt: park.parkedAt });
-    if (cleared) {
-      emitLog('info', `▶️ Investigation ${task.id} completed — unparked ${park.taskType}${park.appId ? ` (app ${park.appId})` : ''}`,
+    const fixCommit = await fetchedDefaultBranchCommit().catch(() => null);
+    if (!fixCommit) {
+      emitLog('info', `⏸️ Investigation ${task.id} delivered a fix, but its commit is unreadable — ${park.taskType} stays parked for the user`,
         { taskType: park.taskType, appId: park.appId, taskId: task.id }, '📅 TaskSchedule');
+      return false;
     }
-    return cleared;
+    const { recordTaskTypeFailureParkFix } = await import('./taskScheduleBackoff.js');
+    if (!await recordTaskTypeFailureParkFix(park.taskType, park.appId, { parkedAt: park.parkedAt, fixCommit })) return false;
+    if (await releaseIfRunning(park, fixCommit)) return true;
+    emitLog('info', `⏸️ Investigation ${task.id} delivered a fix — ${park.taskType} unparks after this install updates`,
+      { taskType: park.taskType, appId: park.appId, taskId: task.id }, '📅 TaskSchedule');
+    return false;
   } catch (err) {
     emitLog('warn', `Unpark after investigation ${task?.id} failed: ${err.message}`, { taskId: task?.id }, '📅 TaskSchedule');
     return false;
   }
+}
+
+/**
+ * Release every fix-pending park whose fix the running process now contains.
+ * The boot commit changes only on restart, so this is a local ancestry check.
+ */
+export async function sweepFixedFailureParks() {
+  const { loadSchedule } = await import('./taskScheduleStore.js');
+  const schedule = await loadSchedule();
+  const released = [];
+  for (const [key, top] of Object.entries(schedule.executions || {})) {
+    if (!key.startsWith('task:')) continue;
+    const taskType = key.slice('task:'.length);
+    for (const [appId, record] of [[null, top], ...Object.entries(top?.perApp || {})]) {
+      if (!record?.failureParkedAt || !record.failureParkFixCommit) continue;
+      const park = { taskType, appId, parkedAt: record.failureParkedAt };
+      if (await releaseIfRunning(park, record.failureParkFixCommit).catch(() => false)) released.push(park);
+    }
+  }
+  return released;
 }

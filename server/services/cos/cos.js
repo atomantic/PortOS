@@ -494,6 +494,9 @@ async function bootDaemon(state) {
       if (await pendingMergeSweepBlocked()) return;
       const { sweepRuntimeVerifications } = await import('../runtimeVerification.js');
       await sweepRuntimeVerifications().catch(error => console.warn(`⚠️ Runtime verification deferred: ${error.message}`));
+      // Same boot-commit question for a scheduled task parked behind a merged fix.
+      const { sweepFixedFailureParks } = await import('../taskScheduleParkInvestigation.js');
+      await sweepFixedFailureParks().catch(error => console.warn(`⚠️ Fixed failure-park release deferred: ${error.message}`));
     },
     metadata: { description: 'Resume runtime verification after a verified boot' },
   });

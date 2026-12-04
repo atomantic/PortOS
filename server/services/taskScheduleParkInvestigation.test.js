@@ -15,11 +15,29 @@ vi.mock('./investigationTaskProducer.js', () => ({
   readAllTasksFlat: vi.fn(async () => producer.tasks),
 }));
 const clearTaskTypeFailurePark = vi.hoisted(() => vi.fn(async () => true));
-vi.mock('./taskScheduleBackoff.js', () => ({ clearTaskTypeFailurePark }));
+const recordTaskTypeFailureParkFix = vi.hoisted(() => vi.fn(async () => true));
+vi.mock('./taskScheduleBackoff.js', () => ({ clearTaskTypeFailurePark, recordTaskTypeFailureParkFix }));
+// Fixture commits: FIX is the fetched default branch after the fix merged.
+const OLD_BOOT = 'a'.repeat(40);
+const FIX = 'b'.repeat(40);
+const git = vi.hoisted(() => ({ boot: null, ancestry: new Set() }));
+vi.mock('./installState.js', () => ({ getBootCommit: () => git.boot }));
+vi.mock('../lib/fileUtils.js', () => ({ PATHS: { root: '/fixture-root' } }));
+vi.mock('../lib/execGit.js', () => ({
+  execGit: vi.fn(async (args) => {
+    if (args[0] === 'rev-parse' && args[1] === '--abbrev-ref') return { exitCode: 0, stdout: 'origin/main\n' };
+    if (args[0] === 'fetch') return { exitCode: 0, stdout: '' };
+    if (args[0] === 'rev-parse') return { exitCode: 0, stdout: `${'b'.repeat(40)}\n` };
+    if (args[0] === 'merge-base') return { exitCode: git.ancestry.has(`${args[2]}..${args[3]}`) ? 0 : 1, stdout: '' };
+    throw new Error(`unexpected git ${args.join(' ')}`);
+  }),
+}));
+const schedule = vi.hoisted(() => ({ value: { executions: {} } }));
+vi.mock('./taskScheduleStore.js', () => ({ loadSchedule: vi.fn(async () => schedule.value) }));
 vi.mock('./cos/cosEvents.js', () => ({ emitLog: vi.fn() }));
 
 const {
-  failureParkFingerprint, fileFailureParkInvestigation, unparkAfterFailureParkInvestigation,
+  failureParkFingerprint, fileFailureParkInvestigation, sweepFixedFailureParks, unparkAfterFailureParkInvestigation,
 } = await import('./taskScheduleParkInvestigation.js');
 
 const parkedAt = '2026-01-01T00:00:00.000Z';
@@ -31,6 +49,9 @@ describe('failure-park investigation', () => {
     config.value = { autoApproveInvestigations: true };
     producer.tasks = [];
     agentsState.value = { trusted: true, agents: {} };
+    git.boot = OLD_BOOT;
+    git.ancestry = new Set();
+    schedule.value = { executions: {} };
   });
 
   it('files an investigation bound to the exact park when auto-approve is on', async () => {
@@ -66,11 +87,32 @@ describe('failure-park investigation', () => {
   const run = (id, completedAt, taskOutcome, success = true) =>
     ({ [id]: { id, taskId: 'task-inv', status: 'completed', completedAt, result: { success, taskOutcome } } });
 
-  it('unparks only the park it was filed for once the investigation delivers a fix', async () => {
-    agentsState.value.agents = {
-      ...run('agent-1', '2026-01-02T00:00:00.000Z', { status: 'blocked', reason: 'fixture' }, false),
-      ...run('agent-2', '2026-01-03T00:00:00.000Z', { status: 'completed', reason: 'fixture' }),
-    };
+  const delivered = () => ({
+    ...run('agent-1', '2026-01-02T00:00:00.000Z', { status: 'blocked', reason: 'fixture' }, false),
+    ...run('agent-2', '2026-01-03T00:00:00.000Z', { status: 'completed', reason: 'fixture' }),
+  });
+
+  it('keeps a delivered but undeployed fix parked, then releases it once the running boot contains the fix', async () => {
+    agentsState.value.agents = delivered();
+    expect(await unparkAfterFailureParkInvestigation(investigation())).toBe(false);
+    expect(recordTaskTypeFailureParkFix).toHaveBeenCalledExactlyOnceWith('pr-watcher', 'app-1', { parkedAt, fixCommit: FIX });
+    expect(clearTaskTypeFailurePark).not.toHaveBeenCalled();
+
+    schedule.value = { executions: { 'task:pr-watcher': { perApp: { 'app-1': { failureParkedAt: parkedAt, failureParkFixCommit: FIX } } } } };
+    expect(await sweepFixedFailureParks()).toEqual([]);
+    expect(clearTaskTypeFailurePark).not.toHaveBeenCalled();
+
+    const updatedBoot = 'c'.repeat(40);
+    git.boot = updatedBoot;
+    git.ancestry.add(`${FIX}..${updatedBoot}`);
+    expect(await sweepFixedFailureParks()).toEqual([{ taskType: 'pr-watcher', appId: 'app-1', parkedAt }]);
+    expect(clearTaskTypeFailurePark).toHaveBeenCalledExactlyOnceWith('pr-watcher', 'app-1', { expectedParkedAt: parkedAt });
+  });
+
+  it('unparks at once when the running boot already contains the delivered fix', async () => {
+    agentsState.value.agents = delivered();
+    git.boot = FIX;
+    git.ancestry.add(`${FIX}..${FIX}`);
     expect(await unparkAfterFailureParkInvestigation(investigation())).toBe(true);
     expect(clearTaskTypeFailurePark).toHaveBeenCalledExactlyOnceWith('pr-watcher', 'app-1', { expectedParkedAt: parkedAt });
   });
