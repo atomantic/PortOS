@@ -30,7 +30,7 @@ export default function AppAutomationOptimizerCard({ app }) {
         <PortosMaintainerControl
           compact
           maintainer={maintainer}
-          onChange={value => saveSettings({ portosMaintainer: value }, value === null ? 'Maintainer role follows PortOS automations' : `PortOS maintainer ${value ? 'on' : 'off'}`)}
+          onChange={value => saveSettings({ portosMaintainer: value }, `PortOS maintainer ${value ? 'on' : 'off'}`)}
         />
       )}
       <div className="flex items-center justify-between gap-3 rounded-lg border border-port-border bg-port-card p-3.5">

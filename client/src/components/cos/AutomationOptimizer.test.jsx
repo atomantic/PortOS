@@ -17,6 +17,7 @@ vi.mock('../../services/socket', () => ({ default: socket }));
 vi.mock('../ui/Toast', () => ({ default: toast }));
 
 const AutomationOptimizerSettings = (await import('./AutomationOptimizerSettings')).default;
+const AppAutomationOptimizerCard = (await import('../apps/AppAutomationOptimizerCard')).default;
 const AutomationOptimizerChanges = (await import('./AutomationOptimizerChanges')).default;
 
 const proposedRun = {
@@ -32,10 +33,10 @@ const proposedRun = {
 };
 
 const state = (patch = {}) => ({
-  settings: { portosMaintainer: null, excludedAppIds: [], runWindow: null, weekdaysOnly: false, avoidOverlap: true, minGapMinutes: 15, applyMode: 'auto' },
-  maintainer: { explicit: null, inferred: true, effective: true },
+  settings: { portosMaintainer: false, excludedAppIds: [], runWindow: null, weekdaysOnly: false, avoidOverlap: true, minGapMinutes: 15, applyMode: 'auto' },
+  maintainer: { effective: false },
   apps: [
-    { id: 'portos-default', name: 'PortOS', isPortos: true, included: true, reason: 'included' },
+    { id: 'portos-default', name: 'PortOS', isPortos: true, included: false, reason: 'not-maintainer' },
     { id: 'quiet', name: 'Quiet App', isPortos: false, included: true, reason: 'included' },
   ],
   runs: [proposedRun],
@@ -63,15 +64,38 @@ describe('automation optimizer UI', () => {
     expect(screen.queryByText('1 waiting')).toBeNull();
   });
 
-  it('saves the maintainer choice and per-app scope', async () => {
+  it.each([
+    ['CoS config', () => <AutomationOptimizerSettings />, 'Include PortOS'],
+    ['PortOS app overview', () => <AppAutomationOptimizerCard app={{ id: 'portos-default', name: 'PortOS' }} />, 'Let the optimizer tune PortOS'],
+  ])('starts off and saves an explicit opt-in from %s', async (_surface, makeComponent, scopeLabel) => {
+    api.updateAutomationOptimizerSettings.mockImplementation(async (patch) => {
+      const next = state();
+      next.settings.portosMaintainer = patch.portosMaintainer;
+      next.maintainer.effective = patch.portosMaintainer;
+      next.apps[0].included = patch.portosMaintainer;
+      return next;
+    });
+    renderIn(makeComponent());
+    const toggle = await screen.findByRole('switch', { name: 'PortOS maintainer' });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('switch', { name: scopeLabel }).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Use automatic' })).toBeNull();
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+    expect(api.updateAutomationOptimizerSettings).toHaveBeenCalledWith({ portosMaintainer: true }, { silent: true });
+    expect(screen.getByRole('switch', { name: scopeLabel }).disabled).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Use automatic' })).toBeNull();
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+    expect(api.updateAutomationOptimizerSettings).toHaveBeenCalledWith({ portosMaintainer: false }, { silent: true });
+  });
+
+  it('can still edit scope for other apps while PortOS maintainer is off', async () => {
     api.updateAutomationOptimizerSettings.mockImplementation(async (patch) => state({ settings: { ...state().settings, ...patch } }));
     renderIn(<AutomationOptimizerSettings />);
-    expect(await screen.findByText(/Not chosen yet/)).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('switch', { name: 'PortOS maintainer' }));
-    await waitFor(() => expect(api.updateAutomationOptimizerSettings).toHaveBeenCalledWith({ portosMaintainer: false }, { silent: true }));
-
-    fireEvent.click(screen.getByRole('switch', { name: 'Include Quiet App' }));
+    fireEvent.click(await screen.findByRole('switch', { name: 'Include Quiet App' }));
     await waitFor(() => expect(api.updateAutomationOptimizerSettings).toHaveBeenCalledWith({ excludedAppIds: ['quiet'] }, { silent: true }));
   });
 });

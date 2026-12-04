@@ -12,6 +12,7 @@ const runWindowSchema = z.object({
 }).strict();
 
 export const optimizerSettingsPatchSchema = z.object({
+  // Legacy clients may clear the choice with null; that now means off.
   portosMaintainer: z.boolean().nullable().optional(),
   excludedAppIds: z.array(z.string().trim().min(1).max(200)).max(500).optional(),
   runWindow: runWindowSchema.nullable().optional(),

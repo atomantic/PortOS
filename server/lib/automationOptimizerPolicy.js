@@ -2,7 +2,7 @@
  * Automation optimizer policy (pure): settings normalization, app scope, run-window checks and
  * per-change validation for plans the optimizer agent submits.
  *
- * (`normalizeOptimizerSettings`, `DEFAULT_OPTIMIZER_SETTINGS`, `inferPortosMaintainer`,
+ * (`normalizeOptimizerSettings`, `DEFAULT_OPTIMIZER_SETTINGS`,
  * `resolveAppScope`, `cronFitsRunWindow`, `validatePlanChange`.)
  *
  * The owner's settings bind the AGENT, never the owner: a plan change outside the run window or
@@ -16,10 +16,8 @@ export const OPTIMIZER_APPLY_MODES = Object.freeze(['auto', 'review']);
 export const OPTIMIZER_MIN_GAP_BOUNDS = Object.freeze({ min: 0, max: 240 });
 
 export const DEFAULT_OPTIMIZER_SETTINGS = Object.freeze({
-  // null = never chosen: the effective value is inferred from the PortOS app's own enabled
-  // automations (see inferPortosMaintainer), so an existing maintainer install keeps working
-  // and a plain install is not opted in by an upgrade.
-  portosMaintainer: null,
+  // Only an explicit owner opt-in lets the optimizer tune PortOS itself.
+  portosMaintainer: false,
   excludedAppIds: Object.freeze([]),
   // Allowed launch hours in the owner's timezone; end is exclusive and may wrap past midnight.
   // null = any hour.
@@ -47,7 +45,7 @@ function normalizeRunWindow(value) {
 export function normalizeOptimizerSettings(value = {}) {
   const input = value && typeof value === 'object' ? value : {};
   return {
-    portosMaintainer: typeof input.portosMaintainer === 'boolean' ? input.portosMaintainer : null,
+    portosMaintainer: input.portosMaintainer === true,
     excludedAppIds: Array.isArray(input.excludedAppIds)
       ? [...new Set(input.excludedAppIds.filter(id => typeof id === 'string' && id.trim()).map(id => id.trim()))]
       : [],
@@ -57,14 +55,6 @@ export function normalizeOptimizerSettings(value = {}) {
     minGapMinutes: clampInt(input.minGapMinutes, OPTIMIZER_MIN_GAP_BOUNDS.min, OPTIMIZER_MIN_GAP_BOUNDS.max, DEFAULT_OPTIMIZER_SETTINGS.minGapMinutes),
     applyMode: OPTIMIZER_APPLY_MODES.includes(input.applyMode) ? input.applyMode : DEFAULT_OPTIMIZER_SETTINGS.applyMode,
   };
-}
-
-/**
- * Whether this install already behaves as a PortOS maintainer: any automation the owner enabled
- * on the PortOS app itself. Used only while the explicit setting is unset.
- */
-export function inferPortosMaintainer(portosOverrides = {}) {
-  return Object.values(portosOverrides || {}).some(override => override?.enabled === true);
 }
 
 /**
