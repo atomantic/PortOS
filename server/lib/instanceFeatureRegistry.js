@@ -199,6 +199,110 @@ export const INSTANCE_FEATURE_GROUP_IDS = Object.freeze(INSTANCE_FEATURE_GROUPS.
 // the app schema and client resolver cannot drift from the feature catalog.
 export const APP_FEATURE_IDS = Object.freeze(['datadog', 'jira', 'gsd']);
 
+const FEATURE_BY_ID = new Map(INSTANCE_FEATURES.map((feature) => [feature.id, feature]));
+
+// The stored override for one feature: `true`/`false` when the user has toggled
+// it, `null` when they never have. `null` is the signal that detection (and then
+// `defaultEnabled`) decides — distinct from a stored `false`, which must keep
+// the feature off even once the integration is configured. Setting a grouped
+// feature's override back to "inherit" (updateInstanceFeature(id, null)) drops
+// the stored key entirely, so it reads `null` here exactly like a feature that
+// was never touched — no third sentinel value for this function to learn.
+export const storedInstanceFeatureOverride = (feature, settings) => {
+  const instanceFeatures = settings?.instanceFeatures;
+  if (instanceFeatures === undefined) return null;
+  if (!isPlainObject(instanceFeatures)) return false;
+  if (!Object.hasOwn(instanceFeatures, feature.id)) return null;
+
+  const featureSettings = instanceFeatures[feature.id];
+  if (!isPlainObject(featureSettings)) return false;
+  const stored = featureSettings.enabled;
+  if (stored === undefined) return null;
+  return typeof stored === 'boolean' ? stored : false;
+};
+
+// A feature group's own on/off flag (#40), default `true` — opt-out, not
+// opt-in — so registering a group never hides a feature an existing install
+// already saw with no settings write required. Malformed shapes fail toward
+// `false`, the same posture as storedInstanceFeatureOverride above: untrustworthy
+// settings must not be read as a confident "on".
+export const storedInstanceFeatureGroupEnabled = (groupId, settings) => {
+  const groups = settings?.instanceFeatureGroups;
+  if (groups === undefined) return true;
+  if (!isPlainObject(groups)) return false;
+  if (!Object.hasOwn(groups, groupId)) return true;
+
+  const groupSettings = groups[groupId];
+  if (!isPlainObject(groupSettings)) return false;
+  const stored = groupSettings.enabled;
+  if (stored === undefined) return true;
+  return typeof stored === 'boolean' ? stored : false;
+};
+
+const resolveFeatureState = (feature, settings, { corrupt = false, detected = {}, hasDetector = false } = {}) => {
+  if (corrupt) return { enabled: false, source: 'default' };
+
+  const override = storedInstanceFeatureOverride(feature, settings);
+  if (override !== null) return { enabled: override, source: 'explicit' };
+
+  // No override: a grouped feature still answers to its group. Group OFF hides
+  // every member that hasn't overridden on (handled above); group ON — the
+  // default — hands the feature back to its own normal resolution below.
+  if (feature.group && !storedInstanceFeatureGroupEnabled(feature.group, settings)) {
+    return { enabled: false, source: 'group-off' };
+  }
+
+  const configured = detected?.[feature.id];
+  if (typeof configured === 'boolean') return { enabled: configured, source: 'auto' };
+
+  // Detection was supposed to answer and couldn't (unreadable or malformed
+  // config). FAIL OPEN — show the feature — rather than falling through to
+  // `defaultEnabled`, which is `false` for both integrations and would hide the
+  // page on exactly the install that needs it: the config file EXISTS, so the
+  // integration is probably set up, and /devtools/jira is itself where the user
+  // goes to fix it. Hiding it there strands them. Mirrors the client hook, which
+  // also fails open when it cannot read the feature list.
+  if (hasDetector) {
+    return { enabled: true, source: 'detect-failed' };
+  }
+  return { enabled: feature.defaultEnabled, source: 'default' };
+};
+
+export const resolveInstanceFeature = (featureId, settings = {}, options = {}) => {
+  const feature = FEATURE_BY_ID.get(featureId);
+  if (!feature) return { id: featureId, enabled: false, source: 'default' };
+  const { enabled, source } = resolveFeatureState(feature, settings, options);
+  return { ...feature, enabled, source };
+};
+
+// The resolved list Settings > Features renders for the group toggles
+// themselves — parallel to resolveInstanceFeatures below, but there is no
+// detection or `corrupt`-settings special case beyond storedGroupEnabled's own
+// fail-closed-on-malformed-shape handling.
+export const resolveInstanceFeatureGroups = (settings = {}) => (
+  INSTANCE_FEATURE_GROUPS.map((group) => ({
+    ...group,
+    enabled: storedInstanceFeatureGroupEnabled(group.id, settings),
+  }))
+);
+
+export const resolveInstanceFeatures = (settings = {}, { corrupt = false, detected = {}, detectorIds } = {}) => (
+  INSTANCE_FEATURES.map((feature) => {
+    const { enabled, source } = resolveFeatureState(feature, settings, {
+      corrupt,
+      detected,
+      hasDetector: Boolean(detectorIds?.has(feature.id)),
+    });
+    return {
+      ...feature,
+      enabled,
+      // How `enabled` was decided, so the Features tab can say whether the user
+      // set it or the install auto-detected the integration.
+      source,
+    };
+  })
+);
+
 /**
  * How many instances an integration's config file declares — the signal every
  * `detect` hook is built on.
