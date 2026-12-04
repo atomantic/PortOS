@@ -51,6 +51,8 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.eidoverse', path: '/eidoverse', label: 'Eidoverse', section: 'Main', feature: 'eidoverse', previousPaths: ['/openworld', '/openworld/*', '/city', '/city/*'], preservePreviousPathSuffix: false },
   { id: 'nav.apps', path: '/apps', label: 'Apps', section: 'Main' },
   { id: 'nav.apps.create', path: '/apps/create', label: 'Create App', section: 'Main', parentPath: '/apps' },
+  { id: 'nav.apps.issues', path: '/apps/issues', label: 'App Issues', section: 'Main', parentPath: '/apps' },
+  { id: 'nav.apps.pull-requests', path: '/apps/pull-requests', label: 'App Pull Requests', section: 'Main', parentPath: '/apps' },
   // Submodules are per-app (a tab on the app detail page), so this entry is
   // explicitly PortOS's own — the only repo whose app id is a fixed constant.
   // Every other app reaches its tab from /apps/<id>/submodules.

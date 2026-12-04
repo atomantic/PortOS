@@ -371,6 +371,12 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
           ...item,
           children: [
             { to: '/apps', label: 'Dashboard', icon: LayoutDashboard, end: true },
+            // Cross-app pages the manifest nests under Apps (Issues, Pull
+            // Requests) sit beside Dashboard, above the per-app list.
+            ...presentedNavRows
+              .filter((row) => row.parentPath === '/apps' && isFeatureEnabled(row.feature))
+              .sort((a, b) => a.label.localeCompare(b.label))
+              .map((row) => ({ to: row.to, label: row.label, icon: row.icon })),
             { separator: true },
             ...sidebarApps.map((app) => ({
               to: `/apps/${app.id}`,

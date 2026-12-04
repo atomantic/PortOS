@@ -18,6 +18,7 @@ const Dashboard = lazyWithReload(() => import('./pages/Dashboard'));
 // Neither /apps nor /ambient is the landing route, so keep them out of the eager
 // entry chunk — lazy-load them like every other non-index page.
 const Apps = lazyWithReload(() => import('./pages/Apps'));
+const AppsMaintenance = lazyWithReload(() => import('./pages/AppsMaintenance'));
 const Ambient = lazyWithReload(() => import('./pages/Ambient'));
 
 // Lazy load heavier pages for code splitting
@@ -279,6 +280,8 @@ export default function App() {
           </Route>
           <Route element={<FullWidthMain />}>
             <Route path="apps" element={<Apps />} />
+            <Route path="apps/issues" element={<AppsMaintenance />} />
+            <Route path="apps/pull-requests" element={<AppsMaintenance />} />
             <Route path="devtools/datadog" element={<DataDog />} />
             <Route path="devtools/github" element={<GitHub />} />
             <Route path="devtools/github/:tab" element={<GitHub />} />
