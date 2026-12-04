@@ -78,7 +78,8 @@ function previewBrowserEnv(browserTemp) {
   return applyOwnedTemp(env, browserTemp);
 }
 
-async function readPreviewIsolationSupport() {
+/** The host facts `previewIsolationPlan` needs; a capability check reads them without launching. */
+export async function readPreviewIsolationSupport() {
   const executable = async (path) => access(path, constants.X_OK).then(() => true, () => false);
   return {
     platform: process.platform,
