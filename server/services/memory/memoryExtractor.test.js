@@ -386,6 +386,19 @@ describe('extractAndStoreMemories', () => {
     });
   });
 
+  it('truncates oversized content without splitting a surrogate pair', async () => {
+    const prefix = `Written summaries before meetings ${'a'.repeat(10205)}`;
+    classifyMemories.mockResolvedValue({
+      usedLLM: true,
+      memories: [preference(`${prefix}\uD83D\uDE00 and more`, 0.9)],
+    });
+
+    await extractAndStoreMemories(agentId, taskId, output, task);
+
+    expect(prefix).toHaveLength(10239);
+    expect(createMemory.mock.calls[0][0].content).toBe(prefix);
+  });
+
   it('dedupes a lone-surrogate tag with the U+FFFD it stores as before applying the tag cap', async () => {
     const distinct = Array.from({ length: 20 }, (_, i) => `tag-${i}`);
     classifyMemories.mockResolvedValue({

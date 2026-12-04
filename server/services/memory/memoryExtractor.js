@@ -135,8 +135,13 @@ function isImplementationDetail(content) {
 // alike also dedupe alike.
 const cleanString = value => (typeof value === 'string' ? value.toWellFormed().replaceAll('\0', '').trim() : '');
 
-// Cut at `max` UTF-16 units; a pair split by the cut becomes U+FFFD, as `normalizePgString` repairs it.
-const truncateText = (text, max) => text.slice(0, max).toWellFormed().trim();
+// Cut well-formed text at `max` UTF-16 units, backing off one unit rather than
+// splitting a surrogate pair, so the result stays a prefix of the input.
+function truncateText(text, max) {
+  if (text.length <= max) return text;
+  const end = /[\uD800-\uDBFF]/.test(text[max - 1]) ? max - 1 : max;
+  return text.slice(0, end).trim();
+}
 
 /**
  * Bound one extracted memory to the fields a stored memory may hold, so every
