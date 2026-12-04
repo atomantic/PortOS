@@ -63,4 +63,24 @@ describe('scheduled task prompt catalog', () => {
       expect(prompt).toContain('Other repos follow docs');
     }
   });
+
+  // The Settings editor shows these bodies verbatim, so a hard-wrapped paragraph
+  // renders with mid-sentence breaks. Newlines separate paragraphs, list items,
+  // headings and code; prose inside one of them stays on one line.
+  it('writes prose as unwrapped paragraphs', () => {
+    const wrapped = [];
+    for (const [key, body] of Object.entries(DEFAULT_TASK_PROMPTS)) {
+      const lines = body.split('\n');
+      let fenced = false;
+      lines.forEach((line, i) => {
+        if (/^\s*```/.test(line)) fenced = !fenced;
+        const next = lines[i + 1];
+        if (fenced || next === undefined) return;
+        if (line.trim().length >= 40 && /[\w,]$/.test(line) && /^\s*[a-z]/.test(next)) {
+          wrapped.push(`${key}: …${line.slice(-30)}⏎${next.trim().slice(0, 30)}`);
+        }
+      });
+    }
+    expect(wrapped).toEqual([]);
+  });
 });

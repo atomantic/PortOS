@@ -24,4 +24,4 @@ export const UNPERSISTED_PROMPT_KEYS = [
 
 // The PROMPT_VERSIONS['reference-watch'] value the `readOnly: false` schedule
 // default was audited against; a taskSchedule.test.js guard fails past it (#734).
-export const REFERENCE_WATCH_AUDITED_VERSION = 5;
+export const REFERENCE_WATCH_AUDITED_VERSION = 6;

@@ -114,26 +114,11 @@ Field rules:
 
 - \`summary\` is the headline only. Keep it under about 3 sentences.
 - \`scope\` is one line ("docs-only change to two files under docs/").
-- \`testEvidence\` is one entry per command you actually ran, plus one
-  \`not-run\` entry naming each relevant suite you could not run and why.
-  Choose the status by what the run proves about THIS CHANGE, never by the
-  exit code — \`fail\` is the only one a reader sees as a red mark, so it is
-  reserved for "the change breaks this command". Use \`expected-fail\` for a
-  deliberate probe that had to fail to prove something (reverting the fix to
-  show a new test is not vacuous), \`blocked\` when the command ran but its
-  failures came from the environment — a sandbox denial, a missing toolchain
-  or service, a resource limit — so it proved nothing either way, and
-  \`not-run\` when you never ran it. If you find yourself writing a \`detail\`
-  that explains a \`fail\` away, the status was wrong.
-- \`verified\` holds claims you checked against the code, one per entry, each
-  citing the \`path:line\` that proves it. Leave it empty rather than padding.
-- \`concerns\` records missing context; use \`defer\` when it prevents a sound decision.
-  Every accepted defect belongs in \`findings\`, including warnings and nits,
-  and every finding blocks approval. Severity never exempts a finding from resolution.
+- \`testEvidence\` is one entry per command you actually ran, plus one \`not-run\` entry naming each relevant suite you could not run and why. Choose the status by what the run proves about THIS CHANGE, never by the exit code — \`fail\` is the only one a reader sees as a red mark, so it is reserved for "the change breaks this command". Use \`expected-fail\` for a deliberate probe that had to fail to prove something (reverting the fix to show a new test is not vacuous), \`blocked\` when the command ran but its failures came from the environment — a sandbox denial, a missing toolchain or service, a resource limit — so it proved nothing either way, and \`not-run\` when you never ran it. If you find yourself writing a \`detail\` that explains a \`fail\` away, the status was wrong.
+- \`verified\` holds claims you checked against the code, one per entry, each citing the \`path:line\` that proves it. Leave it empty rather than padding.
+- \`concerns\` records missing context; use \`defer\` when it prevents a sound decision. Every accepted defect belongs in \`findings\`, including warnings and nits, and every finding blocks approval. Severity never exempts a finding from resolution.
 - Previously accepted rules are revisable. Prefer investing effort in high-quality fixes. Reassess value and feasibility before retiring a rule that is no longer useful or has no current solution worth pursuing; remove it from linting or quality scanning with concise rationale. Difficulty alone is not an exemption, and reassessment is not permission to hide a known important defect merely to pass checks.
-- \`title\` and \`suggestion\` are optional. \`suggestion\` must be the literal
-  replacement for the single anchored line, with no code fence and no
-  surrounding prose — omit it when the fix is not a one-line edit.`;
+- \`title\` and \`suggestion\` are optional. \`suggestion\` must be the literal replacement for the single anchored line, with no code fence and no surrounding prose — omit it when the fix is not a one-line edit.`;
 
 /** Collapse whitespace runs so a model paragraph cannot inject list/heading markup mid-line. */
 function line(value, max) {
