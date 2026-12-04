@@ -128,3 +128,11 @@ describe('reportGoalFidelityFalsePositive', () => {
     expect(getAgentsWithArchive).not.toHaveBeenCalled();
   });
 });
+
+describe('archive index failures', () => {
+  it('still stamps live runs when the archive index is unreadable', async () => {
+    getAgentsWithArchive.mockResolvedValue([{ id: 'a', taskId: 'task-7', result: { goalFidelity: { verdict: 'rethink' } } }]);
+    loadAgentIndex.mockRejectedValue(new Error('index unreadable'));
+    expect(await reportGoalFidelityFalsePositive(REPORT)).toMatchObject({ stamped: true, runs: 1 });
+  });
+});

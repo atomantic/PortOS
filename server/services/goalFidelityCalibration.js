@@ -73,13 +73,14 @@ async function stampOverturnedRuns(taskId, gap) {
     const goalFidelity = isPlainObject(result.goalFidelity) ? result.goalFidelity : {};
     return { ...result, goalFidelity: { ...goalFidelity, overturned: { gap, at } } };
   };
-  const idx = await loadAgentIndex();
   const results = await Promise.all(matches.map(async (agent) => {
     // `updateAgent` returns null for a run that already left live state; it mirrors a
     // live update into the archive itself, so only the archive-only case writes here.
     const live = await updateAgent(agent.id, { result: stamp(agent) });
     if (live) return true;
-    const date = idx.get(agent.id);
+    // Resolved only for an archive-only run, inside the per-run error boundary, so an
+    // unreadable index cannot stop live runs from being stamped.
+    const date = (await loadAgentIndex()).get(agent.id);
     if (!date) return false;
     await writeArchivedAgentMetadata(getAgentDir(agent.id, date), { ...agent, result: stamp(agent) });
     return true;

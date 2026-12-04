@@ -10,7 +10,7 @@ import {
 // the picker offered but the enum omitted would 400 the whole save — and the
 // parity test guarding that mirror only covers the picker if the picker renders
 // from it. `fix-first` is the reason to widen: a verdict never changes a run's
-// outcome, so an issue is the only thing that carries those findings past the run record.
+// outcome, so a follow-up is the only thing that carries those findings past the run record.
 const FOLLOW_UP_TRIGGER_LABELS = {
   rethink: 'Only “rethink” — the run built the wrong thing',
   'any-finding': 'Any finding — also the advisory “fix-first”',
@@ -68,7 +68,7 @@ export default function GoalFidelityControls({ value, modelOptions, disabled = f
         <span>
           <span className="text-sm text-white">Check finished runs against the task objective</span>
           <span className="block text-xs text-gray-500">
-            Compares the shipped diff with the task objective and adds a note to the run. When a follow-up is configured below, a finding also queues an investigation. The note never changes whether the run succeeded.
+            Compares the shipped diff with the task objective and adds a note to the run. Findings that match the trigger below can also file an issue, queue an investigation, or both, according to the actions you enable. The note never changes whether the run succeeded.
           </span>
         </span>
       </label>
