@@ -85,7 +85,7 @@ describe('scheduled audit measurement workflow', () => {
   });
 
   it('records an in-flight task under the current UI lifecycle category', async () => {
-    const legacyReport = report({ category: 'react-lifecycle', score: 73 });
+    const legacyReport = report({ category: 'react-lifecycle', score: 73, worstSeverity: 5 });
     const query = vi.fn().mockResolvedValue({ rows: [] });
     await expect(recordAuditQuality({ task, taskType: 'react-lifecycle', agentId: 'agent-legacy', workspacePath: '/repo', success: true, assessedAt }, {
       readFile: vi.fn().mockResolvedValue(JSON.stringify({ summary: sentinel(legacyReport), payload: null })),
@@ -425,11 +425,12 @@ describe('scheduled audit measurement workflow', () => {
     expect(instructions).toContain('Scope a new rotation to a cohesive feature or subsystem slice');
     expect(instructions).toContain('A finding that led you to choose the slice is only one part of that evidence.');
     expect(instructions).toContain('For a clean slice with worstSeverity 0, score 90–95.');
-    expect(instructions).toContain('75–84: Mostly healthy, with localized moderate defects in secondary paths');
+    expect(instructions).toContain('75–84: Mostly healthy — localized moderate defects or unnecessary complexity/over-engineering in secondary paths');
     expect(instructions).toContain('40–59: Systemic or recurring defects across core workflows');
     expect(instructions).toContain('0–39: Severe core workflow breakage, data loss, or verified reachable exploits');
     expect(instructions).toContain('Score the whole reviewed slice proportionally');
     expect(instructions).toContain('The pragmatic target band is 85–95. Avoid speculative hardening');
+    expect(instructions).toContain('Incoming scores are calibrated against severity ceilings');
     expect(instructions).toContain('postFixSliceScore');
     expect(auditQualityInstructions('security')).toContain('host-local or conditional defense-in-depth gaps without a direct exploit path are severity 3–5');
     expect(auditQualityInstructions('privacy')).toContain('Privacy calibration:');
@@ -445,12 +446,13 @@ describe('scheduled audit measurement workflow', () => {
     });
     const runBase = { taskType: 'security', agentId: 'agent-fix', workspacePath: '/repo', success: true, assessedAt };
 
-    // 1. Authorized audit-and-fix run (fileIssues: false, default merge-on-green) keeps post-fix fields.
+    // 1. Authorized audit-and-fix run (fileIssues: false, default merge-on-green) keeps post-fix fields,
+    // calibrated to the 85 self-reported ceiling until an independent re-audit verifies 90–95.
     expect(await recordAuditQuality({
       ...runBase, task: { metadata: { app: 'portos-default', fileIssues: false } },
     }, { readFile: async () => sentinel(fixReport), query, ensureSchema })).toBe(true);
     const storedFix = JSON.parse(query.mock.calls[0][1][4]);
-    expect(storedFix).toMatchObject({ sliceScore: 66, worstSeverity: 7, postFixSliceScore: 91, postFixWorstSeverity: 1 });
+    expect(storedFix).toMatchObject({ sliceScore: 66, worstSeverity: 7, postFixSliceScore: 85, postFixWorstSeverity: 1 });
 
     // 2. File-issues mode strips postFixSliceScore/postFixWorstSeverity so pre-fix score stands.
     expect(await recordAuditQuality({
@@ -468,21 +470,27 @@ describe('scheduled audit measurement workflow', () => {
     const storedLeave = JSON.parse(query.mock.calls[2][1][4]);
     expect(storedLeave).not.toHaveProperty('postFixSliceScore');
 
-    // 4. Summary, numeric v1 federation projection, and slice history all use the verified post-fix values.
+    // 4. Summary, numeric v1 federation projection, and slice history all use the calibrated post-fix values.
     const now = Date.parse('2026-09-10T12:00:00Z');
     const summary = summarizeAppQuality([{ category: 'security', agentId: 'agent-fix', assessedAt: '2026-09-10T10:00:00Z', report: storedFix }], now);
     expect(summary.categories.find(c => c.id === 'security')).toMatchObject({
-      score: 91, runScore: 91, worstSeverity: 1, window: { runs: 1, worstSeverity: 1 },
+      score: 85, runScore: 85, worstSeverity: 1, window: { runs: 1, worstSeverity: 1 },
     });
-    expect(numericQualityReport(storedFix)).toMatchObject({ version: 1, score: 91, worstSeverity: 1 });
+    expect(numericQualityReport(storedFix)).toMatchObject({ version: 1, score: 85, worstSeverity: 1 });
     const slices = await readRecentAuditSlices('portos-default', 'security', {
       query: vi.fn().mockResolvedValue({ rows: [{ assessed_at: '2026-09-10T10:00:00Z', slice: 'server/services/voice', report: storedFix }] }),
     });
-    expect(slices).toEqual([{ assessedAt: '2026-09-10T10:00:00.000Z', slice: 'server/services/voice', sliceScore: 91, worstSeverity: 1 }]);
+    expect(slices).toEqual([{ assessedAt: '2026-09-10T10:00:00.000Z', slice: 'server/services/voice', sliceScore: 85, worstSeverity: 1 }]);
     // 5. Rejects a v2 report that supplies postFixSliceScore without a pre-fix sliceScore.
     expect(parseAuditQualityReport(`QUALITY_AUDIT_JSON: ${JSON.stringify(sliceReport({
       category: 'security', sliceScore: null, postFixSliceScore: 90,
     }))}`, 'security')).toBeNull();
+    // 6. Incoming reports are calibrated against severity ceilings so high-severity findings cannot inflate to target-met.
+    expect(parseAuditQualityReport(sentinel(sliceReport({ category: 'security', sliceScore: 98, worstSeverity: 0 })), 'security')?.sliceScore).toBe(95);
+    expect(parseAuditQualityReport(sentinel(sliceReport({ category: 'security', sliceScore: 92, worstSeverity: 5 })), 'security')?.sliceScore).toBe(82);
+    expect(parseAuditQualityReport(sentinel(sliceReport({ category: 'security', sliceScore: 86, worstSeverity: 8 })), 'security')?.sliceScore).toBe(68);
+    expect(parseAuditQualityReport(sentinel(sliceReport({ category: 'security', sliceScore: 70, worstSeverity: 9 })), 'security')?.sliceScore).toBe(45);
+    expect(parseAuditQualityReport(sentinel(sliceReport({ category: 'security', sliceScore: 60, worstSeverity: 7, postFixSliceScore: 88, postFixWorstSeverity: 5 })), 'security')?.postFixSliceScore).toBe(82);
   });
 
   it('retains both same-day profile scores across snapshot serialization and counts their domain once', () => {
