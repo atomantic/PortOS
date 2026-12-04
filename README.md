@@ -135,8 +135,8 @@ npm run pm2:startup && npm run pm2:save         # start on boot
 
 | Layer | Technologies |
 |-------|-------------|
-| **Frontend** | React 19, Vite 8, Tailwind CSS 4, Three.js, xterm.js |
-| **Backend** | Express 5, Socket.IO, PM2, Zod |
+| **Frontend** | React 19, Vite 8, Tailwind CSS 4, Three.js, xterm.js, owned router & icons (`client/src/lib/router/`, `client/src/components/icons/`) |
+| **Backend** | Owned HTTP, realtime, and schema modules (`server/lib/http/`, `server/lib/realtime/`, `server/lib/schema/`), PM2 |
 | **Data** | PostgreSQL + pgvector, plus files for media and synced state ([storage contract](./docs/STORAGE.md)) |
 | **AI** | An in-tree toolkit (`server/lib/aiToolkit/`) that drives agent CLIs, cloud APIs, and local models with fallbacks |
 
@@ -146,7 +146,7 @@ npm run pm2:startup && npm run pm2:save         # start on boot
 ```
 PortOS/
 ├── client/              # React + Vite frontend
-├── server/              # Express API (serves the built client on :5555)
+├── server/              # HTTP & realtime API (serves the built client on :5555)
 ├── browser/             # Managed Chrome (PortOS Browser)
 ├── autofixer/           # Crash detection and repair worker
 ├── data/                # Your runtime data (not committed)
