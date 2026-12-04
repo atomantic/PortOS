@@ -178,16 +178,27 @@ export default function RepositorySourcePanel({ appId, appName, onUpdated, refre
   const [updateIntent, setUpdateIntent] = useState(null);
   const [updateAcknowledgments, setUpdateAcknowledgments] = useState({});
   const lastRefreshKey = useRef(refreshKey);
+  // Monotonic generation counter: slow repository-source checks that settle
+  // after a newer refresh, fork sync, appId switch, or unmount must not
+  // overwrite fresher status/error state or clear newer loading flags.
+  const loadGenRef = useRef(0);
 
   const load = useCallback(async ({ initial = false } = {}) => {
+    const gen = ++loadGenRef.current;
     if (initial) setLoading(true);
     else setRefreshing(true);
     setError(null);
+    let failure = null;
     const result = await getAppRepositorySources(appId, { silent: true }).catch((reason) => {
-      setError(reason.message || 'Could not inspect the app repositories');
+      failure = reason;
       return null;
     });
-    if (result) setStatus(result);
+    if (gen !== loadGenRef.current) return null;
+    if (failure) {
+      setError(failure.message || 'Could not inspect the app repositories');
+    } else if (result) {
+      setStatus(result);
+    }
     setLoading(false);
     setRefreshing(false);
     return result;
@@ -236,6 +247,9 @@ export default function RepositorySourcePanel({ appId, appName, onUpdated, refre
 
   useEffect(() => {
     load({ initial: true });
+    return () => {
+      loadGenRef.current += 1;
+    };
   }, [load]);
 
   useEffect(() => {

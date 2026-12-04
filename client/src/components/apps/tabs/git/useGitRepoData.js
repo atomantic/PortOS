@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { getGitInfo, getBranches, getRemoteBranches, getBranchComparison } from '../../../../services/apiGit.js';
 
 // The Git tab's repository reads: status/info, local + remote branch lists and
@@ -17,6 +17,12 @@ export default function useGitRepoData(repoPath) {
   const [loadingRemote, setLoadingRemote] = useState(false);
   const [sourceRefreshKey, setSourceRefreshKey] = useState(0);
 
+  // Monotonic generation counters: a slow remote or git read that settles
+  // after a newer mutation, refresh, repoPath switch, or unmount must not
+  // overwrite fresher state, surface stale errors, or clear newer loading flags.
+  const gitGenRef = useRef(0);
+  const remoteGenRef = useRef(0);
+
   const bumpSourceRefresh = useCallback(() => setSourceRefreshKey((key) => key + 1), []);
 
   const applyRemoteResult = useCallback((result) => {
@@ -29,8 +35,14 @@ export default function useGitRepoData(repoPath) {
   }, []);
 
   const loadGitData = useCallback(async (opts = {}) => {
-    if (!repoPath) return;
+    if (!repoPath) {
+      setLoading(false);
+      setLoadingRemote(false);
+      return false;
+    }
     const { includeRemote = true } = opts;
+    const gitGen = ++gitGenRef.current;
+    const remoteGen = includeRemote ? ++remoteGenRef.current : null;
     setLoading(true);
     if (includeRemote) setLoadingRemote(true);
 
@@ -44,9 +56,17 @@ export default function useGitRepoData(repoPath) {
 
     const [info, branchesResult, remoteResult] = await Promise.all(promises);
 
+    if (includeRemote && remoteGen === remoteGenRef.current) {
+      applyRemoteResult(remoteResult);
+      setLoadingRemote(false);
+    }
+
+    if (gitGen !== gitGenRef.current) return false;
+
     let comparison = null;
     if (info?.baseBranch && info?.devBranch) {
       comparison = await getBranchComparison(repoPath, info.baseBranch, info.devBranch, { silent: true }).catch(() => null);
+      if (gitGen !== gitGenRef.current) return false;
     }
 
     setGitInfo(info);
@@ -58,30 +78,32 @@ export default function useGitRepoData(repoPath) {
     }
     setBranchComparison(comparison);
     setLoading(false);
-
-    if (includeRemote) {
-      applyRemoteResult(remoteResult);
-      setLoadingRemote(false);
-    }
+    return true;
   }, [repoPath, applyRemoteResult]);
 
   // Local git mutations (push/sync/commit) change ahead/behind counts, so the
   // Repository sources card must re-fetch too.
   const loadGitInfo = useCallback(async () => {
-    await loadGitData({ includeRemote: false });
-    bumpSourceRefresh();
+    const applied = await loadGitData({ includeRemote: false });
+    if (applied) bumpSourceRefresh();
   }, [loadGitData, bumpSourceRefresh]);
 
   const loadRemoteBranches = useCallback(async (opts = {}) => {
     if (!repoPath) return;
+    const remoteGen = ++remoteGenRef.current;
     setLoadingRemote(true);
     const result = await getRemoteBranches(repoPath, { silent: true, ...opts }).catch((error) => ({ error }));
+    if (remoteGen !== remoteGenRef.current) return;
     applyRemoteResult(result);
     setLoadingRemote(false);
   }, [repoPath, applyRemoteResult]);
 
   useEffect(() => {
     loadGitData({ includeRemote: true });
+    return () => {
+      gitGenRef.current += 1;
+      remoteGenRef.current += 1;
+    };
   }, [loadGitData]);
 
   return {
