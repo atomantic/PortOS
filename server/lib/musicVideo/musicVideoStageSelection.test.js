@@ -8,7 +8,7 @@ const base = (extra = {}) => ({
   id: 'mv-test', name: 'Example', trackId: 'track-example', audioAnalysis: { durationSec: 6 }, scenes: [scene('a')], ...extra,
 });
 
-// The client's detail page derives the same stages (client/src/lib/musicVideoStageSelection.test.js).
+// The client's detail page derives the same stages (client/src/lib/musicVideoStageProgress.js).
 const both = (project) => summarizeMusicVideoProject(project, readiness).stage;
 
 describe('summary selects the current stage', () => {
