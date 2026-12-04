@@ -77,7 +77,17 @@ const defaults = {
   approveProductionReview: async (...args) => approveProductionReview(...args),
   // Orchestrated mode: the reviewer call, and the edits a reviewer makes by hand.
   orchestrate: async (args) => (await import('../orchestratorReview.js')).askOrchestrator(args),
-  alignLyrics: async (projectId) => (await import('../lyricAlign.js')).alignProjectLyrics(projectId),
+  // Time the words against the isolated vocal (separating first), as the prepared path does; a
+  // host the forced aligner cannot run on keeps the full-mix speech-to-text alignment.
+  alignLyrics: async (projectId, { isCancelled } = {}) => {
+    const { alignProjectLyrics } = await import('../lyricAlign.js');
+    try {
+      return await alignProjectLyrics(projectId, { separateVocals: true, isCancelled });
+    } catch (err) {
+      if (err?.code !== 'LYRIC_ALIGN_CTC_UNSUPPORTED_PLATFORM') throw err;
+      return alignProjectLyrics(projectId, { isCancelled });
+    }
+  },
   verifyAlignment: async (...args) => reverifyProductionAlignment(...args),
   addFeedback: async (...args) => addProductionFeedback(...args),
   closeFeedback: async (...args) => closeProductionFeedback(...args),

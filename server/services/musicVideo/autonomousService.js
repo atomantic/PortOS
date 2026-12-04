@@ -101,6 +101,7 @@ import {
   presentProjectAutonomousRun,
 } from './autonomous/autonomousRunStore.js';
 import {
+  abortAlignment,
   cueText,
   briefDirective,
   rendersFromCode,
@@ -699,6 +700,7 @@ export async function stopAutonomousVideo(projectId) {
   }
   if (finalAutoReviewId) await settleChildStop(childStopFailures, projectId, run, 'stop auto-review', finalAutoReviewId, () => deps.stopAutoReview(projectId, finalAutoReviewId));
   abortSunoSong(run.id);
+  abortAlignment(run.id);
   await cancelLocalSongJob(projectId, out.run, childStopFailures);
   return { project: out.project, run: presentAutonomousRun(out.run), childStopFailures };
 }
@@ -716,6 +718,7 @@ export async function cancelAutonomousVideo(projectId) {
     await settleChildStop(childStopFailures, projectId, run, 'cancel production', productionRunId, () => deps.cancelProduction(projectId, productionRunId));
   }
   abortSunoSong(run.id);
+  abortAlignment(run.id);
   await cancelLocalSongJob(projectId, out.run, childStopFailures);
   return { project: out.project, run: presentAutonomousRun(out.run), childStopFailures };
 }
