@@ -74,6 +74,19 @@ describe('migration 480 — assign the memory classifier to LM Studio', () => {
     await expect(migration.up({ rootDir })).resolves.toEqual({ assigned: true });
   });
 
+  it('does not treat a different proxy path or loopback family as the same instance', async () => {
+    write('settings.json', {});
+    write('memory-classifier-config.json', { endpoint: 'http://proxy.example.com/tenant-a/v1/chat/completions' });
+    withLmStudio({ endpoint: 'http://proxy.example.com/tenant-b/v1' });
+    await expect(migration.up({ rootDir })).resolves.toMatchObject({ reason: 'endpoint-mismatch' });
+    write('memory-classifier-config.json', { endpoint: 'http://127.0.0.1:1234/v1/chat/completions' });
+    withLmStudio({ endpoint: 'http://[::1]:1234/v1' });
+    await expect(migration.up({ rootDir })).resolves.toMatchObject({ reason: 'endpoint-mismatch' });
+    write('memory-classifier-config.json', { endpoint: 'http://proxy.example.com/tenant-a/v1/chat/completions' });
+    withLmStudio({ endpoint: 'http://proxy.example.com/tenant-a/v1/' });
+    await expect(migration.up({ rootDir })).resolves.toEqual({ assigned: true });
+  });
+
   it('honors LM_STUDIO_URL as the legacy target', async () => {
     write('settings.json', {});
     withLmStudio({ endpoint: 'http://192.0.2.30:1234/v1' });

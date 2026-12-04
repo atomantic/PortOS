@@ -3,7 +3,7 @@
  *
  * Until now an unassigned memory classifier POSTed straight to LM Studio with the model from `data/memory-classifier-config.json` (default `gptoss-20b`). That path is deleted: with no assignment the classifier is skipped and the extractor's pattern fallback runs. To keep an install that used the old default classifying, assign `settings.memoryClassifier` to the install's enabled `lmstudio` provider with the legacy model.
  *
- * Gates on its inputs — no `settings.memoryClassifier.providerId`, a legacy config that did not disable classification (absent file or `enabled !== false`), and an enabled `lmstudio` provider record that targets the same LM Studio instance the retired path used (`endpoint` in the legacy config, else `LM_STUDIO_URL`, else localhost:1234) — agent output must not move to a different host. Anything else is left unassigned. The legacy config file is never modified, so `fallbackToPatterns` and the other keys stay readable. Writes only `settings.json`, which is an install's own store and ships no seed.
+ * Gates on its inputs — no `settings.memoryClassifier.providerId`, a legacy config that did not disable classification (absent file or `enabled !== false`), and an enabled `lmstudio` provider record that sends to the same chat-completions URL the retired path used (`endpoint` in the legacy config, else `LM_STUDIO_URL`, else localhost:1234) — agent output must not move to a different host. Anything else is left unassigned. The legacy config file is never modified, so `fallbackToPatterns` and the other keys stay readable. Writes only `settings.json`, which is an install's own store and ships no seed.
  */
 
 import { readFile } from 'node:fs/promises';
@@ -12,13 +12,22 @@ import { writeJsonAtomic } from './_lib.js';
 
 const LEGACY_DEFAULT_MODEL = 'gptoss-20b';
 
-// Where the retired path actually sent output: config.endpoint, else LM_STUDIO_URL, else localhost.
-const normalizeHost = (url) => {
+// Compare the effective chat-completions URLs, routing path and query included: a
+// reverse proxy may send different paths (or loopback families) to different backends.
+const chatUrl = (url) => {
   if (typeof url !== 'string' || !url.trim()) return null;
   const parsed = URL.parse(url.trim());
   if (!parsed) return null;
-  const host = ['localhost', '::1', '[::1]'].includes(parsed.hostname) ? '127.0.0.1' : parsed.hostname;
-  return `${parsed.protocol}//${host}:${parsed.port || (parsed.protocol === 'https:' ? '443' : '80')}`;
+  const path = parsed.pathname.replace(/\/+$/, '').replace(/\/chat\/completions$/, '');
+  return `${parsed.protocol}//${parsed.host}${path}/chat/completions${parsed.search}`;
+};
+
+// Where the retired path sent output: config.endpoint (a full chat URL), else LM_STUDIO_URL
+// (base, optionally ending /v1), else localhost:1234.
+const legacyChatUrl = (legacy) => {
+  if (legacy?.endpoint) return chatUrl(legacy.endpoint);
+  const base = (process.env.LM_STUDIO_URL || 'http://localhost:1234').trim().replace(/\/+$/, '').replace(/\/v1$/, '');
+  return chatUrl(`${base}/v1`);
 };
 
 const readJsonOrAbsent = async (path) => {
@@ -43,8 +52,8 @@ export default {
     const lmStudio = providers?.providers?.lmstudio;
     if (!lmStudio || lmStudio.enabled === false) return { assigned: false, reason: 'no-lmstudio-provider' };
 
-    const legacyTarget = normalizeHost(legacy?.endpoint || process.env.LM_STUDIO_URL || 'http://localhost:1234');
-    if (!legacyTarget || legacyTarget !== normalizeHost(lmStudio.endpoint)) {
+    const legacyTarget = legacyChatUrl(legacy);
+    if (!legacyTarget || legacyTarget !== chatUrl(lmStudio.endpoint)) {
       console.log('🧠 Memory classifier: left unassigned — the LM Studio provider targets a different instance than the retired default; assign one in Settings → AI assignments');
       return { assigned: false, reason: 'endpoint-mismatch' };
     }
