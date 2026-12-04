@@ -145,3 +145,8 @@ export const mutateProjectRecord = serialized(mutateProject);
 export function withProjectMutation(work) {
   return queueWrite(() => work({ mutateProjectRecord: mutateProject }));
 }
+
+// Browser suites stub projects.js with projectsFile.js directly, so mirror its
+// stored-read and mutation-boundary aliases here.
+export const getStoredProjectRecord = getProject;
+export const withProjectMediaMutation = withProjectMutation;
