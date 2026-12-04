@@ -1145,8 +1145,9 @@ describe('call turn memory and transcript', () => {
 
     let release;
     let signal;
-    runTurn.mockImplementationOnce(({ signal: s }) => {
+    runTurn.mockImplementationOnce(({ signal: s, emit }) => {
       signal = s;
+      emit('voice:transcript', { text: 'cut off' });
       return new Promise((resolve) => { release = resolve; });
     });
     await speakUtterance(socket);
@@ -1169,6 +1170,17 @@ describe('call turn memory and transcript', () => {
       { role: 'user', content: 'next' },
       { role: 'assistant', content: 'ok' },
     ]);
+
+    // After the call ends, a widget turn sees none of the call's turns.
+    await socket.fire('voice:call:hangup');
+    await flushMicrotasks();
+    let widgetHistory;
+    runTurn.mockImplementationOnce(async ({ history }) => {
+      widgetHistory = history.map((m) => ({ ...m }));
+      return { transcript: 'widget hello', reply: 'hi' };
+    });
+    await socket.fire('voice:text', { text: 'widget hello' });
+    expect(widgetHistory).toEqual([]);
   });
 });
 

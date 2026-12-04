@@ -105,6 +105,9 @@ export const createCallHostHandlers = (socket, { state, startHostWhenEnabled, ca
   const runCallUtterance = async (utterance) => {
     call.busy = true;
     markSpeaking();
+    // Held until the turn completes: a barge-in that aborts it must leave
+    // nothing in the transcript, including the caller's own words.
+    let callerText = '';
     try {
       await runSocketTurn({
         owner: call,
@@ -117,7 +120,7 @@ export const createCallHostHandlers = (socket, { state, startHostWhenEnabled, ca
             socket.emit('voice:call:tts', data);
             return;
           }
-          if (event === 'voice:transcript' && data?.text) recordTurn('caller', data.text);
+          if (event === 'voice:transcript' && data?.text) callerText = data.text;
           socket.emit(event, data);
         },
         runTurnArgs: {
@@ -131,6 +134,7 @@ export const createCallHostHandlers = (socket, { state, startHostWhenEnabled, ca
         },
         // The transcript gets the whole reply, not the last spoken sentence.
         onComplete: ({ reply }) => {
+          if (callerText) recordTurn('caller', callerText);
           if (reply) recordTurn('assistant', reply);
         },
         onError: (err) => {
