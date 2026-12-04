@@ -492,6 +492,10 @@ describe('host-control socket events need operator authority (#8708)', () => {
     client.emit('voice-readiness:subscribe');
     expect(await voiceRefused).toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN' });
 
+    const fleetHostRefused = waitFor(client, 'fleet-host:subscribe:error');
+    client.emit('fleet-host:subscribe');
+    expect(await fleetHostRefused).toMatchObject({ code: 'HOST_CONTROL_FORBIDDEN' });
+
     // Read-only subscriptions stay open, and the refusals did not disconnect.
     const subscribed = waitFor(client, 'cos:subscribed');
     client.emit('cos:subscribe');

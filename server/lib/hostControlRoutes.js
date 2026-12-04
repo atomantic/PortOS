@@ -25,7 +25,7 @@
  * steers or reads the signed-in managed browser, or runs a process per request. A GET that only
  * needs host control for part of its answer checks `requestHasHostControl` in
  * its handler instead (GET /api/browser strips page and download listings).
- * The socket twin is HOST_CONTROL_SOCKET_EVENTS in services/socket.js; voice and
+ * The socket twin is HOST_CONTROL_SOCKET_EVENTS in lib/socketAccessPolicy.js; voice and
  * palette tools that reach these operations without HTTP carry `hostControl: true`.
  *
  * Patterns are `METHOD /path` with Express-style `:param` (one segment) and

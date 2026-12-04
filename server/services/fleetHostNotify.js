@@ -68,9 +68,3 @@ export function subscribeFleetHostSocket(socket) {
   subscribers.add(socket);
   if (first) observe().catch(err => console.error(`❌ Fleet host observation failed: ${err.message}`));
 }
-
-export function registerFleetHostSocket(socket) {
-  socket.on('fleet-host:subscribe', () => subscribeFleetHostSocket(socket));
-  socket.on('fleet-host:unsubscribe', () => releaseFleetHostSocket(socket));
-  socket.on('disconnect', () => releaseFleetHostSocket(socket));
-}
