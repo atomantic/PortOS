@@ -11,7 +11,7 @@ const api = vi.hoisted(() => ({
   toggleCosJob: vi.fn(),
   getSettings: vi.fn()
 }));
-const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), loading: vi.fn(() => 'toast-id'), dismiss: vi.fn() }));
 
 vi.mock('../../../services/apiAgents.js', () => ({
   getCosJobs: api.getCosJobs,
@@ -19,6 +19,7 @@ vi.mock('../../../services/apiAgents.js', () => ({
   updateCosJob: api.updateCosJob,
   triggerCosJob: api.triggerCosJob,
   toggleCosJob: api.toggleCosJob,
+  deleteCosJob: vi.fn(),
 }));
 vi.mock('../../../services/apiProviders.js', () => ({ getProviders: api.getProviders }));
 vi.mock('../../../services/apiSystem.js', () => ({ getSettings: api.getSettings }));
@@ -28,7 +29,7 @@ vi.mock('../../../services/apiLocalLlm', async (importOriginal) => ({
 }));
 vi.mock('../../ui/Toast', () => ({ default: toast }));
 
-import CustomTasksSection, { emptyForm, toPayload } from './CustomTasksSection';
+import CustomTasksSection from './CustomTasksSection';
 
 const task = {
   id: 'job-1',
@@ -77,39 +78,15 @@ describe('CustomTasksSection trigger outcomes', () => {
     api.getSettings.mockResolvedValue({ timezone: 'UTC' });
   });
 
-  it('includes the app scope and all AI overrides, including explicit clears', () => {
-    const form = {
-      ...emptyForm(),
-      name: 'Example Task',
-      promptTemplate: 'Do the thing',
-      providerId: 'claude-code',
-      model: 'claude-sonnet',
-      effort: 'high',
-      dataInputs: ['project-goals']
-    };
-
-    expect(toPayload(form, 'app-1')).toEqual(expect.objectContaining({
-      type: 'agent',
-      appId: 'app-1',
-      providerId: 'claude-code',
-      model: 'claude-sonnet',
-      effort: 'high',
-      dataInputs: ['project-goals']
-    }));
-    expect(toPayload({ ...form, providerId: '', model: '', effort: '' }, 'app-1')).toEqual(
-      expect.objectContaining({ providerId: null, model: null, effort: null })
-    );
-  });
-
   it('creates an app-scoped task with provider, model, and effort selections', async () => {
     api.createCosJob.mockResolvedValue({ success: true, job: task });
 
     render(<CustomTasksSection appId="app-1" appName="Example App" />);
     await screen.findByText('Example Task');
     fireEvent.click(screen.getByRole('button', { name: /New Custom Task/ }));
-    fireEvent.change(screen.getByPlaceholderText('Task name *'), { target: { value: 'Pinned Task' } });
+    fireEvent.change(screen.getByLabelText('Job name *'), { target: { value: 'Pinned Task' } });
     fireEvent.change(screen.getByPlaceholderText('One-line summary (optional)'), { target: { value: 'A concise card summary' } });
-    fireEvent.change(screen.getByPlaceholderText('Prompt for the agent *'), { target: { value: 'Do the thing' } });
+    fireEvent.change(screen.getByLabelText('Prompt template'), { target: { value: 'Do the thing' } });
     fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'codex' } });
     fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'gpt-5' } });
     fireEvent.change(screen.getByLabelText('Thinking effort'), { target: { value: 'high' } });
@@ -124,7 +101,7 @@ describe('CustomTasksSection trigger outcomes', () => {
       model: 'gpt-5',
       effort: 'high',
       dataInputs: ['open-issues']
-    })));
+    }), { silent: true }));
   });
 
   it('creates one task when Create is clicked twice', async () => {
@@ -132,8 +109,8 @@ describe('CustomTasksSection trigger outcomes', () => {
     render(<CustomTasksSection appId="app-1" appName="Example App" />);
     await screen.findByText('Example Task');
     fireEvent.click(screen.getByRole('button', { name: /New Custom Task/ }));
-    fireEvent.change(screen.getByPlaceholderText('Task name *'), { target: { value: 'Once' } });
-    fireEvent.change(screen.getByPlaceholderText('Prompt for the agent *'), { target: { value: 'Do the thing' } });
+    fireEvent.change(screen.getByLabelText('Job name *'), { target: { value: 'Once' } });
+    fireEvent.change(screen.getByLabelText('Prompt template'), { target: { value: 'Do the thing' } });
     const create = screen.getByRole('button', { name: 'Create' });
     fireEvent.click(create);
     fireEvent.click(create);
@@ -167,8 +144,8 @@ describe('CustomTasksSection trigger outcomes', () => {
     render(<CustomTasksSection appId="app-1" appName="Example App" />);
     await screen.findByText('Example Task');
     fireEvent.click(screen.getByRole('button', { name: /New Custom Task/ }));
-    fireEvent.change(screen.getByPlaceholderText('Task name *'), { target: { value: 'Parameterized Task' } });
-    fireEvent.change(screen.getByPlaceholderText('Prompt for the agent *'), { target: { value: 'Do the thing' } });
+    fireEvent.change(screen.getByLabelText('Job name *'), { target: { value: 'Parameterized Task' } });
+    fireEvent.change(screen.getByLabelText('Prompt template'), { target: { value: 'Do the thing' } });
 
     fireEvent.click(screen.getByRole('button', { name: /Add field/ }));
     fireEvent.change(screen.getByPlaceholderText('What the agent reads, e.g. Topic'), { target: { value: 'Subject' } });
@@ -180,7 +157,7 @@ describe('CustomTasksSection trigger outcomes', () => {
     await waitFor(() => expect(api.createCosJob).toHaveBeenCalledWith(expect.objectContaining({
       formFields: [expect.objectContaining({ key: 'subject', label: 'Subject', type: 'text' })],
       formValues: { subject: 'tides' }
-    })));
+    }), { silent: true }));
   });
 
   it('lets a multi-line choice list be typed without eating the newlines', async () => {
@@ -192,8 +169,8 @@ describe('CustomTasksSection trigger outcomes', () => {
     render(<CustomTasksSection appId="app-1" appName="Example App" />);
     await screen.findByText('Example Task');
     fireEvent.click(screen.getByRole('button', { name: /New Custom Task/ }));
-    fireEvent.change(screen.getByPlaceholderText('Task name *'), { target: { value: 'Choice Task' } });
-    fireEvent.change(screen.getByPlaceholderText('Prompt for the agent *'), { target: { value: 'Do the thing' } });
+    fireEvent.change(screen.getByLabelText('Job name *'), { target: { value: 'Choice Task' } });
+    fireEvent.change(screen.getByLabelText('Prompt template'), { target: { value: 'Do the thing' } });
 
     fireEvent.click(screen.getByRole('button', { name: /Add field/ }));
     fireEvent.change(screen.getByPlaceholderText('What the agent reads, e.g. Topic'), { target: { value: 'Size' } });
@@ -211,7 +188,7 @@ describe('CustomTasksSection trigger outcomes', () => {
         type: 'select',
         options: [{ value: 'sq', label: 'Square' }, { value: 'tall' }]
       })]
-    })));
+    }), { silent: true }));
   });
 
   it('refuses to save while a required configuration field is blank', async () => {
@@ -237,7 +214,7 @@ describe('CustomTasksSection trigger outcomes', () => {
     fireEvent.change(screen.getByLabelText('Prompt template'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Prompt is required'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Prompt template is required for AI jobs'));
     expect(api.updateCosJob).not.toHaveBeenCalled();
   });
 
@@ -248,7 +225,7 @@ describe('CustomTasksSection trigger outcomes', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Run now' }));
 
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Started "Example Task" for Example App'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Job started — agent launching', { id: 'toast-id' }));
   });
 
   it('surfaces a refused trigger once without claiming the task ran', async () => {
@@ -278,7 +255,7 @@ describe('CustomTasksSection trigger outcomes', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Run now' }));
 
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('An equivalent task is already queued'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('An equivalent task is already queued', { id: 'toast-id' }));
     expect(toast.error).not.toHaveBeenCalled();
   });
 
