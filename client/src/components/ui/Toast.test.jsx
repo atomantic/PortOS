@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { render, screen, cleanup, act, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, act, fireEvent, within } from '@testing-library/react';
 
 import { toast, Toaster, COLLAPSE_AFTER_MS } from './Toast.jsx';
 
@@ -77,6 +77,53 @@ describe('Toaster accessibility', () => {
     render(<Toaster />);
     act(() => { toast.info('Rendering the revised draft'); });
     expect(screen.getByRole('status')).toHaveTextContent('Rendering the revised draft');
+  });
+});
+
+describe('error toast copying', () => {
+  it('copies the full error without dismissing it or opening another notification', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    render(<Toaster />);
+    const message = 'Spotify sync failed.\nPlease reconnect and retry.';
+    act(() => { toast.error(message); });
+    const alert = screen.getByRole('alert');
+    fireEvent.click(screen.getByText(/Spotify sync failed/));
+    expect(alert).toBeVisible();
+
+    await act(async () => fireEvent.click(within(alert).getByRole('button', { name: 'Copy error' })));
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(message);
+    expect(within(alert).getByRole('status')).toHaveTextContent('Copied');
+    expect(screen.getAllByRole('alert')).toEqual([alert]);
+    fireEvent.click(within(alert).getByRole('button', { name: 'Dismiss error notification' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps the text available to select when the clipboard is unavailable', async () => {
+    vi.stubGlobal('navigator', {});
+    render(<Toaster />);
+    act(() => { toast.error('Could not reconnect Spotify'); });
+    const alert = screen.getByRole('alert');
+    await act(async () => fireEvent.click(within(alert).getByRole('button', { name: 'Copy error' })));
+    expect(within(alert).getByRole('status')).toHaveTextContent('Select the error text to copy it manually.');
+    expect(screen.getAllByRole('alert')).toEqual([alert]);
+  });
+
+  it('copies only the supplied message from a render-prop error and preserves its other actions', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const retry = vi.fn();
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    render(<Toaster />);
+    act(() => {
+      toast.error(() => <button type="button" onClick={retry}>Try again</button>, { copyText: 'Request refused' });
+      toast.success('Saved');
+    });
+    const alert = screen.getByRole('alert');
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalledOnce();
+    await act(async () => fireEvent.click(within(alert).getByRole('button', { name: 'Copy error' })));
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('Request refused');
+    expect(screen.getAllByRole('button', { name: 'Copy error' })).toHaveLength(1);
   });
 });
 

@@ -2,6 +2,7 @@
  * Toast notification system — replaces react-hot-toast
  * Supports: toast(), toast.success(), toast.error(), toast.loading(), toast.dismiss(), <Toaster />
  * Render-prop toasts: toast((t) => <Component t={t} />, opts) — t has { id }
+ * Render-prop errors can supply `copyText` for the Copy button.
  *
  * A `duration: Infinity` toast collapses to a corner pill after
  * COLLAPSE_AFTER_MS so it stops blocking clicks on the page beneath it. Such a
@@ -10,8 +11,9 @@
  * own dismiss timer passes `collapseAfter` to fold on its schedule instead.
  */
 
-import { Loader2 } from '../icons';
+import { Loader2, X } from '../icons';
 import { useState, useEffect, useRef } from 'react';
+import { writeClipboardSilently } from '../../lib/clipboard.js';
 import { uuidv4 } from '../../lib/uuid.js';
 import { isEditableTarget, onActivateKeyDown } from '../../lib/a11yKeyboard.js';
 
@@ -91,7 +93,7 @@ function add(content, opts = {}, type = 'default') {
   // entry IN PLACE at its original array index so the stack doesn't jump, so
   // array order alone can't answer "which toast is newest" once an update
   // has happened. The Alt+Shift+N jump below reads this instead of `[last]`.
-  const entry = { id, type, content, icon: opts.icon, duration, style: opts.style, label: opts.label, collapseAfter, seq: ++toastSeq };
+  const entry = { id, type, content, icon: opts.icon, duration, style: opts.style, label: opts.label, copyText: opts.copyText, collapseAfter, seq: ++toastSeq };
 
   const idx = toasts.findIndex(t => t.id === id);
   toasts = idx !== -1
@@ -221,6 +223,33 @@ export function Toaster({ position = 'bottom-right', toastOptions = {} }) {
   );
 }
 
+function ErrorToastActions({ id, copyText }) {
+  const [feedback, setFeedback] = useState('');
+  const copy = async () => {
+    setFeedback('');
+    const copied = await writeClipboardSilently(copyText);
+    setFeedback(copied ? 'Copied' : 'Copy failed. Select the error text to copy it manually.');
+  };
+
+  return (
+    <div className="flex shrink-0 flex-col items-end gap-1">
+      <div className="flex items-start gap-1">
+        {copyText && (
+          <button type="button" aria-label="Copy error" onClick={copy}
+            className="min-h-11 rounded px-2 text-xs text-port-text hover:bg-port-bg pointer-fine:sm:min-h-6">
+            {feedback === 'Copied' ? 'Copied' : 'Copy'}
+          </button>
+        )}
+        <button type="button" aria-label="Dismiss error notification" onClick={() => dismiss(id)}
+          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded text-port-text-muted hover:bg-port-bg hover:text-port-text pointer-fine:sm:min-h-6 pointer-fine:sm:min-w-6">
+          <X size={14} aria-hidden="true" />
+        </button>
+      </div>
+      <span role="status" className={feedback.startsWith('Copy failed') ? 'max-w-24 text-right text-xs text-port-text-muted' : 'sr-only'}>{feedback}</span>
+    </div>
+  );
+}
+
 function ToastItem({ t, toastOptions }) {
   const style = { padding: '12px 16px', borderRadius: '8px', ...toastOptions.style, ...t.style };
   const iconStr = t.icon ?? (t.type !== 'default' ? TYPE_ICON[t.type] : null);
@@ -241,6 +270,7 @@ function ToastItem({ t, toastOptions }) {
   // The icon is 14px; centering it on the `text-sm` line box keeps it level
   // with the first line of the message rather than riding above it.
   const iconBoxClass = showSpinner ? 'inline-flex h-5 items-center' : '';
+  const hasActions = t.type === 'error' || typeof t.content === 'function';
   const unbounded = t.duration === Infinity;
   const [collapsedDuration, setCollapsedDuration] = useState(null);
   const isCollapsed = collapsedDuration === t.duration;
@@ -376,7 +406,7 @@ function ToastItem({ t, toastOptions }) {
           if (e.pointerType !== 'touch') setHovered(true);
         }}
         onPointerLeave={() => setHovered(false)}
-        onClick={e => {
+        onClick={t.type === 'error' ? undefined : e => {
           const control = e.target.closest('button, a, input, select, textarea, label, summary, [contenteditable], [role="button"], [role="link"], [tabindex]:not([tabindex="-1"])');
           if (!control || control === e.currentTarget) dismiss(t.id);
         }}
@@ -388,18 +418,25 @@ function ToastItem({ t, toastOptions }) {
         onBlur={() => setFocusWithin(false)}
         className="pointer-events-auto flex items-start gap-2 shadow-lg text-sm max-w-[calc(100vw-2rem)] sm:max-w-[520px] max-h-[min(75vh,520px)] overflow-y-auto bg-port-card border border-port-border">
         {iconNode && <span className={`shrink-0 ${iconClass} ${iconBoxClass}`} aria-hidden="true">{iconNode}</span>}
-        <div className="flex-1 min-w-0">
+        <div className={`flex-1 min-w-0 ${t.type === 'error' ? 'select-text wrap-anywhere whitespace-pre-wrap' : ''}`}>
           {typeof t.content === 'function' ? t.content({ id: t.id }) : <span>{t.content}</span>}
-          {/* Render-prop toasts are the actionable ones — an Undo/Reconcile/
-              Rate button that a screen-reader user hears announced but can't
+          {/* Actions such as Copy, Undo, Reconcile, or Rate are announced,
+              but a screen-reader user can't
               reach in the normal tab order (the Toaster mounts last in
               `main.jsx`). Naming the shortcut in the same live announcement
               tells them how to get there without needing sighted discovery of
               a global shortcuts list. */}
-          {typeof t.content === 'function' && (
+          {hasActions && (
             <span className="sr-only"> Press Alt+Shift+N to reach its actions.</span>
           )}
         </div>
+        {t.type === 'error' && (
+          <ErrorToastActions
+            key={t.seq}
+            id={t.id}
+            copyText={typeof t.content === 'string' ? t.content : t.copyText}
+          />
+        )}
       </div>
     </>
   );

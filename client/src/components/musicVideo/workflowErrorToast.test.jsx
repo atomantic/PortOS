@@ -33,6 +33,7 @@ it('links a refusal for an open revision to the Needs attention banner (#9940)',
   expect(reload).toHaveBeenCalledTimes(1);
   const [content, options] = toast.error.mock.calls[0];
   expect(options.label).toMatch(/revision/i);
+  expect(options.copyText).toBe(err.message);
   // …and the toast carries a link that lands on its Resume/Cancel.
   render(content({ id: 'toast-1' }));
   expect(screen.getByText(/Finish or cancel the open revision/)).toBeInTheDocument();

@@ -18,9 +18,10 @@ export function toastWorkflowError(err, fallback, { reload } = {}) {
     return;
   }
   Promise.resolve(reload?.()).catch(() => {});
+  const message = err.message || 'Finish or cancel the open revision first';
   toast.error((t) => (
     <span className="flex flex-wrap items-center gap-3 text-xs">
-      <span className="text-gray-200">{err.message || 'Finish or cancel the open revision first'}</span>
+      <span className="text-gray-200">{message}</span>
       <button
         type="button"
         onClick={() => { revealAttention(); toast.dismiss(t.id); }}
@@ -29,5 +30,5 @@ export function toastWorkflowError(err, fallback, { reload } = {}) {
         Show revision
       </button>
     </span>
-  ), { duration: 12000, label: 'An open revision is blocking this' });
+  ), { duration: 12000, copyText: message, label: 'An open revision is blocking this' });
 }
