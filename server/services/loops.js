@@ -98,14 +98,15 @@ async function executeIteration(loopId) {
 
     loopEvents.emit('iteration:start', { id, iteration: iterationNum, timestamp: Date.now() });
 
-    // A missing or disabled chosen provider refuses with a message naming it; keep that message.
+    // A missing or disabled chosen provider refuses with a message naming it and where to fix it; any
+    // other resolution failure keeps the generic event message (its detail is not for the loop UI).
     let { provider, error } = await resolveProviderAndModel({ providerId: loop.providerId })
       .catch((err) => ({ provider: null, error: err }));
     if (!provider) {
-      const msg = error?.message || 'No AI provider available';
+      const msg = ['PROVIDER_DISABLED', 'PROVIDER_NOT_FOUND'].includes(error?.code) ? error.message : 'No AI provider available';
       active.running = false;
       loopEvents.emit('iteration:error', { id, iteration: iterationNum, error: msg, timestamp: Date.now() });
-      console.error(`❌ Loop ${id}: ${msg}`);
+      console.error(`❌ Loop ${id}: ${msg}${error && error.message !== msg ? ` (${error.message})` : ''}`);
       return;
     }
 

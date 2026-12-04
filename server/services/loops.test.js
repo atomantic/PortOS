@@ -440,6 +440,25 @@ describe('loops.js', () => {
       expect(errors[0].error).toBe('No AI provider available');
       loopEvents.removeAllListeners('iteration:error');
     });
+
+    it('forwards a typed provider refusal but keeps unexpected resolution failures generic', async () => {
+      const loop = await createLoop({ prompt: 'refusal test', interval: '30s', runImmediately: false });
+      tryReadFile.mockResolvedValue(JSON.stringify(atomicWrite.mock.calls.at(-1)[1]));
+      const errors = [];
+      loopEvents.on('iteration:error', (data) => errors.push(data));
+      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      mockResolveProvider.mockRejectedValueOnce(Object.assign(new Error('AI provider "Example" is disabled.'), { code: 'PROVIDER_DISABLED' }));
+      await triggerLoop(loop.id);
+      await flushAsync();
+      mockResolveProvider.mockRejectedValueOnce(new Error('registry unreadable at /example/path'));
+      await triggerLoop(loop.id);
+      await flushAsync();
+
+      expect(errors.map((e) => e.error)).toEqual(['AI provider "Example" is disabled.', 'No AI provider available']);
+      consoleSpy.mockRestore();
+      loopEvents.removeAllListeners('iteration:error');
+    });
   });
 
   // ===========================================================================
