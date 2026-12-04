@@ -1,29 +1,24 @@
 /**
- * Shared child-process and gallery lifecycle for the CLI image adapters.
- * Adapters supply invocation, output discovery, and provider metadata.
+ * Gallery lifecycle for the CLI image adapters, on the media-neutral child-process
+ * core in `lib/cliMediaJobRunner.js`. Adapters supply invocation, output
+ * discovery, and provider metadata.
  */
 
-import { open, stat } from 'fs/promises';
-import { isAbsolute, join, resolve, sep } from 'path';
+import { join } from 'path';
 import { finishedImageAdmission } from '../../lib/backupPublicationWait.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { bufferedSpawn, killProcessTree, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
-import { spawn } from '../../lib/childProcess.js';
-import { atomicWrite, copyFileGuarded, PATHS, rmGuarded, sleep, unlinkGuarded } from '../../lib/fileUtils.js';
+import { bufferedSpawn, prepareCliSpawn } from '../../lib/bufferedSpawn.js';
+import { cliExitFailure, cliProcessExited, createCliMediaJobRunner, harvestStagedFile } from '../../lib/cliMediaJobRunner.js';
+import { atomicWrite, copyFileGuarded, PATHS, unlinkGuarded } from '../../lib/fileUtils.js';
 import { autoCleanGeneratedImage } from '../../lib/imageClean.js';
-import { killWithEscalation } from '../../lib/killWithEscalation.js';
-import { maintenance } from '../../lib/maintenanceAdmission.js';
-import { createMediaJobPreparation } from '../../lib/mediaJobPreparation.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { renderTimingFields } from '../../lib/renderTiming.js';
-import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
-import { attachSseClient, broadcastSse, closeJobAfterDelay, createJobFailureFinalizer, dispatchTerminalEvent } from '../../lib/sseUtils.js';
+import { broadcastSse, closeJobAfterDelay, dispatchTerminalEvent } from '../../lib/sseUtils.js';
 import { imageGenEvents } from '../imageGenEvents.js';
 import { checkFabrication } from './fabricationGuard.js';
 import { rejectDegenerateFrame } from './frameGuard.js';
 
 const VERSION_RE = /(\d+\.\d+\.\d+)/;
-const hasExited = (proc) => typeof proc.exitCode === 'number' || typeof proc.signalCode === 'string';
 
 export async function checkCliVersionConnection({ bin, mode, label, modelPrefix, versionRegex, env }) {
   const { command, args } = prepareCliSpawn(bin, ['--version']);
@@ -39,88 +34,23 @@ export async function checkCliVersionConnection({ bin, mode, label, modelPrefix,
   return { connected: true, mode, model: version ? `${modelPrefix} ${version[1]}` : modelPrefix };
 }
 
-// A nonempty file can appear before its signature is fully written. Keep polling
-// until the bytes identify a supported format or the flush window elapses.
+// A nonempty file can appear before its signature is fully written; the shared
+// harvest keeps polling until the bytes identify a supported format.
 export async function harvestStagedImage(stagingPath, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  let sawInvalid = false;
-  while (Date.now() < deadline) {
-    const fileStat = await stat(stagingPath).catch(() => null);
-    if (fileStat?.size > 0) {
-      const head = Buffer.alloc(16);
-      const handle = await open(stagingPath, 'r').catch(() => null);
-      if (handle) {
-        const { bytesRead } = await handle.read(head, 0, 16, 0).catch(() => ({ bytesRead: 0 }));
-        await handle.close().catch(() => {});
-        const detected = detectImageFormat(head.subarray(0, bytesRead));
-        if (detected) return { found: true, invalid: false, format: detected.format };
-        sawInvalid = true;
-      }
-    }
-    const remainingMs = Math.max(1, deadline - Date.now());
-    await sleep(Math.min(250, remainingMs));
-  }
-  return { found: false, invalid: sawInvalid };
+  const { found, invalid, detected } = await harvestStagedFile(stagingPath, timeoutMs, detectImageFormat);
+  return found ? { found, invalid, format: detected.format } : { found, invalid };
 }
 
 export function createCliImageJobRunner({ mode, provider, logName = provider, defaultBin, timeoutMs, failedPayloadExtras }) {
-  const jobs = new Map();
-  const activeProcs = new Map();
-  const activeJobs = new Map();
-  const preparations = createMediaJobPreparation();
-
-  const terminate = (jobId, proc) => {
-    if (hasExited(proc)) return;
-    // A Windows .cmd wrapper can own a still-running provider process.
-    if (process.platform === 'win32') return killProcessTree(proc);
-    killWithEscalation(proc, {
-      label: `${mode} child`, delayMs: 5000,
-      stillRunning: () => activeProcs.get(jobId) === proc,
-    });
-  };
-
-  const cancel = (jobId) => {
-    if (!jobId) throw new Error(`${mode}.cancel requires a jobId — use ${mode}.cancelAll() to terminate every in-flight render`);
-    const pending = preparations.cancel(jobId);
-    if (pending) return pending;
-    const proc = activeProcs.get(jobId);
-    if (!proc) return false;
-    const job = jobs.get(jobId);
-    if (job) job.canceled = true;
-    terminate(jobId, proc);
-    return true;
-  };
-
-  const cancelAll = () => {
-    const ids = [...preparations.ids(), ...activeProcs.keys()];
-    for (const id of ids) cancel(id);
-    return ids.length > 0;
-  };
-
-  const finalizeJobFailure = createJobFailureFinalizer({
-    emitCanceledFrame: true,
-    jobs, activeJobs, activeSlots: activeProcs, label: `${mode} image generation`, events: imageGenEvents,
-    failedPayload: (jobId, reason, proc) => ({
+  const core = createCliMediaJobRunner({
+    name: mode, label: `${mode} image generation`, logName, events: imageGenEvents, timeoutMs,
+    failedPayload: (jobId, reason, proc, job) => ({
       mode, generationId: jobId, error: reason,
-      ...failedPayloadExtras?.(jobs.get(jobId)),
-      inputProcessSettled: !proc || !proc.pid || hasExited(proc),
+      ...failedPayloadExtras?.(job),
+      inputProcessSettled: !proc || !proc.pid || cliProcessExited(proc),
     }),
   });
-
-  const removeScratchDirectory = async (scratchDir, extraCleanup) => {
-    try {
-      await maintenance.continueSettlement(async () => {
-        try {
-          await extraCleanup?.();
-        } finally {
-          await rmGuarded(scratchDir, { recursive: true, force: true });
-        }
-      });
-    } catch (err) {
-      maintenance.markCurrentUnsettled();
-      console.error(`❌ ${logName} scratch cleanup failed: ${err.message}`);
-    }
-  };
+  const { jobs, activeJobs, preparations, finalizeJobFailure, removeScratchDirectory } = core;
 
   const registerJob = async ({ meta, renderStartedAtMs, scratchDir, referenceEventFields }) => {
     const { id: jobId } = meta;
@@ -192,70 +122,6 @@ export function createCliImageJobRunner({ mode, provider, logName = provider, de
     }
   };
 
-  function launch(job, bin, args, scratchDir, { env, stdin, onStderr }) {
-    const jobId = job.id;
-    // Resolve path-shaped overrides against the server cwd before switching
-    // to scratch. Bare executable names still use PATH.
-    const resolvedBin = !isAbsolute(bin) && (bin.includes('/') || bin.includes(sep)) ? resolve(bin) : bin;
-    const prepared = prepareCliSpawn(resolvedBin, args);
-    const proc = spawn(prepared.command, prepared.args, {
-      cwd: scratchDir, env: withSpawnCwdEnv(env ?? process.env, scratchDir), shell: false,
-      stdio: [stdin == null ? 'ignore' : 'pipe', 'pipe', 'pipe'],
-    });
-    activeProcs.set(jobId, proc);
-
-    const exited = new Promise((resolveExit) => {
-      let stdoutTail = '';
-      let stderrTail = '';
-      let timer;
-      let setupError;
-      let processError;
-      proc.on('error', (err) => {
-        processError = err;
-        // An error on a live child can be a failed signal, so keep its scratch
-        // and slot until close. A failed spawn has no live process to wait for.
-        if (!proc.pid) {
-          clearTimeout(timer);
-          resolveExit({ spawnError: err });
-        }
-      });
-      proc.once('close', (code, signal) => {
-        clearTimeout(timer);
-        resolveExit({ code, signal, setupError, processError, stdoutTail, stderrTail });
-      });
-
-      // Error and close already own settlement if any part of setup throws.
-      try {
-        timer = setTimeout(() => {
-          if (activeProcs.get(jobId) !== proc) return;
-          console.log(`⏱️ ${mode} timed out after ${timeoutMs}ms [${jobId.slice(0, 8)}]`);
-          terminate(jobId, proc);
-        }, timeoutMs);
-        proc.stdout.on('data', (chunk) => {
-          stdoutTail = `${stdoutTail}${chunk}`.slice(-8192);
-          broadcastSse(job, { type: 'status', message: 'Running…' });
-        });
-        proc.stderr.on('data', (chunk) => {
-          const text = chunk.toString();
-          onStderr?.(text);
-          stderrTail = `${stderrTail}${text}`.slice(-32768);
-        });
-        if (stdin != null) {
-          // Grok consumes its prompt from stdin on POSIX. Close owns the real
-          // failure if the child exits before reading it.
-          proc.stdin.on('error', () => {});
-          proc.stdin.write(stdin);
-          proc.stdin.end();
-        }
-      } catch (err) {
-        setupError = err;
-        clearTimeout(timer);
-        terminate(jobId, proc);
-      }
-    });
-    return { proc, exited };
-  }
-
   async function run(job, { bin = defaultBin, args, scratchDir, prepareAttempt, ...publication }) {
     const { id: jobId, filename } = job;
     const { referenceEventFields } = publication;
@@ -270,7 +136,7 @@ export function createCliImageJobRunner({ mode, provider, logName = provider, de
       try {
         if (image) {
           // Once the gallery commit starts, the exited child can no longer accept cancellation.
-          if (activeProcs.get(jobId) === proc) activeProcs.delete(jobId);
+          core.release(jobId, proc);
           error = await publishStagedImage(job, image, publication);
         }
       } catch (err) {
@@ -303,22 +169,19 @@ export function createCliImageJobRunner({ mode, provider, logName = provider, de
       try {
         invocation = prepareAttempt();
         extraCleanup = invocation.cleanup ?? extraCleanup;
-        ({ proc, exited } = launch(job, bin, invocation.args ?? args, scratchDir, invocation));
+        ({ proc, exited } = core.launch(job, {
+          bin, args: invocation.args ?? args, cwd: scratchDir,
+          env: invocation.env, stdin: invocation.stdin, onStderr: invocation.onStderr,
+          onStdout: () => broadcastSse(job, { type: 'status', message: 'Running…' }),
+        }));
       } catch (err) {
         return finish({ error: `Failed to spawn ${bin}: ${err?.message || err}` });
       }
-      const { code, signal, setupError, processError, spawnError, stdoutTail, stderrTail } = await exited;
+      const exit = await exited;
       if (job.canceled) return finish({ canceled: true });
-      if (spawnError) return finish({ error: `Failed to spawn ${bin}: ${spawnError.message}` });
-
-      if (setupError) {
-        return finish({ error: `${provider} launch setup failed: ${setupError?.message || setupError}` });
-      }
-      if (code !== 0 || processError) {
-        const reason = processError?.message || (signal ? `Killed by signal ${signal}` : `Exit code ${code}`);
-        const tail = stderrTail.trim().split('\n').slice(-6).join('\n');
-        return finish({ error: `${provider} generation failed: ${reason}\n${tail}` });
-      }
+      const failure = cliExitFailure(exit, { bin, provider });
+      if (failure) return finish({ error: failure });
+      const { stdoutTail, stderrTail } = exit;
 
       const retry = await withBackupAssetPublication(async () => {
         if (job.canceled) return finish({ canceled: true });
@@ -338,10 +201,10 @@ export function createCliImageJobRunner({ mode, provider, logName = provider, de
 
   return {
     preparations,
-    getActiveJob: () => [...activeJobs.values()].at(-1) ?? null,
-    getActiveJobs: () => [...activeJobs.values()],
-    attachSseClient: (jobId, res) => attachSseClient(jobs, jobId, res),
-    cancel, cancelAll, registerJob, removeScratchDirectory, discoverStagedImage,
+    getActiveJob: core.getActiveJob,
+    getActiveJobs: core.getActiveJobs,
+    attachSseClient: core.attachSseClient,
+    cancel: core.cancel, cancelAll: core.cancelAll, registerJob, removeScratchDirectory, discoverStagedImage,
     run: (...args) => {
       run(...args).catch(err => console.error(`❌ ${provider} image run failed: ${err.message}`));
     },
