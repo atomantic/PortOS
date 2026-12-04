@@ -1,44 +1,61 @@
-import { cancel, schedule } from './eventScheduler.js';
+import { createSettingsGatedScheduler } from './createSettingsGatedScheduler.js';
 import { getAccount, listAccounts, listTerritories, syncAccount } from './stackerNews.js';
 
 const PREFIX = 'stacker-news-sync:';
-const registered = new Set();
+const FEATURE_ID = 'stacker-news';
 
 const hasEffectiveMonitoring = (account, territories) => account.enabled
   && territories.some((territory) => territory.monitoringEnabled ?? account.monitoringEnabled);
 
-export async function reconcileStackerNewsSchedulers() {
-  for (const id of registered) cancel(id);
-  registered.clear();
-  const accounts = await listAccounts();
-  for (const account of accounts) {
-    const territories = await listTerritories(account.id);
-    if (!hasEffectiveMonitoring(account, territories)) continue;
-    const id = `${PREFIX}${account.id}`;
-    schedule({
-      id,
-      type: 'interval',
-      intervalMs: account.monitoringIntervalMinutes * 60_000,
-      handler: async () => {
-        const current = await getAccount(account.id);
-        if (!current || !hasEffectiveMonitoring(current, await listTerritories(account.id))) return;
-        const { emitToOperators } = await import('./socketIo.js');
-        try {
-          await syncAccount(account.id);
-        } finally {
-          // A failed sync can still persist territory, item, or account changes.
-          emitToOperators('stacker-news:changed', { accountId: account.id });
-        }
-      },
-      metadata: { source: 'stackerNewsScheduler', accountId: account.id },
-    });
-    registered.add(id);
-  }
-  console.log(`📰 Stacker News scheduler: armed ${registered.size} opted-in account(s)`);
-  return registered.size;
+// Lazy import keeps instanceFeatures.js (and its DB-reaching userActions edge)
+// out of stackerNewsScheduler's static closure.
+const isStackerNewsEnabled = async () => (await import('./instanceFeatures.js')).isInstanceFeatureEnabled(FEATURE_ID);
+
+const scheduler = createSettingsGatedScheduler({
+  label: 'Stacker News scheduler',
+  resyncLabel: 'Stacker News scheduler',
+  source: 'stackerNewsScheduler',
+  useSettingsSnapshot: false,
+  listenForInvalidation: true,
+  checkEvent: true,
+  readSettings: async () => ({
+    settings: { enabled: await isStackerNewsEnabled() },
+  }),
+  toRegistration: async ({ enabled }) => {
+    if (!enabled) return [];
+    const accounts = await listAccounts();
+    const entries = [];
+    for (const account of accounts) {
+      const territories = await listTerritories(account.id);
+      if (!hasEffectiveMonitoring(account, territories)) continue;
+      entries.push({
+        id: `${PREFIX}${account.id}`,
+        key: account.id,
+        intervalMs: account.monitoringIntervalMinutes * 60_000,
+        metadata: { accountId: account.id },
+      });
+    }
+    return entries;
+  },
+  run: async (accountId) => {
+    if (!await isStackerNewsEnabled()) return;
+    const current = await getAccount(accountId);
+    if (!current || !hasEffectiveMonitoring(current, await listTerritories(accountId))) return;
+    const { emitToOperators } = await import('./socketIo.js');
+    try {
+      await syncAccount(accountId);
+    } finally {
+      // A failed sync can still persist territory, item, or account changes.
+      emitToOperators('stacker-news:changed', { accountId });
+    }
+  },
+  onChange: (count) => console.log(`📰 Stacker News scheduler: armed ${count} opted-in account(s)`),
+});
+
+export function reconcileStackerNewsSchedulers() {
+  return scheduler.reconcile();
 }
 
 export function stopStackerNewsSchedulers() {
-  for (const id of registered) cancel(id);
-  registered.clear();
+  scheduler.stop();
 }
