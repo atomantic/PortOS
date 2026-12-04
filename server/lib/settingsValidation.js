@@ -1,6 +1,7 @@
 /**
- * Zod schemas for the settings slices: media generation, render defaults, local LLM, auto-update, series autopilot, music and the plain top-level settings.
- * The slice tables that assemble them for the two write primitives live in settingsSlices.js.
+ * Zod schemas for the settings slices: media, render, local LLM, music and the plain top-level settings.
+ *
+ * The tables that assemble them for the two write primitives live in settingsSlices.js.
  *
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
@@ -492,8 +493,9 @@ const messagePinSchema = z.object({
 export const messagesSettingsSchema = z.object({
   triage: messagePinSchema.optional(),
   reply: messagePinSchema.optional(),
-  replyTemplate: z.string().max(20_000).optional(),
-  forwardTemplate: z.string().max(20_000).optional(),
+  // Uncapped: templates a prior release accepted at any length must not turn an unrelated edit into a 400.
+  replyTemplate: z.string().optional(),
+  forwardTemplate: z.string().optional(),
   voiceMode: z.boolean().optional(),
 });
 
@@ -510,7 +512,8 @@ const clearNulledKeys = (raw, parsed, normalized) => {
   for (const [key, value] of Object.entries(raw)) {
     const parsedChild = isPlainObject(parsed) ? parsed[key] : undefined;
     if (value === null && parsedChild === undefined) normalized[key] = undefined;
-    else if (isPlainObject(value) && isPlainObject(parsedChild) && isPlainObject(normalized[key])) clearNulledKeys(value, parsedChild, normalized[key]);
+    // An object the schema strips entirely (a forward-compatible field) is still walked: a null inside it is a clear too.
+    else if (isPlainObject(value) && isPlainObject(normalized[key])) clearNulledKeys(value, parsedChild, normalized[key]);
   }
 };
 export const overlayParsedSlice = (raw, parsed) => {

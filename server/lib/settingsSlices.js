@@ -1,5 +1,5 @@
 /**
- * The settings slice tables: the one validator table both write primitives (`PUT /api/settings` and `PATCH /api/settings/slice`) validate through, and the strict per-slice partials the PATCH request body is held to.
+ * The settings slice tables: the one validator table PUT /api/settings and PATCH /api/settings/slice both validate through.
  *
  * `SETTINGS_SLICE_VALIDATORS` validates a WHOLE slice (the merged result of a write, or the slice a PUT carries). `settingsSlicePartialSchemas` narrows what a PATCH request may carry: the explicit table below for the media/local-LLM slices that always had a strict partial,
  * plus a partial derived from the validator table for every slice in `PATCHABLE_VALIDATOR_SLICES` (so a slice has one schema, not two to keep in step). A top-level key with no row in either table is not a setting a client may write: `isKnownSettingsRoot` is what the PUT refuses on.

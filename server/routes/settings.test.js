@@ -2076,6 +2076,16 @@ describe('Settings routes — atomic partial saves (#11045)', () => {
     expect(persisted().messages).toEqual({ triage: { providerId: 'example-cli' }, voiceMode: true });
   });
 
+  it('clears a null inside a nested object the schema does not recognise, and keeps a legacy long template editable', async () => {
+    fs.writeFileSync(settingsFile, JSON.stringify({ messages: { replyTemplate: 'x'.repeat(30_000), future: { flag: true, keep: 1 } } }));
+    actual.__resetSettingsCache();
+    const response = await request(buildApp()).put('/api/settings').send({ messages: { voiceMode: true, future: { flag: null, keep: 1 } } });
+    expect(response.status).toBe(200);
+    expect(persisted().messages.future).toEqual({ keep: 1 });
+    expect(persisted().messages.voiceMode).toBe(true);
+    expect(persisted().messages.replyTemplate).toHaveLength(30_000);
+  });
+
   it('refuses a voice write the dedicated Voice schema would refuse', async () => {
     const response = await request(buildApp()).put('/api/settings').send({ voice: { tts: { rate: 99 } } });
     expect(response.status).toBe(400);
