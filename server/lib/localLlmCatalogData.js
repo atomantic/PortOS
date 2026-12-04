@@ -1150,7 +1150,7 @@ export const LOCAL_LLM_CATALOG = [
   },
   // ── Text embeddings ──
   // PortOS's memory/recall pipeline expects 768-dimension vectors
-  // (EMBEDDING_DIM in server/services/embeddings.js) — every entry below
+  // (EMBEDDING_DIM in server/lib/vectorMath.js) — every entry below
   // produces them. Larger embedders (e.g. qwen3-embedding at 1024 dims) are
   // deliberately absent: they fail the dimension check on ingest.
   {

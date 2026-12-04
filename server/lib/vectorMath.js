@@ -4,6 +4,11 @@
  * Pure functions for vector operations used in semantic search.
  */
 
+// Every stored embedding is this long: the `vector(768)` columns on memories and
+// catalog ingredients are pinned to it, so a vector of any other length (from a
+// local model or a federation peer) must be refused before it reaches them.
+export const EMBEDDING_DIM = 768;
+
 /**
  * Calculate cosine similarity between two vectors
  * Returns value between -1 and 1, where 1 means identical direction

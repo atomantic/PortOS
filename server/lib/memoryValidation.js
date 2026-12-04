@@ -5,6 +5,7 @@
 import { z } from './schema/index.js';
 import { instantSchema } from './sharedSchemas.js';
 import { partialWithoutDefaults } from './zodCompat.js';
+import { EMBEDDING_DIM } from './vectorMath.js';
 
 // Memory ids are directory names in the file-backed store. Keep route input
 // constrained to one plain path segment before it reaches any filesystem code.
@@ -142,15 +143,17 @@ export const memoryListSchema = z.object({
   sortOrder: emptyToUndefined(z.enum(['asc', 'desc']).optional().default('desc'))
 });
 
-// Single sync memory item schema (incoming from remote peer)
-const syncMemoryItemSchema = z.object({
+// One memory row from a federation peer. The peer may be a compromised machine
+// and these rows are prompt-eligible, so every field is bounded before any of it
+// is written: `applyRemoteChanges` parses each pulled row with this schema.
+export const syncMemoryItemSchema = z.object({
   id: z.string().guid(),
   type: memoryTypeEnum,
   content: z.string().min(1).max(10240),
   summary: z.string().max(500).nullable().optional(),
   category: z.string().max(100).nullable().optional(),
   tags: z.array(z.string().max(50)).optional().default([]),
-  embedding: z.array(z.number()).length(768).nullable().optional(),
+  embedding: z.array(z.number()).length(EMBEDDING_DIM).nullable().optional(),
   embeddingModel: z.string().max(200).nullable().optional(),
   confidence: z.number().min(0).max(1).nullable().optional(),
   importance: z.number().min(0).max(1).nullable().optional(),

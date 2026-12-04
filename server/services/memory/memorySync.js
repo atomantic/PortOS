@@ -24,7 +24,7 @@ import { PLATFORM_SCHEMA_VERSIONS } from '../../lib/schemaVersions/platform.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { query, withTransaction, arrayToPgvector, pgvectorToArray } from '../../lib/db.js';
 import { canFederate, federatedRow, exclusionParams, lockPurgeMarkers, applyDeletions } from './federatedPurge.js';
-import { memorySyncDeletedIdsSchema } from '../../lib/memoryValidation.js';
+import { memorySyncDeletedIdsSchema, syncMemoryItemSchema } from '../../lib/memoryValidation.js';
 import { dedupeByKey } from '../../lib/arrayUtils.js';
 
 /**
@@ -100,10 +100,13 @@ export async function getChangesSince(sinceSequence = '0', limit = 100, schemaVe
  * @param {Array} incomingMemories - Array of memory objects from remote peer
  * @param {number} schemaVersion - Sender's memory-history version
  * @param {Array} deletedIds - Optional deletion markers from a capable sender
- * @returns {Promise<{inserted: number, updated: number, skipped: number, deleted?: number}>}
+ * @returns {Promise<{inserted: number, updated: number, skipped: number, invalid?: number, deleted?: number}>}
  *   inserted - new rows created
  *   updated  - existing rows replaced (remote was newer)
- *   skipped  - rows rejected by last-writer-wins (local was newer)
+ *   skipped  - rows not written: lost last-writer-wins, shadowed by a purge,
+ *              local-only, or invalid
+ *   invalid  - the part of `skipped` that failed `syncMemoryItemSchema`
+ *              (present only when non-zero)
  */
 export async function applyRemoteChanges(incomingMemories, schemaVersion = 0, deletedIds = []) {
   if (!Number.isInteger(schemaVersion) || schemaVersion < 0 || schemaVersion > PLATFORM_SCHEMA_VERSIONS.memoryHistory) {
@@ -114,6 +117,17 @@ export async function applyRemoteChanges(incomingMemories, schemaVersion = 0, de
 
   const markers = memorySyncDeletedIdsSchema.parse(deletedIds);
   if (!markers.length && incomingMemories.length === 0) return { inserted: 0, updated: 0, skipped: 0 };
+
+  // The peer may be a compromised machine and these rows become prompt-eligible,
+  // so each one is bounded by the sync row schema before anything reads it. A
+  // bad row is dropped on its own, never thrown: failing the page would leave
+  // the caller's cursor below it, re-pulling the same bad row forever.
+  const valid = [];
+  for (const row of incomingMemories) {
+    const parsed = syncMemoryItemSchema.safeParse(row);
+    if (parsed.success) valid.push(parsed.data);
+  }
+  const invalid = incomingMemories.length - valid.length;
 
   const COLS = 18;
   const BATCH_SIZE = 100;
@@ -128,23 +142,17 @@ export async function applyRemoteChanges(incomingMemories, schemaVersion = 0, de
   // that is the winner the ON CONFLICT clause's last-writer-wins rule picks when
   // the same duplicates arrive in separate batches, so how a peer happened to
   // order its payload can't change the outcome. Ties keep the first copy, matching
-  // the SQL's strict `>` (an equal clock is not a newer write).
-  //
-  // An unparseable clock sorts BELOW every real one rather than NaN-comparing
-  // false and thereby winning: a peer that sends one good and one malformed copy
-  // of a row must keep the good one, or the batch carries a timestamp Postgres
-  // rejects and the apply fails on a row we already had intact.
-  const lwwClock = (mem) => {
-    const at = Date.parse(mem?.updatedAt);
-    return Number.isNaN(at) ? -Infinity : at;
-  };
+  // the SQL's strict `>` (an equal clock is not a newer write). `updatedAt` is a
+  // schema-checked instant here, so it always parses.
+  const lwwClock = (mem) => Date.parse(mem.updatedAt);
   const deduped = dedupeByKey(
-    incomingMemories.filter(mem => canFederate(mem.sourceAgentId, mem.tags)),
+    valid.filter(mem => canFederate(mem.sourceAgentId, mem.tags)),
     (mem) => mem.id.toLowerCase(),
     (held, next) => (lwwClock(held) >= lwwClock(next) ? held : next),
   );
-  // A collapsed duplicate lost last-writer-wins, which is exactly what `skipped`
-  // counts — so the three tallies still sum to what the peer sent.
+  // A collapsed duplicate lost last-writer-wins and an invalid or local-only row
+  // was never eligible; all count as `skipped`, so the three tallies still sum
+  // to what the peer sent.
   const collapsed = incomingMemories.length - deduped.length;
 
   const { inserted, updated, skipped, purges } = await withTransaction(async (client) => {
@@ -214,7 +222,11 @@ export async function applyRemoteChanges(incomingMemories, schemaVersion = 0, de
     const { finishMemoryPurge } = await import('./purgeEffects.js');
     for (const row of purges) await finishMemoryPurge(row.id, row);
   }
-  return { inserted, updated, skipped, ...(markers.length ? { deleted: purges.filter(row => row.deleted).length } : {}) };
+  return {
+    inserted, updated, skipped,
+    ...(invalid ? { invalid } : {}),
+    ...(markers.length ? { deleted: purges.filter(row => row.deleted).length } : {}),
+  };
 }
 
 /**

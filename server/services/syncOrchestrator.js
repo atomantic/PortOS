@@ -331,6 +331,8 @@ async function syncMemoryFromPeer(peer, cursor) {
 
     const result = await memorySync.applyRemoteChanges(data.memories, data.schemaVersion ?? 0, data.deletedIds);
     totalApplied += result.inserted + result.updated + (result.deleted ?? 0);
+    // Invalid rows are dropped, not fatal: the cursor still advances past them.
+    if (result.invalid) console.log(`⏭️ Memory sync from ${peer.name}: skipped ${result.invalid} invalid row(s) on this page`);
     // Same non-advancing-cursor guard as the brain drain above. Peers older
     // than v1.26.0 send the cursor as a number; newer ones send a string.
     const next = Number.isSafeInteger(data.maxSequence) && data.maxSequence >= 0 ? String(data.maxSequence) : data.maxSequence;

@@ -24,6 +24,7 @@ vi.mock('../cos/cosEvents.js', () => ({
 
 // Mock vectorMath
 vi.mock('../../lib/vectorMath.js', () => ({
+  EMBEDDING_DIM: 768,
   findTopK: vi.fn().mockReturnValue([]),
   findAboveThreshold: vi.fn().mockReturnValue([]),
   clusterBySimilarity: vi.fn().mockReturnValue([])
