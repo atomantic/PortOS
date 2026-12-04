@@ -34,6 +34,7 @@ import {
 } from '../icons';
 import CodePanel from './CodePanel';
 import MusicGenPanel from './MusicGenPanel';
+import SunoMcpPanel from './SunoMcpPanel.jsx';
 import WaveformPanel from './WaveformPanel';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
 import ProviderModelSelector from '../ProviderModelSelector';
@@ -60,6 +61,7 @@ const STEP_IDS = STEPS.map((s) => s.id);
 // writes. Rides in `?engine=` (absent = the audio model).
 const RENDER_ENGINES = [
   { id: 'model', label: 'Audio model', icon: AudioWaveform },
+  { id: 'suno', label: 'Suno', icon: Mic2 },
   { id: 'drawn', label: 'Drawn waveform', icon: Brush },
   { id: 'code', label: 'Code', icon: Code2 },
 ];
@@ -70,6 +72,7 @@ const ENGINE_IDS = RENDER_ENGINES.map((e) => e.id);
 const LLM_ENGINE_PANELS = { drawn: WaveformPanel, code: CodePanel };
 const PROMPT_HINTS = {
   model: 'Required. This editable description is the prompt sent to the selected audio engine.',
+  suno: 'Suno receives this prompt and any custom lyrics you supplied. Generated versions stay in your Suno library.',
   drawn: 'Required. The AI paints the music from this editable description.',
   code: 'Required. The AI writes the Strudel code from this editable description.',
 };
@@ -141,6 +144,11 @@ export default function MusicDesigner() {
     setSearchParamsRef.current((params) => {
       const next = new URLSearchParams(params);
       next.set('trackId', id);
+      if (next.get('engine') === 'suno') {
+        // The Suno panel captures the callback on mount; never re-add its code
+        // from the router's earlier location when canonicalizing a track link.
+        for (const key of ['code', 'state', 'error', 'error_description', 'error_uri', 'iss', 'scope']) next.delete(key);
+      }
       return next;
     }, { replace: true });
   };
@@ -738,7 +746,10 @@ export default function MusicDesigner() {
               className={FIELD_CLASS}
             />
           </label>
-          {draftReady && (LlmEnginePanel ? (
+          {renderEngine === 'suno' && (
+            <SunoMcpPanel key={sessionRef.current} title={title} prompt={description} lyrics={lyrics} disabled={busy || !draftReady} />
+          )}
+          {draftReady && renderEngine !== 'suno' && (LlmEnginePanel ? (
             <LlmEnginePanel
               key={sessionRef.current}
               trackId={trackId}
