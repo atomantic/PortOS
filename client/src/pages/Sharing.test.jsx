@@ -253,7 +253,7 @@ describe('Sharing list and settings reads', () => {
     renderAt('/sharing');
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load your display name — settings 500');
-    const nameInput = screen.getByLabelText('Your display name');
+    const nameInput = screen.getByLabelText('Display name');
     expect(nameInput).toBeDisabled();
     expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
 

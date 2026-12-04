@@ -553,7 +553,7 @@ export default function App() {
           <Route path="brain" element={<RedirectWithSearch to="/brain/inbox" />} />
           <Route path="digital-twin" element={<RedirectWithSearch to="/digital-twin/overview" />} />
           <Route path="privacy" element={<RedirectWithSearch to="/privacy/overview" />} />
-          <Route path="goals" element={<RedirectWithSearch to="/goals/tree" />} />
+          <Route path="goals" element={<RedirectWithSearch to="/goals/list" />} />
           <Route path="feature-agents/:id" element={<Navigate to="overview" replace />} />
           <Route path="settings" element={<RedirectWithSearch to="/settings/general" />} />
           <Route path="api-reference" element={<RedirectWithSearch to="/api-reference/catalog" />} />
