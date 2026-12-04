@@ -57,9 +57,18 @@ function moodBoardStyleSnapshot(board) {
 
 // A dangling or deleted source yields an empty snapshot rather than failing the
 // save — the same result the client produced when its fetch found nothing.
-async function loadOrEmpty(load, format, label, id) {
+async function loadResource(load, id) {
   try {
-    return format(await load(id));
+    return { ok: true, value: await load(id) };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
+function formatResource(resource, format, label, id) {
+  try {
+    if (!resource?.ok) throw resource?.error || new Error(`Missing ${label} ${id}`);
+    return format(resource.value);
   } catch (err) {
     if (err.code === 'MUSIC_VIDEO_STYLE_TOO_LONG') throw err;
     console.warn(`⚠️ Music Video ${label} snapshot skipped for ${id}: ${err.message}`);
@@ -72,28 +81,60 @@ const loadBoard = async (id) => (await import('../moodBoard/index.js')).getBoard
 
 const has = (obj, key) => obj != null && Object.hasOwn(obj, key);
 
+const needsUniverseSnapshot = (concept, existing) => Boolean(
+  concept && has(concept, 'universeId') && !has(concept, 'universeStyle')
+  && ((concept.universeId || '') !== (existing?.concept?.universeId || '') || existing?.concept?.universeStyle == null),
+);
+
+const needsMoodBoardSnapshot = (input, concept, existing) => Boolean(
+  has(input.visualSpec, 'moodBoardId') && !(concept && has(concept, 'moodBoardStyle'))
+  && ((input.visualSpec.moodBoardId || '') !== (existing?.visualSpec?.moodBoardId || '') || existing?.concept?.moodBoardStyle == null),
+);
+
+const characterStyleFor = (concept) => (
+  concept && has(concept, 'characterStyleId') && !has(concept, 'characterStyle') && concept.characterStyleId
+    ? getMusicVideoCharacterStyle(concept.characterStyleId)
+    : null
+);
+
 /**
- * Returns `input` with any missing snapshot derived from the ids it carries.
- * `existing` is the stored project on a patch (null on create): a snapshot is
- * (re)derived when the id changed or none was ever stored, and never when the
- * caller supplied the snapshot text explicitly.
+ * Pre-fetch read-only external style sources (`getUniverse`, `getBoard`,
+ * character style reference image) outside the project write lock so
+ * `applyStyleSnapshots` can derive fields synchronously against the locked record.
  */
-export async function withStyleSnapshots(input, existing = null) {
+export async function prefetchStyleSnapshotResources(input, existing = null) {
+  if (!input) return {};
+  const concept = input.concept && typeof input.concept === 'object' ? input.concept : null;
+  const universeId = needsUniverseSnapshot(concept, existing) ? (concept.universeId || '') : '';
+  const style = characterStyleFor(concept);
+  const moodBoardId = needsMoodBoardSnapshot(input, concept, existing) ? (input.visualSpec.moodBoardId || '') : '';
+  const [universe, characterStyleImageId, board] = await Promise.all([
+    universeId ? loadResource(loadUniverse, universeId) : null,
+    style ? getCharacterStyleReferenceImage(style.id) : null,
+    moodBoardId ? loadResource(loadBoard, moodBoardId) : null,
+  ]);
+  return { universe, characterStyleImageId, board };
+}
+
+/**
+ * Synchronously derives missing snapshots, cast updates, and character-sheet
+ * references against `existing` (the locked project on updates, null on create)
+ * using resources pre-fetched outside the write lock.
+ */
+export function applyStyleSnapshots(input, existing = null, resources = {}) {
   if (!input) return input;
   const concept = input.concept && typeof input.concept === 'object' ? { ...input.concept } : null;
   let visualSpec = input.visualSpec;
   let touched = false;
   let inheritedLook;
 
-  if (concept && has(concept, 'universeId') && !has(concept, 'universeStyle')) {
+  if (needsUniverseSnapshot(concept, existing)) {
     const id = concept.universeId || '';
-    if (id !== (existing?.concept?.universeId || '') || existing?.concept?.universeStyle == null) {
-      concept.universeStyle = id ? await loadOrEmpty(loadUniverse, universe => {
-        inheritedLook = universe?.visualProfile?.finishing?.mode === 'save' ? visualProfileLook(universe.visualProfile) : null;
-        return universeStyleSnapshot(universe);
-      }, 'universe', id) : '';
-      touched = true;
-    }
+    concept.universeStyle = id ? formatResource(resources.universe, (universe) => {
+      inheritedLook = universe?.visualProfile?.finishing?.mode === 'save' ? visualProfileLook(universe.visualProfile) : null;
+      return universeStyleSnapshot(universe);
+    }, 'universe', id) : '';
+    touched = true;
   }
 
   if (concept && has(concept, 'characterStyleId') && !has(concept, 'characterStyle')) {
@@ -107,7 +148,7 @@ export async function withStyleSnapshots(input, existing = null) {
     }
     // Every save re-syncs the sheet, so one chosen after the style was first
     // saved still reaches the project.
-    const synced = await syncCharacterStyleSheet(visualSpec, existing, previous, style);
+    const synced = syncCharacterStyleSheet(visualSpec, existing, previous, style, resources.characterStyleImageId ?? null);
     if (synced !== visualSpec) {
       visualSpec = synced;
       touched = true;
@@ -115,18 +156,28 @@ export async function withStyleSnapshots(input, existing = null) {
   }
 
   let target = concept;
-  if (has(input.visualSpec, 'moodBoardId') && !(concept && has(concept, 'moodBoardStyle'))) {
+  if (needsMoodBoardSnapshot(input, concept, existing)) {
     const id = input.visualSpec.moodBoardId || '';
-    if (id !== (existing?.visualSpec?.moodBoardId || '') || existing?.concept?.moodBoardStyle == null) {
-      target = concept || {};
-      target.moodBoardStyle = id ? await loadOrEmpty(loadBoard, moodBoardStyleSnapshot, 'mood board', id) : '';
-      touched = true;
-    }
+    target = concept || {};
+    target.moodBoardStyle = id ? formatResource(resources.board, moodBoardStyleSnapshot, 'mood board', id) : '';
+    touched = true;
   }
 
   if (!touched) return input;
   return { ...input, ...(target ? { concept: target } : {}), ...(visualSpec ? { visualSpec } : {}),
     ...(!has(input, 'filmLook') && !has(existing, 'filmLook') && inheritedLook ? { filmLook: inheritedLook } : {}) };
+}
+
+/**
+ * Returns `input` with any missing snapshot derived from the ids it carries.
+ * `existing` is the stored project on a patch (null on create): a snapshot is
+ * (re)derived when the id changed or none was ever stored, and never when the
+ * caller supplied the snapshot text explicitly.
+ */
+export async function withStyleSnapshots(input, existing = null) {
+  if (!input) return input;
+  const resources = await prefetchStyleSnapshotResources(input, existing);
+  return applyStyleSnapshots(input, existing, resources);
 }
 
 /**
@@ -153,11 +204,10 @@ function castCharacterStyle(subjects, previous, style) {
  * a director's reference is marked as the character instead of added twice.
  * Returns `visualSpec` itself when nothing changed.
  */
-async function syncCharacterStyleSheet(visualSpec, existing, previous, style) {
+function syncCharacterStyleSheet(visualSpec, existing, previous, style, imageId) {
   const drop = new Set([previous, style].filter(Boolean).map(musicVideoCharacterStyleReferenceId));
   const baseRefs = visualSpec?.references ?? existing?.visualSpec?.references ?? [];
   let references = baseRefs.filter((ref) => !drop.has(ref.id));
-  const imageId = style ? await getCharacterStyleReferenceImage(style.id) : null;
   if (imageId) {
     const same = references.findIndex((ref) => ref.imageId === imageId);
     if (same >= 0) {

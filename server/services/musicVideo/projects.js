@@ -31,7 +31,7 @@ import { VIDEO_GEN_MODE, resolveVideoMode } from '../videoGen/modes.js';
 import { getSettings } from '../settings.js';
 import { resolveFalApiKey } from '../falQueue.js';
 import { defaultMusicVideoUpscaler } from '../../lib/musicVideo/musicVideoUpscale.js';
-import { withStyleSnapshots } from './styleSnapshots.js';
+import { withStyleSnapshots, prefetchStyleSnapshotResources, applyStyleSnapshots } from './styleSnapshots.js';
 import { queueProjectCatalogLinkSync } from './catalogLinks.js';
 import { labelProjectReferences } from './referenceLabels.js';
 import { musicVideoEvents } from './events.js';
@@ -228,12 +228,10 @@ async function seedTrackMetadata(input) {
 }
 
 // Automatically read lyrics and creative context when the project's track is changed.
-async function seedTrackMetadataOnUpdate(id, patch) {
-  if (!patch?.trackId) return patch;
-  const project = await getProject(id).catch(() => null);
-  if (!project || project.trackId === patch.trackId) return patch;
-  const track = await getTrack(patch.trackId).catch(() => null);
-  if (!track) return patch;
+// Runs against the locked `current` record using a pre-fetched `track`, emitting only
+// newly derived concept keys so `applyProjectPatch` preserves concurrent sibling edits.
+function seedTrackMetadataOnUpdate(current, patch, track) {
+  if (!patch?.trackId || !track || !current || current.trackId === patch.trackId) return patch;
   let lyricCues = patch.lyricCues;
   let lyricMarkers = patch.lyricMarkers;
   if (!lyricCues && track.lyrics) {
@@ -246,11 +244,10 @@ async function seedTrackMetadataOnUpdate(id, patch) {
   let concept = patch.concept;
   // A different song brings its own style, so the snapshot follows the track.
   const songStyle = typeof concept?.songStyle === 'string' ? concept.songStyle : trackSongStyle(track);
-  if ((track.concept && !project.concept?.prompt) || songStyle !== (project.concept?.songStyle || '')) {
+  if (concept !== null && ((track.concept && !current.concept?.prompt) || songStyle !== (current.concept?.songStyle || ''))) {
     concept = {
-      ...(project.concept || {}),
       ...(concept || {}),
-      ...(track.concept && !project.concept?.prompt && !concept?.prompt ? { prompt: track.concept } : {}),
+      ...(track.concept && !current.concept?.prompt && !concept?.prompt ? { prompt: track.concept } : {}),
       songStyle,
     };
   }
@@ -258,7 +255,7 @@ async function seedTrackMetadataOnUpdate(id, patch) {
     ...patch,
     ...(lyricCues ? { lyricCues } : {}),
     ...(lyricMarkers ? { lyricMarkers } : {}),
-    ...(concept ? { concept } : {}),
+    ...(concept !== undefined ? { concept } : {}),
   };
 }
 
@@ -302,20 +299,36 @@ export async function cloneProjectWith(id, options, { finish, rollback } = {}) {
   return withCatalogDescriptions(project);
 }
 
-// The patch as it is written: the linked track's song metadata and the style snapshots it names.
-async function resolveProjectPatch(backend, id, patch) {
-  const seeded = await seedTrackMetadataOnUpdate(id, patch);
-  const { catalogDescriptionBases = [], ...projectPatch } = seeded;
-  const needsSnapshot = projectPatch?.concept?.universeId !== undefined || projectPatch?.concept?.characterStyleId !== undefined
-    || projectPatch?.visualSpec?.moodBoardId !== undefined;
-  const resolved = needsSnapshot ? await withStyleSnapshots(projectPatch, await backend.getProject(id)) : projectPatch;
+const patchNeedsStyleSnapshots = (patch) => patch?.concept?.universeId !== undefined
+  || patch?.concept?.characterStyleId !== undefined
+  || patch?.visualSpec?.moodBoardId !== undefined;
+
+// Pre-fetch read-only external resources outside the project write lock, then derive
+// track metadata and style snapshots against the locked record inside `mutateProjectRecord`.
+async function prepareProjectPatch(patch) {
+  const { catalogDescriptionBases = [], ...projectPatch } = patch || {};
+  const needsTrack = Boolean(projectPatch?.trackId);
+  const needsSnapshot = patchNeedsStyleSnapshots(projectPatch);
+  const [track, styleResources] = await Promise.all([
+    needsTrack ? getTrack(projectPatch.trackId).catch(() => null) : null,
+    needsSnapshot ? prefetchStyleSnapshotResources(projectPatch) : null,
+  ]);
+  const resolveFor = (current) => {
+    const seeded = needsTrack ? seedTrackMetadataOnUpdate(current, projectPatch, track) : projectPatch;
+    const resolved = needsSnapshot ? applyStyleSnapshots(seeded, current, styleResources) : seeded;
+    return {
+      resolved,
+      castChanged: resolved?.concept?.subjects !== undefined,
+      // A reference added from the gallery or a mood board takes its catalog record's name.
+      // Linking the cast alone leaves approvals current, so naming then must not stale them.
+      referencesChanged: resolved?.visualSpec?.references !== undefined,
+    };
+  };
   return {
-    resolved,
+    projectPatch,
     catalogDescriptionBases,
-    castChanged: resolved?.concept?.subjects !== undefined,
-    // A reference added from the gallery or a mood board takes its catalog record's name.
-    // Linking the cast alone leaves approvals current, so naming then must not stale them.
-    referencesChanged: resolved?.visualSpec?.references !== undefined,
+    needsLockedResolution: needsTrack || needsSnapshot,
+    resolveFor,
   };
 }
 
@@ -324,21 +337,25 @@ const nameProjectReferences = (id, referencesChanged) => labelProjectReferences(
 /** Merge a project patch; resolves to the saved project. */
 export async function updateProject(id, patch) {
   const backend = await selectBackend();
-  const { resolved, catalogDescriptionBases, castChanged, referencesChanged } = await resolveProjectPatch(backend, id, patch);
-  const nameReferences = async (saved) => (referencesChanged || castChanged
+  const { projectPatch, catalogDescriptionBases, needsLockedResolution, resolveFor } = await prepareProjectPatch(patch);
+  const nameReferences = async (saved, { castChanged, referencesChanged }) => (referencesChanged || castChanged
     ? (await nameProjectReferences(id, referencesChanged))?.project || saved : saved);
-  if (!castChanged && !Array.isArray(resolved.scenes)) {
-    const next = await backend.updateProject(id, resolved);
+  const directCastChanged = projectPatch?.concept?.subjects !== undefined;
+  const directReferencesChanged = projectPatch?.visualSpec?.references !== undefined;
+  if (!needsLockedResolution && !directCastChanged && !Array.isArray(projectPatch.scenes)) {
+    const next = await backend.updateProject(id, projectPatch);
     emitRecordUpdated('musicVideoProject', id);
     // The render listener compares its job's revision with the row's itself.
-    if ('trackId' in resolved || 'uploadedAudioFilename' in resolved) announceAudioChange(id, next);
-    return nameReferences(await withCatalogDescriptions(next));
+    if ('trackId' in projectPatch || 'uploadedAudioFilename' in projectPatch) announceAudioChange(id, next);
+    return nameReferences(await withCatalogDescriptions(next), { castChanged: directCastChanged, referencesChanged: directReferencesChanged });
   }
   const { applyProjectPatch } = await import('./projectsLogic.js');
-  const { project } = await mutateProjectRecord(id, (current) => ({ project: applyProjectPatch(current, resolved) }),
-    { catalogDescriptionBases, includeNewLinks: true });
+  const { project, castChanged, referencesChanged } = await mutateProjectRecord(id, (current) => {
+    const { resolved, castChanged, referencesChanged } = resolveFor(current);
+    return { project: applyProjectPatch(current, resolved), castChanged, referencesChanged };
+  }, { catalogDescriptionBases, includeNewLinks: true });
   if (castChanged) syncCatalogLinks(id);
-  return nameReferences(project);
+  return nameReferences(project, { castChanged, referencesChanged });
 }
 
 /**
@@ -346,12 +363,13 @@ export async function updateProject(id, patch) {
  * resolves to `{ before, after }`, the records around the write and its follow-ups (reference naming).
  */
 export async function updateProjectForEdit(id, patch) {
-  const backend = await selectBackend();
-  const { resolved, catalogDescriptionBases, castChanged, referencesChanged } = await resolveProjectPatch(backend, id, patch);
+  const { catalogDescriptionBases, resolveFor } = await prepareProjectPatch(patch);
   const { applyProjectPatch } = await import('./projectsLogic.js');
   const edit = {};
-  await mutateProjectRecord(id, (current) => ({ project: applyProjectPatch(current, resolved) }),
-    { catalogDescriptionBases, includeNewLinks: true, presentProject: false, edit });
+  const { castChanged, referencesChanged } = await mutateProjectRecord(id, (current) => {
+    const { resolved, castChanged, referencesChanged } = resolveFor(current);
+    return { project: applyProjectPatch(current, resolved), castChanged, referencesChanged };
+  }, { catalogDescriptionBases, includeNewLinks: true, presentProject: false, edit });
   if (castChanged) syncCatalogLinks(id);
   // Naming the references is a second write: when it changed any, the edit result is taken against the record as it is now.
   const named = referencesChanged || castChanged ? await nameProjectReferences(id, referencesChanged) : null;
