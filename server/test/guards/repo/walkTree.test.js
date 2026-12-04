@@ -1,10 +1,9 @@
-import { traverseFast } from '@babel/types';
 import { expect, it } from 'vitest';
-import { guardCorpus, parseGuardSource } from '../../../../scripts/lib/guardCorpus.js';
+import { guardCorpus, parseGuardSource, walkBabelAst } from '../../../../scripts/lib/guardCorpus.js';
 
 function usesRecursiveReaddir(ast) {
   let found = false;
-  traverseFast(ast, node => {
+  walkBabelAst(ast, node => {
     if (node.type !== 'CallExpression') return;
     const method = node.callee.type === 'MemberExpression' ? node.callee.property : node.callee;
     if (!['readdir', 'readdirSync'].includes(method.name ?? method.value)) return;
@@ -21,6 +20,20 @@ it('detects recursive readdir with either spelling and ignores separate recursiv
   expect(usesRecursiveReaddir(parseGuardSource("fs.readdir(root, { withFileTypes: true, 'recursive': true });"))).toBe(true);
   expect(usesRecursiveReaddir(parseGuardSource('readdirSync(root, { recursive: true });'))).toBe(true);
   expect(usesRecursiveReaddir(parseGuardSource('for (const entry of readdirSync(root)) rm(entry, { recursive: true });'))).toBe(false);
+});
+
+it('walks Babel AST nodes depth-first, ignores tokens/metadata, and prunes on false', () => {
+  const ast = parseGuardSource('const a = 1; function f() { return b(2); }', { tokens: true });
+  const types = [];
+  walkBabelAst(ast, (node) => {
+    types.push(node.type);
+    if (node.type === 'VariableDeclaration') return false;
+  });
+  expect(types).toContain('File');
+  expect(types).toContain('Program');
+  expect(types).toContain('VariableDeclaration');
+  expect(types).not.toContain('VariableDeclarator');
+  expect(types).toContain('CallExpression');
 });
 
 it('uses walkTree for recursive directory reads in server and scripts code', () => {

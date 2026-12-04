@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { traverseFast } from '@babel/types';
-import { guardCorpus } from '../../../../scripts/lib/guardCorpus.js';
+import { guardCorpus, walkBabelAst } from '../../../../scripts/lib/guardCorpus.js';
 
 // Capability chat tests share the playground path. Their other probes and
 // coding trials use direct transports, which have no provider-failure hook.
@@ -44,7 +43,7 @@ describe('provider probes', () => {
       const ast = corpus.parseAst(file, { tokens: false });
       const constants = new Map();
       const calls = [];
-      traverseFast(ast, (node) => {
+      walkBabelAst(ast, (node) => {
         if (node.type === 'VariableDeclarator' && node.init?.type === 'StringLiteral') {
           constants.set(node.id.name, node.init.value);
         }

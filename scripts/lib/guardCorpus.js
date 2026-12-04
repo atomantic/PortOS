@@ -24,6 +24,27 @@ export function parseGuardSource(source, { tokens = false } = {}) {
   });
 }
 
+const AST_META_KEYS = new Set([
+  'type', 'start', 'end', 'loc', 'extra', 'errors', 'tokens',
+  'comments', 'leadingComments', 'trailingComments', 'innerComments',
+]);
+
+/** Depth-first walk over Babel AST nodes; return `false` from `visit` to prune children. */
+export function walkBabelAst(node, visit) {
+  if (!node || typeof node.type !== 'string') return;
+  if (visit(node) === false) return;
+  for (const key of Object.keys(node)) {
+    if (AST_META_KEYS.has(key)) continue;
+    const child = node[key];
+    if (!child || typeof child !== 'object') continue;
+    if (Array.isArray(child)) {
+      for (let i = 0; i < child.length; i++) walkBabelAst(child[i], visit);
+    } else {
+      walkBabelAst(child, visit);
+    }
+  }
+}
+
 export const createGuardCorpus = (root = REPO_ROOT) => {
   const corpus = createCorpus(root);
   return {

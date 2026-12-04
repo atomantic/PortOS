@@ -32,8 +32,6 @@
     "ws": "8.23.1"
   },
   "devDependencies": {
-    "@babel/types": "8.1.5",
-    "oxc-parser": "0.161.0",
     "vitest": "5.1.2"
   },
   "overrides": {
