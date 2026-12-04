@@ -11,7 +11,7 @@ import { callerModeRejection } from '../lib/callerModePolicy.js';
 import { isProcessProvider } from '../lib/provider/providerTypes.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { findBalancedBlocks, tryParseWithRepair } from '../lib/jsonExtract.js';
-import { resolveEffectiveModel, runPromptThroughProvider, DEFAULT_TIMEOUT_MS, isLocalEndpoint, withObservedContextWindowsLazy } from './promptRunner.js';
+import { resolveEffectiveModel, runPromptThroughProvider, isLocalEndpoint, withObservedContextWindowsLazy } from './promptRunner.js';
 import { stripCodeFences } from '../lib/llmText.js';
 import { extractCodexAssistant } from '../lib/codexAssistantExtract.js';
 import { getActiveProvider, getProviderById } from './provider/providers.js';
