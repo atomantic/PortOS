@@ -48,7 +48,7 @@ describe('render tier resolution per model family (#16136)', () => {
   });
 
   it('leaves a lane or model without tiers, and a render with no tier, unchanged', () => {
-    for (const [backend, settings] of [['local', { modelId: 'ltx' }], ['grok', {}], ['gemini', {}], ['runway', {}], ['fal', { falModelId: 'fal-ai/kling-video/v3/pro/image-to-video' }]]) {
+    for (const [backend, settings] of [['local', { modelId: 'ltx' }], ['grok', {}], ['gemini', {}], ['constructor', {}], ['runway', {}], ['fal', { falModelId: 'fal-ai/kling-video/v3/pro/image-to-video' }]]) {
       expect(sceneRenderTierPlan(backend, ctx(settings))).toBeNull();
       expect(sceneRenderTierChoices(backend, ctx(settings))).toBeNull();
       expect(renderTierVideoSettings(backend, { ...ctx(settings), tier: 'final' })).toEqual(settings);

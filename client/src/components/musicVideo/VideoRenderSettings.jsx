@@ -21,6 +21,10 @@ import ModelDownloadBadge from '../media/ModelDownloadBadge.jsx';
 import { formatBytes, formatUsd } from '../../utils/formatters.js';
 import { localModelRendersCutaway } from '../../../../server/lib/musicVideo/musicVideoLocalModels.js';
 import { sceneRenderTierPlan } from '../../../../server/lib/musicVideo/musicVideoRenderTier.js';
+import { hostedClipBodyFields } from '../../lib/hostedVideoClipFields.js';
+
+// A newly picked model starts from its own default length and size.
+const newModelSettings = (backend, modelId) => hostedClipBodyFields(backend, { modelId, duration: null, resolution: null });
 
 const falSelectCls = 'w-full max-w-full bg-port-bg border border-port-border rounded px-1.5 py-1.5 text-sm disabled:opacity-50 sm:w-auto min-h-[44px] pointer-fine:sm:min-h-0';
 const falOptionLabel = (model) => {
@@ -408,7 +412,7 @@ export default function VideoRenderSettings({ videoSettings, generating, project
         <>
           <label htmlFor="mv-higgsfield-model">Higgsfield family</label>
           <select id="mv-higgsfield-model" value={settings.higgsfieldModelId || HIGGSFIELD_DEFAULT_VIDEO_MODEL}
-            disabled={locked} onChange={(e) => change({ higgsfieldModelId: e.target.value, higgsfieldDuration: null, higgsfieldResolution: null })}
+            disabled={locked} onChange={(e) => change(newModelSettings('higgsfield', e.target.value))}
             className="bg-port-bg border border-port-border rounded px-2 py-1.5 min-h-[44px]">
             {HIGGSFIELD_VIDEO_MODELS.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
           </select>
@@ -418,7 +422,7 @@ export default function VideoRenderSettings({ videoSettings, generating, project
         <>
           <label htmlFor="mv-google-model">Google Veo model</label>
           <select id="mv-google-model" value={settings.googleModelId || GOOGLE_DEFAULT_VIDEO_MODEL}
-            disabled={locked} onChange={(e) => change({ googleModelId: e.target.value, googleDuration: null, googleResolution: null })}
+            disabled={locked} onChange={(e) => change(newModelSettings('google', e.target.value))}
             className="bg-port-bg border border-port-border rounded px-2 py-1.5 min-h-[44px]">
             {GOOGLE_VIDEO_MODELS.map((model) => <option key={model.id} value={model.id}>{`${model.label} · ${model.priceNote}`}</option>)}
           </select>
@@ -430,7 +434,7 @@ export default function VideoRenderSettings({ videoSettings, generating, project
           <select
             id="mv-runway-model"
             value={settings.runwayModelId || ''}
-            onChange={(e) => change({ runwayModelId: e.target.value || null, runwayDuration: null, runwayResolution: null })}
+            onChange={(e) => change(newModelSettings('runway', e.target.value || null))}
             disabled={locked}
             title="Runway image-to-video model for this project's cutaway scenes (list price per generated second)"
             className={`${falSelectCls} sm:max-w-[280px]`}

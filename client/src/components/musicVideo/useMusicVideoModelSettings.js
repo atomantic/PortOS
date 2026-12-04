@@ -20,6 +20,7 @@ import { updateMusicVideoProject } from '../../services/apiMusicVideo.js';
 import { getVideoGenModelContext, listLorasFull } from '../../services/apiImageVideo.js';
 import { loraFamilyOf, VIDEO_LORA_FAMILIES } from '../../lib/runnerFamilies';
 import { LTX_REFERENCES_GENERATION_MODE, isLtx25Model } from '../../lib/musicVideoLtxReferences.js';
+import { hostedClipField } from '../../lib/hostedVideoClipFields.js';
 
 const isLtx23 = (model) => !!model
   && model.runtime === 'ltx2'
@@ -54,18 +55,11 @@ function normalizeVideoSettings(project) {
     // null means FAL_MUSIC_VIDEO_DEFAULT_MODEL (MiniMax H3 Max reference) at its own default size, resolved by falSceneTake.
     falMusicModelId: saved?.falMusicModelId ?? null,
     falMusicResolution: saved?.falMusicResolution ?? null,
-    // Runway cutaway model / clip length / size — null means the catalog
-    // default (RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, the shot's covering length,
-    // the project aspect), resolved by runwaySceneTake.
-    higgsfieldModelId: saved?.higgsfieldModelId ?? null,
-    higgsfieldDuration: saved?.higgsfieldDuration ?? null,
-    higgsfieldResolution: saved?.higgsfieldResolution ?? null,
-    googleModelId: saved?.googleModelId ?? null,
-    googleDuration: saved?.googleDuration ?? null,
-    googleResolution: saved?.googleResolution ?? null,
-    runwayModelId: saved?.runwayModelId ?? null,
-    runwayDuration: saved?.runwayDuration ?? null,
-    runwayResolution: saved?.runwayResolution ?? null,
+    // Runway, Higgsfield and Veo cutaway model / clip length / size — null
+    // means the catalog default model, the shot's covering length and that
+    // model's default size, resolved per shot (runwaySceneTake, *ShotRequestFields).
+    ...Object.fromEntries(['runway', 'higgsfield', 'google'].flatMap((backend) => ['modelId', 'duration', 'resolution']
+      .map((option) => hostedClipField(backend, option))).map((field) => [field, saved?.[field] ?? null])),
     // #16136: ceilings for the shot card's Render draft / Render final; null = the model's lowest / highest tier.
     draftResolution: saved?.draftResolution ?? null,
     finalResolution: saved?.finalResolution ?? null,

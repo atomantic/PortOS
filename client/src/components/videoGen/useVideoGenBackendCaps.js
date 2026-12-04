@@ -6,7 +6,7 @@
  * provider adds a group here rather than more fields on the form's return.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { GROK_VIDEO_DEFAULT_DURATION } from '../../lib/grokVideoClip.js';
 import { REACTOR_DEFAULT_CLIP_LENGTH } from '../../lib/reactorVideoClip.js';
 import { falVideoResolutions, getFalVideoModel } from '../../lib/falVideoModels.js';
@@ -16,6 +16,7 @@ import {
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel } from '../../lib/higgsfieldVideoModels.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel } from '../../lib/googleVideoModels.js';
 import { RUNWAY_SPECIAL_VIDEO_MODES, getRunwaySpecialVideoModel } from '../../../../server/lib/runwaySpecialVideoModels.js';
+import { HOSTED_CLIP_BACKENDS, hostedClipField } from '../../lib/hostedVideoClipFields.js';
 
 // Hosted video lanes that only support text/image modes (plus Runway's special modes).
 export const HOSTED_VIDEO_BACKENDS = new Set(['grok', 'fal', 'reactor', 'runway', 'gemini', 'higgsfield', 'google']);
@@ -24,17 +25,46 @@ export const HOSTED_VIDEO_BACKENDS = new Set(['grok', 'fal', 'reactor', 'runway'
 // video mode it rendered in (only text and image-to-video exist there).
 const imageOrText = (p) => (p.videoMode === 'image' ? 'image' : 'text');
 
-// Restoring a job advances this ref before setting the model so its saved options survive.
-function useResetOnModelChange(modelId, setDuration, setResolution, setAudio) {
-  const modelPickRef = useRef(modelId);
-  useEffect(() => {
-    if (modelPickRef.current === modelId) return;
-    modelPickRef.current = modelId;
-    setDuration('');
-    setResolution('');
-    setAudio?.(false);
-  }, [modelId, setDuration, setResolution, setAudio]);
-  return modelPickRef;
+// The form's unset pick for each clip option a provider takes: '' = the
+// catalog default model / that model's default length and size; audio off.
+const UNSET_PICK = { modelId: '', duration: '', resolution: '', generateAudio: false };
+const unsetClip = (backend) => Object.fromEntries(Object.entries(UNSET_PICK)
+  .filter(([option]) => hostedClipField(backend, option)));
+const unsetClips = () => Object.fromEntries(HOSTED_CLIP_BACKENDS.map((backend) => [backend, unsetClip(backend)]));
+
+// fal's free-text model id may name a silent model, so its audio switch starts
+// over with the model; Higgsfield and Veo keep the user's audio choice.
+const MODEL_RESETS_AUDIO = new Set(['fal']);
+
+// A newly picked model's options: its own default length and size.
+const newModelClip = (backend, current) => ({
+  ...unsetClip(backend),
+  ...('generateAudio' in current && !MODEL_RESETS_AUDIO.has(backend) ? { generateAudio: current.generateAudio } : {}),
+});
+
+/**
+ * Each hosted provider's clip picks, `{ [backend]: { modelId, duration, … } }`.
+ * Picking another model starts its length and size over (each model has its
+ * own); restoring a job keeps the options it rendered with.
+ */
+function useHostedClips() {
+  const [clips, setClips] = useState(unsetClips);
+  const patchClip = useCallback((backend, patch, { restore = false } = {}) => setClips((prev) => {
+    const current = prev[backend];
+    const newModel = !restore && patch.modelId !== undefined && patch.modelId !== current.modelId;
+    return { ...prev, [backend]: { ...(newModel ? newModelClip(backend, current) : current), ...patch } };
+  }), []);
+  const setters = useMemo(() => Object.fromEntries(HOSTED_CLIP_BACKENDS.map((backend) => [backend, (patch) => patchClip(backend, patch)])), [patchClip]);
+  // A resumed job's options, as the form holds them; an option the job left
+  // unset is the provider's default, not whatever was picked before.
+  const restoreClip = (backend, p, modelId) => patchClip(backend, {
+    ...unsetClip(backend),
+    ...(modelId ? { modelId } : {}),
+    ...(p.duration ? { duration: String(p.duration) } : {}),
+    ...(p.resolution ? { resolution: p.resolution } : {}),
+    ...(hostedClipField(backend, 'generateAudio') ? { generateAudio: p.generateAudio === true } : {}),
+  }, { restore: true });
+  return { clips, setters, restoreClip };
 }
 
 /**
@@ -45,36 +75,14 @@ function useResetOnModelChange(modelId, setDuration, setResolution, setAudio) {
 export function useVideoGenBackendCaps({ enabled, mode }) {
   const [backend, setBackend] = useState('local');
   const [grokDuration, setGrokDuration] = useState(GROK_VIDEO_DEFAULT_DURATION);
-  const [falDuration, setFalDuration] = useState('');
-  const [falModelId, setFalModelId] = useState('');
-  const [falResolution, setFalResolution] = useState('');
-  const [falGenerateAudio, setFalGenerateAudio] = useState(false);
-  // Runway: '' = the catalog default model / the model's default length and size.
-  const [runwayModelId, setRunwayModelId] = useState('');
-  const [runwayDuration, setRunwayDuration] = useState('');
-  const [runwayResolution, setRunwayResolution] = useState('');
+  const { clips, setters, restoreClip } = useHostedClips();
   const [runwayInputs, setRunwayInputs] = useState({});
-  // Higgsfield: '' = the catalog default family / the family's default length and tier.
-  const [higgsfieldModelId, setHiggsfieldModelId] = useState('');
-  const [higgsfieldDuration, setHiggsfieldDuration] = useState('');
-  const [higgsfieldResolution, setHiggsfieldResolution] = useState('');
-  const [higgsfieldGenerateAudio, setHiggsfieldGenerateAudio] = useState(false);
-  // Google Veo: '' = the catalog default model / the model's default length and tier.
-  const [googleModelId, setGoogleModelId] = useState('');
-  const [googleDuration, setGoogleDuration] = useState('');
-  const [googleResolution, setGoogleResolution] = useState('');
-  const [googleGenerateAudio, setGoogleGenerateAudio] = useState(false);
   const [reactorClipId, setReactorClipId] = useState('');
   const [reactorSeconds, setReactorSeconds] = useState(REACTOR_DEFAULT_CLIP_LENGTH);
   const [reactorSeed, setReactorSeed] = useState('');
   // '' is the picker's Auto entry: submit no aspect and let the server derive
   // the fast-h3 canvas from the starting frame (text renders fall back to 16:9).
   const [reactorAspect, setReactorAspect] = useState('');
-
-  const falModelPickRef = useResetOnModelChange(falModelId, setFalDuration, setFalResolution, setFalGenerateAudio);
-  const runwayModelPickRef = useResetOnModelChange(runwayModelId, setRunwayDuration, setRunwayResolution);
-  const higgsfieldModelPickRef = useResetOnModelChange(higgsfieldModelId, setHiggsfieldDuration, setHiggsfieldResolution);
-  const googleModelPickRef = useResetOnModelChange(googleModelId, setGoogleDuration, setGoogleResolution);
 
   const hostedLane = enabled[backend] ? backend : null;
   // Grok, fal.ai, reactor.inc and Runway are usability-gated on a configured
@@ -90,9 +98,10 @@ export function useVideoGenBackendCaps({ enabled, mode }) {
   const isGemini = hostedLane === 'gemini';
   const isHiggsfield = hostedLane === 'higgsfield';
   const isGoogle = hostedLane === 'google';
-  const higgsfieldModel = getHiggsfieldVideoModel(higgsfieldModelId) || getHiggsfieldVideoModel(HIGGSFIELD_DEFAULT_VIDEO_MODEL);
-  const googleModel = getGoogleVideoModel(googleModelId) || getGoogleVideoModel(GOOGLE_DEFAULT_VIDEO_MODEL);
-  const falModel = getFalVideoModel(falModelId);
+  const higgsfieldModel = getHiggsfieldVideoModel(clips.higgsfield.modelId) || getHiggsfieldVideoModel(HIGGSFIELD_DEFAULT_VIDEO_MODEL);
+  const googleModel = getGoogleVideoModel(clips.google.modelId) || getGoogleVideoModel(GOOGLE_DEFAULT_VIDEO_MODEL);
+  const falModel = getFalVideoModel(clips.fal.modelId);
+  const runwayModelId = clips.runway.modelId;
   const falResolutions = falVideoResolutions(falModel);
   const runwaySpecial = isRunway && RUNWAY_SPECIAL_VIDEO_MODES.includes(mode);
   const runwayPerformance = isRunway && mode === 'character-performance';
@@ -102,16 +111,16 @@ export function useVideoGenBackendCaps({ enabled, mode }) {
 
   // A model that needs a start frame cannot stay picked in Text mode: fall back to the catalog default (which renders from text).
   const runwayTextBlocked = isRunway && mode === 'text' && !runwayModelTakesText(getRunwayVideoModel(runwayModelId || RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL));
+  const setRunwayClip = setters.runway;
   useEffect(() => {
-    if (runwayTextBlocked) setRunwayModelId('');
-  }, [runwayTextBlocked, setRunwayModelId]);
+    if (runwayTextBlocked) setRunwayClip({ modelId: '' });
+  }, [runwayTextBlocked, setRunwayClip]);
 
   // Restore a hosted job resumed via /active. Its `p.mode` is the queue
   // discriminator ('grok', 'fal', …), not a semantic video mode, so this sets
   // the backend switch and provider fields and returns the real mode to
-  // restore — or null for a local job, whose `p.mode` already is one. The pick
-  // refs move with the model id so the per-model reset above does not wipe
-  // the restored length and size.
+  // restore — or null for a local job, whose `p.mode` already is one. Restoring
+  // keeps the job's length and size rather than starting them over for its model.
   const applyResumedLane = (p) => {
     if (p.mode === 'grok') {
       setBackend('grok');
@@ -120,37 +129,17 @@ export function useVideoGenBackendCaps({ enabled, mode }) {
     }
     if (p.mode === 'fal') {
       setBackend('fal');
-      if (p.duration) setFalDuration(p.duration);
-      if (p.modelId) {
-        falModelPickRef.current = p.modelId;
-        setFalModelId(p.modelId);
-      }
-      setFalResolution(p.resolution || '');
-      setFalGenerateAudio(p.generateAudio === true);
+      restoreClip('fal', p, p.modelId);
       return imageOrText(p);
     }
     if (p.mode === 'higgsfield') {
       setBackend('higgsfield');
-      const family = getHiggsfieldVideoModel(p.modelId);
-      if (family) {
-        higgsfieldModelPickRef.current = family.id;
-        setHiggsfieldModelId(family.id);
-      }
-      if (p.duration) setHiggsfieldDuration(String(p.duration));
-      if (p.resolution) setHiggsfieldResolution(p.resolution);
-      setHiggsfieldGenerateAudio(p.generateAudio === true);
+      restoreClip('higgsfield', p, getHiggsfieldVideoModel(p.modelId)?.id);
       return imageOrText(p);
     }
     if (p.mode === 'google') {
       setBackend('google');
-      const veo = getGoogleVideoModel(p.modelId);
-      if (veo) {
-        googleModelPickRef.current = veo.id;
-        setGoogleModelId(veo.id);
-      }
-      if (p.duration) setGoogleDuration(String(p.duration));
-      if (p.resolution) setGoogleResolution(p.resolution);
-      setGoogleGenerateAudio(p.generateAudio === true);
+      restoreClip('google', p, getGoogleVideoModel(p.modelId)?.id);
       return imageOrText(p);
     }
     if (p.mode === 'gemini') {
@@ -160,12 +149,7 @@ export function useVideoGenBackendCaps({ enabled, mode }) {
     if (p.mode === 'runway') {
       setBackend('runway');
       setRunwayInputs({ targetAspectRatio: p.targetAspectRatio, ratio: p.ratio, bodyControl: p.bodyControl, expressionIntensity: p.expressionIntensity, seed: p.seed });
-      if (p.modelId) {
-        runwayModelPickRef.current = p.modelId;
-        setRunwayModelId(p.modelId);
-      }
-      if (p.duration) setRunwayDuration(String(p.duration));
-      if (p.resolution) setRunwayResolution(p.resolution);
+      restoreClip('runway', p, p.modelId);
       return RUNWAY_SPECIAL_VIDEO_MODES.includes(p.videoMode) ? p.videoMode : p.videoMode === 'text' ? 'text' : 'image';
     }
     if (p.mode === 'reactor') {
@@ -183,34 +167,17 @@ export function useVideoGenBackendCaps({ enabled, mode }) {
     backend, setBackend, hostedLane, applyResumedLane,
     isGrok, isFal, isReactor, isRunway, isGemini, isHiggsfield, isGoogle,
     grok: { grokDuration, setGrokDuration },
-    fal: {
-      falModel, falResolutions,
-      falModelId, setFalModelId,
-      falDuration, setFalDuration,
-      falResolution, setFalResolution,
-      falGenerateAudio, setFalGenerateAudio,
-    },
+    // Every provider's picks, for the request body (buildVideoGenPayload).
+    hostedClips: clips,
+    // Each hosted group carries its provider's clip picks and a setter taking a patch.
+    fal: { falModel, falResolutions, falClip: clips.fal, setFalClip: setters.fal },
     runway: {
       runwayModel, runwaySizeModel, runwayResolutions, runwaySpecial, runwayPerformance,
-      runwayModelId, setRunwayModelId,
-      runwayDuration, setRunwayDuration,
-      runwayResolution, setRunwayResolution,
+      runwayClip: clips.runway, setRunwayClip: setters.runway,
       runwayInputs, setRunwayInputs,
     },
-    higgsfield: {
-      higgsfieldModel,
-      higgsfieldModelId, setHiggsfieldModelId,
-      higgsfieldDuration, setHiggsfieldDuration,
-      higgsfieldResolution, setHiggsfieldResolution,
-      higgsfieldGenerateAudio, setHiggsfieldGenerateAudio,
-    },
-    google: {
-      googleModel,
-      googleModelId, setGoogleModelId,
-      googleDuration, setGoogleDuration,
-      googleResolution, setGoogleResolution,
-      googleGenerateAudio, setGoogleGenerateAudio,
-    },
+    higgsfield: { higgsfieldModel, higgsfieldClip: clips.higgsfield, setHiggsfieldClip: setters.higgsfield },
+    google: { googleModel, googleClip: clips.google, setGoogleClip: setters.google },
     reactor: {
       reactorClipId, setReactorClipId,
       reactorSeconds, setReactorSeconds,

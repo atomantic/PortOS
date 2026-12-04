@@ -101,9 +101,57 @@ describe('useVideoGenForm', () => {
     const { result } = render();
     act(() => result.current.applyResumedParams({ mode: 'fal', modelId: 'fal-ai/example-video', prompt: 'a fox', resolution: '720p', generateAudio: true }));
     await waitFor(() => expect(result.current.backend).toBe('fal'));
-    await waitFor(() => expect(result.current.falResolution).toBe('720p'));
-    expect(result.current.falGenerateAudio).toBe(true);
-    expect(result.current.falModelId).toBe('fal-ai/example-video');
+    await waitFor(() => expect(result.current.falClip).toEqual({
+      modelId: 'fal-ai/example-video', duration: '', resolution: '720p', generateAudio: true,
+    }));
+  });
+
+  it('starts a newly picked hosted model from its own length and size, and submits the picks', async () => {
+    const { result, rerender } = render();
+    rerender({ models: MODELS, modelContext: MODEL_CONTEXT, availableLoras: [], higgsfieldEnabled: true });
+    act(() => result.current.applyResumedParams({
+      mode: 'higgsfield', videoMode: 'text', modelId: 'kling-video/v4.0', duration: 10, resolution: '1080p', generateAudio: true, prompt: 'a fox',
+    }));
+    expect(result.current.higgsfieldClip).toEqual({ modelId: 'kling-video/v4.0', duration: '10', resolution: '1080p', generateAudio: true });
+    expect(result.current.buildGeneratePayload()).toMatchObject({
+      backend: 'higgsfield', higgsfieldModelId: 'kling-video/v4.0', higgsfieldDuration: 10, higgsfieldResolution: '1080p', higgsfieldGenerateAudio: true,
+    });
+    act(() => result.current.setHiggsfieldClip({ resolution: '720p' }));
+    expect(result.current.higgsfieldClip.duration).toBe('10');
+    act(() => result.current.setHiggsfieldClip({ modelId: 'bytedance/seedance-2.5' }));
+    expect(result.current.higgsfieldClip).toEqual({ modelId: 'bytedance/seedance-2.5', duration: '', resolution: '', generateAudio: true });
+  });
+
+  it('keeps Veo provider audio across a model switch, so the next render still asks for it', () => {
+    const { result, rerender } = render();
+    rerender({ models: MODELS, modelContext: MODEL_CONTEXT, availableLoras: [], googleEnabled: true });
+    act(() => result.current.applyResumedParams({
+      mode: 'google', videoMode: 'text', modelId: 'veo-3.1-generate-001', duration: 8, resolution: '1080p', generateAudio: true, prompt: 'a fox',
+    }));
+    act(() => result.current.setGoogleClip({ modelId: 'veo-3.0-generate-001' }));
+    expect(result.current.googleClip).toEqual({ modelId: 'veo-3.0-generate-001', duration: '', resolution: '', generateAudio: true });
+    const payload = result.current.buildGeneratePayload();
+    expect(payload).toMatchObject({ backend: 'google', googleModelId: 'veo-3.0-generate-001', googleGenerateAudio: true });
+    expect(payload).not.toHaveProperty('googleDuration');
+    expect(payload).not.toHaveProperty('googleResolution');
+  });
+
+  it('resumes a job that left its model and length unset on the provider defaults, not the previous picks', () => {
+    const { result, rerender } = render();
+    rerender({ models: MODELS, modelContext: MODEL_CONTEXT, availableLoras: [], runwayEnabled: true });
+    act(() => result.current.applyResumedParams({ mode: 'runway', videoMode: 'image', modelId: 'gen4_turbo', duration: 10, resolution: '720p', prompt: 'a fox' }));
+    act(() => result.current.applyResumedParams({ mode: 'runway', videoMode: 'image', prompt: 'a fox' }));
+    expect(result.current.runwayClip).toEqual({ modelId: '', duration: '', resolution: '' });
+    const payload = result.current.buildGeneratePayload();
+    for (const field of ['runwayModelId', 'runwayDuration', 'runwayResolution']) expect(payload).not.toHaveProperty(field);
+  });
+
+  it('turns fal provider audio off with a model switch', () => {
+    const { result, rerender } = render();
+    rerender({ models: MODELS, modelContext: MODEL_CONTEXT, availableLoras: [], falEnabled: true });
+    act(() => result.current.applyResumedParams({ mode: 'fal', modelId: 'fal-ai/example-video', prompt: 'a fox', duration: 6, resolution: '720p', generateAudio: true }));
+    act(() => result.current.setFalClip({ modelId: 'fal-ai/other-video' }));
+    expect(result.current.falClip).toEqual({ modelId: 'fal-ai/other-video', duration: '', resolution: '', generateAudio: false });
   });
 
   it('restores a resumed local warm batch size', async () => {
@@ -1069,9 +1117,7 @@ describe('useVideoGenForm', () => {
     }));
     expect(result.current.hostedLane).toBe('runway');
     expect(result.current.mode).toBe('text');
-    expect(result.current.runwayModelId).toBe('gen4.5');
-    expect(result.current.runwayDuration).toBe('7');
-    expect(result.current.runwayResolution).toBe('720p');
+    expect(result.current.runwayClip).toEqual({ modelId: 'gen4.5', duration: '7', resolution: '720p' });
     expect(result.current.prompt).toBe('a fox watches the rain');
   });
 

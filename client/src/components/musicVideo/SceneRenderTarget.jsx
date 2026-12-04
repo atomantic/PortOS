@@ -1,4 +1,5 @@
 import { sortByLabel } from '../../lib/sortByLabel.js';
+import { hostedClipBodyFields, hostedClipRequest, hostedClipSetFields } from '../../lib/hostedVideoClipFields.js';
 import { HIGGSFIELD_VIDEO_MODELS, HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel } from '../../../../server/lib/higgsfieldVideoModels.js';
 import { GOOGLE_VIDEO_MODELS, GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel } from '../../../../server/lib/googleVideoModels.js';
 import { useRunwayCatalog } from '../../hooks/useRunwayCatalog.js';
@@ -167,6 +168,20 @@ const falLengths = (model) => {
 };
 
 /**
+ * The overrides for a picked hosted model. Lengths and sizes are per model, so
+ * the saved ones carry over only to the saved model (`sameModel`); a length or
+ * size picked for this render (`options`, in the provider's field names) wins.
+ */
+function hostedPickOverrides(backend, modelId, { sameModel = false, options = {} } = {}) {
+  const { duration, resolution } = hostedClipRequest(backend, options);
+  return {
+    backend,
+    ...hostedClipBodyFields(backend, { modelId, ...(sameModel ? {} : { duration: null, resolution: null }) }),
+    ...hostedClipSetFields(backend, { duration, resolution }),
+  };
+}
+
+/**
  * The settings overrides a pick and its options make for this render, or null
  * for the project's saved renderer. `context` carries what fills an unpicked
  * option: the installed local models, this install's default, the shot.
@@ -195,17 +210,11 @@ export function renderTargetOverrides(value, saved, options = {}, context = {}) 
   if (value.startsWith('runway')) {
     const runwayModelId = value.slice(7) || null;
     if (!runwayModelId) return { backend: 'runway' };
-    // Lengths and sizes are per model, so the saved ones only carry over to the saved model.
     const sameModel = runwayModelId === (saved.runwayModelId || RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL);
-    return {
-      backend: 'runway', runwayModelId,
-      ...(sameModel ? {} : { runwayDuration: null, runwayResolution: null }),
-      ...(options.runwayDuration ? { runwayDuration: options.runwayDuration } : {}),
-      ...(options.runwayResolution ? { runwayResolution: options.runwayResolution } : {}),
-    };
+    return hostedPickOverrides('runway', runwayModelId, { sameModel, options });
   }
-  if (value.startsWith('higgsfield:')) return { backend: 'higgsfield', higgsfieldModelId: value.slice(11), higgsfieldDuration: null, higgsfieldResolution: null };
-  if (value.startsWith('google:')) return { backend: 'google', googleModelId: value.slice(7), googleDuration: null, googleResolution: null };
+  if (value.startsWith('higgsfield:')) return hostedPickOverrides('higgsfield', value.slice(11));
+  if (value.startsWith('google:')) return hostedPickOverrides('google', value.slice(7));
   const falModelId = value.slice(4) || null;
   if (!falModelId) return { backend: 'fal' };
   // A music-driven shot's pick is its music model, at that model's own default size.
@@ -215,12 +224,7 @@ export function renderTargetOverrides(value, saved, options = {}, context = {}) 
   // Each model has its own resolutions, so the saved one only carries over to the saved model.
   const sameModel = falModelId === (saved.falModelId || FAL_DEFAULT_IMAGE_VIDEO_MODEL);
   // A picked model is the one this render uses, end frame or not.
-  return {
-    backend: 'fal', falModelId, falEndFrameModelId: falModelId,
-    ...(sameModel ? {} : { falResolution: null, falDuration: null }),
-    ...(options.falDuration ? { falDuration: options.falDuration } : {}),
-    ...(options.falResolution ? { falResolution: options.falResolution } : {}),
-  };
+  return { ...hostedPickOverrides('fal', falModelId, { sameModel, options }), falEndFrameModelId: falModelId };
 }
 
 const formatSec = (sec) => `${Math.round(sec * 10) / 10}s`;

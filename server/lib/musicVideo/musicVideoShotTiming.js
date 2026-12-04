@@ -76,6 +76,7 @@ import {
   resolveRunwayVideoResolution,
 } from '../runwayVideoModels.js';
 import { normalizePreMusic } from './musicVideoColdOpen.js';
+import { hostedClipRequest, hostedClipSetFields } from '../hostedVideoClipFields.js';
 import { shotWantsClipSound } from './musicVideoClipSound.js';
 
 /** How a scene is generated (#14241): `sequence` joins its run of cutaway footage shots into one timed request. */
@@ -604,8 +605,7 @@ export function clipLengthChoices(backend, modelId = null) {
  * (the lane then renders its default). Lengths are the lane's own request field.
  */
 function requestedClipSec(backend, body = {}) {
-  const sec = backend === 'grok' ? body.grokDuration : backend === 'fal' ? body.falDuration : backend === 'runway' ? body.runwayDuration : backend === 'higgsfield' ? body.higgsfieldDuration : backend === 'google' ? body.googleDuration : null;
-  const n = Number(sec);
+  const n = Number(hostedClipRequest(backend, body).duration);
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
@@ -722,14 +722,9 @@ export function falSceneTake({ scene, videoSettings = {}, songDurationSec = null
  * model, length and resolution. Unknown values stay absent so the server
  * resolves its own defaults (an uncurated model's legacy body).
  */
-export const falTakeRequestFields = (take) => (take.performance
-  ? { ...(take.music ? { falModelId: take.modelId } : {}), ...(take.resolution ? { falResolution: take.resolution } : {}) }
-  : {
-    falModelId: take.modelId,
-    ...(take.seconds != null ? { falDuration: take.seconds } : {}),
-    ...(take.resolution ? { falResolution: take.resolution } : {}),
-    ...(take.generateAudio ? { falGenerateAudio: true } : {}),
-  });
+export const falTakeRequestFields = (take) => hostedClipSetFields('fal', take.performance
+  ? { modelId: take.music ? take.modelId : null, resolution: take.resolution }
+  : { modelId: take.modelId, duration: take.seconds, resolution: take.resolution, generateAudio: take.generateAudio });
 
 /**
  * The Runway request one cutaway take of `scene` makes, and its estimated cost:
@@ -753,10 +748,8 @@ export function runwaySceneTake({ scene, videoSettings = {}, scenes = null } = {
 }
 
 /** A `runwaySceneTake` as `/api/video-gen` fields. */
-export const runwayTakeRequestFields = (take) => ({
-  runwayModelId: take.modelId,
-  ...(take.seconds != null ? { runwayDuration: take.seconds } : {}),
-  ...(take.resolution ? { runwayResolution: take.resolution } : {}),
+export const runwayTakeRequestFields = (take) => hostedClipSetFields('runway', {
+  modelId: take.modelId, duration: take.seconds, resolution: take.resolution,
 });
 
 /**

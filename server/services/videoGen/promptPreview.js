@@ -22,6 +22,7 @@ import { musicVideoFrameGenSize } from '../../lib/musicVideo/musicVideoAspect.js
 import { resolveStoryboardGuidanceInputs, storyboardGuidanceRequestError } from './storyboardGuidance.js';
 import { falVideoSentPrompt } from './fal.js';
 import { musicVideoClipReferenceCapacity } from '../../lib/musicVideo/musicVideoConditioning.js';
+import { hostedClipRequest } from '../../lib/hostedVideoClipFields.js';
 
 export { PREVIEW_UPLOAD_FIELDS };
 const UPLOADED_SOURCE_IMAGE = '(uploaded image)';
@@ -126,11 +127,12 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
   }
   body = applyContinuity(body);
   promptAdditions = carriedPromptAdditions(body);
+  const clip = hostedClipRequest(backend, body);
   if (backend === VIDEO_GEN_MODE.FAL) {
     return { backend, ...falVideoSentPrompt({
-      modelId: body.falModelId, prompt: body.prompt, negativePrompt: body.negativePrompt,
-      seconds: body.falDuration, width: body.width, height: body.height, resolution: body.falResolution,
-      generateAudio: body.falGenerateAudio === true, promptAdditions,
+      modelId: clip.modelId, prompt: body.prompt, negativePrompt: body.negativePrompt,
+      seconds: clip.duration, width: body.width, height: body.height, resolution: clip.resolution,
+      generateAudio: clip.generateAudio === true, promptAdditions,
       hasImage: hasSourceImage, hasEndImage: !!uploads.lastImage || !!body.lastImageFile, hasAudio: !!uploads.audioFile,
       guidanceReferences: body.guidanceImageFile ? (body.referenceImageFiles || []).length : null,
       // Plain references are named @ImageN in the order given (hostedSubmission.js).
@@ -143,11 +145,11 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
   if (backend === VIDEO_GEN_MODE.RUNWAY) {
     const { runwayVideoSentPrompt } = await import('./runway.js');
     return { backend, ...runwayVideoSentPrompt({
-      modelId: body.runwayModelId, prompt: body.prompt, negativePrompt: body.negativePrompt,
+      modelId: clip.modelId, prompt: body.prompt, negativePrompt: body.negativePrompt,
       videoMode: body.mode, hasVideo: !!uploads.runwayVideo, hasCharacterVideo: !!uploads.runwayCharacterVideo,
       targetAspectRatio: body.runwayTargetAspect, ratio: body.runwayRatio,
-      bodyControl: body.runwayBodyControl, expressionIntensity: body.runwayExpressionIntensity, seed: body.runwaySeed,
-      seconds: body.runwayDuration, width: body.width, height: body.height, resolution: body.runwayResolution, promptAdditions,
+      bodyControl: body.runwayBodyControl, expressionIntensity: body.runwayExpressionIntensity, seed: clip.seed,
+      seconds: clip.duration, width: body.width, height: body.height, resolution: clip.resolution, promptAdditions,
       hasImage: hasSourceImage, hasEndImage: !!uploads.lastImage || !!body.lastImageFile,
       clipReferenceLabels: (body.referenceImageFiles || []).map(() => ({ label: RUNWAY_FORM_REFERENCE_LABEL })),
     }).record };
@@ -155,21 +157,21 @@ export async function previewVideoPrompt({ previewUploads = [], ...body }) {
   if (backend === VIDEO_GEN_MODE.HIGGSFIELD) {
     const { higgsfieldVideoSentPrompt } = await import('./higgsfield.js');
     return { backend, ...higgsfieldVideoSentPrompt({
-      modelId: body.higgsfieldModelId, prompt: body.prompt, negativePrompt: body.negativePrompt,
-      seconds: body.higgsfieldDuration, width: body.width, height: body.height, resolution: body.higgsfieldResolution,
-      generateAudio: body.higgsfieldGenerateAudio === true, promptAdditions,
+      modelId: clip.modelId, prompt: body.prompt, negativePrompt: body.negativePrompt,
+      seconds: clip.duration, width: body.width, height: body.height, resolution: clip.resolution,
+      generateAudio: clip.generateAudio === true, promptAdditions,
       hasImage: hasSourceImage, hasEndImage: !!uploads.lastImage || !!body.lastImageFile,
       referenceCount: (body.referenceImageFiles || []).length,
     }).record };
   }
   if (backend === VIDEO_GEN_MODE.GOOGLE) {
-    const projectError = googleVideoProjectError(settings, body.googleModelId);
+    const projectError = googleVideoProjectError(settings, clip.modelId);
     if (projectError) throw projectError;
     const { googleVideoSentPrompt } = await import('./google.js');
     return { backend, ...googleVideoSentPrompt({
-      modelId: body.googleModelId, prompt: body.prompt, negativePrompt: body.negativePrompt,
-      seconds: body.googleDuration, width: body.width, height: body.height, resolution: body.googleResolution,
-      generateAudio: body.googleGenerateAudio === true, promptAdditions,
+      modelId: clip.modelId, prompt: body.prompt, negativePrompt: body.negativePrompt,
+      seconds: clip.duration, width: body.width, height: body.height, resolution: clip.resolution,
+      generateAudio: clip.generateAudio === true, promptAdditions,
       hasImage: hasSourceImage, hasEndImage: !!uploads.lastImage || !!body.lastImageFile,
       referenceCount: (body.referenceImageFiles || []).length,
     }).record };

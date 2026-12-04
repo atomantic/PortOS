@@ -9,6 +9,7 @@ import {
 import { renderTierVideoSettings, sceneRenderTierPlan } from '../../lib/musicVideo/musicVideoRenderTier.js';
 import { loraFamilyOf, VIDEO_LORA_FAMILIES } from '../../lib/runners.js';
 import { buildSceneFrameGenerateBody } from './sceneFrameReferences.js';
+import { HOSTED_CLIP_BACKENDS, hostedClipField } from '../../lib/hostedVideoClipFields.js';
 
 function sceneOrThrow(project, sceneId) {
   const scene = project?.scenes?.find((entry) => entry.sceneId === sceneId);
@@ -76,7 +77,7 @@ function preparedTierFields(project, scene, { tier, ...body }) {
     scene, scenes: project.scenes,
     videoSettings: {
       ...(project.videoSettings || {}),
-      ...Object.fromEntries(['falModelId', 'runwayModelId', 'higgsfieldModelId', 'googleModelId'].filter((key) => body[key]).map((key) => [key, body[key]])),
+      ...Object.fromEntries(HOSTED_CLIP_BACKENDS.map((backend) => hostedClipField(backend, 'modelId')).filter((key) => body[key]).map((key) => [key, body[key]])),
     },
   });
   return plan && body[plan.requestField] == null ? { ...body, [plan.requestField]: plan[tier] } : body;
