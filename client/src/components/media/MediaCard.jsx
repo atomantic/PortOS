@@ -8,6 +8,7 @@ import PinToMoodBoardMenu from './PinToMoodBoardMenu';
 import AssetReferenceActions from './AssetReferenceActions.jsx';
 import { mediaRecordRef, resolveMoodBoardPin } from './mediaDetail.js';
 import MediaDeleteConfirm from './MediaDeleteConfirm';
+import MediaPendingDeleteNotice from './MediaPendingDeleteNotice';
 import { loraDisplayName } from './normalize';
 import { formatBytes, formatDurationMs } from '../../utils/formatters';
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
@@ -321,22 +322,11 @@ function MediaCard({
       <div className="p-2 space-y-1.5">
         <p className="text-[11px] text-gray-300 line-clamp-2" title={prompt}>{prompt}</p>
         <MediaCardMetadata item={item} isVideo={isVideo} hosts={hosts} usages={usages} hideActions={hideActions} />
-        {pendingDelete && (
-          <div role="status" className="flex items-center justify-between gap-2 rounded border border-port-warning/40 bg-port-warning/10 pl-2 text-[11px] text-port-warning">
-            <span className="min-w-0 break-words">Delete pending on {pendingPeerName || 'the owning machine'}</span>
-            {onCancelPendingDelete && !hideActions && (
-              <button
-                type="button"
-                onClick={() => onCancelPendingDelete(item)}
-                className="min-h-[44px] shrink-0 px-2 rounded border border-port-warning/50 hover:bg-port-warning/20 focus:outline-none focus-visible:ring-1 focus-visible:ring-port-warning"
-                aria-label="Cancel pending delete"
-                title="Withdraw the delete waiting on the owning machine"
-              >
-                Cancel
-              </button>
-            )}
-          </div>
-        )}
+        <MediaPendingDeleteNotice
+          item={item}
+          peerName={pendingPeerName}
+          onCancel={hideActions ? undefined : onCancelPendingDelete}
+        />
         {!hideActions && confirmingDelete && canDelete && (
           <MediaDeleteConfirm item={item} usages={usages} onDelete={onDelete} onCancel={() => setConfirmingDelete(false)} />
         )}

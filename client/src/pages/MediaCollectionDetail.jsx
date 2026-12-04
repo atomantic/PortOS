@@ -2,10 +2,11 @@ import CollectionPrimaryControl from '../components/media/CollectionPrimaryContr
 import MediaBatchImport from '../components/media/MediaBatchImport';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, Link, useNavigate } from '../lib/router/index.js';
-import { ArrowLeft, Cloud, CloudOff, CheckSquare, DatabaseZap, HardDriveDownload, Inbox, Lock, Pencil, Star } from '../components/icons';
+import { ArrowLeft, Cloud, CloudOff, CheckSquare, DatabaseZap, HardDriveDownload, Inbox, LayoutGrid, Lock, Pencil, Star } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import toast from '../components/ui/Toast';
 import MediaCard from '../components/media/MediaCard';
+import MediaGalleryTile from '../components/media/MediaGalleryTile';
 import MediaPreview from '../components/media/MediaPreview';
 import CollectionSelectToolbar from '../components/media/CollectionSelectToolbar';
 import { normalizeMediaRow } from '../components/media/normalize';
@@ -28,6 +29,9 @@ import useMediaPreviewActions from '../hooks/useMediaPreviewActions';
 import usePreviewRoute from '../hooks/usePreviewRoute';
 import { useGalleryPage } from '../hooks/useGalleryPage';
 import useListResource from '../hooks/useListResource';
+import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
+
+const COLLECTION_GALLERY_KEY = 'portos:mediaCollectionGalleryView';
 
 const loadCollections = () => listMediaCollectionSummaries({}, { silent: true });
 
@@ -99,6 +103,14 @@ function MediaCollectionDetailContent() {
   // call below, declared after `items` so the resolver can match against it.
   const [selectMode, setSelectMode] = useState(false);
   const [selected, setSelected] = useState(new Map());
+  const [galleryView, setGalleryView] = useState(() => safeReadStorage(COLLECTION_GALLERY_KEY) === '1');
+  const toggleGalleryView = useCallback(() => {
+    setGalleryView((prev) => {
+      const next = !prev;
+      safeWriteStorage(COLLECTION_GALLERY_KEY, next ? '1' : '0');
+      return next;
+    });
+  }, []);
   // 'move' = add to target + remove from current; 'copy' = add only.
   const [pickerMode, setPickerMode] = useState(null);
   const pageFocusRef = useRef(null);
@@ -429,14 +441,29 @@ function MediaCollectionDetailContent() {
               </button>
             )}
             {items.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setSelectMode(true)}
-                className="px-2.5 py-1 text-xs bg-port-border hover:bg-port-border/70 text-white rounded flex items-center gap-1.5"
-                title="Select multiple to move, copy, star, or remove"
-              >
-                <CheckSquare className="w-3.5 h-3.5" /> Select
-              </button>
+              <>
+                <button
+                  type="button"
+                  aria-pressed={galleryView}
+                  onClick={toggleGalleryView}
+                  className={`min-h-[44px] pointer-fine:sm:min-h-0 px-2.5 py-1 text-xs rounded border flex items-center gap-1.5 ${
+                    galleryView
+                      ? 'bg-port-accent/20 border-port-accent text-port-accent'
+                      : 'border-port-border bg-port-card hover:bg-port-border/50 text-gray-300 hover:text-white'
+                  }`}
+                  title={galleryView ? 'Show card metadata and actions' : 'Hide metadata and show full-bleed thumbnail grid'}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" /> Gallery
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectMode(true)}
+                  className="min-h-[44px] pointer-fine:sm:min-h-0 px-2.5 py-1 text-xs bg-port-border hover:bg-port-border/70 text-white rounded flex items-center gap-1.5"
+                  title="Select multiple to move, copy, star, or remove"
+                >
+                  <CheckSquare className="w-3.5 h-3.5" /> Select
+                </button>
+              </>
             )}
           </div>
         )}
@@ -483,7 +510,7 @@ function MediaCollectionDetailContent() {
             : 'This collection is empty. Use the folder icon on any image/video card to add items here.'}
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+        <div className={galleryView ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8 gap-1.5' : 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3'}>
           {items.map((item) => {
             const key = item.key;
             const location = locationByKey.get(key);
@@ -494,23 +521,36 @@ function MediaCollectionDetailContent() {
             const isSelected = selected.has(key);
             return (
               <div key={key} className="relative">
-                <MediaCard
-                  item={item}
-                  onPreview={selectMode ? undefined : setPreview}
-                  onClick={selectMode ? handleSelectCard : undefined}
-                  onRemix={!selectMode ? handleRemix : undefined}
-                  onSendToImage={!selectMode && item.kind === 'image' ? handleSendToImage : undefined}
-                  onSendToVideo={!selectMode && item.kind === 'image' ? handleSendToVideo : undefined}
-                  onContinue={!selectMode && item.kind === 'video' ? handleContinue : undefined}
-                  onDelete={!selectMode ? handleDelete : undefined}
-                  onCancelPendingDelete={!selectMode ? cancelPendingDelete : undefined}
-                  pendingPeerName={pendingPeerName}
-                  hideActions={selectMode}
-                  selected={isSelected}
-                  {...getCardProps(key)}
-                  onToggleStar={!selectMode ? toggleStar : undefined}
-                  onAnnotate={!selectMode && item.kind === 'image' ? handleAnnotate : undefined}
-                />
+                {galleryView ? (
+                  <MediaGalleryTile
+                    item={item}
+                    onPreview={selectMode ? undefined : setPreview}
+                    onClick={selectMode ? handleSelectCard : undefined}
+                    selected={isSelected}
+                    starred={getCardProps(key).starred}
+                    onToggleStar={!selectMode ? toggleStar : undefined}
+                    onCancelPendingDelete={!selectMode ? cancelPendingDelete : undefined}
+                    pendingPeerName={pendingPeerName}
+                  />
+                ) : (
+                  <MediaCard
+                    item={item}
+                    onPreview={selectMode ? undefined : setPreview}
+                    onClick={selectMode ? handleSelectCard : undefined}
+                    onRemix={!selectMode ? handleRemix : undefined}
+                    onSendToImage={!selectMode && item.kind === 'image' ? handleSendToImage : undefined}
+                    onSendToVideo={!selectMode && item.kind === 'image' ? handleSendToVideo : undefined}
+                    onContinue={!selectMode && item.kind === 'video' ? handleContinue : undefined}
+                    onDelete={!selectMode ? handleDelete : undefined}
+                    onCancelPendingDelete={!selectMode ? cancelPendingDelete : undefined}
+                    pendingPeerName={pendingPeerName}
+                    hideActions={selectMode}
+                    selected={isSelected}
+                    {...getCardProps(key)}
+                    onToggleStar={!selectMode ? toggleStar : undefined}
+                    onAnnotate={!selectMode && item.kind === 'image' ? handleAnnotate : undefined}
+                  />
+                )}
                 <LocationBadge entry={location} />
                 {!selectMode && !isUnsorted && (
                   <button

@@ -102,6 +102,7 @@
   "/media/collections": "full",
   "/media/collections/:id": "full",
   "/media/collections/:id/sync": "full",
+  "/media/gallery": "full",
   "/media/history": "full",
   "/media/image": "full",
   "/media/prompt": "full",
