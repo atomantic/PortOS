@@ -3,6 +3,8 @@
  */
 
 import { AudioLines,
+  CircleDot,
+  GitPullRequest,
   Wrench,
   Home,
   Package,
@@ -122,6 +124,8 @@ export const NAV_PRESENTATION = {
   '/review': { icon: ClipboardList, single: true },
   '/eidoverse': { icon: Orbit, single: true },
   '/apps': { icon: Package, dynamic: 'apps' },
+  '/apps/issues': { icon: CircleDot },
+  '/apps/pull-requests': { icon: GitPullRequest },
   '/brain/config': { icon: Settings },
   '/brain/daily-log': { icon: NotebookPen },
   '/brain/digest': { icon: Calendar },
