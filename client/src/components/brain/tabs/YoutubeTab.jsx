@@ -1,6 +1,5 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useEffect, useMemo, useState } from 'react';
-import SettingsLoadError from '../../ui/SettingsLoadError';
 import { Save, Loader2, MonitorPlay, RefreshCw, CheckCircle2, AlertCircle, ShieldQuestion, Search, ExternalLink, Download, X } from '../../icons';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
@@ -132,7 +131,7 @@ export function YoutubeTab() {
 
   return (
     <div className="space-y-6">
-      {loadError && <SettingsLoadError onRetry={retry} />}
+      {loadError && <ListLoadError what="saved settings (the values shown are not your saved configuration)" onRetry={retry} />}
       <div className="bg-port-card border border-port-border rounded-lg p-4 sm:p-6">
         <div className="flex items-center gap-2 mb-2">
           <MonitorPlay size={16} className="text-port-accent" />

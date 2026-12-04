@@ -19,9 +19,10 @@ import {
 import toast from '../ui/Toast';
 import TabPills from '../ui/TabPills';
 import BrailleSpinner from '../BrailleSpinner';
-import LoadFailedState from '../ui/LoadFailedState';
+import ListLoadError from '../ui/ListLoadError';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useDrawerTab from '../../hooks/useDrawerTab';
-import useSettingsForm from '../../hooks/useSettingsForm';
+import useSettingsSlice from '../../hooks/useSettingsSlice';
 import {
   getSettings,
   patchSettingsSlice,
@@ -367,23 +368,15 @@ const diffSlicePatches = (next, previous) => {
 };
 
 export function ImageGenTab() {
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
-  const [loadAttempt, setLoadAttempt] = useState(0);
-  const [saving, setSaving] = useState(false);
-
   // Deep-linkable active sub-tab, backed by the `mediaTab` search param so the
   // open section survives reload/share and is reachable from a bookmark. A
   // stale/hand-edited value degrades to 'backend'.
   const [mediaTab, setMediaTab] = useDrawerTab('mediaTab', 'backend', MEDIA_TAB_IDS);
 
-  const form = useSettingsForm(EMPTY_MEDIA_FORM);
-  const { values, saved, isDirty } = form;
   // Server-authoritative bounds for the parallel-limit input. Populated from
   // /api/settings's `imageGen.codex.parallelLimitBounds`; falls back to local
   // constants until the first fetch resolves.
   const [parallelBounds, setParallelBounds] = useState(PARALLEL_FALLBACK);
-
   const [status, setStatus] = useState(null);
   const [checking, setChecking] = useState(false);
   const [toolRegistered, setToolRegistered] = useState(false);
@@ -413,27 +406,6 @@ export function ImageGenTab() {
 
   useEffect(() => { refreshCredentialRows(); }, [refreshCredentialRows]);
 
-  const { load } = form;
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setLoadError(false);
-    Promise.all([getSettings({ silent: true }), getToolsList({ silent: true })])
-      .then(([s, tools]) => {
-        if (!active) return;
-        const loaded = mediaFormFromSettings(s);
-        setParallelBounds(loaded.bounds);
-        load(loaded.values);
-        setToolRegistered(tools.some((t) => t.id === SDAPI_TOOL_ID));
-        setCodexToolRegistered(tools.some((t) => t.id === CODEX_TOOL_ID));
-        setGrokToolRegistered(tools.some((t) => t.id === GROK_TOOL_ID));
-        setAgyToolRegistered(tools.some((t) => t.id === AGY_TOOL_ID));
-      })
-      .catch(() => { if (active) setLoadError(true); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [load, loadAttempt]);
-
   // Probe the provider whose tab is open (undefined → the saved default
   // backend). Every result is tagged with the tab that asked for it and only
   // rendered under that tab, so neither a tab switch nor a probe still in
@@ -451,34 +423,9 @@ export function ImageGenTab() {
   const statusReadiness = imageGenReadiness(status);
   const statusReady = statusReadiness === 'ready';
   const statusUnknown = statusReadiness === 'unknown';
-  // The Local tab's own verdict, for the model IT has pinned — independent of
-  // `status`, which follows whichever backend tab is active. Probed from the
-  // drawer's first render so the verdict is ready when the Local tab opens.
-  const localRuntime = useLocalImageRuntime(values.localModelId || LOCAL_IMAGEGEN_DEFAULT_MODEL);
-
-  const handleSave = async () => {
-    setSaving(true);
-    const next = normalizeMediaForm(values, parallelBounds);
-    try {
-      // One request per changed slice, in order, so the server's write queue
-      // merges each against the freshest persisted settings. A failure part
-      // way leaves `saved` untouched: the next save re-sends the same
-      // (idempotent) patches.
-      for (const [slicePath, partial] of diffSlicePatches(next, saved)) {
-        await patchSettingsSlice(slicePath, partial, { silent: true });
-      }
-      // Acknowledge this submission without replacing edits made while its
-      // requests were pending. Untouched fields still adopt normalization.
-      form.markSaved(next, values);
-      toast.success('Image gen settings saved');
-    } catch (err) {
-      toast.error(err.message || 'Failed to save settings');
-      setSaving(false);
-      return;
-    }
-
-    // Both tool entries are independent — sync them in parallel so a
-    // tailnet save doesn't pay two sequential HTTP round-trips.
+  // Registers or refreshes the CoS tool entries that mirror the saved image backends. The four entries
+  // are independent, so they sync in parallel; each reports its own failure and none blocks the save.
+  const syncImageTools = async (next) => {
     const { mode, pythonPath, codexEnabled, grokEnabled, agyEnabled } = next;
     const url = next.sdapiUrl || undefined;
     const sdEnabled = mode === IMAGE_GEN_MODE.EXTERNAL ? !!url
@@ -553,18 +500,61 @@ export function ImageGenTab() {
       }),
     ]);
 
-    setSaving(false);
   };
 
-  if (loading) return <BrailleSpinner text="Loading image gen settings" />;
-  if (loadError) return <LoadFailedState
-    title="Could not load image generation settings"
-    hint="Retry to load your saved configuration."
-    onRetry={() => setLoadAttempt(attempt => attempt + 1)}
-  />;
+  // The settings slices and the tools list load together; a failure of either is a load failure.
+  const { values, saved, isDirty, set, state, loadError, retry, save, saving, discard, guard } = useSettingsSlice({
+    initial: EMPTY_MEDIA_FORM,
+    load: async () => {
+      const [settings, tools] = await Promise.all([getSettings({ silent: true }), getToolsList({ silent: true })]);
+      return { loaded: mediaFormFromSettings(settings), tools };
+    },
+    read: ({ loaded }) => loaded.values,
+    onLoaded: ({ loaded, tools }) => {
+      setParallelBounds(loaded.bounds);
+      setToolRegistered(tools.some((t) => t.id === SDAPI_TOOL_ID));
+      setCodexToolRegistered(tools.some((t) => t.id === CODEX_TOOL_ID));
+      setGrokToolRegistered(tools.some((t) => t.id === GROK_TOOL_ID));
+      setAgyToolRegistered(tools.some((t) => t.id === AGY_TOOL_ID));
+    },
+    // One request per changed slice, in order, so the server's write queue merges each against the
+    // freshest persisted settings. A failure part way leaves `saved` untouched: the next save re-sends
+    // the same (idempotent) patches.
+    write: (current, savedValues) => {
+      const next = normalizeMediaForm(current, parallelBounds);
+      return { next, patches: diffSlicePatches(next, savedValues) };
+    },
+    send: async ({ next, patches }) => {
+      for (const [slicePath, partial] of patches) await patchSettingsSlice(slicePath, partial, { silent: true });
+      return next;
+    },
+    normalizeResult: (_normalized, next) => next,
+    successMessage: 'Image gen settings saved',
+    failureLabel: 'Failed to save settings',
+    guardUnsaved: true,
+  });
+  // The Local tab's own verdict, for the model IT has pinned — independent of
+  // `status`, which follows whichever backend tab is active. Probed from the
+  // drawer's first render so the verdict is ready when the Local tab opens.
+  const localRuntime = useLocalImageRuntime(values.localModelId || LOCAL_IMAGEGEN_DEFAULT_MODEL);
+
+  // The settings are persisted once the slices land; the tool registry sync follows on its own and
+  // reports each failure itself, so a slow registry never holds the form dirty.
+  const handleSave = () => save({ onSaved: (next) => { void syncImageTools(next); } });
+  const form = { values, saved, isDirty, set };
+
+  if (state === 'loading') return <BrailleSpinner text="Loading image gen settings" />;
+  if (state === 'load-failed') return <ListLoadError what="image generation settings" error={loadError} onRetry={retry} />;
 
   return (
     <div className="space-y-4">
+      <UnsavedChangesConfirm
+        guard={guard}
+        when={!saving}
+        question="Discard your unsaved image generation settings?"
+        label="Discard unsaved image generation settings"
+        onDiscard={() => { discard(); guard.proceed(); }}
+      />
       {/* Sub-navigation — groups this long settings surface into tabs so no
           single scroll is page-length. Internal to the component so it renders
           identically inside a plain Drawer or the Settings page. */}

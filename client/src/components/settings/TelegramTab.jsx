@@ -1,9 +1,11 @@
-import { useState, useEffect, useId, useCallback } from 'react';
+import { useState, useId } from 'react';
 import { Save, Eye, EyeOff, Trash2, Send } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import ListLoadError from '../ui/ListLoadError';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useSettingsSlice from '../../hooks/useSettingsSlice';
 import {
   getSettings,
   getTelegramStatus,
@@ -15,19 +17,29 @@ import {
 } from '../../services/apiSystem.js';
 import { failureMessage } from '../messages/failureMessage';
 
+// Settings plus the live status. A failed status read is not a failed load (the tab then shows the
+// not-connected state); a failed settings read is.
+const loadTelegram = async () => {
+  const [settings, status] = await Promise.all([
+    getSettings({ silent: true }),
+    getTelegramStatus({ silent: true }).catch(() => null),
+  ]);
+  return { settings, status };
+};
+
+// The bot token is write-only: it is never loaded, so the field starts empty and is cleared after a save.
+const readTelegram = ({ settings, status }) => ({
+  token: '',
+  chatId: status ? String(settings?.telegram?.chatId ?? '') : '',
+});
+
 export function TelegramTab() {
   const botTokenId = useId();
   const chatIdId = useId();
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(null);
   const [method, setMethod] = useState('manual');
   const [switching, setSwitching] = useState(false);
-  const [tgToken, setTgToken] = useState('');
-  const [tgChatId, setTgChatId] = useState('');
-  const [savedChatId, setSavedChatId] = useState('');
   const [tgShowToken, setTgShowToken] = useState(false);
   const [tgStatus, setTgStatus] = useState(null);
-  const [tgSaving, setTgSaving] = useState(false);
   const [tgTesting, setTgTesting] = useState(false);
   const [tgDisconnecting, setTgDisconnecting] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
@@ -36,37 +48,35 @@ export function TelegramTab() {
   const [availableForwardTypes, setAvailableForwardTypes] = useState(null);
 
   const testHintId = useId();
-  const isDirty = Boolean(tgToken) || tgChatId !== savedChatId;
-  const configBusy = tgTesting || tgSaving || tgDisconnecting || switching;
-  const forwardTypesDisabled = forwardTypesSaving || switching || tgDisconnecting || confirmDisconnect;
-
-  const loadSettings = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const [settings, status] = await Promise.all([
-      getSettings({ silent: true }),
-      getTelegramStatus({ silent: true }).catch(() => null)
-      ]);
+  const { values, saved, isDirty, set, state, loadError, retry, save, saving: tgSaving, discard, guard, markFieldsSaved } = useSettingsSlice({
+    read: readTelegram,
+    initial: { token: '', chatId: '' },
+    load: loadTelegram,
+    onLoaded: ({ settings, status }) => {
       setTgForwardTypes(status?.forwardTypes || settings?.telegram?.forwardTypes || []);
       if (status) {
         setTgStatus(status);
         setMethod(status.method || 'manual');
-        const chatId = String(settings?.telegram?.chatId ?? '');
-        setTgChatId(chatId);
-        setSavedChatId(chatId);
         setAvailableForwardTypes(Array.isArray(status.availableForwardTypes) ? status.availableForwardTypes : null);
       }
-    } catch (error) {
-      setLoadError(error);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadSettings();
-  }, [loadSettings]);
+    },
+    // The telegram endpoint, not the settings write, owns the token and chat ID.
+    send: ({ token, chatId }) => updateTelegramConfig({ token, chatId }, { silent: true }),
+    write: ({ token, chatId }) => {
+      if (!token && !tgStatus?.hasToken) throw new Error('Bot token is required');
+      return { token, chatId };
+    },
+    // The server retains the existing chat ID when the submitted field is blank.
+    normalize: (submitted) => ({ token: '', chatId: submitted.chatId || saved.chatId }),
+    successMessage: (_body, submitted) => ((submitted.chatId || saved.chatId)
+      ? 'Telegram connected — check your chat for a test message'
+      : 'Bot connected — now message your bot /start to get your Chat ID'),
+    failureLabel: 'Failed to configure Telegram',
+    guardUnsaved: true,
+  });
+  const { token: tgToken, chatId: tgChatId } = values;
+  const configBusy = tgTesting || tgSaving || tgDisconnecting || switching;
+  const forwardTypesDisabled = forwardTypesSaving || switching || tgDisconnecting || confirmDisconnect;
 
   const handleMethodChange = async (newMethod) => {
     setSwitching(true);
@@ -85,29 +95,7 @@ export function TelegramTab() {
     }
   };
 
-  const handleTelegramSave = async () => {
-    if (!tgToken && !tgStatus?.hasToken) {
-      toast.error('Bot token is required');
-      return;
-    }
-    setTgSaving(true);
-    try {
-      const status = await updateTelegramConfig({ token: tgToken, chatId: tgChatId }, { silent: true });
-      setTgStatus(status);
-      // The server retains the existing chat ID when the submitted field is blank.
-      const persistedChatId = tgChatId || savedChatId;
-      setSavedChatId(persistedChatId);
-      setTgChatId(current => current === tgChatId ? persistedChatId : current);
-      setTgToken(current => current === tgToken ? '' : current);
-      toast.success(persistedChatId
-        ? 'Telegram connected — check your chat for a test message'
-        : 'Bot connected — now message your bot /start to get your Chat ID');
-    } catch (err) {
-      toast.error(err.message || 'Failed to configure Telegram');
-    } finally {
-      setTgSaving(false);
-    }
-  };
+  const handleTelegramSave = () => save({ onSaved: setTgStatus });
 
   const handleTelegramTest = async () => {
     setTgTesting(true);
@@ -126,9 +114,10 @@ export function TelegramTab() {
     try {
       await deleteTelegramConfig({ silent: true });
       setTgStatus(null);
-      setTgToken('');
-      setTgChatId('');
-      setSavedChatId('');
+      // Nothing is stored any more: both the fields and the saved baseline go back to empty.
+      set('token', '');
+      set('chatId', '');
+      markFieldsSaved({ token: '', chatId: '' });
       setConfirmDisconnect(false);
       setTgForwardTypes([]);
       toast.success('Telegram disconnected');
@@ -157,16 +146,23 @@ export function TelegramTab() {
     }
   };
 
-  if (loading) {
+  if (state === 'loading') {
     return <BrailleSpinner text="Loading Telegram settings" />;
   }
 
-  if (loadError) {
-    return <ListLoadError what="Telegram settings" error={loadError} onRetry={loadSettings} retrying={loading} />;
+  if (state === 'load-failed') {
+    return <ListLoadError what="Telegram settings" error={loadError} onRetry={retry} />;
   }
 
   return (
     <div className="space-y-4">
+      <UnsavedChangesConfirm
+        guard={guard}
+        when={!tgSaving}
+        question="Discard your unsaved Telegram settings?"
+        label="Discard unsaved Telegram settings"
+        onDiscard={() => { discard(); guard.proceed(); }}
+      />
       {/* Method Selector */}
       <div className="bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-4">
         <p className="block text-sm text-gray-400">Integration Method</p>
@@ -231,7 +227,7 @@ export function TelegramTab() {
                   id={botTokenId}
                   type={tgShowToken ? 'text' : 'password'}
                   value={tgToken}
-                  onChange={e => setTgToken(e.target.value)}
+                  onChange={e => set('token', e.target.value)}
                   className="flex-1 min-w-0 bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent"
                   placeholder={tgStatus?.hasToken ? '••••••••••• (configured)' : 'Paste bot token from @BotFather'}
                 />
@@ -251,7 +247,7 @@ export function TelegramTab() {
                 id={chatIdId}
                 type="text"
                 value={tgChatId}
-                onChange={e => setTgChatId(e.target.value)}
+                onChange={e => set('chatId', e.target.value)}
                 className="w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent"
                 placeholder="Message your bot /start to get your chat ID"
               />

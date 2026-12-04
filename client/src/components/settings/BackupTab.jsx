@@ -1,6 +1,8 @@
 import { MIN_RETENTION_COUNT, MAX_RETENTION_COUNT, DEFAULT_RETENTION_COUNT } from '../../../../server/lib/backupConfig.js';
-import { useState, useEffect, useId, useRef, useCallback } from 'react';
-import useSettingsForm from '../../hooks/useSettingsForm';
+import { useState, useEffect, useId, useRef } from 'react';
+import useSettingsSlice from '../../hooks/useSettingsSlice';
+import ListLoadError from '../ui/ListLoadError';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import { AlertTriangle, CalendarClock, CheckCircle2, Database, Play, Save } from '../icons';
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
@@ -12,7 +14,6 @@ import BackupExclusionsSection from './BackupExclusionsSection';
 import BackupSnapshotsSection from './BackupSnapshotsSection';
 import {
   getSettings,
-  patchSettingsSlice,
   getBackupStatus,
   getBackupSnapshots,
   restoreDatabase,
@@ -24,7 +25,6 @@ import { describeCron } from '../../utils/cronHelpers';
 import CronSchedulePicker from '../CronSchedulePicker';
 import { isSafeExcludePattern } from '../../lib/backupExcludes';
 import { pluralize } from '../../lib/textUtils';
-import { failureMessage } from '../messages/failureMessage';
 
 // Set equality — rsync --exclude flags are order-independent, so reordering
 // is NOT a dirty state; only membership changes (added/removed entries) are.
@@ -76,23 +76,79 @@ const dbRestoreFailureMessage = (result) => {
   return details ? `${message} Details: ${details}` : message;
 };
 
+// Settings plus the status probe. The status read may fail on its own (the form still loads and the
+// status panel says so); a failed settings read fails the whole load.
+const loadBackup = async () => {
+  const [settingsResult, statusResult] = await Promise.allSettled([
+    getSettings({ silent: true }),
+    getBackupStatus({ silent: true }),
+  ]);
+  if (settingsResult.status === 'rejected') throw settingsResult.reason;
+  const statusLoadError = statusResult.status === 'rejected';
+  return { settings: settingsResult.value, status: statusLoadError ? null : statusResult.value, statusLoadError };
+};
+
+function readBackup({ settings }) {
+  const backup = settings?.backup || {};
+  // The GET projects the effective schedule, so these are always present. Anything else is an
+  // unresolved response and is treated as a load failure rather than being papered over with a locally
+  // invented default.
+  if (typeof backup.enabled !== 'boolean'
+    || typeof backup.cronExpression !== 'string'
+    || !backup.cronExpression.trim()) {
+    throw new Error('Settings response did not include a resolved backup schedule');
+  }
+  // retentionCount is resolved server-side too (null = unlimited), so an absent KEY (not merely a
+  // null/number value) means the same unresolved-response case as enabled/cronExpression above.
+  if (!('retentionCount' in backup)) {
+    throw new Error('Settings response did not include a resolved backup schedule');
+  }
+  return {
+    destPath: backup.destPath || '',
+    enabled: backup.enabled,
+    cronExpression: backup.cronExpression,
+    retentionCount: backup.retentionCount,
+    excludePaths: asExcludeArray(backup.excludePaths),
+    disabledDefaultExcludes: asArray(backup.disabledDefaultExcludes),
+  };
+}
+
+const writeBackup = (values) => values;
+
 export function BackupTab({ initialHistoryOpen = false }) {
   const destPathId = useId();
   const retentionId = useId();
   const exclusionsRef = useRef(null);
-  const [loading, setLoading] = useState(true);
-  // A settings response that never resolved is NOT 'the defaults' — the schedule
-  // fields stay null and the form is replaced by an error panel, so an unreachable
-  // API can't be saved back as invented values (#6632).
-  const [loadFailed, setLoadFailed] = useState(false);
   const [loadFailures, setLoadFailures] = useState({ status: false, exclusions: false });
   const patchLoadFailures = (patch) => setLoadFailures(prev => ({ ...prev, ...patch }));
-  const [saving, setSaving] = useState(false);
   // Schedule state is seeded ONLY from the API's resolved values. The server
   // owns how a sparse backup config resolves (server/lib/backupConfig.js); a
   // client-side fallback here would be a second, conflicting interpretation —
   // which is exactly what silently cancelled destination-only schedules (#6632).
-  const { values: form, saved, isDirty: dirty, set, load, markSaved } = useSettingsForm(INITIAL_FORM, { comparators: FORM_COMPARATORS });
+  // A settings response that never resolved is NOT 'the defaults' — the form is replaced by an error
+  // panel, so an unreachable API can't be saved back as invented values (#6632).
+  const { values: form, saved, isDirty: dirty, set, state, loadError, retry, save, saving, discard, guard } = useSettingsSlice({
+    read: readBackup,
+    write: writeBackup,
+    // The server's atomic slice PATCH: the backup slice is replaced as a whole, never merged with a stale read.
+    slicePath: 'backup',
+    load: loadBackup,
+    onLoaded: ({ settings, status, statusLoadError }) => {
+      const savedRetention = settings.backup.retentionCount;
+      patchLoadFailures({ status: statusLoadError, exclusions: statusLoadError });
+      setRetentionInputText(savedRetention === null ? '' : String(savedRetention));
+      setDefaultExcludes(asArray(status?.defaultExcludes));
+      setPgBackup(status?.pgBackup ?? null);
+      setBackupStatus(status?.status ?? 'never');
+      setRestoreWarning(status?.restoreWarning ?? null);
+      setRestoreRecovery(status?.restoreRecovery?.pending ? status.restoreRecovery : null);
+    },
+    initial: INITIAL_FORM,
+    comparators: FORM_COMPARATORS,
+    successMessage: 'Settings saved',
+    failureLabel: 'Failed to save settings',
+    guardUnsaved: true,
+  });
   const { destPath, enabled, cronExpression, retentionCount, excludePaths, disabledDefaultExcludes } = form;
   const savedDestPath = saved.destPath;
   const savedEnabled = saved.enabled;
@@ -151,62 +207,6 @@ export function BackupTab({ initialHistoryOpen = false }) {
   const [deletingIds, setDeletingIds] = useState(new Set());
   const pendingDeletes = useRef(new Set());
 
-  const loadInitialSettings = useCallback(() => {
-    setLoading(true);
-    setLoadFailed(false);
-    Promise.allSettled([
-      getSettings({ silent: true }),
-      getBackupStatus({ silent: true }),
-    ])
-      .then(([settingsResult, statusResult]) => {
-        if (settingsResult.status === 'rejected') throw settingsResult.reason;
-        const statusLoadError = statusResult.status === 'rejected';
-        const settings = settingsResult.value;
-        const status = statusLoadError ? null : statusResult.value;
-        const backup = settings?.backup || {};
-        const savedDest = backup.destPath || '';
-        const savedExcludes = asExcludeArray(backup.excludePaths);
-        const savedDisabled = asArray(backup.disabledDefaultExcludes);
-        patchLoadFailures({ status: statusLoadError, exclusions: statusLoadError });
-        // The GET projects the effective schedule, so these are always present.
-        // Anything else is an unresolved response and is treated as a load failure
-        // rather than being papered over with a locally invented default.
-        if (typeof backup.enabled !== 'boolean'
-          || typeof backup.cronExpression !== 'string'
-          || !backup.cronExpression.trim()) {
-          throw new Error('Settings response did not include a resolved backup schedule');
-        }
-        // retentionCount is resolved server-side too (null = unlimited), so
-        // an absent KEY (not merely a null/number value) means the same
-        // unresolved-response case as enabled/cronExpression above.
-        if (!('retentionCount' in backup)) {
-          throw new Error('Settings response did not include a resolved backup schedule');
-        }
-        const savedRetention = backup.retentionCount;
-        load({
-          destPath: savedDest,
-          enabled: backup.enabled,
-          cronExpression: backup.cronExpression,
-          retentionCount: savedRetention,
-          excludePaths: savedExcludes,
-          disabledDefaultExcludes: savedDisabled,
-        });
-        setRetentionInputText(savedRetention === null ? '' : String(savedRetention));
-        setDefaultExcludes(asArray(status?.defaultExcludes));
-        setPgBackup(status?.pgBackup ?? null);
-        setBackupStatus(status?.status ?? 'never');
-        setRestoreWarning(status?.restoreWarning ?? null);
-        setRestoreRecovery(status?.restoreRecovery?.pending ? status.restoreRecovery : null);
-      })
-      .catch((err) => {
-        setLoadFailed(true);
-        toast.error(failureMessage('Could not load backup settings', err, 'Retry the request.'));
-      })
-      .finally(() => setLoading(false));
-  }, [load]);
-
-  useEffect(() => { loadInitialSettings(); }, [loadInitialSettings]);
-
   const refreshSnapshots = async () => {
     const generation = ++snapshotGenerationRef.current;
     snapshotLoadingRef.current = true;
@@ -248,19 +248,10 @@ export function BackupTab({ initialHistoryOpen = false }) {
       closeRestore();
       setDeleteTarget(null);
     }
-    setSaving(true);
     try {
-      const submitted = { destPath, enabled, cronExpression, retentionCount, excludePaths, disabledDefaultExcludes };
-      await patchSettingsSlice('backup', submitted, { silent: true });
-      // Acknowledge only the submitted snapshot; edits made while the request
-      // was pending stay dirty.
-      markSaved(submitted, submitted);
-      toast.success('Settings saved');
-    } catch (err) {
-      toast.error(err.message || 'Failed to save settings');
+      await save();
     } finally {
       savingRef.current = false;
-      setSaving(false);
       setSnapshotRevision(revision => revision + 1);
     }
   };
@@ -292,17 +283,12 @@ export function BackupTab({ initialHistoryOpen = false }) {
     ]);
   });
 
-  if (loading) {
+  if (state === 'loading') {
     return <BrailleSpinner text="Loading backup settings" />;
   }
 
-  if (loadFailed) {
-    return (
-      <div className="text-sm text-port-error">
-        <p>Failed to load backup settings. The form stays hidden so an unresolved response can&apos;t be saved over your schedule.</p>
-        <button type="button" className="mt-3 px-3 py-2 border border-port-border rounded-lg hover:bg-port-border" onClick={loadInitialSettings}>Retry</button>
-      </div>
-    );
+  if (state === 'load-failed') {
+    return <ListLoadError what="backup settings" error={loadError} onRetry={retry} />;
   }
 
   const canRun = !!savedDestPath && !running && !saving && !dirty;
@@ -456,6 +442,17 @@ export function BackupTab({ initialHistoryOpen = false }) {
       className="@container bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-5"
     >
       <h2 id="backup-settings-heading" className="sr-only">Backup operations and configuration</h2>
+      <UnsavedChangesConfirm
+        guard={guard}
+        when={!saving}
+        question="Discard your unsaved backup settings?"
+        label="Discard unsaved backup settings"
+        onDiscard={() => {
+          discard();
+          setRetentionInputText(saved.retentionCount === null ? '' : String(saved.retentionCount));
+          guard.proceed();
+        }}
+      />
       <div className="space-y-2 text-sm text-gray-400">
         <p>Time Machine is an external Mac-wide backup. PortOS rehearsal verifies local PortOS snapshots only. You can leave scheduled PortOS backups off if you&apos;ve verified that your backups can restore both the PortOS data folder and PostgreSQL. Use PortOS snapshots if you want an app-only restore or a portable PostgreSQL dump.</p>
         <p>PortOS snapshots cover app data and, when successful, a PostgreSQL dump, not your whole installation or Mac. Defaults exclude some large data, such as Blender film render frames and training checkpoints. Some exclusions are optional and others always apply, so even disabling every optional exclusion does not make a complete backup.</p>

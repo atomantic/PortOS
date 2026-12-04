@@ -273,12 +273,12 @@ describe('SyncTab saved selectors read', () => {
     api.getMessageSelectors.mockRejectedValueOnce(new Error('Synthetic selectors failure'));
     renderTab();
 
-    expect(await screen.findByText(/Failed to load saved selectors/)).toBeTruthy();
+    expect(await screen.findByText(/Could not load saved selectors/)).toBeTruthy();
     for (const edit of screen.getAllByRole('button', { name: 'Edit selectors' })) expect(edit).toBeDisabled();
 
     api.getMessageSelectors.mockResolvedValueOnce({ outlook: { inbox: '.saved-inbox' } });
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.queryByText(/Failed to load saved selectors/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/Could not load saved selectors/)).toBeNull());
     for (const edit of screen.getAllByRole('button', { name: 'Edit selectors' })) expect(edit).not.toBeDisabled();
     expect(api.getMessageSelectors).toHaveBeenLastCalledWith({ silent: true });
   });
@@ -298,7 +298,7 @@ describe('SyncTab selector save followed by a failed refresh', () => {
 
     expect(await screen.findByText('.new-inbox')).toBeTruthy();
     await waitFor(() => expect(api.getMessageSelectors).toHaveBeenCalledTimes(2));
-    expect(screen.queryByText(/Failed to load saved selectors/)).toBeNull();
+    expect(screen.queryByText(/Could not load saved selectors/)).toBeNull();
     for (const edit of screen.getAllByRole('button', { name: 'Edit selectors' })) expect(edit).not.toBeDisabled();
   });
 });

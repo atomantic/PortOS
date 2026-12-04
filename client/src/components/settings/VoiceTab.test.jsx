@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
 import VoiceTab from './VoiceTab';
 import { getProviders } from '../../services/apiProviders';
 import { nanoAvailability } from '../../services/browserLlm';
@@ -692,6 +692,83 @@ describe('VoiceTab fast-path and footer refresh', () => {
     fireEvent.click(sfx);
     expect(sfx).toBeChecked();
     expect(localStorage.getItem('portos.voice.sfx')).toBe('1');
+  });
+
+  it('keeps the form dirty and reports the error when a save fails', async () => {
+    voiceApi.updateVoiceConfig.mockRejectedValueOnce(new Error('disk full'));
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    const hotkey = await screen.findByLabelText(/Hotkey/i);
+    fireEvent.change(hotkey, { target: { value: 'F9' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save voice settings: disk full Check the connection and try again.'));
+    expect(screen.getByLabelText(/Hotkey/i)).toHaveValue('F9');
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('asks before navigating away with an unsaved edit and discards on confirm', async () => {
+    const router = createMemoryRouter([
+      { path: '/settings/voice', element: <VoiceTab /> },
+      { path: '/elsewhere', element: <div>Elsewhere</div> },
+    ], { initialEntries: ['/settings/voice'] });
+    render(<RouterProvider router={router} />);
+    fireEvent.change(await screen.findByLabelText(/Hotkey/i), { target: { value: 'F9' } });
+    await act(async () => { await router.navigate('/elsewhere'); });
+    expect(screen.getByText('Discard your unsaved voice settings?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await screen.findByText('Elsewhere');
+  });
+
+  it('asks before navigating away with an edit made only in guided setup', async () => {
+    const router = createMemoryRouter([
+      { path: '/settings/voice', element: <VoiceTab startGuided /> },
+      { path: '/elsewhere', element: <div>Elsewhere</div> },
+    ], { initialEntries: ['/settings/voice'] });
+    render(<RouterProvider router={router} />);
+    const guide = await screen.findByRole('region', { name: 'Guided Voice setup' });
+    fireEvent.click(within(guide).getByRole('checkbox', { name: 'Enable realtime speech-to-speech calls' }));
+    await act(async () => { await router.navigate('/elsewhere'); });
+    expect(screen.getByText('Discard your unsaved voice settings?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await screen.findByText('Elsewhere');
+  });
+
+  it('keeps an unsaved advanced edit in the same section when guided setup saves a different field', async () => {
+    getProviders.mockResolvedValue({ providers: [{ id: 'lmstudio', name: 'LM Studio', type: 'api', models: ['test-brain'] }] });
+    voiceApi.updateVoiceConfig.mockImplementationOnce(async (next) => ({
+      config: { ...structuredClone(config), ...next, llm: { ...config.llm, ...next.llm } }, reconciliation: { skipped: true },
+    }));
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    fireEvent.change(await screen.findByLabelText('System prompt'), { target: { value: 'unsaved prompt' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Open guided setup' }));
+    const guide = await screen.findByRole('region', { name: 'Guided Voice setup' });
+    await within(guide).findByRole('option', { name: 'test-brain' });
+    fireEvent.change(within(guide).getByLabelText('LLM model'), { target: { value: 'test-brain' } });
+    await act(async () => fireEvent.click(within(guide).getByRole('button', { name: 'Enable Voice' })));
+    expect(voiceApi.updateVoiceConfig).toHaveBeenCalledWith({ enabled: true, llm: { model: 'test-brain' } }, { silent: true, setup: true });
+    fireEvent.click(within(guide).getByRole('button', { name: 'Advanced settings' }));
+    expect(await screen.findByLabelText('System prompt')).toHaveValue('unsaved prompt');
+    voiceApi.updateVoiceConfig.mockClear();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Save/ })));
+    expect(voiceApi.updateVoiceConfig.mock.calls[0][0].llm.systemPrompt).toBe('unsaved prompt');
+  });
+
+  it('adopts another session\'s change to an untouched section when guided setup saves', async () => {
+    getProviders.mockResolvedValue({ providers: [{ id: 'lmstudio', name: 'LM Studio', type: 'api', models: ['test-brain'] }] });
+    voiceApi.updateVoiceConfig.mockImplementationOnce(async (next) => ({
+      config: { ...structuredClone(config), hotkey: 'F8', ...next, llm: { ...config.llm, ...next.llm } }, reconciliation: { skipped: true },
+    }));
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    await screen.findByLabelText('System prompt');
+    fireEvent.click(screen.getByRole('button', { name: 'Open guided setup' }));
+    const guide = await screen.findByRole('region', { name: 'Guided Voice setup' });
+    await within(guide).findByRole('option', { name: 'test-brain' });
+    fireEvent.change(within(guide).getByLabelText('LLM model'), { target: { value: 'test-brain' } });
+    await act(async () => fireEvent.click(within(guide).getByRole('button', { name: 'Enable Voice' })));
+    fireEvent.click(within(guide).getByRole('button', { name: 'Advanced settings' }));
+    await screen.findByLabelText('System prompt');
+    voiceApi.updateVoiceConfig.mockClear();
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Save/ })));
+    expect(voiceApi.updateVoiceConfig.mock.calls[0][0].hotkey).toBe('F8');
   });
 
 });

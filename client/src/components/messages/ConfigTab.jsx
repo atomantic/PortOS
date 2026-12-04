@@ -14,7 +14,6 @@ import {
 import ProviderModelSelector from '../ProviderModelSelector';
 import useProviderModels from '../../hooks/useProviderModels';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
-import SettingsLoadError from '../ui/SettingsLoadError';
 import ListLoadError from '../ui/ListLoadError';
 import { FormField } from '../ui/FormField';
 import { failureMessage } from './failureMessage';
@@ -518,9 +517,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
         </p>
         <div className="space-y-3">
           {configLoadError && (
-            <SettingsLoadError onRetry={loadConfig}>
-              Failed to load saved message settings. The provider, tone and template shown are not your saved configuration, so saving is disabled.
-            </SettingsLoadError>
+            <ListLoadError what="saved message settings (the values shown are not your saved configuration, so saving is disabled)" onRetry={loadConfig} />
           )}
           {renderProviderSection(
             'Triage',
