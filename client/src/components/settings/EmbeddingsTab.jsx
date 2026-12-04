@@ -4,8 +4,8 @@ import { RefreshCw, AlertTriangle, Check, Database, X } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
-import LoadFailedState from '../ui/LoadFailedState';
-import { getSettings, updateSettings } from '../../services/apiSystem';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useSettingsSlice from '../../hooks/useSettingsSlice';
 import { getLocalLlmStatus } from '../../services/apiLocalLlm';
 import { getCatalogStats, backfillCatalogEmbeddings } from '../../services/apiCatalog';
 import EmbeddingSourceNotice from './EmbeddingSourceNotice';
@@ -34,21 +34,34 @@ const BACKFILL_BATCH = 50;
 
 const EMBEDDING_HINT_RE = /embed|bge|nomic|mxbai|gte|e5|arctic/i;
 
+const INITIAL_FORM = { provider: 'none', model: '', neverSaved: true };
+// settings.embeddings never saved: memory still runs on the legacy CoS config, which the notice names,
+// until the first save here. That flag is not an edit, so it never counts as a change.
+const FORM_COMPARATORS = { neverSaved: () => true };
+const readForm = (settings) => {
+  const cfg = settings.embeddings || {};
+  return { provider: cfg.provider || 'none', model: cfg.model || '', neverSaved: !cfg.provider };
+};
+const writeForm = ({ provider, model }) => ({ embeddings: { provider, model: model.trim() || null } });
+const normalizeForm = (values) => ({ ...values, model: values.model.trim(), neverSaved: false });
+
 export default function EmbeddingsTab() {
-  const [provider, setProvider] = useState('none');
-  const [model, setModel] = useState('');
-  const [saved, setSaved] = useState({ provider: 'none', model: '' });
-  // settings.embeddings never saved: memory still runs on the legacy CoS
-  // config, which the notice names, until the first save here.
-  const [unsaved, setUnsaved] = useState(false);
+  const { values, saved, isDirty: dirty, set, state, loadError, retry, save, saving, discard, guard } = useSettingsSlice({
+    read: readForm,
+    write: writeForm,
+    normalize: normalizeForm,
+    initial: INITIAL_FORM,
+    comparators: FORM_COMPARATORS,
+    successMessage: 'Embeddings settings saved',
+    failureLabel: 'Save failed',
+    guardUnsaved: true,
+  });
+  const { provider, model, neverSaved: unsaved } = values;
   const [models, setModels] = useState({ ollama: [], lmstudio: [] });
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [modelsLoading, setModelsLoading] = useState(false);
   // Failed reads stay distinct from "disabled" settings and "no installed
   // models": the settings failure blocks the form (no Save over unseen values),
   // the model failure keeps the last list beside a retryable error.
-  const [settingsFailed, setSettingsFailed] = useState(false);
   const [modelsError, setModelsError] = useState(null);
   // A reachable status endpoint still reports a backend whose model list failed
   // as `modelsError` beside an empty `models` array.
@@ -89,23 +102,6 @@ export default function EmbeddingsTab() {
     setModelsLoading(false);
   };
 
-  const loadSettings = async () => {
-    setLoading(true);
-    const settings = await getSettings({ silent: true }).catch(() => null);
-    setLoading(false);
-    if (!settings) {
-      setSettingsFailed(true);
-      return;
-    }
-    setSettingsFailed(false);
-    const cfg = settings.embeddings || {};
-    setUnsaved(!cfg.provider);
-    setProvider(cfg.provider || 'none');
-    setModel(cfg.model || '');
-    setSaved({ provider: cfg.provider || 'none', model: cfg.model || '' });
-    refreshModels();
-  };
-
   const refreshStats = async () => {
     const next = await getCatalogStats({ silent: true }).catch(() => null);
     if (mountedRef.current) setStats(next);
@@ -113,13 +109,16 @@ export default function EmbeddingsTab() {
 
   useEffect(() => {
     mountedRef.current = true;
-    loadSettings();
     refreshStats();
     return () => {
       mountedRef.current = false;
       cancelRef.current = true;
     };
   }, []);
+
+  // The installed-model list is only useful once the saved provider is known.
+  const ready = state === 'ready';
+  useEffect(() => { if (ready) refreshModels(); }, [ready]);
 
   const candidateModels = useMemo(() => {
     if (provider === 'none') return [];
@@ -138,21 +137,7 @@ export default function EmbeddingsTab() {
   const modelsLoadError = modelsError
     || (backendListErrors[provider] ? new Error(String(backendListErrors[provider])) : null);
 
-  const dirty = provider !== saved.provider || (model || '') !== (saved.model || '');
-
-  const handleSave = async () => {
-    if (!dirty || saving) return;
-    setSaving(true);
-    await updateSettings({
-      embeddings: { provider, model: model.trim() || null },
-    }, { silent: true }).then(() => {
-      setSaved({ provider, model: model.trim() || '' });
-      setUnsaved(false);
-      toast.success('Embeddings settings saved');
-    }).catch((err) => {
-      toast.error(`Save failed: ${err?.message || 'unknown error'}`);
-    }).finally(() => setSaving(false));
-  };
+  const handleSave = () => { if (dirty) save(); };
 
   const runBackfill = async (includeStale) => {
     if (backfill) return;
@@ -181,13 +166,14 @@ export default function EmbeddingsTab() {
     refreshStats();
   };
 
-  if (loading) return <BrailleSpinner text="Loading embeddings settings" />;
-  if (settingsFailed) {
+  if (state === 'loading') return <BrailleSpinner text="Loading embeddings settings" />;
+  if (state === 'load-failed') {
     return (
-      <LoadFailedState
-        title="Could not load embeddings settings"
-        hint="The saved provider and model are unknown, so they can't be edited until they load."
-        onRetry={loadSettings}
+      <ListLoadError
+        what="embeddings settings"
+        error={loadError}
+        onRetry={retry}
+        className="max-w-xl"
       />
     );
   }
@@ -202,6 +188,13 @@ export default function EmbeddingsTab() {
         Reprocess for memory, the catalog backfill for ingredients).
       </p>
       {unsaved && <EmbeddingSourceNotice inPlace />}
+      <UnsavedChangesConfirm
+        guard={guard}
+        when={!saving}
+        question="Discard your unsaved embeddings settings?"
+        label="Discard unsaved embeddings settings"
+        onDiscard={() => { discard(); guard.proceed(); }}
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
       {/* Provider picker */}
@@ -214,9 +207,9 @@ export default function EmbeddingsTab() {
           value={provider}
           onChange={(e) => {
             const next = e.target.value;
-            setProvider(next);
+            set('provider', next);
             // Clear model when provider changes so we don't carry a foreign-provider name.
-            if (next !== saved.provider) setModel('');
+            if (next !== saved.provider) set('model', '');
           }}
           className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-white"
         >
@@ -250,7 +243,7 @@ export default function EmbeddingsTab() {
             id="embeddings-model"
             list="embeddings-model-options"
             value={model}
-            onChange={(e) => setModel(e.target.value)}
+            onChange={(e) => set('model', e.target.value)}
             placeholder="nomic-embed-text"
             className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-white"
           />
@@ -348,7 +341,7 @@ export default function EmbeddingsTab() {
             </>
           )}
         </button>
-        {!dirty && !loading && (
+        {!dirty && (
           <span className="text-xs text-gray-500">
             Saved: {saved.provider === 'none' ? 'Disabled' : `${saved.provider}${saved.model ? ` · ${saved.model}` : ''}`}
           </span>
