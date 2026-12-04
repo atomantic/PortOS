@@ -308,6 +308,51 @@ describe('CI test impact planner', () => {
     expect(plan.suiteReasons.db).toMatch(/skipped/i);
   });
 
+  it('scopes an App.jsx diff adding a single-line lazyWithReload page import and Route', () => {
+    const newPageDiff = [
+      'diff --git a/client/src/App.jsx b/client/src/App.jsx',
+      '--- a/client/src/App.jsx',
+      '+++ b/client/src/App.jsx',
+      '@@ -100,0 +101 @@',
+      "+const NewPage = lazyWithReload(() => import('./pages/NewPage'));",
+      '@@ -250,0 +252 @@',
+      '+        <Route path="new-page" element={<NewPage />} />',
+    ].join('\n');
+
+    expect(isRouteOnlyAppDiff(newPageDiff)).toBe(true);
+    expect(isRouteOnlyAppDiff("+const SubPage = lazyWithReload(() => import(\"./pages/nested/SubPage.jsx\"));")).toBe(true);
+    const plan = buildCiTestPlan(['client/src/App.jsx'], {
+      trackedFiles: TRACKED,
+      appRouteOnly: isRouteOnlyAppDiff(newPageDiff),
+    });
+
+    expect(plan).toMatchObject({
+      full: false,
+      server: { mode: 'files' },
+      client: { mode: 'related', sources: ['client/src/App.jsx'] },
+      db: false,
+      build: true,
+      smoke: false,
+      windows: false,
+    });
+  });
+
+  it('rejects non-page imports, eager imports, hooks, providers, and multiline edits in isRouteOnlyAppDiff', () => {
+    const unsafeLines = [
+      "+const Widget = lazyWithReload(() => import('./components/Widget'));",
+      "+const Escape = lazyWithReload(() => import('./pages/../components/Widget'));",
+      "+import EagerPage from './pages/EagerPage';",
+      '+useEffect(() => {}, []);',
+      '+<NewProvider>',
+      '+// const Commented = lazyWithReload(() => import(\'./pages/Commented\'));',
+      '+const Multiline = lazyWithReload(() => {',
+      "+const Trailing = lazyWithReload(() => import('./pages/Ok')); extra();",
+    ];
+    for (const line of unsafeLines) {
+      expect(isRouteOnlyAppDiff(line), line).toBe(false);
+    }
+  });
+
   it('fails closed to the full matrix for any non-route App.jsx diff', () => {
     const providerDiff = [
       'diff --git a/client/src/App.jsx b/client/src/App.jsx',

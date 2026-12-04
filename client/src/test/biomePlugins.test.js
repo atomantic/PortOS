@@ -1,18 +1,26 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, it } from 'vitest';
 
 const CLIENT_ROOT = resolve(import.meta.dirname, '../..');
+const BIOME_CONFIG_FILES = [
+  'biome.jsonc',
+  'lint-no-global-shadow.grit',
+  'lint-no-random-uuid.grit',
+  'lint-no-raw-web-storage.grit',
+  'lint-no-view-interval.grit',
+  'lint-react-legacy-apis.grit',
+  'lint-use-shared-number-formatters.grit',
+  'lint-use-shared-progress-bar.grit',
+];
 
 it('lints browser bindings, timers, formats, hand-drawn meters, and bare click targets', () => {
   const root = mkdtempSync(join(tmpdir(), 'portos-biome-plugins-'));
   try {
-    for (const name of readdirSync(CLIENT_ROOT)) {
-      if (name === 'biome.jsonc' || name.endsWith('.grit')) {
-        copyFileSync(join(CLIENT_ROOT, name), join(root, name));
-      }
+    for (const name of BIOME_CONFIG_FILES) {
+      copyFileSync(join(CLIENT_ROOT, name), join(root, name));
     }
 
     const violations = [
