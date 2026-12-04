@@ -26,7 +26,7 @@ const RENDER_SIZE = Object.freeze({ width: 1024, height: 1024 });
 const deps = {
   getSettings: async () => (await import('../settings.js')).getSettings(),
   enqueue: async (job) => (await import('../mediaJobQueue/index.js')).enqueueJob(job),
-  getJob: async (jobId) => (await import('../mediaJobQueue/index.js')).getJob(jobId),
+  isJobLive: async (jobId) => (await import('../mediaJobQueue/index.js')).isMediaJobLive(jobId),
   imageParams: (settings, route, common) => queueableImageParams(settings, route, common, {
     what: 'board notes', code: 'MOOD_BOARD_RENDER_UNAVAILABLE',
   }),
@@ -64,8 +64,6 @@ function announce(boardId, itemId, status, error = null) {
   deps.emit({ boardId, itemId, status, ...(error ? { error } : {}) });
 }
 
-const isLiveStatus = (job) => job?.status === 'queued' || job?.status === 'running';
-
 /**
  * Queue a render for one text note. Resolves to `{ item, jobId }` with the
  * note's queued render state. Throws NOT_FOUND / MOOD_BOARD_ITEM_NOT_TEXT /
@@ -81,7 +79,7 @@ export async function renderBoardItem(boardId, itemId, route = {}) {
   const previous = board.items?.find((it) => it?.id === itemId)?.render;
   route = { ...previous?.options, ...route };
   const priorJobId = previous?.jobId;
-  const priorLive = priorJobId ? isLiveStatus(await deps.getJob(priorJobId)) : false;
+  const priorLive = priorJobId ? await deps.isJobLive(priorJobId) : false;
   // A job id this request never saw (a concurrent render settled it after the
   // read above) counts as live, so the lock can't let a duplicate through.
   const claimed = await store.claimBoardItemRender(boardId, itemId, {

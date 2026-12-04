@@ -90,7 +90,7 @@ describe('release cover art', () => {
     }
   });
 
-  it('heals an interrupted cover render on project read and preserves a live one', async () => {
+  it('clears a cover render whose job the queue no longer knows on project read and preserves a held one', async () => {
     const { id } = await projectWithThumbnail();
     const { presentProjectForRead } = await import('./projectPresentation.js');
     const pending = { requestId: 'req-cover', jobId: 'job-cover', mode: 'codex', requestedAt: '2020-01-01T00:00:00.000Z' };
@@ -104,8 +104,8 @@ describe('release cover art', () => {
     expect(await read()).toMatchObject(coverArt);
     expect((await projects.getProject(id)).publishKit.coverArt).toMatchObject(coverArt);
 
-    jobStatus.mockResolvedValue('failed');
-    const healed = { pending: null, lastError: 'interrupted by restart' };
+    jobStatus.mockResolvedValue(null);
+    const healed = { pending: null, lastError: 'The render job no longer exists' };
     expect(await read()).toMatchObject(healed);
     expect((await projects.getProject(id)).publishKit.coverArt).toMatchObject(healed);
   });

@@ -34,7 +34,7 @@ import {
   claimItemRender,
   settleItemRender,
   applyRenderedItem,
-  projectInterruptedNoteRenders,
+  projectMissingNoteRenders,
   mergeBoardRecord,
   applyPinterestLink,
   healPinterestFeedRecord,
@@ -299,11 +299,11 @@ export async function updateBoardItem(id, itemId, patch) {
 // Re-check liveness under the row lock. A pre-lock snapshot can mark a render
 // that was claimed while this read was in flight. Returns null when the board
 // was deleted between the read and the lock.
-export async function healInterruptedNoteRenders(id, { isLive = () => false, now } = {}) {
+export async function healMissingNoteRenders(id, { isKnown = () => false, now } = {}) {
   try {
     let changed = false;
     const locked = await withLockedBoard(id, (board) => {
-      const projected = projectInterruptedNoteRenders(board, { isLive, ...(now ? { now } : {}) });
+      const projected = projectMissingNoteRenders(board, { isKnown, ...(now ? { now } : {}) });
       changed = projected.changed;
       return { board: projected.board, skipPersist: !projected.changed };
     });

@@ -459,7 +459,7 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
       expect((await page()).body.items).toEqual([cards[0]]);
       expect((await page()).body.items).toEqual([cards[0]]);
       expect(jobStatus.mock.calls).toEqual([['thumb-job'], ['cover-job'], ['thumb-job'], ['cover-job']]);
-      jobStatus.mockResolvedValue('failed');
+      jobStatus.mockResolvedValue(null);
       const healed = await page();
       expect(healed.status).toBe(200);
       expect(healed.body.items).toEqual([cards[0]]);
@@ -469,7 +469,7 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
     }
     const stored = await db.getProject(completed.id);
     for (const artwork of ['youtubeThumbnail', 'coverArt']) {
-      expect(stored.publishKit[artwork]).toMatchObject({ pending: null, lastError: 'interrupted by restart' });
+      expect(stored.publishKit[artwork]).toMatchObject({ pending: null, lastError: 'The render job no longer exists' });
     }
     expect(stored.productionReview).toEqual(review);
     expect(stored.castAndSets).toEqual(completed.castAndSets);

@@ -292,11 +292,27 @@ async function acknowledgeWrittenTransitions(transitions) {
 let completionRecovery = null;
 let completionRecoveryDeferred = false;
 
+// Jobs the restore archived as `interrupted by restart`, held until hooks are
+// armed. `failed` never fires for them (every direct `failed` listener, Creative
+// Director's included, assumes they stay out of it), so they go out once on the
+// separate `restartFailed` event that only an opted-in
+// createMediaJobImageHook({ deliverRestartFailures: true }) subscribes to.
+const stagedRestartFailures = [];
+
+function deliverRestartFailures() {
+  for (const job of stagedRestartFailures.splice(0)) {
+    // Outside the request lifecycle: one listener's throw must not strand the rest.
+    try { mediaJobEvents.emit('restartFailed', { ...job, restartFailure: true }); }
+    catch (err) { console.log(`⚠️ media-job restart failure delivery for ${job.id?.slice(0, 8)} threw: ${err?.message || err}`); }
+  }
+}
+
 // Boot restores the queue before wiring domain hooks. Open recovery only after
 // those listeners exist; keeping the receipt private also protects completions
 // from a newly dispatched job during that startup window.
 export function resumeMediaJobCompletions() {
   completionRecoveryDeferred = false;
+  deliverRestartFailures();
   if ([...pendingTransitions.keys()].some(job => job.durabilityPending?.status === 'completed')) {
     recoverCompletionsUnderAdmission();
   }
@@ -456,10 +472,11 @@ async function restoreInterruptedRunningJob(j) {
     const { cleanupInterruptedSharingCopy } = await loadMediaRuntimeModule('sharingCopy');
     await cleanupInterruptedSharingCopy(j.id).catch(err => console.error(`❌ Interrupted sharing copy cleanup failed: ${err.message}`));
   }
-  archive.push({ ...j, status: 'failed', error: 'interrupted by restart', completedAt: new Date().toISOString() });
+  const failed = { ...j, status: 'failed', error: 'interrupted by restart', completedAt: new Date().toISOString() };
+  archive.push(failed);
   // The failed job never reaches the worker's cleanup, so its staged uploads would leak.
   void releaseStagedUploads(j.params);
-  return { failedId: j.id };
+  return { failedId: j.id, restartFailed: failed };
 }
 
 // Read the snapshot and rebuild the queue and archive from it, latching
@@ -519,8 +536,9 @@ export async function restoreQueueSnapshot() {
       skippedJobs++;
       continue;
     }
-    const { failedId, canceled } = await restorePersistedJob(persisted);
+    const { failedId, canceled, restartFailed } = await restorePersistedJob(persisted);
     if (failedId) restartedFailedIds.push(failedId);
+    if (restartFailed) stagedRestartFailures.push(restartFailed);
     if (canceled) restartedCanceled.push(canceled);
   }
   if (skippedJobs) console.log(`🧹 mediaJobQueue skipped ${skippedJobs} invalid persisted job(s) on boot`);
@@ -646,6 +664,7 @@ export const settlePersistChain = () => persistChain.catch(() => {});
 export function resetPersistenceForTests() {
   prepareHooks = null;
   pendingTransitions.clear();
+  stagedRestartFailures.length = 0;
   // A leftover rejection from a previous test's ENOENT writes must not poison
   // later persist() calls.
   persistChain = Promise.resolve();

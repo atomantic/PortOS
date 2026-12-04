@@ -122,33 +122,30 @@ const loadCards = async (client, deckId) => {
   return rows.map(projectCard);
 };
 
-const INTERRUPTED_RENDER_ERROR = 'interrupted by restart';
+const MISSING_RENDER_JOB_ERROR = 'Render job no longer exists — retry to render again';
 
-// Same read-time projection as a mood-board note: a queued card whose job is
-// gone fails. A missing job id is not a live claim (deck stamps always carry
-// one). The wire strips `render`, so this must not move either clock.
-function projectInterruptedCardRenders(cards, isLive = () => false) {
+// A restart-failed job reaches `markCardRenderTerminal` through the render hook.
+// What remains here is a reference the queue no longer knows (pruned from the
+// archive, or never stamped with a job id): fail it so the card isn't stuck
+// queued. The wire strips `render`, so this must not move either clock.
+function projectMissingCardRenders(cards, isKnown = () => false) {
   const updates = [];
   let changed = false;
   const next = (Array.isArray(cards) ? cards : []).map((card) => {
     const render = card?.render;
     if (!render || render.status !== 'queued') return card;
-    if (render.jobId && isLive(render.jobId)) return card;
+    if (render.jobId && isKnown(render.jobId)) return card;
     changed = true;
     updates.push({ id: card.id, jobId: render.jobId || '' });
-    return { ...card, render: { ...render, status: 'failed', error: INTERRUPTED_RENDER_ERROR } };
+    return { ...card, render: { ...render, status: 'failed', error: MISSING_RENDER_JOB_ERROR } };
   });
   return { cards: changed ? next : cards, changed, updates };
 }
 
-async function reconcileInterruptedCardRenders(deckId, cards) {
+async function reconcileMissingCardRenders(deckId, cards) {
   if (!cards.some((card) => card.render?.status === 'queued')) return null;
   const { getJob } = await import('./mediaJobQueue/index.js');
-  const isLive = (jobId) => {
-    const status = getJob(jobId)?.status;
-    return status === 'queued' || status === 'running';
-  };
-  const projected = projectInterruptedCardRenders(cards, isLive);
+  const projected = projectMissingCardRenders(cards, (jobId) => Boolean(getJob(jobId)));
   if (!projected.changed) return null;
   const stampedAt = new Date().toISOString();
   let wrote = 0;
@@ -164,12 +161,12 @@ async function reconcileInterruptedCardRenders(deckId, cards) {
          WHERE deck_id = $1 AND id = $2
            AND definition->'render'->>'status' = 'queued'
            AND COALESCE(definition->'render'->>'jobId', '') = $3`,
-        [deckId, card.id, card.jobId, INTERRUPTED_RENDER_ERROR, stampedAt],
+        [deckId, card.id, card.jobId, MISSING_RENDER_JOB_ERROR, stampedAt],
       );
       wrote += rowCount;
     }
   }));
-  if (wrote) console.warn(`⚠️ Deck ${deckId}: a card render was interrupted by restart`);
+  if (wrote) console.log(`🃏 Deck ${deckId}: a card render's job no longer exists — marked failed`);
   return loadCards({ query }, deckId);
 }
 
@@ -201,7 +198,7 @@ export async function getDeck(id, { includeDeleted = false, reconcileRenders = t
   // Callers already inside this deck's write tail must pass reconcileRenders
   // false. The tail is not re-entrant, and a nested heal would deadlock.
   if (reconcileRenders) {
-    const reconciled = await reconcileInterruptedCardRenders(id, cards);
+    const reconciled = await reconcileMissingCardRenders(id, cards);
     if (reconciled) cards = reconciled;
   }
   return { ...projectDeck(rows[0]), cards, completion: deckCompletion(cards) };

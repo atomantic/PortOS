@@ -342,25 +342,25 @@ function replaceItem(board, items, idx, item) {
 // earlier render's job is still queued/running; a dead one may be replaced. A
 // claim that never got its job id (the process died mid-enqueue) expires.
 const RENDER_CLAIM_TTL_MS = 10 * 60 * 1000;
-const INTERRUPTED_RENDER_ERROR = 'interrupted by restart';
+const MISSING_RENDER_JOB_ERROR = 'Render job no longer exists — retry to render again';
 
-// A restart archives the media job without telling the note, and replaying that
-// failure at boot would run every other terminal listener. Project the same
-// outcome when the board is read: a queued note whose job is gone fails, and a
-// claim that never received a job id keeps the claim TTL above. `updatedAt`
-// is wall-clock so the healed record wins LWW; `now` is only the TTL clock.
-export function projectInterruptedNoteRenders(board, { isLive = () => false, now = nowIso() } = {}) {
+// A restart-failed job reaches the note through the render hook. Projected when
+// the board is read: a queued note whose job id the queue no longer knows
+// (pruned from the archive) fails, and a claim that never received a job id
+// keeps the claim TTL above. `updatedAt` is wall-clock so the healed record wins
+// LWW; `now` is only the TTL clock.
+export function projectMissingNoteRenders(board, { isKnown = () => false, now = nowIso() } = {}) {
   if (!board || !Array.isArray(board.items)) return { board, changed: false };
   let changed = false;
   const items = board.items.map((item) => {
     const render = item?.render;
     if (!item || item.type !== 'text' || render?.status !== 'queued') return item;
-    const live = render.jobId
-      ? Boolean(isLive(render.jobId))
+    const held = render.jobId
+      ? Boolean(isKnown(render.jobId))
       : Date.parse(now) - Date.parse(render.queuedAt) < RENDER_CLAIM_TTL_MS;
-    if (live) return item;
+    if (held) return item;
     changed = true;
-    return { ...item, render: { ...render, status: 'failed', error: INTERRUPTED_RENDER_ERROR } };
+    return { ...item, render: { ...render, status: 'failed', error: MISSING_RENDER_JOB_ERROR } };
   });
   if (!changed) return { board, changed: false };
   return { board: { ...board, items, updatedAt: nowIso() }, changed: true };

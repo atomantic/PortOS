@@ -22,7 +22,7 @@ import { localizeImageUrl } from './localize.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 
 // Read paths + federation entry points pass straight through to the store, except
-// getBoard, which projects a note render a restart interrupted. The
+// getBoard, which clears a note render whose job the queue no longer knows. The
 // asset-manifest filename resolver lives in logic.js (pure) and is re-exported
 // here so peerSync imports a single module (mirrors creativeDirector/local.js
 // re-exporting startingImageFilename).
@@ -39,21 +39,17 @@ function hasQueuedTextNote(board) {
 }
 
 // Sync loads with includeDeleted stay a pure read: healing there would emit
-// from inside a peer push. Liveness matches claimItemRender (queued or running).
+// from inside a peer push. A restart-failed render reaches its note through the
+// render hook; this only clears a reference the queue no longer knows.
 export async function getBoard(id, options = {}) {
   const board = await store.getBoard(id, options);
   if (!board || options.includeDeleted || !hasQueuedTextNote(board)) return board;
   const { getJob } = await import('../mediaJobQueue/index.js');
-  const healed = await store.healInterruptedNoteRenders(id, {
-    isLive: (jobId) => {
-      const status = getJob(jobId)?.status;
-      return status === 'queued' || status === 'running';
-    },
-  });
+  const healed = await store.healMissingNoteRenders(id, { isKnown: (jobId) => Boolean(getJob(jobId)) });
   if (!healed) return null;
   if (healed.changed) {
     emitRecordUpdated('moodBoard', id);
-    console.warn(`⚠️ Mood board ${id}: a note render was interrupted by restart`);
+    console.log(`🖼️ Mood board ${id}: a note render's job no longer exists — marked failed`);
   }
   return healed.board;
 }
