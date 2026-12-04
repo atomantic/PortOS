@@ -28,10 +28,10 @@ export default function ImageGenServiceSections({ mediaTab, form }) {
   const { saved, isDirty } = form;
 
   // HuggingFace token state — separate from the main settings save flow because
-  // it has its own validated endpoints (POST /setup/hf-token + DELETE) and
+  // it writes through the one credential setter (PUT /api/settings/credentials/huggingface) and
   // applies to local Flux models regardless of which backend is active.
   // `source` is 'stored' | 'env' | 'cli' | 'none'; only 'stored' tokens can be
-  // cleared from the UI (env/CLI come from outside settings.json).
+  // cleared from the UI (env/CLI come from outside PortOS).
   const { present: hfTokenPresent, source: hfTokenSource, refresh: refreshHfTokenStatus } = useHfTokenStatus();
   const [hfTokenInput, setHfTokenInput] = useState('');
   // One busy flag covers both save and clear since they're mutually exclusive
@@ -170,7 +170,7 @@ export default function ImageGenServiceSections({ mediaTab, form }) {
               Token configured
               {hfTokenSource === 'env' && ' (from HF_TOKEN environment variable)'}
               {hfTokenSource === 'cli' && ' (from ~/.cache/huggingface/token — set via `hf auth login`)'}
-              {hfTokenSource === 'stored' && ' (stored in settings.json)'}
+              {hfTokenSource === 'stored' && ' (stored privately on this install)'}
             </span>
           </div>
         ) : (

@@ -3,6 +3,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { telegramConfigSchema, telegramTestSchema, telegramMethodSchema, telegramForwardTypesSchema } from '../lib/telegramValidation.js';
 import { getSettings, updateSettingsWith } from '../services/settings.js';
+import { saveCredential } from '../services/credentialWriter.js';
 import * as telegram from '../services/telegram.js';
 import * as telegramBridge from '../services/telegramBridge.js';
 
@@ -113,24 +114,23 @@ router.put('/config', asyncHandler(async (req, res) => {
   }
 
   // Preserve existing token if a new one wasn't provided
-  const finalToken = token || settings.secrets?.telegram?.token;
-
-  if (!finalToken) {
+  if (!token && !settings.secrets?.telegram?.token) {
     throw new ServerError('Bot token is required', {
       status: 400,
       code: 'VALIDATION_ERROR'
     });
   }
 
-  // Store token in secrets, chatId in telegram. Merge both sub-objects against
-  // the freshest snapshot inside the write queue so a concurrent settings write
-  // isn't clobbered. The chatId fallback reads `current` (not the stale `settings`
-  // read above) so "keep the existing chatId when none is supplied" resolves
-  // against the freshest persisted value; `finalToken` is request-driven (the
-  // submitted token, else whatever was stored when we validated it).
+  // The token goes through the same function as PUT /api/settings/credentials/telegram
+  // (#21638); this route follows up with the chat id and its own init (test message
+  // when a chat id exists), so the credential's afterSave hook is skipped.
+  if (token) await saveCredential('telegram', token.trim(), { afterSave: false });
+
+  // Merge the chat id against the freshest snapshot inside the write queue so a
+  // concurrent settings write isn't clobbered. "Keep the existing chatId when none is
+  // supplied" resolves against the freshest persisted value, not the read above.
   const saved = await updateSettingsWith((current) => ({
     ...current,
-    secrets: { ...current.secrets, telegram: { token: finalToken } },
     telegram: { ...current.telegram, chatId: chatId || current.telegram?.chatId || '' }
   }));
 
