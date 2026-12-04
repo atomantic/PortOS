@@ -7,10 +7,10 @@ describe('Stacker News untrusted-content gate', () => {
     expect(result.injectionMatches.length).toBeGreaterThan(0);
   });
 
-  it('normalizes NUL bytes and bounds model input', () => {
+  it('normalizes NUL bytes and keeps the full text', () => {
     const result = inspectUntrustedContent(`safe\0${'x'.repeat(9_000)}`);
     expect(result.normalized).not.toContain('\0');
-    expect(result.normalized).toHaveLength(8_000);
+    expect(result.normalized).toHaveLength(4 + 9_000);
   });
 
   it('keeps the action allowlist independent from model output', () => {

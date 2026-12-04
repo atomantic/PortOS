@@ -103,13 +103,16 @@ export function combineStackerNewsModelResults(...results) {
   };
 }
 
-export function evaluateStackerNewsPolicy({ deterministic, model, rules }) {
+export function evaluateStackerNewsPolicy({ deterministic, model, rules, refusals = [] }) {
   // The shared phase-1 boundary outranks the local heuristic: when it blocked
   // the item no model ran at all, so there is no verdict to weigh and the
   // screening code is the only honest reason to record.
   if (deterministic.screeningCode) return { decision: 'escalate', reasons: [`untrusted_content_screening:${deterministic.screeningCode}`], allowedAction: 'none' };
   if (deterministic.injectionMatches?.length) return { decision: 'escalate', reasons: ['prompt_injection_pattern'], allowedAction: 'none' };
   if (model?.classification === 'escalate' || model?.risk === 'high') return { decision: 'escalate', reasons: ['model_high_risk'], allowedAction: 'none' };
+  // A stage that refused oversized content never judged the text it refused, so an
+  // `allowed` from the other stage cannot stand for the whole item.
+  if (refusals.length) return { decision: 'review', reasons: [...new Set(refusals)], allowedAction: 'none' };
   const content = `${model?.summary || ''} ${(model?.findings || []).join(' ')}`.toLowerCase();
   const disallowed = normalizeStackerNewsRules(rules).disallowedThemes.filter((theme) => content.includes(theme.toLowerCase()));
   if (disallowed.length) return { decision: 'review', reasons: disallowed.map((theme) => `disallowed_theme:${theme}`), allowedAction: 'none' };
