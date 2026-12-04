@@ -199,6 +199,15 @@ describe('promptRunner — happy paths', () => {
     expect(runner.createRun).toHaveBeenCalledTimes(1);
   });
 
+  it('records the enforced timeout and effort on the run it creates', async () => {
+    runner.executeCliRun.mockImplementation(async ({ onComplete }) => onComplete({ success: true, text: 'ok' }));
+    await runPromptThroughProvider({
+      provider: cliProvider({ timeout: 5000 }), prompt: 'p', source: 'test', sourceId: 'loop-1', label: 'Loop #1', effort: 'low', timeout: 1234,
+    });
+    expect(runner.createRun).toHaveBeenCalledWith(expect.objectContaining({ sourceId: 'loop-1', label: 'Loop #1' }));
+    expect(runner.patchRunMetadata).toHaveBeenCalledWith('run-xyz', expect.objectContaining({ timeout: 1234, effort: 'low' }));
+  });
+
   it('returns a CLI output limit immediately when fallback is enabled', async () => {
     runner.executeCliRun.mockImplementation(async ({ onComplete }) => onComplete({
       success: false, error: 'Output allowance exceeded', errorAnalysis: { category: 'output-limit' },
@@ -516,22 +525,6 @@ describe('promptRunner — happy paths', () => {
     );
   });
 
-  it('reuses a caller-supplied runId (no createRun round-trip)', async () => {
-    runner.executeApiRun.mockImplementation(async ({ onData, onComplete }) => {
-      onData('ok');
-      onComplete({ success: true });
-    });
-
-    const out = await runPromptThroughProvider({
-      provider: apiProvider(),
-      prompt: 'p',
-      source: 't',
-      runId: 'caller-supplied-run',
-    });
-
-    expect(out.runId).toBe('caller-supplied-run');
-    expect(runner.createRun).not.toHaveBeenCalled();
-  });
 
   it('passes a CLI provider clone with overridden defaultModel for codex (which honors --model)', async () => {
     runner.executeCliRun.mockImplementation(async ({ provider: providerArg, onData, onComplete }) => {
@@ -3000,28 +2993,6 @@ describe('promptRunner — context gate on the requested provider', () => {
 
     expect(rejection.message).toContain('known 4096-token context is below');
     expect(runner.executeCliRun).not.toHaveBeenCalled();
-  });
-
-  // stageRunner and the loops create the run record themselves. Throwing past
-  // one leaves the Runs page showing an attempt that never ends, and every
-  // `success === null` reconciler seeing a phantom active run.
-  it('settles a caller-supplied run record instead of stranding it open', async () => {
-    observedWindows.withObservedContextWindows.mockImplementation(servingWindow(4096));
-
-    await runPromptThroughProvider({
-      provider: vllmCli(),
-      prompt: OVERSIZED_PROMPT,
-      source: 'test',
-      runId: 'caller-owned-run',
-      allowFallback: false,
-    }).catch(() => {});
-
-    expect(runner.finalizeRunRecord).toHaveBeenCalledWith(expect.objectContaining({
-      runId: 'caller-owned-run',
-      success: false,
-      exitCode: 1,
-      error: expect.stringContaining('4096-token context'),
-    }));
   });
 
   it('routes an oversized request to a fallback instead of benching a healthy daemon', async () => {

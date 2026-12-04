@@ -90,7 +90,10 @@ function setupProviderMocks() {
   mockCreateRun.mockResolvedValue(MOCK_RUN_RESULT);
   // runPromptThroughProvider is fire-and-forget in loops.js (started, then
   // .then chains onComplete). Resolve quickly so the iteration completes.
-  mockRunPrompt.mockResolvedValue({ text: '', runId: 'run-123', model: 'test' });
+  mockRunPrompt.mockImplementation(async ({ onRunCreated }) => {
+    onRunCreated?.('run-123', {});
+    return { text: '', runId: 'run-123', model: 'test' };
+  });
 }
 
 describe('loops.js', () => {
@@ -357,7 +360,10 @@ describe('loops.js', () => {
     async function startPendingIteration() {
       const loop = await createLoop({ prompt: 'cancel test', interval: '30s', runImmediately: false });
       tryReadFile.mockResolvedValue(JSON.stringify(atomicWrite.mock.calls[0][1]));
-      mockRunPrompt.mockReturnValue(new Promise(() => {}));
+      mockRunPrompt.mockImplementation(({ onRunCreated }) => {
+        onRunCreated?.('run-123', {});
+        return new Promise(() => {});
+      });
       await triggerLoop(loop.id);
       await flushAsync();
       return loop;
@@ -406,29 +412,6 @@ describe('loops.js', () => {
 
       expect(consoleSpy).toHaveBeenCalledWith(
         expect.stringContaining('CLI execution failed')
-      );
-      consoleSpy.mockRestore();
-    });
-
-    it('logs console.error when createRun rejects', async () => {
-      const loop = await createLoop({
-        prompt: 'createRun error test',
-        interval: '30s',
-        runImmediately: false
-      });
-
-      // atomicWrite receives the data object directly; stringify it for tryReadFile mock
-      const savedBefore = atomicWrite.mock.calls[0][1];
-      tryReadFile.mockResolvedValue(JSON.stringify(savedBefore));
-
-      mockCreateRun.mockRejectedValue(new Error('createRun blew up'));
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-      await triggerLoop(loop.id);
-      await flushAsync();
-
-      expect(consoleSpy).toHaveBeenCalledWith(
-        expect.stringContaining('createRun blew up')
       );
       consoleSpy.mockRestore();
     });
@@ -516,53 +499,36 @@ describe('loops.js', () => {
   // provider-fallback branch (#1155 regression)
   // ===========================================================================
   describe('provider fallback rebind', () => {
-    it('does not throw when createRun returns a different provider (const → let fix)', async () => {
-      // Set up: resolveProviderAndModel returns primary provider, but createRun
-      // returns a fallback provider with a different id. Before the fix, the
-      // reassignment `provider = runResult.provider` would throw
-      // "Assignment to constant variable" at runtime.
-      const FALLBACK_PROVIDER = {
-        id: 'fallback-provider',
-        name: 'Fallback',
-        defaultModel: 'fallback-model',
-        command: 'fallback'
-      };
-      const FALLBACK_RUN_RESULT = {
-        metadata: { id: 'run-fallback' },
-        provider: FALLBACK_PROVIDER,
-        fallbackModel: 'pinned-fallback-model',
-        fallbackEffort: 'low',
-      };
-      mockCreateRun.mockResolvedValue(FALLBACK_RUN_RESULT);
-      // runPromptThroughProvider resolves successfully using fallback provider
-      mockRunPrompt.mockResolvedValue({ text: 'done', runId: 'run-fallback', model: 'fallback-model' });
-
-      const loop = await createLoop({
-        prompt: 'fallback test',
-        interval: '30s',
-        runImmediately: false
+    it('passes timeout and effort through the hub and adopts the provider that ran', async () => {
+      const FALLBACK_PROVIDER = { id: 'fallback-provider', name: 'Fallback', defaultModel: 'fb', command: 'fb' };
+      mockRunPrompt.mockImplementation(async ({ onRunCreated }) => {
+        onRunCreated?.('run-fallback', {});
+        return { text: 'done', runId: 'run-fallback', model: 'fb', provider: FALLBACK_PROVIDER };
       });
+      const loop = await createLoop({ prompt: 'fallback test', interval: '30s', timeout: 4321, runImmediately: false });
+      tryReadFile.mockResolvedValue(JSON.stringify(atomicWrite.mock.calls[0][1]));
+      const done = [];
+      loopEvents.on('iteration:complete', (e) => done.push(e));
+      await triggerLoop(loop.id);
+      await flushAsync(200);
+      loopEvents.removeAllListeners('iteration:complete');
+      expect(mockCreateRun).not.toHaveBeenCalled();
+      expect(mockRunPrompt.mock.calls[0][0]).toMatchObject({ timeout: 4321, source: 'loop', sourceId: loop.id });
+      expect(done[0]).toMatchObject({ provider: 'Fallback', model: 'fb' });
+    });
 
-      // atomicWrite receives the data object directly; stringify it for tryReadFile mock
-      const savedBefore = atomicWrite.mock.calls[0][1];
-      tryReadFile.mockResolvedValue(JSON.stringify(savedBefore));
-
-      // Should not throw — the `let` fix allows provider reassignment
-      let threw = false;
-      try {
-        await triggerLoop(loop.id);
-        await flushAsync();
-      } catch (_err) {
-        threw = true;
-      }
-      expect(threw).toBe(false);
-
-      // The fallback provider's id should be used by runPromptThroughProvider
-      // (it was called with a provider arg — verify it was actually invoked)
-      expect(mockRunPrompt).toHaveBeenCalled();
-      const callArg = mockRunPrompt.mock.calls[0][0];
-      expect(callArg.provider.id).toBe('fallback-provider');
-      expect(callArg).toMatchObject({ model: 'pinned-fallback-model', effort: 'low' });
+    it('stops the run when the loop was stopped before onRunCreated fired', async () => {
+      let fire;
+      mockRunPrompt.mockImplementation(({ onRunCreated }) => { fire = onRunCreated; return new Promise(() => {}); });
+      const loop = await createLoop({ prompt: 'admission stop', interval: '30s', runImmediately: false });
+      tryReadFile.mockResolvedValue(JSON.stringify(atomicWrite.mock.calls[0][1]));
+      await triggerLoop(loop.id);
+      await flushAsync();
+      await stopLoop(loop.id);
+      expect(stopRun).not.toHaveBeenCalled();
+      fire('run-late', {});
+      await flushAsync();
+      expect(stopRun).toHaveBeenCalledWith('run-late');
     });
   });
 
@@ -610,11 +576,6 @@ describe('loops.js', () => {
       await vi.advanceTimersByTimeAsync(30_000);
 
       expect(mockResolveProvider).toHaveBeenCalledWith({ providerId: 'new-provider' });
-      expect(mockCreateRun).toHaveBeenCalledTimes(1);
-      expect(mockCreateRun.mock.calls[0][0]).toMatchObject({
-        prompt: 'new prompt',
-        workspacePath: '/new/cwd',
-      });
       expect(mockRunPrompt).toHaveBeenCalledTimes(1);
       expect(mockRunPrompt.mock.calls[0][0]).toMatchObject({
         prompt: 'new prompt',
@@ -862,37 +823,6 @@ describe('loops.js', () => {
       loopEvents.removeAllListeners('iteration:start');
     });
 
-    it('does not log false "iteration setup failed" when createRun error is handled', async () => {
-      const loop = await createLoop({
-        prompt: 'createRun error test',
-        interval: '30s',
-        runImmediately: false,
-      });
-
-      mockCreateRun.mockRejectedValue(new Error('createRun failed as expected'));
-
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-      await triggerLoop(loop.id);
-      await flushAsync();
-
-      // The error is caught by createRun's .catch handler, which emits
-      // iteration:error and logs "createRun failed". The outer catch handler
-      // should NOT log an additional "iteration setup failed" message because
-      // the error was handled inside the try block.
-      const setupFailedLogs = consoleSpy.mock.calls.filter(call =>
-        call[0]?.includes?.('iteration setup failed')
-      );
-      expect(setupFailedLogs).toHaveLength(0);
-
-      // But the createRun error IS logged
-      const createRunLogs = consoleSpy.mock.calls.filter(call =>
-        call[0]?.includes?.('createRun failed')
-      );
-      expect(createRunLogs.length).toBeGreaterThan(0);
-
-      consoleSpy.mockRestore();
-    });
   });
 
 });

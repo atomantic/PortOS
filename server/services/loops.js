@@ -15,7 +15,7 @@ import { PATHS, ensureDir, atomicWrite, tryReadFile } from '../lib/fileUtils.js'
 import { randomUUID } from 'crypto';
 import { ServerError } from '../lib/errorHandler.js';
 import { MAX_INTERVAL_MS, MIN_INTERVAL_MS, isValidLoopInterval, parseInterval } from '../lib/loopInterval.js';
-import { createRun, stopRun } from './runner.js';
+import { stopRun } from './runner.js';
 import { resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';
 import { listSelectableProviders, getActiveProvider } from './provider/providers.js';
 
@@ -167,37 +167,6 @@ async function executeIteration(loopId) {
       console.log(`🔄 Loop ${id} iteration ${iterationNum} complete (${provider.name}, exit ${metadata.exitCode}, ${outputLines.length} lines)`);
     };
 
-    // Pre-create the run so `active.runId` can be set before generation
-    // starts (cancellation needs the id). The central handler reuses our
-    // runId when provided rather than creating a second one.
-    const runResult = await createRun({
-      providerId: provider.id,
-      prompt: loop.prompt,
-      workspacePath: loop.cwd || PATHS.root,
-      source: 'loop',
-      sourceId: id,
-      label: `Loop: ${loop.name} #${iterationNum}`
-    }).catch(err => {
-      active.running = false;
-      loopEvents.emit('iteration:error', { id, iteration: iterationNum, error: err.message, timestamp: Date.now() });
-      console.error(`❌ Loop ${id} createRun failed: ${err.message}`);
-      return null;
-    });
-
-    if (!runResult) return;
-
-    active.runId = runResult.metadata.id;
-
-    // The toolkit's createRun may switch to a fallback provider when the
-    // requested one is marked unavailable (providerStatusService). Reassign
-    // `provider` to the effective one so dispatch, onComplete's
-    // history/persistence side, and the `iteration:complete` event all see
-    // the provider that actually ran. Without this, fallback would only
-    // update the run record while the spawn still hit the dead provider.
-    if (runResult.provider && runResult.provider.id !== provider.id) {
-      provider = runResult.provider;
-    }
-
     // Adapt the central handler's resolve/reject to the legacy onComplete
     // metadata shape. We can't get the runner's full metadata back from
     // runPromptThroughProvider today — it only resolves `{ text, runId,
@@ -207,18 +176,26 @@ async function executeIteration(loopId) {
     const startedAt = Date.now();
     runPromptThroughProvider({
       provider,
-      // A proactive fallback may pin a model that belongs only to the selected
-      // fallback provider. Thread that pin through the pre-created run path so
-      // execution uses the same model that createRun recorded.
-      model: runResult.fallbackModel ?? null,
-      ...(runResult.fallbackEffort ? { effort: runResult.fallbackEffort } : {}),
-      prompt: loop.prompt, source: 'loop', runId: runResult.metadata.id,
+      // The hub owns run creation and proactive-fallback model/effort selection.
+      prompt: loop.prompt, source: 'loop', sourceId: id,
+      label: `Loop: ${loop.name} #${iterationNum}`,
       onData, timeout: loop.timeout || DEFAULT_TIMEOUT_MS,
+      // The hub creates the record; surface its id so cancellation can find it.
+      // A stop issued during admission (before this fires) must still end the run.
+      onRunCreated: (createdRunId) => {
+        if (activeLoops.get(id) !== active) {
+          Promise.resolve().then(() => stopRun(createdRunId))
+            .catch(err => console.log(`⏹️ Loop run ${createdRunId} not cancelled: ${err.message}`));
+          return;
+        }
+        active.runId = createdRunId;
+      },
       // loop.cwd is a user-facing setting on each loop record — without this
       // pass-through, every loop runs against PortOS's own cwd instead of
       // the directory the user picked.
       cwd: loop.cwd || PATHS.root,
-    }).then(({ model: executedModel }) => {
+    }).then(({ model: executedModel, provider: ranProvider }) => {
+      if (ranProvider) provider = ranProvider;
       // Wrap `onComplete` so a throw inside the success branch doesn't fall
       // through to the chained `.catch` below and get misclassified as
       // `iteration:error`. History/persistence side is best-effort anyway.
