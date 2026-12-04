@@ -23,7 +23,7 @@ import { recordAuditQuality } from '../appQuality.js';
 // lazily, and importing them here would drag their subtrees into this suite's closure.
 const appsRegistry = vi.hoisted(() => ({ getAppById: vi.fn(async () => null) }));
 vi.mock('../apps.js', () => appsRegistry);
-const snapshotFile = vi.hoisted(() => ({ publishAppQualitySnapshot: vi.fn(async () => ({ published: true, hash: 'abc1234' })) }));
+const snapshotFile = vi.hoisted(() => ({ AUDIT_SNAPSHOT_MIN_INTERVAL_MS: 21600000, publishAppQualitySnapshot: vi.fn(async () => ({ published: true, hash: 'abc1234' })) }));
 vi.mock('../appQualitySnapshotFile.js', () => snapshotFile);
 // The goal-fidelity gate (#5994) reaches a local model at completion. Pinned OFF
 // here so these tests exercise the path they are about without depending on the
@@ -329,7 +329,7 @@ describe('recovery output-hook dispatch (#3182)', () => {
 
     appsRegistry.getAppById.mockResolvedValue(optedIn);
     await expect(dispatch()).resolves.toEqual({ ran: false, auditAssessment: { status: 'recorded' } });
-    expect(snapshotFile.publishAppQualitySnapshot).toHaveBeenCalledWith(optedIn);
+    expect(snapshotFile.publishAppQualitySnapshot).toHaveBeenCalledWith(optedIn, { minIntervalMs: 21600000 });
 
     for (const app of [{ ...optedIn, publishQualitySnapshot: false }, { ...optedIn, publishQualitySnapshot: 'true' },
       { id: 'app-example' }, null]) {
