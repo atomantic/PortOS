@@ -44,9 +44,12 @@ export const HEAVY_CLAIM_RECHECK_MS = 30_000;
 // Set when a kickoff lost the race to a claimant the pre-dispatch read did not
 // see (a recovering trainer has no claim file). Holds the lane until a local
 // release or the next recheck, so a requeued job cannot spin on refusals.
-const heavyClaimBackoff = { until: 0 };
+// `releases` counts local releases, so a release that lands while a refused
+// job is still being requeued is not overwritten by a fresh backoff.
+const heavyClaimBackoff = { until: 0, releases: 0 };
 const onHeavyClaimReleased = () => {
   heavyClaimBackoff.until = 0;
+  heavyClaimBackoff.releases += 1;
   wakeWorker();
 };
 
@@ -155,13 +158,10 @@ const heldForGpuReservation = (job, lane) => lane === 'gpu'
 // The kickoff refused because another workload took the accelerator after
 // this job was promoted. Nothing ran, so the job returns to the front of its
 // lane instead of failing. Throws when the job must settle instead.
-async function requeueRefusedJob(job) {
+// `releasesAtDispatch` is the release count when the job was promoted.
+async function requeueRefusedJob(job, releasesAtDispatch) {
   // No provider process started; the settlement below may treat it so.
   job.providerInvoked = false;
-  if (job.cancelRequested) {
-    await releaseStagedUploads(job.params);
-    throw new ServerError(PRE_START_CANCEL);
-  }
   if (job.params?.reviewedReferenceSnapshot) {
     // Dispatch claimed the snapshot (reserved → invoked) for a render that
     // never started; return it so the next dispatch can claim it again.
@@ -173,12 +173,18 @@ async function requeueRefusedJob(job) {
       throw err;
     }
   }
+  // Checked after the last await, so a cancel cannot land between it and the requeue.
+  if (job.cancelRequested) {
+    await releaseStagedUploads(job.params);
+    throw new ServerError(PRE_START_CANCEL);
+  }
   setRunningJob(null);
   job.status = 'queued';
   job.startedAt = undefined;
   job.statusMsg = '';
   queue.unshift(job);
-  heavyClaimBackoff.until = Date.now() + HEAVY_CLAIM_RECHECK_MS;
+  // A release since dispatch already freed the accelerator; the next pass re-reads the holder.
+  if (heavyClaimBackoff.releases === releasesAtDispatch) heavyClaimBackoff.until = Date.now() + HEAVY_CLAIM_RECHECK_MS;
   recomputeQueuePositions();
   broadcastSse(ensureSseEntry(job.id), { type: 'queued', position: job.position });
   console.log(`🔁 media-job [${job.id.slice(0, 8)}] ${job.kind} refused by a busy accelerator — requeued at the front of its lane`);
@@ -291,6 +297,7 @@ function startLaneJob(job, { lane, planWakeAt, heavyClaimHold = null }, enqueueJ
   let markRunning;
   // Null when the lifecycle threw before returning its evidence.
   let lifecycleEvidence = null;
+  const releasesAtDispatch = heavyClaimBackoff.releases;
   trackOperation(dispatchOperations, new Promise((resolve) => { markRunning = resolve; }));
   trackOperation(laneOperations, permit.run(async () => {
     let requeued = false;
@@ -306,7 +313,7 @@ function startLaneJob(job, { lane, planWakeAt, heavyClaimHold = null }, enqueueJ
       lifecycleEvidence = await lifecycle;
       if (workerState.resettingForTests) return;
       if (lifecycleEvidence?.heavyClaimRefused) {
-        await requeueRefusedJob(job);
+        await requeueRefusedJob(job, releasesAtDispatch);
         requeued = true;
       }
     } catch (err) {
