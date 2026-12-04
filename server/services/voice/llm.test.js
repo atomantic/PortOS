@@ -397,6 +397,22 @@ describe('streamChat request lifecycle', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses to substitute a model the provider positively lacks for an explicit pin', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ data: [{ id: 'model-a' }, { id: 'model-b' }] }));
+    await expect(streamChat([], { provider: 'test-provider', model: 'model-x' }))
+      .rejects.toThrow('This Voice provider does not serve "model-x"');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('honors an explicit pin when the model list is unreachable', async () => {
+    fetchMock.mockImplementation((url) => {
+      if (url.endsWith('/models')) return Promise.reject(new Error('down'));
+      return Promise.resolve(new Response('data: {"choices":[{"delta":{"content":"Hi."},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'));
+    });
+    await streamChat([], { provider: 'test-provider', model: 'model-x' });
+    expect(JSON.parse(fetchMock.mock.lastCall[1].body).model).toBe('model-x');
+  });
+
   it('pins /no_think to the persona so per-turn system blocks never change the cached prefix', async () => {
     const model = 'qwen3-7b-thinking';
     fetchMock.mockImplementation(async (url) => (url.endsWith('/models')
