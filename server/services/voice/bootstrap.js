@@ -437,7 +437,8 @@ const drainModelProvisioning = async () => {
 const reconcileVoice = async (cfg, { allowSetup = true, provisionMissing = true } = {}) => {
   if (!usesInstallSidecars()) return { skipped: 'isolated', reason: ISOLATED_SIDECARS_REASON };
   // Disabled voice or a retired-engine boot can supersede a pending pass.
-  pendingModelConfig = null;
+  // An ordinary save that leaves voice enabled keeps a queued warm-up.
+  if (!cfg.enabled || (!allowSetup && cfg.tts?.retiredEngine === 'kokoro')) pendingModelConfig = null;
   if (!cfg.enabled || !cfg.realtime?.enabled) {
     const { stopRealtimeSidecar } = await import('./realtimeRuntime.js');
     await stopRealtimeSidecar('disabled').catch((err) => {
@@ -530,6 +531,9 @@ const reconcileVoice = async (cfg, { allowSetup = true, provisionMissing = true 
   // A config edit (not Save & Reconcile) never installs anything: report what
   // is absent and leave the recognizer as it is.
   if (!provisionMissing && sttMissing) {
+    // Never leave a recognizer serving the previous model after the saved
+    // selection moved to one that is not installed.
+    await stopWhisperProcess();
     return { setupRequired: piperMissing ? 'whisper,piper' : 'whisper' };
   }
   if (piperMissing && !provisionMissing) {
