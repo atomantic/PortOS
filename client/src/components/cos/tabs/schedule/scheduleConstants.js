@@ -281,7 +281,7 @@ export const failureParkScope = (park) => park.appName || park.appId || 'Global'
 
 function describeFailurePark(park, age) {
   const count = park.consecutiveFailures;
-  return `Parked after ${count} failure${count === 1 ? '' : 's'}${park.reason ? ` (${park.reason})` : ''} · ${age}`;
+  return `Parked after ${count} failure${count === 1 ? '' : 's'}${park.reason ? ` (${park.reason})` : ''} · ${age}${park.fixPending ? ' · fix merged, resumes after update' : ''}`;
 }
 
 function describeFailureParks(config) {

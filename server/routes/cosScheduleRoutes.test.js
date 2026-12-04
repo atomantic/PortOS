@@ -29,6 +29,7 @@ vi.mock('../services/taskSchedule.js', () => ({
   shouldRunTask: vi.fn(),
   updateTaskInterval: vi.fn(),
   triggerOnDemandTask: vi.fn(),
+  clearTaskTypeFailurePark: vi.fn(),
   INTERVAL_TYPES: { ON_DEMAND: 'on-demand', CRON: 'cron' }
 }));
 
@@ -566,6 +567,28 @@ describe('CoS Schedule Routes', () => {
 
       expect(response.status).toBe(400);
       expect(taskSchedule.updateTaskInterval).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /api/cos/schedule/task/:taskType/unpark', () => {
+    it.each([
+      [{ appId: 'app-1' }, 'app-1'],
+      [{}, null],
+    ])('clears the named park scope without queueing a run', async (body, appId) => {
+      taskSchedule.clearTaskTypeFailurePark.mockResolvedValue(true);
+      const response = await request(app).post('/api/cos/schedule/task/pr-watcher/unpark').send(body);
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ success: true, taskType: 'pr-watcher', appId, unparked: true });
+      expect(taskSchedule.clearTaskTypeFailurePark).toHaveBeenCalledExactlyOnceWith('pr-watcher', appId);
+      expect(taskSchedule.triggerOnDemandTask).not.toHaveBeenCalled();
+      expect(recordUserAction).toHaveBeenCalledOnce();
+    });
+
+    it('rejects unknown body fields', async () => {
+      app.use(errorMiddleware);
+      const response = await request(app).post('/api/cos/schedule/task/pr-watcher/unpark').send({ appId: 'app-1', run: true });
+      expect(response.status).toBe(400);
+      expect(taskSchedule.clearTaskTypeFailurePark).not.toHaveBeenCalled();
     });
   });
 

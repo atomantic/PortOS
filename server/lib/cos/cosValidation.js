@@ -1045,6 +1045,11 @@ export const cosScheduleTriggerBodySchema = z.object({
   targetPullRequest: z.union([z.number(), z.string()]).nullable().optional(),
 });
 
+// Unpark one failure-parked scope: an app's record, or the global one when null.
+export const cosScheduleUnparkBodySchema = z.object({
+  appId: nullishString,
+}).strict();
+
 // A scoped release names the exact inventory row the operator saw (#12002).
 // `checkoutIdentity` (the retired checkout fingerprint) stays accepted and
 // ignored: persisted rows and older clients still carry it.

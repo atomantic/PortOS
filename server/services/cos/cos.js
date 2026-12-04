@@ -494,6 +494,9 @@ async function bootDaemon(state) {
       if (await pendingMergeSweepBlocked()) return;
       const { sweepRuntimeVerifications } = await import('../runtimeVerification.js');
       await sweepRuntimeVerifications().catch(error => console.warn(`⚠️ Runtime verification deferred: ${error.message}`));
+      // Same boot-commit question for a scheduled task parked behind a merged fix.
+      const { sweepFixedFailureParks } = await import('../taskScheduleParkInvestigation.js');
+      await sweepFixedFailureParks().catch(error => console.warn(`⚠️ Fixed failure-park release deferred: ${error.message}`));
     },
     metadata: { description: 'Resume runtime verification after a verified boot' },
   });
@@ -1007,6 +1010,12 @@ export async function init() {
       // its own `unblocked` above, which is what re-runs the dequeue.
       setImmediate(() => retryTasksResolvedByInvestigation(data.task)
         .catch(err => console.error(`❌ Auto-retry after investigation ${data.task?.id} failed: ${err.message}`)));
+      // A failure-park investigation releases the scheduled task it was filed for.
+      if (data.task.metadata?.scheduleFailurePark) {
+        setImmediate(() => import('../taskScheduleParkInvestigation.js')
+          .then(({ unparkAfterFailureParkInvestigation }) => unparkAfterFailureParkInvestigation(data.task))
+          .catch(err => console.error(`❌ Unpark after investigation ${data.task?.id} failed: ${err.message}`)));
+      }
     }
   });
 

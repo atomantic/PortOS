@@ -137,6 +137,8 @@ function describeFailureParks(execution, appNames) {
       parkedAt: record.failureParkedAt,
       reason: record.failureParkReason || null,
       consecutiveFailures: Number(record.consecutiveFailures) || 0,
+      // An investigation's fix is merged; the park lifts once this install runs it.
+      fixPending: Boolean(record.failureParkFixCommit),
     }));
 }
 

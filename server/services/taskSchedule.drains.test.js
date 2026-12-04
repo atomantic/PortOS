@@ -20,7 +20,7 @@ import {
   recordTaskTypeSuccess,
   boundParkedUntil,
 } from './taskSchedule.js';
-import { clearTaskTypeFailurePark, computeFailureBackoffMs, FAILURE_BACKOFF_BASE_MS, FAILURE_BACKOFF_CAP_MS, FAILURE_PARK_THRESHOLD } from './taskScheduleBackoff.js';
+import { clearTaskTypeFailurePark, recordTaskTypeFailureParkFix, computeFailureBackoffMs, FAILURE_BACKOFF_BASE_MS, FAILURE_BACKOFF_CAP_MS, FAILURE_PARK_THRESHOLD } from './taskScheduleBackoff.js';
 import {
   getBranchReconcileOutcome,
   recordBranchReconcileOutcome,
@@ -495,14 +495,14 @@ describe('taskSchedule', () => {
         });
         const { tasks } = await getScheduleStatus();
         expect(tasks['pr-watcher'].failureParks).toEqual([
-          { appId: 'app-1', appName: 'Example app-1', parkedAt, reason: 'task-blocked', consecutiveFailures: 5 },
+          { appId: 'app-1', appName: 'Example app-1', parkedAt, reason: 'task-blocked', consecutiveFailures: 5, fixPending: false },
         ]);
         expect(tasks['pr-watcher'].appSchedules).toHaveLength(ownCron ? 3 : 0);
         expect(tasks['pr-watcher'].unparkedAppRun).toEqual({
           parkedAppCount: 1, enabledAppCount: 3, nextRunAt: '2026-01-01T17:15:00.000Z',
         });
         expect(tasks['repo-sync'].failureParks).toEqual([
-          { appId: null, appName: null, parkedAt, reason: 'timeout', consecutiveFailures: 6 },
+          { appId: null, appName: null, parkedAt, reason: 'timeout', consecutiveFailures: 6, fixPending: false },
         ]);
         expect(tasks['do-release'].failureParks).toEqual([]);
         getAppTaskTypeOverrides.mockClear();
@@ -1156,6 +1156,41 @@ describe('taskSchedule', () => {
         expect(top.perApp['app-1'].failureParkedAt).toBeUndefined()
         expect(top.consecutiveFailures).toBe(4)
         expect(removeByMetadata).toHaveBeenCalledWith('failureParkKey', 'security:app-1')
+      })
+
+      it('clearTaskTypeFailurePark with expectedParkedAt leaves a newer park in place', async () => {
+        const parkedAt = '2026-01-02T00:00:00.000Z'
+        mockSchedule({
+          tasks: { security: { type: 'rotation', enabled: true } },
+          executions: { 'task:security': {
+            lastRun: null, count: 0,
+            perApp: { 'app-1': { lastRun: null, count: 0, consecutiveFailures: 6, failureParkedAt: parkedAt } }
+          } }
+        })
+        expect(await clearTaskTypeFailurePark('security', 'app-1', { expectedParkedAt: '2026-01-01T00:00:00.000Z' })).toBe(false)
+        expect(await clearTaskTypeFailurePark('security', 'app-1', { expectedParkedAt: parkedAt })).toBe(true)
+        const saved = JSON.parse(writeFile.mock.calls.at(-1)[1])
+        expect(saved.executions['task:security'].perApp['app-1'].failureParkedAt).toBeUndefined()
+      })
+
+      it('recordTaskTypeFailureParkFix binds the fix to one park and a later unpark drops it', async () => {
+        const parkedAt = '2026-01-02T00:00:00.000Z'
+        const fixCommit = 'b'.repeat(40)
+        mockSchedule({
+          tasks: { security: { type: 'rotation', enabled: true } },
+          executions: { 'task:security': {
+            lastRun: null, count: 0,
+            perApp: { 'app-1': { lastRun: null, count: 0, consecutiveFailures: 6, failureParkedAt: parkedAt } }
+          } }
+        })
+        expect(await recordTaskTypeFailureParkFix('security', 'app-1', { parkedAt: '2026-01-01T00:00:00.000Z', fixCommit })).toBe(false)
+        expect(await recordTaskTypeFailureParkFix('security', 'app-1', { parkedAt, fixCommit })).toBe(true)
+        let saved = JSON.parse(writeFile.mock.calls.at(-1)[1])
+        expect(saved.executions['task:security'].perApp['app-1'].failureParkFixCommit).toBe(fixCommit)
+        mockSchedule(saved)
+        expect(await clearTaskTypeFailurePark('security', 'app-1', { expectedParkedAt: parkedAt })).toBe(true)
+        saved = JSON.parse(writeFile.mock.calls.at(-1)[1])
+        expect(saved.executions['task:security'].perApp['app-1'].failureParkFixCommit).toBeUndefined()
       })
 
       it('shouldRunTask returns failure-parked for a parked type', async () => {

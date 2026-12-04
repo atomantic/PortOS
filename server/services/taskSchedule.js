@@ -54,7 +54,7 @@ export { PROMPT_VERSIONS, REFERENCE_WATCH_AUDITED_VERSION } from './taskPromptDe
 export { INTERVAL_TYPES, ON_DEMAND_ORIGINS } from './taskScheduleConstants.js';
 export { DEFAULT_TASK_INTERVALS, INSTALL_WIDE_TASK_TYPES, SELF_IMPROVEMENT_TASK_TYPES, getTaskTypeInvocation, requiresManagedAppTarget, requiresInstallWideTarget, isProgrammaticScheduledTaskType, stripManagedAgentOptionsFromOverride } from './taskScheduleRegistry.js';
 export { loadSchedule } from './taskScheduleStore.js';
-export { recordTaskTypeFailure, recordTaskTypeSuccess } from './taskScheduleBackoff.js';
+export { clearTaskTypeFailurePark, recordTaskTypeFailure, recordTaskTypeSuccess } from './taskScheduleBackoff.js';
 
 export {
   computePerpetualRecheckAt,

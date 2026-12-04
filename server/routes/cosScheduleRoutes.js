@@ -7,6 +7,7 @@ import {
   effortUpdateSchema,
   taskDataInputsSchema,
   cosScheduleTriggerBodySchema,
+  cosScheduleUnparkBodySchema,
   heldCheckoutRetireBodySchema,
   promptSourceSchema,
   PROMPT_SOURCES,
@@ -259,6 +260,21 @@ router.put('/schedule/task/:taskType', asyncHandler(async (req, res) => {
     source: { route: `${req.baseUrl}${req.route?.path ?? ''}`, method: req.method },
   });
   res.json({ success: true, taskType, interval: result, status });
+}));
+
+// POST /api/cos/schedule/task/:taskType/unpark - Clear one failure park without running it
+router.post('/schedule/task/:taskType/unpark', asyncHandler(async (req, res) => {
+  const { taskType } = req.params;
+  const { appId = null } = validateRequest(cosScheduleUnparkBodySchema, req.body ?? {});
+  const unparked = await taskSchedule.clearTaskTypeFailurePark(taskType, appId || null);
+  if (unparked) {
+    await logCosScheduleUpdate({
+      target: taskType,
+      patch: { unpark: appId || 'global' },
+      source: { route: `${req.baseUrl}${req.route?.path ?? ''}`, method: req.method },
+    });
+  }
+  res.json({ success: true, taskType, appId: appId || null, unparked });
 }));
 
 // POST /api/cos/schedule/trigger - Trigger an on-demand task

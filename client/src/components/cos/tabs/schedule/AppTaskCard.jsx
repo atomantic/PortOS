@@ -1,9 +1,9 @@
 import ProgressBar from '../../../ui/ProgressBar.jsx';
 import { memo } from 'react';
-import { Clock, AlertTriangle, SlidersHorizontal, GitMerge, PauseCircle } from '../../../icons';
+import { Clock, AlertTriangle, SlidersHorizontal, GitMerge, PauseCircle, PlayCircle } from '../../../icons';
 import { timeAgo } from '../../../../utils/formatters';
 import useTaskModelPins from '../../../../hooks/useTaskModelPins';
-import { describeNextRun, coverageTone, pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE } from './scheduleConstants';
+import { describeNextRun, coverageTone, failureParkScope, pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE } from './scheduleConstants';
 import TaskHeader from './TaskHeader';
 import RunTaskButton from './RunTaskButton';
 import TaskModelQuickControls from './TaskModelQuickControls';
@@ -18,7 +18,7 @@ import BranchReconcileOutcome from './BranchReconcileOutcome';
 // appContext embeds the same card on a selected app's Automation tab: the
 // caller owns app-scoped saves/runs and supplies override controls as children.
 // Keep global coverage/history and global pin writes out of that context.
-export default memo(function AppTaskCard({ taskType, config, recordLabel = config.displayName?.trim() || taskType, apps, appsStatus, onTrigger, onConfigure, onUpdate, providers, providersLoaded = true, activeProviderId, improvementDisabled, orderStep, appContext, children }) {
+export default memo(function AppTaskCard({ taskType, config, recordLabel = config.displayName?.trim() || taskType, apps, appsStatus, onTrigger, onUnpark, onConfigure, onUpdate, providers, providersLoaded = true, activeProviderId, improvementDisabled, orderStep, appContext, children }) {
   // Owned here, not in the controls, so Run can gate on the same `saving` flag —
   // it reads the server-side config, so a run fired mid-write uses the old pins.
   const pins = useTaskModelPins({ taskType, config, providers, activeProviderId, onUpdate });
@@ -184,6 +184,18 @@ export default memo(function AppTaskCard({ taskType, config, recordLabel = confi
                 disabledReason={runDisabledReason || (park.appId && appsStatus === 'ready'
                   && !apps?.some(app => app.id === park.appId && !app.archived) ? 'This app is no longer active' : '')}
               />
+            ))}
+            {onUnpark && retryParks.map(park => (
+              <button
+                key={`unpark-${park.appId ?? ''}`}
+                type="button"
+                onClick={() => onUnpark(taskType, park.appId)}
+                title="Clear the failure park so the task resumes on its schedule, without running it now"
+                className="flex items-center gap-1.5 px-3 py-1.5 text-sm rounded border border-port-border text-gray-300 hover:text-white hover:bg-port-border/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-port-accent transition-colors"
+              >
+                <PlayCircle size={13} />
+                Unpark ({failureParkScope(park)})
+              </button>
             ))}
             {appContext && (
               <button
