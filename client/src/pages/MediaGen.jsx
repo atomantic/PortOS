@@ -13,6 +13,7 @@ import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 const TAB_PRESENTATION = {
   image: { icon: ImageIcon },
   video: { icon: Film },
+  runway: { icon: Film },
   gif: { icon: Repeat2 },
   prompt: { icon: ScanEye },
   annotate: { icon: Pencil },

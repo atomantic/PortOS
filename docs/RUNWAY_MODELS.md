@@ -100,3 +100,21 @@ This integration does not claim to expose every Runway API operation.
 Tests use public schema excerpts and mocked transport, including refresh, cache
 restart/expiry, source failures and capability-specific request bodies. No paid
 Runway generation is needed for validation.
+
+## Runway Creative workspace credits
+
+**Media Gen → Runway** uses [Runway Creative MCP](https://help.runwayml.com/hc/en-us/articles/51931843164691-Connecting-to-Runway-MCP),
+not the developer API above. Connect on the PortOS host over loopback or from an
+authenticated PortOS session over HTTPS. Your browser returns to this instance
+after consent. No public callback, API key or developer credit purchase is needed.
+Disconnect removes the local credential; revoke the PortOS connection in Runway
+if you want to revoke it remotely as well.
+
+Check the connection to load the supported text-to-image and five-second 16:9
+video options advertised by the connected server. These generate one output,
+always in Credits Mode, even if the web app offers Unlimited Mode. PortOS does
+not try a second provider or retry an ambiguous generation. Use **Check status**
+and **Save to Media History** to import a completed task. Refreshing status or
+re-importing a finished task does not submit another generation. Jobs are owned
+by Runway; this surface does not cancel a remote render or affect an existing
+Runway Dev configuration.
