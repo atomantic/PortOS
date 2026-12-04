@@ -3,9 +3,11 @@ import { EventEmitter } from 'node:events';
 
 const scheduleMock = vi.fn();
 const cancelMock = vi.fn();
+const isInstanceFeatureEnabledMock = vi.fn(async () => true);
 const settingsEvents = new EventEmitter();
 let registeredEvent = null;
 vi.mock('./settings.js', () => ({ settingsEvents }));
+vi.mock('./instanceFeatures.js', () => ({ isInstanceFeatureEnabled: isInstanceFeatureEnabledMock }));
 vi.mock('./eventScheduler.js', () => ({
   schedule: (event) => { registeredEvent = event; return scheduleMock(event); },
   cancel: (id) => { registeredEvent = null; return cancelMock(id); },
@@ -20,6 +22,8 @@ let logSpy;
 beforeEach(() => {
   scheduleMock.mockClear();
   cancelMock.mockClear();
+  isInstanceFeatureEnabledMock.mockReset();
+  isInstanceFeatureEnabledMock.mockResolvedValue(true);
   registeredEvent = null;
   logs = [];
   logSpy = vi.spyOn(console, 'log').mockImplementation((line) => { logs.push(line); });
@@ -30,7 +34,7 @@ afterEach(() => {
   settingsEvents.removeAllListeners();
 });
 
-const build = (getConfig, runSync = vi.fn(), getLastRunAt = undefined) => ({
+const build = (getConfig, runSync = vi.fn(), getLastRunAt = undefined, extra = {}) => ({
   start: createSyncScheduler({
     id: 'demo-sync',
     label: 'Demo',
@@ -39,6 +43,7 @@ const build = (getConfig, runSync = vi.fn(), getLastRunAt = undefined) => ({
     getConfig,
     runSync,
     getLastRunAt,
+    ...extra,
   }),
   runSync,
 });
@@ -216,6 +221,98 @@ describe('createSyncScheduler', () => {
     expect(getLastRunAt).toHaveBeenCalledTimes(1);
     expect(scheduleMock).toHaveBeenCalledTimes(1);
     expect(scheduleMock.mock.calls[0][0].lastRunAt).toBeNull();
+  });
+
+  it('does not query isInstanceFeatureEnabled when featureId is omitted', async () => {
+    const { start, runSync } = build(vi.fn(async () => ({ enabled: true, intervalMinutes: 25 })));
+
+    await start();
+    await scheduleMock.mock.calls[0][0].handler();
+
+    expect(isInstanceFeatureEnabledMock).not.toHaveBeenCalled();
+    expect(runSync).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits registration at boot when featureId is disabled even if user sync is enabled', async () => {
+    isInstanceFeatureEnabledMock.mockResolvedValue(false);
+    const getConfig = vi.fn(async () => ({ enabled: true, intervalMinutes: 25 }));
+    const getLastRunAt = vi.fn(async () => null);
+    const { start } = build(getConfig, vi.fn(), getLastRunAt, { featureId: 'demo-feature' });
+
+    await start();
+    await start();
+
+    expect(isInstanceFeatureEnabledMock).toHaveBeenCalledWith('demo-feature');
+    expect(scheduleMock).not.toHaveBeenCalled();
+    expect(getConfig).not.toHaveBeenCalled();
+    expect(getLastRunAt).not.toHaveBeenCalled();
+    expect(logs.filter((line) => line === '🧪 Demo sync scheduler: feature disabled on this instance — skipping')).toHaveLength(1);
+  });
+
+  it('cancels active job on settings:updated when featureId turns off and re-arms on re-enable', async () => {
+    let featureEnabled = true;
+    let config = { enabled: true, intervalMinutes: 30 };
+    isInstanceFeatureEnabledMock.mockImplementation(async () => featureEnabled);
+    const { start } = build(async () => config, vi.fn(), undefined, { featureId: 'demo-feature' });
+
+    await start();
+    expect(scheduleMock).toHaveBeenCalledTimes(1);
+
+    featureEnabled = false;
+    settingsEvents.emit('settings:updated');
+    await start();
+    expect(cancelMock).toHaveBeenCalledExactlyOnceWith('demo-sync');
+    expect(registeredEvent).toBeNull();
+
+    // Re-enabling while user sync is off must stay unregistered.
+    config = { enabled: false, intervalMinutes: 30 };
+    featureEnabled = true;
+    settingsEvents.emit('settings:updated');
+    await start();
+    expect(scheduleMock).toHaveBeenCalledTimes(1);
+
+    // Re-enabling while user sync is on re-arms immediately.
+    featureEnabled = false;
+    settingsEvents.emit('settings:updated');
+    await start();
+    config = { enabled: true, intervalMinutes: 30 };
+    featureEnabled = true;
+    settingsEvents.emit('settings:updated');
+    await start();
+    expect(scheduleMock).toHaveBeenCalledTimes(2);
+    expect(registeredEvent).not.toBeNull();
+  });
+
+  it('re-checks isInstanceFeatureEnabled at tick time and skips runSync when disabled', async () => {
+    let featureEnabled = true;
+    isInstanceFeatureEnabledMock.mockImplementation(async () => featureEnabled);
+    const getConfig = vi.fn(async () => ({ enabled: true, intervalMinutes: 25 }));
+    const { start, runSync } = build(getConfig, vi.fn(), undefined, { featureId: 'demo-feature' });
+
+    await start();
+    const handler = scheduleMock.mock.calls[0][0].handler;
+
+    featureEnabled = false;
+    await handler();
+
+    expect(runSync).not.toHaveBeenCalled();
+    expect(getConfig).toHaveBeenCalledTimes(1);
+    expect(logs).toContain('🧪 Demo sync scheduler: feature disabled since registration — skipping run');
+  });
+
+  it('cancels active feature-gated job when settings:invalidated fires and feature fails closed', async () => {
+    let featureEnabled = true;
+    isInstanceFeatureEnabledMock.mockImplementation(async () => featureEnabled);
+    const { start } = build(async () => ({ enabled: true, intervalMinutes: 25 }), vi.fn(), undefined, { featureId: 'demo-feature' });
+
+    await start();
+    expect(scheduleMock).toHaveBeenCalledTimes(1);
+
+    featureEnabled = false;
+    settingsEvents.emit('settings:invalidated');
+    await start();
+    expect(cancelMock).toHaveBeenCalledExactlyOnceWith('demo-sync');
+    expect(registeredEvent).toBeNull();
   });
 });
 
