@@ -73,7 +73,9 @@ vi.mock('../branchReconcile.js', () => ({
 vi.mock('../git/status.js', () => ({
   getDefaultBranch: vi.fn().mockResolvedValue('main'),
 }));
-vi.mock('../git/branchEvidence.js', () => ({
+// The ancestry-only helper stays real: it drives the mocked execGit below.
+vi.mock('../git/branchEvidence.js', async importActual => ({
+  isAncestorOfOriginDefault: (await importActual()).isAncestorOfOriginDefault,
   hasBranchMergeEvidence: vi.fn().mockResolvedValue(true),
 }));
 vi.mock('../forgeAuth.js', () => ({

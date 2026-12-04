@@ -8,7 +8,7 @@ import { DONE_SENTINEL_NAME, doneSentinelCandidateNames } from '../../lib/agent/
 import { execGit } from '../../lib/execGit.js';
 import { rmGuarded } from '../../lib/fileUtils.js';
 import { PROTECTED_BRANCHES } from '../../lib/gitArgs.js';
-import { decideForceRemoval, decideWith } from '../branchRetirementDecision.js';
+import { decideCheckoutRemoval, decideForceRemoval, decideWith } from '../branchRetirementDecision.js';
 import { withGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { WORKTREES_DIR, pathsEqual } from './paths.js';
 import { WORKTREE_ADD_TIMEOUT_MS } from './gitErrors.js';
@@ -468,14 +468,12 @@ export async function removeWorktreeNow(agentId, sourceWorkspace, branchName, op
     const base = await getDefaultBranch(sourceWorkspace, { strict: true }).catch(() => null);
     if (base) mergeTarget = await resolveMergeTarget(sourceWorkspace, base);
   };
-  const completionHold = expectedHead => removalCompletionHold({ ownershipHold, sourceWorkspace, branchName, mergeTarget, expectedHead });
   // A follow-up on a branch the primary checkout owns runs DETACHED (createWorktree):
   // there is no branch to protect, merge or delete, so only its commits matter.
   // Probed lazily: every early refusal above the removal step is a pure-status exit.
   let detachedProbe = null;
   const detachedCheckout = () => detachedProbe ||= listWorktrees(sourceWorkspace)
     .then(trees => trees.find(wt => canonicalPath(wt.path) === canonicalPath(worktreePath) && wt.detached && !wt.branch) || null, () => null);
-  const detachedHold = head => removalDetachedHold({ ownershipHold, sourceWorkspace, head });
   const ignoredPaths = [DONE_SENTINEL_NAME, ...doneSentinelCandidateNames(agentId)];
   // Set once the forge reports the branch's PR merged at this commit: removal
   // skips the dirt check only while the observed head is still that commit.
@@ -483,8 +481,7 @@ export async function removeWorktreeNow(agentId, sourceWorkspace, branchName, op
   const observeCheckout = async () => {
     const detached = Boolean(await detachedCheckout());
     return observeWorktreeForRemoval({
-      sourceWorkspace, worktreePath, branchName, options, ignoredPaths, deliveredHead, detached,
-      checkHold: detached ? detachedHold : completionHold,
+      sourceWorkspace, worktreePath, branchName, options, ignoredPaths, deliveredHead, detached, ownershipHold, mergeTarget,
     });
   };
   // One mutation as a single critical section: owners first, then `admit` (which
@@ -748,30 +745,43 @@ async function mergeAgentBranchIntoDefault({ sourceWorkspace, branchName, warnin
   return { stop: null, merged, commitsAhead, mergeRefused };
 }
 
-/** Why a branch-backed checkout may not be removed right now, or null when it may be. */
-async function removalCompletionHold({ ownershipHold, sourceWorkspace, branchName, mergeTarget, expectedHead }) {
-  const owner = await ownershipHold();
-  if (owner) return owner;
-  const { readBranchCompletionHold } = await import('../branchCompletionPolicy.js');
-  const policy = await readBranchCompletionHold({ repoPath: sourceWorkspace, branch: branchName, retirement: true });
-  if (policy) return policy;
-  const [{ getDefaultBranch }, { hasBranchMergeEvidence }] = await Promise.all([
-    import('../git/status.js'), import('../git/branchEvidence.js'),
-  ]);
+/**
+ * Why the branch itself may not go, or false: protected or the default, the
+ * default (or the merge target) unreadable, or its ref no longer at `expectedHead`.
+ */
+async function removalBranchHold({ sourceWorkspace, branchName, mergeTarget, expectedHead }) {
+  const { getDefaultBranch } = await import('../git/status.js');
   const defaultBranch = await getDefaultBranch(sourceWorkspace, { strict: true }).catch(() => null);
   if (!defaultBranch || !mergeTarget) return 'default-branch-unavailable';
   if (PROTECTED_BRANCHES.includes(branchName) || branchName === defaultBranch) return 'protected-branch';
   const head = (await execGit(['rev-parse', '--verify', `refs/heads/${branchName}`], sourceWorkspace).catch(() => null))?.stdout?.trim();
-  if (!head || (expectedHead && head !== expectedHead)) return 'branch-head-changed-or-unavailable';
-  return await hasBranchMergeEvidence(sourceWorkspace, head, mergeTarget).catch(() => false) ? null : 'merge-evidence-unavailable';
+  return !head || head !== expectedHead ? 'branch-head-changed-or-unavailable' : false;
 }
 
-/** The detached-follow-up counterpart of removalCompletionHold: only unpublished commits matter. */
-async function removalDetachedHold({ ownershipHold, sourceWorkspace, head }) {
-  const owner = await ownershipHold();
-  if (owner) return owner;
-  const contained = await execGit(['branch', '-r', '--contains', head], sourceWorkspace, { ignoreExitCode: true }).catch(() => null);
-  return contained?.exitCode === 0 && contained.stdout.trim() ? null : 'detached-head-unpublished';
+/**
+ * The removal gate (`decideCheckoutRemoval`) for one observed checkout. A branch
+ * checkout re-proves its owners, completion policy, the branch itself, content
+ * and merge evidence at the observed head. A detached follow-up owns no branch
+ * of its own, so only its owners, content and that a remote ref contains its
+ * head matter.
+ */
+function removalGate({ sourceWorkspace, branchName, tree, detached, ownershipHold, mergeTarget, dirtPolicy }) {
+  // Content is read last: removal discards what the status read found.
+  const expect = detached
+    ? { detached: true, head: true, ownerHold: true, dirtPolicy, contentLast: true, reasons: { unmerged: 'detached-head-unpublished' } }
+    : { head: true, ownerHold: true, policy: true, protectedBranch: true, dirtPolicy, contentLast: true, reasons: { unmerged: 'merge-evidence-unavailable' } };
+  const readers = {
+    ownerHold: async () => (await ownershipHold()) || false,
+    policyHold: async () => (await import('../branchCompletionPolicy.js'))
+      .readBranchCompletionHold({ repoPath: sourceWorkspace, branch: branchName, retirement: true }),
+    protectedBranch: () => removalBranchHold({ sourceWorkspace, branchName, mergeTarget, expectedHead: tree.head }),
+    mergeEvidence: async () => {
+      if (!detached) return (await import('../git/branchEvidence.js')).hasBranchMergeEvidence(sourceWorkspace, tree.head, mergeTarget).catch(() => false);
+      const contained = await execGit(['branch', '-r', '--contains', tree.head], sourceWorkspace, { ignoreExitCode: true }).catch(() => null);
+      return contained?.exitCode === 0 && Boolean(contained.stdout.trim());
+    },
+  };
+  return (holder, dirty) => decideWith(facts => decideCheckoutRemoval({ tree, holder, expect, facts }), { ...readers, dirty });
 }
 
 /**
@@ -788,28 +798,29 @@ async function readDeliveredHead({ sourceWorkspace, branchName, detachedCheckout
 
 /**
  * Observe the checkout, refuse on a hold, and return the gate removal re-runs at Git's
- * mutation boundary (owners can register without the ownership lock). `deliveredHead`
- * skips the dirt check only while the observed head is still that commit.
+ * mutation boundary (owners can register without the ownership lock). The
+ * observation itself re-proves every gate but content, which the inspection
+ * read; the removal re-reads content too, except while the observed head is
+ * still `deliveredHead` (its PR merged there, so its content is disposable) or
+ * the directory is gone (nothing is left to lose).
  */
-async function observeWorktreeForRemoval({ sourceWorkspace, worktreePath, branchName, options, ignoredPaths, deliveredHead, detached, checkHold }) {
+async function observeWorktreeForRemoval({ sourceWorkspace, worktreePath, branchName, options, ignoredPaths, deliveredHead, detached, ownershipHold, mergeTarget }) {
   const tree = (await listWorktrees(sourceWorkspace)).find(wt => canonicalPath(wt.path) === canonicalPath(worktreePath));
   if (!tree || (detached ? !tree.detached || tree.branch : tree.branch !== `refs/heads/${branchName}`)) throw new Error('worktree-holder-changed');
-  const hold = await checkHold(tree.head);
+  const gate = removalGate({
+    sourceWorkspace, branchName, tree, detached, ownershipHold, mergeTarget, dirtPolicy: options.discardDirt ? 'allow' : 'hold',
+  });
+  const hold = (await gate(tree, () => false)).hold?.reason;
   if (hold) throw new Error(hold);
+  const readDirt = async () => {
+    if ((deliveredHead && tree.head.toLowerCase() === deliveredHead) || !existsSync(tree.path)) return false;
+    const status = await execGit(['status', '--porcelain'], tree.path).then(r => r.stdout, () => null);
+    if (status === null) return null;
+    return !classifyWorktreeDirt(status, { ignoredPaths, preserveLockfiles: options.preserveLockfiles === true }).clean;
+  };
   return {
     head: tree.head, path: tree.path, branch: detached ? null : branchName,
-    verify: async holder => {
-      if (!holder || holder.head !== tree.head || Boolean(holder.detached) !== Boolean(tree.detached)) return 'worktree-holder-changed';
-      if (!detached && holder.branch !== tree.branch) return 'worktree-holder-changed';
-      const hold = await checkHold(tree.head);
-      if (hold) return hold;
-      if ((deliveredHead && tree.head.toLowerCase() === deliveredHead) || !existsSync(tree.path)) return null;
-      const status = await execGit(['status', '--porcelain'], tree.path).then(r => r.stdout, () => null);
-      if (status === null) return 'worktree-status-unavailable';
-      const dirt = classifyWorktreeDirt(status, { ignoredPaths, preserveLockfiles: options.preserveLockfiles === true });
-      if (!dirt.clean && !options.discardDirt) return 'worktree-dirty';
-      return null;
-    },
+    verify: async holder => (await gate(holder, readDirt)).hold?.reason ?? null,
   };
 }
 

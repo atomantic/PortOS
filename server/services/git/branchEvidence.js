@@ -8,6 +8,24 @@ import { repoObservationEnv } from '../repoBranchSnapshot.js';
 const COMMIT_SHA_RE = /^[a-f0-9]{40}(?:[a-f0-9]{24})?$/i;
 
 /**
+ * Whether `head` is already an ancestor of `refs/remotes/origin/<defaultBranch>`:
+ * ancestry only, no patch equivalence, read with the observation env and
+ * replace objects off so a local replacement cannot fake containment. False on
+ * any failed read.
+ *
+ * @param {string} dir - Repo working directory
+ * @param {string} head - Commit to look for
+ * @param {string|null} defaultBranch - The repository's default branch name
+ * @returns {Promise<boolean>}
+ */
+export async function isAncestorOfOriginDefault(dir, head, defaultBranch) {
+  if (!head || !defaultBranch) return false;
+  const result = await execGit(['merge-base', '--is-ancestor', head, `refs/remotes/origin/${defaultBranch}`], dir,
+    { ignoreExitCode: true, env: { ...repoObservationEnv(), GIT_NO_REPLACE_OBJECTS: '1' } }).catch(() => null);
+  return result?.exitCode === 0;
+}
+
+/**
  * How a branch's `head` came to be inside `target`, for merged retirement
  * (#16625). Ancestry alone cannot tell a merged branch from one created at the
  * default branch a minute ago, so this separates them:

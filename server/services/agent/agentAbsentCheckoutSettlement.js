@@ -5,8 +5,8 @@ import { shortBranch, findValidCheckoutCaptures } from '../completedCheckoutEvid
 import { readLocalBranchPresence, readCheckoutPathPresence } from '../repoCleanupObservation.js';
 import { resolve } from 'path';
 import { getDefaultBranch } from '../git/status.js';
+import { isAncestorOfOriginDefault } from '../git/branchEvidence.js';
 import { listWorktrees } from '../worktreeManager.js';
-import { execGit } from '../../lib/execGit.js';
 import { resolveTaskTargetBranch } from '../../lib/taskTargetBranch.js';
 import { probePrForBranch } from '../prProbe.js';
 import { withClaimOwnershipLock, readClaimOwnershipAgents } from '../cos/cosClaimOwnership.js';
@@ -120,10 +120,7 @@ export async function settleReleasedSelectionHistory(agentId, metadata, branch, 
 
 async function containedInDefaultBranch(sourceWorkspace, head) {
   const branch = await getDefaultBranch(sourceWorkspace, { allowRemote: false, strict: true }).catch(() => null);
-  if (!branch) return false;
-  const result = await execGit(['merge-base', '--is-ancestor', head, `refs/remotes/origin/${branch}`], sourceWorkspace,
-    { ignoreExitCode: true, env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1' } }).catch(() => null);
-  return result?.exitCode === 0;
+  return isAncestorOfOriginDefault(sourceWorkspace, head, branch);
 }
 
 /** Already removed checkouts need delivery proof, not a retroactive backup. */

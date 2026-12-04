@@ -266,29 +266,21 @@ async function agentDataCleanup() {
  * forge probe failed rather than guessing.
  */
 async function retireMergedBranches(app, getLiveProtectedIds) {
-  const [{ retireMergedCheckouts, buildActiveOwnerIds }, { readClaimOwnershipAgents }] = await Promise.all([
+  const [{ retireMergedCheckouts }, { readReconcileOwnership }] = await Promise.all([
     import('../branchReconcile.js'),
-    import('../cos/cosClaimOwnershipState.js')
+    import('../reconcileOwnership.js')
   ])
-  const liveAgents = await readClaimOwnershipAgents().catch(() => null)
-  if (!Array.isArray(liveAgents)) return { cleaned: [], hold: 'claim-ownership-unreadable' }
-  const pendingMergeBranches = await readPendingMergeBranches(app)
+  // This job never drives a merge, so the pending-merge queue is read without a nudge.
+  const { pendingMergeBranches, activeAgentIds, claimOwners } = await readReconcileOwnership(app, { readLiveIds: getLiveProtectedIds })
+  if (!claimOwners) return { cleaned: [], hold: 'claim-ownership-unreadable' }
   const result = await retireMergedCheckouts(app.repoPath, {
     appId: app.id,
-    activeAgentIds: buildActiveOwnerIds(getLiveProtectedIds(), liveAgents),
-    claimOwners: { agents: liveAgents, readAgents: readClaimOwnershipAgents },
+    activeAgentIds,
+    claimOwners,
     forgeAccount: app.forgeAccount || null,
     ...(pendingMergeBranches !== undefined && { pendingMergeBranches })
   })
   return result.forgeUnavailable ? { cleaned: result.cleaned || [], hold: 'forge-unavailable' } : result
-}
-
-// Mirrors branch-reconcile's read, minus its merge nudge: this job never drives
-// a merge. `undefined` = nothing queued; the Set holds queued PR branches.
-async function readPendingMergeBranches(app) {
-  if (!app.pendingMergePrs?.length) return undefined
-  const { readPendingMergePrs } = await import('../prWatcher.js')
-  return new Set(readPendingMergePrs(app).map(entry => entry?.prBranch).filter(Boolean))
 }
 
 /**

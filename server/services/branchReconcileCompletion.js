@@ -1,9 +1,8 @@
 import { observeCleanupTarget, verifyCleanupCompletion, recordCleanupCompletion } from './cleanupOnlyCompletion.js';
 import { getAppById } from './apps.js';
 import { getTaskById } from './cos/cosTaskStore.js';
-import { getActiveAgentIds } from './agent/agentState.js';
-import { readClaimOwnershipAgents } from './cos/cosClaimOwnership.js';
-import { reconcile, buildActiveOwnerIds, describeIdleReconcilePark } from './branchReconcile.js';
+import { readReconcileOwnership } from './reconcileOwnership.js';
+import { reconcile, describeIdleReconcilePark } from './branchReconcile.js';
 import { emitLog } from './cos/cosEvents.js';
 import { isFalsyMeta } from '../lib/metadataFlags.js';
 import { sameCheckoutPath } from '../lib/pathContainment.js';
@@ -26,18 +25,16 @@ export async function settleBranchReconcileRun(agent) {
     emitLog('warn', 'Branch reconciliation skipped: no managed app target', { taskId: agent.taskId });
     return null;
   }
-  const agents = await readClaimOwnershipAgents();
-  if (!Array.isArray(agents)) throw new Error('Branch reconciliation ownership state unavailable');
   // Branches queued for the pr-watcher merge coordinator count as owned (#12258).
-  const { readPendingMergePrs } = await import('./prWatcher.js');
-  const pendingMergeBranches = new Set(readPendingMergePrs(app).map((entry) => entry?.prBranch).filter(Boolean));
+  const { pendingMergeBranches, activeAgentIds, claimOwners, ownersError } = await readReconcileOwnership(app);
+  if (!claimOwners) throw ownersError ?? new Error('Branch reconciliation ownership state unavailable');
   const result = await reconcile(app.repoPath, {
     appId: app.id,
     cleanup: true,
     reapSuperseded: !isFalsyMeta(task.metadata.reapSuperseded),
     pendingMergeBranches,
-    activeAgentIds: buildActiveOwnerIds(new Set(getActiveAgentIds()), agents),
-    claimOwners: { agents, readAgents: readClaimOwnershipAgents },
+    activeAgentIds,
+    claimOwners,
     forgeAccount: app.forgeAccount || null
   });
   const { recordBranchReconcileOutcome } = await import('./branchReconcileOutcome.js');

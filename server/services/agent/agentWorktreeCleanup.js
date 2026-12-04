@@ -13,7 +13,8 @@ import { getDefaultBranch, getRepoBranches } from '../git/status.js';
 import { push } from '../git/sync.js';
 import { createPR, generatePRDescription, requestCopilotReview, suggestPRTitle } from '../git/prs.js';
 import { deleteBranch } from '../git/cleanup.js';
-import { hasBranchMergeEvidence } from '../git/branchEvidence.js';
+import { hasBranchMergeEvidence, isAncestorOfOriginDefault } from '../git/branchEvidence.js';
+import { decideCheckoutRemoval, decideWith } from '../branchRetirementDecision.js';
 import { resolveForgeForRepo } from '../forgeAuth.js';
 import { claimCheckoutOwnerReason, isClaimCheckoutPath } from '../../lib/claimContinuation.js';
 import { isTruthyMeta } from './agentState.js';
@@ -251,31 +252,38 @@ async function cleanupUncapturedClaimBranch({ sourceWorkspace, branch, remoteOpt
 }
 
 async function verifyClaimWorktreeRemoval({ agentId, sourceWorkspace, branch, capture, merged, owner, holder, trees }) {
-  const reason = await owner();
-  if (reason) return reason;
-  if (!holder || holder.branch !== `refs/heads/${branch}` || holder.head !== capture.head) return 'checkout-changed';
-  const current = await readCompletedCheckoutIdentity({
-    repoPath: sourceWorkspace, branch, path: capture.path, head: capture.head, worktrees: trees,
-  }).catch(() => null);
-  if (!current) return 'checkout-changed';
-  // Only the consumed, untracked sentinel belongs to completion cleanup.
-  // Leave Git to reject a dirty checkout even when its exact HEAD was merged.
-  const sentinelNames = doneSentinelCandidateNames(agentId);
-  const sentinels = await execGit(['ls-files', '--others', '--exclude-standard', '-z', '--', ...sentinelNames], capture.path)
-    .catch(() => null);
-  if (!sentinels) return 'checkout state unavailable';
-  const untracked = new Set(sentinels.stdout.split('\0'));
-  await Promise.all(sentinelNames.filter(name => untracked.has(name))
-    .map(name => rm(join(capture.path, name), { force: true }).catch(() => null)));
-  if (!merged) {
-    const base = await getDefaultBranch(sourceWorkspace, { strict: true, allowRemote: false }).catch(() => null);
-    const [status, contained] = await Promise.all([
-      execGit(['status', '--porcelain', '--untracked-files=all'], capture.path, { ignoreExitCode: true }).catch(() => null),
-      base ? execGit(['merge-base', '--is-ancestor', capture.head, `refs/remotes/origin/${base}`], sourceWorkspace, { ignoreExitCode: true }).catch(() => null) : null,
-    ]);
-    if (status?.exitCode !== 0 || status.stdout.trim() || contained?.exitCode !== 0) return 'unmerged work retained';
-  }
-  return null;
+  const changed = 'checkout-changed';
+  const unmerged = 'unmerged work retained';
+  return (await decideWith(facts => decideCheckoutRemoval({
+    tree: { path: capture.path, branch: `refs/heads/${branch}`, head: capture.head }, holder, facts,
+    expect: {
+      head: true, ownerHold: true, receipt: true,
+      // A forge-merged head leaves dirt to Git, which refuses a dirty checkout
+      // without force even when its exact HEAD was merged.
+      dirtPolicy: merged ? 'allow' : 'hold',
+      reasons: { holderChanged: changed, receipt: changed, statusUnavailable: 'checkout state unavailable', dirty: unmerged, unmerged },
+    },
+  }), {
+    ownerHold: async () => (await owner()) || false,
+    receipt: async () => Boolean(await readCompletedCheckoutIdentity({
+      repoPath: sourceWorkspace, branch, path: capture.path, head: capture.head, worktrees: trees,
+    }).catch(() => null)),
+    dirty: async () => {
+      // Only the consumed, untracked sentinel belongs to completion cleanup.
+      const sentinelNames = doneSentinelCandidateNames(agentId);
+      const sentinels = await execGit(['ls-files', '--others', '--exclude-standard', '-z', '--', ...sentinelNames], capture.path)
+        .catch(() => null);
+      if (!sentinels) return null;
+      const untracked = new Set(sentinels.stdout.split('\0'));
+      await Promise.all(sentinelNames.filter(name => untracked.has(name))
+        .map(name => rm(join(capture.path, name), { force: true }).catch(() => null)));
+      if (merged) return false;
+      const status = await execGit(['status', '--porcelain', '--untracked-files=all'], capture.path, { ignoreExitCode: true }).catch(() => null);
+      return status?.exitCode === 0 ? Boolean(status.stdout.trim()) : null;
+    },
+    mergeEvidence: async () => merged || isAncestorOfOriginDefault(sourceWorkspace, capture.head,
+      await getDefaultBranch(sourceWorkspace, { strict: true, allowRemote: false }).catch(() => null)),
+  })).hold?.reason ?? null;
 }
 
 async function cleanupCapturedClaimBranch({ agentId, sourceWorkspace, branch, capture, merged, remoteOpts, deps, held }) {
