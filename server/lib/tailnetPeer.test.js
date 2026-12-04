@@ -44,4 +44,10 @@ describe('isTailnetPeer', () => {
       expect(isTailnetPeer(peer)).toBe(false);
     }
   });
+
+  it('rejects a malformed address whose leading octets look like CGNAT', () => {
+    for (const address of ['100.64.999.1', '100.127.0.999']) {
+      expect(isTailnetPeer({ address })).toBe(false);
+    }
+  });
 });

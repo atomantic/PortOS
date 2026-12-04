@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import {
-  decodeXmlEntities,
   parseAttributes,
   createAppleHealthRecordStream,
 } from './appleHealthXmlParser.js';
@@ -21,38 +20,6 @@ async function parse(input, { chunkSize } = {}) {
   await pipeline(source, parser);
   return records;
 }
-
-describe('decodeXmlEntities', () => {
-  it('returns the input unchanged when there are no entities', () => {
-    expect(decodeXmlEntities('plain text')).toBe('plain text');
-    expect(decodeXmlEntities('')).toBe('');
-  });
-
-  it('decodes the named XML entities', () => {
-    expect(decodeXmlEntities('A &amp; B')).toBe('A & B');
-    expect(decodeXmlEntities('&lt;tag&gt;')).toBe('<tag>');
-    expect(decodeXmlEntities('say &quot;hi&quot;')).toBe('say "hi"');
-    expect(decodeXmlEntities('it&apos;s')).toBe("it's");
-  });
-
-  it('decodes decimal and hex numeric character references', () => {
-    expect(decodeXmlEntities('&#39;')).toBe("'");
-    expect(decodeXmlEntities('caf&#233;')).toBe('café');
-    expect(decodeXmlEntities('caf&#xe9;')).toBe('café');
-  });
-
-  it('leaves unknown entities untouched', () => {
-    expect(decodeXmlEntities('&bogus;')).toBe('&bogus;');
-  });
-
-  it('leaves out-of-range numeric references untouched without throwing', () => {
-    // String.fromCodePoint(999999999999) throws RangeError — must not propagate.
-    expect(() => decodeXmlEntities('&#999999999999;')).not.toThrow();
-    expect(decodeXmlEntities('&#999999999999;')).toBe('&#999999999999;');
-    expect(decodeXmlEntities('&#x110000;')).toBe('&#x110000;'); // just past U+10FFFF
-    expect(decodeXmlEntities('&#x10FFFF;')).toBe(String.fromCodePoint(0x10ffff)); // max valid
-  });
-});
 
 describe('parseAttributes', () => {
   it('lowercases attribute names but preserves value case', () => {

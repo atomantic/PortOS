@@ -244,6 +244,7 @@ describe('CI test impact planner', () => {
       'client/biome.jsonc',
       'server/biome.jsonc',
       'biome.jsonc',
+      'biome.rules.jsonc',
       'server/lint-pg-json.grit',
       'lint-no-raw-pm2-jlist.grit',
       'client/lint-no-random-uuid.grit',
