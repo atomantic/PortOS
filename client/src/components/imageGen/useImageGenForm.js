@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import useListResource from '../../hooks/useListResource';
 import { getNavPageForPath } from '../../../../server/lib/navManifest.js';
 import { appendTriggerWords } from '../../lib/loraTriggers';
+import { resolveDefaultImageMode } from '../../../../server/lib/imageGenCapabilities.js';
 import { composeStyledPrompt } from '../../lib/composeStyledPrompt';
 import { universeStylePreset, withUniverseLabel } from '../../lib/universeStylePreset';
 import { RUNNER_FAMILIES, loraCompatKey, loraCompatKeysMatch, loraFamilyOf, usesDiffusersRunner } from '../../lib/runnerFamilies';
@@ -187,7 +188,7 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, handof
       denoiseByMode[mode] = cleaners.denoise;
       savedModelsByMode[mode] = config?.model;
     }
-    const saved = settings?.imageGen?.mode || IMAGE_GEN_MODE.EXTERNAL;
+    const saved = resolveDefaultImageMode(settings);
     const next = configureBackends(backends, saved);
     setSavedCloudModelsByMode(savedModelsByMode);
     setSavedLocalModelId(settings?.imageGen?.local?.modelId || '');
