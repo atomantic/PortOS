@@ -3,12 +3,9 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { assertFlux2InputsCompatible } from '../../lib/flux2Inputs.js';
 import { FLUX2_VENV_DEFAULT, resolveFlux2Python } from '../../lib/pythonSetup.js';
-import { usesFlux3, usesMinimaxH3Image, usesMossSwift } from '../../lib/imageRuntimeRemedies.js';
 import { localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { flux2Bf16BaseRepo, flux2RepoRevision, isErnie, isFlux2, isHiDream, isQwen, usesDiffusersRunner } from '../../lib/runners.js';
-import { flux3RenderArgs } from './flux3Runtime.js';
-import { minimaxH3ImageRenderArgs } from './minimaxH3ImageRuntime.js';
-import { mossRenderArgs } from './mossRuntime.js';
+import { imageRuntimeFor } from './isolatedRuntimes.js';
 
 const diffusersRenderArgs = ({ model, prompt, negativePrompt, width, height, steps, guidance, seed, outputPath, loraPaths = [], loraScales = [], stepwiseDir, initImagePath, initImageStrength, referenceImagePaths = [] }) => {
   const modelId = model?.id;
@@ -261,9 +258,8 @@ const mfluxArgs = ({ pythonPath, model, mfluxModelPath, prompt, negativePrompt, 
 export const buildArgs = ({ loraPaths = [], loraScales = [], referenceImagePaths = [], referenceImageStrengths = [], platform = process.platform, ...rest }) => {
   const inputs = { ...rest, loraPaths, loraScales, referenceImagePaths, referenceImageStrengths };
   const { model } = inputs;
-  if (usesFlux3(model)) return flux3RenderArgs(inputs);
-  if (usesMinimaxH3Image(model)) return minimaxH3ImageRenderArgs(inputs);
-  if (usesMossSwift(model)) return mossRenderArgs(inputs);
+  const runtime = imageRuntimeFor(model);
+  if (runtime) return runtime.renderArgs(inputs);
   if (usesDiffusersRunner(model)) return diffusersRenderArgs(inputs);
   if (isFlux2(model)) return flux2RenderArgs(model, inputs);
   if (platform === 'win32') return mfluxWindowsArgs(inputs);
