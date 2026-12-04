@@ -1,9 +1,9 @@
 /**
- * One table of Music Video shot fields and what happens to each (#21614): a re-plan,
- * a split, and an edit under an approved storyboard. `carryOver`, the split seed and
- * `SCENE_SHOT_EDIT_FIELDS` in services/musicVideo/sceneListLogic.js are all derived
- * from it, and a test fails when the shot schema and this table disagree, so a new
- * field cannot merge without its answers.
+ * One table of Music Video shot fields: what a re-plan, a split and an approved edit do to each.
+ *
+ * `carryOver`, the split seed and `SCENE_SHOT_EDIT_FIELDS` in sceneListLogic.js derive from it,
+ * and a test fails when the shot schema and this table disagree (#21614), so a new field
+ * cannot merge without its answers.
  *
  * Rule values:
  *  - replan: 'keep'  copy from the old shot when it is set (truthy, non-empty array)
