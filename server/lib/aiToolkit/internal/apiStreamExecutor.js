@@ -17,6 +17,22 @@ import { runOwnership } from './runOwnership.js';
 import { safeJsonParse } from './runStore.js';
 import { safeSettle } from './runCallbacks.js';
 
+/**
+ * Cancel the stream reader and release its lock. Once the run's own abort
+ * (stall/absolute deadline or stop) has destroyed the socket, `cancel()`
+ * rejects with that stored abort: the teardown the run asked for, not a
+ * failure, and it says nothing about whether the terminal record was saved.
+ * The lock is released either way; only an unexpected error rejects.
+ */
+async function releaseReader(reader, signal) {
+  let failure = null;
+  try { await reader.cancel?.(); }
+  catch (err) { if (!signal.aborted) failure = err; }
+  try { reader.releaseLock?.(); }
+  catch (err) { failure ??= err; }
+  if (failure) throw failure;
+}
+
 export function createApiStreamExecutor({
   runsPath, screenshotsDir, patchRunMetadata, activeRuns, activeStopRequests,
   hooks, providerStatusService, handleProviderError, withAssetPublication, consumeActiveStop,
@@ -398,8 +414,10 @@ export function createApiStreamExecutor({
     }).finally(async () => {
       // A timeout can finish metadata before the aborted reader settles.
       // Resource ownership ends only after both transport and saving finish.
-      try { await reader.cancel?.(); reader.releaseLock?.(); }
-      catch (err) { onPersistenceFailure?.(); console.error(`❌ Run ${runId} reader cleanup failed: ${err.message}`); }
+      await releaseReader(reader, controller.signal).catch(err => {
+        onPersistenceFailure?.();
+        console.error(`❌ Run ${runId} reader cleanup failed: ${err.message}`);
+      });
       await finalizer.settled();
       onSettled?.();
     }).catch(handlerErr => {
