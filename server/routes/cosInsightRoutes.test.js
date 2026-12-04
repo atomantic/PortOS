@@ -449,7 +449,7 @@ describe('CoS Insight Routes', () => {
         count: 2,
         // …and it describes the error, not the warning that happened to sort first.
         description: 'example-app failed to auto-restart',
-        action: { label: 'Check Health', route: '/cos/health' }
+        action: { label: 'Check Health', route: '/system-resources/overview' }
       }));
     });
 

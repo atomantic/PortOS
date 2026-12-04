@@ -183,34 +183,20 @@ describe('ChiefOfStaff insight freshness (#2654)', () => {
     expect(api.getCosActionableInsights.mock.calls.length).toBe(before);
   });
 
-  it('does NOT re-fetch insights on the manual "Run Check" button (no second process-restart)', async () => {
-    await renderSettledAt('health');
-    await waitFor(() => expect(api.getCosHealth).toHaveBeenCalled());
-    const before = api.getCosActionableInsights.mock.calls.length;
+  // The retired Health tab used to render these states; the Issues tile is
+  // now the CoS page's only reader of the snapshot, so it carries the contract.
+  const issuesTile = async () => (await screen.findAllByRole('button', { name: /^Issues:/ }))[0];
 
-    const button = await screen.findByRole('button', { name: /Run Check/i });
-    fireEvent.click(button);
-
-    // The button runs its own health check via forceHealthCheck and shows the
-    // result — but must NOT also hit the insights endpoint, which would run a
-    // second process-restarting health check ~1s later. The Tasks route refreshes its own banner.
-    await waitFor(() => expect(api.forceHealthCheck).toHaveBeenCalledWith({ silent: true }));
-    await act(async () => { await Promise.resolve(); });
-    expect(api.getCosActionableInsights.mock.calls.length).toBe(before);
-  });
-
-  it('keeps the Health tab pending until its own read settles', async () => {
+  it('keeps the Issues tile unobserved until the health read settles', async () => {
     let releaseHealth;
     api.getCosHealth.mockReturnValue(new Promise((resolve) => { releaseHealth = resolve; }));
-    await renderSettledAt('health');
+    await renderSettledAt('dashboard');
 
-    expect(await screen.findByText('Loading health...')).toBeInTheDocument();
-    expect(screen.queryByText('All Systems Healthy')).not.toBeInTheDocument();
+    expect(await issuesTile()).toHaveAttribute('title', 'Health not observed yet — view system health');
+    expect(within(await issuesTile()).queryByText('0')).not.toBeInTheDocument();
 
-    await act(async () => {
-      releaseHealth({ lastCheck: '2026-01-01T00:00:01Z', issues: [] });
-    });
-    expect(await screen.findByText('All Systems Healthy')).toBeInTheDocument();
+    await act(async () => { releaseHealth({ lastCheck: '2026-01-01T00:00:01Z', issues: [] }); });
+    await waitFor(async () => expect(within(await issuesTile()).getByText('0')).toBeInTheDocument());
   });
 
   it('does not let a stale fetchData health read clobber a fresher one', async () => {
@@ -222,23 +208,19 @@ describe('ChiefOfStaff insight freshness (#2654)', () => {
       lastCheck: '2026-01-01T00:00:02Z',
       issues: [{ type: 'error', category: 'memory', message: 'FRESH_ISSUE' }],
     });
-    await renderSettledAt('health');
-    // Initial fetchData paints the fresh issue.
-    expect(await screen.findByText('FRESH_ISSUE')).toBeInTheDocument();
+    await renderSettledAt('dashboard');
+    await waitFor(async () => expect(await issuesTile()).toHaveAttribute('title', 'FRESH_ISSUE'));
 
-    // Next fetchData (apps:changed) reads a STALE, older, issue-free health.
+    // Next fetchData reads a STALE, older, issue-free health.
     api.getCosHealth.mockResolvedValue({ lastCheck: '2026-01-01T00:00:01Z', issues: [] });
-    const handleAppsChanged = getSocketHandler('cos:config:changed');
-    expect(handleAppsChanged).toBeTypeOf('function');
     await act(async () => {
-      handleAppsChanged();
+      getSocketHandler('cos:config:changed')();
       await Promise.resolve();
     });
 
     // The guard keeps the fresher health — the issue must NOT disappear.
     await waitFor(() => expect(api.getCosHealth.mock.calls.length).toBeGreaterThan(1));
-    expect(screen.getByText('FRESH_ISSUE')).toBeInTheDocument();
-    expect(screen.queryByText('All Systems Healthy')).not.toBeInTheDocument();
+    expect(await issuesTile()).toHaveAttribute('title', 'FRESH_ISSUE');
   });
 
   it('does not let a timestamp-less health read clobber a fresher timestamped one', async () => {
@@ -246,90 +228,66 @@ describe('ChiefOfStaff insight freshness (#2654)', () => {
       lastCheck: '2026-01-01T00:00:02Z',
       issues: [{ type: 'error', category: 'memory', message: 'FRESH_ISSUE' }],
     });
-    await renderSettledAt('health');
-    expect(await screen.findByText('FRESH_ISSUE')).toBeInTheDocument();
+    await renderSettledAt('dashboard');
+    await waitFor(async () => expect(await issuesTile()).toHaveAttribute('title', 'FRESH_ISSUE'));
 
     // A read with no (parseable) lastCheck must not overwrite the timestamped,
     // fresher health — Date.parse('') is NaN, which must NOT win the guard.
     api.getCosHealth.mockResolvedValue({ issues: [] });
-    const handleAppsChanged = getSocketHandler('cos:config:changed');
     await act(async () => {
-      handleAppsChanged();
+      getSocketHandler('cos:config:changed')();
       await Promise.resolve();
     });
 
     await waitFor(() => expect(api.getCosHealth.mock.calls.length).toBeGreaterThan(1));
-    expect(screen.getByText('FRESH_ISSUE')).toBeInTheDocument();
-    expect(screen.queryByText('All Systems Healthy')).not.toBeInTheDocument();
+    expect(await issuesTile()).toHaveAttribute('title', 'FRESH_ISSUE');
   });
 
-  it('marks retained results stale after a failed read and clears failure on a socket observation', async () => {
+  it('marks the tile unavailable after a failed read and clears it on a socket observation', async () => {
     api.getCosHealth.mockResolvedValue({
       lastCheck: '2026-01-01T00:00:02Z',
       issues: [{ type: 'error', category: 'memory', message: 'FRESH_ISSUE' }],
     });
-    await renderSettledAt('health');
-    expect(await screen.findByText('FRESH_ISSUE')).toBeInTheDocument();
+    await renderSettledAt('dashboard');
+    await waitFor(async () => expect(await issuesTile()).toHaveAttribute('title', 'FRESH_ISSUE'));
 
-    // A failed health read (rejects → .catch → null) must not blank the banner.
+    // A failed health read (rejects -> .catch -> null) is never a clean bill of health.
     api.getCosHealth.mockRejectedValue(new Error('boom'));
-    const handleAppsChanged = getSocketHandler('cos:config:changed');
     await act(async () => {
-      handleAppsChanged();
+      getSocketHandler('cos:config:changed')();
       await Promise.resolve();
     });
 
-    await waitFor(() => expect(api.getCosHealth.mock.calls.length).toBeGreaterThan(1));
-    expect(screen.getByText('FRESH_ISSUE')).toBeInTheDocument();
-    expect(screen.queryByText('All Systems Healthy')).not.toBeInTheDocument();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Health results stale');
+    await waitFor(async () => expect(await issuesTile()).toHaveAttribute('title', 'Health unavailable — view last results and retry'));
+    expect(within(await issuesTile()).queryByText('0')).not.toBeInTheDocument();
     await act(async () => {
       getSocketHandler('cos:health:check')({ metrics: { timestamp: '2026-01-01T00:00:03Z' }, issues: [] });
     });
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByText('All Systems Healthy')).toBeInTheDocument();
+    await waitFor(async () => expect(within(await issuesTile()).getByText('0')).toBeInTheDocument());
   });
 
-  it('shows first-load failure as unavailable and recovers after a successful HTTP read', async () => {
+  it('shows a first-load failure as unavailable and recovers after a successful HTTP read', async () => {
     api.getCosHealth.mockRejectedValue(new Error('private failure detail'));
-    await renderSettledAt('health');
-    expect(await screen.findByRole('alert')).toHaveTextContent('CoS health unavailable');
-    expect(screen.queryByText('All Systems Healthy')).not.toBeInTheDocument();
-    expect(screen.queryByText('No issues detected')).not.toBeInTheDocument();
+    await renderSettledAt('dashboard');
+    await waitFor(async () => expect(await issuesTile()).toHaveAttribute('title', 'Health unavailable — view last results and retry'));
+    expect(within(await issuesTile()).queryByText('0')).not.toBeInTheDocument();
     expect(screen.queryByText('private failure detail')).not.toBeInTheDocument();
     expect(api.getCosHealth).toHaveBeenCalledWith(expect.objectContaining({ silent: true, signal: expect.any(AbortSignal) }));
 
     api.getCosHealth.mockResolvedValue({ issues: [] });
     await act(async () => { getSocketHandler('cos:config:changed')(); });
-    expect(await screen.findByText('All Systems Healthy')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  it('does not present last-good empty results as healthy after a manual check fails', async () => {
-    await renderSettledAt('health');
-    expect(await screen.findByText('All Systems Healthy')).toBeInTheDocument();
-    api.forceHealthCheck.mockRejectedValueOnce(new Error('failed check'));
-    fireEvent.click(screen.getByRole('button', { name: 'Run Check' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Health results stale');
-    expect(screen.getByText(/Current health is unknown/)).toBeInTheDocument();
-    expect(screen.queryByText('All Systems Healthy')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Run Check' }));
-    expect(await screen.findByText('All Systems Healthy')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(async () => expect(within(await issuesTile()).getByText('0')).toBeInTheDocument());
   });
 
   it('ignores a failed HTTP read superseded by a successful socket observation', async () => {
     let rejectHealth;
     api.getCosHealth.mockReturnValue(new Promise((_resolve, reject) => { rejectHealth = reject; }));
-    await renderSettledAt('health');
-    expect(await screen.findByText('Loading health...')).toBeInTheDocument();
+    await renderSettledAt('dashboard');
     await act(async () => {
       getSocketHandler('cos:health:check')({ metrics: { timestamp: '2026-01-01T00:00:03Z' }, issues: [] });
       rejectHealth(new Error('late transport failure'));
     });
-    expect(screen.getByText('All Systems Healthy')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(await issuesTile()).getByText('0')).toBeInTheDocument();
   });
 });
 
@@ -631,7 +589,7 @@ describe('ChiefOfStaff speaking timer ownership', () => {
     .at(-1)?.[1];
   const isSpeaking = (container) => Boolean(container.querySelector('.mouth.speaking'));
 
-  it('keeps the newest event speaking through stale timers and health completion', async () => {
+  it('keeps the newest event speaking through stale timers', async () => {
     withFakeTimers();
     const configView = await renderSettledConfigTab();
     vi.useRealTimers();
@@ -662,21 +620,12 @@ describe('ChiefOfStaff speaking timer ownership', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(isSpeaking(configView.container)).toBe(false);
 
-    await import('../components/cos/tabs/HealthTab');
-    let releaseHealth;
-    api.forceHealthCheck.mockImplementation(() => new Promise(resolve => { releaseHealth = resolve; }));
-    await act(async () => {
-      fireEvent.click(screen.getAllByRole('button', { name: /^Issues:/ })[0]);
-    });
-    const runCheck = screen.getByRole('button', { name: 'Run Check' });
-    await act(async () => { fireEvent.click(runCheck); });
-    expect(api.forceHealthCheck).toHaveBeenCalledWith({ silent: true });
+    await act(async () => { handleAgentSpawned({ id: 'agent-3', agentId: 'agent-3', metadata: {} }); });
     expect(isSpeaking(configView.container)).toBe(true);
 
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     await act(async () => {
       getSocketHandler('cos:agent:completed')({ agentId: 'agent-3', result: { success: true } });
-      releaseHealth({ metrics: { timestamp: 2 }, issues: [] });
     });
     expect(isSpeaking(configView.container)).toBe(true);
     await act(async () => { await vi.advanceTimersByTimeAsync(SPEAKING_MS - 1); });
@@ -695,7 +644,7 @@ describe('ChiefOfStaff speaking timer ownership', () => {
 // A single warning-level health issue parked the avatar on "Investigating
 // issue..." with Active 0. Nothing on screen said what was being investigated,
 // and the Issues tile was an inert <div> holding the number 1, so the detail was
-// reachable only by guessing at the Health tab.
+// reachable only by guessing at the old Health tab.
 describe('ChiefOfStaff Issues card', () => {
   const memoryWarning = {
     type: 'warning',
@@ -741,19 +690,24 @@ describe('ChiefOfStaff Issues card', () => {
     }
   });
 
-  it('opens the Health view inside Config when the tile is clicked', async () => {
-    await renderWithIssues([memoryWarning]);
-    const cards = await issueCards();
+  it('opens System Resources overview, the supervisor checks, when the tile is clicked', async () => {
+    api.getCosStatus.mockResolvedValue({ running: true, config, stats: {} });
+    api.getCosHealth.mockResolvedValue({ lastCheck: '2026-01-01T00:00:00.000Z', issues: [memoryWarning] });
+    render(
+      <MemoryRouter initialEntries={['/cos/config']}>
+        <Routes>
+          <Route path="/cos/:tab/:agentId?" element={<ChiefOfStaff />} />
+          <Route path="/system-resources/overview" element={<p>System Resources overview</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await waitForPageShell();
 
     // Clicking the first is enough: the assertion above pins every variant to
-    // the same props object, and the click swaps the route out from under the
-    // rest of the list.
-    fireEvent.click(cards[0]);
+    // the same props object.
+    fireEvent.click((await issueCards())[0]);
 
-    const panel = await screen.findByRole('tabpanel');
-    expect(panel).toHaveAttribute('id', 'tabpanel-config');
-    expect(within(panel).getByRole('link', { name: 'Health' })).toHaveAttribute('aria-current', 'page');
-    expect(within(panel).getByText(memoryWarning.message)).toBeInTheDocument();
+    expect(await screen.findByText('System Resources overview')).toBeInTheDocument();
   });
 
   // The live path: a health check finishing while the page is open pushes the
@@ -798,7 +752,7 @@ describe('ChiefOfStaff Issues card', () => {
     }
   });
 
-  it('stays a click-through to Health when there are no issues at all', async () => {
+  it('stays a click-through to system health when there are no issues at all', async () => {
     await renderWithIssues([]);
 
     for (const card of await issueCards()) {
@@ -1165,19 +1119,6 @@ describe('ChiefOfStaff slice reads against concurrent refreshes (#18643)', () =>
     await act(async () => { releaseOld(); await new Promise(resolve => setTimeout(resolve, 20)); });
     expect(screen.getAllByRole('button', { name: 'Stop Chief of Staff agent' }).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Start Chief of Staff agent' })).toBeNull();
-  });
-
-  it('keeps an idle running daemon Thinking, not Sleeping, after a passing manual health check', async () => {
-    api.getCosStatus.mockResolvedValue({ running: true, config, stats: {} });
-    renderWithProbe('health');
-    await waitForPageShell();
-    expect(screen.getAllByText('Thinking').length).toBeGreaterThan(0);
-
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Run Check' })); });
-    await settle();
-    expect(api.forceHealthCheck).toHaveBeenCalled();
-    expect(screen.getAllByText('Thinking').length).toBeGreaterThan(0);
-    expect(screen.queryByText('Sleeping')).toBeNull();
   });
 
   it('returns the avatar to its default state when the health check that parked it reports no issues', async () => {

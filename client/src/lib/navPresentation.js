@@ -158,7 +158,6 @@ export const NAV_PRESENTATION = {
   '/cos/briefing/digest': { icon: Calendar },
   '/feature-agents': { icon: Wand2 },
   '/cos/gsd': { icon: Compass },
-  '/cos/health': { icon: Activity },
   '/cos/learning': { icon: GraduationCap },
   '/cos/memory': { icon: Brain },
   '/cos/mind': { icon: MessageSquare },

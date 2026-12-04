@@ -55,6 +55,14 @@ vi.mock('../services/apiSystem.js', () => ({
   getSystemBuild: vi.fn(() => Promise.resolve({ commit: null, shortCommit: null, branch: null, dirty: null })),
 }));
 
+vi.mock('../services/apiAgents.js', () => ({
+  getCosHealth: vi.fn(() => Promise.resolve({ lastCheck: '2026-01-01T00:00:00.000Z', issues: [] })),
+  forceHealthCheck: vi.fn(),
+  getCosTasks: vi.fn(),
+  forceSpawnTask: vi.fn(),
+}));
+
+import { getCosHealth, forceHealthCheck } from '../services/apiAgents.js';
 import {
   dismissHealthWarning,
   getSystemHealth,
@@ -305,6 +313,88 @@ describe('SystemHealthPage remediation links', () => {
 // import-time error. The short labels come from the manifest's `tabLabel`; ⌘K
 // and voice still show "System Resources"/"Storage Report"/"Active
 // Queues" so each is unambiguous out of page context.
+describe('SystemHealthPage process supervisor', () => {
+  beforeEach(() => {
+    getSystemHealth.mockResolvedValue(withWarnings([]));
+  });
+
+  const supervisor = async () => within(await screen.findByRole('region', { name: 'Process supervisor' }));
+
+  it('lists the supervisor issues with the last check time', async () => {
+    getCosHealth.mockResolvedValue({
+      lastCheck: '2026-01-01T00:00:00.000Z',
+      issues: [{ type: 'error', category: 'processes', message: 'example-app is errored' }],
+    });
+    renderPage();
+    const card = await supervisor();
+
+    expect(await card.findByText('example-app is errored')).toBeInTheDocument();
+    expect(card.getByText(/^Last check:/)).toBeInTheDocument();
+    expect(card.queryByText('No process issues detected')).not.toBeInTheDocument();
+  });
+
+  it('reports a clean check only when one has been observed', async () => {
+    getCosHealth.mockResolvedValue({ lastCheck: '2026-01-01T00:00:00.000Z', issues: [] });
+    renderPage();
+    expect(await (await supervisor()).findByText('No process issues detected')).toBeInTheDocument();
+  });
+
+  it('does not call an install that never ran a check healthy', async () => {
+    getCosHealth.mockResolvedValue({ lastCheck: null, issues: [] });
+    renderPage();
+    const card = await supervisor();
+
+    expect(await card.findByText(/No supervisor check has run yet/)).toBeInTheDocument();
+    expect(card.queryByText('No process issues detected')).not.toBeInTheDocument();
+  });
+
+  it('shows a failed first read as unavailable, never healthy', async () => {
+    getCosHealth.mockRejectedValue(new Error('private failure detail'));
+    renderPage();
+    const card = await supervisor();
+
+    expect(await card.findByRole('alert')).toHaveTextContent('Supervisor health unavailable');
+    expect(card.queryByText('No process issues detected')).not.toBeInTheDocument();
+    expect(screen.queryByText('private failure detail')).not.toBeInTheDocument();
+  });
+
+  it('runs a check and re-reads the recorded result', async () => {
+    getCosHealth.mockResolvedValueOnce({ lastCheck: '2026-01-01T00:00:00.000Z', issues: [] });
+    forceHealthCheck.mockResolvedValue({ metrics: { timestamp: '2026-01-01T00:05:00.000Z' }, issues: [] });
+    renderPage();
+    const card = await supervisor();
+    await card.findByText('No process issues detected');
+
+    getCosHealth.mockResolvedValue({
+      lastCheck: '2026-01-01T00:05:00.000Z',
+      issues: [{ type: 'warning', category: 'processes', message: 'example-app restarted often' }],
+    });
+    await userEvent.setup().click(card.getByRole('button', { name: 'Run check' }));
+
+    expect(forceHealthCheck).toHaveBeenCalledWith({ silent: true });
+    expect(await card.findByText('example-app restarted often')).toBeInTheDocument();
+    expect(card.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('marks last-good empty results stale when a manual check fails', async () => {
+    getCosHealth.mockResolvedValue({ lastCheck: '2026-01-01T00:00:00.000Z', issues: [] });
+    forceHealthCheck.mockRejectedValueOnce(new Error('failed check')).mockResolvedValueOnce({ issues: [] });
+    renderPage();
+    const card = await supervisor();
+    await card.findByText('No process issues detected');
+    const user = userEvent.setup();
+
+    await user.click(card.getByRole('button', { name: 'Run check' }));
+    expect(await card.findByRole('alert')).toHaveTextContent('Supervisor results stale');
+    expect(card.getByText(/Current health is unknown/)).toBeInTheDocument();
+    expect(card.queryByText('No process issues detected')).not.toBeInTheDocument();
+
+    await user.click(card.getByRole('button', { name: 'Run check' }));
+    expect(await card.findByText('No process issues detected')).toBeInTheDocument();
+    expect(card.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
 describe('RESOURCE_TABS ↔ nav manifest', () => {
   it('renders the system-resources tabGroup in page order with a presentation entry each', () => {
     expectPageNavTabs(RESOURCE_TABS, ['overview:Overview', 'storage:Storage', 'queues:Queues']);

@@ -343,9 +343,9 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
           markHealthUnavailable(healthObservation);
           return null;
         }
-        // Health is independently useful to the Health tab. Commit it as soon
-        // as its own read settles instead of making that tab wait for the slower
-        // actionable-insights request in the same batch.
+        // Health feeds the Issues tile and avatar. Commit it as soon as its own
+        // read settles instead of waiting on the slower actionable-insights
+        // request in the same batch.
         applyHealth(data, { merge: true });
         return data;
       });
@@ -704,7 +704,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       avatar, appsReadRef, needsRef, agentReadRef, applyAgents, applyStatus, applyHealth, setTasks,
       fetchData, fetchQueue, refreshLearningSummary, readAgentsSlice, readApps, readProviders,
     },
-    daemon: { avatar, fetchData, applyStatus, applyHealth, markHealthUnavailable, healthObservationRef },
+    daemon: { avatar, fetchData, applyStatus },
   };
 }
 

@@ -30,9 +30,8 @@ const api = vi.hoisted(() => ({
   resumeCos: vi.fn(),
   forceHealthCheck: vi.fn(),
   updateCosConfig: vi.fn(),
-  // HealthTab (rendered by the manual "Run Check" test) + its ProviderStatusCard.
+  // The dashboard's Today panel.
   getCosTodayActivity: vi.fn(),
-  getProviderStatuses: vi.fn(),
   // TasksTab + TaskAddForm, rendered by the task-event tests below.
   getCosLearningDurations: vi.fn(),
   getCosPopularTemplates: vi.fn(),
@@ -92,7 +91,6 @@ vi.mock('../services/apiAgents.js', () => ({
 
 vi.mock('../services/apiProviders.js', () => ({
   getProviders: api.getProviders,
-  getProviderStatuses: api.getProviderStatuses,
 }));
 
 vi.mock('../services/apiApps.js', () => ({ getApps: api.getApps }));
@@ -240,7 +238,6 @@ function installChiefOfStaffHooks() {
     api.forceHealthCheck.mockResolvedValue({ metrics: { timestamp: 1 }, issues: [] });
     api.updateCosTask.mockResolvedValue({ id: 'task-updated', status: 'pending', metadata: {} });
     api.getCosTodayActivity.mockResolvedValue({ isRunning: false, stats: { completed: 0 } });
-    api.getProviderStatuses.mockResolvedValue({ providers: {} });
     api.getCosBudgetUsage.mockResolvedValue({ usage: {} });
     api.getPersistentMind.mockResolvedValue({
       state: { enabled: false, started: false, status: 'disabled', queuedMessageCount: 0 },

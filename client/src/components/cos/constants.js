@@ -2,7 +2,6 @@ import {
   FileText,
   Cpu,
   Brain,
-  Activity,
   Settings,
   Calendar,
   Clock,
@@ -42,7 +41,6 @@ const TAB_PRESENTATION = {
   learning: { icon: GraduationCap },
   memory: { icon: Brain },
   mind: { icon: MessageCircle },
-  health: { icon: Activity },
   config: { icon: Settings },
 };
 
@@ -209,7 +207,7 @@ export const STATE_MESSAGES = {
 // `investigating`, so the status bubble has to say *which* issue. Falling back
 // to the generic STATE_MESSAGES line left the avatar parked on "Investigating
 // issue..." with zero agents running and the detail reachable only by guessing
-// at the Health tab. Returns null when there is nothing to report so callers
+// at System Resources → Overview. Returns null when there is nothing to report so callers
 // can fall back to their own default. Issue shape mirrors the server's
 // `runHealthCheck` (`{ type, category, message }` — server/services/cos/cosHealthMonitor.js).
 export const summarizeHealthIssues = (issues) => {
@@ -244,8 +242,8 @@ export const fresherHealth = (prev, next) => {
 
 // StatCard tone for the Issues tile. `error`-type issues mean something is
 // broken; a warning-only check (e.g. a memory-hungry process) stays amber
-// rather than screaming red — the same severity split HealthTab draws when it
-// renders the list. 'default' (not null) so a zero-issue tile keeps its gray icon.
+// rather than screaming red — the same severity split System Resources draws
+// when it renders the list. 'default' (not null) so a zero-issue tile keeps its gray icon.
 export const healthIssueTone = (issues) => {
   if (!Array.isArray(issues) || issues.length === 0) return 'default';
   return issues.some((issue) => issue?.type === 'error') ? 'critical' : 'warning';

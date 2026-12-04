@@ -405,7 +405,7 @@ describe('CoS TABS ↔ nav manifest', () => {
       'dashboard:Dashboard', 'briefing:Briefing', 'tasks:Tasks', 'agents:Agents', 'jobs:System Tasks',
       'runs:Runs', 'run-events:Run Events', 'schedule:Schedule', 'workflow:Timeline',
       'digest:Digest', 'gsd:GSD', 'learning:Learning',
-      'memory:Memory', 'mind:Mind', 'health:Health', 'config:Config',
+      'memory:Memory', 'mind:Mind', 'config:Config',
     ]);
   });
 });

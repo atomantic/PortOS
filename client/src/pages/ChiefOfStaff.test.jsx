@@ -520,7 +520,7 @@ describe('avatar-style registry coverage', () => {
 });
 
 describe('ChiefOfStaff route-scoped data', () => {
-  it.each(['config', 'health', 'mind'])('does not fetch task or agent collections on %s, including refresh events', async tab => {
+  it.each(['config', 'mind'])('does not fetch task or agent collections on %s, including refresh events', async tab => {
     withFakeTimers();
     await renderSettledAt(tab);
     await act(async () => {
@@ -531,7 +531,7 @@ describe('ChiefOfStaff route-scoped data', () => {
     });
     expect(api.getCosTasks).not.toHaveBeenCalled();
     expect(api.getCosAgents).not.toHaveBeenCalled();
-    if (tab !== 'health') expect(api.getProviders).not.toHaveBeenCalled();
+    expect(api.getProviders).not.toHaveBeenCalled();
     expect(api.getApps).not.toHaveBeenCalled();
     expect(api.getCosActionableInsights).not.toHaveBeenCalled();
   });
@@ -590,7 +590,7 @@ describe('ChiefOfStaff route-scoped data', () => {
 // socket listener. Shell data now loads once per visit and each slice (queue +
 // insights, active agents, providers, apps) when it first becomes needed.
 describe('ChiefOfStaff tab switches', () => {
-  const TABS_TO_VISIT = ['briefing', 'config', 'health', 'tasks', 'agents', 'mind'];
+  const TABS_TO_VISIT = ['briefing', 'config', 'tasks', 'agents', 'mind'];
   function NavProbe() {
     const navigate = useNavigate();
     return TABS_TO_VISIT.map(id => (
@@ -628,7 +628,6 @@ describe('ChiefOfStaff tab switches', () => {
     expect(registrations).toEqual({ on: HOOK_ONLY_EVENTS.length, off: 0 });
 
     await goTo('config');
-    await goTo('health');
 
     expect(shellReads()).toEqual([1, 1, 1]);
     expect(hookRegistrations(socketStub.on)).toBe(registrations.on);

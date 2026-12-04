@@ -48,7 +48,6 @@ const DigestTab = lazy(() => import('../components/cos/tabs/DigestTab'));
 const GsdTab = lazy(() => import('../components/cos/tabs/GsdTab'));
 const LearningTab = lazy(() => import('../components/cos/tabs/LearningTab'));
 const MemoryTab = lazy(() => import('../components/cos/tabs/MemoryTab'));
-const HealthTab = lazy(() => import('../components/cos/tabs/HealthTab'));
 const ConfigTab = lazy(() => import('../components/cos/tabs/ConfigTab'));
 const BriefingTab = lazy(() => import('../components/cos/tabs/BriefingTab'));
 
@@ -58,7 +57,6 @@ const LOCAL_VIEWS = {
   runs: ['run-events'],
   schedule: ['workflow'],
   memory: ['learning'],
-  config: ['health'],
 };
 const parentByView = new Map(Object.entries(LOCAL_VIEWS)
   .flatMap(([parent, views]) => views.map((view) => [view, parent])));
@@ -86,9 +84,9 @@ export default function ChiefOfStaff() {
   const cos = useCosPageData({ activeTab, selectedTask });
   const {
     status, statusReadFailed, loading, agentState, insights, tasks, tasksError, agents, agentsLoaded, agentsError, liveOutputs,
-    providers, providersLoaded, activeProviderId, apps, appsStatus, readApps, health, healthLoaded, healthError,
+    providers, providersLoaded, activeProviderId, apps, appsStatus, readApps,
     completedRevision, taskHistoryRevision, configAvatarStyle, avatarStyle, fetchData, fetchQueue,
-    setAvatarStyle, handleForceEvaluate, handleHealthCheck, handleTaskUnblocked, handleTaskDeleted, handleUserTaskAdded,
+    setAvatarStyle, handleForceEvaluate, handleTaskUnblocked, handleTaskDeleted, handleUserTaskAdded,
   } = cos;
   const [desktopPanelCollapsed, setDesktopPanelCollapsed] = useLocalStorageBool(
     'cos-panel-collapsed',
@@ -303,11 +301,6 @@ export default function ChiefOfStaff() {
           {activeTab === 'memory' && (
             <Suspense fallback={<TabLoadFallback label="memory" />}>
               <MemoryTab apps={apps} />
-            </Suspense>
-          )}
-          {activeTab === 'health' && (
-            <Suspense fallback={<TabLoadFallback label="health" />}>
-              <HealthTab health={health} healthLoading={!healthLoaded} healthError={healthError} onCheck={handleHealthCheck} />
             </Suspense>
           )}
           {activeTab === 'config' && (

@@ -241,12 +241,11 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
       return route.fulfill({ json: Object.hasOwn(responses, key) ? responses[key] : {} });
     });
     try {
-      for (const path of ['/code-animation/gallery', '/cos/agents', '/cos/health', '/system-resources/storage', '/devtools/usage']) {
+      for (const path of ['/code-animation/gallery', '/cos/agents', '/system-resources/storage', '/devtools/usage']) {
         await page.goto(`${fixture.origin}layout-test?route=${encodeURIComponent(path)}`, { waitUntil: 'domcontentloaded' });
         await page.locator('h1').waitFor();
         if (path.startsWith('/cos/')) await page.getByRole('tabpanel').waitFor();
         if (path === '/code-animation/gallery') await page.getByText('Animations you generate in Fast HTML appear here.').waitFor();
-        if (path === '/cos/health') await page.getByText('No issues detected', { exact: true }).waitFor();
         if (path === '/cos/agents') await page.getByRole('heading', { name: 'Active Agents', exact: true }).waitFor();
         if (path === '/devtools/usage') await page.getByText('Example claude', { exact: true }).first().waitFor();
         expect(await page.getByRole('alert').count(), path).toBe(0);
