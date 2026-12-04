@@ -76,7 +76,6 @@ const { GROK_CATALOGS } = await import('./grokCatalog.js');
 
 const grok = await import('./grok.js');
 const { imageGenEvents } = await import('../imageGenEvents.js');
-const { spawn } = await import('../../lib/childProcess.js');
 
 const flush = () => new Promise((r) => setImmediate(r));
 const stagingPathFor = (jobId) => join(tmpdir(), `portos-grok-${jobId}`, 'output.png');

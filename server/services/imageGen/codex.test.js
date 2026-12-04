@@ -90,7 +90,6 @@ const { acquireBackupSnapshotCut } = await import('../../lib/backupSnapshotBound
 const { PATHS } = await import('../../lib/fileUtils.js');
 const codex = await import('./codex.js');
 const { imageGenEvents } = await import('../imageGenEvents.js');
-const { spawn } = await import('../../lib/childProcess.js');
 
 const flush = () => new Promise((r) => setImmediate(r));
 const sseClient = () => ({ writeHead: vi.fn(), write: vi.fn(), end: vi.fn(), req: new EventEmitter() });
