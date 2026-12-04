@@ -2415,48 +2415,92 @@
    }
   },
   "voice:realtime:audio": {
-   "direction": "server-to-client",
-   "summary": "Streamed 24 kHz mono PCM16 reply audio chunk from the realtime voice sidecar.",
-   "payloadSchema": {
-    "type": "object",
-    "required": [
-     "pcm",
-     "sampleRate",
-     "replyId"
-    ],
-    "additionalProperties": false,
-    "properties": {
-     "pcm": {
-      "type": "string",
-      "format": "binary"
-     },
-     "sampleRate": {
-      "type": "integer"
-     },
-     "replyId": {
-      "type": [
-       "string",
-       "null"
-      ]
+   "client-to-server": {
+    "direction": "client-to-server",
+    "summary": "Streamed 16 kHz mono PCM16 microphone audio frame from the browser to the realtime voice sidecar, with optional speaker playback reference.",
+    "payloadSchema": {
+     "type": "object",
+     "required": [
+      "pcm"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "pcm": {
+       "type": "string",
+       "format": "binary"
+      },
+      "far": {
+       "type": "string",
+       "format": "binary"
+      }
+     }
+    }
+   },
+   "server-to-client": {
+    "direction": "server-to-client",
+    "summary": "Streamed 24 kHz mono PCM16 reply audio chunk from the realtime voice sidecar.",
+    "payloadSchema": {
+     "type": "object",
+     "required": [
+      "pcm",
+      "sampleRate",
+      "replyId"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "pcm": {
+       "type": "string",
+       "format": "binary"
+      },
+      "sampleRate": {
+       "type": "integer"
+      },
+      "replyId": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
      }
     }
    }
   },
   "voice:realtime:interrupt": {
-   "direction": "server-to-client",
-   "summary": "User barged in; client drops the buffered audio of that reply (all reply audio when replyId is null).",
-   "payloadSchema": {
-    "type": "object",
-    "required": [
-     "replyId"
-    ],
-    "additionalProperties": false,
-    "properties": {
-     "replyId": {
-      "type": [
-       "string",
-       "null"
-      ]
+   "client-to-server": {
+    "direction": "client-to-server",
+    "summary": "Client interrupted the active realtime voice reply, optionally reporting which reply was playing and how many seconds were heard.",
+    "payloadSchema": {
+     "type": "object",
+     "properties": {
+      "replyId": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{1,32}$"
+      },
+      "playedS": {
+       "type": "number",
+       "minimum": 0,
+       "maximum": 3600
+      }
+     },
+     "additionalProperties": false
+    }
+   },
+   "server-to-client": {
+    "direction": "server-to-client",
+    "summary": "User barged in; client drops the buffered audio of that reply (all reply audio when replyId is null).",
+    "payloadSchema": {
+     "type": "object",
+     "required": [
+      "replyId"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "replyId": {
+       "type": [
+        "string",
+        "null"
+       ]
+      }
      }
     }
    }

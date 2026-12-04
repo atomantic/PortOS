@@ -28,6 +28,7 @@ export const buildSocketEventCatalog = async ({ inventory = getSocketEventInvent
       domain,
       domainLabel: titleCase(domain),
       summary: Object.values(contracts)[0]?.summary || `${titleCase(event.event)} Socket.IO event`,
+      summaries: Object.fromEntries(Object.entries(contracts).map(([direction, contract]) => [direction, contract.summary])),
       contractStatus: modeledDirections.length ? 'modeled' : 'generated',
       modeledDirections,
       payloadSchemas: Object.fromEntries(Object.entries(contracts).map(([direction, contract]) => [direction, contract.payloadSchema])),

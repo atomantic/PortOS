@@ -49,7 +49,7 @@ export const buildAsyncApiSpec = async ({ baseUrl, version = '0.0.0' } = {}) => 
       const schema = event.payloadSchemas[direction] || {};
       messages[messageId] = {
         name: event.event,
-        title: event.summary,
+        title: event.summaries?.[direction] || event.summary,
         summary: `${direction} payload for ${event.event}.`,
         payload: schema,
         'x-portos-contract-status': event.modeledDirections.includes(direction) ? 'modeled' : 'generated',
