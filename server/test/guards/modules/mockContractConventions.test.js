@@ -1,5 +1,5 @@
 /**
- * Every `vi.mock` literal factory under the server-side test trees defines only
+ * Every `vi.mock` literal factory under the server-side test trees (test files and `*.test.fixture.js` modules) defines only
  * members its target exports. Scanner and rationale: scripts/lib/mockContractScan.js.
  */
 
@@ -75,7 +75,7 @@ describe('vi.mock factory contract conventions', () => {
   it('mocks only members the real modules export', async () => {
     const corpus = guardCorpus();
     const files = corpus.workingTreeCandidates().filter((path) =>
-      /^(?:server|scripts|lib|autofixer)\//.test(path) && /\.test\.[cm]?js$/.test(path) && corpus.lstat(path) !== null);
+      /^(?:server|scripts|lib|autofixer)\//.test(path) && /\.test(?:\.fixture)?\.[cm]?js$/.test(path) && corpus.lstat(path) !== null);
     expect(files.length).toBeGreaterThan(100);
     const violations = [];
     for await (const [file, source] of corpus.readSources(files)) {

@@ -19,65 +19,16 @@ vi.mock('../codeReview.js', async (importOriginal) => ({
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('../../lib/execGit.js', () => ({
-  execGit: vi.fn(async () => ({ stdout: 'claim/issue-3680\n', stderr: '', exitCode: 0 })),
-}));
-
-vi.mock('../github/github.js', () => ({
-  findPullRequestForBranch: vi.fn(async () => ({ status: 'found', number: 7, url: 'https://example.com/pr/7' })),
-  ensureForgeReachable: vi.fn(async () => ({ ok: true, status: 'ok' })),
-}));
-vi.mock('../gitlab.js', () => ({ findMergeRequestForBranch: vi.fn() }));
-vi.mock('../forgeAuth.js', () => ({ resolveForgeForRepo: vi.fn(async () => ({ cli: 'gh' })) }));
-vi.mock('../cos/cosEvents.js', () => ({ emitLog: vi.fn() }));
-
-const detectPrimaryCheckoutDriftMock = vi.fn(async () => ({ drifted: false }));
-vi.mock('../../lib/primaryCheckoutGuard.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  detectPrimaryCheckoutDrift: (...args) => detectPrimaryCheckoutDriftMock(...args),
-}));
-
-const getAgentRecordMock = vi.fn(async () => null);
-const completeAgentMock = vi.fn();
-vi.mock('../cos/cosAgentLifecycle.js', () => ({
-  getAgent: vi.fn(async () => null),
-  getAgentRecord: (...args) => getAgentRecordMock(...args),
-  updateAgent: vi.fn(async () => null),
-  completeAgent: (...args) => completeAgentMock(...args),
-}));
-
-const updateTaskMock = vi.fn(async () => ({}));
-vi.mock('../cos/cosTaskStore.js', () => ({ updateTask: (...args) => updateTaskMock(...args) }));
-vi.mock('../provider/providers.js', () => ({ getActiveProvider: vi.fn(async () => null) }));
-vi.mock('../provider/providerStatus.js', () => ({
-  markProviderUsageLimit: vi.fn(async () => null),
-  markProviderUnavailable: vi.fn(async () => null),
-}));
-
-const resolveFailedTaskUpdateMock = vi.fn(async (_task, analysis) => ({
-  status: 'pending',
-  metadata: { lastErrorCategory: analysis?.category || null },
-}));
-vi.mock('./agentErrorAnalysis.js', () => ({
-  resolveFailedTaskUpdate: (...args) => resolveFailedTaskUpdateMock(...args),
-  resolveTypeFailureSignal: vi.fn(() => ({ record: 'skip' })),
-}));
-
-const completeAgentRunMock = vi.fn(async () => null);
-vi.mock('../../lib/gitCommitProbe.js', () => ({ committedDuringRun: vi.fn(async () => true) }));
-vi.mock('./agentRunTracking.js', () => ({
-  createAgentRun: vi.fn(),
-  completeAgentRun: (...args) => completeAgentRunMock(...args),
-}));
-vi.mock('../taskTypeHooks.js', () => ({
-  isProgrammaticIoTaskType: vi.fn(() => false),
-  resolveTaskHookType: vi.fn(() => null),
-  declaresNoCommitCriterion: vi.fn(() => false),
-  getTaskOutputHook: vi.fn(async () => null),
-  getTaskOutputPayloadPredicate: vi.fn(async () => null),
-}));
-vi.mock('./agentCompletion.js', () => ({ processAgentCompletion: vi.fn(async () => null) }));
-vi.mock('./agentSummaryExtraction.js', () => ({ extractFinalSummary: vi.fn(() => null) }));
+import {
+  completeAgent as completeAgentMock,
+  completeAgentRun as completeAgentRunMock,
+  committedDuringRun,
+  detectPrimaryCheckoutDrift as detectPrimaryCheckoutDriftMock,
+  execGit,
+  getAgentRecord as getAgentRecordMock,
+  resolveFailedTaskUpdate as resolveFailedTaskUpdateMock,
+  updateTask as updateTaskMock,
+} from './agentFinalization.test.fixture.js';
 
 import { checkPrimaryCheckoutDrift, finalizeAgent } from './agentFinalization.js';
 import { emitLog } from '../cos/cosEvents.js';
@@ -127,6 +78,13 @@ const finalize = (overrides = {}) => finalizeAgent({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  execGit.mockResolvedValue({ stdout: 'claim/issue-3680\n', stderr: '', exitCode: 0 });
+  committedDuringRun.mockResolvedValue(true);
+  completeAgentMock.mockResolvedValue(undefined);
+  resolveFailedTaskUpdateMock.mockImplementation(async (_task, analysis) => ({
+    status: 'pending',
+    metadata: { lastErrorCategory: analysis?.category || null },
+  }));
   detectPrimaryCheckoutDriftMock.mockResolvedValue({ drifted: false });
   getAgentRecordMock.mockResolvedValue({
     id: 'agent-1',

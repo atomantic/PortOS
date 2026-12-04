@@ -17,69 +17,13 @@
  * banners classified as `output-scan`, the gate stopped benching, and this suite
  * never noticed because it had asserted against a shape it had written itself.
  */
-
-// The goal-fidelity gate (#5994) reaches a local model at completion. Pinned OFF
-// here so these tests exercise the path they are about without depending on the
-// developer's own reviewer settings — and so a machine that HAS a local reviewer
-// configured never has its suite dispatch a real review request.
-vi.mock('../codeReview.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getGoalFidelityConfig: vi.fn(async () => null),
-}));
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-
-vi.mock('../../lib/execGit.js', () => ({
-  execGit: vi.fn(async () => ({ stdout: 'main\n', stderr: '', exitCode: 0 })),
-}));
-vi.mock('../github/github.js', () => ({
-  findPullRequestForBranch: vi.fn(async () => ({ status: 'found', number: 1, url: 'u' })),
-  ensureForgeReachable: vi.fn(async () => ({ ok: true, status: 'ok' })),
-}));
-vi.mock('../gitlab.js', () => ({ findMergeRequestForBranch: vi.fn() }));
-vi.mock('../forgeAuth.js', () => ({ resolveForgeForRepo: vi.fn(async () => ({ cli: 'gh' })) }));
-vi.mock('../cos/cosEvents.js', () => ({ emitLog: vi.fn() }));
-vi.mock('../cos/cosAgentLifecycle.js', () => ({
-  getAgent: vi.fn(async () => null),
-  getAgentRecord: vi.fn(async () => null),
-  updateAgent: vi.fn(async () => null),
-  completeAgent: vi.fn(async () => null),
-}));
-vi.mock('../cos/cosTaskStore.js', () => ({ updateTask: vi.fn(async () => ({})) }));
-
-const getActiveProviderMock = vi.fn(async () => null);
-vi.mock('../provider/providers.js', () => ({ getActiveProvider: (...a) => getActiveProviderMock(...a) }));
-
-const markProviderUnavailableMock = vi.fn(async () => null);
-const markProviderUsageLimitMock = vi.fn(async () => null);
-vi.mock('../provider/providerStatus.js', () => ({
-  markProviderUsageLimit: (...a) => markProviderUsageLimitMock(...a),
-  markProviderUnavailable: (...a) => markProviderUnavailableMock(...a),
-}));
-
-// Partial mock: the two finalize-path helpers are stubbed, but `analyzeAgentFailure`
-// passes through to the REAL detector so the banner tests below exercise what ships.
-vi.mock('./agentErrorAnalysis.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  resolveFailedTaskUpdate: vi.fn(async () => ({ status: 'pending', metadata: {} })),
-  resolveTypeFailureSignal: vi.fn(() => ({ record: 'skip' })),
-}));
-vi.mock('../../lib/gitCommitProbe.js', () => ({
-  committedDuringRun: vi.fn(async () => false),
-}));
-vi.mock('./agentRunTracking.js', () => ({
-  createAgentRun: vi.fn(),
-  completeAgentRun: vi.fn(async () => null),
-}));
-vi.mock('../taskTypeHooks.js', () => ({
-  isProgrammaticIoTaskType: vi.fn(() => false),
-  resolveTaskHookType: vi.fn(() => null),
-  declaresNoCommitCriterion: vi.fn(() => false),
-  getTaskOutputHook: vi.fn(async () => null),
-  getTaskOutputPayloadPredicate: vi.fn(async () => null),
-}));
-vi.mock('./agentCompletion.js', () => ({ processAgentCompletion: vi.fn(async () => null) }));
-vi.mock('./agentSummaryExtraction.js', () => ({ extractFinalSummary: vi.fn(() => null) }));
+// Shared finalize-path mocks (goal-fidelity gate pinned off, forge lookups, lifecycle, ...).
+import {
+  getActiveProvider as getActiveProviderMock,
+  markProviderUnavailable as markProviderUnavailableMock,
+  markProviderUsageLimit as markProviderUsageLimitMock,
+} from './agentFinalization.test.fixture.js';
 
 import { finalizeAgent } from './agentFinalization.js';
 // The real detector and the real cooldown table supply the analysis shape and

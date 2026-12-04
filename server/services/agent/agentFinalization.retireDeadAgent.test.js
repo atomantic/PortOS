@@ -15,42 +15,34 @@
  * per-caller facts land where.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  completeAgent,
+  completeAgentRun,
+  getAgentRecord,
+  getTaskOutputHook,
+  isClaimFlowDispatch,
+  isProgrammaticIoTaskType,
+  resolveFailedTaskUpdate,
+  resolveTaskHookType,
+  resolveTypeFailureSignal,
+  updateAgent,
+  updateTask,
+} from './agentFinalization.test.fixture.js';
 
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 vi.mock('../../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('portos-retire-dead-agent-') }));
 afterAll(cleanupTempDataRoots);
 
-vi.mock('../cos/cosAgentLifecycle.js', () => ({
-  getAgent: vi.fn(async () => null),
-  getAgentRecord: vi.fn(async () => null),
-  updateAgent: vi.fn(async () => null),
-  completeAgent: vi.fn(async () => null),
-}));
 const actualRemoveSentinel = vi.hoisted(() => ({ fn: null }));
 vi.mock('./agentCompletionCleanup.js', async importOriginal => {
   const actual = await importOriginal();
   actualRemoveSentinel.fn = actual.removeCompletionSentinel;
   return { removeCompletionSentinel: vi.fn(async () => undefined) };
 });
-vi.mock('./agentRunTracking.js', () => ({ completeAgentRun: vi.fn(async () => null) }));
-vi.mock('../cos/cosTaskStore.js', () => ({ updateTask: vi.fn(async () => ({})), addTask: vi.fn(async () => ({ id: 'investigation-test' })) }));
-vi.mock('../cos/cosEvents.js', () => ({ emitLog: vi.fn(), cosEvents: { emit: vi.fn(), on: vi.fn() } }));
-vi.mock('../taskTypeHooks.js', () => ({
-  getTaskOutputHook: vi.fn(async () => null),
-  getTaskOutputPayloadPredicate: vi.fn(async () => null),
-  declaresNoCommitCriterion: vi.fn(() => false),
-  isProgrammaticIoTaskType: vi.fn(() => false),
-  // No task in this suite carries an analysisType, so the real resolver's
-  // taskType fallback is fine — mirrors production, unlike the sibling
-  // output-hook suite which forces null to isolate its own dispatch cases.
-  resolveTaskHookType: vi.fn(task => task?.metadata?.analysisType || task?.metadata?.taskAnalysisType || task?.taskType || null),
-}));
-vi.mock('./agentErrorAnalysis.js', async importOriginal => ({ ...(await importOriginal()), resolveFailedTaskUpdate: vi.fn(), resolveTypeFailureSignal: vi.fn() }));
 vi.mock('./agentWorktreeCleanup.js', () => ({ releaseRetryHold: vi.fn(async () => ({})) }));
 vi.mock('../reviewFollowUpCompletion.js', () => ({
   verifyMergedReviewFollowUp: vi.fn(async () => null),
 }));
-vi.mock('./agentCompletion.js', () => ({ processAgentCompletion: vi.fn(async () => null) }));
 vi.mock('../investigationTaskProducer.js', () => ({
   investigationCircuitOpen: vi.fn(() => false),
   noteInvestigationFiled: vi.fn(),
@@ -61,22 +53,14 @@ vi.mock('../taskSchedule.js', () => ({
   recordTaskTypeFailure: vi.fn(async () => null),
   recordTaskTypeSuccess: vi.fn(async () => null),
 }));
-vi.mock('../codeReview.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getGoalFidelityConfig: vi.fn(async () => null),
-}));
 
 import { verifyMergedReviewFollowUp } from '../reviewFollowUpCompletion.js';
 import { releaseRetryHold } from './agentWorktreeCleanup.js';
-import { completeAgent, getAgentRecord, updateAgent } from '../cos/cosAgentLifecycle.js';
-import { updateTask } from '../cos/cosTaskStore.js';
 import { existsSync } from 'node:fs';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { removeCompletionSentinel } from './agentCompletionCleanup.js';
-import { getTaskOutputHook, isProgrammaticIoTaskType } from '../taskTypeHooks.js';
-import { completeAgentRun } from './agentRunTracking.js';
 import { retireDeadAgent } from './agentFinalization.js';
 import { PRIVATE_SECURITY_TASK_TYPE } from '../../lib/privateSecurityPolicy.js';
 
@@ -91,6 +75,13 @@ describe('retireDeadAgent (#8440)', () => {
     removeCompletionSentinel.mockResolvedValue(undefined);
     completeAgentRun.mockResolvedValue(undefined);
     completeAgent.mockResolvedValue(undefined);
+    isClaimFlowDispatch.mockReturnValue(false);
+    resolveFailedTaskUpdate.mockImplementation(() => undefined);
+    resolveTypeFailureSignal.mockImplementation(() => undefined);
+    // No task in this suite carries an analysisType, so the real resolver's
+    // taskType fallback is fine — mirrors production, unlike the sibling
+    // output-hook suite which forces null to isolate its own dispatch cases.
+    resolveTaskHookType.mockImplementation(task => task?.metadata?.analysisType || task?.metadata?.taskAnalysisType || task?.taskType || null);
   });
 
   it('closes the run record before completing the agent record, when the agent carries a runId', async () => {
