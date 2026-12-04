@@ -26,6 +26,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.media': { aliases: ['media', 'media-gen', 'mediagen', 'generate', 'media-studio'], keywords: ['image', 'video', 'render', 'art', 'movie'] },
   'nav.media.image': { aliases: ['image-gen', 'imagegen', 'generate-image', 'sd', 'stable-diffusion'], keywords: ['stable diffusion', 'render', 'art', 'picture', 'photo', 'draw', 'flux', 'mflux'] },
   'nav.media.video': { aliases: ['video-gen', 'videogen', 'generate-video', 'ltx'], keywords: ['video', 'animate', 'movie', 'clip', 'ltx', 'episode composer', 'continuous video', 'multi-scene'] },
+  'nav.media.runway': { aliases: ['runway creative', 'runway mcp'], keywords: ['runway', 'workspace credits', 'generate image', 'generate video'] },
   'nav.media.gif': { aliases: ['gif', 'make a gif', 'animated gif'], keywords: ['loop', 'animation', 'gif export', 'silent'] },
   'nav.media.prompt': { aliases: ['prompt-from-media', 'analyze-media-prompt'], keywords: ['vision', 'reverse prompt', 'describe media', 'image prompt', 'video prompt'] },
   'nav.media.pages': { aliases: ['html-pages', 'html-bench', 'page-bench', 'web-design-bench', 'compare-html'], keywords: ['html', 'web design', 'frontend', 'creative', 'model comparison', 'side by side', 'iframe', 'gallery', 'local model'] },
