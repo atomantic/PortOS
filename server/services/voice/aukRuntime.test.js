@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter, once } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { pinPlatform, pinArch } from '../../lib/testHelper.js';
+import { markHostShuttingDown, resetHostShutdownFlagForTests } from '../../lib/hostShutdown.js';
 const setupMocks = vi.hoisted(() => ({ spawn: vi.fn(), installLocked: vi.fn(), resolveUv: vi.fn() }));
 const children = [];
 const requests = new EventEmitter();
@@ -300,6 +301,17 @@ describe('AuK explicit setup', () => {
       expect(args[4]).toMatch(/^[0-9a-f]{40}$/);
       expect(args[4]).toBe(source.revision);
     }
+  });
+  it('refuses setup during host shutdown before the platform check', async () => {
+    const restore = pinPlatform('linux');
+    markHostShuttingDown();
+    try {
+      expect(() => startAukSetup()).toThrow(expect.objectContaining({ status: 503, message: 'PortOS is shutting down.' }));
+    } finally {
+      resetHostShutdownFlagForTests();
+      restore();
+    }
+    expect(setupMocks.spawn).not.toHaveBeenCalled();
   });
   it('refuses to run any command when no patched private uv can be had', async () => {
     setupMocks.resolveUv.mockResolvedValue({ ok: false, reason: 'Could not bootstrap uv 0.13.7: the hash-verified package install step failed.' });
