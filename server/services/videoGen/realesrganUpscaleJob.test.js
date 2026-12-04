@@ -44,6 +44,9 @@ vi.mock('./upscaleFfmpeg.js', () => ({
 }));
 
 const { PATHS } = await import('../../lib/fileUtils.js');
+const { videoGenEvents } = await import('./events.js');
+const { makeGenDispatcher, ensureSseEntry, resetSseForTests } = await import('../mediaJobQueue/sse.js');
+const { createJobHandlers } = await import('../mediaJobQueue/jobLifecycle.js');
 const { enqueueRealesrganUpscale, runVideoUpscale, frameRateArg, cancel } = await import('./realesrganUpscaleJob.js');
 const { mediaJobExecutionLane } = await import('../../lib/generationModes.js');
 
@@ -62,6 +65,7 @@ const READY_PLAN = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetSseForTests();
   mocks.planUpscaleHistoryItem.mockResolvedValue(READY_PLAN);
   mocks.getHistoryItem.mockResolvedValue({ id: SOURCE_ID, filename: `${SOURCE_ID}.mp4`, prompt: 'Example clip' });
   mocks.enqueueJob.mockResolvedValue({ jobId: 'job-1', position: 1, status: 'queued' });
@@ -79,7 +83,32 @@ it('publishes the selected attribution, measured duration and timing through the
 
   await enqueueRealesrganUpscale(SOURCE_ID, { musicVideoProjectId: 'mv-other' });
   const { params } = mocks.enqueueJob.mock.lastCall[0];
-  const result = await runVideoUpscale({ ...params, jobId: 'publication-fixture' });
+  const job = { id: 'publication-fixture', kind: 'video-upscale', status: 'running', progress: 0, statusMsg: 'Starting' };
+  const sseEntry = ensureSseEntry(job.id);
+  const sseFrames = [];
+  sseEntry.clients.push({ write: (chunk) => sseFrames.push(JSON.parse(chunk.slice(6))), end: () => {} });
+  const statusMsgs = [];
+  const handlers = createJobHandlers(job, {
+    sseEntry, permit: {}, terminate: async () => {}, enqueueJob: vi.fn(), stopWatchdog: () => {},
+  });
+  const dispatcher = makeGenDispatcher(videoGenEvents, job, {
+    ...handlers,
+    progress: (payload) => {
+      handlers.progress(payload);
+      statusMsgs.push(job.statusMsg);
+    },
+  }, 'Upscaling');
+  dispatcher.attach();
+  let result;
+  try {
+    result = await runVideoUpscale({ ...params, jobId: 'publication-fixture' });
+  } finally {
+    dispatcher.detach();
+  }
+  const expectedMessages = ['Reading frames…', 'Real-ESRGAN: 1/1 frames', 'Restoring the source audio…'];
+  expect(statusMsgs).toEqual(expectedMessages);
+  expect(job.statusMsg).toBe('Restoring the source audio…');
+  expect(sseFrames.map((f) => f.message)).toEqual(expectedMessages);
   expect(result).toMatchObject({
     musicVideo: { projectId: 'mv-other' }, duration: 0.04, durationSec: 0.04,
     renderMs: expect.any(Number), renderStartedAt: expect.any(String), renderCompletedAt: expect.any(String),

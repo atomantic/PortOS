@@ -49,6 +49,8 @@ vi.mock('../../lib/ffmpeg.js', async (importOriginal) => ({
 
 const { PATHS } = await import('../../lib/paths.js');
 const { videoGenEvents } = await import('./events.js');
+const { makeGenDispatcher, ensureSseEntry, resetSseForTests } = await import('../mediaJobQueue/sse.js');
+const { createJobHandlers } = await import('../mediaJobQueue/jobLifecycle.js');
 const { enqueueFalSeedvr2Upscale, runVideoUpscale, cancel } = await import('./falUpscaleJob.js');
 const { planFalSeedvr2Target, estimateFalSeedvr2CostUsd, FAL_SEEDVR2_HISTORY_MODEL_ID } = await import('./upscalePlan.js');
 const { renderSpendEntry } = await import('../../lib/musicVideo/musicVideoSpend.js');
@@ -79,6 +81,7 @@ const READY_PLAN = {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  resetSseForTests();
   await mkdir(PATHS.videos, { recursive: true });
   await mkdir(PATHS.videoThumbnails, { recursive: true });
   await writeFile(join(PATHS.videos, `${SOURCE_ID}.mp4`), Buffer.from('source-mp4'));
@@ -172,7 +175,11 @@ describe('runVideoUpscale & spend accounting', () => {
       response_url: 'https://queue.fal.run/response/1',
       cancel_url: 'https://queue.fal.run/cancel/1',
     });
-    mocks.awaitFalCompletion.mockResolvedValue({ outcome: 'completed' });
+    mocks.awaitFalCompletion.mockImplementationOnce(async ({ onStatus }) => {
+      onStatus?.('IN_QUEUE');
+      onStatus?.('IN_PROGRESS');
+      return { outcome: 'completed' };
+    });
     mocks.readCompletedFalResult
       .mockResolvedValueOnce({ video: { url: 'https://fal.media/example-output.mp4' } })
       .mockResolvedValueOnce(Buffer.from('upscaled-mp4').buffer);
@@ -183,6 +190,22 @@ describe('runVideoUpscale & spend accounting', () => {
     let history = [];
     mocks.mutateVideoHistory.mockImplementation(async (fn) => { history = fn(history); });
 
+    const job = { id: 'job-upscale-1', kind: 'video-upscale', status: 'running', progress: 0, statusMsg: 'Starting' };
+    const sseEntry = ensureSseEntry(job.id);
+    const sseFrames = [];
+    sseEntry.clients.push({ write: (chunk) => sseFrames.push(JSON.parse(chunk.slice(6))), end: () => {} });
+    const statusMsgs = [];
+    const handlers = createJobHandlers(job, {
+      sseEntry, permit: {}, terminate: async () => {}, enqueueJob: vi.fn(), stopWatchdog: () => {},
+    });
+    const dispatcher = makeGenDispatcher(videoGenEvents, job, {
+      ...handlers,
+      progress: (payload) => {
+        handlers.progress(payload);
+        statusMsgs.push(job.statusMsg);
+      },
+    }, 'Upscaling');
+    dispatcher.attach();
     const completed = [];
     const onCompleted = (payload) => completed.push(payload);
     videoGenEvents.on('completed', onCompleted);
@@ -193,6 +216,16 @@ describe('runVideoUpscale & spend accounting', () => {
         targetResolution: '1080p',
         musicVideo: { projectId: 'mv-v2', sceneId: 'mvs-75', tier: 'final' },
       });
+
+      const expectedMessages = [
+        'Uploading clip to fal.ai…',
+        'Queued on fal.ai SeedVR2…',
+        'Upscaling on fal.ai SeedVR2…',
+        'Downloading upscaled clip…',
+      ];
+      expect(statusMsgs).toEqual(expectedMessages);
+      expect(job.statusMsg).toBe('Downloading upscaled clip…');
+      expect(sseFrames.map((f) => f.message)).toEqual(expectedMessages);
 
       expect(mocks.submitFalRequest).toHaveBeenCalledWith({
         apiKey: 'fal-test-key',
@@ -249,6 +282,7 @@ describe('runVideoUpscale & spend accounting', () => {
         modelId: FAL_SEEDVR2_HISTORY_MODEL_ID,
       });
     } finally {
+      dispatcher.detach();
       videoGenEvents.off('completed', onCompleted);
     }
   });

@@ -2,21 +2,13 @@
 
 import { randomUUID } from 'crypto';
 import { unlink, rename } from 'fs/promises';
-import { join, resolve as resolvePath, sep as PATH_SEP } from 'path';
 import { spawn } from '../childProcess.js';
+import { safeUnder } from '../pathContainment.js';
 import { safeChildProcessOptions } from '../processEnv.js';
 
 const IS_WIN = process.platform === 'win32';
 
-// Validate that a sidecar/history-supplied filename is a safe basename under
-// the expected directory — guards against tampered history entries with
-// path-traversal segments (`../etc/passwd`) leaking into ffmpeg or unlink.
-export const safeUnder = (root, name) => {
-  if (typeof name !== 'string' || !name || name.includes('/') || name.includes('\\') || name.includes('..')) return null;
-  const rootResolved = resolvePath(root) + PATH_SEP;
-  const fullPath = resolvePath(join(root, name));
-  return fullPath.startsWith(rootResolved) ? fullPath : null;
-};
+export { safeUnder };
 
 /**
  * Spawn an ffmpeg child process and resolve with a structured result.

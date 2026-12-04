@@ -142,7 +142,7 @@ export async function runVideoUpscale(request) {
     const dataUri = `data:video/mp4;base64,${sourceBytes.toString('base64')}`;
 
     console.log(`🔍 Upscaling video [${historyId.slice(0, 8)}] on fal-seedvr2 → ${targetResolution}`);
-    videoGenEvents.emit('progress', { generationId: jobId, progress: 0.05, status: 'Uploading clip to fal.ai…' });
+    videoGenEvents.emit('progress', { generationId: jobId, progress: 0.05, message: 'Uploading clip to fal.ai…' });
     videoGenEvents.emit('activity', { generationId: jobId });
 
     const videoUrl = await hostFalDataUri({
@@ -176,7 +176,7 @@ export async function runVideoUpscale(request) {
       onPoll: () => videoGenEvents.emit('activity', { generationId: jobId }),
       onStatus: (status) => {
         const label = status === 'IN_QUEUE' ? 'Queued on fal.ai SeedVR2…' : 'Upscaling on fal.ai SeedVR2…';
-        videoGenEvents.emit('progress', { generationId: jobId, progress: status === 'IN_QUEUE' ? 0.15 : 0.5, status: label });
+        videoGenEvents.emit('progress', { generationId: jobId, progress: status === 'IN_QUEUE' ? 0.15 : 0.5, message: label });
       },
     });
     if (completion.outcome === 'canceled') {
@@ -186,7 +186,7 @@ export async function runVideoUpscale(request) {
       throw new ServerError(completion.reason || 'fal.ai SeedVR2 upscale failed', { status: 502, code: 'FAL_UPSCALE_FAILED' });
     }
 
-    videoGenEvents.emit('progress', { generationId: jobId, progress: 0.85, status: 'Downloading upscaled clip…' });
+    videoGenEvents.emit('progress', { generationId: jobId, progress: 0.85, message: 'Downloading upscaled clip…' });
     const deadline = Date.now() + FAL_UPSCALE_DOWNLOAD_TIMEOUT_MS;
     const payload = await readCompletedFalResult(receipt.response_url, {
       apiKey,
