@@ -2,7 +2,7 @@ import { useState } from 'react';
 import TrackPanel from '../TrackPanel.jsx';
 import AnalysisPanel from '../AnalysisPanel.jsx';
 import LyricsPanel from '../LyricsPanel.jsx';
-import LyricTimingCheck from '../LyricTimingCheck.jsx';
+import LyricTimingCheck, { InstrumentalSongChoice } from '../LyricTimingCheck.jsx';
 import LyricSheetCheck from '../LyricSheetCheck.jsx';
 import LyricOverlaySetting from '../LyricOverlaySetting.jsx';
 import ReviseSongCard from '../ReviseSongCard.jsx';
@@ -116,6 +116,9 @@ export default function SetupStage({ board }) {
           />
         </SongStep>
         <SongStep number={3} title="Lyrics" done={cues.length > 0 || lyrics.instrumental}>
+          {board.productionReview && (
+            <InstrumentalSongChoice project={project} review={board.productionReview} planning={board.planningDraft} disabled={locked} />
+          )}
           <LyricsPanel
             inline
             project={project}
@@ -141,7 +144,7 @@ export default function SetupStage({ board }) {
           )}
           {!lyrics.instrumental && <LyricSheetCheck key={`sheet-${project.id}`} project={project} audioFilename={audioFilename} aligning={aligningLyrics} onEditLocal={board.editProjectLocal} onSave={board.saveProjectFields} />}
           {board.productionReview && (
-            <LyricTimingCheck project={project} review={board.productionReview} planning={board.planningDraft} disabled={locked}
+            <LyricTimingCheck key={`timing-${project.id}-${lyrics.instrumental ? 'instrumental' : 'vocal'}`} project={project} review={board.productionReview} planning={board.planningDraft} disabled={locked}
               audioUrl={board.audioUrl} aligning={aligningLyrics} onAlign={board.onAlignLyrics} />
           )}
         </SongStep>
