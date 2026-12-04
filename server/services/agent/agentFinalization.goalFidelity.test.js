@@ -54,7 +54,6 @@ vi.mock('../goalFidelityPriorDelivery.js', () => ({
 
 import {
   committedDuringRun,
-  cosEvents,
   completeAgent as completeAgentMock,
   completeAgentRun,
   declaresNoCommitCriterion,
