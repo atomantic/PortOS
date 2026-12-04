@@ -104,7 +104,7 @@ describe.skipIf(!runDb)('app quality persistence', () => {
       coverage: 'broad', confidence: 'high', summary: 'Audited slice B.', scannedFiles: 50, totalFiles: 50,
     });
     await write('privacy', 'priv-day2-broad', '2026-09-10T09:00:00Z', {
-      version: 2, category: 'privacy', slice: 'server/routes', sliceScore: 90, worstSeverity: 1,
+      version: 2, category: 'privacy', slice: 'server/routes', sliceScore: 90, worstSeverity: 0,
       coverage: 'broad', confidence: 'high', summary: 'Broad privacy check.', scannedFiles: 50, totalFiles: 50,
     });
     await write('privacy', 'priv-day2-partial', '2026-09-10T15:00:00Z', {
@@ -137,7 +137,7 @@ describe.skipIf(!runDb)('app quality persistence', () => {
       score: 88, runScore: 88, window: { runs: 1, worstSeverity: 1 },
     });
     expect(enriched.quality.categories.find(c => c.id === 'privacy')).toMatchObject({
-      score: 90, runScore: 40, coverage: 'partial', worstSeverity: 7, window: { runs: 1, worstSeverity: 1 },
+      score: 90, runScore: 40, coverage: 'partial', worstSeverity: 7, window: { runs: 1, worstSeverity: 0 },
     });
 
     const history = await getAppQualityHistory(app, 30, deps);

@@ -1,21 +1,36 @@
 /** Active audit domains and the retired task IDs whose findings they cover. */
 
-/** Pragmatic healthy floor of the 85-95 target band; chasing 100/100 is discouraged. */
+/** Pragmatic healthy floor of the 85–95 target band; chasing 100/100 is discouraged. */
 export const QUALITY_HEALTHY_THRESHOLD = 85;
+
+/** Upper bound of the pragmatic target band; clean, simple code tops out here without chasing 100. */
+export const QUALITY_TARGET_MAX = 95;
 
 /** Maximum length of a recorded `AUDIT_SLICE` string across storage and prompt preload. */
 export const MAX_AUDIT_SLICE_CHARS = 500;
 
 /** Scoring anchors shared by the audit prompt and Quality tab. */
 export const QUALITY_SCORE_BANDS = Object.freeze([
-  ['96–100', 'Exceptional quality demonstrated by inspection (optional)'],
-  ['90–95', 'High quality, with no verified material defects'],
-  ['85–89', 'Healthy, with minor localized polish only'],
-  ['75–84', 'Mostly healthy, with localized moderate defects in secondary paths'],
-  ['60–74', 'Material defects contained within a feature area'],
+  ['90–95', 'High quality — clean, simple, proportionate code with no verified material defects (optimal; chasing 100 is discouraged)'],
+  ['85–89', 'Healthy — minor localized polish only, no over-engineering'],
+  ['75–84', 'Mostly healthy — localized moderate defects or unnecessary complexity/over-engineering in secondary paths'],
+  ['60–74', 'Material defects or systemic over-engineering contained within a feature area'],
   ['40–59', 'Systemic or recurring defects across core workflows'],
   ['0–39', 'Severe core workflow breakage, data loss, or verified reachable exploits'],
 ]);
+
+/**
+ * Maximum slice score compatible with a reported worst defect severity (0–10).
+ * Keeps scores honest and prevents high-severity findings from reading as "Target met"
+ * or encouraging speculative hardening above the 90–95 clean ceiling.
+ */
+export function maxScoreForWorstSeverity(worstSeverity) {
+  if (!Number.isFinite(worstSeverity) || worstSeverity <= 0) return QUALITY_TARGET_MAX;
+  if (worstSeverity <= 3) return 89;
+  if (worstSeverity <= 6) return 82;
+  if (worstSeverity <= 8) return 68;
+  return 45;
+}
 
 /** A run's weight halves every this many days, so remediated pre-fix runs stop pinning the score. Feature-area usage decays on the same clock. */
 export const QUALITY_RECENCY_HALF_LIFE_DAYS = 7;

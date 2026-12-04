@@ -1,15 +1,11 @@
 /**
- * Audit quality helpers: category discovery strategies, slice-scored assessment prompt, v1/v2 report
- * schema, sentinel parsing, and per-category rolling app quality aggregation.
- *
- * Category discovery strategies, slice-scored assessment prompt and v1/v2 report schema, sentinel
- * parsing, and freshness-aware app quality aggregation: per-category rolling window of recent run
- * scores across local, peer and snapshot evidence.
+ * Audit quality helpers: category discovery strategies, slice-scored assessment prompt,
+ * v1/v2 report parsing, severity calibration, and newest-qualifying-run aggregation.
  */
 
 import { z } from './schema/index.js';
 import { createHash } from 'node:crypto';
-import { CONSOLIDATED_AUDIT_DOMAINS, MAX_AUDIT_SLICE_CHARS, QUALITY_HEALTHY_THRESHOLD, QUALITY_SCORE_BANDS, QUALITY_RECENCY_HALF_LIFE_DAYS, auditDomainFor, isPriorityExemptAuditType } from './auditDomains.js';
+import { CONSOLIDATED_AUDIT_DOMAINS, MAX_AUDIT_SLICE_CHARS, QUALITY_HEALTHY_THRESHOLD, QUALITY_TARGET_MAX, QUALITY_SCORE_BANDS, QUALITY_RECENCY_HALF_LIFE_DAYS, auditDomainFor, isPriorityExemptAuditType, maxScoreForWorstSeverity } from './auditDomains.js';
 import { AUDIT_DEFINITIONS, isAuditTaskType, normalizeAuditTaskType } from './auditCatalog.js';
 import { safeJSONParse } from './jsonIo.js';
 
@@ -176,8 +172,8 @@ ${category === 'security' ? `   Security assessment: require evidence of attacke
 4. Keep investigation bounded after this scan. Report scanned roots, tools/commands, candidate ranking, exclusions, reviewed paths, unreviewed inventory and stopping reason. If tools or budget prevent broad discovery, report partial coverage, never claim a global worst or a clean repository.
 5. Assess the PRE-FIX state of the SLICE you deep-reviewed on 0–100 (higher is healthier). Score the whole reviewed slice proportionally using the severity, prevalence and reach of verified defects across all deep-reviewed paths. A finding that led you to choose the slice is only one part of that evidence. Record the worst defect separately in step 6. Use these anchors:
 ${QUALITY_SCORE_BANDS.map(([band, meaning]) => `   - ${band}: ${meaning}.`).join('\n')}
-   For a clean slice with worstSeverity 0, score 90–95. Simplicity earns no deduction. The pragmatic target band is 85–95. Avoid speculative hardening, defensive layers, micro-optimizations or extra abstractions to chase 100. Scores above 95 are optional.
-   Name the slice by the canonical repo-relative top-level paths or area you actually read, with the primary feature path first. The dashboard displays the newest qualifying slice score and tracks the category trend over time. Never extrapolate a repository-wide score from a signal scan. Explain the sliceScore with concrete evidence from the reviewed paths. Filing an issue earns no points for this pre-fix assessment. In audit-and-fix mode only, when your run lands and verifies fixes for defects in this slice (passing tests and merged/delivered PR), you may also include optional "postFixSliceScore" and "postFixWorstSeverity" fields in QUALITY_AUDIT_JSON reflecting the verified post-fix state of the same slice; the server retains them only on verified fix deliveries and ignores them in file-issues or leave-open PR runs. Use sliceScore:null for unavailable or inapplicable assessment. Zero is a real score.
+   For a clean slice with worstSeverity 0, score 90–${QUALITY_TARGET_MAX}. Simplicity earns no deduction; verified over-engineering (speculative abstractions, unnecessary validation/archive/ledger/retry layers, or bloated CI/gates without demonstrated harm) is a material defect (severity 4–6) and deducts into 60–82 rather than earning points. The pragmatic target band is ${QUALITY_HEALTHY_THRESHOLD}–${QUALITY_TARGET_MAX}. Avoid speculative hardening, defensive layers, micro-optimizations or extra abstractions to chase 100. Incoming scores are calibrated against severity ceilings (worstSeverity 0 → max ${QUALITY_TARGET_MAX}, 1–3 → max 89, 4–6 → max 82, 7–8 → max 68, 9–10 → max 45).
+   Name the slice by the canonical repo-relative top-level paths or area you actually read, with the primary feature path first. The dashboard displays the newest qualifying slice score and tracks the category trend over time. Never extrapolate a repository-wide score from a signal scan. Explain the sliceScore with concrete evidence from the reviewed paths. Filing an issue earns no points for this pre-fix assessment. In audit-and-fix mode only, when your run lands and verifies fixes for defects in this slice (passing tests and merged/delivered PR), you may also include optional "postFixSliceScore" and "postFixWorstSeverity" fields in QUALITY_AUDIT_JSON reflecting the verified post-fix state of the same slice; the server retains them only on verified fix deliveries, caps self-reported postFixSliceScore at ${QUALITY_HEALTHY_THRESHOLD} until an independent re-audit confirms 90–${QUALITY_TARGET_MAX}, and ignores them in file-issues or leave-open PR runs. Use sliceScore:null for unavailable or inapplicable assessment. Zero is a real score.
 6. Score the worst finding's severity separately on 1–10: 1–3 minor localized impact, 4–6 material recurring cost, 7–8 major workflow/reliability impact, 9–10 critical data/security/availability failure. Use 0 only when no material finding was verified. List this severity for every finding in the narrative.
 7. Include exactly one single-line QUALITY_AUDIT_JSON: {...} in your completion sentinel summary AND final response, with no secrets or personal data. Replace the example values with observed evidence. The category is fixed to this task; do not rate other categories. Beside it, include exactly one line AUDIT_SLICE: <comma-separated top-level paths or areas deep-reviewed> naming the same slice; PortOS records it so later runs of this lane can re-verify remediated slices or rotate to uncovered areas. Keep ordinary completion/PR instructions and summaries too. The report's inner JSON "summary" field must contain plain assessment prose only, with no QUALITY_AUDIT_JSON: or AUDIT_SLICE: lines.
 QUALITY_AUDIT_JSON: {"version":2,"category":"${category}","slice":"top-level paths or area deep-reviewed","sliceScore":null,"worstSeverity":0,"coverage":"unavailable","confidence":"low","summary":"Explain the slice assessment and strongest evidence","scannedFiles":0,"totalFiles":0}
@@ -281,6 +277,25 @@ function sanitizeReportSummary(value) {
     .join('\n');
 }
 
+function calibrateIncomingReport(data) {
+  const preCeiling = maxScoreForWorstSeverity(data.worstSeverity);
+  if (data.version === 1) {
+    return typeof data.score === 'number' && data.score > preCeiling
+      ? { ...data, score: preCeiling }
+      : data;
+  }
+  const calibrated = { ...data };
+  if (typeof calibrated.sliceScore === 'number' && calibrated.sliceScore > preCeiling) {
+    calibrated.sliceScore = preCeiling;
+  }
+  if (typeof calibrated.postFixSliceScore === 'number') {
+    const postSeverity = calibrated.postFixWorstSeverity ?? calibrated.worstSeverity;
+    const postCeiling = Math.min(QUALITY_HEALTHY_THRESHOLD, maxScoreForWorstSeverity(postSeverity));
+    if (calibrated.postFixSliceScore > postCeiling) calibrated.postFixSliceScore = postCeiling;
+  }
+  return calibrated;
+}
+
 export function parseAuditQualityReport(summary, category) {
   if (typeof summary !== 'string') return null;
   const lines = summary.split(/\r?\n/).filter(line => line.startsWith(REPORT_PREFIX));
@@ -293,7 +308,9 @@ export function parseAuditQualityReport(summary, category) {
     && raw.scannedFiles > 0 && raw.totalFiles > 0 && !meetsBroadCoverageMinimum(raw.scannedFiles, raw.totalFiles)
     ? { ...raw, coverage: 'partial' } : raw;
   const parsed = auditQualityReportSchema.safeParse(claim);
-  return parsed.success && parsed.data.category === normalizeAuditTaskType(category) ? parsed.data : null;
+  return parsed.success && parsed.data.category === normalizeAuditTaskType(category)
+    ? calibrateIncomingReport(parsed.data)
+    : null;
 }
 
 /**

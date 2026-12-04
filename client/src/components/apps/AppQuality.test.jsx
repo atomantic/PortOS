@@ -37,9 +37,9 @@ it('shows zero as a real score up front and keeps the scoring explanation in a t
   const tooltip = screen.getByRole('tooltip');
   expect(tooltip).toHaveTextContent(/Equal-weight mean of the category scores/);
   expect(tooltip).toHaveTextContent(/newest qualifying run from the last 30 days rather than a rolling average/);
-  expect(tooltip).toHaveTextContent('96–100 Exceptional quality demonstrated by inspection (optional) · 90–95 High quality, with no verified material defects · 85–89 Healthy, with minor localized polish only · 75–84 Mostly healthy, with localized moderate defects in secondary paths · 60–74 Material defects contained within a feature area · 40–59 Systemic or recurring defects across core workflows · 0–39 Severe core workflow breakage, data loss, or verified reachable exploits');
+  expect(tooltip).toHaveTextContent('90–95 High quality — clean, simple, proportionate code with no verified material defects (optimal; chasing 100 is discouraged) · 85–89 Healthy — minor localized polish only, no over-engineering · 75–84 Mostly healthy — localized moderate defects or unnecessary complexity/over-engineering in secondary paths · 60–74 Material defects or systemic over-engineering contained within a feature area · 40–59 Systemic or recurring defects across core workflows · 0–39 Severe core workflow breakage, data loss, or verified reachable exploits');
   expect(tooltip).toHaveTextContent('A clean slice with zero material findings scores 90–95');
-  expect(tooltip).toHaveTextContent('to chase 100 are unnecessary');
+  expect(tooltip).toHaveTextContent('Verified over-engineering deducts points; extra hardening or micro-optimizations to chase 100 are unnecessary');
   // Metrics-only visitors never see the run or schedule forms until they ask.
   expect(screen.queryByText('Runner')).not.toBeInTheDocument();
   expect(screen.queryByText('Schedule form')).not.toBeInTheDocument();
@@ -292,7 +292,7 @@ it('never flags healthy categories as below the composite and shows the target-m
   ] } };
   render(<MemoryRouter><AppQuality app={app} detail /></MemoryRouter>);
   await screen.findByText(/No scored assessments/);
-  expect(screen.getByText('Target met (85+)')).toBeInTheDocument();
+  expect(screen.getByText('Target met (85–95)')).toBeInTheDocument();
   expect(tile('UX')).toHaveAttribute('title', 'Target met');
   expect(tile('Privacy')).not.toHaveAttribute('title');
   expect(tile('Security')).not.toHaveAttribute('title');
@@ -305,7 +305,7 @@ it('never flags healthy categories as below the composite and shows the target-m
 it('omits the target-met pill below the healthy threshold', async () => {
   render(<MemoryRouter><AppQuality app={{ id: 'example', quality: { score: 70, categories: [] } }} detail /></MemoryRouter>);
   await screen.findByText(/No scored assessments/);
-  expect(screen.queryByText('Target met (85+)')).not.toBeInTheDocument();
+  expect(screen.queryByText('Target met (85–95)')).not.toBeInTheDocument();
 });
 
 describe('AppQuality audit scope summary', () => {
