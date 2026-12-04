@@ -24,6 +24,8 @@ export default function CustomTasksSection({ appId, appName, providerCatalog, ac
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
+  // Held here so closing and reopening the create form keeps a half-written draft; cleared after a create.
+  const [draft, setDraft] = useState(null);
   const [rawProviders, setRawProviders] = useState(providerCatalog || []);
   const [activeProviderId, setActiveProviderId] = useState(inheritedActiveProviderId);
   const [dataInputCatalog, setDataInputCatalog] = useState([]);
@@ -97,15 +99,16 @@ export default function CustomTasksSection({ appId, appName, providerCatalog, ac
           <JobEditForm
             key={appId}
             mode="create"
+            onDraftChange={setDraft}
             showTaskMetadata
-            initialValues={appTaskDefaults(appId)}
+            initialValues={draft?.appId === appId ? draft : appTaskDefaults(appId)}
             lockedFields={APP_TASK_LOCKED_FIELDS}
             providers={providers}
             activeProviderId={activeProviderId}
             timezone={timezone}
             dataInputCatalog={dataInputCatalog}
             onSubmit={handleCreate}
-            onSaved={() => { setShowCreate(false); fetchTasks(); }}
+            onSaved={() => { setShowCreate(false); setDraft(null); fetchTasks(); }}
             onCancel={() => setShowCreate(false)}
           />
         </div>

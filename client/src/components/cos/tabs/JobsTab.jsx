@@ -29,6 +29,8 @@ export default function JobsTab() {
   const [jobsError, setJobsError] = useState(null);
   const jobsRequest = useRef(0);
   const [showCreate, setShowCreate] = useState(false);
+  // Held here so closing and reopening the create form keeps a half-written draft; cleared after a create.
+  const [draft, setDraft] = useState(null);
   const [dataInputCatalog, setDataInputCatalog] = useState([]);
 
   const fetchJobs = useCallback(async () => {
@@ -150,6 +152,8 @@ export default function JobsTab() {
         <div className="bg-port-card border border-port-accent/50 rounded-lg p-4">
           <JobEditForm
             mode="create"
+            initialValues={draft || undefined}
+            onDraftChange={setDraft}
             showCategory
             apps={apps}
             appPickerDisabled={appsState === 'error'}
@@ -159,7 +163,7 @@ export default function JobsTab() {
             dataInputCatalog={dataInputCatalog}
             submitLabel="Create Job"
             onSubmit={handleCreate}
-            onSaved={() => { setShowCreate(false); fetchJobs(); }}
+            onSaved={() => { setShowCreate(false); setDraft(null); fetchJobs(); }}
             onCancel={() => setShowCreate(false)}
           />
         </div>

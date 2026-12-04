@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, Plus, Save, X } from '../icons';
 import { sortByLabel } from '../../lib/sortByLabel.js';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
@@ -80,12 +80,12 @@ export function TaskMetadataFields({ data, onChange }) {
  * The form for a scheduled job: `mode="edit"` edits `job`, `mode="create"` starts from blank defaults.
  * `initialValues` overlays a surface's defaults; `lockedFields` names form keys (e.g. `appId`, `type`) the
  * surface fixes, so their value is taken from `initialValues` and never from the form. `onSubmit(payload)`
- * resolves truthy on success; the form owns validation, the duplicate-submit guard and the error toast.
+ * resolves truthy on success (`onDraftChange(values)` reports every edit so a surface can keep a draft); the form owns validation, the duplicate-submit guard and the error toast.
  */
 export default function JobEditForm({
   mode = 'edit', job = null, initialValues, lockedFields = [], apps = [], providers, activeProviderId, timezone,
   showTaskMetadata = false, showCategory = false, appPickerDisabled = false, dataInputCatalog,
-  submitLabel, onSubmit, onCancel, onSaved
+  submitLabel, onSubmit, onCancel, onSaved, onDraftChange
 }) {
   const isCreate = mode === 'create';
   const [initial] = useState(() => (job
@@ -93,6 +93,8 @@ export default function JobEditForm({
     : blankJobForm(initialValues)));
   const [editData, setEditData] = useState(initial);
   const [saving, setSaving] = useState(false);
+  // Lets a create surface keep the draft across closing and reopening the form.
+  useEffect(() => { onDraftChange?.(editData); }, [editData]);
   const isAgent = isAgentJobType(editData.type);
   const isScript = job?.type === 'script';
   const typeLocked = lockedFields.includes('type');
