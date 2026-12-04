@@ -170,6 +170,25 @@ describe('AI Toolkit runner service', () => {
     });
   });
 
+  it('still reports an unexpected reader cleanup error, after releasing the lock', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
+    tempDirs.push(dataDir);
+    await mkdir(join(dataDir, 'runs', 'cleanup-error'), { recursive: true });
+    await writeFile(join(dataDir, 'runs', 'cleanup-error', 'metadata.json'), '{}');
+    const reader = { read: vi.fn(async () => ({ done: true })),
+      cancel: vi.fn(async () => { throw new Error('reader broke'); }), releaseLock: vi.fn() };
+    providerRequest.mockImplementation(vi.fn(async () => ({ ok: true, body: { getReader: () => reader } })));
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const settled = Promise.withResolvers(); const failed = vi.fn();
+    const runner = createRunnerService({ dataDir });
+    await runner.executeApiRun({ runId: 'cleanup-error', provider: { id: 'example', endpoint: 'https://api.example.com/v1' },
+      prompt: 'Example', onSettled: settled.resolve, onPersistenceFailure: failed });
+    await settled.promise;
+    expect(reader.releaseLock).toHaveBeenCalledTimes(1);
+    expect(failed).toHaveBeenCalledTimes(1);
+    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('reader cleanup failed: reader broke'));
+  });
+
   it('preserves malformed metadata during ownership recording before provider dispatch', async () => {
     const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
     tempDirs.push(dataDir);
@@ -1034,6 +1053,61 @@ describe('AI Toolkit runner service', () => {
         messages: [{ role: 'user', content: prompt }],
       }));
       await expect(runner.getRunOutput(runId)).resolves.toBe('streamed reply');
+    } finally {
+      server.closeAllConnections();
+      await closeLoopbackServer(server);
+    }
+  });
+
+  // #21579: after the run's abort destroys the socket, the reader's cancel()
+  // rejects with that stored abort. That is the teardown the run asked for,
+  // not a failed save, so the host's maintenance reservation must still clear.
+  it.each([
+    ['a stall timeout', { timeout: 50 }, null, { success: false, errorCategory: 'timeout', timeoutBound: 'stall' }],
+    ['an explicit stop', { timeout: 60_000 }, runner => runner.stopRun('loopback-stall'), { success: false }],
+  ])('releases the host reservation after %s aborts a stalled loopback stream', async (_label, options, stop, verdict) => {
+    const { requestProviderStream } = await vi.importActual('./internal/streamTransport.js');
+    providerRequest.mockImplementation(requestProviderStream);
+    const { createMaintenanceAdmission } = await import('../maintenanceAdmission.js');
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-runner-'));
+    tempDirs.push(dataDir);
+    const socketClosed = Promise.withResolvers();
+    const headersSent = Promise.withResolvers();
+    const server = await startLoopbackServer((req, res) => {
+      req.resume();
+      res.on('close', socketClosed.resolve);
+      // Headers flushed, then nothing: the stream never yields a byte.
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.flushHeaders();
+      headersSent.resolve();
+    });
+    const errSpy = vi.spyOn(console, 'error');
+    try {
+      const endpoint = `http://127.0.0.1:${server.address().port}/v1`;
+      const provider = runReady({ id: 'example', name: 'Example', endpoint });
+      const runner = createRunnerService({ dataDir, providerService: {} });
+      await mkdir(join(dataDir, 'runs', 'loopback-stall'), { recursive: true });
+      await writeFile(join(dataDir, 'runs', 'loopback-stall', 'metadata.json'), '{}');
+      // The PortOS host wrapper (server/services/bootstrap/servicesPhase.js).
+      const admission = createMaintenanceAdmission(join(dataDir, 'maintenance'), { lockRetryDelayMs: 0 });
+      const permit = admission.admit('api-run', 'loopback-stall', { continuation: true });
+      const persistenceFailure = vi.fn(() => permit.markUnsettled());
+      const settled = Promise.withResolvers();
+      const completed = Promise.withResolvers();
+      await permit.run(() => runner.executeApiRun({ runId: 'loopback-stall', provider, prompt: 'hi', ...options,
+        onComplete: completed.resolve, onPersistenceFailure: persistenceFailure,
+        onSettled: () => permit.finish().then(settled.resolve, settled.reject) }));
+      expect(admission.status().blockers).toEqual([expect.objectContaining({ kind: 'api-run', resource: 'loopback-stall' })]);
+      await headersSent.promise;
+      await stop?.(runner);
+
+      expect(await completed.promise).toMatchObject(verdict);
+      await settled.promise;
+      await socketClosed.promise;
+      expect(JSON.parse(await readFile(join(dataDir, 'runs', 'loopback-stall', 'metadata.json'), 'utf8'))).toMatchObject(verdict);
+      expect(persistenceFailure).not.toHaveBeenCalled();
+      expect(admission.status().blockers).toEqual([]);
+      expect(errSpy.mock.calls.flat().join('\n')).not.toMatch(/reader cleanup failed/);
     } finally {
       server.closeAllConnections();
       await closeLoopbackServer(server);
