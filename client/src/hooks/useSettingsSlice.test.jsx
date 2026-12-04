@@ -263,4 +263,15 @@ describe('useSettingsSlice', () => {
     expect(result.current.isDirty).toBe(true);
     expect(result.current.saveError).toBe('cannot normalize');
   });
+
+  it('toasts nothing on success when successMessage is null', async () => {
+    getSettings.mockResolvedValue({ widget: { name: 'a' } });
+    updateSettings.mockResolvedValue({});
+    const { result } = render({ successMessage: null });
+    await waitFor(() => expect(result.current.state).toBe('ready'));
+    act(() => result.current.set('name', 'b'));
+    await act(async () => { await result.current.save(); });
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(result.current.isDirty).toBe(false);
+  });
 });
