@@ -12,6 +12,7 @@ import { musicVideoClipReferenceCapacity } from '../../lib/musicVideo/musicVideo
 import { getSettings } from '../settings.js';
 import { resolveRequestedVideoBackend, resolveVideoRequestModel } from '../videoGen/validateVideoContract.js';
 import { VIDEO_GEN_LOCAL_ONLY_FIELD_NAMES } from '../videoGen/requestFields.js';
+import { hostedClipRequest } from '../../lib/hostedVideoClipFields.js';
 import {
   continuityClipId, continuityForRender, renderContinuityShot, reportFrameUrl, selectContinuityReferences, verifiedPreviousFrame,
 } from './renderInputs.js';
@@ -47,9 +48,10 @@ export async function prepareContinuityVideo(body, uploads, { preview = false, s
   if (!continuity || (!continuity.chips.length && !continuity.settings)) return { body, chips: [], files: [] };
   settings ??= await getSettings();
   const backend = resolveRequestedVideoBackend({ body, uploads, settings, localOnlyParamKeys: VIDEO_GEN_LOCAL_ONLY_FIELD_NAMES });
-  const model = backend === 'fal' ? getFalVideoModel(body.falModelId)
-    : backend === 'higgsfield' ? getHiggsfieldVideoModel(body.higgsfieldModelId)
-      : backend === 'runway' ? getRunwayVideoModel(body.runwayModelId)
+  const clipModelId = hostedClipRequest(backend, body).modelId;
+  const model = backend === 'fal' ? getFalVideoModel(clipModelId)
+    : backend === 'higgsfield' ? getHiggsfieldVideoModel(clipModelId)
+      : backend === 'runway' ? getRunwayVideoModel(clipModelId)
         : backend === 'local' ? (await resolveVideoRequestModel({ backend, body, uploads, settings })).effectiveModel : null;
   const previousFrame = continuity.settings ? await verifiedPreviousFrame(continuity.previousShot) : null;
   const anchor = continuity.settings?.usePreviousFrame && previousFrame && !body.mediaProviderPeerId

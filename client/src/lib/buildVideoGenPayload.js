@@ -25,6 +25,7 @@ import { isDefaultVideoStreamingMode } from './videoStreamingMode.js';
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel } from './higgsfieldVideoModels.js';
 import { falExtraReferenceLimit, getFalVideoModel } from './falVideoModels.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel } from './googleVideoModels.js';
+import { hostedClipBodyFields, hostedClipSetFields } from './hostedVideoClipFields.js';
 
 const stylePresetsFor = (selectedUniverse, stylePreset) => [
   selectedUniverse ? withUniverseLabel(universeStylePreset(selectedUniverse)) : null,
@@ -86,6 +87,12 @@ const clampedSize = (width, height, bounds = VIDEO_EDGE_BOUNDS) => ({
   height: clampImageEdge(height, bounds),
 });
 
+// The form's clip picks for `backend` as request fields. The picker holds a
+// length as a string; an unset pick ('', audio off) leaves the provider's default.
+const pickedClipFields = (backend, clip = {}) => hostedClipSetFields(backend, {
+  ...clip, duration: clip.duration ? Number(clip.duration) : undefined,
+});
+
 // A seed of 0 is a real value; only an unset seed is omitted.
 const omitReactorSeed = (reactorSeed) => (
   reactorSeed === '' || reactorSeed === null || reactorSeed === undefined ? undefined : reactorSeed
@@ -105,20 +112,19 @@ function grokVideoSubmission({
 }
 
 function falVideoSubmission({
-  composed, falDuration, falModelId, falResolution, falGenerateAudio,
-  referenceImageFiles = [], width, height, mode, sourceImageFile, sourceImageUpload,
+  composed, hostedClips = {}, referenceImageFiles = [], width, height, mode, sourceImageFile, sourceImageUpload,
 }) {
+  const clip = hostedClips.fal || {};
   // A model without reference images never gets the rows a previous pick left behind (its panel is hidden).
-  const referenceFiles = referenceImageFiles.filter(Boolean).slice(0, falExtraReferenceLimit(getFalVideoModel(falModelId), mode));
+  const referenceFiles = referenceImageFiles.filter(Boolean).slice(0, falExtraReferenceLimit(getFalVideoModel(clip.modelId), mode));
   return {
     backend: 'fal',
     prompt: composed.prompt,
     // No negativePrompt: fal's buildRequestBody never sends one, so posting it
     // only stamped a promise on the history record that nothing honored.
-    falDuration,
-    falModelId: falModelId || undefined,
-    ...(falResolution ? { falResolution } : {}),
-    ...(falGenerateAudio ? { falGenerateAudio: true } : {}),
+    // fal's length goes as picked, '' included; the schema reads '' as unset.
+    ...hostedClipBodyFields('fal', { duration: clip.duration }),
+    ...pickedClipFields('fal', { ...clip, duration: undefined }),
     ...(referenceFiles.length ? { referenceImageFiles: referenceFiles } : {}),
     ...clampedSize(width, height),
     ...hostedImageFields(mode, sourceImageFile, sourceImageUpload),
@@ -139,20 +145,17 @@ function geminiVideoSubmission({ composed, width, height, mode, sourceImageFile,
 // reference images (Text mode on a family that takes them), or the prompt alone.
 // The negative prompt is sent; the server folds it in as a visible "Avoid:" line.
 function higgsfieldVideoSubmission({
-  composed, higgsfieldModelId, higgsfieldDuration, higgsfieldResolution, higgsfieldGenerateAudio,
-  referenceImageFiles = [], width, height, mode, sourceImageFile, sourceImageUpload,
+  composed, hostedClips = {}, referenceImageFiles = [], width, height, mode, sourceImageFile, sourceImageUpload,
 }) {
+  const clip = hostedClips.higgsfield || {};
   // A family without a reference route never gets the rows a previous pick left behind (its panel is hidden).
-  const family = getHiggsfieldVideoModel(higgsfieldModelId) || getHiggsfieldVideoModel(HIGGSFIELD_DEFAULT_VIDEO_MODEL);
+  const family = getHiggsfieldVideoModel(clip.modelId) || getHiggsfieldVideoModel(HIGGSFIELD_DEFAULT_VIDEO_MODEL);
   const referenceFiles = mode === 'image' || !family.maxReferenceImages ? [] : referenceImageFiles.filter(Boolean);
   return {
     backend: 'higgsfield',
     prompt: composed.prompt,
     negativePrompt: composed.negativePrompt,
-    higgsfieldModelId: higgsfieldModelId || undefined,
-    ...(higgsfieldDuration ? { higgsfieldDuration: Number(higgsfieldDuration) } : {}),
-    ...(higgsfieldResolution ? { higgsfieldResolution } : {}),
-    ...(higgsfieldGenerateAudio ? { higgsfieldGenerateAudio: true } : {}),
+    ...pickedClipFields('higgsfield', clip),
     ...(referenceFiles.length ? { referenceImageFiles: referenceFiles } : {}),
     ...clampedSize(width, height),
     ...hostedImageFields(mode, sourceImageFile, sourceImageUpload),
@@ -163,20 +166,17 @@ function higgsfieldVideoSubmission({
 // on a model that takes them) or the prompt alone. The negative prompt is sent
 // natively.
 function googleVideoSubmission({
-  composed, googleModelId, googleDuration, googleResolution, googleGenerateAudio,
-  referenceImageFiles = [], width, height, mode, sourceImageFile, sourceImageUpload,
+  composed, hostedClips = {}, referenceImageFiles = [], width, height, mode, sourceImageFile, sourceImageUpload,
 }) {
+  const clip = hostedClips.google || {};
   // A model without reference images never gets the rows a previous pick left behind (its panel is hidden).
-  const model = getGoogleVideoModel(googleModelId) || getGoogleVideoModel(GOOGLE_DEFAULT_VIDEO_MODEL);
+  const model = getGoogleVideoModel(clip.modelId) || getGoogleVideoModel(GOOGLE_DEFAULT_VIDEO_MODEL);
   const referenceFiles = mode === 'image' || !model.maxReferenceImages ? [] : referenceImageFiles.filter(Boolean);
   return {
     backend: 'google',
     prompt: composed.prompt,
     negativePrompt: composed.negativePrompt,
-    googleModelId: googleModelId || undefined,
-    ...(googleDuration ? { googleDuration: Number(googleDuration) } : {}),
-    ...(googleResolution ? { googleResolution } : {}),
-    ...(googleGenerateAudio ? { googleGenerateAudio: true } : {}),
+    ...pickedClipFields('google', clip),
     ...(referenceFiles.length ? { referenceImageFiles: referenceFiles } : {}),
     ...clampedSize(width, height),
     ...hostedImageFields(mode, sourceImageFile, sourceImageUpload),
@@ -187,11 +187,12 @@ function googleVideoSubmission({
 // text-to-video rule, from the prompt alone (Text mode). The negative prompt is sent; the server passes it
 // natively or as an "Avoid:" line, listed as a chip in the sent-prompt view.
 function runwayVideoSubmission({
-  composed, runwayModelId, runwayDuration, runwayResolution, runwayInputs = {}, referenceImageFiles = [],
+  composed, hostedClips = {}, runwayInputs = {}, referenceImageFiles = [],
   width, height, mode, sourceImageFile, sourceImageUpload,
 }) {
+  const clip = hostedClips.runway || {};
   if (mode === 'video-edit' || mode === 'character-performance') return {
-    backend: 'runway', mode, runwayModelId,
+    backend: 'runway', mode, ...hostedClipBodyFields('runway', { modelId: clip.modelId }),
     prompt: mode === 'character-performance' ? '' : composed.prompt,
     negativePrompt: mode === 'character-performance' ? '' : composed.negativePrompt,
     runwayVideo: runwayInputs.video || '',
@@ -201,16 +202,14 @@ function runwayVideoSubmission({
     ...(runwayInputs.targetAspectRatio ? { runwayTargetAspect: runwayInputs.targetAspectRatio } : {}),
     ...(runwayInputs.ratio ? { runwayRatio: runwayInputs.ratio } : {}),
     ...(mode === 'character-performance' ? { runwayBodyControl: runwayInputs.bodyControl ?? true, runwayExpressionIntensity: runwayInputs.expressionIntensity ?? 3 } : {}),
-    ...(runwayInputs.seed != null && runwayInputs.seed !== '' ? { runwaySeed: Number(runwayInputs.seed) } : {}),
+    ...hostedClipSetFields('runway', { seed: runwayInputs.seed == null || runwayInputs.seed === '' ? undefined : Number(runwayInputs.seed) }),
   };
   const referenceFiles = referenceImageFiles.filter(Boolean);
   return {
     backend: 'runway',
     prompt: composed.prompt,
     negativePrompt: composed.negativePrompt,
-    runwayModelId: runwayModelId || undefined,
-    ...(runwayDuration ? { runwayDuration: Number(runwayDuration) } : {}),
-    ...(runwayResolution ? { runwayResolution } : {}),
+    ...pickedClipFields('runway', clip),
     ...(mode === 'image' && referenceFiles.length ? { referenceImageFiles: referenceFiles } : {}),
     ...clampedSize(width, height),
     ...hostedImageFields(mode, sourceImageFile, sourceImageUpload),
@@ -233,7 +232,7 @@ function reactorVideoSubmission({
     // both, and the picker is already disabled there.
     reactorClipId: (mode === 'image' ? '' : reactorClipId) || undefined,
     reactorSeconds: reactorSeconds || undefined,
-    // Unlike falDuration/falModelId, a seed of 0 is a real, meaningful
+    // Unlike a hosted clip's length or model, a seed of 0 is a real, meaningful
     // value — `|| undefined` would silently drop it.
     reactorSeed: omitReactorSeed(reactorSeed),
     // No width/height: fast-h3's resolution is its session CANVAS, and every

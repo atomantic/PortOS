@@ -9,11 +9,8 @@ import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, HIGGSFIELD_VIDEO_MODELS, higgsfieldCapa
 
 const SELECT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-2 py-2 text-sm text-white focus:outline-none focus:border-port-accent';
 
-export default function HiggsfieldVideoSettings({
-  higgsfieldModel, setHiggsfieldModelId, higgsfieldDuration, setHiggsfieldDuration,
-  higgsfieldResolution, setHiggsfieldResolution, higgsfieldGenerateAudio, setHiggsfieldGenerateAudio,
-  width, height, handleResolutionChange,
-}) {
+/** `clip` is the form's Higgsfield picks (`{ modelId, duration, resolution, generateAudio }`); `setClip` patches them. */
+export default function HiggsfieldVideoSettings({ higgsfieldModel, clip, setClip, width, height, handleResolutionChange }) {
   const [unsupported, setUnsupported] = useState(null);
   const [runScan, scanning] = useAsyncAction(
     async () => setUnsupported((await checkHiggsfieldNewModels({ silent: true })).unsupported),
@@ -25,7 +22,7 @@ export default function HiggsfieldVideoSettings({
         <select
           id="higgsfield-video-model"
           value={higgsfieldModel.id}
-          onChange={(e) => setHiggsfieldModelId(e.target.value)}
+          onChange={(e) => setClip({ modelId: e.target.value })}
           className={SELECT_CLASS}
         >
           {HIGGSFIELD_VIDEO_MODELS.map((m) => (
@@ -66,12 +63,12 @@ export default function HiggsfieldVideoSettings({
       <HostedClipFields
         backend="higgsfield"
         options={hostedVideoClipOptions('higgsfield', higgsfieldModel.id)}
-        duration={higgsfieldDuration}
-        onDurationChange={setHiggsfieldDuration}
-        resolution={higgsfieldResolution}
-        onResolutionChange={setHiggsfieldResolution}
-        generateAudio={higgsfieldGenerateAudio}
-        onAudioChange={setHiggsfieldGenerateAudio}
+        duration={clip.duration}
+        onDurationChange={(value) => setClip({ duration: value })}
+        resolution={clip.resolution}
+        onResolutionChange={(value) => setClip({ resolution: value })}
+        generateAudio={clip.generateAudio}
+        onAudioChange={(value) => setClip({ generateAudio: value })}
         shape={{
           width, height, onChange: handleResolutionChange, className: 'col-span-2',
           note: 'Sets the shape: Higgsfield renders the closest aspect ratio it offers (a start frame sets its own).',

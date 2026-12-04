@@ -19,6 +19,7 @@ import { musicVideoShotModelInput } from '../../lib/musicVideo/musicVideoShotPro
 import { isLayeredComposition, sceneVisualLayer } from '../../lib/musicVideo/musicVideoLayers.js';
 import { clipLengthShortfall, falSceneTake, runwaySceneTake, sceneRenderShot } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
+import { hostedClipBodyFields, hostedClipRequest } from '../../lib/hostedVideoClipFields.js';
 
 const SONG_SAMPLE_RATE = 48000;
 
@@ -119,7 +120,7 @@ function captureDependencies({ body, params, scene, prepared, project }) {
  * model that cannot reach it is refused with the lengths it delivers, not clamped.
  */
 function assertClipLength({ body, scene, backend, project }) {
-  const modelId = backend === VIDEO_GEN_MODE.FAL ? body.falModelId : backend === VIDEO_GEN_MODE.RUNWAY ? body.runwayModelId : backend === VIDEO_GEN_MODE.HIGGSFIELD ? body.higgsfieldModelId : backend === VIDEO_GEN_MODE.GOOGLE ? body.googleModelId : null;
+  const modelId = hostedClipRequest(backend, body).modelId ?? null;
   const short = clipLengthShortfall(scene, backend, body, modelId, project?.scenes);
   if (!short) return;
   const lengths = `This model renders ${short.supported.join(', ')} s.`;
@@ -127,24 +128,33 @@ function assertClipLength({ body, scene, backend, project }) {
     { status: 422, code: 'MUSIC_VIDEO_CLIP_LENGTH_UNSUPPORTED', context: { requestedSec: short.requestedSec, supportedSec: short.supported } });
 }
 
+// The model, length and size a request body pins on `backend`.
+const clipPins = (backend, body) => {
+  const { modelId, duration, resolution } = hostedClipRequest(backend, body);
+  return { modelId, duration, resolution };
+};
+
 // The priced hosted backends: each quotes the take it would render for a scene.
 const SCENE_TAKE_BY_BACKEND = {
   [VIDEO_GEN_MODE.RUNWAY]: ({ body, scene, project }) => runwaySceneTake({
     scene,
     scenes: project.scenes,
-    videoSettings: { runwayModelId: body.runwayModelId, runwayDuration: body.runwayDuration, runwayResolution: body.runwayResolution },
+    videoSettings: hostedClipBodyFields(VIDEO_GEN_MODE.RUNWAY, clipPins(VIDEO_GEN_MODE.RUNWAY, body)),
   }),
-  [VIDEO_GEN_MODE.FAL]: ({ body, scene, project, performance }) => falSceneTake({
-    scene,
-    scenes: project.scenes,
-    videoSettings: {
-      falMusicModelId: (performance?.shotInstruction?.performanceStyle === 'music' ? performance.modelId : null)
-        ?? project.videoSettings?.falMusicModelId ?? null,
-      falModelId: body.falModelId, falDuration: body.falDuration, falResolution: body.falResolution,
-      falLipSyncResolution: body.falResolution, falMusicResolution: body.falResolution,
-    },
-    songDurationSec: project.audioAnalysis?.durationSec ?? null,
-  }),
+  [VIDEO_GEN_MODE.FAL]: ({ body, scene, project, performance }) => {
+    const pins = clipPins(VIDEO_GEN_MODE.FAL, body);
+    return falSceneTake({
+      scene,
+      scenes: project.scenes,
+      videoSettings: {
+        falMusicModelId: (performance?.shotInstruction?.performanceStyle === 'music' ? performance.modelId : null)
+          ?? project.videoSettings?.falMusicModelId ?? null,
+        ...hostedClipBodyFields(VIDEO_GEN_MODE.FAL, pins),
+        falLipSyncResolution: pins.resolution, falMusicResolution: pins.resolution,
+      },
+      songDurationSec: project.audioAnalysis?.durationSec ?? null,
+    });
+  },
 };
 
 /**

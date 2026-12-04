@@ -22,6 +22,9 @@ const baseArgs = (overrides = {}) => ({
   ...overrides,
 });
 
+// The form's picks for one hosted provider (useVideoGenBackendCaps' `hostedClips`).
+const picks = (backend, clip) => ({ hostedClips: { [backend]: clip } });
+
 it.each(['minimax-h3-lightx2v', 'minimax-h3-mlx-lightx2v'])('submits the %s profile without stale sampler overrides and preserves incompatible selections for visible refusal', (type) => {
   const model = { id: 'h3', runtime: type === 'minimax-h3-mlx-lightx2v' ? 'minimax_h3' : 'minimax_h3_cuda', speedProfiles: [
     { id: 'h3-speed', type, modes: ['text', 'image'] },
@@ -70,7 +73,7 @@ describe('buildVideoGenPayload — block streaming request (#6499)', () => {
 
 describe('buildVideoGenPayload — fal options (#9232)', () => {
   it('carries selected resolution and provider audio only to the fal backend', () => {
-    const options = { falResolution: '4k', falGenerateAudio: true };
+    const options = picks('fal', { resolution: '4k', generateAudio: true });
     expect(buildVideoGenPayload(baseArgs({ hostedLane: 'fal', ...options })))
       .toMatchObject({ backend: 'fal', falResolution: '4k', falGenerateAudio: true });
     const local = buildVideoGenPayload(baseArgs(options));
@@ -80,7 +83,7 @@ describe('buildVideoGenPayload — fal options (#9232)', () => {
 
   it('omits unset options so the server keeps its resolution and silent defaults', () => {
     const payload = buildVideoGenPayload(baseArgs({
-      hostedLane: 'fal', falResolution: '', falGenerateAudio: false,
+      hostedLane: 'fal', ...picks('fal', { resolution: '', generateAudio: false }),
     }));
     expect(payload).not.toHaveProperty('falResolution');
     expect(payload).not.toHaveProperty('falGenerateAudio');
@@ -126,8 +129,8 @@ describe('buildVideoGenPayload — hosted image-mode source', () => {
   });
 
   it('fal omits an unset model id', () => {
-    expect(buildVideoGenPayload(baseArgs({ hostedLane: 'fal', falModelId: '' })).falModelId).toBeUndefined();
-    expect(buildVideoGenPayload(baseArgs({ hostedLane: 'fal', falModelId: 'm1' })).falModelId).toBe('m1');
+    expect(buildVideoGenPayload(baseArgs({ hostedLane: 'fal', ...picks('fal', { modelId: '' }) })).falModelId).toBeUndefined();
+    expect(buildVideoGenPayload(baseArgs({ hostedLane: 'fal', ...picks('fal', { modelId: 'm1' }) })).falModelId).toBe('m1');
   });
 });
 
@@ -286,7 +289,7 @@ describe('buildVideoGenPayload — prompt additions (#11317)', () => {
   const preset = { label: 'Film noir', prompt: 'cinematic noir', negativePrompt: '' };
 
   it('sends the picked reference images on a Runway image render only', () => {
-    const args = { hostedLane: 'runway', runwayModelId: 'seedance2_5', sourceImageFile: 'start.png', referenceImageFiles: ['one.png', ''] };
+    const args = { hostedLane: 'runway', ...picks('runway', { modelId: 'seedance2_5' }), sourceImageFile: 'start.png', referenceImageFiles: ['one.png', ''] };
     expect(buildVideoGenPayload(baseArgs({ ...args, mode: 'image' })).referenceImageFiles).toEqual(['one.png']);
     expect(buildVideoGenPayload(baseArgs({ ...args, mode: 'text' }))).not.toHaveProperty('referenceImageFiles');
   });
@@ -295,30 +298,30 @@ describe('buildVideoGenPayload — prompt additions (#11317)', () => {
     const files = Array.from({ length: 31 }, (_, i) => `r${i}.png`);
     const args = { hostedLane: 'fal', mode: 'text', referenceImageFiles: ['one.png', ''] };
     const ref = 'bytedance/seedance-2.5/reference-to-video';
-    expect(buildVideoGenPayload(baseArgs({ ...args, falModelId: ref })).referenceImageFiles).toEqual(['one.png']);
-    expect(buildVideoGenPayload(baseArgs({ ...args, falModelId: 'fal-ai/minimax/hailuo-02/standard/image-to-video' }))).not.toHaveProperty('referenceImageFiles');
-    expect(buildVideoGenPayload(baseArgs({ hostedLane: 'fal', falModelId: ref, mode: 'text', referenceImageFiles: files })).referenceImageFiles).toHaveLength(30);
-    expect(buildVideoGenPayload(baseArgs({ hostedLane: 'fal', falModelId: ref, mode: 'image', sourceImageFile: 's.png', referenceImageFiles: files })).referenceImageFiles).toHaveLength(29);
+    expect(buildVideoGenPayload(baseArgs({ ...args, ...picks('fal', { modelId: ref }) })).referenceImageFiles).toEqual(['one.png']);
+    expect(buildVideoGenPayload(baseArgs({ ...args, ...picks('fal', { modelId: 'fal-ai/minimax/hailuo-02/standard/image-to-video' }) }))).not.toHaveProperty('referenceImageFiles');
+    expect(buildVideoGenPayload(baseArgs({ hostedLane: 'fal', ...picks('fal', { modelId: ref }), mode: 'text', referenceImageFiles: files })).referenceImageFiles).toHaveLength(30);
+    expect(buildVideoGenPayload(baseArgs({ hostedLane: 'fal', ...picks('fal', { modelId: ref }), mode: 'image', sourceImageFile: 's.png', referenceImageFiles: files })).referenceImageFiles).toHaveLength(29);
   });
 
   it('sends Higgsfield reference images only in Text mode on a family with a reference route', () => {
     const args = { hostedLane: 'higgsfield', mode: 'text', referenceImageFiles: ['one.png', ''] };
-    expect(buildVideoGenPayload(baseArgs({ ...args, higgsfieldModelId: 'bytedance/seedance-2.5' })).referenceImageFiles).toEqual(['one.png']);
-    expect(buildVideoGenPayload(baseArgs({ ...args, higgsfieldModelId: 'kling-video/v3.0/pro' }))).not.toHaveProperty('referenceImageFiles');
+    expect(buildVideoGenPayload(baseArgs({ ...args, ...picks('higgsfield', { modelId: 'bytedance/seedance-2.5' }) })).referenceImageFiles).toEqual(['one.png']);
+    expect(buildVideoGenPayload(baseArgs({ ...args, ...picks('higgsfield', { modelId: 'kling-video/v3.0/pro' }) }))).not.toHaveProperty('referenceImageFiles');
     expect(buildVideoGenPayload(baseArgs({ ...args, mode: 'image', sourceImageFile: 'start.png' }))).not.toHaveProperty('referenceImageFiles');
   });
 
   it('sends Google Veo fields, and reference images only in Text mode on a model that takes them', () => {
     const args = { hostedLane: 'google', mode: 'text', referenceImageFiles: ['one.png', ''] };
-    const payload = buildVideoGenPayload(baseArgs({ ...args, googleModelId: 'veo-3.1-generate-001', googleDuration: '8', googleGenerateAudio: true }));
+    const payload = buildVideoGenPayload(baseArgs({ ...args, ...picks('google', { modelId: 'veo-3.1-generate-001', duration: '8', generateAudio: true }) }));
     expect(payload).toMatchObject({ backend: 'google', googleModelId: 'veo-3.1-generate-001', googleDuration: 8, googleGenerateAudio: true, referenceImageFiles: ['one.png'] });
-    expect(buildVideoGenPayload(baseArgs({ ...args, googleModelId: 'veo-3.0-generate-001' }))).not.toHaveProperty('referenceImageFiles');
+    expect(buildVideoGenPayload(baseArgs({ ...args, ...picks('google', { modelId: 'veo-3.0-generate-001' }) }))).not.toHaveProperty('referenceImageFiles');
     expect(buildVideoGenPayload(baseArgs({ ...args, mode: 'image', sourceImageFile: 'start.png' }))).not.toHaveProperty('referenceImageFiles');
   });
 
   it('drops carried style metadata when switching to Runway character performance', () => {
     const payload = buildVideoGenPayload(baseArgs({
-      hostedLane: 'runway', mode: 'character-performance', runwayModelId: 'act_two',
+      hostedLane: 'runway', mode: 'character-performance', ...picks('runway', { modelId: 'act_two' }),
       stylePreset: preset, negativePrompt: 'blur', noMusic: true,
     }));
     expect(payload).toMatchObject({ prompt: '', negativePrompt: '' });
@@ -388,4 +391,31 @@ it('submits Diffusion only for an eligible local LTX 2.5 render', () => {
     { ltxVideoDecoder: 'conv' }, { hostedLane: 'fal' }]) {
     expect(buildVideoGenPayload(baseArgs({ ...state, ...override })).ltxVideoDecoder).toBeUndefined();
   }
+});
+
+// #21620: the four hosted providers' clip fields now come from one table. Each
+// body is the one the form built before that change, for the same picks.
+describe('buildVideoGenPayload — hosted clip fields keep their wire shape (#21620)', () => {
+  const start = { prompt: 'a fox', negativePrompt: 'blur', mode: 'image', sourceImageFile: 'start.png' };
+  const shared = { width: 768, height: 512, mode: 'image', sourceImageFile: 'start.png', sourceImage: '' };
+  it.each([
+    ['fal', { modelId: 'fal-ai/minimax/hailuo-02/standard/image-to-video', duration: '6', resolution: '768P', generateAudio: true },
+      { backend: 'fal', prompt: 'a fox', falDuration: '6', falModelId: 'fal-ai/minimax/hailuo-02/standard/image-to-video', falResolution: '768P', falGenerateAudio: true, ...shared }],
+    ['fal', { modelId: '', duration: '', resolution: '', generateAudio: false },
+      { backend: 'fal', prompt: 'a fox', falDuration: '', ...shared }],
+    ['runway', { modelId: 'gen4_turbo', duration: '10', resolution: '720p' },
+      { backend: 'runway', prompt: 'a fox', negativePrompt: 'blur', runwayModelId: 'gen4_turbo', runwayDuration: 10, runwayResolution: '720p', ...shared }],
+    ['runway', { modelId: '', duration: '', resolution: '' },
+      { backend: 'runway', prompt: 'a fox', negativePrompt: 'blur', ...shared }],
+    ['higgsfield', { modelId: 'kling-video/v4.0', duration: '10', resolution: '1080p', generateAudio: true },
+      { backend: 'higgsfield', prompt: 'a fox', negativePrompt: 'blur', higgsfieldModelId: 'kling-video/v4.0', higgsfieldDuration: 10, higgsfieldResolution: '1080p', higgsfieldGenerateAudio: true, ...shared }],
+    ['higgsfield', { modelId: '', duration: '', resolution: '', generateAudio: false },
+      { backend: 'higgsfield', prompt: 'a fox', negativePrompt: 'blur', ...shared }],
+    ['google', { modelId: 'veo-3.1-generate-001', duration: '8', resolution: '1080p', generateAudio: true },
+      { backend: 'google', prompt: 'a fox', negativePrompt: 'blur', googleModelId: 'veo-3.1-generate-001', googleDuration: 8, googleResolution: '1080p', googleGenerateAudio: true, ...shared }],
+    ['google', { modelId: '', duration: '', resolution: '', generateAudio: false },
+      { backend: 'google', prompt: 'a fox', negativePrompt: 'blur', ...shared }],
+  ])('%s %o', (backend, clip, body) => {
+    expect(buildVideoGenPayload(baseArgs({ ...start, hostedLane: backend, ...picks(backend, clip) }))).toEqual(body);
+  });
 });

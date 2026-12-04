@@ -32,8 +32,9 @@ import { continuityShotSchema } from './continuityValidation.js';
 import { promptAdditionsSchema } from './modelInput.js';
 import { VIDEO_TILING_MODES } from './videoTiling.js';
 import { RUNWAY_SPECIAL_VIDEO_MODES, RUNWAY_ACT_TWO_RATIOS, RUNWAY_ALEPH_ASPECTS } from './runwaySpecialVideoModels.js';
-import { HIGGSFIELD_VIDEO_MODEL_IDS } from './higgsfieldVideoModels.js';
-import { GOOGLE_VIDEO_MODEL_IDS } from './googleVideoModels.js';
+import { HIGGSFIELD_VIDEO_MODEL_IDS, HIGGSFIELD_VIDEO_RESOLUTIONS } from './higgsfieldVideoModels.js';
+import { GOOGLE_VIDEO_MODEL_IDS, GOOGLE_VIDEO_RESOLUTIONS } from './googleVideoModels.js';
+import { hostedClipFieldSchemas } from './hostedVideoClipFields.js';
 
 // Multipart bodies arrive as strings; coerce numerics in the schema. The
 // service layer also coerces, but validating at the route boundary catches
@@ -130,6 +131,36 @@ export const LOCAL_ONLY_VIDEO_PARAMS = Object.freeze({
   [VIDEO_GEN_LOCAL_ONLY_FIELDS.CONTINUITY_STRATEGY]: z.enum(['frame', 'window']).optional(),
 });
 
+// Hosted clip option schemas, one builder per option kind. A multipart body sends
+// every value as a string and an unset control as ''.
+const REQUEST_CLIP_SCHEMAS = {
+  modelId: ({ max, ids }) => (ids ? z.enum(ids) : z.string().min(1).max(max)).optional(),
+  duration: ({ min, max }, field) => z.preprocess(
+    (v) => (v == null || v === '' ? undefined : Number(v)),
+    optionalNum(min, max, field),
+  ),
+  resolution: ({ max, values }) => z.preprocess((v) => (v === '' ? undefined : v), (values ? z.enum(values) : z.string().min(1).max(max)).optional()),
+  generateAudio: () => z.preprocess(
+    (v) => (v === 'true' ? true : v === 'false' || v === '' ? undefined : v),
+    z.boolean().optional(),
+  ),
+  seed: ({ max }, field) => optionalNum(0, max, field),
+};
+
+const CLIP_SECONDS = { min: 1, max: 60 };
+const HOSTED_CLIP_REQUEST_FIELDS = hostedClipFieldSchemas(REQUEST_CLIP_SCHEMAS, {
+  fal: { modelId: { max: 200 }, duration: CLIP_SECONDS, resolution: { max: 16 }, generateAudio: {} },
+  runway: { modelId: { max: 64 }, duration: CLIP_SECONDS, resolution: { max: 16 }, seed: { max: 4294967295 } },
+  higgsfield: {
+    modelId: { ids: HIGGSFIELD_VIDEO_MODEL_IDS }, duration: CLIP_SECONDS, resolution: { values: HIGGSFIELD_VIDEO_RESOLUTIONS },
+    generateAudio: {}, seed: { max: 2147483647 },
+  },
+  google: {
+    modelId: { ids: GOOGLE_VIDEO_MODEL_IDS }, duration: CLIP_SECONDS, resolution: { values: GOOGLE_VIDEO_RESOLUTIONS },
+    generateAudio: {}, seed: { max: 4294967295 },
+  },
+});
+
 // Short caption for one `referenceImageN` upload (what the image shows).
 const referenceLabel = z.string().max(MAX_VIDEO_REFERENCE_LABEL_LENGTH).optional();
 
@@ -172,67 +203,17 @@ export const generateBodySchema = z.object({
     (v) => (v == null || v === '' ? undefined : Number(v)),
     grokVideoDurationSchema.optional(),
   ),
-  // fal.ai model id (e.g. 'fal-ai/minimax/hailuo-02/standard/text-to-video')
-  // and clip duration in seconds — loosely validated since fal's own model
-  // catalog, not PortOS, owns the set of valid ids/durations per model.
-  falModelId: z.string().min(1).max(200).optional(),
-  falDuration: z.preprocess(
-    (v) => (v == null || v === '' ? undefined : Number(v)),
-    optionalNum(1, 60, 'falDuration'),
-  ),
-  // Output resolution for a curated fal model (lib/falVideoModels.js). Loosely
-  // validated: the alphabet is per model ('768P' vs '720p'), so the provider
-  // resolves it against the chosen model and falls back to that model's
-  // default rather than 400ing a render over a stale pin.
-  falResolution: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).max(16).optional()),
-  // Ask a fal model that can synthesize audio to do so. Off by default: a
-  // PortOS clip is silent unless the caller wants provider audio (a Music
-  // Video's master song is its only soundtrack).
-  falGenerateAudio: z.preprocess(
-    (v) => (v === 'true' ? true : v === 'false' || v === '' ? undefined : v),
-    z.boolean().optional(),
-  ),
-  // Runway model id and clip length (lib/runwayVideoModels.js). Loosely
-  // validated like falModelId: the provider refuses an uncatalogued id and
-  // rounds a length up to one the model delivers.
-  runwayModelId: z.string().min(1).max(64).optional(),
+  // Model, length, output size, provider audio and seed for fal.ai, Runway,
+  // Higgsfield and Google Veo, named per provider (lib/hostedVideoClipFields.js).
+  // Each provider resolves its own model, rounds the length to one the model
+  // delivers and falls back to the model's default size, so free-text ids and
+  // sizes are bounded loosely; provider audio is off unless asked for.
+  ...HOSTED_CLIP_REQUEST_FIELDS,
+  // Runway's special-mode inputs (lib/runwaySpecialVideoModels.js).
   runwayTargetAspect: z.enum(RUNWAY_ALEPH_ASPECTS).optional(),
   runwayRatio: z.enum(RUNWAY_ACT_TWO_RATIOS).optional(),
   runwayBodyControl: z.preprocess((v) => v === 'true' ? true : v === 'false' ? false : v, z.boolean().optional()),
   runwayExpressionIntensity: optionalNum(1, 5, 'runwayExpressionIntensity'),
-  runwaySeed: optionalNum(0, 4294967295, 'runwaySeed'),
-  runwayDuration: z.preprocess(
-    (v) => (v == null || v === '' ? undefined : Number(v)),
-    optionalNum(1, 60, 'runwayDuration'),
-  ),
-  // Output size ('720p', '1080p'); resolved per model, falling back to its default.
-  runwayResolution: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(1).max(16).optional()),
-  // Higgsfield family (lib/higgsfieldVideoModels.js), length, tier, audio and
-  // seed. The provider refuses an uncatalogued family and clamps the length.
-  higgsfieldModelId: z.enum(HIGGSFIELD_VIDEO_MODEL_IDS).optional(),
-  higgsfieldDuration: z.preprocess(
-    (v) => (v == null || v === '' ? undefined : Number(v)),
-    optionalNum(1, 60, 'higgsfieldDuration'),
-  ),
-  higgsfieldResolution: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['480p', '720p', '1080p']).optional()),
-  higgsfieldGenerateAudio: z.preprocess(
-    (v) => (v === 'true' ? true : v === 'false' || v === '' ? undefined : v),
-    z.boolean().optional(),
-  ),
-  higgsfieldSeed: optionalNum(0, 2147483647, 'higgsfieldSeed'),
-  // Google Veo model (lib/googleVideoModels.js), length, tier, audio and
-  // seed. The provider refuses an uncatalogued model and snaps the length.
-  googleModelId: z.enum(GOOGLE_VIDEO_MODEL_IDS).optional(),
-  googleDuration: z.preprocess(
-    (v) => (v == null || v === '' ? undefined : Number(v)),
-    optionalNum(1, 60, 'googleDuration'),
-  ),
-  googleResolution: z.preprocess((v) => (v === '' ? undefined : v), z.enum(['720p', '1080p']).optional()),
-  googleGenerateAudio: z.preprocess(
-    (v) => (v === 'true' ? true : v === 'false' || v === '' ? undefined : v),
-    z.boolean().optional(),
-  ),
-  googleSeed: optionalNum(0, 4294967295, 'googleSeed'),
   // reactor.inc fast-h3 (#6214): the clip id to chain from
   // (continue_from_clip_id — frame-accurate continuation, unlike fal/grok
   // which start a fresh render each time) and clip length in seconds. The
