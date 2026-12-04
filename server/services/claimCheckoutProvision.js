@@ -65,12 +65,18 @@ async function rollBackClaimCheckout(sourceWorkspace, worktreePath, branch, addE
   await cleanupOrphanBranch(sourceWorkspace, branch, addError);
 }
 
+// One line of git's error for the task reason, with any URL credentials removed.
+const firstLine = (text) => String(text || '').trim().split('\n')[0]
+  .replace(/\/\/[^/@\s]+@/g, '//').slice(0, 200) || 'no output';
+
 /**
  * Fetch the default branch and cut `branch` from it into the claim directory.
  * An existing claim ref or a checkout at the claim path blocks provisioning.
  * A Git-free residue directory can be removed before a new checkout is cut.
+ * `transient` marks a refusal where git or the forge could not be read: nothing
+ * collided, so the caller may retry after a cooldown.
  *
- * @returns {Promise<{ claimCheckout: { repoPath: string, worktreePath: string, branchName: string, baseBranch: string } }|{ refused: string }>}
+ * @returns {Promise<{ claimCheckout: { repoPath: string, worktreePath: string, branchName: string, baseBranch: string } }|{ refused: string, transient?: boolean }>}
  */
 export async function provisionClaimCheckout({ app, sourceWorkspace, branch, worktreesRoot = PATHS.worktrees }) {
   const [{ getDefaultBranch }, { addWorktreeWithRetry, linkWorktreeDependencies }, { removeUnregisteredWorktreeResidue }] = await Promise.all([
@@ -80,22 +86,26 @@ export async function provisionClaimCheckout({ app, sourceWorkspace, branch, wor
   const worktreePath = claimCheckoutPath(app, issueNumber, worktreesRoot);
   const baseBranch = await getDefaultBranch(sourceWorkspace, { strict: true }).catch(() => null);
   if (!baseBranch) return { refused: 'the default branch could not be resolved' };
-  const fetched = await execGit(['fetch', 'origin', baseBranch], sourceWorkspace, { ignoreExitCode: true }).catch(() => null);
-  if (fetched?.exitCode !== 0) return { refused: `fetching origin/${baseBranch} failed` };
+  // The shared fetch helper retries lock collisions and accepts a concurrent
+  // fetch that already wrote this ref: claims for one repository often start
+  // in the same second, and a bare fetch lost that race.
+  const { fetchOrigin } = await import('./git/fetch.js');
+  const fetchError = await fetchOrigin(sourceWorkspace, { branch: baseBranch }).then(() => null, error => error);
+  if (fetchError) return { refused: `fetching origin/${baseBranch} failed (${firstLine(fetchError.message)})`, transient: true };
 
   const targetNum = Number(issueNumber);
   // Check every documented claim ref pattern (claim/issue-<n>, next/issue-<n>,
   // cos/<task>/issue-<n>/<agent>) locally and on origin so the agent does not
   // have to repeat `git branch -a` / `git ls-remote` in Phase 1.
   const localRefs = await execGit(['for-each-ref', '--format=%(refname:short)', 'refs/heads'], sourceWorkspace, { ignoreExitCode: true }).catch(() => null);
-  if (localRefs?.exitCode !== 0) return { refused: `the local ${branch} ref could not be read` };
+  if (localRefs?.exitCode !== 0) return { refused: `the local ${branch} ref could not be read`, transient: true };
   const localCollision = String(localRefs.stdout || '').split('\n').map(s => s.trim()).filter(Boolean)
     .find(ref => ref === branch || claimIssueNumber(ref) === targetNum);
   if (localCollision) return { refused: `${localCollision} already exists locally` };
 
   const remoteRefs = await execGit(['ls-remote', '--heads', 'origin'], sourceWorkspace,
     { ignoreExitCode: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }).catch(() => null);
-  if (remoteRefs?.exitCode !== 0) return { refused: `origin's ${branch} ref could not be read` };
+  if (remoteRefs?.exitCode !== 0) return { refused: `origin's ${branch} ref could not be read`, transient: true };
   const remoteCollision = String(remoteRefs.stdout || '').split('\n')
     .map(line => line.split('\t')[1]?.trim().replace(/^refs\/heads\//, '') || '')
     .filter(Boolean)

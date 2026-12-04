@@ -113,6 +113,8 @@ describe('provisionClaimCheckout', () => {
     await execGit(['push', 'origin', 'HEAD:refs/heads/claim/issue-42'], repo);
     const result = await provisionClaimCheckout({ app, sourceWorkspace: repo, branch: 'claim/issue-42', worktreesRoot });
     expect(result.refused).toMatch(/already exists on origin/);
+    // A collision needs a person or the owning run, never a timed retry.
+    expect(result.transient).toBeUndefined();
     expect(existsSync(claimDir())).toBe(false);
   });
 
@@ -164,6 +166,32 @@ describe('provisionClaimCheckout', () => {
     await rm(hook);
     const retried = await provisionClaimCheckout({ app, sourceWorkspace: repo, branch: 'claim/issue-42', worktreesRoot });
     expect(retried.claimCheckout?.worktreePath).toBe(claimDir());
+  });
+
+  it('provisions claims for one repository that start together after origin moved', async () => {
+    const other = join(scratch, 'other');
+    await execGit(['clone', join(scratch, 'origin.git'), other], scratch);
+    await writeFile(join(other, 'NEW.md'), 'new\n');
+    await execGit([...IDENTITY, 'add', 'NEW.md'], other);
+    await execGit([...IDENTITY, 'commit', '-m', 'advance'], other);
+    await execGit(['push', 'origin', 'HEAD:main'], other);
+    const tip = (await execGit(['rev-parse', 'HEAD'], other)).stdout.trim();
+
+    const results = await Promise.all([42, 43, 44].map(issue =>
+      provisionClaimCheckout({ app, sourceWorkspace: repo, branch: `claim/issue-${issue}`, worktreesRoot })));
+
+    for (const result of results) {
+      expect(result.refused).toBeUndefined();
+      expect((await execGit(['rev-parse', 'HEAD'], result.claimCheckout.worktreePath)).stdout.trim()).toBe(tip);
+    }
+  });
+
+  it('marks an unreadable origin as a transient refusal that names git\'s error', async () => {
+    await execGit(['remote', 'set-url', 'origin', join(scratch, 'missing.git')], repo);
+    const result = await provisionClaimCheckout({ app, sourceWorkspace: repo, branch: 'claim/issue-42', worktreesRoot });
+    expect(result.transient).toBe(true);
+    expect(result.refused).toMatch(/^fetching origin\/main failed \(.+\)$/);
+    expect(existsSync(claimDir())).toBe(false);
   });
 
   it('refuses when the claim branch already exists locally', async () => {
