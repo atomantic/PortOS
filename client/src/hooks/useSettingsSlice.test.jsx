@@ -253,15 +253,54 @@ describe('useSettingsSlice', () => {
     expect(updateSettings).toHaveBeenCalledTimes(1);
   });
 
-  it('sends nothing when normalize throws, leaving the form dirty', async () => {
+  it('treats a throwing normalizer as a successful save and baselines to what was submitted', async () => {
     getSettings.mockResolvedValue({ widget: { name: 'a' } });
+    updateSettings.mockResolvedValue({});
     const { result } = render({ normalize: () => { throw new Error('cannot normalize'); } });
     await waitFor(() => expect(result.current.state).toBe('ready'));
     act(() => result.current.set('name', 'b'));
-    await act(async () => { await result.current.save(); });
+    let outcome;
+    await act(async () => { outcome = await result.current.save(); });
+    expect(outcome).toBe(true);
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+    expect(result.current.isDirty).toBe(false);
+    expect(result.current.saveError).toBeNull();
+  });
+
+  it('routes the write through send and hands its result to normalize, the message and onSaved', async () => {
+    getSettings.mockResolvedValue({ widget: { name: 'a' } });
+    const send = vi.fn().mockResolvedValue({ config: { name: 'server-b' } });
+    const onSaved = vi.fn();
+    const onLoaded = vi.fn();
+    const { result } = render({
+      send,
+      onLoaded,
+      normalize: (values, response) => ({ ...values, name: response.config.name }),
+      successMessage: (_body, _values, response) => `Saved ${response.config.name}`,
+    });
+    await waitFor(() => expect(result.current.state).toBe('ready'));
+    expect(onLoaded).toHaveBeenCalledWith({ widget: { name: 'a' } });
+    act(() => result.current.set('name', 'b'));
+    await act(async () => { await result.current.save({ onSaved }); });
+    expect(send).toHaveBeenCalledWith({ widget: { name: 'b' } });
     expect(updateSettings).not.toHaveBeenCalled();
-    expect(result.current.isDirty).toBe(true);
-    expect(result.current.saveError).toBe('cannot normalize');
+    expect(result.current.values.name).toBe('server-b');
+    expect(result.current.isDirty).toBe(false);
+    expect(toast.success).toHaveBeenCalledWith('Saved server-b');
+    expect(onSaved).toHaveBeenCalledWith({ config: { name: 'server-b' } }, { body: { widget: { name: 'b' } }, submitted: { name: 'b' } });
+  });
+
+  it('skips the failure toast for failureLabel null but still records and reports the error', async () => {
+    getSettings.mockResolvedValue({ widget: { name: 'a' } });
+    updateSettings.mockRejectedValue(new Error('nope'));
+    const onFailed = vi.fn();
+    const { result } = render();
+    await waitFor(() => expect(result.current.state).toBe('ready'));
+    act(() => result.current.set('name', 'b'));
+    await act(async () => { await result.current.save({ scope: 'setup', failureLabel: null, onFailed }); });
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(result.current.saveErrorFor('setup')).toBe('nope');
+    expect(onFailed).toHaveBeenCalledWith(expect.objectContaining({ message: 'nope' }));
   });
 
   it('toasts nothing on success when successMessage is null', async () => {
