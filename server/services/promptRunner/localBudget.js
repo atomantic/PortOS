@@ -8,7 +8,6 @@ import { isOllamaBackedProvider } from '../../lib/aiToolkit/internal/ollamaBacke
 import { contextWindowRejection, knownContextWindow } from '../../lib/aiToolkit/providerStatus.js';
 import { isLoopbackEndpoint } from '../../lib/localEndpoint.js';
 import { withOllamaRuntimeContextWindow } from '../../lib/ollamaContext.js';
-import { finalizeRunRecord } from '../runner.js';
 
 // Deferred: `observedContextWindows.js` reaches `lib/localProviderRuntime.js` and the endpoint probe,
 // which ~160 suites never need (see "Import scoping" in server/AGENTS.md).
@@ -136,7 +135,7 @@ export function refusalCapabilities({ requestCapabilities, prompt, outputReserve
  *   - It judges the REQUESTED provider, ahead of `createRun`'s proactive swap; a swap target was
  *     already vetted by `capabilityRejection`.
  */
-export async function assertRequestFitsContext(provider, model, requestCapabilities, { runId = null, startTime = null } = {}) {
+export async function assertRequestFitsContext(provider, model, requestCapabilities) {
   const required = Number(requestCapabilities?.requiredContextTokens);
   if (!Number.isFinite(required) || required <= 0) return;
 
@@ -152,14 +151,6 @@ export async function assertRequestFitsContext(provider, model, requestCapabilit
   if (!reason) return;
 
   const message = `${provider.name || provider.id}${model ? ` (${model})` : ''}: ${reason}`;
-  // A caller that created its own run record (stageRunner, the loops) has one
-  // sitting at `success: null, endTime: null`. Throwing past it leaves the Runs
-  // page showing an attempt that never ends and every `success === null`
-  // reconciler seeing a phantom active run, so settle it here — the same thing
-  // the TUI readiness check does for its own pre-execution refusal.
-  if (runId) {
-    await finalizeRunRecord({ runId, output: '', exitCode: 1, success: false, error: message, startTime });
-  }
   const err = new Error(message);
   // The cascade only retries a failure annotated with the provider that ran
   // (see runPromptThroughProvider) — without these the refusal would be

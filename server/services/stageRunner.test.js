@@ -880,30 +880,6 @@ describe('stageRunner — runStagedLLM dispatch', () => {
     expect(runner.executeCliRun.mock.calls[0][0].timeout).toBe(5000);
   });
 
-  it('passes effectiveTimeout into createRun so /runs metadata matches execution', async () => {
-    prompts.getStage.mockReturnValue({ timeout: 900000 });
-    providers.getActiveProvider.mockResolvedValue(cliProvider({ timeout: 5000 }));
-    runner.executeCliRun.mockImplementation(async ({ onComplete }) => {
-      onComplete({ success: true });
-    });
-    await runStagedLLM('s', {});
-    expect(runner.createRun).toHaveBeenCalledWith(expect.objectContaining({ timeout: 900000 }));
-  });
-
-  it('falls back to provider.timeout in createRun call when no override is set', async () => {
-    prompts.getStage.mockReturnValue(null);
-    providers.getActiveProvider.mockResolvedValue(cliProvider({ timeout: 5000 }));
-    runner.executeCliRun.mockImplementation(async ({ onComplete }) => {
-      onComplete({ success: true });
-    });
-    await runStagedLLM('s', {});
-    // /runs metadata must record what executeXxxRun actually enforces,
-    // not `undefined`. The runner's per-call timeout always resolves to
-    // provider.timeout when there's no stage/caller override; the run
-    // record needs to mirror that.
-    expect(runner.createRun).toHaveBeenCalledWith(expect.objectContaining({ timeout: 5000 }));
-  });
-
   it('reconciles to a fallback provider when createRun returns a different provider', async () => {
     prompts.getStage.mockReturnValue(null);
     const original = cliProvider({ id: 'unavailable', timeout: 5000 });
@@ -919,9 +895,12 @@ describe('stageRunner — runStagedLLM dispatch', () => {
     const out = await runStagedLLM('s', {}, { effortDefault: 'xhigh' });
     expect(out.providerId).toBe('fallback-cli');
     // /runs attribution must be patched too so the record matches execution.
+    // The hub owns the single record: exactly one run, attributed to the provider that ran.
+    expect(runner.createRun).toHaveBeenCalledTimes(1);
+    expect(out.runId).toBe('run-abc12345');
     expect(runner.patchRunMetadata).toHaveBeenCalledWith(
       'run-abc12345',
-      expect.objectContaining({ providerId: 'fallback-cli', effort: 'low' })
+      expect.objectContaining({ providerId: 'fallback-cli' })
     );
   });
 });
