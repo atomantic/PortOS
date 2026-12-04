@@ -10,7 +10,8 @@ const APPS = [
   { id: 'app-delta', name: 'Delta' },
 ];
 
-vi.mock('../hooks/useSidebarApps', () => ({ useSidebarApps: () => APPS }));
+const appsState = vi.hoisted(() => ({ current: null }));
+vi.mock('../hooks/useSidebarApps', () => ({ useSidebarAppsState: () => appsState.current }));
 
 const api = vi.hoisted(() => ({
   getAppIssues: vi.fn(),
@@ -37,6 +38,7 @@ function renderAt(path) {
 }
 
 beforeEach(() => {
+  appsState.current = { apps: APPS, loaded: true, error: null, refetch: vi.fn() };
   api.getAppIssues.mockReset().mockImplementation((id) => {
     if (id === 'app-alpha') return Promise.resolve({ forge: 'github', reason: 'ok', transient: false, issues: [issue(1, 'Older bug'), issue(2, 'Newer bug', { updatedAt: '2026-02-01T00:00:00Z', labels: [{ name: 'bug' }] })] });
     if (id === 'app-beta') return Promise.resolve({ forge: 'github', reason: 'gh-unauthenticated', transient: true, headline: 'GitHub CLI is not signed in', remedy: 'run gh auth login', issues: [] });
@@ -87,5 +89,13 @@ describe('AppsMaintenance', () => {
     await userEvent.type(screen.getByRole('searchbox', { name: /Search pull requests/ }), 'nothing-matches');
     expect(screen.queryByRole('region', { name: 'Beta' })).not.toBeInTheDocument();
     expect(screen.getByText(/No pull requests match/)).toBeInTheDocument();
+  });
+
+  it('waits for the app list instead of claiming there are no apps', () => {
+    appsState.current = { apps: [], loaded: false, error: null, refetch: vi.fn() };
+    renderAt('/apps/issues');
+    expect(screen.getAllByText('Loading apps').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/No managed apps/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No open issues/)).not.toBeInTheDocument();
   });
 });

@@ -6,13 +6,14 @@ import {
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import EmptyState from '../components/EmptyState';
+import ListLoadError from '../components/ui/ListLoadError';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
 import Pill from '../components/ui/Pill';
 import ProgressBar from '../components/ui/ProgressBar';
 import { LabelChip } from '../components/apps/tabs/IssueRow';
 import { checkSummary, reviewSummary } from '../components/apps/tabs/pullRequestStatus';
 import useAppsForgeLists, { FORGE_LIST_KINDS } from '../components/apps/maintenance/useAppsForgeLists';
-import { useSidebarApps } from '../hooks/useSidebarApps';
+import { useSidebarAppsState } from '../hooks/useSidebarApps';
 import { formatCount, timeAgo } from '../utils/formatters';
 
 // Every open forge issue and PR/MR across the managed apps, one tab each. Rows
@@ -114,7 +115,7 @@ function ItemRow({ kind, item, Icon }) {
 export default function AppsMaintenance() {
   const { pathname } = useLocation();
   const activeTab = tabForPath(pathname);
-  const apps = useSidebarApps();
+  const { apps, loaded: appsLoaded, error: appsError, refetch: refetchApps } = useSidebarAppsState();
   const { lists, refresh, retryApp } = useAppsForgeLists(apps, { firstKind: activeTab.kind });
   const [query, setQuery] = useState('');
   const normalizedQuery = query.trim().toLowerCase();
@@ -125,7 +126,7 @@ export default function AppsMaintenance() {
 
   const view = grouped[activeTab.kind];
   const loadedCount = apps.length - view.pending;
-  const loading = view.pending > 0;
+  const loading = !appsLoaded || view.pending > 0;
   const tabs = TABS.map(tab => ({ ...tab, count: grouped[tab.kind].total }));
   const anyLoading = Object.values(lists).some(entries => Object.values(entries).some(entry => entry.status === 'loading'));
 
@@ -164,19 +165,21 @@ export default function AppsMaintenance() {
               className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-port-bg border border-port-border text-sm text-white placeholder:text-gray-500"
             />
           </div>
-          {loading && (
+          {loading && !appsError && (
             <div className="flex items-center gap-2 text-xs text-gray-500">
               <ProgressBar
-                percent={(loadedCount / apps.length) * 100}
+                percent={appsLoaded ? (loadedCount / apps.length) * 100 : null}
                 label="Apps loaded"
-                valueText={`${formatCount(loadedCount)} of ${formatCount(apps.length)} apps`}
+                valueText={appsLoaded ? `${formatCount(loadedCount)} of ${formatCount(apps.length)} apps` : 'Loading apps'}
                 track="border"
                 className="w-24"
               />
-              {formatCount(loadedCount)}/{formatCount(apps.length)} apps
+              {appsLoaded ? `${formatCount(loadedCount)}/${formatCount(apps.length)} apps` : 'Loading apps'}
             </div>
           )}
         </div>
+
+        {appsError && !appsLoaded && <ListLoadError what="apps" error={appsError} onRetry={refetchApps} />}
 
         {view.failed.map(({ app, message }) => (
           <div key={app.id} className="flex items-center gap-2 px-3 py-2 rounded-lg border border-port-warning/30 bg-port-warning/10 text-sm">
@@ -211,7 +214,7 @@ export default function AppsMaintenance() {
           </section>
         ))}
 
-        {!loading && view.groups.length === 0 && view.failed.length === 0 && (
+        {!loading && !appsError && view.groups.length === 0 && view.failed.length === 0 && (
           <EmptyState
             icon={activeTab.icon}
             title={normalizedQuery && view.total > 0 ? `No ${activeTab.noun} match “${query.trim()}”` : `No open ${activeTab.noun}`}

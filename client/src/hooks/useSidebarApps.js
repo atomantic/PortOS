@@ -1,7 +1,8 @@
 /**
  * Apps list for sidebar nav: socket-driven (`apps:changed`), archived filtered out, name-sorted.
  *
- * Use when: The sidebar apps section.
+ * Use when: The sidebar apps section. `useSidebarAppsState` adds the loaded/error
+ * sentinel for a page that must not read "not fetched yet" as "no apps".
  */
 
 import { useMemo } from 'react';
@@ -15,8 +16,8 @@ const NO_APPS = [];
 // the cheap navigation projection; a detail-oriented consumer can opt into the
 // frozen full list with includeDetails. Reconnect, tab-show and burst
 // reconciliation come from useSocketResource.
-export function useSidebarApps({ includeDetails = false, enabled = true } = {}) {
-  const { data } = useSocketResource(
+export function useSidebarAppsState({ includeDetails = false, enabled = true } = {}) {
+  const { data, error, refetch } = useSocketResource(
     async () => {
       const result = await getApps({ silent: true, ...(includeDetails ? {} : { view: 'nav' }) });
       return (result || [])
@@ -25,5 +26,16 @@ export function useSidebarApps({ includeDetails = false, enabled = true } = {}) 
     },
     { enabled, events: APPS_EVENTS, resourceKey: includeDetails },
   );
-  return useMemo(() => data ?? NO_APPS, [data]);
+  return useMemo(() => ({
+    apps: data ?? NO_APPS,
+    // Sentinel: `loaded` stays false until a list actually arrived, so a caller
+    // can tell "no apps" apart from "not fetched yet" or a failed read.
+    loaded: data !== null && data !== undefined,
+    error,
+    refetch,
+  }), [data, error, refetch]);
+}
+
+export function useSidebarApps(options) {
+  return useSidebarAppsState(options).apps;
 }
