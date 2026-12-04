@@ -328,6 +328,7 @@ describe('llama-server routes', () => {
 });
 
 it.each([
+  ['llama-server', llama.getLlamaServerStatus],
   ['mtplx', mtplx.getMtplxServerStatus],
   ['slotstream', slotstream.getSlotstreamServerStatus],
   ['splash', getSplashRuntimeStatus],
