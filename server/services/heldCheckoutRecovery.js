@@ -221,7 +221,8 @@ async function removeHeldCheckout({ repoPath, release, tree, branch, defaultBran
     tree, holder, facts,
     expect: {
       head: true, inventory: Boolean(opts.inventoryCurrent), ownerHold: true, backup: Boolean(opts.supersededBackup),
-      dirtPolicy: 'allow-at-merged-head', mergedHead: disposableHead,
+      // Status is read last: removal discards what it found.
+      dirtPolicy: 'allow-at-merged-head', mergedHead: disposableHead, contentLast: true,
       reasons: { statusUnavailable: 'worktree-dirty', unmerged: 'not-merged-on-recheck' },
     },
   }), {
