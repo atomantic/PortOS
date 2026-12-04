@@ -15,7 +15,8 @@ const SHOWN_KINDS = new Set([
   'mind.memory.created', 'mind.memory.promoted', 'mind.memory.failed', 'mind.failed', 'mind.paused',
 ]);
 const READ_LIMIT = 80;
-const SHOWN_LIMIT = 12;
+// The latest few; the card keeps its natural height and Open Mind has the rest.
+const SHOWN_LIMIT = 6;
 const KIND_TONE = {
   'mind.reply': 'text-port-accent',
   'mind.message.accepted': 'text-port-accent-2-text',

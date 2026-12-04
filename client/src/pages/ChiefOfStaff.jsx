@@ -22,6 +22,7 @@ import useCosPageData from '../components/cos/useCosPageData';
 // The landing view: every panel reuses the tabs' own cards and the page's
 // shared snapshot, so it adds layout rather than another data owner.
 const DashboardTab = lazy(() => import('../components/cos/tabs/DashboardTab'));
+const CallRail = lazy(() => import('../components/cos/dashboard/CallRail'));
 const AgentsTab = lazy(() => import('../components/cos/tabs/AgentsTab'));
 
 // Task editing is not needed to view agents, so keep its forms and drag/drop
@@ -158,27 +159,39 @@ export default function ChiefOfStaff() {
   }
 
   const statusKnown = typeof status?.running === 'boolean';
+  // The dashboard puts the call where the avatar panel sits on every other tab,
+  // and carries the CoS status and controls in its own stats row.
+  const dashboard = activeTab === 'dashboard';
+  const railCols = dashboard
+    ? 'cos-wide:grid-cols-[24rem_1fr]'
+    : desktopPanelCollapsed ? 'cos-wide:grid-cols-[0px_1fr]' : 'cos-wide:grid-cols-[320px_1fr]';
 
   return (
     <PageLayout className="@container/cos" bodyClassName="overflow-hidden"
       header={<PageHeader icon={Brain} title="Chief of Staff" />}
       navigation={navigation}
     >
-    <div className={`relative flex flex-col cos-wide:grid ${desktopPanelCollapsed ? 'cos-wide:grid-cols-[0px_1fr]' : 'cos-wide:grid-cols-[320px_1fr]'} h-full overflow-hidden transition-[grid-template-columns] duration-200`}>
-      <CosAgentPanel
-        cos={cos}
-        activeTab={activeTab}
-        riggedAvatars={riggedAvatars}
-        desktopCollapsed={desktopPanelCollapsed}
-        onToggleDesktop={toggleDesktopPanel}
-        desktopToggleRef={desktopPanelToggleRef}
-      />
+    <div className={`relative flex flex-col cos-wide:grid ${railCols} h-full overflow-hidden transition-[grid-template-columns] duration-200`}>
+      {dashboard ? (
+        <Suspense fallback={null}>
+          <CallRail />
+        </Suspense>
+      ) : (
+        <CosAgentPanel
+          cos={cos}
+          activeTab={activeTab}
+          riggedAvatars={riggedAvatars}
+          desktopCollapsed={desktopPanelCollapsed}
+          onToggleDesktop={toggleDesktopPanel}
+          desktopToggleRef={desktopPanelToggleRef}
+        />
+      )}
 
       {/* Content Panel. Flex column so the Mind tab can fill leftover height
           on desktop (its chat pane owns the internal scroll); other tabs still
           grow this region and scroll here as before. */}
       <div className="flex flex-1 min-h-0 min-w-0 flex-col overflow-hidden">
-        {desktopPanelCollapsed && (
+        {desktopPanelCollapsed && !dashboard && (
           <div className="hidden cos-wide:flex shrink-0 bg-port-bg items-center flex-wrap gap-3 px-3 lg:px-4 border-b border-port-border">
             <button ref={desktopPanelToggleRef} type="button" onClick={toggleDesktopPanel} aria-label="Expand CoS panel"
               className="min-h-[44px] flex items-center gap-2 px-2 text-sm text-port-text">
@@ -193,7 +206,7 @@ export default function ChiefOfStaff() {
         <div className="flex flex-1 min-h-0 min-w-0 flex-col overflow-y-auto overflow-x-hidden p-3 lg:p-4">
         {/* Stats Bar - hidden for SVG/canvas modes (now integrated into CoS sidebar);
             ascii/terminal mode keeps it because TerminalCoSPanel doesn't host the cards. */}
-        <div className={`grid shrink-0 grid-cols-3 gap-1.5 sm:grid-cols-5 sm:gap-2 lg:gap-3 mb-3 sm:mb-4 lg:mb-6 ${avatarStyle !== 'ascii' ? 'hidden' : ''}`}>
+        <div className={`grid shrink-0 grid-cols-3 gap-1.5 sm:grid-cols-5 sm:gap-2 lg:gap-3 mb-3 sm:mb-4 lg:mb-6 ${avatarStyle !== 'ascii' || dashboard ? 'hidden' : ''}`}>
           <CosStatsCards cos={cos} variant="bar" />
         </div>
 
@@ -201,7 +214,7 @@ export default function ChiefOfStaff() {
           role="tabpanel"
           id={`tabpanel-${primaryTab}`}
           aria-labelledby={`tab-${primaryTab}`}
-          className={activeTab === 'mind' ? 'flex min-h-0 flex-col xl:flex-1' : activeTab === 'dashboard' ? 'flex flex-1 flex-col' : undefined}
+          className={activeTab === 'mind' ? 'flex min-h-0 flex-col xl:flex-1' : undefined}
         >
           {localViews.length > 0 && (
             <nav aria-label={`${primaryView.label} views`} className="mb-3 flex flex-wrap gap-2">

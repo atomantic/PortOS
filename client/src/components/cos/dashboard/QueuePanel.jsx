@@ -8,7 +8,7 @@ import DashboardPanel, { PanelEmpty } from './DashboardPanel';
 
 // Enough rows to read what is next without turning the panel into the Tasks
 // tab; the rest is one click away with the full editor and reordering.
-const ROWS_PER_QUEUE = 6;
+const ROWS_PER_QUEUE = 4;
 
 function QueueGroup({ label, tasks, total, isSystem, rowProps }) {
   if (!total) return null;
@@ -44,21 +44,11 @@ export default function QueuePanel({ tasks, tasksError, onRetryTasks, agents, on
     <DashboardPanel
       id="queue"
       code="Q2"
-      title="Task queue"
+      title="Queue"
       icon={ListTodo}
       meta={loading ? undefined : `${total} queued`}
       to="/cos/tasks"
       toLabel="All tasks"
-      actions={(
-        <Link
-          to="/cos/tasks?new=task"
-          aria-label="Add a task"
-          title="Add a task"
-          className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-md text-port-text-muted transition-colors hover:bg-port-accent/10 hover:text-port-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-        >
-          <Plus size={15} aria-hidden="true" />
-        </Link>
-      )}
       bodyClassName="p-2"
     >
       {tasksError && <ListLoadError what="the task queue" error={tasksError} onRetry={onRetryTasks} className="mb-2" />}
@@ -69,6 +59,15 @@ export default function QueuePanel({ tasks, tasksError, onRetryTasks, agents, on
           <QueueGroup label="Your tasks" tasks={userPending.slice(0, ROWS_PER_QUEUE)} total={userPending.length} rowProps={rowProps} />
           <QueueGroup label="System tasks" tasks={systemPending.slice(0, ROWS_PER_QUEUE)} total={systemPending.length} isSystem rowProps={rowProps} />
         </div>
+      )}
+      {!loading && (
+        <Link
+          to="/cos/tasks?new=task"
+          className="mt-2 inline-flex min-h-9 items-center gap-1 rounded-md px-1 text-xs text-port-accent hover:underline pointer-coarse:min-h-11"
+        >
+          <Plus size={13} aria-hidden="true" />
+          Add a task
+        </Link>
       )}
     </DashboardPanel>
   );

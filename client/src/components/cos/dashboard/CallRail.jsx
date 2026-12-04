@@ -1,0 +1,116 @@
+import { useState } from 'react';
+import { Link } from '../../../lib/router/index.js';
+import { ChevronRight, PhoneOff, Radio, Settings2 } from '../../icons';
+import { SchematicLabel } from '../../micrographics';
+import AvatarPortrait from '../../voice/AvatarPortrait';
+import { activeChannelOf, useAvatarLibrary } from '../../voice/useAvatarLibrary';
+import { useVoiceConsole, useVoiceEnabled } from '../../voice/VoiceWidgetGate';
+
+function DockedConsole() {
+  const hostRef = useVoiceConsole('dock');
+  return <div ref={hostRef} className="flex min-h-0 min-w-0 flex-1 flex-col" />;
+}
+
+const CHIP = 'rounded border border-port-border bg-port-bg/85 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-port-text';
+
+/** The active channel's still portrait: what the call will show, without starting the avatar runtime. */
+function StandbyPortrait({ channel, dimmed }) {
+  return (
+    <div className="relative aspect-[4/5] w-20 shrink-0 overflow-hidden rounded-xl border border-port-border bg-port-bg cos-wide:w-full">
+      <AvatarPortrait
+        filename={channel?.avatar}
+        alt={channel?.label ? `Channel ${channel.index + 1}, ${channel.label}` : 'Chief of Staff'}
+        className={`size-full object-cover object-[50%_22%] ${dimmed ? 'opacity-50 grayscale' : ''}`}
+      />
+      {channel && (
+        <span className={`absolute left-2.5 top-2.5 hidden cos-wide:inline ${CHIP}`}>
+          CH{channel.index + 1}{channel.label ? ` · ${channel.label}` : ''}
+        </span>
+      )}
+      <span className={`absolute right-2.5 top-2.5 hidden cos-wide:inline ${CHIP}`}>{dimmed ? 'Off' : 'Standby'}</span>
+    </div>
+  );
+}
+
+/**
+ * The dashboard's call with CoS, in the rail the avatar panel holds on the
+ * other tabs. Standby shows the active channel's portrait; Start call hosts
+ * the voice console here, which loads the voice model and the avatar runtime,
+ * so opening the dashboard never does. Hanging up or leaving the dashboard
+ * returns the call to the floating handset's standby.
+ */
+export default function CallRail() {
+  const enabled = useVoiceEnabled();
+  const [onCall, setOnCall] = useState(false);
+  const live = enabled && onCall;
+  const { data: library } = useAvatarLibrary(enabled && !live);
+  const channel = activeChannelOf(library);
+
+  return (
+    <aside
+      aria-labelledby="cos-call-rail-title"
+      className={`flex min-h-0 min-w-0 flex-col gap-3 border-b border-port-border bg-gradient-to-b from-port-card/80 to-port-card/40 p-3 cos-wide:h-full cos-wide:border-b-0 cos-wide:border-r cos-wide:px-4 cos-wide:py-4 ${
+        live ? 'max-h-[60vh] overflow-y-auto cos-wide:max-h-none [&_.satphone-log-well]:max-h-72 cos-wide:[&_.satphone-log-well]:max-h-none' : 'cos-wide:overflow-y-auto'
+      }`}
+    >
+      <header className="flex min-h-11 shrink-0 items-center gap-2">
+        <Radio size={16} aria-hidden="true" className="shrink-0 text-port-accent" />
+        <h2 id="cos-call-rail-title" className="text-sm font-semibold text-port-text">Call</h2>
+        <span className="sr-only">{live ? 'live' : enabled ? 'standby' : 'voice off'}</span>
+        <SchematicLabel module="T1" prefix="COS" status={live ? 'LIVE' : enabled ? 'STANDBY' : 'OFF'} state={live ? 'active' : 'idle'} className="min-w-0 overflow-hidden whitespace-nowrap" />
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {live && (
+            <button
+              type="button"
+              onClick={() => setOnCall(false)}
+              className="inline-flex min-h-9 items-center gap-1 rounded-md border border-port-error/40 px-2 text-xs text-port-error transition-colors hover:bg-port-error/10 pointer-coarse:min-h-11"
+            >
+              <PhoneOff size={13} aria-hidden="true" />
+              Hang up
+            </button>
+          )}
+          <Link
+            to="/voice/call"
+            className="inline-flex min-h-9 items-center gap-0.5 rounded-md px-2 text-xs text-port-text-muted transition-colors hover:bg-port-accent/10 hover:text-port-accent pointer-coarse:min-h-11"
+          >
+            Station
+            <ChevronRight size={12} aria-hidden="true" />
+          </Link>
+        </div>
+      </header>
+
+      {live ? <DockedConsole /> : (
+        <div className="flex items-start gap-3 cos-wide:flex-col">
+          <StandbyPortrait channel={channel} dimmed={!enabled} />
+          <div className="flex min-w-0 flex-1 flex-col gap-2 cos-wide:w-full">
+            {enabled ? (
+              <>
+                <p className="text-sm text-port-text">Talk to your Chief of Staff about the queue, agents and apps on this screen.</p>
+                <p className="text-xs text-port-text-muted">Starting the call loads the voice model and the avatar video on this machine.</p>
+                <button
+                  type="button"
+                  onClick={() => setOnCall(true)}
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-port-accent bg-port-accent/10 px-4 text-sm font-medium text-port-accent transition-colors hover:bg-port-accent/20 cos-wide:w-full"
+                >
+                  <Radio size={16} aria-hidden="true" />
+                  Start call
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-port-text">Voice is off on this instance.</p>
+                <Link
+                  to="/voice/call"
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-port-border px-4 text-sm text-port-text transition-colors hover:border-port-accent hover:text-port-accent cos-wide:w-full"
+                >
+                  <Settings2 size={16} aria-hidden="true" />
+                  Set up voice
+                </Link>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </aside>
+  );
+}

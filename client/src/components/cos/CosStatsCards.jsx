@@ -1,7 +1,7 @@
 /**
  * The Chief of Staff stat tiles (Active, Pending, Done, Issues, Learning) in the three layouts the page uses, plus the sidebar's queue and daemon controls.
  *
- * One list serves every placement so a tile change cannot drift between them: `sidebar` is the avatar panel's compact grid with the Pause/Resume/Stop/Start buttons, `collapsed` is the four-tile grid under the mobile header when the desktop rail is collapsed, and `bar` is the mini row the ascii/terminal avatar keeps in the content panel.
+ * One list serves every placement so a tile change cannot drift between them: `sidebar` is the avatar panel's compact grid with the Pause/Resume/Stop/Start buttons, `dashboard` is the same set as the dashboard's status row (the dashboard renders no avatar panel), `collapsed` is the four-tile grid under the mobile header when the desktop rail is collapsed, and `bar` is the mini row the ascii/terminal avatar keeps in the content panel.
  */
 import { useNavigate } from '../../lib/router/index.js';
 import { Play, Pause, Square, Clock, CheckCircle, AlertCircle, Cpu, Brain } from '../icons';
@@ -69,7 +69,7 @@ function QueueControls({ status, onStart, onStop, onPause, onResume }) {
   );
 }
 
-/** @param {{ cos: object, variant: 'sidebar' | 'collapsed' | 'bar' }} props `cos` is the `useCosPageData` result. */
+/** @param {{ cos: object, variant: 'sidebar' | 'dashboard' | 'collapsed' | 'bar' }} props `cos` is the `useCosPageData` result. */
 export default function CosStatsCards({ cos, variant }) {
   const navigate = useNavigate();
   const { status, activeAgentCount, pendingTaskCount, learningSummary, health, healthLoaded, healthError } = cos;
@@ -135,11 +135,11 @@ export default function CosStatsCards({ cos, variant }) {
           onClick={() => navigate('/cos/learning')}
           value={learningRate ?? (bar ? '—' : 'No data')}
           icon={<Brain className={bar ? iconSize : 'w-4 h-4'} />}
-          className={bar ? undefined : 'hidden lg:flex'}
+          className={bar || variant === 'dashboard' ? undefined : 'hidden lg:flex'}
           {...sizeProp}
         />
       )}
-      {variant === 'sidebar' && (
+      {(variant === 'sidebar' || variant === 'dashboard') && (
         <QueueControls
           status={status}
           onStart={cos.handleStart}

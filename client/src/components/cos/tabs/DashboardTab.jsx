@@ -1,23 +1,31 @@
 import { useEffect, useState } from 'react';
 import { getCosLearningDurations } from '../../../services/apiAgents.js';
+import CosStatsCards from '../CosStatsCards';
+import { CosStatusPlaceholder } from '../CosAgentPanel';
+import StateLabel from '../StateLabel';
+import StatusIndicator from '../StatusIndicator';
 import AgentsPanel from '../dashboard/AgentsPanel';
 import AppsPanel from '../dashboard/AppsPanel';
-import CallPanel from '../dashboard/CallPanel';
 import DecisionsPanel from '../dashboard/DecisionsPanel';
 import MindPanel from '../dashboard/MindPanel';
 import QueuePanel from '../dashboard/QueuePanel';
 import '../dashboard/cosDashboard.css';
 
 /**
- * The Chief of Staff landing view: the call, what needs the operator, the
- * agents at work, what is queued next, what the mind is thinking and how the
- * managed apps are doing, on one screen. Every panel reads the page's shared
- * CoS snapshot (`useCosPageData`) except the mind and the PM2 snapshot, which
- * have their own push feeds; each links to the tab that owns the full view.
+ * The Chief of Staff landing view: CoS status and controls, what needs the
+ * operator, the agents at work, what is queued next, what the mind is thinking
+ * and how the managed apps are doing. The call sits in the page's rail
+ * (`CallRail`). Every panel reads the page's shared CoS snapshot
+ * (`useCosPageData`) except the mind and the PM2 snapshot, which have their
+ * own push feeds; each links to the tab that owns the full view.
+ *
+ * Panels keep their natural height and stack in columns that flow
+ * independently, so a long decision list never stretches or scrolls a
+ * neighbour; the page scrolls instead.
  */
 export default function DashboardTab({ cos }) {
   const {
-    status, insights, insightsFailed, tasks, tasksError, agents, agentsLoaded, agentsError, liveOutputs,
+    status, statusReadFailed, agentState, insights, insightsFailed, tasks, tasksError, agents, agentsLoaded, agentsError, liveOutputs,
     providers, providersLoaded, apps, appsStatus, readApps,
     fetchData, fetchQueue, handleTaskUnblocked, handleTaskDeleted,
   } = cos;
@@ -32,37 +40,55 @@ export default function DashboardTab({ cos }) {
 
   return (
     <div className="cos-dashboard">
+      <section aria-label="Chief of Staff status" className="cos-dashboard__status">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {typeof status?.running === 'boolean' ? (
+            <>
+              <StatusIndicator running={status.running} paused={status.paused} />
+              <StateLabel state={agentState} compact />
+            </>
+          ) : <CosStatusPlaceholder failed={statusReadFailed} onRetry={fetchData} />}
+        </div>
+        <div className="cos-dashboard__stats">
+          <CosStatsCards cos={cos} variant="dashboard" />
+        </div>
+      </section>
       <div className="cos-dashboard__grid">
-        <CallPanel />
-        <DecisionsPanel insights={insights} insightsFailed={insightsFailed} onRetryInsights={fetchQueue} onTaskUnblocked={handleTaskUnblocked} onRefresh={fetchData} />
-        <AgentsPanel
-          agents={agents}
-          agentsLoaded={agentsLoaded}
-          agentsError={agentsError}
-          onRetryAgents={fetchQueue}
-          liveOutputs={liveOutputs}
-          providers={providers}
-          providersLoaded={providersLoaded}
-          apps={apps}
-          durations={durations}
-          maxAgents={status?.config?.maxConcurrentAgents}
-          onRefresh={fetchData}
-        />
-        <QueuePanel
-          tasks={tasks}
-          tasksError={tasksError}
-          onRetryTasks={fetchQueue}
-          agents={agents}
-          onRefresh={fetchData}
-          onTaskUnblocked={handleTaskUnblocked}
-          onTaskDeleted={handleTaskDeleted}
-          providers={providers}
-          providersLoaded={providersLoaded}
-          apps={apps}
-          durations={durations}
-        />
-        <MindPanel />
-        <AppsPanel apps={apps} appsStatus={appsStatus} onReadApps={readApps} />
+        <div className="cos-dashboard__col" data-col="work">
+          <AgentsPanel
+            agents={agents}
+            agentsLoaded={agentsLoaded}
+            agentsError={agentsError}
+            onRetryAgents={fetchQueue}
+            liveOutputs={liveOutputs}
+            providers={providers}
+            providersLoaded={providersLoaded}
+            apps={apps}
+            durations={durations}
+            maxAgents={status?.config?.maxConcurrentAgents}
+            onRefresh={fetchData}
+          />
+          <MindPanel />
+        </div>
+        <div className="cos-dashboard__col" data-col="queue">
+          <QueuePanel
+            tasks={tasks}
+            tasksError={tasksError}
+            onRetryTasks={fetchQueue}
+            agents={agents}
+            onRefresh={fetchData}
+            onTaskUnblocked={handleTaskUnblocked}
+            onTaskDeleted={handleTaskDeleted}
+            providers={providers}
+            providersLoaded={providersLoaded}
+            apps={apps}
+            durations={durations}
+          />
+        </div>
+        <div className="cos-dashboard__col" data-col="needs">
+          <DecisionsPanel insights={insights} insightsFailed={insightsFailed} onRetryInsights={fetchQueue} onTaskUnblocked={handleTaskUnblocked} onRefresh={fetchData} />
+          <AppsPanel apps={apps} appsStatus={appsStatus} onReadApps={readApps} />
+        </div>
       </div>
     </div>
   );

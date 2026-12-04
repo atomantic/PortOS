@@ -183,7 +183,7 @@ export default function VoiceCallConsole({
   );
   // Transmission log (the composer lives on the handset).
   const log = (
-    <section className="flex min-w-0 flex-col gap-3 rounded-2xl border border-port-border bg-port-card p-3.5 text-port-text sm:p-4">
+    <section className={`flex min-w-0 flex-col gap-3 rounded-2xl border border-port-border bg-port-card p-3.5 text-port-text sm:p-4 ${dock ? 'min-h-0 flex-1' : ''}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <Radio size={15} aria-hidden="true" className="shrink-0 text-port-accent" />
@@ -227,7 +227,7 @@ export default function VoiceCallConsole({
       <div
         ref={scrollRef}
         data-scroll-restore="off"
-        className={`satphone-log-well overflow-y-auto rounded-xl border p-3.5 ${dock ? 'min-h-32 max-h-72' : 'min-h-48 max-h-96'}`}
+        className={`satphone-log-well overflow-y-auto rounded-xl border p-3.5 ${dock ? 'min-h-32 flex-1' : 'min-h-48 max-h-96'}`}
       >
         <div
           role="log"
@@ -280,7 +280,9 @@ export default function VoiceCallConsole({
 
   if (dock) {
     return (
-      <section data-voice-widget aria-label="PortOS call console" className="flex min-w-0 flex-col gap-3">
+      // Fills a height-bounded host, the log taking what the handset leaves;
+      // a host without a bounded height caps the log well itself.
+      <section data-voice-widget aria-label="PortOS call console" className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
         {handset}
         {log}
       </section>

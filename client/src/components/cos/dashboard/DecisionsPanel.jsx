@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useNavigate } from '../../../lib/router/index.js';
 import { AlertCircle, Check, ChevronRight, GitBranch, Play, Scale, Unlock } from '../../icons';
 import ListLoadError from '../../ui/ListLoadError';
@@ -9,6 +10,9 @@ import DashboardPanel, { PanelEmpty } from './DashboardPanel';
 // The queue panel already lists pending work; repeating it as a "decision"
 // would make an ordinary backlog look like something waiting on the operator.
 const QUEUE_ECHO_TYPES = new Set(['tasks']);
+// Records listed per insight before "Show more": the card keeps its natural
+// height, so a 30-branch reconcile must not bury the decisions under it.
+const RECORDS_SHOWN = 4;
 const ROW_BUTTON = 'inline-flex min-h-8 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:px-3';
 
 function RecordRow({ children }) {
@@ -22,6 +26,7 @@ function RecordRow({ children }) {
  */
 export default function DecisionsPanel({ insights, insightsFailed, onRetryInsights, onTaskUnblocked, onRefresh }) {
   const navigate = useNavigate();
+  const [expanded, setExpanded] = useState({});
   const { isApproving, reconcileButton, approveTask, runReconcile, unblockTask } = useInsightActions({ onTaskUnblocked, onRefresh });
   const decisions = Array.isArray(insights) ? insights.filter(insight => !QUEUE_ECHO_TYPES.has(insight.type)) : null;
   const urgent = decisions?.some(insight => insight.priority === 'critical' || insight.priority === 'high');
@@ -46,10 +51,15 @@ export default function DecisionsPanel({ insights, insightsFailed, onRetryInsigh
           {decisions.map(insight => {
             const styles = INSIGHT_PRIORITY_STYLES[insight.priority] || INSIGHT_PRIORITY_STYLES.info;
             const Icon = INSIGHT_ICONS[insight.icon] || AlertCircle;
-            const approvalTasks = insight.type === 'approval' ? insight.tasks || [] : [];
-            const blockedTasks = insight.type === 'blocked' ? insight.tasks || [] : [];
-            const leftoverApps = insight.type === 'leftover-branches' ? insight.apps || [] : [];
-            const inPlace = approvalTasks.length + blockedTasks.length + leftoverApps.length > 0;
+            const limit = expanded[insight.type] ? Infinity : RECORDS_SHOWN;
+            const allApprovals = insight.type === 'approval' ? insight.tasks || [] : [];
+            const allBlocked = insight.type === 'blocked' ? insight.tasks || [] : [];
+            const allLeftover = insight.type === 'leftover-branches' ? insight.apps || [] : [];
+            const recordCount = allApprovals.length + allBlocked.length + allLeftover.length;
+            const approvalTasks = allApprovals.slice(0, limit);
+            const blockedTasks = allBlocked.slice(0, limit);
+            const leftoverApps = allLeftover.slice(0, limit);
+            const inPlace = recordCount > 0;
             return (
               <li key={insight.type} className={`rounded-md border p-2.5 ${styles.bg} ${styles.border}`}>
                 <div className="flex items-start gap-2">
@@ -135,6 +145,16 @@ export default function DecisionsPanel({ insights, insightsFailed, onRetryInsigh
                       );
                     })}
                   </ul>
+                )}
+                {recordCount > RECORDS_SHOWN && (
+                  <button
+                    type="button"
+                    aria-expanded={Boolean(expanded[insight.type])}
+                    onClick={() => setExpanded(prev => ({ ...prev, [insight.type]: !prev[insight.type] }))}
+                    className="mt-1.5 inline-flex min-h-8 items-center px-1 text-xs text-port-accent hover:underline pointer-coarse:min-h-11"
+                  >
+                    {expanded[insight.type] ? 'Show fewer' : `Show ${recordCount - RECORDS_SHOWN} more`}
+                  </button>
                 )}
               </li>
             );
