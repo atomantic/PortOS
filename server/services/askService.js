@@ -53,6 +53,8 @@ import { ensureManagedRuntimeReady } from './provider/providerExecutionReadiness
 import { evaluateSecretEndpoint } from '../lib/aiToolkit/endpointGuard.js';
 import { openRouterBodyFragment } from '../lib/aiToolkit/internal/generationOptions.js';
 import { iterateOpenAiChat } from '../lib/openAiChatStream.js';
+import { estimateTokens } from '../lib/contextBudget.js';
+import { recordSession, recordRunUsage } from './usage/usage.js';
 
 import { spawn } from '../lib/childProcess.js';
 // Re-export so the route can keep importing modes via askService — but
@@ -504,6 +506,22 @@ export async function resolveAskProvider(providerId, { hasHostControl = false } 
 }
 
 /**
+ * Usage accounting runs outside the request lifecycle: a failed write is
+ * logged and never fails the answer.
+ */
+function recordAskUsage(provider, model, { prompt, output, reported = null }) {
+  const native = reported && reported.estimated === false
+    && Number.isFinite(reported.completionTokens) && Number.isFinite(reported.promptTokens);
+  return recordRunUsage({
+    providerId: provider.id,
+    model,
+    tokensIn: native ? reported.promptTokens : estimateTokens(prompt),
+    tokensOut: native ? reported.completionTokens : estimateTokens(output),
+    source: native ? 'native' : 'estimate',
+  }).catch(err => console.error(`❌ Ask usage record failed: ${err.message}`));
+}
+
+/**
  * Stream a completion from an API-style provider. Yields text chunks.
  * Falls back to a single-shot call for non-streaming providers (CLI).
  *
@@ -522,6 +540,8 @@ async function* streamCompletion(provider, model, { persona, request }, signal) 
     yield result.text;
     return;
   }
+  recordSession(provider.id, provider.name, model)
+    .catch(err => console.error(`❌ Ask usage record failed: ${err.message}`));
   if (provider.type === 'api') {
     // Never send the API key to an arbitrary/metadata host (SSRF / key
     // exfiltration). Keyless local-LLM calls skip this guard entirely.
@@ -544,6 +564,8 @@ async function* streamCompletion(provider, model, { persona, request }, signal) 
         .then(({ openCredentialSession }) => openCredentialSession(provider, model))
         .catch(() => null)
       : null;
+    let reported = null;
+    let answer = '';
     for await (const chunk of iterateOpenAiChat({
       endpoint: provider.endpoint,
       apiKey: provider.apiKey,
@@ -554,13 +576,16 @@ async function* streamCompletion(provider, model, { persona, request }, signal) 
       extraBody: openRouterBodyFragment(provider, model),
       signal,
       timeoutMs: provider.timeout || 300000,
+      onStats: (stats) => { reported = stats; },
     })) {
       // Ask's public SSE contract remains content-only. The shared transport
       // still parses reasoning/usage frames so lifecycle and compatibility
       // decisions stay canonical without exposing a new Ask event shape.
-      if (chunk.kind === 'content') yield chunk.text;
+      if (chunk.kind === 'content') { answer += chunk.text; yield chunk.text; }
     }
+    // An aborted turn records the session only, no tokens.
     if (signal?.aborted) return;
+    await recordAskUsage(provider, model, { prompt, output: answer, reported });
     return;
   }
 
@@ -666,6 +691,9 @@ async function* streamCompletion(provider, model, { persona, request }, signal) 
     if (writePromptToStdin) child.stdin.end(prompt);
     else child.stdin.end();
   });
+  // CLI turns stay estimate-only: the transcript reconciler that recovers real
+  // counts for Claude Code/Codex only covers hub runs, not Ask.
+  await recordAskUsage(provider, model, { prompt, output: out });
   yield out;
 }
 
