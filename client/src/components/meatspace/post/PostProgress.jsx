@@ -529,4 +529,3 @@ function TrendChart({ title, data, dataKey, domainRange, unit, stroke, chartColo
     </div>
   );
 }
-

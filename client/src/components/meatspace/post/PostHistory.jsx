@@ -302,4 +302,3 @@ export default function PostHistory({ onBack }) {
     </div>
   );
 }
-
