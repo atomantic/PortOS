@@ -3,7 +3,7 @@ import { useCallback } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import { AlertCircle, RefreshCw } from '../../icons';
 import toast from '../../ui/Toast';
-import { getCosSchedule, updateCosTaskInterval, triggerCosOnDemandTask } from '../../../services/apiAgents.js';
+import { getCosSchedule, updateCosTaskInterval, triggerCosOnDemandTask, unparkCosScheduledTask } from '../../../services/apiAgents.js';
 import { formatDateTime, formatTimeOfDaySeconds, timeAgo } from '../../../utils/formatters';
 import Banner from '../../ui/Banner';
 import { CodeReviewDefaultsProvider } from '../../../hooks/useCodeReviewDefaults';
@@ -26,6 +26,18 @@ export function mergeUpdatedTaskInterval(schedule, taskType, interval, status) {
         ...interval,
         ...(status !== undefined ? { status } : {}),
       },
+    },
+  };
+}
+
+export function removeFailurePark(schedule, taskType, appId) {
+  const config = schedule?.tasks?.[taskType];
+  if (!config?.failureParks?.length) return schedule;
+  return {
+    ...schedule,
+    tasks: {
+      ...schedule.tasks,
+      [taskType]: { ...config, failureParks: config.failureParks.filter(park => park.appId !== appId) },
     },
   };
 }
@@ -150,6 +162,16 @@ export default function ScheduleTab({ apps, appsStatus, onReadApps, providers, p
 
   const handleTriggerAppImprovement = handleTriggerTask;
 
+  const handleUnparkTask = useCallback(async (taskType, appId = null) => {
+    const result = await unparkCosScheduledTask(taskType, appId, { silent: true }).catch(err => {
+      toast.error(err.message);
+      return null;
+    });
+    if (!result?.success) return;
+    toast.success(result.unparked ? `Unparked ${taskType}` : `${taskType} was not parked`);
+    setSchedule(current => removeFailurePark(current, taskType, appId));
+  }, [setSchedule]);
+
   const { handleUpdateOverride, handleBulkToggleOverride } = useAppOverrideActions(apps, fetchSchedule);
 
   if (loading) {
@@ -243,6 +265,7 @@ export default function ScheduleTab({ apps, appsStatus, onReadApps, providers, p
         providersLoaded={providersLoaded}
         activeProviderId={activeProviderId}
         onTrigger={handleTriggerAppImprovement}
+        onUnpark={handleUnparkTask}
         onUpdate={handleUpdateTask}
         onSelectTask={setSelectedTask}
         improvementDisabled={improvementDisabled}

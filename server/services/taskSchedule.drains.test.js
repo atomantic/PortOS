@@ -1158,6 +1158,21 @@ describe('taskSchedule', () => {
         expect(removeByMetadata).toHaveBeenCalledWith('failureParkKey', 'security:app-1')
       })
 
+      it('clearTaskTypeFailurePark with expectedParkedAt leaves a newer park in place', async () => {
+        const parkedAt = '2026-01-02T00:00:00.000Z'
+        mockSchedule({
+          tasks: { security: { type: 'rotation', enabled: true } },
+          executions: { 'task:security': {
+            lastRun: null, count: 0,
+            perApp: { 'app-1': { lastRun: null, count: 0, consecutiveFailures: 6, failureParkedAt: parkedAt } }
+          } }
+        })
+        expect(await clearTaskTypeFailurePark('security', 'app-1', { expectedParkedAt: '2026-01-01T00:00:00.000Z' })).toBe(false)
+        expect(await clearTaskTypeFailurePark('security', 'app-1', { expectedParkedAt: parkedAt })).toBe(true)
+        const saved = JSON.parse(writeFile.mock.calls.at(-1)[1])
+        expect(saved.executions['task:security'].perApp['app-1'].failureParkedAt).toBeUndefined()
+      })
+
       it('shouldRunTask returns failure-parked for a parked type', async () => {
         mockSchedule({
           tasks: { security: { type: 'on-demand', perpetual: true, enabled: true } },

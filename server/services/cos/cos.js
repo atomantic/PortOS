@@ -1007,6 +1007,12 @@ export async function init() {
       // its own `unblocked` above, which is what re-runs the dequeue.
       setImmediate(() => retryTasksResolvedByInvestigation(data.task)
         .catch(err => console.error(`❌ Auto-retry after investigation ${data.task?.id} failed: ${err.message}`)));
+      // A failure-park investigation releases the scheduled task it was filed for.
+      if (data.task.metadata?.scheduleFailurePark) {
+        setImmediate(() => import('../taskScheduleParkInvestigation.js')
+          .then(({ unparkAfterFailureParkInvestigation }) => unparkAfterFailureParkInvestigation(data.task))
+          .catch(err => console.error(`❌ Unpark after investigation ${data.task?.id} failed: ${err.message}`)));
+      }
     }
   });
 

@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   getCodeReviewDefaults: vi.fn(),
   getCosSchedule: vi.fn(),
   triggerCosOnDemandTask: vi.fn(),
+  unparkCosScheduledTask: vi.fn(),
   updateCosTaskInterval: vi.fn(),
   getLocalLlmStatus: vi.fn().mockResolvedValue(null),
   getProviders: vi.fn().mockResolvedValue({ providers: [] }),
@@ -23,6 +24,7 @@ vi.mock('../../../services/apiCodeReview.js', () => ({ getCodeReviewDefaults: ap
 vi.mock('../../../services/apiAgents.js', () => ({
   getCosSchedule: api.getCosSchedule,
   triggerCosOnDemandTask: api.triggerCosOnDemandTask,
+  unparkCosScheduledTask: api.unparkCosScheduledTask,
   updateCosTaskInterval: api.updateCosTaskInterval,
 }));
 vi.mock('../../../services/apiProviders.js', () => ({ getProviders: api.getProviders }));
@@ -254,6 +256,27 @@ describe('ScheduleTab on-demand feedback', () => {
     expect(api.triggerCosOnDemandTask).toHaveBeenCalledWith('pr-watcher', app.id, { silent: true });
     expect(await screen.findByText('No parked tasks.')).toBeVisible();
     expect(screen.queryByRole('button', { name: /Retry \(Example App\)/ })).not.toBeInTheDocument();
+  });
+
+  it('unparks the parked app without queueing a run', async () => {
+    const user = userEvent.setup();
+    const app = { id: 'app-1', name: 'Example App' };
+    api.getCodeReviewDefaults.mockResolvedValue({});
+    api.getCosSchedule.mockResolvedValueOnce({ tasks: { 'pr-watcher': {
+      type: 'on-demand', enabled: true,
+      failureParks: [{ appId: app.id, appName: app.name, parkedAt: '2026-09-01T12:00:00.000Z', reason: 'task-blocked', consecutiveFailures: 5 }],
+    } } });
+    api.unparkCosScheduledTask.mockResolvedValue({ success: true, taskType: 'pr-watcher', appId: app.id, unparked: true });
+    render(
+      <MemoryRouter initialEntries={['/cos/schedule?filter=parked']}>
+        <ScheduleTab apps={[app]} appsStatus="ready" providers={[]} />
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Unpark (Example App)' }));
+    expect(api.unparkCosScheduledTask).toHaveBeenCalledWith('pr-watcher', app.id, { silent: true });
+    expect(api.triggerCosOnDemandTask).not.toHaveBeenCalled();
+    expect(await screen.findByText('No parked tasks.')).toBeVisible();
+    expect(toast.success).toHaveBeenCalledWith('Unparked pr-watcher');
   });
 
   it('warns instead of celebrating a queued request when the CoS daemon is stopped', async () => {

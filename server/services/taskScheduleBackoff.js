@@ -77,7 +77,7 @@ async function notifyTaskTypeFailurePark(taskType, appId, record) {
   await addNotification({
     type: NOTIFICATION_TYPES.AGENT_WARNING,
     title: `Scheduled task "${taskType}" auto-parked after ${record.consecutiveFailures} failures`,
-    description: `The "${taskType}" scheduled task (${scope}) failed ${record.consecutiveFailures} times in a row (last error: ${category}). It is parked and will not re-queue until you retry it or change its config.`,
+    description: `The "${taskType}" scheduled task (${scope}) failed ${record.consecutiveFailures} times in a row (last error: ${category}). It is parked and will not re-queue until you unpark it, retry it or change its config. With Auto-approve investigations on, an investigation runs and unparks it when done.`,
     priority: PRIORITY_LEVELS.HIGH,
     link: '/cos/schedule',
     metadata: {
@@ -127,6 +127,13 @@ export async function recordTaskTypeFailure(taskType, appId = null, { errorCateg
     await notifyTaskTypeFailurePark(taskType, appId, record).catch((err) => {
       emitLog('warn', `Failure-park notification failed for ${taskType}: ${err.message}`, { taskType, appId }, '📅 TaskSchedule');
     });
+    // Lazy: the investigation producer reaches the task store, which the plain
+    // failure path never needs.
+    await import('./taskScheduleParkInvestigation.js')
+      .then(({ fileFailureParkInvestigation }) => fileFailureParkInvestigation(taskType, appId, record))
+      .catch((err) => {
+        emitLog('warn', `Failure-park investigation failed for ${taskType}: ${err.message}`, { taskType, appId }, '📅 TaskSchedule');
+      });
   }
   return record;
 }
@@ -171,12 +178,17 @@ export async function recordTaskTypeSuccess(taskType, appId = null, { notAfter =
  * which DOES reset every scope of the type, has its own inline clear.) Returns
  * true if anything was cleared.
  */
-export async function clearTaskTypeFailurePark(taskType, appId = null) {
+export async function clearTaskTypeFailurePark(taskType, appId = null, { expectedParkedAt = null } = {}) {
   const { cleared, wasParked } = await updateSchedule(async (schedule) => {
     const top = schedule.executions[executionKey(taskType)];
     if (!top) return { result: { cleared: false, wasParked: false }, changed: false };
     const record = appId ? top.perApp?.[appId] : top;
     const wasParked = !!record?.failureParkedAt;
+    // A park-bound caller (the investigation that a park filed) releases only
+    // that park: a newer park records a cause it never looked at.
+    if (expectedParkedAt && record?.failureParkedAt !== expectedParkedAt) {
+      return { result: { cleared: false, wasParked: false }, changed: false };
+    }
     if (!clearFailureLedgerFields(record)) {
       return { result: { cleared: false, wasParked: false }, changed: false };
     }

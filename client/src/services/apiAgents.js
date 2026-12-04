@@ -411,6 +411,10 @@ export const triggerCosOnDemandTask = (taskType, appId = null, options = {}) => 
     ...(signal ? { signal } : {}),
   });
 };
+// Clear one failure park (an app's, or the global one when appId is null) without running the task.
+export const unparkCosScheduledTask = (taskType, appId = null, options = {}) => request(`/cos/schedule/task/${taskType}/unpark`, {
+  method: 'POST', body: JSON.stringify({ appId }), ...options
+});
 export const refreshBranchReconcileInventory = (appId, options = {}) => request('/cos/schedule/branch-reconcile/refresh', {
   method: 'POST', body: JSON.stringify({ appId }), ...options
 });
