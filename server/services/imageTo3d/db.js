@@ -8,45 +8,12 @@
  * disk (data/image-to-3d/<id>/model.glb) and is referenced by path.
  */
 
-import { modelLifecycleEvents } from '../modelLifecycleEvents.js';
 import { randomUUID } from 'crypto';
-import { query, withTransaction } from '../../lib/db.js';
-import { ServerError } from '../../lib/errorHandler.js';
-import { toPgJson } from '../../lib/pgJson.js';
+import { query } from '../../lib/db.js';
+import { createJsonRowStore, rowToModel } from '../modelStore.js';
 
-const rowToModel = (row) => row?.data ?? null;
-
-async function persist(exec, model) {
-  await exec(
-    `INSERT INTO image_to_3d_models (id, name, status, data, created_at, updated_at, deleted, deleted_at)
-     VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)
-     ON CONFLICT (id) DO UPDATE SET
-       name = EXCLUDED.name,
-       status = EXCLUDED.status,
-       data = EXCLUDED.data,
-       updated_at = EXCLUDED.updated_at,
-       deleted = EXCLUDED.deleted,
-       deleted_at = EXCLUDED.deleted_at`,
-    [
-      model.id,
-      model.name,
-      model.status,
-      toPgJson(model),
-      model.createdAt,
-      model.updatedAt,
-      model.deleted === true,
-      model.deletedAt || null,
-    ],
-  );
-  return model;
-}
-
-export async function listModels({ includeDeleted = false } = {}) {
-  const result = includeDeleted
-    ? await query('SELECT data FROM image_to_3d_models ORDER BY updated_at DESC')
-    : await query('SELECT data FROM image_to_3d_models WHERE deleted = FALSE ORDER BY updated_at DESC');
-  return result.rows.map(rowToModel);
-}
+const store = createJsonRowStore({ table: 'image_to_3d_models', label: 'Image-to-3D model', changedEvent: 'image-to-3d:changed' });
+export const { listModels, getModel, mutateModel, deleteModel } = store;
 
 /** One live page (newest first, `LIMIT`/`OFFSET` in SQL) plus the live total. */
 export async function listModelsPage({ limit, offset }) {
@@ -62,13 +29,6 @@ export async function listGeneratingModelSummaries() {
     "SELECT id, name FROM image_to_3d_models WHERE deleted = FALSE AND status = 'generating' ORDER BY updated_at DESC",
   );
   return result.rows;
-}
-
-export async function getModel(id, { includeDeleted = false } = {}) {
-  const result = await query('SELECT data FROM image_to_3d_models WHERE id = $1', [id]);
-  const model = rowToModel(result.rows[0]);
-  if (!model || (!includeDeleted && model.deleted)) return null;
-  return model;
 }
 
 export async function createModel(input) {
@@ -104,40 +64,7 @@ export async function createModel(input) {
     deleted: false,
     deletedAt: null,
   };
-  await persist(query, model);
-  modelLifecycleEvents.emit('image-to-3d:changed', { id: model.id });
-  return model;
-}
-
-export async function mutateModel(id, mutate, { includeDeleted = false } = {}) {
-  let changed = false;
-  const model = await withTransaction(async (client) => {
-    const result = await client.query('SELECT data FROM image_to_3d_models WHERE id = $1 FOR UPDATE', [id]);
-    const current = rowToModel(result.rows[0]);
-    if (!current || (!includeDeleted && current.deleted)) {
-      throw new ServerError('Image-to-3D model not found', { status: 404, code: 'NOT_FOUND' });
-    }
-    const next = mutate(current);
-    if (!next) return current;
-    next.updatedAt = new Date().toISOString();
-    await persist(client.query.bind(client), next);
-    changed = true;
-    return next;
-  });
-  // Notify only after COMMIT: a listener can immediately read the persisted row.
-  if (changed) modelLifecycleEvents.emit('image-to-3d:changed', { id });
-  return model;
-}
-
-export async function deleteModel(id) {
-  const now = new Date().toISOString();
-  await mutateModel(id, (current) => ({
-    ...current,
-    status: current.status === 'generating' ? 'canceled' : current.status,
-    deleted: true,
-    deletedAt: now,
-  }));
-  return { ok: true };
+  return store.insertRecord(model);
 }
 
 /**
