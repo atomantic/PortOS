@@ -338,9 +338,9 @@ describe('digital-twin.js', () => {
     it('should skip documents whose files do not exist', async () => {
       const meta = makeMeta({ documents: [makeDocMeta()] });
       await setupMetaFile(meta);
-      existsSync.mockImplementation((path) => {
-        if (path.includes('TEST.md')) return false;
-        return true;
+      stat.mockImplementation(async (path) => {
+        if (path.includes('TEST.md')) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+        return { mtime: new Date('2025-01-01'), size: 1024 };
       });
 
       const result = await getDocuments();
@@ -375,9 +375,14 @@ describe('digital-twin.js', () => {
     it('should return null when file does not exist on disk', async () => {
       const meta = makeMeta({ documents: [makeDocMeta()] });
       await setupMetaFile(meta);
-      existsSync.mockImplementation((path) => {
-        if (path.includes('TEST.md')) return false;
-        return true;
+      const enoent = Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      stat.mockImplementation(async (path) => {
+        if (path.includes('TEST.md')) throw enoent;
+        return { mtime: new Date('2025-01-01'), size: 1024 };
+      });
+      readFile.mockImplementation(async (path) => {
+        if (path.includes('TEST.md')) throw enoent;
+        return JSON.stringify(meta);
       });
 
       const result = await getDocumentById('doc-1');
@@ -389,10 +394,10 @@ describe('digital-twin.js', () => {
     it('should write file, add to meta, and return doc', async () => {
       const meta = makeMeta();
       await setupMetaFile(meta);
-      existsSync.mockImplementation((path) => {
+      stat.mockImplementation(async (path) => {
         // Meta file exists, but the new file does not
-        if (path.includes('NEW_DOC.md')) return false;
-        return true;
+        if (path.includes('NEW_DOC.md')) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+        return { mtime: new Date('2025-01-01'), size: 1024 };
       });
 
       const result = await createDocument({
@@ -426,9 +431,9 @@ describe('digital-twin.js', () => {
     it('should extract version from content on creation', async () => {
       const meta = makeMeta();
       await setupMetaFile(meta);
-      existsSync.mockImplementation((path) => {
-        if (path.includes('VERSIONED.md')) return false;
-        return true;
+      stat.mockImplementation(async (path) => {
+        if (path.includes('VERSIONED.md')) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+        return { mtime: new Date('2025-01-01'), size: 1024 };
       });
 
       const result = await createDocument({
@@ -517,18 +522,15 @@ describe('digital-twin.js', () => {
       expect(unlink).not.toHaveBeenCalled();
     });
 
-    it('should not call unlink if file does not exist on disk', async () => {
+    it('should succeed if file does not exist on disk (ENOENT)', async () => {
       const docMeta = makeDocMeta();
       const meta = makeMeta({ documents: [docMeta] });
       await setupMetaFile(meta);
-      existsSync.mockImplementation((path) => {
-        if (path.includes('TEST.md')) return false;
-        return true;
-      });
+      unlink.mockRejectedValue(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
 
       const result = await deleteDocument('doc-1');
       expect(result).toBe(true);
-      expect(unlink).not.toHaveBeenCalled();
+      expect(unlink).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -2020,9 +2022,9 @@ Forgets the budget and recommends lodging that exceeds it.
     it('should create new document when it does not exist', async () => {
       const meta = makeMeta();
       await setupMetaFile(meta);
-      existsSync.mockImplementation((path) => {
-        if (path.includes('READING.md')) return false;
-        return true;
+      stat.mockImplementation(async (path) => {
+        if (path.includes('READING.md')) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+        return { mtime: new Date('2025-01-01'), size: 1024 };
       });
 
       const result = await saveImportAsDocument('goodreads', {

@@ -1,7 +1,7 @@
 import { readFile, unlink, stat } from 'fs/promises';
-import { existsSync } from 'fs';
 import { join, resolve } from 'path';
 import { DIGITAL_TWIN_DIR, generateId, ensureSoulDir } from './digital-twin-helpers.js';
+import { docContentCache } from './digital-twin-cache.js';
 import { loadMeta, saveMeta, withMetaLock } from './digital-twin-meta.js';
 import { atomicWrite } from '../../lib/fileUtils.js';
 import { sha256Text } from '../../lib/fileCore.js';
@@ -19,13 +19,20 @@ const documentRecords = meta => Array.isArray(meta.documents) ? meta.documents :
 
 export async function getDocuments() {
   const meta = await loadMeta();
-  const existing = documentRecords(meta).filter(usableDocument).filter(doc => existsSync(join(DIGITAL_TWIN_DIR, doc.filename)));
-  const stats = await Promise.all(existing.map(doc => stat(join(DIGITAL_TWIN_DIR, doc.filename))));
-  return existing.map((doc, i) => ({
-    ...doc,
-    lastModified: stats[i].mtime.toISOString(),
-    size: stats[i].size
-  }));
+  const docs = documentRecords(meta).filter(usableDocument);
+  const results = await Promise.all(
+    docs.map(async (doc) => {
+      const stats = await stat(join(DIGITAL_TWIN_DIR, doc.filename))
+        .catch((err) => { if (err.code === 'ENOENT') return null; throw err; });
+      if (!stats) return null;
+      return {
+        ...doc,
+        lastModified: stats.mtime.toISOString(),
+        size: stats.size
+      };
+    })
+  );
+  return results.filter(Boolean);
 }
 
 export async function getDocumentById(id) {
@@ -35,10 +42,11 @@ export async function getDocumentById(id) {
   if (!docMeta) return null;
 
   const filePath = join(DIGITAL_TWIN_DIR, docMeta.filename);
-  if (!existsSync(filePath)) return null;
-
-  const content = await readFile(filePath, 'utf-8');
-  const stats = await stat(filePath);
+  const [content, stats] = await Promise.all([
+    readFile(filePath, 'utf-8').catch((err) => { if (err.code === 'ENOENT') return null; throw err; }),
+    stat(filePath).catch((err) => { if (err.code === 'ENOENT') return null; throw err; }),
+  ]);
+  if (content === null || !stats) return null;
 
   return {
     ...docMeta,
@@ -75,7 +83,10 @@ async function createDocumentLeased(data, operatorAuthored) {
   const meta = structuredClone(await loadMeta());
 
   // A file with no meta entry is an orphan from a failed earlier create; adopt it.
-  const fileExisted = existsSync(filePath);
+  const fileExisted = await stat(filePath).then(() => true, (err) => {
+    if (err.code === 'ENOENT') return false;
+    throw err;
+  });
   if (fileExisted && documentRecords(meta).some(d => d?.filename === data.filename)) {
     throw new Error(`Document ${data.filename} already exists`);
   }
@@ -131,8 +142,10 @@ async function updateDocumentLeased(id, updates, operatorAuthored) {
   let previousContent = null;
   let wroteContent = false;
   if (updates.content) {
-    if (existsSync(filePath)) previousContent = await readFile(filePath, 'utf-8');
+    previousContent = await readFile(filePath, 'utf-8')
+      .catch((err) => { if (err.code === 'ENOENT') return null; throw err; });
     await atomicWrite(filePath, updates.content, { mode: 0o600, dirMode: 0o700 });
+    docContentCache.delete(filePath);
     wroteContent = true;
     docMeta.version = extractVersion(updates.content);
     if (operatorAuthored) docMeta.operatorContentSha = sha256Text(updates.content);
@@ -188,9 +201,10 @@ async function deleteDocumentLeased(id) {
   meta.deletedDocuments = recordTombstone(meta.deletedDocuments, docMeta.filename, { keyField: 'filename' });
   await saveMeta(meta);
 
-  if (existsSync(filePath)) {
-    await unlink(filePath);
-  }
+  await unlink(filePath).catch((err) => {
+    if (err.code !== 'ENOENT') throw err;
+  });
+  docContentCache.delete(filePath);
 
   console.log('🧬 Deleted soul document');
   return true;

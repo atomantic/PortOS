@@ -1,14 +1,12 @@
-import { readFile } from 'fs/promises';
-import { existsSync } from 'fs';
 import { join } from 'path';
 import { getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { trimContextToBudget } from '../../lib/contextBudget.js';
+import { documentFilenameSchema } from '../../lib/digitalTwinSchemas.js';
 import { DIGITAL_TWIN_DIR, callProviderAI, } from './digital-twin-helpers.js';
 import { loadMeta, mutateMeta, digitalTwinEvents } from './digital-twin-meta.js';
-import { getDocuments } from './digital-twin-documents.js';
-import { getDigitalTwinForPrompt } from './digital-twin-context.js';
+import { getDigitalTwinForPrompt, readTwinDoc } from './digital-twin-context.js';
 import {
   ENRICHMENT_CATEGORIES,
   MAX_TWIN_CONTENT_CHARS,
@@ -69,24 +67,27 @@ const REQUIRED_SECTIONS = [
   }
 ];
 
-export async function validateCompleteness() {
-  const documents = await getDocuments();
-  const enabledDocs = documents.filter(d => d.enabled && d.category !== 'behavioral');
+const CONTRADICTION_MAX_CHARS = 15000;
 
-  // Load content for all enabled documents in parallel. A missing file just
-  // resolves to null (dropping the synchronous existsSync pre-check that
-  // serialized the loop and hit the filesystem twice per doc); a real I/O error
-  // (EACCES/EIO) still throws — the same loud-failure behavior the existsSync +
-  // unguarded readFile had, so an unreadable enabled doc isn't silently reported
-  // as "missing sections" instead of surfacing the error.
+const enabledNonBehavioralDocs = (meta) => (Array.isArray(meta.documents) ? meta.documents : [])
+  .filter(d => d && documentFilenameSchema.safeParse(d.filename).success && d.enabled && d.category !== 'behavioral');
+
+export async function validateCompleteness() {
+  const meta = await loadMeta();
+  const candidateDocs = enabledNonBehavioralDocs(meta);
+
+  // Load content for all enabled documents in parallel via readTwinDoc (cached
+  // by mtimeMs). Missing files resolve to null without a blocking existsSync
+  // pre-check; real I/O errors (EACCES/EIO) still throw so unreadable docs
+  // surface loudly.
   const loaded = await Promise.all(
-    enabledDocs.map(async (doc) => {
-      const content = await readFile(join(DIGITAL_TWIN_DIR, doc.filename), 'utf-8')
-        .catch((err) => { if (err.code === 'ENOENT') return null; throw err; });
-      return content === null ? null : { doc, content: content.toLowerCase() };
+    candidateDocs.map(async (doc) => {
+      const entry = await readTwinDoc(join(DIGITAL_TWIN_DIR, doc.filename));
+      return entry === null ? null : { doc, content: entry.content.toLowerCase() };
     })
   );
   const contents = loaded.filter(Boolean);
+  const enabledDocs = contents.map(c => c.doc);
 
   const allContent = contents.map(c => c.content).join('\n');
   const found = [];
@@ -126,26 +127,32 @@ export async function validateCompleteness() {
 }
 
 export async function detectContradictions(providerId, model) {
-  const documents = await getDocuments();
-  const enabledDocs = documents.filter(d => d.enabled && d.category !== 'behavioral');
+  const meta = await loadMeta();
+  const enabledDocs = enabledNonBehavioralDocs(meta);
 
   if (enabledDocs.length < 2) {
     return { issues: [], message: 'Need at least 2 documents to detect contradictions' };
   }
 
-  // Load all document contents
+  // Load document contents through readTwinDoc and stop reading as soon as the
+  // 15,000-char prompt budget is reached.
   let combinedContent = '';
+  let loadedCount = 0;
   for (const doc of enabledDocs) {
-    const filePath = join(DIGITAL_TWIN_DIR, doc.filename);
-    if (existsSync(filePath)) {
-      const content = await readFile(filePath, 'utf-8');
-      combinedContent += `\n\n## Document: ${doc.filename}\n\n${content}`;
-    }
+    if (combinedContent.length >= CONTRADICTION_MAX_CHARS) break;
+    const entry = await readTwinDoc(join(DIGITAL_TWIN_DIR, doc.filename));
+    if (!entry) continue;
+    loadedCount++;
+    combinedContent += `\n\n## Document: ${doc.filename}\n\n${entry.content}`;
+  }
+
+  if (loadedCount < 2 && combinedContent.length < CONTRADICTION_MAX_CHARS) {
+    return { issues: [], message: 'Need at least 2 documents to detect contradictions' };
   }
 
   // Build the prompt
   const prompt = await buildPrompt('soul-contradiction-detector', {
-    soulContent: combinedContent.substring(0, 15000) // Limit to avoid token limits
+    soulContent: combinedContent.substring(0, CONTRADICTION_MAX_CHARS) // Limit to avoid token limits
   }).catch(() => null);
 
   if (!prompt) {
@@ -315,10 +322,8 @@ function parseWritingAnalysis(response, promptToStrip = '') {
  */
 export async function getAllTwinContent(options = {}) {
   const maxChars = options?.maxChars;
-  const meta = await loadMeta();
-  const enabledDocs = meta.documents
-    .filter(d => d.enabled && d.category !== 'behavioral')
-    .filter(d => existsSync(join(DIGITAL_TWIN_DIR, d.filename)))
+  const meta = options?.meta ?? await loadMeta();
+  const enabledDocs = enabledNonBehavioralDocs(meta)
     .sort((a, b) => {
       const weightA = a.weight || 5;
       const weightB = b.weight || 5;
@@ -328,13 +333,13 @@ export async function getAllTwinContent(options = {}) {
 
   const hasBudget = typeof maxChars === 'number' && Number.isFinite(maxChars);
   if (!hasBudget) {
-    const contents = await Promise.all(
-      enabledDocs.map(async doc => {
-        const content = await readFile(join(DIGITAL_TWIN_DIR, doc.filename), 'utf-8');
-        return `## ${doc.title} (${doc.filename})\n\n${content}`;
-      })
+    const entries = await Promise.all(
+      enabledDocs.map(doc => readTwinDoc(join(DIGITAL_TWIN_DIR, doc.filename)))
     );
-    return contents.join(TWIN_CONTENT_SEPARATOR);
+    return entries
+      .map((entry, i) => entry ? `## ${enabledDocs[i].title} (${enabledDocs[i].filename})\n\n${entry.content}` : null)
+      .filter(Boolean)
+      .join(TWIN_CONTENT_SEPARATOR);
   }
 
   const cap = Math.max(0, Math.floor(maxChars));
@@ -343,8 +348,9 @@ export async function getAllTwinContent(options = {}) {
   const chunks = [];
   let totalLen = 0;
   for (const doc of enabledDocs) {
-    const content = await readFile(join(DIGITAL_TWIN_DIR, doc.filename), 'utf-8');
-    const block = `## ${doc.title} (${doc.filename})\n\n${content}`;
+    const entry = await readTwinDoc(join(DIGITAL_TWIN_DIR, doc.filename));
+    if (!entry) continue;
+    const block = `## ${doc.title} (${doc.filename})\n\n${entry.content}`;
     const sepLen = chunks.length > 0 ? TWIN_CONTENT_SEPARATOR.length : 0;
     chunks.push(block);
     totalLen += sepLen + block.length;
@@ -500,10 +506,10 @@ export async function calculateConfidence(providerId, model) {
 
   // If no provider specified, do local heuristic calculation on full unbounded content
   if (!providerId || !model) {
-    return calculateLocalConfidence(await getAllTwinContent(), currentTraits);
+    return calculateLocalConfidence(await getAllTwinContent({ meta }), currentTraits, meta.documents);
   }
 
-  const twinContent = await getAllTwinContent({ maxChars: MAX_TWIN_CONTENT_CHARS });
+  const twinContent = await getAllTwinContent({ maxChars: MAX_TWIN_CONTENT_CHARS, meta });
   const prompt = await buildPrompt('twin-confidence-analyzer', {
     twinContent,
     currentTraits: JSON.stringify(currentTraits, null, 2)
@@ -511,12 +517,12 @@ export async function calculateConfidence(providerId, model) {
 
   if (!prompt) {
     // Fall back to local calculation on full unbounded content
-    return calculateLocalConfidence(await getAllTwinContent(), currentTraits);
+    return calculateLocalConfidence(await getAllTwinContent({ meta }), currentTraits, meta.documents);
   }
 
   const provider = await getProviderById(providerId);
   if (!provider || !provider.enabled) {
-    return calculateLocalConfidence(await getAllTwinContent(), currentTraits);
+    return calculateLocalConfidence(await getAllTwinContent({ meta }), currentTraits, meta.documents);
   }
 
   const result = await callProviderAI(provider, model, prompt);
@@ -537,7 +543,7 @@ export async function calculateConfidence(providerId, model) {
   }
 
   // Fall back to local calculation on full unbounded content
-  return calculateLocalConfidence(await getAllTwinContent(), currentTraits);
+  return calculateLocalConfidence(await getAllTwinContent({ meta }), currentTraits, meta.documents);
 }
 
 function parseConfidenceResponse(response, promptToStrip = '') {
@@ -556,10 +562,10 @@ function parseConfidenceResponse(response, promptToStrip = '') {
 /**
  * Calculate confidence locally without LLM (simpler heuristic-based)
  */
-async function calculateLocalConfidence(twinContent, traits) {
+async function calculateLocalConfidence(twinContent, traits, metaDocuments) {
   const contentLower = twinContent.toLowerCase();
-  const documents = await getDocuments();
-  const enabledDocs = documents.filter(d => d.enabled && d.category !== 'behavioral');
+  const documents = Array.isArray(metaDocuments) ? metaDocuments : [];
+  const enabledDocs = documents.filter(d => d && d.enabled && d.category !== 'behavioral');
 
   // Evidence counts based on keyword presence and document existence
   const dimensions = {

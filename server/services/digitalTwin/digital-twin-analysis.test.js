@@ -26,16 +26,18 @@ vi.mock('./digital-twin-helpers.js', async () => {
 });
 
 const { saveMeta, cache } = await import('./digital-twin-meta.js');
+const cacheModule = await import('./digital-twin-cache.js');
 const {
   getAllTwinContent,
   analyzeTraits,
   calculateConfidence,
   analyzeWritingSamples,
+  detectContradictions,
+  validateCompleteness,
 } = await import('./digital-twin-analysis.js');
 
 function resetCache() {
-  cache.meta.data = null;
-  cache.meta.timestamp = 0;
+  cacheModule.invalidateDigitalTwinCaches();
 }
 
 async function seedDocs(docs) {
@@ -97,6 +99,59 @@ describe('getAllTwinContent', () => {
     expect(bounded).toContain('[context trimmed to fit the model window]');
 
     expect(await getAllTwinContent({ maxChars: 0 })).toBe('');
+  });
+
+  it('skips documents listed in meta.json that are missing on disk (ENOENT)', async () => {
+    await seedDocs([
+      { filename: 'PRESENT.md', title: 'Present', weight: 5, priority: 0, content: 'Present body' },
+    ]);
+    const meta = JSON.parse(JSON.stringify(cache.meta.data || await (await import('./digital-twin-meta.js')).loadMeta()));
+    meta.documents.push({ id: 'missing-doc', filename: 'MISSING.md', title: 'Missing', category: 'core', enabled: true, weight: 8, priority: 0 });
+    await saveMeta(meta);
+    resetCache();
+
+    const content = await getAllTwinContent();
+    expect(content).toContain('Present body');
+    expect(content).not.toContain('Missing');
+  });
+});
+
+describe('detectContradictions and validateCompleteness (#21401)', () => {
+  it('stops reading documents once combined content reaches 15,000 chars', async () => {
+    await seedDocs([
+      { filename: 'FIRST.md', title: 'First', weight: 10, priority: 0, content: 'First doc line.\n'.repeat(600) },
+      { filename: 'SECOND.md', title: 'Second', weight: 9, priority: 1, content: 'Second doc line.\n'.repeat(600) },
+      { filename: 'THIRD.md', title: 'Third', weight: 8, priority: 2, content: 'THIRD_DOC_MARKER should not be read' },
+    ]);
+    mocks.callProviderAI.mockResolvedValue({
+      text: JSON.stringify({ issues: [], summary: 'No contradictions' }),
+    });
+
+    const result = await detectContradictions('example-provider', 'example-model');
+    expect(result.issues).toEqual([]);
+
+    const [, promptVars] = mocks.buildPrompt.mock.calls.find(([stage]) => stage === 'soul-contradiction-detector');
+    expect(promptVars.soulContent.length).toBeLessThanOrEqual(15000);
+    expect(promptVars.soulContent).toContain('FIRST.md');
+    expect(promptVars.soulContent).not.toContain('THIRD_DOC_MARKER');
+    expect(cacheModule.docContentCache.has(join(twinDir, 'FIRST.md'))).toBe(true);
+    expect(cacheModule.docContentCache.has(join(twinDir, 'SECOND.md'))).toBe(true);
+    expect(cacheModule.docContentCache.has(join(twinDir, 'THIRD.md'))).toBe(false);
+  });
+
+  it('skips missing files in validateCompleteness and uses cached reads', async () => {
+    await seedDocs([
+      { filename: 'SOUL.md', title: 'Identity Basics', weight: 10, priority: 0, content: 'My name is Example and my role is builder.' },
+    ]);
+    const { loadMeta } = await import('./digital-twin-meta.js');
+    const meta = structuredClone(await loadMeta());
+    meta.documents.push({ id: 'missing-doc', filename: 'VALUES.md', title: 'Core Values', category: 'core', enabled: true, weight: 5, priority: 1 });
+    await saveMeta(meta);
+    resetCache();
+
+    const completeness = await validateCompleteness();
+    expect(completeness.found).toBe(1);
+    expect(cacheModule.docContentCache.has(join(twinDir, 'SOUL.md'))).toBe(true);
   });
 });
 
