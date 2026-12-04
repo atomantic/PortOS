@@ -48,7 +48,7 @@ import {
   isJiraStartedStatus, isJiraShippedStatus,
   classifyIssue, classifyIssues, reconcile, gatherIssueState,
   zombieSignature, formatZombiesForPrompt,
-  releaseAbandonedClaims, daysSince, FOREIGN_CLAIM_STALE_DAYS,
+  releaseAbandonedClaims, releaseClosedClaims, daysSince, FOREIGN_CLAIM_STALE_DAYS,
 } from './issueReconcile.js';
 import { execGit } from '../lib/execGit.js';
 import { execGh } from './github/github.js';
@@ -258,8 +258,9 @@ describe('classifyIssues', () => {
  * simulates a gh that could not answer, which must never read as "every
  * assignee is somebody else".
  */
-function mockGh({ issues = [], merged = [], open = [], owner = 'atomantic', lookup = () => [] }) {
+function mockGh({ issues = [], closed = [], merged = [], open = [], owner = 'atomantic', lookup = () => [] }) {
   execGh.mockImplementation(async (argv) => {
+    if (argv[0] === 'issue' && argv[1] === 'list' && argv.includes('closed')) return JSON.stringify(closed);
     if (argv[0] === 'issue' && argv[1] === 'list') return JSON.stringify(issues.map(issue => ({ author: { login: 'trusted-author' }, ...issue })));
     if (argv[0] === 'pr' && argv.includes('--search')) return JSON.stringify(lookup(argv));
     if (argv[1] === 'graphql') return mergedPage(argv, merged);
@@ -420,7 +421,8 @@ describe('reconcile', () => {
     expect(result).not.toBeNull();
     const periodicReads = execGh.mock.calls
       .filter(([argv]) => argv[0] === 'issue' || argv[0] === 'pr' || argv[1] === 'graphql');
-    expect(periodicReads).toHaveLength(3);
+    // open issues, merged PRs, open PRs, and the closed in-progress issue read.
+    expect(periodicReads).toHaveLength(4);
     for (const [, , options] of periodicReads) {
       expect(options).toEqual({ backoffKey: 'github.com/atomantic/PortOS' });
     }
@@ -527,8 +529,9 @@ function useGitlabOrigin() {
  * The merged/open split keys off the `--merged` presence flag; open is glab's
  * default. See server/lint-glab-list-flags.grit for why there is no `--state` pair.
  */
-function mockGlab({ issues = [], merged = [], open = [], lookup = () => [] }) {
+function mockGlab({ issues = [], closed = [], merged = [], open = [], lookup = () => [], closedReason = 'ok' }) {
   execGlabJson.mockImplementation(async (argv) => {
+    if (argv[0] === 'issue' && argv[1] === 'list' && argv.includes('--closed')) return { rows: closedReason === 'ok' ? closed : null, reason: closedReason };
     if (argv[0] === 'issue' && argv[1] === 'list') return { rows: issues, reason: 'ok' };
     if (argv.includes('--source-branch') || argv.includes('--search')) {
       const rows = lookup(argv);
@@ -538,6 +541,80 @@ function mockGlab({ issues = [], merged = [], open = [], lookup = () => [] }) {
     return { rows: [], reason: 'ok' };
   });
 }
+
+describe('closed in-progress claims', () => {
+  const closedClaim = { number: 3001, title: 'Shipped and closed', labels: [{ name: 'in-progress' }], assignees: [{ login: 'atomantic' }], url: 'c' };
+  const editCalls = () => execGh.mock.calls.map(([argv]) => argv).filter((argv) => argv[0] === 'issue' && argv[1] === 'edit');
+  const commentCalls = () => execGh.mock.calls.map(([argv]) => argv).filter((argv) => argv[0] === 'issue' && argv[1] === 'comment');
+
+  it('lists closed in-progress issues with a bounded --limit and reports them on reconcile', async () => {
+    mockGh({ closed: [closedClaim] });
+    const result = await reconcile('/repo');
+    const closedList = execGh.mock.calls.map(([argv]) => argv).find((argv) => argv.includes('closed'));
+    expect(closedList).toEqual(expect.arrayContaining(['--label', 'in-progress', '--limit']));
+    expect(result.closed.map((c) => c.number)).toEqual([3001]);
+  });
+
+  it('removes only the in-progress label from a closed GitHub issue: no assignee change, no comment', async () => {
+    mockGh({ closed: [closedClaim] });
+    const result = await reconcile('/repo');
+    const released = await releaseClosedClaims(result.closed, { forge: 'github', repoSpec: 'github.com/atomantic/PortOS', fullName: 'atomantic/PortOS' });
+    expect(released).toBe(1);
+    expect(editCalls()).toEqual([['issue', 'edit', '3001', '--repo', 'github.com/atomantic/PortOS', '--remove-label', 'in-progress']]);
+    expect(editCalls().flat()).not.toContain('--remove-assignee');
+    expect(commentCalls()).toHaveLength(0);
+  });
+
+  it('counts a closed issue as released only when the edit succeeds', async () => {
+    mockGh({ closed: [closedClaim] });
+    const result = await reconcile('/repo');
+    execGh.mockRejectedValueOnce(new Error('gh: rate limited'));
+    const released = await releaseClosedClaims(result.closed, { forge: 'github', repoSpec: 'h/o/r', fullName: 'o/r' });
+    expect(released).toBe(0);
+  });
+
+  it('removes only the in-progress label from a closed GitLab issue: no note', async () => {
+    useGitlabOrigin();
+    mockGlab({ closed: [{ iid: 77, title: 'closed GL', labels: ['in-progress'], assignees: [{ username: 'adam' }], web_url: 'u' }] });
+    const result = await reconcile('/repo');
+    expect(result.closed.map((c) => c.number)).toEqual([77]);
+    const released = await releaseClosedClaims(result.closed, { forge: 'gitlab', fullName: 'g/p', repoPath: '/repo' });
+    expect(released).toBe(1);
+    expect(execGlab.mock.calls.map(([argv]) => argv)).toEqual([['issue', 'update', '77', '--unlabel', 'in-progress']]);
+  });
+
+  it('a failed closed read is a skip, not an empty list: nothing is released and open scans still run', async () => {
+    mockGh({
+      issues: [{ number: 2220, title: 'CDO covers', labels: [{ name: 'in-progress' }], assignees: [{ login: 'atomantic' }], url: 'u' }],
+      merged: [{ number: 2234, headRefName: 'feat/covers', body: 'Refs #2220', url: 'p' }],
+      open: [],
+    });
+    const base = execGh.getMockImplementation();
+    execGh.mockImplementation(async (argv) => (argv[0] === 'issue' && argv.includes('closed') ? null : base(argv)));
+    const result = await reconcile('/repo');
+    expect(result.closed).toBeNull();
+    expect(result.zombies.map((z) => z.number)).toEqual([2220]);
+    const released = await releaseClosedClaims(result.closed, { forge: 'github', repoSpec: 'h/o/r', fullName: 'o/r' });
+    expect(released).toBe(0);
+    expect(editCalls()).toHaveLength(0);
+  });
+
+  it('a failed GitLab closed read is also a skip', async () => {
+    useGitlabOrigin();
+    mockGlab({ closedReason: 'cli-failed' });
+    const result = await reconcile('/repo');
+    expect(result.closed).toBeNull();
+    expect(await releaseClosedClaims(result.closed, { forge: 'gitlab', fullName: 'g/p', repoPath: '/repo' })).toBe(0);
+    expect(execGlab).not.toHaveBeenCalled();
+  });
+
+  it('never classifies a closed issue into the open zombie, abandoned or reserved sets', async () => {
+    mockGh({ closed: [closedClaim], issues: [] });
+    const result = await reconcile('/repo');
+    const open = [...result.zombies, ...result.abandoned, ...result.reserved, ...result.stalled, ...result.live].map((c) => c.number);
+    expect(open).not.toContain(3001);
+  });
+});
 
 describe('reconcile (GitLab forge)', () => {
   beforeEach(useGitlabOrigin);
