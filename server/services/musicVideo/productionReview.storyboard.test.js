@@ -380,3 +380,24 @@ it('only surfaces bad-take advice for marks on media the shot uses', () => {
   expect(productionReadiness({ ...project, scenes: [still, { ...footage, endFrameOff: false }] }).selectedTakeMarkedBad).toBe(true);
   expect(productionReadiness({ ...project, assetMarks: { ...project.assetMarks, 'video:video': 'bad' } }).selectedTakeMarkedBad).toBe(true);
 });
+
+describe('shot-duplicate-scene readiness (#21543)', () => {
+  const codes = (p) => productionReadiness(p).storyboard.problemItems.map((i) => i.code);
+  const row = (sceneId) => ({ sceneId, lyricCueIds: [], action: 'a', staging: 's', camera: 'c', transition: 't' });
+
+  it('does not flag a project with no saved draft or a draft without storyboard rows', () => {
+    const p = project();
+    const noDraft = { ...p, productionReview: { ...p.productionReview, draft: undefined } };
+    const noRows = { ...p, productionReview: { ...p.productionReview, draft: { ...p.productionReview.draft, storyboard: undefined } } };
+    expect(codes(noDraft)).not.toContain('shot-duplicate-scene');
+    expect(codes(noRows)).not.toContain('shot-duplicate-scene');
+  });
+
+  it('does not flag draft rows that bind distinct scenes', () => {
+    expect(codes(project({ draftShots: [row('s1'), row('s2')] }))).not.toContain('shot-duplicate-scene');
+  });
+
+  it('flags two draft rows bound to one scene', () => {
+    expect(codes(project({ draftShots: [row('s1'), row('s1')] }))).toContain('shot-duplicate-scene');
+  });
+});
