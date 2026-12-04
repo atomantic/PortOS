@@ -66,6 +66,9 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'GET /api/api-docs/tools.min.json',
     // server/routes/apps/launchVideos.js includes the render URL in its launch-video agent prompt.
     'POST /api/html-composition/render',
+    // server/services/autonomousJobs/automationOptimizerJob.js: the optimizer agent reads its inventory and submits its plan.
+    'GET /api/cos/automation-optimizer/inventory',
+    'POST /api/cos/automation-optimizer/plan',
     // server/lib/apiOperationContracts.js: a public OpenAPI operation exposed to agents through the API tool resource.
     '/api/apps/:id/logs',
     '/api/browser/health',

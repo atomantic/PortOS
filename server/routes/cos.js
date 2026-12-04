@@ -13,6 +13,7 @@ import jobRoutes from './cosJobRoutes.js';
 import templateRoutes from './cosTemplateRoutes.js';
 import insightRoutes from './cosInsightRoutes.js';
 import workflowRoutes from './cosWorkflowRoutes.js';
+import automationOptimizerRoutes from './cosAutomationOptimizerRoutes.js';
 import mindRoutes from './cosMindRoutes.js';
 import toolRoutes from './cosToolRoutes.js';
 
@@ -28,6 +29,7 @@ router.use(jobRoutes);
 router.use(templateRoutes);
 router.use(insightRoutes);
 router.use(workflowRoutes);
+router.use(automationOptimizerRoutes);
 router.use(mindRoutes);
 router.use(toolRoutes);
 

@@ -1,0 +1,48 @@
+import { describe, it, expect } from 'vitest';
+import { cronFitsRunWindow, normalizeOptimizerSettings, validatePlanChange } from './automationOptimizerPolicy.js';
+
+const settings = (patch = {}) => normalizeOptimizerSettings(patch);
+
+describe('cronFitsRunWindow', () => {
+  it('accepts launches inside a daytime window and names the hours outside it', () => {
+    const day = settings({ runWindow: { startHour: 8, endHour: 22 } });
+    expect(cronFitsRunWindow('0 9-21 * * *', day).ok).toBe(true);
+    expect(cronFitsRunWindow('0 * * * *', day)).toEqual({ ok: false, reason: expect.stringContaining('0, 1, 2, 3, 4, 5, 6, 7, 22, 23') });
+  });
+
+  it('wraps an overnight window past midnight', () => {
+    const night = settings({ runWindow: { startHour: 22, endHour: 6 } });
+    expect(cronFitsRunWindow('0 23,0,5 * * *', night).ok).toBe(true);
+    expect(cronFitsRunWindow('0 6 * * *', night).ok).toBe(false);
+  });
+
+  it('holds weekday-only owners to Monday-Friday', () => {
+    const weekdays = settings({ weekdaysOnly: true });
+    expect(cronFitsRunWindow('0 9 * * 1-5', weekdays).ok).toBe(true);
+    expect(cronFitsRunWindow('0 9 * * *', weekdays).ok).toBe(false);
+  });
+
+  it('treats a degenerate window as any hour', () => {
+    expect(settings({ runWindow: { startHour: 0, endHour: 24 } }).runWindow).toBeNull();
+  });
+});
+
+describe('validatePlanChange', () => {
+  const scope = new Map([['app', { included: true, reason: 'included' }]]);
+  const taskTypes = new Set(['pr-reviewer']);
+  const context = (patch = {}) => ({ scope, taskTypes, settings: settings({ runWindow: { startHour: 8, endHour: 18 } }), ...patch });
+
+  it('lets a disabled automation keep any cadence', () => {
+    expect(validatePlanChange({ appId: 'app', taskType: 'pr-reviewer', enabled: false, interval: '0 2 * * *' }, context()).ok).toBe(true);
+  });
+
+  it('holds an enable without a cadence to the cadence it inherits', () => {
+    const verdict = validatePlanChange({ appId: 'app', taskType: 'pr-reviewer', enabled: true }, context({ effectiveInterval: () => '0 3 * * *' }));
+    expect(verdict).toMatchObject({ ok: false, reason: expect.stringContaining('set an interval') });
+  });
+
+  it('refuses invalid cron and empty changes', () => {
+    expect(validatePlanChange({ appId: 'app', taskType: 'pr-reviewer', interval: '61 * * * *' }, context()).reason).toMatch(/invalid cron/);
+    expect(validatePlanChange({ appId: 'app', taskType: 'pr-reviewer' }, context()).reason).toMatch(/neither/);
+  });
+});

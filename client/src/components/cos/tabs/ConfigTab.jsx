@@ -3,6 +3,7 @@ import { Link } from '../../../lib/router/index.js';
 import {
   Activity,
   Brain,
+  CalendarClock,
   Database,
   ExternalLink,
   Gauge,
@@ -14,6 +15,7 @@ import toast from '../../ui/Toast';
 import { updateCosConfig, getCosBudgetUsage } from '../../../services/apiAgents.js';
 import ConfigRow from './ConfigRow';
 import MemoryEmbeddingRecommendation from '../MemoryEmbeddingRecommendation';
+import AutomationOptimizerSettings from '../AutomationOptimizerSettings';
 import {
   AVATAR_STYLE_LABELS,
   AUTONOMY_DOMAINS,
@@ -484,6 +486,17 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
             ))}
           </div>
         </div>
+      </section>
+
+      <section className="space-y-3" aria-labelledby="optimizer-heading">
+        <div id="optimizer-heading">
+          <SectionHeading
+            icon={CalendarClock}
+            title="Automation optimizer"
+            description="A System task that reviews your managed apps, decides which automations each needs and how often, and reschedules them inside your hours with less agent overlap."
+          />
+        </div>
+        <AutomationOptimizerSettings />
       </section>
 
       <section className="space-y-3" aria-labelledby="capacity-heading">

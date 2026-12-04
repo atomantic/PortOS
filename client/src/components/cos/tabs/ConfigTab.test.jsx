@@ -30,6 +30,8 @@ vi.mock('../../../services/apiAgents.js', () => ({
   getPersistentMind: api.getPersistentMind,
 }));
 vi.mock('../../../services/apiLocalLlm', () => localLlm);
+// Covered by AutomationOptimizerSettings.test.jsx; it owns its own fetch.
+vi.mock('../AutomationOptimizerSettings', () => ({ default: () => null }));
 vi.mock('../../ui/Toast', () => ({ default: toast }));
 const ConfigTab = (await import('./ConfigTab')).default;
 

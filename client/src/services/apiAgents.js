@@ -472,6 +472,17 @@ export const clearCosJobNotepad = (id, options = {}) => request(notepadPath(id),
 // Workflow visualizer — canonical scheduled-task ordering across tasks + jobs
 export const getCosWorkflow = (hours = 168, options) => request(`/cos/workflow?hours=${hours}`, options);
 
+// Automation optimizer: owner settings, the agent's inventory and the reviewable change log.
+export const getAutomationOptimizer = (options = {}) => request('/cos/automation-optimizer', options);
+export const updateAutomationOptimizerSettings = (patch, options = {}) => request('/cos/automation-optimizer/settings', {
+  method: 'PUT',
+  body: JSON.stringify(patch),
+  ...options
+});
+export const applyAutomationOptimizerRun = (runId, options = {}) => request(`/cos/automation-optimizer/runs/${runId}/apply`, { method: 'POST', ...options });
+export const revertAutomationOptimizerRun = (runId, options = {}) => request(`/cos/automation-optimizer/runs/${runId}/revert`, { method: 'POST', ...options });
+export const dismissAutomationOptimizerRun = (runId, options = {}) => request(`/cos/automation-optimizer/runs/${runId}/dismiss`, { method: 'POST', ...options });
+
 // Feature Agents
 export const getFeatureAgents = (options) => request('/feature-agents', options);
 export const getFeatureAgent = (id, options) => request(`/feature-agents/${id}`, options);
