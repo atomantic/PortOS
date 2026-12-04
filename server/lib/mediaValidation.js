@@ -6,7 +6,7 @@
  * snapshot config/query, media-collection bulk add/remove and media sketch saves.
  */
 import { z } from './schema/index.js';
-import { isSplashContextWindow } from './splashRuntime.js';
+import { isSplashContextWindow, splashModelById } from './splashRuntime.js';
 import { PORTS } from './ports.js';
 import { LOCAL_TUI_AGENT_BENCHMARK_TARGETS } from './localAgentBenchmarkTargets.js';
 import { ASSESSABLE_RUNTIMES } from './localProviderRuntime.js';
@@ -232,6 +232,10 @@ export const managedInklingCancelSchema = z.strictObject({ operationId: z.uuid()
 
 export const splashContextSchema = z.strictObject({
   contextWindow: z.number().refine(isSplashContextWindow, 'Choose a supported Splash context window'),
+});
+
+export const splashModelSchema = z.strictObject({
+  model: z.string().refine((id) => splashModelById(id) !== null, 'Choose a supported Splash model'),
 });
 
 export const localLlmMtplxStartSchema = z.object({

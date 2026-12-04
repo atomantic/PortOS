@@ -56,7 +56,7 @@ function candidatesFrom(providers) {
     const catalog = (provider.models ?? []).map((entry) => bareLocalModelId(modelId(entry), runtime)).filter(validModel);
     const defaultModel = bareLocalModelId(provider.defaultModel, runtime);
     const configuredCatalog = provider.modelCatalog ?? provider.models;
-    const model = (id.endsWith('-coder') ? null : catalog.includes(defaultModel) && defaultModel)
+    const model = (preset.pinModel ? null : catalog.includes(defaultModel) && defaultModel)
       || [preset.modelId, ...preset.aliases].find((value) => catalog.includes(value))
       || (!configuredCatalog?.length && validModel(preset.modelId) ? preset.modelId : null);
     if (!model) continue;

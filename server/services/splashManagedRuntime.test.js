@@ -7,7 +7,7 @@ import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js'
 import { SPLASH_MODEL, SPLASH_ORIGIN } from '../lib/splashRuntime.js';
 import { runStreamingCommand } from '../lib/streamingSpawn.js';
 import {
-  installPinnedSplash, probeSplashEndpoint, readInstalledSplashVersion, splashRoot, SPLASH_VERSION, supportsManagedSplash,
+  installPinnedSplash, probeSplashEndpoint, readPreparedSplashModels, splashLaunchArgs, readInstalledSplashVersion, splashRoot, SPLASH_VERSION, supportsManagedSplash,
 } from './splashManagedRuntime.js';
 
 let dataRoot;
@@ -97,7 +97,7 @@ describe('Splash installation', () => {
     await seedPreviousRelease();
     // Model the official digest for the fixture archive so the real download
     // helper can pass verification without fetching the vendor's release.
-    vi.spyOn(fileCore, 'sha256File').mockResolvedValue('40a1e6d585ed8f51b2f2e17c331e7d9533a1b666e1e6e418ddd623bdd3a29e2b');
+    vi.spyOn(fileCore, 'sha256File').mockResolvedValue('c46573ebf623a2a7e54c9a1a8b676783bdca6a9ff013a47cf26743f75ef93765');
     runStreamingCommand
       .mockImplementationOnce(async (_command, _args, _onLine, { cwd }) => {
         await writeRelease(join(cwd, asset));
@@ -130,6 +130,27 @@ describe('Splash installation', () => {
       'Downloading Inkling 2 Mini model: 100%',
       'Downloading Inkling 2 Mini drafter: 10%',
     ]);
+  });
+});
+
+describe('Splash model table', () => {
+  it('launches only reviewed models at their pinned revisions and refuses anything unlisted', () => {
+    const args = splashLaunchArgs(SPLASH_VERSION, 'qwen4-35b-a3b', 65536, 8001);
+    expect(args).toEqual(expect.arrayContaining([
+      '--model', 'unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M', '--revision', '85a51187d937d87d799be9a10fa30732ee31432c',
+      '--served-model-name', 'qwen4-35b-a3b', '--offline',
+    ]));
+    expect(() => splashLaunchArgs(SPLASH_VERSION, 'example/unlisted', 65536, 8001)).toThrow('Choose a supported Splash model');
+  });
+
+  it('pins the reviewed 1.7.6 release', () => {
+    expect(SPLASH_VERSION).toBe('1.7.6');
+  });
+
+  it('refuses an unlisted model before downloading anything', async () => {
+    await expect(installPinnedSplash({ previousVersion: null, modelId: 'example/unlisted', emit: vi.fn() }))
+      .rejects.toMatchObject({ code: 'SPLASH_INVALID_MODEL' });
+    await expect(readPreparedSplashModels('not a version')).resolves.toEqual([]);
   });
 });
 

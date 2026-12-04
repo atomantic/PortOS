@@ -44,7 +44,7 @@ it('does not connect from an unsupported host', async () => {
 });
 
 it('distinguishes a managed warmup from a ready managed endpoint', async () => {
-  getSplashManagedState.mockResolvedValue({ installed: true, managed: true, requestedContextWindow: 1000000 });
+  getSplashManagedState.mockResolvedValue({ installed: true, managed: true, requestedContextWindow: 1000000, selectedModel: 'inkling2-mini' });
   const fetch = vi.fn().mockRejectedValueOnce(new Error('not bound'))
     .mockResolvedValueOnce(Response.json({ status: 'ready' }))
     .mockResolvedValueOnce(Response.json({ data: [

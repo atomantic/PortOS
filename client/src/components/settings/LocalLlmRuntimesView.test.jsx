@@ -21,6 +21,7 @@ vi.mock('../../services/apiLocalLlm.js', () => ({
   uninstallMtplx: vi.fn(),
   getManagedInklingRuntimeStatus: vi.fn(),
   saveSplashContextWindow: vi.fn(),
+  saveSplashModel: vi.fn(),
   controlManagedInklingRuntime: vi.fn(),
   getSlotstreamServerStatus: vi.fn().mockResolvedValue({ installed: false, running: false, supported: true, cachedModels: [], memoryPlan: { targetGb: 22, expectedPeakGb: 22, expectedWarmDecodeToks: 8, auto: true } }),
   startSlotstreamServer: vi.fn(),
@@ -78,6 +79,7 @@ import {
   getLocalLlmCatalog,
   getManagedInklingRuntimeStatus,
   saveSplashContextWindow,
+  saveSplashModel,
   controlManagedInklingRuntime,
   switchLocalLlmBackend,
   installLocalLlmBackend,
@@ -278,6 +280,35 @@ describe('runtime selection workflow', () => {
     expect(context).toBeDisabled();
     expect(context).toHaveValue('1000000');
     expect(controlManagedInklingRuntime).not.toHaveBeenCalled();
+  });
+
+  it('names download size and license for each Splash model, then prepares the chosen one before Start', async () => {
+    const base = {
+      supported: true, state: 'stopped', installed: true, requestedContextWindow: 65536,
+      selectedModel: 'inkling2-mini', preparedModels: ['inkling2-mini'], selectedModelPrepared: true,
+    };
+    getManagedInklingRuntimeStatus.mockResolvedValue(base);
+    const chosen = { selectedModel: 'qwen4-35b-a3b', preparedModels: ['inkling2-mini'], selectedModelPrepared: false };
+    saveSplashModel.mockResolvedValue(chosen);
+    controlManagedInklingRuntime.mockResolvedValue({ operation: { action: 'install', message: 'Preparing…' } });
+    await renderRuntimes('splash');
+
+    const picker = screen.getByRole('combobox', { name: 'Splash model' });
+    expect(within(picker).getByRole('option', { name: 'Inkling 2 Mini (default) · prepared' })).toBeInTheDocument();
+    expect(within(picker).getByRole('option', { name: 'Qwen4-35B-A3B' })).toBeInTheDocument();
+    expect(screen.getByText(/about 17 GB download with its DFlash drafter · Apache-2.0/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Prepare/ })).not.toBeInTheDocument();
+
+    getManagedInklingRuntimeStatus.mockResolvedValue({ ...base, ...chosen });
+    fireEvent.change(picker, { target: { value: 'qwen4-35b-a3b' } });
+    expect(saveSplashModel).toHaveBeenCalledWith('qwen4-35b-a3b');
+    expect(await screen.findByText(/about 36 GB download with its DFlash drafter · Apache-2.0/)).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Splash · Qwen4-35B-A3B' })).toBeVisible();
+    expect(screen.queryByTitle('Start the local Splash server')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Prepare Qwen4-35B-A3B' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Install Splash' })).getByRole('button', { name: 'Install and download' }));
+    await waitFor(() => expect(controlManagedInklingRuntime).toHaveBeenCalledWith('splash', 'install'));
   });
 
   it.each([['splash', 'Splash'], ['mkserve', 'mkserve']])('installs, updates and controls %s from the Runtimes page', async (id, label) => {

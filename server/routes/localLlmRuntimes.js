@@ -4,7 +4,7 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js'
 import { validateRequest } from '../lib/validateRequest.js'
 import {
   localLlmLlamaAutoStartSchema, localLlmLlamaServerStartSchema, localLlmMtplxStartSchema, localLlmSlotstreamStartSchema,
-  managedInklingActionSchema, managedInklingCancelSchema, mkserveInstallSchema, splashContextSchema, localLlmSpecModelDownloadSchema,
+  managedInklingActionSchema, managedInklingCancelSchema, mkserveInstallSchema, splashContextSchema, splashModelSchema, localLlmSpecModelDownloadSchema,
   localLlmMtplxSearchSchema, localLlmMtplxPullSchema, localLlmMtplxRemoveSchema, localLlmSlotstreamDownloadSchema, localLlmSlotstreamRemoveSchema,
 } from '../lib/mediaValidation.js'
 import {
@@ -20,7 +20,7 @@ import { setLlamaServerAutoStart } from '../services/llamaServerAutoStart.js'
 import { onDemandRuntimeAppNames } from '../lib/managedRuntimeApps.js'
 import { getMtplxServerStatus, startMtplxServer, stopMtplxServer, installMtplx, uninstallMtplx, waitForMtplxReady } from '../services/mtplxServerManager.js'
 import { getSplashRuntimeStatus } from '../services/splashRuntimeStatus.js'
-import { installSplashRuntime, saveSplashContextWindow, startSplashServer, stopSplashServer, uninstallSplashRuntime } from '../services/splashServerManager.js'
+import { installSplashRuntime, saveSplashContextWindow, saveSplashModel, startSplashServer, stopSplashServer, uninstallSplashRuntime } from '../services/splashServerManager.js'
 import { getMkserveRuntimeStatus, installMkserve, startMkserveServer, stopMkserveServer, uninstallMkserve } from '../services/mkserveRuntimeManager.js'
 import { getSlotstreamServerStatus, startSlotstreamServer, stopSlotstreamServer, installSlotstream, uninstallSlotstream, waitForSlotstreamReady } from '../services/slotstreamServerManager.js'
 import { cancelSlotstreamModelDownload, downloadSlotstreamModel, removeSlotstreamModel } from '../services/slotstreamModelManager.js'
@@ -279,6 +279,14 @@ router.put('/splash/context', asyncHandler(async (req, res) => {
     throw new ServerError('Splash already has an operation in progress.', { status: 409 })
   }
   res.json(await saveSplashContextWindow(contextWindow))
+}))
+
+router.put('/splash/model', asyncHandler(async (req, res) => {
+  const { model } = validateRequest(splashModelSchema, req.body ?? {})
+  if (bundleOperations.has('splash')) {
+    throw new ServerError('Splash already has an operation in progress.', { status: 409 })
+  }
+  res.json(await saveSplashModel(model))
 }))
 
 // GET /api/local-llm/llama-server/update-status — optional package-manager and

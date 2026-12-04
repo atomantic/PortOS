@@ -74,7 +74,7 @@ const validateProvider = (provider, target, backend) => {
   const commandMatches = target.command === 'claude'
     ? isClaudeCommand(provider.command)
     : isOpencodeCommand(provider.command);
-  const runtime = backend === 'claude-ollama' || backend === 'ollama-coder' ? 'ollama' : backend;
+  const runtime = target.runtime ?? backend;
   if (provider.type !== 'tui' || !commandMatches || localRuntimeNamespace(provider) !== runtime
     || localRuntimeForProvider(provider)?.kind !== runtime) {
     throw new ServerError(`Provider "${target.providerId}" must be a local ${target.label} provider`, { status: 503, code: 'LOCAL_AGENT_BENCHMARK_PROVIDER_INVALID' });
@@ -88,7 +88,7 @@ const validateProvider = (provider, target, backend) => {
  * takes: a 10-minute run on the same runtime would otherwise contend with them
  * and corrupt both sets of timings. Refuses with 409 instead of waiting.
  *
- * @param {{backend:'llama'|'mtplx'|'ollama'|'ollama-coder'|'claude-ollama'|'splash'|'mkserve', modelId:string, timeoutMs?:number}} options
+ * @param {{backend:'llama'|'mtplx'|'ollama'|'ollama-coder'|'claude-ollama'|'splash'|'splash-qwen4'|'mkserve', modelId:string, timeoutMs?:number}} options
  */
 export async function runOpenCodeAgentBenchmark({ backend, modelId, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   const target = targetFor(backend, modelId);

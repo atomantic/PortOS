@@ -5,7 +5,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import ContextWindowSelect from '../ui/ContextWindowSelect.jsx';
 import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
 import { formatContextTokens, formatCount } from '../../utils/formatters';
-import { SPLASH_CONTEXT, SPLASH_CONTEXT_WINDOWS } from '../../../../server/lib/splashRuntime.js';
+import { SPLASH_CONTEXT, SPLASH_CONTEXT_WINDOWS, SPLASH_MODEL, SPLASH_MODELS, splashModelById } from '../../../../server/lib/splashRuntime.js';
 import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.js';
 
 /**
@@ -522,13 +522,48 @@ function SplashContextPicker({ status, busy, onSave }) {
   );
 }
 
-export function ManagedInklingRuntimeCard({ descriptor, status, busy, actionInProgress, onAction, onRefresh, onSaveContext }) {
+function SplashModelPicker({ status, busy, onSave }) {
+  const selected = splashModelById(status.selectedModel) ?? splashModelById(SPLASH_MODEL);
+  const editable = ['stopped', 'missing'].includes(status.state) && !status.operation;
+  const prepared = status.preparedModels ?? [];
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor="splash-model" className="block text-sm font-medium text-gray-300">Splash model</label>
+      <select
+        id="splash-model"
+        value={selected.id}
+        disabled={busy || !editable}
+        onChange={(event) => onSave(event.target.value)}
+        aria-describedby="splash-model-help"
+        className="w-full max-w-md bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm text-white disabled:opacity-50"
+      >
+        {SPLASH_MODELS.map((model) => (
+          <option key={model.id} value={model.id}>
+            {model.label}{model.id === SPLASH_MODEL ? ' (default)' : ''}{prepared.includes(model.id) ? ' · prepared' : ''}
+          </option>
+        ))}
+      </select>
+      <p id="splash-model-help" className="text-xs text-gray-400">
+        {selected.label}: about {Math.round(selected.downloadBytes / 1e9)} GB download with its DFlash drafter · {selected.license}.
+        {selected.licenseNote ? ` ${selected.licenseNote}` : ''}
+        {' '}{editable
+          ? 'Preparing another model keeps the others cached, so you can benchmark them side by side.'
+          : 'Stop Splash before choosing another model.'}
+      </p>
+    </div>
+  );
+}
+
+export function ManagedInklingRuntimeCard({ descriptor, status, busy, actionInProgress, onAction, onRefresh, onSaveContext, onSaveModel }) {
   const { id, label, copy: { requirement, download, provider } } = descriptor;
   const operation = status?.operation;
   const cancellable = ['install', 'upgrade', 'repair'].includes(operation?.action);
+  const splashModel = id === 'splash' ? splashModelById(status?.selectedModel) ?? splashModelById(SPLASH_MODEL) : null;
+  const canPrepare = splashModel && status?.installed && status.selectedModelPrepared === false && !status.updateAvailable
+    && status.state === 'stopped' && !operation;
   return (
     <section className="@container bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-3">
-      <h3 className="text-sm font-medium text-white">{label} · Inkling 2 Mini</h3>
+      <h3 className="text-sm font-medium text-white">{label} · {splashModel?.label ?? 'Inkling 2 Mini'}</h3>
       <p className="text-xs text-gray-400">{requirement} {download}</p>
       <p className="text-xs text-gray-400">
         PortOS manages its own copy on this machine, binds it to loopback, and leaves the default backend unchanged.
@@ -537,7 +572,15 @@ export function ManagedInklingRuntimeCard({ descriptor, status, busy, actionInPr
       {id === 'splash' && status?.supported && status.requestedContextWindow != null && (
         <SplashContextPicker status={status} busy={busy} onSave={onSaveContext} />
       )}
+      {id === 'splash' && status?.supported && status.selectedModel != null && (
+        <SplashModelPicker status={status} busy={busy} onSave={onSaveModel} />
+      )}
       <ServerRow row={descriptor.toRow(status, (action) => () => onAction(id, action))} busy={busy} actionInProgress={actionInProgress}>
+        {canPrepare && (
+          <button type="button" onClick={() => onAction(id, 'install')} disabled={busy} className={accentBtn}>
+            <Download size={12} />Prepare {splashModel.label}
+          </button>
+        )}
         {cancellable && (
           <button type="button" onClick={() => onAction(id, 'cancel', operation.id)} disabled={busy || operation.cancelling} className={neutralBtn}>
             {operation.cancelling ? 'Cancelling…' : 'Cancel'}
