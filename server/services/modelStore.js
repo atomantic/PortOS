@@ -1,0 +1,100 @@
+/**
+ * Shared PostgreSQL JSON-row store for 3D model records (Three.js, Image-to-3D).
+ *
+ * Each row keeps the full record in `data` JSONB, with name/status/timestamps/deleted
+ * mirrored as columns for list queries and audit triggers. The two domain db modules
+ * build one store each and keep only what really differs (record defaults, recovery).
+ */
+
+import { query, withTransaction } from '../lib/db.js';
+import { ServerError } from '../lib/errorHandler.js';
+import { toPgJson } from '../lib/pgJson.js';
+import { modelLifecycleEvents } from './modelLifecycleEvents.js';
+
+// `table` is interpolated into SQL, so it must come from this fixed list.
+const ALLOWED_TABLES = new Set(['threejs_models', 'image_to_3d_models']);
+
+export const rowToModel = (row) => row?.data ?? null;
+
+export function createJsonRowStore({ table, label, changedEvent, emitter = modelLifecycleEvents }) {
+  if (!ALLOWED_TABLES.has(table)) throw new Error(`Unknown model table: ${table}`);
+
+  async function persist(exec, model) {
+    await exec(
+      `INSERT INTO ${table} (id, name, status, data, created_at, updated_at, deleted, deleted_at)
+       VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8)
+       ON CONFLICT (id) DO UPDATE SET
+         name = EXCLUDED.name,
+         status = EXCLUDED.status,
+         data = EXCLUDED.data,
+         updated_at = EXCLUDED.updated_at,
+         deleted = EXCLUDED.deleted,
+         deleted_at = EXCLUDED.deleted_at`,
+      [
+        model.id,
+        model.name,
+        model.status,
+        toPgJson(model),
+        model.createdAt,
+        model.updatedAt,
+        model.deleted === true,
+        model.deletedAt || null,
+      ],
+    );
+    return model;
+  }
+
+  async function listModels({ includeDeleted = false } = {}) {
+    const result = includeDeleted
+      ? await query(`SELECT data FROM ${table} ORDER BY updated_at DESC`)
+      : await query(`SELECT data FROM ${table} WHERE deleted = FALSE ORDER BY updated_at DESC`);
+    return result.rows.map(rowToModel);
+  }
+
+  async function getModel(id, { includeDeleted = false } = {}) {
+    const result = await query(`SELECT data FROM ${table} WHERE id = $1`, [id]);
+    const model = rowToModel(result.rows[0]);
+    if (!model || (!includeDeleted && model.deleted)) return null;
+    return model;
+  }
+
+  /** Persist a freshly built record and announce it. */
+  async function insertRecord(record) {
+    await persist(query, record);
+    emitter.emit(changedEvent, { id: record.id });
+    return record;
+  }
+
+  async function mutateModel(id, mutate, { includeDeleted = false } = {}) {
+    let changed = false;
+    const model = await withTransaction(async (client) => {
+      const result = await client.query(`SELECT data FROM ${table} WHERE id = $1 FOR UPDATE`, [id]);
+      const current = rowToModel(result.rows[0]);
+      if (!current || (!includeDeleted && current.deleted)) {
+        throw new ServerError(`${label} not found`, { status: 404, code: 'NOT_FOUND' });
+      }
+      const next = mutate(current);
+      if (!next) return current;
+      next.updatedAt = new Date().toISOString();
+      await persist(client.query.bind(client), next);
+      changed = true;
+      return next;
+    });
+    // Notify only after COMMIT: a listener can immediately read the persisted row.
+    if (changed) emitter.emit(changedEvent, { id });
+    return model;
+  }
+
+  async function deleteModel(id) {
+    const now = new Date().toISOString();
+    await mutateModel(id, (current) => ({
+      ...current,
+      status: current.status === 'generating' ? 'canceled' : current.status,
+      deleted: true,
+      deletedAt: now,
+    }));
+    return { ok: true };
+  }
+
+  return { listModels, getModel, insertRecord, mutateModel, deleteModel };
+}
