@@ -411,7 +411,7 @@ describe('music routes', () => {
       const preview = await request(app).post('/api/music/code/preview').send(brief);
       expect(preview.status).toBe(200);
       expect(preview.body.sentPrompt).toBe(sent);
-      expect(preview.body.promptAdditions.map((item) => item.label)).toEqual(['Strudel writing rules', 'Animation script', 'Length']);
+      expect(preview.body.promptAdditions.map((item) => item.label)).toEqual(['Creative latitude (operator policy)', 'Strudel writing rules', 'Animation script', 'Length']);
       expect(promptRunner.runPromptThroughProvider).toHaveBeenCalledTimes(1);
 
       expect((await request(app).post('/api/music/code').send({ providerId: 'fake-provider' })).status).toBe(400);
