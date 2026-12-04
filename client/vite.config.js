@@ -183,13 +183,17 @@ function forwardSameOrigin(target) {
 // while the API host is active; `/node_modules/` + `/shared/` keep a Referer
 // bypass so Vite's own dependency graph is not stolen.
 function eidoverseDevProxies(target) {
+  const configure = (proxy) => {
+    markProxyClientAddress(proxy);
+    forwardSameOrigin(target)(proxy);
+  };
   const entries = {
     [`^${EIDOVERSE_HOST_PATH_PREFIX}(?:/|$)`]: {
       target,
       changeOrigin: true,
       ws: true,
       secure: false,
-      configure: forwardSameOrigin(target),
+      configure,
     },
   };
   for (const exact of EIDOVERSE_ROOT_EXACT_PATHS) {
@@ -198,7 +202,7 @@ function eidoverseDevProxies(target) {
       changeOrigin: true,
       ws: exact === '/ws',
       secure: false,
-      configure: forwardSameOrigin(target),
+      configure,
     };
   }
   for (const prefix of EIDOVERSE_ROOT_PREFIX_PATHS) {
@@ -206,7 +210,7 @@ function eidoverseDevProxies(target) {
       target,
       changeOrigin: true,
       secure: false,
-      configure: forwardSameOrigin(target),
+      configure,
       bypass(req) {
         if (prefix !== '/node_modules/' && prefix !== '/shared/') return undefined;
         const referer = String(req.headers.referer || '');

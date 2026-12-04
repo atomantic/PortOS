@@ -3,7 +3,13 @@ import * as authService from './auth.js';
 import { isAuthEnabled, verifyPassword, verifyRequestSession, verifyRequestSessionIdentity } from './auth.js';
 // Shared with sidecar processes (lib/sidecarAuthGate.js) so the Autofixer UI
 // on :5560 applies byte-identical credential extraction and CSRF rules.
-import { browserRequestRefusal, isLocalConnection, isOriginlessCrossSiteBrowserRequest, extractBasicPassword } from '../../lib/portosAuthCore.js';
+import {
+  browserRequestRefusal,
+  HOST_CONTROL_FORBIDDEN_MESSAGE,
+  isLocalConnection,
+  isOriginlessCrossSiteBrowserRequest,
+  extractBasicPassword,
+} from '../../lib/portosAuthCore.js';
 import { getSettings, settingsEvents } from './settings.js';
 import { isRegistryPublic } from '../lib/apiRegistry.js';
 import {
@@ -266,7 +272,7 @@ const hasHostControl = (auth, localConnection) =>
   (auth?.enabled === true && auth.authenticated === true && auth.method === 'session')
   || (auth?.enabled === false && localConnection === true);
 
-export const HOST_CONTROL_FORBIDDEN_MESSAGE = 'Host control requires an operator session, or a local connection when no password is set. Set an instance password to use it remotely.';
+export { HOST_CONTROL_FORBIDDEN_MESSAGE };
 
 // A request the Tailcat ingress accepted arrives from a loopback socket, so
 // the address alone would read as local; the listener's remote mark wins.
