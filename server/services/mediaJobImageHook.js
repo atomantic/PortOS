@@ -59,6 +59,11 @@ export function createMediaJobImageHook(config) {
     describe = null,
     // The media-job kind this hook attaches; defaults to 'image', the i2v hook (#1760) passes 'video'.
     kind = 'image',
+    // Opt in to jobs the queue archived as `interrupted by restart` (delivered once after boot, flagged
+    // `job.restartFailure`, only on a hook that sets `onTerminal`). The handler may only write bookkeeping
+    // (clear or mark the reference): it must never enqueue a job or start an LLM call, because boot
+    // delivery is not a user action (AGENTS.md: no cold-bootstrap LLM calls).
+    deliverRestartFailures = false,
     // Pull the fields to merge into `ctx` off a completed job, or null to ignore it. The
     // default surfaces `ctx.filename` (image hooks); the video hook surfaces `ctx.videoHistoryId`.
     extractResult = (job) => {
@@ -144,9 +149,10 @@ export function createMediaJobImageHook(config) {
           .then(() => onTerminal(ctx, status, job))
           .catch((err) => console.log(`⚠️ ${label} ${status} bookkeeping failed${describe ? ` → ${describe(ctx)}` : ''}: ${err?.message || err}`));
       };
-      terminalHandlers = { failed: forStatus('failed'), canceled: forStatus('canceled') };
+      terminalHandlers = { failed: forStatus('failed'), canceled: forStatus('canceled'), restartFailed: forStatus('failed') };
       mediaJobEvents.on('failed', terminalHandlers.failed);
       mediaJobEvents.on('canceled', terminalHandlers.canceled);
+      if (deliverRestartFailures) mediaJobEvents.on('restartFailed', terminalHandlers.restartFailed);
     }
     console.log(initLog);
   }
@@ -161,6 +167,7 @@ export function createMediaJobImageHook(config) {
       if (terminalHandlers) {
         mediaJobEvents.off('failed', terminalHandlers.failed);
         mediaJobEvents.off('canceled', terminalHandlers.canceled);
+        mediaJobEvents.off('restartFailed', terminalHandlers.restartFailed);
         terminalHandlers = null;
       }
       serialize.clear();

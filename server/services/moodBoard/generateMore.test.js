@@ -34,7 +34,7 @@ vi.mock('../mediaCollections.js', () => ({
   bulkUpdateCollectionItems: vi.fn(async () => ({ added: 1 })),
 }));
 vi.mock('../mediaJobQueue/index.js', () => ({
-  enqueueJob: (...args) => mocks.enqueue(...args), getJob: async () => null,
+  enqueueJob: (...args) => mocks.enqueue(...args), getJob: async () => null, isMediaJobLive: () => false,
   mediaJobEvents: new EventEmitter(),
 }));
 

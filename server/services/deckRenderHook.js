@@ -41,6 +41,8 @@ const hook = createMediaJobImageHook({
   onAttached: ({ deckId, key }, card) => {
     console.log(`🃏 deck card ${deckId}/${key} ← ${card.primaryImageRef}`);
   },
+  // Restart-failed jobs reach onTerminal; the handler only writes bookkeeping.
+  deliverRestartFailures: true,
   onTerminal: async ({ deckId, cardId, jobId }, status, job) => {
     const { markCardRenderTerminal } = await decks();
     return markCardRenderTerminal(deckId, cardId, { jobId, status, error: job.error || null });

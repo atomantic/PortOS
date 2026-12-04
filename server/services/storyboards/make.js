@@ -403,15 +403,18 @@ export async function failPanelFrame({ storyboardId, panelId, nodeId, runId, job
 const batches = new Map();
 const RUNNABLE_TYPES = new Set(['llm', 'image']);
 const IN_FLIGHT = new Set(['running', 'queued']);
-const LIVE_JOB = new Set(['queued', 'running']);
+// An LLM call dies with the process; a queued image run whose jobs the queue no longer knows can never settle.
 export const STORYBOARD_RESTART_ERROR = 'Interrupted by server restart — retry to run again';
+export const STORYBOARD_MISSING_JOB_ERROR = 'Frame render jobs no longer exist — retry to run again';
 
 /**
  * Boot recovery: an LLM call dies with the process and a queued image run whose
- * media jobs are gone can never settle, so either would stay in IN_FLIGHT and
- * lock its panel out of "Make empty panels" / "Redraw all". Image runs with a
- * job still live in the queue are left to the completion hooks. State repair
- * only: nothing here calls a provider or enqueues a job.
+ * media jobs the queue no longer knows (pruned from the archive) can never
+ * settle, so either would stay in IN_FLIGHT and lock its panel out of "Make
+ * empty panels" / "Redraw all". Image runs whose jobs the queue still holds,
+ * live or restart-failed, are left to the completion hooks (the restart-failed
+ * ones are delivered to `failPanelFrame`). State repair only: nothing here
+ * calls a provider or enqueues a job.
  */
 export async function recoverInterruptedStoryboardNodes() {
   let recovered = 0;
@@ -421,14 +424,14 @@ export async function recoverInterruptedStoryboardNodes() {
     const inFlight = (raw.beats || []).some((beat) => (beat.panels || []).some((panel) => (
       Object.values(panel.make?.nodes || {}).some((state) => IN_FLIGHT.has(state?.status)))));
     if (!inFlight) continue;
-    // Resolve queue liveness before the write so the mutator stays synchronous.
-    const live = new Set();
+    // Resolve what the queue still knows before the write so the mutator stays synchronous.
+    const held = new Set();
     for (const beat of raw.beats) {
       for (const panel of beat.panels || []) {
         for (const state of Object.values(panel.make?.nodes || {})) {
           if (state?.status !== 'queued') continue;
           for (const jobId of state.jobIds || []) {
-            if (LIVE_JOB.has(await deps.jobStatus(jobId))) live.add(`${panel.id}/${state.runId}`);
+            if (await deps.jobStatus(jobId)) held.add(`${panel.id}/${state.runId}`);
           }
         }
       }
@@ -438,8 +441,8 @@ export async function recoverInterruptedStoryboardNodes() {
         for (const panel of beat.panels) {
           for (const [nodeId, state] of Object.entries(panel.make?.nodes || {})) {
             if (!IN_FLIGHT.has(state.status)) continue;
-            if (state.status === 'queued' && live.has(`${panel.id}/${state.runId}`)) continue;
-            panel.make.nodes[nodeId] = { ...state, status: 'failed', error: STORYBOARD_RESTART_ERROR };
+            if (state.status === 'queued' && held.has(`${panel.id}/${state.runId}`)) continue;
+            panel.make.nodes[nodeId] = { ...state, status: 'failed', error: state.status === 'queued' ? STORYBOARD_MISSING_JOB_ERROR : STORYBOARD_RESTART_ERROR };
             recovered += 1;
           }
         }

@@ -27,6 +27,8 @@ const hook = createMediaJobImageHook({
   onAttached: ({ boardId, itemId }, item) => {
     console.log(`🖼️ Mood board ${boardId}/${itemId} note rendered ← ${item.mediaKey}`);
   },
+  // Restart-failed jobs reach onTerminal; the handler only writes bookkeeping.
+  deliverRestartFailures: true,
   onTerminal: (ctx, status, job) => failRenderedItem(ctx, status, job?.error),
 });
 

@@ -42,7 +42,7 @@ describe('renderBoardItem', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    __setDepsForTests({ getSettings: async () => ({}), getJob: async () => null, enqueue, emit, imageParams });
+    __setDepsForTests({ getSettings: async () => ({}), isJobLive: async () => false, enqueue, emit, imageParams });
     store.getBoard.mockResolvedValue(board);
     store.claimBoardItemRender.mockImplementation(async () => ({ ...note, render: { status: 'queued', jobId: null } }));
     store.settleBoardItemRender.mockImplementation(async (_b, _i, { jobId, status }) => ({ ...note, render: { status, jobId } }));
@@ -82,7 +82,7 @@ describe('renderBoardItem', () => {
 
   it('lets a new render replace one whose job is no longer live', async () => {
     store.getBoard.mockResolvedValueOnce({ ...board, items: [{ ...note, render: { status: 'queued', jobId: 'old' } }] });
-    __setDepsForTests({ getJob: async (id) => (id === 'old' ? { status: 'failed' } : null) });
+    __setDepsForTests({ isJobLive: async () => false });
     enqueue.mockResolvedValueOnce({ jobId: 'job-2' });
     await renderBoardItem('mb-1', 'n1');
     expect(store.claimBoardItemRender.mock.calls[0][2].isLive('old')).toBe(false);

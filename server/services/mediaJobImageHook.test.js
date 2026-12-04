@@ -37,6 +37,29 @@ function makeHook(over = {}) {
   return { hook, attach, onAttached };
 }
 
+describe('createMediaJobImageHook restart failures', () => {
+  const restartJob = { ...job({ params: { test: tag() }, id: 'rj' }), status: 'failed', error: 'interrupted by restart', restartFailure: true };
+  it('delivers restartFailed to onTerminal only when the hook opts in', async () => {
+    const optedInTerminal = vi.fn();
+    const plainTerminal = vi.fn();
+    const optedIn = makeHook({ onTerminal: optedInTerminal, deliverRestartFailures: true });
+    const plain = makeHook({ onTerminal: plainTerminal });
+    optedIn.hook.init();
+    plain.hook.init();
+    try {
+      mediaJobEvents.emit('restartFailed', restartJob);
+      await waitFor(() => optedInTerminal.mock.calls.length > 0);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(optedInTerminal).toHaveBeenCalledTimes(1);
+      expect(optedInTerminal).toHaveBeenCalledWith(expect.objectContaining({ recordId: 'r1' }), 'failed', expect.objectContaining({ restartFailure: true }));
+      expect(plainTerminal).not.toHaveBeenCalled();
+    } finally {
+      optedIn.hook.__testing.reset();
+      plain.hook.__testing.reset();
+    }
+  });
+});
+
 describe('createMediaJobImageHook', () => {
   let h;
   beforeEach(() => { h = makeHook(); h.hook.init(); });

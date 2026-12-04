@@ -220,7 +220,7 @@ describe('painting the title with the image model', () => {
     expect(Math.max(...stats.channels.map((c) => c.stdev))).toBeLessThan(2);
   });
 
-  it('clears a paint a restart interrupted and still accepts the next one', async () => {
+  it('clears a paint whose job the queue no longer knows and still accepts the next one', async () => {
     const { id, frame } = await projectWithFrame();
     await projects.mutateProjectRecord(id, (current) => ({
       project: {
@@ -234,10 +234,10 @@ describe('painting the title with the image model', () => {
         },
       },
     }));
-    thumbs.__setYoutubeThumbnailDepsForTests({ jobStatus: async () => 'failed' });
+    thumbs.__setYoutubeThumbnailDepsForTests({ jobStatus: async () => null });
     const healed = await thumbs.reconcileInterruptedYoutubeThumbnail(await projects.getProject(id));
-    expect(healed.publishKit.youtubeThumbnail).toMatchObject({ pending: null, lastError: 'interrupted by restart' });
-    expect((await kitOf(id)).youtubeThumbnail).toMatchObject({ pending: null, lastError: 'interrupted by restart' });
+    expect(healed.publishKit.youtubeThumbnail).toMatchObject({ pending: null, lastError: 'The render job no longer exists' });
+    expect((await kitOf(id)).youtubeThumbnail).toMatchObject({ pending: null, lastError: 'The render job no longer exists' });
 
     const enqueue = vi.fn(async () => ({ jobId: 'job-next' }));
     thumbs.__setYoutubeThumbnailDepsForTests({
@@ -266,7 +266,7 @@ describe('painting the title with the image model', () => {
 
     await stamp({ requestId: 'req-stale', jobId: null, mode: 'codex', requestedAt: new Date(Date.now() - 3 * 60 * 1000).toISOString() });
     const stale = await thumbs.reconcileInterruptedYoutubeThumbnail(await projects.getProject(id));
-    expect(stale.publishKit.youtubeThumbnail).toMatchObject({ pending: null, lastError: 'interrupted by restart' });
+    expect(stale.publishKit.youtubeThumbnail).toMatchObject({ pending: null, lastError: 'The render job no longer exists' });
     thumbs.__setYoutubeThumbnailDepsForTests({});
   });
 
