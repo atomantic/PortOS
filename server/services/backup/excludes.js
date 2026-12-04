@@ -73,6 +73,7 @@ export const DEFAULT_EXCLUDES = [
   { path: '/code-animation-exports/', reason: 'Code Animation frame-exact export staging — the stored HTML plus render shim, staged once per export', overridable: true },
   { path: '/music-video-compositions/', reason: 'In-flight music-video typography overlay scratch — removed when its render ends and swept at boot', overridable: false },
   { path: '/music-video-film-look/', reason: 'In-flight music-video film look pass (a staged link to the finished render) — removed when the pass ends', overridable: false },
+  { path: '/music-video-pdf/', reason: 'In-flight sheet page printed to PDF — removed when each export ends', overridable: false },
   { path: '/music-video-stats-outro/', reason: 'In-flight music-video outro page (fonts and floor stills) — removed when its render ends and swept at boot', overridable: false },
   { path: '/music-video-segments/', reason: 'Cached music-video shot segments — the final render re-renders any that are missing', overridable: true },
   { path: '/code-animation/films/*/renders/', reason: 'Regenerable standalone film renders; authored src and accepted Media History videos are backed up', overridable: true },

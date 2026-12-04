@@ -9,6 +9,7 @@ import CatalogLookReferences from '../CatalogLookReferences.jsx';
 import CatalogDirectionTextEditor from '../CatalogDirectionTextEditor.jsx';
 import VisualSpecPanel from '../VisualSpecPanel.jsx';
 import CameoRosterPanel from '../CameoRosterPanel.jsx';
+import DevArtifactPdfButton from '../DevArtifactPdfButton.jsx';
 import { formatCount } from '../../../utils/formatters.js';
 import useMusicVideoCastingChanges from './useMusicVideoCastingChanges.js';
 import { CAST_CHECKIN_ANCHOR, LOOK_GUIDES_ANCHOR } from '../../../lib/musicVideoStages.js';
@@ -37,6 +38,16 @@ export const directionSummary = (project) => {
 };
 
 /**
+ * The Cast & Sets sheet the stage names (a generated sheet or a catalog guide),
+ * when it is a live HTML artifact; null before one is built.
+ */
+export const currentCastSetsSheet = (project) => {
+  const id = project.castAndSets?.artifactId;
+  const artifact = id ? (project.devArtifacts || []).find((a) => a.id === id && !a.deleted) : null;
+  return artifact?.mimeType === 'text/html' ? artifact : null;
+};
+
+/**
  * Look: the creative direction the cast and sets are built from, the check-in
  * the autopilot stops at before planning (approve, regenerate with notes,
  * resume or skip), and the sheets it saved. The art-direction approval closes
@@ -50,12 +61,16 @@ export default function CastSetsStage({ board }) {
   const canApproveCatalog = !!catalog.checkin && !catalog.checkin.problems.length && !catalog.checkin.approved;
 
   const casting = useMusicVideoCastingChanges(project);
+  const sheet = currentCastSetsSheet(project);
   return (
     <div className="min-w-0 space-y-3">
-      <p id="mv-setup-direction" className="px-1 text-xs text-port-text-muted" style={ANCHOR_STYLE}>
-        Concept, song style and cast are on the{' '}
-        <button type="button" onClick={() => board.goToStage('story', 'mv-story-direction')} className="min-h-[44px] text-port-accent hover:underline pointer-fine:sm:min-h-0">Story step</button>.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <p id="mv-setup-direction" className="text-xs text-port-text-muted" style={ANCHOR_STYLE}>
+          Concept, song style and cast are on the{' '}
+          <button type="button" onClick={() => board.goToStage('story', 'mv-story-direction')} className="min-h-[44px] text-port-accent hover:underline pointer-fine:sm:min-h-0">Story step</button>.
+        </p>
+        {sheet && <DevArtifactPdfButton projectId={project.id} artifact={sheet} label="Export sheet as PDF" />}
+      </div>
       <CatalogLookReferences key={`catalog-${project.id}`} project={project} onLinked={board.applyCastLinks}
         checkin={catalog.checkin} catalogOnly={catalogMode} disabled={catalogBusy}>
         {catalogMode ? <div id={CAST_CHECKIN_ANCHOR} style={ANCHOR_STYLE} className="space-y-2" aria-label="Catalog Cast & Sets check-in">

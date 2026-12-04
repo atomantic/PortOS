@@ -42,6 +42,7 @@ const BROWSER_SUITE_OWNERS = {
   'server/services/musicVideo/overlayTextService.browser.test.js': 2,
   'server/services/codeAnimation/poster.realBrowser.test.js': 1,
   'server/services/videoGen/realesrganUpscale.browser.test.js': 2,
+  'server/services/musicVideo/devArtifactPdf.browser.test.js': 1,
 };
 export const BROWSER_SUITES = Object.keys(BROWSER_SUITE_OWNERS);
 export const FULL_BROWSER_SHARD_COUNT = 7;
@@ -88,6 +89,7 @@ const FOUR_SHARD_OWNERS = {
   'server/services/musicVideo/overlayTextService.browser.test.js': 4,
   'server/services/codeAnimation/poster.realBrowser.test.js': 2,
   'server/services/videoGen/realesrganUpscale.browser.test.js': 2,
+  'server/services/musicVideo/devArtifactPdf.browser.test.js': 3,
 };
 
 // Cold full run 45949376269 put rich authoring and GPU capture on the
@@ -133,6 +135,7 @@ const FULL_SHARD_OWNERS = {
   'server/services/musicVideo/overlayTextService.browser.test.js': 5,
   'server/services/codeAnimation/poster.realBrowser.test.js': 1,
   'server/services/videoGen/realesrganUpscale.browser.test.js': 7,
+  'server/services/musicVideo/devArtifactPdf.browser.test.js': 3,
 };
 
 // Moving the serial GPU suite (82s on smoke run 45081031945) splits it from
