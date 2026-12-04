@@ -136,6 +136,35 @@ describe('reconciliation', () => {
     expect(providers.applyProviderPatches).not.toHaveBeenCalled();
   });
 
+  // #21490: an execution selection shows its source's fields under its own id
+  // and never carries structural keys, so it used to be re-stamped every pass.
+  it('is a fixpoint over a selection record routed beside its legacy source', async () => {
+    const SELECTION_BINDING = '44444444-4444-4444-8444-444444444444';
+    const fixture = graphFixture();
+    fixture.bindings.push({ ...fixture.bindings[0], id: SELECTION_BINDING });
+    fixture.routes.push({ ...structuredClone(fixture.routes[0]), providerId: 'selection-example', bindingId: SELECTION_BINDING });
+    store.readGraph.mockResolvedValue(fixture);
+
+    const { harnessId, method, serviceId, ...legacy } = structuredClone(CLAUDE);
+    const selection = { ...structuredClone(legacy), id: 'selection-example', executionSourceProviderId: 'claude-ollama' };
+    let source = legacy;
+    providers.getAllProviders.mockImplementation(async () => ({ activeProvider: 'claude-ollama', providers: [source, selection] }));
+    providers.applyProviderPatches.mockImplementation(async (patches) => {
+      source = { ...source, ...patches['claude-ollama'] };
+      return Object.keys(patches);
+    });
+
+    await graph.initProviderGraph();
+    expect(providers.applyProviderPatches).toHaveBeenCalledTimes(1);
+    expect(Object.keys(providers.applyProviderPatches.mock.calls[0][0])).toEqual(['claude-ollama']);
+
+    providers.applyProviderPatches.mockClear();
+    console.log.mockClear();
+    await graph.initProviderGraph();
+    expect(providers.applyProviderPatches).not.toHaveBeenCalled();
+    expect(console.log.mock.calls.flat().join('\n')).not.toContain('presets derived');
+  });
+
   it('leaves a routed record legacy when re-deriving it would change how it runs', async () => {
     // A path-configured binary is a deliberate choice materialization would overwrite.
     const { harnessId, method, serviceId, ...legacy } = structuredClone(CLAUDE);

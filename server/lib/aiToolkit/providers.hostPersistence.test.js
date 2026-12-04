@@ -106,6 +106,18 @@ describe('applyProviderPatches', () => {
     expect(providers['example-tui'].endpoint).toBeUndefined();
   });
 
+  it('skips unchanged records: an all-no-op set saves nothing, a mixed set saves once and names only the changed', async () => {
+    expect(await service.applyProviderPatches({ 'example-cli': { name: 'Example', enabled: true } })).toEqual([]);
+    expect(saved).not.toHaveBeenCalled();
+
+    const applied = await service.applyProviderPatches({
+      'example-cli': { name: 'Example' },
+      'example-api': { timeout: 5 },
+    });
+    expect(applied).toEqual(['example-api']);
+    expect(saved).toHaveBeenCalledTimes(1);
+  });
+
   it('writes nothing when no named id exists', async () => {
     expect(await service.applyProviderPatches({ ghost: { timeout: 1 } })).toEqual([]);
     expect(saved).not.toHaveBeenCalled();
