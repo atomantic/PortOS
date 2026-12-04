@@ -38,7 +38,8 @@ const INVENTORY_OCCURRENCES_PER_NODE = 12;
 const queueWrite = createFileWriteQueue();
 
 async function loadStore() {
-  const raw = await readJSONFile(STORE_FILE, null);
+  // Strict: an unreadable store refuses rather than reading as defaults and overwriting the log.
+  const raw = await readJSONFile(STORE_FILE, null, { strict: true });
   return {
     version: 1,
     settings: normalizeOptimizerSettings(raw?.settings),

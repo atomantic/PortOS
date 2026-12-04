@@ -479,7 +479,6 @@ export const updateAutomationOptimizerSettings = (patch, options = {}) => reques
   body: JSON.stringify(patch),
   ...options
 });
-export const getAutomationOptimizerInventory = (options = {}) => request('/cos/automation-optimizer/inventory', options);
 export const applyAutomationOptimizerRun = (runId, options = {}) => request(`/cos/automation-optimizer/runs/${runId}/apply`, { method: 'POST', ...options });
 export const revertAutomationOptimizerRun = (runId, options = {}) => request(`/cos/automation-optimizer/runs/${runId}/revert`, { method: 'POST', ...options });
 export const dismissAutomationOptimizerRun = (runId, options = {}) => request(`/cos/automation-optimizer/runs/${runId}/dismiss`, { method: 'POST', ...options });
