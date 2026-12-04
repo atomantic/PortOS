@@ -119,6 +119,40 @@ describe('scanServerPeerApiPaths', () => {
     })).toEqual(['GET /api/probe/renamed']);
   });
 
+  it('credits only the map entries a wrapper\'s callers select, and the method each caller\'s defaults give', () => {
+    expect(keys({
+      'server/services/probe.js': [
+        IMPORT,
+        "const ENDPOINTS = Object.freeze({ plan: '/api/probe/plans', status: '/api/probe/status' });",
+        "const exchange = (base, endpoint) => peerFetch(`${base}${ENDPOINTS[endpoint]}`, { method: 'POST' });",
+        "export const plan = (base) => exchange(base, 'plan');",
+        "const send = (base, path = '/api/probe/default-path', options = { method: 'PUT' }) => peerFetch(`${base}${path}`, options);",
+        'export const byDefault = (base) => send(base);',
+        "export const explicit = (base) => send(base, undefined, { method: 'DELETE' });",
+        "const merged = (base, defaults, overrides) => peerFetch(`${base}/api/probe/merged`, { ...defaults, ...overrides });",
+        "export const mergedCall = (base) => merged(base, { method: 'PATCH' }, {});",
+      ].join('\n'),
+    })).toEqual([
+      'DELETE /api/probe/default-path', 'PUT /api/probe/default-path', 'PATCH /api/probe/merged', 'POST /api/probe/plans',
+    ]);
+  });
+
+  it('ignores a shadowed wrapper, a transport that cannot be the callee, and API text in a query', () => {
+    expect(keys({
+      'server/services/transport.js': [IMPORT, 'export const requestPeer = (url) => peerFetch(url);'].join('\n'),
+      'server/services/caller.js': [
+        "import { requestPeer } from './transport.js';",
+        "export const shadowed = (requestPeer, base) => requestPeer(`${base}/api/probe/shadowed`);",
+        "export const query = (base) => requestPeer(`${base}/health?next=/api/probe/in-query#/api/probe/in-fragment`);",
+        "export const real = (base) => requestPeer(`${base}/api/probe/real`);",
+      ].join('\n'),
+      'server/services/logical.js': [
+        IMPORT,
+        "export const either = (base, local) => (peerFetch && local)(`${base}/api/probe/not-transport`);",
+      ].join('\n'),
+    })).toEqual(['GET /api/probe/real']);
+  });
+
   it('reports nothing for a path supplied at run time, a comment or a non-API mount', () => {
     expect(scan({
       'server/services/probe.js': [

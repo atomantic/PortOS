@@ -14,7 +14,8 @@
  * module that imports it, supplies the argument instead. Wrappers nest (`fetchPeerJsonEnvelope` → `peerFetch`).
  * The HTTP method folds the same way from the `method` property of the request options, through object spreads
  * of a wrapper's options parameter, and defaults to GET when no options set one. A method picked by a run-time
- * condition yields every branch, and an unresolvable one is `null`, which reaches every method on the path.
+ * condition yields every branch, paired with every folded path (branch conditions are not correlated), and an
+ * unresolvable one is `null`, which reaches every method on the path. Both lean toward crediting a caller.
  *
  * Whatever stays unfoldable becomes a dynamic `:p` segment; the query string and fragment are dropped. A URL with
  * no folded `/api/` text (a path supplied entirely at run time) is not a call site the scan can name.
@@ -36,6 +37,7 @@ const SERVER_TEST_FILE = /(?:\.(?:test|spec)\.js$|(?:^|\/)(?:__tests__|__mocks__
 const DYNAMIC = '{dyn}';
 const paramMarker = (fnId, index) => `{p${fnId}:${index}}`;
 const PARAM_MARKER = /\{p(\d+):(\d+)\}/g;
+const PARAM_MARKER_TEST = /\{p\d+:\d+\}/;
 
 const MAX_DEPTH = 8;
 const MAX_VALUES = 64;
@@ -131,9 +133,12 @@ function createModule(file, source) {
 
 /**
  * Resolve an identifier from `node` outward: a parameter of an enclosing function, a `for…of` loop constant,
- * or a `const` or function declaration in an enclosing block. Imports, `let` and `var` resolve to nothing,
- * so they fold to a dynamic segment.
+ * a destructured `await import()`, or a `const` or function declaration in an enclosing block. A local the scan
+ * cannot fold (`let`, `var`, a destructured parameter) is `OPAQUE`: it still shadows an import of the same name.
+ * `null` means no local binding, so a static import (or a global) is what the name refers to.
  */
+const OPAQUE = Object.freeze({ kind: 'opaque' });
+
 function lookup(name, node, module) {
   for (let scope = module.parents.get(node); scope; scope = module.parents.get(scope)) {
     // `for (const kind of kinds)`: the loop variable takes each element of the iterated array.
@@ -144,7 +149,7 @@ function lookup(name, node, module) {
     if (isFunction(scope)) {
       const index = scope.params.findIndex((param) => paramName(param) === name);
       if (index !== -1) return { kind: 'param', fn: scope, index };
-      if (scope.params.some((param) => declaredNames(param).includes(name))) return null;
+      if (scope.params.some((param) => declaredNames(param).includes(name))) return OPAQUE;
       if (scope.id?.name === name && scope.type === 'FunctionExpression') return { kind: 'function', fn: scope };
     }
     if (isBlock(scope)) {
@@ -157,7 +162,7 @@ function lookup(name, node, module) {
           if (!declaredNames(declarator.id).includes(name)) continue;
           const dynamicImport = dynamicImportBinding(declarator, name);
           if (dynamicImport) return dynamicImport;
-          if (declaration.kind !== 'const' || declarator.id.type !== 'Identifier' || !declarator.init) return null;
+          if (declaration.kind !== 'const' || declarator.id.type !== 'Identifier' || !declarator.init) return OPAQUE;
           if (isFunction(declarator.init)) return { kind: 'function', fn: declarator.init };
           return { kind: 'const', init: declarator.init };
         }
@@ -227,6 +232,46 @@ function createFolder(modules) {
     }
   }
 
+  /**
+   * What a call site supplies for parameter `index`: its argument, or the parameter's default (folded in the
+   * wrapper's own module) when the argument is omitted or `undefined`.
+   */
+  function argumentFor(fn, index, args, module) {
+    const arg = args[index];
+    if (arg && !(arg.type === 'Identifier' && arg.name === 'undefined')) return { node: arg, module };
+    const param = fn.params[index];
+    return param?.type === 'AssignmentPattern' ? { node: param.right, module: fnModules.get(fn) } : null;
+  }
+
+  // A map lookup whose key is a wrapper parameter (`ENDPOINTS[endpoint]`) is deferred as `{x<id>[<key>]}` until the
+  // wrapper's callers supply the key, so one caller does not credit every entry in the map.
+  const deferredMaps = [];
+  const deferredIds = new Map();
+  const deferredId = (map, module) => {
+    if (!deferredIds.has(map)) deferredIds.set(map, deferredMaps.push({ map, module }) - 1);
+    return deferredIds.get(map);
+  };
+  const DEFERRED_LOOKUP = /\{x(\d+)\[([^[\]]*)\]\}/;
+  const mapValues = (id, key, depth) => {
+    const { map, module } = deferredMaps[id];
+    const entries = map.properties.filter((property) => property.type === 'ObjectProperty'
+      && (key === null || propertyKey(property) === key));
+    return entries.length ? unique(entries.flatMap((property) => foldString(property.value, module, depth + 1))) : [DYNAMIC];
+  };
+  /** Expand deferred lookups whose key is now literal; with `final`, an unresolved key takes every entry. */
+  function expandLookups(values, { final = false, depth = 0 } = {}) {
+    return unique(values.flatMap((value) => {
+      const match = DEFERRED_LOOKUP.exec(value);
+      if (!match) return [value];
+      const literal = !match[2].includes('{');
+      if (!literal && !final) return [value];
+      const replacements = mapValues(Number(match[1]), literal ? match[2] : null, depth);
+      const head = value.slice(0, match.index);
+      const tail = value.slice(match.index + match[0].length);
+      return expandLookups(replacements.map((replacement) => head + replacement + tail), { final, depth: depth + 1 });
+    }));
+  }
+
   /** Substitute a helper's parameter markers with the values its call site passes. */
   function substitute(values, fn, args, module, depth) {
     const fnId = String(fnIds.get(fn));
@@ -241,10 +286,10 @@ function createFolder(modules) {
           lists.push([paramMarker(parts[i + 1], parts[i + 2])]);
           continue;
         }
-        const arg = args[Number(parts[i + 2])];
-        lists.push(arg ? foldString(arg, module, depth + 1) : [DYNAMIC]);
+        const supplied = argumentFor(fn, Number(parts[i + 2]), args, module);
+        lists.push(supplied ? foldString(supplied.node, supplied.module, depth + 1) : [DYNAMIC]);
       }
-      return cartesian(lists);
+      return expandLookups(cartesian(lists), { depth });
     }));
   }
 
@@ -284,12 +329,13 @@ function createFolder(modules) {
         const object = node.object.type === 'Identifier' ? lookup(node.object.name, node, module) : null;
         const map = object?.kind === 'const' ? unwrapFreeze(object.init) : null;
         if (map?.type !== 'ObjectExpression') return [DYNAMIC];
-        // A key that folds to literals selects those entries; an unknown key could be any of them.
+        // A key that folds to literals selects those entries; a parameter key waits for its callers (see
+        // `deferredMaps`); any other unknown key could be any of them.
         const keys = node.computed ? foldString(node.property, module, depth + 1) : [node.property.name];
-        const known = keys.every((key) => !key.includes('{'));
-        const values = map.properties.filter((property) => property.type === 'ObjectProperty'
-          && (!known || keys.includes(propertyKey(property))));
-        return values.length ? unique(values.flatMap((property) => foldString(property.value, module, depth + 1))) : [DYNAMIC];
+        const id = deferredId(map, module);
+        return expandLookups(keys.map((key) => `{x${id}[${key.includes('[') || key.includes(']') ? DYNAMIC : key}]}`), {
+          final: !keys.some((key) => PARAM_MARKER_TEST.test(key)), depth,
+        });
       }
       case 'CallExpression': {
         const binding = node.callee.type === 'Identifier' ? lookup(node.callee.name, node, module) : null;
@@ -361,24 +407,28 @@ function createFolder(modules) {
    */
   function substituteMethods(methods, fn, args, module, depth) {
     const fnId = String(fnIds.get(fn));
-    return unique(methods.flatMap((method) => {
+    const ownMarker = (method) => typeof method === 'string'
+      && [METHOD_MARKER.exec(method), VALUE_MARKER.exec(method)].some((match) => match?.[1] === fnId);
+    const next = unique(methods.flatMap((method) => {
       const options = typeof method === 'string' && METHOD_MARKER.exec(method);
       if (options?.[1] === fnId) {
         const fallback = options[3] === 'null' ? null : options[3];
-        const arg = args[Number(options[2])];
-        return arg ? foldMethod(arg, module, fallback, depth + 1) : [fallback];
+        const supplied = argumentFor(fn, Number(options[2]), args, module);
+        return supplied ? foldMethod(supplied.node, supplied.module, fallback, depth + 1) : [fallback];
       }
       const value = typeof method === 'string' && VALUE_MARKER.exec(method);
       if (value?.[1] === fnId) {
         // An omitted `method` leaves fetch on its GET default.
-        const arg = args[Number(value[2])];
-        return arg ? foldString(arg, module, depth + 1).map(normalizeMethod) : ['GET'];
+        const supplied = argumentFor(fn, Number(value[2]), args, module);
+        return supplied ? foldString(supplied.node, supplied.module, depth + 1).map(normalizeMethod) : ['GET'];
       }
       return [method];
     }));
+    // A spread that sets nothing (`{ ...defaults, ...overrides }` with `{}` overrides) exposes the marker beneath it.
+    return next.some(ownMarker) && depth < MAX_DEPTH ? substituteMethods(next, fn, args, module, depth + 1) : next;
   }
 
-  return { fnIds, fnById, fnModules, foldString, foldMethod, substitute, substituteMethods };
+  return { fnIds, fnById, fnModules, foldString, foldMethod, substitute, substituteMethods, expandLookups };
 }
 
 /** The repo-relative module file an import specifier names, or null for a package import. */
@@ -394,7 +444,11 @@ const resolveImport = (fromFile, specifier) => {
  * fallback such as `(deps.peerFetch || peerFetch)(` with one side that is.
  */
 function transportOf(callee, module) {
-  if (callee.type === 'LogicalExpression') return transportOf(callee.left, module) ?? transportOf(callee.right, module);
+  if (callee.type === 'LogicalExpression') {
+    // `a && b` calls b whenever it calls anything; `a || b` and `a ?? b` may call either.
+    if (callee.operator === '&&') return transportOf(callee.right, module);
+    return transportOf(callee.left, module) ?? transportOf(callee.right, module);
+  }
   if (callee.type !== 'Identifier') return null;
   const binding = lookup(callee.name, callee, module);
   const entry = binding ? (binding.kind === 'import' ? binding : null) : module.imports.get(callee.name);
@@ -529,7 +583,9 @@ export function scanServerPeerApiPaths({ repoRoot, sources } = {}) {
       for (const { module: callerModule, localName } of callers) {
         for (const callerCall of callerModule.calls) {
           if (callerCall.callee.type !== 'Identifier' || callerCall.callee.name !== localName) continue;
-          if (callerModule === owner && lookup(name, callerCall.callee, owner)?.fn !== fn) continue;
+          // The callee must be the wrapper itself: its own binding in its module, an unshadowed import elsewhere.
+          const binding = lookup(localName, callerCall.callee, callerModule);
+          if (callerModule === owner ? binding?.fn !== fn : binding !== null) continue;
           queue.push({ module, call, indexes: [urlIndex, optionsIndex], via: [...via, { fn, call: callerCall, module: callerModule }] });
           followed = true;
         }
@@ -545,11 +601,13 @@ export function scanServerPeerApiPaths({ repoRoot, sources } = {}) {
       ?? frames.find((frame) => topLevelText(frame).includes('/api/'))
       ?? frames.at(-1);
     const line = site.module.source.slice(0, site.call.start).split('\n').length;
-    for (const value of paths) {
-      const text = value.replace(PARAM_MARKER, DYNAMIC);
-      const at = text.indexOf('/api/');
+    for (const value of folder.expandLookups(paths, { final: true })) {
+      // Cut the query and fragment first: `/health?next=/api/items` requests /health, not an API route.
+      const pathname = value.replace(PARAM_MARKER, DYNAMIC).split(/[?#]/, 1)[0];
+      const at = pathname.indexOf('/api/');
       if (at === -1) continue;
-      const path = text.slice(at).split(/[?#&]/, 1)[0]
+      // `&` never occurs in a route; it appears when a query separator was folded from a different branch.
+      const path = pathname.slice(at).split('&', 1)[0]
         .split('/').map((segment) => (segment.includes('{') ? ':p' : segment)).join('/')
         .replace(/\/+$/, '');
       for (const method of methods) {
