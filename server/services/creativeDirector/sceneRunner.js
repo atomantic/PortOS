@@ -70,24 +70,285 @@ export function resolveImageStrength({ explicit, isContinuation }) {
   return null;
 }
 
+function revisionPatch(workRevision) {
+  return workRevision === undefined ? {} : { expectedWorkRevision: workRevision };
+}
+
+function failScene(projectId, sceneId, notes, workRevision) {
+  return updateScene(projectId, sceneId, {
+    ...revisionPatch(workRevision),
+    status: 'failed',
+    evaluation: {
+      accepted: false,
+      notes,
+      sampledAt: new Date().toISOString(),
+    },
+  });
+}
+
+async function resolveVideoWorkspaceTarget(project, scene) {
+  const { videoReviewAllowsDispatch } = await import('./videoReview.js');
+  if (!await videoReviewAllowsDispatch(project.id, ['script-shot-plan', 'references'])) return null;
+  const { effectiveVideoProject } = await import('./videoExecution.js');
+  const refreshedProject = effectiveVideoProject(await getProject(project.id));
+  const refreshedScene = refreshedProject.treatment?.scenes?.find(value => value.sceneId === scene.sceneId);
+  if (!refreshedScene || refreshedScene.status !== 'pending') return null;
+  return { project: refreshedProject, scene: refreshedScene };
+}
+
+async function resolveContinuationSource(projectId, scene) {
+  // Resolve the source image:
+  //  - useContinuationFromPrior=true → extract the prior accepted scene's
+  //    last frame and use that as the source.
+  //  - else if scene.sourceImageFile set → use that file.
+  //  - else → text-to-video (no source).
+  //
+  // `continuationFellBack` records that the scene asked for i2v continuation
+  // but we couldn't honor it (prior scene's last frame missing/unextractable
+  // or no accepted prior scene at all) and silently degraded to text-to-
+  // video. The autoAccept path uses this to fail the scene instead of
+  // accepting a render that proves nothing about the i2v chaining mechanics
+  // — otherwise the smoke test would report green even when continuation is
+  // broken.
+  let sourceImageFile = scene.sourceImageFile || null;
+  let continuationFellBack = false;
+  // Track whether `sourceImageFile` was assigned via the continuation
+  // branch (vs. being a user-supplied scene.sourceImageFile). If it
+  // was, and the path-resolution step below later drops it as missing
+  // or invalid, we need to flag continuationFellBack — otherwise the
+  // smoke-test autoAccept path silently reports a green render even
+  // though the actual i2v chaining never engaged.
+  let continuationSourceFromExtract = false;
+  if (scene.useContinuationFromPrior) {
+    const fresh = await getProject(projectId);
+    const priorScene = (fresh?.treatment?.scenes || [])
+      .filter((s) => s.order < scene.order && s.status === 'accepted')
+      .sort((a, b) => b.order - a.order)[0];
+    if (priorScene?.renderedJobId) {
+      const lf = await extractLastFrame(priorScene.renderedJobId).catch((e) => {
+        console.log(`⚠️ CD last-frame for ${priorScene.renderedJobId} failed: ${e.message}`);
+        return null;
+      });
+      if (lf?.filename) {
+        sourceImageFile = lf.filename;
+        continuationSourceFromExtract = true;
+      } else {
+        console.log(`⚠️ CD scene ${scene.sceneId} requested continuation but last-frame extract failed — falling back to text-to-video`);
+        continuationFellBack = true;
+      }
+    } else {
+      console.log(`⚠️ CD scene ${scene.sceneId} requested continuation but no prior accepted scene exists — falling back`);
+      continuationFellBack = true;
+    }
+  }
+
+  const sourceImagePath = sourceImageFile ? resolveGalleryImage(sourceImageFile) : null;
+  if (sourceImageFile && !sourceImagePath) {
+    console.log(`⚠️ CD scene ${scene.sceneId} sourceImageFile rejected or missing on disk: ${sourceImageFile}`);
+  }
+  // If the continuation branch above produced a sourceImageFile but the
+  // path-resolution step just dropped it (file missing, dot-segment, or
+  // outside PATHS.images), the render will silently fall through to
+  // text-to-video. Surface that as a continuation fallback so the
+  // smoke-test autoAccept guard still catches it — otherwise the test
+  // could report a green render that proves nothing about i2v chaining.
+  if (continuationSourceFromExtract && !sourceImagePath) {
+    console.log(`⚠️ CD scene ${scene.sceneId} continuation last-frame resolved to no file — flagging as fallback`);
+    continuationFellBack = true;
+  }
+
+  return {
+    sourceImagePath,
+    continuationFellBack,
+    isContinuation: continuationSourceFromExtract && !!sourceImagePath,
+  };
+}
+
+function buildSceneParams({
+  project,
+  scene,
+  renderParams,
+  sourceImagePath,
+  effectiveImageStrength,
+  useLocal,
+  pythonPath,
+  isVideoWorkspace,
+}) {
+  // Creative params are backend-agnostic; the render knobs are not. Grok has no
+  // frames/steps/guidance/LoRA dials (it takes a prose brief and a clip length),
+  // so passing the local geometry through would be noise the worker ignores —
+  // build only what each lane reads. `width`/`height` DO carry over: grok.js
+  // derives its base-image aspect ratio from them, which is how a 9:16 project
+  // stays 9:16 instead of falling back to the install's configured ratio.
+  return {
+    prompt: scene.prompt,
+    negativePrompt: scene.negativePrompt || '',
+    width: renderParams.width,
+    height: renderParams.height,
+    sourceImagePath,
+    creativeDirector: { projectId: project.id, sceneId: scene.sceneId },
+    // Video projects have their own frozen audio contract. The top-level flag
+    // predates the Video workspace and defaults to true on legacy records, so
+    // reading it here made a native Video choice look like audio-disabled
+    // output to cloud backends such as Reactor. Preserve that flag for legacy
+    // Creative Director projects, where it remains the public contract.
+    disableAudio: isVideoWorkspace
+      ? videoAudioIsDisabled(project)
+      : project.disableAudio === true,
+    ...(useLocal ? {
+      pythonPath,
+      modelId: project.modelId,
+      numFrames: renderParams.numFrames,
+      fps: renderParams.fps,
+      steps: renderParams.steps,
+      guidanceScale: renderParams.guidanceScale,
+      tiling: 'auto',
+      mode: sourceImagePath ? 'image' : 'text',
+      imageStrength: effectiveImageStrength,
+    } : {}),
+  };
+}
+
+async function buildContinuityRenderParams({ project, scene, settings, videoPin, useLocal, sceneParams }) {
+  const { applyContinuityText, continuityClipId, continuityForRender, verifiedPreviousFrame } = await import('../continuityAudit/renderInputs.js');
+  const shot = { kind: 'creative-director', id: project.id, shotId: scene.sceneId };
+  const continuity = await continuityForRender(shot, { settings: true });
+  if (!continuity) {
+    return videoBackendJobParams(settings, videoPin, sceneParams, { durationSeconds: scene.durationSeconds });
+  }
+  const continuitySettings = continuity.settings;
+  const continuityChips = continuity.chips ?? [];
+  const previousFrame = continuitySettings ? await verifiedPreviousFrame(continuity.previousShot) : null;
+  let inputs = sceneParams;
+  const wantsAnchor = Boolean(previousFrame && continuitySettings.usePreviousFrame && !inputs.sourceImagePath);
+  const needsModel = useLocal && (wantsAnchor || Boolean(inputs.sourceImagePath && continuityChips.length));
+  const continuityModel = needsModel
+    ? (await (await import('../videoGen/modelSelection.js')).resolveVideoModelSelection(project.modelId)).model
+    : null;
+  const supportsAnchor = useLocal
+    ? Boolean(continuityModel?.supportedModes?.includes('image'))
+    : ['grok', 'gemini'].includes(videoPin.mode);
+  if (wantsAnchor && supportsAnchor) {
+    const { continuityAnchorAddition, installVerifiedAnchor } = await import('../continuityAudit/videoInputs.js');
+    inputs = {
+      ...inputs,
+      sourceImagePath: resolveGalleryImage(await installVerifiedAnchor(previousFrame)),
+      ...(useLocal ? { mode: 'image' } : {}),
+      promptAdditions: [...(inputs.promptAdditions ?? []), continuityAnchorAddition(previousFrame)],
+    };
+  }
+  const capacity = inputs.sourceImagePath && continuityChips.length
+    ? musicVideoClipReferenceCapacity(videoPin.mode, continuityModel)
+    : 0;
+  const references = capacity > 0
+    ? (await import('../continuityAudit/videoInputs.js')).addContinuityCastReferences(continuityChips, [], capacity)
+    : { files: [], cast: [] };
+  inputs = applyContinuityText(inputs, continuityChips, references.files);
+  const params = videoBackendJobParams(settings, videoPin, inputs, { durationSeconds: scene.durationSeconds });
+  if (inputs.promptAdditions?.length) params.promptAdditions = inputs.promptAdditions;
+  if (references.cast.length) {
+    if (useLocal) params.referenceImagePaths = references.cast.map(ref => ref.path);
+    else params.castReferences = references.cast;
+  }
+  if (continuitySettings && continuityChips.length) {
+    params.continuityAudit = { shot, settings: continuitySettings, chips: continuityChips, previousFrame, previousAssetId: continuityClipId(continuity.previousShot) };
+  }
+  return params;
+}
+
+function attachRenderJobListeners({
+  projectId,
+  sceneId,
+  jobId,
+  videoAttemptId,
+  isVideoWorkspace,
+  workRevision,
+  continuationFellBack,
+}) {
+  // Wire one-shot listeners scoped to this jobId so we can hand off to the
+  // evaluator on success or schedule a retry on failure. mediaJobEvents
+  // fires `completed`, `failed`, and `canceled` from the queue's runJob /
+  // cancelJob handlers — we MUST listen for all three or a user-initiated
+  // cancel via the Render Queue UI would leave the scene stuck in
+  // `rendering` forever and leak listeners.
+  const settleReceipt = (status) => videoAttemptId
+    ? import('./videoExecution.js').then(({ settleVideoAttempt }) => settleVideoAttempt(projectId, videoAttemptId, { status }))
+    : Promise.resolve();
+  let settled = false;
+  const onCompleted = (job) => {
+    if (settled || job.id !== jobId) return;
+    cleanup();
+    maintenance.continueSettlement(() => settleReceipt('completed').then(() => handleRenderCompleted(projectId, sceneId, jobId, { continuationFellBack, workRevision })))
+      .catch(error => console.error(`❌ CD render completion failed: ${error.message}`));
+  };
+  const onFailed = (job) => {
+    if (settled || job.id !== jobId) return;
+    cleanup();
+    maintenance.continueSettlement(() => settleReceipt(/timeout|timed out|interrupted/i.test(job.error || '') ? 'uncertain' : 'failed').then(() => handleRenderFailed(projectId, sceneId, job.error || 'render failed', { workRevision })))
+      .catch(error => console.error(`❌ CD render failure handling failed: ${error.message}`));
+  };
+  const onCanceled = (job) => {
+    if (settled || job.id !== jobId) return;
+    detach();
+    // Treat user-initiated cancel as a terminal stop for this scene — do
+    // NOT route through handleRenderFailed (which would retry up to
+    // CD_MAX_SCENE_RETRIES); the user explicitly stopped this. Mark the scene
+    // failed and let the completionHook flag the project so the user can
+    // resume from the UI.
+    // Keep the cleanup registered until the callback finishes so Stop can
+    // invalidate a cancellation already waiting on the receipt or project read.
+    const isCurrent = () => cleanups.has(cleanup);
+    maintenance.continueSettlement(() => settleReceipt(job.params?.videoProduction?.submissionUncertain ? 'uncertain' : 'canceled').then(() => handleRenderCanceled(projectId, sceneId, workRevision, isCurrent)))
+      .catch(error => {
+        if (error.code !== 'VIDEO_WORK_STALE') console.error(`❌ CD render cancellation handling failed: ${error.message}`);
+      })
+      .finally(cleanup);
+  };
+  const cleanups = sceneRenderCleanups.get(projectId) || new Set();
+  cleanups.add(cleanup);
+  sceneRenderCleanups.set(projectId, cleanups);
+  function cleanup() {
+    if (!cleanups.delete(cleanup)) return;
+    if (!cleanups.size) sceneRenderCleanups.delete(projectId);
+    detach();
+  }
+  function detach() {
+    if (settled) return;
+    settled = true;
+    mediaJobEvents.off('completed', onCompleted);
+    mediaJobEvents.off('failed', onFailed);
+    mediaJobEvents.off('canceled', onCanceled);
+  }
+  mediaJobEvents.on('completed', onCompleted);
+  mediaJobEvents.on('failed', onFailed);
+  mediaJobEvents.on('canceled', onCanceled);
+  if (isVideoWorkspace) {
+    const settledJob = getJob(jobId);
+    if (settledJob?.status === 'completed') onCompleted(settledJob);
+    if (settledJob?.status === 'failed') onFailed(settledJob);
+    if (settledJob?.status === 'canceled') onCanceled(settledJob);
+  }
+}
+
 /**
  * Kick off a render for a single scene. Returns the jobId; the caller does
  * not need to await completion — the listener installed here will spawn
  * the evaluate task or schedule a retry.
  */
-export async function runSceneRender(project, scene) {
+export async function runSceneRender(initialProject, initialScene) {
+  let project = initialProject;
+  let scene = initialScene;
   if (project.workspace === 'video') {
-    const { videoReviewAllowsDispatch } = await import('./videoReview.js');
-    if (!await videoReviewAllowsDispatch(project.id, ['script-shot-plan', 'references'])) return null;
-    const { effectiveVideoProject } = await import('./videoExecution.js');
-    project = effectiveVideoProject(await getProject(project.id));
-    scene = project.treatment?.scenes?.find(value => value.sceneId === scene.sceneId);
-    if (!scene || scene.status !== 'pending') return null;
+    const target = await resolveVideoWorkspaceTarget(project, scene);
+    if (!target) return null;
+    ({ project, scene } = target);
   }
+  const isVideoWorkspace = project.workspace === 'video';
+  const workRevision = isVideoWorkspace ? scene.workRevision || 0 : undefined;
   console.log(`🎞️  CD scene render starting: ${project.id} / ${scene.sceneId} (order ${scene.order}, attempt ${(scene.retryCount || 0) + 1}/${CD_MAX_SCENE_RETRIES + 1})`);
 
   await updateScene(project.id, scene.sceneId, {
-    ...(project.workspace === 'video' ? { expectedWorkRevision: scene.workRevision || 0 } : {}),
+    ...revisionPatch(workRevision),
     status: 'rendering',
     renderedJobId: null,
   });
@@ -127,79 +388,18 @@ export async function runSceneRender(project, scene) {
       ? ` This project is pinned to '${lapsedPin}', but that backend is not enabled, so the render fell back to local.`
       : '';
     console.error(`❌ CD scene ${scene.sceneId}: local video gen not configured (settings.imageGen.local.pythonPath missing)${detail}`);
-    await updateScene(project.id, scene.sceneId, {
-      ...(project.workspace === 'video' ? { expectedWorkRevision: scene.workRevision || 0 } : {}),
-      status: 'failed',
-      evaluation: {
-        accepted: false,
-        notes: `Local video generation is not configured — set settings.imageGen.local.pythonPath in Media Gen Settings → Local.${detail}`,
-        sampledAt: new Date().toISOString(),
-      },
-    });
+    await failScene(
+      project.id,
+      scene.sceneId,
+      `Local video generation is not configured — set settings.imageGen.local.pythonPath in Media Gen Settings → Local.${detail}`,
+      workRevision,
+    );
     const { advanceAfterSceneSettled } = await import('./completionHook.js');
     await advanceAfterSceneSettled(project.id);
     return null;
   }
 
-  // Resolve the source image:
-  //  - useContinuationFromPrior=true → extract the prior accepted scene's
-  //    last frame and use that as the source.
-  //  - else if scene.sourceImageFile set → use that file.
-  //  - else → text-to-video (no source).
-  //
-  // `continuationFellBack` records that the scene asked for i2v continuation
-  // but we couldn't honor it (prior scene's last frame missing/unextractable
-  // or no accepted prior scene at all) and silently degraded to text-to-
-  // video. The autoAccept path uses this to fail the scene instead of
-  // accepting a render that proves nothing about the i2v chaining mechanics
-  // — otherwise the smoke test would report green even when continuation is
-  // broken.
-  let sourceImageFile = scene.sourceImageFile || null;
-  let continuationFellBack = false;
-  // Track whether `sourceImageFile` was assigned via the continuation
-  // branch (vs. being a user-supplied scene.sourceImageFile). If it
-  // was, and the path-resolution step below later drops it as missing
-  // or invalid, we need to flag continuationFellBack — otherwise the
-  // smoke-test autoAccept path silently reports a green render even
-  // though the actual i2v chaining never engaged.
-  let continuationSourceFromExtract = false;
-  if (scene.useContinuationFromPrior) {
-    const fresh = await getProject(project.id);
-    const priorScene = (fresh?.treatment?.scenes || [])
-      .filter((s) => s.order < scene.order && s.status === 'accepted')
-      .sort((a, b) => b.order - a.order)[0];
-    if (priorScene?.renderedJobId) {
-      const lf = await extractLastFrame(priorScene.renderedJobId).catch((e) => {
-        console.log(`⚠️ CD last-frame for ${priorScene.renderedJobId} failed: ${e.message}`);
-        return null;
-      });
-      if (lf?.filename) {
-        sourceImageFile = lf.filename;
-        continuationSourceFromExtract = true;
-      } else {
-        console.log(`⚠️ CD scene ${scene.sceneId} requested continuation but last-frame extract failed — falling back to text-to-video`);
-        continuationFellBack = true;
-      }
-    } else {
-      console.log(`⚠️ CD scene ${scene.sceneId} requested continuation but no prior accepted scene exists — falling back`);
-      continuationFellBack = true;
-    }
-  }
-
-  const sourceImagePath = sourceImageFile ? resolveGalleryImage(sourceImageFile) : null;
-  if (sourceImageFile && !sourceImagePath) {
-    console.log(`⚠️ CD scene ${scene.sceneId} sourceImageFile rejected or missing on disk: ${sourceImageFile}`);
-  }
-  // If the continuation branch above produced a sourceImageFile but the
-  // path-resolution step just dropped it (file missing, dot-segment, or
-  // outside PATHS.images), the render will silently fall through to
-  // text-to-video. Surface that as a continuation fallback so the
-  // smoke-test autoAccept guard still catches it — otherwise the test
-  // could report a green render that proves nothing about i2v chaining.
-  if (continuationSourceFromExtract && !sourceImagePath) {
-    console.log(`⚠️ CD scene ${scene.sceneId} continuation last-frame resolved to no file — flagging as fallback`);
-    continuationFellBack = true;
-  }
+  const { sourceImagePath, continuationFellBack, isContinuation } = await resolveContinuationSource(project.id, scene);
 
   const renderParams = presetToRenderParams({
     aspectRatio: project.aspectRatio,
@@ -215,45 +415,19 @@ export async function runSceneRender(project, scene) {
   // outside continuation lets the renderer apply its own default.
   const effectiveImageStrength = resolveImageStrength({
     explicit: scene.imageStrength,
-    isContinuation: continuationSourceFromExtract && !!sourceImagePath,
+    isContinuation,
   });
 
-  // Creative params are backend-agnostic; the render knobs are not. Grok has no
-  // frames/steps/guidance/LoRA dials (it takes a prose brief and a clip length),
-  // so passing the local geometry through would be noise the worker ignores —
-  // build only what each lane reads. `width`/`height` DO carry over: grok.js
-  // derives its base-image aspect ratio from them, which is how a 9:16 project
-  // stays 9:16 instead of falling back to the install's configured ratio.
-  const shared = {
-    prompt: scene.prompt,
-    negativePrompt: scene.negativePrompt || '',
-    width: renderParams.width,
-    height: renderParams.height,
+  const sceneParams = buildSceneParams({
+    project,
+    scene,
+    renderParams,
     sourceImagePath,
-  };
-  const sceneParams = {
-    ...shared,
-    creativeDirector: { projectId: project.id, sceneId: scene.sceneId },
-    // Video projects have their own frozen audio contract. The top-level flag
-    // predates the Video workspace and defaults to true on legacy records, so
-    // reading it here made a native Video choice look like audio-disabled
-    // output to cloud backends such as Reactor. Preserve that flag for legacy
-    // Creative Director projects, where it remains the public contract.
-    disableAudio: project.workspace === 'video'
-      ? videoAudioIsDisabled(project)
-      : project.disableAudio === true,
-    ...(useLocal ? {
-      pythonPath,
-      modelId: project.modelId,
-      numFrames: renderParams.numFrames,
-      fps: renderParams.fps,
-      steps: renderParams.steps,
-      guidanceScale: renderParams.guidanceScale,
-      tiling: 'auto',
-      mode: sourceImagePath ? 'image' : 'text',
-      imageStrength: effectiveImageStrength,
-    } : {}),
-  };
+    effectiveImageStrength,
+    useLocal,
+    pythonPath,
+    isVideoWorkspace,
+  });
 
   const owner = `cd:${project.id}:${scene.sceneId}`;
   // The scene is ALREADY persisted as 'rendering' by this point, and the
@@ -265,127 +439,41 @@ export async function runSceneRender(project, scene) {
   let jobId;
   let videoAttemptId;
   try {
-    const { applyContinuityText, continuityClipId, continuityForRender, verifiedPreviousFrame } = await import('../continuityAudit/renderInputs.js');
-    const shot = { kind: 'creative-director', id: project.id, shotId: scene.sceneId };
-    const continuity = await continuityForRender(shot, { settings: true });
-    const previousFrame = continuity?.settings ? await verifiedPreviousFrame(continuity.previousShot) : null;
-    let inputs = sceneParams;
-    const wantsAnchor = continuity?.settings?.usePreviousFrame && previousFrame && !inputs.sourceImagePath;
-    const continuityModel = useLocal && (wantsAnchor || (inputs.sourceImagePath && continuity?.chips.length))
-      ? (await (await import('../videoGen/modelSelection.js')).resolveVideoModelSelection(project.modelId)).model : null;
-    if (wantsAnchor && (useLocal ? continuityModel?.supportedModes?.includes('image') : ['grok', 'gemini'].includes(videoPin.mode))) {
-      const { continuityAnchorAddition, installVerifiedAnchor } = await import('../continuityAudit/videoInputs.js');
-      inputs = {
-        ...inputs,
-        sourceImagePath: resolveGalleryImage(await installVerifiedAnchor(previousFrame)),
-        ...(useLocal ? { mode: 'image' } : {}),
-        promptAdditions: [...(inputs.promptAdditions ?? []), continuityAnchorAddition(previousFrame)],
-      };
-    }
-    const capacity = inputs.sourceImagePath && continuity?.chips.length
-      ? musicVideoClipReferenceCapacity(videoPin.mode, continuityModel) : 0;
-    const references = capacity > 0
-      ? (await import('../continuityAudit/videoInputs.js')).addContinuityCastReferences(continuity.chips, [], capacity)
-      : { files: [], cast: [] };
-    inputs = applyContinuityText(inputs, continuity?.chips, references.files);
-    const params = videoBackendJobParams(settings, videoPin, inputs, { durationSeconds: scene.durationSeconds });
-    if (inputs.promptAdditions?.length) params.promptAdditions = inputs.promptAdditions;
-    if (references.cast.length) {
-      if (useLocal) params.referenceImagePaths = references.cast.map(ref => ref.path);
-      else params.castReferences = references.cast;
-    }
-    if (continuity?.settings && continuity.chips.length) {
-      params.continuityAudit = { shot, settings: continuity.settings, chips: continuity.chips, previousFrame, previousAssetId: continuityClipId(continuity.previousShot) };
-    }
-    if (project.workspace === 'video') {
+    const params = await buildContinuityRenderParams({ project, scene, settings, videoPin, useLocal, sceneParams });
+    if (isVideoWorkspace) {
       const { enqueueVideoProductionJob } = await import('./videoExecution.js');
-      const queued = await enqueueVideoProductionJob(project, { params, sceneId: scene.sceneId, workRevision: scene.workRevision || 0 });
+      const queued = await enqueueVideoProductionJob(project, { params, sceneId: scene.sceneId, workRevision });
       if (!queued) {
-        await updateScene(project.id, scene.sceneId, { expectedWorkRevision: scene.workRevision || 0, status: 'pending' });
+        await updateScene(project.id, scene.sceneId, { ...revisionPatch(workRevision), status: 'pending' });
         return null;
       }
       jobId = queued.jobId;
       videoAttemptId = queued.attemptId;
-      await updateScene(project.id, scene.sceneId, { expectedWorkRevision: scene.workRevision || 0, renderedJobId: jobId });
+      await updateScene(project.id, scene.sceneId, { ...revisionPatch(workRevision), renderedJobId: jobId });
     } else ({ jobId } = await enqueueUnattendedMediaJob({ kind: 'video', params, owner }));
   } catch (error) {
     console.error(`❌ CD scene ${scene.sceneId}: could not queue the render: ${error.message}`);
-    if (project.workspace === 'video') {
+    if (isVideoWorkspace) {
       const { pauseVideoExecution } = await import('./videoExecution.js');
-      await updateScene(project.id, scene.sceneId, { expectedWorkRevision: scene.workRevision || 0, status: 'pending' });
+      await updateScene(project.id, scene.sceneId, { ...revisionPatch(workRevision), status: 'pending' });
       await pauseVideoExecution(project.id, error.message);
       return null;
     }
     await handleRenderFailed(project.id, scene.sceneId, error.message || 'could not queue the render', {
-      workRevision: project.workspace === 'video' ? scene.workRevision || 0 : undefined,
       retry: error.code !== 'VIDEO_BACKEND_INPUT_UNSUPPORTED' && error.code !== 'VIDEO_BACKEND_UNSUPPORTED',
     });
     return null;
   }
 
-  // Wire one-shot listeners scoped to this jobId so we can hand off to the
-  // evaluator on success or schedule a retry on failure. mediaJobEvents
-  // fires `completed`, `failed`, and `canceled` from the queue's runJob /
-  // cancelJob handlers — we MUST listen for all three or a user-initiated
-  // cancel via the Render Queue UI would leave the scene stuck in
-  // `rendering` forever and leak listeners.
-  const settleReceipt = (status) => videoAttemptId
-    ? import('./videoExecution.js').then(({ settleVideoAttempt }) => settleVideoAttempt(project.id, videoAttemptId, { status }))
-    : Promise.resolve();
-  let settled = false;
-  const onCompleted = (job) => {
-    if (settled || job.id !== jobId) return;
-    cleanup();
-    maintenance.continueSettlement(() => settleReceipt('completed').then(() => handleRenderCompleted(project.id, scene.sceneId, jobId, { continuationFellBack, workRevision: project.workspace === 'video' ? scene.workRevision || 0 : undefined })))
-      .catch(error => console.error(`❌ CD render completion failed: ${error.message}`));
-  };
-  const onFailed = (job) => {
-    if (settled || job.id !== jobId) return;
-    cleanup();
-    maintenance.continueSettlement(() => settleReceipt(/timeout|timed out|interrupted/i.test(job.error || '') ? 'uncertain' : 'failed').then(() => handleRenderFailed(project.id, scene.sceneId, job.error || 'render failed', { workRevision: project.workspace === 'video' ? scene.workRevision || 0 : undefined })))
-      .catch(error => console.error(`❌ CD render failure handling failed: ${error.message}`));
-  };
-  const onCanceled = (job) => {
-    if (settled || job.id !== jobId) return;
-    detach();
-    // Treat user-initiated cancel as a terminal stop for this scene — do
-    // NOT route through handleRenderFailed (which would retry up to
-    // CD_MAX_SCENE_RETRIES); the user explicitly stopped this. Mark the scene
-    // failed and let the completionHook flag the project so the user can
-    // resume from the UI.
-    // Keep the cleanup registered until the callback finishes so Stop can
-    // invalidate a cancellation already waiting on the receipt or project read.
-    const isCurrent = () => cleanups.has(cleanup);
-    maintenance.continueSettlement(() => settleReceipt(job.params?.videoProduction?.submissionUncertain ? 'uncertain' : 'canceled').then(() => handleRenderCanceled(project.id, scene.sceneId, project.workspace === 'video' ? scene.workRevision || 0 : undefined, isCurrent)))
-      .catch(error => {
-        if (error.code !== 'VIDEO_WORK_STALE') console.error(`❌ CD render cancellation handling failed: ${error.message}`);
-      })
-      .finally(cleanup);
-  };
-  const cleanups = sceneRenderCleanups.get(project.id) || new Set();
-  cleanups.add(cleanup);
-  sceneRenderCleanups.set(project.id, cleanups);
-  function cleanup() {
-    if (!cleanups.delete(cleanup)) return;
-    if (!cleanups.size) sceneRenderCleanups.delete(project.id);
-    detach();
-  }
-  function detach() {
-    if (settled) return;
-    settled = true;
-    mediaJobEvents.off('completed', onCompleted);
-    mediaJobEvents.off('failed', onFailed);
-    mediaJobEvents.off('canceled', onCanceled);
-  }
-  mediaJobEvents.on('completed', onCompleted);
-  mediaJobEvents.on('failed', onFailed);
-  mediaJobEvents.on('canceled', onCanceled);
-  if (project.workspace === 'video') {
-    const settled = getJob(jobId);
-    if (settled?.status === 'completed') onCompleted(settled);
-    if (settled?.status === 'failed') onFailed(settled);
-    if (settled?.status === 'canceled') onCanceled(settled);
-  }
+  attachRenderJobListeners({
+    projectId: project.id,
+    sceneId: scene.sceneId,
+    jobId,
+    videoAttemptId,
+    isVideoWorkspace,
+    workRevision,
+    continuationFellBack,
+  });
 
   return jobId;
 }
@@ -420,14 +508,7 @@ async function handleRenderCompleted(projectId, sceneId, jobId, opts = {}) {
       // stitch the surviving clips into a `complete` project and report the
       // smoke run as green even though i2v chaining is provably broken.
       // Fail the whole project so the smoke fixture goes red.
-      await updateScene(projectId, sceneId, { ...(opts.workRevision === undefined ? {} : { expectedWorkRevision: opts.workRevision }),
-        status: 'failed',
-        evaluation: {
-          accepted: false,
-          notes: `Render failed: ${reason}`,
-          sampledAt: new Date().toISOString(),
-        },
-      });
+      await failScene(projectId, sceneId, `Render failed: ${reason}`, opts.workRevision);
       await updateProject(projectId, {
         status: 'failed',
         failureReason: `i2v continuation regression detected: ${reason}`,
@@ -439,21 +520,15 @@ async function handleRenderCompleted(projectId, sceneId, jobId, opts = {}) {
     if (!playable.ok) {
       const reason = playable.reason || 'video file unplayable';
       console.error(`❌ CD auto-accept: video unplayable for ${jobId.slice(0, 8)}: ${reason} — failing smoke project directly (retrying would waste renders; a broken render must not produce a green smoke result).`);
-      await updateScene(projectId, sceneId, { ...(opts.workRevision === undefined ? {} : { expectedWorkRevision: opts.workRevision }),
-        status: 'failed',
-        evaluation: {
-          accepted: false,
-          notes: `Render failed: ${reason}`,
-          sampledAt: new Date().toISOString(),
-        },
-      });
+      await failScene(projectId, sceneId, `Render failed: ${reason}`, opts.workRevision);
       await updateProject(projectId, {
         status: 'failed',
         failureReason: `unplayable render detected: ${reason}`,
       }).catch((e) => logFailureWithStack(`❌ CD updateProject(failed) for ${projectId} failed`, e));
       return;
     }
-    await updateScene(projectId, sceneId, { ...(opts.workRevision === undefined ? {} : { expectedWorkRevision: opts.workRevision }),
+    await updateScene(projectId, sceneId, {
+      ...revisionPatch(opts.workRevision),
       status: 'accepted',
       renderedJobId: jobId,
       evaluation: {
@@ -479,7 +554,8 @@ async function handleRenderCompleted(projectId, sceneId, jobId, opts = {}) {
   // run in runs[]) and re-fires the evaluator — closing the loop without
   // wasting the rendered clip.
   const skipEvaluatorForPause = async (statusLabel, frames) => {
-    await updateScene(projectId, sceneId, { ...(opts.workRevision === undefined ? {} : { expectedWorkRevision: opts.workRevision }),
+    await updateScene(projectId, sceneId, {
+      ...revisionPatch(opts.workRevision),
       status: 'evaluating',
       renderedJobId: jobId,
       evaluationFrames: frames,
@@ -490,9 +566,8 @@ async function handleRenderCompleted(projectId, sceneId, jobId, opts = {}) {
   // render was in flight should short-circuit BEFORE we burn ffprobe +
   // ffmpeg cycles writing throwaway thumbnails. Frames will be sampled
   // on resume by advanceAfterSceneSettled instead.
-  const preFrames = await getProject(projectId);
-  if (preFrames?.status === 'paused' || preFrames?.status === 'failed') {
-    await skipEvaluatorForPause(preFrames.status, []);
+  if (fresh.status === 'paused' || fresh.status === 'failed') {
+    await skipEvaluatorForPause(fresh.status, []);
     return;
   }
   // The sampled `${jobId}-fN.jpg` frames and the scene row that names them are
@@ -515,7 +590,8 @@ async function handleRenderCompleted(projectId, sceneId, jobId, opts = {}) {
       await skipEvaluatorForPause(postFrames.status, frames);
       return null;
     }
-    await updateScene(projectId, sceneId, { ...(opts.workRevision === undefined ? {} : { expectedWorkRevision: opts.workRevision }),
+    await updateScene(projectId, sceneId, {
+      ...revisionPatch(opts.workRevision),
       status: 'evaluating',
       renderedJobId: jobId,
       evaluationFrames: frames,
@@ -543,14 +619,7 @@ async function handleRenderCanceled(projectId, sceneId, workRevision, isCurrent)
   const scene = project?.treatment?.scenes?.find((s) => s.sceneId === sceneId);
   if (!isCurrent() || scene?.status !== 'rendering' || (workRevision !== undefined && workRevision !== (scene.workRevision || 0))) return;
   console.log(`🛑 CD scene ${sceneId} render canceled by user`);
-  await updateScene(projectId, sceneId, { ...(workRevision === undefined ? {} : { expectedWorkRevision: workRevision }),
-    status: 'failed',
-    evaluation: {
-      accepted: false,
-      notes: 'Render canceled by user',
-      sampledAt: new Date().toISOString(),
-    },
-  });
+  await failScene(projectId, sceneId, 'Render canceled by user', workRevision);
   const { advanceAfterSceneSettled } = await import('./completionHook.js');
   await advanceAfterSceneSettled(projectId);
 }
@@ -568,20 +637,13 @@ async function handleRenderFailed(projectId, sceneId, errorMsg, { retry = true, 
   }
   if (retry && nextRetry <= (fresh.workspace === 'video' ? fresh.videoExecution?.limits?.maxRetries ?? 0 : CD_MAX_SCENE_RETRIES)) {
     console.log(`🔁 CD scene ${sceneId} render failed (${errorMsg}) — retry ${nextRetry}/${CD_MAX_SCENE_RETRIES}`);
-    await updateScene(projectId, sceneId, { ...(workRevision === undefined ? {} : { expectedWorkRevision: workRevision }), status: 'pending', retryCount: nextRetry });
+    await updateScene(projectId, sceneId, { ...revisionPatch(workRevision), status: 'pending', retryCount: nextRetry });
     const updated = { ...scene, retryCount: nextRetry };
     await runSceneRender(fresh, updated);
     return;
   }
   console.error(`❌ CD scene ${sceneId} render failed terminally: ${errorMsg}`);
-  await updateScene(projectId, sceneId, { ...(workRevision === undefined ? {} : { expectedWorkRevision: workRevision }),
-    status: 'failed',
-    evaluation: {
-      accepted: false,
-      notes: `Render failed: ${errorMsg}`,
-      sampledAt: new Date().toISOString(),
-    },
-  });
+  await failScene(projectId, sceneId, `Render failed: ${errorMsg}`, workRevision);
   // The completionHook will be triggered when the evaluate-step is skipped;
   // here we delegate by directly invoking the hook's logic via a synthetic
   // re-evaluation of project state. Simplest: import and call.
