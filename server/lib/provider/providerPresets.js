@@ -494,6 +494,10 @@ export function planPresetBackfill({ graph, providers, bootstraps = {}, env = pr
 
   for (const record of providers) {
     if (!record || typeof record !== 'object' || !record.id || isDerivedPreset(record)) continue;
+    // An execution selection runs its source; it is not a preset, and its
+    // resolved view never carries its own structural keys (so it would be
+    // re-stamped on every pass).
+    if (typeof record.executionSourceProviderId === 'string' && record.executionSourceProviderId.trim()) continue;
     const route = routes.get(record.id) ?? null;
     const connection = route ? connections.get(bindings.get(route.bindingId)?.connectionId) ?? null : null;
     const instance = connection?.slug ? instanceFor(connection) : null;

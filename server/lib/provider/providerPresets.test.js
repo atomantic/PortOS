@@ -172,6 +172,22 @@ describe('presetDerivable', () => {
   });
 });
 
+describe('planPresetBackfill and execution selections', () => {
+  it('neither patches nor reports a selection record as skipped-legacy', () => {
+    const providers = [structuredClone(SAMPLES['claude-ollama'])];
+    let n = 0;
+    const graph = importGraphFromProviders({ providers }, () => `sel-${(n += 1)}`);
+    for (const row of planServiceColumnBackfill(graph, takenServiceSlugs(graph.connections))) {
+      Object.assign(graph.connections.find((connection) => connection.id === row.id), row);
+    }
+    const selection = { ...structuredClone(SAMPLES['claude-ollama']), id: 'selection-example', executionSourceProviderId: 'claude-ollama' };
+    const { patches, skipped } = planPresetBackfill({ graph, providers: [...providers, selection], bootstraps: {}, env: {} });
+    expect(patches['selection-example']).toBeUndefined();
+    expect(skipped.some((entry) => entry.id === 'selection-example')).toBe(false);
+    expect(patches['claude-ollama']).toBeDefined();
+  });
+});
+
 describe('planPresetBackfill over the shipped samples', () => {
   const providers = Object.values(SAMPLES).map((record) => structuredClone(record));
   let n = 0;

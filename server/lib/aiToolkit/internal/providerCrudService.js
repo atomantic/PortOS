@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { resolveExecutionOptions } from './executionOptions.js';
 import { isCompositeProviderId } from '../../provider/providerRef.js';
 
@@ -144,7 +145,11 @@ export function createProviderCrudService({
       const applied = [];
       for (const [id, updates] of Object.entries(patches || {})) {
         if (!data.providers[id]) continue;
-        data.providers[id] = { ...data.providers[id], ...updates, id };
+        const merged = { ...data.providers[id], ...updates, id };
+        // Report only what was written: callers log and acknowledge the
+        // returned ids, and a no-op patch must not rewrite the credentials file.
+        if (isDeepStrictEqual(merged, data.providers[id])) continue;
+        data.providers[id] = merged;
         applied.push(id);
       }
       if (applied.length > 0) await saveProviders(data);
