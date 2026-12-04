@@ -285,10 +285,6 @@ export function applyStoryboardShotSync(project, plan) {
   };
 }
 
-// Scene fields a director edits within an approved shot (its span, wording, selected
-// takes, and whether it plays as a clip or its still with an image effect) without
-// adding a shot or lyric the storyboard approval did not cover.
-
 /**
  * A shot linked to another roster cameo (or variant) trades the still it
  * inherited for the new cameo's; a shot with its own still keeps it (#14821).

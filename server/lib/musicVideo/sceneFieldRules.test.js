@@ -26,7 +26,7 @@ describe('shot field table (#21614)', () => {
         if (typeof value === 'function') continue;
         if (plain.includes(value)) continue;
         const copyWith = /^copy-with:(.+)$/.exec(value)?.[1];
-        if (copyWith) {
+        if (copyWith && side === 'split') {
           expect(SCENE_FIELD_RULES[copyWith]?.split, `${key}.split = ${value}`).toBe('copy');
           continue;
         }

@@ -10,14 +10,18 @@
  *            'fresh' take the planner's value (the old shot's is dropped)
  *            'with:<key>' carried (or not) by <key>'s function rule
  *            fn(prior) -> patch merged over the planner's shot
- *  - split:  'copy-with:<key>' like 'copy', but only while <key> is set
+ *  - split:  (applies to the pieces built after the first; the first piece IS the original shot,
+ *            trimmed to its span, so it keeps every field)
+ *            'copy-with:<key>' like 'copy', but only while <key> is set
  *            'copy'  goes through the create schema and buildScene onto each cut piece
  *                    (only when set), so the piece starts from the shot's values
  *            'drop'  the piece starts from buildScene defaults
  *            'timing' the split plan sets it per piece
  *            'with:<key>' carried (or not) by <key>'s function rule
  *            fn(scene, { needsBeat }) -> patch applied to the piece after buildScene
- *  - editableUnderApproval: may change without re-approving the storyboard
+ *  - editableUnderApproval: a director may change it within an approved shot (its span, wording,
+ *    selected takes, or whether it plays as a clip or its still with an image effect) without
+ *    adding a shot or lyric the storyboard approval did not cover
  * Pure: no imports from services.
  */
 import { isEndFrameImageEffect } from './musicVideoImageEffects.js';

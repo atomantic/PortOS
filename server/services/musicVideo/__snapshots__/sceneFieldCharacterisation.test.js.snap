@@ -527,6 +527,10 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set fo
     "filmLook": {
       "preset": "vhs",
     },
+    "finalApproval": {
+      "revision": "abc",
+      "takeId": "take-1",
+    },
     "frameFit": "fill",
     "framePrompt": "a frame",
     "frameReferenceIds": [
@@ -623,6 +627,9 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set fo
       "characters": [],
       "location": "rink",
       "objectIds": [],
+    },
+    "shotSheetFields": {
+      "location": "rink",
     },
     "sourceTake": {
       "offsetSec": 1.5,
@@ -912,6 +919,10 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set st
     "filmLook": {
       "preset": "vhs",
     },
+    "finalApproval": {
+      "revision": "abc",
+      "takeId": "take-1",
+    },
     "frameFit": "fill",
     "framePrompt": "a frame",
     "frameReferenceIds": [
@@ -1008,6 +1019,9 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set st
       "characters": [],
       "location": "rink",
       "objectIds": [],
+    },
+    "shotSheetFields": {
+      "location": "rink",
     },
     "sourceTake": {
       "offsetSec": 1.5,

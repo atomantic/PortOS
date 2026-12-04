@@ -3,6 +3,7 @@
 // seed pick fields must leave this snapshot unchanged.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { buildProjectRecord, replaceScenes, applySceneSplit } from './projectsLogic.js';
+import { SCENE_FIELD_RULES } from '../../lib/musicVideo/sceneFieldRules.js';
 import { musicVideoProjectCreateSchema } from '../../lib/musicVideo/routeValidation/project.js';
 
 const FIXED_NOW = new Date('2026-01-02T03:04:05.000Z');
@@ -41,6 +42,7 @@ export function fullShot(overrides = {}) {
     lastFailure: { lane: 'video', error: 'boom', at: '2026-01-01T00:00:00.000Z' },
     cameoId: 'cameo-example', cameoVariantId: 'variant-example', cameoLabel: 'Spoodle',
     shotSheet: { characters: [], location: 'rink', objectIds: [] },
+    finalApproval: { takeId: 'take-1', revision: 'abc' }, shotSheetFields: { location: 'rink' },
     direction: { note: 'keep' },
     takes: [{ id: 'take-1', slot: 'video', historyId: 'vh-1', createdAt: '2026-01-01T00:00:00.000Z' }],
     ...overrides,
@@ -62,6 +64,10 @@ function projectWith(scenes) {
 }
 
 describe('shot field survival (#21614 characterisation)', () => {
+  it('sets every field the table names', () => {
+    expect(Object.keys(SCENE_FIELD_RULES).filter((key) => !(key in fullShot()))).toEqual([]);
+  });
+
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(FIXED_NOW); });
   afterEach(() => { vi.useRealTimers(); });
 
