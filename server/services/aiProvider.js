@@ -128,9 +128,10 @@ const lmStudioBaseFromEndpoint = (endpoint) =>
  * provider.models that's downloaded → first downloaded LLM). Returns the
  * id of a model that's now loaded, or null if we couldn't auto-load anything.
  *
- * Pattern mirrors `ensureLLMModelLoaded` in services/memory/memoryClassifier.js but
- * is provider-config-driven so any caller of callProviderAISimple gets the
- * same auto-recovery on first-use cold starts.
+ * Provider-config-driven (endpoint, preferred models and Stop signal come from
+ * the call's provider) so any caller of callProviderAISimple gets auto-recovery
+ * on first-use cold starts. lmStudioManager's loader targets the one configured
+ * LM Studio instance, not an arbitrary provider endpoint, so it cannot serve here.
  *
  * `signal` is the call's Stop: aborting it ends the listing or the load at
  * once instead of holding the stopped call open for the load's own deadline.
