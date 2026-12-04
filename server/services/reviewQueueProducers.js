@@ -34,6 +34,7 @@ export const SEVERITY_ORDER = { critical: 0, high: 1, normal: 2 };
 
 export const ACTION_KINDS = Object.freeze({
   brain: 'brain.classify',
+  'idea-workbench': 'brain.idea-draft',
   ask: 'ask.promote',
   cos: 'cos.approve',
   drafts: 'message.approve',
@@ -496,6 +497,27 @@ const PRODUCERS = [
     },
     map(item) {
       return item;
+    },
+  },
+  {
+    source: 'idea-workbench',
+    label: 'Idea Workbench',
+    async gather(limit) {
+      const { listDrafts } = await import('./brain/ideaWorkbenchStore.js');
+      return listDrafts(limit, ['ready', 'failed']);
+    },
+    map(draft) {
+      return {
+        id: `idea-workbench:${draft.id}`,
+        title: draft.title,
+        summary: draft.status === 'failed' ? `Idea draft v${draft.version} did not finish.` : `Idea draft v${draft.version} is ready for feedback.`,
+        timestamp: draft.updated_at,
+        required: false,
+        isRecommendation: true,
+        operations: [],
+        drillTo: `/brain/ideas?view=workbench&draft=${encodeURIComponent(draft.id)}`,
+        drillLabel: 'Review draft',
+      };
     },
   },
   {

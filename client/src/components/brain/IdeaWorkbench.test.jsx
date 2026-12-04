@@ -1,0 +1,58 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from '../../lib/router/index.js';
+import IdeaWorkbench, { DevelopIdeaButton } from './IdeaWorkbench';
+
+const api = vi.hoisted(() => ({
+  getIdeaWorkbenchProviders: vi.fn(), queueIdeaWorkbenchDraft: vi.fn(), getIdeaWorkbenchDrafts: vi.fn(),
+  getIdeaWorkbenchDraft: vi.fn(), decideIdeaWorkbenchDraft: vi.fn(),
+}));
+vi.mock('../../services/apiBrain.js', () => api);
+vi.mock('../../services/socket', async () => {
+  const { EventEmitter } = await import('node:events');
+  return { default: new EventEmitter() };
+});
+
+const id = '00000000-0000-4000-8000-000000000001';
+const next = '00000000-0000-4000-8000-000000000002';
+const idea = { id: 'idea-1', title: 'A quiet room', oneLiner: 'An empty station' };
+const draft = { id, version: 1, status: 'ready', output: 'Take a seat.', title: idea.title, request: { model: 'good-model', idea }, sent_prompt: 'Exact test prompt.' };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.getIdeaWorkbenchProviders.mockResolvedValue([{ id: 'local', name: 'Local', models: ['good-model'] }]);
+  api.queueIdeaWorkbenchDraft.mockResolvedValue({ id });
+  api.getIdeaWorkbenchDrafts.mockResolvedValue([draft]);
+  api.getIdeaWorkbenchDraft.mockImplementation(async draftId => draftId === next ? { ...draft, id: next, version: 2, status: 'queued', parent_id: id, output: null } : draft);
+  api.decideIdeaWorkbenchDraft.mockResolvedValue({ id: next });
+});
+
+describe('Idea Workbench', () => {
+  it('does not queue from opening the drawer and requires a specific model', async () => {
+    const onQueued = vi.fn();
+    render(<MemoryRouter><DevelopIdeaButton idea={idea} onQueued={onQueued} /></MemoryRouter>);
+    expect(api.getIdeaWorkbenchProviders).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Develop this' }));
+    await screen.findByRole('option', { name: 'Local' });
+    expect(screen.getByRole('button', { name: 'Queue nightly draft' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'local' } });
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'good-model' } });
+    fireEvent.change(screen.getByLabelText('Direction or pasted reference (optional)'), { target: { value: 'Make it hopeful.' } });
+    expect(api.queueIdeaWorkbenchDraft).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Queue nightly draft' }));
+    await waitFor(() => expect(onQueued).toHaveBeenCalledWith(id));
+    expect(api.queueIdeaWorkbenchDraft).toHaveBeenCalledExactlyOnceWith('idea-1', {
+      providerId: 'local', model: 'good-model', direction: 'Make it hopeful.', kind: 'story',
+    }, { silent: true });
+  });
+
+  it('opens the exact result from the Review Hub link and queues a separate revision', async () => {
+    render(<MemoryRouter initialEntries={[`/brain/ideas?view=workbench&draft=${id}`]}><IdeaWorkbench /></MemoryRouter>);
+    expect(await screen.findByText('Take a seat.')).toBeInTheDocument();
+    expect(screen.getByText('Exact test prompt.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Revision feedback'), { target: { value: 'Let the silence continue.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Queue revision' }));
+    expect(await screen.findByRole('heading', { name: 'A quiet room · v2' })).toBeInTheDocument();
+    expect(api.decideIdeaWorkbenchDraft).toHaveBeenCalledExactlyOnceWith(id, { action: 'revise', feedback: 'Let the silence continue.' }, { silent: true });
+  });
+});

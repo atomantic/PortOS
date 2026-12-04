@@ -30,3 +30,19 @@ Use the bell on a Brain link or a subscribed feed to open **Watch for changes**.
 The first successful check saves a baseline. Select **Alert for matches on the first check** to include existing matches. **Test without notifying** shows the saved baseline and current matches without updating the schedule or creating alerts. Later matching changes appear in Review Hub with a source link and a **Mark seen** action.
 
 Checks run at intervals of 15 minutes or more. Only public HTTP and HTTPS sources are supported. A failed check marks the watch stale and retains the last successful baseline. Pause holds the watch until you resume it. Removing a watch clears its schedule and existing alerts. Watches and alerts stay on the current PortOS installation.
+
+## Develop an idea overnight
+
+In **Brain → Ideas**, choose **Develop this**, select an API provider and model,
+and choose a text recipe. PortOS makes a private snapshot of the idea’s title,
+one-liner, notes and the direction you explicitly enter. Capture or
+classification does not queue anything. There is no automatic model fallback,
+tool access, browsing, media generation, or publishing.
+
+The Workbench attempts at most one queued draft during the 10:00–10:15 p.m. window in the instance’s
+configured timezone, if Brain autonomy is set to Execute and its budget allows
+it. It does not catch up on a missed slot or retry a failed attempt automatically.
+**Review Hub** links to ready drafts. Open the draft to see the exact input,
+keep the result, queue a revision with feedback, or park it. Previous versions
+stay in **Ideas → Workbench**. Feedback is specific to that revision; it does
+not automatically change Brain memories, other projects, or future ideas.

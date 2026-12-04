@@ -21,12 +21,14 @@ import songbookRoutes from './brainSongbook.js';
 import threadRoutes from './brainThreads.js';
 import youtubeRoutes from './brainYoutube.js';
 import ideaLoomRoutes from './brainIdeaLoom.js';
+import ideaWorkbenchRoutes from './brainIdeaWorkbench.js';
 
 const router = Router();
 
 router.use(captureRoutes);
 // Static IdeaLoom routes must mount before brainCrud's `/ideas/:id` route.
 router.use(ideaLoomRoutes);
+router.use(ideaWorkbenchRoutes);
 router.use(crudRoutes);
 router.use(digestRoutes);
 router.use(settingsRoutes);
