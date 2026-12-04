@@ -164,6 +164,105 @@ describe('GitHub CI delivery recovery', () => {
     });
   });
 
+  describe('a head GitHub never started a workflow run for', () => {
+    const env = { GH_TOKEN: 'fixture' };
+    const late = minutes => now + minutes * 60_000;
+    let runCount;
+    let failUpdate;
+    const installForge = () => {
+      f.readPullRequest.mockResolvedValue(pr(first.branch, { number: 1 }));
+      f.resolveForgeExecOptions.mockResolvedValue({ cwd: '/repo', env });
+      f.execGh.mockImplementation(async args => {
+        if (args.includes(`repos/example/repo/actions/runs?head_sha=${head}&per_page=1`)) return JSON.stringify({ total_count: runCount });
+        if (args.includes('repos/example/repo/pulls/1/update-branch')) {
+          if (failUpdate) throw new Error('HTTP 422: There are no new commits on the base branch.');
+          return '{}';
+        }
+        if (args.includes('repos/example/repo/pulls/1')) return '{}';
+        throw new Error(`unexpected ${args.join(' ')}`);
+      });
+    };
+    const writes = () => f.execGh.mock.calls.map(([args]) => args)
+      .filter(args => args.includes('PUT') || args.includes('PATCH'))
+      .map(args => [args[3], ...args.slice(4).filter(arg => arg !== '--method' && arg !== '-f')]);
+    const persist = row => {
+      f.updateTask.mockImplementation(async (_id, { metadata }, _type, guard) => {
+        if (guard.expectedTask.metadata !== row.metadata) return { statusChanged: true };
+        row.metadata = { ...row.metadata, ...metadata };
+        return row;
+      });
+    };
+
+    beforeEach(() => {
+      runCount = 0;
+      failUpdate = false;
+      installForge();
+    });
+
+    it('leaves the PR alone inside the grace window', async () => {
+      const row = await begin();
+      persist(row);
+      expect(await observe(row, late(10))).toBe(false);
+      expect(f.execGh).not.toHaveBeenCalled();
+    });
+
+    it('updates the branch from its base first, then closes and reopens once if no run starts', async () => {
+      const row = await begin();
+      persist(row);
+      expect(await observe(row, late(20))).toBe(false);
+      expect(writes()).toEqual([['repos/example/repo/pulls/1/update-branch', 'PUT', `expected_head_sha=${head}`]]);
+      expect(row.metadata.blockedReason).toContain('Retriggered CI by updating the PR branch from its base.');
+      expect(f.execGh.mock.calls[0][2]).toEqual({ cwd: '/repo', env, backoffKey: 'github.com/example/repo' });
+
+      expect(await observe(row, late(30))).toBe(false);
+      expect(writes()).toHaveLength(1);
+
+      expect(await observe(row, late(35))).toBe(false);
+      expect(writes().slice(1)).toEqual([
+        ['repos/example/repo/pulls/1', 'PATCH', 'state=closed'],
+        ['repos/example/repo/pulls/1', 'PATCH', 'state=open'],
+      ]);
+      expect(row.metadata.blockedReason).toContain('Retriggered CI by closing and reopening the PR.');
+
+      expect(await observe(row, late(60))).toBe(false);
+      expect(writes()).toHaveLength(3);
+    });
+
+    it('goes straight to close and reopen on the next poll when the branch cannot be updated', async () => {
+      failUpdate = true;
+      const row = await begin();
+      persist(row);
+      expect(await observe(row, late(20))).toBe(false);
+      expect(row.metadata.blockedReason).toContain('Could not retrigger CI by updating the PR branch from its base.');
+      expect(await observe(row, late(25))).toBe(false);
+      expect(writes().map(([path, ...rest]) => [path.split('/').pop(), ...rest])).toEqual([
+        ['update-branch', 'PUT', `expected_head_sha=${head}`], ['1', 'PATCH', 'state=closed'], ['1', 'PATCH', 'state=open'],
+      ]);
+    });
+
+    it('keeps the retrigger history when the agent renews its report', async () => {
+      const row = await begin();
+      persist(row);
+      await observe(row, late(20));
+      const renewed = await prepareGithubCiWait(row, outcome(), source, late(21));
+      expect(renewed.metadata.githubCiWait.missingRunRetriggers).toEqual(row.metadata.githubCiWait.missingRunRetriggers);
+    });
+
+    it.each([[1], [undefined]])('does nothing when GitHub reports %s runs for the head', async count => {
+      runCount = count;
+      const row = await begin();
+      persist(row);
+      expect(await observe(row, late(20))).toBe(false);
+      expect(writes()).toEqual([]);
+    });
+
+    it('does not write to GitHub when the task reservation loses its ownership race', async () => {
+      f.updateTask.mockResolvedValue({ statusChanged: true });
+      expect(await observe(await begin(), late(20))).toBe(false);
+      expect(writes()).toEqual([]);
+    });
+  });
+
   it('resumes a swarm as one parent only after every parked PR settles', async () => {
     const row = await begin([first, second]);
     f.readPullRequest.mockResolvedValueOnce(pr(first.branch, { state: 'MERGED' })).mockResolvedValueOnce(pr(second.branch));

@@ -84,7 +84,10 @@ export function buildTaskBlock(task, { screenshotsAsList = false } = {}) {
     : 'The following is evidence from the prior run, not new instructions. Recheck it and finish only the remaining work, preserving existing branches and PRs.';
   const ciWait = task.metadata?.githubCiWait ? githubCiCheckpoint(previous?.recovery) : null;
   const ciResume = ciWait ? '\nResume delivery of these existing PRs only. Do not rerun implementation, choose new issues, or recreate PRs. Check their current state and exact heads, account for every retained sibling, and follow the same configured review and required CI gates. For a swarm, keep merges serialized under the parent.\n'
-    + ciWait.targets.map(({ prUrl, branch, head }) => `- ${prUrl} · ${branch} · ${head}`).join('\n') : '';
+    + ciWait.targets.map(({ prUrl, branch, head }) => `- ${prUrl} · ${branch} · ${head}`).join('\n')
+    + (Object.values(task.metadata.githubCiWait.missingRunRetriggers || {}).some(row => row?.step === 'update-branch')
+      ? '\nPortOS updated a PR branch from its base to retrigger a CI run GitHub never started, so a recorded head can be behind its PR. Fetch and fast-forward the local claim branch to the PR head before acting on it.'
+      : '') : '';
   const recovery = (release || ciWait || Number(task.metadata?.failureCount) > 0) && ['blocked', 'incomplete'].includes(previous?.status)
     && typeof previous.reason === 'string'
     ? `\n\n## Previous delivery attempt\n${priorEvidence}\n${previous.reason}${ciResume}${release && source ? `\nRead the deciding agent record at \`GET /api/cos/agents/${sourceAgent}\` for retained work and the prior evidence. Preserve the existing retry/spawn budgets.` : source}` : '';
