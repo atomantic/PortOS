@@ -24,7 +24,7 @@
 
 import { readResponseJson } from '../lib/readResponseJson.js';
 import { normalizeReviewFinishReason } from '../lib/reviewerHealth.js';
-import { normalizeChatCompletionUsage } from '../lib/chatCompletionUsage.js';
+import { normalizeChatCompletionUsage, reportedUsageFields } from '../lib/chatCompletionUsage.js';
 import { evaluateSecretEndpoint } from '../lib/aiToolkit/endpointGuard.js';
 import { buildOllamaNativeChatBody, ollamaNativeChatUrl } from '../lib/aiToolkit/internal/ollamaNativeChat.js';
 import { contextWindowRejection } from '../lib/aiToolkit/providerStatus.js';
@@ -32,28 +32,6 @@ import { withOllamaRuntimeContextWindow } from '../lib/ollamaContext.js';
 import { openRouterBodyFragment } from '../lib/aiToolkit/internal/generationOptions.js';
 import { estimateTokens } from '../lib/contextBudget.js';
 import { sendWithCredentialSession } from '../lib/aiToolkit/internal/preHeaderRetry.js';
-
-/**
- * The provider's reported token counts as usage-ledger fields, or `null` when
- * it reported none. A missing count stays missing: the caller estimates, it
- * never records a measured zero.
- */
-function reportedUsageFields(normalized) {
-  if (!normalized || !(normalized.inputTokens || normalized.outputTokens || normalized.cacheReadTokens)) return null;
-  return {
-    tokensIn: normalized.inputTokens,
-    tokensOut: normalized.outputTokens,
-    cacheReadTokens: normalized.cacheReadTokens,
-    cacheWriteTokens: normalized.cacheWriteTokens,
-    ...(normalized.longContext ? {
-      longTokensIn: normalized.inputTokens,
-      longTokensOut: normalized.outputTokens,
-      longCacheReadTokens: normalized.cacheReadTokens,
-      longCacheWriteTokens: normalized.cacheWriteTokens,
-    } : {}),
-    source: 'measured',
-  };
-}
 
 /**
  * Why this prompt provably cannot fit the provider's known context window, as

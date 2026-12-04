@@ -15,6 +15,11 @@
  *   - `services/localModelAssessments.js` — a measurement against a bare
  *     loopback daemon that has no provider record at all.
  *
+ * Two more streaming readers keep their own request building but parse frames
+ * here: the AI Toolkit's run executor (`aiToolkit/internal/apiStreamExecutor.js`,
+ * which also shares the `stream_options` negotiation below) and the voice
+ * pipeline (`services/voice/llm.js`, which accumulates `toolCalls`).
+ *
  * Keeping the SSE read loop here means the reasoning-channel handling, the
  * skip-a-malformed-frame rule, and the partial-output-on-abort behavior are one
  * decision rather than two copies that drift.
@@ -36,18 +41,22 @@ import { describeTransportError, fetchWithPreHeaderRetry, isReplaySafeLocalReque
  * is how `stream_options.include_usage` reports it), so a frame can legitimately
  * carry a usage block and no delta at all.
  */
-export function parseStreamFrame(rawLine) {
+export function parseStreamFrame(rawLine, { onMalformed } = {}) {
   const line = rawLine.trim();
-  if (!line.startsWith('data: ')) return null;
-  const data = line.slice(6).trim();
+  // SSE makes the space after `data:` optional; some proxies drop it.
+  if (!line.startsWith('data:')) return null;
+  const data = line.slice(5).trim();
   if (!data || data === '[DONE]' || data === '✅') return null;
   let parsed;
   try {
     parsed = JSON.parse(data);
   } catch {
+    // A caller that wants to log the skip says so; the frame is skipped either way.
+    onMalformed?.(data);
     return null;
   }
-  const delta = parsed?.choices?.[0]?.delta;
+  const choice = parsed?.choices?.[0];
+  const delta = choice?.delta;
   const frame = {
     content: delta?.content || '',
     // llama.cpp/MTPLX commonly name the hidden channel `reasoning_content`;
@@ -57,6 +66,11 @@ export function parseStreamFrame(rawLine) {
     reasoning: delta?.reasoning || delta?.reasoning_content || delta?.thinking || '',
     // `null` = this frame reported no usage, which is every frame but the last.
     usage: parsed?.usage && typeof parsed.usage === 'object' ? parsed.usage : null,
+    // `null` = this frame did not finish the choice; the closing frame names why.
+    finishReason: typeof choice?.finish_reason === 'string' ? choice.finish_reason : null,
+    // Raw `delta.tool_calls` fragments: a caller that runs tools accumulates
+    // them by `index` itself, since a call's arguments arrive split over frames.
+    toolCalls: Array.isArray(delta?.tool_calls) ? delta.tool_calls : null,
   };
   // llama.cpp puts its authoritative prompt/decode timings on the terminal
   // chunk rather than inside OpenAI's usage object. MTPLX carries a richer
@@ -67,9 +81,9 @@ export function parseStreamFrame(rawLine) {
   return frame;
 }
 
-function isTerminalStreamFrame(rawLine) {
-  const line = rawLine.trim();
-  return line === 'data: [DONE]' || line === 'data: ✅';
+/** Whether a raw SSE line is the `[DONE]` (or `✅`) end-of-stream sentinel. */
+export function isTerminalStreamFrame(rawLine) {
+  return /^data:\s*(\[DONE\]|✅)$/.test(String(rawLine).trim());
 }
 
 // Endpoints that answered 4xx to `stream_options`. A sweep runs hundreds of
@@ -83,6 +97,45 @@ const usageUnsupportedEndpoints = new Set();
 export function __resetUsageSupport() {
   usageUnsupportedEndpoints.clear();
 }
+
+/**
+ * Whether a `POST {url}` may ask for a terminal usage frame. Shared with the AI
+ * Toolkit's streaming executor so one endpoint's rejection is learned once for
+ * every streaming caller in this process.
+ */
+export const usageOptionSupported = (url) => !usageUnsupportedEndpoints.has(url);
+
+/**
+ * Whether a failed response rejected the `stream_options` key itself, and if so
+ * remember the endpoint so later requests stop asking.
+ *
+ * Narrowed to 400/422 AND a body complaining about the key: a bad model or request can be
+ * a 400/422 too, and caching on status alone would disable exact usage for
+ * every later request after one unrelated failure. A 401, 404, 5xx or transport
+ * error says nothing about `stream_options`, and retrying those would double
+ * every real failure.
+ */
+// The option named beside a complaint about it, in either order and within one
+// short clause: "Unrecognized request argument supplied: stream_options",
+// "stream_options is not a valid parameter", or a pydantic `extra_forbidden`
+// whose `loc` names it. The gap may not cross a JSON brace, so a body that
+// merely ECHOES the request (an unrelated error beside the submitted
+// `{"stream_options":{...}}`) never pairs its complaint with the echoed key.
+const USAGE_OPTION_COMPLAINT = 'unrecogni[sz]ed|unknown|unsupported|invalid|not (?:a )?(?:valid|supported|permitted|allowed)|extra[_ ]?(?:inputs?|fields?|forbidden)|unexpected';
+const USAGE_OPTION_REJECTION = new RegExp(
+  `(?:${USAGE_OPTION_COMPLAINT})[^{}\\n]{0,60}?(?:stream_options|include_usage)|(?:stream_options|include_usage)[^{}\\n]{0,60}?(?:${USAGE_OPTION_COMPLAINT})`,
+  'i',
+);
+
+export function noteUsageOptionRejection(url, status, body) {
+  if (status !== 400 && status !== 422) return false;
+  if (!USAGE_OPTION_REJECTION.test(String(body || ''))) return false;
+  usageUnsupportedEndpoints.add(url);
+  return true;
+}
+
+/** The streaming-request fragment that asks for a terminal usage frame. */
+export const USAGE_STREAM_OPTIONS = Object.freeze({ stream_options: Object.freeze({ include_usage: true }) });
 
 /**
  * Normalize a provider `usage` block into the token counts PortOS records.
@@ -281,7 +334,7 @@ export async function* iterateOpenAiChat({
   const url = `${String(endpoint || '').replace(/\/+$/, '')}/chat/completions`;
   // Ask for usage whenever anyone is listening — unless this endpoint already
   // told us it does not understand the key.
-  const includeUsage = typeof onStats === 'function' && !usageUnsupportedEndpoints.has(url);
+  const includeUsage = typeof onStats === 'function' && usageOptionSupported(url);
 
   const post = (withUsage, sessionKey = null) => fetchWithPreHeaderRetry(() => fetch(url, {
     method: 'POST',
@@ -293,7 +346,7 @@ export async function* iterateOpenAiChat({
       stream: true,
       temperature,
       max_tokens: maxTokens,
-      ...(withUsage ? { stream_options: { include_usage: true } } : {}),
+      ...(withUsage ? USAGE_STREAM_OPTIONS : {}),
       ...extraBody,
     }),
   }), {
@@ -325,9 +378,8 @@ export async function* iterateOpenAiChat({
       responseErrorBody = typeof response.clone === 'function'
         ? await response.clone().text().catch(() => '')
         : (response.text ? await response.text().catch(() => '') : response.error || '');
-      if (/stream_options|include_usage/i.test(responseErrorBody)) {
+      if (noteUsageOptionRejection(url, response.status, responseErrorBody)) {
         console.log(`⚠️  Local LLM: ${model} rejected stream_options (${response.status}) — retrying without usage reporting`);
-        usageUnsupportedEndpoints.add(url);
         // Drain the rejected response so its socket is released before the retry.
         await response.body?.cancel?.().catch(() => {});
         responseErrorBody = '';
@@ -344,7 +396,7 @@ export async function* iterateOpenAiChat({
       responseErrorBody = failureBody;
       if (!retry) break;
       responseErrorBody = '';
-      response = await post(includeUsage && !usageUnsupportedEndpoints.has(url), credentialSession.apiKey);
+      response = await post(includeUsage && usageOptionSupported(url), credentialSession.apiKey);
     }
     if (response.ok) credentialSession?.onSuccess();
 

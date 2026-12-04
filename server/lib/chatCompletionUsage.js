@@ -6,6 +6,7 @@
  * `us.api.x.ai`, or a `grok*` model when the endpoint has no host) adds `reasoning_tokens` to output;
  * every other host keeps output as `completion_tokens` only, even for a grok-named model. A prompt at
  * `GROK_LONG_CONTEXT_PROMPT_TOKENS` sets `longContext` for xAI only.
+ * `reportedUsageFields(normalized)` turns that result into the run record's `reportedUsage` ledger fields.
  *
  * xAI's chat-completions example is prompt_tokens 32 + completion_tokens 9 +
  * reasoning_tokens 94 = total_tokens 135, so reasoning is OUTSIDE completion
@@ -71,6 +72,30 @@ export function normalizeChatCompletionUsage(usage, { model, endpoint } = {}) {
     cacheWriteTokens: 0,
     promptTokens: prompt,
     longContext: xai && prompt >= GROK_LONG_CONTEXT_PROMPT_TOKENS,
+    source: 'measured',
+  };
+}
+
+/**
+ * The provider's reported token counts as usage-ledger fields, or `null` when
+ * it reported none (an explicit zero is reported). A missing count stays missing: the caller estimates, it
+ * never records a measured zero.
+ */
+export function reportedUsageFields(normalized) {
+  // `normalizeChatCompletionUsage` is already `null` when the body carried no
+  // finite count, so a reported zero here is a measurement, not an absence.
+  if (!normalized) return null;
+  return {
+    tokensIn: normalized.inputTokens,
+    tokensOut: normalized.outputTokens,
+    cacheReadTokens: normalized.cacheReadTokens,
+    cacheWriteTokens: normalized.cacheWriteTokens,
+    ...(normalized.longContext ? {
+      longTokensIn: normalized.inputTokens,
+      longTokensOut: normalized.outputTokens,
+      longCacheReadTokens: normalized.cacheReadTokens,
+      longCacheWriteTokens: normalized.cacheWriteTokens,
+    } : {}),
     source: 'measured',
   };
 }

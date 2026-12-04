@@ -12,6 +12,7 @@ import { managedOllamaBaseUrl } from '../../lib/ollamaContext.js';
 import { normalizeOpenAiBaseUrl } from '../../lib/localProviderRuntime.js';
 import { isConversationalGemma } from '../../lib/voiceModelCatalog.js';
 import { assertSecretEndpoint } from '../../lib/aiToolkit/endpointGuard.js';
+import { isTerminalStreamFrame, parseStreamFrame } from '../../lib/openAiChatStream.js';
 import { PROBE_TIMEOUT_MS, probeVoiceLlmResidency } from './llmResidency.js';
 import { emitToOperators } from '../socketIo.js';
 
@@ -617,26 +618,22 @@ export const streamChat = async (messages, opts = {}) => {
       while ((idx = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, idx).trim();
         buffer = buffer.slice(idx + 1);
-        if (!line.startsWith('data:')) continue;
-        const payload = line.slice(5).trim();
-        if (payload === '[DONE]') {
+        if (isTerminalStreamFrame(line)) {
           throwIfAborted();
           return finalizeReturn();
         }
-        // Malformed SSE frames (proxy keep-alive, truncated write) would otherwise
-        // abort the whole turn; skip the line and keep streaming.
-        let obj;
-        try { obj = JSON.parse(payload); } catch { continue; }
-        const choice = obj?.choices?.[0];
-        if (choice?.finish_reason) finishReason = choice.finish_reason;
-        const delta = choice?.delta || {};
-        if (delta.content) {
+        // The shared SSE parser skips malformed frames (proxy keep-alive,
+        // truncated write) instead of aborting the whole turn.
+        const frame = parseStreamFrame(line);
+        if (!frame) continue;
+        if (frame.finishReason) finishReason = frame.finishReason;
+        if (frame.content) {
           if (ttfbMs === null) ttfbMs = Date.now() - started;
-          text += delta.content;
-          forwardClean(delta.content);
+          text += frame.content;
+          forwardClean(frame.content);
           throwIfAborted();
         }
-        for (const tc of delta.tool_calls || []) {
+        for (const tc of frame.toolCalls || []) {
           const frag = toolCallFrags.get(tc.index) || {
             index: tc.index,
             id: '',

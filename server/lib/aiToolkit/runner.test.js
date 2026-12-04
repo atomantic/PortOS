@@ -630,7 +630,7 @@ describe('AI Toolkit runner service', () => {
       first.slice(0, 20), first.slice(20),
       line({ message: { role: 'assistant', content: 'he' }, done: false }),
       line({ message: { role: 'assistant', content: 'llo' }, done: false }),
-      line({ message: { role: 'assistant', content: '' }, done: true, done_reason: 'length', prompt_eval_count: 9000 }),
+      line({ message: { role: 'assistant', content: '' }, done: true, done_reason: 'length', prompt_eval_count: 9000, eval_count: 3 }),
     ]);
     const runner = createRunnerService({ dataDir, hooks: { ensureProviderReady: async () => ({ success: true }) } });
     let complete;
@@ -653,6 +653,9 @@ describe('AI Toolkit runner service', () => {
       options: { num_ctx: 16384, temperature: 0.6, num_predict: 256 },
     });
     expect(await readFile(join(dataDir, 'runs', 'run-numctx', 'output.txt'), 'utf-8')).toBe('hello');
+    // The native `done` frame carries Ollama's own counts unasked.
+    const metadata = JSON.parse(await readFile(join(dataDir, 'runs', 'run-numctx', 'metadata.json'), 'utf8'));
+    expect(metadata.reportedUsage).toMatchObject({ tokensIn: 9000, tokensOut: 3, source: 'measured' });
   });
 
   it('sends a supported effort as the Ollama thinking level over the provider boolean', async () => {
@@ -1473,6 +1476,119 @@ describe('AI Toolkit runner service', () => {
 
     expect(metadata.success).toBe(true);
     expect(await readFile(join(dataDir, 'runs', 'run-crlf', 'output.txt'), 'utf-8')).toBe('crlf');
+  });
+
+  // A streamed reader over fixed frames, for the usage-negotiation tests below.
+  const frameStream = (frames) => {
+    let index = 0;
+    return { getReader: () => ({ read: async () => (index < frames.length
+      ? { done: false, value: new TextEncoder().encode(frames[index++]) }
+      : { done: true, value: undefined }) }) };
+  };
+  const runToCompletion = async (dataDir, runId, provider) => {
+    const runner = createRunnerService({ dataDir, hooks: { ensureProviderReady: async () => ({ success: true }) } });
+    let complete;
+    const completed = new Promise(resolve => { complete = resolve; });
+    await runner.executeApiRun({ runId, provider, prompt: 'hi', onComplete: complete });
+    await completed;
+    return JSON.parse(await readFile(join(dataDir, 'runs', runId, 'metadata.json'), 'utf8'));
+  };
+
+  // API runs have no CLI transcript, so without the provider's own terminal
+  // usage frame every hub run was billed as a chars estimate (#21507).
+  it('asks for include_usage and stamps the reported counts on the run', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-usage-'));
+    tempDirs.push(dataDir);
+    providerRequest.mockImplementation(vi.fn(async () => ({ ok: true, body: frameStream([
+      `data: ${JSON.stringify({ choices: [{ delta: { content: 'counted' } }] })}\n`,
+      `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 120, completion_tokens: 9, prompt_tokens_details: { cached_tokens: 20 } } })}\n`,
+      'data: [DONE]\n',
+    ]) })));
+    const metadata = await runToCompletion(dataDir, 'run-usage', runReady({ endpoint: 'http://localhost:11501/v1' }));
+    expect(JSON.parse(providerRequest.mock.calls[0][1].body).stream_options).toEqual({ include_usage: true });
+    expect(metadata).toMatchObject({
+      success: true, selfContainedUsage: true,
+      reportedUsage: { tokensIn: 100, tokensOut: 9, cacheReadTokens: 20, cacheWriteTokens: 0, source: 'measured' },
+    });
+  });
+
+  it('keeps the estimate when the stream reports no usage', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-usage-'));
+    tempDirs.push(dataDir);
+    providerRequest.mockImplementation(vi.fn(async () => ({ ok: true, body: frameStream([
+      `data: ${JSON.stringify({ choices: [{ delta: { content: 'uncounted' } }] })}\n`, 'data: [DONE]\n',
+    ]) })));
+    const metadata = await runToCompletion(dataDir, 'run-no-usage', runReady({ endpoint: 'http://localhost:11502/v1' }));
+    expect(metadata.success).toBe(true);
+    expect(metadata.reportedUsage).toBeUndefined();
+  });
+
+  it('retries once without stream_options when the endpoint rejects it, and remembers', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-usage-'));
+    tempDirs.push(dataDir);
+    const provider = runReady({ endpoint: 'http://localhost:11503/v1' });
+    providerRequest.mockImplementation(vi.fn(async (_url, { body }) => (JSON.parse(body).stream_options
+      ? { ok: false, status: 400, text: async () => '{"error":"Unrecognized request argument supplied: stream_options"}' }
+      : { ok: true, body: frameStream([`data: ${JSON.stringify({ choices: [{ delta: { content: 'plain' } }] })}\n`, 'data: [DONE]\n']) })));
+
+    const first = await runToCompletion(dataDir, 'run-reject-1', provider);
+    expect(first.success).toBe(true);
+    expect(providerRequest.mock.calls.map(([, init]) => 'stream_options' in JSON.parse(init.body))).toEqual([true, false]);
+    expect(await readFile(join(dataDir, 'runs', 'run-reject-1', 'output.txt'), 'utf-8')).toBe('plain');
+
+    providerRequest.mockClear();
+    const second = await runToCompletion(dataDir, 'run-reject-2', provider);
+    expect(second.success).toBe(true);
+    expect(providerRequest).toHaveBeenCalledTimes(1);
+    expect('stream_options' in JSON.parse(providerRequest.mock.calls[0][1].body)).toBe(false);
+  });
+
+  it('records a reported zero-token usage block as measured, not estimated', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-usage-'));
+    tempDirs.push(dataDir);
+    providerRequest.mockImplementation(vi.fn(async () => ({ ok: true, body: frameStream([
+      `data: ${JSON.stringify({ choices: [{ delta: { content: 'x' } }] })}\n`,
+      `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 0, completion_tokens: 0 } })}\n`,
+      'data: [DONE]\n',
+    ]) })));
+    const metadata = await runToCompletion(dataDir, 'run-zero-usage', runReady({ endpoint: 'http://localhost:11507/v1' }));
+    expect(metadata.reportedUsage).toMatchObject({ tokensIn: 0, tokensOut: 0, source: 'measured' });
+  });
+
+  it('keeps the last complete usage block over a later empty or partial one', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-usage-'));
+    tempDirs.push(dataDir);
+    providerRequest.mockImplementation(vi.fn(async () => ({ ok: true, body: frameStream([
+      `data: ${JSON.stringify({ choices: [{ delta: { content: 'x' } }], usage: { prompt_tokens: 5, completion_tokens: 2 } })}\n`,
+      `data: ${JSON.stringify({ choices: [], usage: {} })}\n`,
+      `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 7 } })}\n`,
+      'data: [DONE]\n',
+    ]) })));
+    const metadata = await runToCompletion(dataDir, 'run-partial-usage', runReady({ endpoint: 'http://localhost:11505/v1' }));
+    expect(metadata.reportedUsage).toMatchObject({ tokensIn: 5, tokensOut: 2 });
+  });
+
+  it('does not treat an unrelated 400 that echoes stream_options as a rejection of it', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-usage-'));
+    tempDirs.push(dataDir);
+    const provider = runReady({ endpoint: 'http://localhost:11506/v1' });
+    providerRequest.mockImplementation(vi.fn(async () => ({ ok: false, status: 400,
+      text: async () => '{"error":"model not found","request":{"stream_options":{"include_usage":true}}}' })));
+    expect((await runToCompletion(dataDir, 'run-echo-1', provider)).success).toBe(false);
+    expect(providerRequest).toHaveBeenCalledTimes(1);
+    providerRequest.mockClear();
+    await runToCompletion(dataDir, 'run-echo-2', provider);
+    expect(JSON.parse(providerRequest.mock.calls[0][1].body).stream_options).toEqual({ include_usage: true });
+  });
+
+  it('fails an unrelated 400 without a usage-free retry', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-usage-'));
+    tempDirs.push(dataDir);
+    providerRequest.mockImplementation(vi.fn(async () => ({ ok: false, status: 400, text: async () => 'model not found' })));
+    const metadata = await runToCompletion(dataDir, 'run-bad-model', runReady({ endpoint: 'http://localhost:11504/v1' }));
+    expect(metadata.success).toBe(false);
+    expect(providerRequest).toHaveBeenCalledTimes(1);
+    expect(metadata.error).toMatch(/model not found|400/);
   });
 
   // One corrupt frame mid-stream must not throw away the tokens around it — the

@@ -11,6 +11,8 @@ import { requestProviderStream } from './streamTransport.js';
 import { createRunLifecycle } from './runLifecycle.js';
 import { createRunFinalizer } from './runFinalizer.js';
 import { readFile } from 'fs/promises';
+import { USAGE_STREAM_OPTIONS, normalizeUsage, noteUsageOptionRejection, parseStreamFrame, usageOptionSupported } from '../../openAiChatStream.js';
+import { normalizeChatCompletionUsage, reportedUsageFields } from '../../chatCompletionUsage.js';
 import { runOwnership } from './runOwnership.js';
 import { safeJsonParse } from './runStore.js';
 import { safeSettle } from './runCallbacks.js';
@@ -208,16 +210,39 @@ export function createApiStreamExecutor({
         return null;
       })
       : null;
-    const sendOnce = (apiKey) => fetchWithPreHeaderRetry(() => requestProviderStream(nativeOllamaUrl || `${provider.endpoint}/chat/completions`, {
+    const requestUrl = nativeOllamaUrl || `${provider.endpoint}/chat/completions`;
+    const post = (apiKey, withUsage) => fetchWithPreHeaderRetry(() => requestProviderStream(requestUrl, {
           headers: apiKey ? { ...headers, Authorization: `Bearer ${apiKey}` } : headers,
           signal: controller.signal,
-          body: JSON.stringify(requestBody)
+          body: JSON.stringify(withUsage ? { ...requestBody, ...USAGE_STREAM_OPTIONS } : requestBody)
         }), {
           signal: controller.signal,
           // A caller-owned budget/admission hook accounts for one invocation;
           // do not silently replay a possibly processed local generation.
           allowReplay: !beforeExecute && isReplaySafeLocalRequest(provider),
         }).catch(err => ({ ok: false, error: describeTransportError(err), status: 0 }));
+    // Ask for the provider's own token counts (a terminal `usage` frame) unless
+    // this endpoint already refused the key. Native Ollama reports its counts
+    // on the `done` frame unasked. Token counts are a nice-to-have and the
+    // generation is not, so an endpoint that rejects `stream_options` is asked
+    // again once without it — the shared negotiation in ../../openAiChatStream.js
+    // remembers it, so later runs skip straight to the plain request. A rejected
+    // body was not processed, so the resend is safe even under `beforeExecute`.
+    const sendOnce = async (apiKey) => {
+      const withUsage = !nativeOllamaUrl && usageOptionSupported(requestUrl);
+      const first = await post(apiKey, withUsage);
+      if (!withUsage || first.ok || (first.status !== 400 && first.status !== 422) || controller.signal.aborted) return first;
+      const body = typeof first.clone === 'function'
+        ? await first.clone().text().catch(() => '')
+        : (typeof first.text === 'function' ? await first.text().catch(() => '') : first.error || '');
+      if (!noteUsageOptionRejection(requestUrl, first.status, body)) {
+        // The body may already be consumed (no `clone`); hand back a replayable copy.
+        return typeof first.clone === 'function' ? first : { ...first, ok: false, text: async () => body };
+      }
+      console.log(`⚠️ Run ${runId}: ${requestModel} rejected stream_options (${first.status}) — retrying without usage reporting`);
+      await first.body?.cancel?.().catch(() => {});
+      return post(apiKey, false);
+    };
     const response = !endpointGuard.allowed
       ? { ok: false, error: `Endpoint blocked: ${endpointGuard.reason}`, status: 0 }
       : ready.success
@@ -257,75 +282,64 @@ export function createApiStreamExecutor({
     // ollamaManager.js, voice/llm.js); this loop was the lone holdout.
     let buffer = '';
     let finishReason = null;
+    // The provider's last reported `usage` block; `null` = none arrived, which
+    // keeps the run on the chars estimate rather than a measured zero.
+    let reportedUsage = null;
 
     const consumeLine = (rawLine) => {
-      // A CRLF transport leaves `\r` on each line: it has to come off before
-      // the terminal-sentinel comparison, or `[DONE]\r` falls through to
-      // JSON.parse and throws at the very end of an otherwise-good stream.
-      const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
       // The native Ollama stream is NDJSON — one bare JSON object per line,
-      // no `data: ` framing — reshaped into the OpenAI chunk read below.
+      // no `data: ` framing — reshaped into the OpenAI chunk shape first.
       if (nativeOllamaUrl) {
-        if (!line.trim()) return;
+        const line = rawLine.trim();
+        if (!line) return;
         const frame = safeJsonParse(line, null);
         if (!frame) {
           console.error(`❌ Run ${runId} skipped an unparseable stream frame (${line.length} chars)`);
           return;
         }
-        consumeChunk(ollamaNativeFrameToChunk(frame));
+        const chunk = ollamaNativeFrameToChunk(frame);
+        const choice = chunk.choices[0];
+        consumeFrame({
+          content: choice.delta.content || '',
+          reasoning: choice.delta.thinking || '',
+          usage: chunk.usage || null,
+          finishReason: choice.finish_reason || null,
+        });
         return;
       }
-      if (!line.startsWith('data: ')) return;
-
-      const data = line.slice(6);
-      // `data: ` with an empty payload is a heartbeat on some providers, not a
-      // frame — it must not reach the parse-failure log below, which would
-      // otherwise emit a line per keep-alive for the life of the stream.
-      if (!data.trim() || data === '✅' || data === '[DONE]') return;
-
-      // One malformed frame must not discard the tokens around it. Before the
-      // buffering above, every truncated frame reached here and its throw
-      // aborted the whole run; now a parse failure can only mean the provider
-      // actually emitted a bad frame, which is worth a log line, not the run.
-      const parsed = safeJsonParse(data, null);
-      if (!parsed) {
-        console.error(`❌ Run ${runId} skipped an unparseable stream frame (${data.length} chars)`);
-        return;
-      }
-      consumeChunk(parsed);
+      // The shared SSE parser (../../openAiChatStream.js) strips a CRLF `\r`,
+      // skips heartbeats and the `[DONE]`/`✅` sentinels, and normalizes the
+      // three spellings of the hidden reasoning channel. One malformed frame
+      // must not discard the tokens around it: the buffering below already
+      // reassembles frames cut at a read boundary, so a parse failure here means
+      // the provider actually emitted a bad frame — worth a log line, not the run.
+      const frame = parseStreamFrame(rawLine, {
+        onMalformed: (data) => console.error(`❌ Run ${runId} skipped an unparseable stream frame (${data.length} chars)`),
+      });
+      if (frame) consumeFrame(frame);
     };
 
-    // One OpenAI-shaped chunk — an SSE `data:` frame, or a native Ollama
-    // frame already reshaped by ollamaNativeFrameToChunk.
-    const consumeChunk = (parsed) => {
-      const choice = parsed?.choices?.[0];
-      if (typeof choice?.finish_reason === 'string') finishReason = choice.finish_reason;
-      const delta = choice?.delta;
-
-      // The hidden channel goes by three names: OpenRouter-style endpoints
-      // use `reasoning`, NVIDIA NIM / vLLM / DeepSeek-R1-compatible servers
-      // use `reasoning_content`, and llama.cpp/MTPLX sometimes say
-      // `thinking`. First one present wins — a provider sends one spelling,
-      // and the precedence matches ../openAiChatStream.js so a frame that
-      // somehow carried two would resolve identically on both readers.
-      // Reading only `reasoning` silently discarded EVERY reasoning token
-      // from NIM — `nvidia/nemotron-3.5-lightning-30b-a3b` sends 126 of 128
-      // frames as `reasoning_content` — so the fallback below never fired and
-      // a cut-off run reported `outputSize: 0`, indistinguishable from a
-      // provider that answered nothing at all.
-      const reasoningDelta = delta?.reasoning || delta?.reasoning_content || delta?.thinking;
-      if (reasoningDelta) {
-        reasoning += reasoningDelta;
+    const consumeFrame = (frame) => {
+      if (frame.finishReason) finishReason = frame.finishReason;
+      // Only a block carrying BOTH counts replaces the estimate: a partial one
+      // would bill the missing side as a measured zero, and an empty one must
+      // not erase counts an earlier frame already reported.
+      if (frame.usage) {
+        const counts = normalizeUsage(frame.usage);
+        if (counts.promptTokens !== null && counts.completionTokens !== null) reportedUsage = frame.usage;
+      }
+      // Reading only `reasoning` once silently discarded every NIM reasoning
+      // token (`reasoning_content`), so a cut-off run reported `outputSize: 0`.
+      if (frame.reasoning) {
+        reasoning += frame.reasoning;
         if (!reasoningActivityReported && typeof onReasoningActivity === 'function') {
           reasoningActivityReported = true;
           try { onReasoningActivity(); } catch { /* observational only */ }
         }
       }
-
-      if (delta?.content) {
-        const text = delta.content;
-        output += text;
-        onData?.({ text });
+      if (frame.content) {
+        output += frame.content;
+        onData?.({ text: frame.content });
       }
     };
 
@@ -371,6 +385,9 @@ export function createApiStreamExecutor({
         type: 'success',
         finishReason,
         usedReasoningAsFallback,
+        // Ledger-shaped counts for the usage reconciler, which bills them in
+        // place of the chars estimate; `null` (nothing reported) keeps the estimate.
+        reportedUsage: reportedUsageFields(normalizeChatCompletionUsage(reportedUsage, { model: requestModel, endpoint: provider.endpoint })),
       });
     };
 

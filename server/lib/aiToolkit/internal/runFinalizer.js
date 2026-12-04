@@ -79,7 +79,7 @@ export function createRunFinalizer({
     return { metadata, partialOutput: state.partialOutput };
   };
 
-  const finalizeSuccess = async ({ finishReason, usedReasoningAsFallback }) => {
+  const finalizeSuccess = async ({ finishReason, usedReasoningAsFallback, reportedUsage = null }) => {
     consumeActiveStop(runId);
     try {
       const output = getOutput();
@@ -93,6 +93,13 @@ export function createRunFinalizer({
       metadata.hadReasoning = getReasoning().length > 0;
       metadata.usedReasoningAsFallback = usedReasoningAsFallback;
       if (finishReason) metadata.finishReason = finishReason;
+      // One streamed HTTP request: no CLI transcript or nested session can
+      // belong to it, so the usage reconciler must not scan for one even when
+      // the provider id names a CLI family (`services/usage/usageReconciler.js`).
+      metadata.selfContainedUsage = true;
+      // The provider's own counts replace the chars estimate; absent, the
+      // reconciler keeps estimating rather than recording a measured zero.
+      if (reportedUsage) metadata.reportedUsage = reportedUsage;
       await atomicWrite(metadataPath, metadata);
 
       if (typeof providerStatusService?.markApiSuccess === 'function') {
