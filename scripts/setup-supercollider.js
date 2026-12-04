@@ -24,7 +24,7 @@
  * evidence is not re-run. Exit codes: see SETUP_EXIT_CODES.
  */
 
-import { createInterface } from 'node:readline';
+import { ask } from './lib/askYesNo.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { getSuperColliderStatus, setupSuperColliderRuntime } from '../server/services/superColliderRuntime.js';
 
@@ -78,11 +78,6 @@ function printStatus(status, { log = console.log, warn = console.warn } = {}) {
   const msgLog = status.ready ? log : warn;
   msgLog(`${status.ready ? '🎛️' : '⚠️'} ${status.message}`);
   if (status.action) msgLog(`👉 ${status.action}`);
-}
-
-function ask(question) {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  return new Promise(resolve => rl.question(question, answer => { rl.close(); resolve(/^y(es)?$/i.test(answer.trim())); }));
 }
 
 async function confirmBuild({ yes }) {

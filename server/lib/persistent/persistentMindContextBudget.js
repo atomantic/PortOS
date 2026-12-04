@@ -17,6 +17,7 @@
  */
 
 import { PROVIDERS_PAGE_BREADCRUMB } from '../navManifest.js';
+import { errorText } from './persistentMindErrorText.js';
 
 /** Prefix shared by every stored/public context-budget pause reason. */
 export const CONTEXT_BUDGET_PAUSE_REASON_PREFIX =
@@ -27,11 +28,6 @@ const KNOWN_BELOW_BUDGET_RE =
 
 /** Matches promptRunner's CONTEXT_LENGTH_CATEGORY on refused-before-dispatch errors. */
 const CONTEXT_LENGTH_CATEGORIES = new Set(['context-length', 'context_length', 'context-window']);
-
-function errorText(errorOrMessage) {
-  if (typeof errorOrMessage === 'string') return errorOrMessage;
-  return String(errorOrMessage?.message || errorOrMessage || '');
-}
 
 function attachedCategory(errorOrMessage) {
   if (!errorOrMessage || typeof errorOrMessage !== 'object') return null;

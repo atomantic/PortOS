@@ -27,30 +27,15 @@
  * fork a single app.
  */
 
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, symlinkSync } from 'fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync } from 'fs';
 import { homedir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
-import { importPm2, PM2_BIN_PATH, PM2_DIR } from './lib/pm2Resolve.js';
+import { importPm2, normalizePath, PM2_BIN_PATH, PM2_DIR, withTimeout } from './lib/pm2Resolve.js';
 import { readDependencyHashes } from './lib/dependencyReceipts.js';
 
 const ROOT_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
-
-// APFS and NTFS are case-insensitive, and the daemon's argv is whatever spelling
-// launched it — realpath + case-fold so two spellings of one file compare equal.
-const normalizePath = (path) => {
-  let resolved = path;
-  try {
-    resolved = realpathSync(path);
-  } catch {
-    // Path no longer exists (node_modules wiped since the daemon launched) —
-    // compare the literal spelling rather than giving up.
-  }
-  return process.platform === 'win32' || process.platform === 'darwin'
-    ? resolved.toLowerCase()
-    : resolved;
-};
 
 /**
  * The `lib/Daemon.js` entry out of the daemon's own process.argv.
@@ -107,16 +92,6 @@ export function daemonNeedsRefresh({ report, expectedEntry, expectedVersion, exp
 // no timeout of its own, so an RPC that never answers would stall the whole
 // update indefinitely. Bound it and let the caller's catch fail open instead.
 const PROBE_TIMEOUT_MS = 15000;
-
-const withTimeout = (promise, ms, label) => {
-  let timer;
-  return Promise.race([
-    promise.finally(() => clearTimeout(timer)),
-    new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
-    }),
-  ]);
-};
 
 async function fetchReport(pm2) {
   await withTimeout(

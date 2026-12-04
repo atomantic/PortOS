@@ -7,7 +7,7 @@
 import { randomBytes } from 'crypto';
 
 import { vllmExtraArgs } from './qwenAgentParsers.js';
-import { parseEnvContents, } from './portosEnv.js';
+import { appendEnvLines, parseEnvContents } from './portosEnv.js';
 
 /** Bytes of entropy in a generated key (the doc's `openssl rand -hex 24`). */
 const API_KEY_BYTES = 24;
@@ -50,20 +50,6 @@ export function vllmEnvDefaults({ apiKey, wsl2 = false }) {
       ]
       : []),
   ];
-}
-
-/**
- * Add lines to the end of a `.env`, or return it unchanged when there are none. The separator matters: a file not ending in a newline would splice the first new key onto the operator's last line.
- *
- * @param {string} base
- * @param {string[]} lines
- * @returns {string}
- */
-function appendEnvLines(base, lines) {
-  const text = String(base || '');
-  if (lines.length === 0) return text;
-  const separator = text.length === 0 || text.endsWith('\n') ? '' : '\n';
-  return `${text}${separator}${lines.join('\n')}\n`;
 }
 
 // Re-exported from `portosEnv.js` so existing deep imports keep working; new code should import from there.

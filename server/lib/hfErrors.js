@@ -1,7 +1,11 @@
 // Parse huggingface_hub gated-access errors: `isGatedRepoError(text)` classifies a failure as gated
 // (403/restricted), `extractGatedRepo(text)` → `owner/name` (or null) for the UI's license deep-link.
 //
+// `hfDownloadHttpError(res)` is the shared `onHttpError` for model downloads: it throws the user-facing gated-repo (401/403) or generic failure.
+//
 // Shared by the image runner, MIDI transcription and the LoRA trainer. Pure.
+
+import { ServerError } from './errorHandler.js';
 
 // Gated message shapes: "Access to [model] <repo> is restricted", "Cannot access gated repo for url
 // https://huggingface.co/<repo>/…", or any huggingface.co/<owner>/<repo> URL (backticks tolerated).
@@ -21,3 +25,13 @@ export const GATED_ERROR_RE = /GatedRepoError|Access to (?:model )?[\w.@/-]+ is 
 export function isGatedRepoError(text = '') {
   return GATED_ERROR_RE.test(String(text));
 }
+
+export const hfDownloadHttpError = (res) => {
+  if (res.status === 401 || res.status === 403) {
+    throw new ServerError(
+      `Hugging Face rejected the download (${res.status}) — this repo is gated. Accept its license on Hugging Face and add your HF token in Image Gen settings, then retry.`,
+      { status: res.status, code: 'HF_AUTH' },
+    );
+  }
+  throw new ServerError(`Hugging Face download failed: ${res.status} ${res.statusText}`, { status: 502, code: 'HF_DOWNLOAD_FAILED' });
+};

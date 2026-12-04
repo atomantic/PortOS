@@ -24,7 +24,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { createInterface } from 'node:readline';
+import { ask } from './lib/askYesNo.js';
 import { platform as osPlatform } from 'node:os';
 import { MOTION_SKILL_PACKS, detectMotionSkills, installMotionSkillPack } from '../server/lib/motionSkills.js';
 import { whichFirstSync } from '../server/lib/processEnv.js';
@@ -67,11 +67,6 @@ const hasCommand = (command) => Boolean(whichFirstSync(command));
 const hasFfmpeg = async () => Boolean(await findFfmpeg());
 
 const run = ([command, ...args]) => spawnSync(command, args, { stdio: 'inherit', shell: osPlatform() === 'win32' }).status === 0;
-
-function ask(question) {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  return new Promise(resolve => rl.question(question, answer => { rl.close(); resolve(/^y(es)?$/i.test(answer.trim())); }));
-}
 
 async function status() {
   return { ffmpeg: await hasFfmpeg(), skillPacks: detectMotionSkills() };

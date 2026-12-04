@@ -23,6 +23,7 @@ import { join } from 'path';
 import { getHfCacheRoot, repoToDirName } from '../lib/hfCache.js';
 import { isProjectorName, isShardedGguf } from '../lib/localLlmDisk.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { hfDownloadHttpError } from '../lib/hfErrors.js';
 import { withAbortTimeout } from '../lib/abortTimeout.js';
 import { anyAbortSignal } from '../lib/requestAbort.js';
 import {
@@ -266,16 +267,6 @@ export function pickGgufSibling(model, { file, quant, repo, role = 'model' }) {
     { status: 422, code: 'SPEC_SHARDED_GGUF' },
   );
 }
-
-const hfDownloadHttpError = (res) => {
-  if (res.status === 401 || res.status === 403) {
-    throw new ServerError(
-      `Hugging Face rejected the download (${res.status}) — this repo is gated. Accept its license on Hugging Face and add your HF token in Image Gen settings, then retry.`,
-      { status: res.status, code: 'HF_AUTH' },
-    );
-  }
-  throw new ServerError(`Hugging Face download failed: ${res.status} ${res.statusText}`, { status: 502, code: 'HF_DOWNLOAD_FAILED' });
-};
 
 const streamToFile = async ({ url, headers, destPath, onBytes, expectedSha256, slot }) => (
   streamResumableDownload({

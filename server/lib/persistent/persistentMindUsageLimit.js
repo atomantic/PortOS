@@ -19,6 +19,7 @@
  */
 
 import { analyzeError, ERROR_CATEGORIES } from '../aiToolkit/errorDetection.js';
+import { errorText } from './persistentMindErrorText.js';
 
 /** Clear pauseReason so the Mind UI / Helm watch stay quiet and actionable. */
 export const PROVIDER_USAGE_LIMIT_PAUSE_REASON =
@@ -57,11 +58,6 @@ function attachedCategory(errorOrMessage) {
   if (!errorOrMessage || typeof errorOrMessage !== 'object') return null;
   const value = errorOrMessage.category || errorOrMessage.errorCategory || null;
   return typeof value === 'string' && value ? value : null;
-}
-
-function errorText(errorOrMessage) {
-  if (typeof errorOrMessage === 'string') return errorOrMessage;
-  return String(errorOrMessage?.message || errorOrMessage || '');
 }
 
 /**
