@@ -675,6 +675,20 @@ describe('CoS task routes write operator-action rows (#5594)', () => {
     expect((await request(buildApp()).put('/api/cos/tasks/ghost').send({ priority: 'HIGH' })).status).toBe(404);
     expect(await listUserActions()).toEqual([]);
   });
+
+  it('returns 404 for a missing task and 409 for a non-approval task on POST /tasks/:id/approve', async () => {
+    approveTask.mockResolvedValueOnce({ error: 'Task not found', code: 'NOT_FOUND' });
+    const missing = await request(buildApp()).post('/api/cos/tasks/ghost/approve');
+    expect(missing.status).toBe(404);
+    expect(missing.body.code).toBe('NOT_FOUND');
+
+    approveTask.mockResolvedValueOnce({ error: 'Task does not require approval', code: 'APPROVAL_NOT_REQUIRED' });
+    const notRequired = await request(buildApp()).post('/api/cos/tasks/task-1/approve');
+    expect(notRequired.status).toBe(409);
+    expect(notRequired.body.code).toBe('APPROVAL_NOT_REQUIRED');
+
+    expect(await listUserActions()).toEqual([]);
+  });
 });
 
 // An agent registers as `running` a beat before `spawnAgentForTask` flips its
@@ -806,6 +820,16 @@ describe('GET /api/cos/tasks — bounded view routing (#9677)', () => {
     expect(res.body.pagination).toEqual({ limit: 1, offset: 2, userTotal: 7, cosTotal: 3, total: 10 });
     expect(res.body.user.tasks[0]).toMatchObject({ id: 'user/1', spawning: true });
     expect(res.body.user.grouped).toBeUndefined();
+  });
+
+  it('rejects repeated array limit/offset query params with 400 VALIDATION_ERROR', async () => {
+    for (const query of ['limit=10&limit=20', 'offset=0&offset=10']) {
+      const res = await request(buildApp()).get(`/api/cos/tasks?${query}`);
+      expect(res.status).toBe(400);
+      expect(res.body.code).toBe('VALIDATION_ERROR');
+    }
+    expect(getTaskView).not.toHaveBeenCalled();
+    expect(getAllTasks).not.toHaveBeenCalled();
   });
 
   it('view=full stays the raw store, settled', async () => {

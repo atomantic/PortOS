@@ -2517,11 +2517,11 @@ describe('cosTaskStore.approveTask', () => {
 
   it('rejects a task that does not require approval', async () => {
     await addTask({ description: 'auto', id: 'sys-auto', approvalRequired: false }, 'internal');
-    expect((await approveTask('sys-auto')).error).toBe('Task does not require approval');
+    expect(await approveTask('sys-auto')).toEqual({ error: 'Task does not require approval', code: 'APPROVAL_NOT_REQUIRED' });
   });
 
   it('returns an error when the task is in neither queue', async () => {
-    expect((await approveTask('sys-x')).error).toBe('Task not found');
+    expect(await approveTask('sys-x')).toEqual({ error: 'Task not found', code: 'NOT_FOUND' });
   });
 
   it('releases a USER row that holds for approval, so the hold is not a zombie', async () => {

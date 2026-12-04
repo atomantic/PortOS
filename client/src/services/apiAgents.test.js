@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
 import toast from '../components/ui/Toast';
-import { startMaintenanceRun, hydrateCosAgentDescription, triggerCosJob, getFeatureAgents, updateCosTaskInterval, generateCosDigest } from './apiAgents';
+import { startMaintenanceRun, hydrateCosAgentDescription, triggerCosJob, getFeatureAgents, updateCosTaskInterval, generateCosDigest, getCosTasks } from './apiAgents';
 
 vi.mock('../components/ui/Toast');
 
@@ -117,4 +117,17 @@ it('omits nullish weekId when generating a digest and preserves explicit weekId'
 
   await generateCosDigest('2026-W14');
   expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ weekId: '2026-W14' });
+});
+
+it('forwards limit and offset in getCosTasks query string without leaking them to fetch options', async () => {
+  const fetchMock = okJson({ user: { tasks: [] }, cos: { tasks: [] } });
+  vi.stubGlobal('fetch', fetchMock);
+
+  await getCosTasks({ limit: 25, offset: 50, silent: true });
+
+  const [url, options] = fetchMock.mock.calls[0];
+  expect(url).toContain('/cos/tasks?limit=25&offset=50');
+  expect(options).not.toHaveProperty('limit');
+  expect(options).not.toHaveProperty('offset');
+  expect(options).not.toHaveProperty('silent');
 });

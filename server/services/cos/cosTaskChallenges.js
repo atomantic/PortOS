@@ -34,13 +34,13 @@ export async function approveTask(taskId, { now = Date.now() } = {}) {
     }
 
     if (!found) {
-      return { error: 'Task not found' };
+      return { error: 'Task not found', code: 'NOT_FOUND' };
     }
 
     const { taskType, tasks, taskIndex } = found;
 
     if (!tasks[taskIndex].approvalRequired) {
-      return { error: 'Task does not require approval' };
+      return { error: 'Task does not require approval', code: 'APPROVAL_NOT_REQUIRED' };
     }
 
     // Update approval flags. Approval is editable content (the merge's

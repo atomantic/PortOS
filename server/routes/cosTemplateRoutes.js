@@ -40,6 +40,13 @@ router.post('/templates/:id/use', asyncHandler(async (req, res) => {
   res.json({ success: true, useCount });
 }));
 
+function throwTemplateError(result) {
+  const status = result.code === 'NOT_FOUND' ? 404
+    : result.code === 'BUILTIN_IMMUTABLE' ? 403
+    : 400;
+  throw new ServerError(result.error, { status, code: result.code || 'BAD_REQUEST' });
+}
+
 // PUT /api/cos/templates/:id - Update a template
 router.put('/templates/:id', asyncHandler(async (req, res) => {
   // Only forward keys the caller actually sent — an absent field must leave the
@@ -47,18 +54,14 @@ router.put('/templates/:id', asyncHandler(async (req, res) => {
   const parsed = validateRequest(updateTaskTemplateSchema, req.body);
   const updates = Object.fromEntries(Object.entries(parsed).filter(([, v]) => v !== undefined));
   const result = await taskTemplates.updateTemplate(req.params.id, updates);
-  if (result.error) {
-    throw new ServerError(result.error, { status: 400, code: 'BAD_REQUEST' });
-  }
+  if (result.error) throwTemplateError(result);
   res.json({ success: true, template: result });
 }));
 
 // DELETE /api/cos/templates/:id - Delete a template
 router.delete('/templates/:id', asyncHandler(async (req, res) => {
   const result = await taskTemplates.deleteTemplate(req.params.id);
-  if (result.error) {
-    throw new ServerError(result.error, { status: 400, code: 'BAD_REQUEST' });
-  }
+  if (result.error) throwTemplateError(result);
   res.json(result);
 }));
 

@@ -188,9 +188,13 @@ export async function updateTemplate(templateId, updates) {
   return queueWrite(async () => {
     const state = await loadState();
 
+    if (templateId.startsWith('builtin-')) {
+      return { error: 'Cannot modify built-in templates', code: 'BUILTIN_IMMUTABLE' };
+    }
+
     const index = state.userTemplates.findIndex(t => t.id === templateId);
     if (index === -1) {
-      return { error: 'Template not found or is a built-in template' };
+      return { error: 'Template not found', code: 'NOT_FOUND' };
     }
 
     state.userTemplates[index] = {
@@ -215,12 +219,12 @@ export async function deleteTemplate(templateId) {
 
     // Can't delete built-in templates
     if (templateId.startsWith('builtin-')) {
-      return { error: 'Cannot delete built-in templates' };
+      return { error: 'Cannot delete built-in templates', code: 'BUILTIN_IMMUTABLE' };
     }
 
     const index = state.userTemplates.findIndex(t => t.id === templateId);
     if (index === -1) {
-      return { error: 'Template not found' };
+      return { error: 'Template not found', code: 'NOT_FOUND' };
     }
 
     const deleted = state.userTemplates.splice(index, 1)[0];
