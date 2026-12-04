@@ -1543,6 +1543,18 @@ describe('AI Toolkit runner service', () => {
     expect('stream_options' in JSON.parse(providerRequest.mock.calls[0][1].body)).toBe(false);
   });
 
+  it('records a reported zero-token usage block as measured, not estimated', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-usage-'));
+    tempDirs.push(dataDir);
+    providerRequest.mockImplementation(vi.fn(async () => ({ ok: true, body: frameStream([
+      `data: ${JSON.stringify({ choices: [{ delta: { content: 'x' } }] })}\n`,
+      `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 0, completion_tokens: 0 } })}\n`,
+      'data: [DONE]\n',
+    ]) })));
+    const metadata = await runToCompletion(dataDir, 'run-zero-usage', runReady({ endpoint: 'http://localhost:11507/v1' }));
+    expect(metadata.reportedUsage).toMatchObject({ tokensIn: 0, tokensOut: 0, source: 'measured' });
+  });
+
   it('keeps the last complete usage block over a later empty or partial one', async () => {
     const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-usage-'));
     tempDirs.push(dataDir);

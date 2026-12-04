@@ -9,11 +9,14 @@
  * reasoning-only model must still surface its output.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
+  __resetUsageSupport,
   buildMessages,
   iterateOpenAiChat,
   normalizeUsage,
+  noteUsageOptionRejection,
+  usageOptionSupported,
   normalizeRuntimeTiming,
   parseOllamaStreamFrame,
   isTerminalStreamFrame,
@@ -296,6 +299,32 @@ describe('iterateOpenAiChat', () => {
     expect(read).toHaveBeenCalledOnce();
     expect(cancel).toHaveBeenCalledOnce();
     delete global.fetch;
+  });
+});
+
+describe('noteUsageOptionRejection', () => {
+  afterEach(() => __resetUsageSupport());
+
+  it.each([
+    'unknown field stream_options',
+    '{"error":"Unrecognized request argument supplied: stream_options"}',
+    '{"error":{"message":"stream_options is not a valid parameter"}}',
+    '{"detail":[{"type":"extra_forbidden","loc":["body","stream_options"],"msg":"Extra inputs are not permitted"}]}',
+  ])('treats %s as a rejection of the option and remembers it', (body) => {
+    expect(noteUsageOptionRejection('http://example.com/v1/chat/completions', 400, body)).toBe(true);
+    expect(usageOptionSupported('http://example.com/v1/chat/completions')).toBe(false);
+  });
+
+  it.each([
+    '{"error":"unknown model","request":{"stream_options":{"include_usage":true}}}',
+    '{"request":{"stream_options":{"include_usage":true}},"error":"invalid model"}',
+  ])('does not mistake an unrelated error that echoes the request (%s)', (body) => {
+    expect(noteUsageOptionRejection('http://example.com/v1/chat/completions', 400, body)).toBe(false);
+    expect(usageOptionSupported('http://example.com/v1/chat/completions')).toBe(true);
+  });
+
+  it('ignores statuses other than 400/422', () => {
+    expect(noteUsageOptionRejection('http://example.com/v1/chat/completions', 500, 'unknown field stream_options')).toBe(false);
   });
 });
 

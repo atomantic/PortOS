@@ -117,12 +117,13 @@ export const usageOptionSupported = (url) => !usageUnsupportedEndpoints.has(url)
  */
 // The option named beside a complaint about it, in either order and within one
 // short clause: "Unrecognized request argument supplied: stream_options",
-// "unknown field stream_options", or a pydantic `extra_forbidden` whose `loc`
-// names it. A body that merely ECHOES the request (an unrelated validation
-// error quoting the submitted JSON) names the key without the complaint.
-const USAGE_OPTION_COMPLAINT = 'unrecogni[sz]ed|unknown|unsupported|not (?:supported|permitted|allowed)|extra[_ ]?(?:inputs?|fields?|forbidden)|unexpected';
+// "stream_options is not a valid parameter", or a pydantic `extra_forbidden`
+// whose `loc` names it. The gap may not cross a JSON brace, so a body that
+// merely ECHOES the request (an unrelated error beside the submitted
+// `{"stream_options":{...}}`) never pairs its complaint with the echoed key.
+const USAGE_OPTION_COMPLAINT = 'unrecogni[sz]ed|unknown|unsupported|invalid|not (?:a )?(?:valid|supported|permitted|allowed)|extra[_ ]?(?:inputs?|fields?|forbidden)|unexpected';
 const USAGE_OPTION_REJECTION = new RegExp(
-  `(?:${USAGE_OPTION_COMPLAINT})[^\\n]{0,80}?(?:stream_options|include_usage)|(?:stream_options|include_usage)[^\\n]{0,40}?(?:${USAGE_OPTION_COMPLAINT})`,
+  `(?:${USAGE_OPTION_COMPLAINT})[^{}\\n]{0,60}?(?:stream_options|include_usage)|(?:stream_options|include_usage)[^{}\\n]{0,60}?(?:${USAGE_OPTION_COMPLAINT})`,
   'i',
 );
 
