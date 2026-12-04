@@ -198,7 +198,7 @@ describe('Chief of Staff dashboard', () => {
         { id: 'app-c', name: 'Charlie', overallStatus: 'stopped', pm2ProcessNames: ['idle'], pm2Status: { idle: { name: 'idle', status: 'stopped' } } },
         { id: 'app-d', name: 'Delta', overallStatus: 'n/a' },
         { id: 'app-e', name: 'Echo', overallStatus: 'online', archived: true, pm2ProcessNames: ['web'] },
-        { id: 'app-f', name: 'Foxtrot', overallStatus: 'unknown', pm2ProcessNames: ['remote'] },
+        { id: 'app-f', name: 'Foxtrot', overallStatus: 'unknown', pm2Home: '/srv/other-pm2', pm2ProcessNames: ['remote'] },
       ],
     });
     await renderDashboard(cos);
@@ -221,7 +221,7 @@ describe('Chief of Staff dashboard', () => {
     await renderDashboard(makeCos({
       apps: [
         { id: 'app-a', name: 'Alpha', overallStatus: 'online', pm2ProcessNames: ['web'] },
-        { id: 'app-f', name: 'Foxtrot', overallStatus: 'unknown', pm2ProcessNames: ['remote'] },
+        { id: 'app-f', name: 'Foxtrot', overallStatus: 'unknown', pm2Home: '/srv/other-pm2', pm2ProcessNames: ['remote'] },
       ],
     }));
     expect(panel('Managed apps')).toHaveTextContent('1 up · 1 need a look');
@@ -236,6 +236,24 @@ describe('Chief of Staff dashboard', () => {
       }],
     }));
     expect(within(panel('Managed apps')).getByRole('link', { name: /Bravo/ })).toHaveTextContent('Degraded');
+  });
+
+  it('lists an app PM2 is restarting as down, not stopped, and lets a live read settle an unknown status', async () => {
+    processes.data = [
+      { name: 'loop', status: 'waiting restart', cpu: 0, memory: 0, uptime: null, restarts: 9, restartEvidence: { kind: 'crashLoop' } },
+      { name: 'back', status: 'online', cpu: 2, memory: 2048, uptime: 120_000, restarts: 0 },
+    ];
+    await renderDashboard(makeCos({
+      apps: [
+        { id: 'app-g', name: 'Golf', overallStatus: 'online', pm2ProcessNames: ['loop'] },
+        // Read while PM2 was unreachable; the live snapshot now has its process online.
+        { id: 'app-h', name: 'Hotel', overallStatus: 'unknown', pm2ProcessNames: ['back'] },
+      ],
+    }));
+    const apps = within(panel('Managed apps'));
+    expect(apps.getByRole('link', { name: /Golf/ })).toHaveTextContent('Errored');
+    expect(apps.getByRole('link', { name: /Hotel/ })).toHaveTextContent('Online');
+    expect(apps.queryByText(/stopped app/)).not.toBeInTheDocument();
   });
 
   it('flags a failed live PM2 read and retries it, keeping the cached rows', async () => {

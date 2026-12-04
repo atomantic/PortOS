@@ -17,13 +17,18 @@ const HEALTH = {
 
 // An app is only healthy when every declared process is online and none is in
 // a crash loop; `overallStatus` alone reads "online" when any one process is.
-function appHealth(processes, overallStatus) {
-  if (overallStatus === 'unknown') return 'unknown';
+// A process PM2 is restarting is a failure, never an intentional stop. The app
+// list's `unknown` (PM2 unreadable when the list was read) yields to a live read.
+const isRestarting = (proc) => Boolean(proc.restartEvidence) || proc.status === 'waiting restart';
+
+function appHealth(processes, overallStatus, { live = false } = {}) {
+  if (overallStatus === 'unknown' && !live) return 'unknown';
   if (!processes.length) return overallStatus === 'online' ? 'ok' : 'stopped';
-  if (processes.some(proc => proc.status === 'errored')) return 'down';
+  if (processes.some(proc => proc.status === 'errored' || proc.restartEvidence?.kind === 'errored')) return 'down';
   const online = processes.filter(proc => proc.status === 'online');
+  if (processes.some(isRestarting)) return online.length ? 'partial' : 'down';
   if (online.length === 0) return 'stopped';
-  if (online.length < processes.length || processes.some(proc => proc.restartEvidence)) return 'partial';
+  if (online.length < processes.length) return 'partial';
   return 'ok';
 }
 
@@ -45,8 +50,9 @@ export default function AppsPanel({ apps, appsStatus, onReadApps }) {
       .filter(app => !app.archived && app.overallStatus && app.overallStatus !== 'n/a')
       .map(app => {
         const names = app.pm2ProcessNames || [];
-        const processes = names.map(name => (live && !app.pm2Home ? live.get(name) : app.pm2Status?.[name]) || { name, status: 'not_found' });
-        const health = appHealth(processes, app.overallStatus);
+        const fromLive = Boolean(live) && !app.pm2Home;
+        const processes = names.map(name => (fromLive ? live.get(name) : app.pm2Status?.[name]) || { name, status: 'not_found' });
+        const health = appHealth(processes, app.overallStatus, { live: fromLive });
         const cpu = processes.reduce((sum, proc) => sum + (Number(proc.cpu) || 0), 0);
         const memory = processes.reduce((sum, proc) => sum + (Number(proc.memory) || 0), 0);
         const readAt = Date.now();
