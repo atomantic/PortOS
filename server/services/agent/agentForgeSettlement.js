@@ -150,6 +150,21 @@ async function resolveNoChangeObservation({
     });
 }
 
+// Positive evidence the run changed something: the forge holds a change request for its branch, or the branch holds
+// (or may hold: an unreadable count is not proof of none) commits. A reported no-change result is refused on this.
+function observationShowsChange(observation) {
+  switch (observation?.outcome) {
+    case PR_OBSERVATION.VERIFIED_CLAIM:
+    case PR_OBSERVATION.INVALID_TRAILER:
+    case PR_OBSERVATION.INVALID_DISPOSITION:
+      return true;
+    case PR_OBSERVATION.MISSING_PR:
+      return observation.commitsAhead !== 0;
+    default:
+      return false;
+  }
+}
+
 /**
  * Project the primary observation (and the auxiliary no-change proof, when one
  * was taken) onto the four answers finalize actually needs. One place decides
@@ -167,6 +182,7 @@ async function resolveNoChangeObservation({
  *     and create the PR.
  */
 function resolvePrEvidence({ primaryObservation, noChangeObservation }) {
+  const changeEvidenced = [primaryObservation, noChangeObservation].some(observationShowsChange);
   const primary = PR_OBSERVATION_POLICY[primaryObservation.outcome];
   const provenEmpty = (observation) => observation?.outcome === PR_OBSERVATION.EMPTY_BRANCH;
   const evidence = !primary.namesBranch && provenEmpty(noChangeObservation)
@@ -178,6 +194,7 @@ function resolvePrEvidence({ primaryObservation, noChangeObservation }) {
     completionOk: primary.completionOk,
     completionVerdict: prVerdictFromObservation(primaryObservation),
     branchProvenEmpty: provenEmpty(primaryObservation) || provenEmpty(noChangeObservation),
+    changeEvidenced,
     emptyBranchInconclusiveEvidence: noChangeObservation ? prVerdictFromObservation(noChangeObservation) : null,
     // The branch the surviving evidence names, for the operator-facing log line.
     evidenceBranch: evidence.branch || noChangeObservation?.branch || null,
