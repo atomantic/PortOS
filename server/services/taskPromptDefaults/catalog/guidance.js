@@ -20,20 +20,7 @@ export const CONTRIBUTOR_RELEASE_GH = formatContributorLabelReleaseCommands('"${
 
 export const CONTRIBUTOR_RELEASE_GLAB = formatContributorLabelReleaseCommands('"${NUM}"', { cli: 'glab' }).join('\n');
 
-export const ISSUE_BLOCKER_RECONCILIATION_GH = `**Reconcile stale \`blocked\` labels before selecting work.** For every open issue that
-has the \`blocked\` label, inspect its referenced blockers in the body, comments,
-and native blocked-by relationships. Re-read each blocker live; a blocker is
-satisfied only when it is closed (or its linked PR/MR is merged). Remove the label
-only when at least one explicit issue/PR/MR dependency is identified, every
-referenced dependency is verified satisfied, and no other blocking reason remains.
-Preserve the label when no dependency is identifiable, or when a manual blocker
-such as missing hardware, credentials, or a pending human decision is unresolved.
-For an issue meeting all removal conditions, remove the stale label and verify the readback
-(\`gh issue edit "<num>" --remove-label blocked\`), then treat the issue as
-eligible in this same run. If a blocker is still open, leave the label in place.
-If dependency lookup fails, preserve the label and report the uncertainty; never
-fail open. Apply the same reconciliation to GitLab with \`glab issue update
-"<iid>" --unlabel blocked\`.`;
+export const ISSUE_BLOCKER_RECONCILIATION_GH = `**Reconcile stale \`blocked\` labels before selecting work.** For every open issue that has the \`blocked\` label, inspect its referenced blockers in the body, comments, and native blocked-by relationships. Re-read each blocker live; a blocker is satisfied only when it is closed (or its linked PR/MR is merged). Remove the label only when at least one explicit issue/PR/MR dependency is identified, every referenced dependency is verified satisfied, and no other blocking reason remains. Preserve the label when no dependency is identifiable, or when a manual blocker such as missing hardware, credentials, or a pending human decision is unresolved. For an issue meeting all removal conditions, remove the stale label and verify the readback (\`gh issue edit "<num>" --remove-label blocked\`), then treat the issue as eligible in this same run. If a blocker is still open, leave the label in place. If dependency lookup fails, preserve the label and report the uncertainty; never fail open. Apply the same reconciliation to GitLab with \`glab issue update "<iid>" --unlabel blocked\`.`;
 
 export const REQUIRED_REVIEW_PUBLICATION_RULE = `**Required-review publication rule:** Set \`REVIEW_LIFECYCLE\` to the installation's \`server/scripts/local-review-lifecycle.mjs\`, and \`REVIEW_WORKTREE\`/\`REVIEW_BRANCH\` to the assigned absolute path/branch. Before review, run \`node "$REVIEW_LIFECYCLE" init-status "$REVIEW_WORKTREE" "$REVIEW_BRANCH"\`. If a required reviewer is unavailable (provider, quota, timeout, transport, malformed/empty output or no verdict), record \`review-blocked\` with \`node "$REVIEW_LIFECYCLE" write-status "$REVIEW_WORKTREE" "$REVIEW_BRANCH" review-blocked\`, continue to push and open the PR/MR, keep claim markers and stop before merge. Do not substitute self-review. ${REVIEW_UNAVAILABLE_REPORTING_NOTE} If every reviewer has a configuration fault and none gives a verdict, report: ${ZERO_REVIEWER_COVERAGE_NOTE} Optional (~opt) unavailability leaves \`REVIEW_STATUS=clean\`. Unresolved findings, rejection, failed validation, unpushed fixes or state/publication failure block publication.`;
 

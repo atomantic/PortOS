@@ -11,69 +11,39 @@ export const prompts = {
 
 Repository: {repoPath}
 
-Run the attached slashdo \`/do:release\` workflow non-interactively. Use this
-repository's documented release procedure. A managed application follows its
-own branch and publication conventions.
+Run the attached slashdo \`/do:release\` workflow non-interactively. Use this repository's documented release procedure. A managed application follows its own branch and publication conventions.
 
-For PortOS, read \`docs/VERSIONING.md\` before editing anything. Use the assigned
-release worktree based on \`origin/main\` and one version-bump PR into
-\`main\`. Wait for both \`CI Gate\` and \`Full CI Gate\` on its current head,
-then verify the merge on GitHub. Read the Release workflow result for the
-merge commit and report the tag and Release URL. If publication fails, report the workflow run ID for
-rerun.
+For PortOS, read \`docs/VERSIONING.md\` before editing anything. Use the assigned release worktree based on \`origin/main\` and one version-bump PR into \`main\`. Wait for both \`CI Gate\` and \`Full CI Gate\` on its current head, then verify the merge on GitHub. Read the Release workflow result for the merge commit and report the tag and Release URL. If publication fails, report the workflow run ID for rerun.
 
 {releaseOptions}
 
 ## Step 0: Check publication and readiness
 
-Check for an active release, open release PR, unfinished publication workflow
-and an existing tag for the proposed version. Reconcile a failed publication
-of a merged version through the repository's documented retry procedure.
-Read the full range of commits since the last published release and apply
-the project's readiness rule, including unreleased fragments when the
-project uses them. For PortOS, fewer than two substantive user-visible
-changes is a verified stand-down. Preserve existing checkouts and tags.
+Check for an active release, open release PR, unfinished publication workflow and an existing tag for the proposed version. Reconcile a failed publication of a merged version through the repository's documented retry procedure. Read the full range of commits since the last published release and apply the project's readiness rule, including unreleased fragments when the project uses them. For PortOS, fewer than two substantive user-visible changes is a verified stand-down. Preserve existing checkouts and tags.
 
 ## Step 1: Finish in-flight work needed for the release
 
-Run this step only if enabled. Address a specific release blocker using its
-existing PR and repository review policy. Leave other work with its owners
-and use the repository's admission process for external contributions.
+Run this step only if enabled. Address a specific release blocker using its existing PR and repository review policy. Leave other work with its owners and use the repository's admission process for external contributions.
 
 ## Step 2: Apply dependency updates needed for the release
 
-Run this step only if enabled. Apply the repository's normal dependency
-admission process to each update needed for a verified release blocker.
+Run this step only if enabled. Apply the repository's normal dependency admission process to each update needed for a verified release blocker.
 ${DEPENDABOT_ADMISSION_HOLD_GUIDANCE}
 Red CI from the bump itself needs a fix and revalidation in its owning PR.
 
 ## Step 3: Prepare, validate and deliver
 
-The bundled workflow owns versioning, release notes, the release PR and
-publication. For PortOS, write \`# Release vX.Y.Z - <Fun Name>\` as the first
-release-notes heading. Choose a name for the one or two biggest user-visible wins.
-The same name appears in the PR title and the GitHub release title.
+The bundled workflow owns versioning, release notes, the release PR and publication. For PortOS, write \`# Release vX.Y.Z - <Fun Name>\` as the first release-notes heading. Choose a name for the one or two biggest user-visible wins. The same name appears in the PR title and the GitHub release title.
 
-Use the review defaults rendered in \`{reviewers}\` and carried in the bundled
-invocation. Resolve accepted findings before merging. For PortOS, review
-the preparation and any release-gating fixes added by this run. Run only
-the ordinary \`npm run pregate\` before pushing. The release PR's hosted CI
-provides broad validation.
+Use the review defaults rendered in \`{reviewers}\` and carried in the bundled invocation. Resolve accepted findings before merging. For PortOS, review the preparation and any release-gating fixes added by this run. Run only the ordinary \`npm run pregate\` before pushing. The release PR's hosted CI provides broad validation.
 
 ## Step 4: Resolve blockers
 
-If enabled, reproduce failing checks, fix the cause and validate the corrected
-head. Prefer a fix through normal development when it is separate from the
-release preparation. Keep responsibility for recovery in this run when a
-blocker can be fixed. If you need a database suite to reproduce a failure,
-use the documented test database. Report unmet prerequisites with the
-failing check, PR or workflow run and its evidence. Preserve in-progress
-work for recovery.
+If enabled, reproduce failing checks, fix the cause and validate the corrected head. Prefer a fix through normal development when it is separate from the release preparation. Keep responsibility for recovery in this run when a blocker can be fixed. If you need a database suite to reproduce a failure, use the documented test database. Report unmet prerequisites with the failing check, PR or workflow run and its evidence. Preserve in-progress work for recovery.
 
 ## Report
 
-Include the previous tag, version, release PR and merge commit, workflow run
-and publication result. Explain the decisions you made and any work left open.`,
+Include the previous tag, version, release PR and merge commit, workflow run and publication result. Explain the decisions you made and any work left open.`,
 
   'stash-cleanup': `[Improvement: {appName}] Git Stash Cleanup
 
