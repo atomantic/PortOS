@@ -174,6 +174,11 @@ vi.mock('../services/modelCapabilityTests.js', () => ({
 vi.mock('../services/modelCapabilityTestStore.js', () => ({
   deleteResult: vi.fn(),
 }));
+vi.mock('../services/codingTrials.js', () => ({
+  getCodingTrials: vi.fn(),
+  startCodingTrials: vi.fn(),
+  cancelCodingTrials: vi.fn(),
+}));
 vi.mock('../services/audioModels.js', () => ({
   listUserModels: vi.fn(),
 }));
@@ -210,6 +215,7 @@ import { cancelJevTraining } from '../services/jevTraining.js';
 import { updateSettingsWith } from '../services/settings.js';
 import { runLocalLlmTest } from '../services/localLlmPlayground.js';
 import { runCapabilityTest } from '../services/modelCapabilityTests.js';
+import { cancelCodingTrials, startCodingTrials } from '../services/codingTrials.js';
 import { getMeasuredFits } from '../services/localModelAssessmentStore.js';
 
 const mounts = [
@@ -218,13 +224,17 @@ const mounts = [
   ['/api/local-llm', localLlmRoutes],
 ];
 
+const CODING_TRIAL_ID = '11111111-1111-4111-8111-111111111111';
 const mtplxCancel = ['post', '/api/local-llm/mtplx/models/pull/cancel', undefined, cancelMtplxModelPull];
 const slotstreamRemoval = ['post', '/api/local-llm/slotstream/models/remove', { model: 'example-model' }, removeSlotstreamModel];
 const benchmarkCancel = ['post', '/api/local-llm/assessments/agent-benchmark/cancel', undefined, cancelOpenCodeAgentBenchmark];
 const trainingCancel = ['post', '/api/local-llm/jev/heads/train/cancel', undefined, cancelJevTraining];
+const codingTrialsStart = ['post', '/api/local-llm/coding-trials', { presets: ['alpha-preset', 'beta-preset'] }, startCodingTrials];
+const codingTrialsCancel = ['post', '/api/local-llm/coding-trials/cancel', { id: CODING_TRIAL_ID }, cancelCodingTrials];
 const writes = [
   benchmarkCancel,
   trainingCancel,
+  codingTrialsCancel,
   slotstreamRemoval,
   mtplxCancel,
   ['post', '/api/local-llm/capability-tests/run', { backend: 'ollama', modelId: 'example-model', testId: 'sandbox-repair' }, runCapabilityTest],
@@ -246,6 +256,8 @@ describe('operator authority for browser, harness and local-runtime management',
     removeSlotstreamModel.mockResolvedValue({ success: true });
     runOpenCodeAgentBenchmark.mockResolvedValue({ completed: true });
     runCapabilityTest.mockResolvedValue({ passed: true });
+    startCodingTrials.mockResolvedValue({ id: CODING_TRIAL_ID, status: 'running' });
+    cancelCodingTrials.mockReturnValue({ id: CODING_TRIAL_ID, status: 'cancelling' });
     getStatus.mockResolvedValue({ available: true });
     listModels.mockResolvedValue([]);
     getMeasuredFits.mockResolvedValue({});
@@ -260,11 +272,14 @@ describe('operator authority for browser, harness and local-runtime management',
     await expectRemoteRefusal(mounts, slotstreamRemoval);
     await expectRemoteRefusal(mounts, benchmarkCancel);
     await expectRemoteRefusal(mounts, trainingCancel);
+    await expectRemoteRefusal(mounts, codingTrialsStart);
+    await expectRemoteRefusal(mounts, codingTrialsCancel);
   });
 
   it('preserves local and delegated-agent runtime management and inference', async () => {
     await expectAuthorizedWorkflows({ auth, mounts, workflows: [
       ...writes.map(([method, path, body, effect]) => [method, path, body, effect, 200]),
+      [...codingTrialsStart, 202],
       ['post', '/api/local-llm/install', { backend: 'ollama', modelId: 'example-model' }, installModel, 200],
       ['post', '/api/local-llm/test/stream', { backend: 'ollama', modelId: 'example-model', prompt: 'Example' }, runLocalLlmTest, 200],
     ] });
