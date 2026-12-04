@@ -164,26 +164,28 @@ function CapabilityRecommendations({ report, onOpen, stale, disabled }) {
   const tasks = TASK_FILTERS.filter((task) => task.id !== 'all');
   return (
     <div className="bg-port-bg border border-port-accent/30 rounded-lg p-3 space-y-2">
-      <div className="flex items-center gap-1.5 text-xs text-gray-300">
-        <Trophy size={12} className="text-port-accent" />
-        <h4 className="font-medium">Evidence-based task picks</h4>
-        <span className="text-[10px] text-gray-500">recorded checks only</span>
+      <div className="flex items-center gap-1.5 text-sm text-white">
+        <Trophy size={14} className="text-port-accent" />
+        <h4 className="font-semibold">Evidence-based task picks</h4>
       </div>
-      <p className="text-[11px] text-gray-500 leading-snug">
-        These leaders are task-specific, not a generic model rank. Unmeasured models are left out; the
-        writing result is a structural screen, so open the saved scene before choosing a voice. Tied
-        structural results favor an explicitly task-specialized model name.
-      </p>
+      <details className="text-[11px]">
+        <summary className="cursor-pointer text-gray-400">How picks are chosen</summary>
+        <p className="text-gray-400 leading-snug pt-1">
+          Recorded checks only. These leaders are task-specific, not a generic model rank. Unmeasured models are left out; the
+          writing result is a structural screen, so open the saved scene before choosing a voice. Tied
+          structural results favor an explicitly task-specialized model name.
+        </p>
+      </details>
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
         {tasks.map((task) => {
           const winner = bestForTask(models, tests, task);
           return (
             <div key={task.id} className="bg-port-card border border-port-border/70 rounded p-2 space-y-1.5">
-              <div className="text-[11px] text-gray-300">Best {task.label.toLowerCase()} evidence</div>
+              <div className="text-[10px] uppercase tracking-wide text-gray-400">Best {task.label.toLowerCase()} evidence</div>
               {winner ? (
                 <>
-                  <div className="text-[11px] text-white font-mono break-all">{winner.model.modelId}</div>
-                  <div className="text-[10px] text-gray-500">{winner.model.runtimeLabel} · {winner.slot.result.summary}</div>
+                  <div className="text-sm font-semibold text-white font-mono break-all">{winner.model.modelId}</div>
+                  <div className="text-[11px] text-gray-300">{winner.model.runtimeLabel} · {winner.slot.result.summary}</div>
                   <button
                     type="button"
                     onClick={() => onOpen(winner.model.backend, winner.model.modelId, winner.test.id)}
@@ -194,7 +196,7 @@ function CapabilityRecommendations({ report, onOpen, stale, disabled }) {
                   </button>
                 </>
               ) : !stale && (
-                <span className="text-[10px] text-gray-600 italic">Run the {task.label.toLowerCase()} check to rank it.</span>
+                <span className="text-[11px] text-gray-400 italic">No ranked result yet</span>
               )}
             </div>
           );

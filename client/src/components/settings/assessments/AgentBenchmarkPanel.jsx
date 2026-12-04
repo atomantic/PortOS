@@ -117,21 +117,21 @@ export default function AgentBenchmarkPanel({ active, disabled }) {
           const result = results?.[modelKey(target)];
           return (
             <div key={modelKey(target)} className="bg-port-card border border-port-border/70 rounded p-2 space-y-1.5">
-              <div className="text-[11px] text-gray-300">{target.label}</div>
-              <div className="text-[10px] text-gray-500 font-mono break-all">{target.modelId}</div>
+              <div className="text-xs font-medium text-white">{target.label}</div>
+              <div className="text-[11px] text-gray-400 font-mono break-all">{target.modelId}</div>
+              {result?.completed && (
+                <div className="text-base font-semibold text-white tabular-nums">{formatDurationMs(result.elapsedMs)}</div>
+              )}
               {result && (
-                <div className={`text-[10px] ${result.completed ? 'text-emerald-400' : 'text-port-warning'}`}>
+                <div className={`text-[11px] ${result.completed ? 'text-emerald-400' : 'text-port-warning'}`}>
                   {result.completed ? 'sentinel complete' : (result.error || 'task failed')}
                 </div>
               )}
               {result?.completed && (
-                <div className="text-[10px] text-gray-400 space-y-0.5">
-                  <div>
-                    {result.toolCalls === null || result.toolCalls === undefined
-                      ? 'PTY-backed TUI'
-                      : `${result.toolCalls} tool call${result.toolCalls === 1 ? '' : 's'}`}
-                    {' · '}{formatDurationMs(result.elapsedMs)}
-                  </div>
+                <div className="text-[11px] text-gray-400">
+                  {result.toolCalls === null || result.toolCalls === undefined
+                    ? 'PTY-backed TUI'
+                    : `${result.toolCalls} tool call${result.toolCalls === 1 ? '' : 's'}`}
                 </div>
               )}
               <button

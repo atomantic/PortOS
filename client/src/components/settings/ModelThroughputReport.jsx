@@ -38,7 +38,7 @@ const charsRateText = (row) => (row.reasoningHidden === true ? 'n/a (reasoning)'
 
 const Rate = ({ value, estimated, suffix = '' }) => (
   Number.isFinite(value)
-    ? <span className="text-gray-200 whitespace-nowrap">{rateText(value, estimated)}{suffix}</span>
+    ? <span className="text-white whitespace-nowrap">{rateText(value, estimated)}{suffix}</span>
     : <span className="text-gray-600">{rateText(value, estimated)}</span>
 );
 
@@ -122,8 +122,8 @@ export default function ModelThroughputReport({ report, runtimeLabelFor }) {
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <h3 className="text-xs font-medium text-gray-400 flex items-center gap-1.5">
-          <Timer size={12} /> Tokens per second / test time
+        <h3 className="text-sm font-semibold text-white flex items-center gap-1.5">
+          <Timer size={14} className="text-port-accent" /> Tokens per second / test time
         </h3>
         <button
           onClick={copy}
@@ -133,27 +133,34 @@ export default function ModelThroughputReport({ report, runtimeLabelFor }) {
           {copied ? <><Check size={11} /> Copied</> : <><Copy size={11} /> Copy table</>}
         </button>
       </div>
-      <p className="text-[11px] text-gray-500">
-        Generation speed after the first token — exact tokens/s when the runtime reports usage, with chars/s
-        beside it as the universal cross-runtime fallback. Prefill speed (how fast the prompt was read) and
-        time to first token are beside them, so a model that decodes fast but chews slowly through long context
-        is visible as such. Each context column shows its throughput on top and the total elapsed time for
-        that individual test below it.
-        {report.modelsWithTokenRates < rows.length && (
-          <> A <span className="text-gray-400">—</span> means the runtime reported no token counts for that
-          reading; its chars/s figure is in the ranked list above.</>
-        )}
-        {rows.some((row) => row.timingSource === 'wall-clock') && (
-          <> Some local endpoints expose exact token counts but no decode duration; those rates use end-to-end wall clock and are marked below.</>
-        )}
-      </p>
+      <details className="text-[11px]">
+        <summary className="cursor-pointer text-gray-400">How to read this table</summary>
+        <p className="text-gray-400 pt-1">
+          Generation speed after the first token — exact tokens/s when the runtime reports usage, with chars/s
+          beside it as the universal cross-runtime fallback. Prefill speed (how fast the prompt was read) and
+          time to first token are beside them, so a model that decodes fast but chews slowly through long context
+          is visible as such. Each context column shows its throughput on top and the total elapsed time for
+          that individual test below it.
+        </p>
+      </details>
+      {/* Caveats that apply to rows on screen stay visible, not folded away. */}
+      {(report.modelsWithTokenRates < rows.length || rows.some((row) => row.timingSource === 'wall-clock')) && (
+        <p className="text-[11px] text-gray-400">
+          {report.modelsWithTokenRates < rows.length && (
+            <>A — means the runtime reported no token counts for that reading; its chars/s figure is in the ranked list.</>
+          )}
+          {rows.some((row) => row.timingSource === 'wall-clock') && (
+            <> Some local endpoints expose exact token counts but no decode duration; those rates use end-to-end wall clock and are marked below.</>
+          )}
+        </p>
+      )}
 
       {/* Wide by nature — one column per sampled context. Scrolls inside its own
           box so the page body never scrolls sideways on a phone. */}
       <div className="overflow-x-auto border border-port-border rounded-lg">
         <table className="w-full text-[11px] min-w-[560px]">
           <thead>
-            <tr className="text-gray-500 border-b border-port-border">
+            <tr className="text-gray-400 border-b border-port-border">
               <th scope="col" className="text-left font-medium px-2 py-1.5">Model</th>
               <th scope="col" className="text-right font-medium px-2 py-1.5 whitespace-nowrap">Rate basis</th>
               <th scope="col" className="text-right font-medium px-2 py-1.5 whitespace-nowrap">tok/s</th>
@@ -173,22 +180,23 @@ export default function ModelThroughputReport({ report, runtimeLabelFor }) {
             {indexed.map(({ row, byContext }) => (
                 <tr key={`${row.backend}:${row.modelId}@${row.tuningKey}`} className="border-b border-port-border/50 last:border-0">
                   <td className="px-2 py-1.5 min-w-0">
-                    <div className="text-gray-200 font-mono break-all">{row.modelId}</div>
-                    <div className="text-[10px] text-gray-500">
+                    <div className="text-white font-medium font-mono break-all">{row.modelId}</div>
+                    <div className="text-[10px] text-gray-400">
                       {runtimeLabelFor?.(row.backend) || row.backend}
                       <span className="mx-1">·</span>
                       {row.tuningLabel || 'backend defaults'}
-                      <span className="mx-1">·</span>
-                      <span className={row.timingSource === 'wall-clock' ? 'text-port-warning' : ''} title="How the runtime timing was obtained">
-                        {timingLabel(row.timingSource)}
-                      </span>
                       {row.staleness?.stale && <span className="ml-1 text-port-warning">stale</span>}
                       {/* The numbers are real but describe a configuration nobody
                           asked for — say so here too, not only in the ranked list. */}
                       {tuningNoticeChip(row) && <span className="ml-1 text-port-warning">{tuningNoticeChip(row)}</span>}
                     </div>
                   </td>
-                  <td className="px-2 py-1.5 text-right text-gray-500 whitespace-nowrap">{timingLabel(row.timingSource)}</td>
+                  <td
+                    className={`px-2 py-1.5 text-right whitespace-nowrap ${row.timingSource === 'wall-clock' ? 'text-port-warning' : 'text-gray-400'}`}
+                    title="How the runtime timing was obtained"
+                  >
+                    {timingLabel(row.timingSource)}
+                  </td>
                   <td className="px-2 py-1.5 text-right"><Rate value={row.meanTokensPerSecond} estimated={row.tokensEstimated} /></td>
                   <td className="px-2 py-1.5 text-right">
                     {row.reasoningHidden === true
@@ -218,7 +226,7 @@ export default function ModelThroughputReport({ report, runtimeLabelFor }) {
                             : <Rate value={point?.tokensPerSecond} estimated={row.tokensEstimated} />}
                           {point && (
                             <span
-                              className="text-gray-500 whitespace-nowrap"
+                              className="text-gray-400 whitespace-nowrap"
                               title="Total elapsed time for this context test"
                             >
                               {elapsedText(point.totalMs)}

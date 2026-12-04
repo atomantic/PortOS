@@ -1172,7 +1172,7 @@ it('offers to retry the capability report without recommending unmeasured checks
   await renderPanel('/models/performance/capabilities');
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not load capability tests');
-  expect(screen.queryByText(/check to rank it/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/No ranked result yet/)).not.toBeInTheDocument();
   expect(screen.queryByText(/No local models are installed/)).not.toBeInTheDocument();
 
   await user.click(screen.getByRole('button', { name: 'Retry' }));

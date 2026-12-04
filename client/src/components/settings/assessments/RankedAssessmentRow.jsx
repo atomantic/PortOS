@@ -12,13 +12,32 @@ import { StalePill, VerdictPill } from './AssessmentBadges';
 
 const AXIS_LABEL = { capability: 'Capability', speed: 'Speed', fidelity: 'Context stability', memory: 'Memory headroom' };
 
+// Bars read at a glance: strong, middling and weak scores carry their own tone
+// so a row's shape is visible before any number is read.
+const axisTone = (pct) => (pct >= 70 ? 'success' : pct >= 35 ? 'accent' : 'warning');
+
+const ICON_BUTTON = 'min-h-8 min-w-8 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center rounded text-gray-400 hover:bg-port-border/60 transition-colors disabled:opacity-50';
 
 // `null` is NOT MEASURED and must render as such — never as 0, and never as a
 // dash the reader could mistake for "measured, none".
+const NotMeasured = ({ children = 'not measured', title }) =>
+  <span className="text-gray-500 italic font-normal" title={title}>{children}</span>;
+
 const Measured = ({ value, suffix = '', digits = 0 }) =>
   (typeof value === 'number' && Number.isFinite(value)
     ? <>{value.toFixed(digits)}{suffix}</>
-    : <span className="text-gray-600 italic">not measured</span>);
+    : <NotMeasured />);
+
+// One headline number: the value leads, the label sits small beneath it.
+function Stat({ label, children, sub }) {
+  return (
+    <div className="min-w-0">
+      <div className="text-sm sm:text-base font-semibold text-white tabular-nums break-words">{children}</div>
+      {sub && <div className="text-[10px] text-gray-400">{sub}</div>}
+      <div className="text-[10px] uppercase tracking-wide text-gray-500">{label}</div>
+    </div>
+  );
+}
 
 /**
  * What this model has PROVED, beside what it is fast at.
@@ -29,7 +48,8 @@ const Measured = ({ value, suffix = '', digits = 0 }) =>
  * on the models that matter most.
  *
  * The chips themselves are the matrix's own `TestCell`, so the two surfaces on
- * one page cannot drift into rendering the same verdict differently.
+ * one page cannot drift into rendering the same verdict differently. Each chip
+ * carries its test's name, so an unrun test is one compact "▷ name" button.
  */
 function CapabilityStrip({ capability, backend, modelId, tests, onOpen }) {
   if (!capability) return null;
@@ -38,28 +58,42 @@ function CapabilityStrip({ capability, backend, modelId, tests, onOpen }) {
   const labelFor = (testId) => tests?.find((t) => t.id === testId)?.label || testId;
 
   return (
-    <div className="border-t border-port-border/70 pt-2 flex items-center gap-2 flex-wrap">
-      <span className="text-[11px] text-gray-500">Capability tests</span>
+    <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+      <span className="text-[10px] uppercase tracking-wide text-gray-500 mr-1">Tests</span>
       {runnable.map((slot) => (
-        <span key={slot.testId} className="flex items-center gap-1.5">
-          <span className="text-[11px] text-gray-400">{labelFor(slot.testId)}</span>
-          <TestCell slot={slot} onOpen={() => onOpen(backend, modelId, slot.testId)} />
-        </span>
+        <TestCell
+          key={slot.testId}
+          slot={slot}
+          label={labelFor(slot.testId)}
+          onOpen={() => onOpen(backend, modelId, slot.testId)}
+        />
       ))}
     </div>
   );
 }
 
-export default function RankedAssessmentRow({ entry, runtimeLabel, onRemeasure, onDelete, onSweepTunings, sweepVariants, busy, capability, capabilityTests, onOpenCapabilityTest, selected, search }) {
+export default function RankedAssessmentRow({ entry, rank, runtimeLabel, onRemeasure, onDelete, onSweepTunings, sweepVariants, busy, capability, capabilityTests, onOpenCapabilityTest, selected, search }) {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const perf = entry.performance || {};
+  const score = Number.isFinite(entry.score) ? Math.round(entry.score * 100) : null;
+  // The score renormalizes over MEASURED axes, so a model with partial
+  // evidence can outrank a fully-measured one. Say so beside the score rather
+  // than presenting the rank as though it rested on the same footing.
+  const partial = Number.isFinite(entry.coverage) && entry.coverage < 1;
+  const throughput = throughputLabel(perf);
+
   return (
-    <div className={`bg-port-bg border rounded-lg p-3 space-y-2 ${selected ? 'border-port-accent/70' : 'border-port-border'}`}>
-      <div className="flex items-start justify-between gap-2 flex-wrap">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-sm text-white font-mono break-all">{entry.modelId}</span>
-            <span className="text-[10px] text-gray-500">{runtimeLabel}</span>
+    <div className={`bg-port-card border rounded-lg p-3 space-y-3 ${selected ? 'border-port-accent ring-1 ring-port-accent/40' : 'border-port-border'}`}>
+      <div className="flex items-start gap-3">
+        {Number.isFinite(rank) && (
+          <span className="shrink-0 w-7 h-7 rounded-full bg-port-accent/15 text-port-accent text-sm font-bold inline-flex items-center justify-center tabular-nums" aria-label={`Rank ${rank}`}>
+            {rank}
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold text-white font-mono break-all">{entry.modelId}</div>
+          <div className="flex items-center gap-1.5 flex-wrap mt-1">
+            <span className="text-[11px] text-gray-400">{runtimeLabel}</span>
             <VerdictPill verdict={entry.verdict} />
             <StalePill staleness={entry.staleness} />
             {/* Which launch configuration this reading describes. Shown even for
@@ -77,39 +111,111 @@ export default function RankedAssessmentRow({ entry, runtimeLabel, onRemeasure, 
               configuration never reached the daemon is never RANKED. The server
               pulls it out of `scorable` and into `excluded`, which renders the
               reason below — see `getAssessmentReport`. */}
-          <p className="text-xs text-gray-400 mt-1">{entry.explanation}</p>
           {entry.staleness?.stale && (
-            <p className="text-[11px] text-port-warning mt-0.5">
+            <p className="text-[11px] text-port-warning mt-1">
               {entry.staleness.description} Measure again to refresh it.
             </p>
           )}
-          {/* The score renormalizes over MEASURED axes, so a model with partial
-              evidence can outrank a fully-measured one. Say so rather than
-              presenting the rank as though it rested on the same footing. */}
-          {Number.isFinite(entry.coverage) && entry.coverage < 1 && (
-            <p className="text-[11px] text-gray-500 mt-0.5">
-              Ranked on {Math.round(entry.coverage * 100)}% of this intent&apos;s criteria — the rest went unmeasured.
-            </p>
-          )}
         </div>
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
+        {score !== null && (
+          <div
+            className="shrink-0 text-right"
+            title={partial ? `Ranked on ${Math.round(entry.coverage * 100)}% of this intent's criteria; the rest went unmeasured.` : 'Overall score for this intent'}
+          >
+            <div className="text-xl font-bold text-white tabular-nums leading-none">{score}</div>
+            <div className={`text-[10px] mt-0.5 ${partial ? 'text-port-warning' : 'text-gray-500'}`}>
+              {partial ? `${Math.round(entry.coverage * 100)}% measured` : 'score'}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-2">
+        {/* Tokens/s where the runtime reported token counts — the figure people
+            compare local models on — with chars/s underneath as the universal
+            one. A runtime that reports no usage shows chars/s alone rather than
+            a tokens/s figure divided out of it. */}
+        <Stat
+          label="Throughput"
+          sub={Number.isFinite(perf.meanTokensPerSecond) && (
+            <span title={perf.reasoningHidden === true ? reasoningHiddenTitle(perf.meanTokensPerSecond) : undefined}>
+              {perf.reasoningHidden === true
+                ? 'chars/s n/a (reasoning)'
+                : <Measured value={perf.meanCharsPerSecond} suffix=" chars/s" />}
+            </span>
+          )}
+        >
+          {throughput || (perf.reasoningHidden === true
+            ? <NotMeasured title={reasoningHiddenTitle(perf.meanTokensPerSecond)}>n/a (reasoning)</NotMeasured>
+            : <NotMeasured />)}
+        </Stat>
+        <Stat label="First token">
+          {Number.isFinite(perf.meanTtftMs) ? formatDurationMs(perf.meanTtftMs) : <NotMeasured />}
+        </Stat>
+        <Stat label="Max context">
+          {Number.isFinite(perf.maxWorkingContextTokens)
+            ? `${formatContextTokens(perf.maxWorkingContextTokens)} tokens`
+            : <NotMeasured />}
+        </Stat>
+        <Stat label="Resident"><Measured value={entry.residentGb} suffix=" GB" digits={1} /></Stat>
+      </div>
+
+      {/* Per-axis bars, so the ranking is explainable rather than a bare score.
+          An unmeasured axis renders as text, never as an empty bar the reader
+          would read as "scored zero". */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-2">
+        {Object.entries(AXIS_LABEL).map(([axis, label]) => {
+          const value = entry.scores?.[axis];
+          const pct = Number.isFinite(value) ? Math.round(value * 100) : null;
+          return (
+            <div key={axis} className="min-w-0 space-y-1">
+              <div className="flex items-baseline justify-between gap-2 text-[11px]">
+                <span className="text-gray-400 truncate" title={label}>{label}</span>
+                {pct !== null
+                  ? <span className="text-white font-semibold tabular-nums">{pct}</span>
+                  : <NotMeasured>n/a</NotMeasured>}
+              </div>
+              {pct !== null && (
+                <ProgressBar
+                  percent={pct}
+                  label={`${label} score`}
+                  role="meter"
+                  valueText={String(pct)}
+                  tone={axisTone(pct)}
+                  track="border"
+                />
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-port-border pt-2">
+        <CapabilityStrip
+          capability={capability}
+          backend={entry.backend}
+          modelId={entry.modelId}
+          tests={capabilityTests}
+          onOpen={onOpenCapabilityTest}
+        />
+        <div className="flex flex-wrap items-center gap-1 ml-auto">
           <Link
             to={{ pathname: localModelAssessmentPath(entry), search }}
             aria-label={`View evidence for ${entry.modelId}`}
             aria-current={selected ? 'page' : undefined}
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-400 hover:text-port-accent transition-colors"
-            title="View selected evidence"
+            className={`${ICON_BUTTON} ${selected ? 'text-port-accent' : 'hover:text-port-accent'}`}
+            title="View evidence"
           >
-            <BarChart3 size={13} />
+            <BarChart3 size={15} />
           </Link>
           <button
             onClick={() => onRemeasure(entry)}
             disabled={busy}
             title="Measure again (and adjust tuning)"
             aria-label={`Measure ${entry.modelId} again`}
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-400 hover:text-white transition-colors disabled:opacity-50"
+            className={`${ICON_BUTTON} hover:text-white`}
           >
-            <RefreshCw size={13} />
+            <RefreshCw size={15} />
           </button>
           {/* Only offered where the runtime declares a knob worth varying —
               a one-entry grid is the baseline alone, which `compareTunings`
@@ -120,9 +226,9 @@ export default function RankedAssessmentRow({ entry, runtimeLabel, onRemeasure, 
               disabled={busy}
               title={`Measure this model under ${sweepVariants} launch configurations and rank them`}
               aria-label={`Sweep tunings for ${entry.modelId}`}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-400 hover:text-white transition-colors disabled:opacity-50"
+              className={`${ICON_BUTTON} hover:text-white`}
             >
-              <SlidersHorizontal size={13} />
+              <SlidersHorizontal size={15} />
             </button>
           )}
           {isConfirming(entry) ? (
@@ -140,92 +246,13 @@ export default function RankedAssessmentRow({ entry, runtimeLabel, onRemeasure, 
               disabled={busy}
               title="Discard this measurement"
               aria-label={`Discard the measurement for ${entry.modelId}`}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-400 hover:text-port-error transition-colors disabled:opacity-50"
+              className={`${ICON_BUTTON} hover:text-port-error`}
             >
-              <Trash2 size={13} />
+              <Trash2 size={15} />
             </button>
           )}
         </div>
       </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-        <div>
-          <div className="text-gray-500">Throughput</div>
-          {/* Tokens/s where the runtime reported token counts — the figure people
-              compare local models on — with chars/s underneath as the universal
-              one. A runtime that reports no usage shows chars/s alone rather than
-              a tokens/s figure divided out of it. */}
-          <div className="text-gray-200">
-            {throughputLabel(perf) || (perf.reasoningHidden === true
-              ? <span className="text-gray-600 italic" title={reasoningHiddenTitle(perf.meanTokensPerSecond)}>n/a (reasoning)</span>
-              : <span className="text-gray-600 italic">not measured</span>)}
-            {Number.isFinite(perf.meanTokensPerSecond) && (
-              <span className="text-gray-600 ml-1.5 text-[10px]" title={perf.reasoningHidden === true ? reasoningHiddenTitle(perf.meanTokensPerSecond) : undefined}>
-                {perf.reasoningHidden === true
-                  ? 'chars/s n/a (reasoning)'
-                  : <Measured value={perf.meanCharsPerSecond} suffix=" chars/s" />}
-              </span>
-            )}
-          </div>
-        </div>
-        <div>
-          <div className="text-gray-500">First token</div>
-          <div className="text-gray-200">
-            {Number.isFinite(perf.meanTtftMs)
-              ? formatDurationMs(perf.meanTtftMs)
-              : <span className="text-gray-600 italic">not measured</span>}
-          </div>
-        </div>
-        <div>
-          <div className="text-gray-500">Max context</div>
-          <div className="text-gray-200">
-            {Number.isFinite(perf.maxWorkingContextTokens)
-              ? `${formatContextTokens(perf.maxWorkingContextTokens)} tokens`
-              : <span className="text-gray-600 italic">not measured</span>}
-          </div>
-        </div>
-        <div>
-          <div className="text-gray-500">Resident</div>
-          <div className="text-gray-200"><Measured value={entry.residentGb} suffix=" GB" digits={1} /></div>
-        </div>
-      </div>
-
-      {/* Per-axis bars, so the ranking is explainable rather than a bare score.
-          An unmeasured axis renders as text, never as an empty bar the reader
-          would read as "scored zero". */}
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] pt-1">
-        {Object.entries(AXIS_LABEL).map(([axis, label]) => {
-          const value = entry.scores?.[axis];
-          return (
-            <span key={axis} className="flex items-center gap-1.5">
-              <span className="text-gray-500">{label}</span>
-              {Number.isFinite(value) ? (
-                <span className="inline-flex items-center gap-1">
-                  <ProgressBar
-                    percent={Math.round(value * 100)}
-                    label={`${label} score`}
-                    role="meter"
-                    valueText={String(Math.round(value * 100))}
-                    track="border"
-                    className="min-w-10 max-w-10"
-                  />
-                  <span className="text-gray-300">{Math.round(value * 100)}</span>
-                </span>
-              ) : (
-                <span className="text-gray-600 italic">n/a</span>
-              )}
-            </span>
-          );
-        })}
-      </div>
-
-      <CapabilityStrip
-        capability={capability}
-        backend={entry.backend}
-        modelId={entry.modelId}
-        tests={capabilityTests}
-        onOpen={onOpenCapabilityTest}
-      />
     </div>
   );
 }

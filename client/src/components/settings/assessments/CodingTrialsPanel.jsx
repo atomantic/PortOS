@@ -40,7 +40,10 @@ function RunComparison({ run }) {
         {run.candidates.map((candidate) => (
           <div key={candidate.id} className="min-w-0 space-y-2 rounded-lg border border-port-border p-3">
             <CandidateName candidate={candidate} />
-            <p className="text-sm text-gray-300">{formatCount(candidate.passed)} / {formatCount(candidate.total)} passed · {formatDurationMs(candidate.elapsedMs)}</p>
+            <p className="text-sm text-gray-300 tabular-nums">
+              <span className="text-lg font-semibold text-white">{formatCount(candidate.passed)} / {formatCount(candidate.total)} passed</span>
+              {' · '}{formatDurationMs(candidate.elapsedMs)}
+            </p>
             <ul className="space-y-1 text-xs text-gray-400">
               {candidate.fixtures.map((fixture) => (
                 <li key={fixture.id}>
