@@ -63,6 +63,7 @@ import { peekFallbackChain } from '../../lib/provider/providerFallbackChainCache
 import { initFallbackChain } from '../provider/providerFallbackChain.js';
 import { localCachedModelIds } from '../localCachedModels.js';
 import { logFailureWithStack as logBootstrapFailure } from '../../lib/failureLogging.js';
+import { logEidoverseStartupDeferred } from '../../lib/eidoverseStartupLog.js';
 import { isInstanceFeatureEnabled } from '../instanceFeatures.js';
 import { preRouteStorageSteps } from './storagePhase.js';
 import { startBackgroundSchedulers } from './schedulersPhase.js';
@@ -340,7 +341,7 @@ export const startBackgroundServices = ({ spawnerReady, io, httpsEnabled, port }
     .then((result) => {
       if (result.running) console.log('🌐 Eidoverse runtime and resident presence restored');
     })
-    .catch(err => logBootstrapFailure('⚠️ Eidoverse startup deferred', err));
+    .catch(err => logEidoverseStartupDeferred(err, { withStack: true }));
 
   // Docker containment (#12844): sweep containers/volumes a crash or restart
   // left behind — only when the user turned the feature on, so a fresh install

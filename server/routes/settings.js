@@ -75,6 +75,7 @@ import {
 } from '../lib/instanceSettingsValidation.js';
 import { featurePrioritySettingsSchema } from '../lib/featurePriorityValidation.js';
 import { layeredIntelligenceSettingsSchema } from '../lib/appValidation.js';
+import { logEidoverseStartupDeferred } from '../lib/eidoverseStartupLog.js';
 import { subscriptionCostsMapSchema, subscriptionPlanTiersMapSchema, usageApiBilledInstanceIdsSchema } from '../lib/usageValidation.js';
 
 const router = Router();
@@ -649,7 +650,7 @@ const saveSettingsPatch = async (body, slicePatch) => {
   if (settingsPatch.instanceFeatures?.eidoverse !== undefined) {
     const { reconcileEidoverseRuntime } = await import('../services/eidoverse/eidoverseRuntime.js');
     await reconcileEidoverseRuntime()
-      .catch((err) => console.error(`⚠️ Eidoverse startup deferred: ${err.message}`));
+      .catch((err) => logEidoverseStartupDeferred(err));
   }
   // Neither iTerm2 nor Docker containment subscribes to `settingsEvents`, so
   // bulk settings saves must reconcile their live runtimes just like

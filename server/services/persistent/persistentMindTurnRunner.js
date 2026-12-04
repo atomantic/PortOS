@@ -94,6 +94,9 @@ function resolveTurnProfile({ selfThinkingRequest, thinkingPresetId, thinkingSel
 // transient either: retrying the same wake only climbs failureCount, so they
 // autopause with an actionable reason until the operator raises the window or
 // shrinks mind context. Call denials carry their own status and disposition.
+// Reason a degraded park carries when the profile has no provider/model chosen yet.
+const PROFILE_UNSELECTED_PATTERN = /^Persistent mind profile requires a provider and model$/;
+
 function classifyPersistentMindTurnFailure(error, { signal, runStartedAt, profile }) {
   const denied = isPersistentMindCallDenial(error);
   const aborted = signal.aborted;
@@ -111,6 +114,8 @@ function classifyPersistentMindTurnFailure(error, { signal, runStartedAt, profil
     retireWake: (denied && error.requiresResubmission === true) || (usageLimit && profile?.temporary === true),
     retryAt: denied && error.retryDisposition === 'reset-wait' ? error.retryAt : null,
     markUsageLimit: usageLimit,
+    // A denial is the allowance or posture policy refusing a call, not a fault.
+    logLevel: denied ? 'info' : 'warn',
     logMessage: `Persistent mind turn ${denied ? 'refused a further provider call' : 'interrupted'}: ${detail}`,
   };
   if (usageLimit && profile?.ok && !profile.temporary) {
@@ -200,7 +205,10 @@ export function createPersistentMindTurnRunner({
    */
   async function parkActiveTurn(turnId, reason, status = 'waiting', { retryAt = null, consumedAttempt = false, retireWake = false } = {}) {
     const paused = status === 'paused';
-    if (status === 'degraded') {
+    if (status === 'degraded' && PROFILE_UNSELECTED_PATTERN.test(String(reason))) {
+      // The profile has no provider chosen yet: a setup state, not a fault.
+      console.log(`⏭️ Persistent mind turn parked: ${scrubSecretTokens(String(reason)).slice(0, 300)}`);
+    } else if (status === 'degraded') {
       console.warn(`⚠️ Persistent mind turn degraded: ${scrubSecretTokens(String(reason)).slice(0, 300)}`);
     }
     const result = await mutateMindState((mind) => {
@@ -770,7 +778,7 @@ export function createPersistentMindTurnRunner({
           }
           if (failure.status === 'paused') scheduleUsageLimitProbe(0);
         }
-        emitLog('warn', failure.logMessage, { turnId: turn.id });
+        emitLog(failure.logLevel, failure.logMessage, { turnId: turn.id });
       }
     } finally {
       release();

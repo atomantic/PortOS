@@ -382,6 +382,10 @@ describe('runAgentSpawn gates — public-review model-abuse scan', () => {
 
     expect(soleBlockedWrite().metadata.blockedCategory).toBe('public-review-no-cleared-prs');
     expect(agentErrors()).toEqual([]);
+    // Nothing cleared the screen, so there is nothing to review: info, not warn.
+    expect(vi.mocked(emitLog).mock.calls.some(
+      ([level, message]) => level === 'info' && message.includes('Public review withheld') && message.includes('public-review-no-cleared-prs'),
+    )).toBe(true);
     expect(markerReleasedFor(APP)).toBe(true);
   });
 });

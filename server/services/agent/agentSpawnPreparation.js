@@ -93,7 +93,7 @@ export function createAgentSpawnContext(task) {
     if (emit === 'agent:error') {
       cosEvents.emit('agent:error', { taskId: context.task.id, error: reason, ...emitPayload });
     } else if (emit === 'warn-log') {
-      emitLog('warn', `Public review withheld for task ${context.task.id}: ${category}`, { taskId: context.task.id });
+      emitLog(category === 'public-review-no-cleared-prs' ? 'info' : 'warn', `Public review withheld for task ${context.task.id}: ${category}`, { taskId: context.task.id });
     }
     return null;
   };

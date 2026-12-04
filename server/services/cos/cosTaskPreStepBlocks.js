@@ -939,7 +939,7 @@ export async function resolveIssueReconcileBlock(app, taskType, metadata, taskSc
       repoFullName: result.fullName, runGh,
     });
     if (!screened.ok) {
-      emitLog('warn', `issue-reconcile held: ${screened.code}`, { appId: app.id });
+      emitLog(screened.code === 'maintenance-discussion-deferred' ? 'info' : 'warn', `issue-reconcile held: ${screened.code}`, { appId: app.id });
       return { skip: true };
     }
     const accepted = new Map(screened.records.map(record => [record.number, record]));
