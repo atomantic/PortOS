@@ -12,7 +12,7 @@
 // the FLUX.2 venv bootstrap stream multi-GB pip/git progress to the browser via
 // the SSE `send()` channel ONLY — a headless / PM2 log had no record the install
 // ever ran. This is the install-side analogue of
-// `sseDownload.js#startHfDownloadStream` (which closed the same gap for HF model
+// `server/services/hfDownloadStream.js#startHfDownloadStream` (which closed the same gap for HF model
 // downloads): a single chokepoint that logs a START line, coarse throttled
 // heartbeats + stage milestones, and the OUTCOME (success / fail / cancel) —
 // NOT every raw pip/bash line (that would flood the console from a hot loop).

@@ -189,7 +189,7 @@ export function resolveIssueExcludeLabelsBlock(extraLabels = []) {
 
 /**
  * Resolve the {issueMinAgeRule} line of the claim prompts' Phase 1 rules. The
- * perpetual detector applies the same grace (perpetualWork.js#issueCreatedBeforeMs),
+ * perpetual detector applies the same grace (lib/issueClaimEvidence.js#issueCreatedBeforeMs),
  * so a scheduled tick and the agent's own pick agree on which issues are too new.
  */
 export function resolveIssueMinAgeRuleBlock(issueMinAgeMinutes, { gitlab = false } = {}) {

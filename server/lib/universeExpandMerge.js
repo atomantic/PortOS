@@ -14,7 +14,7 @@
 //
 // Pure merge: take a Universe-Builder draft + an LLM expand-API result and
 // produce the next draft, alongside metadata the I/O shell in
-// `pages/UniverseBuilder.jsx#handleExpand` needs to drive toasts, auto-save,
+// `client/src/components/universeBuilder/useUniverseExpand.js#handleExpand` needs to drive toasts, auto-save,
 // and the pending-canon-additions ledger.
 //
 // Splitting the merge out lets us unit-test the lock/precedence/dedupe rules
@@ -237,7 +237,7 @@ export const extractPreservedFromDraft = (draft) => {
 
 export const mergeExpandIntoDraft = (draft, result, opts = {}) => {
   // Caller can pass a pre-baked ensureDraftCategories so the helper stays
-  // free of WORLD_CATEGORIES knowledge (which lives in pages/UniverseBuilder.jsx).
+  // free of WORLD_CATEGORIES knowledge (which lives in client/src/pages/UniverseBuilder.jsx).
   const ensureCategories = opts.ensureDraftCategories || ((c) => c || {});
   const locks = draft.locked || {};
 

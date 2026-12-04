@@ -205,7 +205,7 @@ function lookupExisting(map, incoming, keyFields) {
 // Sort key per kind. Places can legitimately have an empty `name` while
 // `slugline` is the primary identifier (scene-matcher keys on it), so a
 // pure name-sort drifts all slugline-only entries to the top of the list
-// AND diverges from `writersRoom/places.js#listPlaces` which uses
+// AND diverges from `services/writersRoom/places.js` listPlaces export which uses
 // `slugline || name`. Characters / objects always have a name; key on it.
 export const sortKey = (kind) => (entry) => {
   if (kind === BIBLE_KIND.PLACE) return (entry.slugline || entry.name || '').toLowerCase();

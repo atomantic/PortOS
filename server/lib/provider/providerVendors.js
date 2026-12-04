@@ -112,7 +112,7 @@ export function buildVendorCliArgs(provider, baseArgs, { model, effort, toolFree
  * Shared TUI model+effort injection — the piece that had ALREADY drifted once
  * before #3618 was filed (an antigravity Bedrock exemption landed in
  * `tuiHandshake.js#buildTuiInvocation` and was missed in
- * `agentTuiSpawning.js#appendModelArgs`). Both call sites now call this one
+ * `server/services/agentTuiSpawning/spawnConfig.js`). Both call sites now call this one
  * function instead of hand-duplicating the antigravity-vs-everyone-else split.
  *
  * `baseArgs` must already be the POST-`applyCommandDefaults` argv (posture

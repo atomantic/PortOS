@@ -486,7 +486,7 @@ export const mediaCollectionJoinSchema = (nameMaxLength) => z.object({
   keepOriginals: z.boolean().optional(),
 }).strict();
 
-// `ref` rules mirror server/services/mediaCollections.js#sanitizeItem: ":"
+// `ref` rules mirror server/services/mediaCollections/collectionStore.js#sanitizeItem: ":"
 // is the API key separator (`<kind>:<ref>` split on first ":"), so a ref
 // containing one would be unaddressable for DELETE/coverKey lookups.
 const mediaCollectionItemSchema = z.object({

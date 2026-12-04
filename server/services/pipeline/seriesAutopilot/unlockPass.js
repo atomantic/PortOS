@@ -21,7 +21,7 @@
  * 2. NEVER DESTRUCTIVE. Only `locked` bits are cleared; no canon entry, season,
  *    issue or catalog ingredient is removed. Removal is a human catalog ARCHIVE; the
  *    autopilot has no deletion path and must not grow one. Seasons: the autopilot
- *    sets `preserveDroppedSeasons` (`arcPlanner/arcCore.js#commitSeasonsWithRemap`)
+ *    sets `preserveDroppedSeasons` (`arcPlanner/arcSeasonRemap.js#commitSeasonsWithRemap`)
  *    on every arc-rewriting call once this pass has run, so a regenerated arc can't
  *    make a volume vanish.
  *

@@ -58,7 +58,7 @@ export const estimateBeatSeconds = (beat) => (beatWordCount(beat) / WORDS_PER_SE
  *
  * `grid: 'uniform'` (default) just ceilings to the nearest whole frame at
  * `fps`. `grid: '17n+5'` snaps UP to the nearest H3-family frame count,
- * mirroring `h3FrameGrid` in mediaModels.js.
+ * mirroring `h3FrameGrid` in server/lib/mediaModels/catalogDefaults.js.
  *
  * Always rounds UP — a beat's dialogue must fully fit inside the rendered
  * clip, so under-snapping (truncating speech) is never acceptable while a

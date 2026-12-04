@@ -4,7 +4,7 @@ import { useThemeContext } from '../../ThemeContext';
 import { chipColors } from '../../../lib/chipContrast';
 
 // `in-progress` is the forge label a `/do:next` claim stamps on an issue it is
-// actively working (server/services/issueReconcile.js#IN_PROGRESS_LABEL), and
+// actively working (server/lib/dispatchLabels.js#IN_PROGRESS_LABEL), and
 // `blocked` marks work that should not be picked up by default. `needs-input`
 // and `needs-decision` park issues awaiting human choices. Those rows aren't
 // useful claim candidates, so the tab hides them until the user toggles the

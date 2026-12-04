@@ -4,7 +4,7 @@
  *
  * Each scene row exposes four actions:
  *   - **AI: refine** — rewrites the description via the storyboard prompt
- *     template (see server/services/pipeline/visualStages.js#refineStoryboardScenePrompt).
+ *     template (see server/services/pipeline/storyboards.js#refineStoryboardScenePrompt).
  *   - **Storyboard** — enqueues an image-gen job for the scene; jobId
  *     lands on `scene.imageJobId`, surfaced via `<MediaJobThumb>`.
  *   - **Scene video** — enqueues a t2v video render; jobId lands on

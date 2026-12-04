@@ -8,7 +8,7 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
  *
  * Lets users compose multiple already-generated video clips into a single
  * output video with per-clip in/out trim and drag-drop ordering. Distinct
- * from videoGen/local.js#stitchVideos: that one is a stream-copy concat by
+ * from videoGen/stitchVideos.js#stitchVideos: that one is a stream-copy concat by
  * default (requires identical codec/dims), and only reaches a filter graph —
  * via lib/ffmpeg.js#buildTrimConcatArgs — when a chained render hands it
  * leading-frame cuts. This one always re-encodes through a filter_complex

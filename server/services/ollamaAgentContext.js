@@ -128,7 +128,7 @@ export async function holdRecoveredOllamaAgentWork(record) {
  *
  * `true` only when `/api/show` answered with capabilities that omit `thinking`; a
  * failed probe or empty list means unknown, not unsupported. A REMOTE daemon is
- * never probed. Mirrors `modelRejectsThinking` in `codeReview.js`.
+ * never probed. Mirrors `modelRejectsThinking` in `server/services/codeReviewTransport.js`.
  *
  * @param {object|null} provider
  * @param {string|null} model
