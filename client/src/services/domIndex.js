@@ -6,6 +6,8 @@
 // by label ("select the Memory tab", "fill search with 'foo'", etc.) via
 // the ui_click / ui_fill / ui_select tools.
 
+import { MAX_UI_TEXT_CHARS, truncateOnWordBoundary } from '../../../server/lib/voice/uiTextLimits.js';
+
 const MAX_ELEMENTS = 200;
 const MAX_LABEL = 80;
 
@@ -122,15 +124,6 @@ const findTitle = () => {
   return truncate(document.title, 60);
 };
 
-// Cap on visible-text snapshot we ship to the server alongside the
-// interactable index. The `ui_read` voice tool returns this so the LLM can
-// answer "what does this say?" without an extra DOM trip. The same 8000
-// cap (and the same word-boundary truncation) is enforced server-side in
-// `server/sockets/voice.js` so the ~8 KB limit documented on `ui_read`
-// holds end-to-end whether the truncation happens here (well-behaved
-// widget) or there (runaway / malicious client).
-const MAX_TEXT_CHARS = 8000;
-
 // Drop chrome the user almost certainly didn't mean — nav rails, the floating
 // voice widget, toast banners. Keep <main> and dialogs so what's visually
 // front-and-center is what shows up in the snapshot. Falls back to whole-
@@ -185,15 +178,10 @@ export const extractVisibleText = () => {
     const fallback = document.body ? extractText(document.body) : '';
     if (fallback) blocks.push(fallback);
   }
-  const joined = blocks.join('\n\n');
-  if (joined.length <= MAX_TEXT_CHARS) return joined;
-  // Truncate on a word boundary so the tail isn't a partial token. Match
-  // ANY whitespace (space/newline/tab) as a boundary — `joined` inserts
-  // `\n\n` between blocks, so a strict space-only search would hard-cut
-  // mid-token when the closest break is the block separator.
-  const cut = joined.slice(0, MAX_TEXT_CHARS);
-  const lastWs = cut.search(/\s[^\s]*$/);
-  return `${cut.slice(0, lastWs > 0 ? lastWs : MAX_TEXT_CHARS)}…`;
+  // Cap visible text with the shared word-boundary helper from
+  // `server/lib/voice/uiTextLimits.js` so client and server enforce the
+  // identical ~8 KB `ui_read` limit.
+  return truncateOnWordBoundary(blocks.join('\n\n'), MAX_UI_TEXT_CHARS);
 };
 
 // Build the per-page index the voice server uses to drive ui_* tools.
