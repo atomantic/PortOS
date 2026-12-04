@@ -668,6 +668,10 @@ export const structuralTestsFor = (changedFiles, trackedSet) => {
   if (changedApiSources) {
     add('scripts/generate-prompt-stage-call-sites.test.js');
   }
+  // The socket inventory scans server and client source without importing it.
+  if (changedFiles.some((path) => /^(?:server|client\/src)\/.*\.jsx?$/.test(path))) {
+    add('server/lib/socketEventInventory.test.js');
+  }
   // The fresh-install schema check reads init-db.sql and its base file rather
   // than importing them, so a hand edit to either would otherwise select only
   // the DB suite, which never compares the file with its generator (#16092).

@@ -162,10 +162,12 @@ export function sliceTestCandidates({ scope, mode, repoFiles, repoRoot, shard, e
  */
 export function planTestMemo({ scope, mode, repoFiles, repoSources, memoDir, repoRoot, shard = null, env = process.env, platform, arch, nodeVersion, toolVersion = () => null, freshToolVersion = toolVersion, requireToolVersions = false, provisionableTool, planBeforeClientSetup = false, caseFilter = [], acceptVerdictsFrom = [], listFiles = listRepositoryFiles, shardSlice = serverShardSlice, listTests = listWorkspaceTests, readRecord = readMemoRecord, readEntry = readMemoEntry, factsCache = memoDir ? loadFactsCache(memoDir, scope) : null }) {
   const { candidates, owned } = sliceTestCandidates({ scope, mode, repoFiles, repoRoot, shard, env, platform, shardSlice, listTests });
-  // Full and files modes already know what to run without analyzing never-memoized tests.
+  // Explicit selectors and full plans need no closure to select a never-memoized test.
   const alwaysRun = new Set(getAlwaysRunTests());
-  const unmemoizable = new Set(mode === 'files' || (mode === 'full' && memoDir)
-    ? owned.filter((test) => neverMemoized(test, repoRoot, alwaysRun)) : []);
+  const explicitFiles = new Set(repoFiles);
+  const knownToRun = mode === 'related' ? owned.filter((test) => explicitFiles.has(test)) : owned;
+  const unmemoizable = new Set(mode === 'files' || memoDir
+    ? knownToRun.filter((test) => neverMemoized(test, repoRoot, alwaysRun)) : []);
   const analysis = createMemoRunAnalysis({ scope, repoRoot, env, platform, arch, nodeVersion, toolVersion, freshToolVersion,
     requireToolVersions, planBeforeClientSetup, caseFilter, acceptVerdictsFrom, listFiles, factsCache });
   const { analyze } = analysis;

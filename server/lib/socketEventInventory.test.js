@@ -235,6 +235,7 @@ describe('Socket.IO event inventory', () => {
   });
 
   it('shares the first-use scan across the server process', async () => {
+    // test-memo: never — Scans the source tree through a defaulted repository root.
     const first = getSocketEventInventory();
     const second = getSocketEventInventory();
     expect(second).toBe(first);

@@ -266,6 +266,23 @@ describe('gate-tooling tests in a related plan', () => {
   }, 120_000);
 });
 
+it('selects source-tree inventories for client listener and mounted route changes', () => {
+  const listener = 'client/src/components/cos/dashboard/MindPanel.jsx';
+  const route = 'server/routes/apiDocs.js';
+  const socketInventory = 'server/lib/socketEventInventory.test.js';
+  const modulesGuard = 'server/test/guards/modules.guard.test.js';
+  const trackedFiles = [listener, route, socketInventory, modulesGuard];
+
+  const clientPlan = buildCiTestPlan([listener], { trackedFiles });
+  expect(clientPlan.server.mode).toBe('files');
+  expect(clientPlan.server.files).toContain(socketInventory);
+
+  const routePlan = buildCiTestPlan([route], { trackedFiles });
+  expect(routePlan.server.mode).toBe('related');
+  // The modules runner discovers hostControlCoverage alongside its other checks.
+  expect(routePlan.server.files).toEqual(expect.arrayContaining([socketInventory, modulesGuard]));
+});
+
 it('carries transitive browser re-exports through the planner CLI and fails closed on unresolved edges', () => {
   const root = mkdtempSync(join(tmpdir(), 'portos-ci-browser-deps-'));
   const planner = fileURLToPath(new URL('./ci-test-plan.js', import.meta.url));

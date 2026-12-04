@@ -57,6 +57,7 @@ const OPEN_WRITES = {
   'POST /api/voice/public/synthesize': 'exposed-api',
 };
 
+// test-memo: never — Scans the source tree through a defaulted repository root.
 const catalog = () => getApiRouteCatalog().routes;
 
 // Which surface's admission a route answers to, from the policy modules
