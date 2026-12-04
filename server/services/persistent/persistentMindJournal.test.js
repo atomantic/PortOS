@@ -95,6 +95,20 @@ describe('journal extraction refuses what it cannot ground', () => {
     expect(await readPersistentMindJournal(MIND)).toHaveLength(5);
   });
 
+  it('rejects a blank statement or an over-long targetId alone', async () => {
+    const { extract } = answering(JSON.stringify({ operations: [
+      { op: 'append', kind: 'decision', statement: 'Keep me.', sourceSequences: [12] },
+      { op: 'append', kind: 'decision', statement: '   ', sourceSequences: [12] },
+      { op: 'resolve', targetId: 't'.repeat(200), sourceSequences: [12] },
+    ] }));
+    const result = await extractPersistentMindJournal({ mindId: MIND, events: [event(12, 'Hi.')], range: RANGE, extract });
+    expect(result.applied).toHaveLength(1);
+    expect(result.rejected).toEqual([
+      { index: 1, op: 'append', reason: 'statement-empty' },
+      { index: 2, op: 'resolve', reason: 'unknown-target' },
+    ]);
+  });
+
   it('still fails the whole parse on an unknown key or op', async () => {
     for (const bad of [
       { op: 'append', kind: 'decision', statement: 'A.', sourceSequences: [12], extra: 1 },

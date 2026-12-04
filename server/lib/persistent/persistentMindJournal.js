@@ -122,7 +122,7 @@ export function isStoredPersistentMindJournalEvent(value) {
 // Model text is never truncated; the stored schema keeps every bound.
 const sourceSequences = z.array(z.unknown());
 
-const statement = z.string().trim().min(1);
+const statement = z.string().trim();
 
 /**
  * The CLOSED contract the extraction model answers in. `.strict()` on every
@@ -140,14 +140,14 @@ export const persistentMindJournalOperationsSchema = z.object({
     }).strict(),
     z.object({
       op: z.literal('supersede'),
-      targetId: z.string().trim().min(1).max(160),
+      targetId: z.string().trim().min(1),
       kind: z.enum(PERSISTENT_MIND_JOURNAL_KINDS).optional(),
       statement,
       sourceSequences,
     }).strict(),
     z.object({
       op: z.literal('resolve'),
-      targetId: z.string().trim().min(1).max(160),
+      targetId: z.string().trim().min(1),
       resolution: z.string().trim().optional(),
       sourceSequences,
     }).strict(),
@@ -212,6 +212,10 @@ export function applyPersistentMindJournalOperations({
     }
     if (cited.length > PERSISTENT_MIND_JOURNAL_LIMITS.maxSourceSequences) {
       reject(index, operation, 'too-many-source-sequences');
+      return;
+    }
+    if (operation.op !== 'resolve' && !isNonBlankStr(operation.statement)) {
+      reject(index, operation, 'statement-empty');
       return;
     }
     if (typeof operation.statement === 'string' && operation.statement.trim().length > PERSISTENT_MIND_JOURNAL_LIMITS.maxStatementChars) {
