@@ -527,7 +527,7 @@ export default function MediaHistory({ galleryRoute = false }) {
       }} />}
 
       {loading && items.length === 0 ? (
-        <PageSkeleton header="none" label={`Loading ${pageLabel}`} layout="grid" cards={galleryView ? 18 : 10} gridColsClass={galleryView ? density.gridClassName : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'} />
+        <PageSkeleton header="none" label="Loading media" layout="grid" cards={galleryView ? 18 : 10} gridColsClass={galleryView ? density.gridClassName : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'} />
       ) : items.length === 0 && page.error ? (
         <ListLoadError what={pageLabel} error={{ message: page.error }} onRetry={page.retry} />
       ) : items.length === 0 ? (
