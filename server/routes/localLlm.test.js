@@ -23,7 +23,6 @@ import { cancelOpenCodeAgentBenchmark, runOpenCodeAgentBenchmark } from '../serv
 import { getLoadedModels, unloadModel } from '../services/ollamaManager.js';
 import { getLoadedModels as getLoadedLmStudioModels, getLastLoadedModelsError as getLmStudioResidencyError, controlLmStudioServer } from '../services/lmStudioManager.js';
 import { getSettings, readSettingsStrict, updateSettingsWith } from '../services/settings.js';
-import { localLlmCompareSchema, localLlmTestSchema } from '../lib/mediaValidation.js';
 import { ServerError, errorEvents } from '../lib/errorHandler.js';
 import { downloadSpecDecodeModel, previewSpecDecodeDownload } from '../services/specDecodeModels.js';
 import { getModelScan, listModelScans, scanHfModel, scanInBackground } from '../services/modelScan.js';
@@ -779,17 +778,27 @@ describe('local LLM playground routes', () => {
     expect(compareLocalLlmModels).not.toHaveBeenCalled();
   });
 
-  it('rejects empty prompts before running a model', () => {
-    const parsed = localLlmTestSchema.safeParse({ backend: 'ollama', modelId: 'llama3.2', prompt: '   ' });
+  it('rejects empty prompts before running a model', async () => {
+    const res = await request(makeApp())
+      .post('/api/local-llm/test/stream')
+      .send({ backend: 'ollama', modelId: 'llama3.2', prompt: '   ' });
 
-    expect(parsed.success).toBe(false);
+    expect(res.status).toBe(400);
+    expect(res.headers['content-type']).toMatch(/application\/json/);
+    expect(res.headers['content-type']).not.toMatch(/application\/x-ndjson/);
+    expect(res.body).toMatchObject({ error: expect.any(String), code: 'VALIDATION_ERROR' });
+    expect(runLocalLlmTest).not.toHaveBeenCalled();
   });
 
-  it('limits comparisons to six targets', () => {
+  it('limits comparisons to six targets', async () => {
     const targets = Array.from({ length: 7 }, (_, i) => ({ backend: 'ollama', modelId: `model-${i}` }));
-    const parsed = localLlmCompareSchema.safeParse({ targets, prompt: 'too many' });
+    const res = await request(makeApp())
+      .post('/api/local-llm/compare')
+      .send({ targets, prompt: 'too many' });
 
-    expect(parsed.success).toBe(false);
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ error: expect.any(String), code: 'VALIDATION_ERROR' });
+    expect(compareLocalLlmModels).not.toHaveBeenCalled();
   });
 });
 
