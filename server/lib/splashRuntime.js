@@ -18,3 +18,11 @@ export const SPLASH_CONTEXT = 65536;
 
 export const SPLASH_CONTEXT_WINDOWS = Object.freeze([SPLASH_CONTEXT, 131072, 262144, 524288, 1000000]);
 export const isSplashContextWindow = (value) => SPLASH_CONTEXT_WINDOWS.includes(value);
+
+/** Splash context window (always one of `SPLASH_CONTEXT_WINDOWS`) scaled to Apple Silicon unified memory. */
+export function recommendedSplashContext(totalMemoryGb) {
+  if (totalMemoryGb >= 128) return 1_000_000;
+  if (totalMemoryGb >= 64) return 524_288;
+  if (totalMemoryGb >= 48) return 262_144;
+  return SPLASH_CONTEXT;
+}
