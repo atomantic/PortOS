@@ -217,7 +217,11 @@ const resolveModel = async (requested, { apiBase, apiKey, defaultModel = null, r
       if (!served) throw new Error('This Voice provider does not serve Conversational Gemma 4 31B. Connect a compatible provider and refresh its model list.');
       return served;
     }
-    return ids.includes(requested) ? requested : ids[0] || requested;
+    if (ids.includes(requested)) return requested;
+    // An empty/unparseable list is not a positive "not served" signal: honor the pin.
+    if (!Array.isArray(body?.data) || ids.length === 0) return requested;
+    // Never silently substitute the provider's first model for the user's pin.
+    throw new Error(`This Voice provider does not serve "${requested}". Pick one of its models in Voice settings or refresh its model list.`);
   }
   // 'auto' — prefer the provider's configured default when set (hosted
   // providers expose dozens of models; the latency heuristics below are tuned
