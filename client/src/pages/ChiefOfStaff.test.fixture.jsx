@@ -12,6 +12,9 @@ vi.mock('../hooks/useProcessSnapshot', () => ({ useProcessSnapshot: () => ({ dat
 const api = vi.hoisted(() => ({
   getCosStatus: vi.fn(),
   getCosSchedule: vi.fn(),
+  getCosJobs: vi.fn(),
+  getCosWorkflow: vi.fn(),
+  getAutomationOptimizer: vi.fn(),
   triggerCosOnDemandTask: vi.fn(),
   getInstanceFeatures: vi.fn(),
   getCosTasks: vi.fn(),
@@ -67,6 +70,9 @@ const localLlm = vi.hoisted(() => ({
 vi.mock('../services/apiAgents.js', () => ({
   getCosStatus: api.getCosStatus,
   getCosSchedule: api.getCosSchedule,
+  getCosJobs: api.getCosJobs,
+  getCosWorkflow: api.getCosWorkflow,
+  getAutomationOptimizer: api.getAutomationOptimizer,
   triggerCosOnDemandTask: api.triggerCosOnDemandTask,
   getCosTasks: api.getCosTasks,
   getCosTask: api.getCosTask,
@@ -233,6 +239,9 @@ function installChiefOfStaffHooks() {
     api.getProviders.mockResolvedValue({ providers: [] });
     api.getApps.mockResolvedValue([]);
     api.getCosSchedule.mockResolvedValue({ tasks: {} });
+    api.getCosJobs.mockResolvedValue({ jobs: [] });
+    api.getCosWorkflow.mockResolvedValue({ nodes: [], timeline: { occurrences: [] } });
+    api.getAutomationOptimizer.mockResolvedValue(null);
     api.getCosLearningSummary.mockResolvedValue(null);
     api.getCosActionableInsights.mockResolvedValue({ insights: [] });
     api.forceHealthCheck.mockResolvedValue({ metrics: { timestamp: 1 }, issues: [] });
