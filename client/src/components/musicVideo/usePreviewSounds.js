@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { songClipSound } from '../../../../server/lib/musicVideo/musicVideoClipSound.js';
+import { audioLayerSpanSec, audioLayerTrim } from '../../../../server/lib/musicVideo/musicVideoAudioLayerTrim.js';
 import { getVideoHistoryItem } from '../../services/apiImageVideo.js';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { clipOffsetSec } from '../../lib/musicVideoLayers.js';
@@ -8,7 +9,7 @@ import { clipTimeAt } from './animaticTiming.js';
 
 /**
  * Everything the live preview plays over the song (useAudioLayerPlayback's
- * entries): the timeline's audio layers, and each clip-sound shot's audio
+ * entries): the timeline's audio layers (each its trim of its file), and each clip-sound shot's audio
  * from its selected clip, with the shot's level, fades and song dip. A clip's
  * file is looked up from video history once per clip.
  */
@@ -30,7 +31,15 @@ export default function usePreviewSounds(project) {
   return useMemo(() => {
     const layers = (Array.isArray(project?.audioLayers) ? project.audioLayers : [])
       .filter((layer) => layer?.filename && !layer.muted)
-      .map((layer) => ({ id: `layer:${layer.id}`, src: trackAudioUrl(layer.filename), startSec: layer.startSec, durationSec: layer.durationSec, volume: layer.volume }));
+      .map((layer) => {
+        // A trimmed layer plays its file from inSec for its trimmed span.
+        const { inSec } = audioLayerTrim(layer);
+        return {
+          id: `layer:${layer.id}`, src: trackAudioUrl(layer.filename), startSec: layer.startSec,
+          durationSec: audioLayerSpanSec(layer) ?? layer.durationSec, volume: layer.volume,
+          ...(inSec > 0 ? { sourceAt: (t) => inSec + (t - layer.startSec) } : {}),
+        };
+      });
     const srcs = clipFiles.key === clipKey ? clipFiles.srcs : new Map();
     const clips = shots.flatMap((scene) => {
       const src = srcs.get(scene.videoHistoryId);

@@ -2,9 +2,9 @@
  * Music Video timeline audio layers, through the real router, the real
  * multipart parser, the real file-backed project store and real ffmpeg: an
  * uploaded file lands as a layer at the requested song time, a PATCH moves,
- * re-levels, mutes and removes layers by id but cannot add a file, and the
- * render's song mix places the layer's sound at its time without changing the
- * song's length.
+ * re-levels, mutes, trims and removes layers by id but cannot add a file, and
+ * the render's song mix places the layer's sound (its trim of its file) at its
+ * time without changing the song's length.
  */
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
@@ -135,5 +135,30 @@ describe.skipIf(!ffmpeg)('music-video audio layer routes', () => {
     // Silent before the layer (the muted one would have sounded at 0.2s), loud while it plays.
     expect(await peakDb(ffmpeg, outPath, 0, 1.9)).toBeLessThan(-60);
     expect(await peakDb(ffmpeg, outPath, 2.2, 4.8)).toBeGreaterThan(-12);
+  });
+  it('trims a layer by PATCH, keeps the trim inside its file, and mixes only the trimmed part', async () => {
+    const layer = (await uploadLayer(project.id, wav(3, { tone: true }), { startSec: 1 })).body.layer;
+    const trimmed = await request(app).patch(`/api/music-video/${project.id}`).send({ audioLayers: [{ id: layer.id, inSec: 1, outSec: 2 }] });
+    expect(trimmed.status).toBe(200);
+    expect(trimmed.body.audioLayers).toEqual([{ ...layer, inSec: 1, outSec: 2 }]);
+
+    const extras = await resolveSoundBedPath(await projects.getProject(project.id));
+    expect(extras.layers).toHaveLength(1);
+    expect(extras.layers[0]).toMatchObject({ offsetSec: 1, startSec: 1 });
+    expect(extras.layers[0].durationSec).toBeCloseTo(1, 2);
+    const outPath = join(ROOT(), 'trimmed.wav');
+    const mix = buildSongAudioMix({ mainLabel: '[0:a]', soundBed: extras, voices: [], firstInputIdx: 1, durationSec: 6, outLabel: '[mixa]' });
+    await runFfmpegProcess({ bin: ffmpeg, args: ['-hide_banner', '-loglevel', 'error', '-i', join(MUSIC(), 'song.wav'), ...mix.inputs,
+      '-filter_complex', mix.filters.join(';'), '-map', '[mixa]', '-y', outPath] });
+    expect(await peakDb(ffmpeg, outPath, 0, 0.9)).toBeLessThan(-60);
+    expect(await peakDb(ffmpeg, outPath, 1.2, 1.8)).toBeGreaterThan(-12);
+    // The untrimmed file would still sound until 4s.
+    expect(await peakDb(ffmpeg, outPath, 2.2, 5.5)).toBeLessThan(-60);
+
+    // An end past the file's end is the file's end; null clears a trim edge.
+    const outPast = await request(app).patch(`/api/music-video/${project.id}`).send({ audioLayers: [{ id: layer.id, outSec: 99 }] });
+    expect(outPast.body.audioLayers).toEqual([{ ...layer, inSec: 1 }]);
+    const cleared = await request(app).patch(`/api/music-video/${project.id}`).send({ audioLayers: [{ id: layer.id, inSec: null }] });
+    expect(cleared.body.audioLayers).toEqual([layer]);
   });
 });

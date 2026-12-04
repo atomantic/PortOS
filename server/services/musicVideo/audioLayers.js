@@ -3,12 +3,15 @@
  * a riser) placed on the editor timeline over the song and mixed into the
  * preview and every render that mixes the song's sound bed.
  *
- * A layer is `{ id, filename, label, startSec, durationSec, volume, muted }`.
- * `filename` names an uploaded file under data/music/ (the same place a
- * vocal stem or an uploaded master lands, so it federates through the
- * project's `music` asset manifest). `startSec` is song time. A layer plays
- * from the start of its file for `durationSec` and never past the song's end:
- * the shared bed chain (videoTimeline/audioBedMix.js) keeps the master's length.
+ * A layer is `{ id, filename, label, startSec, durationSec, volume, muted,
+ * inSec?, outSec? }`. `filename` names an uploaded file under data/music/ (the
+ * same place a vocal stem or an uploaded master lands, so it federates
+ * through the project's `music` asset manifest). `durationSec` is the whole
+ * file's length. `startSec` is song time. A layer plays its file from `inSec`
+ * (default 0) to `outSec` (default: the file's end), starting at `startSec`,
+ * and never past the song's end: the shared bed chain
+ * (videoTimeline/audioBedMix.js) keeps the master's length. A trim only cuts
+ * what is heard; the whole file stays, so a trimmed edge can be dragged back out.
  *
  * Only the upload route creates a layer. A PATCH may move, re-level, mute,
  * rename, reorder or drop the layers the project already has, by id; it
@@ -27,6 +30,7 @@ import {
   MUSIC_VIDEO_AUDIO_LAYER_MAX_START_SEC as AUDIO_LAYER_MAX_START_SEC,
   MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME as AUDIO_LAYER_MAX_VOLUME,
 } from '../../lib/musicVideo/musicVideoLimits.js';
+import { audioLayerSpanSec, audioLayerTrim } from '../../lib/musicVideo/musicVideoAudioLayerTrim.js';
 
 export { AUDIO_LAYER_LIMIT };
 const LABEL_MAX = 120;
@@ -37,18 +41,22 @@ const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 const clampStart = (v) => (finite(v) ? round3(Math.min(AUDIO_LAYER_MAX_START_SEC, Math.max(0, v))) : 0);
 const clampVolume = (v) => (finite(v) ? Math.round(Math.min(AUDIO_LAYER_MAX_VOLUME, Math.max(0, v)) * 100) / 100 : 1);
 const cleanLabel = (v, fallback) => (isNonBlankStr(v) ? v.trim().slice(0, LABEL_MAX) : fallback);
-
 /** One stored layer, or null when it names no usable file. */
 export function normalizeAudioLayer(raw) {
   if (!raw || typeof raw !== 'object' || !isNonBlankStr(raw.id) || !isSafeMusicFilename(raw.filename)) return null;
+  const durationSec = finite(raw.durationSec) && raw.durationSec > 0 ? round3(raw.durationSec) : null;
+  const { inSec, outSec } = audioLayerTrim(raw, durationSec);
   return {
     id: raw.id.trim().slice(0, 64),
     filename: raw.filename,
     label: cleanLabel(raw.label, 'Audio'),
     startSec: clampStart(raw.startSec),
-    durationSec: finite(raw.durationSec) && raw.durationSec > 0 ? round3(raw.durationSec) : null,
+    durationSec,
     volume: clampVolume(raw.volume),
     muted: raw.muted === true,
+    // Stored only when set, so an untrimmed layer keeps its earlier shape.
+    ...(inSec > 0 ? { inSec } : {}),
+    ...(outSec != null ? { outSec } : {}),
   };
 }
 
@@ -71,7 +79,8 @@ export const projectAudioLayers = (project) => normalizeAudioLayers(project?.aud
 
 /**
  * A PATCH's `audioLayers` applied to the stored ones. Each entry names a
- * stored layer by id and may change its startSec, volume, muted or label; a
+ * stored layer by id and may change its startSec, volume, muted, label or
+ * trim (`inSec`, `outSec`; null clears one back to the file's edge); a
  * stored layer the patch leaves out is removed, and the patch's order is kept.
  * An id the project does not have is ignored (it cannot add a file).
  */
@@ -89,6 +98,8 @@ export function applyAudioLayersPatch(stored, patch) {
       ...('volume' in entry ? { volume: entry.volume } : {}),
       ...('muted' in entry ? { muted: entry.muted } : {}),
       ...('label' in entry ? { label: entry.label } : {}),
+      ...('inSec' in entry ? { inSec: entry.inSec } : {}),
+      ...('outSec' in entry ? { outSec: entry.outSec } : {}),
     }));
   }
   return out;
@@ -109,8 +120,8 @@ export function appendAudioLayer(stored, { filename, originalName, durationSec, 
 
 /**
  * The layers a render mixes, as bed-chain entries on song time: muted layers
- * and layers starting at or after the song's end drop out, and each is cut
- * at the song's end. `resolvePath(filename)` answers the verified absolute
+ * and layers starting at or after the song's end drop out, each plays its
+ * trim of its file, and each is cut at the song's end. `resolvePath(filename)` answers the verified absolute
  * path; `durationOf(layer, path)` answers its length in seconds (or null).
  */
 export async function audioLayerBeds(project, { songSec = null, resolvePath, durationOf }) {
@@ -120,11 +131,13 @@ export async function audioLayerBeds(project, { songSec = null, resolvePath, dur
     if (songSec != null && layer.startSec >= songSec) continue;
     const assetPath = resolvePath(layer.filename);
     const probed = await durationOf(layer, assetPath);
-    const length = finite(probed) && probed > 0 ? probed : layer.durationSec;
+    const fileSec = finite(probed) && probed > 0 ? probed : layer.durationSec;
+    const { inSec } = audioLayerTrim(layer, fileSec);
+    const length = audioLayerSpanSec(layer, fileSec);
     if (!(length > 0)) continue;
     const durationSec = songSec != null ? Math.min(length, songSec - layer.startSec) : length;
     if (!(durationSec > 0)) continue;
-    beds.push({ layerId: layer.id, assetPath, offsetSec: 0, startSec: layer.startSec, durationSec: round3(durationSec), volume: layer.volume });
+    beds.push({ layerId: layer.id, assetPath, offsetSec: inSec, startSec: layer.startSec, durationSec: round3(durationSec), volume: layer.volume });
   }
   return beds;
 }
