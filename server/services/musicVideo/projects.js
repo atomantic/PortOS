@@ -538,6 +538,7 @@ async function mutateProjectRecordAdmitted(id, transform, options = {}, mutate =
     audioChanged = audioRevisionOf(next) !== audioRevisionOf(stored);
     return { ...outcome, project: retainMusicVideoDependencies(stored, next) };
   });
+  if (!outcome.skipPersist) options.onCommitted?.(outcome);
   emitRecordUpdated('musicVideoProject', id);
   if (audioChanged) announceAudioChange(id, outcome.project);
   // A cut shot, a merge or a re-plan drops takes from the board: they stay findable in the project's collection.
