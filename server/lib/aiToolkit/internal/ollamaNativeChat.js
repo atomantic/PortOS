@@ -107,7 +107,8 @@ export function ollamaNativeFrameToChunk(frame) {
   if (typeof message.thinking === 'string' && message.thinking) delta.thinking = message.thinking;
   const finishReason = frame?.done === true ? (frame.done_reason || 'stop') : null;
   const count = (value) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined);
-  const usage = frame?.done === true && (count(frame.prompt_eval_count) !== undefined || count(frame.eval_count) !== undefined)
+  // Both counts or none: a lone count would bill the other side as a measured zero.
+  const usage = frame?.done === true && count(frame.prompt_eval_count) !== undefined && count(frame.eval_count) !== undefined
     ? { prompt_tokens: count(frame.prompt_eval_count), completion_tokens: count(frame.eval_count) }
     : null;
   return {

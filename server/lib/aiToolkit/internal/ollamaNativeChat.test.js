@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildOllamaNativeChatBody, ollamaNativeChatUrl } from './ollamaNativeChat.js';
+import { buildOllamaNativeChatBody, ollamaNativeChatUrl, ollamaNativeFrameToChunk } from './ollamaNativeChat.js';
 
 describe('ollamaNativeChat', () => {
   // Endpoint spelling is user input; every Ollama shape must land on the same
@@ -28,5 +28,17 @@ describe('ollamaNativeChat', () => {
     expect(body.messages).toEqual([{ role: 'user', content: 'describe', images: ['AAAA'] }]);
     expect(body.options).toEqual({ num_ctx: 8192 });
     expect('think' in body).toBe(false);
+  });
+});
+
+describe('ollamaNativeFrameToChunk usage', () => {
+  it('reports the done frame counts as an OpenAI usage block', () => {
+    expect(ollamaNativeFrameToChunk({ message: { content: '' }, done: true, prompt_eval_count: 12, eval_count: 4 }).usage)
+      .toEqual({ prompt_tokens: 12, completion_tokens: 4 });
+  });
+
+  it('reports no usage for a lone count or a mid-stream frame', () => {
+    expect(ollamaNativeFrameToChunk({ message: { content: '' }, done: true, prompt_eval_count: 12 }).usage).toBeUndefined();
+    expect(ollamaNativeFrameToChunk({ message: { content: 'x' }, done: false, eval_count: 4 }).usage).toBeUndefined();
   });
 });

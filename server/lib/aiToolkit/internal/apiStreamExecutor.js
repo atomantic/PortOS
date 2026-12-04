@@ -11,7 +11,7 @@ import { requestProviderStream } from './streamTransport.js';
 import { createRunLifecycle } from './runLifecycle.js';
 import { createRunFinalizer } from './runFinalizer.js';
 import { readFile } from 'fs/promises';
-import { USAGE_STREAM_OPTIONS, noteUsageOptionRejection, parseStreamFrame, usageOptionSupported } from '../../openAiChatStream.js';
+import { USAGE_STREAM_OPTIONS, normalizeUsage, noteUsageOptionRejection, parseStreamFrame, usageOptionSupported } from '../../openAiChatStream.js';
 import { normalizeChatCompletionUsage, reportedUsageFields } from '../../chatCompletionUsage.js';
 import { runOwnership } from './runOwnership.js';
 import { safeJsonParse } from './runStore.js';
@@ -321,7 +321,13 @@ export function createApiStreamExecutor({
 
     const consumeFrame = (frame) => {
       if (frame.finishReason) finishReason = frame.finishReason;
-      if (frame.usage) reportedUsage = frame.usage;
+      // Only a block carrying BOTH counts replaces the estimate: a partial one
+      // would bill the missing side as a measured zero, and an empty one must
+      // not erase counts an earlier frame already reported.
+      if (frame.usage) {
+        const counts = normalizeUsage(frame.usage);
+        if (counts.promptTokens !== null && counts.completionTokens !== null) reportedUsage = frame.usage;
+      }
       // Reading only `reasoning` once silently discarded every NIM reasoning
       // token (`reasoning_content`), so a cut-off run reported `outputSize: 0`.
       if (frame.reasoning) {

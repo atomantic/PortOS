@@ -109,15 +109,26 @@ export const usageOptionSupported = (url) => !usageUnsupportedEndpoints.has(url)
  * Whether a failed response rejected the `stream_options` key itself, and if so
  * remember the endpoint so later requests stop asking.
  *
- * Narrowed to 400/422 AND a body naming the key: a bad model or request can be
+ * Narrowed to 400/422 AND a body complaining about the key: a bad model or request can be
  * a 400/422 too, and caching on status alone would disable exact usage for
  * every later request after one unrelated failure. A 401, 404, 5xx or transport
  * error says nothing about `stream_options`, and retrying those would double
  * every real failure.
  */
+// The option named beside a complaint about it, in either order and within one
+// short clause: "Unrecognized request argument supplied: stream_options",
+// "unknown field stream_options", or a pydantic `extra_forbidden` whose `loc`
+// names it. A body that merely ECHOES the request (an unrelated validation
+// error quoting the submitted JSON) names the key without the complaint.
+const USAGE_OPTION_COMPLAINT = 'unrecogni[sz]ed|unknown|unsupported|not (?:supported|permitted|allowed)|extra[_ ]?(?:inputs?|fields?|forbidden)|unexpected';
+const USAGE_OPTION_REJECTION = new RegExp(
+  `(?:${USAGE_OPTION_COMPLAINT})[^\\n]{0,80}?(?:stream_options|include_usage)|(?:stream_options|include_usage)[^\\n]{0,40}?(?:${USAGE_OPTION_COMPLAINT})`,
+  'i',
+);
+
 export function noteUsageOptionRejection(url, status, body) {
   if (status !== 400 && status !== 422) return false;
-  if (!/stream_options|include_usage/i.test(String(body || ''))) return false;
+  if (!USAGE_OPTION_REJECTION.test(String(body || ''))) return false;
   usageUnsupportedEndpoints.add(url);
   return true;
 }

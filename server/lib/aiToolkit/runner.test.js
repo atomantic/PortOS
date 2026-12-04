@@ -1543,6 +1543,32 @@ describe('AI Toolkit runner service', () => {
     expect('stream_options' in JSON.parse(providerRequest.mock.calls[0][1].body)).toBe(false);
   });
 
+  it('keeps the last complete usage block over a later empty or partial one', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-usage-'));
+    tempDirs.push(dataDir);
+    providerRequest.mockImplementation(vi.fn(async () => ({ ok: true, body: frameStream([
+      `data: ${JSON.stringify({ choices: [{ delta: { content: 'x' } }], usage: { prompt_tokens: 5, completion_tokens: 2 } })}\n`,
+      `data: ${JSON.stringify({ choices: [], usage: {} })}\n`,
+      `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 7 } })}\n`,
+      'data: [DONE]\n',
+    ]) })));
+    const metadata = await runToCompletion(dataDir, 'run-partial-usage', runReady({ endpoint: 'http://localhost:11505/v1' }));
+    expect(metadata.reportedUsage).toMatchObject({ tokensIn: 5, tokensOut: 2 });
+  });
+
+  it('does not treat an unrelated 400 that echoes stream_options as a rejection of it', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-usage-'));
+    tempDirs.push(dataDir);
+    const provider = runReady({ endpoint: 'http://localhost:11506/v1' });
+    providerRequest.mockImplementation(vi.fn(async () => ({ ok: false, status: 400,
+      text: async () => '{"error":"model not found","request":{"stream_options":{"include_usage":true}}}' })));
+    expect((await runToCompletion(dataDir, 'run-echo-1', provider)).success).toBe(false);
+    expect(providerRequest).toHaveBeenCalledTimes(1);
+    providerRequest.mockClear();
+    await runToCompletion(dataDir, 'run-echo-2', provider);
+    expect(JSON.parse(providerRequest.mock.calls[0][1].body).stream_options).toEqual({ include_usage: true });
+  });
+
   it('fails an unrelated 400 without a usage-free retry', async () => {
     const dataDir = await mkdtemp(join(tmpdir(), 'ai-toolkit-usage-'));
     tempDirs.push(dataDir);
