@@ -212,6 +212,17 @@ describe('pr-reviewer model-abuse preflight', () => {
     ], undefined, { cwd: app.repoPath, env: {} })
   })
 
+  it('marks only an exact listed author on the bound GitHub repository without skipping screening', async () => {
+    routeGh({ prs: [listedPr(12, 'Contributor-A', 'b'.repeat(40)), listedPr(13, 'contributor-a-other', 'c'.repeat(40))] });
+    const policy = { repository: 'github.com/example/repo', logins: ['contributor-a'] };
+    const matching = await listExternalOpenPullRequests({ ...app, prReviewerAuthorPolicy: policy });
+    expect(matching.prs.map(pr => pr.eligibilityFacts.operatorListedAuthor)).toEqual([true, undefined]);
+    const otherHost = await listExternalOpenPullRequests({
+      ...app, prReviewerAuthorPolicy: { ...policy, repository: 'github.example.com/example/repo' },
+    });
+    expect(otherHost.prs.map(pr => pr.eligibilityFacts.operatorListedAuthor)).toEqual([undefined, undefined]);
+  });
+
   it('fails the programmatic issue lookup fact closed when a linked issue cannot be read', async () => {
     routeGh({
       prs: [listedPr(12, 'Contributor-A', 'b'.repeat(40), { title: 'Fixes #101' })],

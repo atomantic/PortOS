@@ -181,6 +181,19 @@ describe('pr-reviewer eligibility output', () => {
     expect(swept.taskMetadata.prReviewerEligibility.eligibleNumbers).toEqual([]);
   });
 
+  it.each([
+    [true, true, true, [12]],
+    [true, false, true, []],
+    [false, true, true, []],
+    [true, true, false, []],
+  ])('requires operator-listed author, resolved issues and positive review (%s, %s, %s)', async (operatorListedAuthor, issueLookupComplete, eligible, numbers) => {
+    const task = eligibilityTask();
+    task.metadata.issueWatcher.pullRequests[0].eligibilityFacts = { operatorListedAuthor, issueLookupComplete };
+    const payload = decisionPayload({ eligible, decisions: [{ number: 12, headSha: HEAD_SHA, eligible, reason: 'A focused change' }] });
+    const result = await processTaskOutput({ appId: 'app-example', success: true, payload, task });
+    expect(result.taskMetadata.prReviewerEligibility.eligibleNumbers).toEqual(numbers);
+  });
+
   it.each(['summary', 'reason'])('rejects the example %s regardless of case or surrounding whitespace', async (field) => {
     const example = `  ${PR_ELIGIBILITY_EXAMPLE[field].toUpperCase()}  `;
     const payload = decisionPayload();

@@ -92,7 +92,7 @@ function approvalRecordFor(pr, target, decision) {
     authorLogin: target.authorLogin,
     eligibilityFacts: target.eligibilityFacts,
     url: pr.url,
-    ciPolicy: decision.ciPolicy,
+    ciPolicy: target.eligibilityFacts?.operatorListedAuthor ? 'required' : decision.ciPolicy,
     rebaseRequired: decision.rebaseRequired,
     reviewedAt: new Date().toISOString(),
     ticks: 0,
@@ -273,10 +273,12 @@ async function reviewScreenedPullRequest({ app, ctx, raw, expectedPullRequests, 
       return false;
     }
     if (!eligibilityRequired) return true;
-    const current = await eligibilityFactsStillCurrent(ctx, pr, target);
+    const current = await eligibilityFactsStillCurrent(ctx, pr, target, app.id);
     if (!current) {
       approvalChanges.set(pr.number, null);
-      drops.record(decision.number, 'the linked issue state or author assignment changed since the eligibility gate ran');
+      drops.record(decision.number, target.eligibilityFacts?.operatorListedAuthor
+        ? 'the linked issue or PR author policy changed since the eligibility gate ran'
+        : 'the linked issue state or author assignment changed since the eligibility gate ran');
     }
     return current;
   };

@@ -2,6 +2,10 @@
 import { MODEL_ABUSE_GUARD_MAX_INPUT_CHARS, issuePrerequisiteWaived, linkedIssueIntentFingerprint } from '../../lib/modelAbuseGuard.js';
 import { PR_HANDBACK } from '../../lib/prHandbackPolicy.js';
 import { mergePR } from '../git/prs.js';
+import { getAppById } from '../apps.js';
+import { isListedPrReviewerAuthor } from '../../lib/prReviewerAuthors.js';
+import { getOriginInfo } from '../../lib/gitRemote.js';
+import { githubApiHost } from '../../lib/workTracker.js';
 import { replaceByMetadata, getNotifications, removeNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
 import { normalizeEligibilityFacts } from '../modelAbuseGuard.js';
 import { screenedPullRequestFingerprintMatches } from '../../lib/prReviewContent.js';
@@ -59,11 +63,19 @@ function sameNumberList(left, right) {
  * action. Issue state and assignees can change while Stage 2/3 is running; an
  * old allowlist must never remain sufficient for a later review or merge.
  */
-export async function eligibilityFactsStillCurrent(ctx, pr, target) {
+export async function eligibilityFactsStillCurrent(ctx, pr, target, appId) {
   const expected = normalizeEligibilityFacts(target?.eligibilityFacts);
   const authorLogin = typeof target?.authorLogin === 'string' ? target.authorLogin.trim() : '';
   if (!authorLogin || !sameLogin(pr?.author?.login, authorLogin)) return false;
-  // A targeted request waives the prerequisite, never intent already assessed.
+  if (expected.operatorListedAuthor) {
+    const app = appId ? await getAppById(appId, { fresh: true }) : null;
+    if (app?.archived || app?.repoPath !== ctx.cwd || !isListedPrReviewerAuthor(app, ctx.host, ctx.repoFullName, authorLogin)) return false;
+    // The app path can stay the same while the operator changes its Git origin.
+    // Do not allow the cached forge context to authorize a write on a new repo.
+    const origin = await getOriginInfo(app.repoPath).catch(() => null);
+    if (!isListedPrReviewerAuthor(app, githubApiHost(origin?.host), origin?.fullName, authorLogin)) return false;
+  }
+  // Operator opt-in waives assignment, never intent already assessed.
   const waived = issuePrerequisiteWaived(expected);
   if (waived && !expected.intentFingerprint) return true;
   if (!expected.issueLookupComplete) return false;
@@ -175,13 +187,16 @@ export async function processPendingApprovals(app, ctx) {
       continue;
     }
     if (approval.eligibilityFacts !== undefined
-      && !await eligibilityFactsStillCurrent(ctx, pr, approval)) {
-      await notifyPendingApproval(app, approval, 'The linked issue state or assignee changed, so the previous approval was discarded.');
+      && !await eligibilityFactsStillCurrent(ctx, pr, approval, app.id)) {
+      await notifyPendingApproval(app, approval, approval.eligibilityFacts?.operatorListedAuthor
+        ? 'The linked issue or PR author policy changed, so the previous approval was discarded.'
+        : 'The linked issue state or assignee changed, so the previous approval was discarded.');
       continue;
     }
     const outcome = await advanceApprovedPullRequest({
       app, ctx, pr, approval, handbacks, source: 'queued',
-      recheck: () => assessment.stillCurrent(),
+      recheck: async () => await assessment.stillCurrent()
+        && (!approval.eligibilityFacts?.operatorListedAuthor || await eligibilityFactsStillCurrent(ctx, pr, approval, app.id)),
     });
     if (outcome.kind === 'hold') {
       await keepPendingApproval(app, outcome.approval, remaining, outcome.reason, { ctx, pr, tracker: handbacks });
@@ -274,7 +289,13 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handb
   const hold = async (reason, patch) => (policy.dropStale && !await recheck() ? DROPPED : held(reason, patch));
   const refused = (reason, patch) => (policy.dropStale ? DROPPED : held(reason, patch));
 
-  if (policy.releaseHeldRuns === 'after-approve') await approveHeldWorkflowRuns(ctx, pr);
+  const listedAuthor = approval.eligibilityFacts?.operatorListedAuthor === true;
+  const releaseHeldRuns = async () => {
+    if (listedAuthor && !await recheck()) return false;
+    await approveHeldWorkflowRuns(ctx, pr);
+    return true;
+  };
+  if (policy.releaseHeldRuns === 'after-approve' && !await releaseHeldRuns()) return DROPPED;
   if (approval.rebaseRequired) {
     const behindBy = await readBehindBy(ctx, pr);
     if (behindBy === null) return hold('its base relationship could not be read');
@@ -300,11 +321,11 @@ export async function advanceApprovedPullRequest({ app, ctx, pr, approval, handb
   }
   // A run GitHub is still holding for approval also shows up as no checks;
   // this PR already carries the coordinator's APPROVE, so release it.
-  if (policy.releaseHeldRuns === 'on-empty-rollup' && checkRollup.length === 0) await approveHeldWorkflowRuns(ctx, pr);
+  if (policy.releaseHeldRuns === 'on-empty-rollup' && checkRollup.length === 0 && !await releaseHeldRuns()) return DROPPED;
   // An empty rollup is ambiguous immediately after review: CI may simply not
   // have attached yet. A low-risk PR may skip CI only after two consecutive
   // scheduled observations see no checks. Active checks are never waived.
-  const maySkipEmptyChecks = approval.ciPolicy === 'skippable'
+  const maySkipEmptyChecks = !listedAuthor && approval.ciPolicy === 'skippable'
     && checkRollup.length === 0
     && approval.noChecksObserved === true;
   const ciHold = { ...policy.ciHoldPatch, noChecksObserved: approval.noChecksObserved === true || checkRollup.length === 0 };

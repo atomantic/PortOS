@@ -28,9 +28,29 @@ vi.mock('./taskScheduleRegistry.js', () => ({
   SELF_IMPROVEMENT_TASK_TYPES: [],
 }));
 
+const getOriginInfoMock = vi.hoisted(() => vi.fn());
+vi.mock('../lib/gitRemote.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getOriginInfo: getOriginInfoMock,
+}));
+
 import { atomicWrite, readJSONFile } from '../lib/fileUtils.js';
 import { resetExecutionHistory } from './taskScheduleStore.js';
 import { bulkUpdateAppTaskTypeOverride, createApp, deleteApp, getAllApps, getReservedPorts, invalidateCache, PORTOS_APP_ID, updateApp, updateAppTaskTypeOverride } from './apps.js';
+
+it('binds an explicit PR author list to the live origin and can clear it without GitHub', async () => {
+  invalidateCache();
+  readJSONFile.mockResolvedValue({ apps: { 'app-1': { name: 'Project', repoPath: '/example/project' } } });
+  getOriginInfoMock.mockResolvedValueOnce({ host: 'ssh.github.com', fullName: 'Example/Project' });
+  const configured = await updateApp('app-1', { prReviewerAuthors: ['octocat'] });
+  expect(configured.prReviewerAuthorPolicy).toEqual({ repository: 'github.com/example/project', logins: ['octocat'] });
+  expect(configured.prReviewerAuthors).toBeUndefined();
+  const renamed = await updateApp('app-1', { name: 'Renamed' });
+  expect(renamed.prReviewerAuthorPolicy).toEqual(configured.prReviewerAuthorPolicy);
+  expect((await updateApp('app-1', { prReviewerAuthors: [] })).prReviewerAuthorPolicy).toBeNull();
+  getOriginInfoMock.mockResolvedValueOnce(null);
+  await expect(updateApp('app-1', { prReviewerAuthors: ['octocat'] })).rejects.toMatchObject({ code: 'PR_REVIEWER_ORIGIN_REQUIRED' });
+});
 
 describe('pr-watcher cooldown reset', () => {
   beforeEach(() => {

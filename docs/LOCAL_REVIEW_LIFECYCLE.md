@@ -136,3 +136,17 @@ A failed write blocks publication. Then use the `complete` command above with
 the resolved base and `LOCAL_OVERALL_STATUS`; that write must also succeed.
 Return to the outer completion workflow for publication; never push/open from a
 local reviewer loop. Preserve these original phase fields after publication.
+
+
+## Watch selected external PR authors
+
+In a managed GitHub app, open **Edit app → Workflow → Watch PRs from these GitHub users**.
+Enter exact GitHub usernames, separated by commas or spaces. The list is saved
+for that app's current GitHub origin. The scheduled **PR Reviewer** can then
+admit their PRs without a linked issue assigned to the opener. A linked issue
+that was used to judge intent still must match when PortOS acts.
+
+This setting does not grant GitHub access or bypass external-content screening,
+code review, CI, or branch protection. Clear the field to revoke the allowance.
+PortOS rechecks the list before acting on a PR that used it. Existing review
+requests for other authors still follow their normal eligibility rules.

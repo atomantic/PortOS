@@ -83,7 +83,7 @@ import {
   MAX_PENDING_APPROVAL_TICKS,
   MAX_PENDING_ISSUE_COMMENT_TICKS,
 } from './issueWatcher.js';
-import { notifyPendingApproval, withdrawClosedPullRequestWarnings } from './issueWatcher/pullRequestApprovals.js';
+import { advanceApprovedPullRequest, eligibilityFactsStillCurrent, notifyPendingApproval, withdrawClosedPullRequestWarnings } from './issueWatcher/pullRequestApprovals.js';
 import { linkedIssueIntentFingerprint } from '../lib/modelAbuseGuard.js';
 import { screenedPullRequestFingerprint } from '../lib/prReviewContent.js';
 import { MAX_PR_REMEDIATION_ATTEMPTS } from '../lib/prHandbackPolicy.js';
@@ -500,6 +500,35 @@ describe('buildTaskInput', () => {
     }]);
     expect(apps.get(APP.id).issueWatcherState.cursor).toMatch(/^2026-/);
   });
+});
+
+it('rechecks the live repo-scoped author policy before action, including revocation', async () => {
+  const ctx = { cwd: APP.repoPath, host: 'github.com', repoFullName: 'example/repo' };
+  getOriginInfoMock.mockResolvedValue({ host: 'github.com', fullName: 'example/repo' });
+  const pr = { author: { login: 'Contributor-A' } };
+  const target = { authorLogin: 'contributor-a', eligibilityFacts: { issueLookupComplete: true, operatorListedAuthor: true } };
+  apps.set(APP.id, { ...APP, prReviewerAuthorPolicy: { repository: 'github.com/example/repo', logins: ['contributor-a'] } });
+  expect(await eligibilityFactsStillCurrent(ctx, pr, target, APP.id)).toBe(true);
+  expect(await eligibilityFactsStillCurrent({ ...ctx, host: 'github.example.com' }, pr, target, APP.id)).toBe(false);
+  expect(await eligibilityFactsStillCurrent(ctx, { author: { login: 'contributor-b' } }, target, APP.id)).toBe(false);
+  getOriginInfoMock.mockResolvedValueOnce({ host: 'github.com', fullName: 'elsewhere/repo' });
+  expect(await eligibilityFactsStillCurrent(ctx, pr, target, APP.id)).toBe(false);
+  apps.set(APP.id, APP);
+  expect(await eligibilityFactsStillCurrent(ctx, pr, target, APP.id)).toBe(false);
+});
+
+it('never skips missing CI on an allowlisted external PR, even after two observations', async () => {
+  execGhMock.mockResolvedValue('{}');
+  const outcome = await advanceApprovedPullRequest({
+    app: APP,
+    ctx: { host: 'github.com', repoFullName: 'o/r' },
+    pr: { number: 7, headRefOid: 'a'.repeat(40), statusCheckRollup: [], mergeable: 'MERGEABLE' },
+    approval: { ciPolicy: 'skippable', noChecksObserved: true, eligibilityFacts: { operatorListedAuthor: true } },
+    source: 'queued',
+    recheck: async () => true,
+  });
+  expect(outcome.kind).toBe('hold');
+  expect(mergePrMock).not.toHaveBeenCalled();
 });
 
 describe('processTaskOutput', () => {
