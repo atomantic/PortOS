@@ -38,20 +38,26 @@ export default function DashboardTab({ cos }) {
     return () => { active = false; };
   }, []);
 
+  // An unread status is not a stopped daemon: tiles and Start/Stop wait for a
+  // real read, as they do in the avatar panel, with a retry if it failed.
+  const statusKnown = typeof status?.running === 'boolean';
+
   return (
     <div className="cos-dashboard">
       <section aria-label="Chief of Staff status" className="cos-dashboard__status">
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {typeof status?.running === 'boolean' ? (
+          {statusKnown ? (
             <>
               <StatusIndicator running={status.running} paused={status.paused} />
               <StateLabel state={agentState} compact />
             </>
           ) : <CosStatusPlaceholder failed={statusReadFailed} onRetry={fetchData} />}
         </div>
-        <div className="cos-dashboard__stats">
-          <CosStatsCards cos={cos} variant="dashboard" />
-        </div>
+        {statusKnown && (
+          <div className="cos-dashboard__stats">
+            <CosStatsCards cos={cos} variant="dashboard" />
+          </div>
+        )}
       </section>
       <div className="cos-dashboard__grid">
         <div className="cos-dashboard__col" data-col="work">
