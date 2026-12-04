@@ -15,13 +15,7 @@
 // image is per install (settings `musicVideoCharacterStyles[id].referenceImageId`) because gallery
 // images are local to each install.
 
-const deepFreeze = (value) => {
-  if (value && typeof value === 'object') {
-    Object.values(value).forEach(deepFreeze);
-    Object.freeze(value);
-  }
-  return value;
-};
+import { deepFreeze } from '../deepFreeze.js';
 
 export const MUSIC_VIDEO_CHARACTER_STYLES = deepFreeze([
   {

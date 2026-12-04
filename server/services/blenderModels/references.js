@@ -23,8 +23,9 @@ import { copyFileGuarded } from '../../lib/fileCore.js';
 import { resolveGalleryImage, resolveImageRef } from '../../lib/pathSafety.js';
 import { assertInsideWithoutSymlinks, blenderRefusal } from '../blenderWorkspace/containment.js';
 import { resolveSourceFile, writeSourceText } from '../blenderWorkspace/sourceTree.js';
+import { notFound, requireModel } from './shared.js';
 import * as store from './store.js';
-import { assertBlenderModelId, blenderModelSourceDirs, blenderModelWorkspaceDir } from './workspace.js';
+import { blenderModelSourceDirs, blenderModelWorkspaceDir } from './workspace.js';
 
 export const BLENDER_MODEL_REFERENCE_TAG = 'blenderModelReference';
 const OVERALL_ID = 'overall';
@@ -35,7 +36,6 @@ const REFERENCE_LIMIT = MAX_SOURCE_IMAGES + 1;
 const EMPTY_SOURCE = Object.freeze({ ingredientId: null, name: null, size: '', images: [], imageMode: null, imageModelId: null });
 
 const conflict = (message, code) => blenderRefusal(message, code, 409);
-const notFound = (message) => blenderRefusal(message, 'NOT_FOUND', 404);
 // Approval copies a file and commits the row that names it; two on one model must not interleave.
 const serialize = createKeyCachedQueue();
 
@@ -48,13 +48,6 @@ const slotsOf = (model) => {
 const approvedOverallId = (model) => slotsOf(model).find((slot) => slot.role === 'overall').approvedImageId;
 const approvedImage = (slot) => slot.images.find((image) => image.id === slot.approvedImageId) ?? null;
 const galleryPath = (filename) => resolveGalleryImage(filename) || resolveImageRef(filename);
-
-async function requireModel(id) {
-  assertBlenderModelId(id);
-  const model = await store.getModel(id);
-  if (!model) throw notFound('Blender model not found');
-  return model;
-}
 
 function requireSlot(model, referenceId) {
   const slot = slotsOf(model).find((entry) => entry.id === referenceId);

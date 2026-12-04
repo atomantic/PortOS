@@ -16,6 +16,14 @@ export const fail = (code, message, status = 502, context = {}) => new ServerErr
 // Only an answer in the chat with no media is safe to resend: a timeout may still render and charge.
 export const isGeminiBusyRefusal = (err) => err?.code === 'GEMINI_WEB_REFUSED' && isTransientProviderError(err);
 
+/** The job's error once Gemini stayed busy through every retry: what it said and that Retry is the next step. */
+export function busyExhaustedMessage(err) {
+  const retries = err?.transientRetriesExhausted;
+  if (!retries || !isGeminiBusyRefusal(err)) return err?.message || String(err);
+  const minutes = Math.round(TRANSIENT_RETRY_DELAYS_MS.slice(0, retries).reduce((sum, ms) => sum + ms, 0) / 60_000);
+  return `${err.message} (still busy after ${retries} retries over ${minutes} min; tap Retry to try again)`;
+}
+
 /** Whether a retry wait has just begun, so a lane logs each wait once rather than on every tick. */
 export const geminiRetryWaitBegan = (wait) => wait.remainingMs === TRANSIENT_RETRY_DELAYS_MS[wait.retry - 1];
 

@@ -24,16 +24,11 @@ import { chiptuneScoreSchema, CHIPTUNE_LIMITS, CHIPTUNE_NOISE_PRESETS, scoreDura
 import { renderScoreToWav } from '../lib/chiptuneRender.js';
 import { resolveProviderAndModel, assertProvider, runPromptThroughProvider } from './promptRunner.js';
 import * as tracks from './tracks/index.js';
+import { requireTrack } from './tracks/requireTrack.js';
 import { publishMusicTake } from './musicTakePublication.js';
 import { getAppById, PORTOS_APP_ID } from './apps.js';
 
 export const DEFAULT_PUBLISH_SUBDIR = 'game/assets/music';
-
-const requireTrack = async (trackId) => {
-  const track = await tracks.getTrack(trackId);
-  if (!track) throw new ServerError('Track not found', { status: 404, code: 'NOT_FOUND' });
-  return track;
-};
 
 const requireScore = (track) => {
   if (!track.chiptuneScore) {

@@ -17,6 +17,7 @@
 import { currentCastSetsInspection } from '../../lib/musicVideo/musicVideoCastSetsInspection.js';
 import { plannedTests } from './castAndSetsPlan.js';
 import { renderDefinitionsSection } from './castAndSetsDefinitions.js';
+import { fmtTime } from './castAndSetsTime.js';
 
 // One color per set (song-map bar + dots), in set order.
 export const CAST_SETS_SET_COLORS = Object.freeze(['#b8d63a', '#2fae8f', '#8a5cff', '#e0342b', '#18c7d6', '#3d7bff', '#f0a13a', '#ff5a1f']);
@@ -26,11 +27,6 @@ export function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 const e = escapeHtml;
-
-const fmtTime = (sec) => {
-  const s = Math.max(0, Number(sec) || 0);
-  return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-};
 
 // Only `data:image/*` sources are embedded; anything else renders as a
 // placeholder so the file can never reach the network.

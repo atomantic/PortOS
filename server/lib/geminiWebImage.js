@@ -8,6 +8,7 @@
  * user's signed-in PortOS Browser (no API key or metered Cloud billing).
  */
 import { nearestRatio } from './aspectRatios.js';
+import { googleImagePromptText } from './googleImageModels.js';
 
 export const GEMINI_WEB_IMAGE_MODEL = Object.freeze({
   id: 'gemini-web-image',
@@ -24,11 +25,7 @@ export const GEMINI_WEB_IMAGE_ASPECTS = Object.freeze(['1:1', '3:4', '4:3', '9:1
  * The text sent to the Gemini web composer: the user's prompt plus any folded
  * "Avoid:" negative-prompt clause (same contract as google.js / fal.js / higgsfield.js).
  */
-export function geminiWebImagePromptText(prompt = '', negativePrompt = '') {
-  const negative = typeof negativePrompt === 'string' ? negativePrompt.trim() : '';
-  const base = String(prompt ?? '').trim();
-  return negative ? `${base}\nAvoid: ${negative}` : base;
-}
+export const geminiWebImagePromptText = googleImagePromptText;
 
 /**
  * Nearest supported aspect ratio for a requested pixel canvas, or null when

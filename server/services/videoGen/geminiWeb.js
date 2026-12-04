@@ -9,9 +9,9 @@
  */
 import { randomUUID } from 'crypto';
 import { lstat, realpath, unlink } from 'fs/promises';
-import { basename, isAbsolute, join, relative, resolve } from 'path';
+import { basename, join, resolve } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
-import { createMediaJobPreparation } from '../../lib/mediaJobPreparation.js';
+import { createCancelRegistry, createMediaJobPreparation } from '../../lib/mediaJobPreparation.js';
 import { ensureDir, PATHS, resolveImageInputPath } from '../../lib/fileUtils.js';
 import { probeVideoGeometry } from '../../lib/ffmpeg.js';
 import { attachSseClient as attachSse, closeJobAfterDelay, createJobFailureFinalizer } from '../../lib/sseUtils.js';
@@ -19,11 +19,13 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_REFINEMENT_REFERENCE_LIMIT, geminiWebAspectChoice, geminiWebSentPromptText } from '../../lib/geminiWebVideo.js';
 import { isSafeFilename } from '../../lib/pathSafety.js';
 import { carriedPromptAdditions, sentPromptRecord } from '../../lib/modelInput.js';
-import { formatRetryWait, runWithTransientRetry, TRANSIENT_RETRY_DELAYS_MS } from '../../lib/provider/providerTransientRetry.js';
+import { formatRetryWait, runWithTransientRetry } from '../../lib/provider/providerTransientRetry.js';
 import { videoGenEvents } from './events.js';
 import { CLOUD_RENDER_PHASE, discardUnpublishedVideo, emitCloudRenderStatus, finalizeGeneratedVideo } from './generateVideoHelpers.js';
 import { getHistoryItem, mutateVideoHistory } from './history.js';
 import { closeGeminiWebSession, geminiRetryWaitBegan, isGeminiBusyRefusal as isBusyRefusal, renderOnGeminiWeb } from './geminiWebDriver.js';
+import { busyExhaustedMessage } from '../geminiWebSession.js';
+import { isStagedUpload } from './hostedJobRunner.js';
 
 const GEMINI_WEB_TIMEOUT_MS = 20 * 60 * 1000;
 // The page reports no render progress, so the meter's render stretch is an estimate that
@@ -44,28 +46,15 @@ export const getActiveJob = () => {
 
 export const attachSseClient = (jobId, res) => attachSse(jobs, jobId, res);
 
-export const cancel = (jobId) => {
-  if (!jobId) throw new Error('videoGen/geminiWeb.cancel requires a jobId — use cancelAll() to terminate every in-flight render');
-  const pending = preparations.cancel(jobId);
-  if (pending) return pending;
-  const entry = activeRequests.get(jobId);
-  if (!entry) return false;
-  entry.aborted = true;
-  entry.controller.abort();
-  return true;
-};
-
-export const cancelAll = () => {
-  const ids = [...preparations.ids(), ...activeRequests.keys()];
-  if (ids.length === 0) return false;
-  for (const id of ids) cancel(id);
-  return true;
-};
-
-const isStagedUpload = (path) => {
-  const rel = relative(PATHS.uploads, resolve(path));
-  return !!rel && !rel.startsWith('..') && !isAbsolute(rel);
-};
+export const { cancel, cancelAll } = createCancelRegistry({
+  name: 'videoGen/geminiWeb',
+  preparations,
+  activeRequests,
+  stop: (entry) => {
+    entry.aborted = true;
+    entry.controller.abort();
+  },
+});
 
 /**
  * The files the browser hands to Google, each re-anchored the way the cloud image tools
@@ -219,14 +208,6 @@ function reportRetryWait(job, jobId, { retry, retries, remainingMs }) {
     retry: { attempt: retry, of: retries, inMs: remainingMs, reason: 'busy' },
   });
   emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.SUBMIT, message);
-}
-
-/** The job's error once Gemini stayed busy through every retry: what it said and that Retry is the next step. */
-function busyExhaustedMessage(err) {
-  const retries = err?.transientRetriesExhausted;
-  if (!retries || !isBusyRefusal(err)) return err?.message || String(err);
-  const minutes = Math.round(TRANSIENT_RETRY_DELAYS_MS.slice(0, retries).reduce((sum, ms) => sum + ms, 0) / 60_000);
-  return `${err.message} (still busy after ${retries} retries over ${minutes} min; tap Retry to try again)`;
 }
 
 function reportPhase(job, jobId, name, sentAtMs) {

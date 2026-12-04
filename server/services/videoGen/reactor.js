@@ -1,6 +1,6 @@
 /** Reactor FastH3 renders one bounded SDK/WebRTC session per job. */
 import { assertHeaderSafeKey } from '../../lib/headerSafeKey.js';
-import { createMediaJobPreparation } from '../../lib/mediaJobPreparation.js';
+import { createCancelRegistry, createMediaJobPreparation } from '../../lib/mediaJobPreparation.js';
 import { randomUUID } from 'crypto';
 import { stat, rm } from 'fs/promises';
 import { spawn } from '../../lib/childProcess.js';
@@ -83,25 +83,16 @@ export async function mintReactorToken(apiKey) {
 
 const preparations = createMediaJobPreparation();
 
-export const cancel = (jobId) => {
-  if (!jobId) {
-    throw new Error("videoGen/reactor.cancel requires a jobId — use cancelAll() to terminate every in-flight render");
-  }
-  const pending = preparations.cancel(jobId);
-  if (pending) return pending;
-  const entry = activeRequests.get(jobId);
-  if (!entry || entry.finalizing) return false;
-  entry.aborted = true;
-  entry.stop?.('Canceled');
-  return true;
-};
-
-export const cancelAll = () => {
-  const ids = [...preparations.ids(), ...activeRequests.keys()];
-  if (ids.length === 0) return false;
-  for (const id of ids) cancel(id);
-  return true;
-};
+export const { cancel, cancelAll } = createCancelRegistry({
+  name: 'videoGen/reactor',
+  preparations,
+  activeRequests,
+  stop: (entry) => {
+    if (entry.finalizing) return false;
+    entry.aborted = true;
+    entry.stop?.('Canceled');
+  },
+});
 
 export function validateReactorRequest({
   prompt, continueFromClipId, sourceImagePath, seconds = REACTOR_DEFAULT_CLIP_LENGTH, seed, aspect,

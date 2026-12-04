@@ -30,6 +30,7 @@
  */
 
 import { pitchToMidi, midiToFreq } from './pitchMath.js';
+import { seededRandom } from './seededRandom.js';
 import { clamp } from './vectorMath.js';
 import { PAINTED_CANVAS_VERSION, normalizePaintedCanvas, synthesizePaintedCanvas } from './paintedCanvas.js';
 
@@ -201,18 +202,6 @@ function readTable(table, phase) {
   const i = Math.floor(x);
   const j = i + 1 === table.length ? 0 : i + 1;
   return table[i] + (table[j] - table[i]) * (x - i);
-}
-
-// mulberry32 — tiny deterministic PRNG so noise renders identically everywhere.
-function seededRandom(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6D2B79F5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 // Amplitude at progress u of a note: its drawn envelope (declicked at both

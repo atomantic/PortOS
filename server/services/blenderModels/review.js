@@ -10,13 +10,14 @@
  * renders/reviews/<buildId>.log.
  */
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { atomicWrite } from '../../lib/fileCore.js';
 import { assertInsideWithoutSymlinks, blenderRefusal } from '../blenderWorkspace/containment.js';
 import { openBlenderJobLogFile } from '../blenderWorkspace/jobLog.js';
 import { requireBlenderModelTool, runBlenderModelDriver } from './driver.js';
 import { activeJobs, cancelJob, ownerOf, registry, trackJob } from './jobs.js';
+import { readJson } from './shared.js';
 import { BLENDER_MODEL_REVIEW_LOOKS, cameraViewId, reviewViews } from './reviewCameras.js';
 import * as store from './store.js';
 import {
@@ -33,12 +34,6 @@ const starting = new Set();
 const reviewsDir = (id) => join(blenderModelRendersDir(id), 'reviews');
 const reviewDir = (id, buildId) => join(reviewsDir(id), assertBlenderModelBuildId(buildId));
 const logName = (buildId) => `${assertBlenderModelBuildId(buildId)}.log`;
-
-const readJson = async (path) => {
-  const text = await readFile(path, 'utf8').catch(() => null);
-  if (text === null) return null;
-  try { return JSON.parse(text); } catch { return null; }
-};
 
 /** A build's report.json, or null when it cannot be read. */
 export const readBuildReport = (id, buildId) => readJson(join(blenderModelBuildDir(id, buildId), 'report.json'));

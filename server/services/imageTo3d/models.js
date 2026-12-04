@@ -43,11 +43,11 @@ import {
   normalizeRenderOptions, randomRenderSeed, honorTargetRenderSupport,
 } from './renderOptions.js';
 import { prepareSourceImage } from './sourceKeying.js';
+import { trimRuns, updateRun } from '../modelStore.js';
 import * as store from './db.js';
 
 import { activeOperations } from './operations.js';
 
-const MAX_RUNS = 30;
 // operationId → the runner's SIGTERM handle for an in-flight render, so deleting a
 // record mid-render can terminate its subprocess promptly. Populated when the render
 // spawns (executeRender) and drained in its `finally`.
@@ -58,7 +58,6 @@ export { getActiveModelOperationCount } from './operations.js';
 /** Injectable existence probe — `access` resolves/rejects rather than returning. */
 const pathExists = (p) => access(p).then(() => true, () => false);
 
-const trimRuns = (runs) => runs.slice(-MAX_RUNS);
 const cleanError = (error) => String(error?.message || error || 'Render failed').slice(0, 2_000);
 
 /** The served URL for a record's exported GLB (static-mounted under /data). */
@@ -157,12 +156,6 @@ function assertTargetReady(targetId, caps) {
     );
   }
   return adapter;
-}
-
-function updateRun(runs, operationId, patch) {
-  return trimRuns((Array.isArray(runs) ? runs : []).map((run) => (
-    run.operationId === operationId ? { ...run, ...patch } : run
-  )));
 }
 
 async function failGeneration(id, operationId, error) {
