@@ -104,25 +104,24 @@ export function ApiAccessTab() {
 
   // Applies `next` to one field, saves `patch` for it, and puts the field back to the saved value if the
   // save fails.
-  const commit = async (scope, field, next, patch) => {
+  const commit = async (scope, field, next, patch, slicePath) => {
     set(field, next);
-    const ok = await save({ scope, fields: [field], patch, normalize: (submitted) => ({ ...submitted, [field]: next }) });
+    const ok = await save({ scope, slicePath, fields: [field], patch, normalize: (submitted) => ({ ...submitted, [field]: next }) });
     if (!ok) discard([field]);
     return ok;
   };
 
   const patchAccess = async (id, partial) => {
-    const next = { ...access, [id]: { ...entryFor(id), ...partial } };
-    // PUT /api/settings shallow-merges only TOP-LEVEL keys, so sending just
-    // `{ apiAccess: { [id]: next } }` would REPLACE the whole apiAccess object
-    // and wipe the other API's persisted flags. Send the full merged map so
-    // every API's entry survives.
-    if (await commit(id, 'access', next, { apiAccess: next })) loadSpec(); // exposed-set changed → refresh the documented paths
+    const entry = { ...entryFor(id), ...partial };
+    // The slice PATCH merges this entry into the stored apiAccess map, so the other APIs' flags are
+    // untouched; the entry itself is replaced as a value, so both of its flags ride.
+    if (await commit(id, 'access', { ...access, [id]: entry }, { [id]: entry }, 'apiAccess')) loadSpec(); // exposed-set changed → refresh the documented paths
   };
 
   const patchAgentContext = (partial) => {
     const next = { ...agentContext, ...partial };
-    return commit('agent-context', 'agentContext', next, { agentContext: next });
+    // Only the changed setting is sent; the server resolves defaults when it reads the config.
+    return commit('agent-context', 'agentContext', next, partial, 'agentContext');
   };
 
   const patchAgentContextScope = (scope, checked) => {

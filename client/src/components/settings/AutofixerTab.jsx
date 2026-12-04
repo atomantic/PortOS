@@ -23,7 +23,7 @@ const writeForm = (values, saved) => {
     autofixer.providerId = values.providerId;
     autofixer.model = values.model;
   }
-  return { autofixer };
+  return autofixer;
 };
 
 /**
@@ -35,6 +35,7 @@ export function AutofixerTab() {
   const { values, isDirty, set, state, loadError, retry, save, saving, saveError, discard, guard } = useSettingsSlice({
     read: readForm,
     write: writeForm,
+    slicePath: 'autofixer',
     initial: INITIAL_FORM,
     successMessage: 'Autofixer promotion settings saved',
     failureLabel: 'Could not save Autofixer settings',

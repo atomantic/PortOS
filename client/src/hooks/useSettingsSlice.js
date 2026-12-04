@@ -48,6 +48,8 @@ const fetchSettings = () => getSettings({ silent: true });
  * flight, or whose `fields` overlap another in-flight save's (a save with no `fields` covers the whole
  * form). Saves in different scopes over different fields may overlap: `saving` is true for any,
  * `isSaving(scope)` for one.
+ * `slicePath` routes this one save through the slice PATCH (its patch is then the slice's partial, not `{ slice: partial }`), for a tab whose
+ * sections write different slices or mix an object slice with a scalar.
  * `fields` limits which values join the saved snapshot (a tab whose sections save separately); `patch`
  * (an object, or a function of the values that may throw like `write`) replaces `write(values)`;
  * `scope` keys the failure so a section reads only its own (`saveErrorFor(scope)`, retired by
@@ -102,7 +104,7 @@ export default function useSettingsSlice({
     setAttempt((n) => n + 1);
   }, []);
 
-  const save = useCallback(async ({ patch, fields, scope = '', successMessage: successOverride, failureLabel, normalize } = {}) => {
+  const save = useCallback(async ({ patch, fields, scope = '', slicePath: slicePathOverride, successMessage: successOverride, failureLabel, normalize } = {}) => {
     const current = latest.current;
     if (current.state !== 'ready' || conflicts(inFlight.current, scope, fields)) return false;
     const submitted = current.values;
@@ -133,7 +135,8 @@ export default function useSettingsSlice({
       return fail(err, err?.message || 'Invalid settings');
     }
     try {
-      if (current.slicePath) await patchSettingsSlice(current.slicePath, body, { silent: true });
+      const path = slicePathOverride ?? current.slicePath;
+      if (path) await patchSettingsSlice(path, body, { silent: true });
       else await updateSettings(body, { silent: true });
       if (fields) markFieldsSaved(pick(normalized, fields), pick(submitted, fields));
       else markSaved(normalized, submitted);

@@ -42,13 +42,14 @@ const readForm = (settings) => {
   const cfg = settings.embeddings || {};
   return { provider: cfg.provider || 'none', model: cfg.model || '', neverSaved: !cfg.provider };
 };
-const writeForm = ({ provider, model }) => ({ embeddings: { provider, model: model.trim() || null } });
+const writeForm = ({ provider, model }) => ({ provider, model: model.trim() || null });
 const normalizeForm = (values) => ({ ...values, model: values.model.trim(), neverSaved: false });
 
 export default function EmbeddingsTab() {
   const { values, saved, isDirty: dirty, set, state, loadError, retry, save, saving, discard, guard } = useSettingsSlice({
     read: readForm,
     write: writeForm,
+    slicePath: 'embeddings',
     normalize: normalizeForm,
     initial: INITIAL_FORM,
     comparators: FORM_COMPARATORS,

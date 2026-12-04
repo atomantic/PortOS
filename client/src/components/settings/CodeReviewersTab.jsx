@@ -120,33 +120,31 @@ function writeDefaults(values) {
   const { goalFidelity } = values;
   const groups = values.reviewerFallbackGroups.filter((group) => group.reviewers.length);
   return {
-    codeReview: {
-      reviewers: groups[0]?.reviewers || [],
-      reviewerFallbackGroups: groups.map((group) => group.reviewers),
-      usernames: values.usernames,
-      optionalReviewers: values.optionalReviewers,
-      reviewerMaxRounds: values.reviewerMaxRounds,
-      stopMode: values.stopMode,
-      reviewerApplies: values.reviewerApplies,
-      ...reviewerModelsToDefaults(values.reviewerModels),
-      ...reviewerEffortsToDefaults(values.reviewerEfforts),
-      // Absent keys are dropped rather than sent as null: the schema treats an absent scalar as
-      // "inherit", and persisting an explicit null would be a pin the resolver can't tell from a
-      // deliberate one.
-      goalFidelity: {
-        enabled: goalFidelity.enabled,
-        ...(goalFidelity.backend ? { backend: goalFidelity.backend } : {}),
-        ...(goalFidelity.model ? { model: goalFidelity.model } : {}),
-        ...(goalFidelity.effort ? { effort: goalFidelity.effort } : {}),
-        // Booleans always ride: unlike the scalars above, `false` here is the user turning an action
-        // OFF, not "inherit", so dropping it would make the switch un-clearable once it had been on.
-        // The trigger is the other way round — it only means something once an action is armed, so an
-        // install that never armed one is left inheriting the shipped default rather than pinned to
-        // today's value forever.
-        fileIssue: goalFidelity.fileIssue === true,
-        queueTask: goalFidelity.queueTask === true,
-        ...(goalFidelity.fileIssue || goalFidelity.queueTask ? { followUpOn: goalFidelity.followUpOn } : {}),
-      },
+    reviewers: groups[0]?.reviewers || [],
+    reviewerFallbackGroups: groups.map((group) => group.reviewers),
+    usernames: values.usernames,
+    optionalReviewers: values.optionalReviewers,
+    reviewerMaxRounds: values.reviewerMaxRounds,
+    stopMode: values.stopMode,
+    reviewerApplies: values.reviewerApplies,
+    ...reviewerModelsToDefaults(values.reviewerModels),
+    ...reviewerEffortsToDefaults(values.reviewerEfforts),
+    // Absent keys are dropped rather than sent as null: the schema treats an absent scalar as
+    // "inherit", and persisting an explicit null would be a pin the resolver can't tell from a
+    // deliberate one.
+    goalFidelity: {
+      enabled: goalFidelity.enabled,
+      ...(goalFidelity.backend ? { backend: goalFidelity.backend } : {}),
+      ...(goalFidelity.model ? { model: goalFidelity.model } : {}),
+      ...(goalFidelity.effort ? { effort: goalFidelity.effort } : {}),
+      // Booleans always ride: unlike the scalars above, `false` here is the user turning an action
+      // OFF, not "inherit", so dropping it would make the switch un-clearable once it had been on.
+      // The trigger is the other way round — it only means something once an action is armed, so an
+      // install that never armed one is left inheriting the shipped default rather than pinned to
+      // today's value forever.
+      fileIssue: goalFidelity.fileIssue === true,
+      queueTask: goalFidelity.queueTask === true,
+      ...(goalFidelity.fileIssue || goalFidelity.queueTask ? { followUpOn: goalFidelity.followUpOn } : {}),
     },
   };
 }
@@ -168,6 +166,7 @@ export default function CodeReviewersTab({ view } = {}) {
   const { values, set, state, loadError: loadFailure, retry, save, saving, discard, guard } = useSettingsSlice({
     read: readDefaults,
     write: writeDefaults,
+    slicePath: 'codeReview',
     load: loadDefaults,
     normalize: normalizeDefaults,
     initial: INITIAL_FORM,

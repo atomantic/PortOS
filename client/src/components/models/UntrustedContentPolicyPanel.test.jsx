@@ -6,13 +6,13 @@ const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
 
 vi.mock('../../services/apiSystem.js', () => ({
   getSettings: vi.fn(),
-  updateSettings: vi.fn(),
+  patchSettingsSlice: vi.fn(),
 }));
 vi.mock('../../services/apiProviders.js', () => ({ getProviders: vi.fn() }));
 vi.mock('../ui/Toast');
 
 import { getProviders } from '../../services/apiProviders.js';
-import { getSettings, updateSettings } from '../../services/apiSystem.js';
+import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import UntrustedContentPolicyPanel from './UntrustedContentPolicyPanel';
 
 beforeEach(() => {
@@ -25,7 +25,7 @@ beforeEach(() => {
     defaults: { classifierMode: 'required', minBenignScore: 0.95 },
     sources: { 'github-pr': { maxInputChars: 50000 } },
   } });
-  updateSettings.mockResolvedValue({});
+  patchSettingsSlice.mockResolvedValue({});
 });
 
 describe('content safety policy configuration', () => {
@@ -38,13 +38,13 @@ describe('content safety policy configuration', () => {
     fireEvent.change(screen.getByLabelText('Classifier requirement'), { target: { value: 'optional' } });
     expect(screen.getByText(/Those checks miss attacks/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save content policies' }));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({ untrustedContent: {
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('untrustedContent', {
       defaults: { classifierMode: 'required', minBenignScore: 0.95 },
       sources: {
         'github-pr': { maxInputChars: 50000 },
         email: { providerId: 'local-api', model: null, classifierMode: 'optional' },
       },
-    } }));
+    }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save content policies' })).toBeDisabled());
   });
 
@@ -98,7 +98,7 @@ describe('content safety policy configuration', () => {
     expect(screen.queryByRole('button', { name: 'Save content policies' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByLabelText('Source')).toBeInTheDocument();
-    expect(updateSettings).not.toHaveBeenCalled();
+    expect(patchSettingsSlice).not.toHaveBeenCalled();
   });
 
   it('shows message-family defaults for private channels and resets a source back to that inheritance', async () => {
@@ -117,10 +117,10 @@ describe('content safety policy configuration', () => {
     expect(screen.getByLabelText('Classifier requirement')).toHaveValue('');
     expect(screen.getByRole('option', { name: 'Inherit message defaults (required)' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save content policies' }));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({ untrustedContent: {
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('untrustedContent', {
       defaults: { providerId: 'cloud-api', model: 'cloud-model', minBenignScore: 0.9 },
       sources: { messages: { providerId: 'local-api', classifierMode: 'required', minBenignScore: 0.98 } },
-    } }));
+    }));
   });
 
   it('saves a per-source scorer mode and margin, and warns about the skip posture', async () => {
@@ -133,13 +133,13 @@ describe('content safety policy configuration', () => {
     expect(screen.getByText(/Skipped items are reported/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Minimum decision margin'), { target: { value: '0.4' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save content policies' }));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({ untrustedContent: {
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('untrustedContent', {
       defaults: { classifierMode: 'required', minBenignScore: 0.95 },
       sources: {
         'github-pr': { maxInputChars: 50000 },
         'github-issue': { jevMode: 'only', jevMinMargin: 0.4 },
       },
-    } }));
+    }));
   });
 
   it('lists Moltbook as a public source and still offers a cloud API provider', async () => {
@@ -163,9 +163,9 @@ describe('content safety policy configuration', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save content policies' }));
     // Re-inheriting means the KEY is gone: a persisted null would be layered on
     // top of the default it is supposed to defer to.
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({ untrustedContent: {
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('untrustedContent', {
       defaults: { jevMode: 'prefer' },
       sources: { email: {} },
-    } }));
+    }));
   });
 });

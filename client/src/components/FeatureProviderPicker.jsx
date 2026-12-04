@@ -4,7 +4,7 @@ import toast from './ui/Toast';
 import ProviderModelSelector from './ProviderModelSelector';
 import ListLoadError from './ui/ListLoadError';
 import { getProviders } from '../services/apiProviders.js';
-import { getSettings, updateSettings } from '../services/apiSystem.js';
+import { getSettings, patchSettingsSlice } from '../services/apiSystem.js';
 import { filterSelectableModels } from '../utils/providerModels';
 
 // The saved provider pin resolved against the offered providers. The Autofixer
@@ -94,9 +94,9 @@ export default function FeatureProviderPicker({ featureKey, fallbackId = 'claude
     const prev = { providerId, model };
     setSelection({ providerId: nextProviderId, model: nextModel });
     setSaving(true);
-    // updateSettings toasts its own error; pass a custom catch that just rolls
+    // patchSettingsSlice toasts its own error; pass a custom catch that just rolls
     // back local state (no second toast).
-    const merged = await updateSettings({ [featureKey]: { providerId: nextProviderId, model: nextModel } }).catch(() => null);
+    const merged = await patchSettingsSlice(featureKey, { providerId: nextProviderId, model: nextModel }).catch(() => null);
     setSaving(false);
     if (!merged) {
       setSelection(prev);

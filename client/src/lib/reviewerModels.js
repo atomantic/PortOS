@@ -35,9 +35,9 @@ import {
  * DISPLAYS but no reviewer ever receives.
  *
  * `toDefaults` gives EVERY reviewer in the roster a key, so an unpinned one
- * sends `undefined` and the schema's `emptyToUndefined` preprocess CLEARS the
- * stored scalar. Omitting absent keys instead would leave a stale value
- * persisted after the user cleared the field.
+ * sends an explicit `null`, which the slice merge reads as "clear this key"
+ * (the schema's preprocess maps it to unset). Omitting absent keys instead would
+ * leave a stale value persisted after the user cleared the field.
  * @param {readonly string[]} roster - reviewers that can carry this pin.
  * @param {string} suffix - scalar key suffix (`'Model'` → `codexModel`).
  * @param {(raw: string, reviewer: string) => string|undefined} validateOne
@@ -61,7 +61,7 @@ function pinScalarAdapters(roster, suffix, validateOne) {
       return out;
     },
     toDefaults: (pins) => ({
-      ...Object.fromEntries(roster.map((reviewer) => [`${reviewer}${suffix}`, pins?.[reviewer] || undefined])),
+      ...Object.fromEntries(roster.map((reviewer) => [`${reviewer}${suffix}`, pins?.[reviewer] || null])),
       [providerKey]: Object.fromEntries(Object.entries(pins || {}).filter(([key]) => isProviderReviewer(key)))
     })
   };

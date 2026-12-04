@@ -8,7 +8,7 @@ vi.mock('../../services/apiAuth.js', () => ({
 }));
 vi.mock('../../services/apiSystem.js', () => ({
   getSettings: vi.fn(),
-  updateSettings: vi.fn(),
+  patchSettingsSlice: vi.fn(),
   getMediaShareCandidates: vi.fn(),
 }));
 vi.mock('../../services/apiMusic.js', () => ({
@@ -17,7 +17,7 @@ vi.mock('../../services/apiMusic.js', () => ({
 vi.mock('../ui/Toast');
 
 import { getAuthStatus } from '../../services/apiAuth.js';
-import { getMediaShareCandidates, getSettings, updateSettings } from '../../services/apiSystem.js';
+import { getMediaShareCandidates, getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import { listMusicEngines } from '../../services/apiMusic.js';
 import toast from '../ui/Toast';
 import { SharingTab } from './SharingTab';
@@ -31,7 +31,7 @@ beforeEach(() => {
   getSettings.mockResolvedValue({ sharingDisplayName: '', sharingBio: '' });
   listMusicEngines.mockResolvedValue({ engines: [] });
   getMediaShareCandidates.mockResolvedValue({ image: [], video: [] });
-  updateSettings.mockResolvedValue({});
+  patchSettingsSlice.mockResolvedValue({});
 });
 
 it('blocks settings edits after a failed read and restores the saved settings on Retry', async () => {
@@ -51,7 +51,7 @@ it('blocks settings edits after a failed read and restores the saved settings on
   // The profile form mounts after the tab's Retry and loads its own settings.
   await waitFor(() => expect(screen.getByLabelText('Display name')).toHaveValue('Example instance'));
   expect(strictToggle()).toBeChecked();
-  expect(updateSettings).not.toHaveBeenCalled();
+  expect(patchSettingsSlice).not.toHaveBeenCalled();
 });
 
 it('lets the active-job limit be cleared and saves the replacement number', async () => {
@@ -64,8 +64,8 @@ it('lets the active-job limit be cleared and saves the replacement number', asyn
   fireEvent.change(limit, { target: { value: '12' } });
   fireEvent.blur(limit);
   fireEvent.click(screen.getByRole('button', { name: 'Save provider' }));
-  await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({
-    federation: { mediaProvider: expect.objectContaining({ maxQueuedJobs: 12 }) },
+  await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('federation', {
+    mediaProvider: expect.objectContaining({ maxQueuedJobs: 12 }),
   }, { silent: true }));
 });
 
@@ -122,8 +122,7 @@ describe('SharingTab — federated media provider (#4348)', () => {
 
     // #4703 — the patch carries `mediaProvider` alone; `strictPullAuthorization`
     // and the unknown `somethingElse` are the server merge's job to carry.
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({
-      federation: {
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('federation', {
         mediaProvider: {
           enabled: true,
           maxQueuedJobs: 2,
@@ -138,7 +137,6 @@ describe('SharingTab — federated media provider (#4348)', () => {
           videoModels: [],
           futureField: 'keep-too',
         },
-      },
     }, { silent: true }));
   });
 
@@ -156,8 +154,8 @@ describe('SharingTab — federated media provider (#4348)', () => {
     await awaitEnabled(providerToggle);
     fireEvent.click(providerToggle());
     fireEvent.click(screen.getByRole('button', { name: 'Save provider' }));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
-      federation: expect.objectContaining({ mediaProvider: expect.objectContaining({ enabled: false }) }),
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('federation', expect.objectContaining({
+      mediaProvider: expect.objectContaining({ enabled: false }),
     }), { silent: true }));
   });
 });
@@ -188,18 +186,16 @@ describe('SharingTab — federation pull authorization (#3659)', () => {
     renderSharing();
     await waitFor(() => expect(strictToggle()).toBeInTheDocument());
     fireEvent.click(strictToggle());
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({
-      federation: { strictPullAuthorization: true },
-    }, { silent: true }));
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('federation', { strictPullAuthorization: true }, { silent: true }));
     await waitFor(() => expect(strictToggle().checked).toBe(true));
   });
 
   it('leaves the toggle unchanged when the save fails', async () => {
-    updateSettings.mockRejectedValue(new Error('nope'));
+    patchSettingsSlice.mockRejectedValue(new Error('nope'));
     renderSharing();
     await waitFor(() => expect(strictToggle()).toBeInTheDocument());
     fireEvent.click(strictToggle());
-    await waitFor(() => expect(updateSettings).toHaveBeenCalled());
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalled());
     await waitFor(() => expect(strictToggle().checked).toBe(false));
   });
 });
@@ -226,8 +222,7 @@ describe('SharingTab — visual provider models', () => {
     fireEvent.click(await screen.findByLabelText('FLUX dev'));
     fireEvent.click(screen.getByRole('button', { name: 'Save provider' }));
 
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({
-      federation: {
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('federation', {
         mediaProvider: {
           enabled: true,
           maxQueuedJobs: 2,
@@ -235,7 +230,6 @@ describe('SharingTab — visual provider models', () => {
           imageModels: [{ engine: 'local', modelId: 'flux-dev' }],
           videoModels: [],
         },
-      },
     }, { silent: true }));
   });
 
@@ -271,7 +265,7 @@ describe('SharingTab — patches only the federation sub-keys it owns', () => {
     getMediaShareCandidates.mockResolvedValue({ image: [], video: [] });
     getAuthStatus.mockResolvedValue({ enabled: true });
     // Start enabled, then turn sharing OFF — disabling needs no model selection,
-    // so the save actually reaches updateSettings.
+    // so the save actually reaches patchSettingsSlice.
     getSettings.mockResolvedValueOnce({
       sharingDisplayName: '', sharingBio: '',
       federation: {
@@ -299,9 +293,10 @@ describe('SharingTab — patches only the federation sub-keys it owns', () => {
     fireEvent.click(toggle);
     fireEvent.click(screen.getByRole('button', { name: 'Save provider' }));
 
-    await waitFor(() => expect(updateSettings).toHaveBeenCalled());
-    const [patch] = updateSettings.mock.calls.at(-1);
-    expect(Object.keys(patch.federation)).toEqual(['mediaProvider']);
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalled());
+    const [slice, patch] = patchSettingsSlice.mock.calls.at(-1);
+    expect(slice).toBe('federation');
+    expect(Object.keys(patch)).toEqual(['mediaProvider']);
   });
 });
 
@@ -386,7 +381,7 @@ describe('SharingTab — an absent federation slice is not a failed read', () =>
         },
       },
     });
-    updateSettings.mockRejectedValueOnce(new Error('offline'));
+    patchSettingsSlice.mockRejectedValueOnce(new Error('offline'));
 
     renderSharing();
     const toggle = await screen.findByLabelText(/Accept media generation jobs/i);

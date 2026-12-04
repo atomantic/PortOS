@@ -30,7 +30,7 @@ import {
   normalizeBudgetLimit,
 } from '../constants';
 import EmbeddingSourceNotice from '../../settings/EmbeddingSourceNotice';
-import { updateSettings } from '../../../services/apiSystem';
+import { patchSettingsSlice } from '../../../services/apiSystem';
 import { coverageSummary, isRiggedAvatarStyle, riggedRecordForStyle } from '../../../hooks/useAvatarCapabilities';
 
 const DOMAIN_MODE_COLORS = {
@@ -549,7 +549,7 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
             onSelect={async (provider, model) => {
               // Writes the shared settings.embeddings store (#18296); the server
               // re-points memory and catalog embedding on this save.
-              await updateSettings({ embeddings: { provider, model } }, { silent: true })
+              await patchSettingsSlice('embeddings', { provider, model }, { silent: true })
                 .then(() => {
                   setEmbeddingSaves((n) => n + 1);
                   toast.success(`Embeddings now use ${model}`);

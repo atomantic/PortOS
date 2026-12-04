@@ -3,7 +3,7 @@ import { act, render, screen, fireEvent, cleanup, waitFor, within } from '@testi
 import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
 import CodeReviewersTab from './CodeReviewersTab';
 import { getReviewerIdentities, getCodeReviewDefaults } from '../../services/apiCodeReview.js';
-import { updateSettings } from '../../services/apiSystem.js';
+import { patchSettingsSlice } from '../../services/apiSystem.js';
 import toast from '../ui/Toast';
 
 vi.mock('../../services/apiCodeReview.js', () => ({
@@ -11,7 +11,7 @@ vi.mock('../../services/apiCodeReview.js', () => ({
   getReviewerIdentities: vi.fn(),
 }));
 vi.mock('../../services/apiSystem.js', () => ({
-  updateSettings: vi.fn(),
+  patchSettingsSlice: vi.fn(),
 }));
 
 const pickerData = vi.hoisted(() => ({ current: { ctxById: {} } }));
@@ -49,7 +49,7 @@ describe('CodeReviewersTab', () => {
       freeText: { 'provider:example-gpu': true },
     };
     getCodeReviewDefaults.mockResolvedValue({ reviewers: ['copilot'], codexModel: 'legacy-model', claudeEffort: 'medium' });
-    updateSettings.mockResolvedValue({});
+    patchSettingsSlice.mockResolvedValue({});
     const view = renderTab(<CodeReviewersTab />);
     const provider = await screen.findByLabelText('Add AI provider');
     expect(screen.queryByRole('option', { name: 'Disabled API' })).not.toBeInTheDocument();
@@ -57,8 +57,8 @@ describe('CodeReviewersTab', () => {
     fireEvent.change(screen.getByLabelText('Model for Example GPU'), { target: { value: 'coder-b' } });
     fireEvent.change(screen.getByLabelText('Reasoning effort for Example GPU'), { target: { value: 'high' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
-    const saved = updateSettings.mock.calls[0][0].codeReview;
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledTimes(1));
+    const saved = patchSettingsSlice.mock.calls[0][1];
     expect(saved).toMatchObject({
       reviewers: ['provider:example-gpu', 'copilot'],
       providerModels: { 'provider:example-gpu': 'coder-b' },
@@ -72,16 +72,16 @@ describe('CodeReviewersTab', () => {
     expect(screen.getByLabelText('Reasoning effort for Example GPU')).toHaveValue('high');
     fireEvent.change(screen.getByLabelText('Reasoning effort for Example GPU'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(2));
-    expect(updateSettings.mock.calls[1][0].codeReview).toMatchObject({
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledTimes(2));
+    expect(patchSettingsSlice.mock.calls[1][1]).toMatchObject({
       providerModels: { 'provider:example-gpu': 'coder-b' }, providerEfforts: {},
       codexModel: 'legacy-model', claudeEffort: 'medium',
     });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save defaults' })).not.toBeDisabled());
     fireEvent.click(screen.getByLabelText('Remove Example GPU'));
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(3));
-    expect(updateSettings.mock.calls[2][0].codeReview).toMatchObject({ reviewers: ['copilot'], providerModels: {}, providerEfforts: {} });
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledTimes(3));
+    expect(patchSettingsSlice.mock.calls[2][1]).toMatchObject({ reviewers: ['copilot'], providerModels: {}, providerEfforts: {} });
   });
 
   it('edits persisted tier priority, shares pins across memberships, and saves only nonempty tiers', async () => {
@@ -97,11 +97,11 @@ describe('CodeReviewersTab', () => {
       optionalReviewers: [token, '@example-bot'], reviewerMaxRounds: { [token]: 1, '@example-bot': 2 },
       usernames: ['example-bot'], stopMode: 'consensus', reviewerApplies: true,
     });
-    updateSettings.mockResolvedValue({});
+    patchSettingsSlice.mockResolvedValue({});
     const view = renderTab(<CodeReviewersTab />);
     const primary = await screen.findByRole('region', { name: 'Primary' });
     expect(within(primary).getByLabelText('Model for Example GPU')).toHaveValue('custom-coder');
-    expect(updateSettings).not.toHaveBeenCalled();
+    expect(patchSettingsSlice).not.toHaveBeenCalled();
     expect(screen.queryByLabelText('Fallback reviewer groups')).not.toBeInTheDocument();
     const fallback = screen.getByRole('region', { name: 'Fallback 1' });
     fireEvent.change(within(fallback).getByLabelText('Add AI provider'), { target: { value: 'example-gpu' } });
@@ -116,7 +116,7 @@ describe('CodeReviewersTab', () => {
     fireEvent.click(screen.getByText('Add tier'));
     fireEvent.click(screen.getByText('Save defaults'));
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
-    const saved = updateSettings.mock.lastCall[0].codeReview;
+    const saved = patchSettingsSlice.mock.lastCall[1];
     expect(saved).toMatchObject({
       reviewers: [token], reviewerFallbackGroups: [[token], ['ollama', 'codex']],
       providerModels: { [token]: 'custom-coder' }, providerEfforts: { [token]: 'low' },
@@ -128,15 +128,15 @@ describe('CodeReviewersTab', () => {
     getCodeReviewDefaults.mockResolvedValue(saved);
     renderTab(<CodeReviewersTab />);
     fireEvent.click(await screen.findByText('Save defaults'));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(2));
-    expect(updateSettings.mock.lastCall[0].codeReview).toEqual(saved);
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledTimes(2));
+    expect(patchSettingsSlice.mock.lastCall[1]).toEqual(saved);
     await waitFor(() => expect(screen.getByText('Save defaults')).not.toBeDisabled());
     fireEvent.click(screen.getByLabelText('Remove Primary'));
     expect(screen.queryByLabelText('Model for Example GPU')).not.toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('Remove Primary'));
     fireEvent.click(screen.getByText('Save defaults'));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(3));
-    expect(updateSettings.mock.lastCall[0].codeReview).toMatchObject({
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledTimes(3));
+    expect(patchSettingsSlice.mock.lastCall[1]).toMatchObject({
       reviewers: [], reviewerFallbackGroups: [], usernames: ['example-bot'], providerModels: {}, providerEfforts: {},
       optionalReviewers: ['@example-bot'], reviewerMaxRounds: { '@example-bot': 2 },
     });
@@ -145,18 +145,18 @@ describe('CodeReviewersTab', () => {
   it('respects explicit empty groups despite a legacy roster and gates failed or in-flight saves', async () => {
     getCodeReviewDefaults.mockResolvedValue({ reviewers: ['codex'], reviewerFallbackGroups: [], usernames: ['example-bot'] });
     let rejectSave;
-    updateSettings.mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject; }));
+    patchSettingsSlice.mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject; }));
     renderTab(<CodeReviewersTab />);
     fireEvent.click(await screen.findByText('Save defaults'));
     expect(screen.getByText('Saving…')).toBeDisabled();
     expect(screen.getByText('Add tier')).toBeDisabled();
     expect(screen.getByLabelText('Remove @example-bot')).toBeDisabled();
-    expect(updateSettings.mock.lastCall[0].codeReview).toMatchObject({ reviewers: [], reviewerFallbackGroups: [], usernames: ['example-bot'] });
+    expect(patchSettingsSlice.mock.lastCall[1]).toMatchObject({ reviewers: [], reviewerFallbackGroups: [], usernames: ['example-bot'] });
     rejectSave(new Error('example failure'));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('example failure')));
     expect(toast.success).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Remove @example-bot')).not.toBeDisabled();
-    updateSettings.mockResolvedValue({});
+    patchSettingsSlice.mockResolvedValue({});
     fireEvent.click(screen.getByText('Save defaults'));
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
   });
@@ -166,7 +166,7 @@ describe('CodeReviewersTab', () => {
     renderTab(<CodeReviewersTab />);
     expect(await screen.findByText(/Could not load code review defaults/)).toBeInTheDocument();
     expect(screen.getByText('Save defaults')).toBeDisabled();
-    expect(updateSettings).not.toHaveBeenCalled();
+    expect(patchSettingsSlice).not.toHaveBeenCalled();
   });
 
   it('renders loading state initially and populates panel when fetch succeeds', async () => {
@@ -286,7 +286,7 @@ describe('CodeReviewersTab', () => {
       stopMode: 'all',
       reviewerApplies: false,
     });
-    updateSettings.mockResolvedValue({});
+    patchSettingsSlice.mockResolvedValue({});
 
     renderTab(<CodeReviewersTab />);
     await openFollowUp();
@@ -298,14 +298,14 @@ describe('CodeReviewersTab', () => {
     fireEvent.change(screen.getByLabelText('Local model runtime'), { target: { value: 'lmstudio' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
 
-    await waitFor(() => expect(updateSettings).toHaveBeenCalled());
-    const [payload] = updateSettings.mock.calls[0];
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalled());
+    const [, payload] = patchSettingsSlice.mock.calls[0];
     // The scalars are dropped when unset (absent = inherit), and so is the
     // trigger while neither action is armed — pinning it would freeze an
     // install on today's default forever. The follow-up BOOLEANS always ride:
     // false there is the user's OFF, not 'inherit', and dropping one would make
     // that switch un-clearable once it had been on.
-    expect(payload.codeReview.goalFidelity).toEqual({
+    expect(payload.goalFidelity).toEqual({
       enabled: true, backend: 'lmstudio', fileIssue: false, queueTask: false,
     });
   });
@@ -320,15 +320,15 @@ describe('CodeReviewersTab', () => {
       reviewerApplies: false,
       goalFidelity: { enabled: true, backend: null, model: null, effort: null },
     });
-    updateSettings.mockResolvedValue({});
+    patchSettingsSlice.mockResolvedValue({});
 
     renderTab(<CodeReviewersTab />);
     await openFollowUp();
     fireEvent.click(await screen.findByLabelText(/Check finished runs against the task objective/));
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
 
-    await waitFor(() => expect(updateSettings).toHaveBeenCalled());
-    expect(updateSettings.mock.calls[0][0].codeReview.goalFidelity).toEqual({
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalled());
+    expect(patchSettingsSlice.mock.calls[0][1].goalFidelity).toEqual({
       enabled: false, fileIssue: false, queueTask: false,
     });
   });
@@ -344,7 +344,7 @@ describe('CodeReviewersTab', () => {
       reviewerApplies: false,
       goalFidelity: { enabled: true, fileIssue: true, queueTask: false, followUpOn: 'any-finding' },
     });
-    updateSettings.mockResolvedValue({});
+    patchSettingsSlice.mockResolvedValue({});
 
     renderTab(<CodeReviewersTab />);
     await openFollowUp();
@@ -355,8 +355,8 @@ describe('CodeReviewersTab', () => {
     fireEvent.click(screen.getByLabelText(/Queue an agent to reconcile it/));
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
 
-    await waitFor(() => expect(updateSettings).toHaveBeenCalled());
-    expect(updateSettings.mock.calls[0][0].codeReview.goalFidelity).toMatchObject({
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalled());
+    expect(patchSettingsSlice.mock.calls[0][1].goalFidelity).toMatchObject({
       fileIssue: true, queueTask: true, followUpOn: 'any-finding',
     });
   });
@@ -441,15 +441,15 @@ describe('CodeReviewersTab', () => {
       { token: 'ghost-user', kind: 'user', status: 'missing', required: true, reason: 'GitHub user "ghost-user" does not exist' },
       { token: 'flaky-user', kind: 'user', status: 'unavailable', required: true, reason: 'gh command timed out' },
     ] });
-    updateSettings.mockResolvedValue({});
+    patchSettingsSlice.mockResolvedValue({});
     renderTab(<CodeReviewersTab />);
     expect(await screen.findByText(/@ghost-user: GitHub user "ghost-user" does not exist/)).toBeInTheDocument();
     expect(screen.getByText(/required reviewer/)).toBeInTheDocument();
     // An inconclusive lookup is not a fault to show.
     expect(screen.queryByText(/flaky-user:/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledTimes(1));
-    expect(updateSettings.mock.calls[0][0].codeReview.usernames).toEqual(['ghost-user', 'flaky-user']);
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledTimes(1));
+    expect(patchSettingsSlice.mock.calls[0][1].usernames).toEqual(['ghost-user', 'flaky-user']);
   });
 
   describe('unsaved changes', () => {

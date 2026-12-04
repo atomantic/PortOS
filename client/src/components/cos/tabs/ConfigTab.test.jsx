@@ -15,10 +15,10 @@ const localLlm = vi.hoisted(() => ({
 }));
 // Embeddings are the shared settings.embeddings store (#18296), not CoS config.
 const embeddingsApi = vi.hoisted(() => ({
-  updateSettings: vi.fn(),
+  patchSettingsSlice: vi.fn(),
   getEmbeddingConfig: vi.fn(),
 }));
-vi.mock('../../../services/apiSystem', () => ({ updateSettings: embeddingsApi.updateSettings }));
+vi.mock('../../../services/apiSystem', () => ({ patchSettingsSlice: embeddingsApi.patchSettingsSlice }));
 vi.mock('../../../services/apiMemory', () => ({ getEmbeddingConfig: embeddingsApi.getEmbeddingConfig }));
 
 const socket = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn(), emit: vi.fn() }));
@@ -399,7 +399,7 @@ describe('domain guardrails and embeddings', () => {
 
   it('saves the recommended embedding model to the shared settings.embeddings store, not CoS config', async () => {
     localLlm.installLocalLlmModel.mockResolvedValue({ success: true });
-    embeddingsApi.updateSettings.mockResolvedValue({});
+    embeddingsApi.patchSettingsSlice.mockResolvedValue({});
     renderConfig();
 
     // The section shows the resolved backend and links to its one editor.
@@ -410,8 +410,9 @@ describe('domain guardrails and embeddings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Download nomic-embed-text' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Use for embeddings' }));
 
-    await waitFor(() => expect(embeddingsApi.updateSettings).toHaveBeenCalledWith(
-      { embeddings: { provider: 'ollama', model: 'nomic-embed-text' } },
+    await waitFor(() => expect(embeddingsApi.patchSettingsSlice).toHaveBeenCalledWith(
+      'embeddings',
+      { provider: 'ollama', model: 'nomic-embed-text' },
       { silent: true },
     ));
     expect(api.updateCosConfig).not.toHaveBeenCalled();

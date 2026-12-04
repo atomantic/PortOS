@@ -6,7 +6,7 @@ import ToggleSwitch from '../ToggleSwitch';
 import ListLoadError from '../ui/ListLoadError';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useSettingsSlice from '../../hooks/useSettingsSlice.js';
-import { updateSettings } from '../../services/apiSystem.js';
+import { patchSettingsSlice } from '../../services/apiSystem.js';
 import { downloadMortalLoomRecovery, getMortalLoomStatus, importMortalLoom, previewMortalLoomRecovery, restoreMortalLoom } from '../../services/apiMortalLoom.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import { formatBytes, formatDateTime } from '../../utils/formatters';
@@ -121,7 +121,8 @@ const readForm = (settings) => {
   const ml = settings.mortalloom ?? {};
   return { enabled: Boolean(ml.enabled), path: ml.path || '', lastImportAt: ml.lastImportAt || null };
 };
-const writeForm = ({ enabled, path, lastImportAt }) => ({ mortalloom: { enabled, path: path.trim(), lastImportAt } });
+// `lastImportAt` is stamped by the import, never by a form save, so the slice PATCH leaves it alone.
+const writeForm = ({ enabled, path }) => ({ enabled, path: path.trim() });
 const normalizeForm = (values) => ({ ...values, path: values.path.trim() });
 // The import timestamp is stamped by the import itself, never by a form edit, so it is not a change.
 const FORM_COMPARATORS = { lastImportAt: () => true };
@@ -132,6 +133,7 @@ export function MortalLoomTab() {
   const { values, saved, isDirty, set, state, loadError, retry, save, saving, discard, guard } = useSettingsSlice({
     read: readForm,
     write: writeForm,
+    slicePath: 'mortalloom',
     normalize: normalizeForm,
     initial: INITIAL_FORM,
     comparators: FORM_COMPARATORS,
@@ -185,7 +187,7 @@ export function MortalLoomTab() {
       toast.success(`Imported ${totalAdded} new records (${totalSkipped} already present)`);
       const now = new Date().toISOString();
       set('lastImportAt', now);
-      await updateSettings({ mortalloom: { enabled: saved.enabled, path: saved.path, lastImportAt: now } })
+      await patchSettingsSlice('mortalloom', { lastImportAt: now })
         .catch((err) => { console.warn(`⚠️ Failed to persist import timestamp: ${err?.message || err}`); });
       await refreshStatus();
     } finally {

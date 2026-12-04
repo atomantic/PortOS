@@ -4,7 +4,7 @@ import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/rout
 
 vi.mock('../../services/apiSystem', () => ({
   getSettings: vi.fn().mockResolvedValue({ embeddings: { provider: 'ollama', model: '' } }),
-  updateSettings: vi.fn(),
+  patchSettingsSlice: vi.fn(),
 }));
 vi.mock('../../services/apiLocalLlm', () => ({
   getLocalLlmStatus: vi.fn()
@@ -19,7 +19,7 @@ vi.mock('../../services/apiCatalog', () => ({
 vi.mock('../ui/Toast');
 
 import EmbeddingsTab from './EmbeddingsTab.jsx';
-import { getSettings, updateSettings } from '../../services/apiSystem';
+import { getSettings, patchSettingsSlice } from '../../services/apiSystem';
 import { getLocalLlmStatus } from '../../services/apiLocalLlm';
 import toast from '../ui/Toast';
 import { backfillCatalogEmbeddings } from '../../services/apiCatalog';
@@ -50,7 +50,7 @@ describe('EmbeddingsTab', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load embeddings settings');
     expect(screen.queryByText(/Saved: Disabled/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
-    expect(updateSettings).not.toHaveBeenCalled();
+    expect(patchSettingsSlice).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByLabelText('Provider')).toHaveValue('ollama');
@@ -131,11 +131,11 @@ describe('EmbeddingsTab', () => {
   describe('saving', () => {
     it('keeps the form dirty with the error when a save fails, and clears dirty on success', async () => {
       getLocalLlmStatus.mockResolvedValue({ ollama: { models: [] }, lmstudio: { models: [] } });
-      updateSettings.mockRejectedValueOnce(new Error('disk full')).mockResolvedValueOnce({});
+      patchSettingsSlice.mockRejectedValueOnce(new Error('disk full')).mockResolvedValueOnce({});
       render(<MemoryRouter><EmbeddingsTab /></MemoryRouter>);
       fireEvent.change(await screen.findByLabelText('Model'), { target: { value: ' nomic-embed-text ' } });
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-      await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({ embeddings: { provider: 'ollama', model: 'nomic-embed-text' } }, { silent: true }));
+      await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('embeddings', { provider: 'ollama', model: 'nomic-embed-text' }, { silent: true }));
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('disk full')));
       await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
       expect(screen.queryByText(/^Saved:/)).not.toBeInTheDocument();
