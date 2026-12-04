@@ -288,7 +288,7 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
   const {
     reportedTaskOutcome, forgeVerifiable, mergedReviewFollowUp, claimDisposition,
     deliveryHeld, executionInterruption, prEvidence, verdictEvidence, retirementCompletion,
-    fidelity, judgedVerdict,
+    judgedVerdict,
   } = forgeOutcome;
   const branchProvenEmpty = prEvidence.branchProvenEmpty;
 
@@ -337,7 +337,6 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
   // so the side-effecting resolveFailedTaskUpdate below runs exactly once.
   const verdict = resolveAgentFinalVerdict({
     ...verdictEvidence,
-    fidelityReview: fidelity.review,
     hookResult,
     failureIsTerminal: (analysis) => isPrivateSecurityTask(task)
       || resolveFailedTaskDecision(preHookTask, analysis, { agentId }).status === 'blocked',
