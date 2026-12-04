@@ -127,7 +127,7 @@ export default function GoalFidelityControls({ value, modelOptions, disabled = f
             onChange={(e) => patch({ effort: e.target.value || null })}
             className="w-full px-2 py-1 text-xs bg-port-bg border border-port-border rounded text-white disabled:opacity-50"
           >
-            <option value="">Model’s own default</option>
+            <option value="">{backend === 'ollama' ? 'Without thinking' : 'Model’s own default'}</option>
             {LOCAL_LLM_EFFORT_LEVELS.map((level) => (
               <option key={level} value={level}>{level}</option>
             ))}
