@@ -112,6 +112,7 @@ vi.mock('../../services/browserLlm', () => ({ warmNano: vi.fn() }));
 vi.mock('../../services/apiPalette', () => ({ getPaletteManifest: vi.fn() }));
 vi.mock('../../services/apiVoice', () => ({
   getVoiceConfig: mocks.getVoiceConfig,
+  listVoiceEngines: vi.fn(async () => ({ engines: [] })),
   updateVoiceConfig: vi.fn(async (patch) => ({ config: patch })),
   getVoiceLlmResidency: vi.fn(async () => ({ state: 'unknown' })),
   preloadVoiceLlm: vi.fn(async () => ({ preloading: true })),

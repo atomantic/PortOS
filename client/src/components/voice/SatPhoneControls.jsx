@@ -429,6 +429,7 @@ export function SatPhoneActionKeys({
   onToggleMute,
   ttsRate = 1,
   onTtsRateChange,
+  ttsRateDisabledReason,
   visionEnabled,
   onToggleVision,
   onInterrupt,
@@ -460,9 +461,10 @@ export function SatPhoneActionKeys({
         <button
           type="button"
           onClick={() => onTtsRateChange(nextRate)}
+          disabled={Boolean(ttsRateDisabledReason)}
           data-active={Math.abs((Number(ttsRate) || 1) - 1) > 0.01 ? 'true' : 'false'}
-          aria-label={`Speech speed ${rateLabel}. Click to set ${formatTtsRate(nextRate)}`}
-          title={`Speech speed ${rateLabel} — click to switch to ${formatTtsRate(nextRate)}`}
+          aria-label={ttsRateDisabledReason ? `Speech speed unavailable. ${ttsRateDisabledReason}` : `Speech speed ${rateLabel}. Click to set ${formatTtsRate(nextRate)}`}
+          title={ttsRateDisabledReason || `Speech speed ${rateLabel} — click to switch to ${formatTtsRate(nextRate)}`}
           className={actionBtn}
         >
           <Gauge size={12} aria-hidden="true" className="shrink-0" />

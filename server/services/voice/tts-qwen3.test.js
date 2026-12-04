@@ -73,6 +73,23 @@ describe('tts-qwen3', () => {
     await expect(stat(dirname(args.at(-1)))).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  it('sends a distinct delivery instruction for each preset and none for an unknown voice', async () => {
+    const sent = [];
+    for (const voice of ['warm-narrator', 'expressive-alto', 'clear-baritone']) {
+      writeInput.mockClear();
+      await synthesizeQwen3('Example', { voice });
+      sent.push(JSON.parse(writeInput.mock.calls[0][0]).instructions);
+    }
+    expect(sent.every((i) => typeof i === 'string' && i.length > 0)).toBe(true);
+    expect(new Set(sent).size).toBe(3);
+    writeInput.mockClear();
+    await synthesizeQwen3('Example', { voice: 'no-such-voice' });
+    expect(JSON.parse(writeInput.mock.calls[0][0]).instructions).toBeUndefined();
+    writeInput.mockClear();
+    await synthesizeQwen3('Example', { voice: 'warm-narrator', instructions: 'profile supplied' });
+    expect(JSON.parse(writeInput.mock.calls[0][0]).instructions).toBe('profile supplied');
+  });
+
   it('sends the clone transcript on stdin alongside the speech text', async () => {
     const cloneModel = 'Qwen/Qwen3-TTS-12Hz-1.7B-Base';
     runnerResponse({ ...evidence, modelRevision: `${cloneModel}@${'a'.repeat(40)}`, effectiveControls: { ...evidence.effectiveControls, mode: 'clone' } });

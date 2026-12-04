@@ -204,6 +204,24 @@ describe('VoiceTab TTS engine registry', () => {
     expect(screen.queryByText(/facetime down/i)).toBeNull();
   });
 
+  it('disables the speech rate field with a reason only for engines that cannot change rate', async () => {
+    voiceApi.listVoiceEngines.mockResolvedValue({
+      engines: [
+        { id: 'piper', configKey: 'piper', label: 'Piper', capabilities: { rate: true } },
+        { id: 'qwen3-tts', configKey: 'qwen3', label: 'Qwen3-TTS', aliases: ['qwen3'], capabilities: { rate: false } },
+      ],
+    });
+    const { unmount } = render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    const rate = await screen.findByRole('spinbutton', { name: /Speech rate/ });
+    await waitFor(() => expect(rate).toBeDisabled());
+    expect(screen.getByText('This voice engine cannot change speech speed.')).toBeTruthy();
+    unmount();
+
+    voiceApi.getVoiceConfig.mockResolvedValue({ ...structuredClone(config), tts: { ...config.tts, engine: 'piper' } });
+    render(<MemoryRouter><VoiceTab /></MemoryRouter>);
+    expect(await screen.findByRole('spinbutton', { name: /Speech rate/ })).not.toBeDisabled();
+  });
+
   it('loads engine options and patches the registry configuration key for Qwen3 voices', async () => {
     render(<MemoryRouter><VoiceTab /></MemoryRouter>);
 
