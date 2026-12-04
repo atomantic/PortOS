@@ -813,6 +813,13 @@ export function decideCheckoutRemoval({ tree, holder, expect = {}, facts }) {
   return facts.mergeEvidence ? { admit: true } : hold('unmerged');
 }
 
+/** The merged-worktree sweeps' removal gates, shared by the reaper and the external cleanup. */
+const mergedRemovalExpect = ({ tree, sourceWorkspace, disposable, roots }) => ({
+  claimOwner: { branchName: shortBranch(tree.branch), holderPath: tree.path, sourceWorkspace },
+  policy: true, ownershipRoots: roots,
+  dirtPolicy: 'allow-at-merged-head', mergedHead: disposable ? tree.head : null,
+});
+
 /**
  * The early reaper's recheck inside its ownership section, asked once on
  * entry and again by the removal (`verifyRemoval`) with the fresh holder:
@@ -835,13 +842,6 @@ export function decideCheckoutRemoval({ tree, holder, expect = {}, facts }) {
 export function decideMergedWorktreeRemoval({ tree, holder, sourceWorkspace, disposable, worktreesDir, claudeTreesRoot, roots = reapRoots(worktreesDir, claudeTreesRoot), facts }) {
   return decideCheckoutRemoval({ tree, holder, facts, expect: mergedRemovalExpect({ tree, sourceWorkspace, disposable, roots }) });
 }
-
-/** The merged-worktree sweeps' removal gates, shared by the reaper and the external cleanup. */
-const mergedRemovalExpect = ({ tree, sourceWorkspace, disposable, roots }) => ({
-  claimOwner: { branchName: shortBranch(tree.branch), holderPath: tree.path, sourceWorkspace },
-  policy: true, ownershipRoots: roots,
-  dirtPolicy: 'allow-at-merged-head', mergedHead: disposable ? tree.head : null,
-});
 
 /**
  * Whether the scheduled cleanup (`cleanupExternalRepoWorktrees`) may take one
