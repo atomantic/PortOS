@@ -261,6 +261,16 @@ describe('goal row accessibility', () => {
 // #4121: which goal is open lives in the URL, never in local state — so a specific goal is
 // shareable, bookmarkable, reload-safe, and linkable from the Character sheet's Goals card.
 describe('routed goal selection', () => {
+  it('opens the new-goal form when linked with ?new=1', async () => {
+    await renderList(vi.fn(), { path: '/goals/list?new=1' });
+    expect(screen.getByLabelText('New goal title')).toBeInTheDocument();
+  });
+
+  it('keeps the new-goal form closed on the plain list route', async () => {
+    await renderList();
+    expect(screen.queryByLabelText('New goal title')).not.toBeInTheDocument();
+  });
+
   it('opens no panel on the bare list route', async () => {
     await renderList();
     expect(screen.queryByTestId('detail-panel-goal')).not.toBeInTheDocument();
