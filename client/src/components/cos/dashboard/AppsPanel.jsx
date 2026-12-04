@@ -89,12 +89,12 @@ export default function AppsPanel({ apps, appsStatus, onReadApps }) {
     <DashboardPanel
       id="apps"
       code="S6"
-      title="Managed apps"
+      title="Apps"
       icon={Boxes}
       meta={meta}
       state={troubled ? 'warn' : rows.length ? 'online' : 'idle'}
       to="/apps"
-      toLabel="Apps"
+      toLabel="All apps"
     >
       {appsStatus === 'error' && <ListLoadError what="apps" onRetry={onReadApps} className="m-2" />}
       {snapshot.error && appsStatus === 'ready' && (

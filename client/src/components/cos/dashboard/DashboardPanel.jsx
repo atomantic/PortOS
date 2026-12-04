@@ -3,9 +3,9 @@ import { ChevronRight } from '../../icons';
 import { SchematicLabel } from '../../micrographics';
 
 /**
- * One panel of the Chief of Staff dashboard: a titled frame whose body owns
- * its own scroll, so a long queue never pushes the decisions or the call out
- * of the first viewport. `to` names the full tab the panel summarizes.
+ * One panel of the Chief of Staff dashboard: a titled frame at its content's
+ * natural height. Panels cap what they list and link to the full tab (`to`)
+ * rather than scroll inside the card.
  */
 export default function DashboardPanel({
   id,
@@ -17,7 +17,6 @@ export default function DashboardPanel({
   tone = 'accent',
   to,
   toLabel = 'Open',
-  actions,
   className = '',
   bodyClassName = '',
   children,
@@ -28,7 +27,7 @@ export default function DashboardPanel({
     <section
       aria-labelledby={headingId}
       data-area={id}
-      className={`relative flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-port-border bg-port-card/80 ${className}`}
+      className={`relative flex min-w-0 flex-col rounded-lg border border-port-border bg-port-card/80 ${className}`}
     >
       <span aria-hidden="true" className={`pointer-events-none absolute left-0 top-0 h-2.5 w-2.5 border-l-2 border-t-2 ${corner}`} />
       <header className="flex min-h-11 shrink-0 items-center gap-2 border-b border-port-border px-3 py-1">
@@ -44,7 +43,6 @@ export default function DashboardPanel({
           className="min-w-0 shrink overflow-hidden whitespace-nowrap"
         />
         <div className="ml-auto flex shrink-0 items-center gap-1">
-          {actions}
           {to && (
             <Link
               to={to}
@@ -56,7 +54,7 @@ export default function DashboardPanel({
           )}
         </div>
       </header>
-      <div className={`min-h-0 flex-1 overflow-y-auto ${bodyClassName}`}>
+      <div className={bodyClassName}>
         {children}
       </div>
     </section>

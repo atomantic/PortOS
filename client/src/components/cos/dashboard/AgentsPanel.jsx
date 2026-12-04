@@ -1,10 +1,15 @@
 import { useState } from 'react';
+import { Link } from '../../../lib/router/index.js';
 import { Cpu } from '../../icons';
 import ListLoadError from '../../ui/ListLoadError';
 import useAgentRunControls from '../useAgentRunControls';
 import AgentCard from '../tabs/AgentCard';
 import RelaunchAgentModal from '../tabs/RelaunchAgentModal';
 import DashboardPanel, { PanelEmpty } from './DashboardPanel';
+
+// Each card carries live output, so a full slot table would make this the
+// page's longest column; the Agents tab lists every run.
+const CARDS_SHOWN = 4;
 
 /**
  * The agents working right now, as the Agents tab renders them — the same card,
@@ -22,9 +27,9 @@ export default function AgentsPanel({ agents, agentsLoaded, agentsError, onRetry
     <DashboardPanel
       id="agents"
       code="A3"
-      title="Running agents"
+      title="Agents"
       icon={Cpu}
-      meta={agentsLoaded ? `${running.length}${slots} slots` : undefined}
+      meta={agentsLoaded ? `${running.length}${slots} running` : undefined}
       state={running.length > 0 ? 'active' : 'idle'}
       to="/cos/agents"
       toLabel="All agents"
@@ -37,7 +42,7 @@ export default function AgentsPanel({ agents, agentsLoaded, agentsError, onRetry
       )}
       {running.length > 0 && (
         <div className="flex flex-col gap-2">
-          {running.map(agent => (
+          {running.slice(0, CARDS_SHOWN).map(agent => (
             <AgentCard
               key={agent.id}
               agent={agent}
@@ -49,6 +54,11 @@ export default function AgentsPanel({ agents, agentsLoaded, agentsError, onRetry
               durations={durations}
             />
           ))}
+          {running.length > CARDS_SHOWN && (
+            <Link to="/cos/agents" className="px-1 text-xs text-port-accent hover:underline">
+              +{running.length - CARDS_SHOWN} more running in Agents
+            </Link>
+          )}
         </div>
       )}
       {relaunchingAgent && (

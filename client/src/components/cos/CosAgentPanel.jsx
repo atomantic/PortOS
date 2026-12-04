@@ -305,9 +305,9 @@ export default function CosAgentPanel({ cos, activeTab, riggedAvatars, desktopCo
   // A landscape phone has no height to spare: the stacked agent panel would
   // push all tab content out of view, so short viewports start collapsed too.
   const shortViewport = useMediaQuery('(max-height: 500px)');
-  // The queue and the dashboard open on their own content; the dashboard
-  // already shows the call, the decisions and the agents the rail summarizes.
-  const startsCollapsed = activeTab === 'tasks' || activeTab === 'dashboard';
+  // The queue opens on its own content. (The dashboard shows its call rail in
+  // this panel's place and never renders it.)
+  const startsCollapsed = activeTab === 'tasks';
   const [mobileCollapsed, setMobileCollapsed] = useState(() => startsCollapsed || shortViewport);
   // Once the user toggles the panel their choice stops tracking the tab.
   const mobilePreferenceSet = useRef(false);

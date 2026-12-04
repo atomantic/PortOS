@@ -825,6 +825,18 @@ describe('ChiefOfStaff tab switches', () => {
 });
 
 describe('ChiefOfStaff dashboard decisions', () => {
+  it('puts the call rail where the avatar panel sits, which every other tab keeps', async () => {
+    const { unmount } = await renderSettledAt('dashboard');
+    expect(await screen.findByRole('complementary', { name: /^Call/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Collapse CoS panel' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Chief of Staff status' })).toBeInTheDocument();
+    unmount();
+
+    await renderSettledAt('schedule');
+    expect(screen.queryByRole('complementary', { name: /^Call/ })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Collapse CoS panel' }).length).toBeGreaterThan(0);
+  });
+
   it('reports a failed insights read as a failure and recovers on retry', async () => {
     api.getCosActionableInsights
       .mockRejectedValueOnce(new Error('insights offline'))

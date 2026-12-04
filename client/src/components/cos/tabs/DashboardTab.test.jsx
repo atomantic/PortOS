@@ -11,7 +11,6 @@ const api = vi.hoisted(() => ({
   killCosAgent: vi.fn(),
   pauseCosAgent: vi.fn(),
 }));
-const voice = vi.hoisted(() => ({ enabled: true, hostRef: vi.fn(), useVoiceConsole: vi.fn() }));
 const processes = vi.hoisted(() => ({ data: [], error: null, refetch: vi.fn() }));
 const socketStub = vi.hoisted(() => {
   const listeners = new Map();
@@ -30,10 +29,6 @@ const socketStub = vi.hoisted(() => {
 vi.mock('../../../services/apiAgents.js', () => api);
 vi.mock('../../../services/socket', () => ({ default: socketStub }));
 vi.mock('../../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
-vi.mock('../../voice/VoiceWidgetGate', () => ({
-  useVoiceEnabled: () => voice.enabled,
-  useVoiceConsole: voice.useVoiceConsole,
-}));
 vi.mock('../../../hooks/useProcessSnapshot', () => ({
   useProcessSnapshot: () => ({ data: processes.data, loading: false, error: processes.error, refetch: processes.refetch }),
 }));
@@ -69,6 +64,18 @@ function makeCos(overrides = {}) {
     fetchQueue: vi.fn(),
     handleTaskUnblocked: vi.fn(),
     handleTaskDeleted: vi.fn(),
+    handleStart: vi.fn(),
+    handleStop: vi.fn(),
+    handlePause: vi.fn(),
+    handleResume: vi.fn(),
+    agentState: 'idle',
+    activeAgentCount: 0,
+    pendingTaskCount: 0,
+    learningSummary: null,
+    health: { issues: [] },
+    healthLoaded: true,
+    healthError: null,
+    statusReadFailed: false,
     ...overrides,
   };
 }
@@ -83,8 +90,6 @@ const panel = (name) => screen.getByRole('region', { name: new RegExp(`^${name}`
 describe('Chief of Staff dashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    voice.enabled = true;
-    voice.useVoiceConsole.mockReturnValue(voice.hostRef);
     processes.data = [];
     processes.error = null;
     api.getCosLearningDurations.mockResolvedValue({});
@@ -144,6 +149,40 @@ describe('Chief of Staff dashboard', () => {
     expect(api.approveCosTask).toHaveBeenCalledTimes(2);
   });
 
+  it('carries the CoS status and controls the avatar panel holds on other tabs', async () => {
+    const cos = makeCos({ status: { running: true, paused: false, config: { maxConcurrentAgents: 4 }, stats: { tasksCompleted: 12 } } });
+    await renderDashboard(cos);
+    const statusRow = within(screen.getByRole('region', { name: 'Chief of Staff status' }));
+    expect(statusRow.getByText('Done')).toBeInTheDocument();
+    fireEvent.click(statusRow.getByRole('button', { name: 'Pause Chief of Staff scheduling' }));
+    expect(cos.handlePause).toHaveBeenCalled();
+    fireEvent.click(statusRow.getByRole('button', { name: 'Stop Chief of Staff agent' }));
+    expect(cos.handleStop).toHaveBeenCalled();
+  });
+
+  it('lists a few records per decision and shows the rest in place on request', async () => {
+    const apps = Array.from({ length: 7 }, (_, i) => ({ appId: `app-${i}`, appName: `Repo ${i}`, branches: ['b'], leftoverCount: 1, states: { MERGED: 1 } }));
+    await renderDashboard(makeCos({
+      insights: [{ type: 'leftover-branches', priority: 'medium', icon: 'GitBranch', title: '7 apps have leftover branches', apps, action: { label: 'Run', route: '/cos/tasks' } }],
+    }));
+    const decisions = within(panel('Decisions'));
+    expect(decisions.getAllByRole('button', { name: /Run Now/ })).toHaveLength(4);
+    const toggle = decisions.getByRole('button', { name: 'Show 3 more' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(decisions.getAllByRole('button', { name: /Run Now/ })).toHaveLength(7);
+    fireEvent.click(decisions.getByRole('button', { name: 'Show fewer' }));
+    expect(decisions.getAllByRole('button', { name: /Run Now/ })).toHaveLength(4);
+  });
+
+  it('shows the first running agents and links the rest to the Agents tab', async () => {
+    const agents = Array.from({ length: 6 }, (_, i) => ({ id: `agent-${i}`, status: 'running', taskId: `t${i}` }));
+    await renderDashboard(makeCos({ agents }));
+    const panelAgents = within(panel('Agents'));
+    expect(panelAgents.getAllByTestId('agent-card')).toHaveLength(4);
+    expect(panelAgents.getByRole('link', { name: '+2 more running in Agents' })).toHaveAttribute('href', '/cos/agents');
+  });
+
   it('reads as checking while the insights read is still pending', async () => {
     await renderDashboard(makeCos({ insights: null }));
     expect(within(panel('Decisions')).getByText('Checking what needs you…')).toBeInTheDocument();
@@ -174,37 +213,16 @@ describe('Chief of Staff dashboard', () => {
     });
     await renderDashboard(cos);
 
-    const queue = within(panel('Task queue'));
+    const queue = within(panel('Queue'));
     const shown = queue.getAllByTestId('user-task').map(el => el.textContent);
     expect(shown).not.toContain('User task 0');
-    expect(shown).toEqual(['User task 1', 'User task 2', 'User task 3', 'User task 4', 'User task 5', 'User task 6']);
-    expect(queue.getByRole('link', { name: '+1 more in Tasks' })).toHaveAttribute('href', '/cos/tasks');
+    expect(shown).toEqual(['User task 1', 'User task 2', 'User task 3', 'User task 4']);
+    expect(queue.getByRole('link', { name: '+3 more in Tasks' })).toHaveAttribute('href', '/cos/tasks');
+    expect(queue.getByRole('link', { name: 'Add a task' })).toHaveAttribute('href', '/cos/tasks?new=task');
     expect(queue.getByTestId('system-task')).toHaveTextContent('Audit log rotation');
 
-    const agents = within(panel('Running agents'));
+    const agents = within(panel('Agents'));
     expect(agents.getAllByTestId('agent-card').map(el => el.textContent)).toEqual(['agent-1']);
-  });
-
-  it('hosts the docked call console only after Start call and releases it on Hang up', async () => {
-    await renderDashboard(makeCos());
-    const call = within(panel('Call'));
-    expect(voice.useVoiceConsole).not.toHaveBeenCalled();
-
-    fireEvent.click(call.getByRole('button', { name: 'Start call' }));
-    expect(voice.useVoiceConsole).toHaveBeenCalledWith('dock');
-    expect(voice.hostRef).toHaveBeenCalledWith(expect.any(HTMLElement));
-
-    fireEvent.click(call.getByRole('button', { name: 'Hang up' }));
-    expect(voice.hostRef.mock.lastCall[0]).toBeNull();
-    expect(call.getByRole('button', { name: 'Start call' })).toBeInTheDocument();
-  });
-
-  it('points to voice setup instead of a call when voice is off', async () => {
-    voice.enabled = false;
-    await renderDashboard(makeCos());
-    const call = within(panel('Call'));
-    expect(call.queryByRole('button', { name: 'Start call' })).not.toBeInTheDocument();
-    expect(call.getByRole('link', { name: 'Set up voice' })).toHaveAttribute('href', '/voice/call');
   });
 
   it('lists troubled apps first from the live PM2 snapshot, flags unreadable ones and counts stopped ones', async () => {
@@ -224,14 +242,14 @@ describe('Chief of Staff dashboard', () => {
       ],
     });
     await renderDashboard(cos);
-    const apps = within(panel('Managed apps'));
+    const apps = within(panel('Apps'));
 
     const names = apps.getAllByRole('row').map(row => row.textContent).filter(text => /Alpha|Bravo/.test(text));
     expect(names[0]).toMatch(/Bravo.*Errored/);
     expect(names[1]).toMatch(/Alpha.*Online.*4%.*50 MB.*1h/);
     // An app whose status could not be read is shown and counted as needing a look.
     expect(apps.getByRole('link', { name: /Foxtrot.*Status unknown/ })).toBeInTheDocument();
-    expect(panel('Managed apps')).toHaveTextContent('1 up · 2 need a look · 1 stopped');
+    expect(panel('Apps')).toHaveTextContent('1 up · 2 need a look · 1 stopped');
     expect(apps.queryByText('Charlie')).not.toBeInTheDocument();
     expect(apps.queryByText('Delta')).not.toBeInTheDocument();
     expect(apps.queryByText('Echo')).not.toBeInTheDocument();
@@ -246,7 +264,7 @@ describe('Chief of Staff dashboard', () => {
         { id: 'app-f', name: 'Foxtrot', overallStatus: 'unknown', degraded: true, pm2Home: '/srv/other-pm2', pm2ProcessNames: ['remote'] },
       ],
     }));
-    expect(panel('Managed apps')).toHaveTextContent('1 up · 1 need a look');
+    expect(panel('Apps')).toHaveTextContent('1 up · 1 need a look');
   });
 
   it('trusts a read live snapshot over cached status, so a vanished process degrades its app', async () => {
@@ -257,7 +275,7 @@ describe('Chief of Staff dashboard', () => {
         pm2Status: { web: { name: 'web', status: 'online' }, worker: { name: 'worker', status: 'online' } },
       }],
     }));
-    expect(within(panel('Managed apps')).getByRole('link', { name: /Bravo/ })).toHaveTextContent('Degraded');
+    expect(within(panel('Apps')).getByRole('link', { name: /Bravo/ })).toHaveTextContent('Degraded');
   });
 
   it('lists an app PM2 is restarting as down, not stopped, and lets a live read settle an unknown status', async () => {
@@ -272,7 +290,7 @@ describe('Chief of Staff dashboard', () => {
         { id: 'app-h', name: 'Hotel', overallStatus: 'unknown', degraded: true, pm2ProcessNames: ['back'] },
       ],
     }));
-    const apps = within(panel('Managed apps'));
+    const apps = within(panel('Apps'));
     expect(apps.getByRole('link', { name: /Golf/ })).toHaveTextContent('Errored');
     expect(apps.getByRole('link', { name: /Hotel/ })).toHaveTextContent('Online');
     expect(apps.queryByText(/stopped app/)).not.toBeInTheDocument();
@@ -285,7 +303,7 @@ describe('Chief of Staff dashboard', () => {
         pm2Status: { api: { status: 'errored', restarts: 4 } },
       }],
     }));
-    expect(within(panel('Managed apps')).getByRole('link', { name: /India/ })).toHaveTextContent('Errored');
+    expect(within(panel('Apps')).getByRole('link', { name: /India/ })).toHaveTextContent('Errored');
   });
 
   it('ages a cached uptime from when the app list was read, untouched by unrelated live pushes', async () => {
@@ -300,7 +318,7 @@ describe('Chief of Staff dashboard', () => {
       });
       const { rerender } = render(<MemoryRouter><DashboardTab cos={cos} /></MemoryRouter>);
       await act(async () => {});
-      const juliet = () => within(panel('Managed apps')).getByRole('row', { name: /Juliet/ });
+      const juliet = () => within(panel('Apps')).getByRole('row', { name: /Juliet/ });
       expect(juliet()).toHaveTextContent(/1h$/);
 
       vi.setSystemTime(new Date('2026-12-03T12:00:00Z'));
@@ -318,7 +336,7 @@ describe('Chief of Staff dashboard', () => {
     await renderDashboard(makeCos({
       apps: [{ id: 'app-a', name: 'Alpha', overallStatus: 'online', pm2ProcessNames: ['web'], pm2Status: { web: { name: 'web', status: 'online' } } }],
     }));
-    const apps = within(panel('Managed apps'));
+    const apps = within(panel('Apps'));
     expect(apps.getByRole('alert')).toHaveTextContent('Could not load live PM2 status — daemon unreachable');
     expect(apps.getByRole('link', { name: /Alpha/ })).toHaveTextContent('Online');
     fireEvent.click(apps.getByRole('button', { name: 'Retry' }));
