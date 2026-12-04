@@ -21,6 +21,8 @@ vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => ({}))
 // and streams back a stand-in PDF in two chunks (the real print is covered by
 // devArtifactPdf.browser.test.js).
 const printed = [];
+const isolation = vi.hoisted(() => ({ support: { platform: 'darwin', seatbeltAvailable: true, bubblewrapAvailable: false, hostResolverSockets: [] } }));
+vi.mock('../services/htmlComposition/ownedBrowser.js', () => ({ readPreviewIsolationSupport: async () => isolation.support }));
 vi.mock('../services/htmlComposition/browser.js', async () => {
   const { readFile } = await import('fs/promises');
   return {
@@ -230,5 +232,13 @@ describe('music-video development artifacts', () => {
     expect(refused.body.code).toBe('DEV_ARTIFACT_PDF_UNSUPPORTED');
     expect((await request(app).get(`/api/music-video/${project.id}/dev-artifacts/${artifact.id}/pdf?version=1&version=2`)).status).toBe(400);
     expect(printed).toHaveLength(2);
+  });
+
+  it('reports whether this host can print, naming the missing jail when it cannot', async () => {
+    expect((await request(app).get('/api/music-video/pdf-export/availability')).body).toEqual({ available: true, reason: null });
+    isolation.support = { platform: 'win32', seatbeltAvailable: false, bubblewrapAvailable: false, hostResolverSockets: [] };
+    const res = await request(app).get('/api/music-video/pdf-export/availability');
+    expect(res.body.available).toBe(false);
+    expect(res.body.reason).toMatch(/^PDF export runs in the sandboxed preview browser\. .*win32/);
   });
 });

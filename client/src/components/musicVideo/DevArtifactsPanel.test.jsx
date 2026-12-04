@@ -2,8 +2,12 @@ import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import DevArtifactsPanel from './DevArtifactsPanel.jsx';
 import { currentCastSetsSheet } from './stages/CastSetsStage.jsx';
+import { _resetPdfExportAvailability } from './DevArtifactPdfButton.jsx';
 
-const api = vi.hoisted(() => ({ downloadMusicVideoDevArtifactPdf: vi.fn() }));
+const api = vi.hoisted(() => ({
+  downloadMusicVideoDevArtifactPdf: vi.fn(),
+  getMusicVideoPdfExportAvailability: vi.fn(async () => ({ available: true, reason: null })),
+}));
 vi.mock('../../services/apiMusicVideo.js', async (importOriginal) => ({ ...(await importOriginal()), ...api }));
 const saved = vi.hoisted(() => ({ downloadBlob: vi.fn() }));
 vi.mock('../../lib/downloadBlob.js', () => saved);
@@ -39,6 +43,16 @@ describe('DevArtifactsPanel PDF export', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Export PDF: Cast & Sets — Example v3' }));
     await waitFor(() => expect(saved.downloadBlob).toHaveBeenCalledWith(blob, 'Cast-and-Sets-Example-v3.pdf'));
     expect(api.downloadMusicVideoDevArtifactPdf).toHaveBeenCalledWith('mv-example', 'mvd-sheet', 3, { silent: true });
+  });
+
+  it('disables export with the host reason when this PortOS host cannot print', async () => {
+    _resetPdfExportAvailability();
+    api.getMusicVideoPdfExportAvailability.mockResolvedValueOnce({ available: false, reason: 'PDF export runs in the sandboxed preview browser. No jail here.' });
+    render(<DevArtifactsPanel project={{ id: 'mv-example', devArtifacts: [sheet] }} busy={false} onOpen={vi.fn()} />);
+    const button = screen.getByRole('button', { name: 'Export PDF: Cast & Sets — Example v3' });
+    await waitFor(() => expect(button.disabled).toBe(true));
+    expect(screen.getByText('PDF export runs in the sandboxed preview browser. No jail here.').id).toBe(button.getAttribute('aria-describedby'));
+    _resetPdfExportAvailability();
   });
 
   it('exports the sheet the Cast & Sets stage names, only when it is a live HTML file', () => {

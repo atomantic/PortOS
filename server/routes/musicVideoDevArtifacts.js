@@ -19,7 +19,7 @@ import {
 import { uploadSingle } from '../lib/multipart.js';
 import { listDevArtifacts, getDevArtifact, importDevArtifact, resolveDevArtifactDownload, addNote as addDevArtifactNote, setNoteResolved as setDevArtifactNoteResolved, reviewArtifact as reviewDevArtifact, removeDevArtifact } from '../services/musicVideo/devArtifactService.js';
 import { devArtifactTypeFor } from '../services/musicVideo/devArtifacts.js';
-import { renderDevArtifactPdf } from '../services/musicVideo/devArtifactPdf.js';
+import { devArtifactPdfAvailability, renderDevArtifactPdf } from '../services/musicVideo/devArtifactPdf.js';
 import { sendExportDownload } from '../lib/pdfDownload.js';
 
 const router = Router();
@@ -82,6 +82,11 @@ router.get('/:id/dev-artifacts/:artifactId/file', asyncHandler(async (req, res) 
   // Markdown is shown as text (a browser would otherwise download it).
   res.type(mimeType === 'text/markdown' ? 'text/plain; charset=utf-8' : (isHtml ? 'text/html; charset=utf-8' : mimeType));
   res.sendFile(path, { dotfiles: 'deny' });
+}));
+
+// Whether this host can print sheets to PDF, so the editor can say so before a click.
+router.get('/pdf-export/availability', asyncHandler(async (_req, res) => {
+  res.json(await devArtifactPdfAvailability());
 }));
 
 // The HTML sheet printed to a shareable PDF (Cast & Sets sheet, catalog guide,
