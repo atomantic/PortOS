@@ -685,7 +685,7 @@ describe('finalizeAgent — goal-fidelity gate', () => {
     runLocalGoalFidelityReviewMock.mockImplementationOnce(() => {
       firstStarted.resolve();
       return firstResponse.promise;
-    }).mockResolvedValueOnce(verdict({ inputChars: 500, diffTruncated: true }));
+    }).mockResolvedValueOnce(verdict({ inputChars: 500, outputTokens: 112, diffTruncated: true }));
 
     const first = finalize();
     await firstStarted.promise;
@@ -711,7 +711,7 @@ describe('finalizeAgent — goal-fidelity gate', () => {
     expect(emitLog).toHaveBeenCalledWith('warn',
       expect.stringMatching(/returned no verdict .*\(\d+ms, 60000 input chars\): operation was aborted/), expect.any(Object));
     expect(emitLog).toHaveBeenCalledWith('info',
-      expect.stringMatching(/\(\d+ms, 500 input chars\)$/), expect.objectContaining({ verdict: 'ship' }));
+      expect.stringMatching(/\(\d+ms, 500 input chars, 112 output tokens\)$/), expect.objectContaining({ verdict: 'ship' }));
   });
 
   it('warns when the reviewer itself fails to answer, unlike a deliberate decline', async () => {

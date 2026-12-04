@@ -258,7 +258,7 @@ export async function evaluateGoalFidelity({ task, workspacePath, startedAt, exe
     }
     return { result, elapsedMs };
   });
-  const metrics = { elapsedMs, inputChars: result.inputChars ?? 0 };
+  const metrics = { elapsedMs, inputChars: result.inputChars ?? 0, outputTokens: result.outputTokens };
   if (!result.ok) {
     return {
       verdict: null,
@@ -350,8 +350,9 @@ export async function reviewGoalFidelity({ agentId, task, workspacePath, started
       .catch(err => noFidelityVerdict(err.message))
     : { verdict: null, review: null, error: null };
   const fidelityDowngrade = goalFidelityHoldsRun(fidelity.review);
-  const { elapsedMs = Math.round(performance.now() - started), inputChars = 0 } = fidelity.metrics || {};
-  const logMetrics = `(${elapsedMs}ms, ${inputChars} input chars)`;
+  const { elapsedMs = Math.round(performance.now() - started), inputChars = 0, outputTokens } = fidelity.metrics || {};
+  const outputMetric = outputTokens === undefined ? '' : `, ${outputTokens} output tokens`;
+  const logMetrics = `(${elapsedMs}ms, ${inputChars} input chars${outputMetric})`;
   if (fidelity.verdict) {
     emitLog(fidelityDowngrade ? 'warn' : 'info', `${goalFidelityLogMarker(fidelity.review)} ${formatGoalFidelitySummary(fidelity.review)} for ${agentId} ${logMetrics}`, {
       agentId, taskId: task?.id, verdict: fidelity.verdict
