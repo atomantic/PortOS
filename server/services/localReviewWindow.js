@@ -72,7 +72,7 @@ function beginOllamaRunBy(deadline, provider, model) {
         clearTimeout(timer)
         resolve(run)
       }, () => {
-        if (settled) return run.release()
+        if (settled) return
         settled = true
         clearTimeout(timer)
         resolve(null)
