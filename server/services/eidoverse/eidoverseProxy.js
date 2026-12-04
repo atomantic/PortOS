@@ -14,6 +14,7 @@ import {
   stripEidoverseHostPrefix,
 } from '../../lib/eidoverseProxyRoutes.js';
 import { EIDOVERSE_GUEST_COOKIE_NAME } from '../../lib/eidoverseGuestCookie.js';
+import { hasAmbiguousSegment } from '../../lib/apiAccessPolicy.js';
 import {
   browserRequestRefusal,
   HOST_CONTROL_FORBIDDEN_MESSAGE,
@@ -207,14 +208,54 @@ const stopRefusedHttp = (res, { refusal }) => {
   return true;
 };
 
+const SEQUENCER_DUMMY_ORIGIN = 'http://sequencer.invalid';
+
+/**
+ * Canonicalize an Eidoverse request path for local termination, guest read
+ * gating, and upstream forwarding. Fails closed (`null`) on untrusted origins,
+ * invalid URLs, or malformed percent-encoding.
+ */
+const canonicalizeEidoversePath = (rawPath) => {
+  const input = String(rawPath || '');
+  const url = URL.parse(input, SEQUENCER_DUMMY_ORIGIN);
+  if (!url || url.origin !== SEQUENCER_DUMMY_ORIGIN) return null;
+
+  let decodedPathname;
+  try {
+    decodedPathname = decodeURIComponent(url.pathname);
+  } catch {
+    return null;
+  }
+
+  const segments = [];
+  for (const segment of decodedPathname.split('/')) {
+    if (!segment || segment === '.') continue;
+    if (segment === '..') {
+      segments.pop();
+      continue;
+    }
+    segments.push(segment);
+  }
+  const pathname = `/${segments.join('/')}`;
+  const lower = pathname.toLowerCase();
+  const collapsedUrlPathname = url.pathname.replace(/\/+/g, '/');
+  return {
+    rawPathname: input.split('?')[0],
+    pathname,
+    lower,
+    forwardPath: `${collapsedUrlPathname}${url.search}`,
+  };
+};
+
 // Some sequencer control routes also accept GET (notably logout). Match the
-// upstream URL parser, including dot segments, before forwarding a guest read.
-const guestControlPaths = new Set(['/upload', '/auth', '/logout', '/seat-profile', '/perflog']);
+// canonicalized path (exact and segment prefix) and reject ambiguous segments
+// before forwarding a guest read.
+const guestControlPaths = ['/upload', '/auth', '/logout', '/seat-profile', '/perflog'];
 const guestReadAllowed = ({ req, pathOverride }) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return false;
-  const path = pathOverride ?? req.url;
-  const url = URL.parse(path, 'http://sequencer.invalid');
-  return url?.origin === 'http://sequencer.invalid' && !guestControlPaths.has(requestPathname(url.pathname));
+  const canonical = canonicalizeEidoversePath(pathOverride ?? req.url);
+  if (!canonical || hasAmbiguousSegment(canonical.rawPathname)) return false;
+  return !guestControlPaths.some((p) => canonical.lower === p || canonical.lower.startsWith(`${p}/`));
 };
 
 /** Gate + terminate/proxy one HTTP request (see handleEidoverseHttp for options). */
@@ -448,19 +489,23 @@ export const handleEidoverseHttp = ({
   targetPort = EIDOVERSE_PORT,
   pathOverride,
 }) => {
-  const pathname = requestPathname(pathOverride ?? req.url);
-  if (pathname === EMBED_CONFIG_PATH) {
+  const canonical = canonicalizeEidoversePath(pathOverride ?? req.url);
+  if (!canonical) {
+    writePlainText(res, 400, 'Invalid request path.', { 'cache-control': 'no-store' });
+    return;
+  }
+  if (canonical.lower === EMBED_CONFIG_PATH) {
     serveEmbedConfig(req, res, protocol, embedMode);
     return;
   }
-  if (pathname === HOST_DESCRIPTOR_PATH) {
+  if (canonical.lower === HOST_DESCRIPTOR_PATH) {
     serveHostDescriptor(req, res).catch((error) => {
       console.error(`❌ Eidoverse host descriptor response failed: ${error.message}`);
       res.destroy();
     });
     return;
   }
-  proxyHttpToEidoverse({ req, res, targetHost, targetPort, protocol, pathOverride });
+  proxyHttpToEidoverse({ req, res, targetHost, targetPort, protocol, pathOverride: canonical.forwardPath });
 };
 
 /**
