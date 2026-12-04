@@ -28,7 +28,8 @@ const DISABLED_CONFIG = {
   sttLanguage: 'en',
   fastPath: null,
   personality: null,
-  llm: { provider: 'lmstudio', model: 'auto' },
+  // Absent until the server answers: no placeholder provider, so nothing can save one.
+  llm: null,
   tts: {},
 };
 
@@ -62,47 +63,25 @@ export const useVoiceConsole = (layout = 'page') => {
 /** Whether voice mode is on. False until the gate's config read answers. */
 export const useVoiceEnabled = () => useContext(VoiceEnabledContext);
 
-// `updated` names the fields a `voice:config:changed` event already set, which
-// the bootstrap read must not overwrite: an event can overtake that read.
-const hydrate = (previous, cfg, updated) => {
-  const engine = cfg?.tts?.engine;
-  const ttsKey = engine
-    ? [engine, engine.replace(/-tts$/, '')].find((key) => cfg?.tts?.[key] && typeof cfg.tts[key] === 'object')
-    : undefined;
-  return {
-    enabled: updated.has('enabled') ? previous.enabled : !!cfg?.enabled,
-    hotkey: updated.has('hotkey') ? previous.hotkey : cfg?.hotkey || 'Space',
-    sttEngine: !updated.has('sttEngine') && cfg?.stt?.engine ? cfg.stt.engine : previous.sttEngine,
-    sttLanguage: !updated.has('sttLanguage') && cfg?.stt?.language ? cfg.stt.language : previous.sttLanguage,
-    fastPath: updated.has('fastPath') ? previous.fastPath : cfg?.llm?.fastPath || null,
-    personality: updated.has('personality') ? previous.personality : cfg?.llm?.usePersonality === false ? null : cfg?.llm?.personality || null,
-    llm: updated.has('llm')
-      ? previous.llm
-      : { provider: cfg?.llm?.provider || previous.llm?.provider || 'lmstudio', model: cfg?.llm?.model || previous.llm?.model || 'auto' },
-    vad: updated.has('vad') ? previous.vad : cfg?.vad || null,
-    tts: updated.has('tts')
-      ? previous.tts
-      : { engine, voice: ttsKey ? cfg.tts[ttsKey]?.voice : undefined, rate: cfg?.tts?.rate },
-  };
-};
+// The fields a config read or event sets; `updated` collects them so a bootstrap
+// read that lands after an event cannot overwrite what the event already set.
+const CONFIG_FIELDS = ['enabled', 'hotkey', 'sttEngine', 'sttLanguage', 'fastPath', 'personality', 'llm', 'vad', 'tts'];
 
-// The event carries only the fields Settings > Voice broadcasts; an absent key
-// leaves the current value alone.
-const changedFields = (cfg) => {
-  const patch = {};
-  if (typeof cfg?.enabled === 'boolean') patch.enabled = cfg.enabled;
-  if (cfg?.hotkey) patch.hotkey = cfg.hotkey;
-  if (cfg?.sttEngine) patch.sttEngine = cfg.sttEngine;
-  if (cfg?.sttLanguage) patch.sttLanguage = cfg.sttLanguage;
-  if ('fastPath' in (cfg || {})) patch.fastPath = cfg.fastPath || null;
-  if ('personality' in (cfg || {})) patch.personality = cfg.personality || null;
-  if (cfg?.llmProvider || cfg?.llmModel) {
-    patch.llm = { provider: cfg.llmProvider || 'lmstudio', model: cfg.llmModel || 'auto' };
-  }
-  if (cfg?.vad) patch.vad = cfg.vad;
-  if (cfg?.ttsEngine) patch.tts = { engine: cfg.ttsEngine, voice: cfg.ttsVoice, rate: cfg.ttsRate };
-  return patch;
-};
+// Applies a projected voice config (the server's `projectVoiceClientConfig`,
+// shared by the shell bootstrap and `voice:config:changed`) to the gate's state.
+const applyConfig = (previous, cfg, updated) => ({
+  enabled: updated.has('enabled') ? previous.enabled : !!cfg?.enabled,
+  hotkey: updated.has('hotkey') ? previous.hotkey : cfg?.hotkey || 'Space',
+  sttEngine: !updated.has('sttEngine') && cfg?.stt?.engine ? cfg.stt.engine : previous.sttEngine,
+  sttLanguage: !updated.has('sttLanguage') && cfg?.stt?.language ? cfg.stt.language : previous.sttLanguage,
+  fastPath: updated.has('fastPath') ? previous.fastPath : cfg?.llm?.fastPath || null,
+  personality: updated.has('personality') ? previous.personality : cfg?.llm?.personality || null,
+  llm: !updated.has('llm') && cfg?.llm?.provider
+    ? { provider: cfg.llm.provider, model: cfg.llm.model || 'auto' }
+    : previous.llm,
+  vad: updated.has('vad') ? previous.vad : cfg?.vad || null,
+  tts: updated.has('tts') ? previous.tts : { engine: cfg?.tts?.engine, voice: cfg?.tts?.voice, rate: cfg?.tts?.rate },
+});
 
 const loadVoiceWidget = () => importWithRetry(() => import('./VoiceWidget'));
 
@@ -134,17 +113,17 @@ export default function VoiceWidgetGate({ children }) {
         .then((cfg) => {
           if (!active) return;
           hydrated = true;
-          setConfig((previous) => hydrate(previous, cfg, updated));
+          setConfig((previous) => applyConfig(previous, cfg, updated));
         })
         .catch(() => {})
         .finally(() => { reading = false; });
     };
+    // The event carries the same projection as the bootstrap. A payload without
+    // it (an older server's flat-only event) is ignored; the read covers it.
     const onChanged = (cfg) => {
-      const patch = changedFields(cfg);
-      const fields = Object.keys(patch);
-      if (fields.length === 0) return;
-      for (const field of fields) updated.add(field);
-      setConfig((previous) => ({ ...previous, ...patch }));
+      if (!cfg?.llm || typeof cfg.llm !== 'object') return;
+      for (const field of CONFIG_FIELDS) updated.add(field);
+      setConfig((previous) => applyConfig(previous, cfg, new Set()));
     };
     read();
     const stopConfigChanged = subscribeSocketEvent('voice:config:changed', onChanged);

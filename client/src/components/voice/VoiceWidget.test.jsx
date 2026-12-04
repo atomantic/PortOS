@@ -12,7 +12,7 @@ const ENABLED_CONFIG = {
   hotkey: 'Space',
   stt: { engine: 'whisper', language: 'en' },
   llm: { fastPath: null },
-  tts: { engine: 'piper', piper: { voice: 'example-voice' }, rate: 1 },
+  tts: { engine: 'piper', voice: 'example-voice', rate: 1 },
 };
 
 const mocks = vi.hoisted(() => {
