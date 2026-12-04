@@ -28,10 +28,14 @@ export function clearFetchCache() {
   activeFetches.clear();
 }
 
-function fetchOriginAttempt(dir, attempt, prune = false) {
-  return execGit(prune ? ['fetch', '--prune', 'origin'] : ['fetch', 'origin'], dir).then(
+function fetchOriginAttempt(dir, attempt, prune = false, branch = null) {
+  const args = ['fetch', ...(prune ? ['--prune'] : []), 'origin', ...(branch ? [branch] : [])];
+  // A one-branch fetch leaves other remote-tracking refs stale, so only a full
+  // fetch may mark the repository fresh for getRemoteBranches.
+  const recordSuccess = () => { if (!branch) recordFetchSuccess(dir); };
+  return execGit(args, dir).then(
     () => {
-      recordFetchSuccess(dir);
+      recordSuccess();
       return true;
     },
     async (err) => {
@@ -42,14 +46,14 @@ function fetchOriginAttempt(dir, attempt, prune = false) {
       // nothing to do, and on a busy repo every attempt loses the same race, so
       // the caller surfaced a red error for work that had actually completed.
       if (isBenignConcurrentFetchRefRace(err.message)) {
-        recordFetchSuccess(dir);
+        recordSuccess();
         return true;
       }
       // Another PortOS surface or agent may advance the same remote ref mid-fetch.
       if (attempt >= FETCH_MAX_ATTEMPTS) throw err;
       const { isGitLockError } = await import('../worktreeManager.js');
       if (!isGitLockError(err.message)) throw err;
-      return sleep(FETCH_RETRY_DELAY_MS).then(() => fetchOriginAttempt(dir, attempt + 1, prune));
+      return sleep(FETCH_RETRY_DELAY_MS).then(() => fetchOriginAttempt(dir, attempt + 1, prune, branch));
     }
   );
 }
@@ -59,15 +63,16 @@ function fetchOriginAttempt(dir, attempt, prune = false) {
  * `index.lock` collision, and treats a lost compare-and-swap on refs another
  * PortOS surface already wrote as the SUCCESS it is.
  * @param {string} dir
- * @param {{prune?: boolean}} [opts] - `prune` also drops remote-tracking refs whose
+ * @param {{prune?: boolean, branch?: string}} [opts] - `prune` also drops remote-tracking refs whose
  *   remote branch is gone, for callers that go on to reason about what origin still has.
+ *   `branch` fetches only that branch's remote-tracking ref.
  */
-export async function fetchOrigin(dir, { prune = false } = {}) {
-  return withGitMutationLifetime(() => fetchOriginAdmitted(dir, { prune }));
+export async function fetchOrigin(dir, { prune = false, branch = null } = {}) {
+  return withGitMutationLifetime(() => fetchOriginAdmitted(dir, { prune, branch }));
 }
 
-function fetchOriginAdmitted(dir, { prune = false } = {}) {
-  return fetchOriginAttempt(dir, 1, prune);
+function fetchOriginAdmitted(dir, { prune = false, branch = null } = {}) {
+  return fetchOriginAttempt(dir, 1, prune, branch);
 }
 
 /**

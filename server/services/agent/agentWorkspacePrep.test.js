@@ -250,6 +250,27 @@ describe('prepareAgentWorkspace', () => {
       }), 'user');
     });
 
+    it('retries a transient checkout refusal on a timed cooldown, then blocks with a reachability hint', async () => {
+      const refused = 'fetching origin/main failed (fatal: unable to access origin)';
+      provisionClaimCheckoutMock.mockResolvedValueOnce({ refused, transient: true });
+      const first = await prepareAgentWorkspace({ agentId: 'agent-claim', task: claimTask() });
+      expect(first.outcome).toBe('blocked');
+      expect(updateTask).toHaveBeenLastCalledWith('t-claim', expect.objectContaining({
+        status: 'blocked', metadata: expect.objectContaining({ blockedCategory: 'worktree-busy',
+          worktreeBusyAttempts: 1, cooldownUntil: expect.any(String), blockedReason: expect.stringContaining(refused) }),
+      }), 'user');
+      expect(updateTask.mock.lastCall[1].metadata.blockedReason).not.toContain('remove the stale branch');
+
+      const task = claimTask();
+      task.metadata.worktreeBusyAttempts = 5;
+      provisionClaimCheckoutMock.mockResolvedValueOnce({ refused, transient: true });
+      await prepareAgentWorkspace({ agentId: 'agent-claim', task });
+      expect(updateTask).toHaveBeenLastCalledWith('t-claim', expect.objectContaining({
+        status: 'blocked', metadata: expect.objectContaining({ blockedCategory: 'worktree-failed',
+          blockedReason: expect.stringContaining('can reach origin') }),
+      }), 'user');
+    });
+
     it('leaves an unflagged claim to cut its own checkout', async () => {
       ensureLatest.mockResolvedValue({ success: true, upToDate: true });
       const task = claimTask();

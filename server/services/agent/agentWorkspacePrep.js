@@ -933,7 +933,21 @@ async function prepareResolvedWorkspace({ agentId, task, workspacePath: sourceWo
   if (serverClaimBranch) {
     const provisioned = await provisionClaimCheckout({ app: resolvedApp, sourceWorkspace, branch: serverClaimBranch });
     if (provisioned.refused) {
-      const reason = `PortOS could not create the claim checkout for ${serverClaimBranch}: ${provisioned.refused}. Nothing was claimed. If another run owns that branch, let it finish; otherwise remove the stale branch or directory and re-run this task.`;
+      const detail = `PortOS could not create the claim checkout for ${serverClaimBranch}: ${provisioned.refused}. Nothing was claimed.`;
+      // Git or the forge could not be read; nothing collided. Retry on the
+      // same timed cooldown a busy worktree uses before asking a person.
+      const attempt = (Number(task.metadata?.worktreeBusyAttempts) || 0) + 1;
+      if (provisioned.transient && attempt <= WORKTREE_BUSY_MAX_ATTEMPTS) {
+        emitLog('info', `🌳 ${detail} Retrying after a short cooldown (attempt ${attempt}/${WORKTREE_BUSY_MAX_ATTEMPTS})`, { taskId: task.id, branch: serverClaimBranch });
+        await blockTask(task, `${detail} Retrying after a short cooldown.`, 'worktree-busy', {
+          cooldownUntil: new Date(Date.now() + WORKTREE_BUSY_COOLDOWN_MS).toISOString(),
+          worktreeBusyAttempts: attempt,
+        });
+        return { outcome: 'blocked', reason: detail };
+      }
+      const reason = provisioned.transient
+        ? `${detail} It failed ${WORKTREE_BUSY_MAX_ATTEMPTS} times; check that this machine can reach origin, then re-run this task.`
+        : `${detail} If another run owns that branch, let it finish; otherwise remove the stale branch or directory and re-run this task.`;
       emitLog('warn', `🌳 ${reason}`, { taskId: task.id, branch: serverClaimBranch });
       await blockTask(task, reason, 'worktree-failed');
       return { outcome: 'blocked', reason };
