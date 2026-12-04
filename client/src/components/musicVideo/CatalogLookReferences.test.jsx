@@ -51,11 +51,34 @@ describe('live catalog references on the Look step', () => {
     expect(region.getByRole('link', { name: 'Camera' })).toHaveAttribute('href', '/objects/cat-camera');
     expect(region.getAllByAltText(/^Bike reference [0-9]+$/)).toHaveLength(2);
     expect(region.queryByAltText(/^Unlinked object reference/)).toBeNull();
+    // An unlinked subject beside linked ones is an optional, non-link state, never an instruction.
+    expect(region.getByText('Unlinked object · no catalog record (optional)')).toBeInTheDocument();
+    expect(region.queryByRole('link', { name: /Unlinked object/ })).toBeNull();
+    expect(region.queryByText(/Not linked|Use Manage catalog links/)).toBeNull();
     expect(listCatalogIngredientMedia.mock.calls.map(([id]) => id).sort()).toEqual(['cat-bike', 'cat-camera', 'cat-cast']);
     expect(save).not.toHaveBeenCalled();
     expect(project.castAndSets.images.character.imageId).toBe('approved.png');
     // Every linked image is offered to shots directly: there is nothing to pin.
     expect(region.queryByRole('button', { name: /look references/ })).toBeNull();
+  });
+
+  it('collapses to one optional note when no subject is linked to the catalog', async () => {
+    listCatalogIngredientMedia.mockClear();
+    const project = makeProject();
+    project.concept.subjects = [
+      { id: 'lead', kind: 'character', name: 'Lead' },
+      { id: 'set', kind: 'place', name: 'Street' },
+      { id: 'bike', kind: 'object', name: 'Bike' },
+    ];
+    const { save } = show(project);
+    const region = within(screen.getByRole('region', { name: 'Catalog-linked look' }));
+    expect(region.getByText('No catalog records linked. Linking is optional; link one to reuse its images.')).toBeInTheDocument();
+    for (const name of ['Lead', 'Street', 'Bike']) expect(region.queryByText(new RegExp(name))).toBeNull();
+    expect(region.queryByText(/Not linked|Use Manage catalog links|None linked/)).toBeNull();
+    expect(region.queryByRole('region', { name: 'Cast' })).toBeNull();
+    expect(region.queryByRole('alert')).toBeNull();
+    expect(listCatalogIngredientMedia).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('reads cast and environments from the catalog with the selected form and refreshes changes without saving copies', async () => {
