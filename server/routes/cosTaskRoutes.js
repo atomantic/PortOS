@@ -292,12 +292,6 @@ router.post('/tasks/slashdo', asyncHandler(async (req, res) => {
     throw new ServerError(`App not found: ${app}`, { status: 404, code: 'APP_NOT_FOUND' });
   }
 
-  // `plan-task` is also a plan-only quick action, so resolve its forge target
-  // before it reaches the store through this separate route.
-  const planTask = command === 'plan-task'
-    ? await preparePlanOnlyTask({ app, slashdoCommand: command, issueTarget }, appObj)
-    : null;
-
   // Enforce the catalog's stack gate server-side. The Agent Operations panel only
   // offers the applicable one of `better` / `better-swift`, but the API must not
   // trust that — queuing a SwiftUI audit against a web app (or vice versa) burns
@@ -391,28 +385,36 @@ router.post('/tasks/slashdo', asyncHandler(async (req, res) => {
     };
   }
 
+  // `plan-task` is also a plan-only quick action, so resolve its forge target
+  // after `shape` is built so issue-repository instructions append after
+  // `overrideContext`.
+  const planTask = command === 'plan-task'
+    ? await preparePlanOnlyTask({ app, slashdoCommand: command, issueTarget, prompt: shape.prompt }, appObj)
+    : null;
+  const prompt = planTask ? planTask.prompt : shape.prompt;
+
   // `reviewLoop` stays off for every slashdo task: each `/do:*` body owns its own
   // review/PR sequence, so a CoS-managed loop on top would double-review.
-  const taskData = {
+  const persistedTaskData = {
     description: shape.description,
     app,
-    prompt: shape.prompt,
+    prompt,
     // Preserve the assembled claim body in the explicit durable slot too.
     // This keeps issue-page guidance attached if intake mapping changes.
-    ...(shape.prompt ? { metadata: { prompt: shape.prompt } } : {}),
+    ...(prompt ? { metadata: { prompt } } : {}),
     slashdoCommand: shape.slashdoCommand,
     ...shape.taskMetadata,
     provider, model, effort,
     simplify: simplify === true,
     reviewLoop: false
   };
-  const result = await addTask(planTask ? { ...taskData, prompt: planTask.prompt } : taskData, 'user');
+  const result = await addTask(persistedTaskData, 'user');
 
   if (result?.duplicate) {
     throw new ServerError(`A task with this description is already ${result.status}`, { status: 409, code: 'DUPLICATE_TASK' });
   }
 
-  await logTaskCreated(req, result, taskData);
+  await logTaskCreated(req, result, persistedTaskData);
   res.json(result);
 }));
 
