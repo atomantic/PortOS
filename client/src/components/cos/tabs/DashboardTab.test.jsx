@@ -81,8 +81,9 @@ function makeCos(overrides = {}) {
 }
 
 async function renderDashboard(cos) {
-  render(<MemoryRouter><DashboardTab cos={cos} /></MemoryRouter>);
+  const view = render(<MemoryRouter><DashboardTab cos={cos} /></MemoryRouter>);
   await act(async () => {});
+  return view;
 }
 
 const panel = (name) => screen.getByRole('region', { name: new RegExp(`^${name}`) });
@@ -158,6 +159,12 @@ describe('Chief of Staff dashboard', () => {
     expect(cos.handlePause).toHaveBeenCalled();
     fireEvent.click(statusRow.getByRole('button', { name: 'Stop Chief of Staff agent' }));
     expect(cos.handleStop).toHaveBeenCalled();
+  });
+
+  it('mounts the panels in reading order, what needs the operator first, so focus follows what the eye sees', async () => {
+    const { container } = await renderDashboard(makeCos());
+    const order = [...container.querySelectorAll('section[data-area]')].map(section => section.dataset.area);
+    expect(order).toEqual(['decisions', 'apps', 'agents', 'mind', 'queue']);
   });
 
   it('withholds the stats and daemon controls until the status is read, offering a retry when it failed', async () => {

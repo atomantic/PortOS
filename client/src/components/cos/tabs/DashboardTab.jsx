@@ -21,7 +21,8 @@ import '../dashboard/cosDashboard.css';
  *
  * Panels keep their natural height and stack in columns that flow
  * independently, so a long decision list never stretches or scrolls a
- * neighbour; the page scrolls instead.
+ * neighbour; the page scrolls instead. The DOM order is the reading and
+ * focus order at every width: what needs the operator first.
  */
 export default function DashboardTab({ cos }) {
   const {
@@ -60,6 +61,10 @@ export default function DashboardTab({ cos }) {
         )}
       </section>
       <div className="cos-dashboard__grid">
+        <div className="cos-dashboard__col" data-col="needs">
+          <DecisionsPanel insights={insights} insightsFailed={insightsFailed} onRetryInsights={fetchQueue} onTaskUnblocked={handleTaskUnblocked} onRefresh={fetchData} />
+          <AppsPanel apps={apps} appsStatus={appsStatus} onReadApps={readApps} />
+        </div>
         <div className="cos-dashboard__col" data-col="work">
           <AgentsPanel
             agents={agents}
@@ -90,10 +95,6 @@ export default function DashboardTab({ cos }) {
             apps={apps}
             durations={durations}
           />
-        </div>
-        <div className="cos-dashboard__col" data-col="needs">
-          <DecisionsPanel insights={insights} insightsFailed={insightsFailed} onRetryInsights={fetchQueue} onTaskUnblocked={handleTaskUnblocked} onRefresh={fetchData} />
-          <AppsPanel apps={apps} appsStatus={appsStatus} onReadApps={readApps} />
         </div>
       </div>
     </div>
