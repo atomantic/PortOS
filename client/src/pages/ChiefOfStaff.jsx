@@ -1,7 +1,7 @@
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import { useEffect, useRef, lazy, Suspense } from 'react';
-import { Link, useLocation, useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
+import { useLocation, useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
 import { useLocalStorageBool } from '../hooks/useLocalStorageBool';
 import { useValidTab } from '../hooks/useValidTab';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
@@ -51,17 +51,6 @@ const MemoryTab = lazy(() => import('../components/cos/tabs/MemoryTab'));
 const ConfigTab = lazy(() => import('../components/cos/tabs/ConfigTab'));
 const BriefingTab = lazy(() => import('../components/cos/tabs/BriefingTab'));
 
-const LOCAL_VIEWS = {
-  briefing: ['digest'],
-  tasks: ['jobs', 'gsd'],
-  runs: ['run-events'],
-  schedule: ['workflow'],
-  memory: ['learning'],
-};
-const parentByView = new Map(Object.entries(LOCAL_VIEWS)
-  .flatMap(([parent, views]) => views.map((view) => [view, parent])));
-const primaryViewLabels = { runs: 'History', schedule: 'List', briefing: 'Daily' };
-
 function TabLoadFallback({ label }) {
   return <div className="flex items-center justify-center py-12"><BrailleSpinner text={`Loading ${label}`} /></div>;
 }
@@ -73,14 +62,12 @@ export default function ChiefOfStaff() {
   const selectedTask = searchParams.get('task') || undefined;
   const navigate = useNavigate();
   const routeTab = useValidTab(TABS, 'dashboard');
-  const requestedView = TABS.find(({ to }) => to === pathname.replace(/\/$/, ''))?.id;
-  const activeTab = parentByView.get(requestedView) === routeTab ? requestedView : routeTab;
-  const primaryTab = parentByView.get(activeTab) || activeTab;
+  // Nested views (for example /cos/schedule/timeline) have their own
+  // manifest destinations; detail routes still select their owning tab.
+  const activeTab = TABS.find(({ to }) => to === pathname.replace(/\/$/, ''))?.id ?? routeTab;
   const { isFeatureEnabled } = useInstanceFeatures();
   const visibleTabs = filterNavByFeatures(TABS, isFeatureEnabled);
-  const primaryTabs = visibleTabs.filter(({ id }) => !parentByView.has(id));
-  const localViews = visibleTabs.filter(({ id }) => parentByView.get(id) === primaryTab);
-  const primaryView = primaryTabs.find(({ id }) => id === primaryTab);
+  const visibleActiveTab = visibleTabs.find(({ id }) => id === activeTab);
   const cos = useCosPageData({ activeTab, selectedTask });
   const {
     status, statusReadFailed, loading, agentState, insights, tasks, tasksError, agents, agentsLoaded, agentsError, liveOutputs,
@@ -118,9 +105,12 @@ export default function ChiefOfStaff() {
 
   const navigation = (
     <TabPills
-      tabs={primaryTabs}
-      activeTab={primaryTab}
-      onChange={(id) => navigate(`/cos/${id}`)}
+      tabs={visibleTabs}
+      activeTab={activeTab}
+      onChange={(id) => {
+        const destination = visibleTabs.find((entry) => entry.id === id);
+        if (destination) navigate(destination.to);
+      }}
       mobileCompact
       ariaLabel="Chief of Staff sections"
       controlsIdPrefix={loading ? undefined : 'tabpanel'}
@@ -210,26 +200,11 @@ export default function ChiefOfStaff() {
 
         <div
           role="tabpanel"
-          id={`tabpanel-${primaryTab}`}
-          aria-labelledby={`tab-${primaryTab}`}
+          id={`tabpanel-${activeTab}`}
+          aria-labelledby={visibleActiveTab ? `tab-${activeTab}` : undefined}
+          aria-label={visibleActiveTab ? undefined : TABS.find(({ id }) => id === activeTab)?.label}
           className={activeTab === 'mind' ? 'flex min-h-0 flex-col xl:flex-1' : undefined}
         >
-          {localViews.length > 0 && (
-            <nav aria-label={`${primaryView.label} views`} className="mb-3 flex flex-wrap gap-2">
-              {[primaryView, ...localViews].map(({ id, to, label }) => (
-                <Link
-                  key={id}
-                  to={to}
-                  aria-current={activeTab === id ? 'page' : undefined}
-                  className={`inline-flex min-h-11 items-center rounded-lg border px-3 text-sm ${activeTab === id
-                    ? 'border-port-accent/40 bg-port-accent/10 text-port-accent'
-                    : 'border-port-border text-gray-400 hover:text-white'}`}
-                >
-                  {id === primaryTab ? primaryViewLabels[id] || label : label}
-                </Link>
-              ))}
-            </nav>
-          )}
           {activeTab === 'dashboard' && (
             <Suspense fallback={<TabLoadFallback label="dashboard" />}>
               <DashboardTab cos={cos} />

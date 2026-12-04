@@ -14,7 +14,9 @@ import {
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Routes, Route, useNavigate } from '../lib/router/index.js';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate } from '../lib/router/index.js';
+
+import { publishInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 
 installChiefOfStaffHooks();
 
@@ -169,24 +171,52 @@ describe('ChiefOfStaff mobile tab navigation', () => {
     expect(tasksTab.querySelector('.max-sm\\:sr-only')).toBeTruthy();
   });
 
-  it.each([
-    ['runs', 'Runs', 'Run Events', 'events'],
-    ['schedule', 'Schedule', 'Timeline', 'timeline'],
-    ['briefing', 'Briefing', 'Digest', 'digest'],
-  ])('shows the %s subview within its primary tab', async (parent, label, view, viewId) => {
-    await renderSettledAt(`${parent}/${viewId}`);
+  it.each(['tasks', 'config'])('shows every available section while visiting %s', async (page) => {
+    api.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'gsd', enabled: true }] });
+    await renderSettledAt(page);
 
     const tabBar = screen.getByRole('tablist', { name: 'Chief of Staff sections' });
-    expect(within(tabBar).getAllByRole('tab')).toHaveLength(9);
-    expect(within(tabBar).getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true');
-    const panel = screen.getByRole('tabpanel', { name: label });
-    const link = within(panel).getByRole('link', { name: view });
-    expect(link).toHaveAttribute('aria-current', 'page');
-    expect(link).toHaveAttribute('href', `/cos/${parent}/${viewId}`);
+    expect(await within(tabBar).findByRole('tab', { name: 'GSD' })).toBeInTheDocument();
+    expect(within(tabBar).getAllByRole('tab').map(tab => tab.textContent)).toEqual([
+      'Dashboard', 'Briefing', 'Tasks', 'Agents', 'System Tasks', 'Runs', 'Run Events',
+      'Schedule', 'Timeline', 'Digest', 'GSD', 'Learning', 'Memory', 'Mind', 'Config',
+    ]);
+  });
 
-    await act(async () => fireEvent.click(within(panel).getAllByRole('link')[0]));
-    expect(link).not.toHaveAttribute('aria-current');
+  it.each([
+    ['System Tasks', 'jobs', 'jobs'],
+    ['Timeline', 'schedule/timeline', 'workflow'],
+    ['Run Events', 'runs/events', 'run-events'],
+    ['Digest', 'briefing/digest', 'digest'],
+  ])('navigates straight to %s and selects its own tab', async (label, path, id) => {
+    function CurrentPath() {
+      const { pathname } = useLocation();
+      return <div data-testid="cos-route-path">{pathname}</div>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/cos/tasks']}>
+        <CurrentPath />
+        <Routes><Route path="/cos/:tab/:agentId?" element={<ChiefOfStaff />} /></Routes>
+      </MemoryRouter>,
+    );
+    await waitForPageShell();
+    const tabBar = screen.getByRole('tablist', { name: 'Chief of Staff sections' });
+    await act(async () => fireEvent.click(within(tabBar).getByRole('tab', { name: label })));
+    expect(screen.getByTestId('cos-route-path')).toHaveTextContent(`/cos/${path}`);
+    const panel = screen.getByRole('tabpanel', { name: label });
+    expect(panel).toHaveAttribute('id', `tabpanel-${id}`);
+    expect(within(tabBar).getByRole('tab', { name: label })).toHaveAttribute('aria-controls', panel.id);
     expect(within(tabBar).getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('keeps GSD out of navigation when its feature is disabled', async () => {
+    await renderSettledAt('tasks');
+    const tabBar = screen.getByRole('tablist', { name: 'Chief of Staff sections' });
+    expect(await within(tabBar).findByRole('tab', { name: 'GSD' })).toBeInTheDocument();
+    act(() => publishInstanceFeatures([{ id: 'gsd', enabled: false }]));
+    expect(within(tabBar).queryByRole('tab', { name: 'GSD' })).toBeNull();
+    expect(within(tabBar).getByRole('tab', { name: 'System Tasks' })).toBeInTheDocument();
+    act(() => publishInstanceFeatures([]));
   });
 
   it('navigates to the tab route when an icon is clicked', async () => {
