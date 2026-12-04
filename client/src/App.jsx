@@ -546,7 +546,7 @@ export default function App() {
           <Route path="ai/new" element={<RedirectWithSearch to="/ai/presets/new" />} />
           <Route path="ai/harnesses/:harnessId/connections" element={<HarnessConnectionsRedirect />} />
           <Route path="ai/harnesses/:harnessId/connections/:connectionId" element={<HarnessConnectionsRedirect />} />
-          <Route path="cos" element={<RedirectWithSearch to="/cos/tasks" />} />
+          <Route path="cos" element={<RedirectWithSearch to="/cos/dashboard" />} />
           <Route path="calendar" element={<RedirectWithSearch to="/calendar/agenda" />} />
           <Route path="brain" element={<RedirectWithSearch to="/brain/inbox" />} />
           <Route path="digital-twin" element={<RedirectWithSearch to="/digital-twin/overview" />} />

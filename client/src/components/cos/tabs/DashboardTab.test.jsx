@@ -1,0 +1,230 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter } from '../../../lib/router/index.js';
+
+const api = vi.hoisted(() => ({
+  getCosLearningDurations: vi.fn(),
+  getPersistentMind: vi.fn(),
+  approveCosTask: vi.fn(),
+  updateCosTask: vi.fn(),
+  triggerCosOnDemandTask: vi.fn(),
+  killCosAgent: vi.fn(),
+  pauseCosAgent: vi.fn(),
+}));
+const voice = vi.hoisted(() => ({ enabled: true, hostRef: vi.fn(), useVoiceConsole: vi.fn() }));
+const processes = vi.hoisted(() => ({ data: [] }));
+const socketStub = vi.hoisted(() => {
+  const listeners = new Map();
+  return {
+    connected: true,
+    on: vi.fn((event, listener) => {
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event).add(listener);
+    }),
+    off: vi.fn((event, listener) => listeners.get(event)?.delete(listener)),
+    emit: vi.fn(),
+    receive: (event, payload) => listeners.get(event)?.forEach(listener => listener(payload)),
+  };
+});
+
+vi.mock('../../../services/apiAgents.js', () => api);
+vi.mock('../../../services/socket', () => ({ default: socketStub }));
+vi.mock('../../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('../../voice/VoiceWidgetGate', () => ({
+  useVoiceEnabled: () => voice.enabled,
+  useVoiceConsole: voice.useVoiceConsole,
+}));
+vi.mock('../../../hooks/useProcessSnapshot', () => ({
+  useProcessSnapshot: () => ({ data: processes.data, loading: false, error: null }),
+}));
+// The cards have their own suites; here they only report which records the
+// dashboard handed them.
+vi.mock('./AgentCard', () => ({
+  default: ({ agent }) => <div data-testid="agent-card">{agent.id}</div>,
+}));
+vi.mock('./TaskItem', () => ({
+  default: ({ task, isSystem }) => <div data-testid={isSystem ? 'system-task' : 'user-task'}>{task.description}</div>,
+}));
+
+import DashboardTab from './DashboardTab';
+
+const task = (id, description, extra = {}) => ({ id, description, status: 'pending', ...extra });
+
+function makeCos(overrides = {}) {
+  return {
+    status: { running: true, config: { maxConcurrentAgents: 4 } },
+    insights: [],
+    tasks: { user: { grouped: { pending: [] } }, cos: { grouped: { pending: [] } } },
+    tasksError: null,
+    agents: [],
+    agentsLoaded: true,
+    agentsError: null,
+    liveOutputs: {},
+    providers: [],
+    providersLoaded: true,
+    apps: [],
+    appsStatus: 'ready',
+    readApps: vi.fn(),
+    fetchData: vi.fn(),
+    fetchQueue: vi.fn(),
+    handleTaskUnblocked: vi.fn(),
+    handleTaskDeleted: vi.fn(),
+    ...overrides,
+  };
+}
+
+async function renderDashboard(cos) {
+  render(<MemoryRouter><DashboardTab cos={cos} /></MemoryRouter>);
+  await act(async () => {});
+}
+
+const panel = (name) => screen.getByRole('region', { name: new RegExp(`^${name}`) });
+
+describe('Chief of Staff dashboard', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    voice.enabled = true;
+    voice.useVoiceConsole.mockReturnValue(voice.hostRef);
+    processes.data = [];
+    api.getCosLearningDurations.mockResolvedValue({});
+    api.getPersistentMind.mockResolvedValue({ events: [], state: { status: 'idle', enabled: true }, identity: { name: null } });
+    api.approveCosTask.mockResolvedValue({ success: true });
+    api.updateCosTask.mockResolvedValue({ success: true });
+  });
+
+  it('lists every decision but the queue echo and acts on approvals and blocked tasks in place', async () => {
+    const cos = makeCos({
+      insights: [
+        { type: 'approval', priority: 'high', icon: 'AlertCircle', title: '2 tasks awaiting approval', action: { label: 'Approve' },
+          tasks: [{ id: 'task-a', description: 'Deploy the API' }, { id: 'task-b', description: 'Rotate logs' }] },
+        { type: 'blocked', priority: 'high', icon: 'XCircle', title: '1 blocked task', action: { label: 'Unblock', route: '/cos/tasks' },
+          tasks: [{ id: 'sys-1', description: 'Prune memories', blocker: 'disk full', taskType: 'internal' }] },
+        { type: 'agent-feedback', priority: 'medium', icon: 'MessageSquare', title: '3 completed runs need feedback',
+          description: 'Rate them', action: { label: 'Review runs', route: '/cos/agents?feedback=needs-feedback' } },
+        { type: 'tasks', priority: 'info', icon: 'ListTodo', title: '4 pending tasks', action: { label: 'View Tasks', route: '/cos/tasks' } },
+      ],
+    });
+    await renderDashboard(cos);
+    const decisions = within(panel('Decisions'));
+
+    expect(decisions.getByText('2 tasks awaiting approval')).toBeInTheDocument();
+    expect(decisions.getByText('3 completed runs need feedback')).toBeInTheDocument();
+    expect(decisions.queryByText('4 pending tasks')).not.toBeInTheDocument();
+    expect(decisions.getAllByRole('button', { name: /Approve/ })).toHaveLength(2);
+
+    await act(async () => fireEvent.click(decisions.getAllByRole('button', { name: /Approve/ })[1]));
+    expect(api.approveCosTask).toHaveBeenCalledWith('task-b', { silent: true });
+    expect(cos.fetchData).toHaveBeenCalled();
+
+    await act(async () => fireEvent.click(decisions.getByRole('button', { name: /Unblock/ })));
+    expect(api.updateCosTask).toHaveBeenCalledWith('sys-1', { status: 'pending', type: 'internal' }, { silent: true });
+    expect(cos.handleTaskUnblocked).toHaveBeenCalledWith('sys-1');
+  });
+
+  it('says nothing is waiting once the insights read answers empty, and not before', async () => {
+    await renderDashboard(makeCos({ insights: null }));
+    expect(within(panel('Decisions')).getByText('Checking what needs you…')).toBeInTheDocument();
+  });
+
+  it('queues what is pending, leaves a task mid-spawn to the running agents, and caps each queue', async () => {
+    const userPending = Array.from({ length: 8 }, (_, i) => task(`u${i}`, `User task ${i}`));
+    const cos = makeCos({
+      agents: [
+        // Started moments ago, so its task is still inside the spawn window.
+        { id: 'agent-1', status: 'running', taskId: 'u0', startedAt: new Date().toISOString() },
+        { id: 'agent-2', status: 'completed', taskId: 'old' },
+      ],
+      tasks: {
+        user: { grouped: { pending: userPending } },
+        cos: { grouped: { pending: [task('sys-9', 'Audit log rotation')] } },
+      },
+    });
+    await renderDashboard(cos);
+
+    const queue = within(panel('Task queue'));
+    const shown = queue.getAllByTestId('user-task').map(el => el.textContent);
+    expect(shown).not.toContain('User task 0');
+    expect(shown).toEqual(['User task 1', 'User task 2', 'User task 3', 'User task 4', 'User task 5', 'User task 6']);
+    expect(queue.getByRole('link', { name: '+1 more in Tasks' })).toHaveAttribute('href', '/cos/tasks');
+    expect(queue.getByTestId('system-task')).toHaveTextContent('Audit log rotation');
+
+    const agents = within(panel('Running agents'));
+    expect(agents.getAllByTestId('agent-card').map(el => el.textContent)).toEqual(['agent-1']);
+  });
+
+  it('hosts the docked call console only after Start call and releases it on Hang up', async () => {
+    await renderDashboard(makeCos());
+    const call = within(panel('Call'));
+    expect(voice.useVoiceConsole).not.toHaveBeenCalled();
+
+    fireEvent.click(call.getByRole('button', { name: 'Start call' }));
+    expect(voice.useVoiceConsole).toHaveBeenCalledWith('dock');
+    expect(voice.hostRef).toHaveBeenCalledWith(expect.any(HTMLElement));
+
+    fireEvent.click(call.getByRole('button', { name: 'Hang up' }));
+    expect(voice.hostRef.mock.lastCall[0]).toBeNull();
+    expect(call.getByRole('button', { name: 'Start call' })).toBeInTheDocument();
+  });
+
+  it('points to voice setup instead of a call when voice is off', async () => {
+    voice.enabled = false;
+    await renderDashboard(makeCos());
+    const call = within(panel('Call'));
+    expect(call.queryByRole('button', { name: 'Start call' })).not.toBeInTheDocument();
+    expect(call.getByRole('link', { name: 'Set up voice' })).toHaveAttribute('href', '/voice/call');
+  });
+
+  it('lists troubled apps first from the live PM2 snapshot and counts stopped ones', async () => {
+    processes.data = [
+      { name: 'web', status: 'online', cpu: 4, memory: 1024 * 1024 * 50, uptime: 3_600_000, restarts: 0 },
+      { name: 'worker', status: 'errored', cpu: 0, memory: 0, uptime: null, restarts: 7 },
+      { name: 'api', status: 'online', cpu: 12, memory: 1024 * 1024 * 200, uptime: 7_200_000, restarts: 0 },
+    ];
+    const cos = makeCos({
+      apps: [
+        { id: 'app-a', name: 'Alpha', overallStatus: 'online', pm2ProcessNames: ['web'] },
+        { id: 'app-b', name: 'Bravo', overallStatus: 'online', pm2ProcessNames: ['api', 'worker'] },
+        { id: 'app-c', name: 'Charlie', overallStatus: 'stopped', pm2ProcessNames: ['idle'], pm2Status: { idle: { name: 'idle', status: 'stopped' } } },
+        { id: 'app-d', name: 'Delta', overallStatus: 'n/a' },
+        { id: 'app-e', name: 'Echo', overallStatus: 'online', archived: true, pm2ProcessNames: ['web'] },
+      ],
+    });
+    await renderDashboard(cos);
+    const apps = within(panel('Managed apps'));
+
+    const names = apps.getAllByRole('row').map(row => row.textContent).filter(text => /Alpha|Bravo/.test(text));
+    expect(names[0]).toMatch(/Bravo.*Errored/);
+    expect(names[1]).toMatch(/Alpha.*Online.*4%.*50 MB/);
+    expect(apps.queryByText('Charlie')).not.toBeInTheDocument();
+    expect(apps.queryByText('Delta')).not.toBeInTheDocument();
+    expect(apps.queryByText('Echo')).not.toBeInTheDocument();
+    expect(apps.getByRole('link', { name: '1 stopped app' })).toHaveAttribute('href', '/apps');
+  });
+
+  it('shows what the mind thought, newest first, and takes pushed thoughts without bookkeeping', async () => {
+    api.getPersistentMind.mockResolvedValue({
+      identity: { name: 'Placeholder' },
+      state: { status: 'idle', enabled: true },
+      events: [
+        { eventId: 'e1', sequence: 1, kind: 'mind.thought', at: '2026-12-03T10:00:00Z', data: { displayText: 'Queue looks healthy' } },
+        { eventId: 'e2', sequence: 2, kind: 'mind.model.request', at: '2026-12-03T10:01:00Z', data: { displayText: 'calling model' } },
+        { eventId: 'e3', sequence: 3, kind: 'mind.reply', at: '2026-12-03T10:02:00Z', data: { displayText: 'All clear for today' } },
+      ],
+    });
+    await renderDashboard(makeCos());
+    const mind = within(panel('Mind · Placeholder'));
+
+    expect(mind.getAllByRole('listitem').map(li => li.textContent)).toEqual([
+      expect.stringContaining('All clear for today'),
+      expect.stringContaining('Queue looks healthy'),
+    ]);
+    expect(mind.queryByText('calling model')).not.toBeInTheDocument();
+
+    act(() => {
+      socketStub.receive('cos:mind:event', { eventId: 'e4', sequence: 4, kind: 'mind.memory.created', at: '2026-12-03T10:03:00Z', data: { displayText: 'Saved: prefers short answers' } });
+      socketStub.receive('cos:mind:event', { eventId: 'e5', sequence: 5, kind: 'mind.wake', at: '2026-12-03T10:04:00Z', data: { displayText: 'woke' } });
+    });
+    expect(mind.getAllByRole('listitem')[0]).toHaveTextContent('Saved: prefers short answers');
+    expect(mind.queryByText('woke')).not.toBeInTheDocument();
+  });
+});

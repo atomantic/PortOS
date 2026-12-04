@@ -73,9 +73,9 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
   const selectedTaskRef = useRef(selectedTask);
   selectedTaskRef.current = selectedTask;
 
-  const needsTasks = activeTab === 'tasks';
+  const needsTasks = activeTab === 'tasks' || activeTab === 'dashboard';
   const needsAgents = needsTasks || activeTab === 'agents';
-  const needsProviders = ['tasks', 'agents', 'schedule', 'workflow'].includes(activeTab);
+  const needsProviders = ['dashboard', 'tasks', 'agents', 'schedule', 'workflow'].includes(activeTab);
   const needsApps = needsProviders || activeTab === 'memory';
   // Handlers and reads consult the live flags through this ref, so a tab switch
   // changes none of their identities (the socket listeners register once per

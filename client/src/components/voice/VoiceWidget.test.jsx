@@ -780,6 +780,26 @@ describe('Voice Call console', () => {
     expect(voiceClientMock.disposeCaptureOwner).toHaveBeenCalledTimes(3);
     expect(screen.queryByRole('region', { name: 'PortOS call console' })).not.toBeInTheDocument();
   });
+
+  it('docks the console for a dock host and moves it to the station layout when that host takes over', async () => {
+    localStorage.setItem(HIDDEN_KEY, '1');
+    function DockHost() {
+      const ref = useVoiceConsole('dock');
+      return <section aria-label="Dashboard call" ref={ref} />;
+    }
+    const { rerender } = render(<VoiceWidgetGate><DockHost /></VoiceWidgetGate>);
+    const docked = await screen.findByRole('region', { name: 'PortOS call console' });
+    await settle();
+    expect(screen.getByRole('region', { name: 'Dashboard call' })).toContainElement(docked);
+    expect(within(docked).queryByRole('group', { name: 'Station settings' })).not.toBeInTheDocument();
+    expect(within(docked).getByRole('log', { name: 'Transmission log' })).toBeInTheDocument();
+
+    rerender(<VoiceWidgetGate><ConsoleHost /></VoiceWidgetGate>);
+    await settle();
+    const station = screen.getByRole('region', { name: 'PortOS call console' });
+    expect(within(station).getByRole('group', { name: 'Station settings' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Dashboard call' })).not.toBeInTheDocument();
+  });
 });
 
 describe('Voice Call images', () => {

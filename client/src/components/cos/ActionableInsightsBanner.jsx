@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
-import toast from '../ui/Toast';
 import {
   AlertCircle,
   AlertTriangle,
@@ -17,7 +16,7 @@ import {
   GitBranch,
   Play
 } from '../icons';
-import { approveCosTask, triggerCosOnDemandTask, updateCosTask } from '../../services/apiAgents.js';
+import useInsightActions from './useInsightActions';
 import ProvenanceChip from '../ui/ProvenanceChip';
 import { timeAgo } from '../../utils/formatters';
 
@@ -57,7 +56,7 @@ const INFERRED_PROVENANCE = {
 export const insightProvenance = (type) =>
   INFERRED_INSIGHT_TYPES.has(type) ? INFERRED_PROVENANCE : DATA_BACKED_PROVENANCE;
 
-const ICON_MAP = {
+export const INSIGHT_ICONS = {
   AlertCircle,
   AlertTriangle,
   XCircle,
@@ -67,7 +66,7 @@ const ICON_MAP = {
   MessageSquare
 };
 
-const PRIORITY_STYLES = {
+export const INSIGHT_PRIORITY_STYLES = {
   critical: {
     bg: 'bg-gradient-to-r from-port-error/20 to-port-error/5',
     border: 'border-port-error/50',
@@ -110,21 +109,8 @@ const PRIORITY_STYLES = {
 export default function ActionableInsightsBanner({ insights, onTaskUnblocked, onRefresh }) {
   const [dismissed, setDismissed] = useState([]);
   const [expanded, setExpanded] = useState({});
-  const [approvingTaskId, setApprovingTaskId] = useState(null);
-  // Per-app, not one id: several apps can be queued from the same card, and a
-  // single in-flight id would clear the first app's finish over a second app's
-  // still-pending request and re-enable its button mid-flight.
-  const [reconcileState, setReconcileState] = useState({});
   const navigate = useNavigate();
-
-  // The insight only clears once branch-reconcile has actually RUN, so the card
-  // outlives the request — the button has to say it already went out, or the
-  // operator queues the same app again on every glance.
-  const reconcileButton = (app) => (
-    reconcileState[app.appId] === 'queuing' ? { label: 'Queuing…', disabled: true }
-      : reconcileState[app.appId] === 'queued' ? { label: 'Queued', disabled: true }
-        : { label: 'Run Now', disabled: false }
-  );
+  const { approvingTaskId, reconcileButton, approveTask: handleApproveTask, runReconcile: handleRunReconcile, unblockTask: handleUnblockTask } = useInsightActions({ onTaskUnblocked, onRefresh });
 
   const handleDismiss = (type) => {
     setDismissed(prev => [...prev, type]);
@@ -156,48 +142,6 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
     }
   };
 
-  const handleApproveTask = async (task) => {
-    setApprovingTaskId(task.id);
-    const result = await approveCosTask(task.id, { silent: true }).catch(err => {
-      toast.error(err.message);
-      return null;
-    });
-    setApprovingTaskId(null);
-    if (!result) return;
-    toast.success('Task approved');
-    onRefresh?.();
-  };
-
-  const handleRunReconcile = async (app) => {
-    setReconcileState(prev => ({ ...prev, [app.appId]: 'queuing' }));
-    const result = await triggerCosOnDemandTask('branch-reconcile', app.appId, { silent: true }).catch(err => {
-      toast.error(err.message);
-      return null;
-    });
-    if (!result?.success) {
-      // Back to Run Now — a rejected request left nothing queued to wait on.
-      setReconcileState(prev => ({ ...prev, [app.appId]: undefined }));
-      return;
-    }
-    setReconcileState(prev => ({ ...prev, [app.appId]: 'queued' }));
-    toast.success(`Queued branch-reconcile for ${app.appName}`);
-  };
-
-  const handleUnblockTask = async (taskId, taskType) => {
-    const result = await updateCosTask(taskId, { status: 'pending', type: taskType }, { silent: true }).catch(err => {
-      toast.error(err.message);
-      return null;
-    });
-    if (!result) return;
-    toast.success('Task unblocked and moved to pending');
-    // Update the parent-owned queue and insight snapshot before starting the
-    // slower full refresh. That keeps both the banner and task list honest while
-    // the refresh is in flight; the parent also guards the refresh from writing
-    // an older pre-unblock snapshot over this state.
-    onTaskUnblocked?.(taskId);
-    onRefresh?.();
-  };
-
   if (!insights) {
     return null;
   }
@@ -211,8 +155,8 @@ export default function ActionableInsightsBanner({ insights, onTaskUnblocked, on
   const primaryInsight = visibleInsights[0];
   const remainingCount = visibleInsights.length - 1;
 
-  const styles = PRIORITY_STYLES[primaryInsight.priority] || PRIORITY_STYLES.info;
-  const Icon = ICON_MAP[primaryInsight.icon] || AlertCircle;
+  const styles = INSIGHT_PRIORITY_STYLES[primaryInsight.priority] || INSIGHT_PRIORITY_STYLES.info;
+  const Icon = INSIGHT_ICONS[primaryInsight.icon] || AlertCircle;
   const isExpanded = expanded[primaryInsight.type];
   const hasBlockedTasks = primaryInsight.type === 'blocked' && primaryInsight.tasks?.length > 0;
   const approvalTask = primaryInsight.type === 'approval' ? primaryInsight.tasks?.[0] : null;

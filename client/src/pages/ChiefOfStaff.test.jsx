@@ -177,7 +177,7 @@ describe('ChiefOfStaff mobile tab navigation', () => {
     await renderSettledAt(`${parent}/${viewId}`);
 
     const tabBar = screen.getByRole('tablist', { name: 'Chief of Staff sections' });
-    expect(within(tabBar).getAllByRole('tab')).toHaveLength(8);
+    expect(within(tabBar).getAllByRole('tab')).toHaveLength(9);
     expect(within(tabBar).getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true');
     const panel = screen.getByRole('tabpanel', { name: label });
     const link = within(panel).getByRole('link', { name: view });

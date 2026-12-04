@@ -152,6 +152,7 @@ export const NAV_PRESENTATION = {
   '/calendar/sync': { icon: RefreshCw },
   '/calendar/week': { icon: CalendarDays },
   '/cos/agents': { icon: Cpu },
+  '/cos/dashboard': { icon: Gauge },
   '/cos/briefing': { icon: Newspaper },
   '/cos/config': { icon: Settings },
   '/cos/briefing/digest': { icon: Calendar },

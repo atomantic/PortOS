@@ -1,0 +1,143 @@
+import { useNavigate } from '../../../lib/router/index.js';
+import { AlertCircle, Check, ChevronRight, GitBranch, Play, Scale, Unlock } from '../../icons';
+import ProvenanceChip from '../../ui/ProvenanceChip';
+import { INSIGHT_ICONS, INSIGHT_PRIORITY_STYLES, insightProvenance, formatBranchSummary } from '../ActionableInsightsBanner';
+import useInsightActions from '../useInsightActions';
+import DashboardPanel, { PanelEmpty } from './DashboardPanel';
+
+// The queue panel already lists pending work; repeating it as a "decision"
+// would make an ordinary backlog look like something waiting on the operator.
+const QUEUE_ECHO_TYPES = new Set(['tasks']);
+const ROW_BUTTON = 'inline-flex min-h-8 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:px-3';
+
+function RecordRow({ children }) {
+  return <li className="flex min-w-0 items-center gap-2 rounded-md bg-port-bg/60 px-2 py-1.5">{children}</li>;
+}
+
+/**
+ * Everything CoS needs from the operator, every insight at once — the Tasks
+ * tab's banner shows only the top one. Approvals, unblocks and per-app
+ * reconciles act in place; other insights open the surface that resolves them.
+ */
+export default function DecisionsPanel({ insights, onTaskUnblocked, onRefresh }) {
+  const navigate = useNavigate();
+  const { approvingTaskId, reconcileButton, approveTask, runReconcile, unblockTask } = useInsightActions({ onTaskUnblocked, onRefresh });
+  const decisions = Array.isArray(insights) ? insights.filter(insight => !QUEUE_ECHO_TYPES.has(insight.type)) : null;
+  const urgent = decisions?.some(insight => insight.priority === 'critical' || insight.priority === 'high');
+
+  return (
+    <DashboardPanel
+      id="decisions"
+      code="D4"
+      title="Decisions"
+      icon={Scale}
+      meta={decisions ? `${decisions.length} open` : undefined}
+      state={urgent ? 'warn' : 'idle'}
+      tone={urgent ? 'warning' : 'accent'}
+      bodyClassName="p-2"
+    >
+      {decisions === null && <PanelEmpty>Checking what needs you…</PanelEmpty>}
+      {decisions?.length === 0 && <PanelEmpty>Nothing is waiting on you.</PanelEmpty>}
+      {decisions?.length > 0 && (
+        <ul className="flex flex-col gap-2">
+          {decisions.map(insight => {
+            const styles = INSIGHT_PRIORITY_STYLES[insight.priority] || INSIGHT_PRIORITY_STYLES.info;
+            const Icon = INSIGHT_ICONS[insight.icon] || AlertCircle;
+            const approvalTasks = insight.type === 'approval' ? insight.tasks || [] : [];
+            const blockedTasks = insight.type === 'blocked' ? insight.tasks || [] : [];
+            const leftoverApps = insight.type === 'leftover-branches' ? insight.apps || [] : [];
+            const inPlace = approvalTasks.length + blockedTasks.length + leftoverApps.length > 0;
+            return (
+              <li key={insight.type} className={`rounded-md border p-2.5 ${styles.bg} ${styles.border}`}>
+                <div className="flex items-start gap-2">
+                  <Icon size={16} aria-hidden="true" className={`mt-0.5 shrink-0 ${styles.iconColor}`} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="text-sm font-medium text-port-text">{insight.title}</span>
+                      {insight.priority === 'critical' && (
+                        <span className="rounded bg-port-error/30 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-port-error">Urgent</span>
+                      )}
+                      {insight.type === 'health-unavailable'
+                        ? <span className="text-xs text-port-warning">Observation failed</span>
+                        : <ProvenanceChip {...insightProvenance(insight.type)} />}
+                    </div>
+                    {insight.description && !inPlace && (
+                      <p className="mt-0.5 text-xs text-port-text-muted">{insight.description}</p>
+                    )}
+                  </div>
+                  {!inPlace && insight.action?.route && (
+                    <button
+                      type="button"
+                      onClick={() => navigate(insight.action.route)}
+                      className={`${ROW_BUTTON} border-port-border text-port-text hover:border-port-accent hover:text-port-accent`}
+                    >
+                      {insight.action.label}
+                      <ChevronRight size={12} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+
+                {inPlace && (
+                  <ul className="mt-2 flex flex-col gap-1.5">
+                    {approvalTasks.map(task => (
+                      <RecordRow key={task.id}>
+                        <span className="min-w-0 flex-1 line-clamp-2 break-words text-xs text-port-text" title={task.description}>{task.description}</span>
+                        <button
+                          type="button"
+                          onClick={() => approveTask(task)}
+                          disabled={approvingTaskId === task.id}
+                          className={`${ROW_BUTTON} border-port-success/40 bg-port-success/15 text-port-success hover:bg-port-success/25`}
+                        >
+                          <Check size={12} aria-hidden="true" />
+                          {approvingTaskId === task.id ? 'Approving…' : 'Approve'}
+                        </button>
+                      </RecordRow>
+                    ))}
+                    {blockedTasks.map(task => (
+                      <RecordRow key={task.id}>
+                        <span className="min-w-0 flex-1 line-clamp-2 break-words text-xs text-port-text" title={task.blocker || task.description}>
+                          {task.description}
+                          {task.blocker && <span className="text-port-text-muted"> — {task.blocker}</span>}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => unblockTask(task.id, task.taskType)}
+                          className={`${ROW_BUTTON} border-port-success/40 bg-port-success/15 text-port-success hover:bg-port-success/25`}
+                          title="Unblock and move to pending"
+                        >
+                          <Unlock size={12} aria-hidden="true" />
+                          Unblock
+                        </button>
+                      </RecordRow>
+                    ))}
+                    {leftoverApps.map(app => {
+                      const button = reconcileButton(app);
+                      return (
+                        <RecordRow key={app.appId}>
+                          <GitBranch size={12} aria-hidden="true" className="shrink-0 text-port-text-muted" />
+                          <span className="min-w-0 flex-1 line-clamp-2 break-words text-xs text-port-text" title={app.branches?.join(', ')}>
+                            {app.appName} <span className="text-port-text-muted">· {formatBranchSummary(app)}</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => runReconcile(app)}
+                            disabled={button.disabled}
+                            className={`${ROW_BUTTON} border-port-accent/40 bg-port-accent/15 text-port-accent hover:bg-port-accent/25`}
+                            title={`Queue branch-reconcile for ${app.appName}`}
+                          >
+                            <Play size={12} aria-hidden="true" />
+                            {button.label}
+                          </button>
+                        </RecordRow>
+                      );
+                    })}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </DashboardPanel>
+  );
+}
