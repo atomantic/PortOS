@@ -73,13 +73,13 @@ export function createRuntimeInstallJob({ name, steps, onProgress = () => {}, er
         signal.throwIfAborted();
         return run({ signal, report, context });
       })
-      .then(() => signal.throwIfAborted())
-      .then(() => ({ state: 'succeeded', error: null }),
-        error => (signal.aborted ? { state: 'cancelled', error: null } : { state: 'failed', error }))
-      .then((outcome) => {
+      .then(() => ({ failed: false }), error => ({ failed: true, error }))
+      .then(({ failed, error }) => {
         running.delete(job);
         if (job.detached) return;
         active = null;
+        // Decided here, where the job stops being busy: a cancel accepted while busy always settles cancelled.
+        const outcome = signal.aborted ? { state: 'cancelled', error: null } : failed ? { state: 'failed', error } : { state: 'succeeded', error: null };
         publish(job, { ...outcome, percent: null });
       });
     active = job;

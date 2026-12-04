@@ -21,7 +21,7 @@ const CANCEL_POLL_MS = 1_000;
 const GROUP_EXIT_SLACK_MS = 1_000;
 const GROUP_EXIT_POLL_MS = 50;
 
-/** Resolve once no process remains in the group (`kill(-pid, 0)` reports ESRCH), or at the deadline. */
+/** Resolve true once no process remains in the group (`kill(-pid, 0)` reports ESRCH), or false at the deadline. */
 function waitForGroupExit(pid, deadlineMs) {
   const until = Date.now() + deadlineMs;
   return new Promise((resolve) => {
@@ -29,9 +29,9 @@ function waitForGroupExit(pid, deadlineMs) {
       try {
         process.kill(-pid, 0);
       } catch (err) {
-        if (err.code === 'ESRCH') return resolve();
+        if (err.code === 'ESRCH') return resolve(true);
       }
-      if (Date.now() >= until) return resolve();
+      if (Date.now() >= until) return resolve(false);
       setTimeout(poll, GROUP_EXIT_POLL_MS);
     };
     poll();
@@ -108,12 +108,14 @@ export function runStreamingCommand(cmd, args, onLine, { timeoutMs = 0, cwd, env
       : null;
     // Keep the caller's operation reserved until the cancelled process closes.
     let escalating = false;
+    let cancelEscalation = null;
     const abort = () => {
       if (abortGraceMs <= 0) return killProcessTree(child, 'SIGKILL', { processGroup });
       if (escalating) return;
       escalating = true;
-      // Not cancelled on close: a group can outlive its leader, and the escalation addresses only the group.
-      terminateWithEscalation(child, { graceMs: abortGraceMs, label: basename(String(cmd)), processGroup });
+      // Not cancelled on close: a group can outlive its leader. It is cancelled once the group is gone, so the
+      // SIGKILL can never reach a reused group id.
+      cancelEscalation = terminateWithEscalation(child, { graceMs: abortGraceMs, label: basename(String(cmd)), processGroup });
     };
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) abort();
@@ -134,7 +136,10 @@ export function runStreamingCommand(cmd, args, onLine, { timeoutMs = 0, cwd, env
         // A graceful stop keeps the caller reserved until the whole group is gone: a descendant that closed its
         // stdio can outlive the leader through the SIGTERM grace, until the escalation's SIGKILL.
         if (!escalating || !processGroup || !child.pid || process.platform === 'win32') return finish({ success: false, error: 'cancelled' });
-        return waitForGroupExit(child.pid, abortGraceMs + GROUP_EXIT_SLACK_MS).then(() => finish({ success: false, error: 'cancelled' }));
+        return waitForGroupExit(child.pid, abortGraceMs + GROUP_EXIT_SLACK_MS).then((gone) => {
+          if (gone) cancelEscalation?.();
+          finish({ success: false, error: 'cancelled' });
+        });
       }
       if (timedOut) return finish({ success: false, timedOut: true, error: `timed out after ${Math.round(timeoutMs / 1000)}s` });
       if (code === 0) return finish({ success: true });

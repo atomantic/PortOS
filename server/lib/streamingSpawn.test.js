@@ -72,15 +72,17 @@ describe('runStreamingCommand', () => {
   it.skipIf(process.platform === 'win32')('with abortGraceMs, stays cancelling until a descendant that closed its stdio is gone', async () => {
     const controller = new AbortController();
     let descendant;
+    // The descendant ignores SIGTERM, says so, then closes its output: only the escalation's SIGKILL can stop it.
+    const inner = 'process.on("SIGTERM", () => {}); process.stdout.write("ready\\n", () => require("node:fs").closeSync(1)); setInterval(() => {}, 1000)';
     const script = [
       'const { spawn } = require("node:child_process");',
-      'const child = spawn(process.execPath, ["-e", "process.on(\'SIGTERM\', () => {}); setInterval(() => {}, 1000)"], { stdio: "ignore" });',
-      'console.log(child.pid);',
+      `const child = spawn(process.execPath, ["-e", ${JSON.stringify(inner)}], { stdio: ["ignore", "pipe", "ignore"] });`,
+      'child.stdout.once("data", () => console.log(child.pid));',
       'process.on("SIGTERM", () => process.exit(0));',
       'setInterval(() => {}, 1000);',
     ].join(' ');
     const result = await runStreamingCommand(NODE, ['-e', script],
-      (line) => { descendant = Number(line); setTimeout(() => controller.abort(), 200); },
+      (line) => { descendant = Number(line); controller.abort(); },
       { signal: controller.signal, timeoutMs: 20_000, processGroup: true, abortGraceMs: 500 });
     expect(result).toEqual({ success: false, error: 'cancelled' });
     expect(descendant).toBeGreaterThan(0);

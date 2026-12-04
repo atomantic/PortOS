@@ -111,6 +111,19 @@ describe('createRuntimeInstallJob', () => {
     expect(steps).not.toHaveBeenCalled();
   });
 
+  it('settles cancelled whenever a cancel lands while the job is still busy, at any point after its steps return', async () => {
+    for (let depth = 0; depth < 8; depth += 1) {
+      const job = createRuntimeInstallJob({ name: 'Example', steps: async () => {} });
+      job.start();
+      let hop = Promise.resolve();
+      for (let i = 0; i < depth; i += 1) hop = hop.then(() => {});
+      await hop;
+      const busyAtCancel = job.status().busy;
+      await job.cancel();
+      expect(job.status().state).toBe(busyAtCancel ? 'cancelled' : 'succeeded');
+    }
+  });
+
   it('logs a later run’s hook failure even after an earlier run’s hook rejected late', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const late = Promise.withResolvers();

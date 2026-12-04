@@ -85,8 +85,8 @@ function start(bundle) {
 }
 
 export async function manageAvatar(action) {
-  if (!supported) throw avatarError('AvatarForcing requires Apple Silicon and macOS 26 or later.', 400);
   if (action === 'install' || action === 'update') installJob.assertCanStart();
+  if (!supported) throw avatarError('AvatarForcing requires Apple Silicon and macOS 26 or later.', 400);
   if (busy) throw avatarError('Another avatar action is in progress.');
   if (action === 'cancel') {
     if (!installing()) throw avatarError('No avatar installation is in progress.');

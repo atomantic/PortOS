@@ -142,8 +142,8 @@ async function installAuk({ signal, report }) {
 }
 
 export function startAukSetup(notify = () => {}, { perform = installAuk } = {}) {
-  if (!supported()) throw new ServerError('AuK local setup requires Apple Silicon macOS.', { status: 409 });
   setupJob.assertCanStart();
+  if (!supported()) throw new ServerError('AuK local setup requires Apple Silicon macOS.', { status: 409 });
   if (setupRunning() || pending) throw new ServerError('AuK is busy.', { status: 409 });
   if (worker) unloadAuk();
   notifySetup = notify;
