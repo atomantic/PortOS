@@ -340,8 +340,9 @@ async function beginExcerptRender({ projectId, reservedId, stored, project, star
     const finishing = filmLookFinishNeeded(project);
 
     const work = async ({ job, signal, broadcast }) => {
-      // Settles the excerpt's record and its overlay scratch; the runner then frees the slot and
-      // sends the frame. Resolves whether the write landed — the success path gates its 'complete'
+      // Settles the excerpt's record; the runner then frees the slot, removes the overlay scratch
+      // (`cleanup` below: a caller that sees the excerpt complete may start the next one at once)
+      // and sends the frame. Resolves whether the write landed — the success path gates its 'complete'
       // frame on it, so a director is never told an excerpt is ready when the record never
       // recorded it (the project would stay 'rendering' while the client believes it's done).
       // Error/cancel paths settle before notifying clients to refresh; boot recovery clears a
@@ -353,9 +354,6 @@ async function beginExcerptRender({ projectId, reservedId, stored, project, star
             projectExcerptRenders.markUnsettled(projectId);
             return false;
           });
-        if (composition) await removeCompositionScratch(jobId).catch((err) => {
-          console.warn(`⚠️ Music-video excerpt render [${jobId.slice(4, 12)}] could not remove its overlay scratch: ${err.message}`);
-        });
         return persisted;
       };
       const settled = async (frame, patch) => settledExcerpt(frame, { projectId, excerptId, status: patch.status, persisted: await persist(patch) });
@@ -391,7 +389,28 @@ async function beginExcerptRender({ projectId, reservedId, stored, project, star
         const encodeTop = finishing ? progressBase + (1 - progressBase) / 2 : 1;
         const encodeProgress = (fraction) => progressBase + (encodeTop - progressBase) * fraction;
         const dropGraphFile = () => (encode.file ? unlink(encode.file).catch(() => {}) : null);
-        const proc = spawn(ffmpeg, encode.args, safeChildProcessOptions({ stdio: ['ignore', 'ignore', 'pipe'] }));
+        // A spawn that fails to start settles the record like one that errors after it.
+        const spawnFailed = async (err) => {
+          try {
+            await dropGraphFile();
+            job.process = null;
+            job.status = 'error';
+            const reason = `Failed to spawn ffmpeg: ${err.message}`;
+            job.lastError = reason;
+            console.error(`❌ Music-video excerpt render spawn error [${jobId.slice(4, 12)}]: ${reason}`);
+            // Persist before the frame: a client that reloads the instant it
+            // sees the terminal frame must not race ahead of the write and read
+            // back a stale `status: 'rendering'`.
+            resolve(await settled({ type: 'error', error: reason }, { status: 'error', error: reason, filename: null, jobId: null }));
+          } catch (stepErr) { projectExcerptRenders.markUnsettled(projectId); reject(stepErr); }
+        };
+        let proc;
+        try {
+          proc = spawn(ffmpeg, encode.args, safeChildProcessOptions({ stdio: ['ignore', 'ignore', 'pipe'] }));
+        } catch (err) {
+          void spawnFailed(err);
+          return;
+        }
         job.process = proc;
 
         let stderrBuf = '';
@@ -466,20 +485,7 @@ async function beginExcerptRender({ projectId, reservedId, stored, project, star
             job.lastError = `ffmpeg process error: ${err.message}`;
             console.log(`⚠️ Music-video excerpt render post-spawn error [${jobId.slice(4, 12)}]: ${err.message}`);
           },
-          onSpawnError: async (err) => {
-            try {
-              await dropGraphFile();
-              job.process = null;
-              job.status = 'error';
-              const reason = `Failed to spawn ffmpeg: ${err.message}`;
-              job.lastError = reason;
-              console.error(`❌ Music-video excerpt render spawn error [${jobId.slice(4, 12)}]: ${reason}`);
-              // Persist before the frame: a client that reloads the instant it
-              // sees the terminal frame must not race ahead of the write and read
-              // back a stale `status: 'rendering'`.
-              resolve(await settled({ type: 'error', error: reason }, { status: 'error', error: reason, filename: null, jobId: null }));
-            } catch (stepErr) { projectExcerptRenders.markUnsettled(projectId); reject(stepErr); }
-          },
+          onSpawnError: spawnFailed,
           onClose: async (code, exitSignal) => {
             try { resolve(await outcome(code, exitSignal)); } catch (stepErr) { projectExcerptRenders.markUnsettled(projectId); reject(stepErr); }
           },
@@ -519,7 +525,12 @@ async function beginExcerptRender({ projectId, reservedId, stored, project, star
       }
       return startEncode(encode, 0.5);
     };
-    runner.start(projectId, work, { jobId, reserved: true, fields: excerptFields({ excerptId, totalDuration }) });
+    runner.start(projectId, work, {
+      jobId, reserved: true, fields: excerptFields({ excerptId, totalDuration }),
+      cleanup: composition ? () => removeCompositionScratch(jobId).catch((err) => {
+        console.warn(`⚠️ Music-video excerpt render [${jobId.slice(4, 12)}] could not remove its overlay scratch: ${err.message}`);
+      }) : null,
+    });
     handedOff = true;
     return { jobId, excerptId };
   } finally {

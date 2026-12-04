@@ -33,7 +33,7 @@ describe('editable cut export job', () => {
     await expect(startOtioExport('p-busy', 'insp')).rejects.toMatchObject({ status: 409, code: 'OTIO_EXPORT_IN_PROGRESS' });
     await settle(() => release);
     release();
-    await settle(() => acquireOtioDownload('p-busy', jobId));
+    await settle(() => { try { acquireOtioDownload('p-busy', jobId).release(); return true; } catch { return false; } });
     const next = await startOtioExport('p-busy', 'insp');
     expect(next.jobId).not.toBe(jobId);
     cancelOtioExport('p-busy', next.jobId);
@@ -67,6 +67,8 @@ describe('editable cut export job', () => {
     attachOtioExport('p-cancel', jobId, res);
     await settle(() => state.signalSeen);
     expect(cancelOtioExport('p-cancel', jobId)).toEqual({ ok: true });
+    // A repeat before the job settles is answered as already cancelled.
+    expect(cancelOtioExport('p-cancel', jobId)).toBe(CANCEL_ALREADY_TERMINAL);
     await settle(() => frames.length);
     expect(frames).toEqual([{ type: 'canceled' }]);
     expect(res.end).toHaveBeenCalled();

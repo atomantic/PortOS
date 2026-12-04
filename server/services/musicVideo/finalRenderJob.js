@@ -232,7 +232,8 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
 
   // The job exists (and the slot names it) while the `rendering` mark is written; its work starts after.
   let startRender;
-  const rendering = new Promise((resolve) => { startRender = resolve; });
+  let failStart;
+  const rendering = new Promise((resolve, reject) => { startRender = resolve; failStart = reject; });
   runner.start(projectId, (context) => rendering.then(() => run(context)), {
     jobId, reserved: true,
     fields: (base) => ({ process: null, totalDuration: pipeline.totalDuration, overlayAbort: base.controller, audioRevision }),
@@ -263,10 +264,16 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
   // #9010: stamp this instance on the mark so a peer's boot recovery leaves
   // it alone, and record the output file so OUR boot recovery can delete the
   // partial a restart mid-encode leaves behind.
-  await updateProject(projectId, {
-    status: 'rendering', renderingOn, renderAudioRevision: job.audioRevision, renderPartialFilename: filename, renderError: null, ...pipeline.mark,
-  }).catch((err) => noteWriteFailure('rendering', err));
-  console.log(`🎬 Rendering${tag} music video [${short}]: project=${projectId.slice(0, 8)} ${pipeline.summary}`);
+  try {
+    await updateProject(projectId, {
+      status: 'rendering', renderingOn, renderAudioRevision: job.audioRevision, renderPartialFilename: filename, renderError: null, ...pipeline.mark,
+    }).catch((err) => noteWriteFailure('rendering', err));
+    console.log(`🎬 Rendering${tag} music video [${short}]: project=${projectId.slice(0, 8)} ${pipeline.summary}`);
+  } catch (err) {
+    // The job is registered, so it must settle: its work rejects and the lifecycle-failure path below runs.
+    failStart(err);
+    throw err;
+  }
 
   // A listener or a dead SSE client that throws must not strand the job's close or the permit.
   const announce = (what, send) => {

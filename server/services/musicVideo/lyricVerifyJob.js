@@ -45,7 +45,12 @@ export async function startLyricVerify(projectId) {
       });
       saved = outcome.project;
     }
-    if (misplaced.size) musicVideoEvents.emit('dev-artifact', { projectId, artifactId: null, project: saved });
+    if (misplaced.size) {
+      // The cues are saved: a listener that throws must not turn this check into a failure.
+      try { musicVideoEvents.emit('dev-artifact', { projectId, artifactId: null, project: saved }); } catch (err) {
+        console.error(`❌ Lyric check dev-artifact listener failed: ${err?.message || err}`);
+      }
+    }
     return { result, project: saved };
   });
 }

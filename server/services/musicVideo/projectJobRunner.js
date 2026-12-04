@@ -13,7 +13,9 @@
  *   1. its status is set and it is marked settled;
  *   2. the project's active slot is released (only if it still names this job,
  *      so a late settle never frees a newer job's slot);
- *   3. the module's `beforeFrame` hook runs (events that must follow the release);
+ *   3. the module's `cleanup` runs (scratch files: awaited after the release so a next start
+ *      is never refused for the duration of a delete) and then the terminal's `beforeFrame`
+ *      hook (events that must follow the release);
  *   4. the terminal frame is broadcast, replayed to late clients from `lastPayload`;
  *   5. the job is scheduled to close.
  */
@@ -97,15 +99,21 @@ export function createProjectJobRunner({
     if (active.get(projectId) === jobId && !jobs.has(jobId)) release(projectId);
   };
 
-  const settle = (job, projectId, { frame, beforeFrame, retain }) => {
+  const settle = async (job, projectId, { frame, beforeFrame, retain }, cleanup) => {
     job.status = STATUS_OF_FRAME[frame?.type] || job.status;
     job.settled = true;
     if (active.get(projectId) === job.id) release(projectId);
-    // A throwing listener or dead client must not strand the close.
-    try { beforeFrame?.(); } catch (err) { console.error(`❌ ${label} [${tag(job.id)}] settle hook failed: ${err?.message || err}`); }
+    // A failing cleanup, listener or dead client must not strand the frame or the close.
+    for (const [what, step] of [['cleanup', cleanup], ['settle hook', beforeFrame]]) {
+      try { await step?.(); } catch (err) { console.error(`❌ ${label} [${tag(job.id)}] ${what} failed: ${err?.message || err}`); }
+    }
     try { if (frame) broadcastSse(job, frame); } catch (err) { console.error(`❌ ${label} [${tag(job.id)}] terminal frame failed: ${err?.message || err}`); }
-    if (endClients) for (const client of job.clients) client.end();
     if (!retain) closeJobAfterDelay(jobs, job.id);
+    if (endClients) {
+      for (const client of job.clients) {
+        try { client.end(); } catch (err) { console.error(`❌ ${label} [${tag(job.id)}] closing a stream failed: ${err?.message || err}`); }
+      }
+    }
   };
 
   const failureFrame = (err) => ({
@@ -122,9 +130,9 @@ export function createProjectJobRunner({
    *
    * `jobId` names the job (default a UUID); `reserved` says the caller holds the
    * slot already; `fields` adds module fields to the job record (a function
-   * receives the base record).
+   * receives the base record); `cleanup` runs on every ending, after the slot is released.
    */
-  const start = (projectId, work, { jobId = randomUUID(), reserved = false, fields = null } = {}) => {
+  const start = (projectId, work, { jobId = randomUUID(), reserved = false, fields = null, cleanup = null } = {}) => {
     if (!reserved) {
       const running = busy(projectId);
       if (running) return running;
@@ -160,7 +168,7 @@ export function createProjectJobRunner({
         }
       }
       try {
-        settle(job, projectId, outcome);
+        await settle(job, projectId, outcome, cleanup);
       } catch (err) {
         // Never strand the job: an unhandled rejection here would crash the process.
         console.error(`❌ ${label} [${tag(jobId)}] settle failed: ${err?.message || err}`);

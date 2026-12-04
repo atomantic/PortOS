@@ -3,6 +3,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { assertOtioSourcesCurrent, inspectOtioPlan } from './otioPlan.js';
 import { writeOtioPackage } from './otioPackage.js';
@@ -100,7 +101,8 @@ export function attachOtioExport(projectId, id, res) {
 }
 
 export function cancelOtioExport(projectId, id) {
-  requireJob(projectId, id);
+  // A second cancel while cleanup runs gets the settled answer, as it always has.
+  if (requireJob(projectId, id).controller.signal.aborted) return CANCEL_ALREADY_TERMINAL;
   const canceled = runner.cancel(id);
   return canceled === true ? { ok: true } : canceled;
 }

@@ -117,10 +117,10 @@ export async function startVocalSeparation(projectId, { deps = {}, onProgress = 
   const running = getActiveVocalSeparationJobId(projectId);
   if (running) return { jobId: running, reused: true };
   const audioPath = await d.resolveMaster(project);
+  let outDir = null;
   // Source resolution yields; an alignment and a standalone click may race, and the runner reuses the winner.
   return runner.start(projectId, async ({ jobId, signal, job, broadcast }) => {
     console.log(`🎙️ Vocal separation ${shortId(jobId)} started for ${projectId}`);
-    let outDir = null;
     const progress = (frame) => {
       broadcast({ type: 'progress', ...frame });
       for (const observer of job.observers) {
@@ -128,57 +128,57 @@ export async function startVocalSeparation(projectId, { deps = {}, onProgress = 
       }
     };
     const checkCancel = () => { if (signal.aborted || isCancelled?.()) throw canceledRun(); };
-    try {
-      progress({ stage: 'preparing' });
-      const python = await ensureDemucsRuntime({
-        onProgress: progress, run: d.run, resolveBasePython: d.resolveBasePython, signal, isCancelled,
+    progress({ stage: 'preparing' });
+    const python = await ensureDemucsRuntime({
+      onProgress: progress, run: d.run, resolveBasePython: d.resolveBasePython, signal, isCancelled,
+    });
+    checkCancel();
+    outDir = await mkdtemp(join(tmpdir(), 'portos-demucs-'));
+    const separate = (device) => {
+      const toPercent = createDemucsProgress();
+      let lastPercent = -1;
+      progress({ stage: 'separating', detail: `Separating vocals on ${device}`, percent: 0 });
+      return d.run(python, demucsArgs({ audioPath, outDir, device }), (line) => {
+        const percent = toPercent(line);
+        if (percent == null || percent === lastPercent) return;
+        lastPercent = percent;
+        progress({ stage: 'separating', detail: `Separating vocals on ${device}`, percent });
+      }, {
+        timeoutMs: SEPARATE_TIMEOUT_MS,
+        splitRe: /[\r\n]+/,
+        env: { ...process.env, PYTORCH_ENABLE_MPS_FALLBACK: '1' },
+        signal,
+        isCancelled,
       });
+    };
+    const device = _pickDemucsDevice({ cudaAvailable: await d.cudaAvailable() });
+    checkCancel();
+    let result = await separate(device);
+    checkCancel();
+    if (!result.success && device !== 'cpu') {
+      console.warn(`⚠️ demucs on ${device} failed (${result.error}) — retrying on cpu`);
+      result = await separate('cpu');
       checkCancel();
-      outDir = await mkdtemp(join(tmpdir(), 'portos-demucs-'));
-      const separate = (device) => {
-        const toPercent = createDemucsProgress();
-        let lastPercent = -1;
-        progress({ stage: 'separating', detail: `Separating vocals on ${device}`, percent: 0 });
-        return d.run(python, demucsArgs({ audioPath, outDir, device }), (line) => {
-          const percent = toPercent(line);
-          if (percent == null || percent === lastPercent) return;
-          lastPercent = percent;
-          progress({ stage: 'separating', detail: `Separating vocals on ${device}`, percent });
-        }, {
-          timeoutMs: SEPARATE_TIMEOUT_MS,
-          splitRe: /[\r\n]+/,
-          env: { ...process.env, PYTORCH_ENABLE_MPS_FALLBACK: '1' },
-          signal,
-          isCancelled,
-        });
-      };
-      const device = _pickDemucsDevice({ cudaAvailable: await d.cudaAvailable() });
-      checkCancel();
-      let result = await separate(device);
-      checkCancel();
-      if (!result.success && device !== 'cpu') {
-        console.warn(`⚠️ demucs on ${device} failed (${result.error}) — retrying on cpu`);
-        result = await separate('cpu');
-        checkCancel();
-      }
-      if (!result.success) {
-        throw new ServerError(`demucs could not separate the vocals: ${result.error}`, { status: 502, code: 'DEMUCS_FAILED' });
-      }
-      const vocals = await findVocals(outDir);
-      if (!vocals) throw new ServerError('demucs finished but wrote no vocals.wav', { status: 502, code: 'DEMUCS_FAILED' });
-      const current = await d.getProject(projectId);
-      if (!current || audioSourceKey(current) !== audioSourceKey(project)) {
-        throw new ServerError('The project\'s song changed while the vocals were separating. Run Separate vocals again.', { status: 409, code: 'MUSIC_VIDEO_AUDIO_CHANGED' });
-      }
-      checkCancel();
-      progress({ stage: 'attaching', percent: 100 });
-      const updated = await d.attachVocalStem(projectId, { tempPath: vocals, originalName: stemName(project), sourcePath: audioPath });
-      console.log(`✅ Vocal separation ${shortId(jobId)} attached ${updated?.vocalStemFilename} to ${projectId}`);
-      return { project: updated };
-    } finally {
-      if (outDir) await rm(outDir, { recursive: true, force: true }).catch(() => {});
     }
-  }, { fields: { observers: new Set(onProgress ? [onProgress] : []) } });
+    if (!result.success) {
+      throw new ServerError(`demucs could not separate the vocals: ${result.error}`, { status: 502, code: 'DEMUCS_FAILED' });
+    }
+    const vocals = await findVocals(outDir);
+    if (!vocals) throw new ServerError('demucs finished but wrote no vocals.wav', { status: 502, code: 'DEMUCS_FAILED' });
+    const current = await d.getProject(projectId);
+    if (!current || audioSourceKey(current) !== audioSourceKey(project)) {
+      throw new ServerError('The project\'s song changed while the vocals were separating. Run Separate vocals again.', { status: 409, code: 'MUSIC_VIDEO_AUDIO_CHANGED' });
+    }
+    checkCancel();
+    progress({ stage: 'attaching', percent: 100 });
+    const updated = await d.attachVocalStem(projectId, { tempPath: vocals, originalName: stemName(project), sourcePath: audioPath });
+    console.log(`✅ Vocal separation ${shortId(jobId)} attached ${updated?.vocalStemFilename} to ${projectId}`);
+    return { project: updated };
+  }, {
+    fields: { observers: new Set(onProgress ? [onProgress] : []) },
+    // After the slot is released: a separation that starts meanwhile must not reuse this finished job.
+    cleanup: () => (outDir ? rm(outDir, { recursive: true, force: true }).catch(() => {}) : undefined),
+  });
 }
 
 /** Await the existing separation job; consent is checked by the alignment caller. */

@@ -189,7 +189,46 @@ describe('terminal frames', () => {
   });
 });
 
+describe('cleanup', () => {
+  it('runs after the slot is released and before the frame, on every ending', async () => {
+    const runner = createProjectJobRunner({ label: 'test job' });
+    const order = [];
+    const cleanup = vi.fn(async () => { order.push(`cleanup slot=${runner.active.has('p')}`); });
+    const failing = runner.start('p', async () => { throw new Error('boom'); }, { cleanup });
+    runner.jobs.get(failing.jobId).clients.push({ write: () => order.push('frame'), end: () => {} });
+    await settled(runner, failing.jobId);
+    expect(order).toEqual(['cleanup slot=false', 'frame']);
+    const fine = runner.start('p', async () => ({}), { cleanup });
+    await settled(runner, fine.jobId);
+    expect(cleanup).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failing cleanup still sends the frame and closes the job', async () => {
+    const runner = createProjectJobRunner({ label: 'test job' });
+    const { jobId } = runner.start('p', async () => ({ ok: 1 }), { cleanup: async () => { throw new Error('rm failed'); } });
+    const job = runner.jobs.get(jobId);
+    const seen = frames(job);
+    job.clients[0].end = () => {};
+    await settled(runner, jobId);
+    expect(seen).toEqual([{ type: 'complete', ok: 1 }]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(runner.jobs.has(jobId)).toBe(false);
+  });
+});
+
 describe('retained jobs and ended streams', () => {
+  it('a stream whose end() throws neither skips the others nor blocks the eviction', async () => {
+    const runner = createProjectJobRunner({ label: 'test job', endClients: true });
+    const { jobId } = runner.start('p', async () => ({}));
+    const ended = vi.fn();
+    runner.jobs.get(jobId).clients.push({ write: () => {}, end: () => { throw new Error('closed'); } }, { write: () => {}, end: ended });
+    await settled(runner, jobId);
+    expect(ended).toHaveBeenCalledTimes(1);
+    runner.jobs.get(jobId).clients.length = 0;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(runner.jobs.has(jobId)).toBe(false);
+  });
+
   it('a retained job is never closed by the runner; endClients ends every stream after the frame', async () => {
     const runner = createProjectJobRunner({ label: 'test job', endClients: true });
     const { jobId } = runner.start('p', async () => terminal({ type: 'complete' }, { retain: true }));
