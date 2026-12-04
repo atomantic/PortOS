@@ -111,7 +111,9 @@ import { AudioLines,
   ListOrdered,
   Plug,
   TerminalSquare,
+  LayoutDashboard,
 } from '../components/icons';
+import { PORTS } from './ports.js';
 
 // NAV_COMMANDS owns every structural field shared with the sidebar. This map
 // intentionally contains presentation only: giving a manifest path an icon is
@@ -216,6 +218,7 @@ export const NAV_PRESENTATION = {
   '/capabilities': { icon: Compass },
   '/devtools/runner': { icon: Code2 },
   '/data': { icon: HardDrive },
+  '/devtools/dashboard': { icon: LayoutDashboard },
   '/devtools/datadog': { icon: Dog },
   '/devtools/github': { icon: GitBranch },
   '/devtools/history': { icon: History },
@@ -317,6 +320,20 @@ export const NAV_PRESENTATION = {
   '/post/rhetoric': { icon: Feather },
   '/post/wordplay': { icon: MessageCircle },
 };
+
+// These rows have no PortOS route, so a NAV_COMMANDS entry would be dishonest.
+// Keep them visibly marked as local-only instead of smuggling structural route
+// data back into the presentation map. The sidebar and section dashboards both list them.
+export const LOCAL_SECTION_ROWS = {
+  'Dev Tools': [
+    { href: `//:${PORTS.AUTOFIXER_UI}`, label: 'Autofixer', icon: Wrench, external: true, dynamicHost: true, localOnly: true },
+  ],
+};
+
+// A local row's `//:port` href targets the host the page was loaded from (Tailscale, not localhost).
+export const localRowHref = (row) => (row.dynamicHost
+  ? `${window.location.protocol}//${window.location.hostname}${row.href.replace('//', '')}`
+  : row.href);
 
 export const SECTIONS_BEFORE_GOALS = [
   'Brain', 'Calendar', 'Chief of Staff', 'Comms', 'Create', 'Dev Tools',

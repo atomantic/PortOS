@@ -25,6 +25,7 @@ const Ambient = lazyWithReload(() => import('./pages/Ambient'));
 // DevTools pages are large (~2300 lines total) so lazy load them
 const AIProviders = lazyWithReload(() => import('./pages/AIProviders'));
 const HistoryPage = lazyWithReload(() => import('./pages/HistoryPage'));
+const DevToolsDashboard = lazyWithReload(() => import('./pages/DevToolsDashboard'));
 const RunnerPage = lazyWithReload(() => import('./pages/RunnerPage'));
 const UsagePage = lazyWithReload(() => import('./pages/UsagePage'));
 const ProcessesPage = lazyWithReload(() => import('./pages/ProcessesPage'));
@@ -281,6 +282,7 @@ export default function App() {
             <Route path="apps" element={<Apps />} />
             <Route path="apps/issues" element={<AppsMaintenance />} />
             <Route path="apps/pull-requests" element={<AppsMaintenance />} />
+            <Route path="devtools/dashboard" element={<DevToolsDashboard />} />
             <Route path="devtools/datadog" element={<DataDog />} />
             <Route path="devtools/github" element={<GitHub />} />
             <Route path="devtools/github/:tab" element={<GitHub />} />

@@ -3,7 +3,7 @@ import { NavLink, useLocation } from '../lib/router/index.js';
 import {
   Brain, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Cpu, Crown, ExternalLink,
   Fingerprint, Heart, LayoutDashboard, MessagesSquare, Navigation, Package, Pin, PinOff,
-  Search, Settings, Sparkles, Terminal, Wrench, Zap,
+  Search, Settings, Sparkles, Terminal, Zap,
 } from './icons';
 import useFocusTrap from '../hooks/useFocusTrap.js';
 import { useEscLayer } from './ui/Modal';
@@ -17,8 +17,9 @@ import {
   SECTIONS_BEFORE_GOALS,
   SECTIONS_AFTER_GOALS,
   SECTIONS_BELOW_MORE,
+  LOCAL_SECTION_ROWS,
+  localRowHref,
 } from '../lib/navPresentation.js';
-import { PORTS } from '../lib/ports.js';
 import { getNavCommandForPath, getSectionNavGroups, getSectionNavTabForPath, NAV_COMMANDS, SECTION_FEATURE } from '../../../server/lib/navManifest.js';
 import { useSidebarApps } from '../hooks/useSidebarApps.js';
 import { useSidebarMusicVideos } from './useSidebarMusicVideos.js';
@@ -38,7 +39,7 @@ const SECTION_PRESENTATION = {
   'Chief of Staff': { icon: Crown, defaultTo: '/cos/dashboard' },
   Comms: { icon: MessagesSquare, defaultTo: '/messages/inbox' },
   Create: { icon: Sparkles, defaultTo: '/media' },
-  'Dev Tools': { icon: Terminal },
+  'Dev Tools': { icon: Terminal, defaultTo: '/devtools/dashboard' },
   Health: { icon: Heart, defaultTo: '/meatspace/overview' },
   Models: { icon: Cpu, defaultTo: '/models/llms' },
   Settings: { icon: Settings, defaultTo: '/settings/general' },
@@ -48,15 +49,6 @@ const SECTION_PRESENTATION = {
 
 
 const SECTION_ORDER = [...SECTIONS_BEFORE_GOALS, ...SECTIONS_AFTER_GOALS, ...SECTIONS_BELOW_MORE];
-
-// These rows have no PortOS route, so a NAV_COMMANDS entry would be dishonest.
-// Keep them visibly marked as local-only instead of smuggling structural route
-// data back into the presentation map.
-const LOCAL_SECTION_ROWS = {
-  'Dev Tools': [
-    { href: `//:${PORTS.AUTOFIXER_UI}`, label: 'Autofixer', icon: Wrench, external: true, dynamicHost: true, localOnly: true },
-  ],
-};
 
 const commandByPath = new Map();
 for (const command of NAV_COMMANDS) {
@@ -526,10 +518,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
 
     // External link
     if (item.external) {
-      // Build href - use current hostname for dynamic host links
-      const href = item.dynamicHost
-        ? `${window.location.protocol}//${window.location.hostname}${item.href.replace('//', '')}`
-        : item.href;
+      const href = localRowHref(item);
 
       return (
         <a
@@ -596,9 +585,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
       }
       const ChildIcon = child.icon;
       if (child.external) {
-        const childHref = child.dynamicHost
-          ? `${window.location.protocol}//${window.location.hostname}${child.href.replace('//', '')}`
-          : child.href;
+        const childHref = localRowHref(child);
         return (
           <a
             key={child.href}

@@ -252,6 +252,7 @@ const RAW_NAV_COMMANDS = [
 
   { id: 'nav.browser', path: '/browser', label: 'Browser', section: 'Dev Tools' },
   { id: 'nav.devtools.runner', path: '/devtools/runner', label: 'Code', section: 'Dev Tools' },
+  { id: 'nav.devtools.dashboard', path: '/devtools/dashboard', label: 'Dashboard', section: 'Dev Tools', previousPaths: ['/devtools'] },
   { id: 'nav.devtools.datadog', path: '/devtools/datadog', label: 'DataDog', section: 'Dev Tools', feature: 'datadog', previousPaths: ['/datadog'] },
   { id: 'nav.devtools.github', path: '/devtools/github', label: 'GitHub', section: 'Dev Tools' },
   // ⌘K / voice only — no sidebar row: tabs of the GitHub page.
@@ -438,7 +439,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.instances', path: '/instances', label: 'Instances', section: 'Dev Tools' },
   { id: 'nav.loops', path: '/loops', label: 'Loops', section: 'Dev Tools' },
   { id: 'nav.devtools.processes', path: '/devtools/processes', label: 'Processes', section: 'Dev Tools', tabGroup: 'processes', tabId: 'pm2', tabLabel: 'PM2' },
-  { id: 'nav.devtools.agents', path: '/devtools/processes/agents', label: 'AI Agents', section: 'Dev Tools', tabGroup: 'processes', tabId: 'agents', previousPaths: ['/devtools', '/devtools/agents'] },
+  { id: 'nav.devtools.agents', path: '/devtools/processes/agents', label: 'AI Agents', section: 'Dev Tools', tabGroup: 'processes', tabId: 'agents', previousPaths: ['/devtools/agents'] },
   { id: 'nav.security', path: '/security', label: 'Security Camera', section: 'Dev Tools' },
   { id: 'nav.system-health', path: '/system-resources/overview', label: 'System Resources', section: 'Dev Tools', tabGroup: 'system-resources', tabId: 'overview', tabLabel: 'Overview', previousPaths: ['/system-health', '/system-resources', '/cos/health'] },
   { id: 'nav.system-resources.storage', path: '/system-resources/storage', label: 'Storage Report', section: 'Dev Tools', tabGroup: 'system-resources', tabId: 'storage', tabLabel: 'Storage' },

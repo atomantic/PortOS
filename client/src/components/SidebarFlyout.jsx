@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ExternalLink } from './icons';
 import { NavLink, useLocation } from '../lib/router/index.js';
+import { localRowHref } from '../lib/navPresentation.js';
 
 export default function SidebarFlyout({ item, anchor, close, id, focusToken = 0, onDismiss, scheduleCloseFlyout, cancelCloseFlyout, isActive }) {
   const location = useLocation();
@@ -35,9 +36,7 @@ export default function SidebarFlyout({ item, anchor, close, id, focusToken = 0,
     }
     const ChildIcon = child.icon;
     if (child.external) {
-      const childHref = child.dynamicHost
-        ? `${window.location.protocol}//${window.location.hostname}${child.href.replace('//', '')}`
-        : child.href;
+      const childHref = localRowHref(child);
       return (
         <li key={`flyout-${child.href}`}>
           <a
