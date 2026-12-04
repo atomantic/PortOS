@@ -626,3 +626,65 @@ it('cancels during preparation before starting a render', async () => {
   expect(spawnCalls).toHaveLength(0);
   expect(grok.cancel(jobId)).toBe(false);
 });
+
+// The lane's observable contract: the SSE frames a subscriber sees and the
+// lifecycle events the queue settles on. Captured from the pre-#21622 hand-copied
+// lifecycle; the shared CLI core must reproduce them exactly.
+describe('videoGen/grok — frame sequence', () => {
+  const record = (jobId) => {
+    const frames = [];
+    const res = { writeHead: vi.fn(), write: (msg) => frames.push(JSON.parse(msg.slice(6))), end: vi.fn(), req: new EventEmitter() };
+    expect(grok.attachSseClient(jobId, res)).toBe(true);
+    const events = [];
+    for (const name of ['status', 'activity', 'completed', 'failed']) {
+      videoGenEvents.on(name, (payload) => { if (payload.generationId === jobId) events.push(name); });
+    }
+    return { frames, events };
+  };
+  const strip = (frames) => frames.map(({ type, message, phase, error, reason }) =>
+    Object.fromEntries(Object.entries({ type, message, phase, error, reason }).filter(([, v]) => v !== undefined)));
+
+  it('success', async () => {
+    const jobId = 'frame-sequence-success';
+    await grok.generateVideo({ jobId, prompt: 'a fox running' });
+    const seen = record(jobId);
+    spawnCalls[0].child.stdout.emit('data', Buffer.from('working\n'));
+    spawnCalls[0].child.stdout.emit('data', Buffer.from('still working\n'));
+    await writeFile(stagingPathFor(jobId), MP4_BYTES);
+    await closeChild(0, 0);
+    expect(strip(seen.frames)).toEqual([
+      { type: 'status', message: 'Spawning grok…', phase: 'submit' },
+      { type: 'status', message: 'Running…', phase: 'render' },
+      { type: 'complete' },
+    ]);
+    expect(seen.events).toEqual(['activity', 'status', 'activity', 'activity', 'activity', 'completed']);
+  });
+
+  it('provider failure', async () => {
+    const jobId = 'frame-sequence-failure';
+    await grok.generateVideo({ jobId, prompt: 'a fox running' });
+    const seen = record(jobId);
+    spawnCalls[0].child.stderr.emit('data', Buffer.from('boom: session expired\n'));
+    await closeChild(0, 1);
+    expect(strip(seen.frames)).toEqual([
+      { type: 'status', message: 'Spawning grok…', phase: 'submit' },
+      { type: 'error', error: 'Grok video generation failed: Exit code 1\nboom: session expired' },
+    ]);
+    expect(seen.events).toEqual(['activity', 'failed']);
+  });
+
+  it('cancel', async () => {
+    const jobId = 'frame-sequence-cancel';
+    await grok.generateVideo({ jobId, prompt: 'a fox running' });
+    const seen = record(jobId);
+    spawnCalls[0].child.stdout.emit('data', Buffer.from('working\n'));
+    expect(grok.cancel(jobId)).toBe(true);
+    await closeChild(0, null);
+    expect(strip(seen.frames)).toEqual([
+      { type: 'status', message: 'Spawning grok…', phase: 'submit' },
+      { type: 'status', message: 'Running…', phase: 'render' },
+      { type: 'canceled', reason: 'Canceled' },
+    ]);
+    expect(seen.events).toEqual(['activity', 'status', 'activity', 'failed']);
+  });
+});
