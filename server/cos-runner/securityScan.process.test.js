@@ -13,6 +13,7 @@ import { disposeFixture, startSupervisorFixture, waitForLaunchMarker } from './s
 
 let root;
 const owners = [];
+// SKIP: mkdtemp cleanup — disposeFixture() removes the directory and reports any failure
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'scanner-process-test-')); await mkdir(join(root, 'repo'));
   execFileSync('git', ['init', '--template='], { cwd: join(root, 'repo') });
   execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-m', 'Synthetic baseline'], { cwd: join(root, 'repo') });

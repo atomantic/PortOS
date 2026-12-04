@@ -8,6 +8,7 @@ import { cleanupSecurityScanGroup } from './securityScanRecovery.js';
 
 let root;
 const owners = [];
+// SKIP: mkdtemp cleanup — disposeFixture() removes the directory and reports any failure
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'scanner-process-test-')); });
 afterEach(async () => { await disposeFixture({ owners, root, cleanup: async () => true }); });
 const exists = path => stat(path).then(() => true, () => false);
@@ -31,6 +32,7 @@ it('reports a process-table failure, never signals, and still removes the fixtur
   await expect(disposeFixture({ owners: [owner], root, cleanup })).rejects.toThrow(/cleanup failed: ps: synthetic table failure/);
   expect(signalled).toBe(false);
   expect(await exists(root)).toBe(false);
+  // SKIP: mkdtemp cleanup — disposeFixture() removes the directory and reports any failure
   root = await mkdtemp(join(tmpdir(), 'scanner-process-test-'));
 });
 
@@ -38,5 +40,6 @@ it('does not mark an unconfirmed cleanup as verified', async () => {
   const owner = { pid: 4242, startedAt: Date.now(), marker: randomUUID(), outputDir: root };
   await expect(disposeFixture({ owners: [owner], root, cleanup: async () => false })).rejects.toThrow(/cleanup was not confirmed/);
   expect(await exists(root)).toBe(false);
+  // SKIP: mkdtemp cleanup — disposeFixture() removes the directory and reports any failure
   root = await mkdtemp(join(tmpdir(), 'scanner-process-test-'));
 });
