@@ -51,8 +51,8 @@ export const castKey = (name) => String(name || '').trim().toLowerCase();
 
 // Supporting cast: a named person with something to draw (face or description),
 // unique slug ids, never the protagonist again. Each `fixed` subject (the
-// director's catalog-linked supporting characters) is kept once by name beyond
-// the invented-cast cap; one the answer left out (or left undrawable) is added
+// director's catalog-linked supporting characters) is kept once by name, and
+// invented ones share what is left of the one total; one the answer left out (or left undrawable) is added
 // from its catalog description, unless it is the protagonist or a bound age form.
 // Identity here is the name on purpose: fixedCasting pulls each subject's image
 // by reference label, sheets and shot conditioning match a cast member by name,
@@ -66,6 +66,10 @@ function normalizeCast(cast, protagonist, { fixed = [], forms = [] } = {}) {
   const bound = new Set(forms.map((f) => f.subjectId).filter(Boolean));
   const boundNames = new Set(fixed.filter((f) => bound.has(f.id)).map((f) => castKey(f.name)));
   const placed = new Set([lead, ...boundNames]);
+  // Linked characters are always kept (fixedSupportingCast is already capped at
+  // the total); invented ones fill the room left under the one total.
+  const linked = [...fixedNames].filter((key) => key && key !== lead && !boundNames.has(key));
+  const room = Math.max(0, CAST_SETS_LIMITS.cast - linked.length);
   let invented = 0;
   const kept = cast.filter((c) => {
     const key = castKey(c.name);
@@ -75,7 +79,7 @@ function normalizeCast(cast, protagonist, { fixed = [], forms = [] } = {}) {
       placed.add(key);
       return true;
     }
-    if (invented >= CAST_SETS_LIMITS.cast) return false;
+    if (invented >= room) return false;
     invented += 1;
     return true;
   });

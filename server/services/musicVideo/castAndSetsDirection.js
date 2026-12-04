@@ -9,8 +9,8 @@ import { musicVideoAllowsMedia } from '../../lib/musicVideo/musicVideoMediaPolic
  * returns the production's cast and world: a logline, one protagonist (face,
  * hair, signature prop, a recurring gesture tied to a lyric hook, continuity
  * rules), 1–4 wardrobe looks mapped to chapters, every catalog-linked supporting
- * character the director cast plus up to 4 more the model invents (photographic
- * only), 3–8 sets (one dominant light
+ * character the director cast plus any others the story needs, up to
+ * CAST_SETS_LIMITS.cast supporting characters in all (photographic only), 3–8 sets (one dominant light
  * each) mapped to song sections, 2–4 in-set test frames, an overlay concept,
  * and the 2–4 mood-board images that best show the look. The prompt is told
  * explicitly that the mood board is look/lighting/texture reference only —
@@ -256,7 +256,7 @@ export function fixedSupportingCast(project) {
   const recordOf = new Map(subjects.map((s) => [s?.id, s?.ingredientId]));
   return formSubjects(project)
     .filter((f) => f.role !== 'protagonist' && !leadRecords.has(recordOf.get(f.id)))
-    .slice(0, CAST_SETS_LIMITS.fixedCast);
+    .slice(0, CAST_SETS_LIMITS.cast);
 }
 
 /**
@@ -478,8 +478,8 @@ export function buildCastAndSetsPrompt(project, { moodImages = [], board = null,
     : 'Nobody sings or mouths the words on camera in this video: no singing, open-mouthed or straight-to-lens performance expressions.'}`,
     `- protagonist.forms: when the story shows the protagonist at OTHER ages (a childhood memory, a teenage flashback), one entry per other age, at most ${CAST_SETS_LIMITS.forms}: its age, a short label ("Age 7"), how they look then, their height then (a child is far shorter than an adult: about 4 ft at 7), their hair, their outfit, the era (year or period) that age is seen in, and that memory's own film stock, format and color in look when the story gives each era its own (empty when it shares the main look). The other protagonist fields describe them at their present-story age. When FIXED CASTING lists a character who is the protagonist at that age, put its subject id in subjectId; otherwise subjectId is empty. [] when they appear at one age only.`,
     `- cast: the RECURRING supporting characters besides the protagonist that the song, concept or guidance calls for (band members, someone who returns across scenes)${fixedSupportingCast(project).length
-    ? `: every character FIXED CASTING lists that is not the protagonist or one of their other ages, each as its own entry under its own name, plus at most ${CAST_SETS_LIMITS.cast} more`
-    : `, at most ${CAST_SETS_LIMITS.cast}; [] when the protagonist is alone`}. Each gets their own photographic character sheet. Shots that name a cast member by name or role are conditioned on that sheet, so give each a distinct name and a plain role word.`,
+    ? `: every character FIXED CASTING lists that is not the protagonist or one of their other ages, each as its own entry under its own name, plus any others who return across scenes, at most ${CAST_SETS_LIMITS.cast} supporting characters in all`
+    : `, every one who returns across scenes, at most ${CAST_SETS_LIMITS.cast}; [] when the protagonist is alone`}. Each gets their own photographic character sheet. Shots that name a cast member by name or role are conditioned on that sheet, so give each a distinct name and a plain role word.`,
     `- props: EVERY object a character carries, holds, uses or rides in more than one shot (cameras, phones, instruments, bikes, cars, a signature item), at most ${CAST_SETS_LIMITS.props}. Leave none out: a prop the concept, lyrics or guidance mentions must be here. Describe each exactly enough to draw the same object every time (type, era, shape, colors, materials, wear, distinguishing marks), with no brand names or text. Two characters with the same kind of object get one entry each when theirs differ, or one entry naming both owners when they are identical. They render on one prop sheet that every shot showing a prop is conditioned on; [] only when nobody uses one.`,
     '- Wet or revealing looks use opaque fabric so the video stays safe to post.',
     '- questions: up to three things you need the director to decide.',

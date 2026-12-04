@@ -15,6 +15,7 @@ import {
   parseCastAndSetsResponse,
   songSections,
 } from './castAndSetsDirection.js';
+import { CAST_SETS_LIMITS } from './castAndSetsDirectionLimits.js';
 
 const project = {
   name: 'Example Song',
@@ -428,6 +429,18 @@ describe('fixed supporting cast in the merge (#14069)', () => {
     const { direction } = mergeCastAndSetsDirection(null, answer([person('Young Keeper'), person('Helper')], forms), { sections, fixedCast });
     expect(direction.cast.map((c) => c.name)).toEqual(['Helper', 'Twin']);
     expect(direction.protagonist.forms[0].subjectId).toBe('mvc-young');
+  });
+
+  it('keeps every linked character and fills only the room left under the one total with invented ones', () => {
+    const invented = Array.from({ length: 30 }, (_, i) => person(`Extra ${i + 1}`));
+    const fewLinked = [{ id: 'mvc-a', name: 'Ringmaster', description: 'from the catalog' }];
+    const few = mergeCastAndSetsDirection(null, answer(invented), { sections, fixedCast: fewLinked }).direction.cast;
+    expect(few).toHaveLength(CAST_SETS_LIMITS.cast);
+    expect(few.filter((c) => c.name.startsWith('Extra'))).toHaveLength(CAST_SETS_LIMITS.cast - 1);
+    expect(few.at(-1).name).toBe('Ringmaster');
+    const full = Array.from({ length: CAST_SETS_LIMITS.cast }, (_, i) => ({ id: `mvc-${i}`, name: `Linked ${i + 1}`, description: 'from the catalog' }));
+    const crowded = mergeCastAndSetsDirection(null, answer(invented), { sections, fixedCast: full }).direction.cast;
+    expect(crowded.map((c) => c.name)).toEqual(full.map((f) => f.name));
   });
 });
 

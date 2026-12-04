@@ -7,13 +7,13 @@ export const CAST_SETS_LIMITS = Object.freeze({
   expressions: 8,
   questions: 4,
   overlayElements: 4,
-  // Supporting cast the model invents. Catalog-linked supporting characters the
-  // director cast (fixedSupportingCast) never count against it: each one keeps
-  // its sheet, bounded only by the project's own subject cap.
-  cast: 4,
+  // Every supporting character in one direction: the catalog-linked ones the
+  // director cast (fixedSupportingCast) first, then any the model invents, in
+  // the room left. Each gets its own sheet; how many sheets a single shot can
+  // carry is bounded downstream (MAX_CAST_INPUTS, the reference-list budget).
+  cast: 24,
   // Recurring objects (cameras, instruments, vehicles, signature items) on one prop sheet.
   props: 6,
-  fixedCast: 24,
   forms: 3,
 });
 export const CAST_SETS_IMAGE_ROLES = Object.freeze(['background', 'texture', 'decoration', 'cutout']);
