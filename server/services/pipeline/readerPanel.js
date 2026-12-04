@@ -21,7 +21,9 @@
 import { join } from 'path';
 import { rm } from 'fs/promises';
 import { assertValidSeriesId } from '../../lib/pipelineIds.js';
-import { PATHS, atomicWrite, ensureDir, tryReadFile, safeJSONParse } from '../../lib/fileUtils.js';
+import { PATHS, atomicWrite, ensureDir } from '../../lib/fileUtils.js';
+import { readSnapshotObject } from './snapshotFile.js';
+import { isSourceHashStale } from './sourceHashStale.js';
 import { runStagedLLM } from '../stageRunner.js';
 import {
   PANEL_PERSONA_IDS,
@@ -29,7 +31,7 @@ import {
   consensusToFindings,
   sanitizePersonaResponse,
 } from '../../lib/editorial/panelDisagreement.js';
-import { computeSourceContentHash, renderDigestText } from './readerPanelDigest.js';
+import { renderDigestText } from './readerPanelDigest.js';
 import { seedReviewFromFindings } from './manuscriptReview.js';
 
 const CONSENSUS_CHECK_ID = 'reader-panel.consensus';
@@ -38,15 +40,7 @@ const nowIso = () => new Date().toISOString();
 const panelDir = () => join(PATHS.data, 'pipeline-reader-panel');
 const snapshotPath = (seriesId) => join(panelDir(), `${seriesId}.json`);
 
-async function loadSnapshot(seriesId) {
-  const content = await tryReadFile(snapshotPath(seriesId));
-  if (content === null) return null;
-  const parsed = safeJSONParse(content, null, { allowArray: false, logError: true, context: snapshotPath(seriesId) });
-  // `allowArray: false` only rejects a root array — a bare JSON scalar
-  // (corrupted snapshot) still parses, and callers spread this into a
-  // response object, so guard for a genuine object here.
-  return parsed && typeof parsed === 'object' ? parsed : null;
-}
+const loadSnapshot = (seriesId) => readSnapshotObject(snapshotPath(seriesId));
 
 async function saveSnapshot(snapshot) {
   await ensureDir(panelDir());
@@ -148,12 +142,7 @@ export async function clearReaderPanel(seriesId, { runId = null } = {}) {
 // Re-hash the current issue content to decide whether a stored panel is stale
 // (the drafts moved since the digest was built). Cheap — issue list + content
 // only, no series record or scene segmentation (the hash ignores both).
-async function isPanelStale(snapshot, seriesId) {
-  if (!snapshot || snapshot.status !== 'complete' || !snapshot.sourceContentHash) return false;
-  const hash = await computeSourceContentHash(seriesId).catch(() => null);
-  if (hash === null) return false;
-  return hash !== snapshot.sourceContentHash;
-}
+const isPanelStale = isSourceHashStale;
 
 /**
  * Load the stored panel with a `stale` flag. Returns `{ status: 'none' }` when

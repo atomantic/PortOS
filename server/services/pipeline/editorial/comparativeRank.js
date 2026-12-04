@@ -33,6 +33,7 @@ import { manuscriptContentBudgetChars } from '../../../lib/contextBudget.js';
 import { listIssues } from '../issues.js';
 import { pickJudgeContent } from '../pipelineJudge.js';
 import { computeSourceContentHash } from '../readerPanelDigest.js';
+import { isSourceHashStale } from '../sourceHashStale.js';
 
 const STAGE = 'pipeline-judge-compare';
 
@@ -240,12 +241,7 @@ async function removeSnapshot(seriesId) {
 }
 
 // A stored ranking is stale when the drafted content it ranked has since moved.
-async function isRankStale(snapshot, seriesId) {
-  if (!snapshot || snapshot.status !== 'complete' || !snapshot.sourceContentHash) return false;
-  const hash = await computeSourceContentHash(seriesId).catch(() => null);
-  if (hash === null) return false;
-  return hash !== snapshot.sourceContentHash;
-}
+const isRankStale = isSourceHashStale;
 
 // ---------- the LLM compare match ----------
 

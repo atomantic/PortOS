@@ -37,7 +37,8 @@
 
 import { join } from 'path';
 import { assertValidSeriesId } from '../../lib/pipelineIds.js';
-import { PATHS, atomicWrite, ensureDir, tryReadFile, safeJSONParse } from '../../lib/fileUtils.js';
+import { PATHS, atomicWrite, ensureDir } from '../../lib/fileUtils.js';
+import { readSnapshotObject } from './snapshotFile.js';
 import { runStagedLLM, resolveStageContext, resolveJudgeForStage } from '../stageRunner.js';
 import { manuscriptContentBudgetChars, estimateTokens } from '../../lib/contextBudget.js';
 import { getStage } from '../promptService.js';
@@ -139,15 +140,7 @@ const snapshotPath = (seriesId) => join(foundationDir(), `${seriesId}.json`);
 
 // ---------- storage ----------
 
-async function loadSnapshot(seriesId) {
-  const content = await tryReadFile(snapshotPath(seriesId));
-  if (content === null) return null;
-  const parsed = safeJSONParse(content, null, { allowArray: false, logError: true, context: snapshotPath(seriesId) });
-  // `allowArray: false` only rejects a root array — a bare JSON scalar
-  // (corrupted snapshot) still parses, and callers spread this into a
-  // response object, so guard for a genuine object here.
-  return parsed && typeof parsed === 'object' ? parsed : null;
-}
+const loadSnapshot = (seriesId) => readSnapshotObject(snapshotPath(seriesId));
 
 async function saveSnapshot(snapshot) {
   await ensureDir(foundationDir());
