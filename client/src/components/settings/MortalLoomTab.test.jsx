@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render as renderBare, screen, fireEvent, waitFor } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from '../../lib/router/index.js';
 
 const api = vi.hoisted(() => ({
   getSettings: vi.fn(),
@@ -24,12 +25,21 @@ import MortalLoomTab from './MortalLoomTab.jsx';
 
 beforeEach(() => Object.values(api).forEach((fn) => fn.mockReset()));
 
+const render = () => {
+  const router = createMemoryRouter([
+    { path: '/settings/mortalloom', element: <MortalLoomTab /> },
+    { path: '/elsewhere', element: <div>Elsewhere</div> },
+  ], { initialEntries: ['/settings/mortalloom'] });
+  renderBare(<RouterProvider router={router} />);
+  return router;
+};
+
 describe('MortalLoomTab', () => {
   it('blocks Save and Import after a failed settings read, then shows stored values on Retry', async () => {
     api.getSettings.mockRejectedValueOnce(new Error('offline'));
     api.getMortalLoomStatus.mockResolvedValue({ exists: true, defaultPath: '/default' });
 
-    render(<MortalLoomTab />);
+    render();
 
     const retry = await screen.findByRole('button', { name: 'Retry' });
     expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
@@ -45,6 +55,32 @@ describe('MortalLoomTab', () => {
   });
 });
 
+describe('MortalLoom unsaved changes', () => {
+  beforeEach(() => {
+    api.getSettings.mockResolvedValue({ mortalloom: { enabled: true, path: '/saved.json' } });
+    api.getMortalLoomStatus.mockResolvedValue({ exists: true, path: '/saved.json' });
+  });
+
+  it('asks before navigating away with an unsaved edit and discards on confirm', async () => {
+    const router = render();
+    fireEvent.change(await screen.findByLabelText('iCloud file path'), { target: { value: '/draft.json' } });
+    await act(async () => { await router.navigate('/elsewhere'); });
+    expect(screen.getByText('Discard your unsaved MortalLoom settings?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await screen.findByText('Elsewhere');
+  });
+
+  it('keeps the form dirty and refuses to refresh status when a save fails', async () => {
+    api.updateSettings.mockRejectedValue(new Error('disk full'));
+    render();
+    fireEvent.change(await screen.findByLabelText('iCloud file path'), { target: { value: '/draft.json' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateSettings).toHaveBeenCalled());
+    expect(await screen.findByText('Save your changes before importing.')).toBeVisible();
+    expect(api.getMortalLoomStatus).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('MortalLoom import', () => {
   beforeEach(() => {
     api.getSettings.mockResolvedValue({ mortalloom: { enabled: true, path: '/saved.json' } });
@@ -55,7 +91,7 @@ describe('MortalLoom import', () => {
   it('blocks import for draft edits and until a save finishes', async () => {
     let finishSave;
     api.updateSettings.mockImplementationOnce(() => new Promise(resolve => { finishSave = resolve; }));
-    render(<MortalLoomTab />);
+    render();
     const importButton = await screen.findByRole('button', { name: 'Import from MortalLoom' });
     expect(importButton).toBeEnabled();
 
@@ -79,7 +115,7 @@ describe('MortalLoom import', () => {
   it('keeps edits made during import in the draft and writes the saved configuration with the timestamp', async () => {
     let finishImport;
     api.importMortalLoom.mockImplementationOnce(() => new Promise(resolve => { finishImport = resolve; }));
-    render(<MortalLoomTab />);
+    render();
     fireEvent.click(await screen.findByRole('button', { name: 'Import from MortalLoom' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Disable MortalLoom sync' }));
     fireEvent.change(screen.getByLabelText('iCloud file path'), { target: { value: '/draft.json' } });
@@ -96,10 +132,10 @@ describe('MortalLoom import', () => {
 
   it('uses silent reads and offers status-only Retry after a failed probe', async () => {
     api.getMortalLoomStatus.mockRejectedValueOnce(new Error('offline'));
-    render(<MortalLoomTab />);
+    render();
 
     const retry = await screen.findByRole('button', { name: 'Retry' });
-    expect(screen.getByText('MortalLoom file status is unavailable.')).toBeVisible();
+    expect(screen.getByText(/Could not load MortalLoom file status/)).toBeVisible();
     expect(screen.queryByText(/File not found/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Import from MortalLoom' })).toBeDisabled();
     expect(api.getSettings).toHaveBeenCalledExactlyOnceWith({ silent: true });
@@ -108,7 +144,7 @@ describe('MortalLoom import', () => {
     api.getMortalLoomStatus.mockResolvedValueOnce({ exists: false });
     fireEvent.click(retry);
     expect(await screen.findByText(/File not found/)).toBeVisible();
-    expect(screen.queryByText(/file status is unavailable/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Could not load MortalLoom file status/)).not.toBeInTheDocument();
     expect(api.getSettings).toHaveBeenCalledTimes(1);
     expect(api.getMortalLoomStatus).toHaveBeenLastCalledWith({ silent: true });
   });
@@ -123,7 +159,7 @@ describe('MortalLoom recovery', () => {
     api.getMortalLoomStatus.mockResolvedValue({ state: 'invalid', exists: true, revision, recoverySnapshots: [copy] });
     api.restoreMortalLoom.mockResolvedValue({ ok: true });
     api.previewMortalLoomRecovery.mockResolvedValue({ goals: 3, healthMetrics: 31 });
-    render(<MortalLoomTab />);
+    render();
     fireEvent.click(await screen.findByRole('button', { name: 'Select copy' }));
     expect(api.previewMortalLoomRecovery).toHaveBeenCalledExactlyOnceWith(copy.id, { silent: true });
     expect(await screen.findByRole('alert')).toHaveTextContent('3 goals and 31 daily health records');
@@ -136,7 +172,7 @@ describe('MortalLoom recovery', () => {
   it('does not show a confirmation when the selected copy cannot be verified', async () => {
     api.getMortalLoomStatus.mockResolvedValue({ state: 'ready', exists: true, revision: 'b'.repeat(64), recoverySnapshots: [copy] });
     api.previewMortalLoomRecovery.mockRejectedValue(new Error('Recovery copy is unreadable'));
-    render(<MortalLoomTab />);
+    render();
     fireEvent.click(await screen.findByRole('button', { name: 'Select copy' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Select copy' })).toBeEnabled());
     expect(screen.queryByRole('button', { name: 'Restore recovery copy' })).not.toBeInTheDocument();
@@ -145,7 +181,7 @@ describe('MortalLoom recovery', () => {
 
   it('shows copies without allowing an unverified or absent file to be replaced', async () => {
     api.getMortalLoomStatus.mockResolvedValue({ state: 'missing', exists: false, revision: null, recoverySnapshots: [copy] });
-    render(<MortalLoomTab />);
+    render();
     expect(await screen.findByRole('button', { name: 'Select copy' })).toBeDisabled();
     expect(screen.getByText(/cannot verify that it is safe/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Download copy' })).toBeEnabled();

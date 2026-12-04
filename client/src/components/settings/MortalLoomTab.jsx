@@ -3,9 +3,10 @@ import { Save, Download, ExternalLink, CheckCircle2, AlertCircle } from '../icon
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import ToggleSwitch from '../ToggleSwitch';
-import SettingsLoadError from '../ui/SettingsLoadError';
-import useSettingsForm from '../../hooks/useSettingsForm.js';
-import { getSettings, updateSettings } from '../../services/apiSystem.js';
+import ListLoadError from '../ui/ListLoadError';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useSettingsSlice from '../../hooks/useSettingsSlice.js';
+import { updateSettings } from '../../services/apiSystem.js';
 import { downloadMortalLoomRecovery, getMortalLoomStatus, importMortalLoom, previewMortalLoomRecovery, restoreMortalLoom } from '../../services/apiMortalLoom.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import { formatBytes, formatDateTime } from '../../utils/formatters';
@@ -115,16 +116,32 @@ function RecoveryCopies({ status, disabled, refreshStatus }) {
   );
 }
 
+const INITIAL_FORM = { enabled: false, path: '', lastImportAt: null };
+const readForm = (settings) => {
+  const ml = settings.mortalloom ?? {};
+  return { enabled: Boolean(ml.enabled), path: ml.path || '', lastImportAt: ml.lastImportAt || null };
+};
+const writeForm = ({ enabled, path, lastImportAt }) => ({ mortalloom: { enabled, path: path.trim(), lastImportAt } });
+const normalizeForm = (values) => ({ ...values, path: values.path.trim() });
+// The import timestamp is stamped by the import itself, never by a form edit, so it is not a change.
+const FORM_COMPARATORS = { lastImportAt: () => true };
+
 export function MortalLoomTab() {
   const icloudPathId = useId();
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [importing, setImporting] = useState(false);
-  const { values, saved, isDirty, set, load, markSaved } = useSettingsForm({ enabled: false, path: '' });
-  const { enabled, path } = values;
+  const { values, saved, isDirty, set, state, loadError, retry, save, saving, discard, guard } = useSettingsSlice({
+    read: readForm,
+    write: writeForm,
+    normalize: normalizeForm,
+    initial: INITIAL_FORM,
+    comparators: FORM_COMPARATORS,
+    successMessage: 'MortalLoom settings saved',
+    failureLabel: 'Could not save MortalLoom settings',
+    guardUnsaved: true,
+  });
+  const { enabled, path, lastImportAt: lastImport } = values;
+  const loadFailed = state === 'load-failed';
   const [status, setStatus] = useState(null);
-  const [lastImport, setLastImport] = useState(null);
 
   const [statusError, setStatusError] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(false);
@@ -142,40 +159,16 @@ export function MortalLoomTab() {
     }
   }, []);
 
-  const loadAll = useCallback(() => {
-    setLoading(true);
-    setLoadError(false);
-    return Promise.all([
-      getSettings({ silent: true }).then(settings => {
-        const ml = settings.mortalloom ?? {};
-        load({ enabled: Boolean(ml.enabled), path: ml.path || '' });
-        setLastImport(ml.lastImportAt || null);
-      }).catch(() => setLoadError(true)),
-      refreshStatus(),
-    ]).finally(() => setLoading(false));
-  }, [load, refreshStatus]);
+  useEffect(() => { refreshStatus(); }, [refreshStatus]);
 
-  useEffect(() => { loadAll(); }, [loadAll]);
+  const retryAll = () => { retry(); refreshStatus(); };
 
-  const saveDisabled = saving || importing || loadError || checkingStatus;
+  const saveDisabled = saving || importing || state !== 'ready' || checkingStatus;
   const importDisabled = saveDisabled || !saved.enabled || isDirty || (status?.state ? status.state !== 'ready' : !status?.exists);
 
   const handleSave = async () => {
     if (saveDisabled) return;
-    setSaving(true);
-    const submitted = { enabled, path: path.trim() };
-    try {
-      await updateSettings({
-        mortalloom: { ...submitted, lastImportAt: lastImport }
-      }, { silent: true });
-      markSaved(submitted, values);
-      toast.success('MortalLoom settings saved');
-      await refreshStatus();
-    } catch (err) {
-      toast.error(err.message || 'Failed to save settings');
-    } finally {
-      setSaving(false);
-    }
+    if (await save()) await refreshStatus();
   };
 
   const handleImport = async () => {
@@ -191,8 +184,8 @@ export function MortalLoomTab() {
       const totalSkipped = Object.values(res.skipped || {}).reduce((a, b) => a + b, 0);
       toast.success(`Imported ${totalAdded} new records (${totalSkipped} already present)`);
       const now = new Date().toISOString();
-      setLastImport(now);
-      await updateSettings({ mortalloom: { ...saved, lastImportAt: now } })
+      set('lastImportAt', now);
+      await updateSettings({ mortalloom: { enabled: saved.enabled, path: saved.path, lastImportAt: now } })
         .catch((err) => { console.warn(`⚠️ Failed to persist import timestamp: ${err?.message || err}`); });
       await refreshStatus();
     } finally {
@@ -200,14 +193,21 @@ export function MortalLoomTab() {
     }
   };
 
-  if (loading) return <BrailleSpinner text="Loading MortalLoom settings" />;
+  if (state === 'loading') return <BrailleSpinner text="Loading MortalLoom settings" />;
 
   const effectivePath = status?.path || saved.path.trim() || status?.defaultPath || '';
   const fileState = status?.state ?? (status?.exists ? 'ready' : 'missing');
 
   return (
     <div className="space-y-5">
-      {loadError && <SettingsLoadError onRetry={loadAll} />}
+      {loadFailed && <ListLoadError what="MortalLoom settings" error={loadError} onRetry={retryAll} />}
+      <UnsavedChangesConfirm
+        guard={guard}
+        when={!saving}
+        question="Discard your unsaved MortalLoom settings?"
+        label="Discard unsaved MortalLoom settings"
+        onDiscard={() => { discard(); guard.proceed(); }}
+      />
       <div className="bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-5">
         <div>
           <h3 className="text-lg font-semibold text-white mb-1">MortalLoom iCloud Sync</h3>
@@ -293,9 +293,9 @@ export function MortalLoomTab() {
           </button>}
         </div>
         {checkingStatus && <BrailleSpinner text="Checking iCloud file status" />}
-        {!checkingStatus && statusError && (loadError
+        {!checkingStatus && statusError && (loadFailed
           ? <p className="text-xs text-port-warning">MortalLoom file status is unavailable.</p>
-          : <SettingsLoadError onRetry={refreshStatus}>MortalLoom file status is unavailable.</SettingsLoadError>
+          : <ListLoadError what="MortalLoom file status" onRetry={refreshStatus} />
         )}
         {!checkingStatus && status && (
           <div className="text-xs text-gray-400 space-y-1 font-mono">
