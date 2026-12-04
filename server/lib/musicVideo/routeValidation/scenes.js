@@ -4,7 +4,7 @@ import { LTX_VIDEO_DECODERS } from '../../ltxVideoDecoder.js';
 import { z } from '../../schema/index.js';
 import { COLOR_MATCH_LIMITS } from '../../shotColorMatch.js';
 import { MUSIC_VIDEO_RENDER_TIERS, MUSIC_VIDEO_UPGRADE_METHODS } from '../musicVideoRenderTier.js';
-import { galleryImageName, musicVideoUpscaleFields } from '../musicVideoValidation.js';
+import { MUSIC_VIDEO_TIERED_CLIP_SETTINGS, galleryImageName, musicVideoUpscaleFields } from '../musicVideoValidation.js';
 import { MUSIC_VIDEO_WIPES, MUSIC_VIDEO_WIPE_SEC } from '../musicVideoWipes.js';
 import { videoHistoryIdSchema } from './shared.js';
 
@@ -167,12 +167,7 @@ const musicVideoClipTargetSchema = z.object({
   backend: z.enum(['local', 'grok', 'fal', 'runway', 'gemini', 'higgsfield', 'google']).optional(),
   modelId: z.string().max(300).optional(),
   generationMode: z.string().max(80).optional(),
-  higgsfieldModelId: z.string().min(1).max(100).nullable().optional(),
-  higgsfieldDuration: z.number().int().min(2).max(30).nullable().optional(),
-  higgsfieldResolution: z.enum(['480p', '720p', '1080p']).nullable().optional(),
-  googleModelId: z.string().min(1).max(100).nullable().optional(),
-  googleDuration: z.number().int().min(1).max(60).nullable().optional(),
-  googleResolution: z.enum(['720p', '1080p']).nullable().optional(),
+  ...MUSIC_VIDEO_TIERED_CLIP_SETTINGS,
   grokDuration: z.number().positive().max(60).optional(),
   numFrames: z.number().int().positive().max(1000).optional(),
   audioReactiveScale: z.number().min(0).max(4).optional(),

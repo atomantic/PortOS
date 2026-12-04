@@ -163,8 +163,9 @@ export function SharingTab() {
 
   const handleStrictPullToggle = (next) => save({
     scope: 'strict-pull',
+    slicePath: 'federation',
     fields: ['strictPull'],
-    patch: { federation: { strictPullAuthorization: next } },
+    patch: { strictPullAuthorization: next },
     normalize: (submitted) => ({ ...submitted, strictPull: next }),
     successMessage: next ? 'Strict pull authorization on' : 'Strict pull authorization off',
     failureLabel: 'Could not save strict pull authorization',
@@ -206,8 +207,9 @@ export function SharingTab() {
 
   const handleProviderSave = () => save({
     scope: 'provider',
+    slicePath: 'federation',
     fields: PROVIDER_FIELDS,
-    patch: (submitted) => ({ federation: { mediaProvider: buildMediaProvider(submitted) } }),
+    patch: (submitted) => ({ mediaProvider: buildMediaProvider(submitted) }),
     normalize: (submitted) => {
       const mediaProvider = buildMediaProvider(submitted);
       return {
@@ -218,7 +220,7 @@ export function SharingTab() {
         visualModels: Object.fromEntries(VISUAL_KINDS.map(({ kind, field }) => [kind, mediaProvider[field]])),
       };
     },
-    successMessage: (body) => (body.federation.mediaProvider.enabled ? 'Media provider enabled' : 'Media provider disabled'),
+    successMessage: (body) => (body.mediaProvider.enabled ? 'Media provider enabled' : 'Media provider disabled'),
     failureLabel: 'Could not save media provider settings',
   });
 

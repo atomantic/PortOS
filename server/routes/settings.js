@@ -1,27 +1,12 @@
 import { saveCredential } from '../services/credentialWriter.js';
 import { Router } from '../lib/http/index.js';
 import {
-  settingsPutSchema, onboardingSettingsSchema, onboardingDecisionSchema, onboardingRecipeSchema, onboardingPresentationRequestSchema, onboardingAcknowledgmentSchema, recoveryCoverageSchema,
-  settingsSlicePatchSchema,
-  autoUpdateSettingsSchema,
-  featureProviderConfigSchema,
-  autofixerSettingsSchema,
-  localLlmSettingsSchema,
-  creativeDirectorSettingsSchema,
-  musicSettingsSchema,
-  seriesAutopilotSettingsSchema,
-  imageGenGrokSettingsSchema,
-  imageGenAgySettingsSchema,
-  imageGenFalSettingsSchema,
-  imageGenRunwaySettingsSchema,
-  imageGenHiggsfieldSettingsSchema,
-  imageGenGoogleSettingsSchema,
-  imageGenGeminiSettingsSchema,
-  renderDefaultsSettingsSchema,
-  videoGenSettingsSchema,
+  settingsPutSchema, onboardingDecisionSchema, onboardingRecipeSchema, onboardingPresentationRequestSchema, onboardingAcknowledgmentSchema, recoveryCoverageSchema,
   aiAssignmentUpdateSchema,
   eidoverseRepoSchema,
+  overlayParsedSlice,
 } from '../lib/settingsValidation.js';
+import { settingsSlicePatchSchema, SETTINGS_SLICE_VALIDATORS, isKnownSettingsRoot } from '../lib/settingsSlices.js';
 import { emitToOperators } from '../services/socketIo.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { SETUP_RECIPES } from '../lib/setupRecipes.js';
@@ -46,37 +31,17 @@ import { ensureEidoverseHost } from '../services/eidoverse/eidoverseHost.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { isAllowedPython } from '../lib/pythonSetup.js';
 import { CLOUD_IMAGE_GEN_MODES, CLOUD_VIDEO_GEN_MODES, HOSTED_MEDIA_BACKENDS, IMAGE_GEN_MODE } from '../lib/generationModes.js';
-import { deepMerge, isPlainObject } from '../lib/objects.js';
-import { partialWithoutDefaults } from '../lib/zodCompat.js';
+import { isPlainObject } from '../lib/objects.js';
 import { resolveBackupConfig } from '../lib/backupConfig.js';
 import { storableAutoUpdateConfig } from '../lib/sharedSchemas.js';
-import { DEFAULT_UNTRUSTED_CONTENT_POLICY, untrustedContentSettingsSchema } from '../lib/untrustedContent.js';
-import { skillsSettingsSchema } from '../lib/skillsValidation.js';
-import { agentContextSettingsSchema } from '../lib/agent/agentContextValidation.js';
-import { federationSettingsSchema } from '../lib/federatedMediaValidation.js';
+import { DEFAULT_UNTRUSTED_CONTENT_POLICY } from '../lib/untrustedContent.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { codeReviewSettingsSchema, namedOrchestrationProfileSchema, orchestrationProfilesSettingsSchema } from '../lib/cos/cosValidation.js';
-import { imessageConfigSchema, signalConfigSchema, beeperSettingsSchema, beeperSavedScopesSchema, spotifyConfigSchema, youtubeConfigSchema } from '../lib/mediaValidation.js';
-import { pipelineEditorialChecksSettingsSchema } from '../lib/pipelineValidation.js';
-import { privacySettingsSchema } from '../lib/privacyValidation.js';
-import { filmLookSavedPresetsSchema } from '../lib/filmLookValidation.js';
-import { dockerContainmentSettingsSchema } from '../lib/dockerContainmentValidation.js';
-import { codeAnimationExecutionArmedSchema } from '../lib/codeAnimationContainment.js';
+import { namedOrchestrationProfileSchema } from '../lib/cos/cosValidation.js';
+import { privateCredentialParamsSchema, privateCredentialInputSchemaFor } from '../lib/providerValidation.js';
 import {
-  privateCredentialParamsSchema, privateCredentialInputSchemaFor, harnessSettingsSchema,
-  credentialBootstrapsSettingsSchema
-} from '../lib/providerValidation.js';
-import { backupConfigSchema } from '../lib/backupValidation.js';
-import { sharingSettingsPatchSchema } from '../lib/sharingValidation.js';
-import {
-  locationSettingsSchema, hideFirstRunCardSchema, networkSetupPreferenceSchema, settingsEmbeddingsSchema, memoryClassifierSettingsSchema,
-  apiAccessSettingsSchema, instanceFeatureSettingsSchema, instanceFeatureIdSchema, instanceFeatureUpdateSchema,
-  instanceFeatureGroupSettingsSchema, instanceFeatureGroupIdSchema, instanceFeatureGroupUpdateSchema
+  instanceFeatureIdSchema, instanceFeatureUpdateSchema, instanceFeatureGroupIdSchema, instanceFeatureGroupUpdateSchema
 } from '../lib/instanceSettingsValidation.js';
-import { featurePrioritySettingsSchema } from '../lib/featurePriorityValidation.js';
-import { layeredIntelligenceSettingsSchema } from '../lib/appValidation.js';
 import { logEidoverseStartupDeferred } from '../lib/eidoverseStartupLog.js';
-import { subscriptionCostsMapSchema, subscriptionPlanTiersMapSchema, usageApiBilledInstanceIdsSchema } from '../lib/usageValidation.js';
 
 const router = Router();
 
@@ -176,69 +141,21 @@ const redactExternalTokens = (settings) => {
   return next;
 };
 
-// Sub-keys this route must never clobber, because it isn't their write path.
-// `updateSettings` shallow-merges TOP-LEVEL keys, so an incoming `imageGen` /
-// `civitai` / `videoGen` object replaces the stored one wholesale — and a
-// client that GETs settings, rebuilds the parent and PUTs it back (e.g.
-// `patchSettingsSlice('imageGen.local', …)`) would drop any sub-key it never
-// saw or never rendered. A parent absent from the patch needs nothing — the
-// top-level merge keeps the stored object untouched.
-//
-//   - imageGen.hfToken / civitai.apiKey: write-only tokens, redacted out of
-//     GET, owned by /setup/hf-token and /loras/auth/civitai. Re-injected only
-//     when the incoming parent omits them, so those routes can still write.
+// Write-only tokens two levels down (`videoGen.<backend>.apiKey`, #8997) that
+// the one-level slice merge cannot keep: an incoming `videoGen.fal` object
+// replaces the stored `fal` as a value, so the key — redacted out of GET and
+// owned by the credential routes — is re-injected when the incoming backend
+// object omits it. (A key one level down, `imageGen.hfToken`, `civitai.apiKey`
+// and the legacy `beeper.token`, survives the slice merge itself.)
 const preserveExternallyOwnedKeys = (next, current) => {
-  const carryOver = (parentKey, childKey) => {
-    const incoming = next[parentKey];
-    const stored = current?.[parentKey]?.[childKey];
-    if (!isPlainObject(incoming) || childKey in incoming || stored === undefined) return;
-    next[parentKey] = { ...incoming, [childKey]: stored };
-  };
-  // Same carryOver contract, one level deeper — for `videoGen.fal.apiKey` /
-  // `videoGen.reactor.apiKey` (#8997), which live under a grandchild key
-  // rather than a direct child of the top-level slice.
-  const carryOverNested = (parentKey, childKey, grandchildKey) => {
-    const incomingParent = next[parentKey];
-    if (!isPlainObject(incomingParent)) return;
-    const incoming = incomingParent[childKey];
-    const stored = current?.[parentKey]?.[childKey]?.[grandchildKey];
-    if (!isPlainObject(incoming) || grandchildKey in incoming) return;
-    if (stored === undefined) return;
-    next[parentKey] = { ...incomingParent, [childKey]: { ...incoming, [grandchildKey]: stored } };
-  };
-  carryOver('imageGen', 'hfToken');
-  carryOver('civitai', 'apiKey');
-  for (const backend of VIDEO_GEN_API_KEY_BACKENDS) carryOverNested('videoGen', backend, 'apiKey');
-  // beeperSettingsSchema is `.strict()` with no `token`/`tokenExpiresAt`
-  // field, so a valid `beeper` PUT through this route can never carry either
-  // — without this, the generic top-level shallow merge (`{ ...current,
-  // ...settingsPatch }`) would REPLACE `current.beeper` wholesale and silently
-  // wipe out a legacy hand-edited token that `resolveBeeperToken` still falls
-  // back to (#31's own credential lives in Postgres, out of reach of this
-  // route entirely).
-  carryOver('beeper', 'token');
-  carryOver('beeper', 'tokenExpiresAt');
-  return next;
-};
-
-// `federation` is the one top-level slice with more than one owning surface:
-// Settings → Sharing writes `mediaProvider` and `strictPullAuthorization`, while
-// Instances → Unattended render routing writes `mediaRouting`. The generic
-// top-level shallow merge replaces the slice wholesale, so whichever PUT lands
-// second silently reverts the other surface's freshly saved sub-key (#4703).
-// Merging per sub-key here removes that class instead of narrowing it — and
-// because `updateSettingsWith` runs inside the settings write queue, `current`
-// is always the freshest persisted snapshot, not the one the client read.
-//
-// A SHALLOW per-sub-key merge is deliberately enough: every sub-key today has
-// exactly one owning surface, so an incoming sub-key is a complete value for it.
-// "Absent vs present-but-empty" falls straight out of the spread — an omitted
-// sub-key keeps the stored value, while one sent as `{}` or `null` applies the
-// clear the user actually asked for. A FUTURE sub-key written by two surfaces
-// would need its own deeper merge added here.
-const mergeFederationSlice = (next, current) => {
-  if (!isPlainObject(next.federation) || !isPlainObject(current?.federation)) return next;
-  next.federation = { ...current.federation, ...next.federation };
+  const incomingParent = next.videoGen;
+  if (!isPlainObject(incomingParent)) return next;
+  for (const backend of VIDEO_GEN_API_KEY_BACKENDS) {
+    const incoming = incomingParent[backend];
+    const stored = current?.videoGen?.[backend]?.apiKey;
+    if (!isPlainObject(incoming) || 'apiKey' in incoming || stored === undefined) continue;
+    next.videoGen = { ...next.videoGen, [backend]: { ...incoming, apiKey: stored } };
+  }
   return next;
 };
 
@@ -468,78 +385,26 @@ router.delete('/orchestration-profiles/:id', asyncHandler(async (req, res) => {
   res.json(result);
 }));
 
-// Declarative slice → schema table. Each slice is validated only when present
-// (`!== undefined`), so null/false/'' payloads are checked like any other value.
-// Dotted paths reach nested slices (the imageGen parent stays polymorphic; only
-// its per-backend sub-slices have schemas). Federation routing and the local
-// Python path also need checks beyond their schemas.
-const SETTINGS_SLICE_VALIDATORS = [
-  ['orchestrationProfiles', orchestrationProfilesSettingsSchema],
-  ['filmLookPresets', filmLookSavedPresetsSchema],
-  ['untrustedContent', untrustedContentSettingsSchema],
-  ['skills', skillsSettingsSchema],
-  ['harnesses', harnessSettingsSchema],
-  ['credentialBootstraps', credentialBootstrapsSettingsSchema],
-  ['backup', partialWithoutDefaults(backupConfigSchema)],
-  ['autoUpdate', autoUpdateSettingsSchema],
-  ['autofixer', autofixerSettingsSchema.partial()],
-  ['calendarSync', featureProviderConfigSchema.partial()],
-  ['codeReview', codeReviewSettingsSchema.partial()],
-  ['creativeDirector', creativeDirectorSettingsSchema.partial()],
-  ['music', musicSettingsSchema.partial()],
-  ['location', locationSettingsSchema],
-  ['networkSetupPreference', networkSetupPreferenceSchema],
-  ['onboarding', onboardingSettingsSchema],
-  ['hideFirstRunCard', hideFirstRunCardSchema],
-  ['embeddings', settingsEmbeddingsSchema.partial()],
-  ['memoryClassifier', memoryClassifierSettingsSchema],
-  ['localLlm', localLlmSettingsSchema],
-  ['imessage', imessageConfigSchema.partial()],
-  ['signal', signalConfigSchema.partial()],
-  ['beeperSavedScopes', beeperSavedScopesSchema],
-  ['beeper', beeperSettingsSchema],
-  ['spotify', spotifyConfigSchema.partial()],
-  ['youtube', youtubeConfigSchema.partial()],
-  ['apiAccess', apiAccessSettingsSchema.partial()],
-  ['dockerContainment', dockerContainmentSettingsSchema],
-  ['codeAnimationExecutionArmed', codeAnimationExecutionArmedSchema.nullable()],
-  ['instanceFeatures', instanceFeatureSettingsSchema],
-  ['instanceFeatureGroups', instanceFeatureGroupSettingsSchema],
-  ['featurePriorities', featurePrioritySettingsSchema],
-  ['agentContext', agentContextSettingsSchema],
-  ['pipelineEditorialChecks', pipelineEditorialChecksSettingsSchema.partial()],
-  ['privacy', privacySettingsSchema.partial()],
-  ['seriesAutopilot', seriesAutopilotSettingsSchema.partial()],
-  ['imageGen.grok', imageGenGrokSettingsSchema.partial()],
-  ['imageGen.agy', imageGenAgySettingsSchema.partial()],
-  ['imageGen.runway', imageGenRunwaySettingsSchema.partial()],
-  ['imageGen.fal', imageGenFalSettingsSchema.partial()],
-  ['imageGen.higgsfield', imageGenHiggsfieldSettingsSchema.partial()],
-  ['imageGen.google', imageGenGoogleSettingsSchema.partial()],
-  ['imageGen.gemini', imageGenGeminiSettingsSchema.partial()],
-  ['renderDefaults', renderDefaultsSettingsSchema],
-  ['videoGen', videoGenSettingsSchema],
-  ['layeredIntelligence', layeredIntelligenceSettingsSchema.partial()],
-  ['subscriptionCosts', subscriptionCostsMapSchema],
-  ['subscriptionPlanTiers', subscriptionPlanTiersMapSchema],
-  ['usageApiBilledInstanceIds', usageApiBilledInstanceIdsSchema],
-  ['sharingDisplayName', sharingSettingsPatchSchema.shape.sharingDisplayName],
-  ['sharingBio', sharingSettingsPatchSchema.shape.sharingBio],
-  ['federation', federationSettingsSchema],
-];
-
-// Overlay parsed fields on the submitted slice to preserve forward-compatible
-// fields, including nested fields stripped by Zod's default object policy.
-const parseSettingsPatch = async (body) => {
+// Validate every slice the patch carries against the validator table. Parsed fields are overlaid on the submitted slice to preserve forward-compatible
+// fields, including nested fields stripped by Zod's default object policy; a field sent as `null` the schema does not keep becomes `undefined`, which
+// the slice merge reads as "remove this key" (see overlayParsedSlice).
+const validateSlices = (body) => {
   const patch = { ...body };
   for (const [path, schema] of SETTINGS_SLICE_VALIDATORS) {
     const [root, child] = path.split('.');
     const slice = child ? patch[root]?.[child] : patch[root];
     if (slice === undefined) continue;
     const parsed = validateRequest(schema, slice);
-    const normalized = isPlainObject(parsed) ? deepMerge(slice, parsed) : parsed;
+    const normalized = isPlainObject(parsed) ? overlayParsedSlice(slice, parsed) : parsed;
     patch[root] = child ? { ...patch[root], [child]: normalized } : normalized;
   }
+  return patch;
+};
+
+// Checks beyond the schemas, applied to what a request itself carries. They are not re-run on the MERGED slice: a peer that left the tailnet after a
+// routing was saved must not block an unrelated save of the same slice.
+const assertSliceInvariants = async (patch) => {
+  await assertAutofixerProvider(patch.autofixer?.providerId);
   if (patch.federation !== undefined) {
     // The schema only proves a route is well-SHAPED. A route naming a peer that
     // is unknown, switched off, not a media provider, not allowlisted for that
@@ -559,7 +424,41 @@ const parseSettingsPatch = async (body) => {
       status: 400, code: 'INVALID_PYTHON_PATH',
     });
   }
+};
+
+const parseSettingsPatch = async (body) => {
+  const patch = validateSlices(body);
+  await assertSliceInvariants(patch);
   return patch;
+};
+
+// `undefined` is the tombstone a null-clear leaves behind. Dropping it here (rather than leaving it for JSON.stringify) keeps the in-memory settings
+// object, the realtime event and the response identical to what is persisted.
+const pruneUndefined = (value) => {
+  if (!isPlainObject(value)) return value;
+  return Object.fromEntries(Object.entries(value)
+    .filter(([, child]) => child !== undefined)
+    .map(([key, child]) => [key, pruneUndefined(child)]));
+};
+
+// Keys stored inside a slice that its schema does not describe because another route owns them (the legacy Beeper token, see preserveExternallyOwnedKeys
+// and redactExternalTokens). The slice merge keeps them; the merged-slice recheck must not hold them to the slice's strict schema.
+const EXTERNALLY_OWNED_SLICE_KEYS = Object.freeze({ beeper: ['token', 'tokenExpiresAt'] });
+const withoutExternallyOwnedKeys = (key, slice) => {
+  const owned = EXTERNALLY_OWNED_SLICE_KEYS[key];
+  if (!owned || !isPlainObject(slice)) return slice;
+  return Object.fromEntries(Object.entries(slice).filter(([child]) => !owned.includes(child)));
+};
+
+// Both write primitives merge an object slice one level into the stored slice: a key the request omits keeps its stored value, a key it carries
+// replaces that key (nested objects and arrays as values), and `null` clears it per the slice's schema. A slice the request sends whose stored
+// value is not an object (or is absent) is written as sent.
+const mergeSlices = (current, patch) => {
+  const next = { ...current };
+  for (const [key, incoming] of Object.entries(patch)) {
+    next[key] = pruneUndefined(isPlainObject(incoming) && isPlainObject(current[key]) ? { ...current[key], ...incoming } : incoming);
+  }
+  return next;
 };
 
 const saveSettingsPatch = async (body, slicePatch) => {
@@ -595,10 +494,10 @@ const saveSettingsPatch = async (body, slicePatch) => {
     usageApiBilledInstanceIds: apiBilledPatch,
     ...initialSettingsPatch
   } = body || {};
-  // updateSettingsWith (not updateSettings) so the multi-owner `federation`
-  // slice merges per sub-key and persisted write-only tokens the incoming patch
-  // omits get re-injected — both against the freshest snapshot inside the write
-  // queue (see mergeFederationSlice / preserveExternallyOwnedKeys).
+  // updateSettingsWith (not updateSettings) so object slices merge into, and
+  // persisted write-only tokens the incoming patch omits are kept from, the
+  // freshest snapshot inside the write queue (see mergeSlices /
+  // preserveExternallyOwnedKeys).
   // `actor: 'user'` is what separates a save made HERE — a human on the Settings
   // page — from every other `save()` caller (schedulers, sync hooks, feature
   // writes), which keep the `'system'` default in the operator-action ledger (#5594).
@@ -610,8 +509,7 @@ const saveSettingsPatch = async (body, slicePatch) => {
   let previousItermFeature;
   let previousDockerContainmentEnabled;
   let merged = await updateSettingsWith(async (current) => {
-    // Read inside the queue, against the freshest persisted snapshot (same
-    // reasoning as `mergeFederationSlice` above) — a stale pre-image here could
+    // Read inside the queue, against the freshest persisted snapshot — a stale pre-image here could
     // read a no-op as a flip, or a real flip as a no-op.
     if (slicePatch) {
       const { slicePath, partial } = slicePatch;
@@ -622,9 +520,6 @@ const saveSettingsPatch = async (body, slicePatch) => {
       // as values replace that key, including explicit clearing.
       const updated = { ...(isPlainObject(existing) ? existing : {}), ...partial };
       settingsPatch = { [root]: child ? { ...parent, [child]: updated } : updated };
-      // The request partial is already normalized. Recheck the merged slice
-      // against the shared contracts without rewriting stored, omitted fields.
-      await parseSettingsPatch(settingsPatch);
     }
     previousBeeperEnabled = current?.beeper?.enabled === true;
     previousBeeperIntervalMinutes = current?.beeper?.intervalMinutes;
@@ -632,16 +527,11 @@ const saveSettingsPatch = async (body, slicePatch) => {
     previousBeeperGates = JSON.stringify([current?.instanceFeatures?.beeper, current?.instanceFeatureGroups?.comms]);
     previousItermFeature = current?.instanceFeatures?.iterm?.enabled;
     previousDockerContainmentEnabled = current?.instanceFeatures?.['docker-containment']?.enabled === true;
-    // Provider picker and promotion controls save independent keys in this
-    // slice. Merge while holding the settings write queue to retain both.
-    const next = { ...current, ...settingsPatch };
-    if (settingsPatch.autofixer !== undefined) {
-      next.autofixer = { ...current.autofixer, ...settingsPatch.autofixer };
-    }
-    return preserveExternallyOwnedKeys(
-      mergeFederationSlice(next, current),
-      current,
-    );
+    const next = mergeSlices(current, settingsPatch);
+    // Recheck the merged slices against the shared contracts. Only the validation
+    // outcome is used: stored fields the request omitted are never rewritten.
+    validateSlices(Object.fromEntries(Object.keys(settingsPatch).map((key) => [key, withoutExternallyOwnedKeys(key, next[key])])));
+    return preserveExternallyOwnedKeys(next, current);
   }, { actor: 'user' });
   if (settingsPatch.instanceFeatures?.eidoverse !== undefined) {
     const { reconcileEidoverseRuntime } = await import('../services/eidoverse/eidoverseRuntime.js');
@@ -731,12 +621,20 @@ const saveSettingsPatch = async (body, slicePatch) => {
   return sanitizeSettingsForResponse(merged);
 };
 
-// PUT remains a top-level replacement contract for whole-form and older callers.
+// Keys a PUT may still carry but never writes: `saveSettingsPatch` strips them, so a legacy client or restore dump that echoes one is tolerated.
+const STRIPPED_PUT_KEYS = new Set(['secrets', 'passwordRiskRevision', 'gpuQuietHours', 'catalogUserTypes', 'usageNativeAccountSelections']);
+
+// PUT writes top-level keys. A key whose stored value is an object is merged one level, exactly as the slice PATCH merges (see mergeSlices), and
+// every slice is validated through the same table. A key no validator owns is refused rather than stored unchecked.
 router.put('/', asyncHandler(async (req, res) => {
-  const patch = await parseSettingsPatch(validateRequest(settingsPutSchema, req.body));
+  const body = validateRequest(settingsPutSchema, req.body);
+  const unknown = Object.keys(body).filter((key) => !STRIPPED_PUT_KEYS.has(key) && !isKnownSettingsRoot(key));
+  if (unknown.length) {
+    throw new ServerError(`Unknown settings key: ${unknown.join(', ')}`, { status: 400, code: 'VALIDATION_ERROR' });
+  }
+  const patch = await parseSettingsPatch(body);
   // Whole-form clients may echo an old GET. Only keyed operations own guide choices.
   delete patch.onboarding;
-  await assertAutofixerProvider(patch.autofixer?.providerId);
   res.json(await saveSettingsPatch(patch));
 }));
 
@@ -776,6 +674,8 @@ router.patch('/onboarding/:recipeId', asyncHandler(async (req, res) => {
 
 router.patch('/slice', asyncHandler(async (req, res) => {
   const patch = validateRequest(settingsSlicePatchSchema, req.body);
+  const [root, child] = patch.slicePath.split('.');
+  await assertSliceInvariants({ [root]: child ? { [child]: patch.partial } : patch.partial });
   res.json(await saveSettingsPatch({}, patch));
 }));
 

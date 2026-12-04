@@ -113,7 +113,7 @@ function readBackup({ settings }) {
   };
 }
 
-const writeBackup = (values) => ({ backup: values });
+const writeBackup = (values) => values;
 
 export function BackupTab({ initialHistoryOpen = false }) {
   const destPathId = useId();
@@ -130,6 +130,8 @@ export function BackupTab({ initialHistoryOpen = false }) {
   const { values: form, saved, isDirty: dirty, set, state, loadError, retry, save, saving, discard, guard } = useSettingsSlice({
     read: readBackup,
     write: writeBackup,
+    // The server's atomic slice PATCH: the backup slice is replaced as a whole, never merged with a stale read.
+    slicePath: 'backup',
     load: loadBackup,
     onLoaded: ({ settings, status, statusLoadError }) => {
       const savedRetention = settings.backup.retentionCount;

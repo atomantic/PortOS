@@ -131,7 +131,7 @@ export function useVideoGenForm({
     isGrok, isFal, isReactor, isRunway, isGemini, isHiggsfield, isGoogle,
   } = caps;
   const { falModel } = caps.fal;
-  const { runwayModelId, setRunwayModelId, setRunwayInputs } = caps.runway;
+  const { runwayClip: { modelId: runwayModelId }, setRunwayClip, setRunwayInputs } = caps.runway;
   const { higgsfieldModel } = caps.higgsfield;
   const { googleModel } = caps.google;
 
@@ -613,7 +613,7 @@ export function useVideoGenForm({
   const handleModeChange = (next) => {
     setMode(next);
     if (next !== mode) setRunwayInputs({});
-    if (isRunway) setRunwayModelId(RUNWAY_SPECIAL_VIDEO_MODELS.find((m) => m.mode === next)?.id || (getRunwaySpecialVideoModel(runwayModelId) ? '' : runwayModelId));
+    if (isRunway) setRunwayClip({ modelId: RUNWAY_SPECIAL_VIDEO_MODELS.find((m) => m.mode === next)?.id || (getRunwaySpecialVideoModel(runwayModelId) ? '' : runwayModelId) });
     if (RUNWAY_SPECIAL_VIDEO_MODES.includes(next)) {
       clearSourceImage();
       clearLastImage();
@@ -812,17 +812,12 @@ export function useVideoGenForm({
 
   // Snapshot the validated fields used by each submission lane.
   const { grokDuration } = caps.grok;
-  const { falDuration, falModelId, falResolution, falGenerateAudio } = caps.fal;
-  const { runwayDuration, runwayResolution, runwayInputs } = caps.runway;
-  const { higgsfieldModelId, higgsfieldDuration, higgsfieldResolution, higgsfieldGenerateAudio } = caps.higgsfield;
-  const { googleModelId, googleDuration, googleResolution, googleGenerateAudio } = caps.google;
+  const { hostedClips } = caps;
+  const { runwayInputs } = caps.runway;
   const { reactorClipId, reactorSeconds, reactorSeed, reactorAspect } = caps.reactor;
   const submissionState = {
-    hostedLane, grokDuration, falDuration, falModelId, falResolution, falGenerateAudio,
+    hostedLane, grokDuration, hostedClips, runwayInputs,
     reactorClipId, reactorSeconds, reactorSeed, reactorAspect, remoteSubmissionFields,
-    runwayModelId, runwayDuration, runwayResolution, runwayInputs,
-    higgsfieldModelId, higgsfieldDuration, higgsfieldResolution, higgsfieldGenerateAudio,
-    googleModelId, googleDuration, googleResolution, googleGenerateAudio,
     displaySleepEnabled,
     prompt, negativePrompt, stylePreset, selectedUniverse,
     width, height, mode, sourceImageFile, sourceImageUpload,

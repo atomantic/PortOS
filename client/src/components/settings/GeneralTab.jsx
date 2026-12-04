@@ -77,16 +77,17 @@ export function GeneralTab() {
 
   const handleSaveLocation = () => save({
     scope: 'location',
+    slicePath: 'location',
     fields: ['lat', 'lon'],
     patch: (submitted) => {
       const { lat: parsedLat, lon: parsedLon } = parseLocation(submitted);
-      return { location: { lat: parsedLat, lon: parsedLon } };
+      return { lat: parsedLat, lon: parsedLon };
     },
     normalize: (submitted) => {
       const { lat: parsedLat, lon: parsedLon } = parseLocation(submitted);
       return { ...submitted, lat: parsedLat === null ? '' : String(parsedLat), lon: parsedLon === null ? '' : String(parsedLon) };
     },
-    successMessage: (body) => (body.location.lat === null ? 'Location cleared' : `Location set to ${body.location.lat}, ${body.location.lon}`),
+    successMessage: (body) => (body.lat === null ? 'Location cleared' : `Location set to ${body.lat}, ${body.lon}`),
     failureLabel: 'Could not save location',
   });
 

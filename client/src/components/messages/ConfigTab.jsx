@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Plus, Trash2, RefreshCw, Mail, Globe, MessageSquare, Save, ExternalLink, User } from '../icons';
 import toast from '../ui/Toast';
 import { formatDateTime } from '../../utils/formatters';
-import { getSettings, updateSettings } from '../../services/apiSystem.js';
+import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import {
   enableGmailApi,
   createMessageAccount,
@@ -136,22 +136,20 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
     savingConfigRef.current = true;
     setSavingConfig(true);
     const patch = {
-      messages: {
-        triage: {
-          providerId: triageSelectedProviderId,
-          model: triageSelectedModel
-        },
-        reply: {
-          providerId: replySelectedProviderId,
-          model: replySelectedModel
-        },
-        replyTemplate: config.replyTemplate,
-        ...(Object.hasOwn(config, "legacyForwardTemplate") ? { forwardTemplate: config.legacyForwardTemplate } : {}),
-        voiceMode: config.voiceMode
-      }
+      triage: {
+        providerId: triageSelectedProviderId,
+        model: triageSelectedModel
+      },
+      reply: {
+        providerId: replySelectedProviderId,
+        model: replySelectedModel
+      },
+      replyTemplate: config.replyTemplate,
+      ...(Object.hasOwn(config, "legacyForwardTemplate") ? { forwardTemplate: config.legacyForwardTemplate } : {}),
+      voiceMode: config.voiceMode
     };
     let failure = null;
-    const result = await updateSettings(patch, { silent: true })
+    const result = await patchSettingsSlice('messages', patch, { silent: true })
       .catch(err => { failure = err; return null; })
       .finally(() => {
         savingConfigRef.current = false;

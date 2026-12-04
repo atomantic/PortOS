@@ -12,6 +12,7 @@ import { getRunwayVideoModel, runwayVideoResolutions } from '../runwayVideoModel
 import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, getHiggsfieldVideoModel } from '../higgsfieldVideoModels.js';
 import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel } from '../googleVideoModels.js';
 import { falSceneTake, meteredSceneTake, runwaySceneTake } from './musicVideoShotTiming.js';
+import { hostedClipField, hostedClipRequest } from '../hostedVideoClipFields.js';
 
 export const MUSIC_VIDEO_RENDER_TIERS = Object.freeze(['draft', 'final']);
 // How an approved draft shot is upgraded (#16136); lives here so validation imports no shot-prompt closure.
@@ -48,6 +49,12 @@ function pickRenderTierResolution(options, tier, ceiling = null) {
   return under.length ? under.at(-1) : options[0];
 }
 
+// Lanes whose catalog models list their own size tiers.
+const TIERED_CATALOGS = {
+  higgsfield: { defaultModelId: HIGGSFIELD_DEFAULT_VIDEO_MODEL, getModel: getHiggsfieldVideoModel },
+  google: { defaultModelId: GOOGLE_DEFAULT_VIDEO_MODEL, getModel: getGoogleVideoModel },
+};
+
 const performanceFalField = (take) => (take.music ? 'falMusicResolution' : 'falLipSyncResolution');
 
 /**
@@ -58,30 +65,25 @@ const performanceFalField = (take) => (take.music ? 'falMusicResolution' : 'falL
  */
 function sceneRenderTierTarget(backend, { scene = null, scenes = null, videoSettings = {} } = {}) {
   const settings = videoSettings || {};
+  const field = hostedClipField(backend, 'resolution');
   if (backend === 'fal') {
     const take = falSceneTake({ scene, scenes, videoSettings: settings });
     const options = orderedTiers(falVideoResolutions(getFalVideoModel(take.modelId)));
     return options ? {
-      settingsField: take.performance ? performanceFalField(take) : 'falResolution',
-      requestField: 'falResolution', modelId: take.modelId, options,
+      settingsField: take.performance ? performanceFalField(take) : field,
+      requestField: field, modelId: take.modelId, options,
     } : null;
   }
   if (backend === 'runway') {
     const take = runwaySceneTake({ scene, scenes, videoSettings: settings });
     const options = take.performance ? null : orderedTiers(runwayVideoResolutions(getRunwayVideoModel(take.modelId)));
-    return options ? { settingsField: 'runwayResolution', requestField: 'runwayResolution', modelId: take.modelId, options } : null;
+    return options ? { settingsField: field, requestField: field, modelId: take.modelId, options } : null;
   }
-  if (backend === 'higgsfield') {
-    const modelId = settings.higgsfieldModelId || HIGGSFIELD_DEFAULT_VIDEO_MODEL;
-    const options = orderedTiers(getHiggsfieldVideoModel(modelId)?.resolutions);
-    return options ? { settingsField: 'higgsfieldResolution', requestField: 'higgsfieldResolution', modelId, options } : null;
-  }
-  if (backend === 'google') {
-    const modelId = settings.googleModelId || GOOGLE_DEFAULT_VIDEO_MODEL;
-    const options = orderedTiers(getGoogleVideoModel(modelId)?.resolutions);
-    return options ? { settingsField: 'googleResolution', requestField: 'googleResolution', modelId, options } : null;
-  }
-  return null;
+  const catalog = Object.hasOwn(TIERED_CATALOGS, backend) ? TIERED_CATALOGS[backend] : null;
+  if (!catalog) return null;
+  const modelId = hostedClipRequest(backend, settings).modelId || catalog.defaultModelId;
+  const options = orderedTiers(catalog.getModel(modelId)?.resolutions);
+  return options ? { settingsField: field, requestField: field, modelId, options } : null;
 }
 
 /**

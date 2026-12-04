@@ -319,6 +319,7 @@ export async function runLocalGoalFidelityReview({ backend, model, objective, di
     backend,
     model,
     effort,
+    thinkingDefault: 'off',
     timeoutMs: budgetMs,
     reviewBudget,
     baseUrl,
@@ -366,6 +367,7 @@ export async function runLocalGoalFidelityReview({ backend, model, objective, di
     ...(result.effortUnsupported ? { effortUnsupported: true } : {}),
     ...verdict,
     inputChars,
+    ...(result.outputTokens !== undefined ? { outputTokens: result.outputTokens } : {}),
     ...(diffTruncated ? { diffTruncated: true } : {}),
   }
 }
@@ -407,6 +409,7 @@ export async function runLocalClaimCommentReview({ backend, model, comments, cur
     backend,
     model,
     effort,
+    thinkingDefault: 'off',
     timeoutMs,
     messages: [
       { role: 'system', content: CLAIM_COMMENT_REVIEW_SYSTEM_PROMPT },

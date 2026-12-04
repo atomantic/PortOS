@@ -11,6 +11,29 @@ const ltxSettings = { backend: 'local', modelId: model.id, generationMode: 'ltxR
 
 const request = (settings, input = {}) => buildSceneClipRequest({ scene, project, settings, ...input });
 
+// #21620: the clip fields come from one table now. Each body is the one a shot
+// requested before that change, from the same stored project settings.
+describe('buildSceneClipRequest hosted clip fields keep their wire shape', () => {
+  const tail = { mode: 'image', sourceImageFile: 'start.png', musicVideo: { projectId: 'p1', sceneId: 's1', compose: true, expectedShot: 'cutaway' } };
+  const head = (backend) => ({ prompt: 'A rider turns', backend });
+  it.each([
+    [{ backend: 'fal', falModelId: 'fal-ai/minimax/hailuo-02/standard/image-to-video', falDuration: 10, falResolution: '768P' },
+      { falModelId: 'fal-ai/minimax/hailuo-02/standard/image-to-video', falDuration: 10, falResolution: '768P' }],
+    [{ backend: 'fal' }, { falModelId: 'fal-ai/minimax/hailuo-02/standard/image-to-video', falDuration: 6, falResolution: '768P' }],
+    [{ backend: 'runway', runwayModelId: 'gen4_turbo', runwayDuration: 10, runwayResolution: '720p' },
+      { runwayModelId: 'gen4_turbo', runwayDuration: 10, runwayResolution: '720p' }],
+    [{ backend: 'runway' }, { runwayModelId: 'gen4.5', runwayDuration: 4, runwayResolution: '720p' }],
+    [{ backend: 'higgsfield', higgsfieldModelId: 'kling-video/v4.0', higgsfieldDuration: 10, higgsfieldResolution: '1080p' },
+      { higgsfieldModelId: 'kling-video/v4.0', higgsfieldResolution: '1080p', higgsfieldDuration: 10 }],
+    [{ backend: 'higgsfield' }, { higgsfieldModelId: 'bytedance/seedance-2.5', higgsfieldDuration: 4 }],
+    [{ backend: 'google', googleModelId: 'veo-3.1-generate-001', googleDuration: 8, googleResolution: '1080p' },
+      { googleModelId: 'veo-3.1-generate-001', googleResolution: '1080p', googleDuration: 8 }],
+    [{ backend: 'google' }, { googleModelId: 'veo-3.1-generate-001', googleDuration: 4 }],
+  ])('%o', (settings, fields) => {
+    expect(request(settings).body).toEqual({ ...head(settings.backend), ...fields, ...tail });
+  });
+});
+
 describe('buildSceneClipRequest', () => {
   it.each([
     ['grok', 'grokDuration'],

@@ -162,7 +162,7 @@ describe('VoiceTab TTS engine registry', () => {
       enabled: true, llm: { model: 'test-brain' },
       tts: { piper: { voice: selectedVoice, voicePath, speakerId: null } },
       realtime: { enabled: true }, avatar: { autoStart: false },
-    }, { silent: true });
+    }, { silent: true, setup: true });
   });
 
   it('offers Piper setup when existing Voice is broken and keeps failures actionable', async () => {
@@ -180,7 +180,7 @@ describe('VoiceTab TTS engine registry', () => {
     expect(within(guide).getByRole('alert')).toHaveTextContent('Piper download interrupted');
     expect(within(guide).getByRole('button', { name: 'Install Piper' })).toBeEnabled();
     expect(within(guide).queryByRole('link', { name: 'Open call console' })).toBeNull();
-    expect(voiceApi.updateVoiceConfig).toHaveBeenCalledWith({ enabled: true }, { silent: true });
+    expect(voiceApi.updateVoiceConfig).toHaveBeenCalledWith({ enabled: true }, { silent: true, setup: true });
     fireEvent.click(within(guide).getByRole('button', { name: 'Advanced settings' }));
     expect(await screen.findByLabelText('Hotkey')).toHaveValue('KeyM');
   });
@@ -244,7 +244,7 @@ describe('VoiceTab TTS engine registry', () => {
           piper: expect.objectContaining({ voice: 'en_GB-jenny_dioco-medium' }),
         }),
       }),
-      { silent: true },
+      { silent: true, setup: true },
     ));
   });
 
@@ -744,7 +744,7 @@ describe('VoiceTab fast-path and footer refresh', () => {
     await within(guide).findByRole('option', { name: 'test-brain' });
     fireEvent.change(within(guide).getByLabelText('LLM model'), { target: { value: 'test-brain' } });
     await act(async () => fireEvent.click(within(guide).getByRole('button', { name: 'Enable Voice' })));
-    expect(voiceApi.updateVoiceConfig).toHaveBeenCalledWith({ enabled: true, llm: { model: 'test-brain' } }, { silent: true });
+    expect(voiceApi.updateVoiceConfig).toHaveBeenCalledWith({ enabled: true, llm: { model: 'test-brain' } }, { silent: true, setup: true });
     fireEvent.click(within(guide).getByRole('button', { name: 'Advanced settings' }));
     expect(await screen.findByLabelText('System prompt')).toHaveValue('unsaved prompt');
     voiceApi.updateVoiceConfig.mockClear();

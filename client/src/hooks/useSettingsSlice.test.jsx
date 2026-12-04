@@ -115,6 +115,18 @@ describe('useSettingsSlice', () => {
     expect(updateSettings).not.toHaveBeenCalled();
   });
 
+  it('lets one save choose the slice PATCH while another save in the same tab stays on PUT', async () => {
+    getSettings.mockResolvedValue({ widget: { name: 'a' } });
+    patchSettingsSlice.mockResolvedValue({});
+    updateSettings.mockResolvedValue({});
+    const { result } = render();
+    await waitFor(() => expect(result.current.state).toBe('ready'));
+    await act(async () => { await result.current.save({ scope: 'slice', slicePath: 'widget', patch: { name: 'b' } }); });
+    expect(patchSettingsSlice).toHaveBeenCalledWith('widget', { name: 'b' }, { silent: true });
+    await act(async () => { await result.current.save({ scope: 'scalar', patch: { timezone: 'UTC' } }); });
+    expect(updateSettings).toHaveBeenCalledWith({ timezone: 'UTC' }, { silent: true });
+  });
+
   it('treats a write that throws as a refused save: dirty, scoped error, no request', async () => {
     getSettings.mockResolvedValue({ widget: { name: 'a' } });
     const { result } = render({ write: () => { throw new Error('Name is required.'); } });

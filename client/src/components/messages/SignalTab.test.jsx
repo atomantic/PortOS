@@ -2,11 +2,11 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({
-  getSettings: vi.fn(), updateSettings: vi.fn(), getSignalStatus: vi.fn(),
+  getSettings: vi.fn(), patchSettingsSlice: vi.fn(), getSignalStatus: vi.fn(),
   checkSignalSetup: vi.fn(), syncSignal: vi.fn(),
 }));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
-vi.mock('../../services/apiSystem.js', () => ({ getSettings: api.getSettings, updateSettings: api.updateSettings }));
+vi.mock('../../services/apiSystem.js', () => ({ getSettings: api.getSettings, patchSettingsSlice: api.patchSettingsSlice }));
 vi.mock('../../services/apiSignal.js', () => ({
   getSignalStatus: api.getSignalStatus,
   checkSignalSetup: api.checkSignalSetup,
@@ -23,7 +23,7 @@ beforeEach(() => {
 
 it('requires a saved opt-in before accessing Signal and explains a disabled setup response', async () => {
   let finishSave;
-  api.updateSettings.mockImplementation(() => new Promise((resolve) => { finishSave = resolve; }));
+  api.patchSettingsSlice.mockImplementation(() => new Promise((resolve) => { finishSave = resolve; }));
   api.checkSignalSetup.mockResolvedValue({ enabled: false });
   render(<SignalTab />);
   const sync = await screen.findByRole('button', { name: 'Sync now' });

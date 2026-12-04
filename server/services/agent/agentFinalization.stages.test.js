@@ -13,31 +13,21 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const emitLogMock = vi.fn();
-vi.mock('../cos/cosEvents.js', () => ({ emitLog: (...args) => emitLogMock(...args) }));
-
-const getAgentRecordMock = vi.fn(async () => null);
-const updateAgentMock = vi.fn(async () => null);
-const completeAgentMock = vi.fn(async () => ({ completedAt: '2026-11-20T00:00:00.000Z', result: {} }));
-vi.mock('../cos/cosAgentLifecycle.js', () => ({
-  getAgentRecord: (...args) => getAgentRecordMock(...args),
-  updateAgent: (...args) => updateAgentMock(...args),
-  completeAgent: (...args) => completeAgentMock(...args),
-}));
+import {
+  appendRunEvent as appendRunEventMock,
+  committedDuringRun as committedDuringRunMock,
+  completeAgent as completeAgentMock,
+  completeAgentRun as completeAgentRunMock,
+  detectPrimaryCheckoutDrift as detectPrimaryCheckoutDriftMock,
+  getAgentRecord as getAgentRecordMock,
+  processAgentCompletion as processAgentCompletionMock,
+  resolveFailedTaskDecision as resolveFailedTaskDecisionMock,
+  resolveFailedTaskUpdate as resolveFailedTaskUpdateMock,
+  resolveUndeliveredTaskUpdate as resolveUndeliveredTaskUpdateMock,
+  updateTask as updateTaskMock,
+} from './agentFinalization.test.fixture.js';
 
 vi.mock('../cos/cosAgentHistory.js', () => ({ getAgentsWithArchive: vi.fn(async () => []) }));
-
-const updateTaskMock = vi.fn(async () => ({}));
-vi.mock('../cos/cosTaskStore.js', () => ({ updateTask: (...args) => updateTaskMock(...args) }));
-
-const completeAgentRunMock = vi.fn(async () => null);
-vi.mock('./agentRunTracking.js', () => ({ completeAgentRun: (...args) => completeAgentRunMock(...args) }));
-
-const appendRunEventMock = vi.fn(async () => ({ appended: true }));
-vi.mock('./agentRunEventLog.js', () => ({ appendRunEvent: (...args) => appendRunEventMock(...args) }));
-
-const processAgentCompletionMock = vi.fn(async () => null);
-vi.mock('./agentCompletion.js', () => ({ processAgentCompletion: (...args) => processAgentCompletionMock(...args) }));
 
 const getAppDataForTaskMock = vi.fn(async () => null);
 vi.mock('./agentAppWorkspace.js', () => ({ getAppDataForTask: (...args) => getAppDataForTaskMock(...args) }));
@@ -73,23 +63,6 @@ vi.mock('./agentOutputHookDispatch.js', async (importOriginal) => {
   };
 });
 
-const committedDuringRunMock = vi.fn(async () => true);
-vi.mock('../../lib/gitCommitProbe.js', () => ({ committedDuringRun: (...args) => committedDuringRunMock(...args) }));
-
-const detectPrimaryCheckoutDriftMock = vi.fn(async () => ({ drifted: false }));
-vi.mock('../../lib/primaryCheckoutGuard.js', () => ({ detectPrimaryCheckoutDrift: (...args) => detectPrimaryCheckoutDriftMock(...args) }));
-
-const resolveFailedTaskDecisionMock = vi.fn(() => ({ status: 'pending' }));
-const resolveFailedTaskUpdateMock = vi.fn(async () => ({ status: 'pending', metadata: {} }));
-const resolveUndeliveredTaskUpdateMock = vi.fn(async (_task, outcome) => ({ status: 'pending', metadata: { taskOutcome: outcome } }));
-const resolveTypeFailureSignalMock = vi.fn(() => ({ record: 'skip' }));
-vi.mock('./agentErrorAnalysis.js', () => ({
-  resolveFailedTaskDecision: (...args) => resolveFailedTaskDecisionMock(...args),
-  resolveFailedTaskUpdate: (...args) => resolveFailedTaskUpdateMock(...args),
-  resolveUndeliveredTaskUpdate: (...args) => resolveUndeliveredTaskUpdateMock(...args),
-  resolveTypeFailureSignal: (...args) => resolveTypeFailureSignalMock(...args),
-}));
-
 const prepareCompletionTaskHandoffMock = vi.fn(async () => null);
 const recoverCompletionTaskHandoffMock = vi.fn(async () => ({ ok: true }));
 vi.mock('./agentCompletionTaskHandoff.js', () => ({
@@ -112,12 +85,6 @@ vi.mock('../../lib/spawnCwd.js', async (importOriginal) => {
     removeCreativeDirectorScratchCwd: (...args) => removeCreativeDirectorScratchCwdMock(...args),
   };
 });
-
-vi.mock('../provider/providers.js', () => ({ getActiveProvider: vi.fn(async () => null) }));
-vi.mock('../provider/providerStatus.js', () => ({
-  markProviderUsageLimit: vi.fn(async () => null),
-  markProviderUnavailable: vi.fn(async () => null),
-}));
 
 import {
   createCompletionContext,
@@ -154,6 +121,10 @@ function baseInput(overrides = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  committedDuringRunMock.mockResolvedValue(true);
+  resolveFailedTaskDecisionMock.mockReturnValue({ status: 'pending' });
+  resolveFailedTaskUpdateMock.mockResolvedValue({ status: 'pending', metadata: {} });
+  resolveUndeliveredTaskUpdateMock.mockImplementation(async (_task, outcome) => ({ status: 'pending', metadata: { taskOutcome: outcome } }));
   getAgentRecordMock.mockResolvedValue(null);
   completeAgentMock.mockResolvedValue({ completedAt: '2026-11-20T00:00:00.000Z', result: {} });
   updateTaskMock.mockResolvedValue({});

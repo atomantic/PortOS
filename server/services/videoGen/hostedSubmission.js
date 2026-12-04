@@ -21,6 +21,7 @@ import { HIGGSFIELD_DEFAULT_VIDEO_MODEL, buildHiggsfieldVideoRequest } from '../
 import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel, buildGoogleVideoRequest } from '../../lib/googleVideoModels.js';
 import { resolveGoogleConfig, googleExpressModeRefusal } from '../googleCloudApi.js';
 import { getSettings } from '../settings.js';
+import { hostedClipRequest } from '../../lib/hostedVideoClipFields.js';
 
 // Every hosted backend anchors a reference image as frame one, so a loose
 // reference mode is a local-runtime promise it can never keep. Submission
@@ -201,7 +202,8 @@ async function stageGoogleInputs(ctx) {
   const refuse = (message, code = 'VALIDATION_ERROR') => {
     throw new ServerError(message, { status: 400, code });
   };
-  const projectError = googleVideoProjectError(ctx.settings || await getSettings().catch(() => null), body.googleModelId);
+  const clip = hostedClipRequest(VIDEO_GEN_MODE.GOOGLE, body);
+  const projectError = googleVideoProjectError(ctx.settings || await getSettings().catch(() => null), clip.modelId);
   if (projectError) {
     throw projectError;
   }
@@ -211,8 +213,8 @@ async function stageGoogleInputs(ctx) {
   const placeholder = { mimeType: 'image/png', data: '' };
   try {
     buildGoogleVideoRequest({
-      modelId: body.googleModelId || GOOGLE_DEFAULT_VIDEO_MODEL, prompt: body.prompt, negativePrompt: body.negativePrompt,
-      seconds: body.googleDuration,
+      modelId: clip.modelId || GOOGLE_DEFAULT_VIDEO_MODEL, prompt: body.prompt, negativePrompt: body.negativePrompt,
+      seconds: clip.duration,
       image: sourceImagePath ? placeholder : null, lastImage: hasEndFrame ? placeholder : null,
       referenceImages: pickedReferences.map(() => placeholder),
     });
@@ -298,6 +300,18 @@ async function stageFalInputs(ctx) {
   };
 }
 
+// A job's clip options as each provider adapter reads them: it resolves the
+// model, length and size against its catalog; provider audio is off unless asked for.
+function clipJobParams(backend, body) {
+  const { modelId, duration, resolution, generateAudio, seed } = hostedClipRequest(backend, body);
+  return {
+    modelId, duration,
+    ...(resolution ? { resolution } : {}),
+    ...(generateAudio === true ? { generateAudio: true } : {}),
+    ...(seed != null ? { seed } : {}),
+  };
+}
+
 export const HOSTED_VIDEO_SUBMISSIONS = {
   [VIDEO_GEN_MODE.GROK]: {
     prepare: (settings) => {
@@ -331,7 +345,7 @@ export const HOSTED_VIDEO_SUBMISSIONS = {
     // catalog by videoGen/fal.js (an unsupported resolution falls back to the
     // model's default there); provider audio is off unless asked for.
     buildParams: (body, prepared) => ({
-      modelId: body.falModelId,
+      ...clipJobParams(VIDEO_GEN_MODE.FAL, body),
       ...(prepared.lastImagePath ? { lastImagePath: prepared.lastImagePath } : {}),
       ...(prepared.referenceImagePaths?.length && !prepared.guidanceImagePath ? {
         referenceImagePaths: prepared.referenceImagePaths,
@@ -341,9 +355,6 @@ export const HOSTED_VIDEO_SUBMISSIONS = {
       aspectRatio: body.visualConditioning?.render?.parameters?.aspectRatio,
       width: body.width,
       height: body.height,
-      duration: body.falDuration,
-      ...(body.falResolution ? { resolution: body.falResolution } : {}),
-      ...(body.falGenerateAudio === true ? { generateAudio: true } : {}),
       ...storyboardGuidanceJobParams(prepared),
     }),
   },
@@ -358,11 +369,11 @@ export const HOSTED_VIDEO_SUBMISSIONS = {
     errorMessage: 'No Runway API key configured — set it in Settings → Credentials (or the RUNWAYML_API_SECRET env var) first',
     // The model, length and size are resolved against the curated catalog by videoGen/runway.js.
     buildParams: (body, prepared) => ({
-      modelId: body.runwayModelId,
+      ...clipJobParams(VIDEO_GEN_MODE.RUNWAY, body),
       videoMode: body.mode,
       ...(prepared.runwayVideoPath ? { runwayVideoPath: prepared.runwayVideoPath, runwayCharacterVideoPath: prepared.runwayCharacterVideoPath } : {}),
       targetAspectRatio: body.runwayTargetAspect, ratio: body.runwayRatio,
-      bodyControl: body.runwayBodyControl, expressionIntensity: body.runwayExpressionIntensity, seed: body.runwaySeed,
+      bodyControl: body.runwayBodyControl, expressionIntensity: body.runwayExpressionIntensity,
       ...(prepared.lastImagePath ? { lastImagePath: prepared.lastImagePath } : {}),
       ...(prepared.referenceImagePaths?.length ? {
         referenceImagePaths: prepared.referenceImagePaths,
@@ -372,8 +383,6 @@ export const HOSTED_VIDEO_SUBMISSIONS = {
       aspectRatio: body.visualConditioning?.render?.parameters?.aspectRatio,
       width: body.width,
       height: body.height,
-      duration: body.runwayDuration,
-      ...(body.runwayResolution ? { resolution: body.runwayResolution } : {}),
     }),
   },
   [VIDEO_GEN_MODE.HIGGSFIELD]: {
@@ -384,17 +393,13 @@ export const HOSTED_VIDEO_SUBMISSIONS = {
     errorMessage: 'No Higgsfield credential configured — add it in Settings → Credentials (or the HIGGSFIELD_API_KEY env var) first',
     // The family, length, size and audio flag are resolved against the catalog by videoGen/higgsfield.js.
     buildParams: (body, prepared) => ({
-      modelId: body.higgsfieldModelId,
+      ...clipJobParams(VIDEO_GEN_MODE.HIGGSFIELD, body),
       ...(prepared.lastImagePath ? { lastImagePath: prepared.lastImagePath } : {}),
       ...(prepared.referenceImagePaths?.length ? { referenceImagePaths: prepared.referenceImagePaths } : {}),
       ...(prepared.uploadedTempPaths?.length ? { uploadedTempPaths: prepared.uploadedTempPaths } : {}),
       aspectRatio: body.visualConditioning?.render?.parameters?.aspectRatio,
       width: body.width,
       height: body.height,
-      duration: body.higgsfieldDuration,
-      ...(body.higgsfieldResolution ? { resolution: body.higgsfieldResolution } : {}),
-      ...(body.higgsfieldGenerateAudio === true ? { generateAudio: true } : {}),
-      ...(body.higgsfieldSeed != null ? { seed: body.higgsfieldSeed } : {}),
     }),
   },
   [VIDEO_GEN_MODE.GOOGLE]: {
@@ -405,17 +410,13 @@ export const HOSTED_VIDEO_SUBMISSIONS = {
     errorMessage: 'No Google credential configured — add it in Settings → Credentials (Google Cloud (Agent Platform)) or the GOOGLE_CLOUD_API_KEY env var first',
     // The model, length, size and audio flag are resolved against the catalog by videoGen/google.js.
     buildParams: (body, prepared) => ({
-      modelId: body.googleModelId,
+      ...clipJobParams(VIDEO_GEN_MODE.GOOGLE, body),
       ...(prepared.lastImagePath ? { lastImagePath: prepared.lastImagePath } : {}),
       ...(prepared.referenceImagePaths?.length ? { referenceImagePaths: prepared.referenceImagePaths } : {}),
       ...(prepared.uploadedTempPaths?.length ? { uploadedTempPaths: prepared.uploadedTempPaths } : {}),
       aspectRatio: body.visualConditioning?.render?.parameters?.aspectRatio,
       width: body.width,
       height: body.height,
-      duration: body.googleDuration,
-      ...(body.googleResolution ? { resolution: body.googleResolution } : {}),
-      ...(body.googleGenerateAudio === true ? { generateAudio: true } : {}),
-      ...(body.googleSeed != null ? { seed: body.googleSeed } : {}),
     }),
   },
   [VIDEO_GEN_MODE.GEMINI]: {

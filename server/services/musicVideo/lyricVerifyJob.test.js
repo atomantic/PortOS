@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { startLyricVerify } from './lyricVerifyJob.js';
+import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
+import { cancelLyricVerify, startLyricVerify } from './lyricVerifyJob.js';
 import { verifyLyricSheet } from './lyricVerify.js';
 import { mutateProjectRecord } from './projects.js';
 import { broadcastSse } from '../../lib/sseUtils.js';
@@ -49,5 +50,19 @@ describe('placement verification persistence', () => {
     await vi.waitFor(() => expect(broadcastSse).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ type: 'error', code: 'LYRIC_VERIFY_CHANGED' })));
     expect(state.project.lyricCues[0]).toEqual({ id: 'c', text: 'new lyric' });
     expect(state.project.productionReview.draft.timingStatus).toBe('verified');
+  });
+  it('refuses a cancel once the cue save has begun, and still completes', async () => {
+    verifyLyricSheet.mockResolvedValue({ misplacedCues: [{ cueId: 'c' }] });
+    let answer;
+    mutateProjectRecord.mockImplementationOnce(async (_id, transform) => {
+      answer = cancelLyricVerify(broadcastSse.mock.calls[0][0].id);
+      const outcome = await transform(state.project);
+      state.project = outcome.project;
+      return outcome;
+    });
+    await startLyricVerify('p');
+    await vi.waitFor(() => expect(broadcastSse).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ type: 'complete' })));
+    expect(answer).toBe(CANCEL_ALREADY_TERMINAL);
+    expect(state.project.lyricCues[0].suspect).toBe(true);
   });
 });

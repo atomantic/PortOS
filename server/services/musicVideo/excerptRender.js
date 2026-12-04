@@ -35,13 +35,13 @@ import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { spawn } from '../../lib/childProcess.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
-import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay } from '../../lib/sseUtils.js';
 import { attachFfmpegRenderGuard } from '../../lib/ffmpegRenderGuard.js';
 import { cancelMusicVideoRenderJob, isMusicVideoRenderCancelPending, isMusicVideoRenderCanceled } from './renderCancellation.js';
 import { safeUnder } from '../../lib/ffmpeg.js';
 import { filterGraphViaFile } from '../../lib/ffmpegFilterGraph.js';
 import { encodeFileContactSheetAtTimes } from '../htmlComposition/encode.js';
 import { getProject, listProjects, mutateProjectRecord } from './projects.js';
+import { createProjectJobRunner, terminal } from './projectJobRunner.js';
 import { requireProject } from './requireProject.js';
 import { planMusicVideoRender, buildMusicVideoFfmpegArgs, excerptBoundaryTimes, isLocalRenderMark, resolveMasterAudioPath, sweepPartialSiblings } from './render.js';
 import { SOCIAL_VIDEO_ARGS } from './socialCuts.js';
@@ -60,20 +60,31 @@ import { admittedRenderMap } from '../renderActivity.js';
 import { assertRenderCleanupIdle } from './renderCleanupActivity.js';
 import { projectFrameHold } from './frameHold.js';
 
-const jobs = new Map();
 const projectExcerptRenders = admittedRenderMap('music-video-excerpt', { noun: 'music video draft render', link: (key) => `/music-video/${encodeURIComponent(key)}` });
-const PENDING = Symbol('mv-excerpt-render-pending');
+const runner = createProjectJobRunner({
+  label: 'Music-video excerpt render',
+  active: projectExcerptRenders,
+  errorCode: false,
+  busyError: ({ jobId }) => new ServerError('An excerpt render is already in progress for this project', {
+    status: 409, code: 'EXCERPT_RENDER_IN_PROGRESS', context: { jobId },
+  }),
+});
 
-// Free the project's slot only while this job still holds it, so a late release can never drop a newer job's lock.
-const releaseExcerptLock = (projectId, jobId) => {
-  if (projectExcerptRenders.get(projectId) === jobId) projectExcerptRenders.delete(projectId);
-};
+// The job record an excerpt render carries: its encoder process, its length and the abort the shared cancel reads.
+const excerptFields = ({ excerptId, totalDuration }) => (base) => ({ excerptId, process: null, totalDuration, overlayAbort: base.controller });
 
-export const attachExcerptRenderSseClient = (jobId, res) => attachSse(jobs, jobId, res);
+export const attachExcerptRenderSseClient = runner.attachClient;
 
 export function cancelExcerptRender(jobId) {
-  return cancelMusicVideoRenderJob(jobs.get(jobId), { label: 'music-video excerpt render' });
+  return cancelMusicVideoRenderJob(runner.jobs.get(jobId), { label: 'music-video excerpt render' });
 }
+
+// The terminal answer of a render whose record is already settled. The runner frees the slot
+// first, then this emits the `excerpt-render` event an auto-review run waiting on the draft
+// continues from (#8988), then sends the frame. A record that never settled announces nothing.
+const settledExcerpt = (frame, { projectId, excerptId, status, persisted }) => terminal(frame, {
+  beforeFrame: () => { if (persisted) musicVideoEvents.emit('excerpt-render', { projectId, excerptId, status }); },
+});
 
 const round3 = (n) => Math.round(n * 1000) / 1000;
 const sheetFilenameFor = (filename) => `${filename.replace(/\.mp4$/, '')}-sheet.png`;
@@ -107,71 +118,60 @@ const writeContactSheet = (filename, jobId, label, write) => {
 };
 
 /**
- * Drive a launched excerpt job (seeked or composed) to exactly one settlement:
- * `work(signal)` writes `outputPath` and resolves its `{ width, height, ... }`,
- * `writeSheet(sheetPath, encoded)` the contact sheet, then the record settles
- * and one terminal frame goes out. A failure or cancel removes the partial
- * output; a cancel that lands as the work finishes still wins.
- */
-/**
  * The job's settling write. Resolves whether it landed: a caller gates its
  * 'complete' frame on it, so a director is never told an excerpt is ready when
  * the record never recorded it. Boot recovery clears a record whose write failed.
+ * The runner then frees the slot (a caller that sees the excerpt complete may
+ * start the next one at once) and sends the frame.
  */
-const excerptFinalizer = ({ id: jobId, projectId, excerptId }, label) => async (patch) => {
-  const persisted = await settleExcerptRecord(projectId, excerptId, patch).then(() => true, (err) => {
-    console.error(`❌ Music-video ${label} excerpt [${jobId.slice(4, 12)}] project ${projectId.slice(0, 8)} status→${patch.status} write failed: ${err.message}`);
-    projectExcerptRenders.markUnsettled(projectId);
-    return false;
-  });
-  // Free the slot the moment the record is settled: a caller that sees the excerpt complete may start the next one at once.
-  releaseExcerptLock(projectId, jobId);
-  closeJobAfterDelay(jobs, jobId);
-  // #8988: an auto-review run waiting on this draft continues from here.
-  if (persisted) musicVideoEvents.emit('excerpt-render', { projectId, excerptId, status: patch.status });
-  return persisted;
-};
+const excerptPersister = ({ projectId, excerptId }, label) => (patch) => settleExcerptRecord(projectId, excerptId, patch).then(() => true, (err) => {
+  console.error(`❌ Music-video ${label} excerpt [${excerptId.slice(4, 12)}] project ${projectId.slice(0, 8)} status→${patch.status} write failed: ${err.message}`);
+  projectExcerptRenders.markUnsettled(projectId);
+  return false;
+});
 
-function driveExcerptJob({ job, label, filename, outputPath, work, writeSheet }) {
-  const { id: jobId, projectId, excerptId } = job;
-  const { signal } = job.overlayAbort;
+/**
+ * Start a launched excerpt job (seeked or composed) and hand the project's slot to it. It
+ * settles exactly once: `work({ signal, broadcast })` writes `outputPath` and resolves its
+ * `{ width, height, ... }`, `writeSheet(sheetPath, encoded)` the contact sheet, then the record
+ * settles and one terminal frame goes out. A failure or cancel removes the partial output; a
+ * cancel that lands as the work finishes still wins.
+ */
+function driveExcerptJob({ projectId, excerptId, totalDuration, handOff, label, filename, outputPath, work, writeSheet }) {
+  const jobId = excerptId;
   const Label = `${label[0].toUpperCase()}${label.slice(1)}`;
-  const finalize = excerptFinalizer(job, label);
-  Promise.resolve().then(() => work(signal)).then(async (encoded) => {
-    signal.throwIfAborted();
-    job.overlayAbort = null;
-    job.status = 'complete';
-    const contactSheetFilename = await writeContactSheet(filename, jobId, label, (sheetPath) => writeSheet(sheetPath, encoded));
-    const persisted = await finalize({ status: 'complete', filename, contactSheetFilename, error: null, jobId: null, width: encoded.width ?? null, height: encoded.height ?? null, ...(encoded.footageVisibility ? { footageVisibility: encoded.footageVisibility } : {}) });
-    if (!persisted) {
-      // The record never named these files, so nothing else can reference them.
+  const persist = excerptPersister({ projectId, excerptId }, label);
+  runner.start(projectId, async ({ job, signal, broadcast }) => {
+    try {
+      const encoded = await work({ signal, broadcast });
+      signal.throwIfAborted();
+      job.overlayAbort = null;
+      job.status = 'complete';
+      const contactSheetFilename = await writeContactSheet(filename, jobId, label, (sheetPath) => writeSheet(sheetPath, encoded));
+      const patch = { status: 'complete', filename, contactSheetFilename, error: null, jobId: null, width: encoded.width ?? null, height: encoded.height ?? null, ...(encoded.footageVisibility ? { footageVisibility: encoded.footageVisibility } : {}) };
+      const persisted = await persist(patch);
+      if (!persisted) {
+        // The record never named these files, so nothing else can reference them.
+        await unlink(outputPath).catch(() => {});
+        if (contactSheetFilename) await unlink(join(PATHS.videoThumbnails, contactSheetFilename)).catch(() => {});
+        return terminal({ type: 'error', error: 'The excerpt rendered, but saving the result failed — reload the project and try again' });
+      }
+      console.log(`✅ ${Label} music-video excerpt rendered [${jobId.slice(4, 12)}]: ${filename}`);
+      return settledExcerpt({ type: 'complete', result: { excerptId, filename, path: `/data/videos/${filename}`, contactSheetFilename, contactSheetPath: contactSheetFilename ? `/data/video-thumbnails/${contactSheetFilename}` : null } },
+        { projectId, excerptId, status: patch.status, persisted });
+    } catch (err) {
+      const canceled = signal.aborted || err?.code === 'CANCELED';
+      job.status = canceled ? 'canceled' : 'error';
+      const reason = canceled ? 'Render cancelled' : `${Label} excerpt failed: ${err.message}`;
+      job.lastError = reason;
+      const log = canceled ? console.log : console.error;
+      log(`${canceled ? '🛑' : '❌'} Music-video ${label} excerpt ${canceled ? 'cancelled' : 'failed'} [${jobId.slice(4, 12)}]: ${reason}`);
       await unlink(outputPath).catch(() => {});
-      if (contactSheetFilename) await unlink(join(PATHS.videoThumbnails, contactSheetFilename)).catch(() => {});
-      broadcastSse(job, { type: 'error', error: 'The excerpt rendered, but saving the result failed — reload the project and try again' });
-      return;
+      const patch = { status: canceled ? 'canceled' : 'error', error: canceled ? null : reason, filename: null, jobId: null };
+      return settledExcerpt({ type: canceled ? 'canceled' : 'error', error: reason }, { projectId, excerptId, status: patch.status, persisted: await persist(patch) });
     }
-    console.log(`✅ ${Label} music-video excerpt rendered [${jobId.slice(4, 12)}]: ${filename}`);
-    broadcastSse(job, { type: 'complete', result: { excerptId, filename, path: `/data/videos/${filename}`, contactSheetFilename, contactSheetPath: contactSheetFilename ? `/data/video-thumbnails/${contactSheetFilename}` : null } });
-  }).catch(async (err) => {
-    const canceled = signal.aborted || err?.code === 'CANCELED';
-    job.status = canceled ? 'canceled' : 'error';
-    const reason = canceled ? 'Render cancelled' : `${Label} excerpt failed: ${err.message}`;
-    job.lastError = reason;
-    const log = canceled ? console.log : console.error;
-    log(`${canceled ? '🛑' : '❌'} Music-video ${label} excerpt ${canceled ? 'cancelled' : 'failed'} [${jobId.slice(4, 12)}]: ${reason}`);
-    await unlink(outputPath).catch(() => {});
-    await finalize({ status: canceled ? 'canceled' : 'error', error: canceled ? null : reason, filename: null, jobId: null });
-    broadcastSse(job, { type: canceled ? 'canceled' : 'error', error: reason });
-  }).finally(() => releaseExcerptLock(projectId, jobId));
-}
-
-// Register a job the excerpt record names and hand the project's slot to it.
-function startExcerptJob({ projectId, excerptId, totalDuration, handOff }) {
-  const job = { id: excerptId, projectId, excerptId, status: 'running', clients: [], process: null, totalDuration, overlayAbort: new AbortController() };
-  jobs.set(job.id, job);
-  projectExcerptRenders.set(projectId, job.id);
+  }, { jobId, reserved: true, fields: excerptFields({ excerptId, totalDuration }) });
   handOff();
-  return job;
 }
 
 // The draft's sections in absolute song time, clipped to the window (#8987): a
@@ -238,24 +238,23 @@ async function launchSeekedExcerpt({ projectId, project: stored, startSec, endSe
   const outputPath = join(PATHS.videos, filename);
   const sections = windowSections(prepared.songSections, startSec, endClamped, { layer: false });
   const excerptId = await markExcerptRendering({ projectId, performanceProject: project, project, startSec, endSec: endClamped, sections, filename, revisionId, fade });
-  const job = startExcerptJob({ projectId, excerptId, totalDuration: endClamped - startSec, handOff });
-  const { id: jobId } = job;
+  const jobId = excerptId;
   console.log(`🎬 Rendering ${renderer.label} music-video excerpt [${jobId.slice(4, 12)}]: project=${projectId.slice(0, 8)} range=[${startSec.toFixed(2)},${endClamped.toFixed(2)}]s footage=off`);
   // As a footage excerpt does: the film look re-encodes the finished window, on song time.
   const finishing = Boolean(renderer.filmLookFinish) && filmLookFinishNeeded(project, { shotLooks: true });
   const encodeTop = finishing ? 0.5 : 1;
   driveExcerptJob({
-    job, label: renderer.label, filename, outputPath,
-    work: async (signal) => {
+    projectId, excerptId, totalDuration: endClamped - startSec, handOff, label: renderer.label, filename, outputPath,
+    work: async ({ signal, broadcast }) => {
       const encoded = await renderer.encode({
         prepared, project: drawn, projectId, jobId, audioPath, soundBed, outputPath, signal, window: { startSec, endSec: endClamped }, fade, lookPass: finishing,
         videoArgs: aspect === '9:16' && !renderer.fixedFrame ? SOCIAL_VIDEO_ARGS : undefined,
-        onProgress: (fraction) => broadcastSse(job, { type: 'progress', progress: encodeTop * fraction }),
+        onProgress: (fraction) => broadcast({ type: 'progress', progress: encodeTop * fraction }),
       });
       if (!finishing) return encoded;
       // `lookPassInputs`: what the encode left for the pass to draw over the look (a Blender film's steady title card).
       await applyFilmLookFinish({ project, shotLooks: true, path: outputPath, jobId, offsetSec: startSec, signal, label: 'Music-video excerpt film look', ...encoded.lookPassInputs,
-        onProgress: (fraction) => broadcastSse(job, { type: 'progress', progress: encodeTop + (1 - encodeTop) * fraction }) });
+        onProgress: (fraction) => broadcast({ type: 'progress', progress: encodeTop + (1 - encodeTop) * fraction }) });
       return encoded;
     },
     writeSheet: (sheetPath, encoded) => writeCodeProofSheet(outputPath, sheetPath, encoded.boundaryTimes, {
@@ -303,13 +302,12 @@ async function launchComposedExcerpt({ projectId, stored, project, startSec, end
   const shownFromSec = projectFrameHold(project) && touched.startFrame > 0 ? (touched.startFrame - 1) / plan.fps : fromSec;
   const shown = { sections: windowSections(plan.sections, shownFromSec, toSec), startSec: shownFromSec };
   const excerptId = await markExcerptRendering({ projectId, performanceProject: stored, project, startSec: fromSec, endSec: toSec, sections, filename, revisionId, pilotEvidence, verifyCurrent, shown });
-  const job = startExcerptJob({ projectId, excerptId, totalDuration: toSec - fromSec, handOff });
-  const { id: jobId } = job;
+  const jobId = excerptId;
   console.log(`🎬 Rendering composed music-video excerpt [${jobId.slice(4, 12)}]: project=${projectId.slice(0, 8)} range=[${fromSec.toFixed(2)},${toSec.toFixed(2)}]s segments=${touched.segments.length}`);
   driveExcerptJob({
-    job, label: 'composed', filename, outputPath,
-    work: (signal) => cutSegmentWindow(plan, outputPath, { startSec, endSec: endClamped, jobId, signal,
-      onProgress: (fraction) => broadcastSse(job, { type: 'progress', progress: fraction }) }),
+    projectId, excerptId, totalDuration: toSec - fromSec, handOff, label: 'composed', filename, outputPath,
+    work: ({ signal, broadcast }) => cutSegmentWindow(plan, outputPath, { startSec, endSec: endClamped, jobId, signal,
+      onProgress: (fraction) => broadcast({ type: 'progress', progress: fraction }) }),
     writeSheet: (sheetPath, encoded) => encodeFileContactSheetAtTimes(outputPath, sheetPath,
       excerptBoundaryTimes(plan.sections, plan.cues, encoded.startSec, encoded.endSec, { fps: plan.fps }),
       { width: plan.width, height: plan.height, fps: plan.fps }),
@@ -348,18 +346,12 @@ export async function startExcerptRender(projectId, { startSec, endSec, aspect =
     if (startSec !== scene.startSec || endSec !== scene.endSec) throw new ServerError('The pilot must review its exact song window', { status: 422, code: 'INVALID_EXCERPT_RANGE' });
   }
 
-  const existingJob = projectExcerptRenders.get(projectId);
-  if (existingJob && (existingJob === PENDING || jobs.has(existingJob))) {
-    throw new ServerError('An excerpt render is already in progress for this project', {
-      status: 409, code: 'EXCERPT_RENDER_IN_PROGRESS', context: { jobId: existingJob === PENDING ? null : existingJob },
-    });
-  }
-  projectExcerptRenders.set(projectId, PENDING);
+  const { jobId: reservedId } = runner.reserve(projectId);
 
-  return projectExcerptRenders.run(projectId, () => beginExcerptRender({ projectId, stored, project, startSec, endSec, aspect, fade, revisionId, pilotEvidence, verifyCurrent }));
+  return projectExcerptRenders.run(projectId, () => beginExcerptRender({ projectId, reservedId, stored, project, startSec, endSec, aspect, fade, revisionId, pilotEvidence, verifyCurrent }));
 }
 
-async function beginExcerptRender({ projectId, stored, project, startSec, endSec, aspect, fade, revisionId, pilotEvidence, verifyCurrent }) {
+async function beginExcerptRender({ projectId, reservedId, stored, project, startSec, endSec, aspect, fade, revisionId, pilotEvidence, verifyCurrent }) {
   let handedOff = false;
   const handOff = () => { handedOff = true; };
   try {
@@ -380,7 +372,7 @@ async function beginExcerptRender({ projectId, stored, project, startSec, endSec
     }
     return await launchFootageExcerpt({ projectId, stored, project, startSec, endSec, revisionId, pilotEvidence, verifyCurrent, handOff });
   } finally {
-    if (!handedOff) projectExcerptRenders.delete(projectId);
+    if (!handedOff) runner.unreserve(projectId, reservedId);
   }
 }
 
@@ -419,10 +411,8 @@ async function launchFootageExcerpt({ projectId, stored, project, startSec, endS
   // A long filter graph goes to ffmpeg in this file, removed once ffmpeg exits.
   const graphPath = join(tmpdir(), `portos-music-video-${jobId}.filtergraph`);
   let encode;
-  let job;
   try {
     encode = await filterGraphViaFile(ffmpeg, buildMusicVideoFfmpegArgs(clips, audioPath, outputPath, { audioDurationSec, excerpt: { startSec, endSec: endClamped }, soundBed, beats: project.audioAnalysis?.beats, aspect: canvasAspect }).args, graphPath);
-    job = startExcerptJob({ projectId, excerptId, totalDuration, handOff });
   } catch (err) {
     await settleExcerptRecord(projectId, excerptId, { status: 'error', error: err.message, filename: null, jobId: null }).catch((settleErr) => {
       projectExcerptRenders.markUnsettled(projectId);
@@ -433,127 +423,135 @@ async function launchFootageExcerpt({ projectId, stored, project, startSec, endS
 
   console.log(`🎬 Rendering music-video excerpt [${jobId.slice(4, 12)}]: project=${projectId.slice(0, 8)} range=[${startSec.toFixed(2)},${endClamped.toFixed(2)}]s clips=${clips.length}`);
 
-  const finalize = excerptFinalizer(job, 'footage');
-
-  // The encode's failure and cancel path, shared with the film look pass.
-  const settleFailure = async (canceled, reason) => {
-    job.status = canceled ? 'canceled' : 'error';
-    job.lastError = reason;
-    const log = canceled ? console.log : console.error;
-    log(`${canceled ? '🛑' : '❌'} Music-video excerpt render ${canceled ? 'cancelled' : 'failed'} [${jobId.slice(4, 12)}]: ${reason}`);
-    // #8986 acceptance: cancelling an excerpt removes its partial output.
-    await unlink(outputPath).catch(() => {});
-    await finalize({ status: canceled ? 'canceled' : 'error', error: canceled ? null : reason, filename: null, jobId: null });
-    broadcastSse(job, { type: canceled ? 'canceled' : 'error', error: reason });
-  };
-
+  const persist = excerptPersister({ projectId, excerptId }, 'footage');
   // A footage excerpt with a film look re-encodes its finished window through
   // the look after ffmpeg (filmLookFinish.js), on song time so the grain
   // matches the final render's frames.
   const finishing = filmLookFinishNeeded(project);
   const encodeTop = finishing ? 0.5 : 1;
-  const dropGraphFile = () => (encode.file ? unlink(encode.file).catch(() => {}) : null);
-  const proc = spawn(ffmpeg, encode.args, safeChildProcessOptions({ stdio: ['ignore', 'ignore', 'pipe'] }));
-  job.process = proc;
 
-  let stderrBuf = '';
-  proc.stderr.on('data', (chunk) => {
-    stderrBuf += chunk.toString();
-    const lines = stderrBuf.split('\n');
-    stderrBuf = lines.pop();
-    for (const raw of lines) {
-      const line = raw.trim();
-      const eq = line.indexOf('=');
-      if (eq <= 0) continue;
-      const key = line.slice(0, eq);
-      const val = line.slice(eq + 1);
-      if (key === 'out_time_us') {
-        const us = parseInt(val, 10);
-        if (Number.isFinite(us) && totalDuration > 0) {
-          broadcastSse(job, { type: 'progress', progress: encodeTop * Math.min(1, (us / 1_000_000) / totalDuration) });
-        }
-      } else if (key === 'progress' && val === 'end') {
-        broadcastSse(job, { type: 'progress', progress: encodeTop });
-      }
-    }
-  });
-
-  attachFfmpegRenderGuard(proc, {
-    label: `Music-video excerpt render [${jobId.slice(4, 12)}]`,
-    onProcessError: (err) => {
-      job.lastError = `ffmpeg process error: ${err.message}`;
-      console.log(`⚠️ Music-video excerpt render post-spawn error [${jobId.slice(4, 12)}]: ${err.message}`);
-    },
-    onSpawnError: async (err) => {
-      await dropGraphFile();
-      job.process = null;
-      job.status = 'error';
-      const reason = `Failed to spawn ffmpeg: ${err.message}`;
+  const work = ({ job, signal, broadcast }) => {
+    const settled = async (frame, patch) => settledExcerpt(frame, { projectId, excerptId, status: patch.status, persisted: await persist(patch) });
+    // The encode's failure and cancel path, shared with the film look pass.
+    const settleFailure = async (canceled, reason) => {
+      job.status = canceled ? 'canceled' : 'error';
       job.lastError = reason;
-      console.error(`❌ Music-video excerpt render spawn error [${jobId.slice(4, 12)}]: ${reason}`);
-      // Persist before broadcasting: a client that reloads the instant it
-      // sees the terminal frame must not race ahead of the write and read
-      // back a stale `status: 'rendering'`.
-      await finalize({ status: 'error', error: reason, filename: null, jobId: null });
-      broadcastSse(job, { type: 'error', error: reason });
-      releaseExcerptLock(projectId, jobId);
-    },
-    onClose: async (code, signal) => {
+      const log = canceled ? console.log : console.error;
+      log(`${canceled ? '🛑' : '❌'} Music-video excerpt render ${canceled ? 'cancelled' : 'failed'} [${jobId.slice(4, 12)}]: ${reason}`);
+      // #8986 acceptance: cancelling an excerpt removes its partial output.
+      await unlink(outputPath).catch(() => {});
+      return settled({ type: canceled ? 'canceled' : 'error', error: reason }, { status: canceled ? 'canceled' : 'error', error: canceled ? null : reason, filename: null, jobId: null });
+    };
+    const dropGraphFile = () => (encode.file ? unlink(encode.file).catch(() => {}) : null);
+
+    // Resolves the render's terminal answer when ffmpeg ends. A throw in a step rejects, and the
+    // row may still read `rendering`, so the permit stays for recovery.
+    return new Promise((resolve, reject) => {
+      // A spawn that fails to start settles the record like one that errors after it.
+      const spawnFailed = async (err) => {
+        try {
+          await dropGraphFile();
+          job.process = null;
+          job.status = 'error';
+          const reason = `Failed to spawn ffmpeg: ${err.message}`;
+          job.lastError = reason;
+          console.error(`❌ Music-video excerpt render spawn error [${jobId.slice(4, 12)}]: ${reason}`);
+          // Persist before the frame: a client that reloads the instant it
+          // sees the terminal frame must not race ahead of the write and read
+          // back a stale `status: 'rendering'`.
+          resolve(await settled({ type: 'error', error: reason }, { status: 'error', error: reason, filename: null, jobId: null }));
+        } catch (stepErr) { projectExcerptRenders.markUnsettled(projectId); reject(stepErr); }
+      };
+      let proc;
       try {
+        proc = spawn(ffmpeg, encode.args, safeChildProcessOptions({ stdio: ['ignore', 'ignore', 'pipe'] }));
+      } catch (err) {
+        void spawnFailed(err);
+        return;
+      }
+      job.process = proc;
+
+      let stderrBuf = '';
+      proc.stderr.on('data', (chunk) => {
+        stderrBuf += chunk.toString();
+        const lines = stderrBuf.split('\n');
+        stderrBuf = lines.pop();
+        for (const raw of lines) {
+          const line = raw.trim();
+          const eq = line.indexOf('=');
+          if (eq <= 0) continue;
+          const key = line.slice(0, eq);
+          const val = line.slice(eq + 1);
+          if (key === 'out_time_us') {
+            const us = parseInt(val, 10);
+            if (Number.isFinite(us) && totalDuration > 0) {
+              broadcast({ type: 'progress', progress: encodeTop * Math.min(1, (us / 1_000_000) / totalDuration) });
+            }
+          } else if (key === 'progress' && val === 'end') {
+            broadcast({ type: 'progress', progress: encodeTop });
+          }
+        }
+      });
+
+      const outcome = async (code, exitSignal) => {
         job.process = null;
         await dropGraphFile();
         if (code !== 0) {
-          const canceled = isMusicVideoRenderCanceled(job, signal);
-          await settleFailure(canceled, canceled ? 'Render cancelled' : signal ? `Killed by signal ${signal}` : `ffmpeg exit ${code}`);
-          return;
+          const canceled = isMusicVideoRenderCanceled(job, exitSignal);
+          return settleFailure(canceled, canceled ? 'Render cancelled' : exitSignal ? `Killed by signal ${exitSignal}` : `ffmpeg exit ${code}`);
         }
-        if (isMusicVideoRenderCancelPending(job)) {
-          await settleFailure(true, 'Render cancelled');
-          return;
-        }
+        if (isMusicVideoRenderCancelPending(job)) return settleFailure(true, 'Render cancelled');
         if (finishing) {
-          const { signal: finishSignal } = job.overlayAbort;
           try {
-            await applyFilmLookFinish({ project, path: outputPath, jobId, offsetSec: startSec, signal: finishSignal, label: 'Music-video excerpt film look',
-              onProgress: (fraction) => broadcastSse(job, { type: 'progress', progress: encodeTop + (1 - encodeTop) * fraction }) });
+            await applyFilmLookFinish({ project, path: outputPath, jobId, offsetSec: startSec, signal, label: 'Music-video excerpt film look',
+              onProgress: (fraction) => broadcast({ type: 'progress', progress: encodeTop + (1 - encodeTop) * fraction }) });
           } catch (err) {
-            await settleFailure(finishSignal.aborted, finishSignal.aborted ? 'Render cancelled' : `Film look pass failed: ${err.message}`);
-            return;
+            return settleFailure(signal.aborted, signal.aborted ? 'Render cancelled' : `Film look pass failed: ${err.message}`);
           }
         }
-        if (isMusicVideoRenderCancelPending(job)) {
-          await settleFailure(true, 'Render cancelled');
-          return;
-        }
+        if (isMusicVideoRenderCancelPending(job)) return settleFailure(true, 'Render cancelled');
         try {
           // Checked and set synchronously: past here a cancel is refused.
           job.committing = true;
           job.status = 'complete';
           const contactSheetFilename = await writeContactSheet(filename, jobId, 'footage', (sheetPath) => encodeFileContactSheetAtTimes(outputPath, sheetPath,
             excerptBoundaryTimes(probe.sections, [], startSec, endClamped, { fps: probe.fps }), { width: probe.canonW, height: probe.canonH, fps: probe.fps }));
-          const persisted = await finalize({ status: 'complete', filename, contactSheetFilename, error: null, jobId: null });
+          const patch = { status: 'complete', filename, contactSheetFilename, error: null, jobId: null };
+          const persisted = await persist(patch);
           if (!persisted) {
             // The record write never landed, so nothing else could have
             // learned these filenames to reference them — clean up rather
             // than leaving them as permanently unreferenced orphans on disk.
             await unlink(outputPath).catch(() => {});
             if (contactSheetFilename) await unlink(join(PATHS.videoThumbnails, contactSheetFilename)).catch(() => {});
-            broadcastSse(job, { type: 'error', error: 'The excerpt rendered, but saving the result failed — reload the project and try again' });
-            return;
+            return terminal({ type: 'error', error: 'The excerpt rendered, but saving the result failed — reload the project and try again' });
           }
           console.log(`✅ Music-video excerpt rendered [${jobId.slice(4, 12)}]: ${filename}`);
-          broadcastSse(job, { type: 'complete', result: { excerptId, filename, path: `/data/videos/${filename}`, contactSheetFilename, contactSheetPath: contactSheetFilename ? `/data/video-thumbnails/${contactSheetFilename}` : null } });
+          return settledExcerpt({ type: 'complete', result: { excerptId, filename, path: `/data/videos/${filename}`, contactSheetFilename, contactSheetPath: contactSheetFilename ? `/data/video-thumbnails/${contactSheetFilename}` : null } },
+            { projectId, excerptId, status: patch.status, persisted });
         } catch (err) {
           job.status = 'error';
           job.lastError = `Finalize failed: ${err.message}`;
           console.error(`❌ Music-video excerpt render finalize failed [${jobId.slice(4, 12)}]: ${err.message}`);
-          await finalize({ status: 'error', error: 'Finalize failed', filename: null, jobId: null });
-          broadcastSse(job, { type: 'error', error: 'Excerpt render finalize failed' });
+          return settled({ type: 'error', error: 'Excerpt render finalize failed' }, { status: 'error', error: 'Finalize failed', filename: null, jobId: null });
         }
-      } catch (err) { projectExcerptRenders.markUnsettled(projectId); throw err; }
-      finally { releaseExcerptLock(projectId, jobId); }
-    },
-  });
+      };
+
+      attachFfmpegRenderGuard(proc, {
+        label: `Music-video excerpt render [${jobId.slice(4, 12)}]`,
+        onProcessError: (err) => {
+          job.lastError = `ffmpeg process error: ${err.message}`;
+          console.log(`⚠️ Music-video excerpt render post-spawn error [${jobId.slice(4, 12)}]: ${err.message}`);
+        },
+        onSpawnError: spawnFailed,
+        onClose: async (code, exitSignal) => {
+          try { resolve(await outcome(code, exitSignal)); } catch (stepErr) { projectExcerptRenders.markUnsettled(projectId); reject(stepErr); }
+        },
+      });
+    });
+  };
+  runner.start(projectId, work, { jobId, reserved: true, fields: excerptFields({ excerptId, totalDuration }) });
+  handOff();
   return { jobId, excerptId };
 }
 

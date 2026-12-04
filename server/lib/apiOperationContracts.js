@@ -13,7 +13,7 @@ import { writersRoomWorksQuerySchema, writersRoomWorksResponseSchema } from './p
 import { reviewQueueQuerySchema } from './reviewValidation.js';
 import { TTS_ENGINE_IDS } from './voiceEngines.js';
 import { agentContextMcpInboundSchema } from './agent/agentContextValidation.js';
-import { settingsSlicePatchSchema } from './settingsValidation.js';
+import { settingsSlicePatchSchema } from './settingsSlices.js';
 import { signalBlocklistHandlesSchema } from './signalValidation.js';
 import {
   gitBranchBodySchema, gitBranchComparisonBodySchema, gitCommitBodySchema,
@@ -88,7 +88,7 @@ export const API_OPERATION_CONTRACTS = Object.freeze({
   '/api/settings/slice': {
     patch: {
       summary: 'Atomically merge a partial settings slice',
-      description: 'Shallow merge at the allowlisted slice against the freshest persisted settings. Explicit values replace keys; legacy PUT semantics are unchanged. Executable and execution-policy changes require operator authority.',
+      description: 'Shallow merge at the allowlisted slice against the freshest persisted settings. Explicit values replace keys and null clears a key per the slice schema. PUT /api/settings merges object slices the same way. Executable and execution-policy changes require operator authority.',
       requestBody: jsonBody(settingsSlicePatchSchema, { io: 'input' }),
       responses: {
         200: { description: 'Saved settings with protected values redacted' },

@@ -1,31 +1,28 @@
 /**
  * Video Gen: Gemini Omni 1.2 Flash through the Gemini web app.
  *
- * A cloud lane with the same job-map/SSE contract as `videoGen/runway.js`, so
- * `mediaJobQueue` dispatches here on `params.mode === 'gemini'`. There is no
+ * A cloud lane on the hosted video runner (`hostedJobRunner.js`), like
+ * `videoGen/runway.js`, so `mediaJobQueue` dispatches here on
+ * `params.mode === 'gemini'`. There is no
  * Gemini API on this route: geminiWebDriver.js works the signed-in PortOS
  * Browser, and the render counts against that Google account's plan. The prompt
  * reaches Gemini as written, with the source clip or start frame first and references after it.
  */
 import { randomUUID } from 'crypto';
-import { lstat, realpath, unlink } from 'fs/promises';
+import { lstat, realpath } from 'fs/promises';
 import { basename, join, resolve } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
-import { createCancelRegistry, createMediaJobPreparation } from '../../lib/mediaJobPreparation.js';
 import { ensureDir, PATHS, resolveImageInputPath } from '../../lib/fileUtils.js';
-import { probeVideoGeometry } from '../../lib/ffmpeg.js';
-import { attachSseClient as attachSse, closeJobAfterDelay, createJobFailureFinalizer } from '../../lib/sseUtils.js';
-import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_REFINEMENT_REFERENCE_LIMIT, geminiWebAspectChoice, geminiWebSentPromptText } from '../../lib/geminiWebVideo.js';
 import { isSafeFilename } from '../../lib/pathSafety.js';
 import { carriedPromptAdditions, sentPromptRecord } from '../../lib/modelInput.js';
 import { formatRetryWait, runWithTransientRetry } from '../../lib/provider/providerTransientRetry.js';
 import { videoGenEvents } from './events.js';
-import { CLOUD_RENDER_PHASE, discardUnpublishedVideo, emitCloudRenderStatus, finalizeGeneratedVideo } from './generateVideoHelpers.js';
-import { getHistoryItem, mutateVideoHistory } from './history.js';
+import { CLOUD_RENDER_PHASE, emitCloudRenderStatus } from './generateVideoHelpers.js';
+import { getHistoryItem } from './history.js';
 import { closeGeminiWebSession, geminiRetryWaitBegan, isGeminiBusyRefusal as isBusyRefusal, renderOnGeminiWeb } from './geminiWebDriver.js';
 import { busyExhaustedMessage } from '../geminiWebSession.js';
-import { isStagedUpload } from './hostedJobRunner.js';
+import { createHostedVideoJobRunner, isStagedUpload } from './hostedJobRunner.js';
 
 const GEMINI_WEB_TIMEOUT_MS = 20 * 60 * 1000;
 // The page reports no render progress, so the meter's render stretch is an estimate that
@@ -34,27 +31,13 @@ const RENDER_METER_FLOOR = 0.2;
 const RENDER_METER_SPAN = 0.7;
 const RENDER_METER_SCALE_MS = 2 * 60 * 1000;
 
-const jobs = new Map();
-const activeRequests = new Map();
-const activeJobs = new Map();
-const preparations = createMediaJobPreparation();
-
-export const getActiveJob = () => {
-  const entries = [...activeJobs.values()];
-  return entries.length ? entries[entries.length - 1] : null;
-};
-
-export const attachSseClient = (jobId, res) => attachSse(jobs, jobId, res);
-
-export const { cancel, cancelAll } = createCancelRegistry({
-  name: 'videoGen/geminiWeb',
-  preparations,
-  activeRequests,
-  stop: (entry) => {
-    entry.aborted = true;
-    entry.controller.abort();
-  },
+const runner = createHostedVideoJobRunner({
+  mode: 'gemini', provider: 'Gemini', submitMessage: 'Waiting for the PortOS Browser…',
+  // The driver's message reaches the job as Gemini worded it, with no backend prefix or code.
+  failureReason: (err) => ({ reason: busyExhaustedMessage(err) }),
 });
+
+export const { getActiveJob, attachSseClient, cancel, cancelAll } = runner;
 
 /**
  * The files the browser hands to Google, each re-anchored the way the cloud image tools
@@ -124,7 +107,7 @@ export function geminiWebVideoSentPrompt({
   };
 }
 
-export const generateVideo = (params) => preparations.run(params, generateVideoPrepared);
+export const generateVideo = (params) => runner.prepare(params, generateVideoPrepared);
 
 async function generateVideoPrepared({
   prompt = '', aspectRatio, width, height, sourceImagePath = null, lastImagePath = null, sourceVideoPath = null, castReferences = [],
@@ -170,26 +153,18 @@ async function generateVideoPrepared({
     ...(refining ? { refinedFrom: refinement?.sourceId } : {}),
     ...(shotInstruction?.audioWindow ? { audioWindow: shotInstruction.audioWindow } : {}),
   };
-  const job = { ...meta, clients: [], status: 'running', renderStartedAtMs: Date.now() };
-  jobs.set(jobId, job);
-
   const imageCount = castReferences.length + (sourceImagePath ? 1 : 0) + (lastImagePath ? 1 : 0);
-  console.log(`🎬 Generating video [${jobId.slice(0, 8)}] gemini web (${GEMINI_OMNI_WEB_MODEL.id}, ${imageCount} images${lastImagePath ? ' incl. end frame' : ''}${refining ? ' and source video' : ''})`);
-  videoGenEvents.emit('started', { generationId: jobId, totalSteps: 1, ...meta });
-  activeJobs.set(jobId, { ...meta, generationId: jobId, totalSteps: 1, step: 0, progress: 0 });
-  emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.SUBMIT, 'Waiting for the PortOS Browser…');
-
-  runGeminiWebVideo(job, jobId, {
-    prompt: sentPrompt, aspectChoice, filename, meta, uploadedTempPath, uploadedTempPaths,
-    refining, sourceVideoPath, refinement, sourceImagePath,
-    files: refining
-      ? castReferences.map((ref) => ref?.path)
-      : [sourceImagePath, lastImagePath, ...castReferences.map((ref) => ref.path)].filter(Boolean),
-  }).catch((err) => {
-    console.error(`❌ Gemini web video run failed [${jobId.slice(0, 8)}]: ${err?.message}`);
+  return runner.start({
+    meta, renderStartedAtMs: Date.now(),
+    logDetail: `web: ${GEMINI_OMNI_WEB_MODEL.id}, ${imageCount} images${lastImagePath ? ' incl. end frame' : ''}${refining ? ' and source video' : ''}`,
+    run: (job) => runGeminiWebVideo(job, {
+      prompt: sentPrompt, aspectChoice, meta, uploadedTempPath, uploadedTempPaths,
+      refining, sourceVideoPath, refinement, sourceImagePath,
+      files: refining
+        ? castReferences.map((ref) => ref?.path)
+        : [sourceImagePath, lastImagePath, ...castReferences.map((ref) => ref.path)].filter(Boolean),
+    }),
   });
-
-  return { jobId, filename, path: `/data/videos/${filename}`, generationId: jobId, mode: 'gemini', status: 'running' };
 }
 
 // Each driver phase's place on the job's meter and the line the queue shows beside it.
@@ -220,31 +195,12 @@ function reportPhase(job, jobId, name, sentAtMs) {
   emitCloudRenderStatus(job, jobId, status.phase, status.message);
 }
 
-async function runGeminiWebVideo(job, jobId, { prompt, aspectChoice, files, filename, meta, uploadedTempPath, uploadedTempPaths, refining, sourceVideoPath, refinement, sourceImagePath }) {
-  const outputPath = join(PATHS.videos, filename);
-  const entry = { controller: new AbortController(), aborted: preparations.take(jobId) };
-  const publication = {};
+async function runGeminiWebVideo(job, { prompt, aspectChoice, files, meta, uploadedTempPath, uploadedTempPaths, refining, sourceVideoPath, refinement, sourceImagePath }) {
+  const jobId = job.id;
+  const stagedInputs = new Set([uploadedTempPath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])]);
+  const { entry, outputPath, finishFailure, publish, fail } = runner.begin(job, { controller: new AbortController() }, { inputs: [...stagedInputs] });
   // Holds a busy chat open between resends so each one presses Gemini's Retry there.
   const session = {};
-  const stagedInputs = new Set([uploadedTempPath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])]);
-  let inputCleanup;
-  const settleInputs = () => (inputCleanup ??= (async () => {
-    for (const path of stagedInputs) {
-      if (!path || !isStagedUpload(path)) continue;
-      await unlink(path).catch((error) => {
-        if (error.code === 'ENOENT') return;
-        maintenance.markCurrentUnsettled();
-        maintenance.markResourceUnsettled('media', jobId);
-        console.error(`❌ Gemini staged-input cleanup failed [${jobId.slice(0, 8)}]: ${error.message}`);
-      });
-    }
-  })());
-  const finishFailure = async (reason) => {
-    await settleInputs();
-    if (entry.aborted) return finalizeCanceled(job, jobId);
-    return finalizeJobFailure(job, jobId, null, reason, { force: true });
-  };
-  activeRequests.set(jobId, entry);
   try {
     if (entry.aborted) return finishFailure('Canceled');
     if (refining && (sourceImagePath || files.length > GEMINI_WEB_REFINEMENT_REFERENCE_LIMIT || !prompt.trim())) {
@@ -277,39 +233,11 @@ async function runGeminiWebVideo(job, jobId, { prompt, aspectChoice, files, file
         reportRetryWait(job, jobId, wait);
       },
     });
-    const discardCanceledOutput = async () => {
-      await discardUnpublishedVideo({ jobId, outputPath });
-      return finishFailure('Canceled');
-    };
-    if (entry.aborted) return discardCanceledOutput();
-    // The Music Video renderer trims every clip by its measured length.
-    const measured = (await probeVideoGeometry(outputPath)) || {};
-    await settleInputs();
-    if (entry.aborted) return discardCanceledOutput();
-    activeRequests.delete(jobId);
-    activeJobs.delete(jobId);
-    await finalizeGeneratedVideo({
-      job, jobId, outputPath, filename, actualSeed: null, mutateHistory: mutateVideoHistory, publication,
-      meta: { ...meta, ...measured, geminiChatUrl: chatUrl },
-    });
-    closeJobAfterDelay(jobs, jobId);
+    // The driver already wrote the clip to outputPath.
+    await publish({ meta: { ...meta, geminiChatUrl: chatUrl } });
   } catch (err) {
-    if (!publication.committed) await discardUnpublishedVideo({ jobId, outputPath }).catch((error) => {
-      maintenance.markCurrentUnsettled();
-      maintenance.markResourceUnsettled('media', jobId);
-      console.error(`❌ Gemini video publication cleanup failed [${jobId.slice(0, 8)}]: ${error.message}`);
-    });
-    return finishFailure(busyExhaustedMessage(err));
+    return fail(err);
   } finally {
     await closeGeminiWebSession(session);
   }
 }
-
-const finalizeJobFailure = createJobFailureFinalizer({
-  jobs,
-  activeJobs,
-  activeSlots: activeRequests,
-  label: 'Gemini video generation',
-  events: videoGenEvents,
-});
-const finalizeCanceled = finalizeJobFailure.canceled;

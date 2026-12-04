@@ -24,6 +24,9 @@ export const musicVideoTemplateEffectsSchema = z.object(Object.fromEntries(TEMPL
 import { TIMELINE_BEAT_KINDS, TIMELINE_BEATS_MAX, TIMELINE_LENGTH_MAX_MIN, TIMELINE_PACES, PREVIZ_CUTS_MAX, PREVIZ_KEYS_MAX, PREVIZ_PAWN_COLOR_IDS, PREVIZ_POSES, PREVIZ_TRACKS_MAX, PREVIZ_VEHICLES_MAX, PREVIZ_VISIBLE_MAX, VEHICLE_SPEED_MAX_METERS_PER_MIN } from './musicVideoPrevizLimits.js';
 import { MUSIC_VIDEO_SUBJECT_DESCRIPTION_MAX } from './musicVideoSubjectLimits.js';
 import { GROK_VIDEO_DURATIONS } from '../grokVideoClip.js';
+import { hostedClipFieldSchemas } from '../hostedVideoClipFields.js';
+import { HIGGSFIELD_VIDEO_RESOLUTIONS } from '../higgsfieldVideoModels.js';
+import { GOOGLE_VIDEO_RESOLUTIONS } from '../googleVideoModels.js';
 import { knownFilmStyleIdSchema } from '../filmStyleGrammars.js';
 import { NARRATIVE_EVENT_KINDS } from './musicVideoNarrativeEvents.js';
 import { CLIP_OFFSET_FRAMES_RANGE, CLIP_SPEED_FPS_RANGE, MUSIC_VIDEO_FRAME_FITS, MUSIC_VIDEO_LYRIC_ROLES, MUSIC_VIDEO_LYRIC_SIZES, MUSIC_VIDEO_STILL_MOVES, MUSIC_VIDEO_TEXT_ZONES, MUSIC_VIDEO_VISUAL_LAYERS } from './musicVideoLayers.js';
@@ -101,6 +104,31 @@ export const musicVideoUpscaleFields = {
   upscaleTargetResolution: z.enum(FAL_SEEDVR2_TARGET_RESOLUTIONS).optional(),
 };
 
+// Stored hosted clip options, one builder per option kind: JSON numbers, and
+// null clears a pin so the provider's default applies.
+const STORED_CLIP_SCHEMAS = {
+  modelId: ({ max }) => z.string().min(1).max(max).nullable().optional(),
+  duration: ({ min, max, int }) => (int ? z.number().int() : z.number()).min(min).max(max).nullable().optional(),
+  resolution: ({ max, values }) => (values ? z.enum(values) : z.string().min(1).max(max)).nullable().optional(),
+};
+
+// Higgsfield and Veo clip pins; a shot's render-target override takes the same fields.
+export const MUSIC_VIDEO_TIERED_CLIP_SETTINGS = hostedClipFieldSchemas(STORED_CLIP_SCHEMAS, {
+  higgsfield: { modelId: { max: 100 }, duration: { min: 2, max: 30, int: true }, resolution: { values: HIGGSFIELD_VIDEO_RESOLUTIONS } },
+  google: { modelId: { max: 100 }, duration: { min: 1, max: 60, int: true }, resolution: { values: GOOGLE_VIDEO_RESOLUTIONS } },
+});
+
+// fal.ai and Runway ids and sizes are loosely validated: a peer on a newer
+// catalog may pin a model this install does not curate yet, and the size
+// alphabet is per model ('768P' vs '720p'), so the provider resolves both.
+const MUSIC_VIDEO_CLIP_SETTINGS = {
+  ...hostedClipFieldSchemas(STORED_CLIP_SCHEMAS, {
+    fal: { duration: { min: 1, max: 60 }, modelId: { max: 200 }, resolution: { max: 16 } },
+    runway: { modelId: { max: 64 }, duration: { min: 1, max: 60 }, resolution: { max: 16 } },
+  }),
+  ...MUSIC_VIDEO_TIERED_CLIP_SETTINGS,
+};
+
 export const musicVideoVideoSettingsSchema = z.object({
   ...musicVideoUpscaleFields,
   renderPool: z.object({
@@ -116,19 +144,10 @@ export const musicVideoVideoSettingsSchema = z.object({
   backend: z.enum(['local', 'grok', 'fal', 'runway', 'gemini', 'higgsfield', 'google']).nullable().optional(),
   modelId: z.string().max(64).nullable().optional(),
   grokDuration: z.union(GROK_VIDEO_DURATIONS.map((d) => z.literal(d))).optional(),
-  // fal.ai clip length in seconds. Loosely bounded (not a closed enum) for the
-  // same reason routes/videoGen.js's falDuration is: fal's own model catalog,
-  // not PortOS, owns the set of valid durations per model. null/omitted lets
-  // the backend's model default apply.
-  falDuration: z.number().min(1).max(60).nullable().optional(),
-  // fal.ai cutaway model (lib/falVideoModels.js) and its output resolution.
-  // Loosely validated like routes/videoGen.js's falModelId/falResolution: a
-  // peer on a newer catalog may pin a model this install does not curate yet,
-  // and the resolution alphabet is per model — the provider resolves both (an
-  // uncurated id renders on the legacy body with its cost reported unknown).
-  // null/omitted = the default model (Hailuo-02 image-to-video) / its default.
-  falModelId: z.string().min(1).max(200).nullable().optional(),
-  falResolution: z.string().min(1).max(16).nullable().optional(),
+  // Cutaway model, clip length and output size per hosted provider
+  // (MUSIC_VIDEO_CLIP_SETTINGS). null/omitted = the default model, the length
+  // covering each shot, that model's default size.
+  ...MUSIC_VIDEO_CLIP_SETTINGS,
   // Upgrade model for shots with a style-break end frame (one that takes an
   // end frame, e.g. Kling v3 Pro); null/omitted = those shots use falModelId.
   falEndFrameModelId: z.string().min(1).max(200).nullable().optional(),
@@ -144,18 +163,6 @@ export const musicVideoVideoSettingsSchema = z.object({
   // falls back to the default (OmniHuman v1.5).
   falMusicModelId: z.string().min(1).max(200).nullable().optional(),
   falMusicResolution: z.string().min(1).max(16).nullable().optional(),
-  // Runway cutaway model (lib/runwayVideoModels.js), clip length and output
-  // size. Loosely validated like falModelId; null/omitted = the default model,
-  // the length covering each shot, that model's default size.
-  higgsfieldModelId: z.string().min(1).max(100).nullable().optional(),
-  higgsfieldDuration: z.number().int().min(2).max(30).nullable().optional(),
-  higgsfieldResolution: z.enum(['480p', '720p', '1080p']).nullable().optional(),
-  googleModelId: z.string().min(1).max(100).nullable().optional(),
-  googleDuration: z.number().int().min(1).max(60).nullable().optional(),
-  googleResolution: z.enum(['720p', '1080p']).nullable().optional(),
-  runwayModelId: z.string().min(1).max(64).nullable().optional(),
-  runwayDuration: z.number().min(1).max(60).nullable().optional(),
-  runwayResolution: z.string().min(1).max(16).nullable().optional(),
   // Draft and final clip renders (#16136, lib/musicVideo/musicVideoRenderTier.js): the
   // highest resolution each tier may use on a hosted model with resolution
   // tiers. null/omitted = the model's lowest tier (draft) / its highest (final).

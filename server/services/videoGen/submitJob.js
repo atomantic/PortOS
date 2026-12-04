@@ -44,6 +44,7 @@ import { resolveVideoModelSelection } from './modelSelection.js';
 import { isPerformanceScene } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { localModelRendersPerformance } from '../../lib/musicVideo/musicVideoLocalModels.js';
 import { requirePinnedVideoModelCache } from './modelCache.js';
+import { hostedClipRequest } from '../../lib/hostedVideoClipFields.js';
 
 const musicVideoProjectAspect = async (projectId) => {
   return musicVideoAspect(await getProject(projectId));
@@ -177,7 +178,7 @@ async function prepareVideoSubmissionInputs(body, uploads, inputs) {
     }
     const project = await getProject(body.musicVideo.projectId);
     const scene = project?.scenes?.find((entry) => entry.sceneId === body.musicVideo.sceneId);
-    const seconds = body.higgsfieldDuration || Math.ceil(scene.endSec - scene.startSec);
+    const seconds = hostedClipRequest(VIDEO_GEN_MODE.HIGGSFIELD, body).duration || Math.ceil(scene.endSec - scene.startSec);
     if (prepared.backend === VIDEO_GEN_MODE.HIGGSFIELD && seconds > 30) throw new ServerError('Higgsfield song references support at most 30 seconds; shorten this shot.', { status: 400, code: 'VALIDATION_ERROR' });
     const fps = body.fps || 24;
     const audio = await prepareSourceAudioWindow({ project, scene, numFrames: prepared.backend === VIDEO_GEN_MODE.HIGGSFIELD ? 1 + seconds * fps : prepared.effectiveNumFrames, fps });

@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
-import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { execFile } from '../../lib/childProcess.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { mkdir, mkdtemp, readdir, readFile, writeFile, appendFile, rename, rm, stat, statfs } from 'node:fs/promises';
@@ -10,19 +9,27 @@ import { join, basename } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/paths.js';
 import { safeUnder, runFfmpegProcess, findFfprobe } from '../../lib/ffmpeg.js';
-import { broadcastSse, attachSseClient, closeJobAfterDelay } from '../../lib/sseUtils.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { admittedRenderMap } from '../renderActivity.js';
+import { createProjectJobRunner } from './projectJobRunner.js';
 import { requireProject } from './requireProject.js';
 import { mutateProjectRecord } from './projects.js';
 import { assertRenderCleanupIdle } from './renderCleanupActivity.js';
 import { inspectDcpReadiness, dcpSourceProblems, locateDcpTool, probeDcpSource, dcpSourceDigest } from './dcpPreflight.js';
 
 const exec = promisify(execFile);
-const jobs = new Map();
 const active = admittedRenderMap('music-video-dcp', { noun: 'cinema package export', link: id => `/music-video/${encodeURIComponent(id)}` });
 const failure = (message, code = 'DCP_UNAVAILABLE', status = 409) => new ServerError(message, { status, code });
+const runner = createProjectJobRunner({
+  label: 'Cinema package export',
+  active,
+  errorCode: false,
+  canceledFrame: { error: 'Cinema package export cancelled' },
+  busyError: ({ projectId, jobId }) => new ServerError('A cinema package export is already running.', { status: 409, code: 'DCP_IN_PROGRESS', context: jobId ? { jobId } : undefined }),
+  // The message can name local paths; the code says what failed.
+  onError: (err, job) => console.error(`❌ Cinema package export failed [${job.id.slice(0, 14)}]: ${err.code || 'EXPORT_FAILED'}`),
+});
 // Present only while a build is in flight: a dcp-* dir still carrying it after a
 // restart is an abandoned build. Removed before publication so a record-save
 // failure keeps the (valid) package that the error message points the user to.
@@ -44,17 +51,11 @@ export async function sweepAbandonedDcpBuilds() {
 
 export const isDcpActive = id => active.has(id);
 export const activeDcp = id => {
-  const jobId = active.get(id);
-  return jobId && jobs.get(jobId)?.status === 'running' ? { jobId } : null;
+  const jobId = runner.activeJobId(id);
+  return jobId ? { jobId } : null;
 };
-export const attachDcp = (id, res) => attachSseClient(jobs, id, res);
-export function cancelDcp(id) {
-  const job = jobs.get(id);
-  if (!job) return false;
-  if (job.status !== 'running' || job.committing) return CANCEL_ALREADY_TERMINAL;
-  job.abort.abort();
-  return true;
-}
+export const attachDcp = runner.attachClient;
+export const cancelDcp = runner.cancel;
 
 
 async function command(bin, args, signal, label, env) {
@@ -106,15 +107,17 @@ function validateFilmMetadata(xml, grade, source, frameCount) {
 
 export async function startDcp(projectId, { grade, renderHistoryId, sourceSha256 }) {
   assertRenderCleanupIdle(projectId);
-  if (active.has(projectId)) throw new ServerError('A cinema package export is already running.', { status: 409, code: 'DCP_IN_PROGRESS', context: activeDcp(projectId) || undefined });
-  if (!['rec709', 'rec1886'].includes(grade)) throw failure('Select the grading conversion used for this source.', 'DCP_GRADE_REQUIRED');
-  const jobId = `mvdcp-${randomUUID()}`;
-  active.set(projectId, jobId);
-  const job = { id: jobId, status: 'running', clients: [], abort: new AbortController() };
-  jobs.set(jobId, job);
-  const run = async () => {
-    broadcastSse(job, { type: 'progress', stage: 'Checking the inspected source and tools' });
-    const readiness = await inspectDcpReadiness(projectId, { signal: job.abort.signal });
+  // Busy wins over a bad grade, as it always has.
+  const { jobId } = runner.reserve(projectId, `mvdcp-${randomUUID()}`);
+  try {
+    if (!['rec709', 'rec1886'].includes(grade)) throw failure('Select the grading conversion used for this source.', 'DCP_GRADE_REQUIRED');
+  } catch (err) {
+    runner.unreserve(projectId, jobId);
+    throw err;
+  }
+  const run = async ({ signal, broadcast, job }) => {
+    broadcast({ type: 'progress', stage: 'Checking the inspected source and tools' });
+    const readiness = await inspectDcpReadiness(projectId, { signal });
     if (readiness.renderHistoryId !== renderHistoryId || readiness.sourceSha256 !== sourceSha256) throw failure('The final render changed since inspection. Inspect it again.', 'DCP_SOURCE_CHANGED');
     const problems = readiness.sourceError ? [readiness.sourceError] : dcpSourceProblems(readiness.source);
     if (problems.length) throw failure(problems.join(' '), 'DCP_SOURCE_UNSUPPORTED');
@@ -127,7 +130,7 @@ export async function startDcp(projectId, { grade, renderHistoryId, sourceSha256
     if (!sourcePath) throw failure('The final render is missing.', 'DCP_SOURCE_MISSING');
     const [create, encoder, verifier] = await Promise.all(['dcpomatic2_create', 'dcpomatic2_cli', 'dcpomatic2_verify_cli'].map(locateDcpTool));
     if (!create || !encoder || !verifier) throw failure('The DCP-o-matic toolchain is unavailable.', 'DCP_TOOLS_MISSING');
-    if (job.abort.signal.aborted) throw new Error('Export cancelled');
+    if (signal.aborted) throw new Error('Export cancelled');
       await mkdir(PATHS.videos, { recursive: true });
       const free = await statfs(PATHS.videos);
       const sourceBytes = (await stat(sourcePath)).size;
@@ -139,28 +142,28 @@ export async function startDcp(projectId, { grade, renderHistoryId, sourceSha256
       try {
         await writeFile(join(root, DCP_BUILDING_MARKER), '');
         const sourceCopy = join(root, `source${entry.filename.slice(entry.filename.lastIndexOf('.'))}`);
-        broadcastSse(job, { type: 'progress', stage: 'Copying and checking the source' });
-        const before = await dcpSourceDigest(sourcePath, job.abort.signal);
+        broadcast({ type: 'progress', stage: 'Copying and checking the source' });
+        const before = await dcpSourceDigest(sourcePath, signal);
         if (before !== sourceSha256) throw new Error('The final render changed since inspection. Inspect it again.');
-        await pipeline(createReadStream(sourcePath), createWriteStream(sourceCopy, { flags: 'wx' }), { signal: job.abort.signal });
-        const [copyHash, after] = await Promise.all([dcpSourceDigest(sourceCopy, job.abort.signal), dcpSourceDigest(sourcePath, job.abort.signal)]);
-        if (before !== after || before !== copyHash || job.abort.signal.aborted) throw new Error('The source changed or the export was cancelled while copying.');
+        await pipeline(createReadStream(sourcePath), createWriteStream(sourceCopy, { flags: 'wx' }), { signal: signal });
+        const [copyHash, after] = await Promise.all([dcpSourceDigest(sourceCopy, signal), dcpSourceDigest(sourcePath, signal)]);
+        if (before !== after || before !== copyHash || signal.aborted) throw new Error('The source changed or the export was cancelled while copying.');
         const temp = join(root, 'temp');
         await mkdir(temp);
         const env = { ...process.env, TMPDIR: temp, TMP: temp, TEMP: temp };
         const config = join(root, 'config');
         const film = join(root, 'film');
         await mkdir(config);
-        const stagedSource = await probeDcpSource(sourceCopy, job.abort.signal);
+        const stagedSource = await probeDcpSource(sourceCopy, signal);
         const stagedProblems = dcpSourceProblems(stagedSource);
         if (stagedProblems.length || JSON.stringify(stagedSource) !== JSON.stringify(readiness.source)) throw new Error('The source changed since inspection or is unsupported. Inspect it again.');
-        broadcastSse(job, { type: 'progress', stage: 'Checking frame timing' });
-        const frameCount = await assertConstantFrameTiming(sourceCopy, job.abort.signal);
-        broadcastSse(job, { type: 'progress', stage: 'Preparing the cinema project' });
-        await command(create, ['--config', config, '--no-encrypt', '--standard', 'SMPTE', '--twok', '--twod', '-f', '24', '-a', '6', '--container-ratio', '185', '-c', 'SHR', '-n', 'Music video', '--colourspace', grade, '-o', film, sourceCopy], job.abort.signal, 'DCP project creation', env);
+        broadcast({ type: 'progress', stage: 'Checking frame timing' });
+        const frameCount = await assertConstantFrameTiming(sourceCopy, signal);
+        broadcast({ type: 'progress', stage: 'Preparing the cinema project' });
+        await command(create, ['--config', config, '--no-encrypt', '--standard', 'SMPTE', '--twok', '--twod', '-f', '24', '-a', '6', '--container-ratio', '185', '-c', 'SHR', '-n', 'Music video', '--colourspace', grade, '-o', film, sourceCopy], signal, 'DCP project creation', env);
         validateFilmMetadata(await readFile(join(film, 'metadata.xml'), 'utf8'), grade, stagedSource, frameCount);
-        broadcastSse(job, { type: 'progress', stage: 'Encoding the cinema package' });
-        await command(encoder, ['--config', config, '--no-remote', '--no-progress', film], job.abort.signal, 'DCP encode', env);
+        broadcast({ type: 'progress', stage: 'Encoding the cinema package' });
+        await command(encoder, ['--config', config, '--no-remote', '--no-progress', film], signal, 'DCP encode', env);
         const entries = await readdir(film, { withFileTypes: true });
         const candidates = [];
         for (const dir of entries.filter(e => e.isDirectory())) {
@@ -171,14 +174,14 @@ export async function startDcp(projectId, { grade, renderHistoryId, sourceSha256
         const packagePath = join(root, 'package');
         await rename(join(film, candidates[0]), packagePath);
         const report = join(root, 'verification.txt');
-        broadcastSse(job, { type: 'progress', stage: 'Verifying the package' });
+        broadcast({ type: 'progress', stage: 'Verifying the package' });
         let verifierOutput = '';
         let outputOverflow = false;
-        const verify = await runFfmpegProcess({ bin: verifier, args: ['-q', '-o', report, packagePath], signal: job.abort.signal, env, onStdout: chunk => {
+        const verify = await runFfmpegProcess({ bin: verifier, args: ['-q', '-o', report, packagePath], signal: signal, env, onStdout: chunk => {
           if (verifierOutput.length + chunk.length > 8 * 1024 * 1024) outputOverflow = true;
           else verifierOutput += chunk.toString();
         } });
-        if (job.abort.signal.aborted) throw new Error('Export cancelled');
+        if (signal.aborted) throw new Error('Export cancelled');
         const reportText = await readFile(report, 'utf8').catch(() => '');
         if (!reportText) await writeFile(report, `The verifier did not produce a report: ${verify.reason || 'unknown error'}\n`);
         if (outputOverflow) await appendFile(report, '\nVerifier output exceeded the capture limit. Run verification in DCP-o-matic directly.\n');
@@ -190,7 +193,7 @@ export async function startDcp(projectId, { grade, renderHistoryId, sourceSha256
         const artifact = { id: basename(root), sourceRenderId: readiness.renderHistoryId, sourceSha256: before,
           source: readiness.source, grade, container: { width: 1998, height: 1080 }, standard: 'SMPTE', frameRate: 24,
           status: verify.ok && reportText && !outputOverflow ? 'verified' : 'verification-failed', hasWarnings: /^Warning:/m.test(verifierOutput), createdAt: new Date().toISOString() };
-        if (job.abort.signal.aborted) throw new Error('Export cancelled');
+        if (signal.aborted) throw new Error('Export cancelled');
         job.committing = true;
         await rm(join(root, DCP_BUILDING_MARKER), { force: true });
         publicationAttempted = true;
@@ -199,21 +202,12 @@ export async function startDcp(projectId, { grade, renderHistoryId, sourceSha256
           onWait: () => console.log(`⏸️ Music-video cinema package ${artifact.id ? String(artifact.id).slice(0, 8) : ''} waiting for the backup to finish before saving`),
         }).catch(() => { active.markUnsettled(projectId); throw new Error(`Could not save the package record. The output was retained at ${root}; inspect it before removing it.`); });
         committed = true;
-        return artifact;
+        return { result: artifact };
       } finally {
         if (!committed && !publicationAttempted) await rm(root, { recursive: true, force: true });
       }
     };
-    Promise.resolve().then(() => active.run(projectId, run)).then(artifact => {
-      job.status = 'complete'; active.delete(projectId);
-      broadcastSse(job, { type: 'complete', result: artifact }); closeJobAfterDelay(jobs, jobId);
-    }).catch(err => {
-      const canceled = job.abort.signal.aborted;
-      job.status = canceled ? 'canceled' : 'error'; active.delete(projectId);
-      if (!canceled) console.error(`❌ Cinema package export failed [${jobId.slice(0, 14)}]: ${err.code || 'EXPORT_FAILED'}`);
-      broadcastSse(job, { type: canceled ? 'canceled' : 'error', error: canceled ? 'Cinema package export cancelled' : err.message }); closeJobAfterDelay(jobs, jobId);
-    });
-  return { jobId };
+  return runner.start(projectId, context => active.run(projectId, () => run(context)), { jobId, reserved: true });
 }
 
 /** Only resolve an artifact named by this project's persisted record. */

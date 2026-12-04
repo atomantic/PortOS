@@ -25,7 +25,6 @@ import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay } from '../../lib/sseUtils.js';
 import { generateThumbnail } from '../../lib/ffmpeg.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { captureMusicVideoEvidence } from '../../lib/musicVideo/musicVideoDependencies.js';
@@ -34,19 +33,28 @@ import { mutateVideoHistory } from '../videoGen/history.js';
 import { ensureInstanceId } from '../instanceIdentity.js';
 import { musicVideoEvents } from './events.js';
 import { getProject, updateProject, mutateProjectRecord } from './projects.js';
+import { createProjectJobRunner, terminal } from './projectJobRunner.js';
 import { assertProductionApproval, productionReviewBasis } from './productionReview.js';
 import { cancelMusicVideoRenderJob, isMusicVideoRenderCancelPending } from './renderCancellation.js';
 import { projectRenders, releaseProjectRender } from './renderActivityState.js';
 import { isLocalRenderMark, settleMusicVideoRender } from './renderSettlement.js';
 
-// Render jobs by id. The per-project mutex is projectRenders
-// (renderActivityState.js): keyed by projectId so two projects can render in
-// parallel; same-project re-entry returns 409 with the live jobId for re-attach.
-const jobs = new Map();
-// Holds the slot from the instant a render is accepted until its job exists,
-// across the pipeline's asynchronous preparation, so a double-click or second
-// client cannot pass the 409 check during that window and start a duplicate.
-const PENDING = Symbol('mv-render-pending');
+// The per-project mutex is projectRenders (renderActivityState.js): keyed by projectId so two
+// projects can render in parallel; same-project re-entry returns 409 with the live jobId for
+// re-attach. A render holds the slot, under its job id, from the instant it is accepted across the
+// pipeline's asynchronous preparation, so a double-click or second client cannot pass the 409 check
+// during that window and start a duplicate.
+const runner = createProjectJobRunner({
+  label: 'Music-video render',
+  active: projectRenders,
+  release: releaseProjectRender,
+  errorCode: false,
+  busyError: ({ jobId }) => new ServerError('Render already in progress for this project', {
+    status: 409, code: 'RENDER_IN_PROGRESS', context: { jobId },
+  }),
+  // A defect in a step is logged where it is caught (the permit needs marking); every expected failure settles itself.
+  onError: () => {},
+});
 
 // What a success path tells the client when the file was published but the project row was not settled.
 const SETTLE_FAILED_MESSAGE = "The video rendered, but saving the project record failed — check Media History and reload the project";
@@ -103,7 +111,7 @@ async function settleRenderProject(projectId, job, status, extra) {
 // render another instance owns is left to that instance (#15154).
 musicVideoEvents.on('audio-changed', ({ projectId, project }) => {
   const jobId = getActiveRenderJobId(projectId);
-  const job = jobId ? jobs.get(jobId) : null;
+  const job = jobId ? runner.jobs.get(jobId) : null;
   if (!job || job.audioRevision === audioRevisionOf(project)) return;
   ensureInstanceId().then((instanceId) => {
     if (isLocalRenderMark(project.renderingOn, instanceId) && cancelRender(jobId) === true) {
@@ -112,7 +120,7 @@ musicVideoEvents.on('audio-changed', ({ projectId, project }) => {
   }).catch((err) => console.error(`❌ Music-video render [${jobId.slice(0, 8)}] cancel after a song change failed: ${err.message}`));
 });
 
-export const attachRenderSseClient = (jobId, res) => attachSse(jobs, jobId, res);
+export const attachRenderSseClient = runner.attachClient;
 
 /**
  * The project's live final-render job on THIS instance, or null — a render
@@ -120,19 +128,16 @@ export const attachRenderSseClient = (jobId, res) => attachSse(jobs, jobId, res)
  * Read-only: lets a reloaded page re-attach to the render's progress stream
  * without POSTing /render, which would START one when none is live (#9940).
  */
-export function getActiveRenderJobId(projectId) {
-  const existing = projectRenders.get(projectId);
-  return existing && existing !== PENDING && jobs.has(existing) ? existing : null;
-}
+export const getActiveRenderJobId = runner.activeJobId;
 
 export function getRenderJobStatus(jobId) {
-  const job = jobs.get(jobId);
+  const job = runner.jobs.get(jobId);
   if (!job) return null;
   return { status: job.status, error: job.lastError };
 }
 
 export function cancelRender(jobId) {
-  return cancelMusicVideoRenderJob(jobs.get(jobId), { label: 'music-video render' });
+  return cancelMusicVideoRenderJob(runner.jobs.get(jobId), { label: 'music-video render' });
 }
 
 /**
@@ -203,21 +208,14 @@ async function retireOldFinals(projectId, replacementId) {
  * filing and the pipeline's `onPublished` are skipped (they belong to the master).
  */
 export async function runFinalRenderJob({ projectId, project, options = {}, permit, prepare, variant = null }) {
-  const existing = projectRenders.get(projectId);
-  if (existing && (existing === PENDING || jobs.has(existing))) {
-    throw new ServerError('Render already in progress for this project', {
-      status: 409, code: 'RENDER_IN_PROGRESS', context: { jobId: existing === PENDING ? null : existing },
-    });
-  }
-  projectRenders.set(projectId, PENDING);
-
   const jobId = randomUUID();
+  runner.reserve(projectId, jobId);
+
   const filename = `music-video-${projectId.slice(0, 8)}-${Date.now()}.mp4`;
   const outputPath = join(PATHS.videos, filename);
   let pipeline;
   let renderingOn;
   let staged;
-  let job;
   try {
     pipeline = await prepare({ jobId, outputPath });
     await ensureDir(PATHS.videos);
@@ -225,17 +223,22 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
     renderingOn = await ensureInstanceId();
     await assertCurrentRenderApproval(projectId, project, options);
     staged = await pipeline.stage?.();
-    job = {
-      id: jobId, projectId, status: 'running', clients: [], process: null,
-      totalDuration: pipeline.totalDuration, overlayAbort: new AbortController(), audioRevision: audioRevisionOf(project),
-    };
-    jobs.set(jobId, job);
-    projectRenders.set(projectId, jobId);
   } catch (err) {
     // No job took the slot: a stale reservation would 409 every later render.
-    releaseProjectRender(projectId);
+    runner.unreserve(projectId, jobId);
     throw err;
   }
+  const audioRevision = audioRevisionOf(project);
+
+  // The job exists (and the slot names it) while the `rendering` mark is written; its work starts after.
+  let startRender;
+  let failStart;
+  const rendering = new Promise((resolve, reject) => { startRender = resolve; failStart = reject; });
+  runner.start(projectId, (context) => rendering.then(() => run(context)), {
+    jobId, reserved: true,
+    fields: (base) => ({ process: null, totalDuration: pipeline.totalDuration, overlayAbort: base.controller, audioRevision }),
+  });
+  const job = runner.jobs.get(jobId);
 
   const { modelId = 'music-video' } = pipeline;
   const label = [pipeline.label, variant?.label].filter(Boolean).join(' ') || undefined;
@@ -261,35 +264,40 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
   // #9010: stamp this instance on the mark so a peer's boot recovery leaves
   // it alone, and record the output file so OUR boot recovery can delete the
   // partial a restart mid-encode leaves behind.
-  await updateProject(projectId, {
-    status: 'rendering', renderingOn, renderAudioRevision: job.audioRevision, renderPartialFilename: filename, renderError: null, ...pipeline.mark,
-  }).catch((err) => noteWriteFailure('rendering', err));
-  console.log(`🎬 Rendering${tag} music video [${short}]: project=${projectId.slice(0, 8)} ${pipeline.summary}`);
+  try {
+    await updateProject(projectId, {
+      status: 'rendering', renderingOn, renderAudioRevision: job.audioRevision, renderPartialFilename: filename, renderError: null, ...pipeline.mark,
+    }).catch((err) => noteWriteFailure('rendering', err));
+    console.log(`🎬 Rendering${tag} music video [${short}]: project=${projectId.slice(0, 8)} ${pipeline.summary}`);
+  } catch (err) {
+    // The job is registered, so it must settle: its work rejects and the lifecycle-failure path below runs.
+    failStart(err);
+    throw err;
+  }
 
   // A listener or a dead SSE client that throws must not strand the job's close or the permit.
   const announce = (what, send) => {
     try { send(); } catch (err) { console.error(`❌ Music-video${tag} render [${short}] ${what} failed: ${err.message}`); }
   };
-  // Steps 2-5 of the terminal order in this file's header; the caller has already settled the row.
+  // Steps 2-5 of the terminal order in this file's header; the caller has already settled the row,
+  // and the runner releases the slot (2) before this hook and sends the frame (4) and closes (5) after.
   // `abandoned`: that write found the song changed, so the project does not name this render and
   // listeners must not treat it as delivered (#15158). A write that threw is not an abandoned render.
-  const finish = (frame, abandoned = false) => {
-    releaseProjectRender(projectId);
-    const completed = job.status === 'complete';
-    const outcome = { error: job.lastError || null, ...(abandoned ? { abandoned: true } : {}) };
-    announce('render event', () => musicVideoEvents.emit('render', {
-      projectId, jobId, status: completed ? 'completed' : job.status === 'canceled' ? 'canceled' : 'failed', ...outcome,
-    }));
-    if (options.productionRunId) {
-      announce('production event', () => musicVideoEvents.emit('document-render', {
-        projectId, runId: options.productionRunId, attemptId: options.productionRenderAttemptId, jobId,
-        status: completed ? 'completed' : 'failed', ...outcome,
+  const finish = (frame, abandoned = false) => terminal(frame, {
+    beforeFrame: () => {
+      const completed = job.status === 'complete';
+      const outcome = { error: job.lastError || null, ...(abandoned ? { abandoned: true } : {}) };
+      announce('render event', () => musicVideoEvents.emit('render', {
+        projectId, jobId, status: completed ? 'completed' : job.status === 'canceled' ? 'canceled' : 'failed', ...outcome,
       }));
-    }
-    announce('terminal frame', () => broadcastSse(job, frame));
-    closeJobAfterDelay(jobs, jobId);
-    permit.finish();
-  };
+      if (options.productionRunId) {
+        announce('production event', () => musicVideoEvents.emit('document-render', {
+          projectId, runId: options.productionRunId, attemptId: options.productionRenderAttemptId, jobId,
+          status: completed ? 'completed' : 'failed', ...outcome,
+        }));
+      }
+    },
+  });
 
   // A cancel is a user action (stdout); a failure is an error (#7945). A cancel
   // restores the pre-render status (so a cancelled re-render of a 'complete'
@@ -306,7 +314,7 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
       })));
     }
     const { settled } = await writeSettled(canceled ? priorStatus : 'failed', { renderError: canceled ? null : reason.slice(0, 2000) });
-    finish({ type: canceled ? 'canceled' : 'error', error: reason }, settled === false);
+    return finish({ type: canceled ? 'canceled' : 'error', error: reason }, settled === false);
   };
 
   // Once the history entry names the file, a later failure must not delete it.
@@ -361,13 +369,12 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
     return { ...result, thumbnail, proof };
   };
 
-  const run = async () => {
-    const { signal } = job.overlayAbort;
+  const run = async ({ signal, broadcast }) => {
     let encoded;
     try {
       encoded = await pipeline.encode({
         job, signal,
-        onProgress: (fraction) => broadcastSse(job, { type: 'progress', progress: fraction }),
+        onProgress: (fraction) => broadcast({ type: 'progress', progress: fraction }),
         checkApproval: () => assertCurrentRenderApproval(projectId, project, options),
         staged,
       });
@@ -380,8 +387,7 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
     } catch (err) {
       const canceled = isMusicVideoRenderCancelPending(job) || err?.code === 'CANCELED';
       const message = err?.message || String(err);
-      await fail({ canceled, reason: canceled ? 'Render cancelled' : named ? `${named} render failed: ${message}` : message });
-      return;
+      return fail({ canceled, reason: canceled ? 'Render cancelled' : named ? `${named} render failed: ${message}` : message });
     }
     // Set in the same tick as the check above: from here a cancel is refused (renderCancellation.js).
     job.status = 'complete';
@@ -393,36 +399,36 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
     } catch (err) {
       // The publication boundary keeps its own unsettled row for a lease whose work started and threw;
       // one that never started (a backup cut that outlasted even this wait) leaves no unsettled row.
-      await fail({ canceled: false, reason: `Finalize failed: ${err?.message || String(err)}`, keepOutput: historyCommitted });
-      return;
+      return fail({ canceled: false, reason: `Finalize failed: ${err?.message || String(err)}`, keepOutput: historyCommitted });
     }
     if (!published.ok) {
       // The history entry names the file, so it stays; only the project row is unsettled.
       job.status = 'error';
       job.lastError = SETTLE_FAILED_MESSAGE;
-      finish({ type: 'error', error: SETTLE_FAILED_MESSAGE });
-      return;
+      return finish({ type: 'error', error: SETTLE_FAILED_MESSAGE });
     }
     const { settled, thumbnail, proof } = published;
     if (!variant) await retireOldFinals(projectId, jobId);
     // The video is delivered either way, so a failure here is reported and never fails the render.
     const note = variant ? null : await Promise.resolve().then(() => pipeline.onPublished?.({ settled, encoded }))
       .catch((err) => console.error(`❌ Music-video${tag} render [${short}] post-publish step failed: ${err.message}`));
-    finish({ type: 'complete', result: {
+    const done = finish({ type: 'complete', result: {
       id: jobId, filename, thumbnail, path: `/data/videos/${filename}`,
       ...(encoded.proofSheet ? { proof: proof ? `/data/video-thumbnails/${proof}` : null } : {}),
     } }, !settled);
     console.log(`✅ ${named ? `${named} music` : 'Music'} video rendered [${short}]: ${filename}${note ? ` (${note})` : ''}`);
+    return done;
   };
-  // Started synchronously: a pipeline that spawns its encoder does so before this resolves.
-  run().catch((err) => {
-    // Every expected failure settles above; this is a defect in a step. The row may still
-    // read `rendering`, so the permit stays for recovery, but the slot must not 409 every later render.
-    console.error(`❌ Music-video${tag} render [${short}] lifecycle failed: ${err.message}`);
-    permit.markUnsettled();
-    if (projectRenders.get(projectId) === jobId) releaseProjectRender(projectId);
-    closeJobAfterDelay(jobs, jobId);
+  // The maintenance permit finishes once the job has ended, after its terminal frame and close.
+  void job.completion.then(async (outcome) => {
+    if (outcome.error) {
+      // Every expected failure settles above; this is a defect in a step. The row may still
+      // read `rendering`, so the permit stays for recovery, but the slot was freed for later renders.
+      console.error(`❌ Music-video${tag} render [${short}] lifecycle failed: ${outcome.error?.message || outcome.error}`);
+      permit.markUnsettled();
+    }
     permit.finish();
   });
+  startRender();
   return { jobId };
 }

@@ -17,8 +17,6 @@ const mocks = vi.hoisted(() => ({
   getSelectableProviders: vi.fn(),
   getAllProviders: vi.fn(),
   getProviderById: vi.fn(),
-  setActiveProvider: vi.fn(),
-  updateProvider: vi.fn(),
   loadMeta: vi.fn(),
   updateMeta: vi.fn(),
   listUniverses: vi.fn(),
@@ -52,8 +50,6 @@ vi.mock('./provider/providers.js', async () => ({
   getSelectableProviders: mocks.getSelectableProviders,
   getAllProviders: mocks.getAllProviders,
   getProviderById: mocks.getProviderById,
-  setActiveProvider: mocks.setActiveProvider,
-  updateProvider: mocks.updateProvider,
   // Pure predicate, deliberately NOT stubbed: the curated payload's
   // `ollamaBacked` flag has to be the same answer the toolkit's own refresh
   // dispatch gives, so re-implementing it here would test nothing.
@@ -256,11 +252,6 @@ describe('updateAiAssignment routing', () => {
     expect(mocks.updateSettings).not.toHaveBeenCalled();
   });
 
-  it('provider.active sets the active provider', async () => {
-    await updateAiAssignment('provider.active', { providerId: 'claude' });
-    expect(mocks.setActiveProvider).toHaveBeenCalledWith('claude');
-  });
-
   it('settings.voice.vision writes only visionModel under llm (deep-merge contract)', async () => {
     await updateAiAssignment('settings.voice.vision', { model: 'gpt-4o-mini' });
     expect(mocks.updateVoiceConfig).toHaveBeenCalledWith({ llm: { visionModel: 'gpt-4o-mini' } });
@@ -353,16 +344,6 @@ describe('updateAiAssignment routing', () => {
     expect(mocks.updateJob).toHaveBeenCalledWith('managed-app', { providerId: 'claude', model: 'opus', effort: 'high' });
   });
 
-  it.each(['defaultModel', 'lightModel', 'mediumModel', 'heavyModel', 'ultraModel'])(
-    'updates the %s field for a provider with a dotted ID',
-    async (field) => {
-      mocks.getProviderById.mockResolvedValue({ id: 'lm.studio' });
-      await updateAiAssignment(`provider.model.lm.studio.${field}`, { model: 'example-model' });
-      expect(mocks.getProviderById).toHaveBeenCalledWith('lm.studio');
-      expect(mocks.updateProvider).toHaveBeenCalledExactlyOnceWith('lm.studio', { [field]: 'example-model' });
-    },
-  );
-
   it.each(['lmstudio', 'ollama'])('lists and updates the %s reviewer assignment', async (backend) => {
     const codeReview = { lmstudioModel: 'example-lmstudio-model', ollamaModel: 'example-ollama-model' };
     mocks.getSettings.mockResolvedValue({ codeReview });
@@ -401,10 +382,13 @@ describe('updateAiAssignment guards', () => {
     await expect(updateAiAssignment('totally.bogus.id', {})).rejects.toMatchObject({ status: 400 });
   });
 
-  it('rejects a blank system default provider with a 400', async () => {
-    await expect(updateAiAssignment('provider.active', { providerId: '  ' })).rejects.toMatchObject({ status: 400 });
-    expect(mocks.setActiveProvider).not.toHaveBeenCalled();
-  });
+  it.each(['provider.active', 'provider.model.example.defaultModel', 'provider.fallback.example'])(
+    'no longer accepts the retired registry write id %s',
+    async (id) => {
+      await expect(updateAiAssignment(id, { providerId: 'example', model: 'example-model' }))
+        .rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
+    },
+  );
 
   it('does NOT create a junk schedule record for an unknown cos.task id (404, no write)', async () => {
     await expect(updateAiAssignment('cos.task.does-not-exist', { providerId: 'x' })).rejects.toMatchObject({ status: 404 });
@@ -421,16 +405,6 @@ describe('updateAiAssignment guards', () => {
     await expect(updateAiAssignment('cos.job.gone', { providerId: 'x' })).rejects.toMatchObject({ status: 404 });
   });
 
-  it.each(['example-provider.displayName', 'example-provider', '.defaultModel'])(
-    'rejects unsupported or incomplete provider assignment %s before accessing providers',
-    async (suffix) => {
-      await expect(updateAiAssignment(`provider.model.${suffix}`, { model: 'example-model' }))
-        .rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
-      expect(mocks.getProviderById).not.toHaveBeenCalled();
-      expect(mocks.updateProvider).not.toHaveBeenCalled();
-    },
-  );
-
   it.each(['custom', 'ollama.extra'])('rejects unsupported reviewer assignment %s before writing settings', async (suffix) => {
     await expect(updateAiAssignment(`settings.codeReview.${suffix}`, { model: 'example-model' }))
       .rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR' });
@@ -446,10 +420,4 @@ describe('updateAiAssignment guards', () => {
       expect(mocks.updateAgent).not.toHaveBeenCalled();
     },
   );
-
-  it('surfaces a 404 when a provider model target is missing', async () => {
-    mocks.getProviderById.mockResolvedValue(null);
-    await expect(updateAiAssignment('provider.model.ghost.defaultModel', { model: 'x' })).rejects.toMatchObject({ status: 404 });
-    expect(mocks.updateProvider).not.toHaveBeenCalled();
-  });
 });

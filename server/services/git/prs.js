@@ -6,6 +6,7 @@ import { detectForgeCli, parsePullRequestUrl } from '../../lib/gitForge.js';
 import { PROTECTED_BRANCHES, assertSafeRef } from '../../lib/gitArgs.js';
 import { securityScanPRDisclosure } from '../../lib/securityScanEvidence.js';
 import { parseGitRemoteUrl } from '../../lib/gitRemote.js';
+import { deleteRemoteBranchAtHead, REMOTE_TARGET_UNVERIFIED } from './remoteBranch.js';
 import { getBranchComparison } from './status.js';
 
 async function execForgeCli(cli, args, dir, env) {
@@ -144,21 +145,36 @@ async function deleteVerifiedMergedHead(dir, merged, { expectedHeadSha, host, pr
   const valid = await execGitSafe(['check-ref-format', ref], dir);
   if (valid.exitCode !== 0) return retain('invalid-source-ref');
   const urls = await execGitSafe(['remote', 'get-url', '--push', '--all', 'origin'], dir);
-  const pushUrls = urls.stdout.trim().split('\n').filter(Boolean);
+  const pushUrls = urls.stdout.trim().split(/\r?\n/).filter(Boolean);
   if (urls.exitCode !== 0 || pushUrls.length !== 1) return retain('push-target-ambiguous');
-  const remote = parseGitRemoteUrl(pushUrls[0]);
+  const [endpoint] = pushUrls;
+  const remote = parseGitRemoteUrl(endpoint);
   if (!remote || remote.host.toLowerCase() !== target.host.toLowerCase()
       || `${remote.owner}/${remote.repo}`.toLowerCase() !== fullName) return retain('push-target-mismatch');
   // SSH keys and embedded credentials can select a different identity from
   // the merge token. Keep those sources for explicit owner cleanup.
-  if (!/^https:\/\/[^@/]+\//i.test(pushUrls[0])) return retain('account-bound-push-unavailable');
+  if (!/^https:\/\/[^@/]+\//i.test(endpoint)) return retain('account-bound-push-unavailable');
 
-  // Capture the URL rather than re-resolving a remote name at write time. The
-  // lease compares the server's actual ref, never a stale tracking branch.
-  const deletion = await execGitSafe(['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential',
-    '-c', 'core.askPass=', 'push', `--force-with-lease=${ref}:${expectedHeadSha}`, '--', pushUrls[0], `:${ref}`], dir,
-  { env: { ...env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '', GH_PROMPT_DISABLED: '1' } });
-  if (deletion.exitCode !== 0) return retain('remote-delete-failed-or-uncertain');
+  const fetches = await execGitSafe(['remote', 'get-url', '--all', 'origin'], dir);
+  if (fetches.exitCode !== 0 || fetches.stdout.trim() !== endpoint) return retain('push-target-ambiguous');
+
+  const reason = await deleteRemoteBranchAtHead(dir, branch, expectedHeadSha.toLowerCase(), {
+    endpoint,
+    timeout: 30000,
+    config: ['credential.helper=', 'credential.helper=!gh auth git-credential', 'core.askPass='],
+    env: {
+      ...env,
+      // The helper inherits process.env. Keep the alternate tokens stripped by forgeAuth.
+      GITHUB_TOKEN: undefined,
+      GH_ENTERPRISE_TOKEN: undefined,
+      GITHUB_ENTERPRISE_TOKEN: undefined,
+      GIT_ASKPASS: '',
+      SSH_ASKPASS: '',
+      GH_PROMPT_DISABLED: '1',
+    },
+  });
+  if (reason === REMOTE_TARGET_UNVERIFIED) return retain('push-target-mismatch');
+  if (reason) return retain('remote-delete-failed-or-uncertain');
   return { deleted: true, branch };
 }
 

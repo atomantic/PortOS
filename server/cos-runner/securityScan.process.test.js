@@ -1,24 +1,25 @@
 // test-memo: git-fixture — git only ever runs in repositories this suite creates under the temp directory (docs/TEST_MEMO.md#git-fixtures).
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'fs';
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
 import { randomUUID } from 'crypto';
-import { execFileSync, spawn } from '../lib/childProcess.js';
+import { execFileSync } from '../lib/childProcess.js';
 import { createSecurityScanManager } from './securityScan.js';
 import { cleanupSecurityScanGroup } from './securityScanRecovery.js';
+import { disposeFixture, startSupervisorFixture, waitForLaunchMarker } from './securityScan.processFixture.js';
 
 let root;
 const owners = [];
+// SKIP: mkdtemp cleanup — disposeFixture() removes the directory and reports any failure
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), 'scanner-process-test-')); await mkdir(join(root, 'repo'));
   execFileSync('git', ['init', '--template='], { cwd: join(root, 'repo') });
   execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--allow-empty', '-m', 'Synthetic baseline'], { cwd: join(root, 'repo') });
 });
 afterEach(async () => {
-  for (const owner of owners.splice(0)) await cleanupSecurityScanGroup(owner);
-  await rm(root, { recursive: true, force: true });
+  await disposeFixture({ owners, root, cleanup: cleanupSecurityScanGroup });
 });
 // Where PID 1 does not reap orphans (some containers), a killed orphan stays a
 // zombie that still answers signal 0; on Linux its /proc state says it exited.
@@ -47,16 +48,13 @@ it.skipIf(process.platform === 'win32')('reaps a real inherited worker after the
 it.skipIf(process.platform === 'win32')('waits for the durable-receipt handshake and kills its group on runner IPC loss', async () => {
   const marker = randomUUID();
   const supervisor = fileURLToPath(new URL('./securityScanChild.js', import.meta.url));
-  const child = spawn(process.execPath, [supervisor, root], { detached: true, stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
-    env: { PATH: process.env.PATH, PORTOS_SECURITY_SCAN_OWNER: marker } });
-  const owner = { pid: child.pid, startedAt: Date.now(), marker, outputDir: root };
+  const fixture = startSupervisorFixture({ supervisor, root, marker });
+  const { child, exit, owner } = fixture;
   owners.push(owner);
-  const exit = new Promise(resolve => child.once('exit', resolve));
   const markerFile = join(root, 'launched');
   expect(await readFile(markerFile).catch(() => null)).toBeNull();
   child.send({ command: process.execPath, args: ['-e', `require('node:fs').writeFileSync(${JSON.stringify(markerFile)},String(process.pid));setInterval(()=>{},1000)`] });
-  let workerPid;
-  await vi.waitFor(async () => { workerPid = Number(await readFile(markerFile, 'utf8')); expect(workerPid).toBeGreaterThan(1); });
+  const workerPid = await waitForLaunchMarker(fixture, markerFile);
   child.disconnect();
   await exit;
   await vi.waitFor(() => expect(gone(workerPid)).toBe(true));

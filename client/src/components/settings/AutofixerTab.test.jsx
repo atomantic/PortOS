@@ -2,10 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render as renderBare, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from '../../lib/router/index.js';
 import { AutofixerTab } from './AutofixerTab';
-import { getSettings, updateSettings } from '../../services/apiSystem.js';
+import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 vi.mock('../../services/apiSystem.js', () => ({
   getSettings: vi.fn(),
-  updateSettings: vi.fn(),
+  patchSettingsSlice: vi.fn(),
 }));
 vi.mock('../FeatureProviderPicker', () => ({
   default: ({ value, onChange }) => (
@@ -28,14 +28,14 @@ const render = () => {
 describe('Autofixer promotion settings', () => {
   it('loads saved settings and saves the edited promotion options', async () => {
     getSettings.mockResolvedValue({ autofixer: { autoPromote: true, verifyCommand: 'npm test' } });
-    updateSettings.mockResolvedValue({ autofixer: { autoPromote: false, verifyCommand: '' } });
+    patchSettingsSlice.mockResolvedValue({ autofixer: { autoPromote: false, verifyCommand: '' } });
     render();
     await waitFor(() => expect(screen.getByLabelText('Apply fixes automatically')).toBeChecked());
     expect(screen.getByLabelText('Verify command')).toHaveValue('npm test');
     fireEvent.click(screen.getByLabelText('Apply fixes automatically'));
     fireEvent.change(screen.getByLabelText('Verify command'), { target: { value: '' } });
     fireEvent.click(screen.getByText('Save Autofixer settings'));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({ autofixer: { autoPromote: false, verifyCommand: '' } }, { silent: true }));
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('autofixer', { autoPromote: false, verifyCommand: '' }, { silent: true }));
     expect(toast.success).toHaveBeenCalledWith('Autofixer promotion settings saved');
   });
   it('keeps controls disabled when settings cannot load', async () => {
@@ -47,7 +47,7 @@ describe('Autofixer promotion settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(screen.getByText('Save Autofixer settings')).toBeDisabled());
     expect(getSettings).toHaveBeenCalledTimes(2);
-    expect(updateSettings).not.toHaveBeenCalled();
+    expect(patchSettingsSlice).not.toHaveBeenCalled();
   });
   it('shows loading feedback and only enables save after an edit', async () => {
     let resolveSettings;
@@ -62,33 +62,35 @@ describe('Autofixer promotion settings', () => {
 
   it('saves the provider pick with the rest of the form through the one Save button', async () => {
     getSettings.mockResolvedValue({ autofixer: { autoPromote: false, providerId: 'claude-code', model: 'sonnet' } });
-    updateSettings.mockResolvedValue({});
+    patchSettingsSlice.mockResolvedValue({});
     render();
     fireEvent.click(await screen.findByText('Provider: claude-code'));
-    expect(updateSettings).not.toHaveBeenCalled();
+    expect(patchSettingsSlice).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Save Autofixer settings'));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith(
-      { autofixer: { providerId: 'codex', model: 'gpt-x' } },
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith(
+      'autofixer',
+      { providerId: 'codex', model: 'gpt-x' },
       { silent: true },
     ));
   });
 
   it('does not pin a provider the user never chose', async () => {
     getSettings.mockResolvedValue({ autofixer: {} });
-    updateSettings.mockResolvedValue({});
+    patchSettingsSlice.mockResolvedValue({});
     render();
     await screen.findByText('Provider: unset');
     fireEvent.change(screen.getByLabelText('Verify command'), { target: { value: 'npm test' } });
     fireEvent.click(screen.getByText('Save Autofixer settings'));
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith(
-      { autofixer: { verifyCommand: 'npm test' } },
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith(
+      'autofixer',
+      { verifyCommand: 'npm test' },
       { silent: true },
     ));
   });
 
   it('keeps the form dirty and shows the error when a save fails', async () => {
     getSettings.mockResolvedValue({ autofixer: {} });
-    updateSettings.mockRejectedValue(new Error('disk full'));
+    patchSettingsSlice.mockRejectedValue(new Error('disk full'));
     render();
     await screen.findByText('Provider: unset');
     fireEvent.change(screen.getByLabelText('Verify command'), { target: { value: 'npm test' } });

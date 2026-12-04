@@ -3,29 +3,8 @@
  * target before a PR watcher can pass without new checkout commits.
  */
 
-// The goal-fidelity gate reaches a local model at completion; pinned off here.
-vi.mock('../codeReview.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getGoalFidelityConfig: vi.fn(async () => null),
-}));
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('../../lib/execGit.js', () => ({
-  execGit: vi.fn(async () => ({ stdout: 'main\n', stderr: '', exitCode: 0 })),
-}));
-
-const execGhMock = vi.fn();
-vi.mock('../github/github.js', () => ({
-  findPullRequestForBranch: vi.fn(async () => ({ status: 'none', number: null, url: null })),
-  execGh: (...args) => execGhMock(...args),
-  ensureForgeReachable: vi.fn(async () => ({ ok: true, status: 'ok' })),
-}));
-vi.mock('../gitlab.js', () => ({ findMergeRequestForBranch: vi.fn() }));
-const resolveForgeForRepoMock = vi.fn();
-vi.mock('../forgeAuth.js', () => ({
-  resolveForgeForRepo: (...args) => resolveForgeForRepoMock(...args),
-}));
 vi.mock('../git/status.js', () => ({
   getDefaultBranch: vi.fn(async () => 'main'),
 }));
@@ -35,52 +14,20 @@ vi.mock('../../lib/gitRemote.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getOriginInfo: (...args) => getOriginInfoMock(...args),
 }));
-vi.mock('../cos/cosEvents.js', () => ({ emitLog: vi.fn() }));
 
-const completeAgentMock = vi.fn();
-vi.mock('../cos/cosAgentLifecycle.js', () => ({
-  getAgent: vi.fn(async () => null),
-  getAgentRecord: vi.fn(async () => null),
-  updateAgent: vi.fn(async () => null),
-  completeAgent: (...args) => completeAgentMock(...args),
-}));
-
-const updateTaskMock = vi.fn(async () => ({}));
-vi.mock('../cos/cosTaskStore.js', () => ({ updateTask: (...args) => updateTaskMock(...args) }));
-vi.mock('../provider/providers.js', () => ({ getActiveProvider: vi.fn(async () => null) }));
-vi.mock('../provider/providerStatus.js', () => ({
-  markProviderUsageLimit: vi.fn(async () => null),
-  markProviderUnavailable: vi.fn(async () => null),
-}));
-
-const resolveUndeliveredTaskUpdateMock = vi.fn(async (_task, outcome) => ({ status: 'pending', metadata: { taskOutcome: outcome } }));
-const resolveFailedTaskUpdateMock = vi.fn(async (_task, analysis) => ({
-  status: 'pending',
-  metadata: { lastErrorCategory: analysis?.category || null },
-}));
-vi.mock('./agentErrorAnalysis.js', () => ({
-  resolveFailedTaskUpdate: (...args) => resolveFailedTaskUpdateMock(...args),
-  resolveUndeliveredTaskUpdate: (...args) => resolveUndeliveredTaskUpdateMock(...args),
-  resolveTypeFailureSignal: vi.fn(() => ({ record: 'skip' })),
-}));
-
-// The empty branch: nothing was committed during the run.
-vi.mock('../../lib/gitCommitProbe.js', () => ({ committedDuringRun: vi.fn(async () => false) }));
-vi.mock('./agentRunTracking.js', () => ({ createAgentRun: vi.fn(), completeAgentRun: vi.fn(async () => null) }));
-vi.mock('../taskTypeHooks.js', () => ({
-  isProgrammaticIoTaskType: vi.fn(() => false),
-  resolveTaskHookType: vi.fn(task => task.metadata?.analysisType),
-  declaresNoCommitCriterion: vi.fn(() => false),
-  isClaimFlowDispatch: vi.fn(() => false),
-  getTaskOutputHook: vi.fn(async () => null),
-  getTaskOutputPayloadPredicate: vi.fn(async () => null),
-}));
-vi.mock('./agentCompletion.js', () => ({ processAgentCompletion: vi.fn(async () => null) }));
-vi.mock('./agentRunEventLog.js', () => ({ appendRunEvent: vi.fn(async () => ({ appended: true })) }));
-vi.mock('./agentSummaryExtraction.js', () => ({ extractFinalSummary: vi.fn(() => null) }));
-
+import {
+  committedDuringRun,
+  completeAgent as completeAgentMock,
+  execGh as execGhMock,
+  findPullRequestForBranch,
+  isClaimFlowDispatch,
+  resolveFailedTaskUpdate as resolveFailedTaskUpdateMock,
+  resolveForgeForRepo as resolveForgeForRepoMock,
+  resolveTaskHookType,
+  resolveUndeliveredTaskUpdate as resolveUndeliveredTaskUpdateMock,
+  updateTask as updateTaskMock,
+} from './agentFinalization.test.fixture.js';
 import { finalizeAgent } from './agentFinalization.js';
-import { committedDuringRun } from '../../lib/gitCommitProbe.js';
 import { PR_WATCHER_LIST_LIMIT } from '../prWatcherCompletion.js';
 
 const OWNER = 'example-owner';
@@ -144,6 +91,14 @@ const expectBatches = (numbers, batchSizes) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  findPullRequestForBranch.mockResolvedValue({ status: 'none', number: null, url: null });
+  resolveFailedTaskUpdateMock.mockImplementation(async (_task, analysis) => ({
+    status: 'pending',
+    metadata: { lastErrorCategory: analysis?.category || null },
+  }));
+  resolveUndeliveredTaskUpdateMock.mockImplementation(async (_task, outcome) => ({ status: 'pending', metadata: { taskOutcome: outcome } }));
+  isClaimFlowDispatch.mockReturnValue(false);
+  resolveTaskHookType.mockImplementation(task => task.metadata?.analysisType);
   getOriginInfoMock.mockResolvedValue({ host: HOST, fullName: REPO });
   resolveForgeForRepoMock.mockResolvedValue({ cli: 'gh', host: HOST, env: FORGE_ENV });
   execGhMock.mockImplementation(async args => JSON.stringify(batchResult(args)));

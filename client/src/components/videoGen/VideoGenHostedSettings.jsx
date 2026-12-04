@@ -50,22 +50,7 @@ export default function VideoGenHostedSettings({
     );
   }
   if (isFal) {
-    const { falModelId, setFalModelId, falDuration, setFalDuration, falResolution, setFalResolution, falGenerateAudio, setFalGenerateAudio } = fal;
-    return (
-      <FalVideoSettings
-        mode={mode}
-        falModelId={falModelId}
-        setFalModelId={setFalModelId}
-        falDuration={falDuration}
-        setFalDuration={setFalDuration}
-        falResolution={falResolution}
-        setFalResolution={setFalResolution}
-        falGenerateAudio={falGenerateAudio}
-        setFalGenerateAudio={setFalGenerateAudio}
-        width={width}
-        height={height}
-      />
-    );
+    return <FalVideoSettings mode={mode} clip={fal.falClip} setClip={fal.setFalClip} width={width} height={height} />;
   }
   if (isGemini) {
     return (
@@ -90,13 +75,8 @@ export default function VideoGenHostedSettings({
     return (
       <HiggsfieldVideoSettings
         higgsfieldModel={higgsfield.higgsfieldModel}
-        setHiggsfieldModelId={higgsfield.setHiggsfieldModelId}
-        higgsfieldDuration={higgsfield.higgsfieldDuration}
-        setHiggsfieldDuration={higgsfield.setHiggsfieldDuration}
-        higgsfieldResolution={higgsfield.higgsfieldResolution}
-        setHiggsfieldResolution={higgsfield.setHiggsfieldResolution}
-        higgsfieldGenerateAudio={higgsfield.higgsfieldGenerateAudio}
-        setHiggsfieldGenerateAudio={higgsfield.setHiggsfieldGenerateAudio}
+        clip={higgsfield.higgsfieldClip}
+        setClip={higgsfield.setHiggsfieldClip}
         width={width}
         height={height}
         handleResolutionChange={handleResolutionChange}
@@ -107,13 +87,8 @@ export default function VideoGenHostedSettings({
     return (
       <GoogleVideoSettings
         googleModel={google.googleModel}
-        setGoogleModelId={google.setGoogleModelId}
-        googleDuration={google.googleDuration}
-        setGoogleDuration={google.setGoogleDuration}
-        googleResolution={google.googleResolution}
-        setGoogleResolution={google.setGoogleResolution}
-        googleGenerateAudio={google.googleGenerateAudio}
-        setGoogleGenerateAudio={google.setGoogleGenerateAudio}
+        clip={google.googleClip}
+        setClip={google.setGoogleClip}
         width={width}
         height={height}
         handleResolutionChange={handleResolutionChange}
@@ -126,18 +101,14 @@ export default function VideoGenHostedSettings({
         mode={mode}
         runwayCatalog={runwayCatalog}
         runwayModel={runway.runwayModel}
-        runwayModelId={runway.runwayModelId}
-        setRunwayModelId={runway.setRunwayModelId}
         runwaySpecial={runway.runwaySpecial}
         runwayInputs={runway.runwayInputs}
         setRunwayInputs={runway.setRunwayInputs}
-        runwayDuration={runway.runwayDuration}
-        setRunwayDuration={runway.setRunwayDuration}
+        clip={runway.runwayClip}
+        setClip={runway.setRunwayClip}
         width={width}
         height={height}
         handleResolutionChange={handleResolutionChange}
-        runwayResolution={runway.runwayResolution}
-        setRunwayResolution={runway.setRunwayResolution}
       />
     );
   }

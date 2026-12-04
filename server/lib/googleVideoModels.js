@@ -26,6 +26,7 @@
 import { nearestRatio } from './aspectRatios.js';
 
 import { coverOrLongest, durationLengths } from './hostedVideoClipRules.js';
+import { hostedClipRequest, hostedClipSetFields } from './hostedVideoClipFields.js';
 
 export const GOOGLE_VIDEO_PRICING_VERIFIED_AT = '2026-11-17';
 const flat = (audio, silent) => Object.freeze({
@@ -70,28 +71,28 @@ export const GOOGLE_VIDEO_MODELS = Object.freeze([
 
 export const GOOGLE_DEFAULT_VIDEO_MODEL = GOOGLE_VIDEO_MODELS[0].id;
 export const GOOGLE_VIDEO_MODEL_IDS = Object.freeze(GOOGLE_VIDEO_MODELS.map((m) => m.id));
+/** Every output size any Veo model offers. */
+export const GOOGLE_VIDEO_RESOLUTIONS = Object.freeze([...new Set(GOOGLE_VIDEO_MODELS.flatMap((m) => m.resolutions))]);
 export const getGoogleVideoModel = (id) => GOOGLE_VIDEO_MODELS.find((m) => m.id === id) || null;
 
-const googleDurationRule = (model) => ({
+const veoLengthRule = (model) => ({
   kind: 'enum',
   values: Array.isArray(model?.lengths) ? model.lengths : VEO_LENGTHS,
   defaultSec: model?.defaultSec ?? 8,
 });
 
 /** The shortest Veo clip that covers a shot, or the longest when it cannot cover it. */
-export const coerceGoogleVideoSeconds = (model, seconds) => coverOrLongest(googleDurationRule(model), seconds);
+export const coerceGoogleVideoSeconds = (model, seconds) => coverOrLongest(veoLengthRule(model), seconds);
 
-export const googleVideoLengths = (model) => durationLengths(googleDurationRule(model));
+export const googleVideoLengths = (model) => durationLengths(veoLengthRule(model));
 
 /** Shot settings shared by the board and server card endpoint. */
 export function googleShotRequestFields(settings, spanSec = null) {
-  const model = getGoogleVideoModel(settings?.googleModelId || GOOGLE_DEFAULT_VIDEO_MODEL);
-  const duration = settings?.googleDuration ?? (spanSec != null ? coerceGoogleVideoSeconds(model, spanSec) : (model?.defaultSec ?? 8));
-  return {
-    googleModelId: settings?.googleModelId || GOOGLE_DEFAULT_VIDEO_MODEL,
-    ...(settings?.googleResolution ? { googleResolution: settings.googleResolution } : {}),
-    googleDuration: duration,
-  };
+  const saved = hostedClipRequest('google', settings);
+  const modelId = saved.modelId || GOOGLE_DEFAULT_VIDEO_MODEL;
+  const model = getGoogleVideoModel(modelId);
+  const duration = saved.duration ?? (spanSec != null ? coerceGoogleVideoSeconds(model, spanSec) : (model?.defaultSec ?? 8));
+  return hostedClipSetFields('google', { modelId, duration, resolution: saved.resolution });
 }
 
 /** The list price of one clip: `{ costUsd, ratePerSec }`, or null when the model or tier has no listed rate. */

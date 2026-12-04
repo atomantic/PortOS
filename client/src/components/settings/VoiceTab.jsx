@@ -145,7 +145,8 @@ export function VoiceTab({ showCallLink = true, startGuided = false, onOpenCall,
       probeStatus(true);
       return getVoiceConfig({ silent: true });
     },
-    send: (body) => updateVoiceConfig(body, { silent: true }),
+    // `setup` lets the server provision missing runtimes: Save is the explicit opt-in.
+    send: (body) => updateVoiceConfig(body, { silent: true, setup: true }),
     write: () => {
       const pendingTraits = traitsSyncRef.current?.readPending();
       return pendingTraits === null || pendingTraits === undefined ? cfg : {

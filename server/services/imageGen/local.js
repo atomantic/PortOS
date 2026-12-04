@@ -28,8 +28,8 @@ import { autoCleanGeneratedImage } from '../../lib/imageClean.js';
 import { imageGenEvents } from '../imageGenEvents.js';
 import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay, dispatchCanceledJob, dispatchTerminalEvent } from '../../lib/sseUtils.js';
 import { FLUX2_VENV_DEFAULT, isFlux2VenvHealthy, invalidateFlux2Health } from '../../lib/pythonSetup.js';
-import { usesTorchVenv, usesMossSwift, usesFlux3, usesMinimaxH3Image } from '../../lib/imageRuntimeRemedies.js';
-import { mossChildEnv, MOSS_MANIFEST } from './mossRuntime.js';
+import { usesTorchVenv } from '../../lib/imageRuntimeRemedies.js';
+import { imageRuntimeFor } from './isolatedRuntimes.js';
 import { hfChildEnv } from '../hfToken.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { renderTimingFields } from '../../lib/renderTiming.js';
@@ -41,10 +41,6 @@ import { bufferChildExit } from '../videoGen/generateVideoHelpers.js';
 import { getImageModels, repoForModel } from '../../lib/mediaModels.js';
 import { inspectModelCache } from '../../lib/hfCache.js';
 import { hardwareUnavailableReason, isHardwareCompatible } from '../../lib/systemCapabilities.js';
-import { flux3Env, resolveFlux3Snapshot } from './flux3Runtime.js';
-import {
-  minimaxH3ImageEnv, minimaxH3ImageWeightsCached, loadMinimaxH3Runtime,
-} from './minimaxH3ImageRuntime.js';
 import { readTriggerWordsByFilename, readLoraLicensesByFilename } from '../loras.js';
 import { rejectDegenerateFrame } from './frameGuard.js';
 import { buildArgs } from './localArgs.js';
@@ -100,12 +96,10 @@ export const cancel = () => {
   return true;
 };
 
-const isPinnedMfluxModel = (model) => (
+const isPinnedMfluxModel = (model, runtime) => (
   process.platform !== 'win32'
   && !usesTorchVenv(model)
-  && !usesMossSwift(model)
-  && !usesFlux3(model)
-  && !usesMinimaxH3Image(model)
+  && !runtime
   && typeof model?.revision === 'string'
   && model.revision.trim().length > 0
 );
@@ -146,34 +140,20 @@ async function preflightLocalModel(params) {
     );
   }
   assertLocalImageModelInputs(model, params);
-  const assertRuntimeReady = async (code) => {
+  const runtime = imageRuntimeFor(model);
+  let runtimeArgs;
+  if (runtime) {
     const { diagnoseLocalRuntime } = await import('./localRuntime.js');
-    const runtime = await diagnoseLocalRuntime({ modelId });
-    if (runtime.readiness !== 'ready') throw new ServerError(runtime.reason, { status: 400, code });
-  };
-  let flux3ModelPath = null;
-  if (usesFlux3(model)) {
-    await assertRuntimeReady('FLUX3_NOT_READY');
-    flux3ModelPath = await resolveFlux3Snapshot(model);
+    const status = await diagnoseLocalRuntime({ modelId });
+    if (status.readiness !== 'ready') throw new ServerError(status.reason, { status: 400, code: runtime.notReadyCode });
+    runtimeArgs = await runtime.preflight?.(model);
   }
-  let minimaxRuntime = null;
-  if (usesMinimaxH3Image(model)) {
-    await assertRuntimeReady('MINIMAX_H3_IMAGE_NOT_READY');
-    if (!await minimaxH3ImageWeightsCached(model)) {
-      throw new ServerError('MiniMax H3-Image weights are not downloaded. Use Download beside the model in Image Gen, then retry.',
-        { status: 400, code: 'MINIMAX_H3_IMAGE_WEIGHTS_NOT_CACHED' });
-    }
-    minimaxRuntime = await loadMinimaxH3Runtime();
-  }
-  // Both flux2 and z-image runners resolve their own Python via the FLUX.2
-  // venv — only the legacy mflux/imagine_win path needs the user-configured
-  // Python path from Media Gen Settings → Local.
-  if (usesMossSwift(model)) await assertRuntimeReady('MOSS_NOT_READY');
-  if (!usesTorchVenv(model) && !usesMossSwift(model) && !usesFlux3(model) && !usesMinimaxH3Image(model) && !pythonPath) {
+  // Only the legacy mflux/imagine_win path needs the configured Python.
+  if (!runtime && !usesTorchVenv(model) && !pythonPath) {
     throw new ServerError('Python path not configured — set it in Media Gen Settings → Local', { status: 400, code: 'IMAGE_GEN_NOT_CONFIGURED' });
   }
   let mfluxModelPath = null;
-  if (isPinnedMfluxModel(model)) {
+  if (isPinnedMfluxModel(model, runtime)) {
     mfluxModelPath = await resolveMfluxSnapshot(model);
   }
   // Health, not mere presence. buildArgs below only checks that the shared
@@ -194,11 +174,11 @@ async function preflightLocalModel(params) {
       );
     }
   }
-  return { model, minimaxRuntime, flux3ModelPath, mfluxModelPath };
+  return { model, runtime, runtimeArgs, mfluxModelPath };
 }
 
 async function prepareLocalRenderMeta(inputs) {
-  const { model, jobId, loraFilenames, loraPaths, initImagePath, referenceImagePaths } = inputs;
+  const { model, runtime, jobId, loraFilenames, loraPaths, initImagePath, referenceImagePaths } = inputs;
   // Trigger words for the selected LoRAs (#4665). Read against the RAW request
   // (a superset of what survives the prefix-check inside buildSidecarMeta) so
   // the map is available before validation runs; an absent or legacy sidecar
@@ -216,28 +196,8 @@ async function prepareLocalRenderMeta(inputs) {
       status: 400, code: 'IMAGE_INPUT_UNAVAILABLE',
     });
   }
-  if (usesFlux3(model)) {
-    meta.quantize = model.quantization?.replace('q', '') || null;
-    meta.quantization = model.quantization;
-    meta.guidance = 0;
-    meta.modelRepo = model.repo;
-    meta.modelRevision = model.revision;
-  }
-  if (usesMinimaxH3Image(model)) {
-    meta.quantize = null;
-    meta.quantization = 'bf16';
-    meta.guidance = 0;
-    meta.modelRepo = model.repo;
-    meta.modelRevision = model.revision;
-  }
-  if (usesMossSwift(model)) {
-    meta.quantize = null;
-    meta.quantization = 'bf16';
-    meta.modelRepo = MOSS_MANIFEST.repo;
-    meta.modelRevision = MOSS_MANIFEST.revision;
-    meta.nativeRuntime = { runtime: 'moss-swift', sourceRevision: MOSS_MANIFEST.sourceRevision, adapterVersion: MOSS_MANIFEST.adapterVersion };
-  }
-  if (isPinnedMfluxModel(model)) {
+  if (runtime) Object.assign(meta, runtime.sidecarFields(model));
+  if (isPinnedMfluxModel(model, runtime)) {
     meta.modelRepo = repoForModel(model);
     meta.modelRevision = model.revision;
   }
@@ -303,7 +263,7 @@ async function launchLocalChild(render, stepwiseDir) {
     jobId, model, modelId, meta, actualSteps, actualGuidance, actualSeed, width, height,
     pythonPath, renderPrompt, negativePrompt, quantize, outputPath, validLoras, loraScales,
     validInitImagePath, validInitImageStrength, validReferenceImagePaths, validReferenceImageStrengths,
-    minimaxRuntime, flux3ModelPath, mfluxModelPath, reviewedReferenceSnapshot,
+    runtime, runtimeArgs, mfluxModelPath, reviewedReferenceSnapshot,
   } = render;
   const preparation = { cancelRequested: false };
   preparing = preparation;
@@ -330,7 +290,7 @@ async function launchLocalChild(render, stepwiseDir) {
       pythonPath, model, prompt: renderPrompt, negativePrompt, width: Number(width), height: Number(height),
       steps: actualSteps, guidance: actualGuidance, seed: actualSeed, quantize, outputPath, loraPaths: validLoras,
       loraScales, stepwiseDir, initImagePath: validInitImagePath, initImageStrength: validInitImageStrength,
-      referenceImagePaths: validReferenceImagePaths, referenceImageStrengths: validReferenceImageStrengths, minimaxRuntime, flux3ModelPath, mfluxModelPath,
+      referenceImagePaths: validReferenceImagePaths, referenceImageStrengths: validReferenceImageStrengths, mfluxModelPath, ...runtimeArgs,
     });
     recordProviderInputs(render, providerInputs);
     heavyClaim = await claimHeavyLocalJob({ kind: 'local image generation', id: jobId });
@@ -339,14 +299,10 @@ async function launchLocalChild(render, stepwiseDir) {
     }
     await prepareLocalGpu(jobId);
 
-    const tokenEnv = usesMossSwift(model) || usesMinimaxH3Image(model) ? null : await hfChildEnv();
-    // Pinned mflux renders load strictly from the verified local snapshot; force
-    // HF_HUB_OFFLINE after tokenEnv so mflux cannot reach the Hub on render.
-    const childEnv = usesMossSwift(model) ? mossChildEnv()
-      : usesFlux3(model) ? flux3Env(tokenEnv)
-        : usesMinimaxH3Image(model) ? minimaxH3ImageEnv()
-          : mfluxModelPath ? { ...tokenEnv, HF_HUB_OFFLINE: '1' }
-            : tokenEnv;
+    const tokenEnv = !runtime || runtime.includeHfChildEnv ? await hfChildEnv() : undefined;
+    // Pinned mflux renders load strictly from the verified local snapshot.
+    const childEnv = runtime ? runtime.env(tokenEnv)
+      : mfluxModelPath ? { ...tokenEnv, HF_HUB_OFFLINE: '1' } : tokenEnv;
     // A cancel() during GPU preparation found no child to signal.
     assertRenderNotCanceled(preparation);
 
@@ -734,7 +690,7 @@ export async function generateImage({ pythonPath, prompt = '', negativePrompt = 
   // callers that bypass the queue must not run two concurrent renders — the
   // activeProcess handle below would be clobbered and cancel() would orphan
   // the first child.
-  const { model, minimaxRuntime, flux3ModelPath, mfluxModelPath } = await preflightLocalModel({
+  const { model, runtime, runtimeArgs, mfluxModelPath } = await preflightLocalModel({
     modelId, pythonPath, negativePrompt, width, height, steps, guidance, seed, initImagePath,
     referenceImagePaths, referenceImageStrengths, loraPaths, loraFilenames,
   });
@@ -755,7 +711,7 @@ export async function generateImage({ pythonPath, prompt = '', negativePrompt = 
   // bytes off `outputPath` directly (surfaced as `outputPath` in the result).
   const publicPath = outputDir === PATHS.images ? `/data/images/${filename}` : null;
   const metadata = await prepareLocalRenderMeta({
-    jobId, model, modelId, prompt, negativePrompt, width, height, steps, guidance, seed, quantize,
+    jobId, model, runtime, modelId, prompt, negativePrompt, width, height, steps, guidance, seed, quantize,
     loraFilenames, loraPaths, loraScales, initImagePath, initImageStrength, referenceImagePaths,
     referenceImageStrengths, visualConditioning, regenOf, promptAdditions,
   });
@@ -767,7 +723,7 @@ export async function generateImage({ pythonPath, prompt = '', negativePrompt = 
   const render = {
     ...metadata, job, jobId, model, modelId, pythonPath, negativePrompt, width, height, quantize, loraScales,
     outputPath, filename, outputDir, publicPath, skipSidecar, cleanC2PA, denoise, regenOf,
-    upscaleTo, reviewedReferenceSnapshot, minimaxRuntime, flux3ModelPath, mfluxModelPath,
+    upscaleTo, reviewedReferenceSnapshot, runtime, runtimeArgs, mfluxModelPath,
   };
   const child = await launchLocalChild(render, stepwiseDir);
   wireLocalChild(render, child, stepwiseDir);

@@ -44,6 +44,7 @@ import { migrateMusicVideoPreviz } from '../../../scripts/migrations/459-music-v
 import { touchProjectRecord } from './projectRecordUpdate.js';
 import { sceneListInTimeOrder, syncWordAnchoredScenes } from './sceneListLogic.js';
 import { assertPoolDeletionAllowsSave } from './mediaPoolWriteGuard.js';
+import { hostedClipField } from '../../lib/hostedVideoClipFields.js';
 
 /** The vocal-stem fields cleared together whenever the stem stops belonging to the song (#8977). */
 export const CLEARED_VOCAL_STEM = Object.freeze({ vocalStemFilename: null, vocalStemMasterFilename: null, vocalStemDerived: null });
@@ -83,22 +84,22 @@ function normalizeVisualSpec(patch, base = null) {
   };
 }
 
+// The model, length and size a project pins per hosted provider.
+const storedClipFields = (backends) => backends.flatMap((backend) => ['modelId', 'duration', 'resolution'].map((option) => hostedClipField(backend, option)));
+const unsetClipFields = (backends) => Object.fromEntries(storedClipFields(backends).map((field) => [field, null]));
+
 const DEFAULT_VIDEO_SETTINGS = Object.freeze({
   backend: 'local',
   upscaleTargetResolution: DEFAULT_FAL_SEEDVR2_TARGET_RESOLUTION,
   modelId: null,
   grokDuration: 10,
-  falDuration: null,
-  falModelId: null,
-  falResolution: null,
+  ...unsetClipFields(['fal']),
   falEndFrameModelId: null,
   falLipSyncResolution: null,
   falMusicModelId: null,
   falMusicResolution: null,
   falLipSyncTranscription: null,
-  runwayModelId: null,
-  runwayDuration: null,
-  runwayResolution: null,
+  ...unsetClipFields(['runway']),
   generationMode: 'image',
   audioReactiveLora: null,
   audioReactiveScale: 1.2,
@@ -106,8 +107,7 @@ const DEFAULT_VIDEO_SETTINGS = Object.freeze({
 
 const OPTIONAL_VIDEO_SETTINGS = [
   'renderPool',
-  'higgsfieldModelId', 'higgsfieldDuration', 'higgsfieldResolution',
-  'googleModelId', 'googleDuration', 'googleResolution',
+  ...storedClipFields(['higgsfield', 'google']),
   'draftResolution', 'finalResolution', 'upscaleMethod',
 ];
 

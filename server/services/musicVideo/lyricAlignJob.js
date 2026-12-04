@@ -11,36 +11,34 @@
  * code? }` or `{ type: 'canceled' }`. Runs only on an explicit request.
  */
 
-import { randomUUID } from 'crypto';
-import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { shortId } from '../../lib/fileUtils.js';
-import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay } from '../../lib/sseUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { alignProjectLyrics } from './lyricAlign.js';
 import { requireProject } from './requireProject.js';
 import { activeLyricAlign as activeByProject, getActiveLyricVerifyJobId } from './lyricJobRegistry.js';
+import { createProjectJobRunner } from './projectJobRunner.js';
 
 const reviewableRevision = (project) => project.songRevision?.status === 'selected' && Boolean(project.songRevision.baseline);
 
-// jobId -> job; projectId -> running jobId
-const alignJobs = new Map();
+// A failure is logged by its kind: unsupported lyric text is the director's to fix, not an incident.
+function logFailure(err, job) {
+  if (err?.code === 'LYRIC_ALIGN_CTC_UNSUPPORTED_TEXT') {
+    // The director's message names the word. The log keeps only the line.
+    const lineNo = / on lyric line (\d+):/.exec(String(err?.message || ''))?.[1];
+    console.log(`🚫 Lyric alignment ${shortId(job.id)} refused unsupported text${lineNo ? ` on line ${lineNo}` : ''}`);
+  } else {
+    console.error(`❌ Lyric alignment ${shortId(job.id)} failed: ${err?.message || err}`);
+  }
+}
 
-export const attachLyricAlignSseClient = (jobId, res) => attachSse(alignJobs, jobId, res);
+const runner = createProjectJobRunner({ label: 'Lyric alignment', onBusy: 'reuse', active: activeByProject, onError: logFailure });
+
+export const attachLyricAlignSseClient = runner.attachClient;
 
 /** The project's running alignment job id, or null. */
-export function getActiveLyricAlignJobId(projectId) {
-  const jobId = activeByProject.get(projectId);
-  const job = jobId ? alignJobs.get(jobId) : null;
-  return job && !job.settled ? jobId : null;
-}
+export const getActiveLyricAlignJobId = runner.activeJobId;
 
-export function cancelLyricAlign(jobId) {
-  const job = alignJobs.get(jobId);
-  if (!job) return false;
-  if (job.settled) return CANCEL_ALREADY_TERMINAL;
-  job.cancelRequested = true;
-  return true;
-}
+export const cancelLyricAlign = runner.cancel;
 
 /**
  * Start aligning a project's lyrics. Resolves `{ jobId }` (plus `reused: true`
@@ -66,51 +64,23 @@ export async function startLyricAlign(projectId, { cueId = null, separateVocals 
   if (cueId && !cues.some((cue) => cue.id === cueId)) {
     throw new ServerError('That lyric line is no longer on the project.', { status: 404, code: 'NOT_FOUND' });
   }
-  // Another request may have started a job while the project was read.
+  // Another request may have started a verification while the project was read.
   const racedVerifyJobId = getActiveLyricVerifyJobId(projectId);
   if (racedVerifyJobId) throw new ServerError('Lyric verification is running.', { status: 409, code: 'LYRIC_ALIGN_BUSY', context: { jobId: racedVerifyJobId } });
-  const raced = getActiveLyricAlignJobId(projectId);
-  if (raced) return { jobId: raced, reused: true };
-  const jobId = randomUUID();
-  const job = { id: jobId, clients: [], settled: false, cancelRequested: false };
-  alignJobs.set(jobId, job);
-  activeByProject.set(projectId, jobId);
-  console.log(`🎤 Lyric alignment ${shortId(jobId)} started for ${projectId}${cueId ? ` (line ${cueId})` : ''}`);
-
-  (async () => {
-    try {
-      broadcastSse(job, { type: 'progress', stage: 'preparing' });
-      const run = retimeSong
-        ? (id, options) => retime(id, { ...options, align })
-        : align;
-      const project = await run(projectId, {
-        cueId,
-        separateVocals,
-        isCancelled: () => job.cancelRequested,
-        onProgress: (frame) => broadcastSse(job, { type: 'progress', ...frame }),
-      });
-      console.log(`✅ Lyric alignment ${shortId(jobId)} complete`);
-      broadcastSse(job, { type: 'complete', project });
-    } catch (err) {
-      if (err?.canceled || job.cancelRequested) {
-        console.log(`🛑 Lyric alignment ${shortId(jobId)} cancelled`);
-        broadcastSse(job, { type: 'canceled' });
-      } else {
-        if (err?.code === 'LYRIC_ALIGN_CTC_UNSUPPORTED_TEXT') {
-          // The director's message names the word. The log keeps only the line.
-          const lineNo = / on lyric line (\d+):/.exec(String(err?.message || ''))?.[1];
-          console.log(`🚫 Lyric alignment ${shortId(jobId)} refused unsupported text${lineNo ? ` on line ${lineNo}` : ''}`);
-        } else {
-          console.error(`❌ Lyric alignment ${shortId(jobId)} failed: ${err?.message || err}`);
-        }
-        broadcastSse(job, { type: 'error', error: err?.message || String(err), ...(err?.code ? { code: err.code } : {}) });
-      }
-    } finally {
-      job.settled = true;
-      if (activeByProject.get(projectId) === jobId) activeByProject.delete(projectId);
-      closeJobAfterDelay(alignJobs, jobId);
-    }
-  })();
-
-  return { jobId };
+  // A start that raced this one resolves to the running job.
+  return runner.start(projectId, async ({ jobId, signal, broadcast }) => {
+    console.log(`🎤 Lyric alignment ${shortId(jobId)} started for ${projectId}${cueId ? ` (line ${cueId})` : ''}`);
+    broadcast({ type: 'progress', stage: 'preparing' });
+    const run = retimeSong
+      ? (id, options) => retime(id, { ...options, align })
+      : align;
+    const project = await run(projectId, {
+      cueId,
+      separateVocals,
+      isCancelled: () => signal.aborted,
+      onProgress: (frame) => broadcast({ type: 'progress', ...frame }),
+    });
+    console.log(`✅ Lyric alignment ${shortId(jobId)} complete`);
+    return { project };
+  });
 }

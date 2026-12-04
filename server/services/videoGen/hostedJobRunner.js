@@ -1,5 +1,5 @@
 /**
- * Job lifecycle shared by the hosted video adapters (fal.ai, Runway, Higgsfield, Google).
+ * Job lifecycle shared by the hosted video adapters (fal.ai, Runway, Higgsfield, Google, Gemini web).
  *
  * Adds the video half of the contract to `lib/hostedJobRunner.js`: job start,
  * and per run the staged-input cleanup, failure and publication paths.
@@ -29,13 +29,23 @@ const markUnsettled = (jobId) => {
   maintenance.markResourceUnsettled('media', jobId);
 };
 
+const defaultFailure = (provider) => (err) => ({
+  reason: `${provider} video generation failed: ${err?.message || err}`,
+  code: err instanceof ServerError ? err.code : undefined,
+});
+
 /**
- * `provider` names the backend in user-facing text ("Submitting to fal.ai…"),
- * `logName` in logs. `cancelRemote(entry)` stops a billed remote request on
- * cancel; `abandonRemote(entry)` (default: the same) runs on an unanticipated
- * failure — Google cannot cancel a Veo operation, so it only marks the spend unsettled.
+ * `provider` names the backend in user-facing text ("Submitting to fal.ai…",
+ * or `submitMessage`), `logName` in logs. `cancelRemote(entry)` stops a billed
+ * remote request on cancel; `abandonRemote(entry)` (default: the same) runs on
+ * an unanticipated failure — Google cannot cancel a Veo operation, so it only
+ * marks the spend unsettled. `failureReason(err)` maps a run's error to the
+ * job's `{ reason, code }`.
  */
-export function createHostedVideoJobRunner({ mode, provider, logName = provider, cancelRemote = null, abandonRemote = cancelRemote }) {
+export function createHostedVideoJobRunner({
+  mode, provider, logName = provider, cancelRemote = null, abandonRemote = cancelRemote,
+  submitMessage = `Submitting to ${provider}…`, failureReason = defaultFailure(provider),
+}) {
   const runner = createHostedJobRunner({ name: `videoGen/${mode}`, label: `${logName} video generation`, events: videoGenEvents, cancelRemote });
   const { jobs, activeJobs, activeRequests, finalizeJobFailure, finalizeCanceled } = runner;
 
@@ -47,7 +57,7 @@ export function createHostedVideoJobRunner({ mode, provider, logName = provider,
     console.log(`🎬 Generating video [${jobId.slice(0, 8)}] ${logName} (${logDetail})`);
     videoGenEvents.emit('started', { generationId: jobId, totalSteps: 1, ...meta });
     activeJobs.set(jobId, { ...meta, generationId: jobId, totalSteps: 1, step: 0, progress: 0 });
-    emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.SUBMIT, `Submitting to ${provider}…`);
+    emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.SUBMIT, submitMessage);
     run(job).catch((err) => console.error(`❌ ${logName} video run failed [${jobId.slice(0, 8)}]: ${err?.message}`));
     return { jobId, filename, path: `/data/videos/${filename}`, generationId: jobId, mode, status: 'running' };
   };
@@ -86,15 +96,18 @@ export function createHostedVideoJobRunner({ mode, provider, logName = provider,
      * Write the delivered MP4, record its measured geometry (the Music Video
      * renderer trims every clip by its measured length) and publish it. A cancel
      * at any await keeps the take out of history. Resolves `true` once published.
+     * Without `buffer`, the driver already wrote the MP4 to `outputPath` (and a
+     * cancel may have stopped it before it did).
      */
     const publish = async ({ buffer, meta, actualSeed = null, onMeasured }) => {
       const discardIfCanceled = async () => {
         if (!entry.aborted) return false;
-        await unlink(outputPath);
+        if (buffer) await unlink(outputPath);
+        else await discardUnpublishedVideo({ jobId, outputPath });
         await finishFailure('Canceled');
         return true;
       };
-      await writeFile(outputPath, buffer);
+      if (buffer) await writeFile(outputPath, buffer);
       if (await discardIfCanceled()) return false;
       const measured = (await probeVideoGeometry(outputPath)) || {};
       onMeasured?.(measured);
@@ -121,10 +134,11 @@ export function createHostedVideoJobRunner({ mode, provider, logName = provider,
         });
       }
       if (abandonRemote) await abandonRemote(entry);
-      return finishFailure(`${provider} video generation failed: ${err?.message || err}`, err instanceof ServerError ? err.code : undefined);
+      const { reason, code } = failureReason(err);
+      return finishFailure(reason, code);
     };
 
-    return { entry, finishFailure, publish, fail };
+    return { entry, outputPath, finishFailure, publish, fail };
   };
 
   return { ...runner, start, begin };

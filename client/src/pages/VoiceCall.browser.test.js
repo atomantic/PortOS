@@ -550,7 +550,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
       const model = page.getByLabel('LLM model', { exact: true });
       expect(await model.inputValue()).toBe('fixture-model');
       await model.selectOption('fixture-alternate');
-      const save = page.waitForRequest(request => request.url().endsWith('/api/voice/config') && request.method() === 'PUT');
+      const save = page.waitForRequest(request => new URL(request.url()).pathname === '/api/voice/config' && request.method() === 'PUT');
       await page.getByRole('button', { name: 'Save & Reconcile' }).click();
       expect((await save).postDataJSON().llm.model).toBe('fixture-alternate');
       await page.getByRole('button', { name: 'Close settings' }).click();
@@ -651,7 +651,7 @@ describe.skipIf(!chrome)('Voice Call console in Chrome', () => {
       const quickModel = consoleView.getByLabel('Voice LLM model', { exact: true });
       await quickModel.waitFor();
       expect(await quickModel.inputValue()).toBe('fixture-model');
-      const save = page.waitForRequest(req => req.url().endsWith('/api/voice/config') && req.method() === 'PUT');
+      const save = page.waitForRequest(req => new URL(req.url()).pathname === '/api/voice/config' && req.method() === 'PUT');
       await quickModel.selectOption('fixture-alternate');
       expect((await save).postDataJSON().llm.model).toBe('fixture-alternate');
       await consoleView.getByRole('button', { name: /Use llama\.cpp \+ Conversational Gemma/ }).waitFor();

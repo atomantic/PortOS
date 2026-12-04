@@ -1,4 +1,3 @@
-import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { assertRenderCleanupIdle } from './renderCleanupActivity.js';
 /**
  * Music Video — publishing kit (#9281).
@@ -23,8 +22,8 @@ import { holdsBackupAssetPublication, withBackupAssetPublication } from '../../l
 import { ServerError } from '../../lib/errorHandler.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { safeUnder, edgeFadeFilter, findFfmpeg, runFfmpegProcess, probeVideoDuration, probeVideoStreamInfo, probeVideoAudioSampleCount, planLoudnessMaster, reportMasteredLoudness, installEncodedVideo, MASTER_LOUDNESS, AAC_ENCODE_ARGS } from '../../lib/ffmpeg.js';
-import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay } from '../../lib/sseUtils.js';
 import { listProjects, mutateProjectRecord, withProjectMediaMutation } from './projects.js';
+import { createProjectJobRunner } from './projectJobRunner.js';
 import { requireProject } from './requireProject.js';
 import { kitCutWindows, SOCIAL_VIDEO_ARGS } from './socialCuts.js';
 import { musicVideoAspect } from '../../lib/musicVideo/musicVideoAspect.js';
@@ -38,16 +37,25 @@ import { pickThumbnailFrames, scoreThumbnailFrame, thumbnailCandidates } from '.
 
 import { resolveRenderVideoFile } from './finalRenderFile.js';
 
-const jobs = new Map();
 const projectBuilds = admittedRenderMap('music-video-publish-kit', { noun: 'publishing kit build', link: (projectId) => `/music-video/${encodeURIComponent(projectId)}` });
 // 9:16 canvas: the full frame fitted to width over a blurred, cover-scaled copy of itself, so edge text is never cropped.
 export const VERTICAL_FIT_FILTER = 'split[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:4[b];[fg]scale=1080:1920:force_original_aspect_ratio=decrease[f];[b][f]overlay=(W-w)/2:(H-h)/2,setsar=1';
 const AUDIO_ARGS = [...AAC_ENCODE_ARGS, '-movflags', '+faststart'];
 
-export const attachPublishKitSseClient = (jobId, res) => attachSse(jobs, jobId, res);
 export const projectPublishKit = (project) => (project?.publishKit && typeof project.publishKit === 'object' ? project.publishKit : {});
 
 const kitError = (status, code, message, context) => new ServerError(message, { status, code, ...(context ? { context } : {}) });
+
+const runner = createProjectJobRunner({
+  label: 'Music-video publishing kit',
+  active: projectBuilds,
+  errorCode: false,
+  canceledFrame: { error: 'Publishing kit build cancelled' },
+  busyError: ({ jobId }) => kitError(409, 'PUBLISH_KIT_BUILD_IN_PROGRESS', 'A publishing kit build is already running for this project', jobId ? { jobId, status: 'running' } : undefined),
+  onError: (err, job) => console.error(`❌ Music-video publishing kit failed [${job.id.slice(5, 13)}]: ${err.message}`),
+});
+export const attachPublishKitSseClient = runner.attachClient;
+export const cancelPublishKitBuild = runner.cancel;
 
 /**
  * The build running for a project (`{ jobId, status }`), so a reloaded page can
@@ -57,8 +65,8 @@ const kitError = (status, code, message, context) => new ServerError(message, { 
 export const isPublishKitBuildActive = (projectId) => projectBuilds.has(projectId);
 
 export const getActivePublishKitBuild = (projectId) => {
-  const jobId = projectBuilds.get(projectId);
-  return jobId && jobs.get(jobId)?.status === 'running' ? { jobId, status: 'running' } : null;
+  const jobId = runner.activeJobId(projectId);
+  return jobId ? { jobId, status: 'running' } : null;
 };
 
 /** The final render's file (the YouTube master), or a 409 naming what's missing. */
@@ -164,15 +172,13 @@ async function masterPublishCopy(bin, path, signal) {
  */
 export async function startPublishKitBuild(projectId, { crop, loudnessPreset = 'as-mixed', vertical } = {}) {
   assertRenderCleanupIdle(projectId);
-  if (projectBuilds.has(projectId)) throw kitError(409, 'PUBLISH_KIT_BUILD_IN_PROGRESS', 'A publishing kit build is already running for this project', getActivePublishKitBuild(projectId) || undefined);
-  const jobId = `mvpk-${randomUUID()}`;
   // Reserve synchronously: final-render lookup and ffmpeg probing can overlap
   // another request before there is a background job to put in the registry.
-  projectBuilds.set(projectId, jobId);
+  const { jobId } = runner.reserve(projectId, `mvpk-${randomUUID()}`);
   try {
     return await projectBuilds.run(projectId, () => beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, vertical }));
   } catch (error) {
-    projectBuilds.delete(projectId);
+    runner.unreserve(projectId, jobId);
     throw error;
   }
 }
@@ -186,14 +192,11 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
   if (!ffmpeg) throw kitError(500, 'FFMPEG_MISSING', 'ffmpeg not found on PATH');
   const cropPlan = crop ? await resolveCropPreview(project, master, crop) : null;
   const rect = cropPlan ? publishCropRect(crop.width, crop.height, crop.position) : null;
-  const job = { id: jobId, projectId, status: 'running', clients: [], abort: new AbortController() };
-  const { signal } = job.abort;
   const pendingFiles = new Set();
-  jobs.set(jobId, job);
   const tag = jobId.slice(5, 13);
   console.log(`📦 Building music-video publishing kit [${tag}]: project=${projectId.slice(0, 8)}`);
 
-  const run = async () => {
+  const run = async ({ signal, job, broadcast }) => {
     await ensureDir(PATHS.videos);
     await ensureDir(PATHS.videoThumbnails);
     const durationSec = Number(entry.durationSec) > 0 ? Number(entry.durationSec) : await probeVideoDuration(masterPath);
@@ -247,7 +250,7 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
     const candidates = thumbnailCandidates(project, durationSec);
     const total = encodes.length + candidates.length;
     let done = 0;
-    const step = () => broadcastSse(job, { type: 'progress', progress: Math.min(0.99, ++done / total) });
+    const step = () => broadcast({ type: 'progress', progress: Math.min(0.99, ++done / total) });
     // The native cut renders the composition as it is now; the rest of the kit is the master.
     // Only when the master was rendered from exactly this composition do they match.
     const matchesMaster = Boolean(project.renderDependencies) && !musicVideoDependencyChanges(project, project.renderDependencies).length;
@@ -262,7 +265,7 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
       }
       try {
         const slot = done;
-        const progress = (fraction) => broadcastSse(job, { type: 'progress', progress: Math.min(0.99, (slot + Math.max(0, Math.min(1, fraction))) / total) });
+        const progress = (fraction) => broadcast({ type: 'progress', progress: Math.min(0.99, (slot + Math.max(0, Math.min(1, fraction))) / total) });
         if (await encode.native(out, progress)) { encode.layout = 'native'; return true; }
         encode.fitReason = 'footage';
       } catch (error) {
@@ -279,7 +282,7 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
       pendingFiles.add(out);
       if (encode.framed) {
         const slot = done;
-        const progress = (fraction) => broadcastSse(job, { type: 'progress', progress: Math.min(0.99, (slot + Math.max(0, Math.min(1, fraction))) / total) });
+        const progress = (fraction) => broadcast({ type: 'progress', progress: Math.min(0.99, (slot + Math.max(0, Math.min(1, fraction))) / total) });
         await encode.framed(out, progress);
       } else if (!(encode.native && await renderNative(encode, out))) {
         const result = await runFfmpegProcess({ bin: ffmpeg, signal, args: ['-hide_banner', '-loglevel', 'error', ...encode.args, '-y', out] });
@@ -355,39 +358,24 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
     if (cleanupError) throw cleanupError;
   };
 
-  Promise.resolve().then(run).then(() => {
-    job.status = 'complete';
-    projectBuilds.delete(projectId);
-    console.log(`✅ Music-video publishing kit built [${tag}]`);
-    broadcastSse(job, { type: 'complete', result: { projectId } });
-    closeJobAfterDelay(jobs, jobId);
-  }).catch(async (err) => {
-    if (!job.committing) {
-      await Promise.all([...pendingFiles].map(path => unlink(path).catch(() => {})));
-    } else if (!job.published && !err.backupPublicationUncertain) {
-      // A failed mutation can have committed before record presentation failed.
-      // Reconcile against saved references, including any clones of the kit.
-      await releaseKitFiles([...pendingFiles].map(path => basename(path))).catch(() => {
-        console.error(`❌ Could not reconcile publishing kit files [${tag}] after the record write failed`);
-      });
+  return runner.start(projectId, async (context) => {
+    try {
+      await run(context);
+    } catch (err) {
+      if (!context.job.committing) {
+        await Promise.all([...pendingFiles].map(path => unlink(path).catch(() => {})));
+      } else if (!context.job.published && !err.backupPublicationUncertain) {
+        // A failed mutation can have committed before record presentation failed.
+        // Reconcile against saved references, including any clones of the kit.
+        await releaseKitFiles([...pendingFiles].map(path => basename(path))).catch(() => {
+          console.error(`❌ Could not reconcile publishing kit files [${tag}] after the record write failed`);
+        });
+      }
+      throw err;
     }
-    const canceled = signal.aborted;
-    job.status = canceled ? 'canceled' : 'error';
-    projectBuilds.delete(projectId);
-    const log = canceled ? console.log : console.error;
-    log(`${canceled ? '🛑' : '❌'} Music-video publishing kit ${canceled ? 'cancelled' : 'failed'} [${tag}]: ${err.message}`);
-    broadcastSse(job, { type: canceled ? 'canceled' : 'error', error: canceled ? 'Publishing kit build cancelled' : err.message });
-    closeJobAfterDelay(jobs, jobId);
-  });
-  return { jobId };
-}
-
-export function cancelPublishKitBuild(jobId) {
-  const job = jobs.get(jobId);
-  if (!job) return false;
-  if (job.status !== 'running' || job.committing) return CANCEL_ALREADY_TERMINAL;
-  job.abort.abort();
-  return true;
+    console.log(`✅ Music-video publishing kit built [${tag}]`);
+    return { result: { projectId } };
+  }, { jobId, reserved: true });
 }
 
 /** Capture a director-selected moment without changing the master or calling a provider. */

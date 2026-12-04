@@ -26,6 +26,7 @@
 import { nearestRatio } from './aspectRatios.js';
 
 import { durationLengths } from './hostedVideoClipRules.js';
+import { hostedClipRequest, hostedClipSetFields } from './hostedVideoClipFields.js';
 
 const SEEDANCE_RATIOS = Object.freeze(['16:9', '4:3', '1:1', '3:4', '9:16', '21:9']);
 const WAN_RATIOS = Object.freeze(['16:9', '4:3', '1:1', '3:4', '9:16']);
@@ -151,6 +152,8 @@ export const HIGGSFIELD_DEFAULT_VIDEO_MODEL = HIGGSFIELD_VIDEO_MODELS[0].id;
 /** Every endpoint id the curated families call. */
 export const HIGGSFIELD_VIDEO_ENDPOINT_IDS = Object.freeze(HIGGSFIELD_VIDEO_MODELS.flatMap((m) => Object.values(m.endpoints).filter(Boolean)));
 export const HIGGSFIELD_VIDEO_MODEL_IDS = Object.freeze(HIGGSFIELD_VIDEO_MODELS.map((m) => m.id));
+/** Every output size any family offers. */
+export const HIGGSFIELD_VIDEO_RESOLUTIONS = Object.freeze([...new Set(HIGGSFIELD_VIDEO_MODELS.flatMap((m) => m.resolutions ?? []))]);
 export const getHiggsfieldVideoModel = (id) => HIGGSFIELD_VIDEO_MODELS.find((m) => m.id === id) || null;
 
 /** Every whole-second length the family accepts, for a picker. */
@@ -266,12 +269,10 @@ export function buildHiggsfieldVideoRequest({
 
 /** Shot settings shared by the board and server card endpoint. */
 export function higgsfieldShotRequestFields(settings, spanSec = null) {
-  const model = getHiggsfieldVideoModel(settings.higgsfieldModelId || HIGGSFIELD_DEFAULT_VIDEO_MODEL);
-  const duration = settings.higgsfieldDuration ?? Math.max(model?.duration.min || 1, spanSec != null ? Math.ceil(spanSec) : model?.duration.defaultSec || 5);
+  const saved = hostedClipRequest('higgsfield', settings);
+  const modelId = saved.modelId || HIGGSFIELD_DEFAULT_VIDEO_MODEL;
+  const model = getHiggsfieldVideoModel(modelId);
+  const duration = saved.duration ?? Math.max(model?.duration.min || 1, spanSec != null ? Math.ceil(spanSec) : model?.duration.defaultSec || 5);
   if (model && duration > model.duration.max) throw refuse(`${model.label} takes at most ${model.duration.max} seconds; shorten the shot or choose another model`);
-  return {
-    higgsfieldModelId: settings.higgsfieldModelId || HIGGSFIELD_DEFAULT_VIDEO_MODEL,
-    ...(settings.higgsfieldResolution ? { higgsfieldResolution: settings.higgsfieldResolution } : {}),
-    higgsfieldDuration: duration,
-  };
+  return hostedClipSetFields('higgsfield', { modelId, duration, resolution: saved.resolution });
 }

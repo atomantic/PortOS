@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({
   getGoogleAuthUrl: vi.fn(),
   getSettings: vi.fn(),
   updateMessageAccount: vi.fn(),
-  updateSettings: vi.fn(),
+  patchSettingsSlice: vi.fn(),
   runGoogleAutoConfig: vi.fn(),
   saveGoogleAuthCredentials: vi.fn(),
   startGoogleAutoConfig: vi.fn(),
@@ -40,7 +40,7 @@ vi.mock('../../services/apiCalendar.js', () => ({
 }));
 vi.mock('../../services/apiSystem.js', () => ({
   getSettings: api.getSettings,
-  updateSettings: api.updateSettings,
+  patchSettingsSlice: api.patchSettingsSlice,
 }));
 vi.mock('../ui/Toast', () => ({ default: toast }));
 vi.mock('../../hooks/useProviderModels', () => ({ default: () => providerModels }));
@@ -173,13 +173,13 @@ describe('Messages prompt template settings', () => {
 
   async function editReplyAndSave() {
     api.getGoogleAuthStatus.mockResolvedValue(noAuth);
-    api.updateSettings.mockResolvedValue({ ok: true });
+    api.patchSettingsSlice.mockResolvedValue({ ok: true });
     renderConfig();
     const reply = await screen.findByLabelText('Reply Template');
     fireEvent.change(reply, { target: { value: 'Custom reply' } });
     fireEvent.click(screen.getByRole('button', { name: /Save Config/ }));
-    await waitFor(() => expect(api.updateSettings).toHaveBeenCalled());
-    return api.updateSettings.mock.calls[0][0].messages;
+    await waitFor(() => expect(api.patchSettingsSlice).toHaveBeenCalled());
+    return api.patchSettingsSlice.mock.calls[0][1];
   }
 
   it('offers no Forward Template editor and writes no default for it', async () => {
@@ -197,7 +197,7 @@ describe('Messages prompt template settings', () => {
 
   it('keeps Save shut after a failed settings read so defaults never overwrite the stored config', async () => {
     api.getGoogleAuthStatus.mockResolvedValue(noAuth);
-    api.updateSettings.mockResolvedValue({ ok: true });
+    api.patchSettingsSlice.mockResolvedValue({ ok: true });
     api.getSettings.mockRejectedValueOnce(new Error('Synthetic settings failure'));
     renderConfig();
 
@@ -210,7 +210,7 @@ describe('Messages prompt template settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByLabelText('Reply Template')).toHaveValue('Stored reply');
     expect(screen.queryByText(/Could not load saved message settings/)).not.toBeInTheDocument();
-    expect(api.updateSettings).not.toHaveBeenCalled();
+    expect(api.patchSettingsSlice).not.toHaveBeenCalled();
   });
 });
 
@@ -239,7 +239,7 @@ it('guards account toggle against double-clicks and preserves dirty config edits
   let resolveToggle;
   api.updateMessageAccount.mockReturnValueOnce(new Promise((resolve) => { resolveToggle = resolve; }));
   let resolveSave;
-  api.updateSettings.mockReturnValueOnce(new Promise((resolve) => { resolveSave = resolve; }));
+  api.patchSettingsSlice.mockReturnValueOnce(new Promise((resolve) => { resolveSave = resolve; }));
 
   const setAccounts = vi.fn();
   renderConfig(setAccounts);
@@ -262,7 +262,7 @@ it('guards account toggle against double-clicks and preserves dirty config edits
   const saveBtn = screen.getByRole('button', { name: /Save Config/ });
   fireEvent.click(saveBtn);
   fireEvent.click(saveBtn);
-  expect(api.updateSettings).toHaveBeenCalledTimes(1);
+  expect(api.patchSettingsSlice).toHaveBeenCalledTimes(1);
   expect(saveBtn).toBeDisabled();
 
   fireEvent.change(reply, { target: { value: 'Second edit while saving' } });
