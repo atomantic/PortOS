@@ -7,7 +7,7 @@ import Banner from '../ui/Banner';
 import Drawer from '../Drawer';
 import TabPills from '../ui/TabPills';
 import { getCodeReviewDefaults, getReviewerIdentities } from '../../services/apiCodeReview.js';
-import { updateSettings } from '../../services/apiSystem.js';
+import { patchSettingsSlice } from '../../services/apiSystem.js';
 import ReviewerGroupsEditor from '../cos/ReviewerGroupsEditor';
 import GoalFidelityControls from './GoalFidelityControls';
 import CodeReviewHelp from './CodeReviewHelp';
@@ -210,7 +210,7 @@ export default function CodeReviewersTab({ view } = {}) {
         ...(goalFidelity.fileIssue || goalFidelity.queueTask ? { followUpOn: goalFidelity.followUpOn } : {}),
       },
     };
-    const ok = await updateSettings({ codeReview: payload }, { silent: true })
+    const ok = await patchSettingsSlice('codeReview', payload, { silent: true })
       .then(() => true)
       .catch((err) => { toast.error(`Failed to save Code Review Defaults: ${err?.message || 'Save failed'}`); return false; });
     saveInFlight.current = false;

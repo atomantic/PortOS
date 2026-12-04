@@ -9,7 +9,7 @@ import ListLoadError from '../ui/ListLoadError';
 import ThemePickerPanel from '../ThemePickerPanel';
 import useSettingsForm from '../../hooks/useSettingsForm';
 import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
-import { getSettings, updateSettings } from '../../services/apiSystem.js';
+import { getSettings, patchSettingsSlice, updateSettings } from '../../services/apiSystem.js';
 import { failureMessage } from '../messages/failureMessage';
 
 // Coordinate inputs are free text so a partially-typed "-" or "37." isn't
@@ -109,7 +109,7 @@ export function GeneralTab() {
     setLocationError('');
     setSavingLocation(true);
     try {
-      await updateSettings({ location: { lat: parsedLat, lon: parsedLon } }, { silent: true });
+      await patchSettingsSlice('location', { lat: parsedLat, lon: parsedLon }, { silent: true });
       const nextLat = parsedLat === null ? '' : String(parsedLat);
       const nextLon = parsedLon === null ? '' : String(parsedLon);
       markFieldsSaved({ lat: nextLat, lon: nextLon }, { lat: submittedLat, lon: submittedLon });

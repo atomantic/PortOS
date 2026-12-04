@@ -7,7 +7,7 @@ import { request } from './apiCore.js';
 // Code Review Defaults — the global default reviewer chain + per-backend
 // model the Review Loop seeds from when a task/task-type doesn't pin its own.
 // Surfaced on the Models → Code Reviewers page; persisted under
-// `settings.codeReview` via PUT /api/settings.
+// `settings.codeReview` via the settings slice PATCH.
 export const getCodeReviewDefaults = (options) => request('/code-review/defaults', options);
 
 // Per-entry existence check of the saved `@login` / `@org/team` reviewers on the

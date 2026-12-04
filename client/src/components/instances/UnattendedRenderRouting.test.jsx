@@ -3,11 +3,11 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('../../services/apiSystem.js', () => ({
   getSettings: vi.fn(),
-  updateSettings: vi.fn(),
+  patchSettingsSlice: vi.fn(),
 }));
 vi.mock('../ui/Toast');
 
-import { getSettings, updateSettings } from '../../services/apiSystem.js';
+import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import toast from '../ui/Toast';
 import UnattendedRenderRouting from './UnattendedRenderRouting';
 
@@ -39,7 +39,7 @@ const peerWith = (overrides = {}) => ({
 beforeEach(() => {
   vi.clearAllMocks();
   getSettings.mockResolvedValue({ federation: {} });
-  updateSettings.mockImplementation(async (patch) => patch);
+  patchSettingsSlice.mockImplementation(async (slice, partial) => ({ [slice]: partial }));
 });
 
 describe('UnattendedRenderRouting', () => {
@@ -68,10 +68,8 @@ describe('UnattendedRenderRouting', () => {
     const select = await screen.findByLabelText('Image');
     fireEvent.change(select, { target: { value: JSON.stringify(['peer-1', 'comfy', 'sdxl-base']) } });
 
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({
-      federation: {
-        mediaRouting: { image: { peerId: 'peer-1', engine: 'comfy', modelId: 'sdxl-base' } },
-      },
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('federation', {
+      mediaRouting: { image: { peerId: 'peer-1', engine: 'comfy', modelId: 'sdxl-base' } },
     }, { silent: true }));
   });
 
@@ -84,9 +82,7 @@ describe('UnattendedRenderRouting', () => {
     const select = await screen.findByLabelText('Image');
     fireEvent.change(select, { target: { value: '' } });
 
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({
-      federation: { mediaRouting: { image: null } },
-    }, { silent: true }));
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('federation', { mediaRouting: { image: null } }, { silent: true }));
   });
 
   it('keeps a saved route selectable after the peer stops advertising its model', async () => {
@@ -120,7 +116,7 @@ describe('UnattendedRenderRouting — failure and staleness handling', () => {
     // federation slice reconstructed from {}, wiping mediaProvider.
     expect(await screen.findByText(/could not load this instance/i)).toBeInTheDocument();
     expect(screen.queryByLabelText('Image')).not.toBeInTheDocument();
-    expect(updateSettings).not.toHaveBeenCalled();
+    expect(patchSettingsSlice).not.toHaveBeenCalled();
   });
 
   it('excludes a peer that is disabled wholesale, even with capabilities still cached', async () => {
@@ -141,16 +137,14 @@ describe('UnattendedRenderRouting — failure and staleness handling', () => {
     expect(select).toBeEnabled();
     fireEvent.change(select, { target: { value: '' } });
 
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({
-      federation: { mediaRouting: { image: null } },
-    }, { silent: true }));
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('federation', { mediaRouting: { image: null } }, { silent: true }));
   });
 
   // The server refuses a route that could never run (#4348) with a named
   // reason. Reporting a generic failure instead would leave the user re-picking
   // the same unrunnable option, since the select just snaps back either way.
   it('surfaces the server\u2019s reason when a route save is refused', async () => {
-    updateSettings.mockRejectedValue(Object.assign(
+    patchSettingsSlice.mockRejectedValue(Object.assign(
       new Error('Unattended image routing requires a Tailscale peer'),
       { code: 'MEDIA_ROUTING_PEER_NOT_TAILNET', status: 403 },
     ));
@@ -165,7 +159,7 @@ describe('UnattendedRenderRouting — failure and staleness handling', () => {
   });
 
   it('falls back to a generic message when the failure carries none', async () => {
-    updateSettings.mockRejectedValue(new Error(''));
+    patchSettingsSlice.mockRejectedValue(new Error(''));
     render(<UnattendedRenderRouting peers={[peerWith()]} />);
 
     const select = await screen.findByLabelText('Image');
@@ -189,13 +183,11 @@ describe('UnattendedRenderRouting — writes against the freshest settings', () 
     getSettings.mockResolvedValueOnce({ federation: { mediaRouting: { video: videoRoute } } });
     fireEvent.change(select, { target: { value: JSON.stringify(['peer-1', 'comfy', 'sdxl-base']) } });
 
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({
-      federation: {
-        mediaRouting: {
-          // Writing the mount-time map would have cleared this.
-          video: videoRoute,
-          image: { peerId: 'peer-1', engine: 'comfy', modelId: 'sdxl-base' },
-        },
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('federation', {
+      mediaRouting: {
+        // Writing the mount-time map would have cleared this.
+        video: videoRoute,
+        image: { peerId: 'peer-1', engine: 'comfy', modelId: 'sdxl-base' },
       },
     }, { silent: true }));
   });
@@ -213,7 +205,7 @@ describe('UnattendedRenderRouting — a failed read is not an empty configuratio
 
     await waitFor(() => expect(toast.error)
       .toHaveBeenCalledWith('Could not read current settings — routing not saved'));
-    expect(updateSettings).not.toHaveBeenCalled();
+    expect(patchSettingsSlice).not.toHaveBeenCalled();
   });
 
   it('shows the read-only notice even when no peer advertises anything', async () => {
@@ -311,8 +303,8 @@ describe('UnattendedRenderRouting — an absent federation slice is not a failed
     const select = await screen.findByLabelText('Image');
     fireEvent.change(select, { target: { value: JSON.stringify(['peer-1', 'comfy', 'sdxl-base']) } });
 
-    await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({
-      federation: { mediaRouting: { image: { peerId: 'peer-1', engine: 'comfy', modelId: 'sdxl-base' } } },
+    await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('federation', {
+      mediaRouting: { image: { peerId: 'peer-1', engine: 'comfy', modelId: 'sdxl-base' } },
     }, { silent: true }));
     expect(toast.error).not.toHaveBeenCalled();
   });

@@ -3,14 +3,14 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const api = vi.hoisted(() => ({
   getSettings: vi.fn(),
-  updateSettings: vi.fn(),
+  patchSettingsSlice: vi.fn(),
   getMortalLoomStatus: vi.fn(),
   importMortalLoom: vi.fn(),
   restoreMortalLoom: vi.fn(),
   previewMortalLoomRecovery: vi.fn(),
   downloadMortalLoomRecovery: vi.fn(),
 }));
-vi.mock('../../services/apiSystem.js', () => ({ getSettings: api.getSettings, updateSettings: api.updateSettings }));
+vi.mock('../../services/apiSystem.js', () => ({ getSettings: api.getSettings, patchSettingsSlice: api.patchSettingsSlice }));
 vi.mock('../../services/apiMortalLoom.js', () => ({
   getMortalLoomStatus: api.getMortalLoomStatus,
   importMortalLoom: api.importMortalLoom,
@@ -34,7 +34,7 @@ describe('MortalLoomTab', () => {
     const retry = await screen.findByRole('button', { name: 'Retry' });
     expect(screen.getByRole('button', { name: /Save/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: /Import from MortalLoom/ })).toBeDisabled();
-    expect(api.updateSettings).not.toHaveBeenCalled();
+    expect(api.patchSettingsSlice).not.toHaveBeenCalled();
 
     api.getSettings.mockResolvedValue({ mortalloom: { enabled: true, path: '/custom/ml.json' } });
     fireEvent.click(retry);
@@ -49,12 +49,12 @@ describe('MortalLoom import', () => {
   beforeEach(() => {
     api.getSettings.mockResolvedValue({ mortalloom: { enabled: true, path: '/saved.json' } });
     api.getMortalLoomStatus.mockResolvedValue({ exists: true, path: '/saved.json' });
-    api.updateSettings.mockResolvedValue({});
+    api.patchSettingsSlice.mockResolvedValue({});
   });
 
   it('blocks import for draft edits and until a save finishes', async () => {
     let finishSave;
-    api.updateSettings.mockImplementationOnce(() => new Promise(resolve => { finishSave = resolve; }));
+    api.patchSettingsSlice.mockImplementationOnce(() => new Promise(resolve => { finishSave = resolve; }));
     render(<MortalLoomTab />);
     const importButton = await screen.findByRole('button', { name: 'Import from MortalLoom' });
     expect(importButton).toBeEnabled();
@@ -87,9 +87,8 @@ describe('MortalLoom import', () => {
 
     finishImport({ ok: true });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
-    expect(api.updateSettings).toHaveBeenCalledExactlyOnceWith({
-      mortalloom: { enabled: true, path: '/saved.json', lastImportAt: expect.any(String) },
-    });
+    // Only the field this action changed is sent; enabled/path are not resent.
+    expect(api.patchSettingsSlice).toHaveBeenCalledExactlyOnceWith('mortalloom', { lastImportAt: expect.any(String) });
     expect(screen.getByLabelText('iCloud file path')).toHaveValue('/draft.json');
     expect(screen.getByRole('button', { name: 'Import from MortalLoom' })).toBeDisabled();
   });

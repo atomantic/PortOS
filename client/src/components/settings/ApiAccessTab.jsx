@@ -4,7 +4,7 @@ import { Bot, Globe, Lock, Unlock, Copy, RefreshCw, ExternalLink } from '../icon
 import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
 import Banner from '../ui/Banner';
-import { getApiCatalog, getSettings, updateSettings, getOpenApiSpec } from '../../services/apiSystem';
+import { getApiCatalog, getSettings, patchSettingsSlice, getOpenApiSpec } from '../../services/apiSystem';
 import { copyToClipboard } from '../../lib/clipboard';
 import { pluralize } from '../../lib/textUtils';
 
@@ -110,11 +110,9 @@ export function ApiAccessTab() {
     setAccess((a) => ({ ...a, [id]: next }));
     setSavingId(id);
     try {
-      // PUT /api/settings shallow-merges only TOP-LEVEL keys, so sending just
-      // `{ apiAccess: { [id]: next } }` would REPLACE the whole apiAccess object
-      // and wipe the other API's persisted flags. Send the full merged map so
-      // every API's entry survives.
-      await updateSettings({ apiAccess: { ...access, [id]: next } }, { silent: true });
+      // The server merges this entry into the stored apiAccess slice, so the
+      // other API's persisted flags are untouched.
+      await patchSettingsSlice('apiAccess', { [id]: next }, { silent: true });
       loadSpec(); // exposed-set changed → refresh the documented paths
     } catch (err) {
       setAccess((a) => ({ ...a, [id]: prev })); // revert
@@ -130,7 +128,9 @@ export function ApiAccessTab() {
     setAgentContext(next);
     setSavingId('agent-context');
     try {
-      await updateSettings({ agentContext: next }, { silent: true });
+      // The saved record is the complete effective opt-in (defaults included), not
+      // just the changed key, so a first enable persists every grant explicitly.
+      await patchSettingsSlice('agentContext', next, { silent: true });
     } catch (err) {
       setAgentContext(prev);
       toast.error(`Failed to save: ${err.message}`);

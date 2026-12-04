@@ -1,5 +1,5 @@
 import { getSettings, updateSettings, updateSettingsWith } from './settings.js';
-import { getProviderById, getSelectableProviders, isOllamaBackedProvider, setActiveProvider, updateProvider } from './provider/providers.js';
+import { getProviderById, getSelectableProviders, isOllamaBackedProvider } from './provider/providers.js';
 import * as brainStorage from './brain/brainStorage.js';
 import * as universeService from './universeBuilder.js';
 import * as storyBuilderService from './storyBuilder.js';
@@ -47,7 +47,8 @@ const asNullable = (value) => {
 const validationError = (message) => new ServerError(message, { status: 400, code: 'VALIDATION_ERROR' });
 
 const pickModelOptions = (provider) => {
-  const raw = Array.isArray(provider?.models) ? provider.models : [];
+  const { models } = provider ?? {};
+  const raw = Array.isArray(models) ? models : [];
   const ids = raw.map((m) => (typeof m === 'string' ? m : m?.id)).filter(Boolean);
   if (provider?.defaultModel && !ids.includes(provider.defaultModel)) ids.unshift(provider.defaultModel);
   return ids;
@@ -330,35 +331,6 @@ const addSettingsEntries = async (entries, providers) => {
   }
 };
 
-const providerModelFields = ['defaultModel', 'lightModel', 'mediumModel', 'heavyModel', 'ultraModel'];
-// Provider registry entries have their own editor. Keep these write IDs for existing clients.
-const providerHandlers = [
-  {
-    id: 'provider.active',
-    update: ({ providerId }) => {
-      if (!providerId) throw validationError('System default provider is required');
-      return setActiveProvider(providerId);
-    },
-  },
-  {
-    prefix: 'provider.model.',
-    update: async ({ model }, suffix) => {
-      // A provider ID can contain dots. Model field names are dotless.
-      const lastDot = suffix.lastIndexOf('.');
-      const field = suffix.slice(lastDot + 1);
-      if (lastDot <= 0 || !providerModelFields.includes(field)) throw validationError('Invalid provider model assignment');
-      const id = suffix.slice(0, lastDot);
-      const provider = await getProviderById(id);
-      if (!provider) throw new ServerError(`Provider not found: ${id}`, { status: 404, code: 'NOT_FOUND' });
-      await updateProvider(id, { [field]: model });
-    },
-  },
-  {
-    prefix: 'provider.fallback.',
-    update: ({ providerId }, id) => updateProvider(id, { fallbackProvider: providerId }),
-  },
-];
-
 const worldRecordHandlers = [
   {
     prefix: 'universe.',
@@ -614,7 +586,7 @@ const recordHandlers = [
   },
 ];
 
-const assignmentHandlers = [...providerHandlers, ...settingsHandlers, ...recordHandlers, ...scheduledStageHandlers];
+const assignmentHandlers = [...settingsHandlers, ...recordHandlers, ...scheduledStageHandlers];
 
 const addRecordEntries = async (entries) => {
   const records = await Promise.all(recordHandlers.map(({ load }) => load()));
@@ -670,7 +642,7 @@ export async function updateAiAssignment(id, payload = {}) {
   if (!handler) throw validationError(`Unknown AI assignment: ${id}`);
 
   const { providerId, model, effort } = payload;
-  // Older clients only send provider/model. Preserve saved effort when omitted.
+  // Older clients only send a provider and model. Preserve saved effort when omitted.
   const effortPatch = Object.hasOwn(payload, 'effort') ? { effort: asNullable(effort) } : {};
   await handler.update({
     providerId: asNullable(providerId),

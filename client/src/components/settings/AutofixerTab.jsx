@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getSettings, updateSettings } from '../../services/apiSystem.js';
+import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import { Wrench } from '../icons';
 import FeatureProviderPicker from '../FeatureProviderPicker';
 import useSettingsForm from '../../hooks/useSettingsForm';
@@ -36,7 +36,7 @@ export function AutofixerTab() {
     setSaving(true);
     setError('');
     try {
-      await updateSettings({ autofixer: { autoPromote, verifyCommand } }, { silent: true });
+      await patchSettingsSlice('autofixer', { autoPromote, verifyCommand }, { silent: true });
       markSaved();
       toast.success('Autofixer promotion settings saved');
     } catch { setError('Unable to save Autofixer settings.'); }

@@ -5,7 +5,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
 import LoadFailedState from '../ui/LoadFailedState';
-import { getSettings, updateSettings } from '../../services/apiSystem';
+import { getSettings, patchSettingsSlice } from '../../services/apiSystem';
 import { getLocalLlmStatus } from '../../services/apiLocalLlm';
 import { getCatalogStats, backfillCatalogEmbeddings } from '../../services/apiCatalog';
 import EmbeddingSourceNotice from './EmbeddingSourceNotice';
@@ -143,9 +143,7 @@ export default function EmbeddingsTab() {
   const handleSave = async () => {
     if (!dirty || saving) return;
     setSaving(true);
-    await updateSettings({
-      embeddings: { provider, model: model.trim() || null },
-    }, { silent: true }).then(() => {
+    await patchSettingsSlice('embeddings', { provider, model: model.trim() || null }, { silent: true }).then(() => {
       setSaved({ provider, model: model.trim() || '' });
       setUnsaved(false);
       toast.success('Embeddings settings saved');

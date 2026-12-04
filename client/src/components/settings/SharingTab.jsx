@@ -9,7 +9,7 @@ import ListLoadError from '../ui/ListLoadError';
 import useListResource from '../../hooks/useListResource';
 import SharingProfileForm from '../sharing/SharingProfileForm.jsx';
 import { getAuthStatus } from '../../services/apiAuth.js';
-import { getMediaShareCandidates, getSettings, updateSettings } from '../../services/apiSystem.js';
+import { getMediaShareCandidates, getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import { listMusicEngines } from '../../services/apiMusic.js';
 import { failureMessage } from '../messages/failureMessage';
 
@@ -159,7 +159,7 @@ export function SharingTab() {
       toast.error(failureMessage('Could not read current settings — not saved', readFailure));
       return;
     }
-    const merged = await updateSettings({ federation: { strictPullAuthorization: next } }).catch(() => null);
+    const merged = await patchSettingsSlice('federation', { strictPullAuthorization: next }).catch(() => null);
     setStrictPullSaving(false);
     if (!merged) return;
     setStrictPull(next);
@@ -237,7 +237,7 @@ export function SharingTab() {
       return;
     }
     let failure = null;
-    const merged = await updateSettings({ federation: { mediaProvider } }, { silent: true }).catch((err) => { failure = err; return null; });
+    const merged = await patchSettingsSlice('federation', { mediaProvider }, { silent: true }).catch((err) => { failure = err; return null; });
     setProviderSaving(false);
     if (!merged) {
       toast.error(failureMessage('Could not save media provider settings', failure));

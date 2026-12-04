@@ -5,7 +5,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import ToggleSwitch from '../ToggleSwitch';
 import SettingsLoadError from '../ui/SettingsLoadError';
 import useSettingsForm from '../../hooks/useSettingsForm.js';
-import { getSettings, updateSettings } from '../../services/apiSystem.js';
+import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import { downloadMortalLoomRecovery, getMortalLoomStatus, importMortalLoom, previewMortalLoomRecovery, restoreMortalLoom } from '../../services/apiMortalLoom.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import { formatBytes, formatDateTime } from '../../utils/formatters';
@@ -165,9 +165,7 @@ export function MortalLoomTab() {
     setSaving(true);
     const submitted = { enabled, path: path.trim() };
     try {
-      await updateSettings({
-        mortalloom: { ...submitted, lastImportAt: lastImport }
-      }, { silent: true });
+      await patchSettingsSlice('mortalloom', submitted, { silent: true });
       markSaved(submitted, values);
       toast.success('MortalLoom settings saved');
       await refreshStatus();
@@ -192,7 +190,7 @@ export function MortalLoomTab() {
       toast.success(`Imported ${totalAdded} new records (${totalSkipped} already present)`);
       const now = new Date().toISOString();
       setLastImport(now);
-      await updateSettings({ mortalloom: { ...saved, lastImportAt: now } })
+      await patchSettingsSlice('mortalloom', { lastImportAt: now })
         .catch((err) => { console.warn(`⚠️ Failed to persist import timestamp: ${err?.message || err}`); });
       await refreshStatus();
     } finally {

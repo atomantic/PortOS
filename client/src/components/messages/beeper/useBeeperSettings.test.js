@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 
-const api = vi.hoisted(() => ({ getSettings: vi.fn(), updateSettings: vi.fn() }));
-vi.mock('../../../services/apiSystem.js', () => ({ getSettings: api.getSettings, updateSettings: api.updateSettings }));
+const api = vi.hoisted(() => ({ getSettings: vi.fn(), patchSettingsSlice: vi.fn() }));
+vi.mock('../../../services/apiSystem.js', () => ({ getSettings: api.getSettings, patchSettingsSlice: api.patchSettingsSlice }));
 
 import { useBeeperSettings, BEEPER_DEFAULT_BASE_URL } from './useBeeperSettings.js';
 
@@ -17,7 +17,7 @@ describe('useBeeperSettings', () => {
         enabled: true, intervalMinutes: 10, baseUrl: 'http://127.0.0.1:23373', attachmentBudgetGb: 8, allowNonLoopbackBaseUrl: false,
       },
     });
-    api.updateSettings.mockResolvedValue({ beeper: {} });
+    api.patchSettingsSlice.mockResolvedValue({ beeper: {} });
 
     const { result } = renderHook(() => useBeeperSettings());
     await waitFor(() => expect(result.current.loading).toBe(false));
@@ -29,7 +29,7 @@ describe('useBeeperSettings', () => {
     let saved;
     await act(async () => { saved = await result.current.save(); });
     expect(saved).toBe(true);
-    expect(api.updateSettings).toHaveBeenCalledTimes(1);
+    expect(api.patchSettingsSlice).toHaveBeenCalledTimes(1);
   });
 
   // The regression this exists for: an empty `.catch(() => {})` used to turn a
@@ -51,6 +51,6 @@ describe('useBeeperSettings', () => {
     let saved;
     await act(async () => { saved = await result.current.save(); });
     expect(saved).toBe(false);
-    expect(api.updateSettings).not.toHaveBeenCalled();
+    expect(api.patchSettingsSlice).not.toHaveBeenCalled();
   });
 });

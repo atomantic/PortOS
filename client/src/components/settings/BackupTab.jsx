@@ -12,7 +12,7 @@ import BackupExclusionsSection from './BackupExclusionsSection';
 import BackupSnapshotsSection from './BackupSnapshotsSection';
 import {
   getSettings,
-  updateSettings,
+  patchSettingsSlice,
   getBackupStatus,
   getBackupSnapshots,
   restoreDatabase,
@@ -251,7 +251,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
     setSaving(true);
     try {
       const submitted = { destPath, enabled, cronExpression, retentionCount, excludePaths, disabledDefaultExcludes };
-      await updateSettings({ backup: submitted }, { silent: true });
+      await patchSettingsSlice('backup', submitted, { silent: true });
       // Acknowledge only the submitted snapshot; edits made while the request
       // was pending stay dirty.
       markSaved(submitted, submitted);

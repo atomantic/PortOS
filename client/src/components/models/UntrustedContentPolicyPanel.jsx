@@ -1,6 +1,6 @@
 import { Link } from '../../lib/router/index.js';
 import { useEffect, useState } from 'react';
-import { getSettings, updateSettings } from '../../services/apiSystem.js';
+import { getSettings, patchSettingsSlice } from '../../services/apiSystem.js';
 import { getProviders } from '../../services/apiProviders.js';
 import useListResource from '../../hooks/useListResource.js';
 import ProviderModelSelector from '../ProviderModelSelector';
@@ -76,7 +76,7 @@ export default function UntrustedContentPolicyPanel() {
   };
   const save = () => {
     setSaving(true);
-    updateSettings({ untrustedContent: config }).then(() => {
+    patchSettingsSlice('untrustedContent', config).then(() => {
       setSaved(JSON.stringify(config));
       toast.success('Content safety policies saved');
     }).catch(() => {}).finally(() => setSaving(false));
