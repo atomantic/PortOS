@@ -78,12 +78,17 @@ describe('applyRemoteChanges peer-row validation', () => {
       row(BAD, { content: 'x'.repeat(10241) }),
       row(BAD, { embedding: [0.1, 0.2] }),
       row(BAD, { updatedAt: 'not-a-timestamp' }),
+      // Each of these would make PostgreSQL reject the whole batch's upsert.
+      row(BAD, { content: 'before\0after' }),
+      row(BAD, { tags: ['ok', 'nul\0tag'] }),
+      row(BAD, { embedding: [1e39, ...Array(767).fill(0.1)] }),
+      row(BAD, { tags: Array.from({ length: 101 }, (_, i) => `t${i}`) }),
       null,
-      row(GOOD_B, { embedding: Array(768).fill(0.1) }),
+      row(GOOD_B, { embedding: Array(768).fill(0.1), summary: 'kept', tags: Array.from({ length: 100 }, (_, i) => `t${i}`) }),
     ]);
 
     expect(upserted).toEqual([GOOD_A, GOOD_B]);
-    expect(result).toEqual({ inserted: 2, updated: 0, skipped: 8, invalid: 8 });
+    expect(result).toEqual({ inserted: 2, updated: 0, skipped: 12, invalid: 12 });
   });
 
   it('writes the parsed row, so an omitted status or tags get their defaults', async () => {

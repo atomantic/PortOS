@@ -143,28 +143,42 @@ export const memoryListSchema = z.object({
   sortOrder: emptyToUndefined(z.enum(['asc', 'desc']).optional().default('desc'))
 });
 
+// PostgreSQL text and text[] columns refuse a NUL character, so a peer string
+// carrying one would abort the whole page's upsert; refusing it here drops only
+// that row.
+const pgText = (schema) => schema.refine((value) => !value.includes('\0'), 'Text may not contain a NUL character');
+
+// pgvector stores single-precision floats and refuses a component that
+// overflows one, failing the upsert the same way.
+const vectorComponent = z.number().refine((value) => Number.isFinite(Math.fround(value)), 'Embedding values must fit in single precision');
+
+// Locally extracted memories take their tags from free text without a count
+// cap, so the wire cap sits well above the 20 a created memory allows: it
+// bounds a peer's payload without dropping a legitimate row.
+const SYNC_MEMORY_MAX_TAGS = 100;
+
 // One memory row from a federation peer. The peer may be a compromised machine
 // and these rows are prompt-eligible, so every field is bounded before any of it
 // is written: `applyRemoteChanges` parses each pulled row with this schema.
 export const syncMemoryItemSchema = z.object({
   id: z.string().guid(),
   type: memoryTypeEnum,
-  content: z.string().min(1).max(10240),
-  summary: z.string().max(500).nullable().optional(),
-  category: z.string().max(100).nullable().optional(),
-  tags: z.array(z.string().max(50)).optional().default([]),
-  embedding: z.array(z.number()).length(EMBEDDING_DIM).nullable().optional(),
-  embeddingModel: z.string().max(200).nullable().optional(),
+  content: pgText(z.string().min(1).max(10240)),
+  summary: pgText(z.string().max(500)).nullable().optional(),
+  category: pgText(z.string().max(100)).nullable().optional(),
+  tags: z.array(pgText(z.string().max(50))).max(SYNC_MEMORY_MAX_TAGS).optional().default([]),
+  embedding: z.array(vectorComponent).length(EMBEDDING_DIM).nullable().optional(),
+  embeddingModel: pgText(z.string().max(200)).nullable().optional(),
   confidence: z.number().min(0).max(1).nullable().optional(),
   importance: z.number().min(0).max(1).nullable().optional(),
   status: memoryStatusEnum.optional().default('active'),
-  sourceTaskId: z.string().nullable().optional(),
-  sourceAgentId: z.string().nullable().optional(),
-  sourceAppId: z.string().nullable().optional(),
+  sourceTaskId: pgText(z.string().max(200)).nullable().optional(),
+  sourceAgentId: pgText(z.string().max(200)).nullable().optional(),
+  sourceAppId: pgText(z.string().max(200)).nullable().optional(),
   expiresAt: instantSchema.nullable().optional(),
   createdAt: instantSchema,
   updatedAt: instantSchema,
-  originInstanceId: z.string().max(36).nullable().optional(),
+  originInstanceId: pgText(z.string().max(36)).nullable().optional(),
   version: z.number().int().positive().optional(),
   syncSequence: z.string().regex(/^\d+$/).optional()
 });
