@@ -25,7 +25,7 @@
 import ListLoadError from '../ui/ListLoadError';
 import { useCallback, useEffect, useMemo, useRef, useState, Suspense } from 'react';
 import { Link, useLocation, useNavigate } from '../../lib/router/index.js';
-import { Activity, BarChart3, Code2, Gauge, Play, AlertTriangle, SlidersHorizontal, Terminal, FlaskConical } from '../icons';
+import { Activity, BarChart3, Code2, Play, AlertTriangle, SlidersHorizontal, Terminal, FlaskConical } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import TabPills from '../ui/TabPills';
@@ -399,11 +399,7 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
       {/* No refresh control: the report loads with the tab and reloads itself
           after every run, sweep and discard, so a manual refresh only ever
           re-fetched what was already on screen. */}
-      <div className="flex items-center gap-2">
-        <Gauge size={16} className="text-port-accent" />
-        <p className="text-[11px] text-gray-500">Compare measured evidence first, then run a focused check when the result leaves a question.</p>
-        {loading && <BrailleSpinner />}
-      </div>
+      {loading && <BrailleSpinner />}
 
       <TabPills
         tabs={PERFORMANCE_VIEWS}
@@ -540,14 +536,17 @@ export function LocalModelAssessments({ view, taskView, assessmentKey } = {}) {
             </p>
           )}
 
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(18rem,26rem)] items-start">
+          {/* The evidence column exists only while a row is selected, so the
+              ranked list has the full width the rest of the time. */}
+          <div className={`grid gap-4 items-start ${selectedKey ? 'xl:grid-cols-[minmax(0,1fr)_minmax(18rem,26rem)]' : ''}`}>
             <div className="space-y-2">
             {report.ranked.length > 0 ? (
               <div className="space-y-2">
-                {report.ranked.map((entry) => (
+                {report.ranked.map((entry, index) => (
                 <RankedAssessmentRow
                   key={entryKey(entry)}
                   entry={entry}
+                  rank={index + 1}
                   runtimeLabel={runtimeLabelFor(entry.backend)}
                   busy={busy}
                   selected={selectedTuple && entryKey(entry) === entryKey(selectedTuple)}

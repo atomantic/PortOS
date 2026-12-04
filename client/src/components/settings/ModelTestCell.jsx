@@ -35,7 +35,9 @@ function VerdictChip({ verdict, children, title }) {
  * blocked test says what PortOS cannot do, and an untested applicable pairing is
  * a button that offers the run.
  */
-function TestCell({ slot, onOpen, disabled }) {
+// `label` names the test inside the chip itself, for surfaces that list tests
+// in a row rather than under a column header.
+function TestCell({ slot, onOpen, disabled, label }) {
   if (!slot) return null;
   if (slot.state === 'not-applicable') {
     return <span className="text-[11px] text-gray-600 italic" title={slot.reason || undefined}>{slot.reason || 'not applicable'}</span>;
@@ -50,13 +52,13 @@ function TestCell({ slot, onOpen, disabled }) {
       onClick={onOpen}
       disabled={disabled}
       className="text-left pointer-coarse:min-h-11 disabled:opacity-50"
-      title={slot.result ? slot.result.summary : 'Not run yet — open to see what this test does'}
+      title={slot.result ? slot.result.summary : `${label ? `${label} — not` : 'Not'} run yet. Open to see what this test does.`}
     >
       {verdict
-        ? <VerdictChip verdict={verdict}>{slot.result.summary}</VerdictChip>
+        ? <VerdictChip verdict={verdict}>{label || slot.result.summary}</VerdictChip>
         : (
           <Pill tone="bare" size="xs" icon={Play} className="border-port-border text-gray-400 hover:border-port-accent hover:text-white transition-colors">
-            not run
+            {label || 'not run'}
           </Pill>
         )}
     </button>
