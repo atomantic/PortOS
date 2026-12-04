@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { ensureLockedVenv } from './lockedPythonEnv.js';
 
@@ -10,10 +11,11 @@ describe('ensureLockedVenv', () => {
     const signal = new AbortController().signal;
     const python = await ensureLockedVenv({ ...base, venvFlags: ['--allow-existing'], signal, report, run, messages: { sync: 'Sync failed.' } });
 
-    expect(python).toBe('/example/venv/bin/python3');
+    const interpreter = join('/example/venv', 'bin', 'python3');
+    expect(python).toBe(interpreter);
     expect(run.mock.calls.map(([command, args]) => [command, ...args].join(' '))).toEqual([
       '/example/uv --no-config venv --python cpython-3.12-macos-aarch64-none --managed-python --allow-existing /example/venv',
-      '/example/uv --no-config pip sync --python /example/venv/bin/python3 --require-hashes --only-binary :all: --default-index https://pypi.org/simple /example/requirements.lock.txt',
+      `/example/uv --no-config pip sync --python ${interpreter} --require-hashes --only-binary :all: --default-index https://pypi.org/simple /example/requirements.lock.txt`,
     ]);
     expect(run.mock.calls[0][2]).toMatchObject({ signal, cwd: '/example', message: 'Could not prepare the isolated Python environment.' });
     expect(run.mock.calls[1][2]).toMatchObject({ message: 'Sync failed.' });

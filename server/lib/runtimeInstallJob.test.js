@@ -1,4 +1,4 @@
-import { mkdtemp, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -99,6 +99,35 @@ describe('createRuntimeInstallJob', () => {
     expect(() => jobs[0].start()).toThrow(expect.objectContaining({ status: 503, message: 'PortOS is shutting down.' }));
   }, 20_000);
 
+  it('a hook that cancels on the first status waits for the real settlement and runs no steps', async () => {
+    const steps = vi.fn();
+    let cancelled;
+    const job = createRuntimeInstallJob({
+      name: 'Example', steps, onProgress: (status) => { if (status.state === 'running' && !cancelled) cancelled = job.cancel(); },
+    });
+    job.start();
+    await cancelled;
+    expect(job.status()).toMatchObject({ state: 'cancelled', busy: false });
+    expect(steps).not.toHaveBeenCalled();
+  });
+
+  it('logs a later run’s hook failure even after an earlier run’s hook rejected late', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const late = Promise.withResolvers();
+    let calls = 0;
+    const job = createRuntimeInstallJob({
+      name: 'Example', steps: async () => {},
+      onProgress: () => (++calls === 1 ? late.promise : Promise.reject(new Error('private'))),
+    });
+    job.start();
+    await job.settled();
+    job.start();
+    late.reject(new Error('private'));
+    await job.settled();
+    await vi.waitFor(() => expect(log).toHaveBeenCalledTimes(2));
+    log.mockRestore();
+  });
+
   it('stops at the next progress report once the host starts shutting down', async () => {
     const job = createRuntimeInstallJob({
       name: 'Example',
@@ -165,6 +194,9 @@ describe('install directories', () => {
       expect(await lstatOptional(join(root, 'missing'))).toBeNull();
       await symlink(join(root, 'a'), join(root, 'link'));
       await expect(ensureInstallDirectory(join(root, 'link'), () => new Error('refused'))).rejects.toThrow('refused');
+      await writeFile(join(root, 'file'), '');
+      await expect(ensureInstallDirectory(join(root, 'file'), () => new Error('refused'))).rejects.toThrow('refused');
+      await expect(ensureInstallDirectory(join(root, 'file', 'child'), () => new Error('refused'))).rejects.toThrow('refused');
     } finally {
       await rm(root, { recursive: true, force: true });
     }

@@ -17,6 +17,27 @@ import { trackDetachedGroup } from './credentialBootstrap.js';
 /** How often `isCancelled` is asked: a second is under human perception for "I closed it and it stopped" and costs nothing against a command running minutes or hours. */
 const CANCEL_POLL_MS = 1_000;
 
+/** Past the SIGKILL escalation, how long a cancelled group may take to disappear before the caller is released anyway. */
+const GROUP_EXIT_SLACK_MS = 1_000;
+const GROUP_EXIT_POLL_MS = 50;
+
+/** Resolve once no process remains in the group (`kill(-pid, 0)` reports ESRCH), or at the deadline. */
+function waitForGroupExit(pid, deadlineMs) {
+  const until = Date.now() + deadlineMs;
+  return new Promise((resolve) => {
+    const poll = () => {
+      try {
+        process.kill(-pid, 0);
+      } catch (err) {
+        if (err.code === 'ESRCH') return resolve();
+      }
+      if (Date.now() >= until) return resolve();
+      setTimeout(poll, GROUP_EXIT_POLL_MS);
+    };
+    poll();
+  });
+}
+
 /**
  * @param {string} cmd
  * @param {string[]} args
@@ -28,6 +49,7 @@ const CANCEL_POLL_MS = 1_000;
  *   `inheritEnv: false` uses exactly the caller's projected environment. A caller holding a resource claim can set
  *   `waitForCloseOnTimeout` to wait for child settlement and receive a typed timeout verdict.
  *   `abortGraceMs` stops an aborted child with SIGTERM and escalates to SIGKILL after that grace (Git removes its lock files on SIGTERM); 0 (default) sends SIGKILL at once.
+ *   With `processGroup`, the cancelled result waits until the whole group has exited.
  * @returns {Promise<{success: boolean, error?: string, timedOut?: boolean, code?: number|null, signal?: string|null, errno?: string}>}
  *   A failed exit carries its `code` and `signal`, a spawn error its `errno` (`ENOENT`), for callers that log bounded diagnostics instead of tool output.
  */
@@ -108,7 +130,12 @@ export function runStreamingCommand(cmd, args, onLine, { timeoutMs = 0, cwd, env
     child.on('close', (code, exitSignal = null) => {
       stdoutReader.flush();
       stderrReader.flush();
-      if (signal?.aborted) return finish({ success: false, error: 'cancelled' });
+      if (signal?.aborted) {
+        // A graceful stop keeps the caller reserved until the whole group is gone: a descendant that closed its
+        // stdio can outlive the leader through the SIGTERM grace, until the escalation's SIGKILL.
+        if (!escalating || !processGroup || !child.pid || process.platform === 'win32') return finish({ success: false, error: 'cancelled' });
+        return waitForGroupExit(child.pid, abortGraceMs + GROUP_EXIT_SLACK_MS).then(() => finish({ success: false, error: 'cancelled' }));
+      }
       if (timedOut) return finish({ success: false, timedOut: true, error: `timed out after ${Math.round(timeoutMs / 1000)}s` });
       if (code === 0) return finish({ success: true });
       const detail = tail.text();

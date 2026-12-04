@@ -34,17 +34,16 @@ const running = new Set();
 export function createRuntimeInstallJob({ name, steps, onProgress = () => {}, errorCode = 'RUNTIME_INSTALL' }) {
   let active = null;
   let snapshot = { state: 'idle', detail: '', percent: null, error: null, context: null };
-  let hookFailed = false;
 
   const status = () => ({ ...snapshot, busy: Boolean(active) });
   // A failing hook (a sync throw or a rejected promise) is logged once per run, without its private details.
-  const hookFailure = () => {
-    if (hookFailed) return;
-    hookFailed = true;
-    console.error(`❌ ${name} setup status notification failed.`);
-  };
-  const publish = (patch) => {
+  const publish = (job, patch) => {
     snapshot = { ...snapshot, ...patch };
+    const hookFailure = () => {
+      if (job.hookFailed) return;
+      job.hookFailed = true;
+      console.error(`❌ ${name} setup status notification failed.`);
+    };
     try {
       Promise.resolve(onProgress(status())).catch(hookFailure);
     } catch {
@@ -52,23 +51,28 @@ export function createRuntimeInstallJob({ name, steps, onProgress = () => {}, er
     }
   };
 
+  /** Throws the shutdown refusal; installers call it before any other start check. */
+  function assertCanStart() {
+    if (isHostShuttingDown()) throw new ServerError('PortOS is shutting down.', { status: 503, code: errorCode });
+  }
+
   /** Returns false, and runs nothing, while an install is already running. */
   function start({ context = null, detail = '', steps: run = steps } = {}) {
-    if (isHostShuttingDown()) throw new ServerError('PortOS is shutting down.', { status: 503, code: errorCode });
+    assertCanStart();
     if (active) return false;
     const controller = new AbortController();
     const { signal } = controller;
-    const job = { controller, done: null, detached: false };
-    active = job;
-    running.add(job);
-    hookFailed = false;
-    publish({ state: 'running', detail, percent: null, error: null, context });
+    const job = { controller, done: null, detached: false, hookFailed: false };
     const report = (next, percent = null) => {
       if (isHostShuttingDown()) controller.abort();
-      if (active === job && !signal.aborted) publish({ detail: next, percent });
+      if (active === job && !signal.aborted) publish(job, { detail: next, percent });
     };
+    // Bound before the first status publish, so a hook that cancels receives the real completion.
     job.done = Promise.resolve()
-      .then(() => run({ signal, report, context }))
+      .then(() => {
+        signal.throwIfAborted();
+        return run({ signal, report, context });
+      })
       .then(() => signal.throwIfAborted())
       .then(() => ({ state: 'succeeded', error: null }),
         error => (signal.aborted ? { state: 'cancelled', error: null } : { state: 'failed', error }))
@@ -76,8 +80,11 @@ export function createRuntimeInstallJob({ name, steps, onProgress = () => {}, er
         running.delete(job);
         if (job.detached) return;
         active = null;
-        publish({ ...outcome, percent: null });
+        publish(job, { ...outcome, percent: null });
       });
+    active = job;
+    running.add(job);
+    publish(job, { state: 'running', detail, percent: null, error: null, context });
     return true;
   }
 
@@ -99,7 +106,7 @@ export function createRuntimeInstallJob({ name, steps, onProgress = () => {}, er
     snapshot = { state: 'idle', detail: '', percent: null, error: null, context: null };
   }
 
-  return { start, cancel, status, settled, resetForTests };
+  return { assertCanStart, start, cancel, status, settled, resetForTests };
 }
 
 /** Cancel every running runtime install; host shutdown awaits this. */
@@ -139,7 +146,10 @@ export const lstatOptional = path => lstat(path).catch((error) => {
 
 /** Create a private install directory; a symlink or file in its place throws `refuse()`. */
 export async function ensureInstallDirectory(path, refuse) {
-  await mkdir(path, { recursive: true, mode: 0o700 });
+  await mkdir(path, { recursive: true, mode: 0o700 }).catch((error) => {
+    // A file in the path makes mkdir fail before the check below can name the problem.
+    throw ['EEXIST', 'ENOTDIR'].includes(error.code) ? refuse() : error;
+  });
   if (!(await lstat(path)).isDirectory()) throw refuse();
 }
 

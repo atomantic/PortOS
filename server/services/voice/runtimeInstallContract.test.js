@@ -198,6 +198,15 @@ describe.each(INSTALLERS)('$name runtime install contract', (installer) => {
     expect(steps.perform).toHaveBeenCalledOnce();
   }, 20_000);
 
+  it('refuses a start during shutdown before any other check, even while an install runs', async () => {
+    const steps = childSteps();
+    await installer.start(steps.perform);
+    await steps.pid;
+    markHostShuttingDown();
+    await expect(Promise.resolve().then(() => installer.start(steps.perform))).rejects.toMatchObject({ status: 503 });
+    expect(steps.perform).toHaveBeenCalledOnce();
+  }, 20_000);
+
   it('a failed step settles failed with the installer’s operator message', async () => {
     await installer.start(async () => { throw new ServerError('The pinned step failed.', { status: 502 }); });
     await settle(installer, 'failed');

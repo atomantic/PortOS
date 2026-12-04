@@ -97,6 +97,7 @@ async function provision({ signal, report }) {
 }
 
 export function startQwen3Install({ perform = provision } = {}) {
+  job.assertCanStart();
   const reason = qwen3InstallUnsupportedReason();
   if (reason && !job.status().busy) throw failure(reason, 400);
   job.start({ steps: perform, detail: 'Preparing Qwen3-TTS installation…' });

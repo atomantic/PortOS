@@ -162,6 +162,7 @@ async function provision(install, { signal, report }) {
 }
 
 export function startRealtimeInstall(realtime, { perform = provision, host } = {}) {
+  job.assertCanStart();
   const install = describeInstall(realtime);
   if (!isAbsolute(install.home) || dirname(install.home) === install.home) throw failure('Choose an absolute Sophon install directory.', 400);
   const current = job.status();

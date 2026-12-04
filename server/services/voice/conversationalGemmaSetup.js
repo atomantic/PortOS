@@ -308,6 +308,7 @@ async function runSetupPipeline(signal, deps = {}) {
 }
 
 export async function startConversationalGemmaSetup(deps = {}) {
+  job.assertCanStart();
   if (!(deps.supported ?? isAppleSilicon())) {
     throw new ServerError('Automated llama.cpp GGUF setup is currently supported on Apple Silicon.', {
       status: 400,
