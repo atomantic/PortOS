@@ -12,11 +12,10 @@
  * prices tokens when it is built.
  */
 
-import { readdir, readFile, stat } from 'fs/promises';
+import { readFile, stat } from 'fs/promises';
 import { homedir } from 'os';
 import { join, resolve } from 'path';
 import { PATHS } from '../lib/fileUtils.js';
-import { familyForProvider } from '../lib/provider/providerFamilies.js';
 import { parseGrokTurns } from '../lib/provider/providerTranscriptUsage.js';
 import { grokUsageProviderIdFromList } from './grokMediaUsage.js';
 import {
@@ -26,64 +25,15 @@ import {
   summarizeGrokRepairAdditions,
   videoHistoryUsageEvents,
 } from './grokUsageRepair.js';
+import {
+  collectGallery, faultLabel, listNames, oneLine, providerIdFromFile, readJson,
+} from './usage/galleryUsageRepair.js';
 import { addDatedUsageBatch, backupUsageRepairLedger, loadUsage, readUsageRepairLedger } from './usage/usage.js';
 
 const yieldToEventLoop = () => new Promise((done) => setImmediate(done));
 
-// Node's filesystem errors put the absolute path in `message`. Log `code` for
-// those so a home directory never lands in the process log. A parse failure
-// has no code; its message does not include a path.
-const faultLabel = (err) => {
-  if (err?.code) return String(err.code);
-  return String(err?.message || err?.name || 'error').replace(/[\r\n]+/g, ' ');
-};
-
-const oneLine = (value) => String(value ?? '').replace(/[\r\n]+/g, ' ');
-
-/**
- * Read JSON, or `fallback` when the file is missing.
- *
- * A present-but-unreadable file is also `fallback` unless `strict`. Session
- * summaries, gallery sidecars, video history, the scan watermark, and provider
- * config are per-entry inputs: one bad file must not abort the repair.
- * `usage.json` stays strict so a corrupt ledger is not planned as an empty
- * repair-id list.
- */
-async function readJson(path, fallback, { label = 'file' } = {}) {
-  try {
-    return JSON.parse(await readFile(path, 'utf8'));
-  } catch (err) {
-    if (err.code === 'ENOENT') return fallback;
-    console.warn(`⚠️ Grok usage repair skipped unreadable ${label} (${faultLabel(err)})`);
-    return fallback;
-  }
-}
-
-/**
- * Entry names in `dir`, or [] when `dir` is missing.
- *
- * `directories` keeps only real directories. Grok writes a flat
- * `prompt_history.jsonl` beside the session-id directories inside each cwd
- * folder, and other files can sit next to the cwd folders themselves. Opening
- * `<file>/summary.json` throws ENOTDIR and aborts the repair — the layout
- * `listSubdirs` in usageReconciler.js already filters (#6218). This copy stays
- * local so the repair does not import the reconciler's claim ledger and
- * transcript readers. Any other directory error is skipped for the same
- * reason: one unreadable folder must not abort the repair.
- */
-async function listNames(dir, { directories = false } = {}) {
-  let entries;
-  try {
-    entries = await readdir(dir, { withFileTypes: true });
-  } catch (err) {
-    if (err.code !== 'ENOENT') {
-      console.warn(`⚠️ Grok usage repair skipped a directory (${faultLabel(err)})`);
-    }
-    return [];
-  }
-  const wanted = directories ? entries.filter((entry) => entry.isDirectory()) : entries;
-  return wanted.map((entry) => entry.name);
-}
+const LABEL = 'Grok';
+const SCOPE = 'Grok usage repair';
 
 async function fileMtime(path) {
   try {
@@ -98,11 +48,11 @@ async function collectSessions(home) {
   const turns = [];
   const fastTurns = [];
   const media = [];
-  for (const dirName of await listNames(root, { directories: true })) {
+  for (const dirName of await listNames(root, { directories: true, scope: SCOPE })) {
     let cwd = dirName;
     try { cwd = decodeURIComponent(dirName); } catch { /* keep the raw directory name */ }
     const cwdDir = join(root, dirName);
-    for (const sessionId of await listNames(cwdDir, { directories: true })) {
+    for (const sessionId of await listNames(cwdDir, { directories: true, scope: SCOPE })) {
       try {
         const sessionDir = join(cwdDir, sessionId);
         const updatesPath = join(sessionDir, 'updates.jsonl');
@@ -113,7 +63,7 @@ async function collectSessions(home) {
           for (const turn of parsed.fastTurns || []) fastTurns.push(turn);
         }
         const summary = await readJson(join(sessionDir, 'summary.json'), null, {
-          label: `summary.json for session ${oneLine(sessionId)}`,
+          label: `summary.json for session ${oneLine(sessionId)}`, scope: SCOPE,
         });
         const chatPath = join(sessionDir, 'chat_history.jsonl');
         const stamp = Date.parse(summary?.updated_at || summary?.created_at || '')
@@ -135,24 +85,10 @@ async function collectSessions(home) {
   return { turns, fastTurns, media };
 }
 
-async function collectGallery(dataDir) {
-  const dir = join(dataDir, 'images');
-  const media = [];
-  for (const name of await listNames(dir)) {
-    if (!name.endsWith('.metadata.json')) continue;
-    try {
-      const meta = await readJson(join(dir, name), null, { label: oneLine(name) });
-      const event = galleryImageUsageEvent(meta);
-      if (event) media.push(event);
-    } catch (err) {
-      console.warn(`⚠️ Grok usage repair skipped gallery file ${oneLine(name)} (${faultLabel(err)})`);
-    }
-  }
-  return media;
-}
+const collectGrokGallery = (dataDir) => collectGallery(dataDir, { toEvent: galleryImageUsageEvent, label: LABEL });
 
 async function collectVideos(dataDir) {
-  const history = await readJson(join(dataDir, 'video-history.json'), [], { label: 'video-history.json' });
+  const history = await readJson(join(dataDir, 'video-history.json'), [], { label: 'video-history.json', scope: SCOPE });
   const media = [];
   for (const entry of Array.isArray(history) ? history : []) {
     try {
@@ -164,14 +100,9 @@ async function collectVideos(dataDir) {
   return media;
 }
 
-async function providerIdFromFile(dataDir) {
-  const stored = await readJson(join(dataDir, 'providers.json'), null, { label: 'providers.json' });
-  const list = Array.isArray(stored)
-    ? stored
-    : (Array.isArray(stored?.providers) ? stored.providers : Object.values(stored?.providers || {}));
-  const grok = list.filter((provider) => provider && familyForProvider(provider) === 'grok');
-  return grokUsageProviderIdFromList(grok.length ? list : []);
-}
+const providerIdFromGrokFile = (dataDir) => providerIdFromFile(dataDir, {
+  family: 'grok', fromList: grokUsageProviderIdFromList, label: LABEL,
+});
 
 /**
  * Read sessions, the gallery, and video history without touching the ledger.
@@ -189,7 +120,7 @@ export async function planGrokUsageRepairFromDisk({
   // The watermark lives in the ledger; an install that has not scanned since the
   // move still has it only in the legacy file.
   const scan = ledger?.interactiveScan ?? await readJson(join(dataDir, 'usage-interactive-scan.json'), { watermarks: {} }, {
-    label: 'usage-interactive-scan.json',
+    label: 'usage-interactive-scan.json', scope: SCOPE,
   });
   const watermarkMs = typeof scan?.watermarks?.grok === 'number' ? scan.watermarks.grok : null;
   const storedIds = repairIds ?? ledger?.grokRepairIds;
@@ -199,12 +130,12 @@ export async function planGrokUsageRepairFromDisk({
     fastTurns: sessions.fastTurns,
     media: [
       ...sessions.media,
-      ...await collectGallery(dataDir),
+      ...await collectGrokGallery(dataDir),
       ...await collectVideos(dataDir),
     ],
     repairIds: Array.isArray(storedIds) ? storedIds : [],
     watermarkMs,
-    providerId: providerId || await providerIdFromFile(dataDir),
+    providerId: providerId || await providerIdFromGrokFile(dataDir),
   });
 }
 
@@ -224,7 +155,7 @@ export async function applyGrokUsageRepair({
   }
   const ledger = await loadUsage({ includeRepairEvidence: true });
   const resolvedProviderId = providerId
-    || (providers ? grokUsageProviderIdFromList(providers) : await providerIdFromFile(dataDir));
+    || (providers ? grokUsageProviderIdFromList(providers) : await providerIdFromGrokFile(dataDir));
   const plan = await planGrokUsageRepairFromDisk({
     home,
     dataDir,

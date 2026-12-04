@@ -21,6 +21,7 @@ import {
   GROK_IMAGINE_VIDEO_MODEL,
   GROK_LONG_CONTEXT_PROMPT_TOKENS,
 } from '../lib/modelPricing.js';
+import { dayFromIso, galleryImageUsageEvent as buildGalleryEvent } from './usage/galleryUsageRepair.js';
 
 // callName lowercases, so the unified CLI's GenerateImage matches as 'generateimage' (#21493).
 const IMAGINE_IMAGE_TOOLS = new Set(['image_gen', 'image_edit', 'generateimage']);
@@ -37,12 +38,6 @@ export function grokFastRepairId(sessionId, key) {
 
 function isPortosGrokScratch(cwd) {
   return String(cwd || '').includes('portos-grok-');
-}
-
-function dayFromIso(iso) {
-  const ms = Date.parse(iso || '');
-  if (!Number.isFinite(ms)) return null;
-  return new Date(ms).toISOString().slice(0, 10);
 }
 
 function dayFromMs(ms) {
@@ -164,19 +159,7 @@ export function imagineEventsFromGrokSession({
 }
 
 export function galleryImageUsageEvent(meta) {
-  if (!meta || meta.mode !== 'grok' || !meta.id) return null;
-  const day = dayFromIso(meta.createdAt);
-  if (!day) return null;
-  const refs = Array.isArray(meta.referenceImageFilenames) ? meta.referenceImageFilenames.length : 0;
-  return {
-    id: `gallery:${meta.id}`,
-    day,
-    model: GROK_IMAGINE_IMAGE_MODEL,
-    images: 1,
-    inputImages: (meta.initImageFilename ? 1 : 0) + refs,
-    videoSeconds: 0,
-    source: 'measured',
-  };
+  return buildGalleryEvent(meta, { family: 'grok', imageModel: GROK_IMAGINE_IMAGE_MODEL });
 }
 
 export function videoHistoryUsageEvents(entry) {
