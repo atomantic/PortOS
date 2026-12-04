@@ -585,7 +585,7 @@ async function* streamCompletion(provider, model, { persona, request }, signal) 
     }
     // An aborted turn records the session only, no tokens.
     if (signal?.aborted) return;
-    await recordAskUsage(provider, model, { prompt, output: answer, reported });
+    void recordAskUsage(provider, model, { prompt, output: answer, reported });
     return;
   }
 
@@ -693,7 +693,7 @@ async function* streamCompletion(provider, model, { persona, request }, signal) 
   });
   // CLI turns stay estimate-only: the transcript reconciler that recovers real
   // counts for Claude Code/Codex only covers hub runs, not Ask.
-  await recordAskUsage(provider, model, { prompt, output: out });
+  void recordAskUsage(provider, model, { prompt, output: out });
   yield out;
 }
 
