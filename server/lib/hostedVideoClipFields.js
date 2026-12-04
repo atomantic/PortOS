@@ -21,12 +21,16 @@ export const HOSTED_CLIP_FIELDS = Object.freeze({
 /** The providers whose model is picked from a catalog. */
 export const HOSTED_CLIP_BACKENDS = Object.freeze(Object.keys(HOSTED_CLIP_FIELDS).filter((backend) => HOSTED_CLIP_FIELDS[backend].modelId));
 
+// Own entries only, so a name like 'constructor' or 'toString' is never a provider or option.
+const rowOf = (backend) => (typeof backend === 'string' && Object.hasOwn(HOSTED_CLIP_FIELDS, backend) ? HOSTED_CLIP_FIELDS[backend] : null);
+const fieldOf = (row, option) => (row && Object.hasOwn(row, option) ? row[option] : null);
+
 /** The field `backend` names `option` with, or null. */
-export const hostedClipField = (backend, option) => HOSTED_CLIP_FIELDS[backend]?.[option] ?? null;
+export const hostedClipField = (backend, option) => fieldOf(rowOf(backend), option);
 
 /** The options a request body or stored settings name for `backend`; unset (null or absent) options are omitted. */
 export function hostedClipRequest(backend, body) {
-  const row = HOSTED_CLIP_FIELDS[backend];
+  const row = rowOf(backend);
   if (!row || !body) return {};
   return Object.fromEntries(HOSTED_CLIP_OPTIONS
     .filter((option) => row[option] && body[row[option]] != null)
@@ -38,13 +42,14 @@ export function hostedClipRequest(backend, body) {
  * is written, because a settings patch uses null to clear a stored option.
  */
 export function hostedClipBodyFields(backend, options = {}) {
-  const row = HOSTED_CLIP_FIELDS[backend];
+  const row = rowOf(backend);
   if (!row) throw new Error(`"${backend}" is not a hosted video provider`);
   const out = {};
   for (const [option, value] of Object.entries(options)) {
     if (value === undefined) continue;
-    if (!row[option]) throw new Error(`${backend} takes no "${option}" clip option`);
-    out[row[option]] = value;
+    const field = fieldOf(row, option);
+    if (!field) throw new Error(`${backend} takes no "${option}" clip option`);
+    out[field] = value;
   }
   return out;
 }

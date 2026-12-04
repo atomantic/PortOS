@@ -79,7 +79,7 @@ function sceneRenderTierTarget(backend, { scene = null, scenes = null, videoSett
     const options = take.performance ? null : orderedTiers(runwayVideoResolutions(getRunwayVideoModel(take.modelId)));
     return options ? { settingsField: field, requestField: field, modelId: take.modelId, options } : null;
   }
-  const catalog = TIERED_CATALOGS[backend];
+  const catalog = Object.hasOwn(TIERED_CATALOGS, backend) ? TIERED_CATALOGS[backend] : null;
   if (!catalog) return null;
   const modelId = hostedClipRequest(backend, settings).modelId || catalog.defaultModelId;
   const options = orderedTiers(catalog.getModel(modelId)?.resolutions);

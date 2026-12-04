@@ -136,6 +136,16 @@ describe('useVideoGenForm', () => {
     expect(payload).not.toHaveProperty('googleResolution');
   });
 
+  it('resumes a job that left its model and length unset on the provider defaults, not the previous picks', () => {
+    const { result, rerender } = render();
+    rerender({ models: MODELS, modelContext: MODEL_CONTEXT, availableLoras: [], runwayEnabled: true });
+    act(() => result.current.applyResumedParams({ mode: 'runway', videoMode: 'image', modelId: 'gen4_turbo', duration: 10, resolution: '720p', prompt: 'a fox' }));
+    act(() => result.current.applyResumedParams({ mode: 'runway', videoMode: 'image', prompt: 'a fox' }));
+    expect(result.current.runwayClip).toEqual({ modelId: '', duration: '', resolution: '' });
+    const payload = result.current.buildGeneratePayload();
+    for (const field of ['runwayModelId', 'runwayDuration', 'runwayResolution']) expect(payload).not.toHaveProperty(field);
+  });
+
   it('turns fal provider audio off with a model switch', () => {
     const { result, rerender } = render();
     rerender({ models: MODELS, modelContext: MODEL_CONTEXT, availableLoras: [], falEnabled: true });

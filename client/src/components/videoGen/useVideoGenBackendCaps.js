@@ -55,11 +55,13 @@ function useHostedClips() {
     return { ...prev, [backend]: { ...(newModel ? newModelClip(backend, current) : current), ...patch } };
   }), []);
   const setters = useMemo(() => Object.fromEntries(HOSTED_CLIP_BACKENDS.map((backend) => [backend, (patch) => patchClip(backend, patch)])), [patchClip]);
-  // A resumed job's options, as the form holds them.
+  // A resumed job's options, as the form holds them; an option the job left
+  // unset is the provider's default, not whatever was picked before.
   const restoreClip = (backend, p, modelId) => patchClip(backend, {
+    ...unsetClip(backend),
     ...(modelId ? { modelId } : {}),
     ...(p.duration ? { duration: String(p.duration) } : {}),
-    resolution: p.resolution || '',
+    ...(p.resolution ? { resolution: p.resolution } : {}),
     ...(hostedClipField(backend, 'generateAudio') ? { generateAudio: p.generateAudio === true } : {}),
   }, { restore: true });
   return { clips, setters, restoreClip };

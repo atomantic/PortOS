@@ -19,6 +19,9 @@ describe('HOSTED_CLIP_FIELDS', () => {
     expect(hostedClipField('grok', 'duration')).toBe('grokDuration');
     expect(hostedClipField('grok', 'modelId')).toBeNull();
     expect(hostedClipField('local', 'duration')).toBeNull();
+    expect(hostedClipField('fal', 'toString')).toBeNull();
+    expect(hostedClipField('constructor', 'modelId')).toBeNull();
+    expect(hostedClipRequest('constructor', { modelId: 'x' })).toEqual({});
   });
 });
 
@@ -44,6 +47,8 @@ describe('hostedClipRequest and hostedClipBodyFields', () => {
     expect(() => hostedClipBodyFields('fal', { seed: 1 })).toThrow(/fal takes no "seed"/);
     expect(() => hostedClipBodyFields('runway', { generateAudio: true })).toThrow(/runway takes no "generateAudio"/);
     expect(() => hostedClipBodyFields('local', {})).toThrow(/not a hosted video provider/);
+    expect(() => hostedClipBodyFields('__proto__', {})).toThrow(/not a hosted video provider/);
+    expect(() => hostedClipBodyFields('fal', { toString: 'x' })).toThrow(/fal takes no "toString"/);
     expect(hostedClipBodyFields('fal', { seed: undefined })).toEqual({});
   });
 
