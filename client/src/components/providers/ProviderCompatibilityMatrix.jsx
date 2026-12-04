@@ -22,7 +22,7 @@ import { pluralize } from '../../lib/textUtils';
  *   - **incompatible** — the harness cannot reach that service at all.
  */
 
-/** The pure verdict per cell, exported so the page test can pin it without rendering. */
+/** The pure verdict per cell. */
 function matrixCellState(harness, service, compatibility) {
   if (!(compatibility?.[harness.id] || []).includes(service.slug)) return { state: 'incompatible', reason: null };
   if (harness.enabled === false) return { state: 'blocked', reason: `${harness.label} is switched off` };
