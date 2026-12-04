@@ -84,7 +84,10 @@ const stripLegacyTrigger = (body) => {
 };
 
 const reconcileRelevant = (c) => [c?.enabled, c?.stt, c?.tts?.engine, c?.tts?.piper, c?.realtime?.enabled];
-const reconcileRelevantChanged = (a, b) => !isDeepStrictEqual(reconcileRelevant(a), reconcileRelevant(b));
+// An unknown predecessor counts as changed. A reconcile that failed leaves the
+// runtime out of step with the saved config, so the next save retries it.
+let reconcileFailed = false;
+const reconcileRelevantChanged = (a, b) => reconcileFailed || !a || !isDeepStrictEqual(reconcileRelevant(a), reconcileRelevant(b));
 
 // GET /api/voice/config — current merged voice settings
 router.get('/config', asyncHandler(async (_req, res) => {
@@ -102,8 +105,8 @@ router.put('/config', asyncHandler(async (req, res) => {
   }
   const { reconcile: reconcileMode } = validateRequest(voiceConfigQuerySchema, req.query);
   const setup = reconcileMode === 'setup';
-  const before = await getVoiceConfig();
-  let next = await updateVoiceConfig(parsed.data);
+  let before;
+  let next = await updateVoiceConfig(parsed.data, { onPrevious: (current) => { before = current; } });
   invalidateHealthCache();
   // Reconcile starts/stops whisper-server under PM2 and can run the setup
   // script, so it is host work (#13055); hostControlRouteGate (#16018) admits
@@ -114,6 +117,7 @@ router.put('/config', asyncHandler(async (req, res) => {
   const reconciliation = setup || reconcileRelevantChanged(before, next)
     ? await reconcile(next, setup ? undefined : { allowSetup: false, provisionMissing: false }).catch((err) => ({ error: err.message }))
     : { skipped: 'unchanged' };
+  if (!reconciliation.skipped || reconciliation.skipped !== 'unchanged') reconcileFailed = Boolean(reconciliation.error);
   if (next.enabled && next.tts?.retiredEngine && !reconciliation?.skipped && !reconciliation?.error && !reconciliation?.setupRequired) {
     next = await updateVoiceConfig({ tts: { retiredEngine: null } });
   }
