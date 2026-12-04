@@ -658,6 +658,15 @@ async function runJobLifecycle(job, markDispatched, permit, finalizeLane, enqueu
       }
       if (workerState.resettingForTests) return null;
     } catch (err) {
+      // Another workload took the accelerator between the scheduler's hold
+      // check and this kickoff. The provider refused before starting anything,
+      // so the lane requeues the job rather than failing it (and keeps its
+      // staged uploads). A cancel or a watchdog that already decided the
+      // outcome still settles it below.
+      if (err?.code === 'HEAVY_LOCAL_JOB_BUSY' && jobLane(job) === 'gpu' && !isRemoteMediaJob(job)
+        && !job.cancelRequested && canRequestCancellation(job)) {
+        return { heavyClaimRefused: true };
+      }
       // Policy/auth refusal still stands, but it cannot prove a previously
       // admitted peer render finished before this recovery attempt.
       if (isRemoteReconcile(job)) maintenance.markCurrentUnsettled();

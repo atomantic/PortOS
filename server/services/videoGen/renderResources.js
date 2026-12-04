@@ -66,11 +66,13 @@ export async function acquireRenderClaim({
 }, { retainOwnership, persistTermination }) {
   // No child and no claim exist yet, so this startup owner releases what the
   // caller handed over. A refusal (busy holder) and a claim I/O rejection both
-  // end here, and neither touches another owner's claim.
-  const releaseUnclaimedStartup = async () => {
+  // end here, and neither touches another owner's claim. A busy refusal keeps
+  // the staged uploads: the media queue requeues that job, and releases them
+  // itself if the job really fails.
+  const releaseUnclaimedStartup = async ({ includeUploads = true } = {}) => {
     videoJobState.jobs.delete(jobId);
     const results = await Promise.allSettled([
-      cleanupTempFiles({ includeUploads: true }),
+      cleanupTempFiles({ includeUploads }),
       rmGuarded(stepwiseDir, { recursive: true, force: true }),
     ]);
     if (results.some(result => result.status === 'rejected')) retainOwnership();
@@ -87,7 +89,7 @@ export async function acquireRenderClaim({
     throw err;
   }
   if (!heavyClaim.ok) {
-    await releaseUnclaimedStartup();
+    await releaseUnclaimedStartup({ includeUploads: false });
     await persistTermination(null, null, 'refused');
     throw new ServerError(heavyClaim.message, { status: 409, code: 'HEAVY_LOCAL_JOB_BUSY', context: { holder: heavyClaim.holder } });
   }

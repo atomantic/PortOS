@@ -6,7 +6,7 @@ import { spawn, execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createInterface } from 'node:readline';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { __cleanupHeldClaims, findSurvivingTrainer, __publishClaim, claimHeavyLocalJob, HEAVY_LOCAL_JOB_STALE_MS } from './heavyJobClaim.js';
+import { __cleanupHeldClaims, findSurvivingTrainer, __publishClaim, claimHeavyLocalJob, HEAVY_LOCAL_JOB_STALE_MS, heavyJobClaimEvents, readHeavyLocalJobHolder } from './heavyJobClaim.js';
 import { maintenance } from './maintenanceAdmission.js';
 
 const withClaimPath = async (run) => {
@@ -466,6 +466,36 @@ describe('claimHeavyLocalJob', () => {
       });
       expect(result.stale).toBe(true);
       expect(result.message).toContain('older than the safety ceiling');
+    });
+  });
+});
+
+describe('readHeavyLocalJobHolder', () => {
+  it('reports a live holder without acquiring, frees a dead PID, and announces a local release', async () => {
+    await withClaimPath(async claimPath => {
+      expect(readHeavyLocalJobHolder({ claimPath })).toBeNull();
+      const record = { kind: 'image-to-3D generation', id: 'example-model', pid: 4242, startedAt: 1_000, token: 'example-token' };
+      await writeFile(claimPath, JSON.stringify(record));
+      expect(readHeavyLocalJobHolder({ claimPath, pidIsAlive: () => true, now: () => 2_000 }))
+        .toEqual({ kind: record.kind, id: record.id, pid: 4242, startedAt: 1_000, stale: false });
+      expect(readHeavyLocalJobHolder({ claimPath, pidIsAlive: () => true, now: () => 1_001 + HEAVY_LOCAL_JOB_STALE_MS }).stale).toBe(true);
+      expect(readHeavyLocalJobHolder({ claimPath, pidIsAlive: () => false })).toBeNull();
+      // Reading never reaps or takes the claim.
+      expect(JSON.parse(await readFile(claimPath, 'utf8'))).toEqual(record);
+      await unlink(claimPath);
+
+      const released = vi.fn();
+      heavyJobClaimEvents.on('released', released);
+      try {
+        const claim = await claimHeavyLocalJob({ kind: 'image', id: 'local-render', claimPath, survivorCheck: async () => null });
+        expect(readHeavyLocalJobHolder({ claimPath })).toMatchObject({ kind: 'image', id: 'local-render', pid: process.pid });
+        expect(released).not.toHaveBeenCalled();
+        await claim.release();
+        expect(released).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'image', id: 'local-render' }));
+        expect(readHeavyLocalJobHolder({ claimPath })).toBeNull();
+      } finally {
+        heavyJobClaimEvents.off('released', released);
+      }
     });
   });
 });

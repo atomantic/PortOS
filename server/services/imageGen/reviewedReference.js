@@ -94,12 +94,15 @@ export async function readOwnedSnapshot(identity) {
   return { record, path, bytes };
 }
 
+// invoked → reserved is a rollback for a dispatch the provider refused before
+// starting anything (a busy accelerator), so the requeued job can claim it again.
 export async function markSnapshotState(identity, state) {
   const { record } = await readOwnedSnapshot(identity);
   if (state === 'settled' && record.state === 'settled') return;
   if ((state === 'invoked' && record.state !== 'reserved')
+    || (state === 'reserved' && record.state !== 'invoked')
     || (state === 'settled' && !['reserved', 'invoked'].includes(record.state))
-    || !['invoked', 'settled'].includes(state)) throw invalid();
+    || !['invoked', 'reserved', 'settled'].includes(state)) throw invalid();
   await atomicWrite(manifestPath(identity.snapshotId), { ...record, state });
 }
 
