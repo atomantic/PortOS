@@ -12,7 +12,7 @@
  * @param {Array}    opts.history      History handed to the model for this turn.
  * @param {Function} opts.pushHistory  (role, content) — records one side of the turn.
  * @param {Function} opts.mapEmit      (event, data, signal) — receives pipeline events not yet aborted.
- * @param {object}   opts.runTurnArgs  Extra arguments forwarded to `runTurn`.
+ * @param {object}   opts.runTurnArgs  Extra arguments forwarded to `runTurn`, or a thunk building them (evaluated inside the error boundary).
  * @param {Function}[opts.onError]     (err, signal) — omitted: errors propagate.
  * @param {Function}[opts.shouldRecord] (result) => boolean — skip history for this turn.
  * @param {Function}[opts.onComplete]  (result) — runs for a turn that finished un-aborted and un-superseded.
@@ -20,7 +20,7 @@
  * @returns {Promise<object|null>} runTurn's result, or null when the turn was aborted or superseded.
  */
 export const runSocketTurn = async ({
-  owner, signal: externalSignal, history, pushHistory, mapEmit, runTurnArgs = {}, onError, shouldRecord, onComplete, userText,
+  owner, signal: externalSignal, history, pushHistory, mapEmit, runTurnArgs, onError, shouldRecord, onComplete, userText,
 }) => {
   let signal = externalSignal;
   if (owner) {
@@ -34,7 +34,7 @@ export const runSocketTurn = async ({
   try {
     const { runTurn } = await import('../../services/voice/pipeline.js');
     const result = await runTurn({
-      ...runTurnArgs,
+      ...(typeof runTurnArgs === 'function' ? runTurnArgs() : runTurnArgs),
       history,
       signal,
       emit: (event, data) => {

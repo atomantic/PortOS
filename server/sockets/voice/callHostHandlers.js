@@ -87,6 +87,9 @@ export const createCallHostHandlers = (socket, { state, startHostWhenEnabled, ca
     socket.emit('voice:call:state', snapshot);
     // A new call (different start) or a finished one starts from empty memory.
     if (snapshot?.active === false || (snapshot?.startedAt ?? null) !== call.historyStartedAt) {
+      // A turn still in flight belongs to the previous call: abort it so it
+      // cannot land in the next call's history or transcript.
+      call.ctrl?.abort();
       call.history = [];
       call.historyStartedAt = snapshot?.active === false ? null : (snapshot?.startedAt ?? null);
     }
@@ -123,7 +126,7 @@ export const createCallHostHandlers = (socket, { state, startHostWhenEnabled, ca
           if (event === 'voice:transcript' && data?.text) callerText = data.text;
           socket.emit(event, data);
         },
-        runTurnArgs: {
+        runTurnArgs: () => ({
           audio: pcmToWavBuffer(pcmToFloat(utterance.pcm), { sampleRate: CALL_AUDIO_SAMPLE_RATE }),
           mimeType: 'audio/wav',
           state,
@@ -131,7 +134,7 @@ export const createCallHostHandlers = (socket, { state, startHostWhenEnabled, ca
           // the phone continues that conversation instead of answering cold.
           systemContext: getCallContext(),
           hasHostControl: () => socketHasCurrentHostControl(socket),
-        },
+        }),
         // The transcript gets the whole reply, not the last spoken sentence.
         onComplete: ({ reply }) => {
           if (callerText) recordTurn('caller', callerText);

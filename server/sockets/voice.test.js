@@ -1184,6 +1184,40 @@ describe('call turn memory and transcript', () => {
   });
 });
 
+describe('call turn that outlives its call', () => {
+  it('drops a turn that resolves after the call ended', async () => {
+    const socket = makeFakeSocket();
+    registerVoiceHandlers(socket);
+    await socket.fire('voice:call:attach');
+    __setCallSessionDeps({
+      probe: vi.fn(async () => ({ state: 'connected' })),
+      call: vi.fn(async () => ({ state: 'dialing' })),
+      hangup: vi.fn(async () => ({ state: 'ended' })),
+      appendJournal: vi.fn(async () => ({})),
+      enqueueMindMessage: vi.fn(async () => ({})),
+    });
+    await startCall();
+    await pollCall();
+    let release;
+    let signal;
+    runTurn.mockImplementationOnce(({ signal: s }) => {
+      signal = s;
+      return new Promise((resolve) => { release = resolve; });
+    });
+    const loud = () => Int16Array.from({ length: 320 }, (_, i) => Math.round(Math.sin(i / 8) * 20000));
+    for (let i = 0; i < 14; i += 1) socket.fire('voice:call:audio', { pcm: loud() });
+    for (let i = 0; i < 36; i += 1) socket.fire('voice:call:audio', { pcm: new Int16Array(320) });
+    await new Promise((resolve) => setImmediate(resolve));
+    await socket.fire('voice:call:hangup');
+    expect(signal.aborted).toBe(true);
+    release({ transcript: 'old', reply: 'old reply' });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(getCallState().turns).toBe(0);
+    runTurn.mockReset();
+    runTurn.mockImplementation(async () => ({}));
+  });
+});
+
 describe('voice:call:audio frame alignment', () => {
   // ~20 ms of 16 kHz mono, matching the call-host page's frame size.
   const FRAME_SAMPLES = 320;
