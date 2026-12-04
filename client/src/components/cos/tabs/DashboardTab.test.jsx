@@ -160,6 +160,16 @@ describe('Chief of Staff dashboard', () => {
     expect(cos.handleStop).toHaveBeenCalled();
   });
 
+  it('withholds the stats and daemon controls until the status is read, offering a retry when it failed', async () => {
+    const cos = makeCos({ status: null, statusReadFailed: true });
+    await renderDashboard(cos);
+    const statusRow = within(screen.getByRole('region', { name: 'Chief of Staff status' }));
+    expect(statusRow.queryByRole('button', { name: /Start Chief of Staff/ })).not.toBeInTheDocument();
+    expect(statusRow.queryByText('Done')).not.toBeInTheDocument();
+    fireEvent.click(statusRow.getByRole('button', { name: /Retry/ }));
+    expect(cos.fetchData).toHaveBeenCalled();
+  });
+
   it('lists a few records per decision and shows the rest in place on request', async () => {
     const apps = Array.from({ length: 7 }, (_, i) => ({ appId: `app-${i}`, appName: `Repo ${i}`, branches: ['b'], leftoverCount: 1, states: { MERGED: 1 } }));
     await renderDashboard(makeCos({
