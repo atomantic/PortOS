@@ -1,10 +1,13 @@
+import { rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 
-const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'automation-optimizer-route-' });
+const { makeProxy, cleanup, tempRoot } = mockPathsDataRoot({ prefix: 'automation-optimizer-route-' });
 vi.mock('../lib/fileUtils.js', async original => makeProxy(await original()));
+const optimizerStoreFixture = join(tempRoot, 'cos', 'automation-optimizer.json');
 
 // In-memory managed apps: one PortOS app and two others, with per-app overrides.
 const fixture = vi.hoisted(() => ({ apps: [], overrides: {} }));
@@ -79,21 +82,38 @@ describe('automation optimizer routes', () => {
     };
     app = makeApp();
     // Reset settings between tests (the store file persists in the temp root).
-    await request(app).put('/api/cos/automation-optimizer/settings').send({ portosMaintainer: null, excludedAppIds: [], runWindow: null, weekdaysOnly: false, applyMode: 'auto' });
+    await request(app).put('/api/cos/automation-optimizer/settings').send({ portosMaintainer: false, excludedAppIds: [], runWindow: null, weekdaysOnly: false, applyMode: 'auto' });
   });
   afterAll(cleanup);
 
-  it('scopes PortOS by the maintainer role and infers it from PortOS automations until chosen', async () => {
-    let state = (await request(app).get('/api/cos/automation-optimizer')).body;
-    expect(state.maintainer).toEqual({ explicit: null, inferred: false, effective: false });
-    expect(state.apps.find(entry => entry.id === 'portos-default')).toMatchObject({ included: false, reason: 'not-maintainer' });
+  it.each(['fresh install', 'legacy automatic setting'])('requires manual opt-in on a %s', async (setup) => {
+    if (setup === 'fresh install') await rm(optimizerStoreFixture);
+    else await writeFile(optimizerStoreFixture, JSON.stringify({ settings: { portosMaintainer: null }, runs: [] }));
 
-    fixture.overrides['portos-default'] = { 'issue-watcher': { enabled: true } };
-    state = (await request(app).get('/api/cos/automation-optimizer')).body;
+    fixture.overrides['portos-default'] = { 'issue-watcher': { enabled: true, interval: '0 3 * * *' } };
+    let state = (await request(app).get('/api/cos/automation-optimizer')).body;
+    expect(state.defaults.portosMaintainer).toBe(false);
+    expect(state.settings.portosMaintainer).toBe(false);
+    expect(state.maintainer.effective).toBe(false);
+    expect(state.apps.find(entry => entry.id === 'portos-default')).toMatchObject({ included: false, reason: 'not-maintainer' });
+    expect(state.apps.find(entry => entry.id === 'app-busy').included).toBe(true);
+
+    const { run } = (await request(app).post('/api/cos/automation-optimizer/plan').send(plan([
+      { appId: 'portos-default', taskType: 'issue-watcher', enabled: false, reason: 'Try to disable the watcher' },
+    ]))).body;
+    expect(run.changes[0]).toMatchObject({ status: 'rejected', rejection: expect.stringMatching(/PortOS maintainer/) });
+    expect(fixture.overrides['portos-default']['issue-watcher']).toEqual({ enabled: true, interval: '0 3 * * *' });
+
+    // Explicit true survives a read and unrelated settings changes, even without automations.
+    fixture.overrides['portos-default'] = {};
+    await request(app).put('/api/cos/automation-optimizer/settings').send({ portosMaintainer: true });
+    state = (await request(app).put('/api/cos/automation-optimizer/settings').send({ weekdaysOnly: true })).body;
+    expect(state.settings.portosMaintainer).toBe(true);
     expect(state.maintainer.effective).toBe(true);
+    expect(state.apps.find(entry => entry.id === 'portos-default').included).toBe(true);
 
     state = (await request(app).put('/api/cos/automation-optimizer/settings').send({ portosMaintainer: false })).body;
-    expect(state.maintainer).toEqual({ explicit: false, inferred: true, effective: false });
+    expect(state.maintainer.effective).toBe(false);
     expect(state.apps.find(entry => entry.id === 'portos-default').included).toBe(false);
   });
 

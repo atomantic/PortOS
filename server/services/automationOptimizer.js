@@ -18,7 +18,6 @@ import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { auditDomainFor } from '../lib/auditDomains.js';
 import {
   DEFAULT_OPTIMIZER_SETTINGS,
-  inferPortosMaintainer,
   normalizeOptimizerSettings,
   resolveAppScope,
   validatePlanChange,
@@ -68,11 +67,6 @@ async function readOverridesByApp(apps) {
   return new Map(entries);
 }
 
-function maintainerState(settings, portosOverrides) {
-  const inferred = inferPortosMaintainer(portosOverrides);
-  return { explicit: settings.portosMaintainer, inferred, effective: settings.portosMaintainer ?? inferred };
-}
-
 /** The cadence a task's GLOBAL row gives an app that does not override it. */
 function globalCadence(interval = {}) {
   if (interval.type === 'cron' && interval.cronExpression) return interval.cronExpression;
@@ -82,7 +76,7 @@ function globalCadence(interval = {}) {
 async function readScope() {
   const [store, apps] = await Promise.all([loadStore(), getActiveApps()]);
   const overridesByApp = await readOverridesByApp(apps);
-  const maintainer = maintainerState(store.settings, overridesByApp.get(PORTOS_APP_ID) || {});
+  const maintainer = { effective: store.settings.portosMaintainer };
   const scope = resolveAppScope(apps, store.settings, { portosAppId: PORTOS_APP_ID, maintainer: maintainer.effective });
   return { store, apps, overridesByApp, maintainer, scope };
 }

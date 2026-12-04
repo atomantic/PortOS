@@ -24,24 +24,15 @@ const SCOPE_NOTES = {
 
 /** The maintainer switch, shared by CoS Config and the PortOS app page. */
 export function PortosMaintainerControl({ maintainer, onChange, compact = false }) {
-  const inferredNote = maintainer.explicit === null
-    ? `Not chosen yet, so it follows whether PortOS has automations on (${maintainer.inferred ? 'it does' : 'it does not'}).`
-    : null;
   return (
     <div className={`flex flex-col gap-2 rounded-lg border border-port-border bg-port-card p-3.5 ${compact ? '' : 'sm:flex-row sm:items-center sm:justify-between'}`}>
       <div className="min-w-0">
         <p className="text-sm font-medium text-port-text">PortOS maintainer</p>
         <p className="mt-1 text-xs leading-relaxed text-port-text-muted">
-          This install develops PortOS itself. When on, the automation optimizer also tunes PortOS&apos;s own maintenance automations (issue watcher, PR reviewer, claim lanes).
-          {inferredNote && <span className="block">{inferredNote}</span>}
+          Off by default. Turn this on to let the optimizer tune this instance&apos;s PortOS maintenance automations (issue watcher, PR reviewer, claim lanes).
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
-        {maintainer.explicit !== null && (
-          <button type="button" onClick={() => onChange(null)} className="rounded border border-port-border px-2 py-1 text-xs text-gray-400 hover:text-white pointer-coarse:min-h-11">
-            Use automatic
-          </button>
-        )}
         <OptimizerSwitch checked={maintainer.effective} onChange={onChange} label="PortOS maintainer" />
       </div>
     </div>
@@ -116,7 +107,7 @@ export default function AutomationOptimizerSettings() {
     <div className="space-y-3">
       <PortosMaintainerControl
         maintainer={maintainer}
-        onChange={value => saveSettings({ portosMaintainer: value }, value === null ? 'Maintainer role follows PortOS automations' : `PortOS maintainer ${value ? 'on' : 'off'}`)}
+        onChange={value => saveSettings({ portosMaintainer: value }, `PortOS maintainer ${value ? 'on' : 'off'}`)}
       />
       <div className="grid gap-3 sm:grid-cols-2">
         <ConfigRow
