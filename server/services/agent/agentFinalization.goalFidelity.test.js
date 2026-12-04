@@ -131,7 +131,7 @@ import { resolveForgeForRepo } from '../forgeAuth.js';
 import { getAgentRecord, getAgents } from '../cos/cosAgentLifecycle.js';
 import { detectPrimaryCheckoutDrift, PRIMARY_CHECKOUT_MUTATED_REASON } from '../../lib/primaryCheckoutGuard.js';
 import { finalizeAgent } from './agentFinalization.js';
-import { cosEvents, emitLog } from '../cos/cosEvents.js';
+import { emitLog } from '../cos/cosEvents.js';
 import { completeAgentRun } from './agentRunTracking.js';
 import { resolveFailedTaskUpdate } from './agentErrorAnalysis.js';
 import { declaresNoCommitCriterion, getTaskOutputHook, isProgrammaticIoTaskType, resolveTaskHookType } from '../taskTypeHooks.js';

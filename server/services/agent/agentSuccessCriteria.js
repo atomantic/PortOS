@@ -288,7 +288,7 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
   const {
     reportedTaskOutcome, forgeVerifiable, mergedReviewFollowUp, claimDisposition,
     deliveryHeld, executionInterruption, prEvidence, verdictEvidence, retirementCompletion,
-    fidelity, judgedVerdict,
+    judgedVerdict,
   } = forgeOutcome;
   const branchProvenEmpty = prEvidence.branchProvenEmpty;
 
