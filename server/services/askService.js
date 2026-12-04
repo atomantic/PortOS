@@ -606,6 +606,7 @@ async function* streamCompletion(provider, model, { persona, request }, signal) 
   const { command: spawnCommand, args: spawnArgs } = prepareCliSpawn(bootstrapped.command, bootstrapped.args, childEnv);
   const out = await new Promise((resolve, reject) => {
     let buf = '';
+    let errBuf = '';
     const child = spawn(spawnCommand, spawnArgs, {
       env: childEnv,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -636,7 +637,7 @@ async function* streamCompletion(provider, model, { persona, request }, signal) 
     };
 
     child.stdout.on('data', (d) => { buf += d.toString(); });
-    child.stderr.on('data', (d) => { buf += d.toString(); });
+    child.stderr.on('data', (d) => { errBuf += d.toString(); });
 
     timer = setTimeout(() => {
       killProcessTree(child, 'SIGKILL', { processGroup });
@@ -654,7 +655,7 @@ async function* streamCompletion(provider, model, { persona, request }, signal) 
 
     child.on('close', (code) => {
       if (code === 0) settle(resolve, buf);
-      else settle(reject, new Error(`CLI exited ${code}: ${buf.slice(0, 500)}`));
+      else settle(reject, new Error(`CLI exited ${code}: ${(errBuf || buf).slice(0, 500)}`));
     });
     child.on('error', (err) => { settle(reject, err); });
 

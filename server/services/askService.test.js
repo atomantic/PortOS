@@ -425,6 +425,42 @@ describe('runAsk', () => {
     expect(spawn.mock.calls[0][2].detached).toBe(EXPECT_GROUP);
   });
 
+  describe('CLI stderr', () => {
+    const cliChild = (code) => {
+      providers.getActiveProvider.mockResolvedValue({
+        id: 'claude-code', type: 'cli', enabled: true, command: 'claude', args: [], defaultModel: 'sonnet',
+      });
+      spawn.mockImplementation(() => {
+        const child = Object.assign(new EventEmitter(), {
+          stdout: new EventEmitter(), stderr: new EventEmitter(),
+          stdin: Object.assign(new EventEmitter(), { end: vi.fn() }), kill: vi.fn(),
+        });
+        setImmediate(() => {
+          child.stdout.emit('data', Buffer.from('answer'));
+          child.stderr.emit('data', Buffer.from('warning: update available'));
+          child.emit('close', code);
+        });
+        return child;
+      });
+    };
+
+    it('keeps stderr out of the answer when the CLI exits 0', async () => {
+      cliChild(0);
+      let text = '';
+      for await (const evt of askService.runAsk({ question: 'hi' })) {
+        if (evt.type === 'delta') text += evt.text;
+      }
+      expect(text).toBe('answer');
+    });
+
+    it('names the stderr text when the CLI exits non-zero', async () => {
+      cliChild(1);
+      const events = [];
+      for await (const evt of askService.runAsk({ question: 'hi' })) events.push(evt);
+      expect(JSON.stringify(events)).toContain('CLI exited 1: warning: update available');
+    });
+  });
+
   // #7496. Ask's abort IS the user pressing stop, and it carries private
   // records — a harness left running past it keeps reading them. A per-pid
   // SIGKILL reaches only the bootstrap wrapper.
