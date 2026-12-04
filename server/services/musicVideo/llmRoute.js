@@ -110,8 +110,7 @@ export async function resolveMusicVideoLlm({ providerId, model, effort, automati
     // it was a choice, and running around it would ignore that choice.
     const resolved = await resolveProviderAndModel({ providerId: pin.providerId, model: pin.model || undefined })
       .catch((err) => { if (err?.code === 'PROVIDER_NOT_FOUND') return null; throw err; });
-    // The id check also steps past an unknown MoA preset id, which resolves to the active provider.
-    if (resolved?.provider?.id === pin.providerId) {
+    if (resolved?.provider) {
       const { provider, selectedModel } = resolved;
       return { provider, selectedModel, route: describe({ provider, selectedModel, effort: pin.effort, source: pin.source, requestedProviderId }) };
     }

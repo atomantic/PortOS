@@ -31,6 +31,8 @@ vi.mock('./runner.js', () => ({
 // (file-write directive + screen-scrape fallback), so the central handler
 // just forwards result.text. Tests drive the cleaned text directly via the
 // mock's onComplete payload.
+// No MoA preset store: every preset id is unknown.
+vi.mock('./moaPresets.js', () => ({ resolveMoaProvider: vi.fn(async () => null) }));
 vi.mock('./tuiPromptRunner.js', () => ({
   executeTuiRun: vi.fn(),
 }));
@@ -2602,6 +2604,13 @@ describe('resolveProviderAndModel', () => {
     expect(err.message).toContain('"Example API"');
     expect(err.message).toContain('Models → Providers (/ai/presets)');
     expect(providers.getActiveProvider).not.toHaveBeenCalled();
+  });
+
+  it('refuses an unknown MoA preset id with PROVIDER_NOT_FOUND, never the active provider', async () => {
+    providers.getActiveProvider.mockResolvedValue({ id: 'active-1', type: 'api', defaultModel: 'm-default' });
+    await expect(resolveProviderAndModel({ providerId: 'moa:example-missing-preset' })).rejects.toMatchObject({ code: 'PROVIDER_NOT_FOUND' });
+    expect(providers.getActiveProvider).not.toHaveBeenCalled();
+    expect(providers.getProviderById).not.toHaveBeenCalled();
   });
 
   it('refuses a disabled active provider when no id is chosen', async () => {

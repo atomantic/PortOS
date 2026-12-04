@@ -45,17 +45,16 @@ export { coerceResponseToSchema, normalizeResponseSchema } from './promptRunner/
  */
 export async function resolveProviderAndModel({ providerId, model } = {}) {
   // An MoA preset id resolves to its virtual record (lib/moaConfig.js), which
-  // runPromptThroughProvider dispatches to the MoA runner. Unlike an unknown
-  // preset id, an INVALID stored preset throws: falling through to the active
-  // provider would silently run a selection on a different model.
+  // runPromptThroughProvider dispatches to the MoA runner. An INVALID stored
+  // preset throws; an unknown one is a missing choice like any other id.
   if (isMoaProviderId(providerId)) {
     const { resolveMoaProvider } = await import('./moaPresets.js');
     const moa = await resolveMoaProvider(providerId);
     if (moa) return { provider: moa, selectedModel: moa.defaultModel };
   }
-  const chosen = providerId && !isMoaProviderId(providerId);
-  const provider = chosen ? await getProviderById(providerId) : await getActiveProvider();
-  if (chosen && !provider) {
+  const provider = !providerId ? await getActiveProvider()
+    : isMoaProviderId(providerId) ? null : await getProviderById(providerId);
+  if (providerId && !provider) {
     throw new ServerError(
       `AI provider "${providerId}" no longer exists. Choose another provider, or add it in ${PROVIDERS_PAGE_BREADCRUMB} (${PROVIDERS_PAGE_PATH}).`,
       { status: 409, code: 'PROVIDER_NOT_FOUND', context: { providerId } },
