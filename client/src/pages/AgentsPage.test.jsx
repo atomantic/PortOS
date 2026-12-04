@@ -1,12 +1,19 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AgentsPage } from './AgentsPage';
+import { MemoryRouter } from '../lib/router/index.js';
+
+const DEFAULT_ROWS = [
+  { pid: 4242, agentName: 'agent', cpu: 1, memory: 2, command: 'node x' },
+  { pid: 4243, agentName: 'agent', cpu: 1, memory: 2, command: 'node y' },
+];
 
 const mocks = vi.hoisted(() => ({
   killAgent: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn() },
   updateData: vi.fn(),
+  rows: null,
 }));
 
 vi.mock('../services/apiAgents.js', () => ({ getAgents: vi.fn(), killAgent: mocks.killAgent }));
@@ -14,10 +21,7 @@ vi.mock('../components/ui/Toast', () => ({ default: mocks.toast }));
 vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
 vi.mock('../hooks/useSocketResource', () => ({
   useSocketResource: () => ({
-    data: [
-      { pid: 4242, agentName: 'agent', cpu: 1, memory: 2, command: 'node x' },
-      { pid: 4243, agentName: 'agent', cpu: 1, memory: 2, command: 'node y' },
-    ],
+    data: mocks.rows ?? DEFAULT_ROWS,
     loading: false, error: null, refetch: vi.fn(), updateData: mocks.updateData,
   }),
 }));
@@ -81,5 +85,17 @@ describe('AgentsPage kill feedback', () => {
     await confirmDesktopKill();
     await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith('Agent process stopped'));
     expect(mocks.updateData).toHaveBeenCalled();
+  });
+});
+
+describe('AgentsPage CoS-started process', () => {
+  afterEach(() => { mocks.rows = null; });
+
+  it('links to the CoS run instead of repeating its IDs and task prompt', async () => {
+    mocks.rows = [{ pid: 4242, agentName: 'agent', cpu: 1, memory: 2, command: 'node x', agentId: 'agent-abc', taskId: 'task-1', prompt: 'Ship the thing' }];
+    render(<MemoryRouter><AgentsPage /></MemoryRouter>);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Show details' })[0]);
+    expect(screen.getAllByRole('link', { name: 'Open CoS run' })[0]).toHaveAttribute('href', '/cos/agents/agent-abc');
+    expect(screen.queryByText('Task Prompt')).toBeNull();
   });
 });

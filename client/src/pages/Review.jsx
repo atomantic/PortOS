@@ -21,8 +21,8 @@ import useUrlParams from '../hooks/useUrlParams';
 import { formatCount } from '../utils/formatters';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 import { useActionQueue } from '../hooks/useActionQueue';
+import { getCosLatestBriefing } from '../services/apiAgents.js';
 import {
-  getReviewBriefing,
   resolveReviewQueueItem,
   triageReviewQueueItem,
   promoteAskReviewQueueItem,
@@ -116,7 +116,10 @@ export default function Review() {
     () => (queue?.items || []).find((item) => item.id === actionId) || null,
     [queue, actionId]);
   useEffect(() => {
-    getReviewBriefing({ silent: true }).catch(() => null).then(setBriefing);
+    // A null answer (no report yet) means no briefing; the history disclosure reads `generatedAt`.
+    getCosLatestBriefing({ silent: true })
+      .catch(() => null)
+      .then((latest) => setBriefing(latest ? { source: 'cos', content: latest.content, generatedAt: latest.date } : null));
   }, []);
 
   const handleCreateTodo = useSingleFlight(async (e) => {
@@ -233,7 +236,6 @@ export default function Review() {
   const checksIncomplete = lowerBound && requiredCount === 0;
   const emptyQueue = queue && !lowerBound && queueItems.length === 0 && queueSourceErrors.length === 0;
   const emptyToday = emptyQueue && actionView === 'today';
-  const dailyBriefing = briefing?.source !== 'none' ? briefing : null;
   const pendingCount = queue && actionView !== 'history' ? queueItems.length : null;
 
   return (
@@ -352,8 +354,8 @@ export default function Review() {
           </form>
 
           {emptyQueue && !emptyToday && <p className="text-sm text-port-text-muted">No actions in this view</p>}
-          {(dailyBriefing || pendingCount != null) && (
-            <ReviewHistoryDisclosure briefing={dailyBriefing} pendingCount={pendingCount} partial={lowerBound} />
+          {(briefing || pendingCount != null) && (
+            <ReviewHistoryDisclosure briefing={briefing} pendingCount={pendingCount} partial={lowerBound} />
           )}
         </div>
       </div>

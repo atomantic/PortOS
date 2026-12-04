@@ -145,7 +145,7 @@ function InternalUsageMetrics({ onBillingSaved }) {
 
       {/* Directly under the API estimate it is derived from: the estimate is the
           opportunity cost, this is what the quota plans actually cost to avoid it. */}
-      <SubscriptionSavingsCard savings={usage.subscriptionSavings} onSaved={fetchUsage} />
+      <SubscriptionSavingsCard savings={usage.subscriptionSavings} />
 
       <UsageActivityCharts activity={usage.activity} hourlyActivity={usage.hourlyActivity} hourlyIncomplete={usage.coverage?.hourlyIncomplete} />
 

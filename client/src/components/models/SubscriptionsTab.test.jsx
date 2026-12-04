@@ -23,7 +23,26 @@ vi.mock('../../services/apiSystem.js', () => ({
   setSubscriptionEnabled: api.setSubscriptionEnabled,
 }));
 
-const { default: SubscriptionsTab, buildRowPatch, resolvePlanTier } = await import('./SubscriptionsTab');
+const { default: SubscriptionsTab, buildRowPatch, parseCostInput, resolvePlanTier } = await import('./SubscriptionsTab');
+
+describe('parseCostInput', () => {
+  it('reads a price, tolerating a typed dollar sign', () => {
+    expect(parseCostInput('200')).toBe(200);
+    expect(parseCostInput('$19.99')).toBe(19.99);
+  });
+
+  // Empty and 0 must be SENT as a clear, not omitted — omitting them would
+  // leave the cancelled plan's old price in place.
+  it('maps an emptied or zeroed field to an explicit clear', () => {
+    expect(parseCostInput('')).toBeNull();
+    expect(parseCostInput('0')).toBeNull();
+  });
+
+  it('skips unparseable input rather than clearing a fat-fingered price', () => {
+    expect(parseCostInput('abc')).toBeUndefined();
+    expect(parseCostInput('-5')).toBeUndefined();
+  });
+});
 
 const claudeRow = {
   family: 'claude',
