@@ -30,12 +30,6 @@ router.get('/counts', asyncHandler(async (req, res) => {
   res.json(counts);
 }));
 
-// GET /api/review/briefing — get daily briefing content
-router.get('/briefing', asyncHandler(async (req, res) => {
-  const briefing = await reviewService.getBriefing();
-  res.json(briefing);
-}));
-
 // GET /api/review/queue — cross-domain live aggregator of items needing
 // attention, including source-owned review obligations and actionable
 // notifications.

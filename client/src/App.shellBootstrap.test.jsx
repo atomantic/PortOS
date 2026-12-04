@@ -75,7 +75,6 @@ it('keeps cold shell requests bounded and isolates bell and rail updates from th
   const responses = {
     '/api/shell/bootstrap': bootstrap,
     '/api/notifications': { notifications: [], count: 0 },
-    '/api/review/briefing': {},
     '/api/review/queue': { items: [], partial: false },
     '/api/music-video/names': [],
     '/api/pipeline/series/names': [],

@@ -16,7 +16,6 @@ const api = vi.hoisted(() => ({
   getUsageTips: vi.fn(() => Promise.resolve({ tips: [] })),
   getUsageRollingCost: vi.fn(() => Promise.resolve({ windowDays: 30, instanceCount: 1, series: [], points: [] })),
   startUsageBackfill: vi.fn(),
-  updateSubscriptionCosts: vi.fn(),
   updateUsageFleetBilling: vi.fn(),
 }));
 
@@ -28,7 +27,6 @@ vi.mock('../services/apiSystem.js', () => ({
   getUsageTips: api.getUsageTips,
   getUsageRollingCost: api.getUsageRollingCost,
   startUsageBackfill: api.startUsageBackfill,
-  updateSubscriptionCosts: api.updateSubscriptionCosts,
   updateUsageFleetBilling: api.updateUsageFleetBilling,
 }));
 
@@ -57,7 +55,6 @@ beforeEach(() => {
   api.getUsage.mockResolvedValue(usage);
   api.getUsageBackfillStatus.mockResolvedValue({ status: 'idle' });
   api.startUsageBackfill.mockResolvedValue({ status: 'complete', corrected: 2 });
-  api.updateSubscriptionCosts.mockResolvedValue({ costs: { claude: 200 } });
   api.updateUsageFleetBilling.mockResolvedValue({});
 });
 
@@ -327,26 +324,15 @@ describe('UsagePage subscription savings', () => {
     expect(screen.queryByText(/API costs and savings are incomplete/)).not.toBeInTheDocument();
   });
 
-  it('renders the savings editor from the report payload', async () => {
+  it('renders the read-only savings card from the report payload', async () => {
     api.getUsage.mockResolvedValue({ ...usage, subscriptionSavings: savings });
     render(<MemoryRouter><UsagePage /></MemoryRouter>);
     expect(screen.getByRole('tab', { name: 'Usage' })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByText('Subscription vs. API Cost')).toBeInTheDocument();
-  });
-
-  // A new plan price changes every derived figure in the report, so saving one
-  // has to pull the whole report back down — not just the prices.
-  it('refetches the report after a price is saved', async () => {
-    api.getUsage.mockResolvedValue({ ...usage, subscriptionSavings: savings });
-    render(<MemoryRouter><UsagePage /></MemoryRouter>);
-
-    const inputs = await screen.findAllByLabelText('Monthly cost for Claude Code');
-    fireEvent.change(inputs[0], { target: { value: '200' } });
-    const calls = api.getUsage.mock.calls.length;
-    fireEvent.click(screen.getByRole('button', { name: /Save costs/ }));
-
-    await waitFor(() => expect(api.updateSubscriptionCosts).toHaveBeenCalledWith({ claude: 200 }, { silent: true }));
-    await waitFor(() => expect(api.getUsage.mock.calls.length).toBeGreaterThan(calls));
+    // Plan prices are edited on Subscriptions, never inline on the Usage report.
+    expect(screen.queryByLabelText('Monthly cost for Claude Code')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Save costs/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Manage plans' })).toHaveAttribute('href', '/models/subscriptions');
   });
 });
 
