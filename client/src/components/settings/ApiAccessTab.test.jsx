@@ -336,19 +336,22 @@ describe('ApiAccessTab', () => {
     expect(await screen.findByText('Elsewhere')).toBeInTheDocument();
   });
 
-  it('parks navigation behind the confirm when an auto-save fails and the control reverts', async () => {
+  it('resumes a navigation parked during an auto-save when the save fails and the control rolls back', async () => {
     getSettings.mockResolvedValue({ apiAccess: { voice: { exposed: false, requireAuth: false } } });
-    updateSettings.mockRejectedValue(new Error('boom'));
+    let rejectSave;
+    updateSettings.mockReturnValue(new Promise((_, reject) => { rejectSave = reject; }));
     const router = createMemoryRouter([
       { path: '/settings/api-access', element: <ApiAccessTab /> },
       { path: '/elsewhere', element: <div>Elsewhere</div> },
     ], { initialEntries: ['/settings/api-access'] });
     render(<RouterProvider router={router} />);
     fireEvent.click((await screen.findAllByLabelText(/Expose on the network/i))[0]);
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('boom')));
-    await waitFor(() => expect(screen.getAllByLabelText(/Expose on the network/i)[0]).toBeEnabled());
-    // Reverted to the saved value, so nothing is left to discard.
     await act(async () => { await router.navigate('/elsewhere'); });
+    expect(screen.queryByText('Elsewhere')).not.toBeInTheDocument();
+    expect(screen.queryByText('Discard your unsaved API access changes?')).not.toBeInTheDocument();
+    await act(async () => { rejectSave(new Error('boom')); });
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('boom'));
+    // Rolled back to the saved value, so the draft is clean and the parked move completes.
     expect(await screen.findByText('Elsewhere')).toBeInTheDocument();
   });
 });
