@@ -19,7 +19,7 @@ function QueueGroup({ label, tasks, total, isSystem, rowProps }) {
       </h3>
       {tasks.map(task => <TaskItem key={task.id} task={task} isSystem={isSystem} {...rowProps} />)}
       {total > tasks.length && (
-        <Link to="/cos/tasks" className="px-1 text-xs text-port-accent hover:underline">
+        <Link to="/cos/tasks" className="inline-flex min-h-9 items-center px-1 text-xs text-port-accent hover:underline pointer-coarse:min-h-11">
           +{total - tasks.length} more in Tasks
         </Link>
       )}

@@ -55,7 +55,7 @@ export default function AgentsPanel({ agents, agentsLoaded, agentsError, onRetry
             />
           ))}
           {running.length > CARDS_SHOWN && (
-            <Link to="/cos/agents" className="px-1 text-xs text-port-accent hover:underline">
+            <Link to="/cos/agents" className="inline-flex min-h-9 items-center px-1 text-xs text-port-accent hover:underline pointer-coarse:min-h-11">
               +{running.length - CARDS_SHOWN} more running in Agents
             </Link>
           )}

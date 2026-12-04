@@ -1,5 +1,5 @@
 /**
- * The Chief of Staff stat tiles (Active, Pending, Done, Issues, Learning) in the three layouts the page uses, plus the sidebar's queue and daemon controls.
+ * The Chief of Staff stat tiles (Active, Pending, Done, Issues, Learning) in the four layouts the page uses, plus the queue and daemon controls the sidebar and the dashboard carry.
  *
  * One list serves every placement so a tile change cannot drift between them: `sidebar` is the avatar panel's compact grid with the Pause/Resume/Stop/Start buttons, `dashboard` is the same set as the dashboard's status row (the dashboard renders no avatar panel), `collapsed` is the four-tile grid under the mobile header when the desktop rail is collapsed, and `bar` is the mini row the ascii/terminal avatar keeps in the content panel.
  */
