@@ -43,6 +43,7 @@ import { normalizeReviewers } from '../../lib/reviewerConfig.js';
 import { applyStageExecution } from '../../lib/pipelineStageExecution.js';
 import { PATHS, tryReadFile } from '../../lib/fileUtils.js';
 import { DONE_SENTINEL_NAME, doneSentinelName, doneSentinelPath as resolveDoneSentinelPath } from '../../lib/agent/agentSentinel.js';
+import { auditFindingsCheckpointPath } from '../../lib/auditFindings.js';
 import * as jiraService from '../jira.js';
 import { getRepoBranches } from '../git/status.js';
 import { push, checkout } from '../git/sync.js';
@@ -701,7 +702,7 @@ async function auditCheckoutAbsent({ workspacePath, sourceWorkspace, worktreeBra
 }
 
 /**
- * Delete the run's own `.agent-done-<agentId>` completion sentinel.
+ * Delete the run's own `.agent-done-<agentId>` completion sentinel and `.agent-audit-findings-<agentId>.json` checkpoint.
  *
  * The sentinel is a runtime signal, not a work product: once a run has an
  * outcome nothing reads it again, and a worktree-LESS run (the issue-filing,
@@ -712,7 +713,8 @@ async function auditCheckoutAbsent({ workspacePath, sourceWorkspace, worktreeBra
  * Pause and host-shutdown abandon both return before any completion cleanup
  * runs (`finalizeAgentRunCommon`), and a run is abandoned only when it wrote no
  * sentinel at all (`shouldAbandonForHostShutdown`) — so this never eats a
- * signal a resume still needs.
+ * signal a resume still needs. Pending-evidence audits also return early so
+ * both files are retained for resume.
  *
  * The workspace comes from the agent record — the cwd stamped at registration,
  * which is the directory the run wrote its sentinel into (a worktree run
@@ -728,8 +730,10 @@ export async function removeCompletionSentinel({ agentId, agent, agentState, tas
   if (typeof agentId !== 'string' || doneSentinelName(agentId) === DONE_SENTINEL_NAME) return;
   const workspace = agentState?.metadata?.workspacePath || agent?.workspacePath || null;
   if (!workspace) return;
-  // The sentinel was ingested by persistCompletionSummary before cleanup runs.
+  // The sentinel and checkpoint were ingested before cleanup runs.
   await rm(resolveDoneSentinelPath(workspace, agentId), { force: true });
+  const checkpointPath = auditFindingsCheckpointPath(workspace, agentId);
+  if (checkpointPath) await rm(checkpointPath, { force: true });
 }
 
 async function completeWorktreeCleanup({ agentId, task, effectiveSuccess, prOwnership, outputBuffer, prClaimVerified, branchProvenEmpty }) {

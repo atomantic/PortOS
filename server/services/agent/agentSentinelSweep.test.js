@@ -79,6 +79,22 @@ describe('sweepStaleDoneSentinels', () => {
 
     expect(await sweepStaleDoneSentinels([join(dir, 'nope'), dir, null, ''], new Set())).toBe(1);
   });
+
+  it('removes orphaned .agent-audit-findings-<id>.json older than 1 hour unless protected or fresh', async () => {
+    await writeAged('.agent-audit-findings-agent-dead.json', OLD);
+    await writeAged('.agent-audit-findings-agent-live.json', OLD);
+    await writeAged('.agent-audit-findings-agent-new.json', 1000);
+    await writeAged('.agent-audit-findings-.json', OLD);
+    await writeAged('.agent-audit-findings.json', OLD);
+
+    expect(await sweepStaleDoneSentinels([dir], new Set(['agent-live']))).toBe(1);
+    expect((await readdir(dir)).sort()).toEqual([
+      '.agent-audit-findings-.json',
+      '.agent-audit-findings-agent-live.json',
+      '.agent-audit-findings-agent-new.json',
+      '.agent-audit-findings.json',
+    ]);
+  });
 });
 
 describe.skipIf(SKIP_HEAVY_INTEGRATION)('sweeping a repo\'s linked worktrees', () => {
