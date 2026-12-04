@@ -1,7 +1,7 @@
 /**
  * Pure model helpers for the layered video timeline (schemaVersion 2).
  *
- * Mirrors server/services/videoTimeline/segments.js so the browser preview and
+ * Mirrors server/lib/videoTimelineConstraints.js so the browser preview and
  * the ffmpeg export make the SAME cut, geometry, and mix decisions — the whole
  * point of the lane model is that what the editor shows is what renders. When
  * a rule changes on one side (fade curve, overlay placement, asset kinds),

@@ -142,9 +142,9 @@ export const runBootSequence = ({ io, httpServer, localHttpServer, httpsEnabled,
     // persistence + SSE + temp-file cleanup, and accepting requests with a
     // half-init queue silently corrupts state.
     initMediaJobQueue: options => initMediaJobQueue({ ...options, prepareTerminalHooks: createMediaJobHookLoader() }),
-    // LoRA run records reconcile against the live queue (interrupted runs →
-    // failed) and mirror queue-side cancels. Own step so the smoke boot can
-    // no-op it: the reconcile needs a database the hermetic root does not have.
+    // Arms the sprite-animation, catalog-filing and image-quota hooks and
+    // pre-materializes the MortalLoom store. Own step so the smoke boot can
+    // no-op it: those observers need a database the hermetic root does not have.
     initMediaJobDependentHooks,
     // Needs the reloaded queue (live frame jobs keep their panel state) and the
     // database; state repair only, never a provider or image call.

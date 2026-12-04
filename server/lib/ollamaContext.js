@@ -70,7 +70,7 @@ export function managedOllamaContextLength(provider, env = process.env) {
 }
 
 /**
- * `provider` with that window stamped on, for the prompt budgeter (`services/stageRunner.js#effectiveContextWindow`) and pre-dispatch gate (`services/promptRunner.js#assertRequestFitsContext`).
+ * `provider` with that window stamped on, for the prompt budgeter (`services/stageRunner.js#effectiveContextWindow`) and pre-dispatch gate (`services/promptRunner/localBudget.js#assertRequestFitsContext`).
  * How the env rung reaches the toolkit: data on an in-memory projection, never persisted (`aiToolkit/internal/ollamaBacked.js#withRuntimeContextWindow`).
  *
  * @param {object|null|undefined} provider

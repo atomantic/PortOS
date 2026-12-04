@@ -101,7 +101,7 @@ export async function pullSidecarForImage(peer, base, imageFilename) {
   // peerFetch only enforces `maxBytes` on the HTTPS shim; the plain-HTTP path
   // falls back to native fetch (no streaming cap), so without this guard an
   // HTTP peer could stream an unbounded body into memory. serve-static always
-  // sets content-length for static files — mirrors doPullOneAsset in peerSync.js.
+  // sets content-length for static files — mirrors doPullOneAsset in server/services/sharing/peerSyncAssetPull.js.
   if (!res.headers.has('content-length')) return false;
   const contentLength = Number(res.headers.get('content-length'));
   if (!Number.isFinite(contentLength) || contentLength <= 0 || contentLength > SIDECAR_MAX_BYTES) return false;

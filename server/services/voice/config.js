@@ -197,7 +197,7 @@ export const VOICE_DEFAULTS = Object.freeze({
 });
 
 // Alias kept for backward-compat with the 5 callers under server/services/voice/.
-// The canonical implementation now lives in `server/lib/fileUtils.js#expandHome`.
+// The canonical implementation now lives in `server/lib/paths.js#expandHome`.
 export const expandPath = expandHome;
 
 // Tiny in-memory cache so hot paths (per-turn enabled check in voice sockets)

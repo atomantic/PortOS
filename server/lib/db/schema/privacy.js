@@ -3,7 +3,7 @@
 // ensureSchemaImpl() in server/lib/db.js (#2832); idempotent, runs on every boot.
 //
 // The seeded `self` subject. A FIXED uuid (not a random one) so the DDL below,
-// server/scripts/init-db.sql, and server/lib/privacyValidation.js's
+// server/scripts/init-db.sql, and server/lib/privacyConstants.js's
 // SELF_SUBJECT_ID all name the same row on every install without a lookup.
 // Mirrors PRIVACY_SELF_SUBJECT_ID in server/lib/privacyValidation.js — change
 // both or neither.

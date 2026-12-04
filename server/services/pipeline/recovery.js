@@ -9,8 +9,8 @@ export const liveGenerations = new Map();
 /**
  * Boot-time recovery: the in-memory run map is lost on restart, so any series
  * whose persisted marker still says `running` is demoted to `paused` (the user
- * can click Run to resume from the next missing step). Mirrors
- * recoverStuckAutoRuns in autoRunner.js. Best-effort; never blocks boot.
+ * can click Run to resume from the next missing step). Defined here;
+ * autoRunner.js re-exports it. Best-effort; never blocks boot.
  */
 export async function recoverStuckAutopilots() {
   const all = await listSeries().catch(() => []);
@@ -38,7 +38,7 @@ export async function recoverStuckAutopilots() {
  * — the listIssues call has its own error handling and an exception here
  * shouldn't block server startup.
  *
- * Mirrors writers-room/evaluator.js#recoverStuckAnalyses.
+ * Sibling of recoverStuckAnalyses in server/services/writersRoom/analysisSnapshots.js.
  */
 export async function recoverStuckAutoRuns() {
   const all = await listIssues().catch(() => []);
