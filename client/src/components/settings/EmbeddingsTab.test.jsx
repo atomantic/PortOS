@@ -21,6 +21,7 @@ vi.mock('../ui/Toast');
 import EmbeddingsTab from './EmbeddingsTab.jsx';
 import { getSettings, updateSettings } from '../../services/apiSystem';
 import { getLocalLlmStatus } from '../../services/apiLocalLlm';
+import toast from '../ui/Toast';
 import { backfillCatalogEmbeddings } from '../../services/apiCatalog';
 
 describe('EmbeddingsTab', () => {
@@ -135,6 +136,7 @@ describe('EmbeddingsTab', () => {
       fireEvent.change(await screen.findByLabelText('Model'), { target: { value: ' nomic-embed-text ' } });
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(updateSettings).toHaveBeenCalledWith({ embeddings: { provider: 'ollama', model: 'nomic-embed-text' } }, { silent: true }));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('disk full')));
       await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
       expect(screen.queryByText(/^Saved:/)).not.toBeInTheDocument();
 

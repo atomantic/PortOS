@@ -13,6 +13,7 @@ vi.mock('../ui/Toast');
 vi.mock('../../lib/clipboard', () => ({ copyToClipboard: vi.fn() }));
 
 import { getApiCatalog, getSettings, updateSettings, getOpenApiSpec } from '../../services/apiSystem';
+import toast from '../ui/Toast';
 import { ApiAccessTab } from './ApiAccessTab';
 
 beforeEach(() => {
@@ -317,7 +318,7 @@ describe('ApiAccessTab', () => {
     await act(async () => { resolveSave({}); });
   });
 
-  it('asks before navigating away while an auto-save is still in flight, and settles clean afterwards', async () => {
+  it('parks navigation attempted during an auto-save and completes it once the save settles', async () => {
     getSettings.mockResolvedValue({ apiAccess: { voice: { exposed: false, requireAuth: false } } });
     let resolveSave;
     updateSettings.mockReturnValue(new Promise((res) => { resolveSave = res; }));
@@ -327,8 +328,26 @@ describe('ApiAccessTab', () => {
     ], { initialEntries: ['/settings/api-access'] });
     render(<RouterProvider router={router} />);
     fireEvent.click((await screen.findAllByLabelText(/Expose on the network/i))[0]);
+    await act(async () => { await router.navigate('/elsewhere'); });
+    // The save is pending, so the move waits: no confirm is offered for a draft about to settle clean.
+    expect(screen.queryByText('Elsewhere')).not.toBeInTheDocument();
+    expect(screen.queryByText('Discard your unsaved API access changes?')).not.toBeInTheDocument();
     await act(async () => { resolveSave({}); });
-    // Saved: nothing left to discard, so navigation goes straight through.
+    expect(await screen.findByText('Elsewhere')).toBeInTheDocument();
+  });
+
+  it('parks navigation behind the confirm when an auto-save fails and the control reverts', async () => {
+    getSettings.mockResolvedValue({ apiAccess: { voice: { exposed: false, requireAuth: false } } });
+    updateSettings.mockRejectedValue(new Error('boom'));
+    const router = createMemoryRouter([
+      { path: '/settings/api-access', element: <ApiAccessTab /> },
+      { path: '/elsewhere', element: <div>Elsewhere</div> },
+    ], { initialEntries: ['/settings/api-access'] });
+    render(<RouterProvider router={router} />);
+    fireEvent.click((await screen.findAllByLabelText(/Expose on the network/i))[0]);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('boom')));
+    await waitFor(() => expect(screen.getAllByLabelText(/Expose on the network/i)[0]).toBeEnabled());
+    // Reverted to the saved value, so nothing is left to discard.
     await act(async () => { await router.navigate('/elsewhere'); });
     expect(await screen.findByText('Elsewhere')).toBeInTheDocument();
   });
