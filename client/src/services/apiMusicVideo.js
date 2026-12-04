@@ -372,8 +372,9 @@ export const cancelMusicVideoVocalSeparation = (jobId, options = {}) =>
 
 // ---- Timeline audio layers ----
 // An audio file placed over the song at `startSec` → { project, layer }.
-// Moving, re-levelling, muting or removing layers is a project PATCH of
-// `audioLayers: [{ id, startSec?, volume?, muted?, label? }]` (one left out is removed).
+// Moving, re-levelling, muting, trimming or removing layers is a project PATCH of
+// `audioLayers: [{ id, startSec?, volume?, muted?, label?, inSec?, outSec? }]` (one left out is removed;
+// a null inSec/outSec clears that trim edge).
 export const uploadMusicVideoAudioLayer = (id, file, { startSec = 0, ...options } = {}) => {
   const body = new FormData();
   body.append('file', file, file.name || 'audio');

@@ -144,6 +144,13 @@ vi.mock('../services/itermBridge.js', () => ({
   reconcileItermBridge: vi.fn(async () => ({ enabled: false, connected: false })),
 }));
 
+// Docker containment reconciles its shared network and orphan containers on
+// feature toggle (#12844); what a reconcile does is covered by
+// services/dockerContainment.test.js.
+vi.mock('../services/dockerContainment.js', () => ({
+  reconcileDockerContainment: vi.fn(async () => ({ enabled: false, changed: false })),
+}));
+
 import settingsRoutes from './settings.js';
 import { resolveReviewLoopOptions } from '../services/codeReview.js';
 import { buildReviewLoopFollowUpSection, reviewPolicyToLoopMetadata } from '../services/promptSections/reviewLifecycle.js';
@@ -152,6 +159,7 @@ import { hostControlRouteGate } from '../services/authGate.js';
 import codeReviewRoutes from './codeReview.js';
 import { reconcileBeeperIngestion } from '../services/beeper/beeperArming.js';
 import { reconcileItermBridge } from '../services/itermBridge.js';
+import { reconcileDockerContainment } from '../services/dockerContainment.js';
 import { restartBeeperScheduler, isBeeperSchedulerRegistered } from '../services/beeper/beeperScheduler.js';
 import { updateSettingsWith } from '../services/settings.js';
 import { updateAiAssignment } from '../services/aiAssignments.js';
@@ -464,6 +472,109 @@ describe('Settings routes — instance feature participation', () => {
 
     expect(res.status).toBe(200);
     expect(reconcileItermBridge).toHaveBeenCalledWith({ reason: 'feature-toggle' });
+  });
+
+  it('reconciles Docker containment when its feature is toggled, without failing the save', async () => {
+    reconcileDockerContainment.mockRejectedValueOnce(new Error('docker exploded'));
+    const res = await request(buildApp())
+      .put('/api/settings/features/docker-containment')
+      .send({ enabled: true });
+
+    expect(res.status).toBe(200);
+    expect(reconcileDockerContainment).toHaveBeenCalledWith({ enabled: true, reason: 'feature-toggle' });
+  });
+
+  // #21391: bulk settings saves must reconcile iTerm2 and Docker containment
+  // live runtimes when their feature gates change, and stay quiet otherwise.
+  it('reconciles iTerm2 on PUT /api/settings when instanceFeatures.iterm changes, after persisting', async () => {
+    const app = buildApp();
+
+    // undefined -> true
+    let res = await request(app).put('/api/settings').send({ instanceFeatures: { iterm: { enabled: true } } });
+    expect(res.status).toBe(200);
+    expect(reconcileItermBridge).toHaveBeenCalledTimes(1);
+    expect(reconcileItermBridge).toHaveBeenCalledWith({ reason: 'feature-toggle' });
+    expect(reconcileDockerContainment).not.toHaveBeenCalled();
+    expect(updateSettingsWith.mock.invocationCallOrder[0]).toBeLessThan(reconcileItermBridge.mock.invocationCallOrder[0]);
+
+    // true -> false (reconciler rejection must not fail the already-persisted save)
+    vi.clearAllMocks();
+    reconcileItermBridge.mockRejectedValueOnce(new Error('bridge exploded'));
+    res = await request(app).put('/api/settings').send({ instanceFeatures: { iterm: { enabled: false } } });
+    expect(res.status).toBe(200);
+    expect(store.instanceFeatures.iterm.enabled).toBe(false);
+    expect(reconcileItermBridge).toHaveBeenCalledWith({ reason: 'feature-toggle' });
+
+    // false -> undefined (clearing explicit opt-out can re-enable auto-detection)
+    vi.clearAllMocks();
+    res = await request(app).put('/api/settings').send({ instanceFeatures: {} });
+    expect(res.status).toBe(200);
+    expect(reconcileItermBridge).toHaveBeenCalledWith({ reason: 'feature-toggle' });
+
+    // undefined -> false (explicitly disabling an auto-detected macOS install)
+    vi.clearAllMocks();
+    res = await request(app).put('/api/settings').send({ instanceFeatures: { iterm: { enabled: false } } });
+    expect(res.status).toBe(200);
+    expect(reconcileItermBridge).toHaveBeenCalledWith({ reason: 'feature-toggle' });
+  });
+
+  it('reconciles Docker containment on PUT /api/settings only when effective enabled state changes', async () => {
+    const app = buildApp();
+
+    // undefined -> false stays off: zero Docker calls on untouched/off installs.
+    let res = await request(app).put('/api/settings').send({ instanceFeatures: { 'docker-containment': { enabled: false } } });
+    expect(res.status).toBe(200);
+    expect(reconcileDockerContainment).not.toHaveBeenCalled();
+    expect(reconcileItermBridge).not.toHaveBeenCalled();
+
+    // false -> true arms after persisting.
+    vi.clearAllMocks();
+    res = await request(app).put('/api/settings').send({ instanceFeatures: { 'docker-containment': { enabled: true } } });
+    expect(res.status).toBe(200);
+    expect(reconcileDockerContainment).toHaveBeenCalledTimes(1);
+    expect(reconcileDockerContainment).toHaveBeenCalledWith({ enabled: true, reason: 'feature-toggle' });
+    expect(reconcileItermBridge).not.toHaveBeenCalled();
+    expect(updateSettingsWith.mock.invocationCallOrder[0]).toBeLessThan(reconcileDockerContainment.mock.invocationCallOrder[0]);
+
+    // true -> false disarms without failing the save when reconcile rejects.
+    vi.clearAllMocks();
+    reconcileDockerContainment.mockRejectedValueOnce(new Error('docker exploded'));
+    res = await request(app).put('/api/settings').send({ instanceFeatures: { 'docker-containment': { enabled: false } } });
+    expect(res.status).toBe(200);
+    expect(store.instanceFeatures['docker-containment'].enabled).toBe(false);
+    expect(reconcileDockerContainment).toHaveBeenCalledWith({ enabled: false, reason: 'feature-toggle' });
+
+    // true -> undefined (clearing explicit opt-in falls back to defaultEnabled: false).
+    store = { instanceFeatures: { 'docker-containment': { enabled: true } } };
+    vi.clearAllMocks();
+    res = await request(app).put('/api/settings').send({ instanceFeatures: {} });
+    expect(res.status).toBe(200);
+    expect(reconcileDockerContainment).toHaveBeenCalledWith({ enabled: false, reason: 'feature-toggle' });
+  });
+
+  it('does not invoke iTerm2 or Docker containment reconcilers on unrelated PUT or PATCH slice saves', async () => {
+    store = {
+      instanceFeatures: {
+        iterm: { enabled: true },
+        'docker-containment': { enabled: true },
+      },
+    };
+    const app = buildApp();
+
+    // Unrelated top-level PUT leaves both flags unchanged.
+    expect((await request(app).put('/api/settings').send({ timezone: 'UTC' })).status).toBe(200);
+    // Whole-form PUT echoing unchanged flags is also a no-op.
+    expect((await request(app).put('/api/settings').send({
+      instanceFeatures: { iterm: { enabled: true }, 'docker-containment': { enabled: true }, post: { enabled: false } },
+    })).status).toBe(200);
+    // Unrelated PATCH /api/settings/slice goes through saveSettingsPatch without reconciling either runtime.
+    expect((await request(app).patch('/api/settings/slice').send({
+      slicePath: 'autoUpdate',
+      partial: { enabled: true },
+    })).status).toBe(200);
+
+    expect(reconcileItermBridge).not.toHaveBeenCalled();
+    expect(reconcileDockerContainment).not.toHaveBeenCalled();
   });
 
   // Beeper sits in the Comms group, so the group toggle moves the same gate.

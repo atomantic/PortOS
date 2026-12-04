@@ -2,7 +2,7 @@ import { cancelJevTraining, trainScopeAdherenceHead } from '../services/jevTrain
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { EventEmitter } from 'node:events';
 import os from 'node:os';
-import { registerModelObservationSocket } from '../services/modelObservation.js';
+import { invalidateModelObservation, registerModelObservationSocket } from '../services/modelObservation.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { captureSystemCapabilities } from '../lib/systemCapabilities.js';
@@ -23,10 +23,8 @@ import { cancelOpenCodeAgentBenchmark, runOpenCodeAgentBenchmark } from '../serv
 import { getLoadedModels, unloadModel } from '../services/ollamaManager.js';
 import { getLoadedModels as getLoadedLmStudioModels, getLastLoadedModelsError as getLmStudioResidencyError, controlLmStudioServer } from '../services/lmStudioManager.js';
 import { getSettings, readSettingsStrict, updateSettingsWith } from '../services/settings.js';
-import { localLlmCompareSchema, localLlmTestSchema } from '../lib/mediaValidation.js';
 import { ServerError, errorEvents } from '../lib/errorHandler.js';
-import { syncRuntimeProviderModels } from '../services/localRuntimeProviderSync.js';
-import { startLlamaServer, stopLlamaServer, waitForLlamaServerReady } from '../services/llamaServerManager.js';
+import { downloadSpecDecodeModel, previewSpecDecodeDownload } from '../services/specDecodeModels.js';
 import { getModelScan, listModelScans, scanHfModel, scanInBackground } from '../services/modelScan.js';
 
 const getModelAbuseGuardStatus = vi.fn(async () => ({ ready: false, modelCached: false, runtimeReady: false }));
@@ -163,90 +161,29 @@ vi.mock('../services/localModelAgentBenchmark.js', () => ({
   })),
 }));
 
-vi.mock('../services/llamaServerManager.js', () => ({
-  getLlamaServerStatus: vi.fn(async () => ({ installed: true, running: false })),
-  getLlamaServerUpdateStatus: vi.fn(async () => ({
-    version: null,
-    latestVersion: null,
-    updateAvailable: false,
-    canUpgrade: false,
-    downloadUrl: 'https://github.com/ggml-org/llama.cpp/releases',
-  })),
-  startLlamaServer: vi.fn(async () => ({ success: true, pid: 123 })),
-  stopLlamaServer: vi.fn(async () => ({ success: true })),
-  installLlamaServer: vi.fn(async () => ({ success: true, message: 'installed' })),
-  upgradeLlamaServer: vi.fn(async () => ({ success: true, note: 'updated' })),
-  waitForLlamaServerReady: vi.fn(),
-}));
+// Runtime routes are exercised directly by localLlmRuntimes.test.js; stub the
+// child mount here so aggregator tests stay isolated from runtime managers
+// while still covering child-router mounting and observeModelMutations.
+vi.mock('./localLlmRuntimes.js', async () => {
+  const { Router } = await import('../lib/http/index.js');
+  const router = Router();
+  router.get('/__runtimes-smoke', (_req, res) => res.json({ ok: true }));
+  router.post('/__runtimes-smoke', (_req, res) => res.json({ ok: true }));
+  return { default: router };
+});
 
-// The launcher's curated presets (and their weights' on-disk state) ride along
-// on the status response so the card can offer a Download button per GGUF.
-vi.mock('../services/pm2.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  saveProcessList: vi.fn(async () => ({ saved: true })),
-}));
-vi.mock('../services/localRuntimeProviderSync.js', () => ({ syncRuntimeProviderModels: vi.fn(async () => false) }));
-vi.mock('../services/mtplxServerManager.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getMtplxServerStatus: vi.fn(),
-  startMtplxServer: vi.fn(),
-  stopMtplxServer: vi.fn(),
-  installMtplx: vi.fn(),
-  uninstallMtplx: vi.fn(),
-  waitForMtplxReady: vi.fn(),
-}));
-vi.mock('../services/slotstreamServerManager.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getSlotstreamServerStatus: vi.fn(),
-  startSlotstreamServer: vi.fn(),
-  stopSlotstreamServer: vi.fn(),
-  installSlotstream: vi.fn(),
-  uninstallSlotstream: vi.fn(),
-  waitForSlotstreamReady: vi.fn(),
-}));
-vi.mock('../services/mtplxModelManager.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  searchMtplxCatalog: vi.fn(),
-  pullMtplxModel: vi.fn(),
-  cancelMtplxModelPull: vi.fn(),
+// Preflight helpers imported by localLlm/backendRoutes.js for POST /download-preflight.
+vi.mock('../services/mtplxModelManager.js', () => ({
   previewMtplxPull: vi.fn(),
-  removeMtplxModel: vi.fn(),
 }));
-vi.mock('../services/slotstreamModelManager.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  cancelSlotstreamModelDownload: vi.fn(),
-  downloadSlotstreamModel: vi.fn(),
-  removeSlotstreamModel: vi.fn(),
+vi.mock('../services/slotstreamModelManager.js', () => ({
   previewSlotstreamDownload: vi.fn(),
 }));
-vi.mock('../services/splashRuntimeStatus.js', () => ({
-  getSplashRuntimeStatus: vi.fn(async () => ({ supported: true, state: 'stopped', installed: true })),
-}));
-vi.mock('../services/splashServerManager.js', () => ({
-  SPLASH_APP: 'portos-splash',
-  installSplashRuntime: vi.fn(),
-  saveSplashContextWindow: vi.fn(),
-  startSplashServer: vi.fn(),
-  stopSplashServer: vi.fn(),
-  uninstallSplashRuntime: vi.fn(),
-}));
-vi.mock('../services/mkserveRuntimeManager.js', () => ({
-  MKSERVE_APP: 'portos-mkserve',
-  getMkserveRuntimeStatus: vi.fn(async () => ({ supported: true, state: 'stopped', installed: true })),
-  installMkserve: vi.fn(),
-  startMkserveServer: vi.fn(),
-  stopMkserveServer: vi.fn(),
-  uninstallMkserve: vi.fn(),
-}));
-
 vi.mock('../services/specDecodeModels.js', () => ({
-  getSpecDecodePresetStatus: vi.fn(async () => ([{ id: 'test-preset', label: 'Test', specType: 'draft-dspark', model: null, draftModel: null }])),
-  downloadSpecDecodeModel: vi.fn(async () => ({ success: true, path: 'models/base.gguf', file: 'base.gguf' })),
+  downloadSpecDecodeModel: vi.fn(),
   previewSpecDecodeDownload: vi.fn(async () => ({
     kind: 'spec-decode', verdict: 'ok', destPath: 'models/base.gguf', expectedBytes: 6, freeBytes: 1e12, requiredBytes: 6, headroomBytes: 0, alreadyDownloaded: false,
   })),
-  cancelSpecDecodeModelDownload: vi.fn(() => true),
-  removeSpecDecodeModel: vi.fn(async () => ({ success: true, deleted: true, path: 'models/base.gguf' })),
 }));
 
 // /loaded reads getSettings() to honor a user's intentionally-disabled backends,
@@ -644,6 +581,23 @@ describe('local LLM playground routes', () => {
     expect(installModel).toHaveBeenCalledWith('ollama', 'llama3.2', expect.any(Function), { force: false });
   });
 
+  it('POST /api/local-llm/download-preflight returns size, dest, and free disk without starting a transfer', async () => {
+    const res = await request(makeApp())
+      .post('/api/local-llm/download-preflight')
+      .send({ kind: 'spec-decode', presetId: 'test-preset', role: 'model' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      kind: 'spec-decode',
+      destPath: 'models/base.gguf',
+      expectedBytes: 6,
+      freeBytes: 1e12,
+      verdict: 'ok',
+    });
+    expect(previewSpecDecodeDownload).toHaveBeenCalledWith({ presetId: 'test-preset', role: 'model' });
+    expect(downloadSpecDecodeModel).not.toHaveBeenCalled();
+  });
+
   it('streams a single local model test with validated defaults', async () => {
     runLocalLlmTest.mockResolvedValue({
       backend: 'ollama',
@@ -824,23 +778,34 @@ describe('local LLM playground routes', () => {
     expect(compareLocalLlmModels).not.toHaveBeenCalled();
   });
 
-  it('rejects empty prompts before running a model', () => {
-    const parsed = localLlmTestSchema.safeParse({ backend: 'ollama', modelId: 'llama3.2', prompt: '   ' });
+  it('rejects empty prompts before running a model', async () => {
+    const res = await request(makeApp())
+      .post('/api/local-llm/test/stream')
+      .send({ backend: 'ollama', modelId: 'llama3.2', prompt: '   ' });
 
-    expect(parsed.success).toBe(false);
+    expect(res.status).toBe(400);
+    expect(res.headers['content-type']).toMatch(/application\/json/);
+    expect(res.headers['content-type']).not.toMatch(/application\/x-ndjson/);
+    expect(res.body).toMatchObject({ error: expect.any(String), code: 'VALIDATION_ERROR' });
+    expect(runLocalLlmTest).not.toHaveBeenCalled();
   });
 
-  it('limits comparisons to six targets', () => {
+  it('limits comparisons to six targets', async () => {
     const targets = Array.from({ length: 7 }, (_, i) => ({ backend: 'ollama', modelId: `model-${i}` }));
-    const parsed = localLlmCompareSchema.safeParse({ targets, prompt: 'too many' });
+    const res = await request(makeApp())
+      .post('/api/local-llm/compare')
+      .send({ targets, prompt: 'too many' });
 
-    expect(parsed.success).toBe(false);
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ error: expect.any(String), code: 'VALIDATION_ERROR' });
+    expect(compareLocalLlmModels).not.toHaveBeenCalled();
   });
 });
 
 describe('local LLM memory-management routes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    invalidateModelObservation('loaded-models');
   });
 
   it('shares residency samples across socket viewers and fences the unload response', async () => {
@@ -1052,14 +1017,14 @@ describe('measured assessments wiring', () => {
 
   it('still serves the catalog when the assessments store cannot be read', async () => {
     // A broken measurement file must not take the install picker down with it.
-    getMeasuredFits.mockRejectedValue(new Error('disk on fire'));
+    getMeasuredFits.mockRejectedValueOnce(new Error('disk on fire'));
     const res = await request(makeApp()).get('/api/local-llm/catalog?backend=ollama');
     expect(res.status).toBe(200);
     expect(applyMeasuredFit).toHaveBeenCalledWith(expect.anything(), { backend: 'ollama', measured: {} });
   });
 
   it('forwards assessment progress to the shared localLlm:progress socket event', async () => {
-    runAssessment.mockImplementation(async ({ onProgress }) => {
+    runAssessment.mockImplementationOnce(async ({ onProgress }) => {
       onProgress({ scope: 'assessment', backend: 'ollama', modelId: 'example-model:14b', event: 'start', sampleIndex: 1, sampleCount: 3 });
       return { verdict: 'fits' };
     });
@@ -1192,7 +1157,7 @@ describe('measured assessments wiring', () => {
   });
 
   it('forwards sweep progress and public queue snapshots to their socket events', async () => {
-    startSweep.mockImplementation(async ({ onProgress, onChange }) => {
+    startSweep.mockImplementationOnce(async ({ onProgress, onChange }) => {
       onProgress({ scope: 'assessment-sweep', event: 'start', total: 2, completed: 0 });
       onChange({ status: 'running', settled: false, total: 2, completed: 0, results: [], cancelRequested: false });
       return { status: 'running', total: 2, completed: 0 };
@@ -1266,171 +1231,45 @@ describe('measured assessments wiring', () => {
   });
 });
 
-describe('llama-server routes', () => {
-  it('GET /api/local-llm/llama-server/status returns status with the weight presets', async () => {
-    const res = await request(makeApp()).get('/api/local-llm/llama-server/status');
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({
-      installed: true,
-      running: false,
-      presets: [{ id: 'test-preset', label: 'Test', specType: 'draft-dspark', model: null, draftModel: null }],
-    });
+describe('local LLM aggregator assembly', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    invalidateModelObservation('loaded-models');
   });
 
-  it('GET /api/local-llm/llama-server/status keeps Homebrew probes out of lifecycle status', async () => {
-    const { getLlamaServerUpdateStatus } = await import('../services/llamaServerManager.js');
-    const res = await request(makeApp()).get('/api/local-llm/llama-server/status');
+  it('mounts localLlmRuntimes and invalidates model observations on child-router mutations', async () => {
+    getLoadedModels.mockResolvedValue([{ id: 'before-model' }]);
+    getLoadedLmStudioModels.mockResolvedValue([]);
+    const viewer = new EventEmitter();
+    viewer.connected = true;
+    registerModelObservationSocket(viewer);
+    viewer.emit('loaded-models:subscribe');
+    try {
+      const app = makeApp();
+      const before = await request(app).get('/api/local-llm/loaded');
+      expect(before.status).toBe(200);
+      expect(before.body.ollama).toEqual([{ id: 'before-model' }]);
+      expect(getLoadedModels).toHaveBeenCalledTimes(1);
 
-    expect(res.status).toBe(200);
-    expect(getLlamaServerUpdateStatus).not.toHaveBeenCalled();
-    expect(res.body).not.toHaveProperty('updateAvailable');
-  });
+      const read = await request(app).get('/api/local-llm/__runtimes-smoke');
+      expect(read.status).toBe(200);
+      expect(read.body).toEqual({ ok: true });
+      expect(getLoadedModels).toHaveBeenCalledTimes(1);
 
-  it('GET /api/local-llm/llama-server/update-status returns llama.cpp update metadata', async () => {
-    const { getLlamaServerUpdateStatus } = await import('../services/llamaServerManager.js');
-    getLlamaServerUpdateStatus.mockResolvedValueOnce({
-      version: '0.1.1-dev',
-      latestVersion: '0.3.0',
-      updateAvailable: true,
-      canUpgrade: true,
-      downloadUrl: 'https://github.com/ggml-org/llama.cpp/releases',
-    });
+      getLoadedModels.mockResolvedValue([]);
+      const mutated = await request(app).post('/api/local-llm/__runtimes-smoke').send({});
+      expect(mutated.status).toBe(200);
+      expect(mutated.body).toEqual({ ok: true });
 
-    const res = await request(makeApp()).get('/api/local-llm/llama-server/update-status');
-
-    expect(res.body).toMatchObject({
-      version: '0.1.1-dev',
-      latestVersion: '0.3.0',
-      updateAvailable: true,
-      canUpgrade: true,
-    });
-  });
-
-  it('GET /api/local-llm/llama-server/status publishes the drafter-free spec types', async () => {
-    // The card renders the picker from this list, so a launch with no drafter
-    // GGUF (`ngram-map-k`) has to be reachable without the user knowing the
-    // llama.cpp vocabulary by heart.
-    const res = await request(makeApp()).get('/api/local-llm/llama-server/status');
-    expect(res.body.specTypes.map((entry) => entry.id)).toEqual(
-      expect.arrayContaining(['ngram-map-k', 'draft-dflash', 'none']),
-    );
-  });
-
-  it('POST /api/local-llm/llama-server/download-model fetches one preset GGUF', async () => {
-    const { downloadSpecDecodeModel } = await import('../services/specDecodeModels.js');
-    const res = await request(makeApp())
-      .post('/api/local-llm/llama-server/download-model')
-      .send({ presetId: 'test-preset', role: 'model' });
-
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ success: true, path: 'models/base.gguf' });
-    expect(downloadSpecDecodeModel).toHaveBeenCalledWith(expect.objectContaining({ presetId: 'test-preset', role: 'model' }));
-  });
-
-  it('POST /api/local-llm/llama-server/download-model rejects an unknown role', async () => {
-    const res = await request(makeApp())
-      .post('/api/local-llm/llama-server/download-model')
-      .send({ presetId: 'test-preset', role: 'sneaky' });
-
-    expect(res.status).toBe(400);
-  });
-
-  it('POST /api/local-llm/download-preflight returns size, dest, and free disk without starting a transfer', async () => {
-    const { previewSpecDecodeDownload, downloadSpecDecodeModel } = await import('../services/specDecodeModels.js');
-    downloadSpecDecodeModel.mockClear();
-    const res = await request(makeApp())
-      .post('/api/local-llm/download-preflight')
-      .send({ kind: 'spec-decode', presetId: 'test-preset', role: 'model' });
-
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({
-      kind: 'spec-decode',
-      destPath: 'models/base.gguf',
-      expectedBytes: 6,
-      freeBytes: 1e12,
-      verdict: 'ok',
-    });
-    expect(previewSpecDecodeDownload).toHaveBeenCalledWith({ presetId: 'test-preset', role: 'model' });
-    expect(downloadSpecDecodeModel).not.toHaveBeenCalled();
-  });
-
-  it('POST /api/local-llm/llama-server/download-model/cancel cancels one active preset download', async () => {
-    const { cancelSpecDecodeModelDownload } = await import('../services/specDecodeModels.js');
-    const res = await request(makeApp())
-      .post('/api/local-llm/llama-server/download-model/cancel')
-      .send({ presetId: 'test-preset', role: 'model' });
-
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ success: true, cancelled: true });
-    expect(cancelSpecDecodeModelDownload).toHaveBeenCalledWith({ presetId: 'test-preset', role: 'model' });
-  });
-
-  it('POST /api/local-llm/llama-server/download-model/remove deletes one preset GGUF', async () => {
-    const { removeSpecDecodeModel } = await import('../services/specDecodeModels.js');
-    const res = await request(makeApp())
-      .post('/api/local-llm/llama-server/download-model/remove')
-      .send({ presetId: 'test-preset', role: 'model' });
-
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ success: true, deleted: true, path: 'models/base.gguf' });
-    expect(removeSpecDecodeModel).toHaveBeenCalledWith({ presetId: 'test-preset', role: 'model' });
-  });
-
-  it('POST /api/local-llm/llama-server/download-model/remove rejects an unknown role', async () => {
-    const res = await request(makeApp())
-      .post('/api/local-llm/llama-server/download-model/remove')
-      .send({ presetId: 'test-preset', role: 'sneaky' });
-
-    expect(res.status).toBe(400);
-  });
-
-  it('POST /api/local-llm/llama-server/start rejects invalid payload', async () => {
-    const res = await request(makeApp())
-      .post('/api/local-llm/llama-server/start')
-      .send({});
-    expect(res.status).toBe(400);
-  });
-
-  it('ends operator-only install progress when llama.cpp installation rejects', async () => {
-    const { installLlamaServer } = await import('../services/llamaServerManager.js');
-    const start = { event: 'start', message: 'Installing llama.cpp via Homebrew…' };
-    installLlamaServer.mockImplementationOnce(async ({ onProgress }) => {
-      onProgress(start);
-      throw new ServerError('package manager exited', { status: 502 });
-    });
-    const app = makeApp();
-    const operatorEmit = vi.fn();
-    const broadcast = vi.fn();
-    app.set('io', { ...recordingOperatorIo(operatorEmit), emit: broadcast });
-
-    const res = await request(app).post('/api/local-llm/llama-server/install');
-
-    expect(res.status).toBe(502);
-    expect(broadcast).not.toHaveBeenCalled();
-    const progressCalls = operatorEmit.mock.calls.filter(([event]) => event === 'localLlm:progress');
-    expect(progressCalls).toEqual([
-      ['localLlm:progress', start],
-      ['localLlm:progress', { event: 'error', message: 'llama.cpp install failed: package manager exited' }],
-    ]);
-  });
-
-  it('POST /api/local-llm/llama-server/upgrade emits progress and returns the result', async () => {
-    const { upgradeLlamaServer } = await import('../services/llamaServerManager.js');
-    upgradeLlamaServer.mockResolvedValueOnce({ success: true, note: 'updated and restarted' });
-    const app = makeApp();
-
-    const res = await request(app).post('/api/local-llm/llama-server/upgrade');
-
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ success: true, note: 'updated and restarted' });
-    expect(upgradeLlamaServer).toHaveBeenCalledWith({ onProgress: expect.any(Function) });
-    expect(app.get('io').emit).toHaveBeenCalledWith(
-      'localLlm:progress',
-      { event: 'complete', message: 'llama.cpp updated — updated and restarted' },
-    );
+      const after = await request(app).get('/api/local-llm/loaded');
+      expect(after.status).toBe(200);
+      expect(after.body.ollama).toEqual([]);
+      expect(getLoadedModels.mock.calls.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      viewer.emit('disconnect');
+    }
   });
 });
-
 
 describe('Jev integration policies', () => {
   it('resolves inherited modes and changes only scorer fields, preserving other policies', async () => {
@@ -1522,49 +1361,6 @@ describe('local LLM catalog and loaded query validation', () => {
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('VALIDATION_ERROR');
     expect(getLoadedModels).not.toHaveBeenCalled();
-  });
-});
-
-describe('llama.cpp provider-model refresh through the mounted Local LLM router', () => {
-  const endpoint = 'http://127.0.0.1:9000/v1';
-  const post = (action, body = {}) => request(makeApp()).post(`/api/local-llm/llama-server/${action}`).send(body);
-
-  beforeEach(() => {
-    syncRuntimeProviderModels.mockClear();
-  });
-
-  it.each([true, false])('refreshes after a successful start (online=%s)', async (online) => {
-    startLlamaServer.mockResolvedValueOnce({ success: true, online, endpoint });
-    expect((await post('start', { model: 'preset' })).status).toBe(200);
-    expect(syncRuntimeProviderModels).toHaveBeenCalledExactlyOnceWith({
-      kind: 'llama', io: expect.any(Object), waitForReady: online ? null : expect.any(Function),
-    });
-    if (!online) {
-      waitForLlamaServerReady.mockResolvedValueOnce({ ready: true });
-      await syncRuntimeProviderModels.mock.calls[0][0].waitForReady();
-      expect(waitForLlamaServerReady).toHaveBeenCalledWith(endpoint);
-    }
-  });
-
-  it('skips refresh when start throws', async () => {
-    startLlamaServer.mockRejectedValueOnce(new ServerError('refused', { status: 400 }));
-    expect((await post('start', { model: 'preset' })).status).toBe(400);
-    expect(syncRuntimeProviderModels).not.toHaveBeenCalled();
-  });
-
-  it('skips refresh for a successful stop', async () => {
-    stopLlamaServer.mockResolvedValueOnce({ success: true });
-    expect((await post('stop')).status).toBe(200);
-    expect(syncRuntimeProviderModels).not.toHaveBeenCalled();
-  });
-
-  it('reports an externally owned daemon as a conflict', async () => {
-    stopLlamaServer.mockResolvedValueOnce({
-      success: false, message: 'An external process is listening.', code: 'EXTERNAL_PROCESS_RUNNING',
-    });
-    const response = await post('stop');
-    expect(response.status).toBe(409);
-    expect(response.body).toMatchObject({ error: 'An external process is listening.', code: 'EXTERNAL_PROCESS_RUNNING' });
   });
 });
 

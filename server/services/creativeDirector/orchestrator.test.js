@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { nextPendingScene, buildTimelineClips } from './orchestrator.js';
+import { buildTimelineClips } from './orchestrator.js';
 import { presetToRenderParams } from '../../lib/creativeDirectorPresets.js';
 
 // Mocks for advanceAfterSceneSettled integration test.
 const mockRunSceneRender = vi.fn(async () => undefined);
+const mockRunStitch = vi.fn(async () => undefined);
 const mockUpdateProject = vi.fn(async () => undefined);
 const mockUpdateScene = vi.fn(async () => undefined);
 const mockEnqueueTreatmentTask = vi.fn(async () => undefined);
@@ -27,7 +28,7 @@ vi.mock('./sceneRunner.js', () => ({
 }));
 
 vi.mock('./stitchRunner.js', () => ({
-  runStitch: vi.fn(async () => undefined),
+  runStitch: (...args) => mockRunStitch(...args),
 }));
 
 vi.mock('./agentBridge.js', () => ({
@@ -82,56 +83,6 @@ const baseProject = {
 };
 
 describe('orchestrator', () => {
-  describe('nextPendingScene', () => {
-    it('returns null when no treatment', () => {
-      expect(nextPendingScene({ ...baseProject, treatment: null })).toBeNull();
-    });
-
-    it('returns the lowest-order non-terminal scene', () => {
-      const project = {
-        ...baseProject,
-        treatment: {
-          scenes: [
-            { sceneId: 's1', order: 0, status: 'accepted' },
-            { sceneId: 's2', order: 1, status: 'pending' },
-            { sceneId: 's3', order: 2, status: 'pending' },
-          ],
-        },
-      };
-      expect(nextPendingScene(project).sceneId).toBe('s2');
-    });
-
-    it('considers rendering / evaluating as in-flight (not next)', () => {
-      // The currently running scene IS the "next" scene from the queue
-      // perspective — the orchestrator returns it so a re-enqueue picks
-      // up where it left off rather than skipping ahead.
-      const project = {
-        ...baseProject,
-        treatment: {
-          scenes: [
-            { sceneId: 's1', order: 0, status: 'accepted' },
-            { sceneId: 's2', order: 1, status: 'rendering' },
-            { sceneId: 's3', order: 2, status: 'pending' },
-          ],
-        },
-      };
-      expect(nextPendingScene(project).sceneId).toBe('s2');
-    });
-
-    it('returns null when every scene is terminal', () => {
-      const project = {
-        ...baseProject,
-        treatment: {
-          scenes: [
-            { sceneId: 's1', order: 0, status: 'accepted' },
-            { sceneId: 's2', order: 1, status: 'failed' },
-          ],
-        },
-      };
-      expect(nextPendingScene(project)).toBeNull();
-    });
-  });
-
   describe('buildTimelineClips', () => {
     it('orders accepted scenes by order field', () => {
       const project = {
@@ -208,6 +159,7 @@ describe('advanceAfterSceneSettled', () => {
 
   beforeEach(() => {
     mockRunSceneRender.mockClear();
+    mockRunStitch.mockClear();
     mockUpdateProject.mockClear();
     mockUpdateScene.mockClear();
     mockEnqueueTreatmentTask.mockClear();
@@ -571,6 +523,80 @@ describe('advanceAfterSceneSettled', () => {
     // render the next pending scene.
     expect(mockRunSceneRender).toHaveBeenCalledTimes(1);
     expect(mockRunSceneRender.mock.calls[0][1].sceneId).toBe('scene-3');
+  });
+
+  it('skips evaluator dispatch when the project flips to paused during orphan frame sampling', async () => {
+    const project = {
+      id: 'cd-pause-mid-sample',
+      status: 'rendering',
+      finalVideoId: null,
+      treatment: {
+        scenes: [
+          { sceneId: 'scene-1', order: 0, status: 'evaluating', renderedJobId: '44444444-4444-4444-8444-444444444444', evaluationFrames: [] },
+        ],
+      },
+      runs: [],
+    };
+    localMod.getProject
+      .mockResolvedValueOnce(project)
+      .mockResolvedValueOnce({ ...project, status: 'paused' });
+    mockExistsSync.mockImplementation((p) => typeof p === 'string' && p.endsWith('.mp4'));
+    mockSampleEvaluationFrames.mockResolvedValueOnce(['f1.jpg']);
+
+    await advanceAfterSceneSettled(project.id);
+
+    expect(mockEnqueueEvaluateTask).not.toHaveBeenCalled();
+    expect(mockRunSceneRender).not.toHaveBeenCalled();
+  });
+
+  it('runs stitch when all scenes are terminal and at least one is accepted', async () => {
+    const project = makeProject({
+      treatment: {
+        scenes: [
+          { sceneId: 'scene-1', order: 0, status: 'accepted', renderedJobId: 'job-1' },
+          { sceneId: 'scene-2', order: 1, status: 'failed' },
+        ],
+      },
+    });
+    localMod.getProject.mockResolvedValueOnce(project);
+
+    await advanceAfterSceneSettled(project.id);
+
+    expect(mockRunStitch).toHaveBeenCalledTimes(1);
+    expect(mockRunStitch).toHaveBeenCalledWith(project.id);
+  });
+
+  it('marks project complete without re-stitching when finalVideoId already exists', async () => {
+    const project = makeProject({
+      status: 'stitching',
+      finalVideoId: 'final-job-1',
+      treatment: {
+        scenes: [{ sceneId: 'scene-1', order: 0, status: 'accepted', renderedJobId: 'job-1' }],
+      },
+    });
+    localMod.getProject.mockResolvedValueOnce(project);
+
+    await advanceAfterSceneSettled(project.id);
+
+    expect(mockUpdateProject).toHaveBeenCalledWith(project.id, { status: 'complete' });
+    expect(mockRunStitch).not.toHaveBeenCalled();
+  });
+
+  it('marks project failed when every scene failed', async () => {
+    const project = makeProject({
+      treatment: {
+        scenes: [
+          { sceneId: 'scene-1', order: 0, status: 'failed' },
+          { sceneId: 'scene-2', order: 1, status: 'failed' },
+        ],
+      },
+    });
+    localMod.getProject.mockResolvedValueOnce(project);
+
+    await advanceAfterSceneSettled(project.id);
+
+    expect(mockUpdateProject).toHaveBeenCalledWith(project.id, { status: 'failed' });
+    expect(mockRunStitch).not.toHaveBeenCalled();
   });
 
   // #1929 — defer scene-0 render until its seeded reference frame settles.

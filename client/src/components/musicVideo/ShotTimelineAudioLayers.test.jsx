@@ -71,6 +71,49 @@ describe('ShotTimeline audio layers', () => {
     expect(onEditAudioLayers).toHaveBeenLastCalledWith([]);
   });
 
+  it('trims a layer by dragging either end, keeping the rest where it sounds', async () => {
+    const onEditAudioLayers = vi.fn(async () => {});
+    renderTimeline({ onEditAudioLayers });
+    const drag = async (handle, from, to) => {
+      fireEvent.pointerDown(handle, { clientX: from, pointerId: 2, button: 0 });
+      fireEvent.pointerMove(handle, { clientX: to, pointerId: 2 });
+      fireEvent.pointerUp(handle, { clientX: to, pointerId: 2 });
+      await act(async () => {});
+    };
+    // 20 px back from the end is a second off the tail.
+    await drag(screen.getByRole('slider', { name: 'Trim the end of sky line' }), 120, 100);
+    expect(onEditAudioLayers).toHaveBeenLastCalledWith([{ ...voice, startSec: 4, inSec: null, outSec: 1 }]);
+    // 10 px in from the start trims half a second off the opening; the rest stays put.
+    await drag(screen.getByRole('slider', { name: 'Trim the start of sky line' }), 80, 90);
+    expect(onEditAudioLayers).toHaveBeenLastCalledWith([{ ...voice, startSec: 4.5, inSec: 0.5, outSec: null }]);
+    // An edge stops short of the other one.
+    await drag(screen.getByRole('slider', { name: 'Trim the end of sky line' }), 120, 0);
+    expect(onEditAudioLayers).toHaveBeenLastCalledWith([{ ...voice, startSec: 4, inSec: null, outSec: 0.1 }]);
+  });
+
+  it('drags a trimmed edge back out as far as the file goes, shows the whole file, and restores it in one tap', async () => {
+    const trimmed = { ...voice, startSec: 4.5, inSec: 0.5, outSec: 1.5 };
+    const onEditAudioLayers = vi.fn(async () => {});
+    renderTimeline({ project: { ...project, audioLayers: [trimmed] }, onEditAudioLayers });
+    const block = screen.getByRole('slider', { name: 'Audio layer sky line' });
+    expect([block.style.left, block.style.width]).toEqual(['90px', '20px']);
+
+    const end = screen.getByRole('slider', { name: 'Trim the end of sky line' });
+    fireEvent.pointerDown(end, { clientX: 110, pointerId: 3, button: 0 });
+    fireEvent.pointerMove(end, { clientX: 300, pointerId: 3 });
+    // Past the file's end it stops at the file's end.
+    expect(block.style.width).toBe('30px');
+    fireEvent.pointerUp(end, { clientX: 300, pointerId: 3 });
+    await act(async () => {});
+    expect(onEditAudioLayers).toHaveBeenLastCalledWith([{ ...trimmed, outSec: null }]);
+
+    // The drag left it selected, which outlines the whole file.
+    const file = screen.getByTestId('audio-layer-file-layer-1');
+    expect([file.style.left, file.style.width]).toEqual(['80px', '40px']);
+    fireEvent.click(screen.getByRole('button', { name: 'Full length' }));
+    expect(onEditAudioLayers).toHaveBeenLastCalledWith([{ ...trimmed, inSec: null, outSec: null, startSec: 4 }]);
+  });
+
   it('draws each shot whose clip sound plays over the music on a Clip sound row, and opens the shot from it', () => {
     const onOpenShot = vi.fn();
     const scenes = [
@@ -152,6 +195,17 @@ describe('useAudioLayerPlayback', () => {
     songAt(songRef.current, 5, true);
     expect(layer.currentTime).toBe(1);
     songAt(songRef.current, 5, false);
+    expect(layer.paused).toBe(true);
+  });
+
+  it('plays a trimmed layer from its in point for its trimmed span', () => {
+    const songRef = { current: null };
+    render(<Dock songRef={songRef} layers={[{ ...voice, inSec: 0.5, outSec: 1.5 }]} />);
+    const [layer] = made;
+    songAt(songRef.current, 4.25, true);
+    expect(layer.play).toHaveBeenCalled();
+    expect(layer.currentTime).toBe(0.75);
+    songAt(songRef.current, 5.2, true);
     expect(layer.paused).toBe(true);
   });
 

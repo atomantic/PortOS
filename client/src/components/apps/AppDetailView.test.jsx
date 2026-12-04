@@ -64,6 +64,7 @@ const APP_READS = {
   'repository-sources': { sources: [] },
   'sprite-bindings': { bindings: [] },
   'task-types': { taskTypeOverrides: {} },
+  'vite-host-check': { hostAllowed: true },
   'work-tracker': { resolved: 'github' },
 };
 
@@ -545,6 +546,46 @@ describe('AppDetailView tabpanel and heading hierarchy', () => {
     const docsPanel = screen.getByRole('tabpanel');
     expect(docsPanel).toHaveAttribute('id', 'app-detail-tabpanel-documents');
     expect(docsPanel).toHaveAttribute('aria-labelledby', 'tab-documents');
+  });
+});
+
+describe('AppDetailView touch targets and QualityTab refresh wiring', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('gives Back, Edit, Launch, Native Launch, and Build header actions coarse-pointer 44px touch targets', async () => {
+    getApp.mockResolvedValue({
+      ...APP,
+      type: 'web',
+      overallStatus: 'online',
+      uiPort: 5555,
+      devUiPort: 5554,
+      nativeLaunch: { label: 'Native', processName: 'example-native' },
+      buildCommand: 'npm run build',
+    });
+    renderDetail();
+
+    expect(await screen.findByRole('link', { name: 'Back to Apps' })).toHaveClass('pointer-coarse:min-h-11', 'pointer-coarse:min-w-11');
+    expect(screen.getByRole('button', { name: 'Edit app' })).toHaveClass('pointer-coarse:min-h-11', 'pointer-coarse:min-w-11');
+    const launchBtn = screen.getByRole('button', { name: 'Launch' });
+    expect(launchBtn).toHaveClass('pointer-coarse:min-h-11');
+    expect(launchBtn.parentElement).toHaveClass('flex-wrap');
+    expect(screen.getByRole('button', { name: 'Dev UI' })).toHaveClass('pointer-coarse:min-h-11');
+    expect(screen.getByRole('button', { name: 'Launch Native for Example App' })).toHaveClass('pointer-coarse:min-h-11');
+    expect(screen.getByRole('button', { name: /Build production UI/ })).toHaveClass('pointer-coarse:min-h-11');
+  });
+
+  it('passes refetch into QualityTab so unavailable quality alerts can retry', async () => {
+    getApp
+      .mockResolvedValueOnce({ ...APP, quality: { unavailable: true, categories: [] } })
+      .mockResolvedValueOnce({ ...APP, quality: { score: 88, ratedCategories: 1, totalCategories: 1, applicableCategories: 1, categories: [] } });
+    renderDetail('/apps/app-1/quality');
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/unavailable/i);
+    fireEvent.click(alert.querySelector('button'));
+    expect(await screen.findByRole('heading', { name: 'Quality: 88/100' })).toBeInTheDocument();
   });
 });
 

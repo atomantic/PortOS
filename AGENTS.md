@@ -127,10 +127,10 @@ Document invariants, safety rationale, external contracts and workarounds in com
 
 ## Code Conventions
 
-- **Error handling**: Express handlers let errors reach the central middleware; no per-handler try/catch. Client code uses the shared boundaries in `client/src/AGENTS.md`. Outside the request lifecycle (PTY/child-process/timer callbacks) wrap hook invocations in try/catch, because an uncaught throw crashes Node.
-- **Functional programming**: no classes; hooks in React. **Zod** route validation lives in `lib/*Validation.js`.
+- **Error handling**: HTTP handlers (`server/lib/http/`) let errors reach the central middleware; no per-handler try/catch. Client code uses the shared boundaries in `client/src/AGENTS.md`. Outside the request lifecycle (PTY/child-process/timer callbacks) wrap hook invocations in try/catch, because an uncaught throw crashes Node.
+- **Functional programming**: no classes; hooks in React. Schema validation (`server/lib/schema/`) lives in `lib/*Validation.js`; routing (`client/src/lib/router/`) and icons (`client/src/components/icons/`) are also CI-enforced owned modules.
 - **Lint is Biome** (`server/biome.jsonc`, `client/biome.jsonc`); `eslint-disable` does nothing. Suppress an enabled rule with `// biome-ignore lint/<group>/<rule>: <reason>`.
-- **Push, don't poll**: the server emits a Socket.IO event when data changes; own mutations apply their response locally; never refetch on a timer ([exceptions](docs/UX_DESIGN_GUIDE.md#realtime-updates-not-polling); client rules in `client/src/AGENTS.md`).
+- **Push, don't poll**: the server emits a realtime event (`server/lib/realtime/`) when data changes; own mutations apply their response locally; never refetch on a timer ([exceptions](docs/UX_DESIGN_GUIDE.md#realtime-updates-not-polling); client rules in `client/src/AGENTS.md`).
 - **Single-line logging** with emoji prefixes and interpolation, never JSON blobs or arrays. **stderr means "investigate"**: `console.error`/`console.warn` only for something actually wrong; guard refusals, skips and handled degraded states stay on `console.log` with a non-failure marker (`server/test/guards/runtime/logLevelConventions.test.js`).
 - **LLM response merging.** Preserve the original for absent or invalid fields. Apply valid empty values as clears. Check types and keep server merges and client `pick` helpers mirrored.
 - **Sentinels**: never let absent, failed-to-fetch or invalid collapse into fetched-and-empty or valid; use an explicit sentinel and validate, not `x.length` or `x || fallback`.

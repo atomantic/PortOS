@@ -8,6 +8,7 @@ import {
   githubPlanOutput,
   FULL_SUITE_SHARDS,
   CLIENT_BROWSER_FANOUT_SUITES,
+  CLIENT_BROWSER_STEPPED_SHARDS,
   CLIENT_FANOUT_TEST_FILES,
   shardIndexes,
 } from './ciPlanOutput.js';
@@ -314,9 +315,9 @@ it('counts the real-Chromium client suites a change reaches and fans the client 
     const menu = inspect(['client/src/components/ui/Menu.jsx']).plan;
     expect(menu).toMatchObject({ full: false, client: { mode: 'related' } });
     expect(menu.client.files.length).toBeLessThan(CLIENT_FANOUT_TEST_FILES);
-    expect(menu.shards.client).toEqual(shardIndexes('full', FULL_SUITE_SHARDS.client));
-    expect(menu.suiteReasons.client).toContain(`4 real-Chromium suites selected (at least ${CLIENT_BROWSER_FANOUT_SUITES}), sharded ${FULL_SUITE_SHARDS.client} ways`);
-    expect(inspect(['client/src/index.css']).plan.shards.client).toEqual(shardIndexes('full', FULL_SUITE_SHARDS.client));
+    expect(menu.shards.client).toEqual(shardIndexes('full', CLIENT_BROWSER_STEPPED_SHARDS));
+    expect(menu.suiteReasons.client).toContain(`4 real-Chromium suites selected (at least ${CLIENT_BROWSER_FANOUT_SUITES}), sharded ${CLIENT_BROWSER_STEPPED_SHARDS} ways`);
+    expect(inspect(['client/src/index.css']).plan.shards.client).toEqual(shardIndexes('full', CLIENT_BROWSER_STEPPED_SHARDS));
     for (const narrow of ['client/src/pages/HtmlPages.jsx', 'client/src/pages/Other.jsx']) {
       const plan = inspect([narrow]).plan;
       expect(plan.client.mode, narrow).toBe('related');

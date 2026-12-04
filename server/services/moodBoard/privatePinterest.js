@@ -42,6 +42,14 @@ function pinSnapshotExpression(pinUrl) {
       const inRelated = (node) => Boolean(node.closest(
         '[data-test-id="masonry-container"], [data-test-id="carousel-pin"], [data-test-id="pin"], [data-test-id="related-pins-grid"]',
       ));
+      // Pinterest can render the closeup itself inside the related-pin masonry
+      // grid, so a named closeup image is only rejected when a related-pin card
+      // sits between it and the closeup container that matched.
+      const relatedCard = '[data-test-id="carousel-pin"], [data-test-id="pin"]';
+      const inCardWithin = (node, container) => {
+        const card = node.closest(relatedCard);
+        return Boolean(card && card !== container && container.contains(card));
+      };
       const named = [
         '[data-test-id="pin-closeup-image"]',
         '[data-test-id="closeup-image"]',
@@ -49,8 +57,9 @@ function pinSnapshotExpression(pinUrl) {
         '[data-test-id="closeup-body"]',
         '[data-test-id="closeup-container"]',
       ].flatMap((selector) => [...document.querySelectorAll(selector)])
-        .flatMap((node) => (node.matches('img') ? [node] : [...node.querySelectorAll('img')]))
-        .filter((node) => !inRelated(node));
+        .filter((container) => !container.closest(relatedCard))
+        .flatMap((container) => (container.matches('img') ? [container] : [...container.querySelectorAll('img')])
+          .filter((node) => !inCardWithin(node, container)));
       const outsideGrid = [...document.querySelectorAll('img')].filter((node) => !inRelated(node) && !node.closest('header, nav'));
       const area = (node) => (node.naturalWidth || node.width || 0) * (node.naturalHeight || node.height || 0);
       return { named, loose: outsideGrid.sort((a, b) => area(b) - area(a)) };

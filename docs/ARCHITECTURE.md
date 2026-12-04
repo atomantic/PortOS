@@ -1,6 +1,6 @@
 # Architecture Overview
 
-PortOS pairs a React workspace with an Express server and host-local services.
+PortOS pairs a React workspace with a Node.js HTTP/realtime server and host-local services.
 PM2 manages the application processes. PostgreSQL with pgvector is the required
 primary datastore. See [product surfaces](features/product-surfaces.md) for
 where features appear in the workspace.
@@ -9,7 +9,7 @@ where features appear in the workspace.
 
 ```mermaid
 flowchart LR
-    Browser[React workspace] <-->|HTTP and Socket.IO| Server[Express server]
+    Browser[React workspace] <-->|HTTP and Realtime| Server[PortOS server]
     Server --> DB[(PostgreSQL and pgvector)]
     Server --> Files[Local files and media]
     Server --> PM2[PM2]
@@ -31,16 +31,9 @@ flowchart LR
 
 ## Data Flow
 
-React calls domain API clients in `client/src/services/`. Express routes validate
-inputs with Zod and delegate to services. Those services read and write
-PostgreSQL or local files, or call host integrations such as PM2. Route errors
-flow through the centralized handler. See the [API guide](API.md) and
-[storage policy](STORAGE.md) for the request and persistence contracts.
+React uses the owned router (`client/src/lib/router/`) and icon set (`client/src/components/icons/`), and calls domain API clients in `client/src/services/`. HTTP routes (`server/lib/http/`) validate inputs with the owned schema validator (`server/lib/schema/`) and delegate to services. Those services read and write PostgreSQL or local files, or call host integrations such as PM2. Route errors flow through the centralized handler. See the [API guide](API.md) and [storage policy](STORAGE.md) for the request and persistence contracts.
 
-The server pushes status, progress and data changes through Socket.IO.
-Clients apply their own mutation responses immediately and reconcile any missed
-events on reconnect. Long-running jobs may also stream updates over SSE. See
-[realtime updates](UX_DESIGN_GUIDE.md#realtime-updates-not-polling).
+The server pushes status, progress and data changes through the owned Socket.IO-compatible realtime layer (`server/lib/realtime/`). Clients apply their own mutation responses immediately and reconcile any missed events on reconnect. Long-running jobs may also stream updates over SSE. Those five owned in-repo modules (`server/lib/http/`, `server/lib/schema/`, `server/lib/realtime/`, `client/src/lib/router/`, `client/src/components/icons/`) are CI-enforced in place of removed upstream packages. See [realtime updates](UX_DESIGN_GUIDE.md#realtime-updates-not-polling).
 
 ### Chief of Staff
 
@@ -79,7 +72,7 @@ operator authority, including when requested by a reachable peer. Use the
 
 | Process | Port | Purpose |
 | --- | --- | --- |
-| `portos-server` | 5555 | Express API and production UI |
+| `portos-server` | 5555 | HTTP/realtime API and production UI |
 | `portos-ui` | 5554 | Vite in development |
 | `portos-browser` | 5556, 5557 | Chromium CDP and health |
 | `portos-cos` | 5558 | Chief of Staff runner |
@@ -92,15 +85,11 @@ PostgreSQL runs outside PM2 as a system service or container. See
 
 ### Adding a New Page
 
-Add the page and its route in `client/src/App.jsx`. Add the command to
-`NAV_COMMANDS` in `server/lib/navManifest.js` for palette and voice discovery,
-and the icon to `NAV_PRESENTATION`. Register and tag optional features through
-the [instance feature registry](INSTANCE_FEATURES.md). Follow the
-[workspace design guide](UX_DESIGN_GUIDE.md).
+A new page is a four-edit workflow: add the page and its route in `client/src/App.jsx`, add the command (without `aliases`/`keywords`) to `NAV_COMMANDS` in `server/lib/navManifest.js`, add matching `aliases`/`keywords` to `NAV_SEARCH_METADATA` in `server/lib/navSearchMetadata.js` (which also exports `resolveNavCommand()`), and add the icon to `NAV_PRESENTATION` in `client/src/lib/navPresentation.js`. Register and tag optional features through the [instance feature registry](INSTANCE_FEATURES.md). Follow the [workspace design guide](UX_DESIGN_GUIDE.md).
 
 ### Adding an API Endpoint
 
-Mount the route in `server/index.js`. Use reusable Zod schemas with
+Mount the route in `server/index.js`. Use reusable `server/lib/schema/` schemas with
 `validateRequest` and send errors through the centralized handler. Register
 operation metadata and errors in `server/lib/apiOperationContracts.js`, adding
 `x-portos-tool` if the operation is agent-callable. Declare emitted events in

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { runInNewContext } from 'node:vm';
 
 const store = vi.hoisted(() => ({
   getBoard: vi.fn(),
@@ -196,5 +197,74 @@ describe('importPrivatePinterestBoard', () => {
       .rejects.toMatchObject({ status: 503, code: 'BROWSER_UNAVAILABLE' });
 
     expect(browser.navigateToUrlPinned).not.toHaveBeenCalled();
+  });
+});
+
+// A minimal DOM covering only the selector shapes the Pin snapshot uses
+// (`tag`, `[attr="value"]`, `tag[attr="value"]` and comma lists), so the
+// shipped expression runs against Pinterest-shaped markup instead of a mock.
+function el(tag, attrs = {}, children = []) {
+  const node = { tag, attrs, children, parent: null, ...(tag === 'img' && { src: attrs.src, currentSrc: attrs.src }) };
+  for (const child of children) child.parent = node;
+  const simpleMatch = (part) => {
+    const [, name, attr, value] = part.trim().match(/^([a-z]*)(?:\[([\w-]+)="([^"]*)"\])?$/);
+    return (!name || name === tag) && (!attr || attrs[attr] === value);
+  };
+  const descendants = () => node.children.flatMap(child => [child, ...child.descendants()]);
+  return Object.assign(node, {
+    descendants,
+    getAttribute: name => attrs[name] ?? null,
+    matches: sel => sel.split(',').some(simpleMatch),
+    closest: sel => { for (let n = node; n; n = n.parent) if (n.matches(sel)) return n; return null; },
+    contains: other => { for (let n = other; n; n = n.parent) if (n === node) return true; return false; },
+    querySelectorAll: sel => descendants().filter(n => n.matches(sel)),
+    querySelector: sel => descendants().find(n => n.matches(sel)) ?? null,
+  });
+}
+
+const pinImage = (name) => el('img', { src: `https://i.pinimg.com/1200x/example/${name}.jpg` });
+const relatedCard = () => el('div', { 'data-test-id': 'pin' }, [
+  el('div', { 'data-test-id': 'closeup-image' }, [pinImage('related')]),
+]);
+
+async function importSinglePinFrom(body) {
+  const root = el('html', {}, [body]);
+  resolvePublicUrl.mockResolvedValue(firstPin.source);
+  browser.getHealthStatus.mockResolvedValue({ connected: true });
+  browser.navigateToUrlPinned.mockImplementation(async (url, { evaluateExpression }) => ({
+    url,
+    evalResult: await runInNewContext(evaluateExpression, {
+      document: root, location: new URL(url), URL, setTimeout: done => done(),
+    }),
+  }));
+  return importPrivatePinterestBoard('mb-example', { url: firstPin.source });
+}
+
+describe('single Pin closeup snapshot', () => {
+  it('imports the closeup Pinterest renders inside the related-pin grid, not an earlier related card', async () => {
+    const page = el('div', { 'data-test-id': 'closeup-container' }, [
+      el('div', { 'data-test-id': 'relatedPins' }, [
+        el('div', { 'data-test-id': 'masonry-container' }, [
+          relatedCard(),
+          el('div', { 'data-test-id': 'closeup-body' }, [
+            el('div', { 'data-test-id': 'closeup-image-main' }, [pinImage('own')]),
+          ]),
+        ]),
+      ]),
+    ]);
+
+    expect(await importSinglePinFrom(page)).toMatchObject({ added: 1, found: 1 });
+    expect(downloadPinImage).toHaveBeenCalledWith(expect.objectContaining({
+      source: firstPin.source, imageUrl: 'https://i.pinimg.com/1200x/example/own.jpg',
+    }));
+  });
+
+  it('refuses a page whose only closeup image belongs to a related-pin card', async () => {
+    const page = el('div', { 'data-test-id': 'closeup-container' }, [
+      el('div', { 'data-test-id': 'masonry-container' }, [relatedCard()]),
+    ]);
+
+    await expect(importSinglePinFrom(page)).rejects.toMatchObject({ status: 502, code: 'PINTEREST_PIN_UNAVAILABLE' });
+    expect(downloadPinImage).not.toHaveBeenCalled();
   });
 });

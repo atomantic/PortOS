@@ -14,9 +14,9 @@ import { saveProcessList } from '../services/pm2.js';
 import { resetProviderReadinessCache } from '../services/provider/providerReadiness.js';
 import { syncRuntimeProviderModels } from '../services/localRuntimeProviderSync.js';
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
-import { getLlamaServerStatus, waitForLlamaServerReady } from '../services/llamaServerManager.js';
+import * as llama from '../services/llamaServerManager.js';
 import { setLlamaServerAutoStart } from '../services/llamaServerAutoStart.js';
-import { getSpecDecodePresetStatus } from '../services/specDecodeModels.js';
+import * as specDecode from '../services/specDecodeModels.js';
 import localLlmRuntimes from './localLlmRuntimes.js';
 
 vi.mock('../services/llamaServerManager.js', () => ({
@@ -97,9 +97,8 @@ beforeEach(() => {
   mkserve.getMkserveRuntimeStatus.mockResolvedValue(bundleStatus);
 });
 
-function makeApp(auth = operator) {
+function makeApp(auth = operator, io = recordingOperatorIo()) {
   const app = express();
-  const io = recordingOperatorIo();
   app.set('io', io);
   app.use(express.json());
   app.use((req, _res, next) => {
@@ -120,8 +119,8 @@ describe('PUT /llama-server/auto-start', () => {
   it('saves the toggle, refreshes readiness after a toggle-time start, and returns fresh status', async () => {
     const launched = { online: false, endpoint };
     setLlamaServerAutoStart.mockResolvedValue({ autoStart: true, started: true, reason: 'started', launched });
-    getLlamaServerStatus.mockResolvedValue({ installed: true, running: true, autoStart: true });
-    getSpecDecodePresetStatus.mockResolvedValue([]);
+    llama.getLlamaServerStatus.mockResolvedValue({ installed: true, running: true, autoStart: true });
+    specDecode.getSpecDecodePresetStatus.mockResolvedValue([]);
 
     const res = await makeApp().put('llama-server/auto-start', { enabled: true });
 
@@ -132,7 +131,7 @@ describe('PUT /llama-server/auto-start', () => {
     expect(resetProviderReadinessCache).toHaveBeenCalledTimes(1);
     expect(syncRuntimeProviderModels).toHaveBeenCalledWith(expect.objectContaining({ kind: 'llama' }));
     await syncRuntimeProviderModels.mock.calls[0][0].waitForReady();
-    expect(waitForLlamaServerReady).toHaveBeenCalledWith(endpoint);
+    expect(llama.waitForLlamaServerReady).toHaveBeenCalledWith(endpoint);
   });
 
   it('rejects a malformed body without touching the setting', async () => {
@@ -142,7 +141,194 @@ describe('PUT /llama-server/auto-start', () => {
   });
 });
 
+describe('llama-server routes', () => {
+  const preset = { id: 'test-preset', label: 'Test', specType: 'draft-dspark', model: null, draftModel: null };
+
+  beforeEach(() => {
+    llama.getLlamaServerStatus.mockResolvedValue({ installed: true, running: false });
+    llama.getLlamaServerUpdateStatus.mockResolvedValue({
+      version: null,
+      latestVersion: null,
+      updateAvailable: false,
+      canUpgrade: false,
+      downloadUrl: 'https://github.com/ggml-org/llama.cpp/releases',
+    });
+    specDecode.getSpecDecodePresetStatus.mockResolvedValue([preset]);
+    specDecode.downloadSpecDecodeModel.mockResolvedValue({ success: true, path: 'models/base.gguf', file: 'base.gguf' });
+    specDecode.cancelSpecDecodeModelDownload.mockReturnValue(true);
+    specDecode.removeSpecDecodeModel.mockResolvedValue({ success: true, deleted: true, path: 'models/base.gguf' });
+  });
+
+  it('GET /llama-server/status returns status with the weight presets', async () => {
+    const res = await makeApp().get('llama-server/status');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      installed: true,
+      running: false,
+      presets: [preset],
+    });
+  });
+
+  it('GET /llama-server/status keeps Homebrew probes out of lifecycle status', async () => {
+    const res = await makeApp().get('llama-server/status');
+
+    expect(res.status).toBe(200);
+    expect(llama.getLlamaServerUpdateStatus).not.toHaveBeenCalled();
+    expect(res.body).not.toHaveProperty('updateAvailable');
+  });
+
+  it('GET /llama-server/update-status returns llama.cpp update metadata', async () => {
+    llama.getLlamaServerUpdateStatus.mockResolvedValueOnce({
+      version: '0.1.1-dev',
+      latestVersion: '0.3.0',
+      updateAvailable: true,
+      canUpgrade: true,
+      downloadUrl: 'https://github.com/ggml-org/llama.cpp/releases',
+    });
+
+    const res = await makeApp().get('llama-server/update-status');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      version: '0.1.1-dev',
+      latestVersion: '0.3.0',
+      updateAvailable: true,
+      canUpgrade: true,
+    });
+  });
+
+  it('GET /llama-server/status publishes the drafter-free spec types', async () => {
+    // The card renders the picker from this list, so a launch with no drafter
+    // GGUF (`ngram-map-k`) has to be reachable without the user knowing the
+    // llama.cpp vocabulary by heart.
+    const res = await makeApp().get('llama-server/status');
+    expect(res.status).toBe(200);
+    expect(res.body.specTypes.map((entry) => entry.id)).toEqual(
+      expect.arrayContaining(['ngram-map-k', 'draft-dflash', 'none']),
+    );
+  });
+
+  it('POST /llama-server/download-model fetches one preset GGUF', async () => {
+    const res = await makeApp().post('llama-server/download-model', { presetId: 'test-preset', role: 'model' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ success: true, path: 'models/base.gguf' });
+    expect(specDecode.downloadSpecDecodeModel).toHaveBeenCalledWith(expect.objectContaining({ presetId: 'test-preset', role: 'model' }));
+  });
+
+  it('POST /llama-server/download-model rejects an unknown role', async () => {
+    const res = await makeApp().post('llama-server/download-model', { presetId: 'test-preset', role: 'sneaky' });
+
+    expect(res.status).toBe(400);
+    expect(specDecode.downloadSpecDecodeModel).not.toHaveBeenCalled();
+  });
+
+  it('POST /llama-server/download-model/cancel cancels one active preset download', async () => {
+    const res = await makeApp().post('llama-server/download-model/cancel', { presetId: 'test-preset', role: 'model' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true, cancelled: true });
+    expect(specDecode.cancelSpecDecodeModelDownload).toHaveBeenCalledWith({ presetId: 'test-preset', role: 'model' });
+  });
+
+  it('POST /llama-server/download-model/remove deletes one preset GGUF', async () => {
+    const res = await makeApp().post('llama-server/download-model/remove', { presetId: 'test-preset', role: 'model' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ success: true, deleted: true, path: 'models/base.gguf' });
+    expect(specDecode.removeSpecDecodeModel).toHaveBeenCalledWith({ presetId: 'test-preset', role: 'model' });
+  });
+
+  it('POST /llama-server/download-model/remove rejects an unknown role', async () => {
+    const res = await makeApp().post('llama-server/download-model/remove', { presetId: 'test-preset', role: 'sneaky' });
+
+    expect(res.status).toBe(400);
+    expect(specDecode.removeSpecDecodeModel).not.toHaveBeenCalled();
+  });
+
+  it('POST /llama-server/start rejects invalid payload', async () => {
+    const res = await makeApp().post('llama-server/start', {});
+    expect(res.status).toBe(400);
+    expect(llama.startLlamaServer).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('refreshes provider models after a successful start (online=%s)', async (online) => {
+    const { io, post } = makeApp();
+    llama.startLlamaServer.mockResolvedValueOnce({ success: true, online, endpoint });
+    expect((await post('llama-server/start', { model: 'preset' })).status).toBe(200);
+    expect(resetProviderReadinessCache).toHaveBeenCalledOnce();
+    expect(syncRuntimeProviderModels).toHaveBeenCalledExactlyOnceWith({
+      kind: 'llama', io, waitForReady: online ? null : expect.any(Function),
+    });
+    if (!online) {
+      llama.waitForLlamaServerReady.mockResolvedValueOnce({ ready: true });
+      await syncRuntimeProviderModels.mock.calls[0][0].waitForReady();
+      expect(llama.waitForLlamaServerReady).toHaveBeenCalledWith(endpoint);
+    }
+  });
+
+  it('skips provider-model refresh when start throws', async () => {
+    llama.startLlamaServer.mockRejectedValueOnce(new ServerError('refused', { status: 400 }));
+    expect((await makeApp().post('llama-server/start', { model: 'preset' })).status).toBe(400);
+    expect(syncRuntimeProviderModels).not.toHaveBeenCalled();
+  });
+
+  it('skips provider-model refresh for a successful stop', async () => {
+    llama.stopLlamaServer.mockResolvedValueOnce({ success: true });
+    expect((await makeApp().post('llama-server/stop')).status).toBe(200);
+    expect(resetProviderReadinessCache).toHaveBeenCalledOnce();
+    expect(syncRuntimeProviderModels).not.toHaveBeenCalled();
+  });
+
+  it('reports an externally owned daemon as a conflict on stop', async () => {
+    llama.stopLlamaServer.mockResolvedValueOnce({
+      success: false, message: 'An external process is listening.', code: 'EXTERNAL_PROCESS_RUNNING',
+    });
+    const response = await makeApp().post('llama-server/stop');
+    expect(response.status).toBe(409);
+    expect(response.body).toMatchObject({ error: 'An external process is listening.', code: 'EXTERNAL_PROCESS_RUNNING' });
+    expect(syncRuntimeProviderModels).not.toHaveBeenCalled();
+  });
+
+  it('ends operator-only install progress when llama.cpp installation rejects', async () => {
+    const start = { event: 'start', message: 'Installing llama.cpp via Homebrew…' };
+    llama.installLlamaServer.mockImplementationOnce(async ({ onProgress }) => {
+      onProgress(start);
+      throw new ServerError('package manager exited', { status: 502 });
+    });
+    const operatorEmit = vi.fn();
+    const broadcast = vi.fn();
+    const { post } = makeApp(operator, { ...recordingOperatorIo(operatorEmit), emit: broadcast });
+
+    const res = await post('llama-server/install');
+
+    expect(res.status).toBe(502);
+    expect(broadcast).not.toHaveBeenCalled();
+    const progressCalls = operatorEmit.mock.calls.filter(([event]) => event === 'localLlm:progress');
+    expect(progressCalls).toEqual([
+      ['localLlm:progress', start],
+      ['localLlm:progress', { event: 'error', message: 'llama.cpp install failed: package manager exited' }],
+    ]);
+  });
+
+  it('POST /llama-server/upgrade emits progress and returns the result', async () => {
+    llama.upgradeLlamaServer.mockResolvedValueOnce({ success: true, note: 'updated and restarted' });
+    const { io, post } = makeApp();
+
+    const res = await post('llama-server/upgrade');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true, note: 'updated and restarted' });
+    expect(llama.upgradeLlamaServer).toHaveBeenCalledWith({ onProgress: expect.any(Function) });
+    expect(io.emit).toHaveBeenCalledWith(
+      'localLlm:progress',
+      { event: 'complete', message: 'llama.cpp updated — updated and restarted' },
+    );
+  });
+});
+
 it.each([
+  ['llama-server', llama.getLlamaServerStatus],
   ['mtplx', mtplx.getMtplxServerStatus],
   ['slotstream', slotstream.getSlotstreamServerStatus],
   ['splash', getSplashRuntimeStatus],

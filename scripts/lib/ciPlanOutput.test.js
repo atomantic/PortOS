@@ -8,8 +8,12 @@ import {
   formatPlanSummary,
   githubPlanOutput,
   FULL_SUITE_SHARDS,
+  CLIENT_BROWSER_FANOUT_SUITES,
+  CLIENT_BROWSER_FULL_FANOUT_SUITES,
+  CLIENT_BROWSER_STEPPED_SHARDS,
   CLIENT_FANOUT_TEST_FILES,
   MAX_TARGETED_TEST_FILES,
+  runnerShardCount,
   shardIndexes,
 } from './ciPlanOutput.js';
 import { TRACKED } from '../fixtures/ciPlanTrackedFiles.js';
@@ -17,15 +21,68 @@ import { buildCiTestPlan } from '../ci-test-plan.js';
 import { BROWSER_SUITES, browserShardSlice } from './browserSuites.js';
 import { browserTestProfileFiles } from './browserTestProfiles.js';
 import { WINDOWS_CONTRACT_TESTS } from './ciPlanRules.js';
+import { serverShardSlice } from './testMemoRunner.js';
 
-it('fans a test-only client plan out once it names four real-Chromium suites (#17616)', () => {
-  const browser = Array.from({ length: 4 }, (_, i) => `client/src/components/s${i}.browser.test.js`);
-  const trackedFiles = [...browser, 'client/src/components/plain.test.jsx'];
-  const four = buildCiTestPlan(browser, { trackedFiles });
-  expect(four.client).toMatchObject({ mode: 'files', files: browser });
-  expect(four.shards.client).toEqual(shardIndexes('full', FULL_SUITE_SHARDS.client));
-  const three = buildCiTestPlan([...browser.slice(0, 3), 'client/src/components/plain.test.jsx'], { trackedFiles });
+it('uses a stepped 2-shard client matrix for 4–7 browser suites and full 6 shards for 8+ or >400 files (#17616, #21379)', () => {
+  const source = 'client/src/components/settings/SettingsPanel.jsx';
+  const browser = Array.from({ length: 8 }, (_, i) => `client/src/components/settings/s${i}.browser.test.js`);
+  const plain = Array.from({ length: CLIENT_FANOUT_TEST_FILES }, (_, i) => `client/src/components/settings/plain${String(i).padStart(3, '0')}.test.jsx`);
+  const trackedFiles = [source, ...browser, ...plain];
+  const fullClientShards = shardIndexes('full', FULL_SUITE_SHARDS.client);
+  const steppedClientShards = shardIndexes('full', CLIENT_BROWSER_STEPPED_SHARDS);
+
+  const three = buildCiTestPlan([...browser.slice(0, 3), plain[0]], { trackedFiles });
   expect(three.shards.client).toEqual([1]);
+  expect(three.suiteReasons.client).not.toMatch(/sharded/);
+
+  for (const count of [CLIENT_BROWSER_FANOUT_SUITES, 5, 6, CLIENT_BROWSER_FULL_FANOUT_SUITES - 1]) {
+    const selected = browser.slice(0, count);
+    const plan = buildCiTestPlan(selected, { trackedFiles });
+    expect(plan.client, `${count} browser suites`).toMatchObject({ mode: 'files', files: selected });
+    expect(plan.shards.client, `${count} browser suites`).toEqual(steppedClientShards);
+    expect(plan.suiteReasons.client, `${count} browser suites`)
+      .toContain(`${count} real-Chromium suites selected (at least ${CLIENT_BROWSER_FANOUT_SUITES}), sharded ${CLIENT_BROWSER_STEPPED_SHARDS} ways`);
+  }
+
+  // Exact 400-file boundary with 4–7 browser suites stays on [1, 2], while 401 files escalates to [1..6].
+  const atCapWithSeven = [...browser.slice(0, 7), ...plain.slice(0, CLIENT_FANOUT_TEST_FILES - 7)];
+  const atCapPlan = buildCiTestPlan([source], { trackedFiles: [source, ...atCapWithSeven] });
+  expect(atCapPlan.full).toBe(false);
+  expect(atCapPlan.client.files).toHaveLength(CLIENT_FANOUT_TEST_FILES);
+  expect(atCapPlan.shards.client).toEqual(steppedClientShards);
+  const coveredStepped = atCapPlan.shards.client.flatMap((index) => serverShardSlice(atCapPlan.client.files, {
+    repoRoot: '/repo', scope: 'client', index, count: atCapPlan.shards.client.length,
+  }));
+  expect(coveredStepped.sort()).toEqual([...atCapPlan.client.files].sort());
+
+  const overCapWithFour = [...browser.slice(0, 4), ...plain.slice(0, CLIENT_FANOUT_TEST_FILES - 3)];
+  const overCapPlan = buildCiTestPlan([source], { trackedFiles: [source, ...overCapWithFour] });
+  expect(overCapPlan.full).toBe(false);
+  expect(overCapPlan.client.files).toHaveLength(CLIENT_FANOUT_TEST_FILES + 1);
+  expect(overCapPlan.shards.client).toEqual(fullClientShards);
+  expect(overCapPlan.suiteReasons.client).toContain(`exceed the ${CLIENT_FANOUT_TEST_FILES}-file cap, sharded ${FULL_SUITE_SHARDS.client} ways`);
+
+  const eight = buildCiTestPlan(browser, { trackedFiles });
+  expect(eight.client).toMatchObject({ mode: 'files', files: browser });
+  expect(eight.shards.client).toEqual(fullClientShards);
+  expect(eight.suiteReasons.client)
+    .toContain(`${CLIENT_BROWSER_FULL_FANOUT_SUITES} real-Chromium suites selected (at least ${CLIENT_BROWSER_FULL_FANOUT_SUITES}), sharded ${FULL_SUITE_SHARDS.client} ways`);
+  const coveredFull = eight.shards.client.flatMap((index) => serverShardSlice(eight.client.files, {
+    repoRoot: '/repo', scope: 'client', index, count: eight.shards.client.length,
+  }));
+  expect(coveredFull.sort()).toEqual([...eight.client.files].sort());
+
+  // Direct boundary checks on runnerShardCount and fansOut.
+  expect(runnerShardCount('client', { mode: 'files', files: [] }, 0, 3)).toBe(1);
+  expect(runnerShardCount('client', { mode: 'files', files: [] }, 0, 4)).toBe(2);
+  expect(runnerShardCount('client', { mode: 'files', files: [] }, 0, 7)).toBe(2);
+  expect(runnerShardCount('client', { mode: 'files', files: [] }, 0, 8)).toBe(6);
+  expect(runnerShardCount('client', { mode: 'related', files: [] }, CLIENT_FANOUT_TEST_FILES, 7)).toBe(2);
+  expect(runnerShardCount('client', { mode: 'related', files: [] }, CLIENT_FANOUT_TEST_FILES + 1, 4)).toBe(6);
+  expect(runnerShardCount('client', { mode: 'skip', files: [] }, 0, 10)).toBe(1);
+  expect(fansOut('client', { mode: 'files', files: [] }, 0, 3)).toBe(false);
+  expect(fansOut('client', { mode: 'files', files: [] }, 0, 4)).toBe(true);
+  expect(fansOut('client', { mode: 'files', files: [] }, 0, 8)).toBe(true);
 });
 
 describe('CI plan shard selection', () => {

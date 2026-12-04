@@ -245,6 +245,14 @@ async function pausePlanWithResidual(projectId, reason) {
   console.log(`⏸️  CD plan ${projectId} paused: ${reason}`);
 }
 
+function patchPlanStep(projectId, stepId, patch, expectedProductionRevision) {
+  return updatePlanStep(
+    projectId,
+    stepId,
+    expectedProductionRevision === undefined ? patch : { expectedProductionRevision, ...patch },
+  );
+}
+
 async function finishRun(projectId, runId, status, failureReason) {
   if (!runId) return;
   await updateRun(projectId, runId, {
@@ -422,7 +430,7 @@ async function runPlanStep(project, step) {
   let run;
   try {
     if (project.status !== 'rendering') await updateProject(projectId, { status: 'rendering' });
-    await updatePlanStep(projectId, step.stepId, { ...(step.expectedProductionRevision === undefined ? {} : { expectedProductionRevision: step.expectedProductionRevision }), status: 'running', startedAt: nowISO() });
+    await patchPlanStep(projectId, step.stepId, { status: 'running', startedAt: nowISO() }, step.expectedProductionRevision);
     run = await recordRun(projectId, {
       kind: 'plan-step', stepId: step.stepId, toolName: step.toolName, status: 'running',
     });
@@ -441,7 +449,7 @@ async function runPlanStep(project, step) {
   if (resolved.error) {
     await finishRun(projectId, run?.runId, 'failed', resolved.error);
     const bumped = (step.retryCount || 0) + 1;
-    await updatePlanStep(projectId, step.stepId, { ...(step.expectedProductionRevision === undefined ? {} : { expectedProductionRevision: step.expectedProductionRevision }), status: 'failed', retryCount: bumped, result: { error: resolved.error } });
+    await patchPlanStep(projectId, step.stepId, { status: 'failed', retryCount: bumped, result: { error: resolved.error } }, step.expectedProductionRevision);
     console.error(`❌ CD plan ${projectId}: step "${step.stepId}" ${resolved.error}`);
     return handlePlanStepFailure(projectId, { ...step, retryCount: bumped });
   }
@@ -462,21 +470,52 @@ async function runPlanStep(project, step) {
   return settlePlanStepDispatch(projectId, resolvedStep, run?.runId, dispatch);
 }
 
+function describeGateRejection(step, dispatch) {
+  const reason = dispatch?.reason || 'rejected';
+  const isProjectBudget = reason === 'project-budget' && dispatch?.budgetCap != null;
+  const used = dispatch?.used ?? 0;
+  const stepResult = isProjectBudget ? { reason, budgetCap: dispatch.budgetCap, used } : { reason };
+  const pauseMessage = isProjectBudget
+    ? `Step "${step.stepId}" (${step.toolName}) rejected by the creative gate: ${reason} (${used}/${dispatch.budgetCap} autonomous actions today — raise the directive budget cap or wait until UTC midnight, then resume)`
+    : `Step "${step.stepId}" (${step.toolName}) rejected by the creative gate: ${reason}`;
+  return { reason, stepResult, pauseMessage };
+}
+
+function armLongRunningStepListener(projectId, step, runId, result) {
+  const jobId = result?.jobId;
+  if (jobId) {
+    armPlanJobListener(projectId, step.stepId, jobId, runId, step.expectedProductionRevision);
+    return true;
+  }
+  // Series Autopilot returns a run handle (`runId`), not a media jobId — settle
+  // this step off the in-process autopilot event bus (CDO Phase 3, #2185): the
+  // step stays `running` until the underlying autopilot run reaches a terminal
+  // frame. A pause surfaces as a BLOCKED step (never auto-retried); an error
+  // routes through the failure handler. `alreadyRunning` means the tool
+  // attached to a live run instead of double-starting — we observe it the same.
+  const seriesId = step.args?.seriesId;
+  if (step.toolName === AUTOPILOT_TOOL_NAME && seriesId && result?.runId) {
+    armAutopilotListener(projectId, step.stepId, seriesId, runId, result, step.expectedProductionRevision);
+    return true;
+  }
+  return false;
+}
+
+async function completePlanStep(projectId, step, runId, result, doneLog) {
+  await finishRun(projectId, runId, 'completed');
+  await patchPlanStep(projectId, step.stepId, { status: 'done', result }, step.expectedProductionRevision);
+  if (doneLog) console.log(doneLog);
+  return advanceAfterPlanStepSettled(projectId);
+}
+
 async function settlePlanStepDispatch(projectId, step, runId, dispatch) {
   // Gate rejection (autonomy off / over budget / wrapped-service refusal): the
   // step did no work. Block it + pause so a human can raise the budget / flip
   // autonomy and Resume — the CD never silently retries around a governance stop.
   if (!dispatch || (dispatch.ok !== true && !dispatch.threw)) {
-    const reason = dispatch?.reason || 'rejected';
-    const isProjectBudget = reason === 'project-budget' && dispatch?.budgetCap != null;
-    const stepResult = isProjectBudget
-      ? { reason, budgetCap: dispatch.budgetCap, used: dispatch.used ?? 0 }
-      : { reason };
-    const pauseMessage = isProjectBudget
-      ? `Step "${step.stepId}" (${step.toolName}) rejected by the creative gate: ${reason} (${dispatch.used ?? 0}/${dispatch.budgetCap} autonomous actions today — raise the directive budget cap or wait until UTC midnight, then resume)`
-      : `Step "${step.stepId}" (${step.toolName}) rejected by the creative gate: ${reason}`;
+    const { reason, stepResult, pauseMessage } = describeGateRejection(step, dispatch);
     await finishRun(projectId, runId, 'failed', reason);
-    await updatePlanStep(projectId, step.stepId, { ...(step.expectedProductionRevision === undefined ? {} : { expectedProductionRevision: step.expectedProductionRevision }), status: 'blocked', result: stepResult });
+    await patchPlanStep(projectId, step.stepId, { status: 'blocked', result: stepResult }, step.expectedProductionRevision);
     return pausePlanWithResidual(projectId, pauseMessage);
   }
   // Real tool error → mark failed, then bounded re-plan or pause.
@@ -484,42 +523,24 @@ async function settlePlanStepDispatch(projectId, step, runId, dispatch) {
     const error = dispatch.error || 'tool error';
     await finishRun(projectId, runId, 'failed', error);
     const bumped = (step.retryCount || 0) + 1;
-    await updatePlanStep(projectId, step.stepId, { ...(step.expectedProductionRevision === undefined ? {} : { expectedProductionRevision: step.expectedProductionRevision }), status: 'failed', retryCount: bumped, result: { error } });
+    await patchPlanStep(projectId, step.stepId, { status: 'failed', retryCount: bumped, result: { error } }, step.expectedProductionRevision);
     return handlePlanStepFailure(projectId, { ...step, retryCount: bumped });
   }
   // dry-run — the whole plan is walked as a preview (no side effects executed).
   if (dispatch.planned || dispatch.mode === 'dry-run') {
-    await finishRun(projectId, runId, 'completed');
-    await updatePlanStep(projectId, step.stepId, { ...(step.expectedProductionRevision === undefined ? {} : { expectedProductionRevision: step.expectedProductionRevision }), status: 'done', result: { planned: true } });
-    return advanceAfterPlanStepSettled(projectId);
+    return completePlanStep(projectId, step, runId, { planned: true });
   }
   // Long-running (media render / job): stay `running` until the underlying job
   // settles; a completion event re-fires the loop.
   if (dispatch.longRunning) {
-    const jobId = dispatch.result?.jobId;
-    if (jobId) return armPlanJobListener(projectId, step.stepId, jobId, runId, step.expectedProductionRevision);
-    // Series Autopilot returns a run handle (`runId`), not a media jobId — settle
-    // this step off the in-process autopilot event bus (CDO Phase 3, #2185): the
-    // step stays `running` until the underlying autopilot run reaches a terminal
-    // frame. A pause surfaces as a BLOCKED step (never auto-retried); an error
-    // routes through the failure handler. `alreadyRunning` means the tool
-    // attached to a live run instead of double-starting — we observe it the same.
-    const seriesId = step.args?.seriesId;
-    if (step.toolName === AUTOPILOT_TOOL_NAME && seriesId && dispatch.result?.runId) {
-      return armAutopilotListener(projectId, step.stepId, seriesId, runId, dispatch.result, step.expectedProductionRevision);
-    }
+    if (armLongRunningStepListener(projectId, step, runId, dispatch.result)) return;
     // A long-running tool with no observable handle at all — mark done on start so
     // the plan makes progress; the underlying work continues on its own.
     console.log(`⚠️ CD plan ${projectId}: step "${step.stepId}" (${step.toolName}) is long-running with no observable handle — marking done on start`);
-    await finishRun(projectId, runId, 'completed');
-    await updatePlanStep(projectId, step.stepId, { ...(step.expectedProductionRevision === undefined ? {} : { expectedProductionRevision: step.expectedProductionRevision }), status: 'done', result: summarizeResult(dispatch.result) });
-    return advanceAfterPlanStepSettled(projectId);
+    return completePlanStep(projectId, step, runId, summarizeResult(dispatch.result));
   }
   // Synchronous success (free / llm non-long-running).
-  await finishRun(projectId, runId, 'completed');
-  await updatePlanStep(projectId, step.stepId, { ...(step.expectedProductionRevision === undefined ? {} : { expectedProductionRevision: step.expectedProductionRevision }), status: 'done', result: summarizeResult(dispatch.result) });
-  console.log(`✅ CD plan ${projectId}: step "${step.stepId}" done`);
-  return advanceAfterPlanStepSettled(projectId);
+  return completePlanStep(projectId, step, runId, summarizeResult(dispatch.result), `✅ CD plan ${projectId}: step "${step.stepId}" done`);
 }
 
 // Bounded re-planning (autopilot's convergence-pause contract): on a step
@@ -574,10 +595,10 @@ function armPlanJobListener(projectId, stepId, jobId, runId, expectedProductionR
     maintenance.continueSettlement(async () => {
       if (!await finishCurrentPlanRun(projectId, stepId, runId, success ? 'completed' : 'failed', success ? undefined : `job ${job.status}`)) return;
       if (success) {
-        await updatePlanStep(projectId, stepId, { ...(expectedProductionRevision === undefined ? {} : { expectedProductionRevision }), status: 'done', result: { jobId } });
+        await patchPlanStep(projectId, stepId, { status: 'done', result: { jobId } }, expectedProductionRevision);
         await advanceAfterPlanStepSettled(projectId);
       } else {
-        await updatePlanStep(projectId, stepId, { ...(expectedProductionRevision === undefined ? {} : { expectedProductionRevision }), status: 'failed', result: { jobId, jobStatus: job.status } });
+        await patchPlanStep(projectId, stepId, { status: 'failed', result: { jobId, jobStatus: job.status } }, expectedProductionRevision);
         await handlePlanStepFailure(projectId, { stepId, toolName: '(long-running job)', retryCount: 0 });
       }
     }).catch((e) => logPlanSettlementFailure(`❌ CD plan ${projectId} job settle for ${stepId} failed`, e));
@@ -617,7 +638,7 @@ async function settleAutopilotStep(projectId, stepId, runId, payload, expectedPr
   const type = payload?.type;
   if (type === 'complete') {
     if (!await finishCurrentPlanRun(projectId, stepId, runId, 'completed')) return;
-    await updatePlanStep(projectId, stepId, { ...(expectedProductionRevision === undefined ? {} : { expectedProductionRevision }), status: 'done', result: summarizeAutopilotResult(payload) });
+    await patchPlanStep(projectId, stepId, { status: 'done', result: summarizeAutopilotResult(payload) }, expectedProductionRevision);
     console.log(`✅ CD plan ${projectId}: autopilot step "${stepId}" complete`);
     return advanceAfterPlanStepSettled(projectId);
   }
@@ -628,17 +649,17 @@ async function settleAutopilotStep(projectId, stepId, runId, payload, expectedPr
     // BLOCKED, not failed — a pause is a human-review gate. The advance loop sees
     // the blocked step and pauses the whole plan with the reason; it is never
     // silently retried around (the autopilot pause contract).
-    await updatePlanStep(projectId, stepId, { ...(expectedProductionRevision === undefined ? {} : { expectedProductionRevision }),
+    await patchPlanStep(projectId, stepId, {
       status: 'blocked',
       result: { reason, residualFindings: payload?.residualFindings || [], pauseKind: payload?.pauseKind || null },
-    });
+    }, expectedProductionRevision);
     console.log(`⏸️  CD plan ${projectId}: autopilot step "${stepId}" blocked: ${reason}`);
     return advanceAfterPlanStepSettled(projectId);
   }
   // error frame.
   const error = payload?.error || 'autopilot run error';
   if (!await finishCurrentPlanRun(projectId, stepId, runId, 'failed', error)) return;
-  await updatePlanStep(projectId, stepId, { ...(expectedProductionRevision === undefined ? {} : { expectedProductionRevision }), status: 'failed', result: { error } });
+  await patchPlanStep(projectId, stepId, { status: 'failed', result: { error } }, expectedProductionRevision);
   return handlePlanStepFailure(projectId, { stepId, toolName: '(series autopilot)', retryCount: 0 });
 }
 
@@ -700,7 +721,7 @@ function armAutopilotListener(projectId, stepId, seriesId, runId, apResult, expe
       (async () => {
         const reason = `autopilot run stalled — no activity for ${Math.round(AUTOPILOT_LISTENER_IDLE_MS / 60000)}m`;
         if (!await finishCurrentPlanRun(projectId, stepId, runId, 'failed', reason)) return;
-        await updatePlanStep(projectId, stepId, { ...(expectedProductionRevision === undefined ? {} : { expectedProductionRevision }), status: 'failed', result: { error: 'autopilot run stalled (idle backstop)' } });
+        await patchPlanStep(projectId, stepId, { status: 'failed', result: { error: 'autopilot run stalled (idle backstop)' } }, expectedProductionRevision);
         await handlePlanStepFailure(projectId, { stepId, toolName: '(series autopilot)', retryCount: 0 });
       })().catch((e) => logPlanSettlementFailure(`❌ CD plan ${projectId} autopilot idle-backstop settle for ${stepId} failed`, e));
     }, AUTOPILOT_LISTENER_IDLE_MS);

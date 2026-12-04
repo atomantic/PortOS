@@ -23,7 +23,7 @@ import {
   structuralTestsFor, toolingTestsFor, touchesJobInputs, uniqueSorted, windowsContractTests, windowsSelectionFor,
 } from './lib/ciPlanRules.js';
 import {
-  FULL_SUITE_SHARDS, MAX_TARGETED_TEST_FILES, emitGitHubPlan, fansOut, reachCount, shardIndexes,
+  FULL_SUITE_SHARDS, MAX_TARGETED_TEST_FILES, emitGitHubPlan, reachCount, runnerShardCount, shardIndexes,
   suiteReasonsFor,
 } from './lib/ciPlanOutput.js';
 import { collectPlanInputs } from './lib/ciPlanInputs.js';
@@ -149,7 +149,7 @@ function buildSuitePlan(changedFiles, {
   serverReach = null,
   clientReach = null,
   // clientBrowserSuiteReach(): the real-Chromium client suites the change
-  // reaches; at CLIENT_BROWSER_FANOUT_SUITES they fan the client runner out.
+  // reaches; 4–7 fan out to 2 shards and 8+ to the full client matrix.
   clientBrowserReach = null,
   forceFull = false,
   forceFullReason = 'full CI requested',
@@ -459,10 +459,10 @@ const finishPlan = (plan, options = {}) => {
       ...(plan.client.mode === 'related' ? options.clientBrowserReach?.suites ?? [] : []),
     ]).size,
   };
-  const linuxShards = (runner) => shardIndexes(
-    fansOut(runner, plan[runner], reachSelected[runner], browserSuites[runner]) ? 'full' : plan[runner].mode,
-    FULL_SUITE_SHARDS[runner],
-  );
+  const linuxShards = (runner) => {
+    const count = runnerShardCount(runner, plan[runner], reachSelected[runner], browserSuites[runner]);
+    return shardIndexes(count > 1 ? 'full' : plan[runner].mode, count);
+  };
   const browserSuitesSelected = plan.browserFiles.length;
   const browserShardCount = browserSuitesSelected >= FULL_SUITE_SHARDS.browser ? FULL_SUITE_SHARDS.browser
     : browserSuitesSelected >= 4 ? 4

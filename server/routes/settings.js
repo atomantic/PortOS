@@ -391,8 +391,7 @@ async function reconcileItermOnToggle() {
 // networks and volumes (#12844): turning it on verifies the engine and sweeps
 // orphans, turning it off cancels live runs and removes everything — now, not
 // at the next restart. Same persisted-flag rule as above.
-async function reconcileDockerContainmentOnToggle(result) {
-  const enabled = result.features.find((feature) => feature.id === 'docker-containment')?.enabled === true;
+async function reconcileDockerContainmentOnToggle(enabled) {
   const { reconcileDockerContainment } = await import('../services/dockerContainment.js');
   await reconcileDockerContainment({ enabled, reason: 'feature-toggle' })
     .catch((err) => console.error(`❌ Docker containment reconcile (feature-toggle) failed: ${err.message}`));
@@ -422,7 +421,9 @@ router.put('/features/:featureId', asyncHandler(async (req, res) => {
   const result = await updateInstanceFeature(featureId, enabled);
   if (featureId === 'beeper') await reconcileBeeperArming('feature-toggle');
   if (featureId === 'iterm') await reconcileItermOnToggle();
-  if (featureId === 'docker-containment') await reconcileDockerContainmentOnToggle(result);
+  if (featureId === 'docker-containment') {
+    await reconcileDockerContainmentOnToggle(result.features.find((feature) => feature.id === 'docker-containment')?.enabled === true);
+  }
   res.json(result);
 }));
 
@@ -609,6 +610,8 @@ const saveSettingsPatch = async (body, slicePatch) => {
   let previousBeeperIntervalMinutes;
   let previousBeeperConnection;
   let previousBeeperGates;
+  let previousItermFeature;
+  let previousDockerContainmentEnabled;
   let merged = await updateSettingsWith(async (current) => {
     // Read inside the queue, against the freshest persisted snapshot (same
     // reasoning as `mergeFederationSlice` above) — a stale pre-image here could
@@ -630,6 +633,8 @@ const saveSettingsPatch = async (body, slicePatch) => {
     previousBeeperIntervalMinutes = current?.beeper?.intervalMinutes;
     previousBeeperConnection = JSON.stringify([current?.beeper?.baseUrl, current?.beeper?.allowNonLoopbackBaseUrl]);
     previousBeeperGates = JSON.stringify([current?.instanceFeatures?.beeper, current?.instanceFeatureGroups?.comms]);
+    previousItermFeature = current?.instanceFeatures?.iterm?.enabled;
+    previousDockerContainmentEnabled = current?.instanceFeatures?.['docker-containment']?.enabled === true;
     // Provider picker and promotion controls save independent keys in this
     // slice. Merge while holding the settings write queue to retain both.
     const next = { ...current, ...settingsPatch };
@@ -645,6 +650,19 @@ const saveSettingsPatch = async (body, slicePatch) => {
     const { reconcileEidoverseRuntime } = await import('../services/eidoverse/eidoverseRuntime.js');
     await reconcileEidoverseRuntime()
       .catch((err) => console.error(`⚠️ Eidoverse startup deferred: ${err.message}`));
+  }
+  // Neither iTerm2 nor Docker containment subscribes to `settingsEvents`, so
+  // bulk settings saves must reconcile their live runtimes just like
+  // `PUT /api/settings/features/:featureId` does (#21391). `iterm` compares raw
+  // tri-state (`undefined` can auto-enable on macOS); `docker-containment` has
+  // no detector and defaults off, so comparing effective booleans keeps
+  // untouched or already-off saves at zero Docker calls.
+  if (merged?.instanceFeatures?.iterm?.enabled !== previousItermFeature) {
+    await reconcileItermOnToggle();
+  }
+  const nextDockerContainmentEnabled = merged?.instanceFeatures?.['docker-containment']?.enabled === true;
+  if (nextDockerContainmentEnabled !== previousDockerContainmentEnabled) {
+    await reconcileDockerContainmentOnToggle(nextDockerContainmentEnabled);
   }
   // A beeper save that flips `enabled` never armed the scheduler until a
   // restart. `startBeeperScheduler()` is the only thing that registers the

@@ -60,56 +60,71 @@ function estimateFalProjectCostUsd(project, video) {
   return costs.some(cost => cost === null) ? null : Math.round(costs.reduce((sum, cost) => sum + cost, 0) * 1e4) / 1e4;
 }
 
-async function resolveChoices(project) {
-  project = { ...project, videoExecution: null };
-  const { getSettings } = await import('../settings.js');
-  const { resolveVideoBackendPin } = await import('../videoGen/backendPin.js');
-  const { getStageAssignment } = await import('./agentBridge.js');
-  const { resolveAgentProviderAndModel } = await import('../agent/agentProviderResolution.js');
-  const { resolveVisionEvalTarget } = await import('./sceneEvaluator.js');
-  const settings = await getSettings();
-  const pin = resolveVideoBackendPin(project, settings);
-  const { hasConfiguredMediaRoute } = await import('../federatedMedia/defaultRouting.js');
-  if (await hasConfiguredMediaRoute('video')) throw new ServerError('A standing video route would change the reviewed backend. Disable it in Settings before Start.', { status: 409, code: 'VIDEO_ROUTE_CHANGED' });
+async function resolveVideoChoice(project, settings, pin) {
   const video = { mode: pin.mode, modelId: pin.modelId || (pin.mode === 'local' ? project.modelId : null) || null };
   if (pin.mode === 'reactor') {
     const { REACTOR_MODEL_ID } = await import('../videoGen/reactor.js');
     video.modelDescription = REACTOR_MODEL_ID;
+    return video;
   }
   if (pin.mode === 'fal' && !pin.modelId) {
     const { FAL_DEFAULT_TEXT_MODEL, FAL_DEFAULT_IMAGE_MODEL } = await import('../videoGen/fal.js');
     video.modelDescription = `${FAL_DEFAULT_TEXT_MODEL} (text) / ${FAL_DEFAULT_IMAGE_MODEL} (image)`;
+    return video;
   }
   // Every clip of the run would be refused at enqueue (videoGen/backendPin.js), so say it before Start.
   if (pin.mode === 'gemini' && !GEMINI_WEB_ASPECTS.includes(project.aspectRatio)) {
     throw new ServerError(`Gemini renders ${GEMINI_WEB_ASPECTS.join(' or ')} only. Change the aspect ratio or the production backend before Start.`, { status: 409, code: 'VIDEO_BACKEND_INPUT_UNSUPPORTED' });
   }
-  if (pin.mode === 'local') {
-    const { hasConfiguredMediaRoute } = await import('../federatedMedia/defaultRouting.js');
-    // A strict local choice must not silently become a different peer/backend.
-    if (await hasConfiguredMediaRoute('video')) throw new ServerError('This install routes video to a peer. Disable the standing video route or use a production backend that is configured locally before Start.', { status: 409, code: 'VIDEO_ROUTE_CHANGED' });
-    if (!settings.imageGen?.local?.pythonPath) throw new ServerError('Configure the local video runtime in Settings, or select a cloud backend.', { status: 409, code: 'VIDEO_BACKEND_UNAVAILABLE' });
-    const { resolveVideoModelSelection } = await import('../videoGen/modelSelection.js');
-    const { isHardwareCompatible, hardwareUnavailableReason } = await import('../../lib/systemCapabilities.js');
-    const selected = await resolveVideoModelSelection(video.modelId || undefined);
-    if (!selected.model) throw new ServerError('Select an installed local video model in Settings.', { status: 409, code: 'VIDEO_BACKEND_UNAVAILABLE' });
-    if (!isHardwareCompatible(selected.model.hardwareCompatibility)) throw new ServerError(hardwareUnavailableReason('Selected video model', selected.model.hardwareCompatibility), { status: 409, code: 'MODEL_HARDWARE_UNAVAILABLE' });
-    video.modelId = selected.modelId;
+  if (pin.mode !== 'local') return video;
+  if (!settings.imageGen?.local?.pythonPath) throw new ServerError('Configure the local video runtime in Settings, or select a cloud backend.', { status: 409, code: 'VIDEO_BACKEND_UNAVAILABLE' });
+  const { resolveVideoModelSelection } = await import('../videoGen/modelSelection.js');
+  const { isHardwareCompatible, hardwareUnavailableReason } = await import('../../lib/systemCapabilities.js');
+  const selected = await resolveVideoModelSelection(video.modelId || undefined);
+  if (!selected.model) throw new ServerError('Select an installed local video model in Settings.', { status: 409, code: 'VIDEO_BACKEND_UNAVAILABLE' });
+  if (!isHardwareCompatible(selected.model.hardwareCompatibility)) {
+    throw new ServerError(hardwareUnavailableReason('Selected video model', selected.model.hardwareCompatibility), { status: 409, code: 'MODEL_HARDWARE_UNAVAILABLE' });
   }
-  const agentChoice = async kind => {
-    const assignment = await getStageAssignment(kind, project);
-    const resolved = await resolveAgentProviderAndModel({ description: 'Video production planning', metadata: assignment });
-    if (!resolved.ok || (assignment.providerId && assignment.providerId !== resolved.provider?.id)) {
-      throw new ServerError(resolved.error || `The selected ${kind} provider is unavailable. Change Models or Settings before Start.`, { status: 409, code: 'VIDEO_AGENT_UNAVAILABLE' });
-    }
-    return { type: 'agent', providerId: resolved.provider.id, model: resolved.selectedModel, ...(assignment.effort ? { effort: assignment.effort } : {}) };
-  };
-  const treatment = await agentChoice('treatment');
-  const plan = await agentChoice('plan');
+  video.modelId = selected.modelId;
+  return video;
+}
+
+async function resolveAgentChoice(kind, project) {
+  const { getStageAssignment } = await import('./agentBridge.js');
+  const { resolveAgentProviderAndModel } = await import('../agent/agentProviderResolution.js');
+  const assignment = await getStageAssignment(kind, project);
+  const resolved = await resolveAgentProviderAndModel({ description: 'Video production planning', metadata: assignment });
+  if (!resolved.ok || (assignment.providerId && assignment.providerId !== resolved.provider?.id)) {
+    throw new ServerError(resolved.error || `The selected ${kind} provider is unavailable. Change Models or Settings before Start.`, { status: 409, code: 'VIDEO_AGENT_UNAVAILABLE' });
+  }
+  return { type: 'agent', providerId: resolved.provider.id, model: resolved.selectedModel, ...(assignment.effort ? { effort: assignment.effort } : {}) };
+}
+
+async function resolveEvaluationChoice(project, settings) {
+  const { resolveVisionEvalTarget } = await import('./sceneEvaluator.js');
   const vision = await resolveVisionEvalTarget(project);
   const explicitEval = project.modelOverrides?.evaluation?.providerId || settings.creativeDirector?.evaluation?.providerId;
-  if (explicitEval && vision?.provider.id !== explicitEval) throw new ServerError('The selected evaluation provider is unavailable. Change Models or Settings before Start.', { status: 409, code: 'VIDEO_AGENT_UNAVAILABLE' });
-  const evaluation = vision ? { type: 'api', providerId: vision.provider.id, model: vision.model || vision.provider.defaultModel || null } : await agentChoice('evaluate');
+  if (explicitEval && vision?.provider.id !== explicitEval) {
+    throw new ServerError('The selected evaluation provider is unavailable. Change Models or Settings before Start.', { status: 409, code: 'VIDEO_AGENT_UNAVAILABLE' });
+  }
+  if (vision) return { type: 'api', providerId: vision.provider.id, model: vision.model || vision.provider.defaultModel || null };
+  return resolveAgentChoice('evaluate', project);
+}
+
+async function resolveChoices(project) {
+  project = { ...project, videoExecution: null };
+  const { getSettings } = await import('../settings.js');
+  const { resolveVideoBackendPin } = await import('../videoGen/backendPin.js');
+  const { hasConfiguredMediaRoute } = await import('../federatedMedia/defaultRouting.js');
+  const settings = await getSettings();
+  const pin = resolveVideoBackendPin(project, settings);
+  if (await hasConfiguredMediaRoute('video')) {
+    throw new ServerError('A standing video route would change the reviewed backend. Disable it in Settings before Start.', { status: 409, code: 'VIDEO_ROUTE_CHANGED' });
+  }
+  const video = await resolveVideoChoice(project, settings, pin);
+  const treatment = await resolveAgentChoice('treatment', project);
+  const plan = await resolveAgentChoice('plan', project);
+  const evaluation = await resolveEvaluationChoice(project, settings);
   const { resolveVideoAudioChoice } = await import('./videoAudio.js');
   if (project.videoDraft?.composition && (project.videoDraft.audio?.mode || 'native') === 'native') {
     throw new ServerError('Composition needs a soundtrack or silent audio. Change the saved audio mode before Start.', { status: 409, code: 'VIDEO_COMPOSITION_AUDIO' });
@@ -117,6 +132,19 @@ async function resolveChoices(project) {
   const audio = await resolveVideoAudioChoice(project);
   return { video, treatment, plan, evaluation, audio,
     costEstimateUsd: pin.mode === 'fal' ? estimateFalProjectCostUsd(project, video) : null };
+}
+
+async function previewExecution(project) {
+  const execution = project.videoExecution || null;
+  if (!execution?.blocker || project.workspace !== 'video') return execution;
+  const { isAudioDisabledBackendBlocker, videoAudioIsDisabled } = await import('./videoAudio.js');
+  // A failed render can leave its blocker persisted after the operator edits
+  // the draft back to native audio. Do not keep showing an error that the
+  // current Video contract cannot produce; a new Start/Resume clears it.
+  if (isAudioDisabledBackendBlocker(execution.blocker) && !videoAudioIsDisabled(project, { includeExecution: false })) {
+    return { ...execution, blocker: null };
+  }
+  return execution;
 }
 
 export async function getVideoExecutionPreview(projectId) {
@@ -132,21 +160,11 @@ export async function getVideoExecutionPreview(projectId) {
   const choices = canStart ? await resolveChoices(project).catch(error => { blockers.push(error.message); return null; }) : null;
   const { assertVideoSourcesAvailable } = await import('./videoSources.js');
   if (canStart) await assertVideoSourcesAvailable(project).catch(error => blockers.push(error.message));
-  let execution = project.videoExecution || null;
-  if (execution?.blocker) {
-    const { isAudioDisabledBackendBlocker, videoAudioIsDisabled } = await import('./videoAudio.js');
-    // A failed render can leave its blocker persisted after the operator edits
-    // the draft back to native audio. Do not keep showing an error that the
-    // current Video contract cannot produce; a new Start/Resume clears it.
-    if (project.workspace === 'video'
-      && isAudioDisabledBackendBlocker(execution.blocker)
-      && !videoAudioIsDisabled(project, { includeExecution: false })) {
-      execution = { ...execution, blocker: null };
-    }
-  }
+  const execution = await previewExecution(project);
+  const inputRevision = videoConfigurationRevision(project);
   return { canStart: canStart && blockers.length === 0, blockers, choices,
-    inputRevision: videoConfigurationRevision(project),
-    configurationRevision: canonicalSnapshotChecksum({ input: videoConfigurationRevision(project), choices }),
+    inputRevision,
+    configurationRevision: canonicalSnapshotChecksum({ input: inputRevision, choices }),
     limits: creativeDirectorVideoLimitsSchema.parse(project.videoExecution?.limits || {}),
     execution,
     costNotice: choices?.costEstimateUsd != null
@@ -174,6 +192,43 @@ export async function pauseVideoExecution(projectId, reason, { invalidate = fals
   return result;
 }
 
+function isJobSubmissionUncertain(job) {
+  if (!job) return true;
+  const submissionUncertain = job.params?.videoProduction?.submissionUncertain;
+  if (submissionUncertain === true) return true;
+  return submissionUncertain !== false && /interrupted|restart|timeout|timed out/i.test(job.error || '');
+}
+
+function reconcileAttempt(attempt, { jobs, tasks, restarting, retryAttemptIds }) {
+  if (!LIVE_ATTEMPTS.has(attempt.status)) return attempt;
+  if (!isMediaAttempt(attempt)) {
+    const task = attempt.taskId ? tasks.get(attempt.taskId) : null;
+    const ended = restarting || (Boolean(attempt.taskId) && (!task || ['blocked', 'completed', 'failed'].includes(task.status)));
+    return ended ? { ...attempt, status: 'failed' } : attempt;
+  }
+  const job = jobs.find(entry => entry.id === attempt.jobId || entry.params?.videoProduction?.attemptId === attempt.id);
+  if (job?.status === 'completed') return { ...attempt, jobId: job.id, status: 'completed' };
+  if (job?.status === 'queued' || job?.status === 'running') return { ...attempt, jobId: job.id, status: job.status };
+  const retried = retryAttemptIds.includes(attempt.id);
+  if (isJobSubmissionUncertain(job) && !retried) return { ...attempt, jobId: job?.id || attempt.jobId, status: 'uncertain' };
+  return { ...attempt, status: 'failed', explicitlyRetriedAt: retried ? now() : undefined };
+}
+
+function reconcileScene(scene, reversedAttempts) {
+  const receipt = reversedAttempts.find(attempt => attempt.sceneId === scene.sceneId && attempt.workRevision === (scene.workRevision || 0) && attempt.kind === 'clip');
+  if (!receipt && scene.status === 'rendering' && !scene.renderedJobId) return { ...scene, status: 'pending' };
+  if (receipt?.status === 'completed' && receipt.jobId && !['accepted', 'evaluating'].includes(scene.status)) return { ...scene, renderedJobId: receipt.jobId, status: 'evaluating' };
+  if (receipt?.status === 'failed' && ['rendering', 'failed'].includes(scene.status)) return { ...scene, status: 'pending', renderedJobId: null, evaluation: null };
+  return scene;
+}
+
+function reconcilePlanStep(step, reversedAttempts, productionRevision) {
+  const receipt = reversedAttempts.find(attempt => attempt.stepId === step.stepId && attempt.productionRevision === productionRevision);
+  if (receipt?.status === 'completed' && receipt.jobId) return { ...step, status: 'done', result: { jobId: receipt.jobId } };
+  if (receipt?.status === 'failed' && ['running', 'failed', 'blocked'].includes(step.status)) return { ...step, status: 'pending' };
+  return step;
+}
+
 /** Reload queue receipts before deciding whether an explicit resume may submit. No provider call. */
 export async function reconcileVideoExecution(projectId, { restarting = false, retryAttemptIds = [] } = {}) {
   const { listJobs } = await import('../mediaJobQueue/index.js');
@@ -189,40 +244,22 @@ export async function reconcileVideoExecution(projectId, { restarting = false, r
     }
   }
   return ownedMutation(projectId, project => {
-    const attempts = (project.videoExecution?.attempts || []).map(attempt => {
-      if (!LIVE_ATTEMPTS.has(attempt.status)) return attempt;
-      if (!isMediaAttempt(attempt)) return restarting || (attempt.taskId && (!tasks.get(attempt.taskId) || ['blocked', 'completed', 'failed'].includes(tasks.get(attempt.taskId).status))) ? { ...attempt, status: 'failed' } : attempt;
-      const job = jobs.find(job => job.id === attempt.jobId || job.params?.videoProduction?.attemptId === attempt.id);
-      if (job?.status === 'completed') return { ...attempt, jobId: job.id, status: 'completed' };
-      if (job?.status === 'queued' || job?.status === 'running') return { ...attempt, jobId: job.id, status: job.status };
-      const uncertain = !job || job.params?.videoProduction?.submissionUncertain === true
-        || (job.params?.videoProduction?.submissionUncertain !== false && /interrupted|restart|timeout|timed out/i.test(job.error || ''));
-      if (uncertain && !retryAttemptIds.includes(attempt.id)) return { ...attempt, jobId: job?.id || attempt.jobId, status: 'uncertain' };
-      return { ...attempt, status: 'failed', explicitlyRetriedAt: retryAttemptIds.includes(attempt.id) ? now() : undefined };
-    });
+    const attempts = (project.videoExecution?.attempts || []).map(attempt => reconcileAttempt(attempt, { jobs, tasks, restarting, retryAttemptIds }));
+    const reversedAttempts = [...attempts].reverse();
     const retiredTaskIds = new Set(attempts.filter(attempt => !isMediaAttempt(attempt) && attempt.status === 'failed').map(attempt => attempt.taskId).filter(Boolean));
-    const runs = (project.runs || []).map(run => retiredTaskIds.has(run.taskId) && run.status === 'running' ? { ...run, status: 'failed', failureReason: 'Provider task ended before resume' } : run);
-    const scenes = project.treatment?.scenes?.map(scene => {
-      const receipt = [...attempts].reverse().find(attempt => attempt.sceneId === scene.sceneId && attempt.workRevision === (scene.workRevision || 0) && attempt.kind === 'clip');
-      if (!receipt && scene.status === 'rendering' && !scene.renderedJobId) return { ...scene, status: 'pending' };
-      if (receipt?.status === 'completed' && receipt.jobId && !['accepted', 'evaluating'].includes(scene.status)) return { ...scene, renderedJobId: receipt.jobId, status: 'evaluating' };
-      if (receipt?.status === 'failed' && ['rendering', 'failed'].includes(scene.status)) return { ...scene, status: 'pending', renderedJobId: null, evaluation: null };
-      return scene;
-    });
-    const steps = project.plan?.steps?.map(step => {
-      const receipt = [...attempts].reverse().find(attempt => attempt.stepId === step.stepId && attempt.productionRevision === (project.videoWorkRevision || 0));
-      if (receipt?.status === 'completed' && receipt.jobId) return { ...step, status: 'done', result: { jobId: receipt.jobId } };
-      if (receipt?.status === 'failed' && ['running', 'failed', 'blocked'].includes(step.status)) return { ...step, status: 'pending' };
-      return step;
-    });
+    const runs = (project.runs || []).map(run => (retiredTaskIds.has(run.taskId) && run.status === 'running' ? { ...run, status: 'failed', failureReason: 'Provider task ended before resume' } : run));
+    const scenes = project.treatment?.scenes?.map(scene => reconcileScene(scene, reversedAttempts));
+    const productionRevision = project.videoWorkRevision || 0;
+    const steps = project.plan?.steps?.map(step => reconcilePlanStep(step, reversedAttempts, productionRevision));
     const blocked = attempts.some(attempt => attempt.status === 'uncertain');
+    const blocker = blocked
+      ? 'A previous submission is uncertain. Reconcile its job or explicitly authorize retry; it may charge again.'
+      : restarting ? 'Restart paused production. Review the saved jobs and Resume to continue.' : null;
     return { project: { ...project, runs, ...(steps ? { plan: { ...project.plan, steps } } : {}), ...(scenes ? { treatment: { ...project.treatment, scenes } } : {}),
       ...(restarting || blocked ? { status: 'paused' } : {}),
       ...(restarting && project.videoComposition?.running ? { videoComposition: { ...project.videoComposition, running: null } } : {}),
-      videoExecution: { ...project.videoExecution, attempts,
-        ...(restarting ? { authorized: false } : {}),
-        blocker: blocked ? 'A previous submission is uncertain. Reconcile its job or explicitly authorize retry; it may charge again.' : restarting ? 'Restart paused production. Review the saved jobs and Resume to continue.' : null,
-      }, updatedAt: now() }, result: { uncertain: blocked, live: attempts.some(attempt => ['queued', 'running', 'submitting'].includes(attempt.status)) } };
+      videoExecution: { ...project.videoExecution, attempts, ...(restarting ? { authorized: false } : {}), blocker }, updatedAt: now() },
+      result: { uncertain: blocked, live: attempts.some(attempt => ['queued', 'running', 'submitting'].includes(attempt.status)) } };
   });
 }
 
@@ -255,38 +292,74 @@ export async function startVideoExecution(projectId, input) {
   return project;
 }
 
+function sceneWorkRevision(project, sceneId) {
+  return project.treatment?.scenes?.find(scene => scene.sceneId === sceneId)?.workRevision || 0;
+}
+
+function findMediaSpendBlocker(attempts, limits, details) {
+  if (limits.spendCapUsd === null || !isMediaAttempt(details)) return null;
+  // Only media is metered against the dollar cap; agent calls stay bounded by
+  // maxAgentCalls. A clip is charged its catalog estimate, and every earlier
+  // attempt counts as spent (a failed one may still have billed).
+  const cost = details.kind === 'clip' ? details.costUsd : null;
+  if (typeof cost !== 'number') return 'The next call has unknown cost and cannot fit an enforceable dollar cap.';
+  const spent = attempts.reduce((sum, attempt) => sum + (attempt.costUsd || 0), 0);
+  if (spent + cost > limits.spendCapUsd + 1e-9) return 'The next clip would exceed the dollar cap. Review limits before Resume.';
+  return null;
+}
+
+function findAttemptBlocker(project, execution, details) {
+  if (execution.inputRevision !== videoConfigurationRevision(project)) {
+    return 'Production settings changed. Review the new choices and Resume.';
+  }
+  const attempts = execution.attempts || [];
+  const limits = execution.limits;
+  if (details.kind === 'clip') {
+    if (attempts.filter(attempt => attempt.kind === 'clip').length >= limits.maxClips) {
+      return 'The clip limit is exhausted. Review limits before Resume.';
+    }
+    if (attempts.filter(attempt => attempt.key === details.key).length > limits.maxRetries) {
+      return 'The retry limit for this shot is exhausted. Review limits before Resume.';
+    }
+    return findMediaSpendBlocker(attempts, limits, details);
+  }
+  if (details.kind === 'audio') {
+    const audioAttempts = attempts.filter(attempt => attempt.kind === 'audio' && attempt.notSubmitted !== true);
+    if (audioAttempts.length >= (limits.maxAudioJobs ?? 1)
+        || audioAttempts.filter(attempt => attempt.key === details.key).length > limits.maxRetries) {
+      return 'The audio job limit is exhausted. Review limits before Resume.';
+    }
+    return findMediaSpendBlocker(attempts, limits, details);
+  }
+  if (attempts.filter(attempt => !isMediaAttempt(attempt)).length >= limits.maxAgentCalls) {
+    return 'The agent-call limit is exhausted. Review limits before Resume.';
+  }
+  if (details.kind === 'plan' && attempts.filter(attempt => attempt.kind === 'plan').length > limits.maxReplans) {
+    return 'The replan limit is exhausted. Review limits before Resume.';
+  }
+  return null;
+}
+
+function isAttemptAuthorized(project, attempt, options = {}) {
+  const execution = project.videoExecution;
+  if (!execution?.authorized || !ACTIVE.has(project.status) || !attempt || !LIVE_ATTEMPTS.has(attempt.status)) return false;
+  if (execution.inputRevision !== videoConfigurationRevision(project)) return false;
+  if (attempt.productionRevision !== (project.videoWorkRevision || 0)) return false;
+  if (options.jobId && attempt.jobId && attempt.jobId !== options.jobId) return false;
+  if (options.checkSceneRevision && attempt.sceneId && attempt.workRevision !== undefined
+      && attempt.workRevision !== sceneWorkRevision(project, attempt.sceneId)) return false;
+  return true;
+}
+
 export async function reserveVideoAttempt(projectId, details) {
   const { result } = await ownedMutation(projectId, project => {
     const execution = project.videoExecution;
     if (!execution?.authorized || !ACTIVE.has(project.status)) return { project, result: null, skipPersist: true };
     if (details.expectedProductionRevision !== undefined && details.expectedProductionRevision !== (project.videoWorkRevision || 0)) return { project, result: null, skipPersist: true };
-    if (details.sceneId && details.workRevision !== undefined && details.workRevision !== (project.treatment?.scenes?.find(scene => scene.sceneId === details.sceneId)?.workRevision || 0)) return { project, result: null, skipPersist: true };
+    if (details.sceneId && details.workRevision !== undefined && details.workRevision !== sceneWorkRevision(project, details.sceneId)) return { project, result: null, skipPersist: true };
     const attempts = execution.attempts || [];
-    let blocker = null;
-    if (execution.inputRevision !== videoConfigurationRevision(project)) blocker = 'Production settings changed. Review the new choices and Resume.';
     if (attempts.some(attempt => LIVE_ATTEMPTS.has(attempt.status) && attempt.key === details.key)) return { project, result: null, skipPersist: true };
-    const limits = execution.limits;
-    const isClip = details.kind === 'clip';
-    const isAudio = details.kind === 'audio';
-    const sameKey = attempts.filter(attempt => attempt.key === details.key);
-    if (isClip && attempts.filter(attempt => attempt.kind === 'clip').length >= limits.maxClips) blocker = 'The clip limit is exhausted. Review limits before Resume.';
-    if (isClip && sameKey.length > limits.maxRetries) blocker = 'The retry limit for this shot is exhausted. Review limits before Resume.';
-    if (!isClip && !isAudio && attempts.filter(attempt => !isMediaAttempt(attempt)).length >= limits.maxAgentCalls) blocker = 'The agent-call limit is exhausted. Review limits before Resume.';
-    if (isAudio) {
-      const audioAttempts = attempts.filter(attempt => attempt.kind === 'audio' && attempt.notSubmitted !== true);
-      if (audioAttempts.length >= (limits.maxAudioJobs ?? 1) || audioAttempts.filter(attempt => attempt.key === details.key).length > limits.maxRetries) {
-        blocker = 'The audio job limit is exhausted. Review limits before Resume.';
-      }
-    }
-    if (details.kind === 'plan' && attempts.filter(attempt => attempt.kind === 'plan').length > limits.maxReplans) blocker = 'The replan limit is exhausted. Review limits before Resume.';
-    // Only media is metered against the dollar cap; agent calls stay bounded by
-    // maxAgentCalls. A clip is charged its catalog estimate, and every earlier
-    // attempt counts as spent (a failed one may still have billed).
-    if (limits.spendCapUsd !== null && (isClip || isAudio)) {
-      const cost = isClip ? details.costUsd : null;
-      if (typeof cost !== 'number') blocker = 'The next call has unknown cost and cannot fit an enforceable dollar cap.';
-      else if (attempts.reduce((sum, attempt) => sum + (attempt.costUsd || 0), 0) + cost > limits.spendCapUsd + 1e-9) blocker = 'The next clip would exceed the dollar cap. Review limits before Resume.';
-    }
+    const blocker = findAttemptBlocker(project, execution, details);
     if (blocker) return { project: { ...project, status: 'paused', failureReason: blocker, videoExecution: { ...execution, blocker }, updatedAt: now() }, result: null };
     const attempt = { ...details, id: randomUUID(), executionId: execution.id, productionRevision: project.videoWorkRevision || 0, status: 'submitting', at: now() };
     return { project: { ...project, videoExecution: { ...execution, attempts: [...attempts, attempt] }, updatedAt: now() }, result: attempt };
@@ -308,8 +381,9 @@ export async function assertVideoAttemptDispatch(projectId, attemptId, { jobId }
   assertVideoOwner(project, await getInstanceId());
   const execution = project.videoExecution;
   const attempt = execution?.attempts?.find(value => value.id === attemptId);
-  if (!execution?.authorized || !ACTIVE.has(project.status) || !attempt || !LIVE_ATTEMPTS.has(attempt.status)
-      || execution.inputRevision !== videoConfigurationRevision(project) || attempt.productionRevision !== (project.videoWorkRevision || 0)) throw new ServerError('Video production is paused or changed. Review and Resume before dispatch.', { status: 409, code: 'VIDEO_DISPATCH_BLOCKED' });
+  if (!isAttemptAuthorized(project, attempt)) {
+    throw new ServerError('Video production is paused or changed. Review and Resume before dispatch.', { status: 409, code: 'VIDEO_DISPATCH_BLOCKED' });
+  }
   const { assertVideoSourcesAvailable } = await import('./videoSources.js');
   await assertVideoSourcesAvailable(project);
   const effective = effectiveVideoProject(project);
@@ -322,19 +396,15 @@ export async function assertVideoAttemptDispatch(projectId, attemptId, { jobId }
   }
   const { hasConfiguredMediaRoute } = await import('../federatedMedia/defaultRouting.js');
   if (await hasConfiguredMediaRoute('video')) throw new ServerError('The standing video route changed the reviewed backend. Review Settings and Resume.', { status: 409, code: 'VIDEO_ROUTE_CHANGED' });
-  {
-    await ownedMutation(projectId, current => {
-      const receipt = current.videoExecution?.attempts?.find(value => value.id === attemptId);
-      if (!current.videoExecution?.authorized || !ACTIVE.has(current.status) || !receipt || !LIVE_ATTEMPTS.has(receipt.status)
-          || (jobId && receipt.jobId && receipt.jobId !== jobId) || receipt.productionRevision !== (current.videoWorkRevision || 0)
-          || current.videoExecution.inputRevision !== videoConfigurationRevision(current)
-          || (receipt.sceneId && receipt.workRevision !== undefined && receipt.workRevision !== (current.treatment?.scenes?.find(scene => scene.sceneId === receipt.sceneId)?.workRevision || 0))) {
-        throw new ServerError('This queue job has no current Video authorization. Resume through the production.', { status: 409, code: 'VIDEO_DISPATCH_BLOCKED' });
-      }
-      if (!jobId) return { project: current, result: true, skipPersist: true };
-      return { project: { ...current, videoExecution: { ...current.videoExecution, attempts: current.videoExecution.attempts.map(value => value.id === attemptId ? { ...value, jobId, status: 'running' } : value) } }, result: true };
-    });
-  }
+  await ownedMutation(projectId, current => {
+    const receipt = current.videoExecution?.attempts?.find(value => value.id === attemptId);
+    if (!isAttemptAuthorized(current, receipt, { jobId, checkSceneRevision: true })) {
+      throw new ServerError('This queue job has no current Video authorization. Resume through the production.', { status: 409, code: 'VIDEO_DISPATCH_BLOCKED' });
+    }
+    if (!jobId) return { project: current, result: true, skipPersist: true };
+    const attempts = current.videoExecution.attempts.map(value => (value.id === attemptId ? { ...value, jobId, status: 'running' } : value));
+    return { project: { ...current, videoExecution: { ...current.videoExecution, attempts } }, result: true };
+  });
   return effective;
 }
 
@@ -346,22 +416,30 @@ function submittedClipSeconds(params, clip) {
   return Number(params.numFrames / params.fps);
 }
 
-export async function enqueueVideoProductionJob(project, { kind = 'video', params, sceneId, stepId, workRevision }) {
-  if (kind !== 'video') throw new ServerError('Video plans currently render bounded video clips. Use attached references and the saved audio choice for other media.', { status: 409, code: 'VIDEO_PLAN_TOOL_UNSUPPORTED' });
-  const { validateVideoShot, videoShotClipOptions } = await import('../../lib/creativeDirectorVideoCompiler.js');
-  const clip = videoShotClipOptions(params, Boolean(params.sourceImagePath));
-  const requested = Number(params.duration);
-  const seconds = submittedClipSeconds(params, clip);
-  const boundedSeconds = clip ? (params.duration != null ? requested : undefined) : seconds;
-  if (Number(params.chunks || 1) !== 1 || Number(params.batchSize || 1) !== 1
-      || (boundedSeconds !== undefined && (!Number.isFinite(boundedSeconds) || boundedSeconds < 1 || boundedSeconds > 10.1))) {
+function assertSingleClipBounds(params, seconds, clip) {
+  const boundedSeconds = clip ? (params.duration != null ? Number(params.duration) : undefined) : seconds;
+  const outOfBounds = boundedSeconds !== undefined && (!Number.isFinite(boundedSeconds) || boundedSeconds < 1 || boundedSeconds > 10.1);
+  if (Number(params.chunks || 1) !== 1 || Number(params.batchSize || 1) !== 1 || outOfBounds) {
     throw new ServerError('A Video submission must contain one clip of at most 10 seconds.', { status: 409, code: 'VIDEO_PLAN_CLIP_BOUNDS' });
   }
+}
+
+async function validateVideoProductionClip(project, { params, sceneId, stepId }) {
+  const { validateVideoShot, videoShotClipOptions } = await import('../../lib/creativeDirectorVideoCompiler.js');
+  const clip = videoShotClipOptions(params, Boolean(params.sourceImagePath));
+  const seconds = submittedClipSeconds(params, clip);
+  assertSingleClipBounds(params, seconds, clip);
   const shot = sceneId
     ? project.treatment?.scenes?.find(scene => scene.sceneId === sceneId)
     : project.plan?.steps?.find(step => step.stepId === stepId)?.args?.params;
-  validateVideoShot(project, { sceneId: sceneId || stepId, prompt: String(params.prompt || ''),
-    durationSeconds: clip ? shot?.durationSeconds ?? params.durationSeconds ?? requested : seconds }, false, { clip, clipSeconds: seconds });
+  const durationSeconds = clip ? shot?.durationSeconds ?? params.durationSeconds ?? Number(params.duration) : seconds;
+  validateVideoShot(project, { sceneId: sceneId || stepId, prompt: String(params.prompt || ''), durationSeconds }, false, { clip, clipSeconds: seconds });
+  return { clip, seconds };
+}
+
+export async function enqueueVideoProductionJob(project, { kind = 'video', params, sceneId, stepId, workRevision }) {
+  if (kind !== 'video') throw new ServerError('Video plans currently render bounded video clips. Use attached references and the saved audio choice for other media.', { status: 409, code: 'VIDEO_PLAN_TOOL_UNSUPPORTED' });
+  const { clip, seconds } = await validateVideoProductionClip(project, { params, sceneId, stepId });
   const { hasConfiguredMediaRoute, enqueueUnattendedMediaJob } = await import('../federatedMedia/defaultRouting.js');
   if (await hasConfiguredMediaRoute(kind)) throw new ServerError('A standing peer route would change the reviewed video backend. Change Settings before Resume.', { status: 409, code: 'VIDEO_ROUTE_CHANGED' });
   const costUsd = params.mode === 'fal'

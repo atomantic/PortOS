@@ -10,6 +10,7 @@ import { getMaintenanceRuns, startMaintenanceRun, stopMaintenanceRun, setMainten
 import { QUALITY_HEALTHY_THRESHOLD } from '../../../../server/lib/auditDomains.js';
 
 const RUN_EVENTS = ['cos:maintenance:updated'];
+const RUNNER_ACTION = 'inline-flex items-center justify-center rounded border border-port-border px-2.5 py-1 pointer-coarse:min-h-11 text-xs text-port-accent hover:border-port-accent disabled:opacity-50';
 
 // Inapplicable here (no UI for an accessibility audit, say): the server skips
 // the dispatch anyway, so the batch selections leave it out. Picking the one
@@ -65,6 +66,12 @@ export default function AppQualityRunner({ app, children }) {
     : selection === 'all'
       ? 'No applicable checks are available.'
       : 'No checks need evidence. Recent unavailable assessments and categories that do not apply to this repository are excluded.';
+  const runDisabledReason = busy ? null
+    : app.quality?.unavailable ? 'Quality data is unavailable — refresh to retry.'
+    : picker.loading ? 'Loading providers and models…'
+    : (!picker.selectedProviderId || !picker.selectedModel) ? 'Select a provider and model to run checks.'
+    : !taskTypes.length ? 'No matching checks selected.'
+    : null;
   const { data, loading, error: loadError, refetch: loadRuns, updateData: setRuns } = useSocketResource(
     () => getMaintenanceRuns({ silent: true }).then(response => response.runs.filter(entry => entry.appId === app.id)),
     { namespace: 'cos', events: RUN_EVENTS, resourceKey: app.id, matchesEvent: run => run?.appId === app.id },
@@ -137,23 +144,33 @@ export default function AppQualityRunner({ app, children }) {
     <p className="text-xs text-gray-400">Batch execution: selected checks run one after another. A separately launched batch can run in parallel. {mode === 'file-issues' && 'Findings become issues; no fixes.'}</p>
     <details className="text-xs"><summary className="cursor-pointer text-port-accent">Selected checks ({taskTypes.length})</summary><p className="mt-1">{selectedCategories.map(category => category.label).join(', ') || emptySelectionMessage}</p></details>
     <div className="flex flex-wrap items-center gap-3">
-      <button type="button" onClick={start} disabled={busy || picker.loading || !picker.selectedProviderId || !picker.selectedModel || !taskTypes.length || app.quality?.unavailable}
-        className="px-3 py-2 rounded bg-port-accent text-port-bg text-sm font-medium disabled:opacity-50">{taskTypes.length === 1 ? 'Run now' : `Run ${taskTypes.length} checks now`}</button>
-      <button type="button" className="text-xs text-port-accent" onClick={() => setParams(previous => {
+      <button type="button" onClick={start} disabled={busy || Boolean(runDisabledReason)}
+        className="px-3 py-2 pointer-coarse:min-h-11 rounded bg-port-accent text-port-bg text-sm font-medium disabled:opacity-50">{taskTypes.length === 1 ? 'Run now' : `Run ${taskTypes.length} checks now`}</button>
+      <button type="button" className={RUNNER_ACTION} onClick={() => setParams(previous => {
         const next = new URLSearchParams(previous);
         if (showArchived) next.delete('qualityHistory'); else next.set('qualityHistory', 'archived');
         return next;
       })}>{showArchived ? 'View current runs' : `View archived runs (${formatCount(runs.filter(run => run.archivedAt).length)})`}</button>
+      {runDisabledReason && <span className="text-xs text-gray-400">{runDisabledReason}</span>}
     </div>
-    {(loading || loadError) && <p className="text-xs" role="status">{loadError ? 'Runner status is unavailable.' : 'Loading runner status…'} <button type="button" className="text-port-accent" onClick={loadRuns}>Retry</button></p>}
+    {(loading || loadError) && (
+      <p className="text-xs flex flex-wrap items-center gap-2" role="status">
+        {loadError ? (
+          <>
+            <span>Runner status is unavailable.</span>
+            <button type="button" className={RUNNER_ACTION} onClick={loadRuns}>Retry</button>
+          </>
+        ) : 'Loading runner status…'}
+      </p>
+    )}
     {error && <p role="alert" className="text-sm text-port-error">{error}</p>}
     {showArchived && <p className="text-xs text-gray-400">Archived history retains evidence and findings. Restoring a card does not restart its run.</p>}
     {visibleRuns.filter((run, index) => showArchived || (run.status !== 'completed' && (run.status === 'running' || run.auditDepth === 'deep' || index === 0))).map(run => <div key={run.id} className="space-y-2">
       <MaintenanceRunStatus run={run} />
       {run.reason && !(run.auditDepth === 'deep' && !run.auditWorkflow) && <p className="text-xs break-words">{run.reason} <Link className="text-port-accent underline" to="/cos/schedule">Open runner settings</Link></p>}
       {run.auditDepth === 'deep' && !run.auditWorkflow && <p className="text-xs text-gray-400">Historical exhaustive audit — evidence retained; start a new Deep run above.</p>}
-      {run.status !== 'running' && <button type="button" className="text-xs text-port-accent" disabled={busy} onClick={() => archive(run.id, !run.archivedAt)}>{run.archivedAt ? 'Restore run history' : 'Archive run history'}</button>}
-      {run.status === 'running' && <button type="button" className="text-xs text-port-accent" disabled={busy} onClick={() => stop(run.id)}>Stop remaining checks</button>}
+      {run.status !== 'running' && <button type="button" className={RUNNER_ACTION} disabled={busy} onClick={() => archive(run.id, !run.archivedAt)}>{run.archivedAt ? 'Restore run history' : 'Archive run history'}</button>}
+      {run.status === 'running' && <button type="button" className={RUNNER_ACTION} disabled={busy} onClick={() => stop(run.id)}>Stop remaining checks</button>}
     </div>)}
   </section>;
   const status = <QualityRunStatus runs={runs} categories={categories} loadError={loadError}
@@ -181,7 +198,7 @@ function QualityRunStatus({ runs, categories, loadError, error, busy, onStop, on
     </div>
     {loadError && <p role="status">
       Runner status is unavailable.{' '}
-      <button type="button" className="text-port-accent min-h-[44px] px-2" onClick={onRetry}>Retry</button>
+      <button type="button" className="rounded border border-port-border px-2.5 py-1 min-h-[44px] text-port-accent hover:border-port-accent" onClick={onRetry}>Retry</button>
     </p>}
     {error && <p role="alert" className="text-port-error">{error}</p>}
     {batches.length > 0 && <>

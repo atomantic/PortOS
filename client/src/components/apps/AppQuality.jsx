@@ -50,7 +50,7 @@ function publishedMessage(result) {
   return 'Quality snapshot pull request opened; review or merge manually';
 }
 
-export default function AppQuality({ app, detail = false }) {
+export default function AppQuality({ app, detail = false, onRefresh }) {
   const [params, setParams] = useSearchParams();
   const [publishing, setPublishing] = useState(false);
   const [categorySort, setCategorySort] = useState('score');
@@ -133,7 +133,7 @@ export default function AppQuality({ app, detail = false }) {
     <AppQualityRunner key={app.id} app={app}>{(runner, runStatus) => <section aria-label="App quality" className="space-y-3">
       <div className="bg-port-card border border-port-border rounded-lg p-3 sm:p-4 space-y-2 sm:space-y-3 min-w-0">
         <section aria-label="Quality status" className="space-y-2 sm:space-y-3 min-w-0">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0">
               <h3 className="text-3xl font-semibold tabular-nums text-white shrink-0">
                 <span className="sr-only">{label}</span>
@@ -166,6 +166,20 @@ export default function AppQuality({ app, detail = false }) {
             </div>
           </div>
           <QualityPeerWarning federation={federation} subject="the score" />
+          {quality?.unavailable && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded border border-port-error/40 bg-port-error/10 px-3 py-2 text-sm text-port-error">
+              <span>Quality score is currently unavailable. Refresh to retry.</span>
+              {onRefresh && (
+                <button
+                  type="button"
+                  onClick={onRefresh}
+                  className="px-2.5 py-1 pointer-coarse:min-h-11 rounded border border-port-error/40 bg-port-bg/60 text-xs font-medium text-white hover:border-port-accent"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
           {score == null && !quality?.unavailable && <p className="text-sm text-gray-400">
             {hasAssessments ? 'Saved assessments do not qualify for an overall score yet. Select a category for its coverage, confidence and age.' : 'No audit assessment saved yet. Run checks to collect one.'}
           </p>}
@@ -177,7 +191,7 @@ export default function AppQuality({ app, detail = false }) {
             {selected && <CategoryDetail category={selected} runLink={panelLink('run', selected.id)} />}
           </div>
           {!!sortedCategories.length && (
-            <ul aria-label="Categories" className="grid grid-cols-2 gap-1 min-w-0">
+            <ul aria-label="Categories" className="grid grid-cols-1 min-[380px]:grid-cols-2 gap-1 min-w-0">
               {sortedCategories.map(category => (
                 <CategoryTile
                   key={category.id}
@@ -220,7 +234,7 @@ function CategoryTile({ category, selected, below, onSelect }) {
     <li className="min-w-0">
       <button type="button" aria-pressed={selected} onClick={onSelect}
         title={inapplicable ? `Not applicable · ${category.inapplicableReason}` : targetMet ? 'Target met' : undefined}
-        className={`flex w-full min-h-[36px] sm:min-h-[40px] items-center justify-between gap-2 rounded border px-2 py-1 text-left hover:border-port-accent ${selected ? 'border-port-accent bg-port-accent/10' : below ? 'border-port-warning/30 bg-port-warning/10' : 'border-port-border bg-port-bg/40'}${inapplicable ? ' text-gray-500' : ''}`}>
+        className={`flex w-full min-h-[36px] sm:min-h-[40px] pointer-coarse:min-h-11 items-center justify-between gap-2 rounded border px-2 py-1 text-left hover:border-port-accent ${selected ? 'border-port-accent bg-port-accent/10' : below ? 'border-port-warning/30 bg-port-warning/10' : 'border-port-border bg-port-bg/40'}${inapplicable ? ' text-gray-500' : ''}`}>
         <span className="min-w-0 text-[11px] leading-tight line-clamp-2 break-words">{category.label}</span>
         <span className={`shrink-0 text-sm font-semibold tabular-nums ${scoreTone}`}>{category.score ?? '—'}</span>
       </button>

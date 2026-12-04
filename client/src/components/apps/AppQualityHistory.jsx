@@ -10,18 +10,30 @@ import QualityPeerWarning from './QualityPeerWarning';
 export default function AppQualityHistory({ appId, categories = [] }) {
   const [params, setParams] = useSearchParams();
   const days = ['30', '90', '365'].includes(params.get('qualityDays')) ? params.get('qualityDays') : '90';
-  const [state, setState] = useState({ loading: true });
+  const [state, setState] = useState({ appId, loading: true, data: undefined, error: false });
   const [refresh, setRefresh] = useState(0);
   const [showValues, setShowValues] = useState(false);
   const allCategories = [...categories, ...(state.data?.additionalCategories || []).filter(c => !categories.some(known => known.id === c.id))];
   const category = allCategories.some(c => c.id === params.get('qualityCategory')) ? params.get('qualityCategory') : 'overall';
   useEffect(() => {
     let active = true;
-    setState({ loading: true });
+    // Retain prior chart data across refreshes/period changes for the same app;
+    // reset only when switching to a different appId.
+    setState(previous => ({
+      appId,
+      loading: true,
+      data: previous.appId === appId ? previous.data : undefined,
+      error: false,
+    }));
     getAppQualityHistory(appId, days).then(data => {
-      if (active) setState({ data });
+      if (active) setState({ appId, loading: false, data, error: false });
     }).catch(() => {
-      if (active) setState({ error: true });
+      if (active) setState(previous => ({
+        appId,
+        loading: false,
+        data: previous.appId === appId ? previous.data : undefined,
+        error: true,
+      }));
     });
     return () => { active = false; };
   }, [appId, days, refresh]);
@@ -57,11 +69,23 @@ export default function AppQualityHistory({ appId, categories = [] }) {
           <Table2 size={14} aria-hidden="true" />
         </button>
         <button type="button" aria-label="Refresh history" title="Refresh history" className="shrink-0 p-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center text-gray-400 hover:text-port-accent" onClick={() => setRefresh(n => n + 1)}>
-          <RefreshCw size={14} aria-hidden="true" />
+          <RefreshCw size={14} aria-hidden="true" className={state.loading ? 'animate-spin' : ''} />
         </button>
       </div>
       <QualityPeerWarning federation={state.data?.federation} subject="history" />
-      {state.loading ? <p role="status" className="text-xs text-gray-400">Loading quality history…</p> : state.error ? <p role="alert">Quality history could not be loaded. Use Refresh history to retry.</p> : !measured.length ? <p className="text-sm text-gray-400">No scored assessments in this period. Run an audit to start the history.</p> : <>
+      {state.error && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded border border-port-error/40 bg-port-error/10 px-2.5 py-1.5 text-xs text-port-error">
+          <span>Quality history could not be loaded.</span>
+          <button
+            type="button"
+            onClick={() => setRefresh(n => n + 1)}
+            className="px-2 py-1 pointer-coarse:min-h-11 rounded border border-port-error/40 bg-port-bg/60 text-xs font-medium text-white hover:border-port-accent"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+      {state.loading && !state.data ? <p role="status" className="text-xs text-gray-400">Loading quality history…</p> : state.data && (!measured.length ? <p className="text-sm text-gray-400">No scored assessments in this period. Run an audit to start the history.</p> : <>
         <div className="h-24 sm:h-40 lg:h-48 w-full">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart title="Daily quality score" desc="Daily quality scores from 0 to 100; values and evidence are in the history table below." data={points} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
@@ -79,7 +103,7 @@ export default function AppQualityHistory({ appId, categories = [] }) {
           <thead><tr><th>Date (UTC)</th><th>Score</th><th>Evidence</th></tr></thead>
           <tbody>{points.map(point => <tr key={point.date}><th scope="row" className="py-1 font-normal">{point.date}</th><td>{point.value == null ? '—' : `${point.value}/100`}</td><td>{point.evidence}</td></tr>)}</tbody>
         </table></div>
-      </>}
+      </>)}
     </section>
   );
 }
