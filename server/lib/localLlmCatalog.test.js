@@ -164,11 +164,11 @@ describe('localLlmCatalog', () => {
       expect(qwen.capabilities).toEqual(expect.arrayContaining(['code', 'tools', 'vision']));
     });
 
-    it('surfaces the measured coding and fiction recommendations in the Ollama catalog', () => {
+    it('keeps the older coding baseline without featuring it and preserves the fiction specialist', () => {
       expect(getCatalog('ollama').find((m) => m.key === 'qwen3-coder-30b')).toMatchObject({
         id: 'qwen3-coder:30b',
         category: 'coding',
-        featured: { label: 'Best coding agent' },
+        featured: null,
         capabilities: ['chat', 'code', 'tools'],
       });
       expect(getCatalog('ollama').find((m) => m.key === 'qwen3.6-fable-fusion')).toMatchObject({
@@ -188,7 +188,7 @@ describe('localLlmCatalog', () => {
       expect(LOCAL_LLM_CATALOG.every((e) => !/(?:^|:)cloud$/.test(e.ollama || ''))).toBe(true);
     });
 
-    it('offers the Inkling 2 Mini GGUF through both runtimes, without featuring it', () => {
+    it('offers and features the Inkling 2 Mini GGUF through both runtimes', () => {
       const lmstudio = getCatalog('lmstudio').find((m) => m.key === 'inkling-2-mini');
       expect(lmstudio).toMatchObject({
         id: 'https://huggingface.co/lmstudio-community/Inkling-2-Mini-GGUF',
@@ -197,7 +197,7 @@ describe('localLlmCatalog', () => {
         capabilities: expect.arrayContaining(['tools', 'vision', 'reasoning']),
         publisherReview: 'established-publisher',
       });
-      expect(lmstudio.featured).toBeFalsy();
+      expect(lmstudio.featured?.label).toBe('Coding pick on supported Macs');
       const ollamaId = 'inkling-2-mini:26b-a5b-iq4_NL';
       expect(getCatalog('ollama', [ollamaId], { appleSilicon: false }).find((m) => m.key === 'inkling-2-mini'))
         .toMatchObject({ id: ollamaId, size: '19 GB', installed: true });
@@ -214,6 +214,29 @@ describe('localLlmCatalog', () => {
       expect(getCatalog('ollama', [], { appleSilicon: false }).some((m) => m.key === key)).toBe(false);
       expect(getCatalog('lmstudio', [], { appleSilicon: true }).some((m) => m.key === key)).toBe(false);
       expect(mapModelToBackend('ollama', id, 'lmstudio')).toEqual({ targetId: null, exact: false });
+    });
+
+    it('recommends Gemma 4 26B for voice and E4B for lighter chat', () => {
+      const models = searchCatalog('ollama', 'chat');
+      expect(models.find((m) => m.id === 'gemma4:26b')).toMatchObject({
+        recommendedFor: expect.arrayContaining(['chat']),
+        featured: { label: 'Voice Call pick' },
+      });
+      expect(models.find((m) => m.id === 'gemma4:e4b')).toMatchObject({
+        recommendedFor: expect.arrayContaining(['lightweight', 'chat']),
+        featured: { label: 'Smaller everyday model' },
+      });
+    });
+
+    it.each([
+      ['ministral-3:8b', 'lmstudio-community/Ministral-3-8B-Instruct-2512-GGUF'],
+      ['deepseek-r1:70b', 'lmstudio-community/DeepSeek-R1-Distill-Llama-70B-GGUF'],
+      ['qwen2.5-coder:14b', 'lmstudio-community/Qwen2.5-Coder-14B-Instruct-GGUF'],
+    ])('retires %s from suggestions without breaking installed-model migration', (ollama, lmstudio) => {
+      expect(getCatalog('ollama', [ollama]).some((m) => m.id === ollama)).toBe(false);
+      expect(getCatalog('lmstudio', [lmstudio]).some((m) => m.id === lmstudio)).toBe(false);
+      expect(mapModelToBackend('ollama', ollama, 'lmstudio')).toEqual({ targetId: lmstudio, exact: true });
+      expect(mapModelToBackend('lmstudio', lmstudio, 'ollama')).toEqual({ targetId: ollama, exact: true });
     });
 
     it('ships the refreshed local models for reasoning, coding, and multilingual categories', () => {
@@ -235,33 +258,21 @@ describe('localLlmCatalog', () => {
       expect(ollama.find((m) => m.key === 'gemma4-12b').capabilities).toContain('tools');
       expect(ollama.find((m) => m.key === 'gpt-oss-20b').capabilities).toContain('tools');
       expect(ollama.find((m) => m.key === 'qwen2.5-coder-7b')?.id).toBe('qwen2.5-coder:7b');
-      expect(ollama.find((m) => m.key === 'qwen2.5-coder-14b')?.id).toBe('qwen2.5-coder:14b');
-      expect(ollama.find((m) => m.key === 'deepseek-r1-70b')?.id).toBe('deepseek-r1:70b');
-      expect(ollama.find((m) => m.key === 'llama4-scout-17b')).toMatchObject({
-        id: 'llama4:scout', params: '109B / 17B active', size: '68 GB', contextLength: 10485760,
-      });
-      expect(ollama.find((m) => m.key === 'phi-4-14b')?.id).toBe('phi4');
-      expect(ollama.find((m) => m.key === 'phi-4-reasoning-14b')?.id).toBe('phi4-reasoning:14b');
       expect(ollama.find((m) => m.key === 'gemma4-e4b')?.id).toBe('gemma4:e4b');
       expect(ollama.find((m) => m.key === 'translategemma-12b')?.id).toBe('translategemma:12b');
       expect(ollama.find((m) => m.key === 'aya-expanse-8b')?.id).toBe('aya-expanse:8b');
-      expect(ollama.find((m) => m.key === 'qwen3.6-27b')?.id).toBe('qwen3.6:27b');
-      expect(ollama.find((m) => m.key === 'magistral-small-24b')?.id).toBe('magistral:24b');
       expect(ollama.find((m) => m.key === 'nemotron-3.5-lightning')?.id).toBe('nemotron-3.5-lightning:30b');
       expect(ollama.find((m) => m.key === 'nemotron-3.5-bolt')?.id).toBe('nemotron-3.5-bolt');
       expect(ollama.find((m) => m.key === 'ministral-3-3b')?.id).toBe('ministral-3:3b');
       expect(ollama.find((m) => m.key === 'gemma4-e2b')?.id).toBe('gemma4:e2b');
-      expect(ollama.find((m) => m.key === 'qwen3-32b')?.id).toBe('qwen3:32b');
       expect(ollama.find((m) => m.key === 'gpt-oss-120b')?.id).toBe('gpt-oss:120b');
       expect(ollama.find((m) => m.key === 'lfm3-1.7b')?.id).toBe('lfm3:1.7b');
       expect(ollama.find((m) => m.key === 'lfm3-vl-2b')?.id).toBe('lfm3-vl:2b');
       expect(ollama.find((m) => m.key === 'lfm3-audio-2b')?.id).toBe('lfm3-audio');
       expect(ollama.find((m) => m.key === 'lfm3-omni-2b')?.id).toBe('lfm3-omni');
-      expect(ollama.find((m) => m.key === 'nemotron-3-super-120b')?.id).toBe('nemotron-3-super');
       expect(ollama.find((m) => m.key === 'nemotron-3.5-super-120b')?.id).toBe('nemotron-3.5-super');
       expect(ollama.find((m) => m.key === 'nemotron-3.5-bolt-e4b')?.id).toBe('nemotron-3.5-bolt:e4b');
       expect(ollama.find((m) => m.key === 'granite4.2-30b')?.id).toBe('granite4.2:30b');
-      expect(ollama.find((m) => m.key === 'mistral-small-24b')?.id).toBe('mistral-small3.2:24b');
       expect(ollama.find((m) => m.key === 'ornith-1.5-9b')?.id).toBe('ornith-1.5:9b');
       expect(ollama.find((m) => m.key === 'ornith-1.5-35b-a3b')?.id).toBe('ornith-1.5:35b');
       expect(ollama.find((m) => m.key === 'ornith-1.5-122b-a10b')?.id).toBe('ornith-1.5:122b');
