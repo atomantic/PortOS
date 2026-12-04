@@ -4,8 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
-import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
-import { attachSseClient, broadcastSse, closeJobAfterDelay, dispatchTerminalEvent } from '../../lib/sseUtils.js';
+import { dispatchTerminalEvent } from '../../lib/sseUtils.js';
 import { PATHS, copyFileGuarded, ensureDir, unlinkGuarded } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { isMaintenanceHold, maintenance } from '../../lib/maintenanceAdmission.js';
@@ -23,11 +22,18 @@ import { mutateVideoHistory } from '../videoGen/history.js';
 import { refreshImageIndex } from '../imageGen/sidecarStore.js';
 import { fileMusicVideoMedia } from './mediaPool.js';
 import { getStoredProjectRecord, mutateProjectRecord } from './projects.js';
+import { createProjectJobRunner } from './projectJobRunner.js';
 import { appendSceneTakes } from './takes.js';
 
-const jobs = new Map();
-// Admit one guide at a time so a batch of requests can't fill the shared browser queue.
-let activeJob = null;
+// Admit one guide at a time so a batch of requests can't fill the shared browser queue:
+// the runner's slot is the whole install, not a project.
+const SLOT = 'greybox-motion';
+const runner = createProjectJobRunner({
+  label: 'Greybox motion guide',
+  busyError: () => new ServerError('A motion guide is already rendering. Try again when it finishes.', { status: 409, code: 'GREYBOX_RENDER_BUSY' }),
+  // The work logs its own failures: only it knows which are expected.
+  onError: () => {},
+});
 const TIMEOUT_MS = 180_000;
 
 function requireShot(project, sceneId) {
@@ -38,24 +44,21 @@ function requireShot(project, sceneId) {
 }
 
 function jobFor(projectId, sceneId, id) {
-  const job = jobs.get(id);
+  const job = runner.jobs.get(id);
   return job?.projectId === projectId && job.sceneId === sceneId ? job : null;
 }
 
 export function activeGreyboxMotionJob(projectId, sceneId) {
-  return activeJob?.projectId === projectId && activeJob.sceneId === sceneId ? activeJob.id : null;
+  const id = runner.activeJobId(SLOT);
+  return id && jobFor(projectId, sceneId, id) ? id : null;
 }
 
 export function attachGreyboxMotionEvents(projectId, sceneId, jobId, res) {
-  return Boolean(jobFor(projectId, sceneId, jobId) && attachSseClient(jobs, jobId, res));
+  return Boolean(jobFor(projectId, sceneId, jobId) && runner.attachClient(jobId, res));
 }
 
 export function cancelGreyboxMotion(projectId, sceneId, jobId) {
-  const job = jobFor(projectId, sceneId, jobId);
-  if (!job) return false;
-  if (job.publishing || activeJob !== job) return CANCEL_ALREADY_TERMINAL;
-  job.controller.abort();
-  return true;
+  return jobFor(projectId, sceneId, jobId) ? runner.cancel(jobId) : false;
 }
 
 async function fileGuide(job, { output, first, last, poster, provenance, settings }) {
@@ -111,8 +114,8 @@ async function fileGuide(job, { output, first, last, poster, provenance, setting
   });
 }
 
-async function renderGuide(job, plan, frames, provenance, signal) {
-  broadcastSse(job, { type: 'progress', stage: 'Preparing local render', percent: 0 });
+async function renderGuide(job, broadcast, plan, frames, provenance, signal) {
+  broadcast( { type: 'progress', stage: 'Preparing local render', percent: 0 });
   const bin = await findFfmpeg({ requiredEncoder: 'libx264' });
   signal.throwIfAborted();
   if (!bin) throw new ServerError('Install FFmpeg with libx264 to render a motion guide.', { code: 'GREYBOX_ENCODER_UNAVAILABLE' });
@@ -129,11 +132,11 @@ async function renderGuide(job, plan, frames, provenance, signal) {
     await renderGreyboxFrames(samples(), async (png, index) => {
       await writeFile(greyboxFramePath(scratch, index), Buffer.from(png, 'base64'), { flag: 'wx' });
       if (index % 4 === 0 || index === frames.length - 1) {
-        broadcastSse(job, { type: 'progress', stage: 'Capturing frames', percent: 90 * (index + 1) / frames.length });
+        broadcast({ type: 'progress', stage: 'Capturing frames', percent: 90 * (index + 1) / frames.length });
       }
     }, { signal });
     signal.throwIfAborted();
-    broadcastSse(job, { type: 'progress', stage: 'Encoding silent clip', percent: 92 });
+    broadcast({ type: 'progress', stage: 'Encoding silent clip', percent: 92 });
     const output = await encodeGreyboxSequence(bin, scratch, plan.sequence.fps, signal);
     const first = greyboxFramePath(scratch, 0);
     const last = greyboxFramePath(scratch, frames.length - 1);
@@ -141,8 +144,9 @@ async function renderGuide(job, plan, frames, provenance, signal) {
     const { default: sharp } = await import('sharp');
     await sharp(first).flatten().jpeg().toFile(poster);
     signal.throwIfAborted();
-    job.publishing = true;
-    broadcastSse(job, { type: 'progress', stage: 'Filing guide and stills', percent: 97 });
+    // From here a cancel is refused: the guide is being filed.
+    job.committing = true;
+    broadcast({ type: 'progress', stage: 'Filing guide and stills', percent: 97 });
     const settings = greyboxCaptureSettings(sampleMotionGuide(plan, frames[0]).shot);
     await fileGuide(job, { output, first, last, poster, provenance, settings });
   } finally {
@@ -150,27 +154,20 @@ async function renderGuide(job, plan, frames, provenance, signal) {
   }
 }
 
-async function runGuide(job, plan, frames, provenance) {
+async function runGuide({ job, broadcast, signal: cancelSignal }, plan, frames, provenance) {
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
-  const signal = AbortSignal.any([job.controller.signal, timeout]);
-  let result;
+  const signal = AbortSignal.any([cancelSignal, timeout]);
   try {
-    await maintenance.run('composition', 'Greybox motion guide', () => renderGuide(job, plan, frames, provenance, signal));
-    result = { type: 'complete', assetId: job.id };
+    await maintenance.run('composition', 'Greybox motion guide', () => renderGuide(job, broadcast, plan, frames, provenance, signal));
+    return { assetId: job.id };
   } catch (err) {
-    if (!job.publishing && job.controller.signal.aborted) result = { type: 'canceled' };
-    else {
-      const expected = err.code === 'GREYBOX_ENCODER_UNAVAILABLE' || isMaintenanceHold(err);
-      if (!expected) console.error(`❌ Greybox motion guide failed: ${err.message}`);
-      const error = job.publishing ? 'Could not finish filing the motion guide. Check the shot and Video History before retrying.'
-        : timeout.aborted ? 'The motion guide timed out. Try a shorter duration.'
-          : expected ? err.message : 'Could not render the motion guide. Check the local browser and FFmpeg setup.';
-      result = { type: 'error', error };
-    }
-  } finally {
-    activeJob = null;
-    broadcastSse(job, result);
-    closeJobAfterDelay(jobs, job.id);
+    // A cancel (the runner frames it) is never a failure.
+    if (cancelSignal.aborted) throw err;
+    const expected = err.code === 'GREYBOX_ENCODER_UNAVAILABLE' || isMaintenanceHold(err);
+    if (!expected) console.error(`❌ Greybox motion guide failed: ${err.message}`);
+    throw new Error(job.committing ? 'Could not finish filing the motion guide. Check the shot and Video History before retrying.'
+      : timeout.aborted ? 'The motion guide timed out. Try a shorter duration.'
+        : expected ? err.message : 'Could not render the motion guide. Check the local browser and FFmpeg setup.');
   }
 }
 
@@ -196,20 +193,17 @@ export async function startGreyboxMotion(projectId, sceneId, input) {
   } catch (err) {
     throw new ServerError(err.message, { status: 422, code: 'GREYBOX_PLAN_INVALID' });
   }
-  if (activeJob) {
+  const running = runner.activeJobId(SLOT);
+  if (running) {
     const jobId = activeGreyboxMotionJob(projectId, sceneId);
     if (jobId) return { jobId };
-    throw new ServerError('A motion guide is already rendering. Try again when it finishes.', { status: 409, code: 'GREYBOX_RENDER_BUSY' });
   }
 
   const id = `greybox-${randomUUID()}`;
-  const job = { id, projectId, sceneId, clients: [], controller: new AbortController() };
   const provenance = {
     ...input, placeId: place.id, durationSec: plan.sequence.durationSec,
     firstFrameId: `${id}-start.png`, lastFrameId: `${id}-end.png`,
   };
-  jobs.set(id, job);
-  activeJob = job;
-  void runGuide(job, plan, frames, provenance);
-  return { jobId: id };
+  // The runner refuses a guide for another shot while one renders.
+  return runner.start(SLOT, (context) => runGuide(context, plan, frames, provenance), { jobId: id, fields: { projectId, sceneId } });
 }
