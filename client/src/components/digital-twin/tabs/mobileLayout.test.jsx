@@ -1,7 +1,7 @@
 // jsdom has no layout engine, so these pin the Tailwind classes that keep the Digital Twin
 // tabs inside a 360-390px viewport (#17736): shrinkable flex children, wrapping rows, 44px hit areas.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
@@ -24,9 +24,6 @@ vi.mock('../../../services/apiGoals.js', () => ({
   getGoals: api.getGoals,
   getLongevity: api.getLongevity,
   deriveLongevity: vi.fn(),
-  createGoal: vi.fn(),
-  updateGoal: vi.fn(),
-  deleteGoal: vi.fn(),
   setBirthDate: vi.fn(),
   addGoalMilestone: vi.fn(),
   completeGoalMilestone: vi.fn(),
@@ -97,35 +94,30 @@ describe('GoalsTab at phone width', () => {
     api.getLongevity.mockResolvedValue(null);
   });
 
-  it('stacks the add-milestone row and gives every control a touch-sized hit area', async () => {
-    render(<GoalsTab />);
-    fireEvent.click(await screen.findByText('Ship it'));
+  const renderTab = () => render(<MemoryRouter><GoalsTab /></MemoryRouter>);
 
-    const titleInput = await screen.findByLabelText('New milestone title for Ship it');
-    const dateInput = screen.getByLabelText('New milestone target date for Ship it');
-    const row = titleInput.parentElement;
-    expect(classes(row)).toEqual(expect.arrayContaining(['flex-col', 'sm:flex-row']));
-    expect(classes(titleInput)).toEqual(expect.arrayContaining(['min-w-0', 'flex-1']));
-    expect(classes(dateInput)).toEqual(expect.arrayContaining(['w-full', 'sm:w-36']));
+  it('gives every control a touch-sized hit area and lets a long goal title truncate', async () => {
+    renderTab();
+    const row = await screen.findByRole('link', { name: /Ship it/ });
+    expect(classes(screen.getByText('Ship it'))).toContain('truncate');
+    expect(classes(screen.getByText('Ship it').parentElement.parentElement)).toEqual(expect.arrayContaining(['flex-1', 'min-w-0']));
+    expect(classes(row)).toContain('p-3');
 
-    for (const name of ['Add', 'Complete', 'Delete', 'Re-derive', 'Update Birth Date', 'Add Goal']) {
-      const btn = screen.getByRole('button', { name: new RegExp(`^${name}$`) });
-      expect(classes(btn), name).toEqual(expect.arrayContaining(['min-h-[40px]', 'pointer-coarse:min-h-11']));
+    const controls = [
+      screen.getByRole('button', { name: 'Re-derive' }),
+      screen.getByRole('button', { name: 'Update Birth Date' }),
+      screen.getByRole('link', { name: 'Add Goal' }),
+    ];
+    for (const control of controls) {
+      expect(classes(control), control.textContent).toEqual(expect.arrayContaining(['min-h-[40px]', 'pointer-coarse:min-h-11']));
     }
-
-    const check = screen.getByRole('button', { name: 'Mark First complete' });
-    expect(classes(check)).toEqual(expect.arrayContaining(['min-h-[44px]', 'min-w-[44px]']));
-    expect(classes(check)).not.toContain('w-4');
   });
 
-  it('wraps the header rows and stacks Horizon/Category on phones', async () => {
-    render(<GoalsTab />);
+  it('wraps the header rows on phones', async () => {
+    renderTab();
     const heading = await screen.findByRole('heading', { name: 'Life Expectancy' });
     expect(classes(heading.parentElement.parentElement)).toContain('flex-wrap');
-
-    fireEvent.click(screen.getByRole('button', { name: /Add Goal/ }));
-    const horizon = screen.getByLabelText('Horizon');
-    expect(classes(horizon.closest('.grid'))).toEqual(expect.arrayContaining(['grid-cols-1', 'sm:grid-cols-2']));
-    await waitFor(() => expect(screen.getByLabelText('Category')).toBeInTheDocument());
+    const goalsHeading = screen.getByRole('heading', { name: /Goals \(1 active\)/ });
+    expect(classes(goalsHeading.parentElement.parentElement)).toContain('flex-wrap');
   });
 });
