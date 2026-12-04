@@ -989,3 +989,42 @@ describe('POST /api/cos/tasks/slashdo — push forwards caller guidance (#17930)
     expect(taskData).not.toHaveProperty('metadata');
   });
 });
+
+describe('POST /api/cos/tasks/slashdo — plan-task overrideContext (#21386)', () => {
+  it('preserves overrideContext before issue-repository instructions and logs the same prompt', async () => {
+    getAppById.mockResolvedValue({ id: 'example-app', name: 'ExampleApp', repoPath: '/example/app' });
+    getAppWorkTracker.mockResolvedValue({ resolved: 'github' });
+
+    const res = await request(buildApp())
+      .post('/api/cos/tasks/slashdo')
+      .send({ command: 'plan-task', app: 'example-app', overrideContext: 'Focus on auth' });
+
+    expect(res.status).toBe(200);
+    const [taskData] = addTask.mock.calls.at(-1);
+    expect(taskData.slashdoCommand).toBe('plan-task');
+    expect(taskData.prompt).toContain('Focus on auth');
+    expect(taskData.prompt).toContain('## Issue repository');
+    expect(taskData.prompt.indexOf('Focus on auth')).toBeLessThan(taskData.prompt.indexOf('## Issue repository'));
+    expect(taskData.metadata.prompt).toBe(taskData.prompt);
+
+    const [event] = await listUserActions({ type: 'cos.task.create' });
+    expect(event.payload.prompt).toBe(taskData.prompt);
+  });
+
+  it('logs the appended issue-repository prompt when overrideContext is omitted', async () => {
+    getAppById.mockResolvedValue({ id: 'example-app', name: 'ExampleApp', repoPath: '/example/app' });
+    getAppWorkTracker.mockResolvedValue({ resolved: 'github' });
+
+    const res = await request(buildApp())
+      .post('/api/cos/tasks/slashdo')
+      .send({ command: 'plan-task', app: 'example-app' });
+
+    expect(res.status).toBe(200);
+    const [taskData] = addTask.mock.calls.at(-1);
+    expect(taskData.prompt).toContain('## Issue repository');
+    expect(taskData.metadata.prompt).toBe(taskData.prompt);
+
+    const [event] = await listUserActions({ type: 'cos.task.create' });
+    expect(event.payload.prompt).toBe(taskData.prompt);
+  });
+});
