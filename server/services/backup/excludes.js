@@ -31,6 +31,7 @@ export const DEFAULT_EXCLUDES = [
   { path: '/calendar/google-auth/', reason: 'Machine-local Google OAuth credentials — reauthorized per host', overridable: false },
   { path: '/spotify/credentials.json', reason: 'Machine-local Spotify OAuth client credentials', overridable: false },
   { path: '/settings/runway-creative.oauth.enc*', reason: 'Machine-local Runway Creative OAuth credentials — reauthorized per host', overridable: false },
+  { path: '/settings/suno-mcp.oauth.enc*', reason: 'Machine-local Suno OAuth credentials — reauthorized per host', overridable: false },
   { path: '/spotify/tokens.json', reason: 'Machine-local Spotify OAuth tokens — reauthorized per host', overridable: false },
   { path: '/spotify/cache/', reason: 'Machine-local Spotify raw response cache', overridable: false },
   { path: '/jira.json', reason: 'Machine-local Jira API token — never export credentials', overridable: false },

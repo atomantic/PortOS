@@ -67,6 +67,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/devtools/video-download/yt-dlp',
   'GET /api/midi-runtime/install',
   'GET /api/music/setup/runtime-install',
+  'GET /api/music/suno/status',
   'GET /api/remote-desktop/status',
   // Host version, iTerm and Python probes; image/video setup also return host paths (#20300).
   'GET /api/local-llm/llama-server/update-status',
