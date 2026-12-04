@@ -415,10 +415,10 @@ async function resolveExistingClaim({ claimPath, now, pidIsAlive, unlinkClaim })
 /**
  * The live holder of the accelerator claim, or null when it is free. Never
  * acquires. Synchronous: the file is tiny, and the media queue reads it inside
- * a dispatch pass that must not yield. Applies the acquisition rules: a dead PID or a token this process
- * already finished is free; a claim past the safety ceiling still holds and
- * is flagged `stale`. Trainer survivors without a claim file are not
- * detected here; acquisition still refuses them.
+ * a dispatch pass that must not yield. Applies the acquisition rules: a dead
+ * PID or a token this process already finished is free; a claim past the
+ * safety ceiling still holds and is flagged `stale`. Trainer survivors without
+ * a claim file are not detected here; acquisition still refuses them.
  */
 export function readHeavyLocalJobHolder({
   claimPath = HEAVY_LOCAL_JOB_CLAIM_PATH, pidIsAlive = isPidAlive, now = () => Date.now(),

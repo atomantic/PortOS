@@ -154,7 +154,7 @@ const heldForGpuReservation = (job, lane) => lane === 'gpu'
 
 // The kickoff refused because another workload took the accelerator after
 // this job was promoted. Nothing ran, so the job returns to the front of its
-// lane instead of failing. Returns false when it must settle instead.
+// lane instead of failing. Throws when the job must settle instead.
 async function requeueRefusedJob(job) {
   // No provider process started; the settlement below may treat it so.
   job.providerInvoked = false;
@@ -184,7 +184,6 @@ async function requeueRefusedJob(job) {
   console.log(`🔁 media-job [${job.id.slice(0, 8)}] ${job.kind} refused by a busy accelerator — requeued at the front of its lane`);
   persist().catch((e) => console.error(`❌ media-job [${job.id.slice(0, 8)}] mediaJobQueue persist on requeue failed: ${e.message}`));
   wakeWorker();
-  return true;
 }
 
 // Starting a job leaves the worker free to fill other lanes.
@@ -306,7 +305,10 @@ function startLaneJob(job, { lane, planWakeAt, heavyClaimHold = null }, enqueueJ
       markRunning();
       lifecycleEvidence = await lifecycle;
       if (workerState.resettingForTests) return;
-      if (lifecycleEvidence?.heavyClaimRefused) requeued = await requeueRefusedJob(job);
+      if (lifecycleEvidence?.heavyClaimRefused) {
+        await requeueRefusedJob(job);
+        requeued = true;
+      }
     } catch (err) {
       markRunning();
       // runJob threw before its own terminal handlers ran (e.g. PYTHON
@@ -469,6 +471,8 @@ async function drainLoop(enqueueJob) {
     // Read the accelerator claim once per pass, and only when GPU work could start.
     const heavyClaimHold = laneSlots.gpu > 0 && candidates.some((job) => job.status === 'queued' && jobLane(job) === 'gpu')
       ? readHeavyClaimHold() : null;
+    // A job no longer held by the claim waits only for its lane; drop the stale reason.
+    if (!heavyClaimHold) for (const job of candidates) delete job.heavyClaimHold;
     // Worded after the scan, so reading the user's zone never delays dispatch.
     const waits = [];
     const expired = [];

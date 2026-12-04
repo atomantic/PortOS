@@ -26,15 +26,21 @@ describe('media GPU lane and the machine-wide accelerator claim', () => {
   it('keeps a local image queued with a waiting status while another workload holds the claim, then starts it on release', async () => {
     const claim = await claimAccelerator();
     const { jobId } = await enqueue();
-    await waitFor(() => statusMsg(jobId) === 'Waiting for image-to-3D generation to finish');
+    const next = await enqueue();
+    await waitFor(() => statusMsg(next.jobId) === 'Waiting for image-to-3D generation to finish');
+    expect(statusMsg(jobId)).toBe('Waiting for image-to-3D generation to finish');
     expect(mediaJobQueue.getJob(jobId).status).toBe('queued');
     expect(stubs.generateImage).not.toHaveBeenCalled();
 
     await claim.release();
     await waitFor(() => stubs.generateImage.mock.calls.length === 1);
     expect(stubs.generateImage).toHaveBeenCalledWith(expect.objectContaining({ jobId }));
+    // Behind a running job, the next one waits for its lane, not the claim.
+    expect(statusMsg(next.jobId)).not.toBe('Waiting for image-to-3D generation to finish');
     finish(jobId);
-    await waitFor(() => mediaJobQueue.getJob(jobId).status === 'completed');
+    await waitFor(() => stubs.generateImage.mock.calls.length === 2);
+    finish(next.jobId);
+    await waitFor(() => mediaJobQueue.getJob(next.jobId).status === 'completed');
   });
 
   it('requeues a job whose kickoff lost the race to a claimant, at the front of its lane and with its uploads', async () => {
