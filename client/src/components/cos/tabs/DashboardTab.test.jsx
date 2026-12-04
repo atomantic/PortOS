@@ -122,6 +122,28 @@ describe('Chief of Staff dashboard', () => {
     expect(cos.handleTaskUnblocked).toHaveBeenCalledWith('sys-1');
   });
 
+  it('keeps each approval pending on its own while another settles', async () => {
+    const settle = {};
+    api.approveCosTask.mockImplementation((id) => new Promise((resolve) => { settle[id] = resolve; }));
+    await renderDashboard(makeCos({
+      insights: [{ type: 'approval', priority: 'high', icon: 'AlertCircle', title: '2 tasks awaiting approval', action: { label: 'Approve' },
+        tasks: [{ id: 'task-a', description: 'Deploy the API' }, { id: 'task-b', description: 'Rotate logs' }] }],
+    }));
+    const decisions = within(panel('Decisions'));
+    const [first, second] = decisions.getAllByRole('button', { name: /Approve/ });
+    fireEvent.click(first);
+    fireEvent.click(second);
+    expect(first).toBeDisabled();
+    expect(second).toBeDisabled();
+
+    await act(async () => settle['task-a']({ success: true }));
+    expect(first).not.toBeDisabled();
+    expect(second).toBeDisabled();
+    expect(second).toHaveTextContent('Approving…');
+    await act(async () => settle['task-b']({ success: true }));
+    expect(api.approveCosTask).toHaveBeenCalledTimes(2);
+  });
+
   it('reads as checking while the insights read is still pending', async () => {
     await renderDashboard(makeCos({ insights: null }));
     expect(within(panel('Decisions')).getByText('Checking what needs you…')).toBeInTheDocument();
@@ -198,7 +220,7 @@ describe('Chief of Staff dashboard', () => {
         { id: 'app-c', name: 'Charlie', overallStatus: 'stopped', pm2ProcessNames: ['idle'], pm2Status: { idle: { name: 'idle', status: 'stopped' } } },
         { id: 'app-d', name: 'Delta', overallStatus: 'n/a' },
         { id: 'app-e', name: 'Echo', overallStatus: 'online', archived: true, pm2ProcessNames: ['web'] },
-        { id: 'app-f', name: 'Foxtrot', overallStatus: 'unknown', pm2Home: '/srv/other-pm2', pm2ProcessNames: ['remote'] },
+        { id: 'app-f', name: 'Foxtrot', overallStatus: 'unknown', degraded: true, pm2Home: '/srv/other-pm2', pm2ProcessNames: ['remote'] },
       ],
     });
     await renderDashboard(cos);
@@ -221,7 +243,7 @@ describe('Chief of Staff dashboard', () => {
     await renderDashboard(makeCos({
       apps: [
         { id: 'app-a', name: 'Alpha', overallStatus: 'online', pm2ProcessNames: ['web'] },
-        { id: 'app-f', name: 'Foxtrot', overallStatus: 'unknown', pm2Home: '/srv/other-pm2', pm2ProcessNames: ['remote'] },
+        { id: 'app-f', name: 'Foxtrot', overallStatus: 'unknown', degraded: true, pm2Home: '/srv/other-pm2', pm2ProcessNames: ['remote'] },
       ],
     }));
     expect(panel('Managed apps')).toHaveTextContent('1 up · 1 need a look');
@@ -247,13 +269,47 @@ describe('Chief of Staff dashboard', () => {
       apps: [
         { id: 'app-g', name: 'Golf', overallStatus: 'online', pm2ProcessNames: ['loop'] },
         // Read while PM2 was unreachable; the live snapshot now has its process online.
-        { id: 'app-h', name: 'Hotel', overallStatus: 'unknown', pm2ProcessNames: ['back'] },
+        { id: 'app-h', name: 'Hotel', overallStatus: 'unknown', degraded: true, pm2ProcessNames: ['back'] },
       ],
     }));
     const apps = within(panel('Managed apps'));
     expect(apps.getByRole('link', { name: /Golf/ })).toHaveTextContent('Errored');
     expect(apps.getByRole('link', { name: /Hotel/ })).toHaveTextContent('Online');
     expect(apps.queryByText(/stopped app/)).not.toBeInTheDocument();
+  });
+
+  it('reads a crashed app on its own PM2 home as errored, not unknown', async () => {
+    await renderDashboard(makeCos({
+      apps: [{
+        id: 'app-i', name: 'India', overallStatus: 'unknown', pm2Home: '/srv/other-pm2', pm2ProcessNames: ['api'],
+        pm2Status: { api: { status: 'errored', restarts: 4 } },
+      }],
+    }));
+    expect(within(panel('Managed apps')).getByRole('link', { name: /India/ })).toHaveTextContent('Errored');
+  });
+
+  it('ages a cached uptime from when the app list was read, untouched by unrelated live pushes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-03T10:00:00Z'));
+      const cos = makeCos({
+        apps: [{
+          id: 'app-j', name: 'Juliet', overallStatus: 'online', pm2Home: '/srv/other-pm2', pm2ProcessNames: ['api'],
+          pm2Status: { api: { status: 'online', uptime: 3_600_000 } },
+        }],
+      });
+      const { rerender } = render(<MemoryRouter><DashboardTab cos={cos} /></MemoryRouter>);
+      await act(async () => {});
+      const juliet = () => within(panel('Managed apps')).getByRole('row', { name: /Juliet/ });
+      expect(juliet()).toHaveTextContent(/1h$/);
+
+      vi.setSystemTime(new Date('2026-12-03T12:00:00Z'));
+      processes.data = [{ name: 'web', status: 'online', cpu: 3, memory: 1024, uptime: 60_000, restarts: 0 }];
+      rerender(<MemoryRouter><DashboardTab cos={cos} /></MemoryRouter>);
+      expect(juliet()).toHaveTextContent(/3h$/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('flags a failed live PM2 read and retries it, keeping the cached rows', async () => {

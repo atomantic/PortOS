@@ -8,7 +8,11 @@ import toast from '../ui/Toast';
 import { approveCosTask, triggerCosOnDemandTask, updateCosTask } from '../../services/apiAgents.js';
 
 export default function useInsightActions({ onTaskUnblocked, onRefresh } = {}) {
-  const [approvingTaskId, setApprovingTaskId] = useState(null);
+  // Per-task for the same reason as reconcileState below: a second approval
+  // must not re-enable the first one's button, or clear its pending state when
+  // it settles first.
+  const [approving, setApproving] = useState({});
+  const isApproving = (taskId) => Boolean(approving[taskId]);
   // Per-app, not one id: several apps can be queued from the same card, and a
   // single in-flight id would clear the first app's finish over a second app's
   // still-pending request and re-enable its button mid-flight.
@@ -24,12 +28,12 @@ export default function useInsightActions({ onTaskUnblocked, onRefresh } = {}) {
   );
 
   const approveTask = async (task) => {
-    setApprovingTaskId(task.id);
+    setApproving(prev => ({ ...prev, [task.id]: true }));
     const result = await approveCosTask(task.id, { silent: true }).catch(err => {
       toast.error(err.message);
       return null;
     });
-    setApprovingTaskId(null);
+    setApproving(prev => ({ ...prev, [task.id]: undefined }));
     if (!result) return;
     toast.success('Task approved');
     onRefresh?.();
@@ -65,5 +69,5 @@ export default function useInsightActions({ onTaskUnblocked, onRefresh } = {}) {
     onRefresh?.();
   };
 
-  return { approvingTaskId, reconcileButton, approveTask, runReconcile, unblockTask };
+  return { isApproving, reconcileButton, approveTask, runReconcile, unblockTask };
 }
