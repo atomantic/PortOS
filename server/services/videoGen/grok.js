@@ -360,17 +360,15 @@ async function runGrokVideo(job, jobId, bin, args, {
   // From exit on, the delivered clip is committed rather than canceled. A
   // failed spawn keeps its cancel handle until the failure settles.
   if (!exit.spawnError) runner.release(jobId, proc);
-  if (job.canceled) {
-    await cleanup();
-    return finalizeJobFailure.canceled(job, jobId, proc);
-  }
-  const failure = cliExitFailure(exit, { bin, provider: 'Grok video' });
-  if (failure) {
-    await cleanup();
-    return finalizeJobFailure(job, jobId, proc, failure);
-  }
   const publication = {};
   try {
+    const failure = cliExitFailure(exit, { bin, provider: 'Grok video' });
+    if (job.canceled || failure) {
+      await cleanup();
+      // Rechecked after cleanup: a failed spawn still accepts a cancel meanwhile.
+      if (job.canceled) return finalizeJobFailure.canceled(job, jobId, proc);
+      return finalizeJobFailure(job, jobId, proc, failure);
+    }
     const harvested = await harvestStagedFile(stagingPath, harvestTimeoutMs, isMp4Header);
     if (!harvested.found) {
       await cleanup();

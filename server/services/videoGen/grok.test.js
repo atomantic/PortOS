@@ -688,3 +688,20 @@ describe('videoGen/grok — frame sequence', () => {
     expect(seen.events).toEqual(['activity', 'status', 'activity', 'failed']);
   });
 });
+
+it('settles a failed spawn as canceled when the cancel lands during its cleanup', async () => {
+  const cleanup = Promise.withResolvers();
+  rmGuarded.mockImplementationOnce(async (...args) => {
+    await cleanup.promise;
+    return realFiles.rmGuarded(...args);
+  });
+  const failed = vi.fn();
+  videoGenEvents.on('failed', failed);
+  const { jobId } = await grok.generateVideo({ prompt: 'synthetic motion' });
+  spawnCalls[0].child.emit('error', new Error('spawn ENOENT'));
+  await flush();
+  expect(grok.cancel(jobId)).toBe(true);
+  cleanup.resolve();
+  await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(1));
+  expect(failed.mock.calls[0][0]).toMatchObject({ generationId: jobId, error: 'Canceled' });
+});

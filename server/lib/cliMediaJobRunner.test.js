@@ -2,7 +2,7 @@ import { EventEmitter } from 'events';
 import { mkdtemp, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { pinPlatform } from './testHelper.js';
 
 vi.mock('./childProcess.js', async (load) => ({ ...await load(), spawn: vi.fn() }));
@@ -108,6 +108,8 @@ describe('createCliMediaJobRunner', () => {
   });
 
   it('cancels a preparing job as pending and a launched job until it is released', async () => {
+    const restore = pinPlatform('darwin');
+    onTestFinished(restore);
     const { runner, job } = makeRunner();
     expect(() => runner.cancel()).toThrow(/requires a jobId/);
     const preparing = runner.preparations.run({ jobId: 'job-pending' }, async () => {
