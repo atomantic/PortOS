@@ -31,6 +31,7 @@ vi.mock('../../../hooks/useAppOperation', () => ({
 
 vi.mock('../ActivityLog', () => ({ default: () => null }));
 vi.mock('../SlashDoPanel', () => ({ default: () => null }));
+vi.mock('../AppAutomationOptimizerCard', () => ({ default: () => null }));
 vi.mock('../../ui/Banner', () => ({ default: () => null }));
 vi.mock('../../ui/Toast');
 

@@ -7,6 +7,7 @@ import { isStandardizable, NON_PM2_TYPES, isLaunchVideoDisabled } from '../const
 import { PORTOS_APP_ID } from '../../../lib/appIdentity.js';
 import ActivityLog from '../ActivityLog';
 import SlashDoPanel from '../SlashDoPanel';
+import AppAutomationOptimizerCard from '../AppAutomationOptimizerCard';
 import Banner from '../../ui/Banner';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
@@ -434,6 +435,8 @@ export default function OverviewTab({ app, onRefresh }) {
           </button>
         )}
       </div>
+
+      {!app.archived && <AppAutomationOptimizerCard app={app} />}
 
       {app.id !== apiPORTOS_APP_ID && (
         <div className="border-t border-port-border pt-4">

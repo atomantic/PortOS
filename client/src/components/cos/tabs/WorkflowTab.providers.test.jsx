@@ -17,6 +17,8 @@ const api = {
   bulkUpdateAppTaskTypeOverride: vi.fn(),
 };
 vi.mock('../../../services/apiAgents.js', () => ({ getCosWorkflow: api.getCosWorkflow }));
+// The optimizer change log has its own suite and fetch.
+vi.mock('../AutomationOptimizerChanges', () => ({ default: () => null }));
 vi.mock('../../../services/apiApps.js', () => ({
   updateAppTaskTypeOverride: api.updateAppTaskTypeOverride,
   bulkUpdateAppTaskTypeOverride: api.bulkUpdateAppTaskTypeOverride,

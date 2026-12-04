@@ -14,6 +14,7 @@ import { DAY, WEEK, JOB_STRUCTURAL_FIELDS, JOB_ADDITIVE_FIELDS } from './constan
 import { CLAIM_WORKFLOW_AUDIT_JOB } from './claimWorkflowAudit.js'
 import { PORTOS_CATALOG_REFRESH_JOB } from './portosCatalogRefresh.js'
 import { PORTOS_CLI_CATALOG_REFRESH_JOB } from './portosCliCatalogRefresh.js'
+import { AUTOMATION_OPTIMIZER_JOB } from './automationOptimizerJob.js'
 
 /**
  * Default job definitions
@@ -355,6 +356,7 @@ Phase 4 — Report:
   },
   PORTOS_CATALOG_REFRESH_JOB,
   PORTOS_CLI_CATALOG_REFRESH_JOB,
+  AUTOMATION_OPTIMIZER_JOB,
   // 'job-layered-intelligence' removed (#2322): Layered Intelligence is now a
   // per-app HANDLER-BACKED scheduled task (CoS → Schedule) rather than a global
   // autonomous-job sweep. Migration 184 tombstones the persisted job record and

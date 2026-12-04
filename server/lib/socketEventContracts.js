@@ -499,6 +499,11 @@ export const SOCKET_EVENT_CONTRACTS = Object.freeze({
     summary: 'A failure incident for an autonomous job was opened, resolved or acknowledged; refetch the Jobs list.',
     payloadSchema: { type: 'object', required: ['jobId'], additionalProperties: false, properties: { jobId: { type: 'string' } } },
   },
+  'cos:automation-optimizer:changed': {
+    direction: 'server-to-client',
+    summary: 'Invalidate the automation optimizer settings and change log after a settings save or a submitted, applied or reverted plan.',
+    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
   'cos:schedule:changed': {
     direction: 'server-to-client',
     summary: 'Invalidate upcoming tasks after schedule persistence.',

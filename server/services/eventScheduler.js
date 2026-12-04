@@ -842,6 +842,7 @@ function getScheduledEvents() {
     active: e.active,
     cron: e.cron,
     recurrence: e.recurrence,
+    intervalMs: e.intervalMs,
     nextRunAt: e.nextRunAt,
     lastRunAt: e.lastRunAt,
     runCount: e.runCount,

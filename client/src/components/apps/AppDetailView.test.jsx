@@ -20,6 +20,8 @@ vi.mock('../../services/apiCommands.js', async importOriginal => ({
   ...await importOriginal(),
   getProcessesList: vi.fn(),
 }));
+// The optimizer card owns its own fetch; this suite covers the detail view, not that card.
+vi.mock('./AppAutomationOptimizerCard', () => ({ default: () => null }));
 vi.mock('../../services/socket', () => ({
   default: {
     emit: vi.fn(),

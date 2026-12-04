@@ -33,6 +33,7 @@ import { getLocalParts, nextLocalTime } from '../lib/timezone.js';
 import { effectiveScheduleAnchor } from '../lib/scheduleAnchor.js';
 import { nextIntervalJobFireTime } from './autonomousJobs/scheduler.js';
 import { getUserTimezone } from './userTimezone.js';
+import { collectSystemAutomations } from './workflowAutomations.js';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -145,10 +146,11 @@ function buildItemStageMap() {
 export async function getWorkflowGraph({ horizonHours = 24, from = new Date() } = {}) {
   const safeHorizonHours = Math.min(24 * 14, Math.max(1, Number(horizonHours) || 24));
   const start = Number.isNaN(new Date(from).getTime()) ? new Date() : new Date(from);
-  const [scheduleStatus, jobs, timezone] = await Promise.all([
+  const [scheduleStatus, jobs, timezone, automations] = await Promise.all([
     getScheduleStatus(),
     autonomousJobs.getAllJobs(),
-    getUserTimezone()
+    getUserTimezone(),
+    collectSystemAutomations()
   ]);
 
   const itemStage = buildItemStageMap();
@@ -257,6 +259,10 @@ export async function getWorkflowGraph({ horizonHours = 24, from = new Date() } 
     });
   }
 
+  // System automations (backups, updates, syncs, Quota Burn, loops): read-only tracks so every
+  // clock-driven automation is visible beside the tasks it competes with for the machine.
+  nodes.push(...automations);
+
   // Stage-flow edges — chain stages in canonical order so the visualizer can
   // render a left-to-right pipeline. Skip empty stages. These edges target bare
   // stage ids (matching the `stages` list), not node ids.
@@ -322,7 +328,8 @@ export function projectWorkflowTimeline(nodes, { start, end, timezone = 'UTC' })
   }
 
   occurrences.sort((a, b) => new Date(a.at) - new Date(b.at) || a.nodeId.localeCompare(b.nodeId));
-  const collisionOccurrenceIds = findCollisionOccurrenceIds(occurrences);
+  const agentlessNodeIds = new Set(nodes.filter(item => item.kind === 'automation' && !item.spawnsAgents).map(item => item.id));
+  const collisionOccurrenceIds = findCollisionOccurrenceIds(occurrences, agentlessNodeIds);
 
   return {
     startAt: new Date(startMs).toISOString(),
@@ -387,6 +394,11 @@ function projectGlobalCadence(node, startMs, endMs, timezone, occurrences, windo
 
   if (node.kind === 'job') {
     projectIntervalJob(node, startMs, endMs, timezone, occurrences);
+    return;
+  }
+
+  if (node.kind === 'automation') {
+    projectAutomation(node, startMs, endMs, timezone, occurrences);
     return;
   }
 
@@ -630,6 +642,21 @@ function projectIntervalJob(node, startMs, endMs, timezone, occurrences) {
   }
 }
 
+/**
+ * An interval or one-shot automation launches at its registry's own `nextRunAt`, then every
+ * interval after it. Background checks are listed, not projected (see workflowAutomations.js).
+ */
+function projectAutomation(node, startMs, endMs, timezone, occurrences) {
+  if (node.background) return;
+  const firstMs = node.nextRunAt ? Date.parse(node.nextRunAt) : NaN;
+  if (!Number.isFinite(firstMs)) return;
+  if (node.schedule?.type === 'once') {
+    if (firstMs < endMs) occurrences.push(makeOccurrence(node, Math.max(firstMs, startMs), 'launch'));
+    return;
+  }
+  appendIntervalOccurrences({ node, firstMs, cadence: node.schedule?.intervalMs, startMs, endMs, timezone, target: occurrences, kind: 'launch' });
+}
+
 function isCronDueNow(node, expression, startMs, timezone) {
   if (node.kind === 'task') return node.shouldRun === true;
   if (!node.lastRun) return false;
@@ -710,9 +737,11 @@ function dueNowExtra({ reason = null, missedSlot = null } = {}, extra = {}) {
 // sources — named so the call sites read as "why is THIS due".
 const nodeDueNow = node => dueNowExtra({ reason: node?.runReason, missedSlot: node?.missedSlot });
 
-function findCollisionOccurrenceIds(occurrences) {
+// A collision is two launches competing for agent slots; an automation that runs no agent
+// (a backup, a sync) shares the machine but not the slots, so it never rings.
+function findCollisionOccurrenceIds(occurrences, agentlessNodeIds = new Set()) {
   const ids = new Set();
-  const launches = occurrences.filter(item => item.kind === 'launch');
+  const launches = occurrences.filter(item => item.kind === 'launch' && !agentlessNodeIds.has(item.nodeId));
   const threshold = 15 * 60_000;
   for (let i = 0; i < launches.length; i++) {
     for (let j = i + 1; j < launches.length; j++) {

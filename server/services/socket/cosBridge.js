@@ -62,7 +62,7 @@ export function setupCosBridge(subscribers) {
   for (const event of ['goals:changed', 'backup:changed']) {
     dashboardEvents.on(event, () => emitToOperators(event, {}));
   }
-  for (const event of ['cos:schedule:changed', 'cos:decisions:changed', 'cos:day:changed', 'cos:insights:changed']) {
+  for (const event of ['cos:schedule:changed', 'cos:decisions:changed', 'cos:day:changed', 'cos:insights:changed', 'cos:automation-optimizer:changed']) {
     dashboardEvents.on(event, () => broadcastToCos(event, {}));
   }
 

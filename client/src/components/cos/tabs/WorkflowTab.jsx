@@ -5,6 +5,7 @@ import { getCosWorkflow } from '../../../services/apiAgents.js';
 import { useAppOverrideActions } from '../../../hooks/useAppOverrideActions';
 import { describeCron, describeRecurrence, summarizeAppSchedules } from '../../../utils/cronHelpers';
 import ScheduleEditor from './workflow/ScheduleEditor';
+import AutomationOptimizerChanges from '../AutomationOptimizerChanges';
 import PerAppOverrideList from './schedule/PerAppOverrideList';
 import { isManualOnlyCadence } from './schedule/scheduleConstants';
 import { formatCount, formatWeekdayShort, formatWeekdayTime, formatTimeOfDay } from '../../../utils/formatters';
@@ -13,8 +14,20 @@ const TRACK_COLORS = {
   cron: { marker: 'bg-purple-400', text: 'text-purple-300', wash: 'bg-purple-500/10' },
   perpetual: { marker: 'bg-amber-400', text: 'text-amber-300', wash: 'bg-amber-500/10' },
   job: { marker: 'bg-cyan-400', text: 'text-cyan-300', wash: 'bg-cyan-500/10' },
-  task: { marker: 'bg-emerald-400', text: 'text-emerald-300', wash: 'bg-emerald-500/10' }
+  task: { marker: 'bg-emerald-400', text: 'text-emerald-300', wash: 'bg-emerald-500/10' },
+  automation: { marker: 'bg-sky-400', text: 'text-sky-300', wash: 'bg-sky-500/10' }
 };
+
+// `every 6h`, `every 30m`, `every 2d` for interval automations.
+function describeEvery(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return 'interval';
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 60) return `every ${minutes}m`;
+  const hours = minutes / 60;
+  if (hours < 24) return `every ${Number.isInteger(hours) ? hours : hours.toFixed(1)}h`;
+  const days = hours / 24;
+  return `every ${Number.isInteger(days) ? days : days.toFixed(1)}d`;
+}
 
 function trackPalette(node) {
   if (node.schedule?.perpetual) return TRACK_COLORS.perpetual;
@@ -34,6 +47,7 @@ function describeGlobalSchedule(node) {
   if (schedule.cronSchedule) return describeRecurrence(schedule.cronSchedule);
   if (schedule.cronExpression) return describeCron(schedule.cronExpression) || schedule.cronExpression;
   if (node.kind === 'job' && schedule.scheduledTime) return `${schedule.type} at ${schedule.scheduledTime}`;
+  if (node.kind === 'automation') return schedule.type === 'once' ? 'one-time' : describeEvery(schedule.intervalMs);
   return schedule.type?.replaceAll('-', ' ') || 'flexible';
 }
 
@@ -166,7 +180,7 @@ function TimelineRow({ node, occurrences, windows, timeline, hours, timezone, se
   const palette = trackPalette(node);
   const cadence = scheduleCadence(node);
   const appNames = appNameLookup(node);
-  const Icon = node.kind === 'job' ? Bot : GitBranch;
+  const Icon = node.kind === 'job' ? Bot : node.kind === 'automation' ? Clock3 : GitBranch;
   const divisions = hours === 168 ? 7 : 8;
   const descriptionId = useId();
   const dependencyCount = node.pendingDeps?.length ?? 0;
@@ -427,14 +441,16 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
     const isFlexible = node => node.kind === 'task'
       && isManualOnlyCadence({ ...node.schedule, appSchedules: node.appSchedules });
     const scheduled = graph.nodes
-      .filter(node => node.enabled && !isFlexible(node))
+      .filter(node => node.enabled && !isFlexible(node) && !node.background)
       .sort((a, b) => {
         const aAt = occurrencesByNode.get(a.id)?.[0]?.at || graph.timeline.startAt;
         const bAt = occurrencesByNode.get(b.id)?.[0]?.at || graph.timeline.startAt;
         return new Date(aAt) - new Date(bAt) || a.label.localeCompare(b.label);
       });
     const flexible = graph.nodes.filter(node => node.enabled && isFlexible(node));
-    return { nodeMap, occurrencesByNode, windowsByNode, scheduled, flexible };
+    // Sub-hourly checks that start no agent: listed, not drawn, so their markers do not bury launches.
+    const background = graph.nodes.filter(node => node.enabled && node.background);
+    return { nodeMap, occurrencesByNode, windowsByNode, scheduled, flexible, background };
   }, [graph]);
 
   const selectedNode = selectedId && graph ? graph.nodes.find(node => node.id === selectedId) : null;
@@ -478,6 +494,20 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
     </section>
   );
 
+  const backgroundChecks = model?.background.length > 0 && (
+    <section className="rounded-lg border border-dashed border-port-border/60 bg-port-card/20 p-3">
+      <div className="flex items-center gap-2 text-xs font-medium text-gray-400"><Clock3 className="h-3.5 w-3.5" /> Background checks</div>
+      <p className="mt-1 text-[11px] text-gray-600">Frequent system checks that start no agent. They run all the time, so they are listed here instead of drawn.</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {model.background.map(node => (
+          <button key={node.id} type="button" onClick={() => setSelectedId(node.id)} aria-pressed={selectedId === node.id} className={`rounded border px-2.5 py-1.5 text-xs pointer-coarse:min-h-11 ${selectedId === node.id ? 'border-port-accent bg-port-accent/10 text-port-accent' : 'border-port-border bg-port-bg/40 text-gray-400 hover:text-white'}`}>
+            {node.label} <span className="text-gray-600">· {describeEvery(node.schedule?.intervalMs)}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+
   const legend = (
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-gray-600">
       <span><AlertTriangle className="mr-1 inline h-3 w-3 text-port-warning" />A ring means another launch is within 15 minutes; actual overlap depends on runtime.</span>
@@ -511,6 +541,8 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
 
       {graph && model && (
         <>
+          <AutomationOptimizerChanges />
+
           <NextUp occurrences={graph.timeline.occurrences} nodeMap={model.nodeMap} hours={hours} timezone={graph.timezone} onSelect={setSelectedId} />
 
           <div className={`grid items-start gap-4 ${selectedNode ? 'lg:grid-cols-[minmax(0,1fr)_20rem]' : ''}`}>
@@ -519,6 +551,7 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-purple-400" /> pinned</span>
                   <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-cyan-400" /> interval job</span>
+                  <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-sky-400" /> system automation</span>
                   <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rotate-45 rounded-sm bg-amber-300" /> reset/recheck</span>
                   <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-amber-400" /> due now (catch-up)</span>
                   <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-full bg-emerald-400" /> round = per-app schedule</span>
@@ -572,6 +605,12 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
             {unpinnedQueue && (
               <div className="min-w-0 lg:col-start-1">
                 {unpinnedQueue}
+              </div>
+            )}
+
+            {backgroundChecks && (
+              <div className="min-w-0 lg:col-start-1">
+                {backgroundChecks}
               </div>
             )}
 
