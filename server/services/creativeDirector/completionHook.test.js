@@ -197,6 +197,17 @@ describe('handleCreativeDirectorCompletion — plan deliverable', () => {
     await handleCreativeDirectorCompletion(planTask(), 'agent-1', true);
     expect(mockRecordRun).toHaveBeenCalledWith('cd-1', expect.objectContaining({ status: 'failed', deliverableMissing: true }));
   });
+
+  it('does not advance when the project was paused before post-settlement re-read', async () => {
+    const landed = planProject({ plan: { steps: [{ stepId: 'a' }], replanRounds: 0 } });
+    mockGetProject
+      .mockResolvedValueOnce(landed)
+      .mockResolvedValueOnce({ ...landed, status: 'paused' });
+    await handleCreativeDirectorCompletion(planTask(), 'agent-1', true);
+    expect(mockUpdateRun).toHaveBeenCalledWith('cd-1', 'run-1', expect.objectContaining({ status: 'completed' }));
+    expect(mockAdvancePlan).not.toHaveBeenCalled();
+    expect(mockRunSceneRender).not.toHaveBeenCalled();
+  });
 });
 
 describe('advanceAfterSceneSettled — bounded treatment gate', () => {
