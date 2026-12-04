@@ -19,12 +19,12 @@ import { existsSync } from 'fs';
 import { copyFile, unlink, writeFile } from 'fs/promises';
 import { basename, join } from 'path';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
-import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
+import { holdsBackupAssetPublication, withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { safeUnder, edgeFadeFilter, findFfmpeg, runFfmpegProcess, probeVideoDuration, probeVideoStreamInfo, probeVideoAudioSampleCount, planLoudnessMaster, reportMasteredLoudness, installEncodedVideo, MASTER_LOUDNESS, AAC_ENCODE_ARGS } from '../../lib/ffmpeg.js';
 import { broadcastSse, attachSseClient as attachSse, closeJobAfterDelay } from '../../lib/sseUtils.js';
-import { listProjects, mutateProjectRecord } from './projects.js';
+import { listProjects, mutateProjectRecord, withProjectMediaMutation } from './projects.js';
 import { requireProject } from './requireProject.js';
 import { kitCutWindows, SOCIAL_VIDEO_ARGS } from './socialCuts.js';
 import { musicVideoAspect } from '../../lib/musicVideo/musicVideoAspect.js';
@@ -98,23 +98,27 @@ export async function getPublishKitCropPreview(projectId) {
 
 /** A file an older build left behind, deleted only once no project's kit still names it (a clone shares the record). */
 export async function releaseKitFiles(filenames, keep = []) {
-  if (!filenames.length) return;
-  const others = await listProjects();
-  const referenced = new Set(keep);
-  for (const p of others) {
-    const kit = projectPublishKit(p);
-    // A made YouTube thumbnail (and each A/B variant) also holds the kit frame it was made from,
-    // so a rebuild leaves it there to re-set in new lettering.
-    const made = [kit.coverArt, kit.youtubeThumbnail, ...(Array.isArray(kit.youtubeThumbnailTests) ? kit.youtubeThumbnailTests : [])].filter(Boolean);
-    const madeFrom = made.map((t) => (t.source?.kind === 'thumbnail' ? t.source.filename : null));
-    for (const f of [...(kit.exports || []).map((e) => e.filename), ...(kit.thumbnails || []), ...(kit.frames || []), kit.captionsFilename, kit.coverArt?.filename, ...made.map((t) => t.filename), ...madeFrom]) if (f) referenced.add(f);
-  }
-  for (const name of filenames) {
-    if (referenced.has(name)) continue;
-    const root = /\.(jpg|png)$/.test(name) ? PATHS.videoThumbnails : PATHS.videos;
-    const path = safeUnder(root, name);
-    if (path) await unlink(path).catch(() => {});
-  }
+  const candidates = filenames.filter(Boolean);
+  if (!candidates.length) return;
+  const run = () => withProjectMediaMutation(async () => {
+    const others = await listProjects({ stored: true, includeDeleted: true });
+    const referenced = new Set(keep);
+    for (const p of others) {
+      const kit = projectPublishKit(p);
+      // A made YouTube thumbnail (and each A/B variant) also holds the kit frame it was made from,
+      // so a rebuild leaves it there to re-set in new lettering.
+      const made = [kit.coverArt, kit.youtubeThumbnail, ...(Array.isArray(kit.youtubeThumbnailTests) ? kit.youtubeThumbnailTests : [])].filter(Boolean);
+      const madeFrom = made.map((t) => (t.source?.kind === 'thumbnail' ? t.source.filename : null));
+      for (const f of [...(kit.exports || []).map((e) => e.filename), ...(kit.thumbnails || []), ...(kit.frames || []), kit.captionsFilename, kit.coverArt?.filename, ...made.map((t) => t.filename), ...madeFrom]) if (f) referenced.add(f);
+    }
+    for (const name of candidates) {
+      if (referenced.has(name)) continue;
+      const root = /\.(jpg|png)$/.test(name) ? PATHS.videoThumbnails : PATHS.videos;
+      const path = safeUnder(root, name);
+      if (path) await unlink(path).catch(() => {});
+    }
+  });
+  await (holdsBackupAssetPublication() ? run() : withBackupAssetPublication(run));
 }
 
 async function masterPublishCopy(bin, path, signal) {
@@ -317,9 +321,10 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
     // ffmpeg wrote the kit's files in place; the row that first names them
     // commits under a backup lease (#9982). Stale files go only after it.
     signal.throwIfAborted();
-    await withBackupAssetPublication(() => {
+    let cleanupError = null;
+    await withBackupAssetPublication(async () => {
       if (signal.aborted) return;
-      return mutateProjectRecord(projectId, (current) => {
+      await mutateProjectRecord(projectId, (current) => {
         // Cancellation while waiting for the record lock is a settled no-op.
         if (signal.aborted) return { project: current, skipPersist: true };
         job.committing = true;
@@ -335,13 +340,19 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
           chapters: buildChapters(current),
         } } };
       });
+      if (signal.aborted) return;
+      job.published = true;
+      // Stale-file GC shares the same backup lease; a failure after commit leaves
+      // the published kit settled and surfaces outside the settlement wrapper.
+      await releaseKitFiles(staleFiles, [...encodes.map(e => e.filename), ...thumbnails, captionsFilename]).catch(err => {
+        cleanupError = err;
+      });
     }, waitForBackup('kit build', signal)).catch(err => {
       if (!signal.aborted) projectBuilds.markUnsettled(projectId);
       throw err;
     });
     signal.throwIfAborted();
-    job.published = true;
-    await releaseKitFiles(staleFiles, [...encodes.map(e => e.filename), ...thumbnails, captionsFilename]);
+    if (cleanupError) throw cleanupError;
   };
 
   Promise.resolve().then(run).then(() => {
@@ -398,15 +409,37 @@ export async function capturePublishKitFrame(projectId, atSec) {
     const result = await runFfmpegProcess({ bin, args: ['-hide_banner', '-loglevel', 'error', '-ss', String(atSec), '-i', masterPath, '-frames:v', '1', '-y', output] });
     if (!result.ok || !existsSync(output)) throw kitError(500, 'FRAME_CAPTURE_FAILED', 'The video frame could not be captured');
   };
-  const dropped = [];
-  const result = await write().then(() => withBackupAssetPublication(() => mutateProjectRecord(projectId, current => {
-    const kit = projectPublishKit(current);
-    const frames = [filename, ...(kit.frames || [])];
-    dropped.push(...frames.slice(12));
-    return { project: { ...current, publishKit: { ...kit, frames: frames.slice(0, 12) } } };
-  }), waitForBackup('frame capture'))).catch(async error => { await unlink(output).catch(() => {}); throw error; });
-  await releaseKitFiles(dropped);
-  return result;
+  await write().catch(async error => {
+    await unlink(output).catch(() => {});
+    throw error;
+  });
+  let committing = false;
+  let published = false;
+  try {
+    return await withBackupAssetPublication(async () => {
+      let dropped = [];
+      const result = await mutateProjectRecord(projectId, current => {
+        committing = true;
+        const kit = projectPublishKit(current);
+        const frames = [filename, ...(kit.frames || [])];
+        dropped = frames.slice(12);
+        return { project: { ...current, publishKit: { ...kit, frames: frames.slice(0, 12) } } };
+      }).catch(async error => {
+        if (!error?.backupPublicationUncertain) {
+          // A failed mutation can have committed before post-commit presentation failed;
+          // reconcile against saved references instead of unconditionally unlinking `output`.
+          await (committing ? releaseKitFiles([filename]) : unlink(output)).catch(() => {});
+        }
+        throw error;
+      });
+      published = true;
+      await releaseKitFiles(dropped);
+      return result;
+    }, waitForBackup('frame capture'));
+  } catch (error) {
+    if (!committing && !published) await unlink(output).catch(() => {});
+    throw error;
+  }
 }
 
 /** The files already exist, so a backup cut holding admission is a pause, never a reason to fail the build. */

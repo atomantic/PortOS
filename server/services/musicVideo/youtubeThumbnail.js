@@ -120,12 +120,19 @@ export async function composeProjectYoutubeThumbnail(projectId, { source = null,
   const filename = `youtube-thumb-${String(projectId).slice(3, 11)}-${randomUUID().slice(0, 8)}.jpg`;
   const design = next.lettering ? await songCoverDesign(projectId, art) : art.design || null;
   await composeYoutubeThumbnail({ ...next, design, fonts, source: path, out: safeUnder(PATHS.videoThumbnails, filename) });
-  // The JPEG is written in place; the row that first names it commits under a backup lease (#9982).
-  const out = await withBackupAssetPublication(() => mutateProjectRecord(projectId, (current) => {
-    const kit = projectPublishKit(current);
-    return { project: { ...current, publishKit: { ...kit, youtubeThumbnail: { ...projectYoutubeThumbnail(current), ...next, filename, composedAt: new Date().toISOString(), lastError: null } } } };
-  }));
-  if (thumb.filename && thumb.filename !== filename) await releaseKitFiles([thumb.filename, ...(thumb.source?.kind === 'thumbnail' ? [thumb.source.filename] : [])], [filename]);
+  // The JPEG is written in place; the row that first names it and any superseded-file GC commit under one backup lease (#9982).
+  const out = await withBackupAssetPublication(async () => {
+    let previous = thumb;
+    const result = await mutateProjectRecord(projectId, (current) => {
+      const kit = projectPublishKit(current);
+      previous = projectYoutubeThumbnail(current);
+      return { project: { ...current, publishKit: { ...kit, youtubeThumbnail: { ...previous, ...next, filename, composedAt: new Date().toISOString(), lastError: null } } } };
+    });
+    if (previous.filename && previous.filename !== filename) {
+      await releaseKitFiles([previous.filename, ...(previous.source?.kind === 'thumbnail' ? [previous.source.filename] : [])], [filename]);
+    }
+    return result;
+  });
   console.log(`🖼️ Music Video YouTube thumbnail ${String(projectId).slice(3, 11)} ← ${next.source.filename}`);
   musicVideoEvents.emit('cover-art', { projectId, project: out.project });
   return { project: out.project };
@@ -141,16 +148,21 @@ export async function recomposeYoutubeThumbnail(projectId) {
 
 /** Stop using the made thumbnail: the YouTube post goes back to the best video frame. */
 export async function clearProjectYoutubeThumbnail(projectId) {
-  const project = await requireProject(projectId);
-  const previous = projectYoutubeThumbnail(project);
-  const old = previous.filename;
-  const out = await mutateProjectRecord(projectId, (current) => {
-    const { youtubeThumbnail, ...kit } = projectPublishKit(current);
-    // Painted images stay pickable; only the made thumbnail goes.
-    const generated = Array.isArray(youtubeThumbnail?.generated) ? youtubeThumbnail.generated : [];
-    return { project: { ...current, publishKit: generated.length ? { ...kit, youtubeThumbnail: { generated } } : kit } };
+  await requireProject(projectId);
+  const out = await withBackupAssetPublication(async () => {
+    let previous = null;
+    const result = await mutateProjectRecord(projectId, (current) => {
+      previous = projectYoutubeThumbnail(current);
+      const { youtubeThumbnail, ...kit } = projectPublishKit(current);
+      // Painted images stay pickable; only the made thumbnail goes.
+      const generated = Array.isArray(youtubeThumbnail?.generated) ? youtubeThumbnail.generated : [];
+      return { project: { ...current, publishKit: generated.length ? { ...kit, youtubeThumbnail: { generated } } : kit } };
+    });
+    if (previous?.filename) {
+      await releaseKitFiles([previous.filename, ...(previous.source?.kind === 'thumbnail' ? [previous.source.filename] : [])]);
+    }
+    return result;
   });
-  if (old) await releaseKitFiles([old, ...(previous.source?.kind === 'thumbnail' ? [previous.source.filename] : [])]);
   musicVideoEvents.emit('cover-art', { projectId, project: out.project });
   return { project: out.project };
 }
@@ -179,15 +191,18 @@ export async function addYoutubeThumbnailTest(projectId) {
 /** Drop a variant from the test set (its file goes once nothing names it). */
 export async function removeYoutubeThumbnailTest(projectId, filename) {
   await requireProject(projectId);
-  let held = null;
-  const out = await mutateProjectRecord(projectId, (current) => {
-    const kit = projectPublishKit(current);
-    const tests = testsOf(current);
-    held = tests.find((t) => t.filename === filename);
-    return { project: { ...current, publishKit: { ...kit, youtubeThumbnailTests: tests.filter((t) => t.filename !== filename) } } };
+  const out = await withBackupAssetPublication(async () => {
+    let held = null;
+    const result = await mutateProjectRecord(projectId, (current) => {
+      const kit = projectPublishKit(current);
+      const tests = testsOf(current);
+      held = tests.find((t) => t.filename === filename);
+      return { project: { ...current, publishKit: { ...kit, youtubeThumbnailTests: tests.filter((t) => t.filename !== filename) } } };
+    });
+    // Only a file this set held: the name comes from the request, and the folder holds other renders' images too.
+    if (held) await releaseKitFiles([filename, ...(held.source?.kind === 'thumbnail' ? [held.source.filename] : [])]);
+    return result;
   });
-  // Only a file this set held: the name comes from the request, and the folder holds other renders' images too.
-  if (held) await releaseKitFiles([filename, ...(held.source?.kind === 'thumbnail' ? [held.source.filename] : [])]);
   musicVideoEvents.emit('cover-art', { projectId, project: out.project });
   return { project: out.project };
 }

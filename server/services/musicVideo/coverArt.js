@@ -100,11 +100,18 @@ export async function composeProjectCoverArt(projectId, { source = null, title, 
   const filename = `cover-${String(projectId).slice(3, 11)}-${randomUUID().slice(0, 8)}.jpg`;
   const design = next.lettering ? await songCoverDesign(projectId, art, { tag: next.tag }) : art.design || null;
   await deps.compose({ ...next, design, fonts, source: path, out: safeUnder(PATHS.videoThumbnails, filename) });
-  // The JPEG is written in place; the row that first names it commits under a backup lease (#9982).
-  const out = await withBackupAssetPublication(() => writeCoverArt(projectId, () => ({
-    ...next, filename, composedAt: new Date().toISOString(), lastError: null,
-  })));
-  if (art.filename && art.filename !== filename) await releaseKitFiles([art.filename, ...(art.source?.kind === 'thumbnail' ? [art.source.filename] : [])], [filename]);
+  // The JPEG is written in place; the row that first names it and any superseded-file GC commit under one backup lease (#9982).
+  const out = await withBackupAssetPublication(async () => {
+    let previous = art;
+    const result = await writeCoverArt(projectId, (current) => {
+      previous = current;
+      return { ...next, filename, composedAt: new Date().toISOString(), lastError: null };
+    });
+    if (previous.filename && previous.filename !== filename) {
+      await releaseKitFiles([previous.filename, ...(previous.source?.kind === 'thumbnail' ? [previous.source.filename] : [])], [filename]);
+    }
+    return result;
+  });
   console.log(`🖼️ Music Video cover art ${String(projectId).slice(3, 11)} ← ${next.source.filename}`);
   publish(projectId, out.project);
   return { project: out.project };
