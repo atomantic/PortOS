@@ -72,6 +72,12 @@ export { recordVideoExecution, recordVideoExecutionDiagnostics } from './executi
 export { VISUAL_PROFILE_FINISH_TIMEOUT_MS } from './jobLifecycle.js';
 export { MEDIA_QUEUE_SHUTTING_DOWN, laneConcurrencyFor, quiesceMediaJobQueue } from './scheduler.js';
 
+/** True while the job is queued or running; false for a terminal, unknown or pruned id. */
+export function isMediaJobLive(jobId) {
+  const status = getJob(jobId)?.status;
+  return status === 'queued' || status === 'running';
+}
+
 export function getJob(jobId) {
   return findJob(jobId);
 }

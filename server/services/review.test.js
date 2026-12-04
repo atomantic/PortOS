@@ -1,10 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { readFile, readdir, stat } from 'fs/promises';
+import { readFile, stat } from 'fs/promises';
 import { atomicWrite, readJSONFile } from '../lib/fileUtils.js';
 
 vi.mock('fs/promises', () => ({
   readFile: vi.fn(),
-  readdir: vi.fn(),
   stat: vi.fn()
 }));
 
@@ -46,7 +45,6 @@ const {
   removeMemoryApprovalItems,
   updateItem,
   deleteItem,
-  getBriefing,
   bulkUpdateStatus,
   reviewEvents
 } = await import('./review.js');
@@ -281,25 +279,6 @@ describe('review service', () => {
     } finally {
       atomicWrite.mockResolvedValue(undefined);
     }
-  });
-
-  describe('getBriefing', () => {
-    it('returns latest CoS briefing content', async () => {
-      readdir.mockResolvedValue(['2026-03-17-briefing.md', '2026-03-18-briefing.md']);
-      readFile.mockResolvedValue('# Daily Briefing\n\nActual CoS content');
-
-      const briefing = await getBriefing();
-      expect(briefing.source).toBe('cos');
-      expect(briefing.generatedAt).toBe('2026-03-18');
-      expect(briefing.content).toContain('Actual CoS content');
-    });
-
-    it('returns none when no CoS briefing exists', async () => {
-      readdir.mockResolvedValue([]);
-      const briefing = await getBriefing();
-      expect(briefing.source).toBe('none');
-      expect(briefing.content).toContain('No CoS daily briefing found yet');
-    });
   });
 
   describe('bulkUpdateStatus', () => {

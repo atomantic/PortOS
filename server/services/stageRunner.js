@@ -11,7 +11,7 @@ import { callerModeRejection } from '../lib/callerModePolicy.js';
 import { isProcessProvider } from '../lib/provider/providerTypes.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { findBalancedBlocks, tryParseWithRepair } from '../lib/jsonExtract.js';
-import { buildRequestCapabilities, resolveEffectiveModel, runPromptThroughProvider, DEFAULT_TIMEOUT_MS, isLocalEndpoint, withObservedContextWindowsLazy } from './promptRunner.js';
+import { resolveEffectiveModel, runPromptThroughProvider, isLocalEndpoint, withObservedContextWindowsLazy } from './promptRunner.js';
 import { stripCodeFences } from '../lib/llmText.js';
 import { extractCodexAssistant } from '../lib/codexAssistantExtract.js';
 import { getActiveProvider, getProviderById } from './provider/providers.js';
@@ -29,7 +29,6 @@ import {
 import { clampToRuntimeContextWindow, withModelNumCtx } from '../lib/aiToolkit/internal/ollamaBacked.js';
 // …and the rung the toolkit cannot resolve itself: the ambient `OLLAMA_CONTEXT_LENGTH` (#7472).
 import { withOllamaRuntimeContextWindow } from '../lib/ollamaContext.js';
-import { createRun, patchRunMetadata } from './runner.js';
 import { canonicalStageModelTier, isStageModelTier } from '../lib/stageModelTiers.js';
 import { resolveProviderModelTier, MIN_TIMEOUT as STAGE_TIMEOUT_MIN_MS, MAX_TIMEOUT as STAGE_TIMEOUT_MAX_MS } from '../lib/aiToolkit/constants.js';
 
@@ -427,8 +426,7 @@ async function executeStagePrompt({ stage, label, prompt, options }) {
   const effectiveEffort = resolveEffortHint(stage, options);
   // resolveEffectiveModel gates the override per provider type and extracts a CLI provider's
   // args-baked model id, so the record reflects what truly executes.
-  let effectiveProvider = provider;
-  let effectiveModel = resolveEffectiveModel(effectiveProvider, resolvedModel);
+  const effectiveModel = resolveEffectiveModel(provider, resolvedModel);
 
   // timeoutOverride beats stage.timeout beats the provider default. `normalizeTimeout` accepts
   // legacy stringified values, rejects non-finite or ≤0 (a "0" must not instant-cancel) and
@@ -437,67 +435,29 @@ async function executeStagePrompt({ stage, label, prompt, options }) {
   const overrideTimeout = normalizeTimeout(options.timeoutOverride);
   const effectiveTimeout = overrideTimeout ?? stageTimeout;
 
-  // createRun may pick a fallback provider when the requested one is unavailable. Capture the
-  // result and reconcile (as promptRunner.js#createRun does) so /runs doesn't claim the
-  // fallback ran while the original executes. `timeout` falls back to `provider.timeout`,
-  // mirroring the runner, so the recorded value isn't `undefined`.
-  const runResult = await createRun({
-    providerId: provider.id,
-    // Constrain this proactive swap too.
-    ...(options.callerPolicy ? { requestCapabilities: buildRequestCapabilities({ prompt, callerPolicy: options.callerPolicy }) } : {}),
-    model: effectiveModel,
-    prompt,
-    source: options.source || 'staged-llm',
-    effort: effectiveEffort,
-    allowFallback: options.allowFallback !== false,
-    // createRun.timeout is not persisted into metadata by the toolkit; patched below.
-    timeout: effectiveTimeout ?? provider.timeout ?? DEFAULT_TIMEOUT_MS,
-  });
-  const { runId } = runResult;
-  const fellBack = runResult.provider && runResult.provider.id !== provider.id;
-  if (fellBack) {
-    effectiveProvider = runResult.provider;
-  // Re-resolve against the FALLBACK provider without `resolvedModel` (resolved for the
-  // PRIMARY; it would leak a model id the fallback can't run). Prefer `fallbackModel`.
-    effectiveModel = resolveEffectiveModel(effectiveProvider, runResult.fallbackModel ?? null);
-  }
-  // Always patch the effective timeout; on fallback also provider id/name/model so /runs
-  // attribution matches. Best-effort, not load-bearing.
-  const recordedTimeout = effectiveTimeout ?? effectiveProvider.timeout ?? DEFAULT_TIMEOUT_MS;
-  const runEffort = fellBack ? runResult.fallbackEffort ?? null : effectiveEffort;
-  const metadataPatch = { timeout: recordedTimeout, effort: runEffort };
-  if (fellBack) {
-    metadataPatch.model = effectiveModel;
-    metadataPatch.providerId = effectiveProvider.id;
-    metadataPatch.providerName = effectiveProvider.name;
-  }
-  patchRunMetadata(runId, metadataPatch).catch(() => { /* best-effort */ });
-  console.log(`📝 stage: ${effectiveProvider.id} / ${effectiveModel || '(default)'} / ${label} → ${runId.slice(0, 8)}`);
-
-  // The run record is pre-created so the runId can be logged BEFORE the call. On runtime
-  // fallback `runPromptThroughProvider` creates a fresh record, so the output lives at
-  // `result.runId`, not the id we passed; capture the post-fallback attribution so history
-  // links don't land on the failed primary. The local-backend concurrency gate is applied
+  // The hub creates the run record (and reconciles any proactive or runtime fallback), so the
+  // single attribution below comes from its result. The local-backend concurrency gate is applied
   // INSIDE runPromptThroughProvider; wrapping here would deadlock against the inner one.
   const runResult2 = await runPromptThroughProvider({
-    provider: effectiveProvider, model: effectiveModel, prompt, source: options.source || 'staged-llm', runId,
+    provider, model: effectiveModel, prompt, source: options.source || 'staged-llm',
     timeout: effectiveTimeout,
     maxTokens: options.maxTokens,
     callerPolicy: options.callerPolicy,
-    effort: runEffort,
+    effort: effectiveEffort,
     allowFallback: options.allowFallback !== false,
-    onRunCreated: options.onRunCreated,
+    onRunCreated: (createdRunId, meta) => {
+      console.log(`📝 stage: ${meta?.providerId || provider.id} / ${meta?.model || '(default)'} / ${label} → ${String(createdRunId).slice(0, 8)}`);
+      options.onRunCreated?.(createdRunId, meta);
+    },
     onRunReady: options.onRunReady,
     onRunSettled: options.onRunSettled,
   });
   const { text } = runResult2;
-  let finalRunId = runId;
-  let finalProvider = effectiveProvider;
-  let finalModel = effectiveModel;
-  if (runResult2.usedFallback && runResult2.fallbackProvider) {
-    finalRunId = runResult2.runId;
-    finalProvider = runResult2.fallbackProvider;
-    finalModel = runResult2.model ?? finalModel;
+  const finalRunId = runResult2.runId;
+  // result.provider/model are what actually ran (proactive swap or runtime fallback included).
+  const finalProvider = runResult2.provider ?? runResult2.fallbackProvider ?? provider;
+  const finalModel = runResult2.model ?? effectiveModel;
+  if (runResult2.usedFallback) {
     console.log(`⚡ stage fallback succeeded: ${finalProvider.id} / ${finalModel || '(default)'} / ${label} → ${finalRunId.slice(0, 8)}`);
   }
   // Codex CLI dumps banner + metadata + echoed prompt + reply + footer: carve out the reply.

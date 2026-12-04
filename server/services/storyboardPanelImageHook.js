@@ -26,6 +26,8 @@ const hook = createMediaJobImageHook({
   onAttached: ({ storyboardId, panelId }, result) => {
     console.log(`🎬 Storyboard ${storyboardId.slice(0, 11)} panel ${panelId.slice(0, 12)} frame → take ${result.takeId.slice(0, 13)}`);
   },
+  // Restart-failed jobs reach onTerminal; the handler only writes bookkeeping.
+  deliverRestartFailures: true,
   onTerminal: (ctx, status, job) => failPanelFrame(ctx, status, job?.error),
 });
 

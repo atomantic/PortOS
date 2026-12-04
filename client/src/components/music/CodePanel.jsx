@@ -37,7 +37,7 @@ import {
 } from './strudelFrame';
 
 const CODE_KEY = 'portos.musicDesigner.strudelCode';
-// Mirrors MUSIC_CODE_MAX in server/services/musicCode.js.
+// Mirrors MUSIC_CODE_MAX in server/lib/musicCodeLimits.js.
 const CODE_MAX = 20000;
 // Recording length. At 120s a 48 kHz stereo WAV is ~23 MB, under the 50 MB
 // music upload cap.

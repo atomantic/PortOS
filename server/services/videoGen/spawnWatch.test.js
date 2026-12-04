@@ -332,7 +332,7 @@ describe('spawnAndWatchVideo claim lifecycle', () => {
     expect(mocks.rm).toHaveBeenCalledExactlyOnceWith(params.stepwiseDir, { recursive: true, force: true });
   };
 
-  it('rejects a busy lane with 409, removes staged inputs, and leaves the current owner alone', async () => {
+  it('rejects a busy lane with 409, keeps staged uploads for the requeue, and leaves the current owner alone', async () => {
     const owner = { pid: 202 };
     videoJobState.activeProcess = owner;
     mocks.claim.mockResolvedValue({ ok: false, message: 'Another render owns the lane', holder: { id: 'other-render' } });
@@ -345,7 +345,7 @@ describe('spawnAndWatchVideo claim lifecycle', () => {
     expect(mocks.claim).toHaveBeenCalledExactlyOnceWith({ kind: 'local video generation', id: params.jobId });
     expect(videoJobState.jobs.has(params.jobId)).toBe(false);
     expect(videoJobState.activeProcess).toBe(owner);
-    expect(params.cleanupTempFiles).toHaveBeenCalledExactlyOnceWith({ includeUploads: true });
+    expect(params.cleanupTempFiles).toHaveBeenCalledExactlyOnceWith({ includeUploads: false });
     expect(mocks.rm).toHaveBeenCalledExactlyOnceWith(params.stepwiseDir, { recursive: true, force: true });
     expect(mocks.spawn).not.toHaveBeenCalled();
     expect(mocks.watch).not.toHaveBeenCalled();

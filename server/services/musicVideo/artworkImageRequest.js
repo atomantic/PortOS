@@ -38,6 +38,14 @@ export function writeArtwork(projectId, key, update) {
   });
 }
 
+// A restart-failed job reaches the request through the cover-art hook; the
+// reconcile below only clears a request the queue no longer knows.
+async function pendingIsKnown(pending, jobStatus) {
+  if (!pending) return false;
+  if (pending.jobId) return Boolean(await jobStatus(pending.jobId).catch(() => null));
+  return Date.now() - Date.parse(pending.requestedAt || 0) < RESERVATION_TTL_MS;
+}
+
 async function pendingIsLive(pending, jobStatus) {
   if (!pending) return false;
   if (pending.jobId) return LIVE_JOB.has(await jobStatus(pending.jobId).catch(() => null));
@@ -129,16 +137,16 @@ export function createArtworkImageRequest({
     if (!project?.id) return project;
     const { pending: seen } = readArtwork(project, key);
     const { jobStatus } = getDeps();
-    if (!seen || await pendingIsLive(seen, jobStatus)) return project;
+    if (!seen || await pendingIsKnown(seen, jobStatus)) return project;
     const out = await write(project.id, async ({ pending }) => {
       const same = pending
         && (pending.requestId || null) === (seen.requestId || null)
         && (pending.jobId || null) === (seen.jobId || null);
-      if (!same || await pendingIsLive(pending, jobStatus)) return null;
-      return { pending: null, lastError: 'interrupted by restart' };
+      if (!same || await pendingIsKnown(pending, jobStatus)) return null;
+      return { pending: null, lastError: 'The render job no longer exists' };
     });
     if (out.updated) {
-      console.warn(`⚠️ ${logPrefix(project.id)}: ${action} interrupted by restart`);
+      console.log(`🖼️ ${logPrefix(project.id)}: ${action} job no longer exists — cleared`);
       publishArtwork(project.id, out.project);
     }
     return out.project;

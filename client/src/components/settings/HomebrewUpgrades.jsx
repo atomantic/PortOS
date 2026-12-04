@@ -73,7 +73,7 @@ function PackageRow({ pkg, checked, disabled, onToggle, onHold }) {
  * PortOS depends on, and the post-upgrade check-and-repair. Renders nothing where
  * Homebrew is not supported.
  */
-export default function HomebrewUpgrades() {
+export default function HomebrewUpgrades({ className = '' }) {
   const { data, refetch, updateData } = useSocketResource(readStatus, { events: EVENTS });
   const [selected, setSelected] = useState(null);
   const [checking, setChecking] = useState(false);
@@ -147,7 +147,7 @@ export default function HomebrewUpgrades() {
   const failedChecks = (data.lastRun?.results || []).filter((result) => !result.ok);
 
   return (
-    <section className="overflow-hidden rounded-lg border border-port-border bg-port-card">
+    <section className={`@container/brew min-w-0 overflow-hidden rounded-lg border border-port-border bg-port-card ${className}`}>
       <div className="flex flex-wrap items-center gap-2 border-b border-port-border px-3 py-2">
         <h3 className="text-xs font-medium uppercase tracking-wide text-gray-400">Homebrew</h3>
         {counts.map(([risk, count]) => <Pill key={risk} tone={RISKS[risk].tone} size="xs">{formatCount(count)} {RISKS[risk].label.toLowerCase()}</Pill>)}
@@ -203,7 +203,8 @@ export default function HomebrewUpgrades() {
         ? <p className="px-3 py-3 text-xs text-gray-400">Everything Homebrew manages is up to date.</p>
         : (
           <>
-            <ul className="divide-y divide-port-border/60">
+            {/* Wide (Homebrew below the inventory): packages fill two columns. */}
+            <ul className="divide-y divide-port-border/60 @4xl/brew:columns-2 @4xl/brew:gap-0 @4xl/brew:[&>li]:break-inside-avoid">
               {packages.map((pkg) => (
                 <PackageRow key={`${pkg.kind}:${pkg.name}`} pkg={pkg} checked={chosen.has(pkg.name) && pkg.risk !== 'pinned'}
                   disabled={running} onToggle={toggle} onHold={hold} />

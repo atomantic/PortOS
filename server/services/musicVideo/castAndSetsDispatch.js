@@ -271,6 +271,17 @@ export async function currentImagePlan(project, direction) {
   return { codeOnly, plan };
 }
 
+/**
+ * The stored route stays preferred only while the director's current image
+ * tools still allow its mode (no image tools = no restriction). A disallowed
+ * route yields null so the route is re-resolved from the current tools (#21494).
+ */
+function routeAllowedByTools(project, route) {
+  if (!route?.mode) return null;
+  const tools = (project?.automation?.tools || []).filter((t) => typeof t === 'string' && t.startsWith('image:'));
+  return !tools.length || tools.includes(`image:${route.mode}`) ? route : null;
+}
+
 /** (Re)build the plan from the stage's direction + accumulated per-image notes, then dispatch. */
 export async function writePlan(projectId, expected, { direction = null, forceKeys = [], changes = null, directedInputs = null } = {}) {
   const project = await requireProject(projectId);
@@ -282,7 +293,7 @@ export async function writePlan(projectId, expected, { direction = null, forceKe
   const renderKeys = affectedImageKeys(stage.plan || {}, plan, [...(stage.feedbackRenderPlan?.keys || []), ...forceKeys]);
   const settings = await castAndSetsDeps.getSettings();
   const run = stage.productionRunId ? (project.productionRuns || []).find((r) => r.id === stage.productionRunId) : null;
-  const preferred = run?.pool?.find((r) => r.kind === 'image') || stage.route || null;
+  const preferred = run?.pool?.find((r) => r.kind === 'image') || routeAllowedByTools(project, stage.route);
   const route = codeOnly ? (stage.route || null) : await chooseCastAndSetsRoute(project, { preferred, settings });
   if (!route && !codeOnly && !stage.feedbackRenderPlan) return fail(projectId, expected, 'No enabled image backend is allowed for the Cast & Sets images — enable Codex (or another image tool in the brief) and resume');
   const out = await mutateProjectRecord(projectId, (current) => {
@@ -623,6 +634,19 @@ async function advanceOnce(projectId, expected) {
     }
     project = reserved.project;
     stage = project.castAndSets;
+  }
+  if (!stage.productionRunId && stage.route && !routeAllowedByTools(project, stage.route)) {
+    const route = await chooseCastAndSetsRoute(project, { preferred: null, settings: await castAndSetsDeps.getSettings() });
+    if (route && route.mode !== stage.route.mode) {
+      const switched = await mutateProjectRecord(projectId, (current) => {
+        if (!ownsStage(current, expected)) return skippedWrite(current);
+        return { project: { ...current, castAndSets: { ...current.castAndSets, route } } };
+      });
+      if (switched.skipPersist) return;
+      console.log(`🎭 Music Video Cast & Sets ${short(projectId)} renderer ${stage.route.mode} → ${route.mode}`);
+      project = switched.project;
+      stage = project.castAndSets;
+    }
   }
   const keys = dispatchableImageKeys(stage);
   let retry = false;

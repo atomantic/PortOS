@@ -19,9 +19,10 @@ const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) 
 const peerCallSitePaths = () => {
   const found = [];
   for (const file of [...walk(join(SERVER_ROOT, 'services')), ...walk(join(SERVER_ROOT, 'lib'))]) {
-    const source = readText(file);
-    if (!/import[^;]*\b(?:peerFetch|peerStreamRequest)\b[^;]*from/.test(source)) continue;
-    const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+    const code = readText(file).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+    // Read after comments are stripped and anchored to a statement start, so prose that mentions importing
+    // `peerFetch` does not make a module a peer caller.
+    if (!/^[ \t]*import[^;]*\b(?:peerFetch|peerStreamRequest)\b[^;]*from/m.test(code)) continue;
     for (const match of code.matchAll(/(?<=['`}])\/(?:api|data)\/[^'`\s?]*/g)) {
       const literal = match[0].replace(/\/\$\{[^}]*\}/g, '/x').split('${')[0];
       found.push({ file: file.slice(SERVER_ROOT.length + 1), path: literal.toLowerCase() });

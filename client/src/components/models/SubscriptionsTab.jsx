@@ -14,12 +14,7 @@ import PageSkeleton from '../ui/PageSkeleton';
 import Pill from '../ui/Pill';
 import ToggleSwitch from '../ToggleSwitch';
 import ProviderQuotaBody from '../usage/ProviderQuotaBody';
-import {
-  CellValue,
-  CostInput,
-  parseCostInput,
-  rowCells,
-} from '../usage/SubscriptionSavingsCard';
+import { CellValue, rowCells } from '../usage/SubscriptionSavingsCard';
 import { useQuotaUpdates } from '../../hooks/useQuotaUpdates';
 import useLatestRequest from '../../hooks/useLatestRequest.js';
 import useListResource from '../../hooks/useListResource';
@@ -56,6 +51,41 @@ async function fetchPlans() {
 
 const NO_ROWS = [];
 
+/**
+ * Parse an input string to the patch value the API expects: a positive number,
+ * or `null` to CLEAR the plan. Empty and 0 both mean "I don't pay for this",
+ * which must be sent (as null) rather than omitted — omitting it would leave
+ * the old price in place. Returns `undefined` for unparseable input so the row
+ * is skipped instead of silently clearing a price the user fat-fingered.
+ */
+export function parseCostInput(raw) {
+  const trimmed = String(raw ?? '').trim();
+  if (trimmed === '') return null;
+  const value = Number(trimmed.replace(/^\$/, ''));
+  if (!Number.isFinite(value) || value < 0) return undefined;
+  return value > 0 ? Math.round(value * 100) / 100 : null;
+}
+
+export function CostInput({ row, value, onChange, idPrefix }) {
+  return (
+    <div className="flex items-center gap-1">
+      <span className="text-gray-500 text-xs">$</span>
+      <input
+        id={`${idPrefix}-subscription-cost-${row.family}`}
+        type="number"
+        inputMode="decimal"
+        min="0"
+        step="1"
+        placeholder="0"
+        value={value}
+        onChange={(e) => onChange(row.family, e.target.value)}
+        className="w-20 bg-port-bg border border-port-border rounded px-2 py-1 text-sm text-white outline-none focus:border-port-accent"
+        aria-label={`Monthly cost for ${row.label}`}
+      />
+      <span className="text-gray-500 text-xs">/mo</span>
+    </div>
+  );
+}
 
 /**
  * Parse a tier input to the patch value the API expects: a trimmed label, or

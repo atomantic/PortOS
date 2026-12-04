@@ -292,12 +292,6 @@ export const getClaudeCodeModelUsage = (params = {}, options = {}) =>
 export const getUsageRollingCost = (params = {}, options = {}) =>
   request(`/usage/rolling-cost${usageQuery(params)}`, options);
 export const getUsageBackfillStatus = (options = {}) => request('/usage/backfill', options);
-// Monthly plan prices per provider family, used to compare subscription spend
-// against the report's estimated API cost. `costs` is a partial patch: an
-// omitted family keeps its stored price, `null` clears it. Reads come back with
-// the report (`getUsage().subscriptionSavings`), so there is no getter here.
-export const updateSubscriptionCosts = (costs, options = {}) =>
-  request('/usage/subscriptions', { method: 'PUT', body: JSON.stringify({ costs }), ...options });
 // The Subscriptions page's own model: one row per manageable plan (enabled
 // state, plan tier, monthly price, the provider records a toggle fans out to).
 // Deliberately separate from `getUsage().subscriptionSavings`, which answers

@@ -79,7 +79,7 @@ function Versions({ row }) {
 function SoftwareRow({ row, pending, progress, busyPrompt, onAction, onDismissBusy }) {
   const state = STATES[row.state] || STATES.unknown;
   return (
-    <li className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center sm:gap-3">
+    <li className="flex flex-col gap-2 px-3 py-3 @sm/group:flex-row @sm/group:items-center @sm/group:gap-3">
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium text-white">{row.name}</span>
@@ -250,8 +250,11 @@ export default function SoftwareTab() {
     return next;
   }, { replace: true });
 
+  // Wide content areas: the inventory groups flow into balanced columns and
+  // Homebrew becomes a side rail. Container queries (not viewport breakpoints)
+  // so the sidebar, a drawer or a narrow monitor still get the stacked layout.
   return (
-    <div className="mx-auto max-w-4xl space-y-4">
+    <div className="@container/software mx-auto max-w-[120rem] space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <Package size={18} className="text-port-accent" />
         <h2 className="text-base font-semibold text-white">Software</h2>
@@ -269,32 +272,38 @@ export default function SoftwareTab() {
       </div>
       {restarting && <p className="rounded border border-port-warning/30 bg-port-warning/10 px-3 py-2 text-xs text-port-warning">Updating. PortOS restarts to finish and this page reloads when it is back.</p>}
 
-      {groups.map(({ group, rows }) => (
-        <section key={group} className="overflow-hidden rounded-lg border border-port-border bg-port-card">
-          <h3 className="border-b border-port-border px-3 py-2 text-xs font-medium uppercase tracking-wide text-gray-400">{group}</h3>
-          <ul className="divide-y divide-port-border/60">
-            {rows.map((row) => (
-              <SoftwareRow
-                key={row.id}
-                row={row}
-                pending={pending ?? backgroundJob?.id ?? null}
-                progress={progress?.id === row.id ? progress.message : null}
-                busyPrompt={busyPrompt?.id === row.id ? busyPrompt.message : null}
-                onAction={runAction}
-                onDismissBusy={() => setBusyPrompt(null)}
-              />
+      <div className="flex flex-col gap-4 @6xl/software:flex-row @6xl/software:items-start">
+        <div className="@container/inventory min-w-0 flex-1 space-y-4">
+          <div className="gap-4 @2xl/inventory:columns-2 @[90rem]/inventory:columns-3">
+            {groups.map(({ group, rows }) => (
+              <section key={group} className="@container/group mb-4 break-inside-avoid overflow-hidden rounded-lg border border-port-border bg-port-card last:mb-0">
+                <h3 className="border-b border-port-border px-3 py-2 text-xs font-medium uppercase tracking-wide text-gray-400">{group}</h3>
+                <ul className="divide-y divide-port-border/60">
+                  {rows.map((row) => (
+                    <SoftwareRow
+                      key={row.id}
+                      row={row}
+                      pending={pending ?? backgroundJob?.id ?? null}
+                      progress={progress?.id === row.id ? progress.message : null}
+                      busyPrompt={busyPrompt?.id === row.id ? busyPrompt.message : null}
+                      onAction={runAction}
+                      onDismissBusy={() => setBusyPrompt(null)}
+                    />
+                  ))}
+                </ul>
+              </section>
             ))}
-          </ul>
-        </section>
-      ))}
+          </div>
 
-      <HomebrewUpgrades />
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+            {hiddenCount > 0 || showAll
+              ? <button type="button" onClick={toggleAll} className="min-h-[36px] text-port-accent hover:text-white">{showAll ? 'Hide not installed' : `Show ${hiddenCount} not installed`}</button>
+              : <span />}
+            {data?.checkedAt && <span>Checked {formatDateTime(data.checkedAt)}</span>}
+          </div>
+        </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
-        {hiddenCount > 0 || showAll
-          ? <button type="button" onClick={toggleAll} className="min-h-[36px] text-port-accent hover:text-white">{showAll ? 'Hide not installed' : `Show ${hiddenCount} not installed`}</button>
-          : <span />}
-        {data?.checkedAt && <span>Checked {formatDateTime(data.checkedAt)}</span>}
+        <HomebrewUpgrades className="@6xl/software:w-[28rem] @6xl/software:shrink-0 @[100rem]/software:w-[34rem]" />
       </div>
     </div>
   );

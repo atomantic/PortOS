@@ -10,7 +10,7 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
 afterAll(cleanupTempDataRoots);
 
 const { default: routes } = await import('../../routes/storyboards.js');
-const { __setDepsForTests, attachPanelFrame, failPanelFrame, recoverInterruptedStoryboardNodes, STORYBOARD_RESTART_ERROR } = await import('./make.js');
+const { __setDepsForTests, attachPanelFrame, failPanelFrame, recoverInterruptedStoryboardNodes, STORYBOARD_RESTART_ERROR, STORYBOARD_MISSING_JOB_ERROR } = await import('./make.js');
 
 const app = express();
 app.use(express.json());
@@ -573,7 +573,7 @@ describe('storyboard panel maker', () => {
 
   // Uniquely catches a restart leaving LLM/queued image nodes stuck in flight (locking Make empty/Redraw all),
   // recovery killing a run whose frame job is still live, or recovery calling a provider or the queue.
-  it('marks orphaned running and queued nodes failed on boot, keeping live image runs and making no calls', async () => {
+  it('marks orphaned running and queued nodes failed on boot, keeping image runs whose jobs the queue still holds and making no calls', async () => {
     const { id, panelId: llmPanel } = await boardWithPanel();
     const beatId = (await api('get', `/${id}`)).body.beats[0].id;
     const imagePanel = (await api('post', `/${id}/beats/${beatId}/panels`, { action: 'Gym floor' })).body.panelId;
@@ -593,7 +593,7 @@ describe('storyboard panel maker', () => {
     const panels = (await api('get', `/${id}`)).body.beats[0].panels;
     const state = (panelId, nodeId) => panels.find((p) => p.id === panelId).make.nodes[nodeId];
     expect(state(llmPanel, 'node-writer')).toMatchObject({ status: 'failed', error: STORYBOARD_RESTART_ERROR });
-    expect(state(imagePanel, 'node-image')).toMatchObject({ status: 'failed', error: STORYBOARD_RESTART_ERROR });
+    expect(state(imagePanel, 'node-image')).toMatchObject({ status: 'failed', error: STORYBOARD_MISSING_JOB_ERROR });
     expect(state(livePanel, 'node-image').status).toBe('queued');
     expect(runPrompt).not.toHaveBeenCalled();
     expect(enqueue).not.toHaveBeenCalled();

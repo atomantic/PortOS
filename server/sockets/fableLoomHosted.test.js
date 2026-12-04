@@ -258,7 +258,8 @@ describe('fableLoomHosted Socket.IO namespace', () => {
       const result = await weave.playTurn('loom-1', 'ep-1', { nodeId: 'node-1', message: 'go next' });
       expect(result.narration).toBe('Operator narration.');
       expect(runner.executeCliRun).toHaveBeenCalledTimes(1);
-      expect(runner.createRun.mock.calls[0][0].requestCapabilities).toBeUndefined();
+      // The hub always sizes the request; without a guest policy it carries no mode restriction.
+      expect(runner.createRun.mock.calls[0][0].requestCapabilities?.allowedModes).toBeUndefined();
     });
 
     it('keeps tapped transitions deterministic with a process narrator configured', async () => {

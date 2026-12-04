@@ -12,11 +12,12 @@
  * wrapper reaches must sit in `apiRouteCallerAllowlist.js` under the caller class
  * that justifies it, so an uncalled route is a decision rather than an accident.
  *
- * This closes that boundary by diffing two static scans of the real tree:
+ * This closes that boundary by diffing static scans of the real tree:
  * `apiRouteGraph.js` for the mounted server routes (the inventory the API
- * Explorer serves) and `clientApiPaths.js` for the paths the client wrappers
- * request. Both are derived fresh from source here, so neither side can be a
- * stale copy of the tree it describes.
+ * Explorer serves), `clientApiPaths.js` for the paths the client wrappers
+ * request, and `serverPeerApiPaths.js` for the paths this server requests from
+ * other PortOS installs (#21509). All are derived fresh from source here, so no
+ * side can be a stale copy of the tree it describes.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -26,6 +27,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getApiRouteCatalog } from './apiRouteGraph.js';
 import { findUncalledServerRoutes, findUnmountedClientPaths, scanClientApiPaths } from './clientApiPaths.js';
+import { scanServerPeerApiPaths } from './serverPeerApiPaths.js';
 import { OPERATOR_SCRIPT_CALLER_FILES, ROUTE_CALLER_CLASSES, UNCALLED_ROUTE_ALLOWLIST } from './apiRouteCallerAllowlist.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -113,7 +115,13 @@ const describeSitePath = (site) => `${describeSite(site)} → ${site.path}`;
 const catalog = getApiRouteCatalog();
 const serverPaths = catalog.routes.map((route) => route.path);
 const { paths: clientPaths, unresolved, referenced } = scanClientApiPaths({ repoRoot: REPO_ROOT });
-const uncalledRoutes = expandRoutes(findUncalledServerRoutes(catalog.routes, referenced));
+const peerCallSites = scanServerPeerApiPaths({ repoRoot: REPO_ROOT });
+// A route is called when a client call site OR a peer call site (provenance `peer-call-site`) reaches it.
+// Each side is kept separately so the allowlist check can say which kind of caller made an entry stale.
+const uncalledBy = (callSites) => new Set(expandRoutes(findUncalledServerRoutes(catalog.routes, callSites)).map(routeKey));
+const clientUncalled = uncalledBy(referenced);
+const peerUncalled = uncalledBy(peerCallSites);
+const uncalledRoutes = expandRoutes(findUncalledServerRoutes(catalog.routes, [...referenced, ...peerCallSites]));
 
 describe('client ↔ server API route parity', () => {
   it('resolves every client API path to a mounted server route', () => {
@@ -158,15 +166,43 @@ describe('client ↔ server API route parity', () => {
   });
 
   it('keeps the allowlist honest: every entry covers only mounted, uncalled methods', () => {
-    const uncalled = new Set(uncalledRoutes.map(routeKey));
+    const allowlisted = (route) => allowlistEntries.some((entry) => covers(entry, route));
     expect(new Set(allowlistEntries).size, 'duplicate entries').toBe(allowlistEntries.length);
     expect(Object.keys(UNCALLED_ROUTE_ALLOWLIST).filter((callerClass) => !ROUTE_CALLER_CLASSES[callerClass])).toEqual([]);
     expect(allowlistEntries.filter((entry) => !catalog.routes.some((route) => covers(entry, route))),
       'entries for methods or paths that are no longer mounted').toEqual([]);
     expect(catalog.routes.filter((route) => allowlistEntries.filter((entry) => covers(entry, route)).length > 1).map(routeKey),
       'methods covered by multiple entries').toEqual([]);
-    expect(catalog.routes.filter((route) => allowlistEntries.some((entry) => covers(entry, route)) && !uncalled.has(routeKey(route))).map(routeKey),
+    expect(catalog.routes.filter((route) => allowlisted(route) && !clientUncalled.has(routeKey(route))).map(routeKey),
       'allowlisted methods a client now calls').toEqual([]);
+    expect(catalog.routes.filter((route) => allowlisted(route) && !peerUncalled.has(routeKey(route))).map(routeKey),
+      'allowlisted methods a peer call site now covers (provenance peer-call-site): delete the entry').toEqual([]);
+  });
+
+  it('derives peer callers from the server\'s peer request call sites', () => {
+    // Guards against a vacuously green run: a peer scan that stopped finding call sites would leave
+    // every federation route uncalled, which this suite would then demand be re-allowlisted by hand.
+    expect(peerCallSites.length).toBeGreaterThan(40);
+    expect(peerCallSites).toContainEqual(expect.objectContaining({ method: 'GET', path: '/api/catalog/sync', file: 'server/services/syncOrchestrator.js' }));
+    expect(peerUncalled.has('GET /api/catalog/sync')).toBe(false);
+  });
+
+  it('reports a peer route as uncalled once its last call site is deleted (peer-extractor bypass probe)', () => {
+    const file = 'server/services/syncOrchestrator.js';
+    const source = readFileSync(path.join(REPO_ROOT, file), 'utf8');
+    // The issue's acceptance criterion pins the real call site, so this edits the live module rather than a fixture
+    // (the scanner's fixture coverage lives in serverPeerApiPaths.test.js). If the request moves or gains a caller
+    // elsewhere, update the pattern or the file: the failure says which assertion no longer holds.
+    const callSite = /fetchPeer\(peer, `\/api\/catalog\/sync\?[^`]*`\)/g;
+    expect(source.match(callSite)?.length, 'catalog sync call sites in syncOrchestrator.js').toBeGreaterThan(0);
+    expect(peerCallSites.filter((site) => site.path === '/api/catalog/sync').map((site) => site.file)).toEqual([file]);
+    const rescanned = scanServerPeerApiPaths({ sources: { [file]: source.replace(callSite, 'null') } });
+    const callSites = [...peerCallSites.filter((site) => site.file !== file), ...rescanned];
+    // The rest of the module's call sites still resolve, so only the deleted caller's route goes uncalled.
+    expect(rescanned.length).toBeGreaterThan(5);
+    const uncalled = expandRoutes(findUncalledServerRoutes(catalog.routes, [...referenced, ...callSites]))
+      .filter((route) => !allowlistEntries.some((entry) => covers(entry, route))).map(routeKey);
+    expect(uncalled).toEqual(['GET /api/catalog/sync']);
   });
 
   it('requires a first-party script request with the matching HTTP method for each operator-script route', () => {

@@ -5,7 +5,7 @@
  * Aggregates items requiring user attention into a single hub.
  */
 
-import { readFile, readdir, stat } from 'fs/promises';
+import { stat } from 'fs/promises';
 import { join } from 'path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { ensureDir, PATHS, readJSONFile, atomicWrite } from '../lib/fileUtils.js';
@@ -514,46 +514,6 @@ export async function deleteItem(id) {
     console.log(`📋 Review item deleted: ${removed.type} (${removed.id})`);
     return { result: removed, events: [['item:deleted', removed]] };
   });
-}
-
-/**
- * Get latest daily briefing content from the CoS reports directory
- */
-export async function getBriefing() {
-  const reportsDir = PATHS.reports;
-
-  let files = [];
-  try {
-    files = await readdir(reportsDir);
-  } catch {
-    return {
-      source: 'none',
-      content: 'No CoS daily briefing found yet.',
-      generatedAt: new Date().toISOString()
-    };
-  }
-
-  const latestBriefingFile = files
-    .filter(file => file.endsWith('-briefing.md'))
-    .sort()
-    .reverse()[0];
-
-  if (!latestBriefingFile) {
-    return {
-      source: 'none',
-      content: 'No CoS daily briefing found yet.',
-      generatedAt: new Date().toISOString()
-    };
-  }
-
-  const content = await readFile(join(reportsDir, latestBriefingFile), 'utf-8');
-  const date = latestBriefingFile.replace('-briefing.md', '');
-
-  return {
-    source: 'cos',
-    content,
-    generatedAt: date
-  };
 }
 
 export function createMemoryApprovalItem(mem, agentId, taskId) {

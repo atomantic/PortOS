@@ -16,8 +16,7 @@ import { getSettings } from './settings.js';
 import * as ollama from './ollamaManager.js';
 import * as lmstudio from './lmStudioManager.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
-
-export const EMBEDDING_DIM = 768;
+import { EMBEDDING_DIM } from '../lib/vectorMath.js';
 
 /**
  * Read the configured provider + model.

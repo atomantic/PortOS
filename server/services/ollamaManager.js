@@ -34,6 +34,7 @@ export {
   getLoadedModels,
   getLoadedModelsAt,
   getModelCapabilities,
+  getModelContextLength,
   getModelLayout,
   getStatus,
   unloadModel,

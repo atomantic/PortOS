@@ -3,7 +3,8 @@
  *
  * "Reaches" is what `clientApiPaths.js` sees: service wrappers plus every non-test client file's `api.<verb>(`,
  * `request(`, `fetch`, `EventSource` and URL-builder literals, so "the scanner cannot see the client call" is
- * never a class; only a segment built at run time is (`client-dynamic`).
+ * never a class; only a segment built at run time is (`client-dynamic`). Peer requests this server makes to
+ * other installs are derived the same way by `serverPeerApiPaths.js` (provenance `peer-call-site`).
  *
  * `apiRouteParity.test.js` checks every mounted method and rejects entries that become
  * unmounted or gain a client caller. Use a bare path when all its methods have the
@@ -33,64 +34,16 @@ export const OPERATOR_SCRIPT_CALLER_FILES = Object.freeze([
 ]);
 
 export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
+  // Routes a peer call site names are derived by `serverPeerApiPaths.js` and must not be listed here.
+  // What remains is a call whose path is built at run time; the comment names that call site.
   peer: Object.freeze([
-    // server/services/appQualityFederation.js requests it from peers.
-    '/api/apps/quality-federation',
-    '/api/brain/reconcile/checksum',
-    '/api/brain/reconcile/manifest',
-    '/api/brain/reconcile/snapshot',
-    '/api/brain/sync',
-    '/api/catalog/identity/peer/snapshot',
-    '/api/catalog/identity/peer/status',
-    '/api/catalog/sync',
-    '/api/eidoverse/travel/federation/capabilities',
-    '/api/eidoverse/travel/federation/chat',
-    '/api/eidoverse/travel/federation/leave',
-    '/api/eidoverse/travel/federation/visit',
-    '/api/federation/admin/v1/execution/dispatch',
-    '/api/federation/admin/v1/execution/preflight',
-    '/api/federation/admin/v1/execution/status',
-    '/api/federation/admin/v1/plans',
-    '/api/federation/admin/v1/preflight',
+    // server/services/federatedMedia/inputAssets.js: the executor lends a `requestJson(path)` callback that stages
+    // conditioning assets, so the path reaches `peerFetch` through an injected function the scan cannot follow.
     '/api/federation/media/v1/assets',
     '/api/federation/media/v1/assets/:id',
-    '/api/federation/media/v1/jobs',
-    '/api/federation/media/v1/jobs/:id',
-    '/api/federation/media/v1/jobs/:id/cancel',
-    '/api/federation/media/v1/jobs/:id/result',
-    '/api/federation/media/v1/status',
-    // server/services/instances.js requests it from peers.
-    '/api/instances/peers/announce',
-    // server/services/instances.js requests it from peers.
-    '/api/instances/peers/pair-secret',
-    // server/services/instances.js requests it from peers.
-    '/api/instances/peers/sync-categories',
-    '/api/instances/sync-status',
-    '/api/managed-visitors/v1/admissions',
-    '/api/managed-visitors/v1/admissions/cancel',
-    '/api/managed-visitors/v1/capabilities',
-    '/api/managed-visitors/v1/sessions/:id/actions',
-    '/api/managed-visitors/v1/sessions/:id/leave',
-    '/api/managed-visitors/v1/sessions/:id/observations',
-    // server/services/syncOrchestrator.js requests it from peers.
-    '/api/memory/sync',
-    '/api/peer-media/copy',
-    '/api/peer-media/delete',
-    '/api/peer-media/release',
-    '/api/peer-sync/cos-agent-archive',
-    '/api/peer-sync/cos-history-manifest',
-    '/api/peer-sync/cos-tasks',
-    '/api/peer-sync/eidoverse-foundations',
-    '/api/peer-sync/library-manifest',
-    '/api/peer-sync/manifest',
-    '/api/peer-sync/push',
-    '/api/peer-sync/record',
-    '/api/sync/:category/checksum',
-    '/api/sync/:category/manifest',
-    '/api/sync/:category/snapshot',
-    '/api/sync/:category/video-inventory',
+    // server/services/syncOrchestrator.js fetchHostedInventory: builds `/api/sync/${category}/${kind}-inventory`
+    // with `category` from a run-time list, so the scan cannot tell this literal from the `:category` sibling.
     '/api/sync/mediaCollections/image-inventory',
-    '/api/sync/mediaCollections/image-library-inventory',
   ]),
   'companion-app': Object.freeze([
     '/api/auth/whoami',
@@ -98,6 +51,13 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     '/api/remote-desktop/status',
   ]),
   'external-client': Object.freeze([
+    // docs/features/managed-visitors.md: a managed app's backend calls the visitor broker over loopback.
+    '/api/managed-visitors/v1/admissions',
+    '/api/managed-visitors/v1/admissions/cancel',
+    '/api/managed-visitors/v1/capabilities',
+    '/api/managed-visitors/v1/sessions/:id/actions',
+    '/api/managed-visitors/v1/sessions/:id/leave',
+    '/api/managed-visitors/v1/sessions/:id/observations',
     '/api/voice/public/engines',
     '/api/voice/public/voices',
   ]),

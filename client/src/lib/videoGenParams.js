@@ -128,7 +128,7 @@ export const supportsVideoAudioPromptControls = (model) => model?.supportsAudioP
 // Substitutable prompt conditioners (#4081). The OPTIONS themselves are not
 // held here — the server decorates each model entry with its own
 // `textEncoderOptions` (label, description, size) in
-// `videoGen/local.js#decorateVideoModel`, so the picker renders whatever this
+// `server/services/videoGen/modelCatalog.js#decorateVideoModel`, so the picker renders whatever this
 // build's runner can actually key-map and a stale client can't offer one it
 // can't. The "no override" sentinel is the server's own
 // (`server/lib/videoRequestDefaults.js`): the submit builder drops the field

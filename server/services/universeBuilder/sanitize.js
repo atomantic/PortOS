@@ -202,7 +202,7 @@ const ensureEntryId = (raw, prefix) => {
 };
 
 // Sanitize a filename-only image reference. Basename strip + traversal guards
-// mirror server/lib/fileUtils.js#resolveGalleryImage — no FS check here because
+// mirror server/lib/pathSafety.js#resolveGalleryImage — no FS check here because
 // sanitize runs on every read. Stale-file collapse happens in the UI via the
 // thumbnail's onError fallback.
 export const sanitizeImageRefFilename = (raw) => {

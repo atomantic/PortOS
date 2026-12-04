@@ -266,7 +266,7 @@ Respond with ONLY a JSON array, one object per shot, in shot-index order (replac
 // A CLI-style provider can echo its input (including this prompt's own JSON
 // schema example) ahead of its real answer — extractJson would otherwise grab
 // the FIRST balanced array it finds, which can be that echoed example. Mirrors
-// mediaPromptRefiner.js#isPlaceholderPrompt: if a field still equals the
+// server/services/mediaPromptFromMedia.js#isPlaceholderPrompt: if a field still equals the
 // literal `<...>` placeholder, the model parroted the schema rather than
 // answering.
 const isPlaceholderText = (s) => typeof s === 'string' && /^\s*<.+>\s*$/.test(s);

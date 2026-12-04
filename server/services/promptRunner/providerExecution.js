@@ -86,11 +86,12 @@ export async function executeProviderRunOnce({
   provider,
   prompt,
   source,
+  sourceId,
+  label,
   model,
   effort = null,
   executionOptions,
   filterFallbackExecutionOptions = false,
-  runId: callerRunId,
   onData: onDataCallback,
   onReasoningActivity,
   onRunCreated,
@@ -148,26 +149,18 @@ export async function executeProviderRunOnce({
   // string-truthy gate so an empty override falls back to process.cwd().
   const effectiveCwd = (typeof cwdOverride === 'string' && cwdOverride) ? cwdOverride : process.cwd();
 
-  // Built here rather than inside the createRun branch below because the
-  // context gate needs it on EVERY attempt — a caller that supplies its own
-  // runId (stageRunner, the loops) skips that branch entirely and would
-  // otherwise dispatch ungated.
   const localBudget = await resolveLocalOutputBudget(provider, effectiveModel, { outputReserveTokens, maxTokens });
   const requestCapabilities = buildRequestCapabilities({ prompt, screenshots, outputReserveTokens: localBudget.outputReserveTokens, callerPolicy });
   await assertRequestFitsContext(
     effectiveProvider,
     effectiveModel,
     refusalCapabilities({ requestCapabilities, prompt, outputReserveTokens: localBudget.outputReserveTokens }),
-    { runId: callerRunId, startTime: Date.now() },
   );
 
-  // Some call sites (stageRunner, loops) create the run themselves so
-  // they can log the runId before the LLM call starts. When provided,
-  // reuse it. Otherwise create one here so callers always get a runId
-  // back. Pass `workspacePath` so /runs metadata reflects the directory
-  // the spawn ran in.
+  // The hub always creates the run record, so callers get a runId back via onRunCreated
+  // and the result. Pass `workspacePath` so /runs metadata reflects the spawn directory.
   //
-  // When we create the run ourselves, capture the FULL result — the
+  // Capture the FULL result — the
   // toolkit's createRun may switch to a fallback provider when the
   // requested one is unavailable (providerStatusService), and
   // `runResult.provider` is the effective provider after that switch.
@@ -184,45 +177,52 @@ export async function executeProviderRunOnce({
     if (Object.keys(prepared.attribution.requested).length) executionAttribution = prepared.attribution;
     effectiveModel = prepared.attribution.model || effectiveModel;
   }
-  let runId = callerRunId;
+  let runId;
   let proactivelySwapped = false;
-  if (!runId) {
-    const runResult = await createRun({
-      providerId: provider.id,
+  const runResult = await createRun({
+    providerId: provider.id,
+    model: effectiveModel,
+    prompt,
+    source,
+    ...(sourceId ? { sourceId } : {}),
+    ...(label ? { label } : {}),
+    workspacePath: effectiveCwd,
+    effort,
+    requestCapabilities,
+    allowFallback: allowFallback && !Object.keys(executionAttribution?.requested || {}).length,
+  });
+  runId = runResult.runId;
+  if (runResult.provider && runResult.provider.id !== provider.id) {
+    proactivelySwapped = true;
+    effectiveProvider = runResult.provider;
+    effectiveEffort = runResult.fallbackEffort ?? null;
+    // Re-resolve against the FALLBACK provider using the configured
+    // `fallbackModel` createRun surfaced — NOT the caller's `model`, which
+    // was resolved against the (now-benched) primary and almost never
+    // exists on the fallback. Forwarding it is the leak that sent
+    // `codex-configured-default` to LM Studio (mirrors stageRunner.js).
+    effectiveModel = resolveEffectiveModel(effectiveProvider, runResult.fallbackModel ?? null);
+    onProactiveFallback?.({ model: effectiveModel, effort: effectiveEffort });
+    // createRun persisted `metadata.model = effectiveModel || provider.defaultModel`
+    // using the ORIGINAL provider's resolved value — so /runs would
+    // attribute a model that doesn't belong to the fallback (e.g. an
+    // API model id recorded on a CLI fallback). Await the patch so a
+    // fast-failing run can't fire onRunFailed with stale model/provider
+    // info — `noteFallbackHandled` keys on metadata.providerName +
+    // metadata.model and would miss if the patch hadn't landed yet.
+    await patchRunMetadata(runId, {
       model: effectiveModel,
-      prompt,
-      source,
-      workspacePath: effectiveCwd,
-      effort,
-      requestCapabilities,
-      allowFallback: allowFallback && !Object.keys(executionAttribution?.requested || {}).length,
-    });
-    runId = runResult.runId;
-    if (runResult.provider && runResult.provider.id !== provider.id) {
-      proactivelySwapped = true;
-      effectiveProvider = runResult.provider;
-      effectiveEffort = runResult.fallbackEffort ?? null;
-      // Re-resolve against the FALLBACK provider using the configured
-      // `fallbackModel` createRun surfaced — NOT the caller's `model`, which
-      // was resolved against the (now-benched) primary and almost never
-      // exists on the fallback. Forwarding it is the leak that sent
-      // `codex-configured-default` to LM Studio (mirrors stageRunner.js).
-      effectiveModel = resolveEffectiveModel(effectiveProvider, runResult.fallbackModel ?? null);
-      onProactiveFallback?.({ model: effectiveModel, effort: effectiveEffort });
-      // createRun persisted `metadata.model = effectiveModel || provider.defaultModel`
-      // using the ORIGINAL provider's resolved value — so /runs would
-      // attribute a model that doesn't belong to the fallback (e.g. an
-      // API model id recorded on a CLI fallback). Await the patch so a
-      // fast-failing run can't fire onRunFailed with stale model/provider
-      // info — `noteFallbackHandled` keys on metadata.providerName +
-      // metadata.model and would miss if the patch hadn't landed yet.
-      await patchRunMetadata(runId, {
-        model: effectiveModel,
-        providerId: effectiveProvider.id,
-        providerName: effectiveProvider.name,
-      }).catch(() => { /* best-effort; metadata patch is not load-bearing */ });
-    }
+      providerId: effectiveProvider.id,
+      providerName: effectiveProvider.name,
+    }).catch(() => { /* best-effort; metadata patch is not load-bearing */ });
   }
+
+  // The toolkit's createRun persists neither timeout nor the fallback's effort, so record what
+  // this attempt enforces; /runs then matches execution for the primary and a proactive swap.
+  await patchRunMetadata(runId, {
+    timeout: timeoutOverride ?? effectiveProvider?.timeout ?? DEFAULT_TIMEOUT_MS,
+    effort: effectiveEffort,
+  }).catch(() => { /* best-effort; metadata patch is not load-bearing */ });
 
   if (executionAttribution) await patchRunMetadata(runId, { executionOptions: executionAttribution });
 

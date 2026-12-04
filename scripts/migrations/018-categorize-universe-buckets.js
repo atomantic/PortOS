@@ -20,7 +20,7 @@
  *   - Stamp `schemaVersion: 4`.
  *
  * Idempotent: schemaVersion gate makes a re-run a no-op. The on-read
- * sanitizer in universeBuilder.js#sanitizeTemplate applies the same
+ * sanitizer in server/services/universeBuilder/sanitize.js#sanitizeTemplate applies the same
  * transformations so installs that skip this script still converge — this
  * script just makes the transition observable + atomic.
  */

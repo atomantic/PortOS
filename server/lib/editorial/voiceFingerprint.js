@@ -231,7 +231,7 @@ export function computeFingerprint(text, opts = {}) {
 
 // Split the stitched manuscript into per-issue text blocks on the `# Issue N`
 // headers the manuscript stitcher emits. The header pattern intentionally mirrors
-// `conflictIntensityTally` in checkInfra.js (its own local `headerRe`) — kept as a
+// `conflictIntensityTally` in lib/editorial/checkInfra/sceneAnalysis.js (its own local `headerRe`) — kept as a
 // parallel literal here rather than a shared `/g` constant on purpose: a single
 // exported `/g` regex instance carries mutable `lastIndex` state, so two `.exec`
 // callers in different modules would corrupt each other's scan. If the stitcher's

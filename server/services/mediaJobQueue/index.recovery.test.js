@@ -413,6 +413,26 @@ describe('mediaJobQueue', () => {
     expect(recovered.error).toMatch(/interrupted by restart/);
   });
 
+  it('delivers a restart-failed job once on restartFailed after resumeMediaJobCompletions, never on failed', async () => {
+    const id = '00000000-0000-4000-8000-0000000000a1';
+    writeFileSync(join(tempDataDir, 'media-jobs.json'), JSON.stringify({ jobs: [{
+      id, kind: 'image', status: 'running', queuedAt: '2026-04-30T10:00:00.000Z', startedAt: '2026-04-30T10:00:01.000Z', params: {},
+    }] }));
+    await importFresh();
+    const restartFailed = [];
+    const failed = [];
+    mediaJobQueue.mediaJobEvents.on('restartFailed', (job) => restartFailed.push(job));
+    mediaJobQueue.mediaJobEvents.on('failed', (job) => failed.push(job));
+    await mediaJobQueue.initMediaJobQueue();
+    expect(restartFailed).toEqual([]);
+    expect(mediaJobQueue.isMediaJobLive(id)).toBe(false);
+    mediaJobQueue.resumeMediaJobCompletions();
+    mediaJobQueue.resumeMediaJobCompletions();
+    expect(restartFailed).toHaveLength(1);
+    expect(restartFailed[0]).toMatchObject({ id, status: 'failed', restartFailure: true, error: 'interrupted by restart' });
+    expect(failed).toEqual([]);
+  });
+
   it('boot recovery (#8977): an interrupted paid fal performance render is failed, never resubmitted, and its song slice released', async () => {
     const interruptedId = '00000000-0000-4000-8000-000000000003';
     const slice = join(tempDataDir, 'uploads', 'mv-performance-example.wav');

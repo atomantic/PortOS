@@ -981,6 +981,58 @@ describe('Cast & Sets check-in', () => {
     expect(new Set(jobs.slice(before).map(keyOf))).toEqual(new Set(['set:harbor', 'set:lab', 'test:2']));
   });
 
+  describe('renderer follows the brief\'s current image tools (#21494)', () => {
+    // Mirrors the real resolver: a preferred route is kept, else the brief's first image tool.
+    const toolRoute = async (project, { preferred }) => {
+      if (preferred?.mode) return { mode: preferred.mode, model: preferred.model || null };
+      const tool = (project.automation?.tools || []).find((t) => t.startsWith('image:'));
+      return { mode: tool ? tool.slice('image:'.length) : 'codex', model: null };
+    };
+    const interrupt = (projectId) => projects.mutateProjectRecord(projectId, (record) => {
+      const stage = record.castAndSets;
+      return { project: { ...record, castAndSets: { ...stage, status: 'failed', processId: 'old-process',
+        images: { ...stage.images, 'set:harbor': { ...stage.images['set:harbor'], status: 'failed', error: 'Example failure' },
+          'test:2': { ...stage.images['test:2'], status: 'pending', imageId: null } } } } };
+    });
+    const resumeAndRender = async (projectId) => {
+      expect((await request(app).post(`/api/music-video/${projectId}/cast-and-sets/resume`).send({})).status).toBe(202);
+      const held = (await current(projectId)).castAndSets;
+      expect((await request(app).post(`/api/music-video/${projectId}/cast-and-sets/feedback/render`).send({ revision: held.revision, count: held.feedbackRenderPlan.keys.length })).status).toBe(202);
+      await runTo(projectId, 'review');
+    };
+
+    it('moves failed and pending images to the new tool on resume and keeps done images', async () => {
+      service.__setCastAndSetsDepsForTests(testDeps({ resolveRoute: toolRoute }));
+      const project = await seed({ automation: { tools: ['image:grok'] } });
+      await request(app).post(`/api/music-video/${project.id}/cast-and-sets`).send({});
+      await runTo(project.id, 'review');
+      expect((await current(project.id)).castAndSets.route.mode).toBe('grok');
+      await interrupt(project.id);
+      const doneBefore = Object.fromEntries(Object.entries((await current(project.id)).castAndSets.images).filter(([, i]) => i.status === 'done').map(([k, i]) => [k, i.imageId]));
+      await projects.mutateProjectRecord(project.id, (p) => ({ project: { ...p, automation: { ...p.automation, tools: ['image:codex'] } } }));
+      const before = jobs.length;
+      await resumeAndRender(project.id);
+      const stage = (await current(project.id)).castAndSets;
+      expect(stage.route.mode).toBe('codex');
+      expect(new Set(jobs.slice(before).map(keyOf))).toEqual(new Set(['set:harbor', 'test:2']));
+      expect(jobs.slice(before).every((j) => j.params.mode === 'codex')).toBe(true);
+      for (const [key, imageId] of Object.entries(doneBefore)) if (!['set:harbor', 'test:2'].includes(key)) expect(stage.images[key].imageId).toBe(imageId);
+    });
+
+    it('keeps the stored route when the brief names no image tools', async () => {
+      service.__setCastAndSetsDepsForTests(testDeps({ resolveRoute: async (_p, { preferred }) => preferred || { mode: 'grok', model: null } }));
+      const project = await seed();
+      await request(app).post(`/api/music-video/${project.id}/cast-and-sets`).send({});
+      await runTo(project.id, 'review');
+      await interrupt(project.id);
+      const before = jobs.length;
+      await resumeAndRender(project.id);
+      expect((await current(project.id)).castAndSets.route.mode).toBe('grok');
+      expect(jobs.slice(before).every((j) => j.params.mode === 'grok')).toBe(true);
+      expect(jobs.length).toBeGreaterThan(before);
+    });
+  });
+
   it('reconciles restart-failed, completed, and missing queued jobs into a held legacy plan', async () => {
     const project = await seed();
     await request(app).post(`/api/music-video/${project.id}/cast-and-sets`).send({});

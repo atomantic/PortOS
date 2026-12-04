@@ -30,6 +30,17 @@ beforeEach(async () => {
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 
 describe('reviewed reference collection', () => {
+  it('returns an invoked snapshot to reserved for a refused dispatch, and only from invoked', async () => {
+    const id = await stageReviewedReference(randomUUID(), source, digest);
+    await expect(markSnapshotState(id, 'reserved')).rejects.toThrow();
+    await markSnapshotState(id, 'invoked');
+    await markSnapshotState(id, 'reserved');
+    expect((await readOwnedSnapshot(id)).record.state).toBe('reserved');
+    await markSnapshotState(id, 'invoked');
+    await markSnapshotState(id, 'settled');
+    await expect(markSnapshotState(id, 'reserved')).rejects.toThrow();
+  });
+
   it('retains running and output-referenced inputs, then collects only a settled orphan', async () => {
     const id = await stageReviewedReference(randomUUID(), source, digest);
     const path = join(root, 'image-refs', id.filename);

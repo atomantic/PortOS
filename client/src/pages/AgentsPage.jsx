@@ -7,6 +7,8 @@ import { useSocketResource } from '../hooks/useSocketResource';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import useMounted from '../hooks/useMounted';
 import { formatCount, formatDateTime, formatPercent } from '../utils/formatters';
+import { Link } from '../lib/router/index.js';
+import { agentPath } from '../components/cos/crossLinks';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
@@ -307,13 +309,14 @@ export function AgentsPage() {
                                 <div className="text-sm text-yellow-400 font-mono">{agent.model}</div>
                               </div>
                             )}
+                            {/* A CoS-started process links to its run instead of repeating the run's IDs and prompt. */}
                             {agent.agentId && (
                               <div>
-                                <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">Agent ID</div>
-                                <div className="text-sm text-gray-300 font-mono">{agent.agentId}</div>
+                                <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">CoS run</div>
+                                <Link to={agentPath(agent.agentId)} className="text-sm text-port-accent underline">Open CoS run</Link>
                               </div>
                             )}
-                            {agent.taskId && (
+                            {!agent.agentId && agent.taskId && (
                               <div>
                                 <div className="text-xs text-gray-500 uppercase tracking-wide mb-1">Task ID</div>
                                 <div className="text-sm text-gray-300 font-mono">{agent.taskId}</div>
@@ -340,7 +343,7 @@ export function AgentsPage() {
                           </div>
 
                           {/* Task Prompt (for CoS agents) */}
-                          {agent.prompt && (
+                          {!agent.agentId && agent.prompt && (
                             <div>
                               <div className="text-xs text-gray-500 uppercase tracking-wide mb-2">Task Prompt</div>
                               <div className="bg-port-card border border-port-border rounded-lg p-3 overflow-x-auto max-h-48 overflow-y-auto">

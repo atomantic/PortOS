@@ -222,7 +222,7 @@ describe.skipIf(!ready)('decks over HTTP and PostgreSQL', () => {
     expect(await attachCardRender({ deckId: deck.id, cardId: randomUUID(), filename: 'x.png', jobId: 'j' })).toBeNull();
   });
 
-  it('reads a card whose render job is gone as interrupted without moving the deck clock', async () => {
+  it('fails a card whose render job the queue no longer knows without moving the deck clock', async () => {
     const deck = await create({ name: 'Interrupted Deck', kind: 'playing' });
     const card = deck.cards.find((c) => c.key === 'spades-K');
     await patch(`/${deck.id}/cards/${card.id}`, { prompt: 'a king' });
@@ -231,7 +231,7 @@ describe.skipIf(!ready)('decks over HTTP and PostgreSQL', () => {
     await markCardsRenderQueued(deck.id, [{ cardId: card.id, render: { jobId: 'job-dead', status: 'queued', queuedAt: '2026-01-01T00:00:00.000Z' } }]);
     const read = await get(`/${deck.id}`);
     const healed = read.body.cards.find((c) => c.id === card.id);
-    expect(healed.render).toMatchObject({ jobId: 'job-dead', status: 'failed', error: 'interrupted by restart' });
+    expect(healed.render).toMatchObject({ jobId: 'job-dead', status: 'failed', error: expect.stringContaining('no longer exists') });
     expect(cardStatus(healed)).toBe('failed');
     expect(read.body.updatedAt).toBe(before.updatedAt);
     expect(healed.updatedAt).toBe(beforeCard.updatedAt);
@@ -246,7 +246,7 @@ describe.skipIf(!ready)('decks over HTTP and PostgreSQL', () => {
       [card.id, JSON.stringify({ status: 'queued', queuedAt: '2026-01-01T00:00:00.000Z' })],
     );
     const healed = (await get(`/${deck.id}`)).body.cards.find((c) => c.id === card.id);
-    expect(healed.render).toMatchObject({ status: 'failed', error: 'interrupted by restart' });
+    expect(healed.render).toMatchObject({ status: 'failed', error: expect.stringContaining('no longer exists') });
     expect(healed.render.jobId ?? null).toBeNull();
   });
 

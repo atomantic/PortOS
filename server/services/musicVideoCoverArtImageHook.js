@@ -36,6 +36,8 @@ const hook = createMediaJobImageHook({
   onAttached: ({ projectId, filename }) => {
     console.log(`🖼️ music-video cover art ${projectId.slice(0, 11)} ← ${filename}`);
   },
+  // Restart-failed jobs reach onTerminal; the handler only writes bookkeeping.
+  deliverRestartFailures: true,
   onTerminal: ({ projectId, requestId, kind, job }, status) => settle({
     projectId, requestId, kind, status, error: job?.error || `The render was ${status}`,
   }),

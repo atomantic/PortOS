@@ -31,6 +31,7 @@ const TRIAGE_RECOMMENDATION = {
 };
 
 vi.mock('../services/apiAgents.js', () => ({
+  getCosLatestBriefing: vi.fn(() => Promise.resolve(null)),
   addCosTask: vi.fn(() => Promise.resolve({ id: 'task-1' })),
   getCosAgent: vi.fn(),
   submitCosAgentFeedback: vi.fn(),
@@ -58,7 +59,6 @@ vi.mock('../services/apiHarnesses.js', () => ({
 vi.mock('../services/apiReview.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getReviewQueue: vi.fn(() => Promise.resolve({ items: [], sources: {}, partial: false })),
-  getReviewBriefing: vi.fn(() => Promise.resolve(null)),
   updateReviewItem: vi.fn(() => Promise.resolve({})),
   resolveReviewQueueItem: vi.fn(() => Promise.resolve({})),
   triageReviewQueueItem: vi.fn(() => Promise.resolve({})),
@@ -89,7 +89,6 @@ import {
   getReviewQueue,
   resolveReviewQueueItem,
   triageReviewQueueItem,
-  getReviewBriefing,
   updateReviewItem,
 } from '../services/apiReview.js';
 import { getHarnessUpdateReference } from '../services/apiHarnesses.js';
@@ -100,7 +99,7 @@ import {
   getGitHubDeploymentReview,
   reviewGitHubDeployment,
 } from '../services/apiGithub.js';
-import { addCosTask, getCosAgent, submitCosAgentFeedback } from '../services/apiAgents.js';
+import { addCosTask, getCosAgent, getCosLatestBriefing, submitCosAgentFeedback } from '../services/apiAgents.js';
 import { createThread, getThread, updateThread } from '../services/apiBrainThreads.js';
 import socket from '../services/socket';
 import toast from '../components/ui/Toast';
@@ -866,7 +865,7 @@ describe('Review Hub all-clear Today tab (#13005)', () => {
   const historyDisclosure = () => screen.getByText(/Daily briefing ·/).closest('details');
 
   it('opens the briefing automatically when it was generated within the last day', async () => {
-    getReviewBriefing.mockResolvedValueOnce({ source: 'test', generatedAt: new Date().toISOString(), content: 'Fresh briefing body' });
+    getCosLatestBriefing.mockResolvedValueOnce({ date: new Date().toISOString(), content: 'Fresh briefing body' });
     render(<Review />);
 
     await screen.findByText('Fresh briefing body');
@@ -876,7 +875,7 @@ describe('Review Hub all-clear Today tab (#13005)', () => {
   it('opens a briefing dated today and shows its day without an invented time', async () => {
     const now = new Date();
     const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
-    getReviewBriefing.mockResolvedValueOnce({ source: 'cos', generatedAt: today, content: 'Dated briefing body' });
+    getCosLatestBriefing.mockResolvedValueOnce({ date: today, content: 'Dated briefing body' });
     render(<Review />);
 
     await screen.findByText('Dated briefing body');
@@ -898,7 +897,7 @@ describe('Review Hub all-clear Today tab (#13005)', () => {
 
 describe('Review Hub Daily Briefing fullscreen dialog (#9121)', () => {
   it('acts as a focus-trapped, Escape-dismissable dialog and returns focus to the toggle', async () => {
-    getReviewBriefing.mockResolvedValueOnce({ source: 'test', generatedAt: '2026-09-29T00:00:00Z', content: 'Briefing body' });
+    getCosLatestBriefing.mockResolvedValueOnce({ date: '2026-09-29T00:00:00Z', content: 'Briefing body' });
     render(<Review />);
 
     const toggle = await screen.findByRole('button', { name: 'Fullscreen' });
@@ -949,7 +948,7 @@ describe('Stored items in Actions', () => {
   };
 
   it('shows the empty state and preserves a collapsed older daily briefing', async () => {
-    getReviewBriefing.mockResolvedValueOnce({ source: 'test', generatedAt: '2026-04-05T12:00:00Z', content: 'Old briefing body' });
+    getCosLatestBriefing.mockResolvedValueOnce({ date: '2026-04-05T12:00:00Z', content: 'Old briefing body' });
     render(<Review />);
 
     expect(await screen.findByText('Nothing needs you today')).toBeInTheDocument();
@@ -976,7 +975,7 @@ describe('Stored items in Actions', () => {
   });
 
   it('keeps the daily briefing and the stored item’s own link available with queued actions', async () => {
-    getReviewBriefing.mockResolvedValueOnce({ source: 'test', generatedAt: new Date().toISOString(), content: 'New briefing body' });
+    getCosLatestBriefing.mockResolvedValueOnce({ date: new Date().toISOString(), content: 'New briefing body' });
     getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [
       { ...storedAction, drillTo: 'https://example.com/report' },
     ] });
