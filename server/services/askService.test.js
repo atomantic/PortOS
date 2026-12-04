@@ -18,6 +18,11 @@ vi.mock('./provider/providers.js', () => ({
 // gate for any provider and never sends the chat request when it fails —
 // without depending on the real MTPLX/Slotstream/Ollama manager modules,
 // which are covered on their own terms in providerExecutionReadiness.test.js.
+vi.mock('./usage/usage.js', () => ({
+  recordSession: vi.fn().mockResolvedValue(undefined),
+  recordRunUsage: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock('./provider/providerExecutionReadiness.js', () => ({
   ensureManagedRuntimeReady: vi.fn(),
 }));
@@ -84,6 +89,7 @@ vi.mock('./catalog/catalogDB.js', () => ({
 }));
 
 const { spawn } = await import('../lib/childProcess.js');
+const usage = await import('./usage/usage.js');
 
 // Windows takes killProcessTree's tree-wide `taskkill /T` branch instead, so
 // `needsProcessGroup` is false there and these sites spawn attached. The policy
@@ -393,6 +399,76 @@ describe('runAsk', () => {
     expect(types[types.length - 1]).toBe('done');
     const fullText = events.filter((e) => e.type === 'delta').map((e) => e.text).join('');
     expect(fullText).toBe('Hello, world.');
+  });
+
+  describe('usage accounting (#21510)', () => {
+    function sse(frames) {
+      const enc = new TextEncoder();
+      return new Response(new ReadableStream({
+        start(c) { for (const f of frames.concat('[DONE]')) c.enqueue(enc.encode(`data: ${typeof f === 'string' ? f : JSON.stringify(f)}\n\n`)); c.close(); },
+      }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }
+    const delta = (t) => ({ choices: [{ delta: { content: t } }] });
+    const drain = async (opts) => { const ev = []; for await (const e of askService.runAsk({ question: 'hi', ...opts })) ev.push(e); return ev; };
+    beforeEach(() => {
+      usage.recordSession.mockClear();
+      usage.recordRunUsage.mockReset().mockResolvedValue(undefined);
+    });
+
+    it('records the endpoint-reported tokens as native', async () => {
+      providers.getActiveProvider.mockResolvedValue(fakeStreamProvider());
+      const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(sse([delta('Hi'), { choices: [], usage: { prompt_tokens: 111, completion_tokens: 22 } }]));
+      await drain();
+      spy.mockRestore();
+      expect(usage.recordSession).toHaveBeenCalledWith('fake', undefined, 'fake-model');
+      expect(usage.recordRunUsage).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'fake', tokensIn: 111, tokensOut: 22, source: 'native' }));
+    });
+
+    it('records an estimate when the stream carries no usage frame', async () => {
+      providers.getActiveProvider.mockResolvedValue(fakeStreamProvider());
+      const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(sse([delta('Hello world')]));
+      await drain();
+      spy.mockRestore();
+      expect(usage.recordRunUsage).toHaveBeenCalledWith(expect.objectContaining({ source: 'estimate', tokensOut: 3 }));
+    });
+
+    it('records an estimate for a CLI turn', async () => {
+      providers.getActiveProvider.mockResolvedValue({ id: 'claude-code', type: 'cli', enabled: true, command: 'claude', args: [], defaultModel: 'sonnet' });
+      spawn.mockImplementation(() => {
+        const child = Object.assign(new EventEmitter(), {
+          stdout: new EventEmitter(), stderr: new EventEmitter(),
+          stdin: Object.assign(new EventEmitter(), { end: vi.fn() }), kill: vi.fn(),
+        });
+        setImmediate(() => { child.stdout.emit('data', Buffer.from('answer')); child.emit('close', 0); });
+        return child;
+      });
+      await drain();
+      expect(usage.recordRunUsage).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'claude-code', source: 'estimate' }));
+    });
+
+    it('records no tokens for an aborted turn', async () => {
+      providers.getActiveProvider.mockResolvedValue(fakeStreamProvider());
+      const controller = new AbortController();
+      const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => { controller.abort(); return sse([delta('x')]); });
+      await drain({ signal: controller.signal }).catch(() => {});
+      spy.mockRestore();
+      expect(usage.recordSession).toHaveBeenCalled();
+      expect(usage.recordRunUsage).not.toHaveBeenCalled();
+    });
+
+    it('still streams the full answer when the usage write fails', async () => {
+      providers.getActiveProvider.mockResolvedValue(fakeStreamProvider());
+      usage.recordRunUsage.mockRejectedValue(new Error('disk full'));
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(sse([delta('Hello, '), delta('world.')]));
+      const ev = await drain();
+      spy.mockRestore();
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Ask usage record failed: disk full'));
+      errSpy.mockRestore();
+      usage.recordRunUsage.mockResolvedValue(undefined);
+      expect(ev.filter((e) => e.type === 'delta').map((e) => e.text).join('')).toBe('Hello, world.');
+      expect(ev.at(-1).type).toBe('done');
+    });
   });
 
   // Ask carries private records: a bare harness spawn would fall through to the
