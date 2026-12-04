@@ -53,10 +53,12 @@ function DevelopIdeaDrawer({ idea, onClose, onQueued }) {
   return <Drawer open onClose={onClose} title="Develop this idea" subtitle={idea.title}>
     <form className="space-y-4" onSubmit={submit}>
       <p className="text-sm text-port-text-muted">Queues one text draft. PortOS tries between 10:00 and 10:15 p.m. in your configured timezone, at most one draft per night. The chosen provider receives this idea’s title, one-liner, notes, and the direction you enter below. It cannot run tools or render media.</p>
-      {(loading || error || !providers?.length) && <p className="text-sm text-port-text-muted">
-        {loading ? 'Loading eligible providers…' : error ? 'Could not load providers.' : <>Add an eligible API provider in <Link to="/ai/presets" className="text-port-accent">Providers</Link> to queue a draft.</>}
-        {error && <button type="button" className={BUTTON} onClick={refetch}>Retry</button>}
-      </p>}
+      {loading ? <p className="text-sm text-port-text-muted">Loading eligible providers…</p>
+        : error ? <div className="space-y-2">
+          <p role="status" className="text-sm text-port-text-muted">Could not load providers.</p>
+          <button type="button" className={BUTTON} onClick={refetch}>Retry</button>
+        </div>
+          : !providers?.length && <p className="text-sm text-port-text-muted">Add an eligible API provider in <Link to="/ai/presets" className="text-port-accent">Providers</Link> to queue a draft.</p>}
       <FormField label="Provider" htmlFor="idea-workbench-provider">
         <select id="idea-workbench-provider" className={FIELD} value={providerId} onChange={event => { setProvider(event.target.value); setModel(''); }}>
           <option value="">Choose a provider</option>
