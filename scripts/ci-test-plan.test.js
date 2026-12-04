@@ -1229,13 +1229,14 @@ it('runs the shipped prompt-hash guard on every plan', () => {
 });
 
 describe('workspace-scoped featureDirectory matching (#17895)', () => {
-  it('plans DocumentTemplateCanvas.jsx on the real tree with only documentTemplateParity and always-run server guards', () => {
+  it('plans DocumentTemplateCanvas.jsx on the real tree with documentTemplateParity and the scoped server guards', () => {
     const source = 'client/src/components/musicVideo/DocumentTemplateCanvas.jsx';
     const paritySuite = 'server/services/musicVideo/documentTemplateParity.browser.test.js';
     const inputs = realTree();
     const plan = buildCiTestPlan([source], inputs);
     const expectedServerFiles = [
       paritySuite,
+      'server/lib/socketEventInventory.test.js',
       ...splitByRunner(getAlwaysRunTests(inputs.trackedFiles)).server,
     ].sort();
 
