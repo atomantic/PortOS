@@ -4,11 +4,9 @@
  * What this guard cannot see:
  *   - Nested helpers, member-access calls (`obj.run()`), namespace imports, and re-exports are not resolved.
  */
-import { VISITOR_KEYS } from '@babel/types';
-import { experimentalGetLazyVisitor, parseSync, rawTransferSupported } from 'oxc-parser';
 import { describe, it, expect } from 'vitest';
 import { dirname, join, relative, resolve } from 'path';
-import { guardCorpus, parseGuardSource, readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
+import { guardCorpus, parseGuardSource, readText, REPO_ROOT, trackedFiles, walkBabelAst } from '../../../../scripts/lib/guardCorpus.js';
 import { parseRuntimeAst } from '../../guardSources.js';
 
 const SERVER_ROOT = join(REPO_ROOT, 'server');
@@ -17,45 +15,15 @@ const isAsyncInit = (node) => (
   (node?.type === 'ArrowFunctionExpression' || node?.type === 'FunctionExpression') && node.async === true
 );
 
-// Prune syntax that cannot contain a statement before looking up child keys.
-function walkStatements(node, visit) {
-  if (!node) return;
-  const type = node.type;
-  switch (type) {
-    case 'Identifier':
-    case 'StringLiteral':
-    case 'NumericLiteral':
-    case 'BooleanLiteral':
-    case 'NullLiteral':
-    case 'BigIntLiteral':
-    case 'RegExpLiteral':
-    case 'TemplateElement':
-    case 'ThisExpression':
-    case 'Super':
-    case 'ImportDeclaration':
-    case 'ExportAllDeclaration':
-    case 'ExportSpecifier':
-    case 'ExportNamespaceSpecifier':
-      return;
-    case 'ExpressionStatement':
-      visit(node);
-      break;
-  }
-  const keys = VISITOR_KEYS[type];
-  if (!keys) throw new Error(`Babel visitor keys are missing for ${type}`);
-  for (let i = 0; i < keys.length; i++) {
-    const child = node[keys[i]];
-    if (!child) continue;
-    if (Array.isArray(child)) {
-      for (let j = 0; j < child.length; j++) walkStatements(child[j], visit);
-    } else {
-      walkStatements(child, visit);
-    }
-  }
-}
+// Prune syntax that cannot contain a statement before visiting children.
+const NON_STATEMENT_NODES = new Set([
+  'Identifier', 'StringLiteral', 'NumericLiteral', 'BooleanLiteral', 'NullLiteral',
+  'BigIntLiteral', 'RegExpLiteral', 'TemplateElement', 'ThisExpression', 'Super',
+  'ImportDeclaration', 'ExportAllDeclaration', 'ExportSpecifier', 'ExportNamespaceSpecifier',
+]);
 
 /** Module-scope bindings only. Nested helpers can have sync namesakes in sibling scopes. */
-function moduleBindings(body, dir, identifierType = 'Identifier') {
+function moduleBindings(body, dir) {
   const local = new Set();
   const exported = new Set();
   const exportAliases = [];
@@ -65,12 +33,12 @@ function moduleBindings(body, dir, identifierType = 'Identifier') {
     if (isExport) exported.add(name);
   };
   for (const stmt of body) {
-    const isExport = stmt.type === 'ExportNamedDeclaration' || stmt.type === 'ExportDeclaration';
+    const isExport = stmt.type === 'ExportNamedDeclaration';
     const decl = isExport ? stmt.declaration : stmt;
     if (decl?.type === 'FunctionDeclaration' && decl.async && decl.id) addAsync(decl.id.name, isExport);
     if (decl?.type === 'VariableDeclaration') {
       for (const d of decl.declarations) {
-        if (d.id.type === identifierType && isAsyncInit(d.init)) addAsync(d.id.name, isExport);
+        if (d.id.type === 'Identifier' && isAsyncInit(d.init)) addAsync(d.id.name, isExport);
       }
     }
     if (isExport && !stmt.source && stmt.specifiers?.length) exportAliases.push(...stmt.specifiers);
@@ -118,46 +86,12 @@ function relativeLiteralValues(src) {
   return values;
 }
 
-const LazyVisitor = rawTransferSupported() ? experimentalGetLazyVisitor() : null;
-// Escaped bindings/literals and proposal syntax use the existing Babel parser.
-const UNCOMMON_SOURCE = /\\u|['"]\\[.xu0-9\s]|['"]\.[^'"\r\n]*\\|@\s*[\w$(]|\bimport\s+source\b/;
-
-// Extract bindings and candidate names without allocating a full JS AST. A
-// possible violation still goes through Babel, which owns the reporting order
-// and line numbers. Unsupported and escaped source takes the same Babel path.
-function summarizeFast(file, src, dir) {
-  if (!LazyVisitor || UNCOMMON_SOURCE.test(src)) return null;
-  const ast = parseSync(file ?? 'source.js', src, {
-    lang: 'js', sourceType: 'module', preserveParens: false, experimentalLazy: true,
-  });
-  try {
-    if (ast.errors.length) return null;
-    const bindings = moduleBindings(ast.program.body, dir, 'BindingIdentifier');
-    const calls = new Set();
-    if (bindings.local.size || bindings.imports.size) {
-      ast.visit(new LazyVisitor({
-        ExpressionStatement({ expression }) {
-          const { type, callee } = expression;
-          if (type !== 'CallExpression' || callee.type !== 'IdentifierReference') return;
-          const { name } = callee;
-          if (bindings.local.has(name) || bindings.imports.has(name)) calls.add(name);
-        },
-      }));
-    }
-    return { ...bindings, calls, src };
-  } finally {
-    ast.dispose();
-  }
-}
-
 // Import spellings share a binding summary. Only a caller visit walks its
 // program, which is then discarded while the async exports stay cached.
 function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}) {
   const parseFile = (file, src) => file !== null && readSource === readText
     ? parseRuntimeAst(file, src) : parseGuardSource(src);
   const summarize = (file, src, dir) => {
-    const fast = summarizeFast(file, src, dir);
-    if (fast) return fast;
     const { program } = parseFile(file, src);
     return { ...moduleBindings(program.body, dir), program, src };
   };
@@ -204,7 +138,7 @@ function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}) 
       return exported.size > 0 && (hasEscape || exported.values().some((name) => src.includes(name)));
     });
   };
-  const findCalls = ({ local, imports, program, calls, src }, dir, file) => {
+  const findCalls = ({ local, imports, program, src }, dir) => {
     const importedAsync = new Map();
     const isAsyncImport = (name) => {
       if (!importedAsync.has(name)) {
@@ -218,8 +152,9 @@ function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}) 
     // A sync export from a module that also exports async functions cannot yield a hit.
     if (local.size === 0 && !imports.keys().some(isAsyncImport)) return hits;
 
-    if (calls && !calls.values().some(name => local.has(name) || isAsyncImport(name))) return hits;
-    walkStatements(program ?? parseFile(file, src).program, (node) => {
+    walkBabelAst(program, (node) => {
+      if (NON_STATEMENT_NODES.has(node.type)) return false;
+      if (node.type !== 'ExpressionStatement') return;
       const call = node.expression;
       if (call.type !== 'CallExpression' || call.callee.type !== 'Identifier') return;
       const name = call.callee.name;
@@ -231,7 +166,7 @@ function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}) 
     return hits;
   };
   return {
-    findInSource: (src, dir = null) => findCalls(summarize(null, src, dir), dir, null),
+    findInSource: (src, dir = null) => findCalls(summarize(null, src, dir), dir),
     findInFile: (file) => {
       let summary = summaryOf(file);
       if (summary.hits) return summary.hits;
@@ -242,7 +177,7 @@ function createFloatingAsyncScanner(readSource = readText, onParsed = () => {}) 
         }
         summary = summarize(file, summary.src, dirname(file));
       }
-      const hits = findCalls(summary, dirname(file), file);
+      const hits = findCalls(summary, dirname(file));
       // After visiting a file, only its exports and verdict can be needed again.
       summaries.set(file, { exported: summary.exported, hits });
       return hits;

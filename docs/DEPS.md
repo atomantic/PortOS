@@ -33,8 +33,6 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 | `three` | 1 | KEEP | code film rendering | Supplies the Three.js runtime for generated film pages |
 | `ws` | 1 | KEEP | remote desktop + browser WebSockets | Foundational WebSocket transport; also the server and Node-client transport of the owned realtime module (`server/lib/realtime/`) |
 | **Server devDependencies** | | | | |
-| `@babel/types` | 1 | KEEP | Visits AST children in the floating-async guard | Reuses the parser's existing dependency and its maintained visitor keys |
-| `oxc-parser` | 1 | KEEP | Prefilters possible floating async calls in the server convention guard | Reads binding and call candidates from the native AST. Babel handles possible violations and unsupported syntax |
 | `vitest` | 1 | KEEP | test runner | |
 | **Client dependencies** | | | | |
 | `@xterm/xterm` | 1 | KEEP | browser terminal | |
