@@ -1,4 +1,8 @@
-/** Image-specific Gemini Web composer options and full-size download. */
+/**
+ * Image-specific Gemini Web steps: turning Create image on, the aspect menu, reading the answer's
+ * picture and its full-size download. The chat and the wait for the answer are the shared driver's
+ * (videoGen/geminiWebDriver.js, `GEMINI_WEB_TOOLS.image`).
+ */
 import { mkdtemp, readFile, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -7,19 +11,13 @@ import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { ISOLATED_SIDECARS_REASON } from '../../lib/runtimeEnv.js';
 import { getBrowserHealthProbe } from '../browserService.js';
 import { loginRequired, serializeBrowserOperation, step } from '../musicVideo/publish/browser.js';
-import { fail, GEMINI_APP_URL, hasSignInLink, LABEL, RETRIED_MARK, runGeminiWebChat, STEP_TIMEOUT_MS } from '../geminiWebSession.js';
+import { fail, GEMINI_APP_URL, hasSignInLink, LABEL, RETRIED_MARK, STEP_TIMEOUT_MS } from '../geminiWebSession.js';
+import { GEMINI_WEB_TOOLS, renderOnGeminiWeb } from '../videoGen/geminiWebDriver.js';
 
 export { closeGeminiWebSession as closeGeminiWebImageSession, geminiWebKeepsTab as geminiWebImageKeepsTab } from '../geminiWebSession.js';
 
-const RENDER_POLL_MS = 3000;
 const DOWNLOAD_TIMEOUT_MS = 2 * 60 * 1000;
 const HEALTH_TIMEOUT_MS = 3000;
-// Gemini answers in the chat when it will not render. Only short answers count.
-const REFUSAL = /\b(limit|can.?t|cannot|couldn.?t|could not|unable|not able|try again|something went wrong|upgrade|reached your|daily limit|policy)\b/i;
-const REFUSAL_MAX_CHARS = 600;
-const REFUSAL_STABLE_POLLS = 3;
-const RETRY_SETTLE_MS = 60_000;
-const IMAGE_TOOL_CHIP = /^Deselect (Images?|Create image|Imagen)/i;
 const MIN_GENERATED_IMAGE_EDGE = 256;
 
 
@@ -44,8 +42,8 @@ export async function checkPortosBrowserReady({
   }
 }
 
-async function enableImageTool(page) {
-  const chip = page.getByRole('button', { name: IMAGE_TOOL_CHIP });
+async function enableImageTool(page, tool) {
+  const chip = page.getByRole('button', { name: tool.chip });
   if (await chip.count()) return;
   await page.getByRole('button', { name: 'Upload & tools' }).click({ timeout: STEP_TIMEOUT_MS });
   const item = page.getByRole('menuitemcheckbox', { name: /^Create image/i })
@@ -98,55 +96,11 @@ const readLatestResponse = (page) => page.evaluate(({ mark, minEdge }) => {
   return {
     responded: true,
     retried: latest.hasAttribute(mark),
-    imageUrl: bestImg,
+    mediaUrl: bestImg,
     text: (content.innerText || '').trim(),
     finished: Boolean(latest.querySelector('message-actions button')),
   };
 }, { mark: RETRIED_MARK, minEdge: MIN_GENERATED_IMAGE_EDGE });
-
-async function waitForImage(page, { deadline, signal, onWait, retriedText = null }) {
-  let refusal = null;
-  let refusalPolls = 0;
-  const settleAt = Date.now() + RETRY_SETTLE_MS;
-  let replaced = retriedText === null;
-  for (;;) {
-    if (signal?.aborted) throw fail('GEMINI_WEB_CANCELED', 'Canceled', 499);
-    const state = await readLatestResponse(page);
-    // Until Gemini replaces a retried turn, ignore the previous turn's state.
-    replaced ||= !state.retried || state.text !== retriedText || !state.finished || Date.now() > settleAt;
-    if (!replaced) {
-      if (Date.now() > deadline) {
-        throw fail('GEMINI_WEB_TIMEOUT', 'Gemini did not deliver an image in time. The chat is still open in the PortOS Browser, so it may yet finish there.', 504);
-      }
-      onWait?.();
-      await sleep(RENDER_POLL_MS);
-      continue;
-    }
-    if (state.imageUrl && state.finished) return state.imageUrl;
-    if (state.imageUrl && !state.finished) {
-      // Let Gemini finish streaming full-res image swaps when the turn is still finalizing.
-      onWait?.();
-      await sleep(RENDER_POLL_MS);
-      const settled = await readLatestResponse(page);
-      if (settled.imageUrl) return settled.imageUrl;
-    }
-    const refused = state.responded && state.text.length <= REFUSAL_MAX_CHARS && REFUSAL.test(state.text) ? state.text : null;
-    refusalPolls = refused && refused === refusal ? refusalPolls + 1 : 1;
-    refusal = refused;
-    if (refused && (state.finished || refusalPolls >= REFUSAL_STABLE_POLLS)) {
-      throw fail('GEMINI_WEB_REFUSED', `Gemini did not render this image: ${refused.replace(/^Gemini said\s*/i, '')}`, 502);
-    }
-    if (state.finished && state.responded && !state.imageUrl) {
-      const snippet = state.text.replace(/\s+/g, ' ').slice(0, 200);
-      throw fail('GEMINI_WEB_NO_IMAGE', `Gemini finished without returning an image${snippet ? `: "${snippet}"` : ''}.`, 502);
-    }
-    if (Date.now() > deadline) {
-      throw fail('GEMINI_WEB_TIMEOUT', 'Gemini did not deliver an image in time. The chat is still open in the PortOS Browser, so it may yet finish there.', 504);
-    }
-    onWait?.();
-    await sleep(RENDER_POLL_MS);
-  }
-}
 
 /**
  * Click Gemini's "Download full size image" button while routing Chrome's CDP
@@ -286,13 +240,12 @@ async function downloadImageBytes(page, context, url) {
 }
 
 export async function renderOnGeminiWebImage({ aspectChoice = null, ...request }) {
-  const { result: bytes, chatUrl } = await runGeminiWebChat({
+  const { result: bytes, chatUrl } = await renderOnGeminiWeb({
     ...request,
-    tool: { menuItem: 'Create image', chip: IMAGE_TOOL_CHIP, status: 'Starting a Gemini image' },
+    tool: GEMINI_WEB_TOOLS.image,
     enableTool: enableImageTool,
     chooseOptions: (page) => step(LABEL, 'choose aspect ratio if offered', () => chooseAspectIfOffered(page, aspectChoice)),
     readLatestResponse,
-    waitForResult: waitForImage,
     download: downloadImageBytes,
   });
   return { bytes, chatUrl };

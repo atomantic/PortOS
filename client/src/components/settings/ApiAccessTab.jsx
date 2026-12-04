@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Bot, Globe, Lock, Unlock, Copy, RefreshCw, ExternalLink } from '../icons';
-import toast from '../ui/Toast';
 import BrailleSpinner from '../BrailleSpinner';
-import Banner from '../ui/Banner';
-import { getApiCatalog, getSettings, patchSettingsSlice, getOpenApiSpec } from '../../services/apiSystem';
+import ListLoadError from '../ui/ListLoadError';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import useSettingsSlice from '../../hooks/useSettingsSlice';
+import { getApiCatalog, getOpenApiSpec } from '../../services/apiSystem';
 import { copyToClipboard } from '../../lib/clipboard';
 import { pluralize } from '../../lib/textUtils';
 
@@ -51,13 +52,28 @@ const Toggle = ({ id, checked, onChange, label, hint, disabled }) => (
   </div>
 );
 
+const INITIAL_FORM = { access: {}, agentContext: DEFAULT_AGENT_CONTEXT };
+const readForm = (settings) => ({
+  access: settings?.apiAccess || {},
+  agentContext: {
+    ...DEFAULT_AGENT_CONTEXT,
+    ...(settings?.agentContext || {}),
+    scopes: settings?.agentContext?.scopes?.length ? settings.agentContext.scopes : DEFAULT_AGENT_CONTEXT.scopes,
+    actions: { ...DEFAULT_AGENT_CONTEXT.actions, ...(settings?.agentContext?.actions || {}) },
+  },
+});
+
 export function ApiAccessTab() {
-  const [loading, setLoading] = useState(true);
-  const [settingsError, setSettingsError] = useState(false);
-  const [settingsAttempt, setSettingsAttempt] = useState(0);
-  const [savingId, setSavingId] = useState(null);
-  const [access, setAccess] = useState({});
-  const [agentContext, setAgentContext] = useState(DEFAULT_AGENT_CONTEXT);
+  // Every control saves as it flips: it applies locally, saves its field, and reverts if the save fails.
+  // `saving` (any scope in flight) disables every control, so saves are serialized.
+  const { values, set, state, loadError, retry, save, saving, isSaving, discard, guard } = useSettingsSlice({
+    read: readForm,
+    initial: INITIAL_FORM,
+    successMessage: null,
+    failureLabel: 'Failed to save',
+    guardUnsaved: true,
+  });
+  const { access, agentContext } = values;
   const [spec, setSpec] = useState(null);
   const [apiCards, setApiCards] = useState(null);
   const [apiCatalogError, setApiCatalogError] = useState('');
@@ -80,63 +96,32 @@ export function ApiAccessTab() {
   }, []);
 
   useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setSettingsError(false);
-    getSettings({ silent: true })
-      .then((s) => {
-        if (!active) return;
-        setAccess(s?.apiAccess || {});
-        setAgentContext({
-          ...DEFAULT_AGENT_CONTEXT,
-          ...(s?.agentContext || {}),
-          scopes: s?.agentContext?.scopes?.length ? s.agentContext.scopes : DEFAULT_AGENT_CONTEXT.scopes,
-          actions: { ...DEFAULT_AGENT_CONTEXT.actions, ...(s?.agentContext?.actions || {}) },
-        });
-      })
-      .catch(() => { if (active) setSettingsError(true); })
-      .finally(() => { if (active) setLoading(false); });
     loadApiCards();
     loadSpec();
-    return () => { active = false; };
-  }, [loadApiCards, loadSpec, settingsAttempt]);
+  }, [loadApiCards, loadSpec]);
 
   const entryFor = (id) => ({ ...DEFAULT_ACCESS, ...(access[id] || {}) });
 
-  // Persist a single API's flags. Optimistic local update; revert on failure.
-  const patchAccess = async (id, partial) => {
-    const prev = entryFor(id);
-    const next = { ...prev, ...partial };
-    setAccess((a) => ({ ...a, [id]: next }));
-    setSavingId(id);
-    try {
-      // The server merges this entry into the stored apiAccess slice, so the
-      // other API's persisted flags are untouched.
-      await patchSettingsSlice('apiAccess', { [id]: next }, { silent: true });
-      loadSpec(); // exposed-set changed → refresh the documented paths
-    } catch (err) {
-      setAccess((a) => ({ ...a, [id]: prev })); // revert
-      toast.error(`Failed to save: ${err.message}`);
-    } finally {
-      setSavingId(null);
-    }
+  // Applies `next` to one field, saves `patch` for it, and puts the field back to the saved value if the
+  // save fails.
+  const commit = async (scope, field, next, patch, slicePath) => {
+    set(field, next);
+    const ok = await save({ scope, slicePath, fields: [field], patch, normalize: (submitted) => ({ ...submitted, [field]: next }) });
+    if (!ok) discard([field]);
+    return ok;
   };
 
-  const patchAgentContext = async (partial) => {
-    const prev = agentContext;
-    const next = { ...prev, ...partial };
-    setAgentContext(next);
-    setSavingId('agent-context');
-    try {
-      // Only the changed setting is sent; the server fills absent fields with its
-      // defaults when it resolves the config (resolveAgentContextConfig).
-      await patchSettingsSlice('agentContext', partial, { silent: true });
-    } catch (err) {
-      setAgentContext(prev);
-      toast.error(`Failed to save: ${err.message}`);
-    } finally {
-      setSavingId(null);
-    }
+  const patchAccess = async (id, partial) => {
+    const entry = { ...entryFor(id), ...partial };
+    // The slice PATCH merges this entry into the stored apiAccess map, so the other APIs' flags are
+    // untouched; the entry itself is replaced as a value, so both of its flags ride.
+    if (await commit(id, 'access', { ...access, [id]: entry }, { [id]: entry }, 'apiAccess')) loadSpec(); // exposed-set changed → refresh the documented paths
+  };
+
+  const patchAgentContext = (partial) => {
+    const next = { ...agentContext, ...partial };
+    // Only the changed setting is sent; the server resolves defaults when it reads the config.
+    return commit('agent-context', 'agentContext', next, partial, 'agentContext');
   };
 
   const patchAgentContextScope = (scope, checked) => {
@@ -150,25 +135,20 @@ export function ApiAccessTab() {
     actions: { ...agentContext.actions, [action]: checked },
   });
 
-  if (loading) return <BrailleSpinner text="Loading API access settings" />;
+  if (state === 'loading') return <BrailleSpinner text="Loading API access settings" />;
   // Both editors save complete settings slices. Defaults are safe only after
   // a successful read confirms the slices are absent, never after a failed read.
-  if (settingsError) return (
-    <Banner tone="error" size="md" actions={
-      <button
-        type="button"
-        onClick={() => setSettingsAttempt((attempt) => attempt + 1)}
-        className="rounded border border-port-error/40 px-3 py-1.5 text-xs hover:bg-port-error/10"
-      >
-        Retry
-      </button>
-    }>
-      Failed to load API access settings
-    </Banner>
-  );
+  if (state === 'load-failed') return <ListLoadError what="API access settings" error={loadError} onRetry={retry} />;
 
   return (
     <div className="space-y-6">
+      <UnsavedChangesConfirm
+        guard={guard}
+        when={!saving}
+        question="Discard your unsaved API access changes?"
+        label="Discard unsaved API access changes"
+        onDiscard={() => { discard(); guard.proceed(); }}
+      />
       <div className="bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-2">
         <div className="flex items-center gap-2 text-white">
           <Globe size={18} />
@@ -203,8 +183,8 @@ export function ApiAccessTab() {
         // replaces the whole key, so two overlapping saves could let the older
         // one land last and clobber the newer toggle. Serializing to one save
         // at a time removes the race. `cardBusy` still drives this card's spinner.
-        const cardBusy = savingId === settingsKey;
-        const busy = savingId !== null;
+        const cardBusy = isSaving(settingsKey);
+        const busy = saving;
         return (
           <div key={card.id} className="bg-port-card border border-port-border rounded-xl p-4 sm:p-6 space-y-4">
             <div className="flex items-start justify-between gap-3">
@@ -287,19 +267,19 @@ export function ApiAccessTab() {
               calls by itself. Context and action grants are independently opt-in.
             </p>
           </div>
-          {savingId === 'agent-context' && <BrailleSpinner />}
+          {isSaving('agent-context') && <BrailleSpinner />}
         </div>
 
         <Toggle
           id="agent-context-enabled"
           checked={agentContext.enabled}
-          disabled={savingId !== null}
+          disabled={saving}
           onChange={(enabled) => patchAgentContext({ enabled })}
           label="Enable local MCP context"
           hint="Off by default. Enabling does not expose the endpoint beyond this machine."
         />
 
-        <fieldset className="space-y-2" disabled={savingId !== null}>
+        <fieldset className="space-y-2" disabled={saving}>
           <legend className="text-xs font-medium text-gray-300 mb-2">Allowed context scopes</legend>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {AGENT_CONTEXT_SCOPES.map((scope) => {
@@ -309,7 +289,7 @@ export function ApiAccessTab() {
                   key={scope.id}
                   id={`agent-context-scope-${scope.id}`}
                   checked={checked}
-                  disabled={savingId !== null || (checked && agentContext.scopes.length === 1)}
+                  disabled={saving || (checked && agentContext.scopes.length === 1)}
                   onChange={(value) => patchAgentContextScope(scope.id, value)}
                   label={scope.label}
                   hint={scope.hint}
@@ -319,13 +299,13 @@ export function ApiAccessTab() {
           </div>
         </fieldset>
 
-        <fieldset className="space-y-2" disabled={savingId !== null}>
+        <fieldset className="space-y-2" disabled={saving}>
           <legend className="text-xs font-medium text-gray-300 mb-2">Semantic action grants</legend>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Toggle
               id="agent-context-action-read"
               checked={agentContext.actions.readPortos}
-              disabled={savingId !== null}
+              disabled={saving}
               onChange={(value) => patchAgentContextAction('readPortos', value)}
               label="Allow semantic PortOS reads"
               hint="Brain, goals, journal, calendar, health, feed, catalog, and runtime adapters."
@@ -333,7 +313,7 @@ export function ApiAccessTab() {
             <Toggle
               id="agent-context-action-write"
               checked={agentContext.actions.writePortos}
-              disabled={savingId !== null}
+              disabled={saving}
               onChange={(value) => patchAgentContextAction('writePortos', value)}
               label="Allow semantic PortOS updates"
               hint="Typed Brain, journal, goals, health-log, and feed-state actions; no raw routes or shell."
@@ -341,7 +321,7 @@ export function ApiAccessTab() {
             <Toggle
               id="agent-context-action-recipes"
               checked={agentContext.actions.callToolRecipes}
-              disabled={savingId !== null}
+              disabled={saving}
               onChange={(value) => patchAgentContextAction('callToolRecipes', value)}
               label="Allow saved read recipes"
               hint="Invoke eligible Persistent Mind recipes with these Agent Tools grants. Recipe authoring stays Mind-only."
@@ -349,7 +329,7 @@ export function ApiAccessTab() {
             <Toggle
               id="agent-context-action-eidoverse-travel"
               checked={agentContext.actions.visitEidoversePeers}
-              disabled={savingId !== null}
+              disabled={saving}
               onChange={(value) => patchAgentContextAction('visitEidoversePeers', value)}
               label="Allow federated Eidoverse guest travel and chat"
               hint="Visit registered peers as a guest and exchange live chat. This explicitly allows cross-instance messaging."
@@ -357,7 +337,7 @@ export function ApiAccessTab() {
             <Toggle
               id="agent-context-action-eidoverse"
               checked={agentContext.actions.manageEidoverse}
-              disabled={savingId !== null}
+              disabled={saving}
               onChange={(value) => patchAgentContextAction('manageEidoverse', value)}
               label="Allow private Eidoverse world management"
               hint="Project resources, build bounded content, manage world roles, and speak as the persistent CoS identity."
@@ -365,7 +345,7 @@ export function ApiAccessTab() {
             <Toggle
               id="agent-context-action-browser-vault-fill"
               checked={agentContext.actions.browserVaultFill}
-              disabled={savingId !== null}
+              disabled={saving}
               onChange={(value) => patchAgentContextAction('browserVaultFill', value)}
               label="Allow website login fill"
               hint="List saved Privacy Center website logins and have PortOS type one into a managed-browser tab whose origin matches exactly. Agents never see the password, 2FA key or code."
@@ -381,7 +361,7 @@ export function ApiAccessTab() {
           <select
             id="agent-context-profile"
             value={agentContext.profile}
-            disabled={savingId !== null}
+            disabled={saving}
             onChange={(event) => patchAgentContext({ profile: event.target.value })}
             className="block w-full sm:max-w-md bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white disabled:opacity-50"
           >

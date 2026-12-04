@@ -466,8 +466,54 @@ describe('Voice Routes', () => {
       expect(res.status).toBe(200);
       expect(res.body.config.enabled).toBe(true);
       expect(res.body.reconciliation).toEqual({ skipped: 'web-speech', piperProvisioned: false });
-      expect(config.updateVoiceConfig).toHaveBeenCalledWith({ enabled: true });
+      expect(config.updateVoiceConfig).toHaveBeenCalledWith({ enabled: true }, expect.anything());
       expect(health.invalidateHealthCache).toHaveBeenCalled();
+    });
+
+    it('does not reconcile when only the speech rate or model changed', async () => {
+      const saved = { ...DEFAULT_CFG, tts: { ...DEFAULT_CFG.tts, rate: 1.2 }, llm: { model: 'm' } };
+      config.updateVoiceConfig.mockImplementation(async (_p, { onPrevious }) => { onPrevious(DEFAULT_CFG); return saved; });
+      bootstrap.reconcile.mockClear();
+      const emit = vi.fn();
+      const res = await request(buildApp({ io: recordingOperatorIo(emit) })).put('/api/voice/config').send({ tts: { rate: 1.2 } });
+      expect(res.status).toBe(200);
+      expect(res.body.reconciliation).toEqual({ skipped: 'unchanged' });
+      expect(bootstrap.reconcile).not.toHaveBeenCalled();
+      expect(emit).toHaveBeenLastCalledWith('voice:config:changed', expect.objectContaining({ ttsRate: 1.2 }));
+    });
+
+    it('reconciles an stt change without setup', async () => {
+      const next = { ...DEFAULT_CFG, stt: { ...DEFAULT_CFG.stt, engine: 'whisper' } };
+      config.updateVoiceConfig.mockImplementation(async (_p, { onPrevious }) => { onPrevious(DEFAULT_CFG); return next; });
+      bootstrap.reconcile.mockResolvedValue({ setupRequired: 'whisper' });
+      const res = await request(buildApp()).put('/api/voice/config').send({ stt: { engine: 'whisper' } });
+      expect(bootstrap.reconcile).toHaveBeenCalledWith(next, { allowSetup: false, provisionMissing: false });
+      expect(res.body.reconciliation).toEqual({ setupRequired: 'whisper' });
+    });
+
+    it('reconciles with setup allowed on ?reconcile=setup even when nothing changed', async () => {
+      config.updateVoiceConfig.mockImplementation(async (_p, { onPrevious }) => { onPrevious(DEFAULT_CFG); return DEFAULT_CFG; });
+      bootstrap.reconcile.mockResolvedValue({ skipped: 'web-speech' });
+      const res = await request(buildApp()).put('/api/voice/config?reconcile=setup').send({});
+      expect(res.status).toBe(200);
+      expect(bootstrap.reconcile).toHaveBeenCalledWith(DEFAULT_CFG, undefined);
+    });
+
+    it('retries a failed reconcile on the next identical save', async () => {
+      const same = (async (_p, { onPrevious }) => { onPrevious(DEFAULT_CFG); return DEFAULT_CFG; });
+      config.updateVoiceConfig.mockReset().mockImplementation(same);
+      bootstrap.reconcile.mockReset().mockRejectedValueOnce(new Error('pm2 down')).mockResolvedValue({ stopped: true });
+      await request(buildApp()).put('/api/voice/config?reconcile=setup').send({});
+      const res = await request(buildApp()).put('/api/voice/config').send({ tts: { rate: 1 } });
+      expect(bootstrap.reconcile).toHaveBeenCalledTimes(2);
+      expect(res.body.reconciliation).toEqual({ stopped: true });
+      const third = await request(buildApp()).put('/api/voice/config').send({ tts: { rate: 1 } });
+      expect(third.body.reconciliation).toEqual({ skipped: 'unchanged' });
+    });
+
+    it('rejects an unknown reconcile mode', async () => {
+      const res = await request(buildApp()).put('/api/voice/config?reconcile=yes').send({});
+      expect(res.status).toBe(400);
     });
 
     it('accepts a valid llm.fastPath patch (fast-resolution cascade)', async () => {
@@ -476,7 +522,7 @@ describe('Voice Routes', () => {
       const patch = { llm: { fastPath: { enabled: true, triggers: true, browserLlm: true, browser: { temperature: 0.5, topK: 4 } } } };
       const res = await request(buildApp()).put('/api/voice/config').send(patch);
       expect(res.status).toBe(200);
-      expect(config.updateVoiceConfig).toHaveBeenCalledWith(patch);
+      expect(config.updateVoiceConfig).toHaveBeenCalledWith(patch, expect.anything());
     });
 
     it('accepts a legacy trigger key by stripping it instead of returning 400', async () => {
@@ -484,7 +530,7 @@ describe('Voice Routes', () => {
       bootstrap.reconcile.mockResolvedValue({ skipped: true });
       const res = await request(buildApp()).put('/api/voice/config').send({ trigger: 'hotword', enabled: true });
       expect(res.status).toBe(200);
-      expect(config.updateVoiceConfig).toHaveBeenCalledWith({ enabled: true });
+      expect(config.updateVoiceConfig).toHaveBeenCalledWith({ enabled: true }, expect.anything());
     });
 
     it('broadcasts personality on voice:config:changed, null when disabled', async () => {
@@ -520,7 +566,7 @@ describe('Voice Routes', () => {
       const res = await request(buildApp({ io: recordingOperatorIo(emit) })).put('/api/voice/config').send(patch);
 
       expect(res.status).toBe(200);
-      expect(config.updateVoiceConfig).toHaveBeenCalledWith(patch);
+      expect(config.updateVoiceConfig).toHaveBeenCalledWith(patch, expect.anything());
       expect(emit).toHaveBeenLastCalledWith('voice:config:changed', expect.objectContaining({
         ttsEngine: 'qwen3-tts',
         ttsVoice: 'warm-narrator',
@@ -533,7 +579,7 @@ describe('Voice Routes', () => {
       const patch = { facetime: { autoAnswer: true } };
       const res = await request(buildApp()).put('/api/voice/config').send(patch);
       expect(res.status).toBe(200);
-      expect(config.updateVoiceConfig).toHaveBeenCalledWith(patch);
+      expect(config.updateVoiceConfig).toHaveBeenCalledWith(patch, expect.anything());
     });
 
     it('rejects a non-boolean facetime.autoAnswer', async () => {
@@ -575,7 +621,7 @@ describe('Voice Routes', () => {
       [true, 'whisper-server not on PATH'],
       [false, 'PM2 could not confirm that portos-whisper stopped. Check PM2 logs for portos-whisper and retry.'],
     ])('reports reconciliation failure after saving enabled=%s', async (enabled, error) => {
-      config.updateVoiceConfig.mockReset().mockResolvedValue({ ...DEFAULT_CFG, enabled });
+      config.updateVoiceConfig.mockReset().mockImplementation(async (_p, { onPrevious }) => { onPrevious({ ...DEFAULT_CFG, enabled: !enabled }); return { ...DEFAULT_CFG, enabled }; });
       bootstrap.reconcile.mockRejectedValue(new Error(error));
 
       const res = await request(buildApp())

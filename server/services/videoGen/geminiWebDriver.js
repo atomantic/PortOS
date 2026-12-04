@@ -1,5 +1,5 @@
 /**
- * Drives one of Gemini's create tools ("Create video", "Create music") at
+ * Drives one of Gemini's create tools ("Create video", "Create music", "Create image") at
  * gemini.google.com in the signed-in PortOS Browser: open a new chat in its own
  * tab, turn on the tool, set the composer's choices (aspect, length, vocals),
  * attach the source clip or start frame then the references, paste the prompt,
@@ -13,6 +13,10 @@
  *
  * The composer's upload rights dialog is the user's to accept: a render stops
  * and leaves the tab open on it rather than clicking Agree.
+ *
+ * The image lane (imageGen/geminiWebDriver.js) shares the wait for the answer and
+ * supplies what differs: how it turns the tool on, which element it reads and how
+ * it downloads the result.
  */
 import { writeFile } from 'fs/promises';
 import { sleep } from '../../lib/fileCore.js';
@@ -26,6 +30,7 @@ const RENDER_POLL_MS = 5000;
 const DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1000;
 // Gemini answers in the chat when it will not render. Only short answers count, so a longer reply quoting these words does not.
 const REFUSAL = /\b(limit|can.?t|cannot|couldn.?t|could not|unable|not able|try again|something went wrong|upgrade)\b/i;
+const IMAGE_REFUSAL = /\b(limit|can.?t|cannot|couldn.?t|could not|unable|not able|try again|something went wrong|upgrade|reached your|daily limit|policy)\b/i;
 const REFUSAL_MAX_CHARS = 600;
 // "Something went wrong" can sit there with Stop response still showing and no feedback row
 // (seen 2026-11-05), so a refusal is whatever stays put for this many polls, finished or not.
@@ -39,6 +44,10 @@ const RETRY_SETTLE_MS = 60_000;
  * Each create tool as its composer shows it (2026-12-01). `media` is the selector for the
  * answer's player; a music answer's cover art is an image beside it, so only a video answer
  * that comes back as a still is a failure.
+ *
+ * An image answer can swap in its full-size picture while the turn is still finishing, so
+ * `awaitFinished` gives an unfinished one a poll to settle, and a finished answer without a
+ * picture fails with `noResultCode`.
  */
 export const GEMINI_WEB_TOOLS = Object.freeze({
   video: Object.freeze({
@@ -49,7 +58,14 @@ export const GEMINI_WEB_TOOLS = Object.freeze({
     menuItem: 'Create music', chip: 'Deselect Music', status: 'Starting a Gemini track',
     media: 'audio, video', mediaType: /^(audio|video)\//, noun: 'track', item: 'track', stillFails: false,
   }),
+  image: Object.freeze({
+    menuItem: 'Create image', chip: /^Deselect (Images?|Create image|Imagen)/i, status: 'Starting a Gemini image',
+    noun: 'image', item: 'image', stillFails: false,
+    pollMs: 3000, refusal: IMAGE_REFUSAL, awaitFinished: true, noResultCode: 'GEMINI_WEB_NO_IMAGE',
+  }),
 });
+
+const withArticle = (noun) => `${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`;
 
 async function enableTool(page, tool) {
   const chip = page.getByRole('button', { name: tool.chip });
@@ -90,37 +106,49 @@ const readLatestResponse = (page, media = GEMINI_WEB_TOOLS.video.media) => page.
 }, { mark: RETRIED_MARK, selector: media });
 
 /** Wait for the sent prompt's media. A short answer with none that reads as a refusal is reported in Gemini's own words. */
-async function waitForMedia(page, tool, { deadline, signal, onWait, retriedText = null }) {
+async function waitForMedia(page, tool, read, { deadline, signal, onWait, retriedText = null }) {
   let refusal = null;
   let refusalPolls = 0;
   const settleAt = Date.now() + RETRY_SETTLE_MS;
   let replaced = retriedText === null;
-  const timedOut = () => fail('GEMINI_WEB_TIMEOUT', `Gemini did not deliver a ${tool.noun} in time. The chat is still open in the PortOS Browser, so it may yet finish there.`, 504);
+  const pollMs = tool.pollMs ?? RENDER_POLL_MS;
+  const timedOut = () => fail('GEMINI_WEB_TIMEOUT', `Gemini did not deliver ${withArticle(tool.noun)} in time. The chat is still open in the PortOS Browser, so it may yet finish there.`, 504);
   for (;;) {
     if (signal?.aborted) throw fail('GEMINI_WEB_CANCELED', 'Canceled', 499);
-    const state = await readLatestResponse(page, tool.media);
-    if (state.mediaUrl) return state.mediaUrl;
+    const state = await read(page);
+    if (state.mediaUrl && !tool.awaitFinished) return state.mediaUrl;
     // Until Gemini starts over (a new answer, new words, or the answer busy again), the
     // retried answer on screen is the old one and says nothing about the retry.
     replaced ||= !state.retried || state.text !== retriedText || !state.finished || Date.now() > settleAt;
     if (!replaced) {
       if (Date.now() > deadline) throw timedOut();
       onWait?.();
-      await sleep(RENDER_POLL_MS);
+      await sleep(pollMs);
       continue;
+    }
+    if (state.mediaUrl && state.finished) return state.mediaUrl;
+    if (state.mediaUrl) {
+      onWait?.();
+      await sleep(pollMs);
+      const settled = await read(page);
+      if (settled.mediaUrl) return settled.mediaUrl;
     }
     if (tool.stillFails && state.finished && state.image) {
       throw fail('GEMINI_WEB_NO_VIDEO', 'Gemini answered with a still image instead of a video. Render again to try once more.', 502);
     }
-    const refused = state.responded && state.text.length <= REFUSAL_MAX_CHARS && REFUSAL.test(state.text) ? state.text : null;
+    const refused = state.responded && state.text.length <= REFUSAL_MAX_CHARS && (tool.refusal ?? REFUSAL).test(state.text) ? state.text : null;
     refusalPolls = refused && refused === refusal ? refusalPolls + 1 : 1;
     refusal = refused;
     if (refused && (state.finished || refusalPolls >= REFUSAL_STABLE_POLLS)) {
       throw fail('GEMINI_WEB_REFUSED', `Gemini did not render this ${tool.item}: ${refused.replace(/^Gemini said\s*/i, '')}`, 502);
     }
+    if (tool.noResultCode && state.finished && state.responded && !state.mediaUrl) {
+      const snippet = state.text.replace(/\s+/g, ' ').slice(0, 200);
+      throw fail(tool.noResultCode, `Gemini finished without returning ${withArticle(tool.noun)}${snippet ? `: "${snippet}"` : ''}.`, 502);
+    }
     if (Date.now() > deadline) throw timedOut();
     onWait?.();
-    await sleep(RENDER_POLL_MS);
+    await sleep(pollMs);
   }
 }
 
@@ -142,7 +170,7 @@ async function downloadMedia(context, tool, url, outputPath) {
  * @param {boolean} [request.sourceClip] whether the first file is a video
  * @param {string|null} [request.aspectChoice] the composer's menu label; null lets a source clip supply its aspect
  * @param {{ button: string, choice: string }[]} [request.choices] further composer menus to set, e.g. Length
- * @param {string} request.outputPath where the media lands
+ * @param {string} [request.outputPath] where the media lands, for the default download
  * @param {number} request.deadline epoch ms for the whole render
  * @param {AbortSignal} [request.signal]
  * @param {(phase: 'open'|'attach'|'send'|'wait'|'fetch') => void} [request.onPhase]
@@ -150,22 +178,31 @@ async function downloadMedia(context, tool, url, outputPath) {
  *   chat stays open in it so the resend can press Retry there. Close it with closeGeminiWebSession.
  * @param {boolean} [request.keepTabOnSuccess] leave the Gemini conversation tab open after download
  *   so the user can iterate or refine in place in the PortOS Browser.
- * @returns {Promise<{ chatUrl: string }>}
+ * @param {Function} [request.enableTool] `(page, tool)`: turns the tool on, for a tool whose menu differs
+ * @param {Function} [request.chooseOptions] `(page)`: sets the composer's menus, replacing the aspect and `choices` steps
+ * @param {Function} [request.readLatestResponse] `(page)`: the latest answer's state, with `mediaUrl` for its result
+ * @param {Function} [request.download] `(page, context, url)`: fetches the result; its return value is `result`
+ * @returns {Promise<{ chatUrl: string, result: * }>}
  */
-export async function renderOnGeminiWeb({ tool = GEMINI_WEB_TOOLS.video, aspectChoice = null, choices = [], outputPath, ...request }) {
-  const { chatUrl } = await runGeminiWebChat({
+export async function renderOnGeminiWeb({
+  tool = GEMINI_WEB_TOOLS.video, aspectChoice = null, choices = [], outputPath,
+  enableTool: enable = enableTool, chooseOptions, readLatestResponse: read = (page) => readLatestResponse(page, tool.media),
+  download = (_page, context, url) => downloadMedia(context, tool, url, outputPath),
+  ...request
+}) {
+  const { chatUrl, result } = await runGeminiWebChat({
     ...request,
     tool,
-    enableTool,
-    chooseOptions: async (page) => {
+    enableTool: enable,
+    chooseOptions: chooseOptions ?? (async (page) => {
       if (aspectChoice) await step(LABEL, 'choose the aspect ratio', () => chooseOption(page, { button: 'Aspect ratio', choice: aspectChoice }));
       for (const option of choices) {
         await step(LABEL, 'choose ' + option.button + ': ' + option.choice, () => chooseOption(page, option));
       }
-    },
-    readLatestResponse: (page) => readLatestResponse(page, tool.media),
-    waitForResult: (page, options) => waitForMedia(page, tool, options),
-    download: (_page, context, url) => downloadMedia(context, tool, url, outputPath),
+    }),
+    readLatestResponse: read,
+    waitForResult: (page, options) => waitForMedia(page, tool, read, options),
+    download,
   });
-  return { chatUrl };
+  return { chatUrl, result };
 }

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { act, render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
 import CodeReviewersTab from './CodeReviewersTab';
 import { getReviewerIdentities, getCodeReviewDefaults } from '../../services/apiCodeReview.js';
 import { patchSettingsSlice } from '../../services/apiSystem.js';
@@ -164,7 +164,7 @@ describe('CodeReviewersTab', () => {
   it('does not enable save after a malformed defaults response', async () => {
     getCodeReviewDefaults.mockResolvedValue({ reviewers: ['codex'], reviewerFallbackGroups: [['codex'], null] });
     renderTab(<CodeReviewersTab />);
-    expect(await screen.findByText('Failed to load code review defaults.')).toBeInTheDocument();
+    expect(await screen.findByText(/Could not load code review defaults/)).toBeInTheDocument();
     expect(screen.getByText('Save defaults')).toBeDisabled();
     expect(patchSettingsSlice).not.toHaveBeenCalled();
   });
@@ -239,7 +239,7 @@ describe('CodeReviewersTab', () => {
 
     renderTab(<CodeReviewersTab />);
 
-    expect(await screen.findByText('Failed to load code review defaults.')).toBeInTheDocument();
+    expect(await screen.findByText(/Could not load code review defaults/)).toBeInTheDocument();
     const retryBtn = screen.getByRole('button', { name: 'Retry' });
     expect(retryBtn).toBeInTheDocument();
 
@@ -261,7 +261,7 @@ describe('CodeReviewersTab', () => {
 
     renderTab(<CodeReviewersTab />);
 
-    expect(await screen.findByText('Failed to load code review defaults.')).toBeInTheDocument();
+    expect(await screen.findByText(/Could not load code review defaults/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save defaults' })).toBeDisabled();
 
     const retryBtn = screen.getByRole('button', { name: 'Retry' });
@@ -450,5 +450,32 @@ describe('CodeReviewersTab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save defaults' }));
     await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledTimes(1));
     expect(patchSettingsSlice.mock.calls[0][1].usernames).toEqual(['ghost-user', 'flaky-user']);
+  });
+
+  describe('unsaved changes', () => {
+    const renderRouted = () => {
+      const router = createMemoryRouter([
+        { path: '/models/code-reviewers', element: <CodeReviewersTab /> },
+        { path: '/models/code-reviewers/follow-up', element: <CodeReviewersTab /> },
+        { path: '/elsewhere', element: <div>Elsewhere</div> },
+      ], { initialEntries: ['/models/code-reviewers'] });
+      render(<RouterProvider router={router} />);
+      return router;
+    };
+
+    it('asks before leaving with an unsaved edit, but not when switching between its own views', async () => {
+      getCodeReviewDefaults.mockResolvedValue({ reviewers: [], reviewerFallbackGroups: [], usernames: [] });
+      const router = renderRouted();
+      await openFollowUp();
+      // Make an edit through the follow-up controls, then switch views: no prompt.
+      fireEvent.click(screen.getAllByRole('checkbox')[0]);
+      fireEvent.click(await screen.findByRole('tab', { name: 'Review chain' }));
+      expect(screen.queryByText('Discard your unsaved Code Review Defaults?')).not.toBeInTheDocument();
+      // Leaving the page parks behind the confirm.
+      await act(async () => { await router.navigate('/elsewhere'); });
+      expect(screen.getByText('Discard your unsaved Code Review Defaults?')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      await screen.findByText('Elsewhere');
+    });
   });
 });

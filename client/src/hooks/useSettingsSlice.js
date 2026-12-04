@@ -36,10 +36,11 @@ const fetchSettings = () => getSettings({ silent: true });
  *   adopts them into fields the user has not edited since submitting.
  * - `initial`: values to render before the first load lands (default `{}`); gate controls on `state`.
  * - `comparators`: forwarded to `useSettingsForm`. Pass a stable object.
- * - `successMessage`: toast text for a save, a string or `(patch, values) => string`; `failureLabel`
- *   is the action phrase in the failure toast ("Could not save …").
+ * - `successMessage`: toast text for a save, a string or `(patch, values) => string` (`null` for no toast,
+ *   e.g. a toggle that saves as it flips); `failureLabel` is the action phrase in the failure toast ("Could not save …").
  * - `guardUnsaved`: park router navigation and tab close behind a confirm while dirty. `guard` is
- *   what `<UnsavedChangesConfirm guard={guard} />` renders from.
+ *   what `<UnsavedChangesConfirm guard={guard} />` renders from. `guardScopePath` is the path prefix the tab
+ *   owns, for one whose in-page views change the pathname (see `useUnsavedChangesGuard`).
  *
  * `save({ patch, fields, scope, successMessage, failureLabel, normalize })` resolves `true` on success
  * and `false` when refused or failed. It is refused until a load has succeeded, so defaults shown after
@@ -58,7 +59,7 @@ const fetchSettings = () => getSettings({ silent: true });
  */
 export default function useSettingsSlice({
   read, write, slicePath, load = fetchSettings, normalize, initial = {}, comparators,
-  successMessage = 'Settings saved', failureLabel = 'Could not save settings', guardUnsaved = false,
+  successMessage = 'Settings saved', failureLabel = 'Could not save settings', guardUnsaved = false, guardScopePath,
 }) {
   const form = useSettingsForm(initial, { comparators });
   const { values, saved, isDirty, set, markSaved, markFieldsSaved } = form;
@@ -139,8 +140,9 @@ export default function useSettingsSlice({
       else await updateSettings(body, { silent: true });
       if (fields) markFieldsSaved(pick(normalized, fields), pick(submitted, fields));
       else markSaved(normalized, submitted);
-      const message = successOverride ?? current.successMessage;
-      toast.success(typeof message === 'function' ? message(body, submitted) : message);
+      const message = successOverride === undefined ? current.successMessage : successOverride;
+      const text = typeof message === 'function' ? message(body, submitted) : message;
+      if (text) toast.success(text);
       return true;
     } catch (err) {
       return fail(err, failureMessage(failureLabel ?? current.failureLabel, err));
@@ -156,7 +158,7 @@ export default function useSettingsSlice({
     else fields.forEach((key) => set(key, snapshot[key]));
   }, [loadForm, set]);
 
-  const guard = useUnsavedChangesGuard(guardUnsaved && isDirty);
+  const guard = useUnsavedChangesGuard(guardUnsaved && isDirty, { scopePath: guardScopePath });
 
   const saving = savingScopes.length > 0;
   const isSaving = useCallback((scope = '') => savingScopes.includes(scope), [savingScopes]);

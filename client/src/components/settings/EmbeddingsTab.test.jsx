@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from '../../lib/router/index.js';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from '../../lib/router/index.js';
 
 vi.mock('../../services/apiSystem', () => ({
   getSettings: vi.fn().mockResolvedValue({ embeddings: { provider: 'ollama', model: '' } }),
-  updateSettings: vi.fn(),
+  patchSettingsSlice: vi.fn(),
 }));
 vi.mock('../../services/apiLocalLlm', () => ({
   getLocalLlmStatus: vi.fn()
@@ -19,8 +19,9 @@ vi.mock('../../services/apiCatalog', () => ({
 vi.mock('../ui/Toast');
 
 import EmbeddingsTab from './EmbeddingsTab.jsx';
-import { getSettings, updateSettings } from '../../services/apiSystem';
+import { getSettings, patchSettingsSlice } from '../../services/apiSystem';
 import { getLocalLlmStatus } from '../../services/apiLocalLlm';
+import toast from '../ui/Toast';
 import { backfillCatalogEmbeddings } from '../../services/apiCatalog';
 
 describe('EmbeddingsTab', () => {
@@ -49,7 +50,7 @@ describe('EmbeddingsTab', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load embeddings settings');
     expect(screen.queryByText(/Saved: Disabled/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
-    expect(updateSettings).not.toHaveBeenCalled();
+    expect(patchSettingsSlice).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByLabelText('Provider')).toHaveValue('ollama');
@@ -124,6 +125,38 @@ describe('EmbeddingsTab', () => {
       expect(button).toBeEnabled();
       fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'other-model' } });
       expect(button).toBeDisabled();
+    });
+  });
+
+  describe('saving', () => {
+    it('keeps the form dirty with the error when a save fails, and clears dirty on success', async () => {
+      getLocalLlmStatus.mockResolvedValue({ ollama: { models: [] }, lmstudio: { models: [] } });
+      patchSettingsSlice.mockRejectedValueOnce(new Error('disk full')).mockResolvedValueOnce({});
+      render(<MemoryRouter><EmbeddingsTab /></MemoryRouter>);
+      fireEvent.change(await screen.findByLabelText('Model'), { target: { value: ' nomic-embed-text ' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('embeddings', { provider: 'ollama', model: 'nomic-embed-text' }, { silent: true }));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('disk full')));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+      expect(screen.queryByText(/^Saved:/)).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText('Saved: ollama · nomic-embed-text')).toBeInTheDocument();
+      expect(screen.getByLabelText('Model')).toHaveValue('nomic-embed-text');
+    });
+
+    it('asks before navigating away with unsaved edits', async () => {
+      getLocalLlmStatus.mockResolvedValue({ ollama: { models: [] }, lmstudio: { models: [] } });
+      const router = createMemoryRouter([
+        { path: '/settings/embeddings', element: <EmbeddingsTab /> },
+        { path: '/elsewhere', element: <div>Elsewhere</div> },
+      ], { initialEntries: ['/settings/embeddings'] });
+      render(<RouterProvider router={router} />);
+      fireEvent.change(await screen.findByLabelText('Model'), { target: { value: 'other-model' } });
+      await act(async () => { await router.navigate('/elsewhere'); });
+      expect(screen.getByText('Discard your unsaved embeddings settings?')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+      await screen.findByText('Elsewhere');
     });
   });
 });

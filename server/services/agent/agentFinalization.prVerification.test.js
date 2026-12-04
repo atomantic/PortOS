@@ -9,40 +9,28 @@
  * completion path asked the forge whether the PR exists.
  */
 
-// The goal-fidelity gate (#5994) reaches a local model at completion. Pinned OFF
-// here so these tests exercise the path they are about without depending on the
-// developer's own reviewer settings — and so a machine that HAS a local reviewer
-// configured never has its suite dispatch a real review request.
-vi.mock('../codeReview.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getGoalFidelityConfig: vi.fn(async () => null),
-}));
-
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-
-const execGitMock = vi.fn();
-vi.mock('../../lib/execGit.js', () => ({
-  execGit: (...args) => execGitMock(...args),
-}));
-
-const findPullRequestForBranchMock = vi.fn();
-const getPullRequestStateMock = vi.fn();
-vi.mock('../github/github.js', () => ({
-  findPullRequestForBranch: (...args) => findPullRequestForBranchMock(...args),
-  // The landed-elsewhere stand-down verifies a summary-named PR is merged.
-  getPullRequestState: (...args) => getPullRequestStateMock(...args),
-  ensureForgeReachable: vi.fn(async () => ({ ok: true, status: 'ok' })),
-}));
-
-const findMergeRequestForBranchMock = vi.fn();
-const getMergeRequestStateMock = vi.fn();
-vi.mock('../gitlab.js', () => ({
-  findMergeRequestForBranch: (...args) => findMergeRequestForBranchMock(...args),
-  getMergeRequestState: (...args) => getMergeRequestStateMock(...args),
-}));
+// Shared finalize-path mocks; the goal-fidelity gate is pinned OFF there.
+import {
+  appendRunEvent,
+  committedDuringRun,
+  completeAgent as completeAgentMock,
+  completeAgentRun as completeAgentRunMock,
+  execGit as execGitMock,
+  extractFinalSummary,
+  findMergeRequestForBranch as findMergeRequestForBranchMock,
+  findPullRequestForBranch as findPullRequestForBranchMock,
+  getAgentRecord,
+  getMergeRequestState as getMergeRequestStateMock,
+  getPullRequestState as getPullRequestStateMock,
+  resolveFailedTaskUpdate as resolveFailedTaskUpdateMock,
+  resolveForgeForRepo as resolveForgeForRepoMock,
+  resolveTaskHookType,
+  updateTask as updateTaskMock,
+} from './agentFinalization.test.fixture.js';
 
 // Dependency-updates empty-branch check reads the worktree status.
 let worktreeStatus = "";
@@ -51,78 +39,12 @@ vi.mock("../worktreeManager.js", async (importOriginal) => ({
   readWorktreeStatus: vi.fn(async () => worktreeStatus),
 }));
 
-const resolveForgeForRepoMock = vi.fn(async () => ({ cli: 'gh' }));
 const getDefaultBranchMock = vi.fn(async () => 'main');
-vi.mock('../forgeAuth.js', () => ({
-  resolveForgeForRepo: (...args) => resolveForgeForRepoMock(...args),
-}));
 vi.mock('../git/status.js', () => ({
   getDefaultBranch: (...args) => getDefaultBranchMock(...args),
 }));
 
-vi.mock('../cos/cosEvents.js', () => ({ emitLog: vi.fn() }));
-
-const completeAgentMock = vi.fn();
-vi.mock('../cos/cosAgentLifecycle.js', () => ({
-  getAgent: vi.fn(async () => null),
-  getAgentRecord: vi.fn(async () => null),
-  updateAgent: vi.fn(async () => null),
-  completeAgent: (...args) => completeAgentMock(...args),
-}));
-
-const updateTaskMock = vi.fn(async () => ({}));
-vi.mock('../cos/cosTaskStore.js', () => ({ updateTask: (...args) => updateTaskMock(...args) }));
-vi.mock('../provider/providers.js', () => ({ getActiveProvider: vi.fn(async () => null) }));
-vi.mock('../provider/providerStatus.js', () => ({
-  markProviderUsageLimit: vi.fn(async () => null),
-  markProviderUnavailable: vi.fn(async () => null),
-}));
-
-const resolveFailedTaskUpdateMock = vi.fn(async (_task, analysis) => ({
-  status: 'pending',
-  metadata: { lastErrorCategory: analysis?.category || null },
-}));
-vi.mock('./agentErrorAnalysis.js', async importOriginal => ({
-  ...await importOriginal(),
-  resolveFailedTaskUpdate: (...args) => resolveFailedTaskUpdateMock(...args),
-  resolveTypeFailureSignal: vi.fn(() => ({ record: 'skip' })),
-}));
-
-const completeAgentRunMock = vi.fn(async () => null);
-vi.mock('../../lib/gitCommitProbe.js', () => ({
-  committedDuringRun: vi.fn(async () => true),
-}));
-vi.mock('./agentRunTracking.js', () => ({
-  createAgentRun: vi.fn(),
-  completeAgentRun: (...args) => completeAgentRunMock(...args),
-}));
-
-vi.mock('../taskTypeHooks.js', async importOriginal => ({
-  ...await importOriginal(),
-  isProgrammaticIoTaskType: vi.fn(() => false),
-  resolveTaskHookType: vi.fn(() => null),
-  declaresNoCommitCriterion: vi.fn(() => false),
-  getTaskOutputHook: vi.fn(async () => null),
-  getTaskOutputPayloadPredicate: vi.fn(async () => null),
-}));
-
-vi.mock('./agentCompletion.js', () => ({ processAgentCompletion: vi.fn(async () => null) }));
-
-// The lifecycle ledger is a real file writer (data/cos/run-events.jsonl) — mocked
-// so finalization telemetry lands in a spy rather than the developing install's
-// ledger, and so the boundary assertions below can read the envelope (#4540).
-const { appendRunEvent } = vi.hoisted(() => ({ appendRunEvent: vi.fn(async () => ({ appended: true })) }));
-vi.mock('./agentRunEventLog.js', () => ({ appendRunEvent }));
-vi.mock('./agentSummaryExtraction.js', () => ({
-  // The landed-elsewhere check reads the run's own completion summary; the
-  // default mock yields none, so a test opts in by setting `summaryText`.
-  extractFinalSummary: vi.fn(() => summaryText),
-}));
-
-import { getAgentRecord } from '../cos/cosAgentLifecycle.js';
-import { committedDuringRun } from '../../lib/gitCommitProbe.js';
 import { createTuiSessionController } from '../agentTuiSpawning/sessionController.js';
-import { resolveTaskHookType } from "../taskTypeHooks.js";
 import { finalizeAgent } from './agentFinalization.js';
 import {
   verifyPrClaim,
@@ -163,6 +85,14 @@ const prTask = () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   summaryText = null;
+  // The landed-elsewhere check reads the run's own completion summary; the
+  // default yields none, so a test opts in by setting `summaryText`.
+  extractFinalSummary.mockImplementation(() => summaryText);
+  committedDuringRun.mockResolvedValue(true);
+  resolveFailedTaskUpdateMock.mockImplementation(async (_task, analysis) => ({
+    status: 'pending',
+    metadata: { lastErrorCategory: analysis?.category || null },
+  }));
   Object.assign(git, { branch: 'claim/issue-1', ahead: 3, hasOriginRef: true });
   execGitMock.mockImplementation(async (args) => routeGit(args));
   getDefaultBranchMock.mockResolvedValue('main');

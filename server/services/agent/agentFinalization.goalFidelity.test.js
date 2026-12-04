@@ -22,35 +22,9 @@ import { join } from 'node:path';
 const claimVerifier = vi.hoisted(() => ({ verifyClaimDisposition: vi.fn() }));
 vi.mock('../claimDisposition.js', () => claimVerifier);
 
-vi.mock('../../lib/execGit.js', () => ({
-  execGit: vi.fn(async () => ({ stdout: '', stderr: '', exitCode: 0 })),
-}));
-vi.mock('../github/github.js', () => ({
-  execGh: vi.fn(),
-  findPullRequestForBranch: vi.fn(async () => ({ status: 'found', number: 7, url: 'https://example.com/pr/7', body: 'Closes #42' })),
-  ensureForgeReachable: vi.fn(async () => ({ ok: true, status: 'ok' })),
-  getPullRequestState: vi.fn(async () => ({ status: 'known', state: 'MERGED', detail: null })),
-}));
-vi.mock('../gitlab.js', () => ({ findMergeRequestForBranch: vi.fn(), execGlab: vi.fn() }));
-vi.mock('../forgeAuth.js', () => ({ resolveForgeForRepo: vi.fn(async () => ({ cli: 'gh' })) }));
 vi.mock('../../lib/workTracker.js', async (importOriginal) => ({
   ...(await importOriginal()), resolveRepoForgeTarget: vi.fn(async () => null),
 }));
-vi.mock('../cos/cosEvents.js', () => ({ emitLog: vi.fn(), cosEvents: { emit: vi.fn(), on: vi.fn() } }));
-vi.mock('../../lib/primaryCheckoutGuard.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  detectPrimaryCheckoutDrift: vi.fn(async () => ({ drifted: false })),
-}));
-
-const completeAgentMock = vi.fn();
-vi.mock('../cos/cosAgentLifecycle.js', () => ({
-  getAgent: vi.fn(async () => null),
-  getAgentRecord: vi.fn(async () => null),
-  getAgents: vi.fn(async () => []),
-  updateAgent: vi.fn(async () => null),
-  completeAgent: (...args) => completeAgentMock(...args),
-}));
-
 const getAgentsByDateMock = vi.fn(async () => []);
 vi.mock('../cos/cosAgentIndex.js', async () => {
   const { projectArchivedAgent } = await import('../../lib/cos/cosAgentCompletionOrder.js');
@@ -64,38 +38,6 @@ vi.mock('../cos/cosAgentIndex.js', async () => {
   };
 });
 
-const updateTaskMock = vi.fn(async () => ({}));
-vi.mock('../cos/cosTaskStore.js', () => ({ updateTask: (...args) => updateTaskMock(...args) }));
-vi.mock('../provider/providers.js', () => ({ getActiveProvider: vi.fn(async () => null) }));
-vi.mock('../provider/providerStatus.js', () => ({
-  markProviderUsageLimit: vi.fn(async () => null),
-  markProviderUnavailable: vi.fn(async () => null),
-}));
-vi.mock('./agentErrorAnalysis.js', () => ({
-  resolveFailedTaskUpdate: vi.fn(async (_task, analysis) => ({
-    status: 'pending',
-    metadata: { lastErrorCategory: analysis?.category || null },
-  })),
-  resolveTypeFailureSignal: vi.fn(() => ({ record: 'skip' })),
-}));
-
-const runWindowDiffMock = vi.fn(async () => ({ diff: 'diff --git a/a.js b/a.js', base: 'abc', truncated: false, reason: null }));
-vi.mock('../../lib/gitCommitProbe.js', () => ({
-  committedDuringRun: vi.fn(async () => true),
-  runWindowDiff: (...args) => runWindowDiffMock(...args),
-}));
-vi.mock('./agentRunEventLog.js', () => ({ appendRunEvent: vi.fn(async () => null) }));
-vi.mock('./agentRunTracking.js', () => ({ createAgentRun: vi.fn(), completeAgentRun: vi.fn(async () => null) }));
-vi.mock('../taskTypeHooks.js', async (importOriginal) => ({
-  // isClaimFlowDispatch stays REAL: the claim-flow fidelity cases below depend
-  // on it resolving the claim marker/type exactly as production does.
-  ...(await importOriginal()),
-  isProgrammaticIoTaskType: vi.fn(() => false),
-  resolveTaskHookType: vi.fn(() => null),
-  declaresNoCommitCriterion: vi.fn(() => false),
-  getTaskOutputHook: vi.fn(async () => null),
-  getTaskOutputPayloadPredicate: vi.fn(async () => null),
-}));
 // The follow-up (file an issue / queue a fix) is dispatched through a LAZY
 // import, so it is doubled here rather than left to load the real filer's
 // apps + forge + JIRA graph into a suite that only cares about the wiring.
@@ -109,32 +51,35 @@ vi.mock('../goalFidelityPriorDelivery.js', () => ({
   priorTaskDelivery: (...args) => priorTaskDeliveryMock(...args),
 }));
 
-vi.mock('./agentCompletion.js', () => ({ processAgentCompletion: vi.fn(async () => null) }));
-vi.mock('./agentSummaryExtraction.js', () => ({ extractFinalSummary: vi.fn(() => null) }));
 
-const getGoalFidelityConfigMock = vi.fn(async () => ({ enabled: true, backend: 'ollama', model: 'example-model', effort: null }));
-const runLocalGoalFidelityReviewMock = vi.fn();
-const reportReviewerFailure = vi.fn(async () => true);
-const reportReviewerSuccess = vi.fn(async () => true);
-vi.mock('../codeReview.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getGoalFidelityConfig: (...args) => getGoalFidelityConfigMock(...args),
-  runLocalGoalFidelityReview: (...args) => runLocalGoalFidelityReviewMock(...args),
-  reportReviewerFailure: (...args) => reportReviewerFailure(...args),
-  reportReviewerSuccess: (...args) => reportReviewerSuccess(...args),
-}));
-
-import { execGit } from '../../lib/execGit.js';
-import { execGh, findPullRequestForBranch, getPullRequestState } from '../github/github.js';
-import { execGlab } from '../gitlab.js';
-import { resolveForgeForRepo } from '../forgeAuth.js';
-import { getAgentRecord, getAgents } from '../cos/cosAgentLifecycle.js';
-import { detectPrimaryCheckoutDrift, PRIMARY_CHECKOUT_MUTATED_REASON } from '../../lib/primaryCheckoutGuard.js';
+import {
+  committedDuringRun,
+  completeAgent as completeAgentMock,
+  completeAgentRun,
+  declaresNoCommitCriterion,
+  detectPrimaryCheckoutDrift,
+  emitLog,
+  execGh,
+  execGit,
+  execGlab,
+  findPullRequestForBranch,
+  getAgentRecord,
+  getAgents,
+  getGoalFidelityConfig as getGoalFidelityConfigMock,
+  getPullRequestState,
+  getTaskOutputHook,
+  isProgrammaticIoTaskType,
+  reportReviewerFailure,
+  reportReviewerSuccess,
+  resolveFailedTaskUpdate,
+  resolveForgeForRepo,
+  resolveTaskHookType,
+  runLocalGoalFidelityReview as runLocalGoalFidelityReviewMock,
+  runWindowDiff as runWindowDiffMock,
+  updateTask as updateTaskMock,
+} from './agentFinalization.test.fixture.js';
+import { PRIMARY_CHECKOUT_MUTATED_REASON } from '../../lib/primaryCheckoutGuard.js';
 import { finalizeAgent } from './agentFinalization.js';
-import { emitLog } from '../cos/cosEvents.js';
-import { completeAgentRun } from './agentRunTracking.js';
-import { resolveFailedTaskUpdate } from './agentErrorAnalysis.js';
-import { declaresNoCommitCriterion, getTaskOutputHook, isProgrammaticIoTaskType, resolveTaskHookType } from '../taskTypeHooks.js';
 import { resolveRepoForgeTarget } from '../../lib/workTracker.js';
 
 const verdict = (overrides = {}) => ({
@@ -240,6 +185,11 @@ beforeEach(() => {
   getGoalFidelityConfigMock.mockResolvedValue({ enabled: true, backend: 'ollama', model: 'example-model', effort: null });
   runWindowDiffMock.mockResolvedValue({ diff: 'diff --git a/a.js b/a.js', base: 'abc', truncated: false, reason: null });
   runLocalGoalFidelityReviewMock.mockResolvedValue(verdict());
+  committedDuringRun.mockResolvedValue(true);
+  findPullRequestForBranch.mockResolvedValue({ status: 'found', number: 7, url: 'https://example.com/pr/7', body: 'Closes #42' });
+  completeAgentMock.mockImplementation(() => undefined);
+  reportReviewerFailure.mockResolvedValue(true);
+  reportReviewerSuccess.mockResolvedValue(true);
 });
 
 describe('finalizeAgent — goal-fidelity gate', () => {

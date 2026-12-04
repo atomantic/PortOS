@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { execGit } from '../lib/execGit.js';
 import { makeGitSandbox, destroyGitSandbox } from '../lib/gitTestRepo.js';
 
-const fixture = vi.hoisted(() => ({ remote: null, view: null, mergeError: false, viewError: false, queued: false, moveHead: false, defaultBranch: 'main', ambientAuth: false, pushes: [] }));
+const fixture = vi.hoisted(() => ({ remote: null, url: 'https://github.com/fixture/app.git', view: null, mergeError: false, viewError: false, queued: false, moveHead: false, defaultBranch: 'main', ambientAuth: false, pushes: [] }));
 vi.mock('./forgeAuth.js', () => ({
   resolveForgeForRepo: vi.fn(async () => ({ cli: 'gh', env: fixture.ambientAuth ? process.env : { ...process.env, GH_TOKEN: 'fixture-token' }, host: 'github.com', owner: 'fixture', account: 'fixture' })),
   resolveForgeTokenEnv: vi.fn(),
@@ -16,9 +16,13 @@ vi.mock('./gitlab.js', () => ({ execGlab: vi.fn() }));
 vi.mock('../lib/windowsGitProcess.js', async importOriginal => {
   const original = await importOriginal();
   return { ...original, startGit: (args, options, wire) => {
-    if (args.includes('push') && args.includes('https://github.com/fixture/app.git')) {
+    const destination = args[args.indexOf('--') + 1];
+    const isCleanup = args.includes('push') && (destination === 'origin' || destination === fixture.url);
+    if (isCleanup) {
       fixture.pushes.push({ args: [...args], env: options.env });
-      return original.startGit(args.map(arg => arg === 'https://github.com/fixture/app.git' ? fixture.remote : arg), options, wire);
+    }
+    if (isCleanup || (args.includes('ls-remote') && args.includes('origin'))) {
+      return original.startGit(args.map(arg => arg === 'origin' || arg === fixture.url ? fixture.remote : arg), options, wire);
     }
     return original.startGit(args, options, wire);
   } };
@@ -47,7 +51,8 @@ beforeEach(async () => {
   await git(['commit', '-m', 'reviewed change'], worktree);
   head = await git(['rev-parse', 'HEAD'], worktree);
   await git(['push', 'origin', 'topic']);
-  await git(['remote', 'set-url', '--push', 'origin', 'https://github.com/fixture/app.git']);
+  await git(['remote', 'set-url', 'origin', fixture.url]);
+  await git(['remote', 'set-url', '--push', 'origin', fixture.url]);
   await writeFile(join(worktree, 'ignored-evidence.txt'), 'unique ignored evidence\n');
   fixture.view = { state: 'MERGED', url: 'https://github.com/fixture/app/pull/42', headRefName: 'topic',
     headRefOid: head, baseRefName: 'main', isCrossRepository: false, headRepository: { nameWithOwner: 'fixture/app' } };
@@ -98,6 +103,7 @@ describe('mergePR remote cleanup without checkout destruction', () => {
     expect(fixture.pushes).toHaveLength(1);
     expect(fixture.pushes[0].env).toMatchObject({ GH_TOKEN: 'fixture-token', GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '' });
     expect(fixture.pushes[0].args).toEqual(expect.arrayContaining(['credential.helper=', 'credential.helper=!gh auth git-credential', `--force-with-lease=refs/heads/topic:${head}`]));
+    expect(fixture.pushes[0].args.slice(-3)).toEqual(['--', 'origin', ':refs/heads/topic']);
   });
 
   it('retains new remote work when its head moves after the merged snapshot', async () => {
@@ -106,6 +112,13 @@ describe('mergePR remote cleanup without checkout destruction', () => {
     expect(result).toMatchObject({ success: true, branchCleanup: { deleted: false, reason: 'remote-delete-failed-or-uncertain' } });
     expect(await remoteHead()).not.toBe(head);
     await expectLocalEvidence();
+  });
+
+  it('accepts a reviewed head supplied in uppercase hexadecimal', async () => {
+    expect(await mergePR(sandbox.repo, 42, { expectedHeadSha: head.toUpperCase() })).toMatchObject({
+      success: true, branchCleanup: { deleted: true, branch: 'topic' },
+    });
+    expect(await git(['ls-remote', 'origin', 'refs/heads/topic'])).toBe('');
   });
 
   it.each([
@@ -149,6 +162,16 @@ describe('mergePR remote cleanup without checkout destruction', () => {
       success: true, branchCleanup: { deleted: false, reason: 'push-target-ambiguous' },
     });
     expect(await remoteHead()).toBe(head);
+  });
+
+  it('retains the source when origin uses separate fetch and push URLs', async () => {
+    fixture.queued = true;
+    await git(['remote', 'set-url', 'origin', sandbox.origin]);
+    expect(await mergePR(sandbox.repo, 42, { expectedHeadSha: head })).toMatchObject({
+      success: true, branchCleanup: { deleted: false, reason: 'push-target-ambiguous' },
+    });
+    expect(await remoteHead()).toBe(head);
+    expect(fixture.pushes).toHaveLength(0);
   });
 
   it('retains a custom default source even when the PR targets a different base', async () => {
