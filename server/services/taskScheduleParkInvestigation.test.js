@@ -17,17 +17,29 @@ vi.mock('./investigationTaskProducer.js', () => ({
 const clearTaskTypeFailurePark = vi.hoisted(() => vi.fn(async () => true));
 const recordTaskTypeFailureParkFix = vi.hoisted(() => vi.fn(async () => true));
 vi.mock('./taskScheduleBackoff.js', () => ({ clearTaskTypeFailurePark, recordTaskTypeFailureParkFix }));
-// Fixture commits: FIX is the fetched default branch after the fix merged.
+// Fixture commits: FIX is the delivered PR's merge commit; TIP the fetched default branch.
 const OLD_BOOT = 'a'.repeat(40);
 const FIX = 'b'.repeat(40);
-const git = vi.hoisted(() => ({ boot: null, ancestry: new Set() }));
+const TIP = 'd'.repeat(40);
+const BRANCH = 'cos/task-inv/agent-2';
+const mergedPr = (overrides = {}) => ({
+  merged_at: '2026-01-03T00:00:00.000Z', merge_commit_sha: FIX, head: { ref: BRANCH },
+  base: { ref: 'main', repo: { full_name: 'example/portos' } }, ...overrides,
+});
+const git = vi.hoisted(() => ({ boot: null, tip: null, ancestry: new Set() }));
+vi.mock('../lib/gitRemote.js', () => ({
+  getOriginInfo: vi.fn(async () => ({ isGithub: true, host: 'github.example.com', owner: 'example', fullName: 'example/portos' })),
+}));
+const forge = vi.hoisted(() => ({ pulls: [] }));
+vi.mock('./github/github.js', () => ({
+  execGh: vi.fn(async (args) => JSON.stringify(args.at(-1).includes('/pulls?') ? forge.pulls : { default_branch: 'main' })),
+}));
 vi.mock('./installState.js', () => ({ getBootCommit: () => git.boot }));
 vi.mock('../lib/fileUtils.js', () => ({ PATHS: { root: '/fixture-root' } }));
 vi.mock('../lib/execGit.js', () => ({
   execGit: vi.fn(async (args) => {
-    if (args[0] === 'rev-parse' && args[1] === '--abbrev-ref') return { exitCode: 0, stdout: 'origin/main\n' };
     if (args[0] === 'fetch') return { exitCode: 0, stdout: '' };
-    if (args[0] === 'rev-parse') return { exitCode: 0, stdout: `${'b'.repeat(40)}\n` };
+    if (args[0] === 'rev-parse') return { exitCode: 0, stdout: `${git.tip}\n` };
     if (args[0] === 'merge-base') return { exitCode: git.ancestry.has(`${args[2]}..${args[3]}`) ? 0 : 1, stdout: '' };
     throw new Error(`unexpected git ${args.join(' ')}`);
   }),
@@ -50,7 +62,9 @@ describe('failure-park investigation', () => {
     producer.tasks = [];
     agentsState.value = { trusted: true, agents: {} };
     git.boot = OLD_BOOT;
-    git.ancestry = new Set();
+    git.tip = TIP;
+    git.ancestry = new Set([`${FIX}..${TIP}`]);
+    forge.pulls = [mergedPr()];
     schedule.value = { executions: {} };
   });
 
@@ -84,8 +98,10 @@ describe('failure-park investigation', () => {
     metadata: { isInvestigation: true, scheduleFailurePark: { taskType: 'pr-watcher', appId: 'app-1', parkedAt }, ...overrides },
   });
 
-  const run = (id, completedAt, taskOutcome, success = true) =>
-    ({ [id]: { id, taskId: 'task-inv', status: 'completed', completedAt, result: { success, taskOutcome } } });
+  const run = (id, completedAt, taskOutcome, success = true) => ({ [id]: {
+    id, taskId: 'task-inv', status: 'completed', startedAt: '2026-01-02T12:00:00.000Z', completedAt, result: { success, taskOutcome },
+    metadata: { worktreeBranch: BRANCH, repoIssueUrl: 'https://github.example.com/example/portos/issues' },
+  } });
 
   const delivered = () => ({
     ...run('agent-1', '2026-01-02T00:00:00.000Z', { status: 'blocked', reason: 'fixture' }, false),
@@ -107,6 +123,22 @@ describe('failure-park investigation', () => {
     git.ancestry.add(`${FIX}..${updatedBoot}`);
     expect(await sweepFixedFailureParks()).toEqual([{ taskType: 'pr-watcher', appId: 'app-1', parkedAt }]);
     expect(clearTaskTypeFailurePark).toHaveBeenCalledExactlyOnceWith('pr-watcher', 'app-1', { expectedParkedAt: parkedAt });
+  });
+
+  it.each([
+    ['the default tip moved but no PR from the run merged', () => { forge.pulls = []; }],
+    ['the PR merged into another base', () => { forge.pulls = [mergedPr({ base: { ref: 'release', repo: { full_name: 'example/portos' } } })]; }],
+    ['the PR merged into a fork', () => { forge.pulls = [mergedPr({ base: { ref: 'main', repo: { full_name: 'someone/portos' } } })]; }],
+    ['the merge predates the run', () => { forge.pulls = [mergedPr({ merged_at: '2026-01-01T00:00:00.000Z' })]; }],
+    ['the merge is not in the fetched default branch', () => { git.ancestry = new Set(); }],
+  ])('keeps the park for the user when %s, even on a boot at the default tip', async (_label, arrange) => {
+    agentsState.value.agents = delivered();
+    git.boot = TIP;
+    git.ancestry.add(`${TIP}..${TIP}`);
+    arrange();
+    expect(await unparkAfterFailureParkInvestigation(investigation())).toBe(false);
+    expect(recordTaskTypeFailureParkFix).not.toHaveBeenCalled();
+    expect(clearTaskTypeFailurePark).not.toHaveBeenCalled();
   });
 
   it('unparks at once when the running boot already contains the delivered fix', async () => {

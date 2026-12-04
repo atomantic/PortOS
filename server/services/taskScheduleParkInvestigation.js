@@ -8,9 +8,12 @@
  * it. The investigation's own run must report a delivered change
  * (`taskOutcome.status` `completed`); a diagnosis, a no-change result or a
  * hand-ticked task leaves the park and its notification for the user's Unpark.
- * A delivered fix merges before the investigation completes, so the fetched
- * default branch at completion contains it: that commit is recorded on the park
- * and the park is released once the running process's boot commit contains it.
+ * The fix is identified by forge evidence, never by branch position: the
+ * investigating run's own branch must have a PR merged into this install's
+ * repository default branch during the run, integrated in the fetched default
+ * branch. That merge commit is recorded on the park, and the park is released
+ * once the running process's boot commit contains it. Missing or foreign
+ * evidence leaves the park for the user.
  * A release covers only the park the investigation was filed for; a re-park
  * files a same-fingerprint investigation, which the shared approval policy holds.
  */
@@ -92,13 +95,13 @@ export async function fileFailureParkInvestigation(taskType, appId, record) {
 }
 
 /**
- * Did the investigation's latest completed run deliver a verified change? A
- * no-change or blocked outcome is a diagnosis, not a repair. Pure.
+ * The investigation's latest completed run when it delivered a verified change,
+ * else null. A no-change or blocked outcome is a diagnosis, not a repair. Pure.
  */
 export function investigationDeliveredFix(task, agents) {
   const runs = Object.values(agents || {}).filter(agent => agent?.taskId === task?.id && agent.status === 'completed');
   const latest = runs.sort((a, b) => String(a.completedAt || '').localeCompare(String(b.completedAt || ''))).at(-1);
-  return latest?.result?.success === true && latest.result.taskOutcome?.status === 'completed';
+  return latest?.result?.success === true && latest.result.taskOutcome?.status === 'completed' ? latest : null;
 }
 
 const SHA = /^[a-f0-9]{40}$/;
@@ -109,15 +112,39 @@ async function containsCommit(ancestor, descendant) {
   return result.exitCode === 0;
 }
 
-/** The fetched default-branch commit, or null when it cannot be read. */
-async function fetchedDefaultBranchCommit() {
-  const head = await execGit(['rev-parse', '--abbrev-ref', 'origin/HEAD'], PATHS.root, { ignoreExitCode: true });
-  const ref = head.exitCode === 0 ? head.stdout.trim() : '';
-  if (!/^origin\/[\w./-]+$/.test(ref)) return null;
-  await execGit(['fetch', '--', 'origin', ref.slice('origin/'.length)], PATHS.root);
-  const target = await execGit(['rev-parse', '--verify', `refs/remotes/${ref}^{commit}`], PATHS.root);
-  const sha = target.stdout.trim();
-  return SHA.test(sha) ? sha : null;
+/**
+ * The merge commit of the PR the investigating run delivered, verified on the
+ * forge for this install's repository and default branch and integrated in the
+ * fetched default branch; null when any of that cannot be shown.
+ */
+export async function verifiedFixMergeCommit(agent) {
+  const meta = agent?.metadata || {};
+  const branch = meta.worktreeBranch;
+  const startedAt = Date.parse(agent?.startedAt);
+  if (typeof branch !== 'string' || !/^[\w./-]+$/.test(branch) || branch.includes('..') || !Number.isFinite(startedAt)) return null;
+  const { getOriginInfo } = await import('../lib/gitRemote.js');
+  const origin = await getOriginInfo(PATHS.root);
+  if (!origin?.isGithub || !origin.fullName || !origin.owner) return null;
+  // The run must have worked in this install's repository, not a managed app or fork.
+  if (String(meta.repoIssueUrl || '').toLowerCase() !== `https://${origin.host}/${origin.fullName}/issues`.toLowerCase()) return null;
+  const { execGh } = await import('./github/github.js');
+  const read = async (endpoint) => JSON.parse(await execGh(['api', '--hostname', origin.host, '--method', 'GET', endpoint], 15000, { cwd: PATHS.root }));
+  const [repo, pulls] = await Promise.all([
+    read(`repos/${origin.fullName}`),
+    read(`repos/${origin.fullName}/pulls?state=closed&per_page=20&head=${encodeURIComponent(`${origin.owner}:${branch}`)}`),
+  ]);
+  const base = repo?.default_branch;
+  if (typeof base !== 'string' || !base || !Array.isArray(pulls)) return null;
+  const merged = pulls.filter(pr => pr?.merged_at && Date.parse(pr.merged_at) >= startedAt
+    && pr.head?.ref === branch && pr.base?.ref === base
+    && String(pr.base?.repo?.full_name || '').toLowerCase() === origin.fullName.toLowerCase()
+    && SHA.test(pr.merge_commit_sha || ''));
+  // One delivery per run; more than one merged PR from the branch is ambiguous.
+  if (merged.length !== 1) return null;
+  const mergeCommit = merged[0].merge_commit_sha;
+  await execGit(['fetch', '--', 'origin', base], PATHS.root);
+  const target = await execGit(['rev-parse', '--verify', `refs/remotes/origin/${base}^{commit}`], PATHS.root);
+  return await containsCommit(mergeCommit, target.stdout.trim()) ? mergeCommit : null;
 }
 
 /** Release a fix-pending park once the running boot commit contains its fix. */
@@ -144,14 +171,15 @@ export async function unparkAfterFailureParkInvestigation(task) {
       || task.metadata?.resolution === 'auto-expired') return false;
     const { readAgentsStateForSafetyCheck } = await import('./cos/cosState.js');
     const state = await readAgentsStateForSafetyCheck().catch(() => null);
-    if (!state?.trusted || !investigationDeliveredFix(task, state.agents)) {
+    const deliveringRun = state?.trusted ? investigationDeliveredFix(task, state.agents) : null;
+    if (!deliveringRun) {
       emitLog('info', `⏸️ Investigation ${task.id} completed without a delivered fix — ${park.taskType} stays parked for the user`,
         { taskType: park.taskType, appId: park.appId, taskId: task.id }, '📅 TaskSchedule');
       return false;
     }
-    const fixCommit = await fetchedDefaultBranchCommit().catch(() => null);
+    const fixCommit = await verifiedFixMergeCommit(deliveringRun).catch(() => null);
     if (!fixCommit) {
-      emitLog('info', `⏸️ Investigation ${task.id} delivered a fix, but its commit is unreadable — ${park.taskType} stays parked for the user`,
+      emitLog('info', `⏸️ Investigation ${task.id} delivered a change without a verified merge into this install's default branch — ${park.taskType} stays parked for the user`,
         { taskType: park.taskType, appId: park.appId, taskId: task.id }, '📅 TaskSchedule');
       return false;
     }
