@@ -6,7 +6,7 @@ import { Router } from '../lib/http/index.js';
 import { cosActivityCalendarQuerySchema, cosCachedHealthQuerySchema } from '../lib/cos/cosValidation.js';
 import { getAgents } from '../services/cos/cosAgentLifecycle.js';
 import { getAllTasks } from '../services/cos/cosTaskStore.js';
-import { getHealthStatus, runHealthCheck } from '../services/cos/cosHealthMonitor.js';
+import { getHealthStatus } from '../services/cos/cosHealthMonitor.js';
 import { getPendingAgentFeedbackCount } from '../services/cos/cosAgentFeedback.js';
 import { getRecentTasks, getTodayActivity } from '../services/cos/cosReports.js';
 import * as taskLearning from '../services/taskLearning.js';
@@ -18,7 +18,6 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { limitQuerySchema, parsePagination } from '../lib/queryValidation.js';
 import { runningAgentsByTaskId, withoutSpawningTasks } from '../lib/cos/cosSpawnWindow.js';
 import { peekIdleLeftoverBranches } from '../services/userActionDetectors.js';
-import { requestHasHostControl } from '../services/authGate.js';
 
 const router = Router();
 
@@ -34,14 +33,14 @@ router.get('/activity-calendar', asyncHandler(async (req, res) => {
 // GET /api/cos/actionable-insights - Get prioritized action items requiring user attention
 // Surfaces the most important things to address right now across all CoS subsystems
 router.get('/actionable-insights', asyncHandler(async (req, res) => {
-  const { cachedHealth } = validateRequest(cosCachedHealthQuerySchema, req.query);
-  // The live check is the PM2 sweep that restarts errored processes, the work
-  // POST /api/cos/health/check gates; anyone else reads the last snapshot (#13097).
-  const liveHealth = !cachedHealth && requestHasHostControl(req);
+  // Validate `?cachedHealth=1` as a backward-compatible no-op; GET always reads
+  // the persisted health snapshot and never triggers PM2 sweeps or restarts
+  // (active sweeps live exclusively on `POST /api/cos/health/check`).
+  validateRequest(cosCachedHealthQuerySchema, req.query);
   const [tasksData, learningSummary, healthCheck, notificationsModule, pendingFeedbackCount, agents] = await Promise.all([
     getAllTasks().catch(err => { console.error(`❌ Failed to load tasks: ${err.message}`); return { user: null, cos: null }; }),
     taskLearning.getLearningInsights().catch(err => { console.error(`❌ Failed to load learning insights: ${err.message}`); return null; }),
-    (liveHealth ? runHealthCheck() : getHealthStatus()).catch(err => { console.error(`❌ Failed to run health check: ${err.message}`); return null; }),
+    getHealthStatus().catch(err => { console.error(`❌ Failed to load health status: ${err.message}`); return null; }),
     import('../services/notifications.js').catch(err => { console.error(`❌ Failed to load notifications: ${err.message}`); return null; }),
     getPendingAgentFeedbackCount().catch(err => { console.error(`❌ Failed to load pending agent feedback: ${err.message}`); return 0; }),
     // Settles the pending list against live agents — see lib/cos/cosSpawnWindow.js.

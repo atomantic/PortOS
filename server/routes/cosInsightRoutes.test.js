@@ -300,11 +300,16 @@ describe('CoS Insight Routes', () => {
       expect(emit).not.toHaveBeenCalled();
     });
 
-    it('refreshes event-driven insights from persisted health without running process repair', async () => {
+    it.each([
+      ['local operator without cachedHealth', undefined, ''],
+      ['local operator with cachedHealth=1', undefined, '?cachedHealth=1'],
+      ['remote caller without cachedHealth', '192.0.2.10', ''],
+      ['remote caller with cachedHealth=1', '192.0.2.10', '?cachedHealth=1'],
+    ])('always reads persisted health without running PM2 sweeps (%s)', async (_label, address, query) => {
       getAllTasks.mockResolvedValue({ user: null, cos: null });
       taskLearning.getLearningInsights.mockResolvedValue(null);
       getHealthStatus.mockResolvedValue({ issues: [] });
-      const response = await request(app).get('/api/cos/actionable-insights?cachedHealth=1');
+      const response = await request(address ? appFor(address) : app).get(`/api/cos/actionable-insights${query}`);
       expect(response.status).toBe(200);
       expect(getHealthStatus).toHaveBeenCalledTimes(1);
       expect(runHealthCheck).not.toHaveBeenCalled();
@@ -312,14 +317,35 @@ describe('CoS Insight Routes', () => {
       expect(response.body.unavailableSources).toEqual([]);
     });
 
-    it('reads the recorded health snapshot for a caller without host control instead of running the PM2 sweep', async () => {
-      getAllTasks.mockResolvedValue({ user: null, cos: null });
-      taskLearning.getLearningInsights.mockResolvedValue(null);
-      getHealthStatus.mockResolvedValue({ issues: [] });
-      const response = await request(appFor('192.0.2.10')).get('/api/cos/actionable-insights');
+    it('returns persisted health issues without HEALTH_UNAVAILABLE while CoS is stopped', async () => {
+      // When CoS is stopped, runHealthCheck() short-circuits with undefined
+      // while getHealthStatus() still reads persisted issues from state.
+      runHealthCheck.mockResolvedValue(undefined);
+      getHealthStatus.mockResolvedValue({
+        lastCheck: '2026-08-28T10:00:00.000Z',
+        issues: [{ type: 'error', category: 'processes', message: 'example-app failed to auto-restart' }]
+      });
+
+      const response = await request(app).get('/api/cos/actionable-insights');
+
       expect(response.status).toBe(200);
       expect(getHealthStatus).toHaveBeenCalledTimes(1);
       expect(runHealthCheck).not.toHaveBeenCalled();
+      expect(response.body.unavailableSources).toEqual([]);
+      expect(response.body.insights).toEqual([expect.objectContaining({
+        type: 'health',
+        priority: 'critical',
+        description: 'example-app failed to auto-restart',
+        count: 1
+      })]);
+    });
+
+    it('still validates cachedHealth query values for backward compatibility', async () => {
+      const response = await request(app).get('/api/cos/actionable-insights?cachedHealth=0');
+
+      expect(response.status).toBe(400);
+      expect(runHealthCheck).not.toHaveBeenCalled();
+      expect(getHealthStatus).not.toHaveBeenCalled();
     });
 
     it('should return actionable insights sorted by priority', async () => {
@@ -328,7 +354,6 @@ describe('CoS Insight Routes', () => {
         cos: { awaitingApproval: [{ id: 'a1', description: 'Approve me' }], grouped: { pending: [], blocked: [] } }
       });
       taskLearning.getLearningInsights.mockResolvedValue({ skippedTypes: [] });
-      runHealthCheck.mockResolvedValue({ issues: [] });
       getPendingAgentFeedbackCount.mockResolvedValue(2);
 
       const response = await request(app).get('/api/cos/actionable-insights');
@@ -354,7 +379,6 @@ describe('CoS Insight Routes', () => {
         cos: { awaitingApproval: [], grouped: { pending: [], blocked: [] } }
       });
       taskLearning.getLearningInsights.mockResolvedValue({ skippedTypes: [] });
-      runHealthCheck.mockResolvedValue({ issues: [] });
       getPendingAgentFeedbackCount.mockResolvedValue(0);
       peekIdleLeftoverBranches.mockReturnValueOnce([{
         appId: 'app-acme', appName: 'Acme', leftoverCount: 3, states: { NEEDS_PR: 3 },
@@ -388,7 +412,6 @@ describe('CoS Insight Routes', () => {
         cos: { awaitingApproval: [], grouped: { pending: [], blocked: [] } }
       });
       taskLearning.getLearningInsights.mockResolvedValue({ skippedTypes: [] });
-      runHealthCheck.mockResolvedValue({ issues: [] });
       getPendingAgentFeedbackCount.mockResolvedValue(0);
       peekIdleLeftoverBranches.mockReturnValueOnce([
         { appId: 'app-acme', appName: 'Acme', leftoverCount: 4, states: { NEEDS_PR: 4 }, branches: [], lastUserReconcileAt: null, agentsIdle: true },
@@ -410,7 +433,7 @@ describe('CoS Insight Routes', () => {
       getAllTasks.mockResolvedValue({ user: null, cos: null });
       taskLearning.getLearningInsights.mockResolvedValue({ skippedTypes: [] });
       getPendingAgentFeedbackCount.mockResolvedValue(0);
-      runHealthCheck.mockResolvedValue({
+      getHealthStatus.mockResolvedValue({
         issues: [
           { type: 'warning', category: 'memory', message: 'High memory usage in: example-app (900MB)' },
           { type: 'error', category: 'processes', message: 'example-app failed to auto-restart' }
@@ -434,7 +457,7 @@ describe('CoS Insight Routes', () => {
       getAllTasks.mockResolvedValue({ user: null, cos: null });
       taskLearning.getLearningInsights.mockResolvedValue({ skippedTypes: [] });
       getPendingAgentFeedbackCount.mockResolvedValue(0);
-      runHealthCheck.mockResolvedValue({
+      getHealthStatus.mockResolvedValue({
         issues: [{ type: 'warning', category: 'memory', message: 'High memory usage in: example-app (900MB)' }]
       });
 
@@ -461,7 +484,7 @@ describe('CoS Insight Routes', () => {
       taskLearning.getLearningInsights.mockResolvedValue({ skippedTypes: [{ type: 'flaky' }] });
       getPendingAgentFeedbackCount.mockResolvedValue(2);
       notifications.getNotifications.mockResolvedValue([{ type: 'briefing_ready' }]);
-      runHealthCheck.mockResolvedValue({
+      getHealthStatus.mockResolvedValue({
         issues: [{ type: 'error', category: 'processes', message: 'example-app failed to auto-restart' }]
       });
 
@@ -477,7 +500,7 @@ describe('CoS Insight Routes', () => {
     it('keeps health observation failure visible when parallel calls fail', async () => {
       getAllTasks.mockRejectedValue(new Error('fail'));
       taskLearning.getLearningInsights.mockRejectedValue(new Error('fail'));
-      runHealthCheck.mockRejectedValue(new Error('fail'));
+      getHealthStatus.mockRejectedValue(new Error('fail'));
 
       const response = await request(app).get('/api/cos/actionable-insights');
 
@@ -500,7 +523,7 @@ describe('CoS Insight Routes', () => {
       expect(response.body.insights.map(i => i.type)).toEqual(['approval', 'health-unavailable']);
       expect(response.body.unavailableSources).toEqual([{ source: 'health', code: 'HEALTH_UNAVAILABLE' }]);
       expect(JSON.stringify(response.body)).not.toContain('private failure details');
-      if (query) expect(runHealthCheck).not.toHaveBeenCalled();
+      expect(runHealthCheck).not.toHaveBeenCalled();
     });
   });
 
