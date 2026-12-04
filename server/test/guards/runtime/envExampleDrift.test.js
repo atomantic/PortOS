@@ -125,6 +125,8 @@ const INHERITED_ENV = {
   PORTOS_TEST_PYTHON: 'test-harness interpreter override',
   PORTOS_TEST_FAST_WRITES: 'test-harness switch set by the server Vitest config',
   PORTOS_TEST_QUIET: 'test-harness log silencer',
+  PORTOS_CI_TEST_SELECTION: 'CI launcher selection for this Vitest process',
+  PORTOS_TEST_MEMO_SERVED_DIR: 'CI launcher scratch directory for per-test memo observations',
   PORTOS_PROFILE_HELD_RECEIPT: 'test-harness timing report for the held-checkout recovery suites (read by their shared fixture)',
   PORTOS_PROFILE_RETIREMENT_FIXTURE: 'test-harness timing report for the held-checkout retirement fixtures (read by their shared fixture)',
 };
