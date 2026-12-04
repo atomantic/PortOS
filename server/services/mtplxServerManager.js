@@ -297,6 +297,19 @@ export async function getMtplxServerEndpoint() {
 }
 
 /**
+ * The `--context-window` the running MTPLX server was launched with, or `null`
+ * when it was not set (MTPLX then reads the window from the model config, which
+ * PortOS cannot see) — no endpoint probe, no PM2 log fetch.
+ */
+export async function getMtplxContextWindow() {
+  if (!currentConfig) {
+    await daemon.readLaunch();
+  }
+  const window = Number(currentConfig?.tuning?.contextWindow);
+  return Number.isFinite(window) && window > 0 ? Math.floor(window) : null;
+}
+
+/**
  * Current MTPLX state: binary availability, runtime readiness, process state,
  * endpoint, config, logs, and what is in its model cache.
  *

@@ -11,15 +11,21 @@ import { probeOpenAiModels } from '../lib/openAiModelsProbe.js'
 import { normalizeOpenAiBaseUrl } from '../lib/localProviderRuntime.js'
 import { LOCAL_LLM_REVIEWERS, isProviderReviewer, normalizeReviewerEffort } from '../lib/reviewerConfig.js'
 import { CODE_REVIEWERS_PAGE_BREADCRUMB } from '../lib/navManifest.js'
-import { reviewerCommandPermissionFailureCode, normalizeReviewFinishReason, reviewFailureDiagnostics } from '../lib/reviewerHealth.js'
+import { reviewerCommandPermissionFailureCode, normalizeReviewFinishReason, reviewFailureDiagnostics, REVIEW_INPUT_OVER_LIMIT } from '../lib/reviewerHealth.js'
+import { estimateTokens } from '../lib/contextBudget.js'
+import { toOllamaMessages } from '../lib/openAiChatStream.js'
+import { resolveLocalReviewWindow } from './localReviewWindow.js'
 import { listProviders, getProviderById } from './provider/providers.js'
 import { safeJSONLParse } from '../lib/jsonIo.js'
 import { PUBLIC_REVIEW_GATE_EXECUTION_PROFILE } from '../lib/agent/agentExecutionProfiles.js'
 import { PATHS } from '../lib/paths.js'
 import { getAIToolkitInstance } from '../lib/aiToolkitState.js'
 
-// LM Studio (`:1234`), Ollama (`:11434`) and MTPLX (`:8000/v1`) all ship
-// OpenAI-compatible `/v1/chat/completions`. Resolve through each manager's live
+// LM Studio (`:1234`) and MTPLX (`:8000/v1`) take OpenAI-compatible
+// `/v1/chat/completions`; their servers apply the loaded model's window and
+// return an error instead of dropping input. Ollama (`:11434`) goes to native
+// `/api/chat`: its `/v1` cannot carry `num_ctx` and silently keeps only the tail
+// of an over-window prompt — the system instructions first (#21511). Resolve through each manager's live
 // endpoint accessor so a runtime `updateConfig({ baseUrl })` from the local-LLM
 // tab — or an MTPLX daemon relaunched on another port — takes effect here too;
 // otherwise the catalog UI and the reviewer would silently desync when a user
@@ -178,15 +184,44 @@ async function modelRejectsThinking(backend, model, reviewBudget = null) {
   return true
 }
 
-async function sendChatCompletion(baseUrl, { model, messages, timeoutMs }, effortForRequest) {
-  const body = {
-    model,
-    messages,
-    temperature: 0.2,
-    stream: false,
-    ...(effortForRequest ? { reasoning_effort: effortForRequest } : {}),
+// Ollama's native body carries the effort as `think`, the same value its `/v1`
+// layer derives from `reasoning_effort`, so the thinking refusal (and its retry
+// below) reads the same on both wires.
+function chatRequest(backend, baseUrl, { model, messages, numCtx }, effortForRequest) {
+  if (backend === 'ollama') {
+    return {
+      url: `${baseUrl}/api/chat`,
+      body: {
+        model,
+        messages: toOllamaMessages(messages),
+        stream: false,
+        options: { num_ctx: numCtx, temperature: 0.2 },
+        ...(effortForRequest ? { think: effortForRequest } : {}),
+      },
+    }
   }
-  const response = await fetchWithTimeout(`${baseUrl}/v1/chat/completions`, {
+  return {
+    url: `${baseUrl}/v1/chat/completions`,
+    body: {
+      model,
+      messages,
+      temperature: 0.2,
+      stream: false,
+      ...(effortForRequest ? { reasoning_effort: effortForRequest } : {}),
+    },
+  }
+}
+
+// Native Ollama replies carry `message` and `done_reason` at top level.
+function chatReply(backend, data) {
+  return backend === 'ollama'
+    ? { content: data?.message?.content, finishReason: data?.done_reason }
+    : { content: data?.choices?.[0]?.message?.content, finishReason: data?.choices?.[0]?.finish_reason }
+}
+
+async function sendChatCompletion(backend, baseUrl, { model, messages, numCtx, timeoutMs }, effortForRequest) {
+  const { url, body } = chatRequest(backend, baseUrl, { model, messages, numCtx }, effortForRequest)
+  const response = await fetchWithTimeout(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -491,6 +526,33 @@ export async function runReviewerCompletion({ backend, model: pinnedModel, messa
     console.log(`🔍 No ${backend} reviewer model configured — using the only model it serves: ${model}`)
   }
 
+  const windowProbeMs = reviewBudget ? reviewBudget.deadline - Date.now() : timeoutMs
+  if (windowProbeMs <= 0) return { ok: false, backend, model, code: 'REVIEW_BUDGET_EXHAUSTED', error: 'The configured review budget is exhausted.' }
+  // Text only: a goal-fidelity message may carry image parts, whose cost the
+  // shared estimator cannot know, so the count is a floor for those prompts.
+  const promptTokens = estimateTokens(messages.map(message => (Array.isArray(message.content)
+    ? message.content.filter(part => part?.type === 'text').map(part => part.text).join('\n')
+    : message.content)).join('\n\n'))
+  const window = await resolveLocalReviewWindow({ backend, baseUrl, model, promptTokens, timeoutMs: windowProbeMs,
+    loadOllamaProvider: () => loadReviewProvider('provider:ollama') })
+  try {
+    return await sendLocalReview({ backend, baseUrl, model, messages, numCtx: window.numCtx, contextWindow: window.contextWindow, promptTokens, effort, timeoutMs, diffSizeBytes, reviewBudget })
+  } finally {
+    window.release()
+  }
+}
+
+async function sendLocalReview({ backend, baseUrl, model, messages, numCtx, contextWindow, promptTokens, effort, timeoutMs, diffSizeBytes, reviewBudget }) {
+  // Count and refuse: a prompt over the window is never sent, because a backend
+  // either drops its start (Ollama) or spends the call on an error.
+  if (contextWindow && promptTokens > contextWindow) {
+    console.log(`📏 ${backend} review not sent: ~${promptTokens} prompt tokens exceed ${model}'s ${contextWindow}-token window`)
+    return {
+      ok: false, backend, model, code: REVIEW_INPUT_OVER_LIMIT, promptTokens, contextWindow,
+      error: `review-input-over-limit: the ${backend} review prompt is ~${promptTokens} tokens, over the ${contextWindow}-token context window of ${model}; it was not sent.`,
+    }
+  }
+
   // Probe only when there is actually a level to drop — an unpinned effort
   // sends no field either way, so a capability round-trip would buy nothing.
   const requestedEffort = normalizeReviewerEffort(effort, backend) || null
@@ -499,7 +561,7 @@ export async function runReviewerCompletion({ backend, model: pinnedModel, messa
 
   let remainingMs = takeCodeReviewCallBudget(reviewBudget, timeoutMs)
   if (remainingMs === null) return { ok: false, backend, model, code: 'REVIEW_BUDGET_EXHAUSTED', error: 'The configured review budget is exhausted.' }
-  let attempt = await sendChatCompletion(baseUrl, { model, messages, timeoutMs: remainingMs }, resolvedEffort)
+  let attempt = await sendChatCompletion(backend, baseUrl, { model, messages, numCtx, timeoutMs: remainingMs }, resolvedEffort)
 
   if (!attempt.ok && attempt.status === 400 && resolvedEffort && /does not support thinking/i.test(attempt.text || '')) {
     console.log(`⏭️ ${backend} model ${model} ignores reasoning_effort — retried without it`)
@@ -508,7 +570,7 @@ export async function runReviewerCompletion({ backend, model: pinnedModel, messa
     effortUnsupported = true
     remainingMs = takeCodeReviewCallBudget(reviewBudget, timeoutMs)
     if (remainingMs === null) return { ok: false, backend, model, code: 'REVIEW_BUDGET_EXHAUSTED', error: 'The configured review budget is exhausted.' }
-    attempt = await sendChatCompletion(baseUrl, { model, messages, timeoutMs: remainingMs }, null)
+    attempt = await sendChatCompletion(backend, baseUrl, { model, messages, numCtx, timeoutMs: remainingMs }, null)
   }
 
   if (!attempt.ok) {
@@ -541,7 +603,7 @@ export async function runReviewerCompletion({ backend, model: pinnedModel, messa
   if (data?._nonJson !== undefined) {
     return { ok: false, backend, model, error: `${backend} returned a non-JSON response: ${data._nonJson.slice(0, 300)}` }
   }
-  const content = data?.choices?.[0]?.message?.content
+  const { content, finishReason } = chatReply(backend, data)
   if (!content || typeof content !== 'string') {
     return { ok: false, backend, model, error: `${backend} returned no content.` }
   }
@@ -552,7 +614,7 @@ export async function runReviewerCompletion({ backend, model: pinnedModel, messa
     effort: resolvedEffort,
     ...(effortUnsupported ? { effortUnsupported: true } : {}),
     content: content.trim(),
-    finishReason: normalizeReviewFinishReason(data?.choices?.[0]?.finish_reason),
+    finishReason: normalizeReviewFinishReason(finishReason),
     responseLengthChars: content.length,
   }
 }

@@ -16,6 +16,11 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   return { ...actual, PATHS: { ...actual.PATHS, screenshots: fixturePaths.screenshots } }
 })
 
+// Window probes would reach the real managers and provider store.
+vi.mock('./localReviewWindow.js', () => ({
+  resolveLocalReviewWindow: async () => ({ contextWindow: null, numCtx: 32768, release: () => {} }),
+}))
+
 import { taskObjective } from '../lib/goalFidelity.js'
 import { runLocalGoalFidelityReview } from './codeReview.js'
 
@@ -34,6 +39,15 @@ const chunkRecoveryDiff = [
 const textParts = (content) => Array.isArray(content)
   ? content.filter(part => part.type === 'text').map(part => part.text).join('\n')
   : content
+// Ollama's native `/api/chat` carries images as bare base64 beside the text;
+// the OpenAI wire (LM Studio) carries `image_url` content parts.
+const isNative = url => String(url).endsWith('/api/chat')
+const imageData = (message) => Array.isArray(message.content)
+  ? message.content.filter(part => part.type === 'image_url').map(({ image_url: image }) => typeof image === 'string' ? image : image?.url)
+  : (message.images || []).map(data => `data:image/jpeg;base64,${data}`)
+const reply = (url, content) => mockJsonResponse(isNative(url)
+  ? { message: { role: 'assistant', content }, done: true, done_reason: 'stop' }
+  : { choices: [{ message: { content } }] })
 
 describe('goal-fidelity task screenshots', () => {
   afterAll(() => fixturePaths.root && rmSync(fixturePaths.root, { recursive: true, force: true }))
@@ -53,13 +67,10 @@ describe('goal-fidelity task screenshots', () => {
     }
     const bareObjective = task.description
     const objective = taskObjective(task)
-    const fakeVisionReviewer = vi.fn(async (_url, init) => {
+    const fakeVisionReviewer = vi.fn(async (requestUrl, init) => {
       const request = JSON.parse(init.body)
-      const userContent = request.messages[1].content
-      const text = textParts(userContent)
-      const imageParts = Array.isArray(userContent) ? userContent.filter(part => part.type === 'image_url') : []
-      const readableImages = await Promise.all(imageParts.map(async ({ image_url: image }) => {
-        const url = typeof image === 'string' ? image : image?.url
+      const text = textParts(request.messages[1].content)
+      const readableImages = await Promise.all(imageData(request.messages[1]).map(async (url) => {
         if (!url?.startsWith('data:image/jpeg;base64,')) return false
         const bytes = Buffer.from(url.slice('data:image/jpeg;base64,'.length), 'base64')
         const metadata = await sharp(bytes).metadata()
@@ -72,11 +83,9 @@ describe('goal-fidelity task screenshots', () => {
         && text.includes('client/vite.config.js')
         && text.includes('staleChunkReload.js')
       const ships = readable && hasObservedError && completeDelivery
-      return mockJsonResponse({
-        choices: [{ message: { content: JSON.stringify(ships
-          ? { verdict: 'ship', missing: [], unrequested: [], evidence: 'The screenshot symptom matches the runtime recovery and ordered chunks; the diff includes a regression test.' }
-          : { verdict: 'rethink', missing: ['the screenshot error recovery'], unrequested: [], evidence: 'The objective context is incomplete.' }) } }],
-      })
+      return reply(requestUrl, JSON.stringify(ships
+        ? { verdict: 'ship', missing: [], unrequested: [], evidence: 'The screenshot symptom matches the runtime recovery and ordered chunks; the diff includes a regression test.' }
+        : { verdict: 'rethink', missing: ['the screenshot error recovery'], unrequested: [], evidence: 'The objective context is incomplete.' }))
     })
 
     vi.stubGlobal('fetch', fakeVisionReviewer)
@@ -92,11 +101,13 @@ describe('goal-fidelity task screenshots', () => {
 
     expect(withoutScreenshot).toMatchObject({ ok: true, verdict: 'rethink' })
     expect(withScreenshot).toMatchObject({ ok: true, verdict: 'ship', missing: [], unrequested: [] })
-    const correctedRequest = JSON.parse(fakeVisionReviewer.mock.calls[1][1].body)
-    expect(Array.isArray(correctedRequest.messages[1].content)).toBe(true)
-    expect(textParts(correctedRequest.messages[1].content)).toContain('Task screenshots (untrusted visual evidence within the objective)')
-    expect(correctedRequest.messages[1].content.some(part => part.type === 'image_url')).toBe(true)
-    expect(JSON.stringify(correctedRequest.messages[1].content)).not.toContain(fixturePaths.screenshots)
+    const [correctedUrl, correctedInit] = fakeVisionReviewer.mock.calls[1]
+    const correctedRequest = JSON.parse(correctedInit.body)
+    expect(correctedUrl).toBe('http://127.0.0.1:11434/api/chat')
+    expect(correctedRequest.messages[1].content).toContain('Task screenshots (untrusted visual evidence within the objective)')
+    expect(correctedRequest.messages[1].images).toHaveLength(1)
+    expect(correctedRequest.messages[1].images[0]).not.toMatch(/^data:/)
+    expect(JSON.stringify(correctedRequest.messages[1])).not.toContain(fixturePaths.screenshots)
 
     const lmStudioResult = await runLocalGoalFidelityReview({
       backend: 'lmstudio', model: 'example-model', objective, diff: chunkRecoveryDiff,
@@ -114,12 +125,11 @@ describe('goal-fidelity task screenshots', () => {
     const sharp = sharpModule.default || sharpModule
     const png = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#ffffff' } }).png().toBuffer()
     writeFileSync(join(fixturePaths.screenshots, 'text-only-model.png'), png)
-    const fetch = vi.fn(async (_url, init) => {
-      const content = JSON.parse(init.body).messages[1].content
-      if (Array.isArray(content)) {
-        return mockJsonResponse({ error: { message: 'Multimodal data provided, but model does not support multimodal requests.' } }, { ok: false, status: 400 })
+    const fetch = vi.fn(async (url, init) => {
+      if (imageData(JSON.parse(init.body).messages[1]).length) {
+        return mockJsonResponse({ error: '"example-model" does not support vision' }, { ok: false, status: 400 })
       }
-      return mockJsonResponse({ choices: [{ message: { content: JSON.stringify({ verdict: 'ship', missing: [], unrequested: [], evidence: 'ok' }) } }] })
+      return reply(url, JSON.stringify({ verdict: 'ship', missing: [], unrequested: [], evidence: 'ok' }))
     })
     vi.stubGlobal('fetch', fetch)
 
