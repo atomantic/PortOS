@@ -52,7 +52,10 @@ import { inspectModelCache, isHfCommit } from '../lib/hfCache.js';
 import { getCudaCapability } from '../lib/cudaCapability.js';
 import { composeMusicPrompt, queueMusicGeneration } from '../services/musicGeneration.js';
 
+import sunoMcp from './sunoMcp.js';
+
 const router = Router();
+router.use('/suno', sunoMcp);
 
 // GET /api/music/engines — every selectable backend with its models (shipped +
 // user-installed, merged), duration window, lyric capability, auto-duration

@@ -52,6 +52,7 @@ const RunwayCreative = lazyWithReload(() => import('./pages/RunwayCreative'));
 const GifGen = lazyWithReload(() => import('./pages/GifGen'));
 const VideoGen = lazyWithReload(() => import('./pages/VideoGen'));
 const PromptFromMediaPage = lazyWithReload(() => import('./pages/PromptFromMediaPage'));
+const MediaGallery = lazyWithReload(() => import('./pages/MediaGallery'));
 const MediaHistory = lazyWithReload(() => import('./pages/MediaHistory'));
 const MediaAnnotate = lazyWithReload(() => import('./pages/MediaAnnotate'));
 const MediaCollections = lazyWithReload(() => import('./pages/MediaCollections'));
@@ -405,6 +406,7 @@ export default function App() {
               <Route path="gif/:videoId" element={<GifGen />} />
               <Route path="prompt" element={<PromptFromMediaPage />} />
               <Route path="prompt/:examinationId" element={<PromptFromMediaPage />} />
+              <Route path="gallery" element={<MediaGallery />} />
               <Route path="history" element={<MediaHistory />} />
               <Route path="annotate" element={<MediaAnnotate />} />
               <Route path="annotate/:mediaKey" element={<MediaAnnotate />} />

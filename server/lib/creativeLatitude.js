@@ -118,6 +118,7 @@ export const CREATIVE_PREFIXES = Object.freeze([
 /** Creative stages/runs whose names don't carry a domain prefix. */
 export const CREATIVE_NAMES = Object.freeze([
   'catalog-design', // Casting face-design spreads from the user's idea
+  'idea-workbench-creative', // Story treatments and visual-study briefs.
   'creative-refinement', // creative draft conversations (Casting, universe identity)
   'agent-content-post', // original Moltbook posts — no third-party text in the prompt
   'autobiography-weave', // first-person memoir prose naming real works, people and places
@@ -179,6 +180,7 @@ export const OPERATIONAL_RUN_SOURCES = Object.freeze([
   'sandbox-delegation-worker',
   'sandbox-delegation-evaluator',
   'activity-digest',
+  'idea-workbench-planning', // Build and research briefs.
   'agent-personality-generation',
   'ai-app-detect',
   'ask', // Ask Yourself answers over personal sources; reached as a run only through an MoA preset

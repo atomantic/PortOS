@@ -1,31 +1,30 @@
-// Brain > Ideas hosts two deliberately separate models, so it presents them as
-// two sibling views rather than one merged list:
-//   - "Brain ideas"     — native federated idea records (the shared MemoryTab surface)
-//   - "IdeaLoom lists"  — machine-local ordered list documents (never federated)
-// The active view lives in the URL (`?view=lists`) so it is shareable,
-// bookmarkable, and reachable from ⌘K / voice, per client/src/AGENTS.md.
+// Brain Ideas, local IdeaLoom lists and versioned Workbench drafts remain
+// separate views, addressed by the view and selected-record query parameters.
 import { Lightbulb, ListOrdered } from '../../icons';
 import useUrlParams from '../../../hooks/useUrlParams';
 import TabPills from '../../ui/TabPills';
 import MemoryTab from './MemoryTab';
 import IdeaLoomLists from '../IdeaLoomLists';
+import IdeaWorkbench from '../IdeaWorkbench';
 
 const LISTS_VIEW = 'lists';
 
 const VIEWS = [
   { id: 'ideas', label: 'Brain ideas', icon: Lightbulb },
-  { id: LISTS_VIEW, label: 'IdeaLoom lists', icon: ListOrdered }
+  { id: LISTS_VIEW, label: 'IdeaLoom lists', icon: ListOrdered },
+  { id: 'workbench', label: 'Workbench', icon: Lightbulb }
 ];
 
 export default function IdeasTab({ onRefresh }) {
   const [searchParams, updateParams] = useUrlParams();
-  const view = searchParams.get('view') === LISTS_VIEW ? LISTS_VIEW : 'ideas';
+  const requested = searchParams.get('view');
+  const view = VIEWS.some(option => option.id === requested) ? requested : 'ideas';
 
   // `list` addresses an IdeaLoom list, so it clears with the view that owns it.
   // Flipping a view replaces rather than pushes — Back should leave the page,
   // not walk the user back through every pill they clicked.
   const changeView = (next) => updateParams(
-    next === LISTS_VIEW ? { view: LISTS_VIEW } : { view: null, list: null },
+    { view: next === 'ideas' ? null : next, list: null, draft: null },
     { replace: true },
   );
 
@@ -43,7 +42,7 @@ export default function IdeasTab({ onRefresh }) {
       <div id={`brain-ideas-${view}`} role="tabpanel" aria-labelledby={`tab-${view}`}>
         {view === LISTS_VIEW
           ? <IdeaLoomLists />
-          : <MemoryTab onRefresh={onRefresh} fixedType="ideas" />}
+          : view === 'workbench' ? <IdeaWorkbench /> : <MemoryTab onRefresh={onRefresh} fixedType="ideas" />}
       </div>
     </div>
   );
