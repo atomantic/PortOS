@@ -75,14 +75,16 @@ describe('DocumentsTab', () => {
     expect(screen.queryByText('Failed to load document')).not.toBeInTheDocument();
   });
 
-  it('retries a failed document load and recovers the same document', async () => {
+  it('retries a failed document load inside an alert and recovers the same document', async () => {
     getAppDocument
       .mockRejectedValueOnce(new Error('temporary failure'))
       .mockResolvedValueOnce({ filename: 'ARCHITECTURE.md', content: '# Recovered' });
 
     renderTab('/apps/app-1/documents?doc=ARCHITECTURE.md');
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Failed to load document');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByRole('heading', { name: 'Recovered' })).toBeInTheDocument();
     expect(requestedPaths()).toEqual(['ARCHITECTURE.md', 'ARCHITECTURE.md']);
@@ -103,23 +105,26 @@ describe('DocumentsTab', () => {
     expect(getAppDocument).not.toHaveBeenCalled();
   });
 
-  it('reports a failed listing instead of claiming the repo has no documents', async () => {
+  it('reports a failed listing inside an alert instead of claiming the repo has no documents', async () => {
     getAppDocuments.mockRejectedValue(new Error('boom'));
 
     renderTab();
 
-    expect(await screen.findByText(/Could not load the document list/)).toBeInTheDocument();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/Could not load the document list/);
     expect(screen.queryByText('No documents found')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
-  it('asks before another document drops unsaved edits', async () => {
+  it('asks before another document drops unsaved edits and moves focus to the confirm prompt', async () => {
     renderTab();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('heading', { level: 2, name: 'Documents' })).toBeInTheDocument();
     const editor = screen.getByRole('textbox', { name: 'Document content' });
     fireEvent.change(editor, { target: { value: 'typed text' } });
 
     fireEvent.click(screen.getByRole('button', { name: /README\.md/ }));
+    expect(screen.getByRole('group', { name: 'Confirm discarding unsaved changes to ARCHITECTURE.md' })).toHaveFocus();
     expect(editor).toHaveValue('typed text');
     fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
     expect(requestedPaths()).not.toContain('README.md');

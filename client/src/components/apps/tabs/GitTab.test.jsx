@@ -314,8 +314,8 @@ describe('GitTab merged-branch cleanup scoping', () => {
 
     expect(await screen.findByText('release')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Clean \d+ merged$/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Delete branch' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Checkout locally' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Delete branch / })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Checkout release locally' })).toBeInTheDocument();
   });
 
   it('counts only eligible merged remote branches while keeping their delete action available', async () => {
@@ -331,7 +331,7 @@ describe('GitTab merged-branch cleanup scoping', () => {
 
     expect(await screen.findByRole('button', { name: 'Clean 1 merged' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Clean 2 merged' })).toBeNull();
-    expect(screen.getAllByRole('button', { name: 'Delete branch' })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Delete branch feature/done' })).toBeInTheDocument();
   });
 });
 
@@ -574,5 +574,56 @@ describe('GitTab branch read failure', () => {
   it('still renders the empty copy when remote read succeeds with no remote branches', async () => {
     render(<GitTab appId="app-example" appName="Example App" repoPath="/srv/example-app" />);
     expect(await screen.findByText('No remote branches found')).toBeInTheDocument();
+  });
+});
+
+describe('GitTab branch row accessibility', () => {
+  beforeEach(() => {
+    getBranches.mockResolvedValue({
+      branches: [
+        { name: 'main', current: true, tracking: 'origin/main', ahead: 0, behind: 0, isDefault: true, merged: false },
+        { name: 'feature/work', current: false, tracking: 'origin/feature/work', ahead: 2, behind: 1, isDefault: false, merged: true },
+      ],
+    });
+    getRemoteBranches.mockResolvedValue({
+      branches: [
+        { name: 'origin/remote-only', fullRef: 'refs/remotes/origin/remote-only', merged: false, hasLocal: false, isDefault: false, isProtected: false },
+      ],
+      defaultBranch: 'main',
+    });
+  });
+
+  it('labels branch-row actions with branch names, marks icons decorative, and manages inline confirm focus', async () => {
+    render(<GitTab appId="x" appName="App" repoPath="/repo" />);
+
+    const checkoutLocal = await screen.findByRole('button', { name: 'Checkout feature/work' });
+    const pushLocal = screen.getByRole('button', { name: 'Push feature/work' });
+    const syncLocal = screen.getByRole('button', { name: 'Sync feature/work' });
+    const checkoutRemote = screen.getByRole('button', { name: 'Checkout origin/remote-only locally' });
+    const deleteRemote = screen.getByRole('button', { name: 'Delete branch origin/remote-only' });
+
+    for (const btn of [checkoutLocal, pushLocal, syncLocal, checkoutRemote, deleteRemote]) {
+      expect(btn.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    }
+
+    const mergeBtn = screen.getByRole('button', { name: 'Merge feature/work into current branch' });
+    fireEvent.click(mergeBtn);
+    const mergeGroup = screen.getByRole('group', { name: 'Confirm merge of feature/work into current branch' });
+    expect(mergeGroup).toHaveFocus();
+    fireEvent.click(mergeGroup.querySelector('button:last-of-type'));
+    expect(screen.getByRole('button', { name: 'Merge feature/work into current branch' })).toHaveFocus();
+
+    const deleteLocalBtn = screen.getByRole('button', { name: 'Delete feature/work' });
+    fireEvent.click(deleteLocalBtn);
+    const deleteLocalGroup = screen.getByRole('group', { name: 'Confirm delete feature/work' });
+    expect(deleteLocalGroup).toHaveFocus();
+    fireEvent.click(deleteLocalGroup.querySelector('button:last-of-type'));
+    expect(screen.getByRole('button', { name: 'Delete feature/work' })).toHaveFocus();
+
+    fireEvent.click(deleteRemote);
+    const deleteRemoteGroup = screen.getByRole('group', { name: 'Confirm delete branch origin/remote-only' });
+    expect(deleteRemoteGroup).toHaveFocus();
+    fireEvent.click(deleteRemoteGroup.querySelector('button:last-of-type'));
+    expect(screen.getByRole('button', { name: 'Delete branch origin/remote-only' })).toHaveFocus();
   });
 });

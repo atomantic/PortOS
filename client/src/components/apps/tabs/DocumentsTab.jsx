@@ -215,7 +215,7 @@ export default function DocumentsTab({ appId, repoPath }) {
     <div className="max-w-5xl space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="text-lg font-semibold text-white">Documents</h3>
+          <h2 className="text-lg font-semibold text-white">Documents</h2>
           <p className="text-sm text-gray-500">
             Markdown from {repoPath ? repoPath.split('/').pop() : 'repo'}
             {docs.length > 0 && <span className="ml-2">· {docs.length} in docs/</span>}
@@ -231,8 +231,8 @@ export default function DocumentsTab({ appId, repoPath }) {
       </div>
 
       {listFailed && (
-        <div className="bg-port-card border border-port-error/40 rounded-lg p-3 flex items-center gap-2 text-sm text-port-error">
-          <AlertTriangle size={16} />
+        <div role="alert" className="bg-port-card border border-port-error/40 rounded-lg p-3 flex items-center gap-2 text-sm text-port-error">
+          <AlertTriangle size={16} aria-hidden="true" />
           <span>
             Could not load the document list{documents.length > 0 ? ' — showing the last known list' : ''}.
           </span>
@@ -337,6 +337,8 @@ export default function DocumentsTab({ appId, repoPath }) {
               <div className="space-y-3">
                 {pendingPick && (
                   <InlineConfirmRow
+                    autoFocus
+                    aria-label={`Confirm discarding unsaved changes to ${activeDoc}`}
                     question={`Discard your unsaved changes to ${activeDoc}?`}
                     confirmText="Discard"
                     cancelText="Keep editing"
@@ -395,7 +397,7 @@ export default function DocumentsTab({ appId, repoPath }) {
                   : <p className="text-gray-500 text-sm italic">This document is empty.</p>}
               </div>
             ) : selectedDoc ? (
-              <div className="flex items-center gap-3 text-sm text-gray-400">
+              <div role="alert" className="flex items-center gap-3 text-sm text-gray-400">
                 <p>Failed to load document</p>
                 <button
                   onClick={() => setDocReloadNonce(value => value + 1)}

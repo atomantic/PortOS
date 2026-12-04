@@ -60,17 +60,31 @@ describe('OverviewTab PortOS registration removal', () => {
     getAppSpriteBindings.mockResolvedValue({ bindings: [] });
   });
 
-  it('explains that removal keeps the repository and requires confirmation', async () => {
+  it('explains that removal keeps the repository, requires confirmation, and restores focus on cancel', async () => {
     const user = userEvent.setup();
-    renderOverview();
+    renderOverview({
+      ...APP,
+      startCommands: ['npm start'],
+      pm2Status: { api: { name: 'example-api', status: 'online' } },
+    });
 
-    expect(screen.getByRole('button', { name: 'Remove from PortOS' })).toBeTruthy();
+    for (const title of ['Repository Path', 'Editor Command', 'Start Commands', 'PM2 Processes', 'PortOS registration']) {
+      expect(screen.getByRole('heading', { level: 2, name: title })).toBeTruthy();
+    }
+
+    const removeBtn = screen.getByRole('button', { name: 'Remove from PortOS' });
+    expect(removeBtn).toBeTruthy();
     expect(screen.getByText(/without deleting its repository from disk/)).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'Remove from PortOS' }));
+    await user.click(removeBtn);
 
-    expect(screen.getByText('Remove Example App from PortOS? Its repository will stay on disk.')).toBeTruthy();
+    const confirmGroup = screen.getByRole('group', { name: 'Confirm removal of Example App from PortOS' });
+    expect(confirmGroup).toHaveTextContent('Remove Example App from PortOS? Its repository will stay on disk.');
+    expect(confirmGroup).toHaveFocus();
     expect(deleteApp).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Keep' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove from PortOS' })).toHaveFocus());
   });
 
   it('removes the association and returns to the app registry after confirmation', async () => {

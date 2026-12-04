@@ -604,12 +604,19 @@ function AppDetail() {
           onChange={(id) => navigate(`/apps/${appId}/${id}`)}
           mobileCompact
           ariaLabel="App sections"
+          controlsIdPrefix="app-detail-tabpanel"
           className="mt-4 -mb-4"
         />
       </div>
 
       {/* Tab Content */}
-      <div className="flex-1 overflow-auto p-4 sm:p-6 space-y-4">
+      <div
+        role="tabpanel"
+        id={`app-detail-tabpanel-${effectiveTab}`}
+        aria-labelledby={visibleTabs.some((t) => t.id === effectiveTab) ? `tab-${effectiveTab}` : undefined}
+        aria-label={visibleTabs.some((t) => t.id === effectiveTab) ? undefined : availableTabs.find((t) => t.id === effectiveTab)?.label}
+        className="flex-1 overflow-auto p-4 sm:p-6 space-y-4"
+      >
         {launchProcess && (
           <DesktopLaunchProgress
             appId={appId}

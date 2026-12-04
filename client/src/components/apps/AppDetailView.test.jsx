@@ -516,3 +516,35 @@ describe('action button active states and aria-busy', () => {
   });
 });
 
+describe('AppDetailView tabpanel and heading hierarchy', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getApp.mockResolvedValue(FULL_APP);
+  });
+
+  it('wires TabPills controlsIdPrefix to a matching role="tabpanel" and renders h2 headings under the h1', async () => {
+    renderDetail(`/apps/${FULL_APP.id}/overview`);
+
+    expect(await screen.findByRole('heading', { level: 1, name: FULL_APP.name })).toBeInTheDocument();
+    const overviewTab = screen.getByRole('tab', { name: 'Overview' });
+    expect(overviewTab).toHaveAttribute('id', 'tab-overview');
+    expect(overviewTab).toHaveAttribute('aria-controls', 'app-detail-tabpanel-overview');
+
+    const overviewPanel = screen.getByRole('tabpanel');
+    expect(overviewPanel).toHaveAttribute('id', 'app-detail-tabpanel-overview');
+    expect(overviewPanel).toHaveAttribute('aria-labelledby', 'tab-overview');
+    expect(screen.getByRole('heading', { level: 2, name: 'Repository Path' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Agent Operations' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'Documents' })).toBeInTheDocument();
+    const docsTab = screen.getByRole('tab', { name: 'Documents' });
+    expect(docsTab).toHaveAttribute('aria-controls', 'app-detail-tabpanel-documents');
+    expect(overviewTab).not.toHaveAttribute('aria-controls');
+
+    const docsPanel = screen.getByRole('tabpanel');
+    expect(docsPanel).toHaveAttribute('id', 'app-detail-tabpanel-documents');
+    expect(docsPanel).toHaveAttribute('aria-labelledby', 'tab-documents');
+  });
+});
+

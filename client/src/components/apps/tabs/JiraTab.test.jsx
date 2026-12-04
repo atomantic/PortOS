@@ -90,12 +90,20 @@ describe('JiraTab', () => {
     expect(getMySprintTickets).not.toHaveBeenCalled();
   });
 
-  it('says "couldn\'t load" with a retry when the sprint fetch fails', async () => {
+  it('says "couldn\'t load" inside an alert with a retry when the sprint fetch fails', async () => {
     getMySprintTickets.mockRejectedValue(new Error('JIRA unreachable'));
     renderTab();
 
-    expect(await screen.findByText(/Couldn't load sprint tickets — JIRA unreachable/)).toBeInTheDocument();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/Couldn't load sprint tickets — JIRA unreachable/);
     expect(screen.getByRole('button', { name: /Retry loading sprint tickets/ })).toBeInTheDocument();
     expect(screen.queryByText(/No tickets assigned to you/)).not.toBeInTheDocument();
+  });
+
+  it('uses h2 headings for primary JIRA tab sections', async () => {
+    renderTab();
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'JIRA Configuration' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'My Sprint Tickets' })).toBeInTheDocument();
   });
 });
