@@ -97,14 +97,15 @@ describe.skipIf(!chrome)('shot editor render selector layout', () => {
                     { kind: 'video', assetId: 'alternate', takeId: 'alternate-take' },
                   ] } : { takes: [] }) });
                 const card = h('main', { style: { width: width + 'px', maxWidth: '100%', padding: params.has('drawer') ? '0' : '8px', boxSizing: 'border-box' } },
-                  h(SceneCard, { scene, project: params.has('refine') || params.has('compare') ? { id: 'test-project', scenes: [scene] } : undefined, index: 0, expanded: true, videoModels: models,
+                  h(SceneCard, { scene, project: params.has('refine') || params.has('compare') ? { id: 'test-project', scenes: [scene] } : undefined, position: { index: 0 }, media: { videoModels: models },
                     ...(params.has('compare') ? { composition: { songAudioUrl: '/data/music/fixture.wav', aspect: '1:1' } } : {}),
-                    onSelectTake: (target, take) => (window.takeSelections ||= []).push([target.videoHistoryId, take.takeId]),
+                    actions: {
+                      onSelectTake: (target, take) => (window.takeSelections ||= []).push([target.videoHistoryId, take.takeId]),
                     onGenerateVideo: () => (window.videoRequests ||= []).push('video'),
                     onGenerateFrame: (_scene, payload) => (window.frameRenderRequests ||= []).push(payload),
                     onGenerateEndFrame: params.has('frames') ? () => {} : undefined,
                     onSetDone: (_id, checked) => setScene(current => ({ ...current, shotSheet: { ...current.shotSheet, checked } })),
-                    onEditLocal: (_id, patch) => setScene(current => ({ ...current, ...patch })), onSave: () => {} }));
+                    onEditLocal: (_id, patch) => setScene(current => ({ ...current, ...patch })), onSave: () => {} } }));
                 return params.has('drawer') ? h(Drawer, { open: true, showHeader: false, title: 'Shot editor', onClose: () => {} }, card) : card;
               }
               createRoot(document.getElementById('root')).render(
