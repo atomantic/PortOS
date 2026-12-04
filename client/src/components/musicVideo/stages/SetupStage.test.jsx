@@ -124,4 +124,36 @@ describe('Song step', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm instrumental' }));
     expect(save).toHaveBeenCalledWith(expect.objectContaining({ lyricsMode: 'instrumental', timingNotes: '' }));
   });
+
+  it('saves a song with no lyrics as instrumental from the Lyrics step, keeping an unsaved planning draft in step', async () => {
+    const save = vi.fn(async () => ({}));
+    const setPlanning = vi.fn();
+    const project = { id: 'p', trackId: 't', audioAnalysis: {}, productionReview: { draft: { cast: 'kept', lyricsMode: 'vocal', timingStatus: 'provisional' } } };
+    render(<SetupStage board={board(project, { productionReview: review({ save }), planningDraft: [{ cast: 'edited' }, setPlanning] })} />);
+    const lyricsStep = screen.getByRole('region', { name: 'Step 3: Lyrics' });
+    expect(within(lyricsStep).getByText('To do')).toBeTruthy();
+    fireEvent.click(within(lyricsStep).getByRole('button', { name: 'No lyrics (instrumental)' }));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ cast: 'kept', lyricsMode: 'instrumental' }));
+    await vi.waitFor(() => expect(setPlanning).toHaveBeenCalledWith({ cast: 'edited', lyricsMode: 'instrumental' }));
+  });
+
+  it('shows a saved instrumental as done on the Lyrics and timing steps, with a way back', () => {
+    const save = vi.fn(async () => ({}));
+    const project = { id: 'p', trackId: 't', audioAnalysis: {}, productionReview: { draft: { lyricsMode: 'instrumental' } } };
+    render(<SetupStage board={board(project, { productionReview: review({ save }) })} />);
+    const lyricsStep = screen.getByRole('region', { name: 'Step 3: Lyrics' });
+    expect(within(lyricsStep).getByText('Done')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Step 4: Time and verify' })).getByText('Done')).toBeTruthy();
+    expect(within(lyricsStep).getByText(/saved as an instrumental/)).toBeTruthy();
+    // The timing check below agrees instead of still offering the vocal check.
+    expect(screen.getByRole('radio', { name: 'Instrumental' })).toBeChecked();
+    fireEvent.click(within(lyricsStep).getByRole('button', { name: 'This song has lyrics' }));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ lyricsMode: 'vocal' }));
+  });
+
+  it('offers no instrumental shortcut once the song has lyric lines', () => {
+    const project = { id: 'p', trackId: 't', audioAnalysis: {}, lyricCues: [{ id: 'c', text: 'hi', startSec: 1, endSec: 2 }], productionReview: { draft: { lyricsMode: 'vocal' } } };
+    render(<SetupStage board={board(project, { productionReview: review() })} />);
+    expect(screen.queryByRole('button', { name: 'No lyrics (instrumental)' })).toBeNull();
+  });
 });

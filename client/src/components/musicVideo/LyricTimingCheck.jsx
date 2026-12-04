@@ -7,6 +7,47 @@ const EMPTY_DRAFT = { cast: '', environments: '', visualLanguage: '', motionLang
   lyricsMode: 'vocal', timingStatus: 'provisional', timingNotes: '', storyboard: [] };
 const buttonClass = 'min-h-[44px] rounded border border-port-border bg-port-bg px-3 py-1.5 text-sm disabled:opacity-50 pointer-fine:sm:min-h-0';
 
+// Keep the page's unsaved planning draft in step with what the server now holds.
+const syncPlanningDraft = (planning, fields) => { if (planning?.[0]) planning[1]({ ...planning[0], ...fields }); };
+
+/** Save song-content fields onto the production draft, then mirror them into the unsaved planning draft. */
+async function writeSongContent({ project, review, planning }, fields) {
+  const saved = { ...EMPTY_DRAFT, ...(project.productionReview?.draft || {}) };
+  if (await review.save({ ...saved, ...fields })) syncPlanningDraft(planning, fields);
+}
+
+/**
+ * Step 3's one-click answer for a song with no words. It saves the same
+ * `lyricsMode: 'instrumental'` the timing check confirms, so the Lyrics and
+ * Time-and-verify steps both finish, alignment never starts, and the AI plan
+ * cuts on sections and beats with no lyric lines to interpret. Once saved it
+ * offers the way back for a song that does have words. A failed save shows
+ * in the timing check below (one alert for the shared review).
+ */
+export function InstrumentalSongChoice({ project, review, planning = null, disabled = false }) {
+  const lyrics = lyricSetupState(project, review.readiness);
+  const busy = disabled || review.busy || !review.current;
+  if (!lyrics.instrumental && lyrics.lines > 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {lyrics.instrumental ? (
+        <>
+          <p role="status" className="text-sm text-port-success">No lyrics: saved as an instrumental. The AI plan works from sections and beats.</p>
+          <button type="button" className={buttonClass} disabled={busy}
+            onClick={() => writeSongContent({ project, review, planning }, { lyricsMode: 'vocal' })}>
+            This song has lyrics
+          </button>
+        </>
+      ) : (
+        <button type="button" className={buttonClass} disabled={busy}
+          onClick={() => writeSongContent({ project, review, planning }, { lyricsMode: 'instrumental' })}>
+          No lyrics (instrumental)
+        </button>
+      )}
+    </div>
+  );
+}
+
 /**
  * The Song step's last check: is this a vocal song whose word timings you have
  * listened to and verified, or an instrumental? It writes the same production
@@ -35,11 +76,8 @@ export default function LyricTimingCheck({ project, review, planning = null, dis
   const busy = disabled || review.busy || !review.current;
   const notesId = `mv-timing-notes-${project.id}`;
 
-  // Keep the page's unsaved planning draft in step with what the server now holds.
-  const syncPlanning = (fields) => { if (planning?.[0]) planning[1]({ ...planning[0], ...fields }); };
-  const write = async (fields) => {
-    if (await review.save({ ...saved, ...fields })) syncPlanning(fields);
-  };
+  const syncPlanning = (fields) => syncPlanningDraft(planning, fields);
+  const write = (fields) => writeSongContent({ project, review, planning }, fields);
   const reverify = async () => {
     const timingNotes = notes.trim();
     // The alignment route records the verification on the draft server-side.
