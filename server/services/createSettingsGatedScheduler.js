@@ -19,6 +19,7 @@ async function readStrictSettings() {
 export function createSettingsGatedScheduler({
   id, label, source, toRegistration, run,
   readSettings = readStrictSettings, useSettingsSnapshot = true, listenForSettings = true,
+  listenForInvalidation = useSettingsSnapshot,
   inventorySource,
   getLastRunAt, checkEvent = false, cancelOnInitialDisable = false,
   onDisabled, onRegistered, onRegistrationError, onChange, catchUp,
@@ -147,7 +148,7 @@ export function createSettingsGatedScheduler({
       if (id && !desired && !disabled) {
         if (cancelOnInitialDisable && disabled === undefined) cancel(id);
         if (catchUp?.cancelOnChange && changed) cancel(catchUp.id);
-        onDisabled?.(changed);
+        onDisabled?.(changed, read.settings);
       }
       changed ||= disabled === undefined;
       disabled = entries.length === 0;
@@ -178,7 +179,7 @@ export function createSettingsGatedScheduler({
     settingsEvents.on('settings:updated', (settings) =>
       reconcile(useSettingsSnapshot ? settings : undefined).catch(err =>
         console.error(`❌ ${resyncLabel} ${updateAction} failed: ${err.message}`)));
-    if (useSettingsSnapshot) {
+    if (listenForInvalidation) {
       settingsEvents.on('settings:invalidated', () => reconcile().catch(err =>
         console.error(`❌ ${resyncLabel} invalidation re-sync failed: ${err.message}`)));
     }
@@ -187,11 +188,22 @@ export function createSettingsGatedScheduler({
 }
 
 /** Adapt interval sync domains, whose own config getters also serve their tick handlers. */
-export function createSyncScheduler({ id, label, icon, source, getConfig, runSync, getLastRunAt, listenForSettings }) {
+export function createSyncScheduler({ id, label, icon, source, featureId, getConfig, runSync, getLastRunAt, listenForSettings }) {
   const logLabel = `${icon} ${label} sync scheduler`;
+  // Lazy import keeps instanceFeatures.js (and its DB-reaching userActions edge)
+  // out of the static closure of schedulers that have no instance-feature gate.
+  const isFeatureEnabled = featureId
+    ? async () => (await import('./instanceFeatures.js')).isInstanceFeatureEnabled(featureId)
+    : null;
   const scheduler = createSettingsGatedScheduler({
-    id, label: logLabel, source, listenForSettings, useSettingsSnapshot: false, checkEvent: true,
-    readSettings: async () => ({ settings: await getConfig() }),
+    id, label: logLabel, source, listenForSettings, useSettingsSnapshot: false,
+    listenForInvalidation: Boolean(featureId), checkEvent: true,
+    readSettings: async () => {
+      if (isFeatureEnabled && !await isFeatureEnabled()) {
+        return { settings: { enabled: false, featureDisabled: true } };
+      }
+      return { settings: await getConfig() };
+    },
     toRegistration: ({ enabled, intervalMinutes }) => enabled ? { intervalMs: intervalMinutes * 60_000 } : null,
     getLastRunAt: async () => {
       if (!getLastRunAt) return null;
@@ -202,9 +214,17 @@ export function createSyncScheduler({ id, label, icon, source, getConfig, runSyn
         return null;
       }
     },
-    onDisabled: () => console.log(`${logLabel}: disabled in settings — skipping`),
+    onDisabled: (_, settings) => console.log(
+      settings?.featureDisabled
+        ? `${logLabel}: feature disabled on this instance — skipping`
+        : `${logLabel}: disabled in settings — skipping`,
+    ),
     onRegistered: (_, { intervalMinutes }) => console.log(`${logLabel}: registered every ${intervalMinutes}min`),
     run: async () => {
+      if (isFeatureEnabled && !await isFeatureEnabled()) {
+        console.log(`${logLabel}: feature disabled since registration — skipping run`);
+        return;
+      }
       if (!(await getConfig()).enabled) {
         console.log(`${logLabel}: disabled since registration — skipping run`);
         return;

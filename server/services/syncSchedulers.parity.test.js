@@ -24,6 +24,9 @@ vi.mock('./eventScheduler.js', async () => {
 });
 
 const enabledConfig = async () => ({ enabled: true, intervalMinutes: 25 });
+vi.mock('./instanceFeatures.js', () => ({
+  isInstanceFeatureEnabled: vi.fn(async () => true),
+}));
 vi.mock('./imessageSync.js', () => ({
   getImessageConfig: enabledConfig,
   runSync: vi.fn(),
