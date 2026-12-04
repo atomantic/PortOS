@@ -11,6 +11,7 @@ import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { generateMemoryEmbedding } from './memoryEmbeddings.js';
 import { extractAndStoreMemories } from './memoryExtractor.js';
 import * as notifications from '../notifications.js';
+import { syncMemoryItemSchema } from '../../lib/memoryValidation.js';
 
 vi.mock('../cos/cosState.js', () => ({ getDomainAutonomyMode: vi.fn() }));
 vi.mock('../domainUsage.js', () => ({
@@ -348,6 +349,41 @@ describe('extractAndStoreMemories', () => {
         status: 'pending_approval'
       })
     ]);
+  });
+
+  describe('bounds every stored memory to the federation row schema', () => {
+    const longTag = 'x'.repeat(51);
+    const tags = ['', longTag, ...Array.from({ length: 28 }, (_, i) => `tag-${i}`)];
+    const oversized = `Reviewers\0 benefit from a written recap. ${'detail '.repeat(2000)}`;
+    const verdicts = {
+      'an LLM result': {
+        verdict: {
+          usedLLM: true,
+          memories: [{ type: 'insight', category: 'communication', content: oversized, confidence: 0.9, tags: [...tags, 'tag-0'] }],
+        },
+      },
+      'a <MEMORY> block': {
+        verdict: { usedLLM: false, skipped: 'classifier-unavailable' },
+        output: `<MEMORY type="insight" category="communication" confidence="0.9">\n${oversized}\nTags: ${tags.join(', ')}\n</MEMORY>`,
+      },
+    };
+
+    it.each(Object.keys(verdicts))('from %s', async (source) => {
+      const { verdict, output: agentOutput = output } = verdicts[source];
+      classifyMemories.mockResolvedValue(verdict);
+
+      await extractAndStoreMemories(agentId, taskId, agentOutput, task);
+
+      expect(createMemory).toHaveBeenCalledTimes(1);
+      const [stored] = createMemory.mock.calls[0];
+      const now = new Date().toISOString();
+      const row = { ...stored, id: '00000000-0000-4000-8000-000000000001', createdAt: now, updatedAt: now };
+      expect(syncMemoryItemSchema.safeParse(row).success).toBe(true);
+      expect(stored).toMatchObject({ type: 'observation', category: 'communication', confidence: 0.9 });
+      expect(stored.content).toHaveLength(10240);
+      expect(stored.content.startsWith('Reviewers benefit from a written recap.')).toBe(true);
+      expect(stored.tags).toEqual(Array.from({ length: 20 }, (_, i) => `tag-${i}`));
+    });
   });
 
   it('emits both extraction events and creates approval notifications only for unnotified memories', async () => {
