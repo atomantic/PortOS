@@ -128,7 +128,10 @@ export default function CatalogLookReferences({ project, onLinked, checkin = nul
       {children}
       {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
       {!imageAllowed && <p className="text-xs text-port-text-muted">Code-only projects do not allow image references. Change the media mode to use them.</p>}
-      {Object.entries(CATALOG_KINDS).map(([kind, group]) => <section key={kind} aria-label={group.label} className="min-w-0 space-y-2">
+      {/* Catalog links are optional and never affect readiness, so an unlinked
+          subject reads as a neutral state rather than an instruction. */}
+      {!subjects.some((subject) => subject.ingredientId) ? <p className="text-xs text-port-text-muted">No catalog records linked. Linking is optional; link one to reuse its images.</p>
+        : Object.entries(CATALOG_KINDS).map(([kind, group]) => <section key={kind} aria-label={group.label} className="min-w-0 space-y-2">
         <h4 className="text-sm font-medium">{group.label}</h4>
         {!subjects.some((subject) => subject.kind === kind) && <p className="text-xs text-port-text-muted">None linked.</p>}
         {subjects.filter((subject) => subject.kind === kind).map((subject) => {
@@ -148,7 +151,7 @@ export default function CatalogLookReferences({ project, onLinked, checkin = nul
         });
         return (
           <div key={subject.id} className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">{subject.ingredientId ? <Link className="break-words text-xs font-medium text-port-accent" to={`${group.path}/${encodeURIComponent(subject.ingredientId)}`}>{subject.name}</Link> : <p className="text-xs">{subject.name} · Not linked. Use Manage catalog links above.</p>}{subject.catalogFormLabel && <span className="text-xs text-port-text-muted">Look: {subject.catalogFormLabel}</span>}</div>
+            <div className="flex flex-wrap items-center gap-2">{subject.ingredientId ? <Link className="break-words text-xs font-medium text-port-accent" to={`${group.path}/${encodeURIComponent(subject.ingredientId)}`}>{subject.name}</Link> : <p className="text-xs text-port-text-muted">{subject.name} · no catalog record (optional)</p>}{subject.catalogFormLabel && <span className="text-xs text-port-text-muted">Look: {subject.catalogFormLabel}</span>}</div>
             {!subject.ingredientId || (catalogOnly && !checkin) ? null : !media && !catalogOnly ? <p className="text-xs text-port-text-muted">Loading catalog images…</p> : rows === null && !catalogOnly ? <div className="flex flex-wrap items-center gap-2"><p className="text-xs text-port-error">Could not load these images.</p><button type="button" className={BUTTON} onClick={() => setRefresh((n) => n + 1)}>Retry</button></div>
               : <><div role="list" tabIndex={-1} className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] gap-x-1.5">
                 {images.map((item, index) => <CatalogImage key={item.mediaKey} item={item} index={index} subject={subject} disabled={disabled || Boolean(pending) || Boolean(removing)} onUnlink={unlink} canUnlink={subject.kind !== 'character' && !!rows?.some((row) => !row.deleted && row.mediaKey === item.mediaKey && ['portrait', 'reference'].includes(row.kind))} removing={removing?.key === key && removing.ingredientId === subject.ingredientId && removing.imageId === item.mediaKey} onExited={finishRemoval} />)}
