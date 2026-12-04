@@ -130,7 +130,7 @@ const { default: musicVideoRoutes } = await import('./musicVideo.js');
 const projects = await import('../services/musicVideo/projects.js');
 const { assertRevisionOpen } = await import('../services/musicVideo/revisionService.js');
 const { musicVideoEvents } = await import('../services/musicVideo/events.js');
-const { runPromptThroughProvider } = await import('../services/promptRunner.js');
+const { runPromptThroughProvider, resolveProviderAndModel } = await import('../services/promptRunner.js');
 const { mediaJobEvents } = await import('../services/mediaJobQueue/index.js');
 const { __testing: autoReviewBackground } = await import('../services/musicVideo/autoReviewService.js');
 
@@ -299,6 +299,30 @@ describe('opt-in automatic review/retries (#8988)', () => {
     expect(run(current).usage).toEqual({ reviews: 2, generations: 1 });
     expect(runPromptThroughProvider).toHaveBeenCalledTimes(2);
     expect(current.scenes[0].videoHistoryId).toBe('clip-1'); // the approved section was never touched
+  });
+
+  // #21495: a CLI reviewer's frames go through the hub tool-free, so the saved bypass flag is
+  // stripped there and a vendor with no image-read posture is refused before any spawn.
+  it('runs a CLI reviewer through the hub tool-free with its frames and no fallback', async () => {
+    const p = await project();
+    resolveProviderAndModel.mockResolvedValueOnce({ provider: { id: 'reviewer', name: 'Reviewer', type: 'cli', command: 'claude', args: ['--dangerously-skip-permissions'] }, selectedModel: 'vision-1' });
+    h.verdicts.push(PASS);
+    await start(p.id, { maxAttempts: 1, maxGenerations: 0 });
+    await finishDraft(p.id, 1);
+    await settled(p.id, (x) => expect(run(x).attempts[0].review).toBeTruthy());
+    expect(runPromptThroughProvider).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      toolFree: true, allowFallback: false, source: 'music-video-auto-review', screenshots: expect.any(Array),
+      provider: expect.objectContaining({ type: 'cli', command: 'claude' }),
+    }));
+  });
+
+  it('refuses an agy reviewer without running anything', async () => {
+    const p = await project();
+    resolveProviderAndModel.mockResolvedValueOnce({ provider: { id: 'reviewer', name: 'Reviewer', type: 'cli', command: 'agy', args: ['--print', '--dangerously-skip-permissions'] }, selectedModel: null });
+    await start(p.id, { maxAttempts: 1, maxGenerations: 0 });
+    await finishDraft(p.id, 1);
+    await settleAutoReviewBackground();
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
   });
 
   it('a stopped run ignores completion events, then resumes from its checkpoint without repeating a completed attempt', async () => {

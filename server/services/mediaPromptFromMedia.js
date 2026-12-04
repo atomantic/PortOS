@@ -6,7 +6,7 @@ import { isVisionCapableCodexTuiProvider } from '../lib/codex.js';
  * One vision call, any vision-capable provider:
  *   - API (Ollama VLM, LM Studio, OpenAI-compatible) → runPromptThroughProvider
  *     with screenshots + effort
- *   - Vision CLI (codex / claude) → describeImagesFromPaths with the same
+ *   - Vision CLI (codex / claude) → runPromptThroughProvider (toolFree) with the same
  *     files + effort
  *
  * Source resolution:
@@ -24,7 +24,7 @@ import { clampToCharLimit, trimTo } from '../lib/textUtils.js';
 import { extractJson } from '../lib/jsonExtract.js';
 import { PATHS, resolveGalleryImage } from '../lib/fileUtils.js';
 import { extractEvaluationFrames, safeUnder } from '../lib/ffmpeg.js';
-import { isVisionCapableCliProvider } from '../lib/localModelHeuristics.js';
+import { canShowImagesToolFree } from '../lib/imageReviewProviders.js';
 import {
   assertVisionRunUsedImages,
   resolveEffectiveModel,
@@ -32,7 +32,6 @@ import {
 } from './promptRunner.js';
 import { getProviderById } from './provider/providers.js';
 import { loadHistory } from './videoGen/history.js';
-import { describeImagesFromPaths } from './visionCli.js';
 
 const MAX_PROMPT_LEN = 8000;
 const MAX_REASON_LEN = 1200;
@@ -174,7 +173,7 @@ function assertVisionProvider(provider) {
     );
   }
   if (provider.type === 'api' || isVisionCapableCodexTuiProvider(provider)) return 'runner';
-  if (isVisionCapableCliProvider(provider)) return 'cli';
+  if (canShowImagesToolFree(provider)) return 'cli';
   throw new ServerError(
     `Provider "${provider.name || provider.id}" cannot read images. Pick a vision-capable API model (Ollama/LM Studio VLM, gpt-4o, grok, …) or a vision CLI (Claude Code, Codex).`,
     { status: 400, code: 'NOT_VISION_CAPABLE' },
@@ -277,18 +276,9 @@ async function resolvePromptFromMediaSource({ sourceKind, filename, videoId }) {
 
 async function runVision({ provider, kind, model, effort, prompt, screenshots }) {
   const timeout = provider.timeout || VISION_TIMEOUT_MS;
-  if (kind === 'cli') {
-    const result = await describeImagesFromPaths({
-      provider,
-      imagePaths: screenshots,
-      prompt,
-      model,
-      effort,
-      timeout,
-    });
-    return { text: result.text, model, ranProvider: provider };
-  }
-
+  const cli = kind === 'cli';
+  // A CLI provider reads the image `toolFree` (no approval bypass, image-read tool only) and never
+  // falls back, since a fallback TUI would not carry that posture.
   const result = await runPromptThroughProvider({
     provider,
     prompt,
@@ -297,6 +287,7 @@ async function runVision({ provider, kind, model, effort, prompt, screenshots })
     effort,
     screenshots,
     timeout,
+    ...(cli ? { toolFree: true, allowFallback: false } : {}),
   }).catch((err) => {
     throw new ServerError(err?.message || 'Vision prompt failed', {
       status: 502,

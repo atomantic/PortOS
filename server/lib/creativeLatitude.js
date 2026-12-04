@@ -197,6 +197,7 @@ export const OPERATIONAL_RUN_SOURCES = Object.freeze([
   'insights-taste-themes',
   'jira-status-report',
   'jira-title',
+  'vision-describe', // generic image caption/describe over a user-chosen CLI vision provider
   'loop', // user-authored recurring prompts — one tag for every kind, so it can't be split
   'memory-classifier',
   'memory-embedding-summary',

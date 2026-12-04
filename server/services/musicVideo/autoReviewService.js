@@ -36,7 +36,7 @@ import { PATHS, ensureDir } from '../../lib/fileUtils.js';
 import { execFile } from '../../lib/childProcess.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { findFfmpeg, findFfprobe, probeVideoStreamInfo, safeUnder } from '../../lib/ffmpeg.js';
-import { isVisionCapableCliProvider } from '../../lib/localModelHeuristics.js';
+import { canShowImagesToolFree } from '../../lib/imageReviewProviders.js';
 import { getProject, mutateProjectRecord as mutateRecord } from './projects.js';
 import { requireProject } from './requireProject.js';
 const mutateProjectRecord = (id, transform) => mutateRecord(id, transform, { source: 'auto-review' });
@@ -154,15 +154,16 @@ async function callReviewer(run, prompt, screenshots, projectId) {
     };
     await assertProductionContinuation(projectId, run.productionRunId);
   }
-  if (provider.type !== 'api') {
-    if (!isVisionCapableCliProvider(provider)) throw new Error(`Provider "${provider.name || provider.id}" cannot read images`);
-    const { describeImagesFromPaths } = await import('../visionCli.js');
-    const result = await describeImagesFromPaths({ provider, imagePaths: screenshots, prompt, model: selectedModel, timeout: provider.timeout || REVIEW_TIMEOUT_MS, ...(beforeExecute ? { beforeExecute } : {}) });
-    return { text: result.text, used };
-  }
+  const isCli = provider.type !== 'api';
+  if (isCli && !canShowImagesToolFree(provider)) throw new Error(`Provider "${provider.name || provider.id}" cannot read images without tool access`);
+  // `toolFree` makes the hub strip approval bypasses and open only the image-read tool (a vendor
+  // with no such posture is refused). A CLI reviewer never falls back: the fallback provider could be
+  // a TUI, which `toolFree` does not reach.
   const result = await runPromptThroughProvider({
     provider, model: selectedModel, prompt, screenshots, source: 'music-video-auto-review', timeout: provider.timeout || REVIEW_TIMEOUT_MS,
-    ...(beforeExecute ? { beforeExecute, allowFallback: false } : {}),
+    ...(isCli ? { toolFree: true } : {}),
+    ...(beforeExecute ? { beforeExecute } : {}),
+    ...(beforeExecute || isCli ? { allowFallback: false } : {}),
   });
   assertVisionRunUsedImages(result, provider);
   return { text: result.text, used: { ...used, model: result.model || used.model } };

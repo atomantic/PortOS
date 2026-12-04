@@ -1,5 +1,37 @@
-import { describe, it, expect } from 'vitest';
-import { buildArtReviewPrompt, parseOrchestratorVerdict } from './orchestratorReview.js';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { askOrchestrator, buildArtReviewPrompt, parseOrchestratorVerdict } from './orchestratorReview.js';
+
+const h = vi.hoisted(() => ({ resolve: vi.fn(), run: vi.fn() }));
+vi.mock('../promptRunner.js', () => ({
+  resolveProviderAndModel: h.resolve,
+  runPromptThroughProvider: h.run,
+  assertVisionRunUsedImages: vi.fn((_result, provider) => provider),
+}));
+
+// Orchestrator image review runs through the hub, never a hand-rolled CLI spawn (#21495): the
+// hub strips saved approval bypasses and opens only the vendor's image-read tool when `toolFree`.
+describe('askOrchestrator image review', () => {
+  beforeEach(() => { h.resolve.mockReset(); h.run.mockReset().mockResolvedValue({ text: 'ok', model: 'example-model' }); });
+  const orchestrator = { providerId: 'example-cli' };
+
+  it('sends CLI images through the hub tool-free with the caller source, never falling back', async () => {
+    const provider = { id: 'example-cli', type: 'cli', command: 'claude', args: ['--dangerously-skip-permissions'], timeout: 5000 };
+    h.resolve.mockResolvedValue({ provider, selectedModel: 'example-model' });
+    const out = await askOrchestrator({ orchestrator, prompt: 'Review', images: ['/example/a.png'], source: 'music-video-orchestrator-art' });
+    expect(h.run).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      provider, screenshots: ['/example/a.png'], toolFree: true, allowFallback: false, source: 'music-video-orchestrator-art', timeout: 5000,
+    }));
+    expect(out.visual).toBe(true);
+  });
+
+  it('refuses an agy image review (no image-read posture) by going text-only without a screenshot run', async () => {
+    h.resolve.mockResolvedValue({ provider: { id: 'example-cli', type: 'cli', command: 'agy', args: ['--print', '--dangerously-skip-permissions'] }, selectedModel: null });
+    const out = await askOrchestrator({ orchestrator, prompt: 'Review', images: ['/example/a.png'], source: 'music-video-orchestrator-art' });
+    expect(out.visual).toBe(false);
+    expect(h.run.mock.calls[0][0].screenshots).toBeUndefined();
+    expect(h.run.mock.calls[0][0].toolFree).toBeUndefined();
+  });
+});
 
 // The verdict parser is the boundary between free model prose and what an
 // orchestrated run applies to the project, so its refusals are pinned here.
