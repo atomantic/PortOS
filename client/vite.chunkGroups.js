@@ -33,7 +33,6 @@ const buildGroupTest = (packages, suffix = '') =>
 // empty behind `app-initial` (#20751).
 const VENDOR_PRIORITY = 2;
 const APP_INITIAL_PRIORITY = 1;
-const APP_SHARED_PRIORITY = 0;
 
 const VENDOR_CHUNK_GROUPS = [
   { name: 'vendor-react', packages: ['react', 'react-dom'] },
@@ -67,18 +66,12 @@ const VENDOR_CHUNK_GROUPS = [
 // vendor groups also match these, and win them by priority.
 // `app-initial` is only the cold-load graph (`$initial`): one chunk instead of
 // a modulepreload per shared helper, without pulling a lazy route into the
-// shell. `app-shared` then folds helpers that two or more lazy entries share
-// into chunks of at least `minSize`, capped near `maxSize` so a coalesced
-// chunk stays under `chunkSizeWarningLimit`. It ranks below
-// `app-initial`, so a module the shell already loads is not duplicated into
-// the lazy shared chunks. `entriesAware` splits shared modules by the set of
-// lazy entries that use them, so a route loads only chunks some module of its
-// own reaches. A size-only split makes every consumer load a whole grab-bag
-// chunk and chains them into one closure that reaches `vendor-three` from nearly every page. `entriesAwareMergeThreshold` folds a
-// consumer-set chunk below it into a neighbour; it stays small because each
-// merge widens a route's closure (15_000 still reached three.js from the 404
-// page). The cost is more, smaller files; the build test bounds both. Recursive capture stays off: a shared helper must
-// not drag a page-only dependency into every consumer.
+// shell. Everything else is left to rolldown's default placement by consumer
+// set, so a page loads only chunks some module of its own reaches. A tuned
+// `app-shared` group (merge threshold 3_000) folded tiny helpers into unrelated
+// neighbours and made lazy pages download ~24% bytes they never import (#21585).
+// Do not reintroduce a shared-app group without re-measuring per-page lazy
+// closures; the build test pins a small page's closure.
 const APP_MODULE = /\.(?:jsx?|tsx?|mjs|cjs|json)(?:\?.*)?$/;
 // Anchor to this checkout. A build that loads vite.config.js with a scratch
 // root (the bundle-report fixture) is not the PortOS graph and must keep its
@@ -98,17 +91,6 @@ const APP_CHUNK_GROUPS = [
     tags: ['$initial'],
     priority: APP_INITIAL_PRIORITY,
     minSize: 0,
-    includeDependenciesRecursively: false,
-  },
-  {
-    name: 'app-shared',
-    test: isAppModule,
-    minShareCount: 2,
-    entriesAware: true,
-    entriesAwareMergeThreshold: 3_000,
-    minSize: 15_000,
-    maxSize: 500_000,
-    priority: APP_SHARED_PRIORITY,
     includeDependenciesRecursively: false,
   },
 ];
