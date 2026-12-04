@@ -56,13 +56,14 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => ({
   resolveGalleryImage: vi.fn(() => null),
 }));
 
-import { runSceneRender } from './sceneRunner.js';
+import { DEFAULT_CONTINUATION_IMAGE_STRENGTH, runSceneRender } from './sceneRunner.js';
 import { dispatchSceneEvaluation } from './sceneEvaluator.js';
 import { videoConfigurationRevision } from './videoExecution.js';
 import { videoReviewStages } from '../../lib/creativeDirectorVideoReview.js';
 import { enqueueJob, mediaJobEvents } from '../mediaJobQueue/index.js';
 import { getSettings } from '../settings.js';
-import { updateScene, getProject } from './local.js';
+import { updateScene, updateProject, getProject } from './local.js';
+import { extractLastFrame, sampleEvaluationFrames } from '../videoGen/frameExtraction.js';
 import { PATHS, resolveGalleryImage } from '../../lib/fileUtils.js';
 
 const LOCAL_READY = { imageGen: { local: { pythonPath: '/usr/bin/python3' } } };
@@ -400,5 +401,104 @@ describe('Video production review boundary', () => {
     await vi.waitFor(() => expect(mediaJobEvents.off).toHaveBeenCalledWith('completed', completed));
     expect(updateScene).not.toHaveBeenCalled();
     expect(dispatchSceneEvaluation).not.toHaveBeenCalled();
+  });
+});
+
+describe('runSceneRender — continuation and settlement preservation', () => {
+  it('extracts the prior accepted scene last frame and applies the default continuation imageStrength', async () => {
+    getSettings.mockResolvedValue(LOCAL_READY);
+    const prior = scene({ sceneId: 'scene-0', order: 0, status: 'accepted', renderedJobId: 'prior-job' });
+    const next = scene({ sceneId: 'scene-1', order: 1, useContinuationFromPrior: true });
+    const selected = project({ treatment: { scenes: [prior, next] } });
+    getProject.mockResolvedValue(selected);
+    extractLastFrame.mockResolvedValueOnce({ filename: 'example-frame.png' });
+    resolveGalleryImage.mockReturnValue(galleryFrame);
+
+    expect(await runSceneRender(selected, next)).toBe('job-1');
+    expect(extractLastFrame).toHaveBeenCalledWith('prior-job');
+    expect(enqueuedParams()).toMatchObject({
+      mode: 'image',
+      sourceImagePath: galleryFrame,
+      imageStrength: DEFAULT_CONTINUATION_IMAGE_STRENGTH,
+    });
+  });
+
+  it('fails both scene and project on autoAcceptScenes completion when continuation fell back', async () => {
+    getSettings.mockResolvedValue(LOCAL_READY);
+    const next = scene({ sceneId: 'scene-1', order: 1, useContinuationFromPrior: true });
+    const selected = project({ autoAcceptScenes: true, status: 'rendering', treatment: { scenes: [next] } });
+    getProject.mockResolvedValue(selected);
+
+    expect(await runSceneRender(selected, next)).toBe('job-1');
+    const completed = mediaJobEvents.on.mock.calls.find(([event]) => event === 'completed')[1];
+    updateScene.mockClear();
+    completed({ id: 'job-1' });
+
+    await vi.waitFor(() => expect(updateProject).toHaveBeenCalledWith('proj-1', expect.objectContaining({
+      status: 'failed',
+      failureReason: expect.stringContaining('i2v continuation regression detected'),
+    })));
+    expect(updateScene).toHaveBeenCalledWith('proj-1', 'scene-1', expect.objectContaining({
+      status: 'failed',
+      evaluation: expect.objectContaining({ accepted: false, notes: expect.stringContaining('requested continuation') }),
+    }));
+    expect(dispatchSceneEvaluation).not.toHaveBeenCalled();
+  });
+
+  it('short-circuits pre-frame pause with a single project read and skips frame sampling', async () => {
+    getSettings.mockResolvedValue(LOCAL_READY);
+    const shot = scene();
+    const paused = project({ status: 'paused', treatment: { scenes: [shot] } });
+
+    expect(await runSceneRender(project({ status: 'rendering', treatment: { scenes: [shot] } }), shot)).toBe('job-1');
+    const completed = mediaJobEvents.on.mock.calls.find(([event]) => event === 'completed')[1];
+    getProject.mockClear();
+    getProject.mockResolvedValue(paused);
+    updateScene.mockClear();
+
+    completed({ id: 'job-1' });
+    await vi.waitFor(() => expect(updateScene).toHaveBeenCalledWith('proj-1', 'scene-1', {
+      status: 'evaluating',
+      renderedJobId: 'job-1',
+      evaluationFrames: [],
+    }));
+    expect(getProject).toHaveBeenCalledTimes(1);
+    expect(sampleEvaluationFrames).not.toHaveBeenCalled();
+    expect(dispatchSceneEvaluation).not.toHaveBeenCalled();
+  });
+
+  it('preserves the post-frame pause guard when a pause lands during frame sampling', async () => {
+    getSettings.mockResolvedValue(LOCAL_READY);
+    const shot = scene();
+    const active = project({ status: 'rendering', treatment: { scenes: [shot] } });
+    const paused = project({ status: 'paused', treatment: { scenes: [shot] } });
+
+    expect(await runSceneRender(active, shot)).toBe('job-1');
+    const completed = mediaJobEvents.on.mock.calls.find(([event]) => event === 'completed')[1];
+    getProject.mockClear();
+    getProject.mockResolvedValueOnce(active).mockResolvedValueOnce(paused);
+    sampleEvaluationFrames.mockResolvedValueOnce(['job-1-f1.jpg']);
+    updateScene.mockClear();
+
+    completed({ id: 'job-1' });
+    await vi.waitFor(() => expect(updateScene).toHaveBeenCalledWith('proj-1', 'scene-1', {
+      status: 'evaluating',
+      renderedJobId: 'job-1',
+      evaluationFrames: ['job-1-f1.jpg'],
+    }));
+    expect(sampleEvaluationFrames).toHaveBeenCalledWith('job-1');
+    expect(dispatchSceneEvaluation).not.toHaveBeenCalled();
+  });
+
+  it('retries a non-video scene once when enqueue throws a transient error', async () => {
+    getSettings.mockResolvedValue(LOCAL_READY);
+    const shot = scene();
+    const selected = project({ status: 'rendering', treatment: { scenes: [shot] } });
+    getProject.mockResolvedValue(selected);
+    enqueueJob.mockImplementationOnce(() => { throw new Error('temporary queue failure'); });
+
+    expect(await runSceneRender(selected, shot)).toBeNull();
+    expect(enqueueJob).toHaveBeenCalledTimes(2);
+    expect(updateScene).toHaveBeenCalledWith('proj-1', 'scene-1', { status: 'pending', retryCount: 1 });
   });
 });
