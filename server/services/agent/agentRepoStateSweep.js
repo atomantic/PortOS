@@ -46,21 +46,33 @@ function selectPendingCompletionAudits(agents, { onlyAgentIds, recheckClaimHolds
     .sort((a, b) => lastCompletionAuditAttempt(a).localeCompare(lastCompletionAuditAttempt(b)));
 }
 
-// Back off exponentially from one minute to 30 minutes, then double the wait for
-// each further day of failed attempts, up to one day.
-const REPLAY_ATTEMPTS_PER_DAY = 48;
-const MAX_REPLAY_DELAY_MS = 24 * 60 * 60_000;
+// Back off exponentially from one minute to 30 minutes over the first attempts,
+// then double the wait for each further day elapsed since the first replay
+// attempt, up to one day. A hold that never changes settles after about 20 days.
+const DAY_MS = 24 * 60 * 60_000;
+const MAX_REPLAY_DELAY_MS = DAY_MS;
 const MAX_UNCHANGED_DAILY_ATTEMPTS = 14;
-function completionReplayDelayMs(attempt) {
+export function completionReplayDelayMs(attempt, elapsedMs = 0) {
   const base = Math.min(30 * 60_000, 60_000 * 2 ** Math.min(attempt - 1, 5));
-  return Math.min(MAX_REPLAY_DELAY_MS, base * 2 ** Math.min(Math.floor((attempt - 1) / REPLAY_ATTEMPTS_PER_DAY), 6));
+  return Math.min(MAX_REPLAY_DELAY_MS, base * 2 ** Math.min(Math.floor(Math.max(0, Number.isFinite(elapsedMs) ? elapsedMs : 0) / DAY_MS), 6));
+}
+
+// Records that predate replayStartedAt fall back to completedAt.
+function replayElapsedMs(agent, now) {
+  const started = Date.parse(agent.metadata.completionCleanup?.replayStartedAt || agent.completedAt || '');
+  return Number.isFinite(started) ? now - started : 0;
 }
 
 async function recordCompletionReplayAttempt(original) {
   const { recordCompletionCleanup } = await import('../cos/cosAgentLifecycle.js');
+  const now = Date.now();
   const attempt = (original.metadata.completionCleanup?.replayAttempts || 0) + 1;
-  await recordCompletionCleanup(agentIdOf(original), original.startedAt, { lastAttemptAt: new Date().toISOString(),
-    replayAttempts: attempt, retryAt: new Date(Date.now() + completionReplayDelayMs(attempt)).toISOString() });
+  const replayStartedAt = original.metadata.completionCleanup?.replayStartedAt
+    || (attempt === 1 ? new Date(now).toISOString() : undefined);
+  const elapsed = attempt === 1 ? 0 : replayElapsedMs(original, now);
+  await recordCompletionCleanup(agentIdOf(original), original.startedAt, { lastAttemptAt: new Date(now).toISOString(),
+    replayAttempts: attempt, ...(replayStartedAt && { replayStartedAt }),
+    retryAt: new Date(now + completionReplayDelayMs(attempt, elapsed)).toISOString() });
 }
 
 function completionHoldReasons({ repoStateVerification, completionCleanup, cleanupOutcome }) {
@@ -349,7 +361,7 @@ export function createRepoStateSweep({
     const lookup = await loadTaskById(agent.taskId).then(task => ({ task, readable: true }), () => ({ task: null, readable: false }));
     const { task } = lookup;
     const readable = task ? await verifyAndReplayCompletion(agent, task) : await settleTasklessCompletionAudit(agent, lookup);
-    if (completionReplayDelayMs(previous.metadata.completionCleanup?.replayAttempts || 1) === MAX_REPLAY_DELAY_MS) {
+    if (completionReplayDelayMs(previous.metadata.completionCleanup?.replayAttempts || 1, replayElapsedMs(previous, Date.now())) === MAX_REPLAY_DELAY_MS) {
       await settleReplayProgress(previous, await getAgentRecord(agentIdOf(agent)).catch(() => null), readable);
     }
     return true;
