@@ -17,7 +17,7 @@ import '../dashboard/cosDashboard.css';
  */
 export default function DashboardTab({ cos }) {
   const {
-    status, insights, tasks, tasksError, agents, agentsLoaded, agentsError, liveOutputs,
+    status, insights, insightsFailed, tasks, tasksError, agents, agentsLoaded, agentsError, liveOutputs,
     providers, providersLoaded, apps, appsStatus, readApps,
     fetchData, fetchQueue, handleTaskUnblocked, handleTaskDeleted,
   } = cos;
@@ -34,7 +34,7 @@ export default function DashboardTab({ cos }) {
     <div className="cos-dashboard">
       <div className="cos-dashboard__grid">
         <CallPanel />
-        <DecisionsPanel insights={insights} onTaskUnblocked={handleTaskUnblocked} onRefresh={fetchData} />
+        <DecisionsPanel insights={insights} insightsFailed={insightsFailed} onRetryInsights={fetchQueue} onTaskUnblocked={handleTaskUnblocked} onRefresh={fetchData} />
         <AgentsPanel
           agents={agents}
           agentsLoaded={agentsLoaded}

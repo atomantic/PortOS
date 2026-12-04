@@ -169,6 +169,13 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
   // refresh, reconnect or opening the Tasks tab — refreshes the banner.
   // null until the first fetch resolves; preserved across transient failures.
   const [insights, setInsights] = useState(null);
+  // Whether the latest insights read failed. A failure keeps the last good
+  // array, so this only changes what a view shows while it has none yet.
+  const [insightsFailed, setInsightsFailed] = useState(false);
+  const applyInsightsRead = useCallback((data) => {
+    setInsightsFailed(!data?.insights);
+    if (data?.insights) setInsights(data.insights);
+  }, []);
   // Monotonic counter for queue/insight-state writes, so a slow fetchData cannot
   // overwrite a fresher optimistic mutation or fetchQueue result.
   const queueSeqRef = useRef(0);
@@ -384,7 +391,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       // Apply a real insights payload (including a legitimately-empty []); a null
       // from a failed/transient fetch preserves the last-good array so the banner
       // doesn't flicker empty on a blip.
-      if (insightsData?.insights && queueSeqRef.current === queueSeq && tasksCurrent()) setInsights(insightsData.insights);
+      if (queueSeqRef.current === queueSeq && tasksCurrent()) applyInsightsRead(insightsData);
 
       // Status and agents may have moved on (an agent slice read, a spawn event, a
       // pause) while the ancillary reads settled; derive from the newest of both.
@@ -397,7 +404,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       if (pending.dirty && !controller.signal.aborted) refreshPageData();
     });
     return pending.promise;
-  }, [setActiveAgentMeta, applyHealth, markHealthUnavailable, readApps, readAgents, awaitSlice, settleAgentState, readProviders, readStatus, applyStatusRead, readTasks, applyTasksRead]);
+  }, [setActiveAgentMeta, applyHealth, markHealthUnavailable, readApps, readAgents, awaitSlice, settleAgentState, readProviders, readStatus, applyStatusRead, readTasks, applyTasksRead, applyInsightsRead]);
 
   // Coalesce event bursts into a read of the visible queue and scalar shell
   // status. Insights use persisted health; invalidation never runs PM2 repair.
@@ -430,13 +437,13 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
       }
       if (tasksCurrent()) applyTasksRead(tasksRead);
       const insightsData = await insightsRead;
-      if (!controller.signal.aborted && queueSeqRef.current === queueSeq && tasksCurrent() && insightsData?.insights) setInsights(insightsData.insights);
+      if (!controller.signal.aborted && queueSeqRef.current === queueSeq && tasksCurrent()) applyInsightsRead(insightsData);
     }).finally(() => {
       if (queuePending.current === request) queuePending.current = null;
       if (request.dirty && !controller.signal.aborted) refreshQueueData();
     });
     return request.promise;
-  }, [readAgents, awaitSlice, applyStatusRead, settleAgentState, readStatus, agentStateRef, readTasks, applyTasksRead]);
+  }, [readAgents, awaitSlice, applyStatusRead, settleAgentState, readStatus, agentStateRef, readTasks, applyTasksRead, applyInsightsRead]);
 
   // A slice's first read when its flag turns true: queue + insights.
   // Deliberately reads no shell data; status, health and learning are
@@ -454,8 +461,8 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
     if (!current()) return;
     applyTasksRead(tasksRead);
     const insightsData = await insightsRead;
-    if (current() && insightsData?.insights) setInsights(insightsData.insights);
-  }, [readTasks, applyTasksRead]);
+    if (current()) applyInsightsRead(insightsData);
+  }, [readTasks, applyTasksRead, applyInsightsRead]);
 
   const readAgentsSlice = useCallback(async () => {
     agentsSliceRef.current?.abort();
@@ -679,6 +686,7 @@ function useCosPageSnapshot({ activeTab, selectedTask }) {
     statusMessage: avatar.statusMessage,
     learningSummary,
     insights,
+    insightsFailed,
     configAvatarStyle: avatar.configAvatarStyle,
     avatarStyle: avatar.avatarStyle,
     activeAgentCount,

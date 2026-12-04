@@ -27,8 +27,9 @@ const KIND_TONE = {
 };
 const STATUS_TONE = { running: 'active', thinking: 'active', paused: 'warn', failed: 'error' };
 
-const shownEvents = (events) => events
+const shownEvents = (events) => [...new Map(events
   .filter(event => SHOWN_KINDS.has(event.kind) && eventText(event))
+  .map(event => [event.eventId, event])).values()]
   .sort((a, b) => b.sequence - a.sequence)
   .slice(0, SHOWN_LIMIT);
 
@@ -43,13 +44,20 @@ export default function MindPanel() {
   const [name, setName] = useState(null);
   const [error, setError] = useState(null);
   const readSeq = useRef(0);
+  const statusPushes = useRef(0);
 
+  // Pushes that land while a read is in flight are newer than its answer: the
+  // read keeps pushed events past its own newest sequence, and yields the
+  // status to a push that arrived after it started.
   const load = useCallback(() => {
     const seq = ++readSeq.current;
+    const pushesAtStart = statusPushes.current;
     getPersistentMind({ limit: READ_LIMIT }, { silent: true }).then(response => {
       if (seq !== readSeq.current) return;
-      setEvents(shownEvents(response.events || []));
-      setState(response.state || null);
+      const read = response.events || [];
+      const newestRead = read.reduce((max, event) => Math.max(max, event.sequence ?? -Infinity), -Infinity);
+      setEvents(previous => shownEvents([...read, ...(previous || []).filter(event => event.sequence > newestRead)]));
+      if (statusPushes.current === pushesAtStart) setState(response.state || null);
       setName(response.identity?.name || null);
       setError(null);
     }).catch(err => {
@@ -64,10 +72,12 @@ export default function MindPanel() {
 
   useSocketEvent('cos:mind:event', (event) => {
     if (!event?.eventId || !SHOWN_KINDS.has(event.kind)) return;
-    setEvents(previous => shownEvents([event, ...(previous || []).filter(e => e.eventId !== event.eventId)]));
+    setEvents(previous => shownEvents([event, ...(previous || [])]));
   }, { reconcile: load });
   useSocketEvent('cos:mind:status', (next) => {
-    if (typeof next?.status === 'string') setState(next);
+    if (typeof next?.status !== 'string') return;
+    statusPushes.current += 1;
+    setState(next);
   });
 
   const status = state?.status;

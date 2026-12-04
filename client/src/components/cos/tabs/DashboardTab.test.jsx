@@ -12,7 +12,7 @@ const api = vi.hoisted(() => ({
   pauseCosAgent: vi.fn(),
 }));
 const voice = vi.hoisted(() => ({ enabled: true, hostRef: vi.fn(), useVoiceConsole: vi.fn() }));
-const processes = vi.hoisted(() => ({ data: [] }));
+const processes = vi.hoisted(() => ({ data: [], error: null, refetch: vi.fn() }));
 const socketStub = vi.hoisted(() => {
   const listeners = new Map();
   return {
@@ -35,7 +35,7 @@ vi.mock('../../voice/VoiceWidgetGate', () => ({
   useVoiceConsole: voice.useVoiceConsole,
 }));
 vi.mock('../../../hooks/useProcessSnapshot', () => ({
-  useProcessSnapshot: () => ({ data: processes.data, loading: false, error: null }),
+  useProcessSnapshot: () => ({ data: processes.data, loading: false, error: processes.error, refetch: processes.refetch }),
 }));
 // The cards have their own suites; here they only report which records the
 // dashboard handed them.
@@ -86,6 +86,7 @@ describe('Chief of Staff dashboard', () => {
     voice.enabled = true;
     voice.useVoiceConsole.mockReturnValue(voice.hostRef);
     processes.data = [];
+    processes.error = null;
     api.getCosLearningDurations.mockResolvedValue({});
     api.getPersistentMind.mockResolvedValue({ events: [], state: { status: 'idle', enabled: true }, identity: { name: null } });
     api.approveCosTask.mockResolvedValue({ success: true });
@@ -121,9 +122,19 @@ describe('Chief of Staff dashboard', () => {
     expect(cos.handleTaskUnblocked).toHaveBeenCalledWith('sys-1');
   });
 
-  it('says nothing is waiting once the insights read answers empty, and not before', async () => {
+  it('reads as checking while the insights read is still pending', async () => {
     await renderDashboard(makeCos({ insights: null }));
     expect(within(panel('Decisions')).getByText('Checking what needs you…')).toBeInTheDocument();
+  });
+
+  it('offers a retry instead of checking forever when the insights read failed', async () => {
+    const cos = makeCos({ insights: null, insightsFailed: true });
+    await renderDashboard(cos);
+    const decisions = within(panel('Decisions'));
+    expect(decisions.queryByText('Checking what needs you…')).not.toBeInTheDocument();
+    expect(decisions.getByRole('alert')).toHaveTextContent('Could not load decisions');
+    fireEvent.click(decisions.getByRole('button', { name: 'Retry' }));
+    expect(cos.fetchQueue).toHaveBeenCalled();
   });
 
   it('queues what is pending, leaves a task mid-spawn to the running agents, and caps each queue', async () => {
@@ -214,6 +225,52 @@ describe('Chief of Staff dashboard', () => {
       ],
     }));
     expect(panel('Managed apps')).toHaveTextContent('1 up · 1 need a look');
+  });
+
+  it('trusts a read live snapshot over cached status, so a vanished process degrades its app', async () => {
+    processes.data = [{ name: 'web', status: 'online', cpu: 1, memory: 1024, uptime: 60_000, restarts: 0 }];
+    await renderDashboard(makeCos({
+      apps: [{
+        id: 'app-b', name: 'Bravo', overallStatus: 'online', pm2ProcessNames: ['web', 'worker'],
+        pm2Status: { web: { name: 'web', status: 'online' }, worker: { name: 'worker', status: 'online' } },
+      }],
+    }));
+    expect(within(panel('Managed apps')).getByRole('link', { name: /Bravo/ })).toHaveTextContent('Degraded');
+  });
+
+  it('flags a failed live PM2 read and retries it, keeping the cached rows', async () => {
+    processes.data = null;
+    processes.error = new Error('daemon unreachable');
+    await renderDashboard(makeCos({
+      apps: [{ id: 'app-a', name: 'Alpha', overallStatus: 'online', pm2ProcessNames: ['web'], pm2Status: { web: { name: 'web', status: 'online' } } }],
+    }));
+    const apps = within(panel('Managed apps'));
+    expect(apps.getByRole('alert')).toHaveTextContent('Could not load live PM2 status — daemon unreachable');
+    expect(apps.getByRole('link', { name: /Alpha/ })).toHaveTextContent('Online');
+    fireEvent.click(apps.getByRole('button', { name: 'Retry' }));
+    expect(processes.refetch).toHaveBeenCalled();
+  });
+
+  it('keeps thoughts and status pushed while the mind read was in flight', async () => {
+    let answer;
+    api.getPersistentMind.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await renderDashboard(makeCos());
+    act(() => {
+      socketStub.receive('cos:mind:event', { eventId: 'e9', sequence: 9, kind: 'mind.reply', at: '2026-12-03T10:09:00Z', data: { displayText: 'Pushed while reading' } });
+      socketStub.receive('cos:mind:status', { status: 'idle', enabled: true });
+    });
+    await act(async () => answer({
+      identity: { name: null },
+      state: { status: 'thinking', enabled: true },
+      events: [{ eventId: 'e1', sequence: 1, kind: 'mind.thought', at: '2026-12-03T10:00:00Z', data: { displayText: 'Older thought' } }],
+    }));
+    const mind = panel('Persistent mind');
+    expect(within(mind).getAllByRole('listitem').map(li => li.textContent)).toEqual([
+      expect.stringContaining('Pushed while reading'),
+      expect.stringContaining('Older thought'),
+    ]);
+    expect(mind).toHaveTextContent('idle');
+    expect(mind).not.toHaveTextContent(/thinking/i);
   });
 
   it('shows what the mind thought, newest first, and takes pushed thoughts without bookkeeping', async () => {
