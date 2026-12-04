@@ -5,6 +5,7 @@ import { resumeAudioContext, acquireAudioSession } from '../lib/audioContext.js'
 import { float32ToWav16k, MAX_VOICE_AUDIO_BYTES } from '../lib/audioRecorder.js';
 import { markVoiceTiming } from './voiceTimingDebug.js';
 import { cancelVoicePlayback, detectAudioRoute, isHeadsetAudioRoute, isInTtsEchoWindow, isTtsActive } from './voicePlayback.js';
+import { beginClientVoiceTurn } from './voiceTurn.js';
 
 // ─── Continuous mode (hands-free VAD) ─────────────────────────────────────
 // AudioWorklet streams PCM, RMS-based VAD auto-submits on silence, and
@@ -146,6 +147,9 @@ const submitUtterance = async (capture) => {
     return;
   }
   markVoiceTiming(`audio.sent ${wav.byteLength}B (encoded)`);
+  // The server aborts any turn still running when this one arrives; retire it
+  // here too so its frames already in flight are not played.
+  beginClientVoiceTurn();
   socket.emit('voice:turn', { audio: wav, mimeType: 'audio/wav' });
   capture.callbacks?.onSubmit?.({ submitted: true, peak, size: wav.byteLength });
 };

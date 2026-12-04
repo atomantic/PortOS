@@ -319,10 +319,11 @@ describe('voice:text turn recovery', () => {
     if (allowed) {
       expect(socket.emitted.some(({ event }) => event === 'voice:error')).toBe(false);
     } else {
+      const { turnId } = runTurn.mock.calls.at(-1)[0];
       expect(socket.emitted).toContainEqual({
-        event: 'voice:error', payload: { stage: 'text', code: 'HOST_CONTROL_FORBIDDEN', message: 'Host control required' },
+        event: 'voice:error', payload: { turnId, stage: 'text', code: 'HOST_CONTROL_FORBIDDEN', message: 'Host control required' },
       });
-      expect(socket.emitted).toContainEqual({ event: 'voice:idle', payload: { reason: 'error' } });
+      expect(socket.emitted).toContainEqual({ event: 'voice:idle', payload: { turnId, reason: 'error' } });
     }
   });
 
@@ -336,13 +337,16 @@ describe('voice:text turn recovery', () => {
     socket.fire('voice:text', { text: 'hello' });
     await vi.waitFor(() => expect(socket.emitted.filter((e) => e.event === 'voice:idle')).toHaveLength(1));
 
+    // The failed turn's own error and idle carry the id the turn ran under.
+    const { turnId } = runTurn.mock.calls.at(-1)[0];
+    expect(turnId).toEqual(expect.any(String));
     expect(socket.emitted.filter((e) => e.event === 'voice:error')).toEqual([{
       event: 'voice:error',
-      payload: { stage: 'text', message: 'Voice LLM request timed out' },
+      payload: { turnId, stage: 'text', message: 'Voice LLM request timed out' },
     }]);
     expect(socket.emitted.filter((e) => e.event === 'voice:idle')).toEqual([{
       event: 'voice:idle',
-      payload: { reason: 'error' },
+      payload: { turnId, reason: 'error' },
     }]);
   });
 

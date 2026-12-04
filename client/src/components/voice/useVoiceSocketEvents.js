@@ -11,16 +11,20 @@ import {
   whenVoiceTurnAudioDrained,
 } from '../../services/voiceClient';
 import { markVoiceTiming } from '../../services/voiceTimingDebug';
+import { claimVoiceTurnEvent, getVoiceTurn } from '../../services/voiceTurn';
 import { doClick, doFill, doSelect, doSetCheckbox } from '../../services/uiInteract';
 import { mergeVoiceSourceCards } from '../../../../lib/voiceSourceRoutes.js';
 import { readVoiceSourceCards } from './VoiceSourceCards';
 import { pushUiIndexAfterAction } from './useVoiceUiSync';
+import { currentRestStage, settleStage } from './voiceStage';
 import toast from '../ui/Toast';
 
 /**
  * Subscribes `VoiceWidget` to server-pushed `voice:*` events, DOM-action
  * commands, screenshot frame requests, and proactive CoS speech while voice is
- * enabled.
+ * enabled. Turn-scoped events apply only to the current turn record
+ * (`services/voiceTurn.js`): an event for a retired turn is ignored, whatever
+ * order it arrives in.
  */
 export function useVoiceSocketEvents({
   enabled,
@@ -31,7 +35,6 @@ export function useVoiceSocketEvents({
   turnGenerationRef,
   handleStartRef,
   handleStopRef,
-  activeStages,
   appendHistory,
   appendAssistantDelta,
   clearHistory,
@@ -39,9 +42,8 @@ export function useVoiceSocketEvents({
   setDictationActive,
   setVisionEnabled,
 }) {
+  // The source cards of the current server turn and whether its reply began.
   const sourceTurnRef = useRef(null);
-  const socketTurnSeqRef = useRef(0);
-  const activeServerTurnGenerationRef = useRef(turnGenerationRef?.current ?? 0);
   const applyVoiceThemeRef = useRef(applyVoiceTheme);
   const applyVoiceTransceiverRef = useRef(applyVoiceTransceiverAction);
   applyVoiceThemeRef.current = applyVoiceTheme;
@@ -52,26 +54,26 @@ export function useVoiceSocketEvents({
     let active = true;
     const isLive = () => active && !disposedRef.current;
 
-    const restState = () => {
-      if (isWebSpeechCapturing()) return 'listening';
-      if (isContinuous()) return 'handsfree';
-      return 'idle';
-    };
-
     const runUiAction = (res, failureMessage) => {
       if (!res.ok) toast.error(failureMessage);
       else pushUiIndexAfterAction();
     };
 
-    const getSourceTurn = (turnId) => {
-      const turn = sourceTurnRef.current;
-      return isLive() && turn && turn.id === turnId
-        && activeServerTurnGenerationRef.current === (turnGenerationRef?.current ?? 0)
-        ? turn : null;
+    // The current turn when this event belongs to it, else null: an event of a
+    // retired turn, or one without an id while the user's new turn waits for its id.
+    const currentTurnOf = (d) => (isLive() ? claimVoiceTurnEvent(d?.turnId) : null);
+
+    // Source-card state for a server-named turn; reset whenever the turn changes.
+    const sourceTurnOf = (turn) => {
+      if (!turn?.turnId) return null;
+      if (sourceTurnRef.current?.turn !== turn) sourceTurnRef.current = { turn, cards: [], started: false };
+      return sourceTurnRef.current;
     };
 
     const offs = [
       onVoiceEvent('voice:transcript', (d) => {
+        const turn = currentTurnOf(d);
+        if (!turn) return;
         // In web-speech mode, user text is already appended client-side when
         // onFinal fires. Server echoes it back with source='text' — skip the
         // duplicate append and do not bump `turnGenerationRef` so a delayed
@@ -80,40 +82,41 @@ export function useVoiceSocketEvents({
         // DOES advance `turnGenerationRef` so any earlier pending fast-path
         // lookup is discarded.
         if (d.source !== 'text' && turnGenerationRef) turnGenerationRef.current += 1;
-        activeServerTurnGenerationRef.current = turnGenerationRef?.current ?? 0;
-        socketTurnSeqRef.current += 1;
-        sourceTurnRef.current = d.turnId ? { id: d.turnId, cards: [], started: false } : null;
+        sourceTurnOf(turn);
         if (d.text && d.source !== 'text') appendHistory({ role: 'user', text: d.text });
         setStage('thinking');
       }),
       // A cold local model: the server saw it was not resident before sending
       // the request, so the wait is a load, not the model thinking.
-      onVoiceEvent('voice:llm:loading', () => {
+      onVoiceEvent('voice:llm:loading', (d) => {
+        if (!currentTurnOf(d)) return;
         setStage((current) => (current === 'thinking' ? 'loading' : current));
       }),
       onVoiceEvent('voice:tool', (d) => {
-        const turn = getSourceTurn(d?.turnId);
-        if (!turn || !d.sourceCards?.length) return;
-        turn.cards = mergeVoiceSourceCards(turn.cards, readVoiceSourceCards(d.sourceCards));
-        if (turn.started && turn.cards.length) appendAssistantDelta('', turn.id, turn.cards);
+        const source = d?.turnId ? sourceTurnOf(currentTurnOf(d)) : null;
+        if (!source || !d.sourceCards?.length) return;
+        source.cards = mergeVoiceSourceCards(source.cards, readVoiceSourceCards(d.sourceCards));
+        if (source.started && source.cards.length) appendAssistantDelta('', d.turnId, source.cards);
       }),
       onVoiceEvent('voice:llm:delta', (d) => {
-        const turn = getSourceTurn(d.turnId);
-        if (d.turnId && !turn) return;
+        const turn = currentTurnOf(d);
+        if (!turn) return;
+        const source = d.turnId ? sourceTurnOf(turn) : null;
         if (d.delta) {
-          if (turn) turn.started = true;
-          appendAssistantDelta(d.delta, d.turnId, turn?.cards);
+          if (source) source.started = true;
+          appendAssistantDelta(d.delta, d.turnId, source?.cards);
         }
         setStage((current) => (current === 'loading' ? 'thinking' : current));
       }),
       onVoiceEvent('voice:llm:done', (d) => {
-        const turn = getSourceTurn(d.turnId);
-        if (turn && !turn.started && turn.cards.length) {
-          turn.started = true;
-          appendAssistantDelta(d.text || '', turn.id, turn.cards);
+        const source = d?.turnId ? sourceTurnOf(currentTurnOf(d)) : null;
+        if (source && !source.started && source.cards.length) {
+          source.started = true;
+          appendAssistantDelta(d.text || '', d.turnId, source.cards);
         }
       }),
-      onVoiceEvent('voice:tts:audio', () => {
+      onVoiceEvent('voice:tts:audio', (d) => {
+        if (!currentTurnOf(d)) return;
         // 'handsfree' is intentionally NOT preserved here — the arrival of
         // TTS audio means the bot is speaking, so stage must advance.
         setStage((current) => (
@@ -122,35 +125,32 @@ export function useVoiceSocketEvents({
       }),
       onVoiceEvent('voice:idle', (d) => {
         if (!isLive()) return;
-        // voice:idle fires when the server finishes *sending* TTS; local
-        // playback may still be running. Wait for drain so stage doesn't
-        // flip off 'speaking' while audio is still playing.
         if (d?.reason === 'reset') {
           sourceTurnRef.current = null;
           clearHistory();
         }
-        if (d?.turnId) {
-          if (!getSourceTurn(d.turnId)) return;
-          sourceTurnRef.current = null;
-        }
-        // If a newer client turn already started before this older turn's
-        // voice:idle arrived, ignore it so its drain cannot reset the newer
-        // turn's thinking/loading stage.
-        if (turnGenerationRef && activeServerTurnGenerationRef.current !== turnGenerationRef.current) return;
-        const idleGeneration = activeServerTurnGenerationRef.current;
-        const idleSocketSeq = socketTurnSeqRef.current;
+        // An older turn's idle, or the server's anonymous idle for a turn the
+        // user already replaced, must not settle the newer turn's stage.
+        const turn = currentTurnOf(d);
+        if (!turn) return;
+        if (d?.turnId) sourceTurnRef.current = null;
+        // voice:idle fires when the server finishes *sending* TTS; local
+        // playback may still be running. Wait for drain so stage doesn't
+        // flip off 'speaking' while audio is still playing, then settle only
+        // if no newer turn began meanwhile.
         whenVoiceTurnAudioDrained().then(() => {
-          if (!isLive()) return;
-          if (turnGenerationRef && idleGeneration !== turnGenerationRef.current) return;
-          if (idleSocketSeq !== socketTurnSeqRef.current) return;
+          if (!isLive() || getVoiceTurn() !== turn) return;
           if (d?.reason === 'turn-complete') markVoiceTiming('audio.drained (turn end)');
-          setStage((current) => (activeStages.has(current) ? current : restState()));
+          setStage(settleStage);
         });
       }),
       onVoiceEvent('voice:error', (d) => {
         if (!isLive()) return;
+        // A retired turn's error is stale; an error without an id is not tied
+        // to a turn (a refused request) and always shows.
+        if (d?.turnId && !currentTurnOf(d)) return;
         toast.error(`Voice: ${d.message}`);
-        setStage(restState());
+        setStage(currentRestStage());
       }),
       onVoiceEvent('voice:navigate', (d) => {
         if (d?.path && typeof d.path === 'string') navigate(d.path);
@@ -233,7 +233,6 @@ export function useVoiceSocketEvents({
     turnGenerationRef,
     handleStartRef,
     handleStopRef,
-    activeStages,
     appendHistory,
     appendAssistantDelta,
     clearHistory,

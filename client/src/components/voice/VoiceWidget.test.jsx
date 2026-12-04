@@ -269,7 +269,7 @@ describe('VoiceWidget accessibility', () => {
     expect(ui.queryByText('PT-01')).not.toBeInTheDocument();
     expect(ui.getByText('example-voice')).toBeInTheDocument();
 
-    act(() => mocks.events.get('voice:llm:delta')?.({ delta: 'Unique reply line' }));
+    act(() => mocks.events.get('voice:llm:delta')?.({ turnId: 'agent-name-turn', delta: 'Unique reply line' }));
     // Transcript appears once, inside the transmission log — not duplicated on top of the avatar.
     expect(ui.getAllByText('Unique reply line')).toHaveLength(1);
     expect(ui.getByRole('log')).toHaveTextContent('Unique reply line');
@@ -291,21 +291,24 @@ describe('VoiceWidget accessibility', () => {
     const capture = { id: 'inbox-1', kind: 'brain_inbox', title: 'Example capture', href: '/brain/inbox?item=inbox-1' };
     const project = { id: 'project-1', kind: 'brain_record', title: 'Example project', href: '/brain/memory/projects/project-1' };
 
+    // Turn ids are unique per server turn, so each mode names its own.
+    const previous = `${mode}-previous`;
+    const current = `${mode}-current`;
     act(() => {
-      receive('voice:transcript', { turnId: 'previous', text: 'Hello' });
-      receive('voice:llm:delta', { turnId: 'previous', delta: 'Hello back.' });
-      receive('voice:transcript', { turnId: 'current', text: 'Look up my notes' });
-      receive('voice:tool', { turnId: 'previous', sourceCards: [{ ...goal, title: 'Stale goal' }] });
-      receive('voice:tool', { turnId: 'current', sourceCards: [goal, { ...goal, href: '//example.com' }] });
+      receive('voice:transcript', { turnId: previous, text: 'Hello' });
+      receive('voice:llm:delta', { turnId: previous, delta: 'Hello back.' });
+      receive('voice:transcript', { turnId: current, text: 'Look up my notes' });
+      receive('voice:tool', { turnId: previous, sourceCards: [{ ...goal, title: 'Stale goal' }] });
+      receive('voice:tool', { turnId: current, sourceCards: [goal, { ...goal, href: '//example.com' }] });
     });
     const log = within(widget).getByRole('log');
     expect(within(log).queryByRole('link')).not.toBeInTheDocument();
     act(() => {
-      receive('voice:idle', { turnId: 'previous', reason: 'turn-complete' });
-      receive('voice:llm:delta', { turnId: 'previous', delta: 'Late text' });
-      receive('voice:llm:delta', { turnId: 'current', delta: 'I found some sources.' });
-      receive('voice:tool', { turnId: 'current', sourceCards: [goal, capture, project] });
-      receive('voice:tool', { turnId: 'current', sourceCards: [{ ...goal, id: 'goal-2', href: '/goals/list/goal-2' }] });
+      receive('voice:idle', { turnId: previous, reason: 'turn-complete' });
+      receive('voice:llm:delta', { turnId: previous, delta: 'Late text' });
+      receive('voice:llm:delta', { turnId: current, delta: 'I found some sources.' });
+      receive('voice:tool', { turnId: current, sourceCards: [goal, capture, project] });
+      receive('voice:tool', { turnId: current, sourceCards: [{ ...goal, id: 'goal-2', href: '/goals/list/goal-2' }] });
     });
 
     const links = within(log).getAllByRole('link');
@@ -588,8 +591,9 @@ describe('VoiceWidget async lifecycle', () => {
     const ui = within(widget);
 
     // Prior turn finishes sending audio and awaits local playback drain.
-    act(() => mocks.events.get('voice:tts:audio')?.({ sentence: 'old reply' }));
-    act(() => mocks.events.get('voice:idle')?.({ reason: 'turn-complete' }));
+    act(() => mocks.events.get('voice:transcript')?.({ turnId: 'drain-old-turn', text: 'old question', source: 'voice' }));
+    act(() => mocks.events.get('voice:tts:audio')?.({ turnId: 'drain-old-turn', sentence: 'old reply' }));
+    act(() => mocks.events.get('voice:idle')?.({ turnId: 'drain-old-turn', reason: 'turn-complete' }));
     await settle();
 
     // User starts a new turn before the prior turn's drain promise settles.
@@ -617,7 +621,7 @@ describe('VoiceWidget async lifecycle', () => {
     await settle();
 
     // Delayed text echo from an earlier server-routed turn arrives while the newer fast path is in flight.
-    act(() => mocks.events.get('voice:transcript')?.({ text: 'earlier question', source: 'text' }));
+    act(() => mocks.events.get('voice:transcript')?.({ turnId: 'echo-earlier-turn', text: 'earlier question', source: 'text' }));
     await settle();
 
     await act(async () => { resolveSecond({ tier: 'server' }); });
@@ -637,7 +641,7 @@ describe('VoiceWidget async lifecycle', () => {
     await settle();
 
     // A genuinely new server-transcribed voice turn starts while the typed fast path is still pending.
-    act(() => mocks.events.get('voice:transcript')?.({ text: 'spoken question', source: 'voice' }));
+    act(() => mocks.events.get('voice:transcript')?.({ turnId: 'spoken-new-turn', text: 'spoken question', source: 'voice' }));
     await settle();
 
     await act(async () => { resolveTyped({ tier: 'nano', reply: 'stale fast reply' }); });
@@ -645,12 +649,15 @@ describe('VoiceWidget async lifecycle', () => {
     expect(voiceClientMock.sendText).not.toHaveBeenCalled();
   });
 
-  it('ignores an older turn voice:idle delivered after a newer typed turn has already started', async () => {
+  it.each([
+    ['with its turn id', { turnId: 'idle-old-turn' }],
+    ['from an older server without a turn id', {}],
+  ])('ignores an older turn voice:idle %s delivered after a newer typed turn has already started', async (_case, idleTurn) => {
     const widget = await renderWidget();
     const ui = within(widget);
 
     // Prior server turn is active.
-    act(() => mocks.events.get('voice:transcript')?.({ text: 'old turn', source: 'voice' }));
+    act(() => mocks.events.get('voice:transcript')?.({ turnId: 'idle-old-turn', text: 'old turn', source: 'voice' }));
     await settle();
 
     // User starts a new typed turn before the prior turn's voice:idle arrives.
@@ -660,9 +667,64 @@ describe('VoiceWidget async lifecycle', () => {
     expect(ui.getByText('Thinking', { selector: '[role="status"]' })).toBeInTheDocument();
 
     // Delayed voice:idle from the older turn arrives after the newer turn started.
-    act(() => mocks.events.get('voice:idle')?.({ reason: 'turn-complete' }));
+    act(() => mocks.events.get('voice:idle')?.({ ...idleTurn, reason: 'turn-complete' }));
     await settle();
     expect(ui.getByText('Thinking', { selector: '[role="status"]' })).toBeInTheDocument();
+  });
+
+  it('ignores an older turn\'s reply, audio and idle that arrive after the newer turn\'s transcript', async () => {
+    const widget = await renderWidget();
+    const ui = within(widget);
+    const receive = (event, data) => act(() => mocks.events.get(event)?.(data));
+
+    receive('voice:transcript', { turnId: 'order-turn-a', text: 'first question', source: 'voice' });
+    receive('voice:transcript', { turnId: 'order-turn-b', text: 'second question', source: 'voice' });
+    receive('voice:llm:delta', { turnId: 'order-turn-a', delta: 'Stale answer' });
+    receive('voice:tts:audio', { turnId: 'order-turn-a', sentence: 'Stale answer' });
+    receive('voice:idle', { turnId: 'order-turn-a', reason: 'turn-complete' });
+    receive('voice:error', { turnId: 'order-turn-a', stage: 'llm', message: 'Stale failure' });
+    await settle();
+
+    expect(ui.getByRole('log')).not.toHaveTextContent('Stale answer');
+    expect(ui.getByText('Thinking', { selector: '[role="status"]' })).toBeInTheDocument();
+    expect(mocks.toast.error).not.toHaveBeenCalled();
+
+    receive('voice:llm:delta', { turnId: 'order-turn-b', delta: 'Fresh answer' });
+    receive('voice:tts:audio', { turnId: 'order-turn-b', sentence: 'Fresh answer' });
+    receive('voice:idle', { turnId: 'order-turn-b', reason: 'turn-complete' });
+    await settle();
+    expect(ui.getByRole('log')).toHaveTextContent('Fresh answer');
+    expect(ui.getByText('Standby', { selector: '[role="status"]' })).toBeInTheDocument();
+  });
+
+  it('shows a failed turn\'s error when the server names a turn the widget has not seen yet', async () => {
+    const widget = await renderWidget();
+    const ui = within(widget);
+    fireEvent.change(ui.getByLabelText('Message to the voice assistant'), { target: { value: 'unheard question' } });
+    fireEvent.click(ui.getByRole('button', { name: 'Send text' }));
+    await settle();
+
+    act(() => mocks.events.get('voice:error')?.({ turnId: 'failed-new-turn', stage: 'text', message: 'Transcription failed' }));
+    act(() => mocks.events.get('voice:idle')?.({ turnId: 'failed-new-turn', reason: 'error' }));
+    await settle();
+    expect(mocks.toast.error).toHaveBeenCalledWith('Voice: Transcription failed');
+    expect(ui.getByText('Standby', { selector: '[role="status"]' })).toBeInTheDocument();
+  });
+
+  it('rests in hands-free after a fast-path turn while the hands-free mic is live', async () => {
+    mocks.getVoiceConfig.mockResolvedValue({ ...ENABLED_CONFIG, llm: { fastPath: { enabled: true } } });
+    mocks.resolveTurn.mockResolvedValueOnce({ tier: 'nano', reply: 'Local reply.' });
+    mocks.isContinuous.mockReturnValue(true);
+    const widget = await renderWidget();
+    const ui = within(widget);
+
+    fireEvent.change(ui.getByLabelText('Message to the voice assistant'), { target: { value: 'quick question' } });
+    fireEvent.click(ui.getByRole('button', { name: 'Send text' }));
+    await settle();
+
+    expect(mocks.speakSynthesized).toHaveBeenCalledWith('Local reply.', expect.anything());
+    expect(voiceClientMock.sendText).not.toHaveBeenCalled();
+    await waitFor(() => expect(ui.getByText('Mic open', { selector: '[role="status"]' })).toBeInTheDocument());
   });
 });
 
@@ -738,10 +800,10 @@ describe('Voice Call console', () => {
     expect(voiceClientMock.prepareVoicePlayback).toHaveBeenCalledTimes(2);
     expect(await ui.findByRole('button', { name: /Voice brain.*not loaded/ })).toBeInTheDocument();
     // A cold model reads as a load, not as thinking, until its first token.
-    act(() => mocks.events.get('voice:llm:loading')?.({ model: 'qwen3:14b' }));
+    act(() => mocks.events.get('voice:llm:loading')?.({ turnId: 'console-turn', model: 'qwen3:14b' }));
     expect(ui.getByText('Loading model', { selector: '[role="status"]' })).toBeInTheDocument();
     expect(ui.getByRole('button', { name: /Voice brain.*loading/ })).toBeInTheDocument();
-    act(() => mocks.events.get('voice:llm:delta')?.({ delta: 'Hi back' }));
+    act(() => mocks.events.get('voice:llm:delta')?.({ turnId: 'console-turn', delta: 'Hi back' }));
     expect(ui.getByText('Thinking', { selector: '[role="status"]' })).toBeInTheDocument();
     expect(ui.getByRole('log')).toHaveTextContent('Hi back');
 

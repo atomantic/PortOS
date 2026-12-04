@@ -1,5 +1,6 @@
 // Voice turn, dictation, UI accessibility, vision, and proactive output logic.
 
+import { randomUUID } from 'node:crypto';
 import { MAX_UI_TEXT_CHARS, truncateOnWordBoundary } from '../../lib/voice/uiTextLimits.js';
 import { socketHasCurrentHostControl } from '../../services/authGate.js';
 import { isIsoDate } from '../../services/brain/brainJournal.js';
@@ -56,6 +57,9 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
     state.ctrl?.abort();
     state.ctrl = new AbortController();
     const { signal } = state.ctrl;
+    // Named before the turn runs so this handler's own error and idle for a
+    // failed turn carry the same id as the turn's events.
+    const turnId = randomUUID().slice(0, 8);
 
     const emit = (event, data) => {
       if (signal.aborted) return;
@@ -65,7 +69,7 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
     try {
       const { runTurn } = await import('../../services/voice/pipeline.js');
       const { transcript, reply, userContent } = await runTurn({
-        audio, mimeType, text, source, history: state.history, emit, signal, state,
+        audio, mimeType, text, source, history: state.history, emit, signal, state, turnId,
         hasHostControl: () => socketHasCurrentHostControl(socket),
       });
       // Don't persist transcript/reply when the turn was aborted or superseded
@@ -84,12 +88,12 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
     } catch (err) {
       if (signal.aborted) return;
       if (err.code === 'HOST_CONTROL_FORBIDDEN') {
-        socket.emit('voice:error', { stage: errorStage, code: err.code, message: err.message });
+        socket.emit('voice:error', { turnId, stage: errorStage, code: err.code, message: err.message });
       } else {
         console.error(`🎙️  ${errorStage} failed: ${err.message}`);
-        socket.emit('voice:error', { stage: errorStage, message: err.message });
+        socket.emit('voice:error', { turnId, stage: errorStage, message: err.message });
       }
-      socket.emit('voice:idle', { reason: 'error' });
+      socket.emit('voice:idle', { turnId, reason: 'error' });
     }
   };
 

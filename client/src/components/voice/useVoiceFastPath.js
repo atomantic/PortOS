@@ -2,13 +2,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import {
   interrupt,
   isVisionCaptureEnabled,
-  isWebSpeechCapturing,
   speakSynthesized,
   whenPlaybackDrained,
 } from '../../services/voiceClient';
 import { resolveTurn, buildRouterSystemPrompt, TIER } from '../../services/voiceFastPath';
 import { warmNano } from '../../services/browserLlm';
 import { getPaletteManifest } from '../../services/apiPalette';
+import { settleStage } from './voiceStage';
 
 /**
  * On-device fast-resolution cascade (trigger → Chrome Nano → server fallback).
@@ -25,7 +25,6 @@ export function useVoiceFastPath({
   pendingImagesRef,
   disposedRef,
   turnGenerationRef,
-  activeStages,
   navigate,
   applyVoiceTheme,
   applyVoiceTransceiverAction,
@@ -135,12 +134,6 @@ export function useVoiceFastPath({
     if (disposedRef.current || generation !== turnGenerationRef.current) return true;
     if (decision.tier === TIER.SERVER) return false;
 
-    const settleStage = () => {
-      setStage((current) => (
-        activeStages.has(current) ? current : (isWebSpeechCapturing() ? 'listening' : 'idle')
-      ));
-    };
-
     // A fast tier owns this turn. Stop any lingering playback, speak the reply
     // through the same queue as server TTS, and settle the stage on drain.
     const speak = (line) => {
@@ -152,7 +145,7 @@ export function useVoiceFastPath({
         .catch(() => {})
         .finally(() => whenPlaybackDrained().then(() => {
           if (disposedRef.current || generation !== turnGenerationRef.current) return;
-          settleStage();
+          setStage(settleStage);
         }));
     };
 
@@ -175,13 +168,13 @@ export function useVoiceFastPath({
       if (disposedRef.current || generation !== turnGenerationRef.current) return true;
       if (result === false) {
         appendHistory({ role: 'assistant', text: 'Minimize and hide only apply to the floating voice widget.' });
-        settleStage();
+        setStage(settleStage);
         return true;
       }
       if (decision.action === 'hide') return true;
       if (decision.action === 'mute') {
         appendHistory({ role: 'assistant', text: 'Muted.' });
-        settleStage();
+        setStage(settleStage);
         return true;
       }
       const lineByAction = {
@@ -207,7 +200,7 @@ export function useVoiceFastPath({
       return true;
     }
     return false;
-  }, [navigate, applyVoiceTheme, applyVoiceTransceiverAction, ensureNavEntries, appendHistory, setStage, activeStages, disposedRef, turnGenerationRef, pendingImagesRef]);
+  }, [navigate, applyVoiceTheme, applyVoiceTransceiverAction, ensureNavEntries, appendHistory, setStage, disposedRef, turnGenerationRef, pendingImagesRef]);
 
   return { runFastPath, fastPathRef };
 }
