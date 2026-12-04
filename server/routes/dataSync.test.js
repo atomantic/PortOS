@@ -22,7 +22,6 @@ vi.mock('../services/dataSync.js', async () => ({
   getChecksum: vi.fn(),
   getSnapshot: vi.fn(),
   getManifest: vi.fn(),
-  applyRemote: vi.fn(),
   getSupportedCategories: (await vi.importActual('../services/dataSync.js')).getSupportedCategories,
 }));
 
@@ -49,7 +48,7 @@ vi.mock('../services/settings.js', async () => ({
 }));
 
 import { sweepTombstones, getSweepStatus } from '../services/sharing/tombstoneGc.js';
-import { getHostedMediaInventory, getImageLibraryInventory, getChecksum, getSnapshot, getManifest, applyRemote, getSupportedCategories } from '../services/dataSync.js';
+import { getHostedMediaInventory, getImageLibraryInventory, getChecksum, getSnapshot, getManifest, getSupportedCategories } from '../services/dataSync.js';
 import { PEER_INSTANCE_ID_HEADER, __resetPullWarnThrottleForTests } from '../services/sharing/peerPullAuthorization.js';
 import { MAX_MANIFEST_SLOTS } from '../lib/syncManifest.js';
 import dataSyncRoutes from './dataSync.js';
@@ -382,43 +381,6 @@ describe('GET /api/sync/:category — peer-pull authorization', () => {
     settings = { federation: { strictPullAuthorization: true } };
     const res = await request(buildApp()).get('/api/sync/universe/snapshot');
     expect(res.status).toBe(403);
-  });
-
-  it('returns field details for invalid sender metadata before applying data', async () => {
-    const res = await request(buildApp()).post('/api/sync/digitalTwin/apply').send({
-      data: { a: 1 },
-      portosMeta: { schemaVersions: { digitalTwin: -1 } },
-    });
-    expect(res.status).toBe(400);
-    expect(res.body).toMatchObject({
-      code: 'VALIDATION_ERROR',
-      context: { details: [{ path: 'portosMeta.schemaVersions.digitalTwin', message: expect.any(String) }] },
-    });
-    expect(applyRemote).not.toHaveBeenCalled();
-  });
-
-  it('forwards populated sender metadata so apply can enforce its schema-version gate', async () => {
-    applyRemote.mockResolvedValue({ applied: true, count: 1 });
-    const portosMeta = { portosVersion: '9.9.9', schemaVersions: { digitalTwin: 99 } };
-    const res = await request(buildApp()).post('/api/sync/digitalTwin/apply').send({ data: { a: 1 }, portosMeta });
-    expect(res.status).toBe(200);
-    expect(applyRemote).toHaveBeenCalledWith('digitalTwin', { a: 1 }, { portosMeta });
-  });
-
-  it('returns the schema block when apply rejects a newer sender schema', async () => {
-    const blockedBySchema = {
-      ahead: [{ category: 'digitalTwin', sender: 99, receiver: 1 }],
-      behind: [],
-      senderPortosVersion: '9.9.9',
-      receiverSchemaVersions: { digitalTwin: 1 },
-    };
-    applyRemote.mockResolvedValue({ applied: false, count: 0, blockedBySchema });
-    const res = await request(buildApp()).post('/api/sync/digitalTwin/apply').send({
-      data: { a: 1 },
-      portosMeta: { portosVersion: '9.9.9', schemaVersions: { digitalTwin: 99 } },
-    });
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ applied: false, count: 0, blockedBySchema });
   });
 });
 

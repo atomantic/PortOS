@@ -321,18 +321,17 @@ describe('bounded administration through the real authority boundary', () => {
     expect((await peerRequest('preflight', { protocolVersion: 1, challenge: randomUUID(), intent })).body.code).toBe('PEER_ADMIN_GRANT_REQUIRED');
   });
 
-  it('reconciles identical retries, rejects changed replay and challenge reuse, and isolates receipts', async () => {
+  it('reconciles identical retries, rejects changed replay and challenge reuse, and re-checks the grant', async () => {
     await grant();
     const { input, receipt } = await plan();
     expect(receipt).toMatchObject({ state: 'planned', queued: false, inFlight: false, executionSupported: false });
     expect((await peerRequest('plans', input)).body.payload).toEqual(receipt);
     expect((await peerRequest('plans', { ...input, preflightId: randomUUID() })).body.code).toBe('PEER_ADMIN_REPLAY');
     expect((await peerRequest('plans', { ...input, requestId: randomUUID() })).body.code).toBe('PEER_ADMIN_PREFLIGHT_STALE');
-    expect((await peerRequest('receipt', { requestId: input.requestId }, identity.peers[1])).status).toBe(404);
     const snapshot = await preflight();
     expect((await peerRequest('preflight', { protocolVersion: 1, challenge: snapshot.challenge, intent })).body.code).toBe('PEER_ADMIN_REPLAY');
     await grant(intent.action, { previousGrantId: input.grantId, allowPlanning: false });
-    expect((await peerRequest('receipt', { requestId: input.requestId })).body.code).toBe('PEER_ADMIN_GRANT_REQUIRED');
+    expect((await peerRequest('plans', input)).body.code).toBe('PEER_ADMIN_GRANT_REQUIRED');
   });
 
   it('rejects unsupported actions, free-form targets, injected inputs and gated catalog entries', async () => {
@@ -378,11 +377,10 @@ describe('bounded administration through the real authority boundary', () => {
     expect(response.body).toMatchObject({ catalogKey: 'qwen2.5-7b-instruct' });
   });
 
-  it('cannot dispatch or interrupt active work because all executors remain unavailable', async () => {
+  it('plans without dispatching or interrupting active work', async () => {
     for (const action of ['portos.update', 'portos.restart']) {
       await grant(action);
-      const { input } = await plan({ action });
-      expect((await peerRequest('execute', { requestId: input.requestId })).body.code).toBe('PEER_ADMIN_EXECUTION_UNAVAILABLE');
+      expect((await plan({ action })).receipt).toMatchObject({ state: 'planned', queued: false, inFlight: false, executionSupported: false });
     }
     expect(execution.update).not.toHaveBeenCalled();
     expect(execution.restart).not.toHaveBeenCalled();
@@ -397,16 +395,20 @@ describe('bounded administration through the real authority boundary', () => {
     expect(readFileSync(join(tempRoot, 'peer-admin-grants.json'), 'utf8')).toContain('99');
   });
 
-  it('permits revocation while disabled and expires receipts without restarting work', async () => {
+  it('permits revocation while disabled without restarting work', async () => {
     await grant();
-    const { input, receipt } = await plan();
+    const { input } = await plan();
     identity.peers[0].enabled = false;
     persistIdentity();
     expect((await grant(intent.action, { previousGrantId: input.grantId, allowPlanning: false })).status).toBe(200);
-    identity.peers[0].enabled = true;
-    persistIdentity();
+    expect(execution.restart).not.toHaveBeenCalled();
+  });
+
+  it('expires plans, so a retry after expiry needs a fresh preflight', async () => {
+    await grant();
+    const { input, receipt } = await plan();
     vi.spyOn(Date, 'now').mockReturnValue(receipt.expiresAt + 1);
-    expect((await peerRequest('receipt', { requestId: input.requestId })).body.code).toBe('PEER_ADMIN_PLAN_NOT_FOUND');
+    expect((await peerRequest('plans', input)).body.code).toBe('PEER_ADMIN_PREFLIGHT_STALE');
     expect(execution.restart).not.toHaveBeenCalled();
   });
 

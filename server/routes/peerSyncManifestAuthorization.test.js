@@ -15,7 +15,7 @@ vi.mock('../services/settings.js', async (importOriginal) => ({
 vi.mock('../services/sharing/peerSync.js', () => ({
   listPeerSubscriptions: vi.fn(), subscribePeer: vi.fn(), unsubscribePeer: vi.fn(),
   applyIncomingPush: vi.fn(), forcePushRecord: vi.fn(), getRecordPayloadForPeer: vi.fn(),
-  pullRecordFromPeer: vi.fn(), syncNowForPeer: vi.fn(), buildMediaLibraryManifest: vi.fn(),
+  pullRecordFromPeer: vi.fn(), buildMediaLibraryManifest: vi.fn(),
   buildCosHistoryManifest: vi.fn(), buildCosTasksPayload: vi.fn(), buildEidoverseFoundationOffering: vi.fn(),
   ERR_NOT_FOUND: 'NOT_FOUND', ERR_VALIDATION: 'VALIDATION', ERR_SCHEMA_VERSION_AHEAD: 'SCHEMA_AHEAD',
   PEER_SUBSCRIBABLE_KINDS: ['author', 'universe'],

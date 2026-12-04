@@ -35,7 +35,6 @@ vi.mock('../services/sharing/peerSync.js', () => ({
   forcePushRecord: vi.fn(),
   getRecordPayloadForPeer: vi.fn(),
   pullRecordFromPeer: vi.fn(),
-  syncNowForPeer: vi.fn(),
   buildMediaLibraryManifest: vi.fn(),
   buildCosHistoryManifest: vi.fn(),
   buildCosTasksPayload: vi.fn(),

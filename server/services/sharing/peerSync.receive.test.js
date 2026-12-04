@@ -18,7 +18,6 @@ import {
   assetIntegrityForRecord,
   getRecordPayloadForPeer,
   pullRecordFromPeer,
-  syncNowForPeer,
   peerSyncEvents,
 } from './peerSync.js';
 import { findPeerSubscription } from './peerSubscriptions.js';
@@ -159,38 +158,6 @@ describe('peerSync', () => {
       });
       expect(await pullRecordFromPeer('peer-a', 'universe', 'u-pull'))
         .toEqual({ pulled: false, reason: 'invalid-payload' });
-    });
-  });
-
-  describe('syncNowForPeer', () => {
-    it('returns {ok:false} when the peer has no instanceId', async () => {
-      vi.mocked(getPeers).mockResolvedValue([
-        { instanceId: null, name: 'No ID Peer', enabled: true, syncEnabled: true },
-      ]);
-      const result = await syncNowForPeer('no-such-peer');
-      expect(result).toEqual({ ok: false });
-    });
-
-    it('returns {ok:false} when the peer is not found', async () => {
-      const result = await syncNowForPeer('ghost-peer');
-      expect(result).toEqual({ ok: false });
-    });
-
-    it('calls backfill+retry for a peer with enabled categories and returns {ok:true}', async () => {
-      vi.mocked(getPeers).mockResolvedValue([
-        {
-          instanceId: 'peer-a', name: 'Peer A', host: null, address: '10.0.0.2', port: 5555,
-          enabled: true, syncEnabled: true,
-          directions: ['outbound', 'inbound'],
-          syncCategories: { universe: true, pipeline: false, mediaCollections: false },
-        },
-      ]);
-      vi.mocked(listUniverses).mockResolvedValue([{ id: 'u1', name: 'Universe 1' }]);
-      vi.mocked(getUniverse).mockResolvedValue({ id: 'u1', name: 'Universe 1', updatedAt: '2026-01-01T00:00:00Z' });
-      vi.mocked(peerFetch).mockResolvedValue({ ok: true, json: async () => ({ missingAssets: [] }) });
-
-      const result = await syncNowForPeer('peer-a');
-      expect(result).toEqual({ ok: true });
     });
   });
 

@@ -804,27 +804,6 @@ export async function pullRecordFromPeer(peerId, recordKind, recordId) {
   return { pulled: true, missingAssets: result?.missingAssets?.length ?? 0 };
 }
 
-/**
- * Trigger an immediate full-sync for a single peer: backfill subscriptions for
- * every enabled category and then retry all pending/stale pushes. Best-effort
- * — per-kind failures are swallowed so one bad kind doesn't block the rest.
- */
-export async function syncNowForPeer(peerId) {
-  const peer = await findPeerById(peerId);
-  if (!peer?.instanceId) return { ok: false };
-  for (const kind of PEER_SUBSCRIBABLE_KINDS) {
-    if (peerHasCategory(peer, kind)) {
-      await autoSubscribePeerToAllRecords(peer.instanceId, kind).catch((err) => {
-        logFailureWithStack(`⚠️ peerSync: syncNow backfill failed for ${kind} → ${peer.name || peer.instanceId}`, err);
-      });
-    }
-  }
-  await retryPendingPushesForPeer(peer.instanceId).catch((err) => {
-    logFailureWithStack(`⚠️ peerSync: syncNow retry pushes → ${peerId} failed`, err);
-  });
-  return { ok: true };
-}
-
 let onUpdated = null;
 let onDeleted = null;
 let onPeerOnline = null;

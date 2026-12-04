@@ -33,7 +33,6 @@ import {
   peerSubscribeSchema,
   peerSyncPushSchema,
   peerSyncRecordSchema,
-  peerSyncNowSchema,
   peerPullMetadataSchema,
   peerLibraryManifestQuerySchema,
   peerSubscriptionsQuerySchema,
@@ -55,7 +54,6 @@ import {
   forcePushRecord,
   getRecordPayloadForPeer,
   pullRecordFromPeer,
-  syncNowForPeer,
   buildMediaLibraryManifest,
   buildCosHistoryManifest,
   buildCosTasksPayload,
@@ -350,15 +348,6 @@ router.post('/sync-record', asyncHandler(async (req, res) => {
 router.post('/pull-record', asyncHandler(async (req, res) => {
   const { peerId, recordKind, recordId } = validateRequest(peerSyncRecordSchema, req.body || {});
   res.json(await pullRecordFromPeer(peerId, recordKind, recordId).catch(mapAndRethrow));
-}));
-
-// --- POST /sync-now --- trigger an immediate full-sync for a peer.
-//
-// Backfills subscriptions for every enabled category then retries all pending
-// pushes. Best-effort — per-kind failures are swallowed server-side.
-router.post('/sync-now', asyncHandler(async (req, res) => {
-  const { peerId } = validateRequest(peerSyncNowSchema, req.body || {});
-  res.json(await syncNowForPeer(peerId).catch(mapAndRethrow));
 }));
 
 // --- POST /pull-metadata --- backfill missing sidecar metadata for images.

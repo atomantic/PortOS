@@ -245,18 +245,3 @@ export const createPeerAdminPlan = (req, input) => withLock(async () => {
   plans.set(key, { fingerprint: digest(input), payload, expiresAt: payload.expiresAt });
   return { payload, signature: signPeerAdmin(identity.peer, 'plan', payload) };
 });
-
-export const getPeerAdminPlan = (req, requestId) => withLock(async () => {
-  sweep();
-  const identity = await peerAdminCaller(req);
-  const receipt = plans.get(`${identity.peer.id}:${requestId}`);
-  if (!receipt) refuse('PEER_ADMIN_PLAN_NOT_FOUND', 'Plan expired or not found; it has not been queued', 404);
-  const grant = await currentGrant(identity, receipt.payload.intent.action);
-  if (grant.id !== receipt.payload.grantId) refuse('PEER_ADMIN_GRANT_CHANGED', 'The plan grant is stale', 409);
-  return { payload: receipt.payload, signature: signPeerAdmin(identity.peer, 'plan', receipt.payload) };
-});
-
-export async function rejectPeerAdminExecution(req, requestId) {
-  await getPeerAdminPlan(req, requestId);
-  refuse('PEER_ADMIN_EXECUTION_UNAVAILABLE', 'Planning only: no work was queued or started. Exclusive maintenance and execution reconciliation are required.', 503);
-}

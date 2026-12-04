@@ -1,8 +1,8 @@
 /**
- * Zod schemas for federated peer-sync wire payloads: push, subscribe, sync-now, pull-metadata and
+ * Zod schemas for federated peer-sync wire payloads: push, subscribe, pull-record, pull-metadata and
  * library manifest, plus tombstone request header constants.
  *
- * Federated peer-sync wire/request schemas (push payload, subscribe, sync-now, pull-metadata, the
+ * Federated peer-sync wire/request schemas (push payload, subscribe, pull-record, pull-metadata, the
  * library manifest with its optional image `tombstones` and the `PEER_LIBRARY_TOMBSTONES_HEADER` that
  * requests them plus the `PEER_LIBRARY_TOMBSTONES_SINCE_HEADER` cursor).
  */
@@ -264,16 +264,12 @@ export const peerSyncPushSchema = z.discriminatedUnion('kind', [
   storyboardPushSchema,
 ]);
 
-// Manual sync action schemas — used by POST /sync-record, /sync-now, /pull-metadata.
+// Manual sync action schemas — used by POST /sync-record, /pull-record, /pull-metadata.
 
 export const peerSyncRecordSchema = z.object({
   peerId: z.string().trim().min(1).max(120),
   recordKind: peerSubscribableKindSchema,
   recordId: z.string().trim().min(1).max(200),
-}).strict();
-
-export const peerSyncNowSchema = z.object({
-  peerId: z.string().trim().min(1).max(120),
 }).strict();
 
 // Standalone media-library manifest the SENDER advertises at GET /api/peer-sync/library-manifest. A full-sync

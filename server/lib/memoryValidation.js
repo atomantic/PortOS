@@ -142,40 +142,9 @@ export const memoryListSchema = z.object({
   sortOrder: emptyToUndefined(z.enum(['asc', 'desc']).optional().default('desc'))
 });
 
-// Single sync memory item schema (incoming from remote peer)
-const syncMemoryItemSchema = z.object({
-  id: z.string().guid(),
-  type: memoryTypeEnum,
-  content: z.string().min(1).max(10240),
-  summary: z.string().max(500).nullable().optional(),
-  category: z.string().max(100).nullable().optional(),
-  tags: z.array(z.string().max(50)).optional().default([]),
-  embedding: z.array(z.number()).length(768).nullable().optional(),
-  embeddingModel: z.string().max(200).nullable().optional(),
-  confidence: z.number().min(0).max(1).nullable().optional(),
-  importance: z.number().min(0).max(1).nullable().optional(),
-  status: memoryStatusEnum.optional().default('active'),
-  sourceTaskId: z.string().nullable().optional(),
-  sourceAgentId: z.string().nullable().optional(),
-  sourceAppId: z.string().nullable().optional(),
-  expiresAt: instantSchema.nullable().optional(),
-  createdAt: instantSchema,
-  updatedAt: instantSchema,
-  originInstanceId: z.string().max(36).nullable().optional(),
-  version: z.number().int().positive().optional(),
-  syncSequence: z.string().regex(/^\d+$/).optional()
-});
-
 export const memorySyncDeletedIdsSchema = z.array(z.object({
   id: z.string().guid(), deletedAt: instantSchema
 })).max(1000);
-
-// Sync request body schema
-export const memorySyncSchema = z.object({
-  memories: z.array(syncMemoryItemSchema).max(1000),
-  deletedIds: memorySyncDeletedIdsSchema.optional(),
-  schemaVersion: z.number().int().nonnegative().optional()
-});
 
 // History is local. The wire version is an explicit receiver capability.
 export const memoryVersionQuerySchema = z.object({

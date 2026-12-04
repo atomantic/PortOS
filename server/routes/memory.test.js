@@ -52,7 +52,6 @@ vi.mock('../services/memory/memoryRunUsage.js', () => ({
 // Mock the sync service
 vi.mock('../services/memory/memorySync.js', () => ({
   getChangesSince: vi.fn(),
-  applyRemoteChanges: vi.fn()
 }));
 
 vi.mock('../services/provider/providers.js', () => ({
@@ -344,76 +343,6 @@ describe('Memory Routes', () => {
 
       expect(response.status).toBe(409);
       expect(response.body.error).toMatch(/schema version is ahead/);
-    });
-  });
-
-  // ===========================================================================
-  // SYNC - POST
-  // ===========================================================================
-
-  describe('POST /api/memory/sync', () => {
-    it('should return 400 when backend is not postgres', async () => {
-      ensureBackend.mockResolvedValue('file');
-
-      const response = await request(app)
-        .post('/api/memory/sync')
-        .send({ memories: [] });
-
-      expect(response.status).toBe(400);
-      expect(response.body.error).toMatch(/PostgreSQL/);
-    });
-
-    it('should return 400 when body is not an array', async () => {
-      ensureBackend.mockResolvedValue('postgres');
-
-      const response = await request(app)
-        .post('/api/memory/sync')
-        .send({ memories: 'not-an-array' });
-
-      expect(response.status).toBe(400);
-      expect(response.body.error).toMatch(/Validation failed/);
-    });
-
-    it('should return 400 when memories key is missing', async () => {
-      ensureBackend.mockResolvedValue('postgres');
-
-      const response = await request(app)
-        .post('/api/memory/sync')
-        .send({});
-
-      expect(response.status).toBe(400);
-      expect(response.body.error).toMatch(/Validation failed/);
-    });
-
-    it('should return 400 when memory item has invalid id', async () => {
-      ensureBackend.mockResolvedValue('postgres');
-
-      const response = await request(app)
-        .post('/api/memory/sync')
-        .send({ memories: [{ id: 'not-a-uuid', type: 'fact', content: 'test', createdAt: '2024-01-01T00:00:00.000Z', updatedAt: '2024-01-01T00:00:00.000Z' }] });
-
-      expect(response.status).toBe(400);
-      expect(response.body.error).toMatch(/Validation failed/);
-    });
-
-    it('rejects an invalid deletion before applying a sync page', async () => {
-      ensureBackend.mockResolvedValue('postgres');
-      const response = await request(app).post('/api/memory/sync')
-        .send({ memories: [], deletedIds: [{ id: 'invalid', deletedAt: 'yesterday' }] });
-      expect(response.status).toBe(400);
-      expect(memorySync.applyRemoteChanges).not.toHaveBeenCalled();
-    });
-
-    it('forwards the sender schema version and deletions with remote changes', async () => {
-      ensureBackend.mockResolvedValue('postgres');
-      memorySync.applyRemoteChanges.mockResolvedValue({ inserted: 0, updated: 0, skipped: 0 });
-
-      const response = await request(app)
-        .post('/api/memory/sync')
-        .send({ memories: [], schemaVersion: 3, deletedIds: [{ id: '00000000-0000-4000-8000-00000000aaaa', deletedAt: '2026-01-02T00:00:00Z' }] });
-
-      expect(response.status).toBe(200);
-      expect(memorySync.applyRemoteChanges).toHaveBeenCalledWith([], 3, [{ id: '00000000-0000-4000-8000-00000000aaaa', deletedAt: '2026-01-02T00:00:00Z' }]);
     });
   });
 

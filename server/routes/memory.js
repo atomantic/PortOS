@@ -18,7 +18,6 @@ import {
   memoryUpdateSchema,
   memorySearchSchema,
   memoryListSchema,
-  memorySyncSchema,
   memoryIdParamSchema,
   memoryVersionQuerySchema,
   memoryVersionsQuerySchema,
@@ -67,17 +66,6 @@ router.get('/sync', asyncHandler(async (req, res) => {
   const { authorizePeerPull } = await import('../services/sharing/peerPullAuthorization.js');
   await authorizePeerPull(req, { syncCategory: 'memory', alwaysEnforce: true, allowOperator: true, route: 'memory sync' });
   const result = await memorySync.getChangesSince(since, limit, schemaVersion, tombstoneVersion === '1');
-  res.json(result);
-}));
-
-// POST /api/memory/sync - Federation sync: apply remote changes
-router.post('/sync', asyncHandler(async (req, res) => {
-  const name = await ensureBackend();
-  if (name !== 'postgres') {
-    throw new ServerError('Sync requires PostgreSQL backend', { status: 400 });
-  }
-  const { memories, schemaVersion, deletedIds } = validateRequest(memorySyncSchema, req.body);
-  const result = await memorySync.applyRemoteChanges(memories, schemaVersion, deletedIds);
   res.json(result);
 }));
 
