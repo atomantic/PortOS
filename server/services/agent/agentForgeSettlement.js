@@ -398,7 +398,7 @@ export async function resolveForgeOutcome(ctx) {
   });
   logPrimaryCheckoutDrift(agentId, task, drift);
   // The run's outcome is one pure resolution over the evidence (see
-  // resolveAgentFinalVerdict for the drift > PR > fidelity > hook > reported
+  // resolveAgentFinalVerdict for the drift > PR > hook > reported
   // ladder). Fidelity and the output hook are themselves gated on an earlier
   // layer's answer, so each stage below re-resolves with the evidence gathered
   // so far rather than amending a shared accumulator.
