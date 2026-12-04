@@ -16,9 +16,10 @@
  *
  * `time_usec` is MICROSECONDS since the Unix epoch (UTC) — Takeout normalizes the
  * raw Chrome 1601-epoch value for us, so we just divide by 1000 for ms. Each entry
- * maps to a `web.visit` activity event under source `browser`. The full URL lands
- * in the row's `url` column; the summary keeps only the hostname (privacy
- * contract — no query strings in the preview line, the full URL stays in `url`).
+ * maps to a `web.visit` activity event under source `browser`. The sanitized URL
+ * (credentials, fragments, and sensitive query params stripped) lands in the
+ * row's `url` column; the summary keeps only the hostname (privacy contract — no
+ * query strings in the preview line).
  *
  * Subframe navigations (`AUTO_SUBFRAME` / `MANUAL_SUBFRAME` — ad/embed iframe
  * loads Chrome records alongside real navigations) carry no autobiographical "I
@@ -36,6 +37,8 @@
 import { readFile } from 'fs/promises';
 import { createHash } from 'crypto';
 import { collectZipEntries, isZipUpload } from '../lib/zipStream.js';
+import { isSecretKey } from '../lib/secretKeys.js';
+import { scrubSecretTokens } from '../lib/secretText.js';
 import { shortSummary, recordEvents } from './humanActivity.js';
 
 // ---------------------------------------------------------------------------
@@ -68,25 +71,86 @@ export function isSubframeTransition(transition) {
   return t === 'AUTO_SUBFRAME' || t === 'MANUAL_SUBFRAME';
 }
 
-// Hostname of an http(s) URL, or null for a non-web scheme (chrome://, about:,
-// file:) or a malformed value. Uses URL.canParse so a bad value returns null
-// instead of throwing and failing the whole import; restricting to http(s) keeps
-// internal browser pages from surfacing a junk "host" (e.g. chrome://newtab →
-// "newtab") in the summary line.
-export function hostnameOf(url) {
-  const s = String(url || '').trim();
+// Parse an http(s) URL string, returning null for non-web schemes (chrome://,
+// about:, file:) or malformed values. Uses URL.canParse so a bad value returns
+// null instead of throwing and failing the whole import.
+function parseHttpUrl(url) {
+  const s = String(url ?? '').trim();
   if (!s || !URL.canParse(s)) return null;
   const parsed = new URL(s);
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-  return parsed.hostname || null;
+  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || !parsed.hostname) return null;
+  return parsed;
+}
+
+// Hostname of an http(s) URL, or null for a non-web scheme (chrome://, about:,
+// file:) or a malformed value. Restricting to http(s) keeps internal browser
+// pages from surfacing a junk "host" (e.g. chrome://newtab → "newtab").
+export function hostnameOf(url) {
+  return parseHttpUrl(url)?.hostname || null;
+}
+
+// Auth, signature, and session query parameter names not already covered by
+// `isSecretKey` (normalized: lowercase alphanumeric only).
+const SENSITIVE_QUERY_KEYS = new Set([
+  'code',
+  'state',
+  'sig',
+  'signature',
+  'xamzsignature',
+  'xamzsecuritytoken',
+  'xgoogsignature',
+  'session',
+  'sessionid',
+  'sid',
+  'auth',
+  'jwt',
+  'nonce',
+  'reset',
+]);
+
+function isSensitiveQueryKey(key) {
+  if (isSecretKey(key)) return true;
+  const normalized = String(key).toLowerCase().replace(/[^a-z0-9]/g, '');
+  return SENSITIVE_QUERY_KEYS.has(normalized);
+}
+
+// Strip basic-auth credentials (`user:pass@`), `#fragments`, sensitive query
+// parameter keys, and token-shaped query parameter values from an http(s) URL
+// while preserving benign params (`?q=`, `?v=`). Returns null for non-http(s)
+// or unparseable URLs.
+export function sanitizeHistoryUrl(rawUrl) {
+  const parsed = parseHttpUrl(rawUrl);
+  if (!parsed) return null;
+
+  parsed.username = '';
+  parsed.password = '';
+  parsed.hash = '';
+
+  const kept = [];
+  let dropped = false;
+  for (const [key, value] of parsed.searchParams.entries()) {
+    if (isSensitiveQueryKey(key) || scrubSecretTokens(value) !== value) {
+      dropped = true;
+    } else {
+      kept.push([key, value]);
+    }
+  }
+  if (dropped) {
+    parsed.search = '';
+    for (const [key, value] of kept) {
+      parsed.searchParams.append(key, value);
+    }
+  }
+
+  return parsed.toString();
 }
 
 // Map ONE raw Browser-History record to an activity candidate, or null if it
 // lacks a URL / usable timestamp, or is a subframe (iframe) load.
 export function historyVisitToCandidate(record) {
   if (!record || typeof record !== 'object') return null;
-  const url = String(record.url ?? '').trim();
-  if (!url) return null;
+  const rawUrl = String(record.url ?? '').trim();
+  if (!rawUrl) return null;
   const happenedAt = resolveHistoryInstant(record.time_usec ?? record.timeUsec);
   if (!happenedAt) return null;
   const transition = normalizeTransition(record.page_transition ?? record.pageTransition);
@@ -94,12 +158,15 @@ export function historyVisitToCandidate(record) {
 
   // Only http(s) navigations are web visits — drop non-web schemes (chrome://,
   // about:, file:///… local file opens) and unparseable URLs so a local
-  // filesystem path is never persisted as a `web.visit`.
+  // filesystem path is never persisted as a `web.visit`, and strip credentials,
+  // fragments, and sensitive query params before storage or hashing.
+  const url = sanitizeHistoryUrl(rawUrl);
+  if (!url) return null;
   const host = hostnameOf(url);
   if (!host) return null;
   const title = String(record.title ?? '').trim() || host;
 
-  // No visit id in the export — hash the visit's CONTENT identity (instant + URL)
+  // No visit id in the export — hash the visit's CONTENT identity (instant + sanitized URL)
   // so re-imports collapse deterministically. `happenedAt` is millisecond-precision
   // (the export's microsecond `time_usec` is truncated to ms by the Date round-trip),
   // so two visits to the SAME URL within the same millisecond collapse to one event.

@@ -1758,3 +1758,61 @@ describe('host-control refuses originless cross-site browser requests (#14268)',
     expect(checkSetup).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('host-control on runtime-probing Eidoverse GET routes (#21365)', () => {
+  const buildApp = async ({ remoteAddress = '127.0.0.1', tailcat = false } = {}) => {
+    const { authGate, hostControlRouteGate } = await import('./authGate.js');
+    const { remoteRequestHandler } = await import('../lib/requestOrigin.js');
+    const app = express();
+    app.use((req, _res, next) => {
+      Object.defineProperty(req.socket, 'remoteAddress', { value: remoteAddress, configurable: true });
+      if (tailcat) return remoteRequestHandler(() => next())(req, {});
+      return next();
+    });
+    app.use(authGate);
+    app.use(hostControlRouteGate);
+    app.get('/api/eidoverse/travel/destinations', (_req, res) => res.json({ destinations: [] }));
+    app.get('/api/eidoverse/world/status', (_req, res) => res.json({ world: 'portos' }));
+    return app;
+  };
+  const send = (app, path, headers = {}) => Object.entries(headers).reduce(
+    (r, [k, v]) => r.set(k, v),
+    request(app).get(path),
+  );
+
+  it.each([
+    ['remote LAN/tailnet socket', { remoteAddress: '100.64.0.5', headers: { host: 'portos.tailnet.ts.net' } }],
+    ['Tailcat ingress', { tailcat: true, headers: { host: 'portos.tailnet.ts.net' } }],
+  ])('refuses %s on password-free installs with 403 HOST_CONTROL_FORBIDDEN', async (_label, { remoteAddress, tailcat, headers }) => {
+    const app = await buildApp({ remoteAddress, tailcat });
+    for (const path of ['/api/eidoverse/travel/destinations', '/api/eidoverse/world/status']) {
+      const res = await send(app, path, headers);
+      expect(res.status, path).toBe(403);
+      expect(res.body.code, path).toBe('HOST_CONTROL_FORBIDDEN');
+    }
+  });
+
+  it('allows direct loopback callers on password-free installs', async () => {
+    const app = await buildApp();
+    for (const path of ['/api/eidoverse/travel/destinations', '/api/eidoverse/world/status']) {
+      expect((await send(app, path, { host: 'localhost:5555' })).status, path).toBe(200);
+    }
+  });
+
+  it('preserves LOOPBACK_STATUS_PATHS on /api/eidoverse/world/status and admits operator sessions when auth is enabled', async () => {
+    const auth = await import('./auth.js');
+    await auth.setPassword({ newPassword: 'correct-horse' });
+    const { token } = await auth.createSession();
+
+    const loopbackApp = await buildApp();
+    expect((await send(loopbackApp, '/api/eidoverse/world/status', { host: 'localhost:5555' })).status).toBe(200);
+    expect((await send(loopbackApp, '/api/eidoverse/travel/destinations', { host: 'localhost:5555' })).status).toBe(401);
+
+    const remoteApp = await buildApp({ remoteAddress: '100.64.0.5', tailcat: true });
+    for (const path of ['/api/eidoverse/travel/destinations', '/api/eidoverse/world/status']) {
+      expect((await send(remoteApp, path, { host: 'portos.tailnet.ts.net' })).status, `${path} unauth`).toBe(401);
+      const authed = await send(remoteApp, path, { host: 'portos.tailnet.ts.net', authorization: `Bearer ${token}` });
+      expect(authed.status, `${path} session`).toBe(200);
+    }
+  });
+});

@@ -4,12 +4,24 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 
-const mocks = vi.hoisted(() => ({ peers: [], feature: true, protocol: true, connections: [], admission: vi.fn(), revoke: vi.fn(async () => {}) }));
-vi.mock('../instances.js', () => ({ getPeers: async () => mocks.peers }));
+const mocks = vi.hoisted(() => ({
+  peers: [],
+  feature: true,
+  protocol: true,
+  connections: [],
+  admission: vi.fn(),
+  revoke: vi.fn(async () => {}),
+  getPeers: vi.fn(async () => mocks.peers),
+  getInstanceFeatures: vi.fn(async () => ({ features: [{ id: 'eidoverse', enabled: mocks.feature }] })),
+  getEidoverseWorldStatus: vi.fn(async () => ({ setup: { installed: true, runtimeStatus: 'online', worldDataReady: true }, cos: { enabled: true } })),
+  supportsEidoverseGuestEntry: vi.fn(async () => mocks.protocol),
+  ensureEidoverseHost: vi.fn(async () => ({ protocol: 'http', port: 5563, running: true })),
+}));
+vi.mock('../instances.js', () => ({ getPeers: (...args) => mocks.getPeers(...args) }));
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: async () => 'origin-instance', UNKNOWN_INSTANCE_ID: 'unknown' }));
-vi.mock('../instanceFeatures.js', () => ({ getInstanceFeatures: async () => ({ features: [{ id: 'eidoverse', enabled: mocks.feature }] }) }));
-vi.mock('./eidoverseHost.js', () => ({ ensureEidoverseHost: async () => ({ protocol: 'http', port: 5563, running: true }) }));
-vi.mock('./eidoverseWorld.js', () => ({ ensureEidoverseWorldConfig: async () => ({ human: { name: 'Example Human' }, cos: { id: 'Example Mind' } }), supportsEidoverseGuestEntry: async () => mocks.protocol, getEidoverseWorldStatus: async () => ({ setup: { installed: true, runtimeStatus: 'online', worldDataReady: true }, cos: { enabled: true } }), admitEidoverseGuest: (...args) => mocks.admission(...args), revokeEidoverseGuest: (...args) => mocks.revoke(...args) }));
+vi.mock('../instanceFeatures.js', () => ({ getInstanceFeatures: (...args) => mocks.getInstanceFeatures(...args) }));
+vi.mock('./eidoverseHost.js', () => ({ ensureEidoverseHost: (...args) => mocks.ensureEidoverseHost(...args) }));
+vi.mock('./eidoverseWorld.js', () => ({ ensureEidoverseWorldConfig: async () => ({ human: { name: 'Example Human' }, cos: { id: 'Example Mind' } }), supportsEidoverseGuestEntry: (...args) => mocks.supportsEidoverseGuestEntry(...args), getEidoverseWorldStatus: (...args) => mocks.getEidoverseWorldStatus(...args), admitEidoverseGuest: (...args) => mocks.admission(...args), revokeEidoverseGuest: (...args) => mocks.revoke(...args) }));
 
 const auth = vi.hoisted(() => ({ enabled: false, readable: true }));
 vi.mock('../auth.js', async () => {
@@ -69,6 +81,11 @@ beforeEach(() => {
   destination = { id: 'destination-peer', instanceId: 'destination-instance', address: '127.0.0.1', port: server.address().port, name: 'Example destination', status: 'online', enabled: true };
   mocks.peers = [destination, { id: 'origin-peer', instanceId: 'origin-instance', status: 'offline', enabled: true }];
   mocks.revoke.mockClear();
+  mocks.getPeers.mockClear();
+  mocks.getInstanceFeatures.mockClear();
+  mocks.getEidoverseWorldStatus.mockClear();
+  mocks.supportsEidoverseGuestEntry.mockClear();
+  mocks.ensureEidoverseHost.mockClear();
   mocks.admission.mockReset().mockImplementation(async ({ agent }) => {
     const messages = [];
     const identity = { world: 'example-world', name: 'guest-example', avatar: 'eidoverse/assets/vrms/claude.vrm' };
@@ -380,6 +397,58 @@ describe('federated guest renderer admission', () => {
     }
     expect(await enter(url, agentTicket)).toEqual({ status: 404, setCookie: null });
     await receiveEidoverseLeave('origin-instance', { sessionId: agentTicket });
+  });
+
+  it('validates guest ticket before checking capabilities or world status on GET /guest', async () => {
+    const { url } = await startHost();
+    const agentTicket = await admit({ agent: true });
+    const expiredTicket = await admit({ agent: false });
+    const future = Date.now() + 31 * 60 * 1000;
+    const clearCounters = () => {
+      mocks.getPeers.mockClear();
+      mocks.getInstanceFeatures.mockClear();
+      mocks.getEidoverseWorldStatus.mockClear();
+      mocks.supportsEidoverseGuestEntry.mockClear();
+      mocks.ensureEidoverseHost.mockClear();
+    };
+
+    // Missing, unknown, non-human, and expired tickets all fail with 404 before
+    // any capability, world status, peer, or host check runs (even when disabled).
+    mocks.feature = false;
+    clearCounters();
+    expect(await fetch(`${url}/api/eidoverse/travel/guest`)).toMatchObject({ status: 404 });
+    expect(await enter(url, 'f'.repeat(48))).toEqual({ status: 404, setCookie: null });
+    expect(await enter(url, agentTicket)).toEqual({ status: 404, setCookie: null });
+    const time = vi.spyOn(Date, 'now').mockReturnValue(future);
+    expect(await enter(url, expiredTicket)).toEqual({ status: 404, setCookie: null });
+    time.mockRestore();
+    expect(mocks.getInstanceFeatures).not.toHaveBeenCalled();
+    expect(mocks.getEidoverseWorldStatus).not.toHaveBeenCalled();
+    expect(mocks.supportsEidoverseGuestEntry).not.toHaveBeenCalled();
+    expect(mocks.getPeers).not.toHaveBeenCalled();
+    expect(mocks.ensureEidoverseHost).not.toHaveBeenCalled();
+
+    // A valid live human ticket still runs requireAvailable() and getPeers() and sets the cookie.
+    mocks.feature = true;
+    const validTicket = await admit({ agent: false });
+    clearCounters();
+    const valid = await enter(url, validTicket);
+    expect(valid.status).toBe(200);
+    expect(valid.setCookie).toMatch(new RegExp(`^portos_eidoverse_guest=${validTicket}; Path=/; HttpOnly; SameSite=Lax;`));
+    expect(mocks.getEidoverseWorldStatus).toHaveBeenCalledOnce();
+    expect(mocks.getPeers).toHaveBeenCalledOnce();
+    expect(mocks.ensureEidoverseHost).toHaveBeenCalledOnce();
+
+    mocks.feature = false;
+    expect(await enter(url, validTicket)).toEqual({ status: 409, setCookie: null });
+    mocks.feature = true;
+    mocks.peers = mocks.peers.map((peer) => (peer.id === 'origin-peer' ? { ...peer, enabled: false } : peer));
+    expect(await enter(url, validTicket)).toEqual({ status: 403, setCookie: null });
+    mocks.peers = mocks.peers.map((peer) => ({ ...peer, enabled: true }));
+
+    await receiveEidoverseLeave('origin-instance', { sessionId: agentTicket });
+    await receiveEidoverseLeave('origin-instance', { sessionId: expiredTicket });
+    await receiveEidoverseLeave('origin-instance', { sessionId: validTicket });
   });
 
   it('refuses a guest whose originating peer was disabled, and ends the visit once the change is published', async () => {

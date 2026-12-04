@@ -203,6 +203,7 @@ describe('runVideoUpscale & spend accounting', () => {
           target_resolution: '1080p',
           noise_scale: 0.1,
         },
+        signal: expect.any(AbortSignal),
       });
       expect(mocks.awaitFalCompletion).toHaveBeenCalledWith(expect.objectContaining({
         queueTimeoutMs: 30 * 60_000,
@@ -223,6 +224,7 @@ describe('runVideoUpscale & spend accounting', () => {
       expect(history).toHaveLength(1);
       expect(completed).toHaveLength(1);
       expect(completed[0]).toMatchObject({ generationId: 'job-upscale-1', id: entry.id });
+      expect(cancel('job-upscale-1')).toBe(false);
 
       // Verify the completed job feeds Music Video spend accounting under the fal lane.
       const completedJob = {
@@ -270,6 +272,98 @@ describe('runVideoUpscale & spend accounting', () => {
     }
   });
 
+  it('returns synchronous false when absent or already terminal', () => {
+    expect(cancel('nonexistent-upscale-job')).toBe(false);
+  });
+
+  it('cancels synchronously during getSettings() before upload or submission', async () => {
+    const settingsGate = Promise.withResolvers();
+    mocks.getSettings.mockReturnValueOnce(settingsGate.promise);
+
+    const failed = vi.fn();
+    videoGenEvents.once('failed', failed);
+    const log = vi.spyOn(console, 'log');
+    const errorLog = vi.spyOn(console, 'error');
+    try {
+      const pending = runVideoUpscale({ jobId: 'job-cancel-settings', historyId: SOURCE_ID });
+      expect(cancel('job-cancel-settings')).toBe(true);
+      settingsGate.resolve({ videoGen: { fal: { apiKey: 'fal-test-key' } } });
+
+      expect(await pending).toBeNull();
+      expect(mocks.getHistoryItem).not.toHaveBeenCalled();
+      expect(mocks.hostFalDataUri).not.toHaveBeenCalled();
+      expect(mocks.submitFalRequest).not.toHaveBeenCalled();
+      expect(failed).toHaveBeenCalledWith({ generationId: 'job-cancel-settings', error: 'Canceled while running' });
+      expect(log).toHaveBeenCalledWith(expect.stringMatching(/^🛑 .*canceled/));
+      expect(errorLog).not.toHaveBeenCalled();
+      expect(cancel('job-cancel-settings')).toBe(false);
+    } finally {
+      videoGenEvents.off('failed', failed);
+      log.mockRestore();
+      errorLog.mockRestore();
+    }
+  });
+
+  it('cancels before submitFalRequest when aborted during upload', async () => {
+    const uploadGate = Promise.withResolvers();
+    mocks.probeVideoStreamInfo.mockResolvedValue({ width: 854, height: 480, fps: 24, frameCount: 121 });
+    mocks.hostFalDataUri.mockReturnValueOnce(uploadGate.promise);
+
+    const failed = vi.fn();
+    videoGenEvents.once('failed', failed);
+    const errorLog = vi.spyOn(console, 'error');
+    try {
+      const pending = runVideoUpscale({ jobId: 'job-cancel-upload', historyId: SOURCE_ID });
+      await vi.waitFor(() => expect(mocks.hostFalDataUri).toHaveBeenCalledOnce());
+      expect(cancel('job-cancel-upload')).toBe(true);
+      // Even if the upload resolves instead of rejecting on abort, entry.aborted blocks submission.
+      uploadGate.resolve('https://fal.media/example-input.mp4');
+
+      expect(await pending).toBeNull();
+      expect(mocks.submitFalRequest).not.toHaveBeenCalled();
+      expect(failed).toHaveBeenCalledWith({ generationId: 'job-cancel-upload', error: 'Canceled while running' });
+      expect(errorLog).not.toHaveBeenCalled();
+      expect(cancel('job-cancel-upload')).toBe(false);
+    } finally {
+      videoGenEvents.off('failed', failed);
+      errorLog.mockRestore();
+    }
+  });
+
+  it('cancels remotely if aborted while submitFalRequest resolves a receipt', async () => {
+    const submitGate = Promise.withResolvers();
+    mocks.probeVideoStreamInfo.mockResolvedValue({ width: 854, height: 480, fps: 24, frameCount: 121 });
+    mocks.hostFalDataUri.mockResolvedValue('https://fal.media/example-input.mp4');
+    mocks.submitFalRequest.mockReturnValueOnce(submitGate.promise);
+
+    const failed = vi.fn();
+    videoGenEvents.once('failed', failed);
+    try {
+      const pending = runVideoUpscale({ jobId: 'job-cancel-submit-race', historyId: SOURCE_ID });
+      await vi.waitFor(() => expect(mocks.submitFalRequest).toHaveBeenCalledOnce());
+      expect(cancel('job-cancel-submit-race')).toBe(true);
+      mocks.cancelFalRequest.mockClear();
+      submitGate.resolve({
+        request_id: 'fal-req-race',
+        status_url: 'https://queue.fal.run/status/race',
+        response_url: 'https://queue.fal.run/response/race',
+        cancel_url: 'https://queue.fal.run/cancel/race',
+      });
+
+      expect(await pending).toBeNull();
+      expect(mocks.awaitFalCompletion).not.toHaveBeenCalled();
+      expect(mocks.cancelFalRequest).toHaveBeenCalledOnce();
+      expect(mocks.cancelFalRequest).toHaveBeenCalledWith(expect.objectContaining({
+        apiKey: 'fal-test-key',
+        cancelUrl: 'https://queue.fal.run/cancel/race',
+        aborted: true,
+      }));
+      expect(failed).toHaveBeenCalledWith({ generationId: 'job-cancel-submit-race', error: 'Canceled while running' });
+    } finally {
+      videoGenEvents.off('failed', failed);
+    }
+  });
+
   it('cancels an active in-flight upscale locally and remotely', async () => {
     let resolvePoll;
     mocks.probeVideoStreamInfo.mockResolvedValue({ width: 854, height: 480, fps: 24, frameCount: 121 });
@@ -284,7 +378,7 @@ describe('runVideoUpscale & spend accounting', () => {
 
     const pending = runVideoUpscale({ jobId: 'job-cancel-1', historyId: SOURCE_ID });
     await vi.waitFor(() => expect(mocks.awaitFalCompletion).toHaveBeenCalledOnce());
-    expect(await cancel('job-cancel-1')).toBe(true);
+    expect(cancel('job-cancel-1')).toBe(true);
     expect(mocks.cancelFalRequest).toHaveBeenCalledOnce();
     const log = vi.spyOn(console, 'log');
     const errorLog = vi.spyOn(console, 'error');
@@ -293,8 +387,73 @@ describe('runVideoUpscale & spend accounting', () => {
       expect(await pending).toBeNull();
       expect(log).toHaveBeenCalledWith(expect.stringMatching(/^🛑 .*canceled/));
       expect(errorLog).not.toHaveBeenCalled();
+      expect(cancel('job-cancel-1')).toBe(false);
     } finally {
       log.mockRestore();
+      errorLog.mockRestore();
+    }
+  });
+
+  it('cancels remotely once on post-submit error when remoteTerminal is false', async () => {
+    const events = [];
+    mocks.probeVideoStreamInfo.mockResolvedValue({ width: 854, height: 480, fps: 24, frameCount: 121 });
+    mocks.hostFalDataUri.mockResolvedValue('https://fal.media/example-input.mp4');
+    mocks.submitFalRequest.mockResolvedValue({
+      request_id: 'fal-req-err',
+      status_url: 'https://queue.fal.run/status/err',
+      response_url: 'https://queue.fal.run/response/err',
+      cancel_url: 'https://queue.fal.run/cancel/err',
+    });
+    mocks.awaitFalCompletion.mockRejectedValueOnce(new Error('unexpected poll boom'));
+    mocks.cancelFalRequest.mockImplementationOnce(async () => { events.push('cancelFalRequest'); });
+
+    const onFailed = (payload) => events.push(['failed', payload]);
+    videoGenEvents.once('failed', onFailed);
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await runVideoUpscale({ jobId: 'job-post-err', historyId: SOURCE_ID })).toBeNull();
+      expect(mocks.cancelFalRequest).toHaveBeenCalledOnce();
+      expect(mocks.cancelFalRequest).toHaveBeenCalledWith(expect.objectContaining({
+        apiKey: 'fal-test-key',
+        cancelUrl: 'https://queue.fal.run/cancel/err',
+        remoteTerminal: false,
+      }));
+      expect(events).toEqual([
+        'cancelFalRequest',
+        ['failed', { generationId: 'job-post-err', error: 'unexpected poll boom' }],
+      ]);
+      expect(cancel('job-post-err')).toBe(false);
+    } finally {
+      videoGenEvents.off('failed', onFailed);
+      errorLog.mockRestore();
+    }
+  });
+
+  it('skips remote cancel on post-submit error once remoteTerminal is true', async () => {
+    mocks.probeVideoStreamInfo.mockResolvedValue({ width: 854, height: 480, fps: 24, frameCount: 121 });
+    mocks.hostFalDataUri.mockResolvedValue('https://fal.media/example-input.mp4');
+    mocks.submitFalRequest.mockResolvedValue({
+      request_id: 'fal-req-done-err',
+      status_url: 'https://queue.fal.run/status/done-err',
+      response_url: 'https://queue.fal.run/response/done-err',
+      cancel_url: 'https://queue.fal.run/cancel/done-err',
+    });
+    mocks.awaitFalCompletion.mockImplementationOnce(async ({ entry }) => {
+      entry.remoteTerminal = true;
+      return { outcome: 'completed' };
+    });
+    mocks.readCompletedFalResult.mockRejectedValueOnce(new Error('CDN download failed'));
+
+    const failed = vi.fn();
+    videoGenEvents.once('failed', failed);
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await runVideoUpscale({ jobId: 'job-terminal-err', historyId: SOURCE_ID })).toBeNull();
+      expect(mocks.cancelFalRequest).not.toHaveBeenCalled();
+      expect(failed).toHaveBeenCalledWith({ generationId: 'job-terminal-err', error: 'CDN download failed' });
+      expect(cancel('job-terminal-err')).toBe(false);
+    } finally {
+      videoGenEvents.off('failed', failed);
       errorLog.mockRestore();
     }
   });

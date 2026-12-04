@@ -34,6 +34,9 @@ import { getLocalParts } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
 import { getProviderById } from './provider/providers.js';
 import { runPromptThroughProvider } from './promptRunner.js';
+import { isToolFreeOneShotProvider } from '../lib/provider/providerOneShotArgs.js';
+import { ServerError } from '../lib/errorHandler.js';
+import { fenceBlock, UNTRUSTED_REFERENCE_NOTICE } from '../lib/promptFencing.js';
 
 const DIR = PATHS.digitalTwin;
 const TASTE_OBSERVED_FILE = join(DIR, 'taste-observed.json');
@@ -522,13 +525,17 @@ export function buildConsumptionBrief(taste, chronotype) {
   return lines.join('\n');
 }
 
-function buildInterpretationPrompt(brief) {
+const CONSUMPTION_BRIEF_MAX_CHARS = 16000;
+
+export function buildInterpretationPrompt(brief) {
+  const fencedBrief = fenceBlock('Consumption summary', brief, CONSUMPTION_BRIEF_MAX_CHARS)
+    || 'Consumption summary:\n```text\n(no summary lines)\n```';
   return [
     'Below is a factual, anonymized summary of my recent media consumption and daily-activity timing, derived from my own listening/watching history.',
     'Reflect back what this pattern suggests about my tastes, interests, and daily rhythm. Write 3–5 short first-person sentences ("My ...", "I tend to ..."). Ground every claim in the numbers below — do NOT invent artists, genres, or facts not present. No heading, no preamble, no disclaimers.',
+    UNTRUSTED_REFERENCE_NOTICE,
     '',
-    'Consumption summary:',
-    brief,
+    fencedBrief,
   ].join('\n');
 }
 
@@ -536,9 +543,10 @@ function buildInterpretationPrompt(brief) {
  * Generate an AI interpretation of the observed evidence and persist it into
  * `taste-observed.json` under `interpretation`. EXPLICIT user action only — the
  * route handler is the sole caller, gated behind a UI button that names the
- * provider/model. Throws when no evidence exists yet or the provider is missing
- * (the route surfaces a clean error); the provider call itself never throws (it
- * runs a child process — failures return null and we raise a friendly error).
+ * provider/model. Throws when no evidence exists yet, the provider is missing,
+ * or the provider cannot run tool-free (422); the provider call itself never
+ * falls back to another provider and catches runner errors to raise a friendly
+ * error.
  */
 export async function interpretConsumption({ providerId, model } = {}) {
   const taste = await getTasteEvidence();
@@ -549,6 +557,15 @@ export async function interpretConsumption({ providerId, model } = {}) {
   const provider = await getProviderById(providerId).catch(() => null);
   if (!provider || !provider.enabled) {
     throw new Error('Selected AI provider is not available. Configure one in AI Providers.');
+  }
+  // The consumption brief quotes untrusted external artist/channel/topic names
+  // and carries private behavioral history, so it may only run on the chosen
+  // tool-free provider without falling back to another provider.
+  if (!isToolFreeOneShotProvider(provider)) {
+    throw new ServerError(
+      `Provider "${provider.name || provider.id}" cannot run tool-free for consumption interpretation. Choose an API provider or a tool-free CLI.`,
+      { status: 422, code: 'PROVIDER_MODE_NOT_PERMITTED' },
+    );
   }
   const brief = buildConsumptionBrief(taste, chronotype);
   const chosenModel = model || provider.defaultModel;
@@ -561,6 +578,10 @@ export async function interpretConsumption({ providerId, model } = {}) {
     prompt: buildInterpretationPrompt(brief),
     source: 'twin-enrichment-interpret',
     model: chosenModel,
+    toolFree: true,
+    allowFallback: false,
+    // Same provider only: a saved model the provider no longer lists is retried on another listed one.
+    allowModelCorrection: true,
   }).catch((err) => {
     console.error(`🧭 Twin interpretation failed: ${err.message}`);
     return null;
@@ -568,10 +589,9 @@ export async function interpretConsumption({ providerId, model } = {}) {
   const text = (result?.text || '').trim();
   if (!text) throw new Error('The AI provider returned no interpretation. Try again or pick another provider.');
 
-  // Persist the EFFECTIVE provider/model that actually ran — createRun may
-  // proactively swap to a fallback, so recording the requested provider would
-  // show false provenance. Fall back to the requested values if the runner
-  // didn't surface them.
+  // Persist the EFFECTIVE provider/model that actually ran — same-provider
+  // model correction may select another listed model on the chosen provider.
+  // Fall back to the requested values if the runner didn't surface them.
   const ranProvider = result.provider || provider;
   const interpretation = {
     text,

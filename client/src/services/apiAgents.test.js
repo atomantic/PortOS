@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
 import toast from '../components/ui/Toast';
-import { startMaintenanceRun, hydrateCosAgentDescription, triggerCosJob, getFeatureAgents, updateCosTaskInterval } from './apiAgents';
+import { startMaintenanceRun, hydrateCosAgentDescription, triggerCosJob, getFeatureAgents, updateCosTaskInterval, generateCosDigest } from './apiAgents';
 
 vi.mock('../components/ui/Toast');
 
@@ -104,4 +104,17 @@ it('passes silent options through for Feature Agents list reads', async () => {
   expect(fetchMock.mock.calls[0][0]).toContain('/feature-agents');
   expect(fetchMock.mock.calls[0][1]).not.toHaveProperty('silent');
   expect(toast.error).not.toHaveBeenCalled();
+});
+
+it('omits nullish weekId when generating a digest and preserves explicit weekId', async () => {
+  const fetchMock = okJson({ weekId: '2026-W14' });
+  vi.stubGlobal('fetch', fetchMock);
+
+  await generateCosDigest();
+  expect(fetchMock.mock.calls[0][0]).toContain('/cos/digest/generate');
+  expect(fetchMock.mock.calls[0][1].method).toBe('POST');
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({});
+
+  await generateCosDigest('2026-W14');
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ weekId: '2026-W14' });
 });
