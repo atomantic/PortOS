@@ -29,6 +29,7 @@ import { queueHealthWrite } from './meatspace/meatspaceWriteQueues.js';
 import { getSettings, settingsEvents } from './settings.js';
 import { isVitestRunner } from '../lib/runtimeEnv.js';
 import { canonicalizePath, isPathAtOrInsideDir } from '../lib/pathContainment.js';
+import { resolveInstanceFeature } from '../lib/instanceFeatureRegistry.js';
 
 import { commitMortalLoomRevision, inspectMortalLoomTarget, listMortalLoomSnapshots, MORTALLOOM_MAX_BYTES, mortalLoomRevision, readMortalLoomCommitReceipt, readMortalLoomSnapshot, recordMortalLoomCommit, storeFailure } from './mortalLoomCommit.js';
 import { summarizeMortalLoomHistory, suspiciousMortalLoomContraction, verifiedMortalLoomCommitReceipt, verifyMortalLoomStore } from './mortalLoomSchema.js';
@@ -233,8 +234,16 @@ let didInitialPin = false;
 let watchedPath = null;
 let storeWatchTimer = null;
 let watchGeneration = 0;
+
+// Background watching and eviction pinning belong to the `health` instance
+// feature (which owns MeatSpace and MortalLoom iCloud sync). Keep
+// `isMortalLoomEnabled()` separate so direct settings navigation keeps working.
+function isMortalLoomBackgroundActive(settings) {
+  return Boolean(settings?.mortalloom?.enabled) && resolveInstanceFeature('health', settings).enabled;
+}
+
 function configureStoreWatcher(settings) {
-  const path = settings?.mortalloom?.enabled ? normalizePath(settings.mortalloom.path) : null;
+  const path = isMortalLoomBackgroundActive(settings) ? normalizePath(settings.mortalloom.path) : null;
   if (path === watchedPath) return;
   if (storeWatchTimer) clearInterval(storeWatchTimer);
   storeWatchTimer = null;
@@ -310,20 +319,21 @@ export async function initMortalLoomStore() {
   // the durable half of this hook.
   if (!listenerAttached) {
     settingsEvents.on('settings:updated', (settings) => {
-      const nextPath = settings?.mortalloom?.enabled ? normalizePath(settings.mortalloom.path) : null;
+      const active = isMortalLoomBackgroundActive(settings);
+      const nextPath = active ? normalizePath(settings.mortalloom.path) : null;
       if (nextPath !== watchedPath) {
         configureStoreWatcher(settings);
         invalidateMeatspace(['overview', 'alcohol', 'nicotine', 'body', 'blood', 'epigenetic', 'eyes', 'calendar']);
         dashboardEvents.emit('goals:changed');
       }
-      if (!settings?.mortalloom?.enabled) {
+      if (!active) {
         // Disable clears the dedup cache so a future re-enable (even with the
         // same path) triggers another materialize attempt — otherwise toggling
         // off → on with an unchanged path would silently no-op.
         lastPinnedPath = null;
         return;
       }
-      pinAgainstEviction(normalizePath(settings.mortalloom.path));
+      pinAgainstEviction(nextPath);
     });
     listenerAttached = true;
   }
@@ -339,8 +349,10 @@ export async function initMortalLoomStore() {
   // the boot pin even though sync was confirmed enabled).
   const s = await getSettings();
   configureStoreWatcher(s);
-  if (s?.mortalloom?.enabled) {
+  if (isMortalLoomBackgroundActive(s)) {
     pinAgainstEviction(normalizePath(s.mortalloom.path));
+  } else {
+    lastPinnedPath = null;
   }
   didInitialPin = true;
 }

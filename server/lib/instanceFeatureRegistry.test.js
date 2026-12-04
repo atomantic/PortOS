@@ -6,6 +6,7 @@ import {
   INSTANCE_FEATURE_GROUPS,
   INSTANCE_FEATURE_GROUP_IDS,
   countConfiguredInstances,
+  resolveInstanceFeature,
 } from './instanceFeatureRegistry.js';
 
 describe('instance feature registry', () => {
@@ -115,5 +116,31 @@ describe('countConfiguredInstances', () => {
 
   it('names the file in the error so a corrupt config is findable', () => {
     expect(() => countConfiguredInstances({ instances: [] }, 'jira.json')).toThrow(/jira\.json/);
+  });
+});
+
+describe('resolveInstanceFeature', () => {
+  it('resolves defaults, explicit overrides, malformed flags, and unknown ids', () => {
+    expect(resolveInstanceFeature('health', {})).toMatchObject({ id: 'health', enabled: true, source: 'default' });
+    expect(resolveInstanceFeature('health', { instanceFeatures: { health: { enabled: false } } })).toMatchObject({
+      id: 'health',
+      enabled: false,
+      source: 'explicit',
+    });
+    expect(resolveInstanceFeature('health', { instanceFeatures: { health: { enabled: 'false' } } })).toMatchObject({
+      id: 'health',
+      enabled: false,
+      source: 'explicit',
+    });
+    expect(resolveInstanceFeature('health', {}, { corrupt: true })).toMatchObject({
+      id: 'health',
+      enabled: false,
+      source: 'default',
+    });
+    expect(resolveInstanceFeature('nonexistent', {})).toEqual({
+      id: 'nonexistent',
+      enabled: false,
+      source: 'default',
+    });
   });
 });

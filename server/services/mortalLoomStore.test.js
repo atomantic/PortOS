@@ -851,6 +851,122 @@ describe('initMortalLoomStore — brctl pinning', () => {
     expect(spawnMock).toHaveBeenCalledTimes(2);
     expect(spawnMock).toHaveBeenLastCalledWith('brctl', ['download', ubiq('MortalLoom.json')], expect.any(Object));
   });
+
+  it('skips boot watcher and brctl pinning when health feature is disabled, while keeping isMortalLoomEnabled true', async () => {
+    vi.useFakeTimers();
+    restorePlatform = pinPlatform('darwin');
+    spawnMock.mockReturnValue(makeFakeChild());
+    readFileMock.mockResolvedValue(JSON.stringify({ bodyEntries: [] }));
+    const storePath = ubiq('MortalLoom.json');
+    settings = {
+      mortalloom: { enabled: true, path: storePath },
+      instanceFeatures: { health: { enabled: false } },
+    };
+
+    try {
+      await store.initMortalLoomStore();
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(spawnMock).not.toHaveBeenCalled();
+      expect(readFileMock).not.toHaveBeenCalled();
+      expect(statMock).not.toHaveBeenCalled();
+      // Direct settings navigation stays intact even while the health feature is off.
+      expect(await store.isMortalLoomEnabled()).toBe(true);
+    } finally {
+      store._resetMortalLoomInitForTest();
+      vi.useRealTimers();
+    }
+  });
+
+  it('fails closed on boot when instanceFeatures.health is malformed', async () => {
+    vi.useFakeTimers();
+    restorePlatform = pinPlatform('darwin');
+    spawnMock.mockReturnValue(makeFakeChild());
+    readFileMock.mockResolvedValue(JSON.stringify({ bodyEntries: [] }));
+    settings = {
+      mortalloom: { enabled: true, path: ubiq('MortalLoom.json') },
+      instanceFeatures: { health: { enabled: 'false' } },
+    };
+
+    try {
+      await store.initMortalLoomStore();
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(spawnMock).not.toHaveBeenCalled();
+      expect(readFileMock).not.toHaveBeenCalled();
+    } finally {
+      store._resetMortalLoomInitForTest();
+      vi.useRealTimers();
+    }
+  });
+
+  it('clears the watcher and pin cache immediately when health is disabled, and restarts both on re-enable', async () => {
+    vi.useFakeTimers();
+    restorePlatform = pinPlatform('darwin');
+    spawnMock.mockReturnValue(makeFakeChild());
+    const storePath = ubiq('MortalLoom.json');
+    settings = { mortalloom: { enabled: true, path: storePath } };
+    const { meatspaceEvents } = await import('./meatspace/meatspaceEvents.js');
+    const changed = vi.fn();
+    meatspaceEvents.on('changed', changed);
+
+    try {
+      statMock.mockResolvedValue({ ino: 1, size: 40, blocks: 8, mtimeMs: 1000, mtime: new Date(1000) });
+      readFileMock.mockResolvedValue(JSON.stringify({ bodyEntries: [] }));
+      await store.initMortalLoomStore();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+      expect(spawnMock).toHaveBeenLastCalledWith('brctl', ['download', storePath], expect.any(Object));
+
+      // Disable the health instance feature without turning mortalloom.enabled off:
+      // watcher stops immediately and brctl pinning is skipped even if path changes.
+      settingsEvents.emit('settings:updated', {
+        mortalloom: { enabled: true, path: storePath },
+        instanceFeatures: { health: { enabled: false } },
+      });
+      changed.mockClear();
+      const readsAfterDisable = readFileMock.mock.calls.length;
+      const statsAfterDisable = statMock.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(readFileMock).toHaveBeenCalledTimes(readsAfterDisable);
+      expect(statMock).toHaveBeenCalledTimes(statsAfterDisable);
+      expect(changed).not.toHaveBeenCalled();
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+
+      // Path change while health remains disabled must still not start watching or pin.
+      settingsEvents.emit('settings:updated', {
+        mortalloom: { enabled: true, path: ubiq('other/MortalLoom.json') },
+        instanceFeatures: { health: { enabled: false } },
+      });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+      expect(readFileMock).toHaveBeenCalledTimes(readsAfterDisable);
+
+      // Re-enable health with the original path: watcher restarts and brctl re-pins
+      // (confirming lastPinnedPath was reset when health was disabled).
+      statMock.mockResolvedValue({ ino: 2, size: 50, blocks: 8, mtimeMs: 2000, mtime: new Date(2000) });
+      readFileMock.mockResolvedValue(JSON.stringify({ bodyEntries: [] }));
+      settingsEvents.emit('settings:updated', {
+        mortalloom: { enabled: true, path: storePath },
+        instanceFeatures: { health: { enabled: true } },
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(spawnMock).toHaveBeenCalledTimes(2);
+      expect(spawnMock).toHaveBeenLastCalledWith('brctl', ['download', storePath], expect.any(Object));
+      expect(readFileMock.mock.calls.length).toBeGreaterThan(readsAfterDisable);
+
+      // Subsequent external edit is detected by the restarted 10s watcher.
+      changed.mockClear();
+      statMock.mockResolvedValue({ ino: 3, size: 80, blocks: 8, mtimeMs: 3000, mtime: new Date(3000) });
+      readFileMock.mockResolvedValue(JSON.stringify({ bodyEntries: [{ date: '2026-01-01', weightLbs: 170 }] }));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(changed).toHaveBeenCalledExactlyOnceWith({ resources: ['body'] });
+    } finally {
+      store._resetMortalLoomInitForTest();
+      meatspaceEvents.off('changed', changed);
+      vi.useRealTimers();
+    }
+  });
 });
 
 // =============================================================================
