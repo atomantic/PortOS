@@ -168,6 +168,17 @@ Analyze the codebase and make improvements. Commit changes with clear descriptio
   return resolvePromptPlaceholders(prompt);
 }
 
+/**
+ * The task type's own prompt, stored or shipped, with its placeholders left
+ * unresolved: the text the operator configured, before any run data is added.
+ * Null when the type has neither.
+ */
+export async function getTaskPromptTemplate(taskType) {
+  taskType = auditDomainFor(taskType);
+  const interval = await getTaskInterval(taskType);
+  return interval.prompt || getDefaultTaskPrompt(taskType) || null;
+}
+
 export async function getTaskPrompt(taskType, { claimFlow = false, claimIssueOptions = null, withSource = false, app = null } = {}) {
   taskType = auditDomainFor(taskType);
   const interval = await getTaskInterval(taskType);

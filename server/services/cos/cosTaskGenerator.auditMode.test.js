@@ -33,6 +33,8 @@ const promptTemplate = vi.hoisted(() => ({ body: null }));
 // Per-type applicability verdicts; absent = applies. The repository scan that
 // produces them is covered in appQualitySchedule.test.js.
 const applicability = vi.hoisted(() => ({ inapplicable: {} }));
+// Measurement only, covered by cosPublicActionSignal.test.js. Doubled so this suite never reads the machine's engine state.
+vi.mock('./cosPublicActionSignal.js', () => ({ observePublicActionSignal: vi.fn() }));
 vi.mock('../appQualitySchedule.js', () => ({
   resolveAuditApplicability: vi.fn(async (_app, taskType) => (applicability.inapplicable[taskType]
     ? { applicable: false, reason: applicability.inapplicable[taskType] }

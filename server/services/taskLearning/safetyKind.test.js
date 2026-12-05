@@ -4,7 +4,8 @@ import {
   requiresSafetyApproval,
   REVERSIBLE_SAFETY_KIND,
   OUTWARD_SAFETY_KINDS,
-  DEFAULT_ALWAYS_APPROVE_KINDS
+  DEFAULT_ALWAYS_APPROVE_KINDS,
+  NO_SIGNATURE_BASIS
 } from './safetyKind.js';
 
 // Pure classifier for the safety-kind gate (#2440, #21706). It names what a task
@@ -115,6 +116,18 @@ describe('classifySafetyKind (#2440)', () => {
       const out = classifySafetyKind(input);
       expect(out.kind, JSON.stringify(input)).toBe(REVERSIBLE_SAFETY_KIND);
       expect(out.outwardFacing).toBe(false);
+    }
+  });
+
+  it('says which step answered, so a caller can tell a keyword miss from a declared kind', () => {
+    const basisOf = (input) => classifySafetyKind(input).basis;
+    expect(basisOf({ taskTypeKey: 'self-improve:weekly-digest' })).toBe(NO_SIGNATURE_BASIS);
+    expect(basisOf()).toBe(NO_SIGNATURE_BASIS);
+    expect(basisOf({ taskTypeKey: 'app-improve:social-media-post' })).toBe('signature');
+    expect(basisOf({ metadata: { publishesContent: true } })).toBe('capability');
+    // A declared `reversible` is the task's own statement, not a keyword miss.
+    for (const metadata of [{ safetyKind: 'reversible' }, { outwardFacing: false }, { outwardFacing: true }, { safetyKind: 'content' }]) {
+      expect(basisOf({ taskTypeKey: 'self-improve:weekly-digest', metadata }), JSON.stringify(metadata)).toBe('explicit');
     }
   });
 

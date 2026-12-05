@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   autoApprove: true, noWork: false, budget: { exceeded: null, budget: {}, usage: {} }, preflightInputs: [], hookInputs: [], userTasks: [],
 }));
 
+// Measurement only, covered by cosPublicActionSignal.test.js. Doubled so this suite never reads the machine's engine state.
+vi.mock('./cosPublicActionSignal.js', () => ({ observePublicActionSignal: vi.fn() }));
 vi.mock('./cosEvents.js', async original => {
   const { cosEvents, ...real } = await original();
   const emit = cosEvents.emit.bind(cosEvents);

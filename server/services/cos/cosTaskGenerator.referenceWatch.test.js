@@ -35,6 +35,8 @@ const REFERENCE_WATCH_TEMPLATE = [
   '{trackerInstructions}',
 ].join('\n');
 
+// Measurement only, covered by cosPublicActionSignal.test.js. Doubled so this suite never reads the machine's engine state.
+vi.mock('./cosPublicActionSignal.js', () => ({ observePublicActionSignal: vi.fn() }));
 vi.mock('../taskPromptService.js', async () => ({
   getTaskPrompt: vi.fn(async (taskType) => taskType === 'repo-maintenance'
     ? (await import('../taskPromptDefaults/prompts.js')).getDefaultTaskPrompt(taskType)
