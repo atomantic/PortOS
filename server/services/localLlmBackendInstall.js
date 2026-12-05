@@ -13,8 +13,9 @@ import { fileURLToPath } from 'url'
 import { commandExists } from '../lib/commandExists.js'
 import { ensureDir, pathExists, sleep } from '../lib/fileUtils.js'
 import { isBackend } from '../lib/localLlmCatalog.js'
-import { whichFirst } from '../lib/processEnv.js'
 import { verifyMacAppSignature } from '../lib/macCodesign.js'
+import { acquireSoftwareJob } from './softwareJobLock.js'
+import { softwareInstallerEnv, whichFirst } from '../lib/processEnv.js'
 import { runStreamingCommand } from '../lib/streamingSpawn.js'
 import { createSoftwareJobRunner } from '../lib/softwareJobLog.js'
 import { compareSemver } from '../lib/versionUtils.js'
@@ -79,9 +80,9 @@ function macAppPath(backend) {
  * @returns {Promise<{ source: 'brew-formula'|'brew-cask'|'mac-app'|'unknown', upgradeArgs?: string[], packageName?: string }>}
  */
 async function detectInstallSource(backend) {
-  if (process.platform === 'darwin' && await commandExists('brew', ['--version'])) {
+  if (process.platform === 'darwin' && await probeCommand('brew', ['--version'])) {
     for (const loc of BREW_LOCATIONS[backend] || []) {
-      if (await commandExists('brew', loc.listArgs)) {
+      if (await probeCommand('brew', loc.listArgs)) {
         return { source: loc.kind === 'cask' ? 'brew-cask' : 'brew-formula', upgradeArgs: loc.upgradeArgs, packageName: loc.name }
       }
     }
@@ -101,12 +102,15 @@ async function brewPackageInstalled(backend) {
   const args = backend === 'ollama'
     ? ['list', '--versions', 'ollama']
     : ['list', '--cask', '--versions', 'lm-studio']
-  return commandExists('brew', args)
+  return probeCommand('brew', args)
 }
 
 // `runStreaming` moved to lib/streamingSpawn.js — the one-click local-runtime
 // setup flow needs the same line-streamed spawn (see localRuntimeSetup.js).
-const runStreaming = (cmd, args, onLine, timeoutMs = 0) => runStreamingCommand(cmd, args, onLine, { timeoutMs })
+const probeCommand = (cmd, args) => commandExists(cmd, args, { env: softwareInstallerEnv() })
+const runStreaming = (cmd, args, onLine, timeoutMs = 0) => runStreamingCommand(cmd, args, onLine, {
+  timeoutMs, env: softwareInstallerEnv(), inheritEnv: false, processGroup: true, waitForCloseOnTimeout: true
+})
 
 /**
  * Install a backend's app/binary via the platform package manager (Homebrew on
@@ -119,13 +123,21 @@ const runStreaming = (cmd, args, onLine, timeoutMs = 0) => runStreamingCommand(c
  */
 export async function installBackend(backend, onProgress = () => {}) {
   if (!isBackend(backend)) return { success: false, error: `Unknown backend: ${backend}` }
-  const emit = (message) => onProgress({ event: 'start', message })
   const downloadHint = `Download it from ${DOWNLOAD_URL[backend]}.`
-
   if (!canAutoInstall(backend)) {
     return { success: false, error: `Automatic install isn't supported on this platform. ${downloadHint}` }
   }
 
+  const label = backend === 'ollama' ? 'Ollama' : 'LM Studio'
+  const { release } = acquireSoftwareJob(backend, { label: `A ${label} install`, usesHomebrew: process.platform === 'darwin' })
+  try {
+    return await installBackendRuntime(backend, label, (message) => onProgress({ event: 'start', message }), downloadHint)
+  } finally {
+    release()
+  }
+}
+
+async function installBackendRuntime(backend, label, emit, downloadHint) {
   // Linux Ollama: official install script.
   if (process.platform === 'linux') {
     emit('Installing Ollama via the official install script…')
@@ -136,10 +148,9 @@ export async function installBackend(backend, onProgress = () => {}) {
   }
 
   // macOS: Homebrew (formula for Ollama, cask for LM Studio).
-  if (!(await commandExists('brew', ['--version']))) {
+  if (!(await probeCommand('brew', ['--version']))) {
     return { success: false, error: `Homebrew not found — install it from https://brew.sh first, or download the app: ${DOWNLOAD_URL[backend]}` }
   }
-  const label = backend === 'ollama' ? 'Ollama' : 'LM Studio'
   const args = backend === 'ollama' ? ['install', 'ollama'] : ['install', '--cask', 'lm-studio']
   emit(`Installing ${label} via Homebrew (this can take a few minutes)…`)
   const r = await runStreaming('brew', args, emit, BACKEND_INSTALL_TIMEOUT_MS)
@@ -249,7 +260,7 @@ async function getHomebrewOllamaVersion(channel) {
 async function getOllamaHomebrewChannel() {
   if (process.platform !== 'darwin' || await pathExists(macAppPath('ollama'))) return null
   const { homebrewPackageFor } = await import('../lib/homebrewPackage.js')
-  const channel = homebrewPackageFor(await whichFirst('ollama').catch(() => null))
+  const channel = homebrewPackageFor(await whichFirst('ollama', { env: softwareInstallerEnv() }).catch(() => null))
   return channel && !channel.thirdPartyTap ? channel : null
 }
 
@@ -379,7 +390,7 @@ async function resolveOllamaAssetDigest(release, asset) {
   return null
 }
 
-async function upgradeOllamaMacApp(emit, signal) {
+async function upgradeOllamaMacApp(emit, signal, assertIdle) {
   const appPath = '/Applications/Ollama.app'
 
   emit('Looking up the latest Ollama release on GitHub…')
@@ -441,6 +452,15 @@ async function upgradeOllamaMacApp(emit, signal) {
     return { success: false, error: `Downloaded Ollama.app failed signature verification (${sigError}); your install was left untouched.` }
   }
 
+  // Downloads and extraction can take minutes. Recheck before disrupting inference.
+  try {
+    signal?.throwIfAborted()
+    await assertIdle()
+    signal?.throwIfAborted()
+  } catch (error) {
+    await rm(tmpDir, { recursive: true, force: true }).catch(() => {})
+    throw error
+  }
   emit('Stopping running Ollama…')
   await ollamaManager.stopServer().catch(() => null)
   // Force-kill stragglers — the menu-bar .app launches `ollama serve` as a child
@@ -542,11 +562,44 @@ async function upgradeOllamaMacApp(emit, signal) {
  * @param {string} backend - 'ollama' | 'lmstudio'
  * @param {(p: { event: string, message: string }) => void} [onProgress]
  * @param {AbortSignal} [signal] - aborts an in-flight Ollama.app download (client disconnect)
+ * @param {{acknowledgeBusy?: boolean}} [options]
  */
-export async function upgradeBackend(backend, onProgress = () => {}, signal) {
+export async function upgradeBackend(backend, onProgress = () => {}, signal, options) {
   if (!isBackend(backend)) return { success: false, error: `Unknown backend: ${backend}` }
-  const emit = (message) => onProgress({ event: 'start', message })
+  const lease = await prepareBackendUpgrade(backend, options)
+  try {
+    return await lease.run(onProgress, signal)
+  } finally {
+    lease.release()
+  }
+}
+
+/** Admit a validated backend upgrade and check for active work before accepting a background job. */
+export async function prepareBackendUpgrade(backend, { acknowledgeBusy = false } = {}) {
   const label = backend === 'ollama' ? 'Ollama' : 'LM Studio'
+  // Even the macOS app path can stop Ollama through brew services.
+  const { release } = acquireSoftwareJob(backend, { label: `A ${label} upgrade`, usesHomebrew: process.platform === 'darwin' })
+  const assertIdle = async () => {
+    const { assertIdleUnlessAcknowledged } = await import('./nodeRuntime.js')
+    await assertIdleUnlessAcknowledged({
+      acknowledgeBusy,
+      action: 'Upgrading Ollama restarts the local Ollama server',
+      ignoreRender: { kind: 'software', key: backend }
+    })
+  }
+  try {
+    if (backend === 'ollama' && canAutoUpgrade(backend)) await assertIdle()
+    return {
+      run: (onProgress, signal) => upgradeBackendRuntime(backend, label, (message) => onProgress({ event: 'start', message }), signal, assertIdle),
+      release
+    }
+  } catch (error) {
+    release()
+    throw error
+  }
+}
+
+async function upgradeBackendRuntime(backend, label, emit, signal, assertIdle) {
   const downloadHint = `Download the latest version from ${DOWNLOAD_URL[backend]}.`
 
   // Linux Ollama: the official install script is also the upgrade path.
@@ -568,7 +621,7 @@ export async function upgradeBackend(backend, onProgress = () => {}, signal) {
   // macOS Ollama with a .app present — direct download is the only path that
   // actually replaces the binary that's serving requests.
   if (backend === 'ollama' && await pathExists(macAppPath('ollama'))) {
-    return upgradeOllamaMacApp(emit, signal)
+    return upgradeOllamaMacApp(emit, signal, assertIdle)
   }
 
   // Everything else: route through Homebrew.
@@ -584,7 +637,7 @@ export async function upgradeBackend(backend, onProgress = () => {}, signal) {
   if (source.source === 'unknown') {
     return { success: false, error: `Couldn't identify how ${label} was installed. ${downloadHint}` }
   }
-  if (!(await commandExists('brew', ['--version']))) {
+  if (!(await probeCommand('brew', ['--version']))) {
     return { success: false, error: `Homebrew not found — install it from https://brew.sh first, or ${downloadHint.toLowerCase()}` }
   }
   const before = backend === 'ollama' ? await readOllamaVersion() : null
@@ -597,6 +650,7 @@ export async function upgradeBackend(backend, onProgress = () => {}, signal) {
   emit('Refreshing Homebrew package metadata…')
   const refresh = await runStreaming('brew', ['update'], emit, BACKEND_INSTALL_TIMEOUT_MS)
   if (!refresh.success) return { success: false, error: `Homebrew refresh failed: ${refresh.error}` }
+  if (backend === 'ollama') await assertIdle()
   emit(`Upgrading ${label} via Homebrew (${source.packageName}) — this can take a few minutes…`)
   const r = await runStreaming('brew', source.upgradeArgs, emit, BACKEND_INSTALL_TIMEOUT_MS)
   if (!r.success) {
@@ -605,6 +659,7 @@ export async function upgradeBackend(backend, onProgress = () => {}, signal) {
   }
   console.log(`🍺 Homebrew upgrade command completed for ${label} (${source.source})`)
   if (backend === 'ollama') {
+    await assertIdle()
     const stop = await ollamaManager.stopPersistentService().catch((err) => ({ success: false, error: err.message }))
     const restart = await ollamaManager.startPersistentService().catch((err) => ({ success: false, error: err.message }))
     if (!restart.success) {

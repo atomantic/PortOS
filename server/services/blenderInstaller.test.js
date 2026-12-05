@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { listActiveRenders } from './renderActivity.js';
 import { __testing, getBlenderJob, getLastBlenderJob, startBlenderInstall } from './blenderInstaller.js';
 
 const { createOfferReader, managedBlenderExecutable } = __testing;
@@ -68,10 +69,35 @@ describe('startBlenderInstall', () => {
     return { deps, io, events, selected, run, done, execution };
   };
 
+  it('admits only one install after concurrent idle preflights finish', async () => {
+    const { deps, io, done } = setup();
+    const idle = Promise.withResolvers();
+    const download = Promise.withResolvers();
+    deps.assertIdle.mockReturnValue(idle.promise);
+    deps.download.mockReturnValue(download.promise);
+    const results = Promise.allSettled([startBlenderInstall({ io, deps }), startBlenderInstall({ io, deps })]);
+    try {
+      await vi.waitFor(() => expect(deps.assertIdle).toHaveBeenCalledTimes(2));
+      idle.resolve();
+      expect(await results).toEqual([
+        { status: 'fulfilled', value: { started: true, version: offer.version, jobId: expect.any(String) } },
+        { status: 'rejected', reason: expect.objectContaining({ status: 409, code: 'SOFTWARE_JOB_BUSY' }) },
+      ]);
+      expect(listActiveRenders()).toContainEqual(expect.objectContaining({ kind: 'software' }));
+    } finally {
+      idle.resolve();
+      download.resolve();
+      await results;
+      await done();
+    }
+    expect(deps.download).toHaveBeenCalledOnce();
+    expect(listActiveRenders()).toEqual([]);
+  });
+
   it('installs a versioned app, selects it and keeps it after the execution check passes', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const { deps, io, events, selected, run, done } = setup();
-    await expect(startBlenderInstall({ io, acknowledgeBusy: true, deps })).resolves.toEqual({ started: true, version: '5.2.3' });
+    await expect(startBlenderInstall({ io, acknowledgeBusy: true, deps })).resolves.toEqual({ started: true, version: '5.2.3', jobId: expect.any(String) });
     await done();
     expect(deps.assertIdle).toHaveBeenCalledWith(expect.objectContaining({ acknowledgeBusy: true }));
     expect(deps.download).toHaveBeenCalledWith(offer.url, expect.stringContaining(offer.file), HASH, expect.any(Function));

@@ -168,6 +168,30 @@ describe('Settings › Software', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it('forwards the owner acknowledgement on an Ollama retry', async () => {
+    getSoftwareInventory.mockResolvedValue({ groups: ['Local AI'], components: [
+      { id: 'ollama', name: 'Ollama', group: 'Local AI', state: 'update',
+        action: { kind: 'ollama-upgrade', label: 'Update Ollama', restarts: false } },
+    ] });
+    upgradeLocalLlmBackend
+      .mockRejectedValueOnce(Object.assign(new Error('PortOS is busy (1 LLM run).'), { code: 'SYSTEM_BUSY' }))
+      .mockResolvedValueOnce({ started: true, jobId: 'ollama-upgrade-1' })
+      .mockResolvedValueOnce({ started: true, jobId: 'ollama-upgrade-2' });
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Update Ollama' }));
+    expect(await screen.findByText('PortOS is busy (1 LLM run).')).toBeInTheDocument();
+    expect(upgradeLocalLlmBackend).toHaveBeenLastCalledWith('ollama', { silent: true, acknowledgeBusy: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Update anyway' }));
+    await waitFor(() => expect(upgradeLocalLlmBackend).toHaveBeenLastCalledWith('ollama', { silent: true, acknowledgeBusy: true }));
+    await act(async () => fire('localLlm:progress', {
+      event: 'error', code: 'SYSTEM_BUSY', jobId: 'ollama-upgrade-1', kind: 'ollama-upgrade', message: 'More work started before the restart.',
+    }));
+    const retry = await screen.findByRole('button', { name: 'Update anyway' });
+    expect(retry.parentElement).toHaveTextContent('More work started before the restart.');
+    fireEvent.click(retry);
+    await waitFor(() => expect(upgradeLocalLlmBackend).toHaveBeenCalledTimes(3));
+  });
+
   it('offers the owner override when PortOS is busy, and shows Blender install progress until it finishes', async () => {
     installManagedBlender
       .mockRejectedValueOnce(Object.assign(new Error('PortOS is busy (1 video render).'), { code: 'SYSTEM_BUSY' }))

@@ -211,6 +211,7 @@ export const localLlmMigrateSchema = z.object({
   mode: z.enum(['link', 'copy']).optional().default('link'),
 });
 export const localLlmInstallBackendSchema = z.object({ backend: localLlmBackendSchema });
+export const localLlmUpgradeBackendSchema = localLlmInstallBackendSchema.extend({ acknowledgeBusy: z.boolean().optional() });
 export const localPersistentMindSetupApplySchema = z.object({
   providerId: z.enum(['ollama', 'splash']).optional(),
   setMindProfile: z.boolean().optional(),

@@ -397,12 +397,12 @@ let currentJob = null;
  * (`acknowledgeBusy`): the guard warns, it does not lock the owner out. `action`
  * completes the refusal sentence ("…, so it waits until that finishes").
  */
-export async function assertIdleUnlessAcknowledged({ acknowledgeBusy = false, action = 'Switching Node restarts PortOS' } = {}) {
+export async function assertIdleUnlessAcknowledged({ acknowledgeBusy = false, action = 'Switching Node restarts PortOS', ignoreRender } = {}) {
   const [{ getSystemActivity }, { describeActivityBlockers }] = await Promise.all([
     import('./activeProcessing.js'),
     import('../lib/systemIdle.js'),
   ]);
-  const processing = await getSystemActivity().catch(() => null);
+  const processing = await getSystemActivity({ ignoreRender }).catch(() => null);
   if (!processing?.activity) {
     if (acknowledgeBusy) return;
     throw new ServerError('Could not confirm PortOS is idle. Try again in a moment.', { status: 503, code: 'ACTIVITY_UNAVAILABLE' });
