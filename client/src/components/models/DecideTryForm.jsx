@@ -106,7 +106,7 @@ export default function DecideTryForm({ availability }) {
           )}
         </div>
       </div>
-      <div className="min-w-0 space-y-2 rounded border border-port-border p-3" role="status" data-testid="decide-result">
+      <div className="min-w-0 space-y-2 self-start rounded border border-port-border p-3" role="status" data-testid="decide-result">
         <h4 className="text-sm font-medium text-white">Result</h4>
         {!result && <p className="text-sm text-gray-400">{busy ? 'Asking the engine. The first question loads the model, which can take a minute.' : 'Enter a text and at least two options, then decide.'}</p>}
         {result?.ok === false && (
