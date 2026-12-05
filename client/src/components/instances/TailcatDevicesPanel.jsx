@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
-import { approveTailcatDevice, revokeTailcatDevice, setTailcatDeviceEnforcement } from '../../services/apiSystem.js';
+import { approveTailcatDevice, revokeTailcatDevice, setTailcatDeviceEnforcement } from '../../services/apiInstances.js';
+
 import { useTailcatServe } from './TailcatServeProvider';
 import { formatCount, timeAgo } from '../../utils/formatters';
 

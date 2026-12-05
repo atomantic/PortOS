@@ -30,10 +30,10 @@ import { getInboxLogCounts } from '../brain/brainStorage.js';
 import { getDataIntrospection } from '../dataIntrospection.js';
 import { fetchMyCurrentSprintTickets } from '../jira.js';
 
-import { buildEidoverseWorldSignals, projectedJiraTickets } from '../../lib/eidoverseWorldSignals.js';
+import { buildEidoverseWorldSignals, projectedJiraTickets } from '../../lib/eidoverse/eidoverseWorldSignals.js';
 
 // Preserve the historical collector import paths.
-export { eidoverseHostId, projectedStorage, projectedJiraTickets } from '../../lib/eidoverseWorldSignals.js';
+export { eidoverseHostId, projectedStorage, projectedJiraTickets } from '../../lib/eidoverse/eidoverseWorldSignals.js';
 
 const abortError = (signal) => signal?.reason instanceof Error
   ? signal.reason

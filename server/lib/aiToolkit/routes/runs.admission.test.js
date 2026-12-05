@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import express from '../../http/index.js';
-import { toolkitRouteOptions } from './testRouteOptions.js';
+import { toolkitRouteOptions } from '../../../test/helpers/testRouteOptions.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';

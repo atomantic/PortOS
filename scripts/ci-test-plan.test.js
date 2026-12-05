@@ -44,10 +44,10 @@ const REAL_TREE_SOURCES = [
   'server/services/backup/snapshots.js', 'server/services/backup/restore.js', 'server/services/backup/dbRestore.js',
   'client/src/components/catalog/GreyboxViewer.jsx', 'client/src/components/catalog/GreyboxCapture.jsx',
   'client/src/components/catalog/GreyboxPanel.jsx', 'client/src/pages/CatalogIngredient.jsx', 'server/lib/greyboxCapture.js',
-  'client/src/lib/musicVideoFrameCapture.js', 'client/src/components/musicVideo/DocumentTemplateCanvas.jsx',
+  'client/src/lib/musicVideoFrameCapture.js', 'client/src/components/musicVideo/document/DocumentTemplateCanvas.jsx',
   'client/src/components/musicVideo/FrameStepper.jsx', 'client/src/components/musicVideo/PreviewVideo.jsx',
   'client/src/components/musicVideo/ProductionReviewPanel.jsx',
-  'server/lib/eidoversePort.js', 'server/services/eidoverse/eidoverse.js', 'server/services/catalog/catalogSync.js', 'server/services/musicVideo/documentRender.js',
+  'server/lib/eidoverse/eidoversePort.js', 'server/services/eidoverse/eidoverse.js', 'server/services/catalog/catalogSync.js', 'server/services/musicVideo/documentRender.js',
   'server/services/maintenanceRun.js', 'scripts/lib/guardBudget.js', 'scripts/pregate.js', 'server/test/admissionSetup.js',
   'server/lib/testHelper.js',
 ];
@@ -476,7 +476,7 @@ describe('late-bound hubs keep unrelated suites out of browser and DB plans (#17
   });
 
   it('keeps DB and browser jobs isolated from the late-bound managed visitor credential restore port', () => {
-    expect(planFor('server/lib/eidoversePort.js')).toMatchObject({
+    expect(planFor('server/lib/eidoverse/eidoversePort.js')).toMatchObject({
       full: false, db: false, dbLiveRestore: false, browserFiles: [],
     });
   });
@@ -1230,7 +1230,7 @@ it('runs the shipped prompt-hash guard on every plan', () => {
 
 describe('workspace-scoped featureDirectory matching (#17895)', () => {
   it('plans DocumentTemplateCanvas.jsx on the real tree with documentTemplateParity and the scoped server guards', () => {
-    const source = 'client/src/components/musicVideo/DocumentTemplateCanvas.jsx';
+    const source = 'client/src/components/musicVideo/document/DocumentTemplateCanvas.jsx';
     const paritySuite = 'server/services/musicVideo/documentTemplateParity.browser.test.js';
     const inputs = realTree();
     const plan = buildCiTestPlan([source], inputs);
@@ -1329,8 +1329,8 @@ it('emits stepped 2-shard client matrices for 4–7 browser suites and 6 shards 
     });
     expect(emit(overReach).client_shards).toEqual([1, 2, 3, 4, 5, 6]);
 
-    // Scoped client plans keep merge-shards: 6 so full-run memo lineages continue to merge.
-    expect(readCiJobs().client).toContain("merge-shards: ${{ fromJSON(needs.impact.outputs.plan).client_mode == 'full' && '0' || '6' }}");
+    // Scoped client plans prefer the single merged full-run memo lineage.
+    expect(readCiJobs().client).toContain("prefer-merged: ${{ fromJSON(needs.impact.outputs.plan).client_mode != 'full' }}");
   } finally {
     log.mockRestore();
   }

@@ -87,6 +87,8 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     '/api/cos/goal-fidelity/false-positive',
     '/api/cos/learning/insights',
     '/api/cos/merge-handoff',
+    // docs/COS_GITHUB_CI_WAIT.md: claim agents propose; only a confirmed operator applies.
+    'POST /api/review/required-ci-migrations',
     '/api/cos/tasks/:id/challenge',
     // server/services/autonomousJobs/defaults.js: the generated job prompts tell the agent to call it.
     '/api/cos/tasks/internal',

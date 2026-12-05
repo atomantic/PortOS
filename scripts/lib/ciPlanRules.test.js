@@ -35,7 +35,7 @@ it('selects checkout-cache contracts only in their installed-dependency runners'
     'client/vite.react.js', 'client/vitest.config.js', 'client/src/test/timeouts.js',
     'scripts/dev-start.js', 'scripts/publish-client-build.js',
     'scripts/lib/envFile.cjs', 'scripts/lib/databaseSettings.cjs',
-    'lib/portosAuthCore.js', 'server/lib/eidoverseProxyRoutes.js',
+    'lib/portosAuthCore.js', 'server/lib/eidoverse/eidoverseProxyRoutes.js',
   ];
   const trackedFiles = [...TRACKED, ...shared, ...server, ...client, serverContract, clientContract];
   for (const [inputs, owners] of [[shared, [serverContract, clientContract]], [server, [serverContract]], [client, [clientContract]]]) {
@@ -89,6 +89,21 @@ it('keeps exact-file selection for a test-only diff and traverses a nested featu
 });
 
 describe('CI test impact planner', () => {
+  it('routes browser sidecar sources and colocated tests to the server runner', () => {
+    const source = 'browser/chromeLaunch.js';
+    const test = 'browser/server.test.js';
+    const trackedFiles = [...TRACKED, source, test];
+
+    const launch = buildCiTestPlan([source], { trackedFiles });
+    expect(launch.full).toBe(false);
+    expect(launch.server).toMatchObject({ mode: 'related', sources: [source] });
+    expect(launch.client.mode).toBe('skip');
+
+    const testOnly = buildCiTestPlan([test], { trackedFiles });
+    expect(testOnly.full).toBe(false);
+    expect(testOnly.server.files).toContain(test);
+  });
+
   it('selects executable documentation tests, including contracts outside the always-run list', () => {
     const paths = ['docs/features/example-contract.test.js', 'docs/example.test.js'];
     const plan = buildCiTestPlan(paths, { trackedFiles: [...TRACKED, ...paths] });
@@ -494,12 +509,12 @@ describe('CI test impact planner', () => {
 
   describe('workspace-scoped featureDirectory matching (#17895)', () => {
     it('keeps a client-only feature edit out of server, DB and unrelated browser suites while preserving pathContractTests', () => {
-      const source = 'client/src/components/musicVideo/DocumentTemplateCanvas.jsx';
+      const source = 'client/src/components/musicVideo/document/DocumentTemplateCanvas.jsx';
       const paritySuite = 'server/services/musicVideo/documentTemplateParity.browser.test.js';
       const unrelatedServer = 'server/services/musicVideo/projects.test.js';
       const unrelatedDb = 'server/services/musicVideo/projects.db.test.js';
       const unrelatedBrowser = 'server/services/musicVideo/documentRender.browser.test.js';
-      const clientFeatureTest = 'client/src/components/musicVideo/DocumentTemplateCanvas.test.jsx';
+      const clientFeatureTest = 'client/src/components/musicVideo/document/DocumentTemplateCanvas.test.jsx';
       const trackedFiles = [...TRACKED, source, clientFeatureTest, paritySuite, unrelatedServer, unrelatedDb, unrelatedBrowser];
 
       const plan = buildCiTestPlan([source], {
@@ -767,22 +782,22 @@ describe('CI test impact planner', () => {
     const tracked = [
       ...TRACKED,
       'server/lib/eidoverseWorldReset.js',
-      'server/lib/eidoverseWorldReset.parity.test.js',
+      'server/lib/eidoverse/eidoverseWorldReset.parity.test.js',
       'client/src/lib/eidoverseWorldReset.js',
     ];
     // Both copies share one basename, and the mirror test names the OTHER copy
     // only by that basename — a mirror test living in server/lib is what a
     // change to either side must select.
     const pathContractTests = {
-      'server/lib/eidoverseWorldReset.js': ['server/lib/eidoverseWorldReset.parity.test.js'],
-      'client/src/lib/eidoverseWorldReset.js': ['server/lib/eidoverseWorldReset.parity.test.js'],
+      'server/lib/eidoverseWorldReset.js': ['server/lib/eidoverse/eidoverseWorldReset.parity.test.js'],
+      'client/src/lib/eidoverseWorldReset.js': ['server/lib/eidoverse/eidoverseWorldReset.parity.test.js'],
     };
 
     const serverSide = buildCiTestPlan(['server/lib/eidoverseWorldReset.js'], { trackedFiles: tracked, pathContractTests });
-    expect(serverSide.server.files).toContain('server/lib/eidoverseWorldReset.parity.test.js');
+    expect(serverSide.server.files).toContain('server/lib/eidoverse/eidoverseWorldReset.parity.test.js');
 
     const clientSide = buildCiTestPlan(['client/src/lib/eidoverseWorldReset.js'], { trackedFiles: tracked, pathContractTests });
-    expect(clientSide.server.files).toContain('server/lib/eidoverseWorldReset.parity.test.js');
+    expect(clientSide.server.files).toContain('server/lib/eidoverse/eidoverseWorldReset.parity.test.js');
   });
 
   describe('explicit text fixture ownership', () => {

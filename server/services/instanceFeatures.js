@@ -12,11 +12,11 @@ import {
   storedInstanceFeatureOverride,
 } from '../lib/instanceFeatureRegistry.js';
 import { isPlainObject } from '../lib/objects.js';
-import { DEFAULT_EIDOVERSE_WORLDS_REPO, normalizeEidoverseWorldsRepo } from '../lib/eidoverseWorldsRepo.js';
+import { DEFAULT_EIDOVERSE_WORLDS_REPO, normalizeEidoverseWorldsRepo } from '../lib/eidoverse/eidoverseWorldsRepo.js';
 import { loadLateBoundService } from '../lib/lateBoundServices.js';
 import { getSettingsWithStatus, updateSettingsWith } from './settings.js';
 import { recordUserAction } from './userActions.js';
-import { logEidoverseStartupDeferred } from '../lib/eidoverseStartupLog.js';
+import { logEidoverseStartupDeferred } from '../lib/eidoverse/eidoverseStartupLog.js';
 
 // Runtime resolution for the feature registry in
 // server/lib/instanceFeatureRegistry.js. Instance features are local to one

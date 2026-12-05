@@ -36,11 +36,13 @@ describe('job status bookkeeping', () => {
   it('a recorded execution resets the retry ladder and heals blocked_config', async () => {
     await setJobUnreachableRetryStep('j1', 2);
     expect(data.jobs[0].unreachableRetryStep).toBe(2);
-    await recordJobBlockedConfig('j1', 'x');
+    await recordJobBlockedConfig('j1', 'x', 'MISSING_PREREQUISITE');
+    expect(data.jobs[0]).toMatchObject({ lastStatus: 'blocked_config', lastStatusCode: 'MISSING_PREREQUISITE' });
 
     await recordJobExecution('j1');
     expect(data.jobs[0]).not.toHaveProperty('unreachableRetryStep');
     expect(data.jobs[0]).not.toHaveProperty('lastStatus');
+    expect(data.jobs[0]).not.toHaveProperty('lastStatusCode');
     expect(data.jobs[0].runCount).toBe(5);
   });
 

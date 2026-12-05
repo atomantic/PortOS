@@ -11,7 +11,7 @@
  * so a malformed mutation can never persist.
  */
 
-import { sanitizeShot } from '../../lib/fableLoomShots.js';
+import { sanitizeShot } from '../../lib/fableLoom/fableLoomShots.js';
 import { randomUUID } from 'crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -55,13 +55,13 @@ import {
   sanitizeInteractionWindow,
   sanitizePlaybackAssets,
   sanitizeVisualConditioning,
-} from '../../lib/fableLoomPlayback.js';
+} from '../../lib/fableLoom/fableLoomPlayback.js';
 import {
   FABLELOOM_LEGACY_PARTICIPATION_MODE,
   asFableLoomAudienceConnection,
   asFableLoomParticipationMode,
-} from '../../lib/fableLoomParticipation.js';
-import { normalizeFableLoomCameraMovement } from '../../lib/fableLoomCameraMovements.js';
+} from '../../lib/fableLoom/fableLoomParticipation.js';
+import { normalizeFableLoomCameraMovement } from '../../lib/fableLoom/fableLoomCameraMovements.js';
 import {
   analyzeStoryOutline,
   analyzeStoryOutlineTeleplaySync,
@@ -69,12 +69,12 @@ import {
   fableLoomEpisodeChallenges,
   fableLoomPlotPointKind,
   sanitizeStoryOutline,
-} from '../../lib/fableLoomOutline.js';
+} from '../../lib/fableLoom/fableLoomOutline.js';
 import {
   FABLELOOM_RENDER_PREFERENCE_KEYS,
   mergeFableLoomRenderSettings,
   sanitizeFableLoomRenderSettings,
-} from '../../lib/fableLoomProduction.js';
+} from '../../lib/fableLoom/fableLoomProduction.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 
 export { LOOM_LIMITS };

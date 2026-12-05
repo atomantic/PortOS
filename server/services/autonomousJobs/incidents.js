@@ -34,16 +34,16 @@ async function saveIncidents(incidents) {
   await atomicWrite(INCIDENTS_FILE, { version: 1, incidents })
 }
 
-async function notifyIncident(incident, job, { created }) {
+async function notifyIncident(incident, job, { created, link }) {
   const { replaceByMetadata, NOTIFICATION_TYPES, PRIORITY_LEVELS } = await import('../notifications.js')
   const name = job?.name || incident.jobId
   const repeats = incident.occurrenceCount > 1 ? ` (${incident.occurrenceCount} occurrences since ${incident.firstSeenAt})` : ''
   await replaceByMetadata('incidentId', incident.id, {
     type: NOTIFICATION_TYPES.AGENT_WARNING,
-    title: created ? `Autonomous job failing: ${name}` : `Autonomous job still failing: ${name}`,
-    description: `${incident.sampleError}${repeats}`,
+    title: incident.remedy ? `System task needs setup: ${name}` : created ? `Autonomous job failing: ${name}` : `Autonomous job still failing: ${name}`,
+    description: incident.remedy || `${incident.sampleError}${repeats}`,
     priority: PRIORITY_LEVELS.MEDIUM,
-    link: '/cos/jobs',
+    link: link || '/cos/jobs',
     metadata: { kind: 'autonomous-job-incident', jobId: incident.jobId, incidentId: incident.id },
   })
 }
@@ -54,21 +54,21 @@ async function notifyIncident(incident, job, { created }) {
  * @param {string} error
  * @param {{ job?: object, now?: number, reminderCooldownHours?: number }} [opts]
  */
-export async function recordJobFailureIncident(jobId, error, { job = null, now = Date.now(), reminderCooldownHours = DEFAULT_REMINDER_COOLDOWN_HOURS } = {}) {
+export async function recordJobFailureIncident(jobId, error, { job = null, now = Date.now(), reminderCooldownHours = DEFAULT_REMINDER_COOLDOWN_HOURS, remedy = null, link = null } = {}) {
   const outcome = await withIncidentLock(async () => {
-    const result = recordFailure(await loadIncidents(), { jobId, error, now, reminderCooldownHours, idFactory: randomUUID })
-    await saveIncidents(result.incidents)
+    const result = recordFailure(await loadIncidents(), { jobId, error, now, reminderCooldownHours, idFactory: randomUUID, remedy })
+    if (result.changed !== false) await saveIncidents(result.incidents)
     return result
   })
   if (outcome.shouldAlert) {
-    await notifyIncident(outcome.incident, job, { created: outcome.created })
+    await notifyIncident(outcome.incident, job, { created: outcome.created, link })
       .catch(err => console.error(`❌ Failed to notify job incident ${outcome.incident.id}: ${err.message}`))
   }
-  cosEvents.emit('jobs:incidents-changed', { jobId })
+  if (outcome.changed !== false) cosEvents.emit('jobs:incidents-changed', { jobId })
   return { incident: outcome.incident, alerted: outcome.shouldAlert }
 }
 
-/** A green run resolves the job's open (unacknowledged) incidents. Returns the resolved rows. */
+/** A green run resolves open failures and acknowledged setup holds. Returns the resolved rows. */
 export async function resolveJobIncidents(jobId, now = Date.now()) {
   const { resolved } = await withIncidentLock(async () => {
     const result = recordSuccess(await loadIncidents(), { jobId, now })

@@ -13,8 +13,8 @@ import { Save, AlertTriangle, Sparkles, Key, Check, Trash2 } from '../icons';
 import toast from '../ui/Toast';
 import FormField from '../ui/FormField';
 import BrailleSpinner from '../BrailleSpinner';
-import { generateImage } from '../../services/apiSystem.js';
-import { saveHfToken, clearHfToken } from '../../services/apiImageVideo.js';
+
+import { saveHfToken, clearHfToken, generateImage } from '../../services/apiImageVideo.js';
 import { deriveAvailableBackends, isCloudCliMode, IMAGE_GEN_MODE, modeLabel } from '../../lib/imageGenBackends';
 import { withUnlistedOption } from '../../lib/withUnlistedOption';
 import { useMediaJobSse, isMediaRunEnded } from '../../hooks/useMediaJobSse';
@@ -139,7 +139,6 @@ export default function ImageGenServiceSections({ mediaTab, form }) {
       setRendering(false);
     }
   };
-
 
   return (
     <>

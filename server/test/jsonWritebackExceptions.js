@@ -123,6 +123,10 @@ export const JSON_WRITEBACK_EXCEPTIONS = [
     "reason": "Regenerable cache: the last maintenance runs are rebuilt by the next job. An absent or unreadable file reads as an empty list and the next record replaces it; losing it only hides recent activity."
   },
   {
+    "key": "softwareInventory.js :: CACHE_FILE",
+    "reason": "Regenerable machine-local inventory snapshot: an unreadable file is probed live and replaced only after that probe finishes; it contains no user-authored records."
+  },
+  {
     "key": "sprites/reference.js :: join ( candidatesDir , `${ name . replace ( /\\.png$/ , \"\" ) }.generation.json` )",
     "reason": "No same-record write-back cycle: listing reads generation sidecars, generation writes new candidate names; approval reads provenance strictly."
   },

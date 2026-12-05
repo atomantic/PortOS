@@ -2,8 +2,8 @@
 
 import { randomUUID } from 'crypto';
 import { ServerError } from '../../lib/errorHandler.js';
-import { GRAPH_ISSUE_CODES, analyzeEpisodeGraph, describeGraphForPrompt } from '../../lib/fableLoomGraph.js';
-import { fableLoomCameraMovementCatalogForPrompt } from '../../lib/fableLoomCameraMovements.js';
+import { GRAPH_ISSUE_CODES, analyzeEpisodeGraph, describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraph.js';
+import { fableLoomCameraMovementCatalogForPrompt } from '../../lib/fableLoom/fableLoomCameraMovements.js';
 import {
   analyzeSeriesStoryOutlines,
   analyzeStoryOutline,
@@ -12,10 +12,10 @@ import {
   fableLoomEpisodeChallenges,
   isStoryOutlineTeleplaySyncIssue,
   sanitizeStoryOutline,
-} from '../../lib/fableLoomOutline.js';
-import { audienceCanParticipate } from '../../lib/fableLoomParticipation.js';
+} from '../../lib/fableLoom/fableLoomOutline.js';
+import { audienceCanParticipate } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { LOOM_LIMITS, findEpisode, findNode, mutateLoom } from './records.js';
-import { asLoomFormat, sceneFormatContract } from '../../lib/fableLoomFormats.js';
+import { asLoomFormat, sceneFormatContract } from '../../lib/fableLoom/fableLoomFormats.js';
 import { isStr } from '../../lib/textUtils.js';
 import { aiShapeError, requireLoom, runLoomAi } from './weaveShared.js';
 import {

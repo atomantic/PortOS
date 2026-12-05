@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import CameoRosterPanel from './CameoRosterPanel.jsx';
-import SceneCameoLink from './SceneCameoLink.jsx';
+import SceneCameoLink from './scene/SceneCameoLink.jsx';
 import toast from '../ui/Toast';
 import { createMusicVideoCameos, linkMusicVideoCameoShots, removeMusicVideoCameoReference, updateMusicVideoCameo } from '../../services/apiMusicVideo.js';
 

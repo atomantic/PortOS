@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { callRoute, hostControlApp, REMOTE_ADDRESS } from './hostControlTestHarness.js';
+import { callRoute, hostControlApp, REMOTE_ADDRESS } from '../test/helpers/hostControlTestHarness.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 // Assert retirement behind the real host-control boundary for old client builds.

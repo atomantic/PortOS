@@ -10,7 +10,7 @@ const api = vi.hoisted(() => ({
 }));
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 
-vi.mock('../services/apiSystem.js', () => ({
+vi.mock('../services/apiJira.js', () => ({
   getJiraBoardColumns: api.getJiraBoardColumns,
   getJiraTicketTransitions: api.getJiraTicketTransitions,
   transitionJiraTicket: api.transitionJiraTicket,

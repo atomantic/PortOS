@@ -55,8 +55,30 @@ describe('Settings › Software › Homebrew', () => {
     expect(screen.getByText('Upgraded 3; all checks pass')).toBeInTheDocument();
   });
 
+  it('offers an acknowledged checkpoint retry only for the same selection', async () => {
+    getHomebrewStatus.mockResolvedValue({
+      ...status,
+      lastRun: {
+        checkpointRetry: ['wget', 'ffmpeg'],
+        results: [{ id: 'postgres-checkpoint', label: 'Pre-upgrade PostgreSQL checkpoint', ok: false, detail: 'Dump failed.' }],
+      },
+    });
+    upgradeHomebrewPackages.mockResolvedValueOnce({ started: true, kind: 'upgrade', names: ['ffmpeg', 'wget'] });
+    render(<HomebrewUpgrades />);
+    const name = 'Allow upgrade if checkpoint fails';
+    expect(await screen.findByRole('button', { name })).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('wget'));
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('wget'));
+    fireEvent.click(screen.getByRole('button', { name }));
+    await waitFor(() => expect(upgradeHomebrewPackages).toHaveBeenCalledWith(['ffmpeg', 'wget'], expect.objectContaining({ acknowledgeRisk: true })));
+  });
+
   it('offers Repair for a problem found now and Hold for a risky formula', async () => {
-    repairHomebrewFallout.mockResolvedValue({ started: true, kind: 'repair', names: [] });
+    repairHomebrewFallout.mockImplementation(async () => {
+      getHomebrewStatus.mockResolvedValue({ ...status, job: { id: 'repair-job', kind: 'repair', names: [] } });
+      return { started: true, jobId: 'repair-job', kind: 'repair', names: [] };
+    });
     holdHomebrewPackages.mockResolvedValue({ names: ['pgvector'], held: true });
     render(<HomebrewUpgrades />);
     expect(await screen.findByText(/pgvector does not load/)).toBeInTheDocument();
@@ -82,10 +104,29 @@ describe('Settings › Software › Homebrew', () => {
     expect(screen.getByLabelText('wget')).not.toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Hold all breaking' }));
     await waitFor(() => expect(holdHomebrewPackages).toHaveBeenCalledWith(['pgvector'], true));
-    for (let line = 1; line <= 7; line += 1) act(() => fire('software:homebrew', { step: 'run', status: 'running', message: `line ${line}` }));
+    for (let line = 1; line <= 7; line += 1) {
+      act(() => fire('software:homebrew', {
+        jobId: 'brew-log', startedAt: '2026-11-21T18:00:00Z', sequence: line, status: 'running', message: `line ${line}`,
+      }));
+    }
     expect(screen.queryByText('line 1')).not.toBeInTheDocument();
     expect(screen.getByText('line 7')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show full log (7 lines)' }));
     expect(screen.getByText('line 1')).toBeInTheDocument();
+  });
+
+  it('restores the running job and merges buffered lines with later output', async () => {
+    const line = { jobId: 'brew-job', startedAt: '2026-11-21T18:00:00Z', sequence: 1, status: 'running', message: 'Pouring wget' };
+    getHomebrewStatus.mockResolvedValue({ ...status, job: { id: line.jobId, kind: 'upgrade', current: 'wget', lines: [line] } });
+    render(<HomebrewUpgrades />);
+    expect(await screen.findByText('Pouring wget')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Upgrade 2/ })).toBeDisabled();
+
+    act(() => {
+      fire('software:homebrew', line);
+      fire('software:homebrew', { ...line, sequence: 2, message: 'Checking ffmpeg' });
+    });
+    expect(screen.getAllByText('Pouring wget')).toHaveLength(1);
+    expect(screen.getByText('Checking ffmpeg')).toBeInTheDocument();
   });
 });

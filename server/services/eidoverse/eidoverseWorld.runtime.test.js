@@ -270,9 +270,9 @@ const world = new Proxy(rawWorld, {
     return value;
   },
 });
-const { EIDOVERSE_WORLD_DESIGN_V1 } = await import('../../lib/eidoverseWorldDesign.js');
+const { EIDOVERSE_WORLD_DESIGN_V1 } = await import('../../lib/eidoverse/eidoverseWorldDesign.js');
 const { executeCosToolCall, getCosToolCatalog, __testing: semanticTesting } = await import('../cos/cosToolRegistry.js');
-const { eidoverseInspectSceneOutputSchema } = await import('../../lib/eidoverseSceneInspection.js');
+const { eidoverseInspectSceneOutputSchema } = await import('../../lib/eidoverse/eidoverseSceneInspection.js');
 
 beforeEach(async () => {
   semanticTesting.toolCalls.clear();
@@ -376,7 +376,7 @@ it.skipIf(!process.env.PORTOS_EIDOVERSE_TEST_WS_URL)('refreshes a translated v4 
 it('the eidoverse.js mock port matches the shared leaf so the mock cannot silently diverge from the real constant', async () => {
   const [{ EIDOVERSE_PORT: mockedPort }, { EIDOVERSE_PORT: leafPort }] = await Promise.all([
     import('./eidoverse.js'),
-    import('../../lib/eidoversePort.js'),
+    import('../../lib/eidoverse/eidoversePort.js'),
   ]);
   expect(mockedPort).toBe(leafPort);
 });

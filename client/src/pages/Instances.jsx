@@ -1,4 +1,5 @@
 import PageHeader from '../components/PageHeader';
+import { getInstances, getTailnetInfo } from '../services/apiInstances.js';
 import PageLayout from '../components/PageLayout';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Network, Plus, MonitorSmartphone, RadioTower, Route } from '../components/icons';
@@ -8,7 +9,7 @@ import useDrawerTab from '../hooks/useDrawerTab';
 import { useSocketSubscription } from '../hooks/useSocketSubscription';
 import EmptyState from '../components/EmptyState';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
-import { getInstances, getTailnetInfo, getNetworkExposure } from '../services/apiSystem.js';
+import { getNetworkExposure } from '../services/apiSystem.js';
 import { getBrainParityReports } from '../services/apiBrain.js';
 import UnattendedRenderRouting from '../components/instances/UnattendedRenderRouting';
 import BrainParitySchedule from '../components/instances/BrainParitySchedule';

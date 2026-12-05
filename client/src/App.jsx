@@ -526,6 +526,9 @@ export default function App() {
             <Route path="music/:tab" element={<Music />} />
             <Route path="music/:tab/:id" element={<Music />} />
             <Route path="pipeline" element={<Pipeline />} />
+            <Route path="pipeline/continuity-bible" element={<Pipeline key="continuity-bible" tool="continuity-bible" />} />
+            <Route path="pipeline/voice-fingerprint" element={<Pipeline key="voice-fingerprint" tool="voice-fingerprint" />} />
+            <Route path="pipeline/export" element={<Pipeline key="export" tool="export" />} />
             <Route path="pipeline/editorial-checks" element={<PipelineEditorialChecks />} />
             <Route path="pipeline/series/:seriesId" element={<PipelineSeries />} />
             <Route path="pipeline/series/:seriesId/roadmap" element={<PipelineSeriesRoadmap />} />

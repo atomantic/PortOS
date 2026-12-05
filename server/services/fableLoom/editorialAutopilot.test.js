@@ -368,7 +368,7 @@ describe('FableLoom editorial autopilot', () => {
 
 describe('planning autopilot boundary', () => {
   it('reviews and repairs the plan before sequential outlines, and never invokes teleplay editorial approval', async () => {
-    await import('../../lib/fableLoomOutline.js');
+    await import('../../lib/fableLoom/fableLoomOutline.js');
     const planned = { id: 'loom-plan', participationMode: 'protagonist', seriesPlan: { storyArc: 'A complete arc.', plotPoints: [] }, episodes: [1, 2].map((number) => ({ id: `ep-${number}`, number, nodes: [] })) };
     getLoomMock.mockImplementation(async () => planned);
     const order = [];
@@ -405,7 +405,7 @@ describe('planning autopilot boundary', () => {
   });
 
   it('stops at a broken outline within the retry budget before later episodes or media', async () => {
-    await import('../../lib/fableLoomOutline.js');
+    await import('../../lib/fableLoom/fableLoomOutline.js');
     getLoomMock.mockResolvedValue({ seriesPlan: { storyArc: 'An arc.', plotPoints: [] }, episodes: [{ id: 'ep-1', number: 1, nodes: [] }, { id: 'ep-2', number: 2, nodes: [] }] });
     planningMocks.reviewSeriesPlan.mockResolvedValue({ analysis: { risks: [], recommendations: [] } });
     planningMocks.generateEpisodeOutline.mockResolvedValue({ validation: { issues: [{ severity: 'error', message: 'Missing recovery path.' }] } });

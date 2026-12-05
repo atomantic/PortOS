@@ -4,7 +4,7 @@
  * one sits in, and the last promote candidate packaged from (or inheritance
  * edge built for) it (#7455, #7461, epic #7453).
  *
- * `server/lib/eidoverseFoundations.js` owns the ownership model and the
+ * `server/lib/eidoverse/eidoverseFoundations.js` owns the ownership model and the
  * packaging gate; this module is the persistence, clock, and assay shell.
  * Authored records land at `vernacular`; a local copy of a peer's promoted
  * foundation lands at `baseline` with an `inherited-from` edge. A record built
@@ -45,9 +45,9 @@ import {
   planFoundationAdoption,
   resolveFoundationDerivation,
   verifyFoundationCandidate,
-} from '../../lib/eidoverseFoundations.js';
+} from '../../lib/eidoverse/eidoverseFoundations.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { generateDistrictTemplatePlacement } from '../../lib/eidoverseCreativeToolkit.js';
+import { generateDistrictTemplatePlacement } from '../../lib/eidoverse/eidoverseCreativeToolkit.js';
 import {
   clearTombstone,
   normalizeTombstones,
@@ -55,7 +55,7 @@ import {
   tombstoneTimestamp,
 } from '../../lib/tombstones.js';
 import { RESILIENCE_DISTURBANCES, runResilienceAssay } from './eidoverseResilienceAssay.js';
-import { foundationSandbox } from '../../lib/eidoverseFoundationSandbox.js';
+import { foundationSandbox } from '../../lib/eidoverse/eidoverseFoundationSandbox.js';
 import { findControllerDefinitionById } from './eidoverseControllerRegistry.js';
 
 /**

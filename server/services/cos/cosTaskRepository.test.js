@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { __makeMemoryCosTaskBackend, __resetCosTaskRepository, applyTaskListSave, loadTaskWorkingSet, readTaskListVersion } from './cosTaskRepository.js';
-import { __runCosTaskRepositoryContract } from '../_cosTaskRepositoryContract.js';
+import { __runCosTaskRepositoryContract } from '../_cosTaskRepositoryContract.testFixtures.js';
 
 __runCosTaskRepositoryContract({ name: 'in-memory', makeBackend: () => __makeMemoryCosTaskBackend() });
 

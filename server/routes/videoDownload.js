@@ -30,7 +30,7 @@ import {
   listDownloads,
   deleteDownload,
 } from '../services/videoDownload.js';
-import { getYtDlpUpdateStatus, installYtDlp, updateYtDlp } from '../services/ytdlpUpdate.js';
+import { getYtDlpUpdateStatus, installYtDlp, updateYtDlp, ytDlpJobs } from '../services/ytdlpUpdate.js';
 import { videoDownloadSchema } from '../lib/mediaGenerationValidation.js';
 
 const router = Router();
@@ -69,27 +69,43 @@ router.get('/yt-dlp', asyncHandler(async (_req, res) => {
   res.json(await getYtDlpUpdateStatus());
 }));
 
-// Relay Homebrew output while the package manager is running.
-const runYtDlpAction = (action, verb) => asyncHandler(async (req, res) => {
+// Both verbs share one job slot: an install and update must never overlap.
+const runYtDlpAction = (action, verb) => (req, res) => {
   const io = req.app.get('io');
-  const emit = (frame) => emitToOperatorsOn(io, 'ytdlp:update', frame);
-  const result = await action({ onProgress: emit });
-  await recordSoftwareMaintenance({
-    area: 'software',
-    component: 'yt-dlp',
+  const result = ytDlpJobs.start({
     kind: `ytdlp-${verb}`,
-    before: result.previousVersion || null,
-    after: result.version || null,
-    error: result.success ? null : result.error,
+    current: 'yt-dlp',
+    work: async (onProgress, lease) => {
+      onProgress({ event: 'start', message: `Preparing yt-dlp ${verb}…` });
+      try {
+        const outcome = await action({ onProgress }, lease);
+        await recordSoftwareMaintenance({
+          area: 'software',
+          component: 'yt-dlp',
+          kind: `ytdlp-${verb}`,
+          before: outcome.previousVersion || null,
+          after: outcome.version || null,
+          error: outcome.success ? null : outcome.error,
+        });
+        return outcome;
+      } catch (error) {
+        await recordSoftwareMaintenance({
+          area: 'software', component: 'yt-dlp', kind: `ytdlp-${verb}`, error: error.message,
+        });
+        throw error;
+      }
+    },
+    completeMessage: ({ note, version }) => `yt-dlp ${note || `${verb} completed${version ? ` (${version})` : ''}`}`,
+    failureMessage: `yt-dlp ${verb} failed`,
+    emit: (frame) => emitToOperatorsOn(io, 'ytdlp:update', frame),
+    onSettled: ({ event }) => {
+      emitToOperatorsOn(io, 'software:changed', { reason: 'yt-dlp' });
+      if (event === 'complete') runtimeUpdateEvents.emit('changed');
+    },
   });
-  if (!result.success) {
-    emit({ event: 'error', message: result.error });
-    throw new ServerError(result.error || `yt-dlp ${verb} failed`, { status: 502 });
-  }
-  runtimeUpdateEvents.emit('changed');
-  emit({ event: 'complete', message: `yt-dlp ${result.note || `${verb} completed (${result.version})`}` });
-  res.json(result);
-});
+  res.status(202).json(result);
+  emitToOperatorsOn(io, 'software:changed', { reason: 'yt-dlp' });
+};
 
 router.post('/yt-dlp/install', runYtDlpAction(installYtDlp, 'install'));
 router.post('/yt-dlp/update', runYtDlpAction(updateYtDlp, 'update'));

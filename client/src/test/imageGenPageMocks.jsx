@@ -187,10 +187,10 @@ export function resetImageGenMockState() {
 }
 
 vi.mock('../services/apiSystem.js', () => ({
-  getInstances: vi.fn(async () => ({ peers: state.peers })),
-  getImageGenStatus: (...args) => state.getImageGenStatus(...args),
-  generateImage: (...args) => state.generateImage(...args),
   getSettings: (...args) => state.getSettings(...args),
+}));
+vi.mock('../services/apiInstances.js', () => ({
+  getInstances: vi.fn(async () => ({ peers: state.peers })),
 }));
 vi.mock('../services/apiMediaJobs.js', () => ({
   listMediaJobs: (...args) => state.listMediaJobs(...args),
@@ -198,6 +198,8 @@ vi.mock('../services/apiMediaJobs.js', () => ({
 vi.mock('../services/apiMediaUsage.js', () => ({ getMediaUsages: vi.fn(async () => ({ items: {} })) }));
 
 vi.mock('../services/apiImageVideo', () => ({
+  getImageGenStatus: (...args) => state.getImageGenStatus(...args),
+  generateImage: (...args) => state.generateImage(...args),
   listMediaGalleryPage: vi.fn(async () => ({ items: [] })),
   generateImageMultipart: state.generateImageMultipart,
   previewImagePrompt: (...args) => state.previewImagePrompt(...args),

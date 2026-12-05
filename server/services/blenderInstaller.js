@@ -20,10 +20,14 @@ import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { blenderSeries, LATEST_BLENDER_VERSION } from '../lib/blenderVersion.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { createSoftwareJobLog } from '../lib/softwareJobLog.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
+import { verifyMacAppSignature } from '../lib/macCodesign.js';
+import { acquireSoftwareJob, assertSoftwareJobAvailable } from './softwareJobLock.js';
 import { safeChildProcessOptions, withoutServerSecretsEnv } from '../lib/processEnv.js';
 
 const runFile = promisify(execFile);
+const BLENDER_TEAM_ID = '68UA947AUU'; // Developer ID Application: Stichting Blender Foundation
 const RELEASE_ROOT = 'https://download.blender.org/release';
 const OFFER_TTL_MS = 6 * 60 * 60 * 1000;
 const OFFER_ERROR_TTL_MS = 15 * 60 * 1000;
@@ -125,8 +129,14 @@ async function downloadVerified(url, destination, sha256, emit) {
 
 const command = (file, args) => runFile(file, args, safeChildProcessOptions({ timeout: COMMAND_TIMEOUT_MS, env: withoutServerSecretsEnv(process.env) }));
 
+const blenderJob = { label: 'A Blender install' };
 let currentJob = null;
-export const getBlenderJob = () => (currentJob ? { ...currentJob } : null);
+let lastJob = null;
+export const getBlenderJob = () => {
+  const job = currentJob?.snapshot();
+  return job ? { ...job, version: job.current } : null;
+};
+export const getLastBlenderJob = () => lastJob?.snapshot() ?? null;
 
 /**
  * Start a managed install of the offered Blender. Resolves once the job is accepted;
@@ -141,24 +151,28 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
     home = homedir(),
     download = downloadVerified,
     run = command,
+    verifySignature = verifyMacAppSignature,
   } = deps;
   if (platform !== 'darwin') {
     throw new ServerError('PortOS installs Blender on macOS. Install it from blender.org, then select it in Code Animation.', { status: 409, code: 'BLENDER_INSTALL_UNSUPPORTED' });
   }
-  if (currentJob) throw new ServerError('A Blender install is already running.', { status: 409, code: 'BLENDER_INSTALL_BUSY' });
+  assertSoftwareJobAvailable('blender', blenderJob);
   const offer = await readOffer({ fresh: true });
   if (!offer) throw new ServerError('Could not find a verified Blender release on download.blender.org.', { status: 502, code: 'BLENDER_RELEASE_UNAVAILABLE' });
   await assertIdle({ acknowledgeBusy, action: 'Switching Blender changes the renderer for new Code Animation renders' });
 
-  const emit = (step, status, message) => emitToOperatorsOn(io, BLENDER_PROGRESS_EVENT, { step, status, message, version: offer.version });
-  currentJob = { version: offer.version, startedAt: new Date().toISOString() };
+  const log = createSoftwareJobLog('blender-install', offer.version);
+  const emit = (step, status, message) => emitToOperatorsOn(io, BLENDER_PROGRESS_EVENT, log.append({ step, status, message, version: offer.version }));
+  const { release } = acquireSoftwareJob('blender', blenderJob);
+  currentJob = log;
   Promise.resolve().then(async () => {
-    const work = await mkdtemp(join(tmpdir(), 'portos-blender-'));
-    const dmg = join(work, offer.file);
-    const mount = join(work, 'mount');
-    let mounted = false;
-    let failure = null;
+    let work;
+    let mountedAt;
+    let jobError = null;
     try {
+      work = await mkdtemp(join(tmpdir(), 'portos-blender-'));
+      const dmg = join(work, offer.file);
+      const mount = join(work, 'mount');
       const destination = managedBlenderApp(offer.version, home);
       const executable = managedBlenderExecutable(offer.version, home);
       // An app already at the versioned path (an earlier managed install) is reused,
@@ -170,21 +184,28 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
         await download(offer.url, dmg, offer.sha256, emit);
         emit('download', 'done', 'Download verified against Blender\'s SHA-256');
 
-        emit('install', 'running', 'Copying Blender.app…');
         await mkdir(mount);
         await run('/usr/bin/hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mount, dmg]);
-        mounted = true;
+        mountedAt = mount;
         const app = (await readdir(mount)).find((name) => /^Blender.*\.app$/.test(name));
         if (!app) throw new ServerError('The Blender disk image has no Blender.app.', { status: 502, code: 'BLENDER_IMAGE_INVALID' });
+        const mountedApp = join(mount, app);
+        emit('install', 'running', 'Verifying Blender code signature…');
+        const sigError = await verifySignature(mountedApp, BLENDER_TEAM_ID);
+        if (sigError) {
+          throw new ServerError(`Downloaded Blender.app failed signature verification (${sigError}).`, { status: 502, code: 'BLENDER_SIGNATURE_INVALID' });
+        }
+
         if (await stat(destination).catch(() => null)) {
           throw new ServerError(`${destination} already exists without a Blender executable; move it aside and try again.`, { status: 409, code: 'BLENDER_DESTINATION_EXISTS' });
         }
+        emit('install', 'running', 'Copying Blender.app…');
         // Copied to a uniquely named sibling this job owns, then renamed into place in
         // one step, so the trusted path only ever holds a complete app.
         await mkdir(join(home, 'Applications'), { recursive: true });
         const partial = `${destination}.partial-${process.pid}-${Date.now()}`;
         try {
-          await run('/usr/bin/ditto', [join(mount, app), partial]);
+          await run('/usr/bin/ditto', [mountedApp, partial]);
           await rename(partial, destination);
         } catch (error) {
           await rm(partial, { recursive: true, force: true }).catch(() => null);
@@ -224,21 +245,23 @@ export async function startBlenderInstall({ io, acknowledgeBusy = false, deps = 
       emit('complete', 'done', `Blender ${offer.version} is installed and passed the execution check.`);
       console.log(`🎬 Blender ${offer.version} installed and selected for Code Animation`);
     } catch (error) {
-      failure = error;
+      jobError = error;
       console.error(`❌ Blender install failed: ${error.message}`);
       emit('error', 'error', error.message);
     } finally {
-      if (mounted) await run('/usr/bin/hdiutil', ['detach', mount, '-force']).catch(() => null);
-      await rm(work, { recursive: true, force: true }).catch(() => null);
+      if (mountedAt) await run('/usr/bin/hdiutil', ['detach', mountedAt, '-force']).catch(() => null);
+      if (work) await rm(work, { recursive: true, force: true }).catch(() => null);
+      lastJob = log;
       await recordSoftwareMaintenance({
-        area: 'software', component: 'Blender', kind: 'blender-install', after: offer.version, error: failure?.message || null,
+        area: 'software', component: 'Blender', kind: 'blender-install', after: offer.version, error: jobError?.message || null,
       });
       currentJob = null;
+      release();
       runtimeUpdateEvents.emit('changed');
       emitToOperatorsOn(io, 'software:changed', { reason: 'blender' });
     }
   });
-  return { started: true, version: offer.version };
+  return { started: true, version: offer.version, jobId: log.id };
 }
 
 /** Installed Blender apps a managed or manual install left in the usual places, newest first. */

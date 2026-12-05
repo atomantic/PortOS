@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { __makeMemoryCosAgentBackend, __resetCosAgentRepository, applyAgentSave, listStoredAgentStatuses, loadAgentRows } from './cosAgentRepository.js';
-import { __runCosAgentRepositoryContract } from '../_cosAgentRepositoryContract.js';
+import { __runCosAgentRepositoryContract } from '../_cosAgentRepositoryContract.testFixtures.js';
 
 __runCosAgentRepositoryContract({ name: 'in-memory', makeBackend: () => __makeMemoryCosAgentBackend() });
 

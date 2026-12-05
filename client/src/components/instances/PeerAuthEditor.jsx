@@ -1,8 +1,8 @@
 import { useState } from 'react';
+import { updatePeer } from '../../services/apiInstances.js';
 import { Check, X, Lock } from '../icons';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
-import { updatePeer } from '../../services/apiSystem.js';
 
 export default function PeerAuthEditor({ peer, onRefresh }) {
   const [editing, setEditing] = useState(false);

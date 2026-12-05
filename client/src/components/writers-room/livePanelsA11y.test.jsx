@@ -17,7 +17,7 @@ vi.mock('../../services/apiWritersRoom', () => ({
   reserveWritersRoomRenderPreview: vi.fn(),
   attachWritersRoomSceneImage: vi.fn(),
 }));
-vi.mock('../../services/apiSystem', () => ({ generateImage: vi.fn() }));
+vi.mock('../../services/apiImageVideo', () => ({ generateImage: vi.fn() }));
 // Socket.IO auto-connects on import (LiveRenderPanel).
 vi.mock('../../services/socket', () => ({
   default: { on: vi.fn(), off: vi.fn(), emit: vi.fn(), connected: false },

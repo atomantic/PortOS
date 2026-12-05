@@ -34,7 +34,7 @@ import { applyEcosystemPortEdits } from '../../services/appPortConfig.js';
 import { isRepo } from '../../services/git/status.js';
 import { enrichAppsWithPm2Status } from '../../services/appListEnrichment.js';
 import { loadApp, pathExists, deriveAppPorts, computeOverallStatus } from './shared.js';
-import { EIDOVERSE_PROCESS_NAME } from '../../lib/eidoversePort.js';
+import { EIDOVERSE_PROCESS_NAME } from '../../lib/eidoverse/eidoversePort.js';
 import { appRemovalQuerySchema, appSchema, appUpdateSchema } from '../../lib/appValidation.js';
 import { getAppRemovalPreview } from '../../services/appRemovalPreview.js';
 import { removeAppBranchReconcileTracking } from '../../services/branchReconcileOutcome.js';

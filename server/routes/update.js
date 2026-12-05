@@ -1,3 +1,5 @@
+import { withoutSoftwareJobLines } from '../lib/softwareJobLog.js';
+import { requestHasHostControl } from '../services/authGate.js';
 import { emitToOperatorsOn } from '../services/socketIo.js';
 import { Router } from '../lib/http/index.js';
 import {
@@ -197,7 +199,8 @@ router.post('/execute', asyncHandler(async (req, res) => {
 // GET /api/update/node-runtime — the Node.js PortOS runs on, newer stable and
 // security releases, nvm, pm2 (shipped, daemon, terminal CLI) and the boot script.
 router.get('/node-runtime', asyncHandler(async (req, res) => {
-  res.json(await getNodeRuntimeStatus());
+  const status = await getNodeRuntimeStatus();
+  res.json(requestHasHostControl(req) ? status : { ...status, job: withoutSoftwareJobLines(status.job) });
 }));
 
 // GET /api/update/software — every additional component PortOS manages, for
@@ -205,7 +208,7 @@ router.get('/node-runtime', asyncHandler(async (req, res) => {
 router.get('/software', asyncHandler(async (req, res) => {
   const { getSoftwareInventory } = await import('../services/softwareInventory.js');
   const { fresh } = validateRequest(softwareQuerySchema, req.query);
-  res.json(await getSoftwareInventory({ fresh: fresh === '1' }));
+  res.json(await getSoftwareInventory({ fresh: fresh === '1', includeJobLogs: requestHasHostControl(req) }));
 }));
 
 // GET /api/update/software/history — the last software and Homebrew maintenance runs.
@@ -270,7 +273,10 @@ router.post('/software/blender', asyncHandler(async (req, res) => {
 router.get('/software/homebrew', asyncHandler(async (req, res) => {
   const { fresh } = validateRequest(homebrewStatusQuerySchema, req.query);
   const { getHomebrewStatus } = await import('../services/homebrewUpgrades.js');
-  res.json(await getHomebrewStatus({ fresh: fresh === '1' }));
+  const status = await getHomebrewStatus({ fresh: fresh === '1' });
+  res.json(requestHasHostControl(req) ? status : {
+    ...status, job: withoutSoftwareJobLines(status.job), lastRun: withoutSoftwareJobLines(status.lastRun),
+  });
 }));
 
 // POST /api/update/software/homebrew/upgrade — upgrade the named packages, then

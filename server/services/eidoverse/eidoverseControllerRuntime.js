@@ -51,7 +51,7 @@ import {
   runControllerStep,
   summarizeControllerEffect,
   summarizeControllerInstall,
-} from '../../lib/eidoverseControllers.js';
+} from '../../lib/eidoverse/eidoverseControllers.js';
 import { findControllerDefinitionById } from './eidoverseControllerRegistry.js';
 import { cancel, getEvent, schedule } from '../eventScheduler.js';
 

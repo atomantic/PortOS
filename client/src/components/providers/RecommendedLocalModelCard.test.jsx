@@ -118,6 +118,8 @@ describe('RecommendedLocalModelCard', () => {
     expect(modal).toHaveAttribute('data-url', '/api/providers/recommended-local/setup-runtime');
     expect(modal).toHaveAttribute('data-params', JSON.stringify({ runtime: 'splash', action: 'install-start' }));
 
+    expect(screen.queryByRole('button', { name: /Install Claude Code CLI/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all setup steps' }));
     // Step 2: install missing Claude Code CLI (default recommended harness for Splash)
     fireEvent.click(screen.getByRole('button', { name: /Install Claude Code CLI/ }));
     expect(onInstallRuntime).toHaveBeenCalledWith(expect.objectContaining({ id: 'claude' }));
@@ -136,6 +138,26 @@ describe('RecommendedLocalModelCard', () => {
       { silent: true },
     ));
     expect(onApplied).toHaveBeenCalled();
+  });
+
+  it('does not offer setup actions when the recommendation check could not verify this machine', async () => {
+    providerApi.getRecommendedLocalSetup.mockResolvedValue({ ...appleSplashStatus, checkUnavailable: true });
+    render(<MemoryRouter><RecommendedLocalModelCard /></MemoryRouter>);
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Install & start Splash/ })).not.toBeInTheDocument();
+    expect(providerApi.applyRecommendedLocalSetup).not.toHaveBeenCalled();
+  });
+
+  it('does not unmount an active installer when a later readiness check is unavailable', async () => {
+    providerApi.getRecommendedLocalSetup.mockResolvedValue(appleSplashStatus);
+    render(<MemoryRouter><RecommendedLocalModelCard /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: /Install & start Splash/ }));
+    const modal = screen.getByTestId('setup-modal');
+    providerApi.getRecommendedLocalSetup.mockResolvedValue({ ...appleSplashStatus, checkUnavailable: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh recommended local model status' }));
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(screen.getByTestId('setup-modal')).toBe(modal);
+    expect(screen.queryByRole('button', { name: /Install & start Splash/ })).not.toBeInTheDocument();
   });
 
   it('hides completely once the recommended configuration or a federated client is configured', async () => {
@@ -253,6 +275,7 @@ describe('RecommendedLocalModelCard', () => {
     render(<MemoryRouter><RecommendedLocalModelCard /></MemoryRouter>);
 
     expect(await screen.findByRole('heading', { name: /Qwen3\.8-27B \(vLLM \+ DFlash 2\)/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all setup steps' }));
     expect(screen.getByRole('link', { name: /Configure Pi preset/ })).toHaveAttribute('href', '/ai/fleet?fleetStep=client&selfHost=1&harness=pi');
 
     fireEvent.click(screen.getByRole('button', { name: /Set up dedicated host/ }));
@@ -285,6 +308,7 @@ it('confirms local setup actions in Getting Started and applies the observed pre
 
   const setup = await screen.findByTestId('recommended-local-model-card');
   expect(within(setup).queryByLabelText('Also set as default provider')).not.toBeInTheDocument();
+  fireEvent.click(within(setup).getByRole('button', { name: 'Show all setup steps' }));
   fireEvent.click(within(setup).getByRole('button', { name: 'Enable & configure preset' }));
   const confirmation = screen.getByRole('dialog', { name: 'Confirm setup change' });
   expect(within(confirmation).getByText(/Update Claude Code.*→ enabled/)).toBeInTheDocument();

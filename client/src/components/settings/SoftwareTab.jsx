@@ -22,6 +22,7 @@ import { installYtDlp, updateYtDlp } from '../../services/apiVideoDownload.js';
 import { controlManagedInklingRuntime, upgradeLocalLlmBackend } from '../../services/apiLocalLlm.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { usePortosRestartWatch } from '../../hooks/usePortosRestartWatch';
+import { appendSoftwareJobLine, mergeSoftwareJobLines } from '../../lib/softwareJobLines.js';
 import { formatDateTime } from '../../utils/formatters';
 
 const EVENTS = ['portos:node-runtime:changed', 'review:queue:changed', 'software:changed'];
@@ -50,7 +51,9 @@ const ACTIONS = {
   'ytdlp-install': (_action, { silent, signal }) => installYtDlp({ silent, ...(signal ? { signal } : {}) }),
   'harness-update': (action, opts) => runHarnessAction(action.runtime, 'update', opts),
   'restart-browser': (_action, opts) => restartManagedBrowser(opts),
-  'ollama-upgrade': (_action, { silent, signal }) => upgradeLocalLlmBackend('ollama', { silent, ...(signal ? { signal } : {}) }),
+  'ollama-upgrade': (_action, { silent, signal, acknowledgeBusy }) => upgradeLocalLlmBackend('ollama', {
+    silent, acknowledgeBusy, ...(signal ? { signal } : {}),
+  }),
   'blender-install': (_action, opts) => installManagedBlender(opts),
   'managed-local-runtime': ({ runtime, verb }, opts) => controlManagedInklingRuntime(runtime, verb, opts),
 };
@@ -62,6 +65,9 @@ const BACKGROUND_JOBS = {
     error: ['portos:update:error', (frame) => frame.step === 'pm2-update'],
     finish: ['portos:node-runtime:changed', (frame) => frame.reason === 'job-finished' && frame.kind === 'pm2-update'],
   },
+  'ollama-upgrade': upgradeJob('localLlm:progress', 'ollama-upgrade'),
+  'ytdlp-update': upgradeJob('ytdlp:update'),
+  'ytdlp-install': upgradeJob('ytdlp:update'),
   'blender-install': {
     error: ['software:blender', (frame) => frame.step === 'error'],
     finish: ['software:changed', (frame) => frame.reason === 'blender'],
@@ -78,7 +84,29 @@ function localRuntimeJob(runtime) {
     isProgress: (frame) => matches(frame, 'progress'),
   };
 }
-const JOB_EVENTS = [...new Set(['localLlm:progress', ...Object.values(BACKGROUND_JOBS).flatMap((spec) => [spec.error[0], spec.finish[0], spec.progress].filter(Boolean))])];
+function upgradeJob(event, kind) {
+  const matches = (frame, value) => frame.event === value && (!kind || frame.kind === kind);
+  return {
+    error: [event, (frame) => matches(frame, 'error')],
+    finish: [event, (frame) => matches(frame, 'complete')],
+  };
+}
+
+const LOG_ROWS = {
+  'portos:update:step': (frame) => frame.kind === 'pm2-update' && 'pm2',
+  'software:blender': () => 'blender',
+  'localLlm:progress': (frame) => frame.kind === 'ollama-upgrade' && 'ollama',
+  'ytdlp:update': () => 'yt-dlp',
+};
+const JOB_EVENTS = [...new Set([
+  ...Object.keys(LOG_ROWS),
+  ...Object.values(BACKGROUND_JOBS).flatMap((spec) => [spec.error[0], spec.finish[0]]),
+])];
+
+function rowJobLines(row, live = []) {
+  if (!row.activeJobId) return mergeSoftwareJobLines(row.activeJobLines?.length ? row.activeJobLines : row.recentJobLines, live);
+  return mergeSoftwareJobLines(row.activeJobLines, live.filter((line) => line.jobId === row.activeJobId));
+}
 
 const safeUpdate = (row) => Boolean(row.action && !row.action.restarts && ['update', 'security'].includes(row.state));
 
@@ -111,7 +139,7 @@ function Versions({ row }) {
   );
 }
 
-function SoftwareRow({ row, pending, locked, progress, busyPrompt, onAction, onDismissBusy }) {
+function SoftwareRow({ row, pending, locked, progress, lines, busyPrompt, onAction, onDismissBusy }) {
   const state = STATES[row.state] || STATES.unknown;
   return (
     <li className="flex flex-col gap-2 px-3 py-3 @sm/group:flex-row @sm/group:items-center @sm/group:gap-3">
@@ -125,7 +153,16 @@ function SoftwareRow({ row, pending, locked, progress, busyPrompt, onAction, onD
         {row.summary && <p className="text-xs text-gray-400 break-words">{row.summary}</p>}
         {row.usedBy && <p className="text-xs text-gray-500">Used by: {row.usedBy}</p>}
         {row.detail && <p className="whitespace-pre-line break-words text-xs text-gray-300">{row.detail}</p>}
-        {progress && <p className="text-xs text-port-accent break-words">{progress}</p>}
+        {lines.length > 0 && (
+          <div className="space-y-0.5 font-mono text-xs text-gray-400">
+            {lines.map((line, index) => (
+              <p key={`${line.jobId || 'line'}-${line.sequence ?? index}`} className={line.event === 'error' || line.status === 'error' ? 'break-words text-port-error' : 'break-words'}>
+                {line.message}
+              </p>
+            ))}
+          </div>
+        )}
+        {progress && !lines.length && <p className="text-xs text-port-accent break-words">{progress}</p>}
         {busyPrompt && (
           <div className="flex flex-wrap items-center gap-2 rounded border border-port-warning/30 bg-port-warning/10 px-2 py-1.5 text-xs text-port-warning">
             <span className="min-w-0 flex-1 break-words">{busyPrompt}</span>
@@ -140,7 +177,7 @@ function SoftwareRow({ row, pending, locked, progress, busyPrompt, onAction, onD
           <button
             type="button"
             onClick={() => onAction(row)}
-            disabled={locked}
+            disabled={locked || Boolean(row.busy)}
             title={row.action.restarts ? 'PortOS restarts to finish this update.' : undefined}
             className="inline-flex min-h-[36px] items-center gap-1.5 rounded border border-port-accent/40 bg-port-accent/10 px-3 text-xs text-port-accent hover:bg-port-accent/20 disabled:opacity-50"
           >
@@ -186,6 +223,7 @@ export default function SoftwareTab() {
   // recorded until the response says it started.
   const [backgroundJob, setBackgroundJob] = useState(null);
   const [progress, setProgress] = useState(null);
+  const [liveLines, setLiveLines] = useState({});
   const [busyPrompt, setBusyPrompt] = useState(null);
   const jobRef = useRef(null);
   const batchAbort = useRef(null);
@@ -197,7 +235,8 @@ export default function SoftwareTab() {
     setProgress(null);
     const outcome = job.error !== undefined ? 'error' : 'ok';
     if (!quiet) {
-      if (outcome === 'error') toast.error(`${job.name} update failed${job.error ? `: ${job.error}` : ''}`);
+      if (job.errorCode === 'SYSTEM_BUSY') setBusyPrompt({ id: job.id, message: job.error });
+      else if (outcome === 'error') toast.error(`${job.name} update failed${job.error ? `: ${job.error}` : ''}`);
       else if (!job.quiet) toast.success(job.success || `${job.name} updated`);
     }
     job.onSettled?.(quiet ? 'error' : outcome);
@@ -206,14 +245,24 @@ export default function SoftwareTab() {
   settleRef.current = settleJob;
   useEffect(() => {
     const handlers = JOB_EVENTS.map((event) => [event, (frame = {}) => {
+      const rowId = LOG_ROWS[event]?.(frame);
+      if (rowId && frame.message && frame.jobId) {
+        setLiveLines((current) => ({
+          ...current, [rowId]: appendSoftwareJobLine(current[rowId], frame),
+        }));
+      }
       const job = jobRef.current;
-      if (!job) return;
+      if (!job || (job.jobId && job.jobId !== frame.jobId)) return;
       const { error, finish, progress: progressEvent } = job.spec;
       if (event === error[0] && error[1](frame) && job.error === undefined) {
+        job.terminalId = frame.jobId;
         job.error = frame.message || '';
+        job.errorCode = frame.code;
         if (job.started) settleRef.current(job);
       } else if (event === finish[0] && finish[1](frame)) {
+        job.terminalId = frame.jobId;
         job.finished = true;
+        if (frame.jobId) job.success = frame.message;
         if (job.started) settleRef.current(job);
       } else if (event === progressEvent && frame.message && (!job.spec.isProgress || job.spec.isProgress(frame))) {
         setProgress({ id: job.id, message: frame.message });
@@ -229,7 +278,17 @@ export default function SoftwareTab() {
     const job = jobRef.current;
     if (!job?.started) return;
     const row = data?.components?.find((component) => component.id === job.id);
-    if (row && !row.busy) settleRef.current(job, { quiet: !job.finished && job.error === undefined });
+    if (!row || row.busy) return;
+    const terminal = row.recentJobLines?.at(-1);
+    if (job.jobId && terminal?.jobId === job.jobId) {
+      job.finished = terminal.event === 'complete';
+      if (job.finished) job.success = terminal.message;
+      if (terminal.event === 'error') {
+        job.error = terminal.message;
+        job.errorCode = terminal.code;
+      }
+    }
+    settleRef.current(job, { quiet: !job.finished && job.error === undefined });
   }, [data]);
   const { captureBaseline } = usePortosRestartWatch({
     active: restarting,
@@ -294,6 +353,12 @@ export default function SoftwareTab() {
     let outcome = result ? 'ok' : 'error';
     if (job && (result?.started || (runtimeAction && result?.operation)) && result.restart !== true) {
       job.started = true;
+      job.jobId = result.jobId;
+      if (job.jobId && job.terminalId !== job.jobId) {
+        job.finished = false;
+        job.error = undefined;
+        job.errorCode = undefined;
+      }
       if (job.finished || job.error !== undefined) {
         settleJob(job);
         outcome = job.error !== undefined ? 'error' : 'ok';
@@ -343,7 +408,7 @@ export default function SoftwareTab() {
 
   const components = data?.components || [];
   const query = showAll ? filter.trim().toLowerCase() : '';
-  const visible = components.filter((row) => (showAll || !HIDDEN_BY_DEFAULT.has(row.state))
+  const visible = components.filter((row) => (showAll || row.busy || pending === row.id || backgroundJob?.id === row.id || !HIDDEN_BY_DEFAULT.has(row.state))
     && (!query || `${row.name} ${row.summary || ''} ${row.usedBy || ''}`.toLowerCase().includes(query)));
   const hiddenCount = components.filter((row) => HIDDEN_BY_DEFAULT.has(row.state)).length;
   const counts = STATE_ORDER
@@ -419,6 +484,7 @@ export default function SoftwareTab() {
                       row={row}
                       pending={pending ?? backgroundJob?.id ?? null}
                       locked={locked || backgroundJob !== null}
+                      lines={rowJobLines(row, liveLines[row.id])}
                       progress={progress?.id === row.id ? progress.message : null}
                       busyPrompt={busyPrompt?.id === row.id ? busyPrompt.message : null}
                       onAction={runAction}

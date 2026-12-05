@@ -2,7 +2,7 @@
 
 import { z } from '../../../lib/schema/index.js';
 import { zodToOpenApiSchema } from '../../../lib/apiContractSchemas.js';
-import { eidoverseInspectSceneInputSchema, eidoverseInspectSceneOutputSchema } from '../../../lib/eidoverseSceneInspection.js';
+import { eidoverseInspectSceneInputSchema, eidoverseInspectSceneOutputSchema } from '../../../lib/eidoverse/eidoverseSceneInspection.js';
 import {
   eidoverseWorldAugmentSchema,
   eidoverseWorldSaySchema,
@@ -10,16 +10,16 @@ import {
   eidoverseTravelVisitSchema,
   eidoverseVisitChatSchema,
   eidoverseVisitLeaveSchema,
-} from '../../../lib/eidoverseValidation.js';
-import { detailFoundation, eidoverseFoundationIdParamSchema, eidoverseFoundationInputSchema, eidoverseFoundationTargetSchema, summarizeFoundation } from '../../../lib/eidoverseFoundations.js';
-import { eidoverseControllerArmSchema, eidoverseControllerIdParamSchema, eidoverseControllerInstallSchema, eidoverseRiddleActionSchema, summarizeControllerInstall } from '../../../lib/eidoverseControllers.js';
+} from '../../../lib/eidoverse/eidoverseValidation.js';
+import { detailFoundation, eidoverseFoundationIdParamSchema, eidoverseFoundationInputSchema, eidoverseFoundationTargetSchema, summarizeFoundation } from '../../../lib/eidoverse/eidoverseFoundations.js';
+import { eidoverseControllerArmSchema, eidoverseControllerIdParamSchema, eidoverseControllerInstallSchema, eidoverseRiddleActionSchema, summarizeControllerInstall } from '../../../lib/eidoverse/eidoverseControllers.js';
 import {
   buildDistrictTemplateAugmentOperations,
   buildDistrictTemplateFoundationDraft,
   describeCreativeCatalog,
   eidoverseDraftFoundationInputSchema,
   eidoversePlaceLayoutInputSchema,
-} from '../../../lib/eidoverseCreativeToolkit.js';
+} from '../../../lib/eidoverse/eidoverseCreativeToolkit.js';
 import { ensureInstanceId } from '../../instanceIdentity.js';
 import { COS_TOOL_SCHEMA_VERSION, COS_TOOL_OBJECT_OUTPUT_SCHEMA as objectOutputSchema, providerToolName } from '../../../lib/cos/cosToolContracts.js';
 

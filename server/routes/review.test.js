@@ -8,6 +8,18 @@ const resolveQueueItem = vi.fn();
 const triageQueueItem = vi.fn();
 const promoteAskQueueItem = vi.fn();
 const getItems = vi.fn();
+const ciProof = vi.fn();
+const ciApply = vi.fn();
+const checkPassword = vi.fn();
+const recordLoginFailure = vi.fn();
+vi.mock('../services/requiredCiMigrationReview.js', () => ({
+  proposeRequiredCiMigration: ciProof,
+  approveRequiredCiMigration: ciApply,
+}));
+vi.mock('../services/auth.js', () => ({
+  isLoginRateLimited: () => false, verifyPassword: checkPassword, recordLoginFailure,
+  clearLoginFailures: () => {},
+}));
 const MAX_REVIEW_QUEUE_SNOOZE_MS = 30 * 24 * 60 * 60 * 1000;
 
 vi.mock('../services/review.js', () => ({ reviewEvents: { emit: vi.fn() }, getItems }));
@@ -21,9 +33,10 @@ vi.mock('../services/reviewQueue.js', () => ({
 
 const { default: routes } = await import('./review.js');
 
-const makeApp = () => {
+const makeApp = (auth) => {
   const app = express();
   app.use(express.json());
+  app.use((req, _res, next) => { req.portosAuthContext = auth; next(); });
   app.use('/api/review', routes);
   app.use(errorMiddleware);
   return app;
@@ -155,5 +168,58 @@ describe('POST /api/review/queue/triage', () => {
       });
     expect(tooFar.status).toBe(400);
     expect(triageQueueItem).not.toHaveBeenCalled();
+  });
+});
+
+describe('required check migration authority', () => {
+  const owner = { enabled: true, authenticated: true, method: 'session', sessionId: 'owner-session' };
+  const proposal = {
+    appId: 'example-app', head: 'a'.repeat(40), pullNumber: 3, rulesetId: 5, add: ['Unit tests'], remove: 'Legacy',
+  };
+  const path = '/api/review/required-ci-migrations';
+  const approval = { notificationId: '6d92fe21-9d0e-4750-9502-03c12a7efac0', revision: 'd'.repeat(64), password: 'example-password' };
+
+  it('lets a delegated agent propose but never apply a repository rule edit', async () => {
+    const app = makeApp({ ...owner, sessionLabel: 'agent' });
+    ciProof.mockResolvedValue({ queued: true });
+    const proposed = await request(app).post(path).send(proposal);
+    expect(proposed.status).toBe(201);
+    expect(ciProof).toHaveBeenCalledWith(proposal);
+    const denied = await request(app).post(`${path}/apply`).set('Cookie', 'session=mock').send(approval);
+    expect(denied.status).toBe(403);
+    expect(checkPassword).not.toHaveBeenCalled();
+    expect(ciApply).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['auth-off localhost', { enabled: false }, false],
+    ['agent key', { ...owner, sessionLabel: 'agent-key' }, false],
+    ['peer', { ...owner, method: 'peer' }, false],
+    ['Bearer', owner, true],
+  ])('refuses approval from %s', async (_source, auth, bearer) => {
+    const req = request(makeApp(auth)).post(`${path}/apply`).set('Cookie', 'session=mock');
+    if (bearer) req.set('Authorization', 'Bearer mock');
+    expect((await req.send(approval)).status).toBe(403);
+    expect(ciApply).not.toHaveBeenCalled();
+  });
+
+  it('requires fresh password confirmation and forwards only the bound approval identity', async () => {
+    const app = makeApp(owner);
+    const apply = () => request(app).post(`${path}/apply`).set('Cookie', 'session=mock').send(approval);
+    checkPassword.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    expect((await apply()).status).toBe(403);
+    expect(recordLoginFailure).toHaveBeenCalledTimes(1);
+    expect(ciApply).not.toHaveBeenCalled();
+    ciApply.mockResolvedValueOnce({ applied: true });
+    expect((await apply()).body).toEqual({ applied: true });
+    expect(ciApply).toHaveBeenCalledWith(approval.notificationId, approval.revision);
+  });
+
+  it('does not accept caller-supplied rules or duplicate replacement names', async () => {
+    const app = makeApp(owner);
+    const raw = await request(app).post(path).send({ ...proposal, rules: [] });
+    const duplicates = await request(app).post(path).send({ ...proposal, add: ['Unit tests', 'Unit tests'] });
+    expect([raw.status, duplicates.status]).toEqual([400, 400]);
+    expect(ciProof).not.toHaveBeenCalled();
   });
 });

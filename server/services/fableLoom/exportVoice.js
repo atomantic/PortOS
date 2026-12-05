@@ -3,7 +3,7 @@ import { open, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PATHS } from '../../lib/paths.js';
 import { isPathInsideDir } from '../../lib/pathSafety.js';
-import { FABLELOOM_EXPORT_LIMITS } from '../../lib/fableLoomExport.js';
+import { FABLELOOM_EXPORT_LIMITS } from '../../lib/fableLoom/fableLoomExport.js';
 import { ServerError } from '../../lib/errorHandler.js';
 
 const refusal = (code, message) => new ServerError(message, { status: 422, code });

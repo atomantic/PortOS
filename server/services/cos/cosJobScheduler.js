@@ -42,6 +42,7 @@ import { generateTaskFromJob, recordJobGateSkip, recordJobBlockedConfig, clearJo
 const loadPreflight = () => import('../autonomousJobs/preflight.js');
 const loadIncidents = () => import('../autonomousJobs/incidents.js');
 const loadIncidentRules = () => import('../../lib/autonomousJobIncidents.js');
+import { classifyScriptRecovery } from '../autonomousJobs/scriptRecovery.js';
 import { checkJobGate, hasGate } from '../jobGates.js';
 import { clockCronExpression, nextIntervalJobFireTime } from '../autonomousJobs/scheduler.js';
 import {
@@ -236,10 +237,10 @@ export async function handleJobSpawnFailed(jobId, reason, error = null) {
 }
 
 /** Record a deduplicated incident; never lets an incident-store failure break the scheduler. */
-async function reportJobFailure(jobId, error) {
+async function reportJobFailure(jobId, error, { remedy = null, link = null } = {}) {
   const job = await getJob(jobId).catch(() => null);
   const { recordJobFailureIncident } = await loadIncidents();
-  await recordJobFailureIncident(jobId, error, { job }).catch(err =>
+  await recordJobFailureIncident(jobId, error, { job, remedy, link }).catch(err =>
     console.error(`❌ Failed to record incident for ${jobId}: ${err.message}`)
   );
 }
@@ -257,9 +258,9 @@ async function resolveJobIncidentsSafely(jobId) {
  * (the caller must then record nothing: the interim failure is suppressed), false when this failure
  * is not eligible, the ladder is exhausted, or the retry would reach the next natural occurrence.
  */
-async function scheduleUnreachableRetry(jobId, error) {
+async function scheduleUnreachableRetry(jobId, error, { verifiedUnreachable = false } = {}) {
   const { isUnreachableError, nextUnreachableRetryDelayMs } = await loadIncidentRules();
-  if (!isUnreachableError(error)) return false;
+  if (!verifiedUnreachable && !isUnreachableError(error)) return false;
   const job = await getJob(jobId);
   if (!job?.enabled) return false;
   const now = Date.now();
@@ -378,15 +379,22 @@ export async function executeScheduledJob(jobId) {
   const { runJobPreflight } = await loadPreflight();
   const preflight = await runJobPreflight(job);
   if (!preflight.ok) {
-    emitLog('warn', `Job ${job.name} blocked by configuration: ${preflight.reason}`, { jobId, blocked: 'config' });
-    await recordJobBlockedConfig(jobId, preflight.reason).catch(err =>
+    if (job.lastStatus !== 'blocked_config' || job.lastStatusReason !== preflight.reason) {
+      emitLog('warn', `Job ${job.name} blocked by configuration: ${preflight.reason}`, { jobId, blocked: 'config' });
+    }
+    const configArgs = preflight.code ? [preflight.code] : [];
+    await recordJobBlockedConfig(jobId, preflight.reason, ...configArgs).catch(err =>
       console.error(`❌ Failed to record blocked_config for ${jobId}: ${err.message}`)
     );
-    await reportJobFailure(jobId, `Configuration blocked: ${preflight.reason}`);
+    await reportJobFailure(jobId, preflight.code ? preflight.reason : `Configuration blocked: ${preflight.reason}`, {
+      remedy: preflight.remedy || preflight.reason, link: preflight.link,
+    });
     await registerSingleJobSchedule(jobId);
     return;
   }
-  if (job.lastStatus === 'blocked_config') {
+  // Ordinary preflight blocks clear at preflight. A typed runtime block is
+  // not cleared merely because the setting is present; the job must succeed.
+  if (job.lastStatus === 'blocked_config' && !job.lastStatusCode) {
     await clearJobBlockedConfig(jobId).catch(err =>
       console.error(`❌ Failed to clear blocked_config for ${jobId}: ${err.message}`)
     );
@@ -431,7 +439,7 @@ export async function executeScheduledJob(jobId) {
       const scriptOk = await executeScriptJob(job).then(() => true, err => {
         if (isMaintenanceHold(err)) return null;
         emitLog('error', `Script job failed: ${job.name} - ${err.message}`, { jobId: job.id });
-        scriptError = err.message;
+        scriptError = err;
         return false;
       });
       if (scriptOk === null) {
@@ -448,7 +456,24 @@ export async function executeScheduledJob(jobId) {
         emitLog('info', `Script job executed: ${job.name}`, { jobId: job.id });
         await resolveJobIncidentsSafely(jobId);
       } else {
-        await reportJobFailure(jobId, scriptError || 'Script job failed');
+        const recovery = classifyScriptRecovery(job, scriptError);
+        if (recovery.block) {
+          const { reason, code } = recovery.block;
+          await recordJobBlockedConfig(jobId, reason, code).catch(err =>
+            console.error(`❌ Failed to record script config hold for ${jobId}: ${err.message}`)
+          );
+          await reportJobFailure(jobId, reason, recovery.block);
+          await registerSingleJobSchedule(jobId);
+          return;
+        }
+        if (recovery.retryable
+          && await scheduleUnreachableRetry(jobId, scriptError.message, { verifiedUnreachable: true })) return;
+        if (job.unreachableRetryStep) {
+          await setJobUnreachableRetryStep(jobId, 0).catch(err =>
+            console.error(`❌ Failed to reset unreachable retry step for ${jobId}: ${err.message}`)
+          );
+        }
+        await reportJobFailure(jobId, scriptError?.message || 'Script job failed');
         await recordJobGateSkip(jobId).catch(err =>
           console.error(`❌ Failed to record failure-skip for ${jobId}: ${err.message}`)
         );

@@ -7,6 +7,8 @@ const flushEffects = () => act(async () => { await Promise.resolve(); });
 
 vi.mock('../../services/apiSystem.js', () => ({
   getSettings: vi.fn(() => Promise.resolve({})),
+}));
+vi.mock('../../services/apiImageVideo.js', () => ({
   generateImage: vi.fn(() => Promise.resolve(null)),
 }));
 vi.mock('../../services/apiUniverseBuilder.js', () => ({
