@@ -38,3 +38,15 @@ fallback. The config stays local to this install.
 For GitHub work, configure the managed app's **claim-issue** scheduled task
 and the master Improve switch. The maintainer hands off through the existing
 claim workflow. Pauses, dependencies, backoff and active claims still apply.
+
+Scheduled maintainer wakes get an advisory shortlist from observed automation
+failures, blocked work, software updates and a connected Eidoverse world. The Mind
+can choose something else or wait; the shortlist does not grant tools. Its
+activity records the checks, decision and verified outcome, not a second alert for
+unchanged evidence. Eidoverse stewardship remains in scope when the relevant
+tools and connection are available.
+
+**Priority classifier → Jev (compare only)** is an optional experiment. It sends
+bounded status observations to an already-running local Jev sidecar and records
+its suggestion or abstention alongside the wake. It does not start Jev, replace
+the Mind's choice, or authorize an action.

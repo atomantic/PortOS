@@ -171,6 +171,7 @@ it('uses bounded maintenance context on opted-in wakes instead of raw action sni
   expect(mock.readMaintenance).toHaveBeenCalledWith({ visibility: { readiness: 'ready', workspaces: [] } });
   expect(text).toContain('Read the development maintenance evidence first');
   expect(text).toContain('always include a brief user-visible thinkingSummary');
+  expect(text).toContain('# Observed operating priorities');
   expect(result.summary).toBe('Checked: maintenance evidence. No Mind tools run.');
   expect(result.events).toEqual([]);
   expect(text).not.toContain('# Recent user actions');
