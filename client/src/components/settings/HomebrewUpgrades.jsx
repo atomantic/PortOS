@@ -11,12 +11,12 @@ import {
 } from '../../services/apiSystem.js';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { useSocketResource } from '../../hooks/useSocketResource';
+import { appendSoftwareJobLine, mergeSoftwareJobLines } from '../../lib/softwareJobLines.js';
 import { formatCount, formatDateTime } from '../../utils/formatters';
 
 const EVENTS = ['software:changed'];
 const PROGRESS_EVENT = 'software:homebrew';
 const readStatus = () => getHomebrewStatus({ silent: true });
-const LOG_LINES = 6;
 
 const RISKS = {
   breaking: { label: 'Breaks PortOS', tone: 'error' },
@@ -78,15 +78,16 @@ export default function HomebrewUpgrades({ className = '' }) {
   const [selected, setSelected] = useState(null);
   const [checking, setChecking] = useState(false);
   const [starting, setStarting] = useState(false);
-  const [log, setLog] = useState([]);
+  const [liveLines, setLiveLines] = useState([]);
   // A 409 warning the owner can go ahead past: { message, retry }.
   const [prompt, setPrompt] = useState(null);
   const running = Boolean(data?.job) || starting;
+  const log = mergeSoftwareJobLines(data?.job ? data.job.lines : data?.lastRun?.lines, liveLines);
 
   useEffect(() => {
     const onProgress = (frame = {}) => {
       if (!frame.message) return;
-      setLog((lines) => [...lines, frame].slice(-LOG_LINES));
+      setLiveLines((lines) => appendSoftwareJobLine(lines, frame));
       if (frame.step === 'complete') toast.success(frame.message);
       else if (frame.step === 'error') toast.error(frame.message);
     };
@@ -104,7 +105,6 @@ export default function HomebrewUpgrades({ className = '' }) {
   const start = async (launch, acknowledgements = {}) => {
     setPrompt(null);
     setStarting(true);
-    setLog([]);
     const result = await launch({ silent: true, ...acknowledgements }).catch((err) => {
       if (err?.code === 'HOMEBREW_UPGRADE_RISK' || err?.code === 'SYSTEM_BUSY') {
         const key = err.code === 'SYSTEM_BUSY' ? 'acknowledgeBusy' : 'acknowledgeRisk';
@@ -114,7 +114,7 @@ export default function HomebrewUpgrades({ className = '' }) {
       }
       return null;
     });
-    if (result?.started) updateData((current) => ({ ...current, job: { kind: result.kind, names: result.names } }));
+    if (result?.started) await refetch();
     setStarting(false);
   };
   const upgrade = () => start((opts) => upgradeHomebrewPackages(chosenNames, opts));

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from '../lib/router/index.js';
+import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import Pipeline from './Pipeline';
 
 const listPipelineSeriesSummaries = vi.fn();
@@ -33,6 +33,7 @@ vi.mock('../components/sharing/ShareToButton', () => ({ default: () => <button t
 vi.mock('../components/sharing/SyncToPeerButton', () => ({ default: () => <button type="button">sync-to-peer</button> }));
 vi.mock('../components/moodBoard/MoodBoardReferenceStrip', () => ({ default: () => <div>mood-board</div> }));
 vi.mock('../components/ui/Toast');
+vi.mock('../services/apiAuthors.js', () => ({ listAuthors: vi.fn(async () => []) }));
 
 const SERIES = [
   { id: 'series-1', name: 'Example Series' },
@@ -89,5 +90,57 @@ describe('Pipeline series list — branching-narrative badge', () => {
     expect(screen.queryByText(/No series yet/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText(/No series yet/)).toBeInTheDocument();
+  });
+});
+
+function ToolDestination() {
+  return <div>{useLocation().pathname}</div>;
+}
+
+function renderTool(tool) {
+  return render(
+    <MemoryRouter initialEntries={[`/pipeline/${tool}`]}>
+      <Routes>
+        <Route path={`/pipeline/${tool}`} element={<Pipeline key={tool} tool={tool} />} />
+        <Route path="/pipeline" element={<><ToolDestination /><Pipeline /></>} />
+        <Route path="/pipeline/series/:seriesId/:tool" element={<ToolDestination />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+describe('Pipeline tool shortcuts', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listPipelineSeriesSummaries.mockResolvedValue(SERIES);
+    listUniverseNames.mockResolvedValue([]);
+    listLooms.mockResolvedValue([]);
+  });
+
+  it.each(['continuity-bible', 'voice-fingerprint', 'export'])(
+    'opens %s for the first series in the API’s most-recent-first list',
+    async (tool) => {
+      renderTool(tool);
+      expect(await screen.findByText(`/pipeline/series/series-1/${tool}`)).toBeInTheDocument();
+    },
+  );
+
+  it('lands on the index with create and import actions when no series exist', async () => {
+    listPipelineSeriesSummaries.mockResolvedValue([]);
+    renderTool('export');
+    expect(await screen.findByText('/pipeline')).toBeInTheDocument();
+    expect(await screen.findByText(/Create or import a series/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Import' })).toHaveAttribute('href', '/importer');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create a series' })); });
+    expect(screen.getByLabelText('Name')).toBeInTheDocument();
+  });
+
+  it('retries a failed series lookup before opening the tool', async () => {
+    listPipelineSeriesSummaries.mockRejectedValueOnce(new Error('offline'));
+    renderTool('export');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load series');
+    expect(screen.queryByText('/pipeline')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('/pipeline/series/series-1/export')).toBeInTheDocument();
   });
 });

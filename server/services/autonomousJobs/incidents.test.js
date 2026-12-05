@@ -94,3 +94,24 @@ describe('autonomous job incident ledger', () => {
     expect(removeNotification.mock.calls.map(([id]) => id)).toEqual(['stale', 'missing']);
   });
 });
+
+it('promotes an existing failure to one quiet setup card and removes it after recovery', async () => {
+  const error = 'Enroll the PortOS resident.';
+  const { incident } = await recordJobFailureIncident('job-world', error, { now: t0 });
+  const config = { remedy: 'Configure the world credential.', link: '/eidoverse' };
+  await recordJobFailureIncident('job-world', error, { ...config, now: t0 + 1 });
+  await recordJobFailureIncident('job-world', error, { ...config, now: t0 + 24 * HOUR });
+
+  expect(replaceByMetadata).toHaveBeenCalledTimes(2);
+  expect(replaceByMetadata).toHaveBeenLastCalledWith('incidentId', incident.id, expect.objectContaining({
+    link: '/eidoverse', description: config.remedy, title: expect.stringContaining('needs setup'),
+  }));
+  expect(await listJobIncidents({ openOnly: true })).toEqual([
+    expect.objectContaining({ id: incident.id, occurrenceCount: 1 }),
+  ]);
+  await acknowledgeJobIncident(incident.id, t0 + 25 * HOUR);
+  const recovered = await resolveJobIncidents('job-world', t0 + 26 * HOUR);
+  expect(recovered).toEqual([expect.objectContaining({ acknowledgedAt: expect.any(String), state: 'resolved' })]);
+  expect(removeByMetadata).toHaveBeenCalledWith('incidentId', incident.id);
+  expect(await listJobIncidents({ openOnly: true })).toEqual([]);
+});

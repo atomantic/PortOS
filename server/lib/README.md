@@ -25,6 +25,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 
 | Path | Purpose |
 |---|---|
+| `acp/` | Agent Client Protocol message parsing and session-event helpers. |
 | `agent/` | Agent request schemas, execution profiles, run-event helpers, and completion contracts. Orchestration lives in `server/services/agent/`. |
 | `catalog/` | Catalog ingredient types, validation, identity, and projections. Catalog services live in `server/services/catalog/`, `catalogDB/`, and `catalogIdentity/`. |
 | `cos/` | Chief of Staff validation, persistence projections, federation policy, and tool contracts. Orchestration lives in `server/services/cos/`. |
@@ -39,6 +40,18 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `promptStageCallSites.generated.json` | Generated `stageKey -> [server source paths]` index of every prompt stage `server/` names by literal key (plus interpolated-prefix stages like `pipeline-panel-${id}`). Regenerate with `node scripts/generate-prompt-stage-call-sites.js`; `scripts/generate-prompt-stage-call-sites.test.js` fails on drift. Never hand-edit. |
 | `agentGuard/` | `agentGuardEnv(baseEnv?)` + `AGENT_GUARD_BIN` — env patch that prepends a guarded `pm2` shim (`bin/pm2`) to a spawned AI agent's PATH so a confused `--dangerously-skip-permissions` agent can't `pm2 kill` / `pm2 delete all` the shared daemon (which would down every app, incl. PortOS). Blocked-subcommand list mirrors `validatePm2Command` in `commandSecurity.js`. POSIX-only (no-op on Windows). |
 | `db/` | Boot DDL for the PostgreSQL schema, split per domain (#2832). `db/schema/index.js` re-exports each module's statement array and composes the two ordered lists `ensureSchemaImpl()` runs on every boot (`buildUpgradeDdl()` then `buildCatalogDdl()`). **Statement order is load-bearing** — append inside the domain module and leave the composer order alone. See `db/schema/README.md` for the module catalog. |
+| `backup/` | Backup state, snapshot identity, and interrupted-run settlement. |
+| `databaseMaintenance/` | Database maintenance request schemas and state transitions. |
+| `ffmpeg/` | FFmpeg binary discovery, probe parsing, process handling, and media transforms. |
+| `http/` | HTTP application, router, body parsers, and static-file handling. |
+| `maintenance/` | Maintenance reservation state transitions. |
+| `mediaModels/` | Shipped media-model catalog defaults, metadata, and upgrades. |
+| `pi/` | Pi provider endpoint extension. |
+| `realtime/` | Realtime client and server transport, event emitters, and wire protocol. |
+| `schema/` | Shared schema primitives and JSON Schema conversion. |
+| `schemaVersions/` | Versioned schema identifiers for creative media, music, platform, and story canon. |
+| `skills/` | Skill applicability, linting, and registry metadata. |
+| `voice/` | Voice source cards and UI text bounds. |
 
 ## Notes
 
