@@ -1,10 +1,10 @@
 import { useEffect, useState, useRef } from 'react';
+import toast from '../ui/Toast';
 import { RefreshCw, Search, MapPin, Users, Clock } from '../icons';
 import {
   getCalendarEvents,
   syncCalendarAccount,
   apiSyncGoogleCalendar,
-  mcpSyncGoogleCalendar,
 } from '../../services/apiCalendar.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { useAccountSyncStatus } from '../../hooks/useAccountSyncStatus';
@@ -136,12 +136,11 @@ export default function AgendaTab({ accounts }) {
     if (batchPending.current) return;
     batchPending.current = true;
     setSyncing(true);
-    await Promise.allSettled(enabledAccounts.map(account => sync(account.id, () => {
-      if (account.type !== 'google-calendar') return syncCalendarAccount(account.id, { silent: true });
-      return account.syncMethod === 'google-api'
-        ? apiSyncGoogleCalendar(account.id, { silent: true })
-        : mcpSyncGoogleCalendar(account.id, { silent: true });
-    })));
+    const requiresSetup = (account) => account.type === 'google-calendar' && account.syncMethod !== 'google-api';
+    if (enabledAccounts.some(requiresSetup)) toast.warning('Switch legacy Google calendars to Google OAuth in Calendar Config before syncing.');
+    await Promise.allSettled(enabledAccounts.filter(account => !requiresSetup(account)).map(account => sync(account.id, () => (
+      account.type === 'google-calendar' ? apiSyncGoogleCalendar(account.id, { silent: true }) : syncCalendarAccount(account.id, { silent: true })
+    ))));
     batchPending.current = false;
     setSyncing(false);
   };

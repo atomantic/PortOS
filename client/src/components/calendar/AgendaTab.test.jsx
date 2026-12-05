@@ -11,7 +11,6 @@ vi.mock('../../services/apiCalendar.js', () => ({
   getCalendarEvents: vi.fn(),
   syncCalendarAccount: vi.fn(),
   apiSyncGoogleCalendar: vi.fn(),
-  mcpSyncGoogleCalendar: vi.fn(),
 }));
 vi.mock('../ui/Toast');
 
@@ -19,7 +18,6 @@ import {
   getCalendarEvents,
   syncCalendarAccount,
   apiSyncGoogleCalendar,
-  mcpSyncGoogleCalendar,
 } from '../../services/apiCalendar.js';
 import AgendaTab from './AgendaTab';
 import { formatWeekdayDate } from '../../utils/formatters';
@@ -291,7 +289,6 @@ describe('Agenda provider sync', () => {
     getCalendarEvents.mockResolvedValue({ events: [] });
     syncCalendarAccount.mockResolvedValue({ status: 'success', newEvents: 2 });
     apiSyncGoogleCalendar.mockResolvedValue({ status: 'success', newEvents: 1 });
-    mcpSyncGoogleCalendar.mockResolvedValue({ status: 'success', newEvents: 3 });
   });
 
   it.each(['Sync', 'Sync now'])('routes %s to each enabled provider and refreshes HTTP-only completions', async action => {
@@ -299,14 +296,14 @@ describe('Agenda provider sync', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: action })));
     expect(syncCalendarAccount).toHaveBeenCalledExactlyOnceWith('outlook', { silent: true });
     expect(apiSyncGoogleCalendar).toHaveBeenCalledExactlyOnceWith('google', { silent: true });
-    expect(mcpSyncGoogleCalendar).toHaveBeenCalledExactlyOnceWith('mcp', { silent: true });
-    // The three completion refreshes arrive in one burst and coalesce into one read.
+    expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining('Google OAuth in Calendar Config'));
+    // The completion refreshes arrive in one burst and coalesce into one read.
     expect(getCalendarEvents).toHaveBeenCalledTimes(2);
-    expect(toast.success).toHaveBeenCalledTimes(3);
+    expect(toast.success).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('button', { name: 'Sync' })).not.toBeDisabled();
     const completed = socketMock.on.mock.calls.find(([name]) => name === 'calendar:sync:completed')[1];
     await act(async () => completed({ accountId: 'google', status: 'success', newEvents: 1 }));
-    expect(toast.success).toHaveBeenCalledTimes(3);
+    expect(toast.success).toHaveBeenCalledTimes(2);
     expect(getCalendarEvents).toHaveBeenCalledTimes(2);
   });
 
@@ -314,7 +311,6 @@ describe('Agenda provider sync', () => {
     let rejectOutlook;
     syncCalendarAccount.mockImplementation(() => new Promise((_resolve, reject) => { rejectOutlook = reject; }));
     apiSyncGoogleCalendar.mockResolvedValue({ status: 'partial', reason: 'One calendar unavailable' });
-    mcpSyncGoogleCalendar.mockResolvedValue({ status: 'success', newEvents: 1 });
     await renderAgenda(syncAccounts);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Sync' })));
     expect(screen.getByRole('button', { name: 'Sync' })).toBeDisabled();
@@ -322,7 +318,7 @@ describe('Agenda provider sync', () => {
     expect(getCalendarEvents).toHaveBeenCalledTimes(2);
     await act(async () => rejectOutlook(new Error('Provider unavailable')));
     expect(toast.error).toHaveBeenCalledWith('Example Outlook: Calendar sync failed: Provider unavailable');
-    expect(toast.success).toHaveBeenCalledExactlyOnceWith('Example MCP: Calendar sync complete: 1 events');
+    expect(toast.success).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Sync' })).not.toBeDisabled();
     expect(screen.getByRole('button', { name: 'Sync now' })).not.toBeDisabled();
   });

@@ -8,10 +8,8 @@ import {
   deleteCalendarAccount,
   updateSubcalendars,
   apiDiscoverCalendars,
-  mcpDiscoverCalendars,
 } from '../../services/apiCalendar.js';
 import { formatDateTime, formatDateNumeric } from '../../utils/formatters';
-import FeatureProviderPicker from '../FeatureProviderPicker';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import ListLoadError from '../ui/ListLoadError';
 import BrailleSpinner from '../BrailleSpinner';
@@ -19,7 +17,7 @@ import { FormField } from '../ui/FormField';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import { useGoogleAuthStatus } from '../../hooks/useGoogleAuthStatus';
 import { useGoogleOAuthSetup } from '../../hooks/useGoogleOAuthSetup';
-import GoogleOAuthSetupSection from '../GoogleOAuthSetupSection';
+import GoogleOAuthSetupSection, { GoogleWorkspaceAccessNote } from '../GoogleOAuthSetupSection';
 import { DEFAULT_AVATAR_COLOR } from '../../themes/portosThemes';
 
 const TYPE_ICONS = { 'outlook-calendar': Globe, 'google-calendar': Calendar };
@@ -85,11 +83,11 @@ export default function ConfigTab({ accounts, setAccounts }) {
     fetchGoogleAuth();
   };
 
-  const handleSyncMethodChange = async (account, method) => {
-    const result = await updateCalendarAccount(account.id, { syncMethod: method }, { silent: true }).catch(() => null);
-    if (!result) return toast.error('Failed to update sync method');
-    setAccounts(prev => prev.map(a => a.id === account.id ? { ...a, syncMethod: method } : a));
-    toast.success(`Sync method set to ${method === 'google-api' ? 'Google API' : 'Claude MCP'}`);
+  const switchToGoogleOAuth = async (account) => {
+    const result = await updateCalendarAccount(account.id, { syncMethod: 'google-api' }, { silent: true }).catch(() => null);
+    if (!result) return toast.error('Could not switch to Google OAuth');
+    setAccounts(prev => prev.map(a => a.id === account.id ? { ...a, syncMethod: 'google-api' } : a));
+    toast.success('Google OAuth selected. Authorize the intended account before syncing.');
   };
 
   const handleCreate = async () => {
@@ -166,10 +164,9 @@ export default function ConfigTab({ accounts, setAccounts }) {
   const handleDiscoverCalendars = async (id) => {
     setDiscovering(prev => new Set(prev).add(id));
     try {
-      await enqueueSubcalendarChange(id, async (account) => {
-        const discover = account.syncMethod === 'google-api' ? apiDiscoverCalendars : mcpDiscoverCalendars;
+      await enqueueSubcalendarChange(id, async () => {
         // The API helper already reports discovery errors.
-        const result = await discover(id).catch(() => null);
+        const result = await apiDiscoverCalendars(id).catch(() => null);
         if (!result) return;
         toast.success(`Discovered ${result.calendars?.length || 0} calendars`);
         return result.calendars;
@@ -333,30 +330,14 @@ export default function ConfigTab({ accounts, setAccounts }) {
                   <div className="border-t border-port-border px-4 py-3 space-y-3">
                     {/* Sync Method & OAuth Setup — first so user configures before discovering */}
                     <div className="space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs text-gray-500 font-medium min-w-0">Sync Method</span>
-                        <select
-                          aria-label="Sync method"
-                          value={account.syncMethod || 'claude-mcp'}
-                          onChange={(e) => handleSyncMethodChange(account, e.target.value)}
-                          className="max-w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
-                        >
-                          <option value="claude-mcp">Claude MCP (zero config)</option>
-                          <option value="google-api">Google API (direct, faster)</option>
-                        </select>
-                      </div>
-
-                      {(account.syncMethod || 'claude-mcp') === 'claude-mcp' && (
-                        <div className="space-y-2">
-                          <div className="text-xs text-gray-600 px-2 py-1.5 bg-port-bg/50 rounded">
-                            Runs the selected agentic CLI provider with the Google Calendar MCP integration.
-                            Requires the chosen CLI installed and Google Calendar connected in its MCP settings
-                            (e.g. Claude &gt; Settings &gt; Integrations).
-                          </div>
-                          <FeatureProviderPicker
-                            featureKey="calendarSync"
-                            hint="Shared across all Google (MCP) calendar accounts. Defaults to Claude Code when unset."
-                          />
+                      <GoogleWorkspaceAccessNote product="Calendar" />
+                      {account.syncMethod !== 'google-api' && (
+                        <div className="space-y-2 text-xs text-port-text-muted">
+                          <p>Claude Calendar sync was retired. Your existing calendar cache is unchanged.</p>
+                          <button type="button" onClick={() => switchToGoogleOAuth(account)}
+                            className="pointer-coarse:min-h-11 rounded bg-port-accent/20 px-2 py-1 text-port-accent">
+                            Switch to Google OAuth
+                          </button>
                         </div>
                       )}
 
@@ -411,7 +392,7 @@ export default function ConfigTab({ accounts, setAccounts }) {
                           ) : (
                             <GoogleOAuthSetupSection
                               setup={oauthSetup}
-                              intro="Connect directly to Google Calendar API for fast, reliable syncing without Claude."
+                              intro="Authorize Google Calendar in the same Google Cloud project you use for Gmail."
                             />
                           )}
                         </div>
@@ -435,7 +416,7 @@ export default function ConfigTab({ accounts, setAccounts }) {
                           )}
                           <button
                             onClick={() => handleDiscoverCalendars(account.id)}
-                            disabled={discovering.has(account.id)}
+                            disabled={discovering.has(account.id) || account.syncMethod !== 'google-api'}
                             className="flex items-center gap-1 pointer-coarse:min-h-11 px-2 py-0.5 text-xs rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 disabled:opacity-50"
                           >
                             {discovering.has(account.id) ? (

@@ -161,14 +161,12 @@ describe('Calendar Routes — normalized error handling', () => {
       expect(response.body.code).toBe('CONFLICT');
     });
 
-    it('POST /sync/:accountId/google surfaces a 404 unknown account', async () => {
-      calendarGoogleSync.mcpSyncAccount.mockRejectedValue(new ServerError('Account not found', { status: 404 }));
-
-      const response = await request(app).post(`/api/calendar/sync/${ACCOUNT_ID}/google`);
-
-      expect(response.status).toBe(404);
-      expect(response.body.error).toBe('Account not found');
-      expect(response.body.code).toBe('NOT_FOUND');
+    it.each(['google', 'discover'])('refuses retired Claude Calendar %s without a provider call', async (method) => {
+      const response = await request(app).post(`/api/calendar/sync/${ACCOUNT_ID}/${method}`);
+      expect(response.status).toBe(410);
+      expect(response.body.code).toBe('GOOGLE_CALENDAR_LEGACY_SYNC_RETIRED');
+      expect(calendarGoogleSync.mcpSyncAccount).not.toHaveBeenCalled();
+      expect(calendarGoogleSync.mcpDiscoverCalendars).not.toHaveBeenCalled();
     });
 
     it('POST /sync/:accountId/api surfaces a 401 missing-OAuth error', async () => {

@@ -20,7 +20,7 @@ import { failureMessage } from './failureMessage';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import { useGoogleAuthStatus } from '../../hooks/useGoogleAuthStatus';
 import { useGoogleOAuthSetup } from '../../hooks/useGoogleOAuthSetup';
-import GoogleOAuthSetupSection from '../GoogleOAuthSetupSection';
+import GoogleOAuthSetupSection, { GoogleWorkspaceAccessNote } from '../GoogleOAuthSetupSection';
 
 const TYPE_ICONS = { gmail: Mail, outlook: Globe, teams: MessageSquare };
 const TYPE_LABELS = { gmail: 'Gmail (API)', outlook: 'Outlook (Browser)', teams: 'Teams (Browser)' };
@@ -286,6 +286,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
         {hasGmailAccount && (
           <div className="p-4 mb-4 bg-port-card border border-port-border rounded-lg space-y-3">
             <h3 className="text-sm font-medium text-white">Gmail Setup</h3>
+            <GoogleWorkspaceAccessNote product="Gmail" />
             <div className="space-y-2">
               {googleAuthState === 'error' && (
                 <ListLoadError what="Google OAuth status" error={googleAuthError} onRetry={retryGoogleAuth} />

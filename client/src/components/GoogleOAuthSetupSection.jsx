@@ -96,3 +96,16 @@ export default function GoogleOAuthSetupSection({ setup, intro, className = '' }
     </div>
   );
 }
+
+export function GoogleWorkspaceAccessNote({ product }) {
+  return (
+    <p className="text-xs text-port-text-muted">
+      Use Google OAuth for regular {product} access. Google’s{' '}
+      <a href="https://developers.google.com/workspace/guides/quota-usage-tiers" target="_blank" rel="noreferrer"
+        className="text-port-accent underline">Standard Tier</a>{' '}
+      is free and doesn’t require Cloud Billing. For AI agents, see Google’s separate requirements.{' '}
+      <a href="https://workspace.google.com/terms/ai-tools/" target="_blank" rel="noreferrer"
+        className="text-port-accent underline">Google’s agent-access rules</a>
+    </p>
+  );
+}

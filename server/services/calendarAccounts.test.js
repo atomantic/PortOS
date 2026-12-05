@@ -56,8 +56,8 @@ describe('calendarAccounts', () => {
 
     it.each([
       [{ hasTokens: true }, 'google-api'],
-      [{ hasTokens: false }, 'claude-mcp'],
-    ])('uses %o OAuth status to select %s for Google accounts', async (authStatus, syncMethod) => {
+      [{ hasTokens: false }, 'google-api'],
+    ])('uses only Google OAuth (auth fixture %o, method %s)', async (authStatus, syncMethod) => {
       getAuthStatus.mockResolvedValue(authStatus);
 
       const account = await calendarAccounts.createAccount({

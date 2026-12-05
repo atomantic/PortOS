@@ -32,7 +32,7 @@ export const updateAccountSchema = z.object({
   name: z.string().min(1).optional(),
   email: z.union([z.string().email(), z.literal('')]).optional(),
   enabled: z.boolean().optional(),
-  syncMethod: z.enum(['claude-mcp', 'google-api']).optional()
+  syncMethod: z.literal('google-api').optional()
 });
 
 const subcalendarSchema = z.object({

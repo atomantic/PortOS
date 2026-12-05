@@ -6,7 +6,6 @@ import {
   getCalendarTokenStatus,
   syncCalendarAccount,
   apiSyncGoogleCalendar,
-  mcpSyncGoogleCalendar,
   testCalendarToken,
   clearCalendarToken,
 } from '../../services/apiCalendar.js';
@@ -23,7 +22,7 @@ export default function SyncTab({ accounts, onRefresh }) {
   const [tokenError, setTokenError] = useState(null);
   const [clearingTokens, setClearingTokens] = useState({});
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
-  const [mcpProgress, setMcpProgress] = useState({});
+  const [googleProgress, setGoogleProgress] = useState({});
 
   const fetchTokenStatus = useCallback(async () => {
     setTokenError(null);
@@ -40,7 +39,7 @@ export default function SyncTab({ accounts, onRefresh }) {
   }, []);
 
   const clearProgress = useCallback((accountId) => {
-    setMcpProgress(prev => { const next = { ...prev }; delete next[accountId]; return next; });
+    setGoogleProgress(prev => { const next = { ...prev }; delete next[accountId]; return next; });
   }, []);
 
   const { syncing, sync } = useAccountSyncStatus({
@@ -58,7 +57,7 @@ export default function SyncTab({ accounts, onRefresh }) {
 
   useEffect(() => {
     const onSyncProgress = ({ accountId, message }) => {
-      setMcpProgress(prev => ({ ...prev, [accountId]: message }));
+      setGoogleProgress(prev => ({ ...prev, [accountId]: message }));
     };
     const stopSyncProgress = subscribeSocketEvent('calendar:sync:progress', onSyncProgress);
     return () => stopSyncProgress();
@@ -67,10 +66,8 @@ export default function SyncTab({ accounts, onRefresh }) {
   const handleSync = (accountId) => sync(accountId, () => syncCalendarAccount(accountId, { silent: true }));
 
   const handleGoogleSync = (account) => sync(account.id, () => {
-    setMcpProgress(prev => ({ ...prev, [account.id]: 'Starting Google Calendar sync...' }));
-    return account.syncMethod === 'google-api'
-      ? apiSyncGoogleCalendar(account.id, { silent: true })
-      : mcpSyncGoogleCalendar(account.id, { silent: true });
+    setGoogleProgress(prev => ({ ...prev, [account.id]: 'Starting Google Calendar sync...' }));
+    return apiSyncGoogleCalendar(account.id, { silent: true });
   });
 
   const handleTestToken = async (provider) => {
@@ -131,18 +128,18 @@ export default function SyncTab({ accounts, onRefresh }) {
                 {syncing[account.id] === 'syncing' ? (
                   <div className="flex items-center gap-2 min-w-0">
                     <RefreshCw size={16} className="text-port-accent animate-spin shrink-0" />
-                    {mcpProgress[account.id] && account.type === 'google-calendar' && (
-                      <span className="text-xs text-gray-500 break-words">{mcpProgress[account.id]}</span>
+                    {googleProgress[account.id] && account.type === 'google-calendar' && (
+                      <span className="text-xs text-gray-500 break-words">{googleProgress[account.id]}</span>
                     )}
                   </div>
                 ) : account.type === 'google-calendar' ? (
                   <button
                     onClick={() => handleGoogleSync(account)}
-                    disabled={!account.enabled}
+                    disabled={!account.enabled || account.syncMethod !== 'google-api'}
                     className="flex items-center gap-1 px-3 py-1.5 bg-port-accent/10 text-port-accent rounded text-sm hover:bg-port-accent/20 transition-colors disabled:opacity-50"
-                    title={account.syncMethod === 'google-api' ? 'Sync via Google API' : 'Sync via Claude MCP'}
+                    title={account.syncMethod === 'google-api' ? 'Sync via Google OAuth' : 'Switch to Google OAuth in Calendar Config'}
                   >
-                    <Calendar size={14} /> {account.syncMethod === 'google-api' ? 'Sync (API)' : 'Sync (Claude)'}
+                    <Calendar size={14} /> {account.syncMethod === 'google-api' ? 'Sync (API)' : 'Google setup required'}
                   </button>
                 ) : (
                   <button

@@ -157,6 +157,7 @@ function summarizeApiIssues(issues) {
 export async function apiDiscoverCalendars(accountId) {
   const account = await getAccount(accountId);
   if (!account) throw new ServerError('Account not found', { status: 404 });
+  if (account.type !== 'google-calendar') throw new ServerError('Not a Google Calendar account', { status: 400 });
 
   const auth = await getAuthenticatedClient();
   if (!auth) throw new ServerError('Google OAuth not configured', { status: 401 });

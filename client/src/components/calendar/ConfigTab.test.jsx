@@ -170,7 +170,7 @@ describe('calendar account deletion', () => {
 });
 
 describe('ConfigTab narrow-viewport layout', () => {
-  it('applies flex-wrap and min-w-0 on account, sync-method, Google auth, and sub-calendar rows', async () => {
+  it('applies flex-wrap and min-w-0 on account, Google auth, and sub-calendar rows', async () => {
     const richAccount = {
       ...account,
       email: 'example.long.address@example.com',
@@ -188,9 +188,6 @@ describe('ConfigTab narrow-viewport layout', () => {
     const authText = await screen.findByText('Google API authenticated');
     expect(authText.parentElement.className).toContain('min-w-0');
     expect(authText.parentElement.parentElement.className).toContain('flex-wrap');
-
-    const syncSelect = screen.getByLabelText('Sync method');
-    expect(syncSelect.parentElement.className).toContain('flex-wrap');
 
     const subcalHeading = screen.getByText(/Sub-calendars/);
     expect(subcalHeading.parentElement.className).toContain('flex-wrap');

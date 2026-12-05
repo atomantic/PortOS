@@ -38,6 +38,7 @@ async function renderAccount(extra = {}) {
   render(<MemoryRouter><Harness /></MemoryRouter>);
   await act(async () => {});
   fireEvent.click(screen.getByRole('button', { name: 'Expand calendars for Example Calendar' }));
+  await act(async () => {});
 }
 
 const discoveryCalls = () => fetchMock.mock.calls.filter(([, options]) => options.method === 'POST');
@@ -50,7 +51,7 @@ describe('Calendar Config discovery method', () => {
     if (status === 'pending') authResponse = new Promise(resolve => { settleAuth = resolve; });
     if (status === 'failed') authResponse = Promise.resolve(response({ error: 'Auth status unavailable' }, 503));
     await renderAccount({ syncMethod: 'google-api' });
-    expect(screen.getByRole('combobox', { name: 'Sync method' })).toHaveValue('google-api');
+    expect(screen.queryByRole('combobox', { name: 'Sync method' })).not.toBeInTheDocument();
 
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Discover Calendars' })));
 
@@ -63,15 +64,14 @@ describe('Calendar Config discovery method', () => {
     if (settleAuth) await act(async () => settleAuth(response({ hasTokens: false })));
   });
 
-  it.each(['claude-mcp', undefined])('retains MCP discovery for method %s', async syncMethod => {
+  it.each(['claude-mcp', undefined])('requires explicit migration from legacy method %s', async syncMethod => {
     await renderAccount({ syncMethod });
-    expect(screen.getByRole('combobox', { name: 'Sync method' })).toHaveValue('claude-mcp');
+    expect(screen.getByRole('button', { name: 'Discover Calendars' })).toBeDisabled();
+    expect(discoveryCalls()).toEqual([]);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Switch to Google OAuth' })));
+    expect(fetchMock).toHaveBeenCalledWith('/api/calendar/accounts/example-account', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ syncMethod: 'google-api' }) }));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Discover Calendars' })));
-    expect(discoveryCalls()).toEqual([[
-      '/api/calendar/sync/example-account/discover',
-      expect.objectContaining({ method: 'POST' }),
-    ]]);
-    expect(screen.getByText('Discovered Calendar')).toBeInTheDocument();
+    expect(discoveryCalls().map(([url]) => url)).toEqual(['/api/calendar/sync/example-account/discover-api']);
   });
 
   it('preserves calendars on API auth failure, reports it once, and releases discovery for retry', async () => {
