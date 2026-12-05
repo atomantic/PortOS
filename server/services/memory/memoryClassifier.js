@@ -20,6 +20,7 @@ import { probeOpenAiModels } from '../../lib/openAiModelsProbe.js';
 import { evaluateSecretEndpoint } from '../../lib/aiToolkit/endpointGuard.js';
 import { findCommandOnPath } from '../../lib/processEnv.js';
 import { applyCredentialBootstrap } from '../../lib/credentialBootstrap.js';
+import { MEMORY_GATE_SKIPPED } from './memoryExtractionGate.js';
 
 const HEALTH_CHECK_TIMEOUT_MS = 5000;
 
@@ -272,9 +273,10 @@ function parseLLMResponse(response, promptToStrip = '') {
  *
  * @param {Object} task - Task object with id, description, metadata
  * @param {string} agentOutput - The agent's output text
+ * @param {{ gate?: { skips: () => Promise<boolean> } }} [options] - The run's extraction gate (`memoryExtractionGate.js`)
  * @returns {Object} { memories: [], rejected: [], usedLLM: boolean, error?: string }
  */
-export async function classifyMemories(task, agentOutput) {
+export async function classifyMemories(task, agentOutput, { gate = null } = {}) {
   const { config, providerId, model, disabled } = await resolveClassifier();
 
   // Skip if output is too short
@@ -303,6 +305,17 @@ export async function classifyMemories(task, agentOutput) {
   if (completionContextRefusal(provider, model || provider.defaultModel || null, prompt)) {
     console.log(`📏 Memory classifier skipped: ${agentOutput.length}-char output does not fit the assigned model's context window`);
     return { memories: [], rejected: [], usedLLM: false, skipped: 'output-over-limit', fallbackAvailable: config.fallbackToPatterns };
+  }
+
+  // INVARIANT: this branch is the gate's whole authority. A `skip` avoids the
+  // call below and every other answer makes the same call as before; nothing is
+  // stored, released or authorized on the verdict. That is why the premise needs
+  // no screening although agent output can carry text from outside the install
+  // (tool results, fetched pages, issue bodies) and a classifier is not a guard:
+  // the most such text can do is what it could already do to the chat model,
+  // which is to leave this run without a memory.
+  if (await gate?.skips()) {
+    return { memories: [], rejected: [], usedLLM: false, skipped: MEMORY_GATE_SKIPPED };
   }
 
   const llmResponse = await callAssignedClassifier(provider, model, prompt, config.timeout).catch(() => {

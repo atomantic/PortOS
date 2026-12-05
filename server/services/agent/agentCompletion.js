@@ -8,6 +8,7 @@ import { hasClaimFlowContract } from '../../lib/claimFlowTaskTypes.js';
  */
 
 import { updateAgent } from '../cos/cosAgentLifecycle.js';
+import { getAgentRecord } from '../cos/cosAgentRecord.js';
 // agentCompletion.test.js's getConfig stub must name cosState.js: that is the
 // declaring module, and a stub on any other specifier intercepts nothing (the
 // suite would silently read the running install's config).
@@ -17,6 +18,15 @@ import { emitLog } from '../cos/cosEvents.js';
 import { extractAndStoreMemories } from '../memory/memoryExtractor.js';
 import { isRecoveryTask } from '../recoveryTasks.js';
 import { finalizeMalwareScan } from '../malwareScanReports.js';
+
+/**
+ * The agent's own closing report, when finalization recorded one from its done
+ * sentinel or terminal result. Never a heuristic cut of the transcript.
+ */
+async function reportedSummary(agentId) {
+  const { taskSummary, taskSummarySource } = (await getAgentRecord(agentId))?.metadata || {};
+  return ['sentinel', 'terminal-result'].includes(taskSummarySource) && typeof taskSummary === 'string' ? taskSummary : null;
+}
 
 /**
  * Process post-completion tasks: memory extraction and app cooldown.
@@ -36,7 +46,9 @@ export async function processAgentCompletion(agentId, task, success, outputBuffe
 
   // Claim transcripts are issue/PR work logs, not a source of durable preferences.
   if (success && outputBuffer.length > 100 && !hasClaimFlowContract(task)) {
-    const memoryResult = await extractAndStoreMemories(agentId, task.id, outputBuffer, task).catch(err => {
+    // Read only if the extraction gate asks a classifier about this run.
+    const summary = () => reportedSummary(agentId);
+    const memoryResult = await extractAndStoreMemories(agentId, task.id, outputBuffer, task, { summary }).catch(err => {
       console.log(`⚠️ Memory extraction failed: ${err.message}`);
       return { created: 0, pendingApproval: 0 };
     });
