@@ -20,7 +20,7 @@ import {
 import { sendErrorResponse, ServerError } from '../lib/errorHandler.js';
 import { logSecurityEvent } from '../lib/securityAuditLog.js';
 import { isRemoteRequest } from '../lib/requestOrigin.js';
-import { isHostControlRoute } from '../lib/hostControlRoutes.js';
+import { isHostControlRoute, isPublicActionRoute } from '../lib/hostControlRoutes.js';
 import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../lib/peerHttpClient.js';
 import { isPairedPeer } from '../lib/peerPairing.js';
 import { loadData as loadInstances } from './instanceIdentity.js';
@@ -231,6 +231,7 @@ export const authGate = async (req, res, next) => {
       authenticated: true,
       method: 'session',
       ...(session.sessionId ? { sessionId: session.sessionId } : {}),
+      ...(session.label ? { sessionLabel: session.label } : {}),
     };
     return next();
   }
@@ -339,6 +340,19 @@ export const hostControlRouteGate = (req, res, next) => (
     ? requireHostControl(req, res, next)
     : next()
 );
+
+// Mount after the host-control gate and JSON parser. Both kinds of agent
+// session are delegation credentials. On auth-off installs host control
+// already limits these routes to the local connection.
+export const publicActionRouteGate = (req, res, next) => {
+  const label = req.portosAuthContext?.sessionLabel;
+  if ((label !== 'agent' && label !== 'agent-key') || !isPublicActionRoute(req.method, req.path, req.body ?? null)) {
+    return next();
+  }
+  sendErrorResponse(res, new ServerError('This action requires approval from the user', {
+    status: 403, code: 'USER_APPROVAL_REQUIRED',
+  }));
+};
 
 // The socket twin of requireHostControl on a password-free install, for the
 // per-event re-check in socket.js (with a password set, that re-check already

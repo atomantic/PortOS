@@ -127,11 +127,11 @@ describe('Stacker News review and publication behind the default-deny gate (#161
   });
 
   it.each([
-    ['local', 'publish_comment'], ['delegated agent', 'publish_post'],
+    ['local', 'publish_comment'], ['signed-in operator', 'publish_post'],
   ])('preserves %s review and execution through the real consumer', async (principal, kind) => {
     const headers = {};
     if (principal !== 'local') {
-      const session = await createSession({ label: 'agent' });
+      const session = await createSession();
       auth.enabled = true;
       headers.Authorization = `Bearer ${session.token}`;
     }

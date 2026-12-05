@@ -96,7 +96,7 @@ function DraftCard({ draft, busy, onUpdate, onRemove, onReview, onOpen }) {
             <div className="mt-3 flex flex-wrap gap-2">
               {draft.state === 'draft' && <button type="button" className={secondaryButton} disabled={busy} onClick={() => onReview(draft, 'pending_review')}>Submit for review</button>}
               {draft.state === 'pending_review' && <>
-                <button type="button" className={buttonClass} disabled={busy} onClick={() => onReview(draft, 'approved')}>Approve</button>
+                <button type="button" className={buttonClass} disabled={busy} data-voice-guard="exclude" onClick={() => onReview(draft, 'approved')}>Approve</button>
                 <button type="button" className={secondaryButton} disabled={busy} onClick={() => onReview(draft, 'rejected')}>Reject</button>
               </>}
               {draft.state === 'approved' && (isApprovalExpired(draft) ? <>

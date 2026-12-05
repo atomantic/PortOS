@@ -484,9 +484,8 @@ router.delete('/token', asyncHandler(async (_req, res) => {
 // records the approved text, sending it performs the POST. No scheduler, no
 // agent, no voice tool and no CoS tool reaches either — asserted structurally
 // by `server/test/guards/runtime/beeperOutboxHumanGate.test.js`, not left to convention.
-// Approval, send and breaker reset also require operator authority via the
-// central host-control gate. An HTTP call or first-contact flag alone is not
-// approval; genuine auth-off local and verified delegated sessions retain it.
+// Approval and send also require the public-action gate. Breaker reset uses
+// the host-control gate.
 // ---------------------------------------------------------------------------
 
 // GET /api/beeper/outbox?conversationId=… — the composer's own history for one

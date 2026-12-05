@@ -28,7 +28,7 @@ import { createManagedVisitorAdminRoutes } from './routes/managedVisitorAdmin.js
 import { createManagedUntrustedRoutes } from './routes/managedUntrusted.js';
 import { createManagedUntrustedAdminRoutes } from './routes/managedUntrustedAdmin.js';
 import authRoutes from './routes/auth.js';
-import { allowSocketRequest, authGate, hostControlRouteGate, socketAuthGate } from './services/authGate.js';
+import { allowSocketRequest, authGate, hostControlRouteGate, publicActionRouteGate, socketAuthGate } from './services/authGate.js';
 // Side-effect import (#5920): evaluating the completion hook is what registers the
 // Creative Director project starter on `creativeDirector/projectStartSink.js`, the
 // seam `pipeline/episodeVideo.js` starts a CD project through. Arm it before
@@ -347,6 +347,7 @@ mountEidoverseOnServer(app);
 app.put('/api/settings', express.json({ limit: JSON_BODY_LIMIT, strict: false }));
 app.use(express.json({ limit: JSON_BODY_LIMIT }));
 app.use(defaultRequestBody);
+app.use(publicActionRouteGate);
 
 // The viewer and vendored noVNC modules are outside /api so WKWebView can load
 // them without persisting the user's PortOS password. The viewer URL itself is

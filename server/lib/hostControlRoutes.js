@@ -218,6 +218,32 @@ const compileRoute = (route) => {
 
 const COMPILED_GET_ROUTES = HOST_CONTROL_GET_ROUTES.map(compileRoute);
 
+// The authenticated operator releases these actions. Some routes also accept
+// ordinary draft or queue updates, so check their intent after JSON parsing.
+// Tool-surface guards use the entire route, including mixed-purpose routes.
+const approves = (body) => body?.state === 'approved';
+export const PUBLIC_ACTION_ROUTES = Object.freeze([
+  ['POST /api/messages/drafts/:id/approve'],
+  ['PUT /api/messages/drafts/:id', (body) => body?.status === 'approved'],
+  ['POST /api/review/queue/resolve', (body) => typeof body?.id === 'string' && body.id.startsWith('drafts:')],
+  ['POST /api/messages/drafts/:id/send'],
+  ['POST /api/beeper/outbox'],
+  ['POST /api/beeper/outbox/:id/send'],
+  ['POST /api/stacker-news/actions/:id/review', approves],
+  ['POST /api/stacker-news/actions/:id/execute'],
+  ['POST /api/x/drafts/:id/review', approves],
+  ['POST /api/music-video/:id/festival-variants/:variantId/publish/:destination'],
+]);
+
+const COMPILED_PUBLIC_ACTION_ROUTES = PUBLIC_ACTION_ROUTES.map(([route, when]) => ({
+  ...compileRoute(route), when,
+}));
+
+export const isPublicActionRoute = (method, path, body) => COMPILED_PUBLIC_ACTION_ROUTES.some(
+  (entry) => entry.method === method.toUpperCase() && entry.pattern.test(path)
+    && (body === undefined || !entry.when || entry.when(body)),
+);
+
 const isApiPath = (path) => path === '/api' || path.startsWith('/api/');
 
 /**

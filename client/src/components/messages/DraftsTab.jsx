@@ -350,6 +350,7 @@ export default function DraftsTab({ accounts }) {
                 {APPROVABLE_DRAFT_STATUSES.includes(draft.status) && !isCopyOnly(draft) && editingId !== draft.id && (
                   <button
                     onClick={() => handleApprove(draft.id)}
+                    data-voice-guard="exclude"
                     disabled={approvingIds.has(draft.id) || needsTeamsRecipient(draft)}
                     aria-busy={approvingIds.has(draft.id)}
                     className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-400 hover:text-port-success transition-colors disabled:opacity-50"
