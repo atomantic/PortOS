@@ -2,12 +2,11 @@ import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { DECISION_CLASSIFIER_ENGINES, DECISION_CLASSIFIERS_PATH } from '../../../../server/lib/decisionClassifiers.js';
 import { decide } from '../../services/apiLocalLlm.js';
+import { classifierControlsLink } from './decisionClassifierLinks.js';
 
 const ENGINE_NAMES = Object.fromEntries(DECISION_CLASSIFIER_ENGINES.map(engine => [engine.id, engine.name]));
 const ABUSE_GUARD_PATH = '/models/llms/abuse';
 // Jev's Install and Repair live on its Setup view; Laya-MLX's are on its page.
-import { classifierControlsLink } from './decisionClassifierLinks.js';
-
 const JEV_SETUP_PATH = classifierControlsLink(`${DECISION_CLASSIFIERS_PATH}/jev/setup`);
 const LAYA_PATH = classifierControlsLink(`${DECISION_CLASSIFIERS_PATH}/laya-mlx`);
 const FIELD_CLASS = 'w-full rounded border border-port-border bg-port-bg p-2 text-sm text-white disabled:opacity-50';
