@@ -9,7 +9,7 @@
 
 import { readFileTail } from '../../lib/fileUtils.js';
 import { commitsSince } from '../../lib/gitCommitProbe.js';
-import { analyzeAgentFailure } from '../agent/agentErrorAnalysis.js';
+import { analyzeAgentFailureOnResidue } from '../agent/agentFailureClass.js';
 
 // Re-exported entry points for importers and tests (implementations live in
 // lib/fileUtils.js and lib/gitCommitProbe.js).
@@ -49,7 +49,7 @@ export async function resolveErrorAnalysis({ finalSuccess, rawFile, fallbackText
   const analysisText = rawAnalysisText !== null && Number.isSafeInteger(submittedBytes) && submittedBytes >= 0
     ? (submittedBytes === 0 ? '' : Buffer.from(rawAnalysisText).subarray(-submittedBytes).toString('utf8'))
     : rawAnalysisText ?? fallbackText;
-  return analyzeAgentFailure(analysisText, task, model, {
+  return analyzeAgentFailureOnResidue(analysisText, task, model, {
     completionReason, completionError,
     ...(promptProvenance ? { promptProvenance } : {}),
   });

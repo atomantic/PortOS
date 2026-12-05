@@ -36,11 +36,11 @@ export const DECISION_PROFILES = Object.freeze(DECISION_CLASSIFIER_ENGINES.map((
 export const LAYA_DECISION_MIN_MARGIN = 0.5;
 
 /**
- * How a decision over the operator's own text (`source: null`) is used beside the
- * chat call that already answers it. Such a decision has no ingress channel and
- * so no per-source `jevMode`; this is its counterpart.
+ * How a decision with no ingress channel (`source: null`) is used beside the chat
+ * call or the rule that already answers it. Such a decision has no per-source
+ * `jevMode`; this is its counterpart.
  *   disabled — no engine is asked.
- *   shadow   — the chat model answers; the classifier is compared and counted.
+ *   shadow   — the existing answer stands; the classifier is compared and counted.
  *   prefer   — a classifier verdict may change the outcome, in the way its caller
  *              documents; an abstention or an engine that cannot run changes nothing.
  */
@@ -48,7 +48,7 @@ export const OWN_TEXT_DECISION_MODES = Object.freeze(['disabled', 'shadow', 'pre
 export const OWN_TEXT_DECISION_DEFAULT_MODE = 'shadow';
 
 /** The decisions whose mode the operator sets. */
-export const OWN_TEXT_MODE_DECISION_IDS = Object.freeze(['brain-destination', 'importer-content-type', 'memory-worth-extracting']);
+export const OWN_TEXT_MODE_DECISION_IDS = Object.freeze(['brain-destination', 'importer-content-type', 'memory-worth-extracting', 'agent-failure-class']);
 
 /** The stored modes, and the `decisionModes` field of `PUT /api/local-llm/jev/policy`. */
 export const ownTextDecisionModesSchema = z.object(Object.fromEntries(

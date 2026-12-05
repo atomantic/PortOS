@@ -184,7 +184,9 @@ describe('decision classifier availability', () => {
 describe('own-text decision modes', () => {
   it('offers a mode only for registered decisions that have no ingress channel', () => {
     expect(OWN_TEXT_DECISION_MODES).toEqual(['disabled', 'shadow', 'prefer']);
-    expect(OWN_TEXT_MODE_DECISION_IDS).toEqual(['brain-destination', 'importer-content-type', 'memory-worth-extracting']);
+    expect(OWN_TEXT_MODE_DECISION_IDS).toEqual(['brain-destination', 'importer-content-type', 'memory-worth-extracting', 'agent-failure-class']);
+    // Measured only: the public-action signal has no mode an operator could set to make it act.
+    expect(OWN_TEXT_MODE_DECISION_IDS).not.toContain('task-acts-in-public');
     for (const id of OWN_TEXT_MODE_DECISION_IDS) expect(JEV_DECISIONS[id]?.source, id).toBeNull();
   });
 
@@ -201,6 +203,7 @@ describe('own-text decision modes', () => {
   it('never gives a mode to a decision the operator cannot set one for', () => {
     expect(resolveOwnTextDecisionMode({ modes: { 'scope-adherence': 'prefer' } }, 'scope-adherence')).toBe('shadow');
     expect(resolveOwnTextDecisionMode({ modes: { 'no-such-decision': 'prefer' } }, 'no-such-decision')).toBe('shadow');
+    expect(resolveOwnTextDecisionMode({ modes: { 'task-acts-in-public': 'prefer' } }, 'task-acts-in-public')).toBe('shadow');
   });
 
   it.each(OWN_TEXT_MODE_DECISION_IDS)('validates the stored %s mode and the policy patch strictly', (id) => {

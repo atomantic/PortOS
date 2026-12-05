@@ -7,7 +7,7 @@ vi.mock('../cos/cosState.js', () => ({ getConfig: vi.fn().mockResolvedValue({ au
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: vi.fn().mockResolvedValue('fixture-local'), UNKNOWN_INSTANCE_ID: 'unknown' }));
 vi.mock('../cos/cosTaskStore.js', () => ({ addTask: vi.fn(), updateTask: vi.fn(), getAllTasks: vi.fn() }));
 
-import { analyzeAgentFailure, COMPLETION_REASON_ANALYSES, ERROR_PATTERNS, SNIPPET_RAW_MAX_CHARS, resolveFailedTaskDecision, resolveUndeliveredTaskUpdate, resolveTypeFailureSignal, maybeCreateInvestigationTask, createInvestigationTask, redactFailureSnippet, endsAwaitingUserInput, AWAITING_INPUT_TAIL_CHARS, MAX_TASK_RETRIES } from './agentErrorAnalysis.js';
+import { analyzeAgentFailure, failureAnalysisTail, COMPLETION_REASON_ANALYSES, ERROR_PATTERNS, SNIPPET_RAW_MAX_CHARS, resolveFailedTaskDecision, resolveUndeliveredTaskUpdate, resolveTypeFailureSignal, maybeCreateInvestigationTask, createInvestigationTask, redactFailureSnippet, endsAwaitingUserInput, AWAITING_INPUT_TAIL_CHARS, MAX_TASK_RETRIES } from './agentErrorAnalysis.js';
 import { INVESTIGATION_CIRCUIT_WINDOW_MS, INVESTIGATION_CIRCUIT_MAX_CREATIONS } from '../../lib/investigationTasks.js';
 import { __resetInvestigationCircuit } from '../investigationTaskProducer.js';
 // The pure policy + fingerprint moved to the shared leaf so every failure-driven
@@ -1284,6 +1284,21 @@ describe('analyzeAgentFailure — PTY transcript windowing', () => {
     const filler = repaint('Synthesizing… ').repeat(3000); // ≫ FAILURE_WINDOW_MAX_CHARS of escapes+text
     const analysis = analyzeAgentFailure(stale + filler, { id: 't' }, 'x');
     expect(analysis.category).not.toBe('context-length');
+  });
+
+  it('gives the classifier the end of the window the rules read: escapes stripped, bounded, and without the supplied prompt', () => {
+    const prompt = 'Synthetic supplied prompt about max_tokens budgets';
+    const transcript = `${repaint(prompt)}\n${'Earlier step finished.\n'.repeat(500)}${repaint('The run stopped waiting for a decision.')}`;
+    const options = { promptProvenance: { submitted: false, suppliedPrompt: prompt } };
+    const tail = failureAnalysisTail(transcript, options, 300);
+    expect(tail.length).toBeLessThanOrEqual(300);
+    expect(tail.endsWith('The run stopped waiting for a decision.')).toBe(true);
+    expect(tail).not.toContain('\x1B');
+    // The whole window, to show the prompt echo is gone from what a scorer could read.
+    const window = failureAnalysisTail(transcript, options);
+    expect(window).toContain('Earlier step finished.');
+    expect(window).not.toContain('max_tokens');
+    expect(failureAnalysisTail('', undefined, 300)).toBe('');
   });
 
   it('caps the captured snippet instead of persisting the whole newline-free buffer', () => {
