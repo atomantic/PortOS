@@ -11,12 +11,12 @@ describe('managed runtime table', () => {
 
   it('keeps the PM2 names stable (a rename would orphan a running process)', () => {
     expect(managedRuntimeAppNames()).toEqual([
-      'portos-llama-server', 'portos-mtplx', 'portos-slotstream', 'portos-splash', 'portos-mkserve',
+      'portos-llama-server', 'portos-mtplx', 'portos-slotstream', 'portos-splash', 'portos-mkserve', 'portos-omlx',
     ]);
     expect([LLAMA_APP, MTPLX_APP, SLOTSTREAM_APP]).toEqual(managedRuntimeAppNames().slice(0, 3));
   });
 
   it('lists the on-demand runtimes the boot dump excludes', () => {
-    expect(onDemandRuntimeAppNames()).toEqual(['portos-mtplx', 'portos-slotstream', 'portos-splash', 'portos-mkserve']);
+    expect(onDemandRuntimeAppNames()).toEqual(['portos-mtplx', 'portos-slotstream', 'portos-splash', 'portos-mkserve', 'portos-omlx']);
   });
 });

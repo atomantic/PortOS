@@ -19,6 +19,7 @@ describe('local runtime marker registry', () => {
       ['sglang', 'sglangBacked'],
       ['splash', 'splashBacked'],
       ['mkserve', 'mkserveBacked'],
+      ['omlx', 'omlxBacked'],
     ]);
     expect(LOCAL_RUNTIME_MARKER_KEYS).toEqual(Object.values(LOCAL_RUNTIME_MARKERS));
   });

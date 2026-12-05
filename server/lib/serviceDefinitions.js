@@ -284,6 +284,7 @@ export const SERVICE_DEFINITIONS = Object.freeze([
   localRuntime('slotstream', 'Slotstream'),
   localRuntime('splash', 'Splash', { anthropic: true }),
   localRuntime('mkserve', 'mkserve'),
+  localRuntime('omlx', 'oMLX', { anthropic: true }),
 
   // --- fleet ----------------------------------------------------------------
   definition({

@@ -245,6 +245,7 @@ describe('LOCAL_RUNTIMES — user-facing copy names its page by route, never by 
       slotstream: '/models/llms-runtimes/slotstream',
       splash: '/models/llms-runtimes/splash',
       mkserve: '/models/llms-runtimes/mkserve',
+      omlx: '/settings/software',
       mtplx: '/models/llms-runtimes/mtplx',
       ollama: '/models/llms',
       lmstudio: '/models/llms',

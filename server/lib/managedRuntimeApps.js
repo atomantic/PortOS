@@ -11,6 +11,7 @@ export const MANAGED_RUNTIME_APPS = Object.freeze({
   slotstream: Object.freeze({ app: 'portos-slotstream', bootPersist: false }),
   splash: Object.freeze({ app: 'portos-splash', bootPersist: false }),
   mkserve: Object.freeze({ app: 'portos-mkserve', bootPersist: false }),
+  omlx: Object.freeze({ app: 'portos-omlx', bootPersist: false }),
 });
 
 /** PM2 app name of every managed runtime. */

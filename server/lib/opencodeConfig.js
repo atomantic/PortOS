@@ -97,6 +97,7 @@ const THINKING_STYLE = {
   // Inkling chooses its own reasoning; do not translate the toggle into an Ollama field.
   splash: null,
   mkserve: null,
+  omlx: 'chatTemplate',
   mtplx: 'chatTemplate',
   llama: 'chatTemplate',
   vllm: 'chatTemplate',

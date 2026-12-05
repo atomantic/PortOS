@@ -1,5 +1,7 @@
 # Splash: local Inkling 2 Mini or Qwen4-35B-A3B (opt-in)
 
+Manage upgrades in **Settings → Software → Local AI** or **Models → Runtimes**. Stop Splash before applying an update and start it again afterward. The model cache and selections are preserved. New launches keep an SSD prefix cache under the existing managed home; prior temporary sessions cannot restore across restart.
+
 Splash is a separate Apple Silicon inference server, not an Ollama or MTPLX option. PortOS manages a private, verified [Splash 1.7.6](https://github.com/incoai/splash/releases/tag/1.7.6) install on macOS 26.4+ with Apple M3 or newer.
 
 1. On the Mac running PortOS, open **Models → Runtimes → Splash → Configure**. Pick a **Splash model**: the default Inkling 2 Mini (about 17 GB, Apache-2.0) or Qwen4-35B-A3B UD-Q4_K_M (about 36 GB, Apache-2.0; its RadixArk DFlash2 draft states no license on its model card). Each is a pinned Hugging Face revision from the reviewed table in `server/lib/splashRuntime.js`; PortOS refuses any other model. Choose **Install**. PortOS downloads the pinned runtime, the chosen GGUF and the DFlash drafter Splash pairs with it. Allow additional disk space for the prepared cache. No Homebrew or terminal command is needed.

@@ -15,7 +15,7 @@ import {
   installManagedBlender,
 } from '../../services/apiSystem.js';
 import { updateYtDlp } from '../../services/apiVideoDownload.js';
-import { upgradeLocalLlmBackend } from '../../services/apiLocalLlm.js';
+import { controlManagedInklingRuntime, upgradeLocalLlmBackend } from '../../services/apiLocalLlm.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { usePortosRestartWatch } from '../../hooks/usePortosRestartWatch';
 import { formatDateTime } from '../../utils/formatters';
@@ -45,6 +45,7 @@ const ACTIONS = {
   'ytdlp-update': (_action, { silent }) => updateYtDlp({ silent }),
   'ollama-upgrade': (_action, { silent }) => upgradeLocalLlmBackend('ollama', { silent }),
   'blender-install': (_action, opts) => installManagedBlender(opts),
+  'managed-local-runtime': ({ runtime, verb }, opts) => controlManagedInklingRuntime(runtime, verb, opts),
 };
 
 // Actions whose request answers `started` while the work continues on the server,
@@ -60,7 +61,17 @@ const BACKGROUND_JOBS = {
     progress: 'software:blender',
   },
 };
-const JOB_EVENTS = [...new Set(Object.values(BACKGROUND_JOBS).flatMap((spec) => [spec.error[0], spec.finish[0], spec.progress].filter(Boolean)))];
+function localRuntimeJob(runtime) {
+  const event = 'localLlm:progress';
+  const matches = (frame, kind) => frame.runtime === runtime && frame.event === kind;
+  return {
+    error: [event, (frame) => matches(frame, 'error') || matches(frame, 'cancelled')],
+    finish: [event, (frame) => matches(frame, 'complete')],
+    progress: event,
+    isProgress: (frame) => matches(frame, 'progress'),
+  };
+}
+const JOB_EVENTS = [...new Set(['localLlm:progress', ...Object.values(BACKGROUND_JOBS).flatMap((spec) => [spec.error[0], spec.finish[0], spec.progress].filter(Boolean))])];
 
 const rank = (row) => STATE_ORDER.indexOf(row.state);
 
@@ -153,7 +164,7 @@ export default function SoftwareTab() {
     setProgress(null);
     if (quiet) return;
     if (job.error !== undefined) toast.error(`${job.name} update failed${job.error ? `: ${job.error}` : ''}`);
-    else toast.success(`${job.name} updated`);
+    else toast.success(job.success || `${job.name} updated`);
   };
   const settleRef = useRef(settleJob);
   settleRef.current = settleJob;
@@ -168,7 +179,7 @@ export default function SoftwareTab() {
       } else if (event === finish[0] && finish[1](frame)) {
         job.finished = true;
         if (job.started) settleRef.current(job);
-      } else if (event === progressEvent && frame.message) {
+      } else if (event === progressEvent && frame.message && (!job.spec.isProgress || job.spec.isProgress(frame))) {
         setProgress({ id: job.id, message: frame.message });
       }
     }]);
@@ -206,8 +217,10 @@ export default function SoftwareTab() {
       await captureBaseline();
       setRestarting(true);
     }
-    const spec = BACKGROUND_JOBS[row.action.kind];
-    const job = spec && !row.action.restarts ? { id: row.id, name: row.name, spec } : null;
+    const runtimeAction = row.action.kind === 'managed-local-runtime';
+    const spec = runtimeAction ? localRuntimeJob(row.action.runtime) : BACKGROUND_JOBS[row.action.kind];
+    const success = runtimeAction ? `${row.name} ${{ install: 'installed', upgrade: 'updated', start: 'started', stop: 'stopped' }[row.action.verb]}` : null;
+    const job = spec && !row.action.restarts ? { id: row.id, name: row.name, spec, success } : null;
     jobRef.current = job;
     const result = await launch(row.action, { silent: true, acknowledgeBusy }).catch((err) => {
       // The busy guard warns; the owner decides whether to go ahead anyway.
@@ -216,7 +229,7 @@ export default function SoftwareTab() {
       return null;
     });
     if (!result || result.restart === false) setRestarting(false);
-    if (job && result?.started && result.restart !== true) {
+    if (job && (result?.started || (runtimeAction && result?.operation)) && result.restart !== true) {
       job.started = true;
       if (job.finished || job.error !== undefined) settleJob(job);
       else setBackgroundJob(job);

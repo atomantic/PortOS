@@ -85,6 +85,15 @@ const runtimeAdapters = {
     upgrade: installSplashRuntime,
     uninstall: uninstallSplashRuntime,
   },
+  omlx: {
+    label: 'oMLX',
+    background: true,
+    status: async (options) => (await import('../services/omlxServerManager.js')).getOmlxRuntimeStatus(options),
+    start: async (options) => (await import('../services/omlxServerManager.js')).startOmlxServer(options),
+    stop: async (options) => (await import('../services/omlxServerManager.js')).stopOmlxServer(options),
+    install: async (options) => (await import('../services/omlxServerManager.js')).installOmlxRuntime(options),
+    upgrade: async (options) => (await import('../services/omlxServerManager.js')).installOmlxRuntime(options),
+  },
   mkserve: {
     label: 'mkserve',
     background: true,
@@ -189,11 +198,13 @@ const bundleActionRoute = (runtime, action) => asyncHandler(async (req, res) => 
     operation.message = `${label}: ${message}`
     emit('progress', operation.message, { ...scope, operation: { ...operation } })
   }
+  if (['splash', 'omlx'].includes(runtime)) emitToOperatorsOn(req.app.get('io'), 'software:changed', { reason: runtime })
   report({ install: 'Preparing installation', repair: 'Preparing repair', upgrade: 'Preparing update', start: 'Starting', stop: 'Stopping', uninstall: 'Removing runtime files' }[operation.action])
   res.status(202).json({ operation })
   void Promise.resolve().then(() => run({ ...options, onProgress: report, signal: controller?.signal })).then(
     () => {
       bundleOperations.delete(runtime)
+      if (['splash', 'omlx'].includes(runtime)) emitToOperatorsOn(req.app.get('io'), 'software:changed', { reason: runtime })
       resetProviderReadinessCache()
       const done = { install: 'installation complete', repair: 'repair complete', upgrade: 'update complete', start: 'start completed', stop: 'stopped', uninstall: 'uninstalled' }[operation.action]
       emit('complete', `${label}: ${done}.`, { ...scope, operation: null, lastError: null })
@@ -202,6 +213,7 @@ const bundleActionRoute = (runtime, action) => asyncHandler(async (req, res) => 
     },
     (err) => {
       bundleOperations.delete(runtime)
+      if (['splash', 'omlx'].includes(runtime)) emitToOperatorsOn(req.app.get('io'), 'software:changed', { reason: runtime })
       resetProviderReadinessCache()
       if (controller?.signal.aborted && (err === controller.signal.reason || err?.name === 'AbortError')) {
         emit('cancelled', `${label}: ${operation.action === 'repair' ? 'Repair' : 'Installation'} cancelled.`, { ...scope, operation: null, lastError: null })
@@ -264,6 +276,13 @@ router.post('/splash/cancel', bundleCancelRoute('splash'))
 router.post('/splash/start', bundleActionRoute('splash', 'start'))
 router.post('/splash/stop', bundleActionRoute('splash', 'stop'))
 router.post('/splash/uninstall', bundleActionRoute('splash', 'uninstall'))
+
+router.get('/omlx/status', statusRoute('omlx'))
+router.post('/omlx/install', bundleActionRoute('omlx', 'install'))
+router.post('/omlx/upgrade', bundleActionRoute('omlx', 'upgrade'))
+router.post('/omlx/cancel', bundleCancelRoute('omlx'))
+router.post('/omlx/start', bundleActionRoute('omlx', 'start'))
+router.post('/omlx/stop', bundleActionRoute('omlx', 'stop'))
 
 router.get('/mkserve/status', statusRoute('mkserve'))
 router.post('/mkserve/install', bundleActionRoute('mkserve', 'install'))

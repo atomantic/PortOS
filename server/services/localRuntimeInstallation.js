@@ -10,6 +10,7 @@ const detectors = {
   slotstream: ({ findCommand }) => findCommand('slotstream', async () => (await import('./slotstreamServerManager.js')).resolveSlotstreamBinary()),
   splash: async ({ strict }) => (await import('./splashManagedRuntime.js')).readInstalledSplashVersion({ strict }),
   mkserve: async () => (await import('./mkserveRuntimeInstall.js')).readMkserveInstall(),
+  omlx: async () => (await import('./omlxManagedRuntime.js')).readInstalledOmlxVersion(),
 };
 
 /** Returns the source of the install evidence, or null if none was found. */
@@ -19,7 +20,7 @@ export async function detectRuntimeInstallation(kind, {
   isAppInstalled = isLmStudioAppInstalled,
 } = {}) {
   if (Object.hasOwn(detectors, kind)) {
-    // An unrelated CLI on PATH cannot start the fixed Splash/mkserve bundles.
+    // An unrelated CLI on PATH cannot start the fixed Splash, mkserve, or oMLX bundles.
     return await detectors[kind]({ findCommand, strict }) ? 'managed' : null;
   }
   const command = LOCAL_RUNTIMES[kind]?.command;

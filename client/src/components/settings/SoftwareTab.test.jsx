@@ -9,6 +9,7 @@ import {
   updateNodeRuntime,
   updatePm2Runtime,
 } from '../../services/apiSystem.js';
+import { controlManagedInklingRuntime } from '../../services/apiLocalLlm.js';
 import { updateYtDlp } from '../../services/apiVideoDownload.js';
 
 const listeners = vi.hoisted(() => new Map());
@@ -32,6 +33,7 @@ vi.mock('../../services/apiVideoDownload.js', () => ({
 }));
 vi.mock('../../services/apiLocalLlm.js', () => ({
   upgradeLocalLlmBackend: vi.fn(),
+  controlManagedInklingRuntime: vi.fn(),
 }));
 const captureBaseline = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('../../hooks/usePortosRestartWatch', () => ({ usePortosRestartWatch: () => ({ captureBaseline }) }));
@@ -189,4 +191,23 @@ describe('Settings › Software', () => {
     renderTab();
     expect(await screen.findByText('Could not read installed software')).toBeInTheDocument();
   });
+});
+
+it.each([['splash', 'Splash'], ['omlx', 'oMLX']])('uses the %s upgrade route and reports completion only for that runtime', async (runtime, name) => {
+  const row = { id: runtime, name, group: 'Local AI', state: 'update', version: '1.2.2', latest: '1.2.3',
+    action: { kind: 'managed-local-runtime', runtime, verb: 'upgrade', label: 'Update runtime', restarts: false } };
+  const snapshot = (component) => ({ groups: ['Local AI'], components: [component] });
+  getSoftwareInventory.mockResolvedValue(snapshot(row));
+  controlManagedInklingRuntime.mockImplementationOnce(async () => {
+    getSoftwareInventory.mockResolvedValue(snapshot({ ...row, busy: 'Updating', action: null }));
+    return { operation: { id: 'install-job', action: 'upgrade' } };
+  });
+  renderTab();
+  fireEvent.click(await screen.findByRole('button', { name: 'Update runtime' }));
+  await waitFor(() => expect(controlManagedInklingRuntime).toHaveBeenCalledWith(runtime, 'upgrade', { silent: true, acknowledgeBusy: false }));
+  await screen.findByText('Updating');
+  await act(async () => fire('localLlm:progress', { runtime: 'mkserve', event: 'complete' }));
+  expect(toast.success).not.toHaveBeenCalled();
+  await act(async () => fire('localLlm:progress', { runtime, event: 'complete' }));
+  expect(toast.success).toHaveBeenCalledWith(`${name} updated`);
 });

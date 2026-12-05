@@ -38,6 +38,11 @@ export const OPENCODE_LOCAL_BASE_PROVIDERS = {
     name: 'Splash (local)',
     options: { baseURL: `${SPLASH_ORIGIN}/v1` },
   },
+  omlx: {
+    npm: '@ai-sdk/openai-compatible',
+    name: 'oMLX (local)',
+    options: { baseURL: `http://127.0.0.1:${PORTS.OMLX}/v1` },
+  },
   mkserve: {
     npm: '@ai-sdk/openai-compatible',
     name: 'mkserve (local)',
