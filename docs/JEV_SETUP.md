@@ -227,18 +227,74 @@ different engines stays with chat.
 The engine pin chooses which engine is asked. `auto` follows each
 decision's profile. `jev` or `laya-mlx` makes that engine the only one
 tried. A `laya-mlx` pin does not let Laya-MLX act on an `accurate`
-decision: those go to chat and are measured. Until the Decision Classifiers page ships its engine selector
-(issue #21695), read and set the pin through the API:
+decision: those go to chat and are measured.
 
-```sh
-node scripts/portos-api.js get /api/local-llm/decision-classifiers/engine
-node scripts/portos-api.js put /api/local-llm/decision-classifiers/engine '{"engine":"laya-mlx"}'
-node scripts/portos-api.js post /api/local-llm/laya-mlx/unload
-```
+Set the pin with **Engine** in the overview at the top of
+**Models → Decision Classifiers**. Beside it the page states what an
+accurate and a fast decision resolve to on this machine: the engine that
+answers, the engine that is only measured, or the condition that is
+missing. **Unload now** appears while the Laya-MLX model is in memory
+and frees it without waiting for the idle timer.
 
 Agreement counters are kept per decision and per engine in
 `data/local-llm/jev-shadow.json`. A file written before per-engine
 counters is read as Jev's and rewritten on the next observation.
+**Agreement by decision and engine** in the same overview lists every
+fixed decision once per engine and marks the rows where Laya-MLX is
+measured and does not answer.
+
+## Ad-hoc decisions
+
+One call asks either engine one closed-set question about one text. The
+page's **Try a decision on either engine** form, agents and scripts all
+use it:
+
+```sh
+node scripts/portos-api.js decide --question "Is this a bug report?" \
+  --option yes --option no --premise-file note.txt
+```
+
+`POST /api/local-llm/decide` takes `{ premise, question, options,
+minMargin?, profile?, untrusted? }` with 2 to 12 unique options. It
+answers `{ ok: true, kind: "decided", choice, index, margin, confidence,
+engine }` or `{ ok: true, kind: "abstained", choice: null, ... }`.
+PortOS-spawned agents and the Persistent Mind get the same call as the
+`portos.decide` tool under the `readPortos` grant.
+
+**The answer is advisory.** It is never an authorization, a safety
+verdict or a check before a destructive action, and nothing in PortOS
+branches a permission on it. An abstention or a refusal means there is
+no answer: the caller decides, and never takes the leading option.
+
+- `profile` is `accurate` by default, which only Jev answers. `fast`
+  asks Laya-MLX first: it is quicker and less accurate, and on a
+  question nobody has evaluated its answer is a weaker signal than
+  Jev's. The engine pin applies.
+- All three conditions apply: the feature is on, an engine that may
+  answer the profile is installed, and that engine is ready. Otherwise
+  the call is refused with `classifiers-disabled`,
+  `classifiers-not-installed` or `classifiers-not-ready` (HTTP 503). An
+  `accurate` request on a machine with only Laya-MLX is refused. Each
+  engine's own Try form scores by hand with the feature off.
+- Jev scores one fixed sentence per option: `For the question
+  «question», the correct answer about this text is: «option».` The
+  caller cannot supply a hypothesis. Laya-MLX reads the question and
+  options as given.
+- A decision needs a margin of 0.25 on Jev and 0.5 on Laya-MLX.
+  `minMargin` can raise the floor and cannot lower it. There is no
+  "none of these" option: when no option fits, expect an abstention.
+- `untrusted: true` sends the text through the abuse guard first, at the
+  install's benign-score floor. A flagged text is refused with
+  `decide-content-blocked` (422) and a guard that cannot run with
+  `decide-screening-unavailable` (503). Neither is scored. The tool and
+  the `decide` command screen by default; pass `untrusted: false` or
+  `--untrusted false` only for text you wrote. The HTTP route defaults
+  to `false`, as an explicit operator action. The question and options
+  are the caller's own wording and are not screened.
+- A question and option too long for Jev's sentence are refused with
+  `decide-wording-too-long` (400) when Jev would answer.
+- Ad-hoc calls are not logged and not counted in the agreement
+  counters: no chat answer exists to compare them with.
 
 ## Laya-MLX
 
@@ -283,9 +339,8 @@ repairing. Runs that arrive together wait their turn.
 Laya-MLX scores on one warm worker process that talks over stdin and
 stdout, with no port. The first run loads the model, which then stays
 in memory. It unloads after ten idle minutes, when an install starts and
-when the server stops. `POST /api/local-llm/laya-mlx/unload` releases
-the memory at once and returns `{ "unloaded": true }` when a worker was
-running. A run that hangs for 30 seconds reports `laya-timeout` and the
+when the server stops. **Unload now** in the page overview
+(`POST /api/local-llm/laya-mlx/unload`) releases the memory at once. A run that hangs for 30 seconds reports `laya-timeout` and the
 next run starts a fresh worker. `laya-start-failed` means the worker did
 not load the model: check available memory, then repair.
 

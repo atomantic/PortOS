@@ -33,6 +33,7 @@ node <repo-root>/scripts/portos-api.js get /api/cos/tasks
 node <repo-root>/scripts/portos-api.js post /api/image-gen/generate '{"prompt":"a lighthouse at dusk"}'
 node <repo-root>/scripts/portos-api.js post /api/music-video/autonomous @brief.json
 node <repo-root>/scripts/portos-api.js get /api/api-docs/catalog.json
+node <repo-root>/scripts/portos-api.js decide --question "Is this a bug report?" --option yes --option no --premise-file note.txt
 ```
 
 `npm run --silent api -- <args>` from the repo root is the same command. Bodies can be inline JSON, `@file`, or `-` for stdin. A path without `/api/` or `/data/` gets `/api` prepended. Output is the response body; a non-2xx exits 1 with the body on stderr.

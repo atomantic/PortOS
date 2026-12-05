@@ -73,3 +73,19 @@ Its response contains the exact audited asset ID, sample times, findings and
 optional bounding regions. Access uses the existing `readPortos` grant in the
 UI, agent and Persistent Mind scopes. Neither lookup runs a model or changes a
 render. The shot's saved audit settings authorize post-render inference.
+
+## Local decisions
+
+`portos.decide` asks a local decision classifier to pick one of 2 to 12
+options the caller supplies for a question about a text, or to abstain.
+Arguments are `premise`, `question`, `options`, and optional `profile`
+(`accurate` by default, or `fast`), `minMargin` and `untrusted`. Access uses
+the existing `readPortos` grant in the agent and Persistent Mind scopes.
+
+The answer is advisory: never an authorization, a safety verdict or a check
+before a destructive action. A completed call with `kind: "abstained"` and a
+failed call both mean there is no answer, and the caller decides. The text is
+screened by the abuse guard unless the caller sets `untrusted` to `false`,
+which is only for text it or the operator wrote. `accurate` is answered by Jev
+only; `fast` asks Laya-MLX first, which is quicker and less accurate. Refusal
+codes and floors are in [Jev setup](JEV_SETUP.md#ad-hoc-decisions).
