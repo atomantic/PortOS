@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-const mocks = vi.hoisted(() => ({ heads: vi.fn(), train: vi.fn(), cancel: vi.fn(), adopt: vi.fn(), discard: vi.fn() }));
+const mocks = vi.hoisted(() => ({ heads: vi.fn(), train: vi.fn(), cancel: vi.fn(), adopt: vi.fn(), discard: vi.fn(), collect: vi.fn(), deleteExamples: vi.fn() }));
 vi.mock('../../services/apiLocalLlm.js', () => ({
   getEmbeddingHeads: mocks.heads, trainEmbeddingHead: mocks.train, cancelEmbeddingHeadTraining: mocks.cancel,
   adoptEmbeddingHead: mocks.adopt, discardEmbeddingHead: mocks.discard,
+  setDecisionExampleCollection: mocks.collect, deleteDecisionExamples: mocks.deleteExamples,
 }));
 vi.mock('../../services/socket', async () => {
   const { EventEmitter } = await import('node:events');
@@ -24,8 +25,8 @@ const head = (over = {}) => ({
   stale: null, blocker: null, ...over,
 });
 const state = (over = {}) => ({
-  heads: [], training: null,
-  corpora: [{ decisionId: 'brain-destination', label: 'Brain destination', size: 100, builtAt: '2026-01-01T00:00:00.000Z', buildsFromForge: false }],
+  heads: [], training: null, collectExamples: true,
+  corpora: [{ decisionId: 'brain-destination', label: 'Brain destination', size: 100, builtAt: '2026-01-01T00:00:00.000Z', buildsFromForge: false, collected: 0 }],
   ...over,
 });
 
@@ -105,4 +106,39 @@ it('discards an adopted head only after an inline confirmation, naming the adopt
   expect(mocks.discard).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
   await waitFor(() => expect(mocks.discard).toHaveBeenCalledWith('brain-destination', { adopted: true }, { silent: true }));
+});
+
+it('shows the examples collected for the chosen decision and deletes them only after an inline confirmation', async () => {
+  mocks.heads.mockResolvedValue(state({ corpora: [
+    { decisionId: 'brain-destination', label: 'Brain destination', size: 120, builtAt: '2026-01-01T00:00:00.000Z', buildsFromForge: false, collected: 120 },
+    { decisionId: 'scope-adherence', label: 'Product scope adherence', size: null, builtAt: null, buildsFromForge: true, collected: 0 },
+  ] }));
+  mocks.deleteExamples.mockResolvedValue({ decisionId: 'brain-destination', deleted: 120 });
+  render(<EmbeddingHeadPanel status={READY} />);
+  expect(await screen.findByText('120 collected examples')).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Delete examples' }));
+  expect(mocks.deleteExamples).not.toHaveBeenCalled();
+  mocks.heads.mockResolvedValue(state());
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+  await waitFor(() => expect(mocks.deleteExamples).toHaveBeenCalledWith('brain-destination', { silent: true }));
+  await act(async () => { socket.emit('jev:examples', {}); });
+  await waitFor(() => expect(screen.queryByText(/collected examples/)).not.toBeInTheDocument());
+
+  // A decision with nothing collected offers no delete.
+  mocks.heads.mockResolvedValue(state({ corpora: [{ decisionId: 'scope-adherence', label: 'Product scope adherence', size: null, builtAt: null, buildsFromForge: true, collected: 0 }] }));
+  await act(async () => { socket.emit('jev:examples', {}); });
+  await waitFor(() => expect(screen.getByLabelText('Decision')).toHaveValue('scope-adherence'));
+  expect(screen.queryByRole('button', { name: 'Delete examples' })).not.toBeInTheDocument();
+});
+
+it('turns collection off and on from its checkbox', async () => {
+  mocks.collect.mockResolvedValue({ collectExamples: false });
+  render(<EmbeddingHeadPanel status={READY} />);
+  const box = await screen.findByRole('checkbox', { name: 'Keep labelled examples from comparisons' });
+  expect(box).toBeChecked();
+  mocks.heads.mockResolvedValue(state({ collectExamples: false }));
+  fireEvent.click(box);
+  await waitFor(() => expect(mocks.collect).toHaveBeenCalledWith(false, { silent: true }));
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Keep labelled examples from comparisons' })).not.toBeChecked());
 });

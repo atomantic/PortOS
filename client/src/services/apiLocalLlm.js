@@ -561,6 +561,11 @@ export const adoptEmbeddingHead = (decisionId, options) =>
   request('/local-llm/decision-classifiers/embedding-heads/adopt', { method: 'POST', body: JSON.stringify({ decisionId }), ...options });
 export const discardEmbeddingHead = (decisionId, { adopted = false } = {}, options) =>
   request('/local-llm/decision-classifiers/embedding-heads/discard', { method: 'POST', body: JSON.stringify({ decisionId, adopted }), ...options });
+// Labelled examples kept from comparisons: whether new ones are kept, and deleting a decision's. Counts only.
+export const setDecisionExampleCollection = (collect, options) =>
+  request('/local-llm/decision-classifiers/embedding-heads/examples/collect', { method: 'PUT', body: JSON.stringify({ collect }), ...options });
+export const deleteDecisionExamples = (decisionId, options) =>
+  request('/local-llm/decision-classifiers/embedding-heads/examples/delete', { method: 'POST', body: JSON.stringify({ decisionId }), ...options });
 
 // One closed-set question about one text, on the engine the profile and the pin select. Advisory only: never a permission check.
 export const decide = (body, options) => request('/local-llm/decide', { method: 'POST', body: JSON.stringify(body), ...options });

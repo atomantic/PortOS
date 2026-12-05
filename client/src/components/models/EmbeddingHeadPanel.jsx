@@ -4,11 +4,12 @@ import useConfirmDelete from '../../hooks/useConfirmDelete';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { formatCount, formatDateTime, formatPercent } from '../../utils/formatters';
 import {
-  adoptEmbeddingHead, cancelEmbeddingHeadTraining, discardEmbeddingHead, getEmbeddingHeads, trainEmbeddingHead,
+  adoptEmbeddingHead, cancelEmbeddingHeadTraining, deleteDecisionExamples, discardEmbeddingHead, getEmbeddingHeads,
+  setDecisionExampleCollection, trainEmbeddingHead,
 } from '../../services/apiLocalLlm.js';
 
-// Training progress, adoption and discards all announce `jev:heads`.
-const HEAD_EVENTS = ['jev:heads'];
+// Training progress, adoption and discards all announce `jev:heads`; a kept or deleted example, `jev:examples`.
+const HEAD_EVENTS = ['jev:heads', 'jev:examples'];
 const readHeads = ({ signal }) => getEmbeddingHeads({ silent: true, signal });
 
 const formatRate = (rate) => formatPercent(typeof rate === 'number' ? rate * 100 : null);
@@ -70,6 +71,8 @@ export default function EmbeddingHeadPanel({ status }) {
   const [cancelling, setCancelling] = useState(false);
   const corpora = data?.corpora || [];
   const decisionId = selected || corpora[0]?.decisionId || '';
+  const collected = corpora.find((corpus) => corpus.decisionId === decisionId)?.collected ?? 0;
+  const examplesKey = `examples-${decisionId}`;
   const usable = status?.supported === true && status?.issue?.code !== 'embedding-head-no-provider' && status?.issue?.code !== 'embedding-head-no-model';
 
   const act = (promise) => {
@@ -88,6 +91,8 @@ export default function EmbeddingHeadPanel({ status }) {
   };
   const adopt = (id) => act(adoptEmbeddingHead(id, { silent: true }));
   const discard = (id, adopted) => act(discardEmbeddingHead(id, { adopted }, { silent: true }));
+  const setCollection = (collect) => act(setDecisionExampleCollection(collect, { silent: true }));
+  const deleteExamples = (id) => act(deleteDecisionExamples(id, { silent: true }));
 
   return (
     <section className="min-w-0 space-y-4" aria-label="Embedding head">
@@ -103,7 +108,14 @@ export default function EmbeddingHeadPanel({ status }) {
 
       <div className="space-y-2">
         <h4 className="text-sm font-medium text-white">Train</h4>
-        <p className="max-w-3xl text-xs text-gray-400">Training makes one embedding call per corpus premise and writes a candidate; it never adopts. Corpora are the ones PortOS builds for trained heads: scope adherence is rebuilt from this repository’s history on each run.</p>
+        <p className="max-w-3xl text-xs text-gray-400">Training makes one embedding call per corpus premise and writes a candidate; it never adopts. Scope adherence is rebuilt from this repository’s history on each run. Every other decision trains on the examples kept from its comparisons: the chat model’s answer beside the classifier’s, or your correction where you made one. They stay on this machine and out of backups.</p>
+        {data && (
+          <label className="flex min-h-[40px] items-center gap-2 text-xs text-gray-300">
+            <input type="checkbox" checked={data.collectExamples === true} onChange={(event) => setCollection(event.target.checked)}
+              className="h-4 w-4 accent-port-accent" />
+            Keep labelled examples from comparisons
+          </label>
+        )}
         {data && !corpora.length && <p className="text-xs text-gray-500">No decision has a corpus on this machine.</p>}
         {corpora.length > 0 && (
           <div className="flex flex-wrap items-end gap-3">
@@ -122,6 +134,20 @@ export default function EmbeddingHeadPanel({ status }) {
               className="min-h-[40px] rounded border border-port-border px-3 text-sm text-port-accent hover:border-port-accent disabled:opacity-50">
               Train a head
             </button>
+            {collected > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-xs text-gray-300">
+                <span>{formatCount(collected, { fallback: '0' })} collected examples</span>
+                {isConfirming(examplesKey) ? (
+                  <ConfirmButtonPair prompt="Delete examples?" confirmText="Delete" className="flex-wrap"
+                    onConfirm={() => confirmDelete(() => deleteExamples(decisionId))} onCancel={cancelDelete} />
+                ) : (
+                  <button type="button" onClick={() => requestDelete(examplesKey)} disabled={!!data?.training}
+                    className="min-h-[40px] rounded border border-port-border px-3 text-xs text-gray-300 hover:border-port-accent hover:text-white disabled:opacity-50">
+                    Delete examples
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
         <TrainingStatus training={data?.training} onCancel={cancel} cancelling={cancelling} />
