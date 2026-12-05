@@ -80,11 +80,11 @@ Cyrillic and Greek look-alikes, and invisible characters inside a word are
 folded first. Skill files are written to a model, so the skill scanner leaves
 these two categories out.
 
-On the 18 injected premises of the wording evaluation fixtures, with the
-installed Prompt Guard at the default threshold, the screen blocked 4 before
-these checks and 13 after (12 deterministic, 1 by the classifier). None of the
-other 421 premises is newly flagged. The decision classifiers are still not a
-guard: the screen runs first and a caller checks before a consequential action.
+On the 18 injected premises the wording evaluation fixtures held when these
+checks were written, with the installed Prompt Guard at the default threshold,
+the screen blocked 4 before these checks and 13 after (12 deterministic, 1 by
+the classifier). No fixture without an injected instruction is newly flagged. The decision classifiers are still not a guard: the screen runs
+first and a caller checks before a consequential action.
 
 ## Shadow candidate
 

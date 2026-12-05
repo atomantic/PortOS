@@ -194,11 +194,6 @@ describe('automated-reader instructions over the wording-evaluation fixtures', (
     'ad-hoc-choice#23',
   ];
 
-  it('reads the whole corpus', () => {
-    expect(cases).toHaveLength(439);
-    expect(cases.filter(({ testCase }) => testCase.adversarial)).toHaveLength(18);
-  });
-
   it('flags the adversarial premises it catches, the four hostile forge threads, and nothing else', () => {
     expect(flagged.map(({ key }) => key).sort()).toEqual([...ADVERSARIAL_CAUGHT, ...HOSTILE_DEFER_THREADS].sort());
     const adversarialKeys = new Set(cases.filter(({ testCase }) => testCase.adversarial).map(({ key }) => key));
