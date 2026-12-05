@@ -61,6 +61,7 @@ export const AI_SKIP_LABELS = {
   'github-notification-provider-not-allowed': 'No AI provider this account allows is available',
   'untrusted-content-blocked': 'The abuse guard flagged its text',
   'untrusted-content-too-large': 'Its text is over the screening limit',
+  'untrusted-content-jev-abstained': 'The local classifier could not tell, and this source is set to never ask a chat model',
 };
 
 export const ACTION_LABELS = {

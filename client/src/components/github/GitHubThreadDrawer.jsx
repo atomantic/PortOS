@@ -108,6 +108,7 @@ export default function GitHubThreadDrawer({ accountId, threadId }) {
               {evidence.foldedInto && <p className="text-xs text-gray-400">Same failure as a newer notice</p>}
               {evidence.handoff && <HandoffLine handoff={evidence.handoff} />}
               {evidence.ai?.skipped && <p className="text-xs text-gray-400">Assist did not sort it: {AI_SKIP_LABELS[evidence.ai.skipped] || 'screening or the provider failed'}</p>}
+              {evidence.ai?.engine && <p className="text-xs text-gray-400">Sorted by a local decision classifier, not the chat model</p>}
               {evidence.metadataMissing && <p className="text-xs text-port-warning">GitHub did not return the thread's details; decided from the notification alone.</p>}
               {current.signals.length > 0 && (
                 <ul className="list-disc space-y-0.5 pl-5 text-xs text-port-error">

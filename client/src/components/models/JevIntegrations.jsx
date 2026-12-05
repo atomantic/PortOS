@@ -10,6 +10,7 @@ const loadPolicy = ({ signal }) => getJevPolicy({ silent: true, signal });
 
 const SOURCES = [
   ['github-issue', 'Issue replies and forge maintenance'],
+  ['github-notification', 'GitHub notification Assist sorting'],
   ['email', 'Message triage action and priority'],
   ['stacker-news', 'Stacker News classification and risk'],
 ];
@@ -65,7 +66,7 @@ export default function JevIntegrations({ registry, status }) {
           </select>
         </div>
       </fieldset>
-      <p className="text-xs text-gray-400">Scope adherence runs when you click Check scope on an issue or PR: retrieve up to three relevant PRD.md / GOALS.md clauses, then score each change against a clause. It does not block completion. Stacker News uses Jev only to escalate; an allowed / low-risk answer still requires the existing analysis.</p>
+      <p className="text-xs text-gray-400">Scope adherence runs when you click Check scope on an issue or PR: retrieve up to three relevant PRD.md / GOALS.md clauses, then score each change against a clause. It does not block completion. Stacker News uses Jev only to escalate; an allowed / low-risk answer still requires the existing analysis. GitHub notification sorting runs only for accounts in Assist or Autopilot.</p>
       <p className="text-xs text-gray-400">Agent-completion goal fidelity uses a separate chat-model reviewer, with forge verification for merge objectives. Jev does not grade those completions. <Link to="/models/code-reviewers" className="text-port-accent underline">Manage completion reviews</Link></p>
       <Link to="/models/llms/abuse" className="text-xs text-port-accent underline">Advanced source policies and margin overrides</Link>
       <details className="text-xs text-gray-300 border border-port-border rounded p-3">

@@ -5,9 +5,10 @@
  *
  * Two steps:
  * 1. Threads the rule table left with you (rule `default`) have their text
- *    screened and sorted by a tool-free model into a fixed enum. Anything else
- *    is discarded and the thread stays with you. The verdict only sets a
- *    decision; it never changes trust or signals.
+ *    screened and sorted into a fixed enum by a tool-free model, or by a local
+ *    decision classifier when the `github-notification` source is set to let
+ *    one answer. Anything else is discarded and the thread stays with you. The
+ *    verdict only sets a decision; it never changes trust or signals.
  * 2. `assistAction` picks the one GitHub write each decision allows, and the
  *    caller's `act` applies it with an automation event the operator can undo.
  */
@@ -45,6 +46,8 @@ const FINAL_SKIPS = new Set(['untrusted-content-blocked', 'untrusted-content-too
 
 const SORT_PROMPT = `Sort one GitHub notification for its recipient's inbox. Answer "surface" when the recipient should read or act on it, "done" when it is purely informational and needs nothing from them, or "suggest-mute" when it is recurring noise from a thread they do not need to follow. When unsure, answer "surface". Return ONLY a JSON object: {"verdict":"surface|done|suggest-mute"}.`;
 const sortSchema = z.object({ verdict: z.enum(ASSIST_VERDICTS) }).strict();
+// The registered closed-set decision (`lib/jevDecisions.js`) with the same three labels.
+const SORT_DECISION = 'github-notification-sort';
 
 const TEXT_JQ = '{title: (.title // ""), body: (.body // "")}';
 const COMMENT_JQ = '{author: (.user.login // ""), body: (.body // "")}';
@@ -75,16 +78,26 @@ async function threadContent(account, env, row) {
 
 async function sortThread(account, env, row, selection) {
   if (selection.code) return { skipped: selection.code };
+  const content = await threadContent(account, env, row);
   const result = await runUntrustedContentAnalysis({
     provider: selection.provider || undefined,
     model: selection.model || undefined,
     source: 'github-notification',
-    content: await threadContent(account, env, row),
+    content,
     prompt: SORT_PROMPT,
     responseSchema: sortSchema,
+    // The classifier rung reads the same screened text and picks among the same
+    // three labels. The source's mode decides whether it answers or is only
+    // compared with the chat model; an abstention is never a verdict.
+    jev: {
+      decisions: [{ id: SORT_DECISION, premise: content }],
+      toValue: (choices) => ({ verdict: choices[SORT_DECISION] }),
+      fromValue: (value) => ({ [SORT_DECISION]: value.verdict }),
+    },
   });
   if (!result.ok) return { skipped: result.code || 'untrusted-content-failed' };
-  return { verdict: result.value.verdict };
+  // `engine` is present only when a local classifier answered instead of the chat model.
+  return { verdict: result.value.verdict, ...(result.engine ? { engine: result.engine } : {}) };
 }
 
 async function sortUndecided(account, env) {

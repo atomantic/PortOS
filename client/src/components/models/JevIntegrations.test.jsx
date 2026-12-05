@@ -22,6 +22,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 const policy = { scopeAdherenceEnabled: true, sources: {
   'github-issue': { jevMode: 'off', jevMinMargin: null },
+  'github-notification': { jevMode: 'off', jevMinMargin: null },
   email: { jevMode: 'prefer', jevMinMargin: 0.3 },
   'stacker-news': { jevMode: 'only', jevMinMargin: null },
 } };
@@ -56,6 +57,19 @@ describe('Jev integration management', () => {
     await waitFor(() => expect(control).toHaveValue('disabled'));
     // The feature toggle lives in the Decision Classifiers page header, not in an engine panel.
     expect(screen.queryByRole('button', { name: /integrations/i })).not.toBeInTheDocument();
+  });
+
+  it('lists GitHub notification sorting in shadow and saves a change to that source alone', async () => {
+    updateJevPolicy.mockResolvedValue({ ...policy, sources: { ...policy.sources, 'github-notification': { jevMode: 'prefer', jevMinMargin: null } } });
+    render(<JevIntegrations />);
+    const control = await screen.findByLabelText('GitHub notification Assist sorting');
+    await waitFor(() => expect(control).toBeEnabled());
+    expect(control).toHaveValue('off');
+    expect(control.selectedOptions[0]).toHaveTextContent('Shadow');
+    fireEvent.change(control, { target: { value: 'prefer' } });
+    expect(updateJevPolicy).toHaveBeenCalledWith({ sources: { 'github-notification': { jevMode: 'prefer' } } }, { silent: true });
+    await waitFor(() => expect(control).toHaveValue('prefer'));
+    expect(screen.getByLabelText('Issue replies and forge maintenance')).toHaveValue('off');
   });
 
   it('keeps the saved setting and reports failed writes', async () => {
