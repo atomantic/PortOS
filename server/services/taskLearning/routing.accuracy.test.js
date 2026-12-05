@@ -240,12 +240,25 @@ describe('TaskLearning - summarizeConfidenceLevels', () => {
         'l1': { completed: 10, succeeded: 3, failed: 7, successRate: 30 }
       }
     });
-    const result = summarizeConfidenceLevels(data);
+    const result = summarizeConfidenceLevels(data, { enabled: true });
     expect(result.summary.high).toBe(2);
     expect(result.summary.medium).toBe(1);
     expect(result.summary.low).toBe(1);
     expect(result.summary.total).toBe(4);
+    expect(result.gateEnabled).toBe(true);
     expect(result.summary.requireApproval).toBe(1);
+  });
+
+  it('reports a low tier without counting it as held while the gate is off', () => {
+    const data = makeLearningData({
+      byTaskType: { 'l1': { completed: 10, succeeded: 3, failed: 7, successRate: 30 } }
+    });
+    for (const config of [undefined, {}, { enabled: false }, { highThreshold: 90 }]) {
+      const result = summarizeConfidenceLevels(data, config);
+      expect(result.gateEnabled).toBe(false);
+      expect(result.summary.low).toBe(1);
+      expect(result.summary.requireApproval).toBe(0);
+    }
   });
 
   it('should sort tiers by successRate descending', () => {

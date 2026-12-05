@@ -464,24 +464,27 @@ describe('approval gates', () => {
     const approvalConfig = {
       ...config,
       confidenceAutoApproval: { enabled: false, highThreshold: 80, lowThreshold: 50, minSamples: 5 },
+      safetyKindApproval: { enabled: true, alwaysApproveKinds: ['content', 'outbound-message', 'publish', 'federation'] },
     };
     api.updateCosConfig
       .mockResolvedValueOnce(approvalConfig)
       .mockResolvedValueOnce({ ...approvalConfig, confidenceAutoApproval: { ...approvalConfig.confidenceAutoApproval, lowThreshold: 30 } })
-      .mockResolvedValue({ ...approvalConfig, safetyKindApproval: { alwaysApproveKinds: ['content', 'federation', 'external-pr'] } });
+      .mockResolvedValue({ ...approvalConfig, safetyKindApproval: { alwaysApproveKinds: ['content', 'outbound-message', 'federation'] } });
     renderConfig({
       config: {
         ...config,
         confidenceAutoApproval: { enabled: true, highThreshold: 80, lowThreshold: 50, minSamples: 5 },
-        safetyKindApproval: { enabled: true, alwaysApproveKinds: ['content', 'publish', 'federation', 'external-pr'] },
+        safetyKindApproval: { enabled: true, alwaysApproveKinds: ['content', 'outbound-message', 'publish', 'federation'] },
       },
     });
     await screen.findByText('Approval gates');
 
-    expect(screen.getByRole('checkbox', { name: /Confidence auto-approval/ })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: /^Publish/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Confidence gate/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /^Media publication/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /^Outbound messages/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /^External PR/ })).not.toBeChecked();
 
-    fireEvent.click(screen.getByRole('checkbox', { name: /Confidence auto-approval/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Confidence gate/ }));
     await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith(
       { confidenceAutoApproval: { enabled: false } },
       { silent: true },
@@ -495,9 +498,9 @@ describe('approval gates', () => {
       { silent: true },
     ));
 
-    fireEvent.click(screen.getByRole('checkbox', { name: /^Publish/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Media publication/ }));
     await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith(
-      { safetyKindApproval: { alwaysApproveKinds: ['content', 'federation', 'external-pr'] } },
+      { safetyKindApproval: { alwaysApproveKinds: ['content', 'outbound-message', 'federation'] } },
       { silent: true },
     ));
   });
@@ -518,33 +521,47 @@ describe('approval gates', () => {
     expect(low).toHaveValue(45);
   });
 
+  it('holds only public action by default, with the confidence gate off', async () => {
+    renderConfig();
+    await screen.findByText('Approval gates');
+
+    expect(screen.getByRole('checkbox', { name: /Confidence gate/ })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Hold for approval/ })).toBeChecked();
+    for (const held of [/^Public posts/, /^Outbound messages/, /^Media publication/]) {
+      expect(screen.getByRole('checkbox', { name: held })).toBeChecked();
+    }
+    for (const notHeld of [/^Federation/, /^External PR/]) {
+      expect(screen.getByRole('checkbox', { name: notHeld })).not.toBeChecked();
+    }
+  });
+
   it('excludes a failed safety kind change from the next queued full-list write', async () => {
     const first = Promise.withResolvers();
     const newer = Promise.withResolvers();
     api.updateCosConfig.mockReturnValueOnce(first.promise).mockReturnValueOnce(newer.promise);
     renderConfig();
-    const publish = screen.getByRole('checkbox', { name: /^Publish/ });
+    const publish = screen.getByRole('checkbox', { name: /^Media publication/ });
     const federation = screen.getByRole('checkbox', { name: /^Federation/ });
 
     fireEvent.click(publish);
     fireEvent.click(federation);
     await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledTimes(1));
     expect(publish).not.toBeChecked();
-    expect(federation).not.toBeChecked();
+    expect(federation).toBeChecked();
 
     await act(async () => { first.reject(new Error('safety save failed')); });
     expect(api.updateCosConfig).toHaveBeenLastCalledWith(
-      { safetyKindApproval: { alwaysApproveKinds: ['content', 'publish', 'external-pr'] } },
+      { safetyKindApproval: { alwaysApproveKinds: ['content', 'outbound-message', 'publish', 'federation'] } },
       { silent: true },
     );
     expect(publish).toBeChecked();
-    expect(federation).not.toBeChecked();
+    expect(federation).toBeChecked();
 
     await act(async () => {
-      newer.resolve({ ...config, safetyKindApproval: { alwaysApproveKinds: ['content', 'publish', 'external-pr'] } });
+      newer.resolve({ ...config, safetyKindApproval: { alwaysApproveKinds: ['content', 'outbound-message', 'publish', 'federation'] } });
     });
     expect(publish).toBeChecked();
-    expect(federation).not.toBeChecked();
+    expect(federation).toBeChecked();
     expect(screen.getByRole('alert')).toHaveTextContent('Change those settings to retry');
   });
 
@@ -556,8 +573,9 @@ describe('approval gates', () => {
       },
     });
     await screen.findByText('Approval gates');
-    expect(screen.getByRole('checkbox', { name: /Outward safety approval/ })).not.toBeChecked();
-    expect(screen.getByRole('checkbox', { name: /^Content/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Hold for approval/ })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /^Public posts/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /^Outbound messages/ })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: /^Federation/ })).not.toBeChecked();
   });
 });

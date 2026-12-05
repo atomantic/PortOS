@@ -30,7 +30,7 @@ import { planAgentSave } from '../../lib/cos/cosAgentRows.js';
 import { applyAgentSave, loadAgentRows } from './cosAgentRepository.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { DEFAULT_ALWAYS_APPROVE_KINDS } from '../taskLearning/safetyKind.js';
+import { DEFAULT_ALWAYS_APPROVE_KINDS } from '../../lib/cos/cosSafetyKinds.js';
 
 export const STATE_FILE = join(PATHS.cos, 'state.json');
 // Durable user configuration lives in its own file (#6182). state.json is
@@ -141,16 +141,17 @@ export const DEFAULT_CONFIG = {
   completedAgentRetentionMs: 86400000,
   embeddingProviderId: 'lmstudio',
   embeddingModel: '',
+  // Optional gate, off by default (ETHOS §4): when on, a task type whose success
+  // rate is below `lowThreshold` after `minSamples` runs waits for approval.
+  // Task learning reads the thresholds for routing either way.
   confidenceAutoApproval: {
-    enabled: true,
+    enabled: false,
     highThreshold: 80,
     lowThreshold: 50,
     minSamples: 5
   },
-  // Safety axis orthogonal to confidence (#2440): outward-facing / irreversible
-  // work always needs human sign-off regardless of success rate. Reversible
-  // internal work keeps the confidence success-rate gate. Tune which kinds are
-  // forced to approval via `alwaysApproveKinds`.
+  // Kinds of task held for the user's approval (#2440). The default list is
+  // acting in public as the user; `federation` and `external-pr` are selectable.
   safetyKindApproval: {
     enabled: true,
     alwaysApproveKinds: [...DEFAULT_ALWAYS_APPROVE_KINDS]

@@ -59,6 +59,7 @@ describe('LearningTab — Requires Approval controls', () => {
         ],
         new: []
       },
+      gateEnabled: true,
       thresholds: { highThreshold: 80, lowThreshold: 50, minSamples: 5 },
       summary: { high: 0, medium: 0, low: 2, new: 0, total: 2, requireApproval: 2 }
     };
@@ -86,6 +87,21 @@ describe('LearningTab — Requires Approval controls', () => {
     expect(api.resetCosTaskTypeLearning).toHaveBeenCalledWith('internal-task');
     expect(api.getCosLearningDashboard).toHaveBeenCalledTimes(2);
     expect(api.getReviewerVerdictStats).not.toHaveBeenCalled();
+  });
+
+  it('lists low-success types without calling them held while the confidence gate is off', async () => {
+    dashboard.confidence = {
+      ...dashboard.confidence,
+      gateEnabled: false,
+      summary: { ...dashboard.confidence.summary, requireApproval: 0 },
+    };
+    renderTab();
+
+    expect(await screen.findByText('Low Success (2)')).toBeInTheDocument();
+    expect(screen.queryByText('Requires Approval (2)')).not.toBeInTheDocument();
+    expect(screen.queryByText(/require approval/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Tasks tab' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mark internal-task resolved' })).toBeInTheDocument();
   });
 
   it('resets every low-confidence task type only after confirmation', async () => {

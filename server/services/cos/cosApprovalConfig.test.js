@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const stored = {
   confidenceAutoApproval: { enabled: true, highThreshold: 80, lowThreshold: 50, minSamples: 5 },
-  safetyKindApproval: { enabled: true, alwaysApproveKinds: ['content', 'publish', 'federation', 'external-pr'] },
+  safetyKindApproval: { enabled: true, alwaysApproveKinds: ['content', 'outbound-message', 'publish', 'federation'] },
 };
 
 vi.mock('./cosState.js', async () => {
@@ -29,9 +29,16 @@ vi.mock('./cosEvents.js', () => ({
   cosEvents: { emit: vi.fn(), on: vi.fn() },
   emitLog: vi.fn(),
 }));
+// A type with a poor record: the confidence gate would hold it if it were on.
+vi.mock('../taskLearning.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  getTaskTypeConfidence: vi.fn(async () => ({ autoApprove: false, tier: 'low', reason: '20% success after 10 runs — requires approval' })),
+}));
 
 const { updateConfig } = await import('./cos.js');
-const { saveConfig, loadConfig } = await import('./cosState.js');
+const { saveConfig, loadConfig, DEFAULT_CONFIG } = await import('./cosState.js');
+const { resolveConfidenceApproval, applyOnDemandConsent } = await import('./cosImprovementPolicy.js');
+const { getTaskTypeConfidence } = await import('../taskLearning.js');
 
 describe('updateConfig approval gates', () => {
   beforeEach(() => {
@@ -89,5 +96,91 @@ describe('updateConfig approval gates', () => {
     const next = await updateConfig({ safetyKindApproval: { alwaysApproveKinds: ['content'] } });
     expect(next.safetyKindApproval).toEqual({ enabled: true, alwaysApproveKinds: ['content'] });
     expect(next.confidenceAutoApproval).toEqual(stored.confidenceAutoApproval);
+  });
+});
+
+// What a fresh install holds for the user (ETHOS §4, #21706): acting in public
+// as the user, and nothing else.
+describe('approval decision on a fresh default config', () => {
+  const freshState = () => ({ config: structuredClone(DEFAULT_CONFIG) });
+  const decide = (taskTypeKey, metadata = {}, state = freshState()) => resolveConfidenceApproval(state, taskTypeKey, 'Task', metadata);
+  const AUTO = { autoApproved: true, approvalRequired: false };
+
+  beforeEach(() => getTaskTypeConfidence.mockClear());
+
+  it('auto-approves a self-improvement task whatever its track record, without consulting it', async () => {
+    const decision = await decide('self-improve:code-review', { analysisType: 'code-review' });
+    expect(decision).toMatchObject({ ...AUTO, safetyKind: 'reversible' });
+    expect(decision).not.toHaveProperty('approvalReason');
+    expect(getTaskTypeConfidence).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a scheduled release', 'self-improve:do-release', { analysisType: 'do-release' }, 'reversible'],
+    ['a release named by its wording', 'app-improve:publish-release', {}, 'reversible'],
+    ['a deploy', 'app-improve:deploy', { taskDescription: 'Deploy the site to production' }, 'reversible'],
+    ['a federation task by capability', 'app-improve:sync', { federatesRecords: true }, 'federation'],
+    ['a federation task by name', 'app-improve:federate-records', {}, 'federation'],
+    ['an external PR', 'app-improve:contribute', { opensExternalPr: true }, 'external-pr'],
+  ])('auto-approves %s', async (_label, taskTypeKey, metadata, safetyKind) => {
+    const decision = await decide(taskTypeKey, metadata);
+    expect(decision).toMatchObject({ ...AUTO, safetyKind });
+    expect(decision).not.toHaveProperty('approvalReason');
+  });
+
+  it.each([
+    ['a public post by capability', 'app-improve:announce', { publishesContent: true }, 'content'],
+    ['a public post by name', 'app-improve:social-media-post', {}, 'content'],
+    ['an outbound email', 'app-improve:send-email-digest', {}, 'outbound-message'],
+    ['an auto-sent message', 'app-improve:auto-send-replies', {}, 'outbound-message'],
+    ['a YouTube publication', 'app-improve:publish-to-youtube', {}, 'publish'],
+    ['a Suno publication', 'app-improve:suno-publish', {}, 'publish'],
+    ['an explicitly outward task', 'app-improve:custom', { outwardFacing: true }, 'publish'],
+  ])('holds %s', async (_label, taskTypeKey, metadata, safetyKind) => {
+    expect(await decide(taskTypeKey, metadata)).toEqual({
+      autoApproved: false,
+      approvalRequired: true,
+      safetyKind,
+      approvalReason: `safety-kind:${safetyKind}`,
+    });
+  });
+
+  it('holds a type the operator marked Require approval, including on Run Now', async () => {
+    const metadata = { analysisType: 'do-release', requireApproval: true };
+    const decision = await decide('self-improve:do-release', metadata);
+    expect(decision).toMatchObject({ autoApproved: false, approvalRequired: true, approvalReason: 'config:requireApproval' });
+
+    const task = { ...decision, metadata: { ...metadata, approvalReason: decision.approvalReason } };
+    applyOnDemandConsent(task);
+    expect(task).toMatchObject({ autoApproved: false, approvalRequired: true, approvalReason: 'config:requireApproval' });
+  });
+
+  it('treats Run Now as the one click that releases a held public action', async () => {
+    const decision = await decide('app-improve:social-media-post');
+    const task = { ...decision, metadata: { approvalReason: decision.approvalReason } };
+    applyOnDemandConsent(task);
+    expect(task).toMatchObject(AUTO);
+    expect(task).not.toHaveProperty('approvalReason');
+    expect(task.metadata).not.toHaveProperty('approvalReason');
+  });
+
+  it('holds federation and low-success types only once the operator opts in', async () => {
+    const state = freshState();
+    state.config.safetyKindApproval.alwaysApproveKinds = [...state.config.safetyKindApproval.alwaysApproveKinds, 'federation'];
+    expect(await decide('app-improve:sync', { federatesRecords: true }, state))
+      .toMatchObject({ approvalRequired: true, approvalReason: 'safety-kind:federation' });
+
+    state.config.confidenceAutoApproval.enabled = true;
+    expect(await decide('self-improve:code-review', {}, state))
+      .toMatchObject({ autoApproved: false, approvalRequired: true, approvalReason: 'confidence:low' });
+    expect(getTaskTypeConfidence).toHaveBeenCalledWith('self-improve:code-review', state.config.confidenceAutoApproval);
+  });
+
+  it('leaves the confidence gate off for a missing or partial stored object', async () => {
+    for (const confidenceAutoApproval of [undefined, {}, { lowThreshold: 70 }]) {
+      const state = { config: { confidenceAutoApproval } };
+      expect(await decide('self-improve:code-review', {}, state)).toMatchObject(AUTO);
+    }
+    expect(getTaskTypeConfidence).not.toHaveBeenCalled();
   });
 });

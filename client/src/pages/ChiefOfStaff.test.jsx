@@ -322,7 +322,7 @@ describe('ChiefOfStaff config mount readiness (#11548)', () => {
     const error = panel.getByRole('alert');
     expect(error).toHaveTextContent('Could not load CoS status.');
     expect(panel.queryByRole('heading', { name: 'Chief of Staff settings' })).not.toBeInTheDocument();
-    expect(panel.queryByRole('checkbox', { name: /^Publish/ })).not.toBeInTheDocument();
+    expect(panel.queryByRole('checkbox', { name: /^Media publication/ })).not.toBeInTheDocument();
     expect(api.updateCosConfig).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -335,8 +335,8 @@ describe('ChiefOfStaff config mount readiness (#11548)', () => {
       const domain = within(mode.closest('article'));
       expect(domain.getByRole('spinbutton', { name: 'Actions/day' })).toHaveValue(7);
       expect(domain.getByRole('spinbutton', { name: 'Minutes/day' })).toHaveValue(15);
-      expect(panel.getByRole('checkbox', { name: /^Content/ })).toBeChecked();
-      for (const name of [/^Publish/, /^Federation/, /^External PR/]) {
+      expect(panel.getByRole('checkbox', { name: /^Public posts/ })).toBeChecked();
+      for (const name of [/^Outbound messages/, /^Media publication/, /^Federation/, /^External PR/]) {
         expect(panel.getByRole('checkbox', { name })).not.toBeChecked();
       }
     };

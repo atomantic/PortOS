@@ -643,8 +643,12 @@ export async function getTaskTypeConfidence(taskType, thresholds = {}) {
  * Get confidence levels for all tracked task types.
  * Returns a summary suitable for display in the Learning tab UI.
  *
+ * `gateEnabled` mirrors the optional confidence gate (off unless
+ * `thresholds.enabled === true`): the tiers are always reported, and a low tier
+ * counts toward `requireApproval` only while the gate holds it.
+ *
  * @param {Object} data - Learning snapshot
- * @param {Object} [thresholds] - Override default thresholds
+ * @param {Object} [thresholds] - The stored `confidenceAutoApproval` config
  * @returns {Object} All task types grouped by confidence tier
  */
 export function summarizeConfidenceLevels(data, thresholds = {}) {
@@ -668,8 +672,10 @@ export function summarizeConfidenceLevels(data, thresholds = {}) {
   }
 
   const { highThreshold = 80, lowThreshold = 50, minSamples = 5 } = thresholds;
+  const gateEnabled = thresholds.enabled === true;
   return {
     levels,
+    gateEnabled,
     thresholds: { highThreshold, lowThreshold, minSamples },
     summary: {
       high: levels.high.length,
@@ -677,7 +683,7 @@ export function summarizeConfidenceLevels(data, thresholds = {}) {
       low: levels.low.length,
       new: levels.new.length,
       total: Object.values(levels).reduce((sum, arr) => sum + arr.length, 0),
-      requireApproval: levels.low.length
+      requireApproval: gateEnabled ? levels.low.length : 0
     }
   };
 }

@@ -4,12 +4,12 @@ import { Link } from '../../../../lib/router/index.js';
 import ConfirmButtonPair from '../../../ui/ConfirmButtonPair';
 import { runsLabel } from './learningPresentation';
 
-function ResolveAllButton({ resettingType, resettingAll, onResetAll }) {
+function ResolveAllButton({ gateEnabled, resettingType, resettingAll, onResetAll }) {
   const [confirming, setConfirming] = useState(false);
 
   return confirming ? (
     <ConfirmButtonPair
-      prompt="Re-enable auto-approval?"
+      prompt={gateEnabled ? 'Re-enable auto-approval?' : 'Reset learning data?'}
       confirmText="Reset and resolve all"
       tone="warning"
       busy={resettingAll || !!resettingType}
@@ -27,7 +27,7 @@ function ResolveAllButton({ resettingType, resettingAll, onResetAll }) {
       onClick={() => setConfirming(true)}
       disabled={resettingAll || !!resettingType}
       className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs bg-port-success/10 hover:bg-port-success/20 text-port-success border border-port-success/30 rounded transition-colors disabled:opacity-50 shrink-0 self-start sm:self-auto min-h-[32px] pointer-coarse:min-h-11"
-      title="Mark all resolved — reset learning data to re-enable auto-approval"
+      title={gateEnabled ? 'Mark all resolved — reset learning data to re-enable auto-approval' : 'Mark all resolved — reset learning data'}
     >
       <Check size={12} aria-hidden="true" />
       Mark all resolved
@@ -37,6 +37,12 @@ function ResolveAllButton({ resettingType, resettingAll, onResetAll }) {
 
 export default function LearningConfidenceSection({ confidence, expanded, onToggle, resettingType, resettingAll, onResetTaskType, onResetAll }) {
   if (!confidence?.summary) return null;
+  // The confidence gate is optional and off by default. Tiers are always shown;
+  // a low tier is only described as held while the gate is on.
+  const gateEnabled = confidence.gateEnabled === true;
+  const lowGroup = gateEnabled
+    ? { title: 'Requires Approval', desc: 'These task types have low success rates and will require human approval before spawning. Reset metrics to mark resolved and re-enable auto-approval.' }
+    : { title: 'Low Success', desc: 'These task types have low success rates. They still run unattended: the confidence gate is off (Config, Approval gates). Reset metrics to mark resolved.' };
 
   return (
     <div>
@@ -75,7 +81,7 @@ export default function LearningConfidenceSection({ confidence, expanded, onTogg
             <div className="bg-port-card border border-port-warning/30 rounded-lg p-3 text-center">
               <ShieldAlert size={16} className="text-port-warning mx-auto mb-1" />
               <div className="text-lg font-bold text-port-warning">{confidence.summary.low}</div>
-              <div className="text-xs text-gray-500">Low (Approval)</div>
+              <div className="text-xs text-gray-500">{gateEnabled ? 'Low (Approval)' : 'Low'}</div>
             </div>
             <div className="bg-port-card border border-port-border rounded-lg p-3 text-center">
               <ShieldQuestion size={16} className="text-gray-400 mx-auto mb-1" />
@@ -90,9 +96,9 @@ export default function LearningConfidenceSection({ confidence, expanded, onTogg
           </div>
 
           {[
-            { items: confidence.levels.low, borderClass: 'border-port-warning/30', bgClass: 'bg-port-warning/10', textClass: 'text-port-warning', Icon: ShieldAlert, title: 'Requires Approval', desc: 'These task types have low success rates and will require human approval before spawning. Reset metrics to mark resolved and re-enable auto-approval.' },
-            { items: confidence.levels.high, borderClass: 'border-port-success/30', bgClass: 'bg-port-success/10', textClass: 'text-port-success', Icon: ShieldCheck, title: 'High Confidence', desc: 'Consistently successful — auto-approved without hesitation' }
-          ].filter(g => g.items?.length > 0).map(({ items, borderClass, bgClass, textClass, Icon, title, desc }) => (
+            { items: confidence.levels.low, low: true, borderClass: 'border-port-warning/30', bgClass: 'bg-port-warning/10', textClass: 'text-port-warning', Icon: ShieldAlert, ...lowGroup },
+            { items: confidence.levels.high, low: false, borderClass: 'border-port-success/30', bgClass: 'bg-port-success/10', textClass: 'text-port-success', Icon: ShieldCheck, title: 'High Confidence', desc: 'Consistently successful' }
+          ].filter(g => g.items?.length > 0).map(({ items, low, borderClass, bgClass, textClass, Icon, title, desc }) => (
             <div key={title} className={`bg-port-card border ${borderClass} rounded-lg overflow-hidden`}>
               <div className={`px-4 py-2 ${bgClass} border-b border-port-border flex flex-col sm:flex-row sm:items-center justify-between gap-2`}>
                 <div>
@@ -102,13 +108,13 @@ export default function LearningConfidenceSection({ confidence, expanded, onTogg
                   </span>
                   <p className="text-xs text-gray-500 mt-0.5">
                     {desc}
-                    {title === 'Requires Approval' && (
+                    {low && gateEnabled && (
                       <> &middot; Review pending tasks on the <Link to="/cos/tasks" className="text-port-accent hover:underline">Tasks tab</Link>.</>
                     )}
                   </p>
                 </div>
-                {title === 'Requires Approval' && items.length > 1 && (
-                  <ResolveAllButton resettingType={resettingType} resettingAll={resettingAll} onResetAll={onResetAll} />
+                {low && items.length > 1 && (
+                  <ResolveAllButton gateEnabled={gateEnabled} resettingType={resettingType} resettingAll={resettingAll} onResetAll={onResetAll} />
                 )}
               </div>
               <div className="divide-y divide-port-border">
@@ -118,13 +124,13 @@ export default function LearningConfidenceSection({ confidence, expanded, onTogg
                     <div className="flex items-center gap-3">
                       <span className="text-xs text-gray-500">{runsLabel(t)}</span>
                       <span className={`text-sm ${textClass} font-medium`}>{t.successRate}%</span>
-                      {title === 'Requires Approval' && (
+                      {low && (
                         <button
                           type="button"
                           onClick={() => onResetTaskType(t.taskType)}
                           disabled={resettingType === t.taskType || resettingAll}
                           className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-port-success/10 hover:bg-port-success/20 text-port-success border border-port-success/30 rounded transition-colors disabled:opacity-50 min-h-[32px]"
-                          title={`Mark ${t.taskType} resolved — reset learning metrics to restore auto-approval`}
+                          title={`Mark ${t.taskType} resolved — reset learning metrics${gateEnabled ? ' to restore auto-approval' : ''}`}
                           aria-label={`Mark ${t.taskType} resolved`}
                         >
                           <Check size={12} className={resettingType === t.taskType ? 'animate-spin' : ''} />
