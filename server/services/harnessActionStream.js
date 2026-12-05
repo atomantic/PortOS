@@ -279,6 +279,13 @@ export async function streamHarnessAction(req, res, { runtime: runtimeId, action
       return safeEnd();
     }
   }
+  let littleSnitch = null;
+  let previousGrokIdentity = null;
+  if (action === 'update' && row.vendor === 'grok' && status.managedGrok && process.platform === 'darwin'
+    && process.env.PORTOS_LITTLE_SNITCH_REVIEW === '1') {
+    littleSnitch = await import('./grokLittleSnitchReview.js').catch(() => null);
+    previousGrokIdentity = await littleSnitch?.snapshotManagedGrokForLittleSnitch().catch(() => null);
+  }
   if (clientGone) {
     await releaseOrRetry(null);
     if (actionInFlight === reservation) actionInFlight = null;
@@ -398,7 +405,16 @@ export async function streamHarnessAction(req, res, { runtime: runtimeId, action
       if (CAN_SUPERVISE) await waitForGroup(child.pid, () => {
         if (!clientGone && !finished) send({ type: 'log', message: 'Waiting for the updater processes to finish before releasing PortOS work.' });
       });
+      // Read the new ID before releasing the reservation, but keep review
+      // storage off the updater's maintenance/stream completion path.
+      const currentGrokIdentity = code === 0 && previousGrokIdentity
+        ? await littleSnitch.snapshotManagedGrokForLittleSnitch().catch(() => null) : null;
       const released = await releaseOrRetry(child.pid);
+      if (currentGrokIdentity) {
+        void littleSnitch.publishGrokLittleSnitchReview(previousGrokIdentity, currentGrokIdentity).catch(() => {
+          console.warn('⚠️ Could not save the Grok Little Snitch review; firewall rules were not changed.');
+        });
+      }
       if (!released) {
         if (!clientGone && !finished) emit({ type: 'error', message: 'The harness action needs maintenance recovery before new work can resume.' });
         finished = true;

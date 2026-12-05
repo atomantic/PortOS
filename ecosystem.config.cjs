@@ -211,6 +211,7 @@ module.exports = {
         // agents; fileUtils/resolveInstallRoot also refuse a leaked pin when the
         // executing code is itself in a worktree, as belt-and-suspenders.
         PORTOS_DATA_ROOT: __dirname,
+        PORTOS_LITTLE_SNITCH_REVIEW: process.env.PORTOS_LITTLE_SNITCH_REVIEW || envValue('PORTOS_LITTLE_SNITCH_REVIEW') || '0',
         // libuv's filesystem threadpool defaults to FOUR threads, so four slow
         // or stuck fs operations starve every other fs call in the process —
         // including the express.static stat/read that serves the UI bundle. An
