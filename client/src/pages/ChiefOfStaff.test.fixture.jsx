@@ -6,8 +6,6 @@ import { MemoryRouter, Routes, Route } from '../lib/router/index.js';
 // only toast success after the request resolves, and must toast the error
 // (not a success) when it rejects.
 vi.mock('../hooks/useAssignableInstances', () => ({ default: () => ({ instances: [], isFederated: false }) }));
-// The dashboard's apps panel reads the live PM2 snapshot; no page test is about PM2.
-vi.mock('../hooks/useProcessSnapshot', () => ({ useProcessSnapshot: () => ({ data: [], loading: false, error: null, refetch: () => {} }) }));
 
 const api = vi.hoisted(() => ({
   getCosStatus: vi.fn(),

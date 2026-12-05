@@ -87,7 +87,7 @@ export default function CallRail() {
           <div className="flex min-w-0 flex-1 flex-col gap-2 cos-wide:w-full">
             {enabled ? (
               <>
-                <p className="text-sm text-port-text">Talk to your Chief of Staff about the queue, agents and apps on this screen.</p>
+                <p className="text-sm text-port-text">Talk to your Chief of Staff about the queue and agents on this screen.</p>
                 <p className="text-xs text-port-text-muted [@media(max-height:500px)]:hidden">Starting the call loads the voice model and the avatar video on this machine.</p>
                 <button
                   type="button"
