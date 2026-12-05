@@ -305,7 +305,7 @@ async function retrieveCalendar(queryTokens, timeWindow) {
   const days = Number(timeWindow?.days) || CALENDAR_DEFAULT_DAYS;
   const startDate = timeWindow?.startDate || new Date(now - days * MS_PER_DAY).toISOString();
   const endDate = timeWindow?.endDate || new Date(now + days * MS_PER_DAY).toISOString();
-  const result = await getCalendarEvents({ ...(timeWindow?.allTime ? {} : { startDate, endDate }), limit: CALENDAR_FETCH_LIMIT });
+  const result = await getCalendarEvents({ ...(timeWindow?.allTime ? {} : { startDate, endDate }), forModel: true, limit: CALENDAR_FETCH_LIMIT });
   const events = result?.events || [];
   const ranked = events.map((e) => {
     const text = `${e.title || ''} ${e.description || ''} ${e.location || ''}`.trim();

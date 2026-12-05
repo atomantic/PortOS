@@ -1,3 +1,4 @@
+import { requireNonGoogleWorkspaceSource } from '../lib/googleWorkspaceAccess.js';
 /**
  * Tribe Outreach (#2158)
  *
@@ -517,6 +518,7 @@ async function generateOutreachDraftImpl({
     limit: 200,
   }).catch(() => []);
 
+  requireNonGoogleWorkspaceSource(source, ...(convoEvents || []).map(ev => ev.source));
   const sorted = (convoEvents || [])
     // Exclude reactions here too — they must neither anchor the reply nor pad the
     // grounding context as spurious '[non-text message]' turns.

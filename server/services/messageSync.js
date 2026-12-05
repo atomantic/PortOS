@@ -13,7 +13,7 @@ import { join } from 'path';
 import { access, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { atomicWrite, ensureDir, filterBySearch as genericFilterBySearch, PATHS, safeDate, safeJSONParse, UUID_RE, tryReadFile } from '../lib/fileUtils.js';
-import { getAccount, updateSyncStatus, markSentIngested, updateSendAsAliases } from './messageAccounts.js';
+import { getAccount, listAccounts, updateSyncStatus, markSentIngested, updateSendAsAliases } from './messageAccounts.js';
 import { defaultSyncModeForAccountType, syncModesForAccountType } from '../lib/messageTransport.js';
 import { getLocalParts } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
@@ -180,11 +180,15 @@ async function saveCache(accountId, cache) {
 }
 
 export async function getMessages(options = {}) {
-  const { accountId, search, unevaluatedOnly, messageIds, summary = false, limit = 50, offset = 0 } = options;
+  const { accountId, search, unevaluatedOnly, messageIds, summary = false, forModel = false, limit = 50, offset = 0 } = options;
+  const accountTypes = forModel ? new Map((await listAccounts()).map(account => [account.id, account.type])) : null;
+  const modelEligible = (id) => !forModel || ['outlook', 'teams'].includes(accountTypes.get(id));
+  const googleAccountsExcluded = forModel && (accountId ? accountTypes.get(accountId) === 'gmail' : [...accountTypes.values()].includes('gmail'));
   const readCache = summary && !search ? loadSummaryCache : loadCache;
   let result;
   // If specific account, just load that cache
   if (accountId) {
+    if (!modelEligible(accountId)) return { messages: [], total: 0, googleAccountsExcluded };
     const cache = await readCache(accountId);
     let messages = cache.messages.map(m => ({ ...m, accountId: m.accountId || accountId }));
     messages = filterMessages(messages, { search, unevaluatedOnly, messageIds });
@@ -200,7 +204,7 @@ export async function getMessages(options = {}) {
     const accountIds = files
       .filter(file => file.endsWith('.json'))
       .map(file => file.replace('.json', ''))
-      .filter(id => UUID_RE.test(id));
+      .filter(id => UUID_RE.test(id) && modelEligible(id));
     // Load each account's cache in parallel rather than serializing one disk read
     // per account before we can aggregate the combined inbox.
     const caches = await Promise.all(
@@ -211,7 +215,8 @@ export async function getMessages(options = {}) {
     result = aggregatePagedMessages(caches, { search, unevaluatedOnly, messageIds, limit, offset });
   }
   // Search keeps its full-body semantics; only the selected page is projected.
-  return summary && search ? { ...result, messages: result.messages.map(messageSummary) } : result;
+  const page = summary && search ? { ...result, messages: result.messages.map(messageSummary) } : result;
+  return forModel ? { ...page, googleAccountsExcluded } : page;
 }
 
 /** Remove only a confirmed action target, serialized with sync/refresh writes. */
@@ -565,14 +570,16 @@ export async function refreshMessage(accountId, messageId) {
   return results[0] ?? null;
 }
 
-export async function updateMessageEvaluations(evaluations) {
-  await ensureDir(CACHE_DIR);
-  const { readdir } = await import('fs/promises');
-  const files = await readdir(CACHE_DIR).catch(() => []);
-  for (const file of files) {
-    if (!file.endsWith('.json')) continue;
-    const accountId = file.replace('.json', '');
-    if (!UUID_RE.test(accountId)) continue;
+export async function updateMessageEvaluations(evaluations, messages) {
+  // A provider's message ID is scoped to its account. Only reopen caches and
+  // update records selected for this evaluation, including in a mixed inbox.
+  const evaluatedByAccount = new Map();
+  for (const { accountId, id } of messages) {
+    if (!UUID_RE.test(accountId) || !Object.hasOwn(evaluations, id)) continue;
+    if (!evaluatedByAccount.has(accountId)) evaluatedByAccount.set(accountId, new Set());
+    evaluatedByAccount.get(accountId).add(id);
+  }
+  for (const [accountId, evaluatedIds] of evaluatedByAccount) {
     // Serialize each account's load→mutate→save through the per-account tail
     // (#2537) so a concurrent sync/refresh doesn't clobber the written
     // evaluations (and vice versa); the cache reloads inside the tail.
@@ -580,7 +587,7 @@ export async function updateMessageEvaluations(evaluations) {
       const cache = await loadCache(accountId);
       let changed = false;
       for (const msg of cache.messages) {
-        if (evaluations[msg.id]) {
+        if (evaluatedIds.has(msg.id)) {
           msg.evaluation = evaluations[msg.id];
           changed = true;
         }

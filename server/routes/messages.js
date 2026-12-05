@@ -24,6 +24,7 @@ import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { UUID_RE } from '../lib/fileUtils.js';
 import { MESSAGE_ACCOUNT_TRANSPORT, sendViaForAccountType } from '../lib/messageTransport.js';
+import { requireNonGoogleWorkspaceSource } from '../lib/googleWorkspaceAccess.js';
 import { normalizeEmail } from '../lib/messageRecipientEmail.js';
 import * as messageAccounts from '../services/messageAccounts.js';
 import * as messageSync from '../services/messageSync.js';
@@ -104,7 +105,9 @@ router.get('/inbox', messageInboxRead);
 // === Evaluate Route ===
 router.post('/evaluate', asyncHandler(async (req, res) => {
   const { accountId, messageIds } = validateRequest(evaluateMessagesSchema, req.body ?? {});
-  const { messages } = await messageSync.getMessages({
+  if (accountId) requireNonGoogleWorkspaceSource((await messageAccounts.getAccount(accountId))?.type);
+  const { messages, googleAccountsExcluded } = await messageSync.getMessages({
+    forModel: true,
     accountId,
     messageIds,
     unevaluatedOnly: !messageIds,
@@ -114,14 +117,15 @@ router.post('/evaluate', asyncHandler(async (req, res) => {
   // when none exist. Existing requested messages can still be evaluated.
   const foundIds = new Set(messages.map(message => message.id));
   const missingMessageIds = messageIds ? [...new Set(messageIds)].filter(id => !foundIds.has(id)) : [];
-  if (!messages.length) return res.json({ evaluations: {}, missingMessageIds });
+  const exclusions = googleAccountsExcluded ? { googleAccountsExcluded: true } : {};
+  if (!messages.length) return res.json({ evaluations: {}, missingMessageIds, ...exclusions });
 
   const result = await evaluateMessages(messages);
 
   // Store evaluations back on cached messages
-  await messageSync.updateMessageEvaluations(result.evaluations);
+  await messageSync.updateMessageEvaluations(result.evaluations, messages);
 
-  res.json({ ...result, missingMessageIds });
+  res.json({ ...result, missingMessageIds, ...exclusions });
 }));
 
 // === Draft Routes ===
@@ -159,6 +163,7 @@ router.post('/drafts/generate', asyncHandler(async (req, res) => {
   const account = await messageAccounts.getAccount(data.accountId);
   if (!account) throw new ServerError('Account not found', { status: 404 });
 
+  requireNonGoogleWorkspaceSource(account.type);
   // Fetch the required original message to build the AI reply.
   let to = [];
   let subject = '';

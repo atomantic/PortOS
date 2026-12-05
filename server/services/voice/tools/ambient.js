@@ -1,3 +1,4 @@
+import { GOOGLE_WORKSPACE_MODEL_NOTICE } from '../../../lib/googleWorkspaceAccess.js';
 // Ambient-context voice tools: current time, calendar (today / next), and
 // weather. Three intent groups live here (`calendar`, `weather`; time_now is
 // always-on and left out of TOOL_GROUPS). All time formatting is scoped to the
@@ -89,7 +90,7 @@ export const AMBIENT_TOOLS = [
       // The user's LOCAL day expressed as UTC bounds — the server runs TZ=UTC,
       // so a naive window would drop late-evening events; see localDayWindowUtc.
       const { date: today, startDate, endDate } = localDayWindowUtc(tz);
-      const { events = [] } = await getCalendarEvents({ startDate, endDate, limit: max });
+      const { events = [], googleAccountsExcluded } = await getCalendarEvents({ startDate, endDate, forModel: true, limit: max });
       const items = events.map((e) => ({
         title: e.title,
         startTime: e.startTime,
@@ -104,7 +105,8 @@ export const AMBIENT_TOOLS = [
         events: items,
         summary: items.length
           ? `${items.length} event${items.length === 1 ? '' : 's'} today: ${events.slice(0, max).map((e) => summarizeEvent(e, tz)).join('; ')}.`
-          : 'Nothing on your calendar today.',
+          : googleAccountsExcluded ? GOOGLE_WORKSPACE_MODEL_NOTICE : 'Nothing on your calendar today.',
+        ...(googleAccountsExcluded ? { incomplete: true, notice: GOOGLE_WORKSPACE_MODEL_NOTICE } : {}),
       };
     },
   },
@@ -121,7 +123,8 @@ export const AMBIENT_TOOLS = [
       // startTime, so the first one at/after now is "next". Pull a small
       // window and filter in-memory rather than relying on exact boundary.
       const horizon = new Date(Date.now() + 30 * 86400000).toISOString();
-      const { events = [] } = await getCalendarEvents({
+      const { events = [], googleAccountsExcluded } = await getCalendarEvents({
+        forModel: true,
         startDate: nowIso,
         endDate: horizon,
         limit: 50,
@@ -136,6 +139,7 @@ export const AMBIENT_TOOLS = [
         const ref = eventInstant(e?.endTime || e?.startTime, tz, e?.isAllDay === true);
         return ref && ref.getTime() >= nowMs;
       });
+      if (googleAccountsExcluded && !next) return { ok: true, found: false, incomplete: true, summary: GOOGLE_WORKSPACE_MODEL_NOTICE };
       if (!next) {
         return { ok: true, found: false, summary: 'Nothing coming up on your calendar in the next 30 days.' };
       }
@@ -150,6 +154,7 @@ export const AMBIENT_TOOLS = [
         startTime: next.startTime,
         location: next.location || null,
         allDay: !!next.isAllDay,
+        ...(googleAccountsExcluded ? { incomplete: true, notice: GOOGLE_WORKSPACE_MODEL_NOTICE } : {}),
         summary: `Next up: ${next.title || 'Untitled event'} — ${dayLabel}, ${timeLabel}${loc}.`,
       };
     },

@@ -103,7 +103,7 @@ export function GoogleWorkspaceAccessNote({ product }) {
       Use Google OAuth for regular {product} access. Google’s{' '}
       <a href="https://developers.google.com/workspace/guides/quota-usage-tiers" target="_blank" rel="noreferrer"
         className="text-port-accent underline">Standard Tier</a>{' '}
-      is free and doesn’t require Cloud Billing. For AI agents, see Google’s separate requirements.{' '}
+      is free and doesn’t require Cloud Billing. AI features require a separate Google-approved connection.{' '}
       <a href="https://workspace.google.com/terms/ai-tools/" target="_blank" rel="noreferrer"
         className="text-port-accent underline">Google’s agent-access rules</a>
     </p>

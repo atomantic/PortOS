@@ -8,14 +8,14 @@ const gateResult = ({ decided = [], pending = [], skipped = [] } = {}) => ({
 vi.mock('./settings.js', () => ({ getSettings: mocks.settings }));
 vi.mock('./provider/providers.js', () => ({ getProviderById: mocks.provider }));
 vi.mock('./messageTriageRules.js', () => ({ getTriageRules: async () => [{
-  senderPattern: 'rule sender instruction', correctedAction: 'review',
+  source: 'outlook', senderPattern: 'rule sender instruction', correctedAction: 'review',
   exampleSubject: 'historical subject sentinel', originalAction: 'archive', count: 2,
   createdAt: '2026-01-01T00:00:00.000Z', lastSeen: '2026-02-01T00:00:00.000Z', futureField: 'other private data',
 }, {
-  senderPattern: 'rule sender instruction', correctedAction: 'delete',
+  source: 'outlook', senderPattern: 'rule sender instruction', correctedAction: 'delete',
   exampleSubject: 'another historical subject', originalAction: 'review', count: 5,
   createdAt: '2026-01-02T00:00:00.000Z', lastSeen: '2026-03-01T00:00:00.000Z',
-}] }));
+}, { senderPattern: 'unverified old rule', correctedAction: 'review' }] }));
 // The jev rung stubs to "feature off", which is the shipped default: these
 // assertions are the proof that nothing about the chat path moved.
 vi.mock('./untrustedContent.js', () => ({
@@ -32,6 +32,13 @@ beforeEach(() => {
   mocks.analyze.mockResolvedValue({ ok: true, value: [{ id: message.id, action: 'review', reason: 'Meeting', priority: 'medium' }] });
 });
 describe('message trust boundary', () => {
+  it('rejects Google content even through a mixed thread before provider dispatch', async () => {
+    await expect(evaluateMessages([{ ...message, source: 'gmail' }])).rejects.toMatchObject({ code: 'GOOGLE_WORKSPACE_AI_CONNECTOR_REQUIRED' });
+    await expect(generateReplyBody(message, '', { threadMessages: [{ ...message, source: 'gmail' }] })).rejects.toMatchObject({ code: 'GOOGLE_WORKSPACE_AI_CONNECTOR_REQUIRED' });
+    expect(mocks.analyze).not.toHaveBeenCalled();
+    expect(mocks.jevGate).not.toHaveBeenCalled();
+  });
+
   it('omits historical subjects while retaining rule signals and current message evidence', async () => {
     await evaluateMessages([message]);
     const gateContent = JSON.parse(mocks.jevGate.mock.calls[0][0].content);
@@ -57,6 +64,7 @@ describe('message trust boundary', () => {
     expect(JSON.parse(call.content).messages[0].bodyText).toBe(bodyText);
     expect(call.prompt).not.toContain('rule sender instruction');
     expect(call.content).toContain('rule sender instruction');
+    expect(call.content).not.toContain('unverified old rule');
     expect(call.responseSchema.safeParse([{ id: 'other-message', action: 'delete', reason: 'x', priority: 'low' }]).success).toBe(false);
     await expect(evaluateMessages([message, message])).rejects.toThrow('unique');
   });

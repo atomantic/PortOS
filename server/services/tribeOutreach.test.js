@@ -524,13 +524,13 @@ describe('generateOutreachDraft', () => {
     expect(generateReplyBody).not.toHaveBeenCalled();
   });
 
-  it('allows an email thread when accountId disambiguates it (#2820)', async () => {
+  it('grounds a non-Google email thread when accountId disambiguates it (#2820)', async () => {
     listEvents.mockResolvedValue([
       { kind: 'message.received', accountId: 'acct-a', happenedAt: '2026-07-15T00:00:00.000Z', summary: 'proposal?', metadata: { threadId: 't-9' } },
     ]);
     getPerson.mockResolvedValue({ id: 'p1', name: 'Alex', phones: [], emails: ['alex@example.com'] });
     const result = await generateOutreachDraft({
-      personId: 'p1', source: 'gmail', accountId: 'acct-a', threadId: 't-9', lastInboundAt: '2026-07-15T00:00:00.000Z',
+      personId: 'p1', source: 'outlook', accountId: 'acct-a', threadId: 't-9', lastInboundAt: '2026-07-15T00:00:00.000Z',
     });
     expect(generateReplyBody).toHaveBeenCalled();
     // The grounding query is scoped to the account.
