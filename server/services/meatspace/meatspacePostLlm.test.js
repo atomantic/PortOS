@@ -19,6 +19,14 @@ assertProvider: (provider, { message, code, status = 503 } = {}) => {
   runPromptThroughProvider: vi.fn()
 }));
 
+// The decision classifier rung is closed here: these tests pin the chat path.
+// `meatspacePostItemValidity.test.js` covers the rung over the real router.
+vi.mock('../ownTextDecisions.js', () => ({
+  resolveOwnTextMode: async () => 'disabled',
+  askOwnTextDecision: async () => ({ ok: false, kind: 'unavailable', code: 'jev-unavailable' }),
+  measureOwnTextDecisions: async () => [],
+}));
+
 import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
 import {
