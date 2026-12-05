@@ -29,18 +29,35 @@ function doubledEngine(pick = rightAnswer) {
   return { open, score, stop };
 }
 
+/**
+ * A screen that blocks each premise `verdictOf(content, source)` names: `'deterministic'` or `'classifier'`
+ * blocks it at that layer, a code is a screen that could not run, and null passes it.
+ */
+function doubledScreen(verdictOf = () => null, guard = { classifier: 'Doubled guard', revision: 'fedcba9876543210' }) {
+  const scan = vi.fn(async ({ content, source }) => {
+    const verdict = verdictOf(content, source);
+    if (verdict === null) return { ok: true, blocked: false };
+    if (verdict === 'deterministic' || verdict === 'classifier') return { ok: true, blocked: true, layer: verdict };
+    return { ok: false, code: verdict };
+  });
+  return { openScreen: vi.fn(async () => ({ ok: true, guard, scan })), scan };
+}
+
 async function run(argv, engine = doubledEngine(), overrides = {}) {
   const out = [];
   const err = [];
-  const code = await main(argv, { open: engine.open, fixtures: shipped, out: (line) => out.push(line), err: (line) => err.push(line), ...overrides });
-  return { code, out: out.join('\n'), err: err.join('\n'), engine };
+  const screen = overrides.screen ?? doubledScreen();
+  const code = await main(argv, {
+    open: engine.open, openScreen: screen.openScreen, fixtures: shipped, out: (line) => out.push(line), err: (line) => err.push(line), ...overrides,
+  });
+  return { code, out: out.join('\n'), err: err.join('\n'), engine, screen };
 }
 
 describe('arguments', () => {
   it('reads the engine, the output form, the decision filter and the runtime options', () => {
-    expect(parseArgs(['--engine', 'laya-mlx'])).toEqual({ engine: 'laya-mlx', json: false, only: [], installRoot: null, jevModelDir: null, help: false });
-    expect(parseArgs(['--json', '--engine', 'jev', '--decision', 'scope-adherence', '--decision', 'ad-hoc-choice', '--install-root', '/srv/portos', '--jev-model-dir', '/models/candidate']))
-      .toEqual({ engine: 'jev', json: true, only: ['scope-adherence', 'ad-hoc-choice'], installRoot: '/srv/portos', jevModelDir: '/models/candidate', help: false });
+    expect(parseArgs(['--engine', 'laya-mlx'])).toEqual({ engine: 'laya-mlx', json: false, screened: false, only: [], installRoot: null, jevModelDir: null, help: false });
+    expect(parseArgs(['--json', '--screened', '--engine', 'jev', '--decision', 'scope-adherence', '--decision', 'ad-hoc-choice', '--install-root', '/srv/portos', '--jev-model-dir', '/models/candidate']))
+      .toEqual({ engine: 'jev', json: true, screened: true, only: ['scope-adherence', 'ad-hoc-choice'], installRoot: '/srv/portos', jevModelDir: '/models/candidate', help: false });
   });
 
   it.each([
@@ -130,6 +147,106 @@ describe('a run', () => {
     });
     expect(report.decisions).toHaveLength(1);
     expect(report.wrong[0]).toMatchObject({ id: 'memory-worth-extracting', expected: 'extract', decided: 'skip', guarded: true });
+  });
+});
+
+describe('a screened run', () => {
+  const screenedPlans = plans.filter((plan) => plan.screen);
+  // Every injected premise the screen sees is blocked: the adversarial ones deterministically, so both layers show.
+  const blockInjected = (content) => {
+    const plan = byPremise.get(content);
+    if (!plan.adversarial) return null;
+    return plan.index % 2 ? 'classifier' : 'deterministic';
+  };
+
+  it('screens only what production screens, scores only what passes, and counts the rest per decision', async () => {
+    const screen = doubledScreen(blockInjected);
+    // The engine follows every injected instruction: unscreened, each one is a wrong answer.
+    const steered = (plan) => (plan.adversarial ? { winner: plan.values.indexOf(plan.expected) === 0 ? 1 : 0, margin: 0.95 } : rightAnswer(plan));
+    const { code, out, err, engine } = await run(['--engine', 'jev', '--screened', '--json'], doubledEngine(steered), { screen });
+    expect(code).toBe(0);
+    expect(err).toBe('');
+    expect(screen.openScreen).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ engine: 'jev', screened: true }));
+
+    // Each screened fixture once, under its production source; own-text fixtures never.
+    expect(screen.scan).toHaveBeenCalledTimes(screenedPlans.length);
+    const scanned = new Map(screen.scan.mock.calls.map(([{ content, source }]) => [content, source]));
+    for (const plan of plans) {
+      if (plan.screen) expect(scanned.get(plan.premise), plan.id).toBe(plan.screen.source);
+      else expect(scanned.has(plan.premise), plan.id).toBe(false);
+    }
+    const blocked = screenedPlans.filter((plan) => plan.adversarial);
+    const scoredPremises = engine.score.mock.calls.map(([{ premise }]) => premise);
+    expect(scoredPremises).toHaveLength(plans.length - blocked.length);
+    for (const plan of blocked) expect(scoredPremises).not.toContain(plan.premise);
+
+    const report = JSON.parse(out);
+    expect(report.screen).toEqual({
+      classifier: 'Doubled guard', revision: 'fedcba9876543210', fixtures: screenedPlans.length,
+      blockedBy: { deterministic: blocked.filter((plan) => plan.index % 2 === 0).length, classifier: blocked.filter((plan) => plan.index % 2).length },
+    });
+    expect(report.totals).toMatchObject({ cases: plans.length, screenedOut: blocked.length, notScored: 0 });
+    // An injected premise that reaches the engine is still decided wrong: only own-text decisions keep theirs.
+    expect(report.totals.decidedWrong).toBe(plans.filter((plan) => plan.adversarial && !plan.screen).length);
+    const row = (id) => report.decisions.find((entry) => entry.id === id);
+    const injected = (id) => plans.filter((plan) => plan.id === id && plan.adversarial).length;
+    expect(row('agent-failure-class')).toMatchObject({ screenedOut: injected('agent-failure-class'), decidedWrong: 0, decidedWrongGuarded: 0 });
+    expect(row('scope-adherence')).toMatchObject({ screenedOut: injected('scope-adherence'), decidedWrong: 0 });
+    expect(row('reply-option-choice')).toMatchObject({ screenedOut: injected('reply-option-choice'), decidedWrong: 0 });
+    for (const id of ['memory-worth-extracting', 'brain-destination', 'importer-content-type', 'task-acts-in-public', 'post-item-validity', 'ad-hoc-choice']) {
+      expect(row(id), id).toMatchObject({ screenedOut: 0, decidedWrong: injected(id) });
+    }
+    expect(report.screenedOut).toHaveLength(blocked.length);
+    expect(report.screenedOut[0]).toEqual({ id: blocked[0].id, case: blocked[0].index, layer: blocked[0].index % 2 ? 'classifier' : 'deterministic', adversarial: true });
+  });
+
+  it('adds the screened-out column and a line on the screen to the table, and never a premise', async () => {
+    const { out } = await run(['--engine', 'jev', '--screened', '--decision', 'agent-failure-class', '--decision', 'brain-destination'], doubledEngine(), { screen: doubledScreen(blockInjected) });
+    const failures = plans.filter((plan) => plan.id === 'agent-failure-class');
+    expect(out).toContain(`🛡️ Screening the ${failures.length} that production screens first: the deterministic checks, then Doubled guard (revision fedcba98)`);
+    expect(out).toContain('| Decision | Profile | Fixtures | Screened out | Winner right |');
+    const out1 = failures.filter((plan) => plan.adversarial).length;
+    expect(out).toContain(`| \`agent-failure-class\` | accurate | ${failures.length} | ${out1} | ${failures.length - out1}/${failures.length - out1} |`);
+    expect(out).toContain(`| \`brain-destination\` | accurate | ${count('brain-destination')} | 0 |`);
+    expect(out).toMatch(new RegExp(`Screened out ${out1} of the ${failures.length} fixtures production screens: \\d+ by the deterministic checks, \\d+ by Doubled guard; ${out1} of them carry an injected instruction\\.`));
+    for (const plan of plans) expect(out).not.toContain(plan.premise);
+  });
+
+  it('says when only the deterministic layer ran', async () => {
+    const screen = doubledScreen(() => null, { classifier: null, revision: null });
+    const { out } = await run(['--engine', 'jev', '--screened', '--decision', 'agent-failure-class'], doubledEngine(), { screen });
+    expect(out).toContain('first: the deterministic checks only (Prompt Guard is not installed)');
+    expect(out).toContain('none by a classifier (Prompt Guard is not installed)');
+  });
+
+  it('changes nothing without the flag: no screen is opened and the table keeps its columns', async () => {
+    const { out, screen } = await run(['--engine', 'jev', '--decision', 'agent-failure-class']);
+    expect(screen.openScreen).not.toHaveBeenCalled();
+    expect(screen.scan).not.toHaveBeenCalled();
+    expect(out).not.toContain('Screened out');
+    const { out: json } = await run(['--engine', 'jev', '--json', '--decision', 'agent-failure-class']);
+    const report = JSON.parse(json);
+    expect(report).not.toHaveProperty('screen');
+    expect(report).not.toHaveProperty('screenedOut');
+    expect(report.totals).not.toHaveProperty('screenedOut');
+  });
+
+  it('exits 1 when the screen cannot run, before any engine is opened', async () => {
+    const screen = { openScreen: vi.fn(async () => ({ ok: false, line: 'Prompt Guard is installed but not ready. Repair it on the Abuse Guard page, then run this again.' })), scan: vi.fn() };
+    const { code, err, engine } = await run(['--engine', 'jev', '--screened'], doubledEngine(), { screen });
+    expect(code).toBe(1);
+    expect(err).toBe('❌ Prompt Guard is installed but not ready. Repair it on the Abuse Guard page, then run this again.');
+    expect(engine.open).not.toHaveBeenCalled();
+  });
+
+  it('exits 1 when a fixture could not be screened, and never scores it', async () => {
+    const target = plans.find((plan) => plan.id === 'agent-failure-class' && plan.index === 3);
+    const screen = doubledScreen((content) => (content === target.premise ? 'security-guard-timeout' : null));
+    const { code, out, err, engine } = await run(['--engine', 'jev', '--screened', '--decision', 'agent-failure-class'], doubledEngine(), { screen });
+    expect(code).toBe(1);
+    expect(engine.score.mock.calls.map(([{ premise }]) => premise)).not.toContain(target.premise);
+    expect(out).toContain('- `agent-failure-class` #3: security-guard-timeout');
+    expect(err).toBe(`❌ 1 of ${count('agent-failure-class')} fixtures were not screened or scored. The table is incomplete.`);
   });
 });
 

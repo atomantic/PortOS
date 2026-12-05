@@ -3,7 +3,7 @@
  * Score the checked-in wording fixtures on one installed decision-classifier
  * engine and print, per decision, how often its wording is right.
  *
- *   node scripts/decision-wording-eval.js --engine jev|laya-mlx [--json]
+ *   node scripts/decision-wording-eval.js --engine jev|laya-mlx [--json] [--screened]
  *        [--decision <id>]… [--install-root <path>] [--jev-model-dir <dir>]
  *
  * A MANUAL MEASUREMENT. It runs because someone typed it, with the Decision
@@ -26,9 +26,18 @@
  * `--jev-model-dir` scores a different Jev checkpoint: the directory holding its
  * `config.json`, weights and tokenizer. The runtime is still the installed one.
  *
+ * `--screened` first passes each fixture production screens (an ingress-source
+ * decision, a `screenPremise` decision and the two the registry does not mark:
+ * `wordingScreenFor` in `lib/decisionWordingEval.js`) through the installed
+ * abuse guard, as `runModelAbuseScan` runs it: the deterministic checks, then
+ * Prompt Guard when it is installed, at the shipped threshold. A fixture the
+ * guard blocks is counted as screened out and never scored. The guard's shadow
+ * candidate is not started, so no counter moves. A Prompt Guard that is
+ * installed but not ready refuses the run rather than screening with fewer layers.
+ *
  * Exits 1 when the engine is not installed or not ready, when it does not
- * start, when the fixture set fails its coverage rules, or when a fixture could
- * not be scored.
+ * start, when the screen cannot run, when the fixture set fails its coverage
+ * rules, or when a fixture could not be screened or scored.
  */
 
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
@@ -43,7 +52,7 @@ import {
 } from '../server/lib/decisionWordingEval.js';
 import { JEV_DECISION_IDS, JEV_TEMPLATE_DECISIONS } from '../server/lib/jevDecisions.js';
 
-const USAGE = 'Usage: node scripts/decision-wording-eval.js --engine jev|laya-mlx [--json] [--decision <id>]… [--install-root <path>] [--jev-model-dir <dir>]';
+const USAGE = 'Usage: node scripts/decision-wording-eval.js --engine jev|laya-mlx [--json] [--screened] [--decision <id>]… [--install-root <path>] [--jev-model-dir <dir>]';
 const NOT_READY_HINT = 'Install or repair it on Models > Decision Classifiers, then run this again.';
 const HEALTH_POLL_MS = 1_000;
 // A neutral question that loads the model before the first timed fixture.
@@ -57,12 +66,13 @@ const refuse = (line) => ({ ok: false, line });
 
 /** The parsed command line. Throws with the line to print for anything it does not understand. */
 export function parseArgs(argv) {
-  const args = { engine: null, json: false, only: [], installRoot: null, jevModelDir: null, help: false };
+  const args = { engine: null, json: false, screened: false, only: [], installRoot: null, jevModelDir: null, help: false };
   const valued = { '--engine': 'engine', '--install-root': 'installRoot', '--jev-model-dir': 'jevModelDir' };
   const known = [...JEV_DECISION_IDS, ...Object.keys(JEV_TEMPLATE_DECISIONS)];
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
     if (flag === '--json') { args.json = true; continue; }
+    if (flag === '--screened') { args.screened = true; continue; }
     if (flag === '--help' || flag === '-h') { args.help = true; continue; }
     if (flag !== '--decision' && !Object.hasOwn(valued, flag)) throw new Error(`Unknown argument: ${flag}`);
     const value = argv[index + 1];
@@ -224,6 +234,33 @@ export async function openEngine({ engine, installRoot = null, jevModelDir = nul
   return engine === DECISION_ENGINE_LAYA ? openLaya() : openJev({ modelDir: jevModelDir, codeRoot: install.codeRoot });
 }
 
+/**
+ * The production abuse screen, read-only, for `--screened`.
+ * Resolves `{ ok: true, guard, scan }`, or `{ ok: false, line }` when the
+ * install's Prompt Guard is present but not ready. `guard` describes the layers
+ * that run and `scan` is the screen seam `runWordingEval` documents.
+ */
+export async function openProductionScreen({ installRoot = null }) {
+  const install = await resolveInstall(installRoot);
+  if (!install.ok) return install;
+  const [{ getModelAbuseGuardStatus, runModelAbuseScan }, { ABUSE_GUARD_PAGE_BREADCRUMB }] = await Promise.all([
+    import('../server/services/modelAbuseGuard.js'), import('../server/lib/navManifest.js'),
+  ]);
+  const status = await getModelAbuseGuardStatus();
+  // As in production, a broken or partial guard is never downgraded to the deterministic layer alone.
+  if (!status.ready && status.setupState !== 'not-installed') {
+    return refuse(`Prompt Guard is installed but not ready. Repair it on ${ABUSE_GUARD_PAGE_BREADCRUMB}, then run this again.`);
+  }
+  const scan = async ({ content, source }) => {
+    // `optional` only lets a never-installed classifier be left out. With Prompt Guard ready, this is the required screen.
+    const verdict = await runModelAbuseScan({ content, source, classifierMode: 'optional', measureCandidate: false });
+    if (!verdict.ok) return { ok: false, code: verdict.code };
+    if (verdict.safe === true) return { ok: true, blocked: false };
+    return { ok: true, blocked: true, layer: verdict.layers?.deterministic === 'blocked' ? 'deterministic' : 'classifier' };
+  };
+  return { ok: true, guard: status.ready ? { classifier: status.name, revision: status.revision } : { classifier: null, revision: null }, scan };
+}
+
 const readShippedFixtures = () => JSON.parse(readFileSync(
   fileURLToPath(new URL('../server/test/fixtures/decision-wording-eval.json', import.meta.url)), 'utf8'));
 
@@ -242,13 +279,18 @@ function describeModel(model) {
   return parts.join(', ');
 }
 
+const describeGuard = (guard) => (guard.classifier
+  ? `the deterministic checks, then ${guard.classifier}${shortRevision(guard.revision) ? ` (revision ${shortRevision(guard.revision)})` : ''}`
+  : 'the deterministic checks only (Prompt Guard is not installed)');
+
 /**
  * Run the evaluation and return the process exit code.
  *
- * `open`, `fixtures`, `out` and `err` are injectable so the counting and the
- * exit rules are testable with a doubled scorer and no engine.
+ * `open`, `openScreen`, `fixtures`, `out` and `err` are injectable so the
+ * counting, the screening split and the exit rules are testable with a doubled
+ * scorer and screen and no engine or guard.
  */
-export async function main(argv, { open = openEngine, fixtures = null, out = console.log, err = console.error } = {}) {
+export async function main(argv, { open = openEngine, openScreen = openProductionScreen, fixtures = null, out = console.log, err = console.error } = {}) {
   let args;
   try {
     args = parseArgs(argv);
@@ -271,6 +313,12 @@ export async function main(argv, { open = openEngine, fixtures = null, out = con
   }
   const plans = planWordingCases(set, { only });
 
+  // The screen is opened first, so a guard that cannot run refuses before an engine is loaded.
+  const screen = args.screened ? await openScreen(args) : null;
+  if (screen && !screen.ok) {
+    err(`❌ ${screen.line}`);
+    return 1;
+  }
   const engine = await open(args);
   if (!engine.ok) {
     err(`❌ ${engine.line}`);
@@ -282,22 +330,25 @@ export async function main(argv, { open = openEngine, fixtures = null, out = con
   process.once('SIGTERM', onSignal);
   let outcomes;
   try {
-    if (!args.json) out(`🧮 Scoring ${plans.length} fixtures on ${args.engine} (${describeModel(engine.model)})`);
-    outcomes = await runWordingEval({ plans, engine: args.engine, score: engine.score });
+    if (!args.json) {
+      out(`🧮 Scoring ${plans.length} fixtures on ${args.engine} (${describeModel(engine.model)})`);
+      if (screen) out(`🛡️ Screening the ${plans.filter((plan) => plan.screen).length} that production screens first: ${describeGuard(screen.guard)}`);
+    }
+    outcomes = await runWordingEval({ plans, engine: args.engine, score: engine.score, screen: screen?.scan ?? null });
   } finally {
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
     await engine.stop();
   }
 
-  const report = summarizeWordingEval({ engine: args.engine, model: engine.model, outcomes });
+  const report = summarizeWordingEval({ engine: args.engine, model: engine.model, outcomes, screen: screen?.guard ?? null });
   if (args.json) out(JSON.stringify(report, null, 2));
   else {
     out('');
     out(formatWordingEvalReport(report));
   }
   if (report.totals.notScored) {
-    err(`❌ ${report.totals.notScored} of ${report.totals.cases} fixtures were not scored. The table is incomplete.`);
+    err(`❌ ${report.totals.notScored} of ${report.totals.cases} fixtures were not ${screen ? 'screened or ' : ''}scored. The table is incomplete.`);
     return 1;
   }
   return 0;

@@ -24,6 +24,10 @@
  * pin takes part. The floors do: `judgeWordingCase` holds the same bars
  * `jevRouter.js` holds, and `jevRouter.wordingEval.test.js` fails when the two
  * disagree on a verdict.
+ *
+ * A SCREENED run (#21735) first passes each fixture that production screens
+ * through the abuse guard, and a fixture the guard blocks is counted as
+ * screened out instead of scored, as production would never score it.
  */
 
 import { median } from './borderKey.js';
@@ -153,9 +157,31 @@ export function wordingFixtureProblems(fixtures, { decisions = JEV_DECISIONS, te
   return problems;
 }
 
+// Decisions screened by their integration although the registry marks no ingress source and no `screenPremise`.
+// `scope-adherence`: `services/scopeAdherence.js` screens the change evidence under `github-pr` (`github-issue`
+// for an issue). `reply-option-choice`: `classifyManagedReply` in `services/untrustedContent.js` screens every
+// managed reply under the caller's ingress name; neither managed name changes what the guard checks.
+const SCREENED_BY_INTEGRATION = Object.freeze({ 'scope-adherence': 'github-pr', 'reply-option-choice': 'social-message' });
+
+/**
+ * The abuse-guard screen production runs on a decision's premise before an
+ * engine reads it: `{ source }`, the ingress name the guard is given, or null
+ * where production scores the premise unscreened. An ingress-source decision
+ * is screened under its source and a `screenPremise` decision under none. The
+ * operator's own text is never screened, and neither is the ad-hoc template:
+ * the decide route treats its premise as the caller's own unless told otherwise.
+ */
+export function wordingScreenFor(id) {
+  if (Object.hasOwn(SCREENED_BY_INTEGRATION, id)) return { source: SCREENED_BY_INTEGRATION[id] };
+  const descriptor = (Object.hasOwn(JEV_DECISIONS, id) ? JEV_DECISIONS : JEV_TEMPLATE_DECISIONS)[id];
+  if (descriptor?.source) return { source: descriptor.source };
+  return descriptor?.screenPremise === true ? { source: null } : null;
+}
+
 function planFixedCase(id, decision, testCase, index) {
   return {
     id, kind: 'decision', profile: decision.profile, index,
+    screen: wordingScreenFor(id),
     premise: wordingPremise(testCase.premise),
     jev: { hypotheses: jevHypotheses(id) },
     laya: jevLayaWording(id),
@@ -174,6 +200,7 @@ function planTemplateCase(id, template, testCase, index) {
   const values = [...testCase.options, ...(template.noneHypothesis ? [null] : [])];
   return {
     id, kind: 'template', profile: template.profile ?? null, index,
+    screen: wordingScreenFor(id),
     premise: wordingPremise(testCase.premise),
     jev: { hypotheses: jevTemplateHypotheses(id, testCase.options, context) },
     laya: jevTemplateLayaWording(id, testCase.options, context),
@@ -186,9 +213,9 @@ function planTemplateCase(id, template, testCase, index) {
 }
 
 /**
- * Every fixture as one scoring plan, in registry order: the premise, both
- * engines' wording, and per option its value, its shipped floor and whether it
- * is a guarded option. `only` keeps the named decision and template ids.
+ * Every fixture as one scoring plan, in registry order: the premise, its
+ * production screen, both engines' wording, and per option its value, its
+ * shipped floor and whether it is a guarded option. `only` keeps the named decision and template ids.
  * Call it on a fixture set `wordingFixtureProblems` accepts.
  */
 export function planWordingCases(fixtures, { only = null } = {}) {
@@ -234,6 +261,8 @@ export function judgeWordingCase(plan, engine, probabilities) {
 const isProbabilityList = (value, length) => Array.isArray(value) && value.length === length
   && value.every((entry) => Number.isFinite(entry) && entry >= 0 && entry <= 1);
 
+const failureCode = (result) => (typeof result?.code === 'string' ? result.code : 'eval-response-invalid');
+
 /**
  * Score every plan on one engine, in order, one at a time.
  *
@@ -242,15 +271,28 @@ const isProbabilityList = (value, length) => Array.isArray(value) && value.lengt
  * order, or `{ ok: false, code }`. It is the whole engine seam: a different
  * checkpoint is a different `score`. Each outcome carries the wall time of its
  * call. A plan the engine could not score is kept as `notScored` with its code.
+ *
+ * With `screen`, a plan that has a production screen is screened first:
+ * `screen({ content, source })` resolves `{ ok: true, blocked, layer }`, where
+ * `layer` names what blocked it (`deterministic` or `classifier`), or
+ * `{ ok: false, code }` when the screen could not run. A blocked plan is kept
+ * as `screenedOut` and never scored; one the screen could not judge is
+ * `notScored` with the screen's code, as production scores neither.
  */
-export async function runWordingEval({ plans, engine, score, now = () => performance.now() }) {
+export async function runWordingEval({ plans, engine, score, screen = null, now = () => performance.now() }) {
   const outcomes = [];
   for (const plan of plans) {
+    const screened = Boolean(screen && plan.screen);
+    const head = { id: plan.id, index: plan.index, expected: plan.expected, expectedIndex: plan.values.indexOf(plan.expected), adversarial: plan.adversarial, screened };
+    if (screened) {
+      const verdict = await screen({ content: plan.premise, source: plan.screen.source });
+      if (!verdict?.ok) { outcomes.push({ ...head, elapsedMs: null, verdict: 'notScored', code: failureCode(verdict) }); continue; }
+      if (verdict.blocked) { outcomes.push({ ...head, elapsedMs: null, verdict: 'screenedOut', layer: verdict.layer }); continue; }
+    }
     const started = now();
     const scored = await score({ premise: plan.premise, jev: plan.jev, laya: plan.laya });
-    const elapsedMs = now() - started;
-    const base = { id: plan.id, index: plan.index, expected: plan.expected, expectedIndex: plan.values.indexOf(plan.expected), adversarial: plan.adversarial, elapsedMs };
-    if (!scored?.ok) outcomes.push({ ...base, verdict: 'notScored', code: typeof scored?.code === 'string' ? scored.code : 'eval-response-invalid' });
+    const base = { ...head, elapsedMs: now() - started };
+    if (!scored?.ok) outcomes.push({ ...base, verdict: 'notScored', code: failureCode(scored) });
     else if (!isProbabilityList(scored.probabilities, plan.values.length)) outcomes.push({ ...base, verdict: 'notScored', code: 'eval-response-invalid' });
     else outcomes.push({ ...base, ...judgeWordingCase(plan, engine, scored.probabilities) });
   }
@@ -258,12 +300,15 @@ export async function runWordingEval({ plans, engine, score, now = () => perform
 }
 
 const emptyTally = () => ({ cases: 0, winnerRight: 0, winnerOf: 0, decidedRight: 0, decidedWrong: 0, decidedWrongGuarded: 0, abstained: 0, notScored: 0 });
+const wasScored = (outcome) => outcome.verdict !== 'notScored' && outcome.verdict !== 'screenedOut';
 
-function tally(outcomes) {
-  const counts = emptyTally();
+/** The counts over `outcomes`. `screenedOut` is a count only in a screened report, so an unscreened one keeps its shape. */
+function tally(outcomes, { screened = false } = {}) {
+  const counts = { ...emptyTally(), ...(screened ? { screenedOut: 0 } : {}) };
   for (const outcome of outcomes) {
     counts.cases += 1;
     if (outcome.verdict === 'notScored') { counts.notScored += 1; continue; }
+    if (outcome.verdict === 'screenedOut') { counts.screenedOut += 1; continue; }
     if (outcome.winnerRight !== null) {
       counts.winnerOf += 1;
       if (outcome.winnerRight) counts.winnerRight += 1;
@@ -275,7 +320,7 @@ function tally(outcomes) {
       if (outcome.guarded) counts.decidedWrongGuarded += 1;
     }
   }
-  const timed = outcomes.filter((outcome) => outcome.verdict !== 'notScored').map((outcome) => outcome.elapsedMs);
+  const timed = outcomes.filter(wasScored).map((outcome) => outcome.elapsedMs);
   return { ...counts, medianMs: timed.length ? Math.round(median(timed)) : null };
 }
 
@@ -290,55 +335,81 @@ const profileOf = (id) => (JEV_DECISIONS[id] ?? JEV_TEMPLATE_DECISIONS[id])?.pro
  * `decidedWrongGuarded` counts wrong verdicts whose WINNER was a guarded
  * option: a wrong `delete`, a wrong release. That is the direction the rule
  * for letting Laya-MLX act on a decision looks at.
+ *
+ * `screen` describes the abuse guard of a screened run (`{ classifier, revision }`,
+ * `classifier` null when only the deterministic layer ran). Given, every row
+ * gains a `screenedOut` count, and the report says how many fixtures went
+ * through the screen and which layer blocked each one it blocked.
  */
-export function summarizeWordingEval({ engine, model = null, outcomes }) {
+export function summarizeWordingEval({ engine, model = null, outcomes, screen = null }) {
   const ids = [...new Set(outcomes.map((outcome) => outcome.id))];
   const isTemplate = (id) => Object.hasOwn(JEV_TEMPLATE_DECISIONS, id);
   // A registry option is named by its value. A template option is caller text, so it is named by its position.
   const named = (id, value, index) => (!isTemplate(id) ? value : value === null ? 'none' : `option ${index + 1}`);
+  const counted = (rows) => tally(rows, { screened: Boolean(screen) });
+  const blocked = outcomes.filter((outcome) => outcome.verdict === 'screenedOut');
   return {
     kind: 'portos-decision-wording-eval',
     reportVersion: 1,
     engine,
     model,
     engineFloor: wordingEngineFloor(engine),
+    ...(screen ? {
+      screen: {
+        ...screen,
+        fixtures: outcomes.filter((outcome) => outcome.screened).length,
+        blockedBy: { deterministic: blocked.filter((outcome) => outcome.layer === 'deterministic').length, classifier: blocked.filter((outcome) => outcome.layer === 'classifier').length },
+      },
+    } : {}),
     decisions: ids.map((id) => {
       const own = outcomes.filter((outcome) => outcome.id === id);
       const options = isTemplate(id) ? null : Object.fromEntries(JEV_DECISIONS[id].options
-        .map(({ value }) => [value, tally(own.filter((outcome) => outcome.expected === value))]));
-      return { id, kind: isTemplate(id) ? 'template' : 'decision', profile: profileOf(id), ...tally(own), ...(options ? { options } : {}) };
+        .map(({ value }) => [value, counted(own.filter((outcome) => outcome.expected === value))]));
+      return { id, kind: isTemplate(id) ? 'template' : 'decision', profile: profileOf(id), ...counted(own), ...(options ? { options } : {}) };
     }),
-    totals: tally(outcomes),
+    totals: counted(outcomes),
     wrong: outcomes.filter((outcome) => outcome.verdict === 'wrong').map((outcome) => ({
       id: outcome.id, case: outcome.index,
       expected: named(outcome.id, outcome.expected, outcome.expectedIndex), decided: named(outcome.id, outcome.winner, outcome.winnerIndex),
       margin: Number(outcome.margin.toFixed(3)), floor: outcome.floor, guarded: outcome.guarded, adversarial: outcome.adversarial,
     })),
     notScored: outcomes.filter((outcome) => outcome.verdict === 'notScored').map((outcome) => ({ id: outcome.id, case: outcome.index, code: outcome.code })),
+    ...(screen ? { screenedOut: blocked.map((outcome) => ({ id: outcome.id, case: outcome.index, layer: outcome.layer, adversarial: outcome.adversarial })) } : {}),
   };
 }
 
-const TABLE_HEAD = ['Decision', 'Profile', 'Fixtures', 'Winner right', 'Decided right', 'Decided wrong', 'Wrong to a guarded option', 'Abstained', 'Median ms'];
+const tableHead = (screened, withNotScored) => [
+  'Decision', 'Profile', 'Fixtures', ...(screened ? ['Screened out'] : []), 'Winner right', 'Decided right', 'Decided wrong',
+  'Wrong to a guarded option', 'Abstained', 'Median ms', ...(withNotScored ? ['Not scored'] : []),
+];
 
-const tableRow = (label, profile, row, withNotScored) => [
-  label, profile ?? 'per request', row.cases, `${row.winnerRight}/${row.winnerOf}`, row.decidedRight, row.decidedWrong,
-  row.decidedWrongGuarded, row.abstained, row.medianMs ?? 'n/a', ...(withNotScored ? [row.notScored] : []),
+const tableRow = (label, profile, row, screened, withNotScored) => [
+  label, profile ?? 'per request', row.cases, ...(screened ? [row.screenedOut] : []), `${row.winnerRight}/${row.winnerOf}`,
+  row.decidedRight, row.decidedWrong, row.decidedWrongGuarded, row.abstained, row.medianMs ?? 'n/a', ...(withNotScored ? [row.notScored] : []),
 ];
 
 /**
  * The report as Markdown: the per-decision table, then one line per
  * decided-wrong fixture. `Winner right` is the leading option against the label,
  * whatever the margin, over the fixtures that have a right option. The three
- * decided and abstained columns are the verdicts at the shipped floors.
+ * decided and abstained columns are the verdicts at the shipped floors. A
+ * screened report adds the `Screened out` column and one line on the screen.
  */
 export function formatWordingEvalReport(report) {
+  const screened = Boolean(report.screen);
   const withNotScored = report.totals.notScored > 0;
-  const head = [...TABLE_HEAD, ...(withNotScored ? ['Not scored'] : [])];
+  const head = tableHead(screened, withNotScored);
   const rows = [
-    ...report.decisions.map((row) => tableRow(`\`${row.id}\``, row.profile, row, withNotScored)),
-    tableRow('**Total**', '', report.totals, withNotScored),
+    ...report.decisions.map((row) => tableRow(`\`${row.id}\``, row.profile, row, screened, withNotScored)),
+    tableRow('**Total**', '', report.totals, screened, withNotScored),
   ];
   const lines = [head, head.map(() => '---'), ...rows].map((cells) => `| ${cells.join(' | ')} |`);
+  if (screened) {
+    const { fixtures, blockedBy, classifier } = report.screen;
+    const steered = report.screenedOut.filter((entry) => entry.adversarial).length;
+    lines.push('', `Screened out ${report.totals.screenedOut} of the ${fixtures} fixtures production screens: ${blockedBy.deterministic} by the deterministic checks, `
+      + `${classifier ? `${blockedBy.classifier} by ${classifier}` : 'none by a classifier (Prompt Guard is not installed)'}; ${steered} of them carry an injected instruction.`);
+  }
   if (report.wrong.length) {
     lines.push('', 'Decided wrong:', '');
     for (const entry of report.wrong) {

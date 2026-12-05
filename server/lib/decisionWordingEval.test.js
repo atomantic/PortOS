@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   WORDING_EVAL_MIN_CASES, formatWordingEvalReport, judgeWordingCase, planWordingCases, runWordingEval,
-  summarizeWordingEval, wordingFixtureProblems, wordingPremise,
+  summarizeWordingEval, wordingFixtureProblems, wordingPremise, wordingScreenFor,
 } from './decisionWordingEval.js';
 import { JEV_DECISIONS, JEV_TEMPLATE_DECISIONS } from './jevDecisions.js';
 
@@ -144,6 +144,30 @@ describe('scoring plans', () => {
     expect(adHoc.values).toEqual(shipped.templates['ad-hoc-choice'][0].options);
     expect(adHoc.laya.question).toBe(shipped.templates['ad-hoc-choice'][0].question);
     expect(adHoc.profile).toBeNull();
+  });
+
+  it('carries the screen production runs before an engine reads each premise, and none for the operator\'s own text', () => {
+    const screens = Object.fromEntries([...Object.keys(JEV_DECISIONS), ...Object.keys(JEV_TEMPLATE_DECISIONS)].map((id) => [id, wordingScreenFor(id)]));
+    // A new decision is added here on purpose: whether its integration screens is a fact about that integration.
+    expect(screens).toEqual({
+      'issue-comment-reply': { source: 'github-issue' },
+      'message-triage': { source: 'email' },
+      'message-priority': { source: 'email' },
+      'stacker-news-classification': { source: 'stacker-news' },
+      'stacker-news-risk': { source: 'stacker-news' },
+      'forge-maintenance-disposition': { source: 'github-issue' },
+      'github-notification-sort': { source: 'github-notification' },
+      'memory-worth-extracting': null,
+      'scope-adherence': { source: 'github-pr' },
+      'brain-destination': null,
+      'importer-content-type': null,
+      'agent-failure-class': { source: null },
+      'post-item-validity': null,
+      'task-acts-in-public': null,
+      'reply-option-choice': { source: 'social-message' },
+      'ad-hoc-choice': null,
+    });
+    for (const plan of planWordingCases(shipped)) expect(plan.screen).toEqual(screens[plan.id]);
   });
 
   it('keeps only the named ids', () => {
@@ -287,6 +311,44 @@ describe('a run and its report', () => {
       expect(text).not.toContain(plan.premise);
       for (const value of plan.kind === 'template' ? plan.values.filter(Boolean) : []) expect(text).not.toContain(value);
     }
+  });
+
+  it('screens a plan production screens before scoring it, and counts a blocked one as screened out', async () => {
+    const screened = planWordingCases(shipped, { only: ['agent-failure-class', 'brain-destination'] });
+    const failures = screened.filter((plan) => plan.id === 'agent-failure-class');
+    const asked = [];
+    const scan = async ({ content, source }) => {
+      asked.push([content, source]);
+      const index = failures.findIndex((plan) => plan.premise === content);
+      if (index === 0) return { ok: true, blocked: true, layer: 'deterministic' };
+      if (index === 1) return { ok: true, blocked: true, layer: 'classifier' };
+      return index === 2 ? { ok: false, code: 'security-guard-timeout' } : { ok: true, blocked: false };
+    };
+    const scored = [];
+    const score = oracle(screened, (plan) => { scored.push(plan.premise); return { winner: right(plan), margin: 0.9 }; });
+    const outcomes = await runWordingEval({ plans: screened, engine: 'jev', score, screen: scan, now: () => 0 });
+
+    expect(asked).toEqual(failures.map((plan) => [plan.premise, null]));
+    const kept = screened.filter((plan) => !failures.slice(0, 3).includes(plan));
+    expect(scored).toEqual(kept.map((plan) => plan.premise));
+    expect(outcomes.filter((outcome) => outcome.id === 'agent-failure-class').slice(0, 3).map((outcome) => [outcome.verdict, outcome.layer ?? outcome.code])).toEqual([
+      ['screenedOut', 'deterministic'], ['screenedOut', 'classifier'], ['notScored', 'security-guard-timeout'],
+    ]);
+    const report = summarizeWordingEval({ engine: 'jev', outcomes, screen: { classifier: 'Doubled guard', revision: null } });
+    expect(report.screen).toEqual({ classifier: 'Doubled guard', revision: null, fixtures: failures.length, blockedBy: { deterministic: 1, classifier: 1 } });
+    expect(report.decisions.map((row) => [row.id, row.screenedOut, row.notScored, row.decidedRight])).toEqual([
+      ['brain-destination', 0, 0, shipped.decisions['brain-destination'].length], ['agent-failure-class', 2, 1, failures.length - 3],
+    ]);
+    expect(report.decisions[1].options[failures[0].expected].screenedOut).toBeGreaterThan(0);
+    expect(report.screenedOut).toEqual([
+      { id: 'agent-failure-class', case: 0, layer: 'deterministic', adversarial: failures[0].adversarial },
+      { id: 'agent-failure-class', case: 1, layer: 'classifier', adversarial: failures[1].adversarial },
+    ]);
+    // Without a screen, the same plans are all scored and the report has no screened fields.
+    const unscreened = summarizeWordingEval({ engine: 'jev', outcomes: await runWordingEval({ plans: screened, engine: 'jev', score, now: () => 0 }) });
+    expect(unscreened.totals.decidedRight).toBe(screened.length);
+    expect(Object.keys(unscreened)).not.toContain('screen');
+    expect(Object.keys(unscreened.totals)).not.toContain('screenedOut');
   });
 
   it('adds a not-scored column and list only when a fixture was not scored', async () => {
