@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { installStandaloneDownloadHandler, prepareDownload } from '../lib/standaloneDownload.js';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 
 // Keep Modal + ProgressBar out of the cold-load bundle until a standalone download opens it.
 const LazyDownloadModal = lazyWithReload(() => import('./DownloadModal.jsx'));

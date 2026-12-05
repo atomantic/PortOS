@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getMusicVideoMidiPlanning } from '../../services/apiMusicVideo.js';
-import { formatDurationSec } from '../../utils/formatters.js';
+import { formatDurationSec } from '../../lib/formatters.js';
 
 /**
  * The exact lines shot planning and Cast & Sets quote from the project's MIDI

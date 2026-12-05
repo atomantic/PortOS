@@ -25,7 +25,7 @@ import EmptyState from '../components/EmptyState';
 import toast from '../components/ui/Toast';
 import Drawer from '../components/Drawer';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
-import { timeAgo } from '../utils/formatters';
+import { timeAgo } from '../lib/formatters';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import CommissionConfigForm from '../components/creative-commission/CommissionConfigForm.jsx';
 import { toastRunOutcome } from '../components/creative-commission/runOutcomeToast.jsx';

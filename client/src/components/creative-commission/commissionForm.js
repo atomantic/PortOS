@@ -7,7 +7,7 @@
  * Kept side-effect-free so both surfaces map record ↔ form identically.
  */
 
-import { describeRecurrence } from '../../utils/cronHelpers.js';
+import { describeRecurrence } from '../../lib/cronHelpers.js';
 import { BOARD_FOLLOW_UNIVERSE, BOARD_NONE } from '../../lib/styleSourceChoice.js';
 
 // The brief field caps are the server's own (server/lib/creativeBriefLimits.js),

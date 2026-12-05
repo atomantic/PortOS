@@ -3,13 +3,13 @@ import PageHeader from '../components/PageHeader';
 import { Eraser, Upload, Download, ShieldCheck, Sparkles, Brush, Square, Undo2, X, Cpu, Zap, Save } from '../components/icons';
 import toast from '../components/ui/Toast';
 import FilePickerButton from '../components/ui/FilePickerButton';
-import { IMAGE_ACCEPT } from '../utils/fileUpload';
+import { IMAGE_ACCEPT } from '../lib/fileUpload';
 import BrailleSpinner from '../components/BrailleSpinner';
 import IgnoreZonePainter from '../components/media/IgnoreZonePainter';
 import { getRegenAvailability } from '../services/apiImageVideo.js';
 import { fetchCleanResult, cleanImage, saveCleanResult } from '../services/apiMedia.js';
 import useMediaJobProgress from '../hooks/useMediaJobProgress';
-import { formatBytes } from '../utils/formatters';
+import { formatBytes } from '../lib/formatters';
 
 const ALLOWED_EXT = /\.(png|jpe?g|webp)$/i;
 const ALLOWED_MIME = /^image\/(png|jpe?g|webp)$/i;

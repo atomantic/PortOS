@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { formatTimecode } from '../../utils/formatters.js';
+import { formatTimecode } from '../../lib/formatters.js';
 import { lyricSetupState } from '../../lib/musicVideoStages.js';
 import CompositionPreviewPlayer from './CompositionPreviewPlayer.jsx';
 

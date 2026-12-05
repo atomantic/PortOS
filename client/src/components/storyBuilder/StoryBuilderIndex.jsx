@@ -12,7 +12,7 @@ import useDrawerTab from '../../hooks/useDrawerTab';
 import useStoryImportIntake from './useStoryImportIntake';
 import { useCatalogTypes } from '../../hooks/useCatalogTypes.jsx';
 import { getCatalogType, payloadSnippet } from '../../lib/catalogTypes';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import { listStorySessions, createStorySession } from '../../services/apiStoryBuilder.js';
 import { listCatalogIngredientsByIds } from '../../services/apiCatalog.js';
 import { IMPORTER_CONTENT_TYPES } from '../../services/apiImporter.js';

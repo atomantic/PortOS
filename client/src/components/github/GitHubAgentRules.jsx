@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { Bot, Pencil, Plus, X } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector';
 import useRunWithPicker from '../../hooks/useRunWithPicker';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import { AGENT_RULE_KINDS, REASON_RULE_KIND_VALUES, RULE_ACTIONS, actionsForKind, ruleActionOf } from './githubTriageLabels';
 import { describeAgentPin } from './GitHubAgentPinForm';
 import { MergeOptions, DEFAULT_MERGE_METHOD, MERGE_METHOD_LABELS } from '../apps/tabs/PullRequestActionControls';

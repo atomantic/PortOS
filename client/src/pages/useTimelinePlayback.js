@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { clamp } from '../utils/formatters';
+import { clamp } from '../lib/formatters';
 import { findSegmentAt, audioTrackStateAt, segmentVolumeAt } from '../lib/videoTimelineModel';
 
 export function useTimelinePlayback({ playSegments, playTracks, clipVolume, total, metaFor, playheadRef, visible }) {

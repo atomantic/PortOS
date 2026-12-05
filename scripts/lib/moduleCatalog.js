@@ -11,8 +11,8 @@ export const CATALOG_DIRS = Object.freeze([
   'server/lib/provider',
   'server/lib/schemaVersions',
   'client/src/lib',
+  'client/src/lib/providers',
   'client/src/hooks',
-  'client/src/utils',
   'client/src/services',
 ]);
 

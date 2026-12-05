@@ -3,7 +3,7 @@
  * and deterministic worked steps for drill misses and historical review.
  */
 
-import { formatCount } from '../utils/formatters';
+import { formatCount } from './formatters';
 
 const value = (base, exponent) => formatCount(Math.pow(base, exponent));
 

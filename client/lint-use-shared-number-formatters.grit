@@ -33,7 +33,7 @@ or {
   JsCallExpression(callee = JsStaticMemberExpression(member = `toLocaleString`)) as $call where {
     register_diagnostic(
       span = $call,
-      message = "Use formatCount for numbers or the appropriate date formatter from utils/formatters.js.",
+      message = "Use formatCount for numbers or the appropriate date formatter from lib/formatters.js.",
       severity = "error"
     )
   },
@@ -54,7 +54,7 @@ or {
   } as $format where {
     register_diagnostic(
       span = $format,
-      message = "Use formatPercent or formatUsd from utils/formatters.js to render this amount.",
+      message = "Use formatPercent or formatUsd from lib/formatters.js to render this amount.",
       severity = "error"
     )
   }

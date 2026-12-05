@@ -9,7 +9,7 @@
  * pin membership is the server's `modelPinIsOffered` (`server/lib/modelPinMembership.js`),
  * never a second rule. Generation-control tables mirror `server/lib/opencodeConfig.js`
  * and `server/lib/aiToolkit/internal/generationOptions.js`. CLIENT-ONLY helpers have
- * no server twin. Re-exported by `./providers.js`.
+ * no server twin.
  */
 
 import { isGatewayBackedProvider } from './providerGateways.js';
@@ -21,10 +21,10 @@ import {
   filterSelectableModels,
   isConfiguredDefaultModel,
   splitAntigravityModel,
-} from '../../../server/lib/provider/providerModels.js';
+} from '../../../../server/lib/provider/providerModels.js';
 // Taken from the browser-safe leaf: `localProviderRuntime.js` reaches `zod` (not a client dependency).
-import { collapseSplashModelAliases, SPLASH_INKLING_ALIAS, SPLASH_MODEL } from '../../../server/lib/splashRuntime.js';
-import { localRuntimeKind, modelPinIsOffered } from '../../../server/lib/modelPinMembership.js';
+import { collapseSplashModelAliases, SPLASH_INKLING_ALIAS, SPLASH_MODEL } from '../../../../server/lib/splashRuntime.js';
+import { localRuntimeKind, modelPinIsOffered } from '../../../../server/lib/modelPinMembership.js';
 
 export {
   CODEX_CONFIGURED_DEFAULT,
@@ -43,7 +43,7 @@ export {
   splitAntigravityModel,
   antigravityBaseModels,
   antigravityModelEffortLevels,
-} from '../../../server/lib/provider/providerModels.js';
+} from '../../../../server/lib/provider/providerModels.js';
 
 /**
  * Alphabetize model options (strings or `{ id, name }`) by displayed name without

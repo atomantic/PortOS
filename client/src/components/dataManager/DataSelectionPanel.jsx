@@ -1,6 +1,6 @@
 import { Link } from '../../lib/router/index.js';
 import ProgressBar from '../ui/ProgressBar';
-import { formatBytes, formatCount, formatPercent } from '../../utils/formatters';
+import { formatBytes, formatCount, formatPercent } from '../../lib/formatters';
 import { DATA_KINDS, dataKindOf } from './dataKinds';
 
 const WORTH_A_LOOK_LIMIT = 6;

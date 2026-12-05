@@ -11,7 +11,7 @@
 
 import { Image as ImageIcon, Images, X } from '../icons';
 import FilePickerButton from '../ui/FilePickerButton';
-import { IMAGE_ACCEPT } from '../../utils/fileUpload';
+import { IMAGE_ACCEPT } from '../../lib/fileUpload';
 
 export default function InitImagePicker({
   initImage,

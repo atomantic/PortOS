@@ -1,4 +1,4 @@
-import { formatTimeOfDaySeconds } from '../../utils/formatters';
+import { formatTimeOfDaySeconds } from '../../lib/formatters';
 
 const levelColors = {
   info: 'text-port-accent',

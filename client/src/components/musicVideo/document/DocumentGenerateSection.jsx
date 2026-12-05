@@ -1,5 +1,5 @@
 import { compactButtonClass as buttonCls, inputXsClass as inputCls } from '../controlClasses.js';
-import { supportsToolFreeOneShot, toolFreeOneShotSelectionPolicy } from '../../../utils/providerSelection.js';
+import { supportsToolFreeOneShot, toolFreeOneShotSelectionPolicy } from '../../../lib/providers/providerSelection.js';
 import { musicVideoDocumentRenderer } from '../../../../../server/lib/musicVideo/musicVideoMediaPolicy.js';
 import { useEffect, useId, useState } from 'react';
 import { MUSIC_VIDEO_DIRECTOR_NOTE_MAX } from '../../../../../server/lib/musicVideo/musicVideoLimits.js';

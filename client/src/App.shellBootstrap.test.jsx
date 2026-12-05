@@ -34,7 +34,7 @@ const SidebarConsumer = memo(function SidebarConsumer() {
   return null;
 });
 
-vi.mock('./utils/lazyWithReload', async (importOriginal) => {
+vi.mock('./lib/lazyWithReload', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     lazyWithReload: (loader) => (String(loader).includes('NotificationDropdown')

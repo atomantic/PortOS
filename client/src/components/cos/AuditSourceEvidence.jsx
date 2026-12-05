@@ -1,4 +1,4 @@
-import { formatCount, formatDateTime } from '../../utils/formatters';
+import { formatCount, formatDateTime } from '../../lib/formatters';
 
 export default function AuditSourceEvidence({ evidence }) {
   if (!evidence) return null;

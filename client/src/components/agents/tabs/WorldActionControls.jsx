@@ -10,7 +10,7 @@ import {
   moltworldWsInteract,
   moltworldSay
 } from '../../../services/apiAccounts.js';
-import { formatCooldown } from '../../../utils/formatters';
+import { formatCooldown } from '../../../lib/formatters';
 
 export function useWorldActionControls({
   accountId, agentId, wsConnected, updateFromJoinResponse, fetchStatus, fetchRateLimits, fetchHistory

@@ -2,7 +2,7 @@ import { FormField } from '../ui/FormField';
 import HostedClipFields from './HostedClipFields.jsx';
 import { hostedVideoClipOptions } from '../../lib/hostedVideoClipOptions.js';
 import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_DEFAULT_TEXT_VIDEO_MODEL, FAL_VIDEO_MODELS, estimateFalVideoCostUsd, falCapabilityHint } from '../../lib/falVideoModels.js';
-import { formatUsd } from '../../utils/formatters';
+import { formatUsd } from '../../lib/formatters';
 
 /** `clip` is the form's fal picks (`{ modelId, duration, resolution, generateAudio }`); `setClip` patches them. */
 export default function FalVideoSettings({ mode, clip, setClip, width, height }) {

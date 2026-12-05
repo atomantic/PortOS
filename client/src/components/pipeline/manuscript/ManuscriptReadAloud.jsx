@@ -23,7 +23,7 @@ import Modal from '../../ui/Modal';
 import VoicePicker from '../../voice/VoicePicker';
 import toast from '../../ui/Toast';
 import ProgressBar from '../../ui/ProgressBar';
-import { formatDurationMs } from '../../../utils/formatters';
+import { formatDurationMs } from '../../../lib/formatters';
 import SpokenCheckChip, { countLinesNeedingListen } from '../SpokenCheckChip';
 import {
   acceptNarrationSegmentSpeech,

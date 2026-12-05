@@ -32,7 +32,7 @@ import MonthView from './MonthView';
 import WeekView from './WeekView';
 import DayView from './DayView';
 import ChronotypeOverlay from './ChronotypeOverlay';
-import { formatDateFull } from '../../utils/formatters';
+import { formatDateFull } from '../../lib/formatters';
 
 // A pale entry from Google's own subcalendar palette — the class of color that
 // rendered near-invisible on the day themes.

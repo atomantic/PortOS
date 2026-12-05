@@ -18,7 +18,7 @@ import { useBackupRun } from '../hooks/useBackupRun';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { useTimeTick } from '../hooks/useTimeTick';
 import { equalByKeys, equalListByKeys } from '../lib/compareHelpers';
-import { formatCount, formatDurationMs, timeAgo, timeUntil } from '../utils/formatters';
+import { formatCount, formatDurationMs, timeAgo, timeUntil } from '../lib/formatters';
 import { pluralize } from '../lib/textUtils';
 
 const RESOURCE_EVENTS = ['backup:changed'];

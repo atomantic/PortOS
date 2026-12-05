@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import toast from '../../ui/Toast';
-import { formatBytes, timeAgo } from '../../../utils/formatters.js';
+import { formatBytes, timeAgo } from '../../../lib/formatters.js';
 import { getMusicVideoCompositionDocument } from '../../../services/apiMusicVideo.js';
 import DocumentSourceSection from './DocumentSourceSection.jsx';
 import DocumentGenerateSection from './DocumentGenerateSection.jsx';

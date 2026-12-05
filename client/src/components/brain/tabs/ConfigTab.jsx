@@ -2,9 +2,9 @@ import { useState, useEffect } from 'react';
 import { getProviders } from '../../../services/apiProviders.js';
 import { getBrainSettings, syncBrainData, updateBrainSettings } from '../../../services/apiBrain.js';
 import { getEmbeddingStatus } from '../../../services/apiMemory.js';
-import { filterSelectableModels } from '../../../utils/providerModels';
+import { filterSelectableModels } from '../../../lib/providers/providerModels';
 import ProviderModelSelector from '../../ProviderModelSelector';
-import { formatDateTime, formatPercent } from '../../../utils/formatters';
+import { formatDateTime, formatPercent } from '../../../lib/formatters';
 import {Settings,
   Save,
   Zap,

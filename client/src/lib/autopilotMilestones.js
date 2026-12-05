@@ -16,7 +16,7 @@
  * rather than living inline in JSX.
  */
 
-import { clamp } from '../utils/formatters';
+import { clamp } from './formatters';
 
 // Human labels for each conductor step kind (mirrors the `kind` values
 // seriesAutopilot/stepResolver.js can return). Lives here rather than in a

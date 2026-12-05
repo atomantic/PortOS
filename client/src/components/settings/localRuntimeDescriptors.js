@@ -20,7 +20,7 @@ import {
   stopSlotstreamServer,
   upgradeLlamaServer,
 } from '../../services/apiLocalLlm.js';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 
 export const RUNTIME_CHANGE_LABELS = { install: 'Install', upgrade: 'Update', repair: 'Repair', uninstall: 'Uninstall' };
 

@@ -9,7 +9,7 @@ import { previousPathRedirects, previousPathTarget } from './lib/previousPaths';
 import PageLoader from './components/PageLoader';
 import useFeatureUsageBeacon from './components/featureUsage/useFeatureUsageBeacon';
 import { readShellBootstrap } from './services/shellBootstrap.js';
-import { lazyWithReload } from './utils/lazyWithReload';
+import { lazyWithReload } from './lib/lazyWithReload';
 import useDocumentTitle from './hooks/useDocumentTitle.js';
 
 // Direct links to other pages should not download the dashboard's grid/editor.

@@ -5,7 +5,7 @@
  * An explicit route-error retry can also purge them when the live shell is reachable.
  */
 
-import { safeReadSession, safeWriteSession } from '../lib/safeStorage.js';
+import { safeReadSession, safeWriteSession } from './safeStorage.js';
 import { sleep } from './sleep.js';
 
 // Cross-browser detection for stale dynamic-import chunk errors that happen

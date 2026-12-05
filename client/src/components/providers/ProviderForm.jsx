@@ -1,12 +1,12 @@
-import { hardwareUnavailableReason } from '../../utils/systemCapabilities';
+import { hardwareUnavailableReason } from '../../lib/systemCapabilities';
 import { useState } from 'react';
 import { AlertTriangle, Braces, Cpu, Plug, SlidersHorizontal } from '../icons';
 import toast from '../ui/Toast';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { deriveProviderPreset, updateProvider, createProvider } from '../../services/apiProviders.js';
-import { mergeModelLists, generationControlsFor } from '../../utils/providerModels';
-import { mergeObservedContextWindows, withRuntimeContextWindow } from '../../utils/providerContextWindows';
-import { isOllamaBackedProvider } from '../../utils/providerTypes';
+import { mergeModelLists, generationControlsFor } from '../../lib/providers/providerModels';
+import { mergeObservedContextWindows, withRuntimeContextWindow } from '../../lib/providers/providerContextWindows';
+import { isOllamaBackedProvider } from '../../lib/providers/providerTypes';
 import Banner from '../ui/Banner';
 import Drawer from '../Drawer';
 import useDrawerTab from '../../hooks/useDrawerTab';

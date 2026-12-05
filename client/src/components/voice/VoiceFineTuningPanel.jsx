@@ -22,7 +22,7 @@ import {
   promoteFineTunedCheckpoint,
   startFineTuningJob,
 } from '../../services/apiVoice';
-import { formatCount, formatPercent, timeAgo } from '../../utils/formatters';
+import { formatCount, formatPercent, timeAgo } from '../../lib/formatters';
 import DraftNumber from '../ui/DraftNumber';
 
 const FINE_TUNE_EVENTS = ['voice:fine-tune:updated'];

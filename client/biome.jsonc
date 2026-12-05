@@ -112,7 +112,7 @@
     },
     {
       "path": "./lint-use-shared-number-formatters.grit",
-      "includes": ["src/**", "!src/utils/formatters.js", "!src/**/*.test.js", "!src/**/*.test.jsx"]
+      "includes": ["src/**", "!src/lib/formatters.js", "!src/**/*.test.js", "!src/**/*.test.jsx"]
     },
     {
       "path": "./lint-no-random-uuid.grit",
@@ -134,7 +134,7 @@
         "src/**/*.js",
         "src/**/*.jsx",
         "!src/lib/safeStorage.js",
-        "!src/utils/timeWindow.js",
+        "!src/lib/timeWindow.js",
         "!src/test/**",
         "!src/**/*.test.js",
         "!src/**/*.test.jsx"

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
-import { supportsToolFreeOneShot, toolFreeOneShotSelectionPolicy } from '../../utils/providerSelection.js';
+import { supportsToolFreeOneShot, toolFreeOneShotSelectionPolicy } from '../../lib/providers/providerSelection.js';
 import useProviderModels from '../../hooks/useProviderModels.js';
 
 /** Explicit authoring pin, separate from the brief/lyrics provider (which may be a TUI). */

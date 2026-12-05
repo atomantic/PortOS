@@ -2,7 +2,7 @@
 import {
   AUTONOMOUS_CHECKPOINT_LABELS, AUTONOMOUS_LYRICS_STEP_LABELS, AUTONOMOUS_SONG_STEP_LABELS,
 } from './musicVideoAutonomous.js';
-import { formatCount } from '../utils/formatters.js';
+import { formatCount } from './formatters.js';
 import { isNonBlankStr } from './textUtils';
 import { modeLabel } from './imageGenModes.js';
 import { latestMusicVideoReviewDraft } from '../../../server/lib/musicVideo/musicVideoReviewDraft.js';

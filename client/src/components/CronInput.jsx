@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DEFAULT_CRON, findCronExpressionError } from '../utils/cronHelpers';
+import { DEFAULT_CRON, findCronExpressionError } from '../lib/cronHelpers';
 import CronSchedulePicker from './CronSchedulePicker';
 import InlineConfirmRow from './ui/InlineConfirmRow';
 

@@ -6,7 +6,7 @@ import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 import BrailleSpinner from '../../BrailleSpinner';
 import Banner from '../../ui/Banner';
 import FilePickerButton from '../../ui/FilePickerButton';
-import { formatCount } from '../../../utils/formatters';
+import { formatCount } from '../../../lib/formatters';
 
 export default function SettingsTab({ onRefresh }) {
   // JSON import state

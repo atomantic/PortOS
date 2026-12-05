@@ -12,7 +12,7 @@ import { useModelLifecycle } from '../hooks/useModelLifecycle';
 import { GENERAL_FAMILY_ID, resolveFamilyId } from '../hooks/useThreejsModelFamilies';
 import { getThreejsModel, threejsModelSourceUrl } from '../services/apiThreejsModels.js';
 import toast from '../components/ui/Toast';
-import { timeAgo } from '../utils/formatters';
+import { timeAgo } from '../lib/formatters';
 import ModelReviewPanels from '../components/threejsModels/ModelReviewPanels';
 import useThreejsModelActions from '../components/threejsModels/useThreejsModelActions';
 

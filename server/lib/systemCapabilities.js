@@ -366,7 +366,7 @@ export const isHardwareCompatible = (compatibility) => compatibility?.state !== 
  * keeps every refusal reading the same. `subject` is what the message is about
  * (a model id, a pack name).
  *
- * Mirrored in `client/src/utils/systemCapabilities.js`, like `isHardwareCompatible`.
+ * Mirrored in `client/src/lib/systemCapabilities.js`, like `isHardwareCompatible`.
  */
 export const hardwareUnavailableReason = (subject, compatibility) => (
   `${subject} is unavailable on this machine: ${

@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { ChevronDown } from '../../icons';
 import { mindModelProgressLabel } from '../../../lib/mindTurnProgress.js';
-import { formatDateTime } from '../../../utils/formatters.js';
+import { formatDateTime } from '../../../lib/formatters.js';
 import { eventLabel, eventText } from './MindPanelParts.jsx';
 
 const ACTIVITY_LABELS = {

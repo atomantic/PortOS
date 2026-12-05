@@ -4,16 +4,16 @@ import { FormField } from '../ui/FormField';
 import ExecutionOptionsSelect from './ExecutionOptionsSelect.jsx';
 import ProviderModelAccess from './ProviderModelAccess';
 import ProviderModelAutocomplete from './ProviderModelAutocomplete';
-import { configuredDefaultIn, mergeModelLists, sortProviderModels } from '../../utils/providerModels';
-import { filterGenerationModels, isEmbeddingModel } from '../../utils/localModelHeuristics';
+import { configuredDefaultIn, mergeModelLists, sortProviderModels } from '../../lib/providers/providerModels';
+import { filterGenerationModels, isEmbeddingModel } from '../../lib/localModelHeuristics';
 import {
   filterHardwareCompatibleProviderModels,
   isProviderHardwareCompatible,
   isProviderModelHardwareCompatible,
-} from '../../utils/providerSelection';
-import { isProcessProvider } from '../../utils/providerTypes';
-import { modelOptionLabel } from '../../utils/providerContextWindows';
-import { configuredModelsOf, normalizeModelAccess, scopeModelsByAccess } from '../../utils/providerModelAccess';
+} from '../../lib/providers/providerSelection';
+import { isProcessProvider } from '../../lib/providers/providerTypes';
+import { modelOptionLabel } from '../../lib/providers/providerContextWindows';
+import { configuredModelsOf, normalizeModelAccess, scopeModelsByAccess } from '../../lib/providers/providerModelAccess';
 import { argList, liveHardwareFor, liveModelsFor, modelListFromText } from './providerFormData';
 
 // The four optional capability-tier overrides, in picker order (#8149).

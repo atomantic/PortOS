@@ -21,7 +21,7 @@ import {
   deletePipelinePerspectiveRewrite,
 } from '../../../services/apiPipeline.js';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
-import { timeAgo } from '../../../utils/formatters';
+import { timeAgo } from '../../../lib/formatters';
 
 const SOURCE_LABEL = { prose: 'prose', comicScript: 'comic script', teleplay: 'teleplay' };
 

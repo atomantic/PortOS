@@ -13,9 +13,9 @@ import { getAppTaskTypes, updateAppTaskTypeOverride, toggleAllAppTaskTypes } fro
 import { getCosSchedule, getCosStatus, resumeCos, triggerCosOnDemandTask } from '../../../services/apiAgents.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import { AGENT_OPTIONS, hasProviderPin, providerPinDivergesFromSchedule, toggleAppMetadataOverride, agentOptionButtonClass } from '../../cos/constants';
-import { isCronExpression, describeCron } from '../../../utils/cronHelpers';
-import { PROVIDER_TYPES } from '../../../utils/providerTypes';
-import { providerDisplayName } from '../../../utils/providerAssignments';
+import { isCronExpression, describeCron } from '../../../lib/cronHelpers';
+import { PROVIDER_TYPES } from '../../../lib/providers/providerTypes';
+import { providerDisplayName } from '../../../lib/providers/providerAssignments';
 import AppTaskCard from '../../cos/tabs/schedule/AppTaskCard';
 import CustomTasksSection from './CustomTasksSection';
 

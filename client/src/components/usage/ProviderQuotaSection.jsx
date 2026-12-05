@@ -3,7 +3,7 @@ import { AlertTriangle, RefreshCw } from '../icons';
 import { getProviderUsage } from '../../services/apiSystem.js';
 import PageSkeleton from '../ui/PageSkeleton';
 import Pill from '../ui/Pill';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import useMounted from '../../hooks/useMounted';
 import { useQuotaUpdates } from '../../hooks/useQuotaUpdates';

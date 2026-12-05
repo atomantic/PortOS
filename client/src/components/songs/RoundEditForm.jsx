@@ -11,7 +11,7 @@ import SongTraining from './SongTraining';
 import { ReferenceAudioAttach } from './ReferenceAnalysis';
 import { RHYTHM_SHAPES, rhythmShapeLabel } from '../../lib/songCraft';
 import { PARTNERS_MAX, TEMPO_MAX, TEMPO_MIN, clampTempo, parseTempo } from '../../lib/roundDraft.js';
-import { isHttpUrl, tiktokVideoId } from '../../utils/urlNormalize';
+import { isHttpUrl, tiktokVideoId } from '../../lib/urlNormalize';
 
 const labelCls = 'block text-xs text-gray-400 mb-1';
 const inputCls = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-none';

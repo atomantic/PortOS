@@ -23,7 +23,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
 import useUrlParams from '../../hooks/useUrlParams';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
-import { formatContextTokens, formatCount, timeAgo } from '../../utils/formatters';
+import { formatContextTokens, formatCount, timeAgo } from '../../lib/formatters';
 import { decodeLocalModelAssessmentKey, encodeLocalModelAssessmentKey } from '../../lib/localModelAssessmentKey';
 import { startLocalLlmAssessmentBenchmark } from '../../services/apiLocalLlm.js';
 

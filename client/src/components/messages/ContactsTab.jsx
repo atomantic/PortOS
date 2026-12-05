@@ -8,7 +8,7 @@ import {
 import toast from '../ui/Toast';
 import FullDiskAccessSteps from '../ui/FullDiskAccessSteps';
 import BrailleSpinner from '../BrailleSpinner';
-import { formatCount, formatDateTime } from '../../utils/formatters';
+import { formatCount, formatDateTime } from '../../lib/formatters';
 import { pluralize } from '../../lib/textUtils';
 import { failureMessage } from './failureMessage';
 import {

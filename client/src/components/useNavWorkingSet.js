@@ -10,7 +10,7 @@ import { useLocation } from '../lib/router/index.js';
 import {
   RECENT_KEY, PINNED_KEY,
   recordVisit, togglePin as togglePinPure, isPinned as isPinnedPure,
-} from '../utils/navWorkingSet.js';
+} from '../lib/navWorkingSet.js';
 import { safeReadJsonStorage, safeWriteStorage } from '../lib/safeStorage.js';
 
 // Read a JSON string[] from localStorage, tolerating absent/corrupt/throwing storage.

@@ -10,7 +10,7 @@ import { isSystemAgent as isSystemAgentRecord } from '../../../lib/cosAgentFeedb
 import AgentResultLine, { SecurityScanEvidence } from '../AgentResultLine';
 import DeliveryStatus from '../DeliveryStatus';
 import AuditSourceEvidence from '../AuditSourceEvidence';
-import { formatDateTime } from '../../../utils/formatters';
+import { formatDateTime } from '../../../lib/formatters';
 import { AgentProgress, AgentRuntimeStatus } from './AgentRuntimeStatus';
 import AgentMemoriesUsed from './AgentMemoriesUsed';
 import { agentIssueLinkifier } from '../../../lib/issueRefs';

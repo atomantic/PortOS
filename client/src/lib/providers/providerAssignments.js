@@ -5,7 +5,7 @@
  * `resolveSeriesRunLlm` mirrors `server/lib/seriesLlmOverride.js`.
  */
 
-import { localToolUseHint, visionLocalModelFilter } from './localModelHeuristics.js';
+import { localToolUseHint, visionLocalModelFilter } from '../localModelHeuristics.js';
 import { effectiveModelFor, mergeModelLists } from './providerModels.js';
 
 /** Timeout (ms) of the stage's pinned provider, else the active one; `undefined` when unset. */

@@ -1,7 +1,7 @@
 import Modal from './ui/Modal.jsx';
 import ProgressBar from './ui/ProgressBar.jsx';
 import { SHARE_SHEET_MAX_BYTES, assetDownloadUrl } from '../lib/standaloneDownload.js';
-import { formatBytes } from '../utils/formatters.js';
+import { formatBytes } from '../lib/formatters.js';
 
 export default function DownloadModal({ download, file, error, sharing, progress, tooLarge, onClose, onSave }) {
   const preparing = !file && !error && !tooLarge;

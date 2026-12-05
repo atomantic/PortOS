@@ -4,7 +4,7 @@
 // Consolidates three brain-capture surfaces' (LinksTab, QuickBrainCapture, FeedsTab) near-identical `https://`-prepending, preserving each call site via `allowGit` (treat `git@…` as normalized;
 // not FeedsTab) and `requireDot` (prepend only when domain-like, else null; LinksTab's quick-add guard).
 
-import { isSafeHref } from '../lib/isSafeHref.js';
+import { isSafeHref } from './isSafeHref.js';
 
 const URL_SCHEME_PATTERN = /^(https?:\/\/|git@)/i;
 const DOMAIN_PATTERN = /^\S+\.\S+$/;

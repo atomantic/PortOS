@@ -16,7 +16,7 @@
  * tests alike.
  */
 
-import { clamp } from '../utils/formatters';
+import { clamp } from './formatters';
 import { fitFades } from '../../../server/lib/videoTimelineFades.js';
 
 import {

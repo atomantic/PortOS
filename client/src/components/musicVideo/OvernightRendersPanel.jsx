@@ -4,7 +4,7 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import toast from '../ui/Toast';
 import { cancelOvernightRenders, listOvernightRenders, queueOvernightRenders } from '../../services/apiImageVideo.js';
 import { shotNumbers } from '../../../../server/lib/musicVideo/musicVideoColdOpen.js';
-import { formatCount, formatTimeOfDay } from '../../utils/formatters.js';
+import { formatCount, formatTimeOfDay } from '../../lib/formatters.js';
 
 const BUTTON = 'inline-flex min-h-[44px] items-center gap-1 rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm hover:bg-port-border/40 disabled:opacity-50 pointer-fine:sm:min-h-0';
 const STATUS_LABEL = { queued: 'Waiting', running: 'Rendering', completed: 'Done', failed: 'Failed', canceled: 'Canceled' };

@@ -4,7 +4,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import CapabilityBadges from '../../models/CapabilityBadges.jsx';
 import ModelScanBadge from '../../models/ModelScanBadge.jsx';
 import { scanTargetFromModelId } from '../../../lib/modelScanKey.js';
-import { formatAgeDays, formatContextLength, formatCount, timeAgo, recommendedRamGb, formatDateNumeric } from '../../../utils/formatters';
+import { formatAgeDays, formatContextLength, formatCount, timeAgo, recommendedRamGb, formatDateNumeric } from '../../../lib/formatters';
 import { categoryLabel } from './useLocalLlmCatalog';
 
 // A model suited to AGENT / CoS tasks (coding agents, the Creative Director

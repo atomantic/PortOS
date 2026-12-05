@@ -24,7 +24,7 @@ import QueueInvestigationButton from '../ui/QueueInvestigationButton';
 import AgentCard from '../cos/tabs/AgentCard';
 import HarnessUpdateControl from './HarnessUpdateControl';
 import GitHubNotificationCard from '../github/GitHubNotificationCard';
-import { timeAgo, formatCount } from '../../utils/formatters';
+import { timeAgo, formatCount } from '../../lib/formatters';
 import { getCosAgent } from '../../services/apiAgents.js';
 
 // Cross-domain queue source → icon + accent (M42 P5 inbox-zero aggregator).

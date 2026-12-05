@@ -3,7 +3,7 @@ import { Link } from '../../../lib/router/index.js';
 import { Play, Terminal } from '../../icons';
 import toast from '../../ui/Toast';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
-import { formatDurationMs } from '../../../utils/formatters';
+import { formatDurationMs } from '../../../lib/formatters';
 import { cancelOpenCodeAgentBenchmark, getMtplxServerStatus, runOpenCodeAgentBenchmark } from '../../../services/apiLocalLlm.js';
 import { LOCAL_TUI_AGENT_BENCHMARK_TARGETS } from '../../../../../server/lib/localAgentBenchmarkTargets.js';
 import { LOCAL_RUNTIME_MANAGE_URLS } from '../../../../../server/lib/modelPinMembership.js';

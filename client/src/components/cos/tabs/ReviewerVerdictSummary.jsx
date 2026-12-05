@@ -1,5 +1,5 @@
 import { ShieldCheck } from '../../icons';
-import { formatCount } from '../../../utils/formatters';
+import { formatCount } from '../../../lib/formatters';
 
 const rateClass = (rate) => rate == null
   ? 'text-gray-500'

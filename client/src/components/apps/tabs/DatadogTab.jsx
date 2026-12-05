@@ -3,7 +3,7 @@ import { getDatadogInstances, searchDatadogErrors } from '../../../services/apiD
 import { RefreshCw, AlertTriangle, Clock, ExternalLink } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 
-import { formatDateTime } from '../../../utils/formatters';
+import { formatDateTime } from '../../../lib/formatters';
 
 const TIME_RANGES = [
   { value: '1h', label: 'Last 1 hour', ms: 60 * 60 * 1000 },

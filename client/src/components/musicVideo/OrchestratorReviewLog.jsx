@@ -1,5 +1,5 @@
 import { orchestratorReviewRows } from '../../lib/musicVideoAutonomous.js';
-import { formatTimecode } from '../../utils/formatters.js';
+import { formatTimecode } from '../../lib/formatters.js';
 
 const VERDICT_TONES = { approve: 'text-port-success', revise: 'text-port-warning', retake: 'text-port-warning', noted: 'text-port-text-muted' };
 

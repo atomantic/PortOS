@@ -22,7 +22,7 @@ import useProviderModels from '../../../hooks/useProviderModels';
 import ProviderModelSelector from '../../ProviderModelSelector';
 import InterviewAnalysisCard from '../InterviewAnalysisCard';
 import { ENRICHMENT_CATEGORIES } from '../constants';
-import { formatCount } from '../../../utils/formatters';
+import { formatCount } from '../../../lib/formatters';
 
 // Module-level so the identity is stable for useListResource.
 const fetchGaps = () => getDigitalTwinGaps({ silent: true }).then((data) => data?.gaps ?? []);

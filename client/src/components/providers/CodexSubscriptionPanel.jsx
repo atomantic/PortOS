@@ -1,6 +1,6 @@
 import { ExternalLink } from '../icons';
-import { formatDateTime } from '../../utils/formatters';
-import { isHttpsUrl } from '../../utils/urlNormalize';
+import { formatDateTime } from '../../lib/formatters';
+import { isHttpsUrl } from '../../lib/urlNormalize';
 
 const BUTTON_CLASS = 'px-3 py-1.5 text-sm rounded transition-colors bg-port-accent/20 text-port-accent hover:bg-port-accent/30 disabled:opacity-50 disabled:cursor-not-allowed';
 

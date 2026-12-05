@@ -10,7 +10,7 @@ import { uploadBody, request, API_BASE } from './apiCore.js';
 import { saveCredential } from './apiSystem.js';
 import { fetchByIds, normalizeIds } from './apiBatch.js';
 import { openStreamResponse, readStreamFrames } from './streamResponse.js';
-import { filterHardwareCompatibleModels } from '../utils/systemCapabilities.js';
+import { filterHardwareCompatibleModels } from '../lib/systemCapabilities.js';
 
 // Image Generation
 // `mode` is an explicit override, not the saved one, so a surface that is not

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { shortClaudeModelName } from '../../utils/formatters';
+import { shortClaudeModelName } from '../../lib/formatters';
 import { Plus, Edit2, Trash2, Cpu, Check, X, Shield, Sparkles } from '../icons';
 import toast from '../ui/Toast';
 import FormField from '../ui/FormField';
@@ -13,7 +13,7 @@ import {
   deleteOrchestrationProfile,
 } from '../../services/apiAgents.js';
 import { getProviders } from '../../services/apiProviders.js';
-import { effortAwareModelOptions, effortSurvivingModel } from '../../utils/providerModels';
+import { effortAwareModelOptions, effortSurvivingModel } from '../../lib/providers/providerModels';
 
 const ROLES = [
   { key: 'architect', label: 'Architect', description: 'Plans, analyzes, writes specs, and coordinates delegation' },

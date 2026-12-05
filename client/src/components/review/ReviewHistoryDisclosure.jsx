@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { FileText, Maximize2, Minimize2 } from '../icons';
 import MarkdownOutput from '../cos/MarkdownOutput';
 import Modal from '../ui/Modal';
-import { formatDateTime, formatCount, formatDateShort } from '../../utils/formatters';
+import { formatDateTime, formatCount, formatDateShort } from '../../lib/formatters';
 
 // A briefing generated within a day is news; older ones are history context.
 const BRIEFING_FRESH_MS = 24 * 60 * 60 * 1000;

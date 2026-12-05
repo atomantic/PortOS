@@ -1,5 +1,5 @@
 /** Pure action-queue link and notification-bell badge helpers shared without pulling ActionQueuePreview. */
-import { formatCount } from '../utils/formatters';
+import { formatCount } from './formatters';
 
 export const actionSelectionLink = (id) => `/review/${encodeURIComponent(id)}?view=today`;
 

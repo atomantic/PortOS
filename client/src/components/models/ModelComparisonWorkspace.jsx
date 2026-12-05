@@ -3,7 +3,7 @@ import { useNavigate } from '../../lib/router/index.js';
 import { Brain, Code2 } from '../icons';
 import PageSkeleton from '../ui/PageSkeleton';
 import TabPills from '../ui/TabPills';
-import { lazyWithReload } from '../../utils/lazyWithReload';
+import { lazyWithReload } from '../../lib/lazyWithReload';
 
 const GeneralComparison = lazyWithReload(() => import('./ModelComparison'));
 const CodingBenchmarkComparison = lazyWithReload(() => import('./CodingBenchmarkComparison'));

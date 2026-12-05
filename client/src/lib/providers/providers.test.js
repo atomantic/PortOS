@@ -1,13 +1,7 @@
-// Exercised THROUGH the `providers.js` facade on purpose: the helpers under test
-// are declared across the nine `provider*` / `localModelHeuristics` modules it
-// re-exports, so a helper that drops out of the facade fails here before any of
-// the 69 `utils/providers` importers notices. The declaring modules re-export
-// their shared tables from `server/lib`, so what is pinned here is the
-// client-side behaviour built on top of them.
 import { SHIPPED_PROVIDERS } from './providers.test.fixture.js';
-import { apiGenerationOptions } from '../../../server/lib/aiToolkit/internal/generationOptions.js';
-import { LOCAL_RUNTIME_MANAGE_URLS } from '../../../server/lib/modelPinMembership.js';
-import { PROVIDER_GATEWAY_IDS } from '../../../server/lib/provider/providerGateways.js';
+import { apiGenerationOptions } from '../../../../server/lib/aiToolkit/internal/generationOptions.js';
+import { LOCAL_RUNTIME_MANAGE_URLS } from '../../../../server/lib/modelPinMembership.js';
+import { PROVIDER_GATEWAY_IDS } from '../../../../server/lib/provider/providerGateways.js';
 import { describe, it, expect } from 'vitest';
 import {
   ANTIGRAVITY_CONFIGURED_DEFAULT,
@@ -49,7 +43,7 @@ import {
   withToolUseOptionLabel,
   withModelCapabilityOptionLabel,
   modelCapabilityInfo,
-} from './localModelHeuristics.js';
+} from '../localModelHeuristics.js';
 import {
   publicReviewSelectionPolicy,
   supportsPublicReviewPosture,
@@ -72,8 +66,8 @@ import {
 import { isKimiProvider } from './providerTypes.js';
 import { supportsModelRefresh } from './providerReadiness.js';
 // Use the server decorator to test the shipped catalog's actual refresh derivation.
-import { withRefreshCapabilityList } from '../../../server/lib/aiToolkit/internal/modelFetchers.js';
-import * as serverProviderModels from '../../../server/lib/provider/providerModels.js';
+import { withRefreshCapabilityList } from '../../../../server/lib/aiToolkit/internal/modelFetchers.js';
+import * as serverProviderModels from '../../../../server/lib/provider/providerModels.js';
 
 // The client resolves its own ladder and clamps through the server's
 // clampEffortToLadder; the server's resolveCliEffort decides what the CLI

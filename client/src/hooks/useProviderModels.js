@@ -11,15 +11,15 @@ import {
   filterHardwareCompatibleProviderModels,
   isProviderHardwareCompatible,
   isProviderModelHardwareCompatible,
-} from '../utils/providerSelection';
+} from '../lib/providers/providerSelection';
 import {
   filterSelectableModels,
   providerModelList,
   selectableModelsForProvider,
   withStaleAntigravityPin,
-} from '../utils/providerModels';
-import { isTuiProvider } from '../utils/providerTypes';
-import { isCompositeProviderId } from '../utils/providerRef.js';
+} from '../lib/providers/providerModels';
+import { isTuiProvider } from '../lib/providers/providerTypes';
+import { isCompositeProviderId } from '../lib/providers/providerRef.js';
 import useProviderCatalog from './useProviderCatalog.js';
 
 // The provider's selectable model source, via the shared `providerModelList`:

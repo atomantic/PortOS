@@ -18,7 +18,7 @@ import { FormField } from '../ui/FormField.jsx';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import useListResource from '../../hooks/useListResource';
 import ListLoadError from '../ui/ListLoadError';
-import { timeAgo } from '../../utils/formatters';
+import { timeAgo } from '../../lib/formatters';
 import { createLoom, listLooms } from '../../services/apiFableLoom.js';
 import { fieldClass, labelClass } from '../fableloom/fieldStyles';
 import { LOOM_LIMITS } from '../../../../server/lib/fableLoom/fableLoomLimits.js';

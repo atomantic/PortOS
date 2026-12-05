@@ -1,7 +1,7 @@
 import CronInput from '../../../CronInput';
 import CollapsibleSection from '../../../ui/CollapsibleSection';
 import { FormField } from '../../../ui/FormField';
-import { describeCron } from '../../../../utils/cronHelpers.js';
+import { describeCron } from '../../../../lib/cronHelpers.js';
 import { INTERVAL_DESCRIPTIONS, ON_DEMAND_PERPETUAL_LABEL, ON_DEMAND_PERPETUAL_DESCRIPTION } from './scheduleConstants';
 
 // Interval Type select plus the cron editor that opens for a Scheduled task.

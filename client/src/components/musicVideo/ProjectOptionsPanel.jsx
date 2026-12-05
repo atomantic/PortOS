@@ -11,7 +11,7 @@ import { describePreviewSourceChange, listPreviewSources } from '../../lib/music
 import { normalizeMusicVideoProductionPolicy } from '../../../../server/lib/musicVideo/musicVideoMediumPlan.js';
 import { MUSIC_VIDEO_AUTOMATION_TOOLS, automationDraftFrom, automationFromDraft } from '../../lib/musicVideoAutomation.js';
 import { musicVideoMediaMode } from '../../../../server/lib/musicVideo/musicVideoMediaPolicy.js';
-import { formatUsd } from '../../utils/formatters.js';
+import { formatUsd } from '../../lib/formatters.js';
 import { finishedOutsideBlocker } from '../../../../server/lib/musicVideo/musicVideoFinishedOutside.js';
 import { setMusicVideoCompletion, setMusicVideoFinishedOutside } from '../../services/apiMusicVideo.js';
 import { musicVideoCompletionBlocker, musicVideoCompletionMark } from '../../../../server/lib/musicVideo/musicVideoCompletion.js';

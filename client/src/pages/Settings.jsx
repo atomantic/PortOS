@@ -4,7 +4,7 @@ import { Settings as SettingsIcon } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import { GeneralTab } from '../components/settings/GeneralTab';
 import SettingsTabsHeader from '../components/settings/SettingsTabsHeader';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 import BrailleSpinner from '../components/BrailleSpinner';
 
 // GeneralTab stays static as the default tab; every other tab is fetched on first visit.

@@ -24,7 +24,7 @@ import useListResource from '../../hooks/useListResource';
 import { copyToClipboard } from '../../lib/clipboard';
 import AppAuditPrioritiesEditor, { fromPriorityRows, priorityRowsError, toPriorityRows } from './AppAuditPrioritiesEditor';
 import LayeredIntelligenceTab, { buildLayeredIntelligenceUpdate, buildLayeredIntelligenceScheduleUpdate } from './LayeredIntelligenceTab';
-import { PROVIDER_TYPES } from '../../utils/providerTypes';
+import { PROVIDER_TYPES } from '../../lib/providers/providerTypes';
 import { DEFAULT_PR_COMPLETION, PR_COMPLETION_OPTIONS, prCompletionMerges, prCompletionOption, resolveUseAutoMerge, resolveAutoApprovePR, resolveAdminMerge } from '../cos/constants';
 import {
   APP_FEATURES,

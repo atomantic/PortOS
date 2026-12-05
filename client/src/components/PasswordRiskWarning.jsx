@@ -15,7 +15,7 @@ import { CircleAlert } from './icons';
 import { safeReadSession, safeReadStorage, safeWriteSession, safeWriteStorage, safeRemoveStorage } from '../lib/safeStorage.js';
 import socket from '../services/socket.js';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSocketEvent';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 import Banner from './ui/Banner.jsx';
 
 // Keep Modal out of the cold-load bundle unless the unacknowledged risk prompt must be shown.

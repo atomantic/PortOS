@@ -1,6 +1,6 @@
 import { AlertTriangle, Download, HardDrive } from '../icons';
 import Modal from '../ui/Modal';
-import { formatBytes } from '../../utils/formatters';
+import { formatBytes } from '../../lib/formatters';
 
 const VERDICT_COPY = {
   ok: null,

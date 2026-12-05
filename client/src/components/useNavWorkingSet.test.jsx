@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
 import { useNavWorkingSet as useRawWorkingSet, useResolvedNavWorkingSet } from './useNavWorkingSet.js';
-import { RECENT_KEY, PINNED_KEY } from '../utils/navWorkingSet.js';
+import { RECENT_KEY, PINNED_KEY } from '../lib/navWorkingSet.js';
 
 const useNavWorkingSet = resolve => {
   const workingSet = useRawWorkingSet();

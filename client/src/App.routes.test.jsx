@@ -17,7 +17,7 @@ import shellSnapshot from './test/pageShellSnapshot.json';
 
 // Every page is lazy; stand each one in with a probe that names its module and
 // reports the location it rendered at.
-vi.mock('./utils/lazyWithReload', () => ({
+vi.mock('./lib/lazyWithReload', () => ({
   lazyWithReload: (loader) => {
     const page = String(loader).match(/pages\/(\w+)/)?.[1] ?? 'unknown';
     if (page === 'Media3DWorkspace') return Outlet;

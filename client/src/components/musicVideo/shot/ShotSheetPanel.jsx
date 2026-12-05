@@ -7,7 +7,7 @@ import ShotSheetAi from './ShotSheetAi.jsx';
 import ScenePoster from '../scene/ScenePoster.jsx';
 import AutoSizeTextarea from '../../ui/AutoSizeTextarea.jsx';
 import { musicVideoImageSrc, scenePosterSrc } from '../../../lib/musicVideoPreview.js';
-import { formatTimecode } from '../../../utils/formatters.js';
+import { formatTimecode } from '../../../lib/formatters.js';
 import { uuidv4 } from '../../../lib/uuid.js';
 import useShotSheetMapFilter from '../../../hooks/useShotSheetMapFilter.js';
 import { SHOT_SHEET_ANCHOR } from '../../../lib/musicVideoStages.js';

@@ -1,5 +1,5 @@
 import { Link } from '../lib/router/index.js';
-import { formatCount } from '../utils/formatters.js';
+import { formatCount } from '../lib/formatters.js';
 import { useMaintenance } from '../hooks/useMaintenance.js';
 export default function MaintenanceBanner() {
   const { status } = useMaintenance({ mode: 'banner' });

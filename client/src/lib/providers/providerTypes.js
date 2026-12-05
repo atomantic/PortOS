@@ -5,18 +5,16 @@
  * What KIND of provider a record is: the `cli`/`tui`/`api` type enum and predicates, the vendor-harness predicates keyed on shipped ids plus the launch command's basename (so a renamed `codex`/`agy`/`kimi`/`cursor-agent`/`grok`/`claude`
  * still qualifies), and the structural backend markers (`ollamaBacked`, `lmstudioBacked`, …). Everything with a server twin is RE-EXPORTED from the pure server leaves so browser and server classify with the same function;
  * only helpers with no browser-importable twin are declared here (launchability and picker filters, the Grok process composition, Tailwind chip classes).
- *
- * Re-exported by `./providers.js` for existing `utils/providers` imports.
  */
 
-import { isTuiProvider, isApiProvider, isProcessProvider } from '../../../server/lib/provider/providerTypes.js';
-import { PROVIDER_TYPES } from '../../../server/lib/aiToolkit/constants.js';
+import { isTuiProvider, isApiProvider, isProcessProvider } from '../../../../server/lib/provider/providerTypes.js';
+import { PROVIDER_TYPES } from '../../../../server/lib/aiToolkit/constants.js';
 
-export { PROVIDER_TYPES } from '../../../server/lib/aiToolkit/constants.js';
+export { PROVIDER_TYPES } from '../../../../server/lib/aiToolkit/constants.js';
 // The public `aiToolkit/providers.js` barrel reaches `fs` and `child_process`,
 // so the browser takes the dependency-free leaf that barrel itself re-exports.
-export { isOllamaBackedProvider } from '../../../server/lib/aiToolkit/internal/ollamaBacked.js';
-export { hasLocalRuntimeMarker, markedLocalRuntime } from '../../../server/lib/aiToolkit/internal/localRuntimeMarkers.js';
+export { isOllamaBackedProvider } from '../../../../server/lib/aiToolkit/internal/ollamaBacked.js';
+export { hasLocalRuntimeMarker, markedLocalRuntime } from '../../../../server/lib/aiToolkit/internal/localRuntimeMarkers.js';
 export {
   commandBasename,
   isAntigravityProvider,
@@ -27,7 +25,7 @@ export {
   isKimiProvider,
   isOpencodeLocalProvider,
   localRuntimeNamespace,
-} from '../../../server/lib/provider/providerModels.js';
+} from '../../../../server/lib/provider/providerModels.js';
 
 export {
   isCliProvider,
@@ -38,8 +36,8 @@ export {
   isClaudeHarnessProvider as isClaudeCommandProvider,
   // The Grok Build CLI/TUI predicate lives in the server leaf (#7339): the reviewer -> provider matcher table keys on it and a browser copy is the drift that table removes.
   isGrokBuildCli,
-} from '../../../server/lib/provider/providerTypes.js';
-export { familyForProvider } from '../../../server/lib/provider/providerFamilies.js';
+} from '../../../../server/lib/provider/providerTypes.js';
+export { familyForProvider } from '../../../../server/lib/provider/providerFamilies.js';
 
 /**
  * Can a human launch this provider at a shell prompt? Only TUI has an interactive form (`cli` args are headless, `api` has no binary). `tuiCommandLine` is the server's own resolution of the launch

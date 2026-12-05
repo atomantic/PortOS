@@ -3,7 +3,7 @@ import {
 } from '../ui/charts';
 import useChartColors from '../../hooks/useChartColors.js';
 import { pluralize } from '../../lib/textUtils';
-import { formatCount, shiftISODate } from '../../utils/formatters';
+import { formatCount, shiftISODate } from '../../lib/formatters';
 
 // Blood markers to chart — prefer common ones if available in the test results
 const PREFERRED_MARKERS = ['cholesterol', 'glucose', 'ldl', 'hdl', 'triglycerides'];

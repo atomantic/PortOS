@@ -1,4 +1,4 @@
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 
 export default function ProductionSoundEvidence({ run, currentRevisionId }) {
   const sound = run.data.soundtrack;

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Download, ExternalLink, Sparkles, Check, RefreshCw, Wand2, Search } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
-import { formatCount } from '../../utils/formatters';
+import { formatCount } from '../../lib/formatters';
 import { RUNNER_FAMILIES } from '../../lib/runnerFamilies';
 import { searchCivitaiLoras } from '../../services/apiImageVideo.js';
 import VideoSuggestionsSection from './VideoLoraSuggestions';

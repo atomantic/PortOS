@@ -9,11 +9,9 @@
  * The Ollama `num_ctx` ceiling is shared with the server's dispatch gate so the meter cannot promise a window a run would be refused for (#7466). Its
  * second rung, the ambient `OLLAMA_CONTEXT_LENGTH` the daemon launched with, is server env the browser cannot read: it arrives as `runtimeContextWindow` on the
  * readiness payload and is folded in via `withRuntimeContextWindow` (#7472).
- *
- * Re-exported by `./providers.js` for existing `utils/providers` imports.
  */
 
-import { formatContextLength } from './formatters.js';
+import { formatContextLength } from '../formatters.js';
 import { isLocalEndpoint } from './providerEndpoints.js';
 import { isApiProvider, isProcessProvider } from './providerTypes.js';
 import {
@@ -21,14 +19,14 @@ import {
   catalogModelContextWindow,
   knownModelContextWindow,
   knownProviderContextWindow,
-} from '../../../server/lib/provider/providerContextWindows.js';
+} from '../../../../server/lib/provider/providerContextWindows.js';
 // The Ollama `num_ctx` ceiling, resolved as the server's budgeter and pre-dispatch gate do (#7466), via the toolkit's dependency-free `internal/` leaf.
-import { clampToRuntimeContextWindow, withModelNumCtx } from '../../../server/lib/aiToolkit/internal/ollamaBacked.js';
+import { clampToRuntimeContextWindow, withModelNumCtx } from '../../../../server/lib/aiToolkit/internal/ollamaBacked.js';
 
 export {
   // Stamps the window PortOS holds a local Ollama daemon at (`runtimeContextWindow` on the readiness payload, #7472) onto a provider projection so the clamp sees the rung the browser can't resolve.
   withRuntimeContextWindow,
-} from '../../../server/lib/aiToolkit/internal/ollamaBacked.js';
+} from '../../../../server/lib/aiToolkit/internal/ollamaBacked.js';
 
 export {
   DEFAULT_LARGE_CONTEXT_WINDOW,
@@ -41,7 +39,7 @@ export {
   catalogModelContextWindow,
   // Folds a daemon's live `/v1/models` windows onto the catalog rung exactly as the server's budgeter does, so the card can't rank the observation differently.
   mergeObservedContextWindows,
-} from '../../../server/lib/provider/providerContextWindows.js';
+} from '../../../../server/lib/provider/providerContextWindows.js';
 
 export const isLikelyLargeContextProvider = (provider) => {
   if (isProcessProvider(provider)) return true;

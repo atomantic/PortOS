@@ -8,9 +8,9 @@ import useDrawerTab from '../../hooks/useDrawerTab';
 import { FormField } from '../ui/FormField';
 import Banner from '../ui/Banner';
 import ListLoadError from '../ui/ListLoadError';
-import { commandBasename, isApiProvider, isTuiProvider } from '../../utils/providerTypes';
-import { isLocalEndpoint, isPrivateNetworkEndpoint } from '../../utils/providerEndpoints';
-import { mergeProviderUpdate } from '../../utils/providerModels';
+import { commandBasename, isApiProvider, isTuiProvider } from '../../lib/providers/providerTypes';
+import { isLocalEndpoint, isPrivateNetworkEndpoint } from '../../lib/providers/providerEndpoints';
+import { mergeProviderUpdate } from '../../lib/providers/providerModels';
 import { getFleetLlmHost, revealFleetLlmHostKey, revealFleetPeerHostKey } from '../../services/apiProviders';
 import { PORTS } from '../../lib/ports.js';
 

@@ -10,7 +10,7 @@ import { useState } from 'react';
 import {
   Loader2, History, RotateCcw, WandSparkles, Sparkles,
 } from '../../icons';
-import { timeAgo } from '../../../utils/formatters';
+import { timeAgo } from '../../../lib/formatters';
 import { REFLOW_STAGES } from '../../../lib/manuscriptFormat';
 import { STAGE_LABEL } from './constants';
 

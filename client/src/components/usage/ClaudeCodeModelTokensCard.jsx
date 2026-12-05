@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getClaudeCodeModelUsage } from '../../services/apiSystem.js';
 import BrailleSpinner from '../BrailleSpinner';
-import { formatCount, formatUsd, timeAgo } from '../../utils/formatters';
+import { formatCount, formatUsd, timeAgo } from '../../lib/formatters';
 
 const COLUMNS = [
   { key: 'messages', label: 'Msgs' },

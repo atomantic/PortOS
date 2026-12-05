@@ -14,7 +14,7 @@
  */
 
 import { REFERENCE_RANGES, getBloodValueStatus } from '../components/meatspace/constants.js';
-import { formatDateTime, capitalize } from '../utils/formatters';
+import { formatDateTime, capitalize } from './formatters';
 
 // Blood-marker category grouping — canonical source for the marker→category map.
 // BloodTestCard imports getCategoryForKey from here so the on-screen tab grouping

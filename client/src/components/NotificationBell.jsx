@@ -2,7 +2,7 @@ import { Suspense, createContext, useContext, useMemo, useRef, useState } from '
 import { Bell } from './icons';
 import { useActionQueue } from '../hooks/useActionQueue';
 import { getNotificationBellMeta } from '../lib/actionQueueMeta';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 import { useEngagementReminderToast } from './useEngagementReminderToast';
 import { useNotifications } from './useNotifications';
 

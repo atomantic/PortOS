@@ -3,8 +3,8 @@ import { lazy } from 'react';
 import { render, screen, within, act, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, createMemoryRouter, createRoutesFromElements, RouterProvider, useLocation } from '../lib/router/index.js';
-import { reloadOnceForStaleChunk } from '../utils/staleChunkReload';
-import { PINNED_KEY, RECENT_KEY } from '../utils/navWorkingSet.js';
+import { reloadOnceForStaleChunk } from '../lib/staleChunkReload';
+import { PINNED_KEY, RECENT_KEY } from '../lib/navWorkingSet.js';
 import socket from '../services/socket';
 import { INSTANCE_FEATURES_CHANGED } from '../constants/events.js';
 import { CMD_K_SEARCH_OPEN_EVENT } from '../hooks/useCmdKSearch.js';
@@ -62,7 +62,7 @@ vi.mock('./NotificationBell.jsx', () => ({
 vi.mock('./voice/VoiceToggleButton', () => ({ default: () => null }));
 vi.mock('./voice/VoiceWidgetGate', () => ({ default: ({ children }) => children }));
 vi.mock('./CmdKSearchGate', () => ({ default: () => <div data-testid="command-palette" /> }));
-vi.mock('../utils/staleChunkReload', async (importOriginal) => ({
+vi.mock('../lib/staleChunkReload', async (importOriginal) => ({
   ...await importOriginal(),
   reloadOnceForStaleChunk: vi.fn().mockResolvedValue(false),
 }));

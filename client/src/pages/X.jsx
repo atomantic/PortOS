@@ -24,7 +24,7 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import TabPills from '../components/ui/TabPills';
 import BrailleSpinner from '../components/BrailleSpinner';
 import { useValidTab } from '../hooks/useValidTab';
-import { formatCount, formatDateTime } from '../utils/formatters';
+import { formatCount, formatDateTime } from '../lib/formatters';
 import { useSocketEvent } from '../hooks/useSocketEvent';
 
 const TABS = [

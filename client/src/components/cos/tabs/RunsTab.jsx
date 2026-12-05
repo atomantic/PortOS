@@ -14,7 +14,7 @@ import {
 import { TABS } from '../constants';
 import { agentPath, taskPath } from '../crossLinks.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
-import { formatTime, formatRuntime, formatBytes, formatDateTime } from '../../../utils/formatters';
+import { formatTime, formatRuntime, formatBytes, formatDateTime } from '../../../lib/formatters';
 import BrailleSpinner from '../../BrailleSpinner';
 import Banner from '../../ui/Banner';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';

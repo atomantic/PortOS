@@ -12,7 +12,7 @@ import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage';
 import useVoiceLlmResidency from '../../hooks/useVoiceLlmResidency';
 import { voiceLlmResidencyBadge } from './voiceLlmResidencyBadge';
 import { mergeTimingLines, useVoiceTimingLog } from './useVoiceTimingLog';
-import { formatClockTime } from '../../utils/formatters';
+import { formatClockTime } from '../../lib/formatters';
 
 
 const TAB_KEY = 'portos.voice.callTab';

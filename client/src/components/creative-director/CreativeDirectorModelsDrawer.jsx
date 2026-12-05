@@ -16,10 +16,10 @@ import {
   assignmentModelOptions,
   assignmentDefaultModel,
   assignmentToolUseState,
-} from '../../utils/providerAssignments.js';
-import { effortSurvivingModel, effectiveModelFor } from '../../utils/providerModels.js';
-import { localBackendForProvider } from '../../utils/providerEndpoints.js';
-import { withToolUseOptionLabel } from '../../utils/localModelHeuristics.js';
+} from '../../lib/providers/providerAssignments.js';
+import { effortSurvivingModel, effectiveModelFor } from '../../lib/providers/providerModels.js';
+import { localBackendForProvider } from '../../lib/providers/providerEndpoints.js';
+import { withToolUseOptionLabel } from '../../lib/localModelHeuristics.js';
 
 // Creative Director provider/model pins, at either of two scopes:
 //

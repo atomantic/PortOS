@@ -24,7 +24,7 @@ import CatalogIdentityPanel from '../components/catalog/CatalogIdentityPanel';
 import CatalogIdentityNotice from '../components/catalog/CatalogIdentityNotice';
 import IngredientHeader from '../components/catalog/ingredient/IngredientHeader';
 import IngredientProfileTab from '../components/catalog/ingredient/IngredientProfileTab';
-import { lazyWithReload } from '../utils/lazyWithReload';
+import { lazyWithReload } from '../lib/lazyWithReload';
 const IngredientMediaTabs = lazyWithReload(() => import('../components/catalog/ingredient/IngredientMediaTabs'));
 import RevisionsPanel from '../components/catalog/ingredient/RevisionsPanel';
 import useIngredientEditor from '../components/catalog/ingredient/useIngredientEditor';

@@ -18,7 +18,7 @@ import {
   rerenderWithAnnotations,
   previewRegenerate,
 } from '../services/apiImageVideo.js';
-import { clamp } from '../utils/formatters.js';
+import { clamp } from '../lib/formatters.js';
 
 // Default denoise for an annotation re-render — high enough that the drawn marks
 // actually reshape the image (mirrors the server's REGEN_ANNOTATED_STRENGTH_DEFAULT).

@@ -6,7 +6,7 @@ import Banner from '../../ui/Banner';
 import toast from '../../ui/Toast';
 import { syncGithubThreads } from '../../../services/apiBrainThreads.js';
 import { getAppIssues } from '../../../services/apiApps.js';
-import { formatCount } from '../../../utils/formatters';
+import { formatCount } from '../../../lib/formatters';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import IssueFilterToolbar, { IssueFilterEmptyState, IssueLabelFilters, useIssueFilters } from './IssueFilterToolbar';
 import IssueRunSettingsBar, { useIssueRunSettings } from './IssueRunSettingsBar';

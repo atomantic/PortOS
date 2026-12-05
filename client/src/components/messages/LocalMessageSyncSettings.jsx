@@ -4,7 +4,7 @@ import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
 import UnreadableSyncStateNotice from '../ui/UnreadableSyncStateNotice';
 import BrailleSpinner from '../BrailleSpinner';
-import { formatDateTime } from '../../utils/formatters';
+import { formatDateTime } from '../../lib/formatters';
 import { useSyncSourceSettings } from '../../hooks/useSyncSourceSettings';
 
 export default function LocalMessageSyncSettings({

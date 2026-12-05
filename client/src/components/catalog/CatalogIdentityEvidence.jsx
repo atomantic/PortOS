@@ -2,7 +2,7 @@ import { Link } from '../../lib/router/index.js';
 import CollapsibleSection from '../ui/CollapsibleSection';
 import { ingredientPath } from '../../lib/creativeLibraries';
 import { humanizeIntegrityField } from '../../lib/characterIntegrity';
-import { formatCount, formatDateTime } from '../../utils/formatters';
+import { formatCount, formatDateTime } from '../../lib/formatters';
 
 export const identityButtonClass = 'min-h-[44px] px-3 py-2 rounded border border-port-border text-sm text-port-accent disabled:opacity-50';
 export const identityValueText = value => value == null ? 'Not set' : typeof value === 'string' ? value || 'Empty' : JSON.stringify(value, null, 2);
