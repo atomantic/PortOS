@@ -60,3 +60,11 @@ export const updateReviewItem = (id, data, options = {}) => request(`/review/ite
   body: JSON.stringify(data),
   ...options
 });
+
+export const getRequiredCiMigration = (id, options = {}) => request(
+  `/review/required-ci-migrations/${encodeURIComponent(id)}`, options,
+);
+export const applyRequiredCiMigration = (notificationId, revision, password) => request(
+  '/review/required-ci-migrations/apply',
+  { method: 'POST', body: JSON.stringify({ notificationId, revision, password }), silent: true },
+).then(actionChanged);
