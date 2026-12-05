@@ -22,6 +22,7 @@ export const PERSISTENT_MIND_PLAYBOOK_MODES = Object.freeze([
   'continuous-play',
   'development-maintainer',
   'operations-briefing',
+  'instance-operator',
 ]);
 
 export const PERSISTENT_MIND_PLAYBOOK_LIMITS = Object.freeze({
@@ -183,6 +184,13 @@ export function playbookInstructionBlock(playbook, phase) {
   }
   if (normalized.mode === 'development-maintainer') parts.push(MAINTAINER_PLAYBOOK);
   if (normalized.mode === 'operations-briefing') parts.push(BRIEFING_PLAYBOOK);
+  if (normalized.mode === 'instance-operator') parts.push([
+    'PLAYBOOK MODE: Instance operator',
+    'Use the wake evidence to check automations, blocked or failed agents, managed software, and Eidoverse health.',
+    'Choose the most useful priority yourself. Distinguish verified evidence from checks that could not run.',
+    'Start with recommendations. This role grants no access, does not enable or change schedules, and cannot override the operator’s configured permissions or approval requirements.',
+    'Report what was checked, why it matters, and any verified action or next decision. Avoid repeating unchanged alerts.',
+  ].join('\n'));
   if (normalized.customInstructions) {
     parts.push(normalized.customInstructions);
   }
@@ -206,6 +214,11 @@ export const PERSISTENT_MIND_PLAYBOOK_CATALOG = Object.freeze([
     id: 'development-maintainer',
     label: 'Development maintainer',
     summary: 'Prioritize scoped repository triage, open PRs, branch hygiene, schedule health, and quota-aware recommendations. Scope and permissions are separate.',
+  }),
+  Object.freeze({
+    id: 'instance-operator',
+    label: 'Instance operator',
+    summary: 'Check automation, agent health, managed software and Eidoverse; propose the highest-value next step.',
   }),
   Object.freeze({
     id: 'operations-briefing',
