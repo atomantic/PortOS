@@ -1192,6 +1192,15 @@ html[data-port-theme-mode="day"] .port-toggle-track-off {
   background-color: rgb(var(--port-text-muted) / 0.7) !important;
 }
 
+/* Keep the disabled optimizer track visible on paper without making it look interactive. */
+html[data-port-theme-mode="day"] .port-optimizer-switch:disabled {
+  opacity: 1;
+}
+html[data-port-theme-mode="day"] .port-optimizer-switch:disabled > span {
+  outline: 1px dashed rgb(var(--port-text-muted));
+  outline-offset: 2px;
+}
+
 html[data-port-theme-mode="day"] [class~="bg-gray-800/30"],
 html[data-port-theme-mode="day"] [class~="bg-gray-800/40"],
 html[data-port-theme-mode="day"] [class~="bg-gray-800/50"],

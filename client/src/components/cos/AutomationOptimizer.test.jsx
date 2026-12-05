@@ -78,11 +78,15 @@ describe('automation optimizer UI', () => {
     renderIn(makeComponent());
     const toggle = await screen.findByRole('switch', { name: 'PortOS maintainer' });
     expect(toggle.getAttribute('aria-checked')).toBe('false');
-    expect(screen.getByRole('switch', { name: scopeLabel }).disabled).toBe(true);
+    const scopeToggle = screen.getByRole('switch', { name: scopeLabel });
+    expect(scopeToggle.disabled).toBe(true);
+    expect(toggle.querySelector('.port-toggle-track-off')).not.toBeNull();
+    expect(scopeToggle.querySelector('.port-toggle-track-off')).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Use automatic' })).toBeNull();
 
     fireEvent.click(toggle);
     await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+    expect(toggle.querySelector('.bg-port-accent')).not.toBeNull();
     expect(api.updateAutomationOptimizerSettings).toHaveBeenCalledWith({ portosMaintainer: true }, { silent: true });
     expect(screen.getByRole('switch', { name: scopeLabel }).disabled).toBe(false);
     expect(screen.queryByRole('button', { name: 'Use automatic' })).toBeNull();
