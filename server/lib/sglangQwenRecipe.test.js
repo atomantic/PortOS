@@ -47,7 +47,7 @@ describe('documented SGLang Compose recipe', () => {
   const section = doc.split('## SGLang on Hopper or Blackwell')[1]?.split('\n## ')[0];
   const yaml = section?.match(/```yaml\n([\s\S]*?)```/)?.[1];
   const command = yaml?.split('    command:\n')[1];
-  const flags = [...(command ?? '').matchAll(/^      - "([^"]*)"$/gm)].map((match) => match[1]);
+  const flags = [...(command ?? '').matchAll(/^ {6}- "([^"]*)"$/gm)].map((match) => match[1]);
 
   it('publishes and serves on the configured loopback port', () => {
     expect(yaml).toContain(`- "127.0.0.1:${PORTS.SGLANG_QWEN}:${PORTS.SGLANG_QWEN}"`);
