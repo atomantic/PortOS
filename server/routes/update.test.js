@@ -60,7 +60,7 @@ vi.mock('../services/nodeRuntime.js', () => ({
   startNodeUpdate: vi.fn(),
   startPm2Update: vi.fn(),
 }));
-vi.mock('../services/settings.js', () => ({ getSettings: vi.fn() }));
+vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(), settingsEvents: { on: vi.fn() } }));
 vi.mock('../services/updateRepoReadiness.js', () => ({ checkUpdateRepoReadiness: vi.fn() }));
 vi.mock('../services/runtimeUpdateReview.js', () => ({ getBrowserUpdateSnapshot: vi.fn() }));
 vi.mock('../services/blenderInstaller.js', () => ({ startBlenderInstall: vi.fn() }));
