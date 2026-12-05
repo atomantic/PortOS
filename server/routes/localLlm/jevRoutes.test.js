@@ -85,7 +85,7 @@ describe('POST /api/local-llm/jev/install', () => {
   it.each([
     [
       'jev-python-unavailable',
-      'Install Python 3.10 or newer on this machine, restart PortOS if needed to detect it, then refresh jev status.',
+      'Install Python 3.11 or newer on this machine, restart PortOS if needed to detect it, then refresh jev status.',
     ],
     [
       'jev-runtime-install-failed',

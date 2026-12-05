@@ -48,7 +48,7 @@ router.post('/security-guard/install', asyncHandler(async (req, res) => {
       : code === 'security-guard-huggingface-access-required'
         ? 'Hugging Face has not granted Prompt Guard access yet. Submit the usage request on its model card, then retry.'
         : code === 'security-guard-python-unavailable'
-          ? 'Install Python 3.10 or newer on this machine, restart PortOS if needed to detect it, then refresh Abuse Guard status.'
+          ? 'Install Python 3.11 or newer on this machine, restart PortOS if needed to detect it, then refresh Abuse Guard status.'
           : code === 'security-guard-self-test-failed'
             ? `Prompt Guard could not complete its local verification. Repair the dedicated runtime from ${ABUSE_GUARD_PAGE_BREADCRUMB} before retrying.`
             : code === 'security-guard-runtime-install-failed'
