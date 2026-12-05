@@ -49,11 +49,38 @@ and the [agent prompt-injection benchmark](https://arxiv.org/html/2610.03448).
 
 It replaces the `jev` and `laya-mlx` instance features and gates **automated
 integrations only**. Installing an engine, scoring by hand and training a head
-are explicit operator actions and are never gated on it. It ships off.
+are explicit operator actions and are never gated on it.
 
 A migration carries a stored `jev` override forward. A stored `laya-mlx` value
-is dropped: it only ever gated manual scoring, and copying it would start
-automated Jev scoring on an install whose operator never turned that on.
+is dropped: it only ever gated manual scoring.
+
+**It ships on, and it is one of three conditions (#21710).** A classifier
+answers only when the feature is on, an engine that may answer the decision is
+installed, and that engine is ready. No caller may read the switch as more than
+the first of the three: `getDecisionClassifierAvailability()` in
+[`server/services/decisionEngines.js`](../../server/services/decisionEngines.js)
+is the one read every consumer goes through, and it reports which condition is
+missing (`classifiers-disabled`, `classifiers-not-installed`,
+`classifiers-not-ready`).
+
+The default is on for three reasons. Decision classifiers are a shared
+foundation, so an operator who installs an engine should not also have to find
+a switch before anything uses it. Every source starts in shadow, where the
+chat model still gives every answer and the classifier is only compared with
+it, so turning the feature on changes no answer. And an install with no ready
+engine does no work: nothing is scored, counted or started. Installing an
+engine is the operator's consent to those local scoring calls. A stored
+override still wins, so an install whose operator turned the feature off stays
+off.
+
+This is an engine switch. It grants no capability to a mind or an agent: a
+classifier verdict is still a proposal, and each integration decides whether to
+act on one.
+
+The one exception to "not ready means disabled" is a source set to **Local
+only**. That mode is the operator's zero-quota posture, so with no ready engine
+it keeps skipping its items, counted as unavailable, instead of handing them to
+a chat provider.
 
 ### 2. Engine roles and order
 
@@ -166,9 +193,11 @@ a child of #21691, and does not block this decision.
 
 ## Consequences
 
-- One switch answers "will PortOS score decisions on its own". Operators who
-  only ever enabled `laya-mlx` see automated integrations off after the
-  upgrade, which is what they had.
+- One switch, an installed engine and a ready engine together answer "will
+  PortOS score decisions on its own". An install that never touched the old
+  `jev` toggle picks up the new default: on, with every source in shadow. If
+  it already has an engine installed, that engine starts being compared with
+  the chat model on the next decision.
 - Feature-usage history and priority pins for the two former feature areas are
   folded into one `decision-classifiers` area by migration.
 - A host that fits neither engine is told so, with the reason, instead of

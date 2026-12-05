@@ -131,7 +131,7 @@ export async function scoreAdherence({
 } = {}) {
   // Deferred: `jevRouter` reaches the instance-feature graph and, through it,
   // the sidecar lifecycle and the pinned 9 GB model contract. An install that
-  // never opts in must not pay for either in its static import closure
+  // has no engine must not pay for either in its static import closure
   // (`server/lib/importScoping.test.js`).
   const { isJevFeatureEnabled, recordJevObservations, runJevDecision } = await import('./jevRouter.js');
   if (!await isJevFeatureEnabled()) return failure('scope-adherence-disabled');

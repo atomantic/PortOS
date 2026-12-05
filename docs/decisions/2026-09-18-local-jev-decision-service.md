@@ -116,7 +116,10 @@ offer it as a chat model.
 
 ### 4. Nothing runs until an operator asks
 
-The feature is **off by default** in `instanceFeatureRegistry.js`. The ~9 GB
+The feature is **off by default** in `instanceFeatureRegistry.js`. (Superseded
+on this point by [the decision-classifier engines ADR](2026-12-04-decision-classifier-engines.md):
+the feature now ships on and is one of three conditions, with an installed and
+ready engine, so an install with no engine still does no work.) The ~9 GB
 download runs only from an explicit install action. The sidecar starts on the
 **first scoring call**, never at boot, and an idle timer unloads it after ten
 minutes. That is the AI Provider Usage Policy applied to a local model: the fact
