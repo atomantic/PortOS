@@ -17,6 +17,7 @@ const INDEX_ROUTE = 2;
 const EMPTY_SEGMENT = 1;
 const STATIC_SEGMENT = 10;
 const SPLAT_PENALTY = -2;
+const compiledBranchesByRoutes = new WeakMap();
 
 export const joinPaths = (paths) => paths.join('/').replace(/[\\/]{2,}/g, '/');
 
@@ -177,15 +178,25 @@ function matchRouteBranch(branch, pathname) {
   return matches;
 }
 
-/** The matched branch (root first) for a location in a `{ path, index, children }` route tree, or null. */
-export function matchRoutes(routes, locationArg) {
-  const pathname = (typeof locationArg === 'string' ? parsePath(locationArg) : locationArg).pathname || '/';
+function rankedBranches(routes) {
+  const cached = compiledBranchesByRoutes.get(routes);
+  if (cached) return cached;
   const branches = flattenRoutes(routes);
   branches.sort((a, b) => (a.score !== b.score
     ? b.score - a.score
     : compareIndexes(a.routesMeta.map((meta) => meta.childrenIndex), b.routesMeta.map((meta) => meta.childrenIndex))));
+  compiledBranchesByRoutes.set(routes, branches);
+  return branches;
+}
+
+/**
+ * The matched branch (root first) for a location in a `{ path, index, children }` route tree, or null.
+ * Replace the route array when its configuration changes.
+ */
+export function matchRoutes(routes, locationArg) {
+  const pathname = (typeof locationArg === 'string' ? parsePath(locationArg) : locationArg).pathname || '/';
   const decoded = decodePath(pathname);
-  for (const branch of branches) {
+  for (const branch of rankedBranches(routes)) {
     const matches = matchRouteBranch(branch, decoded);
     if (matches) return matches;
   }
