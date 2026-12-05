@@ -21,9 +21,10 @@ const NO_ANSWER = Object.freeze({ ok: false, kind: 'unavailable', code: 'jev-una
 
 /**
  * Whether the rung may be consulted for this decision: `disabled`, `shadow` or
- * `prefer`. The feature switch and the decision's stored mode must both be
- * open; `resolveJevMode` holds the feature rule for every integration. An
- * unreadable settings file, or any failure to resolve, reads as `disabled`.
+ * `prefer`. The decision's stored mode must be open, the feature on and an
+ * engine ready to be asked; `resolveJevMode` holds the last two for every
+ * integration. An unreadable settings file, or any failure to resolve, reads
+ * as `disabled`.
  */
 export function resolveOwnTextMode(decisionId) {
   return readOwnTextMode(decisionId).catch(() => 'disabled');

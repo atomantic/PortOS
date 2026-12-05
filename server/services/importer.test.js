@@ -945,12 +945,16 @@ describe('classifyImportContent with the decision classifier', () => {
     expect(observations()).toEqual([[{ decisionId: 'importer-content-type', kind: 'decided', engine: 'laya-mlx', agreed: false }]]);
   });
 
-  it('asks no engine when the decision is disabled', async () => {
-    setMode('disabled');
+  it.each([
+    ['the decision is disabled', () => setMode('disabled')],
+    ['no engine is ready to be asked', () => { setMode('prefer'); classifierRung.resolveJevMode.mockResolvedValueOnce('disabled'); }],
+  ])('asks no engine and writes no counter row when %s', async (_label, arrange) => {
+    arrange();
     chatRun();
 
     await importerSvc.classifyImportContent({ source: SOURCE });
 
+    await new Promise((resolve) => setImmediate(resolve));
     expect(classifierRung.runJevDecision).not.toHaveBeenCalled();
     expect(classifierRung.recordJevObservations).not.toHaveBeenCalled();
   });
