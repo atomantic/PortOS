@@ -48,7 +48,7 @@ export const OWN_TEXT_DECISION_MODES = Object.freeze(['disabled', 'shadow', 'pre
 export const OWN_TEXT_DECISION_DEFAULT_MODE = 'shadow';
 
 /** The decisions whose mode the operator sets. */
-export const OWN_TEXT_MODE_DECISION_IDS = Object.freeze(['brain-destination', 'importer-content-type', 'memory-worth-extracting', 'agent-failure-class']);
+export const OWN_TEXT_MODE_DECISION_IDS = Object.freeze(['brain-destination', 'importer-content-type', 'memory-worth-extracting', 'agent-failure-class', 'post-item-validity']);
 
 /** The stored modes, and the `decisionModes` field of `PUT /api/local-llm/jev/policy`. */
 export const ownTextDecisionModesSchema = z.object(Object.fromEntries(

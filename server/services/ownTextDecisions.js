@@ -78,17 +78,36 @@ export function askOwnTextDecision({ decisionId, premise, measureOnly = false } 
  * Resolves to the outcome it counted, for a caller that reports on it.
  */
 export async function measureOwnTextDecision({ decisionId, premise, acting = null, chatValue = null } = {}) {
-  const outcome = acting && !acting.measurable
-    ? acting
-    : await askOwnTextDecision({ decisionId, premise, measureOnly: true });
-  await import('./jevRouter.js')
-    .then(({ recordJevObservations }) => recordJevObservations([{
+  const [outcome] = await measureOwnTextDecisions({ decisionId, entries: [{ premise, acting, chatValue }] });
+  return outcome;
+}
+
+/**
+ * `measureOwnTextDecision` for several premises of one decision, scored one
+ * after another and counted in one write, for a caller that measures a batch
+ * (a drill submission). Resolves to the outcomes in entry order; never rejects.
+ */
+export async function measureOwnTextDecisions({ decisionId, entries = [] } = {}) {
+  const outcomes = [];
+  for (const { premise, acting = null } of entries) {
+    outcomes.push(acting && !acting.measurable
+      ? acting
+      : await askOwnTextDecision({ decisionId, premise, measureOnly: true }));
+  }
+  const rows = outcomes.map((outcome, index) => {
+    const chatValue = entries[index].chatValue ?? null;
+    return {
       decisionId,
       kind: outcome.kind,
       ...(outcome.engine ? { engine: outcome.engine } : {}),
       ...(outcome.kind === 'decided' && chatValue !== null ? { agreed: outcome.value === chatValue } : {}),
-    }]))
-    // Only a module load can fail here: the recorder catches its own write errors.
-    .catch((error) => console.error(`❌ Decision classifier measurement failed for ${decisionId}: ${error.message}`));
-  return outcome;
+    };
+  });
+  if (rows.length) {
+    await import('./jevRouter.js')
+      .then(({ recordJevObservations }) => recordJevObservations(rows))
+      // Only a module load can fail here: the recorder catches its own write errors.
+      .catch((error) => console.error(`❌ Decision classifier measurement failed for ${decisionId}: ${error.message}`));
+  }
+  return outcomes;
 }

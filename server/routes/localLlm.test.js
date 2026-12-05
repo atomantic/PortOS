@@ -1335,20 +1335,20 @@ describe('Jev integration policies', () => {
     updateSettingsWith.mockImplementation(async mutate => (persisted = mutate(persisted)));
     const app = makeApp();
     expect((await request(app).get('/api/local-llm/jev/policy')).body.decisionModes)
-      .toEqual({ 'brain-destination': 'shadow', 'importer-content-type': 'shadow', 'memory-worth-extracting': 'shadow', 'agent-failure-class': 'shadow' });
+      .toEqual({ 'brain-destination': 'shadow', 'importer-content-type': 'shadow', 'memory-worth-extracting': 'shadow', 'agent-failure-class': 'shadow', 'post-item-validity': 'shadow' });
 
     const changed = await request(app).put('/api/local-llm/jev/policy').send({ decisionModes: { 'importer-content-type': 'prefer' } });
     expect(changed.status).toBe(200);
     // One decision's mode is set; the other stays in shadow.
-    expect(changed.body.decisionModes).toEqual({ 'brain-destination': 'shadow', 'importer-content-type': 'prefer', 'memory-worth-extracting': 'shadow', 'agent-failure-class': 'shadow' });
+    expect(changed.body.decisionModes).toEqual({ 'brain-destination': 'shadow', 'importer-content-type': 'prefer', 'memory-worth-extracting': 'shadow', 'agent-failure-class': 'shadow', 'post-item-validity': 'shadow' });
     expect(persisted.decisionClassifiers).toEqual({ engine: 'jev', modes: { 'importer-content-type': 'prefer' } });
     expect(persisted.untrustedContent.scopeAdherenceEnabled).toBe(false);
 
     const brain = await request(app).put('/api/local-llm/jev/policy').send({ decisionModes: { 'brain-destination': 'prefer' } });
-    expect(brain.body.decisionModes).toEqual({ 'brain-destination': 'prefer', 'importer-content-type': 'prefer', 'memory-worth-extracting': 'shadow', 'agent-failure-class': 'shadow' });
+    expect(brain.body.decisionModes).toEqual({ 'brain-destination': 'prefer', 'importer-content-type': 'prefer', 'memory-worth-extracting': 'shadow', 'agent-failure-class': 'shadow', 'post-item-validity': 'shadow' });
     // Skipping memory extraction is the same kind of opt-in, stored the same way.
     const memory = await request(app).put('/api/local-llm/jev/policy').send({ decisionModes: { 'memory-worth-extracting': 'prefer' } });
-    expect(memory.body.decisionModes).toEqual({ 'brain-destination': 'prefer', 'importer-content-type': 'prefer', 'memory-worth-extracting': 'prefer', 'agent-failure-class': 'shadow' });
+    expect(memory.body.decisionModes).toEqual({ 'brain-destination': 'prefer', 'importer-content-type': 'prefer', 'memory-worth-extracting': 'prefer', 'agent-failure-class': 'shadow', 'post-item-validity': 'shadow' });
     const stored = { engine: 'jev', modes: { 'importer-content-type': 'prefer', 'brain-destination': 'prefer', 'memory-worth-extracting': 'prefer' } };
     expect(persisted.decisionClassifiers).toEqual(stored);
 

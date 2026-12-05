@@ -11,7 +11,7 @@ const settings = vi.hoisted(() => ({ readSettingsStrict: vi.fn() }));
 vi.mock('./jevRouter.js', () => router);
 vi.mock('./settings.js', () => settings);
 
-import { askOwnTextDecision, measureOwnTextDecision, resolveOwnTextMode } from './ownTextDecisions.js';
+import { askOwnTextDecision, measureOwnTextDecision, measureOwnTextDecisions, resolveOwnTextMode } from './ownTextDecisions.js';
 
 const DECISION = 'importer-content-type';
 const PREMISE = 'Synthetic premise that must never be counted.';
@@ -144,5 +144,24 @@ describe('measureOwnTextDecision', () => {
     const [row] = recorded()[0];
     expect(Object.keys(row).sort()).toEqual(['agreed', 'decisionId', 'engine', 'kind']);
     expect(JSON.stringify(recorded())).not.toContain(PREMISE);
+  });
+
+  it('measures a batch in entry order and counts it in one write', async () => {
+    const measured = { ok: true, kind: 'decided', value: 'novel', margin: 0.6, confidence: 0.7, engine: 'jev' };
+    const acting = { ok: true, kind: 'abstained', abstained: true, margin: 0.1, engine: 'jev' };
+    router.runJevDecision.mockResolvedValue(measured);
+    const outcomes = await measureOwnTextDecisions({ decisionId: DECISION, entries: [
+      { premise: PREMISE, chatValue: 'novel' }, { premise: PREMISE, acting, chatValue: 'novel' }, { premise: PREMISE, chatValue: 'screenplay' },
+    ] });
+    expect(outcomes).toEqual([measured, acting, measured]);
+    expect(router.runJevDecision).toHaveBeenCalledTimes(2);
+    expect(recorded()).toEqual([[
+      { decisionId: DECISION, kind: 'decided', engine: 'jev', agreed: true },
+      { decisionId: DECISION, kind: 'abstained', engine: 'jev' },
+      { decisionId: DECISION, kind: 'decided', engine: 'jev', agreed: false },
+    ]]);
+    // An empty batch writes nothing.
+    await expect(measureOwnTextDecisions({ decisionId: DECISION, entries: [] })).resolves.toEqual([]);
+    expect(router.recordJevObservations).toHaveBeenCalledTimes(1);
   });
 });
