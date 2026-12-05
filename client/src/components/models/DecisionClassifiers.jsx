@@ -34,6 +34,39 @@ const UNKNOWN_SETUP = ['Status unknown', 'muted'];
 // Jev's Install and Repair live on its Setup task view; Laya-MLX's are on its page.
 const SETUP_PATHS = { jev: `${DECISION_CLASSIFIERS_PATH}/jev/setup` };
 const LINK_CLASS = 'inline-flex min-h-[36px] items-center rounded border border-port-border px-3 text-xs text-gray-300 hover:border-port-accent hover:text-white';
+const setupPath = (engine) => SETUP_PATHS[engine.id] || engine.managePath;
+
+const engineNames = (ids) => ids.map(id => CLASSIFIERS.find(item => item.id === id)?.label || id).join(' and ');
+// What it takes for Jev to answer the decisions Laya-MLX is only measured on, by Jev's state.
+const JEV_TO_ANSWER = { ready: 'the engine setting pins Laya-MLX', 'needs-repair': 'repair Jev to answer them' };
+
+/**
+ * Which of the three conditions holds: the feature is on, an engine is installed, that engine is ready.
+ * The toggle comes from the feature list, which this page updates on its own toggle; the engines come from
+ * the overview's availability (`summary` ignores the toggle), which follows the engine status events.
+ */
+function integrationStatus({ feature, featureError, availability }) {
+  if (featureError || !feature) return 'unknown';
+  if (!feature.enabled) return 'off';
+  const summary = availability?.summary;
+  if (!summary) return 'on';
+  if (summary.state === 'ready') return `on and ready (${engineNames(summary.engines)})`;
+  if (summary.state === 'measure-only') {
+    return `on, measuring only (Laya-MLX does not answer these decisions; ${JEV_TO_ANSWER[availability.engines?.jev] || 'install Jev to answer them'})`;
+  }
+  if (summary.state === 'installing') return `on, ${engineNames(summary.engines)} is installing`;
+  if (summary.state === 'needs-repair') return `on, ${engineNames(summary.engines)} needs repair`;
+  return 'on, no engine installed';
+}
+
+/** The engine to set up or repair beside a not-ready status: the broken one, or the one recommended for this machine. */
+function engineToFix(overview, enabled) {
+  const summary = overview?.availability?.summary;
+  if (!enabled || !summary) return null;
+  const id = summary.state === 'needs-repair' ? summary.engines[0] : summary.state === 'not-installed' ? overview.recommendation?.primary : null;
+  const engine = overview.engines.find(item => item.id === id);
+  return engine ? { engine, label: `${summary.state === 'needs-repair' ? 'Repair' : 'Set up'} ${engine.name}` } : null;
+}
 
 function EngineCard({ engine, advice, active }) {
   const Icon = CLASSIFIERS.find(item => item.id === engine.id)?.icon || Scale;
@@ -54,7 +87,7 @@ function EngineCard({ engine, advice, active }) {
       {advice?.reason && <p className="break-words text-xs text-gray-400">{advice.reason}</p>}
       {issue && <p className="break-words text-xs text-port-warning">{[issue.message, issue.action].filter(Boolean).join(' ')}</p>}
       {(offerSetup || !active) && (
-        <Link to={offerSetup ? SETUP_PATHS[engine.id] || engine.managePath : engine.managePath} className={LINK_CLASS}>
+        <Link to={offerSetup ? setupPath(engine) : engine.managePath} className={LINK_CLASS}>
           {offerSetup ? `Set up ${engine.name}` : `Open ${engine.name}`}
         </Link>
       )}
@@ -90,6 +123,7 @@ export default function DecisionClassifiers({ view }) {
       .finally(() => setSaving(false));
   };
   const recommendation = overview?.recommendation;
+  const fix = engineToFix(overview, !featureError && feature?.enabled === true);
 
   return (
     <div className="space-y-4 min-w-0">
@@ -98,8 +132,9 @@ export default function DecisionClassifiers({ view }) {
           <div className="min-w-0 flex-1 space-y-1">
             <p className="text-sm text-gray-300">Local models that choose between fixed answers in place of a chat call, and abstain when they cannot separate the options.</p>
             <p role="status" className="text-xs text-gray-400">
-              Automated integrations: {featureError || !feature ? 'unknown' : feature.enabled ? 'enabled' : 'disabled'}.
-              {' '}Installing an engine, scoring by hand and training are explicit actions and work either way.
+              Automated integrations: {integrationStatus({ feature, featureError, availability: overview?.availability })}.
+              {fix && <>{' '}<Link to={setupPath(fix.engine)} className="text-port-accent underline">{fix.label}</Link>.</>}
+              {' '}A classifier answers only when this is on and an engine is installed and ready. Installing an engine, scoring by hand and training are explicit actions and work either way.
             </p>
           </div>
           <button type="button" onClick={toggleFeature} disabled={!feature || !!featureError || saving}
