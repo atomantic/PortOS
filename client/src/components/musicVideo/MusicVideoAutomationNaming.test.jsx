@@ -41,8 +41,9 @@ const RETIRED_LABELS = [
 
 describe('Music Video Automation Naming Canonical Conventions (#10166)', () => {
   it('greps music-video components for the retired labels to ensure none are used', () => {
-    const componentFiles = fs.readdirSync(__dirname)
-      .filter((file) => file.endsWith('.jsx') && !file.includes('.test.'));
+    const componentFiles = fs.readdirSync(__dirname, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.jsx') && !entry.name.includes('.test.'))
+      .map((entry) => path.relative(__dirname, path.join(entry.parentPath, entry.name)));
 
     expect(componentFiles.length).toBeGreaterThan(0);
 

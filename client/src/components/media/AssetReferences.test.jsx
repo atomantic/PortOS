@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import MediaCard from './MediaCard.jsx';
 import { normalizeImage, normalizeVideo } from './normalize.js';
-import SceneTakeStrip from '../musicVideo/SceneTakeStrip.jsx';
+import SceneTakeStrip from '../musicVideo/scene/SceneTakeStrip.jsx';
 import { getVideoHistoryItem } from '../../services/apiImageVideo.js';
 
 vi.mock('../../services/apiImageVideo.js', async (importOriginal) => ({

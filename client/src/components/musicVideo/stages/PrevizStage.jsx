@@ -20,7 +20,7 @@ import { createCatalogIngredient, finishCatalogPrevizBuildJob, saveCatalogWorld,
 import { draftWorldFromRouteMaps, worldClockText, worldSetFootprint } from '../../../../../server/lib/worldMap.js';
 import { sceneShotName } from '../../../lib/musicVideoStages.js';
 import { formatCount, formatDateTime, formatTimecode } from '../../../utils/formatters.js';
-import { shotNumbers } from '../ShotStepper.jsx';
+import { shotNumbers } from '../shot/ShotStepper.jsx';
 import {
   backfillPrevizFromShots, previzCutProblems, previzPawnColors, updatePrevizCut, previzCutTiming, previzCutVisibleIds, previzPlaceGreybox, previzSetsWithoutGreybox, projectPreviz,
 } from '../../../../../server/lib/musicVideo/musicVideoPreviz.js';
