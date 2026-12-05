@@ -14,45 +14,40 @@ import { moduleSpecifiers } from '../../../../scripts/lib/moduleGraph.js';
 import { tokenize } from '../../../../scripts/lib/sourceTokens.js';
 import { guardCorpus, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
-// resolveRelative already normalized the POSIX path.
-const isWithin = (root, file) => file === root || file.startsWith(`${root}/`);
-
 const resolveRelative = (file, specifier) => {
   const path = specifier.replaceAll('\\', '/').split(/[?#]/)[0];
   return /^\.{1,2}\//.test(path) ? posix.join(posix.dirname(file), path) : null;
 };
 
-/**
- * A client file can only reach a shared leaf through a relative specifier spelling `../server` or `../lib`
- * (including intervening dot segments), or a literal with an escape. In the latter case,
- * the text before the first escape must be a prefix of a relative path. Stop at the
- * opening delimiter's next occurrence so an escape in a later literal is irrelevant.
- */
-const SERVER_PATH = /\.\.[/\\]+(?:\.{1,2}[/\\]+)*server\b/;
-const ROOT_LIB_PATH = /\.\.[/\\]+(?:\.{1,2}[/\\]+)*lib\b/;
-// Reaching root lib from client/src needs two consecutive climbs somewhere in the path.
-const TWO_PARENT_SEGMENTS = /\.\.[/\\]+(?:\.[/\\]+)*\.\.[/\\]/;
+// Filter by the resolved path of ordinary relative string literals so nearby
+// client lib imports do not send their files through the tokenizer.
+const QUOTED_RELATIVE_PATH = /['"`](\.{1,2}[/\\][^'"`\r\n]*)/g;
+const SHARED_PATH = /^(?:server|lib)(?:\/|$)/;
+// Tokenize escaped candidates too. Even the leading dots or the directory
+// name could be escaped, so the raw path may not resolve to a shared directory.
 const ESCAPED_RELATIVE_PATH = /(['"`])(?:\.{0,2}|\.{1,2}\/(?:(?!\1)[^\\])*)\\/;
-// If the directory name itself is split up, it needs a hex/Unicode escape, an
-// identity escape in the name, or a continuation that joins the letters.
 const POSSIBLE_SHARED_NAME = /server|lib|\\[xesur\r\n]/;
-const mayReachShared = (source) => SERVER_PATH.test(source)
-  || (ROOT_LIB_PATH.test(source) && TWO_PARENT_SEGMENTS.test(source))
-  || (POSSIBLE_SHARED_NAME.test(source) && ESCAPED_RELATIVE_PATH.test(source));
+
+function mayReachShared(file, source) {
+  for (const [, specifier] of source.matchAll(QUOTED_RELATIVE_PATH)) {
+    if (SHARED_PATH.test(resolveRelative(file, specifier))) return true;
+  }
+  return POSSIBLE_SHARED_NAME.test(source) && ESCAPED_RELATIVE_PATH.test(source);
+}
 
 function inspectClientImports(clientSources, readSource = () => null) {
   const violations = [];
   const seen = new Set();
   const queue = [];
   for (const [file, source] of clientSources) {
-    if (source == null || !mayReachShared(source)) continue;
+    if (source == null || !mayReachShared(file, source)) continue;
     const { statics: imports, deferred: dynamic } = moduleSpecifiers(source, file);
     for (const specifier of [...imports, ...dynamic]) {
       const target = resolveRelative(file, specifier);
       if (!target) continue;
       if (target.startsWith('server/lib/') || target.startsWith('lib/')) {
         queue.push({ file: target, chain: [file, target] });
-      } else if (isWithin('server', target) || target === 'lib') {
+      } else if (SHARED_PATH.test(target)) {
         violations.push(`${file} imports '${specifier}' → ${target} (resolves outside server/lib or root lib)`);
       }
     }
