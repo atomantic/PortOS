@@ -76,7 +76,7 @@ router.post('/jev/install', asyncHandler(async (req, res) => {
   if (!result?.ok) {
     const code = result?.code || 'jev-install-failed'
     const message = code === 'jev-python-unavailable'
-      ? 'Install Python 3.10 or newer on this machine, restart PortOS if needed to detect it, then refresh jev status.'
+      ? 'Install Python 3.11 or newer on this machine, restart PortOS if needed to detect it, then refresh jev status.'
       : code === 'jev-runtime-install-failed'
         ? 'Scorer package installation failed. Check internet access and Python compatibility, then retry from Models > Decision Classifiers > Jev.'
         : code === 'jev-model-download-failed'
