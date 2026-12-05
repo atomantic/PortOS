@@ -1,11 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 const CONFIG_DIR = import.meta.dirname;
 const ICONS_DIR = resolve(CONFIG_DIR, 'src/components/icons');
 const ICONS_INDEX_PATH = resolve(ICONS_DIR, 'index.js');
-const ICON_NODES_PATH = resolve(ICONS_DIR, 'iconNodes.js');
 const CREATE_ICON_PATH = resolve(ICONS_DIR, 'createIcon.js');
 
 export const VIRTUAL_ICON_PREFIX = '\0portos-icon:';
@@ -70,7 +68,7 @@ export function splitIcons() {
   const ensureLoaded = async () => {
     if (iconNodes && barrelCode) return;
     const [nodesMod, indexSource] = await Promise.all([
-      import(pathToFileURL(ICON_NODES_PATH).href),
+      import('./src/components/icons/iconNodes.js'),
       Promise.resolve(readFileSync(ICONS_INDEX_PATH, 'utf8')),
     ]);
     iconNodes = nodesMod;
