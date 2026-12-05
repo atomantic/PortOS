@@ -617,7 +617,8 @@ describe('pregate hidden-content invocation', () => {
     expect(focused.stdout).toContain('Planning against origin/development');
     expect(focused.stdout).not.toContain('fixture-planner');
     const gitCommands = focused.stdout.split('\n').filter(line => line.startsWith('fixture-git '));
-    expect(gitCommands).toHaveLength(dirty ? 6 : 4);
+    expect(gitCommands).toHaveLength(dirty ? 7 : 5);
+    expect(gitCommands.filter(cmd => cmd === 'fixture-git grep')).toHaveLength(1);
     expect(gitCommands).not.toContain('fixture-git check-attr');
     expect(gitCommands.filter(cmd => cmd === 'fixture-git write-tree')).toHaveLength(dirty ? 1 : 0);
     git('add', '-A');
@@ -628,6 +629,80 @@ describe('pregate hidden-content invocation', () => {
     const full = invoke('--full', '--plan-only');
     expect(full.status, full.stderr).toBe(0);
     expect(full.stdout).toContain('fixture-planner');
+  });
+
+  it.each([false, true])('keeps both import hops with tracked and dirty paths (grep failure: %s)', (grepFailure) => {
+    prepareGuardFixture();
+    const direct = 'server/lib/direct consumer.test.js';
+    const modified = 'server/lib/modified consumer.test.js';
+    const indirect = 'server/lib/indirect consumer.test.js';
+    write('server/lib/helper.js', '// Helper.\nexport const helper = 1;\n');
+    write(direct, "import './helper.js';\n");
+    write(modified, 'export {};\n');
+    write(indirect, "import './untracked.js';\n");
+    write('server/lib/unrelated.test.js', 'export {};\n');
+    git('add', '--all');
+    git('commit', '-qm', 'import inventory fixture');
+    base = git('rev-parse', 'HEAD');
+    write('server/lib/helper.js', '// Helper.\nexport const helper = 2;\n');
+    write(modified, "import './helper.js';\n");
+    write('server/lib/untracked.js', "import './helper.js';\n");
+    const preload = `
+      import childProcess from 'node:child_process';
+      import fsPromises from 'node:fs/promises';
+      import { syncBuiltinESMExports } from 'node:module';
+      const { spawnSync } = childProcess;
+      const { readFile } = fsPromises;
+      childProcess.spawnSync = (command, args, ...options) => {
+        if (command === 'git' && args[0] === 'grep' && ${grepFailure}) return { status: 128 };
+        return spawnSync(command, args, ...options);
+      };
+      fsPromises.readFile = (path, ...args) => {
+        if (path.endsWith('unrelated.test.js')) console.log('fixture-unrelated-read');
+        return readFile(path, ...args);
+      };
+      syncBuiltinESMExports();
+    `;
+    const result = spawnSync(process.execPath, [
+      '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', '--base', base, '--skip-lint',
+    ], { cwd: root, encoding: 'utf8' });
+    expect(result.status, result.stderr).toBe(0);
+    const selected = readFileSync(join(root, '.cache/test-selections'), 'utf8').trim().split('\n').flatMap(JSON.parse);
+    expect(selected.sort()).toEqual([direct, indirect, 'server/lib/moduleSummaries.test.js', modified].sort());
+    expect(result.stdout.includes('fixture-unrelated-read')).toBe(grepFailure);
+  });
+
+  it('probes actionlint and shellcheck once through planning and stage execution', () => {
+    prepareGuardFixture();
+    write('server/lib/helper.js', '// Helper.\nexport const helper = 1;\n');
+    mkdirSync(join(root, '.github/workflows'), { recursive: true });
+    const workflow = '.github/workflows/fixture.yml';
+    write(workflow, 'name: Fixture\n');
+    const preload = `
+      import childProcess from 'node:child_process';
+      import { appendFileSync } from 'node:fs';
+      import { syncBuiltinESMExports } from 'node:module';
+      const { spawnSync } = childProcess;
+      childProcess.spawnSync = (command, args, ...options) => {
+        if (command === 'fixture-actionlint' || command === 'shellcheck') {
+          appendFileSync('.cache/actionlint-calls', JSON.stringify([command, ...args]) + '\\n');
+          return { status: 0, stdout: '1.7.12\\n' };
+        }
+        return spawnSync(command, args, ...options);
+      };
+      syncBuiltinESMExports();
+    `;
+    const result = spawnSync(process.execPath, ['scripts/pregate.js', '--base', base], {
+      cwd: root, encoding: 'utf8', env: {
+        ...process.env, ACTIONLINT_BIN: 'fixture-actionlint',
+        NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(preload)}`,
+      },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('workflow lint (actionlint) passed');
+    expect(readFileSync(join(root, '.cache/actionlint-calls'), 'utf8').trim().split('\n').map(JSON.parse)).toEqual([
+      ['fixture-actionlint', '-version'], ['shellcheck', '--version'], ['fixture-actionlint', workflow],
+    ]);
   });
 
   // Exercise the real branch and working-tree inventory before stage dispatch.

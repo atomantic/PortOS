@@ -151,7 +151,7 @@ async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, 
   const guardPlan = downgradeFullPlan(plan, downgraded ? presentFiles : trackedFiles, changedFiles);
   if (options.guardsOnly) plan = { ...guardPlan, lint: { mode: 'skip', files: [] } };
   if (downgraded) {
-    plan = await focusedLocalPlan(plan, presentFiles, changedFiles, undefined, { basePlan: { ...guardPlan }, pathContractTests });
+    plan = await focusedLocalPlan(plan, presentFiles, changedFiles, undefined, { basePlan: { ...guardPlan }, pathContractTests, workingTreeFiles });
     console.log('ℹ️ Local validation: lint, structural guards and focused tests only. Hosted CI owns broad coverage; pass --full for the complete CI plan locally.');
   }
 
