@@ -223,6 +223,36 @@ export default function JevPanel() {
             <h3 className="text-sm font-semibold text-white">Installation</h3>
             <span className="text-xs text-gray-400">{stages.filter((stage) => stage.ready).length} of {stages.length} checks ready</span>
           </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button type="button" onClick={() => { loadStatus(); loadStats(); loadHeads(); }} disabled={installing} className="px-2.5 py-1 text-xs border border-port-border text-gray-300 rounded flex items-center gap-1 disabled:opacity-50">
+              <RefreshCw size={12} /> Refresh status
+            </button>
+            {ready ? (
+              <span className="text-xs text-port-success">Installed from the pinned model revision.</span>
+            ) : installing ? (
+              <>
+                <span className="flex items-center gap-1.5 text-xs text-gray-300"><BrailleSpinner /> {INSTALLING_MESSAGE}</span>
+                <button type="button" onClick={cancel} className="px-2.5 py-1 text-xs bg-port-border hover:bg-port-border/70 text-gray-300 rounded">Cancel</button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={install}
+                disabled={!status || status.pythonAvailable !== true}
+                className="min-h-11 px-3 py-1 text-sm bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
+              >
+                <Download size={12} /> {incomplete ? 'Repair jev' : 'Install jev'}
+              </button>
+            )}
+            {status?.resident && (
+              <>
+                <span className="text-xs text-gray-400">Model resident on port {status.port}</span>
+                <button type="button" onClick={unload} className="px-2.5 py-1 text-xs border border-port-border text-gray-300 rounded">Unload now</button>
+              </>
+            )}
+            {installing && progressMsg && !installingStage && <span className="text-[11px] text-gray-500">{progressMsg}</span>}
+          </div>
+
           <InstallStageList
             stages={stages}
             installing={installing}
@@ -245,36 +275,6 @@ export default function JevPanel() {
             >
               Model card <ExternalLink size={11} />
             </a>
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
-            <button type="button" onClick={() => { loadStatus(); loadStats(); loadHeads(); }} disabled={installing} className="px-2.5 py-1 text-xs border border-port-border text-gray-300 rounded flex items-center gap-1 disabled:opacity-50">
-              <RefreshCw size={12} /> Refresh status
-            </button>
-            {ready ? (
-              <span className="text-xs text-port-success">Installed from the pinned model revision.</span>
-            ) : installing ? (
-              <>
-                <span className="flex items-center gap-1.5 text-xs text-gray-300"><BrailleSpinner /> {INSTALLING_MESSAGE}</span>
-                <button type="button" onClick={cancel} className="px-2.5 py-1 text-xs bg-port-border hover:bg-port-border/70 text-gray-300 rounded">Cancel</button>
-              </>
-            ) : (
-              <button
-                type="button"
-                onClick={install}
-                disabled={!status || status.pythonAvailable !== true}
-                className="px-2.5 py-1 text-xs bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
-              >
-                <Download size={12} /> {incomplete ? 'Repair jev' : 'Install jev'}
-              </button>
-            )}
-            {status?.resident && (
-              <>
-                <span className="text-xs text-gray-400">Model resident on port {status.port}</span>
-                <button type="button" onClick={unload} className="px-2.5 py-1 text-xs border border-port-border text-gray-300 rounded">Unload now</button>
-              </>
-            )}
-            {installing && progressMsg && !installingStage && <span className="text-[11px] text-gray-500">{progressMsg}</span>}
           </div>
 
           {(installError || status?.lastInstallFailure) && (
@@ -436,7 +436,7 @@ export default function JevPanel() {
               type="button"
               onClick={runTraining}
               disabled={!ready || trainingActive || cancellingTraining || !headState || headStatusError}
-              className="px-2.5 py-1 text-xs bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
+              className="min-h-11 px-3 py-1 text-sm bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
             >
               <GraduationCap size={12} /> {trainingActive ? 'Training…' : 'Train a project head'}
             </button>
@@ -510,7 +510,7 @@ export default function JevPanel() {
               type="button"
               onClick={runScore}
               disabled={!canScore || scoring}
-              className="px-2.5 py-1 text-xs bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed"
+              className="min-h-11 px-3 py-1 text-sm bg-port-accent/20 hover:bg-port-accent/30 text-port-accent rounded disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {scoring ? 'Scoring…' : 'Score'}
             </button>

@@ -215,6 +215,16 @@ describe('nav contract — generated section child navigation', () => {
     expect(getSectionNavTabs('Settings').every((tab) => tab.navGroup)).toBe(true);
   });
 
+  it('exposes each decision classifier under its Models sidebar parent without extra section tabs', () => {
+    const parentPath = '/models/decision-classifiers';
+    const children = NAV_COMMANDS.filter(command => command.parentPath === parentPath);
+    expect(children.map(command => command.label)).toEqual(['Jev', 'Laya-MLX', 'Embedding head']);
+    for (const child of children) {
+      expect(getNavCommandForPath(child.path)?.id).toBe(child.id);
+      expect(getSectionNavTabForPath('Models', child.path)?.id).toBe('decision-classifiers');
+    }
+  });
+
   it('resolves a promoted drill-down as itself instead of its LLM parent', () => {
     expect(getSectionNavTabForPath('Models', '/models/llms/abuse')).toMatchObject({ id: 'abuse', label: 'Abuse Guard' });
     expect(getNavCommandForPath('/models/decision-classifiers/jev')).toMatchObject({ path: '/models/decision-classifiers/jev', label: 'Jev' });
