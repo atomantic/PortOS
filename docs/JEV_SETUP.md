@@ -1,19 +1,49 @@
-# Jev setup and recovery
+# Decision classifier setup and recovery
 
-Jev scores which of a fixed list of hypotheses a premise entails. It runs
-locally and makes no text-generation call. Enable optional integrations in
-**Settings → Features** or **Models → Decision Classifiers → Jev**.
-Opening the management page has no installation or model-loading side effects.
-See the [decision service ADR](decisions/2026-09-18-local-jev-decision-service.md).
+Decision classifiers answer closed-set questions (reply or not, which
+bucket, how urgent) locally, in place of a chat call, and abstain when
+they cannot separate the options. PortOS manages two engines:
 
-## Install and diagnose
+| Engine | Role | Footprint | Input limit | Runs on |
+|---|---|---|---|---|
+| **Jev** (OpenJEV Qwen3.5 4B NLI) | Accurate | About 9 GB download, about 9 GB resident | 32,000-character premise | Any platform with Python 3.11+; fast on Apple Silicon or an NVIDIA GPU |
+| **Laya-MLX** (multilingual) | Fast | About 650 MB download | 1,024 tokens for text, question and options together | Apple Silicon, macOS 14+, native Python 3.11+ |
 
-Use **Install** on the Jev page. It provisions a dedicated venv under
-`data/python/venv-jev` (fallback `~/.portos/venv-jev`), installs the
-hash-locked guard runtime and downloads the ungated 4B checkpoint (about
-9.1 GB). The pinned model and expected imports are in `server/lib/jev.js`.
-Repair reuses the dedicated environment and does not change Prompt Guard
-or image and video environments.
+One feature, **Decision classifiers**, turns automated integrations on
+or off. Change it in **Settings → Features** or at the top of
+**Models → Decision Classifiers**. It is off by default. Installing an
+engine, scoring by hand and training a head are explicit actions and
+work with the feature off. Opening the page has no installation or
+model-loading side effects.
+
+The page recommends an engine for the machine it runs on:
+
+| Machine | Recommendation |
+|---|---|
+| Apple Silicon, 32 GB or more | Jev, with Laya-MLX as its companion |
+| Apple Silicon, under 32 GB | Laya-MLX. Jev is supported but holds about 9 GB |
+| Windows or Linux with an NVIDIA GPU of 12 GB VRAM or more | Jev |
+| Anything else | No local engine; decisions stay on the chat provider |
+
+**Settings → Software** lists Jev, Laya-MLX and Prompt Guard under Local
+AI with their install state and pinned model revision. A broken runtime
+shows as **Needs attention** with its repair message, and the row links
+to the page that repairs it. An engine that is not installed is listed
+after **Show not installed**.
+
+See the [engine ADR](decisions/2026-12-04-decision-classifier-engines.md)
+and the [decision service ADR](decisions/2026-09-18-local-jev-decision-service.md).
+
+## Jev
+
+### Install and diagnose
+
+Use **Install** on the Jev page's Setup view. It provisions a dedicated
+venv under `data/python/venv-jev` (fallback `~/.portos/venv-jev`),
+installs the hash-locked guard runtime and downloads the ungated 4B
+checkpoint (about 9.1 GB). The pinned model and expected imports are in
+`server/lib/jev.js`. Repair reuses the dedicated environment and does
+not change Prompt Guard or image and video environments.
 
 From the primary installation checkout, run:
 
@@ -32,9 +62,11 @@ hash-verified wheel-only fallback. For `network-failed`, check the Python
 executable's access to the package index. For `certificate-failed`,
 repair certificate trust and keep TLS verification enabled. Free disk
 space for `disk-full` and check the expected versions or wheel platform
-for package and wheel failures.
+for package and wheel failures. A `package-version-mismatch` means the
+venv holds different package versions than the pinned runtime; Repair
+reinstalls them.
 
-## Scoring and recovery
+### Scoring and recovery
 
 The first scoring call starts one persistent loopback sidecar on port
 5566. It unloads after ten idle minutes. Use **Unload now** to release
@@ -51,10 +83,10 @@ Callers must honor abstention when the top two probabilities are too close
 trained head, discard it to return to the stock scorer. A head revision
 mismatch requires retraining or discarding the head.
 
-## Integration policy
+### Integration policy
 
-Installs, residency and global integration enablement have separate
-controls. **Shadow** (legacy stored `off`) scores alongside chat.
+Installs, residency and the feature switch have separate controls.
+**Shadow** (legacy stored `off`) scores alongside chat.
 **Disabled** suppresses scoring for that source. **Prefer local** uses chat
 on abstention or failure. **Local only** skips unresolved items.
 The GitHub issue policy covers replies and maintenance. Email shares
@@ -66,3 +98,50 @@ The panel displays the shipped hypotheses and margin floors. Agreement
 measures comparison with chat. Trained heads have separate held-out
 evaluation. Prompt Guard continues to screen external content upstream.
 See [message security](features/messages-security.md).
+
+## Laya-MLX
+
+### Requirements
+
+Apple Silicon, macOS 14 or newer and a native arm64 Python 3.11 or
+newer. On any other machine the page reports the platform as
+unsupported and offers neither Install nor Run.
+
+### Install and diagnose
+
+Use **Install Laya-MLX** on the Laya-MLX page. It downloads a pinned,
+checksum-verified runtime archive and about 650 MB of model weights into
+a dedicated environment under `data/python/laya-mlx`, then loads the
+model once to verify it. Nothing downloads when the page opens, and
+scoring never downloads. The pinned runtime, weights and checksum are in
+`server/lib/layaMlx.js`. **Repair Laya-MLX** reruns the same steps and
+keeps a working installation until the replacement archive verifies.
+
+A failed install names its stage:
+
+| Code | Check |
+|---|---|
+| `laya-install-python-failed` | A native Apple Silicon Python 3.11+ on macOS 14+ |
+| `laya-install-runtime-failed` | Python compatibility and internet access |
+| `laya-install-model-failed` | Free disk space and internet access |
+| `laya-install-verify-failed` | macOS and MLX compatibility, then repair |
+
+### Scoring limits
+
+A run takes a question of at most 1,000 characters, a premise of at most
+12,000 characters and 2–12 unique options of at most 200 characters
+each. The question, premise and options share one 1,024-token window.
+Input that does not fit is refused with `laya-context-too-long`; no
+decision is returned for truncated text. Shorten the premise, question
+or options and run it again. `laya-busy` means an install or another run
+is in progress, and `laya-not-ready` means the runtime needs installing
+or repairing.
+
+### Uncalibrated probabilities
+
+Laya-MLX returns a probability per option and an entropy confidence.
+These are not Jev entailment scores and the two must not be compared.
+The multilingual checkpoint ships uncalibrated and over-confident: a
+high probability is not an accuracy estimate. The margin is the winner's
+probability minus the runner-up's, and a result below the minimum margin
+(default 0.15) is an abstention. Treat an abstention as no answer.

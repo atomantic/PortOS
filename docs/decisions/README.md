@@ -8,6 +8,7 @@ ADRs record *why* a structural choice was made and what the alternatives were. T
 
 | Accepted | Decision |
 | --- | --- |
+| 2026-12-04 | [Decision Classifiers Are One Feature With Two Engines, Recommended Per Machine](2026-12-04-decision-classifier-engines.md) |
 | 2026-10-21 | [Docker containment for untrusted install and test runs](2026-10-21-docker-containment.md) |
 | 2026-10-18 | [Recycle media through PortOS-owned OS adapters](2026-10-18-native-trash-without-dependency.md) |
 | 2026-10-06 | [Keep full-bypass permissions for unattended CoS task agents](2026-10-06-cos-agent-permission-posture.md) |

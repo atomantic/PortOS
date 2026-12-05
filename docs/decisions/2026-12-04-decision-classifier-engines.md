@@ -1,0 +1,152 @@
+# ADR: Decision Classifiers Are One Feature With Two Engines, Recommended Per Machine
+
+- **Date:** 2026-12-04
+- **Status:** Accepted
+- **Related:** epic #21691, issue #21693 (the feature, the recommendation and
+  Settings › Software visibility), issue #21694 (the engine router),
+  [the 2026-09-18 decision service ADR](./2026-09-18-local-jev-decision-service.md),
+  [`server/lib/decisionClassifiers.js`](../../server/lib/decisionClassifiers.js),
+  [`server/lib/instanceFeatureRegistry.js`](../../server/lib/instanceFeatureRegistry.js),
+  [`docs/JEV_SETUP.md`](../JEV_SETUP.md).
+
+## Context
+
+The [2026-09-18 ADR](./2026-09-18-local-jev-decision-service.md) gave PortOS a
+closed-set decision primitive: a local entailment model (Jev) that abstains.
+Since then a second engine, Laya-MLX, was added, and the two grew apart:
+
+- **Two feature flags gated different things.** `jev` gated automated
+  integrations. `laya-mlx` gated manual scoring only. An operator could not
+  tell from Settings → Features which switch started automated work.
+- **Laya-MLX had no caller.** It ran one Python process and one model load per
+  score, from its own page, and was labelled as a trial everywhere.
+- **Nothing recommended an engine for the machine.** Jev holds about 9 GB
+  resident, which is the wrong default on a 16 GB laptop. Laya-MLX needs Apple
+  Silicon.
+- **Neither engine nor Prompt Guard appeared on Settings › Software**, so a
+  stale or broken runtime was invisible there. #21686 was found that way.
+
+The engines' measured strengths and limits, from their authors unless marked
+third-party:
+
+| Engine | Strength | Limit |
+|---|---|---|
+| OpenJEV 4B (Jev) | 4B-class decision models score 85–98% on the standard tier of the third-party JevBench pilot, against 49–76% for encoders under 500M; 32,000-character premises | About 9 GB resident; one forward pass per hypothesis; the author reports it is not hardened against prompt injection |
+| Laya-MLX | 7 ms warm for a short question on an M3 Max (the port's own benchmark), about 690 MiB peak, 51 languages, several questions over one text | Apple Silicon only; a 1,024-token window shared by text, question and options; the multilingual checkpoint ships uncalibrated and over-confident |
+| Prompt Guard 2 86M | Still defensible on an independent October 2026 agent benchmark (69% / 58% detection at 1% false positives, near-zero false alarms on clean tool output) | Gated; 512-token window |
+
+Sources: the [OpenJEV model card](https://huggingface.co/AlexWortega/openjev),
+the [Laya multilingual model card](https://huggingface.co/convaiinnovations/laya-multilingual),
+the [Laya-MLX benchmarks](https://github.com/mizorewww/laya-mlx/blob/main/BENCHMARKS.md),
+the [JevBench results](https://raw.githubusercontent.com/fstandhartinger/jevbench/main/RESULTS-v1.2.md)
+and the [agent prompt-injection benchmark](https://arxiv.org/html/2610.03448).
+
+## Decision
+
+**Keep all three models, give each one role, and put them behind one switch.**
+
+### 1. One feature: `decision-classifiers`
+
+It replaces the `jev` and `laya-mlx` instance features and gates **automated
+integrations only**. Installing an engine, scoring by hand and training a head
+are explicit operator actions and are never gated on it. It ships off.
+
+A migration carries a stored `jev` override forward. A stored `laya-mlx` value
+is dropped: it only ever gated manual scoring, and copying it would start
+automated Jev scoring on an install whose operator never turned that on.
+
+### 2. Engine roles and order
+
+**Jev is the accurate engine and Laya-MLX is the fast one.** Neither replaces
+the other. Each registered decision declares a profile:
+
+- `accurate` tries Jev, then Laya-MLX. Long or consequential decisions.
+- `fast` tries Laya-MLX, then Jev. Short, high-volume decisions on the
+  operator's own text.
+
+An engine that is not installed, or that refuses the input as too long, passes
+the question to the next one. **An abstention never cascades:** it goes to the
+chat model or stays unresolved, exactly as before, because a second engine
+answering a question the first could not separate would hide the uncertainty
+the 2026-09-18 ADR made the contract. An operator setting can pin one engine.
+The router is #21694.
+
+### 3. A recommended engine per machine
+
+Derived from host capabilities the way the local chat-model recommendation is:
+
+| Machine | Recommendation |
+|---|---|
+| Apple Silicon, 32 GB or more | Jev, with Laya-MLX as its companion |
+| Apple Silicon, under 32 GB | Laya-MLX; Jev is supported but not recommended |
+| Windows or Linux, NVIDIA GPU with 12 GB VRAM or more | Jev |
+| Anything else | No local engine; decisions stay on the chat provider |
+
+Laya-MLX is never recommended off Apple Silicon. An unknown memory size or an
+unverified GPU probe counts as not meeting a floor, because a recommendation
+that turns out too large costs a 9 GB download.
+
+### 4. Laya-MLX graduates in shadow
+
+Laya-MLX leaves its manual-only status the way every Jev source did: its
+answers are first recorded beside the chat model's without changing any
+outcome. Two facts make that the only defensible entry:
+
+- Its probabilities are uncalibrated and over-confident, so a margin that is
+  safe for Jev is not safe for Laya-MLX. Its margin floor stays higher until a
+  temperature is fitted from shadow data.
+- Its 1,024-token window refuses inputs Jev accepts, so which decisions it can
+  serve at all is an empirical question the shadow counters answer.
+
+### 5. Neither engine is a guard
+
+This corrects one claim in the 2026-09-18 ADR, which said a classifier boundary
+is narrower than a generative one because "a cross-encoder has no instructions
+to follow".
+
+The boundary is narrower, but not for that reason. The narrow blast radius
+comes from the **closed output set**: whatever the text says, the result is one
+of the options the caller listed, or an abstention. The text can still steer
+*which* option wins. OpenJEV's author reports the model is not hardened against
+prompt injection, and Laya-MLX is weak as an injection detector.
+
+So the Prompt Guard screen in front of both engines is load-bearing, and it
+stays mandatory for untrusted text. A classifier answer on attacker-controlled
+text is a proposal the attacker can influence, and a caller must not treat it
+as an authorization.
+
+### 6. Visible on Settings › Software
+
+Jev, Laya-MLX and Prompt Guard are listed under Local AI with their real state
+and pinned model revision. The rows are read-only; each links to the page that
+owns Install and Repair.
+
+## The tracked gap: an embedding-plus-head engine
+
+The missing engine class is a trained linear head on a small embedding model:
+cross-platform, cheap, with an 8k-token context. It is the only option for
+Windows and low-memory hosts, which today get no local engine, and for
+high-volume decisions whose labels come from outcomes. It is tracked as a child
+of #21691 and does not block this decision.
+
+## Alternatives rejected
+
+- **Another 4B decision model.** No gain over Jev for the same footprint.
+- **GLiClass or NLI encoders under 500M.** Weaker than Jev and no faster than
+  Laya-MLX where Laya-MLX runs.
+- **A 3–12B content-safety guard.** The wrong target: it classifies harm
+  categories, not injection.
+- **Keeping two feature flags.** It preserves a switch that started nothing
+  automated next to one that did, with the same vocabulary.
+
+## Consequences
+
+- One switch answers "will PortOS score decisions on its own". Operators who
+  only ever enabled `laya-mlx` see automated integrations off after the
+  upgrade, which is what they had.
+- Feature-usage history and priority pins for the two former feature areas are
+  folded into one `decision-classifiers` area by migration.
+- A host that fits neither engine is told so, with the reason, instead of
+  being offered a download that will not help it.
+- The recommendation is advice. Every engine stays installable where it is
+  supported, so an operator can still run Jev on a 16 GB Mac.
