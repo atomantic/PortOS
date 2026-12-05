@@ -7,6 +7,36 @@ afterEach(() => {
 });
 
 describe('awaitFalCompletion', () => {
+  it.each([
+    { ok: true, json: async () => ({ status: 'IN_PROGRESS' }) },
+    { ok: false, status: 503 },
+  ])('cancels without advancing the clock during a poll or retry interval (HTTP success: $ok)', async statusResponse => {
+    vi.useFakeTimers();
+    const start = Date.now();
+    const entry = createFalRequestEntry('test-key');
+    entry.cancelUrl = 'https://queue.fal.run/example/requests/abc/cancel';
+    const cancel = vi.fn(async () => ({ ok: true }));
+    const status = vi.fn(async () => statusResponse);
+    vi.stubGlobal('fetch', vi.fn((url, options) => options.method === 'PUT' ? cancel(url) : status()));
+    const poll = awaitFalCompletion({
+      entry, statusUrl: 'https://queue.fal.run/example/requests/abc/status', apiKey: 'test-key',
+      deadline: start + 60_000, timeoutMs: 60_000,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(status).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+
+    entry.aborted = true;
+    entry.controller.abort();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(cancel).toHaveBeenCalledExactlyOnceWith(entry.cancelUrl);
+    await expect(poll).resolves.toEqual({ outcome: 'canceled' });
+    expect(status).toHaveBeenCalledTimes(1);
+    expect(Date.now()).toBe(start);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it.each(['COMPLETED', 'ERROR'])('waits for cancellation transport when concurrent status reports %s', async remoteStatus => {
     let completeStatus;
     let completeCancel;

@@ -20,6 +20,7 @@ import { assertHeaderSafeKey } from '../lib/headerSafeKey.js';
 import { randomUUID } from 'crypto';
 import { readFile } from 'fs/promises';
 import { maintenance } from '../lib/maintenanceAdmission.js';
+import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/provider/remoteMediaJobPoll.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { stripImageMetadataPreservingOrientation } from '../lib/imageClean.js';
@@ -99,32 +100,22 @@ export async function uploadHiggsfieldImage({ apiKey, path, bytes = null, signal
   return uploadHiggsfieldFile({ apiKey, bytes: data, contentType, signal });
 }
 
-/** Per-request bookkeeping shared by `cancelHiggsfieldRequest` and `awaitHiggsfieldRequest`. */
-export const createHiggsfieldRequestEntry = (apiKey) => ({
-  apiKey, controller: new AbortController(), aborted: false, requestId: null, cancelUrl: null, remoteTerminal: false, cancelPromise: null,
-});
+export const createHiggsfieldRequestEntry = (apiKey) => createRemoteJobEntry({ apiKey, requestId: null, cancelUrl: null });
 
-/**
- * Best-effort, idempotent cancellation. Never rethrows: the local job still
- * finalizes as failed/canceled either way. A 400 means the render already
- * started and cannot be stopped, so it is still billed (marked unsettled).
- */
 export async function cancelHiggsfieldRequest(entry) {
-  if (!entry) return;
-  if (!entry.cancelPromise) {
-    if (entry.remoteTerminal || !entry.cancelUrl || !entry.apiKey) return;
-    entry.cancelPromise = fetchWithTimeout(entry.cancelUrl, {
-      method: 'POST', headers: headers(entry.apiKey),
-    }, HIGGSFIELD_POLL_TIMEOUT_MS)
-      .then(async (res) => {
-        await res.body?.cancel?.();
-        if (res.status === 400) console.log('⏭️ Higgsfield request already started; it cannot be canceled remotely');
-        else if (!res.ok && res.status !== 404) console.error(`❌ Higgsfield cancellation request failed: HTTP ${res.status}`);
-      })
-      .catch((err) => console.error(`❌ Higgsfield cancellation request failed: ${err?.message || err}`));
-  }
-  await entry.cancelPromise;
-  if (!entry.remoteTerminal) maintenance.markCurrentUnsettled();
+  if (!entry?.cancelUrl || !entry.apiKey) return;
+  return cancelRemoteJobOnce(entry, async () => {
+    try {
+      const res = await fetchWithTimeout(entry.cancelUrl, {
+        method: 'POST', headers: headers(entry.apiKey),
+      }, HIGGSFIELD_POLL_TIMEOUT_MS);
+      await res.body?.cancel?.();
+      if (res.status === 400) console.log('⏭️ Higgsfield request already started; it cannot be canceled remotely');
+      else if (!res.ok && res.status !== 404) console.error(`❌ Higgsfield cancellation request failed: HTTP ${res.status}`);
+    } catch (err) {
+      console.error(`❌ Higgsfield cancellation request failed: ${err?.message || err}`);
+    }
+  });
 }
 
 /**
@@ -195,51 +186,24 @@ function higgsfieldOutputUrl(status, kind) {
 export async function awaitHiggsfieldRequest({
   entry, apiKey, statusUrl, kind, deadline, timeoutMs, onPoll = () => {}, onStatus = () => {}, pollIntervalMs = HIGGSFIELD_POLL_INTERVAL_MS,
 }) {
-  let statusFailures = 0;
-  const wait = () => new Promise((resolve) => {
-    const signal = entry.controller.signal;
-    if (signal.aborted) return resolve();
-    const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); };
-    const timer = setTimeout(done, pollIntervalMs);
-    signal.addEventListener('abort', done, { once: true });
-  });
-  while (Date.now() < deadline) {
-    if (entry.aborted) {
-      await cancelHiggsfieldRequest(entry);
-      return { outcome: 'canceled' };
-    }
-    onPoll();
-    let status;
-    try {
-      status = await getHiggsfieldStatus({ apiKey, statusUrl });
-    } catch (err) {
-      statusFailures += 1;
-      if (statusFailures > HIGGSFIELD_MAX_STATUS_RETRIES) {
-        await cancelHiggsfieldRequest(entry);
-        return { outcome: 'failed', reason: `Higgsfield status checks failed ${statusFailures} times in a row: ${err?.message || err}` };
+  return pollRemoteJob({
+    entry, deadline, timeoutMs, pollIntervalMs, providerName: 'Higgsfield',
+    maxStatusRetries: HIGGSFIELD_MAX_STATUS_RETRIES,
+    fetchStatus: () => getHiggsfieldStatus({ apiKey, statusUrl }),
+    interpretStatus: status => {
+      const state = status?.status;
+      if (state === 'completed') {
+        const outputUrl = higgsfieldOutputUrl(status, kind);
+        return outputUrl ? { outcome: 'completed', outputUrl } : { outcome: 'failed', reason: `Higgsfield finished but returned no ${kind} URL` };
       }
-      await wait();
-      continue;
-    }
-    statusFailures = 0;
-    const state = status?.status;
-    if (state === 'completed') {
-      entry.remoteTerminal = true;
-      if (entry.aborted) return { outcome: 'canceled' };
-      const outputUrl = higgsfieldOutputUrl(status, kind);
-      return outputUrl ? { outcome: 'completed', outputUrl } : { outcome: 'failed', reason: `Higgsfield finished but returned no ${kind} URL` };
-    }
-    if (state === 'failed' || state === 'nsfw' || state === 'canceled') {
-      entry.remoteTerminal = true;
-      if (entry.aborted) return { outcome: 'canceled' };
-      const reason = state === 'nsfw' ? 'Higgsfield moderation rejected the output (nsfw)'
-        : `Higgsfield render ${state}${typeof status.error === 'string' && status.error.trim() ? `: ${status.error.trim().slice(0, 300)}` : ''}`;
-      return { outcome: 'failed', reason };
-    }
-    onStatus(state);
-    await wait();
-  }
-  await cancelHiggsfieldRequest(entry);
-  if (entry.aborted) return { outcome: 'canceled' };
-  return { outcome: 'failed', reason: `Higgsfield did not finish within ${Math.round(timeoutMs / 1000)}s` };
+      if (state === 'failed' || state === 'nsfw' || state === 'canceled') {
+        const reason = state === 'nsfw' ? 'Higgsfield moderation rejected the output (nsfw)'
+          : `Higgsfield render ${state}${typeof status.error === 'string' && status.error.trim() ? `: ${status.error.trim().slice(0, 300)}` : ''}`;
+        return { outcome: 'failed', reason };
+      }
+    },
+    onAbandon: cancelHiggsfieldRequest,
+    onPoll,
+    onStatus: status => onStatus(status?.status),
+  });
 }
