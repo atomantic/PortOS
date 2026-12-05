@@ -30,7 +30,7 @@ import { generateImage, uploadGalleryImage } from '../../../services/apiSystem.j
 import { generateVideo, trimVideo } from '../../../services/apiImageVideo.js';
 import { downloadBlob } from '../../../lib/downloadBlob.js';
 import { blenderFilmProject, blenderFilmState } from '../../../test/blenderFilmFixture.js';
-import { warmSceneCard } from '../sceneCardTestWarmup.jsx';
+import { warmSceneCard } from '../../../test/sceneCardTestWarmup.jsx';
 beforeAll(warmSceneCard, 30000);
 
 installMusicVideoPageHooks();

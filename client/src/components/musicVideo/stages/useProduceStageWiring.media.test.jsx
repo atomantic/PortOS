@@ -24,7 +24,7 @@ import toast from '../../ui/Toast';
 import { approveMusicVideoFinal, rejectUnusedMusicVideoSceneTakes, measureMusicVideoColorMatch, listMusicVideoProjects, reorderMusicVideoScenes, updateMusicVideoProject, updateMusicVideoScene, splitMusicVideoScene, moveMusicVideoSceneStart, selectMusicVideoSceneTake, reviewMusicVideoSceneTake, getMusicVideoProject, getMusicVideoCastAndSets } from '../../../services/apiMusicVideo.js';
 import { generateVideo, getVideoGenModelContext, previewImagePrompt, previewVideoPrompt, } from '../../../services/apiImageVideo.js';
 import { finalApprovalPatch } from '../../../../../server/lib/musicVideo/musicVideoFinalApproval.js';
-import { warmSceneCard } from '../sceneCardTestWarmup.jsx';
+import { warmSceneCard } from '../../../test/sceneCardTestWarmup.jsx';
 beforeAll(warmSceneCard, 30000);
 
 installMusicVideoPageHooks();

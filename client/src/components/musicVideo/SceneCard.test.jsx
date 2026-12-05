@@ -15,7 +15,7 @@ import { GROK_VIDEO_DURATIONS } from '../../lib/grokVideoClip.js';
 import { useVideoFileSrc } from '../../hooks/useVideoFileSrc.js';
 import { getUpscalePlan, getVideoHistoryItem, previewVideoPrompt, upscaleVideo } from '../../services/apiImageVideo.js';
 import { cancelMediaJob } from '../../services/apiMediaJobs.js';
-import { warmSceneCard } from './sceneCardTestWarmup.jsx';
+import { warmSceneCard } from '../../test/sceneCardTestWarmup.jsx';
 beforeAll(warmSceneCard, 30000);
 
 const GROK_MAX = GROK_VIDEO_DURATIONS.at(-1);

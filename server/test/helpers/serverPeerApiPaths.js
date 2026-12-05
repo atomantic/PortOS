@@ -24,14 +24,14 @@
 import { parse } from '@babel/parser';
 import { readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
-import { trackedFiles } from '../../lib/trackedFiles.js';
+import { trackedFiles } from '../../../lib/trackedFiles.js';
 
 /** The transports every peer request goes through, by their export name: `[urlArgIndex, optionsArgIndex]`. */
 const TRANSPORT_MODULE = 'server/lib/peerHttpClient.js';
 const ROOT_TRANSPORTS = new Map([['peerFetch', [0, 1]], ['peerStreamRequest', [0, 1]]]);
 
 const SERVER_SOURCE = /^server\/.+\.js$/;
-const SERVER_TEST_FILE = /(?:\.(?:test|spec)\.js$|(?:^|\/)(?:__tests__|__mocks__|test)\/)/;
+const SERVER_TEST_FILE = /(?:\.(?:test|spec|testFixtures)\.js$|(?:^|\/)(?:__tests__|__mocks__|test)\/)/;
 
 /** Braces never occur in a route path, so the markers cannot collide with path text. */
 const DYNAMIC = '{dyn}';
