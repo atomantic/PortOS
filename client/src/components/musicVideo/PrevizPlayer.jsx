@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import PrevizCanvas from './PrevizCanvas.jsx';
-import ShotStepper, { shotNumbers } from './ShotStepper.jsx';
+import ShotStepper, { shotNumbers } from './shot/ShotStepper.jsx';
 import FrameStepper from './FrameStepper.jsx';
 import { useSongFrames } from './animaticTiming.js';
 import useMusicVideoGreyboxPlaces from '../../hooks/useMusicVideoGreyboxPlaces.js';

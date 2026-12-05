@@ -5,7 +5,7 @@ import { getMusicVideoFestivalPacket, previewMusicVideoFestivalPacket, saveMusic
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import { formatCount } from '../../lib/formatters.js';
-import PublishCard from './PublishCard.jsx';
+import PublishCard from './publish/PublishCard.jsx';
 import CollapsibleListItem from '../ui/CollapsibleListItem.jsx';
 
 const inputClass = 'w-full rounded border border-port-border bg-port-bg p-2 text-sm';

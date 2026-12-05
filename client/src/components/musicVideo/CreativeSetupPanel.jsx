@@ -13,7 +13,7 @@ import { pullUniverseCanonReferences } from '../../lib/musicVideoUniverseRefs.js
 import CharacterStylePicker from './CharacterStylePicker.jsx';
 import IngredientPicker from '../IngredientPicker.jsx';
 import { ingredientPath } from '../../lib/creativeLibraries.js';
-import { VideoCastLinksDisclosure } from './VideoCastLinks.jsx';
+import { VideoCastLinksDisclosure } from './cast/VideoCastLinks.jsx';
 import { MUSIC_VIDEO_MAX_SUBJECTS } from '../../lib/musicVideoUniverseRefs.js';
 
 // Past this many choices a plain select stops being scannable, so a name filter appears.

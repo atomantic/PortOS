@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { listActiveRenders } from './renderActivity.js';
 import { __testing, getHomebrewStatus, setHomebrewHold, startHomebrewJob } from './homebrewUpgrades.js';
+import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 
 const BREW = '/opt/homebrew/bin/brew';
 const nativePostgres = async () => ({ mode: 'native', major: 17, build: 'Homebrew' });
@@ -211,8 +212,11 @@ describe('startHomebrewJob', () => {
       return { success: true };
     });
     const { io, frames } = makeIo();
+    const changed = vi.spyOn(runtimeUpdateEvents, 'emit');
     await startHomebrewJob({ kind: 'repair', io, deps: baseDeps({ query, stream }) });
     await settled(frames);
+    expect(changed).toHaveBeenCalledWith('changed');
+    changed.mockRestore();
     expect(stream.mock.calls.some(([, args]) => String(args[0]).endsWith('scripts/setup-db.js'))).toBe(true);
     const { results } = (await getHomebrewStatus({ deps: baseDeps({ query, stream }) })).lastRun;
     expect(results.find((result) => result.id === 'postgres-extensions')).toMatchObject({ ok: true, repaired: true });
@@ -247,9 +251,12 @@ describe('setHomebrewHold', () => {
   it('pins and unpins through brew and announces the change', async () => {
     const run = vi.fn(async () => ({ stdout: '' }));
     const { io, frames } = makeIo();
+    const changed = vi.spyOn(runtimeUpdateEvents, 'emit');
     expect(await setHomebrewHold({ names: ['pgvector'], hold: true, io, deps: { platform: 'darwin', brew: BREW, run } })).toEqual({ names: ['pgvector'], held: true });
     expect(run).toHaveBeenCalledWith(BREW, ['pin', 'pgvector'], expect.any(Object));
     expect(frames).toContainEqual(['software:changed', { reason: 'homebrew' }]);
+    expect(changed).toHaveBeenCalledWith('changed');
+    changed.mockRestore();
   });
 });
 

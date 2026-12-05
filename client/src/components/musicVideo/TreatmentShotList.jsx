@@ -1,5 +1,5 @@
 import PlateComparison from './PlateComparison.jsx';
-import ShotActionInspector from './ShotActionInspector.jsx';
+import ShotActionInspector from './shot/ShotActionInspector.jsx';
 import { MUSIC_VIDEO_MEDIUM_LABELS } from '../../../../server/lib/musicVideo/musicVideoMediumPlan.js';
 import useFieldDraft from '../../hooks/useFieldDraft.js';
 import { formatTimecode } from '../../lib/formatters.js';

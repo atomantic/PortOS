@@ -5,7 +5,7 @@ import OverlayTextCheck from './OverlayTextCheck.jsx';
 import ProductionReviewContext from './ProductionReviewContext.jsx';
 import ProofReviewContent, { ProofRenderControls } from './ProofReviewContent.jsx';
 import { reviewAnchorStyle, reviewButtonClass as buttonClass } from './controlClasses.js';
-import useMusicVideoProofReview from './useMusicVideoProofReview.js';
+import useMusicVideoProofReview from './hooks/useMusicVideoProofReview.js';
 
 const approveClass = 'min-h-[44px] rounded bg-port-accent px-4 py-2 text-sm font-medium text-white disabled:opacity-50';
 const labels = { art: 'Art direction', storyboard: 'Lyric-timed storyboard', proof: 'Animated proof' };

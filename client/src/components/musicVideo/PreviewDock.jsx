@@ -7,7 +7,7 @@ import { ChevronDown, ChevronUp, Maximize2, Minimize2, MonitorPlay } from '../ic
 import CompositionPreviewPlayer from './CompositionPreviewPlayer.jsx';
 import StoryboardAnimatic from './StoryboardAnimatic.jsx';
 import DraftCoverageNote from './DraftCoverageNote.jsx';
-import ShotStepper, { shotSteps } from './ShotStepper.jsx';
+import ShotStepper, { shotSteps } from './shot/ShotStepper.jsx';
 import FrameStepper, { captureMediaFrame } from './FrameStepper.jsx';
 import { sceneShotName } from '../../lib/musicVideoStages.js';
 import { getMusicVideoCompositionPlayback } from '../../services/apiMusicVideo.js';

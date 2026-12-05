@@ -494,12 +494,12 @@ describe('CI test impact planner', () => {
 
   describe('workspace-scoped featureDirectory matching (#17895)', () => {
     it('keeps a client-only feature edit out of server, DB and unrelated browser suites while preserving pathContractTests', () => {
-      const source = 'client/src/components/musicVideo/DocumentTemplateCanvas.jsx';
+      const source = 'client/src/components/musicVideo/document/DocumentTemplateCanvas.jsx';
       const paritySuite = 'server/services/musicVideo/documentTemplateParity.browser.test.js';
       const unrelatedServer = 'server/services/musicVideo/projects.test.js';
       const unrelatedDb = 'server/services/musicVideo/projects.db.test.js';
       const unrelatedBrowser = 'server/services/musicVideo/documentRender.browser.test.js';
-      const clientFeatureTest = 'client/src/components/musicVideo/DocumentTemplateCanvas.test.jsx';
+      const clientFeatureTest = 'client/src/components/musicVideo/document/DocumentTemplateCanvas.test.jsx';
       const trackedFiles = [...TRACKED, source, clientFeatureTest, paritySuite, unrelatedServer, unrelatedDb, unrelatedBrowser];
 
       const plan = buildCiTestPlan([source], {
