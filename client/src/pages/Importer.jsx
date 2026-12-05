@@ -651,7 +651,7 @@ export function IntakeForm({
             onClick={onClassify}
             disabled={!canClassify}
             title={canClassify
-              ? 'Run a light-tier LLM pass on the source head to auto-detect the content type. The radio stays editable.'
+              ? 'Auto-detect the content type from the source head with a light-tier model, or with the local decision classifier when it is set to Prefer local. The radio stays editable.'
               : 'Paste source text first to enable auto-detect.'}
             className="text-xs text-port-text-muted hover:text-port-text disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1"
           >

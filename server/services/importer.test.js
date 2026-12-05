@@ -98,6 +98,28 @@ vi.mock('./importerSessions.js', async () => {
   };
 });
 
+// The classifier rung behind content-type auto-detect. The feature is off by
+// default here, so every other test takes the chat path it always took.
+const { classifierRung, settingsRead } = vi.hoisted(() => ({
+  classifierRung: {
+    isJevFeatureEnabled: vi.fn(async () => false),
+    resolveJevMode: vi.fn(async (policy) => (policy?.jevMode === 'prefer' ? 'prefer' : 'shadow')),
+    runJevDecision: vi.fn(),
+    recordJevObservations: vi.fn(async () => null),
+  },
+  settingsRead: { stored: null, actual: null },
+}));
+vi.mock('./jevRouter.js', () => classifierRung);
+vi.mock('./settings.js', async () => {
+  const actual = await vi.importActual('./settings.js');
+  return {
+    ...actual,
+    readSettingsStrict: (...args) => (settingsRead.stored
+      ? Promise.resolve({ corrupt: false, settings: settingsRead.stored })
+      : actual.readSettingsStrict(...args)),
+  };
+});
+
 const importerSvc = await import('./importer.js');
 const universeSvc = await import('./universeBuilder.js');
 const seriesSvc = await import('./pipeline/series.js');
@@ -125,6 +147,9 @@ beforeEach(() => {
   mockEnsureIssue.mockReset();
   mockEnsureIssue.mockImplementation((...args) => realIssuesRef.current.ensureIssueWithId(...args));
   sessionFaults.failStatuses.clear();
+  classifierRung.isJevFeatureEnabled.mockResolvedValue(false);
+  classifierRung.runJevDecision.mockReset();
+  settingsRead.stored = null;
   mockDeleteIssue.mockReset();
   mockDeleteIssue.mockImplementation((...args) => realIssuesRef.current.deleteIssue(...args));
 });
@@ -812,6 +837,142 @@ describe('classifyImportContent', () => {
     expect(mockRunStagedLLM).toHaveBeenCalled();
     const vars = mockRunStagedLLM.mock.calls[0][1];
     expect(vars.sourceHead).toHaveLength(importerSvc.CLASSIFY_SOURCE_HEAD_CHARS);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// classifyImportContent — the `importer-content-type` decision classifier
+// beside the chat call (shadow by default, classifier-first in `prefer`).
+// ---------------------------------------------------------------------------
+
+describe('classifyImportContent with the decision classifier', () => {
+  // Synthetic manuscript head. It must reach the engine and nothing else.
+  const SOURCE = 'INT. SYNTHETIC ROOM - DAY\n\nA placeholder scene that no real manuscript contains.';
+  const chatAnswer = { contentType: 'screenplay', confidence: 'medium', reasoning: 'scene heading' };
+  const chatRun = (content = chatAnswer) => mockRunStagedLLM.mockResolvedValueOnce({
+    content, model: 'mock', providerId: 'mock', runId: 'run-chat',
+  });
+  const jevSays = (value) => ({ ok: true, kind: 'decided', value, margin: 0.5, confidence: 0.8, engine: 'jev' });
+  const setMode = (mode) => { settingsRead.stored = { decisionClassifiers: { modes: { 'importer-content-type': mode } } }; };
+  const observations = () => classifierRung.recordJevObservations.mock.calls.map(([rows]) => rows);
+  // Shadow measurement is deliberately not awaited by the service.
+  const measured = () => vi.waitFor(() => expect(classifierRung.recordJevObservations).toHaveBeenCalled());
+
+  beforeEach(() => {
+    classifierRung.isJevFeatureEnabled.mockResolvedValue(true);
+    settingsRead.stored = {};
+  });
+
+  it('makes no engine call with the feature off, and answers as before', async () => {
+    classifierRung.isJevFeatureEnabled.mockResolvedValue(false);
+    setMode('prefer');
+    chatRun();
+
+    const result = await importerSvc.classifyImportContent({ source: SOURCE });
+
+    expect(result).toEqual({ ...chatAnswer, runId: 'run-chat', providerId: 'mock', model: 'mock' });
+    expect(classifierRung.runJevDecision).not.toHaveBeenCalled();
+    expect(classifierRung.recordJevObservations).not.toHaveBeenCalled();
+  });
+
+  it('ships in shadow: the chat model answers and the classifier is compared afterwards', async () => {
+    chatRun();
+    classifierRung.runJevDecision.mockResolvedValue(jevSays('novel'));
+
+    const result = await importerSvc.classifyImportContent({ source: SOURCE, providerOverride: 'p', modelOverride: 'm' });
+
+    // The classifier disagreed, and the answer is still the chat model's.
+    expect(result).toEqual({ ...chatAnswer, runId: 'run-chat', providerId: 'mock', model: 'mock' });
+    expect(mockRunStagedLLM).toHaveBeenCalledTimes(1);
+    await measured();
+    // A measuring run: its verdict changes no outcome.
+    expect(classifierRung.runJevDecision.mock.calls).toEqual([[{ decisionId: 'importer-content-type', premise: SOURCE, measureOnly: true }]]);
+    expect(observations()).toEqual([[{ decisionId: 'importer-content-type', kind: 'decided', engine: 'jev', agreed: false }]]);
+  });
+
+  it('in prefer, returns a decided answer in the same shape with no provider call', async () => {
+    setMode('prefer');
+    classifierRung.runJevDecision.mockResolvedValue(jevSays('comic-script'));
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    const result = await importerSvc.classifyImportContent({ source: SOURCE });
+
+    expect(result).toEqual({
+      contentType: 'comic-script',
+      confidence: 'high',
+      reasoning: 'Answered by the local decision classifier; no chat model was called.',
+      runId: null, providerId: null, model: null,
+    });
+    expect(mockRunStagedLLM).not.toHaveBeenCalled();
+    // An acting run: Laya-MLX is not asked on this `accurate` decision.
+    expect(classifierRung.runJevDecision.mock.calls).toEqual([[{ decisionId: 'importer-content-type', premise: SOURCE, measureOnly: false }]]);
+    expect(observations()).toEqual([[{ decisionId: 'importer-content-type', kind: 'decided', engine: 'jev' }]]);
+    // The manuscript reaches neither a log line nor a counter row.
+    expect(logSpy.mock.calls.flat().join('\n')).not.toContain('SYNTHETIC ROOM');
+    expect(JSON.stringify(observations())).not.toContain('SYNTHETIC ROOM');
+    logSpy.mockRestore();
+  });
+
+  it.each([
+    ['abstains', { ok: true, kind: 'abstained', abstained: true, margin: 0.1, engine: 'jev' }, { kind: 'abstained', engine: 'jev' }],
+    ['fails', { ok: false, kind: 'unavailable', code: 'jev-timeout' }, { kind: 'unavailable' }],
+  ])('in prefer, runs the chat path when the classifier %s', async (_label, verdict, row) => {
+    setMode('prefer');
+    classifierRung.runJevDecision.mockResolvedValue(verdict);
+    chatRun();
+
+    const result = await importerSvc.classifyImportContent({ source: SOURCE });
+
+    expect(result).toEqual({ ...chatAnswer, runId: 'run-chat', providerId: 'mock', model: 'mock' });
+    await measured();
+    // The acting outcome is counted as it is: never scored a second time.
+    expect(classifierRung.runJevDecision).toHaveBeenCalledTimes(1);
+    expect(observations()).toEqual([[{ decisionId: 'importer-content-type', ...row }]]);
+  });
+
+  it('in prefer, never returns the verdict of an engine that is only measured', async () => {
+    setMode('prefer');
+    classifierRung.runJevDecision
+      .mockResolvedValueOnce({ ok: false, kind: 'unavailable', code: 'jev-not-installed', measurable: true })
+      .mockResolvedValueOnce({ ok: true, kind: 'decided', value: 'novel', margin: 0.9, confidence: 0.95, engine: 'laya-mlx' });
+    chatRun();
+
+    const result = await importerSvc.classifyImportContent({ source: SOURCE });
+
+    expect(result.contentType).toBe('screenplay');
+    await measured();
+    expect(classifierRung.runJevDecision.mock.calls.map(([call]) => call.measureOnly)).toEqual([false, true]);
+    expect(observations()).toEqual([[{ decisionId: 'importer-content-type', kind: 'decided', engine: 'laya-mlx', agreed: false }]]);
+  });
+
+  it('asks no engine when the decision is disabled', async () => {
+    setMode('disabled');
+    chatRun();
+
+    await importerSvc.classifyImportContent({ source: SOURCE });
+
+    expect(classifierRung.runJevDecision).not.toHaveBeenCalled();
+    expect(classifierRung.recordJevObservations).not.toHaveBeenCalled();
+  });
+
+  it('counts but does not compare when the chat model gave no usable content type', async () => {
+    chatRun({ contentType: 'manga', confidence: 'high', reasoning: 'panels' });
+    classifierRung.runJevDecision.mockResolvedValue(jevSays('comic-script'));
+
+    const result = await importerSvc.classifyImportContent({ source: SOURCE });
+
+    expect(result.contentType).toBeNull();
+    await measured();
+    expect(observations()).toEqual([[{ decisionId: 'importer-content-type', kind: 'decided', engine: 'jev' }]]);
+  });
+
+  it('scores only the head of the source', async () => {
+    setMode('prefer');
+    classifierRung.runJevDecision.mockResolvedValue(jevSays('novel'));
+
+    await importerSvc.classifyImportContent({ source: 'a'.repeat(importerSvc.CLASSIFY_SOURCE_HEAD_CHARS + 5_000) });
+
+    expect(classifierRung.runJevDecision.mock.calls[0][0].premise).toHaveLength(importerSvc.CLASSIFY_SOURCE_HEAD_CHARS);
   });
 });
 
