@@ -51,10 +51,10 @@
  */
 
 import { parse } from '@babel/parser';
-import { treeEntryPath, walkTreeSync } from './walkTree.js';
+import { treeEntryPath, walkTreeSync } from '../../lib/walkTree.js';
 import { readFileSync } from 'node:fs';
 import { join, posix, relative, sep } from 'node:path';
-import { escapeRegExp } from './textUtils.js';
+import { escapeRegExp } from '../../lib/textUtils.js';
 
 /** The reference pass reads every non-test source file under here. */
 const CLIENT_SRC_DIR = 'client/src';

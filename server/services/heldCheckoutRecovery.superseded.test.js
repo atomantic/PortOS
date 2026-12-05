@@ -27,7 +27,7 @@ vi.mock('./mergedPrEvidence.js', () => ({ readMergedPrDelivery: async () => null
 vi.mock('./apps.js', () => ({ getAppById: async (id) => (injected.app?.id === id ? injected.app : null) }));
 vi.mock('../lib/processCwdProbe.js', () => ({ probeProcessCwdInside: async () => false, hasProcessCwdInside: async () => false }));
 
-import { describeHeldCheckoutRecovery, it, repo, external, noOwners } from './_heldCheckoutRecoveryFixture.js';
+import { describeHeldCheckoutRecovery, it, repo, external, noOwners } from './_heldCheckoutRecoveryFixture.testFixtures.js';
 const { retireInventoriedCheckout } = await import('./heldCheckoutRecovery.js');
 const { recordBranchReconcileOutcome, getBranchReconcileOutcome } = await import('./branchReconcileOutcome.js');
 const { recordVerdict } = await import('./supersededLedger.js');

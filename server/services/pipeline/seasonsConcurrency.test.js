@@ -2,7 +2,7 @@ import { afterAll, describe, vi } from 'vitest';
 import {
   cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockNoPeers, mockNoPeerSync,
 } from '../../lib/mockPathsDataRoot.js';
-import { testSeasonConcurrency } from './seasonsConcurrency.testCases.js';
+import { testSeasonConcurrency } from './seasonsConcurrency.testFixtures.js';
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('seasons-concurrency-') }));

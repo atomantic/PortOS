@@ -16,16 +16,16 @@
  * is exempt from the real-data write guard, so only CI catches a missing redirect. Gates and the
  * session store load lazily so a suite's `vi.doMock` calls apply first.
  */
-import express from '../lib/http/index.js';
+import express from '../../lib/http/index.js';
 import { expect } from 'vitest';
-import { request } from '../lib/testHelper.js';
-import { errorMiddleware } from '../lib/errorHandler.js';
+import { request } from '../../lib/testHelper.js';
+import { errorMiddleware } from '../../lib/errorHandler.js';
 
 export const REMOTE_ADDRESS = '192.0.2.10';
 
 /** `mounts` is `[[mountPath, router], …]`, mounted behind authGate and hostControlRouteGate. */
 export const hostControlApp = async (address, mounts) => {
-  const { authGate, hostControlRouteGate, publicActionRouteGate } = await import('../services/authGate.js');
+  const { authGate, hostControlRouteGate, publicActionRouteGate } = await import('../../services/authGate.js');
   const app = express();
   app.use((req, _res, next) => {
     Object.defineProperty(req.socket, 'remoteAddress', { value: address });
@@ -60,7 +60,7 @@ export const expectRemoteRefusal = async (mounts, [method, path, body, effect]) 
  * `rearm()` runs before each principal's pass to reset stateful doubles.
  */
 export const expectAuthorizedWorkflows = async ({ auth, mounts, workflows, operatorOnly = [], headers = {}, localPath = () => false, rearm = () => {} }) => {
-  const { createSession } = await import('../services/auth.js');
+  const { createSession } = await import('../../services/auth.js');
   const agent = await createSession({ label: 'agent' });
   const operator = operatorOnly.length ? await createSession() : null;
   const principals = [
