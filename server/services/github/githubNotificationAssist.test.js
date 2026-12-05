@@ -27,10 +27,14 @@ vi.mock('../layaMlx.js', () => ({ scoreLayaQuestions: mocks.laya, getLayaStatus:
 vi.mock('../instanceFeatures.js', () => ({ isInstanceFeatureEnabled: mocks.feature }));
 const { makeProxy, tempRoot, cleanup } = mockPathsDataRoot({ prefix: 'portos-notification-sort-' });
 vi.mock('../../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../../lib/fileUtils.js')));
+// `lib/jevPaths.js` reads the data root from here: the examples a sort keeps land in the same temp root.
+vi.mock('../../lib/paths.js', async (original) => makeProxy(await original()));
 
 import { JEV_DECISIONS, jevHypotheses } from '../../lib/jevDecisions.js';
+import { decisionExampleKey } from '../../lib/decisionExamples.js';
 // Dynamic: a static import is hoisted above `makeProxy`'s initializer.
-const { assistAccountNotifications } = await import('./githubNotificationAssist.js');
+const { assistAccountNotifications, learnSortReversal, presentNotificationEvidence } = await import('./githubNotificationAssist.js');
+const { settleDecisionExamples } = await import('../decisionExamples.js');
 const { resetJevShadowCache } = await import('../jevRouter.js');
 const { resetDecisionEngineStates } = await import('../decisionEngines.js');
 
@@ -110,24 +114,62 @@ beforeEach(async () => {
   mocks.read.mockResolvedValue({ corrupt: false, settings: {} });
   chatSays('done');
   await rm(shadowFile, { force: true });
+  // A previous case's example write is not awaited by the sort that started it.
+  await settleDecisionExamples();
+  await rm(join(tempRoot, 'jev'), { recursive: true, force: true });
   resetJevShadowCache();
 });
 afterEach(() => vi.unstubAllGlobals());
-afterAll(() => cleanup());
+afterAll(async () => {
+  await settleDecisionExamples();
+  cleanup();
+});
 
 describe('Assist sorting on the classifier rung', () => {
   it('ships in shadow: the chat verdict is applied unchanged and the classifier is only compared with it', async () => {
     jevSays('surface', 0.9);
     const sorted = await sortOnce();
-    expect(sorted).toEqual({ sorted: 1, decision: 'suggest-done', rule: 'ai-done', ai: { verdict: 'done' }, triagedEvent: true });
+    const screened = mocks.scan.mock.calls[0][0];
+    expect(sorted).toEqual({
+      sorted: 1, decision: 'suggest-done', rule: 'ai-done', ai: { verdict: 'done', exampleKey: decisionExampleKey(SORT, screened.content) }, triagedEvent: true,
+    });
     expect(mocks.fetch).toHaveBeenCalledTimes(1);
     // The classifier reads exactly the text the abuse guard screened, with the registered wording.
-    const screened = mocks.scan.mock.calls[0][0];
     expect(screened).toMatchObject({ source: 'github-notification' });
     expect(JSON.parse(screened.content)).toMatchObject({ title: 'Example thread', latestComment: { author: 'example-user' } });
     expect(mocks.decide).toHaveBeenCalledTimes(1);
     expect(mocks.decide).toHaveBeenCalledWith(expect.objectContaining({ premise: screened.content, options: jevHypotheses(SORT) }));
     expect(await counters()).toEqual({ jev: tally({ observed: 1, decided: 1, compared: 1, agreed: 0, bins: { 9: [1, 0] } }) });
+  });
+
+  it('keeps the chat verdict as an example, and an operator reopening the thread relabels it as surface', async () => {
+    jevSays('surface', 0.9);
+    const { ai } = await sortOnce();
+    await settleDecisionExamples();
+    const examples = async () => {
+      const rows = await Promise.all(['train.jsonl', 'gold.jsonl'].map((name) => readFile(join(tempRoot, 'jev', 'decision-corpora', SORT, name), 'utf8')));
+      return rows.join('\n').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+    };
+    const premise = mocks.scan.mock.calls[0][0].content;
+    const value = (row) => JEV_DECISIONS[SORT].options[row.label].value;
+    expect((await examples()).map((row) => [row.context, value(row), row.source])).toEqual([[premise, 'done', 'chat']]);
+
+    // A reversal of a sort that is not `done` or `suggest-mute`, or by an action that does not undo one, changes nothing.
+    learnSortReversal({ evidence: { rule: 'ai-surface', ai } }, 'reopen');
+    learnSortReversal({ evidence: { rule: 'ai-done', ai } }, 'done');
+    learnSortReversal({ evidence: { rule: 'ai-done', ai: { verdict: 'done' } } }, 'reopen');
+    // Long enough for a relabel to load the store and start, had one been asked for.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await settleDecisionExamples();
+    expect((await examples()).map(value)).toEqual(['done']);
+
+    learnSortReversal({ evidence: { rule: 'ai-done', ai } }, 'reopen');
+    await vi.waitFor(async () => {
+      await settleDecisionExamples();
+      expect((await examples()).map((row) => [value(row), row.source])).toEqual([['surface', 'operator']]);
+    });
+    // The key stays on the row and out of the thread's API evidence.
+    expect(presentNotificationEvidence({ rule: 'ai-done', ai })).toEqual({ rule: 'ai-done', ai: { verdict: 'done' } });
   });
 
   it('records shadow agreement under the engine that answered, and never lets Laya-MLX act', async () => {
@@ -148,7 +190,7 @@ describe('Assist sorting on the classifier rung', () => {
     withMode('prefer');
     jevSays('done', 0.5);
     expect(await sortOnce()).toEqual({
-      sorted: 1, decision: 'suggest-done', rule: 'ai-done', ai: { verdict: 'done', engine: 'jev' }, triagedEvent: true,
+      sorted: 1, decision: 'suggest-done', rule: 'ai-done', ai: { verdict: 'done', exampleKey: expect.any(String), engine: 'jev' }, triagedEvent: true,
     });
     expect(mocks.fetch).not.toHaveBeenCalled();
     expect(await counters()).toEqual({ jev: tally({ observed: 1, decided: 1 }) });

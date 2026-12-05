@@ -190,6 +190,9 @@ const { classifierRung, classifierSettings } = vi.hoisted(() => ({
   classifierSettings: { stored: {} },
 }));
 vi.mock('../jevRouter.js', () => classifierRung);
+// The example store an operator's destination is kept in as a label; its own suite covers what it writes.
+const exampleStore = vi.hoisted(() => ({ correctDecisionExample: vi.fn(async () => {}) }));
+vi.mock('../decisionExamples.js', () => exampleStore);
 vi.mock('../settings.js', async (importOriginal) => ({
   ...await importOriginal(),
   readSettingsStrict: async () => ({ corrupt: false, settings: classifierSettings.stored }),
@@ -822,6 +825,7 @@ describe('brain service', () => {
       const mockInbox = {
         id: 'inbox-001',
         status: 'needs_review',
+        capturedText: 'Synthetic note about meeting a new contact',
         classification: {
           title: 'Test Person',
           extracted: { name: 'Alice' }
@@ -831,6 +835,10 @@ describe('brain service', () => {
       storage.createPerson.mockResolvedValue({ id: 'person-001', name: 'Alice' });
 
       const result = await resolveReview('inbox-001', 'people', { name: 'Alice' });
+      // The operator's destination becomes the label of the text the classifier reads.
+      await vi.waitFor(() => expect(exampleStore.correctDecisionExample).toHaveBeenCalledWith({
+        decisionId: 'brain-destination', premise: 'Synthetic note about meeting a new contact', label: 'people',
+      }));
 
       expect(storage.createPerson).toHaveBeenCalledWith(
         expect.objectContaining({ name: 'Alice' })
@@ -856,6 +864,7 @@ describe('brain service', () => {
       await expect(resolveReview('inbox-001', 'people', {}))
         .rejects.toMatchObject({ status: 409, message: expect.stringContaining('not in needs_review status') });
       expect(storage.createPerson).not.toHaveBeenCalled();
+      expect(exampleStore.correctDecisionExample).not.toHaveBeenCalled();
     });
 
     it('should merge editedExtracted with existing classification extracted', async () => {
@@ -905,6 +914,7 @@ describe('brain service', () => {
       storage.getInboxLogById.mockResolvedValue({
         id: 'inbox-001',
         status: 'filed',
+        capturedText: 'Synthetic note about a side project',
         classification: { title: 'Test Idea', extracted: { title: 'Test Idea', oneLiner: 'desc' }, destination: 'ideas' },
         filed: { destination: 'ideas', destinationId: 'idea-001' }
       });
@@ -912,6 +922,10 @@ describe('brain service', () => {
       storage.updateIdea.mockResolvedValue({});
 
       await fixClassification('inbox-001', 'projects', { name: 'Test Project', nextAction: 'Do something' }, 'Wrong category');
+      // The correction replaces the label kept for the capture's text.
+      await vi.waitFor(() => expect(exampleStore.correctDecisionExample).toHaveBeenCalledWith({
+        decisionId: 'brain-destination', premise: 'Synthetic note about a side project', label: 'projects',
+      }));
 
       // Should archive old record
       expect(storage.updateIdea).toHaveBeenCalledWith('idea-001', { archived: true });
@@ -946,6 +960,7 @@ describe('brain service', () => {
       await expect(fixClassification('inbox-001', 'people', {}, 'note'))
         .rejects.toMatchObject({ status: 409, message: 'Can only fix filed or previously corrected entries' });
       expect(storage.createPerson).not.toHaveBeenCalled();
+      expect(exampleStore.correctDecisionExample).not.toHaveBeenCalled();
     });
 
     it('should allow fixing previously corrected entries', async () => {

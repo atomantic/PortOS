@@ -73,6 +73,16 @@ async function secondOpinionDestination(text, chatDestination) {
   return acting?.kind === 'decided' ? acting.value : null;
 }
 
+/**
+ * The operator's destination for a capture, kept as the label for the text the classifier reads
+ * (`services/decisionExamples.js`). Not awaited: the store never rejects, and a label changes no filing.
+ */
+function keepDestinationCorrection(capturedText, destination) {
+  void import('../decisionExamples.js')
+    .then(({ correctDecisionExample }) => correctDecisionExample({ decisionId: BRAIN_DESTINATION_DECISION_ID, premise: capturedText, label: destination }))
+    .catch((error) => console.error(`❌ The decision example store could not be loaded: ${error.message}`));
+}
+
 // Extracted field validators by destination
 const EXTRACTED_VALIDATORS = {
   people: extractedPeopleSchema,
@@ -631,6 +641,7 @@ export async function resolveReview(inboxLogId, destination, editedExtracted) {
     }
   });
   if (outcome === 'missing') throw inboxNotFound();
+  if (filedRecord) keepDestinationCorrection(entry.capturedText, destination);
 
   console.log(`🧠 Resolved review to ${destination}: ${filedRecord.id}`);
   return { inboxLog: entry, filedRecord };
@@ -671,6 +682,7 @@ export async function fixClassification(inboxLogId, newDestination, updatedField
     }
   });
   if (outcome === 'missing') throw inboxNotFound();
+  if (newRecord) keepDestinationCorrection(entry.capturedText, newDestination);
 
   console.log(`🧠 Fixed classification from ${previousDestination} to ${newDestination}`);
   return { inboxLog: entry, newRecord };
