@@ -13,7 +13,6 @@ import { getAgentVoiceConfig } from './channelAgent.js';
 import { getTurnToolSpecs, getToolSpecs, resolveTurnIntent, dispatchTool, getAllToolNames, UI_KINDS } from './tools.js';
 import { isEchoOfRecentTts } from './echo.js';
 import { appendJournal, getToday } from '../brain/brainJournal.js';
-import { resolvePending, isExpired } from './confirmGate.js';
 import { buildVoiceSourceCards } from '../../lib/voice/sourceCards.js';
 import { voiceClockIntent } from '../../lib/voiceClockIntent.js';
 import { voiceClockReply } from './clock.js';
@@ -245,7 +244,6 @@ const buildSystemPrompt = (cfg) => {
       '"save"/"capture"/"add"/"remember"/"note"/"file"/"log it" → matching capture tool (e.g., brain_capture, meatspace_log_*, daily_log_append, goal_log_note). ' +
       '"start dictation"/"dictate"/"record my log" → daily_log_start_dictation. ' +
       '"what does this say"/"read this aloud"/"read the page to me"/"what\'s on this page" → ui_read, then speak the returned `content` verbatim (do NOT paraphrase or summarize unless the user asked "what is this page about?"). ' +
-      'DESTRUCTIVE-ACTION FLOW: when a UI tool (ui_click, ui_check, ui_fill) returns `confirmation_required: true` the gate has fired — speak the returned `summary` (it tells the user how to confirm) and STOP. The user\'s next utterance ("yes"/"confirm"/"cancel") is handled BY THE SERVER, not by you — do not re-issue that tool on the same target unless the user rephrases the request after cancelling. ' +
       '"what time"/"what day"/"what date" → time_now. ' +
       '"what are my goals"/"my goals" → goal_list. ' +
       '"is anything crashed"/"pm2 status"/"are services up" → pm2_status. ' +
@@ -535,48 +533,6 @@ const executeTurnToolCall = async ({ tc, cfg, emit, turnId, state, signal, hasHo
   return result;
 };
 
-// Confirmation replays go out with only the label: the client may have
-// re-indexed the DOM since the stash, so a stale `target.ref` could point at a
-// different element (uiInteract.resolve() prefers ref when present). Whichever
-// tool stashed the record is the one replayed; click is the default.
-const CONFIRM_REPLAY = {
-  ui_fill: ['voice:ui:fill', (args) => ({ value: args.value })],
-  ui_check: ['voice:ui:check', (args) => ({ checked: args.checked })],
-};
-
-// Destructive-action confirmation gate. A previous turn stashed a pending
-// click on the session; this turn's utterance either confirms it (re-issue
-// the side effect) or cancels (drop pending and continue normally). Stale
-// pending records are GC'd so a forgotten "yes" minutes later can't fire a
-// destructive action. Returns the early turn result, or null to continue.
-const resolvePendingConfirmation = async ({ state, userText, turnId, emit, tlog, speakSyntheticReply }) => {
-  const pending = state?.pendingDestructive;
-  if (!pending) return null;
-  state.pendingDestructive = null; // consume up-front; every branch clears it
-  if (isExpired(pending)) {
-    console.log(`🛑 [${turnId}] dropping expired pending destructive (${pending.tool})`);
-    return null;
-  }
-  const decision = resolvePending(pending, userText);
-  if (decision.action === 'execute') {
-    const { target, tool, args } = pending;
-    tlog(`confirm.execute ${tool}`);
-    const [event, extra] = CONFIRM_REPLAY[tool] || ['voice:ui:click', () => ({})];
-    emit(event, { target: { label: target.label }, ...extra(args) });
-    const reply = `Confirmed — ${target.label}.`;
-    await speakSyntheticReply(reply);
-    return { transcript: userText, reply };
-  }
-  if (decision.action === 'cancel') {
-    tlog(`confirm.cancel ${pending.tool}`);
-    const reply = 'Cancelled.';
-    await speakSyntheticReply(reply);
-    return { transcript: userText, reply };
-  }
-  tlog(`confirm.passthrough — discarding pending ${pending.tool}`);
-  return null;
-};
-
 // Code-agent delegation is a separate opt-in. When it's off, never offer the
 // tool to the LLM even if the utterance matched the `code` intent group —
 // otherwise the model could try to dispatch an agent the user hasn't enabled.
@@ -642,11 +598,6 @@ const executeTurnLlmLoop = async ({
   let lastLlm = null;
   let finalText = '';
   const toolRuns = [];
-  // Set when a tool returned confirmation_required:true. We short-circuit the
-  // turn server-side rather than trusting system-prompt instructions to keep
-  // the LLM from issuing further tool calls in the same turn. The pending
-  // record was already stashed on state by the tool itself.
-  let confirmationPrompt = null;
 
   try {
     for (let iter = 0; iter < maxIterations; iter++) {
@@ -720,26 +671,14 @@ const executeTurnLlmLoop = async ({
           tool_call_id: tc.resolvedId,
           content: JSON.stringify(result),
         });
-        // Destructive-action short-circuit: the tool stashed a pending record on
-        // state and returned a deterministic confirmation prompt. Stop executing
-        // further tool calls in this turn AND skip the next LLM iteration so the
-        // model can't (a) issue more tool calls that overwrite pendingDestructive
-        // or fire unrelated side effects, or (b) paraphrase the prompt in its
-        // own voice. The next user utterance ("yes"/"cancel") is handled by the
-        // pre-LLM gate in runTurn.
-        if (result?.confirmation_required) {
-          confirmationPrompt = result.summary || 'That looks destructive — confirm by saying "yes" or "cancel" to skip.';
-          break;
-        }
       }
-      if (confirmationPrompt) break;
     }
   } catch (err) {
     speaker.cancel('error');
     throw err;
   }
 
-  return { firstLlm, lastLlm, finalText, toolRuns, confirmationPrompt };
+  return { firstLlm, lastLlm, finalText, toolRuns };
 };
 
 // Prefill the fixed part of every turn's prompt (persona + tool schemas,
@@ -914,9 +853,6 @@ export const runTurn = async ({ audio, text, mimeType, source, history = [], emi
 
   const speakSyntheticReply = (reply) => (speak ? emitSyntheticReply({ reply, signal, recentTts: state?.recentTts, emit }) : undefined);
 
-  const confirmed = await resolvePendingConfirmation({ state, userText, turnId, emit, tlog, speakSyntheticReply });
-  if (confirmed) return confirmed;
-
   const clockIntent = voiceClockIntent(userText);
   if (clockIntent) {
     const reply = await voiceClockReply(clockIntent);
@@ -938,24 +874,10 @@ export const runTurn = async ({ audio, text, mimeType, source, history = [], emi
   const maxIterations = Math.max(1, cfg.llm.tools?.maxIterations ?? 3);
 
   const speaker = speak ? createTurnTtsSpeaker({ signal, state, emit, tlog }) : SILENT_SPEAKER;
-  const { firstLlm, lastLlm, finalText, toolRuns, confirmationPrompt } = await executeTurnLlmLoop({
+  const { firstLlm, lastLlm, finalText, toolRuns } = await executeTurnLlmLoop({
     cfg, messages, toolSpecs, maxIterations, signal, emit, turnId, tlog, speaker, state, hasHostControl,
   });
   await speaker.drain();
-
-  // Destructive-confirm short-circuit: drain any already-streamed sentences
-  // (the model may have spoken "Okay, deleting that" before the tool call),
-  // then speak the deterministic confirmation prompt and end the turn. This
-  // replaces relying on system-prompt instructions to keep the LLM from
-  // continuing tool iterations — the gate is enforced server-side regardless
-  // of what the model would have done next.
-  if (confirmationPrompt && !signal?.aborted) {
-    tlog(`confirm.prompt chars=${confirmationPrompt.length}`);
-    if (speak) {
-      await emitSyntheticReply({ reply: confirmationPrompt, signal, recentTts: state?.recentTts, emit });
-    }
-    return { transcript: userText, reply: confirmationPrompt, ...imagesAdded };
-  }
 
   const totalMs = Date.now() - turnStart;
   const { ttsTimings } = speaker;

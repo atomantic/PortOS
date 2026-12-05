@@ -221,10 +221,6 @@ export const buildIndex = ({ includeText = false } = {}) => {
     el.setAttribute('data-voice-ref', String(ref));
 
     const entry = { ref, kind, label };
-    // Carried onto the entry so the server's confirmation gate can require
-    // confirmation for this control regardless of its label — see
-    // `requiresConfirmation` in confirmGate.js.
-    if (guard === 'confirm') entry.guard = 'confirm';
 
     if (kind === 'tab') {
       if (el.getAttribute('aria-selected') === 'true') entry.active = true;

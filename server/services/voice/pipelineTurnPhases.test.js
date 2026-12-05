@@ -227,30 +227,35 @@ describe('runTurn tool execution', () => {
     expect(emit).not.toHaveBeenCalledWith('voice:tts:audio', expect.anything());
   });
 
-  it.each([
-    ['a trailing reply', false, 'Let me check'],
-    ['a confirmation preamble', true, 'Let me check'],
-    ['the synthetic confirmation prompt', true, 'Confirm the requested action?'],
-  ])('completes the turn when synthesis fails for %s', async (_case, confirmation, failingSentence) => {
-    const trailing = 'Let me check';
-    const prompt = 'Confirm the requested action?';
-    const reply = confirmation ? prompt : trailing;
+  it('completes the turn when synthesis fails for a trailing reply', async () => {
+    const reply = 'Let me check';
     mocks.streamChat.mockImplementationOnce(async (_messages, { onDelta }) => {
-      onDelta(trailing);
-      return completion(trailing, confirmation ? [toolCall('ui_click', '{"label":"Delete example"}')] : []);
+      onDelta(reply);
+      return completion(reply);
     });
-    if (confirmation) mocks.dispatchTool.mockResolvedValueOnce({ ok: true, confirmation_required: true, summary: prompt });
-    mocks.synthesize.mockImplementation(async sentence => {
-      if (sentence === failingSentence) throw new Error('Synthesis unavailable');
-      return { wav: Buffer.alloc(8), latencyMs: 7 };
-    });
+    mocks.synthesize.mockRejectedValue(new Error('Synthesis unavailable'));
     const emit = vi.fn();
 
     const turnId = 'turn-1';
     await expect(runTurn({ text: 'Check the example', state: {}, emit, turnId }))
       .resolves.toEqual({ transcript: 'Check the example', reply });
     expect(emit).toHaveBeenCalledWith('voice:error', { stage: 'tts', message: 'Synthesis unavailable', turnId });
-    expect(emit).not.toHaveBeenCalledWith('voice:tts:audio', expect.objectContaining({ sentence: failingSentence }));
+    expect(emit).not.toHaveBeenCalledWith('voice:tts:audio', expect.anything());
+    expect(emit).toHaveBeenCalledWith('voice:llm:delta', { turnId, delta: reply });
+    expect(emit).toHaveBeenCalledWith('voice:llm:done', expect.objectContaining({ text: reply }));
+    expect(emit).toHaveBeenLastCalledWith('voice:idle', { turnId, reason: 'turn-complete' });
+  });
+
+  it('completes a synthetic reply when its synthesis fails', async () => {
+    mocks.synthesize.mockRejectedValue(new Error('Synthesis unavailable'));
+    const emit = vi.fn();
+
+    const turnId = 'turn-1';
+    const { reply } = await runTurn({ text: 'What day is it?', state: {}, emit, turnId });
+    expect(reply).toMatch(/^It's \w+day\.$/);
+    expect(mocks.streamChat).not.toHaveBeenCalled();
+    expect(emit).toHaveBeenCalledWith('voice:error', { stage: 'tts', message: 'Synthesis unavailable', turnId });
+    expect(emit).not.toHaveBeenCalledWith('voice:tts:audio', expect.anything());
     expect(emit).toHaveBeenCalledWith('voice:llm:delta', { turnId, delta: reply });
     expect(emit).toHaveBeenCalledWith('voice:llm:done', expect.objectContaining({ text: reply }));
     expect(emit).toHaveBeenLastCalledWith('voice:idle', { turnId, reason: 'turn-complete' });

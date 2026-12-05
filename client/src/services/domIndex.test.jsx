@@ -51,10 +51,8 @@ describe('domIndex buildIndex — lazy vs eager text', () => {
   });
 });
 
-// #5907 — data-voice-guard is the one way to keep a control out of the voice
-// index entirely ("exclude"), or to require confirmation on it regardless of
-// its label ("confirm"), carried onto the index entry for the server-side
-// confirmGate to read.
+// #5907 — `data-voice-guard="exclude"` is the one way to keep a control out of
+// the voice index entirely. No other value changes how a control is indexed.
 describe('domIndex buildIndex — data-voice-guard', () => {
   beforeEach(() => {
     document.body.innerHTML = `
@@ -78,16 +76,13 @@ describe('domIndex buildIndex — data-voice-guard', () => {
     expect(excluded.hasAttribute('data-voice-ref')).toBe(false);
   });
 
-  it('carries guard: "confirm" onto the indexed entry', () => {
+  it('indexes every other control as an ordinary entry with no guard field', () => {
     const idx = buildIndex();
-    const send = idx.elements.find((e) => e.label === 'Send');
-    expect(send.guard).toBe('confirm');
-  });
-
-  it('leaves an unannotated control with no guard field', () => {
-    const idx = buildIndex();
-    const save = idx.elements.find((e) => e.label === 'Save');
-    expect(save.guard).toBeUndefined();
+    for (const label of ['Send', 'Save']) {
+      const entry = idx.elements.find((e) => e.label === label);
+      expect(entry).toBeTruthy();
+      expect(entry).not.toHaveProperty('guard');
+    }
   });
 });
 
@@ -101,7 +96,7 @@ describe('domIndex buildIndex — data-voice-guard on a container', () => {
         <div data-voice-guard="exclude">
           <button>Widget stop</button>
         </div>
-        <div data-voice-guard="confirm">
+        <div>
           <button>Publish</button>
           <div data-voice-guard="exclude"><button>Nested opt-out</button></div>
         </div>
@@ -116,18 +111,14 @@ describe('domIndex buildIndex — data-voice-guard on a container', () => {
     expect(idx.elements.some((e) => e.label === 'Widget stop')).toBe(false);
   });
 
-  it('carries guard: "confirm" onto a control inside a confirm-marked container', () => {
-    const idx = buildIndex();
-    expect(idx.elements.find((e) => e.label === 'Publish').guard).toBe('confirm');
-  });
-
-  it('lets a nested annotation win over its ancestor', () => {
+  it('excludes a nested annotated control and keeps its unannotated siblings', () => {
     const idx = buildIndex();
     expect(idx.elements.some((e) => e.label === 'Nested opt-out')).toBe(false);
+    expect(idx.elements.some((e) => e.label === 'Publish')).toBe(true);
   });
 
-  it('leaves a control outside every annotated container unguarded', () => {
+  it('indexes a control outside every annotated container', () => {
     const idx = buildIndex();
-    expect(idx.elements.find((e) => e.label === 'Save').guard).toBeUndefined();
+    expect(idx.elements.some((e) => e.label === 'Save')).toBe(true);
   });
 });

@@ -81,16 +81,12 @@ const makeVisible = () => {
   };
 };
 
-// #5907 — the "Send" button on an approved draft dispatches messageSender to
-// the draft's real recipients with no undo, but its label alone ("Send")
-// never matched the destructive-word heuristic. It carries
-// `data-voice-guard="confirm"` instead. This proves the CLIENT half of the
-// fix: the real component renders the annotation and the real domIndex
-// carries it onto the indexed entry. The SERVER half — that an entry shaped
-// this way makes ui_click return confirmation_required regardless of its
-// label — is covered in server/services/voice/tools.test.js.
-describe('DraftsTab — voice confirmation annotation on Send (#5907)', () => {
-  it('renders data-voice-guard="confirm" on the Send button for an approved draft', async () => {
+// The "Send" button on an approved draft dispatches messageSender to the
+// draft's real recipients from the user's account, with no undo. That click is
+// the user's own (ETHOS §4): the control is excluded from the voice index, so
+// no voice turn can press it, while Approve stays reachable by voice.
+describe('DraftsTab — Send is not a voice target', () => {
+  it('excludes Send from the voice index for an approved draft', async () => {
     getMessageDrafts.mockResolvedValue([
       { id: 'd1', status: 'approved', sendVia: 'gmail', accountId: 'acc1', subject: 'Hi', body: 'text' },
     ]);
@@ -99,12 +95,12 @@ describe('DraftsTab — voice confirmation annotation on Send (#5907)', () => {
     render(<DraftsTab accounts={[{ id: 'acc1', name: 'Acme' }]} />);
 
     const sendButton = await screen.findByRole('button', { name: 'Send' });
-    expect(sendButton).toHaveAttribute('data-voice-guard', 'confirm');
+    expect(sendButton).toBeEnabled();
 
     const idx = buildIndex();
-    const entry = idx.elements.find((e) => e.label === 'Send');
-    expect(entry).toBeTruthy();
-    expect(entry.guard).toBe('confirm');
+    expect(idx.elements.some((e) => e.label === 'Send')).toBe(false);
+    expect(sendButton).not.toHaveAttribute('data-voice-ref');
+    expect(idx.elements.map((e) => e.label)).toContain('Refresh drafts');
   });
 });
 
