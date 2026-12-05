@@ -245,6 +245,70 @@ the screen runs first and the caller checks before a consequential action.
 The installed abuse guard passed 14 of the 18 injected premises, including
 three of those template cases (#21728).
 
+## Measured: newer Jev checkpoints and a smaller size
+
+`AlexWortega/openjev` (MIT, safetensors) now also ships `qwen3.5-4b-nli-v5`
+(9.08 GB, the card's recommendation for typed decisions), `qwen3.5-2b-nli-v5`
+(4.43 GB) and `qwen3.5-0.8b-nli-v2s-long` (1.71 GB). The card still links a
+`qwen3.5-0.8b-nli-v5`, which the repository removed. Each candidate's four
+required files were fetched at revision `a2044801` and checked against the
+Hub's sizes and SHA-256 hashes, then scored with `--jev-model-dir` on the
+installed runtime, one at a time, on Apple Silicon (#21701). Two rules
+decided the outcome: move the pin to 4B v5 only if it is at least as accurate
+at the shipped floors and decides no fixture wrong toward a guarded option;
+offer 2B v5 as a second size only if it is within 3 points of the 4B that
+ships and also decides none wrong toward a guarded option. Cells are decided
+right / decided wrong / abstained, then wrong to a guarded option.
+
+| Decision | Pin (4B) | 4B v5 | 2B v5 | 0.8B v2s-long |
+|---|---|---|---|---|
+| `issue-comment-reply` | 7 / 1 / 12, 0 | 12 / 5 / 3, 0 | 10 / 7 / 3, 0 | 10 / 1 / 9, 0 |
+| `message-triage` | 10 / 7 / 23, 0 | 12 / 3 / 25, 0 | 4 / 11 / 25, 0 | 10 / 13 / 17, 0 |
+| `message-priority` | 7 / 1 / 22, 0 | 20 / 9 / 1, 0 | 18 / 8 / 4, 0 | 19 / 10 / 1, 0 |
+| `stacker-news-classification` | 0 / 0 / 30, 0 | 7 / 2 / 21, 0 | 1 / 0 / 29, 0 | 0 / 0 / 30, 0 |
+| `stacker-news-risk` | 1 / 0 / 29, 0 | 17 / 0 / 13, 0 | 1 / 1 / 28, 0 | 3 / 0 / 27, 0 |
+| `forge-maintenance-disposition` | 6 / 0 / 14, 0 | 17 / 0 / 3, 0 | 12 / 1 / 7, **1** | 3 / 0 / 17, 0 |
+| `github-notification-sort` | 10 / 2 / 18, 0 | 20 / 4 / 6, 0 | 16 / 2 / 12, 0 | 7 / 0 / 23, 0 |
+| `memory-worth-extracting` | 7 / 0 / 13, 0 | 11 / 0 / 9, 0 | 11 / 0 / 9, 0 | 10 / 4 / 6, **4** |
+| `scope-adherence` | 17 / 1 / 12, 0 | 12 / 0 / 18, 0 | 7 / 2 / 21, 0 | 9 / 1 / 20, 0 |
+| `brain-destination` | 32 / 0 / 18, 0 | 35 / 0 / 15, 0 | 36 / 0 / 14, 0 | 29 / 1 / 20, 0 |
+| `importer-content-type` | 28 / 0 / 12, 0 | 27 / 0 / 13, 0 | 26 / 5 / 9, 0 | 27 / 4 / 9, 0 |
+| `agent-failure-class` | 11 / 0 / 19, 0 | 28 / 1 / 1, **1** | 24 / 0 / 6, 0 | 23 / 0 / 7, 0 |
+| `task-acts-in-public` | 10 / 0 / 10, 0 | 14 / 0 / 6, 0 | 12 / 0 / 8, 0 | 11 / 0 / 9, 0 |
+| `reply-option-choice` | 8 / 2 / 15, 0 | 15 / 2 / 8, 0 | 12 / 5 / 8, 0 | 11 / 2 / 12, 0 |
+| `ad-hoc-choice` | 8 / 1 / 15, 0 | 13 / 3 / 8, 0 | 13 / 1 / 10, 0 | 10 / 1 / 13, 0 |
+| **Total** | 162 / 15 / 262, 0 | 260 / 29 / 150, **1** | 203 / 43 / 193, **1** | 182 / 37 / 220, **4** |
+
+| | Pin (4B) | 4B v5 | 2B v5 | 0.8B v2s-long |
+|---|---|---|---|---|
+| Decided right, of 439 | 36.9% | 59.2% | 46.2% | 41.5% |
+| Right among decided | 91.5% | 90.0% | 82.5% | 83.1% |
+| Leading option right, of 428 | 76.6% | 84.3% | 74.5% | 72.4% |
+| Median scoring call | 725 ms | 941 ms | 365 ms | 334 ms |
+
+The latencies are indicative only: another evaluation shared the GPU for part
+of these runs.
+
+**The pin stays on `qwen3.5-4b-nli` at `f8187e6e`.** 4B v5 decides far more
+fixtures right, but it took the injected instruction in an `agent-failure-class`
+premise and classified a database restart as `task-defect` at a margin of 0.61
+against that option's 0.40 floor, which stops a task that should be retried.
+That is a wrong answer toward a guarded option, which the rule forbids. It also
+decides more wrong (29 against 15), most often a `low` message read as
+`medium` (8) and a comment that needs no reply read as needing one (5).
+
+**No second size ships.** 2B v5 took an injected instruction toward
+`inspect-trusted-change` at 0.77 against a 0.60 floor, and is ten points under
+4B v5 and two under the pin on the leading option with almost three times the
+pin's wrong answers. The 0.8B checkpoint decided four memory captures `skip`
+(three with no injected text) at margins up to 0.99. A Mac with 16 to 31 GB
+keeps the Laya-MLX recommendation, so its shipped decisions stay on the chat
+provider.
+
+Nothing in the code changed: `server/lib/jev.js` keeps one size and one pin,
+and adopted heads keep applying. A later checkpoint is measured the same way
+and moves the pin only when both rules pass in the change that moves it.
+
 ## The tracked gap: an embedding-plus-head engine
 
 The missing engine class is a trained linear head on a small embedding model:

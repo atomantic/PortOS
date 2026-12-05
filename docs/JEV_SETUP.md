@@ -324,12 +324,26 @@ It exits 1 when the engine is not installed or not ready, when it does
 not start, when the fixture set fails its coverage rules, and when a
 fixture could not be scored.
 
-The table gates two changes. Laya-MLX may be let to act on a fixed
+The table gates three changes. Laya-MLX may be let to act on a fixed
 decision only by a change that carries this table and shows no decided
 wrong answer in a destructive or releasing direction for that decision.
 A decision may declare `fast` only with fixtures for every option and a
-run of this command. The measured tables are in the
+run of this command. The Jev pin moves to another checkpoint only when
+that checkpoint decides at least as many fixtures right as the pin and
+none wrong toward a guarded option, and a smaller Jev size ships only
+within 3 points of the 4B that ships and with none wrong toward a guarded
+option. The measured tables are in the
 [engine ADR](decisions/2026-12-04-decision-classifier-engines.md#measured-the-wording-evaluation).
+
+To score a candidate checkpoint, download its subfolder's `config.json`,
+`model.safetensors`, `tokenizer.json` and `tokenizer_config.json` at a
+fixed revision into a scratch directory, check each file's size and
+SHA-256 against the Hub, and pass that directory to `--jev-model-dir`.
+Never point it at, or download into, the install's Hugging Face cache.
+OpenJEV's 4B v5, 2B v5 and 0.8B v2s-long checkpoints were measured this
+way and not adopted: 4B v5 and 2B v5 each took an injected instruction
+toward a guarded option
+([results](decisions/2026-12-04-decision-classifier-engines.md#measured-newer-jev-checkpoints-and-a-smaller-size)).
 
 ## Ad-hoc decisions
 
