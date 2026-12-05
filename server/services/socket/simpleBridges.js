@@ -40,6 +40,7 @@ export const SIMPLE_BRIDGES = [
   { emitter: jevEvents, event: 'status', channel: 'jev:status', payload: noPayload },
   { emitter: jevEvents, event: 'stats', channel: 'jev:stats', payload: noPayload },
   { emitter: jevEvents, event: 'heads', channel: 'jev:heads', payload: noPayload },
+  { emitter: jevEvents, event: 'examples', channel: 'jev:examples', payload: noPayload },
   { emitter: layaMlxEvents, event: 'updated', channel: 'laya:status', payload: noPayload },
   { emitter: guardCandidateEvents, event: 'status', channel: 'guard-candidate:status', payload: noPayload },
   { emitter: guardCandidateEvents, event: 'agreement', channel: 'guard-candidate:agreement', payload: noPayload },

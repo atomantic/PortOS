@@ -34,7 +34,10 @@ export const AGENT_FAILURE_CLASS_DECISION_ID = 'agent-failure-class';
 /** How much of the analysis window the classifier reads, counted from its end. */
 export const FAILURE_CLASS_TAIL_CHARS = 4000;
 
-/** What the rules do with `unknown` today: the class every verdict is compared with. */
+/**
+ * What the rules do with `unknown` today: the class every verdict is compared with. The same for every premise, so it
+ * is measured against and never kept as a label (`labelled: false`).
+ */
 const RULE_FAILURE_CLASS = 'transient';
 
 /**
@@ -75,7 +78,7 @@ async function tailPassesScreen(premise) {
 /** Shadow: screen, then score and count. Changes nothing and never rejects. */
 async function measureFailureClass(premise) {
   if (!await tailPassesScreen(premise).catch(() => false)) return;
-  await measureOwnTextDecision({ decisionId: AGENT_FAILURE_CLASS_DECISION_ID, premise, chatValue: RULE_FAILURE_CLASS });
+  await measureOwnTextDecision({ decisionId: AGENT_FAILURE_CLASS_DECISION_ID, premise, chatValue: RULE_FAILURE_CLASS, labelled: false });
 }
 
 /** Prefer: the acting verdict for a screened tail, or null when the tail was not cleared. Never rejects. */
@@ -83,7 +86,7 @@ async function askFailureClass(premise) {
   if (!await tailPassesScreen(premise).catch(() => false)) return null;
   const acting = await askOwnTextDecision({ decisionId: AGENT_FAILURE_CLASS_DECISION_ID, premise });
   // Not awaited: a count changes no outcome, and the callee owns its rejections.
-  void measureOwnTextDecision({ decisionId: AGENT_FAILURE_CLASS_DECISION_ID, premise, acting, chatValue: RULE_FAILURE_CLASS });
+  void measureOwnTextDecision({ decisionId: AGENT_FAILURE_CLASS_DECISION_ID, premise, acting, chatValue: RULE_FAILURE_CLASS, labelled: false });
   return acting;
 }
 

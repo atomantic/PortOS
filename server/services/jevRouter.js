@@ -14,8 +14,9 @@
  * This module owns three things and nothing else: whether the rung may be consulted
  * for a given policy, what one consultation returns, and the counters the
  * install needs to decide whether the answers are trustworthy. It never
- * screens (the ladder above it does), never persists a premise, and never
- * decides what a caller does with an abstention.
+ * screens (the ladder above it does), never persists a premise itself (labelled
+ * examples go to `decisionExamples.js`), and never decides what a caller does
+ * with an abstention.
  *
  * Storage: `ephemeral-file` — `data/local-llm/jev-shadow.json` agreement counters,
  * machine-local, never federated, holding only decision ids, engine ids and integer
@@ -240,17 +241,22 @@ export async function runJevTemplateDecision({ templateId, options, premise, pol
  * diff or margin, so the file is safe to publish. Never rejects: measurement must not
  * fail a succeeded analysis.
  *
+ * `examples` (`[{ decisionId, premise, label }]`) are the chat model's labels beside these
+ * observations. They go to `services/decisionExamples.js`, never into the counters: the
+ * recording starts once the counters are written and is not awaited here, so it cannot
+ * delay the caller's answer.
+ *
  * A row is `decisionObservation`'s shape (`lib/decisionAgreement.js`). `engine` on a row
  * is the engine that answered. An `unavailable` row has none, since no engine answered,
  * and is counted under Jev like every row that names no engine. A compared row's `bin`
  * is the margin bin it counts in; `compared` and `agreed` count verdicts only, the bins
  * every comparison.
  */
-export async function recordJevObservations(observations) {
+export async function recordJevObservations(observations, examples = []) {
   const rows = (Array.isArray(observations) ? observations : [observations])
     .filter((row) => row && countedDecision(row.decisionId));
   if (!rows.length) return null;
-  return shadowStore().mutate((current) => {
+  const recorded = await shadowStore().mutate((current) => {
     const decisions = countersByEngine(current);
     for (const row of rows) {
       const engine = DECISION_ENGINE_ALL_IDS.includes(row.engine) ? row.engine : DECISION_ENGINE_JEV;
@@ -280,6 +286,13 @@ export async function recordJevObservations(observations) {
     console.error(`❌ jev: could not record decision agreement counters: ${error.message}`);
     return null;
   });
+  if (recorded && examples.length) {
+    // Deferred: only a comparison with a label loads the example store. The write itself is not awaited.
+    await import('./decisionExamples.js')
+      .then(({ collectDecisionExamples }) => { void collectDecisionExamples(examples); })
+      .catch((error) => console.error(`❌ jev: could not load the decision example store: ${error.message}`));
+  }
+  return recorded;
 }
 
 const rate = (numerator, denominator) => (denominator > 0 ? numerator / denominator : null);

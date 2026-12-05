@@ -92,6 +92,18 @@ function jevObservations(plan, outcome, llmValue) {
   return outcome.results.map(entry => decisionObservation(entry.id, entry.result, comparable?.[entry.id]));
 }
 
+/**
+ * The chat model's answer for each decision of a plan, as labelled examples over the premise the engine read.
+ * None when the chat model gave no answer. Kept by `services/decisionExamples.js`, never by the counters.
+ */
+function chatExamples(plan, llmValue) {
+  if (llmValue === undefined || llmValue === null) return [];
+  const comparable = plan.fromValue ? plan.fromValue(llmValue) : llmValue;
+  return plan.decisions
+    .map((decision) => ({ decisionId: decision.id, premise: decision.premise, label: comparable?.[decision.id] }))
+    .filter((example) => example.label !== undefined && example.label !== null);
+}
+
 /** Complete input crosses the classifier before any model sees it. */
 async function screenModelAbuse({ content, source, policy: override = {} } = {}) {
   const state = await readSettingsStrict();
@@ -223,6 +235,7 @@ async function jevBatchContext(source) {
 async function measureBatch({ rows, config, outcomes, actualByKey }) {
   const { recordJevObservations } = await import('./jevRouter.js');
   const observations = [];
+  const examples = [];
   for (const item of rows) {
     const plan = itemPlan(item);
     // In shadow mode the gate scored nothing, so this is where the scorer
@@ -230,8 +243,9 @@ async function measureBatch({ rows, config, outcomes, actualByKey }) {
     // second forward pass is paid for.
     const outcome = await measuredOutcome(plan, config, outcomes.get(item.key));
     observations.push(...jevObservations(plan, outcome, actualByKey?.[item.key]));
+    examples.push(...chatExamples(plan, actualByKey?.[item.key]));
   }
-  return recordJevObservations(observations);
+  return recordJevObservations(observations, examples);
 }
 
 const undecided = (rows, measure = async () => null) => ({
@@ -351,7 +365,7 @@ export async function runUntrustedContentAnalysis({ provider, model, content, pr
   // below is the chat model's, byte for byte.
   if (plan && (jevMode === 'shadow' || jevOutcome)) {
     const measured = await measuredOutcome(plan, config, jevOutcome);
-    await jevRouter.recordJevObservations(jevObservations(plan, measured, value));
+    await jevRouter.recordJevObservations(jevObservations(plan, measured, value), chatExamples(plan, value));
   }
   return analysis;
 }

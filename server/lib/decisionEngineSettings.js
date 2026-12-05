@@ -71,7 +71,14 @@ export const ownTextDecisionModesSchema = z.object(Object.fromEntries(
 export const decisionClassifierSettingsSchema = z.object({
   engine: z.enum(DECISION_ENGINE_PINS).optional(),
   modes: ownTextDecisionModesSchema.optional(),
+  collectExamples: z.boolean().optional(),
 }).strict();
+
+/**
+ * Whether comparisons and corrections are kept as labelled examples (`services/decisionExamples.js`). On unless the
+ * operator turned it off; the feature toggle is checked beside it, not here.
+ */
+export const resolveCollectExamples = (slice) => slice?.collectExamples !== false;
 
 /** A decision's stored mode. Absent or unrecognized reads as shadow, never as permission to answer. */
 export function resolveOwnTextDecisionMode(slice, decisionId) {

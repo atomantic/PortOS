@@ -19,6 +19,8 @@ vi.mock('./layaMlx.js', () => ({ scoreLayaQuestions: mocks.laya, getLayaStatus: 
 vi.mock('./instanceFeatures.js', () => ({ isInstanceFeatureEnabled: mocks.feature }));
 const { makeProxy, tempRoot, cleanup } = mockPathsDataRoot({ prefix: 'portos-own-text-decisions-' });
 vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
+// `lib/jevPaths.js` reads the data root from here: the labelled examples a comparison keeps land in the temp root too.
+vi.mock('../lib/paths.js', async (original) => makeProxy(await original()));
 
 import { JEV_DECISIONS } from '../lib/jevDecisions.js';
 // Dynamic: a static import is hoisted above `makeProxy`'s initializer.
@@ -64,7 +66,12 @@ beforeEach(async () => {
   withModes({});
   enginesReady({ jev: true, laya: false });
 });
-afterAll(cleanup);
+// An example write is not awaited by the comparison that starts it: let the last one land before the root goes.
+afterAll(async () => {
+  const { settleDecisionExamples } = await import('./decisionExamples.js');
+  await settleDecisionExamples();
+  cleanup();
+});
 
 describe.each(DECISIONS)('%s on the real router', (decisionId) => {
   const [first, second] = JEV_DECISIONS[decisionId].options.map((option) => option.value);

@@ -177,13 +177,14 @@ export const DEFAULT_EXCLUDES = [
   // Anchored with a leading `/`, like every entry here — an unanchored
   // `corpora/` would match at any depth and silently drop unrelated user data.
   //
-  // Two of the three `data/jev/` directories are excluded; `heads/` deliberately
-  // is NOT, because a trained head is the one artifact there that does not
-  // re-derive. The full three-way tier argument lives in docs/BACKUP.md
+  // The corpora, collected examples and cached embeddings under `data/jev/` are
+  // excluded; `heads/` and `embedding-heads/` deliberately are NOT, because a
+  // trained head is the one artifact there that does not re-derive. The full three-way tier argument lives in docs/BACKUP.md
   // ("jev project heads — excluded bulk, retained artifact"), which is where a
   // tier change belongs.
   { path: '/jev/corpora/', reason: 'jev training corpora — rebuildable from the forge by scripts/jev-corpus.js. Trained heads in data/jev/heads/ and data/jev/embedding-heads/ are NOT excluded: a head is not regenerable once its corpus is stale.', overridable: true },
-  { path: '/jev/embeddings/', reason: 'Cached frozen-encoder outputs for jev head training — keyed by (pair, model revision) and byte-identical on re-encode', overridable: false }
+  { path: '/jev/embeddings/', reason: 'Cached frozen-encoder outputs for jev head training — keyed by (pair, model revision) and byte-identical on re-encode', overridable: false },
+  { path: '/jev/decision-corpora/', reason: 'Labelled examples collected from decision-classifier comparisons — copies of text the source stores already keep, refilled by traffic. The embedding heads trained from them are backed up.', overridable: true }
   // NOTE: legacy file→Postgres migration artifacts (`.imported` / `.bak-NNN`)
   // are intentionally NOT excluded here. They are deleted on disk by the
   // boot-time prune (pruneImportedLegacyFiles.js) the same boot the migration

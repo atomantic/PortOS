@@ -163,6 +163,9 @@ vi.mock('../services/embeddingHeads.js', () => ({
   adoptEmbeddingHead: vi.fn(async () => ({ ok: true, head: { metrics: {} } })),
   discardEmbeddingHead: vi.fn(async () => ({ ok: true, removed: true })),
 }));
+vi.mock('../services/decisionExamples.js', () => ({
+  deleteDecisionExamples: vi.fn(async (decisionId) => ({ decisionId, deleted: 0 })),
+}));
 vi.mock('../services/jevRouter.js', () => ({
   readJevDecisionStats: vi.fn(),
 }));
@@ -235,6 +238,7 @@ import { cancelOpenCodeAgentBenchmark, runOpenCodeAgentBenchmark } from '../serv
 import { cancelJevTraining } from '../services/jevTraining.js';
 import { cancelEmbeddingHeadTraining, trainEmbeddingHead } from '../services/embeddingHeadTraining.js';
 import { adoptEmbeddingHead, discardEmbeddingHead } from '../services/embeddingHeads.js';
+import { deleteDecisionExamples } from '../services/decisionExamples.js';
 import { updateSettingsWith } from '../services/settings.js';
 import { stopLayaWorker } from '../services/layaMlxWorker.js';
 import { installModelAbuseGuardCandidate, removeModelAbuseGuardCandidate } from '../services/modelAbuseGuardCandidate.js';
@@ -264,6 +268,8 @@ const embeddingHeadWrites = [
   ['post', '/api/local-llm/decision-classifiers/embedding-heads/train/cancel', undefined, cancelEmbeddingHeadTraining],
   ['post', '/api/local-llm/decision-classifiers/embedding-heads/adopt', { decisionId: 'post-item-validity' }, adoptEmbeddingHead],
   ['post', '/api/local-llm/decision-classifiers/embedding-heads/discard', { decisionId: 'post-item-validity', adopted: true }, discardEmbeddingHead],
+  ['put', '/api/local-llm/decision-classifiers/embedding-heads/examples/collect', { collect: false }, updateSettingsWith],
+  ['post', '/api/local-llm/decision-classifiers/embedding-heads/examples/delete', { decisionId: 'post-item-validity' }, deleteDecisionExamples],
 ];
 const decide = ['post', '/api/local-llm/decide', { premise: 'Synthetic text.', question: 'Is this a question?', options: ['yes', 'no'] }, decideAdHoc];
 const candidateInstall = ['post', '/api/local-llm/security-guard/candidate/install', {}, installModelAbuseGuardCandidate];
@@ -321,6 +327,7 @@ describe('operator authority for browser, harness and local-runtime management',
     await expectRemoteRefusal(mounts, enginePin);
     await expectRemoteRefusal(mounts, layaUnload);
     // Training embeds this install's premises on the host, and adoption changes which engine answers a decision.
+    // Collecting and deleting examples changes what this host keeps of its own premises.
     for (const write of embeddingHeadWrites) await expectRemoteRefusal(mounts, write);
     // Scoring loads a model on the host and reads the caller's text: an operator or a delegated agent only.
     await expectRemoteRefusal(mounts, decide);

@@ -30,6 +30,8 @@ vi.mock('./instanceFeatures.js', () => ({ isInstanceFeatureEnabled: mocks.featur
 // point of the privacy case below.
 const { makeProxy, tempRoot, cleanup } = mockPathsDataRoot({ prefix: 'portos-jev-shadow-' });
 vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../lib/fileUtils.js')));
+// `lib/jevPaths.js` reads the data root from here: the labelled examples a comparison keeps land in the temp root too.
+vi.mock('../lib/paths.js', async (original) => makeProxy(await original()));
 
 import { JEV_DECISIONS, jevHypotheses, jevTemplateHypotheses, jevTemplateLayaWording } from '../lib/jevDecisions.js';
 // Dynamic: a static import is hoisted above `makeProxy`'s initializer, so the
@@ -100,7 +102,12 @@ beforeEach(async () => {
   resetJevShadowCache();
 });
 afterEach(() => vi.unstubAllGlobals());
-afterAll(() => cleanup());
+// An example write is not awaited by the comparison that starts it: let the last one land before the root goes.
+afterAll(async () => {
+  const { settleDecisionExamples } = await import('./decisionExamples.js');
+  await settleDecisionExamples();
+  cleanup();
+});
 
 const shadowFile = join(tempRoot, 'local-llm', 'jev-shadow.json');
 const readShadow = async () => JSON.parse(await readFile(shadowFile, 'utf8'));
