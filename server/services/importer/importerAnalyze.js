@@ -13,6 +13,7 @@ import { ERR_VALIDATION, ERR_LOCKED } from './importerErrors.js';
 import { splitComicScriptIssues } from './importerComicSplit.js';
 import { resolveImportSession } from './importerSessionState.js';
 import { makeImporterProgressEmitter } from '../importerEvents.js';
+import { askOwnTextDecision, measureOwnTextDecision, resolveOwnTextMode } from '../ownTextDecisions.js';
 
 // Ordered stages surfaced to the client's live progress checklist during the
 // analyze phase. Emitted in the `start` frame so the client renders the list
@@ -258,6 +259,9 @@ async function proposeIssues({ seriesName, contentType, source, typeFlags, arcSu
 }
 
 const CLASSIFIER_CONFIDENCES = new Set(['high', 'medium', 'low']);
+const CONTENT_TYPE_DECISION_ID = 'importer-content-type';
+const LOCAL_CLASSIFIER_REASONING = 'Answered by the local decision classifier; no chat model was called.';
+
 /**
  * Lightweight pre-pass that classifies a source's content type so the
  * Importer intake form can pre-select the radio (still user-editable).
@@ -269,10 +273,36 @@ const CLASSIFIER_CONFIDENCES = new Set(['high', 'medium', 'low']);
  * back to its default radio without rendering nonsense; `confidence` is
  * gated similarly. The reasoning string is passed through verbatim so the
  * UI can show it in a tooltip beside the auto-pick.
+ *
+ * The `importer-content-type` decision classifier sits beside the chat call,
+ * by the operator's mode for it (shadow unless they chose otherwise):
+ *   shadow — the chat model answers and the classifier is compared afterwards;
+ *   prefer — a decided classifier answer is returned with no provider call, in
+ *            the same shape; an abstention or an engine that cannot run falls
+ *            through to the chat model.
+ * The source head reaches the engine and nothing else: it is never logged.
  */
 export async function classifyImportContent({ source, providerOverride, modelOverride } = {}) {
   assertSourceWithinLimit(source);
   const sourceHead = source.slice(0, CLASSIFY_SOURCE_HEAD_CHARS);
+  const mode = await resolveOwnTextMode(CONTENT_TYPE_DECISION_ID);
+  const decision = { decisionId: CONTENT_TYPE_DECISION_ID, premise: sourceHead };
+  let acting = null;
+  if (mode === 'prefer') {
+    acting = await askOwnTextDecision(decision);
+    if (acting.kind === 'decided') {
+      await measureOwnTextDecision({ ...decision, acting });
+      console.log(`📚 importer: content type ${acting.value} decided by the local classifier (${acting.engine}), no provider call`);
+      return {
+        contentType: acting.value,
+        confidence: 'high',
+        reasoning: LOCAL_CLASSIFIER_REASONING,
+        runId: null,
+        providerId: null,
+        model: null,
+      };
+    }
+  }
   const run = await runStagedLLM('importer-classify', { sourceHead }, {
     providerOverride,
     modelOverride,
@@ -283,6 +313,10 @@ export async function classifyImportContent({ source, providerOverride, modelOve
   const contentType = isStr(raw.contentType) && IMPORTER_CONTENT_TYPES.includes(raw.contentType) ? raw.contentType : null;
   const confidence = isStr(raw.confidence) && CLASSIFIER_CONFIDENCES.has(raw.confidence) ? raw.confidence : null;
   const reasoning = isStr(raw.reasoning) ? raw.reasoning.slice(0, 500) : null;
+  // Not awaited: the answer below is the chat model's either way, and in shadow
+  // this is where the engine runs, which can mean loading a model. The callee
+  // owns its rejections.
+  if (mode !== 'disabled') void measureOwnTextDecision({ ...decision, acting, chatValue: contentType });
   return {
     contentType,
     confidence,
