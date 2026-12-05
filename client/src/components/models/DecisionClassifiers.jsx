@@ -53,7 +53,7 @@ const EMBEDDINGS_PATH = '/models/embeddings';
 function engineAction(engine, needsEmbeddings) {
   const state = engine.status?.setupState;
   if (needsEmbeddings) return { label: 'Configure local embeddings', path: EMBEDDINGS_PATH };
-  if (engine.status?.supported === false || state === 'unavailable' || !state) return null;
+  if (engine.status?.supported === false || ['unavailable', 'unsupported'].includes(state) || !Object.hasOwn(SETUP_STATES, state)) return null;
   if (engine.id === 'embedding-head') return { label: 'Open training', path: engine.managePath };
   const label = state === 'installing' ? `View ${engine.name} progress`
     : state === 'incomplete' ? `Repair ${engine.name}`
@@ -156,8 +156,11 @@ export default function DecisionClassifiers({ view }) {
       .finally(() => setSaving(false));
   };
   const recommendation = overview?.recommendation;
-  const recommended = overview?.engines.find(engine => isClassifier(engine.id) && engine.id === recommendation?.primary
-    && engine.status?.supported !== false && engine.status?.setupState !== 'unavailable');
+  const candidate = overview?.engines.find(engine => isClassifier(engine.id) && engine.id === recommendation?.primary);
+  const recommendationUnverified = Boolean(overviewError || (recommendation?.primary
+    && (!candidate || candidate.status?.supported == null || !Object.hasOwn(SETUP_STATES, candidate.status?.setupState))));
+  const recommended = !recommendationUnverified && candidate && candidate.status.supported
+    && !['unavailable', 'unsupported'].includes(candidate.status.setupState) ? candidate : null;
   const recommendedAction = recommended ? engineAction(recommended,
     recommended.id === 'embedding-head' && EMBEDDINGS_PREREQUISITES.has(recommended.status?.issue?.code)) : null;
   const selectedEngine = CLASSIFIERS.find(item => item.id === view);
@@ -165,7 +168,8 @@ export default function DecisionClassifiers({ view }) {
   return (
     <div className="space-y-4 min-w-0">
       {!view && overview && (
-        <DecisionClassifierGuide engine={recommended} action={recommendedAction} machine={recommendation?.machine} />
+        <DecisionClassifierGuide engine={recommended} action={recommendedAction} machine={recommendation?.machine}
+          onRetry={recommendationUnverified ? refetch : undefined} />
       )}
       {view && <Link to={DECISION_CLASSIFIERS_PATH} className="inline-flex min-h-11 items-center text-sm text-port-accent underline">Setup guide</Link>}
       <section aria-label="Decision classifier overview" className="@container min-w-0 space-y-3 rounded-xl border border-port-border bg-port-card p-4">
@@ -191,7 +195,7 @@ export default function DecisionClassifiers({ view }) {
             <summary className="min-h-11 cursor-pointer p-3 text-sm font-medium text-port-accent">Compare engines</summary>
             <ul className="grid grid-cols-1 gap-3 p-3 pt-0 @2xl:grid-cols-2 @4xl:grid-cols-3">
               {overview.engines.map(engine => (
-                <EngineCard key={engine.id} engine={engine} primary={engine.id === recommendation?.primary}
+                <EngineCard key={engine.id} engine={engine} primary={engine.id === recommended?.id}
                   advice={recommendation?.engines?.find(item => item.id === engine.id)} />
               ))}
             </ul>

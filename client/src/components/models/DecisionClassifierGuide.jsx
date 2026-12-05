@@ -58,7 +58,7 @@ function DecisionDiagram() {
   );
 }
 
-export default function DecisionClassifierGuide({ engine, action, machine }) {
+export default function DecisionClassifierGuide({ engine, action, machine, onRetry }) {
   const guide = PATHS[engine?.id];
   const installed = engine?.status?.setupState === 'ready';
   const embedding = engine?.id === 'embedding-head';
@@ -109,7 +109,10 @@ export default function DecisionClassifierGuide({ engine, action, machine }) {
             })}
           </ol>
         </>
-      ) : <p className="rounded-md border border-port-border bg-port-bg p-3 text-sm text-port-text-muted">
+      ) : onRetry ? <div role="status" className="rounded-md border border-port-border bg-port-bg p-3 text-sm text-port-text-muted">
+        <p>Could not verify the recommended engine’s setup. Check again before installing.</p>
+        <button type="button" onClick={onRetry} className={ACTION_STYLE}>Retry engine status</button>
+      </div> : <p className="rounded-md border border-port-border bg-port-bg p-3 text-sm text-port-text-muted">
         Keep using your chat model. No local classifier is recommended for this machine right now.
       </p>}
     </section>

@@ -113,6 +113,15 @@ it('keeps the current provider instead of pushing an install when no engine fits
   expect(screen.queryByText('Jev controls')).not.toBeInTheDocument();
 });
 
+it('does not recommend reinstalling when an engine status cannot be verified', async () => {
+  mocks.overview.mockResolvedValue(overview({ jevStatus: { supported: null, setupState: 'unknown' } }));
+  renderAt('/models/decision-classifiers');
+  const guide = await screen.findByRole('region', { name: 'Classifier setup guide' });
+  expect(within(guide).getByRole('button', { name: 'Retry engine status' })).toBeVisible();
+  expect(within(guide).queryByText('Recommended here')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Set up Jev' })).not.toBeInTheDocument();
+});
+
 it('keeps a useful retry on the guide when the recommendation cannot be read', async () => {
   mocks.overview.mockRejectedValue(new Error('offline'));
   renderAt('/models/decision-classifiers');
@@ -187,7 +196,7 @@ it('focuses training rather than offering an install for a local embedding head'
   renderAt('/models/decision-classifiers/embedding-head');
   await openComparison();
   expect(screen.getByText('Not trained')).toBeVisible();
-  fireEvent.click(screen.getByRole('link', { name: 'Open training' }));
+  await act(async () => { fireEvent.click(screen.getByRole('link', { name: 'Open training' })); });
   expect(screen.getByText('Embedding head controls: no issue').closest('#decision-classifier-controls')).toHaveFocus();
 });
 
