@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { listSoftwareMaintenanceHistory, recordSoftwareMaintenance, __testing } from './softwareHistory.js';
 
 beforeEach(async () => {
+  // A CI checkout has no data/cache. The writer refuses to create a missing
+  // data root, so the fixture prepares the cache directory the install already has.
+  await mkdir(dirname(__testing.filePath()), { recursive: true });
   await rm(__testing.filePath(), { force: true });
 });
 
@@ -27,7 +30,6 @@ describe('software maintenance history', () => {
   });
 
   it('treats a corrupt file as no history', async () => {
-    await mkdir(dirname(__testing.filePath()), { recursive: true });
     await writeFile(__testing.filePath(), '{"nope":true}');
     await expect(listSoftwareMaintenanceHistory()).resolves.toEqual({ runs: [] });
   });
