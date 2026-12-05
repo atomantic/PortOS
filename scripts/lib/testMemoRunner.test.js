@@ -895,18 +895,18 @@ describe('planTestMemo and recordTestMemo', () => {
     const mocked = 'server/services/bootstrap.test.js';
     const suite = 'server/services/backup.manifestScope.test.js';
     const reader = 'scripts/lib/fileMigrationRunner.js';
-    // Use the real server setup and isolate the depfile from the enclosing Vitest run.
+    // Keep the depfile and transform cache in the fixture while both full suites run.
     writeFileSync(config, `import server from ${JSON.stringify(pathToFileURL(join(server, 'vitest.config.js')).href)};
       const { projects, ...test } = server.test;
-      export default { ...server, cacheDir: ${JSON.stringify(cacheDir)}, test: { ...test, fsModuleCache: false } };`);
+      export default { ...server, cacheDir: ${JSON.stringify(cacheDir)}, test: { ...test, fsModuleCachePath: ${JSON.stringify(join(cacheDir, 'modules'))} } };`);
     const env = { ...process.env, PORTOS_CI_TEST_SELECTION: '', PORTOS_PREGATE_MAX_WORKERS: '1' };
     delete env.PORTOS_TEST_TEMP_ROOT;
     delete env.VITEST_POOL_ID;
     delete env.VITEST_WORKER_ID;
     const result = spawnSync(process.execPath, [join(server, 'node_modules/vitest/vitest.mjs'),
       'run', posix.relative('server', suite), posix.relative('server', mocked), '--configLoader', 'native', '--config', config,
-      '--experimental.recordDependencies', '--maxWorkers', '1', '--reporter=dot'], { cwd: server, env, encoding: 'utf8', timeout: 120000 });
-    expect(result.status, result.error?.message ?? result.stdout + result.stderr).toBe(0);
+      '--experimental.recordDependencies', '--maxWorkers', '1', '--reporter=dot'], { cwd: server, env, encoding: 'utf8', timeout: 240_000 });
+    expect(result.status, [result.error?.message, result.stdout, result.stderr].filter(Boolean).join('\n')).toBe(0);
     const bySuite = readVitestDependencies(vitestDependenciesPath(root, 'server'), 'server');
     expect(bySuite.get(suite)).toContain('scripts/run-migrations.js');
     expect(bySuite.get(suite)).toContain(reader);
@@ -936,7 +936,7 @@ describe('planTestMemo and recordTestMemo', () => {
       memoizable: false,
       reasons: expect.arrayContaining([`${reader}: names a path through scripts/lib/migrationFiles.js, which the test mocks`]),
     });
-  }, 150000);
+  }, 270_000);
 
   // The cause #16545 found: a browser profile runs under `--testNamePattern`,
   // Vitest calls that run partial and writes no dependency record for a file
