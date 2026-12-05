@@ -40,7 +40,7 @@ The system learns from its own operation — task success rates inform provider 
 
 ### 8. Full Digital Autonomy
 
-AI agents should be capable of operating fully autonomously across all connected platforms without requiring human intervention. From generating content to managing social presence to executing scheduled workflows, the goal is a system that can act on your behalf around the clock with the judgment and taste of your digital twin.
+AI agents should be capable of operating fully autonomously across all connected platforms without requiring human intervention. From generating content to managing social presence to executing scheduled workflows, the goal is a system that can act on your behalf around the clock with the judgment and taste of your digital twin. The one boundary a human holds is acting in public as the user: a public post, an outbound message or public media publication waits for a click or for a schedule the user configured ([ETHOS §4](./ETHOS.md#4-unsupervised-operation-is-the-design-target-not-the-risk)).
 
 ### 9. Knowledge Legacy
 

@@ -63,7 +63,7 @@ Test at the highest practical public boundary. Use unit tests where they cheaply
 
 **Revalidate issues before claiming** against the freshly fetched default branch, `ETHOS.md` and this security model; skip resolved, superseded or incompatible work with concrete evidence and preserve active owners ([portos-file-issue](.claude/skills/portos-file-issue/SKILL.md)).
 
-**Creative review and public publication are separate.** Only public Suno publication and social-media posting need the human; review decisions bind to exact revisions and genuine inspection evidence.
+**Creative review and public publication are separate.** Only public posts, outbound messages and public media publication as the user need the human: a click or a configured schedule. Reviews bind to exact revisions and inspection evidence.
 
 **Federate only between the user's own machines** under [the federation ADR](docs/decisions/2026-09-19-user-controlled-federation.md). Keep credentials, keys and machine-local settings local. Announcements and reachability grant no publication authority.
 

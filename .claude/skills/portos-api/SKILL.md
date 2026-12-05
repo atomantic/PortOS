@@ -24,7 +24,7 @@ node scripts/portos-api.js get /api/api-docs/catalog.json   # discover endpoints
 - Credential order: `PORTOS_API_TOKEN` (set inside PortOS-spawned agents), then `~/.portos/agent-key.json` (the agent API key).
 - `401 AUTH_REQUIRED` means authentication was rejected: check whether the selected credential is missing, expired, revoked, or invalid without printing it. A set `PORTOS_API_TOKEN` takes precedence over the agent-key file, so a stale injected token can shadow a valid key; obtain a fresh credential through the supported flow. `whoami` answering `"authenticated": false` alone does not prove a missing key, since local requests may be allowed when authentication is disabled. If an external agent needs authentication and no credential is available, ask the user to enable **Settings > Security > Agent API key**. Never ask for, store, or type the instance password.
 - Never print the token or paste it into a commit, PR, issue, or chat.
-- Public Suno publication and social posting still need the human (root `AGENTS.md`, Security Model).
+- Public posts, outbound messages from the user's account and public media publication still need the human (root `AGENTS.md`, Security Model).
 
 Details: [docs/AGENT_API_KEY.md](../../../docs/AGENT_API_KEY.md).
 

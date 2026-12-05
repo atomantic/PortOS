@@ -86,11 +86,33 @@ unsupervised?"* For this deployment the honest answer is: **very little**, and t
 is aimed at the wrong layer.
 
 PortOS agents already, by design and without a human in the loop: file issues, claim them,
-open worktrees, write and review code, merge PRs, spin up further agents, and extend the
-system's own capabilities. That is the product working, not a gap in it.
+open worktrees, write and review code, merge PRs, cut the releases a schedule calls for,
+spin up further agents, and extend the system's own capabilities. That is the product
+working, not a gap in it.
 
-The boundaries that exist are **structural, not supervisory** — they are about
-irreversibility, cost and blast radius, not about distrust:
+**One boundary takes a human: acting in public as the user.** Posting to a social or
+community platform, sending an email or message from the user's account, and publishing
+media to a public service such as YouTube or Suno go out under a person's name, to people
+who cannot tell who wrote them, and cannot be recalled. The human approves those. Approval
+is deliberately cheap: a click on the prepared item, or a schedule or standing rule the
+user configured in advance. A configured schedule is consent; it is not asked for again
+when it fires.
+
+These are not approval points:
+
+- a release, deploy or merge that a schedule or the Chief of Staff queued;
+- records crossing between the user's own machines under a federation ADR;
+- engineering activity on a code forge under the run's assigned identity: issues, comments,
+  pull requests, merges;
+- a task type with a short or poor track record, which the learning system routes around
+  instead of queueing for sign-off;
+- a destructive action the user asked for by voice or by click.
+
+An operator can still mark any task type "Require approval". That is their configuration,
+not a default.
+
+The other boundaries are **structural**: they bound irreversibility, cost and blast radius
+in code, with no person in the loop.
 
 | Guard | What it actually protects against |
 |---|---|
@@ -103,17 +125,27 @@ irreversibility, cost and blast radius, not about distrust:
 | No `--force` on fork sync; fork-aware self-update | Discarding another person's divergent work |
 | No cold-bootstrap LLM calls | Spending the user's quota on work nobody asked for |
 
-Every capability grant is **default-off** — but once granted it is broad and standing.
-PortOS deliberately does **not** do per-action confirmation theater. Consent here is given
-once, at the capability level, with the grant's full scope stated; a system that asks
-permission for each step is not autonomous, it is a slow human with extra steps.
+A proposed approval step has to pass all three tests, or it is a supervision gate and does
+not ship:
+
+1. The action speaks or publishes as the user to an audience outside their own machines.
+2. No structural control can bound it instead: a server-side recipient, a budget or rate
+   cap, an undo window, a draft state.
+3. It is decided per kind of action and can be satisfied by a standing configuration, never
+   per step of agent work.
+
+Every capability grant is **default-off**, and once granted it is broad and standing.
+Consent is given once, at the capability level, with the grant's full scope stated; a
+system that asks permission for each step is not autonomous, it is a slow human with extra
+steps.
 
 Configured, authenticated agents may carry a music video from creation through art,
 storyboard and proof review, revisions, rendering, and final drafts without waiting for a
 human at each step. Creative review still requires the exact current revision, actual
 inspection evidence, and an audit record; session authority does not prove review quality.
 In this media workflow, the human-only action is **public publication on Suno or a social
-platform**. Preparing a private draft or rendering a final file does not publish it.
+platform**, an instance of the rule above. Preparing a private draft or rendering a final
+file does not publish it.
 Capability grants preserve configured provider limits, quotas and budgets; they do not
 authorize unrequested purchases or spending beyond those limits.
 
@@ -232,6 +264,12 @@ A reviewer should be able to check these against the tree:
 - Music Video creative approvals require revision-bound evidence and audit records, not a
   human identity or a repeated password. Public Suno publication and social posts remain
   human-only; agents can prepare and render final drafts within configured budgets.
+- The only kinds of scheduled work held for approval by default are public posts, outbound
+  messages and public media publication made as the user. Each is released by a click on
+  the prepared item or by a schedule or standing rule the user configured.
+- Scheduled releases, federation between the user's machines, forge activity and
+  low-track-record task types never wait on sign-off by default, and a destructive action
+  the user asked for by voice runs without a confirmation turn.
 - No boot path, migration, or background job initiates an LLM call the user did not ask for
   (scheduled automations the user configured are the sanctioned exception).
 - Outward-reaching capabilities carry server-side recipients and durable rate budgets that a
