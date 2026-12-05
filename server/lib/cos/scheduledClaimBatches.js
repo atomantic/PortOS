@@ -1,7 +1,15 @@
 /** Clock batches queue one normal CoS agent per issue, never nested workers. */
-export function usesParallelClaimBatches(taskType, interval) {
+export function hasCustomClaimPrompt(interval) {
+  return Boolean(interval?.promptCustomized || interval?.promptSource === 'user');
+}
+
+export function canUseParallelClaimBatches(taskType, interval) {
   return taskType === 'claim-issue' && interval?.type === 'cron' && interval.perpetual !== true
-    && interval.taskMetadata?.parallelClaimBatches === true;
+    && !hasCustomClaimPrompt(interval);
+}
+
+export function usesParallelClaimBatches(taskType, interval) {
+  return canUseParallelClaimBatches(taskType, interval) && interval.taskMetadata?.parallelClaimBatches === true;
 }
 
 export function scheduledClaimBatchCapacity(state, tasks, appId, pendingReservations = 0) {

@@ -224,7 +224,7 @@ async function queueScheduledClaimBatch({ app, tickNow, taskSchedule, prepareTas
     import('../../lib/workTracker.js'), import('../perpetualWork.js'), import('../forgeExecOptions.js'),
   ]);
   const [interval, overrides] = await Promise.all([taskSchedule.getTaskInterval(taskType), getAppTaskTypeOverrides(app.id)]);
-  if (!usesParallelClaimBatches(taskType, interval) || interval.promptCustomized || interval.promptSource === 'user') return 0;
+  if (!usesParallelClaimBatches(taskType, interval)) return 0;
   const meta = { ...sanitizeTaskMetadata(interval.taskMetadata), ...sanitizeTaskMetadata(overrides[taskType]?.taskMetadata) };
   const desired = Math.min(slots, Number(meta.swarmCount) || 0);
   if (!desired || (await resolveAppForgeTarget(app)).tracker !== 'github') return 0;

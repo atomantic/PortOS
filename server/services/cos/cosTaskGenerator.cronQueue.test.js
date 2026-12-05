@@ -111,6 +111,25 @@ describe('scheduled managed-app queue admission', () => {
     });
     afterEach(() => { vi.restoreAllMocks(); });
 
+    it.each([{ promptCustomized: true }, { promptSource: 'user' }])('queues the ordinary cron when overlap is saved with a custom prompt (%o)', async prompt => {
+      const customInterval = { ...interval, ...prompt };
+      due = [{ ...dueCron('claim-issue'), interval: customInterval }];
+      getTaskInterval.mockResolvedValue(customInterval);
+      prepareTask.mockResolvedValue({ task: {
+        description: 'Custom claim instructions',
+        metadata: { app: 'example-app', analysisType: 'claim-issue' },
+      } });
+
+      await run();
+      expect(claimIssueBatchCron).not.toHaveBeenCalled();
+      expect(detectActionableWork).not.toHaveBeenCalled();
+      expect(prepareTask).toHaveBeenCalledExactlyOnceWith('claim-issue', expect.anything(), state, { ignoreTaskId: null });
+      expect(persistTask).toHaveBeenCalledWith(expect.objectContaining({
+        description: 'Custom claim instructions', id: expect.stringMatching(/^sys-example--claim-issue-/),
+      }), 'internal', expect.anything());
+      expect(recordExecution).toHaveBeenCalledExactlyOnceWith('task:claim-issue', 'example-app');
+    });
+
     it('overlaps a running batch but fits the project budget and picks a different issue', async () => {
       detectActionableWork.mockResolvedValue({ actionable: true, candidates: [{ number: 7 }, { number: 8 }, { number: 9 }] });
       await run([runningClaim(7)]);

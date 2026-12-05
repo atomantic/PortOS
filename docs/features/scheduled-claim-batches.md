@@ -6,7 +6,8 @@ Schedule → Claim issue**. In the global task settings:
 1. Turn **Perpetual** off. Set the cron cadence, for example
    `*/10 * * * *` for every ten minutes.
 2. Set **Swarm Mode** to the maximum issues per batch, then turn on
-   **Overlap scheduled batches**. Keep the shipped claim-issue prompt.
+   **Overlap scheduled batches**. Keep the shipped claim-issue prompt. A
+   custom claim prompt uses ordinary scheduling even if overlap was saved.
 3. Check **CoS Settings** for the overall and per-project agent limits.
    The smaller number of available slots constrains the batch. A batch of six
    with two available slots queues at most two issues.

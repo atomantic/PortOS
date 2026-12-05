@@ -20,4 +20,20 @@ describe('scheduled Claim Issue overlap', () => {
     fireEvent.click(toggle);
     expect(onMetadataChange).toHaveBeenCalledExactlyOnceWith('parallelClaimBatches', true);
   });
+
+  it.each([{ promptCustomized: true }, { promptSource: 'user' }])('does not enable overlap with a custom prompt (%o)', prompt => {
+    const onMetadataChange = vi.fn();
+    const custom = { ...config, ...prompt };
+    const { rerender } = render(<SwarmAndAgentOptionsSection taskType="claim-issue"
+      config={custom} onMetadataChange={onMetadataChange} />);
+    showOptions();
+    expect(screen.getByRole('button', toggleLabel)).toBeDisabled();
+    expect(screen.getByText(/Custom claim prompts use the ordinary schedule/)).toBeInTheDocument();
+
+    rerender(<SwarmAndAgentOptionsSection taskType="claim-issue"
+      config={{ ...custom, taskMetadata: { ...custom.taskMetadata, parallelClaimBatches: true } }}
+      onMetadataChange={onMetadataChange} />);
+    fireEvent.click(screen.getByRole('button', toggleLabel));
+    expect(onMetadataChange).toHaveBeenCalledExactlyOnceWith('parallelClaimBatches', false);
+  });
 });

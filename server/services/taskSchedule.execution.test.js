@@ -798,6 +798,20 @@ describe('taskSchedule', () => {
     expect(await claimIssueBatchCron('app-1', next)).toBe(false);
   });
 
+  it('leaves the cron slot due for the ordinary scheduler when a custom claim prompt is saved with overlap', async () => {
+    const taskType = 'claim-issue';
+    const slot = Date.parse('2026-11-29T12:00:00.000Z');
+    mockSchedule({ tasks: { [taskType]: { type: 'cron', cronExpression: '*/10 * * * *', enabled: true, createdAt: '2026-11-01T00:00:00Z',
+      prompt: 'Custom claim workflow', promptSource: 'user', promptCustomized: true,
+      taskMetadata: { parallelClaimBatches: true, swarmCount: 6 } } } });
+    getAppTaskTypeInterval.mockReset().mockResolvedValue(null);
+    isTaskTypeEnabledForApp.mockReset().mockResolvedValue(true);
+    parseCronToNextRun.mockReset().mockImplementation((_expression, from) => new Date(from.getTime() < slot ? slot : slot + 600_000));
+    writeFile.mockImplementation(async (_path, body) => { readJSONFile.mockResolvedValue(JSON.parse(body)); });
+    expect(await claimIssueBatchCron('app-1', slot)).toBe(false);
+    expect(await shouldRunTask(taskType, 'app-1', { now: slot })).toMatchObject({ shouldRun: true, reason: 'cron-due' });
+  });
+
   describe('getDueTasks', () => {
     it('should return empty array when no tasks are enabled', async () => {
       mockSchedule({

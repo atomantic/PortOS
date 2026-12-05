@@ -481,7 +481,7 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   // of making the agent repeat Phase 1's 500-issue scan.
   let scheduledPreflight;
   if (scheduledClaimCandidate != null) {
-    if (!usesParallelClaimBatches(taskType, interval) || interval.promptCustomized || interval.promptSource === 'user'
+    if (!usesParallelClaimBatches(taskType, interval)
       || hookPrompt || metadata.pipeline?.stages || !Number.isSafeInteger(scheduledClaimCandidate) || scheduledClaimCandidate < 1) {
       return skipped('scheduled-claim-batch', { reason: 'Requires the standard claim-issue prompt and non-perpetual cron.' });
     }

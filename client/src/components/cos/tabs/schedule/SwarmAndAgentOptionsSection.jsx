@@ -1,3 +1,4 @@
+import { canUseParallelClaimBatches, hasCustomClaimPrompt } from '../../../../../../server/lib/cos/scheduledClaimBatches.js';
 import { AGENT_OPTIONS, BRANCHES_PER_AGENT_DEFAULT, BRANCHES_PER_AGENT_OPTIONS, BRANCHES_PER_AGENT_TASK_TYPES, DEPFREE_MODE_DEFAULT, DEPFREE_MODE_OPTIONS, DEPFREE_MODE_TASK_TYPES, depfreeModeOption, LOG_TRIAGE_CAPS, LOG_TRIAGE_TASK_TYPES, RELEASE_OPTIONS, RELEASE_OPTIONS_TASK_TYPES, STALL_NUDGE_OPTION, SWARM_COUNT_OPTIONS, SWARM_TASK_TYPES } from '../../constants';
 import MetadataToggleRow from './MetadataToggleRow';
 import TaskOverrides from './TaskOverrides';
@@ -10,7 +11,7 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
   // nudge gate applies (ptyEventHandlers.js).
   const stallNudgeEnabled = config.taskMetadata?.stallNudge !== false;
   const overlapEnabled = taskType === 'claim-issue' && config.taskMetadata?.parallelClaimBatches === true;
-  const canOverlap = config.type === 'cron' && !config.perpetual && config.taskMetadata?.swarmCount >= 2;
+  const canOverlap = canUseParallelClaimBatches(taskType, config) && config.taskMetadata?.swarmCount >= 2;
 
   return (
     <TaskOverrides label="Swarm, branches & agent options" activeCount={activeCount}>
@@ -41,7 +42,9 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
         label="Overlap scheduled batches"
         description={canOverlap
           ? 'GitHub only. Each issue uses one CoS agent slot. The global and per-project limits cap the batch, and empty or full slots start nothing.'
-          : 'Set a cron schedule (try every 5–10 minutes), turn off Perpetual, and select a swarm size first.'}
+          : hasCustomClaimPrompt(config)
+            ? 'Custom claim prompts use the ordinary schedule. Restore the shipped prompt to overlap batches.'
+            : 'Set a cron schedule (try every 5–10 minutes), turn off Perpetual, and select a swarm size first.'}
         enabled={overlapEnabled}
         disabled={updating || (!overlapEnabled && !canOverlap)}
         ariaLabel="Overlap scheduled claim batches"
