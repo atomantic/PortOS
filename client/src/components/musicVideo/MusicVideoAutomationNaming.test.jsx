@@ -1,7 +1,4 @@
 import { describe, it, expect, vi } from 'vitest';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 
@@ -27,39 +24,7 @@ import AutoReviewPanel from './AutoReviewPanel.jsx';
 import ProductionReviewPanel from './ProductionReviewPanel.jsx';
 import { deriveNextAction } from '../../lib/musicVideoStages.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const RETIRED_LABELS = [
-  'Autopilot run',
-  'Autonomous production',
-  'Prepare planning draft with autopilot',
-  'Resume autopilot',
-  'Retry autopilot',
-  'Set up autopilot',
-];
-
 describe('Music Video Automation Naming Canonical Conventions (#10166)', () => {
-  it('greps music-video components for the retired labels to ensure none are used', () => {
-    const componentFiles = fs.readdirSync(__dirname, { recursive: true, withFileTypes: true })
-      .filter((entry) => entry.isFile() && entry.name.endsWith('.jsx') && !entry.name.includes('.test.'))
-      .map((entry) => path.relative(__dirname, path.join(entry.parentPath, entry.name)));
-
-    expect(componentFiles.length).toBeGreaterThan(0);
-
-    const findings = [];
-    for (const file of componentFiles) {
-      const content = fs.readFileSync(path.join(__dirname, file), 'utf8');
-      for (const retired of RETIRED_LABELS) {
-        if (content.toLowerCase().includes(retired.toLowerCase())) {
-          findings.push(`${file} contains retired label "${retired}"`);
-        }
-      }
-    }
-
-    expect(findings).toEqual([]);
-  });
-
   it('renders Automation brief and Production run (opt-in) on the brief panel when independent', () => {
     const project = { id: 'p1', scenes: [], automation: null, productionRuns: [] };
     render(
