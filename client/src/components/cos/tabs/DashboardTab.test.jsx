@@ -12,7 +12,6 @@ const api = vi.hoisted(() => ({
   killCosAgent: vi.fn(),
   pauseCosAgent: vi.fn(),
 }));
-const processes = vi.hoisted(() => ({ data: [], error: null, refetch: vi.fn() }));
 const socketStub = vi.hoisted(() => {
   const listeners = new Map();
   return {
@@ -30,9 +29,6 @@ const socketStub = vi.hoisted(() => {
 vi.mock('../../../services/apiAgents.js', () => api);
 vi.mock('../../../services/socket', () => ({ default: socketStub }));
 vi.mock('../../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
-vi.mock('../../../hooks/useProcessSnapshot', () => ({
-  useProcessSnapshot: () => ({ data: processes.data, loading: false, error: processes.error, refetch: processes.refetch }),
-}));
 // The cards have their own suites; here they only report which records the
 // dashboard handed them.
 vi.mock('./AgentCard', () => ({
@@ -59,8 +55,6 @@ function makeCos(overrides = {}) {
     providers: [],
     providersLoaded: true,
     apps: [],
-    appsStatus: 'ready',
-    readApps: vi.fn(),
     fetchData: vi.fn(),
     fetchQueue: vi.fn(),
     handleTaskUnblocked: vi.fn(),
@@ -92,8 +86,6 @@ const panel = (name) => screen.getByRole('region', { name: new RegExp(`^${name}`
 describe('Chief of Staff dashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    processes.data = [];
-    processes.error = null;
     api.getCosLearningDurations.mockResolvedValue({});
     api.getCosTodayActivity.mockResolvedValue({ isRunning: true, isPaused: false, stats: { completed: 0, succeeded: 0, failed: 0, running: 0, successRate: 0 }, time: { combined: '0m' }, accomplishments: [] });
     api.getPersistentMind.mockResolvedValue({ events: [], state: { status: 'idle', enabled: true }, identity: { name: null } });
@@ -166,7 +158,7 @@ describe('Chief of Staff dashboard', () => {
   it('mounts the panels in reading order, what needs the operator first, so focus follows what the eye sees', async () => {
     const { container } = await renderDashboard(makeCos());
     const order = [...container.querySelectorAll('section[data-area]')].map(section => section.dataset.area);
-    expect(order).toEqual(['decisions', 'apps', 'agents', 'mind', 'queue', 'today']);
+    expect(order).toEqual(['decisions', 'agents', 'mind', 'queue', 'today']);
   });
 
   it('withholds the stats and daemon controls until the status is read, offering a retry when it failed', async () => {
@@ -242,124 +234,6 @@ describe('Chief of Staff dashboard', () => {
 
     const agents = within(panel('Agents'));
     expect(agents.getAllByTestId('agent-card').map(el => el.textContent)).toEqual(['agent-1']);
-  });
-
-  it('lists troubled apps first from the live PM2 snapshot, flags unreadable ones and counts stopped ones', async () => {
-    processes.data = [
-      { name: 'web', status: 'online', cpu: 4, memory: 1024 * 1024 * 50, uptime: 3_600_000, restarts: 0 },
-      { name: 'worker', status: 'errored', cpu: 0, memory: 0, uptime: null, restarts: 7 },
-      { name: 'api', status: 'online', cpu: 12, memory: 1024 * 1024 * 200, uptime: 7_200_000, restarts: 0 },
-    ];
-    const cos = makeCos({
-      apps: [
-        { id: 'app-a', name: 'Alpha', overallStatus: 'online', pm2ProcessNames: ['web'] },
-        { id: 'app-b', name: 'Bravo', overallStatus: 'online', pm2ProcessNames: ['api', 'worker'] },
-        { id: 'app-c', name: 'Charlie', overallStatus: 'stopped', pm2ProcessNames: ['idle'], pm2Status: { idle: { name: 'idle', status: 'stopped' } } },
-        { id: 'app-d', name: 'Delta', overallStatus: 'n/a' },
-        { id: 'app-e', name: 'Echo', overallStatus: 'online', archived: true, pm2ProcessNames: ['web'] },
-        { id: 'app-f', name: 'Foxtrot', overallStatus: 'unknown', degraded: true, pm2Home: '/srv/other-pm2', pm2ProcessNames: ['remote'] },
-      ],
-    });
-    await renderDashboard(cos);
-    const apps = within(panel('Apps'));
-
-    const names = apps.getAllByRole('row').map(row => row.textContent).filter(text => /Alpha|Bravo/.test(text));
-    expect(names[0]).toMatch(/Bravo.*Errored/);
-    expect(names[1]).toMatch(/Alpha.*Online.*4%.*50 MB.*1h/);
-    // An app whose status could not be read is shown and counted as needing a look.
-    expect(apps.getByRole('link', { name: /Foxtrot.*Status unknown/ })).toBeInTheDocument();
-    expect(panel('Apps')).toHaveTextContent('1 up · 2 need a look · 1 stopped');
-    expect(apps.queryByText('Charlie')).not.toBeInTheDocument();
-    expect(apps.queryByText('Delta')).not.toBeInTheDocument();
-    expect(apps.queryByText('Echo')).not.toBeInTheDocument();
-    expect(apps.getByRole('link', { name: '1 stopped app' })).toHaveAttribute('href', '/apps');
-  });
-
-  it('treats an app whose status could not be read as needing a look even when nothing errored', async () => {
-    processes.data = [{ name: 'web', status: 'online', cpu: 1, memory: 1024, uptime: 60_000, restarts: 0 }];
-    await renderDashboard(makeCos({
-      apps: [
-        { id: 'app-a', name: 'Alpha', overallStatus: 'online', pm2ProcessNames: ['web'] },
-        { id: 'app-f', name: 'Foxtrot', overallStatus: 'unknown', degraded: true, pm2Home: '/srv/other-pm2', pm2ProcessNames: ['remote'] },
-      ],
-    }));
-    expect(panel('Apps')).toHaveTextContent('1 up · 1 need a look');
-  });
-
-  it('trusts a read live snapshot over cached status, so a vanished process degrades its app', async () => {
-    processes.data = [{ name: 'web', status: 'online', cpu: 1, memory: 1024, uptime: 60_000, restarts: 0 }];
-    await renderDashboard(makeCos({
-      apps: [{
-        id: 'app-b', name: 'Bravo', overallStatus: 'online', pm2ProcessNames: ['web', 'worker'],
-        pm2Status: { web: { name: 'web', status: 'online' }, worker: { name: 'worker', status: 'online' } },
-      }],
-    }));
-    expect(within(panel('Apps')).getByRole('link', { name: /Bravo/ })).toHaveTextContent('Degraded');
-  });
-
-  it('lists an app PM2 is restarting as down, not stopped, and lets a live read settle an unknown status', async () => {
-    processes.data = [
-      { name: 'loop', status: 'waiting restart', cpu: 0, memory: 0, uptime: null, restarts: 9, restartEvidence: { kind: 'crashLoop' } },
-      { name: 'back', status: 'online', cpu: 2, memory: 2048, uptime: 120_000, restarts: 0 },
-    ];
-    await renderDashboard(makeCos({
-      apps: [
-        { id: 'app-g', name: 'Golf', overallStatus: 'online', pm2ProcessNames: ['loop'] },
-        // Read while PM2 was unreachable; the live snapshot now has its process online.
-        { id: 'app-h', name: 'Hotel', overallStatus: 'unknown', degraded: true, pm2ProcessNames: ['back'] },
-      ],
-    }));
-    const apps = within(panel('Apps'));
-    expect(apps.getByRole('link', { name: /Golf/ })).toHaveTextContent('Errored');
-    expect(apps.getByRole('link', { name: /Hotel/ })).toHaveTextContent('Online');
-    expect(apps.queryByText(/stopped app/)).not.toBeInTheDocument();
-  });
-
-  it('reads a crashed app on its own PM2 home as errored, not unknown', async () => {
-    await renderDashboard(makeCos({
-      apps: [{
-        id: 'app-i', name: 'India', overallStatus: 'unknown', pm2Home: '/srv/other-pm2', pm2ProcessNames: ['api'],
-        pm2Status: { api: { status: 'errored', restarts: 4 } },
-      }],
-    }));
-    expect(within(panel('Apps')).getByRole('link', { name: /India/ })).toHaveTextContent('Errored');
-  });
-
-  it('ages a cached uptime from when the app list was read, untouched by unrelated live pushes', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    try {
-      vi.setSystemTime(new Date('2026-12-03T10:00:00Z'));
-      const cos = makeCos({
-        apps: [{
-          id: 'app-j', name: 'Juliet', overallStatus: 'online', pm2Home: '/srv/other-pm2', pm2ProcessNames: ['api'],
-          pm2Status: { api: { status: 'online', uptime: 3_600_000 } },
-        }],
-      });
-      const { rerender } = render(<MemoryRouter><DashboardTab cos={cos} /></MemoryRouter>);
-      await act(async () => {});
-      const juliet = () => within(panel('Apps')).getByRole('row', { name: /Juliet/ });
-      expect(juliet()).toHaveTextContent(/1h$/);
-
-      vi.setSystemTime(new Date('2026-12-03T12:00:00Z'));
-      processes.data = [{ name: 'web', status: 'online', cpu: 3, memory: 1024, uptime: 60_000, restarts: 0 }];
-      rerender(<MemoryRouter><DashboardTab cos={cos} /></MemoryRouter>);
-      expect(juliet()).toHaveTextContent(/3h$/);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('flags a failed live PM2 read and retries it, keeping the cached rows', async () => {
-    processes.data = null;
-    processes.error = new Error('daemon unreachable');
-    await renderDashboard(makeCos({
-      apps: [{ id: 'app-a', name: 'Alpha', overallStatus: 'online', pm2ProcessNames: ['web'], pm2Status: { web: { name: 'web', status: 'online' } } }],
-    }));
-    const apps = within(panel('Apps'));
-    expect(apps.getByRole('alert')).toHaveTextContent('Could not load live PM2 status — daemon unreachable');
-    expect(apps.getByRole('link', { name: /Alpha/ })).toHaveTextContent('Online');
-    fireEvent.click(apps.getByRole('button', { name: 'Retry' }));
-    expect(processes.refetch).toHaveBeenCalled();
   });
 
   it('keeps thoughts and status pushed while the mind read was in flight', async () => {

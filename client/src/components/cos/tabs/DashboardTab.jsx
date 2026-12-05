@@ -5,7 +5,6 @@ import { CosStatusPlaceholder } from '../CosAgentPanel';
 import StateLabel from '../StateLabel';
 import StatusIndicator from '../StatusIndicator';
 import AgentsPanel from '../dashboard/AgentsPanel';
-import AppsPanel from '../dashboard/AppsPanel';
 import DecisionsPanel from '../dashboard/DecisionsPanel';
 import MindPanel from '../dashboard/MindPanel';
 import QueuePanel from '../dashboard/QueuePanel';
@@ -14,10 +13,10 @@ import '../dashboard/cosDashboard.css';
 
 /**
  * The Chief of Staff landing view: CoS status and controls, what needs the
- * operator, the agents at work, what is queued next, what the mind is thinking,
- * how the managed apps are doing and what got done today. The call sits in the page's rail
- * (`CallRail`). Every panel reads the page's shared CoS snapshot
- * (`useCosPageData`) except the mind, the PM2 snapshot and today's activity,
+ * operator, the agents at work, what is queued next, what the mind is thinking
+ * and what got done today. The call sits in the page's rail (`CallRail`).
+ * Every panel reads the page's shared CoS snapshot (`useCosPageData`) except
+ * the mind and today's activity,
  * which have their own feeds; each links to the tab that owns the full view.
  *
  * Panels keep their natural height and stack in columns that flow
@@ -28,7 +27,7 @@ import '../dashboard/cosDashboard.css';
 export default function DashboardTab({ cos }) {
   const {
     status, statusReadFailed, agentState, insights, insightsFailed, tasks, tasksError, agents, agentsLoaded, agentsError, liveOutputs,
-    providers, providersLoaded, apps, appsStatus, readApps,
+    providers, providersLoaded, apps,
     fetchData, fetchQueue, handleTaskUnblocked, handleTaskDeleted,
   } = cos;
 
@@ -64,7 +63,6 @@ export default function DashboardTab({ cos }) {
       <div className="cos-dashboard__grid">
         <div className="cos-dashboard__col" data-col="needs">
           <DecisionsPanel insights={insights} insightsFailed={insightsFailed} onRetryInsights={fetchQueue} onTaskUnblocked={handleTaskUnblocked} onRefresh={fetchData} />
-          <AppsPanel apps={apps} appsStatus={appsStatus} onReadApps={readApps} />
         </div>
         <div className="cos-dashboard__col" data-col="work">
           <AgentsPanel

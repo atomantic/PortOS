@@ -31,7 +31,7 @@ export default function TodayPanel() {
   return (
     <DashboardPanel
       id="today"
-      code="T7"
+      code="T6"
       title="Today"
       icon={Trophy}
       meta={meta}
