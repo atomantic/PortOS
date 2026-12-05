@@ -67,6 +67,22 @@ describe('durations.getTaskDurationEstimate', () => {
     expect(est.successRate).toBe(50); // round(3/6*100)
   });
 
+  it('estimates a task from the bucket its run records under, not from its description alone', async () => {
+    loadLearningData.mockResolvedValue(baseData({
+      byTaskType: {
+        'user-task': { completed: 12, avgDurationMs: 600000, p80DurationMs: 900000, successRate: 90 },
+        'external/untyped': { completed: 12, avgDurationMs: 60000, p80DurationMs: 90000, successRate: 50 },
+      },
+    }));
+    const description = 'Something with no tag and no keyword';
+    // A queued task carries its queue type, which names its bucket.
+    expect(await getTaskDurationEstimate({ id: 'task-1', taskType: 'user', description, metadata: {} }))
+      .toMatchObject({ taskType: 'user-task', estimatedDurationMs: 600000, basis: 'task-type' });
+    // The legacy description-only call still resolves by text.
+    expect(await getTaskDurationEstimate(description))
+      .toMatchObject({ taskType: 'external/untyped', estimatedDurationMs: 60000 });
+  });
+
   it('returns the none sentinel when there is not enough data anywhere', async () => {
     loadLearningData.mockResolvedValue(baseData({
       totals: { completed: 2, succeeded: 1, failed: 1, totalDurationMs: 100, avgDurationMs: 50 },

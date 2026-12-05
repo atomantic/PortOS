@@ -101,17 +101,17 @@ function toDurationRow(metrics) {
  *
  * `basis` names which rung answered, so the UI can say what it estimated from.
  *
- * @param {string} taskDescription - The task description to analyze
+ * @param {object|string} task - The task, so the estimate reads the bucket its
+ *   run will record under. A bare description resolves by its text alone.
  * @param {{ providerId?: string, model?: string, effort?: string|null }} [execution]
  *   The run's concrete execution identity. Omitted (a legacy string-only call)
  *   skips both execution rungs and behaves exactly as this function always has.
  * @returns {Object} Duration estimate with confidence and basis
  */
-export async function getTaskDurationEstimate(taskDescription, { providerId, model, effort } = {}) {
+export async function getTaskDurationEstimate(task, { providerId, model, effort } = {}) {
   const data = await loadLearningData();
 
-  // Extract task type from description
-  const taskType = extractTaskType({ description: taskDescription });
+  const taskType = extractTaskType(typeof task === 'string' ? { description: task } : task);
   const executionBuckets = data.byTaskTypeExecution || {};
 
   // Rung 1 — this exact provider/model/effort.

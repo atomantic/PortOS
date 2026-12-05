@@ -262,7 +262,7 @@ async function prepareDispatchPromptAndRuntime(d, prep, resolution) {
     ? planLocalPromptBudget({
       prompt,
       endpoint: localEndpoint,
-      baseDurationMs: await getTaskDurationEstimate(task.description, {
+      baseDurationMs: await getTaskDurationEstimate(task, {
           providerId: provider.id,
           model: selectedModel,
           effort: taskEffort,
