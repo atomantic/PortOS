@@ -35,7 +35,7 @@ function regexAllowed(tokens) {
     const before = tokens.at(-2);
     if (before?.t === 'p' && ['.', '?.'].includes(before.v)) return false;
     // The contextual for-of separator follows a binding or assignment target.
-    if (prev.v === 'of') return before?.t === 'id' || (before?.t === 'p' && [']', '}'].includes(before.v));
+    if (prev.v === 'of') return before?.t === 'id' || (before?.t === 'p' && [')', ']', '}'].includes(before.v));
     return REGEX_PRECEDING_KEYWORDS.has(prev.v);
   }
   return false;

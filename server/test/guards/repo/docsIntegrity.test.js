@@ -682,16 +682,21 @@ function documentationFindings() {
 
 // The indexes are entry points for new readers. Historical documents can
 // retain links to the layout in effect when a decision was recorded.
-function indexLinks(file) {
-  return [...readDoc(file).matchAll(MD_LINK)].flatMap(([, , target]) => {
+function indexLinks(file, text = readDoc(file)) {
+  return [...text.matchAll(MD_LINK)].flatMap(([, , target]) => {
     if (/^(?:[a-z][a-z\d+.-]*:|\/)/i.test(target)) return [];
     const [path, anchor] = target.split('#', 2);
     if (path && !path.endsWith('.md')) return [];
-    return [{
-      target,
-      path: path ? posix.normalize(posix.join(posix.dirname(file), decodeURIComponent(path))) : file,
-      anchor: anchor && decodeURIComponent(anchor),
-    }];
+    try {
+      return [{
+        target,
+        path: path ? posix.normalize(posix.join(posix.dirname(file), decodeURIComponent(path))) : file,
+        anchor: anchor && decodeURIComponent(anchor),
+      }];
+    } catch (error) {
+      if (!(error instanceof URIError)) throw error;
+      return [{ target, path: null }];
+    }
   });
 }
 
@@ -725,6 +730,13 @@ describe('documentation indexes', () => {
     ['docs/README.md', /^docs\/features\/[^/]+\.md$/],
     ['docs/decisions/README.md', /^docs\/decisions\/\d{4}-\d{2}-\d{2}-[^/]+\.md$/],
   ];
+
+  it('reports malformed URL escapes by their original target', () => {
+    expect(indexLinks('docs/README.md', '[heading](#100%) and [file](bad%.md)')).toEqual([
+      { target: '#100%', path: null },
+      { target: 'bad%.md', path: null },
+    ]);
+  });
 
   it.each(indexes)('%s links to every document in its collection', (file, collection) => {
     const indexed = new Set(indexLinks(file).map(({ path }) => path));
