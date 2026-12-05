@@ -143,7 +143,7 @@ function ghCallerLabel() {
 
 function noteGhCall(args) {
   const kind = args?.[0];
-  if (kind !== 'api' && kind !== 'pr' && kind !== 'issue') return;
+  if (!['api', 'pr', 'issue', 'repo', 'auth'].includes(kind) || (kind === 'auth' && args[1] !== 'status')) return;
   if (isGhRateLimitProbe(args)) return;
   const now = Date.now();
   if (ghAccountedSince === 0) ghAccountedSince = now;
@@ -154,13 +154,14 @@ function noteGhCall(args) {
     if (rows.length > 0) {
       const totals = rows.reduce((sum, row) => ({
         api: sum.api + row.api, pr: sum.pr + row.pr, issue: sum.issue + row.issue,
-      }), { api: 0, pr: 0, issue: 0 });
+        repo: sum.repo + row.repo, auth: sum.auth + row.auth,
+      }), { api: 0, pr: 0, issue: 0, repo: 0, auth: 0 });
       const top = rows.slice(0, 5).map((row) => `${row.caller}×${row.total}`).join(' ');
-      console.log(`📊 gh calls ${totals.api} api, ${totals.pr} pr, ${totals.issue} issue; top ${top}`);
+      console.log(`📊 gh calls ${totals.api} api, ${totals.pr} pr, ${totals.issue} issue, ${totals.repo} repo, ${totals.auth} auth status; top ${top}`);
     }
   }
   const label = ghCallerLabel();
-  const row = ghCallCounts.get(label) || { api: 0, pr: 0, issue: 0 };
+  const row = ghCallCounts.get(label) || { api: 0, pr: 0, issue: 0, repo: 0, auth: 0 };
   row[kind] += 1;
   ghCallCounts.set(label, row);
 }
@@ -168,7 +169,7 @@ function noteGhCall(args) {
 /** In-memory counts since the last log window. Highest totals first. */
 export function ghCallAccountingSnapshot() {
   return [...ghCallCounts.entries()]
-    .map(([caller, counts]) => ({ caller, ...counts, total: counts.api + counts.pr + counts.issue }))
+    .map(([caller, counts]) => ({ caller, ...counts, total: counts.api + counts.pr + counts.issue + counts.repo + counts.auth }))
     .sort((a, b) => b.total - a.total || a.caller.localeCompare(b.caller));
 }
 
@@ -203,7 +204,8 @@ function ghQuotaContext(args, env) {
     }
   }
   const resource = path === 'graphql' ? 'graphql' : path?.startsWith('search/')
-    ? (path.startsWith('search/code') ? 'code_search' : 'search') : path ? 'core' : null;
+    ? (path.startsWith('search/code') ? 'code_search' : 'search')
+    : path || (args[0] === 'auth' && args[1] === 'status') ? 'core' : null;
   return { host, key, resource };
 }
 
@@ -326,7 +328,8 @@ function armGhRateLimit(stderr, env, context) {
  * `backoffKey` (caught in review on the updateChecker caller: its 30-min
  * interval exceeds the 15-min default cap, so the backoff there was a no-op).
  */
-export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = null, env = null, input = null, backoffKey = null, backoffMaxMs = GH_BACKOFF_MAX_MS, result = false } = {}) {
+export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = null, env = null, input = null, backoffKey = null, backoffMaxMs = GH_BACKOFF_MAX_MS, result = false, signal } = {}) {
+  if (signal?.aborted) return Promise.reject(new DOMException('gh command cancelled', 'AbortError'));
   const now = Date.now();
   const baseEnv = env || process.env;
   const context = ghQuotaContext(args, baseEnv);
@@ -351,7 +354,15 @@ export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = nul
     const settle = (ok) => {
       if (settled) return;
       settled = true;
+      signal?.removeEventListener('abort', onAbort);
       if (backoffKey !== null && ok !== null) recordGhCallOutcome(backoffKey, ok, backoffMaxMs);
+    };
+    const onAbort = () => {
+      if (settled) return;
+      clearTimeout(timer);
+      settle(null);
+      try { child.kill('SIGKILL'); } catch (err) { console.error(`❌ execGh: failed to kill cancelled ${operation}: ${err.message}`); }
+      reject(new DOMException('gh command cancelled', 'AbortError'));
     };
     const timer = setTimeout(() => {
       timedOut = true;
@@ -361,18 +372,20 @@ export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = nul
       settle(false);
       reject(Object.assign(new Error(`${operation} timed out after ${timeoutMs}ms`), { ghStderr: stderr.trim() }));
     }, timeoutMs);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) onAbort();
     child.stdout.on('data', (d) => { stdout += d.toString(); });
     child.stderr.on('data', (d) => { stderr += d.toString(); });
-    child.on('close', (code, signal) => {
+    child.on('close', (code, exitSignal) => {
       if (timedOut || settled) return;
       clearTimeout(timer);
-      if (signal === 'SIGTERM' || (code !== 0 && isHostShuttingDown())) {
+      if (exitSignal === 'SIGTERM' || (code !== 0 && isHostShuttingDown())) {
         // PM2 may deliver SIGTERM to the child before the host latch is set.
         // Other signals count as failures unless the host confirms shutdown.
         // Cancellation says nothing about forge health; preserve prior backoff.
         settle(null);
-        reject(Object.assign(new Error(signal ? `gh command cancelled by ${signal}` : 'gh command cancelled during host shutdown'), {
-          name: 'AbortError', signal, terminated: Boolean(signal)
+        reject(Object.assign(new Error(exitSignal ? `gh command cancelled by ${exitSignal}` : 'gh command cancelled during host shutdown'), {
+          name: 'AbortError', signal: exitSignal, terminated: Boolean(exitSignal)
         }));
       } else if (code !== 0) {
         const detail = stderr.trim();
@@ -392,9 +405,10 @@ export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = nul
         // A rate-limit pause is the global quota window, not another
         // exponential step on this key.
         settle(noAccess || missingScopes.length > 0 || rateLimited ? null : false);
-        const error = new Error(detail || `gh exited with ${signal ? `signal ${signal}` : `code ${code}`}`);
+        const error = new Error(detail || `gh exited with ${exitSignal ? `signal ${exitSignal}` : `code ${code}`}`);
         error.ghExitCode = code;
         error.ghStderr = detail;
+        if (result) error.ghStdout = stdout.trim();
         if (retryAt) Object.assign(error, { code: 'GITHUB_QUOTA_WAIT', retryAt });
         if (noAccess) error.ghNoAccess = true;
         if (missingScopes.length > 0) error.ghMissingScopes = missingScopes;
@@ -425,7 +439,8 @@ export function execGh(args, timeoutMs = DEFAULT_EXEC_GH_TIMEOUT_MS, { cwd = nul
 /** CLI-shaped result for detector callers migrating from ungated spawn helpers. */
 export function runGitHubCli(args, timeoutMs, options) {
   return execGh(args, timeoutMs, { ...options, result: true }).catch(error => ({
-    stdout: '', stderr: error.retryAt ? ghQuotaError(error.retryAt).message : error.ghStderr || error.message,
+    stdout: error.ghStdout || '',
+    stderr: error.retryAt ? [error.ghStderr, ghQuotaError(error.retryAt).message].filter(Boolean).join('\n') : error.ghStderr || error.message,
     code: error.ghExitCode ?? -1,
     ...(error.retryAt ? { retryAt: error.retryAt } : {}),
   }));

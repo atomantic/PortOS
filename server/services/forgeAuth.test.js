@@ -14,7 +14,7 @@ vi.mock('../lib/childProcess.js', async (original) => ({ ...(await original()), 
 // vs. inferred account split explicit per test.
 vi.mock('./agent/agentAppWorkspace.js', () => ({ listForgePinnedApps: vi.fn(async () => []) }));
 vi.mock('./github/githubAccounts.js', () => ({ getAccount: vi.fn(), resolveGitHubAccountEnv: vi.fn() }));
-vi.mock('./github/github.js', () => ({ execGh: vi.fn() }));
+vi.mock('./github/github.js', async (original) => ({ ...(await original()), execGh: vi.fn() }));
 
 import { spawn } from '../lib/childProcess.js';
 vi.mock('../lib/windowsGitProcess.js', async importOriginal => ({
@@ -24,7 +24,7 @@ import { listForgePinnedApps } from './agent/agentAppWorkspace.js';
 import { resolveForgeForRepo, resolveForgeTokenEnv, getWorkflowScopeStatus, __resetWorkflowScopeCache, __resetForgeAuthProbeCaches } from './forgeAuth.js';
 import { resolveForgeExecOptions } from './forgeExecOptions.js';
 import { getAccount, resolveGitHubAccountEnv } from './github/githubAccounts.js';
-import { execGh } from './github/github.js';
+import { execGh, __resetGhCallBackoff } from './github/github.js';
 
 describe('notification account credentials', () => {
   beforeEach(() => {
@@ -82,6 +82,7 @@ function githubAccount({ host = 'github.com', tokenCode = 0 } = {}) {
 beforeEach(() => {
   vi.resetAllMocks();
   __resetForgeAuthProbeCaches();
+  __resetGhCallBackoff();
   stat.mockRejectedValue(Object.assign(new Error('No config fixture'), { code: 'ENOENT' }));
   listForgePinnedApps.mockResolvedValue([]);
   vi.stubEnv('GH_TOKEN', 'test-ambient-token');
@@ -478,6 +479,33 @@ it('refuses an unresolved pin lookup and never starts late probes after its budg
   finishRegistryRead([]);
   await vi.advanceTimersByTimeAsync(0);
   expect(spawn).not.toHaveBeenCalled();
+});
+
+it('does not repeat a quota-limited account discovery before GitHub allows it', async () => {
+  respond({ stdout: 'git@github.com:example-owner/project.git' });
+  respond({ code: 1, stderr: 'HTTP 429: secondary rate limit, Retry after 120' });
+  expect((await resolveForgeForRepo('/example/repo')).account).toBeNull();
+
+  respond({ stdout: 'git@github.com:example-owner/project.git' });
+  expect((await resolveForgeForRepo('/example/repo')).account).toBeNull();
+  expect(spawn.mock.calls.filter(([cli, [command, subcommand]]) =>
+    cli === 'gh' && command === 'auth' && subcommand === 'status')).toHaveLength(1);
+});
+
+it('keeps reading the pinned credential, but does not repeat its quota-limited network identity probe', async () => {
+  const options = { forgeAccount: 'example-owner' };
+  respond({ stdout: 'git@github.com:example-owner/project.git' });
+  respond({ stdout: 'fixture-pinned-token' });
+  respond({ code: 1, stderr: 'HTTP 429: secondary rate limit, Retry after 120' });
+  expect((await resolveForgeForRepo('/example/repo', options)).identity).toBeNull();
+
+  respond({ stdout: 'git@github.com:example-owner/project.git' });
+  respond({ stdout: 'fixture-pinned-token' });
+  const pinned = await resolveForgeForRepo('/example/repo', options);
+  expect(pinned.identity).toBeNull();
+  expect(pinned.account).toBe('example-owner');
+  const calls = spawn.mock.calls.filter(([cli]) => cli === 'gh').map(([, args]) => args.slice(0, 2));
+  expect(calls).toEqual([['auth', 'token'], ['api', 'user'], ['auth', 'token']]);
 });
 
 describe('bounded forge metadata reuse', () => {

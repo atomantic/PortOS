@@ -68,8 +68,10 @@ function spawnCli(cmd, args, timeoutMs = DEFAULT_SPAWN_CLI_TIMEOUT_MS, signal, e
 
 // Network-only probes; token retrieval below stays separate so cached metadata
 // can never keep a logged-out or rotated credential in use.
-const spawnGhNetworkProbe = (args, host, timeoutMs, signal, token = null) =>
-  spawnCli('gh', args, timeoutMs, signal, ghHostEnv(host, token));
+async function spawnGhNetworkProbe(args, host, timeoutMs, signal, token = null) {
+  const { runGitHubCli } = await import('./github/github.js');
+  return runGitHubCli(args, timeoutMs, { signal, env: ghHostEnv(host, token) });
+}
 
 /** Successful results only, with subscriber-local cancellation. Discard a
  * flight when its last reader leaves so a timed-out launch leaves no child
