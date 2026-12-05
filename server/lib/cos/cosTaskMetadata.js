@@ -167,6 +167,7 @@ export const RELEASE_OPTION_KEYS = ['finishInFlight', 'mergeDependencyUpdates', 
 
 // Boolean-only keys: `prCompletion` is a string enum (ENUM_METADATA_RULES), so it is deliberately absent.
 const ALLOWED_BOOLEAN_METADATA_KEYS = [
+  'parallelClaimBatches',
   ...PIPELINE_BEHAVIOR_FLAGS.filter((key) => key !== 'prCompletion'), 'reviewerApplies', 'readOnly', 'claimFlow',
   'cleanupMerged', 'reapSuperseded', 'openPr', 'resolveConflicts', 'autoMerge', 'finishAbandoned', 'autoClose',
   ...REPO_SYNC_ACTION_KEYS,

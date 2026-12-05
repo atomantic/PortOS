@@ -710,7 +710,7 @@ async function fetchTrustedForgeIssues(cfg, repoPath, { issueAuthorFilter = 'sel
  * runs only when the list is non-empty, so an empty queue parks without a
  * wasted branch/PR scan.
  */
-async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', issueExcludeLabels = [], issueMinAgeMinutes, requireComplete = false, ignoreTaskId = null, prefetchedIssues = null } = {}, env) {
+async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', issueExcludeLabels = [], issueMinAgeMinutes, workItemLimit, requireComplete = false, ignoreTaskId = null, prefetchedIssues = null } = {}, env) {
   const cfg = FORGE_ISSUE_CONFIG[forgeKey];
   const repoPath = app?.repoPath;
   if (!repoPath) return { actionable: false, count: 0, reason: 'no-repo-path' };
@@ -826,7 +826,7 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
     skipCauses,
     reason: actionable.length > 0 ? 'actionable-issues' : 'no-actionable-issues',
     sample: actionable.slice(0, 5).map((i) => i.number),
-    candidates: orderedActionable.slice(0, 5).map((i) => ({
+    candidates: orderedActionable.slice(0, Number.isInteger(workItemLimit) ? Math.min(WORK_ITEM_LIMIT, Math.max(5, workItemLimit)) : 5).map((i) => ({
       number: i.number,
       title: i.title || '',
       epic: isActionableEpic(i),
@@ -871,7 +871,7 @@ export async function listConfiguredForgeIssues(cli, app, { issueAuthorFilter = 
 }
 
 // Forge-specific detector entry points (thin wrappers over the shared factory).
-export const detectGithubIssues = (app, opts) => detectForgeIssues('claim-issue', app, opts);
+export const detectGithubIssues = (app, opts) => detectForgeIssues('claim-issue', app, opts, opts?.env);
 export const detectGitlabIssues = (app, opts) => detectForgeIssues('claim-issue-gitlab', app, opts);
 
 /**

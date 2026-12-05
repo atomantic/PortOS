@@ -141,7 +141,7 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
       )}
 
       <SwarmAndAgentOptionsSection taskType={taskType} config={config} updating={updating}
-        activeCount={countMetadata(...dispatchFields, ...agentFields, 'stallNudge', ...(config.fileIssuesCapable ? ['fileIssues'] : []))}
+        activeCount={countMetadata(...dispatchFields, ...agentFields, 'stallNudge', 'parallelClaimBatches', ...(config.fileIssuesCapable ? ['fileIssues'] : []))}
         onMetadataChange={writeMetadataField} runUpdate={runUpdate} />
 
       <ReviewerPolicySection taskType={taskType} config={config} updating={updating} runUpdate={runUpdate} />
