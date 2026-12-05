@@ -358,17 +358,30 @@ it('shows agreement per decision and engine, and that Laya-MLX is measured on an
     observed, decided: observed - abstained - unavailable, abstained, unavailable, compared, agreed,
     agreementRate: compared ? agreed / compared : null, abstentionRate: observed ? abstained / observed : null,
   });
+  /** One engine's row: its counters, margin bins (`{ [bin]: [compared, agreed] }`) and floors. */
+  const engineRow = (row, { bins = {}, minMargin = 0.25, suggestedMinMargin = null } = {}) => ({
+    ...row, minMargin, suggestedMinMargin,
+    bins: Array.from({ length: 10 }, (_, bin) => {
+      const [compared = 0, agreed = 0] = bins[bin] || [];
+      return { compared, agreed, agreementRate: compared ? agreed / compared : null };
+    }),
+  });
   mocks.stats.mockResolvedValue({
     updatedAt: '2026-01-01T00:00:00.000Z',
     registry: {
-      'message-triage': { label: 'Message triage action', profile: 'accurate' },
-      'scope-adherence': { label: 'Product scope adherence', profile: 'accurate' },
+      'message-triage': { label: 'Message triage action', profile: 'accurate', source: 'email' },
+      'scope-adherence': { label: 'Product scope adherence', profile: 'accurate', source: null },
     },
     decisions: [
       { decisionId: 'message-triage', label: 'Message triage action', profile: 'accurate', ...counters(30, 6, 2, 20, 18),
-        engines: { jev: counters(10, 1, 0, 8, 8), 'laya-mlx': counters(20, 5, 2, 12, 9) } },
+        engines: {
+          jev: engineRow(counters(10, 1, 0, 8, 8), { bins: { 1: [2, 1], 4: [60, 59] }, suggestedMinMargin: 0.4 }),
+          'laya-mlx': engineRow(counters(20, 5, 2, 12, 9), { bins: { 6: [70, 70] }, minMargin: 0.5, suggestedMinMargin: 0.6 }),
+        } },
+      { decisionId: 'scope-adherence', label: 'Product scope adherence', profile: 'accurate', ...counters(3, 0, 0, 0, 0),
+        engines: { jev: engineRow(counters(3, 0, 0, 0, 0), { minMargin: 0.3 }) } },
       { decisionId: 'reply-option-choice', label: 'Reply option choice', profile: 'fast', ...counters(4, 0, 0, 4, 3),
-        engines: { 'laya-mlx': counters(4, 0, 0, 4, 3) } },
+        engines: { 'laya-mlx': engineRow(counters(4, 0, 0, 4, 3), { bins: { 5: [60, 60] }, minMargin: 0.5, suggestedMinMargin: 0.5 }) } },
     ],
   });
   renderAt('/models/decision-classifiers/jev');
@@ -377,20 +390,35 @@ it('shows agreement per decision and engine, and that Laya-MLX is measured on an
   expect(mocks.stats).not.toHaveBeenCalled();
   fireEvent.click(panel.getByRole('button', { name: 'Agreement by decision and engine' }));
   const table = await panel.findByTestId('decision-engine-agreement');
-  const cells = within(table).getAllByRole('row').slice(1).map(row => [...row.querySelectorAll('th,td')].map(cell => cell.textContent));
+  const rows = () => [...table.querySelectorAll(':scope > tbody > tr')];
+  const floor = (index) => rows()[index].lastElementChild;
+  const cells = rows().map(row => [...row.querySelectorAll(':scope > th, :scope > td')].slice(0, -1).map(cell => cell.textContent));
   expect(cells).toEqual([
     ['Message triage action', 'Jev', 'Answers', '10', '10%', '0', '100% of 8'],
     ['Message triage action', 'Laya-MLX', 'Measured, does not answer', '20', '25%', '2', '75% of 12'],
+    ['Product scope adherence', 'Jev', 'Answers', '3', '0%', '0', '— of 0'],
     // A fixed decision nothing has counted yet still shows: no data, never 0% agreement.
-    ['Product scope adherence', 'Jev', 'Answers', '0', '—', '0', '— of 0'],
     ['Product scope adherence', 'Laya-MLX', 'Measured, does not answer', '0', '—', '0', '— of 0'],
     ['Reply option choice', 'Jev', 'Answers', '0', '—', '0', '— of 0'],
     ['Reply option choice', 'Laya-MLX', 'Answers', '4', '0%', '0', '75% of 4'],
   ]);
+  // The shipped floor of each counted row; nothing counted, no floor to show.
+  expect(rows().map((_, index) => floor(index).querySelector('div > div')?.textContent ?? floor(index).textContent))
+    .toEqual(['0.25', '0.50', '0.30', '—', '—', '0.50']);
+  // The suggestion sits beside the shipped floor, and says where it could apply: Laya-MLX's never applies.
+  expect(floor(0)).toHaveTextContent('suggested 0.40 · the source’s minimum decision margin can raise it');
+  expect(floor(1)).toHaveTextContent('suggested 0.60 · information only');
+  expect(floor(2)).not.toHaveTextContent('suggested');
+  expect(floor(2).querySelector('details')).toBeNull();
+  expect(floor(5)).toHaveTextContent('bins support it · information only');
+  // The bins themselves, on request, as agreement of the comparisons in each margin range.
+  const bins = within(floor(0)).getByRole('table', { name: 'Message triage action, Jev: agreement by margin' });
+  expect([...bins.querySelectorAll('tbody tr')].map(row => row.textContent).slice(0, 5))
+    .toEqual(['0.00–0.10— of 0', '0.10–0.2050% of 2', '0.20–0.30— of 0', '0.30–0.40— of 0', '0.40–0.5098.3% of 60']);
 
   mocks.stats.mockResolvedValue({ updatedAt: null, registry: { 'message-triage': { label: 'Message triage action', profile: 'accurate' } }, decisions: [] });
   await act(async () => { socket.emit('jev:stats', {}); });
-  await waitFor(() => expect(within(table).getAllByRole('row')).toHaveLength(3));
+  await waitFor(() => expect(rows()).toHaveLength(2));
 });
 
 const tryForm = async () => {

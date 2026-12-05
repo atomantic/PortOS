@@ -284,6 +284,24 @@ counters is read as Jev's and rewritten on the next observation.
 fixed decision once per engine and marks the rows where Laya-MLX is
 measured and does not answer.
 
+Each decision and engine also has ten margin bins (0–0.1 up to
+0.9–1.0) counting comparisons with the chat model and how many agreed.
+The file holds the counts only, never a margin. A shadow run compares
+the engine's leading option even when it fell under the floor, so the
+low bins fill; that leader is never returned to anything that acts. The
+verdict totals still count verdicts only. A file written before the bins
+reads with empty bins.
+
+The **Floor** column shows the margin a verdict must clear on that
+engine and, once the bins hold enough evidence, a suggested floor: the
+lowest bin from which at least 95% of 50 or more comparisons from there
+up agreed. A suggestion is never below the shipped floor, and nothing
+applies it. On Jev, a decision that has a source can be raised to it
+with that source's minimum decision margin under Abuse Guard, which
+covers every decision of the source. Decisions over the operator's own
+text have no such setting. Laya-MLX's suggestion is information only.
+**Margin bins** under a counted row lists the agreement per bin.
+
 ### Wording evaluation
 
 `server/test/fixtures/decision-wording-eval.json` holds labelled

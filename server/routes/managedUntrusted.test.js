@@ -307,7 +307,13 @@ describe('POST /classify-batch', () => {
     const response = await post('/classify-batch', { ...body, items: [body.items[0]] });
     expect(response.body.results[0]).toMatchObject({ choice: 'yes', via: 'analysis' });
     const { recordJevObservations } = await import('../services/jevRouter.js');
-    expect(recordJevObservations).toHaveBeenLastCalledWith([{ decisionId: 'reply-option-choice', kind: 'decided', engine: 'jev', agreed: false }]);
+    expect(recordJevObservations).toHaveBeenLastCalledWith([{ decisionId: 'reply-option-choice', kind: 'decided', engine: 'jev', agreed: false, bin: 6 }]);
+    // A measured abstention's leader is compared in its margin bin and changes nothing returned.
+    shared.jevDecision = vi.fn(async () => ({ ok: true, kind: 'abstained', abstained: true, margin: 0.1, engine: 'jev', leading: 'yes' }));
+    shared.fetch.mockResolvedValue(choose('yes'));
+    const abstention = await post('/classify-batch', { ...body, items: [body.items[0]] });
+    expect(abstention.body.results[0]).toEqual({ id: body.items[0].id, choice: 'yes', screened: 'passed', abstained: true, via: 'analysis' });
+    expect(recordJevObservations).toHaveBeenLastCalledWith([{ decisionId: 'reply-option-choice', kind: 'abstained', engine: 'jev', agreed: true, bin: 1 }]);
   });
 
   it('rejects malformed option sets', async () => {

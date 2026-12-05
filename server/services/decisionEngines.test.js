@@ -173,6 +173,30 @@ describe('margin floors', () => {
     expect(mocks.decide.mock.calls[0][0].minMargin).toBe(0.2);
   });
 
+  it('names the leader of an abstention only on a measuring run, and holds Jev to the floor itself there', async () => {
+    // A measuring run asks Jev for its leader under any margin; the floor is applied to what comes back.
+    mocks.decide.mockResolvedValue(jevChose(1, 0.12));
+    expect(await scoreClosedSet(request({ measureOnly: true }))).toEqual({ ok: true, kind: 'abstained', margin: 0.12, engine: 'jev', leading: 1 });
+    expect(mocks.decide.mock.calls.at(-1)[0].minMargin).toBe(0);
+    mocks.decide.mockResolvedValue(jevChose(1, 0.2));
+    expect(await scoreClosedSet(request({ measureOnly: true }))).toMatchObject({ kind: 'decided', index: 1, margin: 0.2 });
+    // A tie has no leader.
+    mocks.decide.mockResolvedValue(jevChose(1, 0));
+    expect(await scoreClosedSet(request({ measureOnly: true }))).toEqual({ ok: true, kind: 'abstained', margin: 0, engine: 'jev' });
+    // An acting run keeps the engine's own abstention, which names no leader.
+    mocks.decide.mockResolvedValue(jevAbstained(0.12));
+    expect(await scoreClosedSet(request())).toEqual({ ok: true, kind: 'abstained', margin: 0.12, engine: 'jev' });
+    expect(mocks.decide.mock.calls.at(-1)[0].minMargin).toBe(0.2);
+
+    const layaUnderFloor = layaAnswered({
+      ok: true, classifier: 'laya-mlx', choice: null, abstained: true, margin: 0.3, entropyConfidence: 0.1,
+      scores: choices.map((option, at) => ({ option, probability: [0.2, 0.25, 0.55][at] })),
+    });
+    mocks.laya.mockResolvedValue(layaUnderFloor);
+    expect(await scoreClosedSet(request({ profile: 'fast', measureOnly: true }))).toEqual({ ok: true, kind: 'abstained', margin: 0.3, engine: 'laya-mlx', leading: 2 });
+    expect(await scoreClosedSet(request({ profile: 'fast' }))).toEqual({ ok: true, kind: 'abstained', margin: 0.3, engine: 'laya-mlx' });
+  });
+
   it('reports the winner\'s probability as confidence on Laya, not its entropy figure', async () => {
     mocks.laya.mockResolvedValue(layaChose(2, [0.05, 0.03, 0.92]));
     expect(await scoreClosedSet(request({ profile: 'fast' }))).toMatchObject({ index: 2, confidence: 0.92, margin: expect.closeTo(0.87) });

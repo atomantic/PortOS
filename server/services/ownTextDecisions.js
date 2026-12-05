@@ -23,6 +23,7 @@
  * services keep the engine runtimes out of their static import closure.
  */
 
+import { decisionObservation } from '../lib/decisionAgreement.js';
 import { resolveOwnTextDecisionMode } from '../lib/decisionEngineSettings.js';
 
 const NO_ANSWER = Object.freeze({ ok: false, kind: 'unavailable', code: 'jev-unavailable' });
@@ -75,7 +76,9 @@ export function askOwnTextDecision({ decisionId, premise, measureOnly = false } 
  * the decision is scored once as a measurement, so an engine that may not act
  * on it is still compared with the chat model.
  *
- * Resolves to the outcome it counted, for a caller that reports on it.
+ * Resolves to the outcome it counted, for a caller that reports on it, without the
+ * `leading` option a measuring abstention carries for the margin bins: a below-floor
+ * leader is never handed to a caller.
  */
 export async function measureOwnTextDecision({ decisionId, premise, acting = null, chatValue = null } = {}) {
   const [outcome] = await measureOwnTextDecisions({ decisionId, entries: [{ premise, acting, chatValue }] });
@@ -85,7 +88,9 @@ export async function measureOwnTextDecision({ decisionId, premise, acting = nul
 /**
  * `measureOwnTextDecision` for several premises of one decision, scored one
  * after another and counted in one write, for a caller that measures a batch
- * (a drill submission). Resolves to the outcomes in entry order; never rejects.
+ * (a drill submission). Resolves to the outcomes in entry order, each without
+ * the `leading` option a measuring abstention carries for the margin bins; never
+ * rejects.
  */
 export async function measureOwnTextDecisions({ decisionId, entries = [] } = {}) {
   const outcomes = [];
@@ -94,20 +99,19 @@ export async function measureOwnTextDecisions({ decisionId, entries = [] } = {})
       ? acting
       : await askOwnTextDecision({ decisionId, premise, measureOnly: true }));
   }
-  const rows = outcomes.map((outcome, index) => {
-    const chatValue = entries[index].chatValue ?? null;
-    return {
-      decisionId,
-      kind: outcome.kind,
-      ...(outcome.engine ? { engine: outcome.engine } : {}),
-      ...(outcome.kind === 'decided' && chatValue !== null ? { agreed: outcome.value === chatValue } : {}),
-    };
-  });
+  const rows = outcomes.map((outcome, index) => decisionObservation(decisionId, outcome, entries[index].chatValue ?? null));
   if (rows.length) {
     await import('./jevRouter.js')
       .then(({ recordJevObservations }) => recordJevObservations(rows))
       // Only a module load can fail here: the recorder catches its own write errors.
       .catch((error) => console.error(`❌ Decision classifier measurement failed for ${decisionId}: ${error.message}`));
   }
-  return outcomes;
+  return outcomes.map(withoutLeader);
+}
+
+// A below-floor leader is counted, never handed to a caller.
+function withoutLeader(outcome) {
+  if (outcome.leading === undefined) return outcome;
+  const { leading: _leading, ...counted } = outcome;
+  return counted;
 }

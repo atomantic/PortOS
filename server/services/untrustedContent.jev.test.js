@@ -104,6 +104,8 @@ afterAll(() => cleanup());
 
 const shadowFile = join(tempRoot, 'local-llm', 'jev-shadow.json');
 const readShadow = async () => JSON.parse(await readFile(shadowFile, 'utf8'));
+/** Stored margin bins. `counts` maps a bin to its `[compared, agreed]` counts. */
+const bins = (counts = {}) => Array.from({ length: 10 }, (_, bin) => ({ compared: counts[bin]?.[0] ?? 0, agreed: counts[bin]?.[1] ?? 0 }));
 
 describe('jev rung of the untrusted-content ladder', () => {
   it('answers from the scorer with zero provider calls, and asks the shipped hypotheses in order', async () => {
@@ -242,6 +244,60 @@ describe('jev rung of the untrusted-content ladder', () => {
     // The chat model said `defer` and the scorer said `inspect-trusted-change`:
     // counted as a disagreement, with neither verdict retained.
     expect(JSON.parse(serialized).decisions['forge-maintenance-disposition'].jev).toMatchObject({ compared: 1, agreed: 0 });
+    // The margin is kept as its bin's count and nothing else: every stored counter is a non-negative integer.
+    expect(serialized).not.toContain('0.9');
+    const leaves = [];
+    const walk = (node) => (node && typeof node === 'object' ? Object.values(node).forEach(walk) : leaves.push(node));
+    walk(JSON.parse(serialized).decisions);
+    expect(leaves.length).toBeGreaterThan(20);
+    expect(leaves.every((leaf) => Number.isInteger(leaf) && leaf >= 0)).toBe(true);
+  });
+
+  it('in shadow, compares the leader of a below-floor score in its margin bin without changing the answer', async () => {
+    withPolicy({ jevMode: 'off' });
+    // Under the decision's 0.25 floor: no verdict, but the leader (`defer`) is what the chat model said.
+    mocks.decide.mockResolvedValue(chose('forge-maintenance-disposition', 'defer', 0.12));
+    const shadowed = await runUntrustedContentAnalysis({ ...args, jev: jevPlan });
+    expect(shadowed).toEqual(expect.objectContaining({ ok: true, providerId: 'local', value: { disposition: 'defer', concerns: [] } }));
+    expect(shadowed.via).toBeUndefined();
+    // A measuring run asks Jev for its leader under any margin.
+    expect(mocks.decide.mock.calls[0][0].minMargin).toBe(0);
+    expect((await readShadow()).decisions['forge-maintenance-disposition'].jev)
+      .toEqual({ observed: 1, decided: 0, abstained: 1, unavailable: 0, compared: 0, agreed: 0, bins: bins({ 1: [1, 1] }) });
+
+    // Over the decision floor, under `inspect-trusted-change`'s own: still no verdict, and the leader disagreed.
+    mocks.decide.mockResolvedValue(chose('forge-maintenance-disposition', 'inspect-trusted-change', 0.45));
+    expect(await runUntrustedContentAnalysis({ ...args, jev: jevPlan })).toEqual(expect.objectContaining({ value: { disposition: 'defer', concerns: [] } }));
+    expect((await readShadow()).decisions['forge-maintenance-disposition'].jev)
+      .toEqual({ observed: 2, decided: 0, abstained: 2, unavailable: 0, compared: 0, agreed: 0, bins: bins({ 1: [1, 1], 4: [1, 0] }) });
+  });
+
+  it('in prefer, never hands a below-floor leader to the acting run, and counts that abstention uncompared', async () => {
+    withPolicy({ jevMode: 'prefer' });
+    mocks.decide.mockResolvedValue(abstained(0.12));
+    const result = await runUntrustedContentAnalysis({ ...args, jev: jevPlan });
+    expect(result).toMatchObject({ ok: true, providerId: 'local' });
+    expect(mocks.decide).toHaveBeenCalledTimes(1);
+    expect(mocks.decide.mock.calls[0][0].minMargin).toBe(0.25);
+    expect((await readShadow()).decisions['forge-maintenance-disposition'].jev)
+      .toEqual({ observed: 1, decided: 0, abstained: 1, unavailable: 0, compared: 0, agreed: 0, bins: bins() });
+  });
+
+  it('fills margin bins from a shadow batch the same way', async () => {
+    withPolicy({ jevMode: 'off' });
+    const items = [
+      { key: 'a', premise: 'first', decisionIds: ['issue-comment-reply'] },
+      { key: 'b', premise: 'second', decisionIds: ['issue-comment-reply'] },
+    ];
+    mocks.decide
+      .mockResolvedValueOnce(chose('issue-comment-reply', 'none', 0.05))
+      .mockResolvedValueOnce(chose('issue-comment-reply', 'none', 0.8));
+    const gate = await jevBatchGate({ content: args.content, source: args.source, items });
+    expect(gate.decided.size).toBe(0);
+    expect(gate.pending).toHaveLength(2);
+    await gate.measure({ a: { 'issue-comment-reply': 'none' }, b: { 'issue-comment-reply': 'reply' } });
+    expect((await readShadow()).decisions['issue-comment-reply'].jev)
+      .toEqual({ observed: 2, decided: 1, abstained: 1, unavailable: 0, compared: 1, agreed: 0, bins: bins({ 0: [1, 1], 8: [1, 0] }) });
   });
 
   it('resolves only the batch items the scorer settled, and measures the rest against the chat answer', async () => {
@@ -317,7 +373,7 @@ describe('the second engine on the classifier rung', () => {
     });
     // Its verdict is recorded against the chat answer it disagreed with, and nothing is counted twice.
     expect((await readShadow()).decisions[forge])
-      .toEqual({ 'laya-mlx': { observed: 1, decided: 1, abstained: 0, unavailable: 0, compared: 1, agreed: 0 } });
+      .toEqual({ 'laya-mlx': { observed: 1, decided: 1, abstained: 0, unavailable: 0, compared: 1, agreed: 0, bins: bins({ 9: [1, 0] }) } });
     expect(mocks.decide).not.toHaveBeenCalled();
   });
 

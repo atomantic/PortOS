@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { CONTRIBUTION_SECURITY_ASSESSMENT, contributionSecurityAssessmentSchema } from '../lib/contributionSecurityPolicy.js';
+import { decisionObservation } from '../lib/decisionAgreement.js';
 import { readSettingsStrict } from './settings.js';
 import { withAbortTimeout } from '../lib/abortTimeout.js';
 import { readBodyCapped } from '../lib/safeUrlFetch.js';
@@ -81,18 +82,14 @@ async function measuredOutcome(plan, config, acting) {
   return runJevPlan(plan, config, { measureOnly: true });
 }
 
-/** Counter rows for a jev plan run, optionally compared against the LLM's answer. */
+/**
+ * Counter rows for a jev plan run, optionally compared against the LLM's answer. A
+ * measuring run's abstention is compared through its leading option, for the margin bins.
+ */
 function jevObservations(plan, outcome, llmValue) {
   // A plan whose enum values ARE the caller's contract needs no projection.
   const comparable = llmValue === undefined ? null : (plan.fromValue ? plan.fromValue(llmValue) : llmValue);
-  return outcome.results.map(entry => ({
-    decisionId: entry.id,
-    kind: entry.result.kind,
-    ...(entry.result.engine ? { engine: entry.result.engine } : {}),
-    ...(comparable && entry.result.value !== undefined
-      ? { agreed: entry.result.value === comparable[entry.id] }
-      : {}),
-  }));
+  return outcome.results.map(entry => decisionObservation(entry.id, entry.result, comparable?.[entry.id]));
 }
 
 /** Complete input crosses the classifier before any model sees it. */
@@ -562,10 +559,7 @@ export async function classifyManagedReply({ source, text, options } = {}) {
     templateId: MANAGED_REPLY_TEMPLATE_DECISION, options, premise: text, policyMinMargin: policy.jevMinMargin, measureOnly,
   }).catch(() => ({ ok: false, kind: 'unavailable', code: 'jev-unavailable' }));
   // Counters are keyed by the template id (and engine), never by caller option text.
-  const record = (jev, agreed) => jevRouter.recordJevObservations([{
-    decisionId: MANAGED_REPLY_TEMPLATE_DECISION, kind: jev.kind, ...(jev.engine ? { engine: jev.engine } : {}),
-    ...(typeof agreed === 'boolean' ? { agreed } : {}),
-  }]);
+  const record = (jev, choice = null) => jevRouter.recordJevObservations([decisionObservation(MANAGED_REPLY_TEMPLATE_DECISION, jev, choice)]);
   let jev = null;
   if (mode === 'prefer' || mode === 'only') {
     jev = await runJev();
@@ -589,6 +583,6 @@ export async function classifyManagedReply({ source, text, options } = {}) {
   const choice = analysis.ok ? analysis.value.choice : null;
   // Shadow scoring changes no outcome, so it is a measurement.
   if (mode === 'shadow') jev = await runJev({ measureOnly: true });
-  if (jev) await record(jev, jev.kind === 'decided' && choice !== null ? jev.value === choice : undefined);
+  if (jev) await record(jev, choice);
   return { choice, screened: 'passed', abstained: jev?.kind === 'abstained', via: 'analysis', ...(analysis.ok ? {} : { code: analysis.code }) };
 }
