@@ -23,7 +23,7 @@ it.each(['touch browser', 'Home Screen app'])('prepares both video downloads in 
     <RenderStatusPanel renderHistoryId="draft" finalVideo={{ src: '/data/videos/draft.mp4' }} />
   </>);
   fireEvent.click(screen.getByRole('link', { name: 'Download' }));
-  expect(screen.getByRole('status')).toHaveTextContent('Loading the file onto this device');
+  expect(await screen.findByRole('status')).toHaveTextContent('Loading the file onto this device');
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   await act(async () => finish({ ok: true, blob: async () => new Blob(['video'], { type: 'application/octet-stream' }) }));
   expect(share).not.toHaveBeenCalled();
@@ -85,7 +85,7 @@ it('aborts a closed download and ignores its late response', async () => {
   renderLink();
   fireEvent.click(screen.getByRole('link', { name: 'Download example' }));
   const { signal } = fetch.mock.calls[0][1];
-  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
   expect(signal.aborted).toBe(true);
   await act(async () => finish({ ok: true, blob: async () => new Blob(['late']) }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

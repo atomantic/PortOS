@@ -34,13 +34,18 @@ const SidebarConsumer = memo(function SidebarConsumer() {
   return null;
 });
 
-vi.mock('./utils/lazyWithReload', () => ({
-  lazyWithReload: () => function ActivePage() {
-    const { pathname } = useLocation();
-    mock.pageRender(pathname);
-    return <><h1>{pathname}</h1><SidebarConsumer />{pathname === '/review' && <Review />}</>;
-  },
-}));
+vi.mock('./utils/lazyWithReload', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    lazyWithReload: (loader) => (String(loader).includes('NotificationDropdown')
+      ? actual.lazyWithReload(loader)
+      : function ActivePage() {
+          const { pathname } = useLocation();
+          mock.pageRender(pathname);
+          return <><h1>{pathname}</h1><SidebarConsumer />{pathname === '/review' && <Review />}</>;
+        }),
+  };
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -130,7 +135,7 @@ it('keeps cold shell requests bounded and isolates bell and rail updates from th
   });
   await waitFor(() => expect(calls.filter(path => path === '/api/review/queue?view=today')).toHaveLength(3));
   fireEvent.click(sidebar.getByRole('button', { name: /Notifications/ }));
-  expect(screen.getByRole('button', { name: /^Unread: Example notification/ })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: /^Unread: Example notification/ })).toBeInTheDocument();
 
   await act(async () => fireEvent.mouseEnter(sidebar.getByRole('link', { name: 'Apps', exact: true }).parentElement));
   const flyout = within(screen.getByRole('navigation', { name: 'Apps pages' }));

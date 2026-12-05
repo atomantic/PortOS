@@ -25,7 +25,7 @@
 // the same pattern match (client/src/lib/previousPaths.js).
 
 import { PORTOS_APP_ID } from './appIdentity.js';
-import { DECISION_CLASSIFIERS_PATH } from './decisionClassifiers.js';
+import { DECISION_CLASSIFIERS_PATH } from './decisionClassifiers/paths.js';
 
 // Sections whose every page belongs to one optional instance feature, so a page
 // added there inherits the gate with no edit. A single page inside an otherwise
