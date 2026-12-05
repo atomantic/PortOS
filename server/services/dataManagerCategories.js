@@ -58,6 +58,7 @@ const CACHE_ENTRIES = {
   avatarforcing: { label: 'Voice Call avatar runtime and weights', description: 'Manage AvatarForcing in Voice Call settings.', sourceHref: '/voice/call' },
   mkserve: { label: 'mkserve runtime and weights', description: 'Runtime installation and downloaded models. Manage them on the mkserve card.', sourceHref: '/models/llms-runtimes/mkserve' },
   'runtime-update-review.json': { label: 'Runtime update review state', description: 'PortOS uses this to track runtime update reviews. Kept by Data Manager.' },
+  'software-inventory.json': { label: 'Software inventory cache', type: 'file', description: 'Rebuilt the next time Settings › Software opens. Clearing it only makes that first paint wait on live probes.' },
 };
 
 export function dataCacheEntry(name, type) {

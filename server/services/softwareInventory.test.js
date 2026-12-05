@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { __testing, getInstalledBlenderCandidates, getSoftwareInventory } from './softwareInventory.js';
 
 const statusReads = vi.hoisted(() => ({ jev: vi.fn(), laya: vi.fn(), guard: vi.fn(), candidate: vi.fn() }));
@@ -19,6 +19,118 @@ const runtime = (overrides = {}) => ({
   releases: { latestInLine: { version: 'v26.12.1' }, securityUpdate: false, offers: [] },
   canUpdate: true,
   ...overrides,
+});
+
+describe('software inventory snapshot', () => {
+  const nowMs = 1_700_000_000_000;
+  const freshCheckedAt = new Date(nowMs).toISOString();
+  const row = { id: 'ok', state: 'current', name: 'Ok' };
+  const collectorsFor = (read) => [{ id: 'ok', name: 'Ok', group: 'Runtime', read }];
+  const cacheDeps = (overrides) => ({
+    cache: true,
+    ttlMs: 60_000,
+    now: () => nowMs,
+    readCache: vi.fn(async () => null),
+    writeCache: vi.fn(async () => {}),
+    emitChange: vi.fn(),
+    ...overrides,
+  });
+
+  afterEach(async () => {
+    const pending = __testing.inventoryRefresh();
+    if (pending) await pending.catch(() => {});
+  });
+
+  it('covers the managed runtimes and decision classifiers the review monitor observes', () => {
+    expect([...__testing.UPDATE_COLLECTOR_IDS]).toEqual(expect.arrayContaining([
+      'postgresql', 'local-llm', 'splash', 'omlx', 'supercollider', 'prompt-guard', 'jev', 'laya-mlx', 'embedding-head', 'yt-dlp', 'blender',
+    ]));
+    expect(__testing.UPDATE_COLLECTOR_IDS.has('prompt-guard-candidate')).toBe(false);
+    expect(__testing.UPDATE_COLLECTOR_IDS.has('conda')).toBe(false);
+  });
+
+  it('paints a fresh snapshot without probing and does not revalidate it', async () => {
+    const read = vi.fn();
+    const deps = cacheDeps({
+      readCache: vi.fn(async () => ({ components: [row], groups: ['Runtime'], checkedAt: freshCheckedAt })),
+    });
+    await expect(getSoftwareInventory({ collectors: collectorsFor(read), deps })).resolves.toEqual({
+      components: [row], groups: ['Runtime'], checkedAt: freshCheckedAt,
+    });
+    expect(read).not.toHaveBeenCalled();
+    expect(deps.writeCache).not.toHaveBeenCalled();
+    expect(deps.emitChange).not.toHaveBeenCalled();
+  });
+
+  it('paints a stale snapshot immediately, then refreshes and announces a real change', async () => {
+    let finish;
+    const read = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
+    const deps = cacheDeps({
+      readCache: vi.fn(async () => ({ components: [row], groups: ['Runtime'], checkedAt: '2020-01-01T00:00:00.000Z' })),
+    });
+    const painted = await getSoftwareInventory({ collectors: collectorsFor(read), deps });
+    expect(painted).toMatchObject({ stale: true, components: [row] });
+    expect(deps.writeCache).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledWith({ fresh: true });
+    finish([{ ...row, state: 'update' }]);
+    await __testing.inventoryRefresh();
+    expect(deps.writeCache).toHaveBeenCalledWith(expect.objectContaining({
+      components: [{ ...row, state: 'update' }],
+    }));
+    expect(deps.emitChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes a stale snapshot without announcing when nothing changed, and skips a failed write', async () => {
+    const read = vi.fn(async () => [row]);
+    const quiet = cacheDeps({
+      readCache: async () => ({ components: [row], groups: ['Runtime'], checkedAt: '2020-01-01T00:00:00.000Z' }),
+    });
+    await getSoftwareInventory({ collectors: collectorsFor(read), deps: quiet });
+    await __testing.inventoryRefresh();
+    expect(quiet.writeCache).toHaveBeenCalledTimes(1);
+    expect(quiet.emitChange).not.toHaveBeenCalled();
+
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failing = cacheDeps({
+      readCache: async () => ({ components: [row], groups: ['Runtime'], checkedAt: '2020-01-01T00:00:00.000Z' }),
+      writeCache: vi.fn(async () => { throw new Error('disk full'); }),
+    });
+    await getSoftwareInventory({ collectors: collectorsFor(read), fresh: true, deps: failing });
+    expect(failing.emitChange).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it('bypasses the snapshot when fresh and probes when the cache is missing or unusable', async () => {
+    const read = vi.fn(async () => [row]);
+    const deps = cacheDeps({
+      readCache: vi.fn(async () => ({ components: [{ id: 'old', state: 'update' }], groups: ['Runtime'], checkedAt: freshCheckedAt })),
+    });
+    const fresh = await getSoftwareInventory({ collectors: collectorsFor(read), fresh: true, deps });
+    expect(fresh.components).toEqual([row]);
+    expect(fresh.stale).toBeUndefined();
+    expect(read).toHaveBeenCalledWith({ fresh: true });
+    expect(deps.emitChange).toHaveBeenCalledTimes(1);
+
+    read.mockClear();
+    deps.readCache.mockResolvedValue(null);
+    await getSoftwareInventory({ collectors: collectorsFor(read), deps });
+    expect(read).toHaveBeenCalledWith({ fresh: false });
+
+    read.mockClear();
+    deps.readCache.mockResolvedValue({ components: 'nope' });
+    await getSoftwareInventory({ collectors: collectorsFor(read), deps });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not read the page snapshot for a partial collector set', async () => {
+    const read = vi.fn(async () => [{ id: 'ok', state: 'current' }]);
+    const readCache = vi.fn(async () => { throw new Error('cache should not be read'); });
+    const { components } = await getSoftwareInventory({
+      collectors: collectorsFor(read), deps: { cache: false, readCache },
+    });
+    expect(components.map(({ id, state }) => [id, state])).toEqual([['ok', 'current']]);
+    expect(readCache).not.toHaveBeenCalled();
+  });
 });
 
 describe('getSoftwareInventory', () => {

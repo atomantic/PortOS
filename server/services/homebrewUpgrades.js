@@ -11,6 +11,7 @@
  * found and the request goes ahead with `acknowledgeRisk` / `acknowledgeBusy`.
  * The same check-and-repair runs on its own for an upgrade made in a terminal.
  */
+import { runtimeUpdateEvents } from './runtimeUpdateEvents.js';
 import { emitToOperatorsOn } from './socketIo.js';
 import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -369,6 +370,7 @@ export async function startHomebrewJob({ kind, names = [], acknowledgeRisk = fal
       currentJob = null;
       liveRuns.delete('brew');
       emitToOperatorsOn(io, 'software:changed', { reason: 'homebrew' });
+      runtimeUpdateEvents.emit('changed');
     }
   });
   return { started: true, kind, names: selected.map((pkg) => pkg.name) };
@@ -389,6 +391,7 @@ export async function setHomebrewHold({ names, hold, io, deps = {} }) {
   console.log(`🍺 Homebrew ${hold ? 'held' : 'released'}: ${names.join(', ')}`);
   statusCache = null;
   emitToOperatorsOn(io, 'software:changed', { reason: 'homebrew' });
+  runtimeUpdateEvents.emit('changed');
   return { names, held: hold };
 }
 
