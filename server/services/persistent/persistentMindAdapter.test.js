@@ -77,7 +77,8 @@ vi.mock('./persistentMindVisitContinuation.js', () => ({
 }));
 vi.mock('./persistentMindMaintenanceContext.js', () => ({
   readPersistentMindMaintenanceContext: (...args) => mock.readMaintenance(...args),
-  buildPersistentMindMaintenancePrompt: () => '# Development maintenance\nNo new maintenance; return to the existing Eidoverse playbook.',
+  summarizePersistentMindMaintenanceWake: () => 'Checked: maintenance evidence. No Mind tools run.',
+  buildPersistentMindMaintenancePrompt: () => '# Development maintenance\nNo new maintenance; record a short working note.',
 }));
 vi.mock('./persistentMindCallCapability.js', () => ({
   buildPersistentMindCallCapabilityPrompt: ({ enabled }) => `Call access: ${enabled ? 'ON' : 'OFF'}`,
@@ -164,12 +165,22 @@ it('stamps a typed continuation receipt on a completed visit and retirement on a
 
 it('uses bounded maintenance context on opted-in wakes instead of raw action snippets', async () => {
   mock.root.config.persistentMindMaintainer = { enabled: true, appIds: ['portos'] };
-  await createPersistentMindTurnAdapter().run({ ...profile, turnId: 'maintenance', wake: { kind: 'self' }, context: { text: 'Identity' } });
+  mock.runPrompt.mockResolvedValueOnce({ text: JSON.stringify({ message: '', thinkingSummary: '' }) });
+  const result = await createPersistentMindTurnAdapter().run({ ...profile, turnId: 'maintenance', wake: { kind: 'self' }, context: { text: 'Identity' } });
   const text = mock.runPrompt.mock.calls[0][0].prompt;
   expect(mock.readMaintenance).toHaveBeenCalledWith({ visibility: { readiness: 'ready', workspaces: [] } });
   expect(text).toContain('Read the development maintenance evidence first');
-  expect(text).toContain('return to the existing Eidoverse playbook');
+  expect(text).toContain('always include a brief user-visible thinkingSummary');
+  expect(result.summary).toBe('Checked: maintenance evidence. No Mind tools run.');
+  expect(result.events).toEqual([]);
   expect(text).not.toContain('# Recent user actions');
+});
+
+it('keeps a quiet maintenance decision visible without feeding it into conversational recall', async () => {
+  mock.root.config.persistentMindMaintainer = { enabled: true, appIds: ['portos'] };
+  mock.runPrompt.mockResolvedValueOnce({ text: JSON.stringify({ message: '', thinkingSummary: 'No retry: the blocker is unchanged.' }) });
+  const result = await createPersistentMindTurnAdapter().run({ ...profile, turnId: 'maintenance-note', wake: { kind: 'self' }, context: { text: 'Identity' } });
+  expect(result.events).toEqual([expect.objectContaining({ kind: 'mind.working-note', data: { displayText: 'No retry: the blocker is unchanged.', visibility: 'user-summary' } })]);
 });
 
 describe('naming on authorized turns', () => {

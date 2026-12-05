@@ -424,7 +424,7 @@ const currentWakeText = (wake, maintenancePrompt) => {
     return `A human message is waiting. Reply directly to it.\nmessageId=${wake.message?.id || 'unknown'}\n${wake.message?.text || ''}${attachmentNote}`;
   }
   return `This is a self-directed wake. There is no human message or implied request. Do not invent one (including workouts, weather, inbox triage, or phone calls). ${maintenancePrompt ? 'Read the development maintenance evidence first; act only on new exceptions.' : 'Use the standing playbook to decide whether a bounded check or action is useful.'}
-Report only material changes, verified useful outcomes, or specific operator decisions. Keep routine counts and unchanged warnings in the existing evidence, not in conversation or new memories. If there is nothing to report or act on, leave message and thinkingSummary empty, use empty arrays and null selfWake. The normal cadence continues without requesting another wake. Request an extra wake only for a bounded follow-up with a concrete reason to expect new evidence. Report a persistent tool refusal once; wait for relevant prerequisites to change rather than retrying or recapping it. Do not use Eidoverse chat, speech, projection, or travel as a heartbeat.
+Report only material changes, verified useful outcomes, or specific operator decisions. Keep routine counts and unchanged warnings in the existing evidence, not in conversation or new memories. If there is nothing to report or act on, leave message empty, use empty arrays and null selfWake. ${maintenancePrompt ? 'For this maintenance wake, always include a brief user-visible thinkingSummary: checks reviewed, decision, and verified actions or none. Mark missing or partial checks unverified.' : 'Leave thinkingSummary empty if there is nothing useful to note.'} The normal cadence continues without requesting another wake. Request an extra wake only for a bounded follow-up with a concrete reason to expect new evidence. Report a persistent tool refusal once; wait for relevant prerequisites to change rather than retrying or recapping it. Do not use Eidoverse chat, speech, projection, or travel as a heartbeat.
 Previously recorded wake reason (context, not a new request): ${wake?.reason || 'scheduled reflection'}`;
 };
 
@@ -681,10 +681,12 @@ export function createPersistentMindTurnAdapter() {
       const userActionsPrompt = root.config?.persistentMindMaintainer?.enabled ? '' : await readPersistentMindUserActionsPrompt();
       const visitContinuationPrompt = await readPersistentMindVisitContinuationPrompt({ capabilities: taskAccess });
       let maintenancePrompt = '';
+      let maintenanceWakeSummary;
       if (root.config?.persistentMindMaintainer?.enabled) {
         const maintenance = await import('./persistentMindMaintenanceContext.js');
-        maintenancePrompt = maintenance.buildPersistentMindMaintenancePrompt(
-          await maintenance.readPersistentMindMaintenanceContext({ visibility }));
+        const evidence = await maintenance.readPersistentMindMaintenanceContext({ visibility });
+        maintenancePrompt = maintenance.buildPersistentMindMaintenancePrompt(evidence);
+        if (wake?.kind === 'self') maintenanceWakeSummary = (results) => maintenance.summarizePersistentMindMaintenanceWake(evidence, results);
       }
       // Only the very first build of the turn ages the lease and traces —
       // every later rebuild (after a tool round) reuses the same turnId with
@@ -968,7 +970,8 @@ export function createPersistentMindTurnAdapter() {
       const events = continuationRefusal ? [continuationRefusal] : [];
       if (parsed.thinkingSummary) {
         events.push({
-          kind: 'mind.thought',
+          // Quiet maintenance notes are for the operator, not future prompt recall.
+          kind: maintenanceWakeSummary && !message ? 'mind.working-note' : 'mind.thought',
           id: `thought:${turnId}`,
           data: { displayText: parsed.thinkingSummary, visibility: 'user-summary' },
         });
@@ -1004,6 +1007,7 @@ export function createPersistentMindTurnAdapter() {
       });
       return {
         output: result.text,
+        ...(maintenanceWakeSummary ? { summary: maintenanceWakeSummary(completedToolResults) } : {}),
         events,
         selfWake: parsed.selfWake ? {
           reason: parsed.selfWake.reason,

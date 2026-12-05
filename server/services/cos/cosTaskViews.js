@@ -171,6 +171,16 @@ export async function getPendingTaskIds() {
   return sources.flat();
 }
 
+// Only aggregate blocked work for status displays; do not clone task bodies.
+export async function countBlockedTasks() {
+  const sources = await Promise.all(TASK_SOURCES.map(async (source) => {
+    const snapshot = await readTaskSnapshot(source);
+    snapshot.blockedCount ??= snapshotPartitions(snapshot).open.filter(task => task.status === 'blocked').length;
+    return snapshot.blockedCount;
+  }));
+  return sources.reduce((total, count) => total + count, 0);
+}
+
 /**
  * Telemetry reads only diagnostics-bearing records, never full prompts or
  * grouped history. Derive per snapshot and reuse the cache's write invalidation;

@@ -634,6 +634,18 @@ describe('cosTaskStore working-set cache (#3497)', () => {
     expect(await getPendingTaskIds()).toEqual([]);
   });
 
+  it('counts blocked work in both queues and refreshes after state changes', async () => {
+    const { countBlockedTasks } = await import('./cosTaskViews.js');
+    expect(await countBlockedTasks()).toBe(0);
+    const user = await addTask({ description: 'Example blocked user task' }, 'user');
+    const internal = await addTask({ description: 'Example blocked CoS task' }, 'internal');
+    await updateTask(user.id, { status: 'blocked' }, 'user');
+    await updateTask(internal.id, { status: 'blocked' }, 'internal');
+    expect(await countBlockedTasks()).toBe(2);
+    await updateTask(user.id, { status: 'completed' }, 'user');
+    expect(await countBlockedTasks()).toBe(1);
+  });
+
   it('projects approval state without cloning the queue and refreshes after writes', async () => {
     expect(await getCosApprovalView()).toEqual({ awaitingApproval: [], autoApprovedCount: 0 });
     await addTask({ description: 'auto sys', approvalRequired: false }, 'internal');

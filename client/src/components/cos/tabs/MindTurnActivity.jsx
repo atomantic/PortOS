@@ -12,6 +12,7 @@ const ACTIVITY_LABELS = {
 };
 
 function activityText(event) {
+  if (event.kind === 'mind.turn.completed' && event.data?.summaryText) return event.data.summaryText;
   if (event.kind === 'mind.model.progress') return mindModelProgressLabel(event.data);
   return ACTIVITY_LABELS[event.kind] || eventText(event) || eventLabel(event.kind);
 }
@@ -26,14 +27,15 @@ export default function MindTurnActivity({ activity, progress, selectedEventId, 
   const noteCount = activity.filter(({ kind }) => kind === 'mind.thought' || kind === 'mind.working-note').length;
   const summary = active
     ? progress.phase === 'stalled' ? 'Stalled, checking…' : progress.stage || 'Preparing context'
-    : ACTIVITY_LABELS[latest.kind] || eventLabel(latest.kind);
+    : latest.kind === 'mind.turn.completed' && latest.data?.summaryText
+      ? latest.data.summaryText : ACTIVITY_LABELS[latest.kind] || eventLabel(latest.kind);
   return (
     <li className="rounded-xl border border-port-border bg-port-bg/60 text-xs text-port-text-muted">
       <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setExpanded(!open)}
         className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2.5 text-left hover:text-port-text">
         <ChevronDown size={14} className={open ? '' : '-rotate-90'} aria-hidden="true" />
         <span className="font-medium text-port-text">{active ? 'Live turn activity' : 'Turn activity'}</span>
-        <span>{summary}</span>
+        <span className="min-w-0 break-words">{summary}</span>
         {noteCount > 0 && <span>{noteCount} {noteCount === 1 ? 'working note' : 'working notes'}</span>}
         <time className="ml-auto" dateTime={first.at}>{formatDateTime(first.at)}</time>
       </button>

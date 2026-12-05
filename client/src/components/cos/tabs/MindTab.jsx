@@ -47,7 +47,7 @@ const MIND_PANELS = new Set(['context', 'journal', 'memories', 'maintenance', 't
 // compacts older trajectory into context — it recaps the mind's own history, so
 // rendering it as a bubble makes every wake open with a wall of recap. It stays
 // reachable through the Activity toggle and the event detail panel.
-const ACTIVITY_KINDS = new Set(['mind.summary', 'mind.model.result', 'mind.turn.completed', 'mind.model.request', 'mind.wake']);
+const ACTIVITY_KINDS = new Set(['mind.summary', 'mind.model.result', 'mind.turn.completed', 'mind.model.request', 'mind.wake', 'mind.maintainer.reservation']);
 const TURN_ACTIVITY_KINDS = new Set([
   'mind.wake', 'mind.model.request', 'mind.model.progress', 'mind.model.call',
   'mind.working-note', 'mind.thought', 'mind.capability.request', 'mind.capability.result',
