@@ -1,5 +1,5 @@
 /**
- * Decision-classifier engine ids, each profile's engine order, the availability rule, the Laya margin floor and the `decisionClassifiers` engine-pin settings schema.
+ * Decision-classifier engine ids, each profile's engine order, the availability rule, the Laya margin floor, own-text decision modes and the `decisionClassifiers` settings schema.
  *
  * Pure: no I/O, no settings read, no scorer. `services/decisionEngines.js` owns the scoring and the status reads.
  *
@@ -35,10 +35,37 @@ export const DECISION_PROFILES = Object.freeze(DECISION_CLASSIFIER_ENGINES.map((
  */
 export const LAYA_DECISION_MIN_MARGIN = 0.5;
 
+/**
+ * How a decision over the operator's own text (`source: null`) is used beside the
+ * chat call that already answers it. Such a decision has no ingress channel and
+ * so no per-source `jevMode`; this is its counterpart.
+ *   disabled — no engine is asked.
+ *   shadow   — the chat model answers; the classifier is compared and counted.
+ *   prefer   — a classifier verdict may change the outcome, in the way its caller
+ *              documents; an abstention or an engine that cannot run changes nothing.
+ */
+export const OWN_TEXT_DECISION_MODES = Object.freeze(['disabled', 'shadow', 'prefer']);
+export const OWN_TEXT_DECISION_DEFAULT_MODE = 'shadow';
+
+/** The decisions whose mode the operator sets. */
+export const OWN_TEXT_MODE_DECISION_IDS = Object.freeze(['brain-destination', 'importer-content-type']);
+
+/** The stored modes, and the `decisionModes` field of `PUT /api/local-llm/jev/policy`. */
+export const ownTextDecisionModesSchema = z.object(Object.fromEntries(
+  OWN_TEXT_MODE_DECISION_IDS.map((id) => [id, z.enum(OWN_TEXT_DECISION_MODES).optional()]),
+)).strict();
+
 /** The stored `decisionClassifiers` settings slice. */
 export const decisionClassifierSettingsSchema = z.object({
   engine: z.enum(DECISION_ENGINE_PINS).optional(),
+  modes: ownTextDecisionModesSchema.optional(),
 }).strict();
+
+/** A decision's stored mode. Absent or unrecognized reads as shadow, never as permission to answer. */
+export function resolveOwnTextDecisionMode(slice, decisionId) {
+  const stored = OWN_TEXT_MODE_DECISION_IDS.includes(decisionId) ? slice?.modes?.[decisionId] : undefined;
+  return OWN_TEXT_DECISION_MODES.includes(stored) ? stored : OWN_TEXT_DECISION_DEFAULT_MODE;
+}
 
 /** Body of `PUT /api/local-llm/decision-classifiers/engine`. */
 export const decisionEnginePinRequestSchema = z.object({

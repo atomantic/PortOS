@@ -16,6 +16,24 @@ const SOURCES = [
 ];
 const CONSEQUENCES = { disabled: 'No Jev scoring for this source.', off: 'Compare with chat without changing its answer.', prefer: 'Use local decisions; fall back to chat on abstention or failure.', only: 'Use local decisions; skip unresolved items.' };
 const MODES = { disabled: 'Disabled', off: 'Shadow', prefer: 'Prefer local', only: 'Local only' };
+// Decisions over the operator's own text have no source policy; each has a mode of its own.
+// `prefer` is labelled by what the verdict does for that decision.
+const OWN_TEXT_DECISIONS = [
+  { id: 'brain-destination', label: 'Brain capture second opinion',
+    modes: { disabled: 'Disabled', shadow: 'Shadow', prefer: 'Hold disputed captures for review' },
+    consequences: {
+      disabled: 'No scoring; the chat classifier files captures.',
+      shadow: 'The chat classifier files captures; the classifier is compared afterwards and changes nothing.',
+      prefer: 'When Jev chooses a different destination and the chat classifier is under 80% confident, the capture waits in Needs Review with both destinations named. Nothing is filed or moved by Jev.',
+    } },
+  { id: 'importer-content-type', label: 'Importer content-type auto-detect',
+    modes: { disabled: 'Disabled', shadow: 'Shadow', prefer: 'Prefer local' },
+    consequences: {
+      disabled: 'No scoring; the chat model detects the content type.',
+      shadow: 'The chat model detects the content type; the classifier is compared afterwards.',
+      prefer: 'The classifier answers without a chat call; chat answers when it abstains or cannot run.',
+    } },
+];
 
 export default function JevIntegrations({ registry, status }) {
   const { features, error: featureError } = useInstanceFeatures();
@@ -65,6 +83,20 @@ export default function JevIntegrations({ registry, status }) {
             <option value="enabled">Enabled — on-demand advisory</option><option value="disabled">Disabled</option>
           </select>
         </div>
+        {OWN_TEXT_DECISIONS.map(({ id, label, modes, consequences }) => {
+          const mode = policy?.decisionModes?.[id] || 'shadow';
+          return (
+            <div key={id} className="min-w-0">
+              <label htmlFor={`jev-decision-${id}`} className="block text-xs text-gray-300 mb-1">{label}</label>
+              <select id={`jev-decision-${id}`} value={mode}
+                onChange={event => save({ decisionModes: { [id]: event.target.value } })}
+                className="w-full bg-port-bg border border-port-border rounded p-2 text-sm text-white">
+                {Object.entries(modes).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+              </select>
+              <p className="text-xs text-gray-300 mt-1">{consequences[mode]}</p>
+            </div>
+          );
+        })}
       </fieldset>
       <p className="text-xs text-gray-400">Scope adherence runs when you click Check scope on an issue or PR: retrieve up to three relevant PRD.md / GOALS.md clauses, then score each change against a clause. It does not block completion. Stacker News uses Jev only to escalate; an allowed / low-risk answer still requires the existing analysis. GitHub notification sorting runs only for accounts in Assist or Autopilot.</p>
       <p className="text-xs text-gray-400">Agent-completion goal fidelity uses a separate chat-model reviewer, with forge verification for merge objectives. Jev does not grade those completions. <Link to="/models/code-reviewers" className="text-port-accent underline">Manage completion reviews</Link></p>

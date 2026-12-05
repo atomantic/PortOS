@@ -1,3 +1,4 @@
+import { OWN_TEXT_MODE_DECISION_IDS, resolveOwnTextDecisionMode } from '../../lib/decisionEngineSettings.js'
 import { jevPolicyPatchSchema, resolveUntrustedContentPolicy } from '../../lib/untrustedContent.js'
 import { readSettingsStrict, updateSettingsWith } from '../../services/settings.js'
 import { Router } from '../../lib/http/index.js'
@@ -40,6 +41,7 @@ const presentJevPolicy = (settings) => ({
     const policy = resolveUntrustedContentPolicy(settings.untrustedContent, source)
     return [source, policy ? { jevMode: policy.jevMode, jevMinMargin: policy.jevMinMargin } : null]
   })),
+  decisionModes: Object.fromEntries(OWN_TEXT_MODE_DECISION_IDS.map(id => [id, resolveOwnTextDecisionMode(settings.decisionClassifiers, id)])),
 })
 
 router.get('/jev/policy', asyncHandler(async (_req, res) => {
@@ -59,7 +61,9 @@ router.put('/jev/policy', asyncHandler(async (req, res) => {
     return { ...current, untrustedContent: { ...policy,
       ...(patch.scopeAdherenceEnabled === undefined ? {} : { scopeAdherenceEnabled: patch.scopeAdherenceEnabled }),
       sources,
-    } }
+    }, ...(patch.decisionModes ? { decisionClassifiers: { ...current.decisionClassifiers,
+      modes: { ...current.decisionClassifiers?.modes, ...patch.decisionModes },
+    } } : {}) }
   }, { actor: 'user' })
   res.json(presentJevPolicy(updated))
 }))

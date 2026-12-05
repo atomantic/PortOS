@@ -13,6 +13,8 @@ import {
   jevMinMarginFor,
   jevValueForHypothesis,
 } from './jevDecisions.js';
+import { manualDestinationEnum } from './brainSchemas.js';
+import { IMPORTER_CONTENT_TYPES } from './importerContentTypes.js';
 import { layaQuestionsRequestSchema, layaScoreRequestSchema } from './layaMlx.js';
 import { untrustedContentPolicySchema } from './untrustedContent.js';
 import { UNTRUSTED_CONTENT_SOURCES } from './untrustedContentSources.js';
@@ -149,6 +151,9 @@ describe('shipped jev decisions', () => {
       'forge-maintenance-disposition': z.enum(['inspect-trusted-change', 'defer']),
       'github-notification-sort': z.enum(ASSIST_VERDICTS),
       'scope-adherence': z.enum(['aligned', 'unrelated', 'contradicts']),
+      // Every collection a capture can be filed to: `unknown` is an abstention, not an option.
+      'brain-destination': manualDestinationEnum,
+      'importer-content-type': z.enum(IMPORTER_CONTENT_TYPES),
     };
     expect(Object.keys(enums).sort()).toEqual([...JEV_DECISION_IDS].sort());
     for (const [id, contract] of Object.entries(enums)) {

@@ -297,6 +297,78 @@ export const JEV_DECISIONS = Object.freeze({
       }),
     ]),
   }),
+
+  // A second opinion on where a Brain capture belongs. The chat classifier still
+  // decides and extracts the fields; a different answer here can only hold a
+  // capture for review (`services/brain/brain.js`), so no option needs a wider
+  // floor than the others. `unknown` is not an option: an abstention says that.
+  'brain-destination': Object.freeze({
+    source: null,
+    label: 'Brain capture destination',
+    minMargin: 0.3,
+    profile: 'accurate',
+    question: 'What is this note mainly about?',
+    options: Object.freeze([
+      Object.freeze({
+        value: 'people',
+        hypothesis: 'This note is mainly about a specific person: who they are, a fact about them, or a follow-up owed to them.',
+        choice: 'person: one specific person, a fact about them, or a follow-up with them',
+      }),
+      Object.freeze({
+        value: 'projects',
+        hypothesis: 'This note tracks progress on a multi-step project and what comes next.',
+        choice: 'project: ongoing multi-step work and its next step',
+      }),
+      Object.freeze({
+        value: 'ideas',
+        hypothesis: 'This note is an idea or a "what if" question about something that could be made or tried.',
+        choice: 'idea: an idea or "what if" to explore later',
+      }),
+      Object.freeze({
+        value: 'admin',
+        hypothesis: 'This note is a one-off task, errand, or appointment, often with a deadline or a scheduled time.',
+        choice: 'admin: a one-off task, errand, or appointment',
+      }),
+      Object.freeze({
+        value: 'memories',
+        hypothesis: 'This note tells of an event the writer lived through and how it felt.',
+        choice: 'memory: a personal experience and how it felt',
+      }),
+    ]),
+  }),
+
+  // The Importer's content-type auto-detect over the head of a pasted
+  // manuscript. It pre-selects a radio the operator can change before anything
+  // is analyzed, so every option shares the decision floor.
+  'importer-content-type': Object.freeze({
+    source: null,
+    label: 'Importer content type',
+    minMargin: 0.3,
+    profile: 'accurate',
+    question: 'What literary form is this text written in?',
+    options: Object.freeze([
+      Object.freeze({
+        value: 'short-story',
+        hypothesis: 'This text is narrative prose fiction that is not divided by chapter, act, page, or panel headings.',
+        choice: 'short-story: prose fiction with no chapter headings',
+      }),
+      Object.freeze({
+        value: 'novel',
+        hypothesis: 'This text is a novel: narrative prose with chapter headings or numbered sections.',
+        choice: 'novel: prose fiction with chapter headings or numbered sections',
+      }),
+      Object.freeze({
+        value: 'screenplay',
+        hypothesis: 'This text is a film or television screenplay whose scenes open with INT. or EXT. headings.',
+        choice: 'screenplay: a film or TV script with INT. or EXT. scene headings and character cues',
+      }),
+      Object.freeze({
+        value: 'comic-script',
+        hypothesis: 'This text is a comic-book script with PAGE and PANEL headings and art direction for each panel.',
+        choice: 'comic-script: a comic script with PAGE and PANEL headings',
+      }),
+    ]),
+  }),
 });
 
 export const JEV_DECISION_IDS = Object.freeze(Object.keys(JEV_DECISIONS));
