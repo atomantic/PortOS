@@ -31,7 +31,6 @@ vi.mock('./echo.js', () => ({
   rememberTtsSentence: vi.fn(),
 }));
 vi.mock('../brain/brainJournal.js', () => ({ appendJournal: vi.fn(), getToday: vi.fn() }));
-vi.mock('./confirmGate.js', () => ({ resolvePending: vi.fn(), isExpired: vi.fn() }));
 
 const { runTurn } = await import('./pipeline.js');
 

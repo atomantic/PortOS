@@ -157,9 +157,6 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
 
   const onInterrupt = () => {
     state.ctrl?.abort();
-    // Clear any pending destructive-confirmation gate — after an interrupt
-    // the user's next "yes" should NOT confirm a stale, abandoned action.
-    state.pendingDestructive = null;
     socket.emit('voice:idle', { reason: 'interrupted' });
   };
 
@@ -167,7 +164,6 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
     state.ctrl?.abort();
     state.history = [];
     state.dictation = { enabled: false, date: null };
-    state.pendingDestructive = null;
     // The cleared history no longer holds the last shared frame, so the next
     // turn re-attaches it even when the screen did not change.
     if (state.images) state.images.lastFrame = null;
@@ -204,7 +200,6 @@ export const createTurnHandlers = (socket, { isRealtimeActive }) => {
         ref: e.ref,
         ...(typeof e.kind === 'string' && { kind: e.kind.slice(0, 32) }),
         label: e.label.slice(0, 160),
-        ...(e.guard === 'confirm' && { guard: 'confirm' }),
         ...(e.active === true && { active: true }),
         ...(typeof e.type === 'string' && { type: e.type.slice(0, 32) }),
         ...(typeof e.value === 'string' && { value: e.value.slice(0, 160) }),

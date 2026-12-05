@@ -17,7 +17,7 @@ vi.mock('./browserLlm', () => ({
 
 import { promptNano, nanoAvailability } from './browserLlm';
 import {
-  resolveTurn, resolveNavIntent, isActionIntent, isCapabilityQuery, looksLikeConfirmationFollowup,
+  resolveTurn, resolveNavIntent, isActionIntent, isCapabilityQuery, isBareReply,
   cleanNanoReply, isEscalate, buildRouterSystemPrompt, TIER,
 } from './voiceFastPath';
 import { THEME_LIST } from '../themes/themeCatalog';
@@ -121,16 +121,12 @@ describe('isCapabilityQuery', () => {
   });
 });
 
-describe('looksLikeConfirmationFollowup', () => {
-  it('is true after a gate prompt', () => {
-    expect(looksLikeConfirmationFollowup('do it', 'That looks destructive — confirm by saying "yes" or "cancel".')).toBe(true);
-  });
+describe('isBareReply', () => {
   it('is true for a bare yes/no/cancel', () => {
-    expect(looksLikeConfirmationFollowup('yes', '')).toBe(true);
-    expect(looksLikeConfirmationFollowup('cancel', '')).toBe(true);
+    ['yes', 'cancel', 'Go ahead.', 'never mind'].forEach((t) => expect(isBareReply(t), t).toBe(true));
   });
   it('is false for a normal sentence that merely starts with yes', () => {
-    expect(looksLikeConfirmationFollowup('yes I really like that idea', '')).toBe(false);
+    expect(isBareReply('yes I really like that idea')).toBe(false);
   });
 });
 
@@ -192,9 +188,10 @@ describe('resolveTurn', () => {
     expect(promptNano).not.toHaveBeenCalled();
   });
 
-  it('defers a confirmation follow-up to the server', async () => {
-    const d = await resolveTurn('yes', { ...base, lastAssistantReply: 'confirm by saying yes or cancel' });
-    expect(d).toMatchObject({ tier: TIER.SERVER, reason: 'confirm-followup' });
+  it('defers a bare yes/no to the server, which holds the conversation', async () => {
+    const d = await resolveTurn('yes', base);
+    expect(d).toMatchObject({ tier: TIER.SERVER, reason: 'bare-reply' });
+    expect(promptNano).not.toHaveBeenCalled();
   });
 
   it('resolves nav via tier 1 without touching Nano', async () => {

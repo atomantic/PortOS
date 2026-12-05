@@ -79,12 +79,12 @@ function DeliveryReconciliation({ draft, onReconciled }) {
       </label>
       <div className="flex flex-wrap gap-2">
         <button disabled={!checkedMailbox || pending} aria-busy={pending}
-          data-voice-guard="confirm" onClick={() => reconcile('sent')}
+          onClick={() => reconcile('sent')}
           className="min-h-[44px] px-3 rounded bg-port-success/20 text-port-success disabled:opacity-50">
           Confirm sent
         </button>
         <button disabled={!checkedMailbox || pending} aria-busy={pending}
-          data-voice-guard="confirm" onClick={() => reconcile('not_sent')}
+          onClick={() => reconcile('not_sent')}
           className="min-h-[44px] px-3 rounded bg-port-warning/20 text-port-warning disabled:opacity-50">
           Confirm not sent
         </button>
@@ -362,6 +362,9 @@ export default function DraftsTab({ accounts }) {
                     which have no programmatic send channel) never offer Send —
                     messageSender can't deliver them, so the button would only
                     fail. Send them yourself from the Messages/Signal app. */}
+                {/* Send goes out from the user's account and cannot be recalled, so
+                    the click is the user's own: the control stays out of the voice
+                    index (ETHOS §4). Approving a draft by voice still works. */}
                 {draft.status === 'approved' && !isCopyOnly(draft) && editingId !== draft.id && (
                   <button
                     onClick={() => handleSend(draft.id)}
@@ -369,7 +372,7 @@ export default function DraftsTab({ accounts }) {
                     title="Send" aria-label="Send"
                     disabled={sendingIds.has(draft.id) || needsTeamsRecipient(draft)}
                     aria-busy={sendingIds.has(draft.id)}
-                    data-voice-guard="confirm"
+                    data-voice-guard="exclude"
                   >
                     {sendingIds.has(draft.id) ? <RefreshCw size={16} className="animate-spin" /> : <Send size={16} />}
                   </button>

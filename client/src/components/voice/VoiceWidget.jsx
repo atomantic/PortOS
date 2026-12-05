@@ -278,7 +278,6 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
     personality,
     tts,
     dictationActive,
-    history,
     pendingImagesRef: images.pendingRef,
     disposedRef,
     turnGenerationRef,

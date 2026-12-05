@@ -203,10 +203,7 @@ export const createCallHostHandlers = (socket, { state, startHostWhenEnabled, ca
     // whether or not a reply turn is still actively generating.
     if (!wasSpeaking && call.endpointer.speaking) {
       socket.emit('voice:tts:cancel', { reason: 'barge-in' });
-      if (call.busy) {
-        call.ctrl?.abort();
-        state.pendingDestructive = null;
-      }
+      if (call.busy) call.ctrl?.abort();
     }
     if (!utterance) return;
     noteCallerSpeech();

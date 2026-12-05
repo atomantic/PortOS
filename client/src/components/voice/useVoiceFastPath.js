@@ -21,7 +21,6 @@ export function useVoiceFastPath({
   personality,
   tts,
   dictationActive,
-  history,
   pendingImagesRef,
   disposedRef,
   turnGenerationRef,
@@ -37,7 +36,6 @@ export function useVoiceFastPath({
   const personalityRef = useRef(personality);
   const ttsRef = useRef(tts);
   const dictationActiveRef = useRef(dictationActive);
-  const lastAssistantReplyRef = useRef('');
   const navEntriesRef = useRef([]);
   const navFetchRef = useRef(null);
 
@@ -50,18 +48,6 @@ export function useVoiceFastPath({
   useLayoutEffect(() => {
     dictationActiveRef.current = dictationActive;
   }, [dictationActive]);
-
-  // Track the most recent completed assistant reply so the cascade can detect a
-  // destructive-confirmation follow-up ("yes"/"cancel" after a gate prompt) and
-  // route it to the server instead of the on-device model.
-  useEffect(() => {
-    for (let i = history.length - 1; i >= 0; i--) {
-      if (history[i]?.role === 'assistant') {
-        lastAssistantReplyRef.current = history[i].text || '';
-        return;
-      }
-    }
-  }, [history]);
 
   // Load the palette nav manifest so tier-1 trigger navigation ("go to tasks")
   // can resolve against the same routes ⌘K uses. Memoized + self-healing: a
@@ -126,7 +112,6 @@ export function useVoiceFastPath({
         personality: personalityRef.current || {},
         navEntries: navEntriesRef.current,
         dictationActive: dictationActiveRef.current,
-        lastAssistantReply: lastAssistantReplyRef.current,
       });
     } catch {
       return false;

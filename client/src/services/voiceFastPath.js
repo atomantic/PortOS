@@ -121,16 +121,13 @@ const CAPABILITY_QUERY = /\bwhat (?:can|do) you (?:do|help|assist|offer)\b|\bwha
 
 export const isCapabilityQuery = (text) => CAPABILITY_QUERY.test(String(text || '').toLowerCase());
 
-// ─── Server-only follow-ups (confirmation / bare yes-no) ────────────────────
-// A destructive-action confirmation gate lives server-side; the "yes"/"cancel"
-// that answers it MUST reach the server, not Nano. Detect it two ways: the
-// prior assistant line looked like the gate prompt, or the utterance is a bare
-// affirmation/denial (rare as genuine chat, safe to route server-side).
-const CONFIRM_PROMPT_RE = /confirm by saying|say ["']?yes["']? or ["']?cancel["']?|looks destructive/i;
-const BARE_CONFIRM_RE = /^(yes|yeah|yep|yup|sure|confirm|confirmed|do it|go ahead|okay do|no|nope|cancel|nevermind|never mind)\b[.!\s]*$/i;
+// ─── Server-only follow-ups (bare yes-no) ───────────────────────────────────
+// A bare affirmation or denial answers something the server said last turn. The
+// on-device tier sees only this utterance, so it cannot know what "yes" means;
+// route it to the server, which holds the conversation.
+const BARE_REPLY_RE = /^(yes|yeah|yep|yup|sure|confirm|confirmed|do it|go ahead|okay do|no|nope|cancel|nevermind|never mind)\b[.!\s]*$/i;
 
-export const looksLikeConfirmationFollowup = (text, lastAssistantReply) =>
-  CONFIRM_PROMPT_RE.test(String(lastAssistantReply || '')) || BARE_CONFIRM_RE.test(String(text || '').trim());
+export const isBareReply = (text) => BARE_REPLY_RE.test(String(text || '').trim());
 
 // ─── Tier 2: Nano routing prompt + reply hygiene ────────────────────────────
 export const buildRouterSystemPrompt = (personality = {}) => {
@@ -178,7 +175,6 @@ export const cleanNanoReply = (raw) => {
  * @param {object} [ctx.personality]     cfg.llm.personality (name/speechStyle for Nano)
  * @param {Array}  [ctx.navEntries]      palette nav manifest entries
  * @param {boolean}[ctx.dictationActive] server dictation in progress → always server
- * @param {string} [ctx.lastAssistantReply] prior assistant line (confirmation detection)
  * @param {AbortSignal} [ctx.signal]
  */
 export const resolveTurn = async (transcript, {
@@ -186,7 +182,6 @@ export const resolveTurn = async (transcript, {
   personality = {},
   navEntries = [],
   dictationActive = false,
-  lastAssistantReply = '',
   signal,
 } = {}) => {
   const text = String(transcript || '').trim();
@@ -194,7 +189,7 @@ export const resolveTurn = async (transcript, {
 
   // State the server owns — never intercept these.
   if (dictationActive) return { tier: TIER.SERVER, reason: 'dictation' };
-  if (looksLikeConfirmationFollowup(text, lastAssistantReply)) return { tier: TIER.SERVER, reason: 'confirm-followup' };
+  if (isBareReply(text)) return { tier: TIER.SERVER, reason: 'bare-reply' };
 
   if (voiceClockIntent(text)) return { tier: TIER.SERVER, reason: 'live-clock' };
 
