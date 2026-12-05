@@ -255,7 +255,9 @@ node scripts/portos-api.js decide --question "Is this a bug report?" \
 ```
 
 `POST /api/local-llm/decide` takes `{ premise, question, options,
-minMargin?, profile?, untrusted? }` with 2 to 12 unique options. It
+minMargin?, profile?, untrusted? }` with 2 to 12 unique options, or
+`{ premise, decisionId, minMargin?, untrusted? }` for a registered
+decision. It
 answers `{ ok: true, kind: "decided", choice, index, margin, confidence,
 engine }` or `{ ok: true, kind: "abstained", choice: null, ... }`.
 PortOS-spawned agents and the Persistent Mind get the same call as the
@@ -293,6 +295,19 @@ no answer: the caller decides, and never takes the leading option.
   are the caller's own wording and are not screened.
 - A question and option too long for Jev's sentence are refused with
   `decide-wording-too-long` (400) when Jev would answer.
+- `decisionId` in place of `question`, `options` and `profile` asks a
+  registered decision over your own text (`brain-destination`,
+  `importer-content-type` or `memory-worth-extracting`) through the
+  router its integration uses: its shipped wording, adopted head and
+  floors. `choice` is then one of that decision's option values. It
+  answers only while that decision's stored mode is `prefer`, the
+  setting past **Shadow** on the Integrations tab; in **Shadow** or
+  **Disabled** the call is refused with `decide-decision-not-preferred`
+  (409) and no engine is asked. Decisions
+  over mail, issues and other outside sources are not reachable this
+  way: their source policy and screen belong to their integration. From
+  the command line: `decide --decision brain-destination --premise-file
+  note.txt`.
 - The route logs none of the request's text, and ad-hoc calls are not
   counted in the agreement counters: no chat answer exists to compare
   them with.

@@ -3,10 +3,11 @@ import express from '../../lib/http/index.js';
 import { errorEvents, errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 import { detectSystemCapabilities } from '../../lib/systemCapabilities.js';
-import { jevTemplateHypotheses } from '../../lib/jevDecisions.js';
+import { JEV_DECISIONS, jevHypotheses, jevTemplateHypotheses } from '../../lib/jevDecisions.js';
 import { resetDecisionEngineStates } from '../../services/decisionEngines.js';
 import { isInstanceFeatureEnabled } from '../../services/instanceFeatures.js';
 import { decide, getJevStatus } from '../../services/jev.js';
+import { getAdoptedJevHeadSlug } from '../../services/jevHeads.js';
 import { getLayaStatus, scoreLayaQuestions } from '../../services/layaMlx.js';
 import { runModelAbuseScan } from '../../services/modelAbuseGuard.js';
 import { readSettingsStrict, updateSettingsWith } from '../../services/settings.js';
@@ -22,6 +23,14 @@ vi.mock('../../services/jev.js', () => ({ getJevStatus: vi.fn(), decide: vi.fn()
 vi.mock('../../services/layaMlx.js', () => ({ getLayaStatus: vi.fn(), scoreLayaQuestions: vi.fn() }));
 vi.mock('../../services/modelAbuseGuard.js', () => ({ runModelAbuseScan: vi.fn() }));
 vi.mock('../../services/settings.js', () => ({ readSettingsStrict: vi.fn(), updateSettingsWith: vi.fn() }));
+// Every cached-store write in this graph, the agreement counters among them: a decide call must make none.
+const storeWrites = vi.hoisted(() => vi.fn());
+vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, createCachedStore: (...args) => ({ ...actual.createCachedStore(...args), mutate: async (...write) => { storeWrites(...write); return null; } }) };
+});
+// The adopted head is read from the data root; a registered decision asked by id carries it to Jev.
+vi.mock('../../services/jevHeads.js', () => ({ getAdoptedJevHeadSlug: vi.fn(async () => null) }));
 // The screen lives in the untrusted-content ladder, whose chat-analysis half reaches the provider graph.
 vi.mock('../../services/provider/providers.js', () => ({ getAllProviders: vi.fn(async () => ({ providers: [] })) }));
 
@@ -396,6 +405,133 @@ describe('POST /api/local-llm/decide', () => {
     await ask({ ...body, untrusted: true });
     const written = logs.flatMap((spy) => spy.mock.calls).flat().join('\n');
     for (const secret of [premise, question, ...options]) expect(written).not.toContain(secret);
+    // Nor is an ad-hoc call counted.
+    expect(storeWrites).not.toHaveBeenCalled();
     logs.forEach((spy) => spy.mockRestore());
+  });
+
+  describe('a registered own-text decision asked by id', () => {
+    const decisionId = 'brain-destination';
+    const note = 'Synthetic note: draft the launch checklist for the garden shed build.';
+    const registered = jevHypotheses(decisionId);
+    const values = JEV_DECISIONS[decisionId].options.map((option) => option.value);
+    const settings = (decisionClassifiers) => readSettingsStrict.mockResolvedValue({ corrupt: false, settings: { decisionClassifiers } });
+    const prefer = (extra = {}) => settings({ modes: { [decisionId]: 'prefer' }, ...extra });
+    const says = (value, margin = 0.6) => decide.mockResolvedValue({ ok: true, choice: registered[values.indexOf(value)], margin, confidence: 0.9, abstained: false });
+    const askById = (extra = {}) => ask({ premise: note, decisionId, ...extra });
+
+    beforeEach(() => {
+      prefer();
+      says('projects');
+    });
+
+    it('answers through the decision’s own router: its registered wording, adopted head and floor', async () => {
+      getAdoptedJevHeadSlug.mockResolvedValueOnce('adopted-head');
+      const res = await askById();
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ ok: true, kind: 'decided', choice: 'projects', index: values.indexOf('projects'), margin: 0.6, confidence: 0.9, engine: 'jev' });
+      expect(decide).toHaveBeenCalledExactlyOnceWith({ premise: note, options: registered, head: 'adopted-head', minMargin: JEV_DECISIONS[decisionId].minMargin });
+      expect(getAdoptedJevHeadSlug).toHaveBeenCalledWith(decisionId);
+      // An accurate decision the caller acts on: Laya-MLX is ready here and is not asked.
+      expect(scoreLayaQuestions).not.toHaveBeenCalled();
+      expect(runModelAbuseScan).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['shadow, the default', {}],
+      ['shadow, stored', { modes: { [decisionId]: 'shadow' } }],
+      ['disabled', { modes: { [decisionId]: 'disabled' } }],
+      ['prefer on another decision only', { modes: { 'importer-content-type': 'prefer' } }],
+    ])('refuses with 409 and asks no engine and no guard while the stored mode is %s', async (_label, slice) => {
+      settings(slice);
+      const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const res = await askById({ untrusted: true });
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ code: 'decide-decision-not-preferred', error: expect.stringMatching(/its mode is Shadow or Disabled/) });
+      expect(res.body.choice).toBeUndefined();
+      expect(decide).not.toHaveBeenCalled();
+      expect(scoreLayaQuestions).not.toHaveBeenCalled();
+      expect(runModelAbuseScan).not.toHaveBeenCalled();
+      expect(stderr).not.toHaveBeenCalled();
+      stderr.mockRestore();
+    });
+
+    it('refuses when the settings cannot be read, never reading that as prefer', async () => {
+      readSettingsStrict.mockResolvedValue({ corrupt: true, settings: {} });
+      const res = await askById();
+      expect(res.status).toBe(409);
+      expect(decide).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the feature is off', () => isInstanceFeatureEnabled.mockResolvedValue(false), 'classifiers-disabled'],
+      ['Jev is not installed and Laya-MLX is ready', () => getJevStatus.mockResolvedValue(jevMissing), 'classifiers-not-installed'],
+      ['Jev needs repair', () => getJevStatus.mockResolvedValue({ ready: false, setupState: 'incomplete' }), 'classifiers-not-ready'],
+      ['the engine pin is Laya-MLX', () => prefer({ engine: 'laya-mlx' }), 'classifiers-not-installed'],
+    ])('names the missing condition from the availability read, even in prefer, when %s', async (_label, arrange, code) => {
+      arrange();
+      const res = await askById();
+      expect(res.status).toBe(503);
+      expect(res.body).toMatchObject({ code });
+      expect(decide).not.toHaveBeenCalled();
+      // Laya-MLX is never handed an accurate decision to answer.
+      expect(scoreLayaQuestions).not.toHaveBeenCalled();
+    });
+
+    it('holds the decision’s floor, lets the caller raise it and never lower it', async () => {
+      says('projects', 0.2);
+      expect((await askById({ minMargin: 0 })).body).toEqual({ ok: true, kind: 'abstained', choice: null, index: null, margin: 0.2, confidence: null, engine: 'jev' });
+      expect(decide).toHaveBeenLastCalledWith(expect.objectContaining({ minMargin: JEV_DECISIONS[decisionId].minMargin }));
+
+      says('projects', 0.6);
+      expect((await askById({ minMargin: 0.7 })).body).toMatchObject({ kind: 'abstained', choice: null, margin: 0.6 });
+      expect(decide).toHaveBeenLastCalledWith(expect.objectContaining({ minMargin: 0.7 }));
+
+      decide.mockResolvedValue({ ok: true, choice: null, margin: 0.05, confidence: null, abstained: true });
+      expect((await askById()).body).toMatchObject({ ok: true, kind: 'abstained', choice: null });
+    });
+
+    it('screens outside text first and scores nothing the guard flagged or could not screen', async () => {
+      const order = [];
+      runModelAbuseScan.mockImplementation(async () => { order.push('guard'); return { ok: true, safe: true }; });
+      decide.mockImplementation(async () => { order.push('engine'); return { ok: true, choice: registered[0], margin: 0.6, confidence: 0.9, abstained: false }; });
+      expect((await askById({ untrusted: true })).status).toBe(200);
+      expect(order).toEqual(['guard', 'engine']);
+      expect(runModelAbuseScan).toHaveBeenCalledExactlyOnceWith({ content: note, minBenignScore: expect.any(Number) });
+
+      decide.mockClear();
+      runModelAbuseScan.mockResolvedValue({ ok: true, safe: false });
+      expect((await askById({ untrusted: true })).body).toMatchObject({ code: 'decide-content-blocked' });
+      runModelAbuseScan.mockResolvedValue({ ok: false, code: 'guard-not-installed' });
+      expect((await askById({ untrusted: true })).body).toMatchObject({ code: 'decide-screening-unavailable' });
+      expect(decide).not.toHaveBeenCalled();
+    });
+
+    it('reports an engine fault as a fault and never writes the agreement counters or the note to a log', async () => {
+      const logs = ['log', 'warn', 'error'].map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+      await askById();
+      decide.mockResolvedValueOnce({ ok: false, code: 'jev-timeout' });
+      const res = await askById();
+      expect(res.status).toBe(504);
+      expect(res.body).toMatchObject({ code: 'jev-timeout' });
+      expect(storeWrites).not.toHaveBeenCalled();
+      expect(logs.flatMap((spy) => spy.mock.calls).flat().join('\n')).not.toContain(note);
+      logs.forEach((spy) => spy.mockRestore());
+    });
+
+    it.each([
+      ['a decision over an ingress source', { premise: note, decisionId: 'message-triage' }],
+      ['the ad-hoc template id', { premise: note, decisionId: 'ad-hoc-choice' }],
+      ['an id nobody registered', { premise: note, decisionId: 'constructor' }],
+      ['a question beside the id', { premise: note, decisionId, question }],
+      ['options beside the id', { premise: note, decisionId, options }],
+      ['a profile beside the id', { premise: note, decisionId, profile: 'fast' }],
+      ['neither a question nor an id', { premise: note }],
+    ])('rejects %s with 400', async (_label, payload) => {
+      const res = await ask(payload);
+      expect(res.status).toBe(400);
+      expect(decide).not.toHaveBeenCalled();
+      expect(scoreLayaQuestions).not.toHaveBeenCalled();
+    });
   });
 });
