@@ -19,14 +19,14 @@ import { isPathInsideDir } from '../../lib/pathSafety.js';
 import { createZip } from '../../lib/zipWriter.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { exportOptionsSchema } from '../../lib/fableLoomValidation.js';
-import { computeGraphLayers } from '../../lib/fableLoomGraph.js';
+import { exportOptionsSchema } from '../../lib/fableLoom/fableLoomValidation.js';
+import { computeGraphLayers } from '../../lib/fableLoom/fableLoomGraph.js';
 import {
   FABLELOOM_EXPORT_LIMITS, FABLELOOM_EXPORT_SCHEMA_VERSION,
   fableLoomExportAssetRequests, fableLoomExportOccupancy, inspectFableLoomExport,
   inspectFableLoomExportCharacters, projectFableLoomExportManifest, projectFableLoomExportNode,
   selectFableLoomExportVoice,
-} from '../../lib/fableLoomExport.js';
+} from '../../lib/fableLoom/fableLoomExport.js';
 import { getUniverse } from '../universeBuilder.js';
 import { loadHistory } from '../videoGen/history.js';
 import { trackedRenderMap } from '../renderActivity.js';

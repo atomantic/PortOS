@@ -9,7 +9,7 @@ import { installUpgradeFallback } from '../../lib/upgradeFallback.js';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER, HOST_CONTROL_FORBIDDEN_MESSAGE } from '../../../lib/portosAuthCore.js';
 import { markRemoteServer } from '../../lib/requestOrigin.js';
 import { createTailcatIngressServer } from '../tailcatIngress.js';
-import { EIDOVERSE_ROOT_EXACT_PATHS } from '../../lib/eidoverseProxyRoutes.js';
+import { EIDOVERSE_ROOT_EXACT_PATHS } from '../../lib/eidoverse/eidoverseProxyRoutes.js';
 import { registerSessionRevocation } from '../../sessionRevocation.js';
 import {
   authorizeEidoverseProxyRequest,

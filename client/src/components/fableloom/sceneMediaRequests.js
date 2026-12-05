@@ -16,11 +16,11 @@
  * no universe style to add.
  */
 
-import { FABLELOOM_CAMERA_MOVEMENTS } from '../../../../server/lib/fableLoomCameraMovements.js';
+import { FABLELOOM_CAMERA_MOVEMENTS } from '../../../../server/lib/fableLoom/fableLoomCameraMovements.js';
 import {
   asFableLoomRenderPreferences,
   asFableLoomRenderSettings,
-} from '../../../../server/lib/fableLoomProduction.js';
+} from '../../../../server/lib/fableLoom/fableLoomProduction.js';
 
 // The scene's text plus each addition after it, as `{ prompt, promptAdditions }`.
 const withAdditions = (authored, additions) => {

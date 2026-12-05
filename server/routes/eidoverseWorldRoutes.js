@@ -8,21 +8,21 @@
 
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
-import { eidoverseWorldConfigPatchSchema } from '../lib/eidoverseValidation.js';
+import { eidoverseWorldConfigPatchSchema } from '../lib/eidoverse/eidoverseValidation.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
   eidoverseFoundationIdParamSchema,
   eidoverseFoundationInputSchema,
   eidoverseFoundationQuerySchema,
   eidoverseFoundationTargetSchema,
-} from '../lib/eidoverseFoundations.js';
+} from '../lib/eidoverse/eidoverseFoundations.js';
 import {
   eidoverseControllerArmSchema,
   eidoverseControllerConfigUpdateSchema,
   eidoverseControllerIdParamSchema,
   eidoverseControllerInstallSchema,
   eidoverseRiddleActionSchema,
-} from '../lib/eidoverseControllers.js';
+} from '../lib/eidoverse/eidoverseControllers.js';
 import {
   deleteEidoverseFoundation,
   listEidoverseFoundations,

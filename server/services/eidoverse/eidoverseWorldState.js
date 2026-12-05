@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { atomicWrite, dataPath, ensureDir, readJSONFile } from '../../lib/fileUtils.js';
-import { normalizeEidoverseLabelAliases, safeWorldText as safeText } from '../../lib/eidoverseWorldLabels.js';
+import { normalizeEidoverseLabelAliases, safeWorldText as safeText } from '../../lib/eidoverse/eidoverseWorldLabels.js';
 import {
   EIDOVERSE_ASSET_SLOTS_BY_DISTRICT,
   EIDOVERSE_ASSET_RECIPE_VERSION,
@@ -14,8 +14,8 @@ import {
   extractEidoverseDesignOverrides,
   migrateEidoverseWorldState,
   resolveEidoverseDesign,
-} from '../../lib/eidoverseWorldDesign.js';
-import { eidoverseHostId } from '../../lib/eidoverseWorldSignals.js';
+} from '../../lib/eidoverse/eidoverseWorldDesign.js';
+import { eidoverseHostId } from '../../lib/eidoverse/eidoverseWorldSignals.js';
 import { eidoverseWorldEvents } from './eidoverseWorldEvents.js';
 import { DEFAULT_EIDOVERSE_PROJECTION_RECIPE, EIDOVERSE_PROJECTION_KINDS } from './eidoverseWorldProjection.js';
 import { ensureSelf, getInstanceId } from '../instanceIdentity.js';

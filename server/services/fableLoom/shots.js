@@ -1,10 +1,10 @@
 /** Draft/review timed shots; only apply a complete valid plan to the episode. */
 import { createHash, randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
-import { shotGroupsSchema } from '../../lib/fableLoomValidation.js';
-import { analyzeEpisodeShots, estimatedShotSeconds } from '../../lib/fableLoomShots.js';
-import { analyzeEpisodeGraph } from '../../lib/fableLoomGraph.js';
-import { analyzeStoryOutline, fableLoomEpisodeChallenges } from '../../lib/fableLoomOutline.js';
+import { shotGroupsSchema } from '../../lib/fableLoom/fableLoomValidation.js';
+import { analyzeEpisodeShots, estimatedShotSeconds } from '../../lib/fableLoom/fableLoomShots.js';
+import { analyzeEpisodeGraph } from '../../lib/fableLoom/fableLoomGraph.js';
+import { analyzeStoryOutline, fableLoomEpisodeChallenges } from '../../lib/fableLoom/fableLoomOutline.js';
 import { getUniverse } from '../universeBuilder.js';
 import { startAIOp } from '../aiStatusEvents.js';
 import { runStagedLLM, resolveStageRoute } from '../stageRunner.js';
