@@ -804,9 +804,9 @@ describe('starting on an existing project\'s song (fromProjectId)', () => {
         const { project } = await service.startAutonomousVideo({ prompt: 'Animate the song', fromProjectId: 'mv-src',
           mediaMode: 'code-images-video', checkpoints: [], llm });
         expect(project.productionPolicy).toEqual(policy);
+        await service.__testing.settleBackground();
         if (blocked) {
-          await settled('needs-human');
-          expect(runOf()).toMatchObject({ errorCode: 'MEDIUM_PLAN_UNRESOLVED', error: expect.stringContaining('valid final-edit interval') });
+          expect(runOf()).toMatchObject({ status: 'needs-human', errorCode: 'MEDIUM_PLAN_UNRESOLVED', error: expect.stringContaining('valid final-edit interval') });
           expect(runOf().output.mediumPlanCompile.blockers).toEqual([
             { sceneId: 'ending', blocking: true, message: expect.stringContaining('valid final-edit interval') },
           ]);
@@ -816,7 +816,7 @@ describe('starting on an existing project\'s song (fromProjectId)', () => {
           await service.__testing.settleBackground();
           expect(runOf().status).toBe('needs-human');
         } else {
-          await vi.waitFor(() => expect(runOf().output.productionRunId).toBe('mvpr-1'));
+          expect(runOf().output.productionRunId).toBe('mvpr-1');
           expect(store.get('mv-auto')).toMatchObject({
             treatment: { revision: 2, appliedRevision: 2, shotDirections: [
               { sceneId: 'opening', medium: 'procedural', mediumPinned: true, mediumRationale: 'Open in code.' },
