@@ -23,12 +23,20 @@ import { TASK_BLOCKED_WAIT_CATEGORY } from '../../../../../server/lib/taskBlockC
 // investigation producer writes one through the same policy (server:
 // agentErrorAnalysis.resolveInvestigationApproval / resolveAutoInvestigationApproval
 // — agent failures, AI-provider failures, critical crashes, repeated orphaning),
-// so the two tokens below cover all of them. Other producers that hold a task add
-// their own entries here rather than a parallel field.
+// so the two investigation tokens below cover all of them. Other producers that
+// hold a task add their own entries here rather than a parallel field. The
+// `safety-kind:*` and `confidence:low` tokens come from the scheduled-task
+// approval decision (server: cosImprovementPolicy.resolveConfidenceApproval).
 const APPROVAL_REASON_HINTS = {
   'investigation-loop:repeat-fingerprint': 'Held for you: this same failure cause was investigated within the last 24 hours and came back.',
   'investigation-loop:failure-storm': 'Held for you: this hour is nearly out of investigation budget — failures are cascading, not isolated.',
-  'config:requireApproval': 'Held for you: this scheduled task type has Require approval turned on.'
+  'config:requireApproval': 'Held for you: this scheduled task type has Require approval turned on.',
+  'safety-kind:content': 'Held for you: this task posts in public as you.',
+  'safety-kind:outbound-message': 'Held for you: this task sends an email or message from your account.',
+  'safety-kind:publish': 'Held for you: this task publishes media to a public service.',
+  'safety-kind:federation': 'Held for you: Federation is checked under Config, Approval gates.',
+  'safety-kind:external-pr': 'Held for you: External PR is checked under Config, Approval gates.',
+  'confidence:low': 'Held for you: the confidence gate is on and this task type has a low success rate.'
 };
 
 export const taskRowId = (taskId, source) => `cos-task-${source}-${encodeURIComponent(taskId)}`;

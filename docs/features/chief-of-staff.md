@@ -8,6 +8,16 @@ The task and agent repositories persist rows in PostgreSQL (`cos_tasks`, `cos_ag
 
 User tasks, internal tasks and scheduled definitions enter the same queue. Schedules and install-local state stay separate from live task rows. Prompt inputs and provider choices follow the selected task policy and retain execution evidence. No provider call is needed to read stored state at boot. Use configured controls for off, dry-run or execute policies. Keep temporary thinking presets scoped to a single selected Mind turn.
 
+## Approval
+
+Generated improvement tasks run unattended unless one of these holds them, checked in this order:
+
+1. **Require approval** on the task type's schedule. It is the operator's own setting and also holds a Run Now.
+2. **The held kinds** under Config → Approval gates. By default these are the kinds that act in public as the user: public posts, outbound messages from the user's account and public media publication. Federation and external pull requests can be added to the list and are off by default. Releases and deploys of the user's own software are not a held kind.
+3. **The confidence gate**, which is optional and off by default. When on, it holds a task type whose success rate is below the low threshold.
+
+A held task is released by approving it. Run Now on a task type is itself the click, so the task it queues is not held. Removing a kind from the list is the standing rule that stops holding it. See [ETHOS §4](../../ETHOS.md#4-unsupervised-operation-is-the-design-target-not-the-risk).
+
 ## Execution and delivery outcomes
 
 A process exit and a completion sentinel describe execution. Delivery depends on task evidence. The completion envelope carries a Markdown `summary`, an optional task-specific `payload`, and `taskOutcome` with `status` and `reason`.

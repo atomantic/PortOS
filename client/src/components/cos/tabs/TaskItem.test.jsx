@@ -1035,6 +1035,17 @@ describe('TaskItem investigation approval hint (#3714)', () => {
     const approve = screen.getByRole('button', { name: /^Approve task sys-require-approval — / });
     expect(approve).toHaveAttribute('title', expect.stringContaining('Require approval'));
   });
+
+  it.each([
+    ['safety-kind:content', 'posts in public as you'],
+    ['safety-kind:outbound-message', 'sends an email or message from your account'],
+    ['safety-kind:publish', 'publishes media to a public service'],
+  ])('names the public action behind a %s hold on the APPROVE button', (approvalReason, phrase) => {
+    const gated = { ...held, id: 'sys-public-action', metadata: { approvalReason } };
+    render(<TaskItem task={gated} isSystem onRefresh={vi.fn()} providers={providers} />);
+    const approve = screen.getByRole('button', { name: /^Approve task sys-public-action — / });
+    expect(approve).toHaveAttribute('title', expect.stringContaining(phrase));
+  });
 });
 
 // #4520: a task can be pinned to one federated instance. The row shows where it
