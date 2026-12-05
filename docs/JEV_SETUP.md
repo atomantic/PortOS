@@ -137,7 +137,7 @@ only** it stays with you.
 On-demand scope adherence produces issue and PR advisories. Completion
 goal fidelity stays with the separate Code Reviewers setting.
 
-Four decisions have no source policy. Each has its own mode,
+Five decisions have no source policy. Each has its own mode,
 **Shadow** by default, and **Disabled** asks no engine. All are
 `accurate`: only Jev's verdict can change an outcome, and Laya-MLX is
 only measured.
@@ -176,6 +176,20 @@ only measured.
   failure read as temporary, an abstention, a fault or a verdict later
   than 60 seconds keeps the retry. The failure category stays `unknown`.
   A private security assessment's output is never scored.
+- **POST drill word scoring.** It judges an answer in a verbal-fluency
+  or compound-word drill that the drill's answer key did not settle.
+  In **Shadow** the chat model scores every answer as before; once the
+  score is shown, up to 16 answers of that drill, spread evenly over
+  it, are scored by the classifier and compared. **Prefer local** asks
+  Jev about up to 32 answers before the chat model, one after another,
+  and a decided answer counts toward the score with no chat call; the
+  rest go to the chat model in one request, and a drill Jev fully
+  decides makes no chat call. A wrong verdict in either direction
+  changes your score, so both answers share the 0.3 floor. Jev takes
+  about a third of a second per answer, so prefer adds up to about ten
+  seconds and is slower than shadow whenever the chat call still runs:
+  it pays off only when the chat model is slow or costly. Answers are
+  never logged or counted, only the verdict tallies.
 
 One more decision is measured and has no mode. When the approval
 keywords find no public action in a generated task, the classifier reads
@@ -399,8 +413,8 @@ no answer: the caller decides, and never takes the leading option.
   `decide-wording-too-long` (400) when Jev would answer.
 - `decisionId` in place of `question`, `options` and `profile` asks a
   registered decision that has a mode of its own (`brain-destination`,
-  `importer-content-type`, `memory-worth-extracting` or
-  `agent-failure-class`) through the
+  `importer-content-type`, `memory-worth-extracting`,
+  `agent-failure-class` or `post-item-validity`) through the
   router its integration uses: its shipped wording, adopted head and
   floors. `choice` is then one of that decision's option values.
   `agent-failure-class` is screened by the abuse guard whatever

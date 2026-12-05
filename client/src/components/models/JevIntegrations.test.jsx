@@ -143,6 +143,19 @@ describe('Jev integration management', () => {
     expect(document.getElementById('jev-decision-task-acts-in-public')).toBeNull();
   });
 
+  it('keeps POST drill word scoring on the chat model until the operator opts in, and names the wait prefer adds', async () => {
+    updateJevPolicy.mockResolvedValue({ ...policy, decisionModes: { 'post-item-validity': 'prefer' } });
+    render(<JevIntegrations />);
+    const control = await screen.findByLabelText('POST drill word scoring');
+    await waitFor(() => expect(control).toBeEnabled());
+    expect(control).toHaveValue('shadow');
+    expect(screen.getByText(/The chat model judges every answer; after the score is shown/)).toBeInTheDocument();
+    fireEvent.change(control, { target: { value: 'prefer' } });
+    expect(updateJevPolicy).toHaveBeenCalledWith({ decisionModes: { 'post-item-validity': 'prefer' } }, { silent: true });
+    await waitFor(() => expect(control).toHaveValue('prefer'));
+    expect(screen.getByText(/about a third of a second each/)).toBeInTheDocument();
+  });
+
   it('keeps the saved setting and reports failed writes', async () => {
     updateJevPolicy.mockRejectedValue(new Error('offline'));
     render(<JevIntegrations />);

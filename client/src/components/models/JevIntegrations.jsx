@@ -47,6 +47,13 @@ const OWN_TEXT_DECISIONS = [
       shadow: 'A failure no rule recognizes is retried as before; the classifier is compared afterwards and changes nothing.',
       prefer: 'When Jev reads an unrecognized failure as waiting on a person, the task is blocked and an investigation is filed; as a task that cannot be done as written, it is blocked with no retry. Anything else is retried as before.',
     } },
+  { id: 'post-item-validity', label: 'POST drill word scoring',
+    modes: { disabled: 'Disabled', shadow: 'Shadow', prefer: 'Prefer local' },
+    consequences: {
+      disabled: 'No scoring; the chat model judges every fluency and compound-word answer.',
+      shadow: 'The chat model judges every answer; after the score is shown, up to 16 answers per drill are compared with the classifier.',
+      prefer: 'Jev judges up to 32 answers per drill before the chat model, about a third of a second each, and its decided answers count toward your score. Anything it does not decide goes to the chat model in one request, so a drill waits for both: worth it only when the chat model is slow or costly.',
+    } },
 ];
 
 export default function JevIntegrations({ registry, status }) {
