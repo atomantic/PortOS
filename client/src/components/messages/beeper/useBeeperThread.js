@@ -139,9 +139,11 @@ export default function useBeeperThread({
 
   useEffect(() => { loadThread(conversationId); }, [conversationId, loadThread]);
   useEffect(() => {
+    let active = true;
     getTribePeople({ silent: true })
-      .then((data) => { if (mountedRef.current) setPeople(Array.isArray(data) ? data : (data?.people || [])); })
+      .then((data) => { if (active && mountedRef.current) setPeople(Array.isArray(data) ? data : (data?.people || [])); })
       .catch(() => {});
+    return () => { active = false; };
   }, [mountedRef]);
 
   const setDraft = useCallback((value) => {
