@@ -75,9 +75,17 @@ describe('TaskConfigDrawer tabbed layout', () => {
     expect(screen.getByRole('tab', { name: /Per-app options/ })).toHaveTextContent('1');
   });
 
-  it('opens on Stage config and mounts only the active tab section', () => {
-    renderDrawer();
+  it('opens the read-only setup guide and hands off to the existing stage editor', () => {
+    const onUpdate = vi.fn();
+    const onTrigger = vi.fn();
+    renderDrawer({ onUpdate, onTrigger });
+    expect(screen.getByRole('tab', { name: 'Setup guide' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText(/doesn’t enable, schedule, or run/)).toBeInTheDocument();
+    expect(screen.queryByTestId('stage-config')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Review settings' }));
     expect(screen.getByTestId('stage-config')).toBeInTheDocument();
+    expect(onUpdate).not.toHaveBeenCalled();
+    expect(onTrigger).not.toHaveBeenCalled();
     expect(screen.queryByTestId('global-config')).not.toBeInTheDocument();
     expect(screen.queryByTestId('override-list')).not.toBeInTheDocument();
   });
@@ -101,12 +109,13 @@ describe('TaskConfigDrawer tabbed layout', () => {
 
   it('degrades a stale/invalid taskTab param to the default tab', () => {
     renderDrawer({}, ['/?taskTab=bogus']);
-    expect(screen.getByTestId('stage-config')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Setup guide' })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('hides the Stage config tab and defaults to Global when the task has no pipeline', () => {
+  it('routes non-pipeline tasks to the global schedule controls', () => {
     renderDrawer({ config: { type: 'interval' } });
     expect(screen.queryByRole('tab', { name: /Stage config/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open schedule controls' }));
     expect(screen.getByTestId('global-config')).toBeInTheDocument();
   });
 
@@ -115,12 +124,26 @@ describe('TaskConfigDrawer tabbed layout', () => {
     expect(screen.queryByRole('tab', { name: /Per-app options/ })).not.toBeInTheDocument();
   });
 
-  it('shows the Video settings tab (default) only for the music-video-autopilot task', () => {
+  it('shows the Video settings tab only for the music-video-autopilot task', () => {
     renderDrawer({ taskType: 'music-video-autopilot', config: { type: 'on-demand' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review settings' }));
     expect(screen.getByTestId('video-settings')).toBeInTheDocument();
     cleanup();
     renderDrawer();
     expect(screen.queryByRole('tab', { name: /Video settings/ })).not.toBeInTheDocument();
+  });
+
+  it('shows an instance-only handler’s pinned model without sending scope review to managed apps', () => {
+    renderDrawer({
+      taskType: 'universe-bible-describe',
+      config: { type: 'on-demand', programmatic: true, model: 'demo-model', enabledAppCount: 2, totalAppCount: 3 },
+    });
+    expect(screen.getByText(/doesn’t take a managed app target/)).toBeInTheDocument();
+    expect(screen.getByText(/Global model: demo-model/)).toBeInTheDocument();
+    expect(screen.queryByText(/2 of 3 apps/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Review scope' }));
+    expect(screen.getByTestId('global-config')).toBeInTheDocument();
+    expect(screen.queryByTestId('override-list')).not.toBeInTheDocument();
   });
 
   it('renders nothing when config is not yet loaded', () => {

@@ -1,8 +1,11 @@
 import { useState } from 'react';
+import { requiresInstallWideTarget } from '../../../../../../server/lib/taskTargetScope.js';
 import Drawer from '../../../Drawer';
+import GuidedSteps from '../../../setup/GuidedSteps.jsx';
+import { formatDateTime } from '../../../../utils/formatters';
 import useDrawerTab from '../../../../hooks/useDrawerTab';
 import TaskHeader from './TaskHeader';
-import { pipelineStages } from './scheduleConstants';
+import { describeNextRun, getTaskStatusGroup, pipelineStages } from './scheduleConstants';
 import PipelineStageConfig from './PipelineStageConfig';
 import GlobalConfigControls from './GlobalConfigControls';
 import PerAppOverrideList from './PerAppOverrideList';
@@ -14,6 +17,7 @@ import MusicVideoAutopilotSettings from './MusicVideoAutopilotSettings';
 //
 // The (formerly page-length) config is split into deep-linkable tabs so no
 // single section runs off the bottom of the drawer:
+//   - Setup guide       — read-only overview and shortcuts into the editors
 //   - Stage config      — per-stage provider/model (only when the task has a
 //                         pipeline; count = number of stages)
 //   - Video settings    — the music-video-autopilot task's run settings
@@ -54,13 +58,14 @@ export default function TaskConfigDrawer({
   // install with no active apps hides Per-app options — never an empty tab.
   const hasVideoSettings = taskType === 'music-video-autopilot';
   const tabs = [
+    { id: 'guide', label: 'Setup guide' },
     hasVideoSettings && { id: 'video', label: 'Video settings' },
     hasStages && { id: 'stages', label: 'Stage config', count: stages.length },
     { id: 'global', label: 'Global defaults' },
     hasOverrides && { id: 'overrides', label: 'Per-app options', count: activeApps.length },
   ].filter(Boolean);
   const tabIds = tabs.map(t => t.id);
-  const defaultTab = hasVideoSettings ? 'video' : hasStages ? 'stages' : 'global';
+  const defaultTab = 'guide';
   const [activeTab, setActiveTab] = useDrawerTab('taskTab', defaultTab, tabIds);
 
   return (
@@ -78,6 +83,9 @@ export default function TaskConfigDrawer({
       {config && (
         <div className="space-y-6">
           <TaskHeader taskType={taskType} config={config} orderStep={orderStep} />
+
+          {activeTab === 'guide' && <ScheduleSetupGuide {...{ taskType, config, hasOverrides, hasStages, hasVideoSettings, improvementDisabled }}
+            onOpen={setActiveTab} />}
 
           {activeTab === 'stages' && hasStages && (
             <PipelineStageConfig
@@ -138,4 +146,34 @@ export default function TaskConfigDrawer({
       )}
     </Drawer>
   );
+}
+
+// Configuration preview only. The scheduler owns timings, policy and execution.
+function ScheduleSetupGuide({ taskType, config, hasOverrides, hasStages, hasVideoSettings, improvementDisabled, onOpen }) {
+  const next = describeNextRun(config);
+  const nextAt = getTaskStatusGroup(config) === 'active' && !config.perpetual ? config.status?.nextRunAt : null;
+  const instanceOnly = requiresInstallWideTarget(taskType);
+  const scope = instanceOnly ? 'This PortOS instance. This task doesn’t take a managed app target.'
+    : config.installWide ? 'This task runs across the instance.'
+    : Number.isInteger(config.enabledAppCount) && Number.isInteger(config.totalAppCount)
+      ? `${config.enabledAppCount} of ${config.totalAppCount} apps enabled`
+      : 'App scope not verified';
+  const runState = improvementDisabled ? 'App improvement is off for this instance.' : next.text;
+  const overridesNote = instanceOnly ? '' : ' Check per-app overrides for exceptions.';
+  const model = hasStages ? 'Provider and model are set per stage.'
+    : config.model ? `Global model: ${config.model}.${overridesNote}`
+    : `No global model pin. Check inherited settings.${overridesNote}`;
+  const steps = [
+    { id: 'scope', title: 'Choose where it runs', detail: scope, status: 'todo', statusLabel: 'Scope', tab: hasOverrides && !instanceOnly ? 'overrides' : 'global' },
+    { id: 'settings', title: 'Review how it runs', detail: model, status: 'todo', statusLabel: 'Configuration', tab: hasStages ? 'stages' : hasVideoSettings ? 'video' : 'global' },
+    { id: 'activate', title: 'Review cadence and activation', detail: nextAt && !improvementDisabled ? `${runState} · Global next eligible time: ${formatDateTime(nextAt)} (local)` : runState, status: 'todo', statusLabel: 'Schedule', tab: 'global' },
+  ];
+  return <div className="space-y-3">
+    <p className="text-sm text-port-text-muted">This is a preview of saved settings. It doesn’t enable, schedule, or run the task.</p>
+    <GuidedSteps label="Configure this automation" steps={steps}
+      renderAction={step => <button type="button" onClick={() => onOpen(step.tab)}
+        className="min-h-11 shrink-0 rounded-lg border border-port-border px-3 text-sm text-port-text">
+        {step.id === 'scope' ? 'Review scope' : step.id === 'settings' ? 'Review settings' : 'Open schedule controls'}
+      </button>} />
+  </div>;
 }
