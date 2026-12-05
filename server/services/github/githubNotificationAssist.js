@@ -21,6 +21,7 @@ import {
   AGENT_RULE_KINDS, ASSIST_VERDICTS, KIND_SQL, PINNED_TRIAGE_RULES, REASON_KIND_SQL, REASON_RULE_KINDS, reasonRuledFilter, agentRuleScopeSql, assistAction, decisionFromVerdict, ruleAction, ruleActionScope, selectNotificationProvider, pullRequestAutomationFilter,
 } from '../../lib/githubNotificationTriage.js';
 import { resolveUntrustedContentPolicy } from '../../lib/untrustedContent.js';
+import { decisionExampleKey } from '../../lib/decisionExamples.js';
 import { toPgJson } from '../../lib/pgJson.js';
 import { execGh } from './github.js';
 import { getAllProviders } from '../provider/providers.js';
@@ -96,8 +97,33 @@ async function sortThread(account, env, row, selection) {
     },
   });
   if (!result.ok) return { skipped: result.code || 'untrusted-content-failed' };
-  // `engine` is present only when a local classifier answered instead of the chat model.
-  return { verdict: result.value.verdict, ...(result.engine ? { engine: result.engine } : {}) };
+  // `engine` is present only when a local classifier answered instead of the chat model. `exampleKey` names the premise
+  // read, never its text, so an operator's later reversal can relabel the example kept from this sort.
+  return { verdict: result.value.verdict, exampleKey: decisionExampleKey(SORT_DECISION, content), ...(result.engine ? { engine: result.engine } : {}) };
+}
+
+// The operator actions that undo a thread being done or muted, and the sorts they reverse.
+const REVERSING_ACTIONS = new Set(['reopen', 'resubscribe']);
+const REVERSED_SORTS = new Set(['ai-done', 'ai-suggest-mute']);
+
+/**
+ * An operator reopening or resubscribing a thread Assist sorted into `done` or `suggest-mute` says it should have
+ * surfaced: that becomes the label of the example kept from the sort (`services/decisionExamples.js`). Only a kept
+ * example is relabelled, since the sort stored a key and not the premise. Not awaited, and never throws.
+ */
+export function learnSortReversal(row, action) {
+  const key = row?.evidence?.ai?.exampleKey;
+  if (typeof key !== 'string' || !REVERSING_ACTIONS.has(action) || !REVERSED_SORTS.has(row.evidence.rule)) return;
+  void import('../decisionExamples.js')
+    .then(({ correctDecisionExample }) => correctDecisionExample({ decisionId: SORT_DECISION, key, label: 'surface' }))
+    .catch((error) => console.error(`❌ The decision example store could not be loaded: ${error.message}`));
+}
+
+/** A notification's evidence for an API response, without the example key a sort stored. */
+export function presentNotificationEvidence(evidence) {
+  if (!evidence?.ai?.exampleKey) return evidence || {};
+  const { exampleKey: _exampleKey, ...ai } = evidence.ai;
+  return { ...evidence, ai };
 }
 
 async function sortUndecided(account, env) {

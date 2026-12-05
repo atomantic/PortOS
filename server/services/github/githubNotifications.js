@@ -31,7 +31,7 @@ import { execGh } from './github.js';
 import { getAccount, listAccounts, resolveGitHubAccountEnv } from './githubAccounts.js';
 import { githubNotificationEvents } from './githubNotificationEvents.js';
 import { createManagedAppsLoader, refreshOpenPullRequestStatus, triageAccountNotifications } from './githubNotificationTriage.js';
-import { assistAccountNotifications } from './githubNotificationAssist.js';
+import { assistAccountNotifications, learnSortReversal, presentNotificationEvidence } from './githubNotificationAssist.js';
 import {
   agentHandoff, agentRunPin, DEFAULT_AGENT_RULES, FINISHED_DECISIONS, KIND_SQL, learnedDecisionForAction, normalizeAgentRules, PINNED_TRIAGE_RULES, REASON_KIND_SQL, threadAgentKind, threadReasonKind,
 } from '../../lib/githubNotificationTriage.js';
@@ -581,6 +581,7 @@ export async function applyNotificationAction(accountId, threadId, action, { act
     );
     return result.rows[0];
   });
+  if (actor === 'operator') learnSortReversal(existing, action);
   if (emit) githubNotificationEvents.emit('changed', { accountId: account.id });
   return toApi(row, new Map([[account.id, account]]));
 }
@@ -736,7 +737,7 @@ export async function getNotification(accountId, threadId) {
   return {
     ...toApi(row, new Map([[account.id, account]])),
     accountLabel: account.label,
-    evidence: row.evidence || {},
+    evidence: presentNotificationEvidence(row.evidence),
     events: events.rows.map((event) => ({ actor: event.actor, kind: event.kind, detail: event.detail || {}, at: toIso(event.created_at) })),
   };
 }
