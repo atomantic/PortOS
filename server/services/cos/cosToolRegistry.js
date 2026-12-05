@@ -136,6 +136,7 @@ const toolCallFingerprints = new Map();
 const CORE_TOOL_NAMES = Object.freeze(new Set(['tools.activate', 'tools.deactivate', 'user-actions.query']));
 const MIND_FAMILY_BY_TOOL_NAME = Object.freeze({
   'maintenance.refresh': 'mind',
+  'maintenance.repair-mkserve': 'mind',
   'cos.create-task': 'tasks',
   'sandbox.models': 'tasks',
   'sandbox.delegate': 'tasks',
@@ -186,6 +187,7 @@ const normalizeToolCapabilities = (raw) => ({
   createTasks: raw?.createTasks === true,
   fileIssues: raw?.fileIssues === true,
   auditReports: raw?.auditReports === true,
+  repairManagedMkserve: raw?.repairManagedMkserve === true,
   manageToolRecipes: raw?.manageToolRecipes === true,
   manageMind: raw?.manageMind === true,
   chooseThinkingPreset: raw?.chooseThinkingPreset === true,

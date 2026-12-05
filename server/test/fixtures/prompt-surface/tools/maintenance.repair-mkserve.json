@@ -1,0 +1,10 @@
+{
+  "name": "maintenance.repair-mkserve",
+  "description": "Repair only damaged files in the current local PortOS-managed mkserve engine cache while mkserve is stopped or errored. Requires the enabled PortOS maintainer role and explicit repair grant. Does not install, update, download, launch, or start mkserve. Report any refusal rather than repeatedly requesting repair.",
+  "schema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "sideEffect": "write"
+}

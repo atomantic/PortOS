@@ -155,6 +155,15 @@ export const maintenanceRefreshTool = Object.freeze({
   adapter: { kind: 'development-maintenance' },
 });
 
+const managedMkserveRepairTool = Object.freeze({
+  type: 'portos_tool', name: 'maintenance.repair-mkserve', version: COS_TOOL_SCHEMA_VERSION,
+  providerName: providerToolName('maintenance.repair-mkserve'), aliases: [],
+  description: 'Repair only damaged files in the current local PortOS-managed mkserve engine cache while mkserve is stopped or errored. Requires the enabled PortOS maintainer role and explicit repair grant. Does not install, update, download, launch, or start mkserve. Report any refusal rather than repeatedly requesting repair.',
+  input_schema: zodToOpenApiSchema(z.object({}).strict()), output_schema: objectOutputSchema,
+  policy: { scopes: ['mind'], requiredCapabilities: ['readPortos', 'repairManagedMkserve'], sideEffect: 'write', idempotent: true, async: false, confirmation: 'capability-grant' },
+  adapter: { kind: 'managed-mkserve-repair' },
+});
+
 const thinkingTools = ['mind.thinking-presets', 'mind.request-thinking-preset'].map((name, index) => ({
   type: 'portos_tool', name, version: COS_TOOL_SCHEMA_VERSION,
   providerName: providerToolName(name), aliases: [],
@@ -192,6 +201,7 @@ const localContextTools = (() => {
 })();
 
 export const mindTools = [
+  managedMkserveRepairTool,
   ...thinkingTools,
   ...localContextTools,
   taskTool,
@@ -288,6 +298,10 @@ export const mindAdapterHandlers = {
   'persistent-mind-memory-protection': protectMindMemory,
   'persistent-mind-maintenance': runMindMaintenance,
   'development-maintenance': readDevelopmentMaintenance,
+  'managed-mkserve-repair': async (_tool, _args, context) => {
+    const { executeMindManagedMkserveRepair } = await import('../../persistent/persistentMindManagedRepair.js');
+    return executeMindManagedMkserveRepair(context);
+  },
   'persistent-mind-issue-list': runMindIssueTool,
   'persistent-mind-issue-file': runMindIssueTool,
   'thinking-catalog': runThinkingTool,

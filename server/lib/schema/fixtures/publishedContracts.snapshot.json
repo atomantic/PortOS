@@ -7104,6 +7104,14 @@
    }
   ],
   [
+   "maintenance.repair-mkserve",
+   {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+   }
+  ],
+  [
    "mind.thinking-presets",
    {
     "type": "object",

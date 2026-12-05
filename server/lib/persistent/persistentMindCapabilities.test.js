@@ -19,6 +19,7 @@ describe('persistent mind capabilities', () => {
       expect.objectContaining({ capability: 'auditReports', defaultEnabled: false }),
       expect.objectContaining({ capability: 'manageToolRecipes', defaultEnabled: false }),
       expect.objectContaining({ capability: 'chooseThinkingPreset', defaultEnabled: false }),
+      expect.objectContaining({ id: 'maintenance.repair-mkserve', capability: 'repairManagedMkserve', defaultEnabled: false }),
       expect.objectContaining({ id: 'cos.create-task', capability: 'createTasks', defaultEnabled: false }),
       expect.objectContaining({ id: 'forge.file-issue', capability: 'fileIssues', kind: 'typed-action', defaultEnabled: false }),
       expect.objectContaining({ id: 'portos.read', capability: 'readPortos', defaultEnabled: false }),
