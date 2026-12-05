@@ -46,3 +46,5 @@ export function createModelComparisonRoutes(providerService = { getSelectablePro
   }));
   return router;
 }
+
+export default createModelComparisonRoutes();

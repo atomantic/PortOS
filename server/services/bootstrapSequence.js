@@ -43,6 +43,7 @@ export const SMOKE_BOOT_DISABLED_STEPS = Object.freeze({
     'startBackgroundServices',
     'recoverStuckClassifications',
     'recoverInterruptedRepoClones',
+    'initMediaJobDependentHooks',
     // Interrupted-run reconcile needs the real database. A hermetic smoke names
     // a database that does not exist; skipping it keeps that miss off stderr.
     'recoverStoryboardRuns',

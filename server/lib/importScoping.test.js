@@ -228,6 +228,7 @@ const SELECTION_CUTS = [
     ['services/instanceFeatures.js', /^services\/eidoverse(?:Runtime)?\.js$/],
     ['services/mindToolRecipes.js', 'services/cos/cosToolRegistry.js'],
     ['services/prWatcher.js', 'services/agent/agentWorktreeCleanup.js'],
+    ['services/telegram.js', 'services/agent/agentManagement.js'],
   ].map(([entry, target]) => [entry, target, 'loads it by name through lib/lateBoundServices.js']),
   ['services/apps.js', 'services/layeredIntelligence.js',
     'reads the effective config from layeredIntelligence/config.js'],
@@ -349,6 +350,7 @@ describe('CI-selection cuts stay cut (#12285)', () => {
       'services/provider/providerRecoveryHooks.js',
       'services/bootHookRegistry.js',
       'lib/socketAudience.js',
+      'lib/lifecycle/shutdownHooks.js',
     ]) expect(importTargets(leaf), leaf).toEqual([]);
   });
 
@@ -627,6 +629,19 @@ describe('heavy single-feature packages stay out of the boot closure', () => {
   });
   // The owned PDF writer (#20675) and its font metrics load only when an export runs.
   it.each(['lib/pdfWriter.js', 'lib/pdfStandardFonts.js', 'lib/pngDecode.js'])('loads %s on demand', (file) => {
+    expect(closure.files.has(abs(file))).toBe(false);
+  });
+  // Post-route background services, shutdown-only trees, and storyBuilder stay off static boot (#21773).
+  it.each([
+    'services/bootstrap/backgroundPhase.js',
+    'services/bootstrap/schedulersPhase.js',
+    'services/sharing/index.js',
+    'services/storyBuilder.js',
+    'services/jev.js',
+    'services/idealoomAutoSync.js',
+    'services/catalog/catalogUniverseFiling.js',
+    'services/beeper/beeperSocket.js',
+  ])('keeps %s outside the static boot closure', (file) => {
     expect(closure.files.has(abs(file))).toBe(false);
   });
   // Base-relative boot-closure growth guard (#18119): replaces the fixed 1,448

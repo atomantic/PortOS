@@ -21,6 +21,7 @@
  */
 
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
+import { registerShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
 import { access, readdir } from 'node:fs/promises';
 import { join } from 'path';
 import { query } from '../../lib/db.js';
@@ -334,3 +335,5 @@ export const __testing = {
   },
   flushNow: flushCatalogUniverseFiling,
 };
+
+registerShutdownHook('catalogUniverseFiling:flush', flushCatalogUniverseFiling);

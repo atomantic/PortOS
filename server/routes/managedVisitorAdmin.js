@@ -28,3 +28,5 @@ export function createManagedVisitorAdminRoutes(getBroker = getManagedVisitorBro
   }));
   return router;
 }
+
+export default createManagedVisitorAdminRoutes();
