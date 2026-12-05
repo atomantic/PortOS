@@ -106,6 +106,23 @@ describe('Jev integration management', () => {
     expect(screen.getByLabelText('Importer content-type auto-detect')).toHaveValue('shadow');
   });
 
+  it('keeps the memory extraction gate in shadow until the operator opts in to skipping routine reports', async () => {
+    updateJevPolicy.mockResolvedValue({ ...policy, decisionModes: { 'memory-worth-extracting': 'prefer' } });
+    render(<JevIntegrations />);
+    const control = await screen.findByLabelText('Agent memory extraction gate');
+    await waitFor(() => expect(control).toBeEnabled());
+    expect(control).toHaveValue('shadow');
+    expect(screen.getByText('Extraction runs as before; the classifier is compared with whether it stored a memory.')).toBeInTheDocument();
+    // The acting option is named by what it does, and its consequence says what is lost.
+    expect([...control.options].map(option => [option.value, option.textContent])).toEqual([
+      ['disabled', 'Disabled'], ['shadow', 'Shadow'], ['prefer', 'Skip extraction for routine reports'],
+    ]);
+    fireEvent.change(control, { target: { value: 'prefer' } });
+    expect(updateJevPolicy).toHaveBeenCalledWith({ decisionModes: { 'memory-worth-extracting': 'prefer' } }, { silent: true });
+    await waitFor(() => expect(control).toHaveValue('prefer'));
+    expect(screen.getByText(/A skipped run is never retried/)).toBeInTheDocument();
+  });
+
   it('keeps the saved setting and reports failed writes', async () => {
     updateJevPolicy.mockRejectedValue(new Error('offline'));
     render(<JevIntegrations />);
