@@ -245,7 +245,8 @@ describe('jev rung of the untrusted-content ladder', () => {
     // counted as a disagreement, with neither verdict retained.
     expect(JSON.parse(serialized).decisions['forge-maintenance-disposition'].jev).toMatchObject({ compared: 1, agreed: 0 });
     // The margin is kept as its bin's count and nothing else: every stored counter is a non-negative integer.
-    expect(serialized).not.toContain('0.9');
+    // `decisions` only: `updatedAt` is a timestamp that can contain any digits.
+    expect(JSON.stringify(JSON.parse(serialized).decisions)).not.toContain('0.9');
     const leaves = [];
     const walk = (node) => (node && typeof node === 'object' ? Object.values(node).forEach(walk) : leaves.push(node));
     walk(JSON.parse(serialized).decisions);
