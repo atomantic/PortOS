@@ -73,7 +73,7 @@ function AgreementTable() {
             <tbody>
               {rows.map(({ key, decision, engine, counters }) => (
                 <tr key={key} className="border-t border-port-border/60 text-gray-300">
-                  <th scope="row" className="py-1.5 pr-3 font-normal text-white">{decision.label}</th>
+                  <th scope="row" className="py-1.5 pr-3 text-left font-normal text-white">{decision.label}</th>
                   <td className="py-1.5 pr-3">{engine.name}</td>
                   <td className="py-1.5 pr-3">
                     {answers(engine.id, decision.profile)
@@ -142,7 +142,7 @@ export default function DecisionEngineControls({ availability, onPinChanged }) {
           </select>
         </div>
         {laya?.supported && (
-          <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-gray-300">
+          <div className="flex min-h-[40px] min-w-0 flex-wrap items-center gap-2 text-xs text-gray-300">
             <span role="status">Laya-MLX worker: {laya.resident ? 'model loaded' : 'not loaded'}.</span>
             {laya.resident && (
               <button type="button" onClick={unload} disabled={unloading}
