@@ -294,12 +294,15 @@ function shippedMinMargin(id, engine) {
   return engine === DECISION_ENGINE_LAYA ? Math.max(floor, LAYA_DECISION_MIN_MARGIN) : floor;
 }
 
-const withBinRates = (id, engine, counters) => ({
-  ...withRates(counters),
-  bins: counters.bins.map((bin) => ({ ...bin, agreementRate: rate(bin.agreed, bin.compared) })),
-  minMargin: shippedMinMargin(id, engine),
-  suggestedMinMargin: suggestMinMargin(counters.bins, shippedMinMargin(id, engine)),
-});
+function withBinRates(id, engine, counters) {
+  const minMargin = shippedMinMargin(id, engine);
+  return {
+    ...withRates(counters),
+    bins: counters.bins.map((bin) => ({ ...bin, agreementRate: rate(bin.agreed, bin.compared) })),
+    minMargin,
+    suggestedMinMargin: suggestMinMargin(counters.bins, minMargin),
+  };
+}
 
 /**
  * Agreement and abstention rates per decision, with the same figures per engine under
