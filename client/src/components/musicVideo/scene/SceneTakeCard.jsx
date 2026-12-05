@@ -13,7 +13,7 @@ import TakeExtend from '../TakeExtend.jsx';
 async function videoTakeUrl(take) {
   const record = await getVideoHistoryItem(take.assetId, { silent: true });
   const filename = record?.filename;
-  if (record?.id !== take.assetId || typeof filename !== 'string' || !filename || /[/\\]/.test(filename) || filename === '.' || filename === '../..') return null;
+  if (record?.id !== take.assetId || typeof filename !== 'string' || !filename || /[/\\]/.test(filename) || filename === '.' || filename === '..') return null;
   return `/data/videos/${encodeURIComponent(filename)}`;
 }
 

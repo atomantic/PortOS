@@ -85,6 +85,18 @@ describe('asset references on shot takes', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  it('refuses to copy a video URL when the filename is a directory segment', async () => {
+    const writeText = vi.fn().mockResolvedValue();
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    vi.mocked(getVideoHistoryItem).mockResolvedValue({ id: 'history-id', filename: '..' });
+    const scene = { sceneId: 'scene-1', order: 0, videoHistoryId: 'history-id' };
+    render(<SceneTakeStrip scene={scene} kind="video" />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy URL' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('URL unavailable for this asset'));
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
   it('keeps a legacy still reference copyable and reports an unavailable video URL', async () => {
     const writeText = vi.fn().mockResolvedValue();
     vi.stubGlobal('navigator', { clipboard: { writeText } });

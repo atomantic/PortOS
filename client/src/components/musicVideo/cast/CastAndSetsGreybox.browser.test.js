@@ -88,7 +88,7 @@ describe.skipIf(!chrome)('optional Look greybox references in Chromium', () => {
       expect(await approve.isEnabled()).toBe(true);
       expect(await page.locator('details').getAttribute('open')).toBeNull();
       await page.getByText('Greybox references (optional)').click();
-      const stagePlate = page.getByText('Set plate · Example stage').locator('../..');
+      const stagePlate = page.getByText('Set plate · Example stage').locator('..');
       await stagePlate.getByLabel('Set', { exact: true }).selectOption('stage-place');
       expect(await approve.isEnabled()).toBe(true);
       await approve.click();
@@ -96,7 +96,7 @@ describe.skipIf(!chrome)('optional Look greybox references in Chromium', () => {
 
       await page.goto(`${fixture.origin}look-greybox-test?mode=mixed`);
       await page.getByText('Greybox references (optional)').click();
-      const plate = page.getByText('Set plate · Example stage').locator('../..');
+      const plate = page.getByText('Set plate · Example stage').locator('..');
       await plate.getByLabel('Set', { exact: true }).selectOption('stage-place');
       expect(await approve.isEnabled()).toBe(true);
       await plate.getByLabel('Camera shot').selectOption('wide');
