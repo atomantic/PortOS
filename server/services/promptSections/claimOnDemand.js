@@ -211,7 +211,7 @@ This phase runs only after the ${pr} merged via Phase 6.
 ${provisioned ? SERVER_PROVISIONED_WORKTREE_CLEANUP_CONTRACT : MANAGED_WORKTREE_CLEANUP_CONTRACT}
 
 **Reconcile the issue — is its whole scope delivered?** This run owns the issue until it is resolved, however many ${github ? 'PRs' : 'MRs'} that takes.
-- **Yes** — the \`Closes #\${NUM}\` ${github ? 'trailer' : 'line'} already auto-closed it${github ? '' : ' on merge to the default branch'}; if it's somehow still open, close it (\`${cli} issue close "\${NUM}"\`) and remove the label (\`${cli} issue ${github ? 'edit' : 'update'} "\${NUM}" ${github ? '--remove-label' : '--unlabel'} in-progress\`).
+- **Yes** — the \`Closes #\${NUM}\` ${github ? 'trailer' : 'line'} closed it (else \`${cli} issue close "\${NUM}"\`). Unmark it so a reopen is claimable: \`${cli} issue ${github ? 'edit' : 'update'} "\${NUM}" ${github ? '--remove-label' : '--unlabel'} in-progress 2>/dev/null; ${cli} issue ${github ? 'edit "${NUM}" --remove-assignee @me' : 'update "${NUM}" --unassign'} 2>/dev/null\`.
 - **No** — keep the assignee, \`in-progress\` and this worktree, and start the next slice on the same branch from the merged default branch:
   \`\`\`bash
   git fetch origin ${github ? 'main' : '"${DEFAULT_BRANCH}"'}
