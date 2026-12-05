@@ -10,6 +10,7 @@ import { generateMemoryEmbedding } from './memoryEmbeddings.js';
 import { cosEvents } from '../cos/cosEvents.js';
 import * as notifications from '../notifications.js';
 import { classifyMemories, getConfig } from './memoryClassifier.js';
+import { createMemoryExtractionGate, MEMORY_GATE_SKIPPED } from './memoryExtractionGate.js';
 import { getDomainAutonomyMode } from '../cos/cosState.js';
 import { getDomainBudgetStatus, recordDomainUsage } from '../domainUsage.js';
 import {
@@ -276,8 +277,11 @@ async function publishApprovals(memories, agentId, taskId) {
  * Processes agent output and creates memories
  *
  * Uses LLM-based classification when available, falls back to pattern matching.
+ *
+ * `summary` is the agent's closing report, or a function that resolves it. Only
+ * the decision-classifier gate reads it (`memoryExtractionGate.js`).
  */
-export async function extractAndStoreMemories(agentId, taskId, output, task = null) {
+export async function extractAndStoreMemories(agentId, taskId, output, task = null, { summary = null } = {}) {
   // Per-domain autonomy gate: `off` skips memory extraction entirely; `dry-run`
   // routes even high-confidence memories to pending approval (nothing stores as
   // active without a human confirm); `execute` is the historical behavior.
@@ -300,11 +304,19 @@ export async function extractAndStoreMemories(agentId, taskId, output, task = nu
   const allMemories = [];
   let llmResult;
 
+  const gate = createMemoryExtractionGate({ agentId, description: task?.description, output, summary });
+
   if (task) {
-    llmResult = await classifyMemories(task, output).catch(err => {
+    llmResult = await classifyMemories(task, output, { gate }).catch(err => {
       console.log(`⚠️ LLM memory classification failed: ${err.message}`);
       return null;
     });
+  }
+
+  // The gate stood in for the chat call, so its `skip` is the empty verdict that
+  // call would have had to give: no pattern fallback, no storage and no usage.
+  if (llmResult?.skipped === MEMORY_GATE_SKIPPED) {
+    return { created: 0, pendingApproval: 0, memories: [], pendingMemories: [], skipped: MEMORY_GATE_SKIPPED };
   }
 
   // A successful empty verdict is authoritative.
@@ -405,6 +417,11 @@ export async function extractAndStoreMemories(agentId, taskId, output, task = nu
   // Record the extraction against the memory domain's daily budget (#711).
   await recordDomainUsage('memory', { actions: 1, ms: Date.now() - startTime })
     .catch(err => console.error(`❌ Failed to record memory budget usage for agent ${agentId}: ${err.message}`));
+
+  // Compared only with an answer the chat model gave. Not awaited: a slow or
+  // cold classifier must not hold agent finalization, and `measure` owns its
+  // own failures.
+  if (llmSucceeded) void gate.measure(created.length + pendingMemories.length > 0);
 
   return {
     created: created.length,

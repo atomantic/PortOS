@@ -4,6 +4,7 @@ import { getDomainAutonomyMode } from '../cos/cosState.js';
 import { getDomainBudgetStatus, recordDomainUsage } from '../domainUsage.js';
 import { createMemory, getMemories, searchMemories, withPendingMemories } from './memoryBackend.js';
 import { classifyMemories, getConfig } from './memoryClassifier.js';
+import { createMemoryExtractionGate, MEMORY_GATE_SKIPPED } from './memoryExtractionGate.js';
 import { getSettings } from '../settings.js';
 import { getProviderById } from '../provider/providers.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
@@ -25,6 +26,8 @@ vi.mock('./memoryBackend.js', () => ({
   searchMemories: vi.fn()
 }));
 vi.mock('./memoryClassifier.js', () => ({ classifyMemories: vi.fn(), getConfig: vi.fn() }));
+// The gate's own behavior is covered through this boundary in memoryExtractionGate.test.js.
+vi.mock('./memoryExtractionGate.js', async importOriginal => ({ ...await importOriginal(), createMemoryExtractionGate: vi.fn() }));
 vi.mock('../settings.js', () => ({ getSettings: vi.fn() }));
 vi.mock('../provider/providers.js', () => ({ getProviderById: vi.fn() }));
 vi.mock('../promptRunner.js', () => ({ runPromptThroughProvider: vi.fn() }));
@@ -55,6 +58,7 @@ const fallbackOutput = [
 const embedding = [0.1, 0.2, 0.3];
 const approvalNeeded = vi.fn();
 const extracted = vi.fn();
+const gate = { skips: vi.fn(), measure: vi.fn() };
 
 function preference(content, confidence) {
   return { type: 'preference', category: 'workflow', content, confidence, tags: ['workflow'] };
@@ -67,6 +71,9 @@ describe('extractAndStoreMemories', () => {
     getDomainBudgetStatus.mockResolvedValue({ withinBudget: true });
     recordDomainUsage.mockResolvedValue(undefined);
     getConfig.mockResolvedValue({ fallbackToPatterns: true });
+    gate.skips.mockResolvedValue(false);
+    gate.measure.mockResolvedValue(null);
+    createMemoryExtractionGate.mockReturnValue(gate);
     generateMemoryEmbedding.mockResolvedValue(embedding);
     getMemories.mockResolvedValue({ memories: [] });
     searchMemories.mockResolvedValue({ memories: [] });
@@ -178,7 +185,9 @@ describe('extractAndStoreMemories', () => {
 
     const result = await extractAndStoreMemories(agentId, taskId, output, task);
 
-    expect(classifyMemories).toHaveBeenCalledExactlyOnceWith(task, output);
+    expect(createMemoryExtractionGate).toHaveBeenCalledExactlyOnceWith({ agentId, description: task.description, output, summary: null });
+    expect(classifyMemories).toHaveBeenCalledExactlyOnceWith(task, output, { gate });
+    expect(gate.measure).toHaveBeenCalledExactlyOnceWith(true);
     expect(createMemory).toHaveBeenCalledTimes(2);
     expect(createMemory).toHaveBeenNthCalledWith(1, expect.objectContaining({
       ...high, sourceAgentId: agentId, sourceTaskId: taskId, sourceAppId: 'example-app'
@@ -193,6 +202,43 @@ describe('extractAndStoreMemories', () => {
       pendingMemories: [expect.objectContaining({ content: medium.content, status: 'pending_approval' })]
     });
     expect(recordDomainUsage).toHaveBeenCalledExactlyOnceWith('memory', { actions: 1, ms: 250 });
+  });
+
+  it.each([
+    { name: 'an empty verdict', memories: [], produced: false },
+    { name: 'only a memory below the storage threshold', memories: [preference('Short agendas for planning sessions', 0.5)], produced: false },
+    { name: 'a memory queued for approval', memories: [preference('One owner for each follow-up', 0.7)], produced: true },
+  ])('reports to the gate whether the chat extraction stored a memory: $name', async ({ memories, produced }) => {
+    const summary = async () => 'Synthetic closing report.';
+    classifyMemories.mockResolvedValue({ usedLLM: true, memories });
+
+    await extractAndStoreMemories(agentId, taskId, output, task, { summary });
+
+    expect(createMemoryExtractionGate).toHaveBeenCalledExactlyOnceWith({ agentId, description: task.description, output, summary });
+    expect(gate.measure).toHaveBeenCalledExactlyOnceWith(produced);
+  });
+
+  it.each([
+    { name: 'the chat model failed', result: { usedLLM: true, error: 'provider timeout', memories: [] } },
+    { name: 'no chat model answered', result: { usedLLM: false, memories: [] } },
+  ])('gives the gate nothing to compare when $name, even though the pattern fallback stores memories', async ({ result }) => {
+    classifyMemories.mockResolvedValue(result);
+
+    await expect(extractAndStoreMemories(agentId, taskId, fallbackOutput, task)).resolves.toMatchObject({ created: 1, pendingApproval: 2 });
+    expect(gate.measure).not.toHaveBeenCalled();
+  });
+
+  it('stores nothing and runs no pattern fallback when the gate avoided the chat call', async () => {
+    classifyMemories.mockResolvedValue({ memories: [], rejected: [], usedLLM: false, skipped: MEMORY_GATE_SKIPPED });
+
+    await expect(extractAndStoreMemories(agentId, taskId, fallbackOutput, task)).resolves.toEqual({
+      created: 0, pendingApproval: 0, memories: [], pendingMemories: [], skipped: MEMORY_GATE_SKIPPED,
+    });
+    expect(createMemory).not.toHaveBeenCalled();
+    expect(generateMemoryEmbedding).not.toHaveBeenCalled();
+    expect(recordDomainUsage).not.toHaveBeenCalled();
+    expect(extracted).not.toHaveBeenCalled();
+    expect(gate.measure).not.toHaveBeenCalled();
   });
 
   it('queues high-confidence memories in dry-run mode', async () => {

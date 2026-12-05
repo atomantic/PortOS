@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../cos/cosAgentLifecycle.js', () => ({
   updateAgent: vi.fn().mockResolvedValue(undefined)
 }));
+vi.mock('../cos/cosAgentRecord.js', () => ({ getAgentRecord: vi.fn() }));
 // getConfig moved to cosState.js (cos.js re-exports it) to break an import
 // cycle, and agentCompletion.js imports it from there — so this mock has to
 // name cosState.js or it intercepts nothing and the real loadState() runs,
@@ -30,6 +31,7 @@ vi.mock('../malwareScanReports.js', () => ({
 import { processAgentCompletion } from './agentCompletion.js';
 import * as appActivity from '../appActivity.js';
 import { updateAgent } from '../cos/cosAgentLifecycle.js';
+import { getAgentRecord } from '../cos/cosAgentRecord.js';
 import { getConfig } from '../cos/cosState.js';
 import { extractAndStoreMemories } from '../memory/memoryExtractor.js';
 
@@ -54,7 +56,7 @@ describe('processAgentCompletion - memory extraction', () => {
 
     await processAgentCompletion(agentId, task, true, output);
 
-    expect(extractAndStoreMemories).toHaveBeenCalledExactlyOnceWith(agentId, task.id, output, task);
+    expect(extractAndStoreMemories).toHaveBeenCalledExactlyOnceWith(agentId, task.id, output, task, { summary: expect.any(Function) });
     expect(updateAgent).toHaveBeenCalledExactlyOnceWith(agentId, {
       memoryExtraction: { ...counts, extractedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/) }
     });
@@ -65,9 +67,26 @@ describe('processAgentCompletion - memory extraction', () => {
 
     await processAgentCompletion(agentId, task, true, output);
 
-    expect(extractAndStoreMemories).toHaveBeenCalledExactlyOnceWith(agentId, task.id, output, task);
+    expect(extractAndStoreMemories).toHaveBeenCalledExactlyOnceWith(agentId, task.id, output, task, { summary: expect.any(Function) });
     expect(updateAgent).not.toHaveBeenCalled();
     expect(appActivity.startAppCooldown).toHaveBeenCalledExactlyOnceWith('example-app', 1800000);
+  });
+
+  it.each([
+    { metadata: { taskSummary: 'Synthetic closing report.', taskSummarySource: 'sentinel' }, summary: 'Synthetic closing report.' },
+    { metadata: { taskSummary: 'Synthetic closing report.', taskSummarySource: 'terminal-result' }, summary: 'Synthetic closing report.' },
+    // A summary cut from the transcript by a heuristic is not the agent's own report.
+    { metadata: { taskSummary: 'Synthetic transcript excerpt.', taskSummarySource: 'transcript' }, summary: null },
+    { metadata: { taskSummary: 'Synthetic closing report.' }, summary: null },
+    { metadata: undefined, summary: null },
+  ])('offers the extraction gate only a closing report the agent itself gave (%j)', async ({ metadata, summary }) => {
+    await processAgentCompletion(agentId, task, true, output);
+    // The record is read only if the gate asks for the report.
+    expect(getAgentRecord).not.toHaveBeenCalled();
+
+    getAgentRecord.mockResolvedValueOnce(metadata ? { id: agentId, metadata } : null);
+    await expect(extractAndStoreMemories.mock.calls[0][4].summary()).resolves.toBe(summary);
+    expect(getAgentRecord).toHaveBeenCalledExactlyOnceWith(agentId);
   });
 
   it.each([
