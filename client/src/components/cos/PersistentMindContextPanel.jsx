@@ -128,6 +128,9 @@ export default function PersistentMindContextPanel({ context, view, onViewChange
             </label>
           ))}
         </fieldset>
+        {playbook.mode === 'instance-operator' && <p className="mt-3 text-xs text-port-text-muted">
+          This role sets priorities. It does not enable the maintenance watchdog or add operational evidence. Use Review tools to see what Mind can read.
+        </p>}
         <details className="mt-3 rounded-lg border border-port-border p-3" open={playbook.customInstructions ? true : undefined}>
           <summary className="cursor-pointer text-sm text-port-text">Advanced: extra playbook notes</summary>
           <label className="mt-2 block text-xs font-medium text-port-text">
@@ -142,7 +145,7 @@ export default function PersistentMindContextPanel({ context, view, onViewChange
       <GuidedSteps label="Next steps for Mind" steps={[
         { id: 'profile', title: 'Choose a model and wake cadence', status: 'todo', statusLabel: 'Profile', detail: 'Pick when Mind wakes and which provider answers.' },
         { id: 'scope', title: 'Review scope and rehearse', status: 'todo', statusLabel: 'Preview', detail: 'For development maintenance, save the app scope and run the rehearsal below. It queues nothing.' },
-        { id: 'permissions', title: 'Review access before turning it on', status: 'todo', statusLabel: 'Optional access', detail: 'Keep recommendations separate from permission to act. Start or pause Mind from the profile.' },
+        { id: 'permissions', title: 'Review access before turning it on', status: 'todo', statusLabel: 'Optional access', detail: 'Keep recommendations separate from permission to act. Start from the profile. Pause from the Mind header.' },
       ]} renderAction={step => step.id !== 'scope' && <button type="button"
         onClick={step.id === 'profile' ? onOpenProfile : onOpenTools}
         className="min-h-11 shrink-0 rounded-lg border border-port-border px-3 text-sm text-port-text">
