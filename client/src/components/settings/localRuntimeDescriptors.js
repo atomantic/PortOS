@@ -67,7 +67,7 @@ function pm2Row({ id, label, icon, status, platformReason, onStart, onStop, onIn
   };
 }
 
-const BUSY_STATES = ['installing', 'updating', 'stopping', 'uninstalling'];
+const BUSY_STATES = ['installing', 'updating', 'repairing', 'stopping', 'uninstalling'];
 const ACTION_STATE = { install: 'installing', repair: 'installing', upgrade: 'updating', start: 'starting', stop: 'stopping', uninstall: 'uninstalling' };
 const OCCUPIED_STATES = ['external', 'unrecognized', 'not-ready', 'starting', 'running', 'online'];
 

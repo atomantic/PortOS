@@ -8,6 +8,9 @@ vi.mock('node:os', async (importOriginal) => ({
 }));
 
 vi.mock('../lib/platform.js', () => ({ isPortInUse: vi.fn() }));
+vi.mock('./mkserveEngineCacheRepair.js', async (importOriginal) => ({
+  ...await importOriginal(), restorePinnedMkserveEngineCache: vi.fn(),
+}));
 vi.mock('./pm2.js', () => ({ clearJlistCache: vi.fn(), execPm2: vi.fn(), getAppStatusStrict: vi.fn() }));
 vi.mock('./mkserveRuntimeInstall.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -18,9 +21,10 @@ vi.mock('./mkserveRuntimeInstall.js', async (importOriginal) => ({
 }));
 
 import { isPortInUse } from '../lib/platform.js';
+import { restorePinnedMkserveEngineCache } from './mkserveEngineCacheRepair.js';
 import { execPm2, getAppStatusStrict } from './pm2.js';
-import { installPinnedMkserve, mkserveInstallPaths, readMkserveInstall, rebuildMkserveEngine, removeMkserveRelease, MKSERVE_BUNDLE, MKSERVE_VERSION } from './mkserveRuntimeInstall.js';
-import { MKSERVE_APP, MKSERVE_MODEL, getMkserveRuntimeStatus, installMkserve, startMkserveServer, stopMkserveServer, uninstallMkserve } from './mkserveRuntimeManager.js';
+import { installPinnedMkserve, mkserveInstallPaths, mkserveLaunchEnvironment, readMkserveInstall, rebuildMkserveEngine, removeMkserveRelease, MKSERVE_BUNDLE, MKSERVE_VERSION } from './mkserveRuntimeInstall.js';
+import { MKSERVE_APP, MKSERVE_MODEL, getMkserveRuntimeStatus, installMkserve, repairPinnedMkserveEngineCache, startMkserveServer, stopMkserveServer, uninstallMkserve } from './mkserveRuntimeManager.js';
 
 const modelRevision = 'a'.repeat(40);
 const installed = {
@@ -223,5 +227,48 @@ describe('managed mkserve lifecycle', () => {
     expect(fetch).not.toHaveBeenCalled();
     expect(getAppStatusStrict).not.toHaveBeenCalled();
     expect(installPinnedMkserve).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('bounded mkserve cache repair', () => {
+  const stopped = { status: 'stopped', pm_id: 7, script: '/usr/bin/env',
+    args: [...mkserveLaunchEnvironment(), installed.python, '-m', 'mkserve', 'serve', MKSERVE_MODEL,
+      '--card', 'm5max', '--engine', 'offline-c', '--mode', 'native', '--prefill', 'fast', '--max-context', '32768',
+      '--max-batch', '1', '--host', '127.0.0.1', '--port', '8002', '--model-dir', installed.weights, '--workdir', installed.build] };
+
+  it('checks the pin, stopped owned process, and free port again under the manager lock', async () => {
+    readMkserveInstall.mockResolvedValue(installed);
+    getAppStatusStrict.mockResolvedValue(stopped);
+    restorePinnedMkserveEngineCache.mockImplementation(async ({ authorize }) => {
+      await authorize();
+      expect(() => installMkserve({ repair: true })).toThrow(expect.objectContaining({ code: 'MKSERVE_BUSY' }));
+      getAppStatusStrict.mockResolvedValueOnce({ ...stopped, status: 'online' });
+      await expect(authorize()).rejects.toMatchObject({ code: 'MKSERVE_REPAIR_NOT_OWNED' });
+      return { changed: false };
+    });
+    const authorize = vi.fn();
+    await expect(repairPinnedMkserveEngineCache({ authorize })).resolves.toMatchObject({ changed: false });
+    expect(authorize).toHaveBeenCalledTimes(2);
+    expect(installPinnedMkserve).not.toHaveBeenCalled();
+    expect(rebuildMkserveEngine).not.toHaveBeenCalled();
+    expect(execPm2).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [null, stopped, false, 'MKSERVE_REPAIR_WRONG_BUNDLE'],
+    [{ ...installed, bundle: '1'.repeat(40) }, stopped, false, 'MKSERVE_REPAIR_WRONG_BUNDLE'],
+    [installed, { ...stopped, script: '/external/env' }, false, 'MKSERVE_REPAIR_NOT_OWNED'],
+    [installed, missingApp, false, 'MKSERVE_REPAIR_NOT_OWNED'],
+    [installed, { ...stopped, args: ['external'] }, false, 'MKSERVE_NAME_IN_USE'],
+    [installed, { ...stopped, args: stopped.args.map(arg => arg.replace(MKSERVE_BUNDLE, '1'.repeat(40))) }, false, 'MKSERVE_REPAIR_NOT_OWNED'],
+    [installed, stopped, true, 'MKSERVE_PORT_IN_USE'],
+  ])('does not touch files for an ineligible runtime (%#)', async (marker, app, occupied, code) => {
+    readMkserveInstall.mockResolvedValue(marker);
+    getAppStatusStrict.mockResolvedValue(app);
+    isPortInUse.mockResolvedValue(occupied);
+    await expect(repairPinnedMkserveEngineCache({ authorize: vi.fn() })).rejects.toMatchObject({ code });
+    expect(restorePinnedMkserveEngineCache).not.toHaveBeenCalled();
+    expect(execPm2).not.toHaveBeenCalled();
   });
 });

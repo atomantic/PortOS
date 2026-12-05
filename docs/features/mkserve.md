@@ -26,6 +26,21 @@ update. Retrying resumes the interrupted checkpoint download when possible.
 If mkserve exits with an engine error, **Repair** clears and rebuilds the
 current engine cache using the local checkpoint.
 
+An operator can separately opt in under **CoS → Mind → Tools → Allow Mind to
+repair the local mkserve engine cache**. The Mind needs PortOS reads, CoS Execute
+mode, and an enabled Development Maintainer role scoped to PortOS. The grant is
+off by default and applies only to self-directed wakes. This narrower action
+restores damaged files in an existing engine workspace for the exact supported
+pin. It needs an owned, stopped/errored process entry and a free mkserve port. The
+normal **Stop** action removes that process entry, so Mind will not repair after
+that action; use the runtime card's manual repair flow instead.
+It preserves the old workspace and keeps a disk receipt under
+`portos-mind-engine-repair` inside that bundle's local runtime directory. A
+different pin, missing workspace, mismatched source, or prior ambiguous repair
+needs operator attention. It does not run an installer or the engine, download,
+upgrade, or start the runtime; repaired cache bytes do not prove the model can
+serve requests.
+
 Checkpoint downloads honour `HTTPS_PROXY` and fall back to `ALL_PROXY`,
 including SOCKS5 and SOCKS5h URLs. SOCKS5 resolves artifact hosts locally,
 while SOCKS5h resolves them through the proxy. Configure exceptions with

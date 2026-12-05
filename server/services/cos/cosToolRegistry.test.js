@@ -510,6 +510,7 @@ describe('cosToolRegistry', () => {
       'reports.fix', 'reports.next', 'reports.read', 'reports.record',
       'tools.activate', 'tools.deactivate',
       'mind.recipes.create', 'mind.recipes.list', 'mind.recipes.read', 'mind.recipes.update', 'mind.recipes.archive', 'mind.recipes.restore',
+      'maintenance.repair-mkserve',
       'mind.thinking-presets',
       'mind.request-thinking-preset',
       'mind.local-context',

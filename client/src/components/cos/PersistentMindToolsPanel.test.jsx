@@ -126,6 +126,18 @@ describe('PersistentMindTools', () => {
     expect(api.getPersistentMindTools).toHaveBeenCalledTimes(2);
   });
 
+  it('requires a separate opt-in to mkserve cache repair and saves only that grant', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const toggle = await screen.findByRole('checkbox', { name: 'Allow Mind to repair the local mkserve engine cache' });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith(
+      { persistentMindCapabilities: { repairManagedMkserve: true } }, { silent: true },
+    ));
+    expect(screen.getByRole('checkbox', { name: 'Allow bounded PortOS updates' })).not.toBeChecked();
+  });
+
   it('grants self-maintenance separately from broader PortOS write access', async () => {
     const user = userEvent.setup();
     renderPage();

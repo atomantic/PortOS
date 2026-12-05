@@ -5,6 +5,8 @@ import { cpus, release, totalmem } from 'node:os';
 import { PORTS } from '../lib/ports.js';
 import { MKSERVE_CONTEXT, MKSERVE_ORIGIN } from '../lib/mkserveRuntime.js';
 import { sleep } from '../lib/fileCore.js';
+import { PATHS } from '../lib/paths.js';
+import { MKSERVE_ENGINE_REPAIR_BUNDLE, restorePinnedMkserveEngineCache } from './mkserveEngineCacheRepair.js';
 import { MANAGED_RUNTIME_APPS } from '../lib/managedRuntimeApps.js';
 import { createBundleDaemon, pm2ArgValue } from '../lib/managedDaemon.js';
 import { ServerError } from '../lib/errorHandler.js';
@@ -68,7 +70,8 @@ const daemon = createBundleDaemon({
   portCheckFailed: () => error(`Could not check whether mkserve port ${PORT} is free. Retry after checking the host.`, 503, 'PORT_CHECK_FAILED'),
   launchFailed: () => error('PM2 could not launch mkserve. Check the process manager and retry.', 503, 'START_FAILED'),
   deleteFailed: () => error('Could not stop the managed mkserve service. Check its PM2 status and retry.', 503, 'STOP_FAILED'),
-  getAppStatusStrict, clearJlistCache, execPm2, isPortInUse, sleep,
+  getAppStatusStrict: (name) => getAppStatusStrict(name, null, { includeScript: true }),
+  clearJlistCache, execPm2, isPortInUse, sleep,
   timeoutMs: START_TIMEOUT_MS,
   pollMs: 1000,
 });
@@ -145,6 +148,31 @@ export function installMkserve({ onProgress: progress, repair = false, signal } 
     }
     await installPinnedMkserve(emit, installed, { signal });
     return { success: true, message: installed ? 'mkserve updated' : 'mkserve installed' };
+  });
+}
+
+// An operator grant is checked by the caller both before taking the manager
+// lock and immediately before changing disk state under that same lock.
+export function repairPinnedMkserveEngineCache({ authorize, signal, operationId }) {
+  if (typeof authorize !== 'function') throw new TypeError('mkserve repair requires live authorization');
+  return runOperation('repairing', async () => {
+    const assertCurrentAndStopped = async () => {
+      const installed = await readMkserveInstall();
+      if (installed?.bundle !== MKSERVE_ENGINE_REPAIR_BUNDLE || installed.bundle !== MKSERVE_BUNDLE || installed.version !== MKSERVE_VERSION) {
+        throw error('Only the current pinned, installed mkserve release can be repaired this way.', 409, 'REPAIR_WRONG_BUNDLE');
+      }
+      const { app, owned, active } = await requireAppStatus();
+      const expectedArgs = launchArgs(installed);
+      if (!owned || active || !['stopped', 'errored'].includes(app.status) || app.script !== '/usr/bin/env'
+        || app.args.length !== expectedArgs.length || expectedArgs.some((arg, index) => app.args[index] !== arg)) {
+        throw error('A stopped, PortOS-owned mkserve process for the exact bundle is required.', 409, 'REPAIR_NOT_OWNED');
+      }
+      await daemon.assertPortFree();
+      await authorize();
+      return installed;
+    };
+    const paths = await assertCurrentAndStopped();
+    return restorePinnedMkserveEngineCache({ dataRoot: PATHS.data, paths, signal, operationId, authorize: assertCurrentAndStopped });
   });
 }
 
