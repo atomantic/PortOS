@@ -12,6 +12,7 @@
 import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
 import { extractJson } from '../../lib/jsonExtract.js';
+import { classifyPostItems, measurePostItems } from './meatspacePostItemValidity.js';
 import {
   LEGACY_POST_LLM_PROVENANCE,
   POST_LLM_MAX_SEMANTIC_CANDIDATES,
@@ -507,6 +508,31 @@ function normalizeCompound(value) {
   return normalizeAnswer(value).replace(/\s/g, '');
 }
 
+const COMPOUND_POSITION_RULES = Object.freeze({ prefix: 'starts', suffix: 'ends', both: 'starts or ends' });
+
+/**
+ * The premise the `post-item-validity` decision reads for one semantic
+ * candidate: what was asked for, then the answer. A compound answer typed as
+ * only the other half is shown joined to the root with a space, in each
+ * allowed order, so the premise names the compound being judged. Measured on
+ * Jev, this sentence form read compounds better than a `Category:` / `Answer:`
+ * pair, and a space-joined phrase better than a closed one ("paper trail").
+ */
+export function postItemValidityPremise(candidate) {
+  const item = String(candidate.item).trim();
+  if (!candidate.rootWord) return `Asked for an example of the category "${candidate.category}", the player answered "${item}".`;
+  const root = candidate.rootWord.trim();
+  const asked = `Asked for a compound word or common phrase that ${COMPOUND_POSITION_RULES[candidate.position]} with "${root}"`;
+  const typed = normalizeCompound(item);
+  const stem = normalizeCompound(root);
+  const first = candidate.position !== 'suffix';
+  const last = candidate.position !== 'prefix';
+  const answer = (first && typed.startsWith(stem)) || (last && typed.endsWith(stem))
+    ? item
+    : [first ? `${root} ${item}` : null, last ? `${item} ${root}` : null].filter(Boolean).join(', or ');
+  return `${asked}, the player answered "${answer}".`;
+}
+
 function evaluationWithProvenance(type, drillData, evaluation, kind, providerId = 'local', model = 'local') {
   return postLlmEvaluationSchema.parse({
     ...evaluation,
@@ -517,11 +543,9 @@ function evaluationWithProvenance(type, drillData, evaluation, kind, providerId 
   });
 }
 
-async function semanticVerdicts(candidates, prompt, providerId, model, label) {
-  if (candidates.length === 0) return { verdicts: new Map(), providerId: 'local', model: 'local' };
-  if (candidates.length > POST_LLM_MAX_SEMANTIC_CANDIDATES) {
-    throw new Error(`Cannot score ${candidates.length} open-ended items in one bounded batch (max ${POST_LLM_MAX_SEMANTIC_CANDIDATES})`);
-  }
+const candidateKey = (candidate) => `${candidate.responseIndex}:${candidate.itemIndex}`;
+
+async function chatVerdicts(candidates, prompt, providerId, model, label) {
   const response = await callAI(prompt, providerId, model);
   const parsed = validatePostLlmSemanticVerdicts(parseJsonFromAI(response.text, (value) => {
     try {
@@ -532,10 +556,40 @@ async function semanticVerdicts(candidates, prompt, providerId, model, label) {
     }
   }, prompt), candidates, label);
   return {
-    verdicts: new Map(parsed.verdicts.map((verdict) => [`${verdict.responseIndex}:${verdict.itemIndex}`, verdict.valid])),
+    verdicts: new Map(parsed.verdicts.map((verdict) => [candidateKey(verdict), verdict.valid])),
     providerId: response.providerId,
     model: response.model,
   };
+}
+
+/**
+ * One verdict per candidate, keyed `responseIndex:itemIndex`. Items the
+ * decision classifier decided (prefer only) skip the chat call; every other
+ * item is scored in one chat request built by `buildPrompt`, and none is made
+ * when nothing is left. The classifier measurement runs after and is not awaited.
+ */
+async function semanticVerdicts(candidates, buildPrompt, providerId, model, label) {
+  if (candidates.length === 0) return { verdicts: new Map(), providerId: 'local', model: 'local' };
+  if (candidates.length > POST_LLM_MAX_SEMANTIC_CANDIDATES) {
+    throw new Error(`Cannot score ${candidates.length} open-ended items in one bounded batch (max ${POST_LLM_MAX_SEMANTIC_CANDIDATES})`);
+  }
+  const premises = candidates.map(postItemValidityPremise);
+  const classified = await classifyPostItems(premises);
+  const pending = candidates.filter((_, index) => !classified.verdicts.has(index));
+  const chat = pending.length
+    ? await chatVerdicts(pending, buildPrompt(pending), providerId, model, label)
+    : { verdicts: new Map(), providerId: 'local', model: classified.acting.find((outcome) => outcome.kind === 'decided').engine };
+  const verdicts = new Map(candidates.map((candidate, index) => [
+    candidateKey(candidate),
+    classified.verdicts.has(index) ? classified.verdicts.get(index) : chat.verdicts.get(candidateKey(candidate)),
+  ]));
+  void measurePostItems({
+    mode: classified.mode,
+    premises,
+    acting: classified.acting,
+    chatValid: candidates.map((candidate) => chat.verdicts.get(candidateKey(candidate))),
+  });
+  return { verdicts, providerId: chat.providerId, model: chat.model };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -611,7 +665,7 @@ async function scoreCompoundChain(drillData, userResponses, providerId, model) {
 
   const semantic = await semanticVerdicts(
     candidates,
-    `Validate these proposed compound words or common fixed phrases. A proposal is valid only if it forms a recognized compound or common phrase with the root in the stated position. Reject invented fragments and the bare root.\n\nCandidates:\n${JSON.stringify(candidates)}\n\nReturn ONLY valid JSON with exactly one verdict per candidate:\n{"verdicts":[{"responseIndex":0,"itemIndex":0,"valid":true,"reason":"common compound"}]}`,
+    (asked) => `Validate these proposed compound words or common fixed phrases. A proposal is valid only if it forms a recognized compound or common phrase with the root in the stated position. Reject invented fragments and the bare root.\n\nCandidates:\n${JSON.stringify(asked)}\n\nReturn ONLY valid JSON with exactly one verdict per candidate:\n{"verdicts":[{"responseIndex":0,"itemIndex":0,"valid":true,"reason":"common compound"}]}`,
     providerId,
     model,
     'compound-chain semantic validation response',
@@ -685,7 +739,7 @@ async function scoreVerbalFluency(drillData, userResponses, providerId, model) {
 
   const semantic = await semanticVerdicts(
     candidates,
-    `Validate each unique verbal-fluency item against its category. Accept real lexical items that genuinely belong to the category; reject invented strings, category labels, commentary, and unrelated words.\n\nCandidates:\n${JSON.stringify(candidates)}\n\nReturn ONLY valid JSON with exactly one verdict per candidate:\n{"verdicts":[{"responseIndex":0,"itemIndex":0,"valid":true,"reason":"belongs to category"}]}`,
+    (asked) => `Validate each unique verbal-fluency item against its category. Accept real lexical items that genuinely belong to the category; reject invented strings, category labels, commentary, and unrelated words.\n\nCandidates:\n${JSON.stringify(asked)}\n\nReturn ONLY valid JSON with exactly one verdict per candidate:\n{"verdicts":[{"responseIndex":0,"itemIndex":0,"valid":true,"reason":"belongs to category"}]}`,
     providerId,
     model,
     'verbal-fluency semantic validation response',
